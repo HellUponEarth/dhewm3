@@ -872,11 +872,15 @@ bool idItemTeam::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) 
 
 	switch ( event ) {
 		case EVENT_TAKEFLAG: {
-			idPlayer * player = static_cast<idPlayer *>(gameLocal.entities[ msg.ReadBits( GENTITYNUM_BITS ) ]);
-			if ( player == NULL ) {
-				gameLocal.Warning( "NULL player takes flag?\n" );
+			// Code Modification - Network Hardening: validate the entity number ( ReadBits returns -1 on a truncated message ) and make
+			// sure it really is a player before casting, otherwise any entity would be treated as an idPlayer.
+			int playerNum = msg.ReadBits( GENTITYNUM_BITS );
+			if ( playerNum < 0 || playerNum >= MAX_CLIENTS || !gameLocal.entities[ playerNum ] || !gameLocal.entities[ playerNum ]->IsType( idPlayer::Type ) ) {
+				gameLocal.Warning( "invalid player %d takes flag?\n", playerNum );
 				return false;
 			}
+			idPlayer * player = static_cast<idPlayer *>( gameLocal.entities[ playerNum ] );
+			// End of Code Modification - Network Hardening
 
 			Event_TakeFlag( player );
 		}

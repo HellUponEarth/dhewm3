@@ -368,7 +368,14 @@ bool idMsgChannel::ReadMessageData( idBitMsg &out, const idBitMsg &msg ) {
 	int reliableAcknowledge, reliableMessageSize, reliableSequence;
 
 	// read message size
-	out.SetSize( msg.ReadShort() );
+	// Code Modification - Network Hardening: reject sizes that do not fit the output buffer instead of silently truncating or going negative.
+	int messageSize = msg.ReadShort();
+	if ( messageSize < 0 || messageSize > out.GetMaxSize() ) {
+		common->Printf( "%s: bad message size %d\n", Sys_NetAdrToString( remoteAddress ), messageSize );
+		return false;
+	}
+	out.SetSize( messageSize );
+	// End of Code Modification - Network Hardening
 
 	// decompress message
 	idFile_BitMsg file( msg );
@@ -390,7 +397,9 @@ bool idMsgChannel::ReadMessageData( idBitMsg &out, const idBitMsg &msg ) {
 	// read reliable messages
 	reliableMessageSize = out.ReadShort();
 	while( reliableMessageSize != 0 ) {
-		if ( reliableMessageSize <= 0 || reliableMessageSize > out.GetSize() - out.GetReadCount() ) {
+		// Code Modification - Network Hardening: account for the 4 byte sequence number that precedes the payload.
+		if ( reliableMessageSize <= 0 || reliableMessageSize > out.GetSize() - out.GetReadCount() - 4 ) {
+		// End of Code Modification - Network Hardening
 			common->Printf( "%s: bad reliable message\n", Sys_NetAdrToString( remoteAddress ) );
 			return false;
 		}

@@ -809,6 +809,12 @@ void idAsyncClient::ProcessUnreliableServerMessage( const idBitMsg &msg ) {
 
 			// read user commands of other clients from the snapshot
 			for ( last = NULL, i = msg.ReadByte(); i < MAX_ASYNC_CLIENTS; i = msg.ReadByte() ) {
+				// Code Modification - Network Hardening: ReadByte returns -1 on a truncated message, which must not be used as a client index.
+				if ( i < 0 ) {
+					common->Warning( "snapshot %d: truncated user command list", snapshotSequence );
+					break;
+				}
+				// End of Code Modification - Network Hardening
 				numUsercmds = msg.ReadByte();
 				if ( numUsercmds > MAX_USERCMD_RELAY ) {
 					common->Error( "snapshot %d contains too many user commands for client %d", snapshotSequence, i );
@@ -952,6 +958,13 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 				int clientNum;
 				clientNum = msg.ReadByte();
 
+				// Code Modification - Network Hardening: userInfo only has MAX_ASYNC_CLIENTS entries, a bad index from the server corrupted memory.
+				if ( clientNum < 0 || clientNum >= MAX_ASYNC_CLIENTS ) {
+					common->Warning( "server sent user info for invalid client %d", clientNum );
+					return;
+				}
+				// End of Code Modification - Network Hardening
+
 				idDict &info = sessLocal.mapSpawnData.userInfo[ clientNum ];
 				bool haveBase = ( msg.ReadBits( 1 ) != 0 );
 
@@ -975,7 +988,9 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 				// server forces us to a different userinfo
 				if ( clientNum == idAsyncClient::clientNum ) {
 					common->DPrintf( "local user info modified by server\n" );
-					cvarSystem->SetCVarsFromDict( info );
+					// Code Modification - Network Hardening: only user info cvars may be forced by the server, not arbitrary engine cvars.
+					idAsyncNetwork::SetCVarsFromNetworkDict( info, CVAR_USERINFO );
+					// End of Code Modification - Network Hardening
 					cvarSystem->ClearModifiedFlags( CVAR_USERINFO ); // don't emit back
 				}
 				game->SetUserInfo( clientNum, info, true, false );
@@ -984,7 +999,9 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 			case SERVER_RELIABLE_MESSAGE_SYNCEDCVARS: {
 				idDict &info = sessLocal.mapSpawnData.syncedCVars;
 				msg.ReadDeltaDict( info, &info );
-				cvarSystem->SetCVarsFromDict( info );
+				// Code Modification - Network Hardening: only network synced cvars may be set by the server, not arbitrary engine cvars.
+				idAsyncNetwork::SetCVarsFromNetworkDict( info, CVAR_NETWORKSYNC );
+				// End of Code Modification - Network Hardening
 				if ( !idAsyncNetwork::allowCheats.GetBool() ) {
 					cvarSystem->ResetFlaggedVariables( CVAR_CHEAT );
 				}
@@ -1005,11 +1022,15 @@ void idAsyncClient::ProcessReliableServerMessages( void ) {
 					session->Stop();
 					session->MessageBox( MSG_OK, string, common->GetLanguageDict()->GetString ( "#str_04319" ), true );
 					session->StartMenu();
-				} else {
+				// Code Modification - Network Hardening: validate the client index and keep server supplied text from breaking out of the quoted command argument.
+				} else if ( clientNum >= 0 && clientNum < MAX_ASYNC_CLIENTS ) {
 					common->Printf( "client %d %s\n", clientNum, string );
-					cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "addChatLine \"%s^0 %s\"", sessLocal.mapSpawnData.userInfo[ clientNum ].GetString( "ui_name" ), string ) );
+					cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "addChatLine \"%s^0 %s\"", idAsyncNetwork::SanitizeCommandArg( sessLocal.mapSpawnData.userInfo[ clientNum ].GetString( "ui_name" ) ).c_str(), idAsyncNetwork::SanitizeCommandArg( string ).c_str() ) );
 					sessLocal.mapSpawnData.userInfo[ clientNum ].Clear();
+				} else {
+					common->Warning( "server sent disconnect for invalid client %d", clientNum );
 				}
+				// End of Code Modification - Network Hardening
 				break;
 			}
 			case SERVER_RELIABLE_MESSAGE_APPLYSNAPSHOT: {
@@ -1065,6 +1086,15 @@ void idAsyncClient::ProcessChallengeResponseMessage( const netadr_t from, const 
 	serverId = msg.ReadShort();
 	msg.ReadString( serverGameBase, MAX_STRING_CHARS );
 	msg.ReadString( serverGame, MAX_STRING_CHARS );
+
+	// Code Modification - Network Hardening: these end up in fs_game / fs_game_base and are used to build file and game library paths.
+	// Refuse anything that is not a plain directory name ( e.g. "../../somewhere" ).
+	if ( !idAsyncNetwork::IsSafeGameDirName( serverGameBase ) || !idAsyncNetwork::IsSafeGameDirName( serverGame ) ) {
+		common->Printf( "The server sent an invalid mod name, aborting the connection.\n" );
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
+		return;
+	}
+	// End of Code Modification - Network Hardening
 
 	// the server is running a different game... we need to reload in the correct fs_game
 	// even pure pak checks would fail if we didn't, as there are files we may not even see atm
@@ -1122,8 +1152,15 @@ void idAsyncClient::ProcessConnectResponseMessage( const netadr_t from, const id
 
 	common->Printf( "received connect response from %s\n", Sys_NetAdrToString( from ) );
 
+	// Code Modification - Network Hardening: clientNum indexes several fixed size arrays, refuse an out of range slot.
+	int newClientNum = msg.ReadInt();
+	if ( newClientNum < 0 || newClientNum >= MAX_ASYNC_CLIENTS ) {
+		common->Printf( "Connect response with invalid client number %d.\n", newClientNum );
+		return;
+	}
 	channel.Init( from, clientId );
-	clientNum = msg.ReadInt();
+	clientNum = newClientNum;
+	// End of Code Modification - Network Hardening
 	clientState = CS_CONNECTED;
 	lastPacketTime = -9999;
 
@@ -1189,6 +1226,12 @@ void idAsyncClient::ProcessInfoResponseMessage( const netadr_t from, const idBit
 		serverInfo.serverInfo.Print();
 	}
 	for ( i = msg.ReadByte(); i < MAX_ASYNC_CLIENTS; i = msg.ReadByte() ) {
+		// Code Modification - Network Hardening: infoResponse is accepted from any address. Without these checks a single spoofed packet
+		// could write past the pings/rate/nickname arrays on the stack, or hang the client on a truncated packet ( ReadByte returns -1 ).
+		if ( i < 0 || serverInfo.clients >= MAX_ASYNC_CLIENTS ) {
+			break;
+		}
+		// End of Code Modification - Network Hardening
 		serverInfo.pings[ serverInfo.clients ] = msg.ReadShort();
 		serverInfo.rate[ serverInfo.clients ] = msg.ReadInt();
 		msg.ReadString( serverInfo.nickname[ serverInfo.clients ], MAX_NICKLEN );
@@ -1292,6 +1335,11 @@ void idAsyncClient::ProcessAuthKeyMessage( const netadr_t from, const idBitMsg &
 			break;
 		case AUTHKEY_BAD_BANNED:
 			key_index = msg.ReadByte();
+			// Code Modification - Network Hardening: key_index indexes the two element valid[] array on the stack.
+			if ( key_index < 0 || key_index > 1 ) {
+				key_index = 0;
+			}
+			// End of Code Modification - Network Hardening
 			auth_msg = common->GetLanguageDict()->GetString( va( "#str_0719%1d", 6 + key_index ) );
 			auth_msg += "\n";
 			auth_msg += common->GetLanguageDict()->GetString( "#str_04304" );
@@ -1299,6 +1347,11 @@ void idAsyncClient::ProcessAuthKeyMessage( const netadr_t from, const idBitMsg &
 			break;
 		case AUTHKEY_BAD_INUSE:
 			key_index = msg.ReadByte();
+			// Code Modification - Network Hardening: key_index indexes the two element valid[] array on the stack.
+			if ( key_index < 0 || key_index > 1 ) {
+				key_index = 0;
+			}
+			// End of Code Modification - Network Hardening
 			auth_msg = common->GetLanguageDict()->GetString( va( "#str_0719%1d", 8 + key_index ) );
 			auth_msg += "\n";
 			auth_msg += common->GetLanguageDict()->GetString( "#str_04304" );
@@ -2196,6 +2249,12 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 	if ( infoType == SERVER_DL_REDIRECT ) {
 		msg.ReadString( buf, MAX_STRING_CHARS );
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "disconnect" );
+		// Code Modification - Network Hardening: only ever hand http(s) links from a server to the OS URL handler.
+		if ( !idAsyncNetwork::IsSafeRedirectURL( buf ) ) {
+			common->Warning( "server sent an invalid download redirect, ignored" );
+			return;
+		}
+		// End of Code Modification - Network Hardening
 		// "You are missing required pak files to connect to this server.\nThe server gave a web page though:\n%s\nDo you want to go there now?"
 		// "Missing required files"
 		if ( session->MessageBox( MSG_YESNO, va( common->GetLanguageDict()->GetString( "#str_07217" ), buf ),
@@ -2214,6 +2273,13 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 		do {
 			pakIndex++;
 			pakDl = msg.ReadByte();
+			// Code Modification - Network Hardening: dlChecksums has MAX_PURE_PAKS entries, and an unknown / truncated entry used to loop forever.
+			if ( pakIndex >= MAX_PURE_PAKS || ( pakDl != SERVER_PAK_YES && pakDl != SERVER_PAK_NO && pakDl != SERVER_PAK_END ) ) {
+				common->Warning( "server sent an invalid download list, ignored" );
+				dlList.Clear();
+				return;
+			}
+			// End of Code Modification - Network Hardening
 			if ( pakDl == SERVER_PAK_YES ) {
 				if ( pakIndex == 0 ) {
 					gotGame = true;
@@ -2223,6 +2289,14 @@ void idAsyncClient::ProcessDownloadInfoMessage( const netadr_t from, const idBit
 				msg.ReadString( buf, MAX_STRING_CHARS );
 				entry.url = buf;
 				entry.size = msg.ReadInt();
+				// Code Modification - Network Hardening: the file name is appended to fs_savepath, refuse anything but <gamedir>/<name>.pk4
+				// so a malicious server cannot write files outside the game directories ( e.g. "../../.bashrc" ).
+				if ( !idAsyncNetwork::IsSafeDownloadPath( entry.filename.c_str() ) || entry.size < 0 ) {
+					common->Warning( "server offered an invalid download '%s', ignored", entry.filename.c_str() );
+					dlList.Clear();
+					return;
+				}
+				// End of Code Modification - Network Hardening
 				// checksums are not transmitted, we read them from the dl request we sent
 				entry.checksum = dlChecksums[ pakIndex ];
 				totalDlSize += entry.size;

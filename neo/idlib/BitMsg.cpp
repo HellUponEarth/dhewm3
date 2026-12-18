@@ -424,6 +424,13 @@ idBitMsg::ReadString
 int idBitMsg::ReadString( char *buffer, int bufferSize ) const {
 	int	l, c;
 
+	// Code Modification - Network Hardening: a zero sized buffer would make the terminator below write out of bounds.
+	if ( bufferSize <= 0 ) {
+		idLib::common->Error( "idBitMsg::ReadString: bad buffer size %d", bufferSize );
+		return 0;
+	}
+	// End of Code Modification - Network Hardening
+
 	ReadByteAlign();
 	l = 0;
 	while( 1 ) {
@@ -459,6 +466,12 @@ int idBitMsg::ReadData( void *data, int length ) const {
 
 	ReadByteAlign();
 	cnt = readCount;
+
+	// Code Modification - Network Hardening: lengths are frequently taken from untrusted packets; a negative length would turn into a huge memcpy.
+	if ( length < 0 ) {
+		return 0;
+	}
+	// End of Code Modification - Network Hardening
 
 	if ( readCount + length > curSize ) {
 		if ( data ) {
@@ -804,6 +817,12 @@ void idBitMsgDelta::WriteData( const void *data, int length ) {
 	} else {
 		byte baseData[MAX_DATA_BUFFER];
 		assert( length < sizeof( baseData ) );
+		// Code Modification - Network Hardening: the assert vanishes in release builds, never read more than the stack buffer can hold.
+		if ( length < 0 || length > (int)sizeof( baseData ) ) {
+			idLib::common->Error( "idBitMsgDelta::WriteData: bad length %d", length );
+			return;
+		}
+		// End of Code Modification - Network Hardening
 		base->ReadData( baseData, length );
 		if ( memcmp( data, baseData, length ) == 0 ) {
 			writeDelta->WriteBits( 0, 1 );
@@ -947,6 +966,12 @@ void idBitMsgDelta::ReadData( void *data, int length ) const {
 	} else {
 		char baseData[MAX_DATA_BUFFER];
 		assert( length < sizeof( baseData ) );
+		// Code Modification - Network Hardening: the assert vanishes in release builds, never read more than the stack buffer can hold.
+		if ( length < 0 || length > (int)sizeof( baseData ) ) {
+			idLib::common->Error( "idBitMsgDelta::ReadData: bad length %d", length );
+			return;
+		}
+		// End of Code Modification - Network Hardening
 		base->ReadData( baseData, length );
 		if ( !readDelta || readDelta->ReadBits( 1 ) == 0 ) {
 			memcpy( data, baseData, length );
