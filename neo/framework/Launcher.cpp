@@ -225,8 +225,8 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "godRays", "God rays", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
 		"Light shafts from the brightest visible light. GPU cost: low to medium." },
 	{ "ssr", "Screen space reflections", NULL, GFX_SLIDER_QUALITY, "Quality", 2,
-		"Reflections on shiny surfaces, from what is on screen.\n"
-		"Quality sets the ray length and the number of steps. GPU cost: medium to high." },
+		"Reflections on every surface whose specular map makes it shiny, from what is on screen.\n"
+		"Quality sets the ray length, the number of steps and how many surfaces reflect. GPU cost: medium to high." },
 	{ "dof", "Depth of field", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
 		"Blurs what is far from the focus point (the screen center). GPU cost: medium." },
 	{ "motionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
@@ -1000,6 +1000,12 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		const int l = GfxLevel( g[ GFX_SSR ] ) - 1;
 		GFX_SET( "r_ssrSteps", steps[l] );
 		GFX_SET( "r_ssrMaxDistance", dist[l] );
+		// reflectivity comes from the materials' specular maps: higher quality lets duller
+		// surfaces reflect too and makes shiny ones reflect a bit more (Medium = cvar defaults)
+		static const char *specScale[4] = { "0.75", "1.0", "1.15", "1.3" };
+		static const char *specThreshold[4] = { "0.2", "0.1", "0.07", "0.05" };
+		GFX_SET( "r_ssrSpecularScale", specScale[l] );
+		GFX_SET( "r_ssrSpecularThreshold", specThreshold[l] );
 	}
 	GFX_SET( "r_dof", g[ GFX_DOF ].on ? "1" : "0" );
 	if ( g[ GFX_DOF ].on ) {
