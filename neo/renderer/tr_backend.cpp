@@ -29,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_imgui.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 static idCVar r_fillWindowAlphaChan( "r_fillWindowAlphaChan", "-1", CVAR_SYSTEM | CVAR_NOCHEAT | CVAR_ARCHIVE, "Make sure alpha channel of windows default framebuffer is completely opaque at the end of each frame. Needed at least when using Wayland with older drivers.\n 1: do this, 0: don't do it, -1: let dhewm3 decide (default)" );
 
@@ -439,6 +441,10 @@ static void	RB_SetBuffer( const void *data ) {
 
 	backEnd.frameCount = cmd->frameCount;
 
+	// Code Modification - Post Processing: glDrawBuffer( GL_BACK ) is only valid for the window framebuffer.
+	RB_PostProcess_BindDefaultFramebuffer();
+	// End of Code Modification - Post Processing
+
 	qglDrawBuffer( cmd->buffer );
 
 	// clear screen for debugging
@@ -527,6 +533,10 @@ RB_SwapBuffers
 =============
 */
 const void	RB_SwapBuffers( const void *data ) {
+	// Code Modification - Post Processing: a subview may have left the post-processing target bound.
+	RB_PostProcess_BindDefaultFramebuffer();
+	// End of Code Modification - Post Processing
+
 	// texture swapping test
 	if ( r_showImages.GetInteger() != 0 ) {
 		RB_ShowImages();

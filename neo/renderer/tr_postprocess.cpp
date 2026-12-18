@@ -1,0 +1,1895 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Post Processing: New file implementing the HDR / post-processing framework.
+//
+// Design notes
+// ------------
+// * The original renderer only knows ARB assembly programs and the window framebuffer. Writing
+//   multi-tap effects (SSR ray marching, golden-angle DoF, radial blur) in ARB assembly is not
+//   practical, so the post chain uses GLSL 1.10 through GL 2.0 entry points that are loaded here,
+//   separately from qgl, so a driver without them simply reports the framework as unsupported.
+// * Eligible 3D views render into an offscreen FBO. Its depth attachment is a sampleable
+//   DEPTH24_STENCIL8 texture, so stencil shadows keep working and the post passes can read depth.
+// * When r_hdr is enabled the color attachment is RGBA16F. The dhewm3 gamma-in-shader hack clamps
+//   the output of every ARB fragment program (MUL_SAT), so draw_arb2.cpp asks this module whether
+//   an unclamped variant has to be injected instead (see R_PostProcess_WantsUnclampedShaders()).
+// * Gamma / brightness are applied once, at the end of the chain, while the FBO is bound the
+//   scene shaders receive brightness 1 / gamma 1 (see R_PostProcess_GetShaderGammaBrightness()).
+// * With r_postProcess 0 nothing in here allocates GPU memory, compiles shaders or binds an FBO.
+//
+// Costs (when enabled)
+// --------------------
+// * Memory: scene color + depth (+ multisampled copies), two full resolution ping-pong targets,
+//   a half resolution bloom/god ray chain and a 256x256 luminance target.
+//   At 1920x1080 with r_hdr 1 this is roughly 60 MB, plus 4x that for the scene with r_multiSamples 4.
+// * GPU: every effect is a fullscreen pass. SSR (up to 64 steps) and DoF (32 taps) are the most
+//   expensive; bloom and tonemapping are cheap. Each effect has its own cvar so its cost is only
+//   paid when it is enabled.
+
+#include "sys/platform.h"
+#include "framework/FileSystem.h"
+#include "framework/CmdSystem.h"
+
+#include "renderer/tr_local.h"
+#include "renderer/tr_postprocess.h"
+
+/*
+=================================================================================
+
+GL constants and entry points that may be missing from older system headers
+
+=================================================================================
+*/
+
+#ifndef APIENTRYP
+#define APIENTRYP APIENTRY *
+#endif
+
+#define PP_GL_FRAMEBUFFER					0x8D40
+#define PP_GL_READ_FRAMEBUFFER				0x8CA8
+#define PP_GL_DRAW_FRAMEBUFFER				0x8CA9
+#define PP_GL_RENDERBUFFER					0x8D41
+#define PP_GL_COLOR_ATTACHMENT0				0x8CE0
+#define PP_GL_DEPTH_ATTACHMENT				0x8D00
+#define PP_GL_STENCIL_ATTACHMENT			0x8D20
+#define PP_GL_FRAMEBUFFER_COMPLETE			0x8CD5
+#define PP_GL_DEPTH24_STENCIL8				0x88F0
+#define PP_GL_DEPTH_STENCIL					0x84F9
+#define PP_GL_UNSIGNED_INT_24_8				0x84FA
+#define PP_GL_RGBA16F						0x881A
+#define PP_GL_MAX_SAMPLES					0x8D57
+#define PP_GL_TEXTURE_COMPARE_MODE			0x884C
+#define PP_GL_DEPTH_TEXTURE_MODE			0x884B
+#define PP_GL_FRAGMENT_SHADER				0x8B30
+#define PP_GL_VERTEX_SHADER					0x8B31
+#define PP_GL_COMPILE_STATUS				0x8B81
+#define PP_GL_LINK_STATUS					0x8B82
+#define PP_GL_INFO_LOG_LENGTH				0x8B84
+#define PP_GL_SAMPLES						0x80A9
+#define PP_GL_SAMPLE_ALPHA_TO_COVERAGE		0x809E
+#define PP_GL_TEXTURE_MAX_LEVEL				0x813D
+
+typedef void	( APIENTRYP ppGenFramebuffers_t )( GLsizei n, GLuint *ids );
+typedef void	( APIENTRYP ppDeleteFramebuffers_t )( GLsizei n, const GLuint *ids );
+typedef void	( APIENTRYP ppBindFramebuffer_t )( GLenum target, GLuint id );
+typedef void	( APIENTRYP ppFramebufferTexture2D_t )( GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level );
+typedef void	( APIENTRYP ppFramebufferRenderbuffer_t )( GLenum target, GLenum attachment, GLenum rbtarget, GLuint rb );
+typedef GLenum	( APIENTRYP ppCheckFramebufferStatus_t )( GLenum target );
+typedef void	( APIENTRYP ppGenRenderbuffers_t )( GLsizei n, GLuint *ids );
+typedef void	( APIENTRYP ppDeleteRenderbuffers_t )( GLsizei n, const GLuint *ids );
+typedef void	( APIENTRYP ppBindRenderbuffer_t )( GLenum target, GLuint id );
+typedef void	( APIENTRYP ppRenderbufferStorageMultisample_t )( GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height );
+typedef void	( APIENTRYP ppBlitFramebuffer_t )( GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter );
+typedef void	( APIENTRYP ppGenerateMipmap_t )( GLenum target );
+
+typedef GLuint	( APIENTRYP ppCreateShader_t )( GLenum type );
+typedef void	( APIENTRYP ppDeleteShader_t )( GLuint shader );
+typedef void	( APIENTRYP ppShaderSource_t )( GLuint shader, GLsizei count, const char * const *strings, const GLint *lengths );
+typedef void	( APIENTRYP ppCompileShader_t )( GLuint shader );
+typedef void	( APIENTRYP ppGetShaderiv_t )( GLuint shader, GLenum pname, GLint *params );
+typedef void	( APIENTRYP ppGetShaderInfoLog_t )( GLuint shader, GLsizei maxLength, GLsizei *length, char *log );
+typedef GLuint	( APIENTRYP ppCreateProgram_t )( void );
+typedef void	( APIENTRYP ppDeleteProgram_t )( GLuint program );
+typedef void	( APIENTRYP ppAttachShader_t )( GLuint program, GLuint shader );
+typedef void	( APIENTRYP ppLinkProgram_t )( GLuint program );
+typedef void	( APIENTRYP ppGetProgramiv_t )( GLuint program, GLenum pname, GLint *params );
+typedef void	( APIENTRYP ppGetProgramInfoLog_t )( GLuint program, GLsizei maxLength, GLsizei *length, char *log );
+typedef void	( APIENTRYP ppUseProgram_t )( GLuint program );
+typedef GLint	( APIENTRYP ppGetUniformLocation_t )( GLuint program, const char *name );
+typedef void	( APIENTRYP ppUniform1i_t )( GLint location, GLint v0 );
+typedef void	( APIENTRYP ppUniform1f_t )( GLint location, GLfloat v0 );
+typedef void	( APIENTRYP ppUniform2f_t )( GLint location, GLfloat v0, GLfloat v1 );
+typedef void	( APIENTRYP ppUniform3f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2 );
+typedef void	( APIENTRYP ppUniform4f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3 );
+typedef void	( APIENTRYP ppUniformMatrix3fv_t )( GLint location, GLsizei count, GLboolean transpose, const GLfloat *value );
+typedef void	( APIENTRYP ppUniformMatrix4fv_t )( GLint location, GLsizei count, GLboolean transpose, const GLfloat *value );
+
+static struct ppGL_t {
+	ppGenFramebuffers_t					GenFramebuffers;
+	ppDeleteFramebuffers_t				DeleteFramebuffers;
+	ppBindFramebuffer_t					BindFramebuffer;
+	ppFramebufferTexture2D_t			FramebufferTexture2D;
+	ppFramebufferRenderbuffer_t			FramebufferRenderbuffer;
+	ppCheckFramebufferStatus_t			CheckFramebufferStatus;
+	ppGenRenderbuffers_t				GenRenderbuffers;
+	ppDeleteRenderbuffers_t				DeleteRenderbuffers;
+	ppBindRenderbuffer_t				BindRenderbuffer;
+	ppRenderbufferStorageMultisample_t	RenderbufferStorageMultisample;
+	ppBlitFramebuffer_t					BlitFramebuffer;
+	ppGenerateMipmap_t					GenerateMipmap;
+
+	ppCreateShader_t					CreateShader;
+	ppDeleteShader_t					DeleteShader;
+	ppShaderSource_t					ShaderSource;
+	ppCompileShader_t					CompileShader;
+	ppGetShaderiv_t						GetShaderiv;
+	ppGetShaderInfoLog_t				GetShaderInfoLog;
+	ppCreateProgram_t					CreateProgram;
+	ppDeleteProgram_t					DeleteProgram;
+	ppAttachShader_t					AttachShader;
+	ppLinkProgram_t						LinkProgram;
+	ppGetProgramiv_t					GetProgramiv;
+	ppGetProgramInfoLog_t				GetProgramInfoLog;
+	ppUseProgram_t						UseProgram;
+	ppGetUniformLocation_t				GetUniformLocation;
+	ppUniform1i_t						Uniform1i;
+	ppUniform1f_t						Uniform1f;
+	ppUniform2f_t						Uniform2f;
+	ppUniform3f_t						Uniform3f;
+	ppUniform4f_t						Uniform4f;
+	ppUniformMatrix3fv_t				UniformMatrix3fv;
+	ppUniformMatrix4fv_t				UniformMatrix4fv;
+} ppgl;
+
+/*
+=================================================================================
+
+CVars
+
+=================================================================================
+*/
+
+idCVar r_postProcess( "r_postProcess", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Render the 3D view into an offscreen target and run the post-processing chain (HDR, bloom, god rays, SSR, DoF, motion blur, color effects). 0 keeps the original renderer path" );
+idCVar r_hdr( "r_hdr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Render the scene into a floating point (RGBA16F) target and tonemap it. Needs r_postProcess 1" );
+idCVar r_hdrToneMap( "r_hdrToneMap", "3", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "HDR tonemapping operator: 0 = clamp, 1 = Reinhard (extended), 2 = filmic (Hable), 3 = ACES (fitted)", 0, 3 );
+idCVar r_hdrExposure( "r_hdrExposure", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "HDR exposure multiplier applied before tonemapping" );
+idCVar r_hdrWhitePoint( "r_hdrWhitePoint", "4.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "HDR white point for the Reinhard and filmic tonemappers" );
+idCVar r_hdrAutoExposure( "r_hdrAutoExposure", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Adapt the HDR exposure to the average scene luminance (eye adaptation)" );
+idCVar r_hdrAutoExposureKey( "r_hdrAutoExposureKey", "0.18", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Target middle grey for the automatic exposure" );
+idCVar r_hdrAutoExposureMin( "r_hdrAutoExposureMin", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Minimum automatic exposure multiplier" );
+idCVar r_hdrAutoExposureMax( "r_hdrAutoExposureMax", "3.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum automatic exposure multiplier" );
+idCVar r_hdrAutoExposureSpeed( "r_hdrAutoExposureSpeed", "1.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "How fast the eye adapts to luminance changes (per second)" );
+
+idCVar r_bloom( "r_bloom", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable bloom. Needs r_postProcess 1" );
+idCVar r_bloomThreshold( "r_bloomThreshold", "0.8", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Luminance above which pixels contribute to bloom (use values > 1 with r_hdr 1)" );
+idCVar r_bloomKnee( "r_bloomKnee", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Soft knee of the bloom threshold (0 = hard cut)" );
+idCVar r_bloomIntensity( "r_bloomIntensity", "0.3", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Strength of the bloom added to the image" );
+idCVar r_bloomRadius( "r_bloomRadius", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Scale of the bloom blur kernel" );
+
+idCVar r_godRays( "r_godRays", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable screen space crepuscular rays (volumetric light shafts) from the dominant visible light. Needs r_postProcess 1" );
+idCVar r_godRaysThreshold( "r_godRaysThreshold", "0.6", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Luminance above which pixels emit light shafts" );
+idCVar r_godRaysDensity( "r_godRaysDensity", "0.9", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Length of the light shafts (fraction of the distance to the light)" );
+idCVar r_godRaysWeight( "r_godRaysWeight", "0.06", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Weight of each light shaft sample" );
+idCVar r_godRaysDecay( "r_godRaysDecay", "0.97", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Per sample falloff of the light shafts" );
+idCVar r_godRaysIntensity( "r_godRaysIntensity", "0.6", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Overall strength of the light shafts" );
+
+idCVar r_ssr( "r_ssr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable screen space reflections. Needs r_postProcess 1" );
+idCVar r_ssrStrength( "r_ssrStrength", "0.35", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum blend factor of the reflections" );
+idCVar r_ssrReflectivity( "r_ssrReflectivity", "0.15", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Reflectivity at normal incidence (fresnel F0)" );
+idCVar r_ssrMaxDistance( "r_ssrMaxDistance", "768", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum reflection ray length in world units" );
+idCVar r_ssrThickness( "r_ssrThickness", "16", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Assumed thickness of the depth buffer surfaces in world units" );
+idCVar r_ssrSteps( "r_ssrSteps", "32", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Number of ray march steps (cost scales linearly)", 4, 64 );
+idCVar r_ssrFloorsOnly( "r_ssrFloorsOnly", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Only apply reflections to upward facing surfaces (Doom 3 materials have no reflectivity information)" );
+
+idCVar r_dof( "r_dof", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable depth of field. Needs r_postProcess 1" );
+idCVar r_dofFocusDistance( "r_dofFocusDistance", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Focus distance in world units, 0 = auto focus on the screen center" );
+idCVar r_dofFocusRange( "r_dofFocusRange", "512", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Distance from the focus plane at which the blur reaches its maximum" );
+idCVar r_dofMaxBlur( "r_dofMaxBlur", "6", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum blur radius in pixels" );
+idCVar r_dofNearBlur( "r_dofNearBlur", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Blur multiplier for objects in front of the focus plane (0 = only blur the background)" );
+
+idCVar r_motionBlur( "r_motionBlur", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable camera motion blur. Needs r_postProcess 1" );
+idCVar r_motionBlurScale( "r_motionBlurScale", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Shutter fraction: scale of the per frame camera motion used for the blur" );
+idCVar r_motionBlurMaxLength( "r_motionBlurMaxLength", "0.04", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum blur length as a fraction of the screen" );
+idCVar r_motionBlurSamples( "r_motionBlurSamples", "12", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Samples along the motion vector", 2, 32 );
+
+idCVar r_postSharpen( "r_postSharpen", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: sharpen strength" );
+idCVar r_postVignette( "r_postVignette", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: vignette strength" );
+idCVar r_postFilmGrain( "r_postFilmGrain", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: film grain strength" );
+idCVar r_postChromaticAberration( "r_postChromaticAberration", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: chromatic aberration strength" );
+idCVar r_postSaturation( "r_postSaturation", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: color saturation (1 = unchanged)" );
+idCVar r_postContrast( "r_postContrast", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: contrast (1 = unchanged)" );
+idCVar r_postColorTint( "r_postColorTint", "1 1 1", CVAR_RENDERER | CVAR_ARCHIVE, "Pixel shader effect: RGB color multiplier" );
+idCVar r_postCustomShader( "r_postCustomShader", "", CVAR_RENDERER | CVAR_ARCHIVE, "Pixel shader effect: GLSL fragment shader file (relative to the game directory, e.g. glprogs/mypost.glsl) applied last. See tr_postprocess.cpp for the available inputs" );
+
+idCVar r_alphaToCoverage( "r_alphaToCoverage", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Use alpha-to-coverage for alpha tested (perforated) surfaces when multisampling is active, which antialiases grates, fences and foliage" );
+
+/*
+=================================================================================
+
+GLSL sources
+
+=================================================================================
+*/
+
+static const char *ppVertexShader =
+	"#version 110\n"
+	"varying vec2 v_uv;\n"
+	"void main() {\n"
+	"	v_uv = gl_MultiTexCoord0.xy;\n"
+	"	gl_Position = gl_Vertex;\n"
+	"}\n";
+
+// shared helpers, prepended to every fragment shader (including r_postCustomShader)
+static const char *ppFragmentCommon =
+	"#version 110\n"
+	"varying vec2 v_uv;\n"
+	"uniform vec4 u_proj;        // projectionMatrix[0], [5], [8], [9]\n"
+	"uniform vec2 u_depthParams; // projectionMatrix[10], [14]\n"
+	"uniform vec2 u_texel;       // 1 / size of the target being rendered\n"
+	"uniform float u_time;       // seconds\n"
+	"float PP_Luma( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }\n"
+	// The weapon / view model is drawn with glDepthRange( 0, 0.5 ), world geometry is always > 0.5
+	// (unless it is closer than 2 * r_znear), so this cheaply identifies first person pixels.
+	"bool PP_IsViewModel( float d ) { return d < 0.5; }\n"
+	"bool PP_IsSky( float d ) { return d > 0.99999; }\n"
+	// Doom 3 uses an infinite far plane: dist = P14 / ( zndc + P10 ), clamped to avoid the singularity
+	"float PP_LinearDepth( float d ) {\n"
+	"	float z = min( d * 2.0 - 1.0, -u_depthParams.x - 0.00001 );\n"
+	"	return u_depthParams.y / ( z + u_depthParams.x );\n"
+	"}\n"
+	"vec3 PP_ViewPos( vec2 uv, float dist ) {\n"
+	"	vec2 ndc = uv * 2.0 - 1.0;\n"
+	"	return vec3( ( ndc.x + u_proj.z ) * dist / u_proj.x, ( ndc.y + u_proj.w ) * dist / u_proj.y, -dist );\n"
+	"}\n"
+	"vec2 PP_ProjectToUV( vec3 p ) {\n"
+	"	vec2 ndc = vec2( u_proj.x * p.x + u_proj.z * p.z, u_proj.y * p.y + u_proj.w * p.z ) / -p.z;\n"
+	"	return ndc * 0.5 + 0.5;\n"
+	"}\n";
+
+// 2x downsample with an optional soft threshold (bloom bright pass)
+static const char *ppFragBright =
+	"uniform sampler2D u_src;\n"
+	"uniform vec2 u_srcTexel;\n"
+	"uniform float u_threshold;\n"
+	"uniform float u_knee;\n"
+	"uniform float u_useThreshold;\n"
+	"void main() {\n"
+	"	vec3 c = texture2D( u_src, v_uv + u_srcTexel * vec2( -1.0, -1.0 ) ).rgb;\n"
+	"	c += texture2D( u_src, v_uv + u_srcTexel * vec2(  1.0, -1.0 ) ).rgb;\n"
+	"	c += texture2D( u_src, v_uv + u_srcTexel * vec2( -1.0,  1.0 ) ).rgb;\n"
+	"	c += texture2D( u_src, v_uv + u_srcTexel * vec2(  1.0,  1.0 ) ).rgb;\n"
+	"	c = clamp( c * 0.25, 0.0, 64000.0 );\n" // keep half float infinities out of the blur
+	"	if ( u_useThreshold > 0.5 ) {\n"
+	"		float l = PP_Luma( c );\n"
+	"		float k = max( u_knee * u_threshold, 0.00001 );\n"
+	"		float soft = clamp( l - u_threshold + k, 0.0, 2.0 * k );\n"
+	"		soft = soft * soft / ( 4.0 * k );\n"
+	"		c *= max( soft, l - u_threshold ) / max( l, 0.00001 );\n"
+	"	}\n"
+	"	gl_FragColor = vec4( c, 1.0 );\n"
+	"}\n";
+
+// separable 9 tap gaussian using linear filtering (5 fetches)
+static const char *ppFragBlur =
+	"uniform sampler2D u_src;\n"
+	"uniform vec2 u_dir;\n"
+	"void main() {\n"
+	"	vec3 c = texture2D( u_src, v_uv ).rgb * 0.2270270270;\n"
+	"	c += ( texture2D( u_src, v_uv + u_dir * 1.3846153846 ).rgb + texture2D( u_src, v_uv - u_dir * 1.3846153846 ).rgb ) * 0.3162162162;\n"
+	"	c += ( texture2D( u_src, v_uv + u_dir * 3.2307692308 ).rgb + texture2D( u_src, v_uv - u_dir * 3.2307692308 ).rgb ) * 0.0702702703;\n"
+	"	gl_FragColor = vec4( c, 1.0 );\n"
+	"}\n";
+
+// occlusion mask for the light shafts: bright pixels at or behind the light emit, everything in front occludes
+static const char *ppFragGodMask =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform float u_threshold;\n"
+	"uniform float u_lightDist;\n" // <= 0 for parallel (sun) lights: only the sky emits
+	"uniform vec2 u_lightUV;\n"
+	"uniform float u_aspect;\n"
+	"void main() {\n"
+	"	float d = texture2D( u_depth, v_uv ).r;\n"
+	"	vec3 c = clamp( texture2D( u_src, v_uv ).rgb, 0.0, 64000.0 );\n"
+	"	float emit = 0.0;\n"
+	"	if ( !PP_IsViewModel( d ) ) {\n"
+	"		if ( u_lightDist <= 0.0 ) {\n"
+	"			emit = PP_IsSky( d ) || d > 0.9994 ? 1.0 : 0.0;\n"
+	"		} else {\n"
+	"			emit = smoothstep( u_lightDist * 0.6, u_lightDist * 0.95, PP_LinearDepth( d ) );\n"
+	"		}\n"
+	"	}\n"
+	"	float l = PP_Luma( c );\n"
+	"	float bright = max( l - u_threshold, 0.0 ) / max( l, 0.00001 );\n"
+	"	float falloff = 1.0 - smoothstep( 0.0, 0.8, length( ( v_uv - u_lightUV ) * vec2( u_aspect, 1.0 ) ) );\n"
+	"	gl_FragColor = vec4( c * bright * emit * falloff, 1.0 );\n"
+	"}\n";
+
+// radial blur towards the light (GPU Gems 3, chapter 13)
+static const char *ppFragGodRays =
+	"uniform sampler2D u_src;\n"
+	"uniform vec2 u_lightUV;\n"
+	"uniform float u_density;\n"
+	"uniform float u_weight;\n"
+	"uniform float u_decay;\n"
+	"uniform float u_intensity;\n"
+	"void main() {\n"
+	"	const int NUM_SAMPLES = 64;\n"
+	"	vec2 delta = ( v_uv - u_lightUV ) * ( u_density / float( NUM_SAMPLES ) );\n"
+	"	vec2 uv = v_uv;\n"
+	"	float illum = 1.0;\n"
+	"	vec3 sum = vec3( 0.0 );\n"
+	"	for ( int i = 0; i < NUM_SAMPLES; i++ ) {\n"
+	"		uv -= delta;\n"
+	"		sum += texture2D( u_src, uv ).rgb * ( illum * u_weight );\n"
+	"		illum *= u_decay;\n"
+	"	}\n"
+	"	gl_FragColor = vec4( sum * u_intensity, 1.0 );\n"
+	"}\n";
+
+// screen space reflections: normals are reconstructed from depth since there is no G-buffer
+static const char *ppFragSSR =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform mat3 u_worldToView;\n"
+	"uniform float u_strength;\n"
+	"uniform float u_reflectivity;\n"
+	"uniform float u_maxDist;\n"
+	"uniform float u_thickness;\n"
+	"uniform float u_floorsOnly;\n"
+	"uniform int u_steps;\n"
+	"vec3 PosAt( vec2 uv ) { return PP_ViewPos( uv, PP_LinearDepth( texture2D( u_depth, uv ).r ) ); }\n"
+	"void main() {\n"
+	"	vec3 base = texture2D( u_src, v_uv ).rgb;\n"
+	"	float d = texture2D( u_depth, v_uv ).r;\n"
+	"	if ( PP_IsViewModel( d ) || PP_IsSky( d ) ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	"	vec3 p = PP_ViewPos( v_uv, PP_LinearDepth( d ) );\n"
+	// pick the neighbor on the same surface for each axis so depth discontinuities don't bend the normal
+	"	vec3 pr = PosAt( v_uv + vec2( u_texel.x, 0.0 ) );\n"
+	"	vec3 pl = PosAt( v_uv - vec2( u_texel.x, 0.0 ) );\n"
+	"	vec3 pu = PosAt( v_uv + vec2( 0.0, u_texel.y ) );\n"
+	"	vec3 pd = PosAt( v_uv - vec2( 0.0, u_texel.y ) );\n"
+	"	vec3 dx = ( abs( pr.z - p.z ) < abs( p.z - pl.z ) ) ? pr - p : p - pl;\n"
+	"	vec3 dy = ( abs( pu.z - p.z ) < abs( p.z - pd.z ) ) ? pu - p : p - pd;\n"
+	"	vec3 n = normalize( cross( dx, dy ) );\n"
+	"	if ( dot( n, p ) > 0.0 ) { n = -n; }\n"
+	"	float mask = 1.0;\n"
+	"	if ( u_floorsOnly > 0.5 ) {\n"
+	"		vec3 nw = n * u_worldToView;\n" // row vector * matrix = transpose( worldToView ) * n
+	"		mask = smoothstep( 0.7, 0.9, nw.z );\n"
+	"	}\n"
+	"	if ( mask <= 0.0 ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	"	vec3 v = normalize( p );\n"
+	"	vec3 r = normalize( reflect( v, n ) );\n"
+	"	float stepLen = u_maxDist / float( u_steps );\n"
+	"	vec3 pos = p + n * 0.5;\n"
+	"	vec3 prevPos = pos;\n"
+	"	vec2 hitUV = vec2( 0.0 );\n"
+	"	bool hit = false;\n"
+	"	for ( int i = 0; i < 64; i++ ) {\n"
+	"		if ( i >= u_steps ) { break; }\n"
+	"		prevPos = pos;\n"
+	"		pos += r * stepLen;\n"
+	"		if ( pos.z > -1.0 ) { break; }\n"
+	"		vec2 uv = PP_ProjectToUV( pos );\n"
+	"		if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 ) { break; }\n"
+	"		float sd = texture2D( u_depth, uv ).r;\n"
+	"		if ( PP_IsViewModel( sd ) ) { continue; }\n"
+	"		float diff = -pos.z - PP_LinearDepth( sd );\n"
+	"		if ( diff > 0.0 && diff < u_thickness + stepLen ) {\n"
+	"			vec3 a = prevPos;\n"
+	"			vec3 b = pos;\n"
+	"			for ( int j = 0; j < 6; j++ ) {\n"
+	"				vec3 m = ( a + b ) * 0.5;\n"
+	"				vec2 muv = PP_ProjectToUV( m );\n"
+	"				if ( -m.z > PP_LinearDepth( texture2D( u_depth, muv ).r ) ) { b = m; } else { a = m; }\n"
+	"			}\n"
+	"			hitUV = PP_ProjectToUV( b );\n"
+	"			pos = b;\n"
+	"			hit = true;\n"
+	"			break;\n"
+	"		}\n"
+	"	}\n"
+	"	if ( !hit ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	"	vec3 refl = texture2D( u_src, hitUV ).rgb;\n"
+	"	vec2 edge = smoothstep( 0.0, 0.08, hitUV ) * ( 1.0 - smoothstep( 0.92, 1.0, hitUV ) );\n"
+	"	float fade = edge.x * edge.y * ( 1.0 - clamp( length( pos - p ) / u_maxDist, 0.0, 1.0 ) );\n"
+	"	float fresnel = u_reflectivity + ( 1.0 - u_reflectivity ) * pow( 1.0 - max( dot( -v, n ), 0.0 ), 5.0 );\n"
+	"	float k = clamp( u_strength * fresnel * fade * mask, 0.0, 1.0 );\n"
+	"	gl_FragColor = vec4( mix( base, refl, k ), 1.0 );\n"
+	"}\n";
+
+// depth of field: golden angle gather weighted by each sample's circle of confusion
+static const char *ppFragDoF =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform float u_focusDist;\n"
+	"uniform float u_focusRange;\n"
+	"uniform float u_maxBlur;\n"
+	"uniform float u_nearBlur;\n"
+	"float FocusDistance() {\n"
+	"	if ( u_focusDist > 0.0 ) { return u_focusDist; }\n"
+	"	float sum = 0.0;\n"
+	"	float cnt = 0.0;\n"
+	"	for ( int i = 0; i < 5; i++ ) {\n"
+	"		vec2 o = vec2( 0.0 );\n"
+	"		if ( i == 1 ) { o = vec2( 0.02, 0.0 ); } else if ( i == 2 ) { o = vec2( -0.02, 0.0 ); }\n"
+	"		else if ( i == 3 ) { o = vec2( 0.0, 0.02 ); } else if ( i == 4 ) { o = vec2( 0.0, -0.02 ); }\n"
+	"		float d = texture2D( u_depth, vec2( 0.5 ) + o ).r;\n"
+	"		if ( !PP_IsViewModel( d ) ) { sum += min( PP_LinearDepth( d ), 8192.0 ); cnt += 1.0; }\n"
+	"	}\n"
+	"	return cnt > 0.0 ? sum / cnt : 8192.0;\n"
+	"}\n"
+	"float CoC( float dist, float focus ) {\n"
+	"	float c = clamp( ( dist - focus ) / u_focusRange, -1.0, 1.0 );\n"
+	"	if ( c < 0.0 ) { c *= u_nearBlur; }\n"
+	"	return abs( c ) * u_maxBlur;\n"
+	"}\n"
+	"void main() {\n"
+	"	vec3 center = texture2D( u_src, v_uv ).rgb;\n"
+	"	float cd = texture2D( u_depth, v_uv ).r;\n"
+	"	if ( PP_IsViewModel( cd ) ) { gl_FragColor = vec4( center, 1.0 ); return; }\n"
+	"	float focus = FocusDistance();\n"
+	"	float cdist = PP_LinearDepth( cd );\n"
+	"	float cc = CoC( cdist, focus );\n"
+	"	vec3 sum = center;\n"
+	"	float wsum = 1.0;\n"
+	"	const int TAPS = 32;\n"
+	"	for ( int i = 0; i < TAPS; i++ ) {\n"
+	"		float r = sqrt( ( float( i ) + 0.5 ) / float( TAPS ) ) * u_maxBlur;\n"
+	"		float a = float( i ) * 2.39996323;\n"
+	"		vec2 uv = v_uv + vec2( cos( a ), sin( a ) ) * r * u_texel;\n"
+	"		float sd = texture2D( u_depth, uv ).r;\n"
+	"		if ( PP_IsViewModel( sd ) ) { continue; }\n"
+	"		float sdist = PP_LinearDepth( sd );\n"
+	"		float sc = CoC( sdist, focus );\n"
+	// samples in front may spread over this pixel; samples behind it are limited by this pixel's blur,
+	// so sharp foreground objects are not smeared over a blurred background
+	"		float reach = ( sdist < cdist ) ? sc : min( sc, cc );\n"
+	"		float w = clamp( reach - r + 1.0, 0.0, 1.0 );\n"
+	"		sum += texture2D( u_src, uv ).rgb * w;\n"
+	"		wsum += w;\n"
+	"	}\n"
+	"	gl_FragColor = vec4( sum / wsum, 1.0 );\n"
+	"}\n";
+
+// camera motion blur by reprojecting the depth buffer with the previous frame's matrices
+static const char *ppFragMotionBlur =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform mat4 u_reproject;\n" // previous projection * previous modelview * inverse( current modelview )
+	"uniform float u_scale;\n"
+	"uniform float u_maxLen;\n"
+	"uniform int u_samples;\n"
+	"void main() {\n"
+	"	vec3 c = texture2D( u_src, v_uv ).rgb;\n"
+	"	float d = texture2D( u_depth, v_uv ).r;\n"
+	"	if ( PP_IsViewModel( d ) ) { gl_FragColor = vec4( c, 1.0 ); return; }\n"
+	"	vec4 prev = u_reproject * vec4( PP_ViewPos( v_uv, PP_LinearDepth( d ) ), 1.0 );\n"
+	"	if ( prev.w <= 0.001 ) { gl_FragColor = vec4( c, 1.0 ); return; }\n"
+	"	vec2 vel = ( v_uv - ( prev.xy / prev.w * 0.5 + 0.5 ) ) * u_scale;\n"
+	"	float len = length( vel );\n"
+	"	if ( len > u_maxLen ) { vel *= u_maxLen / len; }\n"
+	"	if ( length( vel / u_texel ) < 0.5 ) { gl_FragColor = vec4( c, 1.0 ); return; }\n"
+	"	vec3 sum = c;\n"
+	"	float w = 1.0;\n"
+	"	for ( int i = 0; i < 32; i++ ) {\n"
+	"		if ( i >= u_samples ) { break; }\n"
+	"		vec2 uv = v_uv + vel * ( float( i ) / float( u_samples - 1 ) - 0.5 );\n"
+	"		if ( PP_IsViewModel( texture2D( u_depth, uv ).r ) ) { continue; }\n" // don't smear the weapon
+	"		sum += texture2D( u_src, uv ).rgb;\n"
+	"		w += 1.0;\n"
+	"	}\n"
+	"	gl_FragColor = vec4( sum / w, 1.0 );\n"
+	"}\n";
+
+// log luminance for the automatic exposure, averaged with mipmaps
+static const char *ppFragLuminance =
+	"uniform sampler2D u_src;\n"
+	"void main() {\n"
+	"	float l = PP_Luma( clamp( texture2D( u_src, v_uv ).rgb, 0.0, 64000.0 ) );\n"
+	"	gl_FragColor = vec4( log( max( l, 0.0001 ) ), 0.0, 0.0, 1.0 );\n"
+	"}\n";
+
+static const char *ppFragAdapt =
+	"uniform sampler2D u_lum;\n"
+	"uniform sampler2D u_prev;\n"
+	"uniform float u_rate;\n"
+	"void main() {\n"
+	"	float avg = exp( texture2D( u_lum, vec2( 0.5 ), 16.0 ).r );\n" // bias reaches the 1x1 mip level
+	"	float prev = texture2D( u_prev, vec2( 0.5 ) ).r;\n"
+	"	gl_FragColor = vec4( prev + ( avg - prev ) * u_rate, 0.0, 0.0, 1.0 );\n"
+	"}\n";
+
+// composite, exposure, tonemapping, color grading, gamma and the per pixel effects
+static const char *ppFragFinal =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_bloom0;\n"
+	"uniform sampler2D u_bloom1;\n"
+	"uniform sampler2D u_bloom2;\n"
+	"uniform sampler2D u_bloom3;\n"
+	"uniform sampler2D u_god;\n"
+	"uniform sampler2D u_adapt;\n"
+	"uniform float u_useBloom;\n"
+	"uniform float u_bloomIntensity;\n"
+	"uniform vec4 u_bloomWeights;\n"
+	"uniform float u_useGod;\n"
+	"uniform float u_godStrength;\n"
+	"uniform float u_hdr;\n"
+	"uniform float u_exposure;\n"
+	"uniform float u_autoExposure;\n"
+	"uniform vec3 u_autoExposureParms;\n" // key, min, max
+	"uniform int u_toneMap;\n"
+	"uniform float u_whitePoint;\n"
+	"uniform float u_saturation;\n"
+	"uniform float u_contrast;\n"
+	"uniform vec3 u_tint;\n"
+	"uniform float u_applyGamma;\n"
+	"uniform vec2 u_gammaBrightness;\n" // brightness, 1 / gamma
+	"uniform float u_sharpen;\n"
+	"uniform float u_vignette;\n"
+	"uniform float u_grain;\n"
+	"uniform float u_chromatic;\n"
+	"vec3 Fetch( vec2 uv ) {\n"
+	"	if ( u_chromatic > 0.0 ) {\n"
+	"		vec2 dir = ( uv - 0.5 ) * u_chromatic * 0.01;\n"
+	"		return vec3( texture2D( u_src, uv + dir ).r, texture2D( u_src, uv ).g, texture2D( u_src, uv - dir ).b );\n"
+	"	}\n"
+	"	return texture2D( u_src, uv ).rgb;\n"
+	"}\n"
+	"vec3 Hable( vec3 x ) {\n"
+	"	const float A = 0.15; const float B = 0.50; const float C = 0.10;\n"
+	"	const float D = 0.20; const float E = 0.02; const float F = 0.30;\n"
+	"	return ( ( x * ( A * x + C * B ) + D * E ) / ( x * ( A * x + B ) + D * F ) ) - E / F;\n"
+	"}\n"
+	"vec3 ToneMap( vec3 c ) {\n"
+	"	if ( u_toneMap == 1 ) {\n"
+	"		float w2 = u_whitePoint * u_whitePoint;\n"
+	"		return c * ( 1.0 + c / w2 ) / ( 1.0 + c );\n"
+	"	} else if ( u_toneMap == 2 ) {\n"
+	"		return Hable( c * 2.0 ) / Hable( vec3( u_whitePoint ) );\n"
+	"	} else if ( u_toneMap == 3 ) {\n"
+	"		return clamp( ( c * ( 2.51 * c + 0.03 ) ) / ( c * ( 2.43 * c + 0.59 ) + 0.14 ), 0.0, 1.0 );\n"
+	"	}\n"
+	"	return clamp( c, 0.0, 1.0 );\n"
+	"}\n"
+	"void main() {\n"
+	"	vec3 c = Fetch( v_uv );\n"
+	"	if ( u_sharpen > 0.0 ) {\n"
+	"		vec3 n = Fetch( v_uv + vec2( u_texel.x, 0.0 ) ) + Fetch( v_uv - vec2( u_texel.x, 0.0 ) )\n"
+	"		       + Fetch( v_uv + vec2( 0.0, u_texel.y ) ) + Fetch( v_uv - vec2( 0.0, u_texel.y ) );\n"
+	"		c = max( c + ( c * 4.0 - n ) * ( u_sharpen * 0.25 ), 0.0 );\n"
+	"	}\n"
+	"	if ( u_useBloom > 0.5 ) {\n"
+	"		vec3 b = texture2D( u_bloom0, v_uv ).rgb * u_bloomWeights.x + texture2D( u_bloom1, v_uv ).rgb * u_bloomWeights.y\n"
+	"		       + texture2D( u_bloom2, v_uv ).rgb * u_bloomWeights.z + texture2D( u_bloom3, v_uv ).rgb * u_bloomWeights.w;\n"
+	"		c += b * u_bloomIntensity;\n"
+	"	}\n"
+	"	if ( u_useGod > 0.5 ) {\n"
+	"		c += texture2D( u_god, v_uv ).rgb * u_godStrength;\n"
+	"	}\n"
+	"	if ( u_hdr > 0.5 ) {\n"
+	"		float e = u_exposure;\n"
+	"		if ( u_autoExposure > 0.5 ) {\n"
+	"			float avg = max( texture2D( u_adapt, vec2( 0.5 ) ).r, 0.0001 );\n"
+	"			e *= clamp( u_autoExposureParms.x / avg, u_autoExposureParms.y, u_autoExposureParms.z );\n"
+	"		}\n"
+	"		c = ToneMap( max( c * e, 0.0 ) );\n"
+	"	}\n"
+	"	float l = PP_Luma( c );\n"
+	"	c = mix( vec3( l ), c, u_saturation );\n"
+	"	c = ( c - 0.5 ) * u_contrast + 0.5;\n"
+	"	c = max( c * u_tint, 0.0 );\n"
+	"	if ( u_applyGamma > 0.5 ) {\n"
+	"		c = pow( clamp( c * u_gammaBrightness.x, 0.0, 1.0 ), vec3( u_gammaBrightness.y ) );\n"
+	"	}\n"
+	"	if ( u_vignette > 0.0 ) {\n"
+	"		vec2 d = v_uv - 0.5;\n"
+	"		c *= clamp( 1.0 - dot( d, d ) * u_vignette * 2.0, 0.0, 1.0 );\n"
+	"	}\n"
+	"	if ( u_grain > 0.0 ) {\n"
+	"		float n = fract( sin( dot( v_uv + fract( u_time * 0.37 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );\n"
+	"		c += ( n - 0.5 ) * u_grain;\n"
+	"	}\n"
+	"	gl_FragColor = vec4( clamp( c, 0.0, 1.0 ), 1.0 );\n"
+	"}\n";
+
+/*
+=================================================================================
+
+State
+
+=================================================================================
+*/
+
+typedef struct {
+	GLuint	fbo;
+	GLuint	tex;
+	int		width;
+	int		height;
+} ppTarget_t;
+
+enum {
+	PPP_BRIGHT,
+	PPP_BLUR,
+	PPP_GODMASK,
+	PPP_GODRAYS,
+	PPP_SSR,
+	PPP_DOF,
+	PPP_MOTIONBLUR,
+	PPP_LUMINANCE,
+	PPP_ADAPT,
+	PPP_FINAL,
+	PPP_CUSTOM,
+	PPP_NUM
+};
+
+static const int PP_BLOOM_LEVELS = 4;
+static const int PP_LUM_SIZE = 256;
+
+static struct ppState_t {
+	bool		loaded;				// entry points looked up
+	bool		supported;			// FBO + GLSL available
+	bool		hdrSupported;		// float textures available
+	bool		programsTried;		// compiled once (successfully or not)
+	bool		programsOk;
+	bool		disabledByError;	// stop trying after a failure until vid_restart / reloadPostProcess
+
+	int			defaultSamples;		// MSAA samples of the window framebuffer
+	int			maxSamples;
+
+	// allocated configuration
+	int			width;
+	int			height;
+	int			samples;
+	bool		hdr;
+	bool		allocated;
+
+	GLuint		sceneFBO;			// rendered into (multisampled if samples > 1)
+	GLuint		msColorRB;
+	GLuint		msDepthRB;
+	GLuint		resolveFBO;			// single sampled textures the post chain reads
+	GLuint		sceneColor;
+	GLuint		sceneDepth;
+
+	ppTarget_t	ping[2];
+	ppTarget_t	bloom[PP_BLOOM_LEVELS];
+	ppTarget_t	bloomTmp[PP_BLOOM_LEVELS];
+	ppTarget_t	godMask;
+	ppTarget_t	godRays;
+	ppTarget_t	lum;
+	ppTarget_t	adapt[2];
+	ppTarget_t	ldr;
+	int			adaptIndex;
+	bool		adaptValid;
+
+	GLuint		programs[PPP_NUM];
+	GLuint		vertexShader;
+	idStr		customShaderName;
+
+	// per view state
+	bool		fboBound;			// the scene FBO is the current render target
+	bool		copyRebind;			// a copy resolved the MSAA target and changed the read binding
+
+	// motion blur history
+	bool		havePrevView;
+	float		prevModelView[16];
+	float		prevProjection[16];
+	idVec3		prevOrigin;
+	double		prevTime;
+	int			lastProcessedFrame;
+
+	// god ray light tracking, to fade instead of popping when the dominant light changes
+	const void *godLight;
+	float		godFade;
+
+	bool		lastUnclamped;		// state the ARB programs were built for
+} pp;
+
+/*
+=================================================================================
+
+Helpers
+
+=================================================================================
+*/
+
+static void *PP_GetProc( const char *name, const char *alt ) {
+	void *p = (void *)GLimp_ExtensionPointer( name );
+	if ( !p && alt ) {
+		p = (void *)GLimp_ExtensionPointer( alt );
+	}
+	return p;
+}
+
+#define PP_LOAD( member, name, alt ) \
+	ppgl.member = ( pp##member##_t )PP_GetProc( name, alt ); \
+	if ( !ppgl.member ) { missing = name; }
+
+static void PP_LoadEntryPoints( void ) {
+	const char *missing = NULL;
+
+	memset( &ppgl, 0, sizeof( ppgl ) );
+
+	PP_LOAD( GenFramebuffers, "glGenFramebuffers", "glGenFramebuffersEXT" );
+	PP_LOAD( DeleteFramebuffers, "glDeleteFramebuffers", "glDeleteFramebuffersEXT" );
+	PP_LOAD( BindFramebuffer, "glBindFramebuffer", "glBindFramebufferEXT" );
+	PP_LOAD( FramebufferTexture2D, "glFramebufferTexture2D", "glFramebufferTexture2DEXT" );
+	PP_LOAD( FramebufferRenderbuffer, "glFramebufferRenderbuffer", "glFramebufferRenderbufferEXT" );
+	PP_LOAD( CheckFramebufferStatus, "glCheckFramebufferStatus", "glCheckFramebufferStatusEXT" );
+	PP_LOAD( GenRenderbuffers, "glGenRenderbuffers", "glGenRenderbuffersEXT" );
+	PP_LOAD( DeleteRenderbuffers, "glDeleteRenderbuffers", "glDeleteRenderbuffersEXT" );
+	PP_LOAD( BindRenderbuffer, "glBindRenderbuffer", "glBindRenderbufferEXT" );
+	PP_LOAD( RenderbufferStorageMultisample, "glRenderbufferStorageMultisample", "glRenderbufferStorageMultisampleEXT" );
+	PP_LOAD( BlitFramebuffer, "glBlitFramebuffer", "glBlitFramebufferEXT" );
+	PP_LOAD( GenerateMipmap, "glGenerateMipmap", "glGenerateMipmapEXT" );
+
+	PP_LOAD( CreateShader, "glCreateShader", NULL );
+	PP_LOAD( DeleteShader, "glDeleteShader", NULL );
+	PP_LOAD( ShaderSource, "glShaderSource", NULL );
+	PP_LOAD( CompileShader, "glCompileShader", NULL );
+	PP_LOAD( GetShaderiv, "glGetShaderiv", NULL );
+	PP_LOAD( GetShaderInfoLog, "glGetShaderInfoLog", NULL );
+	PP_LOAD( CreateProgram, "glCreateProgram", NULL );
+	PP_LOAD( DeleteProgram, "glDeleteProgram", NULL );
+	PP_LOAD( AttachShader, "glAttachShader", NULL );
+	PP_LOAD( LinkProgram, "glLinkProgram", NULL );
+	PP_LOAD( GetProgramiv, "glGetProgramiv", NULL );
+	PP_LOAD( GetProgramInfoLog, "glGetProgramInfoLog", NULL );
+	PP_LOAD( UseProgram, "glUseProgram", NULL );
+	PP_LOAD( GetUniformLocation, "glGetUniformLocation", NULL );
+	PP_LOAD( Uniform1i, "glUniform1i", NULL );
+	PP_LOAD( Uniform1f, "glUniform1f", NULL );
+	PP_LOAD( Uniform2f, "glUniform2f", NULL );
+	PP_LOAD( Uniform3f, "glUniform3f", NULL );
+	PP_LOAD( Uniform4f, "glUniform4f", NULL );
+	PP_LOAD( UniformMatrix3fv, "glUniformMatrix3fv", NULL );
+	PP_LOAD( UniformMatrix4fv, "glUniformMatrix4fv", NULL );
+
+	pp.loaded = true;
+	pp.supported = ( missing == NULL ) && glConfig.glVersion >= 2.0f
+		&& ( glConfig.glVersion >= 3.0f || R_CheckExtension( "GL_EXT_packed_depth_stencil" ) );
+	pp.hdrSupported = pp.supported && ( glConfig.glVersion >= 3.0f || R_CheckExtension( "GL_ARB_texture_float" ) );
+
+	if ( missing ) {
+		common->Printf( "Post processing unavailable: missing %s\n", missing );
+	} else if ( !pp.supported ) {
+		common->Printf( "Post processing unavailable: needs OpenGL 2.0 and packed depth/stencil textures\n" );
+	} else {
+		common->Printf( "Post processing available%s (r_postProcess)\n", pp.hdrSupported ? " with HDR" : "" );
+	}
+}
+
+// binds a raw GL texture and invalidates the engine's texture cache for that unit,
+// so the next idImage::Bind() on it really rebinds
+static void PP_BindTexture( int unit, GLuint tex ) {
+	qglActiveTextureARB( GL_TEXTURE0_ARB + unit );
+	qglBindTexture( GL_TEXTURE_2D, tex );
+	if ( unit < MAX_MULTITEXTURE_UNITS ) {
+		backEnd.glState.tmu[unit].current2DMap = -1;
+	}
+}
+
+static void PP_RestoreTextureUnit0( void ) {
+	qglActiveTextureARB( GL_TEXTURE0_ARB );
+	qglClientActiveTextureARB( GL_TEXTURE0_ARB );
+	backEnd.glState.currenttmu = 0;
+}
+
+static GLuint PP_CreateTexture( int w, int h, GLenum internalFormat, GLenum format, GLenum type, bool linear, bool mipmaps ) {
+	GLuint tex;
+	qglGenTextures( 1, &tex );
+	PP_BindTexture( 0, tex );
+	qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, NULL );
+	if ( mipmaps ) {
+		qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+	} else {
+		qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST );
+		qglTexParameteri( GL_TEXTURE_2D, PP_GL_TEXTURE_MAX_LEVEL, 0 );
+	}
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+	return tex;
+}
+
+static bool PP_CheckFBO( const char *name ) {
+	GLenum status = ppgl.CheckFramebufferStatus( PP_GL_FRAMEBUFFER );
+	if ( status != PP_GL_FRAMEBUFFER_COMPLETE ) {
+		common->Warning( "Post processing: framebuffer '%s' incomplete (0x%x)", name, status );
+		return false;
+	}
+	return true;
+}
+
+static bool PP_CreateTarget( ppTarget_t &t, int w, int h, bool hdr, bool mipmaps, const char *name ) {
+	t.width = Max( w, 1 );
+	t.height = Max( h, 1 );
+	if ( hdr ) {
+		t.tex = PP_CreateTexture( t.width, t.height, PP_GL_RGBA16F, GL_RGBA, GL_FLOAT, true, mipmaps );
+	} else {
+		t.tex = PP_CreateTexture( t.width, t.height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, true, mipmaps );
+	}
+	ppgl.GenFramebuffers( 1, &t.fbo );
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, t.fbo );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0 );
+	return PP_CheckFBO( name );
+}
+
+static void PP_DestroyTarget( ppTarget_t &t ) {
+	if ( t.fbo ) {
+		ppgl.DeleteFramebuffers( 1, &t.fbo );
+	}
+	if ( t.tex ) {
+		qglDeleteTextures( 1, &t.tex );
+	}
+	memset( &t, 0, sizeof( t ) );
+}
+
+static void PP_FreeTargets( void ) {
+	if ( !pp.allocated && !pp.sceneFBO && !pp.resolveFBO ) {
+		return;
+	}
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+	pp.fboBound = false;
+
+	if ( pp.sceneFBO && pp.sceneFBO != pp.resolveFBO ) {
+		ppgl.DeleteFramebuffers( 1, &pp.sceneFBO );
+	}
+	if ( pp.resolveFBO ) {
+		ppgl.DeleteFramebuffers( 1, &pp.resolveFBO );
+	}
+	if ( pp.msColorRB ) {
+		ppgl.DeleteRenderbuffers( 1, &pp.msColorRB );
+	}
+	if ( pp.msDepthRB ) {
+		ppgl.DeleteRenderbuffers( 1, &pp.msDepthRB );
+	}
+	if ( pp.sceneColor ) {
+		qglDeleteTextures( 1, &pp.sceneColor );
+	}
+	if ( pp.sceneDepth ) {
+		qglDeleteTextures( 1, &pp.sceneDepth );
+	}
+	pp.sceneFBO = pp.resolveFBO = pp.msColorRB = pp.msDepthRB = pp.sceneColor = pp.sceneDepth = 0;
+
+	for ( int i = 0; i < 2; i++ ) {
+		PP_DestroyTarget( pp.ping[i] );
+		PP_DestroyTarget( pp.adapt[i] );
+	}
+	for ( int i = 0; i < PP_BLOOM_LEVELS; i++ ) {
+		PP_DestroyTarget( pp.bloom[i] );
+		PP_DestroyTarget( pp.bloomTmp[i] );
+	}
+	PP_DestroyTarget( pp.godMask );
+	PP_DestroyTarget( pp.godRays );
+	PP_DestroyTarget( pp.lum );
+	PP_DestroyTarget( pp.ldr );
+
+	pp.allocated = false;
+	pp.adaptValid = false;
+	pp.havePrevView = false;
+}
+
+static int PP_WantedSamples( void ) {
+	int s = r_multiSamples.GetInteger();
+	if ( s <= 1 ) {
+		return 1;
+	}
+	return Min( s, Max( pp.maxSamples, 1 ) );
+}
+
+static bool PP_WantHDR( void ) {
+	return r_hdr.GetBool() && pp.hdrSupported;
+}
+
+// (re)creates all render targets when the window size, sample count or HDR mode changed
+static bool PP_EnsureTargets( void ) {
+	const int w = glConfig.vidWidth;
+	const int h = glConfig.vidHeight;
+	const int samples = PP_WantedSamples();
+	const bool hdr = PP_WantHDR();
+
+	if ( pp.allocated && pp.width == w && pp.height == h && pp.samples == samples && pp.hdr == hdr ) {
+		return true;
+	}
+
+	PP_FreeTargets();
+
+	pp.width = w;
+	pp.height = h;
+	pp.samples = samples;
+	pp.hdr = hdr;
+
+	bool ok = true;
+
+	// single sampled scene textures, read by the post chain
+	if ( hdr ) {
+		pp.sceneColor = PP_CreateTexture( w, h, PP_GL_RGBA16F, GL_RGBA, GL_FLOAT, true, false );
+	} else {
+		pp.sceneColor = PP_CreateTexture( w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, true, false );
+	}
+	pp.sceneDepth = PP_CreateTexture( w, h, PP_GL_DEPTH24_STENCIL8, PP_GL_DEPTH_STENCIL, PP_GL_UNSIGNED_INT_24_8, false, false );
+	qglTexParameteri( GL_TEXTURE_2D, PP_GL_TEXTURE_COMPARE_MODE, GL_NONE );
+	qglTexParameteri( GL_TEXTURE_2D, PP_GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE );
+
+	ppgl.GenFramebuffers( 1, &pp.resolveFBO );
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.resolveFBO );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pp.sceneColor, 0 );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+	ok &= PP_CheckFBO( "scene resolve" );
+
+	if ( samples > 1 ) {
+		ppgl.GenRenderbuffers( 1, &pp.msColorRB );
+		ppgl.BindRenderbuffer( PP_GL_RENDERBUFFER, pp.msColorRB );
+		ppgl.RenderbufferStorageMultisample( PP_GL_RENDERBUFFER, samples, hdr ? PP_GL_RGBA16F : GL_RGBA8, w, h );
+		ppgl.GenRenderbuffers( 1, &pp.msDepthRB );
+		ppgl.BindRenderbuffer( PP_GL_RENDERBUFFER, pp.msDepthRB );
+		ppgl.RenderbufferStorageMultisample( PP_GL_RENDERBUFFER, samples, PP_GL_DEPTH24_STENCIL8, w, h );
+		ppgl.BindRenderbuffer( PP_GL_RENDERBUFFER, 0 );
+
+		ppgl.GenFramebuffers( 1, &pp.sceneFBO );
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+		ppgl.FramebufferRenderbuffer( PP_GL_FRAMEBUFFER, PP_GL_COLOR_ATTACHMENT0, PP_GL_RENDERBUFFER, pp.msColorRB );
+		ppgl.FramebufferRenderbuffer( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, PP_GL_RENDERBUFFER, pp.msDepthRB );
+		ppgl.FramebufferRenderbuffer( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, PP_GL_RENDERBUFFER, pp.msDepthRB );
+		ok &= PP_CheckFBO( "scene multisample" );
+	} else {
+		pp.sceneFBO = pp.resolveFBO;
+	}
+
+	for ( int i = 0; i < 2; i++ ) {
+		ok &= PP_CreateTarget( pp.ping[i], w, h, hdr, false, "ping-pong" );
+	}
+	for ( int i = 0; i < PP_BLOOM_LEVELS; i++ ) {
+		ok &= PP_CreateTarget( pp.bloom[i], w >> ( i + 1 ), h >> ( i + 1 ), hdr, false, "bloom" );
+		ok &= PP_CreateTarget( pp.bloomTmp[i], w >> ( i + 1 ), h >> ( i + 1 ), hdr, false, "bloom blur" );
+	}
+	ok &= PP_CreateTarget( pp.godMask, w / 2, h / 2, hdr, false, "god ray mask" );
+	ok &= PP_CreateTarget( pp.godRays, w / 2, h / 2, hdr, false, "god rays" );
+	ok &= PP_CreateTarget( pp.ldr, w, h, false, false, "ldr" );
+	if ( hdr ) {
+		ok &= PP_CreateTarget( pp.lum, PP_LUM_SIZE, PP_LUM_SIZE, true, true, "luminance" );
+		ok &= PP_CreateTarget( pp.adapt[0], 1, 1, true, false, "adaptation" );
+		ok &= PP_CreateTarget( pp.adapt[1], 1, 1, true, false, "adaptation" );
+	}
+
+	// start from black: the window framebuffer had defined contents, a new FBO does not
+	if ( ok ) {
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+		qglClearColor( 0.0f, 0.0f, 0.0f, 1.0f );
+		qglDisable( GL_SCISSOR_TEST );
+		qglClear( GL_COLOR_BUFFER_BIT );
+		qglEnable( GL_SCISSOR_TEST );
+	}
+
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+	PP_RestoreTextureUnit0();
+	globalImages->BindNull();
+
+	pp.allocated = true;
+	pp.adaptValid = false;
+	pp.havePrevView = false;
+
+	if ( !ok ) {
+		common->Warning( "Post processing disabled: could not create the render targets" );
+		PP_FreeTargets();
+		pp.disabledByError = true;
+		return false;
+	}
+
+	common->Printf( "Post processing targets: %dx%d, %s, %d sample(s)\n", w, h, hdr ? "RGBA16F" : "RGBA8", samples );
+	return true;
+}
+
+static GLuint PP_CompileShader( GLenum type, const char *header, const char *src, const char *name ) {
+	GLuint shader = ppgl.CreateShader( type );
+	const char *strings[2] = { header ? header : "", src };
+	ppgl.ShaderSource( shader, 2, strings, NULL );
+	ppgl.CompileShader( shader );
+
+	GLint status = 0;
+	ppgl.GetShaderiv( shader, PP_GL_COMPILE_STATUS, &status );
+	if ( !status ) {
+		char log[4096];
+		log[0] = '\0';
+		ppgl.GetShaderInfoLog( shader, sizeof( log ), NULL, log );
+		common->Warning( "Post processing: failed to compile '%s':\n%s", name, log );
+		ppgl.DeleteShader( shader );
+		return 0;
+	}
+	return shader;
+}
+
+static GLuint PP_LinkProgram( const char *fragSrc, const char *name ) {
+	GLuint fs = PP_CompileShader( PP_GL_FRAGMENT_SHADER, ppFragmentCommon, fragSrc, name );
+	if ( !fs ) {
+		return 0;
+	}
+	GLuint prog = ppgl.CreateProgram();
+	ppgl.AttachShader( prog, pp.vertexShader );
+	ppgl.AttachShader( prog, fs );
+	ppgl.LinkProgram( prog );
+	ppgl.DeleteShader( fs );	// flagged for deletion, freed with the program
+
+	GLint status = 0;
+	ppgl.GetProgramiv( prog, PP_GL_LINK_STATUS, &status );
+	if ( !status ) {
+		char log[4096];
+		log[0] = '\0';
+		ppgl.GetProgramInfoLog( prog, sizeof( log ), NULL, log );
+		common->Warning( "Post processing: failed to link '%s':\n%s", name, log );
+		ppgl.DeleteProgram( prog );
+		return 0;
+	}
+	return prog;
+}
+
+static void PP_FreePrograms( void ) {
+	if ( !pp.loaded || !pp.supported ) {
+		return;
+	}
+	ppgl.UseProgram( 0 );
+	for ( int i = 0; i < PPP_NUM; i++ ) {
+		if ( pp.programs[i] ) {
+			ppgl.DeleteProgram( pp.programs[i] );
+			pp.programs[i] = 0;
+		}
+	}
+	if ( pp.vertexShader ) {
+		ppgl.DeleteShader( pp.vertexShader );
+		pp.vertexShader = 0;
+	}
+	pp.programsTried = false;
+	pp.programsOk = false;
+	pp.customShaderName.Clear();
+}
+
+static void PP_LoadCustomProgram( void ) {
+	if ( pp.programs[PPP_CUSTOM] ) {
+		ppgl.DeleteProgram( pp.programs[PPP_CUSTOM] );
+		pp.programs[PPP_CUSTOM] = 0;
+	}
+	pp.customShaderName = r_postCustomShader.GetString();
+	r_postCustomShader.ClearModified();
+
+	if ( pp.customShaderName.Length() == 0 ) {
+		return;
+	}
+	char *buffer = NULL;
+	if ( fileSystem->ReadFile( pp.customShaderName.c_str(), (void **)&buffer, NULL ) < 0 || !buffer ) {
+		common->Warning( "Post processing: custom shader '%s' not found", pp.customShaderName.c_str() );
+		return;
+	}
+	pp.programs[PPP_CUSTOM] = PP_LinkProgram( buffer, pp.customShaderName.c_str() );
+	fileSystem->FreeFile( buffer );
+}
+
+static bool PP_EnsurePrograms( void ) {
+	if ( pp.programsTried ) {
+		if ( pp.programsOk && r_postCustomShader.IsModified() ) {
+			PP_LoadCustomProgram();
+		}
+		return pp.programsOk;
+	}
+	pp.programsTried = true;
+	pp.programsOk = false;
+
+	pp.vertexShader = PP_CompileShader( PP_GL_VERTEX_SHADER, NULL, ppVertexShader, "post vertex shader" );
+	if ( !pp.vertexShader ) {
+		return false;
+	}
+
+	static const struct { int index; const char *src; const char *name; } list[] = {
+		{ PPP_BRIGHT, ppFragBright, "bright pass" },
+		{ PPP_BLUR, ppFragBlur, "blur" },
+		{ PPP_GODMASK, ppFragGodMask, "god ray mask" },
+		{ PPP_GODRAYS, ppFragGodRays, "god rays" },
+		{ PPP_SSR, ppFragSSR, "screen space reflections" },
+		{ PPP_DOF, ppFragDoF, "depth of field" },
+		{ PPP_MOTIONBLUR, ppFragMotionBlur, "motion blur" },
+		{ PPP_LUMINANCE, ppFragLuminance, "luminance" },
+		{ PPP_ADAPT, ppFragAdapt, "adaptation" },
+		{ PPP_FINAL, ppFragFinal, "final composite" },
+	};
+
+	bool ok = true;
+	for ( unsigned int i = 0; i < sizeof( list ) / sizeof( list[0] ); i++ ) {
+		pp.programs[list[i].index] = PP_LinkProgram( list[i].src, list[i].name );
+		if ( !pp.programs[list[i].index] ) {
+			ok = false;
+		}
+	}
+	if ( !ok ) {
+		common->Warning( "Post processing disabled: shader compilation failed (see above)" );
+		pp.disabledByError = true;
+		return false;
+	}
+
+	PP_LoadCustomProgram();
+	pp.programsOk = true;
+	return true;
+}
+
+// sets the uniforms every program understands; unknown names return -1 and are ignored by GL
+static GLuint PP_UseProgram( int index, int targetW, int targetH ) {
+	GLuint prog = pp.programs[index];
+	ppgl.UseProgram( prog );
+
+	const float *proj = backEnd.viewDef->projectionMatrix;
+	ppgl.Uniform4f( ppgl.GetUniformLocation( prog, "u_proj" ), proj[0], proj[5], proj[8], proj[9] );
+	ppgl.Uniform2f( ppgl.GetUniformLocation( prog, "u_depthParams" ), proj[10], proj[14] );
+	ppgl.Uniform2f( ppgl.GetUniformLocation( prog, "u_texel" ), 1.0f / targetW, 1.0f / targetH );
+	ppgl.Uniform1f( ppgl.GetUniformLocation( prog, "u_time" ), (float)( Sys_MillisecondsPrecise() * 0.001 ) );
+	return prog;
+}
+
+static void PP_Uniform1i( GLuint prog, const char *name, int v ) { ppgl.Uniform1i( ppgl.GetUniformLocation( prog, name ), v ); }
+static void PP_Uniform1f( GLuint prog, const char *name, float v ) { ppgl.Uniform1f( ppgl.GetUniformLocation( prog, name ), v ); }
+static void PP_Uniform2f( GLuint prog, const char *name, float a, float b ) { ppgl.Uniform2f( ppgl.GetUniformLocation( prog, name ), a, b ); }
+static void PP_Uniform3f( GLuint prog, const char *name, float a, float b, float c ) { ppgl.Uniform3f( ppgl.GetUniformLocation( prog, name ), a, b, c ); }
+static void PP_Uniform4f( GLuint prog, const char *name, float a, float b, float c, float d ) { ppgl.Uniform4f( ppgl.GetUniformLocation( prog, name ), a, b, c, d ); }
+
+// binds a texture to a unit and points the named sampler at it
+static void PP_Sampler( GLuint prog, const char *name, int unit, GLuint tex ) {
+	PP_BindTexture( unit, tex );
+	PP_Uniform1i( prog, name, unit );
+}
+
+static void PP_DrawQuad( void ) {
+	qglBegin( GL_QUADS );
+		qglTexCoord2f( 0.0f, 0.0f ); qglVertex2f( -1.0f, -1.0f );
+		qglTexCoord2f( 1.0f, 0.0f ); qglVertex2f(  1.0f, -1.0f );
+		qglTexCoord2f( 1.0f, 1.0f ); qglVertex2f(  1.0f,  1.0f );
+		qglTexCoord2f( 0.0f, 1.0f ); qglVertex2f( -1.0f,  1.0f );
+	qglEnd();
+}
+
+static void PP_BindTarget( const ppTarget_t *t ) {
+	if ( t ) {
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, t->fbo );
+		qglViewport( 0, 0, t->width, t->height );
+	} else {
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+		qglViewport( 0, 0, pp.width, pp.height );
+	}
+}
+
+// column major 4x4 helpers (OpenGL layout, like viewDef_t::projectionMatrix)
+static void PP_MatMul( const double *a, const double *b, double *out ) {
+	for ( int c = 0; c < 4; c++ ) {
+		for ( int r = 0; r < 4; r++ ) {
+			double s = 0.0;
+			for ( int k = 0; k < 4; k++ ) {
+				s += a[k * 4 + r] * b[c * 4 + k];
+			}
+			out[c * 4 + r] = s;
+		}
+	}
+}
+
+static bool PP_MatInverse( const double *m, double *out ) {
+	double inv[16];
+	inv[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+	inv[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+	inv[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+	inv[12] = -m[4]*m[9]*m[14] + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+	inv[1] = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+	inv[5] = m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+	inv[9] = -m[0]*m[9]*m[15] + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+	inv[13] = m[0]*m[9]*m[14] - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+	inv[2] = m[1]*m[6]*m[15] - m[1]*m[7]*m[14] - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7] - m[13]*m[3]*m[6];
+	inv[6] = -m[0]*m[6]*m[15] + m[0]*m[7]*m[14] + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7] + m[12]*m[3]*m[6];
+	inv[10] = m[0]*m[5]*m[15] - m[0]*m[7]*m[13] - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7] - m[12]*m[3]*m[5];
+	inv[14] = -m[0]*m[5]*m[14] + m[0]*m[6]*m[13] + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6] + m[12]*m[2]*m[5];
+	inv[3] = -m[1]*m[6]*m[11] + m[1]*m[7]*m[10] + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7] + m[9]*m[3]*m[6];
+	inv[7] = m[0]*m[6]*m[11] - m[0]*m[7]*m[10] - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7] - m[8]*m[3]*m[6];
+	inv[11] = -m[0]*m[5]*m[11] + m[0]*m[7]*m[9] + m[4]*m[1]*m[11] - m[4]*m[3]*m[9] - m[8]*m[1]*m[7] + m[8]*m[3]*m[5];
+	inv[15] = m[0]*m[5]*m[10] - m[0]*m[6]*m[9] - m[4]*m[1]*m[10] + m[4]*m[2]*m[9] + m[8]*m[1]*m[6] - m[8]*m[2]*m[5];
+
+	double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+	if ( det == 0.0 ) {
+		return false;
+	}
+	det = 1.0 / det;
+	for ( int i = 0; i < 16; i++ ) {
+		out[i] = inv[i] * det;
+	}
+	return true;
+}
+
+static void PP_ToDouble( const float *in, double *out ) {
+	for ( int i = 0; i < 16; i++ ) {
+		out[i] = in[i];
+	}
+}
+
+// transforms a world point to clip space with the current view
+static void PP_WorldToClip( const viewDef_t *v, const idVec3 &p, float eye[4], float clip[4] ) {
+	const float *mv = v->worldSpace.modelViewMatrix;
+	const float *pr = v->projectionMatrix;
+	for ( int r = 0; r < 4; r++ ) {
+		eye[r] = mv[0 * 4 + r] * p.x + mv[1 * 4 + r] * p.y + mv[2 * 4 + r] * p.z + mv[3 * 4 + r];
+	}
+	for ( int r = 0; r < 4; r++ ) {
+		clip[r] = pr[0 * 4 + r] * eye[0] + pr[1 * 4 + r] * eye[1] + pr[2 * 4 + r] * eye[2] + pr[3 * 4 + r] * eye[3];
+	}
+}
+
+/*
+=================================================================================
+
+God ray light selection
+
+=================================================================================
+*/
+
+// Doom 3 has no single sun, so the shafts are cast from the visible light that contributes most:
+// bright, large and close lights near the screen win. Parallel lights are treated as a sun.
+static bool PP_FindGodRayLight( float lightUV[2], float &lightDist, const void *&lightId ) {
+	const viewDef_t *v = backEnd.viewDef;
+	float bestScore = 0.0f;
+
+	for ( const viewLight_t *vLight = v->viewLights; vLight; vLight = vLight->next ) {
+		const idMaterial *shader = vLight->lightShader;
+		if ( !shader || shader->IsFogLight() || shader->IsBlendLight() || shader->IsAmbientLight() ) {
+			continue;
+		}
+		if ( shader->GetNumStages() < 1 || !vLight->shaderRegisters || !vLight->lightDef ) {
+			continue;
+		}
+		const shaderStage_t *stage = shader->GetStage( 0 );
+		const float *regs = vLight->shaderRegisters;
+		if ( regs[stage->conditionRegister] == 0.0f ) {
+			continue;
+		}
+		const float luma = 0.2126f * regs[stage->color.registers[0]] + 0.7152f * regs[stage->color.registers[1]]
+			+ 0.0722f * regs[stage->color.registers[2]];
+		if ( luma <= 0.05f ) {
+			continue;
+		}
+
+		float eye[4], clip[4];
+		PP_WorldToClip( v, vLight->globalLightOrigin, eye, clip );
+		if ( clip[3] <= 1.0f ) {
+			continue;	// behind the viewer
+		}
+		const float u = clip[0] / clip[3] * 0.5f + 0.5f;
+		const float t = clip[1] / clip[3] * 0.5f + 0.5f;
+		if ( u < -0.25f || u > 1.25f || t < -0.25f || t > 1.25f ) {
+			continue;
+		}
+		// fade out lights that leave the screen
+		const float outside = Max( Max( -u, u - 1.0f ), Max( -t, t - 1.0f ) );
+		const float onScreen = outside > 0.0f ? 1.0f - outside / 0.25f : 1.0f;
+
+		const bool parallel = vLight->lightDef->parms.parallel;
+		const float dist = -eye[2];
+		float score;
+		if ( parallel ) {
+			score = luma * 1.0e6f;
+		} else {
+			score = luma * vLight->lightDef->parms.lightRadius.Length() / Max( dist, 16.0f );
+		}
+		score *= onScreen;
+
+		if ( score > bestScore ) {
+			bestScore = score;
+			lightUV[0] = u;
+			lightUV[1] = t;
+			lightDist = parallel ? -1.0f : dist;
+			lightId = vLight->lightDef;
+		}
+	}
+	return bestScore > 0.0f;
+}
+
+/*
+=================================================================================
+
+Public interface
+
+=================================================================================
+*/
+
+/*
+==================
+R_PostProcess_Init
+==================
+*/
+void R_PostProcess_Init( void ) {
+	memset( &pp.ping, 0, sizeof( pp.ping ) );
+	pp.loaded = false;
+	pp.supported = false;
+	pp.hdrSupported = false;
+	pp.programsTried = false;
+	pp.programsOk = false;
+	pp.disabledByError = false;
+	pp.allocated = false;
+	pp.fboBound = false;
+	pp.copyRebind = false;
+	pp.havePrevView = false;
+	pp.adaptValid = false;
+	pp.godLight = NULL;
+	pp.godFade = 0.0f;
+	pp.sceneFBO = pp.resolveFBO = pp.msColorRB = pp.msDepthRB = pp.sceneColor = pp.sceneDepth = 0;
+	memset( pp.programs, 0, sizeof( pp.programs ) );
+	pp.vertexShader = 0;
+
+	PP_LoadEntryPoints();
+
+	GLint value = 0;
+	qglGetIntegerv( PP_GL_SAMPLES, &value );
+	pp.defaultSamples = value;
+	value = 0;
+	if ( pp.supported ) {
+		qglGetIntegerv( PP_GL_MAX_SAMPLES, &value );
+	}
+	pp.maxSamples = value;
+
+	pp.lastUnclamped = R_PostProcess_WantsUnclampedShaders();
+	r_postCustomShader.ClearModified();
+}
+
+/*
+==================
+R_PostProcess_Shutdown
+==================
+*/
+void R_PostProcess_Shutdown( void ) {
+	if ( !pp.loaded ) {
+		return;
+	}
+	if ( pp.supported ) {
+		PP_FreeTargets();
+		PP_FreePrograms();
+	}
+	pp.loaded = false;
+	pp.supported = false;
+}
+
+/*
+==================
+R_PostProcess_Reload_f
+==================
+*/
+static void R_PostProcess_Reload_f( const idCmdArgs &args ) {
+	if ( !pp.loaded || !pp.supported ) {
+		common->Printf( "Post processing is not supported by this OpenGL driver\n" );
+		return;
+	}
+	PP_FreeTargets();
+	PP_FreePrograms();
+	pp.disabledByError = false;
+	common->Printf( "Post processing shaders and targets will be rebuilt on the next frame\n" );
+}
+
+/*
+==================
+R_PostProcess_CheckCvars
+==================
+*/
+void R_PostProcess_CheckCvars( void ) {
+	static bool commandAdded = false;
+	if ( !commandAdded ) {
+		cmdSystem->AddCommand( "reloadPostProcess", R_PostProcess_Reload_f, CMD_FL_RENDERER, "recompiles the post-processing shaders (including r_postCustomShader) and recreates its render targets" );
+		commandAdded = true;
+	}
+
+	// the scene ARB programs must be rebuilt without clamping when HDR is switched on or off
+	const bool unclamped = R_PostProcess_WantsUnclampedShaders();
+	if ( unclamped != pp.lastUnclamped ) {
+		pp.lastUnclamped = unclamped;
+		R_ReloadARBPrograms_f( idCmdArgs() );
+	}
+
+	if ( r_postProcess.IsModified() || r_hdr.IsModified() || r_multiSamples.IsModified() ) {
+		r_postProcess.ClearModified();
+		r_hdr.ClearModified();
+		// a configuration change is a good moment to retry after an earlier failure
+		pp.disabledByError = false;
+	}
+}
+
+/*
+==================
+R_PostProcess_WantsUnclampedShaders
+==================
+*/
+bool R_PostProcess_WantsUnclampedShaders( void ) {
+	return pp.loaded && pp.hdrSupported && r_postProcess.GetBool() && r_hdr.GetBool();
+}
+
+/*
+==================
+R_PostProcess_GetShaderGammaBrightness
+==================
+*/
+void R_PostProcess_GetShaderGammaBrightness( float parm[4] ) {
+	if ( pp.fboBound ) {
+		// linear output, the final post pass applies brightness and gamma
+		parm[0] = parm[1] = parm[2] = parm[3] = 1.0f;
+		return;
+	}
+	parm[0] = parm[1] = parm[2] = r_brightness.GetFloat();
+	parm[3] = 1.0f / r_gamma.GetFloat();
+}
+
+/*
+==================
+RB_PostProcess_BindDefaultFramebuffer
+==================
+*/
+void RB_PostProcess_BindDefaultFramebuffer( void ) {
+	if ( !pp.fboBound ) {
+		return;
+	}
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+	pp.fboBound = false;
+	pp.copyRebind = false;
+	// the scene shaders read program.env[21] again for this target
+	if ( r_gammaInShader.GetBool() && glConfig.ARBFragmentProgramAvailable ) {
+		float parm[4];
+		R_PostProcess_GetShaderGammaBrightness( parm );
+		qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_GAMMA_BRIGHTNESS, parm );
+	}
+}
+
+/*
+==================
+RB_PP_ViewIsEligible
+
+Only views that are drawn into a region of the window that the post chain can handle use the FBO:
+the fullscreen main view, and subviews (mirrors, remote cameras) whose result is copied into a
+texture that the main view samples, so they get the same linear color space as the main view.
+Cropped views (d3xp fullscreen effects, r_screenFraction), tiled screenshots, 2D and editor
+views keep the original path.
+==================
+*/
+static bool RB_PP_ViewIsEligible( const viewDef_t *v ) {
+	if ( !r_postProcess.GetBool() || !pp.loaded || !pp.supported || pp.disabledByError ) {
+		return false;
+	}
+	if ( !v->viewEntitys || v->isEditor ) {
+		return false;
+	}
+	if ( tr.viewportOffset[0] != 0 || tr.viewportOffset[1] != 0 ) {
+		return false;
+	}
+	if ( glConfig.vidWidth <= 0 || glConfig.vidHeight <= 0 ) {
+		return false;
+	}
+	if ( v->isSubview ) {
+		return v->viewport.x1 >= 0 && v->viewport.y1 >= 0
+			&& v->viewport.x2 < glConfig.vidWidth && v->viewport.y2 < glConfig.vidHeight;
+	}
+	return v->viewport.x1 == 0 && v->viewport.y1 == 0
+		&& v->viewport.x2 == glConfig.vidWidth - 1 && v->viewport.y2 == glConfig.vidHeight - 1;
+}
+
+/*
+==================
+RB_PostProcess_BeginView
+==================
+*/
+void RB_PostProcess_BeginView( void ) {
+	if ( !RB_PP_ViewIsEligible( backEnd.viewDef ) ) {
+		RB_PostProcess_BindDefaultFramebuffer();
+		return;
+	}
+	if ( !PP_EnsurePrograms() || !PP_EnsureTargets() ) {
+		RB_PostProcess_BindDefaultFramebuffer();
+		return;
+	}
+
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+	pp.fboBound = true;
+	pp.copyRebind = false;
+
+	// the ARB interaction path sets env[21] per interaction, but the shader passes rely on
+	// RB_SetProgramEnvironment(), so make sure the linear values are in place right away
+	if ( r_gammaInShader.GetBool() && glConfig.ARBFragmentProgramAvailable ) {
+		float parm[4];
+		R_PostProcess_GetShaderGammaBrightness( parm );
+		qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_GAMMA_BRIGHTNESS, parm );
+	}
+}
+
+/*
+==================
+RB_PostProcess_CurrentTargetIsMultisampled
+==================
+*/
+bool RB_PostProcess_CurrentTargetIsMultisampled( void ) {
+	if ( pp.fboBound ) {
+		return pp.samples > 1;
+	}
+	return pp.defaultSamples > 1;
+}
+
+/*
+==================
+RB_PP_Resolve
+
+copies the multisampled scene into the single sampled textures
+==================
+*/
+static void RB_PP_Resolve( bool depthToo ) {
+	if ( pp.samples <= 1 ) {
+		return;
+	}
+	ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.sceneFBO );
+	ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.resolveFBO );
+	ppgl.BlitFramebuffer( 0, 0, pp.width, pp.height, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_NEAREST );
+	if ( depthToo ) {
+		ppgl.BlitFramebuffer( 0, 0, pp.width, pp.height, 0, 0, pp.width, pp.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST );
+	}
+}
+
+/*
+==================
+RB_PostProcess_BeginFramebufferCopy
+==================
+*/
+unsigned int RB_PostProcess_BeginFramebufferCopy( void ) {
+	if ( !pp.fboBound ) {
+		return GL_BACK;
+	}
+	if ( pp.samples > 1 ) {
+		// glCopyTexImage2D can't read from a multisampled framebuffer
+		RB_PP_Resolve( true );
+		ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.sceneFBO );
+		ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.resolveFBO );
+		pp.copyRebind = true;
+	}
+	return PP_GL_COLOR_ATTACHMENT0;
+}
+
+/*
+==================
+RB_PostProcess_EndFramebufferCopy
+==================
+*/
+void RB_PostProcess_EndFramebufferCopy( void ) {
+	if ( pp.copyRebind ) {
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+		pp.copyRebind = false;
+	}
+}
+
+/*
+==================
+RB_PostProcess_EndView
+
+Runs the post chain for the main view. Subviews stay in the FBO, their result is copied by
+RB_CopyRender() and the next view decides which framebuffer is bound.
+==================
+*/
+void RB_PostProcess_EndView( void ) {
+	if ( !pp.fboBound || backEnd.viewDef->isSubview ) {
+		return;
+	}
+
+	const viewDef_t *v = backEnd.viewDef;
+	const int w = pp.width;
+	const int h = pp.height;
+	GLuint prog;
+
+	RB_PP_Resolve( true );
+
+	// fixed and ARB state that would interfere with fullscreen passes
+	qglDisable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
+	GL_State( GLS_DEPTHFUNC_ALWAYS | GLS_DEPTHMASK );
+	qglDisable( GL_BLEND );
+	qglDisable( GL_STENCIL_TEST );
+	qglDisable( GL_SCISSOR_TEST );
+	qglDisable( GL_ALPHA_TEST );
+	qglDisable( GL_CULL_FACE );
+	qglDisable( GL_POLYGON_OFFSET_FILL );
+	qglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
+
+	GLuint current = pp.sceneColor;
+	int pingIndex = 0;
+
+	//------------------------------------------------
+	// screen space reflections
+	//------------------------------------------------
+	if ( r_ssr.GetBool() ) {
+		ppTarget_t &dst = pp.ping[pingIndex];
+		PP_BindTarget( &dst );
+		prog = PP_UseProgram( PPP_SSR, w, h );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		// upper 3x3 of the modelview matrix, column major: transforms world directions into view space
+		const float *mv = v->worldSpace.modelViewMatrix;
+		const float worldToView[9] = { mv[0], mv[1], mv[2], mv[4], mv[5], mv[6], mv[8], mv[9], mv[10] };
+		ppgl.UniformMatrix3fv( ppgl.GetUniformLocation( prog, "u_worldToView" ), 1, GL_FALSE, worldToView );
+		PP_Uniform1f( prog, "u_strength", r_ssrStrength.GetFloat() );
+		PP_Uniform1f( prog, "u_reflectivity", r_ssrReflectivity.GetFloat() );
+		PP_Uniform1f( prog, "u_maxDist", Max( r_ssrMaxDistance.GetFloat(), 1.0f ) );
+		PP_Uniform1f( prog, "u_thickness", r_ssrThickness.GetFloat() );
+		PP_Uniform1f( prog, "u_floorsOnly", r_ssrFloorsOnly.GetBool() ? 1.0f : 0.0f );
+		PP_Uniform1i( prog, "u_steps", idMath::ClampInt( 4, 64, r_ssrSteps.GetInteger() ) );
+		PP_DrawQuad();
+		current = dst.tex;
+		pingIndex ^= 1;
+	}
+
+	//------------------------------------------------
+	// crepuscular rays
+	//------------------------------------------------
+	bool useGod = false;
+	float godStrength = 0.0f;
+	if ( r_godRays.GetBool() ) {
+		float lightUV[2] = { 0.5f, 0.5f };
+		float lightDist = -1.0f;
+		const void *lightId = NULL;
+		if ( PP_FindGodRayLight( lightUV, lightDist, lightId ) ) {
+			// fade in when the dominant light changes instead of popping
+			if ( lightId != pp.godLight ) {
+				pp.godLight = lightId;
+				pp.godFade = 0.0f;
+			}
+			pp.godFade = Min( pp.godFade + 0.1f, 1.0f );
+
+			PP_BindTarget( &pp.godMask );
+			prog = PP_UseProgram( PPP_GODMASK, pp.godMask.width, pp.godMask.height );
+			PP_Sampler( prog, "u_src", 0, current );
+			PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+			PP_Uniform1f( prog, "u_threshold", r_godRaysThreshold.GetFloat() );
+			PP_Uniform1f( prog, "u_lightDist", lightDist );
+			PP_Uniform2f( prog, "u_lightUV", lightUV[0], lightUV[1] );
+			PP_Uniform1f( prog, "u_aspect", (float)w / (float)h );
+			PP_DrawQuad();
+
+			PP_BindTarget( &pp.godRays );
+			prog = PP_UseProgram( PPP_GODRAYS, pp.godRays.width, pp.godRays.height );
+			PP_Sampler( prog, "u_src", 0, pp.godMask.tex );
+			PP_Uniform2f( prog, "u_lightUV", lightUV[0], lightUV[1] );
+			PP_Uniform1f( prog, "u_density", r_godRaysDensity.GetFloat() );
+			PP_Uniform1f( prog, "u_weight", r_godRaysWeight.GetFloat() );
+			PP_Uniform1f( prog, "u_decay", idMath::ClampFloat( 0.0f, 1.0f, r_godRaysDecay.GetFloat() ) );
+			PP_Uniform1f( prog, "u_intensity", 1.0f );
+			PP_DrawQuad();
+
+			useGod = true;
+			godStrength = r_godRaysIntensity.GetFloat() * pp.godFade;
+		} else {
+			pp.godLight = NULL;
+			pp.godFade = 0.0f;
+		}
+	}
+
+	//------------------------------------------------
+	// bloom
+	//------------------------------------------------
+	const bool useBloom = r_bloom.GetBool();
+	if ( useBloom ) {
+		const float radius = Max( r_bloomRadius.GetFloat(), 0.0f );
+		for ( int i = 0; i < PP_BLOOM_LEVELS; i++ ) {
+			ppTarget_t &lvl = pp.bloom[i];
+			ppTarget_t &tmp = pp.bloomTmp[i];
+
+			// downsample (with the threshold for the first level)
+			PP_BindTarget( &lvl );
+			prog = PP_UseProgram( PPP_BRIGHT, lvl.width, lvl.height );
+			if ( i == 0 ) {
+				PP_Sampler( prog, "u_src", 0, current );
+				PP_Uniform2f( prog, "u_srcTexel", 1.0f / w, 1.0f / h );
+			} else {
+				PP_Sampler( prog, "u_src", 0, pp.bloom[i - 1].tex );
+				PP_Uniform2f( prog, "u_srcTexel", 1.0f / pp.bloom[i - 1].width, 1.0f / pp.bloom[i - 1].height );
+			}
+			PP_Uniform1f( prog, "u_useThreshold", i == 0 ? 1.0f : 0.0f );
+			PP_Uniform1f( prog, "u_threshold", r_bloomThreshold.GetFloat() );
+			PP_Uniform1f( prog, "u_knee", r_bloomKnee.GetFloat() );
+			PP_DrawQuad();
+
+			// separable blur
+			PP_BindTarget( &tmp );
+			prog = PP_UseProgram( PPP_BLUR, tmp.width, tmp.height );
+			PP_Sampler( prog, "u_src", 0, lvl.tex );
+			PP_Uniform2f( prog, "u_dir", radius / lvl.width, 0.0f );
+			PP_DrawQuad();
+
+			PP_BindTarget( &lvl );
+			prog = PP_UseProgram( PPP_BLUR, lvl.width, lvl.height );
+			PP_Sampler( prog, "u_src", 0, tmp.tex );
+			PP_Uniform2f( prog, "u_dir", 0.0f, radius / lvl.height );
+			PP_DrawQuad();
+		}
+	}
+
+	//------------------------------------------------
+	// depth of field
+	//------------------------------------------------
+	if ( r_dof.GetBool() ) {
+		ppTarget_t &dst = pp.ping[pingIndex];
+		PP_BindTarget( &dst );
+		prog = PP_UseProgram( PPP_DOF, w, h );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Uniform1f( prog, "u_focusDist", r_dofFocusDistance.GetFloat() );
+		PP_Uniform1f( prog, "u_focusRange", Max( r_dofFocusRange.GetFloat(), 1.0f ) );
+		PP_Uniform1f( prog, "u_maxBlur", idMath::ClampFloat( 0.0f, 32.0f, r_dofMaxBlur.GetFloat() ) );
+		PP_Uniform1f( prog, "u_nearBlur", r_dofNearBlur.GetFloat() );
+		PP_DrawQuad();
+		current = dst.tex;
+		pingIndex ^= 1;
+	}
+
+	//------------------------------------------------
+	// camera motion blur
+	//------------------------------------------------
+	const double now = Sys_MillisecondsPrecise();
+	{
+		// the history is only valid for consecutive frames without camera cuts or pauses
+		const bool consecutive = pp.havePrevView && pp.lastProcessedFrame == backEnd.frameCount - 1
+			&& ( now - pp.prevTime ) < 250.0
+			&& ( v->renderView.vieworg - pp.prevOrigin ).LengthSqr() < 128.0f * 128.0f;
+
+		if ( r_motionBlur.GetBool() && consecutive ) {
+			double curMV[16], invMV[16], prevMV[16], prevP[16], tmp[16], reproject[16];
+			PP_ToDouble( v->worldSpace.modelViewMatrix, curMV );
+			PP_ToDouble( pp.prevModelView, prevMV );
+			PP_ToDouble( pp.prevProjection, prevP );
+			if ( PP_MatInverse( curMV, invMV ) ) {
+				PP_MatMul( prevMV, invMV, tmp );
+				PP_MatMul( prevP, tmp, reproject );
+				float reprojectF[16];
+				for ( int i = 0; i < 16; i++ ) {
+					reprojectF[i] = (float)reproject[i];
+				}
+
+				ppTarget_t &dst = pp.ping[pingIndex];
+				PP_BindTarget( &dst );
+				prog = PP_UseProgram( PPP_MOTIONBLUR, w, h );
+				PP_Sampler( prog, "u_src", 0, current );
+				PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+				ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
+				PP_Uniform1f( prog, "u_scale", r_motionBlurScale.GetFloat() );
+				PP_Uniform1f( prog, "u_maxLen", Max( r_motionBlurMaxLength.GetFloat(), 0.0f ) );
+				PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 2, 32, r_motionBlurSamples.GetInteger() ) );
+				PP_DrawQuad();
+				current = dst.tex;
+				pingIndex ^= 1;
+			}
+		}
+
+		memcpy( pp.prevModelView, v->worldSpace.modelViewMatrix, sizeof( pp.prevModelView ) );
+		memcpy( pp.prevProjection, v->projectionMatrix, sizeof( pp.prevProjection ) );
+		pp.prevOrigin = v->renderView.vieworg;
+		pp.havePrevView = true;
+		pp.lastProcessedFrame = backEnd.frameCount;
+	}
+
+	//------------------------------------------------
+	// eye adaptation
+	//------------------------------------------------
+	const bool autoExposure = pp.hdr && r_hdrAutoExposure.GetBool();
+	if ( autoExposure ) {
+		PP_BindTarget( &pp.lum );
+		prog = PP_UseProgram( PPP_LUMINANCE, pp.lum.width, pp.lum.height );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_DrawQuad();
+		PP_BindTexture( 0, pp.lum.tex );
+		ppgl.GenerateMipmap( GL_TEXTURE_2D );
+
+		const double dt = idMath::ClampFloat( 0.0f, 0.5f, (float)( ( now - pp.prevTime ) * 0.001 ) );
+		const float rate = pp.adaptValid ? 1.0f - idMath::Exp( -(float)dt * Max( r_hdrAutoExposureSpeed.GetFloat(), 0.0f ) ) : 1.0f;
+		const int src = pp.adaptIndex;
+		const int dst = pp.adaptIndex ^ 1;
+		PP_BindTarget( &pp.adapt[dst] );
+		prog = PP_UseProgram( PPP_ADAPT, 1, 1 );
+		PP_Sampler( prog, "u_lum", 0, pp.lum.tex );
+		PP_Sampler( prog, "u_prev", 1, pp.adapt[src].tex );
+		PP_Uniform1f( prog, "u_rate", rate );
+		PP_DrawQuad();
+		pp.adaptIndex = dst;
+		pp.adaptValid = true;
+	} else {
+		pp.adaptValid = false;
+	}
+	pp.prevTime = now;
+
+	//------------------------------------------------
+	// final composite
+	//------------------------------------------------
+	const bool useCustom = pp.programs[PPP_CUSTOM] != 0;
+	PP_BindTarget( useCustom ? &pp.ldr : NULL );
+	prog = PP_UseProgram( PPP_FINAL, w, h );
+	PP_Sampler( prog, "u_src", 0, current );
+	for ( int i = 0; i < PP_BLOOM_LEVELS; i++ ) {
+		PP_Sampler( prog, va( "u_bloom%d", i ), 1 + i, pp.bloom[i].tex );
+	}
+	PP_Sampler( prog, "u_god", 5, pp.godRays.tex );
+	PP_Sampler( prog, "u_adapt", 6, autoExposure ? pp.adapt[pp.adaptIndex].tex : 0 );
+	PP_Uniform1f( prog, "u_useBloom", useBloom ? 1.0f : 0.0f );
+	PP_Uniform1f( prog, "u_bloomIntensity", r_bloomIntensity.GetFloat() );
+	PP_Uniform4f( prog, "u_bloomWeights", 1.0f, 0.8f, 0.6f, 0.4f );
+	PP_Uniform1f( prog, "u_useGod", useGod ? 1.0f : 0.0f );
+	PP_Uniform1f( prog, "u_godStrength", godStrength );
+	PP_Uniform1f( prog, "u_hdr", pp.hdr ? 1.0f : 0.0f );
+	PP_Uniform1f( prog, "u_exposure", r_hdrExposure.GetFloat() );
+	PP_Uniform1f( prog, "u_autoExposure", autoExposure ? 1.0f : 0.0f );
+	PP_Uniform3f( prog, "u_autoExposureParms", r_hdrAutoExposureKey.GetFloat(), r_hdrAutoExposureMin.GetFloat(), r_hdrAutoExposureMax.GetFloat() );
+	PP_Uniform1i( prog, "u_toneMap", r_hdrToneMap.GetInteger() );
+	PP_Uniform1f( prog, "u_whitePoint", Max( r_hdrWhitePoint.GetFloat(), 0.01f ) );
+	PP_Uniform1f( prog, "u_saturation", r_postSaturation.GetFloat() );
+	PP_Uniform1f( prog, "u_contrast", r_postContrast.GetFloat() );
+	idVec3 tint( 1.0f, 1.0f, 1.0f );
+	sscanf( r_postColorTint.GetString(), "%f %f %f", &tint.x, &tint.y, &tint.z );
+	PP_Uniform3f( prog, "u_tint", tint.x, tint.y, tint.z );
+	// with r_gammaInShader 0 the hardware gamma ramp already applies to the whole window
+	PP_Uniform1f( prog, "u_applyGamma", r_gammaInShader.GetBool() ? 1.0f : 0.0f );
+	PP_Uniform2f( prog, "u_gammaBrightness", r_brightness.GetFloat(), 1.0f / r_gamma.GetFloat() );
+	PP_Uniform1f( prog, "u_sharpen", r_postSharpen.GetFloat() );
+	PP_Uniform1f( prog, "u_vignette", r_postVignette.GetFloat() );
+	PP_Uniform1f( prog, "u_grain", r_postFilmGrain.GetFloat() );
+	PP_Uniform1f( prog, "u_chromatic", r_postChromaticAberration.GetFloat() );
+	PP_DrawQuad();
+
+	//------------------------------------------------
+	// user supplied pixel shader
+	//------------------------------------------------
+	if ( useCustom ) {
+		PP_BindTarget( NULL );
+		prog = PP_UseProgram( PPP_CUSTOM, w, h );
+		PP_Sampler( prog, "u_src", 0, pp.ldr.tex );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_DrawQuad();
+	}
+
+	//------------------------------------------------
+	// restore the state the rest of the frame expects
+	//------------------------------------------------
+	ppgl.UseProgram( 0 );
+	for ( int i = 6; i >= 0; i-- ) {
+		PP_BindTexture( i, 0 );
+	}
+	PP_RestoreTextureUnit0();
+
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+	pp.fboBound = false;
+	pp.copyRebind = false;
+
+	qglEnable( GL_BLEND );
+	qglEnable( GL_SCISSOR_TEST );
+	qglEnable( GL_CULL_FACE );
+	backEnd.glState.faceCulling = -1;
+	backEnd.glState.forceGlState = true;
+	qglViewport( 0, 0, w, h );
+	qglScissor( 0, 0, w, h );
+
+	if ( r_gammaInShader.GetBool() && glConfig.ARBFragmentProgramAvailable ) {
+		float parm[4];
+		R_PostProcess_GetShaderGammaBrightness( parm );
+		qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_GAMMA_BRIGHTNESS, parm );
+	}
+}
+
+// End of Code Modification - Post Processing

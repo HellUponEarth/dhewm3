@@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 // DG: if this is defined, the soft particle shaders will be compiled into the executable
 //  otherwise soft_particle.vfp will be opened as a file just like the other shaders
@@ -110,8 +112,10 @@ void	RB_ARB2_DrawInteraction( const drawInteraction_t *din ) {
 	if ( r_gammaInShader.GetBool() ) {
 		// program.env[4].xyz are all r_brightness, program.env[4].w is 1.0/r_gamma
 		float parm[4];
-		parm[0] = parm[1] = parm[2] = r_brightness.GetFloat();
-		parm[3] = 1.0/r_gamma.GetFloat(); // 1.0/gamma so the shader doesn't have to do this calculation
+		// Code Modification - Post Processing: linear output while rendering into the post-processing target,
+		// the final post pass applies brightness and gamma.
+		R_PostProcess_GetShaderGammaBrightness( parm );
+		// End of Code Modification - Post Processing
 		qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_GAMMA_BRIGHTNESS, parm );
 	}
 
@@ -625,6 +629,25 @@ void R_LoadARBProgram( int progIndex ) {
 			"POW result.color.z, dhewm3tmpres.z, program.env[21].w;\n"
 			"MOV result.color.w, dhewm3tmpres.w;\n" // alpha remains unmodified
 			"\nEND\n\n"; // we add this block right at the end, replacing the original "END" string
+
+		// Code Modification - Post Processing: HDR scene rendering needs light accumulation above 1.0,
+		// but MUL_SAT above clamps every fragment program output. When the scene is rendered into the
+		// floating point post-processing target, inject a variant without the clamp instead
+		// (MAX keeps POW's base non-negative). On an 8 bit framebuffer both variants give the same
+		// result, because the output is clamped when it is written anyway.
+		const char* extraLinesUnclamped =
+			"# gamma correction in shader (unclamped for HDR), injected by dhewm3 \n"
+			"MAX dhewm3tmpres.xyz, dhewm3tmpres, 0.0;\n"
+			"MUL dhewm3tmpres.xyz, program.env[21], dhewm3tmpres;\n"
+			"POW result.color.x, dhewm3tmpres.x, program.env[21].w;\n"
+			"POW result.color.y, dhewm3tmpres.y, program.env[21].w;\n"
+			"POW result.color.z, dhewm3tmpres.z, program.env[21].w;\n"
+			"MOV result.color.w, dhewm3tmpres.w;\n"
+			"\nEND\n\n";
+		if ( R_PostProcess_WantsUnclampedShaders() ) {
+			extraLines = extraLinesUnclamped;
+		}
+		// End of Code Modification - Post Processing
 
 		int fullLen = strlen( start ) + strlen( tmpres ) + strlen( extraLines );
 		char* outStr = (char*)_alloca( fullLen + 1 );

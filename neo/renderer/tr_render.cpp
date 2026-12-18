@@ -31,6 +31,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Cinematic.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 /*
 
@@ -923,8 +925,17 @@ void RB_DrawView( const void *data ) {
 
 	RB_ShowOverdraw();
 
+	// Code Modification - Post Processing: eligible 3D views render into the post-processing target,
+	// the main view then runs the effect chain into the window framebuffer.
+	RB_PostProcess_BeginView();
+	// End of Code Modification - Post Processing
+
 	// render the scene, jumping to the hardware specific interaction renderers
 	RB_STD_DrawView();
+
+	// Code Modification - Post Processing: run the post chain for the main view.
+	RB_PostProcess_EndView();
+	// End of Code Modification - Post Processing
 
 	// restore the context for 2D drawing if we were stubbing it out
 	if ( r_skipRenderContext.GetBool() && backEnd.viewDef->viewEntitys ) {
