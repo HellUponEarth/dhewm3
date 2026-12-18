@@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 extern idCVar r_useCarmacksReverse;
 extern idCVar r_useStencilOpSeparate;
@@ -446,6 +448,15 @@ void RB_T_FillDepthBuffer( const drawSurf_t *surf ) {
 		// draw a normal opaque surface
 		bool	didDraw = false;
 
+		// Code Modification - Alpha To Coverage: with multisampling, let the texture alpha decide how many
+		// samples of an alpha tested pixel are covered. Only the depth fill pass needs it: the light and
+		// shader passes use GL_EQUAL depth testing, so they inherit the antialiased edge per sample.
+		const bool alphaToCoverage = r_alphaToCoverage.GetBool() && RB_PostProcess_CurrentTargetIsMultisampled();
+		if ( alphaToCoverage ) {
+			qglEnable( 0x809E /* GL_SAMPLE_ALPHA_TO_COVERAGE */ );
+		}
+		// End of Code Modification - Alpha To Coverage
+
 		qglEnable( GL_ALPHA_TEST );
 		// perforated surfaces may have multiple alpha tested stages
 		for ( stage = 0; stage < shader->GetNumStages() ; stage++ ) {
@@ -487,6 +498,11 @@ void RB_T_FillDepthBuffer( const drawSurf_t *surf ) {
 			RB_FinishStageTexturing( pStage, surf, ac );
 		}
 		qglDisable( GL_ALPHA_TEST );
+		// Code Modification - Alpha To Coverage: restore the default state.
+		if ( alphaToCoverage ) {
+			qglDisable( 0x809E /* GL_SAMPLE_ALPHA_TO_COVERAGE */ );
+		}
+		// End of Code Modification - Alpha To Coverage
 		if ( !didDraw ) {
 			drawSolid = true;
 		}
@@ -667,8 +683,10 @@ void RB_SetProgramEnvironment( bool isPostProcess ) {
 	if ( r_gammaInShader.GetBool() ) {
 		// program.env[4].xyz are all r_brightness, program.env[4].w is 1.0/r_gamma
 		if ( !isPostProcess ) {
-			parm[0] = parm[1] = parm[2] = r_brightness.GetFloat();
-			parm[3] = 1.0/r_gamma.GetFloat(); // 1.0/gamma so the shader doesn't have to do this calculation
+			// Code Modification - Post Processing: linear output while rendering into the post-processing
+			// target, the final post pass applies brightness and gamma.
+			R_PostProcess_GetShaderGammaBrightness( parm );
+			// End of Code Modification - Post Processing
 		} else {
 			// don't apply gamma/brightness in postprocess passes to avoid applying them twice
 			// (setting them to 1.0 makes them no-ops)

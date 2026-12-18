@@ -39,6 +39,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/UserInterface.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 #include "framework/GameCallbacks_local.h"
 #include "framework/Game.h"
@@ -854,6 +856,11 @@ void R_InitOpenGL( void ) {
 
 	// recheck all the extensions (FIXME: this might be dangerous)
 	R_CheckPortableExtensions();
+
+	// Code Modification - Post Processing: look up the FBO / GLSL entry points before the ARB programs
+	// are parsed, because the HDR variant of the gamma injection depends on their availability.
+	R_PostProcess_Init();
+	// End of Code Modification - Post Processing
 
 	// parse our vertex and fragment programs, possibly disably support for
 	// one of the paths if there was an error
@@ -2159,6 +2166,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	soundSystem->ShutdownHW();
 	Sys_ShutdownInput();
 	globalImages->PurgeAllImages();
+	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
+	R_PostProcess_Shutdown();
+	// End of Code Modification - Post Processing
 	// free the context and close the window
 	GLimp_Shutdown();
 	glConfig.isInitialized = false;
@@ -2504,6 +2514,10 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// as the input is tied to the window, it should be shut down when the window
 	// is destroyed (relevant when starting a mod which also recreates window)
 	Sys_ShutdownInput();
+
+	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
+	R_PostProcess_Shutdown();
+	// End of Code Modification - Post Processing
 
 	// free the context and close the window
 	GLimp_Shutdown();

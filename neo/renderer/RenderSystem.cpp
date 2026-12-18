@@ -37,6 +37,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Post Processing: HDR / post-processing framework hooks.
+#include "renderer/tr_postprocess.h"
 
 idRenderSystemLocal	tr;
 idRenderSystem	*renderSystem = &tr;
@@ -239,6 +241,10 @@ See if some cvars that we watch have changed
 */
 static void R_CheckCvars( void ) {
 	globalImages->CheckCvars();
+
+	// Code Modification - Post Processing: rebuild the ARB programs when HDR rendering is toggled.
+	R_PostProcess_CheckCvars();
+	// End of Code Modification - Post Processing
 
 	// gamma stuff
 	if ( r_gamma.IsModified() || r_brightness.IsModified() ) {
