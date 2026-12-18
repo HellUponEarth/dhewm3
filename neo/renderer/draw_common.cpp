@@ -1993,6 +1993,10 @@ void	RB_STD_DrawView( void ) {
 	// subviews
 	RB_STD_FillDepthBuffer( drawSurfs, numDrawSurfs );
 
+	// Code Modification - SSR Specular Reflectivity: per pixel reflectivity for SSR from the specular maps.
+	RB_PostProcess_DrawSpecularMask( drawSurfs, numDrawSurfs );
+	// End of Code Modification - SSR Specular Reflectivity
+
 	// main light renderer
 	switch( tr.backEndRenderer ) {
 	case BE_ARB2:
