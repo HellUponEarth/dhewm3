@@ -289,14 +289,22 @@ void RB_ARB2_DrawInteractions( void ) {
 
 		// Code Modification - Shadow Maps: shadow mapped lights skip the stencil shadow volumes completely.
 		shadowMapLightResult_t smResult = RB_ShadowMap_PrepareLight( vLight );
+		// Code Modification - Normal Map Shadows: multiply bump self shadowing into the destination alpha shadow term.
+		// Works with both shadow maps and stencil shadows, since it doesn't touch the stencil buffer.
+		bool useShadowMask = RB_NormalMapShadows_DrawLight( vLight, smResult == SM_LIGHT_MASKED );
+		// End of Code Modification - Normal Map Shadows
 		if ( smResult != SM_LIGHT_NOT_USED ) {
 			qglStencilFunc( GL_ALWAYS, 128, 255 );
-			rb_interactionsUseShadowMask = ( smResult == SM_LIGHT_MASKED );
+			rb_interactionsUseShadowMask = useShadowMask || ( smResult == SM_LIGHT_MASKED );
 			RB_ARB2_CreateDrawInteractions( vLight->localInteractions );
 			RB_ARB2_CreateDrawInteractions( vLight->globalInteractions );
 			rb_interactionsUseShadowMask = false;
 		} else {
 		// End of Code Modification - Shadow Maps
+
+		// Code Modification - Normal Map Shadows: stencil shadowed interactions also blend with the self shadow term.
+		rb_interactionsUseShadowMask = useShadowMask;
+		// End of Code Modification - Normal Map Shadows
 
 		// clear the stencil buffer if needed
 		if ( vLight->globalShadows || vLight->localShadows ) {
@@ -331,6 +339,10 @@ void RB_ARB2_DrawInteractions( void ) {
 			RB_StencilShadowPass( vLight->localShadows );
 			RB_ARB2_CreateDrawInteractions( vLight->globalInteractions );
 		}
+
+		// Code Modification - Normal Map Shadows: the self shadow term only applies to this light's opaque interactions.
+		rb_interactionsUseShadowMask = false;
+		// End of Code Modification - Normal Map Shadows
 
 		// Code Modification - Shadow Maps: end of the original stencil shadow branch.
 		}
