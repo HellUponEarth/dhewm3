@@ -1336,6 +1336,27 @@ bool	R_ShadowMap_ReplacesStencilShadows( void );
 void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
 							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
 shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight );
+
+// Code Modification - Shadow Map Atlas: per view shadow atlas, also meant for other lighting paths
+// (e.g. clustered forward shading) that want to sample the same shadows.
+typedef struct {
+	idVec4		worldToClip[4];		// rows: clip = row dot ( world xyz, 1 ); ndc = clip.xyz / clip.w
+	idVec4		tileScaleBias;		// atlas uv = ( ndc.xy * 0.5 + 0.5 ) * scale + bias; depth to compare = ndc.z * 0.5 + 0.5
+	idVec4		tileClamp;			// { min u, min v, max u, max v } to keep filter taps inside the tile
+	int			tileRect[3];		// x, y, size in texels
+	bool		ortho;				// parallel light projection
+} shadowAtlasFace_t;
+
+typedef struct {
+	int					numFaces;					// 1 for projected / parallel lights, 6 for point lights
+	shadowAtlasFace_t	faces[6];					// all casters: use for normal receivers
+	shadowAtlasFace_t	noSelfShadowFaces[6];		// without NOSELFSHADOW casters: use for NOSELFSHADOW receivers
+} shadowAtlasLight_t;
+
+void						RB_ShadowAtlas_RenderView( void );
+const shadowAtlasLight_t *	RB_ShadowAtlas_FindLight( const viewLight_t *vLight );
+unsigned int				RB_ShadowAtlas_Texture( int *size );	// GL depth texture with compare mode, 0 if none
+// End of Code Modification - Shadow Map Atlas
 void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
 // Code Modification - Normal Map Shadows: self shadowing traced through the normal maps (tr_shadowmap.cpp).
 bool	RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap );
