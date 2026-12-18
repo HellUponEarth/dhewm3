@@ -52,6 +52,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/FileSystem.h"
 #include "framework/CmdSystem.h"
 
+#include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
 #include "renderer/tr_postprocess.h"
 
@@ -197,11 +198,14 @@ idCVar r_godRaysIntensity( "r_godRaysIntensity", "0.6", CVAR_RENDERER | CVAR_ARC
 
 idCVar r_ssr( "r_ssr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable screen space reflections. Needs r_postProcess 1" );
 idCVar r_ssrStrength( "r_ssrStrength", "0.35", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum blend factor of the reflections" );
-idCVar r_ssrReflectivity( "r_ssrReflectivity", "0.15", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Reflectivity at normal incidence (fresnel F0)" );
 idCVar r_ssrMaxDistance( "r_ssrMaxDistance", "768", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum reflection ray length in world units" );
 idCVar r_ssrThickness( "r_ssrThickness", "16", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Assumed thickness of the depth buffer surfaces in world units" );
 idCVar r_ssrSteps( "r_ssrSteps", "32", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Number of ray march steps (cost scales linearly)", 4, 64 );
-idCVar r_ssrFloorsOnly( "r_ssrFloorsOnly", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Only apply reflections to upward facing surfaces (Doom 3 materials have no reflectivity information)" );
+// Code Modification - SSR Specular Reflectivity: reflectivity comes from the materials' specular maps
+// (replaces the r_ssrReflectivity / r_ssrFloorsOnly heuristic).
+idCVar r_ssrSpecularScale( "r_ssrSpecularScale", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Multiplier from specular map intensity to reflectivity at normal incidence (fresnel F0)" );
+idCVar r_ssrSpecularThreshold( "r_ssrSpecularThreshold", "0.1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Specular map intensity below which a surface does not reflect at all" );
+// End of Code Modification - SSR Specular Reflectivity
 
 idCVar r_dof( "r_dof", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable depth of field. Needs r_postProcess 1" );
 idCVar r_dofFocusDistance( "r_dofFocusDistance", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Focus distance in world units, 0 = auto focus on the screen center" );
@@ -350,21 +354,29 @@ static const char *ppFragGodRays =
 	"}\n";
 
 // screen space reflections: normals are reconstructed from depth since there is no G-buffer
+// Code Modification - SSR Specular Reflectivity: how reflective a pixel is comes from the specular
+// map of the surface drawn there (rendered into u_specMask by RB_PostProcess_DrawSpecularMask()),
+// replacing the earlier "upward facing surfaces only" heuristic.
 static const char *ppFragSSR =
 	"uniform sampler2D u_src;\n"
 	"uniform sampler2D u_depth;\n"
-	"uniform mat3 u_worldToView;\n"
+	"uniform sampler2D u_specMask;\n"
 	"uniform float u_strength;\n"
-	"uniform float u_reflectivity;\n"
+	"uniform float u_specScale;\n"
+	"uniform float u_specThreshold;\n"
 	"uniform float u_maxDist;\n"
 	"uniform float u_thickness;\n"
-	"uniform float u_floorsOnly;\n"
 	"uniform int u_steps;\n"
 	"vec3 PosAt( vec2 uv ) { return PP_ViewPos( uv, PP_LinearDepth( texture2D( u_depth, uv ).r ) ); }\n"
 	"void main() {\n"
 	"	vec3 base = texture2D( u_src, v_uv ).rgb;\n"
 	"	float d = texture2D( u_depth, v_uv ).r;\n"
 	"	if ( PP_IsViewModel( d ) || PP_IsSky( d ) ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	// surfaces without a (bright enough) specular map don't reflect; skip the ray march for them
+	"	float spec = texture2D( u_specMask, v_uv ).r;\n"
+	"	float mask = clamp( ( spec - u_specThreshold ) / max( 1.0 - u_specThreshold, 0.0001 ), 0.0, 1.0 );\n"
+	"	if ( mask <= 0.0 ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	"	float f0 = clamp( mask * u_specScale, 0.0, 1.0 );\n"
 	"	vec3 p = PP_ViewPos( v_uv, PP_LinearDepth( d ) );\n"
 	// pick the neighbor on the same surface for each axis so depth discontinuities don't bend the normal
 	"	vec3 pr = PosAt( v_uv + vec2( u_texel.x, 0.0 ) );\n"
@@ -375,12 +387,6 @@ static const char *ppFragSSR =
 	"	vec3 dy = ( abs( pu.z - p.z ) < abs( p.z - pd.z ) ) ? pu - p : p - pd;\n"
 	"	vec3 n = normalize( cross( dx, dy ) );\n"
 	"	if ( dot( n, p ) > 0.0 ) { n = -n; }\n"
-	"	float mask = 1.0;\n"
-	"	if ( u_floorsOnly > 0.5 ) {\n"
-	"		vec3 nw = n * u_worldToView;\n" // row vector * matrix = transpose( worldToView ) * n
-	"		mask = smoothstep( 0.7, 0.9, nw.z );\n"
-	"	}\n"
-	"	if ( mask <= 0.0 ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
 	"	vec3 v = normalize( p );\n"
 	"	vec3 r = normalize( reflect( v, n ) );\n"
 	"	float stepLen = u_maxDist / float( u_steps );\n"
@@ -416,10 +422,12 @@ static const char *ppFragSSR =
 	"	vec3 refl = texture2D( u_src, hitUV ).rgb;\n"
 	"	vec2 edge = smoothstep( 0.0, 0.08, hitUV ) * ( 1.0 - smoothstep( 0.92, 1.0, hitUV ) );\n"
 	"	float fade = edge.x * edge.y * ( 1.0 - clamp( length( pos - p ) / u_maxDist, 0.0, 1.0 ) );\n"
-	"	float fresnel = u_reflectivity + ( 1.0 - u_reflectivity ) * pow( 1.0 - max( dot( -v, n ), 0.0 ), 5.0 );\n"
-	"	float k = clamp( u_strength * fresnel * fade * mask, 0.0, 1.0 );\n"
+	// Schlick fresnel with the specular map as F0; grazing angles only boost surfaces that have a specular map
+	"	float fresnel = f0 + ( 1.0 - f0 ) * pow( 1.0 - max( dot( -v, n ), 0.0 ), 5.0 ) * mask;\n"
+	"	float k = clamp( u_strength * fresnel * fade, 0.0, 1.0 );\n"
 	"	gl_FragColor = vec4( mix( base, refl, k ), 1.0 );\n"
 	"}\n";
+// End of Code Modification - SSR Specular Reflectivity
 
 // depth of field: golden angle gather weighted by each sample's circle of confusion
 static const char *ppFragDoF =
@@ -616,6 +624,43 @@ static const char *ppFragFinal =
 	"	gl_FragColor = vec4( clamp( c, 0.0, 1.0 ), 1.0 );\n"
 	"}\n";
 
+// Code Modification - SSR Specular Reflectivity: geometry pass that writes the specular map intensity
+// of every opaque / perforated surface into a mask that the SSR pass uses as reflectivity.
+// Standalone shaders (no fullscreen quad helpers), drawn with the fixed function matrices so
+// ftransform() produces exactly the depth of the depth fill pass.
+static const char *ppSpecMaskVertexShader =
+	"#version 110\n"
+	"uniform vec4 u_specS;\n"	// texture matrix rows, as from RB_GetShaderTextureMatrix()
+	"uniform vec4 u_specT;\n"
+	"uniform vec4 u_alphaS;\n"
+	"uniform vec4 u_alphaT;\n"
+	"varying vec2 v_specUV;\n"
+	"varying vec2 v_alphaUV;\n"
+	"void main() {\n"
+	"	gl_Position = ftransform();\n"
+	"	vec4 st = vec4( gl_MultiTexCoord0.xy, 0.0, 1.0 );\n"
+	"	v_specUV = vec2( dot( st, u_specS ), dot( st, u_specT ) );\n"
+	"	v_alphaUV = vec2( dot( st, u_alphaS ), dot( st, u_alphaT ) );\n"
+	"}\n";
+
+static const char *ppSpecMaskFragmentShader =
+	"#version 110\n"
+	"uniform sampler2D u_spec;\n"
+	"uniform sampler2D u_alpha;\n"
+	"uniform vec3 u_color;\n"		// specular stage color (registers)
+	"uniform float u_useAlphaTest;\n"
+	"uniform float u_alphaScale;\n"
+	"uniform float u_alphaRef;\n"
+	"varying vec2 v_specUV;\n"
+	"varying vec2 v_alphaUV;\n"
+	"void main() {\n"
+	// perforated surfaces: same test as RB_T_FillDepthBuffer(), so holes don't get a reflectivity
+	"	if ( u_useAlphaTest > 0.5 && texture2D( u_alpha, v_alphaUV ).a * u_alphaScale <= u_alphaRef ) { discard; }\n"
+	"	vec3 spec = texture2D( u_spec, v_specUV ).rgb * u_color;\n"
+	"	gl_FragColor = vec4( dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0, 0.0, 1.0 );\n"
+	"}\n";
+// End of Code Modification - SSR Specular Reflectivity
+
 /*
 =================================================================================
 
@@ -643,6 +688,7 @@ enum {
 	PPP_ADAPT,
 	PPP_FINAL,
 	PPP_CUSTOM,
+	PPP_SPECMASK,	// Code Modification - SSR Specular Reflectivity
 	PPP_NUM
 };
 
@@ -682,6 +728,7 @@ static struct ppState_t {
 	ppTarget_t	lum;
 	ppTarget_t	adapt[2];
 	ppTarget_t	ldr;
+	ppTarget_t	specMask;			// Code Modification - SSR Specular Reflectivity: reflectivity from specular maps
 	int			adaptIndex;
 	bool		adaptValid;
 
@@ -706,6 +753,8 @@ static struct ppState_t {
 	float		godFade;
 
 	bool		lastUnclamped;		// state the ARB programs were built for
+
+	int			specMaskFrame;		// Code Modification - SSR Specular Reflectivity: backEnd.frameCount of the last mask pass
 } pp;
 
 /*
@@ -887,6 +936,7 @@ static void PP_FreeTargets( void ) {
 	PP_DestroyTarget( pp.godRays );
 	PP_DestroyTarget( pp.lum );
 	PP_DestroyTarget( pp.ldr );
+	PP_DestroyTarget( pp.specMask );	// Code Modification - SSR Specular Reflectivity
 
 	pp.allocated = false;
 	pp.adaptValid = false;
@@ -971,6 +1021,14 @@ static bool PP_EnsureTargets( void ) {
 	ok &= PP_CreateTarget( pp.godMask, w / 2, h / 2, hdr, false, "god ray mask" );
 	ok &= PP_CreateTarget( pp.godRays, w / 2, h / 2, hdr, false, "god rays" );
 	ok &= PP_CreateTarget( pp.ldr, w, h, false, false, "ldr" );
+
+	// Code Modification - SSR Specular Reflectivity: the mask is depth tested against the (resolved)
+	// scene depth, so only the visible surface writes its specular intensity.
+	ok &= PP_CreateTarget( pp.specMask, w, h, false, false, "specular mask" );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+	ok &= PP_CheckFBO( "specular mask" );
+	// End of Code Modification - SSR Specular Reflectivity
 	if ( hdr ) {
 		ok &= PP_CreateTarget( pp.lum, PP_LUM_SIZE, PP_LUM_SIZE, true, true, "luminance" );
 		ok &= PP_CreateTarget( pp.adapt[0], 1, 1, true, false, "adaptation" );
@@ -1048,6 +1106,39 @@ static GLuint PP_LinkProgram( const char *fragSrc, const char *name ) {
 	return prog;
 }
 
+// Code Modification - SSR Specular Reflectivity: link a program with its own vertex shader
+// (the fullscreen vertex shader can't transform scene geometry).
+static GLuint PP_LinkProgramWithVertexShader( const char *vertSrc, const char *fragSrc, const char *name ) {
+	GLuint vs = PP_CompileShader( PP_GL_VERTEX_SHADER, NULL, vertSrc, name );
+	if ( !vs ) {
+		return 0;
+	}
+	GLuint fs = PP_CompileShader( PP_GL_FRAGMENT_SHADER, NULL, fragSrc, name );
+	if ( !fs ) {
+		ppgl.DeleteShader( vs );
+		return 0;
+	}
+	GLuint prog = ppgl.CreateProgram();
+	ppgl.AttachShader( prog, vs );
+	ppgl.AttachShader( prog, fs );
+	ppgl.LinkProgram( prog );
+	ppgl.DeleteShader( vs );
+	ppgl.DeleteShader( fs );
+
+	GLint status = 0;
+	ppgl.GetProgramiv( prog, PP_GL_LINK_STATUS, &status );
+	if ( !status ) {
+		char log[4096];
+		log[0] = '\0';
+		ppgl.GetProgramInfoLog( prog, sizeof( log ), NULL, log );
+		common->Warning( "Post processing: failed to link '%s':\n%s", name, log );
+		ppgl.DeleteProgram( prog );
+		return 0;
+	}
+	return prog;
+}
+// End of Code Modification - SSR Specular Reflectivity
+
 static void PP_FreePrograms( void ) {
 	if ( !pp.loaded || !pp.supported ) {
 		return;
@@ -1123,6 +1214,13 @@ static bool PP_EnsurePrograms( void ) {
 			ok = false;
 		}
 	}
+	// Code Modification - SSR Specular Reflectivity
+	pp.programs[PPP_SPECMASK] = PP_LinkProgramWithVertexShader( ppSpecMaskVertexShader, ppSpecMaskFragmentShader, "specular mask" );
+	if ( !pp.programs[PPP_SPECMASK] ) {
+		ok = false;
+	}
+	// End of Code Modification - SSR Specular Reflectivity
+
 	if ( !ok ) {
 		common->Warning( "Post processing disabled: shader compilation failed (see above)" );
 		pp.disabledByError = true;
@@ -1338,6 +1436,7 @@ void R_PostProcess_Init( void ) {
 	pp.sceneFBO = pp.resolveFBO = pp.msColorRB = pp.msDepthRB = pp.sceneColor = pp.sceneDepth = 0;
 	memset( pp.programs, 0, sizeof( pp.programs ) );
 	pp.vertexShader = 0;
+	pp.specMaskFrame = -1;	// Code Modification - SSR Specular Reflectivity
 
 	PP_LoadEntryPoints();
 
@@ -1580,6 +1679,166 @@ void RB_PostProcess_EndFramebufferCopy( void ) {
 	}
 }
 
+// Code Modification - SSR Specular Reflectivity: specular mask pass.
+
+/*
+==================
+RB_PP_ClearSpecularMask
+==================
+*/
+static void RB_PP_ClearSpecularMask( void ) {
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.specMask.fbo );
+	const GLboolean scissor = qglIsEnabled( GL_SCISSOR_TEST );
+	qglDisable( GL_SCISSOR_TEST );
+	qglClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	qglClear( GL_COLOR_BUFFER_BIT );
+	if ( scissor ) {
+		qglEnable( GL_SCISSOR_TEST );
+	}
+}
+
+/*
+==================
+RB_PP_T_DrawSpecularMask
+
+Draws one surface with the maximum of its enabled specular stages. Surfaces without a specular
+map leave the mask at 0 (the interaction code uses a black specular image for them, too).
+==================
+*/
+static void RB_PP_T_DrawSpecularMask( const drawSurf_t *surf ) {
+	const idMaterial *shader = surf->material;
+	const srfTriangles_t *tri = surf->geo;
+
+	if ( !shader->IsDrawn() || !tri->numIndexes || !tri->ambientCache ) {
+		return;
+	}
+	if ( shader->Coverage() == MC_TRANSLUCENT ) {
+		return;	// no depth was written for it, the reflection would show what is behind it
+	}
+
+	const float *regs = surf->shaderRegisters;
+	const GLuint prog = pp.programs[PPP_SPECMASK];
+
+	// perforated surfaces: reuse the first enabled alpha tested stage, like the depth fill pass
+	const shaderStage_t *alphaStage = NULL;
+	if ( shader->Coverage() == MC_PERFORATED ) {
+		for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+			const shaderStage_t *stage = shader->GetStage( i );
+			if ( stage->hasAlphaTest && regs[stage->conditionRegister] != 0 ) {
+				alphaStage = stage;
+				break;
+			}
+		}
+	}
+
+	bool bound = false;
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = shader->GetStage( i );
+		if ( stage->lighting != SL_SPECULAR || regs[stage->conditionRegister] == 0 || !stage->texture.image ) {
+			continue;
+		}
+		const float color[3] = { regs[stage->color.registers[0]], regs[stage->color.registers[1]], regs[stage->color.registers[2]] };
+		if ( color[0] <= 0.0f && color[1] <= 0.0f && color[2] <= 0.0f ) {
+			continue;
+		}
+
+		if ( !bound ) {
+			idDrawVert *ac = (idDrawVert *)vertexCache.Position( tri->ambientCache );
+			qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
+			qglTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), reinterpret_cast<void *>( &ac->st ) );
+
+			if ( alphaStage ) {
+				float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+				if ( alphaStage->texture.hasMatrix ) {
+					RB_GetShaderTextureMatrix( regs, &alphaStage->texture, m );
+				}
+				GL_SelectTexture( 1 );
+				alphaStage->texture.image->Bind();
+				GL_SelectTexture( 0 );
+				PP_Uniform4f( prog, "u_alphaS", m[0], m[4], 0.0f, m[12] );
+				PP_Uniform4f( prog, "u_alphaT", m[1], m[5], 0.0f, m[13] );
+				PP_Uniform1f( prog, "u_useAlphaTest", 1.0f );
+				PP_Uniform1f( prog, "u_alphaScale", regs[alphaStage->color.registers[3]] );
+				PP_Uniform1f( prog, "u_alphaRef", regs[alphaStage->alphaTestRegister] );
+			} else {
+				PP_Uniform1f( prog, "u_useAlphaTest", 0.0f );
+			}
+			bound = true;
+		}
+
+		float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+		if ( stage->texture.hasMatrix ) {
+			RB_GetShaderTextureMatrix( regs, &stage->texture, m );
+		}
+		stage->texture.image->Bind();
+		PP_Uniform4f( prog, "u_specS", m[0], m[4], 0.0f, m[12] );
+		PP_Uniform4f( prog, "u_specT", m[1], m[5], 0.0f, m[13] );
+		PP_Uniform3f( prog, "u_color", color[0], color[1], color[2] );
+
+		RB_DrawElementsWithCounters( tri );
+	}
+}
+
+/*
+==================
+RB_PostProcess_DrawSpecularMask
+
+Called after the depth fill pass. Only the main view needs it, and only when SSR is enabled.
+==================
+*/
+void RB_PostProcess_DrawSpecularMask( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	if ( !pp.fboBound || backEnd.viewDef->isSubview || !r_ssr.GetBool() || !pp.programs[PPP_SPECMASK] ) {
+		return;
+	}
+
+	// the mask FBO tests against the single sampled depth texture
+	RB_PP_Resolve( true );
+	RB_PP_ClearSpecularMask();	// also binds the mask FBO
+
+	qglDisable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
+	// LEQUAL without depth writes; the polygon offset absorbs the difference between the
+	// multisampled depth and the resolved sample
+	GL_State( GLS_DEPTHFUNC_LESS | GLS_DEPTHMASK );
+	qglDisable( GL_BLEND );
+	qglDisable( GL_STENCIL_TEST );
+	qglDisable( GL_ALPHA_TEST );
+	qglEnable( GL_POLYGON_OFFSET_FILL );
+	qglPolygonOffset( -1.0f, -2.0f );
+
+	const GLuint prog = pp.programs[PPP_SPECMASK];
+	ppgl.UseProgram( prog );
+	GL_SelectTexture( 1 );
+	PP_Uniform1i( prog, "u_alpha", 1 );
+	GL_SelectTexture( 0 );
+	PP_Uniform1i( prog, "u_spec", 0 );
+	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+
+	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_PP_T_DrawSpecularMask );
+
+	ppgl.UseProgram( 0 );
+	qglDisable( GL_POLYGON_OFFSET_FILL );
+	qglPolygonOffset( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() );
+	qglEnable( GL_BLEND );
+	GL_SelectTexture( 1 );
+	globalImages->BindNull();
+	GL_SelectTexture( 0 );
+	backEnd.glState.forceGlState = true;
+
+	pp.specMaskFrame = backEnd.frameCount;
+
+	// back to the scene for the light passes
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+	if ( r_useScissor.GetBool() ) {
+		backEnd.currentScissor = backEnd.viewDef->scissor;
+		qglScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
+			backEnd.viewDef->viewport.y1 + backEnd.currentScissor.y1,
+			backEnd.currentScissor.x2 + 1 - backEnd.currentScissor.x1,
+			backEnd.currentScissor.y2 + 1 - backEnd.currentScissor.y1 );
+	}
+}
+// End of Code Modification - SSR Specular Reflectivity
+
 /*
 ==================
 RB_PostProcess_EndView
@@ -1624,15 +1883,19 @@ void RB_PostProcess_EndView( void ) {
 		prog = PP_UseProgram( PPP_SSR, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
 		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
-		// upper 3x3 of the modelview matrix, column major: transforms world directions into view space
-		const float *mv = v->worldSpace.modelViewMatrix;
-		const float worldToView[9] = { mv[0], mv[1], mv[2], mv[4], mv[5], mv[6], mv[8], mv[9], mv[10] };
-		ppgl.UniformMatrix3fv( ppgl.GetUniformLocation( prog, "u_worldToView" ), 1, GL_FALSE, worldToView );
+		// Code Modification - SSR Specular Reflectivity: per pixel reflectivity from the specular maps.
+		if ( pp.specMaskFrame != backEnd.frameCount ) {
+			// the mask pass didn't run for this view (e.g. r_ssr was just enabled): no reflections
+			RB_PP_ClearSpecularMask();
+			ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, dst.fbo );
+		}
+		PP_Sampler( prog, "u_specMask", 2, pp.specMask.tex );
+		PP_Uniform1f( prog, "u_specScale", Max( r_ssrSpecularScale.GetFloat(), 0.0f ) );
+		PP_Uniform1f( prog, "u_specThreshold", idMath::ClampFloat( 0.0f, 0.99f, r_ssrSpecularThreshold.GetFloat() ) );
+		// End of Code Modification - SSR Specular Reflectivity
 		PP_Uniform1f( prog, "u_strength", r_ssrStrength.GetFloat() );
-		PP_Uniform1f( prog, "u_reflectivity", r_ssrReflectivity.GetFloat() );
 		PP_Uniform1f( prog, "u_maxDist", Max( r_ssrMaxDistance.GetFloat(), 1.0f ) );
 		PP_Uniform1f( prog, "u_thickness", r_ssrThickness.GetFloat() );
-		PP_Uniform1f( prog, "u_floorsOnly", r_ssrFloorsOnly.GetBool() ? 1.0f : 0.0f );
 		PP_Uniform1i( prog, "u_steps", idMath::ClampInt( 4, 64, r_ssrSteps.GetInteger() ) );
 		PP_DrawQuad();
 		current = dst.tex;

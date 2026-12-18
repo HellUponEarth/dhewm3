@@ -74,6 +74,19 @@ idCVar r_shadowMapPolygonOffset( "r_shadowMapPolygonOffset", "4", CVAR_RENDERER 
 idCVar r_shadowMapNear( "r_shadowMapNear", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"near clip distance of the shadow map projections, in world units", 0.01f, 64.0f );
 
+// Code Modification - Normal Map Shadows: self shadowing of bump mapped surfaces, traced through the normal map.
+idCVar r_normalMapShadows( "r_normalMapShadows", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"1 = normal maps cast small shadows on their own surface (bumps shadow the area behind them, as seen from the light)" );
+idCVar r_normalMapShadowStrength( "r_normalMapShadowStrength", "0.8", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"darkness of normal map self shadows, 0 = none, 1 = fully black", 0.0f, 1.0f );
+idCVar r_normalMapShadowLength( "r_normalMapShadowLength", "24", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how far a bump can cast its shadow, in normal map texels", 1.0f, 256.0f );
+idCVar r_normalMapShadowHeight( "r_normalMapShadowHeight", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"height scale of the relief reconstructed from the normal map, higher = longer shadows", 0.0f, 16.0f );
+idCVar r_normalMapShadowSoftness( "r_normalMapShadowSoftness", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"height difference in texels over which a normal map shadow fades in, higher = softer", 0.01f, 64.0f );
+// End of Code Modification - Normal Map Shadows
+
 idCVar r_indirectLighting( "r_indirectLighting", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
 	"1 = add one bounce of indirect diffuse light (reflective shadow maps) for shadow casting lights" );
 idCVar r_indirectScale( "r_indirectScale", "0.75", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -199,6 +212,13 @@ typedef struct {
 	GLuint		fpIndirectGamma;	// with r_gammaInShader applied, like the interaction programs
 	bool		programsCreated;
 	bool		indirectProgramsOk;
+
+	// Code Modification - Normal Map Shadows: only needs ARB programs and destination alpha (no FBO).
+	bool		normalShadowsSupported;
+	bool		normalShadowProgramsCreated;
+	GLuint		vpNormalShadow;
+	GLuint		fpNormalShadow;
+	// End of Code Modification - Normal Map Shadows
 } shadowMapState_t;
 
 static shadowMapState_t sm;
@@ -583,6 +603,10 @@ void R_ShadowMap_InitGL( void ) {
 	sm.indirectSupported = glConfig.allowARB2Path && haveFbo && haveDepthTex
 		&& smDrawBuffers != NULL && R_CheckExtension( "GL_ARB_draw_buffers" );
 
+	// Code Modification - Normal Map Shadows: the self shadow term is stored in destination alpha like the shadow maps.
+	sm.normalShadowsSupported = glConfig.allowARB2Path && haveAlpha;
+	// End of Code Modification - Normal Map Shadows
+
 	if ( sm.supported ) {
 		common->Printf( "available%s\n", sm.indirectSupported ? ", indirect lighting available" : "" );
 	} else {
@@ -630,6 +654,19 @@ static void SM_FreeResources( void ) {
 	memset( sm.fpMask, 0, sizeof( sm.fpMask ) );
 	sm.programsCreated = false;
 	sm.indirectProgramsOk = false;
+
+	// Code Modification - Normal Map Shadows: free the self shadow programs with the others.
+	if ( smDeletePrograms ) {
+		if ( sm.vpNormalShadow ) {
+			smDeletePrograms( 1, &sm.vpNormalShadow );
+		}
+		if ( sm.fpNormalShadow ) {
+			smDeletePrograms( 1, &sm.fpNormalShadow );
+		}
+	}
+	sm.vpNormalShadow = sm.fpNormalShadow = 0;
+	sm.normalShadowProgramsCreated = false;
+	// End of Code Modification - Normal Map Shadows
 }
 
 /*
@@ -1291,6 +1328,29 @@ BACK END: SHADOWS
 =========================================================================================
 */
 
+// Code Modification - Normal Map Shadows: shared by the shadow map and normal map shadow passes.
+/*
+==================
+SM_ClearAlphaInLightScissor
+
+Sets destination alpha (the shadow term) to 1 = "fully lit" inside the light's scissor.
+==================
+*/
+static void SM_ClearAlphaInLightScissor( const viewLight_t *vLight ) {
+	backEnd.currentScissor = vLight->scissorRect;
+	qglScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
+		backEnd.viewDef->viewport.y1 + backEnd.currentScissor.y1,
+		backEnd.currentScissor.x2 + 1 - backEnd.currentScissor.x1,
+		backEnd.currentScissor.y2 + 1 - backEnd.currentScissor.y1 );
+	GL_State( GLS_COLORMASK | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
+	GLfloat clearColor[4];
+	qglGetFloatv( GL_COLOR_CLEAR_VALUE, clearColor );
+	qglClearColor( 0.0f, 0.0f, 0.0f, 1.0f );
+	qglClear( GL_COLOR_BUFFER_BIT );
+	qglClearColor( clearColor[0], clearColor[1], clearColor[2], clearColor[3] );
+}
+// End of Code Modification - Normal Map Shadows
+
 /*
 ==================
 RB_ShadowMap_PrepareLight
@@ -1338,17 +1398,7 @@ shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight ) {
 
 	// reset the shadow term to "fully lit" inside the light's scissor, fragments
 	// that no face covers (near plane, outside a projected light) stay lit
-	backEnd.currentScissor = vLight->scissorRect;
-	qglScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
-		backEnd.viewDef->viewport.y1 + backEnd.currentScissor.y1,
-		backEnd.currentScissor.x2 + 1 - backEnd.currentScissor.x1,
-		backEnd.currentScissor.y2 + 1 - backEnd.currentScissor.y1 );
-	GL_State( GLS_COLORMASK | GLS_DEPTHMASK | GLS_DEPTHFUNC_ALWAYS );
-	GLfloat clearColor[4];
-	qglGetFloatv( GL_COLOR_CLEAR_VALUE, clearColor );
-	qglClearColor( 0.0f, 0.0f, 0.0f, 1.0f );
-	qglClear( GL_COLOR_BUFFER_BIT );
-	qglClearColor( clearColor[0], clearColor[1], clearColor[2], clearColor[3] );
+	SM_ClearAlphaInLightScissor( vLight );
 
 	GLuint fpMask = SM_MaskProgram();
 
@@ -1613,5 +1663,233 @@ void RB_IndirectLight_DrawLight( viewLight_t *vLight ) {
 		globalImages->BindNull();
 	}
 }
+
+// Code Modification - Normal Map Shadows: everything below implements r_normalMapShadows.
+/*
+=========================================================================================
+
+BACK END: NORMAL MAP SELF SHADOWS
+
+The normal map is treated as the slope of a small height field. For each pixel the
+fragment program walks from the pixel towards the light in texture space, integrates
+the slopes along that line to get the relief height relative to the pixel, and compares
+it with the height of the ray to the light. If the relief rises above the ray, the pixel
+is in the shadow of a bump. The result is multiplied into destination alpha, the same
+shadow term the shadow maps use, so the interaction programs stay unmodified.
+
+=========================================================================================
+*/
+
+static const int SM_NORMAL_SHADOW_STEPS = 8;
+
+// tangent space light vector and bump texture coordinates
+static const char *smNormalShadowVP =
+	"!!ARBvp1.0\n"
+	"OPTION ARB_position_invariant;\n"
+	"# Code Modification - Normal Map Shadows: self shadowing from the normal map\n"
+	"# local[0] light origin in model space, local[1..2] bump texture matrix\n"
+	"# attrib[8] texcoord, attrib[9] tangent (s), attrib[10] bitangent (t), attrib[11] normal\n"
+	"PARAM defaultTC = { 0, 0.5, 0, 1 };\n"
+	"TEMP toLight;\n"
+	"SUB toLight, program.local[0], vertex.position;\n"
+	"DP3 result.texcoord[0].x, vertex.attrib[9], toLight;\n"
+	"DP3 result.texcoord[0].y, vertex.attrib[10], toLight;\n"
+	"DP3 result.texcoord[0].z, vertex.attrib[11], toLight;\n"
+	"MOV result.texcoord[1], defaultTC;\n"
+	"DP4 result.texcoord[1].x, vertex.attrib[8], program.local[1];\n"
+	"DP4 result.texcoord[1].y, vertex.attrib[8], program.local[2];\n"
+	"END\n";
+
+/*
+==================
+SM_BuildNormalShadowFP
+==================
+*/
+static idStr SM_BuildNormalShadowFP( void ) {
+	idStr s;
+	s += "!!ARBfp1.0\n";
+	s += "# Code Modification - Normal Map Shadows: height field march through the normal map\n";
+	s += "# texture[0] = bump map (x stored in alpha, like the interaction programs expect)\n";
+	s += "# local[0] = { uv step u, uv step v, step length in texels * height scale, step length in texels }\n";
+	s += "# local[1] = { 1 / softness, strength, 0, 0 }\n";
+	s += "PARAM step = program.local[0];\n";
+	s += "PARAM parms = program.local[1];\n";
+	s += "PARAM one = { 1, 1, 1, 1 };\n";
+	s += "PARAM two = { 2, 2, 2, 2 };\n";
+	s += "PARAM tiny = { 0.0001, 0.0001, 0.0001, 0.0001 };\n";
+	s += "PARAM minZ = { 0.1, 0.1, 0.1, 0.1 };\n";
+	s += "PARAM zero = { 0, 0, 0, 0 };\n";
+	s += "TEMP L, dir, uv, n, t, h, occ;\n";
+	// normalized tangent space light vector
+	s += "DP3 L.w, fragment.texcoord[0], fragment.texcoord[0];\n";
+	s += "RSQ L.w, L.w;\n";
+	s += "MUL L.xyz, fragment.texcoord[0], L.w;\n";
+	// direction in the texture plane and the ray's rise per texel: tan( elevation ) = Lz / |Lxy|
+	s += "MUL t.xy, L, L;\n";
+	s += "ADD t.x, t.x, t.y;\n";
+	s += "ADD t.x, t.x, tiny.x;\n";
+	s += "RSQ t.y, t.x;\n";
+	s += "MUL dir.xy, L, t.y;\n";
+	s += "MUL t.z, L.z, t.y;\n";
+	// h.x = relief height, h.y = ray height, both relative to the start pixel, in texels
+	s += "MUL h.w, t.z, step.w;\n";	// ray rise per step
+	s += "MOV h.xy, zero;\n";
+	s += "MOV occ, zero;\n";
+	s += "MOV uv, fragment.texcoord[1];\n";
+	for ( int i = 0; i < SM_NORMAL_SHADOW_STEPS; i++ ) {
+		s += "MAD uv.xy, dir, step, uv;\n";
+		s += "TEX n, uv, texture[0], 2D;\n";
+		s += "MOV n.x, n.w;\n";
+		s += "MAD n.xyz, n, two, -one;\n";
+		// height change along dir = -( n.xy dot dir ) / n.z per texel
+		s += "MUL t.xy, n, dir;\n";
+		s += "ADD t.x, t.x, t.y;\n";
+		s += "MAX t.z, n.z, minZ.x;\n";
+		s += "RCP t.z, t.z;\n";
+		s += "MUL t.x, t.x, t.z;\n";
+		s += "MAD h.x, -t.x, step.z, h.x;\n";
+		s += "ADD h.y, h.y, h.w;\n";
+		// how far the relief pokes through the ray, faded in over the softness
+		s += "SUB t.w, h.x, h.y;\n";
+		s += "MUL_SAT t.w, t.w, parms.x;\n";
+		s += "MAX occ.x, occ.x, t.w;\n";
+	}
+	// surfaces facing away from the light get no light anyway; don't add a terminator line there
+	s += "CMP occ.x, L.z, zero.x, occ.x;\n";
+	s += "MAD_SAT result.color, -occ.x, parms.y, one;\n";
+	s += "END\n";
+	return s;
+}
+
+/*
+==================
+SM_CreateNormalShadowPrograms
+==================
+*/
+static bool SM_CreateNormalShadowPrograms( void ) {
+	if ( !sm.normalShadowProgramsCreated ) {
+		sm.normalShadowProgramsCreated = true;
+		sm.vpNormalShadow = SM_LoadProgram( GL_VERTEX_PROGRAM_ARB, "normal map shadow", smNormalShadowVP );
+		idStr fp = SM_BuildNormalShadowFP();
+		sm.fpNormalShadow = SM_LoadProgram( GL_FRAGMENT_PROGRAM_ARB, "normal map shadow", fp.c_str() );
+		if ( !sm.vpNormalShadow || !sm.fpNormalShadow ) {
+			common->Warning( "r_normalMapShadows: programs failed to load, disabled" );
+			sm.normalShadowsSupported = false;
+		}
+	}
+	return sm.normalShadowsSupported;
+}
+
+/*
+==================
+SM_DrawNormalShadowInteraction
+
+RB_CreateSingleDrawInteractions callback: multiplies the self shadow term of one bump stage into destination alpha.
+==================
+*/
+static void SM_DrawNormalShadowInteraction( const drawInteraction_t *din ) {
+	// a flat normal map can't shadow itself
+	if ( din->bumpImage == globalImages->flatNormalMap ) {
+		return;
+	}
+
+	qglProgramLocalParameter4fvARB( GL_VERTEX_PROGRAM_ARB, 0, din->localLightOrigin.ToFloatPtr() );
+	qglProgramLocalParameter4fvARB( GL_VERTEX_PROGRAM_ARB, 1, din->bumpMatrix[0].ToFloatPtr() );
+	qglProgramLocalParameter4fvARB( GL_VERTEX_PROGRAM_ARB, 2, din->bumpMatrix[1].ToFloatPtr() );
+
+	GL_SelectTexture( 0 );
+	din->bumpImage->Bind();
+
+	// march length is given in texels of this normal map, so the effect has the same
+	// size on low and high resolution textures
+	float texels = r_normalMapShadowLength.GetFloat() / (float)SM_NORMAL_SHADOW_STEPS;
+	float w = (float)Max( 1, din->bumpImage->uploadWidth );
+	float h = (float)Max( 1, din->bumpImage->uploadHeight );
+	float step[4] = { texels / w, texels / h, texels * r_normalMapShadowHeight.GetFloat(), texels };
+	float parms[4] = { 1.0f / r_normalMapShadowSoftness.GetFloat(), r_normalMapShadowStrength.GetFloat(), 0.0f, 0.0f };
+	qglProgramLocalParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, 0, step );
+	qglProgramLocalParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, 1, parms );
+
+	RB_DrawElementsWithCounters( din->surf->geo );
+}
+
+/*
+==================
+SM_NormalShadowChain
+==================
+*/
+static void SM_NormalShadowChain( const drawSurf_t *surf ) {
+	for ( ; surf; surf = surf->nextOnLight ) {
+		if ( !surf->geo || !surf->geo->ambientCache ) {
+			continue;
+		}
+		idDrawVert *ac = (idDrawVert *)vertexCache.Position( surf->geo->ambientCache );
+		qglVertexAttribPointerARB( 11, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->normal.ToFloatPtr() );
+		qglVertexAttribPointerARB( 10, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->tangents[1].ToFloatPtr() );
+		qglVertexAttribPointerARB( 9, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->tangents[0].ToFloatPtr() );
+		qglVertexAttribPointerARB( 8, 2, GL_FLOAT, false, sizeof( idDrawVert ), ac->st.ToFloatPtr() );
+		qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
+		RB_CreateSingleDrawInteractions( surf, SM_DrawNormalShadowInteraction );
+	}
+}
+
+/*
+==================
+RB_NormalMapShadows_DrawLight
+
+Called for each light before its opaque interactions, after RB_ShadowMap_PrepareLight.
+If alphaHoldsShadowMap is false, destination alpha is first reset to "lit".
+Returns true if destination alpha now holds the shadow term and the interactions must be blended with it.
+==================
+*/
+bool RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap ) {
+	if ( !r_normalMapShadows.GetBool() || !sm.normalShadowsSupported ) {
+		return alphaHoldsShadowMap;
+	}
+	if ( r_normalMapShadowStrength.GetFloat() <= 0.0f || vLight->lightShader->IsAmbientLight() ) {
+		return alphaHoldsShadowMap;
+	}
+	// NOSELFSHADOW materials (localInteractions) opted out of self shadowing, so only global ones get it
+	if ( !vLight->globalInteractions ) {
+		return alphaHoldsShadowMap;
+	}
+	if ( !SM_CreateNormalShadowPrograms() ) {
+		return alphaHoldsShadowMap;
+	}
+
+	backEnd.vLight = vLight;
+
+	if ( !alphaHoldsShadowMap ) {
+		SM_ClearAlphaInLightScissor( vLight );
+	}
+
+	// dst.a = dst.a * src.a, color untouched
+	qglStencilFunc( GL_ALWAYS, 128, 255 );
+	GL_State( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_SRC_ALPHA | GLS_COLORMASK | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL );
+
+	qglEnable( GL_VERTEX_PROGRAM_ARB );
+	qglEnable( GL_FRAGMENT_PROGRAM_ARB );
+	qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, sm.vpNormalShadow );
+	qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, sm.fpNormalShadow );
+	qglEnableVertexAttribArrayARB( 8 );
+	qglEnableVertexAttribArrayARB( 9 );
+	qglEnableVertexAttribArrayARB( 10 );
+	qglEnableVertexAttribArrayARB( 11 );
+
+	SM_NormalShadowChain( vLight->globalInteractions );
+
+	qglDisableVertexAttribArrayARB( 8 );
+	qglDisableVertexAttribArrayARB( 9 );
+	qglDisableVertexAttribArrayARB( 10 );
+	qglDisableVertexAttribArrayARB( 11 );
+	qglDisable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
+
+	GL_SelectTexture( 0 );
+	globalImages->BindNull();
+
+	return true;
+}
+// End of Code Modification - Normal Map Shadows
 
 // End of Code Modification - Shadow Maps

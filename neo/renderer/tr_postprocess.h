@@ -62,6 +62,12 @@ void	R_PostProcess_GetShaderGammaBrightness( float parm[4] );
 void	RB_PostProcess_BeginView( void );
 void	RB_PostProcess_EndView( void );
 
+// Code Modification - SSR Specular Reflectivity: back end, after the depth fill pass of the main view:
+// writes the specular map intensity of the visible surfaces into the mask the SSR pass reads.
+struct drawSurf_s;
+void	RB_PostProcess_DrawSpecularMask( struct drawSurf_s **drawSurfs, int numDrawSurfs );
+// End of Code Modification - SSR Specular Reflectivity
+
 // back end: make sure the window framebuffer is bound again (swap buffers, set buffer, copy render)
 void	RB_PostProcess_BindDefaultFramebuffer( void );
 
