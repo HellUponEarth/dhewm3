@@ -417,6 +417,9 @@ private:
 	static idCVar			fs_searchAddons;
 	// DG: additional directory to search for game DLLs
 	static idCVar			fs_gameDllPath;
+	// Code Modification - Game Launcher: Extra mod folders/pk4s mounted on top of fs_game (set by the startup launcher).
+	static idCVar			fs_addons;
+	// End of Code Modification - Game Launcher
 
 	backgroundDownload_t *	backgroundDownloads;
 	backgroundDownload_t	defaultBackgroundDownload;
@@ -450,6 +453,9 @@ private:
 	pack_t *				LoadZipFile( const char *zipfile );
 	void					AddGameDirectory( const char *path, const char *dir );
 	void					SetupGameDirectories( const char *gameName );
+	// Code Modification - Game Launcher: Mounts the entries of fs_addons with the highest search priority.
+	void					MountAddons( void );
+	// End of Code Modification - Game Launcher
 	void					Startup( void );
 							// some files can be obtained from directories without compromising si_pure
 	bool					FileAllowedFromDir( const char *path );
@@ -486,6 +492,11 @@ idCVar	idFileSystemLocal::fs_caseSensitiveOS( "fs_caseSensitiveOS", "1", CVAR_SY
 idCVar	idFileSystemLocal::fs_searchAddons( "fs_searchAddons", "0", CVAR_SYSTEM | CVAR_BOOL, "search all addon pk4s ( disables addon functionality )" );
 
 idCVar idFileSystemLocal::fs_gameDllPath( "fs_gameDllPath", "", CVAR_SYSTEM | CVAR_INIT, "additional directory to search the game .dll (.so/.dylib/...) in; searched before all other places (if set)" );
+// Code Modification - Game Launcher: Empty by default, so the search path setup is exactly the original one unless
+// the launcher (or the user on the command line) asks for extra mods to be layered on top of the game.
+idCVar idFileSystemLocal::fs_addons( "fs_addons", "", CVAR_SYSTEM | CVAR_INIT,
+	"';'-separated list of absolute paths to mod folders or .pk4 files that are mounted on top of fs_game, in order (later entries win)" );
+// End of Code Modification - Game Launcher
 
 idFileSystemLocal	fileSystemLocal;
 idFileSystem *		fileSystem = &fileSystemLocal;
@@ -2178,6 +2189,82 @@ void idFileSystemLocal::SetupGameDirectories( const char *gameName ) {
 	}
 }
 
+// Code Modification - Game Launcher
+/*
+================
+idFileSystemLocal::MountAddons
+
+  Doom 3 only knows a single mod folder (fs_game, optionally on top of fs_game_base).
+  The launcher lets the player stack several asset-only mods, so their folders/pk4s are
+  added here after fs_game, which gives them the highest priority (the search list is
+  built by prepending). Entries are absolute OS paths, because the launcher may find mods
+  outside of fs_basepath/fs_savepath (e.g. in a user-configured mod folder).
+================
+*/
+void idFileSystemLocal::MountAddons( void ) {
+	const char *addons = fs_addons.GetString();
+	if ( addons == NULL || addons[0] == '\0' ) {
+		return;
+	}
+
+	// AddGameDirectory() sets gameFolder, which decides where configs and savegames are written.
+	// That must stay the fs_game folder, not the last mounted add-on.
+	idStr savedGameFolder = gameFolder;
+
+	idStrList entries;
+	idStr list = addons;
+	int start = 0;
+	for ( int i = 0; i <= list.Length(); i++ ) {
+		if ( i == list.Length() || list[i] == ';' ) {
+			idStr entry = list.Mid( start, i - start );
+			entry.StripLeading( ' ' );
+			entry.StripTrailing( ' ' );
+			if ( entry.Length() ) {
+				entries.Append( entry );
+			}
+			start = i + 1;
+		}
+	}
+
+	for ( int i = 0; i < entries.Num(); i++ ) {
+		idStr entry = entries[i];
+		entry.BackSlashesToSlashes();
+		entry.StripTrailing( '/' );
+
+		idStr ext;
+		entry.ExtractFileExtension( ext );
+		if ( ext.Icmp( "pk4" ) == 0 ) {
+			idStr osPath = entry;
+			ReplaceSeparators( osPath );
+			pack_t *pak = LoadZipFile( osPath );
+			if ( !pak ) {
+				common->Warning( "fs_addons: couldn't load '%s'", entry.c_str() );
+				continue;
+			}
+			searchpath_t *search = new searchpath_t;
+			search->dir = NULL;
+			search->pack = pak;
+			search->next = searchPaths;
+			searchPaths = search;
+			common->Printf( "Loaded add-on pk4 %s with checksum 0x%x\n", osPath.c_str(), pak->checksum );
+		} else {
+			idStr parent = entry;
+			parent.StripFilename();
+			idStr dirName = entry;
+			dirName.StripPath();
+			if ( parent.Length() == 0 || dirName.Length() == 0 ) {
+				common->Warning( "fs_addons: ignoring invalid entry '%s'", entry.c_str() );
+				continue;
+			}
+			common->Printf( "Mounting add-on folder %s\n", entry.c_str() );
+			AddGameDirectory( parent, dirName );
+		}
+	}
+
+	gameFolder = savedGameFolder;
+}
+// End of Code Modification - Game Launcher
+
 /*
 ===============
 idFileSystemLocal::FollowDependencies
@@ -2246,6 +2333,10 @@ void idFileSystemLocal::Startup( void ) {
 		 idStr::Icmp( fs_game.GetString(), fs_game_base.GetString() ) ) {
 		SetupGameDirectories( fs_game.GetString() );
 	}
+
+	// Code Modification - Game Launcher: Layer the extra mods chosen in the launcher on top of fs_game.
+	MountAddons();
+	// End of Code Modification - Game Launcher
 
 	// currently all addons are in the search list - deal with filtering out and dependencies now
 	// scan through and deal with dependencies

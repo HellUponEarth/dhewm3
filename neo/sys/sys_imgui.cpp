@@ -212,6 +212,19 @@ void SetScale( float scale )
 
 static bool imgui_initialized = false;
 
+// Code Modification - Game Launcher: The startup launcher runs its own ImGui context before the game
+// window exists and should look like the in-game menus, so it needs the same embedded font.
+void AddDhewm3Font()
+{
+	ImGuiIO& io = ImGui::GetIO();
+#ifdef _MSC_VER
+	io.Fonts->AddFontFromMemoryCompressedTTF(ProggyVector_compressed_data, ProggyVector_compressed_size);
+#else
+	io.Fonts->AddFontFromMemoryCompressedBase85TTF(ProggyVector_compressed_data_base85);
+#endif
+}
+// End of Code Modification - Game Launcher
+
 // using void* instead of SDL_Window and SDL_GLContext to avoid dragging SDL headers into sys_imgui.h
 bool Init(void* _sdlWindow, void* sdlGlContext)
 {
