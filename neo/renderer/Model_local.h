@@ -165,6 +165,13 @@ private:
 
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
+
+	// Code Modification - Job System: UpdateSurface() split in a serial part that does every allocation and
+	// counter update, and a pure compute part that may run on a job thread. UpdateSurface() itself is kept
+	// unchanged as the original single-threaded path.
+	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
+	static void					SkinSurfacesJob( void *data, int begin, int end );
+	// End of Code Modification - Job System
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {

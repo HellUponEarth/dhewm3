@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 class idAASFileManager;
 class idCollisionModelManager;
+class idJobSystem; // Code Modification - Job System
 class idRenderSystem;
 class idRenderModelManager;
 class idUserInterface;
@@ -381,6 +382,12 @@ typedef struct {
 	idDeclManager *				declManager;			// declaration manager
 	idAASFileManager *			AASFileManager;			// AAS file manager
 	idCollisionModelManager *	collisionModelManager;	// collision model manager
+
+	// Code Modification - Job System: Appended at the end and GAME_API_VERSION intentionally left unchanged,
+	// so existing mod DLLs built against the old struct keep loading (they simply never read this field).
+	// A game DLL that reads it must therefore be run with an engine that sets it (this engine or newer).
+	idJobSystem *				jobSystem;				// shared worker thread pool, see framework/JobSystem.h
+	// End of Code Modification - Job System
 
 } gameImport_t;
 

@@ -186,6 +186,15 @@ This can be configured with the following CVars:
 - `com_numQuicksaves` how many Quicksaves to keep - when creating a Quicksave, the oldest one gets
   overwritten. Defaults to `4`
 
+- `com_jobs` enables the multithreaded job system: `0` (the default) keeps the original single-threaded
+  path, `1` runs engine work such as MD5 mesh skinning on worker threads. Takes effect on the next frame.
+- `com_jobThreads` number of job worker threads used with `com_jobs 1`. `0` (the default) picks
+  "logical CPU cores - 1".
+- `r_jobsSkinningMinVerts` with `com_jobs 1`, MD5 models with several meshes and at least this many
+  vertexes are skinned in parallel. `0` disables jobs for skinning. Defaults to `1500`.
+- Console commands `jobs_info` (job system state and last frame's statistics) and `jobs_test`
+  (self test that checks serial and parallel results are identical, and times both).
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 

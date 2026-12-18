@@ -1692,7 +1692,7 @@ This is called once for static surfaces, and every frame for deforming surfaces
 Builds tangents, normals, and face planes
 ==================
 */
-void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes ) {
+void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStats ) { // Code Modification - Job System: added countStats
 	int				i;
 	idPlane			*planes;
 
@@ -1705,7 +1705,11 @@ void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes ) {
 		return;
 	}
 
-	tr.pc.c_tangentIndexes += tri->numIndexes;
+	// Code Modification - Job System: Job threads must not touch the shared performance counters.
+	if ( countStats ) {
+		tr.pc.c_tangentIndexes += tri->numIndexes;
+	}
+	// End of Code Modification - Job System
 
 	if ( !tri->facePlanes && allocFacePlanes ) {
 		R_AllocStaticTriSurfPlanes( tri, tri->numIndexes );
