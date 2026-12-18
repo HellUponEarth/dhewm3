@@ -44,6 +44,10 @@ Various utility objects and functions.
 #include "SmokeParticles.h"
 
 #include "Misc.h"
+// Code Modification - Shallow Water Simulation: Disturber encoding shared with the liquid render model.
+#include "renderer/LiquidInteraction.h"
+#include "physics/Physics_StaticMulti.h"
+// End of Code Modification - Shallow Water Simulation
 
 /*
 ===============================================================================
@@ -131,6 +135,11 @@ bool idPlayerStart::ClientReceiveEvent( int event, int time, const idBitMsg &msg
 	switch( event ) {
 		case EVENT_TELEPORTPLAYER: {
 			entityNumber = msg.ReadBits( GENTITYNUM_BITS );
+			// Code Modification - Network Hardening: ReadBits returns -1 on a truncated message.
+			if ( entityNumber < 0 || entityNumber >= MAX_GENTITIES ) {
+				return true;
+			}
+			// End of Code Modification - Network Hardening
 			idPlayer *player = static_cast<idPlayer *>( gameLocal.entities[entityNumber] );
 			if ( player != NULL && player->IsType( idPlayer::Type ) ) {
 				Event_TeleportPlayer( player );
@@ -2426,7 +2435,135 @@ void idLiquid::Spawn() {
 	model->Reset();
 	GetPhysics()->SetContents( CONTENTS_TRIGGER );
 */
+
+	// Code Modification - Shallow Water Simulation: Think every frame; Think() itself returns right
+	// away unless r_liquidSim selects the shallow water solver, which is the only one reading the parms.
+	ClearDisturbers();
+	BecomeActive( TH_THINK );
+	// End of Code Modification - Shallow Water Simulation
 }
+
+// Code Modification - Shallow Water Simulation: Entity interaction with the liquid height field.
+/*
+================
+idLiquid::ClearDisturbers
+================
+*/
+void idLiquid::ClearDisturbers( void ) {
+	renderEntity.shaderParms[ SHADERPARM_LIQUID_POS0 ] = 0.0f;
+	renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE0 ] = 0.0f;
+	renderEntity.shaderParms[ SHADERPARM_LIQUID_POS1 ] = 0.0f;
+	renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE1 ] = 0.0f;
+}
+
+/*
+================
+idLiquid::Think
+
+Finds the moving entities that touch the liquid surface and passes the (up to)
+two biggest ones to the liquid render model through the shader parms. The game
+side only reads positions, so this is purely visual and never changes gameplay
+or network state.
+================
+*/
+void idLiquid::Think( void ) {
+	idEntity	*touching[ MAX_GENTITIES ];
+	float		packedPos[ LIQUID_MAX_DISTURBERS ];
+	float		packedShape[ LIQUID_MAX_DISTURBERS ];
+	float		weight[ LIQUID_MAX_DISTURBERS ];
+	int			i, j, k, num;
+
+	idEntity::Think();
+
+	if ( cvarSystem->GetCVarInteger( "r_liquidSim" ) != 1 || !renderEntity.hModel ) {
+		if ( renderEntity.shaderParms[ SHADERPARM_LIQUID_POS0 ] != 0.0f || renderEntity.shaderParms[ SHADERPARM_LIQUID_POS1 ] != 0.0f ) {
+			ClearDisturbers();
+			UpdateVisuals();
+		}
+		return;
+	}
+
+	// the liquid grid spans the model bounds in x / y, the rest plane is the model's z = 0
+	const idBounds modelBounds = renderEntity.hModel->Bounds( &renderEntity );
+	const float sizeX = modelBounds[1].x - modelBounds[0].x;
+	const float sizeY = modelBounds[1].y - modelBounds[0].y;
+	if ( sizeX <= 0.0f || sizeY <= 0.0f ) {
+		return;
+	}
+
+	const idVec3 &origin = renderEntity.origin;
+	const idMat3 axisT = renderEntity.axis.Transpose();
+	idBounds worldBounds;
+	worldBounds.FromTransformedBounds( modelBounds, origin, renderEntity.axis );
+
+	for ( i = 0; i < LIQUID_MAX_DISTURBERS; i++ ) {
+		packedPos[i] = 0.0f;
+		packedShape[i] = 0.0f;
+		weight[i] = 0.0f;
+	}
+
+	num = gameLocal.clip.EntitiesTouchingBounds( worldBounds, -1, touching, MAX_GENTITIES );
+	for ( i = 0; i < num; i++ ) {
+		idEntity *ent = touching[i];
+		if ( ent == this || ent->IsHidden() || ent->GetPhysics() == NULL ) {
+			continue;
+		}
+		// only things that can move make waves
+		if ( ent->GetPhysics()->IsType( idPhysics_Static::Type ) || ent->GetPhysics()->IsType( idPhysics_StaticMulti::Type ) ) {
+			continue;
+		}
+
+		const idBounds &absBounds = ent->GetPhysics()->GetAbsBounds();
+		const idVec3 localCenter = ( absBounds.GetCenter() - origin ) * axisT;
+		const float localBottom = ( absBounds[0] - origin ) * axisT[2];
+		const float localTop = ( absBounds[1] - origin ) * axisT[2];
+
+		// above the surface, or deep enough below it not to move it
+		if ( localBottom > 1.0f || localTop < -32.0f ) {
+			continue;
+		}
+
+		float u = ( localCenter.x - modelBounds[0].x ) / sizeX;
+		float v = ( localCenter.y - modelBounds[0].y ) / sizeY;
+		if ( u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f ) {
+			continue;
+		}
+
+		float radius = 0.5f * Max( absBounds[1].x - absBounds[0].x, absBounds[1].y - absBounds[0].y );
+		float speed = ent->GetPhysics()->GetLinearVelocity().Length();
+		// how far the entity reaches below the surface, plus a bit for moving fast through it
+		float depth = Min( -localBottom, 24.0f ) + Min( speed * 0.02f, 8.0f );
+		if ( depth <= 0.0f ) {
+			continue;
+		}
+
+		// keep the two disturbers that move the most water
+		float w = depth * radius;
+		for ( j = 0; j < LIQUID_MAX_DISTURBERS; j++ ) {
+			if ( w > weight[j] ) {
+				for ( k = LIQUID_MAX_DISTURBERS - 1; k > j; k-- ) {
+					weight[k] = weight[k - 1];
+					packedPos[k] = packedPos[k - 1];
+					packedShape[k] = packedShape[k - 1];
+				}
+				weight[j] = w;
+				packedPos[j] = Liquid_PackPosition( u, v );
+				packedShape[j] = Liquid_PackShape( radius / sizeX, depth );
+				break;
+			}
+		}
+	}
+
+	if ( renderEntity.shaderParms[ SHADERPARM_LIQUID_POS0 ] != packedPos[0] || renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE0 ] != packedShape[0] ||
+		renderEntity.shaderParms[ SHADERPARM_LIQUID_POS1 ] != packedPos[1] || renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE1 ] != packedShape[1] ) {
+		renderEntity.shaderParms[ SHADERPARM_LIQUID_POS0 ] = packedPos[0];
+		renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE0 ] = packedShape[0];
+		renderEntity.shaderParms[ SHADERPARM_LIQUID_POS1 ] = packedPos[1];
+		renderEntity.shaderParms[ SHADERPARM_LIQUID_SHAPE1 ] = packedShape[1];
+		UpdateVisuals();
+	}
+}
+// End of Code Modification - Shallow Water Simulation
 
 /*
 ================

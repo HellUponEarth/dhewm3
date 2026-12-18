@@ -152,13 +152,24 @@ RB_ARB2_CreateDrawInteractions
 
 =============
 */
+// Code Modification - Shadow Maps: when set, the shadow term is in destination alpha
+// and the interactions are scaled by it while being added to the framebuffer.
+static bool rb_interactionsUseShadowMask = false;
+// End of Code Modification - Shadow Maps
+
 void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	if ( !surf ) {
 		return;
 	}
 
 	// perform setup here that will be constant for all interactions
-	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc );
+	// Code Modification - Shadow Maps: blend with the shadow mask in destination alpha when shadow maps are active.
+	if ( rb_interactionsUseShadowMask ) {
+		GL_State( GLS_SRCBLEND_DST_ALPHA | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc );
+	} else {
+		GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | backEnd.depthFunc );
+	}
+	// End of Code Modification - Shadow Maps
 
 	// bind the vertex program
 	if ( r_testARBProgram.GetBool() ) {
@@ -276,6 +287,17 @@ void RB_ARB2_DrawInteractions( void ) {
 			continue;
 		}
 
+		// Code Modification - Shadow Maps: shadow mapped lights skip the stencil shadow volumes completely.
+		shadowMapLightResult_t smResult = RB_ShadowMap_PrepareLight( vLight );
+		if ( smResult != SM_LIGHT_NOT_USED ) {
+			qglStencilFunc( GL_ALWAYS, 128, 255 );
+			rb_interactionsUseShadowMask = ( smResult == SM_LIGHT_MASKED );
+			RB_ARB2_CreateDrawInteractions( vLight->localInteractions );
+			RB_ARB2_CreateDrawInteractions( vLight->globalInteractions );
+			rb_interactionsUseShadowMask = false;
+		} else {
+		// End of Code Modification - Shadow Maps
+
 		// clear the stencil buffer if needed
 		if ( vLight->globalShadows || vLight->localShadows ) {
 			backEnd.currentScissor = vLight->scissorRect;
@@ -309,6 +331,15 @@ void RB_ARB2_DrawInteractions( void ) {
 			RB_StencilShadowPass( vLight->localShadows );
 			RB_ARB2_CreateDrawInteractions( vLight->globalInteractions );
 		}
+
+		// Code Modification - Shadow Maps: end of the original stencil shadow branch.
+		}
+		// End of Code Modification - Shadow Maps
+
+		// Code Modification - Shadow Maps: one bounce indirect light (r_indirectLighting), drawn before the
+		// translucent pass because it uses the same depth-equal test as the opaque interactions.
+		RB_IndirectLight_DrawLight( vLight );
+		// End of Code Modification - Shadow Maps
 
 		// translucent surfaces never get stencil shadowed
 		if ( r_skipTranslucent.GetBool() ) {

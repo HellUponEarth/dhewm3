@@ -771,7 +771,9 @@ void idAsyncServer::DropClient( int clientNum, const char *reason ) {
 
 	reason = common->GetLanguageDict()->GetString( reason );
 	common->Printf( "client %d %s\n", clientNum, reason );
-	cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "addChatLine \"%s^0 %s\"", sessLocal.mapSpawnData.userInfo[ clientNum ].GetString( "ui_name" ), reason ) );
+	// Code Modification - Network Hardening: the player name is chosen by the remote client, keep it from breaking out of the quoted command argument.
+	cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "addChatLine \"%s^0 %s\"", idAsyncNetwork::SanitizeCommandArg( sessLocal.mapSpawnData.userInfo[ clientNum ].GetString( "ui_name" ) ).c_str(), idAsyncNetwork::SanitizeCommandArg( reason ).c_str() ) );
+	// End of Code Modification - Network Hardening
 
 	// remove the player from the game
 	game->ServerClientDisconnect( clientNum );
@@ -1682,6 +1684,11 @@ void idAsyncServer::ProcessConnectMessage( const netadr_t from, const idBitMsg &
 	challenge = msg.ReadInt();
 	clientId = msg.ReadShort();
 	clientRate = msg.ReadInt();
+	// Code Modification - Network Hardening: a negative rate from the client would break the channel's rate limiting.
+	if ( clientRate < 0 ) {
+		clientRate = 0;
+	}
+	// End of Code Modification - Network Hardening
 
 	// check the client data - only for non pure servers
 	if ( !sessLocal.mapSpawnData.serverInfo.GetInt( "si_pure" ) && clientDataChecksum != serverDataChecksum ) {
@@ -1862,7 +1869,22 @@ void idAsyncServer::ProcessConnectMessage( const netadr_t from, const idBitMsg &
 	clients[clientNum].snapshotSequence = 1;
 
 	// clear the challenge struct so a reconnect from this client IP starts clean
-	memset( &challenges[ ichallenge ], 0, sizeof( challenge_t ) );
+	// Code Modification - Network Hardening: challenge_t holds an idStr, memset corrupted it ( dangling buffer pointer ). Reset field by field instead.
+	{
+		challenge_t &ch = challenges[ ichallenge ];
+		memset( &ch.address, 0, sizeof( ch.address ) );
+		ch.clientId = 0;
+		ch.challenge = 0;
+		ch.time = 0;
+		ch.pingTime = 0;
+		ch.connected = false;
+		ch.authState = CDK_WAIT;
+		ch.authReply = AUTH_NONE;
+		ch.authReplyMsg = AUTH_REPLY_WAITING;
+		ch.authReplyPrint.Clear();
+		ch.guid[ 0 ] = '\0';
+	}
+	// End of Code Modification - Network Hardening
 }
 
 /*
@@ -1997,6 +2019,44 @@ void RConRedirect( const char *string ) {
 idAsyncServer::ProcessRemoteConsoleMessage
 ==================
 */
+// Code Modification - Network Hardening: rcon brute force protection.
+// rcon passwords used to be checked without any limit, so a remote attacker could try
+// thousands of passwords per second. Remember recent failures per IP and lock the
+// address out for a while after a few wrong passwords.
+static const int RCON_MAX_TRACKED			= 32;
+static const int RCON_MAX_FAILURES			= 3;
+static const int RCON_LOCKOUT_MSEC			= 60 * 1000;
+static const int RCON_FAILURE_WINDOW_MSEC	= 60 * 1000;
+
+typedef struct rconFailure_s {
+	netadr_t	address;
+	int			failures;
+	int			lastFailureTime;
+	int			lockedUntil;
+} rconFailure_t;
+
+static rconFailure_t rconFailures[ RCON_MAX_TRACKED ];
+
+static rconFailure_t *RCon_FindFailureSlot( const netadr_t from, int now, bool create ) {
+	int i, oldest = 0;
+	for ( i = 0; i < RCON_MAX_TRACKED; i++ ) {
+		if ( rconFailures[ i ].failures > 0 && Sys_CompareNetAdrBase( from, rconFailures[ i ].address ) ) {
+			return &rconFailures[ i ];
+		}
+		if ( rconFailures[ i ].lastFailureTime < rconFailures[ oldest ].lastFailureTime ) {
+			oldest = i;
+		}
+	}
+	if ( !create ) {
+		return NULL;
+	}
+	memset( &rconFailures[ oldest ], 0, sizeof( rconFailures[ oldest ] ) );
+	rconFailures[ oldest ].address = from;
+	rconFailures[ oldest ].lastFailureTime = now;
+	return &rconFailures[ oldest ];
+}
+// End of Code Modification - Network Hardening
+
 void idAsyncServer::ProcessRemoteConsoleMessage( const netadr_t from, const idBitMsg &msg ) {
 	idBitMsg	outMsg;
 	byte		msgBuf[952];
@@ -2007,12 +2067,37 @@ void idAsyncServer::ProcessRemoteConsoleMessage( const netadr_t from, const idBi
 		return;
 	}
 
+	// Code Modification - Network Hardening: refuse rcon from addresses that failed too often recently.
+	const int now = Sys_Milliseconds();
+	rconFailure_t *failure = RCon_FindFailureSlot( from, now, false );
+	if ( failure && failure->lockedUntil - now > 0 ) {
+		common->DPrintf( "rcon from %s ignored: locked out after too many bad passwords\n", Sys_NetAdrToString( from ) );
+		return;
+	}
+	// End of Code Modification - Network Hardening
+
 	msg.ReadString( string, sizeof( string ) );
 
-	if ( idStr::Icmp( string, idAsyncNetwork::serverRemoteConsolePassword.GetString() ) != 0 ) {
+	// Code Modification - Network Hardening: passwords are now compared case sensitively and failures are counted.
+	if ( idStr::Cmp( string, idAsyncNetwork::serverRemoteConsolePassword.GetString() ) != 0 ) {
+		failure = RCon_FindFailureSlot( from, now, true );
+		if ( now - failure->lastFailureTime > RCON_FAILURE_WINDOW_MSEC ) {
+			failure->failures = 0;
+		}
+		failure->failures++;
+		failure->lastFailureTime = now;
+		if ( failure->failures >= RCON_MAX_FAILURES ) {
+			failure->lockedUntil = now + RCON_LOCKOUT_MSEC;
+			common->Printf( "rcon: too many bad passwords from %s, locked out for %d seconds\n", Sys_NetAdrToString( from ), RCON_LOCKOUT_MSEC / 1000 );
+		}
 		PrintOOB( from, SERVER_PRINT_MISC, "#str_04847" );
 		return;
 	}
+	if ( failure ) {
+		failure->failures = 0;
+		failure->lockedUntil = 0;
+	}
+	// End of Code Modification - Network Hardening
 
 	msg.ReadString( string, sizeof( string ) );
 
@@ -2677,12 +2762,23 @@ void idAsyncServer::ProcessDownloadRequestMessage( const netadr_t from, const id
 		return;
 	}
 
+	// Code Modification - Network Hardening: slot 0 is the game pak placeholder, it used to be appended from an uninitialized buffer.
+	pakbuf[ 0 ] = '\0';
+	dlSize[ 0 ] = 0;
+	// End of Code Modification - Network Hardening
 	pakNames.Append( pakbuf );
 	numPaks = 1;
 
 	// read the checksums, build path names and pass that to the game code
 	dlPakChecksum = msg.ReadInt();
 	while ( dlPakChecksum ) {
+		// Code Modification - Network Hardening: this message is sent before the client is authenticated; without a bound an attacker
+		// could overflow the dlSize stack array, and a truncated packet ( ReadInt returning -1 forever ) would hang the server.
+		if ( numPaks >= MAX_PURE_PAKS ) {
+			common->Warning( "client %s: too many paks in download request", Sys_NetAdrToString( from ) );
+			return;
+		}
+		// End of Code Modification - Network Hardening
 		if ( !( dlSize[ numPaks ] = fileSystem->ValidateDownloadPakForChecksum( dlPakChecksum, pakbuf ) ) ) {
 			// we pass an empty token to the game so our list doesn't get offset
 			common->Warning( "client requested an unknown pak 0x%x", dlPakChecksum );
@@ -2757,6 +2853,11 @@ void idAsyncServer::ProcessDownloadRequestMessage( const netadr_t from, const id
 
 		tmpMsg.Init( tmpBuf, MAX_MESSAGE_SIZE );
 
+		// Code Modification - Network Hardening: the game code may hand back more URLs than paks were requested, never index past dlSize / pakNames.
+		if ( pakURLs.Num() > numPaks ) {
+			pakURLs.SetNum( numPaks );
+		}
+		// End of Code Modification - Network Hardening
 		for ( i = 0; i < pakURLs.Num(); i++ ) {
 			tmpMsg.BeginWriting();
 			if ( !dlSize[ i ] || !pakURLs[ i ].Length() ) {

@@ -567,7 +567,9 @@ void idGameLocal::ServerWriteSnapshot( int clientNum, int sequence, idBitMsg &ms
 	if ( !player ) {
 		return;
 	}
-	if ( player->spectating && player->spectator != clientNum && entities[ player->spectator ] ) {
+	// Code Modification - Network Hardening: spectator can come from a snapshot, make sure it really is a player before casting.
+	if ( player->spectating && player->spectator != clientNum && player->spectator >= 0 && player->spectator < MAX_CLIENTS && entities[ player->spectator ] && entities[ player->spectator ]->IsType( idPlayer::Type ) ) {
+	// End of Code Modification - Network Hardening
 		spectated = static_cast< idPlayer * >( entities[ player->spectator ] );
 	} else {
 		spectated = player;
@@ -815,6 +817,11 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			msg.ReadString( name, sizeof( name ) );
 			msg.ReadString( text, sizeof( text ) );
 
+			// Code Modification - Network Hardening: the name used to be taken from the message, so any client could impersonate
+			// other players or the server. Use the name the server knows for this client instead.
+			idStr::Copynz( name, userInfo[ clientNum ].GetString( "ui_name" ), sizeof( name ) );
+			// End of Code Modification - Network Hardening
+
 			mpGame.ProcessChatMessage( clientNum, id == GAME_RELIABLE_MESSAGE_TCHAT, name, text, NULL );
 
 			break;
@@ -853,22 +860,38 @@ void idGameLocal::ServerProcessReliableMessage( int clientNum, const idBitMsg &m
 			entityNetEvent_t *event;
 
 			// allocate new event
+			// Code Modification - Network Hardening: validate the event before it is queued.
+			// Clients only ever send events for their own player entity, an event aimed at another entity
+			// would let one client drive other players ( e.g. force their impulses ). Invalid events used to
+			// stay in the queue with a bogus parameter size, and a far future time stalled everybody's events.
+			int eventSpawnId = msg.ReadBits( 32 );
+			int eventId = msg.ReadByte();
+			int eventTime = msg.ReadInt();
+			int eventParamsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+
+			if ( ( eventSpawnId & ( ( 1 << GENTITYNUM_BITS ) - 1 ) ) != clientNum ) {
+				common->DPrintf( "client %d: event %d for entity %d it does not own, dropped\n", clientNum, eventId, eventSpawnId & ( ( 1 << GENTITYNUM_BITS ) - 1 ) );
+				break;
+			}
+			if ( eventParamsSize < 0 || eventParamsSize > MAX_EVENT_PARAM_SIZE ) {
+				common->DPrintf( "client %d: event %d with invalid param size %d, dropped\n", clientNum, eventId, eventParamsSize );
+				break;
+			}
+			if ( eventTime > time ) {
+				eventTime = time;
+			}
+
 			event = eventQueue.Alloc();
-			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_DROP );
-
-			event->spawnId = msg.ReadBits( 32 );
-			event->event = msg.ReadByte();
-			event->time = msg.ReadInt();
-
-			event->paramsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+			event->spawnId = eventSpawnId;
+			event->event = eventId;
+			event->time = eventTime;
+			event->paramsSize = eventParamsSize;
 			if ( event->paramsSize ) {
-				if ( event->paramsSize > MAX_EVENT_PARAM_SIZE ) {
-					NetworkEventWarning( event, "invalid param size" );
-					return;
-				}
 				msg.ReadByteAlign();
 				msg.ReadData( event->paramsBuf, event->paramsSize );
 			}
+			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_DROP );
+			// End of Code Modification - Network Hardening
 			break;
 		}
 		default: {
@@ -1031,6 +1054,13 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 	// read all entities from the snapshot
 	for ( i = msg.ReadBits( GENTITYNUM_BITS ); i != ENTITYNUM_NONE; i = msg.ReadBits( GENTITYNUM_BITS ) ) {
 
+		// Code Modification - Network Hardening: ReadBits returns -1 on a truncated snapshot, which must not be used as an entity index.
+		if ( i < 0 || i >= MAX_GENTITIES ) {
+			Error( "snapshot %d: invalid entity number %d", sequence, i );
+			break;
+		}
+		// End of Code Modification - Network Hardening
+
 		base = clientEntityStates[clientNum][i];
 		if ( base ) {
 			base->state.BeginReading();
@@ -1123,7 +1153,9 @@ void idGameLocal::ClientReadSnapshot( int clientNum, int sequence, const int gam
 	// if prediction is off, enable local client smoothing
 	player->SetSelfSmooth( dupeUsercmds > 2 );
 
-	if ( player->spectating && player->spectator != clientNum && entities[ player->spectator ] ) {
+	// Code Modification - Network Hardening: spectator can come from a snapshot, make sure it really is a player before casting.
+	if ( player->spectating && player->spectator != clientNum && player->spectator >= 0 && player->spectator < MAX_CLIENTS && entities[ player->spectator ] && entities[ player->spectator ]->IsType( idPlayer::Type ) ) {
+	// End of Code Modification - Network Hardening
 		spectated = static_cast< idPlayer * >( entities[ player->spectator ] );
 	} else {
 		spectated = player;
@@ -1350,6 +1382,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			index = msg.ReadInt();
 			msg.ReadString( name, sizeof( name ) );
 
+			// Code Modification - Network Hardening: type and index come from the server; a negative index or unknown type wrote outside clientDeclRemap.
+			if ( type < 0 || type >= declManager->GetNumDeclTypes() || type >= DECL_MAX_TYPES || index < 0 || index >= ( 1 << 20 ) ) {
+				common->Warning( "server sent invalid decl remap ( type %d, index %d )", type, index );
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			const idDecl *decl = declManager->FindType( (declType_t)type, name, false );
 			if ( decl != NULL ) {
 				if ( index >= clientDeclRemap[clientNum][type].Num() ) {
@@ -1362,6 +1400,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		case GAME_RELIABLE_MESSAGE_SPAWN_PLAYER: {
 			int client = msg.ReadByte();
 			int spawnId = msg.ReadInt();
+			// Code Modification - Network Hardening: only player slots may be spawned as players.
+			if ( client < 0 || client >= MAX_CLIENTS ) {
+				common->Warning( "server sent spawn for invalid player %d", client );
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			if ( !entities[ client ] ) {
 				SpawnPlayer( client );
 				entities[ client ]->FreeModelDef();
@@ -1391,6 +1435,11 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		}
 		case GAME_RELIABLE_MESSAGE_SOUND_EVENT: {
 			snd_evt_t snd_evt = (snd_evt_t)msg.ReadByte();
+			// Code Modification - Network Hardening: snd_evt indexes GlobalSoundStrings.
+			if ( snd_evt < 0 || snd_evt >= SND_COUNT ) {
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			mpGame.PlayGlobalSound( -1, snd_evt );
 			break;
 		}
@@ -1414,22 +1463,27 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			entityNetEvent_t *event;
 
 			// allocate new event
+			// Code Modification - Network Hardening: validate the parameter size before queueing, invalid events used to stay queued with a bogus size.
+			int eventSpawnId = msg.ReadBits( 32 );
+			int eventId = msg.ReadByte();
+			int eventTime = msg.ReadInt();
+			int eventParamsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+			if ( eventParamsSize < 0 || eventParamsSize > MAX_EVENT_PARAM_SIZE ) {
+				common->DPrintf( "server event %d with invalid param size %d, dropped\n", eventId, eventParamsSize );
+				break;
+			}
+
 			event = eventQueue.Alloc();
-			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_IGNORE );
-
-			event->spawnId = msg.ReadBits( 32 );
-			event->event = msg.ReadByte();
-			event->time = msg.ReadInt();
-
-			event->paramsSize = msg.ReadBits( idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+			event->spawnId = eventSpawnId;
+			event->event = eventId;
+			event->time = eventTime;
+			event->paramsSize = eventParamsSize;
 			if ( event->paramsSize ) {
-				if ( event->paramsSize > MAX_EVENT_PARAM_SIZE ) {
-					NetworkEventWarning( event, "invalid param size" );
-					return;
-				}
 				msg.ReadByteAlign();
 				msg.ReadData( event->paramsBuf, event->paramsSize );
 			}
+			eventQueue.Enqueue( event, idEventQueue::OUTOFORDER_IGNORE );
+			// End of Code Modification - Network Hardening
 			break;
 		}
 		case GAME_RELIABLE_MESSAGE_SERVERINFO: {
@@ -1463,6 +1517,11 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			char voteString[ MAX_STRING_CHARS ];
 			int clientNum = msg.ReadByte( );
 			msg.ReadString( voteString, sizeof( voteString ) );
+			// Code Modification - Network Hardening: clientNum indexes userInfo.
+			if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) {
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			mpGame.ClientStartVote( clientNum, voteString );
 			break;
 		}
@@ -1476,6 +1535,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 		case GAME_RELIABLE_MESSAGE_PORTALSTATES: {
 			int numPortals = msg.ReadInt();
 			assert( numPortals == gameRenderWorld->NumPortals() );
+			// Code Modification - Network Hardening: never trust the portal count from the server, the asserts vanish in release builds.
+			if ( numPortals < 0 || numPortals > gameRenderWorld->NumPortals() ) {
+				common->Warning( "server sent invalid portal count %d", numPortals );
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			for ( int i = 0; i < numPortals; i++ ) {
 				gameRenderWorld->SetPortalState( (qhandle_t) (i+1), msg.ReadBits( NUM_RENDER_PORTAL_BITS ) );
 			}
@@ -1485,6 +1550,12 @@ void idGameLocal::ClientProcessReliableMessage( int clientNum, const idBitMsg &m
 			qhandle_t portal = msg.ReadInt();
 			int blockingBits = msg.ReadBits( NUM_RENDER_PORTAL_BITS );
 			assert( portal > 0 && portal <= gameRenderWorld->NumPortals() );
+			// Code Modification - Network Hardening: never trust the portal handle from the server.
+			if ( portal <= 0 || portal > gameRenderWorld->NumPortals() ) {
+				common->Warning( "server sent invalid portal %d", portal );
+				break;
+			}
+			// End of Code Modification - Network Hardening
 			gameRenderWorld->SetPortalState( portal, blockingBits );
 			break;
 		}

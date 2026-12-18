@@ -30,9 +30,47 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Model_local.h"
+// Code Modification - Shallow Water Simulation: Disturber encoding shared with the game code.
+#include "renderer/LiquidInteraction.h"
+// End of Code Modification - Shallow Water Simulation
 
 #define LIQUID_MAX_SKIP_FRAMES	5
 #define LIQUID_MAX_TYPES		3
+
+// Code Modification - Shallow Water Simulation: Runtime switch between the original id solver and
+// the shallow water height field solver. 0 keeps the original code path and its cost unchanged.
+static idCVar r_liquidSim( "r_liquidSim", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"liquid model (.liquid) simulation: 0 = original id solver, 1 = shallow water height field solver with entity interaction and an optional height field image", 0, 1 );
+static idCVar r_liquidSimImage( "r_liquidSimImage", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"with r_liquidSim 1, update the 2D height field image of liquid models that declare a heightfield_image" );
+
+// minimum half height of the culling bounds of a shallow water surface; disturbers can push
+// the surface much further than the random drops of the original solver
+static const float LIQUID_SW_MIN_AMPLITUDE = 32.0f;
+
+/*
+====================
+R_LiquidHeightFieldImage
+
+Placeholder contents of a liquid height field image until the first simulation step
+uploads real data, and after a vid_restart / reloadImages: a flat normal at rest height.
+Uses the same red/alpha layout as the engine's normal maps (see R_FlatNormalImage).
+====================
+*/
+static void R_LiquidHeightFieldImage( idImage *image ) {
+	byte	data[2][2][4];
+	int		red = ( globalImages->image_useNormalCompression.GetInteger() == 1 ) ? 0 : 3;
+	int		alpha = ( red == 0 ) ? 3 : 0;
+
+	for ( int i = 0; i < 4; i++ ) {
+		data[0][i][red] = 128;
+		data[0][i][1] = 128;
+		data[0][i][2] = 255;
+		data[0][i][alpha] = ( red == 0 ) ? 255 : 128;	// rest height when the free channel holds the height
+	}
+	image->GenerateImage( (byte *)data, 2, 2, TF_LINEAR, false, TR_REPEAT, TD_HIGH_QUALITY );
+}
+// End of Code Modification - Shallow Water Simulation
 
 /*
 ====================
@@ -55,6 +93,19 @@ idRenderModelLiquid::idRenderModelLiquid() {
 	seed		= 0;
 
 	random.SetSeed( 0 );
+
+	// Code Modification - Shallow Water Simulation: Defaults of the height field solver parameters.
+	swActive			= false;
+	swWaveSpeed			= 200.0f;
+	swDamping			= 0.6f;
+	swDisturbStrength	= 30.0f;
+	swFlatMesh			= false;
+	swDisturberFrame	= 0;
+	swNumDisturbers		= 0;
+	heightImageSize		= 64;
+	heightImage			= NULL;
+	heightImageDirty	= false;
+	// End of Code Modification - Shallow Water Simulation
 }
 
 /*
@@ -335,6 +386,11 @@ void idRenderModelLiquid::Reset() {
 			verts[ i ].xyz.z = 0.0f;
 		}
 	}
+
+	// Code Modification - Shallow Water Simulation: A reset restarts the height field solver too.
+	swActive = false;
+	swNumDisturbers = 0;
+	// End of Code Modification - Shallow Water Simulation
 }
 
 /*
@@ -349,6 +405,11 @@ void idRenderModelLiquid::InitFromFile( const char *fileName ) {
 	idList<int>		tris;
 	float			size_x, size_y;
 	float			rate;
+	// Code Modification - Shallow Water Simulation: The material is looked up after parsing, so that
+	// a height field image declared in the same file exists before the material references it.
+	idStr			shaderName;
+	bool			hasShader = false;
+	// End of Code Modification - Shallow Water Simulation
 
 	name = fileName;
 
@@ -398,7 +459,38 @@ void idRenderModelLiquid::InitFromFile( const char *fileName ) {
 			drop_delay = SEC2MS( parser.ParseFloat() );
 		} else if ( !token.Icmp( "shader" ) ) {
 			parser.ReadToken( &token );
-			shader = declManager->FindMaterial( token );
+			// Code Modification - Shallow Water Simulation: Deferred until the end of the file, see above.
+			shaderName = token;
+			hasShader = true;
+			// End of Code Modification - Shallow Water Simulation
+		// Code Modification - Shallow Water Simulation: Parameters of the height field solver (r_liquidSim 1).
+		} else if ( !token.Icmp( "wave_speed" ) ) {
+			swWaveSpeed = parser.ParseFloat();
+			if ( swWaveSpeed < 0.0f ) {
+				swWaveSpeed = 0.0f;
+			}
+		} else if ( !token.Icmp( "damping" ) ) {
+			swDamping = idMath::ClampFloat( 0.0f, 100.0f, parser.ParseFloat() );
+		} else if ( !token.Icmp( "disturb_strength" ) ) {
+			swDisturbStrength = idMath::ClampFloat( 0.0f, 1000.0f, parser.ParseFloat() );
+		} else if ( !token.Icmp( "flat_mesh" ) ) {
+			swFlatMesh = ( parser.ParseInt() != 0 );
+		} else if ( !token.Icmp( "heightfield_image" ) ) {
+			parser.ReadToken( &token );
+			heightImageName = token;
+			if ( heightImageName.Length() && heightImageName[0] != '_' ) {
+				// only names starting with '_' are matched by name alone in ImageFromFile(),
+				// whatever filter / repeat / depth the referencing material asks for
+				parser.Warning( "heightfield_image '%s' must start with '_'.  Ignoring it.", heightImageName.c_str() );
+				heightImageName.Clear();
+			}
+		} else if ( !token.Icmp( "heightfield_size" ) ) {
+			heightImageSize = parser.ParseInt();
+			if ( heightImageSize < 8 || heightImageSize > 1024 || ( heightImageSize & ( heightImageSize - 1 ) ) != 0 ) {
+				parser.Warning( "heightfield_size must be a power of two between 8 and 1024.  Using 64." );
+				heightImageSize = 64;
+			}
+		// End of Code Modification - Shallow Water Simulation
 		} else if ( !token.Icmp( "update_rate" ) ) {
 			rate = parser.ParseFloat();
 			if ( ( rate <= 0.0f ) || ( rate > 60.0f ) ) {
@@ -416,6 +508,17 @@ void idRenderModelLiquid::InitFromFile( const char *fileName ) {
 
 	scale_x = size_x / ( verts_x - 1 );
 	scale_y = size_y / ( verts_y - 1 );
+
+	// Code Modification - Shallow Water Simulation: Create the height field image before the material
+	// is parsed, so a "bumpmap _myLiquidImage" stage in the material binds to this generated image.
+	if ( heightImageName.Length() ) {
+		heightImage = globalImages->ImageFromFunction( heightImageName, R_LiquidHeightFieldImage );
+		heightImageData.SetNum( heightImageSize * heightImageSize * 4 );
+	}
+	if ( hasShader ) {
+		shader = declManager->FindMaterial( shaderName );
+	}
+	// End of Code Modification - Shallow Water Simulation
 
 	pages.SetNum( 2 * verts_x * verts_y );
 	page1 = pages.Ptr();
@@ -485,6 +588,54 @@ idRenderModel *idRenderModelLiquid::InstantiateDynamicModel( const struct render
 		t = view->renderView.time;
 	}
 
+	// Code Modification - Shallow Water Simulation: Height field solver path, only with r_liquidSim 1.
+	if ( r_liquidSim.GetInteger() == 1 ) {
+		if ( !swActive ) {
+			InitShallowWater();
+		}
+
+		if ( view ) {
+			ReadDisturbers( ent );
+		}
+
+		frames = ( t - time ) / update_tics;
+		if ( frames > LIQUID_MAX_SKIP_FRAMES ) {
+			time += update_tics * ( frames - LIQUID_MAX_SKIP_FRAMES );
+			frames = LIQUID_MAX_SKIP_FRAMES;
+		} else if ( frames < 0 ) {
+			// time went backwards (map restart, demo playback); restart from here
+			time = t;
+			frames = 0;
+		}
+
+		if ( frames > 0 ) {
+			while ( frames > 0 ) {
+				UpdateShallowWater();
+				frames--;
+			}
+			// the disturbers were applied to every step of this frame, wait for fresh ones
+			swNumDisturbers = 0;
+		}
+
+		if ( heightImageDirty && view && r_liquidSimImage.GetBool() ) {
+			UpdateHeightFieldImage();
+		}
+
+		lerp = ( float )( t - time ) / ( float )update_tics;
+		modelSurface_t swSurf = GenerateSurfaceFromHeights( swHeight.Ptr(), swPrevHeight.Ptr(), lerp, swFlatMesh );
+
+		staticModel = new idRenderModelStatic;
+		staticModel->AddSurface( swSurf );
+		staticModel->bounds = swSurf.geometry->bounds;
+
+		return staticModel;
+	} else if ( swActive ) {
+		// switched back to the original solver: restart it from a calm surface
+		Reset();
+		swActive = false;
+	}
+	// End of Code Modification - Shallow Water Simulation
+
 	// update the liquid model
 	frames = ( t - time ) / update_tics;
 	if ( frames > LIQUID_MAX_SKIP_FRAMES ) {
@@ -525,6 +676,378 @@ idRenderModelLiquid::Bounds
 ====================
 */
 idBounds idRenderModelLiquid::Bounds(const struct renderEntity_s *ent) const {
+	// Code Modification - Shallow Water Simulation: Disturbers can push the surface further than the
+	// original random drops, so the culling bounds of the height field solver are taller.
+	if ( r_liquidSim.GetInteger() == 1 ) {
+		idBounds swBounds = bounds;
+		float amplitude = Max( drop_height * 10.0f, LIQUID_SW_MIN_AMPLITUDE );
+		swBounds[0].z = Min( swBounds[0].z, -amplitude );
+		swBounds[1].z = Max( swBounds[1].z, amplitude );
+		return swBounds;
+	}
+	// End of Code Modification - Shallow Water Simulation
+
 	// FIXME: need to do this better
 	return bounds;
 }
+
+// Code Modification - Shallow Water Simulation: Height field solver (r_liquidSim 1).
+//
+// Every grid vertex is a water column with a height and a vertical velocity. The heights follow
+// the linearized shallow water (wave) equation, integrated with semi-implicit Euler:
+//
+//   v += c^2 * laplacian( h ) * dt,  v *= damping,  h += v * dt
+//
+// which is the height field approach commonly used for interactive water in games. Entities
+// in the liquid (see idLiquid in the game code) push the columns under them down, which
+// creates wakes behind moving entities. The heights are also written into an optional 2D
+// height field image (normal in RGB/A, height in the free channel) that materials can bind,
+// so a flat or low resolution mesh can still be lit with detailed ripples.
+
+/*
+====================
+idRenderModelLiquid::InitShallowWater
+====================
+*/
+void idRenderModelLiquid::InitShallowWater( void ) {
+	int numVerts = verts_x * verts_y;
+
+	swHeight.SetNum( numVerts );
+	swPrevHeight.SetNum( numVerts );
+	swVelocity.SetNum( numVerts );
+	for ( int i = 0; i < numVerts; i++ ) {
+		swHeight[i] = 0.0f;
+		swPrevHeight[i] = 0.0f;
+		swVelocity[i] = 0.0f;
+	}
+
+	swNumDisturbers = 0;
+	swDisturberFrame = 0;
+	nextDropTime = 0;
+	random.SetSeed( seed );
+	heightImageDirty = ( heightImage != NULL );
+	swActive = true;
+}
+
+/*
+====================
+idRenderModelLiquid::ReadDisturbers
+
+Collects the disturbers that the game code put into the entity's shader parms.
+The model is shared by every entity that uses it, and an entity can be instantiated
+several times per frame (subviews), so duplicates are skipped and the list is only
+cleared once a simulation step consumed it.
+====================
+*/
+void idRenderModelLiquid::ReadDisturbers( const struct renderEntity_s *ent ) {
+	static const int posParms[ LIQUID_MAX_DISTURBERS ] = { SHADERPARM_LIQUID_POS0, SHADERPARM_LIQUID_POS1 };
+	static const int shapeParms[ LIQUID_MAX_DISTURBERS ] = { SHADERPARM_LIQUID_SHAPE0, SHADERPARM_LIQUID_SHAPE1 };
+	const int maxDisturbers = sizeof( swDisturbers ) / sizeof( swDisturbers[0] );
+
+	if ( !ent ) {
+		return;
+	}
+
+	for ( int i = 0; i < LIQUID_MAX_DISTURBERS; i++ ) {
+		float u, v, radius, depth;
+
+		if ( !Liquid_UnpackPosition( ent->shaderParms[ posParms[i] ], u, v ) ) {
+			continue;
+		}
+		Liquid_UnpackShape( ent->shaderParms[ shapeParms[i] ], radius, depth );
+		if ( radius <= 0.0f || depth <= 0.0f ) {
+			continue;
+		}
+
+		liquidDisturber_t d;
+		d.x = u * ( verts_x - 1 );
+		d.y = v * ( verts_y - 1 );
+		// the radius is relative to the size along x; cells may not be square
+		d.radiusX = Max( radius * ( verts_x - 1 ), 1.0f );
+		d.radiusY = Max( radius * ( verts_x - 1 ) * scale_x / scale_y, 1.0f );
+		d.depth = depth;
+
+		bool duplicate = false;
+		for ( int j = 0; j < swNumDisturbers; j++ ) {
+			const liquidDisturber_t &o = swDisturbers[j];
+			if ( idMath::Fabs( o.x - d.x ) < 0.25f && idMath::Fabs( o.y - d.y ) < 0.25f && idMath::Fabs( o.radiusX - d.radiusX ) < 0.25f ) {
+				duplicate = true;
+				break;
+			}
+		}
+		if ( !duplicate && swNumDisturbers < maxDisturbers ) {
+			swDisturbers[ swNumDisturbers++ ] = d;
+		}
+	}
+}
+
+/*
+====================
+idRenderModelLiquid::ApplyDisturbers
+
+Pulls the columns under each disturber towards a smooth depression of the disturber's depth.
+Only columns above the target are pushed, so the water is displaced, never sucked up.
+====================
+*/
+void idRenderModelLiquid::ApplyDisturbers( float dt ) {
+	for ( int i = 0; i < swNumDisturbers; i++ ) {
+		const liquidDisturber_t &d = swDisturbers[i];
+
+		int x0 = Max( (int)idMath::Floor( d.x - d.radiusX ), 0 );
+		int x1 = Min( (int)idMath::Ceil( d.x + d.radiusX ), verts_x - 1 );
+		int y0 = Max( (int)idMath::Floor( d.y - d.radiusY ), 0 );
+		int y1 = Min( (int)idMath::Ceil( d.y + d.radiusY ), verts_y - 1 );
+		float invRadiusX = 1.0f / d.radiusX;
+		float invRadiusY = 1.0f / d.radiusY;
+
+		for ( int y = y0; y <= y1; y++ ) {
+			for ( int x = x0; x <= x1; x++ ) {
+				float dx = ( x - d.x ) * invRadiusX;
+				float dy = ( y - d.y ) * invRadiusY;
+				float distSqr = dx * dx + dy * dy;
+				if ( distSqr >= 1.0f ) {
+					continue;
+				}
+				// smooth cosine falloff from the center to the edge of the footprint
+				float falloff = 0.5f + 0.5f * idMath::Cos16( idMath::Sqrt( distSqr ) * idMath::PI );
+				float target = -d.depth * falloff;
+				int index = y * verts_x + x;
+				if ( swHeight[index] > target ) {
+					swVelocity[index] -= ( swHeight[index] - target ) * swDisturbStrength * dt;
+				}
+			}
+		}
+	}
+}
+
+/*
+====================
+idRenderModelLiquid::UpdateShallowWater
+====================
+*/
+void idRenderModelLiquid::UpdateShallowWater( void ) {
+	int		x, y, index;
+	float	dt, c, kx, ky, damp, sum, mean, amplitude;
+	float	*h, *v;
+
+	time += update_tics;
+	dt = update_tics * 0.001f;
+
+	memcpy( swPrevHeight.Ptr(), swHeight.Ptr(), swHeight.Num() * sizeof( float ) );
+
+	h = swHeight.Ptr();
+	v = swVelocity.Ptr();
+
+	// the random drops of the original model still work, as "rain" on the surface
+	if ( drop_height > 0.0f && drop_radius > 0 && verts_x > 2 * drop_radius + 2 && verts_y > 2 * drop_radius + 2 ) {
+		if ( time > nextDropTime ) {
+			WaterDrop( -1, -1, h );
+			nextDropTime = time + drop_delay;
+		} else if ( time < nextDropTime - drop_delay ) {
+			nextDropTime = time + drop_delay;
+		}
+	}
+
+	ApplyDisturbers( dt );
+
+	// keep the explicit integration stable: c * dt * sqrt( 1/sx^2 + 1/sy^2 ) must stay below 1 (CFL)
+	c = swWaveSpeed;
+	float cflLimit = 0.9f / ( dt * idMath::Sqrt( 1.0f / ( scale_x * scale_x ) + 1.0f / ( scale_y * scale_y ) ) );
+	if ( c > cflLimit ) {
+		c = cflLimit;
+	}
+	kx = c * c / ( scale_x * scale_x ) * dt;
+	ky = c * c / ( scale_y * scale_y ) * dt;
+
+	// accelerate the columns; the borders reflect waves (missing neighbours mirror the column itself)
+	for ( y = 0; y < verts_y; y++ ) {
+		int ym = ( y > 0 ) ? -verts_x : 0;
+		int yp = ( y < verts_y - 1 ) ? verts_x : 0;
+		for ( x = 0; x < verts_x; x++ ) {
+			index = y * verts_x + x;
+			int xm = ( x > 0 ) ? -1 : 0;
+			int xp = ( x < verts_x - 1 ) ? 1 : 0;
+			float center = h[index];
+			v[index] += ( h[index + xm] + h[index + xp] - 2.0f * center ) * kx +
+						( h[index + ym] + h[index + yp] - 2.0f * center ) * ky;
+		}
+	}
+
+	// damp and integrate the heights
+	damp = 1.0f - swDamping * dt;
+	if ( damp < 0.0f ) {
+		damp = 0.0f;
+	}
+	sum = 0.0f;
+	for ( index = 0; index < swHeight.Num(); index++ ) {
+		v[index] *= damp;
+		h[index] += v[index] * dt;
+		sum += h[index];
+	}
+
+	// displacing columns and the drops change the total volume; remove the drift so the rest
+	// level stays at z = 0, and keep the surface inside the culling bounds
+	mean = sum / swHeight.Num();
+	amplitude = Max( drop_height * 10.0f, LIQUID_SW_MIN_AMPLITUDE );
+	for ( index = 0; index < swHeight.Num(); index++ ) {
+		h[index] = idMath::ClampFloat( -amplitude, amplitude, h[index] - mean );
+	}
+
+	heightImageDirty = ( heightImage != NULL );
+}
+
+/*
+====================
+idRenderModelLiquid::SampleHeight
+
+Bilinear sample of the current heights at grid coordinates, clamped to the grid.
+====================
+*/
+float idRenderModelLiquid::SampleHeight( float fx, float fy ) const {
+	fx = idMath::ClampFloat( 0.0f, (float)( verts_x - 1 ), fx );
+	fy = idMath::ClampFloat( 0.0f, (float)( verts_y - 1 ), fy );
+
+	int x0 = (int)fx;
+	int y0 = (int)fy;
+	int x1 = Min( x0 + 1, verts_x - 1 );
+	int y1 = Min( y0 + 1, verts_y - 1 );
+	float fracX = fx - x0;
+	float fracY = fy - y0;
+
+	float top = swHeight[y0 * verts_x + x0] * ( 1.0f - fracX ) + swHeight[y0 * verts_x + x1] * fracX;
+	float bottom = swHeight[y1 * verts_x + x0] * ( 1.0f - fracX ) + swHeight[y1 * verts_x + x1] * fracX;
+	return top * ( 1.0f - fracY ) + bottom * fracY;
+}
+
+/*
+====================
+idRenderModelLiquid::UpdateHeightFieldImage
+
+Writes the height field into its 2D image: a tangent space normal map laid out like the
+engine's own normal maps (x in alpha when the red/alpha swap for RXGB is active), with the
+height in the otherwise unused red channel for materials and shaders that want it.
+
+The upload happens here, in the front end, because dhewm3 runs the front end on the thread
+that owns the GL context. If the front end is ever moved to a worker thread, this upload
+must be deferred to the back end.
+====================
+*/
+void idRenderModelLiquid::UpdateHeightFieldImage( void ) {
+	if ( !heightImage || heightImageData.Num() != heightImageSize * heightImageSize * 4 ) {
+		heightImageDirty = false;
+		return;
+	}
+
+	int		red = ( globalImages->image_useNormalCompression.GetInteger() == 1 ) ? 0 : 3;
+	int		freeChannel = ( red == 0 ) ? 3 : 0;
+	float	amplitude = Max( drop_height * 10.0f, LIQUID_SW_MIN_AMPLITUDE );
+	float	gridPerTexelX = (float)( verts_x - 1 ) / heightImageSize;
+	float	gridPerTexelY = (float)( verts_y - 1 ) / heightImageSize;
+	byte	*out = heightImageData.Ptr();
+
+	for ( int ty = 0; ty < heightImageSize; ty++ ) {
+		// the mesh maps t = -y / ( verts_y - 1 ), so with a repeating image texture row t maps to 1 - t on the grid
+		float gy = ( 1.0f - ( ty + 0.5f ) / heightImageSize ) * ( verts_y - 1 );
+		for ( int tx = 0; tx < heightImageSize; tx++, out += 4 ) {
+			float gx = ( ( tx + 0.5f ) / heightImageSize ) * ( verts_x - 1 );
+
+			float height = SampleHeight( gx, gy );
+			float dhdx = ( SampleHeight( gx + gridPerTexelX, gy ) - SampleHeight( gx - gridPerTexelX, gy ) ) / ( 2.0f * gridPerTexelX * scale_x );
+			float dhdy = ( SampleHeight( gx, gy + gridPerTexelY ) - SampleHeight( gx, gy - gridPerTexelY ) ) / ( 2.0f * gridPerTexelY * scale_y );
+
+			// tangent space: s runs along +x, t runs along -y, the normal is +z
+			idVec3 normal( -dhdx, dhdy, 1.0f );
+			normal.Normalize();
+
+			out[red]	= (byte)idMath::FtoiFast( ( normal.x * 0.5f + 0.5f ) * 255.0f );
+			out[1]		= (byte)idMath::FtoiFast( ( normal.y * 0.5f + 0.5f ) * 255.0f );
+			out[2]		= (byte)idMath::FtoiFast( ( normal.z * 0.5f + 0.5f ) * 255.0f );
+			if ( freeChannel == 0 ) {
+				out[freeChannel] = (byte)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, height / amplitude * 0.5f + 0.5f ) * 255.0f );
+			} else {
+				out[freeChannel] = 255;
+			}
+		}
+	}
+
+	if ( heightImage->texnum == idImage::TEXTURE_NOT_LOADED || heightImage->uploadWidth != heightImageSize || heightImage->uploadHeight != heightImageSize ) {
+		// first upload, or the image was purged / reloaded (vid_restart): (re)create the texture
+		heightImage->GenerateImage( heightImageData.Ptr(), heightImageSize, heightImageSize, TF_LINEAR, false, TR_REPEAT, TD_HIGH_QUALITY );
+	} else {
+		// same size: only replace the texels, no mip levels to rebuild with TF_LINEAR
+		heightImage->Bind();
+		qglTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, heightImageSize, heightImageSize, GL_RGBA, GL_UNSIGNED_BYTE, heightImageData.Ptr() );
+	}
+
+	heightImageDirty = false;
+}
+
+/*
+====================
+idRenderModelLiquid::GenerateSurfaceFromHeights
+
+Same as GenerateSurface(), but takes the heights of the shallow water solver.
+With a flat mesh the heights only go into the height field image.
+====================
+*/
+modelSurface_t idRenderModelLiquid::GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat ) {
+	srfTriangles_t	*tri;
+	int				i, base;
+	idDrawVert		*vert;
+	modelSurface_t	surf;
+	float			inv_lerp;
+
+	inv_lerp = 1.0f - lerp;
+	vert = verts.Ptr();
+	if ( flat ) {
+		for ( i = 0; i < verts.Num(); i++, vert++ ) {
+			vert->xyz.z = 0.0f;
+		}
+	} else {
+		for ( i = 0; i < verts.Num(); i++, vert++ ) {
+			vert->xyz.z = current[ i ] * lerp + previous[ i ] * inv_lerp;
+		}
+	}
+
+	tr.pc.c_deformedSurfaces++;
+	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
+	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
+
+	tri = R_AllocStaticTriSurf();
+
+	// note that some of the data is references, and should not be freed
+	tri->deformedSurface = true;
+
+	tri->numIndexes = deformInfo->numIndexes;
+	tri->indexes = deformInfo->indexes;
+	tri->silIndexes = deformInfo->silIndexes;
+	tri->numMirroredVerts = deformInfo->numMirroredVerts;
+	tri->mirroredVerts = deformInfo->mirroredVerts;
+	tri->numDupVerts = deformInfo->numDupVerts;
+	tri->dupVerts = deformInfo->dupVerts;
+	tri->numSilEdges = deformInfo->numSilEdges;
+	tri->silEdges = deformInfo->silEdges;
+	tri->dominantTris = deformInfo->dominantTris;
+
+	tri->numVerts = deformInfo->numOutputVerts;
+	R_AllocStaticTriSurfVerts( tri, tri->numVerts );
+	SIMDProcessor->Memcpy( tri->verts, verts.Ptr(), deformInfo->numSourceVerts * sizeof(tri->verts[0]) );
+
+	// replicate the mirror seam vertexes
+	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
+	for ( i = 0 ; i < deformInfo->numMirroredVerts ; i++ ) {
+		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
+	}
+
+	R_BoundTriSurf( tri );
+
+	if ( !r_useDeferredTangents.GetBool() ) {
+		R_DeriveTangents( tri );
+	}
+
+	surf.geometry	= tri;
+	surf.shader		= shader;
+
+	return surf;
+}
+// End of Code Modification - Shallow Water Simulation

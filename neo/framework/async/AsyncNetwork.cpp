@@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/LangDict.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
+#include "framework/FileSystem.h"
+#include "framework/CVarSystem.h"
 #include "renderer/RenderSystem.h"
 #include "sound/sound.h"
 
@@ -507,3 +509,166 @@ void idAsyncNetwork::BuildInvalidKeyMsg( idStr &msg, bool valid[ 2 ] ) {
 	msg += "\n";
 	msg += common->GetLanguageDict()->GetString( "#str_04304" );
 }
+
+// Code Modification - Network Hardening: helpers used to validate data that arrives from remote peers.
+
+/*
+==================
+idAsyncNetwork::SanitizeCommandArg
+
+  Names and reasons sent over the network get embedded into console command text
+  ( e.g. addChatLine "name reason" ). Strip anything that could close the quoted
+  argument or start a new command, so a remote peer can never inject commands.
+==================
+*/
+idStr idAsyncNetwork::SanitizeCommandArg( const char *text ) {
+	idStr out = text ? text : "";
+	for ( int i = 0; i < out.Length(); i++ ) {
+		switch ( out[ i ] ) {
+			case '"':
+				out[ i ] = '\'';
+				break;
+			case ';':
+				out[ i ] = ':';
+				break;
+			case '\n':
+			case '\r':
+				out[ i ] = ' ';
+				break;
+			default:
+				break;
+		}
+	}
+	return out;
+}
+
+/*
+==================
+idAsyncNetwork::IsSafeDownloadPath
+
+  Download file names come from the server and get appended to fs_savepath.
+  Only accept a plain relative path to a .pk4 inside a game directory, so a
+  malicious server cannot write files anywhere else on the client's disk.
+==================
+*/
+bool idAsyncNetwork::IsSafeDownloadPath( const char *path ) {
+	if ( !path || !path[ 0 ] ) {
+		return false;
+	}
+	const int len = idStr::Length( path );
+	if ( len >= MAX_OSPATH ) {
+		return false;
+	}
+	// no absolute paths, no drive letters, no backslashes
+	if ( path[ 0 ] == '/' || path[ 0 ] == '.' || strchr( path, '\\' ) || strchr( path, ':' ) ) {
+		return false;
+	}
+	// no parent directory components and no empty components
+	if ( strstr( path, ".." ) || strstr( path, "//" ) ) {
+		return false;
+	}
+	for ( int i = 0; i < len; i++ ) {
+		const unsigned char c = (unsigned char)path[ i ];
+		if ( c < 32 || c > 126 ) {
+			return false;
+		}
+	}
+	// must be <gamedir>/<file>.pk4
+	const char *slash = strchr( path, '/' );
+	if ( !slash || strchr( slash + 1, '/' ) ) {
+		return false;
+	}
+	idStr dir( path, 0, slash - path );
+	if ( !IsSafeGameDirName( dir.c_str() ) ) {
+		return false;
+	}
+	idStr ext;
+	idStr( path ).ExtractFileExtension( ext );
+	if ( ext.Icmp( "pk4" ) != 0 ) {
+		return false;
+	}
+	return true;
+}
+
+/*
+==================
+idAsyncNetwork::IsSafeGameDirName
+
+  fs_game / fs_game_base values can be pushed by a server. They are used to
+  build file system and game library paths, so restrict them to a single
+  directory name.
+==================
+*/
+bool idAsyncNetwork::IsSafeGameDirName( const char *name ) {
+	if ( !name ) {
+		return false;
+	}
+	const int len = idStr::Length( name );
+	if ( len == 0 ) {
+		return true;	// empty means "base"
+	}
+	if ( len > 64 || name[ 0 ] == '.' ) {
+		return false;
+	}
+	for ( int i = 0; i < len; i++ ) {
+		const char c = name[ i ];
+		if ( !( ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '_' || c == '-' || c == '.' ) ) {
+			return false;
+		}
+	}
+	if ( strstr( name, ".." ) ) {
+		return false;
+	}
+	return true;
+}
+
+/*
+==================
+idAsyncNetwork::IsSafeRedirectURL
+
+  Only allow web links when a server asks the client to open a download page,
+  never file:// or other local handlers.
+==================
+*/
+bool idAsyncNetwork::IsSafeRedirectURL( const char *url ) {
+	if ( !url ) {
+		return false;
+	}
+	if ( idStr::Icmpn( url, "http://", 7 ) && idStr::Icmpn( url, "https://", 8 ) ) {
+		return false;
+	}
+	for ( const char *c = url; *c; c++ ) {
+		if ( (unsigned char)*c < 33 || (unsigned char)*c > 126 || *c == '"' ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+==================
+idAsyncNetwork::SetCVarsFromNetworkDict
+
+  idCVarSystem::SetCVarsFromDict sets any cvar named in the dictionary, with
+  force, even read-only or init ones. When the dictionary comes from a server
+  only cvars carrying the expected flag ( user info / network synced ) may be changed.
+==================
+*/
+void idAsyncNetwork::SetCVarsFromNetworkDict( const idDict &dict, int requiredFlags ) {
+	idDict filtered;
+	for ( int i = 0; i < dict.GetNumKeyVals(); i++ ) {
+		const idKeyValue *kv = dict.GetKeyVal( i );
+		idCVar *cvar = cvarSystem->Find( kv->GetKey().c_str() );
+		if ( !cvar ) {
+			continue;
+		}
+		if ( ( cvar->GetFlags() & requiredFlags ) == 0 ) {
+			common->DPrintf( "ignoring server attempt to set cvar '%s'\n", kv->GetKey().c_str() );
+			continue;
+		}
+		filtered.Set( kv->GetKey(), kv->GetValue() );
+	}
+	cvarSystem->SetCVarsFromDict( filtered );
+}
+
+// End of Code Modification - Network Hardening

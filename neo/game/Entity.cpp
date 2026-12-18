@@ -4638,6 +4638,13 @@ void idEntity::ReadBindFromSnapshot( const idBitMsgDelta &msg ) {
 	if ( bindEntityNum != ENTITYNUM_NONE ) {
 		master = gameLocal.entities[ bindEntityNum ];
 
+		// Code Modification - Network Hardening: binding an entity to itself is a fatal error in InitBind, don't let a server trigger it.
+		if ( master == this ) {
+			gameLocal.Warning( "ReadBindFromSnapshot: entity %d bound to itself, ignored", entityNumber );
+			return;
+		}
+		// End of Code Modification - Network Hardening
+
 		bindOrientated = ( bindInfo >> GENTITYNUM_BITS ) & 1;
 		bindPos = ( bindInfo >> ( GENTITYNUM_BITS + 3 ) );
 		switch( ( bindInfo >> ( GENTITYNUM_BITS + 1 ) ) & 3 ) {
@@ -5172,6 +5179,11 @@ idAnimatedEntity::AddLocalDamageEffect
 ==============
 */
 void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec3 &localOrigin, const idVec3 &localNormal, const idVec3 &localDir, const idDeclEntityDef *def, const idMaterial *collisionMaterial ) {
+	// Code Modification - Network Hardening: jointNum can come from the network ( EVENT_ADD_DAMAGE_EFFECT ) and indexes renderEntity.joints.
+	if ( jointNum < 0 || jointNum >= renderEntity.numJoints || !renderEntity.joints ) {
+		return;
+	}
+	// End of Code Modification - Network Hardening
 	const char *sound, *splat, *decal, *bleed, *key;
 	damageEffect_t	*de;
 	idVec3 origin, dir;
