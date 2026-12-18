@@ -827,6 +827,23 @@ int R_FindARBProgram( GLenum target, const char *program ) {
 	return progs[i].ident;
 }
 
+// Code Modification - Distortion Maps: lets the post-processing framework recognize the stock
+// heat haze programs of a material stage, which it can replace with its HDR distortion pass.
+/*
+==================
+R_ARBProgramName
+==================
+*/
+const char *R_ARBProgramName( GLenum target, int ident ) {
+	for ( int i = 0 ; i < MAX_GLPROGS && progs[i].name[0] ; i++ ) {
+		if ( progs[i].target == target && (int)progs[i].ident == ident ) {
+			return progs[i].name;
+		}
+	}
+	return NULL;
+}
+// End of Code Modification - Distortion Maps
+
 /*
 ==================
 R_ReloadARBPrograms_f

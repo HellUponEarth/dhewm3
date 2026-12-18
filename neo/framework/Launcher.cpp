@@ -180,6 +180,14 @@ enum gfxEffect_t {
 	GFX_SSR,
 	GFX_DOF,
 	GFX_MOTIONBLUR,
+	// Code Modification - idTech6 Effects: must stay between GFX_HDR and GFX_CINEMATIC (they turn r_postProcess on)
+	GFX_SSAO,
+	GFX_ENVPROBES,
+	GFX_DOWNSCALEBLUR,
+	GFX_DISTORTION,
+	GFX_TAA,
+	GFX_SCENELUMINANCE,
+	// End of Code Modification - idTech6 Effects
 	GFX_A2C,
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
@@ -231,6 +239,27 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Blurs what is far from the focus point (the screen center). GPU cost: medium." },
 	{ "motionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
 		"Blurs the image when the camera turns or moves fast. GPU cost: low to medium." },
+	// Code Modification - idTech6 Effects
+	{ "ssao", "Ambient occlusion (SSAO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Darkens creases, corners and contact areas from the depth buffer.\n"
+		"Strength sets how dark the occlusion gets. GPU cost: medium (half resolution)." },
+	{ "envProbes", "Cubemap reflections", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Static cubemap reflections on shiny surfaces, used where screen space reflections find nothing.\n"
+		"Each map needs its probes baked once: open the console in the map and run bakeEnvProbes.\n"
+		"Strength sets the reflection brightness. GPU cost: low." },
+	{ "downscaleBlur", "Glossy blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.7f,
+		"Downscaled and blurred copies of the scene: duller surfaces get blurrier reflections and\n"
+		"far out of focus areas get a smoother depth of field. Only used with reflections or depth of field. GPU cost: low." },
+	{ "distortion", "HDR heat haze", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Heat haze and refraction effects distort the full HDR image instead of a clamped copy,\n"
+		"so bright lights behind them keep their glow. Strength scales the distortion. GPU cost: very low." },
+	{ "taa", "Temporal anti-aliasing", NULL, GFX_SLIDER_STRENGTH, "Smoothness", 0.5f,
+		"Removes jagged and shimmering edges by blending jittered frames over time.\n"
+		"Smoothness: higher is steadier but can ghost on fast motion. GPU cost: low." },
+	{ "sceneLuminance", "Eye adaptation metering", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.5f,
+		"The exposure adapts to the scene brightness, weighted to the screen center so lamps and\n"
+		"dark corners don't swing it. Needs HDR rendering. Speed sets how fast the eye adapts. GPU cost: very low." },
+	// End of Code Modification - idTech6 Effects
 	{ "alphaToCoverage", "Smooth grates and fences", NULL, GFX_SLIDER_NONE, NULL, 0,
 		"Alpha to coverage: antialiases see-through surfaces like grates and fences.\n"
 		"Only has an effect with antialiasing (MSAA) enabled in the game's options. GPU cost: very low." },
@@ -929,6 +958,15 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 		st.gfx[ GFX_SHARPEN ].on = true;
 		st.gfx[ GFX_SHARPEN ].value = 0.3f;
 		st.gfx[ GFX_NORMALSHADOWS ].on = true;
+		// Code Modification - idTech6 Effects
+		st.gfx[ GFX_SSAO ].on = true;
+		st.gfx[ GFX_DOWNSCALEBLUR ].on = true;
+		st.gfx[ GFX_DISTORTION ].on = true;
+		if ( preset == GFX_PRESET_ULTRA ) {
+			st.gfx[ GFX_TAA ].on = true;
+			st.gfx[ GFX_SCENELUMINANCE ].on = true;
+		}
+		// End of Code Modification - idTech6 Effects
 	}
 }
 
@@ -1018,6 +1056,35 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		// longer blur needs more samples to not look banded
 		GFX_SET( "r_motionBlurSamples", va( "%d", 8 + (int)( 16.0f * t ) ) );
 	}
+	// Code Modification - idTech6 Effects
+	GFX_SET( "r_ssao", g[ GFX_SSAO ].on ? "1" : "0" );
+	if ( g[ GFX_SSAO ].on ) {
+		GFX_SET( "r_ssaoIntensity", va( "%.2f", GfxLerp( 0.4f, 1.6f, g[ GFX_SSAO ].value ) ) );
+	}
+	GFX_SET( "r_envProbes", g[ GFX_ENVPROBES ].on ? "1" : "0" );
+	if ( g[ GFX_ENVPROBES ].on ) {
+		GFX_SET( "r_envProbeIntensity", va( "%.2f", GfxLerp( 0.2f, 1.0f, g[ GFX_ENVPROBES ].value ) ) );
+	}
+	GFX_SET( "r_downscaleBlur", g[ GFX_DOWNSCALEBLUR ].on ? "1" : "0" );
+	if ( g[ GFX_DOWNSCALEBLUR ].on ) {
+		GFX_SET( "r_downscaleBlurStrength", va( "%.2f", GfxLerp( 0.25f, 1.0f, g[ GFX_DOWNSCALEBLUR ].value ) ) );
+	}
+	GFX_SET( "r_distortion", g[ GFX_DISTORTION ].on ? "1" : "0" );
+	if ( g[ GFX_DISTORTION ].on ) {
+		GFX_SET( "r_distortionScale", va( "%.2f", GfxLerp( 0.5f, 1.5f, g[ GFX_DISTORTION ].value ) ) );
+	}
+	GFX_SET( "r_taa", g[ GFX_TAA ].on ? "1" : "0" );
+	if ( g[ GFX_TAA ].on ) {
+		GFX_SET( "r_taaFeedback", va( "%.3f", GfxLerp( 0.8f, 0.95f, g[ GFX_TAA ].value ) ) );
+	}
+	// eye adaptation reads the HDR scene, so it is only switched on together with HDR rendering
+	const bool sceneLum = g[ GFX_SCENELUMINANCE ].on && hdr;
+	GFX_SET( "r_hdrAutoExposure", sceneLum ? "1" : "0" );
+	GFX_SET( "r_sceneLuminance", sceneLum ? "1" : "0" );
+	if ( sceneLum ) {
+		GFX_SET( "r_hdrAutoExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_SCENELUMINANCE ].value ) ) );
+	}
+	// End of Code Modification - idTech6 Effects
 	GFX_SET( "r_alphaToCoverage", g[ GFX_A2C ].on ? "1" : "0" );
 	GFX_SET( "r_postSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", GfxLerp( 0.1f, 1.0f, g[ GFX_SHARPEN ].value ) ) : "0" );
 	if ( g[ GFX_CINEMATIC ].on ) {
