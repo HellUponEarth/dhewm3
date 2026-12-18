@@ -688,6 +688,7 @@ set(src_framework
 	framework/CmdSystem.cpp
 	framework/Common.cpp
 	framework/Compressor.cpp
+	framework/JobSystem.cpp # Code Modification - Job System
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp

@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Model_local.h"
+#include "framework/JobSystem.h" // Code Modification - Job System
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -357,6 +358,128 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 		R_DeriveTangents( tri );
 	}
 }
+
+// Code Modification - Job System: Multithreaded MD5 mesh skinning
+
+// Only used when com_jobs is 1. Waking worker threads costs a few microseconds, so tiny models are
+// still skinned inline; the threshold lets players tune that for their CPU.
+idCVar r_jobsSkinningMinVerts( "r_jobsSkinningMinVerts", "1500", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning" );
+
+typedef struct {
+	idMD5Mesh *				mesh;
+	srfTriangles_t *		tri;
+	const idJointMat *		joints;
+	float					skinScale;
+	bool					deriveTangents;
+} md5SkinJob_t;
+
+/*
+====================
+idMD5Mesh::PrepareSurfaceForJob
+
+The serial half of UpdateSurface(): everything that allocates memory or updates
+shared counters. It mirrors the original code line by line so both paths build
+the same srfTriangles_t; the face planes R_DeriveTangents() would otherwise
+allocate on the job thread are allocated here instead.
+====================
+*/
+srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents ) {
+	int i;
+	srfTriangles_t *tri;
+
+	tr.pc.c_deformedSurfaces++;
+	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
+	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
+
+	surf->shader = shader;
+
+	if ( surf->geometry ) {
+		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
+			R_FreeStaticTriSurfVertexCaches( surf->geometry );
+		} else {
+			R_FreeStaticTriSurf( surf->geometry );
+			surf->geometry = R_AllocStaticTriSurf();
+		}
+	} else {
+		surf->geometry = R_AllocStaticTriSurf();
+	}
+
+	tri = surf->geometry;
+
+	tri->deformedSurface = true;
+	tri->tangentsCalculated = false;
+	tri->facePlanesCalculated = false;
+
+	tri->numIndexes = deformInfo->numIndexes;
+	tri->indexes = deformInfo->indexes;
+	tri->silIndexes = deformInfo->silIndexes;
+	tri->numMirroredVerts = deformInfo->numMirroredVerts;
+	tri->mirroredVerts = deformInfo->mirroredVerts;
+	tri->numDupVerts = deformInfo->numDupVerts;
+	tri->dupVerts = deformInfo->dupVerts;
+	tri->numSilEdges = deformInfo->numSilEdges;
+	tri->silEdges = deformInfo->silEdges;
+	tri->dominantTris = deformInfo->dominantTris;
+	tri->numVerts = deformInfo->numOutputVerts;
+
+	if ( tri->verts == NULL ) {
+		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
+		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
+			tri->verts[i].Clear();
+			tri->verts[i].st = texCoords[i];
+		}
+	}
+
+	// do what R_DeriveTangents() would do with the frame allocator and the stats on this thread
+	if ( deriveTangents && tri->dominantTris == NULL ) {
+		tr.pc.c_tangentIndexes += tri->numIndexes;
+		if ( !tri->facePlanes ) {
+			R_AllocStaticTriSurfPlanes( tri, tri->numIndexes );
+		}
+	}
+
+	return tri;
+}
+
+/*
+====================
+idMD5Mesh::SkinSurfacesJob
+
+The compute half of UpdateSurface(). Every job owns its srfTriangles_t; the mesh,
+deformInfo and joints are only read, so jobs never write shared memory.
+====================
+*/
+void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
+	md5SkinJob_t *jobs = (md5SkinJob_t *)data;
+
+	for ( int j = begin; j < end; j++ ) {
+		md5SkinJob_t &job = jobs[j];
+		idMD5Mesh *mesh = job.mesh;
+		srfTriangles_t *tri = job.tri;
+
+		if ( job.skinScale != 0.0f ) {
+			mesh->TransformScaledVerts( tri->verts, job.joints, job.skinScale );
+		} else {
+			mesh->TransformVerts( tri->verts, job.joints );
+		}
+
+		// replicate the mirror seam vertexes
+		const int base = mesh->deformInfo->numOutputVerts - mesh->deformInfo->numMirroredVerts;
+		for ( int i = 0; i < mesh->deformInfo->numMirroredVerts; i++ ) {
+			tri->verts[base + i] = tri->verts[mesh->deformInfo->mirroredVerts[i]];
+		}
+
+		R_BoundTriSurf( tri );
+
+		if ( job.deriveTangents ) {
+			// face planes were allocated by PrepareSurfaceForJob(), stats counted there too
+			R_DeriveTangents( tri, false, false );
+		}
+	}
+}
+
+// End of Code Modification - Job System
 
 /*
 ====================
@@ -785,6 +908,22 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		}
 	}
 
+	// Code Modification - Job System: Decide whether this model's meshes are skinned in parallel.
+	// Off (original path) unless com_jobs is 1, the model has several meshes and enough vertexes.
+	md5SkinJob_t *skinJobs = NULL;
+	int numSkinJobs = 0;
+	const bool deriveTangents = !r_useDeferredTangents.GetBool();
+	if ( jobSystem->IsMultithreaded() && r_jobsSkinningMinVerts.GetInteger() > 0 && meshes.Num() > 1 ) {
+		int totalVerts = 0;
+		for ( i = 0; i < meshes.Num(); i++ ) {
+			totalVerts += meshes[i].deformInfo->numOutputVerts;
+		}
+		if ( totalVerts >= r_jobsSkinningMinVerts.GetInteger() ) {
+			skinJobs = (md5SkinJob_t *)_alloca( meshes.Num() * sizeof( md5SkinJob_t ) );
+		}
+	}
+	// End of Code Modification - Job System
+
 	// create all the surfaces
 	for( mesh = meshes.Ptr(), i = 0; i < meshes.Num(); i++, mesh++ ) {
 		// avoid deforming the surface if it will be a nodraw due to a skin remapping
@@ -816,11 +955,34 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			surf->id = i;
 		}
 
+		// Code Modification - Job System: Allocate now, skin later on the job threads.
+		if ( skinJobs != NULL ) {
+			md5SkinJob_t &job = skinJobs[numSkinJobs++];
+			job.mesh = mesh;
+			job.tri = mesh->PrepareSurfaceForJob( ent, surf, deriveTangents );
+			job.joints = ent->joints;
+			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+			job.deriveTangents = deriveTangents;
+			continue;
+		}
+		// End of Code Modification - Job System
+
 		mesh->UpdateSurface( ent, ent->joints, surf );
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );
 	}
+
+	// Code Modification - Job System: Skin all prepared meshes in parallel, then accumulate the
+	// bounds in the original mesh order so the result is identical to the serial path.
+	if ( numSkinJobs > 0 ) {
+		jobSystem->ParallelFor( "md5Skinning", idMD5Mesh::SkinSurfacesJob, skinJobs, numSkinJobs, 1 );
+		for ( i = 0; i < numSkinJobs; i++ ) {
+			staticModel->bounds.AddPoint( skinJobs[i].tri->bounds[0] );
+			staticModel->bounds.AddPoint( skinJobs[i].tri->bounds[1] );
+		}
+	}
+	// End of Code Modification - Job System
 
 	return staticModel;
 }

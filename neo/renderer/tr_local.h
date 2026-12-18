@@ -1526,7 +1526,10 @@ srfTriangles_t *	R_MergeTriangles( const srfTriangles_t *tri1, const srfTriangle
 
 // if the deformed verts have significant enough texture coordinate changes to reverse the texture
 // polarity of a triangle, the tangents will be incorrect
-void				R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes = true );
+// Code Modification - Job System: countStats = false lets job threads skip the shared, non-atomic tr.pc counter
+// (the submitting thread counts for them instead); the default keeps every existing call unchanged.
+void				R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes = true, bool countStats = true );
+// End of Code Modification - Job System
 
 // deformable meshes precalculate as much as possible from a base frame, then generate
 // complete srfTriangles_t from just a new set of vertexes

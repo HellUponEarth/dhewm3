@@ -47,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Game.h"
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
+#include "framework/JobSystem.h" // Code Modification - Job System
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -2502,6 +2503,11 @@ void idCommonLocal::Frame( void ) {
 		// write config file if anything changed
 		WriteConfiguration();
 
+		// Code Modification - Job System: Apply com_jobs / com_jobThreads changes between frames,
+		// when no job list can be running, and roll the per-frame statistics.
+		jobSystem->BeginFrame();
+		// End of Code Modification - Job System
+
 		// change SIMD implementation if required
 		if ( com_forceGenericSIMD.IsModified() ) {
 			InitSIMD();
@@ -2779,6 +2785,7 @@ void idCommonLocal::LoadGameDLL( void ) {
 	gameImport.declManager				= ::declManager;
 	gameImport.AASFileManager			= ::AASFileManager;
 	gameImport.collisionModelManager	= ::collisionModelManager;
+	gameImport.jobSystem				= ::jobSystem; // Code Modification - Job System
 
 	gameExport							= *GetGameAPI( &gameImport);
 
@@ -3136,6 +3143,11 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		// init commands
 		InitCommands();
 
+		// Code Modification - Job System: Create the job system's sync primitives early so every subsystem
+		// can use it. Worker threads are only started in the first BeginFrame(), after the configs set com_jobs.
+		jobSystem->Init();
+		// End of Code Modification - Job System
+
 #ifdef ID_WRITE_VERSION
 		config_compressor = idCompressor::AllocArithmetic();
 #endif
@@ -3200,6 +3212,10 @@ void idCommonLocal::Shutdown( void ) {
 
 	// game specific shut down
 	ShutdownGame( false );
+
+	// Code Modification - Job System: Join the worker threads once nothing (game, renderer) can submit jobs anymore.
+	jobSystem->Shutdown();
+	// End of Code Modification - Job System
 
 	// shut down non-portable system services
 	Sys_Shutdown();
