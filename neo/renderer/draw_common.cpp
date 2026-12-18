@@ -856,6 +856,13 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 			continue;
 		}
 
+		// Code Modification - GPU Particles: GPU simulated particle stages and lit particle stages are drawn
+		// by the particle shader (tr_particlefx.cpp). Returns false for stages it leaves to the code below.
+		if ( surf->particleFx && RB_ParticleFX_DrawStage( surf, pStage, regs, ac ) ) {
+			continue;
+		}
+		// End of Code Modification - GPU Particles
+
 		// determine the blend mode (used by soft particles #3878)
 		const int src_blend = pStage->drawStateBits & GLS_SRCBLEND_BITS;
 

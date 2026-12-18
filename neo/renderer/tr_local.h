@@ -123,6 +123,11 @@ typedef struct drawSurf_s {
 	struct vertCache_s		*dynamicTexCoords;	// float * in vertex cache memory
 	// specular directions for non vertex program cards, skybox texcoords, etc
 	float					particle_radius;	// The radius of individual quads for soft particles #3878
+	// Code Modification - GPU Particles: GPU simulation constants and light list of particle surfaces
+	// (tr_particlefx.cpp), NULL for every other surface and whenever r_gpuParticles and
+	// r_particleLighting are 0.
+	const struct particleFxSurf_s *particleFx;
+	// End of Code Modification - GPU Particles
 } drawSurf_t;
 
 
@@ -1318,6 +1323,23 @@ DRAW_*
 
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
+
+// Code Modification - GPU Particles: GPU particle simulation and particle lighting (tr_particlefx.cpp)
+class idParticleStage;
+extern idCVar r_gpuParticles;
+extern idCVar r_particleLighting;
+void	R_ParticleFX_InitGL( void );
+void	R_ParticleFX_ShutdownGL( void );
+bool	R_ParticleFX_GpuParticlesActive( void );
+bool	R_ParticleFX_StageUsesGpu( const idParticleStage *stage );
+bool	R_ParticleFX_MaterialGpuEligible( const idMaterial *shader );
+srfTriangles_t *R_ParticleFX_CreateSeedGeometry( const idParticleStage *stage, int stageNum );
+bool	R_ParticleFX_SurfaceDrawable( const idParticleStage *gpuStage, const idMaterial *shader );
+void	R_ParticleFX_SetupDrawSurf( drawSurf_t *drawSurf, const viewEntity_t *vEntity, const idParticleStage *gpuStage, bool isParticle );
+bool	RB_ParticleFX_DrawStage( const drawSurf_t *surf, const shaderStage_t *pStage, const float *regs, idDrawVert *ac );
+// Model_prt.cpp: the particle stage simulated on the GPU for a surface of a particle snapshot model, or NULL
+const idParticleStage *R_PrtSnapshot_GpuStage( const idRenderModel *dynamicModel, int surfaceId );
+// End of Code Modification - GPU Particles
 
 // Code Modification - Shadow Maps: soft shadow maps and reflective shadow map indirect lighting (tr_shadowmap.cpp)
 typedef enum {
