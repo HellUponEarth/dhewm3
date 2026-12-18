@@ -934,6 +934,7 @@ set(src_game
 	game/PlayerIcon.cpp
 	game/PlayerView.cpp
 	game/Projectile.cpp
+	game/ProcAnim.cpp
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1009,6 +1010,7 @@ set(src_d3xp
 	d3xp/PlayerIcon.cpp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
+	d3xp/ProcAnim.cpp
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp

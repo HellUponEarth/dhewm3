@@ -698,6 +698,10 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	if ( restorePhysics ) {
 		RestorePhysics( &physicsObj );
 	}
+
+	// Code Modification - Procedural Animation: The layer's state isn't saved, so savegames keep their format.
+	procAnim.Init( &animator, spawnArgs );
+	// End of Code Modification - Procedural Animation
 }
 
 /*
@@ -932,6 +936,10 @@ void idAI::Spawn( void ) {
 
 	// init the move variables
 	StopMove( MOVE_STATUS_DONE );
+
+	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
+	procAnim.Init( &animator, spawnArgs );
+	// End of Code Modification - Procedural Animation
 }
 
 /*
@@ -3209,6 +3217,10 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 	AI_PAIN = idActor::Pain( inflictor, attacker, damage, dir, location );
 	AI_DAMAGE = true;
 
+	// Code Modification - Procedural Animation: Rock the upper body along the direction of the hit.
+	procAnim.OnPain( dir, damage, viewAxis );
+	// End of Code Modification - Procedural Animation
+
 	// force a blink
 	blink_time = 0;
 
@@ -4725,6 +4737,9 @@ bool idAI::UpdateAnimationControllers( void ) {
 	float		orientationJointYaw;
 
 	if ( AI_DEAD ) {
+		// Code Modification - Procedural Animation: Dead monsters are animated or ragdolled, not swayed.
+		procAnim.Clear( &animator, lookJoints );
+		// End of Code Modification - Procedural Animation
 		return idActor::UpdateAnimationControllers();
 	}
 
@@ -4839,12 +4854,31 @@ bool idAI::UpdateAnimationControllers( void ) {
 	lookAng = lookAng + diff * headFocusRate;
 	lookAng.Normalize180();
 
+	// Code Modification - Procedural Animation: Advance the layer; when it's off this only checks the cvar.
+	const bool procAnimActive = procAnim.IsActive();
+	if ( procAnimActive ) {
+		procAnim.Update( gameLocal.msec, current_yaw, physicsObj.GetLinearVelocity().Length() );
+	}
+	// End of Code Modification - Procedural Animation
+
 	jointAng.roll = 0.0f;
 	for( i = 0; i < lookJoints.Num(); i++ ) {
 		jointAng.pitch	= lookAng.pitch * lookJointAngles[ i ].pitch;
 		jointAng.yaw	= lookAng.yaw * lookJointAngles[ i ].yaw;
+		// Code Modification - Procedural Animation: A joint holds one modifier, so a look joint that the
+		// procedural layer also drives gets both rotations combined.
+		idMat3 procMat;
+		if ( procAnimActive && procAnim.GetJointRotation( lookJoints[ i ], procMat ) ) {
+			animator.SetJointAxis( lookJoints[ i ], JOINTMOD_WORLD, jointAng.ToMat3() * procMat );
+			continue;
+		}
+		// End of Code Modification - Procedural Animation
 		animator.SetJointAxis( lookJoints[ i ], JOINTMOD_WORLD, jointAng.ToMat3() );
 	}
+
+	// Code Modification - Procedural Animation: Drive the joints that aren't look joints (or clear them once off).
+	procAnim.ApplyToJoints( &animator, lookJoints );
+	// End of Code Modification - Procedural Animation
 
 	if ( move.moveType == MOVETYPE_FLY ) {
 		// lean into turns
