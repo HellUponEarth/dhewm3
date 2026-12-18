@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FileSystem.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
+#include "framework/Launcher.h" // Code Modification - Game Launcher: Com_ModNeedsD3XP()
 #include "sound/sound.h"
 #include "ui/UserInterface.h"
 
@@ -562,25 +563,10 @@ void idSessionLocal::UpdateMPLevelShot( void ) {
 // helper function to load a mod (from mods menu)
 static void loadMod ( const idStr& modName ) {
 	// add special case for mods known to need fs_game_base d3xp
-	static const char* d3xpMods[] = {
-		// TODO: if there are more mods that need d3xp as base
-		// (and that are supported by dhewm3), add them here
-		"bloodmod_roe",
-		"d3le", // The Lost Mission
-		"librecoopd3xp",
-		"perfected_roe",
-		"sikkmodd3xp",
-		// Doom 3: Phobos (they haven't released source yet, so it won't work yet,
-		//                 but ain't I ever the optimist..)
-		"tfphobos"
-	};
-	const char* baseMod = "";
-	for ( int i=0; i < sizeof(d3xpMods)/sizeof(d3xpMods[0]); ++i ) {
-		if ( modName.Icmp( d3xpMods[i] ) == 0 ) {
-			baseMod = "d3xp";
-			break;
-		}
-	}
+	// Code Modification - Game Launcher: The list of RoE based mods moved to Com_ModNeedsD3XP() (Launcher.cpp)
+	// so the main menu and the startup launcher can't disagree about it.
+	const char* baseMod = Com_ModNeedsD3XP( modName.c_str() ) ? "d3xp" : "";
+	// End of Code Modification - Game Launcher
 
 	cvarSystem->SetCVarString( "fs_game", modName );
 	cvarSystem->SetCVarString( "fs_game_base", baseMod );

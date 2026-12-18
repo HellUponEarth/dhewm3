@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -224,6 +225,9 @@ private:
 	void						ClearCommandLine( void );
 	bool						SafeMode( void );
 	void						CheckToolMode( void );
+	// Code Modification - Game Launcher: True if the command line already picked a game/mod or runs a command.
+	bool						CommandLineSelectsGame( void ) const;
+	// End of Code Modification - Game Launcher
 	void						WriteConfiguration( void );
 	void						DumpWarnings( void );
 	void						LoadGameDLL( void );
@@ -931,6 +935,39 @@ bool idCommonLocal::SafeMode( void ) {
 	}
 	return false;
 }
+
+// Code Modification - Game Launcher
+/*
+==================
+idCommonLocal::CommandLineSelectsGame
+
+The launcher must not get in the way of scripted starts: anything but plain cvar
+settings (+map, +connect, +dmap, +exec, editors, ...) or an explicit game/mod choice
+means the command line already knows what to run.
+==================
+*/
+bool idCommonLocal::CommandLineSelectsGame( void ) const {
+	for ( int i = 0; i < com_numConsoleLines; i++ ) {
+		const idCmdArgs &line = com_consoleLines[ i ];
+		if ( line.Argc() == 0 ) {
+			continue;
+		}
+		const char *cmd = line.Argv( 0 );
+		bool isSet = !idStr::Icmp( cmd, "set" ) || !idStr::Icmp( cmd, "seta" ) || !idStr::Icmp( cmd, "sets" )
+			|| !idStr::Icmp( cmd, "sett" ) || !idStr::Icmp( cmd, "setu" );
+		if ( !isSet ) {
+			return true;
+		}
+		if ( line.Argc() > 1 ) {
+			const char *cvar = line.Argv( 1 );
+			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" ) ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+// End of Code Modification - Game Launcher
 
 /*
 ==================
@@ -2947,6 +2984,12 @@ static bool checkForHelp(int argc, char **argv)
 				WriteString("  It's searched before all the other default paths (like next to the executable");
 				WriteString("  Especially useful when developing/testing/debugging a mod DLL");
 #ifndef ID_DEDICATED
+				// Code Modification - Game Launcher
+				WriteString("+set com_launcher <0, 1 or 2>\n");
+				WriteString("  startup game/mod launcher: 0 never show it, 1 show it (default), 2 always show it\n");
+				WriteString("+set fs_addons <path;path;...>\n");
+				WriteString("  mod folders or .pk4 files (absolute paths) to load on top of fs_game\n");
+				// End of Code Modification - Game Launcher
 				WriteString("+set r_fullscreen <0 or 1>\n");
 				WriteString("  start game in windowed (0) or fullscreen (1) mode\n");
 				WriteString("+set r_mode <modenumber>\n");
@@ -3151,6 +3194,13 @@ void idCommonLocal::Init( int argc, char **argv ) {
 #ifdef ID_WRITE_VERSION
 		config_compressor = idCompressor::AllocArithmetic();
 #endif
+
+		// Code Modification - Game Launcher: Let the player pick the game and mods before the file system
+		// is set up from fs_basepath/fs_game. Runs only once, reloadEngine goes straight to InitGame().
+		if ( !Com_RunStartupLauncher( CommandLineSelectsGame() ) ) {
+			Sys_Quit();
+		}
+		// End of Code Modification - Game Launcher
 
 		// game specific initialization
 		InitGame();

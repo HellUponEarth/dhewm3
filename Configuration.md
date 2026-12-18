@@ -14,6 +14,34 @@ and a short description of what it does.
 Starting dhewm3 with the commandline argument `-h` (for example `dhewm3.exe -h`) will show some
 useful commandline arguments, for example how to tell dhewm3 where the game data can be found on your system.
 
+## Startup Launcher (game and mod selection)
+
+When built with Dear ImGui, dhewm3 shows a small launcher window before the game starts.
+It lists every Doom 3 and Resurrection of Evil installation it can find and all mods found next to them:
+
+- next to the dhewm3 executable and in the regular game data folder (`fs_basepath`),
+- in the user data folder (where savegames and configs go),
+- in Steam libraries and the default GOG install folders,
+- in any folder you add under "Search folders" (or drag onto the launcher window).
+
+A *mod* is a folder with `.pk4` files in it (like `sikkmod/`), a single `.pk4` in an `addons/`
+folder next to `base/`, or a `.pk4` lying directly in a folder you added. Pick a game, tick the mods
+you want and press *Play*. Ticked mods are loaded from top to bottom, later ones override earlier ones.
+Only one mod with its own game code (a game DLL/.so/.dylib next to the executable) can be active,
+it becomes `fs_game`; all other ticked mods are mounted on top of it through `fs_addons`.
+Mods that need Resurrection of Evil are only listed when RoE is selected.
+
+The launcher remembers your choice in `launcher.cfg` in the config folder. It does not show up when
+the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
+
+- `com_launcher` (command line only, e.g. `+set com_launcher 0`)
+    - `0` Never show the launcher, start like the original game
+    - `1` *(default)* Show it, unless "Show this launcher at startup" was unticked
+    - `2` Always show it, even when unticked or when the command line picks a game
+- `fs_addons` `;`-separated list of absolute paths to mod folders or `.pk4` files that are mounted
+  on top of `fs_game`, in order. Set by the launcher, but can also be set on the command line.
+  Empty by default (original search paths).
+
 ## dhewm3 Settings Menu
 
 When built with [Dear ImGui](https://github.com/ocornut/imgui) integration (which is the default
