@@ -1,0 +1,78 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+#ifndef __VIRTUALTEXTURE_H__
+#define __VIRTUALTEXTURE_H__
+
+// Code Modification - Virtual Texturing: sparse virtual texturing ("MegaTexture") for lit surfaces.
+//
+// A material that names a virtual texture with the "virtualTexture <name>" keyword keeps its
+// normal diffuse / bump / specular stages as low resolution fallbacks. With r_virtualTexture 0
+// (the default) those stages are all that is used and nothing in this module allocates anything.
+//
+// With r_virtualTexture 1 the light interactions of such surfaces sample a huge, page streamed
+// texture instead:
+//   - "<name>.vt" holds a square mip pyramid cut into fixed size pages (with borders), each page
+//     zlib compressed, with up to three layers (diffuse, normal, specular). vt_build makes one
+//     from ordinary images, vt_buildTest makes a procedural test texture.
+//   - A physical page cache (one texture per layer) holds the pages that are resident.
+//   - A mip mapped page table per virtual texture maps every virtual page to the resident page
+//     that currently covers it (itself or its nearest resident ancestor), so a surface is never
+//     drawn without texture while pages stream in.
+//   - A small feedback pass renders the page IDs the view needs into an offscreen target, which is
+//     read back asynchronously (pixel buffer objects) and drives page loading two frames later.
+// The texture coordinates of the virtual texture are the surface texture coordinates transformed
+// by the first diffusemap stage's texture matrix, so "scale" / "translate" in that stage work.
+
+struct drawSurf_s;
+
+// GL lifetime (called from the renderer init / shutdown code)
+void	R_VirtualTexture_InitGL( void );
+void	R_VirtualTexture_ShutdownGL( void );
+void	R_VirtualTexture_RegisterCommands( void );
+
+// true while r_virtualTexture is on and the GL resources could be created
+bool	RB_VirtualTexture_Active( void );
+
+// true if this surface will be drawn by RB_VirtualTexture_CreateDrawInteractions() instead of the
+// ARB2 interaction path (only ever true while RB_VirtualTexture_Active())
+bool	RB_VirtualTexture_IsVirtualSurface( const struct drawSurf_s *surf );
+
+// draws the interactions of the virtual textured surfaces in a light's surface chain
+// (the others are skipped, they were drawn by the ARB2 path); blend state must already be set
+void	RB_VirtualTexture_CreateDrawInteractions( const struct drawSurf_s *surfList );
+
+// once per frame for the main view, after the depth fill: streams in the pages requested by the
+// previous feedback and renders the feedback for this view
+void	RB_VirtualTexture_Feedback( struct drawSurf_s **drawSurfs, int numDrawSurfs );
+
+// vt_showCache overlay
+void	RB_VirtualTexture_DebugOverlay( void );
+// End of Code Modification - Virtual Texturing
+
+#endif /* !__VIRTUALTEXTURE_H__ */

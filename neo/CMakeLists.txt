@@ -664,6 +664,7 @@ set(src_renderer
 	renderer/tr_shadowbounds.cpp
 	renderer/tr_stencilshadow.cpp
 	renderer/tr_shadowmap.cpp
+	renderer/VirtualTexture.cpp
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp

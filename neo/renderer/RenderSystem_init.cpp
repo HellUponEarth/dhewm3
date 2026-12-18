@@ -41,6 +41,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 #include "renderer/tr_postprocess.h"
+// Code Modification - Virtual Texturing: GL lifetime and console commands.
+#include "renderer/VirtualTexture.h"
 
 #include "framework/GameCallbacks_local.h"
 #include "framework/Game.h"
@@ -869,6 +871,10 @@ void R_InitOpenGL( void ) {
 	// Code Modification - Shadow Maps: check shadow map support for the new context (objects are created on first use).
 	R_ShadowMap_InitGL();
 	// End of Code Modification - Shadow Maps
+
+	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
+	R_VirtualTexture_InitGL();
+	// End of Code Modification - Virtual Texturing
 
 	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
 	R_ReloadARBPrograms_f( idCmdArgs() );
@@ -2173,6 +2179,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
 	R_ShadowMap_ShutdownGL();
 	// End of Code Modification - Shadow Maps
+	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
+	R_VirtualTexture_ShutdownGL();
+	// End of Code Modification - Virtual Texturing
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
@@ -2295,6 +2304,9 @@ R_InitCommands
 */
 void R_InitCommands( void ) {
 	cmdSystem->AddCommand( "MakeMegaTexture", idMegaTexture::MakeMegaTexture_f, CMD_FL_RENDERER|CMD_FL_CHEAT, "processes giant images" );
+	// Code Modification - Virtual Texturing: vt_build, vt_buildTest, vt_info, vt_purge.
+	R_VirtualTexture_RegisterCommands();
+	// End of Code Modification - Virtual Texturing
 	cmdSystem->AddCommand( "sizeUp", R_SizeUp_f, CMD_FL_RENDERER, "makes the rendered view larger" );
 	cmdSystem->AddCommand( "sizeDown", R_SizeDown_f, CMD_FL_RENDERER, "makes the rendered view smaller" );
 	cmdSystem->AddCommand( "reloadGuis", R_ReloadGuis_f, CMD_FL_RENDERER, "reloads guis" );
@@ -2525,6 +2537,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
 	R_ShadowMap_ShutdownGL();
 	// End of Code Modification - Shadow Maps
+	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
+	R_VirtualTexture_ShutdownGL();
+	// End of Code Modification - Virtual Texturing
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
