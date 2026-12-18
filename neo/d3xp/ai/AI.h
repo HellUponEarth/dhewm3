@@ -33,6 +33,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #include "Actor.h"
 #include "Projectile.h"
+// Code Modification - Procedural Animation: Spine / head procedural motion layer.
+#include "ProcAnim.h"
+// End of Code Modification - Procedural Animation
 
 class idFuncEmitter;
 
@@ -384,6 +387,9 @@ protected:
 	idAngles				lookMin;
 	idAngles				lookMax;
 	idList<jointHandle_t>	lookJoints;
+	// Code Modification - Procedural Animation: Not saved, re-initialized from the spawn args on restore.
+	idProceduralAnim		procAnim;
+	// End of Code Modification - Procedural Animation
 	idList<idAngles>		lookJointAngles;
 	float					eyeVerticalOffset;
 	float					eyeHorizontalOffset;

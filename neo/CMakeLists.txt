@@ -917,6 +917,7 @@ set(src_game
 	game/AFEntity.cpp
 	game/Actor.cpp
 	game/Camera.cpp
+	game/Cloth.cpp
 	game/Entity.cpp
 	game/BrittleFracture.cpp
 	game/Fx.cpp
@@ -934,6 +935,7 @@ set(src_game
 	game/PlayerIcon.cpp
 	game/PlayerView.cpp
 	game/Projectile.cpp
+	game/ProcAnim.cpp
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -991,6 +993,7 @@ set(src_d3xp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
 	d3xp/Camera.cpp
+	d3xp/Cloth.cpp
 	d3xp/Entity.cpp
 	d3xp/BrittleFracture.cpp
 	d3xp/Fx.cpp
@@ -1008,6 +1011,7 @@ set(src_d3xp
 	d3xp/PlayerIcon.cpp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
+	d3xp/ProcAnim.cpp
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
