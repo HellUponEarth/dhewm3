@@ -916,6 +916,7 @@ set(src_game
 	game/AFEntity.cpp
 	game/Actor.cpp
 	game/Camera.cpp
+	game/Cloth.cpp
 	game/Entity.cpp
 	game/BrittleFracture.cpp
 	game/Fx.cpp
@@ -990,6 +991,7 @@ set(src_d3xp
 	d3xp/AFEntity.cpp
 	d3xp/Actor.cpp
 	d3xp/Camera.cpp
+	d3xp/Cloth.cpp
 	d3xp/Entity.cpp
 	d3xp/BrittleFracture.cpp
 	d3xp/Fx.cpp
