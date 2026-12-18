@@ -170,6 +170,14 @@ public:
 	// same message used for offline check and network reply
 	static void				BuildInvalidKeyMsg( idStr &msg, bool valid[ 2 ] );
 
+	// Code Modification - Network Hardening: helpers to validate data received from remote peers before it reaches the command system, cvars or the file system.
+	static idStr			SanitizeCommandArg( const char *text );
+	static bool				IsSafeDownloadPath( const char *path );
+	static bool				IsSafeGameDirName( const char *name );
+	static bool				IsSafeRedirectURL( const char *url );
+	static void				SetCVarsFromNetworkDict( const idDict &dict, int requiredFlags );
+	// End of Code Modification - Network Hardening
+
 private:
 	static int				realTime;
 	static master_t			masters[ MAX_MASTER_SERVERS];	// master1 etc.

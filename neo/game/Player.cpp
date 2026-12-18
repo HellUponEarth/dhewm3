@@ -3125,6 +3125,12 @@ idPlayer::ClearPowerup
 */
 void idPlayer::ClearPowerup( int i ) {
 
+	// Code Modification - Network Hardening: i indexes powerupEndTime, never write outside of it.
+	if ( i < 0 || i >= MAX_POWERUPS ) {
+		return;
+	}
+	// End of Code Modification - Network Hardening
+
 	if ( gameLocal.isServer ) {
 		idBitMsg	msg;
 		byte		msgBuf[MAX_EVENT_PARAM_SIZE];
@@ -8081,6 +8087,15 @@ void idPlayer::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 	inventory.weapons = msg.ReadBits( MAX_WEAPONS );
 	weaponSpawnId = msg.ReadBits( 32 );
 	spectator = msg.ReadBits( idMath::BitsForInteger( MAX_CLIENTS ) );
+	// Code Modification - Network Hardening: the bit field can hold values up to 63 ( or -1 on a truncated message ), but entities
+	// below MAX_CLIENTS are the only ones that can be players. Weapon numbers index MAX_WEAPONS sized arrays.
+	if ( spectator < 0 || spectator >= MAX_CLIENTS ) {
+		spectator = entityNumber;
+	}
+	if ( newIdealWeapon < 0 || newIdealWeapon >= MAX_WEAPONS ) {
+		newIdealWeapon = idealWeapon;
+	}
+	// End of Code Modification - Network Hardening
 	newHitToggle = msg.ReadBits( 1 ) != 0;
 	weaponGone = msg.ReadBits( 1 ) != 0;
 	isLagged = msg.ReadBits( 1 ) != 0;
@@ -8265,6 +8280,11 @@ bool idPlayer::ClientReceiveEvent( int event, int time, const idBitMsg &msg ) {
 		case EVENT_POWERUP: {
 			powerup = msg.ReadShort();
 			start = msg.ReadBits( 1 ) != 0;
+			// Code Modification - Network Hardening: ClearPowerup writes to powerupEndTime[ powerup ] without a check.
+			if ( powerup < 0 || powerup >= MAX_POWERUPS ) {
+				return true;
+			}
+			// End of Code Modification - Network Hardening
 			if ( start ) {
 				GivePowerUp( powerup, 0 );
 			} else {

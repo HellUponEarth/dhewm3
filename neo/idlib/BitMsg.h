@@ -195,6 +195,10 @@ ID_INLINE int idBitMsg::GetSize( void ) const {
 ID_INLINE void idBitMsg::SetSize( int size ) {
 	if ( size > maxSize ) {
 		curSize = maxSize;
+	// Code Modification - Network Hardening: sizes often come straight from the network, a negative size must never become curSize.
+	} else if ( size < 0 ) {
+		curSize = 0;
+	// End of Code Modification - Network Hardening
 	} else {
 		curSize = size;
 	}

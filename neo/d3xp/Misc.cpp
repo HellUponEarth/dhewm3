@@ -131,6 +131,11 @@ bool idPlayerStart::ClientReceiveEvent( int event, int time, const idBitMsg &msg
 	switch( event ) {
 		case EVENT_TELEPORTPLAYER: {
 			entityNumber = msg.ReadBits( GENTITYNUM_BITS );
+			// Code Modification - Network Hardening: ReadBits returns -1 on a truncated message.
+			if ( entityNumber < 0 || entityNumber >= MAX_GENTITIES ) {
+				return true;
+			}
+			// End of Code Modification - Network Hardening
 			idPlayer *player = static_cast<idPlayer *>( gameLocal.entities[entityNumber] );
 			if ( player != NULL && player->IsType( idPlayer::Type ) ) {
 				Event_TeleportPlayer( player );
