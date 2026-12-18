@@ -336,6 +336,12 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*localShadows;				// don't shadow local Surfaces
 	const struct drawSurf_s	*globalInteractions;		// get shadows from everything
 	const struct drawSurf_s	*translucentInteractions;	// get shadows from everything
+
+	// Code Modification - Shadow Maps: caster lists for shadow maps and reflective shadow maps.
+	// Only filled when r_shadowMapping or r_indirectLighting is enabled.
+	const struct drawSurf_s	*shadowMapCasters;			// original surfaces that shadow everything
+	const struct drawSurf_s	*shadowMapLocalCasters;		// NOSELFSHADOW casters, don't shadow localInteractions
+	// End of Code Modification - Shadow Maps
 } viewLight_t;
 
 
@@ -1312,6 +1318,26 @@ DRAW_*
 
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
+
+// Code Modification - Shadow Maps: soft shadow maps and reflective shadow map indirect lighting (tr_shadowmap.cpp)
+typedef enum {
+	SM_LIGHT_NOT_USED,		// use the original stencil shadow path for this light
+	SM_LIGHT_UNSHADOWED,	// shadow maps are active, but the light has no casters
+	SM_LIGHT_MASKED			// the shadow term is in destination alpha, blend interactions with it
+} shadowMapLightResult_t;
+
+extern idCVar r_shadowMapping;
+extern idCVar r_indirectLighting;
+
+void	R_ShadowMap_InitGL( void );
+void	R_ShadowMap_ShutdownGL( void );
+bool	R_ShadowMap_CollectCasters( void );
+bool	R_ShadowMap_ReplacesStencilShadows( void );
+void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
+							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
+shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight );
+void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
+// End of Code Modification - Shadow Maps
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

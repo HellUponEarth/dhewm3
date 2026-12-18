@@ -859,6 +859,10 @@ void R_InitOpenGL( void ) {
 	// one of the paths if there was an error
 	R_ARB2_Init();
 
+	// Code Modification - Shadow Maps: check shadow map support for the new context (objects are created on first use).
+	R_ShadowMap_InitGL();
+	// End of Code Modification - Shadow Maps
+
 	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
 	R_ReloadARBPrograms_f( idCmdArgs() );
 
@@ -2159,6 +2163,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	soundSystem->ShutdownHW();
 	Sys_ShutdownInput();
 	globalImages->PurgeAllImages();
+	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
+	R_ShadowMap_ShutdownGL();
+	// End of Code Modification - Shadow Maps
 	// free the context and close the window
 	GLimp_Shutdown();
 	glConfig.isInitialized = false;
@@ -2504,6 +2511,10 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// as the input is tied to the window, it should be shut down when the window
 	// is destroyed (relevant when starting a mod which also recreates window)
 	Sys_ShutdownInput();
+
+	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
+	R_ShadowMap_ShutdownGL();
+	// End of Code Modification - Shadow Maps
 
 	// free the context and close the window
 	GLimp_Shutdown();
