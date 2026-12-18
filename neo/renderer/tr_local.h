@@ -1337,6 +1337,9 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
 shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight );
 void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
+// Code Modification - Normal Map Shadows: self shadowing traced through the normal maps (tr_shadowmap.cpp).
+bool	RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap );
+// End of Code Modification - Normal Map Shadows
 // End of Code Modification - Shadow Maps
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
