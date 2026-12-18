@@ -268,6 +268,10 @@ void RB_ARB2_DrawInteractions( void ) {
 	GL_SelectTexture( 0 );
 	qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
 
+	// Code Modification - Shadow Map Atlas: render the shadow maps of all lights of this view into the atlas first.
+	RB_ShadowAtlas_RenderView();
+	// End of Code Modification - Shadow Map Atlas
+
 	//
 	// for each light, perform adding and shadowing
 	//
