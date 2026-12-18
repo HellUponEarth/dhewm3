@@ -32,6 +32,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/Model.h"
 
+// Code Modification - Shallow Water Simulation: Needed by the liquid model's height field image.
+class idImage;
+// End of Code Modification - Shallow Water Simulation
+
 /*
 ===============================================================================
 
@@ -265,6 +269,41 @@ private:
 	modelSurface_t				GenerateSurface( float lerp );
 	void						WaterDrop( int x, int y, float *page );
 	void						Update( void );
+
+	// Code Modification - Shallow Water Simulation: Height field solver that runs when r_liquidSim is 1.
+	// The original id solver above stays untouched and is still used when r_liquidSim is 0.
+	modelSurface_t				GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat );
+	void						InitShallowWater( void );
+	void						UpdateShallowWater( void );
+	void						ReadDisturbers( const struct renderEntity_s *ent );
+	void						ApplyDisturbers( float dt );
+	float						SampleHeight( float fx, float fy ) const;
+	void						UpdateHeightFieldImage( void );
+
+	bool						swActive;			// shallow water state is initialized and current
+	idList<float>				swHeight;			// column heights (world units, relative to the rest plane)
+	idList<float>				swPrevHeight;		// heights of the previous step, for interpolating between steps
+	idList<float>				swVelocity;			// vertical column velocities
+	float						swWaveSpeed;		// wave propagation speed in world units per second
+	float						swDamping;			// velocity damping per second (0 = none)
+	float						swDisturbStrength;	// how strongly disturbers push the surface
+	bool						swFlatMesh;			// keep the mesh flat and only put the waves into the height field image
+	int							swDisturberFrame;	// renderView.time of the last disturber read
+
+	struct liquidDisturber_t {
+		float					x, y;				// grid coordinates
+		float					radiusX, radiusY;	// footprint radii in grid cells
+		float					depth;				// world units
+	};
+	liquidDisturber_t			swDisturbers[ 8 ];
+	int							swNumDisturbers;
+
+	idStr						heightImageName;	// "heightfield_image" parameter, empty when not used
+	int							heightImageSize;	// power of two
+	idImage *					heightImage;
+	idList<byte>				heightImageData;
+	bool						heightImageDirty;
+	// End of Code Modification - Shallow Water Simulation
 
 	int							verts_x;
 	int							verts_y;
