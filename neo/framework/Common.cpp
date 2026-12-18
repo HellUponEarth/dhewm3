@@ -3368,11 +3368,23 @@ void idCommonLocal::InitGame( void ) {
 	// run cfg execution
 	cmdSystem->ExecuteCommandBuffer();
 
+	// Code Modification - Launcher Graphics: The effects picked in the launcher win over the config,
+	// but the command line (re-applied below) still wins over both.
+	const bool launcherGraphics = Com_ApplyLauncherGraphics();
+	// End of Code Modification - Launcher Graphics
+
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
 
 	// if any archived cvars are modified after this, we will trigger a writing of the config file
 	cvarSystem->ClearModifiedFlags( CVAR_ARCHIVE );
+
+	// Code Modification - Launcher Graphics: Save the launcher's choice into the config, so it stays
+	// in effect when the game is started without the launcher.
+	if ( launcherGraphics ) {
+		cvarSystem->SetModifiedFlags( CVAR_ARCHIVE );
+	}
+	// End of Code Modification - Launcher Graphics
 
 	// init the user command input code
 	usercmdGen->Init();

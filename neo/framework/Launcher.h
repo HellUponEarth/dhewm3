@@ -53,6 +53,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // Returns false if the player chose to quit.
 bool	Com_RunStartupLauncher( bool commandLineSelectsGame );
 
+// Code Modification - Launcher Graphics
+// Sets the graphics/performance cvars chosen in the launcher. Must run after the config files were
+// executed (they would overwrite the archived cvars otherwise) and before the command line is re-applied.
+// Returns true if anything was set. Does nothing after the first call.
+bool	Com_ApplyLauncherGraphics( void );
+// End of Code Modification - Launcher Graphics
+
 // Mods that are built on top of Resurrection of Evil and need fs_game_base d3xp.
 // Shared by the launcher and the main menu's mods list.
 bool	Com_ModNeedsD3XP( const char *modDir );

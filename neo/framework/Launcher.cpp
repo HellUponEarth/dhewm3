@@ -29,6 +29,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
+#include "idlib/math/Math.h"
 #include "idlib/containers/List.h"
 #include "framework/Common.h"
 #include "framework/CVarSystem.h"
@@ -70,6 +71,29 @@ bool Com_ModNeedsD3XP( const char *modDir ) {
 // "show at startup" choice lives in launcher.cfg instead (see LoadSettings()).
 static idCVar com_launcher( "com_launcher", "1", CVAR_SYSTEM | CVAR_INIT | CVAR_INTEGER,
 	"startup game/mod launcher: 0 = never show it (original startup), 1 = show it unless disabled in the launcher, 2 = always show it", 0, 2 );
+
+// Code Modification - Launcher Graphics
+// The launcher runs before the config files are executed, and almost all effect cvars are archived,
+// so values set right away would be overwritten by dhewm.cfg. They are kept here and applied by
+// Com_ApplyLauncherGraphics() after the configs ran (see idCommonLocal::InitGame()).
+static idStrList	launcherGfxNames;
+static idStrList	launcherGfxValues;
+
+bool Com_ApplyLauncherGraphics( void ) {
+	if ( launcherGfxNames.Num() == 0 ) {
+		return false;
+	}
+	for ( int i = 0; i < launcherGfxNames.Num(); i++ ) {
+		// game cvars (g_*) don't exist before the game library is loaded; setting them creates
+		// them and the game's static registration later keeps the value, just like config values
+		cvarSystem->SetCVarString( launcherGfxNames[i], launcherGfxValues[i] );
+	}
+	common->Printf( "Launcher: applied %d graphics/performance settings\n", launcherGfxNames.Num() );
+	launcherGfxNames.Clear();
+	launcherGfxValues.Clear();
+	return true;
+}
+// End of Code Modification - Launcher Graphics
 
 #if defined( IMGUI_DISABLE ) || defined( ID_DEDICATED )
 
@@ -132,6 +156,118 @@ struct launcherMod_t {
 	bool	enabled;
 };
 
+// Code Modification - Launcher Graphics
+/*
+===============================================================================
+
+	Graphics options
+
+	Each effect gets one on/off switch and at most one slider. The slider drives
+	several of the effect's cvars at once with values that work well together, so
+	players don't have to know every tuning cvar. Everything else keeps its default
+	(or whatever the player set in the console/config).
+
+===============================================================================
+*/
+
+enum gfxEffect_t {
+	GFX_SHADOWMAPS,
+	GFX_INDIRECT,
+	GFX_NORMALSHADOWS,
+	GFX_HDR,
+	GFX_BLOOM,
+	GFX_GODRAYS,
+	GFX_SSR,
+	GFX_DOF,
+	GFX_MOTIONBLUR,
+	GFX_A2C,
+	GFX_SHARPEN,
+	GFX_CINEMATIC,
+	GFX_WATER,
+	GFX_CLOTH,
+	GFX_PROCANIM,
+	GFX_JOBS,
+	GFX_COUNT
+};
+
+enum gfxSlider_t {
+	GFX_SLIDER_NONE,
+	GFX_SLIDER_QUALITY,		// 1..4: Low, Medium, High, Ultra
+	GFX_SLIDER_STRENGTH,	// 0..1, shown in percent
+	GFX_SLIDER_THREADS		// 0 = automatic, else worker thread count
+};
+
+struct gfxEffectDef_t {
+	const char *	key;		// name in launcher.cfg
+	const char *	label;
+	const char *	section;	// a new section starts when this is set
+	gfxSlider_t		slider;
+	const char *	sliderLabel;
+	float			defaultValue;
+	const char *	help;		// what it does and what it costs
+};
+
+static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
+	{ "shadowMaps", "Soft shadow maps", "Lighting and shadows", GFX_SLIDER_QUALITY, "Quality", 2,
+		"Shadow maps with soft (filtered) edges instead of the original hard stencil shadows.\n"
+		"Quality sets the shadow map resolution and filter taps. GPU cost: medium to high, more with many lights." },
+	{ "indirect", "Indirect lighting", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+		"Light bouncing off walls (reflective shadow maps). Needs soft shadow maps.\n"
+		"Strength sets how bright the bounced light is. GPU cost: high." },
+	{ "normalMapShadows", "Bump self-shadows", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Bumps in normal maps cast small shadows on their own surface, away from the light.\n"
+		"Works with or without soft shadow maps. Strength sets darkness and shadow length. GPU cost: medium." },
+	{ "hdr", "HDR rendering", "Post-processing", GFX_SLIDER_STRENGTH, "Brightness", 0.5f,
+		"Renders with high dynamic range and tonemaps the result (ACES).\n"
+		"Brightness sets the exposure. GPU cost: low, uses more video memory." },
+	{ "bloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Bright lights bleed a soft glow into their surroundings. GPU cost: low." },
+	{ "godRays", "God rays", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Light shafts from the brightest visible light. GPU cost: low to medium." },
+	{ "ssr", "Screen space reflections", NULL, GFX_SLIDER_QUALITY, "Quality", 2,
+		"Reflections on shiny surfaces, from what is on screen.\n"
+		"Quality sets the ray length and the number of steps. GPU cost: medium to high." },
+	{ "dof", "Depth of field", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+		"Blurs what is far from the focus point (the screen center). GPU cost: medium." },
+	{ "motionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+		"Blurs the image when the camera turns or moves fast. GPU cost: low to medium." },
+	{ "alphaToCoverage", "Smooth grates and fences", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Alpha to coverage: antialiases see-through surfaces like grates and fences.\n"
+		"Only has an effect with antialiasing (MSAA) enabled in the game's options. GPU cost: very low." },
+	{ "sharpen", "Sharpen", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+		"Sharpens the final image, useful at high resolutions or with blur effects. GPU cost: very low." },
+	{ "cinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+		"Vignette, film grain and a little chromatic aberration. GPU cost: very low." },
+	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0,
+		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
+		"CPU cost: low, only where a map has simulated liquids." },
+	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Simulated cloth (banners, flags) where a map or mod places it. CPU cost: low." },
+	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Monsters flinch from hits and turn their head and upper body towards their target,\n"
+		"on top of their normal animations. Single player only. CPU cost: very low." },
+	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0,
+		"Spreads work (e.g. character skinning) over several CPU cores. Usually faster on modern CPUs." },
+};
+
+struct launcherGfx_t {
+	bool	on;
+	float	value;
+};
+
+enum gfxPreset_t {
+	GFX_PRESET_ORIGINAL,
+	GFX_PRESET_LOW,
+	GFX_PRESET_MEDIUM,
+	GFX_PRESET_HIGH,
+	GFX_PRESET_ULTRA,
+	GFX_PRESET_COUNT
+};
+
+static const char *gfxPresetNames[ GFX_PRESET_COUNT ] = { "Original", "Low", "Medium", "High", "Ultra" };
+static const char *gfxQualityNames[ 4 ] = { "Low", "Medium", "High", "Ultra" };
+// End of Code Modification - Launcher Graphics
+
 struct launcherState_t {
 	idList<launcherGame_t>	games;
 	idList<launcherMod_t>	mods;		// enabled mods first, in load order
@@ -144,6 +280,10 @@ struct launcherState_t {
 	bool					basePathFromCommandLine;
 	idStr					status;
 	char					newPath[ MAX_OSPATH ];
+	// Code Modification - Launcher Graphics
+	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
+	launcherGfx_t			gfx[ GFX_COUNT ];
+	// End of Code Modification - Launcher Graphics
 };
 
 static void NormalizePath( idStr &path ) {
@@ -475,6 +615,23 @@ static void LoadSettings( launcherState_t &st ) {
 			st.wantedMods.Append( value );
 		} else if ( key == "searchPath" ) {
 			AddUniquePath( st.searchPaths, value );
+		// Code Modification - Launcher Graphics
+		} else if ( key == "gfxApply" ) {
+			st.gfxApply = atoi( value.c_str() ) != 0;
+		} else if ( key == "gfx" ) {
+			// gfx <key> <on> <value>
+			char name[64];
+			int on = 0;
+			float v = 0.0f;
+			if ( sscanf( value.c_str(), "%63s %d %f", name, &on, &v ) == 3 ) {
+				for ( int i = 0; i < GFX_COUNT; i++ ) {
+					if ( idStr::Icmp( name, gfxDefs[i].key ) == 0 ) {
+						st.gfx[i].on = on != 0;
+						st.gfx[i].value = v;
+					}
+				}
+			}
+		// End of Code Modification - Launcher Graphics
 		}
 	}
 	fclose( f );
@@ -507,6 +664,12 @@ static void SaveSettings( const launcherState_t &st ) {
 	for ( int i = 0; i < st.searchPaths.Num(); i++ ) {
 		fprintf( f, "searchPath %s\n", st.searchPaths[i].c_str() );
 	}
+	// Code Modification - Launcher Graphics
+	fprintf( f, "gfxApply %d\n", st.gfxApply ? 1 : 0 );
+	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		fprintf( f, "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
+	}
+	// End of Code Modification - Launcher Graphics
 	fclose( f );
 }
 
@@ -722,6 +885,248 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 	st.status = va( "Added search folder %s", p.c_str() );
 }
 
+// Code Modification - Launcher Graphics
+static void GfxSetDefaults( launcherState_t &st ) {
+	st.gfxApply = false;
+	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		st.gfx[i].on = false;
+		st.gfx[i].value = gfxDefs[i].defaultValue;
+	}
+}
+
+// Presets are a starting point; taste effects (DoF, motion blur, cinematic look) stay off in all of them.
+static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
+	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		st.gfx[i].on = false;
+		st.gfx[i].value = gfxDefs[i].defaultValue;
+	}
+	if ( preset == GFX_PRESET_ORIGINAL ) {
+		return;
+	}
+	const int q = (int)preset; // Low = 1 ... Ultra = 4
+
+	st.gfx[ GFX_JOBS ].on = true;
+	st.gfx[ GFX_WATER ].on = true;
+	st.gfx[ GFX_CLOTH ].on = true;
+	st.gfx[ GFX_SHADOWMAPS ].on = true;
+	st.gfx[ GFX_SHADOWMAPS ].value = q;
+	st.gfx[ GFX_BLOOM ].on = true;
+	st.gfx[ GFX_BLOOM ].value = 0.4f;
+	if ( preset >= GFX_PRESET_MEDIUM ) {
+		st.gfx[ GFX_HDR ].on = true;
+		st.gfx[ GFX_BLOOM ].value = 0.5f;
+		st.gfx[ GFX_GODRAYS ].on = true;
+		st.gfx[ GFX_GODRAYS ].value = 0.4f;
+		st.gfx[ GFX_PROCANIM ].on = true;
+	}
+	if ( preset >= GFX_PRESET_HIGH ) {
+		st.gfx[ GFX_INDIRECT ].on = true;
+		st.gfx[ GFX_INDIRECT ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.5f : 0.4f;
+		st.gfx[ GFX_SSR ].on = true;
+		st.gfx[ GFX_SSR ].value = q - 1;
+		st.gfx[ GFX_A2C ].on = true;
+		st.gfx[ GFX_GODRAYS ].value = 0.5f;
+		st.gfx[ GFX_SHARPEN ].on = true;
+		st.gfx[ GFX_SHARPEN ].value = 0.3f;
+		st.gfx[ GFX_NORMALSHADOWS ].on = true;
+	}
+}
+
+static float GfxLerp( float a, float b, float t ) {
+	return a + ( b - a ) * t;
+}
+
+static int GfxLevel( const launcherGfx_t &g ) {
+	int level = (int)( g.value + 0.5f );
+	return level < 1 ? 1 : ( level > 4 ? 4 : level );
+}
+
+// Translates the switches and sliders into cvar values. Effects that are off are set to off
+// explicitly, so the launcher's view is what the game uses.
+static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values ) {
+	names.Clear();
+	values.Clear();
+	#define GFX_SET( name, value ) { names.Append( name ); values.Append( value ); }
+
+	const launcherGfx_t *g = st.gfx;
+
+	// --- shadows / indirect light ---
+	GFX_SET( "r_shadowMapping", g[ GFX_SHADOWMAPS ].on ? "1" : "0" );
+	if ( g[ GFX_SHADOWMAPS ].on ) {
+		static const char *sizes[4] = { "512", "1024", "2048", "4096" };
+		static const char *samples[4] = { "4", "8", "16", "16" };
+		static const char *softness[4] = { "1.5", "2", "2.5", "3" };
+		const int l = GfxLevel( g[ GFX_SHADOWMAPS ] ) - 1;
+		GFX_SET( "r_shadowMapSize", sizes[l] );
+		GFX_SET( "r_shadowMapSamples", samples[l] );
+		GFX_SET( "r_shadowMapSoftness", softness[l] );
+	}
+	// indirect lighting is computed from the shadow maps, so it can't be on without them
+	const bool indirect = g[ GFX_INDIRECT ].on && g[ GFX_SHADOWMAPS ].on;
+	GFX_SET( "r_indirectLighting", indirect ? "1" : "0" );
+	if ( indirect ) {
+		GFX_SET( "r_indirectScale", va( "%.2f", GfxLerp( 0.25f, 1.5f, g[ GFX_INDIRECT ].value ) ) );
+	}
+
+	GFX_SET( "r_normalMapShadows", g[ GFX_NORMALSHADOWS ].on ? "1" : "0" );
+	if ( g[ GFX_NORMALSHADOWS ].on ) {
+		const float t = g[ GFX_NORMALSHADOWS ].value;
+		GFX_SET( "r_normalMapShadowStrength", va( "%.2f", GfxLerp( 0.4f, 1.0f, t ) ) );
+		GFX_SET( "r_normalMapShadowLength", va( "%.0f", GfxLerp( 12.0f, 48.0f, t ) ) );
+		GFX_SET( "r_normalMapShadowHeight", va( "%.2f", GfxLerp( 0.75f, 1.5f, t ) ) );
+	}
+
+	// --- post-processing ---
+	const bool hdr = g[ GFX_HDR ].on;
+	GFX_SET( "r_hdr", hdr ? "1" : "0" );
+	if ( hdr ) {
+		// 0.5 .. 2.0, 50% = 1.0 (neutral)
+		GFX_SET( "r_hdrExposure", va( "%.2f", 0.5f * idMath::Pow( 4.0f, g[ GFX_HDR ].value ) ) );
+	}
+	GFX_SET( "r_bloom", g[ GFX_BLOOM ].on ? "1" : "0" );
+	if ( g[ GFX_BLOOM ].on ) {
+		GFX_SET( "r_bloomIntensity", va( "%.2f", GfxLerp( 0.05f, 0.6f, g[ GFX_BLOOM ].value ) ) );
+		// in HDR, only things brighter than white should glow
+		GFX_SET( "r_bloomThreshold", hdr ? "1.0" : "0.8" );
+	}
+	GFX_SET( "r_godRays", g[ GFX_GODRAYS ].on ? "1" : "0" );
+	if ( g[ GFX_GODRAYS ].on ) {
+		GFX_SET( "r_godRaysIntensity", va( "%.2f", GfxLerp( 0.1f, 1.2f, g[ GFX_GODRAYS ].value ) ) );
+	}
+	GFX_SET( "r_ssr", g[ GFX_SSR ].on ? "1" : "0" );
+	if ( g[ GFX_SSR ].on ) {
+		static const char *steps[4] = { "16", "24", "32", "48" };
+		static const char *dist[4] = { "512", "768", "1024", "1536" };
+		const int l = GfxLevel( g[ GFX_SSR ] ) - 1;
+		GFX_SET( "r_ssrSteps", steps[l] );
+		GFX_SET( "r_ssrMaxDistance", dist[l] );
+	}
+	GFX_SET( "r_dof", g[ GFX_DOF ].on ? "1" : "0" );
+	if ( g[ GFX_DOF ].on ) {
+		GFX_SET( "r_dofMaxBlur", va( "%.1f", GfxLerp( 2.0f, 12.0f, g[ GFX_DOF ].value ) ) );
+	}
+	GFX_SET( "r_motionBlur", g[ GFX_MOTIONBLUR ].on ? "1" : "0" );
+	if ( g[ GFX_MOTIONBLUR ].on ) {
+		const float t = g[ GFX_MOTIONBLUR ].value;
+		GFX_SET( "r_motionBlurScale", va( "%.2f", GfxLerp( 0.15f, 1.0f, t ) ) );
+		// longer blur needs more samples to not look banded
+		GFX_SET( "r_motionBlurSamples", va( "%d", 8 + (int)( 16.0f * t ) ) );
+	}
+	GFX_SET( "r_alphaToCoverage", g[ GFX_A2C ].on ? "1" : "0" );
+	GFX_SET( "r_postSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", GfxLerp( 0.1f, 1.0f, g[ GFX_SHARPEN ].value ) ) : "0" );
+	if ( g[ GFX_CINEMATIC ].on ) {
+		const float t = g[ GFX_CINEMATIC ].value;
+		GFX_SET( "r_postVignette", va( "%.2f", GfxLerp( 0.1f, 0.6f, t ) ) );
+		GFX_SET( "r_postFilmGrain", va( "%.3f", GfxLerp( 0.01f, 0.08f, t ) ) );
+		GFX_SET( "r_postChromaticAberration", va( "%.2f", GfxLerp( 0.0f, 0.5f, t ) ) );
+	} else {
+		GFX_SET( "r_postVignette", "0" );
+		GFX_SET( "r_postFilmGrain", "0" );
+		GFX_SET( "r_postChromaticAberration", "0" );
+	}
+	// the post-processing chain only runs (and allocates its targets) when an effect needs it;
+	// alpha to coverage also needs it because it works on the post-processing (MSAA) target
+	bool post = false;
+	for ( int i = GFX_HDR; i <= GFX_CINEMATIC; i++ ) {
+		post |= g[i].on;
+	}
+	GFX_SET( "r_postProcess", post ? "1" : "0" );
+
+	// --- simulation ---
+	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
+	GFX_SET( "g_cloth", g[ GFX_CLOTH ].on ? "1" : "0" );
+	GFX_SET( "g_proceduralAnim", g[ GFX_PROCANIM ].on ? "1" : "0" );
+
+	// --- performance ---
+	GFX_SET( "com_jobs", g[ GFX_JOBS ].on ? "1" : "0" );
+	if ( g[ GFX_JOBS ].on ) {
+		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
+	}
+	#undef GFX_SET
+}
+
+static int GfxMaxThreads() {
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	int cores = SDL_GetNumLogicalCPUCores();
+#else
+	int cores = SDL_GetCPUCount();
+#endif
+	return cores > 2 ? cores - 1 : 1;
+}
+
+static void DrawGraphicsTab( launcherState_t &st ) {
+	ImGui::Checkbox( "Let the launcher set the graphics options", &st.gfxApply );
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "When ticked, the options below are applied every time you start the game from here\n"
+			"(on top of the saved config). When unticked, the game keeps its own settings." );
+	}
+	if ( !st.gfxApply ) {
+		ImGui::TextWrapped( "The game uses the settings from its config, like the original game. "
+			"Tick the box above to turn effects on and off here." );
+		return;
+	}
+
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted( "Preset:" );
+	for ( int p = 0; p < GFX_PRESET_COUNT; p++ ) {
+		ImGui::SameLine();
+		if ( ImGui::Button( gfxPresetNames[p] ) ) {
+			GfxApplyPreset( st, (gfxPreset_t)p );
+			st.status = va( "Applied the %s preset", gfxPresetNames[p] );
+		}
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled( "(?)" );
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Original turns everything off, like the original game.\n"
+			"Depth of field, motion blur and the cinematic look are a matter of taste and stay off in all presets." );
+	}
+
+	const float labelWidth = ImGui::CalcTextSize( "Screen space reflections" ).x + ImGui::GetFrameHeight() * 2.0f;
+	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		const gfxEffectDef_t &def = gfxDefs[i];
+		launcherGfx_t &g = st.gfx[i];
+		if ( def.section ) {
+			ImGui::SeparatorText( def.section );
+		}
+		// indirect light can't work without shadow maps: hide it rather than show a dead switch
+		if ( i == GFX_INDIRECT && !st.gfx[ GFX_SHADOWMAPS ].on ) {
+			continue;
+		}
+		ImGui::PushID( i );
+		ImGui::Checkbox( def.label, &g.on );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "%s", def.help );
+		}
+		if ( g.on && def.slider != GFX_SLIDER_NONE ) {
+			ImGui::SameLine( labelWidth );
+			ImGui::SetNextItemWidth( ImGui::GetContentRegionAvail().x * 0.6f );
+			if ( def.slider == GFX_SLIDER_QUALITY ) {
+				int level = GfxLevel( g );
+				if ( ImGui::SliderInt( def.sliderLabel, &level, 1, 4, gfxQualityNames[ level - 1 ], ImGuiSliderFlags_NoInput ) ) {
+					g.value = level;
+				}
+			} else if ( def.slider == GFX_SLIDER_STRENGTH ) {
+				float percent = g.value * 100.0f;
+				if ( ImGui::SliderFloat( def.sliderLabel, &percent, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp ) ) {
+					g.value = percent / 100.0f;
+				}
+			} else if ( def.slider == GFX_SLIDER_THREADS ) {
+				int threads = (int)( g.value + 0.5f );
+				const int maxThreads = GfxMaxThreads();
+				if ( threads > maxThreads ) {
+					threads = maxThreads;
+				}
+				if ( ImGui::SliderInt( def.sliderLabel, &threads, 0, maxThreads, threads == 0 ? "Automatic" : "%d", ImGuiSliderFlags_AlwaysClamp ) ) {
+					g.value = threads;
+				}
+			}
+		}
+		ImGui::PopID();
+	}
+}
+// End of Code Modification - Launcher Graphics
+
 static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	launcherResult_t result = LAUNCHER_RUNNING;
 	ImGuiIO &io = ImGui::GetIO();
@@ -736,6 +1141,22 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 
 	const float footerHeight = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f;
 	ImGui::BeginChild( "content", ImVec2( 0, -footerHeight ) );
+
+	// Code Modification - Launcher Graphics: Game/mod selection and graphics options on separate tabs.
+	bool showGameTab = false;
+	if ( ImGui::BeginTabBar( "launcherTabs" ) ) {
+		if ( ImGui::BeginTabItem( "Game and mods" ) ) {
+			showGameTab = true;
+			ImGui::EndTabItem();
+		}
+		if ( ImGui::BeginTabItem( "Graphics" ) ) {
+			DrawGraphicsTab( st );
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+	if ( showGameTab ) {
+	// End of Code Modification - Launcher Graphics
 
 	// --- games ---
 	ImGui::SeparatorText( "Game" );
@@ -893,6 +1314,9 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 			st.status = "Rescanned all folders";
 		}
 	}
+	// Code Modification - Launcher Graphics
+	} // showGameTab
+	// End of Code Modification - Launcher Graphics
 	ImGui::EndChild();
 
 	// --- footer ---
@@ -1126,6 +1550,7 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	st->selectedGame = -1;
 	st->newPath[0] = '\0';
 	st->basePathFromCommandLine = cvarSystem->GetCVarString( "fs_basepath" )[0] != '\0';
+	GfxSetDefaults( *st ); // Code Modification - Launcher Graphics
 	LoadSettings( *st );
 	if ( !st->showAtStartup && mode != 2 ) {
 		delete st;
@@ -1141,6 +1566,11 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	if ( play && st->selectedGame >= 0 ) {
 		ApplySelection( *st );
 	}
+	// Code Modification - Launcher Graphics: Queue the graphics cvars, they are set once the configs ran.
+	if ( play && st->gfxApply ) {
+		GfxBuildCvars( *st, launcherGfxNames, launcherGfxValues );
+	}
+	// End of Code Modification - Launcher Graphics
 	SaveSettings( *st );
 	delete st;
 	return play;
