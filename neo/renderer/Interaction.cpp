@@ -1172,6 +1172,23 @@ void idInteraction::AddActiveInteraction( void ) {
 			}
 		}
 
+		// Code Modification - Shadow Maps: collect the original surfaces as shadow map casters.
+		// Uses the same "does this surface cast a shadow" test as CreateInteraction(), but not
+		// sint->shadowTris, because static world geometry of lights with an optimized (prelight)
+		// shadow volume has no per-interaction shadow volume.
+		if ( R_ShadowMap_CollectCasters() ) {
+			if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
+				&& sint->ambientTris->silEdges != NULL && sint->shader->Spectrum() == lightDef->lightShader->Spectrum() ) {
+				R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
+					sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
+			}
+			if ( R_ShadowMap_ReplacesStencilShadows() ) {
+				// shadow volumes are not drawn, don't upload them to the vertex cache
+				continue;
+			}
+		}
+		// End of Code Modification - Shadow Maps
+
 		srfTriangles_t *shadowTris = sint->shadowTris;
 
 		// the shadows will always have to be added, unless we can tell they
