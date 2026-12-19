@@ -39,6 +39,9 @@ idRenderWorldLocal::FreeWorld
 ================
 */
 void idRenderWorldLocal::FreeWorld() {
+	// Code Modification - Ray Tracing: the cached BVHs reference this world's models.
+	R_RayTrace_FreeWorld( this );
+	// End of Code Modification - Ray Tracing
 	int i;
 
 	// this will free all the lightDefs and entityDefs

@@ -1374,6 +1374,21 @@ void	R_Clustered_InitGL( void );
 void	R_Clustered_ShutdownGL( void );
 void	RB_Clustered_DrawInteractions( void );
 // End of Code Modification - Clustered Forward
+
+// Code Modification - Ray Tracing: GLSL ray traced shadows, probe GI and reflections (tr_raytrace.cpp)
+class idRenderWorldLocal;
+extern idCVar r_rayTracing;
+void	R_RayTrace_InitGL( void );
+void	R_RayTrace_ShutdownGL( void );
+void	R_RayTrace_FreeWorld( const idRenderWorldLocal *world );	// map unloaded: drop the cached BVHs
+void	R_RayTrace_GatherScene( viewDef_t *viewDef );				// front end, R_RenderView
+bool	R_RayTrace_ReplacesStencilShadows( void );					// front end: don't create shadow volumes
+bool	R_RayTrace_ShadowsLight( const viewLight_t *vLight );		// the light's shadow term comes from rays
+bool	R_RayTrace_SkipAmbientLight( const viewLight_t *vLight );	// r_rtgiAmbientLights 0: GI replaces it
+void	RB_RayTrace_BeginView( void );								// back end: upload scene, update probes
+shadowMapLightResult_t RB_RayTrace_PrepareLight( const viewLight_t *vLight );	// shadow term into dst alpha
+void	RB_RayTrace_DrawIndirect( void );							// back end: GI + reflections pass
+// End of Code Modification - Ray Tracing
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 
