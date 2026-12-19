@@ -53,12 +53,18 @@ void main() {
 	float f[DRAWVERT_FLOATS];
 	uint nonZero = ( weight[0] != 0u ? 1u : 0u ) + ( weight[1] != 0u ? 1u : 0u ) + ( weight[2] != 0u ? 1u : 0u );
 	vec4 color;
+	// Code Modification - Displacement Tessellation Fixes: the corners' shortest edges, interpolated like the
+	// other attributes (on an edge from its two corners only, so shared edge vertexes agree)
+	uint topoBase = job.src.w + tri * TOPOLOGY_WORDS;
+	float shortest;
+	// End of Code Modification - Displacement Tessellation Fixes
 	if ( nonZero == 1u ) {
 		uint c = weight[0] != 0u ? 0u : ( weight[1] != 0u ? 1u : 2u );
 		for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
 			f[k] = ReadStatic( corner[c], k );
 		}
 		color = unpackUnorm4x8( floatBitsToUint( f[14] ) );
+		shortest = uintBitsToFloat( topology[topoBase + 1u + c] );	// Code Modification - Displacement Tessellation Fixes
 	} else if ( nonZero == 2u ) {
 		uint a = weight[0] == 0u ? 1u : 0u;
 		uint b = weight[2] == 0u ? 1u : 2u;
@@ -72,6 +78,10 @@ void main() {
 		}
 		vec4 ca = unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[a], 14u ) ) );
 		color = ca + ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[b], 14u ) ) ) - ca ) * s;
+		// Code Modification - Displacement Tessellation Fixes
+		float la = uintBitsToFloat( topology[topoBase + 1u + a] );
+		shortest = la + ( uintBitsToFloat( topology[topoBase + 1u + b] ) - la ) * s;
+		// End of Code Modification - Displacement Tessellation Fixes
 	} else {
 		for ( uint k = 0u; k < 14u; k++ ) {
 			f[k] = ( ReadStatic( corner[0], k ) * float( weight[0] ) + ReadStatic( corner[1], k ) * float( weight[1] )
@@ -80,11 +90,15 @@ void main() {
 		color = ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[0], 14u ) ) ) * float( weight[0] )
 			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[1], 14u ) ) ) * float( weight[1] )
 			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[2], 14u ) ) ) * float( weight[2] ) ) * invLevel;
+		// Code Modification - Displacement Tessellation Fixes
+		shortest = ( uintBitsToFloat( topology[topoBase + 1u] ) * float( weight[0] ) + uintBitsToFloat( topology[topoBase + 2u] ) * float( weight[1] )
+			+ uintBitsToFloat( topology[topoBase + 3u] ) * float( weight[2] ) ) * invLevel;
+		// End of Code Modification - Displacement Tessellation Fixes
 	}
 
 	// fade: 0 on pinned edges and at pinned corners, 1 a fade width away. The terms only use the integer
 	// weights, so both copies of a shared edge vertex get the same value (see tess_common.glsl).
-	uint topo = topology[job.src.w + tri];
+	uint topo = topology[topoBase];	// Code Modification - Displacement Tessellation Fixes: 4 words per triangle
 	float fade = max( job.parms.z, 1e-4 );
 	float w = 1.0;
 	for ( uint c = 0u; c < 3u; c++ ) {
@@ -109,6 +123,14 @@ void main() {
 		uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
 		float height = textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, job.parms.w ).r;
 		float offset = ( height - job.parms.y ) * job.parms.x * w;
+		// Code Modification - Displacement Tessellation Fixes: thin models (cables, pipes) keep their shape: at most
+		// a share of the shortest edge at this point
+		float relative = uintBitsToFloat( job.info.z );
+		if ( relative > 0.0 ) {
+			float limit = relative * shortest;
+			offset = clamp( offset, -limit, limit );
+		}
+		// End of Code Modification - Displacement Tessellation Fixes
 		f[0] += normal.x * offset;
 		f[1] += normal.y * offset;
 		f[2] += normal.z * offset;

@@ -67,7 +67,7 @@ idImage *idMaterial::GetPBRImage( void ) const {
 // Generated height maps (tools/remaster/d3remaster.py) come with an explicit displacementMap instead.
 idCVar r_vkTessAuto( "r_vkTessAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"displace materials without a displacementMap by the height map of their heightmap() bump map" );
-idCVar r_vkTessAutoScale( "r_vkTessAutoScale", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkTessAutoScale( "r_vkTessAutoScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"world units of displacement per unit of heightmap() strength for automatic height maps" );
 
 // the first image argument of heightmap( ... ) in an image program, and its strength

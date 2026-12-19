@@ -49,6 +49,10 @@ If you have questions concerning this license or the applicable additional terms
 // sides have different vertexes). Those are not displaced; see tess_common.glsl for why the rest is crack
 // free.
 //
+// Fixes after the first test in game: by default the displacement only goes into the surface (the highest
+// point of the height map stays where the surface was, r_vkTessOutward), polygonOffset overlays are never
+// displaced, and a vertex moves at most r_vkTessMaxRelative of its shortest edge (thin models keep their shape).
+//
 // Cost: GPU one invocation per output vertex (a height map fetch, 60 bytes written) and per output triangle
 // (12 bytes), plus the per frame BLAS build of the displaced copies (like other dynamic geometry); memory up
 // to about 85 bytes per output triangle in the dynamic pool (r_vkTessMaxTriangles 1M: about 85 MB per view).
@@ -87,8 +91,15 @@ idCVar r_vkTessScale( "r_vkTessScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_AR
 	"scale of every material's displacement depth" );
 idCVar r_vkTessEdgeFade( "r_vkTessEdgeFade", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of a triangle over which the displacement fades in next to edges that can't move (borders, seams)", 0.0f, 1.0f );
-idCVar r_vkTessTopologyMB( "r_vkTessTopologyMB", "16", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"size of the pool of edge flags of tessellated geometry in MB (4 bytes per base triangle, needs vid_restart)", 1, 1024 );
+idCVar r_vkTessTopologyMB( "r_vkTessTopologyMB", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"size of the pool of edge flags and limits of tessellated geometry in MB (16 bytes per base triangle, needs vid_restart)", 1, 1024 );
+// Code Modification - Displacement Tessellation Fixes: found in game (Mars City). Pushing walls outwards covered
+// the grilles and trims modelled flat on them, and thin models (hanging cables) swelled to twice their width.
+idCVar r_vkTessOutward( "r_vkTessOutward", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = displace by ( height - bias ) as the material says, out of the surface too; 0 = the highest point stays on the original surface and everything else goes into it, so details modelled on top of a wall stay visible" );
+idCVar r_vkTessMaxRelative( "r_vkTessMaxRelative", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"most displacement at a vertex as a share of its shortest edge, so thin models (cables, pipes, trims) keep their shape", 0.0f, 16.0f );
+// End of Code Modification - Displacement Tessellation Fixes
 
 typedef struct {
 	uint32_t	total;
@@ -99,7 +110,7 @@ typedef struct {
 
 // what the topology pass found out about a static geometry slot
 typedef struct {
-	vkRange_t	range;			// in the topology pool (one word per base triangle)
+	vkRange_t	range;			// in the topology pool (four words per base triangle, see VK_Tess_Topology)
 	float		avgEdge;		// average object space edge length
 	float		avgEdgeST;		// average texture space edge length (st units)
 	uint32_t	numTris;
@@ -243,12 +254,24 @@ bool VK_Tess_Wanted( const drawSurf_t *surf ) {
 	if ( surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
 		return false;
 	}
+	// Code Modification - Displacement Tessellation Fixes: overlay meshes (grilles, trims, signs) sit on another
+	// surface and must stay flat on it
+	if ( material->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
+		return false;
+	}
+	// End of Code Modification - Displacement Tessellation Fixes
 	return material->HasDisplacement();
 }
 
+// Code Modification - Displacement Tessellation Fixes: the height that stays on the surface (1 = only inwards)
+static float VK_Tess_Bias( const idMaterial *material ) {
+	return r_vkTessOutward.GetBool() ? material->GetDisplacementBias() : 1.0f;
+}
+// End of Code Modification - Displacement Tessellation Fixes
+
 float VK_Tess_MaxOffset( const idMaterial *material ) {
 	float scale = material->GetDisplacementScale() * Max( 0.0f, r_vkTessScale.GetFloat() );
-	float bias = material->GetDisplacementBias();
+	float bias = VK_Tess_Bias( material );	// Code Modification - Displacement Tessellation Fixes
 	return scale * Max( bias, 1.0f - bias );
 }
 
@@ -288,7 +311,7 @@ static const vkTessTopology_t *VK_Tess_Topology( int slot, const idDrawVert *ver
 	uint32_t numTris = (uint32_t)( numIndexes / 3 );
 	vkTessTopology_t topo;
 	memset( &topo, 0, sizeof( topo ) );
-	if ( numTris == 0 || !vkt.topologyAlloc.Alloc( numTris, topo.range ) ) {
+	if ( numTris == 0 || !vkt.topologyAlloc.Alloc( numTris * VK_TESS_TOPOLOGY_WORDS, topo.range ) ) {
 		if ( numTris && !vkt.topologyFullWarned ) {
 			common->Warning( "Vulkan: tessellation topology pool is full, raise r_vkTessTopologyMB" );
 			vkt.topologyFullWarned = true;
@@ -309,15 +332,27 @@ static const vkTessTopology_t *VK_Tess_Topology( int slot, const idDrawVert *ver
 		}
 	}
 	std::vector<uint8_t> pinnedVertex( numVerts, 0 );
-	std::vector<uint32_t> words( numTris, 0 );
+	std::vector<uint32_t> words( numTris * VK_TESS_TOPOLOGY_WORDS, 0 );
+	// Code Modification - Displacement Tessellation Fixes: the shortest edge at each vertex (index topology), the
+	// scale of the displacement limit there. A per vertex value interpolated along an edge from its two corners
+	// only, so both copies of a shared edge vertex get the same limit and no crack opens.
+	std::vector<float> shortestEdge( numVerts, idMath::INFINITY );
+	// End of Code Modification - Displacement Tessellation Fixes
 	double edgeSum = 0.0, stSum = 0.0;
 	for ( uint32_t t = 0; t < numTris; t++ ) {
 		for ( int e = 0; e < 3; e++ ) {
 			uint32_t a = (uint32_t)indexes[t * 3 + e];
 			uint32_t b = (uint32_t)indexes[t * 3 + ( e + 1 ) % 3];
 			uint64_t key = a < b ? ( (uint64_t)a << 32 | b ) : ( (uint64_t)b << 32 | a );
+			if ( a < (uint32_t)numVerts && b < (uint32_t)numVerts ) {
+				// Code Modification - Displacement Tessellation Fixes
+				float len = ( verts[a].xyz - verts[b].xyz ).Length();
+				shortestEdge[a] = Min( shortestEdge[a], len );
+				shortestEdge[b] = Min( shortestEdge[b], len );
+				// End of Code Modification - Displacement Tessellation Fixes
+			}
 			if ( edgeCount[key] != 2 ) {
-				words[t] |= 1u << e;
+				words[t * VK_TESS_TOPOLOGY_WORDS] |= 1u << e;
 				if ( a < (uint32_t)numVerts ) {
 					pinnedVertex[a] = 1;
 				}
@@ -335,8 +370,12 @@ static const vkTessTopology_t *VK_Tess_Topology( int slot, const idDrawVert *ver
 		for ( int c = 0; c < 3; c++ ) {
 			uint32_t v = (uint32_t)indexes[t * 3 + c];
 			if ( v >= (uint32_t)numVerts || pinnedVertex[v] ) {
-				words[t] |= 8u << c;
+				words[t * VK_TESS_TOPOLOGY_WORDS] |= 8u << c;
 			}
+			// Code Modification - Displacement Tessellation Fixes: corner c's shortest edge (world units, model scale 1)
+			float shortest = v < (uint32_t)numVerts && shortestEdge[v] < idMath::INFINITY ? shortestEdge[v] : 0.0f;
+			memcpy( &words[t * VK_TESS_TOPOLOGY_WORDS + 1 + c], &shortest, sizeof( float ) );
+			// End of Code Modification - Displacement Tessellation Fixes
 		}
 	}
 	topo.avgEdge = (float)( edgeSum / ( numTris * 3.0 ) );
@@ -430,7 +469,7 @@ int VK_Tess_Plan( const drawSurf_t *surf, int slot, const idBounds &localBounds,
 	float scale = surf->material->GetDisplacementScale() * Max( 0.0f, r_vkTessScale.GetFloat() );
 	// fade out over the last quarter of r_vkTessDistance
 	scale *= idMath::ClampFloat( 0.0f, 1.0f, ( maxDist - dist ) / ( maxDist * 0.25f ) );
-	float bias = surf->material->GetDisplacementBias();
+	float bias = VK_Tess_Bias( surf->material );	// Code Modification - Displacement Tessellation Fixes
 
 	memset( job.src, 0, sizeof( job.src ) );
 	memset( job.dst, 0, sizeof( job.dst ) );
@@ -439,6 +478,10 @@ int VK_Tess_Plan( const drawSurf_t *surf, int slot, const idBounds &localBounds,
 	job.src[3] = topo->range.first;
 	job.dst[2] = (uint32_t)level;
 	job.info[0] = heightTexture;
+	// Code Modification - Displacement Tessellation Fixes: limit as a share of the shortest edge, 0 = no limit
+	float relative = r_vkTessMaxRelative.GetFloat();
+	memcpy( &job.info[2], &relative, sizeof( float ) );
+	// End of Code Modification - Displacement Tessellation Fixes
 	job.parms[0] = scale;
 	job.parms[1] = bias;
 	job.parms[2] = r_vkTessEdgeFade.GetFloat();
