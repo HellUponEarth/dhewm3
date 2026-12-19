@@ -1139,6 +1139,11 @@ void R_RenderView( viewDef_t *parms ) {
 	// lists
 	R_AddModelSurfaces();
 
+	// Code Modification - Ray Tracing: build the ray traced scene once per frame, from the first map view.
+	// After R_AddModelSurfaces() so the dynamic models of visible entities are already generated.
+	R_RayTrace_GatherScene( tr.viewDef );
+	// End of Code Modification - Ray Tracing
+
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_RemoveUnecessaryViewLights();
 

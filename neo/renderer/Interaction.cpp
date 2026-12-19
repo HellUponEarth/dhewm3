@@ -1189,6 +1189,12 @@ void idInteraction::AddActiveInteraction( void ) {
 		}
 		// End of Code Modification - Shadow Maps
 
+		// Code Modification - Ray Tracing: ray traced shadows replace the shadow volumes, don't upload them.
+		if ( R_RayTrace_ReplacesStencilShadows() ) {
+			continue;
+		}
+		// End of Code Modification - Ray Tracing
+
 		srfTriangles_t *shadowTris = sint->shadowTris;
 
 		// the shadows will always have to be added, unless we can tell they

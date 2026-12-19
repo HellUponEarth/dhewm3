@@ -1029,7 +1029,9 @@ void R_AddLightSurfaces( void ) {
 		}
 
 		// add the prelight shadows for the static world geometry
-		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() ) {
+		// Code Modification - Ray Tracing: not needed when ray traced shadows replace the shadow volumes.
+		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() && !R_RayTrace_ReplacesStencilShadows() ) {
+		// End of Code Modification - Ray Tracing
 
 			if ( !light->parms.prelightModel->NumSurfaces() ) {
 				common->Error( "no surfs in prelight model '%s'", light->parms.prelightModel->Name() );

@@ -1091,6 +1091,11 @@ extern idCVar r_shadowMapBias;
 // *shadow is set to the light's atlas shadows when the clustered shader can sample them instead.
 static bool CF_LightNeedsOwnPass( const viewLight_t *vLight, const shadowAtlasLight_t **shadow ) {
 	*shadow = NULL;
+	// Code Modification - Ray Tracing: ray traced shadows live in destination alpha, so the light keeps its own pass.
+	if ( R_RayTrace_ShadowsLight( vLight ) ) {
+		return true;
+	}
+	// End of Code Modification - Ray Tracing
 	if ( R_ShadowMap_ReplacesStencilShadows() ) {
 		if ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters ) {
 			// Code Modification - Clustered Forward Shadows: lights in the shadow map atlas are sampled by

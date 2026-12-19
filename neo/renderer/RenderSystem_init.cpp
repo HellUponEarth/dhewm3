@@ -873,6 +873,9 @@ void R_InitOpenGL( void ) {
 	// End of Code Modification - Shadow Maps
 	// Code Modification - Clustered Forward: reset its state for the new context (objects are created on first use).
 	R_Clustered_InitGL();
+	// Code Modification - Ray Tracing
+	R_RayTrace_InitGL();
+	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
 	// Code Modification - Mesh Decals: reset its state for the new context (objects are created on first use).
 	R_MeshDecals_InitGL();
@@ -2203,6 +2206,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// End of Code Modification - Virtual Texturing
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
+	// Code Modification - Ray Tracing
+	R_RayTrace_ShutdownGL();
+	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
 	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
 	R_MeshDecals_ShutdownGL();
@@ -2579,6 +2585,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// End of Code Modification - Virtual Texturing
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
+	// Code Modification - Ray Tracing
+	R_RayTrace_ShutdownGL();
+	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
 	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
 	R_MeshDecals_ShutdownGL();

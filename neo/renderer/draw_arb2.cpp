@@ -309,6 +309,10 @@ void RB_ARB2_DrawInteractions( void ) {
 	GL_SelectTexture( 0 );
 	qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
 
+	// Code Modification - Ray Tracing: upload the ray traced scene and update the GI probes (once per frame).
+	RB_RayTrace_BeginView();
+	// End of Code Modification - Ray Tracing
+
 	// Code Modification - Shadow Map Atlas: render the shadow maps of all lights of this view into the atlas first.
 	RB_ShadowAtlas_RenderView();
 	// End of Code Modification - Shadow Map Atlas
@@ -332,6 +336,12 @@ void RB_ARB2_DrawInteractions( void ) {
 			continue;
 		}
 
+		// Code Modification - Ray Tracing: with r_rtgiAmbientLights 0 the probe GI replaces the map's ambient lights.
+		if ( R_RayTrace_SkipAmbientLight( vLight ) ) {
+			continue;
+		}
+		// End of Code Modification - Ray Tracing
+
 		if ( !vLight->localInteractions && !vLight->globalInteractions
 			&& !vLight->translucentInteractions ) {
 			continue;
@@ -353,7 +363,13 @@ void RB_ARB2_DrawInteractions( void ) {
 		// End of Code Modification - Clustered Forward
 
 		// Code Modification - Shadow Maps: shadow mapped lights skip the stencil shadow volumes completely.
-		shadowMapLightResult_t smResult = RB_ShadowMap_PrepareLight( vLight );
+		// Code Modification - Ray Tracing: ray traced shadows (r_rtShadows) fill the same destination alpha
+		// shadow term as the shadow maps and take precedence over them.
+		shadowMapLightResult_t smResult = RB_RayTrace_PrepareLight( vLight );
+		if ( smResult == SM_LIGHT_NOT_USED ) {
+			smResult = RB_ShadowMap_PrepareLight( vLight );
+		}
+		// End of Code Modification - Ray Tracing
 		// Code Modification - Normal Map Shadows: multiply bump self shadowing into the destination alpha shadow term.
 		// Works with both shadow maps and stencil shadows, since it doesn't touch the stencil buffer.
 		bool useShadowMask = RB_NormalMapShadows_DrawLight( vLight, smResult == SM_LIGHT_MASKED );
@@ -433,6 +449,10 @@ void RB_ARB2_DrawInteractions( void ) {
 
 	// disable stencil shadow test
 	qglStencilFunc( GL_ALWAYS, 128, 255 );
+
+	// Code Modification - Ray Tracing: probe GI and ray traced reflections, added after all lights.
+	RB_RayTrace_DrawIndirect();
+	// End of Code Modification - Ray Tracing
 
 	GL_SelectTexture( 0 );
 	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
