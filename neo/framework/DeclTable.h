@@ -50,6 +50,13 @@ public:
 
 	float					TableLookup( float index ) const;
 
+	// Code Modification - GPU Deforms: read access for the compute version of the turbulent deform
+	// (tr_gpudeform.cpp), which runs TableLookup() on the GPU.
+	const idList<float> &	GetValues( void ) const { return values; }
+	bool					IsClamped( void ) const { return clamp; }
+	bool					IsSnapped( void ) const { return snap; }
+	// End of Code Modification - GPU Deforms
+
 private:
 	bool					clamp;
 	bool					snap;

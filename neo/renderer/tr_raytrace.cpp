@@ -87,6 +87,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/tr_postprocess.h"
+// Code Modification - RT GPU Refit: shared compute entry points for the BVH refit pass.
+#include "renderer/tr_gpucompute.h"
+// End of Code Modification - RT GPU Refit
 
 // GL 4.3 enums, in case the GL headers are older
 #ifndef GL_COMPUTE_SHADER
@@ -188,6 +191,10 @@ idCVar r_rtReflectionLights( "r_rtReflectionLights", "1", CVAR_RENDERER | CVAR_A
 idCVar r_rtSceneRadius( "r_rtSceneRadius", "4096", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Ray tracing: entities and lights within this distance of the view are put into the scene (the map itself always is)" );
 idCVar r_rtMaxLights( "r_rtMaxLights", "64", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Ray tracing: nearest lights used to shade ray hits", 0, 512 );
 idCVar r_rtRefitFrames( "r_rtRefitFrames", "30", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Ray tracing: dynamic models refit their BVH and rebuild it every N frames (1 = rebuild every frame)", 1, 1000 );
+// Code Modification - RT GPU Refit: refit the BVHs of animated models in compute passes, reading the
+// vertexes the renderer already put into the vertex cache (also GPU skinned ones).
+idCVar r_rtGpuRefit( "r_rtGpuRefit", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Ray tracing: refit the BVHs of animated models in a compute pass instead of on the CPU (full rebuilds stay on the CPU); 0 = original CPU refit" );
+// End of Code Modification - RT GPU Refit
 idCVar r_rtDebug( "r_rtDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "Ray tracing debug: 1 = print scene statistics every second, 2 = GI with white albedo", 0, 2 );
 
 /*
@@ -1117,7 +1124,26 @@ typedef struct {
 	idBounds					bounds;
 	int							gpuNodeOffset;	// in the dynamic pools of the current frame
 	int							gpuTriOffset;
+	// Code Modification - RT GPU Refit: data of the compute refit, built with every full rebuild
+	idList<int>					refitJobs;		// 4 per triangle: BVH order index, 3 vertex indexes; grouped by surface
+	idList<int>					refitSurfs;		// 3 per surface run of refitJobs: surface, first job, job count
+	idList<int>					nodeLevels;		// node indexes sorted by depth, deepest first
+	idList<int>					levelCounts;	// nodes per depth (index = depth)
+	int							gpuRefitFrame;	// tr.frameCount of the last compute refit
+	bool						cpuStale;		// nodes / tris on the CPU are older than the GPU copy
+	// End of Code Modification - RT GPU Refit
 } rtDynamicEntry_t;
+
+// Code Modification - RT GPU Refit: one dispatch of the triangle update pass (a surface run of one entity)
+typedef struct {
+	GLuint		vbo;			// ambient vertex cache of the surface
+	intptr_t	offset;
+	int			numVerts;
+	int			firstJob;		// in rtScene_t::gpuRefitJobs (units of 4 ints)
+	int			numJobs;
+	int			triBase;		// first triangle of the entity in the triangle pool
+} rtRefitDispatch_t;
+// End of Code Modification - RT GPU Refit
 
 typedef struct {
 	rtInstanceGPU_t	gpu;
@@ -1161,6 +1187,16 @@ static struct rtScene_t {
 	// build statistics
 	int						statBuiltTris;
 	int						statRefitTris;
+
+	// Code Modification - RT GPU Refit: work of the compute refit for this frame, built by the front end
+	idList<int>				gpuRefitJobs;			// refitJobs of all refitted entities
+	idList<rtRefitDispatch_t> gpuRefitDispatches;
+	idList<int>				gpuRefitNodes;			// 4 per node: pool node index, node base, triangle base, 0
+	idList<int>				gpuRefitLevels;			// 2 per depth, deepest first: first entry, count
+	int						gpuRefitFrame;			// tr.frameCount the lists belong to
+	bool					gpuRefitFailed;			// the compute programs did not build, use the CPU refit
+	int						statGpuRefitTris;
+	// End of Code Modification - RT GPU Refit
 } rts;
 
 /*
@@ -1584,6 +1620,10 @@ static rtDynamicEntry_t *RT_DynamicEntry( const idRenderEntityLocal *def, const 
 	e->bounds.Clear();
 	e->gpuNodeOffset = 0;
 	e->gpuTriOffset = 0;
+	// Code Modification - RT GPU Refit
+	e->gpuRefitFrame = -1;
+	e->cpuStale = false;
+	// End of Code Modification - RT GPU Refit
 	rts.dynamicEntries.Append( e );
 	return e;
 }
@@ -1599,6 +1639,215 @@ static int RT_ModelIndexCount( const idRenderModel *model ) {
 	return n;
 }
 
+// Code Modification - RT GPU Refit
+/*
+==================
+RT_BuildRefitData
+
+After a full rebuild: the vertex indexes of every BVH ordered triangle, grouped by surface so the
+compute pass can read each surface from its own vertex cache block, and the nodes sorted by depth
+so one dispatch per depth refits the tree bottom up.
+==================
+*/
+static void RT_BuildRefitData( rtDynamicEntry_t *e, const idRenderModel *model ) {
+	e->refitJobs.SetNum( 0, false );
+	e->refitSurfs.SetNum( 0, false );
+	e->nodeLevels.SetNum( 0, false );
+	e->levelCounts.SetNum( 0, false );
+	if ( !e->tris.Num() || !e->nodes.Num() ) {
+		return;
+	}
+
+	// triangles, counting sort by surface
+	const int numSurfs = model->NumSurfaces();
+	idList<int> perSurf;
+	perSurf.SetNum( numSurfs + 1 );
+	memset( perSurf.Ptr(), 0, perSurf.Num() * sizeof( int ) );
+	for ( int i = 0; i < e->triSource.Num(); i++ ) {
+		perSurf[( e->triSource[i] >> 20 ) + 1]++;
+	}
+	for ( int s = 0; s < numSurfs; s++ ) {
+		if ( perSurf[s + 1] ) {
+			e->refitSurfs.Append( s );
+			e->refitSurfs.Append( perSurf[s] );
+			e->refitSurfs.Append( perSurf[s + 1] );
+		}
+		perSurf[s + 1] += perSurf[s];
+	}
+	e->refitJobs.SetNum( e->triSource.Num() * 4 );
+	for ( int i = 0; i < e->triSource.Num(); i++ ) {
+		const int src = e->triSource[i];
+		const glIndex_t *idx = model->Surface( src >> 20 )->geometry->indexes + ( src & 0xfffff );
+		int *job = &e->refitJobs[perSurf[src >> 20]++ * 4];
+		job[0] = i;
+		job[1] = idx[0];
+		job[2] = idx[1];
+		job[3] = idx[2];
+	}
+
+	// nodes, children are always stored after their parent
+	idList<int> depth;
+	depth.SetNum( e->nodes.Num() );
+	depth[0] = 0;
+	int maxDepth = 0;
+	for ( int n = 0; n < e->nodes.Num(); n++ ) {
+		if ( e->nodes[n].count == 0 ) {
+			depth[e->nodes[n].leftFirst] = depth[n] + 1;
+			depth[e->nodes[n].leftFirst + 1] = depth[n] + 1;
+			maxDepth = Max( maxDepth, depth[n] + 1 );
+		}
+	}
+	e->levelCounts.SetNum( maxDepth + 1 );
+	memset( e->levelCounts.Ptr(), 0, e->levelCounts.Num() * sizeof( int ) );
+	for ( int n = 0; n < e->nodes.Num(); n++ ) {
+		e->levelCounts[depth[n]]++;
+	}
+	idList<int> start;
+	start.SetNum( maxDepth + 1 );
+	int sum = 0;
+	for ( int d = maxDepth; d >= 0; d-- ) {
+		start[d] = sum;
+		sum += e->levelCounts[d];
+	}
+	e->nodeLevels.SetNum( e->nodes.Num() );
+	for ( int n = 0; n < e->nodes.Num(); n++ ) {
+		e->nodeLevels[start[depth[n]]++] = n;
+	}
+}
+
+/*
+==================
+RT_CpuRefit
+
+The original refit (see RT_UpdateDynamic), also used to bring the CPU copy up to date after compute refits.
+==================
+*/
+static void RT_CpuRefit( rtDynamicEntry_t *e, const idRenderModel *model ) {
+	// positions of r_gpuSkinningFull surfaces may only exist on the GPU until asked for
+	for ( int s = 0; s < model->NumSurfaces(); s++ ) {
+		R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
+	}
+	for ( int i = 0; i < e->tris.Num(); i++ ) {
+		const int src = e->triSource[i];
+		const srfTriangles_t *tri = model->Surface( src >> 20 )->geometry;
+		const glIndex_t *idx = tri->indexes + ( src & 0xfffff );
+		for ( int v = 0; v < 3; v++ ) {
+			const idVec3 &xyz = tri->verts[idx[v]].xyz;
+			e->tris[i].v[v][0] = xyz.x;
+			e->tris[i].v[v][1] = xyz.y;
+			e->tris[i].v[v][2] = xyz.z;
+		}
+	}
+	RT_RefitBVH( e->nodes, e->tris );
+	rts.statRefitTris += e->tris.Num();
+	if ( e->nodes.Num() ) {
+		RT_NodeBounds( e->nodes[0], e->bounds );
+	}
+	e->cpuStale = false;
+}
+
+/*
+==================
+RT_TryGpuRefit
+
+A refit on the GPU needs this frame's vertexes in the vertex cache: the model was regenerated this
+frame and every surface with ray traced triangles has its ambient cache (entities that are only
+shadow casters this frame may not, they use the CPU refit). The top level BVH needs the bounds now,
+so they come from the surface bounds (computed with the vertexes) instead of the refitted root.
+==================
+*/
+static bool RT_TryGpuRefit( rtDynamicEntry_t *e, const idRenderEntityLocal *def, const idRenderModel *model ) {
+	if ( !r_rtGpuRefit.GetBool() || rts.gpuRefitFailed || !e->refitSurfs.Num() ) {
+		return false;
+	}
+	if ( def->dynamicModelFrameCount != tr.frameCount || !vertexCache.IsFast() || !R_GpuCompute_Available() ) {
+		return false;
+	}
+	idBounds bounds;
+	bounds.Clear();
+	for ( int r = 0; r < e->refitSurfs.Num(); r += 3 ) {
+		const srfTriangles_t *tri = model->Surface( e->refitSurfs[r] )->geometry;
+		if ( !tri || !tri->ambientCache || !tri->ambientCache->vbo || ( tri->ambientCache->offset & 3 ) != 0 ) {
+			return false;
+		}
+		if ( tri->bounds.IsCleared() ) {
+			return false;
+		}
+		bounds.AddBounds( tri->bounds );
+	}
+	bounds.ExpandSelf( 0.01f );	// the node padding of RT_NodeSetBounds
+	e->bounds = bounds;
+	e->gpuRefitFrame = tr.frameCount;
+	e->cpuStale = true;
+	rts.statGpuRefitTris += e->tris.Num();
+	return true;
+}
+// End of Code Modification - RT GPU Refit
+
+// Code Modification - RT GPU Refit
+/*
+==================
+RT_GatherGpuRefit
+
+Front end: collects the triangle update dispatches and the per depth node lists of all entities
+that were refitted on the GPU this frame. The vertex cache blocks are captured now; they stay valid
+until the back end of this frame has run.
+==================
+*/
+static void RT_GatherGpuRefit( const idList<rtDynamicEntry_t *> &used ) {
+	rts.gpuRefitJobs.SetNum( 0, false );
+	rts.gpuRefitDispatches.SetNum( 0, false );
+	rts.gpuRefitNodes.SetNum( 0, false );
+	rts.gpuRefitLevels.SetNum( 0, false );
+	rts.gpuRefitFrame = tr.frameCount;
+
+	int maxDepth = -1;
+	for ( int i = 0; i < used.Num(); i++ ) {
+		const rtDynamicEntry_t *e = used[i];
+		if ( e->gpuRefitFrame != tr.frameCount ) {
+			continue;
+		}
+		const int jobBase = rts.gpuRefitJobs.Num() / 4;
+		for ( int r = 0; r < e->refitSurfs.Num(); r += 3 ) {
+			const srfTriangles_t *tri = e->model->Surface( e->refitSurfs[r] )->geometry;
+			rtRefitDispatch_t d;
+			d.vbo = tri->ambientCache->vbo;
+			d.offset = tri->ambientCache->offset;
+			d.numVerts = tri->numVerts;
+			d.firstJob = jobBase + e->refitSurfs[r + 1];
+			d.numJobs = e->refitSurfs[r + 2];
+			d.triBase = e->gpuTriOffset;
+			rts.gpuRefitDispatches.Append( d );
+		}
+		rts.gpuRefitJobs.Append( e->refitJobs );
+		maxDepth = Max( maxDepth, e->levelCounts.Num() - 1 );
+	}
+
+	// one list per depth over all entities, deepest first: a node is refitted after its children
+	for ( int d = maxDepth; d >= 0; d-- ) {
+		const int first = rts.gpuRefitNodes.Num() / 4;
+		for ( int i = 0; i < used.Num(); i++ ) {
+			const rtDynamicEntry_t *e = used[i];
+			if ( e->gpuRefitFrame != tr.frameCount || d >= e->levelCounts.Num() ) {
+				continue;
+			}
+			int start = 0;
+			for ( int k = e->levelCounts.Num() - 1; k > d; k-- ) {
+				start += e->levelCounts[k];
+			}
+			for ( int k = 0; k < e->levelCounts[d]; k++ ) {
+				rts.gpuRefitNodes.Append( e->gpuNodeOffset + e->nodeLevels[start + k] );
+				rts.gpuRefitNodes.Append( e->gpuNodeOffset );
+				rts.gpuRefitNodes.Append( e->gpuTriOffset );
+				rts.gpuRefitNodes.Append( 0 );
+			}
+		}
+		rts.gpuRefitLevels.Append( first );
+		rts.gpuRefitLevels.Append( rts.gpuRefitNodes.Num() / 4 - first );
+	}
+}
+// End of Code Modification - RT GPU Refit
+
 /*
 ==================
 RT_UpdateDynamic
@@ -1612,18 +1861,31 @@ static bool RT_UpdateDynamic( rtDynamicEntry_t *e, const idRenderEntityLocal *de
 	const int sourceFrame = def->dynamicModelFrameCount;
 	const int numIndexes = RT_ModelIndexCount( model );
 	if ( e->model == model && e->sourceFrame == sourceFrame && e->numIndexes == numIndexes ) {
+		// Code Modification - RT GPU Refit: the dynamic pools are uploaded from the CPU copy every frame,
+		// so after a compute refit the CPU copy is brought up to date once (the pose did not change since).
+		if ( e->cpuStale ) {
+			RT_CpuRefit( e, model );
+		}
+		// End of Code Modification - RT GPU Refit
 		return e->tris.Num() > 0;	// model not regenerated since the last update
 	}
 
-	// Code Modification - Full GPU Skinning: the BVH is built from CPU positions (r_gpuSkinningFull leaves
-	// them pending until asked). A GPU refit straight from the skinned vertex cache would avoid this.
-	for ( int s = 0; s < model->NumSurfaces(); s++ ) {
-		R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
-	}
-	// End of Code Modification - Full GPU Skinning
-
 	const bool rebuild = e->model != model || e->numIndexes != numIndexes || !e->tris.Num()
 		|| tr.frameCount - e->builtFrame >= r_rtRefitFrames.GetInteger();
+
+	// Code Modification - RT GPU Refit: decided before the CPU positions are forced below, because the
+	// compute refit reads the skinned vertex cache and needs no CPU positions.
+	const bool gpuRefit = !rebuild && RT_TryGpuRefit( e, def, model );
+	// End of Code Modification - RT GPU Refit
+
+	// Code Modification - Full GPU Skinning: the BVH is built from CPU positions (r_gpuSkinningFull leaves
+	// them pending until asked). The GPU refit (r_rtGpuRefit) reads the skinned vertex cache instead.
+	if ( !gpuRefit ) {
+		for ( int s = 0; s < model->NumSurfaces(); s++ ) {
+			R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
+		}
+	}
+	// End of Code Modification - Full GPU Skinning
 	e->model = model;
 	e->sourceFrame = sourceFrame;
 	e->numIndexes = numIndexes;
@@ -1642,7 +1904,17 @@ static bool RT_UpdateDynamic( rtDynamicEntry_t *e, const idRenderEntityLocal *de
 			}
 		}
 		e->builtFrame = tr.frameCount;
+		// Code Modification - RT GPU Refit
+		RT_BuildRefitData( e, model );
+		e->cpuStale = false;
+		// End of Code Modification - RT GPU Refit
 	} else {
+		// Code Modification - RT GPU Refit: refit in the compute pass of the back end when possible.
+		if ( gpuRefit ) {
+			return e->tris.Num() > 0;
+		}
+		e->cpuStale = false;
+		// End of Code Modification - RT GPU Refit
 		// same topology: copy the new vertex positions and refit the bounds
 		for ( int i = 0; i < e->tris.Num(); i++ ) {
 			const int src = e->triSource[i];
@@ -1838,6 +2110,9 @@ void R_RayTrace_GatherScene( viewDef_t *viewDef ) {
 	rts.instances.SetNum( 0, false );
 	rts.statBuiltTris = 0;
 	rts.statRefitTris = 0;
+	// Code Modification - RT GPU Refit
+	rts.statGpuRefitTris = 0;
+	// End of Code Modification - RT GPU Refit
 
 	const float radius = r_rtSceneRadius.GetFloat();
 	idList<rtDynamicEntry_t *> usedDynamic;
@@ -1912,6 +2187,10 @@ void R_RayTrace_GatherScene( viewDef_t *viewDef ) {
 		}
 	}
 
+	// Code Modification - RT GPU Refit: the work of the compute refit, now that the pool offsets are known
+	RT_GatherGpuRefit( usedDynamic );
+	// End of Code Modification - RT GPU Refit
+
 	// forget dynamic entries that were not used for a while (entity removed or far away)
 	for ( int i = rts.dynamicEntries.Num() - 1; i >= 0; i-- ) {
 		if ( tr.frameCount - rts.dynamicEntries[i]->lastUsedFrame > 120 ) {
@@ -1969,6 +2248,13 @@ void R_RayTrace_FreeWorld( const idRenderWorldLocal *world ) {
 	rts.materialsReset = true;
 	rts.frameCount = -1;
 	rts.world = NULL;
+	// Code Modification - RT GPU Refit
+	rts.gpuRefitJobs.Clear();
+	rts.gpuRefitDispatches.Clear();
+	rts.gpuRefitNodes.Clear();
+	rts.gpuRefitLevels.Clear();
+	rts.gpuRefitFrame = -1;
+	// End of Code Modification - RT GPU Refit
 }
 
 /*
@@ -2495,6 +2781,191 @@ static void RT_BindBuffers( void ) {
 	}
 }
 
+// Code Modification - RT GPU Refit
+/*
+=================================================================================
+
+Compute BVH refit (r_rtGpuRefit)
+
+The CPU refit of RT_UpdateDynamic copies three vertexes per triangle out of the skinned surfaces and
+walks the whole tree every frame for every animated model in range. With r_rtGpuRefit the front end
+only collects which triangles come from which vertexes (built once per full rebuild) and the nodes
+per depth; here one dispatch per surface writes the new vertex positions into the triangle pool,
+straight from the vertex cache (GPU skinned meshes never touch the CPU for this), and one dispatch
+per tree depth recomputes the node bounds bottom up, both in place in the pools the traversal reads.
+Full rebuilds (topology change, every r_rtRefitFrames frames) and the top level BVH stay on the CPU.
+Cost: about 16 bytes of job data per refitted triangle and node uploaded per frame, two small programs,
+dispatches = surfaces + tree depth (about 20 to 30).
+
+=================================================================================
+*/
+
+static const char *rtRefitTrisSource =
+	"layout( local_size_x = 64 ) in;\n"
+	"layout( std430, binding = 0 ) readonly buffer Verts { float verts[]; };\n"
+	"layout( std430, binding = 1 ) buffer Tris { vec4 tris[]; };\n"	// RtTri: 3 x ( position, material / flags / pad )
+	"layout( std430, binding = 2 ) readonly buffer Jobs { ivec4 jobs[]; };\n"
+	"uniform int u_vertexShift;\n"
+	"uniform int u_firstJob;\n"
+	"uniform int u_numJobs;\n"
+	"uniform int u_triBase;\n"
+	"uniform int u_numVerts;\n"
+	"void main() {\n"
+	"\tint t = int( gl_GlobalInvocationID.x );\n"
+	"\tif ( t >= u_numJobs ) {\n"
+	"\t\treturn;\n"
+	"\t}\n"
+	"\tivec4 job = jobs[u_firstJob + t];\n"	// BVH order triangle, vertex indexes
+	"\tint base = ( u_triBase + job.x ) * 3;\n"
+	"\tfor ( int k = 0; k < 3; k++ ) {\n"
+	"\t\tint v = job[k + 1];\n"
+	"\t\tif ( v < 0 || v >= u_numVerts ) {\n"
+	"\t\t\tcontinue;\n"
+	"\t\t}\n"
+	"\t\tint b = u_vertexShift + v * 15;\n"	// idDrawVert is 15 words, xyz first
+	"\t\ttris[base + k].xyz = vec3( verts[b], verts[b + 1], verts[b + 2] );\n"	// w keeps material / flags
+	"\t}\n"
+	"}\n";
+
+static const char *rtRefitNodesSource =
+	"layout( local_size_x = 64 ) in;\n"
+	"struct RtNode {\n"
+	"\tvec3\tbmin;\n"
+	"\tint\t\tleftFirst;\n"
+	"\tvec3\tbmax;\n"
+	"\tint\t\tcount;\n"
+	"};\n"
+	"layout( std430, binding = 0 ) buffer Nodes { RtNode nodes[]; };\n"
+	"layout( std430, binding = 1 ) readonly buffer Tris { vec4 tris[]; };\n"
+	"layout( std430, binding = 2 ) readonly buffer NodeList { ivec4 nodeList[]; };\n"	// node, node base, triangle base
+	"uniform int u_first;\n"
+	"uniform int u_count;\n"
+	"void main() {\n"
+	"\tint t = int( gl_GlobalInvocationID.x );\n"
+	"\tif ( t >= u_count ) {\n"
+	"\t\treturn;\n"
+	"\t}\n"
+	"\tivec4 e = nodeList[u_first + t];\n"
+	"\tint leftFirst = nodes[e.x].leftFirst;\n"
+	"\tint count = nodes[e.x].count;\n"
+	"\tvec3 bmin = vec3( 1e30 );\n"
+	"\tvec3 bmax = vec3( -1e30 );\n"
+	"\tif ( count > 0 ) {\n"
+	"\t\tfor ( int i = 0; i < count; i++ ) {\n"
+	"\t\t\tint tri = ( e.z + leftFirst + i ) * 3;\n"
+	"\t\t\tfor ( int v = 0; v < 3; v++ ) {\n"
+	"\t\t\t\tvec3 p = tris[tri + v].xyz;\n"
+	"\t\t\t\tbmin = min( bmin, p );\n"
+	"\t\t\t\tbmax = max( bmax, p );\n"
+	"\t\t\t}\n"
+	"\t\t}\n"
+	"\t} else {\n"
+	"\t\tint a = e.y + leftFirst;\n"
+	"\t\tbmin = min( nodes[a].bmin, nodes[a + 1].bmin );\n"
+	"\t\tbmax = max( nodes[a].bmax, nodes[a + 1].bmax );\n"
+	"\t}\n"
+	// RT_NodeSetBounds: tiny padding so flat nodes still have a volume for the slab test
+	"\tnodes[e.x].bmin = bmin - vec3( 0.001 );\n"
+	"\tnodes[e.x].bmax = bmax + vec3( 0.001 );\n"
+	"}\n";
+
+static struct {
+	GLuint				trisProgram;
+	GLuint				nodesProgram;
+	GLint				locVertexShift, locFirstJob, locNumJobs, locTriBase, locNumVerts, locFirst, locCount;
+	gpuComputeBuffer_t	jobs;
+	gpuComputeBuffer_t	nodeList;
+} rtRefit;
+
+static void RT_FreeGpuRefit( void ) {
+	R_GpuCompute_DeleteProgram( rtRefit.trisProgram );
+	R_GpuCompute_DeleteProgram( rtRefit.nodesProgram );
+	R_GpuCompute_FreeBuffer( rtRefit.jobs );
+	R_GpuCompute_FreeBuffer( rtRefit.nodeList );
+}
+
+static bool RT_CreateGpuRefitPrograms( void ) {
+	if ( rtRefit.trisProgram && rtRefit.nodesProgram ) {
+		return true;
+	}
+	rtRefit.trisProgram = R_GpuCompute_CreateProgram( "rt refit triangles", NULL, rtRefitTrisSource );
+	rtRefit.nodesProgram = R_GpuCompute_CreateProgram( "rt refit nodes", NULL, rtRefitNodesSource );
+	if ( !rtRefit.trisProgram || !rtRefit.nodesProgram ) {
+		RT_FreeGpuRefit();
+		rts.gpuRefitFailed = true;	// the front end refits on the CPU again from the next frame on
+		return false;
+	}
+	rtRefit.locVertexShift = gcgl.GetUniformLocation( rtRefit.trisProgram, "u_vertexShift" );
+	rtRefit.locFirstJob = gcgl.GetUniformLocation( rtRefit.trisProgram, "u_firstJob" );
+	rtRefit.locNumJobs = gcgl.GetUniformLocation( rtRefit.trisProgram, "u_numJobs" );
+	rtRefit.locTriBase = gcgl.GetUniformLocation( rtRefit.trisProgram, "u_triBase" );
+	rtRefit.locNumVerts = gcgl.GetUniformLocation( rtRefit.trisProgram, "u_numVerts" );
+	rtRefit.locFirst = gcgl.GetUniformLocation( rtRefit.nodesProgram, "u_first" );
+	rtRefit.locCount = gcgl.GetUniformLocation( rtRefit.nodesProgram, "u_count" );
+	return true;
+}
+
+/*
+==================
+RT_RunGpuRefit
+
+Back end, right after RT_UploadScene wrote the (stale) CPU copies of the refitted entities.
+==================
+*/
+static void RT_RunGpuRefit( void ) {
+	if ( rts.gpuRefitFrame != tr.frameCount || !rts.gpuRefitDispatches.Num() ) {
+		return;
+	}
+	if ( !rtb.buffers[RTB_BLAS_NODES] || !rtb.buffers[RTB_TRIS] || !RT_CreateGpuRefitPrograms() ) {
+		return;
+	}
+	const GLint oldProgram = R_GpuCompute_CurrentProgram();
+
+	// new vertex positions into the triangle pool
+	R_GpuCompute_EnsureBuffer( rtRefit.jobs, GL_SHADER_STORAGE_BUFFER, rts.gpuRefitJobs.Num() * 4 );
+	gcgl.BufferSubData( GL_SHADER_STORAGE_BUFFER, 0, rts.gpuRefitJobs.Num() * 4, rts.gpuRefitJobs.Ptr() );
+	gcgl.UseProgram( rtRefit.trisProgram );
+	gcgl.BindBufferBase( GL_SHADER_STORAGE_BUFFER, 1, rtb.buffers[RTB_TRIS] );
+	gcgl.BindBufferBase( GL_SHADER_STORAGE_BUFFER, 2, rtRefit.jobs.buffer );
+	for ( int i = 0; i < rts.gpuRefitDispatches.Num(); i++ ) {
+		const rtRefitDispatch_t &d = rts.gpuRefitDispatches[i];
+		int shift;
+		if ( !R_GpuCompute_BindWords( 0, d.vbo, d.offset, d.numVerts * (int)sizeof( idDrawVert ), shift ) ) {
+			continue;
+		}
+		gcgl.Uniform1i( rtRefit.locVertexShift, shift );
+		gcgl.Uniform1i( rtRefit.locFirstJob, d.firstJob );
+		gcgl.Uniform1i( rtRefit.locNumJobs, d.numJobs );
+		gcgl.Uniform1i( rtRefit.locTriBase, d.triBase );
+		gcgl.Uniform1i( rtRefit.locNumVerts, d.numVerts );
+		gcgl.DispatchCompute( ( d.numJobs + 63 ) / 64, 1, 1 );
+	}
+	gcgl.MemoryBarrier( GL_SHADER_STORAGE_BARRIER_BIT );
+
+	// node bounds, deepest level first
+	R_GpuCompute_EnsureBuffer( rtRefit.nodeList, GL_SHADER_STORAGE_BUFFER, rts.gpuRefitNodes.Num() * 4 );
+	gcgl.BufferSubData( GL_SHADER_STORAGE_BUFFER, 0, rts.gpuRefitNodes.Num() * 4, rts.gpuRefitNodes.Ptr() );
+	gcgl.UseProgram( rtRefit.nodesProgram );
+	gcgl.BindBufferBase( GL_SHADER_STORAGE_BUFFER, 0, rtb.buffers[RTB_BLAS_NODES] );
+	gcgl.BindBufferBase( GL_SHADER_STORAGE_BUFFER, 1, rtb.buffers[RTB_TRIS] );
+	gcgl.BindBufferBase( GL_SHADER_STORAGE_BUFFER, 2, rtRefit.nodeList.buffer );
+	for ( int l = 0; l < rts.gpuRefitLevels.Num(); l += 2 ) {
+		const int count = rts.gpuRefitLevels[l + 1];
+		if ( !count ) {
+			continue;
+		}
+		gcgl.Uniform1i( rtRefit.locFirst, rts.gpuRefitLevels[l] );
+		gcgl.Uniform1i( rtRefit.locCount, count );
+		gcgl.DispatchCompute( ( count + 63 ) / 64, 1, 1 );
+		gcgl.MemoryBarrier( GL_SHADER_STORAGE_BARRIER_BIT );
+	}
+
+	gcgl.UseProgram( oldProgram );
+	gcgl.BindBuffer( GL_SHADER_STORAGE_BUFFER, 0 );
+	// the ray tracing passes rebind their buffers (RT_BindBuffers) before they read the pools
+}
+// End of Code Modification - RT GPU Refit
+
 /*
 =================================================================================
 
@@ -2732,6 +3203,9 @@ void RB_RayTrace_BeginView( void ) {
 		return;
 	}
 	RT_UploadScene();
+	// Code Modification - RT GPU Refit: refit the BVHs of the animated models on the GPU (r_rtGpuRefit).
+	RT_RunGpuRefit();
+	// End of Code Modification - RT GPU Refit
 	if ( r_rtGI.GetBool() ) {
 		RT_UpdateProbes();
 	} else if ( rtb.probesValid ) {
@@ -2743,6 +3217,11 @@ void RB_RayTrace_BeginView( void ) {
 		common->Printf( "rt: %d instances, %d static + %d dynamic tris, %d tlas nodes, %d lights, %d materials, built %d / refit %d tris\n",
 			rts.gpuInstances.Num(), rts.staticTris.Num(), rts.dynamicTris.Num(), rts.tlasNodes.Num(), rts.lights.Num(),
 			rts.materials.Num(), rts.statBuiltTris, rts.statRefitTris );
+		// Code Modification - RT GPU Refit
+		if ( r_rtGpuRefit.GetBool() ) {
+			common->Printf( "rt: GPU refit %d tris, %d nodes, %d dispatches\n", rts.statGpuRefitTris, rts.gpuRefitNodes.Num() / 4, rts.gpuRefitDispatches.Num() );
+		}
+		// End of Code Modification - RT GPU Refit
 	}
 	backEnd.glState.forceGlState = true;
 }
@@ -3110,6 +3589,10 @@ void R_RayTrace_ShutdownGL( void ) {
 		}
 		RT_FreeProbes();
 	}
+	// Code Modification - RT GPU Refit
+	RT_FreeGpuRefit();
+	rts.gpuRefitFailed = false;
+	// End of Code Modification - RT GPU Refit
 	rtb.checked = false;
 	rtb.supported = false;
 	rtb.programsFailed = false;

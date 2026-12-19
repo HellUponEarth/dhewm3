@@ -320,6 +320,18 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 	newTri->numVerts = tri->numVerts;
 	R_ReferenceStaticTriSurfVerts( newTri, tri );
 
+	// Code Modification - GPU Light Culling: with r_gpuLightCulling the facing and light volume tests run
+	// per triangle in a compute pass (tr_gpulightcull.cpp). The light surface keeps all indexes of the
+	// ambient surface and is drawn from the culled list. Surfaces completely inside the light that also
+	// light their back faces need no culling at all and stay on the original path below.
+	if ( R_GpuLightCull_UseForSurface( tri ) && !( includeBackFaces && R_GpuLightCull_SurfaceInsideLight( ent, tri, light ) ) ) {
+		R_ReferenceStaticTriSurfIndexes( newTri, tri );
+		newTri->numIndexes = tri->numIndexes;
+		newTri->bounds = tri->bounds;
+		newTri->gpuLightCull = includeBackFaces ? GPU_LIGHT_CULL_VOLUME : GPU_LIGHT_CULL_FACING;
+		return newTri;
+	}
+	// End of Code Modification - GPU Light Culling
 	// Code Modification - Full GPU Skinning: per triangle light culling would force a CPU skin of a surface
 	// whose positions only exist on the GPU. Light all its triangles instead, like the BFG edition does for
 	// skinned meshes: the light pass is scissored and the light textures are zero outside the light.
@@ -1163,7 +1175,10 @@ void idInteraction::AddActiveInteraction( void ) {
 						vertexCache.Touch( lightTris->lightingCache );
 					}
 
-					if ( !lightTris->indexCache && r_useIndexBuffers.GetBool() ) {
+					// Code Modification - GPU Light Culling: the compute pass reads the indexes from the vertex cache,
+					// so light surfaces culled on the GPU get an index buffer even with r_useIndexBuffers 0.
+					if ( !lightTris->indexCache && ( r_useIndexBuffers.GetBool() || lightTris->gpuLightCull ) ) {
+					// End of Code Modification - GPU Light Culling
 						vertexCache.Alloc( lightTris->indexes, lightTris->numIndexes * sizeof( lightTris->indexes[0] ), &lightTris->indexCache, true );
 					}
 					if ( lightTris->indexCache ) {

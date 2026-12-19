@@ -437,6 +437,13 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 	block->virtMem = tempBuffers[listNum]->virtMem;
 	block->vbo = tempBuffers[listNum]->vbo;
 
+	// Code Modification - GPU Deforms: NULL data only reserves the space, a compute pass of the back end
+	// fills it (tr_gpudeform.cpp). Only used with VBOs (vertexCache.IsFast()).
+	if ( data == NULL ) {
+		return block;
+	}
+	// End of Code Modification - GPU Deforms
+
 	if ( block->vbo ) {
 		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, block->vbo );
 		qglBufferSubDataARB( GL_ARRAY_BUFFER_ARB, block->offset, (GLsizeiptrARB)size, data );

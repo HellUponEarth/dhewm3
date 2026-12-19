@@ -670,6 +670,9 @@ set(src_renderer
 	renderer/tr_raytrace.cpp
 	renderer/tr_meshdecals.cpp
 	renderer/tr_gpuskin.cpp
+	renderer/tr_gpucompute.cpp # Code Modification - GPU Compute
+	renderer/tr_gpulightcull.cpp # Code Modification - GPU Light Culling
+	renderer/tr_gpudeform.cpp # Code Modification - GPU Deforms
 	renderer/tr_gpushadow.cpp
 	renderer/tr_bindless.cpp # Code Modification - Bindless Resources
 	renderer/tr_drawmerge.cpp # Code Modification - Draw Call Merging

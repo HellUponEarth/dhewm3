@@ -1227,6 +1227,12 @@ bool RB_GpuCull_DrawElements( const drawSurf_t *surf ) {
 	if ( r_singleTriangle.GetBool() || !r_useIndexBuffers.GetBool() ) {
 		return false;
 	}
+	// Code Modification - GPU Light Culling: light surfaces culled per triangle on the GPU draw their own
+	// culled index list (tr_gpulightcull.cpp); a command here would draw all of their indexes.
+	if ( surf->geo && surf->geo->gpuLightCull ) {
+		return false;
+	}
+	// End of Code Modification - GPU Light Culling
 
 	const int ptrBits = (int)( (intptr_t)surf >> 4 );
 	const int key = gcPassHash.GenerateKey( ptrBits, ptrBits >> 12 );

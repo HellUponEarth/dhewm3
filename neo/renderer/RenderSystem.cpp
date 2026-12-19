@@ -599,6 +599,18 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 		}
 	} // DG end
 
+	// Code Modification - GPU Light Culling: light surfaces of static interactions are kept until the
+	// interaction is freed, so switching r_gpuLightCulling frees all interactions; they are recreated
+	// with the new path when they are used again.
+	if ( R_GpuLightCull_CvarChanged() ) {
+		for ( int i = 0; i < worlds.Num(); i++ ) {
+			if ( worlds[i] ) {
+				worlds[i]->FreeInteractions();
+			}
+		}
+	}
+	// End of Code Modification - GPU Light Culling
+
 	// determine which back end we will use
 	SetBackEndRenderer();
 
