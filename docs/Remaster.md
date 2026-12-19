@@ -205,18 +205,24 @@ player's copy into `<game dir>/d3remaster`. See `mods/d3remaster/README.md` for 
 Generates the remaster data from your own installation:
 
 ```
-py -3 -m pip install numpy pillow
+py -3 -m pip install numpy pillow onnx onnxruntime-directml
 py -3 tools/remaster/d3remaster.py --game "C:/Games/Doom 3/base"
 dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launcher)
 ```
 
 * Upscales every texture under `textures/`, `models/` and `particles/` (guis and fonts stay
   pixel exact) by 4x by default (tool 1.4; up to `--max-size` 4096): Lanczos, a light unsharp mask and a little synthesized fine
-  detail that follows the local contrast of the original. `--ai-upscaler` blends in the result
-  of Real-ESRGAN ncnn-vulkan if you have it (`--ai-blend`, default 0.5); an installed Upscayl is
-  found and used automatically (its `upscayl-bin` with the `remacri-4x` model, `--ai-model` to pick
-  another, `--no-ai` to turn it off). The network sees each texture with a wrapped margin so
-  tiling textures keep no seam. Normal maps are
+  detail that follows the local contrast of the original, blended 50/50 (`--ai-blend`) with
+  **Real-ESRGAN run by the tool itself** (tool 1.5, `tools/remaster/esrgan.py`). On the first run it
+  downloads the official BSD-3 weights from the Real-ESRGAN GitHub releases (checksum checked), reads
+  the PyTorch checkpoint without PyTorch, writes the network as ONNX into `tools/remaster/models/` and
+  runs it with onnxruntime-directml, so any DirectX 12 GPU works and TGA/DDS input is no problem (the
+  tool has the pixels in memory). `--ai-model x4plus` (default, best) or `general` (about 10x faster,
+  softer); `--ai-jobs` worker processes hold a GPU session each (default 2), `--ai-tile` lowers GPU
+  memory use, `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
+  Without onnxruntime-directml the tool says so and upscales without AI. `--ai-upscaler <exe>` still
+  takes an external Real-ESRGAN ncnn-vulkan program instead. The network sees each texture with a
+  wrapped margin, so tiling textures keep no seam. Normal maps are
   resampled as vectors, get fine detail from the colour map and are renormalized.
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
