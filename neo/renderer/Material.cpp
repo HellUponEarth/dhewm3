@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Material.h"
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 
 /*
 
@@ -159,6 +160,10 @@ idMaterial::FreeData
 */
 void idMaterial::FreeData() {
 	int i;
+
+	// Code Modification - Quake 4 Support: forget the material type, a reparse sets it again
+	Q4_SetMaterialTypeInfo( this, NULL, NULL );
+	// End of Code Modification - Quake 4 Support
 
 	if ( stages ) {
 		// delete any idCinematic textures
@@ -1952,10 +1957,20 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 
-		// Code Modification - Quake 4 Support: Raven's extra global material keywords. Hit/impact type maps
-		// (materialType, materialImage) are game data; the engine only has to read past them for now.
-		else if ( Com_IsQuake4() && ( !token.Icmp( "materialType" ) || !token.Icmp( "materialImage" )
-				|| !token.Icmp( "portalImage" ) || !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) ) {
+		// Code Modification - Quake 4 Support: Raven's extra global material keywords. The hit/impact
+		// type (materialType <type>, or materialImage <image> coloured by type) is kept in a side table
+		// the game reads through Q4_GetMaterialType / Q4_GetMaterialTypeImage.
+		else if ( Com_IsQuake4() && !token.Icmp( "materialType" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, token.c_str(), Q4_GetMaterialTypeImage( this ) );
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "materialImage" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, Q4_GetMaterialTypeName( this ), token.c_str() );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "portalImage" ) || !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) ) {
 			src.ReadTokenOnLine( &token );
 			continue;
 		}

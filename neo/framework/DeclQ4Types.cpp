@@ -1,0 +1,230 @@
+/*
+===========================================================================
+
+Dhewm3Enhanced - Quake 4 material type and lip sync declarations
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Quake 4 Support: parsers for the Quake 4 material type and lip sync decls
+// (see DeclQ4Types.h). Written from the retail data files only.
+
+#include "sys/platform.h"
+#include "idlib/Lexer.h"
+#include "framework/Common.h"
+#include "framework/FileSystem.h"
+#include "renderer/Material.h"
+
+#include "framework/DeclQ4Types.h"
+
+static const int Q4_DECL_LEXER_FLAGS = LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES
+	| LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT | LEXFL_NOFATALERRORS;
+
+/*
+================
+idDeclMaterialType::Parse
+================
+*/
+bool idDeclMaterialType::Parse( const char *text, const int textLength ) {
+	idLexer src;
+	idToken token;
+
+	src.LoadMemory( text, textLength, GetFileName(), GetLineNum() );
+	src.SetFlags( Q4_DECL_LEXER_FLAGS );
+	src.SkipUntilString( "{" );
+
+	rgb[0] = rgb[1] = rgb[2] = 0;
+	while ( src.ReadToken( &token ) ) {
+		if ( token == "}" ) {
+			break;
+		}
+		if ( !token.Icmp( "description" ) ) {
+			src.ReadToken( &token );
+			description = token;
+		} else if ( !token.Icmp( "rgb" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				if ( i > 0 ) {
+					src.ExpectTokenString( "," );
+				}
+				rgb[i] = idMath::ClampInt( 0, 255, src.ParseInt() );
+			}
+		} else {
+			src.Warning( "materialType '%s': unknown key '%s'", GetName(), token.c_str() );
+			src.SkipRestOfLine();
+		}
+	}
+	if ( src.HadError() ) {
+		MakeDefault();
+		return false;
+	}
+	return true;
+}
+
+/*
+================
+idDeclMaterialType::FreeData
+================
+*/
+void idDeclMaterialType::FreeData( void ) {
+	description.Clear();
+	rgb[0] = rgb[1] = rgb[2] = 0;
+}
+
+/*
+================
+idDeclLipSync::Parse
+================
+*/
+bool idDeclLipSync::Parse( const char *text, const int textLength ) {
+	idLexer src;
+	idToken token, language;
+
+	src.LoadMemory( text, textLength, GetFileName(), GetLineNum() );
+	src.SetFlags( Q4_DECL_LEXER_FLAGS );
+	src.SkipUntilString( "{" );
+
+	while ( src.ReadToken( &token ) ) {
+		if ( token == "}" ) {
+			break;
+		}
+		if ( !token.Icmp( "description" ) ) {
+			src.ReadToken( &token );
+			description = token;
+		} else if ( !token.Icmp( "text" ) ) {
+			src.ReadToken( &token );
+			this->text = token;
+		} else if ( !token.Icmp( "visemes" ) ) {
+			src.ReadToken( &language );
+			src.ReadToken( &token );
+			languages.Append( language );
+			visemes.Append( token );
+		} else {
+			src.Warning( "lipSync '%s': unknown key '%s'", GetName(), token.c_str() );
+			src.SkipRestOfLine();
+		}
+	}
+	if ( src.HadError() ) {
+		MakeDefault();
+		return false;
+	}
+	return true;
+}
+
+/*
+================
+idDeclLipSync::FreeData
+================
+*/
+void idDeclLipSync::FreeData( void ) {
+	description.Clear();
+	text.Clear();
+	languages.Clear();
+	visemes.Clear();
+}
+
+/*
+================
+idDeclLipSync::GetVisemes
+================
+*/
+const char *idDeclLipSync::GetVisemes( const char *language ) const {
+	for ( int i = 0; i < languages.Num(); i++ ) {
+		if ( !languages[i].Icmp( language ) ) {
+			return visemes[i].c_str();
+		}
+	}
+	for ( int i = 0; i < languages.Num(); i++ ) {
+		if ( !languages[i].Icmp( "english" ) ) {
+			return visemes[i].c_str();
+		}
+	}
+	return "";
+}
+
+/*
+================
+Material type side table
+================
+*/
+typedef struct {
+	const idMaterial *	material;
+	idStr				typeName;
+	idStr				typeImage;
+} q4MaterialTypeInfo_t;
+
+static idList<q4MaterialTypeInfo_t> q4MaterialTypes;
+
+static int Q4_FindMaterialTypeInfo( const idMaterial *material ) {
+	for ( int i = 0; i < q4MaterialTypes.Num(); i++ ) {
+		if ( q4MaterialTypes[i].material == material ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, const char *typeImage ) {
+	int index = Q4_FindMaterialTypeInfo( material );
+	// a reparsed material without either key drops its old entry
+	if ( ( typeName == NULL || !typeName[0] ) && ( typeImage == NULL || !typeImage[0] ) ) {
+		if ( index >= 0 ) {
+			q4MaterialTypes.RemoveIndex( index );
+		}
+		return;
+	}
+	if ( index < 0 ) {
+		index = q4MaterialTypes.Num();
+		q4MaterialTypes.Append( q4MaterialTypeInfo_t() );
+		q4MaterialTypes[index].material = material;
+	}
+	q4MaterialTypes[index].typeName = typeName ? typeName : "";
+	q4MaterialTypes[index].typeImage = typeImage ? typeImage : "";
+}
+
+const idDeclMaterialType *Q4_GetMaterialType( const idMaterial *material ) {
+	int index = Q4_FindMaterialTypeInfo( material );
+	if ( index < 0 || !q4MaterialTypes[index].typeName.Length() ) {
+		return NULL;
+	}
+	// looked up on use, so material types may be parsed after the materials that name them
+	return static_cast<const idDeclMaterialType *>( declManager->FindType( DECL_Q4_MATERIALTYPE, q4MaterialTypes[index].typeName, false ) );
+}
+
+const char *Q4_GetMaterialTypeImage( const idMaterial *material ) {
+	int index = Q4_FindMaterialTypeInfo( material );
+	return index < 0 ? "" : q4MaterialTypes[index].typeImage.c_str();
+}
+
+const char *Q4_GetMaterialTypeName( const idMaterial *material ) {
+	int index = Q4_FindMaterialTypeInfo( material );
+	return index < 0 ? "" : q4MaterialTypes[index].typeName.c_str();
+}
+
+/*
+================
+DeclQ4Types_Register
+================
+*/
+void DeclQ4Types_Register( idDeclManager *manager ) {
+	manager->RegisterDeclType( "materialType", DECL_Q4_MATERIALTYPE, idDeclAllocator<idDeclMaterialType> );
+	manager->RegisterDeclType( "lipSync", DECL_Q4_LIPSYNC, idDeclAllocator<idDeclLipSync> );
+	manager->RegisterDeclFolder( "materials/types", ".mtt", DECL_Q4_MATERIALTYPE );
+	manager->RegisterDeclFolder( "lipsync", ".lipsync", DECL_Q4_LIPSYNC );
+}
+
+// End of Code Modification - Quake 4 Support

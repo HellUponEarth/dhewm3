@@ -715,6 +715,7 @@ set(src_framework
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
 	framework/EngineModule.cpp # Code Modification - Engine Modules
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
+	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp

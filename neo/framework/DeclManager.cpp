@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/DeclGuide.h" // Code Modification - Quake 4 Support
 #include "framework/DeclEffect.h" // Code Modification - Quake 4 Effects
+#include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclManager.h"
@@ -900,6 +901,7 @@ void idDeclManagerLocal::Init( void ) {
 	// profile, the game only plays them through the effect system.
 	if ( Com_IsQuake4() ) {
 		DeclEffect_Register( this );
+		DeclQ4Types_Register( this ); // Code Modification - Quake 4 Support: materialType, lipSync
 	}
 	// End of Code Modification - Quake 4 Effects
 
