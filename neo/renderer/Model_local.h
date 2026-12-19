@@ -150,7 +150,9 @@ public:
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
+	// Code Modification - GPU Skinning: gpuSkin != NULL skins the surface on the GPU instead of deriving its tangents.
+	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf, struct gpuSkinMesh_s *gpuSkin = NULL );
+	// End of Code Modification - GPU Skinning
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
@@ -176,6 +178,12 @@ private:
 	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	// End of Code Modification - Job System
+
+	// Code Modification - GPU Skinning: per mesh data for r_gpuSkinning, built on first use (tr_gpuskin.cpp).
+	struct gpuSkinMesh_s *		gpuSkinMesh;
+	bool						gpuSkinFailed;		// don't retry a mesh that can't be GPU skinned
+	struct gpuSkinMesh_s *		GetGpuSkinMesh( const idJointMat *bindPose, int numJoints, const void *bindKey );
+	// End of Code Modification - GPU Skinning
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
@@ -203,6 +211,9 @@ private:
 	idList<idMD5Mesh>			meshes;
 
 	void						CalculateBounds( const idJointMat *joints );
+	// Code Modification - GPU Skinning: absolute bind pose joint matrices, rebuilt from defaultPose like the game does.
+	void						GetBindPose( idJointMat *mats ) const;
+	// End of Code Modification - GPU Skinning
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;
 	void						DrawJoints( const renderEntity_t *ent, const struct viewDef_s *view ) const;
 	void						ParseJoint( idLexer &parser, idMD5Joint *joint, idJointQuat *defaultPose );
