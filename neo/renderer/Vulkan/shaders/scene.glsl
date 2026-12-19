@@ -55,6 +55,41 @@ const uint INSTANCE_MODEL_HACK		= 16u;
 const uint INSTANCE_NO_SHADOWS		= 32u;
 const uint INSTANCE_TWO_SIDED		= 64u;	// no backface culling
 const uint INSTANCE_BACK_SIDED		= 128u;	// culls the other side (CT_BACK_SIDED)
+// Code Modification - Vulkan Renderer Stage 4: which pass draws the instance
+const uint INSTANCE_VISBUFFER		= 256u;	// opaque / alpha tested: visibility buffer and material passes
+const uint INSTANCE_DECAL			= 512u;	// lit decal: blended into the G-buffer by the decal pass
+
+// material inputs of an instance (vkGpuSurface_t), registers already evaluated
+struct Surface {
+	uint	flags;				// SURFACE_*
+	uint	diffuseTexture;		// bindless slot | sampler << 24
+	uint	bumpTexture;
+	uint	specularTexture;
+	uint	emissiveTexture;
+	uint	pbrTexture;			// ORM: occlusion, roughness, metalness
+	float	roughness;			// < 0: from the ORM map
+	float	metalness;			// < 0: from the ORM map
+	vec4	diffuseColor;
+	vec4	specularColor;
+	vec4	emissiveColor;
+	vec4	diffuseMatrix[2];	// s, t rows: dot( row.xy, st ) + row.w
+	vec4	bumpMatrix[2];
+	vec4	specularMatrix[2];
+	vec4	emissiveMatrix[2];
+};
+
+const uint SURFACE_LIT					= 1u;
+const uint SURFACE_PBR					= 2u;
+const uint SURFACE_EMISSIVE				= 4u;
+const uint SURFACE_VERTEX_COLOR			= 8u;
+const uint SURFACE_INVERSE_VERTEX_COLOR	= 16u;
+const uint SURFACE_EMISSIVE_VERTEX_COLOR	= 32u;
+
+// G-buffer shading models (params.g * 255)
+const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model
+const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
+const uint SHADING_UNLIT				= 2u;	// emissive only
+// End of Code Modification - Vulkan Renderer Stage 4
 
 // what the visibility buffer draws: one entry per cluster
 struct Cluster {

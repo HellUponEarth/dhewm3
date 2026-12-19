@@ -1,0 +1,62 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 4: a decal's albedo, normal and specular, premultiplied by its
+// coverage (diffuse alpha times color and vertex alpha, which is how Doom 3 fades decals), where it lies
+// on the surface in the visibility buffer.
+#extension GL_GOOGLE_include_directive : require
+#include "material_common.glsl"
+#include "decal.glsl"
+
+layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
+
+layout( location = 0 ) in vec2 inST;
+layout( location = 1 ) in vec4 inColor;
+layout( location = 2 ) in vec3 inNormal;
+layout( location = 3 ) in vec3 inTangent0;
+layout( location = 4 ) in vec3 inTangent1;
+
+layout( location = 0 ) out vec4 outAlbedo;		// premultiplied rgb, coverage
+layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
+layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
+
+// view distance (clip w) of a depth buffer value
+float DepthToW( float depth ) {
+	float d = depth - parms.depthAlpha;
+	return abs( d ) > 1e-9 ? parms.depthBeta / d : 1e9;
+}
+
+vec4 SampleStage( uint code, const vec4 rows[2], vec2 st ) {
+	vec2 uv = TransformST( rows, st );
+	return SampleTexture( code, uv, dFdx( uv ), dFdy( uv ) );
+}
+
+void main() {
+	// coplanar test against the surface the decal was put on
+	float wStored = DepthToW( texelFetch( sceneDepth, ivec2( gl_FragCoord.xy ), 0 ).r );
+	float wDecal = DepthToW( gl_FragCoord.z );
+	if ( abs( wDecal - wStored ) > parms.depthTolerance + wStored * parms.depthScale ) {
+		discard;
+	}
+
+	Surface surf = surfaces[parms.instance];
+	vec4 vertexScale = vec4( 1.0 );
+	if ( ( surf.flags & SURFACE_VERTEX_COLOR ) != 0u ) {
+		vertexScale = inColor;
+	} else if ( ( surf.flags & SURFACE_INVERSE_VERTEX_COLOR ) != 0u ) {
+		vertexScale = 1.0 - inColor;
+	}
+	vec4 diffuse = SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ) * surf.diffuseColor * vertexScale;
+	float coverage = clamp( diffuse.a, 0.0, 1.0 );
+	if ( coverage <= 0.0 ) {
+		discard;
+	}
+	vec3 specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor * vertexScale ).rgb;
+	vec3 local = DecodeNormalMap( SampleStage( surf.bumpTexture, surf.bumpMatrix, inST ) );
+	vec3 n = normalize( inNormal );
+	vec3 bumped = SafeNormalize( inTangent0 ) * local.x + SafeNormalize( inTangent1 ) * local.y + n * local.z;
+	n = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
+
+	outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
+	outNormal = vec4( n * coverage, coverage );
+	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );
+}
+// End of Code Modification - Vulkan Renderer Stage 4

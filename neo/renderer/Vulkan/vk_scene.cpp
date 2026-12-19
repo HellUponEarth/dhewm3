@@ -182,12 +182,15 @@ static struct {
 
 	// per view data, built on the main thread, uploaded by the upload pass
 	std::vector<vkGpuInstance_t>	instances;
+	std::vector<vkGpuSurface_t>		surfaces;		// Code Modification - Vulkan Renderer Stage 4: per instance
+	std::vector<uint32_t>			decals;			// Code Modification - Vulkan Renderer Stage 4: decal instances
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
 	std::vector<uint32_t>			dynamicIndexes;
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 
 	nvrhi::BufferHandle				instanceBuffer;
+	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
 	nvrhi::BufferHandle				geometryBuffer;
 	nvrhi::BufferHandle				dynamicVertexBuffer;
 	nvrhi::BufferHandle				dynamicIndexBuffer;
@@ -290,6 +293,7 @@ void VK_Scene_Init( void ) {
 void VK_Scene_Shutdown( void ) {
 	vks.initialized = false;
 	vks.instanceBuffer = nullptr;
+	vks.surfaceBuffer = nullptr;	// Code Modification - Vulkan Renderer Stage 4
 	vks.geometryBuffer = nullptr;
 	vks.dynamicVertexBuffer = nullptr;
 	vks.dynamicIndexBuffer = nullptr;
@@ -306,6 +310,8 @@ void VK_Scene_Shutdown( void ) {
 	vks.pendingFree.Clear();
 	vks.prevTransforms.clear();
 	vks.instances.clear();
+	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
+	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
@@ -587,6 +593,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 // graphics queue: copies this view's tables and dynamic geometry into GPU buffers
 static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vks.instanceBuffer, vks.instances.data(), vks.instances.size() * sizeof( vkGpuInstance_t ) );
+	cmd->writeBuffer( vks.surfaceBuffer, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );	// Code Modification - Vulkan Renderer Stage 4
 	cmd->writeBuffer( vks.geometryBuffer, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
 	if ( !vks.dynamicVertices.empty() ) {
 		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ) );
@@ -674,6 +681,160 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 	inst.flags = ( inst.flags & ~VK_INSTANCE_PERFORATED ) | VK_INSTANCE_OPAQUE;
 }
 
+// Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
+// Material inputs of an instance for the compute material pass. The stage walk follows
+// RB_CreateSingleDrawInteractions(): the first bump / diffuse / specular group is the surface (the
+// G-buffer has room for one; the extra groups of layered materials come with the blend layer support).
+// Only the light color is left out, which the lighting pass applies.
+
+// defined in tr_render.cpp (texture matrix and clamped color of an interaction stage)
+void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
+						  idImage **image, idVec4 matrix[2], float color[4] );
+
+static uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
+	if ( !image ) {
+		image = fallback;
+	}
+	image->Bind();	// loads it and puts it into the bindless table
+	vkTextureRef_t ref = VK_GetTexture( image->texnum );
+	if ( ref.cube || ref.is3D ) {
+		// the material pass samples 2D textures only
+		fallback->Bind();
+		ref = VK_GetTexture( fallback->texnum );
+	}
+	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+}
+
+static void VK_SetMatrix( float dest[2][4], const idVec4 matrix[2] ) {
+	for ( int i = 0; i < 2; i++ ) {
+		for ( int j = 0; j < 4; j++ ) {
+			dest[i][j] = matrix[i][j];
+		}
+	}
+}
+
+// an ambient stage that ends up as emitted light in the G-buffer: added light (glow of lamps and
+// screens), or the base stage of an unlit opaque material
+static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase ) {
+	if ( stage->lighting != SL_AMBIENT || stage->newStage || stage->texture.cinematic || !stage->texture.image ) {
+		return false;
+	}
+	if ( stage->texture.texgen != TG_EXPLICIT ) {
+		return false;	// screen / cube texgens are drawn by the forward passes
+	}
+	int src = stage->drawStateBits & GLS_SRCBLEND_BITS;
+	int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
+	if ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE ) {
+		return true;
+	}
+	return unlitBase && dst == GLS_DSTBLEND_ZERO;
+}
+
+static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
+	const idMaterial *material = surf->material;
+	const float *regs = surf->shaderRegisters;
+	memset( &out, 0, sizeof( out ) );
+	idVec4 identity[2] = { idVec4( 1, 0, 0, 0 ), idVec4( 0, 1, 0, 0 ) };
+	VK_SetMatrix( out.diffuseMatrix, identity );
+	VK_SetMatrix( out.bumpMatrix, identity );
+	VK_SetMatrix( out.specularMatrix, identity );
+	VK_SetMatrix( out.emissiveMatrix, identity );
+
+	idImage *bump = NULL, *diffuse = NULL, *specular = NULL, *emissive = NULL;
+	bool haveGroup = false;		// a complete bump group was seen: later stages belong to other groups
+	bool unlit = !material->ReceivesLighting();
+	for ( int i = 0; i < material->GetNumStages() && regs; i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( !regs[ stage->conditionRegister ] ) {
+			continue;
+		}
+		idVec4 matrix[2];
+		switch ( stage->lighting ) {
+			case SL_BUMP:
+				if ( bump ) {
+					haveGroup = true;
+				}
+				if ( !haveGroup ) {
+					R_SetDrawInteraction( stage, regs, &bump, matrix, NULL );
+					VK_SetMatrix( out.bumpMatrix, matrix );
+				}
+				break;
+			case SL_DIFFUSE:
+				if ( diffuse ) {
+					haveGroup = true;
+				}
+				if ( !haveGroup ) {
+					R_SetDrawInteraction( stage, regs, &diffuse, matrix, out.diffuseColor );
+					VK_SetMatrix( out.diffuseMatrix, matrix );
+					if ( stage->vertexColor == SVC_MODULATE ) {
+						out.flags |= VK_SURFACE_VERTEX_COLOR;
+					} else if ( stage->vertexColor == SVC_INVERSE_MODULATE ) {
+						out.flags |= VK_SURFACE_INVERSE_VERTEX_COLOR;
+					}
+				}
+				break;
+			case SL_SPECULAR:
+				if ( specular ) {
+					haveGroup = true;
+				}
+				if ( !haveGroup ) {
+					R_SetDrawInteraction( stage, regs, &specular, matrix, out.specularColor );
+					VK_SetMatrix( out.specularMatrix, matrix );
+				}
+				break;
+			default:
+				if ( !emissive && VK_IsEmissiveStage( stage, unlit ) ) {
+					R_SetDrawInteraction( stage, regs, &emissive, matrix, out.emissiveColor );
+					VK_SetMatrix( out.emissiveMatrix, matrix );
+					if ( stage->vertexColor == SVC_MODULATE ) {
+						out.flags |= VK_SURFACE_EMISSIVE_VERTEX_COLOR;
+					}
+				}
+				break;
+		}
+	}
+	if ( material->ReceivesLighting() ) {
+		out.flags |= VK_SURFACE_LIT;
+	}
+	if ( emissive ) {
+		out.flags |= VK_SURFACE_EMISSIVE;
+	}
+	out.diffuseTexture = VK_TextureCode( diffuse, globalImages->blackImage );
+	out.bumpTexture = VK_TextureCode( bump, globalImages->flatNormalMap );
+	out.specularTexture = VK_TextureCode( specular, globalImages->blackImage );
+	out.emissiveTexture = VK_TextureCode( emissive, globalImages->blackImage );
+	out.roughness = -1.0f;
+	out.metalness = -1.0f;
+	if ( material->HasPBR() ) {
+		out.flags |= VK_SURFACE_PBR;
+		out.pbrTexture = VK_TextureCode( material->GetPBRImage(), globalImages->whiteImage );
+		out.roughness = material->GetPBRRoughness();
+		out.metalness = material->GetPBRMetalness();
+	} else {
+		out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
+	}
+}
+
+// lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
+// the mesh decal pass of the OpenGL renderer; the same materials qualify. Depth hacked spaces don't.
+static bool VK_IsGBufferDecal( const drawSurf_t *surf ) {
+	if ( surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
+		return false;
+	}
+	return R_MeshDecals_IsDecalMaterial( surf->material );
+}
+
+// opaque and alpha tested surfaces go into the visibility buffer; translucent ones, GUIs and post
+// process surfaces stay with the forward passes
+static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
+	const idMaterial *material = surf->material;
+	if ( !material->IsDrawn() || material->HasGui() || material->GetSort() >= SS_POST_PROCESS || material->GetSort() == SS_SUBVIEW ) {
+		return false;
+	}
+	return material->Coverage() == MC_OPAQUE || material->Coverage() == MC_PERFORATED;
+}
+// End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
+
 int VK_Scene_BuildView( const viewDef_t *view ) {
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
 		return -1;
@@ -690,6 +851,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.occurrences.clear();
 
 	vks.instances.clear();
+	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
+	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
@@ -706,6 +869,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			continue;
 		}
 		const viewEntity_t *space = surf->space;
+		// Code Modification - Vulkan Renderer Stage 4: surfaces that neither the visibility buffer nor the
+		// decal pass draw don't need an instance (the forward passes draw them from the drawSurfs)
+		bool isDecal = VK_IsGBufferDecal( surf );
+		bool isVisBuffer = !isDecal && VK_IsVisBufferSurface( surf );
+		if ( !isDecal && !isVisBuffer ) {
+			continue;
+		}
+		// End of Code Modification - Vulkan Renderer Stage 4
 
 		vkGpuInstance_t inst;
 		memset( &inst, 0, sizeof( inst ) );
@@ -747,6 +918,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			}
 		}
 		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
+		// Code Modification - Vulkan Renderer Stage 4: pass flags and the material inputs
+		if ( isDecal ) {
+			inst.flags |= VK_INSTANCE_DECAL;
+			vks.decals.push_back( (uint32_t)vks.instances.size() );
+		} else {
+			inst.flags |= VK_INSTANCE_VISBUFFER;
+		}
+		vkGpuSurface_t surface;
+		VK_BuildSurface( surf, surface );
+		vks.surfaces.push_back( surface );
+		// End of Code Modification - Vulkan Renderer Stage 4
 		vks.instances.push_back( inst );
 	}
 
@@ -771,6 +953,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 
 	vks.stats.numInstances = (int)vks.instances.size();
+	vks.stats.numDecals = (int)vks.decals.size();	// Code Modification - Vulkan Renderer Stage 4
 	vks.stats.numPersistentIds = (int)vks.nextId;
 	vks.stats.numMeshlets = (int)vks.meshletAlloc.Used();
 	vks.stats.numGeometries = (int)vks.geometries.size();
@@ -788,11 +971,30 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// buffers (main thread: creating resources is a device call)
 	size_t numInstances = vks.instances.size();
 	VK_EnsureBuffer( vks.instanceBuffer, "scene instances", numInstances * sizeof( vkGpuInstance_t ), sizeof( vkGpuInstance_t ), false, false, false );
+	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, false );
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
+
+// Code Modification - Vulkan Renderer Stage 4
+nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
+	return vks.surfaceBuffer;
+}
+
+const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
+	return vks.decals;
+}
+
+const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
+	return vks.geometries;
+}
+
+const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
+	return vks.instances;
+}
+// End of Code Modification - Vulkan Renderer Stage 4
 
 int VK_Scene_NumInstances( void ) {
 	return (int)vks.instances.size();

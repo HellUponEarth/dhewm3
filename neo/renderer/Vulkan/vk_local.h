@@ -370,7 +370,41 @@ const uint32_t VK_INSTANCE_MODEL_HACK	= 16;	// model depth hack
 const uint32_t VK_INSTANCE_NO_SHADOWS	= 32;
 const uint32_t VK_INSTANCE_TWO_SIDED	= 64;
 const uint32_t VK_INSTANCE_BACK_SIDED	= 128;
+// Code Modification - Vulkan Renderer Stage 4: which pass draws the instance.
+const uint32_t VK_INSTANCE_VISBUFFER	= 256;	// opaque / alpha tested: visibility buffer and material passes
+const uint32_t VK_INSTANCE_DECAL		= 512;	// lit decal: blended into the G-buffer by the decal pass
+// End of Code Modification - Vulkan Renderer Stage 4
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
+
+// Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
+// The material inputs of one instance (std430, 16 byte aligned): the textures, colors and texture
+// matrices of its first bump / diffuse / specular interaction, its PBR data and one emissive stage, with
+// the shader registers of this frame already evaluated. Mirrors Surface in shaders/scene.glsl.
+typedef struct {
+	uint32_t	flags;				// VK_SURFACE_*
+	uint32_t	diffuseTexture;		// bindless slot | sampler << 24 (black when missing)
+	uint32_t	bumpTexture;		// flat normal map when missing
+	uint32_t	specularTexture;	// black when missing
+	uint32_t	emissiveTexture;
+	uint32_t	pbrTexture;			// ORM: occlusion, roughness, metalness (white when missing)
+	float		roughness;			// < 0: from the ORM map
+	float		metalness;			// < 0: from the ORM map
+	float		diffuseColor[4];
+	float		specularColor[4];
+	float		emissiveColor[4];
+	float		diffuseMatrix[2][4];	// s, t rows: dot( row.xy, st ) + row.w
+	float		bumpMatrix[2][4];
+	float		specularMatrix[2][4];
+	float		emissiveMatrix[2][4];
+} vkGpuSurface_t;
+
+const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
+const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms
+const uint32_t VK_SURFACE_EMISSIVE			= 4;	// emissiveTexture is used
+const uint32_t VK_SURFACE_VERTEX_COLOR		= 8;	// diffuse / specular modulated by the vertex color
+const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR = 16;	// ... by one minus the vertex color
+const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR = 32;	// emissive modulated by the vertex color
+// End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
 typedef struct {
 	int			numInstances;
@@ -378,6 +412,7 @@ typedef struct {
 	int			numPersistentIds;
 	int			numMeshlets;		// in the static pool
 	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
+	int			numDecals;			// Code Modification - Vulkan Renderer Stage 4: lit decal instances
 	uint64_t	staticPoolBytes;
 	uint64_t	dynamicPoolBytes;
 } vkSceneStats_t;
@@ -399,6 +434,13 @@ nvrhi::IBuffer *		VK_Scene_StaticVertices( void );
 nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
 nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
 nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
+// Code Modification - Vulkan Renderer Stage 4: material inputs (one vkGpuSurface_t per instance) and
+// the lit decal instances, in draw order
+nvrhi::IBuffer *		VK_Scene_Surfaces( void );
+const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
+const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+// End of Code Modification - Vulkan Renderer Stage 4
 const vkSceneStats_t &	VK_Scene_Stats( void );
 vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
 
@@ -429,6 +471,48 @@ nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
 nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
+// Code Modification - Vulkan Renderer Stage 4
+bool					VK_VisBuffer_HasView( void );	// this frame's passes were added
+void					VK_VisBuffer_RenderSize( int *width, int *height );
+void					VK_VisBuffer_ViewportRect( int rect[4] );	// top down, in the window framebuffer
+
+/*
+================================================================================================
+
+	Materials (vk_material.cpp)
+
+	Compute material evaluation from the visibility buffer into the G-buffer:
+	  1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile
+	  2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its
+	     attributes with analytic gradients, evaluate the material (once per VRCS group), write the
+	     G-buffer and per pixel motion vectors
+	  3. decals: lit decal geometry into premultiplied accumulation targets
+	  4. G-buffer update: blends the decals into the G-buffer
+	G-buffer (window sized, rendered in the top left area like the visibility buffer):
+	  albedo RGBA8 (rgb, occlusion), normal RG16 (octahedral, world), specular RGBA8 (rgb, roughness),
+	  params RGBA8 (metalness, shading model), emissive R11G11B10F, motion RG16F (uv now - uv last frame)
+
+================================================================================================
+*/
+
+void					VK_Material_Init( void );
+void					VK_Material_Shutdown( void );
+// adds the material, decal and G-buffer update passes (after VK_VisBuffer_AddPasses)
+void					VK_Material_AddPasses( const viewDef_t *view );
+// r_vkShowGBuffer
+void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
+nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
+
+enum {
+	VK_GBUFFER_ALBEDO,
+	VK_GBUFFER_NORMAL,
+	VK_GBUFFER_SPECULAR,
+	VK_GBUFFER_PARAMS,
+	VK_GBUFFER_EMISSIVE,
+	VK_GBUFFER_MOTION,
+	VK_GBUFFER_COUNT
+};
+// End of Code Modification - Vulkan Renderer Stage 4
 
 /*
 ================================================================================================

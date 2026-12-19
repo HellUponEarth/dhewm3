@@ -979,6 +979,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 3: two phase culling and the visibility buffer raster.
 		VK_VisBuffer_AddPasses( view, scenePass );
 		// End of Code Modification - Vulkan Renderer Stage 3
+		// Code Modification - Vulkan Renderer Stage 4: compute materials, decals, G-buffer update.
+		VK_Material_AddPasses( view );
+		// End of Code Modification - Vulkan Renderer Stage 4
 		VK_Graph_Execute();
 
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
@@ -998,6 +1001,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 3
+		// Code Modification - Vulkan Renderer Stage 4: r_vkShowGBuffer draws the G-buffer over it.
+		VK_Material_DrawDebug( VK_FrameList() );
+		// End of Code Modification - Vulkan Renderer Stage 4
 	}
 
 	int processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );

@@ -421,6 +421,12 @@ static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily 
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.textureCompressionBC ) {
 		return "no BC texture compression";
 	}
+	// Code Modification - Vulkan Renderer Stage 4: the material pass writes RG16 / R11G11B10F / RG16F
+	// G-buffer images (supported by every GPU of the minimum spec)
+	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.shaderStorageImageExtendedFormats ) {
+		return "no extended storage image formats";
+	}
+	// End of Code Modification - Vulkan Renderer Stage 4
 	// the stage shaders clip mirror and portal views with gl_ClipDistance
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.shaderClipDistance ) {
 		return "no shaderClipDistance";
@@ -582,6 +588,7 @@ static bool VK_CreateDevice( void ) {
 	ef.fragmentStoresAndAtomics = sf.fragmentStoresAndAtomics;
 	ef.vertexPipelineStoresAndAtomics = sf.vertexPipelineStoresAndAtomics;
 	ef.shaderStorageImageWriteWithoutFormat = sf.shaderStorageImageWriteWithoutFormat;
+	ef.shaderStorageImageExtendedFormats = VK_TRUE;	// Code Modification - Vulkan Renderer Stage 4: G-buffer formats
 	ef.shaderStorageImageReadWithoutFormat = sf.shaderStorageImageReadWithoutFormat;
 	ef.wideLines = sf.wideLines;
 
@@ -1121,6 +1128,9 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	// Code Modification - Vulkan Renderer Stage 4: the material passes use the visibility buffer's targets.
+	VK_Material_Shutdown();
+	// End of Code Modification - Vulkan Renderer Stage 4
 	// Code Modification - Vulkan Renderer Stage 3: the visibility buffer uses the scene's buffers.
 	VK_VisBuffer_Shutdown();
 	// End of Code Modification - Vulkan Renderer Stage 3
@@ -1237,6 +1247,9 @@ bool VK_Init( void *sdlWindow ) {
 	// Code Modification - Vulkan Renderer Stage 3: culling, mesh shader raster and HZB pipelines.
 	VK_VisBuffer_Init();
 	// End of Code Modification - Vulkan Renderer Stage 3
+	// Code Modification - Vulkan Renderer Stage 4: material classification, evaluation, decals.
+	VK_Material_Init();
+	// End of Code Modification - Vulkan Renderer Stage 4
 
 	vkr.active = true;
 	return true;
