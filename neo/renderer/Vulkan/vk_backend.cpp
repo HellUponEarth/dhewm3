@@ -83,6 +83,12 @@ typedef struct {
 	int		tex2Info[4];
 	float	extra[4][4];
 	// End of Code Modification - Vulkan Renderer Stage 6
+	// Code Modification - Remaster Glass (Vulkan): the fourth and fifth texture and the stage's vertexParms
+	// of the remaster glass and liquid programs
+	int		tex3Info[4];
+	int		tex4Info[4];
+	float	prog[4][4];
+	// End of Code Modification - Remaster Glass (Vulkan)
 } vkStageUniforms_t;
 
 // texgen and texture type values of common.glsl
@@ -111,6 +117,10 @@ enum {
 	VK_PROGRAM_STAGE,			// stage.frag: one material stage
 	VK_PROGRAM_LIGHT_VOLUME,	// lightvolume.frag: fog and blend lights
 	VK_PROGRAM_HEAT_HAZE,		// heathaze.frag: the stock heatHaze ARB programs
+	// Code Modification - Remaster Glass (Vulkan)
+	VK_PROGRAM_REMASTER_GLASS,	// remaster_glass.frag: mods/d3remaster/glprogs/d3remaster_glass.vfp
+	VK_PROGRAM_REMASTER_LIQUID,	// remaster_liquid.frag: mods/d3remaster/glprogs/d3remaster_liquid.vfp
+	// End of Code Modification - Remaster Glass (Vulkan)
 	VK_NUM_PROGRAMS
 };
 // End of Code Modification - Vulkan Renderer Stage 6
@@ -232,6 +242,10 @@ void VK_Backend_Init( void ) {
 	vkb.programFS[VK_PROGRAM_STAGE] = vkb.stageFS;
 	vkb.programFS[VK_PROGRAM_LIGHT_VOLUME] = VK_CreateShader( "lightvolume.frag", nvrhi::ShaderType::Pixel );
 	vkb.programFS[VK_PROGRAM_HEAT_HAZE] = VK_CreateShader( "heathaze.frag", nvrhi::ShaderType::Pixel );
+	// Code Modification - Remaster Glass (Vulkan)
+	vkb.programFS[VK_PROGRAM_REMASTER_GLASS] = VK_CreateShader( "remaster_glass.frag", nvrhi::ShaderType::Pixel );
+	vkb.programFS[VK_PROGRAM_REMASTER_LIQUID] = VK_CreateShader( "remaster_liquid.frag", nvrhi::ShaderType::Pixel );
+	// End of Code Modification - Remaster Glass (Vulkan)
 	vkb.historyViewSerial = 0;
 	vkb.historyView = false;
 	// End of Code Modification - Vulkan Renderer Stage 6
@@ -608,6 +622,10 @@ static void VK_SetupSurfaceUniforms( const drawSurf_t *surf, vkStageUniforms_t &
 	u.tex1Info[0] = -1;
 	u.tex2Info[0] = -1;
 	// End of Code Modification - Vulkan Renderer Stage 6
+	// Code Modification - Remaster Glass (Vulkan): no fourth / fifth texture
+	u.tex3Info[0] = -1;
+	u.tex4Info[0] = -1;
+	// End of Code Modification - Remaster Glass (Vulkan)
 }
 
 // RB_BindVariableStageImage() for the new renderer: the texture of a stage, cinematics are uploaded first
@@ -1289,12 +1307,18 @@ static void VK_FogAllLights( void ) {
 // the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map
 // port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock
 // programs. Other ARB program stages stay undrawn.
+static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name );	// Code Modification - Remaster Glass (Vulkan)
 static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage ) {
 	const newShaderStage_t *newStage = pStage->newStage;
 	if ( !vkb.is3D || !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
 		return;
 	}
 	const char *name = R_ARBProgramName( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
+	// Code Modification - Remaster Glass (Vulkan): the d3remaster glass and liquid programs
+	if ( name && VK_DrawRemasterProgram( surf, pStage, name ) ) {
+		return;
+	}
+	// End of Code Modification - Remaster Glass (Vulkan)
 	if ( !name || idStr::FindText( name, "heathaze", false ) < 0 ) {
 		return;
 	}
@@ -1354,6 +1378,114 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, VK_PROGRAM_HEAT_HAZE );
 }
 // End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////
+
+// Code Modification - Remaster Glass (Vulkan) ///////////////////////////////////////////////////////
+// The d3remaster mod's glass and liquid ARB programs as GLSL shaders (remaster_glass.frag,
+// remaster_liquid.frag). The mod's materials name the .vfp files; only the stage's images and vertexParms
+// are taken from them. Nothing in the base game uses these programs.
+
+// the screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
+// time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
+static void VK_RemasterScreenUniforms( vkStageUniforms_t &u, idImage *current ) {
+	const idScreenRect &vp = vkb.view->viewport;
+	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	if ( VK_Post_Active() ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		w = scene[2];
+		h = scene[3];
+	}
+	VK_SetVec4( u.extra[0], vkb.view->projectionMatrix[0], (float)vkr.height, vkb.view->floatTime, 0 );
+	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
+	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
+	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
+	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+}
+
+static void VK_RemasterImage( int info[4], const newShaderStage_t *newStage, int unit ) {
+	if ( unit < newStage->numFragmentProgramImages && newStage->fragmentProgramImages[unit] ) {
+		VK_SetTextureInfo( info, VK_ImageRef( newStage->fragmentProgramImages[unit] ) );
+	} else {
+		info[0] = -1;
+	}
+}
+
+static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name ) {
+	const bool glass = idStr::FindText( name, "d3remaster_glass", false ) >= 0;
+	const bool liquid = !glass && idStr::FindText( name, "d3remaster_liquid", false ) >= 0;
+	if ( !glass && !liquid ) {
+		return false;
+	}
+	const newShaderStage_t *newStage = pStage->newStage;
+	if ( !vkb.is3D ) {
+		return true;
+	}
+	vkStageUniforms_t u;
+	VK_SetupSurfaceUniforms( surf, u );
+	const float *regs = surf->shaderRegisters;
+	for ( int p = 0; p < newStage->numVertexParms && p < 4; p++ ) {
+		for ( int i = 0; i < 4; i++ ) {
+			u.prog[p][i] = regs[ newStage->vertexParms[p][i] ];
+		}
+	}
+	idImage *current = globalImages->currentRenderImage;
+	VK_SetTextureInfo( u.tex1Info, VK_ImageRef( current ) );
+	VK_RemasterScreenUniforms( u, current );
+	VK_SetVec4( u.color, 1, 1, 1, 1 );
+	VK_SetVec4( u.vertexColorScale, 1, 1, 1, 1 );
+	VK_SetVec4( u.vertexColorAdd, 0, 0, 0, 0 );
+	int program;
+	if ( glass ) {
+		// d3remaster_glass.vfp units: 0 _currentRender, 1 normal, 2 tint, 3 frost, 4 _currentRenderBlur
+		// (not used: the shader blurs _currentRender), 5 environment cube, 6 overlay, 7 reflection mask
+		VK_RemasterImage( u.texInfo, newStage, 1 );
+		if ( u.texInfo[0] < 0 ) {
+			VK_SetTextureInfo( u.texInfo, VK_ImageRef( globalImages->whiteImage ) );
+			u.prog[0][1] = 0.0f;	// no normal map: flat
+		}
+		VK_RemasterImage( u.tex2Info, newStage, 2 );
+		if ( u.tex2Info[0] < 0 ) {
+			VK_SetTextureInfo( u.tex2Info, VK_ImageRef( globalImages->whiteImage ) );
+		}
+		VK_RemasterImage( u.tex3Info, newStage, 3 );
+		VK_RemasterImage( u.tex4Info, newStage, 5 );
+		VK_RemasterImage( u.bumpInfo, newStage, 6 );
+		program = VK_PROGRAM_REMASTER_GLASS;
+	} else {
+		// d3remaster_liquid.vfp units: 0 _currentRender, 1 _liquidRipples, 2 flow normal map, 3 environment cube
+		VK_RemasterImage( u.texInfo, newStage, 2 );
+		if ( u.texInfo[0] < 0 ) {
+			VK_SetTextureInfo( u.texInfo, VK_ImageRef( globalImages->whiteImage ) );
+			u.prog[0][1] = 0.0f;
+		}
+		VK_SetTextureInfo( u.tex2Info, VK_ImageRef( globalImages->liquidRipplesImage ) );
+		VK_RemasterImage( u.tex3Info, newStage, 3 );
+		R_LiquidRipples_GetMapping( u.prog[3] );
+		// the shader needs local to world with the translation (ripples lie in world xy)
+		const float *m = surf->space->modelMatrix;
+		u.modelMatrixX[3] = m[12];
+		u.modelMatrixY[3] = m[13];
+		u.modelMatrixZ[3] = m[14];
+		// the liquid itself is an opaque PBR surface (pbrParms): with the renderer's own reflections it
+		// already mirrors the room in the image the overlay reads back, so the cube map only adds a sheen
+		extern idCVar r_vkReflections;
+		if ( vkb.lit && r_vkReflections.GetBool() ) {
+			u.prog[1][3] *= 0.15f;
+		}
+		program = VK_PROGRAM_REMASTER_LIQUID;
+	}
+	// a cube map where a 2D texture is expected (or the other way round) would read garbage
+	if ( u.tex4Info[0] >= 0 && u.tex4Info[2] != VK_TT_CUBE ) {
+		u.tex4Info[0] = -1;
+	}
+	if ( !glass && u.tex3Info[0] >= 0 && u.tex3Info[2] != VK_TT_CUBE ) {
+		u.tex3Info[0] = -1;
+	}
+	float polygonOffset = surf->material->TestMaterialFlag( MF_POLYGONOFFSET ) ? surf->material->GetPolygonOffset() : 0.0f;
+	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, program );
+	return true;
+}
+// End of Code Modification - Remaster Glass (Vulkan) ////////////////////////////////////////////////
 
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {

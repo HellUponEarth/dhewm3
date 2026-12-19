@@ -34,7 +34,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 static idCVar g_gore( "g_gore", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"extra gore: 0 = original blood effects, 1 = brutal (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = extreme (twice the blood)", 0, 2 );
-static idCVar g_goreSprayCount( "g_goreSprayCount", "10", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+// Code Modification - Gore Amount: defaults raised to about three times the blood of the first
+// version (user request: closer to Brutal Doom), with the budgets raised to match.
+static idCVar g_goreSprayCount( "g_goreSprayCount", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"gore: blood drops thrown per hit (multiplied by g_gore)", 0, 64 );
 static idCVar g_goreSpraySpeed( "g_goreSpraySpeed", "360", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: launch speed of sprayed blood drops in units per second" );
@@ -44,22 +46,30 @@ static idCVar g_goreWoundBleedTime( "g_goreWoundBleedTime", "12", CVAR_GAME | CV
 	"gore: seconds a wound keeps dripping (0 = wounds don't drip)" );
 static idCVar g_goreWallRuns( "g_goreWallRuns", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a wall runs down it (0 = never)", 0.0f, 1.0f );
-static idCVar g_goreCeilingDrips( "g_goreCeilingDrips", "0.4", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_goreCeilingDrips( "g_goreCeilingDrips", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a ceiling drips from it (0 = never)", 0.0f, 1.0f );
 static idCVar g_goreGibScale( "g_goreGibScale", "4", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: how much more blood a gibbing throws than a hit" );
-static idCVar g_goreMaxDrops( "g_goreMaxDrops", "512", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar g_goreMaxDrops( "g_goreMaxDrops", "1536", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"gore: blood drops in flight at most", 16, 4096 );
-static idCVar g_goreMaxDecalsPerFrame( "g_goreMaxDecalsPerFrame", "32", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar g_goreMaxDecalsPerFrame( "g_goreMaxDecalsPerFrame", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"gore: blood decals projected per frame at most (decal projection costs CPU)", 1, 256 );
+static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.6", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"gore: chance that a hit throws blood up onto the ceiling above it, which then drips (gibbing always does; 0 = never)", 0.0f, 1.0f );
+static idCVar g_goreWoundDripRate( "g_goreWoundDripRate", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"gore: how many times faster than the first version a wound drips (1 = first version)", 0.25f, 8.0f );
+// End of Code Modification - Gore Amount
 static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARCHIVE,
 	"gore: particle shown where blood drips from (empty = the wound particle of the bleeding monster)" );
 
 idGoreManager	goreManager;
 
-static const int GORE_MAX_RUNS		= 128;
-static const int GORE_MAX_DRIPS		= 192;
-static const int GORE_MAX_EMITTERS	= 128;
+// Code Modification - Gore Amount: room for three times the blood
+static const int GORE_MAX_RUNS		= 384;
+static const int GORE_MAX_DRIPS		= 512;
+static const int GORE_MAX_EMITTERS	= 256;
+static const float GORE_CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
+// End of Code Modification - Gore Amount
 static const int GORE_DROP_LIFE		= 4000;		// a drop that never hits anything is removed after this
 
 // removes by moving the last element into the hole; the think loops walk backwards, so the
@@ -250,20 +260,11 @@ void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 	const float level = Level();
 	if ( n.z < -0.7f ) {
 		// ceiling: drips onto whatever is below a few times
-		if ( drips.Num() < GORE_MAX_DRIPS && rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
-			goreDrip_t &d = drips.Alloc();
-			d.ent = NULL;
-			d.joint = INVALID_JOINT;
-			d.localOrigin.Zero();
-			d.pos = tr.endpos + n * 0.5f;
-			d.normal = n;
-			d.splat = drop.splat;
-			d.particle = DripParticle( drop.particle );
-			d.dripsLeft = 2 + rnd.RandomInt( 4.0f * level );
-			d.nextTime = gameLocal.time + 300 + rnd.RandomInt( 1200 );
-			d.endTime = gameLocal.time + 60000;
-			d.nextBleedTime = 0;
+		// Code Modification - Gore Amount: shared with CeilingSplash()
+		if ( rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
+			AddCeilingDrip( tr.endpos, n, drop.splat, drop.particle );
 		}
+		// End of Code Modification - Gore Amount
 	} else if ( idMath::Fabs( n.z ) < 0.6f ) {
 		// wall: runs down
 		if ( runs.Num() < GORE_MAX_RUNS && rnd.RandomFloat() < g_goreWallRuns.GetFloat() ) {
@@ -277,6 +278,96 @@ void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 		}
 	}
 }
+
+// Code Modification - Gore Amount: Blood on the ceiling. The sprayed drops of the first version
+// rarely got there: thrown at g_goreSpraySpeed they rise only about 60 units, less than most Doom 3
+// ceilings, so ceiling drips almost never started.
+/*
+================
+idGoreManager::AddCeilingDrip
+
+A ceiling splat that drips onto whatever is below a few times.
+================
+*/
+bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, const idMaterial *splat, const idDeclParticle *particle ) {
+	if ( drips.Num() >= GORE_MAX_DRIPS || !splat ) {
+		return false;
+	}
+	const float level = Level();
+	goreDrip_t &d = drips.Alloc();
+	d.ent = NULL;
+	d.joint = INVALID_JOINT;
+	d.localOrigin.Zero();
+	d.pos = pos + normal * 0.5f;
+	d.normal = normal;
+	d.splat = splat;
+	d.particle = DripParticle( particle );
+	d.dripsLeft = 4 + rnd.RandomInt( 8.0f * level );
+	d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 900 );
+	d.endTime = gameLocal.time + 90000;
+	d.nextBleedTime = 0;
+	return true;
+}
+
+/*
+================
+idGoreManager::CeilingReachSpeed
+
+Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is
+no ceiling within GORE_CEILING_RANGE).
+================
+*/
+float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
+	const idVec3 up = -GoreGravityDir();
+	trace_t tr;
+	if ( !gameLocal.clip.TracePoint( tr, origin, origin + up * GORE_CEILING_RANGE, CONTENTS_SOLID, NULL ) ) {
+		return minSpeed;
+	}
+	const float height = ( tr.endpos - origin ) * up;
+	const float g = Max( gameLocal.GetGravity().Length(), 1.0f );
+	// v^2 = 2 g h, with some to spare so the drops still hit hard
+	return Max( minSpeed, idMath::Sqrt( 2.0f * g * Max( height, 0.0f ) ) * ( 1.15f + 0.25f * rnd.RandomFloat() ) );
+}
+
+/*
+================
+idGoreManager::CeilingSplash
+
+Blood thrown straight up from a hit: splats on the ceiling above it that then drip. The splats are
+placed directly (one trace each) instead of being flown there, so they appear even when the
+drop budget is full.
+================
+*/
+void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat, const idDeclParticle *particle, int count, float size ) {
+	if ( !splat || count <= 0 ) {
+		return;
+	}
+	const idVec3 up = -GoreGravityDir();
+	idVec3 right, fwd;
+	up.NormalVectors( right, fwd );
+	for ( int i = 0; i < count; i++ ) {
+		// spread out over the ceiling, wider the higher it is
+		const idVec3 dir = RandomCone( up, 0.45f );
+		trace_t tr;
+		if ( !gameLocal.clip.TracePoint( tr, origin, origin + dir * GORE_CEILING_RANGE, CONTENTS_SOLID, NULL ) ) {
+			continue;
+		}
+		if ( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
+			continue;	// sky
+		}
+		const idVec3 &n = tr.c.normal;
+		if ( n * up > -0.7f ) {
+			continue;	// hit a wall on the way up; the sprays cover walls
+		}
+		if ( !Splat( tr.endpos, -n, size * ( 0.6f + 0.8f * rnd.RandomFloat() ), splat ) ) {
+			return;	// decal budget used up this frame
+		}
+		if ( rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
+			AddCeilingDrip( tr.endpos, n, splat, particle );
+		}
+	}
+}
+// End of Code Modification - Gore Amount
 
 /*
 ================
@@ -330,7 +421,13 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	// ceilings get some too
 	Spray( origin, d, 0.6f, count, speed, splat, bleed );
 	Spray( origin, -d, 0.9f, count / 3, speed * 0.6f, splat, bleed );
-	Spray( origin, -GoreGravityDir(), 0.8f, count / 4, speed * 0.8f, splat, bleed );
+	// Code Modification - Gore Amount: the upward spray is thrown hard enough to reach the ceiling,
+	// and some hits paint the ceiling above them right away
+	Spray( origin, -GoreGravityDir(), 0.5f, count / 4, CeilingReachSpeed( origin, speed * 0.8f ), splat, bleed );
+	if ( rnd.RandomFloat() < g_goreCeilingSplash.GetFloat() ) {
+		CeilingSplash( origin, splat, bleed, 1 + rnd.RandomInt( 2.0f * level ), Max( g_goreSplatSize.GetFloat(), 1.0f ) );
+	}
+	// End of Code Modification - Gore Amount
 
 	// an extra burst of the stock wound particle, so the spray is visible while it flies
 	if ( bleed ) {
@@ -409,8 +506,12 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	if ( d.Normalize() < 0.001f ) {
 		d = up;
 	}
-	Spray( center, up, 1.0f, count / 2, speed, splat, bleed );
+	// Code Modification - Gore Amount: part of the burst reaches the ceiling, which drips afterwards
+	Spray( center, up, 1.0f, count / 3, speed, splat, bleed );
+	Spray( center, up, 0.4f, count / 6, CeilingReachSpeed( center, speed ), splat, bleed );
 	Spray( center, d, 0.8f, count / 2, speed, splat, bleed );
+	CeilingSplash( center, splat, bleed, idMath::FtoiFast( 4.0f * level ), Max( g_goreSplatSize.GetFloat(), 1.0f ) * 1.5f );
+	// End of Code Modification - Gore Amount
 
 	// bursts of the wound particle scattered over the body
 	if ( bleed ) {
@@ -432,6 +533,15 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 			// a pool is worth going over the per frame budget for
 			decalsThisFrame = Min( decalsThisFrame, g_goreMaxDecalsPerFrame.GetInteger() - 1 );
 			Splat( tr.endpos, -tr.c.normal, poolSize, splat );
+			// Code Modification - Gore Amount: a wider, uneven pool made of a few overlapping splats
+			idVec3 right, fwd;
+			up.NormalVectors( right, fwd );
+			for ( int i = 0; i < 3; i++ ) {
+				const idVec3 offset = ( right * rnd.CRandomFloat() + fwd * rnd.CRandomFloat() ) * poolSize * 0.6f;
+				decalsThisFrame = Min( decalsThisFrame, g_goreMaxDecalsPerFrame.GetInteger() - 1 );
+				Splat( tr.endpos + offset, -tr.c.normal, poolSize * ( 0.5f + 0.4f * rnd.RandomFloat() ), splat );
+			}
+			// End of Code Modification - Gore Amount
 		}
 	}
 }
@@ -500,7 +610,10 @@ void idGoreManager::ThinkDrips( void ) {
 		if ( wound ) {
 			// drips slow down as the wound runs dry
 			const float left = idMath::ClampFloat( 0.0f, 1.0f, (float)( d.endTime - gameLocal.time ) / SEC2MS( Max( g_goreWoundBleedTime.GetFloat(), 0.1f ) ) );
-			d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 400 ) + idMath::FtoiFast( ( 1.0f - left ) * 900.0f );
+			// Code Modification - Gore Amount: g_goreWoundDripRate times as often as the first version
+			const float rate = Max( g_goreWoundDripRate.GetFloat(), 0.25f );
+			d.nextTime = gameLocal.time + idMath::FtoiFast( ( 200 + rnd.RandomInt( 400 ) + ( 1.0f - left ) * 900.0f ) / rate );
+			// End of Code Modification - Gore Amount
 		} else {
 			if ( --d.dripsLeft <= 0 || gameLocal.time > d.endTime ) {
 				GoreRemoveFast( drips, i );

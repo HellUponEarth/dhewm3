@@ -14,15 +14,17 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | cvar | default | meaning |
 |---|---|---|
 | `g_gore` | 0 | 0 = original, 1 = brutal, 2 = extreme (twice the blood) |
-| `g_goreSprayCount` | 10 | blood drops thrown per hit (times `g_gore`) |
+| `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
 | `g_goreSpraySpeed` | 360 | launch speed of the drops |
 | `g_goreSplatSize` | 20 | average splat size |
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
 | `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
-| `g_goreCeilingDrips` | 0.4 | chance that blood on a ceiling drips from it |
+| `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
+| `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
+| `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
 | `g_goreGibScale` | 4 | how much more blood a gibbing throws |
-| `g_goreMaxDrops` | 512 | drops in flight at most |
-| `g_goreMaxDecalsPerFrame` | 32 | decal projections per frame at most (CPU cost) |
+| `g_goreMaxDrops` | 1536 | drops in flight at most |
+| `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
 | `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
 
 What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
@@ -34,7 +36,13 @@ generator, is not saved in savegames and is cleared on map change. `g_bloodEffec
 off as well.
 
 Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal projections per
-frame while blood is flying; nothing with `g_gore 0`.
+frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
+version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
+costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+
+Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
+launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and
+`g_goreCeilingSplash` paints the ceiling straight above some hits (every gibbing), which then drips.
 
 ## Shotgun (`g_shotgunDamageScale`, `g_shotgunSpreadScale`)
 
@@ -135,6 +143,22 @@ Frosted edges follow the texture tiles: on panes mapped with one tile per pane t
 frame; on materials whose texture repeats across a pane they repeat too (`--glass-frost-width`,
 `--glass-frost 0`). Models and crystals get no frost. `--no-glass` keeps the original materials.
 
+## Glass and liquids on the Vulkan renderer
+
+The Vulkan renderer has no ARB programs, so it runs the two programs as GLSL shaders
+(`neo/renderer/Vulkan/shaders/remaster_glass.frag`, `remaster_liquid.frag`), chosen by the program name
+in the mod's materials; the material stages, images and vertexParms are the same. Differences:
+
+- the frost blur is a 16 tap disk over `_currentRender` (no mipmapped `_currentRenderBlur`), rotated per
+  pixel so temporal AA smooths it;
+- glass takes its tangent frame from screen derivatives, and the smudge reflection mask is not used;
+- a liquid's own surface is an opaque PBR material, so with `r_vkReflections` it already mirrors the
+  room (screen space and ray traced) in the image the overlay reads back: the cube map then only adds a
+  sheen (15%).
+
+Cost: one draw per glass or liquid surface with one screen copy, as before; frosted glass reads up to
+17 screen texels per pixel on its frosted border.
+
 ## Liquids and interactive water (`glprogs/d3remaster_liquid.vfp`, `r_liquidRipples`)
 
 Doom 3's liquids (Hell lava, slime and blood pools, the dirty water, radioactive and teleporter goo,
@@ -187,7 +211,7 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 ```
 
 * Upscales every texture under `textures/`, `models/` and `particles/` (guis and fonts stay
-  pixel exact) by 2x by default: Lanczos, a light unsharp mask and a little synthesized fine
+  pixel exact) by 4x by default (tool 1.4; up to `--max-size` 4096): Lanczos, a light unsharp mask and a little synthesized fine
   detail that follows the local contrast of the original. `--ai-upscaler` blends in the result
   of Real-ESRGAN ncnn-vulkan if you have it (`--ai-blend`, default 0.5). Normal maps are
   resampled as vectors, get fine detail from the colour map and are renormalized.
@@ -197,7 +221,15 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * `remaster.cfg` sets `r_pbr 1`, `g_gore 1`, the shotgun buff and `image_usePrecompressedTextures 0` (otherwise the game's own
   .dds copies would be used instead of the upscaled textures).
 
-Run it again with `--force` to regenerate; `--scale 4` for a stronger upscale, `--no-upscale`
-for PBR data only. For Resurrection of Evil pass `--game base --game d3xp`.
+Run it again with `--force` to regenerate; `--scale 2` for the gentler upscale of earlier versions,
+`--no-upscale` for PBR data only. A run with another scale than the last one makes the images and ORM
+maps again (`d3remaster_scale.txt` in the output folder records it, so an interrupted run resumes).
+A 4x mod is about four times the size of a 2x one on disk and in video memory.
+
+ORM maps: R ambient occlusion (cavities of the normal map), G roughness (from the specular map and
+the material class, rougher where the normal map is bumpy), B metalness (metal classes only, where
+the specular map is bright). The PBR model takes a metal's colour from the colour map, and Doom 3
+paints metals dark there and keeps their brightness in the specular map, so pixels with a dark colour
+map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil pass `--game base --game d3xp`.
 
 The output folder is derived from copyrighted game data: keep it for yourself.
