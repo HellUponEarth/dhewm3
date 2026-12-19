@@ -53,7 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 // (12 bytes), plus the per frame BLAS build of the displaced copies (like other dynamic geometry); memory up
 // to about 85 bytes per output triangle in the dynamic pool (r_vkTessMaxTriangles 1M: about 85 MB per view).
 // CPU: the topology of a geometry once (an edge map), then a few hundred instructions per surface and view.
-// With r_vkTessellation 0 (the default) nothing of this runs and no height map is loaded.
+// On by default (user decision); with r_vkTessellation 0 nothing of this runs and no height map is loaded.
 //
 // Limits: static geometry only (world, func_static and static models; skinned characters are not
 // displaced); one level per surface; decals, alpha tested and translucent surfaces are not displaced.
@@ -73,7 +73,7 @@ If you have questions concerning this license or the applicable additional terms
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						  idImage **image, idVec4 matrix[2], float color[4] );
 
-idCVar r_vkTessellation( "r_vkTessellation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+idCVar r_vkTessellation( "r_vkTessellation", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"compute shader tessellation with height map displacement of materials with a displacementMap (or a heightmap() bump map, r_vkTessAuto)" );
 idCVar r_vkTessPixels( "r_vkTessPixels", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"target length in pixels of a tessellated edge (smaller = more triangles)", 1.0f, 256.0f );

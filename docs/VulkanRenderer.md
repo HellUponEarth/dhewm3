@@ -98,7 +98,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
-| `r_vkTessellation` | `0` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
+| `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
 | `r_vkTessPixels` / `r_vkTessMaxLevel` / `r_vkTessMaxTriangles` | `8` / `16` / `1000000` | Target length of a tessellated edge in pixels, most subdivisions of a base edge, most tessellated triangles per view. |
 | `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessEdgeFade` | `1536` / `1` / `0.15` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, share of a triangle over which the depth fades in next to borders and seams. |
 | `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `0.5` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
@@ -584,7 +584,7 @@ the Quake 4 and Prey game code.
 
 Materials can have real geometric depth from a height map. The renderer has no hardware tessellation stage
 (the visibility buffer is drawn by mesh shaders), so the subdivision runs in two compute passes, the same way
-GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). Off by default: `r_vkTessellation 1`.
+GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by default; `r_vkTessellation 0` turns it off.
 
 * **Material keywords**: `displacementMap <image>` is a height map (red channel, white = high) in the bump
   map's texture space; `displacementParms <depth> <bias>` moves a vertex `( height - bias ) * depth` world
