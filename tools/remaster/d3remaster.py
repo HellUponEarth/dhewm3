@@ -16,14 +16,16 @@ Usage (Windows example):
     copy. Start the game with  +set fs_game d3remaster  or pick "Doom 3 Remastered" in the
     launcher.
 
-Needs Python 3.8+, numpy and Pillow (py -3 -m pip install numpy pillow).
+Needs Python 3.8+, numpy and Pillow (py -3 -m pip install numpy pillow), and for the AI upscaler
+onnx and onnxruntime-directml (run_d3remaster.bat installs all of them).
 
 Upscaling ("gentle"):
   * colour / specular maps: Lanczos resampling, a light unsharp mask and a small amount of
     synthesized fine detail whose strength follows the local contrast of the original, so flat
     areas stay flat and only already detailed areas gain grain at the new resolution;
-  * optionally an AI upscaler (Real-ESRGAN ncnn-vulkan, BSD-3, downloaded by you) whose result
-    is blended with the Lanczos image (--ai-blend) so it can't change the look of the art;
+  * an AI upscaler built into the tool (esrgan.py: Real-ESRGAN, BSD-3, weights downloaded on the
+    first run, run on the GPU with onnxruntime-directml) whose result is blended with the Lanczos
+    image (--ai-blend) so it can't change the look of the art; without onnxruntime it is skipped;
   * normal maps are resampled as vectors, get extra fine detail from the colour map's high
     frequencies and are renormalized (AI upscalers would damage normals, so they never see them);
   * alpha channels are resampled on their own, so alpha tested grates keep their edges.
@@ -57,7 +59,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.4"
+VERSION = "1.5"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -404,7 +406,12 @@ class Upscaler:
         self.detail = args.detail
         self.sharpen = args.sharpen
         self.ai_exe = args.ai_upscaler
+        self.ai_onnx = args.ai_onnx
+        self.ai_device = args.ai_device
+        self.ai_tile = args.ai_tile
         self.ai_blend = args.ai_blend
+        self.ai_models = args.ai_models
+        self.ai_model = args.ai_model
         self.max_size = args.max_size
 
     def target_size(self, h, w):
@@ -414,22 +421,49 @@ class Upscaler:
         return h * s, w * s
 
     def ai(self, rgb, th, tw):
-        """Real-ESRGAN ncnn-vulkan, resized to the target; None when unavailable"""
+        """4x AI upscale resized to the target; None when there is no AI upscaler"""
+        if self.ai_onnx:
+            return self.ai_builtin(rgb, th, tw)
         if not self.ai_exe:
             return None
+        # Textures tile: the network would treat the image border as an edge and leave a seam, so it
+        # sees the image with a wrapped margin that is cut off again afterwards.
+        h, w = rgb.shape[:2]
+        pad = min(16, h // 2, w // 2)
+        padded = np.pad(rgb, ((pad, pad), (pad, pad), (0, 0)), mode="wrap") if pad > 0 else rgb
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "in.png")
             dst = os.path.join(tmp, "out.png")
-            Image.fromarray(np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(src)
+            Image.fromarray(np.clip(padded * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(src)
+            cmd = [self.ai_exe, "-i", src, "-o", dst, "-s", "4", "-f", "png"]
+            if self.ai_models:
+                cmd += ["-m", self.ai_models, "-n", self.ai_model]
             try:
-                subprocess.run([self.ai_exe, "-i", src, "-o", dst, "-s", "4"], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 out = np.asarray(Image.open(dst).convert("RGB")).astype(np.float32) / 255.0
+                if pad > 0:
+                    out = out[pad * 4:pad * 4 + h * 4, pad * 4:pad * 4 + w * 4]
             except (OSError, subprocess.CalledProcessError) as e:
                 print("warning: AI upscaler failed (%s), using Lanczos only" % e)
                 self.ai_exe = None
                 return None
         return resize(out, tw, th)
+
+    def ai_builtin(self, rgb, th, tw):
+        """Real-ESRGAN run by esrgan.py; one onnxruntime session per worker process"""
+        global _ai_session
+        try:
+            if _ai_session is None:
+                import esrgan
+                _ai_session = esrgan.Upscaler4x(self.ai_onnx, tile=self.ai_tile, device=self.ai_device)
+            out = _ai_session.upscale(rgb, wrap=True)
+        except Exception as e:
+            if _ai_session is not False:
+                print("warning: AI upscaler failed (%s), using Lanczos only" % e)
+            _ai_session = False
+            self.ai_onnx = None
+            return None
+        return resize(np.clip(out, 0.0, 1.0), tw, th)
 
     def color(self, arr, name, grain=1.0):
         h, w = arr.shape[:2]
@@ -648,6 +682,7 @@ def job_pbr(task):
 
 
 _worker_fs = {}
+_ai_session = None  # esrgan.Upscaler4x of this worker process, False after a failure
 
 
 def worker_fs(dirs):
@@ -985,8 +1020,20 @@ def main():
     ap.add_argument("--max-size", type=int, default=4096, help="largest output texture side")
     ap.add_argument("--detail", type=float, default=0.06, help="strength of synthesized fine detail (0 = none)")
     ap.add_argument("--sharpen", type=float, default=0.35, help="unsharp mask amount after resampling")
-    ap.add_argument("--ai-upscaler", default=None, help="path to realesrgan-ncnn-vulkan(.exe) (optional)")
+    ap.add_argument("--ai-model", default="x4plus",
+                    help="built-in AI model: x4plus (best) or general (about 10x faster); with --ai-upscaler the "
+                         "model name passed to that program (-n)")
     ap.add_argument("--ai-blend", type=float, default=0.5, help="share of the AI result in colour maps (0..1)")
+    ap.add_argument("--ai-device", default="gpu", choices=("gpu", "cpu", "auto"),
+                    help="where the built-in AI runs; cpu works everywhere but takes days for the whole game")
+    ap.add_argument("--ai-jobs", type=int, default=2, help="worker processes while the AI upscales (each holds a GPU session)")
+    ap.add_argument("--ai-tile", type=int, default=256, help="AI tile size in source pixels (lower it if the GPU runs out of memory)")
+    ap.add_argument("--ai-cache", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"),
+                    help="folder for the downloaded AI weights and the generated network")
+    ap.add_argument("--ai-upscaler", default=None,
+                    help="use an external Real-ESRGAN ncnn-vulkan program (e.g. upscayl-bin.exe) instead of the built-in one")
+    ap.add_argument("--ai-models", default=None, help="model folder of --ai-upscaler (-m)")
+    ap.add_argument("--no-ai", action="store_true", help="Lanczos and synthesized detail only")
     ap.add_argument("--ao-strength", type=float, default=1.0, help="strength of the cavity occlusion")
     ap.add_argument("--prefixes", default="textures/,models/,particles/",
                     help="comma separated image folders to upscale (guis and fonts stay pixel exact)")
@@ -1004,6 +1051,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
+    find_ai_upscaler(args)
 
     if not args.out:
         args.out = os.path.join(os.path.dirname(os.path.abspath(args.game[0])), "d3remaster")
@@ -1059,7 +1107,12 @@ def main():
 
     # a run with another --scale than the last one redoes the images (and their ORM maps): outputs
     # older than the moment the scale changed are stale. Kept in a file so a resumed run keeps going.
-    stale_before = scale_epoch(out_dir, args.scale)
+    upscaler = "lanczos"
+    if args.ai_onnx:
+        upscaler = "esrgan-%s%d" % (args.ai_model, round(args.ai_blend * 100))
+    elif args.ai_upscaler:
+        upscaler = "%s%d" % (args.ai_model if args.ai_models else "ai", round(args.ai_blend * 100))
+    stale_before = scale_epoch(out_dir, "x%d+%s" % (args.scale, upscaler))
 
     def current(path):
         return os.path.exists(path) and not args.force and os.path.getmtime(path) >= stale_before
@@ -1082,8 +1135,9 @@ def main():
         tasks.append((args.game, src, dst, role, dsrc, args))
 
     if tasks:
-        print("upscaling %d images x%d with %d jobs ..." % (len(tasks), args.scale, args.jobs))
-        run(job_upscale, tasks, args.jobs)
+        jobs = min(args.jobs, max(1, args.ai_jobs)) if args.ai_onnx else args.jobs
+        print("upscaling %d images x%d with %d jobs ..." % (len(tasks), args.scale, jobs))
+        run(job_upscale, tasks, jobs)
 
     # --- PBR maps and material files ---------------------------------------------------------
     # --- glass ------------------------------------------------------------------------------
@@ -1380,26 +1434,72 @@ def guarded(fn, task):
         return str(task[1] if len(task) > 1 else task), "failed: %s" % e
 
 
-def scale_epoch(out_dir, scale):
-    """time before which upscaled images and ORM maps in out_dir were made at another scale"""
+def find_ai_upscaler(args):
+    """sets args.ai_onnx (built-in Real-ESRGAN) or keeps args.ai_upscaler (external program);
+    falls back to Lanczos with a note when neither can run"""
+    args.ai_onnx = None
+    if args.no_ai or args.ai_blend <= 0 or args.no_upscale:
+        args.ai_upscaler = None
+        return
+    if args.ai_upscaler:
+        if not os.path.isfile(args.ai_upscaler):
+            sys.exit("d3remaster: --ai-upscaler %s not found" % args.ai_upscaler)
+        if not args.ai_models:
+            models = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(args.ai_upscaler))), "models")
+            if os.path.isfile(os.path.join(models, args.ai_model + ".param")):
+                args.ai_models = models
+        print("AI upscaler: %s (model %s, %d%% of the colour maps)" % (
+            args.ai_upscaler, args.ai_model if args.ai_models else "default", round(args.ai_blend * 100)))
+        return
+    try:
+        import esrgan
+        if args.ai_model not in esrgan.MODELS:
+            sys.exit("d3remaster: --ai-model must be one of %s" % ", ".join(esrgan.MODELS))
+        import onnx  # noqa: F401  (needed to build the network)
+        import onnxruntime
+    except ImportError as e:
+        print("note: no AI upscaling (%s). Install it with:  py -3 -m pip install onnx onnxruntime-directml" % e)
+        return
+    providers = onnxruntime.get_available_providers()
+    gpu = [p for p in providers if p in ("DmlExecutionProvider", "CUDAExecutionProvider")]
+    if args.ai_device == "gpu" and not gpu:
+        print("note: no AI upscaling: onnxruntime has no GPU support here (%s). Install onnxruntime-directml, "
+              "or pass --ai-device cpu (very slow)" % ", ".join(providers))
+        return
+    try:
+        args.ai_onnx = esrgan.prepare(args.ai_model, os.path.abspath(args.ai_cache))
+        # one test run in this process, so a broken GPU setup shows here and not in every worker
+        test = esrgan.Upscaler4x(args.ai_onnx, tile=args.ai_tile, device=args.ai_device)
+        test.upscale(np.zeros((8, 8, 3), np.float32))
+    except Exception as e:
+        print("note: no AI upscaling: %s" % e)
+        args.ai_onnx = None
+        return
+    print("AI upscaler: Real-ESRGAN %s on %s (%d%% of the colour maps)" % (
+        args.ai_model, test.provider.replace("ExecutionProvider", ""), round(args.ai_blend * 100)))
+
+
+def scale_epoch(out_dir, key):
+    """time before which upscaled images and ORM maps in out_dir were made with another setting
+    (key: scale and upscaler)"""
     path = os.path.join(out_dir, "d3remaster_scale.txt")
     old = None
     try:
         with open(path) as f:
             parts = f.read().split()
-            old, epoch = int(parts[0]), float(parts[1])
+            old, epoch = parts[0], float(parts[1])
     except (OSError, ValueError, IndexError):
         pass
-    if old == scale:
+    if old == key:
         return epoch
     if old is None and os.path.isdir(os.path.join(out_dir, "textures")):
-        old = 2     # made by a version before 1.4, which upscaled 2x and kept no record
+        old = "x2"  # made by a version before 1.4, which upscaled 2x and kept no record
     epoch = time.time() if old is not None else 0.0
     os.makedirs(out_dir, exist_ok=True)
     with open(path, "w") as f:
-        f.write("%d %.3f\n" % (scale, epoch))
+        f.write("%s %.3f\n" % (key, epoch))
     if old is not None:
-        print("upscale changed from x%d to x%d: images and ORM maps are made again" % (old, scale))
+        print("upscale changed from %s to %s: images and ORM maps are made again" % (old, key))
     return epoch
 
 

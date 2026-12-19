@@ -3,6 +3,8 @@ rem Code Modification - Remaster Texture Tool: double-click launcher. Place this
 rem the game's base folder (e.g. "DOOM 3\d3remaster_tool"); writes "DOOM 3\d3remaster".
 rem Finds Python as the "py" launcher, as "python" on the PATH, or runs it through uv (which
 rem downloads its own Python); without any of them it says how to install Python.
+rem Also installs onnx + onnxruntime-directml for the built-in AI upscaler (esrgan.py, runs on any
+rem DirectX 12 GPU); if they can't be installed the tool upscales without AI.
 setlocal
 cd /d "%~dp0"
 set ARGS=d3remaster.py --game "..\base" --mod-source "mods\d3remaster" %*
@@ -10,6 +12,7 @@ set ARGS=d3remaster.py --game "..\base" --mod-source "mods\d3remaster" %*
 where py >nul 2>nul
 if not errorlevel 1 (
 	py -3 -m pip install --quiet numpy pillow
+	py -3 -m pip install --quiet onnx onnxruntime-directml
 	py -3 %ARGS%
 	goto done
 )
@@ -17,12 +20,13 @@ rem the Microsoft Store stub "python.exe" only opens the Store: check that it re
 python -c "import sys" >nul 2>nul
 if not errorlevel 1 (
 	python -m pip install --quiet numpy pillow
+	python -m pip install --quiet onnx onnxruntime-directml
 	python %ARGS%
 	goto done
 )
 where uv >nul 2>nul
 if not errorlevel 1 (
-	uv run --python 3.12 --with numpy --with pillow python %ARGS%
+	uv run --python 3.12 --with numpy --with pillow --with onnx --with onnxruntime-directml python %ARGS%
 	goto done
 )
 echo Python 3 was not found. Install it with:
