@@ -55,7 +55,9 @@ public:
 	static void			Hit( bool kill );
 
 	// level map
-	static void			ToggleMap( void );
+	// Code Modification - PDA Map: inPda opens the map inside the open PDA; it closes with the PDA
+	static void			ToggleMap( bool inPda = false );
+	// End of Code Modification - PDA Map
 	static bool			MapOpen( void );
 	static void			ZoomMap( float factor );
 

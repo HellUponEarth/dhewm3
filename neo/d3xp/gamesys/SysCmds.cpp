@@ -2402,7 +2402,7 @@ static void ToggleMap_f( const idCmdArgs &args ) {
 	if ( gameLocal.GetLocalPlayer() == NULL || gameLocal.isMultiplayer ) {
 		return;
 	}
-	idRemasterHud::ToggleMap();
+	idRemasterHud::ToggleMap( gameLocal.GetLocalPlayer()->objectiveSystemOpen );	// Code Modification - PDA Map
 }
 
 static void MapZoom_f( const idCmdArgs &args ) {
