@@ -39,11 +39,12 @@ atlas, indirect lighting, bump self-shadows, ray traced shadows, bounce light (G
 HDR, bloom, god rays, screen space and cubemap reflections, SSAO, TAA, depth of field, motion blur,
 smooth grates/fences (alpha to coverage), sharpen, a cinematic look, mesh decals, virtual texturing,
 GPU particles, lit particles, interactive water, cloth, procedural animation, multithreading, GPU
-skinning, clustered lighting, merged draw calls and bindless textures. Each effect has one switch and
+skinning (and full GPU skinning), GPU shadow volumes, GPU culling, GPU light culling, GPU deforms,
+GPU ray tracing updates, clustered lighting, merged draw calls and bindless textures. Each effect has one switch and
 at most one Quality or Strength slider, which sets several of the effect's cvars to values that work
 together; presets (Original, Low, Medium, High, Ultra) fill everything in at once. Ray tracing and the
 other newer renderer features (GPU skinning, clustered lighting, mesh decals, virtual texturing, GPU
-particles, draw merging, bindless) are not part of any preset until they have been checked in game. The graphics choices are only used
+particles, draw merging, bindless and the other GPU driven options) are not part of any preset until they have been checked in game. The graphics choices are only used
 when "Let the launcher set the graphics options" is ticked (off by default). They are applied after
 the config files (so they win over dhewm.cfg, and are saved into it), but the command line still wins.
 

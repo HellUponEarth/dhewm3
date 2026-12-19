@@ -212,11 +212,19 @@ enum gfxEffect_t {
 	GFX_JOBS,
 	GFX_DYNRES,			// Code Modification - Dynamic Resolution: outside GFX_HDR..GFX_CINEMATIC, turns r_postProcess on itself
 	GFX_GPUSKINNING,	// Code Modification - GPU Skinning
+	GFX_GPUSKINNINGFULL,	// Code Modification - Launcher GPU Driven: listed right under GPU skinning, which it extends
 	// Code Modification - Launcher Rendering Effects
 	GFX_CLUSTERED,
 	GFX_DRAWMERGE,
 	GFX_BINDLESS,
 	// End of Code Modification - Launcher Rendering Effects
+	// Code Modification - Launcher GPU Driven: toggles of PRs 21-23
+	GFX_GPUSHADOWVOLUMES,
+	GFX_GPUCULLING,
+	GFX_GPULIGHTCULLING,
+	GFX_GPUDEFORMS,
+	GFX_RTGPUREFIT,
+	// End of Code Modification - Launcher GPU Driven
 	GFX_COUNT
 };
 
@@ -352,6 +360,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Animates characters on the graphics card instead of the CPU (needs OpenGL 3.0).\n"
 		"Saves CPU time in fights with many monsters; shading on bent joints can differ slightly. GPU cost: low." },
 	// End of Code Modification - GPU Skinning
+	// Code Modification - Launcher GPU Driven: listed right under GPU skinning, which it extends
+	{ "gpuSkinningFull", "Full GPU skinning", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Only shown with GPU skinning on: the CPU stops skinning character positions every frame and only\n"
+		"does it when something asks for them (hit traces, blood splats, ray tracing). Saves more CPU time." },
+	// End of Code Modification - Launcher GPU Driven
 	// Code Modification - Launcher Rendering Effects
 	{ "clusteredForward", "Clustered lighting", NULL, GFX_SLIDER_NONE, NULL, 0,
 		"Shades walls and floors once with all their lights instead of once per light. Faster in rooms\n"
@@ -364,6 +377,23 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Lets the graphics card pick textures itself (needs GL_ARB_bindless_texture, most\n"
 		"NVIDIA and AMD drivers). Used by merged draw calls." },
 	// End of Code Modification - Launcher Rendering Effects
+	// Code Modification - Launcher GPU Driven: not part of any preset until checked in game
+	{ "gpuShadowVolumes", "GPU shadow volumes", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Builds the stencil shadows of animated characters on the graphics card (needs OpenGL 3.2).\n"
+		"Only used by the original stencil shadows, not by shadow maps or ray traced shadows. GPU cost: low." },
+	{ "gpuCulling", "GPU culling", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"The graphics card skips surfaces that are off screen or hidden behind walls (needs OpenGL 4.3).\n"
+		"Works best together with merged draw calls. Lowers the GPU load in detailed scenes." },
+	{ "gpuLightCulling", "GPU light culling", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Finds the triangles each light touches on the graphics card instead of the CPU\n"
+		"(needs OpenGL 4.3). Saves CPU time in rooms with many lights and detailed models." },
+	{ "gpuDeforms", "GPU deforms", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Computes sprites, flares, tubes and other animated surface effects on the graphics card\n"
+		"(needs OpenGL 4.3). Saves CPU time where maps use many of them." },
+	{ "rtGpuRefit", "GPU ray tracing updates", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Only shown with a ray traced effect on: updates the ray tracing data of animated models\n"
+		"on the graphics card instead of the CPU. Saves CPU time with many monsters." },
+	// End of Code Modification - Launcher GPU Driven
 };
 
 struct launcherGfx_t {
@@ -1288,6 +1318,14 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	GFX_SET( "r_drawMerge", g[ GFX_DRAWMERGE ].on ? "1" : "0" );
 	GFX_SET( "r_bindlessTextures", g[ GFX_BINDLESS ].on ? "1" : "0" );
 	// End of Code Modification - Launcher Rendering Effects
+	// Code Modification - Launcher GPU Driven: rows that extend another feature are only on with it
+	GFX_SET( "r_gpuSkinningFull", ( g[ GFX_GPUSKINNINGFULL ].on && g[ GFX_GPUSKINNING ].on ) ? "1" : "0" );
+	GFX_SET( "r_gpuShadowVolumes", g[ GFX_GPUSHADOWVOLUMES ].on ? "1" : "0" );
+	GFX_SET( "r_gpuCulling", g[ GFX_GPUCULLING ].on ? "1" : "0" );
+	GFX_SET( "r_gpuLightCulling", g[ GFX_GPULIGHTCULLING ].on ? "1" : "0" );
+	GFX_SET( "r_gpuDeforms", g[ GFX_GPUDEFORMS ].on ? "1" : "0" );
+	GFX_SET( "r_rtGpuRefit", ( g[ GFX_RTGPUREFIT ].on && rayTracing ) ? "1" : "0" );
+	// End of Code Modification - Launcher GPU Driven
 	#undef GFX_SET
 }
 
@@ -1345,6 +1383,14 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			continue;
 		}
 		// End of Code Modification - Launcher Rendering Effects
+		// Code Modification - Launcher GPU Driven: hide extensions of features that are off
+		if ( i == GFX_GPUSKINNINGFULL && !st.gfx[ GFX_GPUSKINNING ].on ) {
+			continue;
+		}
+		if ( i == GFX_RTGPUREFIT && !( st.gfx[ GFX_RTSHADOWS ].on || st.gfx[ GFX_RTGI ].on || st.gfx[ GFX_RTREFLECTIONS ].on ) ) {
+			continue;
+		}
+		// End of Code Modification - Launcher GPU Driven
 		// Code Modification - Motion Blur Quality: the sample count only means something with motion blur
 		if ( i == GFX_MOTIONBLURQUALITY && !st.gfx[ GFX_MOTIONBLUR ].on ) {
 			continue;
