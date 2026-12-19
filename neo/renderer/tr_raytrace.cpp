@@ -90,6 +90,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // Code Modification - RT GPU Refit: shared compute entry points for the BVH refit pass.
 #include "renderer/tr_gpucompute.h"
 // End of Code Modification - RT GPU Refit
+#include "renderer/VirtualTexture.h"	// Code Modification - Virtual Texturing PBR
 
 // GL 4.3 enums, in case the GL headers are older
 #ifndef GL_COMPUTE_SHADER
@@ -829,9 +830,26 @@ static const char *rtGlslIndirectFS =
 	"}\n"
 	"\n"
 	"void main() {\n"
+	// Code Modification - Virtual Texturing PBR: virtual textured surfaces read their diffuse / normal /
+	// specular / ORM layers (u_vtLayers, all 0 for other surfaces); the address is computed once
+	"\tvec2 vtP0 = vec2( 0.0 ), vtP1 = vec2( 0.0 );\n"
+	"\tfloat vtBlend = 0.0;\n"
+	"\tif ( dot( u_vtLayers, vec4( 1.0 ) ) > 0.0 ) {\n"
+	"\t\tvtAddress( v_diffuseUV, vtP0, vtP1, vtBlend );\n"
+	"\t}\n"
+	"\tvec3 diffuseTex = u_vtLayers.x > 0.5 ? vtFetch( u_vtDiffuse, vtP0, vtP1, vtBlend ).rgb : texture( u_diffuseMap, v_diffuseUV ).rgb;\n"
+	"\tvec3 specularTex = u_vtLayers.z > 0.5 ? vtFetch( u_vtSpecular, vtP0, vtP1, vtBlend ).rgb : texture( u_specularMap, v_specularUV ).rgb;\n"
+	"\tvec3 ormTex = u_vtLayers.w > 0.5 ? vtFetch( u_vtOrm, vtP0, vtP1, vtBlend ).rgb : texture( u_pbrMap, v_diffuseUV ).rgb;\n"
+	// End of Code Modification - Virtual Texturing PBR
 	"\tvec3 P = v_worldPos;\n"
 	"\tvec3 Ng = normalize( v_normal );\n"
 	"\tvec3 N = Ng;\n"
+	// Code Modification - Virtual Texturing PBR: the virtual texture's normal layer is plain RGB
+	"\tif ( u_vtLayers.y > 0.5 ) {\n"
+	"\t\tvec3 localNormal = normalize( vtFetch( u_vtNormal, vtP0, vtP1, vtBlend ).xyz * 2.0 - 1.0 );\n"
+	"\t\tN = normalize( v_tangent0 * localNormal.x + v_tangent1 * localNormal.y + Ng * localNormal.z );\n"
+	"\t} else\n"
+	// End of Code Modification - Virtual Texturing PBR
 	"\tif ( u_options.x > 0.5 ) {\n"
 	"\t\tvec4 bump = texture( u_bumpMap, v_bumpUV );\n"
 	"\t\tvec3 localNormal = normalize( vec3( bump.a, bump.g, bump.b ) * 2.0 - 1.0 );\t// x is stored in alpha\n"
@@ -845,7 +863,7 @@ static const char *rtGlslIndirectFS =
 	"\t\tif ( u_options.w > 0.5 ) {\n"
 	"\t\t\tcolor += irradiance * u_options.y;\t// debug: white albedo\n"
 	"\t\t} else {\n"
-	"\t\t\tvec3 diffuse = texture( u_diffuseMap, v_diffuseUV ).rgb * u_diffuseColor.rgb * v_color.rgb;\n"
+	"\t\t\tvec3 diffuse = diffuseTex * u_diffuseColor.rgb * v_color.rgb;\n"	// Code Modification - Virtual Texturing PBR: diffuseTex
 	"\t\t\tcolor += diffuse * irradiance * u_options.y;\n"
 	"\t\t}\n"
 	"\t}\n"
@@ -858,15 +876,15 @@ static const char *rtGlslIndirectFS =
 	"\t\tbool trace;\n"
 	"\t\tbool pbr = u_pbr.x > 0.5;\n"
 	"\t\tif ( pbr ) {\n"
-	"\t\t\tvec3 orm = texture( u_pbrMap, v_diffuseUV ).rgb;\n"
+	"\t\t\tvec3 orm = ormTex;\n"	// Code Modification - Virtual Texturing PBR: ORM layer or pbrMap
 	"\t\t\tfloat r = u_pbr.y >= 0.0 ? u_pbr.y : orm.g;\n"
 	"\t\t\tfloat metal = u_pbr.z >= 0.0 ? u_pbr.z : orm.b;\n"
-	"\t\t\tvec3 albedo = texture( u_diffuseMap, v_diffuseUV ).rgb * u_diffuseColor.rgb * v_color.rgb;\n"
+	"\t\t\tvec3 albedo = diffuseTex * u_diffuseColor.rgb * v_color.rgb;\n"	// Code Modification - Virtual Texturing PBR: diffuseTex
 	"\t\t\tspec = mix( vec3( 0.04 ), albedo, metal ) * orm.r;\t// ambient occlusion as specular occlusion\n"
 	"\t\t\trough = r * r;\n"
 	"\t\t\ttrace = r < u_pbr.w;\n"
 	"\t\t} else {\n"
-	"\t\t\tspec = texture( u_specularMap, v_specularUV ).rgb * u_specularColor.rgb * v_color.rgb;\n"
+	"\t\t\tspec = specularTex * u_specularColor.rgb * v_color.rgb;\n"	// Code Modification - Virtual Texturing PBR: specularTex
 	"\t\t\tfloat gloss = dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) );\n"
 	"\t\t\t// Doom 3 has no roughness: dull specular maps get a wider, noisier lobe\n"
 	"\t\t\trough = u_reflectParms.z * clamp( 1.0 - gloss, 0.0, 1.0 );\n"
@@ -2316,6 +2334,9 @@ enum {
 
 static const int RT_UNIT_PROBE_IRRADIANCE	= 6;	// texture units of the probe atlases in every program
 static const int RT_UNIT_PROBE_DEPTH		= 7;
+// Code Modification - Virtual Texturing PBR: page table, diffuse, normal, specular and ORM of the indirect pass
+static const int rtVtUnits[VT_BIND_UNITS] = { 4, 5, 8, 9, 10 };
+// End of Code Modification - Virtual Texturing PBR
 
 static struct rtBackEnd_t {
 	bool		checked;
@@ -2523,6 +2544,16 @@ static GLuint RT_LinkProgram( const char *name, GLuint vs, GLuint fs, GLuint cs 
 		rtgl.Uniform1i( loc, 3 );
 	}
 	// End of Code Modification - PBR Materials
+	// Code Modification - Virtual Texturing PBR: virtual texture samplers start on their own units, so a
+	// surface without a virtual texture never has two sampler uniforms on one unit
+	static const char *vtSamplers[VT_BIND_UNITS] = { "u_vtPageTable", "u_vtDiffuse", "u_vtNormal", "u_vtSpecular", "u_vtOrm" };
+	for ( int i = 0; i < VT_BIND_UNITS; i++ ) {
+		loc = rtgl.GetUniformLocation( prog, vtSamplers[i] );
+		if ( loc >= 0 ) {
+			rtgl.Uniform1i( loc, rtVtUnits[i] );
+		}
+	}
+	// End of Code Modification - Virtual Texturing PBR
 	rtgl.UseProgram( 0 );
 	return prog;
 }
@@ -2538,7 +2569,9 @@ static bool RT_CreatePrograms( void ) {
 	}
 	const char *vsParts[2] = { rtGlslHeader, rtGlslSurfaceVS };
 	const char *shadowParts[3] = { rtGlslHeader, rtGlslCommon, rtGlslShadowFS };
-	const char *indirectParts[3] = { rtGlslHeader, rtGlslCommon, rtGlslIndirectFS };
+	// Code Modification - Virtual Texturing PBR: virtual texture lookup helpers for the indirect pass
+	const char *indirectParts[4] = { rtGlslHeader, rtGlslCommon, R_VirtualTexture_GlslHelpers( true ), rtGlslIndirectFS };
+	// End of Code Modification - Virtual Texturing PBR
 	const char *traceParts[3] = { rtGlslHeader, rtGlslCommon, rtGlslProbeTraceCS };
 	const char *irrParts[3] = { rtGlslHeader, rtGlslCommon, rtGlslProbeUpdateCS };
 	const char *depthParts[4] = { rtGlslHeader, "#define RT_PROBE_DEPTH\n", rtGlslCommon, rtGlslProbeUpdateCS };
@@ -2546,7 +2579,7 @@ static bool RT_CreatePrograms( void ) {
 	rtb.programs[RTP_SHADOW] = RT_LinkProgram( "shadow", RT_CompileShader( GL_VERTEX_SHADER, "surface VS", vsParts, 2 ),
 		RT_CompileShader( GL_FRAGMENT_SHADER, "shadow FS", shadowParts, 3 ), 0 );
 	rtb.programs[RTP_INDIRECT] = RT_LinkProgram( "indirect", RT_CompileShader( GL_VERTEX_SHADER, "surface VS", vsParts, 2 ),
-		RT_CompileShader( GL_FRAGMENT_SHADER, "indirect FS", indirectParts, 3 ), 0 );
+		RT_CompileShader( GL_FRAGMENT_SHADER, "indirect FS", indirectParts, 4 ), 0 );
 	rtb.programs[RTP_PROBE_TRACE] = RT_LinkProgram( "probe trace", 0, 0, RT_CompileShader( GL_COMPUTE_SHADER, "probe trace CS", traceParts, 3 ) );
 	rtb.programs[RTP_PROBE_IRRADIANCE] = RT_LinkProgram( "probe irradiance", 0, 0, RT_CompileShader( GL_COMPUTE_SHADER, "probe irradiance CS", irrParts, 3 ) );
 	rtb.programs[RTP_PROBE_DEPTH] = RT_LinkProgram( "probe depth", 0, 0, RT_CompileShader( GL_COMPUTE_SHADER, "probe depth CS", depthParts, 4 ) );
@@ -2584,6 +2617,7 @@ static struct rtSurfaceLocs_t {
 	GLint	vertexColor;
 	GLint	options;
 	GLint	pbr;		// Code Modification - PBR Materials
+	GLint	vtLayers;	// Code Modification - Virtual Texturing PBR
 } rtLocs;
 
 static void RT_FindSurfaceLocations( void ) {
@@ -2599,6 +2633,7 @@ static void RT_FindSurfaceLocations( void ) {
 	rtLocs.vertexColor = RT_Loc( indirect, "u_vertexColor" );
 	rtLocs.options = RT_Loc( indirect, "u_options" );
 	rtLocs.pbr = RT_Loc( indirect, "u_pbr" );	// Code Modification - PBR Materials
+	rtLocs.vtLayers = RT_Loc( indirect, "u_vtLayers" );	// Code Modification - Virtual Texturing PBR
 }
 
 /*
@@ -3448,8 +3483,16 @@ static void RT_DrawIndirectSurface( const drawSurf_t *surf ) {
 		}
 	}
 	const bool gi = r_rtGI.GetBool() && diffuse != NULL;
+	// Code Modification - Virtual Texturing PBR: virtual textured surfaces read their layers here; one
+	// with an ORM layer is PBR like a pbrMap material (the program is current, so the uniforms can be set)
+	const int vtLayers = RB_VirtualTexture_BindSurface( surf, rtb.programs[RTP_INDIRECT], rtVtUnits );
+	if ( vtLayers == 0 ) {
+		rtgl.Uniform4f( rtLocs.vtLayers, 0.0f, 0.0f, 0.0f, 0.0f );
+	}
+	const bool vtOrm = ( vtLayers & VT_LAYER_BIT_ORM ) != 0;
+	// End of Code Modification - Virtual Texturing PBR
 	// Code Modification - PBR Materials: a PBR surface reflects without a specular map
-	const bool pbr = r_pbr.GetBool() && shader->HasPBR() && diffuse != NULL;
+	const bool pbr = r_pbr.GetBool() && ( shader->HasPBR() || vtOrm ) && diffuse != NULL;	// Code Modification - Virtual Texturing PBR: || vtOrm
 	const bool reflections = r_rtReflections.GetBool() && ( specular != NULL || pbr );
 	// End of Code Modification - PBR Materials
 	if ( !gi && !reflections ) {
@@ -3568,6 +3611,9 @@ void RB_RayTrace_DrawIndirect( void ) {
 	RT_EnableSurfaceArrays( false );
 
 	rtgl.UseProgram( 0 );
+	// Code Modification - Virtual Texturing PBR: page tables and caches of virtual textured surfaces
+	RB_VirtualTexture_UnbindUnits( rtVtUnits );
+	// End of Code Modification - Virtual Texturing PBR
 	// Code Modification - PBR Materials: unit 3 held the ORM maps
 	GL_SelectTexture( 3 );
 	globalImages->BindNull();

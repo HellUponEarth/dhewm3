@@ -58,7 +58,8 @@ static const int	VT_PAGE_BYTES = VT_PADDED * VT_PADDED * 4;
 static const int	VT_MAX_PAGES = 1024;	// pages per side at mip 0 (128k x 128k texels)
 static const int	VT_MAX_LEVELS = 11;		// log2( VT_MAX_PAGES ) + 1
 static const int	VT_MAX_TEXTURES = 15;	// feedback encodes the texture index in 4 bits, 15 = nothing
-static const int	VT_NUM_LAYERS = 3;
+// Code Modification - Virtual Texturing PBR: fourth layer, a packed ORM map (one texture, glTF channel order)
+static const int	VT_NUM_LAYERS = 4;
 static const int	VT_LEVEL_NONE = 15;		// page table level for "nothing resident" (never sampled once pinned)
 static const int	VT_PIN_MAX_PAGES = 16;	// levels with at most this many pages stay resident
 static const int	VT_HASH_SIZE = 16384;	// feedback dedupe table (power of two)
@@ -66,14 +67,18 @@ static const int	VT_HASH_SIZE = 16384;	// feedback dedupe table (power of two)
 enum {
 	VT_LAYER_DIFFUSE,
 	VT_LAYER_NORMAL,
-	VT_LAYER_SPECULAR
+	VT_LAYER_SPECULAR,
+	VT_LAYER_ORM		// Code Modification - Virtual Texturing PBR: R = ambient occlusion, G = roughness, B = metalness
 };
-static const char *vtLayerNames[VT_NUM_LAYERS] = { "diffuse", "normal", "specular" };
+static const char *vtLayerNames[VT_NUM_LAYERS] = { "diffuse", "normal", "specular", "orm" };
 
 // .vt file: header, page directory, zlib compressed RGBA8 pages of VT_PADDED x VT_PADDED texels.
 // The directory has, for every page of every level (level 0 first, rows top to bottom),
 // an (offset, size) pair per present layer. All integers are little endian.
+// Code Modification - Virtual Texturing PBR: version 2 files may have the ORM layer (bit 3 of layerMask);
+// files without it are still written as version 1, so older builds keep reading them.
 static const int	VT_FILE_VERSION = 1;
+static const int	VT_FILE_VERSION_ORM = 2;
 typedef struct {
 	char	magic[4];		// "DVT1"
 	int		version;
@@ -127,6 +132,7 @@ GL entry points (own names, so nothing collides with qgl or the other modules)
 #define VT_GL_UNPACK_SKIP_ROWS			0x0CF3
 #define VT_GL_UNPACK_SKIP_PIXELS		0x0CF4
 #define VT_GL_UNPACK_ALIGNMENT			0x0CF5
+#define VT_GL_CURRENT_PROGRAM			0x8B8D	// Code Modification - Virtual Texturing PBR
 
 typedef void	( APIENTRYP vtGenFramebuffers_t )( GLsizei n, GLuint *ids );
 typedef void	( APIENTRYP vtDeleteFramebuffers_t )( GLsizei n, const GLuint *ids );
@@ -221,7 +227,7 @@ idCVar vt_feedbackScale( "vt_feedbackScale", "8", CVAR_RENDERER | CVAR_ARCHIVE |
 idCVar vt_lodBias( "vt_lodBias", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Mip level bias of virtual texture sampling and page requests (negative = sharper, needs more pages)" );
 idCVar vt_trilinear( "vt_trilinear", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Blend between two virtual texture mip levels (two page table lookups per sample)" );
 idCVar vt_freeze( "vt_freeze", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Stop processing the feedback (pages neither load nor get evicted)" );
-idCVar vt_showCache( "vt_showCache", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_CHEAT, "Draw a physical cache layer on screen: 1 = diffuse, 2 = normal, 3 = specular", 0, 3 );
+idCVar vt_showCache( "vt_showCache", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_CHEAT, "Draw a physical cache layer on screen: 1 = diffuse, 2 = normal, 3 = specular, 4 = ORM (occlusion / roughness / metalness)", 0, 4 );
 idCVar vt_showLevels( "vt_showLevels", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Tint virtual textured surfaces by the mip level of the page they sample" );
 
 /*
@@ -423,6 +429,82 @@ static const char *vtFeedbackFS =
 	"	gl_FragColor = vec4( lo.x, lo.y, hi.x + hi.y * 16.0, level + u_vtIndex * 16.0 ) / 255.0;\n"
 	"}\n";
 
+// Code Modification - Virtual Texturing PBR: lookup helpers shared with other modules' shaders
+// (reflectivity mask here, ray traced indirect light in tr_raytrace.cpp). Written once with macros
+// for the texture calls, so the same code compiles as GLSL 1.10 and as core GLSL 1.30+.
+// u_vtLayers: 1 per layer the bound virtual texture has (diffuse, normal, specular, orm), all 0 = none.
+// u_vtCache.w: 1 = trilinear between two levels.
+#define VT_GLSL_HELPERS_BODY \
+	"uniform sampler2D u_vtPageTable;\n" \
+	"uniform sampler2D u_vtDiffuse;\n" \
+	"uniform sampler2D u_vtNormal;\n" \
+	"uniform sampler2D u_vtSpecular;\n" \
+	"uniform sampler2D u_vtOrm;\n" \
+	"uniform vec4 u_vtPages;\n" \
+	"uniform vec4 u_vtCache;\n" \
+	"uniform vec4 u_vtLayers;\n" \
+	"vec2 vtPhys( vec2 uv, float level, float rawLod ) {\n" \
+	"	vec4 e = floor( VT_TEX_BIAS( u_vtPageTable, uv, level - rawLod + u_vtPages.z ) * 65535.0 + 0.5 );\n" \
+	"	float lvl = floor( e.a / 4096.0 );\n" \
+	"	vec2 page = vec2( e.b, e.a - lvl * 4096.0 );\n" \
+	"	float pagesAt = u_vtPages.x / exp2( lvl );\n" \
+	"	vec2 d = fract( uv ) * pagesAt - page;\n" \
+	"	d -= pagesAt * step( 1.5, d );\n" \
+	"	d += pagesAt * step( d, vec2( -0.5 ) );\n" \
+	"	return e.rg * u_vtCache.x + u_vtCache.y + d * u_vtCache.z;\n" \
+	"}\n" \
+	"void vtAddress( vec2 uv, out vec2 p0, out vec2 p1, out float blend ) {\n" \
+	"	vec2 t = uv * ( u_vtPages.x * exp2( u_vtPages.z ) );\n" \
+	"	vec2 dx = dFdx( t );\n" \
+	"	vec2 dy = dFdy( t );\n" \
+	"	float rawLod = 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1.0e-8 ) );\n" \
+	"	float lod = clamp( rawLod + u_vtPages.w, 0.0, u_vtPages.y );\n" \
+	"	float level0 = floor( lod );\n" \
+	"	p0 = vtPhys( uv, level0, rawLod );\n" \
+	"	p1 = vtPhys( uv, min( level0 + 1.0, u_vtPages.y ), rawLod );\n" \
+	"	blend = ( lod - level0 ) * u_vtCache.w;\n" \
+	"}\n" \
+	"vec4 vtFetch( sampler2D s, vec2 p0, vec2 p1, float blend ) {\n" \
+	"	return mix( VT_TEX( s, p0 ), VT_TEX( s, p1 ), blend );\n" \
+	"}\n"
+
+static const char *vtGlslHelpers110 =
+	"#define VT_TEX( s, c ) texture2D( s, c )\n"
+	"#define VT_TEX_BIAS( s, c, b ) texture2D( s, c, b )\n"
+	VT_GLSL_HELPERS_BODY;
+
+static const char *vtGlslHelpersCore =
+	"#define VT_TEX( s, c ) texture( s, c )\n"
+	"#define VT_TEX_BIAS( s, c, b ) texture( s, c, b )\n"
+	VT_GLSL_HELPERS_BODY;
+
+// reflectivity mask of a virtual textured surface, same layout as the post-processing specular mask:
+// PBR: R = F0, G = roughness, B = 1; otherwise R = specular intensity, G = B = 0.
+// Drawn with vtFeedbackVS (u_vtS / u_vtT give v_uv).
+static const char *vtMaskFS =
+	"uniform sampler2D u_pbrMap;\n"		// the material's ORM map when the virtual texture has no ORM layer
+	"uniform vec4 u_mode;\n"				// x = PBR, y / z = roughness / metalness overrides (< 0 = map)
+	"uniform vec3 u_diffuseColor;\n"
+	"uniform vec3 u_specularColor;\n"
+	"varying vec2 v_uv;\n"
+	"void main() {\n"
+	"	vec2 p0, p1;\n"
+	"	float blend;\n"
+	"	vtAddress( v_uv, p0, p1, blend );\n"
+	"	if ( u_mode.x > 0.5 ) {\n"
+	"		vec3 orm = u_vtLayers.w > 0.5 ? vtFetch( u_vtOrm, p0, p1, blend ).rgb : texture2D( u_pbrMap, v_uv ).rgb;\n"
+	"		float rough = u_mode.y >= 0.0 ? u_mode.y : orm.g;\n"
+	"		float metal = u_mode.z >= 0.0 ? u_mode.z : orm.b;\n"
+	"		vec3 albedo = vtFetch( u_vtDiffuse, p0, p1, blend ).rgb * u_diffuseColor;\n"
+	"		float f0 = mix( 0.04, dot( albedo, vec3( 0.2126, 0.7152, 0.0722 ) ), metal ) * orm.r;\n"
+	"		gl_FragColor = vec4( f0, rough, 1.0, 1.0 );\n"
+	"	} else {\n"
+	"		vec3 spec = vtFetch( u_vtSpecular, p0, p1, blend ).rgb * u_specularColor;\n"
+	"		gl_FragColor = vec4( dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0, 0.0, 1.0 );\n"
+	"	}\n"
+	"}\n";
+// End of Code Modification - Virtual Texturing PBR
+
 static const char *vtShowVS =
 	"#version 110\n"
 	"varying vec2 v_uv;\n"
@@ -511,6 +593,7 @@ static struct vtState_t {
 	GLuint		progInteraction;
 	GLuint		progFeedback;
 	GLuint		progShow;
+	GLuint		progMask;		// Code Modification - Virtual Texturing PBR: reflectivity mask (SSR / probes)
 
 	// interaction uniform locations
 	GLint		uLightOrigin, uViewOrigin, uLightProjS, uLightProjT, uLightProjQ, uLightFalloffS;
@@ -735,7 +818,10 @@ static bool VT_CreatePrograms( void ) {
 	vt.progInteraction = VT_LinkProgram( vtInteractionVS, vtInteractionFS, vtShaderLookup, "interaction", true );
 	vt.progFeedback = VT_LinkProgram( vtFeedbackVS, vtFeedbackFS, NULL, "feedback", false );
 	vt.progShow = VT_LinkProgram( vtShowVS, vtShowFS, NULL, "show cache", false );
-	if ( !vt.progInteraction || !vt.progFeedback || !vt.progShow ) {
+	// Code Modification - Virtual Texturing PBR
+	vt.progMask = VT_LinkProgram( vtFeedbackVS, vtMaskFS, vtGlslHelpers110, "reflectivity mask", false );
+	// End of Code Modification - Virtual Texturing PBR
+	if ( !vt.progInteraction || !vt.progFeedback || !vt.progShow || !vt.progMask ) {
 		return false;
 	}
 
@@ -849,6 +935,12 @@ static void VT_FreeAll( void ) {
 	if ( vt.progShow ) {
 		vtgl.DeleteProgram( vt.progShow );
 	}
+	// Code Modification - Virtual Texturing PBR
+	if ( vt.progMask ) {
+		vtgl.DeleteProgram( vt.progMask );
+	}
+	vt.progMask = 0;
+	// End of Code Modification - Virtual Texturing PBR
 	vt.progInteraction = vt.progFeedback = vt.progShow = 0;
 
 	Mem_Free( vt.slots );
@@ -1252,12 +1344,14 @@ static bool VT_ReadHeader( idFile *f, vtFileHeader_t &h, const char *fileName ) 
 	h.pagesWide = LittleInt( h.pagesWide );
 	h.numLevels = LittleInt( h.numLevels );
 	h.layerMask = LittleInt( h.layerMask );
-	if ( h.version != VT_FILE_VERSION || h.pageSize != VT_PAGE_SIZE || h.border != VT_BORDER ) {
+	// Code Modification - Virtual Texturing PBR: version 1 (no ORM layer) and version 2
+	if ( ( h.version != VT_FILE_VERSION && h.version != VT_FILE_VERSION_ORM ) || h.pageSize != VT_PAGE_SIZE || h.border != VT_BORDER
+		|| ( h.version == VT_FILE_VERSION && ( h.layerMask & ( 1 << VT_LAYER_ORM ) ) ) ) {
 		common->Warning( "Virtual texturing: '%s' has an unsupported version / page layout", fileName );
 		return false;
 	}
 	if ( h.pagesWide < 1 || h.pagesWide > VT_MAX_PAGES || ( h.pagesWide & ( h.pagesWide - 1 ) ) != 0
-		|| h.numLevels != idMath::ILog2( h.pagesWide ) + 1 || ( h.layerMask & 7 ) == 0 ) {
+		|| h.numLevels != idMath::ILog2( h.pagesWide ) + 1 || ( h.layerMask & 15 ) == 0 || ( h.layerMask & ~15 ) != 0 ) {
 		common->Warning( "Virtual texturing: '%s' has a corrupt header", fileName );
 		return false;
 	}
@@ -1642,6 +1736,186 @@ void RB_VirtualTexture_CreateDrawInteractions( const drawSurf_t *surfList ) {
 	backEnd.glState.currenttmu = -1;
 	GL_SelectTexture( 0 );
 }
+
+// Code Modification - Virtual Texturing PBR
+/*
+=================================================================================
+
+Virtual texture layers for other passes (reflectivity mask, ray traced indirect light)
+
+=================================================================================
+*/
+
+/*
+==================
+R_VirtualTexture_GlslHelpers
+==================
+*/
+const char *R_VirtualTexture_GlslHelpers( bool coreProfile ) {
+	return coreProfile ? vtGlslHelpersCore : vtGlslHelpers110;
+}
+
+static void VT_Uniform1i( GLuint prog, const char *name, int v ) {
+	const GLint loc = vtgl.GetUniformLocation( prog, name );
+	if ( loc >= 0 ) {
+		vtgl.Uniform1i( loc, v );
+	}
+}
+
+static void VT_Uniform4f( GLuint prog, const char *name, float x, float y, float z, float w ) {
+	const GLint loc = vtgl.GetUniformLocation( prog, name );
+	if ( loc >= 0 ) {
+		vtgl.Uniform4f( loc, x, y, z, w );
+	}
+}
+
+// sets the helper uniforms of the current program 'prog' and binds the page table and caches
+static void VT_BindLayers( const idVTFile *vtf, GLuint prog, const int units[VT_BIND_UNITS] ) {
+	static const char *samplers[VT_BIND_UNITS] = { "u_vtPageTable", "u_vtDiffuse", "u_vtNormal", "u_vtSpecular", "u_vtOrm" };
+	for ( int i = 0; i < VT_BIND_UNITS; i++ ) {
+		VT_Uniform1i( prog, samplers[i], units[i] );
+	}
+	VT_Uniform4f( prog, "u_vtPages", (float)vtf->header.pagesWide, (float)( vtf->header.numLevels - 1 ),
+		(float)idMath::ILog2( VT_PAGE_SIZE ), vt_lodBias.GetFloat() );
+	VT_Uniform4f( prog, "u_vtCache", (float)VT_PADDED / vt.cacheSize, (float)VT_BORDER / vt.cacheSize,
+		(float)VT_PAGE_SIZE / vt.cacheSize, vt_trilinear.GetBool() ? 1.0f : 0.0f );
+	VT_Uniform4f( prog, "u_vtLayers",
+		vtf->layerIndex[VT_LAYER_DIFFUSE] >= 0 ? 1.0f : 0.0f, vtf->layerIndex[VT_LAYER_NORMAL] >= 0 ? 1.0f : 0.0f,
+		vtf->layerIndex[VT_LAYER_SPECULAR] >= 0 ? 1.0f : 0.0f, vtf->layerIndex[VT_LAYER_ORM] >= 0 ? 1.0f : 0.0f );
+
+	VT_BindTexture( units[0], vtf->tableTex );
+	VT_BindTexture( units[1], vtf->layerIndex[VT_LAYER_DIFFUSE] >= 0 ? vt.cacheTex[VT_LAYER_DIFFUSE] : 0 );
+	VT_BindTexture( units[2], vtf->layerIndex[VT_LAYER_NORMAL] >= 0 ? vt.cacheTex[VT_LAYER_NORMAL] : 0 );
+	VT_BindTexture( units[3], vtf->layerIndex[VT_LAYER_SPECULAR] >= 0 ? vt.cacheTex[VT_LAYER_SPECULAR] : 0 );
+	VT_BindTexture( units[4], vtf->layerIndex[VT_LAYER_ORM] >= 0 ? vt.cacheTex[VT_LAYER_ORM] : 0 );
+}
+
+/*
+==================
+RB_VirtualTexture_BindSurface
+==================
+*/
+int RB_VirtualTexture_BindSurface( const drawSurf_t *surf, unsigned int program, const int units[VT_BIND_UNITS] ) {
+	if ( !surf->material->GetVirtualTexture() || !RB_VirtualTexture_Active() ) {
+		return 0;
+	}
+	const idVTFile *vtf = VT_ForMaterial( surf->material );
+	if ( !vtf ) {
+		return 0;
+	}
+	VT_BindLayers( vtf, (GLuint)program, units );
+	int layers = 0;
+	for ( int i = 0; i < VT_NUM_LAYERS; i++ ) {
+		if ( vtf->layerIndex[i] >= 0 ) {
+			layers |= 1 << i;
+		}
+	}
+	return layers;
+}
+
+/*
+==================
+RB_VirtualTexture_UnbindUnits
+==================
+*/
+void RB_VirtualTexture_UnbindUnits( const int units[VT_BIND_UNITS] ) {
+	if ( !vt.allocated ) {
+		return;
+	}
+	for ( int i = VT_BIND_UNITS - 1; i >= 0; i-- ) {
+		VT_BindTexture( units[i], 0 );
+	}
+	GL_SelectTexture( 0 );
+}
+
+// first enabled stage of a lighting type, for its color registers
+static const shaderStage_t *VT_FindStage( const drawSurf_t *surf, stageLighting_t lighting ) {
+	const idMaterial *shader = surf->material;
+	const float *regs = surf->shaderRegisters;
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = shader->GetStage( i );
+		if ( stage->lighting == lighting && regs[stage->conditionRegister] ) {
+			return stage;
+		}
+	}
+	return NULL;
+}
+
+/*
+==================
+RB_VirtualTexture_DrawReflectivityMask
+==================
+*/
+bool RB_VirtualTexture_DrawReflectivityMask( const drawSurf_t *surf ) {
+	if ( !surf->material->GetVirtualTexture() || !r_virtualTexture.GetBool() || !RB_VirtualTexture_Active() ) {
+		return false;
+	}
+	const idMaterial *shader = surf->material;
+	if ( shader->Coverage() != MC_OPAQUE ) {
+		return false;	// perforated surfaces need the alpha tested stages of the original mask pass
+	}
+	const idVTFile *vtf = VT_ForMaterial( shader );
+	if ( !vtf ) {
+		return false;
+	}
+
+	// PBR from the ORM layer, or from the material's pbrMap / pbrParms in the same texture space
+	const bool vtOrm = vtf->layerIndex[VT_LAYER_ORM] >= 0;
+	const bool pbr = r_pbr.GetBool() && ( vtOrm || shader->HasPBR() ) && vtf->layerIndex[VT_LAYER_DIFFUSE] >= 0;
+	if ( !pbr && vtf->layerIndex[VT_LAYER_SPECULAR] < 0 ) {
+		return false;	// nothing better than the material's own specular stages
+	}
+
+	const float *regs = surf->shaderRegisters;
+	const shaderStage_t *diffuseStage = VT_FindStage( surf, SL_DIFFUSE );
+	const shaderStage_t *specularStage = VT_FindStage( surf, SL_SPECULAR );
+	if ( !pbr && !specularStage ) {
+		return false;
+	}
+
+	GLint prevProgram = 0;
+	qglGetIntegerv( VT_GL_CURRENT_PROGRAM, &prevProgram );
+	const GLuint prog = vt.progMask;
+	vtgl.UseProgram( prog );
+
+	static const int units[VT_BIND_UNITS] = { 3, 4, 5, 6, 7 };
+	VT_BindLayers( vtf, prog, units );
+	VT_Uniform1i( prog, "u_pbrMap", 1 );
+	if ( pbr && !vtOrm ) {
+		VT_SelectUnit( 1 );
+		shader->GetPBRImage()->Bind();
+	}
+
+	idVec4 m[2];
+	VT_TextureMatrix( surf, m );
+	vtgl.Uniform4fv( vtgl.GetUniformLocation( prog, "u_vtS" ), 1, m[0].ToFloatPtr() );
+	vtgl.Uniform4fv( vtgl.GetUniformLocation( prog, "u_vtT" ), 1, m[1].ToFloatPtr() );
+	// pbrParms constants override the ORM channels, as for ordinary PBR materials
+	VT_Uniform4f( prog, "u_mode", pbr ? 1.0f : 0.0f, shader->GetPBRRoughness(), shader->GetPBRMetalness(), 0.0f );
+	const GLint locDiffuse = vtgl.GetUniformLocation( prog, "u_diffuseColor" );
+	if ( diffuseStage ) {
+		vtgl.Uniform3f( locDiffuse, regs[diffuseStage->color.registers[0]], regs[diffuseStage->color.registers[1]], regs[diffuseStage->color.registers[2]] );
+	} else {
+		vtgl.Uniform3f( locDiffuse, 1.0f, 1.0f, 1.0f );
+	}
+	const GLint locSpecular = vtgl.GetUniformLocation( prog, "u_specularColor" );
+	if ( specularStage ) {
+		vtgl.Uniform3f( locSpecular, regs[specularStage->color.registers[0]], regs[specularStage->color.registers[1]], regs[specularStage->color.registers[2]] );
+	} else {
+		vtgl.Uniform3f( locSpecular, 0.0f, 0.0f, 0.0f );
+	}
+
+	const srfTriangles_t *tri = surf->geo;
+	idDrawVert *ac = (idDrawVert *)vertexCache.Position( tri->ambientCache );
+	qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
+	qglTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), reinterpret_cast<void *>( &ac->st ) );
+	RB_DrawElementsWithCounters( tri );
+
+	RB_VirtualTexture_UnbindUnits( units );	// leaves unit 0 selected, as the caller expects
+	vtgl.UseProgram( (GLuint)prevProgram );
+	return true;
+}
+// End of Code Modification - Virtual Texturing PBR
 
 /*
 =================================================================================
@@ -2163,7 +2437,7 @@ static bool VT_BuildBegin( vtBuilder_t &b, const char *name, int pagesWide, int 
 	vtFileHeader_t h;
 	memset( &h, 0, sizeof( h ) );
 	memcpy( h.magic, "DVT1", 4 );
-	h.version = LittleInt( VT_FILE_VERSION );
+	h.version = LittleInt( ( layerMask & ( 1 << VT_LAYER_ORM ) ) ? VT_FILE_VERSION_ORM : VT_FILE_VERSION );	// Code Modification - Virtual Texturing PBR
 	h.pageSize = LittleInt( VT_PAGE_SIZE );
 	h.border = LittleInt( VT_BORDER );
 	h.pagesWide = LittleInt( pagesWide );
@@ -2223,14 +2497,15 @@ vt_build <name> <diffuse image> [normal image|-] [specular image|-]
 */
 static void VT_Build_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 3 ) {
-		common->Printf( "usage: vt_build <name> <diffuse image|-> [normal image|-] [specular image|-]\n"
+		common->Printf( "usage: vt_build <name> <diffuse image|-> [normal image|-] [specular image|-] [orm image|-]\n"
 			"  builds <name>.vt (in fs_savepath) from square power of two images of at least %d texels\n"
-			"  (image programs like heightmap() work for the normal layer). Use it in a material:\n"
+			"  (image programs like heightmap() work for the normal layer). The orm image is one packed\n"
+			"  PBR map: R = ambient occlusion, G = roughness, B = metalness. Use it in a material:\n"
 			"  virtualTexture <name>\n", VT_PAGE_SIZE );
 		return;
 	}
 
-	const char *sources[VT_NUM_LAYERS] = { NULL, NULL, NULL };
+	const char *sources[VT_NUM_LAYERS] = { NULL, NULL, NULL, NULL };
 	int layerMask = 0;
 	for ( int l = 0; l < VT_NUM_LAYERS; l++ ) {
 		if ( args.Argc() > 2 + l && idStr::Cmp( args.Argv( 2 + l ), "-" ) != 0 ) {
@@ -2322,7 +2597,7 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 	}
 
 	vtBuilder_t b;
-	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 7 ) ) {
+	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 15 ) ) {	// Code Modification - Virtual Texturing PBR: all four layers
 		VT_BuildEnd( b );
 		return;
 	}
@@ -2368,9 +2643,16 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 								out[1] = (byte)( ( n.y + 1.0f ) * 127.5f );
 								out[2] = (byte)( ( n.z + 1.0f ) * 127.5f );
 								out[3] = 255;
-							} else {
+							} else if ( layer == VT_LAYER_SPECULAR ) {
 								const byte s = checker ? 200 : 40;
 								out[0] = out[1] = out[2] = s;
+								out[3] = 255;
+							} else {
+								// Code Modification - Virtual Texturing PBR: glossy metal on the darker checker
+								// squares, rough dielectric on the others, occlusion in the page edge lines
+								out[0] = pageEdge ? 96 : 255;
+								out[1] = checker ? 40 : 200;
+								out[2] = checker ? 255 : 0;
 								out[3] = 255;
 							}
 						}
@@ -2442,7 +2724,7 @@ R_VirtualTexture_RegisterCommands
 ==================
 */
 void R_VirtualTexture_RegisterCommands( void ) {
-	cmdSystem->AddCommand( "vt_build", VT_Build_f, CMD_FL_RENDERER, "builds a virtual texture (.vt) from images: vt_build <name> <diffuse> [normal] [specular]" );
+	cmdSystem->AddCommand( "vt_build", VT_Build_f, CMD_FL_RENDERER, "builds a virtual texture (.vt) from images: vt_build <name> <diffuse> [normal] [specular] [orm]" );
 	cmdSystem->AddCommand( "vt_buildTest", VT_BuildTest_f, CMD_FL_RENDERER, "builds a procedural test virtual texture: vt_buildTest <name> [pages per side]" );
 	cmdSystem->AddCommand( "vt_info", VT_Info_f, CMD_FL_RENDERER, "prints virtual texture cache statistics" );
 	cmdSystem->AddCommand( "vt_purge", VT_Purge_f, CMD_FL_RENDERER, "unloads all virtual textures and frees the page cache" );
