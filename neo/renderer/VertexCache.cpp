@@ -31,6 +31,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/VertexCache.h"
+// Code Modification - Vulkan Renderer: VK_Scene_FreeCacheBlock
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
 static const int	FRAME_MEMORY_BYTES = 0x200000;
 static const int	EXPAND_HEADERS = 1024;
@@ -70,6 +73,13 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 		RB_DrawMerge_ReleaseCacheBlock( block );
 	}
 	// End of Code Modification - Draw Call Merging
+
+	// Code Modification - Vulkan Renderer: the GPU scene's copy of this block is no longer valid.
+	if ( block->vkSceneGeometry >= 0 ) {
+		VK_Scene_FreeCacheBlock( block->vkSceneGeometry );
+		block->vkSceneGeometry = -1;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 	// temp blocks are in a shared space that won't be freed
 	if ( block->tag != TAG_TEMP ) {
@@ -275,6 +285,9 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	block->drawMergeHolder = -1;
 	block->drawMergeSeenFrame = -1;
 	// End of Code Modification - Draw Call Merging
+	// Code Modification - Vulkan Renderer: new contents are not in the GPU scene's static pool yet.
+	block->vkSceneGeometry = -1;
+	// End of Code Modification - Vulkan Renderer
 
 	// save data for debugging
 	staticAllocThisFrame += block->size;
@@ -432,6 +445,9 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 	block->drawMergeHolder = -1;
 	block->drawMergeSeenFrame = -1;
 	// End of Code Modification - Draw Call Merging
+	// Code Modification - Vulkan Renderer: new contents are not in the GPU scene's static pool yet.
+	block->vkSceneGeometry = -1;
+	// End of Code Modification - Vulkan Renderer
 
 	// copy the data
 	block->virtMem = tempBuffers[listNum]->virtMem;

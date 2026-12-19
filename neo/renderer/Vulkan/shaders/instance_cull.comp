@@ -1,0 +1,53 @@
+#version 460
+// Code Modification - Vulkan Renderer: instance frustum culling, the first GPU-driven pass. It runs on
+// the async compute queue and writes the visible instance list (count, then indexes) that the
+// visibility buffer passes read. Occlusion (HZB) and meshlet / triangle culling follow in later passes.
+#extension GL_GOOGLE_include_directive : require
+
+#include "scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Instances { Instance instances[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer Geometries { Geometry geometries[]; };
+layout( std430, set = 0, binding = 384 ) buffer Visible { uint visibleCount; uint visibleList[]; };
+
+layout( push_constant ) uniform CullParms {
+	vec4	planes[5];		// world space frustum planes, normals point out (Doom 3's viewDef->frustum)
+	uint	numInstances;
+	uint	numPlanes;
+	uint	pad0;
+	uint	pad1;
+} parms;
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= parms.numInstances ) {
+		return;
+	}
+	Instance inst = instances[index];
+	Geometry geo = geometries[inst.geometry];
+
+	vec3 center, extents;
+	TransformBounds( inst.model, geo.boundsMin, geo.boundsMax, center, extents );
+
+	// weapons and depth hacked models are always drawn, like the front end does
+	bool inside = ( inst.flags & ( INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) != 0u;
+	if ( !inside ) {
+		inside = true;
+		for ( uint i = 0u; i < parms.numPlanes; i++ ) {
+			vec4 p = parms.planes[i];
+			// distance of the box corner furthest inside; > 0 means the whole box is outside
+			float d = dot( p.xyz, center ) + p.w - dot( abs( p.xyz ), extents );
+			if ( d > 0.0 ) {
+				inside = false;
+				break;
+			}
+		}
+	}
+	if ( inside ) {
+		uint slot = atomicAdd( visibleCount, 1u );
+		visibleList[slot] = index;
+	}
+}
+// End of Code Modification - Vulkan Renderer

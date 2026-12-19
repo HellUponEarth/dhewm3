@@ -37,6 +37,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // the view (GL_LUMINANCE8 reads (R, R, R, 1), GL_ALPHA8 reads (0, 0, 0, A) and so on). Compressed
 // images map to BC1 / BC2 / BC3 / BC7.
 
+// NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_local.h"

@@ -136,6 +136,11 @@ namespace nvrhi::vulkan
         vk::Device device;
         vk::AllocationCallbacks *allocationCallbacks;
         vk::PipelineCache pipelineCache;
+        // Code Modification - dhewm3 Vulkan Renderer: queue families of the device's queues when there is
+        // more than one (async compute). Buffers and images are then created with concurrent sharing, so
+        // passes on the compute queue can use them without queue family ownership transfers.
+        std::vector<uint32_t> concurrentQueueFamilies;
+        // End of Code Modification - dhewm3 Vulkan Renderer
 
         struct {
             bool EXT_debug_report = false;
@@ -1224,6 +1229,9 @@ namespace nvrhi::vulkan
         VulkanAllocator m_Allocator;
         
         vk::QueryPool m_TimerQueryPool = nullptr;
+        // Code Modification - dhewm3 Vulkan Renderer: the pipeline cache came from DeviceDesc::pipelineCache
+        bool m_ExternalPipelineCache = false;
+        // End of Code Modification - dhewm3 Vulkan Renderer
         utils::BitSetAllocator m_TimerQueryAllocator;
 
         std::mutex m_Mutex;

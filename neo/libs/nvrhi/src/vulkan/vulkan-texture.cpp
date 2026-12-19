@@ -247,7 +247,9 @@ namespace nvrhi::vulkan
     }
 
     // fills out all info fields in Texture based on a TextureDesc
-    static void fillTextureInfo(Texture *texture, const TextureDesc& desc)
+    // Code Modification - dhewm3 Vulkan Renderer: + the device's queue families for concurrent sharing
+    static void fillTextureInfo(Texture *texture, const TextureDesc& desc, const std::vector<uint32_t>& concurrentQueueFamilies)
+    // End of Code Modification - dhewm3 Vulkan Renderer
     {
         texture->desc = desc;
 
@@ -270,6 +272,14 @@ namespace nvrhi::vulkan
                                 .setSharingMode(vk::SharingMode::eExclusive)
                                 .setSamples(sampleCount)
                                 .setFlags(flags);
+        // Code Modification - dhewm3 Vulkan Renderer: shared with the async compute queue
+        if (!concurrentQueueFamilies.empty())
+        {
+            texture->imageInfo.setSharingMode(vk::SharingMode::eConcurrent)
+                .setQueueFamilyIndexCount(uint32_t(concurrentQueueFamilies.size()))
+                .setPQueueFamilyIndices(concurrentQueueFamilies.data());
+        }
+        // End of Code Modification - dhewm3 Vulkan Renderer
         
 #if _WIN32
         const auto handleType = vk::ExternalMemoryHandleTypeFlagBits::eOpaqueWin32;
@@ -352,7 +362,7 @@ namespace nvrhi::vulkan
     {
         Texture *texture = new Texture(m_Context, m_Allocator);
         assert(texture);
-        fillTextureInfo(texture, desc);
+        fillTextureInfo(texture, desc, m_Context.concurrentQueueFamilies); // Code Modification - dhewm3 Vulkan Renderer: queue families
 
         vk::Result res = m_Context.device.createImage(&texture->imageInfo, m_Context.allocationCallbacks, &texture->image);
         ASSERT_VK_OK(res);
@@ -813,7 +823,7 @@ namespace nvrhi::vulkan
         vk::Image image(VkImage(_texture.integer));
 
         Texture *texture = new Texture(m_Context, m_Allocator);
-        fillTextureInfo(texture, desc);
+        fillTextureInfo(texture, desc, m_Context.concurrentQueueFamilies); // Code Modification - dhewm3 Vulkan Renderer: queue families
 
         texture->image = image;
         texture->managed = false;

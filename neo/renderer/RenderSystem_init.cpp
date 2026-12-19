@@ -2591,6 +2591,11 @@ idRenderSystemLocal::EndLevelLoad
 void idRenderSystemLocal::EndLevelLoad( void ) {
 	renderModelManager->EndLevelLoad();
 	globalImages->EndLevelLoad();
+	// Code Modification - Vulkan Renderer: create the level's pipelines now instead of mid game.
+	if ( VK_IsActive() ) {
+		VK_EndLevelLoad();
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( r_forceLoadImages.GetBool() ) {
 		RB_ShowImages();
 	}

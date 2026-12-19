@@ -20,6 +20,7 @@
 * DEALINGS IN THE SOFTWARE.
 */
 
+#include <algorithm> // Code Modification - dhewm3 Vulkan Renderer: std::find
 #include "vulkan-backend.h"
 #include <unordered_map>
 #include <sstream>
@@ -72,6 +73,25 @@ namespace nvrhi::vulkan
             m_Queues[uint32_t(CommandQueue::Copy)] = std::make_unique<Queue>(m_Context,
                 CommandQueue::Copy, desc.transferQueue, desc.transferQueueIndex);
         }
+
+        // Code Modification - dhewm3 Vulkan Renderer: see VulkanContext::concurrentQueueFamilies
+        {
+            const int families[3] = {
+                desc.graphicsQueue ? desc.graphicsQueueIndex : -1,
+                desc.computeQueue ? desc.computeQueueIndex : -1,
+                desc.transferQueue ? desc.transferQueueIndex : -1 };
+            for (int family : families)
+            {
+                if (family >= 0 && std::find(m_Context.concurrentQueueFamilies.begin(), m_Context.concurrentQueueFamilies.end(),
+                    uint32_t(family)) == m_Context.concurrentQueueFamilies.end())
+                {
+                    m_Context.concurrentQueueFamilies.push_back(uint32_t(family));
+                }
+            }
+            if (m_Context.concurrentQueueFamilies.size() < 2)
+                m_Context.concurrentQueueFamilies.clear();
+        }
+        // End of Code Modification - dhewm3 Vulkan Renderer
 
         // maps Vulkan extension strings into the corresponding boolean flags in Device
         const std::unordered_map<std::string, bool*> extensionStringMap = {
@@ -260,15 +280,26 @@ namespace nvrhi::vulkan
             m_Context.warning("Opacity micro-maps are not currently supported by RTXMU.");
         }
 #endif
-        auto pipelineInfo = vk::PipelineCacheCreateInfo();
-        vk::Result res = m_Context.device.createPipelineCache(&pipelineInfo,
-            m_Context.allocationCallbacks,
-            &m_Context.pipelineCache);
-
-        if (res != vk::Result::eSuccess)
+        // Code Modification - dhewm3 Vulkan Renderer: use the application's pipeline cache when given.
+        vk::Result res = vk::Result::eSuccess;
+        if (desc.pipelineCache)
         {
-            m_Context.error("Failed to create the pipeline cache");
+            m_Context.pipelineCache = vk::PipelineCache(desc.pipelineCache);
+            m_ExternalPipelineCache = true;
         }
+        else
+        {
+            auto pipelineInfo = vk::PipelineCacheCreateInfo();
+            res = m_Context.device.createPipelineCache(&pipelineInfo,
+                m_Context.allocationCallbacks,
+                &m_Context.pipelineCache);
+
+            if (res != vk::Result::eSuccess)
+            {
+                m_Context.error("Failed to create the pipeline cache");
+            }
+        }
+        // End of Code Modification - dhewm3 Vulkan Renderer
 
         // Create an empty Vk::DescriptorSetLayout
         auto descriptorSetLayoutInfo = vk::DescriptorSetLayoutCreateInfo()
@@ -296,7 +327,9 @@ namespace nvrhi::vulkan
             m_TimerQueryPool = vk::QueryPool();
         }
 
-        if (m_Context.pipelineCache)
+        // Code Modification - dhewm3 Vulkan Renderer: an application owned cache is destroyed by the application.
+        if (m_Context.pipelineCache && !m_ExternalPipelineCache)
+        // End of Code Modification - dhewm3 Vulkan Renderer
         {
             m_Context.device.destroyPipelineCache(m_Context.pipelineCache);
             m_Context.pipelineCache = vk::PipelineCache();

@@ -60,6 +60,9 @@ vkState_t vkr;
 
 idCVar r_vkValidation( "r_vkValidation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)" );
+idCVar r_vkAsyncCompute( "r_vkAsyncCompute", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: run the async passes (TLAS, light grid, GI, particles) on a compute-only queue so they "
+	"overlap the graphics passes; 0 runs them on the graphics queue (needs vid_restart)" );
 idCVar r_vkDevice( "r_vkDevice", "-1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: index of the physical device to use, -1 picks the best one (needs vid_restart)" );
 
@@ -72,6 +75,10 @@ static struct {
 	vk::Device					device;
 	uint32_t					queueFamily;
 	vk::Queue					queue;
+	// a queue family that computes but doesn't draw (AMD, NVIDIA, Intel all have one): async compute
+	int							computeFamily;	// -1 = none, async passes run on the graphics queue
+	vk::Queue					computeQueue;
+	vk::PipelineCache			pipelineCache;	// loaded from / saved to VK_PIPELINE_CACHE_FILE
 	nvrhi::vulkan::DeviceHandle	nvrhiDevice;	// unwrapped, for the semaphore functions
 
 	vk::SwapchainKHR			swapchain;
@@ -359,6 +366,18 @@ typedef vk::StructureChain<vk::PhysicalDeviceFeatures2,
 	vk::PhysicalDeviceMeshShaderFeaturesEXT> vkFeatureChain_t;
 
 // returns NULL if the device qualifies, otherwise why not
+// a family that has compute but not graphics: work submitted there overlaps the graphics queue
+static int VK_FindAsyncComputeFamily( vk::PhysicalDevice pd ) {
+	std::vector<vk::QueueFamilyProperties> families = pd.getQueueFamilyProperties();
+	for ( uint32_t i = 0; i < families.size(); i++ ) {
+		if ( ( families[i].queueFlags & vk::QueueFlagBits::eCompute ) && !( families[i].queueFlags & vk::QueueFlagBits::eGraphics )
+			&& families[i].queueCount > 0 && families[i].timestampValidBits > 0 ) {
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
 static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily ) {
 	vk::PhysicalDeviceProperties props = pd.getProperties();
 	if ( props.apiVersion < VK_API_VERSION_1_3 ) {
@@ -467,6 +486,60 @@ static bool VK_PickPhysicalDevice( void ) {
 	return true;
 }
 
+/*
+================================================================================================
+
+	Pipeline cache
+
+	Creating a pipeline compiles its shaders for the GPU, which takes milliseconds per pipeline. Every
+	pipeline a level needs is created while it loads (VK_PrecompilePipelines), and the driver's
+	compiled code is kept on disk, so the next start skips most of that work. The driver checks the
+	cache header (vendor, device, driver build) itself and ignores a cache made for another GPU or
+	driver, so no own versioning is needed.
+
+================================================================================================
+*/
+
+static void VK_LoadPipelineCache( void ) {
+	void *data = NULL;
+	int len = fileSystem->ReadFile( VK_PIPELINE_CACHE_FILE, &data );
+	vk::PipelineCacheCreateInfo info;
+	if ( len > 0 && data ) {
+		info.initialDataSize = (size_t)len;
+		info.pInitialData = data;
+	}
+	vk::Result res = native.device.createPipelineCache( &info, NULL, &native.pipelineCache );
+	if ( res != vk::Result::eSuccess && len > 0 ) {
+		// a damaged file; start empty
+		info.initialDataSize = 0;
+		info.pInitialData = NULL;
+		res = native.device.createPipelineCache( &info, NULL, &native.pipelineCache );
+	}
+	if ( res != vk::Result::eSuccess ) {
+		native.pipelineCache = nullptr;
+	}
+	if ( data ) {
+		common->Printf( "Vulkan: pipeline cache %s, %d bytes\n", VK_PIPELINE_CACHE_FILE, len );
+		fileSystem->FreeFile( data );
+	}
+}
+
+void VK_SavePipelineCache( void ) {
+	if ( !native.device || !native.pipelineCache ) {
+		return;
+	}
+	size_t size = 0;
+	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, NULL ) != vk::Result::eSuccess || size == 0 ) {
+		return;
+	}
+	idList<byte> bytes;
+	bytes.SetNum( (int)size );
+	if ( native.device.getPipelineCacheData( native.pipelineCache, &size, bytes.Ptr() ) != vk::Result::eSuccess ) {
+		return;
+	}
+	fileSystem->WriteFile( VK_PIPELINE_CACHE_FILE, bytes.Ptr(), (int)size, "fs_savepath" );
+}
+
 static bool VK_CreateDevice( void ) {
 	vk::PhysicalDevice pd = native.physicalDevice;
 	std::vector<vk::ExtensionProperties> exts = pd.enumerateDeviceExtensionProperties();
@@ -553,10 +626,18 @@ static bool VK_CreateDevice( void ) {
 	emesh.taskShader = smesh.taskShader;
 
 	float priority = 1.0f;
-	vk::DeviceQueueCreateInfo qinfo;
-	qinfo.queueFamilyIndex = native.queueFamily;
-	qinfo.queueCount = 1;
-	qinfo.pQueuePriorities = &priority;
+	vk::DeviceQueueCreateInfo qinfos[2];
+	qinfos[0].queueFamilyIndex = native.queueFamily;
+	qinfos[0].queueCount = 1;
+	qinfos[0].pQueuePriorities = &priority;
+	uint32_t numQueueInfos = 1;
+	native.computeFamily = r_vkAsyncCompute.GetBool() ? VK_FindAsyncComputeFamily( pd ) : -1;
+	if ( native.computeFamily >= 0 ) {
+		qinfos[1].queueFamilyIndex = (uint32_t)native.computeFamily;
+		qinfos[1].queueCount = 1;
+		qinfos[1].pQueuePriorities = &priority;
+		numQueueInfos = 2;
+	}
 
 	idList<const char *> extNames;
 	for ( int i = 0; i < native.deviceExtensions.Num(); i++ ) {
@@ -565,8 +646,8 @@ static bool VK_CreateDevice( void ) {
 
 	vk::DeviceCreateInfo dinfo;
 	dinfo.pNext = &enable.get<vk::PhysicalDeviceFeatures2>();
-	dinfo.queueCreateInfoCount = 1;
-	dinfo.pQueueCreateInfos = &qinfo;
+	dinfo.queueCreateInfoCount = numQueueInfos;
+	dinfo.pQueueCreateInfos = qinfos;
 	dinfo.enabledExtensionCount = extNames.Num();
 	dinfo.ppEnabledExtensionNames = extNames.Ptr();
 
@@ -577,6 +658,11 @@ static bool VK_CreateDevice( void ) {
 	}
 	VULKAN_HPP_DEFAULT_DISPATCHER.init( native.device );
 	native.queue = native.device.getQueue( native.queueFamily, 0 );
+	if ( native.computeFamily >= 0 ) {
+		native.computeQueue = native.device.getQueue( (uint32_t)native.computeFamily, 0 );
+	}
+	vkr.asyncCompute = native.computeFamily >= 0;
+	VK_LoadPipelineCache();
 
 	vk::PhysicalDeviceProperties props = pd.getProperties();
 	idStr::Copynz( vkr.deviceName, props.deviceName.data(), sizeof( vkr.deviceName ) );
@@ -599,6 +685,11 @@ static bool VK_CreateDevice( void ) {
 	ndesc.device = native.device;
 	ndesc.graphicsQueue = native.queue;
 	ndesc.graphicsQueueIndex = (int)native.queueFamily;
+	if ( native.computeFamily >= 0 ) {
+		ndesc.computeQueue = native.computeQueue;
+		ndesc.computeQueueIndex = native.computeFamily;
+	}
+	ndesc.pipelineCache = native.pipelineCache;
 	ndesc.instanceExtensions = instExtNames.Ptr();
 	ndesc.numInstanceExtensions = instExtNames.Num();
 	ndesc.deviceExtensions = extNames.Ptr();
@@ -614,7 +705,8 @@ static bool VK_CreateDevice( void ) {
 		vkr.device = nvrhi::validation::createValidationLayer( vkr.device );
 	}
 
-	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s\n", vkr.deviceName, vkr.apiVersion, vkr.driverVersion );
+	common->Printf( "Vulkan device: %s, Vulkan %s, driver %s, async compute %s\n", vkr.deviceName, vkr.apiVersion,
+		vkr.driverVersion, vkr.asyncCompute ? "on" : "off (no compute-only queue)" );
 	return true;
 }
 
@@ -838,6 +930,7 @@ static void VK_WaitForFrame( vkFrame_t &frame ) {
 	if ( frame.submitted ) {
 		vkr.device->waitEventQuery( frame.done );
 		frame.submitted = false;
+		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
 	}
 	frame.stream.Reset();
 }
@@ -846,6 +939,7 @@ nvrhi::ICommandList *VK_FrameList( void ) {
 	if ( !vkr.frameOpen ) {
 		vkr.frameList->open();
 		vkr.frameOpen = true;
+		VK_Graph_FrameStarted( vkr.frameList );	// once per frame, in its first list
 	}
 	return vkr.frameList;
 }
@@ -902,6 +996,18 @@ void VK_SubmitAndWait( void ) {
 	}
 }
 
+void VK_FlushFrameList( void ) {
+	if ( !vkr.active ) {
+		return;
+	}
+	VK_ExecuteUploads();
+	if ( vkr.frameOpen ) {
+		vkr.frameList->close();
+		vkr.device->executeCommandList( vkr.frameList );
+		vkr.frameOpen = false;
+	}
+}
+
 static bool VK_AcquireImage( void ) {
 	if ( native.swapInterval != native.createdSwapInterval ) {
 		native.swapchainDirty = true;
@@ -954,6 +1060,7 @@ void VK_EndFrame( void ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}
 
+	VK_Graph_FrameEnding( cmd );
 	cmd->close();
 	vkr.frameOpen = false;
 
@@ -1014,7 +1121,9 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	VK_Scene_Shutdown();
 	VK_Backend_Shutdown();
+	VK_Graph_Shutdown();
 	VK_GLEmu_Shutdown();
 
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
@@ -1034,6 +1143,15 @@ static void VK_Cleanup( void ) {
 	}
 	vkr.device = nullptr;
 	native.nvrhiDevice = nullptr;
+
+	if ( native.pipelineCache ) {
+		VK_SavePipelineCache();
+		native.device.destroyPipelineCache( native.pipelineCache );
+		native.pipelineCache = nullptr;
+	}
+	native.computeQueue = nullptr;
+	native.computeFamily = -1;
+	vkr.asyncCompute = false;
 
 	if ( native.device ) {
 		native.device.destroy();
@@ -1110,7 +1228,9 @@ bool VK_Init( void *sdlWindow ) {
 
 	VK_CreateSwapchain();	// may fail while the window is minimized, retried every frame
 	VK_GLEmu_Init();
+	VK_Graph_Init();
 	VK_Backend_Init();
+	VK_Scene_Init();
 
 	vkr.active = true;
 	return true;

@@ -1,0 +1,415 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
+// Frame graph: parallel command recording, graphics + async compute submission, and the dynamic
+// resolution scaler. See "Frame graph" in vk_local.h for the rules passes follow.
+//
+// Why one command list per pass: recording is the CPU cost of a GPU-driven renderer that is left after
+// per object work moved to the GPU, and NVRHI command lists can be recorded on any thread, so passes
+// record side by side on the job system. Submission stays on the main thread and in pass order, which
+// keeps results identical to serial recording.
+
+// NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+
+#include "sys/platform.h"
+#include "framework/JobSystem.h"
+#include "renderer/tr_local.h"
+
+#include "renderer/Vulkan/vk_local.h"
+
+idCVar r_vkParallelRecording( "r_vkParallelRecording", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: record the command lists of the frame's passes in parallel on the job system "
+	"(needs com_jobs 1 to have worker threads)" );
+idCVar r_vkDynamicResolution( "r_vkDynamicResolution", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: lower the 3D render resolution when the GPU can't hold r_vkDynResTargetMs; the "
+	"temporal upscaler brings it back to the output size" );
+idCVar r_vkDynResTargetMs( "r_vkDynResTargetMs", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: GPU frame time the dynamic resolution aims for, in milliseconds; 0 = the display "
+	"refresh rate (r_displayRefresh, 60 Hz when unset)" );
+idCVar r_vkDynResMin( "r_vkDynResMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: smallest dynamic resolution scale per axis", 0.25f, 1.0f );
+idCVar r_vkDynResMax( "r_vkDynResMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: largest dynamic resolution scale per axis (below 1 renders below the output size "
+	"all the time)", 0.25f, 1.0f );
+idCVar r_vkShowGraph( "r_vkShowGraph", "0", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: print the passes of the next frame graph and the dynamic resolution state" );
+
+extern idCVar r_displayRefresh;
+
+const int VK_MAX_PASSES = 64;
+// frame times averaged by the dynamic resolution scaler
+const int VK_DYNRES_HISTORY = 4;
+
+typedef struct {
+	const char *				name;
+	vkQueue_t					queue;
+	vkPassFunc_t				func;
+	void *						data;
+	int							waitFor[4];		// passes on the other queue, -1 = unused
+	nvrhi::CommandListHandle	lists[VK_MAX_FRAMES];	// per frame slot, reused
+	uint64_t					submitted;		// submission instance once submitted, 0 = not yet
+} vkGraphPass_t;
+
+static struct {
+	vkGraphPass_t				passes[VK_MAX_PASSES];
+	int							numPasses;
+	bool						begun;
+
+	// dynamic resolution
+	float						history[VK_DYNRES_HISTORY];
+	int							historyCount;
+	int							historyNext;
+} vkg;
+
+/*
+================================================================================================
+
+	Init / shutdown
+
+================================================================================================
+*/
+
+void VK_Graph_Init( void ) {
+	memset( vkg.history, 0, sizeof( vkg.history ) );
+	vkg.historyCount = 0;
+	vkg.historyNext = 0;
+	vkg.numPasses = 0;
+	vkg.begun = false;
+	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
+		vkr.frameTimers[i] = vkr.device->createTimerQuery();
+		vkr.frameTimerStarted[i] = false;
+	}
+	vkr.gpuFrameMs = 0.0f;
+	vkr.renderScale = 1.0f;
+}
+
+void VK_Graph_Shutdown( void ) {
+	for ( int i = 0; i < VK_MAX_PASSES; i++ ) {
+		for ( int j = 0; j < VK_MAX_FRAMES; j++ ) {
+			vkg.passes[i].lists[j] = nullptr;
+		}
+	}
+	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
+		vkr.frameTimers[i] = nullptr;
+		vkr.frameTimerStarted[i] = false;
+	}
+	vkg.numPasses = 0;
+	vkg.begun = false;
+}
+
+/*
+================================================================================================
+
+	Building
+
+================================================================================================
+*/
+
+void VK_Graph_Begin( void ) {
+	vkg.numPasses = 0;
+	vkg.begun = true;
+}
+
+int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data ) {
+	if ( !vkg.begun || vkg.numPasses >= VK_MAX_PASSES ) {
+		common->Warning( "Vulkan: frame graph pass '%s' dropped", name );
+		return -1;
+	}
+	vkGraphPass_t &pass = vkg.passes[vkg.numPasses];
+	pass.name = name;
+	pass.queue = queue;
+	pass.func = func;
+	pass.data = data;
+	for ( int i = 0; i < 4; i++ ) {
+		pass.waitFor[i] = -1;
+	}
+	pass.submitted = 0;
+	return vkg.numPasses++;
+}
+
+void VK_Graph_DependsOn( int pass, int mustFinish ) {
+	if ( pass < 0 || mustFinish < 0 || pass >= vkg.numPasses || mustFinish >= pass ) {
+		return;		// unknown, or not earlier: submission order can't satisfy it
+	}
+	if ( vkg.passes[pass].queue == vkg.passes[mustFinish].queue ) {
+		return;		// same queue: already ordered
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		if ( vkg.passes[pass].waitFor[i] == mustFinish ) {
+			return;
+		}
+		if ( vkg.passes[pass].waitFor[i] < 0 ) {
+			vkg.passes[pass].waitFor[i] = mustFinish;
+			return;
+		}
+	}
+	common->Warning( "Vulkan: frame graph pass '%s' waits for too many passes", vkg.passes[pass].name );
+}
+
+/*
+================================================================================================
+
+	Execution
+
+================================================================================================
+*/
+
+static nvrhi::CommandQueue VK_NvrhiQueue( vkQueue_t queue ) {
+	if ( queue == VKQ_ASYNC && vkr.asyncCompute ) {
+		return nvrhi::CommandQueue::Compute;
+	}
+	return nvrhi::CommandQueue::Graphics;
+}
+
+// the command list of a pass for the current frame slot, created on first use
+static nvrhi::ICommandList *VK_PassList( vkGraphPass_t &pass ) {
+	nvrhi::CommandListHandle &list = pass.lists[vkr.frameIndex];
+	nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+	if ( list && list->getDesc().queueType != queue ) {
+		list = nullptr;		// r_vkAsyncCompute changed with vid_restart; never mid frame
+	}
+	if ( !list ) {
+		nvrhi::CommandListParameters params;
+		params.setQueueType( queue );
+		list = vkr.device->createCommandList( params );
+	}
+	return list;
+}
+
+// job: records the passes [begin, end)
+static void VK_RecordPassesJob( void *data, int begin, int end ) {
+	nvrhi::ICommandList **lists = (nvrhi::ICommandList **)data;
+	for ( int i = begin; i < end; i++ ) {
+		vkGraphPass_t &pass = vkg.passes[i];
+		nvrhi::ICommandList *cmd = lists[i];
+		cmd->open();
+		cmd->beginMarker( pass.name );
+		pass.func( cmd, pass.data );
+		cmd->endMarker();
+		cmd->close();
+	}
+}
+
+void VK_Graph_Execute( void ) {
+	if ( !vkg.begun ) {
+		return;
+	}
+	vkg.begun = false;
+	if ( vkg.numPasses == 0 ) {
+		return;
+	}
+
+	// command lists are created on the main thread (device calls), recording may be spread over workers
+	nvrhi::ICommandList *lists[VK_MAX_PASSES];
+	for ( int i = 0; i < vkg.numPasses; i++ ) {
+		lists[i] = VK_PassList( vkg.passes[i] );
+	}
+	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
+		jobSystem->ParallelFor( "vkRecordPasses", VK_RecordPassesJob, lists, vkg.numPasses, 1 );
+	} else {
+		VK_RecordPassesJob( lists, 0, vkg.numPasses );
+	}
+
+	// everything the frame list recorded so far (2D, uploads) runs first
+	VK_FlushFrameList();
+
+	// submit in order; consecutive passes on one queue go in one batch, a batch ends in front of a pass
+	// that has to wait for the other queue
+	nvrhi::ICommandList *batch[VK_MAX_PASSES];
+	int batchCount = 0;
+	nvrhi::CommandQueue batchQueue = nvrhi::CommandQueue::Graphics;
+	int batchFirst = 0;
+	uint64_t lastAsync = 0;
+
+	for ( int i = 0; i <= vkg.numPasses; i++ ) {
+		bool flush = ( i == vkg.numPasses );
+		if ( !flush && batchCount > 0 ) {
+			vkGraphPass_t &pass = vkg.passes[i];
+			if ( VK_NvrhiQueue( pass.queue ) != batchQueue ) {
+				flush = true;
+			}
+			// a pass that waits for the other queue starts a new batch, the wait goes in front of it
+			for ( int w = 0; w < 4 && !flush; w++ ) {
+				int dep = pass.waitFor[w];
+				if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) != batchQueue ) {
+					flush = true;
+				}
+			}
+		}
+		if ( flush && batchCount > 0 ) {
+			uint64_t instance = vkr.device->executeCommandLists( batch, batchCount, batchQueue );
+			for ( int j = batchFirst; j < i; j++ ) {
+				vkg.passes[j].submitted = instance;
+			}
+			if ( batchQueue == nvrhi::CommandQueue::Compute ) {
+				lastAsync = instance;
+			}
+			batchCount = 0;
+		}
+		if ( i == vkg.numPasses ) {
+			break;
+		}
+
+		vkGraphPass_t &pass = vkg.passes[i];
+		nvrhi::CommandQueue queue = VK_NvrhiQueue( pass.queue );
+		if ( batchCount == 0 ) {
+			batchQueue = queue;
+			batchFirst = i;
+			// cross queue waits go in front of the batch
+			for ( int w = 0; w < 4; w++ ) {
+				int dep = pass.waitFor[w];
+				if ( dep < 0 ) {
+					continue;
+				}
+				nvrhi::CommandQueue depQueue = VK_NvrhiQueue( vkg.passes[dep].queue );
+				if ( depQueue != queue && vkg.passes[dep].submitted ) {
+					vkr.device->queueWaitForCommandList( queue, depQueue, vkg.passes[dep].submitted );
+				}
+			}
+		}
+		batch[batchCount++] = lists[i];
+	}
+
+	// the frame's later graphics work (2D on top, present) and the end of frame event must not overtake
+	// async work of this graph
+	if ( lastAsync ) {
+		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Compute, lastAsync );
+	}
+
+	if ( r_vkShowGraph.GetBool() ) {
+		common->Printf( "frame graph: %d passes, async compute %s, render scale %.2f, GPU frame %.2f ms\n",
+			vkg.numPasses, vkr.asyncCompute ? "on" : "off", vkr.renderScale, vkr.gpuFrameMs );
+		for ( int i = 0; i < vkg.numPasses; i++ ) {
+			const vkGraphPass_t &pass = vkg.passes[i];
+			common->Printf( "  %2d %-8s %s", i, pass.queue == VKQ_ASYNC ? "async" : "graphics", pass.name );
+			for ( int w = 0; w < 4; w++ ) {
+				if ( pass.waitFor[w] >= 0 ) {
+					common->Printf( " (waits for %d)", pass.waitFor[w] );
+				}
+			}
+			common->Printf( "\n" );
+		}
+		r_vkShowGraph.SetBool( false );
+	}
+}
+
+/*
+================================================================================================
+
+	Dynamic resolution
+
+	The GPU time of a frame is measured with two timestamps on the graphics queue, around everything
+	the frame submits, and read when its frame slot comes around again (the frame is finished by then,
+	so this never stalls). The scale follows the average of the last frames: GPU time grows about with
+	the pixel count, so the per axis scale changes by the square root of target / measured. Raising the
+	scale is damped so the resolution doesn't oscillate.
+
+================================================================================================
+*/
+
+void VK_Graph_FrameStarted( nvrhi::ICommandList *firstList ) {
+	int slot = vkr.frameIndex;
+	if ( vkr.frameTimers[slot] && !vkr.frameTimerStarted[slot] ) {
+		firstList->beginTimerQuery( vkr.frameTimers[slot] );
+		vkr.frameTimerStarted[slot] = true;
+	}
+}
+
+void VK_Graph_FrameEnding( nvrhi::ICommandList *lastList ) {
+	int slot = vkr.frameIndex;
+	if ( vkr.frameTimers[slot] && vkr.frameTimerStarted[slot] ) {
+		lastList->endTimerQuery( vkr.frameTimers[slot] );
+	}
+}
+
+static float VK_DynResTargetMs( void ) {
+	float target = r_vkDynResTargetMs.GetFloat();
+	if ( target <= 0.0f ) {
+		int hz = r_displayRefresh.GetInteger();
+		target = 1000.0f / ( hz > 0 ? hz : 60 );
+	}
+	return target;
+}
+
+void VK_Graph_FrameSlotReused( int frameIndex ) {
+	if ( !vkr.frameTimerStarted[frameIndex] ) {
+		return;
+	}
+	vkr.frameTimerStarted[frameIndex] = false;
+	if ( !vkr.device->pollTimerQuery( vkr.frameTimers[frameIndex] ) ) {
+		vkr.device->resetTimerQuery( vkr.frameTimers[frameIndex] );
+		return;		// lost (device lost, or the slot never submitted)
+	}
+	float ms = vkr.device->getTimerQueryTime( vkr.frameTimers[frameIndex] ) * 1000.0f;
+	vkr.device->resetTimerQuery( vkr.frameTimers[frameIndex] );
+	if ( ms <= 0.0f || ms > 1000.0f ) {
+		return;		// timestamps wrapped or a hitch (level load); not a sample
+	}
+	vkr.gpuFrameMs = ms;
+
+	vkg.history[vkg.historyNext] = ms;
+	vkg.historyNext = ( vkg.historyNext + 1 ) % VK_DYNRES_HISTORY;
+	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
+		vkg.historyCount++;
+	}
+
+	float minScale = r_vkDynResMin.GetFloat();
+	float maxScale = Max( minScale, r_vkDynResMax.GetFloat() );
+	if ( !r_vkDynamicResolution.GetBool() ) {
+		vkr.renderScale = maxScale;
+		return;
+	}
+	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
+		return;
+	}
+	float avg = 0.0f;
+	for ( int i = 0; i < VK_DYNRES_HISTORY; i++ ) {
+		avg += vkg.history[i];
+	}
+	avg /= VK_DYNRES_HISTORY;
+
+	float target = VK_DynResTargetMs();
+	float wanted = vkr.renderScale * idMath::Sqrt( target / avg );
+	if ( wanted > vkr.renderScale ) {
+		// only raise with headroom, and slowly
+		if ( avg > target * 0.85f ) {
+			wanted = vkr.renderScale;
+		} else {
+			wanted = vkr.renderScale + ( wanted - vkr.renderScale ) * 0.25f;
+		}
+	}
+	// steps of 1/64 keep render target sizes (and the upscaler's history) from changing every frame
+	wanted = idMath::Floor( wanted * 64.0f + 0.5f ) / 64.0f;
+	vkr.renderScale = idMath::ClampFloat( minScale, maxScale, wanted );
+}
+
+void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height ) {
+	float scale = vkr.renderScale > 0.0f ? vkr.renderScale : 1.0f;
+	*width = Max( 1, (int)( outputWidth * scale + 0.5f ) );
+	*height = Max( 1, (int)( outputHeight * scale + 0.5f ) );
+}
+
+// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

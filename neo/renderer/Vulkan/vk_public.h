@@ -67,6 +67,11 @@ void	RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds );
 void	VK_ImGui_RenderDrawData( ImDrawData *drawData );
 void	VK_ImGui_Shutdown( void );
 
+// the vertex cache released a block that the GPU scene copied into its static pool (slot >= 0)
+void	VK_Scene_FreeCacheBlock( int geometrySlot );
+// end of a level load: creates the pipelines the level needs and saves the pipeline cache
+void	VK_EndLevelLoad( void );
+
 #else // !D3_VULKAN
 
 inline bool VK_BackendRequested( void ) { return false; }
@@ -80,6 +85,8 @@ inline void VK_SetupGLConfig( void ) {}
 inline void RB_VK_ExecuteBackEndCommands( const emptyCommand_t * ) {}
 inline void VK_ImGui_RenderDrawData( ImDrawData * ) {}
 inline void VK_ImGui_Shutdown( void ) {}
+inline void VK_Scene_FreeCacheBlock( int ) {}
+inline void VK_EndLevelLoad( void ) {}
 
 #endif // D3_VULKAN
 
