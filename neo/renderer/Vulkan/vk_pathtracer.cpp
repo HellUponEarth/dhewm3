@@ -175,7 +175,7 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	vkPTPass_t &p = vkpt.passes[pass];
 	VK_PT_Common( d, p.bindless );
 	if ( p.pushBytes > 0 ) {
-		d.addItem( nvrhi::BindingSetItem::PushConstants( 3, p.pushBytes ) );
+		d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, p.pushBytes ) );
 	}
 	switch ( pass ) {
 		case PTP_RESTIR:

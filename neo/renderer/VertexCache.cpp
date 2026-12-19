@@ -254,6 +254,12 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 			block->next->prev = block;
 			block->prev->next = block;
 
+			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers. In
+			// virtual memory mode (always under Vulkan) no buffer object is generated, so a garbage vbo made
+			// Alloc() skip the system memory copy and Position() return a bare offset (crash in the back end).
+			block->vbo = 0;
+			block->virtMem = NULL;
+			// End of Code Modification - Vulkan Renderer Stage 12 Fix
 			if( !virtualMemory ) {
 				qglGenBuffersARB( 1, & block->vbo );
 			}
@@ -408,6 +414,10 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 			block->prev = &freeDynamicHeaders;
 			block->next->prev = block;
 			block->prev->next = block;
+			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers.
+			block->vbo = 0;
+			block->virtMem = NULL;
+			// End of Code Modification - Vulkan Renderer Stage 12 Fix
 		}
 	}
 

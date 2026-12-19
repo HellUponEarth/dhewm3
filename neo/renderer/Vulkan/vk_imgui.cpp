@@ -87,14 +87,14 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 		nvrhi::BindingLayoutDesc layout;
 		layout.setVisibility( nvrhi::ShaderType::All );
 		layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
-		layout.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, 32 ) );
+		layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 		vki.layout = device->createBindingLayout( layout );
 
 		nvrhi::BindingSetDesc set;
 		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 			set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 		}
-		set.addItem( nvrhi::BindingSetItem::PushConstants( 0, 32 ) );
+		set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 		vki.set = device->createBindingSet( set, vki.layout );
 	}
 	if ( !vki.pipeline || vki.pipelineFormat != vkr.swapFormat ) {

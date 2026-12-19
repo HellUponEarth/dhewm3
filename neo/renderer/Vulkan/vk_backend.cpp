@@ -283,7 +283,7 @@ void VK_Backend_Init( void ) {
 	nvrhi::BindingLayoutDesc blitLayout;
 	blitLayout.setVisibility( nvrhi::ShaderType::All );
 	blitLayout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
-	blitLayout.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, 32 ) );
+	blitLayout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 	vkb.blitLayout = device->createBindingLayout( blitLayout );
 
 	vkb.depthBiases.Clear();
@@ -1569,7 +1569,7 @@ static nvrhi::IBindingSet *VK_BlitSet( nvrhi::ITexture *texture ) {
 	}
 	nvrhi::BindingSetDesc desc;
 	desc.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, texture ) );
-	desc.addItem( nvrhi::BindingSetItem::PushConstants( 0, 32 ) );
+	desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 	nvrhi::BindingSetHandle set = vkr.device->createBindingSet( desc, vkb.blitLayout );
 	vkb.blitSets[texture] = set;
 	return set;

@@ -187,7 +187,7 @@ static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
 	if ( pushBytes > 0 ) {
-		d.addItem( nvrhi::BindingSetItem::PushConstants( 1, pushBytes ) );
+		d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, pushBytes ) );
 	}
 }
 
