@@ -7,3 +7,7 @@ Local changes (marked "Code Modification - dhewm3 Vulkan Renderer"):
 - VulkanContext::concurrentQueueFamilies: with a compute queue in another queue family, buffers and
   images use VK_SHARING_MODE_CONCURRENT so the async compute passes can use them without ownership
   transfers (src/vulkan/vulkan-backend.h, vulkan-device.cpp, vulkan-buffer.cpp, vulkan-texture.cpp).
+- Barrier stages (src/vulkan/vulkan-state-tracking.cpp, sanitizeBarrierStages): the ray tracing shader stage is
+  dropped (the engine only uses ray queries; rayTracingPipeline isn't enabled), and barriers recorded on a
+  compute / copy queue that name graphics stages wait on all commands instead (validation errors
+  VUID-VkBufferMemoryBarrier2-srcStageMask-07946 and VUID-vkCmdPipelineBarrier2-srcStageMask-09675).
