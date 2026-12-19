@@ -893,6 +893,9 @@ void R_InitOpenGL( void ) {
 	// Code Modification - Draw Call Merging: GL objects are created on first use with r_drawMerge 1.
 	R_DrawMerge_InitGL();
 	// End of Code Modification - Draw Call Merging
+	// Code Modification - GPU Culling: GL objects are created on first use with r_gpuCulling 1.
+	R_GpuCull_InitGL();
+	// End of Code Modification - GPU Culling
 
 	// Code Modification - GPU Particles: forget GL objects of a previous context (the program is created on first use).
 	R_ParticleFX_InitGL();
@@ -2217,6 +2220,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
+	R_GpuCull_ShutdownGL();
+	// End of Code Modification - GPU Culling
 	R_DrawMerge_ShutdownGL();
 	// End of Code Modification - Draw Call Merging
 	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
@@ -2596,6 +2602,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
+	R_GpuCull_ShutdownGL();
+	// End of Code Modification - GPU Culling
 	R_DrawMerge_ShutdownGL();
 	// End of Code Modification - Draw Call Merging
 	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
