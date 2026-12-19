@@ -25,7 +25,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParallelRecording` | `1` | Record the frame's passes on the job system's worker threads (needs `com_jobs 1`). |
 | `r_vkDynamicResolution` | `1` | Lower the 3D render resolution when the GPU misses `r_vkDynResTargetMs`. |
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
-| `r_vkDynResMin` / `r_vkDynResMax` | `0.5` / `1` | Range of the dynamic resolution scale per axis. |
+| `r_vkDynResMin` / `r_vkDynResMax` | `0.75` / `1` | Range of the dynamic resolution scale per axis. The scaler waits for frames at a new scale before it changes again and has a dead band (down above the target, up below 80% of it). |
 | `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
 | `r_vkSceneMeshletMB` | `160` | Size of the meshlet pools of static geometry (`vid_restart`). |
 | `r_vkMaxClusters` | `1048576` | Clusters the visibility buffer can draw per frame, per list (opaque, alpha tested). |

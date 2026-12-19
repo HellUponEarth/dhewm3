@@ -49,8 +49,11 @@ idCVar r_vkDynamicResolution( "r_vkDynamicResolution", "1", CVAR_RENDERER | CVAR
 idCVar r_vkDynResTargetMs( "r_vkDynResTargetMs", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: GPU frame time the dynamic resolution aims for, in milliseconds; 0 = the display "
 	"refresh rate (r_displayRefresh, 60 Hz when unset)" );
-idCVar r_vkDynResMin( "r_vkDynResMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: half resolution looked like a depth of field
+// blur at 1080p; 0.75 keeps the upscaled image sharp
+idCVar r_vkDynResMin( "r_vkDynResMin", "0.75", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: smallest dynamic resolution scale per axis", 0.25f, 1.0f );
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 idCVar r_vkDynResMax( "r_vkDynResMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: largest dynamic resolution scale per axis (below 1 renders below the output size "
 	"all the time)", 0.25f, 1.0f );
@@ -61,7 +64,9 @@ extern idCVar r_displayRefresh;
 
 const int VK_MAX_PASSES = 64;
 // frame times averaged by the dynamic resolution scaler
-const int VK_DYNRES_HISTORY = 4;
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: longer average (was 4)
+const int VK_DYNRES_HISTORY = 8;
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 
 typedef struct {
 	const char *				name;
@@ -82,6 +87,7 @@ static struct {
 	float						history[VK_DYNRES_HISTORY];
 	int							historyCount;
 	int							historyNext;
+	int							settleFrames;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 } vkg;
 
 /*
@@ -96,6 +102,7 @@ void VK_Graph_Init( void ) {
 	memset( vkg.history, 0, sizeof( vkg.history ) );
 	vkg.historyCount = 0;
 	vkg.historyNext = 0;
+	vkg.settleFrames = 0;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.numPasses = 0;
 	vkg.begun = false;
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
@@ -370,6 +377,13 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	vkr.gpuFrameMs = ms;
 
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: frames recorded before the last scale
+	// change are not samples of the new scale
+	if ( vkg.settleFrames > 0 ) {
+		vkg.settleFrames--;
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.history[vkg.historyNext] = ms;
 	vkg.historyNext = ( vkg.historyNext + 1 ) % VK_DYNRES_HISTORY;
 	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
@@ -385,6 +399,11 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( vkg.historyCount < VK_DYNRES_HISTORY ) {
 		return;
 	}
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////////
+	// The old controller reacted to an average that still held the frames before its last change, so it
+	// overshot down, crept back up and kept pulsing between sharp and blurry. Now: after a change it waits
+	// for a full history measured at the new scale, it only acts outside a dead band around the target
+	// (above 100% down, below 80% up) and one change moves the scale by at most 10% down or 5% up.
 	float avg = 0.0f;
 	for ( int i = 0; i < VK_DYNRES_HISTORY; i++ ) {
 		avg += vkg.history[i];
@@ -392,18 +411,21 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	avg /= VK_DYNRES_HISTORY;
 
 	float target = VK_DynResTargetMs();
-	float wanted = vkr.renderScale * idMath::Sqrt( target / avg );
-	if ( wanted > vkr.renderScale ) {
-		// only raise with headroom, and slowly
-		if ( avg > target * 0.85f ) {
-			wanted = vkr.renderScale;
-		} else {
-			wanted = vkr.renderScale + ( wanted - vkr.renderScale ) * 0.25f;
-		}
+	float wanted = vkr.renderScale;
+	if ( avg > target ) {
+		wanted = Max( vkr.renderScale * idMath::Sqrt( target / avg ), vkr.renderScale * 0.9f );
+	} else if ( avg < target * 0.8f ) {
+		wanted = Min( vkr.renderScale * idMath::Sqrt( target * 0.9f / avg ), vkr.renderScale * 1.05f );
 	}
 	// steps of 1/64 keep render target sizes (and the upscaler's history) from changing every frame
-	wanted = idMath::Floor( wanted * 64.0f + 0.5f ) / 64.0f;
-	vkr.renderScale = idMath::ClampFloat( minScale, maxScale, wanted );
+	wanted = idMath::ClampFloat( minScale, maxScale, idMath::Floor( wanted * 64.0f + 0.5f ) / 64.0f );
+	if ( wanted != vkr.renderScale ) {
+		vkr.renderScale = wanted;
+		// frames already in flight were recorded at the old scale
+		vkg.historyCount = 0;
+		vkg.settleFrames = VK_MAX_FRAMES;
+	}
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////
 }
 
 void VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height ) {
