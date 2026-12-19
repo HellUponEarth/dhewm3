@@ -1,0 +1,506 @@
+// d3remaster renderer showcase (maps/d3r_showcase.map): our own materials.
+//
+// Images are referenced by path from the player's own Doom 3 data (or generated ones like _white);
+// nothing from the game is copied here. pbrParms <roughness> <metalness> gives every surface
+// PBR values, so the Vulkan renderer and r_pbr 1 shade them with GGX and the reflection passes
+// know how glossy they are. The sphere materials of the PBR gallery are generated, see
+// zz_d3remaster_showcase_balls.mtr.
+
+// ---------------------------------------------------------------------------------------------
+// world surfaces
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/hub_floor
+{
+	qer_editorimage	textures/base_floor/sflpanel4_d.tga
+	pbrParms	0.35 0.7
+	bumpmap		textures/base_floor/sflpanel4_local.tga
+	diffusemap	textures/base_floor/sflpanel4_d.tga
+	specularmap	textures/base_floor/sflpanel4_s.tga
+}
+
+textures/d3remaster/showcase/hub_wall
+{
+	qer_editorimage	textures/base_wall/sopanel2_d.tga
+	pbrParms	0.5 0.3
+	bumpmap		textures/base_wall/sopanel2_local.tga
+	diffusemap	textures/base_wall/sopanel2_d.tga
+	specularmap	textures/base_wall/sopanel2_s.tga
+}
+
+textures/d3remaster/showcase/hub_ceiling
+{
+	qer_editorimage	textures/base_floor/ghoceiling1_d.tga
+	pbrParms	0.7 0.2
+	bumpmap		textures/base_floor/ghoceiling1_local.tga
+	diffusemap	textures/base_floor/ghoceiling1_d.tga
+	specularmap	textures/base_floor/ghoceiling1_s.tga
+}
+
+textures/d3remaster/showcase/pillar
+{
+	qer_editorimage	textures/base_wall/stecolumn1_d.tga
+	pbrParms	0.4 0.6
+	bumpmap		textures/base_wall/stecolumn1_local.tga
+	diffusemap	textures/base_wall/stecolumn1_d.tga
+	specularmap	textures/base_wall/stecolumn1_s.tga
+}
+
+textures/d3remaster/showcase/dais
+{
+	qer_editorimage	textures/object/autfloordisc_d.tga
+	pbrParms	0.3 0.8
+	bumpmap		textures/object/autfloordisc_local.tga
+	diffusemap	textures/object/autfloordisc_d.tga
+	specularmap	textures/object/autfloordisc_s.tga
+}
+
+textures/d3remaster/showcase/trim
+{
+	qer_editorimage	textures/base_trim/stesilvertrim_d.tga
+	pbrParms	0.3 0.9
+	bumpmap		textures/base_trim/stesilvertrim_local.tga
+	diffusemap	textures/base_trim/stesilvertrim_d.tga
+	specularmap	textures/base_trim/stesilvertrim_s.tga
+}
+
+textures/d3remaster/showcase/sign_frame
+{
+	qer_editorimage	textures/base_trim/stemettrim_d.tga
+	pbrParms	0.4 0.8
+	bumpmap		textures/base_trim/stemettrim_local.tga
+	diffusemap	textures/base_trim/stemettrim_d.tga
+	specularmap	textures/base_trim/stemettrim_s.tga
+}
+
+// mirror-like polished metal (frames, the rotator, the railing top)
+textures/d3remaster/showcase/chrome
+{
+	pbrParms	0.08 1
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.92, 0.92, 0.94, 1 }
+	{ blend specularmap map _white color 0.9, 0.9, 0.9, 1 }
+}
+
+// glossy dark floor of the PBR gallery: shows screen space / ray traced reflections
+textures/d3remaster/showcase/floor_polished
+{
+	qer_editorimage	textures/base_floor/sfloor_d.tga
+	pbrParms	0.08 0
+	bumpmap		textures/base_floor/sfloor_local.tga
+	diffusemap	textures/base_floor/sfloor_d.tga
+	specularmap	textures/base_floor/sfloor_s.tga
+}
+
+textures/d3remaster/showcase/gallery_wall
+{
+	qer_editorimage	textures/base_wall/stewall2_d.tga
+	pbrParms	0.6 0.2
+	bumpmap		textures/base_wall/stewall2_local.tga
+	diffusemap	textures/base_wall/stewall2_d.tga
+	specularmap	textures/base_wall/stewall2_s.tga
+}
+
+textures/d3remaster/showcase/pedestal
+{
+	qer_editorimage	textures/base_trim/stesilverswatch_d.tga
+	pbrParms	0.35 0.9
+	bumpmap		textures/base_trim/stesilverswatch_local.tga
+	diffusemap	textures/base_trim/stesilverswatch_d.tga
+	specularmap	textures/base_trim/stesilverswatch_s.tga
+}
+
+textures/d3remaster/showcase/tile_floor
+{
+	qer_editorimage	textures/base_floor/stetile4_d.tga
+	pbrParms	0.4 0
+	bumpmap		textures/base_floor/stetile4_local.tga
+	diffusemap	textures/base_floor/stetile4_d.tga
+	specularmap	textures/base_floor/stetile4_s.tga
+}
+
+textures/d3remaster/showcase/lab_wall
+{
+	qer_editorimage	textures/base_wall/stelabwafer2_d.tga
+	pbrParms	0.55 0.2
+	bumpmap		textures/base_wall/stelabwafer2_local.tga
+	diffusemap	textures/base_wall/stelabwafer2_d.tga
+	specularmap	textures/base_wall/stelabwafer2_s.tga
+}
+
+// wet tiles of the pool: glossy so the water and the walls reflect in them
+textures/d3remaster/showcase/pool_tile
+{
+	qer_editorimage	textures/washroom/btile_d.tga
+	pbrParms	0.15 0
+	bumpmap		textures/washroom/btile_local.tga
+	diffusemap	textures/washroom/btile_d.tga
+	specularmap	textures/washroom/btile_s.tga
+}
+
+textures/d3remaster/showcase/pool_rim
+{
+	qer_editorimage	textures/base_floor/coldstairstrim_d.tga
+	pbrParms	0.4 0.5
+	bumpmap		textures/base_floor/coldstairstrim_local.tga
+	diffusemap	textures/base_floor/coldstairstrim_d.tga
+	specularmap	textures/base_floor/coldstairstrim_s.tga
+}
+
+textures/d3remaster/showcase/grate_floor
+{
+	qer_editorimage	textures/base_floor/sflgrate2_d.tga
+	pbrParms	0.4 0.8
+	bumpmap		textures/base_floor/sflgrate2_local.tga
+	diffusemap	textures/base_floor/sflgrate2_d.tga
+	specularmap	textures/base_floor/sflgrate2_s.tga
+}
+
+textures/d3remaster/showcase/dark_wall
+{
+	qer_editorimage	textures/base_wall/gotbwall2dark_d.tga
+	pbrParms	0.6 0.4
+	bumpmap		textures/base_wall/gotbwall2dark_local.tga
+	diffusemap	textures/base_wall/gotbwall2dark_d.tga
+	specularmap	textures/base_wall/gotbwall2dark_s.tga
+}
+
+textures/d3remaster/showcase/rock
+{
+	qer_editorimage	textures/rock/lanrock1_d.tga
+	pbrParms	0.9 0
+	bumpmap		textures/rock/lanrock1_local.tga
+	diffusemap	textures/rock/lanrock1_d.tga
+	specularmap	textures/rock/lanrock1_s.tga
+}
+
+// feature pads: hazard stripes on the floor
+textures/d3remaster/showcase/pad
+{
+	qer_editorimage	textures/base_trim/yelhaz1dif.tga
+	pbrParms	0.5 0.3
+	bumpmap		heightmap( textures/base_trim/yelhaz1bmp.tga, 3 )
+	diffusemap	textures/base_trim/yelhaz1dif.tga
+	specularmap	textures/base_trim/yelhaz1dif.tga
+}
+
+textures/d3remaster/showcase/pad_side
+{
+	pbrParms	0.3 0.9
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.25, 0.25, 0.27, 1 }
+	{ blend specularmap map _white color 0.5, 0.5, 0.5, 1 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// GI room (Cornell box): plain rough colours, so the colour bleeding is easy to see
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/gi_white
+{
+	pbrParms	0.85 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.78, 0.78, 0.76, 1 }
+	{ blend specularmap map _white color 0.05, 0.05, 0.05, 1 }
+}
+
+textures/d3remaster/showcase/gi_red
+{
+	pbrParms	0.85 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.75, 0.06, 0.04, 1 }
+	{ blend specularmap map _white color 0.05, 0.05, 0.05, 1 }
+}
+
+textures/d3remaster/showcase/gi_green
+{
+	pbrParms	0.85 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.08, 0.6, 0.1, 1 }
+	{ blend specularmap map _white color 0.05, 0.05, 0.05, 1 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// emissive surfaces: their glow is a light source for the global illumination
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/emissive_panel
+{
+	noshadows
+	pbrParms	0.5 0
+	{
+		blend	add
+		map		_white
+		color	4.0, 3.8, 3.4, 1
+	}
+}
+
+textures/d3remaster/showcase/emissive_strip
+{
+	qer_editorimage	textures/base_light/striplight3_d.tga
+	noshadows
+	pbrParms	0.3 0.2
+	bumpmap		textures/base_light/striplight3_local.tga
+	diffusemap	textures/base_light/striplight3_d.tga
+	specularmap	textures/base_light/striplight3_s.tga
+	{
+		blend	add
+		map		textures/base_light/striplight3_add.tga
+		color	3, 2.9, 2.6, 1
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// glass and mirror
+// The refraction stages use id's heatHaze program, which both renderers run (the Vulkan path
+// has a GLSL port of it); the lit stages after it give highlights and ray traced shadows.
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/glass_clear
+{
+	qer_editorimage	textures/sfx/vp1.tga
+	noSelfShadow
+	noshadows
+	twosided
+	translucent
+	glass
+	forceoverlays
+	pbrParms	0.04 0
+	{
+		program			heatHaze.vfp
+		vertexParm		0	0, 0				// no scrolling
+		vertexParm		1	0.35				// slight bending
+		fragmentMap		0	_currentRender
+		fragmentMap		1	textures/sfx/vp1.tga
+	}
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.01, 0.012, 0.014, 1 }
+	{ blend specularmap map _white color 0.8, 0.8, 0.8, 1 }
+}
+
+textures/d3remaster/showcase/glass_tinted
+{
+	qer_editorimage	textures/sfx/vp1.tga
+	noSelfShadow
+	noshadows
+	twosided
+	translucent
+	glass
+	forceoverlays
+	pbrParms	0.04 0
+	{
+		program			heatHaze.vfp
+		vertexParm		0	0, 0
+		vertexParm		1	0.6
+		fragmentMap		0	_currentRender
+		fragmentMap		1	textures/sfx/vp1.tga
+	}
+	{
+		// blue tint of what is seen through the pane
+		blend	filter
+		map		_white
+		color	0.45, 0.7, 1.0, 1
+	}
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.01, 0.02, 0.04, 1 }
+	{ blend specularmap map _white color 0.8, 0.8, 0.8, 1 }
+}
+
+textures/d3remaster/showcase/glass_frosted
+{
+	qer_editorimage	textures/sfx/vp1.tga
+	noSelfShadow
+	noshadows
+	twosided
+	translucent
+	glass
+	forceoverlays
+	pbrParms	0.35 0
+	{
+		// strong, fine grained bending reads as frosted glass
+		program			heatHaze.vfp
+		vertexParm		0	0, 0
+		vertexParm		1	4.0
+		fragmentMap		0	_currentRender
+		fragmentMap		1	scale( textures/sfx/vp1.tga, 1, 1, 1, 1 )
+	}
+	{
+		blend	add
+		map		_white
+		color	0.05, 0.055, 0.06, 1
+	}
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.03, 0.03, 0.035, 1 }
+	{ blend specularmap map _white color 0.3, 0.3, 0.3, 1 }
+}
+
+textures/d3remaster/showcase/mirror
+{
+	qer_editorimage	textures/common/mirror.tga
+	discrete
+	noshadows
+	solid
+	mirror
+	pbrParms	0.02 1
+	{
+		// slightly darkened and cooled, like a real silvered mirror
+		blend	gl_dst_color, gl_zero
+		map		_white
+		color	0.92, 0.94, 0.97, 1
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// interactive water (models/d3remaster/showcase/pool.liquid)
+// _d3rShowcaseWater is the height field image the shallow water solver writes every step
+// (normal map + height); the refraction follows the simulated ripples.
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/water
+{
+	qer_editorimage	textures/sfx/vp1.tga
+	noshadows
+	translucent
+	nonsolid
+	water
+	forceoverlays
+	pbrParms	0.05 0
+	{
+		program			heatHaze.vfp
+		vertexParm		0	0, 0
+		vertexParm		1	1.5
+		fragmentMap		0	_currentRender
+		fragmentMap		1	_d3rShowcaseWater
+	}
+	{
+		// absorption: the deep end looks green blue
+		blend	filter
+		map		_white
+		color	0.6, 0.82, 0.85, 1
+	}
+	// the mesh itself is displaced by the solver and carries the wave normals
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.01, 0.025, 0.03, 1 }
+	{ blend specularmap map _white color 1, 1, 1, 1 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// ground fog in the particle room (a fog light; shaderParm3 on the light is the fog distance)
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/groundfog
+{
+	fogLight
+	noShadows
+	{
+		map		_fog
+		colored
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// cloth (func_d3r_cloth entities); idCloth draws both sides itself
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/cloth_red
+{
+	noSelfShadow
+	pbrParms	0.9 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.55, 0.04, 0.03, 1 }
+	{ blend specularmap map _white color 0.04, 0.04, 0.04, 1 }
+}
+
+textures/d3remaster/showcase/cloth_blue
+{
+	noSelfShadow
+	pbrParms	0.9 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.06, 0.12, 0.45, 1 }
+	{ blend specularmap map _white color 0.04, 0.04, 0.04, 1 }
+}
+
+textures/d3remaster/showcase/cloth_olive
+{
+	noSelfShadow
+	pbrParms	0.9 0
+	bumpmap		_flat
+	{ blend diffusemap map _white color 0.3, 0.32, 0.12, 1 }
+	{ blend specularmap map _white color 0.04, 0.04, 0.04, 1 }
+}
+
+// ---------------------------------------------------------------------------------------------
+// particles (particles/zz_d3remaster_showcase.prt)
+// Alpha blended stages (blend blend) are lit by r_particleLighting; additive ones glow.
+// None use tables, texgen or deforms, so all of them qualify for r_gpuParticles.
+// ---------------------------------------------------------------------------------------------
+
+textures/d3remaster/showcase/prt_spark
+{
+	qer_editorimage	textures/particles/spark_white.tga
+	noshadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend		add
+		map			textures/particles/spark_white.tga
+		vertexColor
+	}
+}
+
+textures/d3remaster/showcase/prt_ember
+{
+	qer_editorimage	textures/particles/ember_small.tga
+	noshadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend		add
+		map			textures/particles/ember_small.tga
+		vertexColor
+	}
+}
+
+textures/d3remaster/showcase/prt_fire
+{
+	qer_editorimage	textures/particles/pfirebig.tga
+	noshadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend		add
+		map			textures/particles/pfirebig.tga
+		vertexColor
+	}
+}
+
+textures/d3remaster/showcase/prt_smoke
+{
+	qer_editorimage	textures/particles/smokepuffalpha.tga
+	noshadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend		blend
+		map			textures/particles/smokepuffalpha.tga
+		vertexColor
+	}
+}
+
+textures/d3remaster/showcase/prt_dust
+{
+	qer_editorimage	textures/particles/dust.tga
+	noshadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend		blend
+		map			textures/particles/dust.tga
+		vertexColor
+	}
+}

@@ -10,3 +10,5 @@
 remaster.cfg
 d3remaster_report.csv
 # our own art must be added explicitly (git add -f) after checking it is original
+# our own showcase level (tools/remaster/showcase/make_showcase.py) is not generated from game data
+!maps/d3r_showcase.map

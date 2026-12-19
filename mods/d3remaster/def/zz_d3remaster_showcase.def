@@ -1,0 +1,21 @@
+// d3remaster renderer showcase: entity classes used by maps/d3r_showcase.map (our own).
+
+entityDef func_d3r_cloth {
+	"editor_color"				"0.8 0.4 0.2"
+	"editor_mins"				"-8 -8 -8"
+	"editor_maxs"				"8 8 8"
+	"editor_rotatable"			"1"
+
+	"editor_usage"				"Verlet cloth (idCloth, g_cloth). Hangs down from its origin, width along the"
+	"editor_usage1"				"entity's left axis, facing its forward axis. See docs/WaterClothProceduralAnimation.md."
+	"editor_var material"		"cloth material"
+	"editor_var width"			"width in world units (64)"
+	"editor_var height"			"height in world units (64)"
+	"editor_var segments_x"		"grid columns (10)"
+	"editor_var segments_y"		"grid rows (10)"
+	"editor_var pin"			"top, topcorners, left, corners or none"
+	"editor_var wind"			"world space wind velocity"
+	"editor_var turbulence"		"0 - 1 gusting of the wind"
+
+	"spawnclass"				"idCloth"
+}

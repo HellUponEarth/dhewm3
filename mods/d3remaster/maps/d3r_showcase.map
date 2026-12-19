@@ -1,0 +1,4082 @@
+Version 2
+// entity 0
+{
+"classname" "worldspawn"
+"name" "d3r_showcase"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_floor" 0 0 0
+ }
+}
+// primitive 1
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 2
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 3
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 4
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 5
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 6
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 7
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 8
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 9
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 10
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 11
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 12
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 13
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 14
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 15
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 16
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 17
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_wall" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 18
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/floor_polished" 0 0 0
+ }
+}
+// primitive 19
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 20
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 21
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 22
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 23
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 24
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 25
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 26
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 27
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 28
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 29
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gallery_wall" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 30
+{
+ brushDef3
+ {
+  ( -1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1832 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+ }
+}
+// primitive 31
+{
+ brushDef3
+ {
+  ( -1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1832 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 32
+{
+ brushDef3
+ {
+  ( -1 0 0 256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1832 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 33
+{
+ brushDef3
+ {
+  ( -1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1832 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 34
+{
+ brushDef3
+ {
+  ( -1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1824 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 1 0 -1832 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 35
+{
+ brushDef3
+ {
+  ( -1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1312 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 36
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1312 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 37
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1312 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 38
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1312 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 39
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 40
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 41
+{
+ brushDef3
+ {
+  ( -1 0 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 42
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 43
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 44
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 45
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 46
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 47
+{
+ brushDef3
+ {
+  ( -1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 48
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 49
+{
+ brushDef3
+ {
+  ( -1 0 0 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 1 0 0 -380 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 50
+{
+ brushDef3
+ {
+  ( -1 0 0 460 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 51
+{
+ brushDef3
+ {
+  ( -1 0 0 380 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -460 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 1200 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 52
+{
+ brushDef3
+ {
+  ( -1 0 0 380 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -460 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -700 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 53
+{
+ brushDef3
+ {
+  ( -1 0 0 -320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 54
+{
+ brushDef3
+ {
+  ( -1 0 0 -320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -688 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 55
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 56
+{
+ brushDef3
+ {
+  ( -1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 57
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 58
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 59
+{
+ brushDef3
+ {
+  ( -1 0 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 60
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 61
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 62
+{
+ brushDef3
+ {
+  ( -1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 63
+{
+ brushDef3
+ {
+  ( -1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 680 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 48 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_tile" 0 0 0
+ }
+}
+// primitive 64
+{
+ brushDef3
+ {
+  ( -1 0 0 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_tile" 0 0 0
+  ( 1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 680 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 65
+{
+ brushDef3
+ {
+  ( -1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_tile" 0 0 0
+  ( 0 -1 0 -1144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 680 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 66
+{
+ brushDef3
+ {
+  ( -1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -688 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_tile" 0 0 0
+  ( 0 1 0 680 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 67
+{
+ brushDef3
+ {
+  ( -1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_tile" 0 0 0
+  ( 0 0 -1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 68
+{
+ brushDef3
+ {
+  ( -1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -468 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 692 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/hell/slime" 0 0 0
+ }
+}
+// primitive 69
+{
+ brushDef3
+ {
+  ( -1 0 0 460 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 1 0 0 -468 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 692 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 70
+{
+ brushDef3
+ {
+  ( -1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -380 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 -1 0 -1208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 692 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 71
+{
+ brushDef3
+ {
+  ( -1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -468 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -700 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 1 0 692 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 72
+{
+ brushDef3
+ {
+  ( -1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 -468 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -1208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 1200 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pool_rim" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 73
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1216 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/grate_floor" 0 0 0
+ }
+}
+// primitive 74
+{
+ brushDef3
+ {
+  ( -1 0 0 -1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/grate_floor" 0 0 0
+ }
+}
+// primitive 75
+{
+ brushDef3
+ {
+  ( -1 0 0 -1216 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/grate_floor" 0 0 0
+ }
+}
+// primitive 76
+{
+ brushDef3
+ {
+  ( -1 0 0 -1216 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/grate_floor" 0 0 0
+ }
+}
+// primitive 77
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 320 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 78
+{
+ brushDef3
+ {
+  ( -1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 79
+{
+ brushDef3
+ {
+  ( -1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 80
+{
+ brushDef3
+ {
+  ( -1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 81
+{
+ brushDef3
+ {
+  ( -1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 82
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 83
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 84
+{
+ brushDef3
+ {
+  ( -1 0 0 -848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 85
+{
+ brushDef3
+ {
+  ( -1 0 0 -976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 86
+{
+ brushDef3
+ {
+  ( -1 0 0 -976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 87
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dark_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 88
+{
+ brushDef3
+ {
+  ( -1 0 0 -1224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/hell/lava1" 0 0 0
+ }
+}
+// primitive 89
+{
+ brushDef3
+ {
+  ( -1 0 0 -1136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 1 0 0 1128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 90
+{
+ brushDef3
+ {
+  ( -1 0 0 -1224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1216 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 -1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 91
+{
+ brushDef3
+ {
+  ( -1 0 0 -1224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 92
+{
+ brushDef3
+ {
+  ( -1 0 0 -1224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/rock" 0 0 0
+  ( 0 0 -1 -32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 93
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1048 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/tile_floor" 0 0 0
+ }
+}
+// primitive 94
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1048 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/hub_ceiling" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 95
+{
+ brushDef3
+ {
+  ( -1 0 0 -528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1048 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 96
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -1048 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 97
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 1 0 -1048 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 98
+{
+ brushDef3
+ {
+  ( -1 0 0 -1304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 99
+{
+ brushDef3
+ {
+  ( -1 0 0 -848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 520 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 100
+{
+ brushDef3
+ {
+  ( -1 0 0 -976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 -16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+ }
+}
+// primitive 101
+{
+ brushDef3
+ {
+  ( -1 0 0 -976 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 1 0 0 848 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 -1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 1 0 -400 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/lab_wall" 0 0 0
+  ( 0 0 -1 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 1 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+ }
+}
+// primitive 102
+{
+ brushDef3
+ {
+  ( -1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 1 0 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 -1 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 1 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+ }
+}
+// primitive 103
+{
+ brushDef3
+ {
+  ( -1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 1 0 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 -1 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 1 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+ }
+}
+// primitive 104
+{
+ brushDef3
+ {
+  ( -1 0 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 -1 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 1 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+ }
+}
+// primitive 105
+{
+ brushDef3
+ {
+  ( -1 0 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 -1 0 224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 1 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pillar" 0 0 0
+ }
+}
+// primitive 106
+{
+ brushDef3
+ {
+  ( -1 0 0 -128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 -128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 -128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -12 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/dais" 0 0 0
+ }
+}
+// primitive 107
+{
+ brushDef3
+ {
+  ( -1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 760 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -800 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 108
+{
+ brushDef3
+ {
+  ( -1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 760 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -800 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 109
+{
+ brushDef3
+ {
+  ( -1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 760 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -800 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 110
+{
+ brushDef3
+ {
+  ( -1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 760 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -800 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 111
+{
+ brushDef3
+ {
+  ( -1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 760 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -800 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 112
+{
+ brushDef3
+ {
+  ( -1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -940 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 113
+{
+ brushDef3
+ {
+  ( -1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -940 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 114
+{
+ brushDef3
+ {
+  ( -1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -940 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 115
+{
+ brushDef3
+ {
+  ( -1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -940 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 116
+{
+ brushDef3
+ {
+  ( -1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -940 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 117
+{
+ brushDef3
+ {
+  ( -1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -1080 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 118
+{
+ brushDef3
+ {
+  ( -1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -1080 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 119
+{
+ brushDef3
+ {
+  ( -1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -20 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -1080 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 120
+{
+ brushDef3
+ {
+  ( -1 0 0 108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -1080 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 121
+{
+ brushDef3
+ {
+  ( -1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 1 0 0 -276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 -1 0 1040 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 1 0 -1080 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pedestal" 0 0 0
+ }
+}
+// primitive 122
+{
+ brushDef3
+ {
+  ( -1 0 0 -150 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 1 0 0 30 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 -1 0 1500 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 1 0 -1620 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -200 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+ }
+}
+// primitive 123
+{
+ brushDef3
+ {
+  ( -1 0 0 40 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 1 0 0 -160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 -1 0 1420 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 1 0 -1540 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -100 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_white" 0 0 0
+ }
+}
+// primitive 124
+{
+ brushDef3
+ {
+  ( -1 0 0 694 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -706 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 125
+{
+ brushDef3
+ {
+  ( -1 0 0 694 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -706 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 126
+{
+ brushDef3
+ {
+  ( -1 0 0 694 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -706 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 127
+{
+ brushDef3
+ {
+  ( -1 0 0 854 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -866 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 128
+{
+ brushDef3
+ {
+  ( -1 0 0 854 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -866 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 129
+{
+ brushDef3
+ {
+  ( -1 0 0 854 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -866 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 130
+{
+ brushDef3
+ {
+  ( -1 0 0 1014 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1026 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 131
+{
+ brushDef3
+ {
+  ( -1 0 0 1014 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1026 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 132
+{
+ brushDef3
+ {
+  ( -1 0 0 1014 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1026 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 133
+{
+ brushDef3
+ {
+  ( -1 0 0 1174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1186 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 134
+{
+ brushDef3
+ {
+  ( -1 0 0 1174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1186 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 135
+{
+ brushDef3
+ {
+  ( -1 0 0 1174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -1186 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -72 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 136
+{
+ brushDef3
+ {
+  ( -1 0 0 740 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 1 0 0 -788 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 -1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+ }
+}
+// primitive 137
+{
+ brushDef3
+ {
+  ( -1 0 0 900 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 1 0 0 -948 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 -1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+ }
+}
+// primitive 138
+{
+ brushDef3
+ {
+  ( -1 0 0 1060 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 1 0 0 -1108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 -1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_red" 0 0 0
+ }
+}
+// primitive 139
+{
+ brushDef3
+ {
+  ( -1 0 0 1220 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 1 0 0 -1268 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 -1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 1 0 -24 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/gi_green" 0 0 0
+ }
+}
+// primitive 140
+{
+ brushDef3
+ {
+  ( -1 0 0 -1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 1 0 0 528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 -1 0 712 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 1 0 -728 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/trim" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/caulk" 0 0 0
+  ( 0 0 1 -44 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+// primitive 141
+{
+ brushDef3
+ {
+  ( -1 0 0 -1296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+  ( 1 0 0 528 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+  ( 0 -1 0 712 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+  ( 0 1 0 -728 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+  ( 0 0 -1 44 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+  ( 0 0 1 -256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/monster_clip" 0 0 0
+ }
+}
+}
+// entity 1
+{
+"classname" "func_rotating"
+"name" "hub_rotator"
+"origin" "0 0 224"
+"speed" "40"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 1 0 0 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 1 -8 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+}
+// entity 2
+{
+"classname" "light"
+"origin" "160 0 224"
+"light_radius" "640 640 640"
+"_color" "1 0.25 0.15"
+"name" "hub_orbit_red"
+"bind" "hub_rotator"
+}
+// entity 3
+{
+"classname" "light"
+"origin" "-160 0 224"
+"light_radius" "640 640 640"
+"_color" "0.2 0.4 1"
+"name" "hub_orbit_blue"
+"bind" "hub_rotator"
+}
+// entity 4
+{
+"classname" "light"
+"origin" "-440 440 300"
+"light_radius" "420 420 420"
+"_color" "1 0.85 0.5"
+"texture" "lights/round_sin"
+}
+// entity 5
+{
+"classname" "light"
+"origin" "440 440 300"
+"light_radius" "420 420 420"
+"_color" "0.6 1 0.6"
+"texture" "lights/round_flicker"
+}
+// entity 6
+{
+"classname" "light"
+"origin" "440 -440 300"
+"light_radius" "420 420 420"
+"_color" "0.9 0.6 1"
+"texture" "lights/square_strobe_slow"
+}
+// entity 7
+{
+"classname" "light"
+"origin" "-440 -440 300"
+"light_radius" "420 420 420"
+"_color" "1 1 1"
+}
+// entity 8
+{
+"classname" "light"
+"origin" "0 300 376"
+"light_radius" "1 1 1"
+"_color" "1.4 1.4 1.4"
+"name" "hub_stainedglass"
+"texture" "lights/stainedglass"
+"light_target" "0 0 -376"
+"light_up" "0 160 0"
+"light_right" "160 0 0"
+}
+// entity 9
+{
+"classname" "func_static"
+"name" "hub_strip_128"
+"solid" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -432 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 1 0 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 -1 0 506 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 -1 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 1 -316 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+ }
+}
+}
+// entity 10
+{
+"classname" "func_static"
+"name" "hub_strip_256"
+"solid" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 1 0 0 208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 -1 0 506 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 -1 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 1 -316 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+ }
+}
+}
+// entity 11
+{
+"classname" "func_static"
+"name" "hub_strip_768"
+"solid" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 208 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 1 0 0 -304 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 -1 0 506 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 -1 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 1 -316 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+ }
+}
+}
+// entity 12
+{
+"classname" "func_static"
+"name" "hub_strip_896"
+"solid" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 1 0 0 -432 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 -1 0 506 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 -1 300 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+  ( 0 0 1 -316 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_strip" 0 0 0
+ }
+}
+}
+// entity 13
+{
+"classname" "func_static"
+"name" "hub_decal_0"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -348 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 252 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 511 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/stainwall" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 48 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+ }
+}
+}
+// entity 14
+{
+"classname" "func_static"
+"name" "hub_decal_1"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -212 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 511 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/crack" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 32 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+ }
+}
+}
+// entity 15
+{
+"classname" "func_static"
+"name" "hub_decal_2"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -204 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 156 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 511 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/uacosticker" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 126 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+ }
+}
+}
+// entity 16
+{
+"classname" "func_static"
+"name" "hub_decal_3"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 252 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 -348 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 511 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/stainwallred" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 48 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+ }
+}
+}
+// entity 17
+{
+"classname" "func_static"
+"name" "hub_decal_4"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 148 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 -212 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 511 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/uacosticker" 0 0 0
+  ( 0 1 0 -512 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 78 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -142 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+ }
+}
+}
+// entity 18
+{
+"classname" "func_static"
+"name" "hub_floordecal_0"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 -408 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 1 0 392 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -0.5 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/floor_stripe" 0 0 0
+ }
+}
+}
+// entity 19
+{
+"classname" "func_static"
+"name" "hub_floordecal_1"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 -1 0 -308 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 1 0 292 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/nodraw" 0 0 0
+  ( 0 0 1 -0.5 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/decals/floor_stripe" 0 0 0
+ }
+}
+}
+// entity 20
+{
+"classname" "info_player_start"
+"name" "player_start"
+"origin" "0 -420 1"
+"angle" "90"
+}
+// entity 21
+{
+"classname" "weapon_shotgun"
+"name" "hub_shotgun"
+"origin" "-96 -440 8"
+}
+// entity 22
+{
+"classname" "ammo_shells_large"
+"name" "hub_shells"
+"origin" "-140 -440 8"
+}
+// entity 23
+{
+"classname" "weapon_machinegun"
+"name" "hub_mg"
+"origin" "96 -440 8"
+}
+// entity 24
+{
+"classname" "ammo_clip_large"
+"name" "hub_clip"
+"origin" "140 -440 8"
+}
+// entity 25
+{
+"classname" "item_medkit"
+"name" "hub_medkit"
+"origin" "0 -470 8"
+}
+// entity 26
+{
+"classname" "func_static"
+"name" "sign_0"
+"gui" "guis/d3remaster/showcase/sign_0.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -96 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -504 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 502 ) ( ( 0.00520833 0 0.5 ) ( 0 0.0078125 2.140625 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 0 -1 146 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -274 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 27
+{
+"classname" "func_static"
+"name" "sign_1"
+"gui" "guis/d3remaster/showcase/sign_1.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 144 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -504 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 502 ) ( ( 0.00892857 0 -1.28571429 ) ( 0 0.01388889 1.88888889 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 0 -1 64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 28
+{
+"classname" "func_static"
+"name" "pad_plate_0"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -344 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 29
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_0"
+"wait" "0.25"
+"call" "pad_toggle_0"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -344 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 30
+{
+"classname" "light"
+"origin" "-320 -360 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_0"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 31
+{
+"classname" "func_static"
+"name" "sign_2"
+"gui" "guis/d3remaster/showcase/sign_2.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -348 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 292 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -331 ) ( ( 0.01785714 0 6.21428571 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 329 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 32
+{
+"classname" "func_static"
+"name" "pad_plate_1"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 33
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_1"
+"wait" "0.25"
+"call" "pad_toggle_1"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 34
+{
+"classname" "light"
+"origin" "-200 -360 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_1"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 35
+{
+"classname" "func_static"
+"name" "sign_3"
+"gui" "guis/d3remaster/showcase/sign_3.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -228 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 172 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -331 ) ( ( 0.01785714 0 4.07142857 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 329 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 36
+{
+"classname" "func_static"
+"name" "pad_plate_2"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 37
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_2"
+"wait" "0.25"
+"call" "pad_toggle_2"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 38
+{
+"classname" "light"
+"origin" "200 -360 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_2"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 39
+{
+"classname" "func_static"
+"name" "sign_4"
+"gui" "guis/d3remaster/showcase/sign_4.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 172 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -228 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -331 ) ( ( 0.01785714 0 -3.07142857 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 329 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 40
+{
+"classname" "func_static"
+"name" "pad_plate_3"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -344 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 41
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_3"
+"wait" "0.25"
+"call" "pad_toggle_3"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 296 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -344 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -384 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 336 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 42
+{
+"classname" "light"
+"origin" "320 -360 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_3"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 43
+{
+"classname" "func_static"
+"name" "sign_5"
+"gui" "guis/d3remaster/showcase/sign_5.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 292 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -348 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -331 ) ( ( 0.01785714 0 -5.21428571 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 329 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 44
+{
+"classname" "func_static"
+"name" "ball_d0"
+"origin" "-256 780 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_d0"
+}
+// entity 45
+{
+"classname" "func_static"
+"name" "ball_d1"
+"origin" "-128 780 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_d1"
+}
+// entity 46
+{
+"classname" "func_static"
+"name" "ball_d2"
+"origin" "0 780 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_d2"
+}
+// entity 47
+{
+"classname" "func_static"
+"name" "ball_d3"
+"origin" "128 780 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_d3"
+}
+// entity 48
+{
+"classname" "func_static"
+"name" "ball_d4"
+"origin" "256 780 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_d4"
+}
+// entity 49
+{
+"classname" "func_static"
+"name" "ball_g0"
+"origin" "-256 920 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_g0"
+}
+// entity 50
+{
+"classname" "func_static"
+"name" "ball_g1"
+"origin" "-128 920 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_g1"
+}
+// entity 51
+{
+"classname" "func_static"
+"name" "ball_g2"
+"origin" "0 920 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_g2"
+}
+// entity 52
+{
+"classname" "func_static"
+"name" "ball_g3"
+"origin" "128 920 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_g3"
+}
+// entity 53
+{
+"classname" "func_static"
+"name" "ball_g4"
+"origin" "256 920 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_g4"
+}
+// entity 54
+{
+"classname" "func_static"
+"name" "ball_c0"
+"origin" "-256 1060 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_c0"
+}
+// entity 55
+{
+"classname" "func_static"
+"name" "ball_c1"
+"origin" "-128 1060 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_c1"
+}
+// entity 56
+{
+"classname" "func_static"
+"name" "ball_c2"
+"origin" "0 1060 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_c2"
+}
+// entity 57
+{
+"classname" "func_static"
+"name" "ball_c3"
+"origin" "128 1060 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_c3"
+}
+// entity 58
+{
+"classname" "func_static"
+"name" "ball_c4"
+"origin" "256 1060 60"
+"model" "models/d3remaster/showcase/sphere.ase"
+"skin" "skins/d3remaster/showcase/ball_c4"
+}
+// entity 59
+{
+"classname" "light"
+"origin" "-200 700 230"
+"light_radius" "620 620 620"
+"_color" "1 0.97 0.9"
+}
+// entity 60
+{
+"classname" "light"
+"origin" "200 1150 230"
+"light_radius" "620 620 620"
+"_color" "0.9 0.95 1"
+}
+// entity 61
+{
+"classname" "light"
+"origin" "0 920 120"
+"light_radius" "300 300 300"
+"_color" "1 1 1"
+"name" "pbr_moving"
+"texture" "lights/round_sin"
+}
+// entity 62
+{
+"classname" "func_static"
+"name" "sign_6"
+"gui" "guis/d3remaster/showcase/sign_6.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -501 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 499 ) ( ( 0.0078125 0 -4.96875 ) ( 0 0.0125 2 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 636 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 -764 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 80 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 63
+{
+"classname" "func_static"
+"name" "pad_plate_4"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 64
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_4"
+"wait" "0.25"
+"call" "pad_toggle_4"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 65
+{
+"classname" "light"
+"origin" "-380 600 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_4"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 66
+{
+"classname" "func_static"
+"name" "sign_7"
+"gui" "guis/d3remaster/showcase/sign_7.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -408 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 352 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 629 ) ( ( 0.01785714 0 7.28571429 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -631 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 67
+{
+"classname" "func_static"
+"name" "pad_plate_5"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -284 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 68
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_5"
+"wait" "0.25"
+"call" "pad_toggle_5"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -284 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 69
+{
+"classname" "light"
+"origin" "-260 600 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_5"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 70
+{
+"classname" "func_static"
+"name" "sign_8"
+"gui" "guis/d3remaster/showcase/sign_8.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 232 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 629 ) ( ( 0.01785714 0 5.14285714 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -631 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 71
+{
+"classname" "func_static"
+"name" "pad_plate_6"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -284 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 72
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_6"
+"wait" "0.25"
+"call" "pad_toggle_6"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 236 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -284 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 73
+{
+"classname" "light"
+"origin" "260 600 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_6"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 74
+{
+"classname" "func_static"
+"name" "sign_9"
+"gui" "guis/d3remaster/showcase/sign_9.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 232 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 629 ) ( ( 0.01785714 0 -4.14285714 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -631 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 75
+{
+"classname" "func_static"
+"name" "gi_lamp"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+  ( 1 0 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+  ( 0 -1 0 1504 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+  ( 0 1 0 -1632 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+  ( 0 0 -1 318 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+  ( 0 0 1 -319 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/emissive_panel" 0 0 0
+ }
+}
+}
+// entity 76
+{
+"classname" "light"
+"origin" "0 1568 290"
+"light_radius" "300 300 330"
+"_color" "1 0.95 0.85"
+"name" "gi_key"
+}
+// entity 77
+{
+"classname" "func_static"
+"name" "sign_10"
+"gui" "guis/d3remaster/showcase/sign_10.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 56 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 1312 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 -1314 ) ( ( 0.0078125 0 -0.4375 ) ( 0 0.0125 3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 0 -1 160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -240 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 78
+{
+"classname" "func_static"
+"name" "pad_plate_7"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 1356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -1404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 79
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_7"
+"wait" "0.25"
+"call" "pad_toggle_7"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 1356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -1404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 80
+{
+"classname" "light"
+"origin" "-160 1380 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_7"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 81
+{
+"classname" "func_static"
+"name" "sign_11"
+"gui" "guis/d3remaster/showcase/sign_11.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -188 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 132 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 1409 ) ( ( 0.01785714 0 3.35714286 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -1411 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 82
+{
+"classname" "func_static"
+"name" "pad_plate_8"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 1356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -1404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 83
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_8"
+"wait" "0.25"
+"call" "pad_toggle_8"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -184 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 1356 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -1404 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 84
+{
+"classname" "light"
+"origin" "160 1380 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_8"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 85
+{
+"classname" "func_static"
+"name" "sign_12"
+"gui" "guis/d3remaster/showcase/sign_12.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 132 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -188 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 1409 ) ( ( 0.01785714 0 -2.35714286 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -1411 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 86
+{
+"classname" "func_static"
+"name" "pane_700"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 698 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+  ( 1 0 0 -702 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+  ( 0 0 1 -176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_clear" 0 0 0
+ }
+}
+}
+// entity 87
+{
+"classname" "func_static"
+"name" "sign_13"
+"gui" "guis/d3remaster/showcase/sign_13.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 652 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -748 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -111 ) ( ( 0.01041667 0 -6.79166667 ) ( 0 0.03571429 5.85714286 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 109 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -164 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 88
+{
+"classname" "func_static"
+"name" "pane_860"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 858 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+  ( 1 0 0 -862 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+  ( 0 0 1 -176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_tinted" 0 0 0
+ }
+}
+}
+// entity 89
+{
+"classname" "func_static"
+"name" "sign_14"
+"gui" "guis/d3remaster/showcase/sign_14.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 812 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -908 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -111 ) ( ( 0.01041667 0 -8.45833333 ) ( 0 0.03571429 5.85714286 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 109 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -164 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 90
+{
+"classname" "func_static"
+"name" "pane_1020"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 1018 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+  ( 1 0 0 -1022 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+  ( 0 0 1 -176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/glass_frosted" 0 0 0
+ }
+}
+}
+// entity 91
+{
+"classname" "func_static"
+"name" "sign_15"
+"gui" "guis/d3remaster/showcase/sign_15.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 972 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -1068 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -111 ) ( ( 0.01041667 0 -10.125 ) ( 0 0.03571429 5.85714286 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 109 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -164 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 92
+{
+"classname" "func_static"
+"name" "pane_1180"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 1178 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+  ( 1 0 0 -1182 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+  ( 0 -1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+  ( 0 1 0 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+  ( 0 0 1 -176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/glass/glass1" 0 0 0
+ }
+}
+}
+// entity 93
+{
+"classname" "func_static"
+"name" "sign_16"
+"gui" "guis/d3remaster/showcase/sign_16.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 1132 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -1228 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -111 ) ( ( 0.01041667 0 -11.79166667 ) ( 0 0.03571429 5.85714286 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 109 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -164 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 94
+{
+"classname" "func_static"
+"name" "mirror"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 1280 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/mirror" 0 0 0
+  ( 1 0 0 -1288 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 -1 0 -256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 1 0 -256 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 -1 16 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+  ( 0 0 1 -232 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/chrome" 0 0 0
+ }
+}
+}
+// entity 95
+{
+"classname" "light"
+"origin" "780 200 220"
+"light_radius" "520 520 520"
+"_color" "1 1 1"
+}
+// entity 96
+{
+"classname" "light"
+"origin" "1100 -200 220"
+"light_radius" "520 520 520"
+"_color" "1 0.9 0.8"
+}
+// entity 97
+{
+"classname" "light"
+"origin" "1236 0 140"
+"light_radius" "200 200 200"
+"_color" "0.3 0.6 1"
+}
+// entity 98
+{
+"classname" "func_static"
+"name" "sign_17"
+"gui" "guis/d3remaster/showcase/sign_17.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 543 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -545 ) ( ( 0.0078125 0 -1.0625 ) ( 0 0.0125 2 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 136 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 -264 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 80 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 99
+{
+"classname" "func_static"
+"name" "pad_plate_9"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 596 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -644 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -324 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 100
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_9"
+"wait" "0.25"
+"call" "pad_toggle_9"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 596 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -644 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -324 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 101
+{
+"classname" "light"
+"origin" "620 -300 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_9"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 102
+{
+"classname" "func_static"
+"name" "sign_18"
+"gui" "guis/d3remaster/showcase/sign_18.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 649 ) ( ( 0.01785714 0 -4.85714286 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 1 0 0 -651 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 103
+{
+"classname" "func_static"
+"name" "pad_plate_10"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 596 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -644 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -324 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 104
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_10"
+"wait" "0.25"
+"call" "pad_toggle_10"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 596 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -644 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 276 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -324 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 105
+{
+"classname" "light"
+"origin" "620 300 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_10"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 106
+{
+"classname" "func_static"
+"name" "sign_19"
+"gui" "guis/d3remaster/showcase/sign_19.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 649 ) ( ( 0.01785714 0 5.85714286 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 1 0 0 -651 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 -328 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 107
+{
+"classname" "func_liquid"
+"name" "pool_water"
+"origin" "-320 -1136 -8"
+"model" "models/d3remaster/showcase/pool.liquid"
+"noclipmodel" "1"
+"solid" "0"
+}
+// entity 108
+{
+"classname" "moveable_barrel1"
+"name" "pool_barrel_0"
+"origin" "-200 -620 1"
+}
+// entity 109
+{
+"classname" "moveable_barrel1"
+"name" "pool_barrel_1"
+"origin" "0 -640 1"
+}
+// entity 110
+{
+"classname" "moveable_barrel1"
+"name" "pool_barrel_2"
+"origin" "200 -620 1"
+}
+// entity 111
+{
+"classname" "func_d3r_cloth"
+"name" "banner_0"
+"origin" "-300 -1260 270"
+"angle" "90"
+"material" "textures/d3remaster/showcase/cloth_red"
+"width" "112"
+"height" "200"
+"segments_x" "14"
+"segments_y" "20"
+"pin" "top"
+"wind" "0 70 0"
+"wind_scale" "0.03"
+"turbulence" "0.6"
+}
+// entity 112
+{
+"classname" "func_d3r_cloth"
+"name" "banner_1"
+"origin" "-100 -1260 270"
+"angle" "90"
+"material" "textures/d3remaster/showcase/cloth_blue"
+"width" "112"
+"height" "200"
+"segments_x" "14"
+"segments_y" "20"
+"pin" "top"
+"wind" "0 70 0"
+"wind_scale" "0.03"
+"turbulence" "0.6"
+}
+// entity 113
+{
+"classname" "func_d3r_cloth"
+"name" "banner_2"
+"origin" "100 -1260 270"
+"angle" "90"
+"material" "textures/d3remaster/showcase/cloth_olive"
+"width" "112"
+"height" "200"
+"segments_x" "14"
+"segments_y" "20"
+"pin" "top"
+"wind" "0 70 0"
+"wind_scale" "0.03"
+"turbulence" "0.6"
+}
+// entity 114
+{
+"classname" "func_d3r_cloth"
+"name" "banner_3"
+"origin" "300 -1260 270"
+"angle" "90"
+"material" "textures/d3remaster/showcase/cloth_red"
+"width" "112"
+"height" "200"
+"segments_x" "14"
+"segments_y" "20"
+"pin" "top"
+"wind" "0 70 0"
+"wind_scale" "0.03"
+"turbulence" "0.6"
+}
+// entity 115
+{
+"classname" "func_d3r_cloth"
+"name" "curtain"
+"origin" "0 -520 142"
+"angle" "270"
+"material" "textures/d3remaster/showcase/cloth_blue"
+"width" "124"
+"height" "138"
+"segments_x" "16"
+"segments_y" "16"
+"pin" "top"
+"wind" "0 0 0"
+}
+// entity 116
+{
+"classname" "light"
+"origin" "-300 -900 260"
+"light_radius" "600 600 600"
+"_color" "0.85 0.95 1"
+}
+// entity 117
+{
+"classname" "light"
+"origin" "300 -900 260"
+"light_radius" "600 600 600"
+"_color" "1 0.95 0.85"
+}
+// entity 118
+{
+"classname" "light"
+"origin" "0 -910 20"
+"light_radius" "360 260 80"
+"_color" "0.2 0.5 0.7"
+"name" "pool_glow"
+"noshadows" "1"
+}
+// entity 119
+{
+"classname" "func_static"
+"name" "sign_20"
+"gui" "guis/d3remaster/showcase/sign_20.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -501 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 499 ) ( ( 0.00694444 0 5.36111111 ) ( 0 0.01136364 1.86363636 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 -772 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 628 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 76 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -164 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 120
+{
+"classname" "func_static"
+"name" "pad_plate_11"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -424 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 376 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 121
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_11"
+"wait" "0.25"
+"call" "pad_toggle_11"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -424 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 376 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 122
+{
+"classname" "light"
+"origin" "-400 -600 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_11"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 123
+{
+"classname" "func_static"
+"name" "sign_21"
+"gui" "guis/d3remaster/showcase/sign_21.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -428 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -631 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 629 ) ( ( 0.01785714 0 -6.64285714 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 124
+{
+"classname" "func_static"
+"name" "pad_plate_12"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 376 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 -424 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 125
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_12"
+"wait" "0.25"
+"call" "pad_toggle_12"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 376 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 -424 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -624 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 576 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 126
+{
+"classname" "light"
+"origin" "400 -600 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_12"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 127
+{
+"classname" "func_static"
+"name" "sign_22"
+"gui" "guis/d3remaster/showcase/sign_22.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 372 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 -428 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -631 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 629 ) ( ( 0.01785714 0 7.64285714 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 128
+{
+"classname" "func_emitter"
+"name" "fx_fountain"
+"origin" "-900 0 0"
+"model" "d3r_showcase_fountain.prt"
+}
+// entity 129
+{
+"classname" "func_emitter"
+"name" "fx_smoke"
+"origin" "-900 220 0"
+"model" "d3r_showcase_smoke.prt"
+}
+// entity 130
+{
+"classname" "func_emitter"
+"name" "fx_embers"
+"origin" "-1176 0 0"
+"model" "d3r_showcase_embers.prt"
+}
+// entity 131
+{
+"classname" "func_emitter"
+"name" "fx_steam"
+"origin" "-700 -260 0"
+"model" "d3r_showcase_steam.prt"
+}
+// entity 132
+{
+"classname" "func_emitter"
+"name" "fx_dust"
+"origin" "-900 -200 120"
+"model" "d3r_showcase_dust.prt"
+}
+// entity 133
+{
+"classname" "moveable_burningbarrel"
+"name" "fire_barrel_0"
+"origin" "-640 300 1"
+}
+// entity 134
+{
+"classname" "moveable_burningbarrel"
+"name" "fire_barrel_1"
+"origin" "-1080 -330 1"
+}
+// entity 135
+{
+"classname" "light"
+"origin" "-960 220 200"
+"light_radius" "320 320 320"
+"_color" "1 0.1 0.05"
+"name" "smoke_red"
+}
+// entity 136
+{
+"classname" "light"
+"origin" "-840 220 200"
+"light_radius" "320 320 320"
+"_color" "0.1 0.3 1"
+"name" "smoke_blue"
+}
+// entity 137
+{
+"classname" "light"
+"origin" "-900 300 60"
+"light_radius" "260 260 260"
+"_color" "0.2 1 0.3"
+"name" "smoke_green"
+}
+// entity 138
+{
+"classname" "light"
+"origin" "-1176 0 40"
+"light_radius" "90 340 120"
+"_color" "1 0.45 0.1"
+"name" "lava_glow"
+"noshadows" "1"
+}
+// entity 139
+{
+"classname" "light"
+"origin" "-900 -200 300"
+"light_radius" "1 1 1"
+"_color" "1.2 1.15 1"
+"name" "dust_beam"
+"texture" "lights/spot01"
+"light_target" "0 0 -300"
+"light_up" "0 90 0"
+"light_right" "90 0 0"
+}
+// entity 140
+{
+"classname" "light"
+"origin" "-900 0 24"
+"light_radius" "370 380 26"
+"_color" "0.6 0.62 0.7"
+"name" "ground_fog"
+"texture" "textures/d3remaster/showcase/groundfog"
+"noshadows" "1"
+"shaderParm3" "300"
+}
+// entity 141
+{
+"classname" "func_static"
+"name" "sign_23"
+"gui" "guis/d3remaster/showcase/sign_23.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -545 ) ( ( 0.00694444 0 -0.88888889 ) ( 0 0.0125 2 ) ) "textures/common/entityGui" 0 0 0
+  ( 1 0 0 543 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 -272 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 128 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 80 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 142
+{
+"classname" "func_static"
+"name" "pad_plate_13"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -664 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 616 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 143
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_13"
+"wait" "0.25"
+"call" "pad_toggle_13"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -664 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 616 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -224 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 176 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 144
+{
+"classname" "light"
+"origin" "-640 -200 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_13"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 145
+{
+"classname" "func_static"
+"name" "sign_24"
+"gui" "guis/d3remaster/showcase/sign_24.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -671 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 669 ) ( ( 0.01785714 0 4.07142857 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 -228 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 172 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 146
+{
+"classname" "func_static"
+"name" "pad_plate_14"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -664 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 616 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 -104 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 56 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 147
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_14"
+"wait" "0.25"
+"call" "pad_toggle_14"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -664 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 616 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 -104 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 56 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 148
+{
+"classname" "light"
+"origin" "-640 -80 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_14"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 149
+{
+"classname" "func_static"
+"name" "sign_25"
+"gui" "guis/d3remaster/showcase/sign_25.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -671 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 669 ) ( ( 0.01785714 0 1.92857143 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 -108 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 52 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 150
+{
+"classname" "monster_zombie_maint"
+"name" "lab_zombie_0"
+"origin" "-1150 900 1"
+"angle" "270"
+}
+// entity 151
+{
+"classname" "monster_zombie_fat"
+"name" "lab_zombie_1"
+"origin" "-912 900 1"
+"angle" "270"
+}
+// entity 152
+{
+"classname" "monster_zombie_labcoat_skinny"
+"name" "lab_zombie_2"
+"origin" "-680 900 1"
+"angle" "270"
+}
+// entity 153
+{
+"classname" "light"
+"origin" "-912 760 220"
+"light_radius" "640 640 640"
+"_color" "1 0.95 0.9"
+}
+// entity 154
+{
+"classname" "light"
+"origin" "-1250 1000 120"
+"light_radius" "380 380 380"
+"_color" "1 0.3 0.2"
+"name" "lab_rim_red"
+}
+// entity 155
+{
+"classname" "light"
+"origin" "-570 1000 120"
+"light_radius" "380 380 380"
+"_color" "0.3 0.5 1"
+"name" "lab_rim_blue"
+}
+// entity 156
+{
+"classname" "weapon_shotgun"
+"name" "lab_shotgun"
+"origin" "-700 470 8"
+}
+// entity 157
+{
+"classname" "ammo_shells_large"
+"name" "lab_shells"
+"origin" "-740 470 8"
+}
+// entity 158
+{
+"classname" "func_static"
+"name" "sign_26"
+"gui" "guis/d3remaster/showcase/sign_26.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1281 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 1279 ) ( ( 0.00694444 0 -3.38888889 ) ( 0 0.0125 2 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 -1 0 488 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 1 0 -632 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 80 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -160 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 159
+{
+"classname" "func_static"
+"name" "pad_plate_15"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 1126 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 160
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_15"
+"wait" "0.25"
+"call" "pad_toggle_15"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1174 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 1126 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 161
+{
+"classname" "light"
+"origin" "-1150 560 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_15"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 162
+{
+"classname" "func_static"
+"name" "sign_27"
+"gui" "guis/d3remaster/showcase/sign_27.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1178 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 1122 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 589 ) ( ( 0.01785714 0 21.03571429 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -591 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 163
+{
+"classname" "func_static"
+"name" "pad_plate_16"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1054 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 1006 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 164
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_16"
+"wait" "0.25"
+"call" "pad_toggle_16"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1054 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 1006 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 165
+{
+"classname" "light"
+"origin" "-1030 560 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_16"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 166
+{
+"classname" "func_static"
+"name" "sign_28"
+"gui" "guis/d3remaster/showcase/sign_28.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -1058 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 1002 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 589 ) ( ( 0.01785714 0 18.89285714 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -591 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
+// entity 167
+{
+"classname" "func_static"
+"name" "pad_plate_17"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -814 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 1 0 0 766 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad_side" 0 0 0
+  ( 0 0 1 -2 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/pad" 0 0 0
+ }
+}
+}
+// entity 168
+{
+"classname" "trigger_multiple"
+"name" "pad_trigger_17"
+"wait" "0.25"
+"call" "pad_toggle_17"
+"anyTouch" "0"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -814 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 1 0 0 766 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 -1 0 536 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 1 0 -584 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 -1 0 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+  ( 0 0 1 -64 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/common/trigmulti" 0 0 0
+ }
+}
+}
+// entity 169
+{
+"classname" "light"
+"origin" "-790 560 40"
+"light_radius" "40 40 40"
+"_color" "1 1 0"
+"name" "pad_lamp_17"
+"noshadows" "1"
+"nospecular" "1"
+}
+// entity 170
+{
+"classname" "func_static"
+"name" "sign_29"
+"gui" "guis/d3remaster/showcase/sign_29.gui"
+"solid" "0"
+"noshadows" "1"
+// primitive 0
+{
+ brushDef3
+ {
+  ( -1 0 0 -818 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 1 0 0 762 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 -1 0 589 ) ( ( 0.01785714 0 14.60714286 ) ( 0 0.05 4.3 ) ) "textures/common/entityGui" 0 0 0
+  ( 0 1 0 -591 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 -1 66 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+  ( 0 0 1 -86 ) ( ( 0.00390625 0 0 ) ( 0 0.00390625 0 ) ) "textures/d3remaster/showcase/sign_frame" 0 0 0
+ }
+}
+}
