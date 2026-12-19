@@ -60,14 +60,21 @@ The ORM map uses the texture coordinates of the material's diffuse stage.
 
 With `r_pbr 0` no ORM image is loaded. Turning it on in game loads the maps on first use.
 
+## The d3remaster mod folder
+
+The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in
+this repository holds only our own content (new materials, meshes, art, level rework patches,
+MegaTexture build lists); `d3remaster.py` merges it with the files it generates from the
+player's copy into `<game dir>/d3remaster`. See `mods/d3remaster/README.md` for the layout.
+
 ## Texture upscaling and PBR generation (`tools/remaster/d3remaster.py`)
 
 Generates the remaster data from your own installation:
 
 ```
 py -3 -m pip install numpy pillow
-py -3 tools/remaster/d3remaster.py --game "C:/Games/Doom 3/base" --out "C:/Games/Doom 3/remaster"
-dhewm3 +set fs_game remaster +exec remaster.cfg
+py -3 tools/remaster/d3remaster.py --game "C:/Games/Doom 3/base"
+dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launcher)
 ```
 
 * Upscales every texture under `textures/`, `models/` and `particles/` (guis and fonts stay
