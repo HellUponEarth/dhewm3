@@ -1148,6 +1148,13 @@ void VK_EndFrame( void ) {
 	if ( !vkr.active ) {
 		return;
 	}
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the frame's GPU timer ends in a submission
+	// of its own, before the swapchain image is acquired. The last submission waits on the acquire
+	// semaphore, so an end timestamp in it counted the vsync wait (6-45 ms GPU frames at 3 ms of work),
+	// and dynamic resolution dropped the scale for time the GPU spent idle.
+	VK_Graph_FrameEnding( VK_FrameList() );
+	VK_FlushFrameList();
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	nvrhi::ICommandList *cmd = VK_FrameList();
 
 	bool present = VK_AcquireImage();
@@ -1155,7 +1162,6 @@ void VK_EndFrame( void ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}
 
-	VK_Graph_FrameEnding( cmd );
 	cmd->close();
 	vkr.frameOpen = false;
 
