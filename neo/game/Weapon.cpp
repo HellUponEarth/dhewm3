@@ -65,6 +65,22 @@ static bool IsShotgunDef( const idDeclEntityDef *def ) {
 }
 // End of Code Modification - Shotgun Buff
 
+// Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
+// survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
+static idCVar g_clipSizeScale( "g_clipSizeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for weapon clip sizes (1 = original, 0.667 = 1.5 times smaller); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
+
+// clip sizes stay at least 1 so a weapon with a clip never becomes clipless
+static int ScaledClipValue( int value ) {
+	if ( value <= 0 || g_clipSizeScale.GetFloat() == 1.0f ) {
+		return value;
+	}
+	return Max( 1, idMath::FtoiFast( value * g_clipSizeScale.GetFloat() + 0.5f ) );
+}
+// End of Code Modification - Survival Tuning
+
 const idEventDef EV_Weapon_Clear( "<clear>" );
 const idEventDef EV_Weapon_GetOwner( "getOwner", NULL, 'e' );
 const idEventDef EV_Weapon_Next( "nextWeapon" );
@@ -815,8 +831,10 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	clipSize			= weaponDef->dict.GetInt( "clipSize" );
-	lowAmmo				= weaponDef->dict.GetInt( "lowAmmo" );
+	// Code Modification - Survival Tuning: g_clipSizeScale
+	clipSize			= ScaledClipValue( weaponDef->dict.GetInt( "clipSize" ) );
+	lowAmmo				= ScaledClipValue( weaponDef->dict.GetInt( "lowAmmo" ) );
+	// End of Code Modification - Survival Tuning
 
 	icon				= weaponDef->dict.GetString( "icon" );
 	silent_fire			= weaponDef->dict.GetBool( "silent_fire" );
@@ -917,6 +935,15 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	flashTarget		= weaponDef->dict.GetVector( "flashTarget" );
 	flashUp			= weaponDef->dict.GetVector( "flashUp" );
 	flashRight		= weaponDef->dict.GetVector( "flashRight" );
+
+	// Code Modification - Survival Tuning: narrower flashlight cone (g_flashlightConeScale). The
+	// up / right vectors span the frustum at the target distance, so scaling them narrows the beam
+	// while range and brightness stay the same.
+	if ( !idStr::Icmp( weaponDef->GetName(), "weapon_flashlight" ) ) {
+		flashUp *= g_flashlightConeScale.GetFloat();
+		flashRight *= g_flashlightConeScale.GetFloat();
+	}
+	// End of Code Modification - Survival Tuning
 
 	memset( &muzzleFlash, 0, sizeof( muzzleFlash ) );
 	muzzleFlash.lightId = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
