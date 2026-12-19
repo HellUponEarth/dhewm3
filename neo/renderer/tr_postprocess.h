@@ -68,6 +68,11 @@ struct drawSurf_s;
 void	RB_PostProcess_DrawSpecularMask( struct drawSurf_s **drawSurfs, int numDrawSurfs );
 // End of Code Modification - SSR Specular Reflectivity
 
+// Code Modification - Subsurface Scattering: back end, after the depth fill pass of the main view:
+// writes the scattering strength and width of the visible skin surfaces (r_sss 1 only).
+void	RB_PostProcess_DrawSubsurfaceMask( struct drawSurf_s **drawSurfs, int numDrawSurfs );
+// End of Code Modification - Subsurface Scattering
+
 // Code Modification - idTech6 Effects
 // front end, end of R_SetupProjection(): adds the sub pixel temporal anti-aliasing jitter to the
 // projection of the main view (only while r_postProcess and r_taa are enabled).

@@ -442,6 +442,17 @@ public:
 	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
 	// End of Code Modification - PBR Materials
 
+	// Code Modification - Subsurface Scattering: screen space skin scattering (r_sss, tr_postprocess.cpp).
+	// "subsurface" marks a material as skin, "subsurfaceParms <strength> <width>" sets how much light
+	// scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap <image>" scales the
+	// strength per texel in the diffuse map's texture space (e.g. black for teeth, eyes, eyebrows), and
+	// "noSubsurface" stops r_sssAutoMaterials from picking the material.
+	float				GetSubsurfaceStrength( void ) const;	// 0 = no scattering
+	float				GetSubsurfaceWidth( void ) const { return subsurfaceWidth; }
+	bool				IsSubsurfaceAuto( void ) const;			// strength comes from r_sssAutoMaterials (skin tone test applies)
+	idImage *			GetSubsurfaceImage( void ) const;		// white when the material has no subsurfaceMap
+	// End of Code Modification - Subsurface Scattering
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -689,6 +700,14 @@ private:
 	float				pbrRoughness;		// < 0 = from the map
 	float				pbrMetalness;		// < 0 = from the map
 	// End of Code Modification - PBR Materials
+	// Code Modification - Subsurface Scattering
+	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
+	float				subsurfaceWidth;		// scale of r_sssWidth
+	idStr				subsurfaceImageName;	// empty = no map
+	mutable idImage *	subsurfaceImage;		// loaded on first use
+	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
+	mutable bool		subsurfaceAutoMatch;
+	// End of Code Modification - Subsurface Scattering
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 

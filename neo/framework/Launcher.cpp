@@ -197,6 +197,7 @@ enum gfxEffect_t {
 	GFX_TAA,
 	GFX_SCENELUMINANCE,
 	// End of Code Modification - idTech6 Effects
+	GFX_SSS,	// Code Modification - Subsurface Scattering: inside GFX_HDR..GFX_CINEMATIC, needs r_postProcess
 	GFX_A2C,
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
@@ -318,6 +319,12 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"The exposure adapts to the scene brightness, weighted to the screen center so lamps and\n"
 		"dark corners don't swing it. Needs HDR rendering. Speed sets how fast the eye adapts. GPU cost: very low." },
 	// End of Code Modification - idTech6 Effects
+	// Code Modification - Subsurface Scattering: not part of any preset until it has been checked in game
+	{ "subsurface", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Light bleeds softly into skin (faces, hands, flesh), with red reaching furthest, instead of\n"
+		"the hard plastic look. Clothes and armor stay sharp. Strength sets how much light scatters.\n"
+		"GPU cost: low (only skin pixels do work)." },
+	// End of Code Modification - Subsurface Scattering
 	{ "alphaToCoverage", "Smooth grates and fences", NULL, GFX_SLIDER_NONE, NULL, 0,
 		"Alpha to coverage: antialiases see-through surfaces like grates and fences.\n"
 		"Only has an effect with antialiasing (MSAA) enabled in the game's options. GPU cost: very low." },
@@ -1255,6 +1262,12 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_hdrAutoExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_SCENELUMINANCE ].value ) ) );
 	}
 	// End of Code Modification - idTech6 Effects
+	// Code Modification - Subsurface Scattering
+	GFX_SET( "r_sss", g[ GFX_SSS ].on ? "1" : "0" );
+	if ( g[ GFX_SSS ].on ) {
+		GFX_SET( "r_sssStrength", va( "%.2f", GfxLerp( 0.4f, 1.4f, g[ GFX_SSS ].value ) ) );
+	}
+	// End of Code Modification - Subsurface Scattering
 	GFX_SET( "r_alphaToCoverage", g[ GFX_A2C ].on ? "1" : "0" );
 	GFX_SET( "r_postSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", GfxLerp( 0.1f, 1.0f, g[ GFX_SHARPEN ].value ) ) : "0" );
 	if ( g[ GFX_CINEMATIC ].on ) {

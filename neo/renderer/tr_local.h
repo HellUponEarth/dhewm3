@@ -1424,6 +1424,10 @@ extern idCVar r_pbr;
 extern idCVar r_pbrMaxRoughness;
 // End of Code Modification - PBR Materials
 
+// Code Modification - Subsurface Scattering: name patterns of automatically detected skin materials (Material.cpp)
+extern idCVar r_sssAutoMaterials;
+// End of Code Modification - Subsurface Scattering
+
 // Code Modification - Ray Tracing: GLSL ray traced shadows, probe GI and reflections (tr_raytrace.cpp)
 class idRenderWorldLocal;
 extern idCVar r_rayTracing;
