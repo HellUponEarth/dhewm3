@@ -385,6 +385,78 @@ private:
 	void					ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const;
 };
 
+/*
+===============================================================================
+
+	Material and FX editors (StudioMaterialEditor.cpp, StudioFxEditor.cpp).
+
+	Both are floating windows of the Studio UI. Each renders its live preview into its own small
+	render world with studioPreview (StudioPreview.cpp), which Studio_DrawScene() captures into an
+	image before the editor's frame is drawn, the same way the asset browser previews models.
+
+===============================================================================
+*/
+
+class idMaterial;
+
+class studioPreview {
+public:
+							studioPreview( const char *imageName );
+
+	float					yaw, pitch, zoom;
+	idVec3					lightColor;
+	int						startTime;		// com_frameTime the shown model's time starts from
+
+	// model NULL clears the preview; the entity is rebuilt on the next Render(), so call this again
+	// whenever the model's decl changed (particle counts and materials are cached per entity)
+	void					SetModel( idRenderModel *model, const idMaterial *customShader, bool reframe );
+	void					DropModel( void );		// now, not at the next Render(): before the model is freed
+	void					Restart( void );
+	void					Free( void );
+	void					Render( void );	// from Studio_DrawScene(), only when the widget asked for it
+	void					DrawWidget( float size, const char *emptyText );	// ImGui image, drag to turn, wheel to zoom
+
+private:
+	idStr					imageName;
+	idRenderWorld *			world;
+	qhandle_t				entity;
+	qhandle_t				light;
+	idRenderModel *			model;
+	const idMaterial *		customShader;
+	bool					modelDirty;
+	idBounds				frame;			// what the camera frames: the model's bounds when it was set
+	bool					wanted;
+	bool					ready;
+};
+
+void		StudioMaterialEditor_Open( const char *materialName );	// NULL or "" = keep what is being edited
+bool		StudioMaterialEditor_IsOpen( void );
+bool		StudioMaterialEditor_HasFocus( void );	// keeps Studio's shortcuts off the map while typing here
+void		StudioMaterialEditor_Draw( void );
+void		StudioMaterialEditor_RenderPreview( void );
+void		StudioMaterialEditor_ReleasePreview( void );	// leaving Studio: frees the render world, keeps the edits
+void		StudioMaterialEditor_Shutdown( void );
+
+void		StudioFxEditor_Open( const char *particleName );		// NULL or "" = keep the current one
+bool		StudioFxEditor_IsOpen( void );
+bool		StudioFxEditor_HasFocus( void );
+void		StudioFxEditor_Draw( void );
+void		StudioFxEditor_RenderPreview( void );
+void		StudioFxEditor_ReleasePreview( void );
+void		StudioFxEditor_Shutdown( void );
+
+// what the editors use from the main editor (Studio.cpp)
+void		Studio_Message( bool error, const char *fmt, ... ) id_attribute((format(printf,2,3)));
+const char *Studio_PickedMaterial( void );
+void		Studio_SetPickedMaterial( const char *material );
+void		Studio_ApplyMaterialToSelection( const char *material );
+void		Studio_MaterialsChanged( void );		// the material browser lists a new material
+void		Studio_PlaceParticle( const char *name );
+void		Studio_ParticleChanged( const char *name );	// rebuilds the map's emitters that show it
+
+// an ImGui text field, or a text box when multiline, that edits an idStr of any length (StudioPreview.cpp)
+bool		Studio_InputString( const char *label, idStr &value, bool multiline = false, float height = 0.0f, int imguiInputTextFlags = 0 );
+
 // End of Code Modification - Studio Editor
 
 #endif /* !__STUDIO_LOCAL_H__ */

@@ -504,6 +504,24 @@ void studioEditor::Message( bool error, const char *fmt, ... ) {
 	}
 }
 
+// Code Modification - Studio Material and FX Editors: what the editors use from the main editor
+static void ApplyMaterial( const char *material );
+static void PlaceAsset( int kind, const char *name );
+
+void Studio_Message( bool error, const char *fmt, ... ) {
+	va_list argptr;
+	char text[1024];
+	va_start( argptr, fmt );
+	idStr::vsnPrintf( text, sizeof( text ), fmt, argptr );
+	va_end( argptr );
+	if ( fe ) {
+		fe->Message( error, "%s", text );
+	} else {
+		common->Printf( "Studio: %s\n", text );
+	}
+}
+// End of Code Modification - Studio Material and FX Editors
+
 /*
 ===============================================================================
 
@@ -2101,6 +2119,10 @@ static void ExitEditor( void ) {
 	}
 	fe->unlitLight = -1;
 	FreeAssetPreview();
+	// Code Modification - Studio Material and FX Editors: their render worlds go, their edits stay
+	StudioMaterialEditor_ReleasePreview();
+	StudioFxEditor_ReleasePreview();
+	// End of Code Modification - Studio Material and FX Editors
 	// Code Modification - Studio Editor: the game draws without the editor's painting and ripples
 	R_LiquidRipples_SetPreviewWorld( NULL );
 	R_BlendLayers_SetVolume( NULL );
@@ -3523,6 +3545,19 @@ static void DrawMaterials( void ) {
 	if ( ImGui::Button( "Apply to selection" ) ) {
 		ApplyMaterial( studio_defaultMaterial.GetString() );
 	}
+	// Code Modification - Studio Material and FX Editors
+	ImGui::SameLine();
+	if ( ImGui::Button( "Edit" ) ) {
+		StudioMaterialEditor_Open( studio_defaultMaterial.GetString() );
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Opens the picked material in the Material Editor (or right-click a material)" );
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button( "Material Editor" ) ) {
+		StudioMaterialEditor_Open( NULL );
+	}
+	// End of Code Modification - Studio Material and FX Editors
 	ImGui::SameLine();
 	ImGui::TextDisabled( "%s", studio_defaultMaterial.GetString() );
 
@@ -3560,6 +3595,17 @@ static void DrawMaterials( void ) {
 				if ( hovered ) {
 					ImGui::SetTooltip( "%s\nClick to pick, double-click to apply to the selection", name );
 				}
+				// Code Modification - Studio Material and FX Editors: right-click opens the material in the editor
+				if ( ImGui::BeginPopupContextItem( "##matmenu" ) ) {
+					if ( ImGui::MenuItem( "Edit in Material Editor" ) ) {
+						StudioMaterialEditor_Open( name );
+					}
+					if ( ImGui::MenuItem( "Apply to selection" ) ) {
+						ApplyMaterial( name );
+					}
+					ImGui::EndPopup();
+				}
+				// End of Code Modification - Studio Material and FX Editors
 				ImDrawList *dl = ImGui::GetWindowDrawList();
 				const ImVec2 end = pos + ImVec2( fe->thumbSize, fe->thumbSize );
 				if ( ImGui::IsItemVisible() ) {
@@ -5035,6 +5081,54 @@ static void PlaceAsset( int kind, const char *name ) {
 	fe->doc.EndChange();
 }
 
+// Code Modification - Studio Material and FX Editors
+const char *Studio_PickedMaterial( void ) {
+	return studio_defaultMaterial.GetString();
+}
+
+void Studio_SetPickedMaterial( const char *material ) {
+	studio_defaultMaterial.SetString( material );
+}
+
+void Studio_ApplyMaterialToSelection( const char *material ) {
+	if ( fe ) {
+		ApplyMaterial( material );
+	}
+}
+
+void Studio_MaterialsChanged( void ) {
+	if ( fe ) {
+		fe->materialListCount = -1;	// the browser lists new materials and reloads changed thumbnails
+	}
+}
+
+void Studio_PlaceParticle( const char *name ) {
+	if ( fe && Studio_IsEditing() ) {
+		PlaceAsset( ASSET_PARTICLE, name );
+	}
+}
+
+// particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
+void Studio_ParticleChanged( const char *name ) {
+	if ( !fe || !fe->scene.world ) {
+		return;
+	}
+	const idStr model = va( "%s.prt", name );
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		studioEntity *ent = fe->doc.entities[i];
+		if ( !model.Icmp( ent->data.args.GetString( "model" ) ) ) {
+			fe->scene.FreeEntity( ent );
+		}
+	}
+	// the asset browser's preview may show it too
+	if ( fe->assetKind == ASSET_PARTICLE && !fe->assetSelected.Icmp( name ) && fe->previewEntity >= 0 && fe->previewWorld ) {
+		fe->previewWorld->FreeEntityDef( fe->previewEntity );
+		fe->previewEntity = -1;
+		fe->previewModel.Clear();
+	}
+}
+// End of Code Modification - Studio Material and FX Editors
+
 static void PlayAssetSound( const char *name ) {
 	if ( !sessLocal.menuSoundWorld ) {
 		return;
@@ -5091,6 +5185,14 @@ static void DrawAssetPreview( void ) {
 		if ( ImGui::Button( fe->assetKind == ASSET_PREFAB ? "Insert" : "Place" ) ) {
 			PlaceAsset( fe->assetKind, name );
 		}
+		// Code Modification - Studio Material and FX Editors
+		if ( fe->assetKind == ASSET_PARTICLE ) {
+			ImGui::SameLine();
+			if ( ImGui::Button( "Edit in FX Editor" ) ) {
+				StudioFxEditor_Open( name );
+			}
+		}
+		// End of Code Modification - Studio Material and FX Editors
 	}
 	ImGui::EndGroup();
 }
@@ -6387,6 +6489,21 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
+	// Code Modification - Studio Material and FX Editors
+	if ( ImGui::BeginMenu( "Tools" ) ) {
+		if ( ImGui::MenuItem( "Material Editor", NULL, StudioMaterialEditor_IsOpen() ) ) {
+			StudioMaterialEditor_Open( NULL );
+		}
+		if ( ImGui::MenuItem( "Edit the picked material" ) ) {
+			StudioMaterialEditor_Open( studio_defaultMaterial.GetString() );
+		}
+		ImGui::Separator();
+		if ( ImGui::MenuItem( "FX Editor", NULL, StudioFxEditor_IsOpen() ) ) {
+			StudioFxEditor_Open( NULL );
+		}
+		ImGui::EndMenu();
+	}
+	// End of Code Modification - Studio Material and FX Editors
 	if ( ImGui::BeginMenu( "Help" ) ) {
 		if ( ImGui::MenuItem( "Controls" ) ) {
 			fe->openPopupRequest[ POPUP_HELP ] = true;
@@ -6579,6 +6696,11 @@ static void HandleShortcuts( void ) {
 	if ( io.WantTextInput || fe->flying || console->Active() || ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) ) {
 		return;
 	}
+	// Code Modification - Studio Material and FX Editors: their own Ctrl+Z / Ctrl+S work on what they edit
+	if ( StudioMaterialEditor_HasFocus() || StudioFxEditor_HasFocus() ) {
+		return;
+	}
+	// End of Code Modification - Studio Material and FX Editors
 	const bool ctrl = io.KeyCtrl;
 	if ( ctrl ) {
 		// Code Modification - Studio Editor: with the paint tool, undo / redo take back paint strokes
@@ -6904,6 +7026,11 @@ void Studio_DrawUI( void ) {
 	}
 	ImGui::End();
 
+	// Code Modification - Studio Material and FX Editors: floating windows over the panels
+	StudioMaterialEditor_Draw();
+	StudioFxEditor_Draw();
+	// End of Code Modification - Studio Material and FX Editors
+
 	DrawPopups();
 	PopStudioStyle();
 }
@@ -6923,6 +7050,10 @@ void Studio_DrawScene( void ) {
 	}
 	// the asset preview renders into a corner first; the editor's own frame then covers it
 	RenderAssetPreview();
+	// Code Modification - Studio Material and FX Editors: their previews are captured the same way
+	StudioMaterialEditor_RenderPreview();
+	StudioFxEditor_RenderPreview();
+	// End of Code Modification - Studio Material and FX Editors
 	renderSystem->SetColor4( 0.07f, 0.075f, 0.085f, 1.0f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
@@ -6982,6 +7113,10 @@ void Studio_Shutdown( void ) {
 	}
 	fe->state = FS_CLOSED;
 	FreeAssetPreview();
+	// Code Modification - Studio Material and FX Editors
+	StudioMaterialEditor_Shutdown();
+	StudioFxEditor_Shutdown();
+	// End of Code Modification - Studio Material and FX Editors
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;

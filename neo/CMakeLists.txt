@@ -777,6 +777,9 @@ set(src_framework
 	framework/studio/StudioBrush.cpp
 	framework/studio/StudioPatch.cpp
 	framework/studio/StudioPaint.cpp
+	framework/studio/StudioPreview.cpp
+	framework/studio/StudioMaterialEditor.cpp
+	framework/studio/StudioFxEditor.cpp
 	framework/studio/Studio.h
 	framework/studio/StudioLocal.h
 	# End of Code Modification - Studio Editor
