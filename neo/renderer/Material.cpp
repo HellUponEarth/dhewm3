@@ -285,6 +285,10 @@ void idMaterial::CommonInit() {
 	// Code Modification - Subsurface Scattering
 	subsurfaceStrength = -1.0f;
 	subsurfaceWidth = 1.0f;
+	// Code Modification - GPU Deformation
+	gpuDeform = GPUDEFORM_NONE;
+	gpuDeformParms[0] = gpuDeformParms[1] = gpuDeformParms[2] = 0.0f;
+	// End of Code Modification - GPU Deformation
 	subsurfaceImageName.Clear();
 	subsurfaceImage = NULL;
 	subsurfaceAutoGen = 0;
@@ -2332,6 +2336,19 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			ParseDeform( src );
 			continue;
 		}
+		// Code Modification - GPU Deformation: sway / flutter <amplitude> <frequency> <height or length>
+		else if ( !token.Icmp( "sway" ) || !token.Icmp( "flutter" ) ) {
+			gpuDeform = !token.Icmp( "sway" ) ? GPUDEFORM_SWAY : GPUDEFORM_FLUTTER;
+			gpuDeformParms[0] = src.ParseFloat();
+			gpuDeformParms[1] = src.ParseFloat();
+			gpuDeformParms[2] = src.ParseFloat();
+			if ( gpuDeformParms[0] <= 0.0f || gpuDeformParms[1] <= 0.0f || gpuDeformParms[2] <= 0.0f ) {
+				src.Warning( "%s needs a positive amplitude, frequency and %s", token.c_str(), gpuDeform == GPUDEFORM_SWAY ? "height" : "length" );
+				gpuDeform = GPUDEFORM_NONE;
+			}
+			continue;
+		}
+		// End of Code Modification - GPU Deformation
 		// decalInfo <staySeconds> <fadeSeconds> ( <start rgb> ) ( <end rgb> )
 		else if ( !token.Icmp( "decalInfo" ) ) {
 			ParseDecalInfo( src );

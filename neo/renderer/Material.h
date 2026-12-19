@@ -85,6 +85,14 @@ typedef enum {
 	DFRM_TURB
 } deform_t;
 
+// Code Modification - GPU Deformation: see idMaterial::GetGpuDeform()
+typedef enum {
+	GPUDEFORM_NONE,
+	GPUDEFORM_SWAY,
+	GPUDEFORM_FLUTTER
+} gpuDeform_t;
+// End of Code Modification - GPU Deformation
+
 typedef enum {
 	DI_STATIC,
 	DI_SCRATCH,		// video, screen wipe, etc
@@ -476,6 +484,16 @@ public:
 	idImage *			GetSubsurfaceImage( void ) const;		// white when the material has no subsurfaceMap
 	// End of Code Modification - Subsurface Scattering
 
+	// Code Modification - GPU Deformation: wind motion of foliage and cloth, computed on the GPU by the
+	// Vulkan renderer every frame (vk_deform.cpp, r_vkDeform). The CPU deforms above stay as they are.
+	// "sway <amplitude> <frequency> <height>": plants and trees bend in the wind, held at their base: the
+	// displacement grows with the square of the height above the model's lowest point, amplitude world
+	// units at <height> units up. "flutter <amplitude> <frequency> <length>": banners, flags and cloth
+	// ripple in waves travelling <length> units along the wind, held at their top edge.
+	gpuDeform_t			GetGpuDeform( void ) const { return gpuDeform; }
+	const float *		GetGpuDeformParms( void ) const { return gpuDeformParms; }	// amplitude, frequency, height / length
+	// End of Code Modification - GPU Deformation
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -773,6 +791,11 @@ private:
 	bool				suppressInSubview;
 	bool				portalSky;
 	int					refCount;
+
+	// Code Modification - GPU Deformation
+	gpuDeform_t			gpuDeform;
+	float				gpuDeformParms[3];
+	// End of Code Modification - GPU Deformation
 };
 
 typedef idList<const idMaterial *> idMatList;

@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
+#include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -3592,6 +3593,16 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			*out_fnptr = (idCommon::FunctionPointer)updateDebugger;
 			com_debuggerSupported = true;
 			return true;
+
+		// Code Modification - GPU Ray Queries
+		case idCommon::FT_GpuRayQuery:
+			*out_fnptr = (idCommon::FunctionPointer)VK_RayQuery_Submit;
+			return true;
+
+		case idCommon::FT_GpuRayQueryResult:
+			*out_fnptr = (idCommon::FunctionPointer)VK_RayQuery_Result;
+			return true;
+		// End of Code Modification - GPU Ray Queries
 
 		default:
 			*out_fnptr = NULL;

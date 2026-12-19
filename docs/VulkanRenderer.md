@@ -94,6 +94,9 @@ project's "New renderer: staged plan".
 | `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
 | `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
+| `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
+| `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
+| `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -476,6 +479,55 @@ pipelines; ray queries in compute are used now), opacity micromaps, sun/sky samp
 lights, the trained ray reconstruction, path traced translucency. Needs a check in game: light flicker from
 the reservoir key when two lights share a position.
 
+## Stage 11 (gameplay ray queries, GPU deformation): what works
+
+**Ray queries.** The game code and the engine can ask the GPU for ray casts against the frame's ray
+tracing world. A request returns a ticket at once; the rays of a frame run in one compute dispatch after
+the TLAS build, and the answer is read back on the CPU one or two frames later (the game is written to
+accept that latency). An answer has: hit or miss, fraction of the ray, point, the normal facing the ray,
+whether that side is the surface's front, the material and the render entity hit. Alpha tested surfaces run
+their alpha test. Uses: the material under an impact (which sound or decal), particle and debris
+collisions, streaming and spawn checks, tools.
+
+* Game DLLs reach it through `common->GetAdditionalFunction( idCommon::FT_GpuRayQuery, ... )` and
+  `FT_GpuRayQueryResult` (`framework/Common.h`: `gpuRayResult_t`, `GPURAY_SOLID` / `GPURAY_ALL`, status
+  `GPURAY_PENDING` / `HIT` / `MISS` / `UNKNOWN`). The engine side is `VK_RayQuery_Submit` /
+  `VK_RayQuery_Result` in `vk_public.h`. Without the Vulkan renderer both answer "unknown", so game code
+  keeps its CPU trace as the fallback.
+* `GPURAY_SOLID` sees opaque world and model surfaces (the ray mask used for particle collisions);
+  `GPURAY_ALL` sees translucent surfaces too.
+* Answers are kept 60 frames; tickets wrap after about a billion rays.
+* `testGpuRay [length] [flags]` casts a ray from the view (flags `1` = `GPURAY_ALL`) and prints the answer when it arrives.
+
+Limit: the rays only see this frame's ray tracing world, which is the main view's visible surfaces plus
+the shadow casters of its lights. A ray far outside the view can miss what is there; use the CPU trace
+(`idClip`) for anything gameplay critical, such as hit scan damage.
+
+**GPU deformation.** Two new material keywords move vertexes in a compute pass, on the GPU, before the
+visibility buffer and the ray tracing world are built (shadows, GI and reflections see the motion too):
+
+* `sway <amplitude> <frequency> <height>`: vegetation. Vertexes bend along the wind, more with height
+  above the model's lowest point (`height` = units until full bend), with gusts and a phase from the
+  position in the world so neighbouring plants differ.
+* `flutter <amplitude> <frequency> <length>`: cloth such as flags and banners. Vertexes move along their
+  normal in a wave that runs with the wind (`length` = wave length); the top edge stays still.
+
+Cost: one compute dispatch per view, one invocation per deformed vertex (15 floats in, 15 out), and the
+surface's BLAS is rebuilt each frame like other dynamic geometry. Surfaces without the keywords cost
+nothing; `r_vkDeform 0` turns it off.
+
+Limits: deformed surfaces have no per-vertex motion vectors yet (TAA and motion blur treat them as rigid);
+flutter does not rotate the normals; deformed surfaces are drawn with the linear clusters of dynamic
+geometry.
+
+Headless test (lavapipe): 3000 rays against a one sided floor and wall (from above, from below the floor,
+with and without the translucent wall in the mask) match a CPU ray cast in hit or miss, distance (relative
+error under 1e-4), normal, front or back face, material and entity; sway and flutter jobs match a CPU
+evaluation of the formulas within 3e-5 units, copy the other vertex floats and write nothing else.
+
+Next (stage 11b): Jolt Physics for rigid bodies, ragdolls and debris on the job system, exposed to the game
+code as an engine service.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -494,6 +546,8 @@ the reservoir key when two lights share a position.
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
+* `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
+* `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

@@ -1135,6 +1135,8 @@ static void VK_Cleanup( void ) {
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
+	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
+	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
 	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
 	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
@@ -1269,6 +1271,8 @@ bool VK_Init( void *sdlWindow ) {
 	VK_GI_Init();
 	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
+	VK_Deform_Init();	// Code Modification - GPU Deformation
+	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
 	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)
 	VK_Lighting_Init();
