@@ -1,0 +1,37 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 5: depth aware 5x5 blur of the half resolution SSDO, which
+// takes out most of the noise of its few rotated samples (the temporal filter comes with stage 9).
+#extension GL_GOOGLE_include_directive : require
+#include "lighting_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 4 ) uniform texture2D ssdoIn;
+layout( set = 0, binding = 384, rgba8 ) uniform writeonly image2D ssdoOut;
+
+void main() {
+	ivec2 half_ = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+	if ( any( greaterThanEqual( half_, halfSize ) ) ) {
+		return;
+	}
+	ivec2 maxPixel = ivec2( lc.renderSize.xy ) - 1;
+	float w = texelFetch( viewDepth, min( half_ * 2, maxPixel ), 0 ).r;
+	vec4 sum = vec4( 0.0 );
+	float weights = 0.0;
+	for ( int y = -2; y <= 2; y++ ) {
+		for ( int x = -2; x <= 2; x++ ) {
+			ivec2 h = clamp( half_ + ivec2( x, y ), ivec2( 0 ), halfSize - 1 );
+			float sw = texelFetch( viewDepth, min( h * 2, maxPixel ), 0 ).r;
+			float weight = exp( -abs( sw - w ) / max( w * 0.02, 1.0 ) ) * ( 1.0 / ( 1.0 + float( x * x + y * y ) * 0.25 ) );
+			sum += texelFetch( ssdoIn, h, 0 ) * weight;
+			weights += weight;
+		}
+	}
+	vec4 r = sum / max( weights, 1e-5 );
+	vec3 bent = r.xyz * 2.0 - 1.0;
+	bent = dot( bent, bent ) > 1e-6 ? normalize( bent ) : vec3( 0.0, 0.0, 1.0 );
+	imageStore( ssdoOut, half_, vec4( bent * 0.5 + 0.5, r.w ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 5

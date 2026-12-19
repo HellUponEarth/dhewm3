@@ -20,6 +20,10 @@ layout( set = 0, binding = 386, rgba8 ) uniform writeonly image2D gSpecular;		//
 layout( set = 0, binding = 387, rgba8 ) uniform writeonly image2D gParams;			// r metalness, g shading model
 layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform writeonly image2D gEmissive;
 layout( set = 0, binding = 389, rg16f ) uniform writeonly image2D gMotion;			// uv this frame - uv last frame
+// Code Modification - Vulkan Renderer Stage 5: view distance (clip w) for the lighting passes. Not the
+// depth buffer, which the weapon depth hack compresses.
+layout( set = 0, binding = 390, r32f ) uniform writeonly image2D gViewDepth;
+// End of Code Modification - Vulkan Renderer Stage 5
 
 layout( push_constant ) uniform MaterialParms {
 	uint	tileCapacity;
@@ -123,7 +127,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 }
 
 // motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
-vec2 MotionVector( uint id, ivec2 pixel ) {
+// Code Modification - Vulkan Renderer Stage 5: also returns the point's clip w (view distance)
+vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
+// End of Code Modification - Vulkan Renderer Stage 5
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
 	Geometry geo = geometries[inst.geometry];
@@ -138,6 +144,7 @@ vec2 MotionVector( uint id, ivec2 pixel ) {
 	vec2 ndc = PixelToNdc( pixel );
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, ndc, vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
 	vec3 object = p0 * b.lambda.x + p1 * b.lambda.y + p2 * b.lambda.z;
+	viewDepth = dot( b.lambda, vec3( c0.w, c1.w, c2.w ) );	// Code Modification - Vulkan Renderer Stage 5: w is affine
 	vec4 prev = view.prevViewProj * vec4( TransformPoint( inst.prevModel, object ), 1.0 );
 	if ( prev.w <= 1e-4 ) {
 		return vec2( 0.0 );
@@ -209,6 +216,10 @@ void main() {
 	imageStore( gSpecular, pixel, g.specular );
 	imageStore( gParams, pixel, vec4( g.params, 0.0, 0.0 ) );
 	imageStore( gEmissive, pixel, vec4( g.emissive, 0.0 ) );
-	imageStore( gMotion, pixel, vec4( MotionVector( id, pixel ), 0.0, 0.0 ) );
+	// Code Modification - Vulkan Renderer Stage 5: per pixel view distance next to the motion vector
+	float viewDepth;
+	imageStore( gMotion, pixel, vec4( MotionVector( id, pixel, viewDepth ), 0.0, 0.0 ) );
+	imageStore( gViewDepth, pixel, vec4( viewDepth, 0.0, 0.0, 0.0 ) );
+	// End of Code Modification - Vulkan Renderer Stage 5
 }
 // End of Code Modification - Vulkan Renderer Stage 4

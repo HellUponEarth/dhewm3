@@ -1128,6 +1128,10 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
+	VK_Lighting_Shutdown();
+	VK_RT_Shutdown();
+	// End of Code Modification - Vulkan Renderer Stage 5
 	// Code Modification - Vulkan Renderer Stage 4: the material passes use the visibility buffer's targets.
 	VK_Material_Shutdown();
 	// End of Code Modification - Vulkan Renderer Stage 4
@@ -1250,6 +1254,10 @@ bool VK_Init( void *sdlWindow ) {
 	// Code Modification - Vulkan Renderer Stage 4: material classification, evaluation, decals.
 	VK_Material_Init();
 	// End of Code Modification - Vulkan Renderer Stage 4
+	// Code Modification - Vulkan Renderer Stage 5: acceleration structures, light tiles, SSDO, lighting.
+	VK_RT_Init();
+	VK_Lighting_Init();
+	// End of Code Modification - Vulkan Renderer Stage 5
 
 	vkr.active = true;
 	return true;

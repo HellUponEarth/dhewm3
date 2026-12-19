@@ -1,0 +1,746 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 5 ////////////////////////////////////////////////////////
+// Deferred direct lighting: the light list, light tiles, SSDO, the lighting pass and its composite into
+// the view. See "Lighting" in vk_local.h.
+//
+// Doom 3's lights are materials: each stage of a light shader is an image projected through the light's
+// frustum, times the falloff image, times the stage color. The light list keeps that model exactly (one
+// entry per stage, texture matrices baked into the projection planes like RB_CreateSingleDrawInteractions
+// does), so every map light keeps its look; only the shadow changes from a stencil volume to a ray
+// traced test, which gives the same hard shadow (and soft ones with r_vkShadowSoftness).
+//
+// Costs: the light tile pass reads the view depth once; SSDO takes 8 samples per half resolution pixel
+// plus a 5x5 blur; the lighting pass costs per pixel per light in its tile, plus one shadow ray for each
+// lit, shadowed light. r_vkShadows 0 and r_vkSSDO 0 skip those parts (the SSDO passes aren't recorded).
+
+// NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+#include <vector>
+
+#include "sys/platform.h"
+#include "renderer/tr_local.h"
+
+#include "renderer/Vulkan/vk_local.h"
+
+idCVar r_vkLighting( "r_vkLighting", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: deferred lighting of the visibility buffer surfaces; 0 shows the unlit preview" );
+idCVar r_vkShadows( "r_vkShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: ray traced shadows of every shadow casting light" );
+idCVar r_vkShadowSoftness( "r_vkShadowSoftness", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: radius in world units of the lights for soft ray traced shadows (one ray per pixel per "
+	"light, noisy until the denoiser); 0 gives Doom 3's hard shadows", 0.0f, 64.0f );
+idCVar r_vkShadowBias( "r_vkShadowBias", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: world units a shadow ray starts off its surface", 0.0f, 16.0f );
+idCVar r_vkShadowBiasScale( "r_vkShadowBiasScale", "0.001", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: plus this fraction of the view distance", 0.0f, 0.1f );
+idCVar r_vkSSDO( "r_vkSSDO", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: screen space directional occlusion (contact shadows of every light, half resolution)" );
+idCVar r_vkSSDORadius( "r_vkSSDORadius", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: SSDO sample radius in world units", 1.0f, 128.0f );
+idCVar r_vkSSDOStrength( "r_vkSSDOStrength", "0.7", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: how much SSDO darkens the light from occluded directions", 0.0f, 1.0f );
+idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: most light stages lit per view", 16, 8192 );
+idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: most lights per 16x16 pixel tile (further ones are dropped)", 8, 1024 );
+idCVar r_vkVRCSLighting( "r_vkVRCSLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: the lighting pass uses the material pass's VRCS rates (with r_vkVRCS)" );
+idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"Vulkan renderer: 1 shows the SSDO visibility instead of the lit image", 0, 1 );
+
+extern idCVar r_vkVRCS;		// vk_material.cpp
+
+const int VK_LIGHT_TILE = 16;
+const int VK_LIGHTING_GROUP = 8;
+
+// mirrors LightingConstants in shaders/lighting_common.glsl (std140)
+typedef struct {
+	float		viewProj[16];
+	float		invRows[3][4];
+	float		w0[4];
+	float		viewOrigin[4];
+	float		renderSize[4];
+	uint32_t	counts[4];		// lights, tiles x, tiles y, lights per tile
+	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number
+	float		shadow[4];		// bias, bias per view distance, light radius
+	float		ssdo[4];		// radius, strength, depth tolerance
+} vkLightingConstants_t;
+
+const uint32_t VK_LIGHTING_SHADOWS		= 1;
+const uint32_t VK_LIGHTING_SSDO			= 2;
+const uint32_t VK_LIGHTING_VRCS			= 4;
+const uint32_t VK_LIGHTING_PBR			= 8;
+const uint32_t VK_LIGHTING_SPECULAR		= 16;
+
+typedef struct {
+	int32_t		viewport[4];
+	int32_t		renderSize[2];
+	uint32_t	mode;
+	uint32_t	pad;
+} vkCompositeParms_t;
+
+static struct {
+	bool							initialized;
+
+	nvrhi::ShaderHandle				cullCS, ssdoCS, blurCS, lightCS, compositeVS, compositePS;
+	nvrhi::BindingLayoutHandle		cullLayout, ssdoLayout, blurLayout, lightLayout, compositeLayout;
+	nvrhi::ComputePipelineHandle	cullPipeline, ssdoPipeline, blurPipeline, lightPipeline;
+	nvrhi::GraphicsPipelineHandle	compositePipeline;
+	nvrhi::IFramebuffer *			compositePipelineFor;
+
+	nvrhi::BufferHandle				constants;
+	nvrhi::BufferHandle				lightBuffer;
+	uint32_t						lightCapacity;
+	nvrhi::BufferHandle				tileLights;
+	uint64_t						tileLightsBytes;
+	nvrhi::rt::AccelStructHandle	emptyTlas;		// bound when there is no ray tracing world
+
+	// window sized targets
+	nvrhi::TextureHandle			litImage;
+	nvrhi::TextureHandle			ssdoRaw, ssdoBlurred;
+	int								targetWidth, targetHeight;
+
+	nvrhi::BindingSetHandle			cullSet, ssdoSet, blurSet, compositeSet;
+	nvrhi::BindingSetHandle			lightSets[VK_MAX_FRAMES + 1];
+	const void *					lightSetTlas[VK_MAX_FRAMES + 1];
+	const void *					setKey[16];
+
+	// this view (main thread -> recording threads)
+	std::vector<vkGpuLight_t>		lights;
+	vkLightingConstants_t			frameConstants;
+	nvrhi::BindingSetHandle			frameLightSet;
+	bool							buildEmptyTlas;
+	int								renderWidth, renderHeight;
+	int								viewportRect[4];
+	bool							haveView;
+} vkl;
+
+/*
+================================================================================================
+
+	Init / shutdown
+
+================================================================================================
+*/
+
+static nvrhi::ShaderHandle VK_LightingShader( const char *name, nvrhi::ShaderType type ) {
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
+	if ( !bin ) {
+		common->Warning( "Vulkan: shader %s is missing", name );
+		return nullptr;
+	}
+	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
+}
+
+static nvrhi::BindingLayoutDesc VK_LightingLayoutDesc( nvrhi::ShaderType visibility ) {
+	nvrhi::BindingLayoutDesc desc;
+	desc.visibility = visibility;
+	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	return desc;
+}
+
+void VK_Lighting_Init( void ) {
+	memset( vkl.setKey, 0, sizeof( vkl.setKey ) );
+	memset( vkl.lightSetTlas, 0, sizeof( vkl.lightSetTlas ) );
+	vkl.cullCS = VK_LightingShader( "light_cull.comp", nvrhi::ShaderType::Compute );
+	vkl.ssdoCS = VK_LightingShader( "ssdo.comp", nvrhi::ShaderType::Compute );
+	vkl.blurCS = VK_LightingShader( "ssdo_blur.comp", nvrhi::ShaderType::Compute );
+	vkl.lightCS = vkr.rayQuery ? VK_LightingShader( "lighting.comp", nvrhi::ShaderType::Compute ) : nullptr;
+	vkl.compositeVS = VK_LightingShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkl.compositePS = VK_LightingShader( "lighting_composite.frag", nvrhi::ShaderType::Pixel );
+
+	// light tiles: constants, lights, view depth, IDs -> tile lists
+	nvrhi::BindingLayoutDesc cull = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	cull.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
+	vkl.cullLayout = vkr.device->createBindingLayout( cull );
+
+	// SSDO: constants, view depth, IDs, normals -> half resolution occlusion
+	nvrhi::BindingLayoutDesc ssdo = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	ssdo.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
+	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
+	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
+	vkl.ssdoLayout = vkr.device->createBindingLayout( ssdo );
+
+	nvrhi::BindingLayoutDesc blur = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	blur.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	blur.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+	blur.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );
+	blur.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
+	vkl.blurLayout = vkr.device->createBindingLayout( blur );
+
+	// lighting: G-buffer, light tiles, SSDO, the scene (alpha tested shadow casters), the TLAS
+	nvrhi::BindingLayoutDesc light = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	light.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
+	for ( int i = 1; i <= 8; i++ ) {
+		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
+	}
+	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
+	light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 10 ) );
+	for ( int i = 11; i <= 16; i++ ) {
+		light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
+	}
+	light.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	light.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
+	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
+	vkl.lightLayout = vkr.device->createBindingLayout( light );
+
+	nvrhi::BindingLayoutDesc composite = VK_LightingLayoutDesc( nvrhi::ShaderType::All );
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
+	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
+
+	if ( vkl.cullCS ) {
+		vkl.cullPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.cullCS ).addBindingLayout( vkl.cullLayout ) );
+	}
+	if ( vkl.ssdoCS ) {
+		vkl.ssdoPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssdoCS ).addBindingLayout( vkl.ssdoLayout ) );
+	}
+	if ( vkl.blurCS ) {
+		vkl.blurPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.blurCS ).addBindingLayout( vkl.blurLayout ) );
+	}
+	if ( vkl.lightCS ) {
+		vkl.lightPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.lightCS )
+			.addBindingLayout( vkl.lightLayout ).addBindingLayout( VK_BindlessLayout() ) );
+	}
+
+	{
+		nvrhi::BufferDesc desc;
+		desc.byteSize = sizeof( vkLightingConstants_t );
+		desc.isConstantBuffer = true;
+		desc.debugName = "lighting constants";
+		desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
+		desc.keepInitialState = true;
+		vkl.constants = vkr.device->createBuffer( desc );
+	}
+	if ( vkr.rayQuery ) {
+		nvrhi::rt::AccelStructDesc desc;
+		desc.setDebugName( "empty TLAS" );
+		desc.setTopLevelMaxInstances( 1 );
+		vkl.emptyTlas = vkr.device->createAccelStruct( desc );
+	}
+	vkl.buildEmptyTlas = true;
+	vkl.lightCapacity = 0;
+	vkl.tileLightsBytes = 0;
+	vkl.targetWidth = vkl.targetHeight = 0;
+	vkl.compositePipelineFor = NULL;
+	vkl.haveView = false;
+	vkl.initialized = vkl.cullPipeline && vkl.ssdoPipeline && vkl.blurPipeline && vkl.lightPipeline && vkl.compositePS
+		&& vkl.compositeVS && vkl.emptyTlas;
+	if ( !vkl.initialized ) {
+		common->Warning( "Vulkan: the lighting pipelines couldn't be created, 3D views stay unlit" );
+	}
+}
+
+void VK_Lighting_Shutdown( void ) {
+	vkl.initialized = false;
+	vkl.haveView = false;
+	vkl.cullSet = vkl.ssdoSet = vkl.blurSet = vkl.compositeSet = vkl.frameLightSet = nullptr;
+	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+		vkl.lightSets[i] = nullptr;
+		vkl.lightSetTlas[i] = NULL;
+	}
+	vkl.cullPipeline = vkl.ssdoPipeline = vkl.blurPipeline = vkl.lightPipeline = nullptr;
+	vkl.compositePipeline = nullptr;
+	vkl.cullLayout = vkl.ssdoLayout = vkl.blurLayout = vkl.lightLayout = vkl.compositeLayout = nullptr;
+	vkl.cullCS = vkl.ssdoCS = vkl.blurCS = vkl.lightCS = vkl.compositeVS = vkl.compositePS = nullptr;
+	vkl.constants = vkl.lightBuffer = vkl.tileLights = nullptr;
+	vkl.emptyTlas = nullptr;
+	vkl.litImage = vkl.ssdoRaw = vkl.ssdoBlurred = nullptr;
+	vkl.lightCapacity = 0;
+	vkl.tileLightsBytes = 0;
+	vkl.targetWidth = vkl.targetHeight = 0;
+	vkl.lights.clear();
+	memset( vkl.setKey, 0, sizeof( vkl.setKey ) );
+}
+
+/*
+================================================================================================
+
+	Resources
+
+================================================================================================
+*/
+
+static nvrhi::TextureHandle VK_LightingTarget( const char *name, int width, int height, nvrhi::Format format ) {
+	nvrhi::TextureDesc desc;
+	desc.width = Max( width, 1 );
+	desc.height = Max( height, 1 );
+	desc.format = format;
+	desc.isUAV = true;
+	desc.debugName = name;
+	desc.initialState = nvrhi::ResourceStates::ShaderResource;
+	desc.keepInitialState = true;
+	return vkr.device->createTexture( desc );
+}
+
+static nvrhi::BufferHandle VK_LightingBuffer( const char *name, uint64_t bytes, uint32_t stride, bool uav ) {
+	nvrhi::BufferDesc desc;
+	desc.byteSize = bytes;
+	desc.structStride = stride;
+	desc.canHaveUAVs = uav;
+	desc.debugName = name;
+	desc.initialState = nvrhi::ResourceStates::ShaderResource;
+	desc.keepInitialState = true;
+	return vkr.device->createBuffer( desc );
+}
+
+static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
+	if ( !vkl.litImage || vkl.targetWidth != vkr.width || vkl.targetHeight != vkr.height ) {
+		vkl.targetWidth = vkr.width;
+		vkl.targetHeight = vkr.height;
+		vkl.litImage = VK_LightingTarget( "lit image", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkl.ssdoRaw = VK_LightingTarget( "SSDO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
+		vkl.ssdoBlurred = VK_LightingTarget( "SSDO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
+	}
+	if ( !vkl.lightBuffer || vkl.lightCapacity < (uint32_t)numLights ) {
+		vkl.lightCapacity = Max( 64u, (uint32_t)numLights * 2 );
+		vkl.lightBuffer = VK_LightingBuffer( "lights", (uint64_t)vkl.lightCapacity * sizeof( vkGpuLight_t ), sizeof( vkGpuLight_t ), false );
+	}
+	int tilesX = ( vkr.width + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
+	int tilesY = ( vkr.height + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
+	uint64_t bytes = (uint64_t)tilesX * tilesY * ( lightsPerTile + 1 ) * sizeof( uint32_t );
+	if ( !vkl.tileLights || vkl.tileLightsBytes < bytes ) {
+		vkl.tileLightsBytes = bytes;
+		vkl.tileLights = VK_LightingBuffer( "light tiles", bytes, sizeof( uint32_t ), true );
+	}
+}
+
+static void VK_EnsureLightingSets( void ) {
+	const void *key[16] = {
+		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
+		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
+		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), NULL, NULL };
+	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
+		return;
+	}
+	memcpy( vkl.setKey, key, sizeof( key ) );
+	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+		vkl.lightSets[i] = nullptr;
+		vkl.lightSetTlas[i] = NULL;
+	}
+
+	nvrhi::BindingSetDesc cull;
+	cull.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkl.lightBuffer ) );
+	cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkl.tileLights ) );
+	vkl.cullSet = vkr.device->createBindingSet( cull, vkl.cullLayout );
+
+	nvrhi::BindingSetDesc ssdo;
+	ssdo.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	ssdo.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	ssdo.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	ssdo.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+	ssdo.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.ssdoRaw ) );
+	vkl.ssdoSet = vkr.device->createBindingSet( ssdo, vkl.ssdoLayout );
+
+	nvrhi::BindingSetDesc blur;
+	blur.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	blur.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	blur.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkl.ssdoRaw ) );
+	blur.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.ssdoBlurred ) );
+	vkl.blurSet = vkr.device->createBindingSet( blur, vkl.blurLayout );
+
+	nvrhi::BindingSetDesc composite;
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkl.litImage ) );
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkl.ssdoBlurred ) );
+	composite.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
+	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
+}
+
+// the lighting set of a TLAS (one per frame slot, plus the empty one), made once per resource change
+static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
+	int freeSlot = -1;
+	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+		if ( vkl.lightSets[i] && vkl.lightSetTlas[i] == tlas ) {
+			return vkl.lightSets[i];
+		}
+		if ( !vkl.lightSets[i] && freeSlot < 0 ) {
+			freeSlot = i;
+		}
+	}
+	if ( freeSlot < 0 ) {
+		// a TLAS was replaced (grown): start over
+		for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+			vkl.lightSets[i] = nullptr;
+			vkl.lightSetTlas[i] = NULL;
+		}
+		freeSlot = 0;
+	}
+	nvrhi::IResource *srvTextures[8] = {
+		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ), vkl.ssdoBlurred,
+		VK_Material_GBuffer( VK_GBUFFER_ALBEDO ), VK_Material_GBuffer( VK_GBUFFER_SPECULAR ), VK_Material_GBuffer( VK_GBUFFER_PARAMS ),
+		VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) };
+	nvrhi::IBuffer *sceneBuffers[6] = {
+		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
+		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
+	nvrhi::BindingSetDesc light;
+	light.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkl.lightBuffer ) );
+	for ( int i = 0; i < 8; i++ ) {
+		light.addItem( nvrhi::BindingSetItem::Texture_SRV( i + 1, static_cast<nvrhi::ITexture *>( srvTextures[i] ) ) );
+	}
+	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, vkl.tileLights ) );
+	light.addItem( nvrhi::BindingSetItem::Texture_SRV( 10, VK_Material_TileRates() ) );
+	for ( int i = 0; i < 6; i++ ) {
+		light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, sceneBuffers[i] ) );
+	}
+	light.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
+	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
+		light.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
+	}
+	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.litImage ) );
+	vkl.lightSets[freeSlot] = vkr.device->createBindingSet( light, vkl.lightLayout );
+	vkl.lightSetTlas[freeSlot] = tlas;
+	return vkl.lightSets[freeSlot];
+}
+
+/*
+================================================================================================
+
+	Light list (main thread)
+
+================================================================================================
+*/
+
+// a light image as a 2D bindless code; cube and 3D projections (rare in light shaders) light as white
+static uint32_t VK_LightTextureCode( idImage *image ) {
+	vkTextureRef_t ref;
+	if ( image ) {
+		image->Bind();	// loads it and puts it into the bindless table
+		ref = VK_GetTexture( image->texnum );
+	} else {
+		ref = VK_WhiteTexture( false );
+	}
+	if ( ref.cube || ref.is3D ) {
+		ref = VK_WhiteTexture( false );
+	}
+	return (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+}
+
+static void VK_CopyPlane( float dest[4], const idPlane &p ) {
+	dest[0] = p[0];
+	dest[1] = p[1];
+	dest[2] = p[2];
+	dest[3] = p[3];
+}
+
+static void VK_BuildLightList( const viewDef_t *view ) {
+	vkl.lights.clear();
+
+	int noSpecVar = r_supportNoSpecular.GetInteger();
+	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
+
+	const idScreenRect &vp = view->viewport;
+	int vpWidth = vp.x2 + 1 - vp.x1;
+	int vpHeight = vp.y2 + 1 - vp.y1;
+	float sx = (float)vkl.renderWidth / Max( vpWidth, 1 );
+	float sy = (float)vkl.renderHeight / Max( vpHeight, 1 );
+	const idVec3 &viewOrigin = view->renderView.vieworg;
+	const idVec3 &forward = view->renderView.viewaxis[0];
+	int maxLights = r_vkMaxLights.GetInteger();
+
+	for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
+		const idMaterial *lightShader = vLight->lightShader;
+		const float *regs = vLight->shaderRegisters;
+		if ( !lightShader || !regs || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
+			continue;	// fog and blend lights draw with the translucent passes (stage 6)
+		}
+		if ( vLight->scissorRect.IsEmpty() ) {
+			continue;
+		}
+
+		vkGpuLight_t base;
+		memset( &base, 0, sizeof( base ) );
+		// the scissor rectangle is relative to the viewport, bottom up, in viewport pixels
+		const idScreenRect &sr = vLight->scissorRect;
+		base.rect[0] = Max( 0, (int)idMath::Floor( sr.x1 * sx ) );
+		base.rect[2] = Min( vkl.renderWidth - 1, (int)idMath::Ceil( ( sr.x2 + 1 ) * sx ) - 1 );
+		base.rect[1] = Max( 0, (int)idMath::Floor( ( vpHeight - 1 - sr.y2 ) * sy ) );
+		base.rect[3] = Min( vkl.renderHeight - 1, (int)idMath::Ceil( ( vpHeight - sr.y1 ) * sy ) - 1 );
+		if ( base.rect[0] > base.rect[2] || base.rect[1] > base.rect[3] ) {
+			continue;
+		}
+		// view distance range of the light volume (clip w = distance along the view axis)
+		base.depthRange[0] = 0.0f;
+		base.depthRange[1] = idMath::INFINITY;
+		if ( vLight->frustumTris ) {
+			const idBounds &b = vLight->frustumTris->bounds;
+			float zMin = idMath::INFINITY, zMax = -idMath::INFINITY;
+			for ( int c = 0; c < 8; c++ ) {
+				idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
+				float z = ( corner - viewOrigin ) * forward;
+				zMin = Min( zMin, z );
+				zMax = Max( zMax, z );
+			}
+			base.depthRange[0] = Max( zMin, 0.0f );
+			base.depthRange[1] = zMax;
+			if ( zMax < 0.0f ) {
+				continue;	// behind the view
+			}
+		}
+		base.origin[0] = vLight->globalLightOrigin[0];
+		base.origin[1] = vLight->globalLightOrigin[1];
+		base.origin[2] = vLight->globalLightOrigin[2];
+		VK_CopyPlane( base.falloff, vLight->lightProject[3] );
+		base.falloffTexture = VK_LightTextureCode( vLight->falloffImage );
+		if ( lightShader->IsAmbientLight() ) {
+			base.flags |= VK_LIGHT_AMBIENT | VK_LIGHT_NO_SHADOWS | VK_LIGHT_NO_SPECULAR;
+		}
+		// the front end leaves the caster lists empty when nothing may shadow (noshadows lights, r_shadows 0)
+		if ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) {
+			base.flags |= VK_LIGHT_NO_SHADOWS;
+		}
+		if ( allowNoSpecular && vLight->lightDef && vLight->lightDef->parms.noSpecular ) {
+			base.flags |= VK_LIGHT_NO_SPECULAR;
+		}
+		if ( vLight->lightDef && vLight->lightDef->parms.parallel ) {
+			base.flags |= VK_LIGHT_PARALLEL;
+		}
+
+		for ( int s = 0; s < lightShader->GetNumStages(); s++ ) {
+			const shaderStage_t *stage = lightShader->GetStage( s );
+			if ( !regs[ stage->conditionRegister ] ) {
+				continue;
+			}
+			vkGpuLight_t l = base;
+			for ( int c = 0; c < 3; c++ ) {
+				l.color[c] = r_lightScale.GetFloat() * regs[ stage->color.registers[c] ];
+			}
+			if ( l.color[0] <= 0.0f && l.color[1] <= 0.0f && l.color[2] <= 0.0f ) {
+				continue;
+			}
+			l.color[3] = regs[ stage->color.registers[3] ];
+			// the stage's texture matrix is baked into the projection planes (RB_CreateSingleDrawInteractions)
+			idPlane project[3] = { vLight->lightProject[0], vLight->lightProject[1], vLight->lightProject[2] };
+			if ( stage->texture.hasMatrix ) {
+				RB_GetShaderTextureMatrix( regs, &stage->texture, backEnd.lightTextureMatrix );
+				RB_BakeTextureMatrixIntoTexgen( project, backEnd.lightTextureMatrix );
+			}
+			VK_CopyPlane( l.projectS, project[0] );
+			VK_CopyPlane( l.projectT, project[1] );
+			VK_CopyPlane( l.projectQ, project[2] );
+			l.projectionTexture = VK_LightTextureCode( stage->texture.image );
+			vkl.lights.push_back( l );
+			if ( (int)vkl.lights.size() >= maxLights ) {
+				return;
+			}
+		}
+	}
+}
+
+// rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
+static void VK_SetReconstruction( vkLightingConstants_t &c ) {
+	const float *m = c.viewProj;	// column major: element ( row, col ) = m[col * 4 + row]
+	const int rows[3] = { 0, 1, 3 };
+	idMat3 a;
+	for ( int r = 0; r < 3; r++ ) {
+		for ( int col = 0; col < 3; col++ ) {
+			a[r][col] = m[col * 4 + rows[r]];
+		}
+		c.w0[r] = m[12 + rows[r]];
+	}
+	c.w0[3] = 0.0f;
+	idMat3 inv = a;
+	if ( !inv.InverseSelf() ) {
+		inv.Identity();
+	}
+	for ( int r = 0; r < 3; r++ ) {
+		for ( int col = 0; col < 3; col++ ) {
+			c.invRows[r][col] = inv[r][col];
+		}
+		c.invRows[r][3] = 0.0f;
+	}
+}
+
+/*
+================================================================================================
+
+	Passes (recorded on worker threads: see the rules in vk_local.h)
+
+================================================================================================
+*/
+
+static void VK_LightTilePass( nvrhi::ICommandList *cmd, void * ) {
+	if ( vkl.buildEmptyTlas ) {
+		cmd->buildTopLevelAccelStruct( vkl.emptyTlas, NULL, 0 );
+		vkl.buildEmptyTlas = false;
+	}
+	cmd->writeBuffer( vkl.constants, &vkl.frameConstants, sizeof( vkl.frameConstants ) );
+	if ( !vkl.lights.empty() ) {
+		cmd->writeBuffer( vkl.lightBuffer, vkl.lights.data(), vkl.lights.size() * sizeof( vkGpuLight_t ) );
+	}
+	nvrhi::ComputeState state;
+	state.pipeline = vkl.cullPipeline;
+	state.bindings = { vkl.cullSet };
+	cmd->setComputeState( state );
+	cmd->dispatch( vkl.frameConstants.counts[1], vkl.frameConstants.counts[2] );
+}
+
+static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * ) {
+	int halfW = ( vkl.renderWidth + 1 ) / 2;
+	int halfH = ( vkl.renderHeight + 1 ) / 2;
+	nvrhi::ComputeState state;
+	state.pipeline = vkl.ssdoPipeline;
+	state.bindings = { vkl.ssdoSet };
+	cmd->setComputeState( state );
+	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
+	state.pipeline = vkl.blurPipeline;
+	state.bindings = { vkl.blurSet };
+	cmd->setComputeState( state );
+	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
+}
+
+static void VK_LightingPass( nvrhi::ICommandList *cmd, void * ) {
+	nvrhi::ComputeState state;
+	state.pipeline = vkl.lightPipeline;
+	state.bindings = { vkl.frameLightSet, VK_BindlessTable() };
+	cmd->setComputeState( state );
+	cmd->dispatch( ( vkl.renderWidth + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP, ( vkl.renderHeight + VK_LIGHTING_GROUP - 1 ) / VK_LIGHTING_GROUP );
+}
+
+/*
+================================================================================================
+
+	Building the passes of a view (main thread)
+
+================================================================================================
+*/
+
+void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
+	vkl.haveView = false;
+	if ( !vkl.initialized || !r_vkLighting.GetBool() || !VK_Material_HasView() ) {
+		return;
+	}
+	VK_VisBuffer_RenderSize( &vkl.renderWidth, &vkl.renderHeight );
+	VK_VisBuffer_ViewportRect( vkl.viewportRect );
+	VK_BuildLightList( view );
+
+	int lightsPerTile = r_vkLightsPerTile.GetInteger();
+	VK_EnsureLightingResources( (int)vkl.lights.size(), lightsPerTile );
+	VK_EnsureLightingSets();
+
+	nvrhi::rt::IAccelStruct *tlas = tlasPass >= 0 ? VK_RT_TLAS() : NULL;
+	vkl.frameLightSet = VK_LightingSet( tlas ? tlas : vkl.emptyTlas.Get() );
+	if ( !vkl.frameLightSet ) {
+		return;
+	}
+
+	vkLightingConstants_t &c = vkl.frameConstants;
+	memset( &c, 0, sizeof( c ) );
+	VK_ViewProjection( view, c.viewProj );
+	VK_SetReconstruction( c );
+	for ( int i = 0; i < 3; i++ ) {
+		c.viewOrigin[i] = view->renderView.vieworg[i];
+	}
+	c.viewOrigin[3] = 1.0f;
+	c.renderSize[0] = (float)vkl.renderWidth;
+	c.renderSize[1] = (float)vkl.renderHeight;
+	c.renderSize[2] = 1.0f / vkl.renderWidth;
+	c.renderSize[3] = 1.0f / vkl.renderHeight;
+	c.counts[0] = (uint32_t)vkl.lights.size();
+	c.counts[1] = (uint32_t)( ( vkl.renderWidth + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
+	c.counts[2] = (uint32_t)( ( vkl.renderHeight + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
+	c.counts[3] = (uint32_t)lightsPerTile;
+	bool ssdo = r_vkSSDO.GetBool() && r_vkSSDOStrength.GetFloat() > 0.0f;
+	c.options[0] = ( r_vkShadows.GetBool() && tlas ? VK_LIGHTING_SHADOWS : 0 )
+		| ( ssdo ? VK_LIGHTING_SSDO : 0 )
+		| ( r_vkVRCS.GetBool() && r_vkVRCSLighting.GetBool() ? VK_LIGHTING_VRCS : 0 )
+		| ( r_pbr.GetBool() ? VK_LIGHTING_PBR : 0 )
+		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR );
+	c.options[1] = (uint32_t)vkr.frameSerial;
+	c.shadow[0] = r_vkShadowBias.GetFloat();
+	c.shadow[1] = r_vkShadowBiasScale.GetFloat();
+	c.shadow[2] = r_vkShadowSoftness.GetFloat();
+	c.ssdo[0] = r_vkSSDORadius.GetFloat();
+	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
+	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
+
+	VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
+	if ( ssdo ) {
+		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
+	}
+	int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
+	if ( tlasPass >= 0 ) {
+		VK_Graph_DependsOn( lightingPass, tlasPass );
+	}
+	vkl.haveView = true;
+}
+
+/*
+================================================================================================
+
+	Composite (frame list, after the graph)
+
+================================================================================================
+*/
+
+bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
+	if ( !vkl.haveView || !vkl.compositeSet || !vkr.backFramebuffer ) {
+		return false;
+	}
+	if ( !vkl.compositePipeline || vkl.compositePipelineFor != vkr.backFramebuffer.Get() ) {
+		nvrhi::GraphicsPipelineDesc desc;
+		desc.VS = vkl.compositeVS;
+		desc.PS = vkl.compositePS;
+		desc.primType = nvrhi::PrimitiveType::TriangleList;
+		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
+		desc.renderState.rasterState.setCullNone();
+		desc.bindingLayouts = { vkl.compositeLayout };
+		vkl.compositePipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+		vkl.compositePipelineFor = vkr.backFramebuffer.Get();
+		if ( !vkl.compositePipeline ) {
+			return false;
+		}
+	}
+	nvrhi::GraphicsState state;
+	state.pipeline = vkl.compositePipeline;
+	state.framebuffer = vkr.backFramebuffer;
+	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkr.width, (float)vkr.height ) );
+	state.bindings = { vkl.compositeSet };
+	cmd->setGraphicsState( state );
+	vkCompositeParms_t parms;
+	memset( &parms, 0, sizeof( parms ) );
+	for ( int i = 0; i < 4; i++ ) {
+		parms.viewport[i] = vkl.viewportRect[i];
+	}
+	parms.renderSize[0] = vkl.renderWidth;
+	parms.renderSize[1] = vkl.renderHeight;
+	parms.mode = (uint32_t)r_vkShowLighting.GetInteger();
+	cmd->setPushConstants( &parms, sizeof( parms ) );
+	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
+	return true;
+}
+// End of Code Modification - Vulkan Renderer Stage 5 /////////////////////////////////////////////////

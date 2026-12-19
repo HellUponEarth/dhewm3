@@ -154,6 +154,7 @@ static struct {
 	// current view
 	const viewDef_t *				view;
 	bool							is3D;
+	bool							lit;		// Code Modification - Vulkan Renderer Stage 5: the lit image was composited
 	nvrhi::Viewport					viewport;			// top-down window framebuffer pixels
 	int								draws;				// stage draws this frame
 } vkb;
@@ -880,6 +881,12 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( pStage->newStage ) {
 			continue;
 		}
+		// Code Modification - Vulkan Renderer Stage 5: the material pass took this stage as the surface's
+		// emissive, which the lit image already holds
+		if ( vkb.lit && stage == VK_Scene_EmissiveStage( surf ) ) {
+			continue;
+		}
+		// End of Code Modification - Vulkan Renderer Stage 5
 
 		float color[4];
 		for ( int i = 0; i < 4; i++ ) {
@@ -950,6 +957,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 	backEnd.currentRenderCopied = false;
 	vkb.view = view;
 	vkb.is3D = ( view->viewEntitys != NULL );
+	vkb.lit = false;	// Code Modification - Vulkan Renderer Stage 5
 
 	// skip render bypasses everything that has models, assuming them to be 3D views
 	if ( r_skipRender.GetBool() && vkb.is3D ) {
@@ -972,8 +980,8 @@ static void VK_DrawView( const viewDef_t *view ) {
 	}
 
 	if ( vkb.is3D ) {
-		// the GPU-driven passes: scene upload (stage 2) and the visibility buffer (stage 3); materials and
-		// lighting build on them. The preview below still draws from the frame list until stage 5.
+		// the GPU-driven passes: scene upload (stage 2), the visibility buffer (stage 3), materials (stage 4)
+		// and lighting (stage 5); the lit image is composited from the frame list below.
 		VK_Graph_Begin();
 		int scenePass = VK_Scene_BuildView( view );
 		// Code Modification - Vulkan Renderer Stage 3: two phase culling and the visibility buffer raster.
@@ -982,6 +990,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 4: compute materials, decals, G-buffer update.
 		VK_Material_AddPasses( view );
 		// End of Code Modification - Vulkan Renderer Stage 4
+		// Code Modification - Vulkan Renderer Stage 5: the ray tracing world (BLAS builds, TLAS on async
+		// compute), then light tiles, SSDO and deferred lighting with ray traced shadows.
+		int tlasPass = VK_RT_AddPasses( scenePass );
+		VK_Lighting_AddPasses( view, tlasPass );
+		// End of Code Modification - Vulkan Renderer Stage 5
 		VK_Graph_Execute();
 
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
@@ -990,7 +1003,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 			}
 			VK_FillDepth( drawSurfs[i] );
 		}
-		if ( !r_skipInteractions.GetBool() ) {
+		// Code Modification - Vulkan Renderer Stage 5: the lit image replaces the unlit preview, which stays
+		// for r_vkLighting 0 (or when the lighting pipelines are missing)
+		vkb.lit = VK_Lighting_Composite( VK_FrameList() );
+		if ( !vkb.lit && !r_skipInteractions.GetBool() ) {
+		// End of Code Modification - Vulkan Renderer Stage 5
 			for ( int i = 0; i < numDrawSurfs; i++ ) {
 				if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 					break;

@@ -726,6 +726,8 @@ set(src_vulkan
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
+	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp
 	renderer/Vulkan/vk_imgui.cpp
