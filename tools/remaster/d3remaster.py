@@ -592,6 +592,12 @@ DISP_DEPTH = {
     "plastic": 1.0, "generic": 2.5,
 }
 
+# Code Modification - Model Displacement: depth for animated models, and the time (UTC seconds)
+# the atlas masking was added: model height maps older than that are made again.
+DISP_MODEL_DEPTH = 0.75
+DISP_MODEL_EPOCH = 1797724200.0
+# End of Code Modification - Model Displacement
+
 
 def normalize_height(h):
     """centres a height field on its median and spreads it over 0..1 (robust to outliers)"""
@@ -601,7 +607,7 @@ def normalize_height(h):
     return np.clip(0.5 + (h - med) / (2.0 * span), 0.0, 1.0).astype(np.float32)
 
 
-def make_height(diffuse, normal, height, size):
+def make_height(diffuse, normal, height, size, atlas=False):
     """returns an H x W float height map (0..1, 0.5 = the surface) at most size pixels wide"""
     ref = next(a for a in (diffuse, normal, height) if a is not None)
     h, w = ref.shape[:2]
@@ -610,6 +616,17 @@ def make_height(diffuse, normal, height, size):
     parts = []
     if normal is not None:
         n = resize(normal[:, :, :3] * 2.0 - 1.0, tw, th)
+        # Code Modification - Model Displacement: model textures are UV atlases with empty areas
+        # (black or invalid normals, black colour) between the islands; their slopes would leak
+        # into the integrated heights as large lumps, so they are made flat first.
+        if atlas:
+            length = np.sqrt(np.sum(n * n, axis=2))
+            empty = (length < 0.5) | (n[:, :, 2] < 0.05)
+            if diffuse is not None:
+                empty |= luminance(resize(diffuse[:, :, :3], tw, th)) < 0.01
+            n = n.copy()
+            n[empty] = (0.0, 0.0, 1.0)
+        # End of Code Modification - Model Displacement
         z = height_from_normals(n)
         # the integration drifts at low frequencies (tiling seams, slanted normal maps): keep the
         # shapes up to about an eighth of the texture
@@ -768,7 +785,7 @@ def job_height(task):
     d, n, hm = load(dpath), load(npath), load(hpath)
     if d is None and n is None and hm is None:
         return name, "no images"
-    height = make_height(d, n, hm, args.disp_size)
+    height = make_height(d, n, hm, args.disp_size, atlas=disp_rel.startswith("models/"))    # Code Modification - Model Displacement
     save_tga(os.path.join(out_dir, disp_rel), np.repeat(height[:, :, None], 3, axis=2))
     return name, "ok"
 # End of Code Modification - Displacement Tessellation
@@ -1073,6 +1090,24 @@ def burn_material_names(fs):
             for tok in re.findall(r'"?([A-Za-z0-9_/\\.]+)"?', m.group(1)):
                 names.add(tok.replace("\\", "/").lower())
     return names
+
+
+# Code Modification - Model Displacement
+def animated_material_names(fs):
+    """Materials of every md5 (animated) mesh and the skins that replace them: characters,
+    monsters, view weapons."""
+    names = set()
+    for path in fs.list("models/md5/", ".md5mesh"):
+        data = fs.read(path) or b""
+        for m in re.finditer(rb'shader\s+"([^"]+)"', data):
+            names.add(m.group(1).decode("latin-1").lower())
+    for path in fs.list("skins/", ".skin"):
+        text = (fs.read(path) or b"").decode("latin-1")
+        for m in re.finditer(r'skin\s+\S+\s*\{([^}]*)\}', text, re.I):
+            for tok in re.findall(r'"?([A-Za-z0-9_/\\.]+)"?', m.group(1)):
+                names.add(tok.replace("\\", "/").lower())
+    return names
+# End of Code Modification - Model Displacement
 
 
 def plan_liquid(m, text):
@@ -1414,6 +1449,7 @@ def main():
     if not args.no_displacement:
         disp_tasks = []
         disp_queued = set()
+        animated = animated_material_names(fs)    # Code Modification - Model Displacement
         count = 0
         for m in lit:
             if m.translucent or m.name in glass_names or m.name in liquid_names:
@@ -1428,10 +1464,20 @@ def main():
             hpath = resolved.get(hl.lower()) if hl else None
             cls = classify(m)
             depth = DISP_DEPTH.get(cls, DISP_DEPTH["generic"]) * args.disp_scale
+            # Code Modification - Model Displacement: characters, monsters and other animated models
+            # (a head is about 12 units tall) and flesh on models get a much smaller depth than walls.
+            if m.name.lower() in animated or ( m.name.startswith("models/") and cls == "flesh" ):
+                depth = min(depth, DISP_MODEL_DEPTH * args.disp_scale)
+            # End of Code Modification - Model Displacement
             if depth <= 0:
                 continue
             disp_rel = os.path.splitext(dpath[1])[0] + "_disp.tga"
-            if disp_rel not in disp_queued and not current(os.path.join(out_dir, disp_rel)):
+            disp_path = os.path.join(out_dir, disp_rel)
+            # Code Modification - Model Displacement: model height maps from before the atlas masking are redone
+            model_stale = disp_rel.startswith("models/") and os.path.exists(disp_path) and \
+                os.path.getmtime(disp_path) < DISP_MODEL_EPOCH and not args.install
+            # End of Code Modification - Model Displacement
+            if disp_rel not in disp_queued and (model_stale or not current(disp_path)):
                 disp_queued.add(disp_rel)
                 disp_tasks.append((args.game, out_dir, m.name, dpath, npath, hpath, disp_rel, args))
             line = "\n\tdisplacementMap %s\n\tdisplacementParms %.2f 0.5\t// d3remaster: %s\n" % (disp_rel, depth, cls)
