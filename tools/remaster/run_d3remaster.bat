@@ -10,6 +10,12 @@ rem the Whisper model is downloaded on the first run). Add --no-subtitles to ski
 setlocal
 cd /d "%~dp0"
 set SUBS=1
+rem Code Modification - Remaster Release: --install keeps the shipped textures, so the AI
+rem upscaler packages are not needed for it.
+set AIPKG=onnx onnxruntime-directml
+set UVAI=--with onnx --with onnxruntime-directml
+for %%a in (%*) do if /i "%%~a"=="--install" (set AIPKG=& set UVAI=)
+rem End of Code Modification - Remaster Release
 for %%a in (%*) do if /i "%%~a"=="--no-subtitles" set SUBS=0
 set TOOLARGS=%*
 if "%SUBS%"=="0" set TOOLARGS=%TOOLARGS:--no-subtitles=%
@@ -19,7 +25,7 @@ set SUBARGS=make_subtitles.py --game "..\base"
 where py >nul 2>nul
 if not errorlevel 1 (
 	py -3 -m pip install --quiet numpy pillow
-	py -3 -m pip install --quiet onnx onnxruntime-directml
+	if defined AIPKG py -3 -m pip install --quiet %AIPKG%
 	py -3 %ARGS%
 	if "%SUBS%"=="1" (
 		py -3 -m pip install --quiet faster-whisper
@@ -31,7 +37,7 @@ rem the Microsoft Store stub "python.exe" only opens the Store: check that it re
 python -c "import sys" >nul 2>nul
 if not errorlevel 1 (
 	python -m pip install --quiet numpy pillow
-	python -m pip install --quiet onnx onnxruntime-directml
+	if defined AIPKG python -m pip install --quiet %AIPKG%
 	python %ARGS%
 	if "%SUBS%"=="1" (
 		python -m pip install --quiet faster-whisper
@@ -41,7 +47,7 @@ if not errorlevel 1 (
 )
 where uv >nul 2>nul
 if not errorlevel 1 (
-	uv run --python 3.12 --with numpy --with pillow --with onnx --with onnxruntime-directml python %ARGS%
+	uv run --python 3.12 --with numpy --with pillow %UVAI% python %ARGS%
 	if "%SUBS%"=="1" uv run --python 3.12 --with faster-whisper python %SUBARGS%
 	goto done
 )
