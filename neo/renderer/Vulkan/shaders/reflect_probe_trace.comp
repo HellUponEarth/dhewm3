@@ -1,0 +1,69 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 8: captures mip 0 of one reflection probe (rc.captureCell)
+// with rays: one per texel of its six faces. A front facing hit reads the world radiance cache (and
+// registers its cell for shading when it has none yet), else the hit's albedo times the irradiance volumes
+// plus its emissive, like the GI final gather. Back face hits are counted: a probe inside geometry is
+// marked invalid by the average pass.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "reflect_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2DArray probeFaces;	// mip 0, 6 layers per slot
+layout( std430, set = 0, binding = 395 ) buffer CaptureCounters { uint captureCounters[]; };	// back face hits
+
+shared uint groupBackFaces;
+
+void main() {
+	if ( gl_LocalInvocationIndex == 0u ) {
+		groupBackFaces = 0u;
+	}
+	barrier();
+	uint size = uint( rc.probeOrigin.w );
+	uvec2 texel = gl_GlobalInvocationID.xy;
+	uint face = gl_GlobalInvocationID.z;
+	bool inside = all( lessThan( texel, uvec2( size ) ) ) && rc.captureCell.w >= 0;
+	if ( inside ) {
+		vec3 origin = vec3( rc.captureCell.xyz ) * rc.probeParams.x;
+		vec3 dir = CubeDirection( face, vec2( texel ), float( size ) );
+		vec3 radiance = vec3( 0.0 );
+		SceneHit hit;
+		if ( TraceScene( origin, dir, rc.probeParams.w, hit ) ) {
+			if ( hit.backFace ) {
+				atomicAdd( groupBackFaces, 1u );
+			} else {
+				uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+				bool shaded;
+				radiance = CacheRadiance( index, shaded );
+				if ( !shaded ) {
+					radiance = hit.emissive;
+					if ( ( rc.traceParams.w & REFL_VOLUMES ) != 0u ) {
+						radiance += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
+					}
+				}
+			}
+		}
+		imageStore( probeFaces, ivec3( texel, int( uint( rc.captureCell.w ) * 6u + face ) ), vec4( radiance, 1.0 ) );
+	}
+	barrier();
+	if ( gl_LocalInvocationIndex == 0u && groupBackFaces > 0u ) {
+		atomicAdd( captureCounters[0], groupBackFaces );
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 8

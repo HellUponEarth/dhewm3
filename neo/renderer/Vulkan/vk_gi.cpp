@@ -206,6 +206,7 @@ static struct {
 	int								renderWidth, renderHeight;
 	int								gatherWidth, gatherHeight;
 	int								updatedCascade;		// -1 none this view
+	int								worldPass;			// Code Modification - Vulkan Renderer Stage 8: this view's world pass, -1 none
 
 	// history
 	uint64_t						lastHistorySerial;
@@ -808,6 +809,7 @@ static float VK_GI_Halton2( uint32_t i ) {
 int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.giActive = vkgi.fogActive = false;
 	vkgi.updatedCascade = -1;
+	vkgi.worldPass = -1;	// Code Modification - Vulkan Renderer Stage 8
 	if ( !vkgi.initialized || !in.tlas || !in.lights ) {
 		return -1;
 	}
@@ -931,6 +933,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	// constants, and everything the earlier views read is done on the graphics queue by then
 	vkQueue_t worldQueue = r_vkGIAsync.GetBool() ? VKQ_ASYNC : VKQ_GRAPHICS;
 	int worldPass = VK_Graph_AddPass( "GI world, fog", worldQueue, VK_GI_WorldPass, NULL );
+	vkgi.worldPass = worldPass;	// Code Modification - Vulkan Renderer Stage 8
 	VK_Graph_DependsOn( worldPass, in.lightTilePass );
 	VK_Graph_DependsOn( worldPass, in.tlasPass );
 	int lastPass = worldPass;
@@ -976,6 +979,24 @@ bool VK_GI_Fog( float params[4] ) {
 	params[3] = vkgi.fogActive ? 1.0f : 0.0f;
 	return vkgi.fogActive;
 }
+
+// Code Modification - Vulkan Renderer Stage 8: the reflection passes trace into the same world: the GI
+// constants, the surface records, the irradiance volumes and the radiance cache at the GI shaders' slots
+void VK_GI_WorldItems( nvrhi::BindingSetDesc &d ) {
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 1, vkgi.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, VK_Scene_Surfaces() ) );
+	VK_GI_VolumeItems( d );
+	VK_GI_CacheItems( d );
+}
+
+int VK_GI_WorldPassHandle( void ) {
+	return vkgi.giActive ? vkgi.worldPass : -1;
+}
+
+bool VK_GI_VolumesValid( void ) {
+	return vkgi.giActive && ( vkgi.frameConstants.gatherParams[3] & VK_GI_GATHER_VOLUMES ) != 0;
+}
+// End of Code Modification - Vulkan Renderer Stage 8
 
 nvrhi::ITexture *VK_GI_FogVolume( void ) {
 	return vkgi.fogVolume;

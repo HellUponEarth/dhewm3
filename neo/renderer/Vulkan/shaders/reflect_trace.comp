@@ -1,0 +1,272 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 8: one reflection ray per trace pixel (a reduced resolution
+// grid; the full resolution pixel it stands for moves through its block from frame to frame). The ray
+// leaves along the mirror direction, or a GGX sampled one on rough surfaces, and the first source that
+// covers it wins:
+//   1. screen space (smooth enough surfaces): a march against the view depth that reads this frame's lit
+//      image (before reflections, so no reflections of reflections)
+//   2. ray traced (very smooth surfaces): the closest hit's radiance from the world radiance cache, or its
+//      albedo times the irradiance volumes until the cache has it
+//   3. reflection probes: trilinear between the probes around the pixel, the mip of the roughness,
+//      rescaled from the probes' average radiance to the GI irradiance at the pixel; without a probe the
+//      irradiance volumes in the reflected direction
+// Output: radiance and hit distance, and a guide (normal, view depth, roughness) for the resolve.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "reflect_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 6 ) uniform texture2D gSpecular;
+layout( set = 0, binding = 7 ) uniform texture2D gParams;
+layout( set = 0, binding = 24 ) uniform texture2D litImage;
+layout( set = 0, binding = 26 ) uniform textureCubeArray probeCubes;
+layout( std430, set = 0, binding = 27 ) readonly buffer ProbeInfos { ProbeInfo probeInfos[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D reflection;	// rgb radiance, a hit distance
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;		// normal (octahedral), view depth, roughness
+
+const uint TRILINEAR_CLAMP = 22u;	// VKR_FILTER_TRILINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
+const float F0_MIN = 0.02;			// surfaces reflecting less than this get no ray
+
+ivec2 NdcToPixel( vec2 ndc ) {
+	return ivec2( floor( vec2( ( ndc.x + 1.0 ) * 0.5 * lc.renderSize.x, ( 1.0 - ndc.y ) * 0.5 * lc.renderSize.y ) ) );
+}
+
+// screen space march: true with the lit color and an edge fade when the ray meets the depth buffer
+bool TraceScreen( vec3 origin, vec3 dir, float jitter, out vec3 color, out float fade, out float dist ) {
+	float maxDistance = rc.ssrParams.x;
+	int steps = max( int( rc.ssrParams.y ), 1 );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	// the surface the ray leaves: samples still over its own pixel would "hit" it (a pixel spans a long
+	// stretch of depth on grazing surfaces)
+	vec4 startClip = lc.viewProj * vec4( origin, 1.0 );
+	ivec2 startPx = clamp( NdcToPixel( startClip.xy / startClip.w ), ivec2( 0 ), size - 1 );
+	float tPrev = 0.0;
+	for ( int i = 0; i < steps; i++ ) {
+		// quadratic spacing: fine steps near the surface where contacts are
+		float s = ( float( i ) + jitter ) / float( steps );
+		float t = maxDistance * s * s + 0.5;
+		vec4 clip = lc.viewProj * vec4( origin + dir * t, 1.0 );
+		if ( clip.w <= 1.0 ) {
+			return false;		// behind the camera
+		}
+		vec2 ndc = clip.xy / clip.w;
+		if ( any( greaterThan( abs( ndc ), vec2( 1.0 ) ) ) ) {
+			return false;		// left the screen
+		}
+		ivec2 px = clamp( NdcToPixel( ndc ), ivec2( 0 ), size - 1 );
+		if ( all( lessThanEqual( abs( px - startPx ), ivec2( 1 ) ) ) || texelFetch( ids, px, 0 ).r == VIS_EMPTY ) {
+			tPrev = t;
+			continue;
+		}
+		float thickness = rc.ssrParams.z * ( 1.0 + clip.w * 0.01 );
+		float diff = clip.w - texelFetch( viewDepth, px, 0 ).r;
+		if ( diff > 0.0 && diff < thickness ) {
+			// refine between the last step in front and this one
+			float lo = tPrev, hi = t;
+			for ( int r = 0; r < 5; r++ ) {
+				float mid = ( lo + hi ) * 0.5;
+				vec4 c = lc.viewProj * vec4( origin + dir * mid, 1.0 );
+				ivec2 q = clamp( NdcToPixel( c.xy / c.w ), ivec2( 0 ), size - 1 );
+				if ( c.w > texelFetch( viewDepth, q, 0 ).r ) {
+					hi = mid;
+				} else {
+					lo = mid;
+				}
+			}
+			vec4 c = lc.viewProj * vec4( origin + dir * hi, 1.0 );
+			vec2 hitNdc = c.xy / c.w;
+			px = clamp( NdcToPixel( hitNdc ), ivec2( 0 ), size - 1 );
+			// the back of a surface (the hit faces along the ray) is not what the reflection sees: the ray
+			// passed behind something (or grazes the surface it starts on), keep marching
+			vec3 hitNormal = DecodeNormal( texelFetch( gNormal, px, 0 ).rg );
+			if ( dot( hitNormal, dir ) > 0.1 ) {
+				tPrev = t;
+				continue;
+			}
+			color = texelFetch( litImage, px, 0 ).rgb;
+			float edge = max( abs( hitNdc.x ), abs( hitNdc.y ) );
+			fade = 1.0 - smoothstep( 1.0 - rc.ssrParams.w, 1.0, edge );
+			fade *= 1.0 - smoothstep( 0.7, 1.0, hi / maxDistance );
+			dist = hi;
+			return fade > 0.0;
+		}
+		tPrev = t;
+	}
+	return false;
+}
+
+// probes around p (trilinear, DDGI style weights), rescaled to the GI at p; false without a valid probe
+bool SampleProbes( vec3 p, vec3 n, vec3 v, vec3 dir, float roughness, out vec3 color ) {
+	float spacing = rc.probeParams.x;
+	vec3 grid = p / spacing;
+	ivec3 base = ivec3( floor( grid ) );
+	vec3 f = grid - vec3( base );
+	ivec3 lo = rc.probeOrigin.xyz;
+	ivec3 hi = lo + rc.probeDims.xyz;
+	float lod = roughness * float( rc.probeDims.w - 1 );
+	vec3 sum = vec3( 0.0 );
+	float average = 0.0;
+	float weightSum = 0.0;
+	for ( int i = 0; i < 8; i++ ) {
+		ivec3 offset = ivec3( i & 1, ( i >> 1 ) & 1, ( i >> 2 ) & 1 );
+		ivec3 cell = base + offset;
+		if ( any( lessThan( cell, lo ) ) || any( greaterThanEqual( cell, hi ) ) ) {
+			continue;
+		}
+		uint slot = ProbeGridSlot( cell );
+		ProbeInfo info = probeInfos[slot];
+		if ( info.cell.xyz != cell || ( uint( info.cell.w ) & PROBE_STATE_VALID ) == 0u ) {
+			continue;
+		}
+		vec3 toProbe = vec3( cell ) * spacing - p;
+		float len = length( toProbe );
+		float wrap = ( ( len > 1e-3 ? dot( toProbe / len, n ) : 1.0 ) + 1.0 ) * 0.5;
+		vec3 tri = mix( 1.0 - f, f, vec3( offset ) );
+		float weight = ( wrap * wrap + 0.2 ) * tri.x * tri.y * tri.z;
+		if ( weight <= 1e-6 ) {
+			continue;
+		}
+		sum += textureLod( samplerCubeArray( probeCubes, samplers[TRILINEAR_CLAMP] ), vec4( dir, float( slot ) ), lod ).rgb * weight;
+		average += info.average.a * weight;
+		weightSum += weight;
+	}
+	if ( weightSum <= 1e-6 ) {
+		return false;
+	}
+	color = sum / weightSum;
+	if ( ( rc.traceParams.w & REFL_VOLUMES ) != 0u ) {
+		// the probe saw the light where it is; the pixel's own indirect light says how bright it is here
+		float here = Luminance( SampleIrradianceVolumes( p, n, v ) );
+		float there = average / weightSum;
+		color *= clamp( here / max( there, 1e-4 ), rc.probeParams.y, rc.probeParams.z );
+	}
+	return true;
+}
+
+vec3 ImportanceSampleGGX( vec2 u, vec3 n, float roughness ) {
+	float a = roughness * roughness;
+	float phi = 6.28318531 * u.x;
+	float cosTheta = sqrt( ( 1.0 - u.y ) / ( 1.0 + ( a * a - 1.0 ) * u.y ) );
+	float sinTheta = sqrt( max( 1.0 - cosTheta * cosTheta, 0.0 ) );
+	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 b = cross( n, t );
+	return normalize( t * ( sinTheta * cos( phi ) ) + b * ( sinTheta * sin( phi ) ) + n * cosTheta );
+}
+
+void main() {
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( uvec2( g ), rc.traceParams.xy ) ) ) {
+		return;
+	}
+	int scale = int( rc.traceParams.z );
+	uint frame = lc.options.y;
+	uint cell = frame % uint( scale * scale );
+	ivec2 pixel = g * scale + ivec2( int( cell ) % scale, int( cell ) / scale );
+	pixel = min( pixel, ivec2( lc.renderSize.xy ) - 1 );
+	uint id = texelFetch( ids, pixel, 0 ).r;
+	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
+	uint model = uint( params.g * 255.0 + 0.5 );
+	if ( id == VIS_EMPTY || model == SHADING_UNLIT ) {
+		imageStore( reflection, g, vec4( 0.0 ) );
+		imageStore( guide, g, vec4( 0.0 ) );
+		return;
+	}
+	float w = texelFetch( viewDepth, pixel, 0 ).r;
+	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
+	float roughness = clamp( specRough.a, 0.0, 1.0 );
+	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), texelFetch( gAlbedo, pixel, 0 ).rgb, params.r ) : specRough.rgb;
+	imageStore( guide, g, vec4( OctEncode( n ), w, roughness ) );
+	if ( max( f0.r, max( f0.g, f0.b ) ) < F0_MIN ) {
+		imageStore( reflection, g, vec4( 0.0 ) );
+		return;
+	}
+	if ( dot( n, v ) < 0.0 ) {
+		n = normalize( n - v * dot( n, v ) * 1.01 );
+	}
+
+	// the reflected direction: mirror, or around a GGX sampled half vector (one sample per pixel and frame)
+	vec3 dir = reflect( -v, n );
+	if ( roughness > 0.02 ) {
+		float u1 = fract( InterleavedGradientNoise( vec2( pixel ), frame ) + float( frame ) * 0.7548777 );
+		float u2 = fract( InterleavedGradientNoise( vec2( pixel ) + vec2( 37.0, 11.0 ), frame ) + float( frame ) * 0.5698403 );
+		vec3 h = ImportanceSampleGGX( vec2( u1, u2 ), n, roughness );
+		vec3 sampled = reflect( -v, h );
+		if ( dot( sampled, n ) > 0.0 ) {
+			dir = sampled;
+		}
+	}
+	float bias = lc.shadow.x + lc.shadow.y * w;
+	vec3 origin = p + n * bias + v * bias;
+	float jitter = InterleavedGradientNoise( vec2( pixel ) + vec2( 7.0, 3.0 ), frame );
+
+	vec3 radiance = vec3( 0.0 );
+	float hitDistance = -1.0;
+	float covered = 0.0;		// share of the result that a ray (screen space or traced) provided
+	if ( ( rc.traceParams.w & REFL_SSR ) != 0u && roughness <= rc.traceParams2.y ) {
+		vec3 color;
+		float fade, dist;
+		if ( TraceScreen( origin, dir, jitter, color, fade, dist ) ) {
+			radiance = color * fade;
+			covered = fade;
+			hitDistance = dist;
+		}
+	}
+	if ( covered < 1.0 ) {
+		vec3 rest = vec3( 0.0 );
+		bool done = false;
+		if ( ( rc.traceParams.w & REFL_RT ) != 0u && roughness <= rc.traceParams2.x ) {
+			SceneHit hit;
+			if ( TraceScene( origin, dir, rc.traceParams2.z, hit ) ) {
+				done = true;
+				if ( hitDistance < 0.0 ) {
+					hitDistance = hit.t;
+				}
+				if ( !hit.backFace ) {
+					uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+					bool shaded;
+					rest = CacheRadiance( index, shaded );
+					if ( !shaded ) {
+						rest = hit.emissive;
+						if ( ( rc.traceParams.w & REFL_VOLUMES ) != 0u ) {
+							rest += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
+						}
+					}
+				}
+			}
+		}
+		if ( !done ) {
+			vec3 color;
+			if ( ( rc.traceParams.w & REFL_PROBES ) != 0u && SampleProbes( p, n, v, dir, roughness, color ) ) {
+				rest = color;
+			} else if ( ( rc.traceParams.w & REFL_VOLUMES ) != 0u ) {
+				rest = SampleIrradianceVolumes( p, dir, v );
+			}
+		}
+		radiance += rest * ( 1.0 - covered );
+	}
+	imageStore( reflection, g, vec4( radiance, hitDistance ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 8
