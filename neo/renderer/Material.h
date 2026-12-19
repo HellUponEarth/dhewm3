@@ -291,6 +291,17 @@ typedef enum {
 	CONTENTS_AAS_OBSTACLE		= BIT(14),	// used to compile an obstacle into AAS that can be enabled/disabled
 	CONTENTS_FLASHLIGHT_TRIGGER	= BIT(15),	// used for triggers that are activated by the flashlight
 
+	// Code Modification - Quake 4 Support: Quake 4's extra content types, in bits Doom 3 leaves unused.
+	// Only Quake 4 data (game profile quake4) sets them, so Doom 3 content masks never see them.
+	CONTENTS_SIGHTCLIP			= BIT(16),	// blocks AI sight only
+	CONTENTS_LARGESHOTCLIP		= BIT(17),	// blocks large projectiles
+	CONTENTS_SHOTCLIP			= BIT(18),	// blocks projectiles and hitscans
+	CONTENTS_VEHICLECLIP		= BIT(19),	// solid to vehicles
+	CONTENTS_ITEMCLIP			= BIT(22),	// solid to items
+	CONTENTS_FLYCLIP			= BIT(23),	// solid to flying AI
+	CONTENTS_NOTACTICALFEATURES	= BIT(24),	// AAS compiler hint: no tactical features here
+	// End of Code Modification - Quake 4 Support
+
 	// contents used by utils
 	CONTENTS_AREAPORTAL			= BIT(20),	// portal separating renderer areas
 	CONTENTS_NOCSG				= BIT(21),	// don't cut this brush with CSG operations in the editor
@@ -337,8 +348,9 @@ typedef enum {
 	SURF_NOSTEPS				= BIT(9),	// no footstep sounds
 	SURF_DISCRETE				= BIT(10),	// not clipped or merged by utilities
 	SURF_NOFRAGMENT				= BIT(11),	// dmap won't cut surface at each bsp boundary
-	SURF_NULLNORMAL				= BIT(12)	// renderbump will draw this surface as 0x80 0x80 0x80, which
+	SURF_NULLNORMAL				= BIT(12),	// renderbump will draw this surface as 0x80 0x80 0x80, which
 											// won't collect light from any angle
+	SURF_BOUNCE					= BIT(13)	// Code Modification - Quake 4 Support: projectiles bounce off it
 } surfaceFlags_t;
 
 class idSoundEmitter;

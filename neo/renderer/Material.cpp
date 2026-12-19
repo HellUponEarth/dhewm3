@@ -290,6 +290,21 @@ static const infoParm_t	infoParms[] = {
 
 static const int numInfoParms = sizeof(infoParms) / sizeof (infoParms[0]);
 
+// Code Modification - Quake 4 Support: surface parms that only Quake 4 materials use, checked under the
+// quake4 game profile only, so a Doom 3 material using one of these words still gets the original warning.
+static const infoParm_t	quake4InfoParms[] = {
+	{"sightClip",			0,	0,	CONTENTS_SIGHTCLIP },
+	{"largeShotClip",		0,	0,	CONTENTS_LARGESHOTCLIP },
+	{"shotClip",			0,	0,	CONTENTS_SHOTCLIP },
+	{"vehicleClip",			0,	0,	CONTENTS_VEHICLECLIP },
+	{"itemClip",			0,	0,	CONTENTS_ITEMCLIP },
+	{"flyClip",				0,	0,	CONTENTS_FLYCLIP },
+	{"noTacticalFeatures",	0,	0,	CONTENTS_NOTACTICALFEATURES },
+	{"bounce",				0,	SURF_BOUNCE,	0 },
+};
+static const int numQuake4InfoParms = sizeof( quake4InfoParms ) / sizeof( quake4InfoParms[0] );
+// End of Code Modification - Quake 4 Support
+
 
 /*
 ===============
@@ -314,6 +329,17 @@ bool idMaterial::CheckSurfaceParm( idToken *token ) {
 			return true;
 		}
 	}
+	// Code Modification - Quake 4 Support
+	if ( Com_IsQuake4() ) {
+		for ( int i = 0; i < numQuake4InfoParms; i++ ) {
+			if ( !token->Icmp( quake4InfoParms[i].name ) ) {
+				surfaceFlags |= quake4InfoParms[i].surfaceFlags;
+				contentFlags |= quake4InfoParms[i].contents;
+				return true;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 	return false;
 }
 
@@ -611,6 +637,24 @@ int idMaterial::ParseTerm( idLexer &src ) {
 	if ( !token.Icmp( "fragmentPrograms" ) ) {
 		return GetExpressionConstant( (float) glConfig.ARBFragmentProgramAvailable );
 	}
+
+	// Code Modification - Quake 4 Support: Quake 4 materials pick between GLSL stages ("if glslPrograms")
+	// and ARB/fixed fallbacks. Raven's GLSL material programs aren't supported, so the fallbacks are used.
+	if ( Com_IsQuake4() && !token.Icmp( "glslPrograms" ) ) {
+		return GetExpressionConstant( 0.0f );
+	}
+	// Raven's other built-in terms, as constants until their engine features exist: textures are never
+	// padded to powers of two here (POTCorrection 1), decals use their full life, multiplayer state and the
+	// vertex randomizer aren't wired into materials yet.
+	if ( Com_IsQuake4() ) {
+		if ( !token.Icmp( "POTCorrectionX" ) || !token.Icmp( "POTCorrectionY" ) || !token.Icmp( "DecalLife" ) ) {
+			return GetExpressionConstant( 1.0f );
+		}
+		if ( !token.Icmp( "IsMultiplayer" ) || !token.Icmp( "VertexRandomizer" ) || !token.Icmp( "watermove" ) ) {
+			return GetExpressionConstant( 0.0f );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( !token.Icmp( "sound" ) ) {
 		pd->registersAreConstant = false;
@@ -1306,6 +1350,12 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 				texGenRegisters[0] = ParseExpression( src );
 				texGenRegisters[1] = ParseExpression( src );
 				texGenRegisters[2] = ParseExpression( src );
+			// Code Modification - Quake 4 Support: Raven's "potCorrection" scaled texture coordinates of
+			// screen images that were padded to a power of two. Images aren't padded here, so plain
+			// explicit coordinates are the same thing.
+			} else if ( Com_IsQuake4() && !token.Icmp( "potCorrection" ) ) {
+				ts->texgen = TG_EXPLICIT;
+			// End of Code Modification - Quake 4 Support
 			} else {
 				common->Warning( "bad texGen '%s' in material %s", token.c_str(), GetName() );
 				SetMaterialFlag( MF_DEFAULTED );
@@ -1909,7 +1959,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			src.ReadTokenOnLine( &token );
 			continue;
 		}
-		else if ( Com_IsQuake4() && ( !token.Icmp( "notfix" ) || !token.Icmp( "sightClip" ) || !token.Icmp( "needCurrentRender" ) ) ) {
+		else if ( Com_IsQuake4() && ( !token.Icmp( "notfix" ) || !token.Icmp( "needCurrentRender" ) ) ) {
 			continue;
 		}
 		else if ( Com_IsQuake4() && !token.Icmp( "sky" ) ) {

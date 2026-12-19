@@ -660,7 +660,9 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 	}
 
 	crc = token.GetUnsignedIntValue();
-	if ( mapFileCRC && crc != mapFileCRC ) {
+	// Code Modification - Quake 4 Support: Quake 4 .cm files carry the CRC Raven's map compiler computed,
+	// which this engine's .map parser doesn't reproduce. The shipped .cm always matches its map, so it is used.
+	if ( mapFileCRC && crc != mapFileCRC && !Com_IsQuake4() ) {
 		common->Printf( "%s is out of date\n", fileName.c_str() );
 		delete src;
 		return false;
