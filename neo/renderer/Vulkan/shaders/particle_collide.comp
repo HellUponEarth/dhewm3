@@ -25,7 +25,8 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 struct ParticleRecord {
 	uvec4	info;		// first vertex (in the vertex buffer), vertex count, first sample, surface
-	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments, unused
+	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments,
+						// trail points of an aimed particle (0: a single quad)
 };
 
 struct ParticleSurface {
@@ -108,6 +109,56 @@ vec3 Bounce( vec3 velocity, vec3 normal ) {
 	return -vn * pc.params.x + vt * ( 1.0 - pc.params.y );
 }
 
+// Code Modification - Vulkan Renderer Particles: flies a bounced particle on for the given time under its
+// gravity, bouncing again up to the bounce limit; a particle too slow to leave the surface rests on it
+vec3 Fly( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel, float lift ) {
+	uint bounces = 1u;
+	uint steps = max( pc.counts.z, 1u );
+	float dt = remaining / float( steps );
+	float restSpeed = pc.params.z + length( accel ) * dt;
+	bool resting = length( velocity ) <= restSpeed && dot( accel, normal ) <= 0.0;
+	for ( uint i = 0u; i < steps * 2u && !resting && remaining > 1e-5; i++ ) {
+		float h = min( dt, remaining );
+		vec3 next = position + velocity * h + 0.5 * accel * h * h;
+		vec3 d = next - position;
+		float len = length( d );
+		float tHit;
+		vec3 n;
+		if ( len > 1e-4 && TraceSolid( position, d / len, len + SEGMENT_OVERLAP, tHit, n ) ) {
+			// the time of the hit along the chord, close enough for one step
+			float f = min( tHit / len, 1.0 );
+			float th = h * f;
+			velocity += accel * th;
+			position = position + d * f + n * lift;
+			remaining -= th;
+			if ( bounces >= pc.counts.y ) {
+				break;
+			}
+			bounces++;
+			velocity = Bounce( velocity, n );
+			resting = length( velocity ) <= restSpeed && dot( accel, n ) <= 0.0;
+			continue;
+		}
+		position = next;
+		velocity += accel * h;
+		remaining -= h;
+	}
+	return position;
+}
+
+// a world space offset in the particle model's space
+vec3 ModelOffset( ParticleSurface s, vec3 w ) {
+	return vec3( dot( s.inverse[0].xyz, w ), dot( s.inverse[1].xyz, w ), dot( s.inverse[2].xyz, w ) );
+}
+
+void MoveVertex( uint vertex, vec3 offset ) {
+	uint f = vertex * DRAWVERT_FLOATS;
+	vertexes[f] += offset.x;
+	vertexes[f + 1u] += offset.y;
+	vertexes[f + 2u] += offset.z;
+}
+// End of Code Modification - Vulkan Renderer Particles
+
 void main() {
 	uint index = gl_GlobalInvocationID.x;
 	if ( index >= pc.counts.x ) {
@@ -149,51 +200,39 @@ void main() {
 		return;
 	}
 
-	// bounce off and fly on until the particle's age
+	// Code Modification - Vulkan Renderer Particles: the flight after the first hit is in Fly(), so the trail
+	// points of aimed particles (sparks) can each fly to their own, earlier age
 	vec3 accel = s.accel.xyz;
-	velocity = Bounce( velocity, normal );
-	uint bounces = 1u;
-	uint steps = max( pc.counts.z, 1u );
-	float remaining = age - time;
-	float dt = remaining / float( steps );
-	float restSpeed = pc.params.z + length( accel ) * dt;
-	bool resting = length( velocity ) <= restSpeed && dot( accel, normal ) <= 0.0;
-	for ( uint i = 0u; i < steps * 2u && !resting && remaining > 1e-5; i++ ) {
-		float h = min( dt, remaining );
-		vec3 next = position + velocity * h + 0.5 * accel * h * h;
-		vec3 d = next - position;
-		float len = length( d );
-		float tHit;
-		vec3 n;
-		if ( len > 1e-4 && TraceSolid( position, d / len, len + SEGMENT_OVERLAP, tHit, n ) ) {
-			// the time of the hit along the chord, close enough for one step
-			float f = min( tHit / len, 1.0 );
-			float th = h * f;
-			velocity += accel * th;
-			position = position + d * f + n * lift;
-			remaining -= th;
-			if ( bounces >= pc.counts.y ) {
-				break;
-			}
-			bounces++;
-			velocity = Bounce( velocity, n );
-			resting = length( velocity ) <= restSpeed && dot( accel, n ) <= 0.0;
-			continue;
+	vec3 bounced = Bounce( velocity, normal );
+	uint trailPoints = uint( r.params.w );
+	if ( trailPoints == 0u ) {
+		// move the quad: the CPU placed it at the path's end (the last sample)
+		vec3 end = TransformPoint( s.model, samples[r.info.z + segments].xyz );
+		vec3 offset = ModelOffset( s, Fly( position, bounced, normal, age - time, accel, lift ) - end );
+		for ( uint v = 0u; v < r.info.y; v++ ) {
+			MoveVertex( r.info.x + v, offset );
 		}
-		position = next;
-		velocity += accel * h;
-		remaining -= h;
+		return;
 	}
-
-	// move the quad: the CPU placed it at the path's end (the last sample)
-	vec3 end = TransformPoint( s.model, samples[r.info.z + segments].xyz );
-	vec3 w = position - end;
-	vec3 offset = vec3( dot( s.inverse[0].xyz, w ), dot( s.inverse[1].xyz, w ), dot( s.inverse[2].xyz, w ) );
-	for ( uint v = 0u; v < r.info.y; v++ ) {
-		uint f = ( r.info.x + v ) * DRAWVERT_FLOATS;
-		vertexes[f] += offset.x;
-		vertexes[f + 1u] += offset.y;
-		vertexes[f + 2u] += offset.z;
+	// an aimed trail: point j is the head of quad j (vertexes 0, 1) and the tail of quad j - 1 (vertexes 2, 3);
+	// points older than the hit are still on their original path
+	uint trailBase = r.info.z + segments + 1u;
+	for ( uint j = 0u; j < trailPoints; j++ ) {
+		vec4 original = samples[trailBase + j];
+		if ( original.w <= time ) {
+			break;		// older points come later in the list
+		}
+		vec3 offset = ModelOffset( s, Fly( position, bounced, normal, original.w - time, accel, lift )
+			- TransformPoint( s.model, original.xyz ) );
+		if ( j + 1u < trailPoints ) {
+			MoveVertex( r.info.x + j * 4u, offset );
+			MoveVertex( r.info.x + j * 4u + 1u, offset );
+		}
+		if ( j > 0u ) {
+			MoveVertex( r.info.x + ( j - 1u ) * 4u + 2u, offset );
+			MoveVertex( r.info.x + ( j - 1u ) * 4u + 3u, offset );
+		}
 	}
+	// End of Code Modification - Vulkan Renderer Particles
 }
 // End of Code Modification - Vulkan Renderer Stage 7b
