@@ -2402,7 +2402,19 @@ static void ToggleMap_f( const idCmdArgs &args ) {
 	if ( gameLocal.GetLocalPlayer() == NULL || gameLocal.isMultiplayer ) {
 		return;
 	}
-	idRemasterHud::ToggleMap();
+	// Code Modification - PDA Map: the map key opens the PDA on the map (and closes both again)
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player->objectiveSystemOpen ) {
+		player->TogglePDA();
+		if ( player->objectiveSystemOpen && !idRemasterHud::MapOpen() ) {
+			idRemasterHud::ToggleMap( true );
+		}
+	} else if ( idRemasterHud::MapOpen() ) {
+		player->TogglePDA();	// closing the PDA closes the map
+	} else {
+		idRemasterHud::ToggleMap( true );
+	}
+	// End of Code Modification - PDA Map
 }
 
 static void MapZoom_f( const idCmdArgs &args ) {

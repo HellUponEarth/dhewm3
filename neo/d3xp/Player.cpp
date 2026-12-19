@@ -5268,6 +5268,15 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 		}
 	}
 
+	// Code Modification - PDA Map: the Map button the d3remaster tool adds to the PDA (set "cmd" "pdaMap")
+	if ( token.Icmp( "pdamap" ) == 0 ) {
+		if ( objectiveSystem && objectiveSystemOpen && !gameLocal.isMultiplayer ) {
+			idRemasterHud::ToggleMap( true );
+		}
+		return true;
+	}
+	// End of Code Modification - PDA Map
+
 	if ( token.Icmp( "playpdaaudio" ) == 0 ) {
 		if ( objectiveSystem && objectiveSystemOpen && pdaAudio.Length() > 0 ) {
 			const idSoundShader *shader = declManager->FindSound( pdaAudio );
