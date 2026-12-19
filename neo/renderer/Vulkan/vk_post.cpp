@@ -94,6 +94,7 @@ static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTE
 	"internal: version of the default look settings this config was moved to" );
 extern idCVar r_vkGIIntensity;
 extern idCVar r_vkShadowSoftness;
+extern idCVar r_vkDynResMin;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 // End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
 idCVar r_vkVignette( "r_vkVignette", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "vignette strength", 0.0f, 2.0f );
@@ -343,6 +344,15 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 1 );
 		common->Printf( "Vulkan: look settings moved to the Doom 3 defaults (r_vkToneMap 2, r_vkGIIntensity 0.4, r_vkShadowSoftness 4, r_vkExposureMax 1)\n" );
 	}
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: version 2 raises the smallest dynamic
+	// resolution scale to 0.75 (half resolution read as a depth of field blur)
+	if ( r_vkLookVersion.GetInteger() < 2 ) {
+		if ( r_vkDynResMin.GetFloat() < 0.75f ) {
+			r_vkDynResMin.SetFloat( 0.75f );
+		}
+		r_vkLookVersion.SetInteger( 2 );
+	}
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	// End of Code Modification - Vulkan Renderer Doom Look
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
