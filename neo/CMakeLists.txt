@@ -707,6 +707,7 @@ set(src_framework
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
 	framework/GameProfile.cpp # Code Modification - Game Profiles
+	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp

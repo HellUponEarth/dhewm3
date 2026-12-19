@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Material.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 
@@ -1542,6 +1543,26 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 		}
 
 
+		// Code Modification - Quake 4 Support: Raven stage keywords. nomips works like nopicmip, fp20Program is
+		// Quake 4's name for fragmentProgram, and the GLSL stage tokens are skipped (those stages fall back to
+		// the ARB / fixed path). Anything else unknown drops its line instead of defaulting the whole material.
+		if ( Com_IsQuake4() ) {
+			if ( !token.Icmp( "nomips" ) ) {
+				allowPicmip = false;
+				continue;
+			}
+			if ( !token.Icmp( "fp20Program" ) ) {
+				if ( src.ReadTokenOnLine( &token ) ) {
+					newStage.fragmentProgram = R_FindARBProgram( GL_FRAGMENT_PROGRAM_ARB, token.c_str() );
+				}
+				continue;
+			}
+			common->DPrintf( "skipping unknown stage token '%s' in material '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
+
 		common->Warning( "unknown token '%s' in material '%s'", token.c_str(), GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
 		return;
@@ -1881,6 +1902,28 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 
+		// Code Modification - Quake 4 Support: Raven's extra global material keywords. Hit/impact type maps
+		// (materialType, materialImage) are game data; the engine only has to read past them for now.
+		else if ( Com_IsQuake4() && ( !token.Icmp( "materialType" ) || !token.Icmp( "materialImage" )
+				|| !token.Icmp( "portalImage" ) || !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) ) {
+			src.ReadTokenOnLine( &token );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "notfix" ) || !token.Icmp( "sightClip" ) || !token.Icmp( "needCurrentRender" ) ) ) {
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "sky" ) ) {
+			// Raven marks sky surfaces explicitly; this engine draws them like any other surface
+			continue;
+		}
+		// Quake 4 writes "decalInfo <staySeconds>, <maxAngle>", which the Doom 3 parser can't read.
+		// The decal keeps the default timing.
+		else if ( Com_IsQuake4() && !token.Icmp( "decalInfo" ) ) {
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
+
 
 		// polygonOffset
 		else if ( !token.Icmp( "polygonOffset" ) ) {
@@ -2121,6 +2164,14 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			ParseStage( src, trpDefault );
 			continue;
 		}
+		// Code Modification - Quake 4 Support: Raven tools wrote keywords this engine doesn't know (editor and
+		// console-port hints). Dropping the line keeps the material usable instead of turning it into the default.
+		else if ( Com_IsQuake4() ) {
+			common->DPrintf( "skipping unknown material parameter '%s' in '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 		else {
 			common->Warning( "unknown general material parameter '%s' in '%s'", token.c_str(), GetName() );
 			SetMaterialFlag( MF_DEFAULTED );
