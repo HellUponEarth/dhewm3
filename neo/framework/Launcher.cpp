@@ -555,6 +555,15 @@ static void AddStoreInstallPaths( idStrList &roots ) {
 		steamRoots.Append( JoinPath( pf, "Steam" ) );
 	}
 	roots.Append( "C:/GOG Games/Doom 3" );
+	// Code Modification - Launcher Loose Mods: GOG lets players pick any drive and often a folder
+	// like "D:/GOGGames"; check the usual GOG folder names on every drive letter
+	for ( char drive = 'C'; drive <= 'Z'; drive++ ) {
+		static const char *gogDirs[] = { "GOG Games/Doom 3", "GOGGames/Doom 3", "GOG Galaxy/Games/Doom 3", "Games/Doom 3" };
+		for ( int i = 0; i < (int)( sizeof( gogDirs ) / sizeof( gogDirs[0] ) ); i++ ) {
+			roots.Append( va( "%c:/%s", drive, gogDirs[i] ) );
+		}
+	}
+	// End of Code Modification - Launcher Loose Mods
 #elif defined( MACOS_X )
 	const char *home = getenv( "HOME" );
 	if ( home ) {
@@ -613,8 +622,24 @@ static bool GameLibraryExists( const char *modDir ) {
 	return false;
 }
 
+// Code Modification - Launcher Loose Mods: names of mods whose folder may lack a description.txt
+// (the remaster tools write one, but a hand copied install may not have it)
+static const char *KnownModTitle( const idStr &dirName ) {
+	if ( dirName.Icmp( "d3remaster" ) == 0 ) {
+		return "Doom 3 Remastered";
+	}
+	return NULL;
+}
+// End of Code Modification - Launcher Loose Mods
+
 static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 	idStr title = fallback;
+	// Code Modification - Launcher Loose Mods
+	const char *known = KnownModTitle( fallback );
+	if ( known ) {
+		title = known;
+	}
+	// End of Code Modification - Launcher Loose Mods
 	FILE *f = fopen( JoinPath( modPath, "description.txt" ).c_str(), "rb" );
 	if ( f ) {
 		char line[ 256 ];
@@ -635,6 +660,34 @@ static bool IsReservedDir( const idStr &dir ) {
 	return dir.Icmp( BASE_GAMEDIR ) == 0 || dir.Icmp( "d3xp" ) == 0 || dir.Icmp( "demo" ) == 0
 		|| dir.Icmp( "pb" ) == 0 || dir.Icmp( "addons" ) == 0;
 }
+
+// Code Modification - Launcher Loose Mods
+// The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship
+// without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder
+// counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset
+// folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install
+// (redistributables, manuals, support files) out of the list.
+static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
+	if ( FileExists( JoinPath( dirPath, "description.txt" ) ) || FileExists( JoinPath( dirPath, "autoexec.cfg" ) )
+		|| GameLibraryExists( dirName ) ) {
+		return true;
+	}
+	static const char *assetDirs[] = {
+		"textures", "materials", "models", "maps", "def", "script", "guis", "sound", "sounds",
+		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings"
+	};
+	idStrList subDirs;
+	ListDirs( dirPath, subDirs );
+	for ( int i = 0; i < subDirs.Num(); i++ ) {
+		for ( int j = 0; j < (int)( sizeof( assetDirs ) / sizeof( assetDirs[0] ) ); j++ ) {
+			if ( subDirs[i].Icmp( assetDirs[j] ) == 0 ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+// End of Code Modification - Launcher Loose Mods
 
 static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4 ) {
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
@@ -701,7 +754,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		}
 	}
 
-	// mod folders: anything (but the games themselves) that holds pk4 files
+	// mod folders: anything (but the games themselves) that holds pk4 files or loose mod files
 	for ( int i = 0; i < dirs.Num(); i++ ) {
 		idStr dirPath = JoinPath( root, dirs[i] );
 		if ( dirs[i].Icmp( "addons" ) == 0 ) {
@@ -716,13 +769,25 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			continue;
 		}
 		ListPk4s( dirPath, pk4s );
-		if ( pk4s.Num() ) {
+		// Code Modification - Launcher Loose Mods: also accept mods made of loose files only
+		if ( pk4s.Num() || LooksLikeLooseMod( dirPath, dirs[i] ) ) {
+		// End of Code Modification - Launcher Loose Mods
 			AddMod( st, root, dirPath, dirs[i], false );
 		}
 	}
 
 	// pk4 files lying directly in a user-added mod folder
 	if ( !lookForGames ) {
+		// Code Modification - Launcher Loose Mods: the added folder may itself be a loose file mod
+		// (e.g. the player added ".../Doom 3/d3remaster" instead of ".../Doom 3")
+		idStr parent = root;
+		parent.StripFilename();
+		idStr name = root;
+		name.StripPath();
+		if ( parent.Length() && name.Length() && !IsReservedDir( name ) && LooksLikeLooseMod( root, name ) ) {
+			AddMod( st, parent, root, name, false );
+		}
+		// End of Code Modification - Launcher Loose Mods
 		ListPk4s( root, pk4s );
 		for ( int j = 0; j < pk4s.Num(); j++ ) {
 			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true );
