@@ -62,6 +62,9 @@ const uint INSTANCE_DECAL			= 512u;	// lit decal: blended into the G-buffer by t
 const uint INSTANCE_RT_ONLY			= 1024u;	// a shadow caster outside the view: in the TLAS, not drawn
 const uint INSTANCE_CASTS_SHADOWS	= 2048u;	// in a light's caster list this frame
 // End of Code Modification - Vulkan Renderer Stage 5
+// Code Modification - Vulkan Renderer Polygon Offset Fix: polygonOffset materials win the depth test against coplanar surfaces
+const uint INSTANCE_POLYGON_OFFSET	= 4096u;
+// End of Code Modification - Vulkan Renderer Polygon Offset Fix
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated
 struct Surface {

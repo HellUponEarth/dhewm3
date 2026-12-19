@@ -92,6 +92,12 @@ void main() {
 		if ( weapon ) {
 			clip.z *= 0.5;		// the weapon depth hack: depth range [0, 0.5], always in front of the world
 		}
+		// Code Modification - Vulkan Renderer Polygon Offset Fix: the old renderer's r_offsetUnits -600 on a 24 bit depth buffer,
+		// as a constant depth bias (0..1 depth, so it scales with w in clip space)
+		if ( ( inst.flags & INSTANCE_POLYGON_OFFSET ) != 0u ) {
+			clip.z -= 600.0 / 16777216.0 * clip.w;
+		}
+		// End of Code Modification - Vulkan Renderer Polygon Offset Fix
 		gl_MeshVerticesEXT[v].gl_Position = clip;
 		clipPositions[v] = clip;
 #ifdef ALPHA_TESTED

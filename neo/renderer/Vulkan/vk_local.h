@@ -416,6 +416,10 @@ const uint32_t VK_INSTANCE_DECAL		= 512;	// lit decal: blended into the G-buffer
 const uint32_t VK_INSTANCE_RT_ONLY		= 1024;
 const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list this frame
 // End of Code Modification - Vulkan Renderer Stage 5
+// Code Modification - Vulkan Renderer Polygon Offset Fix: material with polygonOffset (overlay meshes, coplanar detail), pulled towards
+// the eye in the visibility buffer like glPolygonOffset did in the old renderer
+const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
+// End of Code Modification - Vulkan Renderer Polygon Offset Fix
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips

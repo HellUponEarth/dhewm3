@@ -382,6 +382,11 @@ void VK_Reflections_Init( void ) {
 
 void VK_Reflections_Shutdown( void ) {
 	vkrf.initialized = false;
+	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
+	// asks the buffer for its description), so a stale pointer crashed the second Init().
+	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
+	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	VK_Refl_ForgetSets();
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		vkrf.passes[p].pipeline = nullptr;

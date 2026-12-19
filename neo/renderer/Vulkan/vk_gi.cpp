@@ -513,6 +513,13 @@ void VK_GI_Init( void ) {
 
 void VK_GI_Shutdown( void ) {
 	vkgi.initialized = false;
+	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
+	// asks the buffer for its description), so a stale pointer crashed the second Init().
+	vkgi.lightingConstants = nullptr;
+	vkgi.lights = nullptr;
+	vkgi.tlas = nullptr;
+	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	vkgi.giActive = vkgi.fogActive = false;
 	VK_GI_ForgetSets();
 	for ( int p = 0; p < GIP_COUNT; p++ ) {
