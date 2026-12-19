@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #define __VK_LOCAL_H__
 
 #include <nvrhi/nvrhi.h>
+#include <vector>	// Code Modification - Vulkan Renderer Particles: particle light lists
 
 #include "renderer/Vulkan/vk_public.h"
 
@@ -870,8 +871,38 @@ void					VK_Embers_Shutdown( void );
 void					VK_Embers_AddPasses( const viewDef_t *view );
 void					VK_Embers_Draw( void );
 // vk_backend.cpp: additive world space quads with the stage program, color scaled by brightness
-void					VK_Backend_DrawEmbers( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
+void					VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
 											   idImage *image, float brightness );
+// the capsule shaped glow texture of the embers and sparks
+idImage *				VK_GlowCapsule( void );
+// buffers for count glow quads: simulation records, the vertexes the simulation writes, the fixed indexes
+bool					VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
+											nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes );
+
+// a point light that a particle effect gives off this frame (embers, spark bursts); VK_BuildLightList adds
+// them to the view's light list after the level's lights
+typedef struct {
+	idVec3					origin;
+	idVec3					color;
+	float					radius;
+	bool					shadows;
+} vkParticleLight_t;
+void					VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
+
+/*
+================================================================================================
+
+	GPU sparks (vk_sparks.cpp)
+
+================================================================================================
+*/
+
+void					VK_Sparks_Init( void );
+void					VK_Sparks_Shutdown( void );
+// the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
+void					VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass );
+void					VK_Sparks_Draw( void );
+void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 // Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////

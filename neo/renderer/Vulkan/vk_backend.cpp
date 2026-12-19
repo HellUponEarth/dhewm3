@@ -888,9 +888,9 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 }
 
 // Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
-// the GPU embers of burning bodies (vk_embers.cpp): world space quads that its compute pass wrote, drawn
-// additively with depth test and no depth write, through the plain stage program
-void VK_Backend_DrawEmbers( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes, idImage *image, float brightness ) {
+// the GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote,
+// drawn additively with depth test and no depth write, through the plain stage program
+void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes, idImage *image, float brightness ) {
 	if ( !vkb.is3D || !vertexes || !indexes || numIndexes == 0 || !image || vkb.draws >= (int)VK_MAX_STAGE_DRAWS ) {
 		return;
 	}
@@ -1970,6 +1970,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// End of Code Modification - Vulkan Renderer Stage 7b
 		VK_RayQueries_AddPasses( tlasPass );	// Code Modification - GPU Ray Queries: the frame's batch
 		VK_Embers_AddPasses( view );	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
+		VK_Sparks_AddPasses( view, tlasPass );	// Code Modification - Vulkan Renderer Particles: GPU sparks
 		VK_Graph_Execute();
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
@@ -2027,6 +2028,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// Code Modification - Vulkan Renderer Particles: the embers glow over the translucent surfaces
 	if ( vkb.is3D ) {
 		VK_Embers_Draw();
+		VK_Sparks_Draw();
 	}
 	// End of Code Modification - Vulkan Renderer Particles
 	// Code Modification - Vulkan Renderer Stage 6: fog and blend lights over everything but the post

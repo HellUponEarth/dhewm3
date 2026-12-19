@@ -1229,6 +1229,7 @@ static void VK_Cleanup( void ) {
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Embers_Shutdown();	// Code Modification - Vulkan Renderer Particles
+	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
 	VK_Tess_Shutdown();		// Code Modification - Displacement Tessellation
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
@@ -1364,6 +1365,7 @@ bool VK_Init( void *sdlWindow ) {
 	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
 	VK_Embers_Init();	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
+	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
 	VK_Deform_Init();	// Code Modification - GPU Deformation
 	VK_Tess_Init();		// Code Modification - Displacement Tessellation
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
