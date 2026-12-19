@@ -854,6 +854,109 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 ================================================================================================
 */
 
+// Code Modification - Vulkan Renderer Mirror Fix ///////////////////////////////////////////////////////////////
+// Mirrors and other framebuffer subviews: the old renderer drew the subview into the framebuffer first and
+// the main view kept those pixels (its depth fill multiplies the subview surface by 1). The new pipeline
+// composites the lit image over the whole view afterwards, which erased the picture. So the subview's
+// area is copied into a texture when the subview is done, and the main view draws its subview surfaces
+// with that copy (screen texgen) after the composite, before their own stages blend over them.
+static const int VK_MAX_SUBVIEW_COPIES = 4;
+typedef struct {
+	const drawSurf_t *	surf;		// the parent view's surface the subview was made for
+	idImage *			image;
+	int					width, height;
+} vkSubviewCopy_t;
+static vkSubviewCopy_t	vkSubviewCopies[VK_MAX_SUBVIEW_COPIES];
+static idImage *		vkSubviewImages[VK_MAX_SUBVIEW_COPIES];
+static int				vkNumSubviewCopies;
+static uint64_t			vkSubviewCopySerial;
+
+static void VK_SubviewImage( idImage *image ) {
+	byte data[4 * 4 * 4];
+	memset( data, 0, sizeof( data ) );
+	image->GenerateImage( data, 4, 4, TF_LINEAR, false, TR_CLAMP, TD_DEFAULT );
+}
+
+static bool VK_IsFramebufferSubview( const drawSurf_t *surf ) {
+	return surf && surf->material && surf->material->GetSort() == SS_SUBVIEW;
+}
+
+// end of a subview: keep its picture for the parent view
+static void VK_SaveSubview( const viewDef_t *view ) {
+	if ( !view->isSubview || !VK_IsFramebufferSubview( view->subviewSurface ) ) {
+		return;
+	}
+	if ( vkSubviewCopySerial != vkr.frameSerial ) {
+		vkSubviewCopySerial = vkr.frameSerial;
+		vkNumSubviewCopies = 0;
+	}
+	if ( vkNumSubviewCopies >= VK_MAX_SUBVIEW_COPIES ) {
+		return;		// more mirrors in one frame than copies: the rest show their surface only
+	}
+	int index = vkNumSubviewCopies;
+	if ( !vkSubviewImages[index] ) {
+		vkSubviewImages[index] = globalImages->ImageFromFunction( va( "_vkSubview%d", index ), VK_SubviewImage );
+	}
+	const idScreenRect &vp = view->viewport;
+	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	if ( w <= 0 || h <= 0 || !vkSubviewImages[index] ) {
+		return;
+	}
+	vkSubviewImages[index]->CopyFramebuffer( vp.x1, vp.y1, w, h, true );
+	vkSubviewCopy_t &c = vkSubviewCopies[index];
+	c.surf = view->subviewSurface;
+	c.image = vkSubviewImages[index];
+	c.width = w;
+	c.height = h;
+	vkNumSubviewCopies++;
+}
+
+static const vkSubviewCopy_t *VK_FindSubviewCopy( const drawSurf_t *surf ) {
+	if ( vkSubviewCopySerial != vkr.frameSerial ) {
+		return NULL;
+	}
+	for ( int i = 0; i < vkNumSubviewCopies; i++ ) {
+		const drawSurf_t *s = vkSubviewCopies[i].surf;
+		// the same test R_GenerateSurfaceSubview uses to find the surface again
+		if ( s == surf || ( s->geo == surf->geo && s->space->entityDef == surf->space->entityDef ) ) {
+			return &vkSubviewCopies[i];
+		}
+	}
+	return NULL;
+}
+
+// after the composite: the subview pictures into their surfaces (same depth as the depth fill drew)
+static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	for ( int i = 0; i < numDrawSurfs; i++ ) {
+		const drawSurf_t *surf = drawSurfs[i];
+		if ( surf->material->GetSort() > SS_SUBVIEW ) {
+			break;		// sorted: the subview surfaces come first
+		}
+		const vkSubviewCopy_t *copy = VK_FindSubviewCopy( surf );
+		if ( !copy ) {
+			continue;
+		}
+		vkStageUniforms_t u;
+		VK_SetupSurfaceUniforms( surf, u );
+		copy->image->Bind();
+		vkTextureRef_t ref = VK_GetTexture( copy->image->texnum );
+		u.texInfo[0] = ref.slot;
+		u.texInfo[1] = ref.sampler;
+		u.texInfo[2] = VK_TT_2D;
+		u.texInfo[3] = VK_TG_SCREEN;
+		// clip space to the copied area of the (power of two) texture: s = ( x / w * 0.5 + 0.5 ) * used part
+		float sx = (float)copy->width / Max( copy->image->uploadWidth, 1 );
+		float sy = (float)copy->height / Max( copy->image->uploadHeight, 1 );
+		VK_SetVec4( u.texMatrixS, 0.5f * sx, 0, 0, 0.5f * sx );
+		VK_SetVec4( u.texMatrixT, 0, 0.5f * sy, 0, 0.5f * sy );
+		const float white[4] = { 1, 1, 1, 1 };
+		VK_SetVertexColor( SVC_IGNORE, white, u );
+		float polygonOffset = surf->material->TestMaterialFlag( MF_POLYGONOFFSET ) ? surf->material->GetPolygonOffset() : 0.0f;
+		VK_DrawSurface( surf, u, GLS_DEPTHMASK, polygonOffset, false );
+	}
+}
+// End of Code Modification - Vulkan Renderer Mirror Fix ////////////////////////////////////////////////////////////////
+
 // RB_T_FillDepthBuffer(): opaque surfaces black, perforated ones through their alpha tested stages
 static void VK_FillDepth( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
@@ -1451,6 +1554,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 				VK_DrawDiffusePreview( drawSurfs[i] );
 			}
 		}
+		// Code Modification - Vulkan Renderer Mirror Fix: mirror pictures back over the composite
+		VK_DrawSubviewCopies( drawSurfs, numDrawSurfs );
+		// End of Code Modification - Vulkan Renderer Mirror Fix
 		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 3
@@ -1482,6 +1588,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Post_Resolve( VK_FrameList(), vkb.lit );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 9
+	// Code Modification - Vulkan Renderer Mirror Fix: keep a mirror's picture for its parent view
+	if ( vkb.is3D ) {
+		VK_SaveSubview( view );
+	}
+	// End of Code Modification - Vulkan Renderer Mirror Fix
 }
 
 /*
