@@ -31,6 +31,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // record side by side on the job system. Submission stays on the main thread and in pass order, which
 // keeps results identical to serial recording.
 
+// NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+
 #include "sys/platform.h"
 #include "framework/JobSystem.h"
 #include "renderer/tr_local.h"

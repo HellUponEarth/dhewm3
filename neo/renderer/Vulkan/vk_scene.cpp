@@ -37,12 +37,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // read them finished. Geometry that changes every frame (CPU deforms, CPU skinning) is copied into the
 // dynamic pool each frame.
 
+// NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+#include <unordered_map>
+#include <vector>
+
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
-
-#include <unordered_map>
-#include <vector>
 
 #include "renderer/Vulkan/vk_local.h"
 
