@@ -1129,6 +1129,7 @@ static void VK_Cleanup( void ) {
 	}
 
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
+	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
 	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
 	VK_Lighting_Shutdown();
@@ -1260,6 +1261,8 @@ bool VK_Init( void *sdlWindow ) {
 	VK_RT_Init();
 	// Code Modification - Vulkan Renderer Stage 7: GI before lighting, which binds its targets
 	VK_GI_Init();
+	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
+	VK_Particles_Init();
 	VK_Lighting_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions

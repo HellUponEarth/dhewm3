@@ -64,6 +64,9 @@ project's "New renderer: staged plan".
 | `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.0002` / `0.3` / `4096` | Fog extinction per world unit, Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
 | `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
+| `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
+| `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
+| `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -269,7 +272,42 @@ froxel's injected light and the integrated fog.
 
 Not yet: the gather has no screen space step and the ray tracing world only holds what the view and its
 lights see (portal culled), so far rooms are missing from the GI; translucent surfaces and particles get
-no GI or fog; the sky is not fogged; GPU particles with ray query collisions follow as a separate change.
+no GI or fog; the sky is not fogged.
+
+## Stage 7b (particle collisions): what works
+
+* Doom 3 particles keep their analytic motion (`idParticleStage::ParticleOrigin`, built on the CPU as
+  before), and the stages that move (speed, gravity or a custom path) bounce off the world: sparks, embers,
+  debris and blood land on floors and ricochet off walls, including surfaces that are off screen or behind
+  the camera, since the rays run against the TLAS and not the depth buffer.
+* While the particle model builds a colliding stage, it records each particle's path at 9 ages from 0 to
+  its current age. One compute thread per particle walks the path with ray queries; after the first hit
+  the particle bounces and flies on ballistically under its stage's gravity (bounces again up to 3 times,
+  or rests when too slow) until its age, and its quad moves there. The forward passes draw these surfaces
+  from the pass's vertex buffer.
+* The result depends only on the particle's age, so there is no particle pool and no history: every view of
+  every frame agrees, and nothing needs resetting on level loads, saves or time jumps.
+* Rays only see solid surfaces (a new TLAS mask): opaque and alpha tested ones, the alpha test included,
+  without translucent surfaces (particles don't hit each other), the view weapon or depth hacked models.
+  One sided back faces are passed through, so particles emitted inside a model or behind a wall don't stick.
+* Colliding stages: translucent materials, not aimed (trails), no speed table, some motion. Others, and the
+  particles past `r_vkParticleMax`, draw unchanged.
+
+Cost (estimates): CPU 9 extra `ParticleOrigin()` calls per colliding particle (a few microseconds per 100
+particles); GPU one thread per particle with up to 8 short rays along the path and up to 16 after a hit;
+the surfaces' vertexes are uploaded to the pass's buffer instead of the frame's stream buffer (same size).
+`r_vkParticleCollisions 0` removes the pass and the CPU work.
+
+Headless test (lavapipe), a floor, a wall and a translucent quad, every particle against a CPU version of
+the same rules: a particle that bounces off the floor; one high up, one passing through the translucent
+quad and one rising through the floor's back face stay unchanged; one hitting the wall (a path sample
+exactly on it) bounces back and falls; a tilted entity with model space gravity; a scaled entity; one
+landing slowly that rests; a long fall with several bounces. Texture coordinates, normals, tangents and
+colors are unchanged.
+
+Not yet: particles from deform surfaces (`deform particle`) and the game's smoke trails
+(`idSmokeParticles`) don't collide; the stage's own path ends at the first hit (a helix or orbit turns
+ballistic); collisions don't change a particle's fade or size.
 
 ## Source layout
 
@@ -285,6 +323,7 @@ no GI or fog; the sky is not fogged; GPU particles with ray query collisions fol
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
+* `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

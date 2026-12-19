@@ -581,6 +581,10 @@ enum {
 
 const uint32_t VK_RT_MASK_SHADOW		= 1;
 const uint32_t VK_RT_MASK_VISIBLE		= 2;
+// Code Modification - Vulkan Renderer Stage 7b: solid surfaces (opaque and alpha tested, not the view
+// weapon or depth hacked models) for particle collisions; translucent surfaces, particles included, are
+// only VK_RT_MASK_VISIBLE.
+const uint32_t VK_RT_MASK_SOLID			= 4;
 
 void					VK_RT_Init( void );
 void					VK_RT_Shutdown( void );
@@ -700,6 +704,24 @@ int						VK_GI_GatherScale( void );
 bool					VK_GI_Fog( float params[4] );
 nvrhi::ITexture *		VK_GI_FogVolume( void );
 // End of Code Modification - Vulkan Renderer Stage 7 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Particle collisions (vk_particles.cpp)
+
+================================================================================================
+*/
+
+void					VK_Particles_Init( void );
+void					VK_Particles_Shutdown( void );
+// once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end
+// registered this frame (vk_particles.h)
+void					VK_Particles_AddPasses( int tlasPass );
+// the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
+bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
+// End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////
 
 /*
 ================================================================================================

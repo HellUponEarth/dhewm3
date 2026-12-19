@@ -1,0 +1,199 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7b: particle collisions with the ray tracing world. One
+// invocation per particle. Doom 3 particles are analytic (idParticleStage::ParticleOrigin): the CPU
+// samples each particle's path at evenly spaced ages from 0 to its current age, in model space, and
+// writes its quad at the end of the path. This pass walks the sampled path with ray queries against the
+// solid scene (opaque and alpha tested surfaces, on or off screen). Without a hit nothing changes. At the
+// first hit the particle leaves its path: it bounces (normal speed times the bounce factor, tangential
+// speed reduced by the friction) and flies on ballistically under the stage's gravity, bouncing again,
+// until its current age; a particle too slow to leave the surface rests on it. The quad's vertexes move by
+// the difference between that position and the path's end. Stateless: the result only depends on the
+// particle's age, so every view and every frame agree without a particle pool.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "rt_shadow.glsl"
+
+struct ParticleRecord {
+	uvec4	info;		// first vertex (in the vertex buffer), vertex count, first sample, surface
+	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments, unused
+};
+
+struct ParticleSurface {
+	vec4	model[3];	// rows of the model to world matrix
+	vec4	inverse[3];	// rows of the inverse of its 3x3 part (world offset -> model offset)
+	vec4	accel;		// gravity acceleration (world units / s^2, world space), unused
+};
+
+layout( set = 0, binding = 256 ) uniform ParticleConstants {
+	uvec4	counts;		// particles, most bounces, ballistic steps, unused
+	vec4	params;		// bounce, friction, rest speed (world units / s), unused
+} pc;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Records { ParticleRecord records[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer Samples { vec4 samples[]; };
+layout( std430, set = 0, binding = 2 ) readonly buffer Surfaces { ParticleSurface particleSurfaces[]; };
+layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
+
+const uint RT_MASK_SOLID = 4u;		// vk_raytrace.cpp: opaque and alpha tested, not the weapon
+const uint MAX_BACK_FACE_SKIPS = 2u;
+// rays reach this far past their segment, so a sample lying exactly on a surface is caught by the segment
+// that ends there (a ray starting on a surface may not see it)
+const float SEGMENT_OVERLAP = 0.01;
+
+// closest front facing hit on the solid scene between origin and origin + dir * tMax: distance and the
+// geometric normal facing the ray. Back faces of one sided surfaces are passed through, so particles
+// that start inside a model or behind a wall don't stick to it.
+bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 normal ) {
+	float start = 0.0;
+	for ( uint attempt = 0u; attempt <= MAX_BACK_FACE_SKIPS; attempt++ ) {
+		rayQueryEXT q;
+		rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_SOLID, origin, start, dir, tMax );
+		while ( rayQueryProceedEXT( q ) ) {
+			if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
+				rayQueryConfirmIntersectionEXT( q );
+			}
+		}
+		if ( rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ) {
+			return false;
+		}
+		float t = rayQueryGetIntersectionTEXT( q, true );
+		uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, true );
+		uint prim = uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, true ) );
+		Instance inst = instances[instanceIndex];
+		Geometry geo = geometries[inst.geometry];
+		bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+		uint first = geo.firstIndex + prim * 3u;
+		vec3 p[3];
+		for ( uint c = 0u; c < 3u; c++ ) {
+			uint v = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
+			uint f = v * DRAWVERT_FLOATS;
+			vec3 local = dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
+				: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
+			p[c] = TransformPoint( inst.model, local );
+		}
+		// Doom 3's front side is clockwise seen from the front: the front normal is ( p2 - p0 ) x ( p1 - p0 )
+		vec3 gn = cross( p[2] - p[0], p[1] - p[0] );
+		float len = length( gn );
+		gn = len > 1e-12 ? gn / len : -dir;
+		bool facing = dot( gn, dir ) < 0.0;
+		bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
+		bool backSided = ( inst.flags & INSTANCE_BACK_SIDED ) != 0u;
+		bool backFace = !twoSided && ( backSided ? facing : !facing );
+		if ( !backFace ) {
+			tHit = t;
+			normal = facing ? gn : -gn;
+			return true;
+		}
+		start = t + 0.05;
+		if ( start >= tMax ) {
+			return false;
+		}
+	}
+	return false;
+}
+
+vec3 Bounce( vec3 velocity, vec3 normal ) {
+	vec3 vn = dot( velocity, normal ) * normal;
+	vec3 vt = velocity - vn;
+	return -vn * pc.params.x + vt * ( 1.0 - pc.params.y );
+}
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= pc.counts.x ) {
+		return;
+	}
+	ParticleRecord r = records[index];
+	ParticleSurface s = particleSurfaces[r.info.w];
+	float age = r.params.x;
+	float lift = r.params.y;
+	uint segments = uint( r.params.z );
+	if ( age <= 0.0 || segments == 0u ) {
+		return;
+	}
+	float segmentTime = age / float( segments );
+
+	// walk the analytic path
+	vec3 a = TransformPoint( s.model, samples[r.info.z].xyz );
+	vec3 position = vec3( 0.0 ), velocity = vec3( 0.0 ), normal = vec3( 0.0, 0.0, 1.0 );
+	float time = 0.0;
+	bool collided = false;
+	for ( uint k = 0u; k < segments; k++ ) {
+		vec3 b = TransformPoint( s.model, samples[r.info.z + k + 1u].xyz );
+		vec3 d = b - a;
+		float len = length( d );
+		float tHit;
+		vec3 n;
+		if ( len > 1e-4 && TraceSolid( a, d / len, len + SEGMENT_OVERLAP, tHit, n ) ) {
+			float f = min( tHit / len, 1.0 );
+			position = a + d * f + n * lift;
+			velocity = d / segmentTime;
+			normal = n;
+			time = ( float( k ) + f ) * segmentTime;
+			collided = true;
+			break;
+		}
+		a = b;
+	}
+	if ( !collided ) {
+		return;
+	}
+
+	// bounce off and fly on until the particle's age
+	vec3 accel = s.accel.xyz;
+	velocity = Bounce( velocity, normal );
+	uint bounces = 1u;
+	uint steps = max( pc.counts.z, 1u );
+	float remaining = age - time;
+	float dt = remaining / float( steps );
+	float restSpeed = pc.params.z + length( accel ) * dt;
+	bool resting = length( velocity ) <= restSpeed && dot( accel, normal ) <= 0.0;
+	for ( uint i = 0u; i < steps * 2u && !resting && remaining > 1e-5; i++ ) {
+		float h = min( dt, remaining );
+		vec3 next = position + velocity * h + 0.5 * accel * h * h;
+		vec3 d = next - position;
+		float len = length( d );
+		float tHit;
+		vec3 n;
+		if ( len > 1e-4 && TraceSolid( position, d / len, len + SEGMENT_OVERLAP, tHit, n ) ) {
+			// the time of the hit along the chord, close enough for one step
+			float f = min( tHit / len, 1.0 );
+			float th = h * f;
+			velocity += accel * th;
+			position = position + d * f + n * lift;
+			remaining -= th;
+			if ( bounces >= pc.counts.y ) {
+				break;
+			}
+			bounces++;
+			velocity = Bounce( velocity, n );
+			resting = length( velocity ) <= restSpeed && dot( accel, n ) <= 0.0;
+			continue;
+		}
+		position = next;
+		velocity += accel * h;
+		remaining -= h;
+	}
+
+	// move the quad: the CPU placed it at the path's end (the last sample)
+	vec3 end = TransformPoint( s.model, samples[r.info.z + segments].xyz );
+	vec3 w = position - end;
+	vec3 offset = vec3( dot( s.inverse[0].xyz, w ), dot( s.inverse[1].xyz, w ), dot( s.inverse[2].xyz, w ) );
+	for ( uint v = 0u; v < r.info.y; v++ ) {
+		uint f = ( r.info.x + v ) * DRAWVERT_FLOATS;
+		vertexes[f] += offset.x;
+		vertexes[f + 1u] += offset.y;
+		vertexes[f + 2u] += offset.z;
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 7b
