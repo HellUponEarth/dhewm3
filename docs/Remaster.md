@@ -100,6 +100,12 @@ away since that time in seconds (for effects like rising embers).
 | `g_aimAssist` | 0 | 0.5 | gamepad stick only, singleplayer: slows the stick over an enemy and pulls gently towards it |
 | `joy_rumble` | 0 | 1 | gamepad rumble on damage taken and weapons fired (`in_rumble <low> <high> <ms>`) |
 
+Doom 3 has no transcripts, so `tools/remaster/make_subtitles.py` makes them on the player's PC:
+it finds the sound shaders of the PDA audio logs and videos (`newpdas/*.pda`), transcribes their
+sound files with faster-whisper (`--model small.en` by default, on the CPU; the model downloads on
+the first run) and writes `<mod>/subtitles/d3remaster.subs`. `run_d3remaster.bat` runs it after
+the texture tool (`--no-subtitles` skips it). Like the other generated files it is not for sharing.
+
 Autosaves at level start (`com_disableAutoSaves`) and quick save / load (F5 / F9) are stock. All of
 these are in the dhewm3 settings menu (Game and Control options). The tool now writes the remaster
 values as defaults into the mod's `default.cfg` (the game's own default.cfg plus the remaster lines),

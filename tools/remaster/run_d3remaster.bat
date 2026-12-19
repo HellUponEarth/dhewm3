@@ -5,15 +5,26 @@ rem Finds Python as the "py" launcher, as "python" on the PATH, or runs it throu
 rem downloads its own Python); without any of them it says how to install Python.
 rem Also installs onnx + onnxruntime-directml for the built-in AI upscaler (esrgan.py, runs on any
 rem DirectX 12 GPU); if they can't be installed the tool upscales without AI.
+rem Then makes the PDA subtitles (make_subtitles.py, faster-whisper speech recognition on the CPU;
+rem the Whisper model is downloaded on the first run). Add --no-subtitles to skip that step.
 setlocal
 cd /d "%~dp0"
-set ARGS=d3remaster.py --game "..\base" --mod-source "mods\d3remaster" %*
+set SUBS=1
+for %%a in (%*) do if /i "%%~a"=="--no-subtitles" set SUBS=0
+set TOOLARGS=%*
+if "%SUBS%"=="0" set TOOLARGS=%TOOLARGS:--no-subtitles=%
+set ARGS=d3remaster.py --game "..\base" --mod-source "mods\d3remaster" %TOOLARGS%
+set SUBARGS=make_subtitles.py --game "..\base"
 
 where py >nul 2>nul
 if not errorlevel 1 (
 	py -3 -m pip install --quiet numpy pillow
 	py -3 -m pip install --quiet onnx onnxruntime-directml
 	py -3 %ARGS%
+	if "%SUBS%"=="1" (
+		py -3 -m pip install --quiet faster-whisper
+		py -3 %SUBARGS%
+	)
 	goto done
 )
 rem the Microsoft Store stub "python.exe" only opens the Store: check that it really runs
@@ -22,11 +33,16 @@ if not errorlevel 1 (
 	python -m pip install --quiet numpy pillow
 	python -m pip install --quiet onnx onnxruntime-directml
 	python %ARGS%
+	if "%SUBS%"=="1" (
+		python -m pip install --quiet faster-whisper
+		python %SUBARGS%
+	)
 	goto done
 )
 where uv >nul 2>nul
 if not errorlevel 1 (
 	uv run --python 3.12 --with numpy --with pillow --with onnx --with onnxruntime-directml python %ARGS%
+	if "%SUBS%"=="1" uv run --python 3.12 --with faster-whisper python %SUBARGS%
 	goto done
 )
 echo Python 3 was not found. Install it with:
