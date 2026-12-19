@@ -288,6 +288,16 @@ idCVar r_dynamicResolutionForce( "r_dynamicResolutionForce", "0", CVAR_RENDERER 
 idCVar r_dynamicResolutionDebug( "r_dynamicResolutionDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "1 = print whenever the resolution scale changes, 2 = print the GPU time of every frame", 0, 2 );
 // End of Code Modification - Dynamic Resolution
 
+// Code Modification - Subsurface Scattering: screen space skin scattering, off by default (original look).
+idCVar r_sss( "r_sss", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Screen space subsurface scattering for skin: light bleeds softly through skin materials (\"subsurface\" keyword or r_sssAutoMaterials), with the red reaching furthest. Needs r_postProcess 1. GPU cost: a mask pass of the skin surfaces + two blur passes that only do work on skin pixels" );
+idCVar r_sssStrength( "r_sssStrength", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Overall amount of subsurface scattering (0 = none, 1 = the full skin profile)", 0.0f, 2.0f );
+idCVar r_sssWidth( "r_sssWidth", "0.35", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Largest distance light travels under the skin, in world units (1 unit = about 1 inch); materials scale it with subsurfaceParms", 0.0f, 4.0f );
+idCVar r_sssQuality( "r_sssQuality", "2", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Samples of the scattering kernel per pass: 1 = 7, 2 = 11, 3 = 17, 4 = 25 (cost scales linearly)", 1, 4 );
+idCVar r_sssDepthTolerance( "r_sssDepthTolerance", "2.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Depth difference, in multiples of the scatter width, at which a neighboring pixel stops contributing (keeps the light from bleeding over silhouettes)", 0.1f, 16.0f );
+idCVar r_sssSkinTone( "r_sssSkinTone", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "For automatically detected materials (r_sssAutoMaterials), only texels whose diffuse color is a skin tone scatter, so clothes, hair and armor in the same texture stay sharp" );
+idCVar r_sssDebug( "r_sssDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "1 = show the subsurface scattering mask (red = strength, green = width)", 0, 1 );
+// End of Code Modification - Subsurface Scattering
+
 idCVar r_alphaToCoverage( "r_alphaToCoverage", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Use alpha-to-coverage for alpha tested (perforated) surfaces when multisampling is active, which antialiases grates, fences and foliage" );
 
 /*
@@ -932,6 +942,88 @@ static const char *ppFragFinal =
 	"	gl_FragColor = vec4( clamp( c, 0.0, 1.0 ), 1.0 );\n"
 	"}\n";
 
+// Code Modification - Subsurface Scattering: skin mask geometry pass. Same vertex shader as the
+// specular mask (fixed function matrices, ftransform). R = strength, G = width / 4.
+// Skin tone test for automatically detected materials: the chroma of the diffuse texel in YCbCr
+// (the classic skin color detector range Cb 77..127, Cr 133..173 of 255) with soft edges, so
+// clothes, hair and armor that share the texture with the face don't scatter.
+static const char *ppSSSMaskFragmentShader =
+	"#version 110\n"
+	"uniform sampler2D u_spec;\n"		// subsurfaceMap (white without one), diffuse texture space
+	"uniform sampler2D u_alpha;\n"
+	"uniform sampler2D u_diffuse;\n"
+	"uniform vec3 u_color;\n"			// diffuse stage color
+	"uniform vec3 u_sss;\n"			// strength, width / 4, 1 = apply the skin tone test
+	"uniform float u_useAlphaTest;\n"
+	"uniform float u_alphaScale;\n"
+	"uniform float u_alphaRef;\n"
+	"varying vec2 v_specUV;\n"
+	"varying vec2 v_alphaUV;\n"
+	"void main() {\n"
+	"	if ( u_useAlphaTest > 0.5 && texture2D( u_alpha, v_alphaUV ).a * u_alphaScale <= u_alphaRef ) { discard; }\n"
+	"	float s = u_sss.x * texture2D( u_spec, v_specUV ).r;\n"
+	"	if ( u_sss.z > 0.5 ) {\n"
+	"		vec3 c = texture2D( u_diffuse, v_specUV ).rgb * u_color;\n"
+	"		float y = dot( c, vec3( 0.299, 0.587, 0.114 ) );\n"
+	"		float cb = 0.5 + ( c.b - y ) * 0.564;\n"
+	"		float cr = 0.5 + ( c.r - y ) * 0.713;\n"
+	"		float tone = smoothstep( 0.27, 0.31, cb ) * ( 1.0 - smoothstep( 0.49, 0.53, cb ) )\n"
+	"			* smoothstep( 0.50, 0.53, cr ) * ( 1.0 - smoothstep( 0.67, 0.71, cr ) )\n"
+	"			* smoothstep( 0.03, 0.08, y );\n"
+	"		s *= tone;\n"
+	"	}\n"
+	"	gl_FragColor = vec4( s, u_sss.y, 0.0, 1.0 );\n"
+	"}\n";
+
+// Separable screen space subsurface scattering (after Jimenez et al., "Separable Subsurface
+// Scattering", 2015): one horizontal and one vertical pass of a 1D kernel derived from the sum of
+// gaussians skin diffusion profile (d'Eon and Luebke, GPU Gems 3 chapter 14), built on the CPU in
+// PP_SSS_BuildKernel(). The kernel is in world units and scaled to pixels by the depth of the
+// center pixel, so the scattering looks the same at any distance. Samples that are not skin, or are
+// on another surface (depth jump), are replaced by the center color, which keeps light from
+// bleeding over silhouettes and onto the background. Non-skin pixels return right away.
+static const char *ppFragSSS =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform sampler2D u_mask;\n"
+	"uniform vec4 u_kernel[25];\n"		// rgb = weight, a = offset in -1..1 of the width; [0] = center
+	"uniform int u_samples;\n"
+	"uniform vec2 u_dir;\n"				// (1, 0) or (0, 1)
+	"uniform float u_strength;\n"
+	"uniform float u_width;\n"			// r_sssWidth in world units
+	"uniform float u_depthTolerance;\n"
+	"uniform float u_maxUV;\n"			// limit of the kernel radius in texture coordinates
+	"uniform float u_debug;\n"
+	"float SSS_Dist( float d ) {\n"
+	// the view model is drawn with glDepthRange( 0, 0.5 )
+	"	return PP_LinearDepth( PP_IsViewModel( d ) ? d * 2.0 : d );\n"
+	"}\n"
+	"void main() {\n"
+	"	vec4 c = texture2D( u_src, v_uv );\n"
+	"	vec4 m = texture2D( u_mask, v_uv );\n"
+	"	if ( u_debug > 0.5 ) { gl_FragColor = vec4( m.r, m.g, 0.0, 1.0 ); return; }\n"
+	"	float s = clamp( m.r * u_strength, 0.0, 2.0 );\n"
+	"	if ( s <= 0.001 ) { gl_FragColor = c; return; }\n"
+	"	float dist = SSS_Dist( texture2D( u_depth, v_uv ).r );\n"
+	"	float width = u_width * m.g * 4.0;\n"
+	"	float proj = u_dir.x > 0.5 ? u_proj.x : u_proj.y;\n"
+	"	vec2 stepUV = u_dir * min( 0.5 * proj * width / max( dist, 0.01 ), u_maxUV );\n"
+	"	float tolerance = max( width * u_depthTolerance, 0.01 );\n"
+	"	vec3 sum = c.rgb * u_kernel[0].rgb;\n"
+	"	for ( int i = 1; i < 25; i++ ) {\n"
+	"		if ( i >= u_samples ) { break; }\n"
+	"		vec2 uv = v_uv + stepUV * u_kernel[i].a;\n"
+	"		vec3 sc = texture2D( u_src, uv ).rgb;\n"
+	"		float sd = SSS_Dist( texture2D( u_depth, uv ).r );\n"
+	"		float sm = texture2D( u_mask, uv ).r;\n"
+	"		float w = clamp( 1.0 - abs( sd - dist ) / tolerance, 0.0, 1.0 ) * step( 0.001, sm );\n"
+	"		sum += mix( c.rgb, sc, w ) * u_kernel[i].rgb;\n"
+	"	}\n"
+	// strength > 1 overshoots the blur slightly, clamp so it can't go negative
+	"	gl_FragColor = vec4( max( mix( c.rgb, sum, s ), vec3( 0.0 ) ), c.a );\n"
+	"}\n";
+// End of Code Modification - Subsurface Scattering
+
 // Code Modification - SSR Specular Reflectivity: geometry pass that writes the specular map intensity
 // of every opaque / perforated surface into a mask that the SSR pass uses as reflectivity.
 // Standalone shaders (no fullscreen quad helpers), drawn with the fixed function matrices so
@@ -1023,6 +1115,10 @@ enum {
 	PPP_DISTORTION,
 	PPP_DISTORTIONAPPLY,
 	// End of Code Modification - idTech6 Effects
+	// Code Modification - Subsurface Scattering
+	PPP_SSSMASK,
+	PPP_SSS,
+	// End of Code Modification - Subsurface Scattering
 	PPP_NUM
 };
 
@@ -1112,6 +1208,14 @@ static struct ppState_t {
 	ppTarget_t	upSpecMask;
 	ppTarget_t	upDistortion;
 	// End of Code Modification - Dynamic Resolution
+
+	// Code Modification - Subsurface Scattering: skin mask (only allocated while r_sss is on)
+	ppTarget_t	sssMask;
+	ppTarget_t	upSssMask;			// full size copy for dynamic resolution
+	int			sssMaskFrame;		// backEnd.frameCount of the last mask pass
+	int			sssKernelSamples;	// kernel in sssKernel was built for this sample count
+	float		sssKernel[25][4];
+	// End of Code Modification - Subsurface Scattering
 } pp;
 
 /*
@@ -1322,6 +1426,12 @@ static void PP_FreeTargets( void ) {
 	PP_DestroyTarget( pp.upDistortion );
 	// End of Code Modification - Dynamic Resolution
 
+	// Code Modification - Subsurface Scattering
+	PP_DestroyTarget( pp.sssMask );
+	PP_DestroyTarget( pp.upSssMask );
+	pp.sssMaskFrame = -1;
+	// End of Code Modification - Subsurface Scattering
+
 	pp.allocated = false;
 	pp.adaptValid = false;
 	pp.havePrevView = false;
@@ -1345,7 +1455,8 @@ enum {
 	PP_EXTRA_TAA		= 2,
 	PP_EXTRA_BLUR		= 4,
 	PP_EXTRA_DISTORTION	= 8,
-	PP_EXTRA_DYNRES		= 16	// Code Modification - Dynamic Resolution
+	PP_EXTRA_DYNRES		= 16,	// Code Modification - Dynamic Resolution
+	PP_EXTRA_SSS		= 32	// Code Modification - Subsurface Scattering
 };
 
 static int PP_WantedExtras( void ) {
@@ -1367,6 +1478,11 @@ static int PP_WantedExtras( void ) {
 		extras |= PP_EXTRA_DYNRES;
 	}
 	// End of Code Modification - Dynamic Resolution
+	// Code Modification - Subsurface Scattering
+	if ( r_sss.GetBool() ) {
+		extras |= PP_EXTRA_SSS;
+	}
+	// End of Code Modification - Subsurface Scattering
 	return extras;
 }
 // End of Code Modification - idTech6 Effects
@@ -1497,6 +1613,20 @@ static bool PP_EnsureTargets( void ) {
 		}
 	}
 	// End of Code Modification - Dynamic Resolution
+
+	// Code Modification - Subsurface Scattering: depth tested against the resolved scene depth like the
+	// specular mask, so only the visible skin writes. 8 bit is enough for strength and width.
+	pp.sssMaskFrame = -1;
+	if ( extras & PP_EXTRA_SSS ) {
+		ok &= PP_CreateTarget( pp.sssMask, w, h, false, false, "skin mask" );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+		ok &= PP_CheckFBO( "skin mask" );
+		if ( extras & PP_EXTRA_DYNRES ) {
+			ok &= PP_CreateTarget( pp.upSssMask, w, h, false, false, "dynamic resolution skin mask" );
+		}
+	}
+	// End of Code Modification - Subsurface Scattering
 	if ( hdr ) {
 		ok &= PP_CreateTarget( pp.lum, PP_LUM_SIZE, PP_LUM_SIZE, true, true, "luminance" );
 		ok &= PP_CreateTarget( pp.adapt[0], 1, 1, true, false, "adaptation" );
@@ -1680,6 +1810,7 @@ static bool PP_EnsurePrograms( void ) {
 		{ PPP_TAA, ppFragTAA, "temporal anti-aliasing" },
 		{ PPP_DISTORTIONAPPLY, ppFragDistortionApply, "distortion apply" },
 		// End of Code Modification - idTech6 Effects
+		{ PPP_SSS, ppFragSSS, "subsurface scattering" },	// Code Modification - Subsurface Scattering
 	};
 
 	bool ok = true;
@@ -1700,6 +1831,12 @@ static bool PP_EnsurePrograms( void ) {
 		ok = false;
 	}
 	// End of Code Modification - Distortion Maps
+	// Code Modification - Subsurface Scattering
+	pp.programs[PPP_SSSMASK] = PP_LinkProgramWithVertexShader( ppSpecMaskVertexShader, ppSSSMaskFragmentShader, "skin mask" );
+	if ( !pp.programs[PPP_SSSMASK] ) {
+		ok = false;
+	}
+	// End of Code Modification - Subsurface Scattering
 	// End of Code Modification - SSR Specular Reflectivity
 
 	if ( !ok ) {
@@ -2479,7 +2616,7 @@ specular mask and distortion map drawn with it) to the full size inputs of the p
 Returns false when the view isn't scaled and the original targets are used.
 ==================
 */
-static bool RB_PP_UpscaleView( const viewDef_t *v, GLuint &sceneColor, GLuint &sceneDepth, GLuint &specMaskTex, GLuint &distortionTex ) {
+static bool RB_PP_UpscaleView( const viewDef_t *v, GLuint &sceneColor, GLuint &sceneDepth, GLuint &specMaskTex, GLuint &distortionTex, GLuint &sssMaskTex ) {
 	if ( !v->dynamicResolution || !pp.upFBO ) {
 		return false;
 	}
@@ -2510,6 +2647,14 @@ static bool RB_PP_UpscaleView( const viewDef_t *v, GLuint &sceneColor, GLuint &s
 		ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_LINEAR );
 		distortionTex = pp.upDistortion.tex;
 	}
+	// Code Modification - Subsurface Scattering: nearest, so the stretched mask keeps hard skin edges
+	if ( pp.sssMaskFrame == backEnd.frameCount && pp.sssMask.fbo && pp.upSssMask.fbo ) {
+		ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.sssMask.fbo );
+		ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.upSssMask.fbo );
+		ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_NEAREST );
+		sssMaskTex = pp.upSssMask.tex;
+	}
+	// End of Code Modification - Subsurface Scattering
 	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
 	return true;
 }
@@ -2565,6 +2710,12 @@ void R_PostProcess_Init( void ) {
 	memset( &pp.upSpecMask, 0, sizeof( pp.upSpecMask ) );
 	memset( &pp.upDistortion, 0, sizeof( pp.upDistortion ) );
 	// End of Code Modification - Dynamic Resolution
+	// Code Modification - Subsurface Scattering
+	memset( &pp.sssMask, 0, sizeof( pp.sssMask ) );
+	memset( &pp.upSssMask, 0, sizeof( pp.upSssMask ) );
+	pp.sssMaskFrame = -1;
+	pp.sssKernelSamples = 0;
+	// End of Code Modification - Subsurface Scattering
 
 	PP_LoadEntryPoints();
 	PP_DynRes_Init();	// Code Modification - Dynamic Resolution
@@ -3059,6 +3210,231 @@ void RB_PostProcess_DrawSpecularMask( drawSurf_t **drawSurfs, int numDrawSurfs )
 }
 // End of Code Modification - SSR Specular Reflectivity
 
+// Code Modification - Subsurface Scattering
+
+/*
+==================
+PP_SSS_SampleCount
+==================
+*/
+static int PP_SSS_SampleCount( void ) {
+	static const int counts[4] = { 7, 11, 17, 25 };
+	return counts[ idMath::ClampInt( 1, 4, r_sssQuality.GetInteger() ) - 1 ];
+}
+
+/*
+==================
+PP_SSS_BuildKernel
+
+1D kernel of the skin diffusion profile as a sum of six gaussians (variances in mm^2 and RGB
+weights from d'Eon and Luebke, GPU Gems 3 chapter 14). The offsets cover three standard
+deviations of the widest gaussian and are spaced quadratically, so most samples sit near the
+center where the profile changes fastest. Each sample's weight is the profile times the
+interval it stands for, normalized per channel so the kernel keeps the energy (no darkening).
+Stored center first, offsets in -1..1 of r_sssWidth.
+==================
+*/
+static void PP_SSS_BuildKernel( int samples ) {
+	static const float variance[6] = { 0.0064f, 0.0484f, 0.187f, 0.567f, 1.99f, 7.41f };
+	static const float weight[6][3] = {
+		{ 0.233f, 0.455f, 0.649f },
+		{ 0.100f, 0.336f, 0.344f },
+		{ 0.118f, 0.198f, 0.0f },
+		{ 0.113f, 0.007f, 0.007f },
+		{ 0.358f, 0.004f, 0.0f },
+		{ 0.078f, 0.0f, 0.0f }
+	};
+	const float range = 3.0f * idMath::Sqrt( variance[5] );	// mm
+
+	samples = idMath::ClampInt( 3, 25, samples | 1 );
+	float offset[25];
+	for ( int i = 0; i < samples; i++ ) {
+		const float t = -1.0f + 2.0f * i / ( samples - 1 );
+		offset[i] = t * idMath::Fabs( t );
+	}
+
+	float kernel[25][4];
+	float sum[3] = { 0.0f, 0.0f, 0.0f };
+	for ( int i = 0; i < samples; i++ ) {
+		// width of the interval this sample represents
+		const float lo = ( i > 0 ) ? 0.5f * ( offset[i - 1] + offset[i] ) : offset[i];
+		const float hi = ( i < samples - 1 ) ? 0.5f * ( offset[i] + offset[i + 1] ) : offset[i];
+		const float area = ( hi - lo ) * range;
+		const float x = offset[i] * range;
+		for ( int c = 0; c < 3; c++ ) {
+			float p = 0.0f;
+			for ( int g = 0; g < 6; g++ ) {
+				p += weight[g][c] * idMath::Exp( -x * x / ( 2.0f * variance[g] ) ) / idMath::Sqrt( idMath::TWO_PI * variance[g] );
+			}
+			kernel[i][c] = p * area;
+			sum[c] += kernel[i][c];
+		}
+		kernel[i][3] = offset[i];
+	}
+	// the end samples stand for half an interval; never let a channel divide by zero
+	for ( int i = 0; i < samples; i++ ) {
+		for ( int c = 0; c < 3; c++ ) {
+			kernel[i][c] /= Max( sum[c], 1e-6f );
+		}
+	}
+
+	// center sample first, then the rest in order
+	const int center = samples / 2;
+	memcpy( pp.sssKernel[0], kernel[center], sizeof( kernel[center] ) );
+	int n = 1;
+	for ( int i = 0; i < samples; i++ ) {
+		if ( i != center ) {
+			memcpy( pp.sssKernel[n++], kernel[i], sizeof( kernel[i] ) );
+		}
+	}
+	pp.sssKernelSamples = samples;
+}
+
+/*
+==================
+RB_PP_T_DrawSubsurfaceMask
+
+Writes strength and width of the skin surfaces. The texture coordinates are the diffuse stage's,
+which the subsurfaceMap and the skin tone test use.
+==================
+*/
+static void RB_PP_T_DrawSubsurfaceMask( const drawSurf_t *surf ) {
+	const idMaterial *shader = surf->material;
+	const srfTriangles_t *tri = surf->geo;
+
+	if ( !shader->IsDrawn() || !tri->numIndexes || !tri->ambientCache ) {
+		return;
+	}
+	if ( shader->Coverage() == MC_TRANSLUCENT ) {
+		return;	// not in the depth buffer, the blur would pick up what is behind it
+	}
+	const float strength = shader->GetSubsurfaceStrength();
+	if ( strength <= 0.0f || shader->GetSubsurfaceWidth() <= 0.0f ) {
+		return;
+	}
+
+	const float *regs = surf->shaderRegisters;
+	const GLuint prog = pp.programs[PPP_SSSMASK];
+
+	const shaderStage_t *diffuseStage = NULL;
+	const shaderStage_t *alphaStage = NULL;
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = shader->GetStage( i );
+		if ( regs[stage->conditionRegister] == 0 ) {
+			continue;
+		}
+		if ( !diffuseStage && stage->lighting == SL_DIFFUSE && stage->texture.image ) {
+			diffuseStage = stage;
+		}
+		if ( !alphaStage && shader->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
+			alphaStage = stage;
+		}
+	}
+	if ( !diffuseStage ) {
+		return;	// nothing lit to scatter
+	}
+
+	idDrawVert *ac = (idDrawVert *)vertexCache.Position( tri->ambientCache );
+	qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
+	qglTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), reinterpret_cast<void *>( &ac->st ) );
+
+	if ( alphaStage ) {
+		float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+		if ( alphaStage->texture.hasMatrix ) {
+			RB_GetShaderTextureMatrix( regs, &alphaStage->texture, m );
+		}
+		GL_SelectTexture( 1 );
+		alphaStage->texture.image->Bind();
+		PP_Uniform4f( prog, "u_alphaS", m[0], m[4], 0.0f, m[12] );
+		PP_Uniform4f( prog, "u_alphaT", m[1], m[5], 0.0f, m[13] );
+		PP_Uniform1f( prog, "u_useAlphaTest", 1.0f );
+		PP_Uniform1f( prog, "u_alphaScale", regs[alphaStage->color.registers[3]] );
+		PP_Uniform1f( prog, "u_alphaRef", regs[alphaStage->alphaTestRegister] );
+	} else {
+		PP_Uniform1f( prog, "u_useAlphaTest", 0.0f );
+	}
+
+	float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+	if ( diffuseStage->texture.hasMatrix ) {
+		RB_GetShaderTextureMatrix( regs, &diffuseStage->texture, m );
+	}
+	GL_SelectTexture( 2 );
+	diffuseStage->texture.image->Bind();
+	GL_SelectTexture( 0 );
+	shader->GetSubsurfaceImage()->Bind();
+	PP_Uniform4f( prog, "u_specS", m[0], m[4], 0.0f, m[12] );
+	PP_Uniform4f( prog, "u_specT", m[1], m[5], 0.0f, m[13] );
+	PP_Uniform3f( prog, "u_color", regs[diffuseStage->color.registers[0]], regs[diffuseStage->color.registers[1]], regs[diffuseStage->color.registers[2]] );
+	const bool toneTest = r_sssSkinTone.GetBool() && shader->IsSubsurfaceAuto();
+	PP_Uniform3f( prog, "u_sss", idMath::ClampFloat( 0.0f, 1.0f, strength ), idMath::ClampFloat( 0.0f, 4.0f, shader->GetSubsurfaceWidth() ) * 0.25f, toneTest ? 1.0f : 0.0f );
+
+	RB_DrawElementsWithCounters( tri );
+}
+
+/*
+==================
+RB_PostProcess_DrawSubsurfaceMask
+
+Called after the depth fill pass, like the specular mask. Main view only, and only with r_sss.
+Independent of the light passes, so it covers surfaces shaded by the clustered forward path, the
+multipass interactions and PBR materials alike.
+==================
+*/
+void RB_PostProcess_DrawSubsurfaceMask( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	if ( !pp.fboBound || backEnd.viewDef->isSubview || !r_sss.GetBool() || !pp.sssMask.fbo || !pp.programs[PPP_SSSMASK] ) {
+		return;
+	}
+
+	RB_PP_Resolve( true );
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sssMask.fbo );
+	qglDisable( GL_SCISSOR_TEST );
+	qglClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	qglClear( GL_COLOR_BUFFER_BIT );
+	qglEnable( GL_SCISSOR_TEST );
+
+	qglDisable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
+	GL_State( GLS_DEPTHFUNC_LESS | GLS_DEPTHMASK );
+	qglDisable( GL_BLEND );
+	qglDisable( GL_STENCIL_TEST );
+	qglDisable( GL_ALPHA_TEST );
+	qglEnable( GL_POLYGON_OFFSET_FILL );
+	qglPolygonOffset( -1.0f, -2.0f );
+
+	const GLuint prog = pp.programs[PPP_SSSMASK];
+	ppgl.UseProgram( prog );
+	PP_Uniform1i( prog, "u_spec", 0 );
+	PP_Uniform1i( prog, "u_alpha", 1 );
+	PP_Uniform1i( prog, "u_diffuse", 2 );
+	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
+
+	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_PP_T_DrawSubsurfaceMask );
+
+	ppgl.UseProgram( 0 );
+	qglDisable( GL_POLYGON_OFFSET_FILL );
+	qglPolygonOffset( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() );
+	qglEnable( GL_BLEND );
+	GL_SelectTexture( 2 );
+	globalImages->BindNull();
+	GL_SelectTexture( 1 );
+	globalImages->BindNull();
+	GL_SelectTexture( 0 );
+	backEnd.glState.forceGlState = true;
+
+	pp.sssMaskFrame = backEnd.frameCount;
+
+	// back to the scene for the light passes
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+	if ( r_useScissor.GetBool() ) {
+		backEnd.currentScissor = backEnd.viewDef->scissor;
+		qglScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
+			backEnd.viewDef->viewport.y1 + backEnd.currentScissor.y1,
+			backEnd.currentScissor.x2 + 1 - backEnd.currentScissor.x1,
+			backEnd.currentScissor.y2 + 1 - backEnd.currentScissor.y1 );
+	}
+}
+// End of Code Modification - Subsurface Scattering
+
 /*
 ==================
 RB_PostProcess_EndView
@@ -3085,7 +3461,8 @@ void RB_PostProcess_EndView( void ) {
 	GLuint sceneDepth = pp.sceneDepth;
 	GLuint specMaskTex = pp.specMask.tex;
 	GLuint distortionTex = pp.distortion.tex;
-	RB_PP_UpscaleView( v, sceneColor, sceneDepth, specMaskTex, distortionTex );
+	GLuint sssMaskTex = pp.sssMask.tex;	// Code Modification - Subsurface Scattering
+	RB_PP_UpscaleView( v, sceneColor, sceneDepth, specMaskTex, distortionTex, sssMaskTex );
 	// End of Code Modification - Dynamic Resolution
 
 	// fixed and ARB state that would interfere with fullscreen passes
@@ -3164,6 +3541,38 @@ void RB_PostProcess_EndView( void ) {
 		current = dst.tex;
 		pingIndex ^= 1;
 	}
+
+	// Code Modification - Subsurface Scattering: on the lit HDR scene, before everything that reads
+	// or blurs it (reflections, TAA history, bloom), so those see the scattered skin
+	if ( r_sss.GetBool() && pp.sssMaskFrame == backEnd.frameCount ) {
+		const int samples = PP_SSS_SampleCount();
+		if ( samples != pp.sssKernelSamples ) {
+			PP_SSS_BuildKernel( samples );
+		}
+		for ( int pass = 0; pass < 2; pass++ ) {
+			ppTarget_t &dst = pp.ping[pingIndex];
+			PP_BindTarget( &dst );
+			prog = PP_UseProgram( PPP_SSS, w, h );
+			PP_Sampler( prog, "u_src", 0, current );
+			PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
+			PP_Sampler( prog, "u_mask", 2, sssMaskTex );
+			for ( int i = 0; i < samples; i++ ) {
+				PP_Uniform4f( prog, va( "u_kernel[%d]", i ), pp.sssKernel[i][0], pp.sssKernel[i][1], pp.sssKernel[i][2], pp.sssKernel[i][3] );
+			}
+			PP_Uniform1i( prog, "u_samples", samples );
+			PP_Uniform2f( prog, "u_dir", pass == 0 ? 1.0f : 0.0f, pass == 0 ? 0.0f : 1.0f );
+			PP_Uniform1f( prog, "u_strength", idMath::ClampFloat( 0.0f, 2.0f, r_sssStrength.GetFloat() ) );
+			PP_Uniform1f( prog, "u_width", idMath::ClampFloat( 0.0f, 4.0f, r_sssWidth.GetFloat() ) );
+			PP_Uniform1f( prog, "u_depthTolerance", idMath::ClampFloat( 0.1f, 16.0f, r_sssDepthTolerance.GetFloat() ) );
+			// a face filling the screen would otherwise blur over a quarter of it: at most 48 pixels
+			PP_Uniform1f( prog, "u_maxUV", 48.0f / ( pass == 0 ? w : h ) );
+			PP_Uniform1f( prog, "u_debug", ( r_sssDebug.GetBool() && pass == 1 ) ? 1.0f : 0.0f );
+			PP_DrawQuad();
+			current = dst.tex;
+			pingIndex ^= 1;
+		}
+	}
+	// End of Code Modification - Subsurface Scattering
 
 	//------------------------------------------------
 	// downscale and blur: 1/2, 1/4 and 1/8 resolution blurred copies of the scene

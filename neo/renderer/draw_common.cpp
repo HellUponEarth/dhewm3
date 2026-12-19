@@ -2067,6 +2067,10 @@ void	RB_STD_DrawView( void ) {
 	RB_PostProcess_DrawSpecularMask( drawSurfs, numDrawSurfs );
 	// End of Code Modification - SSR Specular Reflectivity
 
+	// Code Modification - Subsurface Scattering: skin mask for the screen space scattering (r_sss 1 only).
+	RB_PostProcess_DrawSubsurfaceMask( drawSurfs, numDrawSurfs );
+	// End of Code Modification - Subsurface Scattering
+
 	// Code Modification - Virtual Texturing: stream in the pages the last frame asked for and render
 	// this view's page requests (main view only, does nothing with r_virtualTexture 0).
 	RB_VirtualTexture_Feedback( drawSurfs, numDrawSurfs );

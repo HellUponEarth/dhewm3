@@ -60,6 +60,85 @@ idImage *idMaterial::GetPBRImage( void ) const {
 }
 // End of Code Modification - PBR Materials
 
+// Code Modification - Subsurface Scattering
+idCVar r_sssAutoMaterials( "r_sssAutoMaterials", "models/characters/;skin;flesh;/heads/", CVAR_RENDERER | CVAR_ARCHIVE, "';' separated parts of material names that get skin subsurface scattering without a \"subsurface\" keyword (case insensitive, empty = only marked materials). Only texels with a skin colored diffuse map scatter on these, so clothes and armor in the same texture stay sharp" );
+
+// bumped whenever r_sssAutoMaterials changes, so every material redoes its cached name match once
+static int subsurfaceAutoGeneration = 1;
+
+/*
+=================
+idMaterial::IsSubsurfaceAuto
+=================
+*/
+bool idMaterial::IsSubsurfaceAuto( void ) const {
+	if ( subsurfaceStrength >= 0.0f ) {
+		return false;	// set (or disabled) by the material itself
+	}
+	if ( r_sssAutoMaterials.IsModified() ) {
+		r_sssAutoMaterials.ClearModified();
+		subsurfaceAutoGeneration++;
+	}
+	if ( subsurfaceAutoGen != subsurfaceAutoGeneration ) {
+		subsurfaceAutoGen = subsurfaceAutoGeneration;
+		subsurfaceAutoMatch = false;
+		// only lit, opaque surfaces have a diffuse map the scattering can work with
+		if ( ReceivesLighting() && Coverage() != MC_TRANSLUCENT ) {
+			idStr name = GetName();
+			name.ToLower();
+			name.BackSlashesToSlashes();
+			idStr list = r_sssAutoMaterials.GetString();
+			list.ToLower();
+			int start = 0;
+			while ( start <= list.Length() && !subsurfaceAutoMatch ) {
+				int end = list.Find( ';', start );
+				if ( end < 0 ) {
+					end = list.Length();
+				}
+				idStr part = list.Mid( start, end - start );
+				part.StripLeading( ' ' );
+				part.StripTrailing( ' ' );
+				if ( part.Length() && name.Find( part.c_str() ) >= 0 ) {
+					subsurfaceAutoMatch = true;
+				}
+				start = end + 1;
+			}
+		}
+	}
+	return subsurfaceAutoMatch;
+}
+
+/*
+=================
+idMaterial::GetSubsurfaceStrength
+=================
+*/
+float idMaterial::GetSubsurfaceStrength( void ) const {
+	if ( subsurfaceStrength >= 0.0f ) {
+		return subsurfaceStrength;
+	}
+	return IsSubsurfaceAuto() ? 1.0f : 0.0f;
+}
+
+/*
+=================
+idMaterial::GetSubsurfaceImage
+=================
+*/
+idImage *idMaterial::GetSubsurfaceImage( void ) const {
+	if ( !subsurfaceImageName.Length() ) {
+		return globalImages->whiteImage;
+	}
+	if ( !subsurfaceImage ) {
+		subsurfaceImage = globalImages->ImageFromFile( subsurfaceImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
+		if ( !subsurfaceImage ) {
+			subsurfaceImage = globalImages->whiteImage;
+		}
+	}
+	return subsurfaceImage;
+}
+// End of Code Modification - Subsurface Scattering
+
 /*
 
 Any errors during parsing just set MF_DEFAULTED and return, rather than throwing
@@ -140,6 +219,14 @@ void idMaterial::CommonInit() {
 	pbrRoughness = -1.0f;
 	pbrMetalness = -1.0f;
 	// End of Code Modification - PBR Materials
+	// Code Modification - Subsurface Scattering
+	subsurfaceStrength = -1.0f;
+	subsurfaceWidth = 1.0f;
+	subsurfaceImageName.Clear();
+	subsurfaceImage = NULL;
+	subsurfaceAutoGen = 0;
+	subsurfaceAutoMatch = false;
+	// End of Code Modification - Subsurface Scattering
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2075,6 +2162,32 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - PBR Materials
+		// Code Modification - Subsurface Scattering: subsurface / subsurfaceParms <strength> <width> /
+		// subsurfaceMap <imageprogram> / noSubsurface
+		else if ( !token.Icmp( "subsurface" ) ) {
+			if ( subsurfaceStrength < 0.0f ) {
+				subsurfaceStrength = 1.0f;
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "subsurfaceParms" ) ) {
+			subsurfaceStrength = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			subsurfaceWidth = idMath::ClampFloat( 0.0f, 4.0f, src.ParseFloat() );
+			continue;
+		}
+		else if ( !token.Icmp( "subsurfaceMap" ) ) {
+			// the image is only loaded when the mask pass first needs it (r_sss 1)
+			subsurfaceImageName = R_ParsePastImageProgram( src );
+			if ( subsurfaceStrength < 0.0f ) {
+				subsurfaceStrength = 1.0f;
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "noSubsurface" ) ) {
+			subsurfaceStrength = 0.0f;
+			continue;
+		}
+		// End of Code Modification - Subsurface Scattering
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
