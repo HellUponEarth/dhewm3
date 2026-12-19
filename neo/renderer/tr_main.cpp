@@ -1144,6 +1144,10 @@ void R_RenderView( viewDef_t *parms ) {
 	R_RayTrace_GatherScene( tr.viewDef );
 	// End of Code Modification - Ray Tracing
 
+	// Code Modification - Liquid Ripples: entities moving through the liquid surfaces just added
+	R_LiquidRipples_Update( tr.viewDef );
+	// End of Code Modification - Liquid Ripples
+
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_RemoveUnecessaryViewLights();
 

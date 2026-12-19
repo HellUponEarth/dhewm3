@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.1"
+VERSION = "1.2"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -880,6 +880,93 @@ def glass_body(m, text, plan, gain, args):
             plan.env or GLASS_DEFAULT_ENV, plan.overlay or "_black", plan.refl_mask or "_white"))
 
 
+# ---------------------------------------------------------------------------------------------
+# Liquids: lava, slime, goo, blood and water keep their own material (lit, opaque, its own
+# scrolling art) and get a "postProcessOverlay" drawn on top that reads them back rippled by the
+# engine's world ripple field (_liquidRipples: entities moving through the liquid, with
+# r_liquidSim 1), flowing with two drifting layers of the game's heat haze normal map, with a
+# Fresnel reflection. Their PBR roughness is set low so SSR / RT reflections see them as wet.
+# ---------------------------------------------------------------------------------------------
+
+LIQUID_NAME_RE = re.compile(r"lava|slime|water|goo(?!d)|gizpool|nuke|radiogoop|sludge|toxic|acid|blood_?pool")
+# rock / lava transitions, stains, vents, lights and effect textures are not a liquid surface
+LIQUID_SKIP_RE = re.compile(r"blend|cracked|trim|lfwall|warprock|stain|vent|light|splash|bump|particle|decal")
+LIQUID_SKIP_TOKENS = {"mirrorrendermap", "remoterendermap", "xrayrendermap", "_currentrender", "program",
+                      "vertexprogram", "fragmentprogram", "guisurf", "postprocessoverlay", "portalsky"}
+# kind: flow scale (per world unit), flow strength, scroll u / v per second, distortion, ripple strength,
+#       F0, reflection strength, reflection colour, crest glow, PBR roughness
+LIQUID_KINDS = {
+    "lava":  (1 / 256.0, 0.06, 0.010, 0.004, 0.6, 0.7, 0.02, 0.15, (1.0, 0.8, 0.6), 0.35, 0.35),
+    "slime": (1 / 192.0, 0.08, 0.020, 0.010, 1.0, 1.0, 0.04, 0.50, (0.8, 1.0, 0.8), 0.10, 0.12),
+    "blood": (1 / 160.0, 0.05, 0.010, 0.006, 0.8, 1.0, 0.04, 0.60, (1.0, 0.75, 0.75), 0.05, 0.15),
+    "water": (1 / 128.0, 0.07, 0.030, 0.020, 1.2, 1.2, 0.02, 0.90, (0.85, 0.9, 1.0), 0.0, 0.05),
+}
+LIQUID_FLOW_NORMAL = "textures/sfx/vp1"
+LIQUID_SUFFIX = "__d3rliquid"
+
+
+def plan_liquid(m, text):
+    """returns (kind, env cube) for a liquid surface material we can overlay, else None"""
+    name = m.name
+    if not name.startswith(("textures/", "models/")) or name.startswith(
+            ("textures/decals/", "textures/particles/", "models/monsters/", "models/characters/")):
+        return None
+    body = text[m.body_open:m.body_close]
+    toks = list(tokens(strip_comments_keep_offsets(body)))
+    low = [t[0].lower() for t in toks]
+    if LIQUID_SKIP_TOKENS.intersection(low):
+        return None
+    # the overlay draws the undeformed triangles: only "deform turbulent" (texture coordinates) is fine
+    for k, t in enumerate(low[:-1]):
+        if t == "deform" and low[k + 1] != "turbulent":
+            return None
+    leaf = name.rsplit("/", 1)[-1]
+    # rock with a little lava in it would ripple the rock too
+    if "rock" in leaf and not leaf.startswith("lava"):
+        return None
+    by_name = LIQUID_NAME_RE.search(leaf) and not LIQUID_SKIP_RE.search(leaf)
+    surface = "liquid" in low and not LIQUID_SKIP_RE.search(leaf)
+    if not (by_name or surface):
+        return None
+    if "lava" in leaf:
+        kind = "lava"
+    elif "blood" in leaf:
+        kind = "blood"
+    elif re.search(r"slime|goo|gizpool|nuke|radiogoop|sludge|toxic|acid", leaf):
+        kind = "slime"
+    else:
+        kind = "water"
+    env = None
+    for k, t in enumerate(low[:-1]):
+        if t == "cubemap":
+            env = toks[k + 1][0]
+            break
+    return kind, env
+
+
+def liquid_overlay(name, kind, env):
+    fs_, fl, su, sv, dist, rip, f0, refl, col, glow, _rough = LIQUID_KINDS[kind]
+    return (
+        "%s%s\n"
+        "{\n"
+        "\t// d3remaster %s overlay: ripples (_liquidRipples), flow and Fresnel reflection (glprogs/d3remaster_liquid.vfp)\n"
+        "\tnoshadows\n"
+        "\tnonsolid\n"
+        "\tnoimpact\n"
+        "\t{\n"
+        "\t\tprogram\t\td3remaster_liquid.vfp\n"
+        "\t\tvertexParm\t0\t%g, %g, time * %g, time * %g\n"
+        "\t\tvertexParm\t1\t%g, %g, %g, %g\n"
+        "\t\tvertexParm\t2\t%g, %g, %g, %g\n"
+        "\t\tfragmentMap\t0\t_currentRender\n"
+        "\t\tfragmentMap\t1\t_liquidRipples\n"
+        "\t\tfragmentMap\t2\tforceHighQuality scale(%s, 1, 1, 1, 1)\n"
+        "\t\tfragmentMap\t3\tcubeMap %s\n"
+        "\t}\n"
+        "}\n\n" % (name, LIQUID_SUFFIX, kind, fs_, fl, su, sv, dist, rip, f0, refl,
+                   col[0], col[1], col[2], glow, LIQUID_FLOW_NORMAL, env or GLASS_DEFAULT_ENV))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", required=True, action="append",
@@ -906,6 +993,7 @@ def main():
     ap.add_argument("--glass-reflection", type=float, default=1.0, help="strength of the Fresnel reflection")
     ap.add_argument("--glass-tint", type=float, default=0.6, help="how much the colour map tints the glass")
     ap.add_argument("--glass-grime", type=float, default=0.5, help="strength of additive streak / grime maps")
+    ap.add_argument("--no-liquids", action="store_true", help="keep the original lava, slime and water materials")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
@@ -1003,6 +1091,29 @@ def main():
             glass_names.add(m.name)
         print("%d glass materials rebuilt (refraction, Fresnel reflection, frosted edges)" % len(glass_names))
 
+    # --- liquids ---------------------------------------------------------------------------
+    liquid_names = {}     # material name -> kind
+    liquid_text = []
+    if not args.no_liquids:
+        for m in materials:
+            if m.name in glass_names:
+                continue
+            plan = plan_liquid(m, texts[m.file])
+            if not plan:
+                continue
+            kind, env = plan
+            liquid_names[m.name] = kind
+            rough = LIQUID_KINDS[kind][-1]
+            glass_edits.setdefault(m.file, []).append((m.body_open, m.body_open,
+                "\n\tpostProcessOverlay %s%s\t// d3remaster: %s ripples and reflections\n\tpbrParms %.2f 0.00\n"
+                % (m.name, LIQUID_SUFFIX, kind, rough)))
+            liquid_text.append(liquid_overlay(m.name, kind, env))
+        counts = {}
+        for k in liquid_names.values():
+            counts[k] = counts.get(k, 0) + 1
+        print("%d liquid materials got ripple / reflection overlays (%s)" % (
+            len(liquid_names), ", ".join("%d %s" % (n, k) for k, n in sorted(counts.items())) or "none"))
+
     if not args.no_pbr:
         report = []
         pbr_tasks = []
@@ -1023,6 +1134,8 @@ def main():
                 if orm_rel not in orm_queued and (args.force or not os.path.exists(os.path.join(out_dir, orm_rel))):
                     orm_queued.add(orm_rel)
                     pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
+            elif m.name in liquid_names:
+                line = ""     # the liquid insert carries pbrParms
             else:
                 # no colour map to put a texture on: class constants
                 _can_metal, dull, gloss = CLASSES[cls]
@@ -1030,7 +1143,10 @@ def main():
             if m.name in glass_names:
                 report.append((m.name, m.file, "glass", dl or "", nl or "", sl or "", "glass shader"))
                 continue
-            inserts.setdefault(m.file, []).append((m.body_open, line))
+            if m.name in liquid_names:
+                cls = liquid_names[m.name]
+            if line:
+                inserts.setdefault(m.file, []).append((m.body_open, line))
             report.append((m.name, m.file, cls, dl or "", nl or "", sl or "", "map" if dpath else "parms"))
 
         if pbr_tasks:
@@ -1060,6 +1176,15 @@ def main():
             f.write(text)
         os.replace(tmp, dst)
 
+    liquid_path = os.path.join(out_dir, "materials", "zz_d3remaster_liquids.mtr")
+    if liquid_text:
+        os.makedirs(os.path.dirname(liquid_path), exist_ok=True)
+        with open(liquid_path, "w", encoding="latin-1", newline="") as f:
+            f.write("// d3remaster %s: overlays of the liquid materials, drawn by postProcessOverlay\n\n" % VERSION)
+            f.writelines(liquid_text)
+    elif os.path.exists(liquid_path):
+        os.remove(liquid_path)
+
     with open(os.path.join(out_dir, "remaster.cfg"), "w") as f:
         f.write("// written by d3remaster: exec remaster.cfg\n")
         f.write("seta r_pbr 1\n")
@@ -1071,6 +1196,9 @@ def main():
         f.write("seta g_clipSizeScale 0.6667\n")
         f.write("seta g_flashlightConeScale 0.7\n")
         f.write("seta g_ambientLightScale 0.65\n")
+        f.write("// interactive water: func_liquid and the ripples of lava, slime and water\n")
+        f.write("seta r_liquidSim 1\n")
+        f.write("seta r_liquidRipples 1\n")
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
     # the mod's autoexec.cfg hides the one in base: carry the player's own settings over

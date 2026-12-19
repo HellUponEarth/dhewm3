@@ -1435,6 +1435,12 @@ void	R_RayTrace_InitGL( void );
 void	R_RayTrace_ShutdownGL( void );
 void	R_RayTrace_FreeWorld( const idRenderWorldLocal *world );	// map unloaded: drop the cached BVHs
 void	R_RayTrace_GatherScene( viewDef_t *viewDef );				// front end, R_RenderView
+// Code Modification - Liquid Ripples (LiquidRipples.cpp)
+void	R_LiquidRipplesImage( idImage *image );
+void	R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity );
+void	R_LiquidRipples_Update( viewDef_t *viewDef );
+void	RB_LiquidRipples_SetProgramEnv( void );
+// End of Code Modification - Liquid Ripples
 bool	R_RayTrace_ReplacesStencilShadows( void );					// front end: don't create shadow volumes
 bool	R_RayTrace_ShadowsLight( const viewLight_t *vLight );		// the light's shadow term comes from rays
 bool	R_RayTrace_SkipAmbientLight( const viewLight_t *vLight );	// r_rtgiAmbientLights 0: GI replaces it
@@ -1636,6 +1642,10 @@ typedef enum {
 	//     mipmapped scene copy. Its upload size can differ from _currentRender's.
 	PP_CURRENT_RENDER_BLUR = 25,
 	// End of Code Modification - Frosted Glass
+	// Code Modification - Liquid Ripples: vertex program env, world xy to _liquidRipples uv:
+	//     { scale x, scale y, offset x, offset y }
+	PP_LIQUID_RIPPLES = 26,
+	// End of Code Modification - Liquid Ripples
 } programParameter_t;
 
 

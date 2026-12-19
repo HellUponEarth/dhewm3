@@ -442,6 +442,13 @@ public:
 	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
 	// End of Code Modification - PBR Materials
 
+	// Code Modification - Liquid Overlay: "postProcessOverlay <material>" draws a second material on
+	// the same geometry, sorted as a post process (it can sample _currentRender), while this
+	// material keeps its own sort, coverage and lighting. Used by the d3remaster liquids to ripple
+	// and reflect lava, slime and water that are drawn and lit normally.
+	const idMaterial *	GetPostProcessOverlay( void ) const;	// NULL when none
+	// End of Code Modification - Liquid Overlay
+
 	// Code Modification - Subsurface Scattering: screen space skin scattering (r_sss, tr_postprocess.cpp).
 	// "subsurface" marks a material as skin, "subsurfaceParms <strength> <width>" sets how much light
 	// scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap <image>" scales the
@@ -700,6 +707,11 @@ private:
 	float				pbrRoughness;		// < 0 = from the map
 	float				pbrMetalness;		// < 0 = from the map
 	// End of Code Modification - PBR Materials
+	// Code Modification - Liquid Overlay
+	idStr						postOverlayName;	// empty = none
+	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
+	mutable bool				postOverlayResolved;
+	// End of Code Modification - Liquid Overlay
 	// Code Modification - Subsurface Scattering
 	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
 	float				subsurfaceWidth;		// scale of r_sssWidth

@@ -2020,6 +2020,9 @@ void idImageManager::Init() {
 	// blur what is behind them with an LOD bias (filled only in views that draw such a material)
 	currentRenderBlurImage = ImageFromFunction( "_currentRenderBlur", R_RGBA8Image );
 	// End of Code Modification - Frosted Glass
+	// Code Modification - Liquid Ripples: the world ripple field of r_liquidRipples (LiquidRipples.cpp)
+	liquidRipplesImage = ImageFromFunction( "_liquidRipples", R_LiquidRipplesImage );
+	// End of Code Modification - Liquid Ripples
 	currentDepthImage = ImageFromFunction( "_currentDepth", R_DepthImage ); // #3877. Allow shaders to access scene depth
 
 	cmdSystem->AddCommand( "reloadImages", R_ReloadImages_f, CMD_FL_RENDERER, "reloads images" );

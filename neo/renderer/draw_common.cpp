@@ -733,6 +733,10 @@ void RB_SetProgramEnvironment( bool isPostProcess ) {
 	parm[3] = static_cast<float>(globalImages->currentRenderImage->uploadHeight) / globalImages->currentDepthImage->uploadHeight;
 	qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_CURDEPTH_RECIPR, parm );
 
+	// Code Modification - Liquid Ripples: where liquid overlay programs find the ripple field
+	RB_LiquidRipples_SetProgramEnv();
+	// End of Code Modification - Liquid Ripples
+
 	//
 	// set eye position in global space
 	//
