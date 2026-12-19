@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/geometry/DrawVert.h"
 
 #include "ui/DeviceContext.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 idVec4 idDeviceContext::colorPurple;
 idVec4 idDeviceContext::colorOrange;
@@ -854,6 +855,11 @@ int idDeviceContext::DrawText(float x, float y, float scale, idVec4 color, const
 				continue;
 			} else {
 				float yadj = useScale * glyph->top;
+				// Code Modification - Quake 4 Support: Quake 4 glyphs carry a left offset (stored in pitch)
+				if ( Com_IsQuake4() ) {
+					PaintChar(x + glyph->pitch * useScale,y - yadj,glyph->imageWidth,glyph->imageHeight,useScale,glyph->s,glyph->t,glyph->s2,glyph->t2,glyph->glyph);
+				} else
+				// End of Code Modification - Quake 4 Support
 				PaintChar(x,y - yadj,glyph->imageWidth,glyph->imageHeight,useScale,glyph->s,glyph->t,glyph->s2,glyph->t2,glyph->glyph);
 
 				if (cursor == count) {
