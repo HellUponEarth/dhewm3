@@ -140,6 +140,11 @@ typedef struct srfTriangles_s {
 	struct vertCache_s *		ambientCache;			// idDrawVert
 	struct vertCache_s *		lightingCache;			// lightingCache_t
 	struct vertCache_s *		shadowCache;			// shadowCache_t
+
+	// Code Modification - GPU Skinning: set on MD5 surfaces that may be skinned on the GPU (tr_gpuskin.cpp).
+	// Appended last so code that only uses srfTriangles_t pointers (game DLLs) is unaffected.
+	struct gpuSkinSurface_s *	gpuSkin;
+	// End of Code Modification - GPU Skinning
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

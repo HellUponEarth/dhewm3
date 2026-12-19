@@ -877,10 +877,23 @@ void R_InitOpenGL( void ) {
 	R_RayTrace_InitGL();
 	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
+	// Code Modification - GPU Skinning: forget the old context (entry points and objects are created on first use).
+	R_GpuSkin_InitGL();
+	// End of Code Modification - GPU Skinning
 
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Bindless Resources: GL objects are created on first use with r_bindlessTextures 1.
+	R_Bindless_InitGL();
+	// End of Code Modification - Bindless Resources
+	// Code Modification - Draw Call Merging: GL objects are created on first use with r_drawMerge 1.
+	R_DrawMerge_InitGL();
+	// End of Code Modification - Draw Call Merging
+
+	// Code Modification - GPU Particles: forget GL objects of a previous context (the program is created on first use).
+	R_ParticleFX_InitGL();
+	// End of Code Modification - GPU Particles
 
 	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
 	R_ReloadARBPrograms_f( idCmdArgs() );
@@ -2194,9 +2207,21 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	R_RayTrace_ShutdownGL();
 	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
+	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
+	R_GpuSkin_ShutdownGL();
+	// End of Code Modification - GPU Skinning
+	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	R_DrawMerge_ShutdownGL();
+	// End of Code Modification - Draw Call Merging
+	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
+	R_Bindless_ShutdownGL();
+	// End of Code Modification - Bindless Resources
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
+	// Code Modification - GPU Particles: free the particle shader with the context.
+	R_ParticleFX_ShutdownGL();
+	// End of Code Modification - GPU Particles
 	// free the context and close the window
 	GLimp_Shutdown();
 	glConfig.isInitialized = false;
@@ -2558,9 +2583,21 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	R_RayTrace_ShutdownGL();
 	// End of Code Modification - Ray Tracing
 	// End of Code Modification - Clustered Forward
+	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
+	R_GpuSkin_ShutdownGL();
+	// End of Code Modification - GPU Skinning
+	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	R_DrawMerge_ShutdownGL();
+	// End of Code Modification - Draw Call Merging
+	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
+	R_Bindless_ShutdownGL();
+	// End of Code Modification - Bindless Resources
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
+	// Code Modification - GPU Particles: free the particle shader with the context.
+	R_ParticleFX_ShutdownGL();
+	// End of Code Modification - GPU Particles
 
 	// free the context and close the window
 	GLimp_Shutdown();

@@ -659,6 +659,7 @@ set(src_renderer
 	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
 	renderer/tr_postprocess.cpp
+	renderer/tr_particlefx.cpp
 	renderer/tr_render.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
@@ -667,6 +668,9 @@ set(src_renderer
 	renderer/VirtualTexture.cpp
 	renderer/tr_clustered.cpp
 	renderer/tr_raytrace.cpp
+	renderer/tr_gpuskin.cpp
+	renderer/tr_bindless.cpp # Code Modification - Bindless Resources
+	renderer/tr_drawmerge.cpp # Code Modification - Draw Call Merging
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp

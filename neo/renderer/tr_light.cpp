@@ -59,6 +59,12 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	if ( tri->ambientCache ) {
 		return true;
 	}
+	// Code Modification - GPU Skinning: a GPU skinned MD5 surface gets an empty cache block that the
+	// back end fills with transform feedback, so neither tangents nor an upload are needed here.
+	if ( tri->gpuSkin && R_GpuSkin_CreateAmbientCache( tri ) ) {
+		return tri->ambientCache != NULL;
+	}
+	// End of Code Modification - GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );
@@ -680,6 +686,9 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 	drawSurf->scissorRect = scissor;
 	drawSurf->dsFlags = 0;
 	drawSurf->particle_radius = 0.0f; // #3878
+	// Code Modification - GPU Particles: light interaction surfaces never carry particle data.
+	drawSurf->particleFx = NULL;
+	// End of Code Modification - GPU Particles
 
 	if ( viewInsideShadow ) {
 		drawSurf->dsFlags |= DSF_VIEW_INSIDE_SHADOW;
@@ -1209,6 +1218,9 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 	drawSurf->material = shader;
 	drawSurf->scissorRect = scissor;
 	drawSurf->sort = shader->GetSort() + tr.sortOffset;
+	// Code Modification - GPU Particles: set by R_ParticleFX_SetupDrawSurf() for particle surfaces.
+	drawSurf->particleFx = NULL;
+	// End of Code Modification - GPU Particles
 
 	if ( soft_particle_radius != -1.0f )	// #3878
 	{
@@ -1457,8 +1469,27 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				}
 			}
 
+			// Code Modification - GPU Particles: a GPU simulated stage is a seed mesh that only the particle
+			// shader can draw, so it is hidden if a skin or material override remaps it to anything else.
+			const idParticleStage *gpuStage = r_gpuParticles.GetBool() ? R_PrtSnapshot_GpuStage( model, surf->id ) : NULL;
+			if ( !R_ParticleFX_SurfaceDrawable( gpuStage, shader ) ) {
+				continue;
+			}
+			// End of Code Modification - GPU Particles
+
 			// add the surface for drawing
 			R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, shader, vEntity->scissorRect, particle_radius );
+
+			// Code Modification - GPU Particles: attach the GPU simulation constants and the particle light list.
+			// Particle surfaces are .prt models, the game's smoke particles and "deform particle" materials.
+			if ( gpuStage || r_particleLighting.GetBool() ) {
+				const bool isParticle = gpuStage != NULL
+					|| dynamic_cast<const idRenderModelPrt *>( def->parms.hModel ) != NULL
+					|| idStr::Cmp( def->parms.hModel->Name(), "_SmokeParticle_Snapshot_" ) == 0
+					|| shader->Deform() == DFRM_PARTICLE || shader->Deform() == DFRM_PARTICLE2;
+				R_ParticleFX_SetupDrawSurf( tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1], vEntity, gpuStage, isParticle );
+			}
+			// End of Code Modification - GPU Particles
 
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all

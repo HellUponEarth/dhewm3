@@ -65,6 +65,12 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 		block->user = NULL;
 	}
 
+	// Code Modification - Draw Call Merging: the pool copy of this block is no longer valid.
+	if ( block->drawMergeHolder >= 0 ) {
+		RB_DrawMerge_ReleaseCacheBlock( block );
+	}
+	// End of Code Modification - Draw Call Merging
+
 	// temp blocks are in a shared space that won't be freed
 	if ( block->tag != TAG_TEMP ) {
 		staticAllocTotal -= block->size;
@@ -263,6 +269,13 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	block->offset = 0;
 	block->tag = TAG_USED;
 
+	// Code Modification - Draw Call Merging: new contents, nothing of it is in the merge pool yet.
+	// Freed blocks were already released, so this only clears leftovers of a fresh header.
+	block->drawMergeVertex = -1;
+	block->drawMergeHolder = -1;
+	block->drawMergeSeenFrame = -1;
+	// End of Code Modification - Draw Call Merging
+
 	// save data for debugging
 	staticAllocThisFrame += block->size;
 	staticCountThisFrame++;
@@ -414,6 +427,11 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 	dynamicCountThisFrame++;
 	block->user = NULL;
 	block->frameUsed = 0;
+	// Code Modification - Draw Call Merging: frame temp data is streamed, never kept in the merge pool.
+	block->drawMergeVertex = -1;
+	block->drawMergeHolder = -1;
+	block->drawMergeSeenFrame = -1;
+	// End of Code Modification - Draw Call Merging
 
 	// copy the data
 	block->virtMem = tempBuffers[listNum]->virtMem;
