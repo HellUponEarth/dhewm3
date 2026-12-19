@@ -2,7 +2,8 @@
 
 dhewm3's renderer is being rewritten as a GPU-driven Vulkan pipeline. The new renderer is built next to
 the old OpenGL renderer and replaces it once it renders everything Doom 3 needs; then the old one is
-deleted. The full plan (11 passes, 10 stages) is in the project's "New renderer: staged plan".
+deleted. The full plan (one frame of 15 passes plus an async compute branch, 12 stages) is in the
+project's "New renderer: staged plan".
 
 ## Requirements
 
@@ -20,6 +21,14 @@ deleted. The full plan (11 passes, 10 stages) is in the project's "New renderer:
 | `r_backend` | `opengl` | `vulkan` selects the new renderer (`vid_restart`). Falls back to OpenGL with a warning if the GPU or driver can't run it. |
 | `r_vkValidation` | `0` | Khronos validation layer plus NVRHI's validation (slow, for development). |
 | `r_vkDevice` | `-1` | Index of the Vulkan device to use, `-1` picks the best one. |
+| `r_vkAsyncCompute` | `1` | Run async passes on a compute-only queue so they overlap graphics work (`vid_restart`). |
+| `r_vkParallelRecording` | `1` | Record the frame's passes on the job system's worker threads (needs `com_jobs 1`). |
+| `r_vkDynamicResolution` | `1` | Lower the 3D render resolution when the GPU misses `r_vkDynResTargetMs`. |
+| `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
+| `r_vkDynResMin` / `r_vkDynResMax` | `0.5` / `1` | Range of the dynamic resolution scale per axis. |
+| `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
+| `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
+| `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
 ## Stage 1 (foundation): what works
 
@@ -38,12 +47,38 @@ Not drawn yet: light interactions, shadows, fog and blend lights, ARB program st
 The old renderer's GL features (shadow maps, post processing, GPU skinning and so on) stay off while
 the Vulkan renderer runs; their replacements are the passes of the new pipeline.
 
+## Stage 2 (frame architecture): what works
+
+* **Frame graph** (`vk_graph.cpp`): a frame is a list of passes, each with its own command list. The
+  lists are recorded in parallel on the job system, then submitted in pass order to the graphics queue
+  or the async compute queue, with semaphore waits where a pass needs the other queue's result. GPUs
+  without a compute-only queue run the async passes on the graphics queue with the same results.
+* **Dynamic resolution**: two timestamps around each frame measure GPU time; the scale follows the
+  average of the last four frames (square root of target / measured, raised slowly, steps of 1/64).
+  The visibility buffer stage renders at this size; the temporal upscaler restores the output size.
+* **GPU scene** (`vk_scene.cpp`): static geometry is copied once into device-local vertex and index
+  pools (also the inputs of the ray tracing BVH builds) and stays there until the vertex cache frees it;
+  per-frame geometry goes into a dynamic pool. Every drawn surface becomes an instance with its
+  transform, last frame's transform (for motion vectors), geometry, material and flags.
+* **Instance culling** on the async queue tests every instance's world box against the view frustum
+  and writes the visible instance list that the visibility buffer passes read.
+* **No shader compile stutter**: the pipeline cache is loaded from and saved to
+  `vulkan/pipelines.bin` in the save path, and every pipeline a level's materials need is created at
+  the end of the level load.
+
+The preview drawing of stage 1 is unchanged; stage 3 replaces it with the visibility buffer.
+
+NVRHI carries two small local changes, listed in `neo/libs/nvrhi/README.dhewm3.txt`: an
+application-owned pipeline cache, and concurrent queue sharing for async compute.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
 * `vk_device.cpp`: instance, device, swapchain, frames, stream buffers.
 * `vk_glemu.cpp`: GL texture emulation and the bindless texture table.
-* `vk_backend.cpp`: executes the render command list (views, copies, present).
+* `vk_backend.cpp`: executes the render command list (views, copies, present), level pipelines.
+* `vk_graph.cpp`: frame graph, parallel recording, async compute submission, dynamic resolution.
+* `vk_scene.cpp`: GPU scene (geometry pools, instances, instance culling).
 * `vk_imgui.cpp`: Dear ImGui drawing.
-* `shaders/*.vert|frag`: GLSL sources. `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
+* `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
   `glslangValidator` (only needed after changing a shader).

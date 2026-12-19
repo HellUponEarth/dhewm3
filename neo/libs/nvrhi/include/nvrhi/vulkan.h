@@ -83,6 +83,12 @@ namespace nvrhi::vulkan
         bool logBufferLifetime = false;
 
         std::string vulkanLibraryName; // if empty, use default
+
+        // Code Modification - dhewm3 Vulkan Renderer: pipeline cache owned by the application, so it can be
+        // filled from and saved to disk (no shader compilation stutter on the next run). NVRHI uses it for
+        // every pipeline and does not destroy it. Null = NVRHI creates and owns an empty cache as before.
+        VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+        // End of Code Modification - dhewm3 Vulkan Renderer
     };
 
     NVRHI_API DeviceHandle createDevice(const DeviceDesc& desc);

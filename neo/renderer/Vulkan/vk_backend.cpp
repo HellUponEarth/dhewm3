@@ -766,6 +766,59 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	}
 }
 
+// Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw
+// the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game.
+// Called for every material the level loaded; the depth biases come from the current r_offset cvars.
+void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
+	if ( !material || !material->IsDrawn() || !vkr.backFramebuffer ) {
+		return;
+	}
+	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
+	int materialBias = polygonOffset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset ) : 0;
+
+	for ( int mirror = 0; mirror < 2; mirror++ ) {
+		nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
+		// depth fill and preview lighting
+		if ( material->Coverage() != MC_TRANSLUCENT ) {
+			VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias );
+			VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias );
+			VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias );
+		}
+		for ( int i = 0; i < material->GetNumStages(); i++ ) {
+			const shaderStage_t *stage = material->GetStage( i );
+			float offset = stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset;
+			int bias = offset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * offset ) : 0;
+			VK_StagePipeline( stage->drawStateBits, cull, true, bias );
+			if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
+				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias );
+			}
+			if ( !mirror ) {
+				// GUIs and the HUD: no depth test, no depth writes
+				VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
+			}
+		}
+	}
+}
+
+void VK_EndLevelLoad( void ) {
+	if ( !vkr.active ) {
+		return;
+	}
+	int start = Sys_Milliseconds();
+	size_t before = vkb.stagePipelines.size();
+	int numMaterials = declManager->GetNumDecls( DECL_MATERIAL );
+	for ( int i = 0; i < numMaterials; i++ ) {
+		// only what the level parsed; DeclByIndex( ..., false ) doesn't parse the rest
+		const idDecl *decl = declManager->DeclByIndex( DECL_MATERIAL, i, false );
+		if ( decl && decl->GetState() == DS_PARSED ) {
+			VK_Backend_PrecompileMaterial( static_cast<const idMaterial *>( decl ) );
+		}
+	}
+	VK_SavePipelineCache();
+	common->Printf( "Vulkan: %d pipelines created for the level in %d ms\n", (int)( vkb.stagePipelines.size() - before ),
+		Sys_Milliseconds() - start );
+}
+
 // preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
 static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
@@ -915,6 +968,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 	}
 
 	if ( vkb.is3D ) {
+		// the GPU-driven passes: scene upload and instance culling for now (stage 2), the visibility
+		// buffer and everything after it build on them. The preview below still draws from the frame list.
+		VK_Graph_Begin();
+		VK_Scene_BuildView( view );
+		VK_Graph_Execute();
+
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
 			if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 				break;

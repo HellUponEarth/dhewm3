@@ -47,6 +47,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 const int VK_MAX_FRAMES					= 2;
 const int VK_MAX_SWAPCHAIN_IMAGES		= 8;
 const int VK_INITIAL_BINDLESS_CAPACITY	= 8192;
+// the driver's compiled pipelines, kept between runs (written to fs_savepath)
+#define VK_PIPELINE_CACHE_FILE			"vulkan/pipelines.bin"
 
 /*
 ================================================================================================
@@ -118,7 +120,15 @@ typedef struct {
 	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
 	uint64_t					completedSerial;// last frame known to be finished on the GPU
 
+	// GPU time of whole frames (timestamps at the first and last command of a frame), for the dynamic
+	// resolution scaler; read when the frame slot is reused, so it lags VK_MAX_FRAMES frames behind
+	nvrhi::TimerQueryHandle		frameTimers[VK_MAX_FRAMES];
+	bool						frameTimerStarted[VK_MAX_FRAMES];
+	float						gpuFrameMs;		// last measured frame, 0 = none yet
+	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
+
 	// capabilities (all required by the minimum spec, kept for reporting)
+	bool						asyncCompute;	// a compute-only queue exists (r_vkAsyncCompute)
 	bool						rayQuery;
 	bool						meshShader;
 	float						maxAnisotropy;
@@ -131,6 +141,7 @@ extern vkState_t vkr;
 
 extern idCVar r_vkValidation;
 extern idCVar r_vkDevice;
+extern idCVar r_vkAsyncCompute;
 
 vkFrame_t &				VK_CurrentFrame( void );
 // the frame list, opened on first use in a frame
@@ -142,8 +153,13 @@ void					VK_NoteUpload( uint64_t bytes );
 // executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
 // a frame that was being recorded continues in a fresh frame list
 void					VK_SubmitAndWait( void );
+// executes what the frame list recorded so far without waiting; the next VK_FrameList() opens a
+// fresh one. Used in front of the frame graph so its command lists run after the earlier commands.
+void					VK_FlushFrameList( void );
 // executes the frame, presents it and advances to the next frame
 void					VK_EndFrame( void );
+// writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
+void					VK_SavePipelineCache( void );
 // (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
 void					VK_EnsureBackBuffer( void );
 // converts a rectangle with OpenGL's bottom-left origin in a target of the given height
@@ -217,6 +233,127 @@ typedef struct {
 	size_t					size;
 } vkShaderBinary_t;
 const vkShaderBinary_t *VK_FindShaderBinary( const char *name );
+
+// creates the stage pipelines the given material can need, so they don't compile mid game
+void					VK_Backend_PrecompileMaterial( const idMaterial *material );
+
+/*
+================================================================================================
+
+	Frame graph (vk_graph.cpp)
+
+	A frame is a list of passes. Each pass records its own command list; the lists are recorded in
+	parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were
+	added. Passes go to one of two queues:
+
+	  VKQ_GRAPHICS  the main chain (culling, visibility buffer, materials, lighting, post, UI)
+	  VKQ_ASYNC     work that can overlap it (TLAS build, light grid, GI, particle simulation). It runs on
+	                a compute-only queue when the GPU has one (r_vkAsyncCompute), else on the graphics
+	                queue in submission order, which gives the same results.
+
+	Order on one queue is the submission order. Across queues a pass must name what it waits for with
+	DependsOn(); the graph inserts the semaphore wait. NVRHI places all barriers inside a list.
+
+	Rules for pass record functions (they may run on worker threads, see framework/JobSystem.h):
+	- only record into the given command list; no Printf, Mem_Alloc, cvar writes, file system, or engine
+	  state changes. Prepare everything on the main thread before VK_Graph_Execute().
+	- a volatile constant buffer belongs to one pass (NVRHI versions it per command list).
+	- textures and buffers shared between passes are created with keepInitialState = true and an
+	  initialState, so every list starts and ends with them in a known state.
+
+================================================================================================
+*/
+
+typedef enum {
+	VKQ_GRAPHICS,
+	VKQ_ASYNC
+} vkQueue_t;
+
+typedef void ( *vkPassFunc_t )( nvrhi::ICommandList *cmd, void *data );
+
+void					VK_Graph_Init( void );
+void					VK_Graph_Shutdown( void );
+// starts collecting the passes of one graph execution (one per rendered view)
+void					VK_Graph_Begin( void );
+// adds a pass and returns its handle
+int						VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data );
+// pass may only start once mustFinish (an earlier pass on the other queue) finished
+void					VK_Graph_DependsOn( int pass, int mustFinish );
+// records all passes and submits them after the commands the frame list recorded so far
+void					VK_Graph_Execute( void );
+// frame timing for the dynamic resolution scaler (called by vk_device.cpp)
+void					VK_Graph_FrameStarted( nvrhi::ICommandList *firstList );
+void					VK_Graph_FrameEnding( nvrhi::ICommandList *lastList );
+void					VK_Graph_FrameSlotReused( int frameIndex );
+// resolution of a view of the given output size this frame (dynamic resolution applied)
+void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );
+
+/*
+================================================================================================
+
+	GPU scene (vk_scene.cpp)
+
+	Everything the GPU-driven passes read about the world: geometry pools, one instance per drawn
+	surface with its current and previous transform, and the visible instance list of the culling
+	pass. Static geometry (vertex cache blocks that live longer than a frame) is copied once into
+	device local pools and stays there until the engine frees the block; frame temporary geometry
+	(CPU deforms) goes into a per frame dynamic pool.
+
+================================================================================================
+*/
+
+// mirrors of the shader structures in shaders/scene.glsl (std430)
+typedef struct {
+	uint32_t	firstVertex;	// in the pool selected by flags
+	uint32_t	numVerts;
+	uint32_t	firstIndex;
+	uint32_t	numIndexes;
+	float		boundsMin[3];
+	uint32_t	flags;			// VK_GEOMETRY_*
+	float		boundsMax[3];
+	uint32_t	pad;
+} vkGpuGeometry_t;
+
+const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
+
+typedef struct {
+	float		model[12];		// rows 0..2 of the object to world matrix
+	float		prevModel[12];	// last frame's, for velocity (equals model for new instances)
+	uint32_t	geometry;		// index into the geometry table of this frame
+	uint32_t	material;		// material decl index
+	uint32_t	flags;			// VK_INSTANCE_*
+	uint32_t	entity;			// render entity index + 1, 0 = world / none
+} vkGpuInstance_t;
+
+const uint32_t VK_INSTANCE_OPAQUE		= 1;
+const uint32_t VK_INSTANCE_PERFORATED	= 2;	// alpha tested
+const uint32_t VK_INSTANCE_TRANSLUCENT	= 4;
+const uint32_t VK_INSTANCE_WEAPON		= 8;	// weapon depth hack (own field of view / depth range)
+const uint32_t VK_INSTANCE_MODEL_HACK	= 16;	// model depth hack
+const uint32_t VK_INSTANCE_NO_SHADOWS	= 32;
+
+typedef struct {
+	int			numInstances;
+	int			numGeometries;
+	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
+	uint64_t	staticPoolBytes;
+	uint64_t	dynamicPoolBytes;
+} vkSceneStats_t;
+
+void					VK_Scene_Init( void );
+void					VK_Scene_Shutdown( void );
+// builds the instances of a view and adds the scene upload and instance culling passes to the graph;
+// returns the culling pass (later passes depend on it), -1 when the view has nothing to draw
+int						VK_Scene_BuildView( const viewDef_t *view );
+// buffers of the current view, for the passes that follow the culling pass
+nvrhi::IBuffer *		VK_Scene_Instances( void );
+nvrhi::IBuffer *		VK_Scene_Geometries( void );
+nvrhi::IBuffer *		VK_Scene_VisibleInstances( void );	// uint count, then instance indexes
+nvrhi::IBuffer *		VK_Scene_StaticVertices( void );
+nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
+nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
+nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
+const vkSceneStats_t &	VK_Scene_Stats( void );
 
 /*
 ================================================================================================

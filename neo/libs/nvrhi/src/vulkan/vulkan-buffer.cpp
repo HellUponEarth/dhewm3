@@ -116,6 +116,14 @@ namespace nvrhi::vulkan
             .setSize(size)
             .setUsage(usageFlags)
             .setSharingMode(vk::SharingMode::eExclusive);
+        // Code Modification - dhewm3 Vulkan Renderer: shared with the async compute queue
+        if (!m_Context.concurrentQueueFamilies.empty())
+        {
+            bufferInfo.setSharingMode(vk::SharingMode::eConcurrent)
+                .setQueueFamilyIndexCount(uint32_t(m_Context.concurrentQueueFamilies.size()))
+                .setPQueueFamilyIndices(m_Context.concurrentQueueFamilies.data());
+        }
+        // End of Code Modification - dhewm3 Vulkan Renderer
 
 #if _WIN32
         const auto handleType = vk::ExternalMemoryHandleTypeFlagBits::eOpaqueWin32;
