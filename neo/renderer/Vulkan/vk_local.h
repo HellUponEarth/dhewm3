@@ -204,10 +204,10 @@ typedef struct {
 	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
 	uint64_t					completedSerial;// last frame known to be finished on the GPU
 
-	// GPU time of whole frames (timestamps at the first and last command of a frame), for the dynamic
-	// resolution scaler; read when the frame slot is reused, so it lags VK_MAX_FRAMES frames behind
-	nvrhi::TimerQueryHandle		frameTimers[VK_MAX_FRAMES];
-	bool						frameTimerStarted[VK_MAX_FRAMES];
+	// GPU time of whole frames (Code Modification - Vulkan Renderer Dynamic Resolution Fix: the sum of the
+	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
+	// reused, so it lags VK_MAX_FRAMES frames behind
+	int							frameListSpan;	// timed span of the open frame list, -1 = none
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
 
@@ -399,8 +399,11 @@ void					VK_Graph_DependsOn( int pass, int mustFinish );
 // records all passes and submits them after the commands the frame list recorded so far
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
-void					VK_Graph_FrameStarted( nvrhi::ICommandList *firstList );
-void					VK_Graph_FrameEnding( nvrhi::ICommandList *lastList );
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
+int						VK_Graph_TakeSpan( void );
+void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
+void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 void					VK_Graph_FrameSlotReused( int frameIndex );
 // resolution of a view of the given output size this frame (dynamic resolution applied)
 void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );

@@ -1034,7 +1034,10 @@ nvrhi::ICommandList *VK_FrameList( void ) {
 	if ( !vkr.frameOpen ) {
 		vkr.frameList->open();
 		vkr.frameOpen = true;
-		VK_Graph_FrameStarted( vkr.frameList );	// once per frame, in its first list
+		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: each submission of the frame list is timed
+		vkr.frameListSpan = VK_Graph_TakeSpan();
+		VK_Graph_BeginSpan( vkr.frameList, vkr.frameListSpan );
+		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
 	return vkr.frameList;
 }
@@ -1080,6 +1083,7 @@ void VK_SubmitAndWait( void ) {
 	VK_ExecuteUploads();
 	bool reopen = vkr.frameOpen;
 	if ( vkr.frameOpen ) {
+		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 		vkr.frameList->close();
 		vkr.device->executeCommandList( vkr.frameList );
 		vkr.frameOpen = false;
@@ -1097,6 +1101,7 @@ void VK_FlushFrameList( void ) {
 	}
 	VK_ExecuteUploads();
 	if ( vkr.frameOpen ) {
+		VK_Graph_EndSpan( vkr.frameList, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 		vkr.frameList->close();
 		vkr.device->executeCommandList( vkr.frameList );
 		vkr.frameOpen = false;
@@ -1148,11 +1153,9 @@ void VK_EndFrame( void ) {
 	if ( !vkr.active ) {
 		return;
 	}
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the frame's GPU timer ends in a submission
-	// of its own, before the swapchain image is acquired. The last submission waits on the acquire
-	// semaphore, so an end timestamp in it counted the vsync wait (6-45 ms GPU frames at 3 ms of work),
-	// and dynamic resolution dropped the scale for time the GPU spent idle.
-	VK_Graph_FrameEnding( VK_FrameList() );
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the frame's work goes in a submission of its
+	// own, before the swapchain image is acquired: the last submission waits on the acquire semaphore, and
+	// that list's timed span starts only after the wait, but keeping the frame's work apart keeps it so
 	VK_FlushFrameList();
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	nvrhi::ICommandList *cmd = VK_FrameList();
@@ -1162,6 +1165,7 @@ void VK_EndFrame( void ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}
 
+	VK_Graph_EndSpan( cmd, vkr.frameListSpan );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	cmd->close();
 	vkr.frameOpen = false;
 
