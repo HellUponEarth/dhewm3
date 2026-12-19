@@ -1419,6 +1419,11 @@ void	RB_MeshDecals_CreateDrawInteractions( const drawSurf_t *surf );
 bool	RB_MeshDecals_BindBuffers( int firstUnit, float invSize[2] );
 // End of Code Modification - Mesh Decals
 
+// Code Modification - PBR Materials: pbrMap / pbrParms material data for the reflection passes (Material.cpp)
+extern idCVar r_pbr;
+extern idCVar r_pbrMaxRoughness;
+// End of Code Modification - PBR Materials
+
 // Code Modification - Ray Tracing: GLSL ray traced shadows, probe GI and reflections (tr_raytrace.cpp)
 class idRenderWorldLocal;
 extern idCVar r_rayTracing;

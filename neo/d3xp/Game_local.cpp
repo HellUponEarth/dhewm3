@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "Gore.h"	// Code Modification - Gore
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -1661,6 +1662,10 @@ idGameLocal::MapClear
 ===========
 */
 void idGameLocal::MapClear( bool clearClients ) {
+	// Code Modification - Gore: running blood effects belong to the old map
+	goreManager.Clear();
+	// End of Code Modification - Gore
+
 	int i;
 
 	for( i = ( clearClients ? 0 : MAX_CLIENTS ); i < MAX_GENTITIES; i++ ) {
@@ -2642,6 +2647,10 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 
 		// service any pending events
 		idEvent::ServiceEvents();
+
+		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
+		goreManager.Think();
+		// End of Code Modification - Gore
 
 #ifdef _D3XP
 		// service pending fast events

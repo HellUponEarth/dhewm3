@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "Game_local.h"
+#include "Gore.h"	// Code Modification - Gore
 
 /*
 ===============================================================================
@@ -1629,6 +1630,10 @@ gameReturn_t idGameLocal::ClientPrediction( int clientNum, const usercmd_t *clie
 
 	// service any pending events
 	idEvent::ServiceEvents();
+
+	// Code Modification - Gore: clients run their own (purely visual) gore effects
+	goreManager.Think();
+	// End of Code Modification - Gore
 
 	// show any debug info for this frame
 	if ( isNewFrame ) {

@@ -805,6 +805,8 @@ static const char *rtGlslIndirectFS =
 	"uniform sampler2D u_diffuseMap;\n"
 	"uniform sampler2D u_bumpMap;\n"
 	"uniform sampler2D u_specularMap;\n"
+	"uniform sampler2D u_pbrMap;\t\t// Code Modification - PBR Materials: ORM map, diffuse texture space\n"
+	"uniform vec4 u_pbr;\t\t\t\t// Code Modification - PBR Materials: x = PBR surface, y / z = roughness / metalness overrides (< 0 = map), w = max roughness\n"
 	"uniform vec4 u_diffuseColor;\n"
 	"uniform vec4 u_specularColor;\n"
 	"uniform vec3 u_viewOrigin;\n"
@@ -849,12 +851,30 @@ static const char *rtGlslIndirectFS =
 	"\t}\n"
 	"\n"
 	"\tif ( u_options.z > 0.0 && u_options.w < 0.5 ) {\n"
-	"\t\tvec3 spec = texture( u_specularMap, v_specularUV ).rgb * u_specularColor.rgb * v_color.rgb;\n"
-	"\t\tfloat gloss = dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) );\n"
-	"\t\tif ( gloss > u_reflectParms.x ) {\n"
-	"\t\t\tvec3 R = reflect( -V, N );\n"
+	// Code Modification - PBR Materials: PBR surfaces take F0 from albedo / metalness, the lobe
+	// width from roughness (GGX alpha) and trace when glossy enough; others keep the specular map
+	"\t\tvec3 spec;\n"
+	"\t\tfloat rough;\n"
+	"\t\tbool trace;\n"
+	"\t\tbool pbr = u_pbr.x > 0.5;\n"
+	"\t\tif ( pbr ) {\n"
+	"\t\t\tvec3 orm = texture( u_pbrMap, v_diffuseUV ).rgb;\n"
+	"\t\t\tfloat r = u_pbr.y >= 0.0 ? u_pbr.y : orm.g;\n"
+	"\t\t\tfloat metal = u_pbr.z >= 0.0 ? u_pbr.z : orm.b;\n"
+	"\t\t\tvec3 albedo = texture( u_diffuseMap, v_diffuseUV ).rgb * u_diffuseColor.rgb * v_color.rgb;\n"
+	"\t\t\tspec = mix( vec3( 0.04 ), albedo, metal ) * orm.r;\t// ambient occlusion as specular occlusion\n"
+	"\t\t\trough = r * r;\n"
+	"\t\t\ttrace = r < u_pbr.w;\n"
+	"\t\t} else {\n"
+	"\t\t\tspec = texture( u_specularMap, v_specularUV ).rgb * u_specularColor.rgb * v_color.rgb;\n"
+	"\t\t\tfloat gloss = dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) );\n"
 	"\t\t\t// Doom 3 has no roughness: dull specular maps get a wider, noisier lobe\n"
-	"\t\t\tfloat rough = u_reflectParms.z * clamp( 1.0 - gloss, 0.0, 1.0 );\n"
+	"\t\t\trough = u_reflectParms.z * clamp( 1.0 - gloss, 0.0, 1.0 );\n"
+	"\t\t\ttrace = gloss > u_reflectParms.x;\n"
+	"\t\t}\n"
+	// End of Code Modification - PBR Materials
+	"\t\tif ( trace ) {\n"
+	"\t\t\tvec3 R = reflect( -V, N );\n"
 	"\t\t\tif ( rough > 0.0 ) {\n"
 	"\t\t\t\tfloat n1 = Noise( gl_FragCoord.xy + u_reflectParms.w * 5.588238 );\n"
 	"\t\t\t\tfloat n2 = Noise( gl_FragCoord.yx * 1.37 + u_reflectParms.w * 3.1 );\n"
@@ -871,8 +891,15 @@ static const char *rtGlslIndirectFS =
 	"\t\t\tRtHit hit;\n"
 	"\t\t\tRtTrace( origin, R, u_reflectParms.y, RT_VISIBLE, 0u, false, hit );\n"
 	"\t\t\tvec3 radiance = RtShadeHit( hit, origin, R );\n"
-	"\t\t\tfloat fresnel = 0.25 + 0.75 * pow( 1.0 - clamp( dot( N, V ), 0.0, 1.0 ), 5.0 );\n"
-	"\t\t\tcolor += spec * radiance * ( fresnel * u_options.z );\n"
+	"\t\t\tfloat fv = pow( 1.0 - clamp( dot( N, V ), 0.0, 1.0 ), 5.0 );\n"
+	"\t\t\tif ( pbr ) {\n"
+	// Code Modification - PBR Materials: Schlick fresnel with roughness damped grazing boost
+	"\t\t\t\tvec3 F = spec + ( max( vec3( 1.0 - rough ), spec ) - spec ) * fv;\n"
+	"\t\t\t\tcolor += F * radiance * u_options.z;\n"
+	"\t\t\t} else {\n"
+	"\t\t\t\tfloat fresnel = 0.25 + 0.75 * fv;\n"
+	"\t\t\t\tcolor += spec * radiance * ( fresnel * u_options.z );\n"
+	"\t\t\t}\n"
 	"\t\t}\n"
 	"\t}\n"
 	"\n"
@@ -2490,6 +2517,12 @@ static GLuint RT_LinkProgram( const char *name, GLuint vs, GLuint fs, GLuint cs 
 	if ( loc >= 0 ) {
 		rtgl.Uniform1i( loc, 2 );
 	}
+	// Code Modification - PBR Materials
+	loc = rtgl.GetUniformLocation( prog, "u_pbrMap" );
+	if ( loc >= 0 ) {
+		rtgl.Uniform1i( loc, 3 );
+	}
+	// End of Code Modification - PBR Materials
 	rtgl.UseProgram( 0 );
 	return prog;
 }
@@ -2550,6 +2583,7 @@ static struct rtSurfaceLocs_t {
 	GLint	specularColor;
 	GLint	vertexColor;
 	GLint	options;
+	GLint	pbr;		// Code Modification - PBR Materials
 } rtLocs;
 
 static void RT_FindSurfaceLocations( void ) {
@@ -2564,6 +2598,7 @@ static void RT_FindSurfaceLocations( void ) {
 	rtLocs.specularColor = RT_Loc( indirect, "u_specularColor" );
 	rtLocs.vertexColor = RT_Loc( indirect, "u_vertexColor" );
 	rtLocs.options = RT_Loc( indirect, "u_options" );
+	rtLocs.pbr = RT_Loc( indirect, "u_pbr" );	// Code Modification - PBR Materials
 }
 
 /*
@@ -3413,7 +3448,10 @@ static void RT_DrawIndirectSurface( const drawSurf_t *surf ) {
 		}
 	}
 	const bool gi = r_rtGI.GetBool() && diffuse != NULL;
-	const bool reflections = r_rtReflections.GetBool() && specular != NULL;
+	// Code Modification - PBR Materials: a PBR surface reflects without a specular map
+	const bool pbr = r_pbr.GetBool() && shader->HasPBR() && diffuse != NULL;
+	const bool reflections = r_rtReflections.GetBool() && ( specular != NULL || pbr );
+	// End of Code Modification - PBR Materials
 	if ( !gi && !reflections ) {
 		return;
 	}
@@ -3444,6 +3482,16 @@ static void RT_DrawIndirectSurface( const drawSurf_t *surf ) {
 	} else {
 		globalImages->blackImage->Bind();
 	}
+	// Code Modification - PBR Materials
+	GL_SelectTexture( 3 );
+	if ( pbr ) {
+		shader->GetPBRImage()->Bind();
+	} else {
+		globalImages->whiteImage->Bind();
+	}
+	rtgl.Uniform4f( rtLocs.pbr, pbr ? 1.0f : 0.0f, shader->GetPBRRoughness(), shader->GetPBRMetalness(),
+		idMath::ClampFloat( 0.01f, 1.0f, r_pbrMaxRoughness.GetFloat() ) );
+	// End of Code Modification - PBR Materials
 	GL_SelectTexture( 0 );
 
 	RT_SetModelRows( rtLocs.modelRows, surf->space->modelMatrix );
@@ -3520,6 +3568,10 @@ void RB_RayTrace_DrawIndirect( void ) {
 	RT_EnableSurfaceArrays( false );
 
 	rtgl.UseProgram( 0 );
+	// Code Modification - PBR Materials: unit 3 held the ORM maps
+	GL_SelectTexture( 3 );
+	globalImages->BindNull();
+	// End of Code Modification - PBR Materials
 	GL_SelectTexture( 2 );
 	globalImages->BindNull();
 	GL_SelectTexture( 1 );

@@ -1,0 +1,12 @@
+# generated from the player's game data: never commit
+*.tga
+*.dds
+*.jpg
+*.vt
+*.map
+*.proc
+*.cm
+*.aas*
+remaster.cfg
+d3remaster_report.csv
+# our own art must be added explicitly (git add -f) after checking it is original

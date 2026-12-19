@@ -36,6 +36,30 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Material.h"
 
+// Code Modification - PBR Materials
+idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials for reflections (SSR, reflection probes, ray traced reflections); 0 = reflectivity from specular maps only (original)" );
+idCVar r_pbrMaxRoughness( "r_pbrMaxRoughness", "0.7", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "PBR materials rougher than this don't reflect (saves the reflection ray)" );
+
+/*
+=================
+idMaterial::GetPBRImage
+=================
+*/
+idImage *idMaterial::GetPBRImage( void ) const {
+	if ( !pbrImageName.Length() ) {
+		return globalImages->whiteImage;
+	}
+	if ( !pbrImage ) {
+		// linear data like a specular map: no compression that would band roughness
+		pbrImage = globalImages->ImageFromFile( pbrImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
+		if ( !pbrImage ) {
+			pbrImage = globalImages->whiteImage;
+		}
+	}
+	return pbrImage;
+}
+// End of Code Modification - PBR Materials
+
 /*
 
 Any errors during parsing just set MF_DEFAULTED and return, rather than throwing
@@ -110,6 +134,12 @@ void idMaterial::CommonInit() {
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
+	// Code Modification - PBR Materials
+	pbrImageName.Clear();
+	pbrImage = NULL;
+	pbrRoughness = -1.0f;
+	pbrMetalness = -1.0f;
+	// End of Code Modification - PBR Materials
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2029,6 +2059,22 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Mesh Decals
+		// Code Modification - PBR Materials: pbrMap <imageprogram> / pbrParms <roughness> <metalness>
+		else if ( !token.Icmp( "pbrMap" ) ) {
+			str = R_ParsePastImageProgram( src );
+			pbrImageName = str;
+			// with r_pbr off nothing is loaded, so the original path uses no extra memory
+			if ( r_pbr.GetBool() ) {
+				GetPBRImage();
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "pbrParms" ) ) {
+			pbrRoughness = idMath::ClampFloat( -1.0f, 1.0f, src.ParseFloat() );
+			pbrMetalness = idMath::ClampFloat( -1.0f, 1.0f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - PBR Materials
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
