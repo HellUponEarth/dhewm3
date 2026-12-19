@@ -348,7 +348,7 @@ def save_tga(path, arr):
     mode = "RGBA" if arr.shape[2] == 4 else "RGB"
     # write and rename, so an interrupted run never leaves a half written file that a rerun
     # would take as finished
-    tmp = path + ".part"
+    tmp = "%s.%d.part" % (path, os.getpid())
     Image.fromarray(arr, mode).save(tmp, format="TGA", compression="tga_rle")
     os.replace(tmp, path)
 
@@ -759,6 +759,7 @@ def main():
         report = []
         pbr_tasks = []
         inserts = {}      # material file -> [(offset, text)]
+        orm_queued = set()
         for m in lit:
             cls = classify(m)
             dl = first_leaf(m.diffuse)
@@ -770,7 +771,9 @@ def main():
             if dpath:
                 orm_rel = os.path.splitext(dpath[1])[0] + "_orm.tga"
                 line = "\n\tpbrMap %s\t// d3remaster: %s\n" % (orm_rel, cls)
-                if args.force or not os.path.exists(os.path.join(out_dir, orm_rel)):
+                # materials sharing a colour map share its ORM map: generate it once
+                if orm_rel not in orm_queued and (args.force or not os.path.exists(os.path.join(out_dir, orm_rel))):
+                    orm_queued.add(orm_rel)
                     pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
             else:
                 # no colour map to put a texture on: class constants
