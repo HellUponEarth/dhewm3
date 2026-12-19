@@ -947,6 +947,7 @@ set(src_game
 	game/PlayerView.cpp
 	game/Projectile.cpp
 	game/ProcAnim.cpp
+	game/Gore.cpp	# Code Modification - Gore
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1023,6 +1024,7 @@ set(src_d3xp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
+	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp

@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
+#include "Gore.h"	// Code Modification - Gore
 
 #include "Entity.h"
 
@@ -5252,6 +5253,18 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		de->type = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed ) );
 		de->time = gameLocal.time;
 	}
+
+	// Code Modification - Gore: with g_gore the same blood the data defines for this surface
+	// sprays around, runs down walls and keeps dripping from the wound. Only surfaces that
+	// have a blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
+	if ( idGoreManager::Enabled() && *splat != '\0' ) {
+		const idDeclParticle *bleedParticle = NULL;
+		if ( *bleed != '\0' ) {
+			bleedParticle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed, false ) );
+		}
+		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
+	}
+	// End of Code Modification - Gore
 }
 
 /*
