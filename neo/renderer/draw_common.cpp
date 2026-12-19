@@ -2186,4 +2186,8 @@ void	RB_STD_DrawView( void ) {
 	// Code Modification - Mesh Decals: statistics, and the next view starts without decals.
 	RB_MeshDecals_EndView();
 	// End of Code Modification - Mesh Decals
+
+	// Code Modification - Blend Layers: statistics of the view.
+	RB_BlendLayers_EndView();
+	// End of Code Modification - Blend Layers
 }

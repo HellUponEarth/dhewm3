@@ -94,6 +94,7 @@ static struct {
 	int						numRects;
 	int						rectsView;			// tr.viewCount the rects belong to
 	idList<liquidTrack_t>	tracks;				// by entityDef index
+	const idRenderWorld *	previewWorld;		// Code Modification - Forge Editor: editor world that may run the field
 	float					env[4];				// world xy -> texture uv: scale x, scale y, offset x, offset y
 } lr;
 
@@ -382,12 +383,16 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 		return;
 	}
 	const idRenderWorldLocal *world = static_cast<const idRenderWorldLocal *>( viewDef->renderWorld );
-	if ( world->mapName.Length() == 0 || lr.frameCount == tr.frameCount ) {
+	// Code Modification - Forge Editor: the editor's liquid preview runs the field in its own world
+	// (no map name) and without the interactive water switch.
+	const bool preview = ( lr.previewWorld != NULL && viewDef->renderWorld == lr.previewWorld );
+	if ( ( world->mapName.Length() == 0 && !preview ) || lr.frameCount == tr.frameCount ) {
 		return;	// gui worlds, and one update per frame from the first map view (the player's)
 	}
 	lr.frameCount = tr.frameCount;
 
-	if ( cvarSystem->GetCVarInteger( "r_liquidSim" ) != 1 || !r_liquidRipples.GetBool() ) {
+	if ( ( !preview && cvarSystem->GetCVarInteger( "r_liquidSim" ) != 1 ) || !r_liquidRipples.GetBool() ) {
+	// End of Code Modification - Forge Editor
 		LR_UploadFlat();
 		return;
 	}
@@ -434,6 +439,28 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 	lr.active = true;
 	LR_Upload();
 }
+
+// Code Modification - Forge Editor
+/*
+====================
+R_LiquidRipples_SetPreviewWorld / R_LiquidRipples_Splash
+
+The level editor's liquid preview: its world runs the field like a map's main view, and clicks on a
+liquid push it down like a falling body would.
+====================
+*/
+void R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world ) {
+	lr.previewWorld = world;
+}
+
+void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
+	if ( lr.cell <= 0.0f || lr.world == NULL ) {
+		return;	// the field hasn't run yet: nothing to disturb
+	}
+	LR_Disturb( pos.x, pos.y, idMath::ClampFloat( 4.0f, 128.0f, radius ), idMath::ClampFloat( 0.0f, 400.0f, amount ) );
+	lr.active = true;
+}
+// End of Code Modification - Forge Editor
 
 /*
 ====================

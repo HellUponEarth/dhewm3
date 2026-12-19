@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #define __MATERIAL_H__
 
 #include "idlib/containers/List.h"
+#include "idlib/containers/StrList.h"	// Code Modification - Blend Layers: blendLayerNames
 #include "idlib/Lexer.h"
 #include "framework/DeclManager.h"
 
@@ -450,6 +451,20 @@ public:
 	const idMaterial *	GetPostProcessOverlay( void ) const;	// NULL when none
 	// End of Code Modification - Liquid Overlay
 
+	// Code Modification - Blend Layers: "blendLayer <material> [scale]" (up to MAX_BLEND_LAYERS) adds
+	// materials that are painted over this one with the level editor's paint tool, Doom Eternal
+	// style. The painted weights live in a per map volume (maps/<map>.blendpaint) and are only drawn
+	// with r_blendLayers 1; otherwise the material renders exactly as its own stages say.
+	// "blendContrast <value>" sets how much the layers' height (diffuse brightness) sharpens the
+	// transition (0 = plain cross fade).
+	static const int	MAX_BLEND_LAYERS = 3;
+	int					GetNumBlendLayers( void ) const { return blendLayerNames.Num(); }
+	const char *		GetBlendLayerName( int index ) const { return blendLayerNames[index].c_str(); }
+	const idMaterial *	GetBlendLayer( int index ) const;	// NULL if missing (looked up on first use)
+	float				GetBlendLayerScale( int index ) const { return blendLayerScales[index]; }
+	float				GetBlendContrast( void ) const { return blendContrast; }
+	// End of Code Modification - Blend Layers
+
 	// Code Modification - Subsurface Scattering: screen space skin scattering (r_sss, tr_postprocess.cpp).
 	// "subsurface" marks a material as skin, "subsurfaceParms <strength> <width>" sets how much light
 	// scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap <image>" scales the
@@ -713,6 +728,13 @@ private:
 	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
 	mutable bool				postOverlayResolved;
 	// End of Code Modification - Liquid Overlay
+	// Code Modification - Blend Layers
+	idStrList					blendLayerNames;
+	idList<float>				blendLayerScales;
+	float						blendContrast;
+	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
+	mutable bool				blendLayersResolved;
+	// End of Code Modification - Blend Layers
 	// Code Modification - Subsurface Scattering
 	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
 	float				subsurfaceWidth;		// scale of r_sssWidth

@@ -85,6 +85,32 @@ const idMaterial *idMaterial::GetPostProcessOverlay( void ) const {
 }
 // End of Code Modification - Liquid Overlay
 
+// Code Modification - Blend Layers
+/*
+=============
+idMaterial::GetBlendLayer
+=============
+*/
+const idMaterial *idMaterial::GetBlendLayer( int index ) const {
+	if ( !blendLayersResolved ) {
+		blendLayersResolved = true;
+		for ( int i = 0; i < blendLayerNames.Num(); i++ ) {
+			const idMaterial *m = declManager->FindMaterial( blendLayerNames[i], false );
+			// a layer must have lit stages of its own and must not be a blend material itself, so
+			// one draw needs a fixed number of textures
+			if ( m && m != this && m->ReceivesLighting() && m->GetNumBlendLayers() == 0 ) {
+				blendLayers[i] = m;
+			} else {
+				blendLayers[i] = NULL;
+				common->Warning( "material '%s': blendLayer '%s' is missing, unlit or a blend material itself",
+					GetName(), blendLayerNames[i].c_str() );
+			}
+		}
+	}
+	return ( index >= 0 && index < blendLayerNames.Num() ) ? blendLayers[index] : NULL;
+}
+// End of Code Modification - Blend Layers
+
 // Code Modification - Subsurface Scattering
 idCVar r_sssAutoMaterials( "r_sssAutoMaterials", "models/characters/;skin;flesh;/heads/", CVAR_RENDERER | CVAR_ARCHIVE, "';' separated parts of material names that get skin subsurface scattering without a \"subsurface\" keyword (case insensitive, empty = only marked materials). Only texels with a skin colored diffuse map scatter on these, so clothes and armor in the same texture stay sharp" );
 
@@ -248,6 +274,13 @@ void idMaterial::CommonInit() {
 	postOverlayName.Clear();
 	postOverlay = NULL;
 	postOverlayResolved = false;
+	// Code Modification - Blend Layers
+	blendLayerNames.Clear();
+	blendLayerScales.Clear();
+	blendContrast = 2.0f;
+	memset( blendLayers, 0, sizeof( blendLayers ) );
+	blendLayersResolved = false;
+	// End of Code Modification - Blend Layers
 	// End of Code Modification - Liquid Overlay
 	// Code Modification - Subsurface Scattering
 	subsurfaceStrength = -1.0f;
@@ -2200,6 +2233,36 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Liquid Overlay
+		// Code Modification - Blend Layers: blendLayer <material> [scale] / blendContrast <value>
+		else if ( !token.Icmp( "blendLayer" ) ) {
+			if ( !src.ReadTokenOnLine( &token ) ) {
+				common->Warning( "missing material name for 'blendLayer' in '%s'", GetName() );
+				continue;
+			}
+			idStr layerName = token;
+			layerName.BackSlashesToSlashes();
+			float scale = 1.0f;
+			idToken scaleToken;
+			if ( src.ReadTokenOnLine( &scaleToken ) ) {
+				if ( scaleToken.type == TT_NUMBER ) {
+					scale = scaleToken.GetFloatValue();
+				} else {
+					src.UnreadToken( &scaleToken );
+				}
+			}
+			if ( blendLayerNames.Num() >= MAX_BLEND_LAYERS ) {
+				common->Warning( "material '%s' has more than %d blend layers", GetName(), MAX_BLEND_LAYERS );
+				continue;
+			}
+			blendLayerNames.Append( layerName );
+			blendLayerScales.Append( scale > 0.0f ? scale : 1.0f );
+			continue;
+		}
+		else if ( !token.Icmp( "blendContrast" ) ) {
+			blendContrast = idMath::ClampFloat( 0.0f, 16.0f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Blend Layers
 		// Code Modification - Subsurface Scattering: subsurface / subsurfaceParms <strength> <width> /
 		// subsurfaceMap <imageprogram> / noSubsurface
 		else if ( !token.Icmp( "subsurface" ) ) {

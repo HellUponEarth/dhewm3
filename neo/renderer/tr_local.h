@@ -1445,11 +1445,25 @@ void	R_RayTrace_InitGL( void );
 void	R_RayTrace_ShutdownGL( void );
 void	R_RayTrace_FreeWorld( const idRenderWorldLocal *world );	// map unloaded: drop the cached BVHs
 void	R_RayTrace_GatherScene( viewDef_t *viewDef );				// front end, R_RenderView
+// Code Modification - Blend Layers (tr_blendlayers.cpp)
+void	R_BlendLayers_InitGL( void );
+void	R_BlendLayers_ShutdownGL( void );
+bool	RB_BlendLayers_IsBlendSurface( const drawSurf_t *surf );
+void	RB_BlendLayers_CreateDrawInteractions( const drawSurf_t *surf );
+void	RB_BlendLayers_EndView( void );
+extern idCVar r_blendLayers;
+// End of Code Modification - Blend Layers
+
 // Code Modification - Liquid Ripples (LiquidRipples.cpp)
 void	R_LiquidRipplesImage( idImage *image );
 void	R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity );
 void	R_LiquidRipples_Update( viewDef_t *viewDef );
 void	RB_LiquidRipples_SetProgramEnv( void );
+// Code Modification - Forge Editor: ripple preview in the level editor's own world (it has no map
+// name, which the field normally requires) and splashes the editor's liquid tool makes.
+void	R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world );	// NULL = off
+void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
+// End of Code Modification - Forge Editor
 // End of Code Modification - Liquid Ripples
 bool	R_RayTrace_ReplacesStencilShadows( void );					// front end: don't create shadow volumes
 bool	R_RayTrace_ShadowsLight( const viewLight_t *vLight );		// the light's shadow term comes from rays

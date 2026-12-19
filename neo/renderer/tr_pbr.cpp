@@ -574,6 +574,10 @@ void RB_PBR_CreateDrawInteractions( const drawSurf_t *surfList ) {
 		if ( RB_MeshDecals_IsReceiver( surf ) ) {
 			continue;
 		}
+		// painted blend layer surfaces have their own layered shader (r_blendLayers)
+		if ( RB_BlendLayers_IsBlendSurface( surf ) ) {
+			continue;
+		}
 		if ( !RB_PBR_IsPBRSurface( surf ) ) {
 			continue;
 		}

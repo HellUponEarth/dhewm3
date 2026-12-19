@@ -880,6 +880,9 @@ void R_InitOpenGL( void ) {
 	// Code Modification - Mesh Decals: reset its state for the new context (objects are created on first use).
 	R_MeshDecals_InitGL();
 	// End of Code Modification - Mesh Decals
+	// Code Modification - Blend Layers: forget the old context's objects (the painted volume itself is kept).
+	R_BlendLayers_InitGL();
+	// End of Code Modification - Blend Layers
 	// Code Modification - GPU Skinning: forget the old context (entry points and objects are created on first use).
 	R_GpuSkin_InitGL();
 	// End of Code Modification - GPU Skinning
@@ -2231,6 +2234,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
 	R_MeshDecals_ShutdownGL();
 	// End of Code Modification - Mesh Decals
+	// Code Modification - Blend Layers: free its shader and volume texture while the context still exists.
+	R_BlendLayers_ShutdownGL();
+	// End of Code Modification - Blend Layers
 	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning
@@ -2623,6 +2629,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
 	R_MeshDecals_ShutdownGL();
 	// End of Code Modification - Mesh Decals
+	// Code Modification - Blend Layers: free its shader and volume texture while the context still exists.
+	R_BlendLayers_ShutdownGL();
+	// End of Code Modification - Blend Layers
 	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning

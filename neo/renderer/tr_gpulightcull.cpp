@@ -81,6 +81,7 @@ static const char *glcComputeSource =
 	"uniform int u_vertexShift;\n"		// words from the bound start to the first idDrawVert
 	"uniform int u_indexShift;\n"
 	"uniform int u_numTris;\n"
+	"uniform int u_numVerts;\n"		// Code Modification - GPU Light Culling Crash Fix: bound of the vertex range
 	"uniform int u_outOffset;\n"		// first index of this surface in the output buffer
 	"uniform int u_slot;\n"
 	"uniform int u_cullFacing;\n"
@@ -120,6 +121,11 @@ static const char *glcComputeSource =
 	"\t\ti0 = srcIndexes[ib];\n"
 	"\t\ti1 = srcIndexes[ib + 1u];\n"
 	"\t\ti2 = srcIndexes[ib + 2u];\n"
+	"\t}\n"
+	// Code Modification - GPU Light Culling Crash Fix: never read outside the bound vertex range, even
+	// for a corrupt index; such a triangle is dropped
+	"\tif ( t < uint( u_numTris ) && max( i0, max( i1, i2 ) ) < uint( u_numVerts ) ) {\n"
+	// End of Code Modification - GPU Light Culling Crash Fix
 	"\t\tvec3 p0 = Position( i0 );\n"
 	"\t\tvec3 p1 = Position( i1 );\n"
 	"\t\tvec3 p2 = Position( i2 );\n"
@@ -162,13 +168,14 @@ typedef struct {
 static struct {
 	GLuint				program;
 	bool				programFailed;
-	GLint				locVertexShift, locIndexShift, locNumTris, locOutOffset, locSlot, locCullFacing, locLightOrigin, locPlanes;
+	GLint				locVertexShift, locIndexShift, locNumTris, locNumVerts, locOutOffset, locSlot, locCullFacing, locLightOrigin, locPlanes;
 
 	gpuComputeBuffer_t	outIndexes;		// culled indexes of all flagged light surfaces of the frame
 	gpuComputeBuffer_t	commands;		// one DrawElementsIndirectCommand (5 uints) per surface
 
 	int					frameId;		// stamped into srfTriangles_t::gpuLightCullFrame, never 0
 	int					trFrame;		// tr.frameCount of frameId
+	bool				buffersReady;	// Code Modification - GPU Light Culling Crash Fix: buffers sized for trFrame
 	int					outCapacity;	// indexes
 	int					slotCapacity;
 	int					outUsed;
@@ -200,6 +207,7 @@ void R_GpuLightCull_InitGL( void ) {
 	glc.commands.buffer = 0;
 	glc.commands.size = 0;
 	glc.trFrame = -1;
+	glc.buffersReady = false;
 	glc.outCapacity = 0;
 	glc.slotCapacity = 0;
 }
@@ -287,6 +295,7 @@ static bool GLC_CreateProgram( void ) {
 	glc.locVertexShift = gcgl.GetUniformLocation( glc.program, "u_vertexShift" );
 	glc.locIndexShift = gcgl.GetUniformLocation( glc.program, "u_indexShift" );
 	glc.locNumTris = gcgl.GetUniformLocation( glc.program, "u_numTris" );
+	glc.locNumVerts = gcgl.GetUniformLocation( glc.program, "u_numVerts" );
 	glc.locOutOffset = gcgl.GetUniformLocation( glc.program, "u_outOffset" );
 	glc.locSlot = gcgl.GetUniformLocation( glc.program, "u_slot" );
 	glc.locCullFacing = gcgl.GetUniformLocation( glc.program, "u_cullFacing" );
@@ -304,6 +313,16 @@ static void GLC_CollectChain( const drawSurf_t *chain, const viewLight_t *vLight
 		if ( !tri->ambientCache || !tri->ambientCache->vbo || !tri->indexCache || !tri->indexCache->vbo ) {
 			continue;
 		}
+		// Code Modification - GPU Light Culling Crash Fix: the storage buffer ranges bound for the dispatch
+		// must lie inside the cache blocks; a freed or too small block falls back to drawing all indexes
+		if ( tri->ambientCache->tag == TAG_FREE || tri->indexCache->tag == TAG_FREE
+			|| tri->numVerts <= 0 || tri->numIndexes < 3 || tri->numIndexes % 3 != 0
+			|| tri->ambientCache->size < tri->numVerts * (int)sizeof( idDrawVert )
+			|| tri->indexCache->size < tri->numIndexes * (int)sizeof( glIndex_t ) ) {
+			glc.statFallbacks++;
+			continue;
+		}
+		// End of Code Modification - GPU Light Culling Crash Fix
 		glcPending_t p;
 		p.surf = surf;
 		p.vLight = vLight;
@@ -319,9 +338,12 @@ The output buffers are per frame: orphaned and sized on the first view of a fram
 the frame (subviews, mirrors) can append, and a light surface culled once is reused by later views.
 ==================
 */
-static bool GLC_BeginFrame( int viewDemand ) {
+// Code Modification - GPU Light Culling Crash Fix: the frame id is advanced before the light surfaces
+// are collected. It used to be advanced afterwards, so the first view of a frame compared against the
+// previous frame's id and skipped surfaces culled last frame as already culled.
+static void GLC_AdvanceFrame( void ) {
 	if ( glc.trFrame == tr.frameCount ) {
-		return glc.outCapacity > 0;
+		return;
 	}
 	glc.trFrame = tr.frameCount;
 	glc.frameId++;
@@ -332,6 +354,17 @@ static bool GLC_BeginFrame( int viewDemand ) {
 	glc.demand = 0;
 	glc.outUsed = 0;
 	glc.slotsUsed = 0;
+	glc.buffersReady = false;
+	glc.outCapacity = 0;
+	glc.slotCapacity = 0;
+}
+// End of Code Modification - GPU Light Culling Crash Fix
+
+static bool GLC_BeginFrame( int viewDemand ) {
+	if ( glc.buffersReady ) {
+		return glc.outCapacity > 0;
+	}
+	glc.buffersReady = true;	// Code Modification - GPU Light Culling Crash Fix: sized once per frame
 
 	// room for this view twice (subviews) or what the last frame needed, plus some slack
 	const int wantIndexes = Max( viewDemand * 2, glc.lastDemand + glc.lastDemand / 4 ) + 65536;
@@ -341,7 +374,13 @@ static bool GLC_BeginFrame( int viewDemand ) {
 		return false;
 	}
 	gcgl.BufferData( GL_SHADER_STORAGE_BUFFER, glc.outIndexes.size, NULL, GL_STREAM_DRAW );	// orphan last frame's data
-	R_GpuCompute_EnsureBuffer( glc.commands, GL_SHADER_STORAGE_BUFFER, wantSlots * 20 );
+	// Code Modification - GPU Light Culling Crash Fix: a failed command buffer leaves no slots at all
+	if ( !R_GpuCompute_EnsureBuffer( glc.commands, GL_SHADER_STORAGE_BUFFER, wantSlots * 20 ) ) {
+		gcgl.BindBuffer( GL_SHADER_STORAGE_BUFFER, 0 );
+		glc.outCapacity = 0;
+		return false;
+	}
+	// End of Code Modification - GPU Light Culling Crash Fix
 	gcgl.BufferData( GL_SHADER_STORAGE_BUFFER, glc.commands.size, NULL, GL_STREAM_DRAW );
 	gcgl.BindBuffer( GL_SHADER_STORAGE_BUFFER, 0 );
 	glc.outCapacity = glc.outIndexes.size / 4;
@@ -361,6 +400,7 @@ void RB_GpuLightCull_CullView( void ) {
 		return;
 	}
 	glc.pending.SetNum( 0, false );
+	GLC_AdvanceFrame();	// Code Modification - GPU Light Culling Crash Fix: before the frame stamps are compared
 	for ( const viewLight_t *vLight = backEnd.viewDef->viewLights; vLight; vLight = vLight->next ) {
 		GLC_CollectChain( vLight->localInteractions, vLight );
 		GLC_CollectChain( vLight->globalInteractions, vLight );
@@ -451,6 +491,7 @@ void RB_GpuLightCull_CullView( void ) {
 		gcgl.Uniform1i( glc.locVertexShift, vertexShift );
 		gcgl.Uniform1i( glc.locIndexShift, indexShift );
 		gcgl.Uniform1i( glc.locNumTris, numTris );
+		gcgl.Uniform1i( glc.locNumVerts, tri->numVerts );
 		gcgl.Uniform1i( glc.locOutOffset, outOffset );
 		gcgl.Uniform1i( glc.locSlot, mySlot );
 		gcgl.Uniform1i( glc.locCullFacing, tri->gpuLightCull == GPU_LIGHT_CULL_FACING ? 1 : 0 );

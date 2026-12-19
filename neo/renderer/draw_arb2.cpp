@@ -221,6 +221,9 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	// Code Modification - Mesh Decals: surfaces under mesh decals are drawn after this loop as well.
 	bool hasDecalReceivers = false;
 	// End of Code Modification - Mesh Decals
+	// Code Modification - Blend Layers: painted layer surfaces are drawn after this loop as well.
+	bool hasBlendSurfaces = false;
+	// End of Code Modification - Blend Layers
 	// Code Modification - PBR Direct Lighting: PBR materials are drawn after this loop by the GGX shader (r_pbr 1).
 	bool hasPBRSurfaces = false;
 	// End of Code Modification - PBR Direct Lighting
@@ -244,6 +247,12 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 			continue;
 		}
 		// End of Code Modification - Mesh Decals
+		// Code Modification - Blend Layers: painted layer surfaces are drawn by RB_BlendLayers_CreateDrawInteractions() below (only with r_blendLayers 1).
+		if ( RB_BlendLayers_IsBlendSurface( surf ) ) {
+			hasBlendSurfaces = true;
+			continue;
+		}
+		// End of Code Modification - Blend Layers
 		// Code Modification - PBR Direct Lighting: drawn by RB_PBR_CreateDrawInteractions() below.
 		if ( RB_PBR_IsPBRSurface( surf ) ) {
 			hasPBRSurfaces = true;
@@ -304,6 +313,11 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	}
 	// End of Code Modification - Mesh Decals
 
+	// Code Modification - Blend Layers: same blend state (set above), GLSL layered interaction shader.
+	if ( hasBlendSurfaces ) {
+		RB_BlendLayers_CreateDrawInteractions( firstSurf );
+	}
+	// End of Code Modification - Blend Layers
 	// Code Modification - PBR Direct Lighting: same blend state (set above), so the destination alpha
 	// shadow term and the stencil test apply exactly as to the ARB passes.
 	if ( hasPBRSurfaces ) {

@@ -1180,6 +1180,14 @@ void idInteraction::AddActiveInteraction( void ) {
 					if ( !lightTris->indexCache && ( r_useIndexBuffers.GetBool() || lightTris->gpuLightCull ) ) {
 					// End of Code Modification - GPU Light Culling
 						vertexCache.Alloc( lightTris->indexes, lightTris->numIndexes * sizeof( lightTris->indexes[0] ), &lightTris->indexCache, true );
+						// Code Modification - GPU Light Culling Crash Fix: idVertexCache::Alloc leaves the new index buffer
+						// bound to GL_ELEMENT_ARRAY_BUFFER. With r_useIndexBuffers 0 every other draw passes a client memory
+						// index pointer and never unbinds it, so the driver read that pointer as an offset into this small
+						// buffer: far out of bounds GPU reads that crashed NVIDIA drivers (Mars City, first frame).
+						if ( !r_useIndexBuffers.GetBool() ) {
+							vertexCache.UnbindIndex();
+						}
+						// End of Code Modification - GPU Light Culling Crash Fix
 					}
 					if ( lightTris->indexCache ) {
 						vertexCache.Touch( lightTris->indexCache );
