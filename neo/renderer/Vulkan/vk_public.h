@@ -71,6 +71,11 @@ void	VK_ImGui_Shutdown( void );
 void	VK_Scene_FreeCacheBlock( int geometrySlot );
 // end of a level load: creates the pipelines the level needs and saves the pipeline cache
 void	VK_EndLevelLoad( void );
+// Code Modification - GPU Ray Queries: rays against the main view's ray tracing world, answered a frame or
+// two later (vk_rayqueries.cpp, idCommon::FT_GpuRayQuery). Any thread.
+int		VK_RayQuery_Submit( const float start[3], const float end[3], int flags );
+int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
+// End of Code Modification - GPU Ray Queries
 
 #else // !D3_VULKAN
 
@@ -87,6 +92,8 @@ inline void VK_ImGui_RenderDrawData( ImDrawData * ) {}
 inline void VK_ImGui_Shutdown( void ) {}
 inline void VK_Scene_FreeCacheBlock( int ) {}
 inline void VK_EndLevelLoad( void ) {}
+inline int VK_RayQuery_Submit( const float *, const float *, int ) { return -1; }	// Code Modification - GPU Ray Queries
+inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; }	// Code Modification - GPU Ray Queries
 
 #endif // D3_VULKAN
 

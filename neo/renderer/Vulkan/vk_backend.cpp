@@ -1426,7 +1426,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// frame, before any view draws them)
 		VK_Particles_AddPasses( tlasPass );
 		// End of Code Modification - Vulkan Renderer Stage 7b
+		VK_RayQueries_AddPasses( tlasPass );	// Code Modification - GPU Ray Queries: the frame's batch
 		VK_Graph_Execute();
+		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
 			if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {

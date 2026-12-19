@@ -277,6 +277,18 @@ public:
 		// it returns true if the game debugger is active.
 		// relevant for mods.
 		FT_UpdateDebugger,
+		// Code Modification - GPU Ray Queries: rays against the GPU's ray tracing world (Vulkan renderer),
+		// answered one or two frames later. Only available while the Vulkan renderer runs (else the
+		// functions return -1 / GPURAY_UNKNOWN).
+		// int fn(const float start[3], const float end[3], int flags): queues a ray, returns a ticket
+		// (>= 0) or -1. flags: GPURAY_SOLID (opaque and alpha tested surfaces) or GPURAY_ALL (also
+		// translucent ones).
+		FT_GpuRayQuery,
+		// int fn(int ticket, gpuRayResult_t *result): GPURAY_PENDING until the GPU answered, then
+		// GPURAY_HIT or GPURAY_MISS with *result filled; GPURAY_UNKNOWN for a ticket that was dropped
+		// or answered more than 60 frames ago.
+		FT_GpuRayQueryResult,
+		// End of Code Modification - GPU Ray Queries
 	};
 
 	// returns true if that function is available in this version of dhewm3
@@ -284,6 +296,32 @@ public:
 	// *out_userArg will be an argument you have to pass to the function, if appropriate (else NULL)
 	virtual bool				GetAdditionalFunction(FunctionType ft, FunctionPointer* out_fnptr, void** out_userArg) = 0;
 };
+
+// Code Modification - GPU Ray Queries: see idCommon::FT_GpuRayQuery
+class idMaterial;
+
+enum {
+	GPURAY_UNKNOWN = -1,
+	GPURAY_PENDING = 0,
+	GPURAY_HIT = 1,
+	GPURAY_MISS = 2
+};
+
+enum {
+	GPURAY_SOLID = 0,
+	GPURAY_ALL = 1
+};
+
+typedef struct gpuRayResult_s {
+	int					status;		// GPURAY_HIT or GPURAY_MISS
+	float				fraction;	// of start -> end where the ray hit, 1 without a hit
+	float				point[3];
+	float				normal[3];	// the surface's normal, facing the ray
+	bool				frontFace;	// the ray hit the side the material draws (always for two sided)
+	const idMaterial *	material;	// NULL without a hit
+	int					entity;		// render entity handle in the main render world, -1 for world geometry or no hit
+} gpuRayResult_t;
+// End of Code Modification - GPU Ray Queries
 
 extern idCommon *		common;
 

@@ -190,6 +190,7 @@ static struct {
 	std::vector<uint32_t>			dynamicIndexes;
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
+	std::unordered_map<uint64_t, int>	deformedGeometry;	// Code Modification - GPU Deformation: ( static slot, space ) -> index in geometries
 
 	nvrhi::BufferHandle				instanceBuffer;
 	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
@@ -519,6 +520,43 @@ static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b ) {
 	}
 }
 
+// Code Modification - GPU Deformation: a wind deformed copy of a static geometry for one entity of this
+// view: indexes copied into the dynamic pool, vertexes reserved there and written by deform.comp in the
+// upload pass (vk_deform.cpp)
+static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *indexes ) {
+	const srfTriangles_t *tri = surf->geo;
+	uint64_t key = ( (uint64_t)slot << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
+	std::unordered_map<uint64_t, int>::iterator it = vks.deformedGeometry.find( key );
+	if ( it != vks.deformedGeometry.end() ) {
+		return it->second;
+	}
+	const vkStaticGeometry_t &geo = vks.slots[slot];
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = (uint32_t)vks.dynamicVertices.size();
+	g.numVerts = geo.vertexes.count;
+	g.firstIndex = (uint32_t)vks.dynamicIndexes.size();
+	g.numIndexes = (uint32_t)tri->numIndexes;
+	// linear clusters: the meshlets' bounding spheres and normal cones don't follow the motion
+	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( (uint32_t)tri->numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	idBounds bounds = geo.bounds;
+	bounds.ExpandSelf( VK_Deform_MaxOffset( surf->material ) );
+	VK_SetGeometryBounds( g, bounds );
+	vks.dynamicVertices.resize( vks.dynamicVertices.size() + geo.vertexes.count );
+	const glIndex_t *ix = (const glIndex_t *)indexes;
+	for ( int i = 0; i < tri->numIndexes; i++ ) {
+		vks.dynamicIndexes.push_back( (uint32_t)ix[i] );
+	}
+	VK_Deform_AddJob( surf->material, surf->space->modelMatrix, geo.bounds, geo.vertexes.first, g.firstVertex, geo.vertexes.count );
+	int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( -1 );
+	vks.deformedGeometry[key] = index;
+	return index;
+}
+// End of Code Modification - GPU Deformation
+
 // index of the surface's geometry in this view's table, -1 = nothing to draw
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
@@ -539,6 +577,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			slot = VK_RegisterStatic( block, tri, verts, indexes );
 		}
 		if ( slot >= 0 && vks.slots[slot].indexSource == indexes && vks.slots[slot].numIndexes == tri->numIndexes ) {
+			// Code Modification - GPU Deformation: sway / flutter materials draw a moved copy
+			if ( surf->space && VK_Deform_Wanted( surf->material ) ) {
+				return VK_DeformedGeometry( surf, slot, indexes );
+			}
+			// End of Code Modification - GPU Deformation
 			std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
 			if ( it != vks.slotToGeometry.end() ) {
 				return it->second;
@@ -606,6 +649,7 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ) );
 		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ) );
 	}
+	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
 }
 
 /*
@@ -887,6 +931,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
+	// Code Modification - GPU Deformation
+	vks.deformedGeometry.clear();
+	VK_Deform_BeginView();
+	// End of Code Modification - GPU Deformation
 
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		const drawSurf_t *surf = view->drawSurfs[i];
@@ -1066,8 +1114,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.instanceBuffer, "scene instances", numInstances * sizeof( vkGpuInstance_t ), sizeof( vkGpuInstance_t ), false, false, false );
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, false );
+	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	// End of Code Modification - GPU Deformation
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
+	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

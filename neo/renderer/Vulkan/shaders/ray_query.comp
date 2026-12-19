@@ -1,0 +1,87 @@
+#version 460
+// Code Modification - GPU Ray Queries: gameplay and engine ray queries against this frame's ray tracing
+// world, batched into one dispatch (one invocation per ray) and read back on the CPU a frame later (see
+// vk_rayqueries.cpp). For each ray: the closest hit (alpha tested surfaces run their alpha test), its
+// position, the geometric normal facing the ray, whether that is the surface's front, and the scene
+// instance, material and render entity hit.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "rt_shadow.glsl"
+
+struct RayRequest {
+	vec4	start;		// xyz, unused
+	vec4	dir;		// xyz unit direction, length
+	uvec4	info;		// ray mask, unused, unused, unused
+};
+
+struct RayResult {
+	vec4	point;		// hit position, distance (-1: no hit)
+	vec4	normal;		// geometric normal facing the ray, 1 when it is the front of the surface
+	uvec4	ids;		// scene instance, material decl index, render entity index + 1 (0: none), triangle
+};
+
+layout( set = 0, binding = 256 ) uniform RayQueryConstants {
+	uvec4	counts;		// rays, unused, unused, unused
+} rc;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Requests { RayRequest requests[]; };
+layout( std430, set = 0, binding = 384 ) writeonly buffer Results { RayResult results[]; };
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= rc.counts.x ) {
+		return;
+	}
+	RayRequest r = requests[index];
+	RayResult res;
+	res.point = vec4( 0.0, 0.0, 0.0, -1.0 );
+	res.normal = vec4( 0.0 );
+	res.ids = uvec4( 0xffffffffu, 0xffffffffu, 0u, 0u );
+	if ( r.dir.w > 0.0 ) {
+		rayQueryEXT q;
+		rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, r.info.x, r.start.xyz, 0.0, r.dir.xyz, r.dir.w );
+		while ( rayQueryProceedEXT( q ) ) {
+			if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
+				rayQueryConfirmIntersectionEXT( q );
+			}
+		}
+		if ( rayQueryGetIntersectionTypeEXT( q, true ) != gl_RayQueryCommittedIntersectionNoneEXT ) {
+			uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, true );
+			uint prim = uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, true ) );
+			float t = rayQueryGetIntersectionTEXT( q, true );
+			Instance inst = instances[instanceIndex];
+			Geometry geo = geometries[inst.geometry];
+			bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+			uint first = geo.firstIndex + prim * 3u;
+			vec3 p[3];
+			for ( uint c = 0u; c < 3u; c++ ) {
+				uint v = ( ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex ) * DRAWVERT_FLOATS;
+				vec3 local = dynamicPool ? vec3( dynamicVertices[v], dynamicVertices[v + 1u], dynamicVertices[v + 2u] )
+					: vec3( staticVertices[v], staticVertices[v + 1u], staticVertices[v + 2u] );
+				p[c] = TransformPoint( inst.model, local );
+			}
+			// Doom 3's front side is clockwise seen from the front: the front normal is ( p2 - p0 ) x ( p1 - p0 )
+			vec3 gn = cross( p[2] - p[0], p[1] - p[0] );
+			float len = length( gn );
+			gn = len > 1e-12 ? gn / len : -r.dir.xyz;
+			bool facing = dot( gn, r.dir.xyz ) < 0.0;
+			bool backSided = ( inst.flags & INSTANCE_BACK_SIDED ) != 0u;
+			bool front = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u || ( backSided ? !facing : facing );
+			res.point = vec4( r.start.xyz + r.dir.xyz * t, t );
+			res.normal = vec4( facing ? gn : -gn, front ? 1.0 : 0.0 );
+			res.ids = uvec4( instanceIndex, inst.material, inst.entity, prim );
+		}
+	}
+	results[index] = res;
+}
+// End of Code Modification - GPU Ray Queries

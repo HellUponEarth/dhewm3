@@ -728,6 +728,45 @@ void					VK_Particles_AddPasses( int tlasPass );
 bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
 // End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////
 
+// Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Wind deformation of sway / flutter materials (vk_deform.cpp)
+
+================================================================================================
+*/
+
+void					VK_Deform_Init( void );
+void					VK_Deform_Shutdown( void );
+bool					VK_Deform_Wanted( const idMaterial *material );
+float					VK_Deform_MaxOffset( const idMaterial *material );
+// the GPU scene, per view: start, a job per deformed copy, buffers on the main thread, the dispatch in
+// the scene upload pass
+void					VK_Deform_BeginView( void );
+void					VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], const idBounds &bounds,
+							uint32_t staticFirst, uint32_t dynamicFirst, uint32_t count );
+void					VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices );
+void					VK_Deform_Record( nvrhi::ICommandList *cmd );
+// End of Code Modification - GPU Deformation /////////////////////////////////////////////////////////
+
+// Code Modification - GPU Ray Queries ////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Batched gameplay ray queries (vk_rayqueries.cpp)
+
+================================================================================================
+*/
+
+void					VK_RayQueries_Init( void );
+void					VK_RayQueries_Shutdown( void );
+// once per frame, in the first 3D view with a TLAS: the batch of queued rays
+void					VK_RayQueries_AddPasses( int tlasPass );
+// after the graph of that view was submitted
+void					VK_RayQueries_AfterExecute( void );
+// End of Code Modification - GPU Ray Queries /////////////////////////////////////////////////////////
+
 // Code Modification - Vulkan Renderer Stage 8 ////////////////////////////////////////////////////////
 /*
 ================================================================================================
