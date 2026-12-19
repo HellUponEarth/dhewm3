@@ -1078,6 +1078,12 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		if ( space->modelDepthHack != 0.0f ) {
 			inst.flags |= VK_INSTANCE_MODEL_HACK;
 		}
+		// Code Modification - Vulkan Renderer Polygon Offset Fix: overlay meshes that sit on another surface (character details, wall
+		// trims) relied on glPolygonOffset; without it they z-fight with the surface under them
+		if ( material->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
+			inst.flags |= VK_INSTANCE_POLYGON_OFFSET;
+		}
+		// End of Code Modification - Vulkan Renderer Polygon Offset Fix
 		const idRenderEntityLocal *def = space->entityDef;
 		if ( def ) {
 			inst.entity = (uint32_t)def->index + 1;
