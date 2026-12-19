@@ -64,6 +64,10 @@ option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
 
 option(HARDLINK_GAME "Compile gamecode into executable (no game DLLs)" OFF)
+# Code Modification - Quake 4 Support: the Quake 4 game library (q4game) is built from the player's own
+# local port of the Quake 4 game code, which is never part of this repository. Point this at that folder.
+set(Q4_GAME_DIR "" CACHE PATH "Folder with the locally rebuilt Quake 4 game code (contains CMakeLists.txt); empty = don't build it")
+# End of Code Modification - Quake 4 Support
 
 if(NOT MSVC) # GCC/clang or compatible, hopefully
 	option(FORCE_COLORED_OUTPUT "Always produce ANSI-colored compiler warnings/errors (GCC/Clang only; esp. useful with ninja)." OFF)
@@ -1489,3 +1493,16 @@ if(D3XP AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Quake 4 Support: build the private Quake 4 game library (q4game) when its folder is
+# given. The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source
+# tree (DHEWM3_NEO_DIR), and DHEWM3_GAME_LDFLAGS for the same link flags as the Doom 3 game libraries.
+if(Q4_GAME_DIR AND NOT HARDLINK_GAME)
+	if(NOT EXISTS "${Q4_GAME_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "Q4_GAME_DIR is set to ${Q4_GAME_DIR}, but there is no CMakeLists.txt in it")
+	endif()
+	set(DHEWM3_NEO_DIR "${CMAKE_SOURCE_DIR}")
+	set(DHEWM3_GAME_LDFLAGS "${ldflags}")
+	add_subdirectory("${Q4_GAME_DIR}" "${CMAKE_BINARY_DIR}/q4game")
+endif()
+# End of Code Modification - Quake 4 Support
