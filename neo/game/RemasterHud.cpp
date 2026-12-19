@@ -541,7 +541,7 @@ static void DrawMap( idPlayer *player ) {
 	const idMaterial *white = WhiteMaterial();
 
 	// background
-	renderSystem->SetColor4( 0.0f, 0.02f, 0.03f, g_mapOpacity.GetFloat() );
+	renderSystem->SetColor4( 0.0f, 0.03f, 0.09f, g_mapOpacity.GetFloat() );	// Code Modification - PDA Map: blue PDA theme
 	renderSystem->DrawStretchPic( 0, 0, 640, 480, 0, 0, 1, 1, white );
 	renderSystem->SetColor4( 1, 1, 1, 1 );
 
@@ -565,7 +565,7 @@ static void DrawMap( idPlayer *player ) {
 		} else {
 			continue;
 		}
-		const idVec4 color( 0.10f, 0.45f, 0.42f, alpha );
+		const idVec4 color( 0.08f, 0.26f, 0.58f, alpha );	// Code Modification - PDA Map: blue PDA theme
 		const idVec2 p0 = MAP_POINT( mapVerts[ poly.firstVert ] );
 		for ( int v = 1; v + 1 < poly.numVerts; v++ ) {
 			hudTris.Tri( p0, MAP_POINT( mapVerts[ poly.firstVert + v ] ), MAP_POINT( mapVerts[ poly.firstVert + v + 1 ] ), color );
@@ -586,7 +586,7 @@ static void DrawMap( idPlayer *player ) {
 		} else {
 			continue;
 		}
-		hudTris.Line( MAP_POINT( w.a ), MAP_POINT( w.b ), lineWidth, pxW, pxH, idVec4( 0.45f, 1.0f, 0.9f, alpha ) );
+		hudTris.Line( MAP_POINT( w.a ), MAP_POINT( w.b ), lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// Code Modification - PDA Map: blue PDA theme
 	}
 	hudTris.Flush();
 
@@ -601,7 +601,7 @@ static void DrawMap( idPlayer *player ) {
 		p.x = idMath::ClampFloat( 16.0f, 624.0f, p.x );
 		p.y = idMath::ClampFloat( 16.0f, 464.0f, p.y );
 		const float r = 11.0f * unit;
-		const idVec4 color = m.exit ? idVec4( 0.4f, 0.8f, 1.0f, 1.0f ) : idVec4( 1.0f, 0.82f, 0.2f, 1.0f );
+		const idVec4 color = m.exit ? idVec4( 0.85f, 1.0f, 1.0f, 1.0f ) : idVec4( 1.0f, 0.82f, 0.2f, 1.0f );	// Code Modification - PDA Map: exit stands out on blue
 		const float pulse = 0.75f + 0.25f * idMath::Sin( gameLocal.realClientTime * 0.006f );
 		const idVec2 up( 0.0f, -r * pulse / pxH ), right( r * pulse / pxW, 0.0f );
 		hudTris.Quad( p + up, p + right, p - up, p - right, color );
