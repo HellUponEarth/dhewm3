@@ -728,6 +728,23 @@ nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 	return vkv.clusters;
 }
 
+// Code Modification - Vulkan Renderer Stage 4: what the material passes need of this frame's view
+bool VK_VisBuffer_HasView( void ) {
+	return vkv.haveView;
+}
+
+void VK_VisBuffer_RenderSize( int *width, int *height ) {
+	*width = vkv.renderWidth;
+	*height = vkv.renderHeight;
+}
+
+void VK_VisBuffer_ViewportRect( int rect[4] ) {
+	for ( int i = 0; i < 4; i++ ) {
+		rect[i] = vkv.viewportRect[i];
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 4
+
 nvrhi::IBuffer *VK_VisBuffer_ViewConstants( void ) {
 	return vkv.viewConstants;
 }

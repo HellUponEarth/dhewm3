@@ -40,6 +40,14 @@ void main() {
 		return;
 	}
 	Instance inst = instances[instanceIndex];
+	// Code Modification - Vulkan Renderer Stage 4: decal instances are drawn by the decal pass
+	if ( ( inst.flags & INSTANCE_VISBUFFER ) == 0u ) {
+		if ( gl_LocalInvocationIndex == 0u ) {
+			nextVisible[inst.persistentId] = 0u;
+		}
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 4
 	Geometry geo = geometries[inst.geometry];
 	bool alpha = ( inst.flags & INSTANCE_PERFORATED ) != 0u;
 	bool always = ( inst.flags & ( INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) != 0u;

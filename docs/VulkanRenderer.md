@@ -31,6 +31,11 @@ project's "New renderer: staged plan".
 | `r_vkMaxClusters` | `1048576` | Clusters the visibility buffer can draw per frame, per list (opaque, alpha tested). |
 | `r_vkOcclusionCulling` | `1` | Two phase HZB occlusion culling; `0` draws everything in the frustum (for comparisons). |
 | `r_vkShowVisBuffer` | `0` | Show the visibility buffer: `1` clusters, `2` triangles, `3` instances. |
+| `r_vkVRCS` | `1` | Variable rate compute shading of the material pass; `0` shades every pixel. |
+| `r_vkVRCSContrast` | `0.03` | Luminance difference between neighbors below which VRCS halves the rate along that axis. |
+| `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
+| `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
+| `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -95,6 +100,31 @@ application-owned pipeline cache, and concurrent queue sharing for async compute
 Not yet: subviews (mirrors, cameras, portals) skip the visibility buffer until stage 6. The compute
 fallback for GPUs without mesh shaders isn't planned, since mesh shaders are part of the minimum spec.
 
+## Stage 4 (materials, VRCS, decals): what works
+
+* **Compute material evaluation** (deferred texturing): every visibility buffer pixel is shaded once by a
+  compute pass. Position, texture coordinates, tangent frame and vertex color come from the triangle ID
+  and perspective correct barycentrics; their screen space derivatives give the texture gradients
+  (compute shaders have no hardware derivatives). Each surface's first diffuse / bump / specular group,
+  its PBR maps (`r_pbr` materials) and its first emissive stage are evaluated into the G-buffer: albedo
+  and occlusion, octahedral normal, specular and roughness, metalness and shading model, emissive, motion.
+* **Material tiles**: an 8x8 classification pass puts each tile into the list of every material type it
+  contains (lit, unlit), and one indirect dispatch per type shades only its own tiles.
+* **VRCS** (variable rate compute shading, the software VRS of DOOM: The Dark Ages): the same pass picks
+  a rate per tile (1x1, 2x1, 1x2, 2x2) from last frame's image: low contrast along an axis, dark tiles and
+  fast motion get coarse rates. A coarse group shades one pixel and shares it within the wave; edges
+  between surfaces still shade per pixel, and motion vectors are always per pixel.
+* **Decals and the deferred G-buffer update**: lit decals (blood, scorch marks, bullet holes; the same
+  materials and coplanar test as the mesh decal pass) are drawn into premultiplied albedo, normal and
+  specular targets, then one compute pass blends them into the G-buffer before lighting.
+* Translucent surfaces, GUIs and post-process materials stay out of the visibility buffer (they are drawn
+  forward from stage 6).
+* `r_vkShowGBuffer` shows each G-buffer channel and the VRCS rates.
+
+Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
+texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo until the
+lit image exists (stage 5). Projected (box) decals come with the world light grid (stage 7).
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -104,6 +134,7 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
 * `vk_graph.cpp`: frame graph, parallel recording, async compute submission, dynamic resolution.
 * `vk_scene.cpp`: GPU scene (geometry pools, meshlets, instances, persistent IDs).
 * `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
+* `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

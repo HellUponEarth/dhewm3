@@ -725,6 +725,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_graph.cpp
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
+	renderer/Vulkan/vk_material.cpp
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp
 	renderer/Vulkan/vk_imgui.cpp

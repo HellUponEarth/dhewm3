@@ -1,0 +1,637 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
+// Compute material evaluation (deferred texturing), variable rate compute shading, decals and the
+// deferred G-buffer update. See "Materials" in vk_local.h for the pass order.
+//
+// Why compute: with a visibility buffer every pixel is shaded exactly once, whatever the overdraw, and
+// pixels can be grouped by material instead of by draw call. VRCS is the software variable rate shading
+// that id Software and Microsoft's ATG built for DOOM: The Dark Ages, since hardware VRS doesn't apply
+// to compute: low contrast, dark or fast moving tiles shade one pixel per pair or quad. The cost is a
+// classification pass (one texel fetch and a few atomics per pixel); r_vkVRCS 0 shades every pixel.
+
+// NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+#include <vector>
+
+#include "sys/platform.h"
+#include "renderer/tr_local.h"
+
+#include "renderer/Vulkan/vk_local.h"
+
+idCVar r_vkVRCS( "r_vkVRCS", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark "
+	"or fast moving tiles); 0 shades every pixel" );
+idCVar r_vkVRCSContrast( "r_vkVRCSContrast", "0.03", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: VRCS halves the rate along an axis when neighboring pixels differ less than this in luminance", 0.0f, 1.0f );
+idCVar r_vkVRCSMotion( "r_vkVRCSMotion", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: VRCS shades 2x2 where the image moves more than this many pixels per frame", 0.0f, 10000.0f );
+idCVar r_vkVRCSDark( "r_vkVRCSDark", "0.02", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: VRCS shades 2x2 where the tile's average luminance is below this", 0.0f, 1.0f );
+idCVar r_vkShowGBuffer( "r_vkShowGBuffer", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"Vulkan renderer: show the G-buffer: 1 albedo, 2 normal, 3 specular, 4 roughness / metalness / occlusion, "
+	"5 emissive, 6 motion, 7 VRCS rates", 0, 7 );
+idCVar r_vkDecalDepthTolerance( "r_vkDecalDepthTolerance", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: world units a decal may be off the surface below it", 0.0f, 100.0f );
+idCVar r_vkDecalDepthScale( "r_vkDecalDepthScale", "0.002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: plus this fraction of the view distance", 0.0f, 1.0f );
+
+const int VK_NUM_MATERIAL_TYPES = 2;	// MATERIAL_TYPE_LIT, MATERIAL_TYPE_UNLIT (material_tiles.glsl)
+const int VK_MATERIAL_TILE = 8;
+
+typedef struct {
+	uint32_t	tileCapacity;
+	uint32_t	vrcs;
+	float		contrastLimit;
+	float		motionLimit;
+	float		darkLimit;
+	float		pad;
+	float		previousScale[2];
+} vkClassifyParms_t;
+
+typedef struct {
+	uint32_t	tileCapacity;
+	uint32_t	vrcs;
+	uint32_t	pad[2];
+} vkMaterialParms_t;
+
+typedef struct {
+	uint32_t	tileCapacity;
+	uint32_t	numTypes;
+	uint32_t	pad[2];
+} vkMaterialArgsParms_t;
+
+typedef struct {
+	uint32_t	instance;
+	float		depthAlpha;
+	float		depthBeta;
+	float		depthTolerance;
+	float		depthScale;
+	float		pad[3];
+} vkDecalParms_t;
+
+typedef struct {
+	int32_t		size[2];
+	int32_t		pad[2];
+} vkUpdateParms_t;
+
+typedef struct {
+	int32_t		viewport[4];
+	int32_t		renderSize[2];
+	uint32_t	mode;
+	uint32_t	pad;
+} vkGBufferDebugParms_t;
+
+static const nvrhi::Format vkGBufferFormats[VK_GBUFFER_COUNT] = {
+	nvrhi::Format::RGBA8_UNORM,		// albedo, occlusion
+	nvrhi::Format::RG16_UNORM,		// octahedral normal
+	nvrhi::Format::RGBA8_UNORM,		// specular color, roughness
+	nvrhi::Format::RGBA8_UNORM,		// metalness, shading model
+	nvrhi::Format::R11G11B10_FLOAT,	// emissive
+	nvrhi::Format::RG16_FLOAT,		// motion
+};
+static const char *vkGBufferNames[VK_GBUFFER_COUNT] = {
+	"G-buffer albedo", "G-buffer normal", "G-buffer specular", "G-buffer params", "G-buffer emissive", "G-buffer motion"
+};
+
+static struct {
+	bool							initialized;
+
+	nvrhi::ShaderHandle				classifyCS, argsCS, litCS, unlitCS, updateCS;
+	nvrhi::ShaderHandle				decalVS, decalPS, debugVS, debugPS;
+	nvrhi::BindingLayoutHandle		classifyLayout, argsLayout, materialLayout, updateLayout, debugLayout;
+	nvrhi::ComputePipelineHandle	classifyPipeline, argsPipeline, typePipelines[VK_NUM_MATERIAL_TYPES], updatePipeline;
+	nvrhi::GraphicsPipelineHandle	decalPipeline;
+	nvrhi::GraphicsPipelineHandle	debugPipeline;
+	nvrhi::IFramebuffer *			debugPipelineFor;
+
+	// window sized targets
+	nvrhi::TextureHandle			gbuffer[VK_GBUFFER_COUNT];
+	nvrhi::TextureHandle			decalTargets[3];	// premultiplied albedo, normal, specular
+	nvrhi::FramebufferHandle		decalFramebuffer;
+	nvrhi::TextureHandle			tileRates;
+	int								targetWidth, targetHeight;
+	uint32_t						tileCapacity;		// per material type
+
+	nvrhi::BufferHandle				tiles;
+	nvrhi::BufferHandle				tileCounts;
+	nvrhi::BufferHandle				args;
+
+	nvrhi::BindingSetHandle			classifySet, argsSet, materialSet, updateSet, debugSet;
+	const void *					setKey[20];
+
+	// this view
+	int								renderWidth, renderHeight;
+	int								prevRenderWidth, prevRenderHeight;
+	int								viewportRect[4];
+	vkClassifyParms_t				classifyParms;
+	float							depthAlpha, depthBeta;
+	std::vector<uint32_t>			decals;			// instance indexes, copied for the recording thread
+	std::vector<uint32_t>			decalIndexes;	// their index counts
+	bool							haveView;
+} vkm;
+
+/*
+================================================================================================
+
+	Init / shutdown
+
+================================================================================================
+*/
+
+static nvrhi::ShaderHandle VK_MaterialShader( const char *name, nvrhi::ShaderType type ) {
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
+	if ( !bin ) {
+		common->Warning( "Vulkan: shader %s is missing", name );
+		return nullptr;
+	}
+	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
+}
+
+static nvrhi::BindingLayoutDesc VK_MaterialLayoutDesc( nvrhi::ShaderType visibility ) {
+	nvrhi::BindingLayoutDesc desc;
+	desc.visibility = visibility;
+	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	return desc;
+}
+
+void VK_Material_Init( void ) {
+	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
+	vkm.classifyCS = VK_MaterialShader( "material_classify.comp", nvrhi::ShaderType::Compute );
+	vkm.argsCS = VK_MaterialShader( "material_args.comp", nvrhi::ShaderType::Compute );
+	vkm.litCS = VK_MaterialShader( "material_lit.comp", nvrhi::ShaderType::Compute );
+	vkm.unlitCS = VK_MaterialShader( "material_unlit.comp", nvrhi::ShaderType::Compute );
+	vkm.updateCS = VK_MaterialShader( "gbuffer_update.comp", nvrhi::ShaderType::Compute );
+	vkm.decalVS = VK_MaterialShader( "decal.vert", nvrhi::ShaderType::Vertex );
+	vkm.decalPS = VK_MaterialShader( "decal.frag", nvrhi::ShaderType::Pixel );
+	vkm.debugVS = VK_MaterialShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkm.debugPS = VK_MaterialShader( "gbuffer_debug.frag", nvrhi::ShaderType::Pixel );
+
+	// classification: view, clusters, surfaces, IDs, last frame's image and motion; tile lists, counts, rates
+	nvrhi::BindingLayoutDesc classify = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
+	classify.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 10 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 13 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 15 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 16 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 2 ) );
+	classify.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkClassifyParms_t ) ) );
+	vkm.classifyLayout = vkr.device->createBindingLayout( classify );
+
+	nvrhi::BindingLayoutDesc args = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
+	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
+	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
+	args.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkMaterialArgsParms_t ) ) );
+	vkm.argsLayout = vkr.device->createBindingLayout( args );
+
+	// material passes and decals: the whole scene, tile lists, IDs, depth, samplers; G-buffer images
+	nvrhi::BindingLayoutDesc material = VK_MaterialLayoutDesc( nvrhi::ShaderType::All );
+	material.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	for ( int i = 0; i <= 12; i++ ) {
+		material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
+	}
+	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 13 ) );
+	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 14 ) );
+	material.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
+	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
+		material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
+	}
+	material.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
+	vkm.materialLayout = vkr.device->createBindingLayout( material );
+
+	nvrhi::BindingLayoutDesc update = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
+	for ( int i = 0; i < 3; i++ ) {
+		update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
+		update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
+	}
+	update.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkUpdateParms_t ) ) );
+	vkm.updateLayout = vkr.device->createBindingLayout( update );
+
+	nvrhi::BindingLayoutDesc debug = VK_MaterialLayoutDesc( nvrhi::ShaderType::All );
+	for ( int i = 0; i < 8; i++ ) {
+		debug.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
+	}
+	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkGBufferDebugParms_t ) ) );
+	vkm.debugLayout = vkr.device->createBindingLayout( debug );
+
+	if ( vkm.classifyCS ) {
+		vkm.classifyPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkm.classifyCS ).addBindingLayout( vkm.classifyLayout ) );
+	}
+	if ( vkm.argsCS ) {
+		vkm.argsPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkm.argsCS ).addBindingLayout( vkm.argsLayout ) );
+	}
+	nvrhi::IShader *typeShaders[VK_NUM_MATERIAL_TYPES] = { vkm.litCS, vkm.unlitCS };
+	for ( int i = 0; i < VK_NUM_MATERIAL_TYPES; i++ ) {
+		if ( typeShaders[i] ) {
+			vkm.typePipelines[i] = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( typeShaders[i] )
+				.addBindingLayout( vkm.materialLayout ).addBindingLayout( VK_BindlessLayout() ) );
+		}
+	}
+	if ( vkm.updateCS ) {
+		vkm.updatePipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkm.updateCS ).addBindingLayout( vkm.updateLayout ) );
+	}
+
+	{
+		nvrhi::BufferDesc desc;
+		desc.byteSize = 4 * sizeof( uint32_t );
+		desc.structStride = sizeof( uint32_t );
+		desc.canHaveUAVs = true;
+		desc.debugName = "material tile counts";
+		desc.initialState = nvrhi::ResourceStates::ShaderResource;
+		desc.keepInitialState = true;
+		vkm.tileCounts = vkr.device->createBuffer( desc );
+	}
+	{
+		nvrhi::BufferDesc desc;
+		desc.byteSize = VK_NUM_MATERIAL_TYPES * 3 * sizeof( uint32_t );
+		desc.structStride = sizeof( uint32_t );
+		desc.canHaveUAVs = true;
+		desc.isDrawIndirectArgs = true;
+		desc.debugName = "material dispatch args";
+		desc.initialState = nvrhi::ResourceStates::IndirectArgument;
+		desc.keepInitialState = true;
+		vkm.args = vkr.device->createBuffer( desc );
+	}
+	vkm.targetWidth = vkm.targetHeight = 0;
+	vkm.prevRenderWidth = vkm.prevRenderHeight = 0;
+	vkm.debugPipelineFor = NULL;
+	vkm.haveView = false;
+	vkm.initialized = vkm.classifyPipeline && vkm.argsPipeline && vkm.typePipelines[0] && vkm.typePipelines[1] && vkm.updatePipeline
+		&& vkm.decalVS && vkm.decalPS;
+	if ( !vkm.initialized ) {
+		common->Warning( "Vulkan: the material pipelines couldn't be created" );
+	}
+}
+
+void VK_Material_Shutdown( void ) {
+	vkm.initialized = false;
+	vkm.haveView = false;
+	vkm.classifySet = vkm.argsSet = vkm.materialSet = vkm.updateSet = vkm.debugSet = nullptr;
+	vkm.decalPipeline = vkm.debugPipeline = nullptr;
+	vkm.classifyPipeline = vkm.argsPipeline = vkm.updatePipeline = nullptr;
+	for ( int i = 0; i < VK_NUM_MATERIAL_TYPES; i++ ) {
+		vkm.typePipelines[i] = nullptr;
+	}
+	vkm.classifyLayout = vkm.argsLayout = vkm.materialLayout = vkm.updateLayout = vkm.debugLayout = nullptr;
+	vkm.classifyCS = vkm.argsCS = vkm.litCS = vkm.unlitCS = vkm.updateCS = nullptr;
+	vkm.decalVS = vkm.decalPS = vkm.debugVS = vkm.debugPS = nullptr;
+	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
+		vkm.gbuffer[i] = nullptr;
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		vkm.decalTargets[i] = nullptr;
+	}
+	vkm.decalFramebuffer = nullptr;
+	vkm.tileRates = nullptr;
+	vkm.tiles = vkm.tileCounts = vkm.args = nullptr;
+	vkm.targetWidth = vkm.targetHeight = 0;
+	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
+}
+
+/*
+================================================================================================
+
+	Resources
+
+================================================================================================
+*/
+
+static nvrhi::TextureHandle VK_MaterialTarget( const char *name, int width, int height, nvrhi::Format format, bool uav, bool renderTarget ) {
+	nvrhi::TextureDesc desc;
+	desc.width = width;
+	desc.height = height;
+	desc.format = format;
+	desc.isUAV = uav;
+	desc.isRenderTarget = renderTarget;
+	desc.debugName = name;
+	desc.initialState = nvrhi::ResourceStates::ShaderResource;
+	desc.keepInitialState = true;
+	if ( renderTarget ) {
+		desc.setClearValue( nvrhi::Color( 0.0f ) );
+	}
+	return vkr.device->createTexture( desc );
+}
+
+static void VK_EnsureMaterialTargets( void ) {
+	if ( vkm.gbuffer[0] && vkm.targetWidth == vkr.width && vkm.targetHeight == vkr.height ) {
+		return;
+	}
+	vkm.targetWidth = vkr.width;
+	vkm.targetHeight = vkr.height;
+	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
+		vkm.gbuffer[i] = VK_MaterialTarget( vkGBufferNames[i], vkr.width, vkr.height, vkGBufferFormats[i], true, false );
+	}
+	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
+	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
+	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
+	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
+		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ) );
+
+	int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
+	int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
+	vkm.tileRates = VK_MaterialTarget( "VRCS tile rates", tilesX, tilesY, nvrhi::Format::RGBA8_UNORM, true, false );
+	vkm.tileCapacity = (uint32_t)( tilesX * tilesY );
+	nvrhi::BufferDesc desc;
+	desc.byteSize = (uint64_t)vkm.tileCapacity * VK_NUM_MATERIAL_TYPES * sizeof( uint32_t );
+	desc.structStride = sizeof( uint32_t );
+	desc.canHaveUAVs = true;
+	desc.debugName = "material tiles";
+	desc.initialState = nvrhi::ResourceStates::ShaderResource;
+	desc.keepInitialState = true;
+	vkm.tiles = vkr.device->createBuffer( desc );
+
+	// blending premultiplied decals over each other: one, one minus source alpha on every target
+	if ( !vkm.decalPipeline ) {
+		nvrhi::GraphicsPipelineDesc pd;
+		pd.VS = vkm.decalVS;
+		pd.PS = vkm.decalPS;
+		pd.primType = nvrhi::PrimitiveType::TriangleList;
+		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
+		pd.renderState.rasterState.setCullNone();
+		for ( int i = 0; i < 3; i++ ) {
+			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
+			rt.setBlendEnable( true ).setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::InvSrcAlpha )
+				.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
+		}
+		pd.bindingLayouts = { vkm.materialLayout, VK_BindlessLayout() };
+		vkm.decalPipeline = vkr.device->createGraphicsPipeline( pd, vkm.decalFramebuffer->getFramebufferInfo() );
+		if ( !vkm.decalPipeline ) {
+			common->Warning( "Vulkan: creating the decal pipeline failed" );
+			vkm.initialized = false;
+		}
+	}
+	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
+}
+
+static void VK_EnsureMaterialSets( void ) {
+	const void *key[20] = {
+		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
+		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
+		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
+		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(), NULL, NULL };
+	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
+		return;
+	}
+	memcpy( vkm.setKey, key, sizeof( key ) );
+
+	nvrhi::BindingSetDesc classify;
+	classify.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, VK_VisBuffer_ViewConstants() ) );
+	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, VK_VisBuffer_Clusters() ) );
+	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 10, VK_Scene_Surfaces() ) );
+	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
+	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.gbuffer[VK_GBUFFER_ALBEDO] ) );
+	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 16, vkm.gbuffer[VK_GBUFFER_MOTION] ) );
+	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tiles ) );
+	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.tileCounts ) );
+	classify.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkm.tileRates ) );
+	classify.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkClassifyParms_t ) ) );
+	vkm.classifySet = vkr.device->createBindingSet( classify, vkm.classifyLayout );
+
+	nvrhi::BindingSetDesc args;
+	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tileCounts ) );
+	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.args ) );
+	args.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkMaterialArgsParms_t ) ) );
+	vkm.argsSet = vkr.device->createBindingSet( args, vkm.argsLayout );
+
+	nvrhi::IBuffer *buffers[13] = {
+		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
+		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
+		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles, vkm.tileCounts };
+	nvrhi::BindingSetDesc material;
+	material.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, VK_VisBuffer_ViewConstants() ) );
+	for ( int i = 0; i <= 12; i++ ) {
+		material.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, buffers[i] ) );
+	}
+	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
+	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 14, VK_VisBuffer_Depth() ) );
+	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
+		material.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
+	}
+	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
+		material.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i] ) );
+	}
+	material.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
+	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
+
+	nvrhi::BindingSetDesc update;
+	for ( int i = 0; i < 3; i++ ) {
+		update.addItem( nvrhi::BindingSetItem::Texture_SRV( i, vkm.decalTargets[i] ) );
+		update.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i == 0 ? VK_GBUFFER_ALBEDO : ( i == 1 ? VK_GBUFFER_NORMAL : VK_GBUFFER_SPECULAR )] ) );
+	}
+	update.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkUpdateParms_t ) ) );
+	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
+
+	nvrhi::BindingSetDesc debug;
+	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
+		debug.addItem( nvrhi::BindingSetItem::Texture_SRV( i, vkm.gbuffer[i] ) );
+	}
+	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_VisBuffer_IDs() ) );
+	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, vkm.tileRates ) );
+	debug.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkGBufferDebugParms_t ) ) );
+	vkm.debugSet = vkr.device->createBindingSet( debug, vkm.debugLayout );
+}
+
+/*
+================================================================================================
+
+	Passes (recorded on worker threads: see the rules in vk_local.h)
+
+================================================================================================
+*/
+
+static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
+	// classification and VRCS rates, then the dispatch arguments
+	cmd->clearBufferUInt( vkm.tileCounts, 0 );
+	nvrhi::ComputeState state;
+	state.pipeline = vkm.classifyPipeline;
+	state.bindings = { vkm.classifySet };
+	cmd->setComputeState( state );
+	cmd->setPushConstants( &vkm.classifyParms, sizeof( vkm.classifyParms ) );
+	cmd->dispatch( ( vkm.renderWidth + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE, ( vkm.renderHeight + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE );
+
+	vkMaterialArgsParms_t argsParms = { vkm.tileCapacity, (uint32_t)VK_NUM_MATERIAL_TYPES, { 0, 0 } };
+	state.pipeline = vkm.argsPipeline;
+	state.bindings = { vkm.argsSet };
+	cmd->setComputeState( state );
+	cmd->setPushConstants( &argsParms, sizeof( argsParms ) );
+	cmd->dispatch( 1 );
+
+	// one indirect dispatch per material type
+	vkMaterialParms_t parms = { vkm.tileCapacity, vkm.classifyParms.vrcs, { 0, 0 } };
+	for ( int type = 0; type < VK_NUM_MATERIAL_TYPES; type++ ) {
+		nvrhi::ComputeState typeState;
+		typeState.pipeline = vkm.typePipelines[type];
+		typeState.bindings = { vkm.materialSet, VK_BindlessTable() };
+		typeState.indirectParams = vkm.args;
+		cmd->setComputeState( typeState );
+		cmd->setPushConstants( &parms, sizeof( parms ) );
+		cmd->dispatchIndirect( type * 3 * sizeof( uint32_t ) );
+	}
+}
+
+static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
+	for ( int i = 0; i < 3; i++ ) {
+		cmd->clearTextureFloat( vkm.decalTargets[i], nvrhi::AllSubresources, nvrhi::Color( 0.0f ) );
+	}
+	nvrhi::GraphicsState state;
+	state.pipeline = vkm.decalPipeline;
+	state.framebuffer = vkm.decalFramebuffer;
+	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkm.renderWidth, (float)vkm.renderHeight ) );
+	state.bindings = { vkm.materialSet, VK_BindlessTable() };
+	cmd->setGraphicsState( state );
+	for ( size_t i = 0; i < vkm.decals.size(); i++ ) {
+		vkDecalParms_t parms;
+		memset( &parms, 0, sizeof( parms ) );
+		parms.instance = vkm.decals[i];
+		parms.depthAlpha = vkm.depthAlpha;
+		parms.depthBeta = vkm.depthBeta;
+		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat();
+		parms.depthScale = r_vkDecalDepthScale.GetFloat();
+		cmd->setPushConstants( &parms, sizeof( parms ) );
+		cmd->draw( nvrhi::DrawArguments().setVertexCount( vkm.decalIndexes[i] ) );
+	}
+
+	// the deferred G-buffer update
+	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, { 0, 0 } };
+	nvrhi::ComputeState cs;
+	cs.pipeline = vkm.updatePipeline;
+	cs.bindings = { vkm.updateSet };
+	cmd->setComputeState( cs );
+	cmd->setPushConstants( &update, sizeof( update ) );
+	cmd->dispatch( ( vkm.renderWidth + 7 ) / 8, ( vkm.renderHeight + 7 ) / 8 );
+}
+
+/*
+================================================================================================
+
+	Building the passes of a view (main thread)
+
+================================================================================================
+*/
+
+void VK_Material_AddPasses( const viewDef_t *view ) {
+	vkm.haveView = false;
+	if ( !vkm.initialized || !VK_VisBuffer_HasView() ) {
+		return;
+	}
+	VK_EnsureMaterialTargets();
+	if ( !vkm.initialized ) {
+		return;
+	}
+	VK_EnsureMaterialSets();
+
+	VK_VisBuffer_RenderSize( &vkm.renderWidth, &vkm.renderHeight );
+	VK_VisBuffer_ViewportRect( vkm.viewportRect );
+
+	vkClassifyParms_t &c = vkm.classifyParms;
+	memset( &c, 0, sizeof( c ) );
+	c.tileCapacity = vkm.tileCapacity;
+	// last frame's image is the rate source; there is none in the first frame (or after a resize)
+	c.vrcs = r_vkVRCS.GetBool() && vkm.prevRenderWidth > 0 ? 1 : 0;
+	c.contrastLimit = r_vkVRCSContrast.GetFloat();
+	c.motionLimit = r_vkVRCSMotion.GetFloat();
+	c.darkLimit = r_vkVRCSDark.GetFloat();
+	c.previousScale[0] = vkm.prevRenderWidth > 0 ? (float)vkm.prevRenderWidth / vkm.renderWidth : 1.0f;
+	c.previousScale[1] = vkm.prevRenderHeight > 0 ? (float)vkm.prevRenderHeight / vkm.renderHeight : 1.0f;
+	vkm.prevRenderWidth = vkm.renderWidth;
+	vkm.prevRenderHeight = vkm.renderHeight;
+
+	// Vulkan depth of the view's projection as depth = alpha + beta / w (VK_ViewProjection moves the
+	// OpenGL depth range to [0, 1]): the decal pass's distance test
+	vkm.depthAlpha = 0.5f * ( 1.0f - view->projectionMatrix[10] );
+	vkm.depthBeta = 0.5f * view->projectionMatrix[14];
+
+	VK_Graph_AddPass( "materials", VKQ_GRAPHICS, VK_MaterialPass, NULL );
+
+	const std::vector<uint32_t> &decals = VK_Scene_DecalInstances();
+	vkm.decals = decals;
+	vkm.decalIndexes.resize( decals.size() );
+	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
+	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
+	for ( size_t i = 0; i < decals.size(); i++ ) {
+		vkm.decalIndexes[i] = geometries[instances[decals[i]].geometry].numIndexes;
+	}
+	if ( !vkm.decals.empty() && vkm.decalPipeline ) {
+		VK_Graph_AddPass( "decals + G-buffer update", VKQ_GRAPHICS, VK_DecalPass, NULL );
+	}
+	vkm.haveView = true;
+}
+
+/*
+================================================================================================
+
+	Debug view
+
+================================================================================================
+*/
+
+void VK_Material_DrawDebug( nvrhi::ICommandList *cmd ) {
+	int mode = r_vkShowGBuffer.GetInteger();
+	if ( mode <= 0 || !vkm.haveView || !vkm.debugSet || !vkr.backFramebuffer || !vkm.debugPS ) {
+		return;
+	}
+	if ( !vkm.debugPipeline || vkm.debugPipelineFor != vkr.backFramebuffer.Get() ) {
+		nvrhi::GraphicsPipelineDesc desc;
+		desc.VS = vkm.debugVS;
+		desc.PS = vkm.debugPS;
+		desc.primType = nvrhi::PrimitiveType::TriangleList;
+		desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
+		desc.renderState.rasterState.setCullNone();
+		desc.bindingLayouts = { vkm.debugLayout };
+		vkm.debugPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+		vkm.debugPipelineFor = vkr.backFramebuffer.Get();
+		if ( !vkm.debugPipeline ) {
+			return;
+		}
+	}
+	nvrhi::GraphicsState state;
+	state.pipeline = vkm.debugPipeline;
+	state.framebuffer = vkr.backFramebuffer;
+	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkr.width, (float)vkr.height ) );
+	state.bindings = { vkm.debugSet };
+	cmd->setGraphicsState( state );
+	vkGBufferDebugParms_t parms;
+	memset( &parms, 0, sizeof( parms ) );
+	for ( int i = 0; i < 4; i++ ) {
+		parms.viewport[i] = vkm.viewportRect[i];
+	}
+	parms.renderSize[0] = vkm.renderWidth;
+	parms.renderSize[1] = vkm.renderHeight;
+	parms.mode = (uint32_t)mode;
+	cmd->setPushConstants( &parms, sizeof( parms ) );
+	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
+}
+
+nvrhi::ITexture *VK_Material_GBuffer( int index ) {
+	if ( index < 0 || index >= VK_GBUFFER_COUNT ) {
+		return NULL;
+	}
+	return vkm.gbuffer[index];
+}
+
+// End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
