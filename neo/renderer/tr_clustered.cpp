@@ -37,9 +37,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // ------------------------------------------------------
 // The per light work of this engine cannot all be folded into one pass. A light is only handled
 // here when its opaque interactions need no per light screen state:
-// * no stencil shadow volumes and no shadow map (noShadows lights, r_shadows 0, or no caster in
-//   range). Stencil shadows need a stencil clear per light and the soft shadow maps of
-//   tr_shadowmap.cpp keep their term in destination alpha per light.
+// * no stencil shadow volumes (noShadows lights, r_shadows 0, no caster in range, or shadow maps on).
+//   Stencil shadows need a stencil clear per light.
+// * shadow mapped lights only when their shadows are in the shadow map atlas (r_shadowMapping 1 +
+//   r_shadowMapAtlas 1): the shader then samples the atlas itself with the same projection, tile,
+//   bias and PCF taps as the atlas mask pass of tr_shadowmap.cpp. A shadow mapped light that didn't
+//   fit into the atlas uses the per light shadow map, which keeps its term in destination alpha.
 // * no normal map self shadows (r_normalMapShadows), which also live in destination alpha.
 // * not an ambient, fog or blend light, every active light stage has a 2D image, and there is
 //   room for it in the light data / image atlases.
@@ -202,8 +205,11 @@ Limits and layout of the GPU data
 static const int CF_MAX_LIGHTS			= 256;
 static const int CF_MAX_CLUSTERS		= 8192;		// cap of gridX * gridY * gridZ
 
-// light table: one row per entry, CF_LIGHT_TEXELS RGBA32F texels per row
-static const int CF_LIGHT_TEXELS		= 16;
+// light table: one row per entry, CF_LIGHT_TEXELS RGBA32F texels per row.
+// Texels 0..15 describe the light, the rest the shadow atlas faces (see CF_LT_SHADOW_FACES).
+static const int CF_SHADOW_FACE_TEXELS	= 6;	// worldToClip rows 0..3, tileScaleBias, tileClamp
+static const int CF_LT_SHADOW_FACES		= 16;	// 6 faces with all casters, then 6 without NOSELFSHADOW casters
+static const int CF_LIGHT_TEXELS		= CF_LT_SHADOW_FACES + 2 * 6 * CF_SHADOW_FACE_TEXELS;
 enum {
 	CF_LT_S = 0,			// base projection planes (light volume test)
 	CF_LT_T,
@@ -214,7 +220,8 @@ enum {
 	CF_LT_ORIGIN,			// xyz = global light origin, w = 1 if the light may add specular
 	CF_LT_COLOR,			// light stage color * backEnd.lightScale (alpha unscaled)
 	CF_LT_ATLAS,			// xy = atlas offset of the projection image, zw = scale
-	CF_LT_MISC				// x = wrap mode, y = falloff atlas row v, z = 1 if the light lights back faces
+	CF_LT_MISC,				// x = wrap mode, y = falloff atlas row v, z = 1 if the light lights back faces
+	CF_LT_SHADOW			// x = number of shadow atlas faces (0 = unshadowed)
 };
 
 // projection image atlas: CF_ATLAS_TILES x CF_ATLAS_TILES tiles of CF_ATLAS_TILE texels
@@ -244,7 +251,11 @@ enum {
 	CF_UNIT_GRID,
 	CF_UNIT_INDEX,
 	CF_UNIT_MASK,
-	CF_NUM_UNITS
+	CF_NUM_UNITS,
+	// Code Modification - Clustered Forward Shadows: only bound when a clustered light has atlas shadows
+	CF_UNIT_SHADOW_ATLAS = CF_NUM_UNITS,
+	CF_NUM_UNITS_SHADOWED
+	// End of Code Modification - Clustered Forward Shadows
 };
 
 // wrap modes of the light projection images, see CF_LT_MISC
@@ -311,6 +322,8 @@ static const char *cfFragmentShader =
 	"uniform sampler2D u_clusterGrid;\n"
 	"uniform sampler2D u_lightIndex;\n"
 	"uniform sampler2D u_lightMask;\n"
+	"uniform sampler2DShadow u_shadowAtlas;\n"
+	"uniform vec4 u_shadowFilter;\n"	// x = filter radius in atlas uv, y = depth bias, z = PCF taps (1, 4, 8, 16), w = 1 if NOSELFSHADOW receiver
 	"uniform vec4 u_viewport;\n"		// window x, y, 1/width, 1/height
 	"uniform vec4 u_grid;\n"			// gridX, gridY, gridZ, gridX * gridY
 	"uniform vec2 u_slices;\n"			// near distance, gridZ / log( far / near )
@@ -335,6 +348,62 @@ static const char *cfFragmentShader =
 	"	return texture2D( u_lightTable, vec2( ( texel + 0.5 ) * u_tableScale.x, ( light + 0.5 ) * u_tableScale.y ) );\n"
 	"}\n"
 	"bool AnyPositive( vec3 c ) { return c.r > 0.0 || c.g > 0.0 || c.b > 0.0; }\n"
+	// Code Modification - Clustered Forward Shadows: the same tap patterns as the shadow mask programs
+	// of tr_shadowmap.cpp (rotated grid, two rings of four, Poisson disk)
+	"const vec2 kGrid4[4] = vec2[4]( vec2( -0.25, -0.75 ), vec2( 0.75, -0.25 ), vec2( 0.25, 0.75 ), vec2( -0.75, 0.25 ) );\n"
+	"const vec2 kRing8[8] = vec2[8]( vec2( 1.0, 0.0 ), vec2( 0.0, 1.0 ), vec2( -1.0, 0.0 ), vec2( 0.0, -1.0 ),\n"
+	"	vec2( 0.35355339, 0.35355339 ), vec2( -0.35355339, 0.35355339 ), vec2( -0.35355339, -0.35355339 ), vec2( 0.35355339, -0.35355339 ) );\n"
+	"const vec2 kPoisson16[16] = vec2[16]( vec2( -0.94201624, -0.39906216 ), vec2( 0.94558609, -0.76890725 ),\n"
+	"	vec2( -0.09418410, -0.92938870 ), vec2( 0.34495938, 0.29387760 ), vec2( -0.91588581, 0.45771432 ), vec2( -0.81544232, -0.87912464 ),\n"
+	"	vec2( -0.38277543, 0.27676845 ), vec2( 0.97484398, 0.75648379 ), vec2( 0.44323325, -0.97511554 ), vec2( 0.53742981, -0.47373420 ),\n"
+	"	vec2( -0.26496911, -0.41893023 ), vec2( 0.79197514, 0.19090188 ), vec2( -0.24188840, 0.99706507 ), vec2( -0.81409955, 0.91437590 ),\n"
+	"	vec2( 0.19984126, 0.78641367 ), vec2( 0.14383161, -0.14100790 ) );\n"
+	"float ShadowTap( vec3 coord, vec2 offset, vec4 tileClamp ) {\n"
+	"	vec2 tc = clamp( coord.xy + offset * u_shadowFilter.x, tileClamp.xy, tileClamp.zw );\n"
+	"	return shadow2D( u_shadowAtlas, vec3( tc, coord.z ) ).r;\n"
+	"}\n"
+	// shadow term of a light: like the atlas mask pass, the last face whose frustum contains the
+	// point decides, points outside every face (or behind the light) are lit
+	"float AtlasShadow( float light, float numFaces, vec4 world ) {\n"
+	"	float result = 1.0;\n"
+	"	float base = 16.0 + u_shadowFilter.w * 36.0;\n"
+	"	for ( int f = 0; f < 6; f++ ) {\n"
+	"		if ( float( f ) >= numFaces ) {\n"
+	"			break;\n"
+	"		}\n"
+	"		float t = base + float( f ) * 6.0;\n"
+	"		vec4 clip = vec4( dot( world, LightTexel( light, t ) ), dot( world, LightTexel( light, t + 1.0 ) ),\n"
+	"			dot( world, LightTexel( light, t + 2.0 ) ), dot( world, LightTexel( light, t + 3.0 ) ) );\n"
+	"		if ( clip.w < 0.0 ) {\n"
+	"			continue;\n"
+	"		}\n"
+	"		vec3 ndc = clip.xyz / clip.w;\n"
+	"		if ( abs( ndc.x ) > 1.0 || abs( ndc.y ) > 1.0 ) {\n"
+	"			continue;\n"
+	"		}\n"
+	"		vec4 tile = LightTexel( light, t + 4.0 );\n"
+	"		vec4 tileClamp = LightTexel( light, t + 5.0 );\n"
+	"		vec3 coord = ndc * 0.5 + 0.5;\n"
+	"		coord.xy = coord.xy * tile.xy + tile.zw;\n"
+	"		coord.z -= u_shadowFilter.y;\n"
+	"		float sum = 0.0;\n"
+	"		if ( u_shadowFilter.z >= 16.0 ) {\n"
+	"			for ( int k = 0; k < 16; k++ ) { sum += ShadowTap( coord, kPoisson16[k], tileClamp ); }\n"
+	"			sum *= 0.0625;\n"
+	"		} else if ( u_shadowFilter.z >= 8.0 ) {\n"
+	"			for ( int k = 0; k < 8; k++ ) { sum += ShadowTap( coord, kRing8[k], tileClamp ); }\n"
+	"			sum *= 0.125;\n"
+	"		} else if ( u_shadowFilter.z >= 4.0 ) {\n"
+	"			for ( int k = 0; k < 4; k++ ) { sum += ShadowTap( coord, kGrid4[k], tileClamp ); }\n"
+	"			sum *= 0.25;\n"
+	"		} else {\n"
+	"			sum = ShadowTap( coord, vec2( 0.0 ), tileClamp );\n"
+	"		}\n"
+	"		result = sum;\n"
+	"	}\n"
+	"	return result;\n"
+	"}\n"
+	// End of Code Modification - Clustered Forward Shadows
 	"\n"
 	"void main() {\n"
 	// find the cluster of this pixel
@@ -437,6 +506,13 @@ static const char *cfFragmentShader =
 	"			}\n"
 	"			c.rgb = pow( g, vec3( u_gammaBrightness.w ) );\n"
 	"		}\n"
+	// Code Modification - Clustered Forward Shadows: the original blends each shadowed light pass with
+	// the shadow term in destination alpha (GL_DST_ALPHA, GL_ONE), i.e. after the clamp and gamma
+	"		float numFaces = LightTexel( light, 10.0 ).x;\n"
+	"		if ( numFaces > 0.5 ) {\n"
+	"			c *= AtlasShadow( light, numFaces, world );\n"
+	"		}\n"
+	// End of Code Modification - Clustered Forward Shadows
 	"		total += c;\n"
 	"	}\n"
 	"	gl_FragColor = total;\n"
@@ -476,6 +552,7 @@ typedef struct {
 	idVec4				color;
 	bool				specular;
 	bool				backFaces;
+	const shadowAtlasLight_t *shadow;	// Code Modification - Clustered Forward Shadows: NULL = unshadowed
 	// cluster assignment
 	idPlane				volume[6];		// world planes of the light volume, positive inside
 	float				minDist, maxDist;	// view distance range
@@ -486,6 +563,7 @@ typedef struct {
 	const drawSurf_t *	surf;			// first interaction: material, registers, space
 	const srfTriangles_t *tri;			// the full (ambient) surface that is drawn
 	idScreenRect		scissor;		// union of the interaction scissors
+	bool				noSelfShadow;	// Code Modification - Clustered Forward Shadows: from a localInteractions list (NOSELFSHADOW receiver)
 } cfGroup_t;
 
 typedef struct {
@@ -515,6 +593,8 @@ typedef struct {
 	GLint		uModelMatrix, uBumpMatrix, uDiffuseMatrix, uSpecularMatrix, uColorModulate, uColorAdd;
 	GLint		uViewport, uGrid, uSlices, uTableScale, uMaskRow, uDiffuseColor, uSpecularColor;
 	GLint		uViewOrigin, uGammaBrightness, uOptions, uOptions2;
+	GLint		uShadowFilter;		// Code Modification - Clustered Forward Shadows
+	float		shadowFilter[3];	// Code Modification - Clustered Forward Shadows: radius, bias, taps of the current view
 	GLint		uBlitSrc;
 
 	GLuint		atlasTex, falloffTex, atlasFBO, falloffFBO;
@@ -616,14 +696,14 @@ static void CF_LoadEntryPoints( void ) {
 	cf.supported = ( missing == NULL ) && glConfig.glVersion >= 2.0f
 		&& glConfig.ARBVertexProgramAvailable && glConfig.ARBFragmentProgramAvailable
 		&& ( glConfig.glVersion >= 3.0f || R_CheckExtension( "GL_ARB_texture_float" ) )
-		&& glConfig.maxTextureImageUnits >= CF_NUM_UNITS
+		&& glConfig.maxTextureImageUnits >= CF_NUM_UNITS_SHADOWED	// the shadow sampler always needs a unit of its own
 		&& glConfig.maxTextureSize >= CF_ATLAS_SIZE;
 
 	if ( missing ) {
 		common->Printf( "Clustered forward rendering unavailable: missing %s\n", missing );
 	} else if ( !cf.supported ) {
 		common->Printf( "Clustered forward rendering unavailable: needs OpenGL 2.0, float textures, %d texture image units and %d texture size\n",
-			CF_NUM_UNITS, CF_ATLAS_SIZE );
+			CF_NUM_UNITS_SHADOWED, CF_ATLAS_SIZE );
 	} else {
 		common->Printf( "Clustered forward rendering available (r_clusteredForward)\n" );
 	}
@@ -743,6 +823,10 @@ static bool CF_CreatePrograms( void ) {
 	cf.uGammaBrightness = cfgl.GetUniformLocation( p, "u_gammaBrightness" );
 	cf.uOptions = cfgl.GetUniformLocation( p, "u_options" );
 	cf.uOptions2 = cfgl.GetUniformLocation( p, "u_options2" );
+	// Code Modification - Clustered Forward Shadows
+	cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_shadowAtlas" ), CF_UNIT_SHADOW_ATLAS );
+	cf.uShadowFilter = cfgl.GetUniformLocation( p, "u_shadowFilter" );
+	// End of Code Modification - Clustered Forward Shadows
 
 	cfgl.UseProgram( cf.blitProgram );
 	cf.uBlitSrc = cfgl.GetUniformLocation( cf.blitProgram, "u_src" );
@@ -946,22 +1030,55 @@ Light selection
 
 extern idCVar r_normalMapShadows;
 extern idCVar r_normalMapShadowStrength;
+// Code Modification - Clustered Forward Shadows: the atlas mask pass settings, so both paths filter alike
+extern idCVar r_shadowMapSamples;
+extern idCVar r_shadowMapSoftness;
+extern idCVar r_shadowMapBias;
+// End of Code Modification - Clustered Forward Shadows
 
 // true if the opaque interactions of this light need per light screen state (stencil shadows,
-// shadow map or normal map self shadows in destination alpha), see the comment at the top
-static bool CF_LightNeedsOwnPass( const viewLight_t *vLight ) {
+// a per light shadow map or normal map self shadows in destination alpha), see the comment at the top.
+// *shadow is set to the light's atlas shadows when the clustered shader can sample them instead.
+static bool CF_LightNeedsOwnPass( const viewLight_t *vLight, const shadowAtlasLight_t **shadow ) {
+	*shadow = NULL;
 	if ( R_ShadowMap_ReplacesStencilShadows() ) {
 		if ( vLight->shadowMapCasters || vLight->shadowMapLocalCasters ) {
-			return true;
+			// Code Modification - Clustered Forward Shadows: lights in the shadow map atlas are sampled by
+			// the clustered shader, the others keep their per light shadow map pass
+			int atlasSize = 0;
+			if ( !RB_ShadowAtlas_Texture( &atlasSize ) || atlasSize <= 0 ) {
+				return true;
+			}
+			*shadow = RB_ShadowAtlas_FindLight( vLight );
+			if ( !*shadow || ( *shadow )->numFaces <= 0 || ( *shadow )->numFaces > 6 ) {
+				*shadow = NULL;
+				return true;
+			}
+			// End of Code Modification - Clustered Forward Shadows
 		}
 	} else if ( vLight->globalShadows || vLight->localShadows ) {
 		return true;
 	}
 	if ( r_normalMapShadows.GetBool() && r_normalMapShadowStrength.GetFloat() > 0.0f && vLight->globalInteractions ) {
+		*shadow = NULL;
 		return true;
 	}
 	return false;
 }
+
+// Code Modification - Clustered Forward Shadows: same choice as SM_MaskProgram() in tr_shadowmap.cpp
+static int CF_ShadowTaps( void ) {
+	static const int taps[4] = { 1, 4, 8, 16 };
+	int wanted = r_shadowMapSamples.GetInteger();
+	int best = taps[0];
+	for ( int i = 0; i < 4; i++ ) {
+		if ( taps[i] <= wanted ) {
+			best = taps[i];
+		}
+	}
+	return best;
+}
+// End of Code Modification - Clustered Forward Shadows
 
 static int CF_WrapMode( const idImage *image ) {
 	switch ( image->repeat ) {
@@ -1330,6 +1447,9 @@ static void CF_DrawGroup( const cfGroup_t &group, int groupIndex, int maskRows, 
 		backFaces = true;
 	}
 	cfgl.Uniform4f( cf.uOptions2, r_gammaInShader.GetBool() ? 1.0f : 0.0f, backFaces ? 1.0f : 0.0f, debug ? 1.0f : 0.0f, 0.0f );
+	// Code Modification - Clustered Forward Shadows: NOSELFSHADOW receivers use the tiles without their casters
+	cfgl.Uniform4f( cf.uShadowFilter, cf.shadowFilter[0], cf.shadowFilter[1], cf.shadowFilter[2], group.noSelfShadow ? 1.0f : 0.0f );
+	// End of Code Modification - Clustered Forward Shadows
 
 	if ( debug ) {
 		cfCombo_t flat;
@@ -1429,7 +1549,8 @@ void RB_Clustered_DrawInteractions( void ) {
 		if ( !vLight->localInteractions && !vLight->globalInteractions ) {
 			continue;
 		}
-		if ( CF_LightNeedsOwnPass( vLight ) ) {
+		const shadowAtlasLight_t *atlasShadow = NULL;
+		if ( CF_LightNeedsOwnPass( vLight, &atlasShadow ) ) {
 			continue;
 		}
 		if ( !vLight->falloffImage || vLight->falloffImage->type != TT_2D ) {
@@ -1445,6 +1566,7 @@ void RB_Clustered_DrawInteractions( void ) {
 		base.vLight = vLight;
 		base.specular = !( allowNoSpecular && vLight->lightDef->parms.noSpecular );
 		base.backFaces = lightShader->LightEffectsBackSides();
+		base.shadow = atlasShadow;	// Code Modification - Clustered Forward Shadows
 		CF_LightVolumePlanes( vLight, base.volume );
 		if ( !CF_LightBounds( base, viewDef, gridX, gridY, nearDist ) ) {
 			continue;
@@ -1543,6 +1665,7 @@ void RB_Clustered_DrawInteractions( void ) {
 					group.surf = surf;
 					group.tri = tri;
 					group.scissor = surf->scissorRect;
+					group.noSelfShadow = ( list == 0 );	// Code Modification - Clustered Forward Shadows
 					g = cfGroups.Append( group );
 					cfGroupHash.Add( key, g );
 					if ( cfGroups.Num() * CF_MASK_WIDTH > cfMask.NumAllocated() ) {
@@ -1552,6 +1675,11 @@ void RB_Clustered_DrawInteractions( void ) {
 					memset( cfMask.Ptr() + g * CF_MASK_WIDTH, 0, CF_MASK_WIDTH );
 				} else {
 					cfGroups[g].scissor.Union( surf->scissorRect );
+					// Code Modification - Clustered Forward Shadows: only shadowed lights fill localInteractions
+					if ( list == 0 ) {
+						cfGroups[g].noSelfShadow = true;
+					}
+					// End of Code Modification - Clustered Forward Shadows
 				}
 				for ( int e = l; e <= lastEntry; e++ ) {
 					cfMask[g * CF_MASK_WIDTH + e] = 255;
@@ -1632,6 +1760,7 @@ void RB_Clustered_DrawInteractions( void ) {
 	cfLightTable.SetNum( numLights * CF_LIGHT_TEXELS * 4, false );
 	memset( cfLightTable.Ptr(), 0, cfLightTable.Num() * sizeof( float ) );
 	const float atlasTexel = 1.0f / (float)CF_ATLAS_SIZE;
+	bool anyShadowed = false;	// Code Modification - Clustered Forward Shadows
 	for ( int l = 0; l < numLights; l++ ) {
 		const cfLight_t &light = cfLights[l];
 		float *t = cfLightTable.Ptr() + l * CF_LIGHT_TEXELS * 4;
@@ -1656,6 +1785,23 @@ void RB_Clustered_DrawInteractions( void ) {
 		t[CF_LT_MISC * 4 + 0] = (float)CF_WrapMode( light.image );
 		t[CF_LT_MISC * 4 + 1] = ( light.falloffSlot + 0.5f ) / (float)CF_MAX_FALLOFF_IMAGES;
 		t[CF_LT_MISC * 4 + 2] = light.backFaces ? 1.0f : 0.0f;
+		// Code Modification - Clustered Forward Shadows: the atlas faces, laid out as AtlasShadow() reads them
+		if ( light.shadow ) {
+			anyShadowed = true;
+			t[CF_LT_SHADOW * 4 + 0] = (float)light.shadow->numFaces;
+			for ( int set = 0; set < 2; set++ ) {
+				const shadowAtlasFace_t *faces = set ? light.shadow->noSelfShadowFaces : light.shadow->faces;
+				for ( int f = 0; f < light.shadow->numFaces; f++ ) {
+					float *ft = t + ( CF_LT_SHADOW_FACES + ( set * 6 + f ) * CF_SHADOW_FACE_TEXELS ) * 4;
+					for ( int r = 0; r < 4; r++ ) {
+						memcpy( ft + r * 4, faces[f].worldToClip[r].ToFloatPtr(), 4 * sizeof( float ) );
+					}
+					memcpy( ft + 16, faces[f].tileScaleBias.ToFloatPtr(), 4 * sizeof( float ) );
+					memcpy( ft + 20, faces[f].tileClamp.ToFloatPtr(), 4 * sizeof( float ) );
+				}
+			}
+		}
+		// End of Code Modification - Clustered Forward Shadows
 	}
 
 	if ( r_showClusters.GetInteger() == 2 ) {
@@ -1697,6 +1843,12 @@ void RB_Clustered_DrawInteractions( void ) {
 	CF_BindTexture( CF_UNIT_FALLOFF_ATLAS, cf.falloffTex );
 	CF_SelectUnit( CF_UNIT_SPECULAR_TABLE );
 	globalImages->specularTableImage->Bind();
+	// Code Modification - Clustered Forward Shadows: the atlas already has compare mode set for shadow2D
+	int shadowAtlasSize = 1;
+	if ( anyShadowed ) {
+		CF_BindTexture( CF_UNIT_SHADOW_ATLAS, RB_ShadowAtlas_Texture( &shadowAtlasSize ) );
+	}
+	// End of Code Modification - Clustered Forward Shadows
 
 	//
 	// draw
@@ -1713,6 +1865,11 @@ void RB_Clustered_DrawInteractions( void ) {
 	float gammaParm[4];
 	R_PostProcess_GetShaderGammaBrightness( gammaParm );
 	cfgl.Uniform4fv( cf.uGammaBrightness, 1, gammaParm );
+	// Code Modification - Clustered Forward Shadows: same filter radius and bias as the atlas mask pass
+	cf.shadowFilter[0] = r_shadowMapSoftness.GetFloat() / (float)Max( 1, shadowAtlasSize );
+	cf.shadowFilter[1] = r_shadowMapBias.GetFloat();
+	cf.shadowFilter[2] = (float)CF_ShadowTaps();
+	// End of Code Modification - Clustered Forward Shadows
 
 	// same blend / depth state as the original opaque interactions, no shadow mask
 	qglStencilFunc( GL_ALWAYS, 128, 255 );
@@ -1736,7 +1893,9 @@ void RB_Clustered_DrawInteractions( void ) {
 	qglDisableClientState( GL_COLOR_ARRAY );
 
 	cfgl.UseProgram( 0 );
-	for ( int unit = CF_NUM_UNITS - 1; unit >= 0; unit-- ) {
+	// Code Modification - Clustered Forward Shadows: also unbinds the shadow atlas unit when it was used
+	for ( int unit = ( anyShadowed ? CF_NUM_UNITS_SHADOWED : CF_NUM_UNITS ) - 1; unit >= 0; unit-- ) {
+	// End of Code Modification - Clustered Forward Shadows
 		CF_BindTexture( unit, 0 );
 	}
 	backEnd.glState.currenttmu = -1;
