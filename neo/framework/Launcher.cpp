@@ -95,6 +95,14 @@ bool Com_ApplyLauncherGraphics( void ) {
 }
 // End of Code Modification - Launcher Graphics
 
+// Code Modification - Launcher Editor: set when the player picked "Editor" instead of "Play"
+static bool launcherStartsEditor = false;
+
+bool Com_LauncherStartsEditor( void ) {
+	return launcherStartsEditor;
+}
+// End of Code Modification - Launcher Editor
+
 #if defined( IMGUI_DISABLE ) || defined( ID_DEDICATED )
 
 bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
@@ -1076,6 +1084,7 @@ static void ApplySelection( launcherState_t &st ) {
 enum launcherResult_t {
 	LAUNCHER_RUNNING,
 	LAUNCHER_PLAY,
+	LAUNCHER_EDITOR,	// Code Modification - Launcher Editor: like Play, then open the level editor
 	LAUNCHER_QUIT
 };
 
@@ -1738,7 +1747,27 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		ImGui::SetTooltip( "Start with \"+set com_launcher 2\" to bring it back when it's hidden." );
 	}
 	const float buttonWidth = ImGui::CalcTextSize( "Quit" ).x * 3.0f;
+	// Code Modification - Launcher Editor: the level editor only exists in builds with the id tools
+	// (TOOLS=ON, Visual Studio + MFC). Other builds have no editor, so the button isn't shown at all.
+#ifdef ID_ALLOW_TOOLS
+	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
+	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
+	if ( st.selectedGame >= 0 ) {
+		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
+			result = LAUNCHER_EDITOR;
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Start the selected game and mods straight in the level editor (Radiant),\n"
+				"like starting with \"+editor\". The game runs in a window." );
+		}
+	} else {
+		ImGui::Dummy( ImVec2( editorWidth, 0 ) );
+	}
+	ImGui::SameLine();
+#else
 	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - ImGui::GetStyle().ItemSpacing.x );
+#endif
+	// End of Code Modification - Launcher Editor
 	// without a game there is nothing to play, so the button is hidden rather than greyed out
 	if ( st.selectedGame >= 0 ) {
 		if ( ImGui::Button( "Play", ImVec2( buttonWidth, 0 ) ) || ( ImGui::IsKeyPressed( ImGuiKey_Enter, false ) && !ImGui::IsAnyItemActive() ) ) {
@@ -1963,7 +1992,10 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 
 	launcherResult_t result = RunLauncherWindow( *st );
 
-	bool play = ( result == LAUNCHER_PLAY );
+	// Code Modification - Launcher Editor: the editor starts the same game and mods as Play
+	bool play = ( result == LAUNCHER_PLAY || result == LAUNCHER_EDITOR );
+	launcherStartsEditor = ( result == LAUNCHER_EDITOR );
+	// End of Code Modification - Launcher Editor
 	if ( play && st->selectedGame >= 0 ) {
 		ApplySelection( *st );
 	}
