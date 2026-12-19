@@ -889,7 +889,10 @@ void VK_EnsureBackBuffer( void ) {
 	nvrhi::TextureDesc cdesc;
 	cdesc.width = w;
 	cdesc.height = h;
-	cdesc.format = nvrhi::Format::RGBA8_UNORM;
+	// Code Modification - Vulkan Renderer Stage 9: half floats, so the lit image, additive surfaces and the
+	// post chain keep values above 1 (tone mapped by the post chain, clamped by present without it)
+	cdesc.format = nvrhi::Format::RGBA16_FLOAT;
+	// End of Code Modification - Vulkan Renderer Stage 9
 	cdesc.debugName = "backColor";
 	cdesc.isRenderTarget = true;
 	cdesc.setClearValue( nvrhi::Color( 0.0f, 0.0f, 0.0f, 1.0f ) );
@@ -1128,6 +1131,7 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
@@ -1268,6 +1272,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Lighting_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
+	VK_Post_Init();	// Code Modification - Vulkan Renderer Stage 9: resolve and post-processing
 
 	vkr.active = true;
 	return true;

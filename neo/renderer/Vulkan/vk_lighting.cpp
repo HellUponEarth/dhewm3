@@ -101,7 +101,7 @@ typedef struct {
 	int32_t		viewport[4];
 	int32_t		renderSize[2];
 	uint32_t	mode;
-	uint32_t	pad;
+	uint32_t	hdr;			// Code Modification - Vulkan Renderer Stage 9: 1 = no clamp (the post chain tone maps)
 	float		fog[4];			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } vkCompositeParms_t;
 
@@ -832,6 +832,13 @@ bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
 	for ( int i = 0; i < 4; i++ ) {
 		parms.viewport[i] = vkl.viewportRect[i];
 	}
+	// Code Modification - Vulkan Renderer Stage 9: with the post chain the view is drawn at render resolution
+	// into the corner of its area (one lit texel per pixel), unclamped
+	if ( VK_Post_Active() ) {
+		VK_Post_SceneRect( parms.viewport );
+		parms.hdr = 1;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 9
 	parms.renderSize[0] = vkl.renderWidth;
 	parms.renderSize[1] = vkl.renderHeight;
 	parms.mode = (uint32_t)r_vkShowLighting.GetInteger();

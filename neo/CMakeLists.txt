@@ -732,6 +732,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
+	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp
 	renderer/Vulkan/vk_imgui.cpp

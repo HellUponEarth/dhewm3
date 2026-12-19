@@ -1,0 +1,75 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 9: camera and per object motion blur at output resolution.
+// Each pixel averages the image along its own motion (the motion vectors of the G-buffer, the jitter taken
+// out, times r_vkMotionBlur's shutter). A sample closer to the camera than the pixel only counts when its
+// own motion reaches the pixel, so a still foreground (the view weapon) doesn't smear into a moving
+// background, while a moving object still blurs over what is behind it.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// TAA output
+layout( set = 0, binding = 1 ) uniform texture2D motion;		// render resolution
+layout( set = 0, binding = 2 ) uniform texture2D viewDepth;	// render resolution
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
+
+ivec2 RenderPixel( vec2 u ) {
+	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
+}
+
+// motion of the surface at output uv u, in output pixels for the shutter
+vec2 PixelMotion( ivec2 r ) {
+	vec2 mv = texelFetch( motion, r, 0 ).rg - ( pc.jitter.xy - pc.jitter.zw );
+	vec2 v = mv * vec2( pc.outRect.zw ) * pc.motionBlur.x;
+	float len = length( v );
+	return len > pc.motionBlur.y ? v * ( pc.motionBlur.y / len ) : v;
+}
+
+float Depth( ivec2 r ) {
+	float w = texelFetch( viewDepth, r, 0 ).r;
+	return w > 0.0 ? w : 1e20;
+}
+
+void main() {
+	ivec2 o = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( o, pc.outRect.zw ) ) ) {
+		return;
+	}
+	vec2 outSize = vec2( pc.outRect.zw );
+	vec2 u = ( vec2( o ) + 0.5 ) / outSize;
+	vec3 center = texelFetch( image, o, 0 ).rgb;
+	ivec2 r = RenderPixel( u );
+	vec2 v = PixelMotion( r );
+	float len = length( v );
+	if ( pc.motionBlur.w <= 0.0 || len < 0.5 ) {
+		imageStore( outImage, o, vec4( center, 1.0 ) );
+		return;
+	}
+	float depth = Depth( r );
+	int samples = max( int( pc.motionBlur.z ), 2 );
+	float jitter = PostNoise( vec2( o ), pc.film.z ) - 0.5;
+	vec3 sum = center;
+	float weightSum = 1.0;
+	vec2 toTex = 1.0 / pc.sizes.xy;
+	for ( int i = 0; i < samples; i++ ) {
+		float t = ( ( float( i ) + 0.5 + jitter ) / float( samples ) ) - 0.5;	// -0.5 .. 0.5 of the motion
+		vec2 pos = vec2( o ) + 0.5 + v * t;
+		if ( any( lessThan( pos, vec2( 0.0 ) ) ) || any( greaterThanEqual( pos, outSize ) ) ) {
+			continue;
+		}
+		ivec2 rs = RenderPixel( pos / outSize );
+		float w = 1.0;
+		if ( Depth( rs ) < depth * 0.98 ) {
+			// a closer surface: only if its own blur covers this pixel
+			float reach = length( PixelMotion( rs ) ) * 0.5;
+			w = clamp( reach / max( abs( t ) * len, 1e-3 ), 0.0, 1.0 );
+		}
+		sum += textureLod( sampler2D( image, linearClamp ), pos * toTex, 0.0 ).rgb * w;
+		weightSum += w;
+	}
+	imageStore( outImage, o, vec4( sum / weightSum, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

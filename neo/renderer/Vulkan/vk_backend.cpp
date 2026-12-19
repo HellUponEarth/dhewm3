@@ -731,6 +731,24 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	} else {
 		scissor = VK_GLRectToTopDown( vp.x1, vp.y1, vp.x2 + 1 - vp.x1, vp.y2 + 1 - vp.y1, vkr.height );
 	}
+	// Code Modification - Vulkan Renderer Stage 9: with the post chain the view is drawn at render resolution
+	// into the bottom left corner of its area: the scissor shrinks with it (rounded outwards)
+	if ( VK_Post_Active() ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		nvrhi::Rect view = VK_GLRectToTopDown( vp.x1, vp.y1, vp.x2 + 1 - vp.x1, vp.y2 + 1 - vp.y1, vkr.height );
+		float sx = (float)scene[2] / Max( view.maxX - view.minX, 1 );
+		float sy = (float)scene[3] / Max( view.maxY - view.minY, 1 );
+		// distances from the view's bottom left corner, which the scene rect shares
+		float x0 = ( scissor.minX - view.minX ) * sx, x1 = ( scissor.maxX - view.minX ) * sx;
+		float y0 = ( view.maxY - scissor.maxY ) * sy, y1 = ( view.maxY - scissor.minY ) * sy;
+		int sceneBottom = scene[1] + scene[3];
+		scissor.minX = scene[0] + (int)floorf( x0 );
+		scissor.maxX = scene[0] + (int)ceilf( x1 );
+		scissor.minY = sceneBottom - (int)ceilf( y1 );
+		scissor.maxY = sceneBottom - (int)floorf( y0 );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 9
 	scissor.minX = Max( scissor.minX, 0 );
 	scissor.minY = Max( scissor.minY, 0 );
 	scissor.maxX = Min( scissor.maxX, vkr.width );
@@ -1210,6 +1228,14 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 
 	const idScreenRect &vp = vkb.view->viewport;
 	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	// Code Modification - Vulkan Renderer Stage 9: the scene's size when it is drawn at render resolution
+	if ( VK_Post_Active() ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		w = scene[2];
+		h = scene[3];
+	}
+	// End of Code Modification - Vulkan Renderer Stage 9
 	VK_SetVec4( u.extra[0], scroll[0], scroll[1], magnitude[0], magnitude[1] );
 	VK_SetVec4( u.extra[1], vkb.view->projectionMatrix[0], useMask ? 1.0f : 0.0f, useVertexColor ? 1.0f : 0.0f, (float)vkr.height );
 	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
@@ -1299,7 +1325,17 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		}
 		if ( vkb.is3D ) {
 			const idScreenRect &vp = vkb.view->viewport;
-			globalImages->currentRenderImage->CopyFramebuffer( vp.x1, vp.y1, vp.x2 - vp.x1 + 1, vp.y2 - vp.y1 + 1, true );
+			// Code Modification - Vulkan Renderer Stage 9: with the post chain only the render resolution
+			// corner of the view's area holds the scene (heat haze maps its pixels with the same size)
+			int w = vp.x2 - vp.x1 + 1, h = vp.y2 - vp.y1 + 1;
+			if ( VK_Post_Active() ) {
+				int scene[4];
+				VK_Post_SceneRect( scene );
+				w = scene[2];
+				h = scene[3];
+			}
+			globalImages->currentRenderImage->CopyFramebuffer( vp.x1, vp.y1, w, h, true );
+			// End of Code Modification - Vulkan Renderer Stage 9
 		}
 		backEnd.currentRenderCopied = true;
 		copied = true;
@@ -1359,6 +1395,16 @@ static void VK_DrawView( const viewDef_t *view ) {
 	if ( numDrawSurfs <= 0 ) {
 		return;
 	}
+
+	// Code Modification - Vulkan Renderer Stage 9: the main view goes through the temporal upscaler and the
+	// post chain: it is drawn at render resolution into the bottom left corner of its area, with the jitter
+	// in its projection (set here, before any pass reads the matrix)
+	if ( vkb.is3D && VK_Post_BeginView( view, vkb.historyView ) ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		vkb.viewport = nvrhi::Viewport( (float)scene[0], (float)( scene[0] + scene[2] ), (float)scene[1], (float)( scene[1] + scene[3] ), 0.0f, 1.0f );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 9
 
 	if ( vkb.is3D ) {
 		// the GPU-driven passes: scene upload (stage 2), the visibility buffer (stage 3), materials (stage 4)
@@ -1425,6 +1471,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 	if ( processed < numDrawSurfs ) {
 		VK_DrawShaderPasses( drawSurfs + processed, numDrawSurfs - processed );
 	}
+	// Code Modification - Vulkan Renderer Stage 9: temporal upscale, motion blur, exposure, bloom, tone map,
+	// sharpening into the view's area (nothing when the view is not in the post chain)
+	if ( vkb.is3D ) {
+		VK_Post_Resolve( VK_FrameList(), vkb.lit );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 9
 }
 
 /*
