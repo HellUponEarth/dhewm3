@@ -145,6 +145,11 @@ typedef struct srfTriangles_s {
 	// Appended last so code that only uses srfTriangles_t pointers (game DLLs) is unaffected.
 	struct gpuSkinSurface_s *	gpuSkin;
 	// End of Code Modification - GPU Skinning
+
+	// Code Modification - GPU Shadow Volumes: appended for the same reason as gpuSkin (tr_gpushadow.cpp).
+	struct deformInfo_s *		gpuShadowDeform;		// MD5 surfaces: shared topology the GPU shadow volume is built from (not owned)
+	bool						gpuShadowVolume;		// interaction shadow surface extruded on the GPU from ambientSurface
+	// End of Code Modification - GPU Shadow Volumes
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

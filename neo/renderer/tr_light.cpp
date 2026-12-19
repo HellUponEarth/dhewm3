@@ -65,6 +65,9 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 		return tri->ambientCache != NULL;
 	}
 	// End of Code Modification - GPU Skinning
+	// Code Modification - Full GPU Skinning: this path uploads tri->verts, so they must be skinned.
+	R_GpuSkin_EnsureCpuPositions( tri );
+	// End of Code Modification - Full GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );
@@ -169,6 +172,8 @@ void R_CreateVertexProgramShadowCache( srfTriangles_t *tri ) {
 	if ( tri->verts == NULL ) {
 		return;
 	}
+
+	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: uploads the positions
 
 	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
 	bool tempOnStack;
@@ -1418,6 +1423,7 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 		// debugging tool to make sure we are have the correct pre-calculated bounds
 		if ( r_checkBounds.GetBool() ) {
 			int j, k;
+			R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: debug check reads positions
 			for ( j = 0 ; j < tri->numVerts ; j++ ) {
 				for ( k = 0 ; k < 3 ; k++ ) {
 					if ( tri->verts[j].xyz[k] > tri->bounds[1][k] + CHECK_BOUNDS_EPSILON

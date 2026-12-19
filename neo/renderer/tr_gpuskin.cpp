@@ -75,6 +75,32 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // Cost: r_gpuSkinning 0 (default) allocates nothing and takes the original code path. With 1 the
 // GPU runs one vertex shader invocation per skinned vertex and frame (a loop over its weights) and
 // the CPU uploads 96 bytes per joint instead of 60 bytes per vertex.
+//
+// Code Modification - Full GPU Skinning: r_gpuSkinningFull
+// ---------------------------------------------------------
+// With r_gpuSkinningFull 1 (needs r_gpuSkinning 1) the CPU no longer skins positions every frame
+// either. idMD5Mesh::UpdateSurface() only copies the entity's joints (48 bytes per joint) and sets
+// conservative surface bounds from the joint origins and the largest weight offset of every joint
+// (every vertex is a convex combination of points inside those spheres, so the box always holds
+// the real surface). The CPU positions become "pending": R_GpuSkin_EnsureCpuPositions() skins them
+// on demand, at most once per instantiation, from the joint copy, so it is also safe in a later frame
+// of a cached model. The CPU consumers ask for them where they read tri->verts: traces, overlays,
+// decals, CPU shadow volumes, light triangle culling, tangent / face plane derivation, ray tracing.
+// The ones that would otherwise force a CPU skin every frame get a GPU friendly alternative instead:
+// * light triangles of a pending surface reference all of its indexes (no per triangle light culling;
+//   this is what the BFG edition does for skinned meshes; the light pass is scissored and the light
+//   projection / falloff textures are zero outside the light, so only fill rate changes);
+// * stencil shadow volumes come from tr_gpushadow.cpp (r_gpuShadowVolumes 1), which reads the skinned
+//   positions straight from the ambient vertex cache block;
+// * depth prepass draw merging (r_drawMerge) hands pending surfaces back to the original depth pass,
+//   which draws the GPU written vertex cache block.
+// Materials that read CPU positions during the front end (subviews, GUI surfaces, skybox and wobble sky
+// texgen) keep the r_gpuSkinningFull 0 behaviour. Overlays (blood splats on monsters) still need CPU
+// positions every frame the entity is re-instantiated, because AddOverlaySurfacesToModel() copies
+// them; such entities pay the original skinning cost, nothing more.
+// Cost: 0 (default) takes the PR 16 path exactly. 1 adds a joint copy per surface and frame on the
+// CPU and saves the SIMD skinning of every vertex unless a consumer asks for it.
+// End of Code Modification - Full GPU Skinning
 
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
@@ -85,6 +111,10 @@ idCVar r_gpuSkinning( "r_gpuSkinning", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 	"skin MD5 meshes on the GPU with transform feedback (needs OpenGL 3.0). 0 = original CPU skinning and tangent derivation" );
 idCVar r_showGpuSkinning( "r_showGpuSkinning", "0", CVAR_RENDERER | CVAR_BOOL,
 	"print the number of GPU skinned surfaces, vertexes and joints every frame" );
+// Code Modification - Full GPU Skinning: separate switch, so r_gpuSkinning 1 alone keeps the PR 16 behaviour.
+idCVar r_gpuSkinningFull( "r_gpuSkinningFull", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with r_gpuSkinning 1: don't skin MD5 positions on the CPU every frame, only when a CPU consumer (traces, overlays, decals, CPU shadow volumes, ray tracing) asks for them. 0 = original per frame CPU positions" );
+// End of Code Modification - Full GPU Skinning
 
 /*
 =================================================================================
@@ -211,6 +241,18 @@ struct gpuSkinMesh_s {
 	// GL objects, recreated after a vid_restart from the arrays above
 	GLuint			vbo;
 	GLuint			weightTex;
+
+	// Code Modification - Full GPU Skinning: what R_GpuSkin_EnsureCpuPositions() and the conservative
+	// bounds need. The weight arrays belong to the idMD5Mesh, which outlives this struct.
+	const idVec4 *	cpuWeights;			// idMD5Mesh::scaledWeights
+	const int *		cpuWeightIndex;		// idMD5Mesh::weightIndex
+	int				cpuNumWeights;
+	int				numSourceVerts;		// vertexes before the mirrored seam copies
+	int				numBoundJoints;		// joints with at least one weight
+	int *			boundJoints;		// [numBoundJoints]
+	float *			boundRadius;		// [numBoundJoints] largest weight offset of the joint
+	float			weightSumError;		// largest | 1 - sum of a vertex's weights |
+	// End of Code Modification - Full GPU Skinning
 };
 
 // one skinned surface (srfTriangles_t::gpuSkin)
@@ -219,6 +261,15 @@ struct gpuSkinSurface_s {
 	const idJointMat *	joints;			// renderEntity_t::joints, only valid during frameCount
 	int					numJoints;
 	int					frameCount;		// tr.frameCount of the instantiation, -1 = CPU path
+
+	// Code Modification - Full GPU Skinning: tri->verts positions not skinned yet (r_gpuSkinningFull).
+	// jointCopy holds the pose of the instantiation, so the positions can be skinned (CPU) or the
+	// vertex cache refilled (GPU) after renderEntity_t::joints may have changed or been freed.
+	bool				cpuPositionsPending;
+	bool				jointCopyValid;	// jointCopy holds the pose of the current instantiation
+	idJointMat *		jointCopy;
+	int					jointCopyAlloc;
+	// End of Code Modification - Full GPU Skinning
 };
 
 typedef struct {
@@ -660,6 +711,10 @@ void R_GpuSkin_FreeMesh( gpuSkinMesh_t *mesh ) {
 	Mem_Free( mesh->vertexData );
 	Mem_Free( mesh->weightData );
 	Mem_Free( mesh->bindRotation );
+	// Code Modification - Full GPU Skinning
+	Mem_Free( mesh->boundJoints );
+	Mem_Free( mesh->boundRadius );
+	// End of Code Modification - Full GPU Skinning
 	Mem_Free( mesh );
 }
 
@@ -677,12 +732,20 @@ bool R_GpuSkin_AttachSurface( srfTriangles_t *tri, gpuSkinMesh_t *mesh, const id
 	if ( mesh == NULL || joints == NULL || numJoints != mesh->numJoints || tri->numVerts != mesh->numOutputVerts ) {
 		if ( tri->gpuSkin ) {
 			tri->gpuSkin->frameCount = -1;
+			// Code Modification - Full GPU Skinning: the caller skinned tri->verts on the CPU.
+			tri->gpuSkin->cpuPositionsPending = false;
+			tri->gpuSkin->jointCopyValid = false;
+			// End of Code Modification - Full GPU Skinning
 		}
 		return false;
 	}
 	if ( tri->gpuSkin == NULL ) {
 		tri->gpuSkin = (gpuSkinSurface_t *)Mem_ClearedAlloc( sizeof( gpuSkinSurface_t ) );
 	}
+	// Code Modification - Full GPU Skinning: positions skinned by the caller until R_GpuSkin_DeferCpuPositions() says otherwise.
+	tri->gpuSkin->cpuPositionsPending = false;
+	tri->gpuSkin->jointCopyValid = false;
+	// End of Code Modification - Full GPU Skinning
 	tri->gpuSkin->mesh = mesh;
 	tri->gpuSkin->joints = joints;
 	tri->gpuSkin->numJoints = numJoints;
@@ -699,6 +762,7 @@ From R_ReallyFreeStaticTriSurf().
 */
 void R_GpuSkin_FreeSurface( srfTriangles_t *tri ) {
 	if ( tri->gpuSkin ) {
+		Mem_Free16( tri->gpuSkin->jointCopy );	// Code Modification - Full GPU Skinning
 		Mem_Free( tri->gpuSkin );
 		tri->gpuSkin = NULL;
 	}
@@ -764,9 +828,19 @@ bool R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri ) {
 
 	// the joints pointer is only known to be valid during the frame the model was instantiated in;
 	// a cache purged later (cached model of an entity that didn't change) is rebuilt on the CPU
-	if ( skin == NULL || skin->frameCount != tr.frameCount || !R_GpuSkin_Enabled() ) {
+	// Code Modification - Full GPU Skinning: ... unless the pose was copied (r_gpuSkinningFull), then
+	// the GPU refills it from the copy and the positions can stay pending.
+	if ( skin == NULL || skin->frameCount < 0 || !R_GpuSkin_Enabled() ) {
 		return false;
 	}
+	const idJointMat *poseJoints = skin->joints;
+	if ( skin->frameCount != tr.frameCount ) {
+		if ( !skin->jointCopyValid ) {
+			return false;
+		}
+		poseJoints = skin->jointCopy;
+	}
+	// End of Code Modification - Full GPU Skinning
 	gpuSkinMesh_t *mesh = skin->mesh;
 	if ( tri->numVerts != mesh->numOutputVerts || !GS_CreateMeshGL( mesh ) ) {
 		return false;
@@ -780,7 +854,7 @@ bool R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri ) {
 		gs.jointSets.SetNum( 0, false );
 	}
 
-	const int jointBase = GS_AddJoints( mesh, skin->joints, skin->numJoints );
+	const int jointBase = GS_AddJoints( mesh, poseJoints, skin->numJoints ); // Code Modification - Full GPU Skinning: poseJoints
 	if ( jointBase < 0 ) {
 		return false;
 	}
@@ -802,6 +876,203 @@ bool R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri ) {
 	job.jointBase = jointBase;
 	return true;
 }
+
+// Code Modification - Full GPU Skinning: deferred CPU positions (r_gpuSkinningFull)
+
+/*
+==================
+R_GpuSkin_FullEnabled
+
+True when MD5 positions may be left pending on the CPU (r_gpuSkinningFull 1 on top of a working
+r_gpuSkinning 1).
+==================
+*/
+bool R_GpuSkin_FullEnabled( void ) {
+	return r_gpuSkinningFull.GetBool() && R_GpuSkin_Enabled();
+}
+
+/*
+==================
+R_GpuSkin_SetCpuSource
+
+Called once per mesh by idMD5Mesh::GetGpuSkinMesh(). Records the CPU weights for on demand
+skinning and finds, for every joint that has weights, the largest weight offset. A skinned vertex is
+sum_k w_k * ( R_k * o_k + t_k ) with weights adding up to 1, a convex combination of points that lie
+within |o_k| of their joint origin t_k, so the box around those spheres always holds the surface.
+Exporters don't always make the weights add up to exactly 1; a vertex with weight sum S is S times
+such a convex combination, so the box also grows by max |S - 1| times the farthest sphere point.
+==================
+*/
+void R_GpuSkin_SetCpuSource( gpuSkinMesh_t *mesh, const idVec4 *scaledWeights, const int *weightIndex, int numWeights, int numSourceVerts ) {
+	if ( mesh == NULL ) {
+		return;
+	}
+	mesh->cpuWeights = scaledWeights;
+	mesh->cpuWeightIndex = weightIndex;
+	mesh->cpuNumWeights = numWeights;
+	mesh->numSourceVerts = numSourceVerts;
+
+	Mem_Free( mesh->boundJoints );
+	Mem_Free( mesh->boundRadius );
+	mesh->boundJoints = NULL;
+	mesh->boundRadius = NULL;
+	mesh->numBoundJoints = 0;
+
+	idList<float> radius;
+	radius.SetNum( mesh->numJoints );
+	for ( int j = 0; j < mesh->numJoints; j++ ) {
+		radius[j] = -1.0f;
+	}
+	mesh->weightSumError = 0.0f;
+	float weightSum = 0.0f;
+	for ( int i = 0; i < numWeights; i++ ) {
+		weightSum += scaledWeights[i].w;
+		if ( weightIndex[i * 2 + 1] != 0 ) {	// last weight of a vertex
+			mesh->weightSumError = Max( mesh->weightSumError, idMath::Fabs( 1.0f - weightSum ) );
+			weightSum = 0.0f;
+		}
+		const int joint = weightIndex[i * 2 + 0] / (int)sizeof( idJointMat );
+		if ( joint < 0 || joint >= mesh->numJoints ) {
+			continue;
+		}
+		const idVec4 &w = scaledWeights[i];
+		// scaledWeights hold offset * weight; a zero weight contributes nothing
+		const float len = ( w.w > 0.0f ) ? w.ToVec3().Length() / w.w : 0.0f;
+		if ( len > radius[joint] ) {
+			radius[joint] = len;
+		}
+	}
+	for ( int j = 0; j < mesh->numJoints; j++ ) {
+		if ( radius[j] >= 0.0f ) {
+			mesh->numBoundJoints++;
+		}
+	}
+	if ( mesh->numBoundJoints == 0 ) {
+		return;
+	}
+	mesh->boundJoints = (int *)Mem_Alloc( mesh->numBoundJoints * sizeof( int ) );
+	mesh->boundRadius = (float *)Mem_Alloc( mesh->numBoundJoints * sizeof( float ) );
+	int n = 0;
+	for ( int j = 0; j < mesh->numJoints; j++ ) {
+		if ( radius[j] >= 0.0f ) {
+			mesh->boundJoints[n] = j;
+			// a little slack for the float rounding of the skinning sums
+			mesh->boundRadius[n] = radius[j] * 1.001f + 0.01f;
+			n++;
+		}
+	}
+}
+
+/*
+==================
+R_GpuSkin_MaterialAllowsDeferral
+
+Materials whose front end processing reads CPU positions every frame (subview culling, GUI surface
+axes, skybox / wobble sky texgen) gain nothing from pending positions, so they keep them up to date.
+Deforms already keep the whole surface on the CPU path.
+==================
+*/
+bool R_GpuSkin_MaterialAllowsDeferral( const idMaterial *shader ) {
+	if ( shader == NULL || shader->Deform() != DFRM_NONE || shader->HasSubview() || shader->HasGui() ) {
+		return false;
+	}
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		const texgen_t tg = shader->GetStage( i )->texture.texgen;
+		if ( tg == TG_SKYBOX_CUBE || tg == TG_WOBBLESKY_CUBE ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+==================
+R_GpuSkin_DeferCpuPositions
+
+Called right after a successful R_GpuSkin_AttachSurface(), instead of skinning tri->verts. Copies
+the pose, marks the positions pending and sets conservative bounds. Returns false (and changes
+nothing) when the mesh lacks the data, in which case the caller skins on the CPU as before.
+==================
+*/
+bool R_GpuSkin_DeferCpuPositions( srfTriangles_t *tri ) {
+	gpuSkinSurface_t *skin = tri->gpuSkin;
+	if ( skin == NULL || skin->frameCount != tr.frameCount || skin->mesh == NULL ) {
+		return false;
+	}
+	const gpuSkinMesh_t *mesh = skin->mesh;
+	if ( mesh->cpuWeights == NULL || mesh->numBoundJoints == 0 || tri->verts == NULL
+		|| mesh->numSourceVerts + tri->numMirroredVerts != tri->numVerts ) {
+		return false;
+	}
+
+	if ( skin->jointCopyAlloc < skin->numJoints ) {
+		Mem_Free16( skin->jointCopy );
+		skin->jointCopy = (idJointMat *)Mem_Alloc16( skin->numJoints * sizeof( idJointMat ) );
+		skin->jointCopyAlloc = skin->numJoints;
+	}
+	SIMDProcessor->Memcpy( skin->jointCopy, skin->joints, skin->numJoints * sizeof( idJointMat ) );
+	skin->jointCopyValid = true;
+	skin->cpuPositionsPending = true;
+
+	tri->bounds.Clear();
+	float farthest = 0.0f;
+	for ( int i = 0; i < mesh->numBoundJoints; i++ ) {
+		const idVec3 origin = skin->jointCopy[ mesh->boundJoints[i] ].ToVec3();
+		const float r = mesh->boundRadius[i];
+		tri->bounds.AddPoint( origin - idVec3( r, r, r ) );
+		tri->bounds.AddPoint( origin + idVec3( r, r, r ) );
+		farthest = Max( farthest, origin.Length() + r );
+	}
+	if ( mesh->weightSumError > 0.0f ) {
+		tri->bounds.ExpandSelf( mesh->weightSumError * farthest );
+	}
+	return true;
+}
+
+/*
+==================
+R_GpuSkin_CpuPositionsPending
+
+True if tri->verts don't hold skinned positions yet. Callers that can use the GPU data instead (light
+triangles, shadow volumes, draw merging) check this to avoid forcing a CPU skin.
+==================
+*/
+bool R_GpuSkin_CpuPositionsPending( const srfTriangles_t *tri ) {
+	return tri != NULL && tri->gpuSkin != NULL && tri->gpuSkin->cpuPositionsPending;
+}
+
+/*
+==================
+R_GpuSkin_EnsureCpuPositions
+
+Skins tri->verts on the CPU if they are pending: exactly the original UpdateSurface() code, from the
+copied pose. Cheap no-op for every other surface. Front end only: the job system never runs a CPU
+consumer of an MD5 surface (skinning jobs only take surfaces whose positions are not deferred).
+==================
+*/
+void R_GpuSkin_EnsureCpuPositions( const srfTriangles_t *constTri ) {
+	if ( constTri == NULL || constTri->gpuSkin == NULL || !constTri->gpuSkin->cpuPositionsPending ) {
+		return;
+	}
+	srfTriangles_t *tri = const_cast<srfTriangles_t *>( constTri );
+	gpuSkinSurface_t *skin = tri->gpuSkin;
+	const gpuSkinMesh_t *mesh = skin->mesh;
+	skin->cpuPositionsPending = false;
+
+	if ( !skin->jointCopyValid || mesh == NULL || mesh->cpuWeights == NULL ) {
+		return;		// can't happen: deferral requires both
+	}
+
+	SIMDProcessor->TransformVerts( tri->verts, mesh->numSourceVerts, skin->jointCopy, mesh->cpuWeights, mesh->cpuWeightIndex, mesh->cpuNumWeights );
+
+	// replicate the mirror seam vertexes
+	const int base = tri->numVerts - tri->numMirroredVerts;
+	for ( int i = 0; i < tri->numMirroredVerts; i++ ) {
+		tri->verts[base + i] = tri->verts[tri->mirroredVerts[i]];
+	}
+}
+
+// End of Code Modification - Full GPU Skinning
 
 /*
 =================================================================================

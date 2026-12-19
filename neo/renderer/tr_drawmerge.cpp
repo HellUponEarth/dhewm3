@@ -619,6 +619,12 @@ static dmClass_t DM_ClassifySurface( const drawSurf_t *surf, bool perforatedOk )
 	if ( !tri->ambientCache ) {
 		return DM_ORIGINAL;		// keeps the original warning
 	}
+	// Code Modification - Full GPU Skinning: the merge copies CPU positions; a surface whose positions only
+	// exist in its GPU skinned vertex cache block is drawn by the original depth pass from that block.
+	if ( R_GpuSkin_CpuPositionsPending( tri ) ) {
+		return DM_ORIGINAL;
+	}
+	// End of Code Modification - Full GPU Skinning
 
 	int stage;
 	for ( stage = 0; stage < shader->GetNumStages(); stage++ ) {

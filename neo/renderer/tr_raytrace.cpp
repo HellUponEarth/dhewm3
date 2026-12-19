@@ -1615,6 +1615,13 @@ static bool RT_UpdateDynamic( rtDynamicEntry_t *e, const idRenderEntityLocal *de
 		return e->tris.Num() > 0;	// model not regenerated since the last update
 	}
 
+	// Code Modification - Full GPU Skinning: the BVH is built from CPU positions (r_gpuSkinningFull leaves
+	// them pending until asked). A GPU refit straight from the skinned vertex cache would avoid this.
+	for ( int s = 0; s < model->NumSurfaces(); s++ ) {
+		R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
+	}
+	// End of Code Modification - Full GPU Skinning
+
 	const bool rebuild = e->model != model || e->numIndexes != numIndexes || !e->tris.Num()
 		|| tr.frameCount - e->builtFrame >= r_rtRefitFrames.GetInteger();
 	e->model = model;
