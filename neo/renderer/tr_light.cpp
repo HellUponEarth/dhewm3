@@ -59,6 +59,12 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	if ( tri->ambientCache ) {
 		return true;
 	}
+	// Code Modification - GPU Skinning: a GPU skinned MD5 surface gets an empty cache block that the
+	// back end fills with transform feedback, so neither tangents nor an upload are needed here.
+	if ( tri->gpuSkin && R_GpuSkin_CreateAmbientCache( tri ) ) {
+		return tri->ambientCache != NULL;
+	}
+	// End of Code Modification - GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );

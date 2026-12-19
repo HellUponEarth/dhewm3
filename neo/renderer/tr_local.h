@@ -1374,6 +1374,22 @@ void	R_Clustered_InitGL( void );
 void	R_Clustered_ShutdownGL( void );
 void	RB_Clustered_DrawInteractions( void );
 // End of Code Modification - Clustered Forward
+
+// Code Modification - GPU Skinning: MD5 skinning with transform feedback into the ambient vertex cache (tr_gpuskin.cpp)
+typedef struct gpuSkinMesh_s gpuSkinMesh_t;
+typedef struct gpuSkinSurface_s gpuSkinSurface_t;
+extern idCVar r_gpuSkinning;
+bool	R_GpuSkin_Enabled( void );
+gpuSkinMesh_t *R_GpuSkin_CreateMesh( int numOutputVerts, float *vertexData, int numWeights, idVec4 *weightData,
+									 int numJoints, float *bindRotation, const void *bindKey );
+void	R_GpuSkin_FreeMesh( gpuSkinMesh_t *mesh );
+bool	R_GpuSkin_AttachSurface( srfTriangles_t *tri, gpuSkinMesh_t *mesh, const idJointMat *joints, int numJoints );
+void	R_GpuSkin_FreeSurface( srfTriangles_t *tri );
+bool	R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri );
+void	RB_GpuSkin_ExecuteJobs( void );
+void	R_GpuSkin_InitGL( void );
+void	R_GpuSkin_ShutdownGL( void );
+// End of Code Modification - GPU Skinning
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 
