@@ -1396,6 +1396,21 @@ void	R_Clustered_InitGL( void );
 void	R_Clustered_ShutdownGL( void );
 void	RB_Clustered_DrawInteractions( void );
 // End of Code Modification - Clustered Forward
+// Code Modification - Mesh Decals: Doom Eternal style geometry decals blended into the material of the
+// surface below before lighting (tr_meshdecals.cpp)
+extern idCVar r_meshDecals;
+void	R_MeshDecals_InitGL( void );
+void	R_MeshDecals_ShutdownGL( void );
+bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
+void	RB_MeshDecals_BeginView( drawSurf_t **drawSurfs, int numDrawSurfs );
+void	RB_MeshDecals_RenderView( drawSurf_t **drawSurfs, int numDrawSurfs );
+void	RB_MeshDecals_EndView( void );
+bool	RB_MeshDecals_SkipSurface( const drawSurf_t *surf );
+bool	RB_MeshDecals_IsReceiver( const drawSurf_t *surf );
+bool	RB_MeshDecals_RectHasDecals( const idScreenRect &rect );
+void	RB_MeshDecals_CreateDrawInteractions( const drawSurf_t *surf );
+bool	RB_MeshDecals_BindBuffers( int firstUnit, float invSize[2] );
+// End of Code Modification - Mesh Decals
 
 // Code Modification - GPU Skinning: MD5 skinning with transform feedback into the ambient vertex cache (tr_gpuskin.cpp)
 typedef struct gpuSkinMesh_s gpuSkinMesh_t;

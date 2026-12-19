@@ -254,8 +254,15 @@ enum {
 	CF_NUM_UNITS,
 	// Code Modification - Clustered Forward Shadows: only bound when a clustered light has atlas shadows
 	CF_UNIT_SHADOW_ATLAS = CF_NUM_UNITS,
-	CF_NUM_UNITS_SHADOWED
+	CF_NUM_UNITS_SHADOWED,
 	// End of Code Modification - Clustered Forward Shadows
+	// Code Modification - Mesh Decals: the decal buffer targets (tr_meshdecals.cpp), only bound when the
+	// view has mesh decals and the GPU has enough texture image units
+	CF_UNIT_DECAL_ALBEDO = CF_NUM_UNITS_SHADOWED,
+	CF_UNIT_DECAL_NORMAL,
+	CF_UNIT_DECAL_SPECULAR,
+	CF_NUM_UNITS_DECALS
+	// End of Code Modification - Mesh Decals
 };
 
 // wrap modes of the light projection images, see CF_LT_MISC
@@ -334,7 +341,13 @@ static const char *cfFragmentShader =
 	"uniform vec3 u_viewOrigin;\n"
 	"uniform vec4 u_gammaBrightness;\n"	// xyz = brightness, w = 1 / gamma
 	"uniform vec4 u_options;\n"			// x = has diffuse image, y = has specular image, z = light filter, w = clamp each light
-	"uniform vec4 u_options2;\n"		// x = gamma in shader, y = surface lights back faces, z = debug view
+	"uniform vec4 u_options2;\n"		// x = gamma in shader, y = surface lights back faces, z = debug view, w = mesh decal receiver
+	// Code Modification - Mesh Decals: decal buffer of tr_meshdecals.cpp (premultiplied layers)
+	"uniform sampler2D u_decalAlbedo;\n"
+	"uniform sampler2D u_decalNormal;\n"
+	"uniform sampler2D u_decalSpecular;\n"
+	"uniform vec2 u_decalScale;\n"		// 1 / decal buffer size
+	// End of Code Modification - Mesh Decals
 	"varying vec3 v_worldPos;\n"
 	"varying vec3 v_tangent0;\n"
 	"varying vec3 v_tangent1;\n"
@@ -428,6 +441,29 @@ static const char *cfFragmentShader =
 	"	vec3 localNormal = vec3( bump.a, bump.g, bump.b ) * 2.0 - 1.0;\n"	// x is stored in alpha
 	"	vec4 diffuse = texture2D( u_diffuseMap, v_bumpDiffuseUV.zw );\n"
 	"	vec4 specularMap = texture2D( u_specularMap, v_specularUV ) * 2.0;\n"
+	// Code Modification - Mesh Decals: blend the decal layers over the material inputs before lighting.
+	// The decal colors already include their stage colors, so the surface stage colors move from the
+	// light loop into the surface values here.
+	"	vec4 surfDiffuseColor = u_diffuseColor;\n"
+	"	vec4 surfSpecularColor = u_specularColor;\n"
+	"	if ( u_options2.w > 0.5 ) {\n"
+	"		vec2 duv = ( gl_FragCoord.xy - u_viewport.xy ) * u_decalScale;\n"
+	"		vec4 decalAlbedo = texture2D( u_decalAlbedo, duv );\n"
+	"		vec4 decalNormal = texture2D( u_decalNormal, duv );\n"
+	"		vec4 decalSpecular = texture2D( u_decalSpecular, duv );\n"
+	"		diffuse *= u_diffuseColor;\n"
+	"		diffuse.rgb = diffuse.rgb * ( 1.0 - decalAlbedo.a ) + decalAlbedo.rgb;\n"
+	"		specularMap *= u_specularColor;\n"
+	"		specularMap.rgb = specularMap.rgb * ( 1.0 - decalSpecular.a ) + decalSpecular.rgb * 2.0;\n"
+	"		surfDiffuseColor = vec4( 1.0 );\n"
+	"		surfSpecularColor = vec4( 1.0 );\n"
+	"		if ( decalNormal.a > 0.002 ) {\n"
+	"			vec3 n = decalNormal.rgb / decalNormal.a * 2.0 - 1.0;\n"
+	"			vec3 decalTS = normalize( vec3( dot( n, normalize( v_tangent0 ) ), dot( n, normalize( v_tangent1 ) ), dot( n, normalize( v_normal ) ) ) );\n"
+	"			localNormal = mix( localNormal, decalTS, decalNormal.a );\n"
+	"		}\n"
+	"	}\n"
+	// End of Code Modification - Mesh Decals
 	"	vec3 toView = normalize( u_viewOrigin - v_worldPos );\n"
 	"	vec3 faceNormal = cross( dFdx( v_worldPos ), dFdy( v_worldPos ) );\n"
 	"	faceNormal *= sign( dot( faceNormal, v_normal ) + 1e-20 );\n"	// orient like the vertex normal
@@ -492,8 +528,10 @@ static const char *cfFragmentShader =
 	"		float NdotL = dot( normalize( lightTS ), localNormal );\n"
 	"		float NdotH = dot( normalize( halfTS ), localNormal );\n"
 	"		vec4 attenuation = NdotL * projection * falloff;\n"
-	"		vec4 specular = texture2D( u_specularTable, vec2( NdotH, 0.5 ) ) * specularColor * specularMap;\n"
-	"		vec4 c = ( diffuse * diffuseColor + specular ) * attenuation * v_color;\n"
+	// Code Modification - Mesh Decals: same terms with the surface stage colors taken from above
+	"		vec4 specular = texture2D( u_specularTable, vec2( NdotH, 0.5 ) ) * ( surfSpecularColor * lightColor * origin.w ) * specularMap;\n"
+	"		vec4 c = ( diffuse * ( surfDiffuseColor * lightColor ) + specular ) * attenuation * v_color;\n"
+	// End of Code Modification - Mesh Decals
 	// the original writes each light with its own pass: clamp (8 bit / MUL_SAT) and gamma per light
 	"		c = max( c, 0.0 );\n"
 	"		if ( u_options.w > 0.5 ) {\n"
@@ -594,6 +632,9 @@ typedef struct {
 	GLint		uViewport, uGrid, uSlices, uTableScale, uMaskRow, uDiffuseColor, uSpecularColor;
 	GLint		uViewOrigin, uGammaBrightness, uOptions, uOptions2;
 	GLint		uShadowFilter;		// Code Modification - Clustered Forward Shadows
+	GLint		uDecalScale;		// Code Modification - Mesh Decals
+	bool		decalUnits;			// Code Modification - Mesh Decals: enough texture image units for the decal buffer
+	bool		decalsBound;		// Code Modification - Mesh Decals: the decal buffer is bound for the current view
 	float		shadowFilter[3];	// Code Modification - Clustered Forward Shadows: radius, bias, taps of the current view
 	GLint		uBlitSrc;
 
@@ -827,6 +868,15 @@ static bool CF_CreatePrograms( void ) {
 	cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_shadowAtlas" ), CF_UNIT_SHADOW_ATLAS );
 	cf.uShadowFilter = cfgl.GetUniformLocation( p, "u_shadowFilter" );
 	// End of Code Modification - Clustered Forward Shadows
+	// Code Modification - Mesh Decals: without enough units the samplers stay on unit 0 and are never read
+	cf.uDecalScale = cfgl.GetUniformLocation( p, "u_decalScale" );
+	cf.decalUnits = glConfig.maxTextureImageUnits >= CF_NUM_UNITS_DECALS;
+	if ( cf.decalUnits ) {
+		cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_decalAlbedo" ), CF_UNIT_DECAL_ALBEDO );
+		cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_decalNormal" ), CF_UNIT_DECAL_NORMAL );
+		cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_decalSpecular" ), CF_UNIT_DECAL_SPECULAR );
+	}
+	// End of Code Modification - Mesh Decals
 
 	cfgl.UseProgram( cf.blitProgram );
 	cf.uBlitSrc = cfgl.GetUniformLocation( cf.blitProgram, "u_src" );
@@ -1446,7 +1496,10 @@ static void CF_DrawGroup( const cfGroup_t &group, int groupIndex, int maskRows, 
 	if ( space->entityDef && ( space->entityDef->parms.noSelfShadow || space->entityDef->parms.noShadow ) ) {
 		backFaces = true;
 	}
-	cfgl.Uniform4f( cf.uOptions2, r_gammaInShader.GetBool() ? 1.0f : 0.0f, backFaces ? 1.0f : 0.0f, debug ? 1.0f : 0.0f, 0.0f );
+	// Code Modification - Mesh Decals: w = 1 for groups that may be under a mesh decal
+	const bool decalReceiver = cf.decalsBound && !debug && RB_MeshDecals_RectHasDecals( group.scissor );
+	cfgl.Uniform4f( cf.uOptions2, r_gammaInShader.GetBool() ? 1.0f : 0.0f, backFaces ? 1.0f : 0.0f, debug ? 1.0f : 0.0f, decalReceiver ? 1.0f : 0.0f );
+	// End of Code Modification - Mesh Decals
 	// Code Modification - Clustered Forward Shadows: NOSELFSHADOW receivers use the tiles without their casters
 	cfgl.Uniform4f( cf.uShadowFilter, cf.shadowFilter[0], cf.shadowFilter[1], cf.shadowFilter[2], group.noSelfShadow ? 1.0f : 0.0f );
 	// End of Code Modification - Clustered Forward Shadows
@@ -1647,6 +1700,11 @@ void RB_Clustered_DrawInteractions( void ) {
 				if ( !surf->material || !surf->geo || !surf->geo->ambientCache ) {
 					continue;
 				}
+				// Code Modification - Mesh Decals: mesh decals are blended into the surface below instead
+				if ( RB_MeshDecals_SkipSurface( surf ) ) {
+					continue;
+				}
+				// End of Code Modification - Mesh Decals
 				// draw the whole original surface: the light tris are only its lit subset,
 				// the shader's light volume and facing tests do the same culling per pixel
 				const srfTriangles_t *tri = surf->geo->ambientSurface ? surf->geo->ambientSurface : surf->geo;
@@ -1849,11 +1907,18 @@ void RB_Clustered_DrawInteractions( void ) {
 		CF_BindTexture( CF_UNIT_SHADOW_ATLAS, RB_ShadowAtlas_Texture( &shadowAtlasSize ) );
 	}
 	// End of Code Modification - Clustered Forward Shadows
+	// Code Modification - Mesh Decals: the decal buffer of this view, if it has mesh decals
+	float decalScale[2] = { 0.0f, 0.0f };
+	cf.decalsBound = cf.decalUnits && RB_MeshDecals_BindBuffers( CF_UNIT_DECAL_ALBEDO, decalScale );
+	// End of Code Modification - Mesh Decals
 
 	//
 	// draw
 	//
 	cfgl.UseProgram( cf.program );
+	// Code Modification - Mesh Decals
+	cfgl.Uniform2f( cf.uDecalScale, decalScale[0], decalScale[1] );
+	// End of Code Modification - Mesh Decals
 
 	GLint viewport[4];
 	qglGetIntegerv( GL_VIEWPORT, viewport );
@@ -1898,6 +1963,14 @@ void RB_Clustered_DrawInteractions( void ) {
 	// End of Code Modification - Clustered Forward Shadows
 		CF_BindTexture( unit, 0 );
 	}
+	// Code Modification - Mesh Decals: unbind the decal buffer targets
+	if ( cf.decalsBound ) {
+		for ( int unit = CF_UNIT_DECAL_ALBEDO; unit < CF_NUM_UNITS_DECALS; unit++ ) {
+			CF_BindTexture( unit, 0 );
+		}
+		cf.decalsBound = false;
+	}
+	// End of Code Modification - Mesh Decals
 	backEnd.glState.currenttmu = -1;
 	GL_SelectTexture( 0 );
 

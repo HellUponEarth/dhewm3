@@ -667,6 +667,7 @@ set(src_renderer
 	renderer/tr_shadowmap.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_clustered.cpp
+	renderer/tr_meshdecals.cpp
 	renderer/tr_gpuskin.cpp
 	renderer/tr_bindless.cpp # Code Modification - Bindless Resources
 	renderer/tr_drawmerge.cpp # Code Modification - Draw Call Merging
