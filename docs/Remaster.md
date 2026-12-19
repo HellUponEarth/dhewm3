@@ -282,6 +282,12 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
+* ORM maps are capped at `--orm-size` 1024 pixels (tool 1.10; larger ones from older runs are redone),
+  and `remaster.cfg` sets `image_useCompression 1` so the 4x textures are block compressed.
+* Model height maps (tool 1.10): materials of animated meshes (every md5mesh and skin) and flesh
+  on models get a depth of 0.75 units, and the empty areas of model UV atlases are made flat
+  before the normal map is integrated, so they no longer make lumps; older model height maps are
+  made again.
 * Writes a displacement height map (`_disp.tga`, at most `--disp-size` 1024 pixels) next to the
   colour map of every opaque lit material, after upscaling: the material's own `_h` height map where its
   bump map has one, mixed with a height field integrated out of the upscaled normal map, or the colour
