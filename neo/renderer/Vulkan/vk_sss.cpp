@@ -172,7 +172,7 @@ static void VK_SSS_FillSet( nvrhi::BindingSetDesc &d, nvrhi::ITexture *src, nvrh
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_VisBuffer_IDs() ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, dst ) );
-	d.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkSSSPush_t ) ) );
+	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 }
 
 void VK_SSS_Init( void ) {
@@ -194,7 +194,7 @@ void VK_SSS_Init( void ) {
 		desc.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 	}
 	desc.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
-	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkSSSPush_t ) ) );
+	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 	vksss.layout = vkr.device->createBindingLayout( desc );
 	if ( vksss.cs && vksss.layout ) {
 		vksss.pipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vksss.cs ).addBindingLayout( vksss.layout ) );

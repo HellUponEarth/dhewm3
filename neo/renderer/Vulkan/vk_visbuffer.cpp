@@ -185,14 +185,14 @@ void VK_VisBuffer_Init( void ) {
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 2 ) );
-	cull.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+	cull.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.cullLayout = vkr.device->createBindingLayout( cull );
 
 	nvrhi::BindingLayoutDesc args = VK_LayoutDesc( nvrhi::ShaderType::Compute );
 	args.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
-	args.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+	args.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.argsLayout = vkr.device->createBindingLayout( args );
 
 	// raster: everything a cluster is built from, plus the shared samplers of the alpha tested variant
@@ -202,20 +202,20 @@ void VK_VisBuffer_Init( void ) {
 		mesh.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
 	}
 	mesh.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
-	mesh.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+	mesh.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshLayout = vkr.device->createBindingLayout( mesh );
 
 	nvrhi::BindingLayoutDesc hzb = VK_LayoutDesc( nvrhi::ShaderType::Compute );
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
-	hzb.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkHzbParms_t ) ) );
+	hzb.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkHzbParms_t ) ) );
 	vkv.hzbLayout = vkr.device->createBindingLayout( hzb );
 
 	nvrhi::BindingLayoutDesc debug = VK_LayoutDesc( nvrhi::ShaderType::All );
 	debug.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	debug.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
 	debug.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 11 ) );
-	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkVisDebugParms_t ) ) );
+	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugLayout = vkr.device->createBindingLayout( debug );
 
 	if ( vkv.cullCS ) {
@@ -414,7 +414,7 @@ static void VK_EnsureSets( void ) {
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkv.clusters ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkv.counters ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 2, vkv.visible[prev ^ 1] ) );
-		cull.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+		cull.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 		vkv.cullSets[prev] = vkr.device->createBindingSet( cull, vkv.cullLayout );
 	}
 
@@ -422,7 +422,7 @@ static void VK_EnsureSets( void ) {
 	args.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkv.viewConstants ) );
 	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkv.counters ) );
 	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkv.args ) );
-	args.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+	args.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.argsSet = vkr.device->createBindingSet( args, vkv.argsLayout );
 
 	nvrhi::IBuffer *meshBuffers[11] = {
@@ -437,14 +437,14 @@ static void VK_EnsureSets( void ) {
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		mesh.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
-	mesh.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkPhaseParms_t ) ) );
+	mesh.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshSet = vkr.device->createBindingSet( mesh, vkv.meshLayout );
 
 	nvrhi::BindingSetDesc debug;
 	debug.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkv.viewConstants ) );
 	debug.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, vkv.clusters ) );
 	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 11, vkv.ids ) );
-	debug.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkVisDebugParms_t ) ) );
+	debug.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugSet = vkr.device->createBindingSet( debug, vkv.debugLayout );
 }
 
@@ -458,7 +458,7 @@ static nvrhi::IBindingSet *VK_HzbSet( int mip ) {
 			desc.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkv.hzb, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet( mip - 1, 1, 0, 1 ) ) );
 		}
 		desc.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkv.hzb, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet( mip, 1, 0, 1 ) ) );
-		desc.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkHzbParms_t ) ) );
+		desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkHzbParms_t ) ) );
 		vkv.hzbSets[mip] = vkr.device->createBindingSet( desc, vkv.hzbLayout );
 	}
 	return vkv.hzbSets[mip];

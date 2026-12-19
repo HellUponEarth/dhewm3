@@ -325,7 +325,7 @@ static void VK_GI_FillDenoise( nvrhi::BindingSetDesc &d, nvrhi::TextureHandle *i
 		d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10 + i, out[i] ) );
 	}
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 28, vkgi.guide ) );
-	d.addItem( nvrhi::BindingSetItem::PushConstants( 0, 16 ) );
+	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
 }
 
 static void VK_GI_FillDenoiseH( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {

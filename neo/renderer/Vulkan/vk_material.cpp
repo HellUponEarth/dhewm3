@@ -227,13 +227,13 @@ void VK_Material_Init( void ) {
 	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	classify.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
 	classify.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 2 ) );
-	classify.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkClassifyParms_t ) ) );
+	classify.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkClassifyParms_t ) ) );
 	vkm.classifyLayout = vkr.device->createBindingLayout( classify );
 
 	nvrhi::BindingLayoutDesc args = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
-	args.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkMaterialArgsParms_t ) ) );
+	args.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkMaterialArgsParms_t ) ) );
 	vkm.argsLayout = vkr.device->createBindingLayout( args );
 
 	// material passes and decals: the whole scene, tile lists, IDs, depth, samplers; G-buffer images
@@ -253,7 +253,7 @@ void VK_Material_Init( void ) {
 	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// Code Modification - Vulkan Renderer Stage 5: view depth
 	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1 ) );	// Code Modification - Vulkan Renderer Stage 12: VT feedback
 	// Code Modification - Vulkan Renderer Stage 12: the material and decal passes share the push constants
-	material.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
+	material.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
 	vkm.materialLayout = vkr.device->createBindingLayout( material );
 
 	nvrhi::BindingLayoutDesc update = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
@@ -261,14 +261,14 @@ void VK_Material_Init( void ) {
 		update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 		update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
-	update.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkUpdateParms_t ) ) );
+	update.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateLayout = vkr.device->createBindingLayout( update );
 
 	nvrhi::BindingLayoutDesc debug = VK_MaterialLayoutDesc( nvrhi::ShaderType::All );
 	for ( int i = 0; i < 8; i++ ) {
 		debug.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 	}
-	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkGBufferDebugParms_t ) ) );
+	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkGBufferDebugParms_t ) ) );
 	vkm.debugLayout = vkr.device->createBindingLayout( debug );
 
 	if ( vkm.classifyCS ) {
@@ -506,13 +506,13 @@ static void VK_EnsureMaterialSets( void ) {
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tiles ) );
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.tileCounts ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkm.tileRates ) );
-	classify.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkClassifyParms_t ) ) );
+	classify.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkClassifyParms_t ) ) );
 	vkm.classifySet = vkr.device->createBindingSet( classify, vkm.classifyLayout );
 
 	nvrhi::BindingSetDesc args;
 	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tileCounts ) );
 	args.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.args ) );
-	args.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkMaterialArgsParms_t ) ) );
+	args.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkMaterialArgsParms_t ) ) );
 	vkm.argsSet = vkr.device->createBindingSet( args, vkm.argsLayout );
 
 	nvrhi::IBuffer *buffers[13] = {
@@ -536,7 +536,7 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );	// Code Modification - Vulkan Renderer Stage 5
 	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1, VK_VT_FeedbackBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
-	material.addItem( nvrhi::BindingSetItem::PushConstants( 0, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );	// Code Modification - Vulkan Renderer Stage 12
+	material.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );	// Code Modification - Vulkan Renderer Stage 12
 	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
 
 	nvrhi::BindingSetDesc update;
@@ -544,7 +544,7 @@ static void VK_EnsureMaterialSets( void ) {
 		update.addItem( nvrhi::BindingSetItem::Texture_SRV( i, vkm.decalTargets[i] ) );
 		update.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i == 0 ? VK_GBUFFER_ALBEDO : ( i == 1 ? VK_GBUFFER_NORMAL : VK_GBUFFER_SPECULAR )] ) );
 	}
-	update.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkUpdateParms_t ) ) );
+	update.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
 
 	nvrhi::BindingSetDesc debug;
@@ -553,7 +553,7 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_VisBuffer_IDs() ) );
 	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, vkm.tileRates ) );
-	debug.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkGBufferDebugParms_t ) ) );
+	debug.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkGBufferDebugParms_t ) ) );
 	vkm.debugSet = vkr.device->createBindingSet( debug, vkm.debugLayout );
 }
 

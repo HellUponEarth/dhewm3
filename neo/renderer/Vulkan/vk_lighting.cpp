@@ -236,7 +236,7 @@ void VK_Lighting_Init( void ) {
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ) );
 	// End of Code Modification - Vulkan Renderer Stage 7
-	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
+	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
 
 	if ( vkl.cullCS ) {
@@ -403,7 +403,7 @@ static void VK_EnsureLightingSets( void ) {
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_GI_FogVolume() ) );
 	composite.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
 	// End of Code Modification - Vulkan Renderer Stage 7
-	composite.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
+	composite.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
 }
 

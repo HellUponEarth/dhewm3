@@ -49,6 +49,12 @@ const int VK_MAX_SWAPCHAIN_IMAGES		= 8;
 const int VK_INITIAL_BINDLESS_CAPACITY	= 8192;
 // the driver's compiled pipelines, kept between runs (written to fs_savepath)
 #define VK_PIPELINE_CACHE_FILE			"vulkan/pipelines.bin"
+// Code Modification - Vulkan Renderer Stage 12 Fix: NVRHI's validation layer counts push constants as a
+// constant buffer register ("b" slot), so a layout with ConstantBuffer( 0 ) and PushConstants( 0 ) is
+// rejected as a duplicate b0 (and the engine then crashes on the null layout). The Vulkan backend ignores
+// the push constant slot, so every push constant block uses this otherwise unused slot.
+const uint32_t VK_PUSH_CONSTANT_SLOT	= 13;
+// End of Code Modification - Vulkan Renderer Stage 12 Fix
 
 /*
 ================================================================================================
