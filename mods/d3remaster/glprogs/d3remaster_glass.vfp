@@ -1,0 +1,251 @@
+###############################################################################################
+# Code Modification - Remaster Glass: physically motivated glass for the d3remaster mod.
+#
+# The original glass materials are flat colour stages (a tint map, sometimes an additive
+# cube map) that neither bend nor blur what is behind them. This program replaces them with:
+#   - refraction of the scene behind the pane (_currentRender offset by the normal map),
+#   - Schlick Fresnel: little reflection looking straight through, a mirror at grazing angles,
+#   - the material's own colour map as a tint filter and its additive map as grime/streaks,
+#   - frosted edges: the border of each texture tile is blurred, lightened and roughened,
+#     broken up by the game's own frost decal (textures/decals/frosty) so it is not a ramp.
+# The d3remaster tool writes the material stages that use it; the game's materials stay as
+# they are in base, so the mod folder alone decides whether this program is used.
+#
+# Written for the d3remaster mod (GPLv3 like the rest of this repository).
+###############################################################################################
+
+!!ARBvp1.0 OPTION ARB_position_invariant ;
+
+# input:
+#
+# texcoord[0]	texture coordinates of the surface
+# attrib[9]	tangent[0]
+# attrib[10]	tangent[1]
+# normal	surface normal
+#
+# env[5]	view origin in local space        (RB_SetProgramEnvironmentSpace)
+# env[6..8]	model matrix rows, local to global
+#
+# local[0]	tint scale, normal map strength, frost width (share of a tile), frost strength
+# local[1]	refraction, frost blur, Fresnel F0, reflection strength
+# local[2]	colour r, g, b (entity parm0..2), tint strength
+# local[3]	tint gain, overlay strength, frost pattern scale, frost whitening
+#
+# output:
+#
+# texcoord[0]	xy surface coords,       zw frost width, frost strength
+# texcoord[1]	xy tint/overlay coords,  zw tint gain, overlay strength
+# texcoord[2]	xy refraction and blur scaled by distance, zw F0, reflection strength
+# texcoord[3]	xyz vector to the eye in global space, w frost whitening
+# texcoord[4..6]	tangent space to global rows, w tint strength / frost pattern scale / normal strength
+# color		entity colour
+
+TEMP	R0, R1, R2;
+
+PARAM	vec = { 1, 0, 0, 1 };
+
+MOV		result.texcoord[0].xy, vertex.texcoord[0];
+MOV		result.texcoord[0].zw, program.local[0];
+
+MUL		result.texcoord[1].xy, vertex.texcoord[0], program.local[0].x;
+MOV		result.texcoord[1].zw, program.local[3].xxxy;
+
+# screen space offsets shrink with distance, exactly like the stock heat haze programs,
+# so a pane far away does not smear the whole background
+MOV		R0, vec;
+DP4		R0.z, vertex.position, state.matrix.modelview.row[2];
+DP4		R1, R0, state.matrix.projection.row[0];
+DP4		R2, R0, state.matrix.projection.row[3];
+# don't let the recip get near zero for polygons that cross the view plane
+MAX		R2, R2, 1;
+RCP		R2, R2.w;
+MUL		R1, R1, R2;
+# clamp so panes right in front of the view do not explode
+MIN		R1, R1, 0.02;
+MUL		result.texcoord[2].xy, R1.x, program.local[1];
+MOV		result.texcoord[2].zw, program.local[1];
+
+# vector to the eye in global space
+SUB		R0, program.env[5], vertex.position;
+DP3		result.texcoord[3].x, R0, program.env[6];
+DP3		result.texcoord[3].y, R0, program.env[7];
+DP3		result.texcoord[3].z, R0, program.env[8];
+MOV		result.texcoord[3].w, program.local[3].w;
+
+# tangent space to global space rows (as bumpyEnvironment.vfp)
+DP3		result.texcoord[4].x, vertex.attrib[9], program.env[6];
+DP3		result.texcoord[5].x, vertex.attrib[9], program.env[7];
+DP3		result.texcoord[6].x, vertex.attrib[9], program.env[8];
+
+DP3		result.texcoord[4].y, vertex.attrib[10], program.env[6];
+DP3		result.texcoord[5].y, vertex.attrib[10], program.env[7];
+DP3		result.texcoord[6].y, vertex.attrib[10], program.env[8];
+
+DP3		result.texcoord[4].z, vertex.normal, program.env[6];
+DP3		result.texcoord[5].z, vertex.normal, program.env[7];
+DP3		result.texcoord[6].z, vertex.normal, program.env[8];
+
+MOV		result.texcoord[4].w, program.local[2].w;
+MOV		result.texcoord[5].w, program.local[3].z;
+MOV		result.texcoord[6].w, program.local[0].y;
+
+MOV		result.color, program.local[2];
+MOV		result.color.w, 1;
+
+END
+
+#==============================================================================================
+
+!!ARBfp1.0
+OPTION ARB_precision_hint_fastest;
+
+# texture 0 is _currentRender
+# texture 1 is the surface normal map (any image with strength 0 when the material has none:
+#           _flat can't be used, it is stored swizzled for the interaction programs)
+# texture 2 is the tint map (the material's colour map, _white when it has none)
+# texture 3 is the frost pattern (textures/decals/frosty)
+# texture 4 is the frost normal map (a heightmap of the frost pattern)
+# texture 5 is the environment cube map
+# texture 6 is the additive overlay (the material's additive map, _black when it has none)
+#
+# env[0] is the 1.0 to _currentRender conversion
+# env[1] is the fragment.position to 0.0 - 1.0 conversion
+
+TEMP	uv, R0, R1, R2, frostUV, fp, edge, N, Nf, scr, center, ofs, tap, acc, col, tint, E, Nw, ndv, F, refl;
+
+PARAM	one = { 1, 1, 1, 1 };
+PARAM	subOne = { -1, -1, -1, -1 };
+PARAM	scaleTwo = { 2, 2, 2, 2 };
+PARAM	lum = { 0.299, 0.587, 0.114, 0 };
+PARAM	flatN = { 0, 0, 1, 0 };
+PARAM	tapA = { 1.0, 0.5, -0.5, 1.0 };
+PARAM	tapB = { -1.0, -0.5, 0.5, -1.0 };
+PARAM	misc = { 0.45, 1.6, 0.2, 0.06 };	# frost: base, pattern gain, blur fraction / grey lift
+PARAM	misc2 = { 0.6, 1.15, 5, 0.25 };	# reflection loss in frost, frost brighten, Fresnel power, tap weight
+
+#--- frosted edge mask ------------------------------------------------------------------------
+# distance to the nearest border of the texture tile, in tiles
+FRC		uv, fragment.texcoord[0];
+SUB		R0, one, uv;
+MIN		R0, R0, uv;
+MIN		R0.x, R0.x, R0.y;
+
+# 1 at the border, 0 one frost width inside
+RCP		R1.x, fragment.texcoord[0].z;
+MAD_SAT	R0.x, -R0.x, R1.x, one.x;
+
+# break the ramp up with the frost pattern
+MUL		frostUV, fragment.texcoord[0], fragment.texcoord[5].w;
+TEX		fp, frostUV, texture[3], 2D;
+MAD		R1.x, fp.x, misc.y, misc.x;
+MUL_SAT	edge.x, R0.x, R1.x;
+# smoothstep so the frost fades in softly
+MUL		R1.x, edge.x, edge.x;
+MAD		R2.x, edge.x, -scaleTwo.x, 3;
+MUL		edge.x, R1.x, R2.x;
+MUL		edge.x, edge.x, fragment.texcoord[0].w;
+
+#--- normal: surface normal map plus frost roughness ---------------------------------------
+TEX		N, fragment.texcoord[0], texture[1], 2D;
+MAD		N, N, scaleTwo, subOne;
+LRP		N, fragment.texcoord[6].w, N, flatN;
+TEX		Nf, frostUV, texture[4], 2D;
+MAD		Nf, Nf, scaleTwo, subOne;
+MAD		N.xy, Nf, edge.x, N;
+DP3		R0.x, N, N;
+RSQ		R0.x, R0.x;
+MUL		N.xyz, N, R0.x;
+
+#--- refraction -------------------------------------------------------------------------------
+MUL		scr, fragment.position, program.env[1];
+MAD_SAT	center.xy, N, fragment.texcoord[2].x, scr;
+MUL		R0.xy, center, program.env[0];
+TEX		col, R0, texture[0], 2D;
+
+# frost blur: four taps around the refracted point, jittered by the frost normal
+MUL		R1.x, fragment.texcoord[2].y, edge.x;
+MAD		ofs, Nf.xyxy, misc.z, tapA;
+MUL		ofs, ofs, R1.x;
+MOV		acc, col;
+
+ADD_SAT	tap.xy, center, ofs;
+MUL		tap.xy, tap, program.env[0];
+TEX		R2, tap, texture[0], 2D;
+ADD		acc, acc, R2;
+ADD_SAT	tap.xy, center, ofs.zwzw;
+MUL		tap.xy, tap, program.env[0];
+TEX		R2, tap, texture[0], 2D;
+ADD		acc, acc, R2;
+
+MAD		ofs, Nf.yxyx, misc.z, tapB;
+MUL		ofs, ofs, R1.x;
+ADD_SAT	tap.xy, center, ofs;
+MUL		tap.xy, tap, program.env[0];
+TEX		R2, tap, texture[0], 2D;
+ADD		acc, acc, R2;
+ADD_SAT	tap.xy, center, ofs.zwzw;
+MUL		tap.xy, tap, program.env[0];
+TEX		R2, tap, texture[0], 2D;
+ADD		acc, acc, R2;
+
+# acc holds five samples; the blurred colour takes over as the frost gets denser
+MUL		acc, acc, 0.2;
+MUL_SAT	R1.x, edge.x, scaleTwo.x;
+LRP		col, R1.x, acc, col;
+
+# frost scatters light: lighter and less saturated
+DP3		R0.x, col, lum;
+MAD		R0, R0.x, misc2.y, misc.w;
+MUL		R1.x, edge.x, fragment.texcoord[3].w;
+LRP		col, R1.x, R0, col;
+
+#--- tint and grime ---------------------------------------------------------------------------
+TEX		tint, fragment.texcoord[1], texture[2], 2D;
+MUL		tint, tint, fragment.texcoord[1].z;
+MUL		tint, tint, fragment.color;
+LRP		R0, fragment.texcoord[4].w, tint, one;
+MUL		col, col, R0;
+
+TEX		R0, fragment.texcoord[1], texture[6], 2D;
+MUL		R0, R0, fragment.color;
+MAD		col, R0, fragment.texcoord[1].w, col;
+
+#--- Fresnel reflection -----------------------------------------------------------------------
+DP3		Nw.x, N, fragment.texcoord[4];
+DP3		Nw.y, N, fragment.texcoord[5];
+DP3		Nw.z, N, fragment.texcoord[6];
+DP3		R0.x, Nw, Nw;
+RSQ		R0.x, R0.x;
+MUL		Nw.xyz, Nw, R0.x;
+
+DP3		R0.x, fragment.texcoord[3], fragment.texcoord[3];
+RSQ		R0.x, R0.x;
+MUL		E.xyz, fragment.texcoord[3], R0.x;
+
+# panes are two sided: face the normal towards the viewer
+DP3		ndv.x, Nw, E;
+CMP		Nw.xyz, ndv.x, -Nw, Nw;
+ABS		ndv.x, ndv.x;
+
+# Schlick: F = F0 + (1 - F0) * (1 - N.V)^5
+SUB		R0.x, one.x, ndv.x;
+MAX		R0.x, R0.x, 0;
+POW		R0.x, R0.x, misc2.z;
+LRP		F.x, R0.x, one.x, fragment.texcoord[2].z;
+
+# reflect the eye vector about the normal
+MUL		R0, Nw, ndv.x;
+MAD		R0.xyz, R0, scaleTwo, -E;
+TEX		refl, R0, texture[5], CUBE;
+
+# frost scatters the mirror image too
+MAD		R1.x, edge.x, -misc2.x, one.x;
+MUL		F.x, F.x, R1.x;
+MUL		F.x, F.x, fragment.texcoord[2].w;
+LRP		col, F.x, refl, col;
+
+MOV		result.color.xyz, col;
+MOV		result.color.w, one.x;
+
+END
+# End of Code Modification - Remaster Glass
