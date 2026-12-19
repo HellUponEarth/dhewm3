@@ -129,6 +129,16 @@ public:
 	int				ReadDeltaInt( int oldValue ) const;
 	float			ReadDeltaFloat( float oldValue ) const;
 	float			ReadDeltaFloat( float oldValue, int exponentBits, int mantissaBits ) const;
+
+	// Code Modification - Prey Support: Small vector/matrix/bool helpers the Prey game code uses for its
+	// network state. Inline only, so the idBitMsg layout and the engine/game ABI stay unchanged.
+	void			WriteVec3( const idVec3 &v );
+	void			WriteMat3( const idMat3 &m );
+	void			WriteBool( bool b );
+	idVec3			ReadVec3( void ) const;
+	idMat3			ReadMat3( void ) const;
+	bool			ReadBool( void ) const;
+	// End of Code Modification - Prey Support
 	int				ReadDeltaByteCounter( int oldValue ) const;
 	int				ReadDeltaShortCounter( int oldValue ) const;
 	int				ReadDeltaIntCounter( int oldValue ) const;
@@ -443,6 +453,44 @@ ID_INLINE float idBitMsg::ReadDeltaFloat( float oldValue, int exponentBits, int 
 
 ===============================================================================
 */
+
+// Code Modification - Prey Support: Inline helpers declared above (Prey network state).
+ID_INLINE void idBitMsg::WriteVec3( const idVec3 &v ) {
+	WriteFloat( v.x );
+	WriteFloat( v.y );
+	WriteFloat( v.z );
+}
+
+ID_INLINE void idBitMsg::WriteMat3( const idMat3 &m ) {
+	for ( int i = 0; i < 3; i++ ) {
+		WriteVec3( m[i] );
+	}
+}
+
+ID_INLINE void idBitMsg::WriteBool( bool b ) {
+	WriteBits( b ? 1 : 0, 1 );
+}
+
+ID_INLINE idVec3 idBitMsg::ReadVec3( void ) const {
+	idVec3 v;
+	v.x = ReadFloat();
+	v.y = ReadFloat();
+	v.z = ReadFloat();
+	return v;
+}
+
+ID_INLINE idMat3 idBitMsg::ReadMat3( void ) const {
+	idMat3 m;
+	for ( int i = 0; i < 3; i++ ) {
+		m[i] = ReadVec3();
+	}
+	return m;
+}
+
+ID_INLINE bool idBitMsg::ReadBool( void ) const {
+	return ReadBits( 1 ) != 0;
+}
+// End of Code Modification - Prey Support
 
 class idBitMsgDelta {
 public:

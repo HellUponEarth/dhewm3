@@ -55,6 +55,10 @@ if(MSVC)
 	option(TOOLS		"Build the tools game code (Visual Studio+SDL2/SDL3 only)" OFF)
 endif()
 option(DEDICATED	"Build the dedicated server" OFF)
+# Code Modification - Prey Support: The Prey game library is built from the player's own local copy of the
+# Prey game code, which is never part of this repository. Point this at that folder to build it with the engine.
+set(PREY_GAME_DIR "" CACHE PATH "Folder with the locally rebuilt Prey game code (contains CMakeLists.txt); empty = don't build it")
+# End of Code Modification - Prey Support
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
 option(SDL3			"Use SDL3 instead of SDL2 or SDL1.2" OFF)
@@ -1437,6 +1441,18 @@ if(BASE AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Prey Support: Build the private Prey game library (preygame) when its folder is given.
+# The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source tree.
+if(PREY_GAME_DIR AND NOT HARDLINK_GAME)
+	if(NOT EXISTS "${PREY_GAME_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "PREY_GAME_DIR is set to ${PREY_GAME_DIR}, but there is no CMakeLists.txt in it")
+	endif()
+	set(DHEWM3_NEO_DIR "${CMAKE_SOURCE_DIR}")
+	set(DHEWM3_GAME_LDFLAGS "${ldflags}")
+	add_subdirectory("${PREY_GAME_DIR}" "${CMAKE_BINARY_DIR}/preygame")
+endif()
+# End of Code Modification - Prey Support
 
 if(D3XP AND NOT HARDLINK_GAME)
 	if (AROS)
