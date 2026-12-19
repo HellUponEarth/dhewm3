@@ -708,6 +708,7 @@ set(src_framework
 	framework/Launcher.cpp # Code Modification - Game Launcher
 	framework/GameProfile.cpp # Code Modification - Game Profiles
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
+	framework/EngineModule.cpp # Code Modification - Engine Modules
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp
@@ -1330,9 +1331,27 @@ if(HARDLINK_GAME)
 	endif()
 endif()# HARDLINK_GAME
 
+# Code Modification - Engine Modules: Engine code for other idTech 4 games that must stay out of this
+# repository (see framework/EngineModule.h) is compiled in from folders on the builder's machine.
+# Each folder's module.cmake appends to DHEWM3_PRIVATE_MODULE_SOURCES and may add include dirs.
+set(DHEWM3_PRIVATE_MODULES "" CACHE STRING "';'-separated folders with private engine modules (module.cmake in each), empty = none")
+set(DHEWM3_PRIVATE_MODULE_SOURCES "")
+foreach(module_dir ${DHEWM3_PRIVATE_MODULES})
+	if(NOT EXISTS "${module_dir}/module.cmake")
+		message(FATAL_ERROR "private engine module folder ${module_dir} has no module.cmake")
+	endif()
+	set(DHEWM3_MODULE_DIR "${module_dir}")
+	include("${module_dir}/module.cmake")
+	message(STATUS "Private engine module: ${module_dir}")
+endforeach()
+# kept out of src_core: source_group(TREE) only accepts files inside this source tree
+source_group("private modules" FILES ${DHEWM3_PRIVATE_MODULE_SOURCES})
+# End of Code Modification - Engine Modules
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
@@ -1377,6 +1396,7 @@ endif()
 if(DEDICATED)
 	add_executable(${DHEWM3BINARY}ded WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_stub_openal}
 		${src_stub_gl}
 		${src_sys_base}

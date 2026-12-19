@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -1601,6 +1602,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		declManager->BeginLevelLoad();
 		renderSystem->BeginLevelLoad();
 		soundSystem->BeginLevelLoad();
+		EngineModules_BeginLevelLoad(); // Code Modification - Engine Modules
 	}
 
 	uiManager->BeginLevelLoad();
@@ -1690,6 +1692,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		renderSystem->EndLevelLoad();
 		soundSystem->EndLevelLoad( mapString.c_str() );
 		declManager->EndLevelLoad();
+		EngineModules_EndLevelLoad(); // Code Modification - Engine Modules
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();

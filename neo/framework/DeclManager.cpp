@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "framework/DeclGuide.h" // Code Modification - Quake 4 Support
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclManager.h"
 
@@ -890,6 +891,9 @@ void idDeclManagerLocal::Init( void ) {
 		DeclGuide_LoadAll();
 	}
 	// End of Code Modification - Quake 4 Support
+
+	// Code Modification - Engine Modules: game-specific decl types before the first folder is parsed
+	EngineModules_RegisterDecls( this );
 
 	RegisterDeclFolder( "materials",		".mtr",				DECL_MATERIAL );
 	RegisterDeclFolder( "skins",			".skin",			DECL_SKIN );

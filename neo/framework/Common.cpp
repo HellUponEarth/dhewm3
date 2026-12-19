@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -3455,6 +3456,12 @@ void idCommonLocal::InitGame( void ) {
 
 	PrintLoadingMessage( common->GetLanguageDict()->GetString( "#str_04350" ) );
 
+	// Code Modification - Engine Modules: game-specific engine code comes up before its game library,
+	// which looks up the module's services while it initializes.
+	EngineModules_List();
+	EngineModules_Init();
+	// End of Code Modification - Engine Modules
+
 	// load the game dll
 	LoadGameDLL();
 
@@ -3524,6 +3531,8 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 
 	// unload the game dll
 	UnloadGameDLL();
+
+	EngineModules_Shutdown(); // Code Modification - Engine Modules
 
 	// dump warnings to "warnings.txt"
 #ifdef DEBUG
