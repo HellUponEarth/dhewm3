@@ -425,6 +425,7 @@ static const char *ppFragSSR =
 	"uniform float u_strength;\n"
 	"uniform float u_specScale;\n"
 	"uniform float u_specThreshold;\n"
+	"uniform float u_pbrMaxRough;\n"	// Code Modification - PBR Materials
 	"uniform float u_maxDist;\n"
 	"uniform float u_thickness;\n"
 	"uniform int u_steps;\n"
@@ -456,10 +457,23 @@ static const char *ppFragSSR =
 	"	float d = texture2D( u_depth, v_uv ).r;\n"
 	"	if ( PP_IsViewModel( d ) || PP_IsSky( d ) ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
 	// surfaces without a (bright enough) specular map don't reflect; skip the ray march for them
-	"	float spec = texture2D( u_specMask, v_uv ).r;\n"
-	"	float mask = clamp( ( spec - u_specThreshold ) / max( 1.0 - u_specThreshold, 0.0001 ), 0.0, 1.0 );\n"
+	// Code Modification - PBR Materials: PBR pixels (mask.b = 1) carry F0 and roughness directly;
+	// how glossy they are decides whether a ray is marched, not how bright the specular map is
+	"	vec4 specMask = texture2D( u_specMask, v_uv );\n"
+	"	float mask, f0, rough;\n"
+	"	if ( specMask.b > 0.5 ) {\n"
+	"		rough = specMask.g;\n"
+	"		mask = clamp( 1.0 - rough / max( u_pbrMaxRough, 0.001 ), 0.0, 1.0 );\n"
+	"		f0 = specMask.r;\n"
+	"	} else {\n"
+	"		float spec = specMask.r;\n"
+	"		mask = clamp( ( spec - u_specThreshold ) / max( 1.0 - u_specThreshold, 0.0001 ), 0.0, 1.0 );\n"
+	"		f0 = clamp( mask * u_specScale, 0.0, 1.0 );\n"
+	"		rough = 1.0 - mask;\n"
+	"	}\n"
 	"	if ( mask <= 0.0 ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
-	"	float f0 = clamp( mask * u_specScale, 0.0, 1.0 );\n"
+	// End of Code Modification - PBR Materials
+
 	"	vec3 p = PP_ViewPos( v_uv, PP_LinearDepth( d ) );\n"
 	// pick the neighbor on the same surface for each axis so depth discontinuities don't bend the normal
 	"	vec3 pr = PosAt( v_uv + vec2( u_texel.x, 0.0 ) );\n"
@@ -502,7 +516,6 @@ static const char *ppFragSSR =
 	"		}\n"
 	"	}\n"
 	// Code Modification - Reflection Probes / Downscale Blur: the probe fills in where the screen has no data
-	"	float rough = 1.0 - mask;\n"
 	"	vec3 refl = vec3( 0.0 );\n"
 	"	float fade = 0.0;\n"
 	"	if ( hit ) {\n"
@@ -943,6 +956,12 @@ static const char *ppSpecMaskFragmentShader =
 	"uniform sampler2D u_spec;\n"
 	"uniform sampler2D u_alpha;\n"
 	"uniform vec3 u_color;\n"		// specular stage color (registers)
+	// Code Modification - PBR Materials: with u_pbr.x > 0.5, u_spec is the ORM map, u_diffuse the
+	// diffuse map (both in diffuse texture space) and u_color the diffuse color; u_pbr.yz are
+	// constant roughness / metalness overrides (< 0 = from the map)
+	"uniform sampler2D u_diffuse;\n"
+	"uniform vec4 u_pbr;\n"
+	// End of Code Modification - PBR Materials
 	"uniform float u_useAlphaTest;\n"
 	"uniform float u_alphaScale;\n"
 	"uniform float u_alphaRef;\n"
@@ -951,6 +970,18 @@ static const char *ppSpecMaskFragmentShader =
 	"void main() {\n"
 	// perforated surfaces: same test as RB_T_FillDepthBuffer(), so holes don't get a reflectivity
 	"	if ( u_useAlphaTest > 0.5 && texture2D( u_alpha, v_alphaUV ).a * u_alphaScale <= u_alphaRef ) { discard; }\n"
+	// Code Modification - PBR Materials: mask layout R = reflectivity at normal incidence,
+	// G = roughness, B = 1 for PBR pixels (0 = R is the specular map intensity, original)
+	"	if ( u_pbr.x > 0.5 ) {\n"
+	"		vec3 orm = texture2D( u_spec, v_specUV ).rgb;\n"
+	"		float rough = u_pbr.y >= 0.0 ? u_pbr.y : orm.g;\n"
+	"		float metal = u_pbr.z >= 0.0 ? u_pbr.z : orm.b;\n"
+	"		vec3 albedo = texture2D( u_diffuse, v_specUV ).rgb * u_color;\n"
+	"		float f0 = mix( 0.04, dot( albedo, vec3( 0.2126, 0.7152, 0.0722 ) ), metal ) * orm.r;\n"
+	"		gl_FragColor = vec4( f0, rough, 1.0, 1.0 );\n"
+	"		return;\n"
+	"	}\n"
+	// End of Code Modification - PBR Materials
 	"	vec3 spec = texture2D( u_spec, v_specUV ).rgb * u_color;\n"
 	"	gl_FragColor = vec4( dot( spec, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0, 0.0, 1.0 );\n"
 	"}\n";
@@ -2809,6 +2840,57 @@ static void RB_PP_ClearSpecularMask( void ) {
 	}
 }
 
+// Code Modification - PBR Materials
+/*
+==================
+RB_PP_DrawPBRMask
+
+F0 and roughness of a pbrMap / pbrParms material, see ppSpecMaskFragmentShader
+==================
+*/
+static void RB_PP_DrawPBRMask( const drawSurf_t *surf, const shaderStage_t *diffuseStage, const shaderStage_t *alphaStage ) {
+	const idMaterial *shader = surf->material;
+	const srfTriangles_t *tri = surf->geo;
+	const float *regs = surf->shaderRegisters;
+	const GLuint prog = pp.programs[PPP_SPECMASK];
+
+	idDrawVert *ac = (idDrawVert *)vertexCache.Position( tri->ambientCache );
+	qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
+	qglTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), reinterpret_cast<void *>( &ac->st ) );
+
+	if ( alphaStage ) {
+		float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+		if ( alphaStage->texture.hasMatrix ) {
+			RB_GetShaderTextureMatrix( regs, &alphaStage->texture, m );
+		}
+		GL_SelectTexture( 1 );
+		alphaStage->texture.image->Bind();
+		PP_Uniform4f( prog, "u_alphaS", m[0], m[4], 0.0f, m[12] );
+		PP_Uniform4f( prog, "u_alphaT", m[1], m[5], 0.0f, m[13] );
+		PP_Uniform1f( prog, "u_useAlphaTest", 1.0f );
+		PP_Uniform1f( prog, "u_alphaScale", regs[alphaStage->color.registers[3]] );
+		PP_Uniform1f( prog, "u_alphaRef", regs[alphaStage->alphaTestRegister] );
+	} else {
+		PP_Uniform1f( prog, "u_useAlphaTest", 0.0f );
+	}
+
+	float m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+	if ( diffuseStage->texture.hasMatrix ) {
+		RB_GetShaderTextureMatrix( regs, &diffuseStage->texture, m );
+	}
+	GL_SelectTexture( 2 );
+	diffuseStage->texture.image->Bind();
+	GL_SelectTexture( 0 );
+	shader->GetPBRImage()->Bind();
+	PP_Uniform4f( prog, "u_specS", m[0], m[4], 0.0f, m[12] );
+	PP_Uniform4f( prog, "u_specT", m[1], m[5], 0.0f, m[13] );
+	PP_Uniform3f( prog, "u_color", regs[diffuseStage->color.registers[0]], regs[diffuseStage->color.registers[1]], regs[diffuseStage->color.registers[2]] );
+	PP_Uniform4f( prog, "u_pbr", 1.0f, shader->GetPBRRoughness(), shader->GetPBRMetalness(), 0.0f );
+
+	RB_DrawElementsWithCounters( tri );
+}
+// End of Code Modification - PBR Materials
+
 /*
 ==================
 RB_PP_T_DrawSpecularMask
@@ -2842,6 +2924,26 @@ static void RB_PP_T_DrawSpecularMask( const drawSurf_t *surf ) {
 			}
 		}
 	}
+
+	// Code Modification - PBR Materials: one draw with the ORM map in the diffuse map's texture
+	// space instead of the specular stages
+	if ( r_pbr.GetBool() && shader->HasPBR() ) {
+		const shaderStage_t *diffuseStage = NULL;
+		for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+			const shaderStage_t *stage = shader->GetStage( i );
+			if ( stage->lighting == SL_DIFFUSE && regs[stage->conditionRegister] != 0 && stage->texture.image ) {
+				diffuseStage = stage;
+				break;
+			}
+		}
+		if ( diffuseStage ) {
+			RB_PP_DrawPBRMask( surf, diffuseStage, alphaStage );
+			return;
+		}
+		// no diffuse stage: nothing to put the map on, fall back to the specular stages
+	}
+	PP_Uniform4f( prog, "u_pbr", 0.0f, -1.0f, -1.0f, 0.0f );
+	// End of Code Modification - PBR Materials
 
 	bool bound = false;
 	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
@@ -2925,6 +3027,7 @@ void RB_PostProcess_DrawSpecularMask( drawSurf_t **drawSurfs, int numDrawSurfs )
 	PP_Uniform1i( prog, "u_alpha", 1 );
 	GL_SelectTexture( 0 );
 	PP_Uniform1i( prog, "u_spec", 0 );
+	PP_Uniform1i( prog, "u_diffuse", 2 );	// Code Modification - PBR Materials
 	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
 
 	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_PP_T_DrawSpecularMask );
@@ -2933,6 +3036,10 @@ void RB_PostProcess_DrawSpecularMask( drawSurf_t **drawSurfs, int numDrawSurfs )
 	qglDisable( GL_POLYGON_OFFSET_FILL );
 	qglPolygonOffset( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() );
 	qglEnable( GL_BLEND );
+	// Code Modification - PBR Materials: unit 2 holds the diffuse map of PBR surfaces
+	GL_SelectTexture( 2 );
+	globalImages->BindNull();
+	// End of Code Modification - PBR Materials
 	GL_SelectTexture( 1 );
 	globalImages->BindNull();
 	GL_SelectTexture( 0 );
@@ -3123,6 +3230,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_Sampler( prog, "u_specMask", 2, specMaskTex );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform1f( prog, "u_specScale", Max( r_ssrSpecularScale.GetFloat(), 0.0f ) );
 		PP_Uniform1f( prog, "u_specThreshold", idMath::ClampFloat( 0.0f, 0.99f, r_ssrSpecularThreshold.GetFloat() ) );
+		PP_Uniform1f( prog, "u_pbrMaxRough", idMath::ClampFloat( 0.01f, 1.0f, r_pbrMaxRoughness.GetFloat() ) );	// Code Modification - PBR Materials
 		// End of Code Modification - SSR Specular Reflectivity
 		PP_Uniform1f( prog, "u_strength", r_ssrStrength.GetFloat() );
 		PP_Uniform1f( prog, "u_maxDist", Max( r_ssrMaxDistance.GetFloat(), 1.0f ) );

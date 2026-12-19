@@ -430,6 +430,18 @@ public:
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
 	// End of Code Modification - Mesh Decals
 
+	// Code Modification - PBR Materials: optional physically based reflectance data, read by the
+	// reflection passes (SSR, reflection probes, ray traced reflections) when r_pbr is enabled.
+	// "pbrMap <image>" is an ORM image in the diffuse map's texture space (glTF convention:
+	// R = ambient occlusion, G = roughness, B = metalness); "pbrParms <roughness> <metalness>"
+	// gives constants that override the map's channels (-1 = from the map). Direct lighting
+	// keeps using the original diffuse / specular maps.
+	bool				HasPBR( void ) const { return pbrImageName.Length() > 0 || pbrRoughness >= 0.0f || pbrMetalness >= 0.0f; }
+	idImage *			GetPBRImage( void ) const;	// white when the material only has pbrParms
+	float				GetPBRRoughness( void ) const { return pbrRoughness; }	// < 0: from the map
+	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
+	// End of Code Modification - PBR Materials
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -671,6 +683,12 @@ private:
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	// Code Modification - PBR Materials
+	idStr				pbrImageName;		// empty = no map
+	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
+	float				pbrRoughness;		// < 0 = from the map
+	float				pbrMetalness;		// < 0 = from the map
+	// End of Code Modification - PBR Materials
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
