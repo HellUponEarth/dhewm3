@@ -42,6 +42,17 @@ The stock shotgun fires 13 weak pellets in a wide cone. Both cvars default to 1 
 the d3remaster mod's `remaster.cfg` sets damage 2.5x and spread 0.65x. They apply to
 `weapon_shotgun` and Resurrection of Evil's `weapon_shotgun_double`. Server side in multiplayer.
 
+## Survival tuning
+
+| cvar | default | d3remaster | meaning |
+|---|---|---|---|
+| `g_clipSizeScale` | 1 | 0.6667 | clip (and low ammo warning) sizes; clips stay at least 1 (pistol 12 -> 8, shotgun 8 -> 5, machinegun 60 -> 40) |
+| `g_flashlightConeScale` | 1 | 0.7 | width of the flashlight beam; range and brightness unchanged |
+| `g_ambientLightScale` | 1 | 0.65 | brightness of ambient (fill) lights, so shadows are darker |
+
+Clip and flashlight changes apply when the weapon is selected again; ambient lights when they
+change or the map loads.
+
 ## PBR materials (`r_pbr`)
 
 Two new material keywords give surfaces physically based reflectance data for the reflection

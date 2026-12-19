@@ -346,7 +346,11 @@ def save_tga(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     arr = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
     mode = "RGBA" if arr.shape[2] == 4 else "RGB"
-    Image.fromarray(arr, mode).save(path, compression="tga_rle")
+    # write and rename, so an interrupted run never leaves a half written file that a rerun
+    # would take as finished
+    tmp = path + ".part"
+    Image.fromarray(arr, mode).save(tmp, format="TGA", compression="tga_rle")
+    os.replace(tmp, path)
 
 
 def gaussian(arr, sigma):
@@ -619,7 +623,11 @@ def job_pbr(task):
         if rel:
             up = os.path.join(out_dir, rel)
             if os.path.exists(up):
-                return np.asarray(Image.open(up).convert("RGBA")).astype(np.float32) / 255.0
+                try:
+                    return np.asarray(Image.open(up).convert("RGBA")).astype(np.float32) / 255.0
+                except Exception:
+                    # damaged by an interrupted older run: set aside so the next run redoes it
+                    os.replace(up, up + ".bad")
         return load_image(fs, path) if path else None
 
     d = load(dpath[0], dpath[1]) if dpath else None
@@ -798,6 +806,10 @@ def main():
         f.write("seta g_shotgunDamageScale 2.5\n")
         f.write("seta g_shotgunSpreadScale 0.65\n")
         f.write("seta g_gore 1\n")
+        f.write("// survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light\n")
+        f.write("seta g_clipSizeScale 0.6667\n")
+        f.write("seta g_flashlightConeScale 0.7\n")
+        f.write("seta g_ambientLightScale 0.65\n")
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
     # the mod's autoexec.cfg hides the one in base: carry the player's own settings over
@@ -950,13 +962,21 @@ def write_vt_builds(vt_dir, out_dir):
         print("%d MegaTextures listed in remaster_vt.cfg" % len(cmds))
 
 
+def guarded(fn, task):
+    """one failing file must not stop thousands of others"""
+    try:
+        return fn(task)
+    except Exception as e:
+        return str(task[1] if len(task) > 1 else task), "failed: %s" % e
+
+
 def run(fn, tasks, jobs):
     done = 0
     if jobs <= 1:
-        results = map(fn, tasks)
+        results = map(lambda t: guarded(fn, t), tasks)
     else:
         pool = concurrent.futures.ProcessPoolExecutor(max_workers=jobs)
-        results = pool.map(fn, tasks, chunksize=4)
+        results = pool.map(guarded, [fn] * len(tasks), tasks, chunksize=4)
     for name, status in results:
         done += 1
         if not status.startswith("ok") or done % 100 == 0 or done == len(tasks):
