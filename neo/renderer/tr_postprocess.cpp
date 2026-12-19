@@ -62,6 +62,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"	// Code Modification - Reflection Probes: map name and areas
 #include "renderer/tr_postprocess.h"
+#include "renderer/VirtualTexture.h"	// Code Modification - Virtual Texturing PBR: reflectivity mask of virtual textured surfaces
 
 /*
 =================================================================================
@@ -2909,6 +2910,13 @@ static void RB_PP_T_DrawSpecularMask( const drawSurf_t *surf ) {
 	if ( shader->Coverage() == MC_TRANSLUCENT ) {
 		return;	// no depth was written for it, the reflection would show what is behind it
 	}
+
+	// Code Modification - Virtual Texturing PBR: virtual textured surfaces (r_virtualTexture 1) write their
+	// reflectivity from the virtual texture's diffuse / specular / ORM layers instead of the fallback stages.
+	if ( shader->GetVirtualTexture() && RB_VirtualTexture_DrawReflectivityMask( surf ) ) {
+		return;
+	}
+	// End of Code Modification - Virtual Texturing PBR
 
 	const float *regs = surf->shaderRegisters;
 	const GLuint prog = pp.programs[PPP_SPECMASK];

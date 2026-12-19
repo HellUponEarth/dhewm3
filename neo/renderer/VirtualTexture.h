@@ -73,6 +73,36 @@ void	RB_VirtualTexture_Feedback( struct drawSurf_s **drawSurfs, int numDrawSurfs
 
 // vt_showCache overlay
 void	RB_VirtualTexture_DebugOverlay( void );
+
+// Code Modification - Virtual Texturing PBR: the layers of a virtual textured surface for other passes.
+// A virtual texture can have a fourth, packed ORM layer (R = ambient occlusion, G = roughness,
+// B = metalness, as the pbrMap material keyword), used by the reflection passes with r_pbr 1.
+//
+// GLSL source that declares u_vtPageTable / u_vtDiffuse / u_vtNormal / u_vtSpecular / u_vtOrm,
+// u_vtPages / u_vtCache / u_vtLayers and the functions
+//   void vtAddress( vec2 uv, out vec2 p0, out vec2 p1, out float blend );	// fragment shaders only
+//   vec4 vtFetch( sampler2D layer, vec2 p0, vec2 p1, float blend );
+// to insert after the #version line (coreProfile: texture() instead of texture2D()).
+const char *	R_VirtualTexture_GlslHelpers( bool coreProfile );
+
+// texture units: page table, diffuse, normal, specular, orm
+static const int VT_BIND_UNITS = 5;
+
+// for a virtual textured surface (and r_virtualTexture 1): sets the helper uniforms of the current
+// GLSL program and binds the page table and caches to units. Returns the layers present as bits
+// (VT_LAYER_BIT_*); 0 = not virtual textured, nothing set (the caller then sets u_vtLayers to 0).
+// The virtual texture coordinates are the diffuse stage's.
+static const int VT_LAYER_BIT_DIFFUSE = 1;
+static const int VT_LAYER_BIT_NORMAL = 2;
+static const int VT_LAYER_BIT_SPECULAR = 4;
+static const int VT_LAYER_BIT_ORM = 8;
+int		RB_VirtualTexture_BindSurface( const struct drawSurf_s *surf, unsigned int program, const int units[VT_BIND_UNITS] );
+void	RB_VirtualTexture_UnbindUnits( const int units[VT_BIND_UNITS] );
+
+// draws a virtual textured surface into the post-processing reflectivity mask (SSR and reflection
+// probes) from its diffuse / specular / ORM layers; false = not virtual textured, draw it as usual
+bool	RB_VirtualTexture_DrawReflectivityMask( const struct drawSurf_s *surf );
+// End of Code Modification - Virtual Texturing PBR
 // End of Code Modification - Virtual Texturing
 
 #endif /* !__VIRTUALTEXTURE_H__ */
