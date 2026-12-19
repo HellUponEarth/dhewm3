@@ -972,10 +972,13 @@ static void VK_DrawView( const viewDef_t *view ) {
 	}
 
 	if ( vkb.is3D ) {
-		// the GPU-driven passes: scene upload and instance culling for now (stage 2), the visibility
-		// buffer and everything after it build on them. The preview below still draws from the frame list.
+		// the GPU-driven passes: scene upload (stage 2) and the visibility buffer (stage 3); materials and
+		// lighting build on them. The preview below still draws from the frame list until stage 5.
 		VK_Graph_Begin();
-		VK_Scene_BuildView( view );
+		int scenePass = VK_Scene_BuildView( view );
+		// Code Modification - Vulkan Renderer Stage 3: two phase culling and the visibility buffer raster.
+		VK_VisBuffer_AddPasses( view, scenePass );
+		// End of Code Modification - Vulkan Renderer Stage 3
 		VK_Graph_Execute();
 
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
@@ -992,6 +995,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 				VK_DrawDiffusePreview( drawSurfs[i] );
 			}
 		}
+		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
+		VK_VisBuffer_DrawDebug( VK_FrameList() );
+		// End of Code Modification - Vulkan Renderer Stage 3
 	}
 
 	int processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );

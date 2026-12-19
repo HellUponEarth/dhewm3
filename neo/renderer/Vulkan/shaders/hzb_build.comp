@@ -1,0 +1,42 @@
+#version 460
+// Code Modification - Vulkan Renderer: builds one HZB mip: every texel is the farthest depth of the
+// texels below it. Mip 0 reads the depth buffer and rounds its size up (2x2 pixels per texel, odd edges
+// clamp). Higher mips round down like the texture's own mip sizes, so they always fit; when the source
+// is odd, the last texel of a row / column also takes the source's last texel, which keeps the pyramid
+// conservative.
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D source;
+layout( set = 0, binding = 384, r32f ) uniform writeonly image2D destination;
+
+layout( push_constant ) uniform HzbParms {
+	ivec2	sourceSize;		// readable area of the source level
+	ivec2	destSize;
+} parms;
+
+void main() {
+	ivec2 d = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( d, parms.destSize ) ) ) {
+		return;
+	}
+	ivec2 limit = parms.sourceSize - 1;
+	ivec2 first = d * 2;
+	ivec2 last = min( first + 1, limit );
+	if ( d.x == parms.destSize.x - 1 ) {
+		last.x = limit.x;
+	}
+	if ( d.y == parms.destSize.y - 1 ) {
+		last.y = limit.y;
+	}
+	first = min( first, limit );
+	float z = 0.0;
+	for ( int y = first.y; y <= last.y; y++ ) {
+		for ( int x = first.x; x <= last.x; x++ ) {
+			z = max( z, texelFetch( source, ivec2( x, y ), 0 ).r );
+		}
+	}
+	imageStore( destination, d, vec4( z ) );
+}
+// End of Code Modification - Vulkan Renderer

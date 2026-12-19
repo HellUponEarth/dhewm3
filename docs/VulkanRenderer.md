@@ -27,6 +27,10 @@ project's "New renderer: staged plan".
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
 | `r_vkDynResMin` / `r_vkDynResMax` | `0.5` / `1` | Range of the dynamic resolution scale per axis. |
 | `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
+| `r_vkSceneMeshletMB` | `160` | Size of the meshlet pools of static geometry (`vid_restart`). |
+| `r_vkMaxClusters` | `1048576` | Clusters the visibility buffer can draw per frame, per list (opaque, alpha tested). |
+| `r_vkOcclusionCulling` | `1` | Two phase HZB occlusion culling; `0` draws everything in the frustum (for comparisons). |
+| `r_vkShowVisBuffer` | `0` | Show the visibility buffer: `1` clusters, `2` triangles, `3` instances. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -60,16 +64,36 @@ the Vulkan renderer runs; their replacements are the passes of the new pipeline.
   pools (also the inputs of the ray tracing BVH builds) and stays there until the vertex cache frees it;
   per-frame geometry goes into a dynamic pool. Every drawn surface becomes an instance with its
   transform, last frame's transform (for motion vectors), geometry, material and flags.
-* **Instance culling** on the async queue tests every instance's world box against the view frustum
-  and writes the visible instance list that the visibility buffer passes read.
 * **No shader compile stutter**: the pipeline cache is loaded from and saved to
   `vulkan/pipelines.bin` in the save path, and every pipeline a level's materials need is created at
   the end of the level load.
 
-The preview drawing of stage 1 is unchanged; stage 3 replaces it with the visibility buffer.
+Stage 2 also had a frustum culling pass on the async queue; stage 3 replaced it with the two phase
+culling below.
 
 NVRHI carries two small local changes, listed in `neo/libs/nvrhi/README.dhewm3.txt`: an
 application-owned pipeline cache, and concurrent queue sharing for async compute.
+
+## Stage 3 (geometry and visibility buffer): what works
+
+* **Meshlets**: static geometry is split into clusters of at most 64 vertexes and 124 triangles
+  (meshoptimizer, MIT) when it enters the GPU scene, each with a bounding sphere and a normal cone.
+  Per-frame geometry (deforms, CPU skinning) uses runs of 64 triangles instead.
+* **Two phase occlusion culling** (`cluster_cull.comp`): first the instances that were visible last
+  frame are drawn without an occlusion test; a hierarchical depth buffer (HZB) is built from that depth,
+  then every instance and cluster is tested against it, and whatever turned out visible is drawn too.
+  Nothing visible goes missing when the camera turns; it only culls less in that frame. Clusters are
+  also culled by the frustum and their normal cone (front sided materials).
+* **Visibility buffer raster** with mesh shaders: depth plus a 32 bit ID per pixel (cluster entry and
+  triangle). Triangles that face away, are off screen or cover no pixel center are dropped in the mesh
+  shader. Alpha tested materials (grates, foliage) use a second, slower variant that reads the opacity
+  mask of the material's alpha tested stage. The weapon keeps its depth hack.
+* Instances keep a persistent ID across frames for last frame's visibility.
+* `r_vkShowVisBuffer` shows the result. Materials and lighting from the visibility buffer come with
+  stages 4 and 5; until then the 3D view still shows the stage 1 preview underneath.
+
+Not yet: subviews (mirrors, cameras, portals) skip the visibility buffer until stage 6. The compute
+fallback for GPUs without mesh shaders isn't planned, since mesh shaders are part of the minimum spec.
 
 ## Source layout
 
@@ -78,7 +102,9 @@ application-owned pipeline cache, and concurrent queue sharing for async compute
 * `vk_glemu.cpp`: GL texture emulation and the bindless texture table.
 * `vk_backend.cpp`: executes the render command list (views, copies, present), level pipelines.
 * `vk_graph.cpp`: frame graph, parallel recording, async compute submission, dynamic resolution.
-* `vk_scene.cpp`: GPU scene (geometry pools, instances, instance culling).
+* `vk_scene.cpp`: GPU scene (geometry pools, meshlets, instances, persistent IDs).
+* `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
+* `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
   `glslangValidator` (only needed after changing a shader).

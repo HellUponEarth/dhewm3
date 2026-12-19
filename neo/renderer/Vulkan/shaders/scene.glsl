@@ -9,10 +9,30 @@ struct Geometry {
 	vec3	boundsMin;		// object space
 	uint	flags;
 	vec3	boundsMax;
-	uint	pad;
+	uint	firstMeshlet;	// in the meshlet pool; GEOMETRY_LINEAR: none, clusters are runs of LINEAR_TRIS
+	uint	numMeshlets;	// clusters of the geometry (meshlets, or linear clusters)
+	uint	pad0;
+	uint	pad1;
+	uint	pad2;
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;
+const uint GEOMETRY_LINEAR			= 2u;	// no meshlets: cluster i is triangles [i * LINEAR_TRIS, ...)
+
+// meshlet limits (meshoptimizer's recommendation for mesh shaders) and linear cluster size
+const uint MESHLET_MAX_VERTS		= 64u;
+const uint MESHLET_MAX_TRIS			= 124u;
+const uint LINEAR_TRIS				= 64u;
+
+struct Meshlet {
+	uint	vertexOffset;	// into the meshlet vertex pool (entries are geometry local vertex indexes)
+	uint	triangleOffset;	// into the meshlet triangle pool (one uint per triangle: a | b << 8 | c << 16)
+	uint	vertexCount;
+	uint	triangleCount;
+	vec4	sphere;			// object space bounding sphere
+	vec4	coneApex;		// normal cone for backface culling (meshoptimizer's cluster bounds)
+	vec4	coneAxisCutoff;
+};
 
 struct Instance {
 	vec4	model[3];		// rows of the object to world matrix
@@ -21,6 +41,10 @@ struct Instance {
 	uint	material;		// material decl index
 	uint	flags;
 	uint	entity;			// render entity index + 1, 0 = world
+	uint	persistentId;	// stable across frames (last frame visibility), see vk_scene.cpp
+	uint	alphaTexture;	// perforated: bindless slot | sampler << 24 of the alpha tested stage
+	float	alphaRef;		// perforated: alpha test reference
+	uint	pad;
 };
 
 const uint INSTANCE_OPAQUE			= 1u;
@@ -29,6 +53,30 @@ const uint INSTANCE_TRANSLUCENT		= 4u;
 const uint INSTANCE_WEAPON			= 8u;
 const uint INSTANCE_MODEL_HACK		= 16u;
 const uint INSTANCE_NO_SHADOWS		= 32u;
+const uint INSTANCE_TWO_SIDED		= 64u;	// no backface culling
+const uint INSTANCE_BACK_SIDED		= 128u;	// culls the other side (CT_BACK_SIDED)
+
+// what the visibility buffer draws: one entry per cluster
+struct Cluster {
+	uint	instance;		// index into this view's instances
+	uint	meshlet;		// cluster index within the instance's geometry
+};
+
+// visibility buffer pixel: cluster entry << VIS_TRI_BITS | triangle in the cluster; VIS_EMPTY = nothing
+const uint VIS_TRI_BITS				= 7u;
+const uint VIS_EMPTY				= 0xffffffffu;
+const uint VIS_FLAG_NO_OCCLUSION	= 1u;	// counts.w: everything counts as visible last frame
+
+// per view constants of the GPU-driven passes, std140. Mirrors vkViewConstants_t in vk_local.h.
+struct ViewConstants {
+	mat4	viewProj;			// world to Vulkan clip space (depth 0..1)
+	mat4	prevViewProj;		// last frame's
+	vec4	viewOrigin;			// world space
+	vec4	frustum[5];			// world space planes, normals point out
+	vec4	renderSize;			// width, height, 1 / width, 1 / height of the rendered area
+	vec4	hzbSize;			// mip 0 width, height, number of mips, unused
+	uvec4	counts;				// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+};
 
 vec3 TransformPoint( const vec4 rows[3], vec3 p ) {
 	return vec3( dot( rows[0].xyz, p ) + rows[0].w, dot( rows[1].xyz, p ) + rows[1].w, dot( rows[2].xyz, p ) + rows[2].w );
