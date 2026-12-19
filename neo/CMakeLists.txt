@@ -706,6 +706,7 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/GameProfile.cpp # Code Modification - Game Profiles
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp

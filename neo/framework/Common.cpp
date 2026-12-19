@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "framework/Launcher.h" // Code Modification - Game Launcher
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -960,7 +961,8 @@ bool idCommonLocal::CommandLineSelectsGame( void ) const {
 		}
 		if ( line.Argc() > 1 ) {
 			const char *cvar = line.Argv( 1 );
-			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" ) ) {
+			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" )
+				|| !idStr::Icmp( cvar, "com_gameProfile" ) ) { // Code Modification - Game Profiles: an explicit game choice
 				return true;
 			}
 		}
@@ -2766,6 +2768,15 @@ void idCommonLocal::LoadGameDLL( void ) {
 	if (!fs_game || !fs_game[0])
 		fs_game = BASE_GAMEDIR;
 
+	// Code Modification - Game Profiles: Other games name their library after the game, not the base folder
+	// (Prey's base folder is "base" too, and its library must not be confused with Doom 3's).
+	const gameProfileInfo_t &profileInfo = Com_GameProfileInfo();
+	const char *baseGameLib = profileInfo.gameLibName;
+	if ( !Com_IsDoom3Profile() && ( !fs_game[0] || !idStr::Icmp( fs_game, BASE_GAMEDIR ) || !idStr::Icmp( fs_game, profileInfo.baseGameDir ) ) ) {
+		fs_game = baseGameLib;
+	}
+	// End of Code Modification - Game Profiles
+
 	gameDLL = 0;
 
 	sys->DLL_GetFileName(fs_game, dll, sizeof(dll));
@@ -2788,7 +2799,7 @@ void idCommonLocal::LoadGameDLL( void ) {
 		}
 
 		if ( !gameDLL ) {
-			sys->DLL_GetFileName(BASE_GAMEDIR, dll, sizeof(dll));
+			sys->DLL_GetFileName(baseGameLib, dll, sizeof(dll)); // Code Modification - Game Profiles: was BASE_GAMEDIR
 			LoadGameDLLbyName(dll, s);
 		}
 	}
@@ -2823,6 +2834,27 @@ void idCommonLocal::LoadGameDLL( void ) {
 	gameImport.AASFileManager			= ::AASFileManager;
 	gameImport.collisionModelManager	= ::collisionModelManager;
 	gameImport.jobSystem				= ::jobSystem; // Code Modification - Job System
+
+	// Code Modification - Game Profiles: Refuse a library made for another game before it runs any code
+	// against data it doesn't understand, and hand out the extension lookup.
+	{
+		GetGameProfile_t GetGameProfile = (GetGameProfile_t) Sys_DLL_GetProcAddress( gameDLL, "GetGameProfile" );
+		const int libProfile = GetGameProfile ? GetGameProfile() : GAMEPROFILE_DOOM3;
+		if ( libProfile != Com_GameProfile() ) {
+			Sys_DLL_Unload( gameDLL );
+			gameDLL = 0;
+			common->FatalError( "game library '%s' is for %s, but the engine runs %s (com_gameProfile)", s.c_str(),
+				Com_GameProfileInfo( (gameProfile_t)libProfile ).title, Com_GameProfileInfo().title );
+			return;
+		}
+	}
+	static gameImportEx_t gameImportEx;
+	gameImportEx.version				= GAME_IMPORT_EX_VERSION;
+	gameImportEx.structSize				= sizeof( gameImportEx );
+	gameImportEx.gameProfile			= Com_GameProfile();
+	gameImportEx.GetEngineExtension		= Com_GetEngineExtension;
+	gameImport.importEx					= &gameImportEx;
+	// End of Code Modification - Game Profiles
 
 	gameExport							= *GetGameAPI( &gameImport);
 
@@ -3313,6 +3345,9 @@ idCommonLocal::InitGame
 */
 void idCommonLocal::InitGame( void ) {
 	// initialize the file system
+	// Code Modification - Game Profiles: The profile picks the base folder, so it is fixed before the file system starts.
+	Com_LatchGameProfile();
+
 	fileSystem->Init();
 
 	// initialize the declaration manager
