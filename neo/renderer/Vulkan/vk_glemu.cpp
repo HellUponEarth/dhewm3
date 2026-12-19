@@ -43,6 +43,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_local.h"
+#include "renderer/Vulkan/vk_bcencode.h"	// Code Modification - Vulkan Texture Compression
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT							0x80E1
@@ -685,6 +686,154 @@ static void APIENTRY vkGL_PixelStorei( GLenum pname, GLint param ) {
 	}
 }
 
+// Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////////////
+// OpenGL drivers block compressed an uncompressed glTexImage2D when the engine asked for a DXT internal
+// format (image_useCompression 1, the default); this emulation used to store those images as RGBA8, four to
+// eight times their size: with the remaster's upscaled textures that filled 11.5 GB of video memory. Now
+// bc_compress.comp encodes them on the GPU: DXT1 RGB requests as BC1, every other compressed request (DXT1
+// with alpha, DXT3, DXT5 and the RXGB normal maps, BPTC) as BC3, which keeps any alpha. Images the engine
+// keeps uncompressed (image_useCompression 0, TD_HIGH_QUALITY, render targets, 3D) are not touched.
+// Cost: one dispatch and two small temporary textures per uploaded level, at load time; sampling BC is
+// cheaper than RGBA8. Quality: a fast encoder (bounding box endpoints), a little below the old drivers'.
+idCVar r_vkCompressTextures( "r_vkCompressTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan: block compress (BC1 / BC3) the images the engine asks to have compressed (image_useCompression); "
+	"0 = keep them uncompressed; takes effect for images loaded afterwards (vid_restart or reloadImages)" );
+
+typedef struct {
+	int32_t		size[4];	// width, height, mode (1 = BC1, 3 = BC3), unused
+} vkCompressPush_t;
+
+static struct {
+	bool							ready;
+	nvrhi::BindingLayoutHandle		layout;
+	nvrhi::ComputePipelineHandle	pipeline;
+	nvrhi::TextureHandle			dummyBC1, dummyBC3;	// the output that a dispatch doesn't write
+} vkCompress;
+
+static void VK_Compress_Init( void ) {
+	vkCompress.ready = false;
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( "bc_compress.comp" );
+	if ( !bin ) {
+		common->Warning( "Vulkan: shader bc_compress.comp is missing, textures stay uncompressed" );
+		return;
+	}
+	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
+	nvrhi::BindingLayoutDesc layout;
+	layout.visibility = nvrhi::ShaderType::Compute;
+	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
+	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
+	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 1 ) );
+	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompressPush_t ) ) );
+	vkCompress.layout = vkr.device->createBindingLayout( layout );
+	nvrhi::ComputePipelineDesc desc;
+	desc.setComputeShader( cs ).addBindingLayout( vkCompress.layout );
+	vkCompress.pipeline = cs && vkCompress.layout ? vkr.device->createComputePipeline( desc ) : nullptr;
+	nvrhi::TextureDesc d;
+	d.width = d.height = 1;
+	d.isUAV = true;
+	d.initialState = nvrhi::ResourceStates::UnorderedAccess;
+	d.keepInitialState = true;
+	d.format = nvrhi::Format::RG32_UINT;
+	d.debugName = "BC1 dummy";
+	vkCompress.dummyBC1 = vkr.device->createTexture( d );
+	d.format = nvrhi::Format::RGBA32_UINT;
+	d.debugName = "BC3 dummy";
+	vkCompress.dummyBC3 = vkr.device->createTexture( d );
+	vkCompress.ready = vkCompress.pipeline && vkCompress.dummyBC1 && vkCompress.dummyBC3;
+	if ( !vkCompress.ready ) {
+		common->Warning( "Vulkan: the texture compression pipeline failed, textures stay uncompressed" );
+	}
+}
+
+static void VK_Compress_Shutdown( void ) {
+	vkCompress.ready = false;
+	vkCompress.pipeline = nullptr;
+	vkCompress.layout = nullptr;
+	vkCompress.dummyBC1 = vkCompress.dummyBC3 = nullptr;
+}
+
+// the format an uncompressed upload with this compressed internal format is encoded to
+static bool VK_Compress_Format( GLint internalFormat, vkFormatInfo_t &fmt ) {
+	if ( !vkCompress.ready || !r_vkCompressTextures.GetBool() ) {
+		return false;
+	}
+	if ( internalFormat == GL_COMPRESSED_RGB_S3TC_DXT1_EXT ) {
+		fmt = VK_FormatForInternal( GL_COMPRESSED_RGB_S3TC_DXT1_EXT );	// BC1, alpha reads 1
+		return true;
+	}
+	fmt = VK_FormatForInternal( GL_COMPRESSED_RGBA_S3TC_DXT5_EXT );	// BC3: keeps any alpha the request had
+	return true;
+}
+
+// encodes one level of RGBA8 pixels into the compressed texture (face of a cube, or 0)
+static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int h, const byte *rgba ) {
+	nvrhi::ICommandList *cmd = VK_UploadList();
+	const bool bc3 = obj->format == nvrhi::Format::BC3_UNORM;
+	const int bw = ( w + 3 ) / 4, bh = ( h + 3 ) / 4;
+	// a level that ends in partial blocks (small mipmaps, odd sizes) can't take the GPU encoder's block copy:
+	// encode it on the CPU (few blocks)
+	if ( ( w & 3 ) || ( h & 3 ) ) {
+		const int blockBytes = bc3 ? 16 : 8;
+		byte *data = (byte *)Mem_Alloc( bw * bh * blockBytes );
+		vkbc::EncodeLevel( rgba, w, h, bc3, data );
+		VK_WriteRegion( obj, face, level, 0, 0, 0, w, h, 1, data, blockBytes );
+		Mem_Free( data );
+		return true;
+	}
+
+	nvrhi::TextureDesc sd;
+	sd.width = w;
+	sd.height = h;
+	sd.format = nvrhi::Format::RGBA8_UNORM;
+	sd.debugName = "BC source";
+	sd.initialState = nvrhi::ResourceStates::ShaderResource;
+	sd.keepInitialState = true;
+	nvrhi::TextureHandle source = vkr.device->createTexture( sd );
+
+	nvrhi::TextureDesc bd;
+	bd.width = bw;
+	bd.height = bh;
+	bd.format = bc3 ? nvrhi::Format::RGBA32_UINT : nvrhi::Format::RG32_UINT;
+	bd.isUAV = true;
+	bd.debugName = "BC blocks";
+	bd.initialState = nvrhi::ResourceStates::UnorderedAccess;
+	bd.keepInitialState = true;
+	nvrhi::TextureHandle blocks = vkr.device->createTexture( bd );
+	if ( !source || !blocks ) {
+		return false;
+	}
+	nvrhi::BindingSetDesc set;
+	set.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, source ) );
+	set.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, bc3 ? vkCompress.dummyBC1.Get() : blocks.Get() ) );
+	set.addItem( nvrhi::BindingSetItem::Texture_UAV( 1, bc3 ? blocks.Get() : vkCompress.dummyBC3.Get() ) );
+	set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompressPush_t ) ) );
+	nvrhi::BindingSetHandle bindings = vkr.device->createBindingSet( set, vkCompress.layout );
+	if ( !bindings ) {
+		return false;
+	}
+
+	cmd->writeTexture( source, 0, 0, rgba, (size_t)w * 4, (size_t)w * 4 * h );
+	nvrhi::ComputeState state;
+	state.pipeline = vkCompress.pipeline;
+	state.bindings = { bindings };
+	cmd->setComputeState( state );
+	vkCompressPush_t push = { { w, h, bc3 ? 3 : 1, 0 } };
+	cmd->setPushConstants( &push, sizeof( push ) );
+	cmd->dispatch( ( bw + 7 ) / 8, ( bh + 7 ) / 8, 1 );
+	// an integer texel per block copies into the compressed level (Vulkan's size compatible copy)
+	nvrhi::TextureSlice dst;
+	dst.mipLevel = level;
+	dst.arraySlice = face;
+	nvrhi::TextureSlice src;
+	src.width = bw;
+	src.height = bh;
+	cmd->copyTexture( obj->tex, dst, blocks, src );
+	VK_NoteUpload( (size_t)w * h * 4 );
+	return true;
+}
+// End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
+
 static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 						 GLenum format, GLenum type, const GLvoid *pixels ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
@@ -692,15 +841,29 @@ static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsiz
 		return;
 	}
 	vkFormatInfo_t fmt = VK_FormatForInternal( internalformat );
+	// Code Modification - Vulkan Texture Compression: uncompressed data for a compressed format is encoded on
+	// the GPU (2D and cube images that aren't render targets), else stored as RGBA8 as before
+	bool encode = false;
 	if ( fmt.blockBytes ) {
-		fmt = VK_FormatForInternal( GL_RGBA8 );	// uncompressed data for a compressed format: let it be RGBA8
+		encode = depth == 1 && VK_TargetKind( target ) != 2 && !obj->wantRenderTarget && VK_Compress_Format( internalformat, fmt );
+		if ( !encode ) {
+			fmt = VK_FormatForInternal( GL_RGBA8 );	// uncompressed data for a compressed format: let it be RGBA8
+		}
 	}
+	// End of Code Modification - Vulkan Texture Compression
 	if ( !VK_DefineTexture( obj, target, fmt, width, height, depth, level ) || level >= obj->levels ) {
 		return;
 	}
 	if ( pixels ) {
 		byte *rgba = (byte *)Mem_Alloc( width * height * depth * 4 );
 		VK_ConvertPixels( rgba, pixels, width, height, depth, format, type );
+		// Code Modification - Vulkan Texture Compression
+		if ( encode ) {
+			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
+				common->Warning( "Vulkan: couldn't compress a %d x %d texture level", width, height );
+			}
+		} else
+		// End of Code Modification - Vulkan Texture Compression
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
 		Mem_Free( rgba );
 	}
@@ -1134,10 +1297,12 @@ void VK_GLEmu_Init( void ) {
 
 	vkWhite2D = VK_MakeWhite( GL_TEXTURE_2D );
 	vkWhiteCube = VK_MakeWhite( GL_TEXTURE_CUBE_MAP_EXT );
+	VK_Compress_Init();	// Code Modification - Vulkan Texture Compression
 }
 
 void VK_GLEmu_Shutdown( void ) {
 	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
+	VK_Compress_Shutdown();	// Code Modification - Vulkan Texture Compression
 	for ( int i = 0; i < vkTextures.Num(); i++ ) {
 		delete vkTextures[i];
 	}
