@@ -55,4 +55,10 @@ void	R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int mins[3
 void	R_BlendLayers_LoadMapVolume( const char *mapName );
 // End of Code Modification - Blend Layers
 
+// Code Modification - Vulkan Renderer Stage 12: blend layers in the Vulkan material pass
+struct drawSurf_s;
+const blendPaintVolume_t *	R_BlendLayers_ActiveVolume( int *generation );	// NULL: r_blendLayers off or no painting
+bool	R_BlendLayers_SurfaceInVolume( const struct drawSurf_s *surf );
+// End of Code Modification - Vulkan Renderer Stage 12
+
 #endif /* !__BLENDLAYERS_H__ */

@@ -52,12 +52,6 @@ typedef struct vertCache_s {
 	struct vertCache_s	**	user;				// will be set to zero when purged
 	struct vertCache_s *next, *prev;	// may be on the static list or one of the frame lists
 	int				frameUsed;			// it can't be purged if near the current frame
-	// Code Modification - Draw Call Merging: copy of this (static) block in the merge geometry pool
-	// of tr_drawmerge.cpp. Reset whenever the header is handed out, released when it is freed.
-	int				drawMergeVertex;	// first vertex in the pool, -1 = not in the pool
-	int				drawMergeHolder;	// index in the pool's block list, -1 = none
-	int				drawMergeSeenFrame;	// first frame it was drawn merged, to tell static from per frame data
-	// End of Code Modification - Draw Call Merging
 	// Code Modification - Vulkan Renderer: slot of this (static) block in the GPU scene's static geometry
 	// pool (renderer/Vulkan/vk_scene.cpp), -1 = not copied there. Released when the block is freed.
 	int				vkSceneGeometry;

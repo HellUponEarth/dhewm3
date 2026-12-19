@@ -59,15 +59,6 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	if ( tri->ambientCache ) {
 		return true;
 	}
-	// Code Modification - GPU Skinning: a GPU skinned MD5 surface gets an empty cache block that the
-	// back end fills with transform feedback, so neither tangents nor an upload are needed here.
-	if ( tri->gpuSkin && R_GpuSkin_CreateAmbientCache( tri ) ) {
-		return tri->ambientCache != NULL;
-	}
-	// End of Code Modification - GPU Skinning
-	// Code Modification - Full GPU Skinning: this path uploads tri->verts, so they must be skinned.
-	R_GpuSkin_EnsureCpuPositions( tri );
-	// End of Code Modification - Full GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );
@@ -173,7 +164,6 @@ void R_CreateVertexProgramShadowCache( srfTriangles_t *tri ) {
 		return;
 	}
 
-	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: uploads the positions
 
 	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
 	bool tempOnStack;
@@ -691,9 +681,6 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 	drawSurf->scissorRect = scissor;
 	drawSurf->dsFlags = 0;
 	drawSurf->particle_radius = 0.0f; // #3878
-	// Code Modification - GPU Particles: light interaction surfaces never carry particle data.
-	drawSurf->particleFx = NULL;
-	// End of Code Modification - GPU Particles
 
 	if ( viewInsideShadow ) {
 		drawSurf->dsFlags |= DSF_VIEW_INSIDE_SHADOW;
@@ -1033,47 +1020,9 @@ void R_AddLightSurfaces( void ) {
 			vertexCache.Touch( light->frustumTris->ambientCache );
 		}
 
-		// add the prelight shadows for the static world geometry
-		// Code Modification - Ray Tracing: not needed when ray traced shadows replace the shadow volumes.
-		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() && !R_RayTrace_ReplacesStencilShadows() ) {
-		// End of Code Modification - Ray Tracing
-
-			if ( !light->parms.prelightModel->NumSurfaces() ) {
-				common->Error( "no surfs in prelight model '%s'", light->parms.prelightModel->Name() );
-			}
-
-			srfTriangles_t	*tri = light->parms.prelightModel->Surface( 0 )->geometry;
-			if ( !tri->shadowVertexes ) {
-				common->Error( "R_AddLightSurfaces: prelight model '%s' without shadowVertexes", light->parms.prelightModel->Name() );
-			}
-
-			// these shadows will all have valid bounds, and can be culled normally
-			if ( r_useShadowCulling.GetBool() ) {
-				if ( R_CullLocalBox( tri->bounds, tr.viewDef->worldSpace.modelMatrix, 5, tr.viewDef->frustum ) ) {
-					continue;
-				}
-			}
-
-			// if we have been purged, re-upload the shadowVertexes
-			if ( !tri->shadowCache ) {
-				R_CreatePrivateShadowCache( tri );
-				if ( !tri->shadowCache ) {
-					continue;
-				}
-			}
-
-			// touch the shadow surface so it won't get purged
-			vertexCache.Touch( tri->shadowCache );
-
-			if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-				vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-			}
-			if ( tri->indexCache ) {
-				vertexCache.Touch( tri->indexCache );
-			}
-
-			R_LinkLightSurf( &vLight->globalShadows, tri, NULL, light, NULL, vLight->scissorRect, true /* FIXME? */ );
-		}
+		// Code Modification - Vulkan Renderer Stage 12: the prelight (optimized) shadow volumes of the static
+		// world are no longer drawn; shadows are ray traced against the original surfaces.
+		// End of Code Modification - Vulkan Renderer Stage 12
 	}
 }
 
@@ -1223,9 +1172,6 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 	drawSurf->material = shader;
 	drawSurf->scissorRect = scissor;
 	drawSurf->sort = shader->GetSort() + tr.sortOffset;
-	// Code Modification - GPU Particles: set by R_ParticleFX_SetupDrawSurf() for particle surfaces.
-	drawSurf->particleFx = NULL;
-	// End of Code Modification - GPU Particles
 
 	if ( soft_particle_radius != -1.0f )	// #3878
 	{
@@ -1423,7 +1369,6 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 		// debugging tool to make sure we are have the correct pre-calculated bounds
 		if ( r_checkBounds.GetBool() ) {
 			int j, k;
-			R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: debug check reads positions
 			for ( j = 0 ; j < tri->numVerts ; j++ ) {
 				for ( k = 0 ; k < 3 ; k++ ) {
 					if ( tri->verts[j].xyz[k] > tri->bounds[1][k] + CHECK_BOUNDS_EPSILON
@@ -1475,27 +1420,8 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				}
 			}
 
-			// Code Modification - GPU Particles: a GPU simulated stage is a seed mesh that only the particle
-			// shader can draw, so it is hidden if a skin or material override remaps it to anything else.
-			const idParticleStage *gpuStage = r_gpuParticles.GetBool() ? R_PrtSnapshot_GpuStage( model, surf->id ) : NULL;
-			if ( !R_ParticleFX_SurfaceDrawable( gpuStage, shader ) ) {
-				continue;
-			}
-			// End of Code Modification - GPU Particles
-
 			// add the surface for drawing
 			R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, shader, vEntity->scissorRect, particle_radius );
-
-			// Code Modification - GPU Particles: attach the GPU simulation constants and the particle light list.
-			// Particle surfaces are .prt models, the game's smoke particles and "deform particle" materials.
-			if ( gpuStage || r_particleLighting.GetBool() ) {
-				const bool isParticle = gpuStage != NULL
-					|| dynamic_cast<const idRenderModelPrt *>( def->parms.hModel ) != NULL
-					|| idStr::Cmp( def->parms.hModel->Name(), "_SmokeParticle_Snapshot_" ) == 0
-					|| shader->Deform() == DFRM_PARTICLE || shader->Deform() == DFRM_PARTICLE2;
-				R_ParticleFX_SetupDrawSurf( tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1], vEntity, gpuStage, isParticle );
-			}
-			// End of Code Modification - GPU Particles
 
 			// Code Modification - Liquid Overlay: the overlay draws the same triangles after the scene,
 			// and liquid surfaces of the main view tell the ripple field where entities can make waves

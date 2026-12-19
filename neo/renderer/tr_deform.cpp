@@ -1236,12 +1236,6 @@ void R_DeformDrawSurf( drawSurf_t *drawSurf ) {
 	if ( r_skipDeforms.GetBool() ) {
 		return;
 	}
-	// Code Modification - GPU Deforms: sprite, tube, flare, turbulent, expand and move deforms of unlit
-	// materials are computed in a compute pass at the start of the back end (r_gpuDeforms).
-	if ( R_GpuDeform_DeformDrawSurf( drawSurf ) ) {
-		return;
-	}
-	// End of Code Modification - GPU Deforms
 	switch ( drawSurf->material->Deform() ) {
 	case DFRM_NONE:
 		return;

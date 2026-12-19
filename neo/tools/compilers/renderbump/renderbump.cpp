@@ -923,8 +923,8 @@ RenderBumpTriangles
 static void RenderBumpTriangles( srfTriangles_t *lowMesh, renderBump_t *rb ) {
 	int		i, j;
 
-	RB_SetGL2D();
-
+	// Code Modification - Vulkan Renderer Stage 12: the progress display used the GL renderer's 2D
+	// setup; the qgl calls below are no-ops under the Vulkan renderer, the bake itself is CPU only
 	qglDisable( GL_CULL_FACE );
 
 	qglColor3f( 1, 1, 1 );
@@ -1350,6 +1350,12 @@ void RenderBumpFlat_f( const idCmdArgs &args ) {
 	int		i;
 	idBounds	bounds;
 	srfTriangles_t	*mesh;
+
+	// Code Modification - Vulkan Renderer Stage 12: renderbumpFlat rasterizes the model with the GL
+	// renderer and reads the pixels back; that renderer is gone, so the command is unavailable
+	common->Warning( "renderbumpFlat needs the removed OpenGL renderer and is not available; use renderbump" );
+	return;
+	// End of Code Modification - Vulkan Renderer Stage 12
 
 	// update the screen as we print
 	common->SetRefreshOnPrint( true );

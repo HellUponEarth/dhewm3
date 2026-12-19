@@ -38,6 +38,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
+#include "renderer/BlendLayers.h"	// Code Modification - Vulkan Renderer Stage 12
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -74,7 +75,19 @@ typedef struct {
 typedef struct {
 	uint32_t	tileCapacity;
 	uint32_t	vrcs;
-	uint32_t	pad[2];
+	// Code Modification - Vulkan Renderer Stage 12: blend layers (material_eval.glsl)
+	uint32_t	blendVolume;
+	uint32_t	blendDebug;
+	float		volumeScale[4];
+	float		volumeBias[4];
+	// virtual texturing (vkVTViewParms_t)
+	float		vtCache[4];
+	uint32_t	vtLayers[4];
+	uint32_t	vtFeedbackWidth;
+	uint32_t	vtFeedbackScale;
+	float		vtLodBias;
+	uint32_t	vtFlags;
+	// End of Code Modification - Vulkan Renderer Stage 12
 } vkMaterialParms_t;
 
 typedef struct {
@@ -146,7 +159,8 @@ static struct {
 	nvrhi::BufferHandle				args;
 
 	nvrhi::BindingSetHandle			classifySet, argsSet, materialSet, updateSet, debugSet;
-	const void *					setKey[20];
+	const void *					setKey[22];	// Code Modification - Vulkan Renderer Stage 12: + virtual texturing buffers
+	int								vtSlot;		// Code Modification - Vulkan Renderer Stage 12: feedback readback, -1 = none
 
 	// this view
 	int								renderWidth, renderHeight;
@@ -157,6 +171,13 @@ static struct {
 	std::vector<uint32_t>			decals;			// instance indexes, copied for the recording thread
 	std::vector<uint32_t>			decalIndexes;	// their index counts
 	bool							haveView;
+	// Code Modification - Vulkan Renderer Stage 12: the painted blend layer volume (BlendLayers.h) as an
+	// RGBA8 3D texture; 1x1x1 black when there is none, so the binding set never changes shape
+	nvrhi::TextureHandle			paintVolume;
+	int								paintSize[3];
+	int								paintGeneration;
+	vkMaterialParms_t				materialParms;
+	// End of Code Modification - Vulkan Renderer Stage 12
 } vkm;
 
 /*
@@ -223,12 +244,16 @@ void VK_Material_Init( void ) {
 	}
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 13 ) );
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 14 ) );
+	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 15 ) );	// Code Modification - Vulkan Renderer Stage 12: paint volume
+	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 16 ) );	// Code Modification - Vulkan Renderer Stage 12: page tables
 	material.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
 	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// Code Modification - Vulkan Renderer Stage 5: view depth
-	material.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
+	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1 ) );	// Code Modification - Vulkan Renderer Stage 12: VT feedback
+	// Code Modification - Vulkan Renderer Stage 12: the material and decal passes share the push constants
+	material.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
 	vkm.materialLayout = vkr.device->createBindingLayout( material );
 
 	nvrhi::BindingLayoutDesc update = VK_MaterialLayoutDesc( nvrhi::ShaderType::Compute );
@@ -317,6 +342,10 @@ void VK_Material_Shutdown( void ) {
 	vkm.tileRates = nullptr;
 	vkm.viewDepth = nullptr;	// Code Modification - Vulkan Renderer Stage 5
 	vkm.historyAlbedo = vkm.historyMotion = nullptr;	// Code Modification - Vulkan Renderer Stage 6
+	// Code Modification - Vulkan Renderer Stage 12
+	vkm.paintVolume = nullptr;
+	vkm.paintSize[0] = vkm.paintSize[1] = vkm.paintSize[2] = 0;
+	// End of Code Modification - Vulkan Renderer Stage 12
 	vkm.tiles = vkm.tileCounts = vkm.args = nullptr;
 	vkm.targetWidth = vkm.targetHeight = 0;
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
@@ -403,12 +432,63 @@ static void VK_EnsureMaterialTargets( void ) {
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
 }
 
+// Code Modification - Vulkan Renderer Stage 12 ///////////////////////////////////////////////////////
+// Blend layers: uploads the painted volume when it changed (map load, editor strokes; at most 8 MB, once
+// per change) and fills in the volume parameters of the material passes.
+extern idCVar r_showBlendLayers;	// tr_blendlayers.cpp
+
+static void VK_UpdatePaintVolume( void ) {
+	int generation = 0;
+	const blendPaintVolume_t *vol = R_BlendLayers_ActiveVolume( &generation );
+	const int size[3] = { vol ? vol->size[0] : 1, vol ? vol->size[1] : 1, vol ? vol->size[2] : 1 };
+	bool upload = !vkm.paintVolume || generation != vkm.paintGeneration;
+	if ( !vkm.paintVolume || size[0] != vkm.paintSize[0] || size[1] != vkm.paintSize[1] || size[2] != vkm.paintSize[2] ) {
+		nvrhi::TextureDesc desc;
+		desc.width = size[0];
+		desc.height = size[1];
+		desc.depth = size[2];
+		desc.dimension = nvrhi::TextureDimension::Texture3D;
+		desc.format = nvrhi::Format::RGBA8_UNORM;
+		desc.debugName = "blend paint volume";
+		desc.initialState = nvrhi::ResourceStates::ShaderResource;
+		desc.keepInitialState = true;
+		vkm.paintVolume = vkr.device->createTexture( desc );
+		vkm.paintSize[0] = size[0];
+		vkm.paintSize[1] = size[1];
+		vkm.paintSize[2] = size[2];
+		upload = true;
+	}
+	// a volume switched off by r_blendLayers keeps its texture; the shader ignores it
+	if ( upload && vkm.paintVolume ) {
+		static const byte black[4] = { 0, 0, 0, 0 };
+		const byte *data = vol ? vol->texels.Ptr() : black;
+		const size_t rowPitch = (size_t)size[0] * 4;
+		VK_UploadList()->writeTexture( vkm.paintVolume, 0, 0, data, rowPitch, rowPitch * size[1] );
+		VK_NoteUpload( rowPitch * size[1] * size[2] );
+		vkm.paintGeneration = generation;
+	}
+
+	vkMaterialParms_t &p = vkm.materialParms;
+	memset( &p, 0, sizeof( p ) );
+	if ( vol ) {
+		const idVec3 extent = vol->bounds[1] - vol->bounds[0];
+		p.blendVolume = 1;
+		p.blendDebug = r_showBlendLayers.GetInteger() == 2 ? 1 : 0;
+		for ( int i = 0; i < 3; i++ ) {
+			p.volumeScale[i] = 1.0f / extent[i];
+			p.volumeBias[i] = -vol->bounds[0][i] / extent[i];
+		}
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////
+
 static void VK_EnsureMaterialSets( void ) {
-	const void *key[20] = {
+	const void *key[22] = {	// Code Modification - Vulkan Renderer Stage 12: 22
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
-		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(), NULL, NULL };
+		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(),
+		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), NULL };	// Code Modification - Vulkan Renderer Stage 12
 	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
 		return;
 	}
@@ -446,6 +526,8 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 14, VK_VisBuffer_Depth() ) );
+	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.paintVolume ) );	// Code Modification - Vulkan Renderer Stage 12
+	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 16, VK_VT_TableBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		material.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
@@ -453,7 +535,8 @@ static void VK_EnsureMaterialSets( void ) {
 		material.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i] ) );
 	}
 	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );	// Code Modification - Vulkan Renderer Stage 5
-	material.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
+	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1, VK_VT_FeedbackBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
+	material.addItem( nvrhi::BindingSetItem::PushConstants( 0, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );	// Code Modification - Vulkan Renderer Stage 12
 	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
 
 	nvrhi::BindingSetDesc update;
@@ -500,7 +583,16 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( 1 );
 
 	// one indirect dispatch per material type
-	vkMaterialParms_t parms = { vkm.tileCapacity, vkm.classifyParms.vrcs, { 0, 0 } };
+	// Code Modification - Vulkan Renderer Stage 12: with the blend layer volume parameters
+	vkMaterialParms_t parms = vkm.materialParms;
+	parms.tileCapacity = vkm.tileCapacity;
+	parms.vrcs = vkm.classifyParms.vrcs;
+	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Vulkan Renderer Stage 12: virtual texture page requests, "none" where nothing writes
+	if ( vkm.vtSlot >= 0 ) {
+		VK_VT_ClearFeedback( cmd );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
 	for ( int type = 0; type < VK_NUM_MATERIAL_TYPES; type++ ) {
 		nvrhi::ComputeState typeState;
 		typeState.pipeline = vkm.typePipelines[type];
@@ -510,6 +602,11 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->setPushConstants( &parms, sizeof( parms ) );
 		cmd->dispatchIndirect( type * 3 * sizeof( uint32_t ) );
 	}
+	// Code Modification - Vulkan Renderer Stage 12: to the CPU, read when the GPU finished this frame
+	if ( vkm.vtSlot >= 0 ) {
+		VK_VT_CopyFeedback( cmd, vkm.vtSlot );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
@@ -563,6 +660,7 @@ static void VK_VrcsHistoryPass( nvrhi::ICommandList *cmd, void * ) {
 
 void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.haveView = false;
+	vkm.vtSlot = -1;	// Code Modification - Vulkan Renderer Stage 12
 	if ( !vkm.initialized || !VK_VisBuffer_HasView() ) {
 		return;
 	}
@@ -570,6 +668,25 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	if ( !vkm.initialized ) {
 		return;
 	}
+	VK_UpdatePaintVolume();	// Code Modification - Vulkan Renderer Stage 12: before the sets, it may recreate the texture
+	// Code Modification - Vulkan Renderer Stage 12: virtual texturing streams in last frames' requests and
+	// may grow its buffers, so before the sets too. Nothing below returns early: a started feedback is
+	// always written and copied.
+	{
+		int w = 0, h = 0;
+		VK_VisBuffer_RenderSize( &w, &h );
+		vkVTViewParms_t vt;
+		VK_VT_BeginView( VK_Backend_IsHistoryView(), w, h, vt );
+		vkMaterialParms_t &p = vkm.materialParms;
+		memcpy( p.vtCache, vt.cache, sizeof( p.vtCache ) );
+		memcpy( p.vtLayers, vt.cacheTextures, sizeof( p.vtLayers ) );
+		p.vtFeedbackWidth = vt.feedbackWidth;
+		p.vtFeedbackScale = vt.feedbackScale;
+		p.vtLodBias = vt.lodBias;
+		p.vtFlags = vt.flags;
+		vkm.vtSlot = VK_VT_RecordSlot();
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
 	VK_EnsureMaterialSets();
 
 	VK_VisBuffer_RenderSize( &vkm.renderWidth, &vkm.renderHeight );

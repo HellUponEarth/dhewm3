@@ -1239,7 +1239,6 @@ srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 
 	tr.pc.c_createShadowVolumes++;
 
-	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: CPU shadow volumes read positions
 
 	// use the fast infinite projection in dynamic situations, which
 	// trades somewhat more overdraw and no cap optimizations for

@@ -1,5 +1,9 @@
 # Virtual texturing ("MegaTexture")
 
+> **Vulkan renderer (stage 12):** the Vulkan material pass samples the page cache and writes the page
+> feedback; the OpenGL programs and feedback pass were removed with the OpenGL renderer. Building `.vt`
+> files, streaming and the `vt_*` CVars and commands work as described below.
+
 dhewm3 can draw lit surfaces with a sparse virtual texture: one huge texture (up to 131072 x 131072
 texels) of which only the parts that are visible, at the resolution they are seen with, are kept in
 video memory. Pages stream in from disk while you play.

@@ -188,6 +188,8 @@ enum {
 	VKR_NUM_WRAPS
 };
 const int VK_NUM_SAMPLERS = VKR_NUM_FILTERS * VKR_NUM_WRAPS * VKR_NUM_WRAPS;
+// Code Modification - Vulkan Renderer Stage 12: linear filtering, clamped (filter * 9 + wrap s * 3 + wrap t)
+const int VK_SAMPLER_LINEAR_CLAMP = VKR_FILTER_LINEAR * VKR_NUM_WRAPS * VKR_NUM_WRAPS + VKR_WRAP_CLAMP * VKR_NUM_WRAPS + VKR_WRAP_CLAMP;
 
 typedef struct {
 	int		slot;				// index into the bindless texture table
@@ -425,7 +427,21 @@ typedef struct {
 	float		bumpMatrix[2][4];
 	float		specularMatrix[2][4];
 	float		emissiveMatrix[2][4];
+	// Code Modification - Vulkan Renderer Stage 12: blend layers (BlendLayers.h), VK_SURFACE_BLEND only
+	float		layerScale[4];		// st scale of layer 1-3, w = number of layers
+	uint32_t	layerTextures[9];	// bump, diffuse, specular of layer 1, 2, 3
+	float		blendContrast;
+	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp), VK_SURFACE_SSS only
+	uint32_t	sssTexture;			// subsurfaceMap, diffuse texture space
+	uint32_t	sssParms;			// unorm16 strength | unorm16 width / 4 << 16
+	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
+	uint32_t	vtBase;
+	uint32_t	vtInfo;
+	uint32_t	vtPad[2];
+	// End of Code Modification - Vulkan Renderer Stage 12
 } vkGpuSurface_t;
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// Code Modification - Vulkan Renderer Stage 12: std430 size of Surface
 
 const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
 const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms
@@ -433,6 +449,12 @@ const uint32_t VK_SURFACE_EMISSIVE			= 4;	// emissiveTexture is used
 const uint32_t VK_SURFACE_VERTEX_COLOR		= 8;	// diffuse / specular modulated by the vertex color
 const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR = 16;	// ... by one minus the vertex color
 const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR = 32;	// emissive modulated by the vertex color
+const uint32_t VK_SURFACE_BLEND				= 64;	// Code Modification - Vulkan Renderer Stage 12: painted blend layers
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp)
+const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer params.ba)
+const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
+const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
+// End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
 typedef struct {
@@ -791,6 +813,38 @@ void					VK_Reflections_Shutdown( void );
 // adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
 int						VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in );
 // End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp)
+void					VK_SSS_Init( void );
+void					VK_SSS_Shutdown( void );
+// blurs the skin pixels of the main view's lit image; returns the last pass, -1 when off
+int						VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight );
+// End of Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing (vk_vt.cpp, VirtualTexture.cpp)
+const uint32_t VK_VT_FEEDBACK		= 1;	// write the page requests of this view
+const uint32_t VK_VT_SHOW_LEVELS	= 2;	// vt_showLevels tint
+typedef struct {
+	float		cache[4];			// padded / size, border / size, page / size, trilinear
+	uint32_t	cacheTextures[4];	// texture codes of the diffuse, normal, specular, ORM cache layers
+	uint32_t	feedbackWidth;
+	uint32_t	feedbackScale;
+	float		lodBias;
+	uint32_t	flags;				// VK_VT_*
+} vkVTViewParms_t;
+void					VK_VT_Init( void );
+void					VK_VT_Shutdown( void );
+uint32_t				VK_VT_TableBase( int index );
+nvrhi::IBuffer *		VK_VT_TableBuffer( void );
+nvrhi::IBuffer *		VK_VT_FeedbackBuffer( void );
+// a virtual textured surface is in this frame's scene (feedback is only written then)
+void					VK_VT_NoteSurface( void );
+// streams in what earlier feedback asked for, uploads the page tables and fills the view's parameters
+void					VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTViewParms_t &out );
+int						VK_VT_RecordSlot( void );
+void					VK_VT_ClearFeedback( nvrhi::ICommandList *cmd );
+void					VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot );
+// End of Code Modification - Vulkan Renderer Stage 12
 
 /*
 ================================================================================================

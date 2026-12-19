@@ -417,10 +417,6 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 		triShadowVertexAllocator.Free( tri->shadowVertexes );
 	}
 
-	// Code Modification - GPU Skinning: the per surface skinning state is owned by the surface.
-	R_GpuSkin_FreeSurface( tri );
-	// End of Code Modification - GPU Skinning
-
 #ifdef _DEBUG
 	memset( tri, 0, sizeof( srfTriangles_t ) );
 #endif
@@ -863,7 +859,6 @@ Writes the facePlanes values, overwriting existing ones if present
 void R_DeriveFacePlanes( srfTriangles_t *tri ) {
 	idPlane *	planes;
 
-	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: planes need skinned positions
 
 	if ( !tri->facePlanes ) {
 		R_AllocStaticTriSurfPlanes( tri, tri->numIndexes );
@@ -1426,7 +1421,6 @@ void R_DeriveTangentsWithoutNormals( srfTriangles_t *tri ) {
 	faceTangents_t	*ft;
 	idDrawVert		*vert;
 
-	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: tangents need skinned positions
 
 	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
 	size_t allocaSize = sizeof(faceTangents[0]) * tri->numIndexes/3;
@@ -1703,11 +1697,6 @@ Builds tangents, normals, and face planes
 void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStats ) { // Code Modification - Job System: added countStats
 	int				i;
 	idPlane			*planes;
-
-	// Code Modification - Full GPU Skinning: tangents need skinned positions. Never pending on a job
-	// thread: deferred surfaces get no skinning job.
-	R_GpuSkin_EnsureCpuPositions( tri );
-	// End of Code Modification - Full GPU Skinning
 
 	if ( tri->dominantTris != NULL ) {
 		R_DeriveUnsmoothedTangents( tri );
@@ -2291,10 +2280,6 @@ R_FreeDeformInfo
 ===================
 */
 void R_FreeDeformInfo( deformInfo_t *deformInfo ) {
-	// Code Modification - GPU Shadow Volumes: the shadow volume index buffers built from this topology
-	R_GpuShadow_FreeMesh( deformInfo->gpuShadowMesh );
-	deformInfo->gpuShadowMesh = NULL;
-	// End of Code Modification - GPU Shadow Volumes
 	if ( deformInfo->indexes != NULL ) {
 		triIndexAllocator.Free( deformInfo->indexes );
 	}

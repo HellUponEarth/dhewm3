@@ -1019,13 +1019,6 @@ static const filterName_t textureFilters[] = {
 		if ( glt->texnum == idImage::TEXTURE_NOT_LOADED ) {
 			continue;
 		}
-		// Code Modification - Bindless Resources: a texture with a bindless handle is immutable, so
-		// glTexParameter would fail. Purge it instead; the next bind reloads it with the new values.
-		if ( RB_Bindless_ImageIsImmutable( glt ) ) {
-			glt->PurgeImage();
-			continue;
-		}
-		// End of Code Modification - Bindless Resources
 		glt->Bind();
 		if ( glt->filter == TF_DEFAULT ) {
 			qglTexParameterf(texEnum, GL_TEXTURE_MIN_FILTER, globalImages->textureMinFilter );

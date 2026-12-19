@@ -1,5 +1,9 @@
 # Skin subsurface scattering
 
+> **Vulkan renderer (stage 12):** the scattering runs as two compute passes after deferred lighting
+> (`vk_sss.cpp`); the OpenGL post-processing version was removed with the OpenGL renderer. The `r_sss*`
+> CVars and the material keywords below are unchanged.
+
 Screen space subsurface scattering for skin, so faces, hands and flesh stop looking like
 plastic: light bleeds a little under the surface, and red reaches furthest.
 

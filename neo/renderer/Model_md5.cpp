@@ -64,10 +64,6 @@ idMD5Mesh::idMD5Mesh() {
 	numTris			= 0;
 	deformInfo		= NULL;
 	surfaceNum		= 0;
-	// Code Modification - GPU Skinning: nothing is built until r_gpuSkinning asks for it.
-	gpuSkinMesh		= NULL;
-	gpuSkinFailed	= false;
-	// End of Code Modification - GPU Skinning
 }
 
 /*
@@ -78,10 +74,6 @@ idMD5Mesh::~idMD5Mesh
 idMD5Mesh::~idMD5Mesh() {
 	Mem_Free16( scaledWeights );
 	Mem_Free16( weightIndex );
-	// Code Modification - GPU Skinning: free the GPU copy of the mesh with the mesh.
-	R_GpuSkin_FreeMesh( gpuSkinMesh );
-	gpuSkinMesh = NULL;
-	// End of Code Modification - GPU Skinning
 	if ( deformInfo ) {
 		R_FreeDeformInfo( deformInfo );
 		deformInfo = NULL;
@@ -293,7 +285,7 @@ void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJo
 idMD5Mesh::UpdateSurface
 ====================
 */
-void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf, gpuSkinMesh_t *gpuSkin, bool deferCpuPositions ) { // Code Modification - GPU Skinning: added gpuSkin, Full GPU Skinning: added deferCpuPositions
+void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf ) {
 	int i, base;
 	srfTriangles_t *tri;
 
@@ -343,20 +335,6 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 		}
 	}
 
-	// Code Modification - GPU Shadow Volumes: lets tr_gpushadow.cpp find the shared topology of the surface.
-	tri->gpuShadowDeform = deformInfo;
-	// End of Code Modification - GPU Shadow Volumes
-
-	// Code Modification - Full GPU Skinning: the GPU skins the vertex cache block; the CPU positions stay
-	// pending until a CPU consumer asks (R_GpuSkin_EnsureCpuPositions()), the bounds come from the joints.
-	if ( deferCpuPositions && R_GpuSkin_AttachSurface( tri, gpuSkin, entJoints, ent->numJoints ) ) {
-		if ( R_GpuSkin_DeferCpuPositions( tri ) ) {
-			return;
-		}
-		// couldn't defer: fall through to the CPU positions, the attach below sets the same GPU state again
-	}
-	// End of Code Modification - Full GPU Skinning
-
 	if ( ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
 		TransformScaledVerts( tri->verts, entJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] );
 	} else {
@@ -370,13 +348,6 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 	}
 
 	R_BoundTriSurf( tri );
-
-	// Code Modification - GPU Skinning: normals and tangents of a GPU skinned surface come from the
-	// back end; tangentsCalculated stays false so a CPU consumer can still derive them on demand.
-	if ( R_GpuSkin_AttachSurface( tri, gpuSkin, entJoints, ent->numJoints ) ) {
-		return;
-	}
-	// End of Code Modification - GPU Skinning
 
 	// If a surface is going to be have a lighting interaction generated, it will also have to call
 	// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
@@ -460,8 +431,6 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		}
 	}
 
-	tri->gpuShadowDeform = deformInfo;	// Code Modification - GPU Shadow Volumes: same as UpdateSurface()
-
 	// do what R_DeriveTangents() would do with the frame allocator and the stats on this thread
 	if ( deriveTangents && tri->dominantTris == NULL ) {
 		tr.pc.c_tangentIndexes += tri->numIndexes;
@@ -512,127 +481,6 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 
 // End of Code Modification - Job System
 
-// Code Modification - GPU Skinning: per mesh data for r_gpuSkinning
-
-/*
-====================
-idMD5Mesh::GetGpuSkinMesh
-
-Builds the GPU copy of the mesh on first use: the bind pose tangent frame of every output vertex
-(derived with the stock R_DeriveTangents(), so mirrored seam vertexes and unsmoothed tangents follow
-the original rules), the weights exactly as TransformVerts() uses them, and the bind pose
-rotations for the normal transform. Returns NULL when the mesh has to stay on the CPU path.
-====================
-*/
-gpuSkinMesh_t *idMD5Mesh::GetGpuSkinMesh( const idJointMat *bindPose, int numJoints, const void *bindKey ) {
-	if ( gpuSkinMesh != NULL || gpuSkinFailed ) {
-		return gpuSkinMesh;
-	}
-	gpuSkinFailed = true;	// cleared below once everything is built
-
-	const int numSourceVerts = texCoords.Num();
-	const int numOutputVerts = deformInfo->numOutputVerts;
-	const int mirrorBase = numOutputVerts - deformInfo->numMirroredVerts;
-	if ( bindPose == NULL || numSourceVerts <= 0 || numWeights <= 0 || deformInfo->numSourceVerts != numSourceVerts || mirrorBase != numSourceVerts ) {
-		return NULL;
-	}
-
-	// first weight and weight count of every source vertex, from the end markers of weightIndex
-	idList<int> firstWeight, weightCount;
-	firstWeight.SetNum( numSourceVerts );
-	weightCount.SetNum( numSourceVerts );
-	int w = 0;
-	for ( int v = 0; v < numSourceVerts; v++ ) {
-		firstWeight[v] = w;
-		while ( true ) {
-			if ( w >= numWeights ) {
-				return NULL;
-			}
-			const bool last = weightIndex[w * 2 + 1] != 0;
-			w++;
-			if ( last ) {
-				break;
-			}
-		}
-		weightCount[v] = w - firstWeight[v];
-	}
-
-	// the bind pose surface, built the same way UpdateSurface() builds an animated one
-	srfTriangles_t *tri = R_AllocStaticTriSurf();
-	tri->deformedSurface = true;
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = numOutputVerts;
-	R_AllocStaticTriSurfVerts( tri, numOutputVerts );
-	for ( int i = 0; i < numSourceVerts; i++ ) {
-		tri->verts[i].Clear();
-		tri->verts[i].st = texCoords[i];
-	}
-	TransformVerts( tri->verts, bindPose );
-	for ( int i = 0; i < deformInfo->numMirroredVerts; i++ ) {
-		tri->verts[mirrorBase + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-	R_DeriveTangents( tri );
-
-	// static vertex stream: st, normal, tangent0, tangent1, first weight, weight count
-	float *vertexData = (float *)Mem_Alloc( numOutputVerts * 13 * sizeof( float ) );
-	for ( int v = 0; v < numOutputVerts; v++ ) {
-		const idDrawVert &dv = tri->verts[v];
-		const int src = ( v < mirrorBase ) ? v : deformInfo->mirroredVerts[v - mirrorBase];
-		float *out = &vertexData[v * 13];
-		out[0] = dv.st[0];
-		out[1] = dv.st[1];
-		out[2] = dv.normal[0];
-		out[3] = dv.normal[1];
-		out[4] = dv.normal[2];
-		out[5] = dv.tangents[0][0];
-		out[6] = dv.tangents[0][1];
-		out[7] = dv.tangents[0][2];
-		out[8] = dv.tangents[1][0];
-		out[9] = dv.tangents[1][1];
-		out[10] = dv.tangents[1][2];
-		out[11] = (float)firstWeight[src];
-		out[12] = (float)weightCount[src];
-	}
-	R_FreeStaticTriSurf( tri );
-
-	// two texels per weight: ( offset * weight, weight ) and ( joint, 0, 0, 0 ), padded to whole
-	// rows of the 1024 texel wide weight texture
-	const int weightTexels = ( ( numWeights * 2 + 1023 ) / 1024 ) * 1024;
-	idVec4 *weightData = (idVec4 *)Mem_ClearedAlloc( weightTexels * sizeof( idVec4 ) );
-	for ( int i = 0; i < numWeights; i++ ) {
-		weightData[i * 2 + 0] = scaledWeights[i];
-		weightData[i * 2 + 1].Set( (float)( weightIndex[i * 2 + 0] / (int)sizeof( idJointMat ) ), 0.0f, 0.0f, 0.0f );
-	}
-
-	// rows of the bind pose rotations, for animated * inverse bind
-	float *bindRotation = (float *)Mem_Alloc( numJoints * 9 * sizeof( float ) );
-	for ( int j = 0; j < numJoints; j++ ) {
-		const float *m = bindPose[j].ToFloatPtr();
-		float *out = &bindRotation[j * 9];
-		out[0] = m[0]; out[1] = m[1]; out[2] = m[2];
-		out[3] = m[4]; out[4] = m[5]; out[5] = m[6];
-		out[6] = m[8]; out[7] = m[9]; out[8] = m[10];
-	}
-
-	// takes over the arrays, frees them on failure
-	gpuSkinMesh = R_GpuSkin_CreateMesh( numOutputVerts, vertexData, numWeights, weightData, numJoints, bindRotation, bindKey );
-	gpuSkinFailed = ( gpuSkinMesh == NULL );
-	// Code Modification - Full GPU Skinning: what on demand CPU skinning and the joint bounds need.
-	R_GpuSkin_SetCpuSource( gpuSkinMesh, scaledWeights, weightIndex, numWeights, numSourceVerts );
-	// End of Code Modification - Full GPU Skinning
-	return gpuSkinMesh;
-}
-
-// End of Code Modification - GPU Skinning
 
 /*
 ====================
@@ -922,28 +770,6 @@ void idRenderModelMD5::List() const {
 idRenderModelMD5::CalculateBounds
 ====================
 */
-// Code Modification - GPU Skinning: absolute bind pose joints for the GPU skinning normal transform.
-/*
-====================
-idRenderModelMD5::GetBindPose
-
-Same conversion as the game's idDeclModelDef::SetupJoints(): the parsed absolute joints were
-stored relative to their parents in defaultPose, so concatenate them again.
-====================
-*/
-void idRenderModelMD5::GetBindPose( idJointMat *mats ) const {
-	const int num = defaultPose.Num();
-	if ( num <= 0 ) {
-		return;
-	}
-	int *parents = (int *)_alloca16( num * sizeof( int ) );
-	for ( int i = 0; i < num; i++ ) {
-		parents[i] = joints[i].parent ? (int)( joints[i].parent - joints.Ptr() ) : -1;
-	}
-	SIMDProcessor->ConvertJointQuatsToJointMats( mats, defaultPose.Ptr(), num );
-	SIMDProcessor->TransformJoints( mats, parents, 1, num - 1 );
-}
-// End of Code Modification - GPU Skinning
 
 void idRenderModelMD5::CalculateBounds( const idJointMat *entJoints ) {
 	int			i;
@@ -1089,11 +915,6 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 	md5SkinJob_t *skinJobs = NULL;
 	int numSkinJobs = 0;
 	const bool deriveTangents = !r_useDeferredTangents.GetBool();
-	// Code Modification - GPU Skinning: decided once per entity; skin scale needs the CPU path.
-	const bool gpuSkinning = R_GpuSkin_Enabled() && ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] == 0.0f;
-	const bool gpuSkinningFull = gpuSkinning && R_GpuSkin_FullEnabled();	// Code Modification - Full GPU Skinning
-	idJointMat *gpuSkinBindPose = NULL;
-	// End of Code Modification - GPU Skinning
 	if ( jobSystem->IsMultithreaded() && r_jobsSkinningMinVerts.GetInteger() > 0 && meshes.Num() > 1 ) {
 		int totalVerts = 0;
 		for ( i = 0; i < meshes.Num(); i++ ) {
@@ -1136,19 +957,6 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			surf->id = i;
 		}
 
-		// Code Modification - GPU Skinning: materials with deforms read CPU normals, so they stay on the CPU path.
-		gpuSkinMesh_t *gpuSkin = NULL;
-		if ( gpuSkinning && shader->Deform() == DFRM_NONE ) {
-			if ( mesh->gpuSkinMesh == NULL && !mesh->gpuSkinFailed && gpuSkinBindPose == NULL ) {
-				gpuSkinBindPose = (idJointMat *)_alloca16( joints.Num() * sizeof( idJointMat ) );
-				GetBindPose( gpuSkinBindPose );
-			}
-			gpuSkin = mesh->GetGpuSkinMesh( gpuSkinBindPose, joints.Num(), this );
-		}
-		// End of Code Modification - GPU Skinning
-		// Code Modification - Full GPU Skinning: leave the CPU positions pending unless the material reads them.
-		const bool deferCpuPositions = gpuSkin != NULL && gpuSkinningFull && R_GpuSkin_MaterialAllowsDeferral( shader );
-		// End of Code Modification - Full GPU Skinning
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {
@@ -1157,24 +965,12 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			job.tri = mesh->PrepareSurfaceForJob( ent, surf, deriveTangents );
 			job.joints = ent->joints;
 			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
-			// Code Modification - GPU Skinning: a GPU skinned surface gets its tangents from the back end.
-			// Attach first: it must also run when tangents are deferred, to set or clear the GPU state.
-			const bool gpuSkinned = R_GpuSkin_AttachSurface( job.tri, gpuSkin, ent->joints, ent->numJoints );
-			job.deriveTangents = deriveTangents && !gpuSkinned;
-			// End of Code Modification - GPU Skinning
-			// Code Modification - Full GPU Skinning: nothing left to compute on a job thread for a deferred
-			// surface; drop its job and take its joint bounds now (bounds accumulation is order independent).
-			if ( gpuSkinned && deferCpuPositions && R_GpuSkin_DeferCpuPositions( job.tri ) ) {
-				numSkinJobs--;
-				staticModel->bounds.AddPoint( job.tri->bounds[0] );
-				staticModel->bounds.AddPoint( job.tri->bounds[1] );
-			}
-			// End of Code Modification - Full GPU Skinning
+			job.deriveTangents = deriveTangents;
 			continue;
 		}
 		// End of Code Modification - Job System
 
-		mesh->UpdateSurface( ent, ent->joints, surf, gpuSkin, deferCpuPositions ); // Code Modification - GPU Skinning: pass the GPU mesh, Full GPU Skinning: and the deferral
+		mesh->UpdateSurface( ent, ent->joints, surf );
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );

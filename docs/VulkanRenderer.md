@@ -1,9 +1,8 @@
 # The new Vulkan renderer
 
-dhewm3's renderer is being rewritten as a GPU-driven Vulkan pipeline. The new renderer is built next to
-the old OpenGL renderer and replaces it once it renders everything Doom 3 needs; then the old one is
-deleted. The full plan (one frame of 15 passes plus an async compute branch, 12 stages) is in the
-project's "New renderer: staged plan".
+dhewm3's renderer is a GPU-driven Vulkan pipeline. It was built next to the old OpenGL renderer over
+12 stages and replaced it in stage 12, which deleted the OpenGL renderer. The full plan (one frame of 15
+passes plus an async compute branch) is in the project's "New renderer: staged plan".
 
 ## Requirements
 
@@ -11,14 +10,15 @@ project's "New renderer: staged plan".
   or newer, with a Vulkan 1.3 driver.
 * Nothing extra at build time: the Vulkan headers (`neo/libs/vulkan`, Apache-2.0) and NVRHI
   (`neo/libs/nvrhi`, MIT) are in the source tree, and SDL loads the Vulkan loader at runtime.
-* CMake option `VULKAN` (default `ON`, needs SDL2 or SDL3). The engine executable and NVRHI are compiled
-  as C++17; the game DLLs are unchanged.
+* SDL2 or SDL3. The engine executable and NVRHI are compiled as C++17; the game DLLs are unchanged.
+  The dedicated server has no renderer and is built without Vulkan.
+* If the GPU or driver can't run the renderer, the engine stops with a message that names the requirements
+  (there is no OpenGL fallback any more).
 
 ## Using it
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `r_backend` | `opengl` | `vulkan` selects the new renderer (`vid_restart`). Falls back to OpenGL with a warning if the GPU or driver can't run it. |
 | `r_vkValidation` | `0` | Khronos validation layer plus NVRHI's validation (slow, for development). |
 | `r_vkDevice` | `-1` | Index of the Vulkan device to use, `-1` picks the best one. |
 | `r_vkAsyncCompute` | `1` | Run async passes on a compute-only queue so they overlap graphics work (`vid_restart`). |
@@ -572,6 +572,51 @@ player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps w
 Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
 the Quake 4 and Prey game code.
 
+## Stage 12 (cutover): what changed
+
+The Vulkan renderer is now the only renderer. Before the OpenGL renderer was deleted, the features that
+only it had were ported:
+
+* **Blend layers** (`r_blendLayers`, painted material layers): the material pass reads the paint volume
+  as a 3D texture and mixes the layers' bump, diffuse and specular maps by the painted weights, with the
+  height sharpening of `blendContrast` and the wetness channel. `r_showBlendLayers 2` tints the weights.
+* **Skin subsurface scattering** (`r_sss` and its CVars): skin pixels are marked in the G-buffer by the
+  material pass; two separable blur passes after deferred lighting (`vk_sss.cpp`) scatter only the
+  diffuse light of those pixels. Cost: the two passes, which only do work on skin pixels.
+* **Virtual texturing** (`r_virtualTexture`, `vt_*`): `VirtualTexture.cpp` keeps the streaming, the page
+  cache layers go through the GL texture emulation, the page tables are one storage buffer
+  (`vk_vt.cpp`), the material pass samples them and writes the page feedback, which is read back when
+  the frame has finished.
+
+Then the OpenGL renderer was removed:
+
+* Deleted: the ARB2 back end (`tr_backend`, `tr_render`, `draw_common`, `draw_arb2`), its post-processing
+  (HDR, bloom, TAA, SSAO, SSR, motion blur, dynamic resolution), shadow maps, clustered forward, PBR,
+  mesh decals, GLSL ray tracing, GPU skinning, GPU culling, draw merging, bindless, GPU light culling,
+  GPU deforms, GPU shadow volumes and GPU particles. The Vulkan renderer has its own version of each.
+* The few helpers that the front end and the Vulkan back end still use (texture matrices, the ARB
+  program name table, shadow caster lists, the decal material test, the `r_sss*` CVars) moved to
+  `renderer/RenderCommon.cpp`. Stencil shadow volumes are no longer built: every light keeps its
+  caster list for the ray traced shadows.
+* The window and startup code (`sys/glimp.cpp`, `R_InitOpenGL`) only create the Vulkan renderer;
+  `r_backend` is gone. Textures still load through the `qgl` texture calls, which the GL texture
+  emulation (`vk_glemu.cpp`) implements.
+* The old Windows MFC editors (Radiant, GUI, material, particle, sound, PDA, script and AF editors) drew
+  with OpenGL and were removed; the in-engine Forge editor replaces them. The script debugger stays.
+* `renderbumpFlat` needed the OpenGL renderer and now prints that it is unavailable; `renderbump` still
+  works (its progress display is gone).
+* Configuration.md and the feature documents were updated; the documents of features that only existed
+  in the OpenGL renderer (bindless and draw merging, GPU culling, GPU compute passes) were removed.
+
+Not drawn yet: the debug overlays of the old back end (`r_showTris`, `r_showLights`, `r_showTrace`,
+debug lines, text and polygons from the game). The game still records them; drawing them is a follow-up.
+Liquid ripples were fed to the ARB programs of custom materials; the Vulkan material pass doesn't read
+them yet.
+
+Tested: every touched file compiles on its own (engine and dedicated server configurations); the blend
+layer, SSS and virtual texture passes passed headless tests against CPU references in the container.
+Not yet built as a whole or run in game.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -592,6 +637,8 @@ the Quake 4 and Prey game code.
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
+* `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
+* `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.

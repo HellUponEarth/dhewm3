@@ -1,5 +1,11 @@
 # Mesh decals (`r_meshDecals`)
 
+> **Vulkan renderer (stage 12):** the OpenGL implementation described below was removed with the OpenGL
+> renderer, and `r_meshDecals` no longer exists. The Vulkan renderer always blends lit decal materials
+> into the G-buffer of the surface below (its "G-buffer update" pass, see
+> [VulkanRenderer.md](VulkanRenderer.md)); the `meshDecal` / `noMeshDecal` material keywords still choose
+> which materials take part.
+
 Doom Eternal style geometry decals for the OpenGL 2 renderer. Off by default: with `r_meshDecals 0`
 nothing is allocated and decals render exactly like in the original engine.
 

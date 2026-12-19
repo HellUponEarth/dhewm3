@@ -46,6 +46,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+#include "renderer/BlendLayers.h"
+#include "renderer/VirtualTexture.h"	// Code Modification - Vulkan Renderer Stage 12
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -798,6 +800,90 @@ static int VK_FindEmissiveStage( const idMaterial *material, const float *regs )
 }
 // End of Code Modification - Vulkan Renderer Stage 5
 
+// Code Modification - Vulkan Renderer Stage 12: blend layers (the OpenGL BL_BindLayers): the first bump,
+// diffuse and specular map of each layer material, mixed in by the material pass with the weights of the
+// painted volume. Only for surfaces that reach into the volume, so the others pay nothing.
+static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out ) {
+	if ( !( out.flags & VK_SURFACE_LIT ) || !R_BlendLayers_SurfaceInVolume( surf ) ) {
+		return;
+	}
+	const idMaterial *material = surf->material;
+	int numLayers = 0;
+	for ( int i = 0; i < material->GetNumBlendLayers() && numLayers < idMaterial::MAX_BLEND_LAYERS; i++ ) {
+		const idMaterial *layer = material->GetBlendLayer( i );
+		if ( !layer ) {
+			break;	// layers are painted by index, so a missing one ends the list
+		}
+		idImage *bump = NULL, *diffuse = NULL, *specular = NULL;
+		for ( int s = 0; s < layer->GetNumStages(); s++ ) {
+			const shaderStage_t *stage = layer->GetStage( s );
+			if ( stage->lighting == SL_BUMP && !bump ) {
+				bump = stage->texture.image;
+			} else if ( stage->lighting == SL_DIFFUSE && !diffuse ) {
+				diffuse = stage->texture.image;
+			} else if ( stage->lighting == SL_SPECULAR && !specular ) {
+				specular = stage->texture.image;
+			}
+		}
+		out.layerTextures[numLayers * 3 + 0] = VK_TextureCode( bump, globalImages->flatNormalMap );
+		out.layerTextures[numLayers * 3 + 1] = VK_TextureCode( diffuse, globalImages->whiteImage );
+		out.layerTextures[numLayers * 3 + 2] = VK_TextureCode( specular, globalImages->blackImage );
+		out.layerScale[numLayers] = material->GetBlendLayerScale( i );
+		numLayers++;
+	}
+	if ( !numLayers ) {
+		return;
+	}
+	out.layerScale[3] = (float)numLayers;
+	out.blendContrast = material->GetBlendContrast();
+	out.flags |= VK_SURFACE_BLEND;
+}
+// End of Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (r_sss, vk_sss.cpp): the
+// rules of the OpenGL skin mask pass. Lit, not translucent, with a diffuse map; the material sets the
+// strength and width, or r_sssAutoMaterials picks it by name (then the skin tone test applies).
+extern idCVar r_sss;
+extern idCVar r_sssSkinTone;
+
+static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSurface_t &out ) {
+	const idMaterial *material = surf->material;
+	if ( !r_sss.GetBool() || !hasDiffuse || !( out.flags & VK_SURFACE_LIT ) || material->Coverage() == MC_TRANSLUCENT ) {
+		return;
+	}
+	const float strength = idMath::ClampFloat( 0.0f, 1.0f, material->GetSubsurfaceStrength() );
+	const float width = idMath::ClampFloat( 0.0f, 4.0f, material->GetSubsurfaceWidth() ) * 0.25f;
+	if ( strength <= 0.0f || width <= 0.0f ) {
+		return;
+	}
+	out.flags |= VK_SURFACE_SSS;
+	if ( r_sssSkinTone.GetBool() && material->IsSubsurfaceAuto() ) {
+		out.flags |= VK_SURFACE_SSS_TONE;
+	}
+	out.sssTexture = VK_TextureCode( material->GetSubsurfaceImage(), globalImages->whiteImage );
+	out.sssParms = (uint32_t)idMath::FtoiFast( strength * 65535.0f ) | ( (uint32_t)idMath::FtoiFast( width * 65535.0f ) << 16 );
+}
+// End of Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing. The virtual texture coordinates are the
+// first diffusemap stage's (VT_TextureMatrix in VirtualTexture.cpp), which is the diffuse matrix here;
+// only lit surfaces, as the OpenGL path draws the virtual texture in the interaction pass.
+static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out ) {
+	if ( !surf->material->GetVirtualTexture() || !( out.flags & VK_SURFACE_LIT ) ) {
+		return;
+	}
+	vtVkSurface_t vt;
+	if ( !R_VirtualTexture_VkSurface( surf->material, &vt ) ) {
+		return;
+	}
+	out.flags |= VK_SURFACE_VT;
+	out.vtBase = VK_VT_TableBase( vt.index );
+	out.vtInfo = (uint32_t)vt.index | ( (uint32_t)( vt.numLevels - 1 ) << 4 ) | ( (uint32_t)vt.layerMask << 8 )
+		| ( (uint32_t)idMath::ILog2( vt.pagesWide ) << 12 );
+	VK_VT_NoteSurface();
+}
+// End of Code Modification - Vulkan Renderer Stage 12
+
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
@@ -882,6 +968,9 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	} else {
 		out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
 	}
+	VK_BuildBlendLayers( surf, out );	// Code Modification - Vulkan Renderer Stage 12
+	VK_BuildSubsurface( surf, diffuse != NULL, out );	// Code Modification - Vulkan Renderer Stage 12
+	VK_BuildVirtualTexture( surf, out );	// Code Modification - Vulkan Renderer Stage 12
 }
 
 // lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like

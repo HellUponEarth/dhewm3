@@ -1131,6 +1131,8 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	VK_SSS_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
+	VK_VT_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
@@ -1206,10 +1208,6 @@ static void VK_Cleanup( void ) {
 	vkr.uploadOpen = false;
 }
 
-bool VK_BackendRequested( void ) {
-	return !idStr::Icmp( r_backend.GetString(), "vulkan" );
-}
-
 bool VK_IsActive( void ) {
 	return vkr.active;
 }
@@ -1263,6 +1261,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_VisBuffer_Init();
 	// End of Code Modification - Vulkan Renderer Stage 3
 	// Code Modification - Vulkan Renderer Stage 4: material classification, evaluation, decals.
+	VK_VT_Init();	// Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	VK_Material_Init();
 	// End of Code Modification - Vulkan Renderer Stage 4
 	// Code Modification - Vulkan Renderer Stage 5: acceleration structures, light tiles, SSDO, lighting.
@@ -1279,6 +1278,7 @@ bool VK_Init( void *sdlWindow ) {
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
 	VK_Post_Init();	// Code Modification - Vulkan Renderer Stage 9: resolve and post-processing
+	VK_SSS_Init();	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 
 	vkr.active = true;
 	return true;

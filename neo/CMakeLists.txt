@@ -51,17 +51,19 @@ include(TestBigEndian)
 option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
-if(MSVC)
-	option(TOOLS		"Build the tools game code (Visual Studio+SDL2/SDL3 only)" OFF)
-endif()
+# Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
+# with the OpenGL renderer; the in-engine Forge editor replaces them.
+set(TOOLS OFF)
+# End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
 option(SDL3			"Use SDL3 instead of SDL2 or SDL1.2" OFF)
 option(IMGUI		"Build with Dear ImGui integration - requires SDL2/SDL3 and C++11" ON)
-# Code Modification - Vulkan Renderer
-option(VULKAN		"Build the new Vulkan renderer (r_backend vulkan) - requires SDL2/SDL3 and C++17" ON)
-# End of Code Modification - Vulkan Renderer
+# Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer is the only renderer of the engine
+# executable (requires SDL2/SDL3 and C++17); the dedicated server has none.
+set(VULKAN ON)
+# End of Code Modification - Vulkan Renderer Stage 12
 # Code Modification - Jolt Physics
 option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPhysics, MIT) - requires C++17" ON)
 # End of Code Modification - Jolt Physics
@@ -266,9 +268,8 @@ endif()
 # C++17, which is only enabled for the engine executable and the nvrhi library. Nothing links against a
 # Vulkan SDK: SDL loads the Vulkan loader at runtime and the headers are in libs/vulkan (Apache-2.0).
 if(VULKAN)
-	if(NOT SDL2 AND NOT SDL3)
-		message(WARNING "Disabling the Vulkan renderer because SDL1.2 is used - it needs SDL2 or SDL3!")
-		set(VULKAN OFF)
+	if(CORE AND NOT SDL2 AND NOT SDL3)
+		message(FATAL_ERROR "The engine needs SDL2 or SDL3 (the Vulkan renderer doesn't support SDL1.2)")
 	elseif(NOT CORE)
 		set(VULKAN OFF)
 	else()
@@ -332,13 +333,6 @@ set(D3_COMPILER_IS_CLANG FALSE)
 set(D3_COMPILER_IS_GCC_OR_CLANG FALSE)
 
 if(MSVC)
-	# This is required for tools on windows.
-	find_package(MFC)
-	
-	if(TOOLS AND NOT MFC_FOUND)
-		message(SEND_ERROR "MFC ('Microsoft Foundation Classes for C++') couldn't be found, but is needed for TOOLS!")
-		message(FATAL_ERROR "If you're using VS2013, you'll also need the 'Multibyte MFC Library for Visual Studio 2013': https://www.microsoft.com/en-us/download/details.aspx?id=40770 (VS2015 and 2017 include that in the default MFC package)")
-	endif()
 
 else() # not MSVC
 
@@ -669,9 +663,7 @@ set(src_renderer
 	renderer/RenderWorld_load.cpp
 	renderer/RenderWorld_portals.cpp
 	renderer/VertexCache.cpp
-	renderer/draw_arb2.cpp
-	renderer/draw_common.cpp
-	renderer/tr_backend.cpp
+	renderer/RenderCommon.cpp # Code Modification - Vulkan Renderer Stage 12: helpers kept from the OpenGL renderer
 	renderer/tr_deform.cpp
 	renderer/tr_font.cpp
 	renderer/tr_guisurf.cpp
@@ -680,27 +672,11 @@ set(src_renderer
 	renderer/tr_main.cpp
 	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
-	renderer/tr_postprocess.cpp
-	renderer/tr_particlefx.cpp
-	renderer/tr_render.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
 	renderer/tr_stencilshadow.cpp
-	renderer/tr_shadowmap.cpp
 	renderer/VirtualTexture.cpp
-	renderer/tr_clustered.cpp
-	renderer/tr_pbr.cpp # Code Modification - PBR Direct Lighting
-	renderer/tr_raytrace.cpp
-	renderer/tr_meshdecals.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
-	renderer/tr_gpuskin.cpp
-	renderer/tr_gpucompute.cpp # Code Modification - GPU Compute
-	renderer/tr_gpulightcull.cpp # Code Modification - GPU Light Culling
-	renderer/tr_gpudeform.cpp # Code Modification - GPU Deforms
-	renderer/tr_gpushadow.cpp
-	renderer/tr_bindless.cpp # Code Modification - Bindless Resources
-	renderer/tr_drawmerge.cpp # Code Modification - Draw Call Merging
-	renderer/tr_gpucull.cpp # Code Modification - GPU Culling
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
@@ -735,6 +711,8 @@ set(src_vulkan
 	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
 	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
+	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
+	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
@@ -1205,92 +1183,12 @@ set(src_tools
 
 # TODO: add_globbed_headers(src_tools "tools/guied")
 
-# Begin normal tools code
-if (TOOLS AND MFC_FOUND AND MSVC)
-	set(ALLOWRESOURCES ON)
-	# Common files.
-	file(GLOB src_comafx "tools/comafx/*.cpp")
-	add_globbed_headers(src_comafx "tools/comafx")
-	file(GLOB_RECURSE src_tools_common "tools/common/*.cpp")
-	add_globbed_headers(src_tools_common "tools/common")
-
-	#Compilers.
-	# DG: this is always added, why add it again? file(GLOB src_compiler_renderbump "neo/tools/compilers/renderbump/*.cpp")
-	file(GLOB src_compiler_roqvq	  "tools/compilers/roqvq/*.cpp") # FIXME: some of those were added before
-	add_globbed_headers(src_compiler_roqvq "tools/compilers/roqvq")
-	#tools
-	# Articulated Frame editor.
-	file(GLOB src_afeditor "tools/af/*.cpp")
-	add_globbed_headers(src_afeditor "tools/af")
-	# Declaration editor
-	file(GLOB src_decleditor "tools/decl/*.cpp")
-	add_globbed_headers(src_decleditor "tools/decl")
-	# GUI Editor.
-	file(GLOB src_gui_editor "tools/guied/*.cpp")
-	add_globbed_headers(src_gui_editor "tools/guied")
-	# Material editor
-	file(GLOB src_materialeditor "tools/materialeditor/*.cpp")
-	add_globbed_headers(src_materialeditor "tools/materialeditor")
-	# Particle Editor
-	file(GLOB src_particleeditor "tools/particle/*.cpp")
-	add_globbed_headers(src_particleeditor "tools/particle")
-	# PDA editor
-	file(GLOB src_pdaeditor "tools/pda/*.cpp")
-	add_globbed_headers(src_pdaeditor "tools/pda")
-	# Radiant ( Map editor )
-	file(GLOB src_map_editor "tools/radiant/*.cpp")
-	add_globbed_headers(src_map_editor "tools/radiant")
-	# Script editor
-	file(GLOB src_script_editor "tools/script/*.cpp")
-	add_globbed_headers(src_script_editor "tools/script")
-	# Script Debugger
-	set(src_debuggerClient
-		tools/debugger/DebuggerClient.h
-		tools/debugger/DebuggerClient.cpp
-		tools/debugger/DebuggerApp.h
-		tools/debugger/DebuggerApp.cpp
-		tools/debugger/DebuggerQuickWatchDlg.h
-		tools/debugger/DebuggerQuickWatchDlg.cpp
-		tools/debugger/DebuggerWindow.h
-		tools/debugger/DebuggerWindow.cpp
-		tools/debugger/DebuggerFindDlg.h
-		tools/debugger/DebuggerFindDlg.cpp
-	)
-	set(src_script_debugger
-		${src_debuggerServer}
-		${src_debuggerClient}
-	)
-	# sound editor?
-	file(GLOB src_sound_editor "tools/sound/*.cpp")
-	add_globbed_headers(src_sound_editor "tools/sound")
-	
-
-	# The numerous tools in a nice list.
-	list(APPEND src_editor_tools
-		${src_comafx}
-		${src_tools_common}
-		${src_compiler_renderbump}
-		${src_afeditor}
-		${src_decleditor}
-		${src_gui_editor}
-		${src_materialeditor}
-		${src_particleeditor}
-		${src_pdaeditor}
-		${src_map_editor}
-		${src_script_editor}
-		${src_sound_editor}
-		${src_script_debugger}
-		"tools/edit_public.h"
-		"tools/edit_gui_common.h"
-		)
-	SET(CMAKE_MFC_FLAG 2)
-	set(TOOLS_DEFINES "ID_ALLOW_TOOLS;_AFXDLL")
-else()
-	set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
-	list(APPEND src_editor_tools
-		${src_debuggerServer}
-	)
-endif()
+# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
+set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
+list(APPEND src_editor_tools
+	${src_debuggerServer}
+)
+# End of Code Modification - Vulkan Renderer Stage 12
 
 
 if(AROS)

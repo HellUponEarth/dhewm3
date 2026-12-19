@@ -1,5 +1,9 @@
 # Painted material layers (blend layers)
 
+> **Vulkan renderer (stage 12):** the layers are mixed in the Vulkan material pass; the OpenGL drawing
+> path was removed with the OpenGL renderer. Painting, the `.blendpaint` files, the material keywords and
+> `r_blendLayers` work as described below.
+
 This is Doom Eternal-style layered materials for Doom 3 maps. You paint rust, dirt, moss or
 puddles over a surface in the Forge level editor. The renderer then blends the layers, using each
 layer's brightness as a height map, so the edges look natural.

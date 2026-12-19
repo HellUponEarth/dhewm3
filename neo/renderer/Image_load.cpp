@@ -30,7 +30,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
-#include "renderer/tr_postprocess.h"
 
 #include "renderer/Image.h"
 
@@ -1741,11 +1740,6 @@ PurgeImage
 */
 void idImage::PurgeImage() {
 	if ( texnum != TEXTURE_NOT_LOADED ) {
-		// Code Modification - Bindless Resources: the handle has to go before its texture object.
-		if ( bindlessSerial != 0 ) {
-			RB_Bindless_ReleaseImage( this );
-		}
-		// End of Code Modification - Bindless Resources
 		qglDeleteTextures( 1, &texnum );	// this should be the ONLY place it is ever called!
 		texnum = TEXTURE_NOT_LOADED;
 	}
@@ -1930,10 +1924,7 @@ void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bo
 	GetDownsize( imageWidth, imageHeight );
 	GetDownsize( potWidth, potHeight );
 
-	// Code Modification - Post Processing: GL_BACK is invalid while an FBO is bound, and a multisampled
-	// FBO must be resolved before glCopyTexImage2D can read it.
-	qglReadBuffer( RB_PostProcess_BeginFramebufferCopy() );
-	// End of Code Modification - Post Processing
+	qglReadBuffer( GL_BACK );
 
 	// only resize if the current dimensions can't hold it at all,
 	// otherwise subview renderings could thrash this
@@ -1979,11 +1970,6 @@ void idImage::CopyFramebuffer( int x, int y, int imageWidth, int imageHeight, bo
 
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-
-	// Code Modification - Post Processing: restore the read binding changed by the resolve.
-	RB_PostProcess_EndFramebufferCopy();
-	// End of Code Modification - Post Processing
-
 	backEnd.c_copyFrameBuffer++;
 }
 
@@ -2005,10 +1991,7 @@ void idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight, bo
 	GetDownsize( imageWidth, imageHeight );
 	GetDownsize( potWidth, potHeight );
 	// Ensure we are reading from the back buffer:
-	// Code Modification - Post Processing: or from the post-processing target when it is bound
-	// (resolved first if it is multisampled).
-	qglReadBuffer( RB_PostProcess_BeginFramebufferCopy() );
-	// End of Code Modification - Post Processing
+	qglReadBuffer( GL_BACK );
 	// only resize if the current dimensions can't hold it at all,
 	// otherwise subview renderings could thrash this
 	if ( ( useOversizedBuffer && ( uploadWidth < potWidth || uploadHeight < potHeight ) ) || ( !useOversizedBuffer && ( uploadWidth != potWidth || uploadHeight != potHeight ) ) )
@@ -2031,12 +2014,7 @@ void idImage::CopyDepthbuffer( int x, int y, int imageWidth, int imageHeight, bo
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
 
 	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
-	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
-
-	// Code Modification - Post Processing: restore the read binding changed by the resolve.
-	RB_PostProcess_EndFramebufferCopy();
-	// End of Code Modification - Post Processing
-}
+	qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );}
 
 /*
 =============
