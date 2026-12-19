@@ -68,6 +68,20 @@ struct drawSurf_s;
 void	RB_PostProcess_DrawSpecularMask( struct drawSurf_s **drawSurfs, int numDrawSurfs );
 // End of Code Modification - SSR Specular Reflectivity
 
+// Code Modification - idTech6 Effects
+// front end, end of R_SetupProjection(): adds the sub pixel temporal anti-aliasing jitter to the
+// projection of the main view (only while r_postProcess and r_taa are enabled).
+struct viewDef_s;
+void	R_PostProcess_JitterProjection( struct viewDef_s *viewDef );
+
+// back end, RB_STD_T_RenderShaderPasses(): offers a new style stage to the distortion buffer.
+// Returns true when the stage was drawn as a distortion (screen space offset) and must be skipped.
+bool	RB_PostProcess_DrawDistortion( const struct drawSurf_s *surf, int stageIndex );
+
+// draw_arb2.cpp: file name of a loaded ARB program, NULL if unknown
+const char *R_ARBProgramName( unsigned int target, int ident );
+// End of Code Modification - idTech6 Effects
+
 // back end: make sure the window framebuffer is bound again (swap buffers, set buffer, copy render)
 void	RB_PostProcess_BindDefaultFramebuffer( void );
 

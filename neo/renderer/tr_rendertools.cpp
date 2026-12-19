@@ -33,6 +33,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Virtual Texturing: vt_showCache overlay.
+#include "renderer/VirtualTexture.h"
 
 #define MAX_DEBUG_LINES			16384
 
@@ -2422,6 +2424,9 @@ void RB_RenderDebugTools( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	RB_ShowDebugText();
 	RB_ShowDebugPolygons();
 	RB_ShowTrace( drawSurfs, numDrawSurfs );
+	// Code Modification - Virtual Texturing: physical page cache overlay (vt_showCache).
+	RB_VirtualTexture_DebugOverlay();
+	// End of Code Modification - Virtual Texturing
 }
 
 /*

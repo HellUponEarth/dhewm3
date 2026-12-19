@@ -108,6 +108,7 @@ void idMaterial::CommonInit() {
 	hasSubview = false;
 	allowOverlays = true;
 	unsmoothedTangents = false;
+	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -1735,6 +1736,50 @@ void idMaterial::AddImplicitStages( const textureRepeat_t trpDefault /* = TR_REP
 
 }
 
+// Code Modification - Virtual Texturing
+/*
+===============
+idMaterial::AddVirtualTextureStages
+
+Adds a _white diffusemap and a _black specularmap stage to a material with a virtual texture
+if it has none, so its interactions are drawn and carry a specular color for the virtual texture's
+specular layer. With r_virtualTexture 0 such a material is drawn plain white without specular
+(_black as specular map is the same as having none), so authors should give real fallback stages.
+===============
+*/
+void idMaterial::AddVirtualTextureStages( const textureRepeat_t trpDefault ) {
+	char	buffer[1024];
+	idLexer	newSrc;
+	bool	hasDiffuse = false;
+	bool	hasSpecular = false;
+
+	for ( int i = 0 ; i < numStages ; i++ ) {
+		if ( pd->parseStages[i].lighting == SL_DIFFUSE ) {
+			hasDiffuse = true;
+		}
+		if ( pd->parseStages[i].lighting == SL_SPECULAR ) {
+			hasSpecular = true;
+		}
+	}
+
+	if ( !hasDiffuse && numStages < MAX_SHADER_STAGES ) {
+		idStr::snPrintf( buffer, sizeof( buffer ), "blend diffusemap\nmap _white\n}\n" );
+		newSrc.LoadMemory( buffer, strlen(buffer), "diffusemap" );
+		newSrc.SetFlags( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES );
+		ParseStage( newSrc, trpDefault );
+		newSrc.FreeSource();
+	}
+
+	if ( !hasSpecular && numStages < MAX_SHADER_STAGES ) {
+		idStr::snPrintf( buffer, sizeof( buffer ), "blend specularmap\nmap _black\n}\n" );
+		newSrc.LoadMemory( buffer, strlen(buffer), "specularmap" );
+		newSrc.SetFlags( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES );
+		ParseStage( newSrc, trpDefault );
+		newSrc.FreeSource();
+	}
+}
+// End of Code Modification - Virtual Texturing
+
 /*
 ===============
 idMaterial::SortInteractionStages
@@ -1958,6 +2003,19 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			unsmoothedTangents = true;
 			continue;
 		}
+		// Code Modification - Virtual Texturing: virtualTexture <name>
+		// the lit stages sample <name>.vt with r_virtualTexture 1; the material's own stages are the
+		// fallback for r_virtualTexture 0, so maps stay playable without virtual texturing.
+		else if ( !token.Icmp( "virtualTexture" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				virtualTexture = token;
+				virtualTexture.BackSlashesToSlashes();
+			} else {
+				common->Warning( "missing name for 'virtualTexture' in '%s'", GetName() );
+			}
+			continue;
+		}
+		// End of Code Modification - Virtual Texturing
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes
@@ -2069,6 +2127,13 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			return;
 		}
 	}
+
+	// Code Modification - Virtual Texturing: a virtual textured material needs diffuse and specular
+	// interaction stages to carry the stage colors, even when the author gave no fallback images.
+	if ( virtualTexture.Length() ) {
+		AddVirtualTextureStages();
+	}
+	// End of Code Modification - Virtual Texturing
 
 	// add _flat or _white stages if needed
 	AddImplicitStages();
