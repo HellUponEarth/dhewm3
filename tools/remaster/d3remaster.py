@@ -623,7 +623,11 @@ def job_pbr(task):
         if rel:
             up = os.path.join(out_dir, rel)
             if os.path.exists(up):
-                return np.asarray(Image.open(up).convert("RGBA")).astype(np.float32) / 255.0
+                try:
+                    return np.asarray(Image.open(up).convert("RGBA")).astype(np.float32) / 255.0
+                except Exception:
+                    # damaged by an interrupted older run: set aside so the next run redoes it
+                    os.replace(up, up + ".bad")
         return load_image(fs, path) if path else None
 
     d = load(dpath[0], dpath[1]) if dpath else None
@@ -958,13 +962,21 @@ def write_vt_builds(vt_dir, out_dir):
         print("%d MegaTextures listed in remaster_vt.cfg" % len(cmds))
 
 
+def guarded(fn, task):
+    """one failing file must not stop thousands of others"""
+    try:
+        return fn(task)
+    except Exception as e:
+        return str(task[1] if len(task) > 1 else task), "failed: %s" % e
+
+
 def run(fn, tasks, jobs):
     done = 0
     if jobs <= 1:
-        results = map(fn, tasks)
+        results = map(lambda t: guarded(fn, t), tasks)
     else:
         pool = concurrent.futures.ProcessPoolExecutor(max_workers=jobs)
-        results = pool.map(fn, tasks, chunksize=4)
+        results = pool.map(guarded, [fn] * len(tasks), tasks, chunksize=4)
     for name, status in results:
         done += 1
         if not status.startswith("ok") or done % 100 == 0 or done == len(tasks):
