@@ -64,6 +64,10 @@ public:
 	//---------------------------
 private:
 	void	AdvanceSurf();
+	// Code Modification - GUI Frame Memory: per surface size limits, see GuiModel.cpp.
+	static const int GUI_MAX_SURFACE_VERTS;
+	static const int GUI_MAX_SURFACE_INDEXES;
+	// End of Code Modification - GUI Frame Memory
 	void	EmitSurface( guiModelSurface_t *surf, float modelMatrix[16], float modelViewMatrix[16], bool depthHack );
 
 	guiModelSurface_t		*surf;

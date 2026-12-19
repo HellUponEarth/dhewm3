@@ -560,6 +560,18 @@ static void DrawMap( idPlayer *player ) {
 			continue;
 		}
 		const idVec4 color( 0.08f, 0.26f, 0.58f, alpha );	// Code Modification - PDA Map: blue PDA theme
+		// Code Modification - PDA Map Frame Memory: only floors on screen are sent; a whole level
+		// at once (delta1: ~40k verts) overflowed the renderer's 1 MB frame memory blocks.
+		idBounds screenBounds;
+		screenBounds.Clear();
+		for ( int v = 0; v < poly.numVerts; v++ ) {
+			const idVec2 sp = MAP_POINT( mapVerts[ poly.firstVert + v ] );
+			screenBounds.AddPoint( idVec3( sp.x, sp.y, 0.0f ) );
+		}
+		if ( screenBounds[1].x < 0.0f || screenBounds[0].x > 640.0f || screenBounds[1].y < 0.0f || screenBounds[0].y > 480.0f ) {
+			continue;
+		}
+		// End of Code Modification - PDA Map Frame Memory
 		const idVec2 p0 = MAP_POINT( mapVerts[ poly.firstVert ] );
 		for ( int v = 1; v + 1 < poly.numVerts; v++ ) {
 			hudTris.Tri( p0, MAP_POINT( mapVerts[ poly.firstVert + v ] ), MAP_POINT( mapVerts[ poly.firstVert + v + 1 ] ), color );
@@ -580,7 +592,14 @@ static void DrawMap( idPlayer *player ) {
 		} else {
 			continue;
 		}
-		hudTris.Line( MAP_POINT( w.a ), MAP_POINT( w.b ), lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// Code Modification - PDA Map: blue PDA theme
+		// Code Modification - PDA Map Frame Memory: skip outlines that are entirely off screen.
+		const idVec2 la = MAP_POINT( w.a ), lb = MAP_POINT( w.b );
+		if ( ( la.x < 0.0f && lb.x < 0.0f ) || ( la.x > 640.0f && lb.x > 640.0f ) ||
+			 ( la.y < 0.0f && lb.y < 0.0f ) || ( la.y > 480.0f && lb.y > 480.0f ) ) {
+			continue;
+		}
+		hudTris.Line( la, lb, lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// Code Modification - PDA Map: blue PDA theme
+		// End of Code Modification - PDA Map Frame Memory
 	}
 	hudTris.Flush();
 
