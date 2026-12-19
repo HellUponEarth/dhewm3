@@ -1,0 +1,810 @@
+#!/usr/bin/env python3
+# Code Modification - Remaster Texture Tool
+"""
+d3remaster.py - gently upscales the textures of YOUR OWN Doom 3 installation and generates
+PBR (ambient occlusion / roughness / metalness) maps for every lit material, so the
+engine's SSR, reflection probes and ray traced reflections (r_pbr 1) see real surface data.
+
+Everything is derived from the game data you own and written into a separate mod folder on
+your machine. Nothing from id Software's game data is part of this repository, and the
+generated folder must not be redistributed: it is a derivative of copyrighted game data.
+
+Usage (Windows example):
+    py -3 d3remaster.py --game "C:/Games/Doom 3/base" --out "C:/Games/Doom 3/remaster"
+    then start the game with  +set fs_game remaster  (or add the folder to fs_addons in the
+    launcher) and  r_pbr 1.
+
+Needs Python 3.8+, numpy and Pillow (py -3 -m pip install numpy pillow).
+
+Upscaling ("gentle"):
+  * colour / specular maps: Lanczos resampling, a light unsharp mask and a small amount of
+    synthesized fine detail whose strength follows the local contrast of the original, so flat
+    areas stay flat and only already detailed areas gain grain at the new resolution;
+  * optionally an AI upscaler (Real-ESRGAN ncnn-vulkan, BSD-3, downloaded by you) whose result
+    is blended with the Lanczos image (--ai-blend) so it can't change the look of the art;
+  * normal maps are resampled as vectors, get extra fine detail from the colour map's high
+    frequencies and are renormalized (AI upscalers would damage normals, so they never see them);
+  * alpha channels are resampled on their own, so alpha tested grates keep their edges.
+
+PBR derivation (per pixel, per material):
+  * a material class from surfaceparms (metal, stone, flesh, wood, glass, liquid, ...) or the
+    path, giving a roughness range and whether the surface can be metal;
+  * roughness from the specular map's brightness inside that range, plus normal map variance;
+  * metalness only for metal classes, where the specular map is bright (painted / rusty parts
+    with a dull specular map stay dielectric);
+  * ambient occlusion from a height field integrated out of the normal map (cavities).
+"""
+
+import argparse
+import concurrent.futures
+import csv
+import hashlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError:
+    sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
+
+VERSION = "1.0"
+
+# ---------------------------------------------------------------------------------------------
+# Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
+# (the same order the engine searches one game directory in)
+# ---------------------------------------------------------------------------------------------
+
+
+class GameFS:
+    def __init__(self, base_dirs):
+        self.files = {}          # lower case path -> (kind, container, member name)
+        self.zips = {}
+        for base in base_dirs:
+            if not os.path.isdir(base):
+                sys.exit("d3remaster: '%s' is not a folder" % base)
+            paks = sorted(f for f in os.listdir(base) if f.lower().endswith(".pk4"))
+            for pak in paks:
+                path = os.path.join(base, pak)
+                try:
+                    z = zipfile.ZipFile(path)
+                except zipfile.BadZipFile:
+                    print("warning: skipping damaged archive", path)
+                    continue
+                self.zips[path] = z
+                for info in z.infolist():
+                    if not info.is_dir():
+                        self.files[info.filename.replace("\\", "/").lower()] = ("zip", path, info.filename)
+            for root, _dirs, names in os.walk(base):
+                for n in names:
+                    if n.lower().endswith(".pk4"):
+                        continue
+                    full = os.path.join(root, n)
+                    rel = os.path.relpath(full, base).replace("\\", "/").lower()
+                    self.files[rel] = ("file", full, None)
+
+    def exists(self, path):
+        return path.lower() in self.files
+
+    def read(self, path):
+        e = self.files.get(path.lower())
+        if e is None:
+            return None
+        if e[0] == "zip":
+            return self.zips[e[1]].read(e[2])
+        with open(e[1], "rb") as f:
+            return f.read()
+
+    def list(self, prefix, ext):
+        prefix = prefix.lower()
+        return sorted(p for p in self.files if p.startswith(prefix) and p.endswith(ext))
+
+
+# ---------------------------------------------------------------------------------------------
+# Material parsing (keeps byte offsets so the original text can be copied untouched)
+# ---------------------------------------------------------------------------------------------
+
+TOKEN_RE = re.compile(r'"[^"\n]*"|[{}()]|,|[^\s{}(),"]+')
+
+
+def strip_comments_keep_offsets(text):
+    """replaces comments with spaces so offsets stay valid"""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            for k in range(i, j):
+                out[k] = " "
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = j
+        elif text[i] == '"':
+            j = text.find('"', i + 1)
+            i = n if j < 0 else j + 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def tokens(text):
+    for m in TOKEN_RE.finditer(text):
+        t = m.group(0)
+        if t.startswith('"'):
+            t = t[1:-1]
+        yield t, m.start(), m.end()
+
+
+IMAGE_FUNCS = {"heightmap", "addnormals", "smoothnormals", "add", "scale", "invertalpha",
+               "invertcolor", "makeintensity", "makealpha", "downsize"}
+LIT_KEYS = {"diffusemap": "diffuse", "bumpmap": "bump", "specularmap": "specular"}
+SURFACE_PARMS = {"metal", "stone", "flesh", "wood", "cardboard", "liquid", "glass", "plastic",
+                 "ricochet", "surftype10", "surftype11", "surftype12", "surftype13", "surftype14",
+                 "surftype15"}
+STAGE_TEX_OPTIONS = {"map", "cubemap", "cameracubemap", "videomap", "soundmap", "remoteRenderMap",
+                     "mirrorRenderMap", "xrayRenderMap", "fragmentMap"}
+
+
+class ImageExpr:
+    """an image program: either a file name or a function of image programs"""
+
+    def __init__(self, text, leaves):
+        self.text = text
+        self.leaves = leaves     # [(name, role)] role: 'normal', 'height' or None
+
+
+def parse_image_program(toks, i):
+    """parses an image program starting at toks[i]; returns (ImageExpr, next index)"""
+    leaves = []
+    start = toks[i][1]
+
+    def expr(i, role):
+        name = toks[i][0]
+        if name.lower() in IMAGE_FUNCS and i + 1 < len(toks) and toks[i + 1][0] == "(":
+            fn = name.lower()
+            i += 2
+            argn = 0
+            while i < len(toks) and toks[i][0] != ")":
+                if toks[i][0] == ",":
+                    i += 1
+                    argn += 1
+                    continue
+                # numeric arguments (heightmap scale, scale factors) are not images
+                if re.match(r"^-?[0-9.]+$", toks[i][0]):
+                    i += 1
+                    continue
+                sub_role = role
+                if fn == "heightmap" and argn == 0:
+                    sub_role = "height"
+                elif fn in ("addnormals", "smoothnormals"):
+                    sub_role = "normal" if role != "height" else role
+                i = expr(i, sub_role)
+            return i + 1
+        leaves.append((name, role))
+        return i + 1
+
+    j = expr(i, None)
+    end = toks[j - 1][2]
+    return ImageExpr(None, leaves), j, start, end
+
+
+class Material:
+    def __init__(self, name, file, body_open, body_close):
+        self.name = name
+        self.file = file
+        self.body_open = body_open      # offset just after '{'
+        self.body_close = body_close
+        self.diffuse = None             # ImageExpr
+        self.bump = None
+        self.specular = None
+        self.surface = None
+        self.translucent = False
+        self.has_pbr = False
+        self.images = []                # all (name, role) used by any stage
+
+
+def parse_materials(text, filename):
+    clean = strip_comments_keep_offsets(text)
+    toks = list(tokens(clean))
+    mats = []
+    i, n = 0, len(toks)
+    while i < n:
+        t = toks[i][0]
+        # "table name { ... }" and other decl types inside material files
+        if t.lower() == "table":
+            i = skip_braces(toks, i + 2)
+            continue
+        if t.lower() == "material" and i + 1 < n:
+            i += 1
+            t = toks[i][0]
+        if t in "{}(),":
+            i += 1
+            continue
+        name = t
+        if i + 1 < n and toks[i + 1][0] == "{":
+            open_idx = i + 1
+            close_idx = skip_braces(toks, open_idx) - 1
+            m = Material(name.lower(), filename, toks[open_idx][2], toks[close_idx][1])
+            parse_material_body(m, toks[open_idx + 1:close_idx])
+            mats.append(m)
+            i = close_idx + 1
+        else:
+            i += 1
+    return mats
+
+
+def skip_braces(toks, i):
+    """toks[i] is '{' (or the token before it); returns the index after the matching '}'"""
+    while i < len(toks) and toks[i][0] != "{":
+        i += 1
+    depth = 0
+    while i < len(toks):
+        if toks[i][0] == "{":
+            depth += 1
+        elif toks[i][0] == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return i
+
+
+def parse_material_body(m, toks):
+    i, n = 0, len(toks)
+    depth = 0
+    stage_blend = None
+    stage_map = None
+    while i < n:
+        t = toks[i][0]
+        tl = t.lower()
+        if t == "{":
+            depth += 1
+            stage_blend, stage_map = None, None
+            i += 1
+            continue
+        if t == "}":
+            if depth == 1 and stage_blend in LIT_KEYS and stage_map is not None:
+                setattr(m, LIT_KEYS[stage_blend], stage_map)
+            if stage_map is not None:
+                m.images.extend(stage_map.leaves)
+            depth -= 1
+            i += 1
+            continue
+        if depth == 0:
+            if tl in LIT_KEYS and i + 1 < n:
+                expr, i, _s, _e = parse_image_program(toks, i + 1)
+                if getattr(m, LIT_KEYS[tl]) is None:
+                    setattr(m, LIT_KEYS[tl], expr)
+                m.images.extend(expr.leaves)
+                continue
+            if tl in SURFACE_PARMS and i > 0 and toks[i - 1][0].lower() == "surfaceparm":
+                m.surface = tl
+            if tl == "translucent":
+                m.translucent = True
+            if tl in ("pbrmap", "pbrparms"):
+                m.has_pbr = True
+            i += 1
+            continue
+        # inside a stage
+        if tl == "blend" and i + 1 < n:
+            stage_blend = toks[i + 1][0].lower()
+            i += 2
+            continue
+        if tl == "map" and i + 1 < n:
+            stage_map, i, _s, _e = parse_image_program(toks, i + 1)
+            continue
+        i += 1
+
+
+# ---------------------------------------------------------------------------------------------
+# Image helpers
+# ---------------------------------------------------------------------------------------------
+
+
+def resolve_image(fs, name):
+    """the file the engine would load for an image name (tga, then jpg, then the dds copy)"""
+    base = name.lower().replace("\\", "/")
+    root, ext = os.path.splitext(base)
+    if not ext:
+        ext = ".tga"
+    for cand in (root + ext, root + ".tga", root + ".jpg", "dds/" + root + ".dds"):
+        if fs.exists(cand):
+            return cand, root + (ext if ext in (".tga", ".jpg") else ".tga")
+    return None, None
+
+
+def load_image(fs, path):
+    data = fs.read(path)
+    if data is None:
+        return None
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception as e:  # damaged or unsupported files are reported and skipped
+        print("warning: can't read %s (%s)" % (path, e))
+        return None
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+    return np.asarray(im).astype(np.float32) / 255.0
+
+
+def save_tga(path, arr):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    arr = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    mode = "RGBA" if arr.shape[2] == 4 else "RGB"
+    Image.fromarray(arr, mode).save(path, compression="tga_rle")
+
+
+def gaussian(arr, sigma):
+    """separable gaussian blur with wrap around (textures tile)"""
+    if sigma <= 0:
+        return arr
+    r = max(1, int(sigma * 3 + 0.5))
+    x = np.arange(-r, r + 1, dtype=np.float32)
+    k = np.exp(-(x * x) / (2 * sigma * sigma))
+    k /= k.sum()
+    out = arr
+    for axis in (0, 1):
+        acc = np.zeros_like(out)
+        for off, w in zip(range(-r, r + 1), k):
+            acc += np.roll(out, off, axis=axis) * w
+        out = acc
+    return out
+
+
+def resize(arr, w, h):
+    chans = []
+    for c in range(arr.shape[2]):
+        im = Image.fromarray(arr[:, :, c].astype(np.float32), "F")
+        chans.append(np.asarray(im.resize((w, h), Image.LANCZOS), dtype=np.float32))
+    return np.stack(chans, axis=2)
+
+
+def luminance(rgb):
+    return rgb[:, :, 0] * 0.2126 + rgb[:, :, 1] * 0.7152 + rgb[:, :, 2] * 0.0722
+
+
+def seeded_rng(name):
+    return np.random.default_rng(int(hashlib.md5(name.encode()).hexdigest()[:8], 16))
+
+
+def band_noise(rng, h, w, sigma):
+    """tileable fine grain: white noise minus its blur"""
+    n = rng.standard_normal((h, w, 1)).astype(np.float32)
+    return n - gaussian(n, sigma)
+
+
+# ---------------------------------------------------------------------------------------------
+# Upscaling
+# ---------------------------------------------------------------------------------------------
+
+
+class Upscaler:
+    def __init__(self, args):
+        self.scale = args.scale
+        self.detail = args.detail
+        self.sharpen = args.sharpen
+        self.ai_exe = args.ai_upscaler
+        self.ai_blend = args.ai_blend
+        self.max_size = args.max_size
+
+    def target_size(self, h, w):
+        s = self.scale
+        while s > 1 and max(h, w) * s > self.max_size:
+            s //= 2
+        return h * s, w * s
+
+    def ai(self, rgb, th, tw):
+        """Real-ESRGAN ncnn-vulkan, resized to the target; None when unavailable"""
+        if not self.ai_exe:
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "in.png")
+            dst = os.path.join(tmp, "out.png")
+            Image.fromarray(np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(src)
+            try:
+                subprocess.run([self.ai_exe, "-i", src, "-o", dst, "-s", "4"], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                out = np.asarray(Image.open(dst).convert("RGB")).astype(np.float32) / 255.0
+            except (OSError, subprocess.CalledProcessError) as e:
+                print("warning: AI upscaler failed (%s), using Lanczos only" % e)
+                self.ai_exe = None
+                return None
+        return resize(out, tw, th)
+
+    def color(self, arr, name, grain=1.0):
+        h, w = arr.shape[:2]
+        th, tw = self.target_size(h, w)
+        if (th, tw) == (h, w):
+            return arr
+        rgb = arr[:, :, :3]
+        up = resize(rgb, tw, th)
+        ai = self.ai(rgb, th, tw)
+        if ai is not None:
+            up = up * (1.0 - self.ai_blend) + ai * self.ai_blend
+        # light unsharp mask at the new resolution: Lanczos alone looks soft
+        if self.sharpen > 0:
+            up = up + (up - gaussian(up, 1.0)) * self.sharpen
+        # new fine detail where the original already had detail (local contrast)
+        if self.detail > 0 and grain > 0:
+            lum = luminance(rgb)[:, :, None]
+            contrast = np.sqrt(np.maximum(gaussian(lum * lum, 1.5) - gaussian(lum, 1.5) ** 2, 0.0))
+            contrast = resize(contrast, tw, th)
+            g = band_noise(seeded_rng(name), th, tw, 0.8)
+            up = up * (1.0 + g * contrast * (self.detail * grain * 2.0))
+        out = [np.clip(up, 0.0, 1.0)]
+        if arr.shape[2] == 4:
+            out.append(np.clip(resize(arr[:, :, 3:4], tw, th), 0.0, 1.0))
+        return np.concatenate(out, axis=2)
+
+    def normal(self, arr, name, detail_source=None):
+        h, w = arr.shape[:2]
+        th, tw = self.target_size(h, w)
+        if (th, tw) == (h, w):
+            return arr
+        n = arr[:, :, :3] * 2.0 - 1.0
+        up = resize(n, tw, th)
+        # extra fine bumps from the colour map's high frequencies (cavities are usually darker)
+        if detail_source is not None and self.detail > 0:
+            lum = luminance(resize(detail_source[:, :, :3], tw, th))
+            hp = lum - gaussian(lum[:, :, None], 1.5)[:, :, 0]
+            gx = (np.roll(hp, -1, 1) - np.roll(hp, 1, 1)) * 0.5
+            gy = (np.roll(hp, -1, 0) - np.roll(hp, 1, 0)) * 0.5
+            k = self.detail * 4.0
+            up[:, :, 0] -= gx * k
+            up[:, :, 1] += gy * k     # Doom 3 normal maps: green points up in texture space
+        length = np.sqrt(np.maximum((up ** 2).sum(axis=2, keepdims=True), 1e-8))
+        out = [up / length * 0.5 + 0.5]
+        if arr.shape[2] == 4:
+            out.append(np.clip(resize(arr[:, :, 3:4], tw, th), 0.0, 1.0))
+        return np.concatenate(out, axis=2)
+
+    def height(self, arr):
+        h, w = arr.shape[:2]
+        th, tw = self.target_size(h, w)
+        if (th, tw) == (h, w):
+            return arr
+        return np.clip(resize(arr, tw, th), 0.0, 1.0)
+
+
+# ---------------------------------------------------------------------------------------------
+# PBR derivation
+# ---------------------------------------------------------------------------------------------
+
+# class: (can be metal, roughness of the dullest part, roughness of the glossiest part)
+CLASSES = {
+    "metal":     (True, 0.75, 0.18),
+    "ricochet":  (True, 0.75, 0.18),
+    "stone":     (False, 0.95, 0.55),
+    "flesh":     (False, 0.70, 0.30),
+    "wood":      (False, 0.90, 0.55),
+    "cardboard": (False, 0.95, 0.75),
+    "liquid":    (False, 0.10, 0.02),
+    "glass":     (False, 0.15, 0.02),
+    "plastic":   (False, 0.70, 0.30),
+    "generic":   (False, 0.90, 0.35),
+}
+PATH_HINTS = [
+    ("metal", ("metal", "steel", "pipe", "grate", "grill", "chrome", "iron", "panel", "vent", "tech", "rail")),
+    ("stone", ("rock", "stone", "concrete", "cement", "brick", "mars", "sand", "dirt", "hell")),
+    ("flesh", ("flesh", "gore", "blood", "skin", "guts", "meat", "monster", "zombie", "imp")),
+    ("glass", ("glass", "window")),
+    ("liquid", ("water", "liquid", "slime", "lava")),
+    ("wood", ("wood",)),
+    ("plastic", ("plastic", "rubber")),
+]
+
+
+def classify(m):
+    if m.surface in CLASSES:
+        return m.surface
+    path = m.name
+    for cls, words in PATH_HINTS:
+        if any(w in path for w in words):
+            return cls
+    return "generic"
+
+
+def height_from_normals(n):
+    """integrates a normal map into a height field (Frankot-Chellappa, tiling)"""
+    nz = np.maximum(n[:, :, 2], 0.1)
+    p = -n[:, :, 0] / nz
+    q = n[:, :, 1] / nz
+    h, w = p.shape
+    wx = np.fft.fftfreq(w) * 2 * np.pi
+    wy = np.fft.fftfreq(h) * 2 * np.pi
+    WX, WY = np.meshgrid(wx, wy)
+    denom = WX ** 2 + WY ** 2
+    denom[0, 0] = 1.0
+    Z = (-1j * WX * np.fft.fft2(p) - 1j * WY * np.fft.fft2(q)) / denom
+    Z[0, 0] = 0
+    return np.real(np.fft.ifft2(Z)).astype(np.float32)
+
+
+def make_orm(cls, diffuse, normal, specular, args):
+    """returns an H x W x 3 float array: ambient occlusion, roughness, metalness"""
+    ref = diffuse if diffuse is not None else (normal if normal is not None else specular)
+    h, w = ref.shape[:2]
+    can_metal, rough_dull, rough_gloss = CLASSES[cls]
+
+    if specular is not None:
+        spec = luminance(resize(specular[:, :, :3], w, h) if specular.shape[:2] != (h, w) else specular[:, :, :3])
+        spec = np.clip(spec, 0.0, 1.0)
+    else:
+        spec = np.full((h, w), 0.1, np.float32)
+    gloss = np.power(spec, 0.6)
+    rough = rough_dull + (rough_gloss - rough_dull) * gloss
+
+    ao = np.ones((h, w), np.float32)
+    if normal is not None:
+        n = normal[:, :, :3] * 2.0 - 1.0
+        if n.shape[:2] != (h, w):
+            n = resize(n, w, h)
+        # bumpy at the pixel scale = rougher (normal variance, like Toksvig)
+        nz = np.clip(n[:, :, 2] / np.maximum(np.sqrt((n ** 2).sum(axis=2)), 1e-4), 0.0, 1.0)
+        variance = 1.0 - gaussian(nz[:, :, None], 1.0)[:, :, 0]
+        rough = rough + np.clip(variance * 0.5, 0.0, 0.15)
+        # cavities: below the local average height
+        height = height_from_normals(n)
+        span = max(float(height.max() - height.min()), 1e-4)
+        height /= span
+        cavity = gaussian(height[:, :, None], max(2.0, w / 128.0))[:, :, 0] - height
+        ao = np.clip(1.0 - np.maximum(cavity, 0.0) * args.ao_strength * 4.0, 0.55, 1.0)
+
+    metal = np.zeros((h, w), np.float32)
+    if can_metal:
+        # bright specular = bare metal; dull specular (paint, rust, grime) stays dielectric
+        metal = np.clip((spec - 0.12) / 0.25, 0.0, 1.0)
+        metal = metal * metal * (3.0 - 2.0 * metal)
+        if diffuse is not None:
+            d = diffuse[:, :, :3]
+            rust = np.clip((d[:, :, 0] - d[:, :, 2]) * 3.0 - 0.3, 0.0, 1.0) * (1.0 - gloss)
+            metal *= 1.0 - rust
+            rough = np.maximum(rough, rust * 0.8)
+
+    return np.stack([ao, np.clip(rough, 0.02, 1.0), metal], axis=2)
+
+
+# ---------------------------------------------------------------------------------------------
+# Jobs
+# ---------------------------------------------------------------------------------------------
+
+
+def job_upscale(task):
+    """one image: task = (game dirs, source path, output path, role, detail source, args)"""
+    fs_dirs, src, dst, role, detail_src, args = task
+    fs = worker_fs(fs_dirs)
+    arr = load_image(fs, src)
+    if arr is None:
+        return src, "unreadable"
+    up = Upscaler(args)
+    name = dst.lower()
+    if role == "normal":
+        detail = load_image(fs, detail_src) if detail_src else None
+        out = up.normal(arr, name, detail)
+    elif role == "height":
+        out = up.height(arr)
+    elif role == "specular":
+        out = up.color(arr, name, grain=0.5)
+    elif role == "skip":
+        out = arr
+    else:
+        out = up.color(arr, name)
+    save_tga(dst, out)
+    return src, "ok %dx%d -> %dx%d" % (arr.shape[1], arr.shape[0], out.shape[1], out.shape[0])
+
+
+def job_pbr(task):
+    """one material: task = (game dirs, out dir, material name, class, diffuse, normal, specular, orm path, args)"""
+    fs_dirs, out_dir, name, cls, dpath, npath, spath, orm_rel, args = task
+    fs = worker_fs(fs_dirs)
+
+    # prefer the upscaled images so the ORM map has the same resolution as the colour map
+
+    def load(path, rel):
+        if rel:
+            up = os.path.join(out_dir, rel)
+            if os.path.exists(up):
+                return np.asarray(Image.open(up).convert("RGBA")).astype(np.float32) / 255.0
+        return load_image(fs, path) if path else None
+
+    d = load(dpath[0], dpath[1]) if dpath else None
+    n = load(npath[0], npath[1]) if npath else None
+    s = load(spath[0], spath[1]) if spath else None
+    if d is None and n is None and s is None:
+        return name, "no images"
+    orm = make_orm(cls, d, n, s, args)
+    save_tga(os.path.join(out_dir, orm_rel), orm)
+    return name, "ok"
+
+
+_worker_fs = {}
+
+
+def worker_fs(dirs):
+    key = tuple(dirs)
+    if key not in _worker_fs:
+        _worker_fs[key] = GameFS(dirs)
+    return _worker_fs[key]
+
+
+def first_leaf(expr, want_role=None):
+    if expr is None:
+        return None
+    for name, role in expr.leaves:
+        if want_role is None or role == want_role or (want_role == "normal" and role is None):
+            return name
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--game", required=True, action="append",
+                    help="game data folder (e.g. 'Doom 3/base'); repeat for an expansion after base")
+    ap.add_argument("--out", required=True, help="output mod folder (e.g. 'Doom 3/remaster')")
+    ap.add_argument("--scale", type=int, default=2, choices=(1, 2, 4), help="upscale factor (default 2, gentle)")
+    ap.add_argument("--max-size", type=int, default=4096, help="largest output texture side")
+    ap.add_argument("--detail", type=float, default=0.06, help="strength of synthesized fine detail (0 = none)")
+    ap.add_argument("--sharpen", type=float, default=0.35, help="unsharp mask amount after resampling")
+    ap.add_argument("--ai-upscaler", default=None, help="path to realesrgan-ncnn-vulkan(.exe) (optional)")
+    ap.add_argument("--ai-blend", type=float, default=0.5, help="share of the AI result in colour maps (0..1)")
+    ap.add_argument("--ao-strength", type=float, default=1.0, help="strength of the cavity occlusion")
+    ap.add_argument("--prefixes", default="textures/,models/,particles/",
+                    help="comma separated image folders to upscale (guis and fonts stay pixel exact)")
+    ap.add_argument("--no-upscale", action="store_true", help="only generate PBR maps and materials")
+    ap.add_argument("--no-pbr", action="store_true", help="only upscale")
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
+    args = ap.parse_args()
+
+    out_dir = os.path.abspath(args.out)
+    for g in args.game:
+        if os.path.abspath(g) == out_dir:
+            sys.exit("d3remaster: --out must be a separate folder, not the game data folder")
+    os.makedirs(out_dir, exist_ok=True)
+    fs = GameFS(args.game)
+    print("d3remaster %s: %d files in the game data" % (VERSION, len(fs.files)))
+
+    # --- materials -----------------------------------------------------------------------
+    texts = {}
+    materials = []
+    for path in fs.list("materials/", ".mtr"):
+        raw = fs.read(path)
+        text = raw.decode("latin-1")
+        texts[path] = text
+        materials.extend(parse_materials(text, path))
+    lit = [m for m in materials if (m.diffuse or m.bump or m.specular) and not m.has_pbr]
+    print("%d materials, %d lit" % (len(materials), len(lit)))
+
+    # --- images and the role they are used in --------------------------------------------
+    prefixes = tuple(p.strip().lower() for p in args.prefixes.split(",") if p.strip())
+    roles = {}            # image name -> role
+    detail_for = {}       # normal map -> colour map of the same material
+
+    def note(name, role):
+        if name and roles.get(name.lower()) in (None, "color"):
+            roles[name.lower()] = role
+
+    for m in materials:
+        for name, role in m.images:
+            note(name, role or "color")
+        for expr, kind in ((m.diffuse, "color"), (m.specular, "specular")):
+            if expr:
+                for name, role in expr.leaves:
+                    note(name, role or kind)
+        if m.bump:
+            for name, role in m.bump.leaves:
+                note(name, role or "normal")
+            nl = first_leaf(m.bump, "normal")
+            dl = first_leaf(m.diffuse)
+            if nl and dl:
+                detail_for.setdefault(nl.lower(), dl.lower())
+
+    tasks = []
+    resolved = {}
+    for name, role in sorted(roles.items()):
+        src, rel = resolve_image(fs, name)
+        if not src:
+            continue
+        resolved[name] = (src, rel)
+        if args.no_upscale or not rel.startswith(prefixes):
+            continue
+        dst = os.path.join(out_dir, rel)
+        if os.path.exists(dst) and not args.force:
+            continue
+        dsrc = None
+        if role == "normal" and name in detail_for:
+            dsrc = resolve_image(fs, detail_for[name])[0]
+        tasks.append((args.game, src, dst, role, dsrc, args))
+
+    if tasks:
+        print("upscaling %d images x%d with %d jobs ..." % (len(tasks), args.scale, args.jobs))
+        run(job_upscale, tasks, args.jobs)
+
+    # --- PBR maps and material files ---------------------------------------------------------
+    if not args.no_pbr:
+        report = []
+        pbr_tasks = []
+        inserts = {}      # material file -> [(offset, text)]
+        for m in lit:
+            cls = classify(m)
+            dl = first_leaf(m.diffuse)
+            nl = first_leaf(m.bump, "normal")
+            sl = first_leaf(m.specular)
+            dpath = resolved.get(dl.lower()) if dl else None
+            npath = resolved.get(nl.lower()) if nl else None
+            spath = resolved.get(sl.lower()) if sl else None
+            if dpath:
+                orm_rel = os.path.splitext(dpath[1])[0] + "_orm.tga"
+                line = "\n\tpbrMap %s\t// d3remaster: %s\n" % (orm_rel, cls)
+                if args.force or not os.path.exists(os.path.join(out_dir, orm_rel)):
+                    pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
+            else:
+                # no colour map to put a texture on: class constants
+                _can_metal, dull, gloss = CLASSES[cls]
+                line = "\n\tpbrParms %.2f %.2f\t// d3remaster: %s\n" % ((dull + gloss) * 0.5, 1.0 if _can_metal else 0.0, cls)
+            inserts.setdefault(m.file, []).append((m.body_open, line))
+            report.append((m.name, m.file, cls, dl or "", nl or "", sl or "", "map" if dpath else "parms"))
+
+        if pbr_tasks:
+            print("generating %d PBR maps ..." % len(pbr_tasks))
+            run(job_pbr, pbr_tasks, args.jobs)
+
+        for path, ins in inserts.items():
+            text = texts[path]
+            for off, line in sorted(ins, reverse=True):
+                text = text[:off] + line + text[off:]
+            dst = os.path.join(out_dir, path)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "w", encoding="latin-1", newline="") as f:
+                f.write("// d3remaster %s: copy of the original with pbrMap / pbrParms added\n" % VERSION)
+                f.write(text)
+
+        with open(os.path.join(out_dir, "d3remaster_report.csv"), "w", newline="") as f:
+            wr = csv.writer(f)
+            wr.writerow(["material", "file", "class", "diffuse", "normal", "specular", "pbr"])
+            wr.writerows(report)
+        print("%d materials got PBR data (report: d3remaster_report.csv)" % len(report))
+
+    with open(os.path.join(out_dir, "remaster.cfg"), "w") as f:
+        f.write("// written by d3remaster: exec remaster.cfg\n")
+        f.write("seta r_pbr 1\n")
+        f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
+        f.write("seta image_usePrecompressedTextures 0\n")
+    with open(os.path.join(out_dir, "README_NOT_FOR_DISTRIBUTION.txt"), "w") as f:
+        f.write("Generated by d3remaster from your own copy of the game.\n"
+                "These files are derived from copyrighted game data: keep them for your own use,\n"
+                "do not upload or share them.\n")
+    print("done: start the game with +set fs_game %s +exec remaster.cfg" % os.path.basename(out_dir))
+
+
+def run(fn, tasks, jobs):
+    done = 0
+    if jobs <= 1:
+        results = map(fn, tasks)
+    else:
+        pool = concurrent.futures.ProcessPoolExecutor(max_workers=jobs)
+        results = pool.map(fn, tasks, chunksize=4)
+    for name, status in results:
+        done += 1
+        if not status.startswith("ok") or done % 100 == 0 or done == len(tasks):
+            print("  [%d/%d] %s: %s" % (done, len(tasks), name, status))
+    if jobs > 1:
+        pool.shutdown()
+
+
+if __name__ == "__main__":
+    main()
+# End of Code Modification - Remaster Texture Tool
