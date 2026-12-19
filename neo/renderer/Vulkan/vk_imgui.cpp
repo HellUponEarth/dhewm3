@@ -32,6 +32,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // (so the UI is never scaled with the game resolution and gamma isn't applied to it twice).
 // End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////
 
+// NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 

@@ -42,6 +42,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // and blitted into the swapchain image with r_brightness / r_gamma applied (VK_Backend_Present).
 // End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////
 
+// NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
+#include <nvrhi/nvrhi.h>
+#include <unordered_map>
+
 #include "sys/platform.h"
 #include "sys/sys_imgui.h"
 #include "renderer/VertexCache.h"
