@@ -344,7 +344,6 @@ typedef struct {
 } mapMarker_t;
 
 static bool					mapOpen = false;
-static bool					mapInPda = false;	// Code Modification - PDA Map: opened from the PDA
 static idStr				mapBuiltFor;
 static idList<idVec3>		mapVerts;
 static idList<mapPoly_t>	mapPolys;
@@ -354,14 +353,9 @@ static int					mapMarkersTime = -100000;
 static float				mapZoomFactor = 1.0f;
 
 void idRemasterHud::ToggleMap( bool inPda ) {
-	// Code Modification - PDA Map: the PDA's Map button (and the map key while the PDA is open)
-	// shows the map on top of the PDA
-	if ( inPda && mapOpen && !mapInPda ) {
-		mapInPda = true;	// open in the game view already: show it in the PDA instead of closing it
-	} else {
-		mapOpen = !mapOpen;
-		mapInPda = mapOpen && inPda;
-	}
+	// Code Modification - PDA Map: the map only exists inside the PDA (user request: never over
+	// gameplay); toggleMap opens the PDA first (SysCmds), the PDA's Map button calls this directly
+	mapOpen = inPda && !mapOpen;
 	// End of Code Modification - PDA Map
 	mapMarkersTime = -100000;
 }
@@ -663,12 +657,10 @@ void idRemasterHud::Draw( idPlayer *player, bool pdaOpen ) {
 		gui->SetStateBool( "mapOn", false );
 		gui->SetStateBool( "subtitleOn", false );
 	}
-	// Code Modification - PDA Map: a map opened in the PDA is drawn over it and closes with it
-	if ( !pdaOpen && mapInPda ) {
+	// Code Modification - PDA Map: the map is drawn over the PDA only and closes with it
+	if ( !pdaOpen ) {
 		mapOpen = false;
-		mapInPda = false;
-	}
-	if ( mapOpen && ( !pdaOpen || mapInPda ) && player != NULL ) {
+	} else if ( mapOpen && player != NULL ) {
 		DrawMap( player );
 	}
 	// End of Code Modification - PDA Map
@@ -684,7 +676,6 @@ void idRemasterHud::Draw( idPlayer *player, bool pdaOpen ) {
 void idRemasterHud::Clear( void ) {
 	activeTrack = NULL;
 	mapOpen = false;
-	mapInPda = false;	// Code Modification - PDA Map
 	mapBuiltFor.Clear();
 	mapVerts.Clear();
 	mapPolys.Clear();

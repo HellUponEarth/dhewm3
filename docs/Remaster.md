@@ -96,7 +96,7 @@ away since that time in seconds (for effects like rising embers).
 | `g_headBob` | 1 | 2 | 0 = off, 1 = original, 2 = gentle (small step dip and sway) |
 | `com_skipIntroVideos` | 0 | 1 | the main menu starts without the intro video |
 | `g_subtitles` / `g_subtitleScale` | 0 / 1 | 1 | subtitles for PDA audio logs and videos from `subtitles/*.subs` (`"sound shader" { start end "text" ... }`) |
-| `toggleMap`, `mapZoom <in/out>` | | `bind m toggleMap` | map screen built from the level's AAS walk areas, current floor bright, objective markers (from the objective's trigger) and the level exit. The tool adds a MAP button to the PDA (`guis/pda.gui` copy, game command `pdaMap`); a map opened in the PDA is drawn over it and closes with it, and the map key works there too |
+| `toggleMap`, `mapZoom <in/out>` | | `bind m toggleMap` | level map, shown only inside the PDA (the map key opens the PDA on the map), built from the level's AAS walk areas, current floor bright, objective markers (from the objective's trigger) and the level exit. The tool adds a MAP button to the PDA (`guis/pda.gui` copy, game command `pdaMap`) |
 | `g_aimAssist` | 0 | 0.5 | gamepad stick only, singleplayer: slows the stick over an enemy and pulls gently towards it |
 | `joy_rumble` | 0 | 1 | gamepad rumble on damage taken and weapons fired (`in_rumble <low> <high> <ms>`) |
 

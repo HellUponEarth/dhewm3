@@ -28,7 +28,7 @@ windowDef Desktop
 		windowDef mapHelp
 		{
 			rect	0, 446, 640, 16
-			text	"toggleMap closes the map  -  mapZoom in / out"
+			text	"M or the MAP button closes the map"
 			textscale	0.2
 			textalign	1
 			forecolor	0.6, 0.7, 0.75, 0.8
