@@ -1,0 +1,58 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
+//
+// Particle collisions with the ray tracing world (r_vkParticleCollisions), the hooks the particle model
+// (Model_prt.cpp) calls while it generates a stage's quads on the CPU. Kept apart from vk_public.h
+// because it needs the particle declarations. See vk_particles.cpp.
+#ifndef __VK_PARTICLES_H__
+#define __VK_PARTICLES_H__
+
+#include "framework/DeclParticle.h"
+
+struct srfTriangles_s;
+struct renderEntity_s;
+
+#ifdef D3_VULKAN
+
+// starts the surface of a stage whose particles collide this frame: returns its handle, or -1 when the
+// stage doesn't collide (no Vulkan, collisions off, not translucent, trails, speed tables, no motion)
+int		VK_Particles_BeginSurface( const struct srfTriangles_s *tri, const idParticleStage *stage, const struct renderEntity_s *ent );
+// a particle that CreateParticle() just wrote: numVerts vertexes from firstVert of the surface
+void	VK_Particles_AddParticle( int surface, const idParticleStage *stage, const particleGen_t *g, int firstVert, int numVerts );
+
+#else // !D3_VULKAN
+
+inline int VK_Particles_BeginSurface( const struct srfTriangles_s *, const idParticleStage *, const struct renderEntity_s * ) { return -1; }
+inline void VK_Particles_AddParticle( int, const idParticleStage *, const particleGen_t *, int, int ) {}
+
+#endif // D3_VULKAN
+
+#endif // !__VK_PARTICLES_H__
+// End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////

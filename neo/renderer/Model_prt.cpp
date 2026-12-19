@@ -30,6 +30,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Model_local.h"
+// Code Modification - Vulkan Renderer Stage 7b: particle collisions with the ray tracing world.
+#include "renderer/Vulkan/vk_particles.h"
 
 static const char *parametricParticle_SnapshotName = "_ParametricParticle_Snapshot_";
 
@@ -236,6 +238,10 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 
 		int numVerts = 0;
 		idDrawVert *verts = surf->geometry->verts;
+		// Code Modification - Vulkan Renderer Stage 7b: register the surface when its particles collide with
+		// the ray tracing world; the GPU moves each registered particle's quad to its collided position.
+		int collisionSurface = VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
+		// End of Code Modification - Vulkan Renderer Stage 7b
 
 		for ( int index = 0; index < stage->totalParticles; index++ ) {
 			g.index = index;
@@ -289,7 +295,13 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			g.age = g.frac * stage->particleLife;
 
 			// if the particle doesn't get drawn because it is faded out or beyond a kill region, don't increment the verts
-			numVerts += stage->CreateParticle( &g, verts + numVerts );
+			// Code Modification - Vulkan Renderer Stage 7b: the particle's trajectory for the collision pass.
+			int particleVerts = stage->CreateParticle( &g, verts + numVerts );
+			if ( collisionSurface >= 0 && particleVerts > 0 ) {
+				VK_Particles_AddParticle( collisionSurface, stage, &g, numVerts, particleVerts );
+			}
+			numVerts += particleVerts;
+			// End of Code Modification - Vulkan Renderer Stage 7b
 		}
 
 		// numVerts must be a multiple of 4

@@ -284,7 +284,9 @@ int VK_RT_AddPasses( int scenePass ) {
 		memcpy( desc.transform, inst.model, sizeof( desc.transform ) );
 		desc.instanceID = (uint32_t)i;		// the scene instance: the shaders' alpha test reads it
 		desc.instanceMask = ( ( inst.flags & VK_INSTANCE_CASTS_SHADOWS ) ? VK_RT_MASK_SHADOW : 0 )
-			| ( ( inst.flags & VK_INSTANCE_RT_ONLY ) ? 0 : VK_RT_MASK_VISIBLE );
+			| ( ( inst.flags & VK_INSTANCE_RT_ONLY ) ? 0 : VK_RT_MASK_VISIBLE )
+			// Code Modification - Vulkan Renderer Stage 7b: what particles collide with
+			| ( ( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_DECAL ) ) ? 0 : VK_RT_MASK_SOLID );
 		desc.instanceContributionToHitGroupIndex = 0;
 		// Doom 3 shadows don't depend on facing (shadow volumes cap both sides)
 		desc.flags = nvrhi::rt::InstanceFlags::TriangleCullDisable

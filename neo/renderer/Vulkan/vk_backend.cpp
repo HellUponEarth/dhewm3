@@ -499,7 +499,11 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		if ( !verts || !indexes ) {
 			return false;
 		}
-		geo.vertexBuffer = stream.Alloc( verts, (uint64_t)tri->numVerts * sizeof( idDrawVert ), 16, &geo.vertexOffset );
+		// Code Modification - Vulkan Renderer Stage 7b: colliding particles draw the collision pass's vertexes
+		if ( !VK_Particles_Geometry( tri, &geo.vertexBuffer, &geo.vertexOffset ) ) {
+			geo.vertexBuffer = stream.Alloc( verts, (uint64_t)tri->numVerts * sizeof( idDrawVert ), 16, &geo.vertexOffset );
+		}
+		// End of Code Modification - Vulkan Renderer Stage 7b
 		geo.indexBuffer = stream.Alloc( indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
 		if ( !geo.vertexBuffer || !geo.indexBuffer ) {
 			return false;
@@ -1372,6 +1376,10 @@ static void VK_DrawView( const viewDef_t *view ) {
 		int tlasPass = VK_RT_AddPasses( scenePass );
 		VK_Lighting_AddPasses( view, tlasPass );
 		// End of Code Modification - Vulkan Renderer Stage 5
+		// Code Modification - Vulkan Renderer Stage 7b: particles bounce off the ray tracing world (once per
+		// frame, before any view draws them)
+		VK_Particles_AddPasses( tlasPass );
+		// End of Code Modification - Vulkan Renderer Stage 7b
 		VK_Graph_Execute();
 
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
