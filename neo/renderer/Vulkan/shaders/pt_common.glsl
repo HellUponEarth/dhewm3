@@ -1,0 +1,142 @@
+// Code Modification - Vulkan Renderer Stage 10: what the path tracer's passes share: its constants, the
+// light reservoirs of ReSTIR (Bitterli et al. 2020), random numbers, the G-buffer surface, and the
+// evaluation of a Doom 3 light at a surface split into its diffuse and specular parts. Light units follow
+// Doom 3's model as in gi_common.glsl: a light of color c at N.L 1 shows diffuse * c.
+//
+// The including shader includes lighting_common.glsl, declares samplers / textures2D, and includes
+// gi_common.glsl, rt_shadow.glsl and light_eval.glsl (lights[], lightGrid[]) first; the denoiser passes
+// define PT_NO_LIGHTS and need only lighting_common.glsl and gi_common.glsl.
+
+struct PTConstants {
+	uvec4	params;		// x: frame, y: bounces (1 or 2), z: PT_* flags, w: light candidates per pixel
+	vec4	params2;	// x: ray length, y: temporal reservoir history (in candidate counts), z: spatial radius (pixels), w: spatial samples
+	vec4	denoise;	// x: least share of the new frame (diffuse), y: (specular), z: luminance edge stopping, w: normal edge stopping
+	uvec4	denoise2;	// x: most frames of history, y: a-trous iterations, z: unused, w: unused
+};
+
+const uint PT_HISTORY	= 1u;	// last frame's reservoirs, guide and denoiser history are valid
+const uint PT_CACHE		= 2u;	// the last path vertex reads the world radiance cache when it has radiance
+const uint PT_SPATIAL	= 4u;	// spatial reservoir reuse
+const uint PT_TEMPORAL	= 8u;	// temporal reservoir reuse
+const uint PT_VOLUMES	= 16u;	// the irradiance volumes have data (the last vertex's indirect light)
+const uint PT_DENOISE_HISTORY	= 32u;	// last frame's denoiser history is valid
+
+layout( set = 0, binding = 258, std140 ) uniform PTBlock { PTConstants pt; };
+
+// a pixel's chosen light: index into this frame's light list, the light's origin key to recognise it next
+// frame (the list is rebuilt every frame), the reservoir's sample count and its unbiased contribution weight
+struct Reservoir {
+	uint	light;
+	float	W;
+	float	M;
+	uint	key;
+};
+
+const uint PT_NO_LIGHT = 0xffffffffu;
+
+#ifndef PT_NO_LIGHTS
+uint LightKey( Light l ) {
+	// the light's origin on a 1 unit grid and its first color channel: stable while the light stays put
+	ivec3 o = ivec3( floor( l.origin.xyz ) );
+	return PcgHash( uint( o.x ) * 73856093u ^ uint( o.y ) * 19349663u ^ uint( o.z ) * 83492791u ^ floatBitsToUint( l.color.r ) ) | 1u;
+}
+#endif
+
+// random numbers: one PCG step per draw
+uint RngSeed( ivec2 pixel, uint frame, uint pass ) {
+	return PcgHash( uint( pixel.x ) * 1973u + uint( pixel.y ) * 9277u + frame * 26699u + pass * 7919u );
+}
+
+float Rand( inout uint state ) {
+	state = state * 747796405u + 2891336963u;
+	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	return float( ( word >> 22u ) ^ word ) * ( 1.0 / 4294967296.0 );
+}
+
+float Luma( vec3 c ) {
+	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+}
+
+// the G-buffer surface of a pixel
+struct PTSurface {
+	vec3	p;
+	vec3	n;
+	vec3	v;
+	float	w;			// view distance
+	vec3	albedo;		// diffuse albedo (PBR: base color)
+	vec3	specular;	// Doom 3 specular color (PBR: unused)
+	float	roughness;
+	float	metalness;
+	float	occlusion;
+	bool	pbr;
+	bool	unlit;
+};
+
+// the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
+vec3 DiffuseAlbedo( PTSurface s ) {
+	return s.pbr ? s.albedo * ( 1.0 - s.metalness ) : s.albedo;
+}
+
+// the specular reflectance at normal incidence (indirect specular, GGX)
+vec3 SpecularF0( PTSurface s ) {
+	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : clamp( s.specular * 2.0, 0.0, 1.0 );
+}
+
+#ifndef PT_NO_LIGHTS
+// light l at the surface without shadow: total, its diffuse part, and false when it adds nothing
+bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
+	total = vec3( 0.0 );
+	diffuse = vec3( 0.0 );
+	vec3 light = LightColorAt( l, s.p );
+	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+		return false;
+	}
+	if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
+		diffuse = s.albedo * light;
+		total = diffuse;
+		return true;
+	}
+	vec3 ld = normalize( l.origin.xyz - s.p );
+	float nl = dot( s.n, ld );
+	if ( nl <= 0.0 ) {
+		return false;
+	}
+	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+	if ( s.pbr ) {
+		total = PBR_DirectLight( s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
+		diffuse = min( DiffuseAlbedo( s ) * nl * light, total );
+	} else {
+		vec3 h = normalize( ld + s.v );
+		diffuse = s.albedo * nl * light;
+		total = diffuse + s.specular * ( 2.0 * SpecularTable( dot( s.n, h ) ) * specularScale * nl ) * light;
+	}
+	return true;
+}
+
+// the target function of the reservoirs: the luminance of the unshadowed contribution
+float TargetOf( Light l, PTSurface s ) {
+	vec3 total, diffuse;
+	return EvalLight( l, s, total, diffuse ) ? Luma( total ) : 0.0;
+}
+
+// the lights of the world light grid cell around p: first list index and count
+bool CellLights( vec3 p, out uint base, out uint count ) {
+	int cell = LightGridCell( p );
+	base = 0u;
+	count = 0u;
+	if ( cell < 0 ) {
+		return false;
+	}
+	base = uint( cell ) * ( gc.gridParams.y + 1u );
+	count = lightGrid[base];
+	return count > 0u;
+}
+
+#endif
+
+// weighted reservoir sampling: add a candidate of weight w
+bool ReservoirAdd( inout float weightSum, float w, inout uint state ) {
+	weightSum += w;
+	return w > 0.0 && Rand( state ) * weightSum < w;
+}
+// End of Code Modification - Vulkan Renderer Stage 10

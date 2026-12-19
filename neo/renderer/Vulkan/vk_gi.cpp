@@ -989,6 +989,12 @@ void VK_GI_WorldItems( nvrhi::BindingSetDesc &d ) {
 	VK_GI_CacheItems( d );
 }
 
+// Code Modification - Vulkan Renderer Stage 10: the path tracer samples lights from the world light grid
+void VK_GI_LightGridItems( nvrhi::BindingSetDesc &d ) {
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 21, vkgi.grid ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 10
+
 int VK_GI_WorldPassHandle( void ) {
 	return vkgi.giActive ? vkgi.worldPass : -1;
 }

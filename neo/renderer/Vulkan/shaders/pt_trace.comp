@@ -1,0 +1,226 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 10: the path tracer's shading pass, one path per pixel.
+//   direct light: the pixel's ReSTIR reservoir (one light, its contribution weight) with one shadow ray
+//   indirect: one ray from the G-buffer surface, diffuse (cosine) or specular (GGX visible normals, Heitz
+//     2018) chosen by the lobes' reflectance; at each hit its emissive plus one light of the hit's grid
+//     cell (next event estimation with a shadow ray); with 2 bounces one more diffuse ray. The last vertex
+//     ends the path from the world radiance cache when its cell has radiance (the cache holds multiple
+//     bounces, the idea of NVIDIA's SHaRC) or else the irradiance volumes for the light beyond it.
+// Output for the denoiser: diffuse illumination divided by the diffuse albedo, specular radiance and the
+// specular ray's hit distance.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( std430, set = 0, binding = 24 ) readonly buffer Reservoirs { Reservoir reservoirs[]; };
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outDiffuse;	// rgb: illumination / diffuse albedo
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D outSpecular;	// rgb: radiance, a: hit distance
+
+const float PT_HIT_BIAS = 0.5;		// world units off a hit surface for the next rays
+const float PT_MAX_RADIANCE = 16.0;	// indirect radiance clamp (fireflies)
+
+// shading frame around n
+void Basis( vec3 n, out vec3 t, out vec3 b ) {
+	t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	b = cross( n, t );
+}
+
+// GGX visible normal (Heitz 2018) for the view direction ve in tangent space (z up), roughness alpha
+vec3 SampleGGXVNDF( vec3 ve, float alpha, vec2 u ) {
+	vec3 vh = normalize( vec3( alpha * ve.x, alpha * ve.y, ve.z ) );
+	float lensq = vh.x * vh.x + vh.y * vh.y;
+	vec3 t1 = lensq > 0.0 ? vec3( -vh.y, vh.x, 0.0 ) * inversesqrt( lensq ) : vec3( 1.0, 0.0, 0.0 );
+	vec3 t2 = cross( vh, t1 );
+	float r = sqrt( u.x );
+	float phi = 6.28318531 * u.y;
+	float p1 = r * cos( phi );
+	float p2 = r * sin( phi );
+	float s = 0.5 * ( 1.0 + vh.z );
+	p2 = ( 1.0 - s ) * sqrt( max( 1.0 - p1 * p1, 0.0 ) ) + s * p2;
+	vec3 nh = p1 * t1 + p2 * t2 + sqrt( max( 0.0, 1.0 - p1 * p1 - p2 * p2 ) ) * vh;
+	return normalize( vec3( alpha * nh.x, alpha * nh.y, max( 0.0, nh.z ) ) );
+}
+
+float SmithG1( float nx, float a2 ) {
+	return 2.0 * nx / ( nx + sqrt( a2 + ( 1.0 - a2 ) * nx * nx ) );
+}
+
+// one light of the cell at a hit, diffuse, with its shadow ray (next event estimation)
+vec3 HitDirect( SceneHit h, inout uint state ) {
+	uint base, count;
+	if ( !CellLights( h.position, base, count ) ) {
+		return vec3( 0.0 );
+	}
+	uint pick = min( uint( Rand( state ) * float( count ) ), count - 1u );
+	Light l = lights[lightGrid[base + 1u + pick]];
+	vec3 light = LightColorAt( l, h.position );
+	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+		return vec3( 0.0 );
+	}
+	if ( ( l.flags & LIGHT_AMBIENT ) == 0u ) {
+		float nl = dot( h.normal, normalize( l.origin.xyz - h.position ) );
+		if ( nl <= 0.0 ) {
+			return vec3( 0.0 );
+		}
+		light *= nl;
+		if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+			light *= TraceShadow( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz );
+		}
+	}
+	return light * float( count );
+}
+
+// radiance leaving a hit towards the ray; bouncesLeft more diffuse bounces follow it
+vec3 HitRadiance( SceneHit h, vec3 dir, int bouncesLeft, inout uint state ) {
+	if ( h.backFace ) {
+		return vec3( 0.0 );		// inside a closed mesh: no light
+	}
+	if ( bouncesLeft == 0 && ( pt.params.z & PT_CACHE ) != 0u ) {
+		bool shaded;
+		vec3 cached = CacheRadiance( CacheFindOrInsert( h.position, h.normal, h.albedo, h.emissive ), shaded );
+		if ( shaded ) {
+			return cached;
+		}
+	}
+	vec3 radiance = h.emissive + h.albedo * HitDirect( h, state );
+	if ( bouncesLeft > 0 ) {
+		vec3 next = CosineDirection( h.normal, vec2( Rand( state ), Rand( state ) ) );
+		SceneHit h2;
+		if ( TraceScene( h.position + h.normal * PT_HIT_BIAS, next, pt.params2.x, h2 ) && !h2.backFace ) {
+			// the last vertex: cache, or its direct light and the volumes
+			bool shaded = false;
+			vec3 cached = vec3( 0.0 );
+			if ( ( pt.params.z & PT_CACHE ) != 0u ) {
+				cached = CacheRadiance( CacheFindOrInsert( h2.position, h2.normal, h2.albedo, h2.emissive ), shaded );
+			}
+			vec3 l2 = cached;
+			if ( !shaded ) {
+				l2 = h2.emissive + h2.albedo * HitDirect( h2, state );
+				if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
+					l2 += h2.albedo * SampleIrradianceVolumes( h2.position, h2.normal, -next );
+				}
+			}
+			radiance += h.albedo * l2;
+		}
+	} else if ( ( pt.params.z & PT_VOLUMES ) != 0u ) {
+		radiance += h.albedo * SampleIrradianceVolumes( h.position, h.normal, -dir );
+	}
+	return radiance;
+}
+
+vec3 ClampRadiance( vec3 c ) {
+	float l = Luma( c );
+	return l > PT_MAX_RADIANCE ? c * ( PT_MAX_RADIANCE / l ) : c;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	if ( !HasSurface( pixel ) ) {
+		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
+		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		return;
+	}
+	PTSurface s = LoadSurface( pixel );
+	if ( s.unlit ) {
+		imageStore( outDiffuse, pixel, vec4( 0.0 ) );
+		imageStore( outSpecular, pixel, vec4( 0.0 ) );
+		return;
+	}
+	uint state = RngSeed( pixel, pt.params.x, 2u );
+	vec3 albedoD = max( DiffuseAlbedo( s ), vec3( 0.01 ) );
+	float bias = lc.shadow.x + lc.shadow.y * s.w;
+	vec3 origin = s.p + s.n * bias + s.v * bias;
+
+	// direct light from the reservoir
+	vec3 diffuse = vec3( 0.0 );
+	vec3 specular = vec3( 0.0 );
+	Reservoir r = reservoirs[uint( pixel.y ) * uint( size.x ) + uint( pixel.x )];
+	if ( r.light != PT_NO_LIGHT ) {
+		Light l = lights[r.light];
+		vec3 total, diff;
+		if ( EvalLight( l, s, total, diff ) ) {
+			float visibility = 1.0;
+			if ( ( l.flags & ( LIGHT_AMBIENT | LIGHT_NO_SHADOWS ) ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+				vec3 target = l.origin.xyz;
+				if ( lc.shadow.z > 0.0 ) {
+					// soft shadows: a point of a light sized disc facing the surface
+					vec3 ld = normalize( target - s.p );
+					vec3 t, b;
+					Basis( ld, t, b );
+					float a = Rand( state ) * 6.28318531;
+					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * lc.shadow.z );
+				}
+				visibility = TraceShadow( origin, target );
+			}
+			diffuse += diff * ( r.W * visibility ) / albedoD;
+			specular += ( total - diff ) * ( r.W * visibility );
+		}
+	}
+
+	// one indirect path
+	vec3 f0 = SpecularF0( s );
+	float pd = Luma( DiffuseAlbedo( s ) );
+	float ps = Luma( f0 );
+	float specProb = ( pd + ps ) > 0.0 ? clamp( ps / ( pd + ps ), 0.1, 0.9 ) : 0.5;
+	bool specLobe = Rand( state ) < specProb;
+	vec3 dir;
+	vec3 weight;
+	if ( specLobe ) {
+		vec3 t, b;
+		Basis( s.n, t, b );
+		vec3 ve = vec3( dot( s.v, t ), dot( s.v, b ), dot( s.v, s.n ) );
+		float alpha = max( s.roughness * s.roughness, 0.002 );
+		vec3 hn = SampleGGXVNDF( ve, alpha, vec2( Rand( state ), Rand( state ) ) );
+		vec3 h = t * hn.x + b * hn.y + s.n * hn.z;
+		dir = reflect( -s.v, h );
+		float nl = dot( s.n, dir );
+		float vh = clamp( dot( s.v, h ), 0.0, 1.0 );
+		float a2 = alpha * alpha;
+		// Doom 3 materials have no Fresnel term: their specular color is the reflectance at every angle
+		vec3 fresnel = s.pbr ? PBR_F_Schlick( f0, vh ) : f0;
+		weight = nl > 0.0 ? fresnel * ( SmithG1( nl, a2 ) / specProb ) : vec3( 0.0 );
+	} else {
+		dir = CosineDirection( s.n, vec2( Rand( state ), Rand( state ) ) );
+		weight = vec3( 1.0 / ( 1.0 - specProb ) );	// demodulated: the albedo comes back at compose
+	}
+	float hitDistance = pt.params2.x;
+	if ( max( weight.r, max( weight.g, weight.b ) ) > 0.0 ) {
+		SceneHit hit;
+		if ( TraceScene( origin, dir, pt.params2.x, hit ) ) {
+			hitDistance = hit.t;
+			vec3 radiance = ClampRadiance( HitRadiance( hit, dir, int( pt.params.y ) - 1, state ) );
+			if ( specLobe ) {
+				specular += radiance * weight;
+			} else {
+				diffuse += radiance * weight;
+			}
+		}
+	}
+	imageStore( outDiffuse, pixel, vec4( diffuse, 0.0 ) );
+	imageStore( outSpecular, pixel, vec4( specular, specLobe ? hitDistance : 0.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 10
