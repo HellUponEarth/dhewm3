@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -1192,6 +1192,13 @@ def main():
         f.write("seta g_shotgunDamageScale 2.5\n")
         f.write("seta g_shotgunSpreadScale 0.65\n")
         f.write("seta g_gore 1\n")
+        # written out so the new amounts replace values an older version left archived in dhewm.cfg
+        f.write("seta g_goreSprayCount 30\n")
+        f.write("seta g_goreCeilingDrips 1\n")
+        f.write("seta g_goreCeilingSplash 0.6\n")
+        f.write("seta g_goreWoundDripRate 3\n")
+        f.write("seta g_goreMaxDrops 1536\n")
+        f.write("seta g_goreMaxDecalsPerFrame 64\n")
         f.write("// survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light\n")
         f.write("seta g_clipSizeScale 0.6667\n")
         f.write("seta g_flashlightConeScale 0.7\n")

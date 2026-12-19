@@ -14,15 +14,17 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | cvar | default | meaning |
 |---|---|---|
 | `g_gore` | 0 | 0 = original, 1 = brutal, 2 = extreme (twice the blood) |
-| `g_goreSprayCount` | 10 | blood drops thrown per hit (times `g_gore`) |
+| `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
 | `g_goreSpraySpeed` | 360 | launch speed of the drops |
 | `g_goreSplatSize` | 20 | average splat size |
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
 | `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
-| `g_goreCeilingDrips` | 0.4 | chance that blood on a ceiling drips from it |
+| `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
+| `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
+| `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
 | `g_goreGibScale` | 4 | how much more blood a gibbing throws |
-| `g_goreMaxDrops` | 512 | drops in flight at most |
-| `g_goreMaxDecalsPerFrame` | 32 | decal projections per frame at most (CPU cost) |
+| `g_goreMaxDrops` | 1536 | drops in flight at most |
+| `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
 | `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
 
 What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
@@ -34,7 +36,13 @@ generator, is not saved in savegames and is cleared on map change. `g_bloodEffec
 off as well.
 
 Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal projections per
-frame while blood is flying; nothing with `g_gore 0`.
+frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
+version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
+costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+
+Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
+launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and
+`g_goreCeilingSplash` paints the ceiling straight above some hits (every gibbing), which then drips.
 
 ## Shotgun (`g_shotgunDamageScale`, `g_shotgunSpreadScale`)
 
