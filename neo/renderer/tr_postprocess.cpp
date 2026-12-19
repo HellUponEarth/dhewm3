@@ -99,6 +99,18 @@ GL constants and entry points that may be missing from older system headers
 #define PP_GL_SAMPLE_ALPHA_TO_COVERAGE		0x809E
 #define PP_GL_TEXTURE_MAX_LEVEL				0x813D
 
+// Code Modification - Dynamic Resolution: ARB_timer_query (core in OpenGL 3.3)
+#define PP_GL_TIMESTAMP						0x8E28
+#define PP_GL_QUERY_RESULT					0x8866
+#define PP_GL_QUERY_RESULT_AVAILABLE		0x8867
+typedef unsigned long long ppGLuint64;	// GLuint64 is missing from older headers
+typedef void	( APIENTRYP ppGenQueries_t )( GLsizei n, GLuint *ids );
+typedef void	( APIENTRYP ppDeleteQueries_t )( GLsizei n, const GLuint *ids );
+typedef void	( APIENTRYP ppQueryCounter_t )( GLuint id, GLenum target );
+typedef void	( APIENTRYP ppGetQueryObjectiv_t )( GLuint id, GLenum pname, GLint *params );
+typedef void	( APIENTRYP ppGetQueryObjectui64v_t )( GLuint id, GLenum pname, ppGLuint64 *params );
+// End of Code Modification - Dynamic Resolution
+
 typedef void	( APIENTRYP ppGenFramebuffers_t )( GLsizei n, GLuint *ids );
 typedef void	( APIENTRYP ppDeleteFramebuffers_t )( GLsizei n, const GLuint *ids );
 typedef void	( APIENTRYP ppBindFramebuffer_t )( GLenum target, GLuint id );
@@ -224,6 +236,11 @@ idCVar r_motionBlur( "r_motionBlur", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BO
 idCVar r_motionBlurScale( "r_motionBlurScale", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Shutter fraction: scale of the per frame camera motion used for the blur" );
 idCVar r_motionBlurMaxLength( "r_motionBlurMaxLength", "0.04", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Maximum blur length as a fraction of the screen" );
 idCVar r_motionBlurSamples( "r_motionBlurSamples", "12", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Samples along the motion vector", 2, 32 );
+// Code Modification - Motion Blur Quality: Doom 3 BFG style sample count. BFG's r_motionBlur 1..5 is
+// the log2 of the number of samples (5 = 32 samples); here it is a separate cvar so r_motionBlur stays
+// an on/off switch and 0 keeps the original r_motionBlurSamples path unchanged.
+idCVar r_motionBlurQuality( "r_motionBlurQuality", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Motion blur samples as in Doom 3 BFG: 0 = use r_motionBlurSamples (original), 1..5 = 2^n samples (1 = 2, 2 = 4, 3 = 8, 4 = 16, 5 = 32) with dithered sample positions. GPU cost grows linearly with the sample count", 0, 5 );
+// End of Code Modification - Motion Blur Quality
 
 idCVar r_postSharpen( "r_postSharpen", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: sharpen strength" );
 idCVar r_postVignette( "r_postVignette", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Pixel shader effect: vignette strength" );
@@ -256,6 +273,20 @@ idCVar r_taaJitter( "r_taaJitter", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FL
 idCVar r_sceneLuminance( "r_sceneLuminance", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Meter the scene luminance for eye adaptation with center weighting and outlier clamping (light sources and black areas don't swing the exposure). Needs r_hdr 1 and r_hdrAutoExposure 1" );
 idCVar r_sceneLuminanceDebug( "r_sceneLuminanceDebug", "0", CVAR_RENDERER | CVAR_BOOL, "Print the metered scene luminance and the resulting exposure about once per second" );
 // End of Code Modification - idTech6 Effects
+
+// Code Modification - Dynamic Resolution: based on idResolutionScale from Doom 3 BFG (GPLv3,
+// id Software). The GPU time of each frame is measured with timer queries; when it is over the
+// budget the fullscreen 3D view is rendered at a lower resolution and scaled back up before the
+// post-processing chain, GUIs and the HUD stay at full resolution.
+idCVar r_dynamicResolution( "r_dynamicResolution", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Lower the 3D rendering resolution when the GPU can't hold r_dynamicResolutionTargetFPS: 0 = off (original), 1 = both axes, 2 = horizontal only, 3 = horizontal first, then vertical (as Doom 3 BFG). Needs r_postProcess 1 and OpenGL timer queries", 0, 3 );
+idCVar r_dynamicResolutionTargetFPS( "r_dynamicResolutionTargetFPS", "60", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Frame rate the dynamic resolution tries to keep. The resolution drops when the GPU needs more than 90% of the frame time and rises again below 78% (BFG: 15 / 13 ms at 60 fps)", 20, 360 );
+idCVar r_dynamicResolutionMin( "r_dynamicResolutionMin", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Lowest resolution scale (fraction of the window size per axis)", 0.25f, 1.0f );
+idCVar r_dynamicResolutionDropFraction( "r_dynamicResolutionDropFraction", "0.11", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Lower the resolution scale by this much when a frame is over budget", 0.01f, 0.5f );
+idCVar r_dynamicResolutionRaiseFraction( "r_dynamicResolutionRaiseFraction", "0.06", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Raise the resolution scale by this much after r_dynamicResolutionRaiseFrames fast frames (keep it below the drop fraction to avoid ping-ponging)", 0.01f, 0.5f );
+idCVar r_dynamicResolutionRaiseFrames( "r_dynamicResolutionRaiseFrames", "5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "Fast frames in a row needed before the resolution is raised", 1, 120 );
+idCVar r_dynamicResolutionForce( "r_dynamicResolutionForce", "0", CVAR_RENDERER | CVAR_FLOAT, "Testing: force this resolution scale (0.25 .. 1) instead of measuring, 0 = measure", 0.0f, 1.0f );
+idCVar r_dynamicResolutionDebug( "r_dynamicResolutionDebug", "0", CVAR_RENDERER | CVAR_INTEGER, "1 = print whenever the resolution scale changes, 2 = print the GPU time of every frame", 0, 2 );
+// End of Code Modification - Dynamic Resolution
 
 idCVar r_alphaToCoverage( "r_alphaToCoverage", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Use alpha-to-coverage for alpha tested (perforated) surfaces when multisampling is active, which antialiases grates, fences and foliage" );
 
@@ -563,6 +594,11 @@ static const char *ppFragMotionBlur =
 	"uniform float u_scale;\n"
 	"uniform float u_maxLen;\n"
 	"uniform int u_samples;\n"
+	// Code Modification - Motion Blur Quality: 1 = shift the samples by a per pixel fraction of one
+	// sample step, so the 2^n steps of r_motionBlurQuality turn into fine noise instead of bands.
+	// 0 (r_motionBlurQuality 0) gives exactly the original sample positions.
+	"uniform float u_dither;\n"
+	// End of Code Modification - Motion Blur Quality
 	"void main() {\n"
 	"	vec3 c = texture2D( u_src, v_uv ).rgb;\n"
 	"	float d = texture2D( u_depth, v_uv ).r;\n"
@@ -575,9 +611,12 @@ static const char *ppFragMotionBlur =
 	"	if ( length( vel / u_texel ) < 0.5 ) { gl_FragColor = vec4( c, 1.0 ); return; }\n"
 	"	vec3 sum = c;\n"
 	"	float w = 1.0;\n"
+	// Code Modification - Motion Blur Quality: interleaved gradient noise (Jimenez 2014), in -0.5..0.5 steps
+	"	float jitter = ( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 ) * u_dither;\n"
+	// End of Code Modification - Motion Blur Quality
 	"	for ( int i = 0; i < 32; i++ ) {\n"
 	"		if ( i >= u_samples ) { break; }\n"
-	"		vec2 uv = v_uv + vel * ( float( i ) / float( u_samples - 1 ) - 0.5 );\n"
+	"		vec2 uv = v_uv + vel * ( ( float( i ) + jitter ) / float( u_samples - 1 ) - 0.5 );\n"
 	"		if ( PP_IsViewModel( texture2D( u_depth, uv ).r ) ) { continue; }\n" // don't smear the weapon
 	"		sum += texture2D( u_src, uv ).rgb;\n"
 	"		w += 1.0;\n"
@@ -1033,6 +1072,15 @@ static struct ppState_t {
 	bool		lastUnclamped;		// state the ARB programs were built for
 
 	int			specMaskFrame;		// Code Modification - SSR Specular Reflectivity: backEnd.frameCount of the last mask pass
+
+	// Code Modification - Dynamic Resolution: full size copies of the inputs of the post chain. The
+	// scaled view is drawn into the lower left corner of the scene target, then stretched into these.
+	GLuint		upFBO;
+	GLuint		upColor;
+	GLuint		upDepth;
+	ppTarget_t	upSpecMask;
+	ppTarget_t	upDistortion;
+	// End of Code Modification - Dynamic Resolution
 } pp;
 
 /*
@@ -1228,6 +1276,21 @@ static void PP_FreeTargets( void ) {
 	pp.distortionFrame = -1;
 	// End of Code Modification - idTech6 Effects
 
+	// Code Modification - Dynamic Resolution
+	if ( pp.upFBO ) {
+		ppgl.DeleteFramebuffers( 1, &pp.upFBO );
+	}
+	if ( pp.upColor ) {
+		qglDeleteTextures( 1, &pp.upColor );
+	}
+	if ( pp.upDepth ) {
+		qglDeleteTextures( 1, &pp.upDepth );
+	}
+	pp.upFBO = pp.upColor = pp.upDepth = 0;
+	PP_DestroyTarget( pp.upSpecMask );
+	PP_DestroyTarget( pp.upDistortion );
+	// End of Code Modification - Dynamic Resolution
+
 	pp.allocated = false;
 	pp.adaptValid = false;
 	pp.havePrevView = false;
@@ -1250,7 +1313,8 @@ enum {
 	PP_EXTRA_SSAO		= 1,
 	PP_EXTRA_TAA		= 2,
 	PP_EXTRA_BLUR		= 4,
-	PP_EXTRA_DISTORTION	= 8
+	PP_EXTRA_DISTORTION	= 8,
+	PP_EXTRA_DYNRES		= 16	// Code Modification - Dynamic Resolution
 };
 
 static int PP_WantedExtras( void ) {
@@ -1267,6 +1331,11 @@ static int PP_WantedExtras( void ) {
 	if ( r_distortion.GetBool() && pp.hdrSupported ) {
 		extras |= PP_EXTRA_DISTORTION;
 	}
+	// Code Modification - Dynamic Resolution
+	if ( r_dynamicResolution.GetInteger() > 0 ) {
+		extras |= PP_EXTRA_DYNRES;
+	}
+	// End of Code Modification - Dynamic Resolution
 	return extras;
 }
 // End of Code Modification - idTech6 Effects
@@ -1373,6 +1442,30 @@ static bool PP_EnsureTargets( void ) {
 	pp.taaValid = false;
 	pp.distortionFrame = -1;
 	// End of Code Modification - idTech6 Effects
+
+	// Code Modification - Dynamic Resolution: same formats as the scene textures, so the color and
+	// depth/stencil blits are legal; the distortion copy stays float because its offsets are signed
+	if ( extras & PP_EXTRA_DYNRES ) {
+		if ( hdr ) {
+			pp.upColor = PP_CreateTexture( w, h, PP_GL_RGBA16F, GL_RGBA, GL_FLOAT, true, false );
+		} else {
+			pp.upColor = PP_CreateTexture( w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, true, false );
+		}
+		pp.upDepth = PP_CreateTexture( w, h, PP_GL_DEPTH24_STENCIL8, PP_GL_DEPTH_STENCIL, PP_GL_UNSIGNED_INT_24_8, false, false );
+		qglTexParameteri( GL_TEXTURE_2D, PP_GL_TEXTURE_COMPARE_MODE, GL_NONE );
+		qglTexParameteri( GL_TEXTURE_2D, PP_GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE );
+		ppgl.GenFramebuffers( 1, &pp.upFBO );
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.upFBO );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pp.upColor, 0 );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pp.upDepth, 0 );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.upDepth, 0 );
+		ok &= PP_CheckFBO( "dynamic resolution" );
+		ok &= PP_CreateTarget( pp.upSpecMask, w, h, false, false, "dynamic resolution specular mask" );
+		if ( extras & PP_EXTRA_DISTORTION ) {
+			ok &= PP_CreateTarget( pp.upDistortion, w, h, true, false, "dynamic resolution distortion" );
+		}
+	}
+	// End of Code Modification - Dynamic Resolution
 	if ( hdr ) {
 		ok &= PP_CreateTarget( pp.lum, PP_LUM_SIZE, PP_LUM_SIZE, true, true, "luminance" );
 		ok &= PP_CreateTarget( pp.adapt[0], 1, 1, true, false, "adaptation" );
@@ -1804,9 +1897,13 @@ void R_PostProcess_JitterProjection( viewDef_t *viewDef ) {
 	}
 	const int w = viewDef->viewport.x2 - viewDef->viewport.x1 + 1;
 	const int h = viewDef->viewport.y2 - viewDef->viewport.y1 + 1;
-	if ( viewDef->viewport.x1 != 0 || viewDef->viewport.y1 != 0 || w != glConfig.vidWidth || h != glConfig.vidHeight ) {
+	// Code Modification - Dynamic Resolution: a scaled main view is still the fullscreen view; the
+	// jitter is one pixel of the resolution it is rendered at
+	const bool fullscreen = w == glConfig.vidWidth && h == glConfig.vidHeight;
+	if ( viewDef->viewport.x1 != 0 || viewDef->viewport.y1 != 0 || !( fullscreen || viewDef->dynamicResolution ) ) {
 		return;
 	}
+	// End of Code Modification - Dynamic Resolution
 	const int index = ( tr.frameCount & 7 ) + 1;
 	const float scale = idMath::ClampFloat( 0.0f, 2.0f, r_taaJitter.GetFloat() );
 	// one pixel is 2 / size in normalized device coordinates
@@ -2078,6 +2175,315 @@ static idImage *RB_PP_FindProbe( const viewDef_t *v ) {
 }
 // End of Code Modification - idTech6 Effects
 
+// Code Modification - Dynamic Resolution
+/*
+=================================================================================
+
+Dynamic resolution
+
+The controller is idResolutionScale from Doom 3 BFG (GPLv3, id Software): one linear "resolution"
+value between r_dynamicResolutionMin and 1 drops in big steps when a frame is over budget and rises
+in small steps after several fast frames, so it settles instead of ping-ponging. BFG fed it the
+GPU time of the frame from a timer query; here two GL_TIMESTAMP queries bracket the backend frame
+(RB_SetBuffer .. RB_SwapBuffers). The results are read a few frames later without waiting, so the
+measurement never stalls the pipeline.
+
+Applying the scale is different from BFG, which had no post-processing framebuffer: the front end
+shrinks the viewport of the fullscreen main view (R_PostProcess_ScaleViewport), so everything that
+works relative to the viewport (scissors, light rectangles, _currentRender / _currentDepth copies,
+clustered tiles, decals) stays consistent, exactly like the old r_screenFraction path. The view is
+drawn into the lower left corner of the post-processing target and RB_PostProcess_EndView()
+stretches it to the window size before the post chain, so the effects, the 2D GUIs and the HUD run
+at full resolution.
+
+=================================================================================
+*/
+
+static const int PP_DYNRES_FRAMES = 4;	// queries in flight; results are usually ready 1-2 frames later
+
+static struct ppDynRes_t {
+	ppGenQueries_t				GenQueries;
+	ppDeleteQueries_t			DeleteQueries;
+	ppQueryCounter_t			QueryCounter;
+	ppGetQueryObjectiv_t		GetQueryObjectiv;
+	ppGetQueryObjectui64v_t		GetQueryObjectui64v;
+	bool		timerSupported;
+	bool		queriesCreated;
+	GLuint		queries[PP_DYNRES_FRAMES][2];	// frame start, frame end timestamps
+	bool		pending[PP_DYNRES_FRAMES];
+	int			writeIndex;
+	bool		frameOpen;
+	double		lastFrameBegin;					// Sys_MillisecondsPrecise() of the last measured frame
+	float		resolution;						// BFG currentResolution: r_dynamicResolutionMin .. 1
+	int			framesBelowRaise;
+	bool		warned;
+} dynRes;
+
+static void PP_DynRes_Init( void ) {
+	memset( &dynRes, 0, sizeof( dynRes ) );
+	dynRes.resolution = 1.0f;
+	if ( !pp.supported ) {
+		return;
+	}
+	// glQueryCounter only exists with ARB_timer_query (core 3.3); EXT_timer_query has no timestamps
+	if ( glConfig.glVersion >= 3.3f || R_CheckExtension( "GL_ARB_timer_query" ) ) {
+		dynRes.GenQueries = (ppGenQueries_t)PP_GetProc( "glGenQueries", "glGenQueriesARB" );
+		dynRes.DeleteQueries = (ppDeleteQueries_t)PP_GetProc( "glDeleteQueries", "glDeleteQueriesARB" );
+		dynRes.QueryCounter = (ppQueryCounter_t)PP_GetProc( "glQueryCounter", NULL );
+		dynRes.GetQueryObjectiv = (ppGetQueryObjectiv_t)PP_GetProc( "glGetQueryObjectiv", "glGetQueryObjectivARB" );
+		dynRes.GetQueryObjectui64v = (ppGetQueryObjectui64v_t)PP_GetProc( "glGetQueryObjectui64v", "glGetQueryObjectui64vEXT" );
+	}
+	dynRes.timerSupported = dynRes.GenQueries && dynRes.DeleteQueries && dynRes.QueryCounter
+		&& dynRes.GetQueryObjectiv && dynRes.GetQueryObjectui64v;
+}
+
+static void PP_DynRes_Shutdown( void ) {
+	if ( dynRes.queriesCreated ) {
+		dynRes.DeleteQueries( PP_DYNRES_FRAMES * 2, &dynRes.queries[0][0] );
+	}
+	dynRes.queriesCreated = false;
+	dynRes.timerSupported = false;
+}
+
+static bool PP_DynRes_Active( void ) {
+	return r_dynamicResolution.GetInteger() > 0 && r_postProcess.GetBool()
+		&& pp.loaded && pp.supported && !pp.disabledByError;
+}
+
+// idResolutionScale::SetCurrentGPUFrameTime() with the thresholds derived from the target frame rate
+static void PP_DynRes_Update( float milliseconds ) {
+	const float budget = 1000.0f / (float)Max( r_dynamicResolutionTargetFPS.GetInteger(), 1 );
+	const float dropMilliseconds = budget * 0.9f;		// BFG: 15 ms at 60 fps
+	const float raiseMilliseconds = budget * 0.78f;		// BFG: 13 ms at 60 fps
+	const float minimum = idMath::ClampFloat( 0.25f, 1.0f, r_dynamicResolutionMin.GetFloat() );
+	const float old = dynRes.resolution;
+
+	if ( milliseconds > dropMilliseconds ) {
+		// over budget: drop right away (the thresholds are conservative, so this need not mean
+		// that a vertical blank was missed)
+		dynRes.resolution -= r_dynamicResolutionDropFraction.GetFloat();
+		dynRes.framesBelowRaise = 0;
+	} else if ( milliseconds < raiseMilliseconds ) {
+		// time to spare: raise slowly, and only if it stays that way for a few frames
+		if ( ++dynRes.framesBelowRaise >= r_dynamicResolutionRaiseFrames.GetInteger() ) {
+			dynRes.framesBelowRaise = 0;
+			dynRes.resolution += r_dynamicResolutionRaiseFraction.GetFloat();
+		}
+	} else {
+		dynRes.framesBelowRaise = 0;
+	}
+	dynRes.resolution = idMath::ClampFloat( minimum, 1.0f, dynRes.resolution );
+
+	const int debug = r_dynamicResolutionDebug.GetInteger();
+	if ( debug > 1 || ( debug == 1 && dynRes.resolution != old ) ) {
+		common->Printf( "GPU msec: %5.2f (budget %5.2f) resolution scale: %4.2f\n", milliseconds, budget, dynRes.resolution );
+	}
+}
+
+// idResolutionScale::GetCurrentResolutionScale()
+static void PP_DynRes_GetScale( float &x, float &y ) {
+	x = y = 1.0f;
+	const float force = r_dynamicResolutionForce.GetFloat();
+	const float minimum = idMath::ClampFloat( 0.25f, 1.0f, r_dynamicResolutionMin.GetFloat() );
+	const float r = force > 0.0f ? idMath::ClampFloat( 0.25f, 1.0f, force ) : dynRes.resolution;
+	switch ( r_dynamicResolution.GetInteger() ) {
+		case 1:
+			// both axes together: the 3D view keeps the window's aspect ratio
+			x = y = r;
+			break;
+		case 2:
+			x = r;
+			break;
+		case 3: {
+			// first scale horizontally from 1 to the minimum, then vertically
+			const float middle = ( minimum + 1.0f ) * 0.5f;
+			if ( r >= middle ) {
+				x = minimum + ( r - middle ) * 2.0f;
+			} else {
+				x = minimum;
+				y = minimum + ( r - minimum ) * 2.0f;
+			}
+			break;
+		}
+		default:
+			break;
+	}
+	x = idMath::ClampFloat( 0.25f, 1.0f, x );
+	y = idMath::ClampFloat( 0.25f, 1.0f, y );
+}
+
+/*
+==================
+RB_PostProcess_FrameBegin
+
+Back end, start of a frame (RB_SetBuffer): collects the GPU times of earlier frames and starts
+the measurement of this one.
+==================
+*/
+void RB_PostProcess_FrameBegin( void ) {
+	if ( !PP_DynRes_Active() ) {
+		// start from full resolution when it is switched on again
+		dynRes.resolution = 1.0f;
+		dynRes.framesBelowRaise = 0;
+		dynRes.frameOpen = false;
+		return;
+	}
+	if ( !dynRes.timerSupported ) {
+		if ( !dynRes.warned ) {
+			common->Warning( "r_dynamicResolution: this OpenGL driver has no timer queries (GL_ARB_timer_query), only r_dynamicResolutionForce works" );
+			dynRes.warned = true;
+		}
+		return;
+	}
+	if ( !dynRes.queriesCreated ) {
+		dynRes.GenQueries( PP_DYNRES_FRAMES * 2, &dynRes.queries[0][0] );
+		dynRes.queriesCreated = true;
+		memset( dynRes.pending, 0, sizeof( dynRes.pending ) );
+		dynRes.writeIndex = 0;
+	}
+
+	// A long gap (level load, menu, pause, alt-tab) makes the frames around it unrepresentative:
+	// throw their results away instead of letting them drop the resolution.
+	const double now = Sys_MillisecondsPrecise();
+	const bool gap = dynRes.lastFrameBegin > 0.0 && now - dynRes.lastFrameBegin > 250.0;
+	dynRes.lastFrameBegin = now;
+
+	// read finished measurements, oldest first, without waiting for the GPU
+	for ( int n = 1; n <= PP_DYNRES_FRAMES; n++ ) {
+		const int i = ( dynRes.writeIndex + n ) % PP_DYNRES_FRAMES;
+		if ( !dynRes.pending[i] ) {
+			continue;
+		}
+		GLint available = 0;
+		dynRes.GetQueryObjectiv( dynRes.queries[i][1], PP_GL_QUERY_RESULT_AVAILABLE, &available );
+		if ( !available ) {
+			if ( !gap ) {
+				break;	// the later ones can't be ready either
+			}
+			continue;
+		}
+		dynRes.pending[i] = false;
+		ppGLuint64 start = 0, end = 0;
+		dynRes.GetQueryObjectui64v( dynRes.queries[i][0], PP_GL_QUERY_RESULT, &start );
+		dynRes.GetQueryObjectui64v( dynRes.queries[i][1], PP_GL_QUERY_RESULT, &end );
+		if ( !gap && end > start ) {
+			PP_DynRes_Update( (float)( (double)( end - start ) * 1.0e-6 ) );
+		}
+	}
+
+	// skip measuring this frame if the slot is still in flight (very slow GPU)
+	if ( dynRes.pending[ dynRes.writeIndex ] ) {
+		dynRes.frameOpen = false;
+		return;
+	}
+	dynRes.QueryCounter( dynRes.queries[ dynRes.writeIndex ][0], PP_GL_TIMESTAMP );
+	dynRes.frameOpen = true;
+}
+
+/*
+==================
+RB_PostProcess_FrameEnd
+
+Back end, right before the buffers are swapped.
+==================
+*/
+void RB_PostProcess_FrameEnd( void ) {
+	if ( !dynRes.frameOpen ) {
+		return;
+	}
+	dynRes.frameOpen = false;
+	if ( !PP_DynRes_Active() ) {
+		return;
+	}
+	dynRes.QueryCounter( dynRes.queries[ dynRes.writeIndex ][1], PP_GL_TIMESTAMP );
+	dynRes.pending[ dynRes.writeIndex ] = true;
+	dynRes.writeIndex = ( dynRes.writeIndex + 1 ) % PP_DYNRES_FRAMES;
+}
+
+/*
+==================
+R_PostProcess_ScaleViewport
+
+Front end, idRenderWorldLocal::RenderScene(): shrinks the viewport of the fullscreen main view.
+Only views that RB_PP_ViewIsEligible() would send through the post-processing target are scaled,
+anything else (cropped views, GUI model views, screenshots, the editors) keeps its size.
+==================
+*/
+void R_PostProcess_ScaleViewport( viewDef_t *parms ) {
+	parms->dynamicResolution = false;
+	if ( !PP_DynRes_Active() ) {
+		return;
+	}
+	if ( tr.takingScreenshot || parms->isEditor || tr.viewportOffset[0] != 0 || tr.viewportOffset[1] != 0 ) {
+		return;
+	}
+	const int w = glConfig.vidWidth;
+	const int h = glConfig.vidHeight;
+	if ( w <= 0 || h <= 0 || parms->viewport.x1 != 0 || parms->viewport.y1 != 0
+		|| parms->viewport.x2 != w - 1 || parms->viewport.y2 != h - 1 ) {
+		return;
+	}
+	if ( !dynRes.timerSupported && r_dynamicResolutionForce.GetFloat() <= 0.0f ) {
+		return;
+	}
+
+	float x, y;
+	PP_DynRes_GetScale( x, y );
+	const int sw = idMath::ClampInt( 1, w, idMath::Ftoi( w * x + 0.5f ) );
+	const int sh = idMath::ClampInt( 1, h, idMath::Ftoi( h * y + 0.5f ) );
+	if ( sw == w && sh == h ) {
+		return;
+	}
+	parms->viewport.x2 = sw - 1;
+	parms->viewport.y2 = sh - 1;
+	parms->dynamicResolution = true;
+}
+
+/*
+==================
+RB_PP_UpscaleView
+
+RB_PostProcess_EndView(): stretches the lower left corner the scaled view was drawn into (and the
+specular mask and distortion map drawn with it) to the full size inputs of the post chain.
+Returns false when the view isn't scaled and the original targets are used.
+==================
+*/
+static bool RB_PP_UpscaleView( const viewDef_t *v, GLuint &sceneColor, GLuint &sceneDepth, GLuint &specMaskTex, GLuint &distortionTex ) {
+	if ( !v->dynamicResolution || !pp.upFBO ) {
+		return false;
+	}
+	const int sw = v->viewport.x2 + 1;
+	const int sh = v->viewport.y2 + 1;
+	if ( sw >= pp.width && sh >= pp.height ) {
+		return false;
+	}
+
+	ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.resolveFBO );
+	ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.upFBO );
+	ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_LINEAR );
+	// depth and stencil can only be copied with nearest filtering
+	ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST );
+	sceneColor = pp.upColor;
+	sceneDepth = pp.upDepth;
+
+	if ( pp.specMaskFrame == backEnd.frameCount && pp.specMask.fbo && pp.upSpecMask.fbo ) {
+		ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.specMask.fbo );
+		ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.upSpecMask.fbo );
+		ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_LINEAR );
+		specMaskTex = pp.upSpecMask.tex;
+	}
+	// the offsets are in texture coordinates, so they stay valid when stretched
+	if ( pp.distortionFrame == backEnd.frameCount && pp.distortion.fbo && pp.upDistortion.fbo ) {
+		ppgl.BindFramebuffer( PP_GL_READ_FRAMEBUFFER, pp.distortion.fbo );
+		ppgl.BindFramebuffer( PP_GL_DRAW_FRAMEBUFFER, pp.upDistortion.fbo );
+		ppgl.BlitFramebuffer( 0, 0, sw, sh, 0, 0, pp.width, pp.height, GL_COLOR_BUFFER_BIT, GL_LINEAR );
+		distortionTex = pp.upDistortion.tex;
+	}
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
+	return true;
+}
+// End of Code Modification - Dynamic Resolution
+
 /*
 =================================================================================
 
@@ -2123,8 +2529,14 @@ void R_PostProcess_Init( void ) {
 	pp.probeChecked.Clear();
 	pp.lumDebugTime = 0.0;
 	// End of Code Modification - idTech6 Effects
+	// Code Modification - Dynamic Resolution
+	pp.upFBO = pp.upColor = pp.upDepth = 0;
+	memset( &pp.upSpecMask, 0, sizeof( pp.upSpecMask ) );
+	memset( &pp.upDistortion, 0, sizeof( pp.upDistortion ) );
+	// End of Code Modification - Dynamic Resolution
 
 	PP_LoadEntryPoints();
+	PP_DynRes_Init();	// Code Modification - Dynamic Resolution
 
 	GLint value = 0;
 	qglGetIntegerv( PP_GL_SAMPLES, &value );
@@ -2152,6 +2564,7 @@ void R_PostProcess_Shutdown( void ) {
 		PP_FreeTargets();
 		PP_FreePrograms();
 	}
+	PP_DynRes_Shutdown();	// Code Modification - Dynamic Resolution
 	pp.loaded = false;
 	pp.supported = false;
 }
@@ -2277,6 +2690,13 @@ static bool RB_PP_ViewIsEligible( const viewDef_t *v ) {
 		return v->viewport.x1 >= 0 && v->viewport.y1 >= 0
 			&& v->viewport.x2 < glConfig.vidWidth && v->viewport.y2 < glConfig.vidHeight;
 	}
+	// Code Modification - Dynamic Resolution: the front end shrank this fullscreen view, it is drawn
+	// into the lower left corner and RB_PostProcess_EndView() scales it back up
+	if ( v->dynamicResolution ) {
+		return v->viewport.x1 == 0 && v->viewport.y1 == 0
+			&& v->viewport.x2 < glConfig.vidWidth && v->viewport.y2 < glConfig.vidHeight;
+	}
+	// End of Code Modification - Dynamic Resolution
 	return v->viewport.x1 == 0 && v->viewport.y1 == 0
 		&& v->viewport.x2 == glConfig.vidWidth - 1 && v->viewport.y2 == glConfig.vidHeight - 1;
 }
@@ -2552,6 +2972,15 @@ void RB_PostProcess_EndView( void ) {
 
 	RB_PP_Resolve( true );
 
+	// Code Modification - Dynamic Resolution: the inputs of the chain. For a scaled view these are
+	// full size copies stretched from the corner it was drawn into.
+	GLuint sceneColor = pp.sceneColor;
+	GLuint sceneDepth = pp.sceneDepth;
+	GLuint specMaskTex = pp.specMask.tex;
+	GLuint distortionTex = pp.distortion.tex;
+	RB_PP_UpscaleView( v, sceneColor, sceneDepth, specMaskTex, distortionTex );
+	// End of Code Modification - Dynamic Resolution
+
 	// fixed and ARB state that would interfere with fullscreen passes
 	qglDisable( GL_VERTEX_PROGRAM_ARB );
 	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
@@ -2564,7 +2993,7 @@ void RB_PostProcess_EndView( void ) {
 	qglDisable( GL_POLYGON_OFFSET_FILL );
 	qglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
 
-	GLuint current = pp.sceneColor;
+	GLuint current = sceneColor;	// Code Modification - Dynamic Resolution
 	int pingIndex = 0;
 
 	// Code Modification - idTech6 Effects: the camera history is shared by TAA and motion blur, so
@@ -2599,7 +3028,7 @@ void RB_PostProcess_EndView( void ) {
 		ppTarget_t &aoTmp = pp.ssao[1];
 		PP_BindTarget( &ao );
 		prog = PP_UseProgram( PPP_SSAO, ao.width, ao.height );
-		PP_Sampler( prog, "u_depth", 0, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 0, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform1f( prog, "u_radius", Max( r_ssaoRadius.GetFloat(), 1.0f ) );
 		PP_Uniform1f( prog, "u_intensity", Max( r_ssaoIntensity.GetFloat(), 0.0f ) );
 		PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 4, 32, r_ssaoSamples.GetInteger() ) );
@@ -2608,14 +3037,14 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &aoTmp );
 		prog = PP_UseProgram( PPP_SSAOBLUR, aoTmp.width, aoTmp.height );
 		PP_Sampler( prog, "u_src", 0, ao.tex );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform2f( prog, "u_dir", 1.0f / ao.width, 0.0f );
 		PP_DrawQuad();
 
 		PP_BindTarget( &ao );
 		prog = PP_UseProgram( PPP_SSAOBLUR, ao.width, ao.height );
 		PP_Sampler( prog, "u_src", 0, aoTmp.tex );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform2f( prog, "u_dir", 0.0f, 1.0f / ao.height );
 		PP_DrawQuad();
 
@@ -2684,14 +3113,14 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &dst );
 		prog = PP_UseProgram( PPP_SSR, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		// Code Modification - SSR Specular Reflectivity: per pixel reflectivity from the specular maps.
 		if ( pp.specMaskFrame != backEnd.frameCount ) {
 			// the mask pass didn't run for this view (e.g. r_ssr was just enabled): no reflections
 			RB_PP_ClearSpecularMask();
 			ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, dst.fbo );
 		}
-		PP_Sampler( prog, "u_specMask", 2, pp.specMask.tex );
+		PP_Sampler( prog, "u_specMask", 2, specMaskTex );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform1f( prog, "u_specScale", Max( r_ssrSpecularScale.GetFloat(), 0.0f ) );
 		PP_Uniform1f( prog, "u_specThreshold", idMath::ClampFloat( 0.0f, 0.99f, r_ssrSpecularThreshold.GetFloat() ) );
 		// End of Code Modification - SSR Specular Reflectivity
@@ -2723,7 +3152,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &dst );
 		prog = PP_UseProgram( PPP_DISTORTIONAPPLY, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
-		PP_Sampler( prog, "u_distortion", 1, pp.distortion.tex );
+		PP_Sampler( prog, "u_distortion", 1, distortionTex );	// Code Modification - Dynamic Resolution: full size input
 		PP_DrawQuad();
 		current = dst.tex;
 		pingIndex ^= 1;
@@ -2740,7 +3169,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &dst );
 		prog = PP_UseProgram( PPP_TAA, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_Sampler( prog, "u_history", 2, pp.taa[src].tex );
 		if ( historyValid ) {
 			ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
@@ -2776,7 +3205,7 @@ void RB_PostProcess_EndView( void ) {
 			PP_BindTarget( &pp.godMask );
 			prog = PP_UseProgram( PPP_GODMASK, pp.godMask.width, pp.godMask.height );
 			PP_Sampler( prog, "u_src", 0, current );
-			PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+			PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 			PP_Uniform1f( prog, "u_threshold", r_godRaysThreshold.GetFloat() );
 			PP_Uniform1f( prog, "u_lightDist", lightDist );
 			PP_Uniform2f( prog, "u_lightUV", lightUV[0], lightUV[1] );
@@ -2849,7 +3278,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &dst );
 		prog = PP_UseProgram( PPP_DOF, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_Uniform1f( prog, "u_focusDist", r_dofFocusDistance.GetFloat() );
 		PP_Uniform1f( prog, "u_focusRange", Max( r_dofFocusRange.GetFloat(), 1.0f ) );
 		PP_Uniform1f( prog, "u_maxBlur", idMath::ClampFloat( 0.0f, 32.0f, r_dofMaxBlur.GetFloat() ) );
@@ -2873,11 +3302,17 @@ void RB_PostProcess_EndView( void ) {
 			PP_BindTarget( &dst );
 			prog = PP_UseProgram( PPP_MOTIONBLUR, w, h );
 			PP_Sampler( prog, "u_src", 0, current );
-			PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+			PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 			ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
 			PP_Uniform1f( prog, "u_scale", r_motionBlurScale.GetFloat() );
 			PP_Uniform1f( prog, "u_maxLen", Max( r_motionBlurMaxLength.GetFloat(), 0.0f ) );
-			PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 2, 32, r_motionBlurSamples.GetInteger() ) );
+			// Code Modification - Motion Blur Quality: r_motionBlurQuality 1..5 = 2^n samples (Doom 3 BFG),
+			// 0 = the original r_motionBlurSamples count without dithering
+			const int mbQuality = idMath::ClampInt( 0, 5, r_motionBlurQuality.GetInteger() );
+			const int mbSamples = mbQuality > 0 ? ( 1 << mbQuality ) : idMath::ClampInt( 2, 32, r_motionBlurSamples.GetInteger() );
+			PP_Uniform1i( prog, "u_samples", mbSamples );
+			PP_Uniform1f( prog, "u_dither", mbQuality > 0 ? 1.0f : 0.0f );
+			// End of Code Modification - Motion Blur Quality
 			PP_DrawQuad();
 			current = dst.tex;
 			pingIndex ^= 1;
@@ -2976,7 +3411,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( NULL );
 		prog = PP_UseProgram( PPP_CUSTOM, w, h );
 		PP_Sampler( prog, "u_src", 0, pp.ldr.tex );
-		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_depth", 1, sceneDepth );	// Code Modification - Dynamic Resolution: full size input
 		PP_DrawQuad();
 	}
 

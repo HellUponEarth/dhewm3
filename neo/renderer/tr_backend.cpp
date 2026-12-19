@@ -445,6 +445,10 @@ static void	RB_SetBuffer( const void *data ) {
 	RB_PostProcess_BindDefaultFramebuffer();
 	// End of Code Modification - Post Processing
 
+	// Code Modification - Dynamic Resolution: start the GPU time measurement of this frame
+	RB_PostProcess_FrameBegin();
+	// End of Code Modification - Dynamic Resolution
+
 	qglDrawBuffer( cmd->buffer );
 
 	// clear screen for debugging
@@ -536,6 +540,11 @@ const void	RB_SwapBuffers( const void *data ) {
 	// Code Modification - Post Processing: a subview may have left the post-processing target bound.
 	RB_PostProcess_BindDefaultFramebuffer();
 	// End of Code Modification - Post Processing
+
+	// Code Modification - Dynamic Resolution: end of the GPU work of this frame (before the swap,
+	// which may block on vsync)
+	RB_PostProcess_FrameEnd();
+	// End of Code Modification - Dynamic Resolution
 
 	// texture swapping test
 	if ( r_showImages.GetInteger() != 0 ) {

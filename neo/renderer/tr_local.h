@@ -448,6 +448,13 @@ typedef struct viewDef_s {
 	// crossing a closed door.  This is used to avoid drawing interactions
 	// when the light is behind a closed door.
 
+	// Code Modification - Dynamic Resolution: true when the front end shrank the viewport of this
+	// fullscreen main view (r_dynamicResolution). The view is drawn into the lower left corner of the
+	// post-processing target and RB_PostProcess_EndView() scales it back up to the window size.
+	// Subviews copy the parent viewDef, so only !isSubview views act on it.
+	bool				dynamicResolution;
+	// End of Code Modification - Dynamic Resolution
+
 } viewDef_t;
 
 
