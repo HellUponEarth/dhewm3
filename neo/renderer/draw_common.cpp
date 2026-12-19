@@ -32,6 +32,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 #include "renderer/tr_postprocess.h"
+// Code Modification - Virtual Texturing: feedback pass hook.
+#include "renderer/VirtualTexture.h"
 
 extern idCVar r_useCarmacksReverse;
 extern idCVar r_useStencilOpSeparate;
@@ -2001,6 +2003,11 @@ void	RB_STD_DrawView( void ) {
 	// Code Modification - SSR Specular Reflectivity: per pixel reflectivity for SSR from the specular maps.
 	RB_PostProcess_DrawSpecularMask( drawSurfs, numDrawSurfs );
 	// End of Code Modification - SSR Specular Reflectivity
+
+	// Code Modification - Virtual Texturing: stream in the pages the last frame asked for and render
+	// this view's page requests (main view only, does nothing with r_virtualTexture 0).
+	RB_VirtualTexture_Feedback( drawSurfs, numDrawSurfs );
+	// End of Code Modification - Virtual Texturing
 
 	// main light renderer
 	switch( tr.backEndRenderer ) {

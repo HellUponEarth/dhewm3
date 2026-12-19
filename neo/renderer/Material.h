@@ -420,6 +420,11 @@ public:
 						// renderbump wrapped over them.
 	bool				UseUnsmoothedTangents( void ) const { return unsmoothedTangents; }
 
+	// Code Modification - Virtual Texturing: name of the virtual texture ("virtualTexture <name>" keyword)
+	// the light interactions sample when r_virtualTexture is on, NULL if the material has none.
+	const char *		GetVirtualTexture( void ) const { return virtualTexture.Length() ? virtualTexture.c_str() : NULL; }
+	// End of Code Modification - Virtual Texturing
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -618,6 +623,7 @@ private:
 	void				MultiplyTextureMatrix( textureStage_t *ts, int registers[2][3] );	// FIXME: for some reason the const is bad for gcc and Mac
 	void				SortInteractionStages();
 	void				AddImplicitStages( const textureRepeat_t trpDefault = TR_REPEAT );
+	void				AddVirtualTextureStages( const textureRepeat_t trpDefault = TR_REPEAT );	// Code Modification - Virtual Texturing
 	void				CheckForConstantRegisters();
 
 private:
@@ -658,6 +664,7 @@ private:
 	bool				blendLight;
 	bool				ambientLight;
 	bool				unsmoothedTangents;
+	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 

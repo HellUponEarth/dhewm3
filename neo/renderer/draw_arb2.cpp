@@ -32,6 +32,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 #include "renderer/tr_postprocess.h"
+// Code Modification - Virtual Texturing: virtual textured surfaces are drawn by their own interaction shader.
+#include "renderer/VirtualTexture.h"
 
 // DG: if this is defined, the soft particle shaders will be compiled into the executable
 //  otherwise soft_particle.vfp will be opened as a file just like the other shaders
@@ -207,7 +209,19 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	}
 
 
+	// Code Modification - Virtual Texturing: remember the chain, its virtual textured surfaces are drawn after this loop.
+	const drawSurf_t *firstSurf = surf;
+	bool hasVirtualSurfaces = false;
+	// End of Code Modification - Virtual Texturing
+
 	for ( ; surf ; surf=surf->nextOnLight ) {
+		// Code Modification - Virtual Texturing: skip surfaces the virtual texture shader draws (only with r_virtualTexture 1).
+		if ( surf->material->GetVirtualTexture() && RB_VirtualTexture_IsVirtualSurface( surf ) ) {
+			hasVirtualSurfaces = true;
+			continue;
+		}
+		// End of Code Modification - Virtual Texturing
+
 		// perform setup here that will not change over multiple interaction passes
 
 		// set the vertex pointers
@@ -254,6 +268,12 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 
 	qglDisable(GL_VERTEX_PROGRAM_ARB);
 	qglDisable(GL_FRAGMENT_PROGRAM_ARB);
+
+	// Code Modification - Virtual Texturing: same blend state (set above), GLSL interaction shader.
+	if ( hasVirtualSurfaces ) {
+		RB_VirtualTexture_CreateDrawInteractions( firstSurf );
+	}
+	// End of Code Modification - Virtual Texturing
 }
 
 

@@ -232,6 +232,12 @@ This can be configured with the following CVars:
 - Console commands `jobs_info` (job system state and last frame's statistics) and `jobs_test`
   (self test that checks serial and parallel results are identical, and times both).
 
+- `r_virtualTexture` enables sparse virtual texturing ("MegaTexture") for materials that use the
+  `virtualTexture <name>` keyword: `0` (the default) keeps the original renderer path and draws those
+  materials with their normal (fallback) stages, `1` streams pages of `<name>.vt` on demand.
+  See [docs/VirtualTexturing.md](docs/VirtualTexturing.md) for building virtual textures and the
+  `vt_*` CVars and commands.
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 
