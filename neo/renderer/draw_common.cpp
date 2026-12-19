@@ -573,7 +573,16 @@ void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	qglEnable( GL_STENCIL_TEST );
 	qglStencilFunc( GL_ALWAYS, 1, 255 );
 
-	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_T_FillDepthBuffer );
+	// Code Modification - Draw Call Merging: with r_drawMerge 1 the surfaces that share render state are
+	// drawn with one call per group first, only the rest goes through RB_T_FillDepthBuffer() below.
+	// The pass doesn't depend on draw order (depth LESS, color black), so splitting it is safe.
+	drawSurf_t **fillSurfs = drawSurfs;
+	int numFillSurfs = numDrawSurfs;
+	if ( r_drawMerge.GetBool() ) {
+		RB_DrawMerge_FillDepthBuffer( drawSurfs, numDrawSurfs, &fillSurfs, &numFillSurfs );
+	}
+	RB_RenderDrawSurfListWithFunction( fillSurfs, numFillSurfs, RB_T_FillDepthBuffer );
+	// End of Code Modification - Draw Call Merging
 
 	// Make the early depth pass available to shaders. #3877
 	bool getDepthCapture = r_enableDepthCapture.GetInteger() == 1

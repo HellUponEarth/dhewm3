@@ -878,6 +878,12 @@ void R_InitOpenGL( void ) {
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Bindless Resources: GL objects are created on first use with r_bindlessTextures 1.
+	R_Bindless_InitGL();
+	// End of Code Modification - Bindless Resources
+	// Code Modification - Draw Call Merging: GL objects are created on first use with r_drawMerge 1.
+	R_DrawMerge_InitGL();
+	// End of Code Modification - Draw Call Merging
 
 	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
 	R_ReloadARBPrograms_f( idCmdArgs() );
@@ -2188,6 +2194,12 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
 	// End of Code Modification - Clustered Forward
+	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	R_DrawMerge_ShutdownGL();
+	// End of Code Modification - Draw Call Merging
+	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
+	R_Bindless_ShutdownGL();
+	// End of Code Modification - Bindless Resources
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
@@ -2549,6 +2561,12 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
 	// End of Code Modification - Clustered Forward
+	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
+	R_DrawMerge_ShutdownGL();
+	// End of Code Modification - Draw Call Merging
+	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
+	R_Bindless_ShutdownGL();
+	// End of Code Modification - Bindless Resources
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing

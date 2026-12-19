@@ -1374,6 +1374,29 @@ void	R_Clustered_InitGL( void );
 void	R_Clustered_ShutdownGL( void );
 void	RB_Clustered_DrawInteractions( void );
 // End of Code Modification - Clustered Forward
+
+// Code Modification - Bindless Resources: global bindless texture table (tr_bindless.cpp).
+// Other GPU driven paths can use it too: RB_Bindless_Active() once per view, RB_Bindless_TextureSlot()
+// per loaded 2D file image, RB_Bindless_BindTable() before the draw, then in GLSL
+// sampler2D( handles[ slot ] ) from  layout( std430, binding = N ) readonly buffer { uvec2 handles[]; }.
+extern idCVar r_bindlessTextures;
+void	R_Bindless_InitGL( void );
+void	R_Bindless_ShutdownGL( void );
+bool	RB_Bindless_Active( void );
+int		RB_Bindless_TextureSlot( idImage *image );
+void	RB_Bindless_ReleaseImage( idImage *image );
+bool	RB_Bindless_ImageIsImmutable( const idImage *image );
+bool	RB_Bindless_BindTable( int bindingPoint );
+int		RB_Bindless_NumResident( void );
+// End of Code Modification - Bindless Resources
+
+// Code Modification - Draw Call Merging: merged depth prepass (tr_drawmerge.cpp).
+extern idCVar r_drawMerge;
+void	R_DrawMerge_InitGL( void );
+void	R_DrawMerge_ShutdownGL( void );
+void	RB_DrawMerge_ReleaseCacheBlock( struct vertCache_s *block );
+bool	RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***remainingSurfs, int *numRemainingSurfs );
+// End of Code Modification - Draw Call Merging
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 
