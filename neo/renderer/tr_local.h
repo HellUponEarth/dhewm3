@@ -342,6 +342,11 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*shadowMapCasters;			// original surfaces that shadow everything
 	const struct drawSurf_s	*shadowMapLocalCasters;		// NOSELFSHADOW casters, don't shadow localInteractions
 	// End of Code Modification - Shadow Maps
+
+	// Code Modification - Clustered Forward: set by the back end when the opaque interactions of this
+	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
+	bool					clusteredForward;
+	// End of Code Modification - Clustered Forward
 } viewLight_t;
 
 
@@ -1362,6 +1367,13 @@ void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
 bool	RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap );
 // End of Code Modification - Normal Map Shadows
 // End of Code Modification - Shadow Maps
+
+// Code Modification - Clustered Forward: one pass shading of opaque surfaces with all their unshadowed lights (tr_clustered.cpp)
+extern idCVar r_clusteredForward;
+void	R_Clustered_InitGL( void );
+void	R_Clustered_ShutdownGL( void );
+void	RB_Clustered_DrawInteractions( void );
+// End of Code Modification - Clustered Forward
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 
