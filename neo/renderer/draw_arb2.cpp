@@ -221,6 +221,9 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	// Code Modification - Mesh Decals: surfaces under mesh decals are drawn after this loop as well.
 	bool hasDecalReceivers = false;
 	// End of Code Modification - Mesh Decals
+	// Code Modification - Blend Layers: painted layer surfaces are drawn after this loop as well.
+	bool hasBlendSurfaces = false;
+	// End of Code Modification - Blend Layers
 
 	for ( ; surf ; surf=surf->nextOnLight ) {
 		// Code Modification - Mesh Decals: the decal geometry never gets light passes (it is blended into the
@@ -241,6 +244,12 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 			continue;
 		}
 		// End of Code Modification - Mesh Decals
+		// Code Modification - Blend Layers: painted layer surfaces are drawn by RB_BlendLayers_CreateDrawInteractions() below (only with r_blendLayers 1).
+		if ( RB_BlendLayers_IsBlendSurface( surf ) ) {
+			hasBlendSurfaces = true;
+			continue;
+		}
+		// End of Code Modification - Blend Layers
 
 		// perform setup here that will not change over multiple interaction passes
 
@@ -294,6 +303,12 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 		RB_MeshDecals_CreateDrawInteractions( firstSurf );
 	}
 	// End of Code Modification - Mesh Decals
+
+	// Code Modification - Blend Layers: same blend state (set above), GLSL layered interaction shader.
+	if ( hasBlendSurfaces ) {
+		RB_BlendLayers_CreateDrawInteractions( firstSurf );
+	}
+	// End of Code Modification - Blend Layers
 
 	// Code Modification - Virtual Texturing: same blend state (set above), GLSL interaction shader.
 	if ( hasVirtualSurfaces ) {
