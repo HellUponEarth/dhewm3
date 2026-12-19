@@ -1448,6 +1448,30 @@ void	RB_GpuSkin_ExecuteJobs( void );
 void	R_GpuSkin_InitGL( void );
 void	R_GpuSkin_ShutdownGL( void );
 // End of Code Modification - GPU Skinning
+// Code Modification - Full GPU Skinning: MD5 positions skinned on the CPU only on demand (r_gpuSkinningFull).
+// Code that reads tri->verts positions of a model surface during gameplay calls
+// R_GpuSkin_EnsureCpuPositions( tri ) first; it is a no-op for everything but pending MD5 surfaces.
+extern idCVar r_gpuSkinningFull;
+bool	R_GpuSkin_FullEnabled( void );
+void	R_GpuSkin_SetCpuSource( gpuSkinMesh_t *mesh, const idVec4 *scaledWeights, const int *weightIndex, int numWeights, int numSourceVerts );
+bool	R_GpuSkin_MaterialAllowsDeferral( const idMaterial *shader );
+bool	R_GpuSkin_DeferCpuPositions( srfTriangles_t *tri );
+bool	R_GpuSkin_CpuPositionsPending( const srfTriangles_t *tri );
+void	R_GpuSkin_EnsureCpuPositions( const srfTriangles_t *tri );
+// End of Code Modification - Full GPU Skinning
+// Code Modification - GPU Shadow Volumes: stencil shadow volumes of MD5 surfaces extruded in a geometry shader (tr_gpushadow.cpp).
+typedef struct gpuShadowMesh_s gpuShadowMesh_t;
+extern idCVar r_gpuShadowVolumes;
+bool	R_GpuShadow_UseForSurface( const srfTriangles_t *tri, int shadowGen );
+srfTriangles_t *R_GpuShadow_CreateVolume( srfTriangles_t *tri );
+bool	R_GpuShadow_PrepareVolume( srfTriangles_t *shadowTri );
+void	R_GpuShadow_FreeMesh( gpuShadowMesh_t *mesh );
+bool	RB_GpuShadow_Begin( const drawSurf_t *surf );
+void	RB_GpuShadow_DrawElements( const srfTriangles_t *tri, int numIndexes );
+void	RB_GpuShadow_End( void );
+void	R_GpuShadow_InitGL( void );
+void	R_GpuShadow_ShutdownGL( void );
+// End of Code Modification - GPU Shadow Volumes
 // Code Modification - Bindless Resources: global bindless texture table (tr_bindless.cpp).
 // Other GPU driven paths can use it too: RB_Bindless_Active() once per view, RB_Bindless_TextureSlot()
 // per loaded 2D file image, RB_Bindless_BindTable() before the draw, then in GLSL
@@ -1733,6 +1757,11 @@ typedef struct deformInfo_s {
 	silEdge_t *		silEdges;
 
 	dominantTri_t *	dominantTris;
+
+	// Code Modification - GPU Shadow Volumes: index buffers of the GPU extruded shadow volume,
+	// built on first use, freed by R_FreeDeformInfo() (tr_gpushadow.cpp)
+	struct gpuShadowMesh_s *	gpuShadowMesh;
+	// End of Code Modification - GPU Shadow Volumes
 } deformInfo_t;
 
 

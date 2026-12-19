@@ -259,6 +259,23 @@ This can be configured with the following CVars:
   scale stay on the CPU. `r_showGpuSkinning 1` prints per-frame statistics.
   `r_showNormals` / `r_showTangentSpace` show CPU data, which GPU skinned surfaces don't compute.
 
+- `r_gpuSkinningFull` (needs `r_gpuSkinning 1`): `0` (the default) still skins the positions on the
+  CPU every frame as described above; `1` skips that too. The CPU positions are then only computed when
+  something on the CPU needs them (traces, overlays and decals, CPU stencil shadow volumes, ray tracing,
+  `r_checkBounds`), at most once per animation update. Surface bounds come from the joints and are a
+  little larger than the exact ones. Lit triangles of such a surface are not culled per triangle against
+  the light any more (like the BFG edition does for skinned meshes), and `r_drawMerge` leaves them to the
+  original depth pass. Materials with subviews, GUIs or skybox texgen keep CPU positions. Entities
+  with overlays (e.g. blood on monsters) still skin on the CPU when they animate.
+
+- `r_gpuShadowVolumes` builds the stencil shadow volumes of animated (MD5) models on the GPU with
+  geometry shaders: `0` (the default) keeps the original CPU "turbo" shadow volumes, `1` finds the
+  silhouette and extrudes the volume on the GPU from the same vertex buffer the lighting uses (needs
+  OpenGL 3.2). The result is the same geometry as the CPU code, including `r_useShadowProjectedCull`;
+  it is only used where the original would use turbo shadows (`r_useTurboShadow 1`). Together with
+  `r_gpuSkinning 1` and `r_gpuSkinningFull 1` a shadow casting character needs no per-vertex CPU work.
+  Shadow maps (`r_shadowMapping`) and ray traced shadows don't use shadow volumes at all.
+
 - `r_gpuCulling` GPU driven culling: `0` (the default) keeps the original CPU culling, `1` culls surfaces
   in a compute shader against the view frustum and a hierarchical depth buffer (Hi-Z) of the depth
   prepass and draws them with indirect draws, so geometry hidden behind walls costs no vertex or fill

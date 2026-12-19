@@ -118,6 +118,12 @@ May not use all the indexes in the surface if caps are skipped
 ================
 */
 void RB_DrawShadowElementsWithCounters( const srfTriangles_t *tri, int numIndexes ) {
+	// Code Modification - GPU Shadow Volumes: extruded by the geometry shaders of tr_gpushadow.cpp
+	if ( tri->gpuShadowVolume ) {
+		RB_GpuShadow_DrawElements( tri, numIndexes );
+		return;
+	}
+	// End of Code Modification - GPU Shadow Volumes
 	backEnd.pc.c_shadowElements++;
 	backEnd.pc.c_shadowIndexes += numIndexes;
 	backEnd.pc.c_shadowVertexes += tri->numVerts;

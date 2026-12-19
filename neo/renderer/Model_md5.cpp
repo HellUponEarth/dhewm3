@@ -293,7 +293,7 @@ void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJo
 idMD5Mesh::UpdateSurface
 ====================
 */
-void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf, gpuSkinMesh_t *gpuSkin ) { // Code Modification - GPU Skinning: added gpuSkin
+void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf, gpuSkinMesh_t *gpuSkin, bool deferCpuPositions ) { // Code Modification - GPU Skinning: added gpuSkin, Full GPU Skinning: added deferCpuPositions
 	int i, base;
 	srfTriangles_t *tri;
 
@@ -342,6 +342,20 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 			tri->verts[i].st = texCoords[i];
 		}
 	}
+
+	// Code Modification - GPU Shadow Volumes: lets tr_gpushadow.cpp find the shared topology of the surface.
+	tri->gpuShadowDeform = deformInfo;
+	// End of Code Modification - GPU Shadow Volumes
+
+	// Code Modification - Full GPU Skinning: the GPU skins the vertex cache block; the CPU positions stay
+	// pending until a CPU consumer asks (R_GpuSkin_EnsureCpuPositions()), the bounds come from the joints.
+	if ( deferCpuPositions && R_GpuSkin_AttachSurface( tri, gpuSkin, entJoints, ent->numJoints ) ) {
+		if ( R_GpuSkin_DeferCpuPositions( tri ) ) {
+			return;
+		}
+		// couldn't defer: fall through to the CPU positions, the attach below sets the same GPU state again
+	}
+	// End of Code Modification - Full GPU Skinning
 
 	if ( ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
 		TransformScaledVerts( tri->verts, entJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] );
@@ -445,6 +459,8 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 			tri->verts[i].st = texCoords[i];
 		}
 	}
+
+	tri->gpuShadowDeform = deformInfo;	// Code Modification - GPU Shadow Volumes: same as UpdateSurface()
 
 	// do what R_DeriveTangents() would do with the frame allocator and the stats on this thread
 	if ( deriveTangents && tri->dominantTris == NULL ) {
@@ -610,6 +626,9 @@ gpuSkinMesh_t *idMD5Mesh::GetGpuSkinMesh( const idJointMat *bindPose, int numJoi
 	// takes over the arrays, frees them on failure
 	gpuSkinMesh = R_GpuSkin_CreateMesh( numOutputVerts, vertexData, numWeights, weightData, numJoints, bindRotation, bindKey );
 	gpuSkinFailed = ( gpuSkinMesh == NULL );
+	// Code Modification - Full GPU Skinning: what on demand CPU skinning and the joint bounds need.
+	R_GpuSkin_SetCpuSource( gpuSkinMesh, scaledWeights, weightIndex, numWeights, numSourceVerts );
+	// End of Code Modification - Full GPU Skinning
 	return gpuSkinMesh;
 }
 
@@ -1072,6 +1091,7 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 	const bool deriveTangents = !r_useDeferredTangents.GetBool();
 	// Code Modification - GPU Skinning: decided once per entity; skin scale needs the CPU path.
 	const bool gpuSkinning = R_GpuSkin_Enabled() && ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] == 0.0f;
+	const bool gpuSkinningFull = gpuSkinning && R_GpuSkin_FullEnabled();	// Code Modification - Full GPU Skinning
 	idJointMat *gpuSkinBindPose = NULL;
 	// End of Code Modification - GPU Skinning
 	if ( jobSystem->IsMultithreaded() && r_jobsSkinningMinVerts.GetInteger() > 0 && meshes.Num() > 1 ) {
@@ -1126,6 +1146,9 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			gpuSkin = mesh->GetGpuSkinMesh( gpuSkinBindPose, joints.Num(), this );
 		}
 		// End of Code Modification - GPU Skinning
+		// Code Modification - Full GPU Skinning: leave the CPU positions pending unless the material reads them.
+		const bool deferCpuPositions = gpuSkin != NULL && gpuSkinningFull && R_GpuSkin_MaterialAllowsDeferral( shader );
+		// End of Code Modification - Full GPU Skinning
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {
@@ -1139,11 +1162,19 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			const bool gpuSkinned = R_GpuSkin_AttachSurface( job.tri, gpuSkin, ent->joints, ent->numJoints );
 			job.deriveTangents = deriveTangents && !gpuSkinned;
 			// End of Code Modification - GPU Skinning
+			// Code Modification - Full GPU Skinning: nothing left to compute on a job thread for a deferred
+			// surface; drop its job and take its joint bounds now (bounds accumulation is order independent).
+			if ( gpuSkinned && deferCpuPositions && R_GpuSkin_DeferCpuPositions( job.tri ) ) {
+				numSkinJobs--;
+				staticModel->bounds.AddPoint( job.tri->bounds[0] );
+				staticModel->bounds.AddPoint( job.tri->bounds[1] );
+			}
+			// End of Code Modification - Full GPU Skinning
 			continue;
 		}
 		// End of Code Modification - Job System
 
-		mesh->UpdateSurface( ent, ent->joints, surf, gpuSkin ); // Code Modification - GPU Skinning: pass the GPU mesh
+		mesh->UpdateSurface( ent, ent->joints, surf, gpuSkin, deferCpuPositions ); // Code Modification - GPU Skinning: pass the GPU mesh, Full GPU Skinning: and the deferral
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );
