@@ -323,8 +323,15 @@ public:
 	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering
 	studioEntity *			TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
 
+	// Code Modification - Studio Error Recovery: models whose loading raised an error (the game's
+	// "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping
+	// the editor; errors collects the messages for the editor's Messages tab
+	idStrList				failedModels;
+	idStrList				errors;
+	// End of Code Modification - Studio Error Recovery
+
 private:
-	void					BuildEntity( studioEntity *ent, bool visible );
+	void					BuildEntity( studioEntity *ent, bool visible, bool allowModel = true );	// Code Modification - Studio Error Recovery: allowModel
 	idRenderModel *			BuildBrushModel( studioEntity *ent );
 };
 
