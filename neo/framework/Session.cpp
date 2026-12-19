@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/Session_local.h"
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -1647,6 +1648,13 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	common->Printf( "Map: %s\n", mapString.c_str() );
 
 	// let the renderSystem load all the geometry
+	// Code Modification - Quake 4 Effects: InitFromMap frees every entity and light def of the world,
+	// so effects holding defs must let go of them first.
+	if ( effectSystem ) {
+		effectSystem->FreeAll();
+	}
+	// End of Code Modification - Quake 4 Effects
+
 	if ( !rw->InitFromMap( fullMapName ) ) {
 		common->Error( "couldn't load %s", fullMapName.c_str() );
 	}

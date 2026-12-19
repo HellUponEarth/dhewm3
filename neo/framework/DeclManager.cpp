@@ -44,6 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "framework/DeclGuide.h" // Code Modification - Quake 4 Support
+#include "framework/DeclEffect.h" // Code Modification - Quake 4 Effects
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclManager.h"
@@ -894,6 +895,13 @@ void idDeclManagerLocal::Init( void ) {
 
 	// Code Modification - Engine Modules: game-specific decl types before the first folder is parsed
 	EngineModules_RegisterDecls( this );
+
+	// Code Modification - Quake 4 Effects: effects/*.fx is an engine decl type under the Quake 4
+	// profile, the game only plays them through the effect system.
+	if ( Com_IsQuake4() ) {
+		DeclEffect_Register( this );
+	}
+	// End of Code Modification - Quake 4 Effects
 
 	RegisterDeclFolder( "materials",		".mtr",				DECL_MATERIAL );
 	RegisterDeclFolder( "skins",			".skin",			DECL_SKIN );

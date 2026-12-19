@@ -638,6 +638,7 @@ set(src_renderer
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
 	renderer/Model_prt.cpp
+	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
@@ -709,6 +710,7 @@ set(src_framework
 	framework/GameProfile.cpp # Code Modification - Game Profiles
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
 	framework/EngineModule.cpp # Code Modification - Engine Modules
+	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp

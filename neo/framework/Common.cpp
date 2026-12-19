@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -3458,6 +3459,8 @@ void idCommonLocal::InitGame( void ) {
 
 	// Code Modification - Engine Modules: game-specific engine code comes up before its game library,
 	// which looks up the module's services while it initializes.
+	FX_Init(); // Code Modification - Quake 4 Effects: engine services come up before modules and the game look them up
+
 	EngineModules_List();
 	EngineModules_Init();
 	// End of Code Modification - Engine Modules
@@ -3532,6 +3535,7 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// unload the game dll
 	UnloadGameDLL();
 
+	FX_Shutdown(); // Code Modification - Quake 4 Effects
 	EngineModules_Shutdown(); // Code Modification - Engine Modules
 
 	// dump warnings to "warnings.txt"
