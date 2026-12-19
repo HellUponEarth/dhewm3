@@ -405,6 +405,8 @@ class Upscaler:
         self.sharpen = args.sharpen
         self.ai_exe = args.ai_upscaler
         self.ai_blend = args.ai_blend
+        self.ai_models = args.ai_models
+        self.ai_model = args.ai_model
         self.max_size = args.max_size
 
     def target_size(self, h, w):
@@ -414,17 +416,26 @@ class Upscaler:
         return h * s, w * s
 
     def ai(self, rgb, th, tw):
-        """Real-ESRGAN ncnn-vulkan, resized to the target; None when unavailable"""
+        """Real-ESRGAN ncnn-vulkan (or Upscayl's upscayl-bin), resized to the target; None when unavailable"""
         if not self.ai_exe:
             return None
+        # Textures tile: the network would treat the image border as an edge and leave a seam, so it
+        # sees the image with a wrapped margin that is cut off again afterwards.
+        h, w = rgb.shape[:2]
+        pad = min(16, h // 2, w // 2)
+        padded = np.pad(rgb, ((pad, pad), (pad, pad), (0, 0)), mode="wrap") if pad > 0 else rgb
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "in.png")
             dst = os.path.join(tmp, "out.png")
-            Image.fromarray(np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(src)
+            Image.fromarray(np.clip(padded * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(src)
+            cmd = [self.ai_exe, "-i", src, "-o", dst, "-s", "4", "-f", "png"]
+            if self.ai_models:
+                cmd += ["-m", self.ai_models, "-n", self.ai_model]
             try:
-                subprocess.run([self.ai_exe, "-i", src, "-o", dst, "-s", "4"], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 out = np.asarray(Image.open(dst).convert("RGB")).astype(np.float32) / 255.0
+                if pad > 0:
+                    out = out[pad * 4:pad * 4 + h * 4, pad * 4:pad * 4 + w * 4]
             except (OSError, subprocess.CalledProcessError) as e:
                 print("warning: AI upscaler failed (%s), using Lanczos only" % e)
                 self.ai_exe = None
@@ -987,6 +998,9 @@ def main():
     ap.add_argument("--sharpen", type=float, default=0.35, help="unsharp mask amount after resampling")
     ap.add_argument("--ai-upscaler", default=None, help="path to realesrgan-ncnn-vulkan(.exe) (optional)")
     ap.add_argument("--ai-blend", type=float, default=0.5, help="share of the AI result in colour maps (0..1)")
+    ap.add_argument("--ai-models", default=None, help="model folder of the AI upscaler (-m); found for Upscayl")
+    ap.add_argument("--ai-model", default="remacri-4x", help="AI model name (-n), e.g. remacri-4x, ultrasharp-4x")
+    ap.add_argument("--no-ai", action="store_true", help="don't use an AI upscaler even if Upscayl is installed")
     ap.add_argument("--ao-strength", type=float, default=1.0, help="strength of the cavity occlusion")
     ap.add_argument("--prefixes", default="textures/,models/,particles/",
                     help="comma separated image folders to upscale (guis and fonts stay pixel exact)")
@@ -1004,6 +1018,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
+    find_ai_upscaler(args)
 
     if not args.out:
         args.out = os.path.join(os.path.dirname(os.path.abspath(args.game[0])), "d3remaster")
@@ -1059,7 +1074,10 @@ def main():
 
     # a run with another --scale than the last one redoes the images (and their ORM maps): outputs
     # older than the moment the scale changed are stale. Kept in a file so a resumed run keeps going.
-    stale_before = scale_epoch(out_dir, args.scale)
+    upscaler = "lanczos"
+    if args.ai_upscaler and args.ai_blend > 0:
+        upscaler = "%s%d" % (args.ai_model if args.ai_models else "ai", round(args.ai_blend * 100))
+    stale_before = scale_epoch(out_dir, "x%d+%s" % (args.scale, upscaler))
 
     def current(path):
         return os.path.exists(path) and not args.force and os.path.getmtime(path) >= stale_before
@@ -1380,26 +1398,53 @@ def guarded(fn, task):
         return str(task[1] if len(task) > 1 else task), "failed: %s" % e
 
 
-def scale_epoch(out_dir, scale):
-    """time before which upscaled images and ORM maps in out_dir were made at another scale"""
+def find_ai_upscaler(args):
+    """uses Upscayl's copy of Real-ESRGAN ncnn-vulkan (upscayl-bin) when it is installed"""
+    if args.no_ai:
+        args.ai_upscaler = None
+        return
+    if not args.ai_upscaler:
+        roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramW6432", "LOCALAPPDATA")]
+        for root in filter(None, roots):
+            for sub_dir in (("Upscayl",), ("Programs", "Upscayl"), ("Programs", "upscayl")):
+                exe = os.path.join(root, *sub_dir, "resources", "bin", "upscayl-bin.exe")
+                if os.path.isfile(exe):
+                    args.ai_upscaler = exe
+                    break
+            if args.ai_upscaler:
+                break
+    if args.ai_upscaler and not args.ai_models:
+        models = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(args.ai_upscaler))), "models")
+        if os.path.isfile(os.path.join(models, args.ai_model + ".param")):
+            args.ai_models = models
+        elif os.path.basename(args.ai_upscaler).lower().startswith("upscayl"):
+            sys.exit("d3remaster: model %s not found in %s" % (args.ai_model, models))
+    if args.ai_upscaler:
+        print("AI upscaler: %s (model %s, %d%% of the colour maps)" % (
+            args.ai_upscaler, args.ai_model if args.ai_models else "default", round(args.ai_blend * 100)))
+
+
+def scale_epoch(out_dir, key):
+    """time before which upscaled images and ORM maps in out_dir were made with another setting
+    (key: scale and upscaler)"""
     path = os.path.join(out_dir, "d3remaster_scale.txt")
     old = None
     try:
         with open(path) as f:
             parts = f.read().split()
-            old, epoch = int(parts[0]), float(parts[1])
+            old, epoch = parts[0], float(parts[1])
     except (OSError, ValueError, IndexError):
         pass
-    if old == scale:
+    if old == key:
         return epoch
     if old is None and os.path.isdir(os.path.join(out_dir, "textures")):
-        old = 2     # made by a version before 1.4, which upscaled 2x and kept no record
+        old = "x2"  # made by a version before 1.4, which upscaled 2x and kept no record
     epoch = time.time() if old is not None else 0.0
     os.makedirs(out_dir, exist_ok=True)
     with open(path, "w") as f:
-        f.write("%d %.3f\n" % (scale, epoch))
+        f.write("%s %.3f\n" % (key, epoch))
     if old is not None:
-        print("upscale changed from x%d to x%d: images and ORM maps are made again" % (old, scale))
+        print("upscale changed from %s to %s: images and ORM maps are made again" % (old, key))
     return epoch
 
 

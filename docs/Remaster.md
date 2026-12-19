@@ -213,7 +213,10 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Upscales every texture under `textures/`, `models/` and `particles/` (guis and fonts stay
   pixel exact) by 4x by default (tool 1.4; up to `--max-size` 4096): Lanczos, a light unsharp mask and a little synthesized fine
   detail that follows the local contrast of the original. `--ai-upscaler` blends in the result
-  of Real-ESRGAN ncnn-vulkan if you have it (`--ai-blend`, default 0.5). Normal maps are
+  of Real-ESRGAN ncnn-vulkan if you have it (`--ai-blend`, default 0.5); an installed Upscayl is
+  found and used automatically (its `upscayl-bin` with the `remacri-4x` model, `--ai-model` to pick
+  another, `--no-ai` to turn it off). The network sees each texture with a wrapped margin so
+  tiling textures keep no seam. Normal maps are
   resampled as vectors, get fine detail from the colour map and are renormalized.
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
