@@ -703,6 +703,11 @@ int						VK_GI_GatherScale( void );
 // fog of this view: params = near, far, slices, enabled
 bool					VK_GI_Fog( float params[4] );
 nvrhi::ITexture *		VK_GI_FogVolume( void );
+// Code Modification - Vulkan Renderer Stage 8: what the reflections share with the GI world
+void					VK_GI_WorldItems( nvrhi::BindingSetDesc &desc );	// GI constants, surfaces, volumes, radiance cache
+int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
+bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
+// End of Code Modification - Vulkan Renderer Stage 8
 // End of Code Modification - Vulkan Renderer Stage 7 /////////////////////////////////////////////////
 
 // Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
@@ -722,6 +727,31 @@ void					VK_Particles_AddPasses( int tlasPass );
 // the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
 bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
 // End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 8 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Reflections (vk_reflections.cpp)
+
+================================================================================================
+*/
+
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256)
+	nvrhi::ITexture *			litImage;			// read by the screen space reflections, the result is added to it
+	nvrhi::ITexture *			ssdo;				// blurred SSDO (specular occlusion)
+	nvrhi::rt::IAccelStruct *	tlas;
+	bool						tlasReal;
+	int							tlasPass;
+	int							renderWidth, renderHeight;
+} vkReflectionInputs_t;
+
+void					VK_Reflections_Init( void );		// after VK_GI_Init
+void					VK_Reflections_Shutdown( void );
+// adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
+int						VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in );
+// End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////
 
 /*
 ================================================================================================

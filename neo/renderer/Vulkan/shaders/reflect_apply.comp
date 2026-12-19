@@ -1,0 +1,90 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 8: adds the resolved reflections to the lit image at full
+// resolution. The trace resolution result is upsampled with joint bilateral weights (normal, view depth,
+// roughness of the 2x2 nearest trace pixels) and weighted by the split sum environment BRDF of the pixel's
+// specular color (Doom 3 materials) or F0 (PBR), its roughness and N.V. The occlusion map and SSDO's
+// visibility darken it like the indirect diffuse light (specular occlusion).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#include "reflect_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 4 ) uniform texture2D ssdo;			// half resolution, blurred
+layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 6 ) uniform texture2D gSpecular;
+layout( set = 0, binding = 7 ) uniform texture2D gParams;
+layout( set = 0, binding = 33 ) uniform texture2D resolved;
+layout( set = 0, binding = 34 ) uniform texture2D traceGuide;
+layout( set = 0, binding = 384, rgba16f ) uniform image2D litImage;
+
+const float DEPTH_TOLERANCE = 0.05;
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( pixel, ivec2( lc.renderSize.xy ) ) ) ) {
+		return;
+	}
+	if ( texelFetch( ids, pixel, 0 ).r == VIS_EMPTY ) {
+		return;
+	}
+	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
+	uint model = uint( params.g * 255.0 + 0.5 );
+	if ( model == SHADING_UNLIT ) {
+		return;
+	}
+	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
+	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
+	float roughness = clamp( specRough.a, 0.0, 1.0 );
+	vec3 f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), albedoOcc.rgb, params.r ) : specRough.rgb;
+	if ( max( f0.r, max( f0.g, f0.b ) ) < 0.02 ) {
+		return;
+	}
+	float w = texelFetch( viewDepth, pixel, 0 ).r;
+	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+
+	// joint bilateral upsample from the trace grid
+	int scale = int( rc.traceParams.z );
+	ivec2 size = ivec2( rc.traceParams.xy );
+	vec2 tp = ( vec2( pixel ) + 0.5 ) / float( scale ) - 0.5;
+	ivec2 base = ivec2( floor( tp ) );
+	vec2 f = tp - vec2( base );
+	vec3 sum = vec3( 0.0 );
+	float weightSum = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 offset = ivec2( i & 1, i >> 1 );
+		ivec2 q = clamp( base + offset, ivec2( 0 ), size - 1 );
+		vec4 s = texelFetch( traceGuide, q, 0 );
+		if ( s.z <= 0.0 ) {
+			continue;
+		}
+		vec2 bil = mix( 1.0 - f, f, vec2( offset ) );
+		float wgt = bil.x * bil.y + 1e-3;
+		wgt *= pow( max( dot( OctDecode( s.xy ), n ), 0.0 ), 16.0 );
+		wgt *= exp( -abs( s.z - w ) / ( DEPTH_TOLERANCE * w ) );
+		wgt *= max( 1.0 - abs( s.w - roughness ) * 5.0, 0.0 );
+		sum += texelFetch( resolved, q, 0 ).rgb * wgt;
+		weightSum += wgt;
+	}
+	if ( weightSum <= 1e-5 ) {
+		return;
+	}
+	vec3 reflected = sum / weightSum;
+
+	float occlusion = albedoOcc.a;
+	if ( ( lc.options.x & LIGHTING_SSDO ) != 0u ) {
+		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+		occlusion *= mix( 1.0, texelFetch( ssdo, min( pixel / 2, halfSize - 1 ), 0 ).w, lc.ssdo.y );
+	}
+	vec3 weight = EnvironmentBRDF( f0, roughness, clamp( dot( n, v ), 0.0, 1.0 ) ) * occlusion * rc.traceParams2.w;
+	vec4 lit = imageLoad( litImage, pixel );
+	imageStore( litImage, pixel, vec4( lit.rgb + reflected * weight, lit.a ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 8

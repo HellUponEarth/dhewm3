@@ -67,6 +67,13 @@ project's "New renderer: staged plan".
 | `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
+| `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
+| `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
+| `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |
+| `r_vkSSRDistance` / `r_vkSSRSteps` / `r_vkSSRThickness` | `1024` / `32` / `16` | Longest screen space march (world units), its steps, how far behind the depth buffer a step still hits (grows with distance). |
+| `r_vkReflRT` / `r_vkReflRTRoughness` / `r_vkReflRayLength` | `1` / `0.3` / `4096` | Ray traced reflections where the screen has nothing, on surfaces up to this roughness, and their length. |
+| `r_vkReflProbes` / `r_vkReflProbeSpacing` / `r_vkReflProbeSize` | `1` / `384` / `64` | Reflection probes on a 4x4x2 grid around the camera, their spacing and cube face size. One probe is captured per frame. |
+| `r_vkReflDenoise` / `r_vkReflTemporal` | `1` / `1` | Bilateral filter and temporal accumulation of the reflections. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -309,6 +316,50 @@ Not yet: particles from deform surfaces (`deform particle`) and the game's smoke
 (`idSmokeParticles`) don't collide; the stage's own path ends at the first hit (a helix or orbit turns
 ballistic); collisions don't change a particle's fade or size.
 
+## Stage 8 (reflections): what works
+
+* **Order of sources**, per reflection ray: screen space first (this frame's lit image), then a ray into
+  the ray tracing world on smooth surfaces (`r_vkReflRTRoughness`), shaded from the world radiance cache like
+  the GI (no material evaluation at the hit), then the reflection probes, then the irradiance volumes in the
+  reflected direction. A screen space hit that fades out near the screen's edges is completed by the next
+  source, so there are no hard seams.
+* **Screen space reflections**: a quadratic march (fine steps near the surface) against the view depth,
+  5 bisection steps to refine a hit, hits on back faces are passed (the ray went behind something), and the
+  starting pixel's neighborhood is skipped so grazing surfaces don't reflect themselves.
+* **Reflection probes**: Doom 3 maps have no probe entities, so a 4x4x2 grid of probes follows the camera
+  (toroidal, a probe keeps its slot while the grid moves). One probe per frame is captured with a ray per
+  texel into the ray tracing world (64x64x6 rays, radiance from the cache), GGX prefiltered into its mips
+  (roughness = mip / last mip) and averaged; a probe whose rays mostly hit back faces (inside a wall) is
+  ignored. New cells go first, nearest first, then the probes are refreshed in turn. A pixel blends the
+  probes of its cell (trilinear, weighted towards probes in front of its normal) and rescales them by the
+  irradiance volumes at the pixel over the probe's average, so a probe captured in a bright room doesn't
+  light a dark corner. Mirrors and remote cameras read the main view's probes.
+* **Resolve**: a joint bilateral filter on normal, depth and roughness (nothing on mirrors, radius 1 on
+  glossy and 2 on rough surfaces) and temporal accumulation (motion vector reprojection, 4 frames on smooth
+  and up to 16 on rough surfaces) at trace resolution; the apply pass upsamples it (joint bilateral),
+  weights it with the split sum environment BRDF (Karis' fit; F0 = the Doom 3 specular color, or the PBR
+  F0), the occlusion map and the SSDO visibility, and adds it to the lit image before the composite.
+* Doom 3 materials have no roughness map: their roughness comes from the material pass (stage 4) as before.
+
+Cost (estimates, not measured on a GPU yet): one reflection ray per 4 pixels (920,000 at 1440p) with up to
+32 screen space steps, ray traced only on smooth surfaces where the screen missed; 24,576 probe rays and
+about 260,000 prefilter taps per frame. Memory: 8 MB of probe cubes (32 probes of 64x64, RGBA16F, mips),
+about 40 MB of trace resolution targets at 1440p. `r_vkReflections 0` removes every pass; `r_vkReflRT 0`
+and `r_vkReflProbes 0` remove the rays and the probe capture.
+
+Headless test (lavapipe), a mirror floor and an emissive wall seen at an angle, each against a CPU
+evaluation: screen space reflections return the wall's lit color where the mirrored ray meets it (all
+2,030 pixels whose hit is well on screen) and nothing when the hit is off screen; ray traced reflections
+return the wall's emissive at the analytic hit distance and nothing on a miss; the trace guide; every texel
+of a captured probe; the prefilter keeps the mean radiance; the probe average, its luminance and validity
+(a probe behind the wall is rejected); probe sampling in the trace against a bilinear lookup of the
+captured cube; the resolve without and with history; the apply pass for every pixel. The SSR test found a
+self intersection on grazing floors, fixed before this PR.
+
+Not yet: hits are shaded from the cache, so reflected surfaces show the cache's lighting (no view dependent
+specular in reflections); translucent surfaces and particles get no reflections; the probes' GI rescale is
+not covered by the headless test; there are no BC6H compressed or baked probes yet.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -324,6 +375,7 @@ ballistic); collisions don't change a particle's fade or size.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
 * `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b).
+* `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

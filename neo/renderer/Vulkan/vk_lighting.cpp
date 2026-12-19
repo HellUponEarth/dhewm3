@@ -773,6 +773,18 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	// Code Modification - Vulkan Renderer Stage 7: the fog volume of the composite comes from the async queue
 	VK_Graph_DependsOn( lightingPass, giPass );
 	// End of Code Modification - Vulkan Renderer Stage 7
+	// Code Modification - Vulkan Renderer Stage 8: reflections are added to the lit image before the composite
+	vkReflectionInputs_t refl;
+	refl.lightingConstants = vkl.constants;
+	refl.litImage = vkl.litImage;
+	refl.ssdo = vkl.ssdoBlurred;
+	refl.tlas = vkl.frameTlas;
+	refl.tlasReal = vkl.frameTlasReal;
+	refl.tlasPass = tlasPass;
+	refl.renderWidth = vkl.renderWidth;
+	refl.renderHeight = vkl.renderHeight;
+	VK_Reflections_AddPasses( view, refl );
+	// End of Code Modification - Vulkan Renderer Stage 8
 	vkl.haveView = true;
 }
 
