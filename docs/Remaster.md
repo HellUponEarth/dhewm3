@@ -106,6 +106,40 @@ Frosted edges follow the texture tiles: on panes mapped with one tile per pane t
 frame; on materials whose texture repeats across a pane they repeat too (`--glass-frost-width`,
 `--glass-frost 0`). Models and crystals get no frost. `--no-glass` keeps the original materials.
 
+## Liquids and interactive water (`glprogs/d3remaster_liquid.vfp`, `r_liquidRipples`)
+
+Doom 3's liquids (Hell lava, slime and blood pools, the dirty water, radioactive and teleporter goo,
+the washroom water) are flat, scrolling surfaces. The tool (1.2) finds them by name (`--no-liquids`
+keeps them as they were) and gives each one:
+
+- wet PBR values (water 0.05, slime 0.12, blood 0.15, lava 0.35 roughness) so SSR and RT reflections
+  show on them;
+- an overlay material `<name>__d3rliquid` (in `materials/zz_d3remaster_liquids.mtr`), attached with
+  the new material keyword `postProcessOverlay`. The original surface stays lit and drawn as before;
+  the overlay is drawn after it in the post-process sort and re-samples the scene with refraction,
+  two layers of flow from the surface's own normal map, Fresnel reflection and (lava) a crest glow.
+
+Interactive water: `func_liquid` keeps its own `r_liquidSim` solver. For every other liquid surface the
+engine runs one shared world-space ripple field (`neo/renderer/LiquidRipples.cpp`): a 256x256 height
+field centred on the viewer, disturbed by moving entities (player, monsters, gibs, projectiles) whose
+bounds touch a liquid surface, and read by the liquid overlays through `_liquidRipples` (vertex env 26).
+It runs only when `r_liquidSim 1` (the launcher's water toggle) and `r_liquidRipples 1`; otherwise the
+image is flat and nothing is simulated. Walls (blood running down) get the flow and reflections but no
+ripples.
+
+| cvar | default | meaning |
+|---|---|---|
+| `r_liquidRipples` | 1 | shared ripple field for liquid materials (needs `r_liquidSim 1`) |
+| `r_liquidRippleCell` | 6 | world units per field cell (256 cells: 1536 units across) |
+| `r_liquidRippleSpeed` | 140 | wave speed, units/s |
+| `r_liquidRippleDamping` | 1.2 | how fast ripples fade |
+| `r_liquidRippleStrength` | 1 | how hard moving entities push the surface |
+
+Cost: the field is a CPU step of 64K cells at 60 Hz (up to 4 steps a frame) plus a 256 KB texture
+upload, only while a liquid surface is in view. Each liquid surface is drawn once more (the overlay)
+with one screen copy, like the glass. Base Doom 3 has no `postProcessOverlay` materials, so it is
+unaffected.
+
 ## The d3remaster mod folder
 
 The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in

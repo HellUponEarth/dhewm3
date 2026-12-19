@@ -1,0 +1,169 @@
+###############################################################################################
+# Code Modification - Remaster Liquids: ripples, flow and reflections for lava, slime and water.
+#
+# Drawn as a postProcessOverlay on top of the liquid's own (lit, opaque) material: it reads the
+# liquid back from _currentRender at an offset, so the original art ripples and flows instead of
+# being replaced, then adds a Fresnel reflection of an environment cube map.
+#   - _liquidRipples is the engine's world space ripple field (r_liquidSim 1, r_liquidRipples):
+#     wakes and splashes of the player, monsters, bodies and barrels moving through the liquid;
+#   - two layers of the game's heat haze normal map (textures/sfx/vp1) drifting in different
+#     directions give the surface a constant slow movement;
+#   - ripple crests can glow (lava) through the height in the field.
+# The d3remaster tool writes the overlay materials; nothing here changes the base game.
+#
+# Written for the d3remaster mod (GPLv3 like the rest of this repository).
+###############################################################################################
+
+!!ARBvp1.0 OPTION ARB_position_invariant ;
+
+# input:
+#
+# env[5]	view origin in local space        (RB_SetProgramEnvironmentSpace)
+# env[6..8]	model matrix rows, local to global (translation in w)
+# env[26]	world xy to _liquidRipples uv: scale x, scale y, offset x, offset y
+#
+# local[0]	flow scale (per world unit), flow strength, flow scroll u, flow scroll v
+# local[1]	distortion, ripple strength, Fresnel F0, reflection strength
+# local[2]	reflection colour r, g, b, crest glow
+#
+# output:
+#
+# texcoord[0]	xy ripple field coords
+# texcoord[1]	x distortion scaled by distance, y ripple strength, z F0, w reflection strength
+# texcoord[2]	xy / zw the two flow layers
+# texcoord[3]	xyz vector to the eye in global space, w flow strength
+# texcoord[4]	xyz surface normal in global space
+# color		reflection colour, crest glow in alpha
+
+TEMP	W, R0, R1, R2;
+
+PARAM	vec = { 1, 0, 0, 1 };
+PARAM	flow2 = { 0.71, -0.8, 0, 0 };
+
+# world position
+DP4		W.x, vertex.position, program.env[6];
+DP4		W.y, vertex.position, program.env[7];
+DP4		W.z, vertex.position, program.env[8];
+
+# ripple field
+MAD		result.texcoord[0].xy, W, program.env[26], program.env[26].zwzw;
+
+# screen space offsets shrink with distance, like the stock heat haze programs
+MOV		R0, vec;
+DP4		R0.z, vertex.position, state.matrix.modelview.row[2];
+DP4		R1, R0, state.matrix.projection.row[0];
+DP4		R2, R0, state.matrix.projection.row[3];
+MAX		R2, R2, 1;
+RCP		R2, R2.w;
+MUL		R1, R1, R2;
+MIN		R1, R1, 0.02;
+MUL		result.texcoord[1].x, R1.x, program.local[1].x;
+MOV		result.texcoord[1].yzw, program.local[1];
+
+# two flow layers in world space, the second turned and drifting the other way
+MAD		result.texcoord[2].xy, W, program.local[0].x, program.local[0].zwzw;
+MUL		R1.x, program.local[0].x, flow2.x;
+MUL		R2.xy, program.local[0].wzzz, flow2.y;
+MAD		result.texcoord[2].zw, W.xxyx, R1.x, R2.xxxy;
+
+# vector to the eye and the surface normal in global space
+SUB		R0, program.env[5], vertex.position;
+DP3		result.texcoord[3].x, R0, program.env[6];
+DP3		result.texcoord[3].y, R0, program.env[7];
+DP3		result.texcoord[3].z, R0, program.env[8];
+MOV		result.texcoord[3].w, program.local[0].y;
+
+DP3		result.texcoord[4].x, vertex.normal, program.env[6];
+DP3		result.texcoord[4].y, vertex.normal, program.env[7];
+DP3		result.texcoord[4].z, vertex.normal, program.env[8];
+MOV		result.texcoord[4].w, 0;
+
+MOV		result.color, program.local[2];
+
+END
+
+#==============================================================================================
+
+!!ARBfp1.0
+OPTION ARB_precision_hint_fastest;
+
+# texture 0 is _currentRender (the liquid as the game drew it)
+# texture 1 is _liquidRipples: RG slope, B height (0.5 = rest)
+# texture 2 is the flow normal map
+# texture 3 is the environment cube map
+#
+# env[0] is the 1.0 to _currentRender conversion
+# env[1] is the fragment.position to 0.0 - 1.0 conversion
+
+TEMP	rip, f1, f2, n, uv, col, E, N, ndv, F, refl, R0;
+
+PARAM	one = { 1, 1, 1, 1 };
+PARAM	scaleTwo = { 2, 2, 2, 2 };
+PARAM	subOne = { -1, -1, -1, -1 };
+PARAM	misc = { 5, 0, 0, 0 };		# Fresnel power
+
+# surface normal in global space
+DP3		R0.x, fragment.texcoord[4], fragment.texcoord[4];
+RSQ		R0.x, R0.x;
+MUL		N.xyz, fragment.texcoord[4], R0.x;
+
+# ripples: slope in -1 .. 1, scaled by the ripple strength; the field lies in world xy, so walls
+# of liquid (falls, the sides of tanks) only flow
+TEX		rip, fragment.texcoord[0], texture[1], 2D;
+MAD		rip, rip, scaleTwo, subOne;
+ABS		R0.x, N.z;
+MUL		R0.x, R0.x, fragment.texcoord[1].y;
+MUL		rip.xyz, rip, R0.x;
+
+# constant flow: two drifting layers of a normal map
+TEX		f1, fragment.texcoord[2], texture[2], 2D;
+TEX		f2, fragment.texcoord[2].zwzw, texture[2], 2D;
+ADD		f1, f1, f2;
+SUB		f1.xy, f1, one;
+MUL		f1.xy, f1, fragment.texcoord[3].w;
+
+ADD		n.xy, rip, f1;
+
+# read the liquid back at an offset: the original art ripples and flows
+MUL		uv, fragment.position, program.env[1];
+MAD_SAT	uv.xy, n, fragment.texcoord[1].x, uv;
+MUL		uv.xy, uv, program.env[0];
+TEX		col, uv, texture[0], 2D;
+
+# crests glow (lava), troughs darken a little
+MAD		R0.x, rip.z, fragment.color.w, one.x;
+MUL		col.xyz, col, R0.x;
+
+# surface normal tilted against the slope
+SUB		N.xy, N, n;
+DP3		R0.x, N, N;
+RSQ		R0.x, R0.x;
+MUL		N.xyz, N, R0.x;
+
+DP3		R0.x, fragment.texcoord[3], fragment.texcoord[3];
+RSQ		R0.x, R0.x;
+MUL		E.xyz, fragment.texcoord[3], R0.x;
+
+DP3		ndv.x, N, E;
+CMP		N.xyz, ndv.x, -N, N;
+ABS		ndv.x, ndv.x;
+
+# Schlick: F = F0 + (1 - F0) * (1 - N.V)^5
+SUB		R0.x, one.x, ndv.x;
+MAX		R0.x, R0.x, 0;
+POW		R0.x, R0.x, misc.x;
+LRP		F.x, R0.x, one.x, fragment.texcoord[1].z;
+MUL		F.x, F.x, fragment.texcoord[1].w;
+
+MUL		R0, N, ndv.x;
+MAD		R0.xyz, R0, scaleTwo, -E;
+TEX		refl, R0, texture[3], CUBE;
+MUL		refl, refl, fragment.color;
+
+LRP		col.xyz, F.x, refl, col;
+
+MOV		result.color.xyz, col;
+MOV		result.color.w, one.x;
+
+END
+# End of Code Modification - Remaster Liquids

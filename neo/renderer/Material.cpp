@@ -60,6 +60,31 @@ idImage *idMaterial::GetPBRImage( void ) const {
 }
 // End of Code Modification - PBR Materials
 
+// Code Modification - Liquid Overlay
+/*
+=================
+idMaterial::GetPostProcessOverlay
+=================
+*/
+const idMaterial *idMaterial::GetPostProcessOverlay( void ) const {
+	if ( !postOverlayResolved ) {
+		postOverlayResolved = true;
+		postOverlay = NULL;
+		if ( postOverlayName.Length() ) {
+			const idMaterial *m = declManager->FindMaterial( postOverlayName, false );
+			// an overlay must sample the screen (post process sort) and must not chain further
+			if ( m && m != this && m->GetSort() >= SS_POST_PROCESS && !m->postOverlayName.Length() ) {
+				postOverlay = m;
+			} else {
+				common->Warning( "material '%s': postProcessOverlay '%s' is missing or is not a post process material",
+					GetName(), postOverlayName.c_str() );
+			}
+		}
+	}
+	return postOverlay;
+}
+// End of Code Modification - Liquid Overlay
+
 // Code Modification - Subsurface Scattering
 idCVar r_sssAutoMaterials( "r_sssAutoMaterials", "models/characters/;skin;flesh;/heads/", CVAR_RENDERER | CVAR_ARCHIVE, "';' separated parts of material names that get skin subsurface scattering without a \"subsurface\" keyword (case insensitive, empty = only marked materials). Only texels with a skin colored diffuse map scatter on these, so clothes and armor in the same texture stay sharp" );
 
@@ -219,6 +244,11 @@ void idMaterial::CommonInit() {
 	pbrRoughness = -1.0f;
 	pbrMetalness = -1.0f;
 	// End of Code Modification - PBR Materials
+	// Code Modification - Liquid Overlay
+	postOverlayName.Clear();
+	postOverlay = NULL;
+	postOverlayResolved = false;
+	// End of Code Modification - Liquid Overlay
 	// Code Modification - Subsurface Scattering
 	subsurfaceStrength = -1.0f;
 	subsurfaceWidth = 1.0f;
@@ -2162,6 +2192,14 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - PBR Materials
+		// Code Modification - Liquid Overlay: postProcessOverlay <material>
+		else if ( !token.Icmp( "postProcessOverlay" ) ) {
+			if ( src.ReadTokenOnLine( &token ) ) {
+				postOverlayName = token;
+			}
+			continue;
+		}
+		// End of Code Modification - Liquid Overlay
 		// Code Modification - Subsurface Scattering: subsurface / subsurfaceParms <strength> <width> /
 		// subsurfaceMap <imageprogram> / noSubsurface
 		else if ( !token.Icmp( "subsurface" ) ) {

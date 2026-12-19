@@ -1497,6 +1497,17 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			}
 			// End of Code Modification - GPU Particles
 
+			// Code Modification - Liquid Overlay: the overlay draws the same triangles after the scene,
+			// and liquid surfaces of the main view tell the ripple field where entities can make waves
+			const idMaterial *overlay = shader->GetPostProcessOverlay();
+			if ( overlay && overlay->IsDrawn() ) {
+				R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, overlay, vEntity->scissorRect, -1.0f );
+			}
+			if ( overlay || shader->GetSurfaceType() == SURFTYPE_LIQUID ) {
+				R_LiquidRipples_NoteSurface( tri, vEntity );
+			}
+			// End of Code Modification - Liquid Overlay
+
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all
 			tri->ambientViewCount = tr.viewCount;

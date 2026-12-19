@@ -443,6 +443,7 @@ public:
 	idImage *			accumImage;
 	idImage *			currentRenderImage;			// for SS_POST_PROCESS shaders
 	idImage *			currentRenderBlurImage;		// Code Modification - Frosted Glass: mipmapped scene copy
+	idImage *			liquidRipplesImage;			// Code Modification - Liquid Ripples: world ripple field
 	idImage *			scratchCubeMapImage;
 	idImage *			specularTableImage;			// 1D intensity texture with our specular function
 	idImage *			specular2DTableImage;		// 2D intensity texture with our specular function with variable specularity

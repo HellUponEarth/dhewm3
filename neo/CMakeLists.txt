@@ -633,6 +633,7 @@ set(src_renderer
 	renderer/Model_beam.cpp
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
+	renderer/LiquidRipples.cpp
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
