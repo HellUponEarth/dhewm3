@@ -216,6 +216,7 @@ struct studioDrag_t {
 	idList<studioCompMove_t> compItems;
 	idList<idVec3>		faceNormals;	// entity-space normal of each selected face at the start
 	idVec3				lastDelta;
+	idVec3				startSize;		// Code Modification - Studio Editor: selection size along the gizmo axes, for grid-snapped scaling
 };
 
 struct studioMessage_t {
@@ -399,7 +400,7 @@ studioEditor::studioEditor( void ) {
 	localSpace = false;
 	gridPower = 3;
 	snap = true;
-	rotateSnap = 15.0f;
+	rotateSnap = 0.0f;	// Code Modification - Studio Editor: 0 = the grid size in degrees
 	lit = true;
 	fourViews = false;
 	leftWidth = 260.0f;
@@ -1481,6 +1482,19 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 	d.pivot = pivot;
 	d.gizmoAxis = axis;
 	d.startMouse = mouse;
+	// Code Modification - Studio Editor: the selection's size along each gizmo axis (its world box
+	// measured along the axis), so scaling can snap the new size to whole grid steps
+	{
+		const idBounds sb = SelectionBounds();
+		d.startSize.Zero();
+		if ( !sb.IsCleared() ) {
+			const idVec3 size = sb[1] - sb[0];
+			for ( int i = 0; i < 3; i++ ) {
+				d.startSize[i] = idMath::Fabs( axis[i].x ) * size.x + idMath::Fabs( axis[i].y ) * size.y + idMath::Fabs( axis[i].z ) * size.z;
+			}
+		}
+	}
+	// End of Code Modification - Studio Editor
 	if ( handle >= HANDLE_X && handle <= HANDLE_Z ) {
 		d.axisDir = axis[ handle - HANDLE_X ];
 	} else if ( handle >= HANDLE_YZ && handle <= HANDLE_XY ) {
@@ -1543,9 +1557,12 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			return;
 		}
 		float angle = RAD2DEG( idMath::ATan( ( a.Cross( b ) ) * d.axisDir, a * b ) );
-		if ( fe->snap && fe->rotateSnap > 0.0f ) {
-			angle = SnapValue( angle, fe->rotateSnap );
+		// Code Modification - Studio Editor: rotateSnap 0 = snap to the grid size in degrees, like moves
+		if ( fe->snap ) {
+			const float step = ( fe->rotateSnap > 0.0f ) ? fe->rotateSnap : grid;
+			angle = SnapValue( angle, step );
 		}
+		// End of Code Modification - Studio Editor
 		x.rotation = idRotation( vec3_origin, d.axisDir, angle ).ToMat3();
 	} else if ( d.tool == TOOL_SCALE ) {
 		x.type = XFORM_SCALE;
@@ -1556,12 +1573,25 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
+			// Code Modification - Studio Editor: with snap on, the size along the axis changes in
+			// whole grid steps (never below one step)
+			const float size = d.startSize[ d.handle - HANDLE_X ];
+			if ( fe->snap && size > 0.5f ) {
+				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
+			}
+			// End of Code Modification - Studio Editor
 			x.scale[ d.handle - HANDLE_X ] = factor;
 		} else {
 			float factor = 1.0f + ( d.startMouse.y - mouse.y ) * 0.01f;
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
+			// Code Modification - Studio Editor: uniform scaling snaps the largest side to grid steps
+			const float size = Max( d.startSize.x, Max( d.startSize.y, d.startSize.z ) );
+			if ( fe->snap && size > 0.5f ) {
+				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
+			}
+			// End of Code Modification - Studio Editor
 			x.scale.Set( factor, factor, factor );
 		}
 	} else {
@@ -5616,9 +5646,10 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::TextDisabled( "2 points in a grid view or 3 on surfaces" );
 		}
 	}
-	ImGui::SameLine();
-	ImGui::TextDisabled( "|" );
-	ImGui::SameLine();
+	// Code Modification - Studio Editor: the toolbar has two rows (tools and their options, then
+	// snapping, view and play), so tool options never push other controls under the Play buttons
+	ImGui::NewLine();
+	// End of Code Modification - Studio Editor
 	if ( ImGui::Button( fe->localSpace ? "Local" : "World" ) ) {
 		fe->localSpace = !fe->localSpace;
 	}
@@ -5642,15 +5673,20 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth( 60 );
-	if ( ImGui::BeginCombo( "Angle", va( "%g", fe->rotateSnap ) ) ) {
-		static const float angles[] = { 1, 5, 15, 45, 90 };
-		for ( int i = 0; i < 5; i++ ) {
-			if ( ImGui::Selectable( va( "%g", angles[i] ), angles[i] == fe->rotateSnap ) ) {
+	// Code Modification - Studio Editor: "Grid" (0) snaps rotations to the grid size in degrees
+	if ( ImGui::BeginCombo( "Angle", fe->rotateSnap > 0.0f ? va( "%g", fe->rotateSnap ) : "Grid" ) ) {
+		static const float angles[] = { 0, 1, 5, 15, 45, 90 };
+		for ( int i = 0; i < 6; i++ ) {
+			if ( ImGui::Selectable( angles[i] > 0.0f ? va( "%g", angles[i] ) : va( "Grid (%d)", fe->GridSize() ), angles[i] == fe->rotateSnap ) ) {
 				fe->rotateSnap = angles[i];
 			}
 		}
 		ImGui::EndCombo();
 	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Rotation snap in degrees while Snap is on. Grid uses the grid size, like moves and scaling" );
+	}
+	// End of Code Modification - Studio Editor
 	ImGui::SameLine();
 	bool texLock = studio_textureLock.GetBool();
 	if ( ImGui::Checkbox( "Texture lock", &texLock ) ) {
@@ -5667,7 +5703,11 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 
 	// play buttons on the right
 	const float playWidth = ImGui::CalcTextSize( "Play from camera" ).x + ImGui::CalcTextSize( "Play" ).x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
-	ImGui::SameLine( Max( ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - playWidth - ImGui::GetStyle().WindowPadding.x ) );
+	// Code Modification - Studio Editor: right aligned, but never over the last control of the row
+	// (the cursor is already on the next line here, so measure from the last item instead)
+	const float rowEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
+	ImGui::SameLine( Max( rowEnd, ImGui::GetWindowWidth() - playWidth - ImGui::GetStyle().WindowPadding.x ) );
+	// End of Code Modification - Studio Editor
 	ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.20f, 0.45f, 0.22f, 1.0f ) );
 	ImGui::PushStyleColor( ImGuiCol_ButtonHovered, ImVec4( 0.26f, 0.58f, 0.28f, 1.0f ) );
 	if ( ImGui::Button( "Play" ) ) {
@@ -6717,7 +6757,9 @@ void Studio_DrawUI( void ) {
 	const ImGuiViewport *vp = ImGui::GetMainViewport();
 	const ImVec2 work = vp->WorkPos;
 	const ImVec2 workSize = vp->WorkSize;
-	const float toolbarH = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+	// Code Modification - Studio Editor: two toolbar rows
+	const float toolbarH = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y * 2.0f;
+	// End of Code Modification - Studio Editor
 	DrawToolbar( work, ImVec2( workSize.x, toolbarH ) );
 
 	const float top = work.y + toolbarH;
