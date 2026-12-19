@@ -97,10 +97,19 @@ bool Com_ApplyLauncherGraphics( void ) {
 
 // Code Modification - Launcher Editor: set when the player picked "Editor" instead of "Play"
 static bool launcherStartsEditor = false;
+// Code Modification - Forge Editor: which editor the button opens (Forge in builds without the MFC tools)
+static bool launcherEditorIsForge = false;
+// End of Code Modification - Forge Editor
 
 bool Com_LauncherStartsEditor( void ) {
 	return launcherStartsEditor;
 }
+
+// Code Modification - Forge Editor
+bool Com_LauncherStartsForge( void ) {
+	return launcherStartsEditor && launcherEditorIsForge;
+}
+// End of Code Modification - Forge Editor
 // End of Code Modification - Launcher Editor
 
 #if defined( IMGUI_DISABLE ) || defined( ID_DEDICATED )
@@ -445,6 +454,10 @@ struct launcherState_t {
 	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
 	launcherGfx_t			gfx[ GFX_COUNT ];
 	// End of Code Modification - Launcher Graphics
+	// Code Modification - Forge Editor: builds with the id tools can still open Radiant (their original
+	// Editor button); this remembers the choice. Builds without them only have Forge.
+	bool					editorClassic;
+	// End of Code Modification - Forge Editor
 };
 
 static void NormalizePath( idStr &path ) {
@@ -813,6 +826,13 @@ static idStr SettingsFile() {
 
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
+	// Code Modification - Forge Editor: Radiant stays the default where it exists (original path)
+#ifdef ID_ALLOW_TOOLS
+	st.editorClassic = true;
+#else
+	st.editorClassic = false;
+#endif
+	// End of Code Modification - Forge Editor
 	idStr file = SettingsFile();
 	FILE *f = file.Length() ? fopen( file.c_str(), "rb" ) : NULL;
 	if ( !f ) {
@@ -833,6 +853,12 @@ static void LoadSettings( launcherState_t &st ) {
 		idStr value = l.Right( l.Length() - space - 1 );
 		if ( key == "showAtStartup" ) {
 			st.showAtStartup = atoi( value.c_str() ) != 0;
+		// Code Modification - Forge Editor
+		} else if ( key == "editorClassic" ) {
+#ifdef ID_ALLOW_TOOLS
+			st.editorClassic = atoi( value.c_str() ) != 0;
+#endif
+		// End of Code Modification - Forge Editor
 		} else if ( key == "gameDir" ) {
 			st.wantedGameDir = value;
 		} else if ( key == "gameRoot" ) {
@@ -878,6 +904,7 @@ static void SaveSettings( const launcherState_t &st ) {
 	}
 	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
 	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
+	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 ); // Code Modification - Forge Editor
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
 		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
 		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
@@ -1747,26 +1774,43 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		ImGui::SetTooltip( "Start with \"+set com_launcher 2\" to bring it back when it's hidden." );
 	}
 	const float buttonWidth = ImGui::CalcTextSize( "Quit" ).x * 3.0f;
-	// Code Modification - Launcher Editor: the level editor only exists in builds with the id tools
-	// (TOOLS=ON, Visual Studio + MFC). Other builds have no editor, so the button isn't shown at all.
-#ifdef ID_ALLOW_TOOLS
+	// Code Modification - Launcher Editor: opens a level editor with the selected game and mods.
+	// Code Modification - Forge Editor: every build has Forge, the in-engine editor, so the button is always
+	// there. Builds with the id tools (TOOLS=ON, Visual Studio + MFC) can still pick Radiant instead with a
+	// right-click; Radiant stays their default so their original behaviour is unchanged.
 	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
 	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
 	if ( st.selectedGame >= 0 ) {
 		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
 			result = LAUNCHER_EDITOR;
 		}
-		if ( ImGui::IsItemHovered() ) {
-			ImGui::SetTooltip( "Start the selected game and mods straight in the level editor (Radiant),\n"
-				"like starting with \"+editor\". The game runs in a window." );
+#ifdef ID_ALLOW_TOOLS
+		if ( ImGui::BeginPopupContextItem( "##editorkind" ) ) {
+			if ( ImGui::RadioButton( "Forge (in-engine editor)", !st.editorClassic ) ) {
+				st.editorClassic = false;
+			}
+			if ( ImGui::RadioButton( "Radiant (classic editor)", st.editorClassic ) ) {
+				st.editorClassic = true;
+			}
+			ImGui::EndPopup();
 		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( st.editorClassic
+				? "Start the selected game and mods straight in the level editor (Radiant),\n"
+				  "like starting with \"+editor\". The game runs in a window.\nRight-click to use Forge, the in-engine editor, instead."
+				: "Start the selected game and mods in Forge, the in-engine level editor.\nRight-click to use Radiant instead." );
+		}
+#else
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Start the selected game and mods in Forge, the in-engine level editor\n"
+				"(same as the \"forge\" console command)." );
+		}
+#endif
 	} else {
 		ImGui::Dummy( ImVec2( editorWidth, 0 ) );
 	}
 	ImGui::SameLine();
-#else
-	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - ImGui::GetStyle().ItemSpacing.x );
-#endif
+	// End of Code Modification - Forge Editor
 	// End of Code Modification - Launcher Editor
 	// without a game there is nothing to play, so the button is hidden rather than greyed out
 	if ( st.selectedGame >= 0 ) {
@@ -1995,6 +2039,7 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	// Code Modification - Launcher Editor: the editor starts the same game and mods as Play
 	bool play = ( result == LAUNCHER_PLAY || result == LAUNCHER_EDITOR );
 	launcherStartsEditor = ( result == LAUNCHER_EDITOR );
+	launcherEditorIsForge = !st->editorClassic; // Code Modification - Forge Editor
 	// End of Code Modification - Launcher Editor
 	if ( play && st->selectedGame >= 0 ) {
 		ApplySelection( *st );

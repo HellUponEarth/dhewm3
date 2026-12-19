@@ -1,0 +1,429 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Forge Editor
+// Forge's render world: turns the document's entities, brushes, patches and lights into
+// render entities and lights of a private idRenderWorld, so the editor shows the map with
+// the engine's full renderer (every new renderer feature included) without running the game.
+
+#include "framework/forge/ForgeLocal.h"
+
+#include "framework/Common.h"
+#include "framework/DeclManager.h"
+#include "framework/Game.h"
+#include "renderer/tr_local.h"
+#include "renderer/Model_local.h"
+#include "renderer/ModelManager.h"
+
+forgeScene::forgeScene( void ) {
+	world = NULL;
+}
+
+void forgeScene::Init( void ) {
+	if ( world ) {
+		return;
+	}
+	world = renderSystem->AllocRenderWorld();
+	// no .proc: a single area that every entity and light is linked into
+	world->InitFromMap( NULL );
+}
+
+void forgeScene::FreeEntity( forgeEntity *ent ) {
+	if ( world ) {
+		if ( ent->renderEntity >= 0 ) {
+			world->FreeEntityDef( ent->renderEntity );
+		}
+		if ( ent->lightDef >= 0 ) {
+			world->FreeLightDef( ent->lightDef );
+		}
+	}
+	ent->renderEntity = -1;
+	ent->lightDef = -1;
+	if ( ent->ownModel ) {
+		renderModelManager->FreeModel( ent->ownModel );
+		ent->ownModel = NULL;
+	}
+	ent->geometryDirty = true;
+	ent->renderDirty = true;
+}
+
+void forgeScene::FreeAll( forgeDoc &doc ) {
+	for ( int i = 0; i < doc.entities.Num(); i++ ) {
+		FreeEntity( doc.entities[i] );
+	}
+}
+
+void forgeScene::Shutdown( void ) {
+	if ( world ) {
+		renderSystem->FreeRenderWorld( world );
+		world = NULL;
+	}
+}
+
+/*
+================
+forgeScene::UpdateEntityDisplay
+
+Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs,
+the same keys Radiant uses, so every game and mod's defs show up sensibly.
+================
+*/
+void forgeScene::UpdateEntityDisplay( forgeEntity *ent ) {
+	const idDict *def = gameEdit ? gameEdit->FindEntityDefDict( ent->ClassName(), false ) : NULL;
+
+	idVec3 color( 0.4f, 0.8f, 1.0f );
+	if ( def ) {
+		def->GetVector( "editor_color", "0.4 0.8 1", color );
+	}
+	ent->editorColor = idVec4( color.x, color.y, color.z, 1.0f );
+
+	ent->isLight = !idStr::Icmp( ent->ClassName(), "light" ) || ( def && !idStr::Icmp( def->GetString( "spawnclass" ), "idLight" ) );
+
+	idVec3 mins( -8, -8, -8 ), maxs( 8, 8, 8 );
+	if ( def && def->GetString( "editor_mins", NULL ) && def->GetString( "editor_maxs", NULL ) ) {
+		mins = def->GetVector( "editor_mins" );
+		maxs = def->GetVector( "editor_maxs" );
+		if ( mins.x > maxs.x || mins.y > maxs.y || mins.z > maxs.z ) {
+			// some defs use "?" for brush entities: fall back to a small box
+			mins.Set( -8, -8, -8 );
+			maxs.Set( 8, 8, 8 );
+		}
+	}
+	ent->localBounds = idBounds( mins, maxs );
+
+	if ( ent->data.brushes.Num() || ent->data.patches.Num() ) {
+		idBounds b;
+		b.Clear();
+		for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
+			if ( ent->data.brushes[i].IsValid() ) {
+				b.AddBounds( ent->data.brushes[i].bounds );
+			}
+		}
+		for ( int i = 0; i < ent->data.patches.Num(); i++ ) {
+			for ( int j = 0; j < ent->data.patches[i].verts.Num(); j++ ) {
+				b.AddPoint( ent->data.patches[i].verts[j].xyz );
+			}
+		}
+		if ( !b.IsCleared() ) {
+			ent->localBounds = b;
+		}
+	}
+}
+
+/*
+================
+forgeScene::BuildBrushModel
+
+One render model per entity with one surface per material, built from the brush
+windings and patch tessellation exactly like dmap does (texture vectors from the
+brush primitive matrix, patch subdivision with the default curve error).
+================
+*/
+idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
+	struct matSurf_t {
+		const idMaterial *	material;
+		idList<idDrawVert>	verts;
+		idList<glIndex_t>	indexes;
+	};
+	idList<matSurf_t> surfs;
+
+	const idVec3 origin = ent->IsWorld() ? vec3_origin : ent->Origin();
+
+	// find or add the surface for a material
+	#define FORGE_SURF_FOR( mat, out ) { out = NULL; \
+		for ( int s_ = 0; s_ < surfs.Num(); s_++ ) { if ( surfs[s_].material == mat ) { out = &surfs[s_]; break; } } \
+		if ( !out ) { out = &surfs.Alloc(); out->material = mat; } }
+
+	for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
+		forgeBrush &brush = ent->data.brushes[b];
+		if ( !brush.windings.Num() ) {
+			brush.BuildWindings();
+		}
+		for ( int s = 0; s < brush.sides.Num(); s++ ) {
+			const idWinding &w = brush.windings[s];
+			if ( w.GetNumPoints() < 3 ) {
+				continue;
+			}
+			const forgeBrushSide_t &side = brush.sides[s];
+			const idMaterial *mat = declManager->FindMaterial( side.material );
+			matSurf_t *surf;
+			FORGE_SURF_FOR( mat, surf );
+
+			idMapBrushSide tmp;
+			idVec4 tv[2];
+			tmp.SetPlane( side.plane );
+			tmp.SetTextureMatrix( side.texMat );
+			tmp.GetTextureVectors( tv );
+
+			int firstVert = surf->verts.Num();
+			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+				idDrawVert &dv = surf->verts.Alloc();
+				dv.Clear();
+				dv.xyz = w[k].ToVec3();
+				// texture vectors are world space: st = ( local + entity origin ) . v + offset
+				const idVec3 worldPos = dv.xyz + origin;
+				dv.st[0] = worldPos * tv[0].ToVec3() + tv[0][3];
+				dv.st[1] = worldPos * tv[1].ToVec3() + tv[1][3];
+				dv.normal = side.plane.Normal();
+				dv.color[0] = dv.color[1] = dv.color[2] = dv.color[3] = 255;
+			}
+			// same fan order as dmap's WindingToTriList
+			for ( int k = 2; k < w.GetNumPoints(); k++ ) {
+				surf->indexes.Append( firstVert );
+				surf->indexes.Append( firstVert + k - 1 );
+				surf->indexes.Append( firstVert + k );
+			}
+		}
+	}
+
+	for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
+		const forgePatch_t &patch = ent->data.patches[p];
+		if ( patch.width < 3 || patch.height < 3 || patch.verts.Num() != patch.width * patch.height ) {
+			continue;
+		}
+		idSurface_Patch cp( patch.width, patch.height );
+		cp.SetSize( patch.width, patch.height );
+		for ( int k = 0; k < patch.verts.Num(); k++ ) {
+			cp[k] = patch.verts[k];
+		}
+		if ( patch.explicitSubdivisions ) {
+			cp.SubdivideExplicit( patch.horzSubdivisions, patch.vertSubdivisions, true );
+		} else {
+			cp.Subdivide( DEFAULT_CURVE_MAX_ERROR, DEFAULT_CURVE_MAX_ERROR, DEFAULT_CURVE_MAX_LENGTH, true );
+		}
+		const idMaterial *mat = declManager->FindMaterial( patch.material );
+		matSurf_t *surf;
+		FORGE_SURF_FOR( mat, surf );
+		int firstVert = surf->verts.Num();
+		for ( int k = 0; k < cp.GetNumVertices(); k++ ) {
+			idDrawVert &dv = surf->verts.Alloc();
+			dv = cp[k];
+			dv.color[0] = dv.color[1] = dv.color[2] = dv.color[3] = 255;
+		}
+		const int *idx = cp.GetIndexes();
+		for ( int k = 0; k < cp.GetNumIndexes(); k++ ) {
+			surf->indexes.Append( firstVert + idx[k] );
+		}
+	}
+	#undef FORGE_SURF_FOR
+
+	if ( !surfs.Num() ) {
+		return NULL;
+	}
+
+	idRenderModel *model = renderModelManager->AllocModel();
+	model->InitEmpty( va( "_forge_brushes_%d", ent->data.uid ) );
+	for ( int i = 0; i < surfs.Num(); i++ ) {
+		matSurf_t &ms = surfs[i];
+		if ( !ms.indexes.Num() ) {
+			continue;
+		}
+		srfTriangles_t *tri = model->AllocSurfaceTriangles( ms.verts.Num(), ms.indexes.Num() );
+		tri->numVerts = ms.verts.Num();
+		tri->numIndexes = ms.indexes.Num();
+		memcpy( tri->verts, ms.verts.Ptr(), ms.verts.Num() * sizeof( idDrawVert ) );
+		memcpy( tri->indexes, ms.indexes.Ptr(), ms.indexes.Num() * sizeof( glIndex_t ) );
+		// faces carry their own normals: generating them would smooth across brush edges
+		tri->generateNormals = false;
+
+		modelSurface_t surf;
+		surf.id = i;
+		surf.shader = ms.material;
+		surf.geometry = tri;
+		model->AddSurface( surf );
+	}
+	model->FinishSurfaces();
+	return model;
+}
+
+/*
+================
+forgeScene::BuildEntity
+================
+*/
+void forgeScene::BuildEntity( forgeEntity *ent, bool visible ) {
+	// the old handles always go; the model only when the geometry changed
+	if ( ent->renderEntity >= 0 ) {
+		world->FreeEntityDef( ent->renderEntity );
+		ent->renderEntity = -1;
+	}
+	if ( ent->lightDef >= 0 ) {
+		world->FreeLightDef( ent->lightDef );
+		ent->lightDef = -1;
+	}
+	const bool hasPrimitives = ent->data.brushes.Num() || ent->data.patches.Num();
+	if ( ent->ownModel && ( ent->geometryDirty || !hasPrimitives ) ) {
+		renderModelManager->FreeModel( ent->ownModel );
+		ent->ownModel = NULL;
+	}
+
+	UpdateEntityDisplay( ent );
+	ent->hasModel = false;
+	ent->shown = visible;
+	ent->renderDirty = false;
+
+	if ( !visible ) {
+		ent->geometryDirty = !hasPrimitives ? false : ent->geometryDirty;
+		return;
+	}
+
+	// spawn args as the game would see them: the map's keys over the entityDef's defaults
+	idDict args = ent->data.args;
+	const idDict *def = gameEdit ? gameEdit->FindEntityDefDict( ent->ClassName(), false ) : NULL;
+	if ( def ) {
+		args.SetDefaults( def );
+	}
+	if ( ent->IsWorld() ) {
+		args.Delete( "origin" );
+	}
+
+	// lights
+	if ( ent->isLight && gameEdit ) {
+		memset( &ent->rlight, 0, sizeof( ent->rlight ) );
+		gameEdit->ParseSpawnArgsToRenderLight( &args, &ent->rlight );
+		ent->lightDef = world->AddLightDef( &ent->rlight );
+	}
+
+	memset( &ent->rent, 0, sizeof( ent->rent ) );
+
+	// brush entities: worldspawn, or anything with brushes/patches whose "model" is not a real model
+	// (func_* entities store their own name as model, which only exists after dmap)
+	const char *modelName = args.GetString( "model" );
+	const bool modelIsOwnBrushes = !modelName[0] || !idStr::Icmp( modelName, ent->Name() );
+	if ( hasPrimitives && modelIsOwnBrushes ) {
+		if ( ent->geometryDirty || !ent->ownModel ) {
+			ent->ownModel = BuildBrushModel( ent );
+		}
+		ent->geometryDirty = false;
+		if ( !ent->ownModel ) {
+			return;
+		}
+		if ( gameEdit ) {
+			args.Delete( "model" );
+			gameEdit->ParseSpawnArgsToRenderEntity( &args, &ent->rent );
+		}
+		ent->rent.hModel = ent->ownModel;
+		if ( ent->IsWorld() ) {
+			ent->rent.origin.Zero();
+			ent->rent.axis.Identity();
+		}
+		ent->rent.bounds = ent->ownModel->Bounds( &ent->rent );
+		ent->rent.entityNum = ent->data.uid;
+		ent->renderEntity = world->AddEntityDef( &ent->rent );
+		ent->hasModel = true;
+		return;
+	}
+	ent->geometryDirty = false;
+
+	// point entities with a model (including md5 characters, shown posed in their idle anim)
+	if ( modelName[0] && gameEdit ) {
+		gameEdit->ParseSpawnArgsToRenderEntity( &args, &ent->rent );
+		if ( !ent->rent.hModel || ent->rent.hModel->IsDefaultModel() ) {
+			return;
+		}
+		if ( dynamic_cast<idRenderModelMD5 *>( ent->rent.hModel ) ) {
+			// an md5 needs joints every frame; the game provides them, the editor uses a posed snapshot
+			idStr animClass = ent->ClassName();
+			if ( !idStr::Icmp( animClass, "func_static" ) || !idStr::Icmp( animClass, "func_animate" ) ) {
+				if ( args.GetString( "animclass", NULL ) ) {
+					animClass = args.GetString( "animclass" );
+				}
+			}
+			const char *anim = args.GetString( "anim", "idle" );
+			int frame = args.GetInt( "frame" ) + 1;
+			if ( frame < 1 ) {
+				frame = 1;
+			}
+			idRenderModel *posed = gameEdit->ANIM_CreateMeshForAnim( ent->rent.hModel, animClass, anim, frame, false );
+			if ( !posed ) {
+				posed = gameEdit->ANIM_CreateMeshForAnim( ent->rent.hModel, animClass, "af_pose", 1, false );
+			}
+			if ( !posed ) {
+				return;
+			}
+			ent->ownModel = posed;
+			ent->rent.hModel = posed;
+			ent->rent.numJoints = 0;
+			ent->rent.joints = NULL;
+		} else if ( ent->rent.hModel->IsDynamicModel() == DM_CACHED ) {
+			return;	// other skeletal kinds need the game: shown as their editor box
+		}
+		ent->rent.callback = NULL;
+		ent->rent.bounds = ent->rent.hModel->Bounds( &ent->rent );
+		ent->rent.entityNum = ent->data.uid;
+		ent->renderEntity = world->AddEntityDef( &ent->rent );
+		if ( !ent->rent.bounds.IsCleared() && ent->rent.bounds.GetVolume() > 0.0f ) {
+			ent->localBounds = ent->rent.bounds;
+		}
+		ent->hasModel = true;
+	}
+}
+
+/*
+================
+forgeScene::Sync
+================
+*/
+void forgeScene::Sync( forgeDoc &doc, const idStrList &hiddenLayers ) {
+	if ( !world ) {
+		return;
+	}
+	for ( int i = 0; i < doc.entities.Num(); i++ ) {
+		forgeEntity *ent = doc.entities[i];
+		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
+		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
+			BuildEntity( ent, visible );
+		}
+	}
+}
+
+/*
+================
+forgeScene::TraceModels
+
+Precise picking against what is drawn (brush models, static models, posed md5s).
+renderEntity_t::entityNum carries the editor uid.
+================
+*/
+forgeEntity *forgeScene::TraceModels( forgeDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
+	fraction = 1.0f;
+	if ( !world ) {
+		return NULL;
+	}
+	forgeEntity *best = NULL;
+	for ( int i = 0; i < doc.entities.Num(); i++ ) {
+		forgeEntity *ent = doc.entities[i];
+		if ( ent->renderEntity < 0 || !ent->shown ) {
+			continue;
+		}
+		modelTrace_t tr;
+		if ( world->ModelTrace( tr, ent->renderEntity, start, end, 0.0f ) && tr.fraction < fraction ) {
+			fraction = tr.fraction;
+			best = ent;
+		}
+	}
+	return best;
+}
+
+// End of Code Modification - Forge Editor

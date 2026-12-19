@@ -1,0 +1,262 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+#ifndef __FORGE_LOCAL_H__
+#define __FORGE_LOCAL_H__
+
+// Code Modification - Forge Editor
+// Internal types shared by the Forge editor's source files (document, scene and UI).
+// Nothing outside framework/forge/ includes this; the engine only uses Forge.h.
+
+#include "sys/platform.h"
+#include "idlib/Str.h"
+#include "idlib/containers/StrList.h"
+#include "idlib/Dict.h"
+#include "idlib/MapFile.h"
+#include "idlib/geometry/Winding.h"
+#include "idlib/geometry/DrawVert.h"
+#include "idlib/bv/Bounds.h"
+#include "idlib/math/Plane.h"
+#include "idlib/math/Matrix.h"
+#include "renderer/RenderWorld.h"
+
+class idRenderModel;
+
+/*
+===============================================================================
+
+	Document data. Everything in forgeEntityData_t is plain value data so a whole
+	entity can be copied for undo/redo. Brush planes and patch vertices are kept
+	in the same space the .map file uses: relative to the entity's "origin" key
+	(worldspawn has no origin, so its brushes are in world space). The entity's
+	"rotation"/"angle" is applied on top when rendering, exactly as the game does
+	with the models dmap builds from them.
+
+===============================================================================
+*/
+
+struct forgeBrushSide_t {
+	idPlane					plane;			// entity-local; the normal points out of the brush
+	idVec3					texMat[2];		// Doom 3 brush primitive texture matrix
+	idStr					material;
+};
+
+class forgeBrush {
+public:
+	idList<forgeBrushSide_t> sides;
+	idDict					epairs;			// primitive key/values, kept for a lossless round trip
+
+	// derived from the sides by BuildWindings(), not saved
+	idList<idWinding>		windings;		// one per side (may be empty for a redundant side), entity-local
+	idBounds				bounds;			// entity-local
+
+	void					BuildWindings( void );
+	bool					IsValid( void ) const { return !bounds.IsCleared(); }
+							// ray in entity-local space; returns the distance along dir (dir is unit length)
+	bool					RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const;
+							// moveGeometry = false only shifts the textures (used when the owning entity's origin moves)
+	void					Translate( const idVec3 &delta, bool moveGeometry, bool textureLock );
+	void					Transform( const idVec3 &pivot, const idMat3 &linear );	// any invertible linear map around pivot
+};
+
+struct forgePatch_t {
+	idStr					material;
+	int						width;
+	int						height;
+	idList<idDrawVert>		verts;			// width * height control points, entity-local
+	bool					explicitSubdivisions;
+	int						horzSubdivisions;
+	int						vertSubdivisions;
+	idDict					epairs;			// primitive key/values (rarely used, kept for a lossless round trip)
+};
+
+struct forgeEntityData_t {
+	int						uid;			// stable id inside this editing session (not saved)
+	idDict					args;
+	idList<forgeBrush>		brushes;
+	idList<forgePatch_t>	patches;
+};
+
+/*
+===============================================================================
+
+	Runtime entity: document data plus the render handles that show it.
+
+===============================================================================
+*/
+
+class forgeEntity {
+public:
+							forgeEntity( void );
+							~forgeEntity( void );
+
+	forgeEntityData_t		data;
+
+	// render state, owned by forgeScene
+	qhandle_t				renderEntity;
+	qhandle_t				lightDef;
+	idRenderModel *			ownModel;		// brush/patch model or posed md5 mesh built for this entity
+	renderEntity_t			rent;
+	renderLight_t			rlight;
+	bool					geometryDirty;	// brushes/patches changed: rebuild the model
+	bool					renderDirty;	// keys changed: update the render entity / light
+	bool					shown;			// false while its layer is hidden
+
+	// editor display, refreshed with the render state
+	idBounds				localBounds;	// selection box in entity space
+	idVec4					editorColor;
+	bool					isLight;
+	bool					hasModel;
+
+	const char *			Name( void ) const { return data.args.GetString( "name" ); }
+	const char *			ClassName( void ) const { return data.args.GetString( "classname" ); }
+	bool					IsWorld( void ) const { return idStr::Icmp( ClassName(), "worldspawn" ) == 0; }
+	idVec3					Origin( void ) const { return data.args.GetVector( "origin" ); }
+	idMat3					Axis( void ) const;
+	void					SetOrigin( const idVec3 &org );
+	void					SetAxis( const idMat3 &axis );
+	const char *			Layer( void ) const;
+	idBounds				WorldBounds( void ) const;
+	void					MarkDirty( bool geometry ) { renderDirty = true; if ( geometry ) { geometryDirty = true; } }
+};
+
+/*
+===============================================================================
+
+	Undo/redo: each step stores whole-entity snapshots of everything it touched,
+	before and after. Simple and robust; entities are small next to the cost of
+	the operations that change them.
+
+===============================================================================
+*/
+
+struct forgeUndoEntry_t {
+	int						uid;
+	bool					existedBefore;
+	bool					existsAfter;
+	int						indexBefore;
+	int						indexAfter;
+	forgeEntityData_t		before;
+	forgeEntityData_t		after;
+};
+
+struct forgeUndoStep_t {
+	idStr					name;
+	int						time;			// Sys_Milliseconds() when it ended
+	bool					mergeable;		// consecutive edits of the same field fold into one step
+	idList<forgeUndoEntry_t> entries;
+};
+
+/*
+===============================================================================
+
+	Document.
+
+===============================================================================
+*/
+
+class forgeDoc {
+public:
+							forgeDoc( void );
+							~forgeDoc( void );
+
+	idList<forgeEntity *>	entities;		// [0] is always worldspawn
+	idStr					mapName;		// "forge/untitled" style: relative to maps/, no extension; empty = never saved
+	bool					modified;
+	idStrList				layers;			// "Default" is always first
+
+	void					Clear( void );
+	void					New( void );
+	bool					Load( const char *name );	// name relative to maps/, extension optional
+	bool					Save( const char *name );
+
+	forgeEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
+	forgeEntity *			FindByUid( int uid ) const;
+	int						IndexOfUid( int uid ) const;
+	forgeEntity *			FindByName( const char *name ) const;
+	idStr					UniqueName( const char *classname ) const;
+	forgeEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
+	void					DeleteEntity( int uid );
+	void					CollectLayers( void );
+	int						NewUid( void ) { return nextUid++; }
+
+	// undo
+								// mergeable: an inspector field edit; repeated edits of the same entities within a second
+							// become one undo step, so dragging a value or a colour doesn't flood the history
+	void					BeginChange( const char *name, bool mergeable = false );
+	void					Touch( forgeEntity *ent );		// call before changing or deleting an entity
+	void					NoteCreated( forgeEntity *ent );	// call after creating an entity
+	void					EndChange( void );
+	bool					CanUndo( void ) const { return undoSteps.Num() > 0; }
+	bool					CanRedo( void ) const { return redoSteps.Num() > 0; }
+	const char *			UndoName( void ) const { return undoSteps.Num() ? undoSteps[ undoSteps.Num() - 1 ]->name.c_str() : ""; }
+	const char *			RedoName( void ) const { return redoSteps.Num() ? redoSteps[ redoSteps.Num() - 1 ]->name.c_str() : ""; }
+	void					Undo( void );
+	void					Redo( void );
+	void					ClearUndo( void );
+
+	// called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
+	void					( *onEntityRemoved )( forgeEntity *ent );
+
+private:
+	int						nextUid;
+	idList<forgeUndoStep_t *> undoSteps;
+	idList<forgeUndoStep_t *> redoSteps;
+	forgeUndoStep_t *		current;
+	int						changeDepth;
+
+	void					ApplyStep( forgeUndoStep_t *step, bool undo );
+	forgeUndoEntry_t *		FindEntry( int uid );
+};
+
+/*
+===============================================================================
+
+	Scene: the editor's own render world, kept in sync with the document.
+
+===============================================================================
+*/
+
+class forgeScene {
+public:
+							forgeScene( void );
+
+	idRenderWorld *			world;
+
+	void					Init( void );
+	void					Shutdown( void );
+	void					Sync( forgeDoc &doc, const idStrList &hiddenLayers );	// creates/updates dirty entities
+	void					FreeEntity( forgeEntity *ent );
+	void					FreeAll( forgeDoc &doc );
+	void					UpdateEntityDisplay( forgeEntity *ent );	// bounds/color/light flags without rendering
+	forgeEntity *			TraceModels( forgeDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
+
+private:
+	void					BuildEntity( forgeEntity *ent, bool visible );
+	idRenderModel *			BuildBrushModel( forgeEntity *ent );
+};
+
+// End of Code Modification - Forge Editor
+
+#endif /* !__FORGE_LOCAL_H__ */
