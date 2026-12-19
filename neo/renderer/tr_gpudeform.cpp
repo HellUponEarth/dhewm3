@@ -531,6 +531,7 @@ static bool GD_Flare( drawSurf_t *surf, gdJob_t &job ) {
 	if ( tri->numVerts != 4 || tri->numIndexes != 6 || !tri->verts || !tri->indexes ) {
 		return false;
 	}
+	R_GpuSkin_EnsureCpuPositions( tri );	// the plane below reads positions (no-op for all but pending MD5 surfaces)
 	// the cheap per surface decisions stay on the CPU; early outs go to the original code
 	idPlane plane;
 	if ( !plane.FromPoints( tri->verts[tri->indexes[0]].xyz, tri->verts[tri->indexes[1]].xyz, tri->verts[tri->indexes[2]].xyz ) ) {

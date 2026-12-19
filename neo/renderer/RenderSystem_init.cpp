@@ -889,6 +889,9 @@ void R_InitOpenGL( void ) {
 	R_GpuLightCull_InitGL();
 	R_GpuDeform_InitGL();
 	// End of Code Modification - GPU Compute
+	// Code Modification - GPU Shadow Volumes: forget the old context (objects are created on first use).
+	R_GpuShadow_InitGL();
+	// End of Code Modification - GPU Shadow Volumes
 
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
@@ -2229,6 +2232,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	R_GpuLightCull_ShutdownGL();
 	R_GpuDeform_ShutdownGL();
 	// End of Code Modification - GPU Compute
+	// Code Modification - GPU Shadow Volumes: free its GL objects while the context still exists.
+	R_GpuShadow_ShutdownGL();
+	// End of Code Modification - GPU Shadow Volumes
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
 	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
 	R_GpuCull_ShutdownGL();
@@ -2615,6 +2621,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	R_GpuLightCull_ShutdownGL();
 	R_GpuDeform_ShutdownGL();
 	// End of Code Modification - GPU Compute
+	// Code Modification - GPU Shadow Volumes: free its GL objects while the context still exists.
+	R_GpuShadow_ShutdownGL();
+	// End of Code Modification - GPU Shadow Volumes
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
 	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
 	R_GpuCull_ShutdownGL();

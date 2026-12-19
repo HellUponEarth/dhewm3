@@ -117,6 +117,8 @@ void R_CalcInteractionCullBits( const idRenderEntityLocal *ent, const srfTriangl
 		return;
 	}
 
+	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: per vertex culling reads positions
+
 	cullInfo.cullBits = (byte *) R_StaticAlloc( tri->numVerts * sizeof( cullInfo.cullBits[0] ) );
 	SIMDProcessor->Memset( cullInfo.cullBits, 0, tri->numVerts * sizeof( cullInfo.cullBits[0] ) );
 
@@ -330,6 +332,16 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 		return newTri;
 	}
 	// End of Code Modification - GPU Light Culling
+	// Code Modification - Full GPU Skinning: per triangle light culling would force a CPU skin of a surface
+	// whose positions only exist on the GPU. Light all its triangles instead, like the BFG edition does for
+	// skinned meshes: the light pass is scissored and the light textures are zero outside the light.
+	if ( R_GpuSkin_CpuPositionsPending( tri ) ) {
+		R_ReferenceStaticTriSurfIndexes( newTri, tri );
+		newTri->numIndexes = tri->numIndexes;
+		newTri->bounds = tri->bounds;
+		return newTri;
+	}
+	// End of Code Modification - Full GPU Skinning
 
 	// calculate cull information
 	if ( !includeBackFaces ) {
@@ -925,6 +937,12 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 			// if the light has an optimized shadow volume, don't create shadows for any models that are part of the base areas
 			if ( lightDef->parms.prelightModel == NULL || !model->IsStaticWorldModel() || !r_useOptimizedShadows.GetBool() ) {
 
+				// Code Modification - GPU Shadow Volumes: the GPU extrudes the volume from the ambient vertex cache
+				// every frame, so no CPU silhouette determination, no shadow indexes and no shadow vertex upload.
+				if ( R_GpuShadow_UseForSurface( tri, shadowGen ) ) {
+					sint->shadowTris = R_GpuShadow_CreateVolume( tri );
+				} else
+				// End of Code Modification - GPU Shadow Volumes
 				// this is the only place during gameplay (outside the utilities) that R_CreateShadowVolume() is called
 				sint->shadowTris = R_CreateShadowVolume( entityDef, tri, lightDef, shadowGen, sint->cullInfo );
 				if ( sint->shadowTris ) {
@@ -1237,6 +1255,24 @@ void idInteraction::AddActiveInteraction( void ) {
 					continue;
 				}
 			}
+
+			// Code Modification - GPU Shadow Volumes: drawn from the ambient vertex cache of the source surface
+			// with the volume's own index buffers; none of the shadow cache handling below applies.
+			if ( shadowTris->gpuShadowVolume ) {
+				if ( !R_GpuShadow_PrepareVolume( shadowTris ) ) {
+					continue;
+				}
+				bool inside = R_PotentiallyInsideInfiniteShadow( sint->ambientTris, localViewOrigin, localLightOrigin );
+				if ( sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ) ) {
+					R_LinkLightSurf( &vLight->localShadows,
+						shadowTris, vEntity, lightDef, NULL, shadowScissor, inside );
+				} else {
+					R_LinkLightSurf( &vLight->globalShadows,
+						shadowTris, vEntity, lightDef, NULL, shadowScissor, inside );
+				}
+				continue;
+			}
+			// End of Code Modification - GPU Shadow Volumes
 
 			// copy the shadow vertexes to the vertex cache if they have been purged
 

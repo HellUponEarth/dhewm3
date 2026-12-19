@@ -56,6 +56,8 @@ localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float r
 
 	hit.fraction = 1.0f;
 
+	R_GpuSkin_EnsureCpuPositions( tri );	// Code Modification - Full GPU Skinning: traces read the positions
+
 	// create two planes orthogonal to each other that intersect along the trace
 	startDir = end - start;
 	startDir.Normalize();

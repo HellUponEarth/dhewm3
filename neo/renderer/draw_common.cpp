@@ -1349,7 +1349,10 @@ RB_T_Shadow
 the shadow volumes face INSIDE
 =====================
 */
-static void RB_T_Shadow( const drawSurf_t *surf ) {
+// Code Modification - GPU Shadow Volumes: the original RB_T_Shadow() body, renamed so that the wrapper
+// below can bind and unbind the geometry shader programs around all of its early returns.
+static void RB_T_ShadowBody( const drawSurf_t *surf ) {
+// End of Code Modification - GPU Shadow Volumes
 	const srfTriangles_t	*tri;
 
 	// set the light position if we are using a vertex program to project the rear surfaces
@@ -1364,11 +1367,15 @@ static void RB_T_Shadow( const drawSurf_t *surf ) {
 
 	tri = surf->geo;
 
+	// Code Modification - GPU Shadow Volumes: a GPU volume reads the ambient cache, bound by RB_GpuShadow_Begin().
+	if ( !tri->gpuShadowVolume ) {
+	// End of Code Modification - GPU Shadow Volumes
 	if ( !tri->shadowCache ) {
 		return;
 	}
 
 	qglVertexPointer( 4, GL_FLOAT, sizeof( shadowCache_t ), vertexCache.Position(tri->shadowCache) );
+	} // Code Modification - GPU Shadow Volumes
 
 	// we always draw the sil planes, but we may not need to draw the front or rear caps
 	int	numIndexes;
@@ -1525,6 +1532,20 @@ static void RB_T_Shadow( const drawSurf_t *surf ) {
 		}
 	}
 }
+
+// Code Modification - GPU Shadow Volumes: all stencil logic stays in RB_T_ShadowBody(); a GPU volume only
+// changes what RB_DrawShadowElementsWithCounters() draws.
+static void RB_T_Shadow( const drawSurf_t *surf ) {
+	if ( surf->geo->gpuShadowVolume ) {
+		if ( RB_GpuShadow_Begin( surf ) ) {
+			RB_T_ShadowBody( surf );
+		}
+		RB_GpuShadow_End();
+		return;
+	}
+	RB_T_ShadowBody( surf );
+}
+// End of Code Modification - GPU Shadow Volumes
 
 /*
 =====================

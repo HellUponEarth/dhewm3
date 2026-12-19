@@ -639,6 +639,12 @@ void RB_ShowSilhouette( void ) {
 
 				const srfTriangles_t	*tri = surf->geo;
 
+				// Code Modification - GPU Shadow Volumes: built on the GPU, no CPU indexes or shadow vertexes to show.
+				if ( tri->gpuShadowVolume ) {
+					continue;
+				}
+				// End of Code Modification - GPU Shadow Volumes
+
 				qglVertexPointer( 3, GL_FLOAT, sizeof( shadowCache_t ), vertexCache.Position( tri->shadowCache ) );
 				qglBegin( GL_LINES );
 

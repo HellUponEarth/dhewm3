@@ -1723,6 +1723,10 @@ The original refit (see RT_UpdateDynamic), also used to bring the CPU copy up to
 ==================
 */
 static void RT_CpuRefit( rtDynamicEntry_t *e, const idRenderModel *model ) {
+	// positions of r_gpuSkinningFull surfaces may only exist on the GPU until asked for
+	for ( int s = 0; s < model->NumSurfaces(); s++ ) {
+		R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
+	}
 	for ( int i = 0; i < e->tris.Num(); i++ ) {
 		const int src = e->triSource[i];
 		const srfTriangles_t *tri = model->Surface( src >> 20 )->geometry;
@@ -1868,6 +1872,20 @@ static bool RT_UpdateDynamic( rtDynamicEntry_t *e, const idRenderEntityLocal *de
 
 	const bool rebuild = e->model != model || e->numIndexes != numIndexes || !e->tris.Num()
 		|| tr.frameCount - e->builtFrame >= r_rtRefitFrames.GetInteger();
+
+	// Code Modification - RT GPU Refit: decided before the CPU positions are forced below, because the
+	// compute refit reads the skinned vertex cache and needs no CPU positions.
+	const bool gpuRefit = !rebuild && RT_TryGpuRefit( e, def, model );
+	// End of Code Modification - RT GPU Refit
+
+	// Code Modification - Full GPU Skinning: the BVH is built from CPU positions (r_gpuSkinningFull leaves
+	// them pending until asked). The GPU refit (r_rtGpuRefit) reads the skinned vertex cache instead.
+	if ( !gpuRefit ) {
+		for ( int s = 0; s < model->NumSurfaces(); s++ ) {
+			R_GpuSkin_EnsureCpuPositions( model->Surface( s )->geometry );
+		}
+	}
+	// End of Code Modification - Full GPU Skinning
 	e->model = model;
 	e->sourceFrame = sourceFrame;
 	e->numIndexes = numIndexes;
@@ -1892,7 +1910,7 @@ static bool RT_UpdateDynamic( rtDynamicEntry_t *e, const idRenderEntityLocal *de
 		// End of Code Modification - RT GPU Refit
 	} else {
 		// Code Modification - RT GPU Refit: refit in the compute pass of the back end when possible.
-		if ( RT_TryGpuRefit( e, def, model ) ) {
+		if ( gpuRefit ) {
 			return e->tris.Num() > 0;
 		}
 		e->cpuStale = false;

@@ -151,7 +151,8 @@ public:
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
 	// Code Modification - GPU Skinning: gpuSkin != NULL skins the surface on the GPU instead of deriving its tangents.
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf, struct gpuSkinMesh_s *gpuSkin = NULL );
+	// Code Modification - Full GPU Skinning: deferCpuPositions leaves the CPU positions pending (r_gpuSkinningFull).
+	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf, struct gpuSkinMesh_s *gpuSkin = NULL, bool deferCpuPositions = false );
 	// End of Code Modification - GPU Skinning
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
