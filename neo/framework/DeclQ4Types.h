@@ -25,6 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // written from the retail files (materials/types/*.mtt, lipsync/*.lipsync):
 //   materialType <name> { description "<text>" rgb r,g,b }
 //   lipSync <name> { description "<text>" text "#str_..." visemes "<language>" "<viseme string>" ... }
+//   playback <name> { sequence { origin x,y,z frameRate f } data { { pos x,y,z } { ang p,y } { rotate p,y,r } { } ... } }
 // Materials point at a material type ("materialType <name>") or at an image whose pixel colours
 // match the rgb of a type ("materialImage <image>"); the game uses both for impact effects.
 
@@ -33,6 +34,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "idlib/Str.h"
 #include "idlib/containers/StrList.h"
+#include "idlib/math/Vector.h"
+#include "idlib/math/Angles.h"
 #include "framework/DeclManager.h"
 
 class idMaterial;
@@ -40,6 +43,7 @@ class idMaterial;
 // see DeclEffect.h for the slot plan (Quake 4 owns 15-19 and 24-27)
 const declType_t DECL_Q4_MATERIALTYPE = static_cast<declType_t>( 16 );
 const declType_t DECL_Q4_LIPSYNC = static_cast<declType_t>( 17 );
+const declType_t DECL_Q4_PLAYBACK = static_cast<declType_t>( 18 );
 
 class idDeclMaterialType : public idDecl {
 public:
@@ -82,7 +86,44 @@ private:
 	idStrList				visemes;
 };
 
-// registers both decl types and their folders; called by the decl manager under the Quake 4 profile
+// one recorded frame of a playback; values missing from a frame carry over from the frame before
+typedef struct {
+	int						flags;			// PBF_* bits set for values written in this very frame
+	idVec3					position;		// "pos"
+	idVec2					viewAngles;		// "ang" pitch, yaw
+	idAngles				rotation;		// "rotate" pitch, yaw, roll
+} q4PlaybackFrame_t;
+
+enum {
+	PBF_POSITION			= 1,
+	PBF_VIEWANGLES			= 2,
+	PBF_ROTATION			= 4
+};
+
+class idDeclPlayback : public idDecl {
+public:
+	virtual size_t			Size( void ) const { return sizeof( idDeclPlayback ); }
+	virtual const char *	DefaultDefinition( void ) const { return "{ sequence { frameRate 15 } data { } }"; }
+	virtual bool			Parse( const char *text, const int textLength );
+	virtual void			FreeData( void );
+
+	const idVec3 &			GetOrigin( void ) const { return origin; }
+	float					GetFrameRate( void ) const { return frameRate; }
+	int						GetNumFrames( void ) const { return frames.Num(); }
+	// length in milliseconds
+	int						GetDuration( void ) const;
+	// frame values with earlier frames carried forward; flags tell what this frame itself wrote
+	const q4PlaybackFrame_t &GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
+	// linear blend between the frames around a time in milliseconds from the start
+	void					GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;
+
+private:
+	idVec3					origin;
+	float					frameRate;
+	idList<q4PlaybackFrame_t> frames;
+};
+
+// registers the decl types and their folders; called by the decl manager under the Quake 4 profile
 void DeclQ4Types_Register( idDeclManager *manager );
 
 // material type data read from "materialType" / "materialImage" in a material. Kept beside

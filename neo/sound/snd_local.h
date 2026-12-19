@@ -806,6 +806,10 @@ public:
 
 	idEFXFile				EFXDatabase;
 	bool					efxloaded;
+	// Code Modification - Quake 4 Support: Quake 4 maps name an EFX preset per portal area in
+	// maps/<map>.reverb instead of shipping efxs/<map>.efx; index = area number, "" = none
+	idList<idStr>			q4AreaReverbs;
+	// End of Code Modification - Quake 4 Support
 							// latches
 	static bool				useEFXReverb;
 							// mark available during initialization, or through an explicit test

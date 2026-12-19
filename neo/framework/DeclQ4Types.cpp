@@ -158,6 +158,141 @@ const char *idDeclLipSync::GetVisemes( const char *language ) const {
 
 /*
 ================
+idDeclPlayback::Parse
+================
+*/
+static bool PB_ReadFloats( idLexer &src, float *out, int count ) {
+	for ( int i = 0; i < count; i++ ) {
+		if ( i > 0 && !src.ExpectTokenString( "," ) ) {
+			return false;
+		}
+		out[i] = src.ParseFloat();
+	}
+	return !src.HadError();
+}
+
+bool idDeclPlayback::Parse( const char *text, const int textLength ) {
+	idLexer src;
+	idToken token;
+
+	src.LoadMemory( text, textLength, GetFileName(), GetLineNum() );
+	src.SetFlags( Q4_DECL_LEXER_FLAGS );
+	src.SkipUntilString( "{" );
+
+	origin.Zero();
+	frameRate = 15.0f;
+	frames.Clear();
+
+	while ( src.ReadToken( &token ) ) {
+		if ( token == "}" ) {
+			break;
+		}
+		if ( !token.Icmp( "sequence" ) ) {
+			src.ExpectTokenString( "{" );
+			while ( src.ReadToken( &token ) && token != "}" ) {
+				if ( !token.Icmp( "origin" ) ) {
+					PB_ReadFloats( src, origin.ToFloatPtr(), 3 );
+				} else if ( !token.Icmp( "frameRate" ) ) {
+					frameRate = src.ParseFloat();
+				} else {
+					src.Warning( "playback '%s': unknown sequence key '%s'", GetName(), token.c_str() );
+					src.SkipRestOfLine();
+				}
+			}
+		} else if ( !token.Icmp( "data" ) ) {
+			src.ExpectTokenString( "{" );
+			q4PlaybackFrame_t current;
+			current.flags = 0;
+			current.position.Zero();
+			current.viewAngles.Zero();
+			current.rotation.Zero();
+			while ( src.ReadToken( &token ) && token != "}" ) {
+				if ( token != "{" ) {
+					src.Error( "playback '%s': expected '{' for a frame, found '%s'", GetName(), token.c_str() );
+					break;
+				}
+				current.flags = 0;
+				while ( src.ReadToken( &token ) && token != "}" ) {
+					if ( !token.Icmp( "pos" ) ) {
+						PB_ReadFloats( src, current.position.ToFloatPtr(), 3 );
+						current.flags |= PBF_POSITION;
+					} else if ( !token.Icmp( "ang" ) ) {
+						PB_ReadFloats( src, current.viewAngles.ToFloatPtr(), 2 );
+						current.flags |= PBF_VIEWANGLES;
+					} else if ( !token.Icmp( "rotate" ) ) {
+						PB_ReadFloats( src, current.rotation.ToFloatPtr(), 3 );
+						current.flags |= PBF_ROTATION;
+					} else {
+						src.Warning( "playback '%s': unknown frame key '%s'", GetName(), token.c_str() );
+					}
+				}
+				frames.Append( current );
+			}
+		} else {
+			src.Warning( "playback '%s': unknown key '%s'", GetName(), token.c_str() );
+			src.SkipBracedSection( false );
+		}
+	}
+	if ( frameRate <= 0.0f ) {
+		frameRate = 15.0f;
+	}
+	if ( src.HadError() ) {
+		MakeDefault();
+		return false;
+	}
+	return true;
+}
+
+/*
+================
+idDeclPlayback::FreeData
+================
+*/
+void idDeclPlayback::FreeData( void ) {
+	origin.Zero();
+	frameRate = 15.0f;
+	frames.Clear();
+}
+
+/*
+================
+idDeclPlayback::GetDuration
+================
+*/
+int idDeclPlayback::GetDuration( void ) const {
+	return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate );
+}
+
+/*
+================
+idDeclPlayback::GetFrameAtTime
+================
+*/
+void idDeclPlayback::GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const {
+	if ( frames.Num() == 0 ) {
+		out.flags = 0;
+		out.position.Zero();
+		out.viewAngles.Zero();
+		out.rotation.Zero();
+		return;
+	}
+	float f = Max( 0, timeMS ) * frameRate / 1000.0f;
+	int i = idMath::FtoiFast( idMath::Floor( f ) );
+	if ( i >= frames.Num() - 1 ) {
+		out = frames[frames.Num() - 1];
+		return;
+	}
+	float lerp = f - i;
+	const q4PlaybackFrame_t &a = frames[i];
+	const q4PlaybackFrame_t &b = frames[i + 1];
+	out.flags = a.flags;
+	out.position.Lerp( a.position, b.position, lerp );
+	out.viewAngles = a.viewAngles + ( b.viewAngles - a.viewAngles ) * lerp;
+	out.rotation = a.rotation + ( b.rotation - a.rotation ) * lerp;
+}
+
+/*
+================
 Material type side table
 ================
 */
@@ -225,6 +360,24 @@ void DeclQ4Types_Register( idDeclManager *manager ) {
 	manager->RegisterDeclType( "lipSync", DECL_Q4_LIPSYNC, idDeclAllocator<idDeclLipSync> );
 	manager->RegisterDeclFolder( "materials/types", ".mtt", DECL_Q4_MATERIALTYPE );
 	manager->RegisterDeclFolder( "lipsync", ".lipsync", DECL_Q4_LIPSYNC );
+	manager->RegisterDeclType( "playback", DECL_Q4_PLAYBACK, idDeclAllocator<idDeclPlayback> );
+	// playbacks sit in subfolders (playbacks/fighter/...), and decl folders are not recursive
+	idStrList dirs;
+	idFileList *files = fileSystem->ListFilesTree( "playbacks", ".playback", true );
+	for ( int i = 0; i < files->GetNumFiles(); i++ ) {
+		idStr dir = files->GetFile( i );
+		dir.StripFilename();
+		if ( dir.Length() && dirs.FindIndex( dir ) < 0 ) {
+			dirs.Append( dir );
+		}
+	}
+	fileSystem->FreeFileList( files );
+	if ( dirs.FindIndex( "playbacks" ) < 0 ) {
+		dirs.Insert( "playbacks" );
+	}
+	for ( int i = 0; i < dirs.Num(); i++ ) {
+		manager->RegisterDeclFolder( dirs[i], ".playback", DECL_Q4_PLAYBACK );
+	}
 }
 
 // End of Code Modification - Quake 4 Support
