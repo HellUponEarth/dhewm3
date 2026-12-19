@@ -591,6 +591,12 @@ void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	RB_RenderDrawSurfListWithFunction( fillSurfs, numFillSurfs, RB_T_FillDepthBuffer );
 	// End of Code Modification - Draw Call Merging
 
+	// Code Modification - GPU Culling: with r_gpuCulling 1 build the Hi-Z of the finished depth prepass, draw
+	// phase 2 of the culled merged prepass and cull the light / shader passes of this view (does nothing
+	// with r_gpuCulling 0).
+	RB_GpuCull_EndDepthPrepass( drawSurfs, numDrawSurfs );
+	// End of Code Modification - GPU Culling
+
 	// Make the early depth pass available to shaders. #3877
 	bool getDepthCapture = r_enableDepthCapture.GetInteger() == 1
 		|| (r_enableDepthCapture.GetInteger() == -1 && r_useSoftParticles.GetBool());
@@ -1224,7 +1230,12 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 		RB_PrepareStageTexturing( pStage, surf, ac );
 
 		// draw it
-		RB_DrawElementsWithCounters( tri );
+		// Code Modification - GPU Culling: draw with the culled indirect command when the surface has one
+		// (r_gpuCulling 1, r_gpuCullPasses 1), otherwise the original draw.
+		if ( !RB_GpuCull_DrawElements( surf ) ) {
+			RB_DrawElementsWithCounters( tri );
+		}
+		// End of Code Modification - GPU Culling
 
 		RB_FinishStageTexturing( pStage, surf, ac );
 
@@ -2086,6 +2097,10 @@ void	RB_STD_DrawView( void ) {
 	}
 
 	RB_RenderDebugTools( drawSurfs, numDrawSurfs );
+
+	// Code Modification - GPU Culling: the indirect commands of this view are not valid any more.
+	RB_GpuCull_EndView();
+	// End of Code Modification - GPU Culling
 
 	// Code Modification - Mesh Decals: statistics, and the next view starts without decals.
 	RB_MeshDecals_EndView();
