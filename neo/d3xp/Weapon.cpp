@@ -49,6 +49,20 @@ If you have questions concerning this license or the applicable additional terms
 //
 // event defs
 //
+// Code Modification - Shotgun Buff: the stock shotgun's 13 pellets do too little damage and
+// spread too wide to feel like a shotgun. These scale the shotgun pellets' damage and spread;
+// 1 = original. The d3remaster mod sets stronger values in its remaster.cfg.
+static idCVar g_shotgunDamageScale( "g_shotgunDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage multiplier for shotgun pellets (1 = original)", 0.1f, 10.0f );
+static idCVar g_shotgunSpreadScale( "g_shotgunSpreadScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"spread multiplier for shotgun pellets (1 = original, smaller = tighter)", 0.1f, 2.0f );
+
+// weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+static bool IsShotgunDef( const idDeclEntityDef *def ) {
+	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
+}
+// End of Code Modification - Shotgun Buff
+
 const idEventDef EV_Weapon_Clear( "<clear>" );
 const idEventDef EV_Weapon_GetOwner( "getOwner", NULL, 'e' );
 const idEventDef EV_Weapon_Next( "nextWeapon" );
@@ -3293,6 +3307,14 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	idVec3			muzzle_pos;
 	idBounds		ownerBounds, projBounds;
 
+	// Code Modification - Shotgun Buff: tighter spread and more damage per pellet (g_shotgun*Scale)
+	float pelletDamageScale = 1.0f;
+	if ( IsShotgunDef( weaponDef ) ) {
+		spread *= g_shotgunSpreadScale.GetFloat();
+		pelletDamageScale = g_shotgunDamageScale.GetFloat();
+	}
+	// End of Code Modification - Shotgun Buff
+
 	if ( IsHidden() ) {
 		return;
 	}
@@ -3462,7 +3484,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 				muzzle_pos = tr.endpos;
 			}
 
-			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower );
+			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower * pelletDamageScale );	// Code Modification - Shotgun Buff
 		}
 
 		// toss the brass

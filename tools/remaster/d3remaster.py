@@ -794,6 +794,10 @@ def main():
     with open(os.path.join(out_dir, "remaster.cfg"), "w") as f:
         f.write("// written by d3remaster: exec remaster.cfg\n")
         f.write("seta r_pbr 1\n")
+        f.write("// gameplay: a shotgun that deserves the name, and brutal gore\n")
+        f.write("seta g_shotgunDamageScale 2.5\n")
+        f.write("seta g_shotgunSpreadScale 0.65\n")
+        f.write("seta g_gore 1\n")
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
     # the mod's autoexec.cfg hides the one in base: carry the player's own settings over
