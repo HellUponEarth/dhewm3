@@ -878,11 +878,15 @@ void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 typedef struct {
 	uint32_t	src[4];		// static first vertex, static first index, base triangles, first topology word
 	uint32_t	dst[4];		// dynamic first vertex, dynamic first index, level, first output vertex (flattened)
-	uint32_t	info[4];	// height texture code, first output triangle (flattened), flags, unused
+	uint32_t	info[4];	// height texture code, first output triangle (flattened), limit share (float bits), unused
 	float		parms[4];	// scale, bias, edge fade, texture lod
 	float		heightMatrix[2][4];
 } vkTessJob_t;
 
+// Code Modification - Displacement Tessellation Fixes: per base triangle: pinned edge / corner flags, then the
+// shortest edge at each corner (float bits)
+const uint32_t VK_TESS_TOPOLOGY_WORDS = 4;
+// End of Code Modification - Displacement Tessellation Fixes
 void					VK_Tess_Init( void );
 void					VK_Tess_Shutdown( void );
 void					VK_Tess_FreeSlot( int slot );

@@ -27,7 +27,7 @@ const uint DRAWVERT_FLOATS = 15u;
 struct TessJob {
 	uvec4	src;		// static first vertex, static first index, base triangles, first topology word
 	uvec4	dst;		// dynamic first vertex, dynamic first index, level, first output vertex (flattened)
-	uvec4	info;		// height texture (bindless slot | sampler << 24), first output triangle (flattened), flags, unused
+	uvec4	info;		// height texture (bindless slot | sampler << 24), first output triangle (flattened), limit share (float bits), unused
 	vec4	parms;		// scale, bias, edge fade (barycentric), texture lod
 	vec4	heightMatrix[2];	// s, t rows: dot( row.xy, st ) + row.w (the bump stage's texture matrix)
 };
@@ -42,7 +42,10 @@ layout( push_constant ) uniform TessPush {
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { TessJob jobs[]; };
 layout( std430, set = 0, binding = 1 ) readonly buffer StaticVertices { float staticVertices[]; };
 layout( std430, set = 0, binding = 2 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
-layout( std430, set = 0, binding = 3 ) readonly buffer Topology { uint topology[]; };	// per base triangle: pinned edges bits 0-2, pinned corners bits 3-5
+// per base triangle 4 words: pinned edges bits 0-2 and pinned corners bits 3-5, then the shortest edge at each
+// corner (float bits; Code Modification - Displacement Tessellation Fixes)
+layout( std430, set = 0, binding = 3 ) readonly buffer Topology { uint topology[]; };
+const uint TOPOLOGY_WORDS = 4u;
 layout( std430, set = 0, binding = 384 ) writeonly buffer DynamicVertices { float dynamicVertices[]; };
 layout( std430, set = 0, binding = 385 ) writeonly buffer DynamicIndexes { uint dynamicIndexes[]; };
 

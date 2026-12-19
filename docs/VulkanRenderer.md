@@ -101,8 +101,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
 | `r_vkTessPixels` / `r_vkTessMaxLevel` / `r_vkTessMaxTriangles` | `8` / `16` / `1000000` | Target length of a tessellated edge in pixels, most subdivisions of a base edge, most tessellated triangles per view. |
 | `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessEdgeFade` | `1536` / `1` / `0.15` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, share of a triangle over which the depth fades in next to borders and seams. |
-| `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `0.5` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
-| `r_vkTessTopologyMB` | `16` | Pool of the edge flags of tessellated geometry, 4 bytes per base triangle (`vid_restart`). |
+| `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `1` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
+| `r_vkTessTopologyMB` | `32` | Pool of the edge flags and limits of tessellated geometry, 16 bytes per base triangle (`vid_restart`). |
+| `r_vkTessOutward` / `r_vkTessMaxRelative` | `0` / `0.25` | `0`: the highest point of the height map stays on the surface and the rest goes into it (`1`: as `displacementParms` says, out of the surface too); most displacement at a vertex as a share of its shortest edge (`0` = no limit). |
 | `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
@@ -591,7 +592,7 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
   units along its normal (defaults 2 and 0.5, so mid grey stays on the surface); `noDisplacement` turns it off.
   With `r_vkTessAuto 1`, materials without a `displacementMap` whose bump map is built with
   `heightmap( textures/.../x_h, n )` (most of Doom 3's) use that `_h` image, `n * r_vkTessAutoScale` units
-  deep, black on the surface.
+  deep.
 * **Height maps for every texture**: `tools/remaster/d3remaster.py` (1.6) writes a `_disp.tga` next to the
   upscaled colour map of every opaque lit material, made after upscaling from the material's own `_h` map,
   a height field integrated out of the upscaled normal map, or the colour map's detail; the material copies
@@ -609,6 +610,12 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
   on the triangle, so both copies are bit identical. Edges that can't be shared that way (borders, UV seams,
   hard edges: the two sides have different vertexes) stay in place and the depth fades in next to them over
   `r_vkTessEdgeFade` of the triangle. The edge flags are worked out once per geometry on the CPU.
+* **Into the surface only** (`r_vkTessOutward 0`, the default): the highest point of the height map stays
+  where the surface was. Pushing walls outwards covered grilles, trims and signs modelled flat on them
+  (found in Mars City); surfaces with `polygonOffset` (such overlays) are never displaced either.
+* **Thin models keep their shape**: a vertex moves at most `r_vkTessMaxRelative` of the shortest edge at that
+  point (hanging cables swelled to twice their width without it). The limit is a per vertex value
+  interpolated like the other attributes, so it opens no cracks.
 * Decals: the decal pass's depth tolerance grows by the view's largest displacement, so blood and scorch
   marks stay on displaced walls.
 
