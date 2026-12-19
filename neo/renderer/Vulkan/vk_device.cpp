@@ -1223,6 +1223,7 @@ static void VK_Cleanup( void ) {
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
+	VK_Tess_Shutdown();		// Code Modification - Displacement Tessellation
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
 	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
@@ -1356,6 +1357,7 @@ bool VK_Init( void *sdlWindow ) {
 	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
 	VK_Deform_Init();	// Code Modification - GPU Deformation
+	VK_Tess_Init();		// Code Modification - Displacement Tessellation
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
 	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)

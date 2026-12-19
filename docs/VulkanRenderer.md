@@ -98,6 +98,11 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
+| `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
+| `r_vkTessPixels` / `r_vkTessMaxLevel` / `r_vkTessMaxTriangles` | `8` / `16` / `1000000` | Target length of a tessellated edge in pixels, most subdivisions of a base edge, most tessellated triangles per view. |
+| `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessEdgeFade` | `1536` / `1` / `0.15` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, share of a triangle over which the depth fades in next to borders and seams. |
+| `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `0.5` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
+| `r_vkTessTopologyMB` | `16` | Pool of the edge flags of tessellated geometry, 4 bytes per base triangle (`vid_restart`). |
 | `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
@@ -575,6 +580,54 @@ player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps w
 Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
 the Quake 4 and Prey game code.
 
+## Displacement tessellation: what works
+
+Materials can have real geometric depth from a height map. The renderer has no hardware tessellation stage
+(the visibility buffer is drawn by mesh shaders), so the subdivision runs in two compute passes, the same way
+GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by default; `r_vkTessellation 0` turns it off.
+
+* **Material keywords**: `displacementMap <image>` is a height map (red channel, white = high) in the bump
+  map's texture space; `displacementParms <depth> <bias>` moves a vertex `( height - bias ) * depth` world
+  units along its normal (defaults 2 and 0.5, so mid grey stays on the surface); `noDisplacement` turns it off.
+  With `r_vkTessAuto 1`, materials without a `displacementMap` whose bump map is built with
+  `heightmap( textures/.../x_h, n )` (most of Doom 3's) use that `_h` image, `n * r_vkTessAutoScale` units
+  deep, black on the surface.
+* **Height maps for every texture**: `tools/remaster/d3remaster.py` (1.6) writes a `_disp.tga` next to the
+  upscaled colour map of every opaque lit material, made after upscaling from the material's own `_h` map,
+  a height field integrated out of the upscaled normal map, or the colour map's detail; the material copies
+  get `displacementMap` / `displacementParms` (depth by material class, `--disp-scale`), and `remaster.cfg`
+  turns `r_vkTessellation` on. `--no-displacement` skips it. See `docs/Remaster.md`.
+* **Which surfaces**: opaque static surfaces (world, `func_static`, static models) within `r_vkTessDistance`.
+  Their view gets a tessellated copy in the dynamic pool, which every later pass draws: culling, the visibility
+  buffer, materials, ray traced shadows, GI, reflections and the path tracer, so silhouettes and shadows show
+  the depth. The bump map still shades the detail (the shading frame is the interpolated one).
+* **Level of detail**: one level per surface and view (level `n` cuts each triangle into `n * n`): small
+  edges of about `r_vkTessPixels` pixels, never finer than the height map's texels, at most `r_vkTessMaxLevel`,
+  within the `r_vkTessMaxTriangles` budget. The level holds while the wanted one stays within 25 percent, so
+  it doesn't flicker; the depth fades out over the last quarter of `r_vkTessDistance`.
+* **No cracks**: vertexes on a shared edge are computed from the edge alone, in an order that doesn't depend
+  on the triangle, so both copies are bit identical. Edges that can't be shared that way (borders, UV seams,
+  hard edges: the two sides have different vertexes) stay in place and the depth fades in next to them over
+  `r_vkTessEdgeFade` of the triangle. The edge flags are worked out once per geometry on the CPU.
+* Decals: the decal pass's depth tolerance grows by the view's largest displacement, so blood and scorch
+  marks stay on displaced walls.
+
+Cost: GPU one invocation per output vertex (a height map fetch, 60 bytes written) and per output triangle,
+plus the per frame BLAS build of the displaced copies like other dynamic geometry. Memory about 85 bytes per
+tessellated triangle per view in the dynamic pool (85 MB at the default budget of one million). CPU: the edge
+flags of a geometry once, then a few hundred instructions per surface and view. With `r_vkTessellation 0`
+nothing runs and no height map is loaded. `r_vkShowScene 1` prints the tessellated surfaces and triangles.
+
+Limits: skinned characters (CPU skinned, dynamic geometry), alpha tested and translucent surfaces and decals
+are not displaced; one level per surface (a surface with very different triangle sizes is cut evenly); the
+displaced copies have no per-vertex motion vectors when their level changes.
+
+Headless test (lavapipe): three meshes (a grid with shared vertexes, a cube with hard edges, a smooth
+octahedron) at levels 5 to 9 in one flattened 2D dispatch match a CPU reference (positions, texture
+coordinates, normals, color; largest error 9e-6), every index is right, nothing outside the reserved ranges
+is written, every vertex on a shared edge is bit identical in both triangles (408 checks), pinned borders don't
+move, and the small triangles keep the base winding.
+
 ## Stage 12 (cutover): what changed
 
 The Vulkan renderer is now the only renderer. Before the OpenGL renderer was deleted, the features that
@@ -640,6 +693,7 @@ Not yet built as a whole or run in game.
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
+* `vk_tessellation.cpp`: compute tessellation with height map displacement.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).

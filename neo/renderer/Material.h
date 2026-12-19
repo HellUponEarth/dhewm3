@@ -494,6 +494,18 @@ public:
 	const float *		GetGpuDeformParms( void ) const { return gpuDeformParms; }	// amplitude, frequency, height / length
 	// End of Code Modification - GPU Deformation
 
+	// Code Modification - Displacement Tessellation: real geometric depth from a height map, made by the
+	// Vulkan renderer's compute tessellation pass (vk_tessellation.cpp, r_vkTessellation).
+	// "displacementMap <image>" is a height map (red channel, white = high) in the bump map's texture space;
+	// "displacementParms <scale> <bias>" moves a vertex ( height - bias ) * scale world units along its
+	// normal (default 2 and 0.5: mid grey stays on the surface). "noDisplacement" turns it off for the
+	// material, also the automatic use of a "heightmap( image, n )" bump map (r_vkTessAuto).
+	bool				HasDisplacement( void ) const;
+	idImage *			GetDisplacementImage( void ) const;		// NULL when the material has none
+	float				GetDisplacementScale( void ) const;		// world units from height 0 to 1
+	float				GetDisplacementBias( void ) const;		// height that stays on the surface
+	// End of Code Modification - Displacement Tessellation
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -796,6 +808,20 @@ private:
 	gpuDeform_t			gpuDeform;
 	float				gpuDeformParms[3];
 	// End of Code Modification - GPU Deformation
+
+	// Code Modification - Displacement Tessellation (appended, so the game DLLs' view of the earlier
+	// members stays the same)
+	void				ResolveDisplacement( void ) const;
+	idStr				displacementImageName;	// "displacementMap", empty = none (automatic lookup may find one)
+	float				displacementScale;		// < 0 = not set
+	float				displacementBias;		// < 0 = not set
+	bool				noDisplacement;
+	mutable bool		displacementResolved;	// the image is loaded / the automatic lookup was done
+	mutable int			displacementAutoGen;	// r_vkTessAuto value of the cached lookup, -1 = none yet
+	mutable idImage *	displacementImage;
+	mutable float		displacementAutoScale;	// scale of an automatic height map, from its heightmap() strength
+	mutable bool		displacementIsAuto;
+	// End of Code Modification - Displacement Tessellation
 };
 
 typedef idList<const idMaterial *> idMatList;

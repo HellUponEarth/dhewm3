@@ -1,0 +1,45 @@
+#version 460
+// Code Modification - Displacement Tessellation: one invocation per output triangle (see tess_common.glsl).
+// Row i of a base triangle's grid holds 2 i + 1 small triangles: "up" ones ( i, j ), ( i + 1, j ),
+// ( i + 1, j + 1 ) and "down" ones ( i, j ), ( i + 1, j + 1 ), ( i, j + 1 ); both keep the base triangle's
+// winding.
+#extension GL_GOOGLE_include_directive : require
+
+#include "tess_common.glsl"
+
+uint GridIndex( uint i, uint j ) {
+	return i * ( i + 1u ) / 2u + j;
+}
+
+void main() {
+	uint element = FlatInvocation();
+	if ( element >= pc.total ) {
+		return;
+	}
+	TessJob job = jobs[FindJob( element, false )];
+	uint level = job.dst.z;
+	uint perTri = level * level;
+	uint local = element - job.info.y;
+	uint tri = local / perTri;
+	uint t = local - tri * perTri;
+	uint i = uint( floor( sqrt( float( t ) ) ) );
+	if ( i * i > t ) {
+		i--;
+	} else if ( ( i + 1u ) * ( i + 1u ) <= t ) {
+		i++;
+	}
+	uint k = t - i * i;
+	uint j = k >> 1u;
+	uvec3 v;
+	if ( ( k & 1u ) == 0u ) {
+		v = uvec3( GridIndex( i, j ), GridIndex( i + 1u, j ), GridIndex( i + 1u, j + 1u ) );
+	} else {
+		v = uvec3( GridIndex( i, j ), GridIndex( i + 1u, j + 1u ), GridIndex( i, j + 1u ) );
+	}
+	v += uvec3( tri * VertsPerTriangle( level ) );
+	uint dst = job.dst.y + local * 3u;
+	dynamicIndexes[dst] = v.x;
+	dynamicIndexes[dst + 1u] = v.y;
+	dynamicIndexes[dst + 2u] = v.z;
+}
+// End of Code Modification - Displacement Tessellation
