@@ -449,6 +449,8 @@ typedef struct {
 	uint32_t	meshlet;		// cluster index within the instance's geometry
 } vkGpuCluster_t;
 
+float VK_WeaponFovScale( const viewDef_t *view );	// Code Modification - Weapon FOV (vk_backend.cpp)
+
 // per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
 typedef struct {
 	float		viewProj[16];		// column major, world to Vulkan clip space
@@ -456,7 +458,7 @@ typedef struct {
 	float		viewOrigin[4];
 	float		frustum[5][4];
 	float		renderSize[4];		// width, height, 1 / width, 1 / height
-	float		hzbSize[4];			// mip 0 width, height, mips, unused
+	float		hzbSize[4];			// mip 0 width, height, mips, weapon FOV clip scale (Code Modification - Weapon FOV)
 	uint32_t	counts[4];			// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
 	float		clipPlane[4];		// Code Modification - Vulkan Renderer Stage 6: world space mirror plane, (0,0,0,1) when unused
 } vkViewConstants_t;

@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SaveGame.h"
 #include "GameBase.h"
 #include "Player.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD
 
 #include "PlayerView.h"
 
@@ -446,6 +447,7 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 	// if the objective system is up, don't do normal drawing
 	if ( player->objectiveSystemOpen ) {
 		player->objectiveSystem->Redraw( gameLocal.time );
+		idRemasterHud::Draw( player, true );	// Code Modification - Remaster HUD: subtitles over the PDA
 		return;
 	}
 
@@ -479,6 +481,11 @@ void idPlayerView::SingleView( idUserInterface *hud, const renderView_t *view ) 
 			}
 		}
 		player->DrawHUD( hud );
+		// Code Modification - Remaster HUD: level map, subtitles and hit marker over the HUD
+		if ( player->entityNumber == gameLocal.localClientNum ) {
+			idRemasterHud::Draw( player, false );
+		}
+		// End of Code Modification - Remaster HUD
 
 		// armor impulse feedback
 		float	armorPulse = ( gameLocal.time - player->lastArmorPulse ) / 250.0f;

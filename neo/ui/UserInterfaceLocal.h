@@ -124,6 +124,7 @@ private:
 	// if force=true, the variables are set no matter if the size has changed or not
 	// returns true if the windowSize has changed and thus the variables were updated, otherwise false
 	bool						MaybeSetCstWinRegs(bool force=false);
+	bool						IsAnchoredHud() const; // Code Modification - Widescreen HUD
 	int							lastGlWidth;
 	int							lastGlHeight;
 };

@@ -13,7 +13,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 0 | 0 = original, 1 = brutal, 2 = extreme (twice the blood) |
+| `g_gore` | 0 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
 | `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
 | `g_goreSpraySpeed` | 360 | launch speed of the drops |
 | `g_goreSplatSize` | 20 | average splat size |
@@ -60,6 +60,50 @@ the d3remaster mod's `remaster.cfg` sets damage 2.5x and spread 0.65x. They appl
 
 Clip and flashlight changes apply when the weapon is selected again; ambient lights when they
 change or the map loads.
+
+## Survival balance, pistol and headshots
+
+| cvar | default | d3remaster | meaning |
+|---|---|---|---|
+| `g_ammoPickupScale` | 1 | 0.5 | ammo from pickups (boxes, clips on the floor, dropped by enemies); at least 1 |
+| `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
+| `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
+| `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
+
+## Dismemberment (`g_dismember`) and burn-away (`g_burnAllEnemies`)
+
+Damage each limb takes (the def's `head`, `left_arm`, `right_arm` and `legs` damage zones) is added
+up on the enemy. Once it is dead, a limb that took `g_dismemberDamage` (60) comes off: the animator
+shrinks the limb's top joint and everything below it into the cut (`idAnimator::CollapseJoint`, also
+on ragdolls), and the gore layer sprays blood from the stump, which keeps dripping. Only defs that
+bleed flesh and can be gibbed take part (`"dismember" "0"/"1"` overrides). The severed joints are
+kept in the spawnArgs, so savegames keep them without a format change.
+
+With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
+runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
+imp's burn particles. The tool gives their materials (and the zombie heads') the imp's two `parm7`
+burn stages (`--no-burn` to skip). Renderer hook: a render entity with shader parm 7 != 0 is burning
+away since that time in seconds (for effects like rising embers).
+
+## Modern comfort
+
+| cvar / command | default | d3remaster | meaning |
+|---|---|---|---|
+| `hud_anchor` | 0 | 1 | the HUD guis in `hud_anchorGuis` keep their shape on wide screens: each element goes to the nearest screen edge or corner (thirds of the 640x480 layout) |
+| `hud_scale` / `hud_safeArea` | 1 / 0 | | size of the anchored HUD; distance from the screen edges (share of the screen) |
+| `r_weaponFov` | 0 | | field of view of the weapon model, separate from `g_fov` (0 = same) |
+| `g_hitmarker` | 0 | 1 | a short X on the crosshair when a shot hits an enemy |
+| `g_headBob` | 1 | 2 | 0 = off, 1 = original, 2 = gentle (small step dip and sway) |
+| `com_skipIntroVideos` | 0 | 1 | the main menu starts without the intro video |
+| `g_subtitles` / `g_subtitleScale` | 0 / 1 | 1 | subtitles for PDA audio logs and videos from `subtitles/*.subs` (`"sound shader" { start end "text" ... }`) |
+| `toggleMap`, `mapZoom <in/out>` | | `bind m toggleMap` | map screen built from the level's AAS walk areas, current floor bright, objective markers (from the objective's trigger) and the level exit |
+| `g_aimAssist` | 0 | 0.5 | gamepad stick only, singleplayer: slows the stick over an enemy and pulls gently towards it |
+| `joy_rumble` | 0 | 1 | gamepad rumble on damage taken and weapons fired (`in_rumble <low> <high> <ms>`) |
+
+Autosaves at level start (`com_disableAutoSaves`) and quick save / load (F5 / F9) are stock. All of
+these are in the dhewm3 settings menu (Game and Control options). The tool now writes the remaster
+values as defaults into the mod's `default.cfg` (the game's own default.cfg plus the remaster lines),
+so a choice made in the menu is kept; `remaster.cfg` only holds what the generated data needs.
 
 ## PBR materials (`r_pbr`)
 

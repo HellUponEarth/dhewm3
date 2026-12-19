@@ -632,6 +632,10 @@ private:
 	float					bobFrac;
 	float					bobfracsin;
 	int						bobCycle;			// for view bobbing and footstep generation
+	// Code Modification - Head Bob: state of the gentle bob (g_headBob 2), not saved
+	float					gentleBobPhase;
+	float					gentleBobAmount;
+	// End of Code Modification - Head Bob
 	float					xyspeed;
 	int						stepUpTime;
 	float					stepUpDelta;

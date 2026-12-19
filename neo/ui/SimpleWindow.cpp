@@ -253,14 +253,26 @@ void idSimpleWindow::Redraw(float x, float y) {
 		cstAnchorFactor = mParent->cstAnchorFactor;
 	}
 	extern idCVar cst_hudAdjustAspect;
-	if (!cst_hudAdjustAspect.GetBool() || cstAnchor == idDeviceContext::CST_ANCHOR_NONE) {
+	// Code Modification - Widescreen HUD: same automatic anchor as idWindow::Redraw
+	int useAnchor = cstAnchor;
+	int useAnchorTo = cstAnchorTo;
+	if ( useAnchor == idDeviceContext::CST_ANCHOR_NONE && idDeviceContext::hudLayout && mParent ) {
+		useAnchorTo = idDeviceContext::CST_ANCHOR_NONE;
+		if ( mParent->cstAutoAnchor != idDeviceContext::CST_ANCHOR_NONE ) {
+			useAnchor = mParent->cstAutoAnchor;
+		} else if ( mParent->GetFlags() & WIN_DESKTOP ) {
+			useAnchor = idDeviceContext::CstAutoAnchor( rect.x(), rect.y(), rect.w(), rect.h() );
+		}
+	}
+	// End of Code Modification - Widescreen HUD
+	if (!cst_hudAdjustAspect.GetBool() || useAnchor == idDeviceContext::CST_ANCHOR_NONE) {
 		if (mParent) {
 			dc->SetSize(mParent->forceAspectWidth, mParent->forceAspectHeight);
 		} else {
 			dc->SetSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 		}
 	} else {
-		dc->CstSetSize(cstAnchor, cstAnchorTo, cstAnchorFactor);
+		dc->CstSetSize(useAnchor, useAnchorTo, cstAnchorFactor);
 	}
 	//#modified-fva; END
 

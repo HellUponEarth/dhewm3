@@ -1017,6 +1017,8 @@ set(src_game
 	game/Projectile.cpp
 	game/ProcAnim.cpp
 	game/Gore.cpp	# Code Modification - Gore
+	game/Dismember.cpp	# Code Modification - Dismemberment
+	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1095,6 +1097,8 @@ set(src_d3xp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
+	d3xp/Dismember.cpp	# Code Modification - Dismemberment
+	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp

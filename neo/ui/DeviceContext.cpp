@@ -42,6 +42,31 @@ idVec4 idDeviceContext::colorWhite;
 idVec4 idDeviceContext::colorNone;
 
 
+// Code Modification - Widescreen HUD
+idCVar hud_anchor( "hud_anchor", "0", CVAR_GUI | CVAR_ARCHIVE | CVAR_BOOL,
+	"anchor the HUD's elements to the screen edges and corners on wide screens (0 = original layout)" );
+idCVar hud_anchorGuis( "hud_anchorGuis", "guis/hud.gui,guis/remaster_overlay.gui", CVAR_GUI | CVAR_ARCHIVE,
+	"comma separated HUD gui files that hud_anchor lays out" );
+idCVar hud_scale( "hud_scale", "1", CVAR_GUI | CVAR_ARCHIVE | CVAR_FLOAT,
+	"size of anchored HUD elements (scaled towards their corner or edge)", 0.5f, 2.0f );
+idCVar hud_safeArea( "hud_safeArea", "0", CVAR_GUI | CVAR_ARCHIVE | CVAR_FLOAT,
+	"keeps anchored HUD elements this share of the screen away from its edges (TVs that crop the image)", 0.0f, 0.15f );
+
+bool idDeviceContext::hudLayout = false;
+
+int idDeviceContext::CstAutoAnchor(float x, float y, float w, float h) {
+	// overlays covering most of the screen (damage flashes, scanlines, ...) keep stretching over it
+	if ( w > VIRTUAL_WIDTH * 0.6f || h > VIRTUAL_HEIGHT * 0.6f ) {
+		return CST_ANCHOR_NONE;
+	}
+	const float cx = x + w * 0.5f;
+	const float cy = y + h * 0.5f;
+	const int col = cx < VIRTUAL_WIDTH / 3.0f ? 0 : ( cx > VIRTUAL_WIDTH * 2.0f / 3.0f ? 2 : 1 );
+	const int row = cy < VIRTUAL_HEIGHT / 3.0f ? 0 : ( cy > VIRTUAL_HEIGHT * 2.0f / 3.0f ? 2 : 1 );
+	return CST_ANCHOR_TOP_LEFT + row * 3 + col; // the nine aspect preserving anchors are row major
+}
+// End of Code Modification - Widescreen HUD
+
 idCVar gui_smallFontLimit( "gui_smallFontLimit", "0.30", CVAR_GUI | CVAR_ARCHIVE, "" );
 idCVar gui_mediumFontLimit( "gui_mediumFontLimit", "0.60", CVAR_GUI | CVAR_ARCHIVE, "" );
 
@@ -1045,6 +1070,24 @@ bool idDeviceContext::CstGetParams(int anchor, int anchorTo, float factor, idVec
 		out_Offset.y = from_yOffset * (1.0f - factor) + to_yOffset * factor;
 	}
 	out_Scale.Set(xScale, yScale);
+
+	// Code Modification - Widescreen HUD: scale anchored HUD elements around their anchor point and
+	// move that point inwards by the safe area. An anchor point (ax, ay) as a share of the 640x480
+	// window maps to the same share of the screen, so it stays put while the scale changes.
+	if ( hudLayout && anchorTo == CST_ANCHOR_NONE && anchor >= CST_ANCHOR_TOP_LEFT && anchor <= CST_ANCHOR_BOTTOM_RIGHT ) {
+		extern idCVar hud_scale;
+		extern idCVar hud_safeArea;
+		const float s = idMath::ClampFloat( 0.5f, 2.0f, hud_scale.GetFloat() );
+		const float m = idMath::ClampFloat( 0.0f, 0.15f, hud_safeArea.GetFloat() );
+		if ( s != 1.0f || m != 0.0f ) {
+			const float ax = ( ( anchor - CST_ANCHOR_TOP_LEFT ) % 3 ) * 0.5f;
+			const float ay = ( ( anchor - CST_ANCHOR_TOP_LEFT ) / 3 ) * 0.5f;
+			out_Scale *= s;
+			out_Offset.x = VIRTUAL_WIDTH * ( ax + ( 1.0f - 2.0f * ax ) * m - ax * out_Scale.x );
+			out_Offset.y = VIRTUAL_HEIGHT * ( ay + ( 1.0f - 2.0f * ay ) * m - ay * out_Scale.y );
+		}
+	}
+	// End of Code Modification - Widescreen HUD
 	return true;
 }
 

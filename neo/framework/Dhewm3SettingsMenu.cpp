@@ -1583,6 +1583,10 @@ static CVarOption controlOptions[] = {
 	// TODO: joy_invertLook? (I don't really see the point, one can just bind move stick up to look down)
 	CVarOption("joy_gammaLook", "Use logarithmic gamma curve instead of power curve for axes", OT_BOOL),
 	CVarOption("joy_powerScale", "If using power curve, this is the exponent", OT_FLOAT, 0.1f, 10.0f), // TODO: what are sensible min/max values?
+	// Code Modification - Remaster Options: gamepad comfort features (all off by default)
+	CVarOption("g_aimAssist", "Aim Assist (gamepad stick only, singleplayer)", OT_FLOAT, 0.0f, 1.0f),
+	CVarOption("joy_rumble", "Rumble Strength (damage and weapons)", OT_FLOAT, 0.0f, 1.0f),
+	// End of Code Modification - Remaster Options
 	// TODO: joy_dampenlook and joy_deltaPerMSLook ? comment in code says they were "bad idea"
 };
 
@@ -2345,9 +2349,39 @@ static CVarOption gameOptions[] = {
 	CVarOption( "ui_showGun", "Show Gun Model", OT_BOOL ),
 	CVarOption( "g_decals", "Show Decals", OT_BOOL ),
 	CVarOption( "g_bloodEffects", "Show Blood and Gibs", OT_BOOL ),
+	// Code Modification - Gore Slider: the player decides how much gore there is
+	CVarOption( "g_gore", []( idCVar& cvar ) {
+		static const char *amounts[] = { "Off", "Standard", "2X", "4X", "8X", "16X" };
+		int val = idMath::ClampInt( 0, 5, cvar.GetInteger() );
+		if ( ImGui::SliderInt( "Gore Amount", &val, 0, 5, amounts[val], ImGuiSliderFlags_AlwaysClamp ) ) {
+			cvar.SetInteger( val );
+		}
+		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
+	} ),
+	// End of Code Modification - Gore Slider
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),
+
+	// Code Modification - Remaster Options: modern comfort options; every default keeps the original game
+	CVarOption( "Remaster" ),
+	CVarOption( "g_headBob", []( idCVar& cvar ) {
+		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
+		if ( ImGui::Combo( "Head Bob", &val, "Off\0Original\0Gentle\0" ) ) {
+			cvar.SetInteger( val );
+		}
+		AddCVarOptionTooltips( cvar, "Gentle: a small step dip and sway instead of the original bob" );
+	} ),
+	CVarOption( "r_weaponFov", "Weapon Field of View (0 = same as world)", OT_INT, 0.0f, 120.0f ),
+	CVarOption( "g_hitmarker", "Show Hitmarker on the Crosshair", OT_BOOL ),
+	CVarOption( "g_subtitles", "Subtitles for PDA Audio Logs and Videos", OT_BOOL ),
+	CVarOption( "g_subtitleScale", "Subtitle Size", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "com_skipIntroVideos", "Skip Intro Videos", OT_BOOL ),
+	CVarOption( "hud_anchor", "Widescreen HUD (anchor to the screen edges)", OT_BOOL ),
+	CVarOption( "hud_scale", "HUD Scale", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "hud_safeArea", "HUD Safe Area (distance from the screen edges)", OT_FLOAT, 0.0f, 0.15f ),
+	CVarOption( "g_mapOpacity", "Map Screen Opacity (bind a key to toggleMap)", OT_FLOAT, 0.2f, 1.0f ),
+	// End of Code Modification - Remaster Options
 };
 
 static char playerNameBuf[128] = {};

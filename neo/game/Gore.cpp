@@ -32,8 +32,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Gore: See Gore.h for the description.
 
+// Code Modification - Gore Slider: the player picks the amount in the Game options:
+// 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood.
 static idCVar g_gore( "g_gore", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"extra gore: 0 = original blood effects, 1 = brutal (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = extreme (twice the blood)", 0, 2 );
+	"extra gore: 0 = original blood effects, 1 = standard (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
+// End of Code Modification - Gore Slider
 // Code Modification - Gore Amount: defaults raised to about three times the blood of the first
 // version (user request: closer to Brutal Doom), with the budgets raised to match.
 static idCVar g_goreSprayCount( "g_goreSprayCount", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -65,9 +68,18 @@ static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARC
 idGoreManager	goreManager;
 
 // Code Modification - Gore Amount: room for three times the blood
-static const int GORE_MAX_RUNS		= 384;
-static const int GORE_MAX_DRIPS		= 512;
-static const int GORE_MAX_EMITTERS	= 256;
+// Code Modification - Gore Slider: the budgets grow with the gore amount, but only up to 4x:
+// every drop in flight is traced each frame, so 8x and 16x throw more blood per hit while the
+// total on screen stays bounded (raise g_goreMaxDrops for more, at a CPU cost).
+static int GoreBudgetScale( void ) {
+	return 1 << ( idMath::ClampInt( 1, 3, g_gore.GetInteger() ) - 1 );
+}
+#define GORE_MAX_RUNS		( 384 * GoreBudgetScale() )
+#define GORE_MAX_DRIPS		( 512 * GoreBudgetScale() )
+#define GORE_MAX_EMITTERS	( 256 * GoreBudgetScale() )
+#define GORE_MAX_DROPS		( g_goreMaxDrops.GetInteger() * GoreBudgetScale() )
+#define GORE_MAX_DECALS		( g_goreMaxDecalsPerFrame.GetInteger() * GoreBudgetScale() )
+// End of Code Modification - Gore Slider
 static const float GORE_CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
 // End of Code Modification - Gore Amount
 static const int GORE_DROP_LIFE		= 4000;		// a drop that never hits anything is removed after this
@@ -131,7 +143,9 @@ idGoreManager::Level
 ================
 */
 float idGoreManager::Level( void ) const {
-	return (float)idMath::ClampInt( 1, 2, g_gore.GetInteger() );
+	// Code Modification - Gore Slider: 1, 2, 4, 8 or 16 times the standard amount
+	return (float)( 1 << ( idMath::ClampInt( 1, 5, g_gore.GetInteger() ) - 1 ) );
+	// End of Code Modification - Gore Slider
 }
 
 /*
@@ -203,7 +217,7 @@ idGoreManager::SpawnDrop
 ================
 */
 void idGoreManager::SpawnDrop( const idVec3 &pos, const idVec3 &vel, const idMaterial *splat, const idDeclParticle *particle, float size, bool canRun ) {
-	if ( !splat || drops.Num() >= g_goreMaxDrops.GetInteger() ) {
+	if ( !splat || drops.Num() >= GORE_MAX_DROPS ) {
 		return;
 	}
 	goreDrop_t &d = drops.Alloc();
@@ -237,7 +251,7 @@ idGoreManager::Splat
 ================
 */
 bool idGoreManager::Splat( const idVec3 &pos, const idVec3 &intoSurface, float size, const idMaterial *splat ) {
-	if ( !splat || decalsThisFrame >= g_goreMaxDecalsPerFrame.GetInteger() ) {
+	if ( !splat || decalsThisFrame >= GORE_MAX_DECALS ) {
 		return false;
 	}
 	decalsThisFrame++;
@@ -272,7 +286,7 @@ void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 			r.pos = tr.endpos;
 			r.normal = n;
 			r.splat = drop.splat;
-			r.remaining = 12.0f + rnd.RandomFloat() * 56.0f * level;
+			r.remaining = 12.0f + rnd.RandomFloat() * 56.0f * idMath::Sqrt( level );	// Code Modification - Gore Slider: lengths grow slower than amounts
 			r.size = idMath::ClampFloat( 3.0f, 9.0f, drop.size * 0.35f );
 			r.nextTime = gameLocal.time + 120 + rnd.RandomInt( 400 );
 		}
@@ -302,7 +316,7 @@ bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, con
 	d.normal = normal;
 	d.splat = splat;
 	d.particle = DripParticle( particle );
-	d.dripsLeft = 4 + rnd.RandomInt( 8.0f * level );
+	d.dripsLeft = 4 + rnd.RandomInt( 8.0f * idMath::Sqrt( level ) );	// Code Modification - Gore Slider
 	d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 900 );
 	d.endTime = gameLocal.time + 90000;
 	d.nextBleedTime = 0;
@@ -459,7 +473,7 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 			w.particle = DripParticle( bleed );
 			w.dripsLeft = -1;	// until endTime
 			w.nextTime = gameLocal.time + 150 + rnd.RandomInt( 300 );
-			w.endTime = gameLocal.time + SEC2MS( g_goreWoundBleedTime.GetFloat() * level );
+			w.endTime = gameLocal.time + SEC2MS( g_goreWoundBleedTime.GetFloat() * idMath::Sqrt( level ) );	// Code Modification - Gore Slider
 			w.nextBleedTime = gameLocal.time + 2000 + rnd.RandomInt( 1500 );
 		}
 	}
@@ -470,6 +484,34 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 idGoreManager::GibBurst
 ================
 */
+// Code Modification - Dismemberment
+/*
+================
+idGoreManager::LimbBurst
+
+Two wound hits at the cut: one along the blow, one out of the stump. The first one stays on the
+joint the limb was cut at, so the stump keeps dripping while the body lies there.
+================
+*/
+void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	const char *splatName = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
+	const char *bleedName = ent->spawnArgs.GetString( "smoke_wound_flesh" );
+	const idDeclParticle *bleed = NULL;
+	if ( bleedName[0] != '\0' ) {
+		bleed = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleedName, false ) );
+	}
+	idVec3 outOfStump = dir;
+	if ( outOfStump.Normalize() < 0.001f ) {
+		outOfStump = -GoreGravityDir();
+	}
+	WoundHit( ent, joint, vec3_zero, origin, outOfStump, splatName, bleed );
+	WoundHit( ent, INVALID_JOINT, vec3_zero, origin, RandomCone( -GoreGravityDir(), 0.6f ), splatName, bleed );
+}
+// End of Code Modification - Dismemberment
+
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;
@@ -529,16 +571,16 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	trace_t tr;
 	if ( gameLocal.clip.TracePoint( tr, center, center - up * 256.0f, CONTENTS_SOLID, ent ) ) {
 		if ( !( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
-			const float poolSize = Max( g_goreSplatSize.GetFloat(), 1.0f ) * 4.0f * level;
+			const float poolSize = Max( g_goreSplatSize.GetFloat(), 1.0f ) * 4.0f * idMath::Sqrt( level );	// Code Modification - Gore Slider: area grows with the amount
 			// a pool is worth going over the per frame budget for
-			decalsThisFrame = Min( decalsThisFrame, g_goreMaxDecalsPerFrame.GetInteger() - 1 );
+			decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
 			Splat( tr.endpos, -tr.c.normal, poolSize, splat );
 			// Code Modification - Gore Amount: a wider, uneven pool made of a few overlapping splats
 			idVec3 right, fwd;
 			up.NormalVectors( right, fwd );
 			for ( int i = 0; i < 3; i++ ) {
 				const idVec3 offset = ( right * rnd.CRandomFloat() + fwd * rnd.CRandomFloat() ) * poolSize * 0.6f;
-				decalsThisFrame = Min( decalsThisFrame, g_goreMaxDecalsPerFrame.GetInteger() - 1 );
+				decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
 				Splat( tr.endpos + offset, -tr.c.normal, poolSize * ( 0.5f + 0.4f * rnd.RandomFloat() ), splat );
 			}
 			// End of Code Modification - Gore Amount
@@ -700,7 +742,7 @@ void idGoreManager::ThinkDrops( float dt ) {
 		trace_t tr;
 		if ( gameLocal.clip.TracePoint( tr, d.pos, end, CONTENTS_SOLID, NULL ) ) {
 			if ( !( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
-				if ( decalsThisFrame >= g_goreMaxDecalsPerFrame.GetInteger() ) {
+				if ( decalsThisFrame >= GORE_MAX_DECALS ) {
 					continue;	// keep the drop where it is and land it next frame
 				}
 				const goreDrop_t drop = d;

@@ -63,6 +63,10 @@ idCVar	idSessionLocal::com_numQuicksaves( "com_numQuicksaves", "4", CVAR_SYSTEM|
                                            "number of quicksaves to keep before overwriting the oldest", 1, 99 );
 idCVar	idSessionLocal::com_disableAutoSaves( "com_disableAutoSaves", "0", CVAR_SYSTEM|CVAR_ARCHIVE|CVAR_BOOL,
                                               "Don't create Autosaves when entering a new map" );
+// Code Modification - Skip Intro Videos: the intro movie after "New Game" (guis/intro.gui)
+idCVar	com_skipIntroVideos( "com_skipIntroVideos", "0", CVAR_SYSTEM|CVAR_ARCHIVE|CVAR_BOOL,
+                             "start a new game without the intro movie" );
+// End of Code Modification - Skip Intro Videos
 
 idSessionLocal		sessLocal;
 idSession			*session = &sessLocal;

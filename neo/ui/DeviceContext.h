@@ -115,6 +115,14 @@ public:
 	// DG: used in idWindow::Contains(), so it can adjust coordinates
 	static bool			CstGetParams(int anchor, int anchorTo, float anchorFactor, idVec2& out_Scale, idVec2& out_Offset);
 
+	// Code Modification - Widescreen HUD: the stock HUD scripts are laid out for 640x480 and don't
+	// use cstAnchor, so while a HUD gui (hud_anchorGuis) is drawn its top level windows get an
+	// anchor picked from where they sit (left third -> left edge, ...), and every aspect preserving
+	// anchor honours hud_scale and hud_safeArea.
+	static bool			hudLayout;		// set by idUserInterfaceLocal::Redraw while a HUD gui draws
+	static int			CstAutoAnchor(float x, float y, float w, float h);
+	// End of Code Modification - Widescreen HUD
+
 	enum {
 		CURSOR_ARROW,
 		CURSOR_HAND,

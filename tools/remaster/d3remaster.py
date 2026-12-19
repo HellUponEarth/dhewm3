@@ -67,7 +67,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.6"
+VERSION = "1.7"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -1029,6 +1029,41 @@ LIQUID_FLOW_NORMAL = "textures/sfx/vp1"
 LIQUID_SUFFIX = "__d3rliquid"
 
 
+BURN_MAP = "models/monsters/imp/imp_dis.tga"
+BURN_STAGES = """
+	{	// d3remaster: burn-away like the demons (shader parm 7 = time of death, g_burnAllEnemies)
+		if	parm7
+		blend	gl_zero, gl_one
+		map	%s
+		alphaTest	0.05 + 0.3 * (time - parm7)
+	}
+	{	// d3remaster: the glowing burn edge
+		if	parm7
+		privatePolygonOffset	-1
+		blend	gl_one, gl_zero
+		map	%s
+		alphaTest	0.3 * (time - parm7)
+	}
+""" % (BURN_MAP, BURN_MAP)
+
+
+def burn_material_names(fs):
+    """Materials the enemy meshes and skins use outside models/monsters/: zombie heads, the
+    soldiers' heads and helmets."""
+    names = set()
+    for prefix in ("models/md5/monsters/", "models/md5/characters/npcs/zheads/", "models/md5/heads/"):
+        for path in fs.list(prefix, ".md5mesh"):
+            data = fs.read(path) or b""
+            for m in re.finditer(rb'shader\s+"([^"]+)"', data):
+                names.add(m.group(1).decode("latin-1").lower())
+    for path in fs.list("skins/", ".skin"):
+        text = (fs.read(path) or b"").decode("latin-1")
+        for m in re.finditer(r'skin\s+\S*monsters\S*\s*\{([^}]*)\}', text, re.I):
+            for tok in re.findall(r'"?([A-Za-z0-9_/\\.]+)"?', m.group(1)):
+                names.add(tok.replace("\\", "/").lower())
+    return names
+
+
 def plan_liquid(m, text):
     """returns (kind, env cube) for a liquid surface material we can overlay, else None"""
     name = m.name
@@ -1135,6 +1170,7 @@ def main():
     ap.add_argument("--disp-scale", type=float, default=1.0, help="scale of the displacement depth of every material")
     ap.add_argument("--disp-size", type=int, default=1024, help="largest height map side")
     # End of Code Modification - Displacement Tessellation
+    ap.add_argument("--no-burn", action="store_true", help="don't give zombies and soldiers the demons' burn-away stages")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
@@ -1245,6 +1281,26 @@ def main():
                 (m.body_open, m.body_close, glass_body(m, texts[m.file], plan, gain, args)))
             glass_names.add(m.name)
         print("%d glass materials rebuilt (refraction, Fresnel reflection, frosted edges)" % len(glass_names))
+
+    # --- burn away ------------------------------------------------------------------------
+    # The demons burn away after death through two material stages switched on by shader parm 7
+    # (the time of death); zombies and soldiers have none, so with g_burnAllEnemies they would just
+    # vanish. Their materials get the imp's stages, with the imp's noise map, which suits any skin.
+    burn_count = 0
+    if not args.no_burn and fs.exists(BURN_MAP):
+        burn_mats = burn_material_names(fs)
+        for m in materials:
+            if m.name in glass_names or m.translucent or not m.diffuse:
+                continue
+            low = m.name.lower()
+            if not ( low.startswith("models/monsters/") or low in burn_mats ):
+                continue
+            body = texts[m.file][m.body_open:m.body_close]
+            if "parm7" in body.lower():
+                continue      # burns already, or uses parm 7 for something else
+            glass_edits.setdefault(m.file, []).append((m.body_open, m.body_open, BURN_STAGES))
+            burn_count += 1
+        print("%d monster materials got burn-away stages" % burn_count)
 
     # --- liquids ---------------------------------------------------------------------------
     liquid_names = {}     # material name -> kind
@@ -1374,24 +1430,20 @@ def main():
     elif os.path.exists(liquid_path):
         os.remove(liquid_path)
 
+    # Settings come in two kinds. remaster.cfg (run by the mod's autoexec.cfg at every start) only
+    # holds what the generated data needs. Everything the player may change in the options is a
+    # default in the mod's default.cfg, which the engine runs before the player's own dhewm.cfg,
+    # so a choice made in the menu (the gore slider, head bob, HUD) sticks.
     with open(os.path.join(out_dir, "remaster.cfg"), "w") as f:
-        f.write("// written by d3remaster: exec remaster.cfg\n")
+        f.write("// written by d3remaster: exec remaster.cfg (what the generated data needs)\n")
         f.write("seta r_pbr 1\n")
-        f.write("// gameplay: a shotgun that deserves the name, and brutal gore\n")
-        f.write("seta g_shotgunDamageScale 2.5\n")
-        f.write("seta g_shotgunSpreadScale 0.65\n")
-        f.write("seta g_gore 1\n")
-        # written out so the new amounts replace values an older version left archived in dhewm.cfg
+        # written out so the current gore budgets replace values an older version left archived
         f.write("seta g_goreSprayCount 30\n")
         f.write("seta g_goreCeilingDrips 1\n")
         f.write("seta g_goreCeilingSplash 0.6\n")
         f.write("seta g_goreWoundDripRate 3\n")
         f.write("seta g_goreMaxDrops 1536\n")
         f.write("seta g_goreMaxDecalsPerFrame 64\n")
-        f.write("// survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light\n")
-        f.write("seta g_clipSizeScale 0.6667\n")
-        f.write("seta g_flashlightConeScale 0.7\n")
-        f.write("seta g_ambientLightScale 0.65\n")
         f.write("// interactive water: func_liquid and the ripples of lava, slime and water\n")
         f.write("seta r_liquidSim 1\n")
         f.write("seta r_liquidRipples 1\n")
@@ -1402,7 +1454,7 @@ def main():
         # End of Code Modification - Displacement Tessellation
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
-    # the mod's autoexec.cfg hides the one in base: carry the player's own settings over
+    write_mod_default_cfg(fs, out_dir)
     keep_player_autoexec(args.game, out_dir)
     with open(os.path.join(out_dir, "README_NOT_FOR_DISTRIBUTION.txt"), "w") as f:
         f.write("Generated by d3remaster from your own copy of the game.\n"
@@ -1503,6 +1555,51 @@ def apply_map_patches(fs, patch_dir, out_dir):
             with open(dst, "w", encoding="latin-1", newline="") as f:
                 f.writelines(result)
             print("reworked %s: run 'dmap %s' in game to compile it" % (map_rel, map_rel[5:-4]))
+
+
+REMASTER_DEFAULTS = """
+// ---- d3remaster defaults (the options menu can change all of these; your choices are kept) ----
+// gameplay: a shotgun that deserves the name
+seta g_shotgunDamageScale 2.5
+seta g_shotgunSpreadScale 0.65
+// gore: Game options > Gore Amount (0 off, 1 standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x)
+seta g_gore 1
+// brutal deaths: limbs come off, every dead enemy burns away like the demons
+seta g_dismember 1
+seta g_burnAllEnemies 1
+// survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light
+seta g_clipSizeScale 0.6667
+seta g_flashlightConeScale 0.7
+seta g_ambientLightScale 0.65
+// survival balance: half the ammo from pickups, enemies hit twice as hard (the harder skills
+// scale on top of that), a pistol that rewards placed shots
+seta g_ammoPickupScale 0.5
+seta g_enemyDamageScale 2
+seta g_pistolDamageScale 1.5
+seta g_headshotScale 2
+// modern comfort: widescreen HUD, gentle head bob, hitmarker, subtitles, map screen, gamepad
+seta hud_anchor 1
+seta g_headBob 2
+seta g_hitmarker 1
+seta g_subtitles 1
+seta com_skipIntroVideos 1
+seta joy_rumble 1
+seta g_aimAssist 0.5
+bind m toggleMap
+"""
+
+
+def write_mod_default_cfg(fs, out_dir):
+    """The game's own default.cfg (key bindings and all) with the remaster defaults after it. The
+    mod's copy hides the one in base, so the original text has to come along."""
+    original = (fs.read("default.cfg") or b"").decode("latin-1")
+    if not original:
+        print("warning: default.cfg not found in the game data; remaster defaults go into remaster.cfg")
+        with open(os.path.join(out_dir, "remaster.cfg"), "a") as f:
+            f.write(REMASTER_DEFAULTS)
+        return
+    with open(os.path.join(out_dir, "default.cfg"), "w", encoding="latin-1", newline="") as f:
+        f.write(original.rstrip("\r\n") + "\n" + REMASTER_DEFAULTS)
 
 
 def keep_player_autoexec(game_dirs, out_dir):

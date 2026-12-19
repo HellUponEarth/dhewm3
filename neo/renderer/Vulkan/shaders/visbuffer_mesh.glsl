@@ -91,6 +91,7 @@ void main() {
 		// End of Code Modification - Vulkan Renderer Stage 6
 		if ( weapon ) {
 			clip.z *= 0.5;		// the weapon depth hack: depth range [0, 0.5], always in front of the world
+			clip.xy *= view.hzbSize.w;	// Code Modification - Weapon FOV: the weapon's own field of view
 		}
 		// Code Modification - Vulkan Renderer Polygon Offset Fix: the old renderer's r_offsetUnits -600 on a 24 bit depth buffer,
 		// as a constant depth bias (0..1 depth, so it scales with w in clip space)
