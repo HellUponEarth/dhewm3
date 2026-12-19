@@ -923,11 +923,12 @@ True if the front end has to build the shadow caster lists of the view lights.
 ==================
 */
 bool R_ShadowMap_CollectCasters( void ) {
-	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	// Code Modification - Vulkan Renderer Stage 5: the new renderer traces shadow rays against the original
+	// surfaces, including casters outside the view, so it needs the same caster lists.
 	if ( VK_IsActive() ) {
-		return false;
+		return true;
 	}
-	// End of Code Modification - Vulkan Renderer
+	// End of Code Modification - Vulkan Renderer Stage 5
 	return ( r_shadowMapping.GetBool() && sm.supported ) || ( r_indirectLighting.GetBool() && sm.indirectSupported );
 }
 
@@ -939,11 +940,12 @@ True if shadow volumes don't need to be uploaded / drawn because the backend use
 ==================
 */
 bool R_ShadowMap_ReplacesStencilShadows( void ) {
-	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	// Code Modification - Vulkan Renderer Stage 5: the new renderer draws no shadow volumes (ray traced
+	// shadows), so they aren't generated or uploaded while it is active.
 	if ( VK_IsActive() ) {
-		return false;
+		return true;
 	}
-	// End of Code Modification - Vulkan Renderer
+	// End of Code Modification - Vulkan Renderer Stage 5
 	return r_shadowMapping.GetBool() && sm.supported;
 }
 

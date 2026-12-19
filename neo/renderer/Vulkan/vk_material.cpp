@@ -132,6 +132,7 @@ static struct {
 	nvrhi::TextureHandle			decalTargets[3];	// premultiplied albedo, normal, specular
 	nvrhi::FramebufferHandle		decalFramebuffer;
 	nvrhi::TextureHandle			tileRates;
+	nvrhi::TextureHandle			viewDepth;		// Code Modification - Vulkan Renderer Stage 5: R32F clip w
 	int								targetWidth, targetHeight;
 	uint32_t						tileCapacity;		// per material type
 
@@ -221,6 +222,7 @@ void VK_Material_Init( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
+	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// Code Modification - Vulkan Renderer Stage 5: view depth
 	material.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
 	vkm.materialLayout = vkr.device->createBindingLayout( material );
 
@@ -308,6 +310,7 @@ void VK_Material_Shutdown( void ) {
 	}
 	vkm.decalFramebuffer = nullptr;
 	vkm.tileRates = nullptr;
+	vkm.viewDepth = nullptr;	// Code Modification - Vulkan Renderer Stage 5
 	vkm.tiles = vkm.tileCounts = vkm.args = nullptr;
 	vkm.targetWidth = vkm.targetHeight = 0;
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
@@ -346,6 +349,7 @@ static void VK_EnsureMaterialTargets( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		vkm.gbuffer[i] = VK_MaterialTarget( vkGBufferNames[i], vkr.width, vkr.height, vkGBufferFormats[i], true, false );
 	}
+	vkm.viewDepth = VK_MaterialTarget( "G-buffer view depth", vkr.width, vkr.height, nvrhi::Format::R32_FLOAT, true, false );	// Code Modification - Vulkan Renderer Stage 5
 	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
@@ -435,6 +439,7 @@ static void VK_EnsureMaterialSets( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i] ) );
 	}
+	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );	// Code Modification - Vulkan Renderer Stage 5
 	material.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkDecalParms_t ) ) );
 	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
 
@@ -633,5 +638,19 @@ nvrhi::ITexture *VK_Material_GBuffer( int index ) {
 	}
 	return vkm.gbuffer[index];
 }
+
+// Code Modification - Vulkan Renderer Stage 5: inputs of the lighting passes
+nvrhi::ITexture *VK_Material_ViewDepth( void ) {
+	return vkm.viewDepth;
+}
+
+bool VK_Material_HasView( void ) {
+	return vkm.haveView;
+}
+
+nvrhi::ITexture *VK_Material_TileRates( void ) {
+	return vkm.tileRates;
+}
+// End of Code Modification - Vulkan Renderer Stage 5
 
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////

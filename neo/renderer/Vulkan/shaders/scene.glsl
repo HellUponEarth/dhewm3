@@ -58,6 +58,10 @@ const uint INSTANCE_BACK_SIDED		= 128u;	// culls the other side (CT_BACK_SIDED)
 // Code Modification - Vulkan Renderer Stage 4: which pass draws the instance
 const uint INSTANCE_VISBUFFER		= 256u;	// opaque / alpha tested: visibility buffer and material passes
 const uint INSTANCE_DECAL			= 512u;	// lit decal: blended into the G-buffer by the decal pass
+// Code Modification - Vulkan Renderer Stage 5: ray tracing world only
+const uint INSTANCE_RT_ONLY			= 1024u;	// a shadow caster outside the view: in the TLAS, not drawn
+const uint INSTANCE_CASTS_SHADOWS	= 2048u;	// in a light's caster list this frame
+// End of Code Modification - Vulkan Renderer Stage 5
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated
 struct Surface {

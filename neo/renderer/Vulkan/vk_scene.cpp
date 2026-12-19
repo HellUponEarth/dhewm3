@@ -183,11 +183,13 @@ static struct {
 	// per view data, built on the main thread, uploaded by the upload pass
 	std::vector<vkGpuInstance_t>	instances;
 	std::vector<vkGpuSurface_t>		surfaces;		// Code Modification - Vulkan Renderer Stage 4: per instance
+	std::vector<const viewEntity_t *>	instanceSpaces;	// Code Modification - Vulkan Renderer Stage 5: per instance
 	std::vector<uint32_t>			decals;			// Code Modification - Vulkan Renderer Stage 4: decal instances
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
 	std::vector<uint32_t>			dynamicIndexes;
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
+	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
 
 	nvrhi::BufferHandle				instanceBuffer;
 	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
@@ -310,9 +312,11 @@ void VK_Scene_Shutdown( void ) {
 	vks.pendingFree.Clear();
 	vks.prevTransforms.clear();
 	vks.instances.clear();
+	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
+	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -369,6 +373,7 @@ static void VK_ReclaimSlots( void ) {
 		vks.meshletAlloc.Free( geo.meshlets );
 		vks.meshletVertAlloc.Free( geo.meshletVerts );
 		vks.meshletTriAlloc.Free( geo.meshletTris );
+		VK_RT_FreeSlot( slot );		// Code Modification - Vulkan Renderer Stage 5: its BLAS goes too
 		memset( &geo, 0, sizeof( geo ) );
 		vks.freeSlots.Append( slot );
 		vks.pendingFree.RemoveIndex( i );
@@ -555,6 +560,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			VK_SetGeometryBounds( g, geo.bounds );
 			int index = (int)vks.geometries.size();
 			vks.geometries.push_back( g );
+			vks.geometrySlots.push_back( slot );	// Code Modification - Vulkan Renderer Stage 5
 			vks.slotToGeometry[slot] = index;
 			return index;
 		}
@@ -579,6 +585,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	}
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( -1 );	// Code Modification - Vulkan Renderer Stage 5
 	return index;
 }
 
@@ -730,6 +737,23 @@ static bool VK_IsEmissiveStage( const shaderStage_t *stage, bool unlitBase ) {
 	return unlitBase && dst == GLS_DSTBLEND_ZERO;
 }
 
+// Code Modification - Vulkan Renderer Stage 5: the one stage VK_BuildSurface() takes as emissive, so the
+// forward ambient passes can leave it out
+static int VK_FindEmissiveStage( const idMaterial *material, const float *regs ) {
+	if ( !regs ) {
+		return -1;
+	}
+	bool unlit = !material->ReceivesLighting();
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( regs[ stage->conditionRegister ] && VK_IsEmissiveStage( stage, unlit ) ) {
+			return i;
+		}
+	}
+	return -1;
+}
+// End of Code Modification - Vulkan Renderer Stage 5
+
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
@@ -742,7 +766,7 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 
 	idImage *bump = NULL, *diffuse = NULL, *specular = NULL, *emissive = NULL;
 	bool haveGroup = false;		// a complete bump group was seen: later stages belong to other groups
-	bool unlit = !material->ReceivesLighting();
+	int emissiveStage = VK_FindEmissiveStage( material, regs );	// Code Modification - Vulkan Renderer Stage 5
 	for ( int i = 0; i < material->GetNumStages() && regs; i++ ) {
 		const shaderStage_t *stage = material->GetStage( i );
 		if ( !regs[ stage->conditionRegister ] ) {
@@ -783,7 +807,8 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 				}
 				break;
 			default:
-				if ( !emissive && VK_IsEmissiveStage( stage, unlit ) ) {
+				// Code Modification - Vulkan Renderer Stage 5: the same stage the forward passes skip
+				if ( i == emissiveStage ) {
 					R_SetDrawInteraction( stage, regs, &emissive, matrix, out.emissiveColor );
 					VK_SetMatrix( out.emissiveMatrix, matrix );
 					if ( stage->vertexColor == SVC_MODULATE ) {
@@ -849,11 +874,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_ReclaimSlots();
 	VK_RecyclePersistentIds();
 	vks.occurrences.clear();
+	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 
 	vks.instances.clear();
+	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
+	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -930,7 +958,60 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		vks.surfaces.push_back( surface );
 		// End of Code Modification - Vulkan Renderer Stage 4
 		vks.instances.push_back( inst );
+		vks.instanceSpaces.push_back( space );	// Code Modification - Vulkan Renderer Stage 5
 	}
+
+	// Code Modification - Vulkan Renderer Stage 5: shadow casters for the ray tracing world. Every surface
+	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
+	// weapons, material flags) is marked; casters outside the view become ray tracing only instances.
+	{
+		std::unordered_map<uint64_t, int> drawn;	// ( geometry, space ) -> instance
+		for ( size_t i = 0; i < vks.instances.size(); i++ ) {
+			drawn[( (uint64_t)vks.instances[i].geometry << 40 ) ^ (uint64_t)(uintptr_t)vks.instanceSpaces[i]] = (int)i;
+		}
+		for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
+			const drawSurf_t *lists[2] = { vLight->shadowMapCasters, vLight->shadowMapLocalCasters };
+			for ( int l = 0; l < 2; l++ ) {
+				for ( const drawSurf_t *surf = lists[l]; surf; surf = surf->nextOnLight ) {
+					if ( !surf->material || !surf->space ) {
+						continue;
+					}
+					int geometry = VK_SceneGeometry( surf );
+					if ( geometry < 0 ) {
+						continue;
+					}
+					uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
+					std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
+					if ( it != drawn.end() ) {
+						vks.instances[it->second].flags |= VK_INSTANCE_CASTS_SHADOWS;
+						continue;
+					}
+					vkGpuInstance_t inst;
+					memset( &inst, 0, sizeof( inst ) );
+					VK_ModelRows( surf->space->modelMatrix, inst.model );
+					memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
+					inst.geometry = (uint32_t)geometry;
+					inst.material = (uint32_t)surf->material->Index();
+					inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_CASTS_SHADOWS;
+					inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
+					if ( inst.flags & VK_INSTANCE_PERFORATED ) {
+						VK_SetAlphaInfo( surf, inst );
+					}
+					inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityDef->index + 1 : 0;
+					// an id of its own (offset material key): the culling pass clears its visibility bit
+					inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+					vkGpuSurface_t surface;
+					memset( &surface, 0, sizeof( surface ) );
+					drawn[key] = (int)vks.instances.size();
+					vks.instances.push_back( inst );
+					vks.instanceSpaces.push_back( surf->space );
+					vks.surfaces.push_back( surface );
+					vks.stats.numShadowOnly++;
+				}
+			}
+		}
+	}
+	// End of Code Modification - Vulkan Renderer Stage 5
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	for ( size_t i = 0; i < vks.instances.size(); i++ ) {
@@ -995,6 +1076,26 @@ const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
 	return vks.instances;
 }
 // End of Code Modification - Vulkan Renderer Stage 4
+
+// Code Modification - Vulkan Renderer Stage 5
+int VK_Scene_EmissiveStage( const drawSurf_t *surf ) {
+	if ( !surf || !surf->material || !VK_Scene_IsVisBufferSurface( surf ) ) {
+		return -1;
+	}
+	return VK_FindEmissiveStage( surf->material, surf->shaderRegisters );
+}
+
+bool VK_Scene_IsVisBufferSurface( const drawSurf_t *surf ) {
+	return surf->space && !VK_IsGBufferDecal( surf ) && VK_IsVisBufferSurface( surf );
+}
+
+int VK_Scene_GeometrySlot( int geometry ) {
+	if ( geometry < 0 || geometry >= (int)vks.geometrySlots.size() ) {
+		return -1;
+	}
+	return vks.geometrySlots[geometry];
+}
+// End of Code Modification - Vulkan Renderer Stage 5
 
 int VK_Scene_NumInstances( void ) {
 	return (int)vks.instances.size();

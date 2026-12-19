@@ -374,6 +374,10 @@ const uint32_t VK_INSTANCE_BACK_SIDED	= 128;
 const uint32_t VK_INSTANCE_VISBUFFER	= 256;	// opaque / alpha tested: visibility buffer and material passes
 const uint32_t VK_INSTANCE_DECAL		= 512;	// lit decal: blended into the G-buffer by the decal pass
 // End of Code Modification - Vulkan Renderer Stage 4
+// Code Modification - Vulkan Renderer Stage 5: a shadow caster outside the view, only in the ray tracing world
+const uint32_t VK_INSTANCE_RT_ONLY		= 1024;
+const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list this frame
+// End of Code Modification - Vulkan Renderer Stage 5
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 
 // Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
@@ -413,6 +417,7 @@ typedef struct {
 	int			numMeshlets;		// in the static pool
 	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
 	int			numDecals;			// Code Modification - Vulkan Renderer Stage 4: lit decal instances
+	int			numShadowOnly;		// Code Modification - Vulkan Renderer Stage 5: casters outside the view
 	uint64_t	staticPoolBytes;
 	uint64_t	dynamicPoolBytes;
 } vkSceneStats_t;
@@ -443,6 +448,14 @@ const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
 // End of Code Modification - Vulkan Renderer Stage 4
 const vkSceneStats_t &	VK_Scene_Stats( void );
 vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
+// Code Modification - Vulkan Renderer Stage 5: the ambient stage of a surface that the material pass took
+// as its emissive (-1: none); the forward ambient passes skip it so it isn't added twice
+int						VK_Scene_EmissiveStage( const drawSurf_t *surf );
+// true when the surface is drawn by the visibility buffer and material passes
+bool					VK_Scene_IsVisBufferSurface( const drawSurf_t *surf );
+// static geometry slot of a geometry table entry (-1: dynamic), for the BLAS cache
+int						VK_Scene_GeometrySlot( int geometry );
+// End of Code Modification - Vulkan Renderer Stage 5	// the visibility buffer fills in the visible count
 
 /*
 ================================================================================================
@@ -475,6 +488,11 @@ nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 bool					VK_VisBuffer_HasView( void );	// this frame's passes were added
 void					VK_VisBuffer_RenderSize( int *width, int *height );
 void					VK_VisBuffer_ViewportRect( int rect[4] );	// top down, in the window framebuffer
+// End of Code Modification - Vulkan Renderer Stage 4
+// Code Modification - Vulkan Renderer Stage 5: the view's world to Vulkan clip space matrix (column major)
+void					VK_ViewProjection( const viewDef_t *view, float out[16] );
+// End of Code Modification - Vulkan Renderer Stage 5
+// Code Modification - Vulkan Renderer Stage 4
 
 /*
 ================================================================================================
@@ -502,6 +520,12 @@ void					VK_Material_AddPasses( const viewDef_t *view );
 // r_vkShowGBuffer
 void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
 nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
+// Code Modification - Vulkan Renderer Stage 5: per pixel view distance (clip w, R32F), unaffected by depth
+// hacks: the lighting passes reconstruct world positions from it
+nvrhi::ITexture *		VK_Material_ViewDepth( void );
+bool					VK_Material_HasView( void );
+nvrhi::ITexture *		VK_Material_TileRates( void );
+// End of Code Modification - Vulkan Renderer Stage 5
 
 enum {
 	VK_GBUFFER_ALBEDO,
@@ -513,6 +537,79 @@ enum {
 	VK_GBUFFER_COUNT
 };
 // End of Code Modification - Vulkan Renderer Stage 4
+
+// Code Modification - Vulkan Renderer Stage 5 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Ray tracing world (vk_raytrace.cpp)
+
+	Hardware ray tracing (ray queries) for shadows now, GI and reflections later.
+	  * BLAS: one per static geometry slot, built the first time the slot is seen and kept until the
+	    vertex cache frees it; per frame geometry (CPU skinning, deforms) gets a fast build every frame.
+	  * TLAS: rebuilt every frame from the view's instances plus the shadow casters outside the view, on
+	    the async compute queue when there is one. Instance custom index = scene instance index.
+	Masks: VK_RT_MASK_SHADOW for shadow casters, VK_RT_MASK_VISIBLE for everything (GI, reflections).
+
+================================================================================================
+*/
+
+const uint32_t VK_RT_MASK_SHADOW		= 1;
+const uint32_t VK_RT_MASK_VISIBLE		= 2;
+
+void					VK_RT_Init( void );
+void					VK_RT_Shutdown( void );
+// the vertex cache freed a static geometry slot: its BLAS goes once the GPU can't use it anymore
+void					VK_RT_FreeSlot( int slot );
+// adds the BLAS and TLAS build passes of this view; returns the TLAS pass (-1: no TLAS this frame)
+int						VK_RT_AddPasses( int scenePass );
+nvrhi::rt::IAccelStruct *	VK_RT_TLAS( void );		// null until the first build
+
+/*
+================================================================================================
+
+	Lighting (vk_lighting.cpp)
+
+	Direct lighting of the G-buffer:
+	  1. light list: every stage of every view light (Doom 3 light shaders: projection and falloff
+	     images, texture matrices, shader parms), built on the CPU
+	  2. light tiles: 16x16 pixel tiles collect the lights whose screen rectangle and depth range touch them
+	  3. SSDO: screen space directional occlusion at half resolution (bent normal + visibility), blurred
+	  4. deferred lighting (compute): per pixel, the tile's lights with ray traced shadows, Doom 3's
+	     interaction model or GGX for PBR materials, SSDO contact shadows, plus emissive -> HDR image
+	  5. composite of the lit image into the view (frame list, after the graph)
+
+================================================================================================
+*/
+
+// one light stage (std430); mirrors Light in shaders/lighting_common.glsl
+typedef struct {
+	float		projectS[4];		// world space planes: s, t, q of the projection image
+	float		projectT[4];
+	float		projectQ[4];
+	float		falloff[4];			// r of the falloff image
+	float		origin[4];			// xyz: globalLightOrigin, w: unused
+	float		color[4];			// rgb: stage color * light scale
+	uint32_t	projectionTexture;	// bindless slot | sampler << 24
+	uint32_t	falloffTexture;
+	uint32_t	flags;				// VK_LIGHT_*
+	uint32_t	pad;
+	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
+	float		depthRange[4];		// min, max view distance of the light volume
+} vkGpuLight_t;
+
+const uint32_t VK_LIGHT_AMBIENT			= 1;	// ambient light shader: no normal, no specular, no shadow
+const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
+const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
+const uint32_t VK_LIGHT_PARALLEL		= 8;
+
+void					VK_Lighting_Init( void );
+void					VK_Lighting_Shutdown( void );
+// adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
+void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
+// draws the lit image into the view's area of the window framebuffer; false when there was none
+bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
+// End of Code Modification - Vulkan Renderer Stage 5 /////////////////////////////////////////////////
 
 /*
 ================================================================================================

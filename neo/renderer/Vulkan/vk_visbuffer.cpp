@@ -585,7 +585,7 @@ static void VK_ReadStats( void ) {
 }
 
 // world to Vulkan clip space: Doom 3's OpenGL projection times the view matrix, depth moved to [0, 1]
-static void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
+void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
 	myGlMultMatrix( view->worldSpace.modelViewMatrix, view->projectionMatrix, out );
 	for ( int col = 0; col < 4; col++ ) {
 		out[2 + col * 4] = 0.5f * out[2 + col * 4] + 0.5f * out[3 + col * 4];

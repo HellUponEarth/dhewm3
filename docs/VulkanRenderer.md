@@ -36,6 +36,16 @@ project's "New renderer: staged plan".
 | `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
+| `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
+| `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
+| `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
+| `r_vkShadowSoftness` | `0` | Light radius in world units for soft shadows (one ray per pixel and light, noisy until the denoiser); `0` = Doom 3's hard shadows. |
+| `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
+| `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
+| `r_vkSSDORadius` / `r_vkSSDOStrength` | `12` / `0.7` | SSDO sample radius in world units, and how much it darkens light from occluded directions. |
+| `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
+| `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
+| `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -122,8 +132,46 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
 * `r_vkShowGBuffer` shows each G-buffer channel and the VRCS rates.
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
-texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo until the
-lit image exists (stage 5). Projected (box) decals come with the world light grid (stage 7).
+texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final
+image takes over with the post chain, stage 9). Projected (box) decals come with the world light grid
+(stage 7).
+
+## Stage 5 (ray tracing, shadows, direct lighting): what works
+
+Doom 3 is lit on Vulkan from this stage on.
+
+* **Ray tracing world**: one BLAS per static geometry slot, built the first time it is drawn (most of a
+  level in its first frame) and kept until the vertex cache frees the slot; frame temporary geometry (CPU
+  deforms and skinning) gets a fast build every frame from a pool. The TLAS is rebuilt every frame on the
+  async compute queue, from the view's instances plus the shadow casters outside the view (the front
+  end's caster lists, so `noShadow`, `suppressShadowInViewID`, weapons and material flags behave as
+  before). Each frame slot has its own TLAS.
+* **Light list**: every stage of every view light, exactly as Doom 3 defines lights: projection and
+  falloff images, the stage's texture matrix baked into the projection planes, shader parms, `r_lightScale`,
+  `nospecular` (`r_supportNoSpecular`) and ambient light shaders. Each entry carries its screen rectangle
+  (the light's scissor) and view distance range.
+* **Light tiles**: a compute pass gives each 16x16 tile the lights whose rectangle and distance range
+  touch its pixels.
+* **SSDO** (screen space directional occlusion, Ritschel et al.): 8 samples per half resolution pixel and a
+  depth aware blur give a visibility and a bent normal; each light is darkened when it comes from the
+  closed side. It catches the small scale contact shadows that the ray traced world misses.
+* **Deferred lighting** (compute): Doom 3's interaction model (diffuse plus the specular table) for
+  standard materials, GGX from `PBRShading.h` for PBR materials (`r_pbr`), a ray traced shadow per light
+  (ray queries into the TLAS; alpha tested casters run their alpha test on the candidate hits), SSDO, the
+  ORM occlusion and the emissive. The world position comes from a per pixel view distance that the
+  material pass now writes (the depth buffer can't be used: the weapon depth hack compresses it). VRCS
+  groups light one pixel and share it.
+* The lit image is composited into the view; the forward passes then skip the emissive stage that the
+  material pass already took, and draw everything else (translucent, sky, GUI surfaces) as before.
+
+Headless test (lavapipe, no game data): the lit image of a scene with two spheres, a wall, an alpha tested
+caster outside the view, a point light with a projected texture and an ambient light matched a CPU
+reference of the same model and shadow rays on every pixel.
+
+Not yet: fog and blend lights, lit translucent surfaces (stage 6). Per light shadow exceptions
+(`suppressShadowInLightID`, `NOSELFSHADOW`) aren't separated: a surface that casts for one light casts
+for all. Cube map and 3D light projection images light as white. Shadows of parallel lights trace to the
+light origin like point lights. The soft shadow option is noisy until the denoiser (stage 10).
 
 ## Source layout
 
@@ -135,7 +183,9 @@ lit image exists (stage 5). Projected (box) decals come with the world light gri
 * `vk_scene.cpp`: GPU scene (geometry pools, meshlets, instances, persistent IDs).
 * `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
 * `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
+* `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
+* `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
-* `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
+* `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
   `glslangValidator` (only needed after changing a shader).
