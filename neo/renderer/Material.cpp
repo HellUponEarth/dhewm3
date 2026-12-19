@@ -37,7 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Material.h"
 
 // Code Modification - PBR Materials
-idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials for reflections (SSR, reflection probes, ray traced reflections); 0 = reflectivity from specular maps only (original)" );
+idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
 idCVar r_pbrMaxRoughness( "r_pbrMaxRoughness", "0.7", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "PBR materials rougher than this don't reflect (saves the reflection ray)" );
 
 /*

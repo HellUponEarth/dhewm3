@@ -42,6 +42,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_postprocess.h"
 
 #include "renderer/VirtualTexture.h"
+// Code Modification - PBR Direct Lighting: shared GGX model
+#include "renderer/PBRShading.h"
+// End of Code Modification - PBR Direct Lighting
 
 /*
 =================================================================================
@@ -168,6 +171,7 @@ typedef void	( APIENTRYP vtUseProgram_t )( GLuint program );
 typedef GLint	( APIENTRYP vtGetUniformLocation_t )( GLuint program, const char *name );
 typedef void	( APIENTRYP vtUniform1i_t )( GLint location, GLint v0 );
 typedef void	( APIENTRYP vtUniform1f_t )( GLint location, GLfloat v0 );
+typedef void	( APIENTRYP vtUniform2f_t )( GLint location, GLfloat v0, GLfloat v1 );	// Code Modification - PBR Direct Lighting
 typedef void	( APIENTRYP vtUniform3f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2 );
 typedef void	( APIENTRYP vtUniform4f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3 );
 typedef void	( APIENTRYP vtUniform4fv_t )( GLint location, GLsizei count, const GLfloat *value );
@@ -207,6 +211,7 @@ static struct {
 	vtGetUniformLocation_t		GetUniformLocation;
 	vtUniform1i_t				Uniform1i;
 	vtUniform1f_t				Uniform1f;
+	vtUniform2f_t				Uniform2f;	// Code Modification - PBR Direct Lighting
 	vtUniform3f_t				Uniform3f;
 	vtUniform4f_t				Uniform4f;
 	vtUniform4fv_t				Uniform4fv;
@@ -301,6 +306,7 @@ static const char *vtInteractionVS =
 	"varying vec2 v_specularUV;\n"
 	"varying vec2 v_vtUV;\n"
 	"varying vec4 v_color;\n"
+	"varying vec3 v_view;\n"			// Code Modification - PBR Direct Lighting: tangent space view vector
 	"void main() {\n"
 	"	gl_Position = ftransform();\n"	// invariant with the depth fill pass
 	"	vec4 pos = gl_Vertex;\n"
@@ -310,6 +316,7 @@ static const char *vtInteractionVS =
 	"	vec3 V = u_viewOrigin.xyz - pos.xyz;\n"
 	"	vec3 H = L * inversesqrt( max( dot( L, L ), 1.0e-12 ) ) + V * inversesqrt( max( dot( V, V ), 1.0e-12 ) );\n"
 	"	v_halfAngle = vec3( dot( a_tangent0, H ), dot( a_tangent1, H ), dot( a_normal, H ) );\n"
+	"	v_view = vec3( dot( a_tangent0, V ), dot( a_tangent1, V ), dot( a_normal, V ) );\n"	// Code Modification - PBR Direct Lighting
 	"	v_lightProj = vec4( dot( pos, u_lightProjS ), dot( pos, u_lightProjT ), 0.0, dot( pos, u_lightProjQ ) );\n"
 	"	v_falloff = dot( pos, u_lightFalloffS );\n"
 	"	v_bumpUV = vec2( dot( st, u_bumpS ), dot( st, u_bumpT ) );\n"
@@ -320,6 +327,13 @@ static const char *vtInteractionVS =
 	"}\n";
 
 static const char *vtInteractionFS =
+	// Code Modification - PBR Direct Lighting: shared GGX model (PBRShading.h) and the ORM inputs
+	PBR_GLSL_BRDF
+	"uniform sampler2D u_orm;\n"			// 8: ORM cache layer or the material's pbrMap (virtual texture space)
+	"uniform vec4 u_pbrParms;\n"			// x / y = roughness / metalness overrides (< 0 = map), z = specular scale, w = 1 ambient light
+	"uniform vec2 u_pbrMode;\n"			// x = 1 GGX model, y = 1 ORM from the virtual texture layer
+	"varying vec3 v_view;\n"
+	// End of Code Modification - PBR Direct Lighting
 	"uniform samplerCube u_lightCube;\n"	// 0
 	"uniform sampler2D u_falloff;\n"		// 2
 	"uniform sampler2D u_lightImage;\n"		// 3
@@ -374,12 +388,33 @@ static const char *vtInteractionFS =
 	"	light *= texture2DProj( u_lightImage, v_lightProj.xyw );\n"
 	"	light *= texture2D( u_falloff, vec2( v_falloff, 0.5 ) );\n"
 
-	"	vec4 color = diffuse * u_diffuseColor;\n"
+	// Code Modification - PBR Direct Lighting: GGX model for PBR materials (r_pbr 1), see tr_pbr.cpp for the
+	// mapping of the Doom 3 inputs. u_pbrMode is uniform, so the derivatives stay defined in the branch
+	// and non PBR surfaces skip the ORM fetches.
+	"	vec4 color;\n"
+	"	if ( u_pbrMode.x > 0.5 ) {\n"
+	"		vec4 ormVT = mix( texture2D( u_orm, p0.xy ), texture2D( u_orm, p1.xy ), blend );\n"
+	"		vec4 ormImg = texture2D( u_orm, v_vtUV );\n"
+	"		vec3 surf = PBR_SurfaceParms( u_pbrMode.y > 0.5 ? ormVT.rgb : ormImg.rgb, u_pbrParms.xy );\n"
+	"		if ( u_pbrParms.w > 0.5 ) {\n"
+	// ambient light: the original diffuse response, darkened by the ambient occlusion
+	"			color = light * diffuse * u_diffuseColor;\n"
+	"			color.rgb *= surf.x;\n"
+	"		} else {\n"
+	"			vec4 radiance = u_diffuseColor * texture2DProj( u_lightImage, v_lightProj.xyw ) * texture2D( u_falloff, vec2( v_falloff, 0.5 ) );\n"
+	"			color.rgb = PBR_DirectLight( localNormal, v_light, v_view, diffuse.rgb, surf.y, surf.z, u_pbrParms.z ) * radiance.rgb;\n"
+	"			color.a = diffuse.a * radiance.a * dot( normalize( v_light ), normalize( localNormal ) );\n"
+	"		}\n"
+	"		color *= v_color;\n"
+	"	} else {\n"
+	"	color = diffuse * u_diffuseColor;\n"
 	"	vec3 H = v_halfAngle * inversesqrt( max( dot( v_halfAngle, v_halfAngle ), 1.0e-12 ) );\n"
 	"	float NdotH = dot( H, localNormal );\n"
 	"	vec4 specular = texture2D( u_specularTable, vec2( NdotH, NdotH ) ) * u_specularColor;\n"
 	"	color += specular * ( specMap * 2.0 );\n"
 	"	color = light * color * v_color;\n"
+	"	}\n"
+	// End of Code Modification - PBR Direct Lighting
 
 	"	if ( u_gammaMode > 1.5 ) {\n"
 	"		vec3 c = max( color.rgb, 0.0 ) * u_gammaBrightness.xyz;\n"
@@ -600,6 +635,12 @@ static struct vtState_t {
 	GLint		uBumpS, uBumpT, uDiffuseS, uDiffuseT, uSpecularS, uSpecularT, uVtS, uVtT;
 	GLint		uColorModulate, uColorAdd, uDiffuseColor, uSpecularColor, uLayerMode;
 	GLint		uGammaBrightness, uGammaMode, uTrilinear, uShowLevels, uVtPages, uVtCache;
+	// Code Modification - PBR Direct Lighting
+	GLint		uPbrParms, uPbrMode;
+	bool		pbrUnits;			// a ninth texture image unit for the ORM input
+	bool		pbrSurface;			// the surface being drawn uses the GGX model
+	bool		pbrBound;			// unit 8 was bound during this chain
+	// End of Code Modification - PBR Direct Lighting
 	// feedback uniform locations
 	GLint		fVtS, fVtT, fVtPages, fVtIndex;
 
@@ -698,6 +739,7 @@ static void VT_LoadEntryPoints( void ) {
 	VT_LOAD( GetUniformLocation, "glGetUniformLocation", NULL );
 	VT_LOAD( Uniform1i, "glUniform1i", NULL );
 	VT_LOAD( Uniform1f, "glUniform1f", NULL );
+	VT_LOAD( Uniform2f, "glUniform2f", NULL );	// Code Modification - PBR Direct Lighting
 	VT_LOAD( Uniform3f, "glUniform3f", NULL );
 	VT_LOAD( Uniform4f, "glUniform4f", NULL );
 	VT_LOAD( Uniform4fv, "glUniform4fv", NULL );
@@ -860,6 +902,13 @@ static bool VT_CreatePrograms( void ) {
 	vt.uShowLevels = vtgl.GetUniformLocation( p, "u_showLevels" );
 	vt.uVtPages = vtgl.GetUniformLocation( p, "u_vtPages" );
 	vt.uVtCache = vtgl.GetUniformLocation( p, "u_vtCache" );
+	// Code Modification - PBR Direct Lighting: the ORM input needs unit 8; without it the sampler shares the
+	// diffuse unit (same sampler type, never read because u_pbrMode stays 0)
+	vt.pbrUnits = glConfig.maxTextureImageUnits >= 9;
+	VT_SetSampler( p, "u_orm", vt.pbrUnits ? 8 : 4 );
+	vt.uPbrParms = vtgl.GetUniformLocation( p, "u_pbrParms" );
+	vt.uPbrMode = vtgl.GetUniformLocation( p, "u_pbrMode" );
+	// End of Code Modification - PBR Direct Lighting
 
 	p = vt.progFeedback;
 	vtgl.UseProgram( p );
@@ -1585,6 +1634,16 @@ static void VT_SetTextureUniforms( const idVTFile *vtf, GLint locPages, float lo
 static const idVTFile *vtCurrent;	// texture of the surface being drawn
 
 static void RB_VT_DrawInteraction( const drawInteraction_t *din ) {
+	// Code Modification - PBR Direct Lighting: the diffuse pass of a PBR surface adds the specular lobe,
+	// a specular only pass adds nothing (like RB_PBR_DrawInteraction)
+	if ( vt.pbrSurface ) {
+		if ( din->diffuseImage == globalImages->blackImage && !( vtCurrent->layerIndex[VT_LAYER_DIFFUSE] >= 0 && !r_skipDiffuse.GetBool() ) ) {
+			return;
+		}
+		vtgl.Uniform4f( vt.uPbrParms, din->surf->material->GetPBRRoughness(), din->surf->material->GetPBRMetalness(),
+			R_PBR_LightSpecularScale( backEnd.vLight ), din->ambientLight ? 1.0f : 0.0f );
+	}
+	// End of Code Modification - PBR Direct Lighting
 	vtgl.Uniform4fv( vt.uLightOrigin, 1, din->localLightOrigin.ToFloatPtr() );
 	vtgl.Uniform4fv( vt.uViewOrigin, 1, din->localViewOrigin.ToFloatPtr() );
 	vtgl.Uniform4fv( vt.uLightProjS, 1, din->lightProjection[0].ToFloatPtr() );
@@ -1708,6 +1767,20 @@ void RB_VirtualTexture_CreateDrawInteractions( const drawSurf_t *surfList ) {
 		vtgl.Uniform4fv( vt.uVtT, 1, m[1].ToFloatPtr() );
 		VT_SetTextureUniforms( vtf, vt.uVtPages, 0.0f );
 		VT_BindTexture( 1, vtf->tableTex );
+		// Code Modification - PBR Direct Lighting: GGX model when the texture has an ORM layer or the
+		// material has pbrMap / pbrParms (r_pbr 1); the ORM layer wins over the material's map
+		const bool vtOrm = vtf->layerIndex[VT_LAYER_ORM] >= 0;
+		vt.pbrSurface = vt.pbrUnits && r_pbr.GetBool() && ( vtOrm || surf->material->HasPBR() );
+		if ( vt.pbrSurface ) {
+			if ( vtOrm ) {
+				VT_BindTexture( 8, vt.cacheTex[VT_LAYER_ORM] );
+			} else {
+				RB_PBR_BindImage( surf->material->GetPBRImage(), 8 );
+			}
+			vt.pbrBound = true;
+		}
+		vtgl.Uniform2f( vt.uPbrMode, vt.pbrSurface ? 1.0f : 0.0f, vtOrm ? 1.0f : 0.0f );
+		// End of Code Modification - PBR Direct Lighting
 
 		idDrawVert *ac = (idDrawVert *)vertexCache.Position( surf->geo->ambientCache );
 		qglColorPointer( 4, GL_UNSIGNED_BYTE, sizeof( idDrawVert ), ac->color );
@@ -1720,6 +1793,7 @@ void RB_VirtualTexture_CreateDrawInteractions( const drawSurf_t *surfList ) {
 		RB_CreateSingleDrawInteractions( surf, RB_VT_DrawInteraction );
 	}
 	vtCurrent = NULL;
+	vt.pbrSurface = false;	// Code Modification - PBR Direct Lighting
 
 	qglDisableVertexAttribArrayARB( 8 );
 	qglDisableVertexAttribArrayARB( 9 );
@@ -1729,6 +1803,12 @@ void RB_VirtualTexture_CreateDrawInteractions( const drawSurf_t *surfList ) {
 
 	vtgl.UseProgram( 0 );
 
+	// Code Modification - PBR Direct Lighting: unit 8 is above the units idImage::Bind() tracks
+	if ( vt.pbrBound ) {
+		VT_BindTexture( 8, 0 );
+		vt.pbrBound = false;
+	}
+	// End of Code Modification - PBR Direct Lighting
 	for ( int unit = 7; unit >= 1; unit-- ) {
 		VT_SelectUnit( unit );
 		globalImages->BindNull();

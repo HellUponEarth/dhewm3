@@ -893,6 +893,9 @@ void R_InitOpenGL( void ) {
 	R_GpuShadow_InitGL();
 	// End of Code Modification - GPU Shadow Volumes
 
+	// Code Modification - PBR Direct Lighting: the program is created on first use with r_pbr 1.
+	R_PBR_InitGL();
+	// End of Code Modification - PBR Direct Lighting
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
 	// End of Code Modification - Virtual Texturing
@@ -2216,6 +2219,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - PBR Direct Lighting: free the PBR interaction program while the context still exists.
+	R_PBR_ShutdownGL();
+	// End of Code Modification - PBR Direct Lighting
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
 	// Code Modification - Ray Tracing
@@ -2605,6 +2611,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - PBR Direct Lighting: free the PBR interaction program while the context still exists.
+	R_PBR_ShutdownGL();
+	// End of Code Modification - PBR Direct Lighting
 	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
 	R_Clustered_ShutdownGL();
 	// Code Modification - Ray Tracing

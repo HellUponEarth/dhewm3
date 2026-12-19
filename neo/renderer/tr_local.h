@@ -1424,6 +1424,16 @@ extern idCVar r_pbr;
 extern idCVar r_pbrMaxRoughness;
 // End of Code Modification - PBR Materials
 
+// Code Modification - PBR Direct Lighting: GGX shading of PBR materials under lamps and the flashlight
+// (tr_pbr.cpp for the stock interaction path; the GLSL model is shared through PBRShading.h)
+void	R_PBR_InitGL( void );
+void	R_PBR_ShutdownGL( void );
+float	R_PBR_LightSpecularScale( const viewLight_t *vLight );
+void	RB_PBR_BindImage( idImage *image, int unit );
+bool	RB_PBR_IsPBRSurface( const drawSurf_t *surf );
+void	RB_PBR_CreateDrawInteractions( const drawSurf_t *surfList );
+// End of Code Modification - PBR Direct Lighting
+
 // Code Modification - Subsurface Scattering: name patterns of automatically detected skin materials (Material.cpp)
 extern idCVar r_sssAutoMaterials;
 // End of Code Modification - Subsurface Scattering

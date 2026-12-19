@@ -88,6 +88,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
 #include "renderer/tr_postprocess.h"
+// Code Modification - PBR Direct Lighting: shared GGX model
+#include "renderer/PBRShading.h"
+// End of Code Modification - PBR Direct Lighting
 
 /*
 =================================================================================
@@ -261,8 +264,13 @@ enum {
 	CF_UNIT_DECAL_ALBEDO = CF_NUM_UNITS_SHADOWED,
 	CF_UNIT_DECAL_NORMAL,
 	CF_UNIT_DECAL_SPECULAR,
-	CF_NUM_UNITS_DECALS
+	CF_NUM_UNITS_DECALS,
 	// End of Code Modification - Mesh Decals
+	// Code Modification - PBR Direct Lighting: the ORM map of PBR materials (r_pbr 1), only used when the
+	// GPU has enough texture image units (otherwise PBR materials keep the original shading in this path)
+	CF_UNIT_PBR = CF_NUM_UNITS_DECALS,
+	CF_NUM_UNITS_PBR
+	// End of Code Modification - PBR Direct Lighting
 };
 
 // wrap modes of the light projection images, see CF_LT_MISC
@@ -319,6 +327,12 @@ static const char *cfVertexShader =
 
 static const char *cfFragmentShader =
 	"#version 120\n"
+	// Code Modification - PBR Direct Lighting: shared GGX model (PBRShading.h)
+	PBR_GLSL_BRDF
+	"uniform sampler2D u_pbrMap;\n"		// ORM, diffuse texture space
+	"uniform vec4 u_pbrParms;\n"		// x / y = roughness / metalness overrides (< 0 = map), z = specular scale (r_skipSpecular)
+	"uniform float u_pbrMode;\n"		// 1 = this surface uses the GGX model
+	// End of Code Modification - PBR Direct Lighting
 	"uniform sampler2D u_bumpMap;\n"
 	"uniform sampler2D u_diffuseMap;\n"
 	"uniform sampler2D u_specularMap;\n"
@@ -465,6 +479,15 @@ static const char *cfFragmentShader =
 	"	}\n"
 	// End of Code Modification - Mesh Decals
 	"	vec3 toView = normalize( u_viewOrigin - v_worldPos );\n"
+	// Code Modification - PBR Direct Lighting: surface parameters and the tangent space view vector, shared by
+	// all lights; the branch is uniform, so non PBR surfaces skip the ORM fetch
+	"	vec3 pbrSurf = vec3( 1.0, 1.0, 0.0 );\n"
+	"	vec3 viewTS = vec3( 0.0, 0.0, 1.0 );\n"
+	"	if ( u_pbrMode > 0.5 ) {\n"
+	"		pbrSurf = PBR_SurfaceParms( texture2D( u_pbrMap, v_bumpDiffuseUV.zw ).rgb, u_pbrParms.xy );\n"
+	"		viewTS = vec3( dot( toView, v_tangent0 ), dot( toView, v_tangent1 ), dot( toView, v_normal ) );\n"
+	"	}\n"
+	// End of Code Modification - PBR Direct Lighting
 	"	vec3 faceNormal = cross( dFdx( v_worldPos ), dFdy( v_worldPos ) );\n"
 	"	faceNormal *= sign( dot( faceNormal, v_normal ) + 1e-20 );\n"	// orient like the vertex normal
 	"	vec4 world = vec4( v_worldPos, 1.0 );\n"
@@ -528,10 +551,22 @@ static const char *cfFragmentShader =
 	"		float NdotL = dot( normalize( lightTS ), localNormal );\n"
 	"		float NdotH = dot( normalize( halfTS ), localNormal );\n"
 	"		vec4 attenuation = NdotL * projection * falloff;\n"
+	// Code Modification - PBR Direct Lighting: GGX model for PBR materials; the diffuse stage color times the
+	// light color is the radiance (as in the stock path, where Doom 3 bakes both into one color), the
+	// specular stage is replaced by the microfacet lobe, origin.w drops it for nospecular lights
+	"		vec4 c;\n"
+	"		if ( u_pbrMode > 0.5 ) {\n"
+	"			vec4 radiance = surfDiffuseColor * lightColor * projection * falloff;\n"
+	"			c.rgb = PBR_DirectLight( localNormal, lightTS, viewTS, diffuse.rgb, pbrSurf.y, pbrSurf.z, origin.w * u_pbrParms.z ) * radiance.rgb;\n"
+	"			c.a = NdotL * diffuse.a * radiance.a;\n"
+	"			c *= v_color;\n"
+	"		} else {\n"
 	// Code Modification - Mesh Decals: same terms with the surface stage colors taken from above
 	"		vec4 specular = texture2D( u_specularTable, vec2( NdotH, 0.5 ) ) * ( surfSpecularColor * lightColor * origin.w ) * specularMap;\n"
-	"		vec4 c = ( diffuse * ( surfDiffuseColor * lightColor ) + specular ) * attenuation * v_color;\n"
+	"		c = ( diffuse * ( surfDiffuseColor * lightColor ) + specular ) * attenuation * v_color;\n"
 	// End of Code Modification - Mesh Decals
+	"		}\n"
+	// End of Code Modification - PBR Direct Lighting
 	// the original writes each light with its own pass: clamp (8 bit / MUL_SAT) and gamma per light
 	"		c = max( c, 0.0 );\n"
 	"		if ( u_options.w > 0.5 ) {\n"
@@ -635,6 +670,12 @@ typedef struct {
 	GLint		uDecalScale;		// Code Modification - Mesh Decals
 	bool		decalUnits;			// Code Modification - Mesh Decals: enough texture image units for the decal buffer
 	bool		decalsBound;		// Code Modification - Mesh Decals: the decal buffer is bound for the current view
+	// Code Modification - PBR Direct Lighting
+	GLint		uPbrParms, uPbrMode;
+	bool		pbrUnits;			// enough texture image units for the ORM map
+	bool		pbrUsed;			// an ORM map was bound during the current view
+	bool		groupIsPBR;			// the group being drawn is shaded with the GGX model
+	// End of Code Modification - PBR Direct Lighting
 	float		shadowFilter[3];	// Code Modification - Clustered Forward Shadows: radius, bias, taps of the current view
 	GLint		uBlitSrc;
 
@@ -877,6 +918,15 @@ static bool CF_CreatePrograms( void ) {
 		cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_decalSpecular" ), CF_UNIT_DECAL_SPECULAR );
 	}
 	// End of Code Modification - Mesh Decals
+	// Code Modification - PBR Direct Lighting: without enough units the sampler stays on unit 0 and u_pbrMode stays 0
+	cf.uPbrParms = cfgl.GetUniformLocation( p, "u_pbrParms" );
+	cf.uPbrMode = cfgl.GetUniformLocation( p, "u_pbrMode" );
+	cf.pbrUnits = glConfig.maxTextureImageUnits >= CF_NUM_UNITS_PBR;
+	if ( cf.pbrUnits ) {
+		cfgl.Uniform1i( cfgl.GetUniformLocation( p, "u_pbrMap" ), CF_UNIT_PBR );
+	}
+	cfgl.Uniform1f( cf.uPbrMode, 0.0f );
+	// End of Code Modification - PBR Direct Lighting
 
 	cfgl.UseProgram( cf.blitProgram );
 	cf.uBlitSrc = cfgl.GetUniformLocation( cf.blitProgram, "u_src" );
@@ -1454,6 +1504,12 @@ static void CF_DrawCombo( const cfGroup_t &group, const cfCombo_t &combo, float 
 
 	const bool hasDiffuse = combo.diffuse != globalImages->blackImage;
 	const bool hasSpecular = combo.specular != globalImages->blackImage;
+	// Code Modification - PBR Direct Lighting: the diffuse combo of a PBR surface adds the specular lobe,
+	// a specular only combo adds nothing (like RB_PBR_DrawInteraction)
+	if ( cf.groupIsPBR && !hasDiffuse ) {
+		return;
+	}
+	// End of Code Modification - PBR Direct Lighting
 	cfgl.Uniform4f( cf.uOptions, hasDiffuse ? 1.0f : 0.0f, hasSpecular ? 1.0f : 0.0f, lightFilter,
 		R_PostProcess_WantsUnclampedShaders() ? 0.0f : 1.0f );
 
@@ -1508,6 +1564,16 @@ static void CF_DrawGroup( const cfGroup_t &group, int groupIndex, int maskRows, 
 	// Code Modification - Clustered Forward Shadows: NOSELFSHADOW receivers use the tiles without their casters
 	cfgl.Uniform4f( cf.uShadowFilter, cf.shadowFilter[0], cf.shadowFilter[1], cf.shadowFilter[2], group.noSelfShadow ? 1.0f : 0.0f );
 	// End of Code Modification - Clustered Forward Shadows
+
+	// Code Modification - PBR Direct Lighting: GGX shading and the ORM map for PBR materials (r_pbr 1)
+	cf.groupIsPBR = !debug && cf.pbrUnits && r_pbr.GetBool() && material->HasPBR();
+	if ( cf.groupIsPBR ) {
+		RB_PBR_BindImage( material->GetPBRImage(), CF_UNIT_PBR );	// above the units idImage::Bind() tracks
+		cf.pbrUsed = true;
+		cfgl.Uniform4f( cf.uPbrParms, material->GetPBRRoughness(), material->GetPBRMetalness(), r_skipSpecular.GetBool() ? 0.0f : 1.0f, 0.0f );
+	}
+	cfgl.Uniform1f( cf.uPbrMode, cf.groupIsPBR ? 1.0f : 0.0f );
+	// End of Code Modification - PBR Direct Lighting
 
 	if ( debug ) {
 		cfCombo_t flat;
@@ -1952,9 +2018,11 @@ void RB_Clustered_DrawInteractions( void ) {
 	qglEnableClientState( GL_COLOR_ARRAY );
 
 	const bool debug = r_showClusters.GetInteger() == 1;
+	cf.pbrUsed = false;	// Code Modification - PBR Direct Lighting
 	for ( int g = 0; g < numGroups; g++ ) {
 		CF_DrawGroup( cfGroups[g], g, cf.maskRows, debug );
 	}
+	cf.groupIsPBR = false;	// Code Modification - PBR Direct Lighting
 
 	qglDisableVertexAttribArrayARB( 8 );
 	qglDisableVertexAttribArrayARB( 9 );
@@ -1976,6 +2044,12 @@ void RB_Clustered_DrawInteractions( void ) {
 		cf.decalsBound = false;
 	}
 	// End of Code Modification - Mesh Decals
+	// Code Modification - PBR Direct Lighting: unbind the ORM map unit
+	if ( cf.pbrUsed ) {
+		CF_BindTexture( CF_UNIT_PBR, 0 );
+		cf.pbrUsed = false;
+	}
+	// End of Code Modification - PBR Direct Lighting
 	backEnd.glState.currenttmu = -1;
 	GL_SelectTexture( 0 );
 

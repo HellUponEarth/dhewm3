@@ -668,6 +668,7 @@ set(src_renderer
 	renderer/tr_shadowmap.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_clustered.cpp
+	renderer/tr_pbr.cpp # Code Modification - PBR Direct Lighting
 	renderer/tr_raytrace.cpp
 	renderer/tr_meshdecals.cpp
 	renderer/tr_gpuskin.cpp

@@ -34,8 +34,9 @@ textures/terrain/valley
 ### PBR (ORM layer)
 
 A virtual texture can have a fourth layer: one packed ORM texture (glTF layout: R = ambient
-occlusion, G = roughness, B = metalness). It is used for reflections only, like the material
-keywords `pbrMap` / `pbrParms` (see [Remaster.md](Remaster.md)), so direct lighting looks the same:
+occlusion, G = roughness, B = metalness). It is used like the material keywords `pbrMap` /
+`pbrParms` (see [Remaster.md](Remaster.md)), for reflections and, with `r_pbr 1`, for the GGX direct
+lighting of the virtual texture interaction shader:
 
 - With `r_pbr 1`, a virtual texture with an ORM layer is PBR: the screen space reflection mask (which
   also drives the reflection probe fallback) and the ray traced reflections (`r_rtReflections`) read
