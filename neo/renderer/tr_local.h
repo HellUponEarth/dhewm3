@@ -1631,6 +1631,11 @@ typedef enum {
 	//     Particles with additive blend need their RGB channels modifying to blend them out
 	//     Particles with an alpha blend need their alpha channel modifying.
 	PP_PARTICLE_COLCHAN_MASK = 24,
+	// Code Modification - Frosted Glass: { viewport width / _currentRenderBlur upload width,
+	//     viewport height / upload height, highest mip level, 0 } for materials that sample the
+	//     mipmapped scene copy. Its upload size can differ from _currentRender's.
+	PP_CURRENT_RENDER_BLUR = 25,
+	// End of Code Modification - Frosted Glass
 } programParameter_t;
 
 

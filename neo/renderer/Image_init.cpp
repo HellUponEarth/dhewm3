@@ -2016,6 +2016,10 @@ void idImageManager::Init() {
 	accumImage = ImageFromFunction("_accum", R_RGBA8Image );
 	scratchCubeMapImage = ImageFromFunction("_scratchCubeMap", makeNormalizeVectorCubeMap );
 	currentRenderImage = ImageFromFunction("_currentRender", R_RGBA8Image );
+	// Code Modification - Frosted Glass: a second scene copy with a mip chain, so materials can
+	// blur what is behind them with an LOD bias (filled only in views that draw such a material)
+	currentRenderBlurImage = ImageFromFunction( "_currentRenderBlur", R_RGBA8Image );
+	// End of Code Modification - Frosted Glass
 	currentDepthImage = ImageFromFunction( "_currentDepth", R_DepthImage ); // #3877. Allow shaders to access scene depth
 
 	cmdSystem->AddCommand( "reloadImages", R_ReloadImages_f, CMD_FL_RENDERER, "reloads images" );

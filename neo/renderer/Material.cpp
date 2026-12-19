@@ -2471,7 +2471,10 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		}
 		if ( pStage->newStage ) {
 			for ( int j = 0 ; j < pStage->newStage->numFragmentProgramImages ; j++ ) {
-				if ( pStage->newStage->fragmentProgramImages[j] == globalImages->currentRenderImage ) {
+				// Code Modification - Frosted Glass: the mipmapped scene copy is a post process read too
+				if ( pStage->newStage->fragmentProgramImages[j] == globalImages->currentRenderImage
+					|| pStage->newStage->fragmentProgramImages[j] == globalImages->currentRenderBlurImage ) {
+				// End of Code Modification - Frosted Glass
 					if ( sort != SS_PORTAL_SKY ) {
 						sort = SS_POST_PROCESS;
 						coverage = MC_TRANSLUCENT;

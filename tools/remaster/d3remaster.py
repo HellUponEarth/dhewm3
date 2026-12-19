@@ -56,7 +56,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -659,6 +659,227 @@ def first_leaf(expr, want_role=None):
     return None
 
 
+# ---------------------------------------------------------------------------------------------
+# Glass: the translucent "glass" materials get one stage running glprogs/d3remaster_glass.vfp
+# (our own program in mods/d3remaster): refraction of the scene behind, Fresnel reflection of
+# the material's environment cube map, its colour map as a tint, its additive map as grime and
+# frosted edges made from the game's own frost decal. No new textures are drawn.
+# ---------------------------------------------------------------------------------------------
+
+# anything that already renders to or reads the screen, or changes per entity state in ways a
+# single stage can't follow, keeps its original stages
+GLASS_SKIP_TOKENS = {"mirrorrendermap", "remoterendermap", "xrayrendermap", "_currentrender", "program",
+                     "vertexprogram", "fragmentprogram", "megatexture", "videomap", "soundmap", "guisurf",
+                     "if", "decal_macro", "polygonoffset", "mirror", "portalsky"}
+# id's big windows already refract with a heat haze stage: those are rebuilt too, the stage's
+# normal map is kept and their smudge mask (a maskcolor stage) becomes the reflection mask
+GLASS_HAZE_TOKENS = {"_currentrender", "program", "vertexprogram", "fragmentprogram"}
+GLASS_TINT_BLENDS = {"diffusemap", "filter", "modulate", "blend", "gl_dst_color"}
+GLASS_FROST = "textures/decals/frosty"
+GLASS_DEFAULT_ENV = "env/gen1"
+
+
+class GlassPlan:
+    def __init__(self):
+        self.remove = []        # (start, end) offsets in the material body
+        self.tint = None        # image program text
+        self.tint_scale = 1.0
+        self.overlay = None
+        self.bump = None
+        self.env = None
+        self.refl_mask = None   # image whose alpha scales the reflection
+        self.frost = True
+
+
+def plan_glass(m, text):
+    """returns a GlassPlan when the material is translucent glass we can rebuild, else None"""
+    if not m.name.startswith(("textures/", "models/")) or m.name.startswith("textures/decals/"):
+        return None
+    body = text[m.body_open:m.body_close]
+    clean = strip_comments_keep_offsets(body)
+    toks = list(tokens(clean))
+    low = [t[0].lower() for t in toks]
+    skip = GLASS_SKIP_TOKENS.intersection(low)
+    if skip:
+        programs = [low[k + 1] for k, t in enumerate(low[:-1]) if t in ("program", "fragmentprogram", "vertexprogram")]
+        if not skip <= GLASS_HAZE_TOKENS or not programs or not all("heathaze" in p for p in programs):
+            return None
+    plan = GlassPlan()
+    # on models and crystals the texture tiles don't follow the shape: no frosted edges there
+    if m.name.startswith("models/") or "crystal" in m.name:
+        plan.frost = False
+    top = set()
+    depth = 0
+    i, n = 0, len(toks)
+    stage_start = None
+    blend = imgexpr = cube = None
+    scale = 1.0
+    while i < n:
+        t = low[i]
+        if t == "{":
+            depth += 1
+            if depth == 1:
+                stage_start = toks[i][1]
+                blend = imgexpr = cube = haze_normal = None
+                mask = False
+                scale = 1.0
+            i += 1
+            continue
+        if t == "}":
+            if depth == 1:
+                plan.remove.append((stage_start, toks[i][2]))
+                if haze_normal:
+                    plan.bump = plan.bump or haze_normal
+                elif mask:
+                    # "maskcolor / map makealpha(x)": the alpha of x masks the reflection
+                    if imgexpr and plan.refl_mask is None:
+                        plan.refl_mask = imgexpr
+                elif cube:
+                    plan.env = plan.env or cube
+                elif imgexpr and blend == "add":
+                    plan.overlay = plan.overlay or imgexpr
+                elif imgexpr and (blend in GLASS_TINT_BLENDS or blend is None):
+                    if plan.tint is None:
+                        plan.tint, plan.tint_scale = imgexpr, scale
+                elif imgexpr and blend == "bumpmap":
+                    plan.bump = plan.bump or imgexpr
+            depth -= 1
+            i += 1
+            continue
+        if depth == 0:
+            top.add(t)
+            if t in LIT_KEYS and i + 1 < n:
+                _e, j, st, en = parse_image_program(toks, i + 1)
+                expr = body[st:en]
+                if t == "diffusemap" and plan.tint is None:
+                    plan.tint = expr
+                elif t == "bumpmap":
+                    plan.bump = plan.bump or expr
+                plan.remove.append((toks[i][1], en))
+                i = j
+                continue
+            i += 1
+            continue
+        # inside a stage
+        if t == "blend" and i + 1 < n:
+            blend = low[i + 1]
+            i += 2
+            continue
+        if t == "map" and i + 1 < n:
+            _e, j, st, en = parse_image_program(toks, i + 1)
+            imgexpr = body[st:en]
+            i = j
+            continue
+        if t == "cubemap" and i + 1 < n:
+            cube = toks[i + 1][0]
+            i += 2
+            continue
+        if t == "maskcolor":
+            mask = True
+        if t == "fragmentmap" and i + 2 < n and toks[i + 1][0] == "1":
+            k = i + 2
+            while k < n and low[k] in ("cubemap", "cameracubemap", "nearest", "linear", "clamp", "noclamp",
+                                       "zeroclamp", "alphazeroclamp", "forcehighquality", "uncompressed",
+                                       "highquality", "nopicmip"):
+                k += 1
+            _e, j, st, en = parse_image_program(toks, k)
+            haze_normal = body[st:en]
+            i = j
+            continue
+        if t == "scale" and i + 3 < n and low[i + 2] == ",":
+            try:
+                a, b = float(toks[i + 1][0]), float(toks[i + 3][0])
+                scale = (a + b) * 0.5
+            except ValueError:
+                pass
+            i += 4
+            continue
+        i += 1
+    if "glass" not in top or "translucent" not in top:
+        return None
+    return plan
+
+
+def glass_tint_gain(fs, expr, cache):
+    """the tint is normalized so its average brightness is about 0.85: dark colour maps that
+    were drawn as lit diffuse would otherwise turn the pane into sunglasses"""
+    if not expr:
+        return 1.0
+    leaf = expr
+    m = re.search(r"[A-Za-z0-9_/\\.-]+\.(tga|jpg)|[A-Za-z0-9_/\\.-]+$", expr.strip())
+    if "(" in expr:
+        inner = [t for t in re.split(r"[(),\s]+", expr) if t and t.lower() not in IMAGE_FUNCS
+                 and not re.match(r"^-?[0-9.]+$", t)]
+        leaf = inner[0] if inner else None
+    elif m:
+        leaf = m.group(0)
+    if not leaf:
+        return 1.0
+    key = leaf.lower()
+    if key not in cache:
+        gain = 1.0
+        src, _rel = resolve_image(fs, leaf)
+        img = load_image(fs, src) if src else None
+        if img is not None:
+            avg = float(luminance(img[:, :, :3]).mean())
+            gain = min(3.0, max(1.0, 0.85 / max(avg, 1e-3)))
+        cache[key] = gain
+    return cache[key]
+
+
+def glass_normal(fs, expr, cache):
+    """a normal map expression for the glass stage: id's heat haze glass sometimes uses a grey
+    smudge image as its "normal map", which is turned into a real one with heightmap()"""
+    if "(" in expr:
+        return expr
+    key = expr.lower()
+    if key not in cache:
+        grey = False
+        src, _rel = resolve_image(fs, expr)
+        img = load_image(fs, src) if src else None
+        if img is not None and img.shape[2] >= 3:
+            grey = float(np.abs(img[:, :, 0] - img[:, :, 2]).mean()) < 0.01
+        cache[key] = "heightmap(%s, 3)" % expr if grey else expr
+    return cache[key]
+
+
+def glass_body(m, text, plan, gain, args):
+    body = text[m.body_open:m.body_close]
+    for st, en in sorted(plan.remove, reverse=True):
+        body = body[:st] + body[en:]
+    body = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", body).rstrip() + "\n"
+    frost = args.glass_frost if plan.frost else 0.0
+    if plan.bump:
+        # wrapped so the image is loaded on its own: the bumpmap copy of the same file is
+        # stored swizzled for the interaction programs
+        normal, nstrength = "forceHighQuality scale(%s, 1, 1, 1, 1)" % plan.bump, 1.0
+    else:
+        normal, nstrength = "_white", 0.0
+    return body + (
+        "\n\t// d3remaster glass: refraction, Fresnel reflection and frosted edges (glprogs/d3remaster_glass.vfp)\n"
+        "\t{\n"
+        "\t\tprogram\t\td3remaster_glass.vfp\n"
+        "\t\tvertexParm\t0\t%g, %g, %g, %g\n"
+        "\t\tvertexParm\t1\t%g, %g, %g, %g\n"
+        "\t\tvertexParm\t2\tparm0, parm1, parm2, %g\n"
+        "\t\tvertexParm\t3\t%.3f, %g, %g, %g\n"
+        "\t\tfragmentMap\t0\t_currentRender\n"
+        "\t\tfragmentMap\t1\t%s\n"
+        "\t\tfragmentMap\t2\t%s\n"
+        "\t\tfragmentMap\t3\t%s\n"
+        "\t\tfragmentMap\t4\t_currentRenderBlur\n"
+        "\t\tfragmentMap\t5\tcubeMap %s\n"
+        "\t\tfragmentMap\t6\t%s\n"
+        "\t\tfragmentMap\t7\t%s\n"
+        "\t}\n" % (
+            plan.tint_scale, nstrength, args.glass_frost_width, frost,
+            args.glass_refraction, args.glass_frost_blur, 0.04, args.glass_reflection,
+            args.glass_tint if plan.tint else 0.0,
+            gain, args.glass_grime if plan.overlay else 0.0, 1.0, 0.35,
+            normal, plan.tint or "_white", GLASS_FROST,
+            plan.env or GLASS_DEFAULT_ENV, plan.overlay or "_black", plan.refl_mask or "_white"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", required=True, action="append",
@@ -677,6 +898,14 @@ def main():
                     help="comma separated image folders to upscale (guis and fonts stay pixel exact)")
     ap.add_argument("--no-upscale", action="store_true", help="only generate PBR maps and materials")
     ap.add_argument("--no-pbr", action="store_true", help="only upscale")
+    ap.add_argument("--no-glass", action="store_true", help="keep the original glass materials")
+    ap.add_argument("--glass-refraction", type=float, default=1.0, help="how strongly glass bends the view (0 = none)")
+    ap.add_argument("--glass-frost", type=float, default=0.85, help="strength of the frosted edges (0 = none)")
+    ap.add_argument("--glass-frost-width", type=float, default=0.12, help="width of the frosted edge, share of a texture tile")
+    ap.add_argument("--glass-frost-blur", type=float, default=1.5, help="blur of the view through the frost (engine side: r_currentRenderBlur)")
+    ap.add_argument("--glass-reflection", type=float, default=1.0, help="strength of the Fresnel reflection")
+    ap.add_argument("--glass-tint", type=float, default=0.6, help="how much the colour map tints the glass")
+    ap.add_argument("--glass-grime", type=float, default=0.5, help="strength of additive streak / grime maps")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
@@ -755,6 +984,25 @@ def main():
         run(job_upscale, tasks, args.jobs)
 
     # --- PBR maps and material files ---------------------------------------------------------
+    # --- glass ------------------------------------------------------------------------------
+    glass_edits = {}      # material file -> [(start, end, text)]
+    glass_names = set()
+    if not args.no_glass:
+        gains = {}
+        normals = {}
+        args.glass_frost_width = max(args.glass_frost_width, 0.001)
+        for m in materials:
+            plan = plan_glass(m, texts[m.file])
+            if not plan:
+                continue
+            gain = glass_tint_gain(fs, plan.tint, gains)
+            if plan.bump:
+                plan.bump = glass_normal(fs, plan.bump, normals)
+            glass_edits.setdefault(m.file, []).append(
+                (m.body_open, m.body_close, glass_body(m, texts[m.file], plan, gain, args)))
+            glass_names.add(m.name)
+        print("%d glass materials rebuilt (refraction, Fresnel reflection, frosted edges)" % len(glass_names))
+
     if not args.no_pbr:
         report = []
         pbr_tasks = []
@@ -779,6 +1027,9 @@ def main():
                 # no colour map to put a texture on: class constants
                 _can_metal, dull, gloss = CLASSES[cls]
                 line = "\n\tpbrParms %.2f %.2f\t// d3remaster: %s\n" % ((dull + gloss) * 0.5, 1.0 if _can_metal else 0.0, cls)
+            if m.name in glass_names:
+                report.append((m.name, m.file, "glass", dl or "", nl or "", sl or "", "glass shader"))
+                continue
             inserts.setdefault(m.file, []).append((m.body_open, line))
             report.append((m.name, m.file, cls, dl or "", nl or "", sl or "", "map" if dpath else "parms"))
 
@@ -787,20 +1038,27 @@ def main():
             run(job_pbr, pbr_tasks, args.jobs)
 
         for path, ins in inserts.items():
-            text = texts[path]
-            for off, line in sorted(ins, reverse=True):
-                text = text[:off] + line + text[off:]
-            dst = os.path.join(out_dir, path)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            with open(dst, "w", encoding="latin-1", newline="") as f:
-                f.write("// d3remaster %s: copy of the original with pbrMap / pbrParms added\n" % VERSION)
-                f.write(text)
+            for off, line in ins:
+                glass_edits.setdefault(path, []).append((off, off, line))
 
         with open(os.path.join(out_dir, "d3remaster_report.csv"), "w", newline="") as f:
             wr = csv.writer(f)
             wr.writerow(["material", "file", "class", "diffuse", "normal", "specular", "pbr"])
             wr.writerows(report)
         print("%d materials got PBR data (report: d3remaster_report.csv)" % len(report))
+
+    # material copies: PBR lines inserted, glass materials rebuilt
+    for path, edits in glass_edits.items():
+        text = texts[path]
+        for st, en, new in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+            text = text[:st] + new + text[en:]
+        dst = os.path.join(out_dir, path)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = "%s.%d.part" % (dst, os.getpid())
+        with open(tmp, "w", encoding="latin-1", newline="") as f:
+            f.write("// d3remaster %s: copy of the original with pbrMap / pbrParms added and glass rebuilt\n" % VERSION)
+            f.write(text)
+        os.replace(tmp, dst)
 
     with open(os.path.join(out_dir, "remaster.cfg"), "w") as f:
         f.write("// written by d3remaster: exec remaster.cfg\n")
