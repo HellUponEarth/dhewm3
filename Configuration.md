@@ -280,6 +280,15 @@ This can be configured with the following CVars:
   Full rebuilds (every `r_rtRefitFrames` frames) and the top level BVH stay on the CPU.
   See [docs/GpuComputePasses.md](docs/GpuComputePasses.md) for all three compute passes.
 
+- `r_gpuCulling` GPU driven culling: `0` (the default) keeps the original CPU culling, `1` culls surfaces
+  in a compute shader against the view frustum and a hierarchical depth buffer (Hi-Z) of the depth
+  prepass and draws them with indirect draws, so geometry hidden behind walls costs no vertex or fill
+  work (needs OpenGL 4.3). `r_gpuCullPrepass 1` culls the merged depth prepass (needs `r_drawMerge 1`)
+  in two phases against last frame's and this frame's Hi-Z; `r_gpuCullPasses 1` culls the light
+  interactions and shader passes (needs `r_useIndexBuffers 1`). `r_gpuCullOcclusion 0` keeps frustum
+  culling only, `r_showGpuCull 1` prints per view statistics. See
+  [docs/GpuCulling.md](docs/GpuCulling.md).
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 

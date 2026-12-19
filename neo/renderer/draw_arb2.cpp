@@ -144,7 +144,12 @@ void	RB_ARB2_DrawInteraction( const drawInteraction_t *din ) {
 	din->specularImage->Bind();
 
 	// draw it
-	RB_DrawElementsWithCounters( din->surf->geo );
+	// Code Modification - GPU Culling: an interaction surface hidden by the depth prepass becomes an indirect
+	// draw with zero instances (r_gpuCulling 1, r_gpuCullPasses 1), otherwise the original draw.
+	if ( !RB_GpuCull_DrawElements( din->surf ) ) {
+		RB_DrawElementsWithCounters( din->surf->geo );
+	}
+	// End of Code Modification - GPU Culling
 }
 
 

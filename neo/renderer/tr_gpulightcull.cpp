@@ -490,10 +490,14 @@ bool RB_GpuLightCull_Draw( const srfTriangles_t *tri ) {
 	if ( tri->gpuLightCullFrame != glc.frameId || glc.trFrame != tr.frameCount || !glc.commands.buffer ) {
 		return false;
 	}
+	// GPU culling (tr_gpucull.cpp) keeps its command buffer bound between its draws, so the previous
+	// indirect binding is restored instead of cleared
+	GLint oldIndirect = 0;
+	qglGetIntegerv( GL_DRAW_INDIRECT_BUFFER_BINDING, &oldIndirect );
 	gcgl.BindBuffer( GL_DRAW_INDIRECT_BUFFER, glc.commands.buffer );
 	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, glc.outIndexes.buffer );
 	gcgl.DrawElementsIndirect( GL_TRIANGLES, GL_UNSIGNED_INT, (const void *)( (intptr_t)tri->gpuLightCullSlot * 20 ) );
-	gcgl.BindBuffer( GL_DRAW_INDIRECT_BUFFER, 0 );
+	gcgl.BindBuffer( GL_DRAW_INDIRECT_BUFFER, (GLuint)oldIndirect );
 	// with r_useIndexBuffers 0 the other draws pass client memory indexes and never unbind, so the
 	// element array binding must not stay on the culled index buffer
 	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, 0 );

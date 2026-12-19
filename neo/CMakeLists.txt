@@ -675,6 +675,7 @@ set(src_renderer
 	renderer/tr_gpudeform.cpp # Code Modification - GPU Deforms
 	renderer/tr_bindless.cpp # Code Modification - Bindless Resources
 	renderer/tr_drawmerge.cpp # Code Modification - Draw Call Merging
+	renderer/tr_gpucull.cpp # Code Modification - GPU Culling
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
