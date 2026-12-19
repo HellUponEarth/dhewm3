@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/math/Ode.h"
 
 #include "physics/Physics_Base.h"
+#include "framework/PhysicsService.h"	// Code Modification - Jolt Physics
 
 /*
 ===================================================================================
@@ -155,6 +156,23 @@ public:	// common physics interface
 
 	void					WriteToSnapshot( idBitMsgDelta &msg ) const;
 	void					ReadFromSnapshot( const idBitMsgDelta &msg );
+
+	// Code Modification - Jolt Physics: with g_physicsJolt the body is simulated by the engine's Jolt world
+	// (physics/JoltWorld.h); this class then mirrors the Jolt body's state and forwards the game's changes.
+public:
+	bool					JoltEnsureBody( void );		// creates the Jolt body when this body can use one; true if it has one
+	void					JoltForgetBody( void );		// the world was reset: the handle is gone
+	void					JoltAfterStep( void );		// woken by a collision: become active
+	void					JoltAddContact( const physContact_t &contact );
+	int						JoltBody( void ) const { return joltBody; }
+private:
+	int						joltBody;
+	idList<physContact_t>	joltContacts;
+	void					JoltDestroyBody( void );
+	void					JoltPushTransform( void );
+	void					JoltPushVelocity( void );
+	bool					JoltEvaluate( float timeStep );
+	// End of Code Modification - Jolt Physics
 
 private:
 	// state of the rigid body

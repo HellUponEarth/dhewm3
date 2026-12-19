@@ -62,6 +62,9 @@ option(IMGUI		"Build with Dear ImGui integration - requires SDL2/SDL3 and C++11"
 # Code Modification - Vulkan Renderer
 option(VULKAN		"Build the new Vulkan renderer (r_backend vulkan) - requires SDL2/SDL3 and C++17" ON)
 # End of Code Modification - Vulkan Renderer
+# Code Modification - Jolt Physics
+option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPhysics, MIT) - requires C++17" ON)
+# End of Code Modification - Jolt Physics
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -1080,6 +1083,7 @@ set(src_game
 	game/physics/Physics_Parametric.cpp
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
+	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
@@ -1157,6 +1161,7 @@ set(src_d3xp
 	d3xp/physics/Physics_Parametric.cpp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
+	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp
@@ -1422,6 +1427,50 @@ if(HARDLINK_GAME)
 	endif()
 endif()# HARDLINK_GAME
 
+# Code Modification - Jolt Physics: Jolt Physics 5.7 (MIT) with its own CMake file, pinned to what the
+# engine needs: no GPU compute, debug renderer, profiler, object streams or install rules; the DLL MSVC runtime
+# like the rest of dhewm3; cross platform determinism (the same simulation on every platform, for demos and
+# multiplayer); no AVX so it runs on every x86-64 CPU; warnings not as errors. Only the engine includes Jolt's
+# headers; game DLLs use the abstract idPhysicsService (framework/PhysicsService.h).
+if(JOLT AND NOT CORE AND NOT DEDICATED)
+	set(JOLT OFF)
+endif()
+if(JOLT)
+	foreach(opt USE_STATIC_MSVC_RUNTIME_LIBRARY JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE
+			ENABLE_ALL_WARNINGS ENABLE_INSTALL ENABLE_OBJECT_STREAM DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
+			PROFILER_IN_DEBUG_AND_RELEASE INTERPROCEDURAL_OPTIMIZATION FLOATING_POINT_EXCEPTIONS_ENABLED
+			USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD USE_ASSERTS
+			TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER)
+		set(${opt} OFF CACHE BOOL "" FORCE)
+	endforeach()
+	set(CROSS_PLATFORM_DETERMINISTIC ON CACHE BOOL "" FORCE)
+	add_subdirectory(libs/JoltPhysics/Build ${CMAKE_BINARY_DIR}/jolt EXCLUDE_FROM_ALL)
+	set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	message(STATUS "Jolt Physics service enabled")
+endif()
+
+function(d3_add_jolt target)
+	target_sources(${target} PRIVATE framework/JoltPhysics.cpp)
+	target_compile_definitions(${target} PRIVATE D3_JOLT)
+	target_link_libraries(${target} Jolt)
+	set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	# Jolt's inline math in its headers must be compiled like Jolt: the SSE4.2 instructions it was built for
+	# and no fused multiply-add (or the simulation differs between builds)
+	if(NOT MSVC)
+		if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i.86|x86")
+			set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2;-mpopcnt;-ffp-contract=off")
+		else()
+			set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+		endif()
+	elseif(WIN32)
+		set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
+	endif()
+	if(WIN32 AND NOT MSVC)
+		set_property(SOURCE framework/JoltPhysics.cpp APPEND PROPERTY COMPILE_DEFINITIONS NOMINMAX)
+	endif()
+endfunction()
+# End of Code Modification - Jolt Physics
+
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
@@ -1488,6 +1537,11 @@ endif()
 		target_compile_definitions(${DHEWM3BINARY} PRIVATE D3_VULKAN)
 	endif()
 	# End of Code Modification - Vulkan Renderer
+	# Code Modification - Jolt Physics
+	if(JOLT)
+		d3_add_jolt(${DHEWM3BINARY})
+	endif()
+	# End of Code Modification - Jolt Physics
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
@@ -1525,6 +1579,11 @@ else()
 	set_target_properties(${DHEWM3BINARY}ded PROPERTIES COMPILE_DEFINITIONS "IMGUI_DISABLE;ID_DEDICATED;__DOOM_DLL__")
 endif()
 	set_target_properties(${DHEWM3BINARY}ded PROPERTIES LINK_FLAGS "${ldflags}")
+	# Code Modification - Jolt Physics: a dedicated server runs the game, so it needs the physics service too
+	if(JOLT)
+		d3_add_jolt(${DHEWM3BINARY}ded)
+	endif()
+	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
 		idlib
 		${CURL_LIBRARY}

@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "Gore.h"	// Code Modification - Gore
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
@@ -427,6 +428,8 @@ void idGameLocal::Init( void ) {
 
 	//debugger support
 	common->GetAdditionalFunction( idCommon::FT_UpdateDebugger,( idCommon::FunctionPointer * ) &updateDebuggerFnPtr,NULL);
+
+	gameJolt.Init();	// Code Modification - Jolt Physics
 
 }
 
@@ -1082,6 +1085,9 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
 	}
+
+	// Code Modification - Jolt Physics: the map's collision models are loaded: build the physics world
+	gameJolt.BeginMap();
 }
 
 /*
@@ -1732,6 +1738,8 @@ void idGameLocal::MapShutdown( void ) {
 	}
 
 	pvs.Shutdown();
+
+	gameJolt.EndMap();	// Code Modification - Jolt Physics
 
 	clip.Shutdown();
 	idClipModel::ClearTraceModelCache();
@@ -2575,6 +2583,10 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 
 		// sort the active entity list
 		SortActiveEntityList();
+
+		// Code Modification - Jolt Physics: step the rigid bodies before the entities read their new state
+		gameJolt.RunFrame();
+		// End of Code Modification - Jolt Physics
 
 		timer_think.Clear();
 		timer_think.Start();
