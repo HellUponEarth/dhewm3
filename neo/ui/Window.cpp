@@ -47,6 +47,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "tools/guied/GEWindowWrapper.h"
 
 #include "ui/Window.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 bool idWindow::registerIsTemporary[MAX_EXPRESSION_REGISTERS];		// statics to assist during parsing
 //float idWindow::shaderRegisters[MAX_EXPRESSION_REGISTERS];
@@ -1997,13 +1998,60 @@ idWinVar *idWindow::GetWinVarByName(const char *_name, bool fixup, drawWin_t** o
 					if ( owner ) {
 						*owner = win;
 					}
-					return win->simp->GetWinVarByName(var);
+					// Code Modification - Quake 4 Support: component suffixes on simple windows too
+					idWinVar *simpVar = win->simp->GetWinVarByName(var);
+					if ( simpVar == NULL && Com_IsQuake4() ) {
+						simpVar = GetQ4ComponentVar( key, NULL );
+					}
+					return simpVar;
+					// End of Code Modification - Quake 4 Support
 				}
 			}
 		}
 	}
+	// Code Modification - Quake 4 Support: "<var>_x" .. "<var>_w" addresses one component
+	if ( Com_IsQuake4() ) {
+		return GetQ4ComponentVar( key, owner );
+	}
+	// End of Code Modification - Quake 4 Support
 	return NULL;
 }
+
+// Code Modification - Quake 4 Support
+/*
+================
+idWindow::GetQ4ComponentVar
+
+Quake 4 guis write "win::matcolor_w" for one component of a vec4 or rect var. The proxy var is kept
+in this window's defined vars, so later lookups find it and it lives as long as the script using it.
+================
+*/
+idWinVar *idWindow::GetQ4ComponentVar( const idStr &fullName, drawWin_t **owner ) {
+	const int len = fullName.Length();
+	if ( len < 3 || fullName[len - 2] != '_' ) {
+		return NULL;
+	}
+	static const char *suffixes = "xyzw";
+	const char *suffix = strchr( suffixes, idStr::ToLower( fullName[len - 1] ) );
+	if ( suffix == NULL ) {
+		return NULL;
+	}
+	for ( int i = 0; i < definedVars.Num(); i++ ) {
+		if ( idStr::Icmp( definedVars[i]->GetName(), fullName ) == 0 ) {
+			return definedVars[i];
+		}
+	}
+	idStr baseName = fullName.Left( len - 2 );
+	idWinVar *base = GetWinVarByName( baseName, true, owner );
+	if ( base == NULL || ( dynamic_cast<idWinVec4 *>( base ) == NULL && dynamic_cast<idWinRectangle *>( base ) == NULL ) ) {
+		return NULL;
+	}
+	idWinVec4Component *var = new idWinVec4Component( base, (int)( suffix - suffixes ) );
+	var->SetName( fullName );
+	definedVars.Append( var );
+	return var;
+}
+// End of Code Modification - Quake 4 Support
 
 /*
 ================
@@ -2221,6 +2269,20 @@ bool idWindow::ParseRegEntry(const char *name, idParser *src) {
 	idWinFloat *varf;
 	idWinStr *vars;
 	if (src->ReadToken(&tok)) {
+		// Code Modification - Quake 4 Support: Quake 4 guis give extra keys negative values
+		// ("textspacing -2"); the lexer returns the sign on its own, which would misalign the parse
+		if ( tok == "-" && Com_IsQuake4() ) {
+			idToken num;
+			if ( src->ReadToken( &num ) ) {
+				if ( num.type == TT_NUMBER ) {
+					num.Insert( '-', 0 );
+					tok = num;
+				} else {
+					src->UnreadToken( &num );
+				}
+			}
+		}
+		// End of Code Modification - Quake 4 Support
 		if (var) {
 			var->Set(tok);
 			return true;
@@ -2467,6 +2529,40 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 			dwt.win = win;
 			drawWindows.Append(dwt);
 		}
+		// Code Modification - Quake 4 Support: defineicon "name" "material" declares a list icon for the
+		// whole gui; kept on the desktop as a string var that idListWindow looks up by the icon name
+		else if ( Com_IsQuake4() && token.Icmp( "defineicon" ) == 0 ) {
+			idToken iconName, iconMat;
+			if ( !src->ReadToken( &iconName ) || !src->ReadToken( &iconMat ) ) {
+				src->Error( "Unexpected end of file" );
+				ret = false;
+				break;
+			}
+			idWinStr *var = new idWinStr();
+			var->SetName( va( "%s%s", Q4_GUI_ICON_PREFIX, iconName.c_str() ) );
+			*var = iconMat;
+			const idMaterial *mat = declManager->FindMaterial( iconMat );
+			if ( mat && !mat->TestMaterialFlag( MF_DEFAULTED ) ) {
+				mat->SetSort( SS_GUI );
+			}
+			gui->GetDesktop()->definedVars.Append( var );
+		}
+		// End of Code Modification - Quake 4 Support
+		// Code Modification - Quake 4 Support: "onInit { }" runs once when the gui has been loaded
+		// (idUserInterfaceLocal::InitFromFile); kept as a named event so it is saved and freed like one
+		// Raven's onBackAction (menu "back" key) and onTabRelease are kept as named events under
+		// their own names, so the menu code can fire them with RunNamedEvent; without this the
+		// generic key parser reads only "{" and the rest of the window's braces go out of step.
+		else if ( Com_IsQuake4() && ( token.Icmp( "onInit" ) == 0 || token.Icmp( "onBackAction" ) == 0 || token.Icmp( "onTabRelease" ) == 0 ) ) {
+			rvNamedEvent *ev = new rvNamedEvent( token.Icmp( "onInit" ) == 0 ? idStr( Q4_GUI_INIT_EVENT ) : token );
+			if ( !ParseScript( src, *ev->mEvent ) ) {
+				delete ev;
+				ret = false;
+				break;
+			}
+			namedEvents.Append( ev );
+		}
+		// End of Code Modification - Quake 4 Support
 //
 //  added new onEvent
 		else if ( token == "onNamedEvent" ) {
@@ -2512,6 +2608,18 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 				src->Error( "Unexpected end of file" );
 				return false;
 			}
+			// Code Modification - Quake 4 Support: Quake 4 guis write "onTime +N", N ms after the
+			// previous onTime of the same window
+			if ( token == "+" && Com_IsQuake4() ) {
+				if ( !src->ReadToken( &token ) ) {
+					src->Error( "Unexpected end of file" );
+					delete ev;
+					return false;
+				}
+				const int previous = timeLineEvents.Num() ? timeLineEvents[timeLineEvents.Num() - 1]->time : 0;
+				ev->time = previous + atoi( token.c_str() );
+			} else
+			// End of Code Modification - Quake 4 Support
 			ev->time = atoi(token.c_str());
 
 			// reset the mark since we dont want it to include the time
