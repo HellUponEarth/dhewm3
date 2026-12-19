@@ -131,6 +131,11 @@ private:
 	void				Emit( const idDeclParticle *particle, const idVec3 &origin, const idMat3 &axis );
 	bool				Splat( const idVec3 &pos, const idVec3 &intoSurface, float size, const idMaterial *splat );
 	void				Landed( const goreDrop_t &drop, const trace_t &tr );
+	// Code Modification - Gore Amount: blood that reaches the ceiling above a hit
+	bool				AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, const idMaterial *splat, const idDeclParticle *particle );
+	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
+	void				CeilingSplash( const idVec3 &origin, const idMaterial *splat, const idDeclParticle *particle, int count, float size );
+	// End of Code Modification - Gore Amount
 
 	void				ThinkDrops( float dt );
 	void				ThinkRuns( void );

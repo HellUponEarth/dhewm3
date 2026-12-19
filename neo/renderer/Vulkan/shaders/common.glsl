@@ -37,6 +37,11 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 	ivec4	tex2Info;			// third texture
 	vec4	extra[4];			// program specific
 	// End of Code Modification - Vulkan Renderer Stage 6
+	// Code Modification - Remaster Glass (Vulkan): remaster_glass.frag / remaster_liquid.frag
+	ivec4	tex3Info;			// fourth texture
+	ivec4	tex4Info;			// fifth texture
+	vec4	prog[4];			// the material stage's vertexParms
+	// End of Code Modification - Remaster Glass (Vulkan)
 } parms;
 
 // texgen modes (texInfo.w)

@@ -1330,6 +1330,9 @@ extern idCVar r_blendLayers;
 void	R_LiquidRipplesImage( idImage *image );
 void	R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity );
 void	R_LiquidRipples_Update( viewDef_t *viewDef );
+// Code Modification - Remaster Glass (Vulkan): world xy to _liquidRipples uv (scale x, y, offset x, y)
+void	R_LiquidRipples_GetMapping( float out[4] );
+// End of Code Modification - Remaster Glass (Vulkan)
 // Code Modification - Studio Editor: ripple preview in the level editor's own world (it has no map
 // name, which the field normally requires) and splashes the editor's liquid tool makes.
 void	R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world );	// NULL = off
