@@ -288,6 +288,15 @@ void RB_ARB2_DrawInteractions( void ) {
 	GL_SelectTexture( 0 );
 	qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
 
+	// Code Modification - Shadow Map Atlas: render the shadow maps of all lights of this view into the atlas first.
+	RB_ShadowAtlas_RenderView();
+	// End of Code Modification - Shadow Map Atlas
+
+	// Code Modification - Clustered Forward: draw the opaque interactions of all unshadowed lights in one
+	// clustered pass (r_clusteredForward). Marks those lights, everything else stays on the loop below.
+	RB_Clustered_DrawInteractions();
+	// End of Code Modification - Clustered Forward
+
 	//
 	// for each light, perform adding and shadowing
 	//
@@ -306,6 +315,21 @@ void RB_ARB2_DrawInteractions( void ) {
 			&& !vLight->translucentInteractions ) {
 			continue;
 		}
+
+		// Code Modification - Clustered Forward: the opaque interactions of this light are already drawn.
+		// Its indirect light and translucent interactions still use the original code below.
+		if ( vLight->clusteredForward ) {
+			RB_IndirectLight_DrawLight( vLight );
+			if ( r_skipTranslucent.GetBool() ) {
+				continue;
+			}
+			qglStencilFunc( GL_ALWAYS, 128, 255 );
+			backEnd.depthFunc = GLS_DEPTHFUNC_LESS;
+			RB_ARB2_CreateDrawInteractions( vLight->translucentInteractions );
+			backEnd.depthFunc = GLS_DEPTHFUNC_EQUAL;
+			continue;
+		}
+		// End of Code Modification - Clustered Forward
 
 		// Code Modification - Shadow Maps: shadow mapped lights skip the stencil shadow volumes completely.
 		shadowMapLightResult_t smResult = RB_ShadowMap_PrepareLight( vLight );
@@ -842,6 +866,23 @@ int R_FindARBProgram( GLenum target, const char *program ) {
 
 	return progs[i].ident;
 }
+
+// Code Modification - Distortion Maps: lets the post-processing framework recognize the stock
+// heat haze programs of a material stage, which it can replace with its HDR distortion pass.
+/*
+==================
+R_ARBProgramName
+==================
+*/
+const char *R_ARBProgramName( GLenum target, int ident ) {
+	for ( int i = 0 ; i < MAX_GLPROGS && progs[i].name[0] ; i++ ) {
+		if ( progs[i].target == target && (int)progs[i].ident == ident ) {
+			return progs[i].name;
+		}
+	}
+	return NULL;
+}
+// End of Code Modification - Distortion Maps
 
 /*
 ==================

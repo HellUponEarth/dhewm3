@@ -871,6 +871,9 @@ void R_InitOpenGL( void ) {
 	// Code Modification - Shadow Maps: check shadow map support for the new context (objects are created on first use).
 	R_ShadowMap_InitGL();
 	// End of Code Modification - Shadow Maps
+	// Code Modification - Clustered Forward: reset its state for the new context (objects are created on first use).
+	R_Clustered_InitGL();
+	// End of Code Modification - Clustered Forward
 
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
@@ -2182,6 +2185,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
+	R_Clustered_ShutdownGL();
+	// End of Code Modification - Clustered Forward
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
@@ -2540,6 +2546,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
+	R_Clustered_ShutdownGL();
+	// End of Code Modification - Clustered Forward
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing

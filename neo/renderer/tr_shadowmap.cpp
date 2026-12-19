@@ -71,6 +71,22 @@ idCVar r_shadowMapPolygonFactor( "r_shadowMapPolygonFactor", "2", CVAR_RENDERER 
 	"slope scaled polygon offset used when rendering shadow casters" );
 idCVar r_shadowMapPolygonOffset( "r_shadowMapPolygonOffset", "4", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"constant polygon offset used when rendering shadow casters" );
+// Code Modification - Shadow Map Atlas: all shadow maps of a view packed into one big depth texture.
+idCVar r_shadowMapAtlas( "r_shadowMapAtlas", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"1 = render the shadow maps of all lights of a view into one atlas texture, with tile sizes picked by each light's screen size. "
+	"0 = one full size shadow map per light face (needs r_shadowMapping 1)" );
+idCVar r_shadowAtlasSize( "r_shadowAtlasSize", "4096", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"size of the shadow map atlas texture (4096 = 64 MB, 8192 = 256 MB of video memory)", 1024, 16384 );
+idCVar r_shadowAtlasMinTile( "r_shadowAtlasMinTile", "128", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"smallest shadow map tile in the atlas, in texels (power of two)", 32, 1024 );
+idCVar r_shadowAtlasMaxTile( "r_shadowAtlasMaxTile", "2048", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"largest shadow map tile in the atlas, in texels (power of two)", 128, 8192 );
+idCVar r_shadowAtlasScale( "r_shadowAtlasScale", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"tile size per screen pixel covered by a light; higher = sharper shadows for the same light", 0.125f, 8.0f );
+idCVar r_showShadowAtlas( "r_showShadowAtlas", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"print the shadow atlas tile allocation of each view to the console (debug)" );
+// End of Code Modification - Shadow Map Atlas
+
 idCVar r_shadowMapNear( "r_shadowMapNear", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"near clip distance of the shadow map projections, in world units", 0.01f, 64.0f );
 
@@ -205,6 +221,12 @@ typedef struct {
 	GLuint		vpCaster;
 	GLuint		vpMask;
 	GLuint		fpMask[SM_NUM_MASK_VARIANTS];
+	// Code Modification - Shadow Map Atlas: atlas texture and the mask programs that map into atlas tiles.
+	GLuint		atlasFbo;
+	GLuint		atlasTex;
+	int			atlasSize;
+	GLuint		fpMaskAtlas[SM_NUM_MASK_VARIANTS];
+	// End of Code Modification - Shadow Map Atlas
 	GLuint		vpRsm;
 	GLuint		fpRsm;
 	GLuint		vpIndirect;
@@ -291,13 +313,20 @@ Every tap uses hardware depth comparison with bilinear filtering, so even
 the single tap variant has slightly smoothed edges.
 ==================
 */
-static idStr SM_BuildMaskFP( int numTaps ) {
+// Code Modification - Shadow Map Atlas: "atlas" adds the tile mapping and clamping, the non atlas program is unchanged.
+static idStr SM_BuildMaskFP( int numTaps, bool atlas ) {
 	idStr s;
 	s += "!!ARBfp1.0\n";
 	s += "OPTION ARB_fragment_program_shadow;\n";
 	s += "# Code Modification - Shadow Maps: soft shadow mask, written to destination alpha\n";
 	s += "# program.local[0] = { filter radius u, filter radius v, depth bias, 0 }\n";
 	s += "PARAM filter = program.local[0];\n";
+	if ( atlas ) {
+		s += "# program.local[1] = { tile scale u, tile scale v, tile offset u, tile offset v }\n";
+		s += "# program.local[2] = { tile min u, tile min v, tile max u, tile max v }, half a texel inside the tile\n";
+		s += "PARAM tile = program.local[1];\n";
+		s += "PARAM tileClamp = program.local[2];\n";
+	}
 	s += "PARAM one = { 1, 1, 1, 1 };\n";
 	s += "PARAM half = { 0.5, 0.5, 0.5, 0.5 };\n";
 
@@ -328,17 +357,29 @@ static idStr SM_BuildMaskFP( int numTaps ) {
 	s += "KIL edge.xyzz;\n";
 	// clip space -> texture space, with the comparison depth in z
 	s += "MAD coord.xyz, sc, half, half;\n";
+	if ( atlas ) {
+		s += "MAD coord.xy, coord, tile, tile.zwzw;\n";
+	}
 	s += "SUB coord.z, coord.z, filter.z;\n";
 	s += "MOV coord.w, one.w;\n";
 	s += "MOV tc, coord;\n";
 
 	if ( numPairs == 0 ) {
+		if ( atlas ) {
+			s += "MAX tc.xy, tc, tileClamp;\n";
+			s += "MIN tc.xy, tc, tileClamp.zwzw;\n";
+		}
 		s += "TEX sum, tc, texture[0], SHADOW2D;\n";
 	} else {
 		bool first = true;
 		for ( int i = 0; i < numPairs; i++ ) {
 			for ( int half = 0; half < 2; half++ ) {
 				s += va( "MAD tc.xy, o%d.%s, filter, coord;\n", i, half ? "zwzw" : "xyxy" );
+				if ( atlas ) {
+					// keep the filter taps inside this light's tile
+					s += "MAX tc.xy, tc, tileClamp;\n";
+					s += "MIN tc.xy, tc, tileClamp.zwzw;\n";
+				}
 				if ( first ) {
 					s += "TEX sum, tc, texture[0], SHADOW2D;\n";
 					first = false;
@@ -353,6 +394,7 @@ static idStr SM_BuildMaskFP( int numTaps ) {
 	s += "END\n";
 	return s;
 }
+// End of Code Modification - Shadow Map Atlas
 
 // reflective shadow map: flux (light color * albedo) and world normal
 static const char *smRsmVP =
@@ -655,6 +697,25 @@ static void SM_FreeResources( void ) {
 	sm.programsCreated = false;
 	sm.indirectProgramsOk = false;
 
+	// Code Modification - Shadow Map Atlas: free the atlas and its programs.
+	if ( sm.atlasFbo && smDeleteFramebuffers ) {
+		smDeleteFramebuffers( 1, &sm.atlasFbo );
+	}
+	if ( sm.atlasTex ) {
+		qglDeleteTextures( 1, &sm.atlasTex );
+	}
+	if ( smDeletePrograms ) {
+		for ( int i = 0; i < SM_NUM_MASK_VARIANTS; i++ ) {
+			if ( sm.fpMaskAtlas[i] ) {
+				smDeletePrograms( 1, &sm.fpMaskAtlas[i] );
+			}
+		}
+	}
+	sm.atlasFbo = sm.atlasTex = 0;
+	sm.atlasSize = 0;
+	memset( sm.fpMaskAtlas, 0, sizeof( sm.fpMaskAtlas ) );
+	// End of Code Modification - Shadow Map Atlas
+
 	// Code Modification - Normal Map Shadows: free the self shadow programs with the others.
 	if ( smDeletePrograms ) {
 		if ( sm.vpNormalShadow ) {
@@ -725,8 +786,12 @@ static void SM_CreatePrograms( void ) {
 		sm.vpCaster = SM_LoadProgram( GL_VERTEX_PROGRAM_ARB, "shadowmap caster", smCasterVP );
 		sm.vpMask = SM_LoadProgram( GL_VERTEX_PROGRAM_ARB, "shadowmap mask", smMaskVP );
 		for ( int i = 0; i < SM_NUM_MASK_VARIANTS; i++ ) {
-			idStr fp = SM_BuildMaskFP( smMaskTaps[i] );
+			idStr fp = SM_BuildMaskFP( smMaskTaps[i], false );
 			sm.fpMask[i] = SM_LoadProgram( GL_FRAGMENT_PROGRAM_ARB, va( "shadowmap mask %d taps", smMaskTaps[i] ), fp.c_str() );
+			// Code Modification - Shadow Map Atlas: atlas variant of the mask program.
+			fp = SM_BuildMaskFP( smMaskTaps[i], true );
+			sm.fpMaskAtlas[i] = SM_LoadProgram( GL_FRAGMENT_PROGRAM_ARB, va( "shadow atlas mask %d taps", smMaskTaps[i] ), fp.c_str() );
+			// End of Code Modification - Shadow Map Atlas
 		}
 		if ( !sm.vpCaster || !sm.vpMask || !sm.fpMask[0] ) {
 			common->Warning( "shadow maps: programs failed to load, using stencil shadows" );
@@ -1241,10 +1306,14 @@ Writes the filtered shadow term of a face into destination alpha of the receiver
 The view's framebuffer, viewport and scissor must be current.
 ==================
 */
-static void SM_DrawMask( const drawSurf_t *surf, const smFace_t &face, GLuint fpMask ) {
+// Code Modification - Shadow Map Atlas: the depth texture and tile are parameters, so the same pass serves
+// the per light shadow map (tile == NULL) and atlas tiles.
+static void SM_DrawMask( const drawSurf_t *surf, const smFace_t &face, GLuint fpMask,
+						 GLuint depthTex, int depthTexSize, const float *tileScaleBias, const float *tileClamp ) {
 	if ( !surf ) {
 		return;
 	}
+// End of Code Modification - Shadow Map Atlas
 
 	GL_State( GLS_COLORMASK | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL );
 
@@ -1253,11 +1322,17 @@ static void SM_DrawMask( const drawSurf_t *surf, const smFace_t &face, GLuint fp
 	qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, sm.vpMask );
 	qglBindProgramARB( GL_FRAGMENT_PROGRAM_ARB, fpMask );
 
-	SM_BindTexture( 0, sm.depthTex );
+	// Code Modification - Shadow Map Atlas: texture, texel size and tile come from the caller.
+	SM_BindTexture( 0, depthTex );
 
-	float radius = r_shadowMapSoftness.GetFloat() / (float)sm.depthSize;
+	float radius = r_shadowMapSoftness.GetFloat() / (float)depthTexSize;
 	float filter[4] = { radius, radius, r_shadowMapBias.GetFloat(), 0.0f };
 	qglProgramLocalParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, 0, filter );
+	if ( tileScaleBias ) {
+		qglProgramLocalParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, 1, tileScaleBias );
+		qglProgramLocalParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, 2, tileClamp );
+	}
+	// End of Code Modification - Shadow Map Atlas
 
 	idVec4 localRows[4];
 	for ( ; surf; surf = surf->nextOnLight ) {
@@ -1309,16 +1384,457 @@ static void SM_DrawMask( const drawSurf_t *surf, const smFace_t &face, GLuint fp
 SM_MaskProgram
 ==================
 */
-static GLuint SM_MaskProgram( void ) {
+// Code Modification - Shadow Map Atlas: picks from the atlas or the per light program set.
+static GLuint SM_MaskProgram( bool atlas ) {
+	const GLuint *set = atlas ? sm.fpMaskAtlas : sm.fpMask;
 	int wanted = r_shadowMapSamples.GetInteger();
-	GLuint best = sm.fpMask[0];
+	GLuint best = set[0];
 	for ( int i = 0; i < SM_NUM_MASK_VARIANTS; i++ ) {
-		if ( smMaskTaps[i] <= wanted && sm.fpMask[i] ) {
-			best = sm.fpMask[i];
+		if ( smMaskTaps[i] <= wanted && set[i] ) {
+			best = set[i];
 		}
 	}
 	return best;
 }
+// End of Code Modification - Shadow Map Atlas
+
+// Code Modification - Shadow Map Atlas: everything in this section implements r_shadowMapAtlas.
+/*
+=========================================================================================
+
+BACK END: SHADOW MAP ATLAS
+
+All shadow maps of a view are rendered up front into one large depth texture. Every
+light face gets a square power of two tile whose size follows the light's size on
+screen (its scissor rectangle), so distant or small lights cost fewer texels.
+
+Tiles are allocated by sorting them from largest to smallest and handing them out
+in Morton (Z) order in units of the smallest tile. Because every size is a power of
+two and the sizes never grow, each tile lands on an offset that is a multiple of its
+own area, which in Z order is always an aligned square: no fragmentation, no search.
+If the tiles don't fit, the largest allowed tile size is halved until they do; lights
+that still don't fit use the per light shadow map path.
+
+The result is kept per view and can be looked up with RB_ShadowAtlas_FindLight(), so
+other renderers (e.g. clustered forward shading) can sample the same shadows.
+
+=========================================================================================
+*/
+
+typedef struct {
+	const viewLight_t *		vLight;
+	int						numFaces;
+	smFace_t				faces[SM_MAX_FACES];
+	bool					separateNoSelfShadow;	// extra tiles without the NOSELFSHADOW casters
+	int						tileSize;
+	int						firstTile;				// index into smAtlasTiles
+	shadowAtlasLight_t		pub;					// what RB_ShadowAtlas_FindLight returns
+} smAtlasLight_t;
+
+typedef struct {
+	int		light;		// index into smAtlasLights
+	int		face;
+	bool	noSelfShadowSet;	// true: tile for localInteractions (without NOSELFSHADOW casters)
+	int		size;
+	int		x, y;
+} smAtlasTile_t;
+
+static void SM_ClearAlphaInLightScissor( const viewLight_t *vLight );
+
+static idList<smAtlasLight_t>	smAtlasLights;
+static idList<smAtlasTile_t>	smAtlasTiles;
+static const viewDef_t *		smAtlasView = NULL;	// the view the atlas currently holds
+
+/*
+==================
+SM_MortonDecode
+
+Inverse of interleaving the bits of x (even bits) and y (odd bits).
+==================
+*/
+static int SM_CompactBits( unsigned int v ) {
+	v &= 0x55555555;
+	v = ( v | ( v >> 1 ) ) & 0x33333333;
+	v = ( v | ( v >> 2 ) ) & 0x0f0f0f0f;
+	v = ( v | ( v >> 4 ) ) & 0x00ff00ff;
+	v = ( v | ( v >> 8 ) ) & 0x0000ffff;
+	return (int)v;
+}
+
+static int SM_PowerOfTwoBelow( int v ) {
+	int p = 1;
+	while ( p * 2 <= v ) {
+		p *= 2;
+	}
+	return p;
+}
+
+static int SM_PowerOfTwoAbove( int v ) {
+	int p = 1;
+	while ( p < v ) {
+		p *= 2;
+	}
+	return p;
+}
+
+/*
+==================
+SM_EnsureAtlas
+==================
+*/
+static bool SM_EnsureAtlas( GLint prevFbo ) {
+	int size = SM_PowerOfTwoBelow( idMath::ClampInt( 1024, Min( 16384, glConfig.maxTextureSize ), r_shadowAtlasSize.GetInteger() ) );
+	if ( sm.atlasFbo && sm.atlasSize == size ) {
+		return true;
+	}
+	if ( sm.atlasFbo ) {
+		smDeleteFramebuffers( 1, &sm.atlasFbo );
+		qglDeleteTextures( 1, &sm.atlasTex );
+		sm.atlasFbo = sm.atlasTex = 0;
+	}
+	sm.atlasSize = size;
+	sm.atlasTex = SM_CreateTexture( size, GL_DEPTH_COMPONENT24_ARB, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, true );
+	smGenFramebuffers( 1, &sm.atlasFbo );
+	smBindFramebuffer( GL_FRAMEBUFFER_EXT, sm.atlasFbo );
+	smFramebufferTexture2D( GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_TEXTURE_2D, sm.atlasTex, 0 );
+	qglDrawBuffer( GL_NONE );
+	qglReadBuffer( GL_NONE );
+	bool ok = SM_CheckFbo( "shadow atlas" );
+	smBindFramebuffer( GL_FRAMEBUFFER_EXT, prevFbo );
+	return ok;
+}
+
+/*
+==================
+SM_AtlasLightNeedsShadows
+
+Same conditions under which RB_ShadowMap_PrepareLight renders shadows.
+==================
+*/
+static bool SM_AtlasLightNeedsShadows( const viewLight_t *vLight ) {
+	if ( vLight->lightShader->IsFogLight() || vLight->lightShader->IsBlendLight() ) {
+		return false;
+	}
+	if ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) {
+		return false;
+	}
+	if ( !vLight->localInteractions && !vLight->globalInteractions ) {
+		return false;
+	}
+	return true;
+}
+
+/*
+==================
+SM_SortTilesBySize
+==================
+*/
+static int SM_SortTilesBySize( const smAtlasTile_t *a, const smAtlasTile_t *b ) {
+	if ( a->size != b->size ) {
+		return b->size - a->size;
+	}
+	// keep the faces of a light together, purely for nicer debugging output
+	if ( a->light != b->light ) {
+		return a->light - b->light;
+	}
+	return a->face - b->face;
+}
+
+/*
+==================
+SM_AllocateAtlas
+
+Picks tile sizes and positions. Returns the number of tiles that fit.
+==================
+*/
+static int SM_AllocateAtlas( void ) {
+	int minTile = SM_PowerOfTwoAbove( idMath::ClampInt( 32, sm.atlasSize, r_shadowAtlasMinTile.GetInteger() ) );
+	int maxTile = SM_PowerOfTwoBelow( idMath::ClampInt( minTile, sm.atlasSize, r_shadowAtlasMaxTile.GetInteger() ) );
+	int unitsPerRow = sm.atlasSize / minTile;
+	int capacity = unitsPerRow * unitsPerRow;
+
+	// desired size per light from its size on screen
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		smAtlasLight_t &l = smAtlasLights[i];
+		const idScreenRect &r = l.vLight->scissorRect;
+		int pixels = Max( r.x2 - r.x1 + 1, r.y2 - r.y1 + 1 );
+		int want = (int)( pixels * r_shadowAtlasScale.GetFloat() );
+		l.tileSize = idMath::ClampInt( minTile, maxTile, SM_PowerOfTwoAbove( Max( 1, want ) ) );
+	}
+
+	// shrink the largest tiles until everything fits (or everything is at the minimum)
+	int limit = maxTile;
+	for ( ;; ) {
+		int needed = 0;
+		for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+			const smAtlasLight_t &l = smAtlasLights[i];
+			int units = ( Min( l.tileSize, limit ) / minTile );
+			needed += units * units * l.numFaces * ( l.separateNoSelfShadow ? 2 : 1 );
+		}
+		if ( needed <= capacity || limit == minTile ) {
+			break;
+		}
+		limit /= 2;
+	}
+
+	smAtlasTiles.SetNum( 0, false );
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		smAtlasLight_t &l = smAtlasLights[i];
+		l.tileSize = Min( l.tileSize, limit );
+		for ( int set = 0; set < ( l.separateNoSelfShadow ? 2 : 1 ); set++ ) {
+			for ( int f = 0; f < l.numFaces; f++ ) {
+				smAtlasTile_t t;
+				t.light = i;
+				t.face = f;
+				t.noSelfShadowSet = ( set == 1 );
+				t.size = l.tileSize;
+				t.x = t.y = -1;
+				smAtlasTiles.Append( t );
+			}
+		}
+	}
+	smAtlasTiles.Sort( SM_SortTilesBySize );
+
+	// hand out positions in Z order; a light only uses the atlas if all of its tiles fit
+	int offset = 0;
+	int placed = 0;
+	for ( int i = 0; i < smAtlasTiles.Num(); i++ ) {
+		smAtlasTile_t &t = smAtlasTiles[i];
+		int units = t.size / minTile;
+		int area = units * units;
+		if ( offset + area > capacity ) {
+			break;
+		}
+		t.x = SM_CompactBits( (unsigned int)offset ) * minTile;
+		t.y = SM_CompactBits( (unsigned int)offset >> 1 ) * minTile;
+		offset += area;
+		placed++;
+	}
+	return placed;
+}
+
+/*
+==================
+SM_FillAtlasFace
+
+Public description of a tile for RB_ShadowAtlas_FindLight users and the mask pass.
+==================
+*/
+static void SM_FillAtlasFace( shadowAtlasFace_t &out, const smFace_t &face, const smAtlasTile_t &tile ) {
+	float inv = 1.0f / (float)sm.atlasSize;
+	for ( int i = 0; i < 4; i++ ) {
+		out.worldToClip[i] = face.rows[i];
+	}
+	out.ortho = face.ortho;
+	out.tileScaleBias.Set( tile.size * inv, tile.size * inv, tile.x * inv, tile.y * inv );
+	// half a texel inside, so bilinear PCF never reads the neighbouring tile
+	out.tileClamp.Set( ( tile.x + 0.5f ) * inv, ( tile.y + 0.5f ) * inv,
+		( tile.x + tile.size - 0.5f ) * inv, ( tile.y + tile.size - 0.5f ) * inv );
+	out.tileRect[0] = tile.x;
+	out.tileRect[1] = tile.y;
+	out.tileRect[2] = tile.size;
+}
+
+/*
+==================
+SM_RenderAtlasTile
+==================
+*/
+static void SM_RenderAtlasTile( const smAtlasLight_t &l, const smAtlasTile_t &tile ) {
+	const smFace_t &face = l.faces[tile.face];
+	const viewLight_t *vLight = l.vLight;
+
+	qglViewport( tile.x, tile.y, tile.size, tile.size );
+	qglScissor( tile.x, tile.y, tile.size, tile.size );
+	qglClear( GL_DEPTH_BUFFER_BIT );
+
+	SM_DrawCasters( vLight->shadowMapCasters, face );
+	// the NOSELFSHADOW casters are left out of the tiles used for the NOSELFSHADOW receivers
+	if ( !tile.noSelfShadowSet ) {
+		SM_DrawCasters( vLight->shadowMapLocalCasters, face );
+	}
+}
+
+/*
+==================
+RB_ShadowAtlas_RenderView
+
+Called once per view, before the light interactions are drawn.
+==================
+*/
+void RB_ShadowAtlas_RenderView( void ) {
+	smAtlasLights.SetNum( 0, false );
+	smAtlasTiles.SetNum( 0, false );
+	smAtlasView = NULL;
+
+	if ( !r_shadowMapping.GetBool() || !r_shadowMapAtlas.GetBool() || !sm.supported || sm.resourcesFailed ) {
+		return;
+	}
+	SM_CreatePrograms();
+	if ( !sm.supported || !sm.fpMaskAtlas[0] ) {
+		return;
+	}
+
+	for ( viewLight_t *vLight = backEnd.viewDef->viewLights; vLight; vLight = vLight->next ) {
+		if ( !SM_AtlasLightNeedsShadows( vLight ) ) {
+			continue;
+		}
+		smAtlasLight_t &l = smAtlasLights.Alloc();
+		memset( &l, 0, sizeof( l ) );
+		l.vLight = vLight;
+		l.numFaces = SM_SetupFaces( vLight, l.faces );
+		// a second set of tiles is only needed when NOSELFSHADOW receivers and casters are both present
+		l.separateNoSelfShadow = ( vLight->localInteractions != NULL && vLight->shadowMapLocalCasters != NULL );
+		l.firstTile = -1;
+	}
+	if ( !smAtlasLights.Num() ) {
+		return;
+	}
+
+	GLint prevFbo = 0;
+	qglGetIntegerv( GL_FRAMEBUFFER_BINDING_EXT, &prevFbo );
+	if ( !SM_EnsureAtlas( prevFbo ) ) {
+		sm.resourcesFailed = true;
+		common->Warning( "r_shadowMapAtlas: could not create the shadow atlas, shadow maps disabled" );
+		smAtlasLights.SetNum( 0, false );
+		return;
+	}
+
+	int placed = SM_AllocateAtlas();
+
+	// a light is only served from the atlas if every one of its tiles was placed
+	idList<bool> complete;
+	complete.SetNum( smAtlasLights.Num() );
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		complete[i] = true;
+	}
+	for ( int i = placed; i < smAtlasTiles.Num(); i++ ) {
+		complete[smAtlasTiles[i].light] = false;
+	}
+
+	// fill in the public data
+	for ( int i = 0; i < placed; i++ ) {
+		const smAtlasTile_t &t = smAtlasTiles[i];
+		smAtlasLight_t &l = smAtlasLights[t.light];
+		if ( !complete[t.light] ) {
+			continue;
+		}
+		l.pub.numFaces = l.numFaces;
+		SM_FillAtlasFace( t.noSelfShadowSet ? l.pub.noSelfShadowFaces[t.face] : l.pub.faces[t.face], l.faces[t.face], t );
+		if ( !l.separateNoSelfShadow ) {
+			l.pub.noSelfShadowFaces[t.face] = l.pub.faces[t.face];
+		}
+	}
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		if ( !complete[i] ) {
+			smAtlasLights[i].pub.numFaces = 0;
+		}
+	}
+
+	// render every placed tile
+	smBindFramebuffer( GL_FRAMEBUFFER_EXT, sm.atlasFbo );
+	qglEnable( GL_SCISSOR_TEST );
+	GL_State( GLS_COLORMASK | GLS_ALPHAMASK | GLS_DEPTHFUNC_LESS );
+	GL_Cull( CT_TWO_SIDED );
+	qglEnable( GL_POLYGON_OFFSET_FILL );
+	qglPolygonOffset( r_shadowMapPolygonFactor.GetFloat(), r_shadowMapPolygonOffset.GetFloat() );
+	qglEnable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
+	qglBindProgramARB( GL_VERTEX_PROGRAM_ARB, sm.vpCaster );
+
+	for ( int i = 0; i < placed; i++ ) {
+		const smAtlasTile_t &t = smAtlasTiles[i];
+		if ( complete[t.light] ) {
+			SM_RenderAtlasTile( smAtlasLights[t.light], t );
+		}
+	}
+
+	qglDisable( GL_VERTEX_PROGRAM_ARB );
+	qglDisable( GL_POLYGON_OFFSET_FILL );
+	SM_RestoreView( prevFbo );
+
+	smAtlasView = backEnd.viewDef;
+
+	if ( r_showShadowAtlas.GetBool() ) {
+		int used = 0;
+		for ( int i = 0; i < placed; i++ ) {
+			used += smAtlasTiles[i].size * smAtlasTiles[i].size;
+		}
+		common->Printf( "shadow atlas %d: %d lights, %d/%d tiles placed, %.1f%% used\n", sm.atlasSize,
+			smAtlasLights.Num(), placed, smAtlasTiles.Num(), 100.0f * used / ( (float)sm.atlasSize * sm.atlasSize ) );
+	}
+}
+
+/*
+==================
+RB_ShadowAtlas_FindLight
+
+Shadow atlas data of a light of the view currently being drawn, NULL if the light
+has no atlas shadows (no casters, atlas disabled, or it didn't fit).
+==================
+*/
+const shadowAtlasLight_t *RB_ShadowAtlas_FindLight( const viewLight_t *vLight ) {
+	if ( smAtlasView != backEnd.viewDef ) {
+		return NULL;
+	}
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		if ( smAtlasLights[i].vLight == vLight ) {
+			return smAtlasLights[i].pub.numFaces ? &smAtlasLights[i].pub : NULL;
+		}
+	}
+	return NULL;
+}
+
+/*
+==================
+RB_ShadowAtlas_Texture
+==================
+*/
+unsigned int RB_ShadowAtlas_Texture( int *size ) {
+	if ( size ) {
+		*size = sm.atlasSize;
+	}
+	return smAtlasView == backEnd.viewDef ? sm.atlasTex : 0;
+}
+
+/*
+==================
+SM_DrawAtlasMasks
+
+Mask passes of a light whose shadows are in the atlas. Returns false if the light isn't in the atlas.
+==================
+*/
+static bool SM_DrawAtlasMasks( const viewLight_t *vLight ) {
+	const shadowAtlasLight_t *al = RB_ShadowAtlas_FindLight( vLight );
+	if ( !al ) {
+		return false;
+	}
+	const smAtlasLight_t *l = NULL;
+	for ( int i = 0; i < smAtlasLights.Num(); i++ ) {
+		if ( smAtlasLights[i].vLight == vLight ) {
+			l = &smAtlasLights[i];
+			break;
+		}
+	}
+
+	SM_ClearAlphaInLightScissor( vLight );
+	GLuint fpMask = SM_MaskProgram( true );
+
+	for ( int f = 0; f < al->numFaces; f++ ) {
+		const smFace_t &face = l->faces[f];
+		const shadowAtlasFace_t &nss = al->noSelfShadowFaces[f];
+		const shadowAtlasFace_t &all = al->faces[f];
+		SM_DrawMask( vLight->localInteractions, face, fpMask, sm.atlasTex, sm.atlasSize,
+			nss.tileScaleBias.ToFloatPtr(), nss.tileClamp.ToFloatPtr() );
+		SM_DrawMask( vLight->globalInteractions, face, fpMask, sm.atlasTex, sm.atlasSize,
+			all.tileScaleBias.ToFloatPtr(), all.tileClamp.ToFloatPtr() );
+	}
+
+	GL_SelectTexture( 0 );
+	globalImages->BindNull();
+	return true;
+}
+// End of Code Modification - Shadow Map Atlas
 
 /*
 =========================================================================================
@@ -1385,6 +1901,13 @@ shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight ) {
 		return SM_LIGHT_UNSHADOWED;
 	}
 
+	// Code Modification - Shadow Map Atlas: lights that got atlas tiles only need their mask passes here,
+	// lights that didn't fit into the atlas fall through to the per light shadow map below.
+	if ( SM_DrawAtlasMasks( vLight ) ) {
+		return SM_LIGHT_MASKED;
+	}
+	// End of Code Modification - Shadow Map Atlas
+
 	GLint prevFbo = 0;
 	qglGetIntegerv( GL_FRAMEBUFFER_BINDING_EXT, &prevFbo );
 	if ( !SM_EnsureDepthMap( prevFbo ) ) {
@@ -1400,7 +1923,7 @@ shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight ) {
 	// that no face covers (near plane, outside a projected light) stay lit
 	SM_ClearAlphaInLightScissor( vLight );
 
-	GLuint fpMask = SM_MaskProgram();
+	GLuint fpMask = SM_MaskProgram( false );
 
 	for ( int i = 0; i < numFaces; i++ ) {
 		const smFace_t &face = faces[i];
@@ -1409,7 +1932,7 @@ shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight ) {
 		if ( vLight->localInteractions ) {
 			SM_RenderDepthFace( vLight->shadowMapCasters, face, true );
 			SM_RestoreView( prevFbo );
-			SM_DrawMask( vLight->localInteractions, face, fpMask );
+			SM_DrawMask( vLight->localInteractions, face, fpMask, sm.depthTex, sm.depthSize, NULL, NULL );
 		}
 		if ( vLight->globalInteractions ) {
 			if ( vLight->localInteractions ) {
@@ -1420,7 +1943,7 @@ shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight ) {
 				SM_RenderDepthFace( vLight->shadowMapLocalCasters, face, false );
 			}
 			SM_RestoreView( prevFbo );
-			SM_DrawMask( vLight->globalInteractions, face, fpMask );
+			SM_DrawMask( vLight->globalInteractions, face, fpMask, sm.depthTex, sm.depthSize, NULL, NULL );
 		}
 	}
 

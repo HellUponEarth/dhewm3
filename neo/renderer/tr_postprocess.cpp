@@ -47,13 +47,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // * GPU: every effect is a fullscreen pass. SSR (up to 64 steps) and DoF (32 taps) are the most
 //   expensive; bloom and tonemapping are cheap. Each effect has its own cvar so its cost is only
 //   paid when it is enabled.
+// * Code Modification - idTech6 Effects: SSAO (half resolution, 12 samples by default), TAA (one
+//   full resolution pass + two history targets), the downscale blur pyramid (1/2..1/8), the
+//   distortion map (one RGBA16F target, only heat haze surfaces draw into it) and the cubemap probes
+//   (one extra lookup in the SSR pass) add up to about 4 full resolution targets of memory. Each
+//   target is only allocated while its effect is enabled, and with the cvars off no pass runs.
 
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/CmdSystem.h"
 
 #include "renderer/VertexCache.h"
+#include "renderer/ModelManager.h"	// Code Modification - Reflection Probes: area models for probe placement
 #include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"	// Code Modification - Reflection Probes: map name and areas
 #include "renderer/tr_postprocess.h"
 
 /*
@@ -227,6 +234,29 @@ idCVar r_postContrast( "r_postContrast", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVA
 idCVar r_postColorTint( "r_postColorTint", "1 1 1", CVAR_RENDERER | CVAR_ARCHIVE, "Pixel shader effect: RGB color multiplier" );
 idCVar r_postCustomShader( "r_postCustomShader", "", CVAR_RENDERER | CVAR_ARCHIVE, "Pixel shader effect: GLSL fragment shader file (relative to the game directory, e.g. glprogs/mypost.glsl) applied last. See tr_postprocess.cpp for the available inputs" );
 
+// Code Modification - idTech6 Effects: everything below is off by default (original look).
+idCVar r_ssao( "r_ssao", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable screen space ambient occlusion. Needs r_postProcess 1" );
+idCVar r_ssaoRadius( "r_ssaoRadius", "48", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "SSAO sampling radius in world units" );
+idCVar r_ssaoIntensity( "r_ssaoIntensity", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Strength of the ambient occlusion darkening" );
+idCVar r_ssaoSamples( "r_ssaoSamples", "12", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER, "SSAO samples per pixel (cost scales linearly)", 4, 32 );
+
+idCVar r_envProbes( "r_envProbes", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Use static cubemap reflection probes (baked with bakeEnvProbes) on specular surfaces, as the fallback where screen space reflections find nothing. Needs r_postProcess 1" );
+idCVar r_envProbeIntensity( "r_envProbeIntensity", "0.5", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Brightness of the cubemap probe reflections" );
+
+idCVar r_downscaleBlur( "r_downscaleBlur", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Build a downscaled and blurred copy of the scene that rough reflections and strong depth of field blur sample from. Needs r_postProcess 1" );
+idCVar r_downscaleBlurStrength( "r_downscaleBlurStrength", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "How much the downscaled blur is used (0 = never, 1 = fully for dull surfaces and far out of focus areas)" );
+
+idCVar r_distortion( "r_distortion", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Draw heat haze materials into a distortion map that is applied to the HDR scene in one pass, instead of sampling the 8 bit _currentRender copy. Needs r_postProcess 1" );
+idCVar r_distortionScale( "r_distortionScale", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Multiplier for the strength of the distortion maps" );
+
+idCVar r_taa( "r_taa", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Enable temporal anti-aliasing (jittered projection accumulated over frames). Needs r_postProcess 1" );
+idCVar r_taaFeedback( "r_taaFeedback", "0.9", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Weight of the history in temporal anti-aliasing (higher = smoother but more ghosting)" );
+idCVar r_taaJitter( "r_taaJitter", "1.0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Size of the sub pixel jitter in pixels" );
+
+idCVar r_sceneLuminance( "r_sceneLuminance", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Meter the scene luminance for eye adaptation with center weighting and outlier clamping (light sources and black areas don't swing the exposure). Needs r_hdr 1 and r_hdrAutoExposure 1" );
+idCVar r_sceneLuminanceDebug( "r_sceneLuminanceDebug", "0", CVAR_RENDERER | CVAR_BOOL, "Print the metered scene luminance and the resulting exposure about once per second" );
+// End of Code Modification - idTech6 Effects
+
 idCVar r_alphaToCoverage( "r_alphaToCoverage", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Use alpha-to-coverage for alpha tested (perforated) surfaces when multisampling is active, which antialiases grates, fences and foliage" );
 
 /*
@@ -367,6 +397,28 @@ static const char *ppFragSSR =
 	"uniform float u_maxDist;\n"
 	"uniform float u_thickness;\n"
 	"uniform int u_steps;\n"
+	// Code Modification - Reflection Probes / Downscale Blur: static cubemap fallback where the ray
+	// misses, and blurrier reflections on duller surfaces from the downscaled scene pyramid
+	"uniform float u_useSSR;\n"
+	"uniform float u_useProbe;\n"
+	"uniform samplerCube u_probe;\n"
+	"uniform float u_probeIntensity;\n"
+	"uniform mat3 u_worldToView;\n"
+	"uniform sampler2D u_blur0;\n"
+	"uniform sampler2D u_blur1;\n"
+	"uniform sampler2D u_blur2;\n"
+	"uniform float u_glossBlur;\n"
+	"vec3 GlossySample( vec2 uv, float rough ) {\n"
+	"	vec3 c = texture2D( u_src, uv ).rgb;\n"
+	"	float lod = rough * u_glossBlur * 3.0;\n"
+	"	if ( lod <= 0.0 ) { return c; }\n"
+	"	vec3 b0 = texture2D( u_blur0, uv ).rgb;\n"
+	"	if ( lod <= 1.0 ) { return mix( c, b0, lod ); }\n"
+	"	vec3 b1 = texture2D( u_blur1, uv ).rgb;\n"
+	"	if ( lod <= 2.0 ) { return mix( b0, b1, lod - 1.0 ); }\n"
+	"	return mix( b1, texture2D( u_blur2, uv ).rgb, lod - 2.0 );\n"
+	"}\n"
+	// End of Code Modification - Reflection Probes / Downscale Blur
 	"vec3 PosAt( vec2 uv ) { return PP_ViewPos( uv, PP_LinearDepth( texture2D( u_depth, uv ).r ) ); }\n"
 	"void main() {\n"
 	"	vec3 base = texture2D( u_src, v_uv ).rgb;\n"
@@ -389,13 +441,13 @@ static const char *ppFragSSR =
 	"	if ( dot( n, p ) > 0.0 ) { n = -n; }\n"
 	"	vec3 v = normalize( p );\n"
 	"	vec3 r = normalize( reflect( v, n ) );\n"
-	"	float stepLen = u_maxDist / float( u_steps );\n"
+	"	float stepLen = u_maxDist / max( float( u_steps ), 1.0 );\n"
 	"	vec3 pos = p + n * 0.5;\n"
 	"	vec3 prevPos = pos;\n"
 	"	vec2 hitUV = vec2( 0.0 );\n"
 	"	bool hit = false;\n"
 	"	for ( int i = 0; i < 64; i++ ) {\n"
-	"		if ( i >= u_steps ) { break; }\n"
+	"		if ( i >= u_steps || u_useSSR < 0.5 ) { break; }\n"
 	"		prevPos = pos;\n"
 	"		pos += r * stepLen;\n"
 	"		if ( pos.z > -1.0 ) { break; }\n"
@@ -418,10 +470,23 @@ static const char *ppFragSSR =
 	"			break;\n"
 	"		}\n"
 	"	}\n"
-	"	if ( !hit ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
-	"	vec3 refl = texture2D( u_src, hitUV ).rgb;\n"
-	"	vec2 edge = smoothstep( 0.0, 0.08, hitUV ) * ( 1.0 - smoothstep( 0.92, 1.0, hitUV ) );\n"
-	"	float fade = edge.x * edge.y * ( 1.0 - clamp( length( pos - p ) / u_maxDist, 0.0, 1.0 ) );\n"
+	// Code Modification - Reflection Probes / Downscale Blur: the probe fills in where the screen has no data
+	"	float rough = 1.0 - mask;\n"
+	"	vec3 refl = vec3( 0.0 );\n"
+	"	float fade = 0.0;\n"
+	"	if ( hit ) {\n"
+	"		vec2 edge = smoothstep( 0.0, 0.08, hitUV ) * ( 1.0 - smoothstep( 0.92, 1.0, hitUV ) );\n"
+	"		fade = edge.x * edge.y * ( 1.0 - clamp( length( pos - p ) / u_maxDist, 0.0, 1.0 ) );\n"
+	"		refl = GlossySample( hitUV, rough );\n"
+	"	}\n"
+	"	if ( u_useProbe > 0.5 ) {\n"
+	"		vec3 rw = r * u_worldToView;\n" // row vector * matrix = transpose( worldToView ) * r: view -> world
+	"		vec3 probe = textureCube( u_probe, rw, rough * u_glossBlur * 6.0 ).rgb * u_probeIntensity;\n"
+	"		refl = mix( probe, refl, fade );\n"
+	"		fade = 1.0;\n"
+	"	}\n"
+	"	if ( fade <= 0.0 ) { gl_FragColor = vec4( base, 1.0 ); return; }\n"
+	// End of Code Modification - Reflection Probes / Downscale Blur
 	// Schlick fresnel with the specular map as F0; grazing angles only boost surfaces that have a specular map
 	"	float fresnel = f0 + ( 1.0 - f0 ) * pow( 1.0 - max( dot( -v, n ), 0.0 ), 5.0 ) * mask;\n"
 	"	float k = clamp( u_strength * fresnel * fade, 0.0, 1.0 );\n"
@@ -437,6 +502,8 @@ static const char *ppFragDoF =
 	"uniform float u_focusRange;\n"
 	"uniform float u_maxBlur;\n"
 	"uniform float u_nearBlur;\n"
+	"uniform sampler2D u_wide;\n"			// Code Modification - Downscale Blur
+	"uniform float u_wideStrength;\n"		// Code Modification - Downscale Blur
 	"float FocusDistance() {\n"
 	"	if ( u_focusDist > 0.0 ) { return u_focusDist; }\n"
 	"	float sum = 0.0;\n"
@@ -480,7 +547,12 @@ static const char *ppFragDoF =
 	"		sum += texture2D( u_src, uv ).rgb * w;\n"
 	"		wsum += w;\n"
 	"	}\n"
-	"	gl_FragColor = vec4( sum / wsum, 1.0 );\n"
+	// Code Modification - Downscale Blur: fully defocused pixels fade towards the downscaled and
+	// blurred scene, which gives a much wider and smoother blur than the 32 tap gather can
+	"	vec3 gathered = sum / wsum;\n"
+	"	float wide = u_wideStrength * smoothstep( 0.5, 1.0, cc / max( u_maxBlur, 0.0001 ) );\n"
+	"	gl_FragColor = vec4( mix( gathered, texture2D( u_wide, v_uv ).rgb, wide ), 1.0 );\n"
+	// End of Code Modification - Downscale Blur
 	"}\n";
 
 // camera motion blur by reprojecting the depth buffer with the previous frame's matrices
@@ -514,22 +586,206 @@ static const char *ppFragMotionBlur =
 	"}\n";
 
 // log luminance for the automatic exposure, averaged with mipmaps
+// Code Modification - Scene Luminance: weighted log luminance. R = weight * log( luminance ),
+// G = weight, so the mip chain averages both and the adaptation pass divides them. With metering
+// enabled the screen center counts more and very dark / very bright outliers (sky, light sources,
+// black corners) are clamped so they can't swing the exposure.
 static const char *ppFragLuminance =
 	"uniform sampler2D u_src;\n"
+	"uniform float u_metering;\n"
 	"void main() {\n"
 	"	float l = PP_Luma( clamp( texture2D( u_src, v_uv ).rgb, 0.0, 64000.0 ) );\n"
-	"	gl_FragColor = vec4( log( max( l, 0.0001 ) ), 0.0, 0.0, 1.0 );\n"
+	"	float ll = log( max( l, 0.0001 ) );\n"
+	"	float w = 1.0;\n"
+	"	if ( u_metering > 0.5 ) {\n"
+	"		ll = clamp( ll, -6.0, 3.0 );\n" // e^-6 .. e^3: ignore pitch black and light sources
+	"		vec2 d = ( v_uv - 0.5 ) * vec2( 1.6, 2.0 );\n"
+	"		w = mix( 0.25, 1.0, exp( -4.0 * dot( d, d ) ) );\n"
+	"	}\n"
+	"	gl_FragColor = vec4( ll * w, w, 0.0, 1.0 );\n"
 	"}\n";
+// End of Code Modification - Scene Luminance
 
 static const char *ppFragAdapt =
 	"uniform sampler2D u_lum;\n"
 	"uniform sampler2D u_prev;\n"
 	"uniform float u_rate;\n"
 	"void main() {\n"
-	"	float avg = exp( texture2D( u_lum, vec2( 0.5 ), 16.0 ).r );\n" // bias reaches the 1x1 mip level
+	"	vec2 lw = texture2D( u_lum, vec2( 0.5 ), 16.0 ).rg;\n" // bias reaches the 1x1 mip level
+	"	float avg = exp( lw.x / max( lw.y, 0.0001 ) );\n" // Code Modification - Scene Luminance: weighted average
 	"	float prev = texture2D( u_prev, vec2( 0.5 ) ).r;\n"
 	"	gl_FragColor = vec4( prev + ( avg - prev ) * u_rate, 0.0, 0.0, 1.0 );\n"
 	"}\n";
+
+// Code Modification - SSAO: screen space ambient occlusion from the depth buffer (no G-buffer).
+// Normals are reconstructed from depth like in the SSR pass, samples are taken on a rotated
+// golden-angle disk whose radius is a fixed world size, and the obscurance estimator is modelled on
+// the published Alchemy AO formulation (McGuire et al. 2011), normalized to be unit independent.
+static const char *ppFragSSAO =
+	"uniform sampler2D u_depth;\n"
+	"uniform float u_radius;\n"		// world units
+	"uniform float u_intensity;\n"
+	"uniform int u_samples;\n"
+	"vec3 PosAt( vec2 uv ) { return PP_ViewPos( uv, PP_LinearDepth( texture2D( u_depth, uv ).r ) ); }\n"
+	"void main() {\n"
+	"	float d = texture2D( u_depth, v_uv ).r;\n"
+	"	if ( PP_IsViewModel( d ) || PP_IsSky( d ) ) { gl_FragColor = vec4( 1.0 ); return; }\n"
+	"	vec3 p = PP_ViewPos( v_uv, PP_LinearDepth( d ) );\n"
+	"	vec3 pr = PosAt( v_uv + vec2( u_texel.x, 0.0 ) );\n"
+	"	vec3 pl = PosAt( v_uv - vec2( u_texel.x, 0.0 ) );\n"
+	"	vec3 pu = PosAt( v_uv + vec2( 0.0, u_texel.y ) );\n"
+	"	vec3 pd = PosAt( v_uv - vec2( 0.0, u_texel.y ) );\n"
+	"	vec3 dx = ( abs( pr.z - p.z ) < abs( p.z - pl.z ) ) ? pr - p : p - pl;\n"
+	"	vec3 dy = ( abs( pu.z - p.z ) < abs( p.z - pd.z ) ) ? pu - p : p - pd;\n"
+	"	vec3 n = normalize( cross( dx, dy ) );\n"
+	"	if ( dot( n, p ) > 0.0 ) { n = -n; }\n"
+	// projected radius in uv units; per pixel rotation (interleaved gradient noise) hides banding, the blur removes the noise
+	"	float uvRadius = u_radius * u_proj.x * 0.5 / -p.z;\n"
+	"	if ( uvRadius < u_texel.x ) { gl_FragColor = vec4( 1.0 ); return; }\n"
+	"	float rot = 6.2831853 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );\n"
+	"	float aspect = u_proj.y / u_proj.x;\n"
+	"	float sum = 0.0;\n"
+	"	float count = 0.0;\n"
+	"	for ( int i = 0; i < 32; i++ ) {\n"
+	"		if ( i >= u_samples ) { break; }\n"
+	"		float t = ( float( i ) + 0.5 ) / float( u_samples );\n"
+	"		float a = float( i ) * 2.39996323 + rot;\n"
+	"		vec2 uv = v_uv + vec2( cos( a ), sin( a ) * aspect ) * ( uvRadius * t );\n"
+	"		float sd = texture2D( u_depth, uv ).r;\n"
+	"		if ( PP_IsViewModel( sd ) ) { continue; }\n"
+	"		vec3 v = PP_ViewPos( uv, PP_LinearDepth( sd ) ) - p;\n"
+	"		float vv = dot( v, v );\n"
+	// cosine weighted obscurance (normalized so it doesn't depend on the world unit scale); beta (bias)
+	// avoids self occlusion on flat surfaces, the range check stops distant geometry from occluding
+	"		float occl = max( dot( v, n ) + p.z * 0.002, 0.0 ) / ( sqrt( vv ) + 0.01 );\n"
+	"		sum += occl * ( 1.0 - smoothstep( u_radius * 0.75, u_radius, sqrt( vv ) ) );\n"
+	"		count += 1.0;\n"
+	"	}\n"
+	"	float ao = count > 0.0 ? max( 0.0, 1.0 - u_intensity * 1.5 * sum / count ) : 1.0;\n"
+	"	gl_FragColor = vec4( ao, ao, ao, 1.0 );\n"
+	"}\n";
+
+// depth aware separable blur for the occlusion term, so it doesn't bleed over silhouettes
+static const char *ppFragSSAOBlur =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform vec2 u_dir;\n"
+	"void main() {\n"
+	"	float cd = PP_LinearDepth( texture2D( u_depth, v_uv ).r );\n"
+	"	float sum = 0.0;\n"
+	"	float wsum = 0.0;\n"
+	"	for ( int i = -4; i <= 4; i++ ) {\n"
+	"		vec2 uv = v_uv + u_dir * float( i );\n"
+	"		float sd = PP_LinearDepth( texture2D( u_depth, uv ).r );\n"
+	"		float w = exp( -float( i * i ) / 8.0 ) * ( 1.0 - smoothstep( 0.0, 0.05, abs( sd - cd ) / max( cd, 1.0 ) ) );\n"
+	"		sum += texture2D( u_src, uv ).r * w;\n"
+	"		wsum += w;\n"
+	"	}\n"
+	"	float ao = wsum > 0.0 ? sum / wsum : 1.0;\n"
+	"	gl_FragColor = vec4( ao, ao, ao, 1.0 );\n"
+	"}\n";
+
+static const char *ppFragSSAOApply =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_ao;\n"
+	"void main() {\n"
+	"	gl_FragColor = vec4( texture2D( u_src, v_uv ).rgb * texture2D( u_ao, v_uv ).r, 1.0 );\n"
+	"}\n";
+// End of Code Modification - SSAO
+
+// Code Modification - Temporal Anti-Aliasing: accumulation buffer TAA. The projection is jittered
+// with a Halton(2,3) sequence, the history is reprojected with the depth buffer and clamped to the
+// current frame's 3x3 neighborhood (variance style rejection of stale history). Colors are blended
+// in a luminance weighted space so bright HDR pixels don't dominate (fewer fireflies).
+static const char *ppFragTAA =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_depth;\n"
+	"uniform sampler2D u_history;\n"
+	"uniform mat4 u_reproject;\n"	// previous (unjittered) projection * previous modelview * inverse( current modelview )
+	"uniform float u_feedback;\n"
+	"uniform float u_historyValid;\n"
+	"vec3 Compress( vec3 c ) { return c / ( 1.0 + PP_Luma( c ) ); }\n"
+	"vec3 Expand( vec3 c ) { return c / max( 1.0 - PP_Luma( c ), 0.0001 ); }\n"
+	"vec3 Src( vec2 o ) { return Compress( clamp( texture2D( u_src, v_uv + o * u_texel ).rgb, 0.0, 64000.0 ) ); }\n"
+	"void main() {\n"
+	"	vec3 c = Src( vec2( 0.0 ) );\n"
+	"	vec3 n0 = Src( vec2( -1.0, 0.0 ) ); vec3 n1 = Src( vec2( 1.0, 0.0 ) );\n"
+	"	vec3 n2 = Src( vec2( 0.0, -1.0 ) ); vec3 n3 = Src( vec2( 0.0, 1.0 ) );\n"
+	"	vec3 n4 = Src( vec2( -1.0, -1.0 ) ); vec3 n5 = Src( vec2( 1.0, -1.0 ) );\n"
+	"	vec3 n6 = Src( vec2( -1.0, 1.0 ) ); vec3 n7 = Src( vec2( 1.0, 1.0 ) );\n"
+	"	vec3 m1 = c + n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7;\n"
+	"	vec3 m2 = c*c + n0*n0 + n1*n1 + n2*n2 + n3*n3 + n4*n4 + n5*n5 + n6*n6 + n7*n7;\n"
+	"	vec3 mean = m1 / 9.0;\n"
+	"	vec3 sigma = sqrt( max( m2 / 9.0 - mean * mean, 0.0 ) );\n"
+	"	vec3 mn = max( mean - sigma * 1.25, min( c, min( min( n0, n1 ), min( n2, n3 ) ) ) );\n"
+	"	vec3 mx = min( mean + sigma * 1.25, max( c, max( max( n0, n1 ), max( n2, n3 ) ) ) );\n"
+	"	if ( u_historyValid < 0.5 ) { gl_FragColor = vec4( Expand( c ), 1.0 ); return; }\n"
+	"	float d = texture2D( u_depth, v_uv ).r;\n"
+	"	vec2 prevUV = v_uv;\n" // the view model moves with the camera: its history is where it is now
+	"	if ( !PP_IsViewModel( d ) ) {\n"
+	"		vec4 prev = u_reproject * vec4( PP_ViewPos( v_uv, PP_LinearDepth( d ) ), 1.0 );\n"
+	"		if ( prev.w <= 0.001 ) { gl_FragColor = vec4( Expand( c ), 1.0 ); return; }\n"
+	"		prevUV = prev.xy / prev.w * 0.5 + 0.5;\n"
+	"	}\n"
+	"	if ( prevUV.x < 0.0 || prevUV.x > 1.0 || prevUV.y < 0.0 || prevUV.y > 1.0 ) { gl_FragColor = vec4( Expand( c ), 1.0 ); return; }\n"
+	"	vec3 h = clamp( Compress( clamp( texture2D( u_history, prevUV ).rgb, 0.0, 64000.0 ) ), mn, mx );\n"
+	// trust the history less where it moved a lot (sub pixel resampling of the history blurs)
+	"	float motion = length( ( prevUV - v_uv ) / u_texel );\n"
+	"	float fb = u_feedback * mix( 1.0, 0.85, clamp( motion / 8.0, 0.0, 1.0 ) );\n"
+	"	gl_FragColor = vec4( Expand( mix( c, h, fb ) ), 1.0 );\n"
+	"}\n";
+// End of Code Modification - Temporal Anti-Aliasing
+
+// Code Modification - Distortion Maps: heat haze / refraction surfaces are not drawn with
+// _currentRender (an 8 bit copy of the scene), they write a screen space offset into a distortion
+// buffer instead, and one fullscreen pass applies all of them to the HDR scene. The vertex math
+// reproduces what the stock heatHaze programs compute (distance scaled deform magnitude).
+static const char *ppDistortionVertexShader =
+	"#version 110\n"
+	"uniform vec4 u_scroll;\n"		// vertexParm 0
+	"uniform vec4 u_magnitude;\n"	// vertexParm 1
+	"varying vec2 v_bumpUV;\n"
+	"varying vec2 v_maskUV;\n"
+	"varying vec2 v_scale;\n"
+	"varying vec4 v_color;\n"
+	"void main() {\n"
+	"	gl_Position = ftransform();\n"
+	"	vec4 eye = gl_ModelViewMatrix * gl_Vertex;\n"
+	"	v_bumpUV = gl_MultiTexCoord0.xy + u_scroll.xy;\n"
+	"	v_maskUV = gl_MultiTexCoord0.xy;\n"
+	// the deform shrinks with distance, and is clamped so it doesn't get extreme near the eye
+	"	v_scale = min( gl_ProjectionMatrix[0][0] / max( -eye.z, 1.0 ), 0.02 ) * u_magnitude.xy;\n"
+	"	v_color = gl_Color;\n"
+	"}\n";
+
+static const char *ppDistortionFragmentShader =
+	"#version 110\n"
+	"uniform sampler2D u_bump;\n"
+	"uniform sampler2D u_mask;\n"
+	"uniform float u_useMask;\n"
+	"uniform float u_useVertexColor;\n"
+	"varying vec2 v_bumpUV;\n"
+	"varying vec2 v_maskUV;\n"
+	"varying vec2 v_scale;\n"
+	"varying vec4 v_color;\n"
+	"uniform float u_scale;\n"
+	"void main() {\n"
+	"	vec4 b = texture2D( u_bump, v_bumpUV );\n"
+	"	vec2 n = vec2( b.a, b.g ) * 2.0 - 1.0;\n" // Doom 3 bump maps keep X in alpha
+	"	vec2 k = v_scale * u_scale;\n"
+	"	if ( u_useMask > 0.5 ) { k *= texture2D( u_mask, v_maskUV ).r; }\n"
+	"	if ( u_useVertexColor > 0.5 ) { k *= v_color.r; }\n"
+	"	gl_FragColor = vec4( n * k, 0.0, 1.0 );\n"
+	"}\n";
+
+static const char *ppFragDistortionApply =
+	"uniform sampler2D u_src;\n"
+	"uniform sampler2D u_distortion;\n"
+	"void main() {\n"
+	"	vec2 o = texture2D( u_distortion, v_uv ).rg;\n"
+	"	gl_FragColor = vec4( texture2D( u_src, clamp( v_uv + o, 0.0, 1.0 ) ).rgb, 1.0 );\n"
+	"}\n";
+// End of Code Modification - Distortion Maps
 
 // composite, exposure, tonemapping, color grading, gamma and the per pixel effects
 static const char *ppFragFinal =
@@ -689,6 +945,14 @@ enum {
 	PPP_FINAL,
 	PPP_CUSTOM,
 	PPP_SPECMASK,	// Code Modification - SSR Specular Reflectivity
+	// Code Modification - idTech6 Effects
+	PPP_SSAO,
+	PPP_SSAOBLUR,
+	PPP_SSAOAPPLY,
+	PPP_TAA,
+	PPP_DISTORTION,
+	PPP_DISTORTIONAPPLY,
+	// End of Code Modification - idTech6 Effects
 	PPP_NUM
 };
 
@@ -711,6 +975,7 @@ static struct ppState_t {
 	int			height;
 	int			samples;
 	bool		hdr;
+	int			extras;				// Code Modification - idTech6 Effects: PP_EXTRA_* targets that exist
 	bool		allocated;
 
 	GLuint		sceneFBO;			// rendered into (multisampled if samples > 1)
@@ -729,6 +994,19 @@ static struct ppState_t {
 	ppTarget_t	adapt[2];
 	ppTarget_t	ldr;
 	ppTarget_t	specMask;			// Code Modification - SSR Specular Reflectivity: reflectivity from specular maps
+	// Code Modification - idTech6 Effects
+	ppTarget_t	ssao[2];			// half resolution occlusion + blur temp
+	ppTarget_t	blurPyramid[3];		// downscaled and blurred scene: 1/2, 1/4, 1/8 (Downscale Blur)
+	ppTarget_t	taa[2];				// temporal anti-aliasing history ping-pong
+	int			taaIndex;
+	bool		taaValid;
+	ppTarget_t	distortion;			// RG16F screen space offsets, depth tested against the scene
+	int			distortionFrame;	// backEnd.frameCount of the last distortion draw
+	idStr		probeMap;			// map the probe cache belongs to
+	idList<idImage *> probeImages;	// per area, NULL = not baked
+	idList<bool> probeChecked;
+	double		lumDebugTime;
+	// End of Code Modification - idTech6 Effects
 	int			adaptIndex;
 	bool		adaptValid;
 
@@ -937,6 +1215,18 @@ static void PP_FreeTargets( void ) {
 	PP_DestroyTarget( pp.lum );
 	PP_DestroyTarget( pp.ldr );
 	PP_DestroyTarget( pp.specMask );	// Code Modification - SSR Specular Reflectivity
+	// Code Modification - idTech6 Effects
+	for ( int i = 0; i < 2; i++ ) {
+		PP_DestroyTarget( pp.ssao[i] );
+		PP_DestroyTarget( pp.taa[i] );
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		PP_DestroyTarget( pp.blurPyramid[i] );
+	}
+	PP_DestroyTarget( pp.distortion );
+	pp.taaValid = false;
+	pp.distortionFrame = -1;
+	// End of Code Modification - idTech6 Effects
 
 	pp.allocated = false;
 	pp.adaptValid = false;
@@ -955,14 +1245,41 @@ static bool PP_WantHDR( void ) {
 	return r_hdr.GetBool() && pp.hdrSupported;
 }
 
+// Code Modification - idTech6 Effects: the optional targets only exist while their effect is on
+enum {
+	PP_EXTRA_SSAO		= 1,
+	PP_EXTRA_TAA		= 2,
+	PP_EXTRA_BLUR		= 4,
+	PP_EXTRA_DISTORTION	= 8
+};
+
+static int PP_WantedExtras( void ) {
+	int extras = 0;
+	if ( r_ssao.GetBool() ) {
+		extras |= PP_EXTRA_SSAO;
+	}
+	if ( r_taa.GetBool() ) {
+		extras |= PP_EXTRA_TAA;
+	}
+	if ( r_downscaleBlur.GetBool() ) {
+		extras |= PP_EXTRA_BLUR;
+	}
+	if ( r_distortion.GetBool() && pp.hdrSupported ) {
+		extras |= PP_EXTRA_DISTORTION;
+	}
+	return extras;
+}
+// End of Code Modification - idTech6 Effects
+
 // (re)creates all render targets when the window size, sample count or HDR mode changed
 static bool PP_EnsureTargets( void ) {
 	const int w = glConfig.vidWidth;
 	const int h = glConfig.vidHeight;
 	const int samples = PP_WantedSamples();
 	const bool hdr = PP_WantHDR();
+	const int extras = PP_WantedExtras();	// Code Modification - idTech6 Effects
 
-	if ( pp.allocated && pp.width == w && pp.height == h && pp.samples == samples && pp.hdr == hdr ) {
+	if ( pp.allocated && pp.width == w && pp.height == h && pp.samples == samples && pp.hdr == hdr && pp.extras == extras ) {
 		return true;
 	}
 
@@ -972,6 +1289,7 @@ static bool PP_EnsureTargets( void ) {
 	pp.height = h;
 	pp.samples = samples;
 	pp.hdr = hdr;
+	pp.extras = extras;	// Code Modification - idTech6 Effects
 
 	bool ok = true;
 
@@ -1029,6 +1347,32 @@ static bool PP_EnsureTargets( void ) {
 	ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
 	ok &= PP_CheckFBO( "specular mask" );
 	// End of Code Modification - SSR Specular Reflectivity
+
+	// Code Modification - idTech6 Effects: SSAO at half resolution, the blur pyramid is
+	// 1/2 + 1/4 + 1/8, two TAA history targets, one float distortion target
+	for ( int i = 0; i < 2; i++ ) {
+		if ( extras & PP_EXTRA_SSAO ) {
+			ok &= PP_CreateTarget( pp.ssao[i], w / 2, h / 2, false, false, "ssao" );
+		}
+		if ( extras & PP_EXTRA_TAA ) {
+			ok &= PP_CreateTarget( pp.taa[i], w, h, hdr, false, "taa history" );
+		}
+	}
+	if ( extras & PP_EXTRA_BLUR ) {
+		for ( int i = 0; i < 3; i++ ) {
+			ok &= PP_CreateTarget( pp.blurPyramid[i], w >> ( i + 1 ), h >> ( i + 1 ), hdr, false, "downscale blur" );
+		}
+	}
+	// the offsets are signed, so the distortion map needs a float format
+	if ( extras & PP_EXTRA_DISTORTION ) {
+		ok &= PP_CreateTarget( pp.distortion, w, h, true, false, "distortion" );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+		ppgl.FramebufferTexture2D( PP_GL_FRAMEBUFFER, PP_GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pp.sceneDepth, 0 );
+		ok &= PP_CheckFBO( "distortion" );
+	}
+	pp.taaValid = false;
+	pp.distortionFrame = -1;
+	// End of Code Modification - idTech6 Effects
 	if ( hdr ) {
 		ok &= PP_CreateTarget( pp.lum, PP_LUM_SIZE, PP_LUM_SIZE, true, true, "luminance" );
 		ok &= PP_CreateTarget( pp.adapt[0], 1, 1, true, false, "adaptation" );
@@ -1205,6 +1549,13 @@ static bool PP_EnsurePrograms( void ) {
 		{ PPP_LUMINANCE, ppFragLuminance, "luminance" },
 		{ PPP_ADAPT, ppFragAdapt, "adaptation" },
 		{ PPP_FINAL, ppFragFinal, "final composite" },
+		// Code Modification - idTech6 Effects
+		{ PPP_SSAO, ppFragSSAO, "ssao" },
+		{ PPP_SSAOBLUR, ppFragSSAOBlur, "ssao blur" },
+		{ PPP_SSAOAPPLY, ppFragSSAOApply, "ssao apply" },
+		{ PPP_TAA, ppFragTAA, "temporal anti-aliasing" },
+		{ PPP_DISTORTIONAPPLY, ppFragDistortionApply, "distortion apply" },
+		// End of Code Modification - idTech6 Effects
 	};
 
 	bool ok = true;
@@ -1219,6 +1570,12 @@ static bool PP_EnsurePrograms( void ) {
 	if ( !pp.programs[PPP_SPECMASK] ) {
 		ok = false;
 	}
+	// Code Modification - Distortion Maps
+	pp.programs[PPP_DISTORTION] = PP_LinkProgramWithVertexShader( ppDistortionVertexShader, ppDistortionFragmentShader, "distortion" );
+	if ( !pp.programs[PPP_DISTORTION] ) {
+		ok = false;
+	}
+	// End of Code Modification - Distortion Maps
 	// End of Code Modification - SSR Specular Reflectivity
 
 	if ( !ok ) {
@@ -1405,6 +1762,322 @@ static bool PP_FindGodRayLight( float lightUV[2], float &lightDist, const void *
 	return bestScore > 0.0f;
 }
 
+// Code Modification - idTech6 Effects
+
+static void RB_PP_Resolve( bool depthToo );
+
+/*
+=================================================================================
+
+Temporal anti-aliasing jitter
+
+=================================================================================
+*/
+
+static float PP_Halton( int index, int base ) {
+	float f = 1.0f;
+	float r = 0.0f;
+	while ( index > 0 ) {
+		f /= base;
+		r += f * ( index % base );
+		index /= base;
+	}
+	return r;
+}
+
+/*
+==================
+R_PostProcess_JitterProjection
+
+Shifts the main view's projection by a sub pixel amount that changes every frame (Halton 2,3
+sequence, 8 positions). The TAA pass accumulates these samples. Applied in the front end so the
+whole view (depth fill, lights, the post chain's depth reconstruction) uses the same matrix.
+==================
+*/
+void R_PostProcess_JitterProjection( viewDef_t *viewDef ) {
+	if ( !r_postProcess.GetBool() || !r_taa.GetBool() || !pp.loaded || !pp.supported || pp.disabledByError ) {
+		return;
+	}
+	// same rule as RB_PP_ViewIsEligible() for the main view: only fullscreen, non subview 3D views
+	if ( viewDef->isSubview || viewDef->isEditor || tr.viewportOffset[0] != 0 || tr.viewportOffset[1] != 0 ) {
+		return;
+	}
+	const int w = viewDef->viewport.x2 - viewDef->viewport.x1 + 1;
+	const int h = viewDef->viewport.y2 - viewDef->viewport.y1 + 1;
+	if ( viewDef->viewport.x1 != 0 || viewDef->viewport.y1 != 0 || w != glConfig.vidWidth || h != glConfig.vidHeight ) {
+		return;
+	}
+	const int index = ( tr.frameCount & 7 ) + 1;
+	const float scale = idMath::ClampFloat( 0.0f, 2.0f, r_taaJitter.GetFloat() );
+	// one pixel is 2 / size in normalized device coordinates
+	const float jx = ( PP_Halton( index, 2 ) - 0.5f ) * 2.0f / w * scale;
+	const float jy = ( PP_Halton( index, 3 ) - 0.5f ) * 2.0f / h * scale;
+	viewDef->projectionMatrix[8] += jx;
+	viewDef->projectionMatrix[9] += jy;
+}
+
+/*
+=================================================================================
+
+Distortion maps
+
+=================================================================================
+*/
+
+/*
+==================
+RB_PostProcess_DrawDistortion
+
+The stock heat haze programs (heatHaze, heatHazeWithMask, heatHazeWithMaskAndVertex) read
+_currentRender, which is an 8 bit copy: in an HDR scene it clamps everything behind the haze
+to 1.0. With r_distortion these stages write their screen offset into the distortion map instead,
+and RB_PostProcess_EndView() shifts the HDR scene by it. Other new style stages are untouched.
+==================
+*/
+bool RB_PostProcess_DrawDistortion( const drawSurf_t *surf, int stageIndex ) {
+	if ( !pp.fboBound || backEnd.viewDef->isSubview || !r_distortion.GetBool() || !pp.distortion.fbo
+		|| !pp.programs[PPP_DISTORTION] ) {
+		return false;
+	}
+	const shaderStage_t *stage = surf->material->GetStage( stageIndex );
+	const newShaderStage_t *newStage = stage->newStage;
+	if ( !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
+		return false;
+	}
+	const char *name = R_ARBProgramName( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
+	if ( !name || !idStr::FindText( name, "heathaze", false ) ) {
+		return false;
+	}
+	const bool useMask = idStr::FindText( name, "mask", false ) >= 0 && newStage->numFragmentProgramImages > 2
+		&& newStage->fragmentProgramImages[2];
+	const bool useVertexColor = idStr::FindText( name, "vertex", false ) >= 0;
+
+	const float *regs = surf->shaderRegisters;
+	float scroll[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float magnitude[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	if ( newStage->numVertexParms > 0 ) {
+		for ( int i = 0; i < 4; i++ ) {
+			scroll[i] = regs[newStage->vertexParms[0][i]];
+		}
+	}
+	if ( newStage->numVertexParms > 1 ) {
+		for ( int i = 0; i < 4; i++ ) {
+			magnitude[i] = regs[newStage->vertexParms[1][i]];
+		}
+	}
+
+	// first distortion surface of this view: clear the map (and resolve the depth it tests against)
+	if ( pp.distortionFrame != backEnd.frameCount ) {
+		RB_PP_Resolve( true );
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.distortion.fbo );
+		const GLboolean scissor = qglIsEnabled( GL_SCISSOR_TEST );
+		qglDisable( GL_SCISSOR_TEST );
+		qglClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+		qglClear( GL_COLOR_BUFFER_BIT );
+		if ( scissor ) {
+			qglEnable( GL_SCISSOR_TEST );
+		}
+		pp.distortionFrame = backEnd.frameCount;
+	} else {
+		ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.distortion.fbo );
+	}
+
+	// additive, depth tested without writes, so overlapping hazes add up and walls hide them
+	GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_LESS );
+
+	const GLuint prog = pp.programs[PPP_DISTORTION];
+	ppgl.UseProgram( prog );
+	PP_Uniform4f( prog, "u_scroll", scroll[0], scroll[1], scroll[2], scroll[3] );
+	PP_Uniform4f( prog, "u_magnitude", magnitude[0], magnitude[1], magnitude[2], magnitude[3] );
+	PP_Uniform1f( prog, "u_scale", Max( r_distortionScale.GetFloat(), 0.0f ) );
+	PP_Uniform1f( prog, "u_useMask", useMask ? 1.0f : 0.0f );
+	PP_Uniform1f( prog, "u_useVertexColor", useVertexColor ? 1.0f : 0.0f );
+
+	GL_SelectTexture( 1 );
+	newStage->fragmentProgramImages[1]->Bind();
+	PP_Uniform1i( prog, "u_bump", 1 );
+	if ( useMask ) {
+		GL_SelectTexture( 2 );
+		newStage->fragmentProgramImages[2]->Bind();
+	}
+	PP_Uniform1i( prog, "u_mask", 2 );
+	GL_SelectTexture( 0 );
+
+	const idDrawVert *ac = (const idDrawVert *)vertexCache.Position( surf->geo->ambientCache );
+	qglColorPointer( 4, GL_UNSIGNED_BYTE, sizeof( idDrawVert ), (const void *)&ac->color );
+	qglEnableClientState( GL_COLOR_ARRAY );
+
+	RB_DrawElementsWithCounters( surf->geo );
+
+	qglDisableClientState( GL_COLOR_ARRAY );
+	ppgl.UseProgram( 0 );
+	GL_SelectTexture( 2 );
+	globalImages->BindNull();
+	GL_SelectTexture( 1 );
+	globalImages->BindNull();
+	GL_SelectTexture( 0 );
+
+	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, pp.sceneFBO );
+	return true;
+}
+
+/*
+=================================================================================
+
+Static cubemap reflection probes
+
+=================================================================================
+*/
+
+static idStr PP_ProbeMapName( const idRenderWorldLocal *world ) {
+	idStr name = world ? world->mapName : idStr( "" );
+	name.StripPath();
+	name.StripFileExtension();
+	return name;
+}
+
+static idStr PP_ProbeBaseName( const idStr &mapName, int area ) {
+	return va( "env/probes/%s/area%d", mapName.c_str(), area );
+}
+
+// a point inside the area, as close to the center of its bounds as possible: the center of an
+// L shaped room can be in the void or in another area
+static bool PP_ProbeOrigin( idRenderWorldLocal *world, int area, idVec3 &origin ) {
+	idRenderModel *model = renderModelManager->CheckModel( va( "_area%d", area ) );
+	if ( !model ) {
+		return false;
+	}
+	const idBounds b = model->Bounds();
+	if ( b.IsCleared() ) {
+		return false;
+	}
+	const idVec3 center = b.GetCenter();
+	float best = idMath::INFINITY;
+	bool found = false;
+	for ( int x = 0; x < 5; x++ ) {
+		for ( int y = 0; y < 5; y++ ) {
+			for ( int z = 0; z < 5; z++ ) {
+				const idVec3 frac( ( x + 0.5f ) / 5.0f, ( y + 0.5f ) / 5.0f, ( z + 0.5f ) / 5.0f );
+				const idVec3 p( b[0].x + ( b[1].x - b[0].x ) * frac.x, b[0].y + ( b[1].y - b[0].y ) * frac.y,
+					b[0].z + ( b[1].z - b[0].z ) * frac.z );
+				if ( world->PointInArea( p ) != area ) {
+					continue;
+				}
+				const float d = ( p - center ).LengthSqr();
+				if ( d < best ) {
+					best = d;
+					origin = p;
+					found = true;
+				}
+			}
+		}
+	}
+	return found;
+}
+
+/*
+==================
+R_PostProcess_BakeEnvProbes_f
+
+Renders six 90 degree views (the same layout as envshot) from one point per area. The shots use
+the normal renderer path (they are smaller than the window), so they hold the LDR image.
+==================
+*/
+extern int g_screenshotFormat;
+
+static void R_PostProcess_BakeEnvProbes_f( const idCmdArgs &args ) {
+	if ( !tr.primaryView || !tr.primaryWorld ) {
+		common->Printf( "bakeEnvProbes: load a map first\n" );
+		return;
+	}
+	int size = args.Argc() > 1 ? atoi( args.Argv( 1 ) ) : 128;
+	size = idMath::ClampInt( 16, Min( glConfig.vidWidth, glConfig.vidHeight ), size );
+
+	static const char *sides[6] = { "_px.tga", "_nx.tga", "_py.tga", "_ny.tga", "_pz.tga", "_nz.tga" };
+	idMat3 axis[6];
+	memset( axis, 0, sizeof( axis ) );
+	axis[0][0][0] = 1; axis[0][1][2] = 1; axis[0][2][1] = 1;
+	axis[1][0][0] = -1; axis[1][1][2] = -1; axis[1][2][1] = 1;
+	axis[2][0][1] = 1; axis[2][1][0] = -1; axis[2][2][2] = -1;
+	axis[3][0][1] = -1; axis[3][1][0] = -1; axis[3][2][2] = 1;
+	axis[4][0][2] = 1; axis[4][1][0] = -1; axis[4][2][1] = 1;
+	axis[5][0][2] = -1; axis[5][1][0] = 1; axis[5][2][1] = 1;
+
+	idRenderWorldLocal *world = tr.primaryWorld;
+	const idStr mapName = PP_ProbeMapName( world );
+	const renderView_t primary = tr.primaryRenderView;
+	int baked = 0;
+	for ( int area = 0; area < world->NumAreas(); area++ ) {
+		idVec3 origin( 0.0f, 0.0f, 0.0f );
+		if ( !PP_ProbeOrigin( world, area, origin ) ) {
+			continue;
+		}
+		for ( int i = 0; i < 6; i++ ) {
+			renderView_t ref = primary;
+			ref.x = ref.y = 0;
+			ref.fov_x = ref.fov_y = 90;
+			ref.width = glConfig.vidWidth;
+			ref.height = glConfig.vidHeight;
+			ref.vieworg = origin;
+			ref.viewaxis = axis[i];
+			ref.viewID = 0;	// hides the first person weapon (it is only drawn in the player's view)
+			g_screenshotFormat = 0;
+			tr.TakeScreenshot( size, size, va( "%s%s", PP_ProbeBaseName( mapName, area ).c_str(), sides[i] ), 1, &ref );
+		}
+		baked++;
+	}
+	common->Printf( "bakeEnvProbes: wrote %d probes (%dx%d) to env/probes/%s/\n", baked, size, size, mapName.c_str() );
+
+	// drop the cache, so the new files are loaded
+	pp.probeMap.Clear();
+	pp.probeImages.Clear();
+	pp.probeChecked.Clear();
+	for ( int area = 0; area < world->NumAreas(); area++ ) {
+		idImage *image = globalImages->GetImage( PP_ProbeBaseName( mapName, area ) );
+		if ( image ) {
+			image->Reload( false, true );
+		}
+	}
+}
+
+// the probe of the area the camera is in, NULL if none was baked
+static idImage *RB_PP_FindProbe( const viewDef_t *v ) {
+	if ( !v->renderWorld || v->areaNum < 0 ) {
+		return NULL;
+	}
+	const idStr mapName = PP_ProbeMapName( v->renderWorld );
+	if ( mapName != pp.probeMap ) {
+		pp.probeMap = mapName;
+		pp.probeImages.Clear();
+		pp.probeChecked.Clear();
+	}
+	const int numAreas = v->renderWorld->NumAreas();
+	if ( pp.probeImages.Num() != numAreas ) {
+		pp.probeImages.SetNum( numAreas );
+		pp.probeChecked.SetNum( numAreas );
+		for ( int i = 0; i < numAreas; i++ ) {
+			pp.probeImages[i] = NULL;
+			pp.probeChecked[i] = false;
+		}
+	}
+	const int area = v->areaNum;
+	if ( area >= numAreas ) {
+		return NULL;
+	}
+	if ( !pp.probeChecked[area] ) {
+		pp.probeChecked[area] = true;
+		const idStr base = PP_ProbeBaseName( mapName, area );
+		if ( fileSystem->ReadFile( va( "%s_px.tga", base.c_str() ), NULL, NULL ) > 0 ) {
+			idImage *image = globalImages->ImageFromFile( base, TF_DEFAULT, false, TR_CLAMP, TD_HIGH_QUALITY, CF_NATIVE );
+			if ( image && !image->defaulted ) {
+				pp.probeImages[area] = image;
+			}
+		}
+	}
+	return pp.probeImages[area];
+}
+// End of Code Modification - idTech6 Effects
+
 /*
 =================================================================================
 
@@ -1437,6 +2110,19 @@ void R_PostProcess_Init( void ) {
 	memset( pp.programs, 0, sizeof( pp.programs ) );
 	pp.vertexShader = 0;
 	pp.specMaskFrame = -1;	// Code Modification - SSR Specular Reflectivity
+	// Code Modification - idTech6 Effects
+	memset( pp.ssao, 0, sizeof( pp.ssao ) );
+	memset( pp.taa, 0, sizeof( pp.taa ) );
+	memset( pp.blurPyramid, 0, sizeof( pp.blurPyramid ) );
+	memset( &pp.distortion, 0, sizeof( pp.distortion ) );
+	pp.taaIndex = 0;
+	pp.taaValid = false;
+	pp.distortionFrame = -1;
+	pp.probeMap.Clear();
+	pp.probeImages.Clear();
+	pp.probeChecked.Clear();
+	pp.lumDebugTime = 0.0;
+	// End of Code Modification - idTech6 Effects
 
 	PP_LoadEntryPoints();
 
@@ -1483,6 +2169,11 @@ static void R_PostProcess_Reload_f( const idCmdArgs &args ) {
 	PP_FreeTargets();
 	PP_FreePrograms();
 	pp.disabledByError = false;
+	// Code Modification - Reflection Probes: pick up newly baked probes
+	pp.probeMap.Clear();
+	pp.probeImages.Clear();
+	pp.probeChecked.Clear();
+	// End of Code Modification - Reflection Probes
 	common->Printf( "Post processing shaders and targets will be rebuilt on the next frame\n" );
 }
 
@@ -1495,6 +2186,7 @@ void R_PostProcess_CheckCvars( void ) {
 	static bool commandAdded = false;
 	if ( !commandAdded ) {
 		cmdSystem->AddCommand( "reloadPostProcess", R_PostProcess_Reload_f, CMD_FL_RENDERER, "recompiles the post-processing shaders (including r_postCustomShader) and recreates its render targets" );
+		cmdSystem->AddCommand( "bakeEnvProbes", R_PostProcess_BakeEnvProbes_f, CMD_FL_RENDERER, "renders a static reflection cubemap at the center of every area of the current map into env/probes/<map>/ (used by r_envProbes)" );	// Code Modification - Reflection Probes
 		commandAdded = true;
 	}
 
@@ -1787,7 +2479,8 @@ Called after the depth fill pass. Only the main view needs it, and only when SSR
 ==================
 */
 void RB_PostProcess_DrawSpecularMask( drawSurf_t **drawSurfs, int numDrawSurfs ) {
-	if ( !pp.fboBound || backEnd.viewDef->isSubview || !r_ssr.GetBool() || !pp.programs[PPP_SPECMASK] ) {
+	// Code Modification - Reflection Probes: the probes use the same per pixel reflectivity
+	if ( !pp.fboBound || backEnd.viewDef->isSubview || !( r_ssr.GetBool() || r_envProbes.GetBool() ) || !pp.programs[PPP_SPECMASK] ) {
 		return;
 	}
 
@@ -1874,11 +2567,120 @@ void RB_PostProcess_EndView( void ) {
 	GLuint current = pp.sceneColor;
 	int pingIndex = 0;
 
+	// Code Modification - idTech6 Effects: the camera history is shared by TAA and motion blur, so
+	// it is evaluated before the chain. It is only valid for consecutive frames without camera cuts
+	// or pauses.
+	const double now = Sys_MillisecondsPrecise();
+	const bool consecutive = pp.havePrevView && pp.lastProcessedFrame == backEnd.frameCount - 1
+		&& ( now - pp.prevTime ) < 250.0
+		&& ( v->renderView.vieworg - pp.prevOrigin ).LengthSqr() < 128.0f * 128.0f;
+	bool haveReproject = false;
+	float reprojectF[16];
+	if ( consecutive && ( r_motionBlur.GetBool() || r_taa.GetBool() ) ) {
+		double curMV[16], invMV[16], prevMV[16], prevP[16], tmp[16], reproject[16];
+		PP_ToDouble( v->worldSpace.modelViewMatrix, curMV );
+		PP_ToDouble( pp.prevModelView, prevMV );
+		PP_ToDouble( pp.prevProjection, prevP );
+		if ( PP_MatInverse( curMV, invMV ) ) {
+			PP_MatMul( prevMV, invMV, tmp );
+			PP_MatMul( prevP, tmp, reproject );
+			for ( int i = 0; i < 16; i++ ) {
+				reprojectF[i] = (float)reproject[i];
+			}
+			haveReproject = true;
+		}
+	}
+
 	//------------------------------------------------
-	// screen space reflections
+	// screen space ambient occlusion
 	//------------------------------------------------
-	if ( r_ssr.GetBool() ) {
+	if ( r_ssao.GetBool() && pp.ssao[0].fbo ) {
+		ppTarget_t &ao = pp.ssao[0];
+		ppTarget_t &aoTmp = pp.ssao[1];
+		PP_BindTarget( &ao );
+		prog = PP_UseProgram( PPP_SSAO, ao.width, ao.height );
+		PP_Sampler( prog, "u_depth", 0, pp.sceneDepth );
+		PP_Uniform1f( prog, "u_radius", Max( r_ssaoRadius.GetFloat(), 1.0f ) );
+		PP_Uniform1f( prog, "u_intensity", Max( r_ssaoIntensity.GetFloat(), 0.0f ) );
+		PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 4, 32, r_ssaoSamples.GetInteger() ) );
+		PP_DrawQuad();
+
+		PP_BindTarget( &aoTmp );
+		prog = PP_UseProgram( PPP_SSAOBLUR, aoTmp.width, aoTmp.height );
+		PP_Sampler( prog, "u_src", 0, ao.tex );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Uniform2f( prog, "u_dir", 1.0f / ao.width, 0.0f );
+		PP_DrawQuad();
+
+		PP_BindTarget( &ao );
+		prog = PP_UseProgram( PPP_SSAOBLUR, ao.width, ao.height );
+		PP_Sampler( prog, "u_src", 0, aoTmp.tex );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Uniform2f( prog, "u_dir", 0.0f, 1.0f / ao.height );
+		PP_DrawQuad();
+
 		ppTarget_t &dst = pp.ping[pingIndex];
+		PP_BindTarget( &dst );
+		prog = PP_UseProgram( PPP_SSAOAPPLY, w, h );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_Sampler( prog, "u_ao", 1, ao.tex );
+		PP_DrawQuad();
+		current = dst.tex;
+		pingIndex ^= 1;
+	}
+
+	//------------------------------------------------
+	// downscale and blur: 1/2, 1/4 and 1/8 resolution blurred copies of the scene
+	//------------------------------------------------
+	idImage *probe = r_envProbes.GetBool() ? RB_PP_FindProbe( v ) : NULL;
+	const bool useReflections = r_ssr.GetBool() || probe != NULL;
+	const bool useDownscaleBlur = r_downscaleBlur.GetBool() && pp.blurPyramid[0].fbo && ( useReflections || r_dof.GetBool() );
+	if ( useDownscaleBlur ) {
+		for ( int i = 0; i < 3; i++ ) {
+			ppTarget_t &lvl = pp.blurPyramid[i];
+			ppTarget_t &tmp = pp.bloomTmp[i];	// same size, free until the bloom pass
+
+			PP_BindTarget( &lvl );
+			prog = PP_UseProgram( PPP_BRIGHT, lvl.width, lvl.height );
+			if ( i == 0 ) {
+				PP_Sampler( prog, "u_src", 0, current );
+				PP_Uniform2f( prog, "u_srcTexel", 1.0f / w, 1.0f / h );
+			} else {
+				PP_Sampler( prog, "u_src", 0, pp.blurPyramid[i - 1].tex );
+				PP_Uniform2f( prog, "u_srcTexel", 1.0f / pp.blurPyramid[i - 1].width, 1.0f / pp.blurPyramid[i - 1].height );
+			}
+			PP_Uniform1f( prog, "u_useThreshold", 0.0f );
+			PP_DrawQuad();
+
+			PP_BindTarget( &tmp );
+			prog = PP_UseProgram( PPP_BLUR, tmp.width, tmp.height );
+			PP_Sampler( prog, "u_src", 0, lvl.tex );
+			PP_Uniform2f( prog, "u_dir", 1.0f / lvl.width, 0.0f );
+			PP_DrawQuad();
+
+			PP_BindTarget( &lvl );
+			prog = PP_UseProgram( PPP_BLUR, lvl.width, lvl.height );
+			PP_Sampler( prog, "u_src", 0, tmp.tex );
+			PP_Uniform2f( prog, "u_dir", 0.0f, 1.0f / lvl.height );
+			PP_DrawQuad();
+		}
+	}
+	// End of Code Modification - idTech6 Effects
+
+	//------------------------------------------------
+	// screen space reflections (+ Code Modification - Reflection Probes: cubemap fallback)
+	//------------------------------------------------
+	if ( useReflections ) {
+		ppTarget_t &dst = pp.ping[pingIndex];
+		// Code Modification - Reflection Probes: bind the cube map through the engine first, it may
+		// still have to be loaded; then put unit 0 back for the raw binds below
+		PP_RestoreTextureUnit0();
+		if ( probe ) {
+			GL_SelectTexture( 7 );
+			probe->Bind();
+			GL_SelectTexture( 0 );
+		}
+		// End of Code Modification - Reflection Probes
 		PP_BindTarget( &dst );
 		prog = PP_UseProgram( PPP_SSR, w, h );
 		PP_Sampler( prog, "u_src", 0, current );
@@ -1897,10 +2699,62 @@ void RB_PostProcess_EndView( void ) {
 		PP_Uniform1f( prog, "u_maxDist", Max( r_ssrMaxDistance.GetFloat(), 1.0f ) );
 		PP_Uniform1f( prog, "u_thickness", r_ssrThickness.GetFloat() );
 		PP_Uniform1i( prog, "u_steps", idMath::ClampInt( 4, 64, r_ssrSteps.GetInteger() ) );
+		// Code Modification - Reflection Probes / Downscale Blur
+		PP_Uniform1f( prog, "u_useSSR", r_ssr.GetBool() ? 1.0f : 0.0f );
+		PP_Uniform1f( prog, "u_useProbe", probe ? 1.0f : 0.0f );
+		PP_Uniform1i( prog, "u_probe", 7 );
+		PP_Uniform1f( prog, "u_probeIntensity", Max( r_envProbeIntensity.GetFloat(), 0.0f ) );
+		const float *mv = v->worldSpace.modelViewMatrix;
+		const float worldToView[9] = { mv[0], mv[1], mv[2], mv[4], mv[5], mv[6], mv[8], mv[9], mv[10] };
+		ppgl.UniformMatrix3fv( ppgl.GetUniformLocation( prog, "u_worldToView" ), 1, GL_FALSE, worldToView );
+		for ( int i = 0; i < 3; i++ ) {
+			PP_Sampler( prog, va( "u_blur%d", i ), 3 + i, useDownscaleBlur ? pp.blurPyramid[i].tex : current );
+		}
+		PP_Uniform1f( prog, "u_glossBlur", useDownscaleBlur ? idMath::ClampFloat( 0.0f, 1.0f, r_downscaleBlurStrength.GetFloat() ) : 0.0f );
+		// End of Code Modification - Reflection Probes / Downscale Blur
 		PP_DrawQuad();
 		current = dst.tex;
 		pingIndex ^= 1;
 	}
+
+	// Code Modification - Distortion Maps: shift the scene by the offsets the heat haze surfaces wrote
+	if ( r_distortion.GetBool() && pp.distortionFrame == backEnd.frameCount ) {
+		ppTarget_t &dst = pp.ping[pingIndex];
+		PP_BindTarget( &dst );
+		prog = PP_UseProgram( PPP_DISTORTIONAPPLY, w, h );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_Sampler( prog, "u_distortion", 1, pp.distortion.tex );
+		PP_DrawQuad();
+		current = dst.tex;
+		pingIndex ^= 1;
+	}
+	// End of Code Modification - Distortion Maps
+
+	// Code Modification - Temporal Anti-Aliasing: before bloom, DoF and motion blur, so those work
+	// on the stable image and the history holds the scene without them
+	if ( r_taa.GetBool() && pp.taa[0].fbo ) {
+		const int src = pp.taaIndex;
+		const int dstIndex = pp.taaIndex ^ 1;
+		const bool historyValid = pp.taaValid && haveReproject;
+		ppTarget_t &dst = pp.taa[dstIndex];
+		PP_BindTarget( &dst );
+		prog = PP_UseProgram( PPP_TAA, w, h );
+		PP_Sampler( prog, "u_src", 0, current );
+		PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+		PP_Sampler( prog, "u_history", 2, pp.taa[src].tex );
+		if ( historyValid ) {
+			ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
+		}
+		PP_Uniform1f( prog, "u_historyValid", historyValid ? 1.0f : 0.0f );
+		PP_Uniform1f( prog, "u_feedback", idMath::ClampFloat( 0.0f, 0.98f, r_taaFeedback.GetFloat() ) );
+		PP_DrawQuad();
+		current = dst.tex;
+		pp.taaIndex = dstIndex;
+		pp.taaValid = true;
+	} else {
+		pp.taaValid = false;
+	}
+	// End of Code Modification - Temporal Anti-Aliasing
 
 	//------------------------------------------------
 	// crepuscular rays
@@ -2000,6 +2854,10 @@ void RB_PostProcess_EndView( void ) {
 		PP_Uniform1f( prog, "u_focusRange", Max( r_dofFocusRange.GetFloat(), 1.0f ) );
 		PP_Uniform1f( prog, "u_maxBlur", idMath::ClampFloat( 0.0f, 32.0f, r_dofMaxBlur.GetFloat() ) );
 		PP_Uniform1f( prog, "u_nearBlur", r_dofNearBlur.GetFloat() );
+		// Code Modification - Downscale Blur
+		PP_Sampler( prog, "u_wide", 2, useDownscaleBlur ? pp.blurPyramid[1].tex : current );
+		PP_Uniform1f( prog, "u_wideStrength", useDownscaleBlur ? idMath::ClampFloat( 0.0f, 1.0f, r_downscaleBlurStrength.GetFloat() ) : 0.0f );
+		// End of Code Modification - Downscale Blur
 		PP_DrawQuad();
 		current = dst.tex;
 		pingIndex ^= 1;
@@ -2008,40 +2866,23 @@ void RB_PostProcess_EndView( void ) {
 	//------------------------------------------------
 	// camera motion blur
 	//------------------------------------------------
-	const double now = Sys_MillisecondsPrecise();
 	{
-		// the history is only valid for consecutive frames without camera cuts or pauses
-		const bool consecutive = pp.havePrevView && pp.lastProcessedFrame == backEnd.frameCount - 1
-			&& ( now - pp.prevTime ) < 250.0
-			&& ( v->renderView.vieworg - pp.prevOrigin ).LengthSqr() < 128.0f * 128.0f;
-
-		if ( r_motionBlur.GetBool() && consecutive ) {
-			double curMV[16], invMV[16], prevMV[16], prevP[16], tmp[16], reproject[16];
-			PP_ToDouble( v->worldSpace.modelViewMatrix, curMV );
-			PP_ToDouble( pp.prevModelView, prevMV );
-			PP_ToDouble( pp.prevProjection, prevP );
-			if ( PP_MatInverse( curMV, invMV ) ) {
-				PP_MatMul( prevMV, invMV, tmp );
-				PP_MatMul( prevP, tmp, reproject );
-				float reprojectF[16];
-				for ( int i = 0; i < 16; i++ ) {
-					reprojectF[i] = (float)reproject[i];
-				}
-
-				ppTarget_t &dst = pp.ping[pingIndex];
-				PP_BindTarget( &dst );
-				prog = PP_UseProgram( PPP_MOTIONBLUR, w, h );
-				PP_Sampler( prog, "u_src", 0, current );
-				PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
-				ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
-				PP_Uniform1f( prog, "u_scale", r_motionBlurScale.GetFloat() );
-				PP_Uniform1f( prog, "u_maxLen", Max( r_motionBlurMaxLength.GetFloat(), 0.0f ) );
-				PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 2, 32, r_motionBlurSamples.GetInteger() ) );
-				PP_DrawQuad();
-				current = dst.tex;
-				pingIndex ^= 1;
-			}
+		// Code Modification - idTech6 Effects: the reprojection is computed at the top of the chain
+		if ( r_motionBlur.GetBool() && haveReproject ) {
+			ppTarget_t &dst = pp.ping[pingIndex];
+			PP_BindTarget( &dst );
+			prog = PP_UseProgram( PPP_MOTIONBLUR, w, h );
+			PP_Sampler( prog, "u_src", 0, current );
+			PP_Sampler( prog, "u_depth", 1, pp.sceneDepth );
+			ppgl.UniformMatrix4fv( ppgl.GetUniformLocation( prog, "u_reproject" ), 1, GL_FALSE, reprojectF );
+			PP_Uniform1f( prog, "u_scale", r_motionBlurScale.GetFloat() );
+			PP_Uniform1f( prog, "u_maxLen", Max( r_motionBlurMaxLength.GetFloat(), 0.0f ) );
+			PP_Uniform1i( prog, "u_samples", idMath::ClampInt( 2, 32, r_motionBlurSamples.GetInteger() ) );
+			PP_DrawQuad();
+			current = dst.tex;
+			pingIndex ^= 1;
 		}
+		// End of Code Modification - idTech6 Effects
 
 		memcpy( pp.prevModelView, v->worldSpace.modelViewMatrix, sizeof( pp.prevModelView ) );
 		memcpy( pp.prevProjection, v->projectionMatrix, sizeof( pp.prevProjection ) );
@@ -2058,6 +2899,7 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTarget( &pp.lum );
 		prog = PP_UseProgram( PPP_LUMINANCE, pp.lum.width, pp.lum.height );
 		PP_Sampler( prog, "u_src", 0, current );
+		PP_Uniform1f( prog, "u_metering", r_sceneLuminance.GetBool() ? 1.0f : 0.0f );	// Code Modification - Scene Luminance
 		PP_DrawQuad();
 		PP_BindTexture( 0, pp.lum.tex );
 		ppgl.GenerateMipmap( GL_TEXTURE_2D );
@@ -2074,6 +2916,17 @@ void RB_PostProcess_EndView( void ) {
 		PP_DrawQuad();
 		pp.adaptIndex = dst;
 		pp.adaptValid = true;
+
+		// Code Modification - Scene Luminance: occasional readback for tuning (stalls the GPU once a second)
+		if ( r_sceneLuminanceDebug.GetBool() && now - pp.lumDebugTime > 1000.0 ) {
+			pp.lumDebugTime = now;
+			float px[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			qglReadPixels( 0, 0, 1, 1, GL_RGBA, GL_FLOAT, px );
+			const float avg = Max( px[0], 0.0001f );
+			const float exposure = idMath::ClampFloat( r_hdrAutoExposureMin.GetFloat(), r_hdrAutoExposureMax.GetFloat(), r_hdrAutoExposureKey.GetFloat() / avg );
+			common->Printf( "scene luminance %.4f (%s metering), auto exposure %.2f\n", avg, r_sceneLuminance.GetBool() ? "center weighted" : "average", exposure );
+		}
+		// End of Code Modification - Scene Luminance
 	} else {
 		pp.adaptValid = false;
 	}
@@ -2135,6 +2988,13 @@ void RB_PostProcess_EndView( void ) {
 		PP_BindTexture( i, 0 );
 	}
 	PP_RestoreTextureUnit0();
+	// Code Modification - Reflection Probes
+	if ( probe ) {
+		GL_SelectTexture( 7 );
+		globalImages->BindNull();
+		GL_SelectTexture( 0 );
+	}
+	// End of Code Modification - Reflection Probes
 
 	ppgl.BindFramebuffer( PP_GL_FRAMEBUFFER, 0 );
 	pp.fboBound = false;
