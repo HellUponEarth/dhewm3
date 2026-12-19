@@ -70,7 +70,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.9"
+VERSION = "1.10"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -733,6 +733,14 @@ def job_pbr(task):
     if d is None and n is None and s is None:
         return name, "no images"
     orm = make_orm(cls, d, n, s, args)
+    # Code Modification - Remaster Memory: ORM maps are capped at --orm-size; at the colour map's
+    # 4x size they cost gigabytes of video memory for little visible gain (roughness, metal and
+    # cavities change slowly across a surface).
+    oh, ow = orm.shape[:2]
+    if max(oh, ow) > args.orm_size:
+        sc = float(args.orm_size) / max(oh, ow)
+        orm = np.clip(resize(orm, max(1, int(round(ow * sc))), max(1, int(round(oh * sc)))), 0.0, 1.0)
+    # End of Code Modification - Remaster Memory
     save_tga(os.path.join(out_dir, orm_rel), orm)
     return name, "ok"
 
@@ -1172,6 +1180,7 @@ def main():
     ap.add_argument("--no-displacement", action="store_true", help="no height maps for the engine's displacement")
     ap.add_argument("--disp-scale", type=float, default=1.0, help="scale of the displacement depth of every material")
     ap.add_argument("--disp-size", type=int, default=1024, help="largest height map side")
+    ap.add_argument("--orm-size", type=int, default=1024, help="largest ORM (PBR) map side")    # Code Modification - Remaster Memory
     # End of Code Modification - Displacement Tessellation
     ap.add_argument("--no-burn", action="store_true", help="don't give zombies and soldiers the demons' burn-away stages")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -1254,6 +1263,17 @@ def main():
 
     def current(path):
         return os.path.exists(path) and not args.force and os.path.getmtime(path) >= stale_before
+
+    # Code Modification - Remaster Memory: ORM maps made before --orm-size are redone when larger
+    def orm_current(path):
+        if not current(path):
+            return False
+        try:
+            with Image.open(path) as im:
+                return max(im.size) <= args.orm_size
+        except Exception:
+            return False
+    # End of Code Modification - Remaster Memory
 
     tasks = []
     resolved = {}
@@ -1357,7 +1377,7 @@ def main():
                 orm_rel = os.path.splitext(dpath[1])[0] + "_orm.tga"
                 line = "\n\tpbrMap %s\t// d3remaster: %s\n" % (orm_rel, cls)
                 # materials sharing a colour map share its ORM map: generate it once
-                if orm_rel not in orm_queued and not current(os.path.join(out_dir, orm_rel)):
+                if orm_rel not in orm_queued and not orm_current(os.path.join(out_dir, orm_rel)):
                     orm_queued.add(orm_rel)
                     pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
             elif m.name in liquid_names:
@@ -1398,6 +1418,12 @@ def main():
         for m in lit:
             if m.translucent or m.name in glass_names or m.name in liquid_names:
                 continue
+            # Code Modification - Remaster Memory: world surfaces only. Model materials are also
+            # used by skinned characters, where displacement makes lumps and cracks at the seams,
+            # and their height maps would only cost memory and load time.
+            if not m.name.startswith("textures/"):
+                continue
+            # End of Code Modification - Remaster Memory
             dl = first_leaf(m.diffuse)
             nl = first_leaf(m.bump, "normal")
             hl = first_leaf(m.bump, "height")
@@ -1469,6 +1495,10 @@ def main():
         # End of Code Modification - Displacement Tessellation
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
+        # Code Modification - Remaster Memory: the 4x textures need block compression to fit in
+        # video memory; older setups left image_useCompression 0 in autoexec.cfg.
+        f.write("seta image_useCompression 1\n")
+        # End of Code Modification - Remaster Memory
     write_mod_default_cfg(fs, out_dir)
     add_pda_map_button(fs, out_dir)
     keep_player_autoexec(args.game, out_dir)
