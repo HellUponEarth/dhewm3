@@ -42,7 +42,8 @@ void main() {
 	Instance inst = instances[instanceIndex];
 	// Code Modification - Vulkan Renderer Stage 4: decal instances are drawn by the decal pass
 	if ( ( inst.flags & INSTANCE_VISBUFFER ) == 0u ) {
-		if ( gl_LocalInvocationIndex == 0u ) {
+		// Code Modification - Vulkan Renderer Stage 6: views without history leave the visibility alone
+		if ( gl_LocalInvocationIndex == 0u && ( view.counts.w & VIS_FLAG_NO_HISTORY ) == 0u ) {
 			nextVisible[inst.persistentId] = 0u;
 		}
 		return;

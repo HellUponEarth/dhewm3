@@ -136,6 +136,11 @@ static struct {
 	int								renderWidth, renderHeight;
 	int								viewportRect[4];
 	bool							haveView;
+	// Code Modification - Vulkan Renderer Stage 6: the TLAS this view's shadow rays use (the empty one when
+	// there is none), for the forward interaction pass
+	nvrhi::rt::IAccelStruct *		frameTlas;
+	bool							frameTlasReal;
+	// End of Code Modification - Vulkan Renderer Stage 6
 } vkl;
 
 /*
@@ -654,6 +659,10 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 
 	nvrhi::rt::IAccelStruct *tlas = tlasPass >= 0 ? VK_RT_TLAS() : NULL;
 	vkl.frameLightSet = VK_LightingSet( tlas ? tlas : vkl.emptyTlas.Get() );
+	// Code Modification - Vulkan Renderer Stage 6
+	vkl.frameTlas = tlas ? tlas : vkl.emptyTlas.Get();
+	vkl.frameTlasReal = tlas != NULL;
+	// End of Code Modification - Vulkan Renderer Stage 6
 	if ( !vkl.frameLightSet ) {
 		return;
 	}
@@ -698,6 +707,13 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	}
 	vkl.haveView = true;
 }
+
+// Code Modification - Vulkan Renderer Stage 6
+nvrhi::rt::IAccelStruct *VK_Lighting_FrameTlas( bool *real ) {
+	*real = vkl.haveView && vkl.frameTlasReal;
+	return vkl.haveView ? vkl.frameTlas : NULL;
+}
+// End of Code Modification - Vulkan Renderer Stage 6
 
 /*
 ================================================================================================

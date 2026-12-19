@@ -864,15 +864,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
 		return -1;
 	}
-	// one GPU scene per frame: the primary view. Subviews (mirrors, cameras, GUI 3D views) get theirs
-	// with the subview stage of the renderer.
-	if ( view->isSubview || vks.lastViewSerial == vkr.frameSerial ) {
-		return -1;
+	// Code Modification - Vulkan Renderer Stage 6: every 3D view of a frame (mirrors, cameras and portal skies
+	// before the main view, GUI 3D views after it) builds its own GPU scene; its passes are submitted before
+	// the next view builds. Slot reclaiming and id recycling are per frame, and only the history view (the
+	// first main view, see vk_backend.cpp) records the transforms that the next frame's velocity uses.
+	const bool historyView = VK_Backend_IsHistoryView();
+	if ( vks.lastViewSerial != vkr.frameSerial ) {
+		vks.lastViewSerial = vkr.frameSerial;
+		VK_ReclaimSlots();
+		VK_RecyclePersistentIds();
 	}
-	vks.lastViewSerial = vkr.frameSerial;
-
-	VK_ReclaimSlots();
-	VK_RecyclePersistentIds();
+	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 
@@ -892,6 +894,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		if ( !material || !surf->space ) {
 			continue;
 		}
+		// Code Modification - Vulkan Renderer Stage 6: the subview filters of RB_STD_DrawShaderPasses()
+		if ( view->isSubview && material->SuppressInSubview() ) {
+			continue;
+		}
+		if ( view->isXraySubview && surf->space->entityDef && surf->space->entityDef->parms.xrayIndex != 2 ) {
+			continue;
+		}
+		// End of Code Modification - Vulkan Renderer Stage 6
 		int geometry = VK_SceneGeometry( surf );
 		if ( geometry < 0 ) {
 			continue;
@@ -939,7 +949,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			}
 			// last frame's transform for velocity; an entity seen first (or after a gap) has none
 			std::unordered_map<int, vkPrevTransform_t>::iterator it = vks.prevTransforms.find( def->index );
-			if ( it != vks.prevTransforms.end() ) {
+			// Code Modification - Vulkan Renderer Stage 6: other views have no velocity (no history to reproject)
+			if ( historyView && it != vks.prevTransforms.end() ) {
 				if ( it->second.serial + 1 >= vkr.frameSerial && it->second.serial != vkr.frameSerial ) {
 					memcpy( inst.prevModel, it->second.rows, sizeof( inst.prevModel ) );
 				}
@@ -1014,7 +1025,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// End of Code Modification - Vulkan Renderer Stage 5
 
 	// remember this frame's transforms; entities gone for a while are dropped
-	for ( size_t i = 0; i < vks.instances.size(); i++ ) {
+	// Code Modification - Vulkan Renderer Stage 6: the history view only
+	for ( size_t i = 0; historyView && i < vks.instances.size(); i++ ) {
 		const vkGpuInstance_t &inst = vks.instances[i];
 		if ( inst.entity == 0 ) {
 			continue;

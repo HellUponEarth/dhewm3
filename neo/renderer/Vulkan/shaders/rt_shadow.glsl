@@ -1,0 +1,71 @@
+// Code Modification - Vulkan Renderer Stage 6: ray traced shadows shared by the deferred lighting pass
+// (lighting.comp) and the forward interaction pass (forward_interaction.frag): the scene buffers an alpha
+// tested candidate hit reads, the TLAS, and Doom 3's specular table. The including shader declares
+// samplers[NUM_SAMPLERS] (binding 128) and textures2D[] (set 1) first; scene.glsl must be included.
+// Moved here unchanged from lighting.comp (stage 5).
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+layout( std430, set = 0, binding = 11 ) readonly buffer Instances { Instance instances[]; };
+layout( std430, set = 0, binding = 12 ) readonly buffer Geometries { Geometry geometries[]; };
+layout( std430, set = 0, binding = 13 ) readonly buffer StaticVertices { float staticVertices[]; };
+layout( std430, set = 0, binding = 14 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
+layout( std430, set = 0, binding = 15 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
+layout( std430, set = 0, binding = 16 ) readonly buffer DynamicIndexes { uint dynamicIndexes[]; };
+layout( set = 0, binding = 17 ) uniform accelerationStructureEXT tlas;
+
+const uint DRAWVERT_FLOATS = 15u;
+const uint RT_MASK_SHADOW = 1u;
+
+vec4 SampleLod0( uint code, vec2 uv ) {
+	uint slot = code & 0xffffffu;
+	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
+	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, 0.0 );
+}
+
+// Doom 3's specular table (R_SpecularTableImage): what the ARB2 interaction program reads for N.H
+float SpecularTable( float x ) {
+	float f = max( ( clamp( x, 0.0, 1.0 ) - 0.75 ) * 4.0, 0.0 );
+	return f * f;
+}
+
+// alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
+bool CandidateBlocks( rayQueryEXT q ) {
+	uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, false );
+	Instance inst = instances[instanceIndex];
+	if ( ( inst.flags & INSTANCE_PERFORATED ) == 0u ) {
+		return true;
+	}
+	Geometry geo = geometries[inst.geometry];
+	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+	uint first = geo.firstIndex + uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, false ) ) * 3u;
+	vec2 st = vec2( 0.0 );
+	vec2 bary = rayQueryGetIntersectionBarycentricsEXT( q, false );
+	vec3 weights = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
+	for ( uint c = 0u; c < 3u; c++ ) {
+		uint v = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
+		uint f = v * DRAWVERT_FLOATS + 3u;
+		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
+		st += vst * weights[c];
+	}
+	return SampleLod0( inst.alphaTexture, st ).a > inst.alphaRef;
+}
+
+// 1 lit, 0 in shadow
+float TraceShadow( vec3 origin, vec3 target ) {
+	vec3 d = target - origin;
+	float dist = length( d );
+	if ( dist <= 1e-3 ) {
+		return 1.0;
+	}
+	rayQueryEXT q;
+	rayQueryInitializeEXT( q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+		RT_MASK_SHADOW, origin, 0.0, d / dist, dist - 1e-2 );
+	while ( rayQueryProceedEXT( q ) ) {
+		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
+			rayQueryConfirmIntersectionEXT( q );
+		}
+	}
+	return rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+// End of Code Modification - Vulkan Renderer Stage 6

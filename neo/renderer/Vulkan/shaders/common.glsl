@@ -32,6 +32,11 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 	ivec4	texInfo;			// x = table slot, y = sampler, z = texture type, w = texgen
 	ivec4	bumpInfo;			// x = bump map slot (-1 none), y = sampler
 	vec4	alphaTest;			// x = function, y = reference
+	// Code Modification - Vulkan Renderer Stage 6: lightvolume.frag and heathaze.frag
+	ivec4	tex1Info;			// second texture: slot (-1 none), sampler, type
+	ivec4	tex2Info;			// third texture
+	vec4	extra[4];			// program specific
+	// End of Code Modification - Vulkan Renderer Stage 6
 } parms;
 
 // texgen modes (texInfo.w)

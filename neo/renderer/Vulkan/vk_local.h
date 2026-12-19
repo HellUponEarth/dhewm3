@@ -236,6 +236,26 @@ const vkShaderBinary_t *VK_FindShaderBinary( const char *name );
 
 // creates the stage pipelines the given material can need, so they don't compile mid game
 void					VK_Backend_PrecompileMaterial( const idMaterial *material );
+// Code Modification - Vulkan Renderer Stage 6: what the forward interaction pass shares with the stage draws
+// OpenGL clip space transform of a surface with the depth hacks (the stage and forward vertex shaders)
+void					VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] );
+// draws a surface of the current view with a pipeline whose set 0 holds one volatile constant buffer
+// (written with the uniforms) and set 1 the bindless table; false when nothing was drawn
+bool					VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline,
+													nvrhi::IBindingSet *set0, nvrhi::IBuffer *volatileCB,
+													const void *uniforms, size_t uniformBytes, bool needSkyCoords );
+// depth bias of a material's polygon offset: an index for pipeline keys, and its values
+int						VK_Backend_DepthBiasIndex( float polygonOffset );
+void					VK_Backend_GetDepthBias( int index, float *factor, float *units );
+// a material cull type in the current view (mirrors swap the culled side)
+nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
+// idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
+nvrhi::IInputLayout *	VK_Backend_StageInput( void );
+const viewDef_t *		VK_Backend_View( void );
+// true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame);
+// subviews and GUI 3D views go through the same passes but keep the frame history untouched
+bool					VK_Backend_IsHistoryView( void );
+// End of Code Modification - Vulkan Renderer Stage 6
 
 /*
 ================================================================================================
@@ -347,6 +367,7 @@ typedef struct {
 	float		renderSize[4];		// width, height, 1 / width, 1 / height
 	float		hzbSize[4];			// mip 0 width, height, mips, unused
 	uint32_t	counts[4];			// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+	float		clipPlane[4];		// Code Modification - Vulkan Renderer Stage 6: world space mirror plane, (0,0,0,1) when unused
 } vkViewConstants_t;
 
 typedef struct {
@@ -379,6 +400,10 @@ const uint32_t VK_INSTANCE_RT_ONLY		= 1024;
 const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list this frame
 // End of Code Modification - Vulkan Renderer Stage 5
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
+// Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
+const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
+const uint32_t VIS_FLAG_NO_HISTORY		= 4;	// do not write the visibility the next frame reads
+// End of Code Modification - Vulkan Renderer Stage 6
 
 // Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
 // The material inputs of one instance (std430, 16 byte aligned): the textures, colors and texture
@@ -609,7 +634,26 @@ void					VK_Lighting_Shutdown( void );
 void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
 // draws the lit image into the view's area of the window framebuffer; false when there was none
 bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
+// Code Modification - Vulkan Renderer Stage 6: the TLAS of this view's shadow rays (an empty one when the
+// view has none: *real is false then); NULL when the lighting passes didn't run
+nvrhi::rt::IAccelStruct *	VK_Lighting_FrameTlas( bool *real );
+// End of Code Modification - Vulkan Renderer Stage 6
 // End of Code Modification - Vulkan Renderer Stage 5 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Forward lighting of translucent surfaces (vk_forward.cpp)
+	The light interactions of the view lights' translucent surfaces, drawn additively on the frame list
+	after the lit image (the old renderer's translucent interaction passes, with ray traced shadows).
+
+================================================================================================
+*/
+void					VK_Forward_Init( void );
+void					VK_Forward_Shutdown( void );
+void					VK_Forward_DrawTranslucentInteractions( const viewDef_t *view );
+// End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////
 
 /*
 ================================================================================================
