@@ -346,7 +346,11 @@ def save_tga(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     arr = np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8)
     mode = "RGBA" if arr.shape[2] == 4 else "RGB"
-    Image.fromarray(arr, mode).save(path, compression="tga_rle")
+    # write and rename, so an interrupted run never leaves a half written file that a rerun
+    # would take as finished
+    tmp = path + ".part"
+    Image.fromarray(arr, mode).save(tmp, format="TGA", compression="tga_rle")
+    os.replace(tmp, path)
 
 
 def gaussian(arr, sigma):
