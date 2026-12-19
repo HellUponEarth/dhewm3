@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <nvrhi/nvrhi.h>
 #include <unordered_map>
 #include <vector>
+#include <meshoptimizer.h>
 
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
@@ -52,6 +53,8 @@ idCVar r_vkSceneVertexMB( "r_vkSceneVertexMB", "256", CVAR_RENDERER | CVAR_INTEG
 	"Vulkan renderer: size of the static vertex pool of the GPU scene in MB (needs vid_restart)", 16, 4096 );
 idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: size of the static index pool of the GPU scene in MB (needs vid_restart)", 8, 2048 );
+idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: size of the meshlet pools of the GPU scene in MB (needs vid_restart)", 16, 4096 );
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
@@ -131,6 +134,9 @@ typedef struct {
 	bool			inUse;
 	vkRange_t		vertexes;
 	vkRange_t		indexes;
+	vkRange_t		meshlets;		// empty when the meshlet pools were full: drawn as linear clusters
+	vkRange_t		meshletVerts;
+	vkRange_t		meshletTris;
 	const void *	indexSource;	// the index data it was registered with; another list is dynamic
 	int				numIndexes;
 	idBounds		bounds;
@@ -142,13 +148,11 @@ typedef struct {
 	uint64_t		serial;			// frame it was last seen
 } vkPrevTransform_t;
 
-// what the culling pass needs, copied on the main thread
+// a surface's identity across frames, for the last frame visibility of two phase occlusion culling
 typedef struct {
-	float			planes[5][4];
-	uint32_t		numInstances;
-	uint32_t		numPlanes;
-	uint32_t		pad[2];
-} vkCullParms_t;
+	uint32_t		id;
+	uint64_t		serial;			// last frame it was drawn
+} vkPersistentId_t;
 
 // vertCache_t::vkSceneGeometry holds slot | generation << VK_SLOT_GENERATION_SHIFT
 const int VK_SLOT_GENERATION_SHIFT = 24;
@@ -162,8 +166,15 @@ static struct {
 	// static pools
 	nvrhi::BufferHandle				staticVertices;
 	nvrhi::BufferHandle				staticIndexes;
+	nvrhi::BufferHandle				meshlets;
+	nvrhi::BufferHandle				meshletVertices;
+	nvrhi::BufferHandle				meshletTriangles;
 	vkRangeAllocator				vertexAlloc;
 	vkRangeAllocator				indexAlloc;
+	vkRangeAllocator				meshletAlloc;
+	vkRangeAllocator				meshletVertAlloc;
+	vkRangeAllocator				meshletTriAlloc;
+	bool							meshletPoolFullWarned;
 	idList<vkStaticGeometry_t>		slots;
 	idList<int>						freeSlots;
 	idList<int>						pendingFree;	// slots freed by the vertex cache, waiting for the GPU
@@ -180,20 +191,16 @@ static struct {
 	nvrhi::BufferHandle				geometryBuffer;
 	nvrhi::BufferHandle				dynamicVertexBuffer;
 	nvrhi::BufferHandle				dynamicIndexBuffer;
-	nvrhi::BufferHandle				visibleBuffer;
-	nvrhi::BufferHandle				readback[VK_MAX_FRAMES];
-	bool							readbackPending[VK_MAX_FRAMES];
 
 	// last frame's transforms, by render entity index
 	std::unordered_map<int, vkPrevTransform_t> prevTransforms;
 	uint64_t						lastViewSerial;
 
-	// culling pass
-	nvrhi::ShaderHandle				cullShader;
-	nvrhi::BindingLayoutHandle		cullLayout;
-	nvrhi::ComputePipelineHandle	cullPipeline;
-	nvrhi::BindingSetHandle			cullSet;
-	vkCullParms_t					cullParms;
+	// persistent surface ids: key (entity, material, occurrence) -> id
+	std::unordered_map<uint64_t, vkPersistentId_t> persistentIds;
+	idList<uint32_t>				freeIds;
+	uint32_t						nextId;
+	std::unordered_map<uint64_t, int> occurrences;	// per view scratch
 
 	vkSceneStats_t					stats;
 } vks;
@@ -232,7 +239,6 @@ static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint
 	uint64_t size = bytes + bytes / 2;
 	size = ( size + 65535 ) & ~(uint64_t)65535;
 	buffer = VK_CreateSceneBuffer( name, size, stride, vertex, index, uav );
-	vks.cullSet = nullptr;	// references the old buffers
 }
 
 /*
@@ -253,66 +259,48 @@ void VK_Scene_Init( void ) {
 	vks.staticIndexes = VK_CreateSceneBuffer( "scene static indexes", (uint64_t)numIndexes * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	vks.vertexAlloc.Init( numVerts );
 	vks.indexAlloc.Init( numIndexes );
+
+	// the meshlet budget is split: about 1 meshlet per 100 triangles, 0.75 vertex entries and 1 triangle
+	// entry per triangle; sized from the MB budget with those ratios
+	uint64_t meshletBytes = (uint64_t)r_vkSceneMeshletMB.GetInteger() * 1024 * 1024;
+	uint64_t perTri = sizeof( vkGpuMeshlet_t ) / 100 + 3 + sizeof( uint32_t );	// ~ bytes per triangle
+	uint32_t numTris = (uint32_t)( meshletBytes / perTri );
+	uint32_t numMeshlets = numTris / 100 + 1024;
+	uint32_t numMeshletVerts = numTris;		// generous: a meshlet's vertexes <= its triangles + 2
+	vks.meshlets = VK_CreateSceneBuffer( "scene meshlets", (uint64_t)numMeshlets * sizeof( vkGpuMeshlet_t ), sizeof( vkGpuMeshlet_t ), false, false, false );
+	vks.meshletVertices = VK_CreateSceneBuffer( "scene meshlet vertices", (uint64_t)numMeshletVerts * sizeof( uint32_t ), sizeof( uint32_t ), false, false, false );
+	vks.meshletTriangles = VK_CreateSceneBuffer( "scene meshlet triangles", (uint64_t)numTris * sizeof( uint32_t ), sizeof( uint32_t ), false, false, false );
+	vks.meshletAlloc.Init( numMeshlets );
+	vks.meshletVertAlloc.Init( numMeshletVerts );
+	vks.meshletTriAlloc.Init( numTris );
+	vks.meshletPoolFullWarned = false;
+	vks.persistentIds.clear();
+	vks.freeIds.Clear();
+	vks.nextId = 0;
 	vks.slots.Clear();
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
 	vks.poolFullWarned = false;
 	vks.prevTransforms.clear();
 	vks.lastViewSerial = 0;
-
-	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = 4;
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.debugName = "scene visible count readback";
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-		desc.keepInitialState = true;
-		vks.readback[i] = vkr.device->createBuffer( desc );
-		vks.readbackPending[i] = false;
-	}
-
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "instance_cull.comp" );
-	if ( bin ) {
-		vks.cullShader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	}
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
-	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
-	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
-	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkCullParms_t ) ) );
-	vks.cullLayout = vkr.device->createBindingLayout( layout );
-	if ( vks.cullShader && vks.cullLayout ) {
-		nvrhi::ComputePipelineDesc pdesc;
-		pdesc.CS = vks.cullShader;
-		pdesc.bindingLayouts = { vks.cullLayout };
-		vks.cullPipeline = vkr.device->createComputePipeline( pdesc );
-	}
-	if ( !vks.cullPipeline ) {
-		common->Warning( "Vulkan: creating the instance culling pipeline failed" );
-	}
 	memset( &vks.stats, 0, sizeof( vks.stats ) );
 	vks.initialized = true;
 }
 
 void VK_Scene_Shutdown( void ) {
 	vks.initialized = false;
-	vks.cullSet = nullptr;
-	vks.cullPipeline = nullptr;
-	vks.cullLayout = nullptr;
-	vks.cullShader = nullptr;
-	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		vks.readback[i] = nullptr;
-		vks.readbackPending[i] = false;
-	}
 	vks.instanceBuffer = nullptr;
 	vks.geometryBuffer = nullptr;
 	vks.dynamicVertexBuffer = nullptr;
 	vks.dynamicIndexBuffer = nullptr;
-	vks.visibleBuffer = nullptr;
 	vks.staticVertices = nullptr;
 	vks.staticIndexes = nullptr;
+	vks.meshlets = nullptr;
+	vks.meshletVertices = nullptr;
+	vks.meshletTriangles = nullptr;
+	vks.persistentIds.clear();
+	vks.freeIds.Clear();
+	vks.occurrences.clear();
 	vks.slots.Clear();
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
@@ -372,10 +360,96 @@ static void VK_ReclaimSlots( void ) {
 		}
 		vks.vertexAlloc.Free( geo.vertexes );
 		vks.indexAlloc.Free( geo.indexes );
+		vks.meshletAlloc.Free( geo.meshlets );
+		vks.meshletVertAlloc.Free( geo.meshletVerts );
+		vks.meshletTriAlloc.Free( geo.meshletTris );
 		memset( &geo, 0, sizeof( geo ) );
 		vks.freeSlots.Append( slot );
 		vks.pendingFree.RemoveIndex( i );
 	}
+}
+
+// Splits static geometry into meshlets (meshoptimizer) and uploads them: per meshlet the bounding sphere
+// and normal cone for culling, its vertex list and its triangles as packed 8 bit local indexes. On
+// failure (pools full) the ranges stay empty and the geometry is drawn as linear clusters.
+static void VK_BuildMeshlets( const srfTriangles_t *tri, const void *verts, const void *indexes, const vkRange_t &vertexRange,
+							  vkRange_t &meshletRange, vkRange_t &vertRange, vkRange_t &triRange ) {
+	size_t numIndexes = (size_t)tri->numIndexes;
+	size_t maxMeshlets = meshopt_buildMeshletsBound( numIndexes, VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS );
+	std::vector<meshopt_Meshlet> meshlets( maxMeshlets );
+	std::vector<unsigned int> meshletVertices( numIndexes );
+	std::vector<unsigned char> meshletTriangles( numIndexes );
+	// glIndex_t is a 32 bit int, the same bits as unsigned
+	const unsigned int *ix = (const unsigned int *)indexes;
+	const float *positions = (const float *)verts;		// idDrawVert::xyz is first
+	size_t count = meshopt_buildMeshlets( meshlets.data(), meshletVertices.data(), meshletTriangles.data(), ix, numIndexes,
+		positions, (size_t)tri->numVerts, sizeof( idDrawVert ), VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS, 0.25f );
+	if ( count == 0 ) {
+		return;
+	}
+	const meshopt_Meshlet &last = meshlets[count - 1];
+	size_t totalVerts = last.vertex_offset + last.vertex_count;
+	size_t totalTris = last.triangle_offset / 3 + last.triangle_count;
+
+	if ( !vks.meshletAlloc.Alloc( (uint32_t)count, meshletRange ) ) {
+		meshletRange.count = 0;
+	} else if ( !vks.meshletVertAlloc.Alloc( (uint32_t)totalVerts, vertRange ) ) {
+		vks.meshletAlloc.Free( meshletRange );
+		meshletRange.count = 0;
+	} else if ( !vks.meshletTriAlloc.Alloc( (uint32_t)totalTris, triRange ) ) {
+		vks.meshletAlloc.Free( meshletRange );
+		vks.meshletVertAlloc.Free( vertRange );
+		meshletRange.count = 0;
+	}
+	if ( meshletRange.count == 0 ) {
+		vertRange.count = 0;
+		triRange.count = 0;
+		if ( !vks.meshletPoolFullWarned ) {
+			common->Warning( "Vulkan: GPU scene meshlet pool is full, raise r_vkSceneMeshletMB" );
+			vks.meshletPoolFullWarned = true;
+		}
+		return;
+	}
+
+	std::vector<vkGpuMeshlet_t> gpuMeshlets( count );
+	std::vector<uint32_t> packedTris( totalTris );
+	for ( size_t i = 0; i < count; i++ ) {
+		const meshopt_Meshlet &m = meshlets[i];
+		meshopt_optimizeMeshlet( &meshletVertices[m.vertex_offset], &meshletTriangles[m.triangle_offset], m.triangle_count, m.vertex_count );
+		// meshoptimizer's normal cone is for counter clockwise front faces; Doom 3 draws the clockwise side
+		// of front sided materials, so the cone is computed with the winding reversed
+		unsigned char reversed[VK_MESHLET_MAX_TRIS * 3];
+		for ( unsigned int t = 0; t < m.triangle_count; t++ ) {
+			const unsigned char *c = &meshletTriangles[m.triangle_offset + t * 3];
+			reversed[t * 3 + 0] = c[0];
+			reversed[t * 3 + 1] = c[2];
+			reversed[t * 3 + 2] = c[1];
+		}
+		meshopt_Bounds b = meshopt_computeMeshletBounds( &meshletVertices[m.vertex_offset], reversed,
+			m.triangle_count, positions, (size_t)tri->numVerts, sizeof( idDrawVert ) );
+		vkGpuMeshlet_t &g = gpuMeshlets[i];
+		g.vertexOffset = vertRange.first + m.vertex_offset;
+		g.triangleOffset = triRange.first + m.triangle_offset / 3;
+		g.vertexCount = m.vertex_count;
+		g.triangleCount = m.triangle_count;
+		for ( int k = 0; k < 3; k++ ) {
+			g.sphere[k] = b.center[k];
+			g.coneApex[k] = b.cone_apex[k];
+			g.coneAxisCutoff[k] = b.cone_axis[k];
+		}
+		g.sphere[3] = b.radius;
+		g.coneApex[3] = 0.0f;
+		g.coneAxisCutoff[3] = b.cone_cutoff;
+		for ( unsigned int t = 0; t < m.triangle_count; t++ ) {
+			const unsigned char *c = &meshletTriangles[m.triangle_offset + t * 3];
+			packedTris[m.triangle_offset / 3 + t] = (uint32_t)c[0] | ( (uint32_t)c[1] << 8 ) | ( (uint32_t)c[2] << 16 );
+		}
+	}
+
+	nvrhi::ICommandList *cmd = VK_FrameList();
+	cmd->writeBuffer( vks.meshlets, gpuMeshlets.data(), count * sizeof( vkGpuMeshlet_t ), (uint64_t)meshletRange.first * sizeof( vkGpuMeshlet_t ) );
+	cmd->writeBuffer( vks.meshletVertices, meshletVertices.data(), totalVerts * sizeof( uint32_t ), (uint64_t)vertRange.first * sizeof( uint32_t ) );
+	cmd->writeBuffer( vks.meshletTriangles, packedTris.data(), totalTris * sizeof( uint32_t ), (uint64_t)triRange.first * sizeof( uint32_t ) );
 }
 
 // copies a static block into the pools; -1 when they are full (the caller streams it instead)
@@ -402,6 +476,9 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 	cmd->writeBuffer( vks.staticVertices, verts, (size_t)tri->numVerts * sizeof( idDrawVert ), (uint64_t)vr.first * sizeof( idDrawVert ) );
 	cmd->writeBuffer( vks.staticIndexes, indexes, (size_t)tri->numIndexes * sizeof( uint32_t ), (uint64_t)ir.first * sizeof( uint32_t ) );
 
+	vkRange_t mr = { 0, 0 }, mvr = { 0, 0 }, mtr = { 0, 0 };
+	VK_BuildMeshlets( tri, verts, indexes, vr, mr, mvr, mtr );
+
 	int slot;
 	if ( vks.freeSlots.Num() ) {
 		slot = vks.freeSlots[vks.freeSlots.Num() - 1];
@@ -413,6 +490,9 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 	geo.inUse = true;
 	geo.vertexes = vr;
 	geo.indexes = ir;
+	geo.meshlets = mr;
+	geo.meshletVerts = mvr;
+	geo.meshletTris = mtr;
 	geo.indexSource = indexes;
 	geo.numIndexes = tri->numIndexes;
 	geo.bounds = tri->bounds;
@@ -459,6 +539,13 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			g.numVerts = geo.vertexes.count;
 			g.firstIndex = geo.indexes.first;
 			g.numIndexes = geo.indexes.count;
+			if ( geo.meshlets.count ) {
+				g.firstMeshlet = geo.meshlets.first;
+				g.numMeshlets = geo.meshlets.count;
+			} else {
+				g.flags |= VK_GEOMETRY_LINEAR;
+				g.numMeshlets = ( geo.indexes.count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+			}
 			VK_SetGeometryBounds( g, geo.bounds );
 			int index = (int)vks.geometries.size();
 			vks.geometries.push_back( g );
@@ -475,7 +562,8 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	g.numVerts = (uint32_t)tri->numVerts;
 	g.firstIndex = (uint32_t)vks.dynamicIndexes.size();
 	g.numIndexes = (uint32_t)tri->numIndexes;
-	g.flags = VK_GEOMETRY_DYNAMIC;
+	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( (uint32_t)tri->numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	VK_SetGeometryBounds( g, tri->bounds );
 	const idDrawVert *v = (const idDrawVert *)verts;
 	vks.dynamicVertices.insert( vks.dynamicVertices.end(), v, v + tri->numVerts );
@@ -506,19 +594,6 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 }
 
-// async compute: frustum culls the instances into the visible list
-static void VK_InstanceCullPass( nvrhi::ICommandList *cmd, void * ) {
-	cmd->clearBufferUInt( vks.visibleBuffer, 0 );
-	nvrhi::ComputeState state;
-	state.pipeline = vks.cullPipeline;
-	state.bindings = { vks.cullSet };
-	cmd->setComputeState( state );
-	cmd->setPushConstants( &vks.cullParms, sizeof( vks.cullParms ) );
-	cmd->dispatch( ( vks.cullParms.numInstances + 63 ) / 64 );
-	// the count, for statistics, read when this frame slot comes around again
-	cmd->copyBuffer( vks.readback[vkr.frameIndex], 0, vks.visibleBuffer, 0, 4 );
-}
-
 /*
 ================================================================================================
 
@@ -536,22 +611,71 @@ static void VK_ModelRows( const float m[16], float rows[12] ) {
 	}
 }
 
-// the visible count of the frame that last used this slot (finished, see VK_WaitForFrame)
-static void VK_ReadStats( void ) {
-	int slot = vkr.frameIndex;
-	if ( !vks.readbackPending[slot] ) {
+// the persistent id of a surface: entity, material and how many surfaces with that material the entity
+// had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
+static uint32_t VK_PersistentId( uint32_t entity, uint32_t material ) {
+	uint64_t base = ( (uint64_t)entity << 32 ) | ( (uint64_t)material << 8 );
+	int &occurrence = vks.occurrences[base];
+	uint64_t key = base | (uint64_t)( occurrence & 0xff );
+	occurrence++;
+	std::unordered_map<uint64_t, vkPersistentId_t>::iterator it = vks.persistentIds.find( key );
+	if ( it != vks.persistentIds.end() ) {
+		it->second.serial = vkr.frameSerial;
+		return it->second.id;
+	}
+	vkPersistentId_t pid;
+	if ( vks.freeIds.Num() ) {
+		pid.id = vks.freeIds[vks.freeIds.Num() - 1];
+		vks.freeIds.RemoveIndex( vks.freeIds.Num() - 1 );
+	} else {
+		pid.id = vks.nextId++;
+	}
+	pid.serial = vkr.frameSerial;
+	vks.persistentIds[key] = pid;
+	return pid.id;
+}
+
+// ids unused for a while are recycled; a recycled id starts with whatever visibility its last owner had,
+// which costs at most one phase of culling accuracy, never correctness
+static void VK_RecyclePersistentIds( void ) {
+	if ( ( vkr.frameSerial & 63 ) != 0 ) {
 		return;
 	}
-	vks.readbackPending[slot] = false;
-	const uint32_t *count = (const uint32_t *)vkr.device->mapBuffer( vks.readback[slot], nvrhi::CpuAccessMode::Read );
-	if ( count ) {
-		vks.stats.visibleInstances = (int)*count;
-		vkr.device->unmapBuffer( vks.readback[slot] );
+	for ( std::unordered_map<uint64_t, vkPersistentId_t>::iterator it = vks.persistentIds.begin(); it != vks.persistentIds.end(); ) {
+		if ( it->second.serial + 120 < vkr.frameSerial ) {
+			vks.freeIds.Append( it->second.id );
+			it = vks.persistentIds.erase( it );
+		} else {
+			++it;
+		}
 	}
 }
 
+// the alpha tested stage of a perforated surface: texture and reference for the visibility buffer
+static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
+	const idMaterial *material = surf->material;
+	const float *regs = surf->shaderRegisters;
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( !stage->hasAlphaTest || !regs || regs[ stage->conditionRegister ] <= 0 ) {
+			continue;
+		}
+		idImage *image = stage->texture.image;
+		if ( !image ) {
+			continue;
+		}
+		image->Bind();	// makes sure it is loaded (and in the bindless table)
+		vkTextureRef_t ref = VK_GetTexture( image->texnum );
+		inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+		inst.alphaRef = regs[ stage->alphaTestRegister ];
+		return;
+	}
+	// no usable stage: draw it like an opaque surface
+	inst.flags = ( inst.flags & ~VK_INSTANCE_PERFORATED ) | VK_INSTANCE_OPAQUE;
+}
+
 int VK_Scene_BuildView( const viewDef_t *view ) {
-	if ( !vks.initialized || !vks.cullPipeline || !view || view->numDrawSurfs <= 0 ) {
+	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
 		return -1;
 	}
 	// one GPU scene per frame: the primary view. Subviews (mirrors, cameras, GUI 3D views) get theirs
@@ -561,8 +685,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	vks.lastViewSerial = vkr.frameSerial;
 
-	VK_ReadStats();
 	VK_ReclaimSlots();
+	VK_RecyclePersistentIds();
+	vks.occurrences.clear();
 
 	vks.instances.clear();
 	vks.geometries.clear();
@@ -593,6 +718,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			case MC_PERFORATED:		inst.flags |= VK_INSTANCE_PERFORATED; break;
 			default:				inst.flags |= VK_INSTANCE_TRANSLUCENT; break;
 		}
+		if ( material->GetCullType() == CT_TWO_SIDED ) {
+			inst.flags |= VK_INSTANCE_TWO_SIDED;
+		} else if ( material->GetCullType() == CT_BACK_SIDED ) {
+			inst.flags |= VK_INSTANCE_BACK_SIDED;
+		}
+		if ( inst.flags & VK_INSTANCE_PERFORATED ) {
+			VK_SetAlphaInfo( surf, inst );
+		}
 		if ( space->weaponDepthHack ) {
 			inst.flags |= VK_INSTANCE_WEAPON;
 		}
@@ -613,6 +746,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				}
 			}
 		}
+		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
 		vks.instances.push_back( inst );
 	}
 
@@ -637,12 +771,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 
 	vks.stats.numInstances = (int)vks.instances.size();
+	vks.stats.numPersistentIds = (int)vks.nextId;
+	vks.stats.numMeshlets = (int)vks.meshletAlloc.Used();
 	vks.stats.numGeometries = (int)vks.geometries.size();
 	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * sizeof( idDrawVert ) + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
 	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * sizeof( idDrawVert ) + vks.dynamicIndexes.size() * sizeof( uint32_t );
 	if ( r_vkShowScene.GetBool() ) {
-		common->Printf( "GPU scene: %d instances, %d geometries, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
-			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.visibleInstances,
+		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
+			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.numMeshlets, vks.stats.visibleInstances,
 			vks.stats.staticPoolBytes / ( 1024.0f * 1024.0f ), vks.stats.dynamicPoolBytes / ( 1024.0f * 1024.0f ) );
 	}
 	if ( vks.instances.empty() ) {
@@ -655,30 +791,15 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, false );
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
-	VK_EnsureBuffer( vks.visibleBuffer, "scene visible instances", ( numInstances + 1 ) * sizeof( uint32_t ), sizeof( uint32_t ), false, false, true );
-	if ( !vks.cullSet ) {
-		nvrhi::BindingSetDesc set;
-		set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vks.instanceBuffer ) );
-		set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vks.geometryBuffer ) );
-		set.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vks.visibleBuffer ) );
-		set.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkCullParms_t ) ) );
-		vks.cullSet = vkr.device->createBindingSet( set, vks.cullLayout );
-	}
+	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
+}
 
-	memset( &vks.cullParms, 0, sizeof( vks.cullParms ) );
-	vks.cullParms.numInstances = (uint32_t)numInstances;
-	vks.cullParms.numPlanes = 5;
-	for ( int i = 0; i < 5; i++ ) {
-		for ( int j = 0; j < 4; j++ ) {
-			vks.cullParms.planes[i][j] = view->frustum[i][j];
-		}
-	}
+int VK_Scene_NumInstances( void ) {
+	return (int)vks.instances.size();
+}
 
-	int upload = VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
-	int cull = VK_Graph_AddPass( "instance culling", VKQ_ASYNC, VK_InstanceCullPass, NULL );
-	VK_Graph_DependsOn( cull, upload );
-	vks.readbackPending[vkr.frameIndex] = cull >= 0;
-	return cull;
+int VK_Scene_PersistentIdCapacity( void ) {
+	return (int)vks.nextId;
 }
 
 nvrhi::IBuffer *VK_Scene_Instances( void ) {
@@ -689,8 +810,20 @@ nvrhi::IBuffer *VK_Scene_Geometries( void ) {
 	return vks.geometryBuffer;
 }
 
-nvrhi::IBuffer *VK_Scene_VisibleInstances( void ) {
-	return vks.visibleBuffer;
+nvrhi::IBuffer *VK_Scene_Meshlets( void ) {
+	return vks.meshlets;
+}
+
+nvrhi::IBuffer *VK_Scene_MeshletVertices( void ) {
+	return vks.meshletVertices;
+}
+
+nvrhi::IBuffer *VK_Scene_MeshletTriangles( void ) {
+	return vks.meshletTriangles;
+}
+
+vkSceneStats_t &VK_Scene_MutableStats( void ) {
+	return vks.stats;
 }
 
 nvrhi::IBuffer *VK_Scene_StaticVertices( void ) {

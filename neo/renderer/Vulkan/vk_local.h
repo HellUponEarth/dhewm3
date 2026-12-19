@@ -311,10 +311,43 @@ typedef struct {
 	float		boundsMin[3];
 	uint32_t	flags;			// VK_GEOMETRY_*
 	float		boundsMax[3];
-	uint32_t	pad;
+	uint32_t	firstMeshlet;	// in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
+	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
+	uint32_t	pad[3];
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
+const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
+
+const int VK_MESHLET_MAX_VERTS			= 64;
+const int VK_MESHLET_MAX_TRIS			= 124;
+const int VK_LINEAR_TRIS				= 64;
+
+typedef struct {
+	uint32_t	vertexOffset;	// into the meshlet vertex pool
+	uint32_t	triangleOffset;	// into the meshlet triangle pool (one uint per triangle)
+	uint32_t	vertexCount;
+	uint32_t	triangleCount;
+	float		sphere[4];		// object space center, radius
+	float		coneApex[4];
+	float		coneAxisCutoff[4];
+} vkGpuMeshlet_t;
+
+typedef struct {
+	uint32_t	instance;
+	uint32_t	meshlet;		// cluster index within the instance's geometry
+} vkGpuCluster_t;
+
+// per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
+typedef struct {
+	float		viewProj[16];		// column major, world to Vulkan clip space
+	float		prevViewProj[16];
+	float		viewOrigin[4];
+	float		frustum[5][4];
+	float		renderSize[4];		// width, height, 1 / width, 1 / height
+	float		hzbSize[4];			// mip 0 width, height, mips, unused
+	uint32_t	counts[4];			// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+} vkViewConstants_t;
 
 typedef struct {
 	float		model[12];		// rows 0..2 of the object to world matrix
@@ -323,6 +356,10 @@ typedef struct {
 	uint32_t	material;		// material decl index
 	uint32_t	flags;			// VK_INSTANCE_*
 	uint32_t	entity;			// render entity index + 1, 0 = world / none
+	uint32_t	persistentId;	// stable across frames, indexes the last frame visibility bits
+	uint32_t	alphaTexture;	// perforated: bindless slot | sampler << 24
+	float		alphaRef;		// perforated: alpha test reference
+	uint32_t	pad;
 } vkGpuInstance_t;
 
 const uint32_t VK_INSTANCE_OPAQUE		= 1;
@@ -331,10 +368,15 @@ const uint32_t VK_INSTANCE_TRANSLUCENT	= 4;
 const uint32_t VK_INSTANCE_WEAPON		= 8;	// weapon depth hack (own field of view / depth range)
 const uint32_t VK_INSTANCE_MODEL_HACK	= 16;	// model depth hack
 const uint32_t VK_INSTANCE_NO_SHADOWS	= 32;
+const uint32_t VK_INSTANCE_TWO_SIDED	= 64;
+const uint32_t VK_INSTANCE_BACK_SIDED	= 128;
+const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 
 typedef struct {
 	int			numInstances;
 	int			numGeometries;
+	int			numPersistentIds;
+	int			numMeshlets;		// in the static pool
 	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
 	uint64_t	staticPoolBytes;
 	uint64_t	dynamicPoolBytes;
@@ -342,18 +384,51 @@ typedef struct {
 
 void					VK_Scene_Init( void );
 void					VK_Scene_Shutdown( void );
-// builds the instances of a view and adds the scene upload and instance culling passes to the graph;
-// returns the culling pass (later passes depend on it), -1 when the view has nothing to draw
+// builds the instances of a view and adds the scene upload pass to the graph; returns that pass, -1 when
+// the view has nothing to draw
 int						VK_Scene_BuildView( const viewDef_t *view );
+int						VK_Scene_NumInstances( void );
+int						VK_Scene_PersistentIdCapacity( void );
 // buffers of the current view, for the passes that follow the culling pass
 nvrhi::IBuffer *		VK_Scene_Instances( void );
 nvrhi::IBuffer *		VK_Scene_Geometries( void );
-nvrhi::IBuffer *		VK_Scene_VisibleInstances( void );	// uint count, then instance indexes
+nvrhi::IBuffer *		VK_Scene_Meshlets( void );
+nvrhi::IBuffer *		VK_Scene_MeshletVertices( void );
+nvrhi::IBuffer *		VK_Scene_MeshletTriangles( void );
 nvrhi::IBuffer *		VK_Scene_StaticVertices( void );
 nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
 nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
 nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
 const vkSceneStats_t &	VK_Scene_Stats( void );
+vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
+
+/*
+================================================================================================
+
+	Visibility buffer (vk_visbuffer.cpp)
+
+	Two phase GPU-driven occlusion culling and the visibility buffer raster:
+	  1. cull: instances visible last frame -> frustum / cone culled clusters
+	  2. raster those clusters (mesh shaders): depth + 32 bit ID per pixel
+	  3. HZB from that depth
+	  4. cull: every instance against the HZB (its visibility for the next frame); the ones not drawn in 1
+	     -> clusters, each tested against the HZB too
+	  5. raster those
+	The ID is cluster entry << 7 | triangle; the material pass reconstructs everything from it.
+
+================================================================================================
+*/
+
+void					VK_VisBuffer_Init( void );
+void					VK_VisBuffer_Shutdown( void );
+// adds the culling, raster and HZB passes of a view to the graph (after VK_Scene_BuildView)
+void					VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass );
+// r_vkShowVisBuffer: draws the IDs as colors into the window framebuffer
+void					VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd );
+nvrhi::ITexture *		VK_VisBuffer_IDs( void );
+nvrhi::ITexture *		VK_VisBuffer_Depth( void );
+nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
+nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 
 /*
 ================================================================================================

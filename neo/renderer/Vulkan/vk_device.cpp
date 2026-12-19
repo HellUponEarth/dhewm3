@@ -1121,6 +1121,9 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	// Code Modification - Vulkan Renderer Stage 3: the visibility buffer uses the scene's buffers.
+	VK_VisBuffer_Shutdown();
+	// End of Code Modification - Vulkan Renderer Stage 3
 	VK_Scene_Shutdown();
 	VK_Backend_Shutdown();
 	VK_Graph_Shutdown();
@@ -1231,6 +1234,9 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Graph_Init();
 	VK_Backend_Init();
 	VK_Scene_Init();
+	// Code Modification - Vulkan Renderer Stage 3: culling, mesh shader raster and HZB pipelines.
+	VK_VisBuffer_Init();
+	// End of Code Modification - Vulkan Renderer Stage 3
 
 	vkr.active = true;
 	return true;

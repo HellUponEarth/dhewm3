@@ -724,6 +724,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_backend.cpp
 	renderer/Vulkan/vk_graph.cpp
 	renderer/Vulkan/vk_scene.cpp
+	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp
 	renderer/Vulkan/vk_imgui.cpp
@@ -1454,6 +1455,13 @@ if(CORE)
 			target_compile_options(${DHEWM3BINARY} PRIVATE /bigobj)
 		endif()
 		target_link_libraries(${DHEWM3BINARY} nvrhi)
+
+		# meshoptimizer (MIT): meshlets and LODs of the GPU scene
+		file(GLOB src_meshoptimizer "libs/meshoptimizer/src/*.cpp")
+		add_library(meshoptimizer STATIC ${src_meshoptimizer})
+		set_target_properties(meshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src")
+		target_link_libraries(${DHEWM3BINARY} meshoptimizer)
 	endif()
 	# End of Code Modification - Vulkan Renderer
 

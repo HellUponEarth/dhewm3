@@ -1,0 +1,34 @@
+#version 460
+// Code Modification - Vulkan Renderer: turns the cluster counters into the mesh shader dispatches of one
+// phase. The workgroup count is split over x and y because x is only guaranteed up to 65535.
+// args: [phase * 2 + list] = ( x, y, 1 ); after phase 0 the totals are kept as the phase 0 counts.
+#extension GL_GOOGLE_include_directive : require
+
+#include "visbuffer_common.glsl"
+
+layout( local_size_x = 1 ) in;
+
+layout( std430, set = 0, binding = 384 ) buffer Counters { uint counters[]; };
+layout( std430, set = 0, binding = 385 ) buffer Args { uint args[]; };
+
+layout( push_constant ) uniform ArgsParms {
+	uint	phase;
+} parms;
+
+void main() {
+	for ( uint list = 0u; list < 2u; list++ ) {
+		uint total = min( counters[COUNTER_TOTAL + list], view.counts.y );
+		uint first = 0u;
+		if ( parms.phase == 0u ) {
+			counters[COUNTER_PHASE1 + list] = total;
+		} else {
+			first = counters[COUNTER_PHASE1 + list];
+		}
+		uint count = total - first;
+		uint slot = ( parms.phase * 2u + list ) * 3u;
+		args[slot + 0u] = min( count, 65535u );
+		args[slot + 1u] = ( count + 65534u ) / 65535u;
+		args[slot + 2u] = 1u;
+	}
+}
+// End of Code Modification - Vulkan Renderer
