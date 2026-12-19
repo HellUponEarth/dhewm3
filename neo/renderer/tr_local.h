@@ -1469,7 +1469,26 @@ void	R_DrawMerge_InitGL( void );
 void	R_DrawMerge_ShutdownGL( void );
 void	RB_DrawMerge_ReleaseCacheBlock( struct vertCache_s *block );
 bool	RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***remainingSurfs, int *numRemainingSurfs );
+// Code Modification - GPU Culling: phase 2 of the culled merged prepass, called by tr_gpucull.cpp.
+void	RB_DrawMerge_DrawCulledPhase2( void );
+// End of Code Modification - GPU Culling
 // End of Code Modification - Draw Call Merging
+
+// Code Modification - GPU Culling: compute frustum + Hi-Z occlusion culling with indirect draws (tr_gpucull.cpp).
+extern idCVar r_gpuCulling;
+void	R_GpuCull_InitGL( void );
+void	R_GpuCull_ShutdownGL( void );
+// merged depth prepass (tr_drawmerge.cpp): register the merged draws, cull phase 1, draw by command range
+bool	RB_GpuCull_BeginPrepass( void );
+int		RB_GpuCull_AddPrepassObject( const drawSurf_t *surf, int firstIndex, int numIndexes );
+void	RB_GpuCull_CullPrepassPhase1( void );
+void	RB_GpuCull_MultiDrawPrepass( int phase, int firstCommand, int numCommands );
+// end of RB_STD_FillDepthBuffer(): Hi-Z, prepass phase 2, culling of the light / shader passes
+void	RB_GpuCull_EndDepthPrepass( drawSurf_t **drawSurfs, int numDrawSurfs );
+// draws the surface with its culled indirect command, false = no command, use the original draw
+bool	RB_GpuCull_DrawElements( const drawSurf_t *surf );
+void	RB_GpuCull_EndView( void );
+// End of Code Modification - GPU Culling
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

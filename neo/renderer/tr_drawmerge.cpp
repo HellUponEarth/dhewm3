@@ -175,6 +175,9 @@ typedef struct {
 	bool				polygonOffsetOn;
 	float				polygonOffset;	// units multiplier, like idMaterial::GetPolygonOffset()
 	int					drawIndex;		// alpha tested stage: index in dmDraws, -1 = solid
+	// Code Modification - GPU Culling: where the rebased indexes of this draw are, for its indirect command.
+	int					firstIndex;		// in the per view index buffer
+	// End of Code Modification - GPU Culling
 } dmRecord_t;
 
 typedef struct {
@@ -183,6 +186,9 @@ typedef struct {
 	int					firstIndex;		// in the per view index buffer
 	int					numIndexes;
 	int					firstSubDraw;	// alpha tested groups: in dmSubCounts / dmSubOffsets
+	// Code Modification - GPU Culling: first indirect command of the group (one per record, record order).
+	int					firstCommand;
+	// End of Code Modification - GPU Culling
 } dmGroup_t;
 
 static struct {
@@ -222,6 +228,10 @@ static idList<dmDraw_t>				dmPackedDraws;
 static idHashIndex					dmStreamHash;
 static idList<const srfTriangles_t *> dmStreamTris;
 static idList<int>					dmStreamFirst;
+// Code Modification - GPU Culling: the groups of the current view are drawn with culled indirect commands
+// (r_gpuCulling 1), phase 2 still has to be drawn by RB_DrawMerge_DrawCulledPhase2().
+static bool							dmCulled;
+// End of Code Modification - GPU Culling
 
 /*
 =================================================================================
@@ -599,6 +609,9 @@ static void DM_AddRecord( const drawSurf_t *surf, int source, int firstVertex, b
 	r.polygonOffsetOn = polygonOffsetOn;
 	r.polygonOffset = polygonOffsetOn ? polygonOffset : 0.0f;
 	r.drawIndex = drawIndex;
+	// Code Modification - GPU Culling: set when the record is grouped.
+	r.firstIndex = 0;
+	// End of Code Modification - GPU Culling
 }
 
 // mirrors the decisions of RB_T_FillDepthBuffer()
@@ -809,7 +822,10 @@ Drawing
 =================================================================================
 */
 
-static void DM_DrawGroup( const dmGroup_t &group ) {
+// Code Modification - GPU Culling: cullPhase 0 = original merged draw, 1 / 2 = the indirect commands of
+// that culling phase (one per record, so a culled surface becomes a command with zero instances).
+static void DM_DrawGroup( const dmGroup_t &group, int cullPhase ) {
+// End of Code Modification - GPU Culling
 	const dmRecord_t &first = dmRecords[group.firstRecord];
 	const drawSurf_t *surf = first.surf;
 	const viewEntity_t *space = surf->space;
@@ -844,8 +860,14 @@ static void DM_DrawGroup( const dmGroup_t &group ) {
 	if ( !perforated ) {
 		qglColor4f( 0, 0, 0, 1 );
 		globalImages->whiteImage->Bind();
-		qglDrawElements( GL_TRIANGLES, group.numIndexes, GL_UNSIGNED_INT,
-			(void *)( (intptr_t)group.firstIndex * sizeof( int ) ) );
+		// Code Modification - GPU Culling: one command per surface instead of the whole group range.
+		if ( cullPhase ) {
+			RB_GpuCull_MultiDrawPrepass( cullPhase, group.firstCommand, group.numRecords );
+		} else {
+			qglDrawElements( GL_TRIANGLES, group.numIndexes, GL_UNSIGNED_INT,
+				(void *)( (intptr_t)group.firstIndex * sizeof( int ) ) );
+		}
+		// End of Code Modification - GPU Culling
 	} else {
 		const bool alphaToCoverage = r_alphaToCoverage.GetBool() && RB_PostProcess_CurrentTargetIsMultisampled();
 		if ( alphaToCoverage ) {
@@ -853,8 +875,15 @@ static void DM_DrawGroup( const dmGroup_t &group ) {
 		}
 		dmgl.UseProgram( dm.program );
 		dmgl.Uniform1i( dm.uDrawBase, dmRecords[group.firstRecord].drawIndex );
-		dmgl.MultiDrawElements( GL_TRIANGLES, dmSubCounts.Ptr() + group.firstSubDraw, GL_UNSIGNED_INT,
-			dmSubOffsets.Ptr() + group.firstSubDraw, group.numRecords );
+		// Code Modification - GPU Culling: gl_DrawIDARB counts commands with zero instances too, so the
+		// per draw data still matches the record order.
+		if ( cullPhase ) {
+			RB_GpuCull_MultiDrawPrepass( cullPhase, group.firstCommand, group.numRecords );
+		} else {
+			dmgl.MultiDrawElements( GL_TRIANGLES, dmSubCounts.Ptr() + group.firstSubDraw, GL_UNSIGNED_INT,
+				dmSubOffsets.Ptr() + group.firstSubDraw, group.numRecords );
+		}
+		// End of Code Modification - GPU Culling
 		dmgl.UseProgram( 0 );
 		if ( alphaToCoverage ) {
 			qglDisable( DM_GL_SAMPLE_ALPHA_TO_COVERAGE );
@@ -1023,12 +1052,18 @@ bool RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, dra
 		group.numRecords = count;
 		group.firstIndex = dmIndexes.Num();
 		group.firstSubDraw = dmSubCounts.Num();
+		// Code Modification - GPU Culling: assigned below when the view is culled.
+		group.firstCommand = 0;
+		// End of Code Modification - GPU Culling
 
 		const bool perforated = ( dmRecords[start].drawIndex >= 0 );
 		for ( int j = start; j < end; j++ ) {
-			const dmRecord_t &r = dmRecords[j];
+			// Code Modification - GPU Culling: the record remembers its index range (was const).
+			dmRecord_t &r = dmRecords[j];
 			const srfTriangles_t *tri = r.surf->geo;
 			const int base = dmIndexes.Num();
+			r.firstIndex = base;
+			// End of Code Modification - GPU Culling
 			if ( perforated ) {
 				// the draw id of glMultiDrawElements must match the order of the draw data,
 				// which is the record order because the program adds it to the first record's index
@@ -1070,6 +1105,25 @@ bool RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, dra
 		dmDraws.Swap( packed );
 	}
 
+	// Code Modification - GPU Culling: register every merged surface draw (group and record order, so the
+	// commands of a group are contiguous) and cull them against the frustum and last frame's Hi-Z.
+	dmCulled = false;
+	if ( dmGroups.Num() && RB_GpuCull_BeginPrepass() ) {
+		dmCulled = true;
+		for ( int g = 0; g < dmGroups.Num(); g++ ) {
+			dmGroup_t &group = dmGroups[g];
+			for ( int j = 0; j < group.numRecords; j++ ) {
+				const dmRecord_t &r = dmRecords[group.firstRecord + j];
+				const int command = RB_GpuCull_AddPrepassObject( r.surf, r.firstIndex, r.surf->geo->numIndexes );
+				if ( j == 0 ) {
+					group.firstCommand = command;
+				}
+			}
+		}
+		RB_GpuCull_CullPrepassPhase1();
+	}
+	// End of Code Modification - GPU Culling
+
 	if ( dmGroups.Num() ) {
 		// upload the per view data, orphaning the old storage
 		qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, dm.indexBuffer );
@@ -1087,7 +1141,9 @@ bool RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, dra
 		}
 
 		for ( int g = 0; g < dmGroups.Num(); g++ ) {
-			DM_DrawGroup( dmGroups[g] );
+			// Code Modification - GPU Culling: phase 1 commands when culled.
+			DM_DrawGroup( dmGroups[g], dmCulled ? 1 : 0 );
+			// End of Code Modification - GPU Culling
 		}
 
 		// back to the state the original pass expects: no merge buffers bound, so vertex cache
@@ -1113,5 +1169,42 @@ bool RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, dra
 	*numRemainingSurfs = dmRemaining.Num();
 	return true;
 }
+
+// Code Modification - GPU Culling: second culling phase of the merged prepass.
+/*
+==================
+RB_DrawMerge_DrawCulledPhase2
+
+Called by RB_GpuCull_EndDepthPrepass() once the Hi-Z of this view is built and phase 2 is culled:
+draws the merged surfaces that phase 1 hid by last frame's depth but that are visible in this
+frame's. The per view buffers of RB_DrawMerge_FillDepthBuffer() are still valid.
+==================
+*/
+void RB_DrawMerge_DrawCulledPhase2( void ) {
+	if ( !dmCulled || !dmGroups.Num() ) {
+		dmCulled = false;
+		return;
+	}
+	dmCulled = false;
+
+	// the state of the depth prepass, RB_T_FillDepthBuffer() may have changed it per surface
+	GL_SelectTexture( 0 );
+	GL_State( GLS_DEPTHFUNC_LESS );
+
+	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, dm.indexBuffer );
+	if ( dmDraws.Num() ) {
+		dmgl.BindBufferBase( DM_GL_SHADER_STORAGE_BUFFER, DM_BINDING_DRAWS, dm.drawBuffer );
+		RB_Bindless_BindTable( DM_BINDING_TEXTURES );
+	}
+	for ( int g = 0; g < dmGroups.Num(); g++ ) {
+		DM_DrawGroup( dmGroups[g], 2 );
+	}
+
+	qglBindBufferARB( GL_ARRAY_BUFFER_ARB, 0 );
+	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, 0 );
+	qglPolygonOffset( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() );
+	backEnd.currentSpace = NULL;
+}
+// End of Code Modification - GPU Culling
 
 // End of Code Modification - Draw Call Merging
