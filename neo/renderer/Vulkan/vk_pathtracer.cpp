@@ -360,6 +360,11 @@ void VK_PT_Init( void ) {
 
 void VK_PT_Shutdown( void ) {
 	vkpt.initialized = false;
+	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
+	// asks the buffer for its description), so a stale pointer crashed the second Init().
+	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
+	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	VK_PT_ForgetSets();
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		vkpt.passes[p].pipeline = nullptr;
