@@ -3312,6 +3312,7 @@ void idAnimator::FreeData( void ) {
 	}
 
 	jointMods.DeleteContents( true );
+	collapsedJoints.Clear();	// Code Modification - Dismemberment: joint handles belong to the old model
 
 	Mem_Free16( joints );
 	joints = NULL;
@@ -4382,7 +4383,9 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 		hasAnim = true;
 	}
 
-	if ( !hasAnim && !jointMods.Num() ) {
+	// Code Modification - Dismemberment: collapsed joints must be re-applied to every new frame
+	if ( !hasAnim && !jointMods.Num() && !collapsedJoints.Num() ) {
+	// End of Code Modification - Dismemberment
 		// no animations were updated
 		return false;
 	}
@@ -4497,8 +4500,75 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	// transform the rest of the hierarchy
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 
+	// Code Modification - Dismemberment: shrink severed limbs into the joint they were cut at.
+	// Parents always come before their children, so one forward pass finds every joint below a
+	// collapsed joint. A tiny scale instead of zero keeps the skinned triangles valid.
+	if ( collapsedJoints.Num() ) {
+		const float shrink = 0.01f;
+		int *anchor = ( int * )_alloca( numJoints * sizeof( anchor[0] ) );
+		for ( j = 0; j < numJoints; j++ ) {
+			anchor[j] = -1;
+		}
+		for ( j = 0; j < collapsedJoints.Num(); j++ ) {
+			if ( collapsedJoints[j] > 0 && collapsedJoints[j] < numJoints ) {
+				anchor[ collapsedJoints[j] ] = collapsedJoints[j];
+			}
+		}
+		for ( j = 1; j < numJoints; j++ ) {
+			if ( anchor[j] < 0 && jointParent[j] >= 0 && anchor[ jointParent[j] ] >= 0 ) {
+				anchor[j] = anchor[ jointParent[j] ];
+			}
+		}
+		for ( j = 1; j < numJoints; j++ ) {
+			if ( anchor[j] < 0 ) {
+				continue;
+			}
+			// the anchor itself keeps its position, so reading it for its children stays valid
+			const idVec3 anchorPos = joints[ anchor[j] ].ToVec3();
+			joints[j].SetRotation( joints[j].ToMat3() * shrink );
+			joints[j].SetTranslation( anchorPos + ( joints[j].ToVec3() - anchorPos ) * shrink );
+		}
+	}
+	// End of Code Modification - Dismemberment
+
 	return true;
 }
+
+// Code Modification - Dismemberment
+/*
+=====================
+idAnimator::CollapseJoint
+=====================
+*/
+void idAnimator::CollapseJoint( jointHandle_t jointnum ) {
+	if ( jointnum <= 0 || jointnum >= numJoints || IsJointCollapsed( jointnum ) ) {
+		return;
+	}
+	collapsedJoints.Append( jointnum );
+	ForceUpdate();
+}
+
+/*
+=====================
+idAnimator::ClearCollapsedJoints
+=====================
+*/
+void idAnimator::ClearCollapsedJoints( void ) {
+	if ( collapsedJoints.Num() ) {
+		collapsedJoints.Clear();
+		ForceUpdate();
+	}
+}
+
+/*
+=====================
+idAnimator::IsJointCollapsed
+=====================
+*/
+bool idAnimator::IsJointCollapsed( jointHandle_t jointnum ) const {
+	return collapsedJoints.FindIndex( jointnum ) >= 0;
+}
+// End of Code Modification - Dismemberment
 
 /*
 =====================

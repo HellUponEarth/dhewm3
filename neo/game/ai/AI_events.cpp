@@ -32,6 +32,17 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"
+#include "Player.h"	// Code Modification - Burn Away
+
+// Code Modification - Burn Away: the demons burn away after death (def key "burnaway", run by
+// their script); zombies and soldiers just lie there. With g_burnAllEnemies the engine burns away
+// every dead enemy whose def does not already do it. Human materials need the burn stages the
+// d3remaster tool adds (shader parm 7), otherwise they only fade out with the burn particles.
+static idCVar g_burnAllEnemies( "g_burnAllEnemies", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"every dead enemy burns away like the demons do (0 = original)" );
+static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"seconds a dead enemy lies before it burns away with g_burnAllEnemies", 0.0f, 60.0f );
+// End of Code Modification - Burn Away
 
 /***********************************************************************
 
@@ -1837,6 +1848,12 @@ idAI::Event_PreBurn
 void idAI::Event_PreBurn( void ) {
 	// for now this just turns shadows off
 	renderEntity.noShadow = true;
+	// Code Modification - Burn Away: zombies and soldiers have a separate head entity
+	if ( g_burnAllEnemies.GetBool() && head.GetEntity() ) {
+		head.GetEntity()->GetRenderEntity()->noShadow = true;
+		head.GetEntity()->UpdateVisuals();
+	}
+	// End of Code Modification - Burn Away
 }
 
 /*
@@ -1845,10 +1862,56 @@ idAI::Event_Burn
 =====================
 */
 void idAI::Event_Burn( void ) {
+	// Code Modification - Burn Away: hook for the renderer. A render entity whose shader parm 7
+	// (SHADERPARM_TIME_OF_DEATH) is not 0 is burning away since that time in seconds; its
+	// materials dissolve over about 3 seconds and it is removed after that. Renderer effects
+	// such as rising embers can key off this without any game code.
 	renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
 	SpawnParticles( "smoke_burnParticleSystem" );
 	UpdateVisuals();
+	if ( g_burnAllEnemies.GetBool() && head.GetEntity() ) {
+		head.GetEntity()->SetShaderParm( SHADERPARM_TIME_OF_DEATH, renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] );
+	}
+	// End of Code Modification - Burn Away
 }
+
+// Code Modification - Burn Away
+/*
+=====================
+idAI::StartBurnAway
+
+Called when the enemy dies. Runs the same preBurn / burn / remove sequence the monster script
+runs for "burnaway" defs, as events, so it works whatever the character's script does.
+=====================
+*/
+void idAI::StartBurnAway( void ) {
+	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer ) {
+		return;
+	}
+	// the def burns already (its script does it), or the body is needed afterwards
+	if ( spawnArgs.GetFloat( "burnaway" ) != 0.0f || spawnArgs.GetBool( "harvest_on_death" ) || spawnArgs.GetBool( "noBurnAway" ) ) {
+		return;
+	}
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || team == player->team ) {
+		return;
+	}
+	// the imp's burn particles, on the first torso joint the skeleton has
+	if ( spawnArgs.GetString( "smoke_burnParticleSystem" )[0] == '\0' ) {
+		static const char *torsoJoints[] = { "chest", "Chest", "spine_2", "spine_1", "waist", "Waist", "hips", "Hips", "Body" };
+		for ( int i = 0; i < sizeof( torsoJoints ) / sizeof( torsoJoints[0] ); i++ ) {
+			if ( animator.GetJointHandle( torsoJoints[i] ) != INVALID_JOINT ) {
+				spawnArgs.Set( "smoke_burnParticleSystem", va( "burn_imp.prt-%s", torsoJoints[i] ) );
+				break;
+			}
+		}
+	}
+	const float delay = g_burnAwayDelay.GetFloat();
+	PostEventSec( &AI_PreBurn, 0.0f );
+	PostEventSec( &AI_Burn, delay );
+	PostEventSec( &EV_Remove, delay + 3.0f );
+}
+// End of Code Modification - Burn Away
 
 /*
 =====================

@@ -62,6 +62,10 @@ public:
 	// an entity was gibbed ( idAFEntity_Gibbable::Gib )
 	void				GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef );
 
+	// Code Modification - Dismemberment: a limb came off at joint ( idDismember::Sever )
+	void				LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	// End of Code Modification - Dismemberment
+
 	static bool			Enabled( void );
 
 private:

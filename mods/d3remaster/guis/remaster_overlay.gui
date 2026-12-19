@@ -1,0 +1,64 @@
+// d3remaster overlay: subtitles for PDA audio logs and videos, and the labels of the map screen.
+// Drawn by the game code (idRemasterHud) over the HUD and the PDA. Our own file, no id content.
+// With hud_anchor 1 the subtitle box keeps its shape and sits at the bottom center of any screen;
+// the map window covers the screen, so it is never anchored and its labels line up with the map.
+
+windowDef Desktop
+{
+	rect	0, 0, 640, 480
+	backcolor	0, 0, 0, 0
+	nocursor	1
+	noevents	1
+
+	windowDef mapWindow
+	{
+		rect	0, 0, 640, 480
+		visible	"gui::mapOn"
+		noevents	1
+
+		windowDef mapTitle
+		{
+			rect	0, 18, 640, 24
+			text	"gui::mapTitle"
+			textscale	0.3
+			textalign	1
+			forecolor	0.85, 0.95, 1, 1
+			font	"fonts/an"
+		}
+		windowDef mapHelp
+		{
+			rect	0, 446, 640, 16
+			text	"toggleMap closes the map  -  mapZoom in / out"
+			textscale	0.2
+			textalign	1
+			forecolor	0.6, 0.7, 0.75, 0.8
+			font	"fonts/an"
+		}
+		windowDef mapLabel0 { rect "gui::mapLabel0X", "gui::mapLabel0Y", 200, 16  text "gui::mapLabel0"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel1 { rect "gui::mapLabel1X", "gui::mapLabel1Y", 200, 16  text "gui::mapLabel1"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel2 { rect "gui::mapLabel2X", "gui::mapLabel2Y", 200, 16  text "gui::mapLabel2"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel3 { rect "gui::mapLabel3X", "gui::mapLabel3Y", 200, 16  text "gui::mapLabel3"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel4 { rect "gui::mapLabel4X", "gui::mapLabel4Y", 200, 16  text "gui::mapLabel4"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel5 { rect "gui::mapLabel5X", "gui::mapLabel5Y", 200, 16  text "gui::mapLabel5"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel6 { rect "gui::mapLabel6X", "gui::mapLabel6Y", 200, 16  text "gui::mapLabel6"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+		windowDef mapLabel7 { rect "gui::mapLabel7X", "gui::mapLabel7Y", 200, 16  text "gui::mapLabel7"  textscale 0.2  forecolor 1, 1, 1, 1  font "fonts/an" }
+	}
+
+	windowDef subtitleBox
+	{
+		rect	100, 380, 440, 64
+		visible	"gui::subtitleOn"
+		backcolor	0, 0, 0, 0.55
+		noevents	1
+
+		windowDef subtitleText
+		{
+			rect	8, 4, 424, 56
+			text	"gui::subtitle"
+			textscale	"gui::subtitleScale"
+			textalign	1
+			forecolor	1, 1, 1, 1
+			font	"fonts/an"
+		}
+	}
+}

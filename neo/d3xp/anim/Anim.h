@@ -549,6 +549,14 @@ public:
 	void						ClearJoint( jointHandle_t jointnum );
 	void						ClearAllJoints( void );
 
+	// Code Modification - Dismemberment: a collapsed joint and all joints below it are shrunk
+	// into the collapsed joint, so the limb they skin disappears and leaves a stump. Applied after
+	// animation, AF pose and joint mods, so it also holds on ragdolls.
+	void						CollapseJoint( jointHandle_t jointnum );
+	void						ClearCollapsedJoints( void );
+	bool						IsJointCollapsed( jointHandle_t jointnum ) const;
+	// End of Code Modification - Dismemberment
+
 	void						InitAFPose( void );
 	void						SetAFPoseJointMod( const jointHandle_t jointNum, const AFJointModType_t mod, const idMat3 &axis, const idVec3 &origin );
 	void						FinishAFPose( int animnum, const idBounds &bounds, const int time );
@@ -582,6 +590,7 @@ private:
 
 	idAnimBlend					channels[ ANIM_NumAnimChannels ][ ANIM_MaxAnimsPerChannel ];
 	idList<jointMod_t *>		jointMods;
+	idList<jointHandle_t>		collapsedJoints;	// Code Modification - Dismemberment
 	int							numJoints;
 	idJointMat *				joints;
 

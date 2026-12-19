@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "anim/Anim_Testmodel.h"
 #include "Entity.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "Moveable.h"
 #include "WorldSpawn.h"
 #include "Fx.h"
@@ -2295,6 +2296,20 @@ void Cmd_TestId_f( const idCmdArgs &args ) {
 	gameLocal.mpGame.AddChatLine( common->GetLanguageDict()->GetString( id ), "<nothing>", "<nothing>", "<nothing>" );
 }
 
+// Code Modification - Remaster HUD: the level map (bind a key to toggleMap)
+static void ToggleMap_f( const idCmdArgs &args ) {
+	if ( gameLocal.GetLocalPlayer() == NULL || gameLocal.isMultiplayer ) {
+		return;
+	}
+	idRemasterHud::ToggleMap();
+}
+
+static void MapZoom_f( const idCmdArgs &args ) {
+	const float f = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 0.0f;
+	idRemasterHud::ZoomMap( f > 0.0f ? f : 1.0f );
+}
+// End of Code Modification - Remaster HUD
+
 /*
 =================
 idGameLocal::InitConsoleCommands
@@ -2306,6 +2321,8 @@ so it can perform tab completion
 void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "listTypeInfo",			ListTypeInfo_f,				CMD_FL_GAME,				"list type info" );
 	cmdSystem->AddCommand( "writeGameState",		WriteGameState_f,			CMD_FL_GAME,				"write game state" );
+	cmdSystem->AddCommand( "toggleMap",				ToggleMap_f,				CMD_FL_GAME,				"opens or closes the level map" );	// Code Modification - Remaster HUD
+	cmdSystem->AddCommand( "mapZoom",				MapZoom_f,					CMD_FL_GAME,				"zooms the level map: mapZoom 2 = in, 0.5 = out" );	// Code Modification - Remaster HUD
 	cmdSystem->AddCommand( "testSaveGame",			TestSaveGame_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"test a save game for a level" );
 	cmdSystem->AddCommand( "game_memory",			idClass::DisplayInfo_f,		CMD_FL_GAME,				"displays game class info" );
 	cmdSystem->AddCommand( "listClasses",			idClass::ListClasses_f,		CMD_FL_GAME,				"lists game classes" );

@@ -610,6 +610,14 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			// need to do this here to make sure com_frameTime is correct or the gui activates with a time that
 			// is "however long map load took" time in the past
 			common->GUIFrame( false, false );
+			// Code Modification - Skip Intro Videos: straight into the game without the intro movie
+			extern idCVar com_skipIntroVideos;
+			if ( com_skipIntroVideos.GetBool() ) {
+				menuSoundWorld->ClearAllSoundEmitters();
+				ExitMenu();
+				continue;
+			}
+			// End of Code Modification - Skip Intro Videos
 			SetGUI( guiIntro, NULL );
 			guiIntro->StateChanged( com_frameTime, true );
 			// stop playing the game sounds

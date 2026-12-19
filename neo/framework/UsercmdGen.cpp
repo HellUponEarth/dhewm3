@@ -396,6 +396,7 @@ private:
 
 	int				mouseDx, mouseDy;	// added to by mouse events
 	float			joystickAxis[MAX_JOYSTICK_AXIS];	// set by joystick events
+	bool			joyLookThisFrame;	// Code Modification - Gamepad Aim Assist: a look stick action ran in this JoystickMove
 
 	int				pollTime;
 	int				lastPollTime;
@@ -454,6 +455,12 @@ idCVar joy_dampenLook( "joy_dampenLook", "1", CVAR_BOOL | CVAR_ARCHIVE, "Do not 
 idCVar joy_deltaPerMSLook( "joy_deltaPerMSLook", "0.003", CVAR_FLOAT | CVAR_ARCHIVE, "Max amount to be added on look per MS" );
 
 idCVar in_useGamepad( "in_useGamepad", "1", CVAR_ARCHIVE | CVAR_BOOL, "enables/disables the gamepad for PC use" );
+// Code Modification - Gamepad Aim Assist: the game decides how much to slow the stick down near a
+// target (g_aimAssist) and writes it here each frame; the engine tells the game whether the stick
+// is aiming right now, so mouse aiming never gets any assistance.
+idCVar in_aimAssistScale( "in_aimAssistScale", "1", CVAR_FLOAT | CVAR_NOCHEAT, "set by the game: gamepad look speed factor of the aim assist (1 = none)", 0.1f, 1.0f );
+idCVar in_joyLookActive( "in_joyLookActive", "0", CVAR_BOOL | CVAR_NOCHEAT | CVAR_ROM, "set by the engine: the gamepad look stick is deflected" );
+// End of Code Modification - Gamepad Aim Assist
 
 // TODO idCVar in_mouseInvertLook( "in_mouseInvertLook", "0", CVAR_ARCHIVE | CVAR_BOOL, "inverts the look controls so the forward looks up (flight controls) - the proper way to play games!" );
 
@@ -466,6 +473,7 @@ idUsercmdGenLocal::idUsercmdGenLocal
 ================
 */
 idUsercmdGenLocal::idUsercmdGenLocal( void ) {
+	joyLookThisFrame = false;	// Code Modification - Gamepad Aim Assist
 	lastCommandTime = 0;
 	initialized = false;
 
@@ -836,6 +844,12 @@ void idUsercmdGenLocal::HandleJoystickAxis( int keyNum, float unclampedValue, fl
 		lookValue *= game->GetAimAssistSensitivity();
 	}
 #endif
+	// Code Modification - Gamepad Aim Assist: friction near a target (the game sets the factor)
+	if ( action == UB_LOOKUP || action == UB_LOOKDOWN || action == UB_LEFT || action == UB_RIGHT ) {
+		lookValue *= idMath::ClampFloat( 0.1f, 1.0f, in_aimAssistScale.GetFloat() );
+		joyLookThisFrame = true;
+	}
+	// End of Code Modification - Gamepad Aim Assist
 
 	switch ( action ) {
 		case UB_FORWARD: {
@@ -933,6 +947,7 @@ idUsercmdGenLocal::JoystickMove
 =================
 */
 void idUsercmdGenLocal::JoystickMove() {
+	joyLookThisFrame = false;	// Code Modification - Gamepad Aim Assist
 	float threshold = joy_deadZone.GetFloat();
 	float triggerThreshold = joy_triggerThreshold.GetFloat();
 
@@ -960,6 +975,12 @@ void idUsercmdGenLocal::JoystickMove() {
 
 	HandleJoystickAxis( K_JOY_TRIGGER1, joystickAxis[ AXIS_LEFT_TRIG ], triggerThreshold, true );
 	HandleJoystickAxis( K_JOY_TRIGGER2, joystickAxis[ AXIS_RIGHT_TRIG ], triggerThreshold, true );
+
+	// Code Modification - Gamepad Aim Assist
+	if ( in_joyLookActive.GetBool() != joyLookThisFrame ) {
+		in_joyLookActive.SetBool( joyLookThisFrame );
+	}
+	// End of Code Modification - Gamepad Aim Assist
 }
 
 /*

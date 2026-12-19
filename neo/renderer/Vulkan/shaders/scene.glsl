@@ -140,7 +140,7 @@ struct ViewConstants {
 	vec4	viewOrigin;			// world space
 	vec4	frustum[5];			// world space planes, normals point out
 	vec4	renderSize;			// width, height, 1 / width, 1 / height of the rendered area
-	vec4	hzbSize;			// mip 0 width, height, number of mips, unused
+	vec4	hzbSize;			// mip 0 width, height, number of mips, weapon FOV clip scale (Code Modification - Weapon FOV)
 	uvec4	counts;				// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
 	vec4	clipPlane;			// Code Modification - Vulkan Renderer Stage 6: world space, visible side positive, (0,0,0,1) when unused
 };

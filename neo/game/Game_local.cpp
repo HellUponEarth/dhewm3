@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "Gore.h"	// Code Modification - Gore
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
@@ -1512,6 +1513,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
 	int i;

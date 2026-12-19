@@ -659,6 +659,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	c.hzbSize[0] = (float)vkv.hzbWidth;
 	c.hzbSize[1] = (float)vkv.hzbHeight;
 	c.hzbSize[2] = (float)vkv.hzbLevels;
+	c.hzbSize[3] = VK_WeaponFovScale( view );	// Code Modification - Weapon FOV
 	c.counts[0] = (uint32_t)VK_Scene_NumInstances();
 	c.counts[1] = vkv.clusterCapacity;
 	c.counts[2] = (uint32_t)vkr.frameSerial;

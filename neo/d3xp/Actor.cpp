@@ -35,6 +35,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Actor.h"
+#include "Player.h"
+#include "ai/AI.h"
+#include "Dismember.h"	// Code Modification - Dismemberment
+
+// Code Modification - Pistol Buff
+static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage multiplier for the player's hits on an enemy's head (1 = original)", 0.1f, 10.0f );
+// End of Code Modification - Pistol Buff
 
 
 /***********************************************************************
@@ -1019,6 +1027,8 @@ void idActor::Restore( idRestoreGame *savefile ) {
 #ifdef _D3XP
 	savefile->ReadInt(damageCap);
 #endif
+
+	idDismember::Restore( this );	// Code Modification - Dismemberment: severed limbs stay off
 }
 
 /*
@@ -2245,6 +2255,14 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	int	damage = damageDef->GetInt( "damage" ) * damageScale;
 	damage = GetDamageForLocation( damage, location );
 
+	// Code Modification - Pistol Buff: placed shots pay off. Hits on an enemy's head damage zone
+	// by the player do g_headshotScale times the damage (1 = original).
+	if ( g_headshotScale.GetFloat() != 1.0f && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
+		IsType( idAI::Type ) && idStr::Icmp( GetDamageGroup( location ), "head" ) == 0 ) {
+		damage = idMath::FtoiFast( damage * g_headshotScale.GetFloat() + 0.5f );
+	}
+	// End of Code Modification - Pistol Buff
+
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );
 	if ( damage > 0 ) {
@@ -2268,6 +2286,10 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		} else {
 			Pain( inflictor, attacker, damage, dir, location );
 		}
+		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
+		// Killed, so the ragdoll starts from the whole body.
+		idDismember::Damage( this, attacker, dir, damage, location );
+		// End of Code Modification - Dismemberment
 	} else {
 		// don't accumulate knockback
 		if ( af.IsLoaded() ) {

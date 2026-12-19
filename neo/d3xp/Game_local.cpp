@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+#include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "Gore.h"	// Code Modification - Gore
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
@@ -1670,6 +1671,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
 	int i;

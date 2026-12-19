@@ -587,6 +587,25 @@ static void VK_SetVec4( float *dst, float x, float y, float z, float w ) {
 	dst[3] = w;
 }
 
+// Code Modification - Weapon FOV: the view weapon is drawn with its own field of view, so a wide world
+// FOV doesn't push the gun into the corner of the screen. Narrowing or widening the projection is a
+// scale of clip space x and y around the view centre by tan(world fov / 2) / tan(weapon fov / 2).
+// r_weaponFov uses g_fov's convention (horizontal degrees of a 4:3 screen); 0 keeps the world FOV.
+idCVar r_weaponFov( "r_weaponFov", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"field of view of the view weapon in g_fov's degrees (0 = same as the world)", 0.0f, 150.0f );
+
+float VK_WeaponFovScale( const viewDef_t *view ) {
+	const float weaponFov = r_weaponFov.GetFloat();
+	if ( weaponFov <= 0.0f || view == NULL || view->renderView.fov_y <= 0.0f || view->isSubview ) {
+		return 1.0f;
+	}
+	// vertical half angle tangent of the weapon FOV: a 4:3 screen's height is 3/4 of its width
+	const float weaponTan = idMath::Tan( DEG2RAD( idMath::ClampFloat( 10.0f, 150.0f, weaponFov ) ) * 0.5f ) * 0.75f;
+	const float worldTan = idMath::Tan( DEG2RAD( view->renderView.fov_y ) * 0.5f );
+	return worldTan / weaponTan;
+}
+// End of Code Modification - Weapon FOV
+
 // Code Modification - Vulkan Renderer Stage 6: the OpenGL clip space transform of a surface with the depth
 // hacks applied, shared with the forward interaction pass so both rasterize the same depths
 void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] ) {
@@ -600,6 +619,13 @@ void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] ) {
 	// RB_EnterWeaponDepthHack(): the depth range is set in the viewport, the projection is changed here
 	if ( space->weaponDepthHack ) {
 		projection[14] *= 0.25f;
+		// Code Modification - Weapon FOV: rows of clip x and y (column major)
+		const float k = VK_WeaponFovScale( vkb.view );
+		for ( int c = 0; c < 4; c++ ) {
+			projection[c * 4 + 0] *= k;
+			projection[c * 4 + 1] *= k;
+		}
+		// End of Code Modification - Weapon FOV
 	}
 	myGlMultMatrix( space->modelViewMatrix, projection, mvp );
 }

@@ -659,6 +659,9 @@ protected:
 	void					Event_Burn( void );
 	void					Event_PreBurn( void );
 	void					Event_ClearBurn( void );
+	// Code Modification - Burn Away: every dead enemy burns away (g_burnAllEnemies)
+	void					StartBurnAway( void );
+	// End of Code Modification - Burn Away
 	void					Event_SetSmokeVisibility( int num, int on );
 	void					Event_NumSmokeEmitters( void );
 	void					Event_StopThinking( void );

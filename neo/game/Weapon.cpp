@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Weapon.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD (rumble)
 
 extern bool IsDoom3DemoVersion(); // DG: hack to support the Demo version of Doom3
 
@@ -64,6 +65,17 @@ static bool IsShotgunDef( const idDeclEntityDef *def ) {
 	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
 }
 // End of Code Modification - Shotgun Buff
+
+// Code Modification - Pistol Buff: the stock pistol needs several hits for a zombie, which makes
+// careful aim pointless. A modest multiplier rewards placed shots without making it a hand cannon;
+// 1 = original. The d3remaster mod sets 1.5 in remaster.cfg.
+static idCVar g_pistolDamageScale( "g_pistolDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage multiplier for the pistol (1 = original)", 0.1f, 5.0f );
+
+static bool IsPistolDef( const idDeclEntityDef *def ) {
+	return def && idStr::Icmp( def->GetName(), "weapon_pistol" ) == 0;
+}
+// End of Code Modification - Pistol Buff
 
 // Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
 // survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
@@ -2877,6 +2889,11 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		pelletDamageScale = g_shotgunDamageScale.GetFloat();
 	}
 	// End of Code Modification - Shotgun Buff
+	// Code Modification - Pistol Buff: reuses the per-projectile damage scale of the shotgun buff
+	if ( IsPistolDef( weaponDef ) ) {
+		pelletDamageScale = g_pistolDamageScale.GetFloat();
+	}
+	// End of Code Modification - Pistol Buff
 
 	if ( IsHidden() ) {
 		return;
@@ -2921,6 +2938,12 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		// wake up nearby monsters
 		gameLocal.AlertAI( owner );
 	}
+
+	// Code Modification - Remaster HUD: gamepad rumble for each shot of the local player (joy_rumble)
+	if ( owner == gameLocal.GetLocalPlayer() ) {
+		idRemasterHud::WeaponRumble( weaponDef ? weaponDef->GetName() : "", num_projectiles );
+	}
+	// End of Code Modification - Remaster HUD
 
 	// set the shader parm to the time of last projectile firing,
 	// which the gun material shaders can reference for single shot barrel glows, etc

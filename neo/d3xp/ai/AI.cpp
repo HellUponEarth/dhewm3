@@ -3489,6 +3489,8 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 	SetState( state );
 	SetWaitState( "" );
 
+	StartBurnAway();	// Code Modification - Burn Away: g_burnAllEnemies
+
 	const idKeyValue *kv = spawnArgs.MatchPrefix( "def_drops", NULL );
 	while( kv ) {
 		idDict args;
