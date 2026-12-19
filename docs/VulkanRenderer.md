@@ -84,6 +84,16 @@ project's "New renderer: staged plan".
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
 | `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
+| `r_vkPathTracing` | `0` | Path trace the main view instead of the deferred lighting and reflections (needs `r_vkGI 1`). |
+| `r_vkPTBounces` | `1` | Indirect bounces per path, 1 or 2. |
+| `r_vkPTCandidates` | `8` | Light candidates per pixel for ReSTIR. |
+| `r_vkPTTemporal` / `r_vkPTHistory` | `1` / `20` | Temporal reservoir reuse; its history cap in multiples of a frame's candidates. |
+| `r_vkPTSpatial` / `r_vkPTSpatialSamples` / `r_vkPTSpatialRadius` | `1` / `4` / `16` | Spatial reservoir reuse: neighbors and their radius in pixels. |
+| `r_vkPTCache` | `1` | End paths in the world radiance cache where it has light. |
+| `r_vkPTRayLength` | `4096` | Longest indirect ray. |
+| `r_vkPTDenoise` / `r_vkPTFilterIterations` / `r_vkPTHistoryFrames` | `1` / `4` / `32` | Denoiser on/off, a-trous iterations, longest temporal history. |
+| `r_vkPTDiffuseAlpha` / `r_vkPTSpecularAlpha` | `0.05` / `0.1` | Least share of the new frame in the denoiser history. |
+| `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -418,6 +428,54 @@ grading LUT files, our own frame generation. The GI and reflection temporal filt
 vectors that include the jitter change (under half a render pixel). Heat haze and other `_currentRender`
 surfaces at dynamic resolution below 100 percent need a check in game.
 
+## Stage 10 (path tracer): what works
+
+`r_vkPathTracing 1` replaces the deferred lighting pass and the reflections of the main view with a path
+tracer; the G-buffer, the composite (fog), the forward passes and the stage 9 post chain stay the same, and
+the temporal upscale brings the result to the output resolution. Subviews keep the deferred path.
+
+* **Primary hit**: the G-buffer (visibility buffer and material pass), so the path tracer sees every
+  material feature, decal and mesh blend of the raster path.
+* **Direct light with ReSTIR** (Bitterli et al. 2020): each pixel draws 8 lights from its world light grid
+  cell and keeps one by weighted reservoir sampling (target: the unshadowed contribution); last frame's
+  reservoir of the same surface is merged (motion vector, depth and normal checked, the light recognised by
+  its position and color since the light list is rebuilt every frame), then 4 neighbors within 16 pixels.
+  One shadow ray per pixel, toward a point of a light sized disc when soft shadows are on. Every light in
+  the grid can be picked, so many lights cost the same as few.
+* **Indirect light**: one ray per pixel from the G-buffer surface, diffuse (cosine) or specular (GGX
+  visible normals, Heitz 2018) by the lobes' reflectance. At the hit: its emissive plus one light of its
+  grid cell with a shadow ray. The path ends in the world radiance cache of stage 7 when its cell has light
+  (the cache holds several bounces, the idea of NVIDIA's SHaRC) or else the irradiance volumes.
+  `r_vkPTBounces 2` adds one more diffuse bounce. Indirect radiance is clamped against fireflies.
+* **Our own ray reconstruction (denoiser)**, after SVGF (Schied et al. 2017): diffuse illumination (divided
+  by the albedo, so texture detail isn't blurred) and specular radiance are filtered separately. Temporal
+  accumulation with motion vectors, a history length and luminance moments per pixel (young histories take
+  the variance of their neighbors); then 4 iterations of an edge avoiding a-trous wavelet filter (depth,
+  normal, and luminance scaled by the standard deviation; smooth surfaces keep sharper reflections). The
+  first iteration is next frame's history. The compose pass multiplies the albedo back in. This is the
+  base for the trained version planned later (per game models), which replaces the a-trous filter.
+* Doom 3 materials keep their model: specular color as reflectance at every angle (no Fresnel), the 2x
+  specular table for direct light; PBR materials use GGX with Fresnel.
+
+Cost (estimates, not measured on a GPU yet): per pixel 2 ray queries (shadow, indirect) plus 1 at the hit
+(its light), 2 more with 2 bounces; ReSTIR evaluates 8 + 1 + 4 lights without rays; the denoiser is 6
+full screen passes. At 2560x1440 with 85 percent render scale on an RTX 3070 class GPU we expect 4 to 7 ms.
+Memory at native 1440p: about 180 MB of reservoirs and about 490 MB of denoiser targets (allocated at the
+window size the first time `r_vkPathTracing` is turned on, freed with the renderer). `r_vkPathTracing 0`
+(the default) runs none of it and allocates nothing.
+
+Headless test (lavapipe): a floor and a wall, two point lights, the world light grid: direct light from
+the reservoirs without reuse averages to the analytic result over 256 frames (0.05 percent off on the
+whole image, 95 percent of pixels within 2 percent); with temporal and spatial reuse 0.3 percent off and
+the noise per frame down from 0.034 to 0.019; one bounce of indirect light (14 percent of the light)
+matches a CPU Monte Carlo integral within 0.1 percent; temporal accumulation (with and without history),
+an a-trous iteration and the compose pass match CPU evaluations within half float precision.
+
+Not yet: shader execution reordering (needs `VK_NV_ray_tracing_invocation_reorder` and ray tracing
+pipelines; ray queries in compute are used now), opacity micromaps, sun/sky sampling beyond Doom 3's
+lights, the trained ray reconstruction, path traced translucency. Needs a check in game: light flicker from
+the reservoir key when two lights share a position.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -435,6 +493,7 @@ surfaces at dynamic resolution below 100 percent need a check in game.
 * `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b).
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
+* `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

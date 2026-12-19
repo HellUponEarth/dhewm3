@@ -1132,6 +1132,7 @@ static void VK_Cleanup( void ) {
 	}
 
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
+	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
@@ -1269,6 +1270,7 @@ bool VK_Init( void *sdlWindow ) {
 	// Code Modification - Vulkan Renderer Stage 7b: particle collisions (after the scene and ray tracing)
 	VK_Particles_Init();
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
+	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)
 	VK_Lighting_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions

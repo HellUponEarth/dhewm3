@@ -763,6 +763,23 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		c.ssdo[3] = r_vkGIIntensity.GetFloat();
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
+	// Code Modification - Vulkan Renderer Stage 10: the path tracer writes the lit image instead of the
+	// deferred lighting and the reflections (r_vkPathTracing, the main view only)
+	vkPathTracerInputs_t ptIn;
+	ptIn.lightingConstants = vkl.constants;
+	ptIn.lights = vkl.lightBuffer;
+	ptIn.litImage = vkl.litImage;
+	ptIn.tlas = vkl.frameTlas;
+	ptIn.tlasReal = vkl.frameTlasReal;
+	ptIn.tlasPass = tlasPass;
+	ptIn.giPass = giPass;
+	ptIn.renderWidth = vkl.renderWidth;
+	ptIn.renderHeight = vkl.renderHeight;
+	if ( VK_PT_AddPasses( view, ptIn ) ) {
+		vkl.haveView = true;
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 10
 	if ( ssdo ) {
 		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
 	}

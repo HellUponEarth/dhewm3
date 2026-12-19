@@ -776,6 +776,34 @@ void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
 /*
 ================================================================================================
 
+	Path tracer (vk_pathtracer.cpp)
+
+================================================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 10 ///////////////////////////////////////////////////////
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256)
+	nvrhi::IBuffer *			lights;				// this view's light list (the world light grid indexes it)
+	nvrhi::ITexture *			litImage;			// written instead of the deferred lighting pass
+	nvrhi::rt::IAccelStruct *	tlas;
+	bool						tlasReal;
+	int							tlasPass;
+	int							giPass;				// the GI world pass (light grid, volumes, radiance cache)
+	int							renderWidth, renderHeight;
+} vkPathTracerInputs_t;
+
+void					VK_PT_Init( void );		// after VK_GI_Init
+void					VK_PT_Shutdown( void );
+// after the GI passes: true when the path tracer lights this view (the deferred lighting and the
+// reflection passes are then left out)
+bool					VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in );
+void					VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc );	// the world light grid (slot 21)
+// End of Code Modification - Vulkan Renderer Stage 10 ////////////////////////////////////////////////
+
+/*
+================================================================================================
+
 	Dear ImGui renderer (vk_imgui.cpp)
 
 ================================================================================================
