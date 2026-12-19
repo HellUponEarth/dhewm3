@@ -74,6 +74,16 @@ project's "New renderer: staged plan".
 | `r_vkReflRT` / `r_vkReflRTRoughness` / `r_vkReflRayLength` | `1` / `0.3` / `4096` | Ray traced reflections where the screen has nothing, on surfaces up to this roughness, and their length. |
 | `r_vkReflProbes` / `r_vkReflProbeSpacing` / `r_vkReflProbeSize` | `1` / `384` / `64` | Reflection probes on a 4x4x2 grid around the camera, their spacing and cube face size. One probe is captured per frame. |
 | `r_vkReflDenoise` / `r_vkReflTemporal` | `1` / `1` | Bilateral filter and temporal accumulation of the reflections. |
+| `r_vkPost` | `1` | Temporal upscaling and post-processing of the main 3D view. `0` draws the view at output resolution, clamped, as before stage 9. |
+| `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
+| `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
+| `r_vkExposure` / `r_vkAutoExposure` | `1` / `0` | Manual exposure; eye adaptation to the scene's average luminance. |
+| `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `4` / `1.5` | Auto exposure target, limits and adaptation speed (per second). |
+| `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
+| `r_vkToneMap` | `1` | `1` ACES filmic, `0` clamp. |
+| `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
+| `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
+| `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -360,6 +370,54 @@ Not yet: hits are shaded from the cache, so reflected surfaces show the cache's 
 specular in reflections); translucent surfaces and particles get no reflections; the probes' GI rescale is
 not covered by the headless test; there are no BC6H compressed or baked probes yet.
 
+## Stage 9 (resolve and post-processing): what works
+
+* **HDR window framebuffer**: the window framebuffer is RGBA16F, so the lit image, additive surfaces and
+  fog keep values above 1 until the tone map. Without the post chain (`r_vkPost 0`, subviews, GUI 3D views)
+  present clamps them as before. Blends that multiply the framebuffer (modulate) now see values above 1
+  where the 8 bit framebuffer had clamped them first.
+* **Render resolution**: the main 3D view (the first non-subview view of the frame) is drawn at the dynamic
+  resolution size into the bottom left corner of its area: the visibility buffer and lighting already were;
+  now the forward surfaces, fog lights, heat haze and `_currentRender` copies follow (scissors scaled into
+  the corner), and the composite writes one lit texel per pixel.
+* **Jitter**: a Halton (2, 3) sub pixel offset in the view's projection (8 phases at full resolution, more
+  when upscaling). The G-buffer motion vectors carry the change of jitter; the post passes take it out.
+* **Temporal upscale (TAA)**: at each output pixel, a 3x3 reconstruction of the jittered render samples
+  (Gaussian weights, luminance weighted against fireflies), the history reprojected with the closest
+  surface's motion vector (Catmull-Rom), clipped to the variance of the samples in YCoCg (1.25 sigma) and
+  blended (more of the new frame where a sample lands near the pixel). Off screen history is rejected.
+* **Motion blur**: camera and objects, along each pixel's motion vector (12 samples, jittered), a closer
+  surface contributes only where its own blur reaches the pixel.
+* **Exposure**: log average luminance over 64x64 points, auto exposure toward a key with limits and
+  smooth adaptation; manual exposure by default.
+* **Bloom**: dual Kawase (Bjorge 2015), down to 6 levels at half resolution and back up, soft threshold
+  with a knee, after the exposure.
+* **Tone map and grade**: chromatic aberration, exposure, bloom, vignette, ACES filmic (Narkowicz's fit)
+  or clamp, saturation and contrast.
+* **Final**: contrast adaptive sharpening (after the idea of AMD's CAS), film grain in the mid tones and a
+  one step dither, drawn into the view's area. The 2D GUI (HUD, menus) is drawn over it at full output
+  resolution, after the upscale.
+* `r_vkShowVisBuffer`, `r_vkShowGBuffer` and `r_vkShowLighting` switch the post chain off so the debug
+  views stay one pixel per texel.
+
+Cost (estimates, not measured on a GPU yet): at 2560x1440 output, TAA reads 9 render samples and 5 history
+taps per output pixel, motion blur up to 12 taps, bloom works at half resolution and below; together about
+1 ms on a mid range GPU. Memory at 1440p: about 140 MB of output resolution targets (two histories, motion
+blur, tone mapped, the bloom chains) plus 15 MB for the RGBA16F window framebuffer. `r_vkPost 0` removes
+every pass and the jitter.
+
+Headless test (lavapipe), each pass on its own inputs against a CPU evaluation of the same math: TAA
+without history (jittered 3x3 reconstruction with a 1.5x upscale) and with history (motion reprojection,
+768 off screen rejections, 1,869 variance clipped pixels); motion blur with a closer moving block (301
+partially weighted samples); exposure (log average, target, clamp, adaptation half way); bloom down levels
+0 and 1 (exposure, threshold, used area of the mips) and up; the tone map with every effect on; the final
+pass (sharpening, grain, dither, and nothing outside the view). All within half float precision.
+
+Not yet: depth of field (cutscenes, weapon zoom), HDR10 output, FSR 3.1 as an alternative upscaler, color
+grading LUT files, our own frame generation. The GI and reflection temporal filters reproject with motion
+vectors that include the jitter change (under half a render pixel). Heat haze and other `_currentRender`
+surfaces at dynamic resolution below 100 percent need a check in game.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -376,6 +434,7 @@ not covered by the headless test; there are no BC6H compressed or baked probes y
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
 * `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b).
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
+* `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

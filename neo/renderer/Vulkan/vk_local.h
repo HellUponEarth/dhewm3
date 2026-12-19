@@ -756,6 +756,26 @@ int						VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInpu
 /*
 ================================================================================================
 
+	Resolve and post-processing (vk_post.cpp)
+
+================================================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 9 ////////////////////////////////////////////////////////
+void					VK_Post_Init( void );
+void					VK_Post_Shutdown( void );
+// before the view's passes: true when the view goes through the post chain. Then the view is drawn at render
+// resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
+bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
+bool					VK_Post_Active( void );
+void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
+// after all of the view's surfaces: temporal upscale and the post chain into the view's area
+void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
+// End of Code Modification - Vulkan Renderer Stage 9 /////////////////////////////////////////////////
+
+/*
+================================================================================================
+
 	Dear ImGui renderer (vk_imgui.cpp)
 
 ================================================================================================

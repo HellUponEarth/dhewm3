@@ -851,7 +851,10 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 	nvrhi::TextureDesc desc;
 	desc.width = cw;
 	desc.height = ch;
-	desc.format = nvrhi::Format::RGBA8_UNORM;
+	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F (HDR post chain), a copy
+	// needs a staging texture of the same format; the halves become clamped bytes below
+	desc.format = nvrhi::Format::RGBA16_FLOAT;
+	// End of Code Modification - Vulkan Renderer Stage 9
 	desc.debugName = "glReadPixels";
 	nvrhi::StagingTextureHandle staging = vkr.device->createStagingTexture( desc, nvrhi::CpuAccessMode::Read );
 	if ( !staging ) {
@@ -879,7 +882,15 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 		const byte *srow = mapped + ( ch - 1 - j ) * pitch;
 		byte *drow = (byte *)pixels + ( y0 - y + j ) * rowBytes + ( x0 - x ) * comps;
 		for ( int i = 0; i < cw; i++ ) {
-			const byte *s = srow + i * 4;
+			// Code Modification - Vulkan Renderer Stage 9: four halves per pixel to four bytes
+			const unsigned short *h = (const unsigned short *)( srow + i * 8 );
+			byte s[4];
+			for ( int c = 0; c < 4; c++ ) {
+				float f = VK_HalfToFloat( h[c] );
+				f = f > 0.0f ? ( f < 1.0f ? f : 1.0f ) : 0.0f;
+				s[c] = (byte)( f * 255.0f + 0.5f );
+			}
+			// End of Code Modification - Vulkan Renderer Stage 9
 			byte *d = drow + i * comps;
 			switch ( format ) {
 			case GL_RGBA: d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; break;

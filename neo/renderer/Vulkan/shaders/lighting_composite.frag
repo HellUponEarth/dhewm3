@@ -1,6 +1,7 @@
 #version 460
 // Code Modification - Vulkan Renderer Stage 5: the lit image into the view's area of the window
-// framebuffer (nearest texel until the temporal upscaler of stage 9). Pixels with no visibility buffer
+// framebuffer (nearest texel, or one texel per pixel into the render resolution corner with the post
+// chain of stage 9). Pixels with no visibility buffer
 // surface are left alone for the forward passes (sky, translucent and GUI surfaces). Mode 1
 // (r_vkShowLighting 1) shows the SSDO visibility instead.
 #extension GL_EXT_samplerless_texture_functions : require
@@ -17,7 +18,7 @@ layout( push_constant ) uniform CompositeParms {
 	ivec4	viewport;		// x, y, width, height of the view in the window framebuffer (top down)
 	ivec2	renderSize;		// of the lit image contents (dynamic resolution)
 	uint	mode;			// 0 lit image, 1 SSDO visibility
-	uint	pad;
+	uint	hdr;			// Code Modification - Vulkan Renderer Stage 9: 1 = no clamp (post chain)
 	vec4	fog;			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } parms;
 
@@ -51,7 +52,9 @@ void main() {
 		ivec2 halfSize = ( parms.renderSize + 1 ) / 2;
 		c = vec3( texelFetch( ssdo, min( p / 2, halfSize - 1 ), 0 ).a );
 	}
-	// the window framebuffer is 8 bit until the HDR post chain (stage 9): clamp like the GL path did
-	outColor = vec4( clamp( c, 0.0, 1.0 ), 1.0 );
+	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F; without the post chain
+	// the values are clamped like the GL path did, with it they stay HDR for the tone map
+	outColor = vec4( parms.hdr != 0u ? max( c, vec3( 0.0 ) ) : clamp( c, 0.0, 1.0 ), 1.0 );
+	// End of Code Modification - Vulkan Renderer Stage 9
 }
 // End of Code Modification - Vulkan Renderer Stage 5
