@@ -60,6 +60,12 @@ bool	Com_RunStartupLauncher( bool commandLineSelectsGame );
 bool	Com_ApplyLauncherGraphics( void );
 // End of Code Modification - Launcher Graphics
 
+// Code Modification - Launcher Editor
+// True when the player chose "Editor" in the launcher: start the chosen game in the level editor,
+// like "+editor" on the command line. Always false in builds without ID_ALLOW_TOOLS.
+bool	Com_LauncherStartsEditor( void );
+// End of Code Modification - Launcher Editor
+
 // Mods that are built on top of Resurrection of Evil and need fs_game_base d3xp.
 // Shared by the launcher and the main menu's mods list.
 bool	Com_ModNeedsD3XP( const char *modDir );

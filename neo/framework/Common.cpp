@@ -3202,6 +3202,15 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 		// End of Code Modification - Game Launcher
 
+#ifdef ID_ALLOW_TOOLS
+		// Code Modification - Launcher Editor: same tool mode setup as "+editor" in CheckToolMode()
+		if ( Com_LauncherStartsEditor() ) {
+			com_editors |= EDITOR_RADIANT;
+			cvarSystem->SetCVarBool( "r_fullscreen", false );
+		}
+		// End of Code Modification - Launcher Editor
+#endif
+
 		// game specific initialization
 		InitGame();
 
@@ -3210,6 +3219,13 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		if ( !session->CDKeysAreValid( false ) || !AddStartupCommands() ) {
 #else
 		if ( !AddStartupCommands() ) {
+#endif
+#ifdef ID_ALLOW_TOOLS
+			// Code Modification - Launcher Editor: open Radiant instead of the main menu, as "+editor" would
+			if ( Com_LauncherStartsEditor() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "editor\n" );
+			} else
+			// End of Code Modification - Launcher Editor
 #endif
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
