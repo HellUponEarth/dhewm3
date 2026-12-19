@@ -36,6 +36,12 @@ off as well.
 Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal projections per
 frame while blood is flying; nothing with `g_gore 0`.
 
+## Shotgun (`g_shotgunDamageScale`, `g_shotgunSpreadScale`)
+
+The stock shotgun fires 13 weak pellets in a wide cone. Both cvars default to 1 (original);
+the d3remaster mod's `remaster.cfg` sets damage 2.5x and spread 0.65x. They apply to
+`weapon_shotgun` and Resurrection of Evil's `weapon_shotgun_double`. Server side in multiplayer.
+
 ## PBR materials (`r_pbr`)
 
 Two new material keywords give surfaces physically based reflectance data for the reflection
@@ -85,7 +91,7 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
-* `remaster.cfg` sets `r_pbr 1` and `image_usePrecompressedTextures 0` (otherwise the game's own
+* `remaster.cfg` sets `r_pbr 1`, `g_gore 1`, the shotgun buff and `image_usePrecompressedTextures 0` (otherwise the game's own
   .dds copies would be used instead of the upscaled textures).
 
 Run it again with `--force` to regenerate; `--scale 4` for a stronger upscale, `--no-upscale`
