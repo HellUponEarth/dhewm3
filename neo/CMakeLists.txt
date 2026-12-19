@@ -720,6 +720,7 @@ set(src_framework
 	framework/forge/Forge.cpp
 	framework/forge/ForgeDoc.cpp
 	framework/forge/ForgeScene.cpp
+	framework/forge/ForgeBrush.cpp
 	framework/forge/Forge.h
 	framework/forge/ForgeLocal.h
 	# End of Code Modification - Forge Editor

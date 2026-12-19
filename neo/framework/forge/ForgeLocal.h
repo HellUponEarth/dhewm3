@@ -101,6 +101,46 @@ struct forgeEntityData_t {
 /*
 ===============================================================================
 
+	Brush tools (ForgeBrush.cpp, stage 2). All of them work in the brush's own
+	entity space.
+
+===============================================================================
+*/
+
+struct forgeTexParams_t {
+	float					sizeS, sizeT;	// world units per texture repeat (negative = mirrored)
+	float					rotation;		// degrees
+	float					offsetS, offsetT;	// in repeats
+};
+
+enum forgeShape_t {
+	SHAPE_BOX,
+	SHAPE_CYLINDER,
+	SHAPE_CONE,
+	SHAPE_PYRAMID,
+	SHAPE_WEDGE,
+	SHAPE_SPHERE,
+	SHAPE_COUNT
+};
+
+bool	Forge_BrushIsValid( const forgeBrush &b );
+void	Forge_CleanBrush( forgeBrush &b );
+void	Forge_BrushPoints( const forgeBrush &b, idList<idVec3> &pts );
+void	Forge_DefaultTexMat( idVec3 texMat[2], float size );
+void	Forge_TexMatToParams( const idVec3 texMat[2], forgeTexParams_t &p );
+void	Forge_ParamsToTexMat( const forgeTexParams_t &p, idVec3 texMat[2] );
+void	Forge_FitTexture( forgeBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin );
+bool	Forge_BrushFromPoints( const idList<idVec3> &pts, const forgeBrush *texSource, const char *material, forgeBrush &out );
+bool	Forge_ClipBrush( const forgeBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, forgeBrush &out );
+bool	Forge_BrushCrossesPlane( const forgeBrush &b, const idPlane &plane );
+bool	Forge_SubtractBrush( const forgeBrush &target, const forgeBrush &cutter, idList<forgeBrush> &fragments );
+void	Forge_HollowBrush( const forgeBrush &b, float thickness, idList<forgeBrush> &walls );
+bool	Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, forgeBrush &out );
+bool	Forge_MoveBrushPoints( const forgeBrush &in, const idList<idVec3> &points, const idVec3 &delta, forgeBrush &out );
+
+/*
+===============================================================================
+
 	Runtime entity: document data plus the render handles that show it.
 
 ===============================================================================

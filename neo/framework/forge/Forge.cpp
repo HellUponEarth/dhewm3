@@ -97,7 +97,18 @@ enum forgeTool_t {
 	TOOL_SELECT,
 	TOOL_MOVE,
 	TOOL_ROTATE,
-	TOOL_SCALE
+	TOOL_SCALE,
+	TOOL_DRAW,		// stage 2: drag out new brushes
+	TOOL_CLIP,		// stage 2: cut brushes along a plane
+	TOOL_COUNT
+};
+
+// what clicks and the move gizmo work on: whole objects, or parts of the selected brushes
+enum forgeEditMode_t {
+	MODE_OBJECT,
+	MODE_FACE,
+	MODE_EDGE,
+	MODE_VERTEX
 };
 
 enum forgeViewType_t {
@@ -117,6 +128,41 @@ enum forgeHandle_t {
 struct forgeSel_t {
 	int					uid;
 	int					brush;		// -1 = the whole entity, else a worldspawn brush index
+};
+
+// a brush face picked in face mode (brush indexes the owning entity's brushes, any entity)
+struct forgeFaceSel_t {
+	int					uid;
+	int					brush;
+	int					side;
+};
+
+// a vertex (b == a) or an edge picked in vertex/edge mode, in the owning entity's space
+struct forgeCompSel_t {
+	int					uid;
+	int					brush;
+	idVec3				a, b;
+	bool				edge;
+};
+
+// the points of one brush that a face/edge/vertex drag moves, in entity space
+struct forgeCompMove_t {
+	int					uid;
+	int					brush;
+	idList<idVec3>		points;
+};
+
+struct forgeBrushRef_t {
+	int					uid;
+	int					brush;
+};
+
+// one side of a pending clip, for the preview
+struct forgeClipPreview_t {
+	forgeBrush			brush;
+	idVec3				org;
+	idMat3				axis;
+	bool				kept;
 };
 
 struct forgeRect_t {
@@ -157,6 +203,12 @@ struct forgeDrag_t {
 	idList<forgeEntityData_t> startData;	// one per entity touched (see entityUids)
 	idList<int>			entityUids;
 	idMat3				gizmoAxis;
+	// face/edge/vertex drags move brush points instead of objects
+	bool				compMode;
+	bool				compFailed;
+	idList<forgeCompMove_t> compItems;
+	idList<idVec3>		faceNormals;	// entity-space normal of each selected face at the start
+	idVec3				lastDelta;
 };
 
 struct forgeMessage_t {
@@ -211,6 +263,34 @@ public:
 	int					playBuildTime;
 	idStr				playMap;
 
+	// brush modeling (stage 2)
+	forgeEditMode_t		editMode;
+	idList<forgeFaceSel_t> faces;
+	idList<forgeCompSel_t> comps;
+	int					drawShape;		// forgeShape_t
+	int					drawSides;
+	float				drawLo[3], drawHi[3];	// extent of the last drawn brush per axis: the depth of the next one
+	bool				drawing;
+	int					drawView;
+	int					drawAxis;		// the axis the new brush stands along
+	float				drawSign;
+	ImVec2				drawPressMouse;
+	idVec3				drawStart, drawEnd;
+	idList<idVec3>		clipPoints;
+	int					clipView;		// -1: points on surfaces in the 3D view, else the grid view they were placed in
+	bool				clipFlip;
+	int					clipDragPoint;
+	int					clipPreviewFrame;
+	idList<forgeClipPreview_t> clipPreview;
+	char				materialFilter[128];
+	bool				texturesOnly;
+	float				thumbSize;
+	idList<int>			materialList;	// decl indexes matching the filter
+	idStr				materialListFilter;
+	int					materialListCount;
+	bool				materialListTexturesOnly;
+	float				fitRepeat[2];
+
 						forgeEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
@@ -218,6 +298,17 @@ public:
 };
 
 static forgeEditor *fe = NULL;
+
+// brush modeling (stage 2), defined after the views they hook into
+static bool ComponentMode( void );
+static bool ComponentPivot( idVec3 &pivot );
+static int ComponentCount( void );
+static void BeginComponentDrag( void );
+static void ApplyComponentMove( const idVec3 &delta );
+static void FinishComponentDrag( void );
+static bool IsEditBrush( int uid, int brush );
+static void ClearClip( void );
+static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl );
 
 enum {
 	POPUP_OPEN,
@@ -268,6 +359,31 @@ forgeEditor::forgeEditor( void ) {
 	memset( openPopupRequest, 0, sizeof( openPopupRequest ) );
 	playFromCamera = false;
 	playBuildTime = 0;
+	editMode = MODE_OBJECT;
+	drawShape = SHAPE_BOX;
+	drawSides = 8;
+	for ( int i = 0; i < 3; i++ ) {
+		drawLo[i] = 0.0f;
+		drawHi[i] = 128.0f;
+	}
+	drawing = false;
+	drawView = -1;
+	drawAxis = 2;
+	drawSign = 1.0f;
+	drawPressMouse = ImVec2( 0, 0 );
+	drawStart.Zero();
+	drawEnd.Zero();
+	clipView = -1;
+	clipFlip = false;
+	clipDragPoint = -1;
+	clipPreviewFrame = -1;
+	materialFilter[0] = '\0';
+	texturesOnly = true;
+	thumbSize = 96.0f;
+	materialListCount = -1;
+	materialListTexturesOnly = false;
+	fitRepeat[0] = fitRepeat[1] = 1.0f;
+	drag.compMode = drag.compFailed = false;
 }
 
 void forgeEditor::Message( bool error, const char *fmt, ... ) {
@@ -371,6 +487,19 @@ static void ValidateSelection( void ) {
 			fe->selection.RemoveIndex( i );
 		}
 	}
+	// faces live on any brush; edge/vertex picks only on brushes still being edited
+	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
+		forgeEntity *ent = fe->doc.FindByUid( fe->faces[i].uid );
+		if ( !ent || fe->faces[i].brush >= ent->data.brushes.Num() || fe->faces[i].side >= ent->data.brushes[ fe->faces[i].brush ].sides.Num() ) {
+			fe->faces.RemoveIndex( i );
+		}
+	}
+	for ( int i = fe->comps.Num() - 1; i >= 0; i-- ) {
+		forgeEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		if ( !ent || fe->comps[i].brush >= ent->data.brushes.Num() || !IsEditBrush( fe->comps[i].uid, fe->comps[i].brush ) ) {
+			fe->comps.RemoveIndex( i );
+		}
+	}
 }
 
 static forgeEntity *SingleSelectedEntity( void ) {
@@ -412,6 +541,10 @@ static idBounds SelectionBounds( void ) {
 
 // gizmo pivot: entity origin for a single entity, else the centre of the selection bounds
 static idVec3 SelectionPivot( void ) {
+	idVec3 compPivot;
+	if ( ComponentMode() && ComponentPivot( compPivot ) ) {
+		return compPivot;
+	}
 	forgeEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		return single->Origin();
@@ -524,6 +657,13 @@ static void ApplyDragTransform( const forgeXform_t &x ) {
 			ent->data = fe->drag.startData[i];
 		}
 	}
+	if ( fe->drag.compMode ) {
+		// faces, edges and vertices only move (the gizmo offers nothing else in those modes)
+		if ( x.type == XFORM_TRANSLATE ) {
+			ApplyComponentMove( x.delta );
+		}
+		return;
+	}
 	for ( int i = 0; i < fe->drag.items.Num(); i++ ) {
 		const forgeSel_t &s = fe->drag.items[i];
 		forgeEntity *ent = fe->doc.FindByUid( s.uid );
@@ -547,6 +687,10 @@ static void BeginDrag( forgeHandle_t handle, int view, const char *undoName ) {
 	d.tool = fe->tool;
 	d.view = view;
 	d.items = fe->selection;
+	d.compMode = ComponentMode() && ComponentCount() > 0;
+	if ( d.compMode ) {
+		BeginComponentDrag();
+	}
 	d.entityUids.Clear();
 	d.startData.Clear();
 	fe->doc.BeginChange( undoName );
@@ -567,6 +711,9 @@ static void EndDrag( void ) {
 	}
 	fe->drag.active = false;
 	fe->doc.EndChange();
+	if ( fe->drag.compMode ) {
+		FinishComponentDrag();
+	}
 }
 
 /*
@@ -581,6 +728,9 @@ static void DeleteSelection( void ) {
 	if ( !fe->selection.Num() ) {
 		return;
 	}
+	// brush indexes shift: face and vertex picks would point at the wrong brushes
+	fe->faces.Clear();
+	fe->comps.Clear();
 	fe->doc.BeginChange( "Delete" );
 	// world brushes: remove highest index first so the others stay valid
 	forgeEntity *world = fe->doc.World();
@@ -1038,7 +1188,7 @@ static void DrawSceneOverlay( ImDrawList *dl ) {
 
 static idMat3 GizmoAxis( void ) {
 	forgeEntity *single = SingleSelectedEntity();
-	if ( fe->localSpace && single ) {
+	if ( fe->localSpace && single && !ComponentMode() ) {
 		return single->Axis();
 	}
 	return mat3_identity;
@@ -1060,8 +1210,19 @@ static void CirclePoints( const idVec3 &pivot, const idVec3 &axis, float radius,
 }
 
 // returns the handle under the mouse (screen-space distance tests)
+// whether the gizmo shows: transform tools only; faces/edges/vertices only move
+static bool GizmoVisible( void ) {
+	if ( fe->tool != TOOL_MOVE && fe->tool != TOOL_ROTATE && fe->tool != TOOL_SCALE ) {
+		return false;
+	}
+	if ( ComponentMode() ) {
+		return fe->tool == TOOL_MOVE && ComponentCount() > 0;
+	}
+	return fe->selection.Num() > 0;
+}
+
 static forgeHandle_t GizmoHitTest( const ImVec2 &mouse ) {
-	if ( !fe->selection.Num() || fe->tool == TOOL_SELECT ) {
+	if ( !GizmoVisible() ) {
 		return HANDLE_NONE;
 	}
 	const idVec3 pivot = SelectionPivot();
@@ -1126,7 +1287,7 @@ static forgeHandle_t GizmoHitTest( const ImVec2 &mouse ) {
 }
 
 static void DrawGizmo( ImDrawList *dl, forgeHandle_t hover ) {
-	if ( !fe->selection.Num() || fe->tool == TOOL_SELECT ) {
+	if ( !GizmoVisible() && !fe->drag.active ) {
 		return;
 	}
 	const idVec3 pivot = fe->drag.active ? fe->drag.pivot : SelectionPivot();
@@ -1205,7 +1366,7 @@ static bool RayPlane( const idVec3 &rs, const idVec3 &rd, const idVec3 &point, c
 }
 
 static void StartGizmoDrag( forgeHandle_t handle, const ImVec2 &mouse ) {
-	static const char *names[] = { "Select", "Move", "Rotate", "Scale" };
+	static const char *names[] = { "Select", "Move", "Rotate", "Scale", "Draw", "Clip" };
 	idVec3 rs, rd;
 	MouseRay( mouse, rs, rd );
 	const idVec3 pivot = SelectionPivot();
@@ -1490,6 +1651,7 @@ static void DrawOrthoView( int index, const forgeRect_t &r, ImDrawList *dl ) {
 	if ( truncated ) {
 		dl->AddText( r.min + ImVec2( 6, 20 ), IM_COL32( 255, 170, 80, 255 ), "Zoom in to see every outline" );
 	}
+	DrawBrushToolOverlay( index, r, dl );
 	(void)world;
 }
 
@@ -1867,7 +2029,1526 @@ static void DoUndo( bool redo ) {
 	} else {
 		fe->doc.Undo();
 	}
+	fe->comps.Clear();	// vertex positions may no longer exist
 	ValidateSelection();
+}
+
+static bool InputTextCommit( const char *label, const char *value, idStr &result, float width = -FLT_MIN );
+
+/*
+===============================================================================
+
+	Brush modeling (stage 2): face / edge / vertex modes, drawing brushes,
+	clipping and CSG. The geometry itself lives in ForgeBrush.cpp.
+
+===============================================================================
+*/
+
+static bool ComponentMode( void ) {
+	return fe->editMode != MODE_OBJECT;
+}
+
+// brushes of worldspawn are stored in world space, those of other entities in entity space
+static idVec3 OwnerOrigin( const forgeEntity *ent ) {
+	return ent->IsWorld() ? vec3_origin : ent->Origin();
+}
+
+static idMat3 OwnerAxis( const forgeEntity *ent ) {
+	return ent->IsWorld() ? mat3_identity : ent->Axis();
+}
+
+// a world plane in an entity's brush space (p_local = ( p_world - org ) * axis^T)
+static idPlane WorldPlaneToLocal( const idPlane &p, const idVec3 &org, const idMat3 &axis ) {
+	const idVec3 n = axis * p.Normal();
+	return idPlane( n, p.Dist() - p.Normal() * org );
+}
+
+static forgeBrush *FindBrush( int uid, int brush, forgeEntity **owner ) {
+	forgeEntity *ent = fe->doc.FindByUid( uid );
+	if ( owner ) {
+		*owner = ent;
+	}
+	if ( !ent || brush < 0 || brush >= ent->data.brushes.Num() ) {
+		return NULL;
+	}
+	return &ent->data.brushes[ brush ];
+}
+
+// the brushes the face/edge/vertex tools and the clip tool work on: selected world
+// brushes and every brush of selected brush entities
+static void CollectEditBrushes( idList<forgeBrushRef_t> &out ) {
+	out.Clear();
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const forgeSel_t &s = fe->selection[i];
+		forgeEntity *ent = fe->doc.FindByUid( s.uid );
+		if ( !ent ) {
+			continue;
+		}
+		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
+			if ( s.brush >= 0 && s.brush != b ) {
+				continue;
+			}
+			forgeBrushRef_t r;
+			r.uid = s.uid;
+			r.brush = b;
+			out.Append( r );
+		}
+	}
+}
+
+static bool IsEditBrush( int uid, int brush ) {
+	return IsSelected( uid, brush ) || IsSelected( uid, -1 );
+}
+
+// a ray straight into a grid view at a screen point, from in front of everything
+static void OrthoRay( int view, const forgeRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
+	const forgeOrtho_t &v = fe->ortho[ view ];
+	int ax, ay, dz;
+	OrthoAxes( v.type, ax, ay, dz );
+	// towards the viewer: screen right x screen up
+	idVec3 toward( 0, 0, 0 );
+	toward[dz] = ( v.type == VIEW_FRONT ) ? -1.0f : 1.0f;
+	const idVec2 p = ScreenToOrtho( v, r, mouse );
+	start.Zero();
+	start[ax] = p.x;
+	start[ay] = p.y;
+	start[dz] = toward[dz] * 131072.0f;
+	dir = -toward;
+}
+
+static void ViewRay( int view, const forgeRect_t &r, const ImVec2 &mouse, idVec3 &start, idVec3 &dir ) {
+	if ( view < 0 ) {
+		MouseRay( mouse, start, dir );
+	} else {
+		OrthoRay( view, r, mouse, start, dir );
+	}
+}
+
+static bool ViewProject( int view, const forgeRect_t &r, const idVec3 &p, ImVec2 &out ) {
+	if ( view < 0 ) {
+		return Project( p, out );
+	}
+	out = OrthoToScreen( fe->ortho[ view ], r, p );
+	return true;
+}
+
+static void ViewLine( int view, const forgeRect_t &r, ImDrawList *dl, const idVec3 &a, const idVec3 &b, ImU32 color, float thickness ) {
+	if ( view < 0 ) {
+		Line3D( dl, a, b, color, thickness );
+	} else {
+		dl->AddLine( OrthoToScreen( fe->ortho[ view ], r, a ), OrthoToScreen( fe->ortho[ view ], r, b ), color, thickness );
+	}
+}
+
+static void ViewBrushOutline( int view, const forgeRect_t &r, ImDrawList *dl, const forgeBrush &brush, const idVec3 &org, const idMat3 &axis, ImU32 color, float thickness ) {
+	for ( int s = 0; s < brush.windings.Num(); s++ ) {
+		const idWinding &w = brush.windings[s];
+		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+			ViewLine( view, r, dl, org + w[k].ToVec3() * axis, org + w[ ( k + 1 ) % w.GetNumPoints() ].ToVec3() * axis, color, thickness );
+		}
+	}
+}
+
+/*
+================
+PickFace
+
+Nearest brush face along a world ray, on any visible, unlocked entity. The face is the
+plane the ray enters through (the one the hit point lies on).
+================
+*/
+static bool PickFace( const idVec3 &start, const idVec3 &dir, forgeFaceSel_t &hit, idVec3 &point, idVec3 &normal ) {
+	float best = idMath::INFINITY;
+	bool found = false;
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.entities[i];
+		if ( !ent->data.brushes.Num() || !Selectable( ent ) ) {
+			continue;
+		}
+		const idVec3 org = OwnerOrigin( ent );
+		const idMat3 axis = OwnerAxis( ent );
+		const idVec3 ls = ( start - org ) * axis.Transpose();
+		const idVec3 ld = dir * axis.Transpose();
+		for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
+			const forgeBrush &brush = ent->data.brushes[b];
+			float d;
+			if ( !brush.RayIntersection( ls, ld, d ) || d >= best ) {
+				continue;
+			}
+			const idVec3 lp = ls + ld * d;
+			int side = -1;
+			float sideDist = idMath::INFINITY;
+			for ( int s = 0; s < brush.sides.Num(); s++ ) {
+				if ( brush.windings[s].GetNumPoints() < 3 ) {
+					continue;
+				}
+				const float pd = idMath::Fabs( brush.sides[s].plane.Distance( lp ) );
+				if ( pd < sideDist ) {
+					sideDist = pd;
+					side = s;
+				}
+			}
+			if ( side < 0 ) {
+				continue;
+			}
+			best = d;
+			hit.uid = ent->data.uid;
+			hit.brush = b;
+			hit.side = side;
+			point = start + dir * d;
+			normal = brush.sides[ side ].plane.Normal() * axis;
+			found = true;
+		}
+	}
+	return found;
+}
+
+static bool IsFaceSelected( const forgeFaceSel_t &f ) {
+	for ( int i = 0; i < fe->faces.Num(); i++ ) {
+		if ( fe->faces[i].uid == f.uid && fe->faces[i].brush == f.brush && fe->faces[i].side == f.side ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void SelectFace( const forgeFaceSel_t &f, bool add, bool toggle ) {
+	if ( !add && !toggle ) {
+		fe->faces.Clear();
+	}
+	for ( int i = 0; i < fe->faces.Num(); i++ ) {
+		if ( fe->faces[i].uid == f.uid && fe->faces[i].brush == f.brush && fe->faces[i].side == f.side ) {
+			if ( toggle ) {
+				fe->faces.RemoveIndex( i );
+			}
+			return;
+		}
+	}
+	fe->faces.Append( f );
+}
+
+/*
+================
+CollectHandles
+
+The vertex or edge handles of the brushes being edited, in world space for drawing and
+picking, and in entity space for the edit itself.
+================
+*/
+static void CollectHandles( bool edges, idList<forgeCompSel_t> &out, idList<idVec3> &worldPts ) {
+	out.Clear();
+	worldPts.Clear();
+	idList<forgeBrushRef_t> refs;
+	CollectEditBrushes( refs );
+	idList<idVec3> pts;
+	for ( int i = 0; i < refs.Num() && out.Num() < 8192; i++ ) {
+		forgeEntity *ent;
+		forgeBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		if ( !brush || !brush->IsValid() ) {
+			continue;
+		}
+		const idVec3 org = OwnerOrigin( ent );
+		const idMat3 axis = OwnerAxis( ent );
+		const int first = out.Num();
+		if ( !edges ) {
+			Forge_BrushPoints( *brush, pts );
+			for ( int k = 0; k < pts.Num(); k++ ) {
+				forgeCompSel_t &c = out.Alloc();
+				c.uid = refs[i].uid;
+				c.brush = refs[i].brush;
+				c.a = c.b = pts[k];
+				c.edge = false;
+				worldPts.Append( org + pts[k] * axis );
+				worldPts.Append( org + pts[k] * axis );
+			}
+			continue;
+		}
+		for ( int s = 0; s < brush->windings.Num(); s++ ) {
+			const idWinding &w = brush->windings[s];
+			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+				const idVec3 a = w[k].ToVec3();
+				const idVec3 b = w[ ( k + 1 ) % w.GetNumPoints() ].ToVec3();
+				bool dup = false;
+				for ( int j = first; j < out.Num() && !dup; j++ ) {
+					dup = ( out[j].a.Compare( a, 0.05f ) && out[j].b.Compare( b, 0.05f ) ) || ( out[j].a.Compare( b, 0.05f ) && out[j].b.Compare( a, 0.05f ) );
+				}
+				if ( dup ) {
+					continue;
+				}
+				forgeCompSel_t &c = out.Alloc();
+				c.uid = refs[i].uid;
+				c.brush = refs[i].brush;
+				c.a = a;
+				c.b = b;
+				c.edge = true;
+				worldPts.Append( org + a * axis );
+				worldPts.Append( org + b * axis );
+			}
+		}
+	}
+}
+
+static bool CompMatches( const forgeCompSel_t &x, const forgeCompSel_t &y ) {
+	if ( x.uid != y.uid || x.brush != y.brush || x.edge != y.edge ) {
+		return false;
+	}
+	if ( !x.edge ) {
+		return x.a.Compare( y.a, 0.05f );
+	}
+	return ( x.a.Compare( y.a, 0.05f ) && x.b.Compare( y.b, 0.05f ) ) || ( x.a.Compare( y.b, 0.05f ) && x.b.Compare( y.a, 0.05f ) );
+}
+
+static bool IsCompSelected( const forgeCompSel_t &c ) {
+	for ( int i = 0; i < fe->comps.Num(); i++ ) {
+		if ( CompMatches( fe->comps[i], c ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void SelectComp( const forgeCompSel_t &c, bool add, bool toggle ) {
+	if ( !add && !toggle ) {
+		fe->comps.Clear();
+	}
+	for ( int i = 0; i < fe->comps.Num(); i++ ) {
+		if ( CompMatches( fe->comps[i], c ) ) {
+			if ( toggle ) {
+				fe->comps.RemoveIndex( i );
+			}
+			return;
+		}
+	}
+	fe->comps.Append( c );
+}
+
+// the vertex or edge handle under a screen point, or -1
+static int PickHandle( int view, const forgeRect_t &r, const ImVec2 &mouse, const idList<forgeCompSel_t> &handles, const idList<idVec3> &worldPts ) {
+	int best = -1;
+	float bestDist = 8.0f;
+	for ( int i = 0; i < handles.Num(); i++ ) {
+		float d;
+		if ( !handles[i].edge ) {
+			ImVec2 s;
+			if ( !ViewProject( view, r, worldPts[ i * 2 ], s ) ) {
+				continue;
+			}
+			d = idMath::Sqrt( ( s.x - mouse.x ) * ( s.x - mouse.x ) + ( s.y - mouse.y ) * ( s.y - mouse.y ) );
+		} else {
+			ImVec2 s0, s1;
+			if ( view < 0 ) {
+				if ( !ProjectSegment( worldPts[ i * 2 ], worldPts[ i * 2 + 1 ], s0, s1 ) ) {
+					continue;
+				}
+			} else {
+				s0 = OrthoToScreen( fe->ortho[ view ], r, worldPts[ i * 2 ] );
+				s1 = OrthoToScreen( fe->ortho[ view ], r, worldPts[ i * 2 + 1 ] );
+			}
+			d = DistToSegment2D( mouse, s0, s1 ) + 2.0f;	// vertices win over the edges ending in them
+		}
+		if ( d < bestDist ) {
+			bestDist = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+// what a press or click in face/edge/vertex mode hits; returns 1 for a face or handle
+static bool PickComponent( int view, const forgeRect_t &r, const ImVec2 &mouse, forgeFaceSel_t &face, forgeCompSel_t &comp ) {
+	if ( fe->editMode == MODE_FACE ) {
+		idVec3 rs, rd, p, n;
+		ViewRay( view, r, mouse, rs, rd );
+		return PickFace( rs, rd, face, p, n );
+	}
+	idList<forgeCompSel_t> handles;
+	idList<idVec3> worldPts;
+	CollectHandles( fe->editMode == MODE_EDGE, handles, worldPts );
+	const int h = PickHandle( view, r, mouse, handles, worldPts );
+	if ( h < 0 ) {
+		return false;
+	}
+	comp = handles[h];
+	return true;
+}
+
+static bool ComponentIsSelected( const forgeFaceSel_t &face, const forgeCompSel_t &comp ) {
+	return fe->editMode == MODE_FACE ? IsFaceSelected( face ) : IsCompSelected( comp );
+}
+
+static void SelectComponent( const forgeFaceSel_t &face, const forgeCompSel_t &comp, bool add, bool toggle ) {
+	if ( fe->editMode == MODE_FACE ) {
+		SelectFace( face, add, toggle );
+	} else {
+		SelectComp( comp, add, toggle );
+	}
+}
+
+// a click in face/edge/vertex mode; false when it hit no face or handle (the caller then selects objects)
+static bool ComponentClick( int view, const forgeRect_t &r, const ImVec2 &mouse, bool shift, bool ctrl ) {
+	forgeFaceSel_t face;
+	forgeCompSel_t comp;
+	if ( PickComponent( view, r, mouse, face, comp ) ) {
+		SelectComponent( face, comp, shift, ctrl );
+		return true;
+	}
+	if ( !shift && !ctrl ) {
+		fe->faces.Clear();
+		fe->comps.Clear();
+	}
+	return false;
+}
+
+static int ComponentCount( void ) {
+	return fe->editMode == MODE_FACE ? fe->faces.Num() : ( fe->editMode == MODE_OBJECT ? 0 : fe->comps.Num() );
+}
+
+// centre of the selected faces / edges / vertices, for the gizmo
+static bool ComponentPivot( idVec3 &pivot ) {
+	idVec3 sum( 0, 0, 0 );
+	int count = 0;
+	if ( fe->editMode == MODE_FACE ) {
+		for ( int i = 0; i < fe->faces.Num(); i++ ) {
+			forgeEntity *ent;
+			forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			if ( !brush || fe->faces[i].side >= brush->windings.Num() || brush->windings[ fe->faces[i].side ].GetNumPoints() < 3 ) {
+				continue;
+			}
+			sum += OwnerOrigin( ent ) + brush->windings[ fe->faces[i].side ].GetCenter() * OwnerAxis( ent );
+			count++;
+		}
+	} else if ( fe->editMode != MODE_OBJECT ) {
+		for ( int i = 0; i < fe->comps.Num(); i++ ) {
+			forgeEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+			if ( !ent ) {
+				continue;
+			}
+			sum += OwnerOrigin( ent ) + ( fe->comps[i].a + fe->comps[i].b ) * 0.5f * OwnerAxis( ent );
+			count++;
+		}
+	}
+	if ( !count ) {
+		return false;
+	}
+	pivot = sum / (float)count;
+	return true;
+}
+
+static int CompMoveIndex( idList<forgeCompMove_t> &list, int uid, int brush ) {
+	for ( int i = 0; i < list.Num(); i++ ) {
+		if ( list[i].uid == uid && list[i].brush == brush ) {
+			return i;
+		}
+	}
+	forgeCompMove_t &m = list.Alloc();
+	m.uid = uid;
+	m.brush = brush;
+	return list.Num() - 1;
+}
+
+// the brush points a face/edge/vertex drag moves, grouped by brush, in entity space
+static void CollectCompMoves( idList<forgeCompMove_t> &out ) {
+	out.Clear();
+	if ( fe->editMode == MODE_FACE ) {
+		for ( int i = 0; i < fe->faces.Num(); i++ ) {
+			const forgeFaceSel_t &f = fe->faces[i];
+			forgeBrush *brush = FindBrush( f.uid, f.brush, NULL );
+			if ( !brush || f.side >= brush->windings.Num() ) {
+				continue;
+			}
+			const int m = CompMoveIndex( out, f.uid, f.brush );
+			const idWinding &w = brush->windings[ f.side ];
+			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+				out[m].points.Append( w[k].ToVec3() );
+			}
+		}
+		return;
+	}
+	for ( int i = 0; i < fe->comps.Num(); i++ ) {
+		const forgeCompSel_t &c = fe->comps[i];
+		if ( !FindBrush( c.uid, c.brush, NULL ) ) {
+			continue;
+		}
+		const int m = CompMoveIndex( out, c.uid, c.brush );
+		out[m].points.Append( c.a );
+		if ( c.edge ) {
+			out[m].points.Append( c.b );
+		}
+	}
+}
+
+// moves the dragged points by a world delta (the drag has restored the start state already)
+static void ApplyComponentMove( const idVec3 &delta ) {
+	bool failed = false;
+	for ( int i = 0; i < fe->drag.compItems.Num(); i++ ) {
+		const forgeCompMove_t &m = fe->drag.compItems[i];
+		forgeEntity *ent;
+		forgeBrush *brush = FindBrush( m.uid, m.brush, &ent );
+		if ( !brush ) {
+			continue;
+		}
+		const idVec3 localDelta = delta * OwnerAxis( ent ).Transpose();
+		forgeBrush moved;
+		if ( Forge_MoveBrushPoints( *brush, m.points, localDelta, moved ) ) {
+			*brush = moved;
+		} else {
+			failed = true;	// it would collapse: this brush stays as it was
+		}
+		MarkEntityChanged( ent, true );
+	}
+	fe->drag.lastDelta = delta;
+	fe->drag.compFailed = failed;
+}
+
+// after a face/edge/vertex drag: the selection follows the moved points
+static void FinishComponentDrag( void ) {
+	const idVec3 delta = fe->drag.lastDelta;
+	for ( int i = 0; i < fe->comps.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
+		if ( ent ) {
+			const idVec3 ld = delta * OwnerAxis( ent ).Transpose();
+			fe->comps[i].a += ld;
+			fe->comps[i].b += ld;
+		}
+	}
+	// a moved face keeps its normal; its index can change when the hull is rebuilt
+	for ( int i = fe->faces.Num() - 1; i >= 0; i-- ) {
+		forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		int found = -1;
+		if ( brush && i < fe->drag.faceNormals.Num() ) {
+			for ( int s = 0; s < brush->sides.Num() && found < 0; s++ ) {
+				if ( brush->windings[s].GetNumPoints() >= 3 && brush->sides[s].plane.Normal() * fe->drag.faceNormals[i] > 0.999f ) {
+					found = s;
+				}
+			}
+		}
+		if ( found < 0 ) {
+			fe->faces.RemoveIndex( i );
+		} else {
+			fe->faces[i].side = found;
+		}
+	}
+	if ( fe->drag.compFailed ) {
+		fe->Message( true, "some brushes would have lost their volume and were left as they were" );
+	}
+}
+
+static void BeginComponentDrag( void ) {
+	forgeDrag_t &d = fe->drag;
+	CollectCompMoves( d.compItems );
+	d.faceNormals.Clear();
+	for ( int i = 0; i < fe->faces.Num(); i++ ) {
+		forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, NULL );
+		d.faceNormals.Append( brush && fe->faces[i].side < brush->sides.Num() ? brush->sides[ fe->faces[i].side ].plane.Normal() : vec3_origin );
+	}
+	d.lastDelta.Zero();
+	d.compFailed = false;
+	// the drag touches the owners of the moved brushes, not the selected objects
+	d.items.Clear();
+	for ( int i = 0; i < d.compItems.Num(); i++ ) {
+		forgeSel_t s;
+		s.uid = d.compItems[i].uid;
+		s.brush = d.compItems[i].brush;
+		d.items.Append( s );
+	}
+}
+
+/*
+===============================================================================
+
+	Draw tool: drag out a new brush in a grid view (its depth is the depth of the
+	last brush drawn there) or on a surface in the 3D view.
+
+===============================================================================
+*/
+
+static const char *shapeNames[ SHAPE_COUNT ] = { "Box", "Cylinder", "Cone", "Pyramid", "Wedge", "Sphere" };
+
+static bool DrawBounds( idBounds &b ) {
+	const int ua = fe->drawAxis;
+	const int a0 = ( ua + 1 ) % 3;
+	const int a1 = ( ua + 2 ) % 3;
+	b[0][a0] = Min( fe->drawStart[a0], fe->drawEnd[a0] );
+	b[1][a0] = Max( fe->drawStart[a0], fe->drawEnd[a0] );
+	b[0][a1] = Min( fe->drawStart[a1], fe->drawEnd[a1] );
+	b[1][a1] = Max( fe->drawStart[a1], fe->drawEnd[a1] );
+	const float height = Max( fe->drawHi[ua] - fe->drawLo[ua], 1.0f );
+	if ( fe->drawView >= 0 ) {
+		b[0][ua] = fe->drawLo[ua];
+		b[1][ua] = fe->drawLo[ua] + height;
+	} else if ( fe->drawSign > 0.0f ) {
+		b[0][ua] = fe->drawStart[ua];
+		b[1][ua] = fe->drawStart[ua] + height;
+	} else {
+		b[0][ua] = fe->drawStart[ua] - height;
+		b[1][ua] = fe->drawStart[ua];
+	}
+	return b[1][a0] - b[0][a0] > 0.1f && b[1][a1] - b[0][a1] > 0.1f;
+}
+
+static idVec3 SnapPoint( const idVec3 &p ) {
+	return fe->snap ? SnapVec( p, (float)fe->GridSize() ) : p;
+}
+
+static void DrawToolPress( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	fe->drawing = true;
+	fe->drawView = view;
+	fe->drawPressMouse = mouse;
+	if ( view >= 0 ) {
+		int ax, ay, dz;
+		OrthoAxes( fe->ortho[ view ].type, ax, ay, dz );
+		const idVec2 p = ScreenToOrtho( fe->ortho[ view ], r, mouse );
+		fe->drawStart.Zero();
+		fe->drawStart[ax] = p.x;
+		fe->drawStart[ay] = p.y;
+		fe->drawStart = SnapPoint( fe->drawStart );
+		fe->drawStart[dz] = fe->drawLo[dz];
+		fe->drawAxis = dz;
+		fe->drawSign = 1.0f;
+	} else {
+		idVec3 rs, rd, p, n;
+		forgeFaceSel_t f;
+		fe->drawAxis = 2;
+		fe->drawSign = 1.0f;
+		MouseRay( mouse, rs, rd );
+		if ( PickFace( rs, rd, f, p, n ) ) {
+			// stand on the face along its main axis
+			int ua = 0;
+			for ( int k = 1; k < 3; k++ ) {
+				if ( idMath::Fabs( n[k] ) > idMath::Fabs( n[ua] ) ) {
+					ua = k;
+				}
+			}
+			fe->drawAxis = ua;
+			fe->drawSign = n[ua] >= 0.0f ? 1.0f : -1.0f;
+		} else if ( !RayPlane( rs, rd, vec3_origin, idVec3( 0, 0, 1 ), p ) ) {
+			p = rs + rd * 256.0f;
+		}
+		const int ua = fe->drawAxis;
+		const float base = fe->snap ? SnapValue( p[ua], (float)fe->GridSize() ) : p[ua];
+		fe->drawStart = SnapPoint( p );
+		fe->drawStart[ua] = base;
+	}
+	fe->drawEnd = fe->drawStart;
+}
+
+static void DrawToolUpdate( const forgeRect_t &r, const ImVec2 &mouse ) {
+	const int ua = fe->drawAxis;
+	if ( fe->drawView >= 0 ) {
+		int ax, ay, dz;
+		OrthoAxes( fe->ortho[ fe->drawView ].type, ax, ay, dz );
+		const idVec2 p = ScreenToOrtho( fe->ortho[ fe->drawView ], r, mouse );
+		idVec3 e = fe->drawStart;
+		e[ax] = p.x;
+		e[ay] = p.y;
+		e = SnapPoint( e );
+		e[ua] = fe->drawStart[ua];
+		fe->drawEnd = e;
+	} else {
+		idVec3 rs, rd, hit;
+		MouseRay( mouse, rs, rd );
+		idVec3 n( 0, 0, 0 );
+		n[ua] = 1.0f;
+		if ( RayPlane( rs, rd, fe->drawStart, n, hit ) || RayPlane( rs, rd, fe->drawStart, -n, hit ) ) {
+			hit = SnapPoint( hit );
+			hit[ua] = fe->drawStart[ua];
+			fe->drawEnd = hit;
+		}
+	}
+}
+
+// returns false when the press was a click (nothing drawn), so the caller can select instead
+static bool DrawToolFinish( void ) {
+	fe->drawing = false;
+	idBounds b;
+	if ( !DrawBounds( b ) ) {
+		return false;
+	}
+	forgeBrush brush;
+	const char *material = forge_defaultMaterial.GetString();
+	if ( !Forge_MakeShape( (forgeShape_t)fe->drawShape, b, fe->drawAxis, fe->drawSides, material, brush ) ) {
+		fe->Message( true, "that %s is too thin to make a brush", shapeNames[ fe->drawShape ] );
+		return true;
+	}
+	forgeEntity *world = fe->doc.World();
+	fe->doc.BeginChange( va( "Draw %s", shapeNames[ fe->drawShape ] ) );
+	fe->doc.Touch( world );
+	const int index = world->data.brushes.Append( brush );
+	MarkEntityChanged( world, true );
+	fe->doc.EndChange();
+	SelectItem( world->data.uid, index, false, false );
+	// the next brush drawn in another view gets the same extent on these axes
+	for ( int k = 0; k < 3; k++ ) {
+		fe->drawLo[k] = b[0][k];
+		fe->drawHi[k] = b[1][k];
+	}
+	return true;
+}
+
+/*
+===============================================================================
+
+	Clip tool: two points in a grid view (the plane also runs along the view's
+	depth) or three points on surfaces in the 3D view.
+
+===============================================================================
+*/
+
+static bool ClipPlane( idPlane &plane ) {
+	const idList<idVec3> &p = fe->clipPoints;
+	idVec3 n;
+	if ( fe->clipView >= 0 && p.Num() == 2 ) {
+		int ax, ay, dz;
+		OrthoAxes( fe->ortho[ fe->clipView ].type, ax, ay, dz );
+		idVec3 depth( 0, 0, 0 );
+		depth[dz] = 1.0f;
+		n = ( p[1] - p[0] ).Cross( depth );
+	} else if ( fe->clipView < 0 && p.Num() == 3 ) {
+		n = ( p[1] - p[0] ).Cross( p[2] - p[0] );
+	} else {
+		return false;
+	}
+	if ( n.Normalize() < 1e-4f ) {
+		return false;
+	}
+	plane = idPlane( n, n * p[0] );
+	if ( fe->clipFlip ) {
+		plane = -plane;
+	}
+	return true;
+}
+
+static float ClipDepth( int dz ) {
+	idBounds b = SelectionBounds();
+	return b.IsCleared() ? 0.0f : b.GetCenter()[dz];
+}
+
+static void ClipToolPress( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	fe->clipDragPoint = -1;
+	if ( view >= 0 ) {
+		// grab a point that is already there
+		if ( fe->clipView == view ) {
+			for ( int i = 0; i < fe->clipPoints.Num(); i++ ) {
+				ImVec2 s = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[i] );
+				if ( idMath::Fabs( s.x - mouse.x ) < 7.0f && idMath::Fabs( s.y - mouse.y ) < 7.0f ) {
+					fe->clipDragPoint = i;
+					return;
+				}
+			}
+		}
+		if ( fe->clipView != view || fe->clipPoints.Num() >= 2 ) {
+			fe->clipPoints.Clear();
+			fe->clipView = view;
+		}
+		int ax, ay, dz;
+		OrthoAxes( fe->ortho[ view ].type, ax, ay, dz );
+		const idVec2 p = ScreenToOrtho( fe->ortho[ view ], r, mouse );
+		idVec3 q( 0, 0, 0 );
+		q[ax] = p.x;
+		q[ay] = p.y;
+		q = SnapPoint( q );
+		q[dz] = ClipDepth( dz );
+		fe->clipDragPoint = fe->clipPoints.Append( q );
+		return;
+	}
+	idVec3 rs, rd, p, n;
+	forgeFaceSel_t f;
+	MouseRay( mouse, rs, rd );
+	if ( !PickFace( rs, rd, f, p, n ) ) {
+		return;
+	}
+	if ( fe->clipView >= 0 || fe->clipPoints.Num() >= 3 ) {
+		fe->clipPoints.Clear();
+		fe->clipView = -1;
+	}
+	fe->clipPoints.Append( SnapPoint( p ) );
+}
+
+static void ClipToolDrag( const forgeRect_t &r, const ImVec2 &mouse ) {
+	const int i = fe->clipDragPoint;
+	if ( i < 0 || i >= fe->clipPoints.Num() || fe->clipView < 0 ) {
+		return;
+	}
+	int ax, ay, dz;
+	OrthoAxes( fe->ortho[ fe->clipView ].type, ax, ay, dz );
+	const idVec2 p = ScreenToOrtho( fe->ortho[ fe->clipView ], r, mouse );
+	idVec3 q = fe->clipPoints[i];
+	q[ax] = p.x;
+	q[ay] = p.y;
+	q = SnapPoint( q );
+	q[dz] = fe->clipPoints[i][dz];
+	fe->clipPoints[i] = q;
+}
+
+static void ClearClip( void ) {
+	fe->clipPoints.Clear();
+	fe->clipView = -1;
+	fe->clipDragPoint = -1;
+}
+
+// the clip result for every brush being edited, worked out once per UI frame for the previews
+static void UpdateClipPreview( void ) {
+	const int frame = ImGui::GetFrameCount();
+	if ( fe->clipPreviewFrame == frame ) {
+		return;
+	}
+	fe->clipPreviewFrame = frame;
+	fe->clipPreview.Clear();
+	idPlane plane;
+	if ( fe->tool != TOOL_CLIP || !ClipPlane( plane ) ) {
+		return;
+	}
+	idList<forgeBrushRef_t> refs;
+	CollectEditBrushes( refs );
+	for ( int i = 0; i < refs.Num() && i < 64; i++ ) {
+		forgeEntity *ent;
+		forgeBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		if ( !brush || !brush->IsValid() ) {
+			continue;
+		}
+		const idVec3 org = OwnerOrigin( ent );
+		const idMat3 axis = OwnerAxis( ent );
+		const idPlane lp = WorldPlaneToLocal( plane, org, axis );
+		if ( !Forge_BrushCrossesPlane( *brush, lp ) ) {
+			continue;
+		}
+		for ( int side = 0; side < 2; side++ ) {
+			forgeClipPreview_t &cp = fe->clipPreview.Alloc();
+			cp.org = org;
+			cp.axis = axis;
+			cp.kept = ( side == 0 );
+			if ( !Forge_ClipBrush( *brush, lp, side != 0, NULL, cp.brush ) ) {
+				fe->clipPreview.RemoveIndex( fe->clipPreview.Num() - 1 );
+			}
+		}
+	}
+}
+
+// keeps the side behind the plane (Tab flips it); split keeps both parts as separate brushes
+static void ApplyClip( bool split ) {
+	idPlane plane;
+	if ( !ClipPlane( plane ) ) {
+		fe->Message( true, "place %s clip points first", fe->clipView >= 0 ? "two" : "three" );
+		return;
+	}
+	idList<forgeBrushRef_t> refs;
+	CollectEditBrushes( refs );
+	if ( !refs.Num() ) {
+		fe->Message( true, "select the brushes to clip first" );
+		return;
+	}
+	fe->doc.BeginChange( split ? "Split brushes" : "Clip brushes" );
+	int changed = 0;
+	idList<forgeSel_t> newSel;
+	for ( int i = 0; i < refs.Num(); i++ ) {
+		forgeEntity *ent;
+		forgeBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+		if ( !brush ) {
+			continue;
+		}
+		const idPlane lp = WorldPlaneToLocal( plane, OwnerOrigin( ent ), OwnerAxis( ent ) );
+		if ( !Forge_BrushCrossesPlane( *brush, lp ) ) {
+			continue;
+		}
+		forgeBrush back, front;
+		const bool haveBack = Forge_ClipBrush( *brush, lp, false, NULL, back );
+		const bool haveFront = Forge_ClipBrush( *brush, lp, true, NULL, front );
+		if ( !haveBack || !haveFront ) {
+			continue;
+		}
+		fe->doc.Touch( ent );
+		ent->data.brushes[ refs[i].brush ] = back;
+		if ( split ) {
+			const int index = ent->data.brushes.Append( front );
+			if ( ent->IsWorld() ) {
+				forgeSel_t s;
+				s.uid = ent->data.uid;
+				s.brush = index;
+				newSel.Append( s );
+			}
+		}
+		MarkEntityChanged( ent, true );
+		changed++;
+	}
+	fe->doc.EndChange();
+	for ( int i = 0; i < newSel.Num(); i++ ) {
+		SelectItem( newSel[i].uid, newSel[i].brush, true, false );
+	}
+	fe->Message( false, "%s %d brush%s", split ? "split" : "clipped", changed, changed == 1 ? "" : "es" );
+	ClearClip();
+}
+
+/*
+===============================================================================
+
+	CSG on world brushes
+
+===============================================================================
+*/
+
+static void SelectedWorldBrushes( idList<int> &out ) {
+	out.Clear();
+	forgeEntity *world = fe->doc.World();
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const forgeSel_t &s = fe->selection[i];
+		if ( world && s.uid == world->data.uid && s.brush >= 0 && s.brush < world->data.brushes.Num() && out.FindIndex( s.brush ) < 0 ) {
+			out.Append( s.brush );
+		}
+	}
+}
+
+// replaces the world's brush list and selects the given new indices
+static void ReplaceWorldBrushes( forgeEntity *world, const idList<forgeBrush> &brushes, const idList<int> &select ) {
+	world->data.brushes = brushes;
+	MarkEntityChanged( world, true );
+	fe->faces.Clear();
+	fe->comps.Clear();
+	ClearSelection();
+	for ( int i = 0; i < select.Num(); i++ ) {
+		SelectItem( world->data.uid, select[i], true, false );
+	}
+}
+
+// the selected world brushes carve every other world brush they overlap
+static void CsgSubtract( void ) {
+	idList<int> cutters;
+	SelectedWorldBrushes( cutters );
+	if ( !cutters.Num() ) {
+		fe->Message( true, "select the world brushes to subtract with first" );
+		return;
+	}
+	forgeEntity *world = fe->doc.World();
+	idList<forgeBrush> result;
+	idList<int> select;
+	int carved = 0;
+	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
+		const forgeBrush &b = world->data.brushes[i];
+		if ( cutters.FindIndex( i ) >= 0 ) {
+			select.Append( result.Append( b ) );
+			continue;
+		}
+		idList<forgeBrush> pieces;
+		pieces.Append( b );
+		bool touched = false;
+		for ( int c = 0; c < cutters.Num(); c++ ) {
+			const forgeBrush &cutter = world->data.brushes[ cutters[c] ];
+			idList<forgeBrush> next;
+			for ( int p = 0; p < pieces.Num(); p++ ) {
+				idList<forgeBrush> frags;
+				if ( Forge_SubtractBrush( pieces[p], cutter, frags ) ) {
+					next.Append( frags );
+					touched = true;
+				} else {
+					next.Append( pieces[p] );
+				}
+			}
+			pieces = next;
+		}
+		if ( touched ) {
+			carved++;
+		}
+		result.Append( pieces );
+	}
+	if ( !carved ) {
+		fe->Message( false, "the selected brushes don't overlap any other world brush" );
+		return;
+	}
+	fe->doc.BeginChange( "Subtract" );
+	fe->doc.Touch( world );
+	ReplaceWorldBrushes( world, result, select );
+	fe->doc.EndChange();
+	fe->Message( false, "carved %d brush%s", carved, carved == 1 ? "" : "es" );
+}
+
+// each selected world brush becomes walls of grid-size thickness around its old volume
+static void CsgHollow( void ) {
+	idList<int> sel;
+	SelectedWorldBrushes( sel );
+	if ( !sel.Num() ) {
+		fe->Message( true, "select the world brushes to hollow first" );
+		return;
+	}
+	const float thickness = (float)fe->GridSize();
+	forgeEntity *world = fe->doc.World();
+	idList<forgeBrush> result;
+	idList<int> select;
+	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
+		if ( sel.FindIndex( i ) < 0 ) {
+			result.Append( world->data.brushes[i] );
+			continue;
+		}
+		idList<forgeBrush> walls;
+		Forge_HollowBrush( world->data.brushes[i], thickness, walls );
+		if ( !walls.Num() ) {
+			select.Append( result.Append( world->data.brushes[i] ) );	// too thin to hollow
+			continue;
+		}
+		for ( int w = 0; w < walls.Num(); w++ ) {
+			select.Append( result.Append( walls[w] ) );
+		}
+	}
+	fe->doc.BeginChange( "Hollow" );
+	fe->doc.Touch( world );
+	ReplaceWorldBrushes( world, result, select );
+	fe->doc.EndChange();
+}
+
+// the convex hull of the selected world brushes replaces them
+static void CsgMerge( void ) {
+	idList<int> sel;
+	SelectedWorldBrushes( sel );
+	if ( sel.Num() < 2 ) {
+		fe->Message( true, "select two or more world brushes to merge" );
+		return;
+	}
+	forgeEntity *world = fe->doc.World();
+	idList<idVec3> pts, all;
+	for ( int i = 0; i < sel.Num(); i++ ) {
+		Forge_BrushPoints( world->data.brushes[ sel[i] ], pts );
+		all.Append( pts );
+	}
+	forgeBrush merged;
+	if ( !Forge_BrushFromPoints( all, &world->data.brushes[ sel[0] ], NULL, merged ) ) {
+		fe->Message( true, "those brushes can't be merged (too many corners or no volume)" );
+		return;
+	}
+	idList<forgeBrush> result;
+	idList<int> select;
+	for ( int i = 0; i < world->data.brushes.Num(); i++ ) {
+		if ( sel.FindIndex( i ) < 0 ) {
+			result.Append( world->data.brushes[i] );
+		}
+	}
+	select.Append( result.Append( merged ) );
+	fe->doc.BeginChange( "Merge" );
+	fe->doc.Touch( world );
+	ReplaceWorldBrushes( world, result, select );
+	fe->doc.EndChange();
+}
+
+/*
+===============================================================================
+
+	Materials on faces and brushes
+
+===============================================================================
+*/
+
+// face mode: the selected faces; otherwise every face of the selected brushes, and patches
+static void ApplyMaterial( const char *material ) {
+	if ( !material || !material[0] ) {
+		return;
+	}
+	int count = 0;
+	fe->doc.BeginChange( "Apply material" );
+	if ( fe->editMode == MODE_FACE && fe->faces.Num() ) {
+		for ( int i = 0; i < fe->faces.Num(); i++ ) {
+			forgeEntity *ent;
+			forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
+				continue;
+			}
+			fe->doc.Touch( ent );
+			brush->sides[ fe->faces[i].side ].material = material;
+			MarkEntityChanged( ent, true );
+			count++;
+		}
+	} else {
+		idList<forgeBrushRef_t> refs;
+		CollectEditBrushes( refs );
+		for ( int i = 0; i < refs.Num(); i++ ) {
+			forgeEntity *ent;
+			forgeBrush *brush = FindBrush( refs[i].uid, refs[i].brush, &ent );
+			if ( !brush ) {
+				continue;
+			}
+			fe->doc.Touch( ent );
+			for ( int s = 0; s < brush->sides.Num(); s++ ) {
+				brush->sides[s].material = material;
+			}
+			MarkEntityChanged( ent, true );
+			count++;
+		}
+		for ( int i = 0; i < fe->selection.Num(); i++ ) {
+			forgeEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+			if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() ) {
+				fe->doc.Touch( ent );
+				for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
+					ent->data.patches[p].material = material;
+				}
+				MarkEntityChanged( ent, true );
+				count++;
+			}
+		}
+	}
+	fe->doc.EndChange();
+	if ( !count ) {
+		fe->Message( true, "select faces or brushes to apply %s to", material );
+	}
+}
+
+enum forgeFaceOp_t {
+	FACEOP_PARAMS,		// set the given texture parameters (only the fields in mask)
+	FACEOP_FIT,
+	FACEOP_RESET,
+	FACEOP_FLIP_S,
+	FACEOP_FLIP_T,
+	FACEOP_ROTATE,		// by value degrees
+	FACEOP_SHIFT_S,		// by value repeats
+	FACEOP_SHIFT_T,
+	FACEOP_COPY_FIRST	// the first selected face's alignment on the others
+};
+
+static void FaceTextureOp( forgeFaceOp_t op, const forgeTexParams_t &params, int mask, float value, bool mergeable ) {
+	if ( !fe->faces.Num() ) {
+		return;
+	}
+	idVec3 firstMat[2];
+	{
+		forgeBrush *first = FindBrush( fe->faces[0].uid, fe->faces[0].brush, NULL );
+		if ( !first || fe->faces[0].side >= first->sides.Num() ) {
+			return;
+		}
+		firstMat[0] = first->sides[ fe->faces[0].side ].texMat[0];
+		firstMat[1] = first->sides[ fe->faces[0].side ].texMat[1];
+	}
+	static const char *names[] = { "Texture", "Fit texture", "Reset texture", "Flip texture", "Flip texture", "Rotate texture", "Shift texture", "Shift texture", "Copy alignment" };
+	fe->doc.BeginChange( names[ op ], mergeable );
+	for ( int i = 0; i < fe->faces.Num(); i++ ) {
+		forgeEntity *ent;
+		forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+		if ( !brush || fe->faces[i].side >= brush->sides.Num() ) {
+			continue;
+		}
+		fe->doc.Touch( ent );
+		forgeBrushSide_t &side = brush->sides[ fe->faces[i].side ];
+		forgeTexParams_t p;
+		Forge_TexMatToParams( side.texMat, p );
+		switch ( op ) {
+			case FACEOP_PARAMS:
+				if ( mask & 1 ) { p.sizeS = params.sizeS; }
+				if ( mask & 2 ) { p.sizeT = params.sizeT; }
+				if ( mask & 4 ) { p.rotation = params.rotation; }
+				if ( mask & 8 ) { p.offsetS = params.offsetS; }
+				if ( mask & 16 ) { p.offsetT = params.offsetT; }
+				Forge_ParamsToTexMat( p, side.texMat );
+				break;
+			case FACEOP_FIT:
+				Forge_FitTexture( *brush, fe->faces[i].side, fe->fitRepeat[0], fe->fitRepeat[1], OwnerOrigin( ent ) );
+				break;
+			case FACEOP_RESET:
+				Forge_DefaultTexMat( side.texMat, 128.0f );
+				break;
+			case FACEOP_FLIP_S:
+				side.texMat[0] = -side.texMat[0];
+				break;
+			case FACEOP_FLIP_T:
+				side.texMat[1] = -side.texMat[1];
+				break;
+			case FACEOP_ROTATE:
+				p.rotation += value;
+				Forge_ParamsToTexMat( p, side.texMat );
+				break;
+			case FACEOP_SHIFT_S:
+				side.texMat[0].z += value;
+				break;
+			case FACEOP_SHIFT_T:
+				side.texMat[1].z += value;
+				break;
+			case FACEOP_COPY_FIRST:
+				side.texMat[0] = firstMat[0];
+				side.texMat[1] = firstMat[1];
+				break;
+		}
+		MarkEntityChanged( ent, true );
+	}
+	fe->doc.EndChange();
+}
+
+static void DrawFaceInspector( void ) {
+	forgeEntity *ent;
+	forgeBrush *brush = FindBrush( fe->faces[0].uid, fe->faces[0].brush, &ent );
+	if ( !brush || fe->faces[0].side >= brush->sides.Num() ) {
+		return;
+	}
+	forgeBrushSide_t &side = brush->sides[ fe->faces[0].side ];
+	ImGui::Text( "%d face%s selected", fe->faces.Num(), fe->faces.Num() == 1 ? "" : "s" );
+	ImGui::TextDisabled( "Values shown are the first face's" );
+	ImGui::Separator();
+
+	idStr mat;
+	if ( InputTextCommit( "Material##face", side.material, mat ) && mat.Length() ) {
+		ApplyMaterial( mat );
+	}
+	if ( ImGui::Button( "Use browser material" ) ) {
+		ApplyMaterial( forge_defaultMaterial.GetString() );
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Apply %s (picked in the Materials tab)", forge_defaultMaterial.GetString() );
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button( "Pick" ) ) {
+		forge_defaultMaterial.SetString( side.material );
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Make this face's material the one new brushes and Apply use" );
+	}
+
+	ImGui::SeparatorText( "Alignment" );
+	forgeTexParams_t p;
+	Forge_TexMatToParams( side.texMat, p );
+	forgeTexParams_t edit = p;
+	int mask = 0;
+	ImGui::PushItemWidth( -90.0f );
+	if ( ImGui::DragFloat( "Size S", &edit.sizeS, 1.0f, -4096.0f, 4096.0f, "%.2f" ) ) { mask |= 1; }
+	if ( ImGui::DragFloat( "Size T", &edit.sizeT, 1.0f, -4096.0f, 4096.0f, "%.2f" ) ) { mask |= 2; }
+	if ( ImGui::DragFloat( "Rotation", &edit.rotation, 0.5f, -360.0f, 360.0f, "%.1f" ) ) { mask |= 4; }
+	if ( ImGui::DragFloat( "Offset S", &edit.offsetS, 0.005f, -16.0f, 16.0f, "%.3f" ) ) { mask |= 8; }
+	if ( ImGui::DragFloat( "Offset T", &edit.offsetT, 0.005f, -16.0f, 16.0f, "%.3f" ) ) { mask |= 16; }
+	ImGui::PopItemWidth();
+	if ( mask ) {
+		FaceTextureOp( FACEOP_PARAMS, edit, mask, 0.0f, true );
+	}
+	ImGui::TextDisabled( "Size is world units per repeat; offsets are in repeats" );
+
+	const forgeTexParams_t none = p;
+	const float shift = 1.0f / 16.0f;
+	if ( ImGui::Button( "S -" ) ) { FaceTextureOp( FACEOP_SHIFT_S, none, 0, -shift, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "S +" ) ) { FaceTextureOp( FACEOP_SHIFT_S, none, 0, shift, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "T -" ) ) { FaceTextureOp( FACEOP_SHIFT_T, none, 0, -shift, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "T +" ) ) { FaceTextureOp( FACEOP_SHIFT_T, none, 0, shift, false ); }
+	if ( ImGui::Button( "Rotate -90" ) ) { FaceTextureOp( FACEOP_ROTATE, none, 0, -90.0f, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "Rotate +90" ) ) { FaceTextureOp( FACEOP_ROTATE, none, 0, 90.0f, false ); }
+	if ( ImGui::Button( "Flip S" ) ) { FaceTextureOp( FACEOP_FLIP_S, none, 0, 0.0f, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "Flip T" ) ) { FaceTextureOp( FACEOP_FLIP_T, none, 0, 0.0f, false ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "Reset" ) ) { FaceTextureOp( FACEOP_RESET, none, 0, 0.0f, false ); }
+
+	ImGui::SetNextItemWidth( 110.0f );
+	ImGui::InputFloat2( "##fitrepeat", fe->fitRepeat, "%.2f" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Fit" ) ) { FaceTextureOp( FACEOP_FIT, none, 0, 0.0f, false ); }
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Stretch the texture to repeat exactly this many times across each face" );
+	}
+	if ( fe->faces.Num() > 1 && ImGui::Button( "Copy alignment from first face" ) ) {
+		FaceTextureOp( FACEOP_COPY_FIRST, none, 0, 0.0f, false );
+	}
+	if ( fe->faces.Num() > 1 && ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Brush textures are anchored to the world, so faces on one plane (or parallel ones) then line up seamlessly" );
+	}
+}
+
+/*
+===============================================================================
+
+	Material browser
+
+===============================================================================
+*/
+
+static void RefreshMaterialList( void ) {
+	const int count = declManager->GetNumDecls( DECL_MATERIAL );
+	if ( count == fe->materialListCount && fe->materialListFilter == fe->materialFilter && fe->materialListTexturesOnly == fe->texturesOnly ) {
+		return;
+	}
+	fe->materialListCount = count;
+	fe->materialListFilter = fe->materialFilter;
+	fe->materialListTexturesOnly = fe->texturesOnly;
+	fe->materialList.Clear();
+	for ( int i = 0; i < count; i++ ) {
+		// names only: parsing every material up front would load every image
+		const idDecl *decl = declManager->DeclByIndex( DECL_MATERIAL, i, false );
+		if ( !decl ) {
+			continue;
+		}
+		const char *name = decl->GetName();
+		if ( fe->texturesOnly && idStr::Icmpn( name, "textures/", 9 ) ) {
+			continue;
+		}
+		if ( fe->materialFilter[0] && idStr::FindText( name, fe->materialFilter, false ) < 0 ) {
+			continue;
+		}
+		fe->materialList.Append( i );
+	}
+}
+
+// the material's editor image, loaded on demand (only for thumbnails that are on screen)
+static idImage *MaterialThumbnail( int declIndex ) {
+	const idMaterial *mat = static_cast<const idMaterial *>( declManager->DeclByIndex( DECL_MATERIAL, declIndex, true ) );
+	if ( !mat ) {
+		return NULL;
+	}
+	idImage *img = mat->GetEditorImage();
+	if ( !img || img->type != TT_2D ) {
+		return NULL;
+	}
+	if ( img->texnum == idImage::TEXTURE_NOT_LOADED ) {
+		img->Bind();
+	}
+	return img->texnum == idImage::TEXTURE_NOT_LOADED ? NULL : img;
+}
+
+static void DrawMaterials( void ) {
+	ImGui::SetNextItemWidth( 260.0f );
+	ImGui::InputTextWithHint( "##matfilter", "Filter materials", fe->materialFilter, sizeof( fe->materialFilter ) );
+	ImGui::SameLine();
+	ImGui::Checkbox( "textures/ only", &fe->texturesOnly );
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth( 120.0f );
+	ImGui::SliderFloat( "##thumb", &fe->thumbSize, 32.0f, 192.0f, "size %.0f" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Apply to selection" ) ) {
+		ApplyMaterial( forge_defaultMaterial.GetString() );
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled( "%s", forge_defaultMaterial.GetString() );
+
+	RefreshMaterialList();
+	ImGui::BeginChild( "##matgrid", ImVec2( 0, 0 ), ImGuiChildFlags_None );
+	const float cell = fe->thumbSize + 8.0f;
+	const int cols = Max( 1, (int)( ImGui::GetContentRegionAvail().x / cell ) );
+	const int rows = ( fe->materialList.Num() + cols - 1 ) / cols;
+	const char *current = forge_defaultMaterial.GetString();
+	ImGuiListClipper clipper;
+	clipper.Begin( rows, cell );
+	while ( clipper.Step() ) {
+		for ( int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++ ) {
+			for ( int c = 0; c < cols; c++ ) {
+				const int item = row * cols + c;
+				if ( item >= fe->materialList.Num() ) {
+					break;
+				}
+				if ( c ) {
+					ImGui::SameLine();
+				}
+				const int declIndex = fe->materialList[ item ];
+				const idDecl *decl = declManager->DeclByIndex( DECL_MATERIAL, declIndex, false );
+				const char *name = decl ? decl->GetName() : "";
+				ImGui::PushID( item );
+				const ImVec2 pos = ImGui::GetCursorScreenPos();
+				ImGui::InvisibleButton( "##mat", ImVec2( fe->thumbSize, fe->thumbSize ) );
+				const bool hovered = ImGui::IsItemHovered();
+				if ( ImGui::IsItemClicked() ) {
+					forge_defaultMaterial.SetString( name );
+				}
+				if ( hovered && ImGui::IsMouseDoubleClicked( ImGuiMouseButton_Left ) ) {
+					ApplyMaterial( name );
+				}
+				if ( hovered ) {
+					ImGui::SetTooltip( "%s\nClick to pick, double-click to apply to the selection", name );
+				}
+				ImDrawList *dl = ImGui::GetWindowDrawList();
+				const ImVec2 end = pos + ImVec2( fe->thumbSize, fe->thumbSize );
+				if ( ImGui::IsItemVisible() ) {
+					idImage *img = MaterialThumbnail( declIndex );
+					if ( img ) {
+						dl->AddImage( ImTextureRef( (ImTextureID)img->texnum ), pos, end );
+					} else {
+						dl->AddRectFilled( pos, end, IM_COL32( 60, 60, 66, 255 ) );
+					}
+					// the last part of the name, so similar materials can be told apart
+					const char *shortName = name;
+					for ( const char *s = name; *s; s++ ) {
+						if ( *s == '/' && s[1] ) {
+							shortName = s + 1;
+						}
+					}
+					dl->AddRectFilled( ImVec2( pos.x, end.y - 16.0f ), end, IM_COL32( 0, 0, 0, 170 ) );
+					dl->PushClipRect( pos, end, true );
+					dl->AddText( ImVec2( pos.x + 3.0f, end.y - 15.0f ), IM_COL32( 230, 230, 230, 255 ), shortName );
+					dl->PopClipRect();
+				}
+				if ( !idStr::Icmp( name, current ) ) {
+					dl->AddRect( pos, end, COLOR_SELECTED, 0.0f, 0, 3.0f );
+				} else if ( hovered ) {
+					dl->AddRect( pos, end, COLOR_HOVER, 0.0f, 0, 1.0f );
+				}
+				ImGui::PopID();
+			}
+		}
+	}
+	clipper.End();
+	if ( !fe->materialList.Num() ) {
+		ImGui::TextDisabled( "No materials match" );
+	}
+	ImGui::EndChild();
+}
+
+/*
+===============================================================================
+
+	Brush tool overlays, the same for the 3D view (view -1) and the grid views
+
+===============================================================================
+*/
+
+static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl ) {
+	// selected faces: tinted and outlined
+	if ( fe->editMode == MODE_FACE ) {
+		const ImDrawListFlags oldFlags = dl->Flags;
+		dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;	// the fill is convex but its winding depends on the view
+		for ( int i = 0; i < fe->faces.Num(); i++ ) {
+			forgeEntity *ent;
+			forgeBrush *brush = FindBrush( fe->faces[i].uid, fe->faces[i].brush, &ent );
+			if ( !brush || fe->faces[i].side >= brush->windings.Num() ) {
+				continue;
+			}
+			const idWinding &w = brush->windings[ fe->faces[i].side ];
+			const idVec3 org = OwnerOrigin( ent );
+			const idMat3 axis = OwnerAxis( ent );
+			ImVec2 pts[64];
+			int n = 0;
+			bool ok = w.GetNumPoints() <= 64;
+			for ( int k = 0; k < w.GetNumPoints() && ok; k++ ) {
+				ok = ViewProject( view, r, org + w[k].ToVec3() * axis, pts[n++] );
+			}
+			if ( ok && n >= 3 ) {
+				dl->AddConvexPolyFilled( pts, n, IM_COL32( 255, 150, 40, 70 ) );
+			}
+			for ( int k = 0; k < w.GetNumPoints(); k++ ) {
+				ViewLine( view, r, dl, org + w[k].ToVec3() * axis, org + w[ ( k + 1 ) % w.GetNumPoints() ].ToVec3() * axis, COLOR_SELECTED, 2.0f );
+			}
+		}
+		dl->Flags = oldFlags;
+	}
+
+	// vertex / edge handles of the brushes being edited
+	if ( fe->editMode == MODE_VERTEX || fe->editMode == MODE_EDGE ) {
+		idList<forgeCompSel_t> handles;
+		idList<idVec3> worldPts;
+		CollectHandles( fe->editMode == MODE_EDGE, handles, worldPts );
+		for ( int i = 0; i < handles.Num(); i++ ) {
+			const bool sel = IsCompSelected( handles[i] );
+			if ( handles[i].edge ) {
+				ViewLine( view, r, dl, worldPts[ i * 2 ], worldPts[ i * 2 + 1 ], sel ? COLOR_SELECTED : IM_COL32( 120, 200, 255, 200 ), sel ? 3.0f : 1.5f );
+				ImVec2 m;
+				if ( ViewProject( view, r, ( worldPts[ i * 2 ] + worldPts[ i * 2 + 1 ] ) * 0.5f, m ) ) {
+					dl->AddCircleFilled( m, sel ? 4.0f : 3.0f, sel ? COLOR_SELECTED : IM_COL32( 120, 200, 255, 255 ), 8 );
+				}
+			} else {
+				ImVec2 s;
+				if ( ViewProject( view, r, worldPts[ i * 2 ], s ) ) {
+					const float h = sel ? 4.5f : 3.5f;
+					dl->AddRectFilled( s - ImVec2( h, h ), s + ImVec2( h, h ), sel ? COLOR_SELECTED : IM_COL32( 120, 200, 255, 255 ) );
+					dl->AddRect( s - ImVec2( h, h ), s + ImVec2( h, h ), IM_COL32( 0, 0, 0, 255 ) );
+				}
+			}
+		}
+	}
+
+	// the brush being drawn
+	if ( fe->drawing ) {
+		idBounds b;
+		if ( DrawBounds( b ) ) {
+			if ( view < 0 ) {
+				Box3D( dl, b, vec3_origin, mat3_identity, IM_COL32( 120, 255, 140, 255 ), 2.0f );
+			} else {
+				int ax, ay, dz;
+				OrthoAxes( fe->ortho[ view ].type, ax, ay, dz );
+				ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, b[0] );
+				ImVec2 c = OrthoToScreen( fe->ortho[ view ], r, b[1] );
+				dl->AddRect( ImVec2( Min( a.x, c.x ), Min( a.y, c.y ) ), ImVec2( Max( a.x, c.x ), Max( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), 0.0f, 0, 2.0f );
+				const idVec3 size = b[1] - b[0];
+				dl->AddText( ImVec2( Max( a.x, c.x ) + 4.0f, Min( a.y, c.y ) ), IM_COL32( 120, 255, 140, 255 ), va( "%.0f x %.0f", size[ax], size[ay] ) );
+			}
+		}
+	}
+
+	// clip points, the plane and what each side keeps
+	if ( fe->tool == TOOL_CLIP ) {
+		UpdateClipPreview();
+		for ( int i = 0; i < fe->clipPreview.Num(); i++ ) {
+			const forgeClipPreview_t &cp = fe->clipPreview[i];
+			ViewBrushOutline( view, r, dl, cp.brush, cp.org, cp.axis, cp.kept ? IM_COL32( 120, 255, 140, 255 ) : IM_COL32( 255, 90, 90, 140 ), cp.kept ? 2.0f : 1.0f );
+		}
+		for ( int i = 0; i < fe->clipPoints.Num(); i++ ) {
+			ImVec2 s;
+			if ( ( view < 0 || fe->clipView < 0 || view == fe->clipView ) && ViewProject( view, r, fe->clipPoints[i], s ) ) {
+				dl->AddCircleFilled( s, 5.0f, IM_COL32( 255, 255, 255, 255 ), 12 );
+				dl->AddText( s + ImVec2( 7, -7 ), IM_COL32( 255, 255, 255, 255 ), va( "%d", i + 1 ) );
+			}
+		}
+		if ( view >= 0 && view == fe->clipView && fe->clipPoints.Num() == 2 ) {
+			// the plane seen edge-on: a line through both points across the view
+			ImVec2 a = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[0] );
+			ImVec2 b = OrthoToScreen( fe->ortho[ view ], r, fe->clipPoints[1] );
+			ImVec2 d = b - a;
+			const float len = idMath::Sqrt( d.x * d.x + d.y * d.y );
+			if ( len > 0.5f ) {
+				d = d * ( 4096.0f / len );
+				dl->AddLine( a - d, a + d, IM_COL32( 255, 255, 255, 120 ) );
+			}
+		}
+	}
+}
+
+/*
+===============================================================================
+
+	Tool input shared by the views
+
+===============================================================================
+*/
+
+// a left press with the draw or clip tool; returns true when the tool took it
+static bool BrushToolPress( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	if ( fe->tool == TOOL_DRAW ) {
+		DrawToolPress( view, r, mouse );
+		return true;
+	}
+	if ( fe->tool == TOOL_CLIP ) {
+		ClipToolPress( view, r, mouse );
+		return true;
+	}
+	return false;
+}
+
+// follows a draw or clip-point drag in its view; a press that didn't move selects like a click
+static void BrushToolUpdate( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	ImGuiIO &io = ImGui::GetIO();
+	if ( fe->drawing && fe->drawView == view ) {
+		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
+			DrawToolUpdate( r, mouse );
+		} else {
+			const ImVec2 d = mouse - fe->drawPressMouse;
+			const bool moved = d.x * d.x + d.y * d.y >= 16.0f;
+			if ( !moved || !DrawToolFinish() ) {
+				fe->drawing = false;
+				// a plain click picks what is under it, so the draw tool can stay on while working
+				if ( ComponentMode() && ComponentClick( view, r, mouse, io.KeyShift, io.KeyCtrl ) ) {
+					return;
+				}
+				forgeSel_t hit;
+				bool found;
+				if ( view < 0 ) {
+					idVec3 rs, rd;
+					float dist;
+					MouseRay( mouse, rs, rd );
+					found = PickRay( rs, rd, hit, dist );
+				} else {
+					found = PickOrtho( view, r, mouse, hit );
+				}
+				if ( found ) {
+					SelectItem( hit.uid, hit.brush, io.KeyShift, io.KeyCtrl );
+				} else if ( !io.KeyShift && !io.KeyCtrl ) {
+					ClearSelection();
+				}
+			}
+		}
+	}
+	if ( fe->clipDragPoint >= 0 && fe->clipView == view && view >= 0 ) {
+		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
+			ClipToolDrag( r, mouse );
+		} else {
+			fe->clipDragPoint = -1;
+		}
+	}
 }
 
 /*
@@ -1957,11 +3638,12 @@ static void HandleView3D( const forgeRect_t &r ) {
 	if ( hovered && ImGui::IsMouseClicked( ImGuiMouseButton_Left ) && !io.KeyAlt ) {
 		if ( hover != HANDLE_NONE ) {
 			StartGizmoDrag( hover, mouse );
-		} else {
+		} else if ( !BrushToolPress( -1, r, mouse ) ) {
 			fe->pressView = -1;
 			fe->pressMouse = mouse;
 		}
 	}
+	BrushToolUpdate( -1, r, mouse );
 	if ( fe->drag.active && fe->drag.view == -1 ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
 			UpdateGizmoDrag( mouse );
@@ -1971,7 +3653,7 @@ static void HandleView3D( const forgeRect_t &r ) {
 	}
 	if ( fe->pressView == -1 && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
 		ImVec2 d = mouse - fe->pressMouse;
-		if ( d.x * d.x + d.y * d.y < 16.0f ) {
+		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( -1, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			idVec3 rs, rd;
 			MouseRay( mouse, rs, rd );
 			forgeSel_t hit;
@@ -1986,6 +3668,7 @@ static void HandleView3D( const forgeRect_t &r ) {
 	}
 
 	DrawSceneOverlay( dl );
+	DrawBrushToolOverlay( -1, r, dl );
 	DrawGizmo( dl, hover );
 
 	// view label and the camera speed while flying
@@ -2024,13 +3707,23 @@ static void HandleOrthoView( int index, const forgeRect_t &r ) {
 		v.center.y += io.MouseDelta.y / v.zoom;
 	}
 
-	// left button: select, and drag to move in the view plane
-	if ( hovered && ImGui::IsMouseClicked( ImGuiMouseButton_Left ) ) {
+	// left button: select, and drag to move in the view plane (draw and clip tools take it over)
+	if ( hovered && ImGui::IsMouseClicked( ImGuiMouseButton_Left ) && !BrushToolPress( index, r, mouse ) ) {
 		fe->pressView = index;
 		fe->pressMouse = mouse;
 		forgeSel_t hit;
+		forgeFaceSel_t face;
+		forgeCompSel_t comp;
 		fe->pressOnSelection = false;
-		if ( PickOrtho( index, r, mouse, hit ) ) {
+		if ( ComponentMode() ) {
+			// faces, edges and vertices: press on one to drag it (and what else is selected)
+			if ( PickComponent( index, r, mouse, face, comp ) ) {
+				if ( !ComponentIsSelected( face, comp ) && !io.KeyCtrl ) {
+					SelectComponent( face, comp, io.KeyShift, false );
+				}
+				fe->pressOnSelection = ComponentIsSelected( face, comp );
+			}
+		} else if ( PickOrtho( index, r, mouse, hit ) ) {
 			if ( !IsSelected( hit.uid, hit.brush ) && !io.KeyCtrl ) {
 				SelectItem( hit.uid, hit.brush, io.KeyShift, false );
 			}
@@ -2063,9 +3756,10 @@ static void HandleOrthoView( int index, const forgeRect_t &r ) {
 			EndDrag();
 		}
 	}
+	BrushToolUpdate( index, r, mouse );
 	if ( fe->pressView == index && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) ) {
 		ImVec2 d = mouse - fe->pressMouse;
-		if ( d.x * d.x + d.y * d.y < 16.0f ) {
+		if ( d.x * d.x + d.y * d.y < 16.0f && !( ComponentMode() && ComponentClick( index, r, mouse, io.KeyShift, io.KeyCtrl ) ) ) {
 			forgeSel_t hit;
 			if ( PickOrtho( index, r, mouse, hit ) ) {
 				if ( io.KeyCtrl ) {
@@ -2093,7 +3787,7 @@ static void HandleOrthoView( int index, const forgeRect_t &r ) {
 */
 
 // edits a text value; returns true (with the text in result) when the edit is committed
-static bool InputTextCommit( const char *label, const char *value, idStr &result, float width = -FLT_MIN ) {
+static bool InputTextCommit( const char *label, const char *value, idStr &result, float width ) {
 	static ImGuiID activeId = 0;
 	static char activeBuf[1024];
 	char localBuf[1024];
@@ -2140,8 +3834,8 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	ImGui::SetNextWindowSize( size );
 	ImGui::Begin( "##forgetoolbar", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus );
 
-	static const char *toolNames[] = { "Select (Q)", "Move (W)", "Rotate (E)", "Scale (R)" };
-	for ( int i = 0; i < 4; i++ ) {
+	static const char *toolNames[ TOOL_COUNT ] = { "Select (Q)", "Move (W)", "Rotate (E)", "Scale (R)", "Draw (B)", "Clip (X)" };
+	for ( int i = 0; i < TOOL_COUNT; i++ ) {
 		if ( i ) {
 			ImGui::SameLine();
 		}
@@ -2154,6 +3848,75 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 		}
 		if ( on ) {
 			ImGui::PopStyleColor();
+		}
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled( "|" );
+	// edit modes: what clicks pick and the move gizmo moves
+	static const char *modeNames[] = { "Object (1)", "Face (2)", "Edge (3)", "Vertex (4)" };
+	static const char *modeTips[] = {
+		"Pick and transform whole brushes and entities",
+		"Pick brush faces: texture them, or move them to reshape the brush",
+		"Pick edges of the selected brushes and move them",
+		"Pick corners of the selected brushes and move them" };
+	for ( int i = 0; i < 4; i++ ) {
+		ImGui::SameLine();
+		const bool on = ( fe->editMode == i );
+		if ( on ) {
+			ImGui::PushStyleColor( ImGuiCol_Button, ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) );
+		}
+		if ( ImGui::Button( modeNames[i] ) ) {
+			fe->editMode = (forgeEditMode_t)i;
+		}
+		if ( on ) {
+			ImGui::PopStyleColor();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "%s", modeTips[i] );
+		}
+	}
+	if ( fe->tool == TOOL_DRAW ) {
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 90 );
+		if ( ImGui::BeginCombo( "##shape", shapeNames[ fe->drawShape ] ) ) {
+			for ( int i = 0; i < SHAPE_COUNT; i++ ) {
+				if ( ImGui::Selectable( shapeNames[i], i == fe->drawShape ) ) {
+					fe->drawShape = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if ( fe->drawShape == SHAPE_CYLINDER || fe->drawShape == SHAPE_CONE || fe->drawShape == SHAPE_SPHERE ) {
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth( 80 );
+			ImGui::SliderInt( "##sides", &fe->drawSides, 3, fe->drawShape == SHAPE_SPHERE ? 24 : 64, "%d sides" );
+		}
+	} else if ( fe->tool == TOOL_CLIP ) {
+		ImGui::SameLine();
+		const bool ready = fe->clipPoints.Num() == ( fe->clipView >= 0 ? 2 : 3 );
+		if ( ImGui::Button( "Clip" ) ) {
+			ApplyClip( false );
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Keep the green side (Enter)" );
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Split" ) ) {
+			ApplyClip( true );
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Keep both sides as separate brushes (Shift+Enter)" );
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Flip" ) ) {
+			fe->clipFlip = !fe->clipFlip;
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Keep the other side (Tab)" );
+		}
+		if ( !ready ) {
+			ImGui::SameLine();
+			ImGui::TextDisabled( "2 points in a grid view or 3 on surfaces" );
 		}
 	}
 	ImGui::SameLine();
@@ -2482,6 +4245,14 @@ static void DrawEntityInspector( forgeEntity *ent ) {
 
 static void DrawInspector( void ) {
 	ValidateSelection();
+	if ( fe->editMode == MODE_FACE ) {
+		if ( fe->faces.Num() ) {
+			DrawFaceInspector();
+			return;
+		}
+		ImGui::TextDisabled( "Face mode: click faces to texture them" );
+		ImGui::Separator();
+	}
 	forgeEntity *single = SingleSelectedEntity();
 	if ( single ) {
 		DrawEntityInspector( single );
@@ -2535,7 +4306,7 @@ static void DrawInspector( void ) {
 			fe->doc.EndChange();
 		}
 		if ( ImGui::IsItemHovered() ) {
-			ImGui::SetTooltip( "Sets every face of the selected brushes (per-face editing comes with the brush tools)" );
+			ImGui::SetTooltip( "Sets every face of the selected brushes (Face mode, key 2, edits single faces)" );
 		}
 		if ( ImGui::Button( "Make func_static" ) ) {
 			BrushesToEntity( "func_static" );
@@ -2742,6 +4513,51 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
+	if ( ImGui::BeginMenu( "Brush" ) ) {
+		if ( ImGui::MenuItem( "Draw tool", "B", fe->tool == TOOL_DRAW ) ) {
+			fe->tool = TOOL_DRAW;
+		}
+		if ( ImGui::MenuItem( "Clip tool", "X", fe->tool == TOOL_CLIP ) ) {
+			fe->tool = TOOL_CLIP;
+		}
+		if ( ImGui::MenuItem( "Clip", "Enter", false, fe->tool == TOOL_CLIP ) ) {
+			ApplyClip( false );
+		}
+		if ( ImGui::MenuItem( "Split", "Shift+Enter", false, fe->tool == TOOL_CLIP ) ) {
+			ApplyClip( true );
+		}
+		if ( ImGui::MenuItem( "Flip clip side", "Tab", false, fe->tool == TOOL_CLIP ) ) {
+			fe->clipFlip = !fe->clipFlip;
+		}
+		ImGui::Separator();
+		if ( ImGui::MenuItem( "Subtract (carve)", NULL, false, fe->selection.Num() > 0 ) ) {
+			CsgSubtract();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "The selected world brushes cut themselves out of every world brush they overlap" );
+		}
+		if ( ImGui::MenuItem( "Hollow", NULL, false, fe->selection.Num() > 0 ) ) {
+			CsgHollow();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Turn each selected world brush into walls one grid step thick" );
+		}
+		if ( ImGui::MenuItem( "Merge", NULL, false, fe->selection.Num() > 1 ) ) {
+			CsgMerge();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Replace the selected world brushes with one brush around all of them (always convex)" );
+		}
+		ImGui::Separator();
+		static const char *modeNames[] = { "Object mode", "Face mode", "Edge mode", "Vertex mode" };
+		static const char *modeKeys[] = { "1", "2", "3", "4" };
+		for ( int i = 0; i < 4; i++ ) {
+			if ( ImGui::MenuItem( modeNames[i], modeKeys[i], fe->editMode == i ) ) {
+				fe->editMode = (forgeEditMode_t)i;
+			}
+		}
+		ImGui::EndMenu();
+	}
 	if ( ImGui::BeginMenu( "Build" ) ) {
 		if ( ImGui::MenuItem( "Play", "Ctrl+P" ) ) {
 			StartPlaytest( false );
@@ -2881,12 +4697,24 @@ static void DrawPopups( void ) {
 			"  Alt + left mouse        orbit around the selection\n"
 			"  Left click              select (Shift adds, Ctrl toggles)\n"
 			"  Q / W / E / R           select / move / rotate / scale gizmo\n"
+			"  B / X                   draw brushes / clip brushes\n"
+			"  1 / 2 / 3 / 4           object / face / edge / vertex mode\n"
 			"  F                       focus the selection\n"
 			"\n"
 			"Grid views\n"
 			"  Left drag               move the selection on the grid\n"
 			"  Right or middle drag    pan,  wheel zooms\n"
 			"  [ / ]                   smaller / bigger grid\n"
+			"\n"
+			"Brushes\n"
+			"  Draw (B)                drag a box in a grid view, or on a surface in 3D\n"
+			"  Clip (X)                2 points in a grid view or 3 on surfaces,\n"
+			"                          Enter clips, Shift+Enter splits, Tab flips\n"
+			"  Face mode (2)           click faces, texture them in the inspector,\n"
+			"                          the move gizmo pushes and pulls them\n"
+			"  Edge / vertex (3 / 4)   select brushes, then drag their edges/corners\n"
+			"  Brush menu              subtract, hollow, merge\n"
+			"  Materials tab           click picks, double-click applies\n"
 			"\n"
 			"Everywhere\n"
 			"  Ctrl+Z / Ctrl+Y         undo / redo\n"
@@ -2931,8 +4759,33 @@ static void HandleShortcuts( void ) {
 	if ( ImGui::IsKeyPressed( ImGuiKey_Delete, false ) || ImGui::IsKeyPressed( ImGuiKey_Backspace, false ) ) {
 		DeleteSelection();
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_Escape, false ) ) {
+		// one level at a time: clip points, then faces/edges/vertices, then the selection
 		EndDrag();
-		ClearSelection();
+		fe->drawing = false;
+		if ( fe->clipPoints.Num() ) {
+			ClearClip();
+		} else if ( ComponentCount() ) {
+			fe->faces.Clear();
+			fe->comps.Clear();
+		} else {
+			ClearSelection();
+		}
+	} else if ( fe->tool == TOOL_CLIP && ( ImGui::IsKeyPressed( ImGuiKey_Enter, false ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter, false ) ) ) {
+		ApplyClip( io.KeyShift );
+	} else if ( fe->tool == TOOL_CLIP && ImGui::IsKeyPressed( ImGuiKey_Tab, false ) ) {
+		fe->clipFlip = !fe->clipFlip;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_B, false ) ) {
+		fe->tool = TOOL_DRAW;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_X, false ) ) {
+		fe->tool = TOOL_CLIP;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_1, false ) ) {
+		fe->editMode = MODE_OBJECT;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_2, false ) ) {
+		fe->editMode = MODE_FACE;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_3, false ) ) {
+		fe->editMode = MODE_EDGE;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_4, false ) ) {
+		fe->editMode = MODE_VERTEX;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_F, false ) ) {
 		FocusSelection();
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_Q, false ) ) {
@@ -3082,6 +4935,10 @@ void Forge_DrawUI( void ) {
 		if ( ImGui::BeginTabBar( "##bottomtabs" ) ) {
 			if ( ImGui::BeginTabItem( "Create" ) ) {
 				DrawPalette();
+				ImGui::EndTabItem();
+			}
+			if ( ImGui::BeginTabItem( "Materials" ) ) {
+				DrawMaterials();
 				ImGui::EndTabItem();
 			}
 			if ( ImGui::BeginTabItem( "Messages" ) ) {
