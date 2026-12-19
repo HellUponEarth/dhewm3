@@ -1,0 +1,42 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: volumetric fog, step 2: front to back integration along each
+// froxel column. Every slice stores the light scattered towards the eye between the eye and its far side
+// (rgb) and the transmittance to there (a), using the energy conserving integral of a constant slice
+// (Hillaire 2015): S * ( 1 - exp( -e * d ) ) / e.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#include "fog_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture3D froxels;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D integrated;
+
+void main() {
+	uvec2 xy = gl_GlobalInvocationID.xy;
+	if ( any( greaterThanEqual( xy, gc.fogGrid.xy ) ) ) {
+		return;
+	}
+	vec2 grid = vec2( gc.fogGrid.xy );
+	vec2 ndc = vec2( ( float( xy.x ) + 0.5 ) / grid.x * 2.0 - 1.0, 1.0 - ( float( xy.y ) + 0.5 ) / grid.y * 2.0 );
+	// world distance along this column's ray per unit of view distance
+	float rayScale = length( ReconstructPosition( ndc, 1.0 ) - lc.viewOrigin.xyz );
+
+	vec3 scattered = vec3( 0.0 );
+	float transmittance = 1.0;
+	float prevW = 0.0;	// the eye
+	for ( uint z = 0u; z < gc.fogGrid.z; z++ ) {
+		float w = FroxelSliceDistance( float( z ) + 1.0 );
+		float d = ( w - prevW ) * rayScale;
+		prevW = w;
+		vec4 s = texelFetch( froxels, ivec3( xy, z ), 0 );
+		float e = max( s.a, 1e-7 );
+		float sliceT = exp( -e * d );
+		scattered += transmittance * ( s.rgb - s.rgb * sliceT ) / e;
+		transmittance *= sliceT;
+		imageStore( integrated, ivec3( xy, z ), vec4( scattered, transmittance ) );
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 7

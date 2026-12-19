@@ -1,0 +1,62 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: the probe rays of the irradiance volume cascade updated this
+// frame. One workgroup per probe, one invocation per ray (spherical Fibonacci directions with a random
+// rotation per frame). A front facing hit registers its surface in the world radiance cache (shaded by the
+// next pass); the ray record keeps the cache entry and the hit distance (negative: a back face, which
+// marks probes inside geometry).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+
+layout( std430, set = 0, binding = 389 ) writeonly buffer ProbeRays { uvec4 probeRays[]; };
+
+vec3 SphericalFibonacci( uint i, uint n ) {
+	float phi = 6.28318531 * fract( float( i ) * 0.61803398875 );
+	float z = 1.0 - ( 2.0 * float( i ) + 1.0 ) / float( n );
+	float r = sqrt( max( 1.0 - z * z, 0.0 ) );
+	return vec3( r * cos( phi ), r * sin( phi ), z );
+}
+
+vec3 ProbeRayDirection( uint i ) {
+	vec3 d = SphericalFibonacci( i, gc.probeParams.y );
+	return normalize( vec3( dot( gc.rayRotation[0].xyz, d ), dot( gc.rayRotation[1].xyz, d ), dot( gc.rayRotation[2].xyz, d ) ) );
+}
+
+void main() {
+	uint cascade = gc.probeParams.z;
+	uint local = gl_WorkGroupID.x;		// probe within the cascade: x + y * 16 + z * 256 of the volume
+	uint ray = gl_LocalInvocationIndex;
+	if ( ray >= gc.probeParams.y ) {
+		return;
+	}
+	ivec3 coord = gc.probeOrigin[cascade].xyz + ivec3( local % GI_PROBES, ( local / GI_PROBES ) % GI_PROBES, local / ( GI_PROBES * GI_PROBES ) );
+	vec3 origin = ProbePosition( cascade, coord );
+	vec3 dir = ProbeRayDirection( ray );
+	float maxDist = gc.probeParams2.y;
+
+	uint record = ProbeSlot( cascade, coord ) * 64u + ray;
+	SceneHit hit;
+	if ( !TraceScene( origin, dir, maxDist, hit ) ) {
+		probeRays[record] = uvec4( ~0u, floatBitsToUint( maxDist ), 0u, 0u );
+		return;
+	}
+	if ( hit.backFace ) {
+		probeRays[record] = uvec4( ~0u, floatBitsToUint( -hit.t * 0.2 ), 0u, 0u );
+		return;
+	}
+	uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+	probeRays[record] = uvec4( index, floatBitsToUint( hit.t ), packHalf2x16( hit.emissive.rg ), packHalf2x16( vec2( hit.emissive.b, 0.0 ) ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

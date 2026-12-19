@@ -7,12 +7,18 @@
 
 layout( set = 0, binding = 0 ) uniform texture2D litImage;
 layout( set = 0, binding = 1 ) uniform texture2D ssdo;
+// Code Modification - Vulkan Renderer Stage 7: the volumetric fog
+layout( set = 0, binding = 2 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 3 ) uniform texture3D fogVolume;		// rgb: scattered light, a: transmittance (fog_integrate.comp)
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+// End of Code Modification - Vulkan Renderer Stage 7
 
 layout( push_constant ) uniform CompositeParms {
 	ivec4	viewport;		// x, y, width, height of the view in the window framebuffer (top down)
 	ivec2	renderSize;		// of the lit image contents (dynamic resolution)
 	uint	mode;			// 0 lit image, 1 SSDO visibility
 	uint	pad;
+	vec4	fog;			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } parms;
 
 layout( location = 0 ) out vec4 outColor;
@@ -28,6 +34,19 @@ void main() {
 		discard;
 	}
 	vec3 c = lit.rgb;
+	// Code Modification - Vulkan Renderer Stage 7: fog between the eye and the surface. Slice z of the volume
+	// holds the integral to the far side of froxel slice z, so a view distance at slice coordinate s reads
+	// texel s - 1 (and fades in from no fog over the first slice).
+	if ( parms.fog.w > 0.0 ) {
+		float w = texelFetch( viewDepth, p, 0 ).r;
+		float slices = parms.fog.z;
+		float s = slices * log( max( w, parms.fog.x ) / parms.fog.x ) / log( parms.fog.y / parms.fog.x );
+		vec2 uv = ( vec2( p ) + 0.5 ) / vec2( parms.renderSize );
+		vec4 fog = textureLod( sampler3D( fogVolume, linearClamp ), vec3( uv, ( clamp( s, 1.0, slices ) - 0.5 ) / slices ), 0.0 );
+		fog = mix( vec4( 0.0, 0.0, 0.0, 1.0 ), fog, clamp( s, 0.0, 1.0 ) );
+		c = c * fog.a + fog.rgb;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
 	if ( parms.mode == 1u ) {
 		ivec2 halfSize = ( parms.renderSize + 1 ) / 2;
 		c = vec3( texelFetch( ssdo, min( p / 2, halfSize - 1 ), 0 ).a );

@@ -1,0 +1,57 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: shades the world radiance cache entries on this frame's request
+// list (new entries and ones whose radiance is cacheParams.w frames old): the direct light of the Doom 3
+// lights of the entry's light grid cell with ray traced shadows, its emissive, and its albedo times last
+// frame's irradiance volumes for the further bounces. Old radiance blends in so moving soft shadows don't
+// flicker.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+
+layout( local_size_x = 64 ) in;
+
+layout( std430, set = 0, binding = 386 ) buffer CacheEntries { CacheEntry cacheEntries[]; };
+layout( std430, set = 0, binding = 387 ) readonly buffer CacheRequests { uint cacheRequests[]; };
+layout( std430, set = 0, binding = 388 ) readonly buffer CacheCounter { uint cacheCounter[]; };
+
+void main() {
+	uint i = gl_WorkGroupID.x * 64u + gl_WorkGroupID.y * 65535u * 64u + gl_LocalInvocationIndex;
+	if ( i >= min( cacheCounter[0], gc.cacheParams.y ) ) {
+		return;
+	}
+	uint index = cacheRequests[i];
+	CacheEntry e = cacheEntries[index];
+	vec3 p = e.positionSize.xyz;
+	vec3 n = OctDecode( unpackSnorm2x16( e.normal ) );
+	vec3 albedo = unpackUnorm4x8( e.albedo ).rgb;
+	vec3 emissive = vec3( unpackHalf2x16( e.emissiveRG ), unpackHalf2x16( e.emissiveB ).x );
+
+	// off the surface: half a cell (at least a unit), so the shadow rays don't start inside it
+	vec3 origin = p + n * max( 0.5 * e.positionSize.w, 1.0 );
+	vec3 direct = DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	vec3 bounce = vec3( 0.0 );
+	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
+		bounce = SampleIrradianceVolumes( p, n, n ) * gc.cacheParams2.w;
+	}
+	vec3 radiance = albedo * ( direct + bounce ) + emissive;
+	if ( e.lastShaded != GI_NEVER ) {
+		radiance = mix( radiance, e.radiance.rgb, gc.cacheParams2.z );
+	}
+	cacheEntries[index].radiance = vec4( radiance, 0.0 );
+	cacheEntries[index].lastShaded = gc.cacheParams.z;
+}
+// End of Code Modification - Vulkan Renderer Stage 7

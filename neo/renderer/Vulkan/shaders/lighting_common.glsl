@@ -36,9 +36,9 @@ struct LightingConstants {
 	vec4	viewOrigin;
 	vec4	renderSize;			// width, height, 1 / width, 1 / height
 	uvec4	counts;				// lights, tiles in x, tiles in y, lights per tile
-	uvec4	options;			// LIGHTING_* bits, frame number, unused, unused
+	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), unused
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: unused
-	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: unused
+	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
 };
 
 const uint LIGHTING_SHADOWS		= 1u;
@@ -46,6 +46,9 @@ const uint LIGHTING_SSDO		= 2u;
 const uint LIGHTING_VRCS		= 4u;
 const uint LIGHTING_PBR			= 8u;	// GGX for PBR materials (r_pbr)
 const uint LIGHTING_SPECULAR	= 16u;	// r_skipSpecular 0
+// Code Modification - Vulkan Renderer Stage 7: indirect diffuse from the GI final gather (r_vkGI)
+const uint LIGHTING_GI			= 32u;
+// End of Code Modification - Vulkan Renderer Stage 7
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
 

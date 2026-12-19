@@ -1,0 +1,64 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: one direction of the separable bilateral blur of the gathered
+// SH at gather resolution: a 9 tap Gaussian weighted by view depth and normal similarity (the guide written
+// by the gather), so light doesn't bleed across edges. Run horizontally, then vertically.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 25 ) uniform texture2D inR;
+layout( set = 0, binding = 26 ) uniform texture2D inG;
+layout( set = 0, binding = 27 ) uniform texture2D inB;
+layout( set = 0, binding = 28 ) uniform texture2D guide;
+layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D outR;
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D outG;
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outB;
+
+layout( push_constant ) uniform DenoiseParms {
+	ivec2	direction;
+	ivec2	pad;
+} parms;
+
+void main() {
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( gc.gatherParams.xy );
+	if ( any( greaterThanEqual( g, size ) ) ) {
+		return;
+	}
+	vec4 center = texelFetch( guide, g, 0 );
+	if ( center.z <= 0.0 ) {
+		imageStore( outR, g, vec4( 0.0 ) );
+		imageStore( outG, g, vec4( 0.0 ) );
+		imageStore( outB, g, vec4( 0.0 ) );
+		return;
+	}
+	vec3 n0 = OctDecode( center.xy );
+	float tolerance = gc.gatherParams2.w * center.z;
+	vec4 r = vec4( 0.0 ), gg = vec4( 0.0 ), b = vec4( 0.0 );
+	float weightSum = 0.0;
+	for ( int i = -4; i <= 4; i++ ) {
+		ivec2 q = g + parms.direction * i;
+		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
+			continue;
+		}
+		vec4 s = texelFetch( guide, q, 0 );
+		if ( s.z <= 0.0 ) {
+			continue;
+		}
+		float w = exp( -float( i * i ) / 8.0 );
+		w *= exp( -abs( s.z - center.z ) / max( tolerance, 1e-3 ) );
+		w *= pow( max( dot( OctDecode( s.xy ), n0 ), 0.0 ), 16.0 );
+		r += texelFetch( inR, q, 0 ) * w;
+		gg += texelFetch( inG, q, 0 ) * w;
+		b += texelFetch( inB, q, 0 ) * w;
+		weightSum += w;
+	}
+	float inv = weightSum > 0.0 ? 1.0 / weightSum : 0.0;
+	imageStore( outR, g, r * inv );
+	imageStore( outG, g, gg * inv );
+	imageStore( outB, g, b * inv );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

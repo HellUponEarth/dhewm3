@@ -655,6 +655,52 @@ void					VK_Forward_Shutdown( void );
 void					VK_Forward_DrawTranslucentInteractions( const viewDef_t *view );
 // End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////
 
+// Code Modification - Vulkan Renderer Stage 7 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Global illumination and volumetric fog (vk_gi.cpp)
+
+	World light grid, irradiance volumes (DDGI), world radiance cache, final gather to 2 band SH with
+	denoise and temporal accumulation, froxel volumetric fog. The lighting module adds the passes after
+	its light tile pass, reads the GI in the deferred lighting pass and applies the fog in its composite.
+
+================================================================================================
+*/
+
+// world bounds of a light (std430); mirrors LightBounds in shaders/light_grid.comp, one per vkGpuLight_t
+typedef struct {
+	float		mins[4];
+	float		maxs[4];
+} vkLightBounds_t;
+
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256), uploaded by the light tile pass
+	nvrhi::IBuffer *			lights;				// vkGpuLight_t list
+	const vkLightBounds_t *		bounds;
+	int							numLights;
+	nvrhi::rt::IAccelStruct *	tlas;				// the frame's TLAS or an empty one
+	bool						tlasReal;
+	bool						shadows;			// r_vkShadows
+	int							tlasPass;
+	int							lightTilePass;
+	int							renderWidth, renderHeight;
+} vkGIInputs_t;
+
+void					VK_GI_Init( void );
+void					VK_GI_Shutdown( void );
+// the targets the lighting module binds (GI result at gather resolution, fog volume)
+void					VK_GI_EnsureTargets( void );
+// adds the GI world, fog and gather passes; returns the pass the deferred lighting waits for, -1 for none
+int						VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in );
+bool					VK_GI_Active( void );				// this view has a GI result
+nvrhi::ITexture *		VK_GI_Irradiance( int channel );	// 0..2: SH of red, green, blue; 3: gather guide
+int						VK_GI_GatherScale( void );
+// fog of this view: params = near, far, slices, enabled
+bool					VK_GI_Fog( float params[4] );
+nvrhi::ITexture *		VK_GI_FogVolume( void );
+// End of Code Modification - Vulkan Renderer Stage 7 /////////////////////////////////////////////////
+
 /*
 ================================================================================================
 

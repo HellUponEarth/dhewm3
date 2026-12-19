@@ -1,0 +1,93 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: volumetric fog, step 1 (Wronski 2014): the light scattered
+// towards the eye in every froxel. Each froxel takes a jittered point along its slice and adds the Doom 3
+// lights of its light grid cell (HG phase, ray traced shadows for the first fogParams2.w lights) and the
+// irradiance volumes as the ambient term. The history view blends in last frame's froxel at the same world
+// position, which turns the jitter into a smooth integral over the slice.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+#include "fog_common.glsl"
+
+layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
+
+layout( set = 0, binding = 23 ) uniform texture3D history;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D froxels;	// rgb: in-scattered light, a: extinction
+
+void main() {
+	uvec3 f = gl_GlobalInvocationID;
+	if ( any( greaterThanEqual( f, gc.fogGrid.xyz ) ) ) {
+		return;
+	}
+	vec3 grid = vec3( gc.fogGrid.xyz );
+	float jitter = gc.fogParams2.z;
+	vec2 ndc = vec2( ( float( f.x ) + 0.5 ) / grid.x * 2.0 - 1.0, 1.0 - ( float( f.y ) + 0.5 ) / grid.y * 2.0 );
+	float w = FroxelSliceDistance( float( f.z ) + jitter );
+	vec3 p = ReconstructPosition( ndc, w );
+	vec3 toEye = normalize( lc.viewOrigin.xyz - p );
+
+	float density = gc.fogParams.x;
+	vec3 inScatter = vec3( 0.0 );
+	int cell = LightGridCell( p );
+	if ( cell >= 0 && density > 0.0 ) {
+		uint base = uint( cell ) * ( gc.gridParams.y + 1u );
+		uint count = lightGrid[base];
+		uint traced = 0u;
+		uint maxShadowed = ( gc.fogGrid.w & FOG_SHADOWS ) != 0u ? uint( gc.fogParams2.w ) : 0u;
+		for ( uint i = 0u; i < count; i++ ) {
+			Light l = lights[lightGrid[base + 1u + i]];
+			vec3 light = LightColorAt( l, p );
+			if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+				continue;
+			}
+			if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
+				inScatter += light;
+				continue;
+			}
+			vec3 ld = normalize( l.origin.xyz - p );
+			light *= PhaseHG4Pi( dot( -ld, -toEye ), gc.fogParams.y );
+			if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+				if ( traced >= maxShadowed ) {
+					continue;	// an unshadowed shaft would shine through walls: leave it out
+				}
+				traced++;
+				light *= TraceShadow( p, l.origin.xyz );
+			}
+			inScatter += light;
+		}
+	}
+	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
+		// isotropic ambient: the average of the irradiance around two opposite normals
+		vec3 up = vec3( 0.0, 0.0, 1.0 );
+		inScatter += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.fogParams2.x;
+	}
+	vec4 result = vec4( inScatter * density, density );
+
+	if ( ( gc.fogGrid.w & FOG_HISTORY ) != 0u ) {
+		vec4 clip = gc.prevViewProj * vec4( p, 1.0 );
+		if ( clip.w > 0.0 ) {
+			vec2 prevNdc = clip.xy / clip.w;
+			vec3 uvw = vec3( prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5, FroxelSliceCoord( clip.w ) );
+			if ( all( greaterThanEqual( uvw, vec3( 0.0 ) ) ) && all( lessThanEqual( uvw, vec3( 1.0 ) ) ) ) {
+				vec4 prev = textureLod( sampler3D( history, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 );
+				result = mix( result, prev, gc.fogParams2.y );
+			}
+		}
+	}
+	imageStore( froxels, ivec3( f ), result );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

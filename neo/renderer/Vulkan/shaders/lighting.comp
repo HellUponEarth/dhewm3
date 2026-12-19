@@ -26,6 +26,59 @@ layout( set = 0, binding = 7 ) uniform texture2D gParams;
 layout( set = 0, binding = 8 ) uniform texture2D gEmissive;
 layout( std430, set = 0, binding = 9 ) readonly buffer TileLights { uint tileLights[]; };
 layout( set = 0, binding = 10 ) uniform texture2D tileRates;		// VRCS rate of each 8x8 tile (material pass)
+// Code Modification - Vulkan Renderer Stage 7: the resolved GI irradiance at gather resolution (one 2 band SH
+// per gather pixel and channel) and the gather's guide (octahedral normal, view distance, hit distance)
+layout( set = 0, binding = 18 ) uniform texture2D giR;
+layout( set = 0, binding = 19 ) uniform texture2D giG;
+layout( set = 0, binding = 20 ) uniform texture2D giB;
+layout( set = 0, binding = 21 ) uniform texture2D giGuide;
+
+vec3 GIOctDecode( vec2 e ) {
+	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
+	float t = clamp( -n.z, 0.0, 1.0 );
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize( n );
+}
+
+// cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
+// four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
+// the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
+	int scale = int( lc.options.z );
+	ivec2 size = ( ivec2( lc.renderSize.xy ) + scale - 1 ) / scale;
+	vec2 fp = ( vec2( pixel ) - float( scale - 1 ) * 0.5 ) / float( scale );
+	ivec2 base = ivec2( floor( fp ) );
+	vec2 f = fp - vec2( base );
+	vec4 r = vec4( 0.0 ), g = vec4( 0.0 ), b = vec4( 0.0 );
+	float weightSum = 0.0;
+	float tolerance = max( 0.05 * w, 1e-3 );
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 o = ivec2( i & 1, i >> 1 );
+		ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
+		vec4 s = texelFetch( giGuide, q, 0 );
+		if ( s.z <= 0.0 ) {
+			continue;
+		}
+		float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) + 1e-3;
+		wb *= exp( -abs( s.z - w ) / tolerance );
+		wb *= pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
+		r += texelFetch( giR, q, 0 ) * wb;
+		g += texelFetch( giG, q, 0 ) * wb;
+		b += texelFetch( giB, q, 0 ) * wb;
+		weightSum += wb;
+	}
+	if ( weightSum <= 0.0 ) {
+		return vec3( 0.0 );
+	}
+	r /= weightSum;
+	g /= weightSum;
+	b /= weightSum;
+	const float y0 = 0.282095;		// Y0
+	const float y1 = 0.325735;		// 2 / 3 * Y1
+	return max( vec3( y0 * r.x + y1 * dot( r.yzw, n ), y0 * g.x + y1 * dot( g.yzw, n ), y0 * b.x + y1 * dot( b.yzw, n ) ), vec3( 0.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 7
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
@@ -128,6 +181,15 @@ vec3 LightPixel( ivec2 pixel ) {
 		}
 		total += color;
 	}
+	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse. The gather's SH holds the irradiance E
+	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the
+	// albedo the way a direct light of that color would. SSDO's visibility restores the small scale
+	// occlusion that the simplified ray traced world misses.
+	if ( ( lc.options.x & LIGHTING_GI ) != 0u ) {
+		float visibility = useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0;
+		total += albedoOcc.rgb * GIIrradiance( pixel, w, n ) * ( visibility * lc.ssdo.w );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
 	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)
 	return total * albedoOcc.a + emissive;
 }
