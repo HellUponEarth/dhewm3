@@ -44,9 +44,14 @@ If you have questions concerning this license or the applicable additional terms
 // from that buffer (VK_GetGeometry). The result only depends on the particle's age, so there is no
 // particle pool, no history and nothing to reset: every view of every frame agrees.
 //
-// Colliding stages: translucent materials (opaque particles go through the visibility buffer), not aimed
-// (trails are built from several path points), no speed table (ParticleOrigin can't integrate it) and
-// some motion (speed, gravity or a custom path). Up to r_vkParticleMax particles per frame collide, the
+// Colliding stages: translucent materials (opaque particles go through the visibility buffer), no speed
+// table (ParticleOrigin can't integrate it) and some motion (speed, gravity or a custom path).
+// Code Modification - Vulkan Renderer Particles: aimed stages (sparks, tracer streaks) collide too. Their
+// quads are a trail of points at earlier ages (ParticleVerts: point j at age - j * trailTime / (trails + 1)),
+// so the CPU also samples those points and the GPU moves each pair of trail vertexes by the difference
+// between its point on the bounced path and on the original one. Strip animated aimed stages (two cross
+// faded copies of the trail) are left out.
+// End of Code Modification - Vulkan Renderer Particles Up to r_vkParticleMax particles per frame collide, the
 // surfaces after that draw their CPU quads unchanged.
 //
 // Cost: CPU r_vkParticleSteps + 1 extra ParticleOrigin() calls per colliding particle; GPU one thread per
@@ -83,7 +88,7 @@ idCVar r_vkParticleMax( "r_vkParticleMax", "65536", CVAR_RENDERER | CVAR_INTEGER
 // GPU records, mirrored in particle_collide.comp
 typedef struct {
 	uint32_t	info[4];	// first vertex, vertex count, first sample, surface
-	float		params[4];	// age, lift, segments, unused
+	float		params[4];	// age, lift, segments, trail points (0: one quad, not aimed)
 } vkParticleRecord_t;
 
 typedef struct {
@@ -146,9 +151,14 @@ static bool VK_Particles_StageCollides( const idParticleStage *stage ) {
 	if ( !stage || !stage->material || stage->material->Coverage() != MC_TRANSLUCENT ) {
 		return false;
 	}
-	if ( stage->orientation == POR_AIMED || stage->speed.table ) {
+	if ( stage->speed.table ) {
 		return false;
 	}
+	// Code Modification - Vulkan Renderer Particles: aimed trails collide, unless strip animation doubles them
+	if ( stage->orientation == POR_AIMED && stage->animationFrames > 1 ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer Particles
 	bool moves = stage->gravity != 0.0f || stage->speed.from != 0.0f || stage->speed.to != 0.0f
 		|| stage->customPathType != PPATH_STANDARD;
 	return moves;
@@ -262,6 +272,30 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 		stage->ParticleOrigin( &sample, origin );
 		surf->samples.push_back( idVec4( origin.x, origin.y, origin.z, sample.age ) );
 	}
+
+	// Code Modification - Vulkan Renderer Particles: the trail points of an aimed particle, as ParticleVerts()
+	// places them (point 0 is the quad's head at the particle's age, point j + 1 the tail of quad j)
+	if ( stage->orientation == POR_AIMED ) {
+		const int trails = Max( 0, idMath::Ftoi( stage->orientationParms[0] ) );
+		float trailTime = stage->orientationParms[1];
+		if ( trailTime == 0.0f ) {
+			trailTime = 0.5f;
+		}
+		if ( numVerts != 4 * ( trails + 1 ) ) {
+			surf->particles.back().params[3] = 0.0f;
+			return;
+		}
+		for ( int j = 0; j <= trails + 1; j++ ) {
+			sample.random = g->originalRandom;
+			sample.age = g->age - j * trailTime / ( trails + 1 );
+			sample.frac = stage->particleLife > 0.0f ? sample.age / stage->particleLife : 0.0f;
+			idVec3 origin;
+			stage->ParticleOrigin( &sample, origin );
+			surf->samples.push_back( idVec4( origin.x, origin.y, origin.z, sample.age ) );
+		}
+		surf->particles.back().params[3] = (float)( trails + 2 );
+	}
+	// End of Code Modification - Vulkan Renderer Particles
 }
 
 /*

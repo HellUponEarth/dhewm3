@@ -559,6 +559,37 @@ vkTextureRef_t VK_WhiteTexture( bool cube ) {
 	return ref;
 }
 
+// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
+// the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
+static struct {
+	nvrhi::TextureHandle	texture;
+	int						slot;
+} vkExternal[VK_GLEMU_EXTERNAL_KEYS];
+
+static void VK_GLEmu_ResetExternal( void ) {
+	for ( int i = 0; i < VK_GLEMU_EXTERNAL_KEYS; i++ ) {
+		vkExternal[i].texture = nullptr;
+		vkExternal[i].slot = -1;
+	}
+}
+
+int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
+	if ( key < 0 || key >= VK_GLEMU_EXTERNAL_KEYS || !texture || !vkBindlessTable ) {
+		return -1;
+	}
+	if ( vkExternal[key].texture != texture || vkExternal[key].slot < 0 ) {
+		// frames in flight may still read the old descriptor: it goes back to the pool when they finish
+		if ( vkExternal[key].slot >= 0 ) {
+			VK_ReleaseSlot( vkExternal[key].slot, vkr.frameSerial );
+		}
+		vkExternal[key].slot = VK_AllocSlot();
+		vkExternal[key].texture = texture;
+		vkr.device->writeDescriptorTable( vkBindlessTable, nvrhi::BindingSetItem::Texture_SRV( vkExternal[key].slot, texture ) );
+	}
+	return vkExternal[key].slot;
+}
+// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
+
 nvrhi::IBindingLayout *VK_BindlessLayout( void ) {
 	return vkBindlessLayout;
 }
@@ -1052,6 +1083,7 @@ static GLuint VK_MakeWhite( GLenum target ) {
 }
 
 void VK_GLEmu_Init( void ) {
+	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
 	vkTextures.Clear();
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
@@ -1105,6 +1137,7 @@ void VK_GLEmu_Init( void ) {
 }
 
 void VK_GLEmu_Shutdown( void ) {
+	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
 	for ( int i = 0; i < vkTextures.Num(); i++ ) {
 		delete vkTextures[i];
 	}

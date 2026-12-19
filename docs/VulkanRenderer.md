@@ -67,6 +67,10 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
+| `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
+| `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
+| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `160` / `4096` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
+| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberSize` / `r_vkEmberBrightness` | `3` / `1.6` / `42` / `0.9` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising speed, half size, brightness (above 1 reaches the bloom). |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
 | `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |
@@ -329,8 +333,9 @@ no GI or fog; the sky is not fogged.
 * Rays only see solid surfaces (a new TLAS mask): opaque and alpha tested ones, the alpha test included,
   without translucent surfaces (particles don't hit each other), the view weapon or depth hacked models.
   One sided back faces are passed through, so particles emitted inside a model or behind a wall don't stick.
-* Colliding stages: translucent materials, not aimed (trails), no speed table, some motion. Others, and the
-  particles past `r_vkParticleMax`, draw unchanged.
+* Colliding stages: translucent materials, no speed table, some motion. Others, and the particles past
+  `r_vkParticleMax`, draw unchanged. Aimed stages (sparks, streaks) collide as well (see "Particles" below);
+  strip animated aimed stages don't.
 
 Cost (estimates): CPU 9 extra `ParticleOrigin()` calls per colliding particle (a few microseconds per 100
 particles); GPU one thread per particle with up to 8 short rays along the path and up to 16 after a hit;
@@ -347,6 +352,45 @@ colors are unchanged.
 Not yet: particles from deform surfaces (`deform particle`) and the game's smoke trails
 (`idSmokeParticles`) don't collide; the stage's own path ends at the first hit (a helix or orbit turns
 ballistic); collisions don't change a particle's fade or size.
+
+## Particles: soft, lit steam, bouncing sparks, embers
+
+* **Soft particles** (`r_vkSoftParticles`, with the existing `r_useSoftParticles`): the first soft particle
+  surface of a view copies the view's opaque depth (`backDepth` is the bound attachment) into a texture in
+  the bindless table. The plain stage shader turns the stored depth back into view distance and fades the
+  particle over its softening radius (twice that for blended stages) where the scene is close behind it, and
+  near the camera. Blended stages fade their alpha, additive ones their color; other blends are left hard.
+  Cost: one depth copy per view that has soft particles (about 15 MB of copy at 1440p) and a texel fetch
+  per particle pixel.
+* **Lit steam, smoke and dust** (`r_vkParticleLighting`): particle surfaces that are a medium rather than a
+  light source get the light of their place. Blended particle stages count unless their material name says
+  they glow (fire, flame, spark, flare, ember, muzzle, plasma, energy, explosion and so on); additive ones
+  count when their name says smoke, steam, dust, mist, fog, cloud, vapor or haze. One compute thread per lit
+  surface (its bounds center) in the GI world pass adds the Doom 3 lights of its light grid cell, with ray
+  traced shadows for the first `r_vkParticleShadowedLights`, and the irradiance volumes; the stage shader
+  multiplies the particle by that light (at least `r_vkParticleLightMin`). Without `r_vkGI` and without the
+  fog there is no light grid, and particles keep their full color as before. Cost: a few microseconds.
+* **Sparks** (aimed stages) bounce off the world on the GPU with the other colliding particles: the CPU
+  also records the trail points (`ParticleVerts`: point j at age - j * trailTime / (trails + 1)), and after the
+  first hit each trail point flies on to its own age, so the streak bends at the wall or floor instead of
+  passing through it.
+* **Embers** (`r_vkEmbers`): while a body burns away (`shaderParms[7]`, the burn's start time, set by
+  `idAI::Event_Burn`; only MD5 bodies count, other entities use parm 7 for other things), glowing embers
+  rise from it for `r_vkEmberBurnTime` seconds. They are stateless like the collisions: ember k is born at a
+  time that only depends on k and the burn's age, on a random point of the body's current triangles (picked
+  on the CPU from the skinned mesh). `ember_sim.comp` moves it (slowing rise, drift, swirl), cools it from
+  yellow to dark red with a flicker, fades it and writes its camera facing quad; the main view draws them
+  additively after its shader passes, bright enough for the bloom. Embers are drawn in the main view only
+  (not in mirrors or cameras). Cost: a few hundred triangle picks per burning body on the CPU, one thread
+  per ember and one draw, only while something burns.
+
+Headless tests (lavapipe): the collision test above plus four aimed sparks (floor hit with the whole trail
+following, a wall hit that bends the trail, one in the air unchanged, a young one whose tail is before its
+birth), all matching a CPU version vertex by vertex; the soft fade of an additive quad that slants through a
+wall at distance 20, read from a depth copy made with the renderer's state sequence, matching the expected
+fade per pixel with and without the particle light multiply, with the validation layer on and no messages;
+the ember pass (rising, camera facing quads, cooling colors, dead embers degenerate). The particle light
+compute shader only has a compile check: it needs the GI world, which has no headless harness yet.
 
 ## Stage 8 (reflections): what works
 
@@ -694,7 +738,8 @@ Not yet built as a whole or run in game.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
-* `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b).
+* `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b), aimed trails.
+* `vk_embers.cpp`, `shaders/ember_sim.comp`: embers of burning bodies. `shaders/particle_light.comp` (pass in `vk_gi.cpp`): the light of lit particles.
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).

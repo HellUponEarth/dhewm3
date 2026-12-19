@@ -1,0 +1,71 @@
+#version 460
+// Code Modification - Vulkan Renderer Particles: the light at the place of each lit particle system (steam,
+// smoke, dust): the Doom 3 lights of its light grid cell with ray traced shadows for the first few of them,
+// plus the irradiance volumes as the ambient term. Particles are thin media, so there is no N.L: a light
+// counts with its full color, as in the volumetric fog. One sample per particle surface (its bounds center),
+// written into a 1D table the particle stage shader reads (particleLight[index]).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+
+layout( local_size_x = 64 ) in;
+
+// xyz: world position, w: lights that trace a shadow ray (the rest of the cell's shadowed lights are left out)
+layout( std430, set = 0, binding = 23 ) readonly buffer Points { vec4 points[]; };
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D particleLight;
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= uint( imageSize( particleLight ).x ) ) {
+		return;
+	}
+	vec4 point = points[index];
+	vec3 p = point.xyz;
+	uint maxShadowed = uint( max( point.w, 0.0 ) );
+
+	vec3 total = vec3( 0.0 );
+	int cell = LightGridCell( p );
+	if ( cell >= 0 ) {
+		uint base = uint( cell ) * ( gc.gridParams.y + 1u );
+		uint count = lightGrid[base];
+		uint traced = 0u;
+		for ( uint i = 0u; i < count; i++ ) {
+			Light l = lights[lightGrid[base + 1u + i]];
+			vec3 light = LightColorAt( l, p );
+			if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+				continue;
+			}
+			if ( ( l.flags & LIGHT_AMBIENT ) == 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u
+				&& ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
+				if ( traced >= maxShadowed ) {
+					continue;	// an unshadowed light would light steam behind walls: leave it out
+				}
+				traced++;
+				light *= TraceShadow( p, l.origin.xyz );
+			}
+			total += light;
+		}
+	}
+	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
+		// isotropic ambient: the average of the irradiance around two opposite normals
+		vec3 up = vec3( 0.0, 0.0, 1.0 );
+		vec3 toEye = normalize( lc.viewOrigin.xyz - p );
+		total += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.gatherParams2.y;
+	}
+	imageStore( particleLight, ivec2( index, 0 ), vec4( min( total, vec3( 16.0 ) ), 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Particles

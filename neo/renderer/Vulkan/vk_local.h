@@ -294,6 +294,11 @@ void					VK_GLEmu_InstallProcs( void );
 // texture of a GL texture name; unknown names give the white texture
 vkTextureRef_t			VK_GetTexture( unsigned int texnum );
 vkTextureRef_t			VK_WhiteTexture( bool cube );
+// Code Modification - Vulkan Renderer Particles: a renderer owned texture (scene depth copy, particle light)
+// in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
+const int				VK_GLEMU_EXTERNAL_KEYS = 4;
+int						VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture );
+// End of Code Modification - Vulkan Renderer Particles
 // the bindless table and the sampler array (bound as set 1 and as part of set 0)
 nvrhi::IBindingLayout *	VK_BindlessLayout( void );
 nvrhi::IDescriptorTable * VK_BindlessTable( void );
@@ -825,6 +830,11 @@ void					VK_GI_WorldItems( nvrhi::BindingSetDesc &desc );	// GI constants, surfa
 int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
 bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
 // End of Code Modification - Vulkan Renderer Stage 8
+// Code Modification - Vulkan Renderer Particles: the light table entry of a lit particle surface of the
+// current view (bindless slot of the table, entry index); false when the surface isn't lit
+bool					VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index );
+float					VK_GI_ParticleLightMin( void );
+// End of Code Modification - Vulkan Renderer Particles
 // End of Code Modification - Vulkan Renderer Stage 7 /////////////////////////////////////////////////
 
 // Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
@@ -844,6 +854,25 @@ void					VK_Particles_AddPasses( int tlasPass );
 // the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
 bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
 // End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Embers of burning bodies (vk_embers.cpp)
+
+================================================================================================
+*/
+
+void					VK_Embers_Init( void );
+void					VK_Embers_Shutdown( void );
+// the main view: births on the CPU, the GPU simulation pass; the draw after the view's shader passes
+void					VK_Embers_AddPasses( const viewDef_t *view );
+void					VK_Embers_Draw( void );
+// vk_backend.cpp: additive world space quads with the stage program, color scaled by brightness
+void					VK_Backend_DrawEmbers( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
+											   idImage *image, float brightness );
+// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 // Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////
 /*

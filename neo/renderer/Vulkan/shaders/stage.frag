@@ -1,6 +1,7 @@
 #version 460
 // Code Modification - Vulkan Renderer: see stage.vert.
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require	// Code Modification - Vulkan Renderer Particles
 #include "common.glsl"
 
 layout( location = 0 ) in vec4 inTexCoord;
@@ -50,6 +51,24 @@ void main() {
 	} else if ( func == ATEST_GE_128 && !( color.a >= 0.5 ) ) {
 		discard;
 	}
+	// Code Modification - Vulkan Renderer Particles: see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
+	// The plain stage program leaves extra[] at 0 for everything else.
+	if ( parms.extra[3].x != 0.0 ) {
+		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( int( parms.extra[3].z ), 0 ), 0 ).rgb;
+		color.rgb *= max( light, vec3( parms.extra[3].w ) );
+	}
+	if ( parms.extra[0].x != 0.0 ) {
+		// the stored depth is (z_ndc + 1) / 2 of the Doom projection: view distance w = m14 / (z_ndc + m10)
+		float d = texelFetch( textures2D[int( parms.extra[0].y )], ivec2( gl_FragCoord.xy ), 0 ).r;
+		float zNdc = d * 2.0 - 1.0;
+		float denom = zNdc + parms.extra[2].x;
+		float sceneW = denom < -1e-6 ? parms.extra[2].y / denom : 1e30;
+		float fragW = 1.0 / gl_FragCoord.w;
+		float fade = clamp( ( sceneW - fragW ) * parms.extra[0].z, 0.0, 1.0 )
+			* clamp( ( fragW - parms.extra[2].z ) * parms.extra[0].w, 0.0, 1.0 );
+		color *= clamp( vec4( fade ) + parms.extra[1], 0.0, 1.0 );
+	}
+	// End of Code Modification - Vulkan Renderer Particles
 	outColor = color;
 }
 // End of Code Modification - Vulkan Renderer

@@ -50,11 +50,13 @@ If you have questions concerning this license or the applicable additional terms
 // Everything here needs the ray tracing world: without a TLAS (r_vkRayTracing 0) only the fog runs, unshadowed.
 
 #include <nvrhi/nvrhi.h>
+#include <unordered_map>	// Code Modification - Vulkan Renderer Particles
 #include <vector>
 
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 #include "renderer/tr_local.h"
+#include "renderer/Model_local.h"	// Code Modification - Vulkan Renderer Particles: idRenderModelPrt
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -111,6 +113,17 @@ idCVar r_vkFogShadowedLights( "r_vkFogShadowedLights", "4", CVAR_RENDERER | CVAR
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
+// Code Modification - Vulkan Renderer Particles: steam, smoke and dust take the light of their place instead of
+// glowing with their full texture color in dark rooms. Cost: one compute thread per lit particle system per
+// view (a light grid cell walk and up to r_vkParticleShadowedLights shadow rays), a few microseconds.
+idCVar r_vkParticleLighting( "r_vkParticleLighting", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"light smoke, steam and dust particles with the scene lights and the indirect light (needs r_vkGI or the fog)" );
+idCVar r_vkParticleShadowedLights( "r_vkParticleShadowedLights", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"lights with a shadow ray per lit particle system", 0, 16 );
+idCVar r_vkParticleLightMin( "r_vkParticleLightMin", "0.05", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"least light a lit particle gets (keeps smoke in pitch dark places faintly visible)", 0.0f, 1.0f );
+const int VK_GI_MAX_PARTICLE_LIGHTS = 256;	// lit particle surfaces per view
+// End of Code Modification - Vulkan Renderer Particles
 
 const int VK_GI_GRID			= 16;	// light grid cells per cascade side
 const int VK_GI_MAX_GRID		= 8;
@@ -170,6 +183,7 @@ enum {
 	GIP_RESOLVE,
 	GIP_FOG_INJECT,
 	GIP_FOG_INTEGRATE,
+	GIP_PARTICLE_LIGHT,		// Code Modification - Vulkan Renderer Particles
 	GIP_COUNT
 };
 
@@ -197,6 +211,14 @@ static struct {
 	// fog
 	nvrhi::TextureHandle			froxels, froxelHistory, fogVolume;
 	int								fogSize[3];
+	// Code Modification - Vulkan Renderer Particles: the places of this view's lit particle surfaces and
+	// their light (read by the stage shader through the bindless table)
+	nvrhi::BufferHandle				particlePoints;
+	nvrhi::TextureHandle			particleLight;
+	std::vector<idVec4>				particlePlaces;
+	std::unordered_map<const drawSurf_t *, int> particleIndex;
+	const viewDef_t *				particleView;
+	// End of Code Modification - Vulkan Renderer Particles
 
 	const void *					setKey[24];
 
@@ -363,6 +385,17 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
 }
 
+// Code Modification - Vulkan Renderer Particles
+static void VK_GI_FillParticleLight( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, false );
+	VK_GI_VolumeItems( d );
+	VK_GI_LightItems( d );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.particlePoints ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.particleLight ) );
+}
+// End of Code Modification - Vulkan Renderer Particles
+
 static void VK_GI_FillFogIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
 	VK_GI_Constants( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkgi.froxels ) );
@@ -465,6 +498,11 @@ static void VK_GI_SetupPass( int index, const char *shader, vkGIFill_t fill, boo
 	pass.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
 }
 
+// Code Modification - Vulkan Renderer Particles: defined with the other resources below
+static nvrhi::TextureHandle VK_GI_Texture( const char *name, int width, int height, int depth, nvrhi::Format format );
+static nvrhi::BufferHandle VK_GI_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool indirectArgs );
+// End of Code Modification - Vulkan Renderer Particles
+
 void VK_GI_Init( void ) {
 	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
 	vkgi.initialized = false;
@@ -482,6 +520,7 @@ void VK_GI_Init( void ) {
 	VK_GI_SetupPass( GIP_RESOLVE, "gi_resolve.comp", VK_GI_FillResolve, false );
 	VK_GI_SetupPass( GIP_FOG_INJECT, "fog_inject.comp", VK_GI_FillFogInject, true );
 	VK_GI_SetupPass( GIP_FOG_INTEGRATE, "fog_integrate.comp", VK_GI_FillFogIntegrate, false );
+	VK_GI_SetupPass( GIP_PARTICLE_LIGHT, "particle_light.comp", VK_GI_FillParticleLight, true );	// Code Modification - Vulkan Renderer Particles
 
 	nvrhi::BufferDesc desc;
 	desc.byteSize = sizeof( vkGIConstants_t );
@@ -490,6 +529,13 @@ void VK_GI_Init( void ) {
 	desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
 	desc.keepInitialState = true;
 	vkgi.constants = vkr.device->createBuffer( desc );
+	// Code Modification - Vulkan Renderer Particles
+	vkgi.particlePoints = VK_GI_Buffer( "particle light places", VK_GI_MAX_PARTICLE_LIGHTS * sizeof( idVec4 ), sizeof( idVec4 ), false );
+	vkgi.particleLight = VK_GI_Texture( "particle light", VK_GI_MAX_PARTICLE_LIGHTS, 1, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.particlePlaces.clear();
+	vkgi.particleIndex.clear();
+	vkgi.particleView = NULL;
+	// End of Code Modification - Vulkan Renderer Particles
 
 	vkgi.boundsCapacity = 0;
 	vkgi.gridCascades = vkgi.gridLights = 0;
@@ -539,6 +585,13 @@ void VK_GI_Shutdown( void ) {
 	}
 	vkgi.guide = vkgi.count = vkgi.historyCount = vkgi.historyGuide = nullptr;
 	vkgi.froxels = vkgi.froxelHistory = vkgi.fogVolume = nullptr;
+	// Code Modification - Vulkan Renderer Particles
+	vkgi.particlePoints = nullptr;
+	vkgi.particleLight = nullptr;
+	vkgi.particlePlaces.clear();
+	vkgi.particleIndex.clear();
+	vkgi.particleView = NULL;
+	// End of Code Modification - Vulkan Renderer Particles
 	vkgi.boundsCapacity = 0;
 	vkgi.gridCascades = vkgi.gridLights = vkgi.probeCascades = 0;
 	vkgi.cacheCapacity = vkgi.requestCapacity = 0;
@@ -752,6 +805,13 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 			cmd->copyTexture( vkgi.froxelHistory, nvrhi::TextureSlice(), vkgi.froxels, nvrhi::TextureSlice() );
 		}
 	}
+
+	// Code Modification - Vulkan Renderer Particles: after the grid and this frame's volume update
+	if ( !vkgi.particlePlaces.empty() ) {
+		cmd->writeBuffer( vkgi.particlePoints, vkgi.particlePlaces.data(), vkgi.particlePlaces.size() * sizeof( idVec4 ) );
+		VK_GI_Dispatch( cmd, GIP_PARTICLE_LIGHT, ( (uint32_t)vkgi.particlePlaces.size() + 63 ) / 64, 1, 1 );
+	}
+	// End of Code Modification - Vulkan Renderer Particles
 }
 
 // the view passes: final gather, denoise, resolve
@@ -817,8 +877,106 @@ static float VK_GI_Halton2( uint32_t i ) {
 	return r;
 }
 
+// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
+static bool VK_GI_NameHas( const char *name, const char *const *words ) {
+	for ( int i = 0; words[i]; i++ ) {
+		if ( idStr::FindText( name, words[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// particles that are a medium the light passes through (steam, smoke, dust) rather than a light source
+// (fire, sparks, flares, muzzle flashes, energy): blended particles unless their name says they glow, and
+// additive ones whose name says they are a medium (Doom 3 draws much of its steam additively)
+static bool VK_GI_IsLitParticle( const drawSurf_t *surf ) {
+	static const char *const glowWords[] = { "fire", "flame", "spark", "glow", "flare", "ember", "muzzle", "plasma",
+		"electric", "lightning", "energy", "explo", "bfg", "laser", "beam", "teleport", NULL };
+	static const char *const mediumWords[] = { "smoke", "steam", "dust", "mist", "fog", "cloud", "vapor", "vapour",
+		"haze", "debris", NULL };
+	const idMaterial *material = surf->material;
+	if ( !material || material->ReceivesLighting() || !surf->space || !surf->space->entityDef ) {
+		return false;
+	}
+	if ( !dynamic_cast<const idRenderModelPrt *>( surf->space->entityDef->parms.hModel ) ) {
+		return false;
+	}
+	const char *name = material->GetName();
+	// "explosion_smoke" is smoke: a medium word wins over a glow word
+	const bool medium = VK_GI_NameHas( name, mediumWords );
+	if ( !medium && VK_GI_NameHas( name, glowWords ) ) {
+		return false;
+	}
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( stage->lighting != SL_AMBIENT ) {
+			continue;
+		}
+		const int blend = stage->drawStateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS );
+		if ( blend == ( GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA ) ) {
+			return true;
+		}
+		if ( ( blend == ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE ) || blend == ( GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE ) )
+			&& medium ) {
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
+// the lit particle surfaces of the view get a place in the light table (their bounds center in world space)
+static void VK_GI_CollectParticles( const viewDef_t *view ) {
+	vkgi.particlePlaces.clear();
+	vkgi.particleIndex.clear();
+	vkgi.particleView = view;
+	if ( !r_vkParticleLighting.GetBool() || !vkgi.particleLight ) {
+		return;
+	}
+	const float shadowed = (float)idMath::ClampInt( 0, 16, r_vkParticleShadowedLights.GetInteger() );
+	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
+		const drawSurf_t *surf = view->drawSurfs[i];
+		if ( !surf->geo || surf->material->GetSort() < SS_DECAL || !VK_GI_IsLitParticle( surf ) ) {
+			continue;
+		}
+		if ( (int)vkgi.particlePlaces.size() >= VK_GI_MAX_PARTICLE_LIGHTS ) {
+			break;
+		}
+		idVec3 local = surf->geo->bounds.GetCenter();
+		idVec3 world;
+		R_LocalPointToGlobal( surf->space->modelMatrix, local, world );
+		vkgi.particleIndex[surf] = (int)vkgi.particlePlaces.size();
+		vkgi.particlePlaces.push_back( idVec4( world.x, world.y, world.z, shadowed ) );
+	}
+}
+
+// the light table slot and the surface's entry, false when it isn't lit this view
+bool VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index ) {
+	if ( vkgi.particleView != VK_Backend_View() || vkgi.particlePlaces.empty() || !( vkgi.giActive || vkgi.fogActive ) ) {
+		return false;
+	}
+	auto it = vkgi.particleIndex.find( surf );
+	if ( it == vkgi.particleIndex.end() ) {
+		return false;
+	}
+	slot = VK_GLEmu_ExternalSlot( 1, vkgi.particleLight );
+	index = it->second;
+	return slot >= 0;
+}
+
+float VK_GI_ParticleLightMin( void ) {
+	return r_vkParticleLightMin.GetFloat();
+}
+// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
+
 int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	vkgi.giActive = vkgi.fogActive = false;
+	// Code Modification - Vulkan Renderer Particles: no lit particles unless this view runs the world pass
+	vkgi.particlePlaces.clear();
+	vkgi.particleIndex.clear();
+	vkgi.particleView = NULL;
+	// End of Code Modification - Vulkan Renderer Particles
 	vkgi.updatedCascade = -1;
 	vkgi.worldPass = -1;	// Code Modification - Vulkan Renderer Stage 8
 	if ( !vkgi.initialized || !in.tlas || !in.lights ) {
@@ -932,6 +1090,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 
 	vkgi.giActive = gi;
 	vkgi.fogActive = fog;
+	VK_GI_CollectParticles( view );	// Code Modification - Vulkan Renderer Particles
 	for ( int p = 0; p < GIP_COUNT; p++ ) {
 		vkgiSets.sets[p] = VK_GI_Set( p, in.tlas );
 		if ( !vkgiSets.sets[p] ) {
