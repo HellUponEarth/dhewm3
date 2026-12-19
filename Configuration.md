@@ -34,12 +34,16 @@ Mods that need Resurrection of Evil are only listed when RoE is selected.
 The launcher remembers your choice in `launcher.cfg` in the config folder. It does not show up when
 the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
 
-The **Graphics** tab turns the engine's new effects on and off: soft shadow maps, indirect lighting,
-bump self-shadows, HDR, bloom, god rays, screen space reflections, depth of field, motion blur,
-smooth grates/fences (alpha to coverage), sharpen, a cinematic look, interactive water, cloth,
-procedural animation and multithreading. Each effect has one switch and at most one Quality or
-Strength slider, which sets several of the effect's cvars to values that work together; presets
-(Original, Low, Medium, High, Ultra) fill everything in at once. The graphics choices are only used
+The **Graphics** tab turns the engine's new effects on and off: soft shadow maps and the shadow
+atlas, indirect lighting, bump self-shadows, ray traced shadows, bounce light (GI) and reflections,
+HDR, bloom, god rays, screen space and cubemap reflections, SSAO, TAA, depth of field, motion blur,
+smooth grates/fences (alpha to coverage), sharpen, a cinematic look, mesh decals, virtual texturing,
+GPU particles, lit particles, interactive water, cloth, procedural animation, multithreading, GPU
+skinning, clustered lighting, merged draw calls and bindless textures. Each effect has one switch and
+at most one Quality or Strength slider, which sets several of the effect's cvars to values that work
+together; presets (Original, Low, Medium, High, Ultra) fill everything in at once. Ray tracing and the
+other newer renderer features (GPU skinning, clustered lighting, mesh decals, virtual texturing, GPU
+particles, draw merging, bindless) are not part of any preset until they have been checked in game. The graphics choices are only used
 when "Let the launcher set the graphics options" is ticked (off by default). They are applied after
 the config files (so they win over dhewm.cfg, and are saved into it), but the command line still wins.
 

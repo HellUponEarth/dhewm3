@@ -172,8 +172,16 @@ struct launcherMod_t {
 
 enum gfxEffect_t {
 	GFX_SHADOWMAPS,
+	// Code Modification - Launcher Rendering Effects: rows for the effects of PRs 10, 18
+	GFX_SHADOWATLAS,
+	// End of Code Modification - Launcher Rendering Effects
 	GFX_INDIRECT,
 	GFX_NORMALSHADOWS,
+	// Code Modification - Launcher Rendering Effects
+	GFX_RTSHADOWS,
+	GFX_RTGI,
+	GFX_RTREFLECTIONS,
+	// End of Code Modification - Launcher Rendering Effects
 	GFX_HDR,
 	GFX_BLOOM,
 	GFX_GODRAYS,
@@ -191,11 +199,22 @@ enum gfxEffect_t {
 	GFX_A2C,
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
+	// Code Modification - Launcher Rendering Effects: outside GFX_HDR..GFX_CINEMATIC, they don't need r_postProcess
+	GFX_MESHDECALS,
+	GFX_VIRTUALTEXTURE,
+	GFX_GPUPARTICLES,
+	GFX_PARTICLELIGHTING,
+	// End of Code Modification - Launcher Rendering Effects
 	GFX_WATER,
 	GFX_CLOTH,
 	GFX_PROCANIM,
 	GFX_JOBS,
 	GFX_GPUSKINNING,	// Code Modification - GPU Skinning
+	// Code Modification - Launcher Rendering Effects
+	GFX_CLUSTERED,
+	GFX_DRAWMERGE,
+	GFX_BINDLESS,
+	// End of Code Modification - Launcher Rendering Effects
 	GFX_COUNT
 };
 
@@ -220,12 +239,30 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "shadowMaps", "Soft shadow maps", "Lighting and shadows", GFX_SLIDER_QUALITY, "Quality", 2,
 		"Shadow maps with soft (filtered) edges instead of the original hard stencil shadows.\n"
 		"Quality sets the shadow map resolution and filter taps. GPU cost: medium to high, more with many lights." },
+	// Code Modification - Launcher Rendering Effects: the shadow map Quality slider also sizes the atlas
+	{ "shadowAtlas", "Shadow atlas", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Packs the shadow maps of all lights in view into one big texture, sized per light by how much\n"
+		"of the screen it covers. Near lights get sharper shadows, and clustered lighting can then shade\n"
+		"shadowed lights in one pass. The shadow map Quality sets the atlas size. Video memory: 16 to 256 MB." },
+	// End of Code Modification - Launcher Rendering Effects
 	{ "indirect", "Indirect lighting", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
 		"Light bouncing off walls (reflective shadow maps). Needs soft shadow maps.\n"
 		"Strength sets how bright the bounced light is. GPU cost: high." },
 	{ "normalMapShadows", "Bump self-shadows", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
 		"Bumps in normal maps cast small shadows on their own surface, away from the light.\n"
 		"Works with or without soft shadow maps. Strength sets darkness and shadow length. GPU cost: medium." },
+	// Code Modification - Launcher Rendering Effects: all three share r_rayTracing (the scene BVH is built once)
+	{ "rtShadows", "Ray traced shadows", "Ray tracing (needs OpenGL 4.3)", GFX_SLIDER_QUALITY, "Quality", 2,
+		"Shadows traced against the real scene geometry, with soft edges that widen with distance\n"
+		"from the caster. Replaces stencil shadows and shadow maps for shadowed lights.\n"
+		"Quality sets the rays per pixel. GPU cost: high, CPU cost: medium (scene update)." },
+	{ "rtGI", "Ray traced bounce light", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Global illumination: light bounces off walls and glowing surfaces into the rest of the room,\n"
+		"from probes around the camera. Strength sets how bright the bounced light is. GPU cost: high." },
+	{ "rtReflections", "Ray traced reflections", NULL, GFX_SLIDER_QUALITY, "Quality", 2,
+		"Reflections on shiny surfaces that also show what is off screen or hidden.\n"
+		"Quality sets the ray length and how many surfaces reflect. GPU cost: high." },
+	// End of Code Modification - Launcher Rendering Effects
 	{ "hdr", "HDR rendering", "Post-processing", GFX_SLIDER_STRENGTH, "Brightness", 0.5f,
 		"Renders with high dynamic range and tonemaps the result (ACES).\n"
 		"Brightness sets the exposure. GPU cost: low, uses more video memory." },
@@ -268,6 +305,20 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Sharpens the final image, useful at high resolutions or with blur effects. GPU cost: very low." },
 	{ "cinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
 		"Vignette, film grain and a little chromatic aberration. GPU cost: very low." },
+	// Code Modification - Launcher Rendering Effects
+	{ "meshDecals", "Mesh decals", "Surfaces and particles", GFX_SLIDER_NONE, NULL, 0,
+		"Decals (blood, burns, dirt) blend into the surface below and are lit with it, bumps and\n"
+		"shine included, instead of being drawn on top once per light. GPU cost: low." },
+	{ "virtualTexture", "Virtual texturing", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Streams only the visible parts of very large textures (MegaTexture). Only mods and maps\n"
+		"made for it use it; everything else looks the same. Video memory: about 100 MB while on." },
+	{ "gpuParticles", "GPU particles", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Moves smoke, sparks and other particle effects on the graphics card instead of the CPU.\n"
+		"Saves CPU time in heavy fights. GPU cost: very low." },
+	{ "particleLighting", "Lit particles", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+		"Smoke, dust and steam are lit by the lights around them instead of glowing at full brightness.\n"
+		"Strength sets how dark unlit particles get and how strongly lights show on them. GPU cost: low." },
+	// End of Code Modification - Launcher Rendering Effects
 	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0,
 		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
 		"CPU cost: low, only where a map has simulated liquids." },
@@ -283,6 +334,18 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Animates characters on the graphics card instead of the CPU (needs OpenGL 3.0).\n"
 		"Saves CPU time in fights with many monsters; shading on bent joints can differ slightly. GPU cost: low." },
 	// End of Code Modification - GPU Skinning
+	// Code Modification - Launcher Rendering Effects
+	{ "clusteredForward", "Clustered lighting", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Shades walls and floors once with all their lights instead of once per light. Faster in rooms\n"
+		"with many lights; with the shadow atlas it covers shadow mapped lights too.\n"
+		"Surfaces it shades don't use a mod's own interaction shader. CPU and GPU cost: lower than the original." },
+	{ "drawMerge", "Merged draw calls", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Draws many surfaces with one call in the depth pass, which lowers the CPU load of\n"
+		"detailed scenes. With bindless textures, grates and fences are merged too." },
+	{ "bindless", "Bindless textures", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Lets the graphics card pick textures itself (needs GL_ARB_bindless_texture, most\n"
+		"NVIDIA and AMD drivers). Used by merged draw calls." },
+	// End of Code Modification - Launcher Rendering Effects
 };
 
 struct launcherGfx_t {
@@ -1005,6 +1068,18 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_shadowMapSamples", samples[l] );
 		GFX_SET( "r_shadowMapSoftness", softness[l] );
 	}
+	// Code Modification - Launcher Rendering Effects: the atlas only exists on top of shadow maps;
+	// its size follows the shadow quality so a High preset doesn't suddenly cost 256 MB
+	const bool atlas = g[ GFX_SHADOWATLAS ].on && g[ GFX_SHADOWMAPS ].on;
+	GFX_SET( "r_shadowMapAtlas", atlas ? "1" : "0" );
+	if ( atlas ) {
+		static const char *atlasSizes[4] = { "2048", "4096", "4096", "8192" };
+		static const char *atlasTiles[4] = { "1024", "1024", "2048", "4096" };
+		const int l = GfxLevel( g[ GFX_SHADOWMAPS ] ) - 1;
+		GFX_SET( "r_shadowAtlasSize", atlasSizes[l] );
+		GFX_SET( "r_shadowAtlasMaxTile", atlasTiles[l] );
+	}
+	// End of Code Modification - Launcher Rendering Effects
 	// indirect lighting is computed from the shadow maps, so it can't be on without them
 	const bool indirect = g[ GFX_INDIRECT ].on && g[ GFX_SHADOWMAPS ].on;
 	GFX_SET( "r_indirectLighting", indirect ? "1" : "0" );
@@ -1019,6 +1094,32 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_normalMapShadowLength", va( "%.0f", GfxLerp( 12.0f, 48.0f, t ) ) );
 		GFX_SET( "r_normalMapShadowHeight", va( "%.2f", GfxLerp( 0.75f, 1.5f, t ) ) );
 	}
+
+	// Code Modification - Launcher Rendering Effects
+	// --- ray tracing: r_rayTracing builds the scene, so it is on only while one of its effects is ---
+	const bool rayTracing = g[ GFX_RTSHADOWS ].on || g[ GFX_RTGI ].on || g[ GFX_RTREFLECTIONS ].on;
+	GFX_SET( "r_rayTracing", rayTracing ? "1" : "0" );
+	GFX_SET( "r_rtShadows", g[ GFX_RTSHADOWS ].on ? "1" : "0" );
+	if ( g[ GFX_RTSHADOWS ].on ) {
+		static const char *rtSamples[4] = { "1", "2", "4", "8" };
+		GFX_SET( "r_rtShadowSamples", rtSamples[ GfxLevel( g[ GFX_RTSHADOWS ] ) - 1 ] );
+	}
+	GFX_SET( "r_rtGI", g[ GFX_RTGI ].on ? "1" : "0" );
+	if ( g[ GFX_RTGI ].on ) {
+		const float t = g[ GFX_RTGI ].value;
+		GFX_SET( "r_rtgiScale", va( "%.2f", GfxLerp( 0.4f, 1.6f, t ) ) );
+		// more than one bounce only pays off once the first bounce is clearly visible
+		GFX_SET( "r_rtgiBounce", va( "%.2f", GfxLerp( 0.5f, 1.0f, t ) ) );
+	}
+	GFX_SET( "r_rtReflections", g[ GFX_RTREFLECTIONS ].on ? "1" : "0" );
+	if ( g[ GFX_RTREFLECTIONS ].on ) {
+		static const char *rtDist[4] = { "1024", "2048", "3072", "4096" };
+		static const char *rtThreshold[4] = { "0.25", "0.15", "0.1", "0.07" };
+		const int l = GfxLevel( g[ GFX_RTREFLECTIONS ] ) - 1;
+		GFX_SET( "r_rtReflectionDistance", rtDist[l] );
+		GFX_SET( "r_rtReflectionThreshold", rtThreshold[l] );
+	}
+	// End of Code Modification - Launcher Rendering Effects
 
 	// --- post-processing ---
 	const bool hdr = g[ GFX_HDR ].on;
@@ -1111,6 +1212,21 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	}
 	GFX_SET( "r_postProcess", post ? "1" : "0" );
 
+	// Code Modification - Launcher Rendering Effects
+	// --- surfaces and particles ---
+	GFX_SET( "r_meshDecals", g[ GFX_MESHDECALS ].on ? "1" : "0" );
+	GFX_SET( "r_virtualTexture", g[ GFX_VIRTUALTEXTURE ].on ? "1" : "0" );
+	GFX_SET( "r_gpuParticles", g[ GFX_GPUPARTICLES ].on ? "1" : "0" );
+	GFX_SET( "r_particleLighting", g[ GFX_PARTICLELIGHTING ].on ? "1" : "0" );
+	if ( g[ GFX_PARTICLELIGHTING ].on ) {
+		const float t = g[ GFX_PARTICLELIGHTING ].value;
+		// 50% = the cvar defaults (ambient 0.15, scale 1.0, 8 lights)
+		GFX_SET( "r_particleLightingAmbient", va( "%.2f", GfxLerp( 0.3f, 0.0f, t ) ) );
+		GFX_SET( "r_particleLightingScale", va( "%.2f", GfxLerp( 0.75f, 1.25f, t ) ) );
+		GFX_SET( "r_particleLightingMaxLights", t < 0.25f ? "4" : "8" );
+	}
+	// End of Code Modification - Launcher Rendering Effects
+
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
 	GFX_SET( "g_cloth", g[ GFX_CLOTH ].on ? "1" : "0" );
@@ -1122,6 +1238,11 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
 	}
 	GFX_SET( "r_gpuSkinning", g[ GFX_GPUSKINNING ].on ? "1" : "0" ); // Code Modification - GPU Skinning
+	// Code Modification - Launcher Rendering Effects
+	GFX_SET( "r_clusteredForward", g[ GFX_CLUSTERED ].on ? "1" : "0" );
+	GFX_SET( "r_drawMerge", g[ GFX_DRAWMERGE ].on ? "1" : "0" );
+	GFX_SET( "r_bindlessTextures", g[ GFX_BINDLESS ].on ? "1" : "0" );
+	// End of Code Modification - Launcher Rendering Effects
 	#undef GFX_SET
 }
 
@@ -1159,7 +1280,8 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 	ImGui::TextDisabled( "(?)" );
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip( "Original turns everything off, like the original game.\n"
-			"Depth of field, motion blur and the cinematic look are a matter of taste and stay off in all presets." );
+			"Depth of field, motion blur and the cinematic look are a matter of taste and stay off in all presets.\n"
+			"Ray tracing and the newer renderer features are not in any preset yet: turn them on yourself." ); // Code Modification - Launcher Rendering Effects
 	}
 
 	const float labelWidth = ImGui::CalcTextSize( "Screen space reflections" ).x + ImGui::GetFrameHeight() * 2.0f;
@@ -1173,6 +1295,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 		if ( i == GFX_INDIRECT && !st.gfx[ GFX_SHADOWMAPS ].on ) {
 			continue;
 		}
+		// Code Modification - Launcher Rendering Effects: the atlas is a way of storing shadow maps
+		if ( i == GFX_SHADOWATLAS && !st.gfx[ GFX_SHADOWMAPS ].on ) {
+			continue;
+		}
+		// End of Code Modification - Launcher Rendering Effects
 		ImGui::PushID( i );
 		ImGui::Checkbox( def.label, &g.on );
 		if ( ImGui::IsItemHovered() ) {
