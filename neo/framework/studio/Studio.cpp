@@ -6861,14 +6861,16 @@ bool Studio_PlaytestKey( bool isF8 ) {
 	return true;
 }
 
-void Studio_DrawUI( void ) {
-	if ( !Studio_IsEditing() ) {
-		return;
-	}
+// Code Modification - Studio Error Recovery: the frame's UI, wrapped by Studio_DrawUI
+static void DrawUIFrame( void ) {
 	PushStudioStyle();
 
 	// bring the render world up to date first, so the overlays use fresh bounds
 	fe->scene.Sync( fe->doc, fe->hiddenLayers );
+	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
+		fe->Message( true, "%s", fe->scene.errors[i].c_str() );
+	}
+	fe->scene.errors.Clear();
 	// Code Modification - Studio Editor: the ripple field runs in the editor's world only while previewed
 	R_LiquidRipples_SetPreviewWorld( fe->liquidPreview ? fe->scene.world : NULL );
 	// End of Code Modification - Studio Editor
@@ -7034,6 +7036,41 @@ void Studio_DrawUI( void ) {
 	DrawPopups();
 	PopStudioStyle();
 }
+
+/*
+================
+Studio_DrawUI
+
+An error raised while the editor builds its UI (decls, models, files) would otherwise unwind through
+ImGui with windows and style pushes still open, leaving ImGui broken and the editor stuck. Errors
+only throw here (EDITOR_GUI, as in id's GUI editor), ImGui's state is recovered to the start of the
+frame and the message goes to the Messages tab, so the editor keeps running.
+================
+*/
+void Studio_DrawUI( void ) {
+	if ( !Studio_IsEditing() ) {
+		return;
+	}
+	ImGuiErrorRecoveryState recovery;
+	ImGui::ErrorRecoveryStoreState( &recovery );
+	const int savedEditors = com_editors;
+	com_editors |= EDITOR_GUI;
+	try {
+		DrawUIFrame();
+	} catch ( idException &ex ) {
+		// ends the open windows and pops styles and IDs; the recovery is expected here, so no assert
+		ImGuiIO &io = ImGui::GetIO();
+		const bool savedAssert = io.ConfigErrorRecoveryEnableAssert;
+		io.ConfigErrorRecoveryEnableAssert = false;
+		ImGui::ErrorRecoveryTryToRecoverState( &recovery );
+		io.ConfigErrorRecoveryEnableAssert = savedAssert;
+		if ( fe ) {
+			fe->Message( true, "%s", ex.error );
+		}
+	}
+	com_editors = savedEditors;
+}
+// End of Code Modification - Studio Error Recovery
 
 /*
 ================

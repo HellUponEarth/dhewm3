@@ -265,7 +265,7 @@ idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
 studioScene::BuildEntity
 ================
 */
-void studioScene::BuildEntity( studioEntity *ent, bool visible ) {
+void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel ) {
 	// the old handles always go; the model only when the geometry changed
 	if ( ent->renderEntity >= 0 ) {
 		world->FreeEntityDef( ent->renderEntity );
@@ -340,7 +340,7 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible ) {
 	ent->geometryDirty = false;
 
 	// point entities with a model (including md5 characters, shown posed in their idle anim)
-	if ( modelName[0] && gameEdit ) {
+	if ( modelName[0] && gameEdit && allowModel ) {	// Code Modification - Studio Error Recovery: allowModel
 		gameEdit->ParseSpawnArgsToRenderEntity( &args, &ent->rent );
 		if ( !ent->rent.hModel || ent->rent.hModel->IsDefaultModel() ) {
 			return;
@@ -392,13 +392,39 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 	if ( !world ) {
 		return;
 	}
+	// Code Modification - Studio Error Recovery: loading an entity's model runs game and decl code that
+	// can raise an error (common->Error), for example a model def whose anims don't fit its mesh. With
+	// EDITOR_GUI set, as id's GUI editor does, that error only throws an idException: it doesn't stop
+	// the session or turn a quick series of errors into a fatal one. The entity is then shown as its
+	// editor box, and other entities using the same model skip it instead of failing again.
+	const int savedEditors = com_editors;
+	com_editors |= EDITOR_GUI;
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
 		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
-			BuildEntity( ent, visible );
+			const char *modelName = ent->data.args.GetString( "model" );
+			const bool modelFailed = modelName[0] && failedModels.FindIndex( modelName ) >= 0;
+			try {
+				BuildEntity( ent, visible, !modelFailed );
+			} catch ( idException &ex ) {
+				errors.Append( va( "%s: %s (shown as a box)", ent->Name(), ex.error ) );
+				if ( modelName[0] ) {
+					failedModels.AddUnique( modelName );
+				}
+				try {
+					BuildEntity( ent, visible, false );
+				} catch ( idException & ) {
+					// still failing without its model: leave it undrawn rather than retry every frame
+					ent->renderDirty = false;
+					ent->geometryDirty = false;
+					ent->shown = visible;
+				}
+			}
 		}
 	}
+	com_editors = savedEditors;
+	// End of Code Modification - Studio Error Recovery
 }
 
 /*
