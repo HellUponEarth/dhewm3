@@ -57,7 +57,7 @@ change or the map loads.
 
 Two new material keywords give surfaces physically based reflectance data for the reflection
 passes (SSR / reflection probes from `r_postProcess`, ray traced reflections from
-`r_rayTracing`). Direct lighting keeps the original diffuse / specular maps.
+`r_rayTracing`) and for direct lighting from lamps and the flashlight (see below).
 
 ```
 textures/base_wall/panel1
@@ -76,6 +76,35 @@ The ORM map uses the texture coordinates of the material's diffuse stage.
 | `r_pbrMaxRoughness` | 0.7 | rougher surfaces don't reflect (saves rays) |
 
 With `r_pbr 0` no ORM image is loaded. Turning it on in game loads the maps on first use.
+
+### PBR direct lighting
+
+With `r_pbr 1`, surfaces of materials with `pbrMap` / `pbrParms` are lit with a physically based
+model instead of Doom 3's lookup table specular, in all three lighting paths: the stock multipass
+interactions, clustered forward (`r_clusteredForward`) and virtual texturing (`r_virtualTexture`,
+where an ORM layer counts as well).
+
+* Model: GGX / Cook-Torrance (GGX distribution, height correlated Smith visibility, Schlick
+  Fresnel) plus Lambert diffuse scaled by `1 - metalness`, the glTF 2.0 metallic-roughness model.
+  The BRDF is scaled by pi so a rough white wall is exactly as bright as before; smooth and metal
+  surfaces get tight, bright highlights and metals take their color from the diffuse map.
+* The diffuse map is the albedo, the diffuse stage color times the light color is the light's
+  radiance. The specular stage of a PBR material is not used for direct light (the microfacet lobe
+  replaces it).
+* Ambient lights keep the original diffuse response, darkened by the ORM ambient occlusion.
+  `nospecular` lights and `r_skipSpecular` drop the specular lobe.
+* Shadows are unchanged: stencil shadows, shadow maps, ray traced shadows and normal map self
+  shadows (destination alpha) apply exactly as before.
+* Materials without `pbrMap` / `pbrParms` keep the original shading and the mod's own
+  `interaction.vfp`, if any. Mesh decal receivers (`r_meshDecals`) keep the original shading in
+  the stock path.
+* Clustered forward needs 15 texture image units and virtual texturing 9 for the ORM map; with fewer
+  (very old GPUs), those paths keep the original shading for PBR materials.
+* Cost: one more texture fetch and about 40 more shader instructions per pixel and light on PBR
+  surfaces only. Nothing runs with `r_pbr 0`.
+
+The GLSL of the model lives in `neo/renderer/PBRShading.h` (`PBR_GLSL_BRDF`), written in the
+common subset of GLSL 1.10 and 4.50 so a Vulkan backend can compile the same functions to SPIR-V.
 
 ## Glass (`glprogs/d3remaster_glass.vfp`, `r_currentRenderBlur`)
 

@@ -435,8 +435,9 @@ public:
 	// reflection passes (SSR, reflection probes, ray traced reflections) when r_pbr is enabled.
 	// "pbrMap <image>" is an ORM image in the diffuse map's texture space (glTF convention:
 	// R = ambient occlusion, G = roughness, B = metalness); "pbrParms <roughness> <metalness>"
-	// gives constants that override the map's channels (-1 = from the map). Direct lighting
-	// keeps using the original diffuse / specular maps.
+	// gives constants that override the map's channels (-1 = from the map).
+	// Code Modification - PBR Direct Lighting: with r_pbr 1 direct lighting uses them as well
+	// (GGX model of PBRShading.h); the specular stage is then replaced by the microfacet lobe.
 	bool				HasPBR( void ) const { return pbrImageName.Length() > 0 || pbrRoughness >= 0.0f || pbrMetalness >= 0.0f; }
 	idImage *			GetPBRImage( void ) const;	// white when the material only has pbrParms
 	float				GetPBRRoughness( void ) const { return pbrRoughness; }	// < 0: from the map
