@@ -39,6 +39,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <vulkan/vulkan.hpp>
 #include <nvrhi/vulkan.h>
 #include <nvrhi/validation.h>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #include "sys/sys_sdl.h"
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -103,20 +106,76 @@ static struct {
 ================================================================================================
 */
 
+// Code Modification - Vulkan Renderer Validation Fix: the validation layer and NVRHI call these while they hold their own locks,
+// often on worker threads. Printing from there is unsafe: during a level load common->Printf updates the
+// loading screen, which renders a whole frame and re-enters the layer (it threw std::system_error from its
+// mutex). So the callbacks only queue the text, VK_FlushMessages() prints it from the main thread.
+struct vkQueuedMessage_t {
+	bool		warning;
+	std::string	text;
+};
+static std::mutex						vkMessageLock;
+static std::vector<vkQueuedMessage_t>	vkMessageQueue;
+static int								vkMessagesDropped;
+static const size_t						VK_MAX_QUEUED_MESSAGES = 256;
+
+static void VK_QueueMessage( bool warning, const char *prefix, const char *text ) {
+	std::lock_guard<std::mutex> lock( vkMessageLock );
+	if ( vkMessageQueue.size() >= VK_MAX_QUEUED_MESSAGES ) {
+		vkMessagesDropped++;
+		return;
+	}
+	vkQueuedMessage_t msg;
+	msg.warning = warning;
+	msg.text = prefix;
+	msg.text += text ? text : "";
+	vkMessageQueue.push_back( std::move( msg ) );
+}
+
+void VK_FlushMessages( void ) {
+	static bool flushing = false;
+	if ( flushing ) {
+		return;		// a printed line updated the loading screen, which ends in another flush
+	}
+	std::vector<vkQueuedMessage_t> messages;
+	int dropped;
+	{
+		std::lock_guard<std::mutex> lock( vkMessageLock );
+		messages.swap( vkMessageQueue );
+		dropped = vkMessagesDropped;
+		vkMessagesDropped = 0;
+	}
+	if ( messages.empty() && !dropped ) {
+		return;
+	}
+	flushing = true;
+	for ( size_t i = 0; i < messages.size(); i++ ) {
+		if ( messages[i].warning ) {
+			common->Warning( "%s", messages[i].text.c_str() );
+		} else {
+			common->Printf( "%s\n", messages[i].text.c_str() );
+		}
+	}
+	if ( dropped ) {
+		common->Warning( "Vulkan: %d more renderer messages dropped", dropped );
+	}
+	flushing = false;
+}
+
 class vkMessageCallback : public nvrhi::IMessageCallback {
 public:
 	void message( nvrhi::MessageSeverity severity, const char *messageText ) override {
 		switch ( severity ) {
 		case nvrhi::MessageSeverity::Info:
 			if ( r_vkValidation.GetBool() ) {
-				common->Printf( "NVRHI: %s\n", messageText );
+				VK_QueueMessage( false, "NVRHI: ", messageText );
 			}
 			break;
 		case nvrhi::MessageSeverity::Warning:
-			common->Warning( "NVRHI: %s", messageText );
+			VK_QueueMessage( true, "NVRHI: ", messageText );
 			break;
 		default:
-			common->Warning( "NVRHI error: %s", messageText );
+			VK_QueueMessage( true, "NVRHI error: ", messageText );
 			break;
 		}
 	}
@@ -126,12 +185,13 @@ static vkMessageCallback vkMessages;
 static VKAPI_ATTR VkBool32 VKAPI_CALL VK_DebugCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 		VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data, void * ) {
 	if ( severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) {
-		common->Warning( "Vulkan validation: %s", data->pMessage );
+		VK_QueueMessage( true, "Vulkan validation: ", data->pMessage );
 	} else if ( severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ) {
-		common->Printf( "Vulkan validation: %s\n", data->pMessage );
+		VK_QueueMessage( false, "Vulkan validation: ", data->pMessage );
 	}
 	return VK_FALSE;
 }
+// End of Code Modification - Vulkan Renderer Validation Fix
 
 /*
 ================================================================================================
@@ -418,6 +478,12 @@ static const char *VK_CheckDevice( vk::PhysicalDevice pd, uint32_t *queueFamily 
 	if ( !f13.synchronization2 ) {
 		return "no synchronization2";
 	}
+	// Code Modification - Vulkan Renderer Validation Fix: NVRHI records every graphics pass with vkCmdBeginRendering and creates
+	// pipelines without a render pass, both need the dynamicRendering feature (core in Vulkan 1.3).
+	if ( !f13.dynamicRendering ) {
+		return "no dynamic rendering";
+	}
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	if ( !chain.get<vk::PhysicalDeviceFeatures2>().features.textureCompressionBC ) {
 		return "no BC texture compression";
 	}
@@ -621,6 +687,9 @@ static bool VK_CreateDevice( void ) {
 
 	vk::PhysicalDeviceVulkan13Features &e13 = enable.get<vk::PhysicalDeviceVulkan13Features>();
 	e13.synchronization2 = VK_TRUE;
+	// Code Modification - Vulkan Renderer Validation Fix: was never enabled although NVRHI depends on it (see VK_CheckDevice).
+	e13.dynamicRendering = VK_TRUE;
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	e13.maintenance4 = s13.maintenance4;
 	e13.shaderDemoteToHelperInvocation = s13.shaderDemoteToHelperInvocation;
 	e13.subgroupSizeControl = s13.subgroupSizeControl;
@@ -677,6 +746,22 @@ static bool VK_CreateDevice( void ) {
 		VK_API_VERSION_MINOR( props.apiVersion ), VK_API_VERSION_PATCH( props.apiVersion ) );
 	idStr::snPrintf( vkr.driverVersion, sizeof( vkr.driverVersion ), "0x%08x", props.driverVersion );
 	vkr.maxAnisotropy = ef.samplerAnisotropy ? props.limits.maxSamplerAnisotropy : 1.0f;
+	// Code Modification - Vulkan Renderer Validation Fix: the bindless texture array shares the sampled image limits with the
+	// other textures of a pipeline layout, so it may not use the whole limit (NVIDIA reports exactly 2^20,
+	// which the old fixed size of 2^20 plus the pass textures exceeded). Keep room for VK_BINDLESS_RESERVE.
+	{
+		const vk::PhysicalDeviceLimits &lim = props.limits;
+		uint32_t limit = Min( lim.maxDescriptorSetSampledImages, lim.maxPerStageDescriptorSampledImages );
+		vk::PhysicalDeviceProperties2 props2;
+		vk::PhysicalDeviceVulkan12Properties props12;
+		props2.pNext = &props12;
+		pd.getProperties2( &props2 );
+		limit = Min( limit, Min( props12.maxDescriptorSetUpdateAfterBindSampledImages,
+			props12.maxPerStageDescriptorUpdateAfterBindSampledImages ) );
+		limit = limit > (uint32_t)VK_BINDLESS_RESERVE ? limit - (uint32_t)VK_BINDLESS_RESERVE : 0;
+		vkr.maxBindlessTextures = (int)Min( limit, (uint32_t)( 1 << 20 ) );
+	}
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	vkr.rayQuery = true;
 	vkr.meshShader = true;
 

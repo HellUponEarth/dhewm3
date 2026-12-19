@@ -967,6 +967,9 @@ void VK_EndLevelLoad( void ) {
 		}
 	}
 	VK_SavePipelineCache();
+	// Code Modification - Vulkan Renderer Validation Fix: print what the pipeline creation reported
+	VK_FlushMessages();
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	common->Printf( "Vulkan: %d pipelines created for the level in %d ms\n", (int)( vkb.stagePipelines.size() - before ),
 		Sys_Milliseconds() - start );
 }
@@ -1547,6 +1550,9 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	}
 	backEnd.viewDef = NULL;
 	backEnd.pc.msec = Sys_Milliseconds() - startTime;
+	// Code Modification - Vulkan Renderer Validation Fix: print what the validation layer / NVRHI reported during the frame
+	VK_FlushMessages();
+	// End of Code Modification - Vulkan Renderer Validation Fix
 }
 
 /*

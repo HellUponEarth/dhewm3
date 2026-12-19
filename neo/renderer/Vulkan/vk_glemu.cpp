@@ -174,7 +174,12 @@ static int VK_AllocSlot( void ) {
 	}
 	int slot = vkNextSlot++;
 	if ( slot >= vkTableCapacity ) {
-		vkTableCapacity *= 2;
+		// Code Modification - Vulkan Renderer Validation Fix: the table can't grow past the layout's capacity
+		if ( vkTableCapacity >= vkr.maxBindlessTextures ) {
+			common->FatalError( "Vulkan renderer: more than %i textures loaded", vkr.maxBindlessTextures );
+		}
+		vkTableCapacity = Min( vkTableCapacity * 2, vkr.maxBindlessTextures );
+		// End of Code Modification - Vulkan Renderer Validation Fix
 		vkr.device->resizeDescriptorTable( vkBindlessTable, vkTableCapacity, true );
 	}
 	return slot;
@@ -1061,7 +1066,10 @@ void VK_GLEmu_Init( void ) {
 	nvrhi::BindlessLayoutDesc bdesc;
 	bdesc.visibility = nvrhi::ShaderType::All;
 	bdesc.firstSlot = 0;
-	bdesc.maxCapacity = 1 << 20;	// upper bound of the variable size array, the table grows on demand
+	// Code Modification - Vulkan Renderer Validation Fix: upper bound of the variable size array (below the device limits), the
+	// table grows on demand
+	bdesc.maxCapacity = (uint32_t)vkr.maxBindlessTextures;
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	bdesc.registerSpaces.push_back( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	vkBindlessLayout = vkr.device->createBindlessLayout( bdesc );
 	vkBindlessTable = vkr.device->createDescriptorTable( vkBindlessLayout );

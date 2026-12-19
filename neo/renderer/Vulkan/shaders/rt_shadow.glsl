@@ -32,11 +32,13 @@ float SpecularTable( float x ) {
 // alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
 bool CandidateBlocks( rayQueryEXT q ) {
 	uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, false );
-	Instance inst = instances[instanceIndex];
-	if ( ( inst.flags & INSTANCE_PERFORATED ) == 0u ) {
+	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
+	// explicit layout decorations, which current spirv-val rejects for Function variables.
+	// End of Code Modification - Vulkan Renderer Validation Fix
+	if ( ( instances[instanceIndex].flags & INSTANCE_PERFORATED ) == 0u ) {
 		return true;
 	}
-	Geometry geo = geometries[inst.geometry];
+	Geometry geo = geometries[instances[instanceIndex].geometry];
 	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
 	uint first = geo.firstIndex + uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, false ) ) * 3u;
 	vec2 st = vec2( 0.0 );
@@ -48,7 +50,7 @@ bool CandidateBlocks( rayQueryEXT q ) {
 		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 		st += vst * weights[c];
 	}
-	return SampleLod0( inst.alphaTexture, st ).a > inst.alphaRef;
+	return SampleLod0( instances[instanceIndex].alphaTexture, st ).a > instances[instanceIndex].alphaRef;
 }
 
 // 1 lit, 0 in shadow
