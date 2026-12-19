@@ -1,0 +1,136 @@
+// d3remaster renderer showcase: particle systems of the particle room (our own).
+// High counts on purpose: with r_gpuParticles 1 they are simulated in the vertex shader.
+// The smoke, steam and dust use alpha blended materials, so r_particleLighting lights them
+// with the coloured lamps around them.
+
+particle d3r_showcase_fountain {
+	{
+		count				8192
+		material			textures/d3remaster/showcase/prt_spark
+		time				3.000
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 3.000 3.000 0.000
+		direction			cone 14.000
+		orientation			aimed 0.000 0.020
+		speed				 "380.000"  to "520.000"
+		size				 "1.200"  to "0.300"
+		aspect				 "1.000"  to "0.250"
+		fadeIn				0.020
+		fadeOut				0.300
+		color				1.000 0.850 0.450 1.000
+		fadeColor			0.600 0.150 0.050 0.000
+		offset				0.000 0.000 2.000
+		gravity				world 260.000
+	}
+}
+
+particle d3r_showcase_smoke {
+	{
+		count				96
+		material			textures/d3remaster/showcase/prt_smoke
+		time				7.000
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 20.000 20.000 0.000
+		direction			cone 12.000
+		orientation			view
+		speed				 "30.000"  to "55.000"
+		size				 "24.000"  to "96.000"
+		aspect				 "1.000"
+		rotation			 "0.000"  to "120.000"
+		fadeIn				0.200
+		fadeOut				0.600
+		color				0.850 0.850 0.850 0.700
+		fadeColor			0.000 0.000 0.000 0.000
+		offset				0.000 0.000 4.000
+		gravity				world -6.000
+	}
+}
+
+particle d3r_showcase_embers {
+	{
+		count				900
+		material			textures/d3remaster/showcase/prt_ember
+		time				4.000
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 30.000 290.000 0.000
+		direction			cone 25.000
+		orientation			view
+		speed				 "30.000"  to "90.000"
+		size				 "0.900"  to "0.200"
+		aspect				 "1.000"
+		fadeIn				0.100
+		fadeOut				0.400
+		color				1.000 0.550 0.120 1.000
+		fadeColor			0.300 0.000 0.000 0.000
+		offset				0.000 0.000 0.000
+		gravity				world -20.000
+	}
+	{
+		count				160
+		material			textures/d3remaster/showcase/prt_fire
+		time				1.400
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 30.000 290.000 0.000
+		direction			cone 10.000
+		orientation			view
+		speed				 "20.000"  to "40.000"
+		size				 "10.000"  to "28.000"
+		aspect				 "1.000"
+		rotation			 "0.000"  to "90.000"
+		fadeIn				0.150
+		fadeOut				0.500
+		color				1.000 0.600 0.300 1.000
+		fadeColor			0.000 0.000 0.000 0.000
+		offset				0.000 0.000 0.000
+		gravity				world -40.000
+	}
+}
+
+particle d3r_showcase_steam {
+	{
+		count				80
+		material			textures/d3remaster/showcase/prt_smoke
+		time				4.000
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 6.000 6.000 0.000
+		direction			cone 10.000
+		orientation			view
+		speed				 "120.000"  to "160.000"
+		size				 "6.000"  to "60.000"
+		aspect				 "1.000"
+		rotation			 "0.000"  to "90.000"
+		fadeIn				0.100
+		fadeOut				0.700
+		color				0.900 0.900 0.950 0.500
+		fadeColor			0.000 0.000 0.000 0.000
+		offset				0.000 0.000 2.000
+		gravity				world -10.000
+	}
+}
+
+particle d3r_showcase_dust {
+	{
+		count				400
+		material			textures/d3remaster/showcase/prt_dust
+		time				12.000
+		cycles				0.000
+		bunching			1.000
+		distribution		rect 90.000 90.000 110.000
+		direction			outward 0.000
+		orientation			view
+		speed				 "2.000"  to "6.000"
+		size				 "0.600"  to "1.000"
+		aspect				 "1.000"
+		fadeIn				0.300
+		fadeOut				0.300
+		color				1.000 1.000 1.000 0.600
+		fadeColor			0.000 0.000 0.000 0.000
+		offset				0.000 0.000 0.000
+		gravity				world 0.500
+	}
+}
