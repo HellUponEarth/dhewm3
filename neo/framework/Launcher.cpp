@@ -245,7 +245,8 @@ struct gfxEffectDef_t {
 static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	// Code Modification - Launcher Vulkan Renderer: defaults (value, on) match the r_vk* cvar defaults,
 	// so the "Defaults" preset is exactly what the renderer does without a config
-	{ "vkShadows", "Ray traced shadows", "Lighting and shadows", GFX_SLIDER_STRENGTH, "Softness", 0.0f, true,
+	// Code Modification - Vulkan Renderer Doom Look: 50% = the soft default r_vkShadowSoftness 4
+	{ "vkShadows", "Ray traced shadows", "Lighting and shadows", GFX_SLIDER_STRENGTH, "Softness", 0.5f, true,
 		"Shadows of every shadow casting light, traced against the scene. Turning them off removes all shadows.\n"
 		"Softness widens the shadow edges with distance from the caster (0% = Doom 3's hard shadows,\n"
 		"more is softer but noisier before the denoiser settles). GPU cost: medium." },
@@ -1082,7 +1083,8 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 		st.gfx[ GFX_PROCANIM ].on = true;
 	}
 	if ( preset >= GFX_PRESET_HIGH ) {
-		st.gfx[ GFX_SHADOWS ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.5f : 0.3f;
+		// Code Modification - Vulkan Renderer Doom Look: softer than the 50% default, not harder
+		st.gfx[ GFX_SHADOWS ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.7f : 0.6f;
 		st.gfx[ GFX_AUTOEXPOSURE ].on = true;
 		st.gfx[ GFX_SSS ].on = true;
 	}

@@ -12,7 +12,7 @@ struct PostConstants {
 	vec4	taa;			// x: share of the new frame, y: history valid, z: kernel radius scale, w: unused
 	vec4	motionBlur;		// x: shutter (share of the frame's motion), y: most pixels, z: samples, w: on
 	vec4	exposure;		// x: manual exposure, y: auto exposure on, z: key (target average), w: adaptation this frame
-	vec4	exposure2;		// x: smallest, y: largest auto exposure, z: frame time (s), w: unused
+	vec4	exposure2;		// x: smallest, y: largest auto exposure, z: frame time (s), w: r_vkToneMap 2 knee
 	vec4	bloom;			// x: intensity, y: threshold, z: soft knee, w: levels
 	vec4	lens;			// x: chromatic aberration, y: vignette, z: saturation, w: contrast
 	vec4	film;			// x: grain, y: sharpening, z: frame number, w: tone map (0 clamp, 1 ACES)

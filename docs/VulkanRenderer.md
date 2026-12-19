@@ -39,7 +39,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
-| `r_vkShadowSoftness` | `0` | Light radius in world units for soft shadows (one ray per pixel and light, noisy until the denoiser); `0` = Doom 3's hard shadows. |
+| `r_vkShadowSoftness` | `4` | Light radius in world units for soft shadows (one ray per pixel and light, smoothed by the temporal upscaler); `0` = Doom 3's hard shadows. |
 | `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
 | `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
 | `r_vkSSDORadius` / `r_vkSSDOStrength` | `12` / `0.7` | SSDO sample radius in world units, and how much it darkens light from occluded directions. |
@@ -49,7 +49,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
-| `r_vkGIIntensity` | `1` | Scale of the indirect diffuse light. |
+| `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIAsync` | `1` | Run the GI world passes and the fog on the async compute queue (with `r_vkAsyncCompute`). |
 | `r_vkGIResolution` | `2` | Pixels per final gather ray in x and y (`1` full resolution, `2` a quarter of the rays, `4` a sixteenth). |
 | `r_vkGIRayLength` | `2048` | Length of the final gather rays (world units). |
@@ -78,9 +78,11 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
 | `r_vkExposure` / `r_vkAutoExposure` | `1` / `0` | Manual exposure; eye adaptation to the scene's average luminance. |
-| `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `4` / `1.5` | Auto exposure target, limits and adaptation speed (per second). |
+| `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `1` / `1.5` | Auto exposure target, limits and adaptation speed (per second). The largest exposure stays 1 so dark rooms stay as dark as the level was lit. |
 | `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
-| `r_vkToneMap` | `1` | `1` ACES filmic, `0` clamp. |
+| `r_vkToneMap` | `2` | `2` Doom 3 (unchanged below `r_vkToneMapKnee`, highlights rolled off), `1` ACES filmic (brighter mid tones), `0` clamp. |
+| `r_vkToneMapKnee` | `0.8` | Where `r_vkToneMap 2` starts rolling highlights off. |
+| `r_vkLookVersion` | `0` | Internal: moves older configs to the current look defaults once. |
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
 | `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
