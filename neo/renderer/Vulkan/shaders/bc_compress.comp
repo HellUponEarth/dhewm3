@@ -1,0 +1,137 @@
+#version 460
+// Code Modification - Vulkan Texture Compression: block compression of textures that arrive uncompressed
+// (vk_glemu.cpp, r_vkCompressTextures). OpenGL drivers compressed an uncompressed upload when the engine
+// asked for a DXT internal format (image_useCompression); NVRHI only takes ready blocks, so this pass encodes
+// them. One invocation per 4x4 block: BC1 (DXT1, opaque) or BC3 (DXT5, BC1 color and an 8 level alpha
+// block), written as integers into a block sized RG32 / RGBA32 image that the CPU side copies into the
+// compressed texture. The color endpoints are the ends of the block's bounding box along its main diagonal
+// (the box's diagonal, flipped per channel by the sign of that channel's covariance with the brightest
+// one), inset by a sixteenth of the range like common fast encoders, so the 4 color line fits the block.
+#extension GL_EXT_samplerless_texture_functions : require
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D source;
+layout( set = 0, binding = 384, rg32ui ) uniform writeonly uimage2D blocksBC1;
+layout( set = 0, binding = 385, rgba32ui ) uniform writeonly uimage2D blocksBC3;
+
+layout( push_constant ) uniform Push {
+	ivec4	size;		// source width, height, mode (1 = BC1, 3 = BC3), unused
+} pc;
+
+uint Pack565( vec3 c ) {
+	uvec3 q = uvec3( clamp( c, 0.0, 1.0 ) * vec3( 31.0, 63.0, 31.0 ) + 0.5 );
+	return ( q.r << 11 ) | ( q.g << 5 ) | q.b;
+}
+
+vec3 Unpack565( uint v ) {
+	return vec3( float( ( v >> 11 ) & 31u ) / 31.0, float( ( v >> 5 ) & 63u ) / 63.0, float( v & 31u ) / 31.0 );
+}
+
+// BC1 color block (4 color mode: c0 > c1): endpoints word and 2 bit indices
+uvec2 EncodeColor( vec3 texels[16] ) {
+	vec3 lo = texels[0], hi = texels[0], mean = vec3( 0.0 );
+	for ( int i = 0; i < 16; i++ ) {
+		lo = min( lo, texels[i] );
+		hi = max( hi, texels[i] );
+		mean += texels[i];
+	}
+	mean /= 16.0;
+	// the diagonal of the box that follows the colors: flip the channels that fall while the widest rises
+	vec3 extent = hi - lo;
+	int main = extent.g >= extent.r && extent.g >= extent.b ? 1 : ( extent.r >= extent.b ? 0 : 2 );
+	vec3 cov = vec3( 0.0 );
+	for ( int i = 0; i < 16; i++ ) {
+		vec3 d = texels[i] - mean;
+		cov += d * d[main];
+	}
+	vec3 a = lo, b = hi;
+	for ( int c = 0; c < 3; c++ ) {
+		if ( cov[c] < 0.0 ) {
+			float t = a[c];
+			a[c] = b[c];
+			b[c] = t;
+		}
+	}
+	vec3 inset = ( b - a ) / 16.0;
+	a += inset;
+	b -= inset;
+	uint c0 = Pack565( b ), c1 = Pack565( a );
+	if ( c0 < c1 ) {
+		uint t = c0;
+		c0 = c1;
+		c1 = t;
+	}
+	uint indices = 0u;
+	if ( c0 != c1 ) {
+		vec3 e0 = Unpack565( c0 ), e1 = Unpack565( c1 );
+		vec3 palette[4] = vec3[4]( e0, e1, ( 2.0 * e0 + e1 ) / 3.0, ( e0 + 2.0 * e1 ) / 3.0 );
+		for ( int i = 0; i < 16; i++ ) {
+			uint best = 0u;
+			float bestDist = 1e9;
+			for ( uint k = 0u; k < 4u; k++ ) {
+				vec3 d = texels[i] - palette[k];
+				float dist = dot( d, d );
+				if ( dist < bestDist ) {
+					bestDist = dist;
+					best = k;
+				}
+			}
+			indices |= best << ( 2 * i );
+		}
+	}
+	return uvec2( c0 | ( c1 << 16 ), indices );
+}
+
+// BC3 alpha block (8 level mode: a0 > a1)
+uvec2 EncodeAlpha( float alphas[16] ) {
+	float lo = alphas[0], hi = alphas[0];
+	for ( int i = 0; i < 16; i++ ) {
+		lo = min( lo, alphas[i] );
+		hi = max( hi, alphas[i] );
+	}
+	uint a0 = uint( hi * 255.0 + 0.5 ), a1 = uint( lo * 255.0 + 0.5 );
+	uvec2 bits = uvec2( a0 | ( a1 << 8 ), 0u );
+	if ( a0 == a1 ) {
+		return bits;
+	}
+	float f0 = float( a0 ) / 255.0, f1 = float( a1 ) / 255.0;
+	for ( int i = 0; i < 16; i++ ) {
+		// k = 7 is a0, k = 0 is a1; levels in between are the interpolated codes 8 - k
+		uint k = uint( clamp( ( alphas[i] - f1 ) / ( f0 - f1 ), 0.0, 1.0 ) * 7.0 + 0.5 );
+		uint code = k == 7u ? 0u : ( k == 0u ? 1u : 8u - k );
+		uint bit = 16u + 3u * uint( i );
+		if ( bit < 32u ) {
+			bits.x |= code << bit;
+			if ( bit > 29u ) {
+				bits.y |= code >> ( 32u - bit );
+			}
+		} else {
+			bits.y |= code << ( bit - 32u );
+		}
+	}
+	return bits;
+}
+
+void main() {
+	ivec2 block = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 blocks = ( pc.size.xy + 3 ) / 4;
+	if ( block.x >= blocks.x || block.y >= blocks.y ) {
+		return;
+	}
+	vec3 texels[16];
+	float alphas[16];
+	for ( int i = 0; i < 16; i++ ) {
+		// texels past the image's edge repeat the last row / column (they are never sampled)
+		ivec2 p = min( block * 4 + ivec2( i & 3, i >> 2 ), pc.size.xy - 1 );
+		vec4 t = texelFetch( source, p, 0 );
+		texels[i] = t.rgb;
+		alphas[i] = t.a;
+	}
+	uvec2 color = EncodeColor( texels );
+	if ( pc.size.z == 3 ) {
+		imageStore( blocksBC3, block, uvec4( EncodeAlpha( alphas ), color ) );
+	} else {
+		imageStore( blocksBC1, block, uvec4( color, 0u, 0u ) );
+	}
+}
+// End of Code Modification - Vulkan Texture Compression
