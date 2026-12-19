@@ -140,12 +140,15 @@ windings and patch tessellation exactly like dmap does (texture vectors from the
 brush primitive matrix, patch subdivision with the default curve error).
 ================
 */
+// file scope, not local: builds without ImGui compile as C++98, which can't use local types as template arguments
+struct forgeMatSurf_t {
+	const idMaterial *	material;
+	idList<idDrawVert>	verts;
+	idList<glIndex_t>	indexes;
+};
+
 idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
-	struct matSurf_t {
-		const idMaterial *	material;
-		idList<idDrawVert>	verts;
-		idList<glIndex_t>	indexes;
-	};
+	typedef forgeMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
 
 	const idVec3 origin = ent->IsWorld() ? vec3_origin : ent->Origin();
