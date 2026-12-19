@@ -72,6 +72,7 @@ idCVar r_vkShowLighting( "r_vkShowLighting", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"Vulkan renderer: 1 shows the SSDO visibility instead of the lit image", 0, 1 );
 
 extern idCVar r_vkVRCS;		// vk_material.cpp
+extern idCVar r_vkGIIntensity;	// Code Modification - Vulkan Renderer Stage 7: vk_gi.cpp
 
 const int VK_LIGHT_TILE = 16;
 const int VK_LIGHTING_GROUP = 8;
@@ -84,9 +85,9 @@ typedef struct {
 	float		viewOrigin[4];
 	float		renderSize[4];
 	uint32_t	counts[4];		// lights, tiles x, tiles y, lights per tile
-	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number
+	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale (stage 7)
 	float		shadow[4];		// bias, bias per view distance, light radius
-	float		ssdo[4];		// radius, strength, depth tolerance
+	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity (stage 7)
 } vkLightingConstants_t;
 
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
@@ -94,12 +95,14 @@ const uint32_t VK_LIGHTING_SSDO			= 2;
 const uint32_t VK_LIGHTING_VRCS			= 4;
 const uint32_t VK_LIGHTING_PBR			= 8;
 const uint32_t VK_LIGHTING_SPECULAR		= 16;
+const uint32_t VK_LIGHTING_GI			= 32;	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse
 
 typedef struct {
 	int32_t		viewport[4];
 	int32_t		renderSize[2];
 	uint32_t	mode;
 	uint32_t	pad;
+	float		fog[4];			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } vkCompositeParms_t;
 
 static struct {
@@ -130,6 +133,7 @@ static struct {
 
 	// this view (main thread -> recording threads)
 	std::vector<vkGpuLight_t>		lights;
+	std::vector<vkLightBounds_t>	lightBounds;	// Code Modification - Vulkan Renderer Stage 7: world bounds per light (light grid)
 	vkLightingConstants_t			frameConstants;
 	nvrhi::BindingSetHandle			frameLightSet;
 	bool							buildEmptyTlas;
@@ -215,6 +219,11 @@ void VK_Lighting_Init( void ) {
 		light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
 	}
 	light.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	// Code Modification - Vulkan Renderer Stage 7: the GI result (SH red, green, blue, gather guide)
+	for ( int i = 18; i <= 21; i++ ) {
+		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
 	light.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	vkl.lightLayout = vkr.device->createBindingLayout( light );
@@ -222,6 +231,11 @@ void VK_Lighting_Init( void ) {
 	nvrhi::BindingLayoutDesc composite = VK_LightingLayoutDesc( nvrhi::ShaderType::All );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+	// Code Modification - Vulkan Renderer Stage 7: the fog (view distance, integrated froxels, sampler)
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
+	composite.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ) );
+	// End of Code Modification - Vulkan Renderer Stage 7
 	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
 
@@ -286,6 +300,7 @@ void VK_Lighting_Shutdown( void ) {
 	vkl.tileLightsBytes = 0;
 	vkl.targetWidth = vkl.targetHeight = 0;
 	vkl.lights.clear();
+	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
 	memset( vkl.setKey, 0, sizeof( vkl.setKey ) );
 }
 
@@ -339,13 +354,15 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 		vkl.tileLightsBytes = bytes;
 		vkl.tileLights = VK_LightingBuffer( "light tiles", bytes, sizeof( uint32_t ), true );
 	}
+	VK_GI_EnsureTargets();	// Code Modification - Vulkan Renderer Stage 7: bound by the lighting and composite sets
 }
 
 static void VK_EnsureLightingSets( void ) {
 	const void *key[16] = {
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
 		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
-		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), NULL, NULL };
+		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
+		VK_GI_Irradiance( 0 ), VK_GI_FogVolume() };	// Code Modification - Vulkan Renderer Stage 7: GI targets
 	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
 		return;
 	}
@@ -381,6 +398,11 @@ static void VK_EnsureLightingSets( void ) {
 	nvrhi::BindingSetDesc composite;
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkl.litImage ) );
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkl.ssdoBlurred ) );
+	// Code Modification - Vulkan Renderer Stage 7
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_Material_ViewDepth() ) );
+	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_GI_FogVolume() ) );
+	composite.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( 13 ) ) );	// linear, clamp
+	// End of Code Modification - Vulkan Renderer Stage 7
 	composite.addItem( nvrhi::BindingSetItem::PushConstants( 0, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeSet = vkr.device->createBindingSet( composite, vkl.compositeLayout );
 }
@@ -423,6 +445,11 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 		light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, sceneBuffers[i] ) );
 	}
 	light.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
+	// Code Modification - Vulkan Renderer Stage 7
+	for ( int i = 0; i < 4; i++ ) {
+		light.addItem( nvrhi::BindingSetItem::Texture_SRV( 18 + i, VK_GI_Irradiance( i ) ) );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		light.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
@@ -464,6 +491,7 @@ static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 
 static void VK_BuildLightList( const viewDef_t *view ) {
 	vkl.lights.clear();
+	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
 
 	int noSpecVar = r_supportNoSpecular.GetInteger();
 	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
@@ -516,6 +544,22 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 				continue;	// behind the view
 			}
 		}
+		// Code Modification - Vulkan Renderer Stage 7: the light's world bounds for the light grid
+		vkLightBounds_t bounds;
+		if ( vLight->frustumTris ) {
+			const idBounds &b = vLight->frustumTris->bounds;
+			for ( int a = 0; a < 3; a++ ) {
+				bounds.mins[a] = b[0][a];
+				bounds.maxs[a] = b[1][a];
+			}
+		} else {
+			for ( int a = 0; a < 3; a++ ) {
+				bounds.mins[a] = -idMath::INFINITY;
+				bounds.maxs[a] = idMath::INFINITY;
+			}
+		}
+		bounds.mins[3] = bounds.maxs[3] = 0.0f;
+		// End of Code Modification - Vulkan Renderer Stage 7
 		base.origin[0] = vLight->globalLightOrigin[0];
 		base.origin[1] = vLight->globalLightOrigin[1];
 		base.origin[2] = vLight->globalLightOrigin[2];
@@ -559,6 +603,7 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 			VK_CopyPlane( l.projectQ, project[2] );
 			l.projectionTexture = VK_LightTextureCode( stage->texture.image );
 			vkl.lights.push_back( l );
+			vkl.lightBounds.push_back( bounds );	// Code Modification - Vulkan Renderer Stage 7
 			if ( (int)vkl.lights.size() >= maxLights ) {
 				return;
 			}
@@ -697,7 +742,27 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
 
-	VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
+	int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
+	// Code Modification - Vulkan Renderer Stage 7: GI and fog passes (world passes on the async queue)
+	vkGIInputs_t gi;
+	gi.lightingConstants = vkl.constants;
+	gi.lights = vkl.lightBuffer;
+	gi.bounds = vkl.lightBounds.data();
+	gi.numLights = (int)vkl.lightBounds.size();
+	gi.tlas = vkl.frameTlas;
+	gi.tlasReal = vkl.frameTlasReal;
+	gi.shadows = r_vkShadows.GetBool();
+	gi.tlasPass = tlasPass;
+	gi.lightTilePass = tilePass;
+	gi.renderWidth = vkl.renderWidth;
+	gi.renderHeight = vkl.renderHeight;
+	int giPass = VK_GI_AddPasses( view, gi );
+	if ( VK_GI_Active() ) {
+		c.options[0] |= VK_LIGHTING_GI;
+		c.options[2] = (uint32_t)VK_GI_GatherScale();
+		c.ssdo[3] = r_vkGIIntensity.GetFloat();
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
 	if ( ssdo ) {
 		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
 	}
@@ -705,6 +770,9 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( tlasPass >= 0 ) {
 		VK_Graph_DependsOn( lightingPass, tlasPass );
 	}
+	// Code Modification - Vulkan Renderer Stage 7: the fog volume of the composite comes from the async queue
+	VK_Graph_DependsOn( lightingPass, giPass );
+	// End of Code Modification - Vulkan Renderer Stage 7
 	vkl.haveView = true;
 }
 
@@ -755,6 +823,7 @@ bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
 	parms.renderSize[0] = vkl.renderWidth;
 	parms.renderSize[1] = vkl.renderHeight;
 	parms.mode = (uint32_t)r_vkShowLighting.GetInteger();
+	VK_GI_Fog( parms.fog );	// Code Modification - Vulkan Renderer Stage 7
 	cmd->setPushConstants( &parms, sizeof( parms ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 	return true;

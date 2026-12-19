@@ -48,6 +48,22 @@ project's "New renderer: staged plan".
 | `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
+| `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
+| `r_vkGIIntensity` | `1` | Scale of the indirect diffuse light. |
+| `r_vkGIAsync` | `1` | Run the GI world passes and the fog on the async compute queue (with `r_vkAsyncCompute`). |
+| `r_vkGIResolution` | `2` | Pixels per final gather ray in x and y (`1` full resolution, `2` a quarter of the rays, `4` a sixteenth). |
+| `r_vkGIRayLength` | `2048` | Length of the final gather rays (world units). |
+| `r_vkGIDenoise` / `r_vkGITemporal` / `r_vkGIMaxFrames` | `1` / `1` / `16` | Bilateral blur of the gather, temporal accumulation, and the most frames it averages. |
+| `r_vkGIProbeCascades` / `r_vkGIProbeSpacing` / `r_vkGIProbeRays` | `4` / `64` / `64` | Irradiance volume cascades of 16x16x16 probes around the camera, probe spacing of the finest cascade (doubles per cascade), rays per probe update. One cascade is updated per frame. |
+| `r_vkGIProbeHysteresis` | `0.97` | Share of a probe's old irradiance kept per update. |
+| `r_vkGICacheEntries` / `r_vkGICacheRequests` | `262144` / `32768` | World radiance cache size (64 bytes an entry) and the most entries shaded per frame. |
+| `r_vkGICacheCell` / `r_vkGICacheReshade` / `r_vkGICacheLights` | `10` / `8` / `4` | Cache cell size near the camera (grows with distance), frames an entry is reused, lights with shadow rays per entry. |
+| `r_vkGIBounce` | `1` | Scale of the further bounces (`0` = one bounce). |
+| `r_vkGIGridCell` / `r_vkGIGridCascades` / `r_vkGIGridLights` | `128` / `6` / `32` | World light grid: cell size of the finest cascade, cascades of 16x16x16 cells, most lights per cell. |
+| `r_vkVolumetricFog` | `1` | Froxel volumetric fog lit by the Doom 3 lights (ray traced shadows) and the irradiance volumes. |
+| `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.0002` / `0.3` / `4096` | Fog extinction per world unit, Henyey-Greenstein g, far end of the fog volume. |
+| `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
+| `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -213,6 +229,48 @@ simulation; particles draw as before (forward stages). Other custom ARB fragment
 still don't draw (their stages are skipped). Translucent surfaces get no GI or volumetric light until
 stage 7.
 
+## Stage 7 (global illumination, volumetric fog): what works
+
+* **World light grid**: camera centered cascades of 16x16x16 cells (128 units in the finest, doubling per
+  cascade) listing the lights whose volume touches each cell, so anything in the world can be lit, not
+  just the pixels on screen.
+* **Irradiance volumes** (DDGI): cascades of 16x16x16 probes around the camera. Each frame one cascade
+  traces 64 rays per probe; an octahedral 8x8 tile per probe stores the cosine weighted irradiance and the
+  distance moments for Chebyshev visibility. Probes that see mostly back faces (inside walls) turn off.
+* **World radiance cache**: a hash table of small world cells (10 units near the camera, growing with
+  distance). Probe and gather rays register the surfaces they hit; once per frame a compute pass shades the
+  requested entries (direct light through the light grid with ray traced shadows, emissive, further
+  bounces from last frame's volumes) and the result is reused for 8 frames.
+* **Final gather**: one ray per gather pixel (a quarter of the pixels by default, the traced pixel rotates
+  through each 2x2 block), reading the cache or, before an entry is shaded, the volumes; projected to 2 band
+  spherical harmonics per color channel. A separable bilateral blur and a temporal filter (motion vector
+  reprojection, per pixel frame count) clean it at gather resolution; the deferred lighting pass upsamples it
+  (joint bilateral on depth and normal), evaluates it for the pixel's normal and multiplies by the albedo,
+  the occlusion map and the SSDO visibility.
+* **Volumetric fog**: a 160x90x64 froxel grid (exponential depth slices) is lit by the Doom 3 lights of the
+  light grid with a Henyey-Greenstein phase and ray traced shadows, plus the volumes as ambient, blended with
+  last frame's froxels, integrated front to back and applied to the lit image in the composite.
+* The world passes and the fog run on the async compute queue, overlapping SSDO and the gather; they wait
+  only for the view's light tile pass and the TLAS.
+
+Cost (estimates, not measured on a GPU yet): per frame about 260,000 probe rays, one gather ray per 4
+pixels (920,000 at 1440p), up to 32,768 cache entries with up to 4 shadow rays each, and up to 4 shadow rays
+per froxel (920,000 froxels). Memory at 1440p with the defaults: about 110 MB of gather resolution targets,
+20 MB of probe atlases, 16 MB of probe rays, 17 MB of cache, 3 MB of light grid, 22 MB of fog volumes.
+`r_vkGI 0` and `r_vkVolumetricFog 0` remove the passes; the lighting pass then skips the GI term.
+
+Headless tests (lavapipe, no game data), a floor under an emissive ceiling with two lights, each against a
+CPU evaluation: the light grid's cell lists; every probe ray's hit distance, back face and miss; the
+radiance of every shaded cache entry (albedo times the light through the grid, shadowed, plus emissive);
+every texel of the probe irradiance and visibility tiles, borders included, and the probe states; the SH of
+every gather pixel (and the mean irradiance against the analytic value, 0.9465 of the ceiling's
+radiance); the denoiser (mean kept, variance cut 245x); the resolve with and without history; every
+froxel's injected light and the integrated fog.
+
+Not yet: the gather has no screen space step and the ray tracing world only holds what the view and its
+lights see (portal culled), so far rooms are missing from the GI; translucent surfaces and particles get
+no GI or fog; the sky is not fogged; GPU particles with ray query collisions follow as a separate change.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -226,6 +284,7 @@ stage 7.
 * `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
+* `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

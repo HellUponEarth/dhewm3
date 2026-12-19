@@ -1,0 +1,22 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: the indirect dispatch of the radiance cache shading pass from
+// the number of shading requests (capped at the request list's capacity).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+
+layout( local_size_x = 1 ) in;
+
+layout( std430, set = 0, binding = 388 ) readonly buffer CacheCounter { uint cacheCounter[]; };
+layout( std430, set = 0, binding = 390 ) writeonly buffer Args { uint args[]; };
+
+void main() {
+	uint count = min( cacheCounter[0], gc.cacheParams.y );
+	uint groups = ( count + 63u ) / 64u;
+	args[0] = min( groups, 65535u );
+	args[1] = ( groups + 65534u ) / 65535u;
+	args[2] = 1u;
+	args[3] = count;
+}
+// End of Code Modification - Vulkan Renderer Stage 7
