@@ -34,17 +34,17 @@ Mods that need Resurrection of Evil are only listed when RoE is selected.
 The launcher remembers your choice in `launcher.cfg` in the config folder. It does not show up when
 the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
 
-The **Graphics** tab turns the engine's new effects on and off: soft shadow maps and the shadow
-atlas, indirect lighting, bump self-shadows, ray traced shadows, bounce light (GI) and reflections,
-HDR, bloom, god rays, screen space and cubemap reflections, SSAO, TAA, depth of field, motion blur,
-smooth grates/fences (alpha to coverage), sharpen, a cinematic look, mesh decals, virtual texturing,
-GPU particles, lit particles, interactive water, cloth, procedural animation, multithreading, GPU
-skinning (and full GPU skinning), GPU shadow volumes, GPU culling, GPU light culling, GPU deforms,
-GPU ray tracing updates, clustered lighting, merged draw calls and bindless textures. Each effect has one switch and
-at most one Quality or Strength slider, which sets several of the effect's cvars to values that work
-together; presets (Original, Low, Medium, High, Ultra) fill everything in at once. Ray tracing and the
-other newer renderer features (GPU skinning, clustered lighting, mesh decals, virtual texturing, GPU
-particles, draw merging, bindless and the other GPU driven options) are not part of any preset until they have been checked in game. The graphics choices are only used
+The **Graphics** tab sets up the Vulkan renderer (see `docs/VulkanRenderer.md`): ray traced shadows
+(with a softness slider), contact shadows (SSDO), global illumination, path tracing, volumetric fog,
+reflections (screen space and ray traced), temporal anti-aliasing, bloom, eye adaptation, motion blur,
+sharpen, a cinematic look (vignette, film grain, chromatic aberration), skin subsurface scattering,
+virtual texturing, particle collisions, interactive water, cloth, procedural animation, multithreading,
+dynamic resolution, variable rate shading, async compute and parallel command recording. Each effect has
+one switch and at most one Quality or Strength slider, which sets several of the effect's `r_vk*` cvars to
+values that work together. Presets (Defaults, Low, Medium, High, Ultra) fill everything in at once:
+Defaults is the renderer's own setup, motion blur and the cinematic look stay off in Low to Ultra, and
+path tracing is in no preset. Rows that need another effect (reflections and path tracing need global
+illumination) are hidden while it is off. The graphics choices are only used
 when "Let the launcher set the graphics options" is ticked (off by default). They are applied after
 the config files (so they win over dhewm.cfg, and are saved into it), but the command line still wins.
 
