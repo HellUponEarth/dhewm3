@@ -38,6 +38,9 @@
 #include "framework/Session_local.h" // sessLocal.GetActiveMenu()
 #include "renderer/qgl.h"
 #include "renderer/tr_local.h" // glconfig
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "ui/DeviceContext.h"
 #include "ui/UserInterface.h"
 
@@ -543,6 +546,26 @@ void EndFrame()
 	}
 	haveNewFrame = false;
 	ImGui::Render();
+
+	// Code Modification - Vulkan Renderer: the GL2 backend only manages the textures (through the texture
+	// emulation), the draw data is drawn by the Vulkan renderer when it presents this frame.
+	if ( VK_IsActive() ) {
+		ImDrawData *drawData = ImGui::GetDrawData();
+		if ( drawData && drawData->Textures ) {
+			for ( int i = 0; i < drawData->Textures->Size; i++ ) {
+				ImTextureData *tex = ( *drawData->Textures )[i];
+				if ( tex->Status != ImTextureStatus_OK ) {
+					ImGui_ImplOpenGL2_UpdateTexture( tex );
+				}
+			}
+		}
+		VK_ImGui_RenderDrawData( drawData );
+		if ( hadKeyDownEvent ) {
+			hadKeyDownEvent = false;
+		}
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 	// Doom3 uses the OpenGL ARB shader extensions, for most things it renders.
 	// disable those shaders, the OpenGL classic integration of ImGui doesn't use shaders

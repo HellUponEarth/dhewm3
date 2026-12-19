@@ -61,6 +61,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "renderer/tr_gpucompute.h"
 
 idCVar r_gpuDeforms( "r_gpuDeforms", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "compute sprite, tube, flare, turbulent, expand and move deforms of unlit materials in a compute pass instead of on the CPU (needs OpenGL 4.3); 0 = original CPU path" );
@@ -610,6 +613,11 @@ Front end, called by R_DeformDrawSurf. Returns true when the deform was queued f
 ==================
 */
 bool R_GpuDeform_DeformDrawSurf( drawSurf_t *drawSurf ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_gpuDeforms.GetBool() || gd.programFailed ) {
 		return false;
 	}

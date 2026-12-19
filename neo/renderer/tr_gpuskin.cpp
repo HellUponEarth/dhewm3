@@ -106,6 +106,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
 idCVar r_gpuSkinning( "r_gpuSkinning", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"skin MD5 meshes on the GPU with transform feedback (needs OpenGL 3.0). 0 = original CPU skinning and tangent derivation" );
@@ -633,6 +636,11 @@ True when r_gpuSkinning is on and works on this context.
 ==================
 */
 bool R_GpuSkin_Enabled( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_gpuSkinning.GetBool() || !glConfig.isInitialized ) {
 		return false;
 	}
@@ -888,6 +896,11 @@ r_gpuSkinning 1).
 ==================
 */
 bool R_GpuSkin_FullEnabled( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	return r_gpuSkinningFull.GetBool() && R_GpuSkin_Enabled();
 }
 

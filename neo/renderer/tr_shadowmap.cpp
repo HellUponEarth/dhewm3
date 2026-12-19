@@ -48,6 +48,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
 /*
 =========================================================================================
@@ -920,6 +923,11 @@ True if the front end has to build the shadow caster lists of the view lights.
 ==================
 */
 bool R_ShadowMap_CollectCasters( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	return ( r_shadowMapping.GetBool() && sm.supported ) || ( r_indirectLighting.GetBool() && sm.indirectSupported );
 }
 
@@ -931,6 +939,11 @@ True if shadow volumes don't need to be uploaded / drawn because the backend use
 ==================
 */
 bool R_ShadowMap_ReplacesStencilShadows( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	return r_shadowMapping.GetBool() && sm.supported;
 }
 

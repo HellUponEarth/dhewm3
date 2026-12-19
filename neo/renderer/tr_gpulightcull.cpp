@@ -66,6 +66,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "renderer/tr_gpucompute.h"
 
 idCVar r_gpuLightCulling( "r_gpuLightCulling", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "cull the triangles of light surfaces (back faces, outside the light volume) in a compute pass instead of on the CPU (needs OpenGL 4.3); 0 = original CPU path" );
@@ -221,6 +224,11 @@ Front end: true when the light triangles of this ambient surface are culled on t
 ==================
 */
 bool R_GpuLightCull_UseForSurface( const srfTriangles_t *tri ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_gpuLightCulling.GetBool() || glc.programFailed ) {
 		return false;
 	}

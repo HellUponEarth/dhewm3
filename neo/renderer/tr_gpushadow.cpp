@@ -68,6 +68,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
 idCVar r_gpuShadowVolumes( "r_gpuShadowVolumes", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"build the stencil shadow volumes of animated (MD5) models on the GPU with geometry shaders (needs OpenGL 3.2). 0 = original CPU turbo shadow volumes" );
@@ -582,6 +585,11 @@ on the GPU. Only MD5 surfaces (shared deformInfo_t topology) on the turbo path q
 ==================
 */
 bool R_GpuShadow_UseForSurface( const srfTriangles_t *tri, int shadowGen ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_gpuShadowVolumes.GetBool() || !r_shadows.GetBool() ) {
 		return false;
 	}

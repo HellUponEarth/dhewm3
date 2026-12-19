@@ -41,6 +41,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 #include "renderer/tr_postprocess.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 // Code Modification - Virtual Texturing: GL lifetime and console commands.
 #include "renderer/VirtualTexture.h"
 
@@ -101,6 +104,11 @@ idCVar r_brightness( "r_brightness", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FL
 idCVar r_gammaInShader( "r_gammaInShader", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Set gamma and brightness in shaders instead using hardware gamma" );
 
 idCVar r_renderer( "r_renderer", "best", CVAR_RENDERER | CVAR_ARCHIVE, "hardware specific renderer path to use", r_rendererArgs, idCmdSystem::ArgCompletion_String<r_rendererArgs> );
+// Code Modification - Vulkan Renderer: selects the new renderer (renderer/Vulkan) or the old OpenGL renderer.
+// Takes effect on vid_restart; "vulkan" falls back to OpenGL when the GPU lacks the required features.
+// Not the same as r_renderer, which picks the old renderer's back end path.
+idCVar r_backend( "r_backend", "opengl", CVAR_RENDERER | CVAR_ARCHIVE, "graphics API: opengl or vulkan (needs hardware ray tracing and mesh shaders, vid_restart)" );
+// End of Code Modification - Vulkan Renderer
 
 idCVar r_jitter( "r_jitter", "0", CVAR_RENDERER | CVAR_BOOL, "randomly subpixel jitter the projection matrix" );
 
@@ -822,6 +830,34 @@ void R_InitOpenGL( void ) {
 		r_displayRefresh.SetInteger( 0 );
 		r_multiSamples.SetInteger( 0 );
 	}
+
+	// Code Modification - Vulkan Renderer: GLimp_Init() created a Vulkan device instead of a GL context.
+	// The qgl pointers go to the texture emulation and no-op functions, glConfig describes what the new
+	// renderer supports, and none of the old renderer's GL features (ARB programs, GLSL features,
+	// post processing) are initialized: they check glConfig / their GL objects and stay off.
+	if ( VK_IsActive() ) {
+		VK_InitGLEmulation();
+
+		// input and sound systems need to be tied to the new window
+		Sys_InitInput();
+		soundSystem->InitHW();
+
+		VK_SetupGLConfig();
+		glConfig.isInitialized = true;
+		common->Printf( "Renderer: %s\n", glConfig.renderer_string );
+		common->Printf( "Vulkan version: %s\n", glConfig.version_string );
+
+		// materials still reference ARB programs by name (drawn by the new material passes later)
+		cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
+
+		vertexCache.Init();
+		r_renderer.SetModified();
+		tr.SetBackEndRenderer();
+		R_InitFrameData();
+		r_gammaInShader.ClearModified();
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 // load qgl function pointers
 #define QGLPROC(name, rettype, args) \

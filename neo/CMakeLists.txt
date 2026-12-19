@@ -59,6 +59,9 @@ option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
 option(SDL3			"Use SDL3 instead of SDL2 or SDL1.2" OFF)
 option(IMGUI		"Build with Dear ImGui integration - requires SDL2/SDL3 and C++11" ON)
+# Code Modification - Vulkan Renderer
+option(VULKAN		"Build the new Vulkan renderer (r_backend vulkan) - requires SDL2/SDL3 and C++17" ON)
+# End of Code Modification - Vulkan Renderer
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -255,6 +258,21 @@ if(NOT IMGUI)
 	# with vintage system like PPC Macs
 	set (CMAKE_CXX_STANDARD 98)
 endif()
+
+# Code Modification - Vulkan Renderer: the new renderer (renderer/Vulkan) and NVRHI (libs/nvrhi, MIT) need
+# C++17, which is only enabled for the engine executable and the nvrhi library. Nothing links against a
+# Vulkan SDK: SDL loads the Vulkan loader at runtime and the headers are in libs/vulkan (Apache-2.0).
+if(VULKAN)
+	if(NOT SDL2 AND NOT SDL3)
+		message(WARNING "Disabling the Vulkan renderer because SDL1.2 is used - it needs SDL2 or SDL3!")
+		set(VULKAN OFF)
+	elseif(NOT CORE)
+		set(VULKAN OFF)
+	else()
+		message(STATUS "Vulkan renderer enabled")
+	endif()
+endif()
+# End of Code Modification - Vulkan Renderer
 
 if(DEFINED ENV{MSYSTEM})
 	message(STATUS "Detected MSYS or similar environment. Using alternate curl path")
@@ -698,6 +716,43 @@ function(add_globbed_headers SRCLIST PATHPREFIX)
 endfunction()
 
 add_globbed_headers(src_renderer "renderer")
+
+# Code Modification - Vulkan Renderer: compiled into the engine executable only (not the dedicated server)
+set(src_vulkan
+	renderer/Vulkan/vk_backend.cpp
+	renderer/Vulkan/vk_device.cpp
+	renderer/Vulkan/vk_glemu.cpp
+	renderer/Vulkan/vk_imgui.cpp
+	renderer/Vulkan/vk_shaders.cpp
+)
+
+set(src_nvrhi
+	libs/nvrhi/src/common/aftermath.cpp
+	libs/nvrhi/src/common/format-info.cpp
+	libs/nvrhi/src/common/misc.cpp
+	libs/nvrhi/src/common/state-tracking.cpp
+	libs/nvrhi/src/common/utils.cpp
+	libs/nvrhi/src/validation/validation-commandlist.cpp
+	libs/nvrhi/src/validation/validation-device.cpp
+	libs/nvrhi/src/vulkan/vulkan-allocator.cpp
+	libs/nvrhi/src/vulkan/vulkan-buffer.cpp
+	libs/nvrhi/src/vulkan/vulkan-commandlist.cpp
+	libs/nvrhi/src/vulkan/vulkan-compute.cpp
+	libs/nvrhi/src/vulkan/vulkan-constants.cpp
+	libs/nvrhi/src/vulkan/vulkan-device.cpp
+	libs/nvrhi/src/vulkan/vulkan-graphics.cpp
+	libs/nvrhi/src/vulkan/vulkan-meshlets.cpp
+	libs/nvrhi/src/vulkan/vulkan-queries.cpp
+	libs/nvrhi/src/vulkan/vulkan-queue.cpp
+	libs/nvrhi/src/vulkan/vulkan-raytracing.cpp
+	libs/nvrhi/src/vulkan/vulkan-resource-bindings.cpp
+	libs/nvrhi/src/vulkan/vulkan-shader.cpp
+	libs/nvrhi/src/vulkan/vulkan-staging-texture.cpp
+	libs/nvrhi/src/vulkan/vulkan-state-tracking.cpp
+	libs/nvrhi/src/vulkan/vulkan-texture.cpp
+	libs/nvrhi/src/vulkan/vulkan-upload.cpp
+)
+# End of Code Modification - Vulkan Renderer
 
 set(src_framework
 	framework/CVarSystem.cpp
@@ -1359,6 +1414,35 @@ if(CORE)
 
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 
+	# Code Modification - Vulkan Renderer
+	if(VULKAN)
+		add_library(nvrhi STATIC ${src_nvrhi})
+		set_target_properties(nvrhi PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+		target_include_directories(nvrhi PUBLIC "${CMAKE_SOURCE_DIR}/libs/nvrhi/include" "${CMAKE_SOURCE_DIR}/libs/vulkan/include")
+		target_include_directories(nvrhi PRIVATE "${CMAKE_SOURCE_DIR}/libs/nvrhi/src")
+		target_compile_definitions(nvrhi PUBLIC NVRHI_WITH_AFTERMATH=0)
+		if(WIN32)
+			# the platform define changes Vulkan-Hpp's dispatcher layout, so the engine must see it too
+			target_compile_definitions(nvrhi PUBLIC VK_USE_PLATFORM_WIN32_KHR)
+			target_compile_definitions(nvrhi PRIVATE NOMINMAX)
+			# windows.h comes in through vulkan.h there; the old editors still use its min / max macros
+			set_source_files_properties(${src_vulkan} PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
+		endif()
+		if(MSVC)
+			# Vulkan-Hpp needs big object files
+			target_compile_options(nvrhi PRIVATE /bigobj)
+		endif()
+
+		target_sources(${DHEWM3BINARY} PRIVATE ${src_vulkan})
+		source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_vulkan})
+		set_target_properties(${DHEWM3BINARY} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+		if(MSVC)
+			target_compile_options(${DHEWM3BINARY} PRIVATE /bigobj)
+		endif()
+		target_link_libraries(${DHEWM3BINARY} nvrhi)
+	endif()
+	# End of Code Modification - Vulkan Renderer
+
 if(HARDLINK_GAME)
 	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "${TOOLS_DEFINES}")
 	target_include_directories(${DHEWM3BINARY} PRIVATE ${game_includes})
@@ -1366,6 +1450,11 @@ else()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__;${TOOLS_DEFINES}")
 endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES LINK_FLAGS "${ldflags}")
+	# Code Modification - Vulkan Renderer: after COMPILE_DEFINITIONS was set above
+	if(VULKAN)
+		target_compile_definitions(${DHEWM3BINARY} PRIVATE D3_VULKAN)
+	endif()
+	# End of Code Modification - Vulkan Renderer
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
