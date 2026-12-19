@@ -49,9 +49,13 @@ idCVar r_vkLighting( "r_vkLighting", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: deferred lighting of the visibility buffer surfaces; 0 shows the unlit preview" );
 idCVar r_vkShadows( "r_vkShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: ray traced shadows of every shadow casting light" );
-idCVar r_vkShadowSoftness( "r_vkShadowSoftness", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Doom Look: soft by default; 0 gave the same hard edges the stencil
+// shadows had. Same ray count either way: the penumbra is sampled one point per pixel and frame and
+// averaged by the temporal upscaler.
+idCVar r_vkShadowSoftness( "r_vkShadowSoftness", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: radius in world units of the lights for soft ray traced shadows (one ray per pixel per "
-	"light, noisy until the denoiser); 0 gives Doom 3's hard shadows", 0.0f, 64.0f );
+	"light, smoothed by the temporal upscaler); 0 gives Doom 3's hard shadows", 0.0f, 64.0f );
+// End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkShadowBias( "r_vkShadowBias", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: world units a shadow ray starts off its surface", 0.0f, 16.0f );
 idCVar r_vkShadowBiasScale( "r_vkShadowBiasScale", "0.001", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,

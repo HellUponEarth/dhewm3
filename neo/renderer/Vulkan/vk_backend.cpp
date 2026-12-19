@@ -209,7 +209,29 @@ static struct {
 	// End of Code Modification - Vulkan Renderer Stage 6
 	nvrhi::Viewport					viewport;			// top-down window framebuffer pixels
 	int								draws;				// stage draws this frame
+	// Code Modification - Vulkan Renderer Surface Dump: why the last stage draw did (or didn't) draw
+	int								lastDrawResult;
+	// End of Code Modification - Vulkan Renderer Surface Dump
 } vkb;
+
+// Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////////////
+// vkDumpSurfaces: prints every surface of the next main view with the result of its depth fill draw, so a
+// surface that the visibility buffer shows but the stage passes miss can be found in a log.
+enum {
+	VK_DRAW_SKIPPED = -1,		// the material rules drew nothing (no enabled stage, translucent, ...)
+	VK_DRAW_OK = 0,
+	VK_DRAW_NO_PIPELINE,
+	VK_DRAW_NO_GEOMETRY,
+	VK_DRAW_EMPTY_SCISSOR,
+	VK_DRAW_RING_FULL
+};
+static bool vkDumpSurfacesNextView = false;
+
+static void VK_DumpSurfaces_f( const idCmdArgs &args ) {
+	vkDumpSurfacesNextView = true;
+	common->Printf( "the next main view's surfaces will be printed\n" );
+}
+// End of Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////
 
 /*
 ================================================================================================
@@ -249,6 +271,10 @@ void VK_Backend_Init( void ) {
 	vkb.historyViewSerial = 0;
 	vkb.historyView = false;
 	// End of Code Modification - Vulkan Renderer Stage 6
+	// Code Modification - Vulkan Renderer Surface Dump
+	cmdSystem->RemoveCommand( "vkDumpSurfaces" );
+	cmdSystem->AddCommand( "vkDumpSurfaces", VK_DumpSurfaces_f, CMD_FL_RENDERER, "prints the next main view's surfaces and their depth fill results" );
+	// End of Code Modification - Vulkan Renderer Surface Dump
 	vkb.fullscreenVS = VK_CreateShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkb.presentFS = VK_CreateShader( "present.frag", nvrhi::ShaderType::Pixel );
 	vkb.copyFS = VK_CreateShader( "copy.frag", nvrhi::ShaderType::Pixel );
@@ -725,10 +751,12 @@ static void VK_SetAlphaTest( int stateBits, vkStageUniforms_t &u ) {
 bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IBindingSet *set0,
 								 nvrhi::IBuffer *volatileCB, const void *uniforms, size_t uniformBytes, bool needSkyCoords ) {
 	if ( !pipeline || !set0 ) {
+		vkb.lastDrawResult = VK_DRAW_NO_PIPELINE;	// Code Modification - Vulkan Renderer Surface Dump
 		return false;
 	}
 	vkGeometry_t geo;
 	if ( !VK_GetGeometry( surf, needSkyCoords, geo ) ) {
+		vkb.lastDrawResult = VK_DRAW_NO_GEOMETRY;	// Code Modification - Vulkan Renderer Surface Dump
 		return false;
 	}
 
@@ -772,8 +800,10 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	scissor.maxX = Min( scissor.maxX, vkr.width );
 	scissor.maxY = Min( scissor.maxY, vkr.height );
 	if ( scissor.maxX <= scissor.minX || scissor.maxY <= scissor.minY ) {
+		vkb.lastDrawResult = VK_DRAW_EMPTY_SCISSOR;	// Code Modification - Vulkan Renderer Surface Dump
 		return false;
 	}
+	vkb.lastDrawResult = VK_DRAW_OK;	// Code Modification - Vulkan Renderer Surface Dump
 
 	nvrhi::GraphicsState state;
 	state.setPipeline( pipeline );
@@ -846,6 +876,7 @@ bool VK_Backend_IsHistoryView( void ) {
 static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, int stateBits, float polygonOffset, bool needSkyCoords,
 							int program = VK_PROGRAM_STAGE, int cullType = -1 ) {
 	if ( vkb.draws >= (int)VK_MAX_STAGE_DRAWS ) {
+		vkb.lastDrawResult = VK_DRAW_RING_FULL;	// Code Modification - Vulkan Renderer Surface Dump
 		return;		// the constant buffer ring is exhausted, drop the rest of the frame
 	}
 	int biasIndex = VK_Backend_DepthBiasIndex( polygonOffset );
@@ -1015,11 +1046,18 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	}
 
 	// perforated: every enabled stage with an alpha test
+	// Code Modification - Vulkan Renderer Character Depth Fix: like RB_T_FillDepthBuffer(), a perforated
+	// surface whose alpha tested stages are all switched off by their condition is filled solid. Without
+	// this the male NPC jumpsuit (perforated, alpha test only in a conditional stage) never reached the
+	// depth buffer, so GUIs, glass and decals drew over the characters, and r_vkLighting 0 lost them.
+	bool didDraw = false;
+	// End of Code Modification - Vulkan Renderer Character Depth Fix
 	for ( stage = 0; stage < shader->GetNumStages(); stage++ ) {
 		const shaderStage_t *pStage = shader->GetStage( stage );
 		if ( !pStage->hasAlphaTest || regs[ pStage->conditionRegister ] <= 0 ) {
 			continue;
 		}
+		didDraw = true;		// Code Modification - Vulkan Renderer Character Depth Fix
 		float color[4];
 		color[0] = black[0];
 		color[1] = black[1];
@@ -1037,7 +1075,69 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, su, stateBits, offset, needSkyCoords );
 	}
+	// Code Modification - Vulkan Renderer Character Depth Fix
+	if ( !didDraw ) {
+		u.texInfo[0] = white.slot;
+		u.texInfo[1] = white.sampler;
+		VK_DrawSurface( surf, u, stateBits, polygonOffset, false );
+	}
+	// End of Code Modification - Vulkan Renderer Character Depth Fix
 }
+
+// Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////////////
+static const char *VK_DrawResultName( int result ) {
+	switch ( result ) {
+		case VK_DRAW_SKIPPED:		return "skipped";
+		case VK_DRAW_OK:			return "drawn";
+		case VK_DRAW_NO_PIPELINE:	return "NO PIPELINE";
+		case VK_DRAW_NO_GEOMETRY:	return "NO GEOMETRY";
+		case VK_DRAW_EMPTY_SCISSOR:	return "EMPTY SCISSOR";
+		case VK_DRAW_RING_FULL:		return "RING FULL";
+		default:					return "?";
+	}
+}
+
+// one line per surface: what it is, the depth fill result, and where its first vertex and its bounds
+// centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
+static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) {
+	const idMaterial *material = surf->material;
+	const srfTriangles_t *tri = surf->geo;
+	const viewEntity_t *space = surf->space;
+	const idRenderEntityLocal *def = space ? space->entityDef : NULL;
+	const char *model = ( def && def->parms.hModel ) ? def->parms.hModel->Name() : "-";
+	static const char *coverages[] = { "bad", "opaque", "perforated", "translucent" };
+	int coverage = material ? (int)material->Coverage() : 0;
+
+	float mvp[16];
+	VK_Backend_SurfaceMVP( surf, mvp );
+	idVec4 clipVert( 0, 0, 0, 0 ), clipCenter( 0, 0, 0, 0 );
+	idVec3 vert( 0, 0, 0 );
+	const char *tag = "-";
+	if ( tri && tri->ambientCache ) {
+		tag = tri->ambientCache->tag == TAG_TEMP ? "temp" : "static";
+		const idDrawVert *v = (const idDrawVert *)vertexCache.Position( tri->ambientCache );
+		if ( v && tri->numVerts > 0 ) {
+			vert = v[0].xyz;
+		}
+	}
+	idVec3 center = tri ? tri->bounds.GetCenter() : vec3_origin;
+	for ( int r = 0; r < 4; r++ ) {
+		// column major, like glLoadMatrixf
+		clipVert[r] = mvp[r] * vert.x + mvp[4 + r] * vert.y + mvp[8 + r] * vert.z + mvp[12 + r];
+		clipCenter[r] = mvp[r] * center.x + mvp[4 + r] * center.y + mvp[8 + r] * center.z + mvp[12 + r];
+	}
+	float zv = clipVert.w != 0.0f ? ( clipVert.z / clipVert.w ) * 0.5f + 0.5f : -1.0f;
+	float zc = clipCenter.w != 0.0f ? ( clipCenter.z / clipCenter.w ) * 0.5f + 0.5f : -1.0f;
+	const idScreenRect &sc = surf->scissorRect;
+	common->Printf( "%4d sort %5.2f %-11s ent %4d %-40s %-48s %s v%d i%d scissor %d,%d-%d,%d fill %s"
+		" v0 (%.1f %.1f %.1f) clip v0 w %.1f z %.5f centre w %.1f z %.5f%s%s\n",
+		index, material ? material->GetSort() : 0.0f, coverages[coverage & 3], def ? def->index : -1,
+		model, material ? material->GetName() : "-", tag, tri ? tri->numVerts : 0, tri ? tri->numIndexes : 0,
+		sc.x1, sc.y1, sc.x2, sc.y2, VK_DrawResultName( fillResult ), vert.x, vert.y, vert.z,
+		clipVert.w, zv, clipCenter.w, zc, space && space->weaponDepthHack ? " weaponhack" : "",
+		space && space->modelDepthHack != 0.0f ? " modelhack" : "" );
+}
+// End of Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////
 
 // Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw
 // the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game.
@@ -1668,12 +1768,27 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Graph_Execute();
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
+		// Code Modification - Vulkan Renderer Surface Dump: vkDumpSurfaces prints the main view's surfaces
+		const bool dumpSurfaces = vkDumpSurfacesNextView && vkb.historyView;
+		if ( dumpSurfaces ) {
+			vkDumpSurfacesNextView = false;
+			common->Printf( "---- vkDumpSurfaces: %d surfaces, view origin (%.1f %.1f %.1f) ----\n", numDrawSurfs,
+				view->renderView.vieworg.x, view->renderView.vieworg.y, view->renderView.vieworg.z );
+		}
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
 			if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 				break;
 			}
+			vkb.lastDrawResult = VK_DRAW_SKIPPED;
 			VK_FillDepth( drawSurfs[i] );
+			if ( dumpSurfaces ) {
+				VK_DumpSurface( i, drawSurfs[i], vkb.lastDrawResult );
+			}
 		}
+		if ( dumpSurfaces ) {
+			common->Printf( "---- end of vkDumpSurfaces ----\n" );
+		}
+		// End of Code Modification - Vulkan Renderer Surface Dump
 		// Code Modification - Vulkan Renderer Stage 5: the lit image replaces the unlit preview, which stays
 		// for r_vkLighting 0 (or when the lighting pipelines are missing)
 		vkb.lit = VK_Lighting_Composite( VK_FrameList() );

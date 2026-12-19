@@ -60,7 +60,11 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
-idCVar r_vkGIIntensity( "r_vkGIIntensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the indirect diffuse light" );
+// Code Modification - Vulkan Renderer Doom Look: Doom 3's levels were lit for direct light only; a full bounce
+// fills the dark corners the art relies on, so the default keeps the bounce faint
+idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)" );
+// End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkGIAsync( "r_vkGIAsync", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"run the GI world passes and the fog on the async compute queue (needs r_vkAsyncCompute)" );
 idCVar r_vkGIResolution( "r_vkGIResolution", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,

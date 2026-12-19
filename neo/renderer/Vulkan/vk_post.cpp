@@ -72,12 +72,29 @@ idCVar r_vkExposure( "r_vkExposure", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCH
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
-idCVar r_vkExposureMax( "r_vkExposureMax", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "largest auto exposure" );
+// Code Modification - Vulkan Renderer Doom Look: eye adaptation may darken bright scenes but never brightens
+// a dark room above how the level was lit (4 turned Doom 3's dark corridors into grey ones)
+idCVar r_vkExposureMax( "r_vkExposureMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "largest auto exposure (above 1 brightens dark scenes)" );
+// End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkExposureSpeed( "r_vkExposureSpeed", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "auto exposure adaptation speed (per second)" );
 idCVar r_vkBloom( "r_vkBloom", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "bloom intensity (0 = off)", 0.0f, 4.0f );
 idCVar r_vkBloomThreshold( "r_vkBloomThreshold", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "brightness where bloom starts" );
 idCVar r_vkBloomKnee( "r_vkBloomKnee", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "softness of the bloom threshold" );
-idCVar r_vkToneMap( "r_vkToneMap", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "tone mapping: 0 = clamp, 1 = ACES filmic", 0, 1 );
+// Code Modification - Vulkan Renderer Doom Look: the scene is in Doom 3's gamma space, where the ACES fit lifts
+// the mid tones by about half (0.18 becomes 0.28) and washes out the dark. Mode 2 keeps every value below the
+// knee as the old renderer showed it and only rolls the overbright highlights off; it is the default.
+idCVar r_vkToneMap( "r_vkToneMap", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"tone mapping: 0 = clamp, 1 = ACES filmic (brighter mid tones), 2 = Doom 3 (unchanged below r_vkToneMapKnee, "
+	"highlights rolled off)", 0, 2 );
+idCVar r_vkToneMapKnee( "r_vkToneMapKnee", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"r_vkToneMap 2: brightness where the highlight roll off starts", 0.5f, 1.0f );
+// Configs archive every cvar, so a changed default would never reach an existing config: this version moves
+// the look cvars of older configs to the new defaults once.
+static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the default look settings this config was moved to" );
+extern idCVar r_vkGIIntensity;
+extern idCVar r_vkShadowSoftness;
+// End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
 idCVar r_vkVignette( "r_vkVignette", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "vignette strength", 0.0f, 2.0f );
 idCVar r_vkSaturation( "r_vkSaturation", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "color saturation after tone mapping", 0.0f, 2.0f );
@@ -317,6 +334,16 @@ static void VK_Post_SetupPass( int index, const char *shader, int pushBytes ) {
 }
 
 void VK_Post_Init( void ) {
+	// Code Modification - Vulkan Renderer Doom Look: one time move of older configs to the darker defaults
+	if ( r_vkLookVersion.GetInteger() < 1 ) {
+		r_vkToneMap.SetInteger( 2 );
+		r_vkGIIntensity.SetFloat( 0.4f );
+		r_vkShadowSoftness.SetFloat( 4.0f );
+		r_vkExposureMax.SetFloat( 1.0f );
+		r_vkLookVersion.SetInteger( 1 );
+		common->Printf( "Vulkan: look settings moved to the Doom 3 defaults (r_vkToneMap 2, r_vkGIIntensity 0.4, r_vkShadowSoftness 4, r_vkExposureMax 1)\n" );
+	}
+	// End of Code Modification - Vulkan Renderer Doom Look
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -593,6 +620,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit ) {
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );
 	c.film[3] = (float)r_vkToneMap.GetInteger();
+	c.exposure2[3] = r_vkToneMapKnee.GetFloat();	// Code Modification - Vulkan Renderer Doom Look
 	c.sizes[0] = (float)vkpp.targetWidth;
 	c.sizes[1] = (float)vkpp.targetHeight;
 	c.sizes[2] = (float)vkr.width;

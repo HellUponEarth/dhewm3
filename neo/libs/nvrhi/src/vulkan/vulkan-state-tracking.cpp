@@ -211,8 +211,38 @@ namespace nvrhi::vulkan
         return !m_StateTracker.getBufferBarriers().empty() || !m_StateTracker.getTextureBarriers().empty();
     }
 
+    // Code Modification - dhewm3 Vulkan Renderer: barrier stages the device and queue can take. The engine
+    // uses ray queries in compute / fragment shaders, never ray tracing pipelines, so the ray tracing shader
+    // stage (rayTracingPipeline isn't enabled) is dropped. On a compute or copy queue the graphics stages a
+    // resource was last used in can't be named; those barriers wait on all commands of the queue instead
+    // (the queues themselves are ordered by semaphores).
+    static vk::PipelineStageFlags2 sanitizeBarrierStages(vk::PipelineStageFlags2 stages, CommandQueue queue)
+    {
+        stages &= ~vk::PipelineStageFlags2(vk::PipelineStageFlagBits2::eRayTracingShaderKHR);
+        if (queue != CommandQueue::Graphics)
+        {
+            const vk::PipelineStageFlags2 graphicsOnly =
+                vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eVertexInput |
+                vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eTessellationControlShader |
+                vk::PipelineStageFlagBits2::eTessellationEvaluationShader | vk::PipelineStageFlagBits2::eGeometryShader |
+                vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                vk::PipelineStageFlagBits2::eLateFragmentTests | vk::PipelineStageFlagBits2::eColorAttachmentOutput |
+                vk::PipelineStageFlagBits2::eAllGraphics | vk::PipelineStageFlagBits2::eIndexInput |
+                vk::PipelineStageFlagBits2::eVertexAttributeInput | vk::PipelineStageFlagBits2::ePreRasterizationShaders |
+                vk::PipelineStageFlagBits2::eTaskShaderEXT | vk::PipelineStageFlagBits2::eMeshShaderEXT |
+                vk::PipelineStageFlagBits2::eTransformFeedbackEXT | vk::PipelineStageFlagBits2::eFragmentShadingRateAttachmentKHR;
+            if (stages & graphicsOnly)
+                stages = vk::PipelineStageFlagBits2::eAllCommands;
+        }
+        if (!stages)
+            stages = vk::PipelineStageFlagBits2::eAllCommands;
+        return stages;
+    }
+    // End of Code Modification - dhewm3 Vulkan Renderer
+
     void CommandList::commitBarriersInternal()
     {
+        const CommandQueue queue = m_CommandListParameters.queueType; // Code Modification - dhewm3 Vulkan Renderer
         std::vector<vk::ImageMemoryBarrier2> imageBarriers;
         std::vector<vk::BufferMemoryBarrier2> bufferBarriers;
 
@@ -242,8 +272,8 @@ namespace nvrhi::vulkan
             imageBarriers.push_back(vk::ImageMemoryBarrier2()
                 .setSrcAccessMask(before.accessMask)
                 .setDstAccessMask(after.accessMask)
-                .setSrcStageMask(before.stageFlags)
-                .setDstStageMask(after.stageFlags)
+                .setSrcStageMask(sanitizeBarrierStages(before.stageFlags, queue)) // Code Modification - dhewm3 Vulkan Renderer
+                .setDstStageMask(sanitizeBarrierStages(after.stageFlags, queue))
                 .setOldLayout(before.imageLayout)
                 .setNewLayout(after.imageLayout)
                 .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
@@ -272,8 +302,8 @@ namespace nvrhi::vulkan
             bufferBarriers.push_back(vk::BufferMemoryBarrier2()
                 .setSrcAccessMask(before.accessMask)
                 .setDstAccessMask(after.accessMask)
-                .setSrcStageMask(before.stageFlags)
-                .setDstStageMask(after.stageFlags)
+                .setSrcStageMask(sanitizeBarrierStages(before.stageFlags, queue)) // Code Modification - dhewm3 Vulkan Renderer
+                .setDstStageMask(sanitizeBarrierStages(after.stageFlags, queue))
                 .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                 .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                 .setBuffer(buffer->buffer)
