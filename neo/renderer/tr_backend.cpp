@@ -680,6 +680,10 @@ void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	// reads their ambient caches.
 	RB_GpuSkin_ExecuteJobs();
 	// End of Code Modification - GPU Skinning
+	// Code Modification - GPU Deforms: fill the vertex cache blocks of the deforms queued by the front end
+	// before any view reads them (after the skinning, so a deform could read skinned positions).
+	RB_GpuDeform_ExecuteJobs();
+	// End of Code Modification - GPU Deforms
 
 	for ( ; cmds ; cmds = (const emptyCommand_t *)cmds->next ) {
 		switch ( cmds->commandId ) {

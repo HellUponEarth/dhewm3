@@ -259,6 +259,27 @@ This can be configured with the following CVars:
   scale stay on the CPU. `r_showGpuSkinning 1` prints per-frame statistics.
   `r_showNormals` / `r_showTangentSpace` show CPU data, which GPU skinned surfaces don't compute.
 
+- `r_gpuLightCulling` culls the triangles of light surfaces (back faces, triangles outside the light
+  volume) in a compute pass instead of on the CPU: `0` (the default) keeps the original
+  `R_CreateLightTris` culling, `1` lets surfaces with at least `r_gpuLightCullMinTris` (default `64`)
+  triangles keep all their indexes and draws them from a GPU culled index list with indirect draws.
+  Positions come from the vertex cache, so GPU skinned meshes are culled with their GPU positions.
+  Changing it rebuilds the light interactions. `r_usePreciseTriangleInteractions 1` keeps the CPU path.
+  `r_showGpuLightCulling 1` prints statistics. Needs OpenGL 4.3.
+
+- `r_gpuDeforms` computes the `deform sprite`, `tube`, `flare`, `turbulent`, `expand` and `move`
+  material deforms in a compute pass instead of on the CPU: `0` (the default) keeps the original
+  per-vertex CPU code, `1` reserves the vertexes in the vertex cache and fills them on the GPU before
+  the frame is drawn. Only materials without light interactions use it (lit deformed surfaces need CPU
+  tangents); eyeball and particle deforms stay on the CPU. `r_showGpuDeforms 1` prints statistics.
+  Needs OpenGL 4.3.
+
+- `r_rtGpuRefit` (with `r_rayTracing 1`) refits the ray tracing BVHs of animated models in compute
+  passes: `0` (the default) keeps the CPU refit, `1` writes the new triangle positions straight from the
+  vertex cache into the GPU triangle pool and refits the nodes bottom up, one dispatch per tree depth.
+  Full rebuilds (every `r_rtRefitFrames` frames) and the top level BVH stay on the CPU.
+  See [docs/GpuComputePasses.md](docs/GpuComputePasses.md) for all three compute passes.
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 

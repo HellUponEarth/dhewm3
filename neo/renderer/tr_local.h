@@ -1448,6 +1448,30 @@ void	RB_GpuSkin_ExecuteJobs( void );
 void	R_GpuSkin_InitGL( void );
 void	R_GpuSkin_ShutdownGL( void );
 // End of Code Modification - GPU Skinning
+// Code Modification - GPU Compute: shared GL 4.3 compute helpers (tr_gpucompute.h / .cpp).
+void	R_GpuCompute_InitGL( void );
+// End of Code Modification - GPU Compute
+// Code Modification - GPU Light Culling: light triangles culled per light in a compute pass (tr_gpulightcull.cpp).
+// Values of srfTriangles_t::gpuLightCull
+#define GPU_LIGHT_CULL_FACING	1		// back faces and triangles outside the light volume
+#define GPU_LIGHT_CULL_VOLUME	2		// only triangles outside the light volume (back faces are lit)
+extern idCVar r_gpuLightCulling;
+bool	R_GpuLightCull_UseForSurface( const srfTriangles_t *tri );
+bool	R_GpuLightCull_SurfaceInsideLight( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light );
+bool	R_GpuLightCull_CvarChanged( void );
+void	RB_GpuLightCull_CullView( void );
+bool	RB_GpuLightCull_Draw( const srfTriangles_t *tri );
+void	R_GpuLightCull_InitGL( void );
+void	R_GpuLightCull_ShutdownGL( void );
+// End of Code Modification - GPU Light Culling
+// Code Modification - GPU Deforms: deforms computed in a compute pass (tr_gpudeform.cpp).
+extern idCVar r_gpuDeforms;
+bool	R_GpuDeform_DeformDrawSurf( drawSurf_t *drawSurf );
+void	RB_GpuDeform_ExecuteJobs( void );
+void	R_GpuDeform_InitGL( void );
+void	R_GpuDeform_ShutdownGL( void );
+int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
+// End of Code Modification - GPU Deforms
 // Code Modification - Bindless Resources: global bindless texture table (tr_bindless.cpp).
 // Other GPU driven paths can use it too: RB_Bindless_Active() once per view, RB_Bindless_TextureSlot()
 // per loaded 2D file image, RB_Bindless_BindTable() before the draw, then in GLSL

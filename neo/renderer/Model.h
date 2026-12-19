@@ -145,6 +145,13 @@ typedef struct srfTriangles_s {
 	// Appended last so code that only uses srfTriangles_t pointers (game DLLs) is unaffected.
 	struct gpuSkinSurface_s *	gpuSkin;
 	// End of Code Modification - GPU Skinning
+	// Code Modification - GPU Light Culling: light surfaces whose triangles are culled per light in a compute
+	// pass (tr_gpulightcull.cpp): 0 = culled on the CPU (original), 1 = back faces and light volume,
+	// 2 = light volume only. The pass stamps the frame and the indirect command slot of the culled list.
+	int							gpuLightCull;
+	int							gpuLightCullFrame;
+	int							gpuLightCullSlot;
+	// End of Code Modification - GPU Light Culling
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

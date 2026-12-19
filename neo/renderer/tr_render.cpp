@@ -93,6 +93,13 @@ void RB_DrawElementsWithCounters( const srfTriangles_t *tri ) {
 		}
 	}
 
+	// Code Modification - GPU Light Culling: light surfaces culled in a compute pass draw their culled
+	// index list with an indirect draw (the triangle count is only known on the GPU).
+	if ( tri->gpuLightCull && RB_GpuLightCull_Draw( tri ) ) {
+		return;
+	}
+	// End of Code Modification - GPU Light Culling
+
 	if ( tri->indexCache && r_useIndexBuffers.GetBool() ) {
 		qglDrawElements( GL_TRIANGLES,
 						r_singleTriangle.GetBool() ? 3 : tri->numIndexes,

@@ -309,6 +309,11 @@ void RB_ARB2_DrawInteractions( void ) {
 	GL_SelectTexture( 0 );
 	qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
 
+	// Code Modification - GPU Light Culling: cull the flagged light surfaces of all lights of this view in
+	// compute passes before anything draws them (r_gpuLightCulling).
+	RB_GpuLightCull_CullView();
+	// End of Code Modification - GPU Light Culling
+
 	// Code Modification - Ray Tracing: upload the ray traced scene and update the GI probes (once per frame).
 	RB_RayTrace_BeginView();
 	// End of Code Modification - Ray Tracing

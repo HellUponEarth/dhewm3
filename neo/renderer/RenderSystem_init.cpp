@@ -883,6 +883,12 @@ void R_InitOpenGL( void ) {
 	// Code Modification - GPU Skinning: forget the old context (entry points and objects are created on first use).
 	R_GpuSkin_InitGL();
 	// End of Code Modification - GPU Skinning
+	// Code Modification - GPU Compute: forget the compute entry points and objects of an old context
+	// (light culling, deforms; looked up and created on first use).
+	R_GpuCompute_InitGL();
+	R_GpuLightCull_InitGL();
+	R_GpuDeform_InitGL();
+	// End of Code Modification - GPU Compute
 
 	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
 	R_VirtualTexture_InitGL();
@@ -2216,6 +2222,10 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning
+	// Code Modification - GPU Compute: free the light culling and deform programs and buffers with the context.
+	R_GpuLightCull_ShutdownGL();
+	R_GpuDeform_ShutdownGL();
+	// End of Code Modification - GPU Compute
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
 	R_DrawMerge_ShutdownGL();
 	// End of Code Modification - Draw Call Merging
@@ -2595,6 +2605,10 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
 	R_GpuSkin_ShutdownGL();
 	// End of Code Modification - GPU Skinning
+	// Code Modification - GPU Compute: free the light culling and deform programs and buffers with the context.
+	R_GpuLightCull_ShutdownGL();
+	R_GpuDeform_ShutdownGL();
+	// End of Code Modification - GPU Compute
 	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
 	R_DrawMerge_ShutdownGL();
 	// End of Code Modification - Draw Call Merging
