@@ -417,6 +417,10 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 		triShadowVertexAllocator.Free( tri->shadowVertexes );
 	}
 
+	// Code Modification - GPU Skinning: the per surface skinning state is owned by the surface.
+	R_GpuSkin_FreeSurface( tri );
+	// End of Code Modification - GPU Skinning
+
 #ifdef _DEBUG
 	memset( tri, 0, sizeof( srfTriangles_t ) );
 #endif

@@ -667,6 +667,11 @@ void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	// upload any image loads that have completed
 	globalImages->CompleteBackgroundImageLoads();
 
+	// Code Modification - GPU Skinning: skin the MD5 surfaces queued by the front end before any view
+	// reads their ambient caches.
+	RB_GpuSkin_ExecuteJobs();
+	// End of Code Modification - GPU Skinning
+
 	for ( ; cmds ; cmds = (const emptyCommand_t *)cmds->next ) {
 		switch ( cmds->commandId ) {
 		case RC_NOP:

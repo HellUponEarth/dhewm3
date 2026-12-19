@@ -1741,6 +1741,11 @@ PurgeImage
 */
 void idImage::PurgeImage() {
 	if ( texnum != TEXTURE_NOT_LOADED ) {
+		// Code Modification - Bindless Resources: the handle has to go before its texture object.
+		if ( bindlessSerial != 0 ) {
+			RB_Bindless_ReleaseImage( this );
+		}
+		// End of Code Modification - Bindless Resources
 		qglDeleteTextures( 1, &texnum );	// this should be the ONLY place it is ever called!
 		texnum = TEXTURE_NOT_LOADED;
 	}

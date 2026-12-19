@@ -247,6 +247,14 @@ This can be configured with the following CVars:
   to the visible surface; `r_showMeshDecals 1` prints statistics, `2` tints the decal coverage green.
   Needs `r_postProcess 1` when multisampling is on. See [docs/MeshDecals.md](docs/MeshDecals.md).
 
+- `r_gpuSkinning` skins MD5 (animated) meshes on the GPU with transform feedback: `0` (the default)
+  keeps the original CPU skinning and per-frame tangent derivation, `1` writes the skinned vertexes
+  straight into the vertex cache on the GPU (needs OpenGL 3.0). Positions are still skinned on the CPU
+  for stencil shadows, decals and traces; normals and tangents are the skinned bind pose frames, so
+  shading on strongly bent joints can differ slightly. Surfaces with material deforms or MD5 skin
+  scale stay on the CPU. `r_showGpuSkinning 1` prints per-frame statistics.
+  `r_showNormals` / `r_showTangentSpace` show CPU data, which GPU skinned surfaces don't compute.
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 

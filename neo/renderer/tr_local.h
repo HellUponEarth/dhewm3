@@ -123,6 +123,11 @@ typedef struct drawSurf_s {
 	struct vertCache_s		*dynamicTexCoords;	// float * in vertex cache memory
 	// specular directions for non vertex program cards, skybox texcoords, etc
 	float					particle_radius;	// The radius of individual quads for soft particles #3878
+	// Code Modification - GPU Particles: GPU simulation constants and light list of particle surfaces
+	// (tr_particlefx.cpp), NULL for every other surface and whenever r_gpuParticles and
+	// r_particleLighting are 0.
+	const struct particleFxSurf_s *particleFx;
+	// End of Code Modification - GPU Particles
 } drawSurf_t;
 
 
@@ -1324,6 +1329,23 @@ DRAW_*
 void	R_ARB2_Init( void );
 void	RB_ARB2_DrawInteractions( void );
 
+// Code Modification - GPU Particles: GPU particle simulation and particle lighting (tr_particlefx.cpp)
+class idParticleStage;
+extern idCVar r_gpuParticles;
+extern idCVar r_particleLighting;
+void	R_ParticleFX_InitGL( void );
+void	R_ParticleFX_ShutdownGL( void );
+bool	R_ParticleFX_GpuParticlesActive( void );
+bool	R_ParticleFX_StageUsesGpu( const idParticleStage *stage );
+bool	R_ParticleFX_MaterialGpuEligible( const idMaterial *shader );
+srfTriangles_t *R_ParticleFX_CreateSeedGeometry( const idParticleStage *stage, int stageNum );
+bool	R_ParticleFX_SurfaceDrawable( const idParticleStage *gpuStage, const idMaterial *shader );
+void	R_ParticleFX_SetupDrawSurf( drawSurf_t *drawSurf, const viewEntity_t *vEntity, const idParticleStage *gpuStage, bool isParticle );
+bool	RB_ParticleFX_DrawStage( const drawSurf_t *surf, const shaderStage_t *pStage, const float *regs, idDrawVert *ac );
+// Model_prt.cpp: the particle stage simulated on the GPU for a surface of a particle snapshot model, or NULL
+const idParticleStage *R_PrtSnapshot_GpuStage( const idRenderModel *dynamicModel, int surfaceId );
+// End of Code Modification - GPU Particles
+
 // Code Modification - Shadow Maps: soft shadow maps and reflective shadow map indirect lighting (tr_shadowmap.cpp)
 typedef enum {
 	SM_LIGHT_NOT_USED,		// use the original stencil shadow path for this light
@@ -1389,6 +1411,44 @@ bool	RB_MeshDecals_RectHasDecals( const idScreenRect &rect );
 void	RB_MeshDecals_CreateDrawInteractions( const drawSurf_t *surf );
 bool	RB_MeshDecals_BindBuffers( int firstUnit, float invSize[2] );
 // End of Code Modification - Mesh Decals
+
+// Code Modification - GPU Skinning: MD5 skinning with transform feedback into the ambient vertex cache (tr_gpuskin.cpp)
+typedef struct gpuSkinMesh_s gpuSkinMesh_t;
+typedef struct gpuSkinSurface_s gpuSkinSurface_t;
+extern idCVar r_gpuSkinning;
+bool	R_GpuSkin_Enabled( void );
+gpuSkinMesh_t *R_GpuSkin_CreateMesh( int numOutputVerts, float *vertexData, int numWeights, idVec4 *weightData,
+									 int numJoints, float *bindRotation, const void *bindKey );
+void	R_GpuSkin_FreeMesh( gpuSkinMesh_t *mesh );
+bool	R_GpuSkin_AttachSurface( srfTriangles_t *tri, gpuSkinMesh_t *mesh, const idJointMat *joints, int numJoints );
+void	R_GpuSkin_FreeSurface( srfTriangles_t *tri );
+bool	R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri );
+void	RB_GpuSkin_ExecuteJobs( void );
+void	R_GpuSkin_InitGL( void );
+void	R_GpuSkin_ShutdownGL( void );
+// End of Code Modification - GPU Skinning
+// Code Modification - Bindless Resources: global bindless texture table (tr_bindless.cpp).
+// Other GPU driven paths can use it too: RB_Bindless_Active() once per view, RB_Bindless_TextureSlot()
+// per loaded 2D file image, RB_Bindless_BindTable() before the draw, then in GLSL
+// sampler2D( handles[ slot ] ) from  layout( std430, binding = N ) readonly buffer { uvec2 handles[]; }.
+extern idCVar r_bindlessTextures;
+void	R_Bindless_InitGL( void );
+void	R_Bindless_ShutdownGL( void );
+bool	RB_Bindless_Active( void );
+int		RB_Bindless_TextureSlot( idImage *image );
+void	RB_Bindless_ReleaseImage( idImage *image );
+bool	RB_Bindless_ImageIsImmutable( const idImage *image );
+bool	RB_Bindless_BindTable( int bindingPoint );
+int		RB_Bindless_NumResident( void );
+// End of Code Modification - Bindless Resources
+
+// Code Modification - Draw Call Merging: merged depth prepass (tr_drawmerge.cpp).
+extern idCVar r_drawMerge;
+void	R_DrawMerge_InitGL( void );
+void	R_DrawMerge_ShutdownGL( void );
+void	RB_DrawMerge_ReleaseCacheBlock( struct vertCache_s *block );
+bool	RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***remainingSurfs, int *numRemainingSurfs );
+// End of Code Modification - Draw Call Merging
 void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 

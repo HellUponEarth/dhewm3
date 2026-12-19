@@ -580,7 +580,16 @@ void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	qglEnable( GL_STENCIL_TEST );
 	qglStencilFunc( GL_ALWAYS, 1, 255 );
 
-	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_T_FillDepthBuffer );
+	// Code Modification - Draw Call Merging: with r_drawMerge 1 the surfaces that share render state are
+	// drawn with one call per group first, only the rest goes through RB_T_FillDepthBuffer() below.
+	// The pass doesn't depend on draw order (depth LESS, color black), so splitting it is safe.
+	drawSurf_t **fillSurfs = drawSurfs;
+	int numFillSurfs = numDrawSurfs;
+	if ( r_drawMerge.GetBool() ) {
+		RB_DrawMerge_FillDepthBuffer( drawSurfs, numDrawSurfs, &fillSurfs, &numFillSurfs );
+	}
+	RB_RenderDrawSurfListWithFunction( fillSurfs, numFillSurfs, RB_T_FillDepthBuffer );
+	// End of Code Modification - Draw Call Merging
 
 	// Make the early depth pass available to shaders. #3877
 	bool getDepthCapture = r_enableDepthCapture.GetInteger() == 1
@@ -864,6 +873,13 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( ( pStage->drawStateBits & (GLS_SRCBLEND_BITS|GLS_DSTBLEND_BITS) ) == ( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE ) ) {
 			continue;
 		}
+
+		// Code Modification - GPU Particles: GPU simulated particle stages and lit particle stages are drawn
+		// by the particle shader (tr_particlefx.cpp). Returns false for stages it leaves to the code below.
+		if ( surf->particleFx && RB_ParticleFX_DrawStage( surf, pStage, regs, ac ) ) {
+			continue;
+		}
+		// End of Code Modification - GPU Particles
 
 		// determine the blend mode (used by soft particles #3878)
 		const int src_blend = pStage->drawStateBits & GLS_SRCBLEND_BITS;

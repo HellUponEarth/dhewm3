@@ -195,6 +195,7 @@ enum gfxEffect_t {
 	GFX_CLOTH,
 	GFX_PROCANIM,
 	GFX_JOBS,
+	GFX_GPUSKINNING,	// Code Modification - GPU Skinning
 	GFX_COUNT
 };
 
@@ -277,6 +278,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"on top of their normal animations. Single player only. CPU cost: very low." },
 	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0,
 		"Spreads work (e.g. character skinning) over several CPU cores. Usually faster on modern CPUs." },
+	// Code Modification - GPU Skinning: not part of any preset until it has been checked in game.
+	{ "gpuSkinning", "GPU skinning", NULL, GFX_SLIDER_NONE, NULL, 0,
+		"Animates characters on the graphics card instead of the CPU (needs OpenGL 3.0).\n"
+		"Saves CPU time in fights with many monsters; shading on bent joints can differ slightly. GPU cost: low." },
+	// End of Code Modification - GPU Skinning
 };
 
 struct launcherGfx_t {
@@ -1115,6 +1121,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_JOBS ].on ) {
 		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
 	}
+	GFX_SET( "r_gpuSkinning", g[ GFX_GPUSKINNING ].on ? "1" : "0" ); // Code Modification - GPU Skinning
 	#undef GFX_SET
 }
 
