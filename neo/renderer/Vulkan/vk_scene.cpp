@@ -60,76 +60,8 @@ idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INT
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
-// a range of a pool, in elements
-typedef struct {
-	uint32_t	first;
-	uint32_t	count;
-} vkRange_t;
-
-// first fit allocator of element ranges (vertexes or indexes) of a pool
-class vkRangeAllocator {
-public:
-	void		Init( uint32_t capacity );
-	bool		Alloc( uint32_t count, vkRange_t &out );
-	void		Free( const vkRange_t &range );
-	uint32_t	Used() const { return used; }
-	uint32_t	Capacity() const { return capacity; }
-
-private:
-	idList<vkRange_t> freeRanges;	// sorted by first, never adjacent
-	uint32_t	capacity;
-	uint32_t	used;
-};
-
-void vkRangeAllocator::Init( uint32_t cap ) {
-	capacity = cap;
-	used = 0;
-	freeRanges.Clear();
-	vkRange_t all = { 0, cap };
-	freeRanges.Append( all );
-}
-
-bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
-	if ( count == 0 ) {
-		return false;
-	}
-	for ( int i = 0; i < freeRanges.Num(); i++ ) {
-		vkRange_t &r = freeRanges[i];
-		if ( r.count >= count ) {
-			out.first = r.first;
-			out.count = count;
-			r.first += count;
-			r.count -= count;
-			if ( r.count == 0 ) {
-				freeRanges.RemoveIndex( i );
-			}
-			used += count;
-			return true;
-		}
-	}
-	return false;
-}
-
-void vkRangeAllocator::Free( const vkRange_t &range ) {
-	if ( range.count == 0 ) {
-		return;
-	}
-	used -= range.count;
-	int i = 0;
-	while ( i < freeRanges.Num() && freeRanges[i].first < range.first ) {
-		i++;
-	}
-	freeRanges.Insert( range, i );
-	// merge with the next and the previous range
-	if ( i + 1 < freeRanges.Num() && freeRanges[i].first + freeRanges[i].count == freeRanges[i + 1].first ) {
-		freeRanges[i].count += freeRanges[i + 1].count;
-		freeRanges.RemoveIndex( i + 1 );
-	}
-	if ( i > 0 && freeRanges[i - 1].first + freeRanges[i - 1].count == freeRanges[i].first ) {
-		freeRanges[i - 1].count += freeRanges[i].count;
-		freeRanges.RemoveIndex( i );
-	}
-}
+// Code Modification - Displacement Tessellation: vkRange_t and vkRangeAllocator moved to vk_local.h (the
+// tessellation pass keeps its topology pool with the same allocator)
 
 // a static geometry slot (one vertex cache block with the index list it was first drawn with)
 typedef struct {
@@ -193,6 +125,14 @@ static struct {
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
 	std::unordered_map<uint64_t, int>	deformedGeometry;	// Code Modification - GPU Deformation: ( static slot, space ) -> index in geometries
+	// Code Modification - Displacement Tessellation: ( static slot, space, material ) -> index in geometries; the
+	// tessellated copies' vertexes and indexes are counted from the start of the view's tessellation area,
+	// which follows the CPU written part of the dynamic pool (so it is never uploaded from the CPU)
+	std::unordered_map<uint64_t, int>	tessGeometry;
+	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
+	uint32_t						tessVertexes;
+	uint32_t						tessIndexes;
+	// End of Code Modification - Displacement Tessellation
 
 	nvrhi::BufferHandle				instanceBuffer;
 	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
@@ -377,6 +317,7 @@ static void VK_ReclaimSlots( void ) {
 		vks.meshletVertAlloc.Free( geo.meshletVerts );
 		vks.meshletTriAlloc.Free( geo.meshletTris );
 		VK_RT_FreeSlot( slot );		// Code Modification - Vulkan Renderer Stage 5: its BLAS goes too
+		VK_Tess_FreeSlot( slot );	// Code Modification - Displacement Tessellation: its edge flags go too
 		memset( &geo, 0, sizeof( geo ) );
 		vks.freeSlots.Append( slot );
 		vks.pendingFree.RemoveIndex( i );
@@ -559,6 +500,59 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 }
 // End of Code Modification - GPU Deformation
 
+// Code Modification - Displacement Tessellation: a tessellated, height map displaced copy of a static geometry
+// for one entity of this view (vk_tessellation.cpp): vertexes and indexes reserved in the view's tessellation
+// area and written by tess_vertices.comp / tess_indexes.comp in the upload pass. -1 = the surface is too far
+// or the budget is spent: draw the original geometry.
+static bool VK_IsGBufferDecal( const drawSurf_t *surf );
+static uint32_t VK_TextureCode( idImage *image, idImage *fallback );
+
+static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
+	if ( VK_IsGBufferDecal( surf ) ) {
+		return -1;	// decals sit on the surface below them; they are not displaced
+	}
+	uint64_t key = ( (uint64_t)slot << 40 ) ^ (uint64_t)(uintptr_t)surf->space ^ ( (uint64_t)(uintptr_t)surf->material << 1 );
+	std::unordered_map<uint64_t, int>::iterator it = vks.tessGeometry.find( key );
+	if ( it != vks.tessGeometry.end() ) {
+		return it->second;
+	}
+	const vkStaticGeometry_t &geo = vks.slots[slot];
+	idImage *height = surf->material->GetDisplacementImage();
+	uint32_t heightCode = VK_TextureCode( height, globalImages->blackImage );	// loads it (Bind) before its size is read
+	vkTessJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	int level = VK_Tess_Plan( surf, slot, geo.bounds, verts, (int)geo.vertexes.count, indexes, surf->geo->numIndexes,
+		heightCode, height ? height->uploadWidth : 1, height ? height->uploadHeight : 1, job );
+	if ( level < 2 ) {
+		vks.tessGeometry[key] = -1;
+		return -1;
+	}
+	uint32_t numVerts = VK_Tess_JobVertexes( job );
+	uint32_t numIndexes = VK_Tess_JobIndexes( job );
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = vks.tessVertexes;
+	g.numVerts = numVerts;
+	g.firstIndex = vks.tessIndexes;
+	g.numIndexes = numIndexes;
+	// linear clusters: no meshlets are built for per view geometry
+	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	idBounds bounds = geo.bounds;
+	bounds.ExpandSelf( VK_Tess_MaxOffset( surf->material ) );
+	VK_SetGeometryBounds( g, bounds );
+	VK_Tess_AddJob( job, geo.vertexes.first, geo.indexes.first, vks.tessVertexes, vks.tessIndexes );
+	vks.tessVertexes += numVerts;
+	vks.tessIndexes += numIndexes;
+	int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( -1 );
+	vks.tessGeometries.push_back( index );
+	vks.tessGeometry[key] = index;
+	return index;
+}
+// End of Code Modification - Displacement Tessellation
+
 // index of the surface's geometry in this view's table, -1 = nothing to draw
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
@@ -584,6 +578,15 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 				return VK_DeformedGeometry( surf, slot, indexes );
 			}
 			// End of Code Modification - GPU Deformation
+			// Code Modification - Displacement Tessellation: height mapped materials near the camera draw a
+			// tessellated, displaced copy
+			if ( VK_Tess_Wanted( surf ) ) {
+				int tess = VK_TessellatedGeometry( surf, slot, verts, indexes );
+				if ( tess >= 0 ) {
+					return tess;
+				}
+			}
+			// End of Code Modification - Displacement Tessellation
 			std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
 			if ( it != vks.slotToGeometry.end() ) {
 				return it->second;
@@ -652,6 +655,7 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ) );
 	}
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
+	VK_Tess_Record( cmd );		// Code Modification - Displacement Tessellation: fills the tessellation area
 }
 
 /*
@@ -1024,6 +1028,13 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.deformedGeometry.clear();
 	VK_Deform_BeginView();
 	// End of Code Modification - GPU Deformation
+	// Code Modification - Displacement Tessellation
+	vks.tessGeometry.clear();
+	vks.tessGeometries.clear();
+	vks.tessVertexes = 0;
+	vks.tessIndexes = 0;
+	VK_Tess_BeginView( view );
+	// End of Code Modification - Displacement Tessellation
 
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		const drawSurf_t *surf = view->drawSurfs[i];
@@ -1195,6 +1206,21 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.stats.numGeometries = (int)vks.geometries.size();
 	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * sizeof( idDrawVert ) + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
 	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * sizeof( idDrawVert ) + vks.dynamicIndexes.size() * sizeof( uint32_t );
+	// Code Modification - Displacement Tessellation: the tessellation area follows the CPU written part
+	const uint32_t tessVertexBase = (uint32_t)vks.dynamicVertices.size();
+	const uint32_t tessIndexBase = (uint32_t)vks.dynamicIndexes.size();
+	for ( size_t i = 0; i < vks.tessGeometries.size(); i++ ) {
+		vkGpuGeometry_t &g = vks.geometries[vks.tessGeometries[i]];
+		g.firstVertex += tessVertexBase;
+		g.firstIndex += tessIndexBase;
+	}
+	vks.stats.dynamicPoolBytes += (uint64_t)vks.tessVertexes * sizeof( idDrawVert ) + (uint64_t)vks.tessIndexes * sizeof( uint32_t );
+	if ( r_vkShowScene.GetBool() && !vks.tessGeometries.empty() ) {
+		int tessJobs, tessTris;
+		VK_Tess_Stats( tessJobs, tessTris );
+		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles\n", tessJobs, tessTris );
+	}
+	// End of Code Modification - Displacement Tessellation
 	if ( r_vkShowScene.GetBool() ) {
 		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
 			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.numMeshlets, vks.stats.visibleInstances,
@@ -1210,10 +1236,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	// Code Modification - Displacement Tessellation: plus room for the tessellation area
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.dynamicVertices.size() + vks.tessVertexes ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
 	// End of Code Modification - GPU Deformation
-	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
+	// Code Modification - Displacement Tessellation: room for the tessellation area; tess_indexes.comp writes the
+	// index pool (UAV)
+	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.dynamicIndexes.size() + vks.tessIndexes ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, true );
+	// End of Code Modification - Displacement Tessellation
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
+	// Code Modification - Displacement Tessellation
+	VK_Tess_PrepareView( vks.staticVertices, vks.staticIndexes, vks.dynamicVertexBuffer, vks.dynamicIndexBuffer, tessVertexBase, tessIndexBase );
+	// End of Code Modification - Displacement Tessellation
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

@@ -1,0 +1,127 @@
+#version 460
+// Code Modification - Displacement Tessellation: one invocation per output vertex (see tess_common.glsl).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "tess_common.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+float ReadStatic( uint vertex, uint f ) {
+	return staticVertices[vertex * DRAWVERT_FLOATS + f];
+}
+
+// lexicographic order of two corners' positions; equal positions fall back to the pool index
+bool CornerBefore( uint a, uint b ) {
+	for ( uint f = 0u; f < 3u; f++ ) {
+		float pa = ReadStatic( a, f );
+		float pb = ReadStatic( b, f );
+		if ( pa != pb ) {
+			return pa < pb;
+		}
+	}
+	return a < b;
+}
+
+void main() {
+	uint element = FlatInvocation();
+	if ( element >= pc.total ) {
+		return;
+	}
+	TessJob job = jobs[FindJob( element, true )];
+	uint level = job.dst.z;
+	uint perTri = VertsPerTriangle( level );
+	uint local = element - job.dst.w;
+	uint tri = local / perTri;
+	uvec2 g = GridVertex( local - tri * perTri );
+
+	uint baseIndex = job.src.y + tri * 3u;
+	uint corner[3];
+	for ( uint c = 0u; c < 3u; c++ ) {
+		corner[c] = job.src.x + staticIndexes[baseIndex + c];
+	}
+	uint weight[3];
+	weight[0] = level - g.x;
+	weight[1] = g.x - g.y;
+	weight[2] = g.y;
+
+	// the corners that carry weight; on an edge or a corner, in canonical order
+	float invLevel = 1.0 / float( level );
+	float f[DRAWVERT_FLOATS];
+	uint nonZero = ( weight[0] != 0u ? 1u : 0u ) + ( weight[1] != 0u ? 1u : 0u ) + ( weight[2] != 0u ? 1u : 0u );
+	vec4 color;
+	if ( nonZero == 1u ) {
+		uint c = weight[0] != 0u ? 0u : ( weight[1] != 0u ? 1u : 2u );
+		for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
+			f[k] = ReadStatic( corner[c], k );
+		}
+		color = unpackUnorm4x8( floatBitsToUint( f[14] ) );
+	} else if ( nonZero == 2u ) {
+		uint a = weight[0] == 0u ? 1u : 0u;
+		uint b = weight[2] == 0u ? 1u : 2u;
+		if ( CornerBefore( corner[b], corner[a] ) ) {
+			uint t = a; a = b; b = t;
+		}
+		float s = float( weight[b] ) * invLevel;
+		for ( uint k = 0u; k < 14u; k++ ) {
+			float va = ReadStatic( corner[a], k );
+			f[k] = va + ( ReadStatic( corner[b], k ) - va ) * s;
+		}
+		vec4 ca = unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[a], 14u ) ) );
+		color = ca + ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[b], 14u ) ) ) - ca ) * s;
+	} else {
+		for ( uint k = 0u; k < 14u; k++ ) {
+			f[k] = ( ReadStatic( corner[0], k ) * float( weight[0] ) + ReadStatic( corner[1], k ) * float( weight[1] )
+				+ ReadStatic( corner[2], k ) * float( weight[2] ) ) * invLevel;
+		}
+		color = ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[0], 14u ) ) ) * float( weight[0] )
+			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[1], 14u ) ) ) * float( weight[1] )
+			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[2], 14u ) ) ) * float( weight[2] ) ) * invLevel;
+	}
+
+	// fade: 0 on pinned edges and at pinned corners, 1 a fade width away. The terms only use the integer
+	// weights, so both copies of a shared edge vertex get the same value (see tess_common.glsl).
+	uint topo = topology[job.src.w + tri];
+	float fade = max( job.parms.z, 1e-4 );
+	float w = 1.0;
+	for ( uint c = 0u; c < 3u; c++ ) {
+		if ( ( topo & ( 8u << c ) ) != 0u ) {
+			w = min( w, clamp( float( level - weight[c] ) * invLevel / fade, 0.0, 1.0 ) );
+		}
+		// edge c runs from corner c to corner c + 1; the corner opposite it is c + 2
+		if ( ( topo & ( 1u << c ) ) != 0u ) {
+			w = min( w, clamp( float( weight[( c + 2u ) % 3u] ) * invLevel / fade, 0.0, 1.0 ) );
+		}
+	}
+	w = w * w * ( 3.0 - 2.0 * w );
+
+	vec3 normal = vec3( f[5], f[6], f[7] );
+	float len = length( normal );
+	normal = len > 1e-6 ? normal / len : vec3( 0.0, 0.0, 1.0 );
+	if ( w > 0.0 && job.parms.x != 0.0 ) {
+		vec2 st = vec2( f[3], f[4] );
+		vec2 uv = vec2( dot( job.heightMatrix[0].xy, st ) + job.heightMatrix[0].w, dot( job.heightMatrix[1].xy, st ) + job.heightMatrix[1].w );
+		uint code = job.info.x;
+		uint slot = code & 0xffffffu;
+		uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
+		float height = textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, job.parms.w ).r;
+		float offset = ( height - job.parms.y ) * job.parms.x * w;
+		f[0] += normal.x * offset;
+		f[1] += normal.y * offset;
+		f[2] += normal.z * offset;
+	}
+	// the shading frame stays the interpolated one: the bump map already shades the detail
+	f[5] = normal.x;
+	f[6] = normal.y;
+	f[7] = normal.z;
+	f[14] = uintBitsToFloat( packUnorm4x8( clamp( color, 0.0, 1.0 ) ) );
+
+	uint dst = ( job.dst.x + local ) * DRAWVERT_FLOATS;
+	for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
+		dynamicVertices[dst + k] = f[k];
+	}
+}
+// End of Code Modification - Displacement Tessellation

@@ -194,6 +194,13 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
+* Writes a displacement height map (`_disp.tga`, at most `--disp-size` 1024 pixels) next to the
+  colour map of every opaque lit material, after upscaling: the material's own `_h` height map where its
+  bump map has one, mixed with a height field integrated out of the upscaled normal map, or the colour
+  map's fine detail where there is neither. The material copies get `displacementMap` and
+  `displacementParms <depth> 0.5` (depth in world units by class, stone 4, metal 1.5, `--disp-scale`
+  scales them) and `remaster.cfg` sets `r_vkTessellation 1`, so the engine's compute tessellation gives
+  walls real depth. `--no-displacement` leaves it out. Details in `docs/VulkanRenderer.md`.
 * `remaster.cfg` sets `r_pbr 1`, `g_gore 1`, the shotgun buff and `image_usePrecompressedTextures 0` (otherwise the game's own
   .dds copies would be used instead of the upscaled textures).
 

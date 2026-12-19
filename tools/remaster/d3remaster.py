@@ -35,6 +35,14 @@ PBR derivation (per pixel, per material):
   * metalness only for metal classes, where the specular map is bright (painted / rusty parts
     with a dull specular map stay dielectric);
   * ambient occlusion from a height field integrated out of the normal map (cavities).
+
+Displacement height maps (for the engine's compute tessellation, r_vkTessellation 1):
+  * one grey height map per colour map ("<colour map>_disp.tga", at most --disp-size pixels), made
+    after upscaling: the material's own height map (the heightmap() image of its bump map) when it
+    has one, mixed with a height field integrated out of the upscaled normal map; without either,
+    the colour map's fine detail (dark = deep);
+  * normalized so mid grey is the original surface; the material gets "displacementMap" and
+    "displacementParms <depth> 0.5" with a depth in world units from its class (--disp-scale).
 """
 
 import argparse
@@ -56,7 +64,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -539,6 +547,51 @@ def height_from_normals(n):
     return np.real(np.fft.ifft2(Z)).astype(np.float32)
 
 
+# Code Modification - Displacement Tessellation: height maps for the engine's displacement
+# class: world units between the lowest and the highest point of a displaced surface
+DISP_DEPTH = {
+    "metal": 1.5, "ricochet": 1.5, "stone": 4.0, "flesh": 2.0, "wood": 2.0, "cardboard": 1.0,
+    "plastic": 1.0, "generic": 2.5,
+}
+
+
+def normalize_height(h):
+    """centres a height field on its median and spreads it over 0..1 (robust to outliers)"""
+    med = float(np.median(h))
+    lo, hi = np.percentile(h, 1.0), np.percentile(h, 99.0)
+    span = max(abs(hi - med), abs(med - lo), 1e-5)
+    return np.clip(0.5 + (h - med) / (2.0 * span), 0.0, 1.0).astype(np.float32)
+
+
+def make_height(diffuse, normal, height, size):
+    """returns an H x W float height map (0..1, 0.5 = the surface) at most size pixels wide"""
+    ref = next(a for a in (diffuse, normal, height) if a is not None)
+    h, w = ref.shape[:2]
+    s = min(1.0, float(size) / max(h, w))
+    th, tw = max(4, int(round(h * s))), max(4, int(round(w * s)))
+    parts = []
+    if normal is not None:
+        n = resize(normal[:, :, :3] * 2.0 - 1.0, tw, th)
+        z = height_from_normals(n)
+        # the integration drifts at low frequencies (tiling seams, slanted normal maps): keep the
+        # shapes up to about an eighth of the texture
+        z = z - gaussian(z[:, :, None], max(2.0, tw / 8.0))[:, :, 0]
+        parts.append((normalize_height(z), 0.4 if height is not None else 1.0))
+    if height is not None:
+        parts.append((normalize_height(luminance(resize(height[:, :, :3], tw, th))), 0.6))
+    if not parts:
+        # only a colour map: its fine detail, dark = deep, at half strength (least reliable source)
+        lum = luminance(resize(diffuse[:, :, :3], tw, th))
+        hp = lum - gaussian(lum[:, :, None], max(2.0, tw / 32.0))[:, :, 0]
+        parts.append((0.5 + (normalize_height(hp) - 0.5) * 0.5, 1.0))
+    total = sum(wt for _, wt in parts)
+    out = sum(p * wt for p, wt in parts) / total
+    # a light blur: the tessellation samples one texel per vertex and would show single pixel spikes
+    out = gaussian(out[:, :, None], 0.7)[:, :, 0]
+    return np.clip(out, 0.0, 1.0)
+# End of Code Modification - Displacement Tessellation
+
+
 def make_orm(cls, diffuse, normal, specular, args):
     """returns an H x W x 3 float array: ambient occlusion, roughness, metalness"""
     ref = diffuse if diffuse is not None else (normal if normal is not None else specular)
@@ -638,6 +691,35 @@ def job_pbr(task):
     orm = make_orm(cls, d, n, s, args)
     save_tga(os.path.join(out_dir, orm_rel), orm)
     return name, "ok"
+
+
+# Code Modification - Displacement Tessellation
+def job_height(task):
+    """one height map: task = (game dirs, out dir, material name, diffuse, normal, height, disp path, args)"""
+    fs_dirs, out_dir, name, dpath, npath, hpath, disp_rel, args = task
+    fs = worker_fs(fs_dirs)
+
+    # the upscaled images when they exist, so the heights follow the upscaled detail
+    def load(pr):
+        if not pr:
+            return None
+        path, rel = pr
+        if rel:
+            up = os.path.join(out_dir, rel)
+            if os.path.exists(up):
+                try:
+                    return np.asarray(Image.open(up).convert("RGB")).astype(np.float32) / 255.0
+                except Exception:
+                    pass
+        return load_image(fs, path)
+
+    d, n, hm = load(dpath), load(npath), load(hpath)
+    if d is None and n is None and hm is None:
+        return name, "no images"
+    height = make_height(d, n, hm, args.disp_size)
+    save_tga(os.path.join(out_dir, disp_rel), np.repeat(height[:, :, None], 3, axis=2))
+    return name, "ok"
+# End of Code Modification - Displacement Tessellation
 
 
 _worker_fs = {}
@@ -994,6 +1076,11 @@ def main():
     ap.add_argument("--glass-tint", type=float, default=0.6, help="how much the colour map tints the glass")
     ap.add_argument("--glass-grime", type=float, default=0.5, help="strength of additive streak / grime maps")
     ap.add_argument("--no-liquids", action="store_true", help="keep the original lava, slime and water materials")
+    # Code Modification - Displacement Tessellation
+    ap.add_argument("--no-displacement", action="store_true", help="no height maps for the engine's displacement")
+    ap.add_argument("--disp-scale", type=float, default=1.0, help="scale of the displacement depth of every material")
+    ap.add_argument("--disp-size", type=int, default=1024, help="largest height map side")
+    # End of Code Modification - Displacement Tessellation
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--force", action="store_true", help="redo images that already exist in --out")
     args = ap.parse_args()
@@ -1163,6 +1250,40 @@ def main():
             wr.writerows(report)
         print("%d materials got PBR data (report: d3remaster_report.csv)" % len(report))
 
+    # Code Modification - Displacement Tessellation: a height map per colour map of every opaque lit
+    # material, generated after the upscaling above so it follows the new detail
+    if not args.no_displacement:
+        disp_tasks = []
+        disp_queued = set()
+        count = 0
+        for m in lit:
+            if m.translucent or m.name in glass_names or m.name in liquid_names:
+                continue
+            dl = first_leaf(m.diffuse)
+            nl = first_leaf(m.bump, "normal")
+            hl = first_leaf(m.bump, "height")
+            dpath = resolved.get(dl.lower()) if dl else None
+            if not dpath:
+                continue
+            npath = resolved.get(nl.lower()) if nl else None
+            hpath = resolved.get(hl.lower()) if hl else None
+            cls = classify(m)
+            depth = DISP_DEPTH.get(cls, DISP_DEPTH["generic"]) * args.disp_scale
+            if depth <= 0:
+                continue
+            disp_rel = os.path.splitext(dpath[1])[0] + "_disp.tga"
+            if disp_rel not in disp_queued and (args.force or not os.path.exists(os.path.join(out_dir, disp_rel))):
+                disp_queued.add(disp_rel)
+                disp_tasks.append((args.game, out_dir, m.name, dpath, npath, hpath, disp_rel, args))
+            line = "\n\tdisplacementMap %s\n\tdisplacementParms %.2f 0.5\t// d3remaster: %s\n" % (disp_rel, depth, cls)
+            glass_edits.setdefault(m.file, []).append((m.body_open, m.body_open, line))
+            count += 1
+        if disp_tasks:
+            print("generating %d displacement height maps ..." % len(disp_tasks))
+            run(job_height, disp_tasks, args.jobs)
+        print("%d materials got displacement height maps (engine: r_vkTessellation 1)" % count)
+    # End of Code Modification - Displacement Tessellation
+
     # material copies: PBR lines inserted, glass materials rebuilt
     for path, edits in glass_edits.items():
         text = texts[path]
@@ -1199,6 +1320,11 @@ def main():
         f.write("// interactive water: func_liquid and the ripples of lava, slime and water\n")
         f.write("seta r_liquidSim 1\n")
         f.write("seta r_liquidRipples 1\n")
+        # Code Modification - Displacement Tessellation: the height maps above give walls real depth
+        if not args.no_displacement:
+            f.write("// real geometric depth from the generated height maps (compute tessellation)\n")
+            f.write("seta r_vkTessellation 1\n")
+        # End of Code Modification - Displacement Tessellation
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
     # the mod's autoexec.cfg hides the one in base: carry the player's own settings over

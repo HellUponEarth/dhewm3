@@ -59,6 +59,80 @@ const int VK_BINDLESS_RESERVE			= 1024;
 const uint32_t VK_PUSH_CONSTANT_SLOT	= 13;
 // End of Code Modification - Vulkan Renderer Stage 12 Fix
 
+// Code Modification - Displacement Tessellation: moved here from vk_scene.cpp so that the tessellation pass
+// (vk_tessellation.cpp) can keep its topology pool with the same first fit allocator
+// a range of a pool, in elements
+typedef struct {
+	uint32_t	first;
+	uint32_t	count;
+} vkRange_t;
+
+// first fit allocator of element ranges (vertexes or indexes) of a pool
+class vkRangeAllocator {
+public:
+	void		Init( uint32_t capacity );
+	bool		Alloc( uint32_t count, vkRange_t &out );
+	void		Free( const vkRange_t &range );
+	uint32_t	Used() const { return used; }
+	uint32_t	Capacity() const { return capacity; }
+
+private:
+	idList<vkRange_t> freeRanges;	// sorted by first, never adjacent
+	uint32_t	capacity;
+	uint32_t	used;
+};
+
+inline void vkRangeAllocator::Init( uint32_t cap ) {
+	capacity = cap;
+	used = 0;
+	freeRanges.Clear();
+	vkRange_t all = { 0, cap };
+	freeRanges.Append( all );
+}
+
+inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
+	if ( count == 0 ) {
+		return false;
+	}
+	for ( int i = 0; i < freeRanges.Num(); i++ ) {
+		vkRange_t &r = freeRanges[i];
+		if ( r.count >= count ) {
+			out.first = r.first;
+			out.count = count;
+			r.first += count;
+			r.count -= count;
+			if ( r.count == 0 ) {
+				freeRanges.RemoveIndex( i );
+			}
+			used += count;
+			return true;
+		}
+	}
+	return false;
+}
+
+inline void vkRangeAllocator::Free( const vkRange_t &range ) {
+	if ( range.count == 0 ) {
+		return;
+	}
+	used -= range.count;
+	int i = 0;
+	while ( i < freeRanges.Num() && freeRanges[i].first < range.first ) {
+		i++;
+	}
+	freeRanges.Insert( range, i );
+	// merge with the next and the previous range
+	if ( i + 1 < freeRanges.Num() && freeRanges[i].first + freeRanges[i].count == freeRanges[i + 1].first ) {
+		freeRanges[i].count += freeRanges[i + 1].count;
+		freeRanges.RemoveIndex( i + 1 );
+	}
+	if ( i > 0 && freeRanges[i - 1].first + freeRanges[i - 1].count == freeRanges[i].first ) {
+		freeRanges[i - 1].count += freeRanges[i].count;
+		freeRanges.RemoveIndex( i );
+	}
+}
+// End of Code Modification - Displacement Tessellation
+
 /*
 ================================================================================================
 
@@ -790,6 +864,45 @@ void					VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[1
 void					VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices );
 void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 // End of Code Modification - GPU Deformation /////////////////////////////////////////////////////////
+
+// Code Modification - Displacement Tessellation /////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Compute tessellation with height map displacement (vk_tessellation.cpp)
+
+================================================================================================
+*/
+
+// GPU record, mirrored in shaders/tess_common.glsl (std430)
+typedef struct {
+	uint32_t	src[4];		// static first vertex, static first index, base triangles, first topology word
+	uint32_t	dst[4];		// dynamic first vertex, dynamic first index, level, first output vertex (flattened)
+	uint32_t	info[4];	// height texture code, first output triangle (flattened), flags, unused
+	float		parms[4];	// scale, bias, edge fade, texture lod
+	float		heightMatrix[2][4];
+} vkTessJob_t;
+
+void					VK_Tess_Init( void );
+void					VK_Tess_Shutdown( void );
+void					VK_Tess_FreeSlot( int slot );
+bool					VK_Tess_Wanted( const drawSurf_t *surf );
+float					VK_Tess_MaxOffset( const idMaterial *material );
+// the GPU scene, per view: start, plan + a job per tessellated copy (output ranges relative to the view's
+// tessellation area), then the area's place in the dynamic pool, buffers on the main thread, the dispatches
+// in the scene upload pass
+void					VK_Tess_BeginView( const viewDef_t *view );
+int						VK_Tess_Plan( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
+							const void *indexes, int numIndexes, uint32_t heightTexture, int heightWidth, int heightHeight, vkTessJob_t &job );
+void					VK_Tess_AddJob( vkTessJob_t &job, uint32_t staticFirstVertex, uint32_t staticFirstIndex, uint32_t dstVertex, uint32_t dstIndex );
+uint32_t				VK_Tess_JobVertexes( const vkTessJob_t &job );
+uint32_t				VK_Tess_JobIndexes( const vkTessJob_t &job );
+void					VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *staticIndexes, nvrhi::IBuffer *dynamicVertices,
+							nvrhi::IBuffer *dynamicIndexes, uint32_t vertexBase, uint32_t indexBase );
+void					VK_Tess_Record( nvrhi::ICommandList *cmd );
+float					VK_Tess_DecalTolerance( void );		// largest displacement of the view, 0 when nothing is displaced
+void					VK_Tess_Stats( int &jobs, int &triangles );
+// End of Code Modification - Displacement Tessellation ///////////////////////////////////////////////
 
 // Code Modification - GPU Ray Queries ////////////////////////////////////////////////////////////////
 /*
