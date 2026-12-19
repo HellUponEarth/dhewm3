@@ -250,6 +250,11 @@ this repository holds only our own content (new materials, meshes, art, level re
 MegaTexture build lists); `d3remaster.py` merges it with the files it generates from the
 player's copy into `<game dir>/d3remaster`. See `mods/d3remaster/README.md` for the layout.
 
+Sharing the mod (tool 1.9): `--release <zip>` packs only the generated images, the tool and our own
+content; players extract it into their Doom 3 folder and run `d3remaster_tool\install_d3remaster.bat`
+(`--install`: keeps the shipped textures, skips the AI upscaler, builds the material, cfg, gui, map
+and subtitle files from their own copy). Licenses: [Licensing.md](Licensing.md).
+
 ## Texture upscaling and PBR generation (`tools/remaster/d3remaster.py`)
 
 Generates the remaster data from your own installation:

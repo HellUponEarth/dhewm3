@@ -1,0 +1,23 @@
+d3remaster - our own mod content
+
+Copyright (c) 2026 the Dhewm3Enhanced contributors.
+
+The files in this folder (mods/d3remaster: materials, guis, scripts, maps, models, particles,
+skins, def files, configs and documentation written for this project) are licensed under the
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International license
+(CC BY-NC-SA 4.0): https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+You may copy, change and share them for non-commercial purposes if you credit the
+Dhewm3Enhanced project, link the license, say what you changed, and share your changes under
+the same license.
+
+This license covers only our own work. It does not cover:
+  * Doom 3 and its data (textures, models, sounds, maps, scripts, materials). Doom 3 is
+    (c) id Software LLC, a ZeniMax Media company. You need your own copy of the game to use this
+    mod. The remastered textures made from the game's art are shared as a Doom 3 mod under
+    id Software's Doom 3 license terms: non-commercial, and only for owners of the game.
+  * The engine, game DLL and tools (d3remaster.py, esrgan.py, make_subtitles.py, the .bat files),
+    which are licensed separately under the GNU General Public License v3: see COPYING.txt.
+
+This mod is not made, supported or endorsed by id Software, ZeniMax Media or Bethesda.
+See docs/Licensing.md in the source repository for the full picture.
