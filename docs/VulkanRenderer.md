@@ -259,7 +259,8 @@ the stage 5 lighting test still passes with the corrected specular.
 
 Not yet: GPU particles with ray query collisions move to stage 7 with the rest of the async GPU
 simulation; particles draw as before (forward stages). Other custom ARB fragment programs than heat haze
-still don't draw (their stages are skipped). Translucent surfaces get no GI or volumetric light until
+(and the d3remaster mod's glass and liquid programs, see docs/Remaster.md) still don't draw (their
+stages are skipped). Translucent surfaces get no GI or volumetric light until
 stage 7.
 
 ## Stage 7 (global illumination, volumetric fog): what works

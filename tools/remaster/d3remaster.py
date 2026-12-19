@@ -47,6 +47,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tempfile
 import zipfile
 
@@ -56,7 +57,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -579,6 +580,12 @@ def make_orm(cls, diffuse, normal, specular, args):
             rust = np.clip((d[:, :, 0] - d[:, :, 2]) * 3.0 - 0.3, 0.0, 1.0) * (1.0 - gloss)
             metal *= 1.0 - rust
             rough = np.maximum(rough, rust * 0.8)
+            # The PBR model takes a metal's colour from the colour map, but Doom 3 keeps a metal's
+            # brightness in the specular map and paints the colour map dark: such pixels would turn
+            # into near black mirrors. Where the colour map is dark they stay a glossy dielectric.
+            dl = luminance(d)
+            bright = np.clip((dl - 0.08) / 0.22, 0.0, 1.0)
+            metal *= bright * bright * (3.0 - 2.0 * bright)
 
     return np.stack([ao, np.clip(rough, 0.02, 1.0), metal], axis=2)
 
@@ -974,7 +981,7 @@ def main():
     ap.add_argument("--out", default=None, help="output mod folder (default: d3remaster next to the first --game folder)")
     ap.add_argument("--mod-source", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mods", "d3remaster"),
                     help="our own mod content to merge in (default: mods/d3remaster of this repository)")
-    ap.add_argument("--scale", type=int, default=2, choices=(1, 2, 4), help="upscale factor (default 2, gentle)")
+    ap.add_argument("--scale", type=int, default=4, choices=(1, 2, 4), help="upscale factor (default 4)")
     ap.add_argument("--max-size", type=int, default=4096, help="largest output texture side")
     ap.add_argument("--detail", type=float, default=0.06, help="strength of synthesized fine detail (0 = none)")
     ap.add_argument("--sharpen", type=float, default=0.35, help="unsharp mask amount after resampling")
@@ -1050,6 +1057,13 @@ def main():
             if nl and dl:
                 detail_for.setdefault(nl.lower(), dl.lower())
 
+    # a run with another --scale than the last one redoes the images (and their ORM maps): outputs
+    # older than the moment the scale changed are stale. Kept in a file so a resumed run keeps going.
+    stale_before = scale_epoch(out_dir, args.scale)
+
+    def current(path):
+        return os.path.exists(path) and not args.force and os.path.getmtime(path) >= stale_before
+
     tasks = []
     resolved = {}
     for name, role in sorted(roles.items()):
@@ -1060,7 +1074,7 @@ def main():
         if args.no_upscale or not rel.startswith(prefixes):
             continue
         dst = os.path.join(out_dir, rel)
-        if os.path.exists(dst) and not args.force:
+        if current(dst):
             continue
         dsrc = None
         if role == "normal" and name in detail_for:
@@ -1131,7 +1145,7 @@ def main():
                 orm_rel = os.path.splitext(dpath[1])[0] + "_orm.tga"
                 line = "\n\tpbrMap %s\t// d3remaster: %s\n" % (orm_rel, cls)
                 # materials sharing a colour map share its ORM map: generate it once
-                if orm_rel not in orm_queued and (args.force or not os.path.exists(os.path.join(out_dir, orm_rel))):
+                if orm_rel not in orm_queued and not current(os.path.join(out_dir, orm_rel)):
                     orm_queued.add(orm_rel)
                     pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
             elif m.name in liquid_names:
@@ -1364,6 +1378,29 @@ def guarded(fn, task):
         return fn(task)
     except Exception as e:
         return str(task[1] if len(task) > 1 else task), "failed: %s" % e
+
+
+def scale_epoch(out_dir, scale):
+    """time before which upscaled images and ORM maps in out_dir were made at another scale"""
+    path = os.path.join(out_dir, "d3remaster_scale.txt")
+    old = None
+    try:
+        with open(path) as f:
+            parts = f.read().split()
+            old, epoch = int(parts[0]), float(parts[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    if old == scale:
+        return epoch
+    if old is None and os.path.isdir(os.path.join(out_dir, "textures")):
+        old = 2     # made by a version before 1.4, which upscaled 2x and kept no record
+    epoch = time.time() if old is not None else 0.0
+    os.makedirs(out_dir, exist_ok=True)
+    with open(path, "w") as f:
+        f.write("%d %.3f\n" % (scale, epoch))
+    if old is not None:
+        print("upscale changed from x%d to x%d: images and ORM maps are made again" % (old, scale))
+    return epoch
 
 
 def run(fn, tasks, jobs):

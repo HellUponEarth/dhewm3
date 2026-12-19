@@ -464,4 +464,18 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 
 // Code Modification - Vulkan Renderer Stage 12: RB_LiquidRipples_SetProgramEnv set the ARB program
 // environment of the deleted GL back end; the world to texture mapping stays in lr.env
+
+// Code Modification - Remaster Glass (Vulkan): the mapping for remaster_liquid.frag
+void R_LiquidRipples_GetMapping( float out[4] ) {
+	if ( lr.env[0] == 0.0f && lr.env[2] == 0.0f ) {
+		// never updated: any point reads the middle of the flat image
+		out[0] = out[1] = 0.0f;
+		out[2] = out[3] = 0.5f;
+		return;
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		out[i] = lr.env[i];
+	}
+}
+// End of Code Modification - Remaster Glass (Vulkan)
 // End of Code Modification - Liquid Ripples /////////////////////////////////////////////////////
