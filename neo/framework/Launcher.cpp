@@ -188,6 +188,7 @@ enum gfxEffect_t {
 	GFX_SSR,
 	GFX_DOF,
 	GFX_MOTIONBLUR,
+	GFX_MOTIONBLURQUALITY,	// Code Modification - Motion Blur Quality: only counts for r_postProcess while motion blur is on
 	// Code Modification - idTech6 Effects: must stay between GFX_HDR and GFX_CINEMATIC (they turn r_postProcess on)
 	GFX_SSAO,
 	GFX_ENVPROBES,
@@ -209,6 +210,7 @@ enum gfxEffect_t {
 	GFX_CLOTH,
 	GFX_PROCANIM,
 	GFX_JOBS,
+	GFX_DYNRES,			// Code Modification - Dynamic Resolution: outside GFX_HDR..GFX_CINEMATIC, turns r_postProcess on itself
 	GFX_GPUSKINNING,	// Code Modification - GPU Skinning
 	// Code Modification - Launcher Rendering Effects
 	GFX_CLUSTERED,
@@ -222,7 +224,11 @@ enum gfxSlider_t {
 	GFX_SLIDER_NONE,
 	GFX_SLIDER_QUALITY,		// 1..4: Low, Medium, High, Ultra
 	GFX_SLIDER_STRENGTH,	// 0..1, shown in percent
-	GFX_SLIDER_THREADS		// 0 = automatic, else worker thread count
+	GFX_SLIDER_THREADS,		// 0 = automatic, else worker thread count
+	// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
+	GFX_SLIDER_FPS,			// target frame rate
+	GFX_SLIDER_SAMPLES		// 1..4: 4x, 8x, 16x, 32x
+	// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 };
 
 struct gfxEffectDef_t {
@@ -277,6 +283,12 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Blurs what is far from the focus point (the screen center). GPU cost: medium." },
 	{ "motionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
 		"Blurs the image when the camera turns or moves fast. GPU cost: low to medium." },
+	// Code Modification - Motion Blur Quality
+	{ "motionBlurQuality", "Motion blur samples", NULL, GFX_SLIDER_SAMPLES, "Samples", 4,
+		"Takes a fixed number of samples along the motion like Doom 3 BFG (up to 32x), with dithering\n"
+		"so long blurs look smooth instead of banded. Off uses the count the Strength slider picks.\n"
+		"GPU cost: grows with the samples; 32x costs about two to three times the default motion blur pass." },
+	// End of Code Modification - Motion Blur Quality
 	// Code Modification - idTech6 Effects
 	{ "ssao", "Ambient occlusion (SSAO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
 		"Darkens creases, corners and contact areas from the depth buffer.\n"
@@ -329,6 +341,12 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"on top of their normal animations. Single player only. CPU cost: very low." },
 	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0,
 		"Spreads work (e.g. character skinning) over several CPU cores. Usually faster on modern CPUs." },
+	// Code Modification - Dynamic Resolution
+	{ "dynamicResolution", "Dynamic resolution", NULL, GFX_SLIDER_FPS, "Target FPS", 60,
+		"Like Doom 3 BFG: when the graphics card can't keep the target frame rate, the 3D view is rendered\n"
+		"at a lower resolution (down to half per axis) and scaled up; the HUD and menus stay sharp.\n"
+		"Only helps when the graphics card is the bottleneck. Turns the post-processing path on. GPU cost: very low." },
+	// End of Code Modification - Dynamic Resolution
 	// Code Modification - GPU Skinning: not part of any preset until it has been checked in game.
 	{ "gpuSkinning", "GPU skinning", NULL, GFX_SLIDER_NONE, NULL, 0,
 		"Animates characters on the graphics card instead of the CPU (needs OpenGL 3.0).\n"
@@ -1048,6 +1066,16 @@ static int GfxLevel( const launcherGfx_t &g ) {
 	return level < 1 ? 1 : ( level > 4 ? 4 : level );
 }
 
+// Code Modification - Dynamic Resolution: the frame rates the Target FPS slider offers
+static const int gfxFpsSteps[] = { 30, 45, 60, 75, 90, 120, 144, 165, 240 };
+static const int GFX_FPS_STEPS = sizeof( gfxFpsSteps ) / sizeof( gfxFpsSteps[0] );
+
+static int GfxFps( const launcherGfx_t &g ) {
+	int fps = (int)( g.value + 0.5f );
+	return fps < 20 ? 20 : ( fps > 360 ? 360 : fps );
+}
+// End of Code Modification - Dynamic Resolution
+
 // Translates the switches and sliders into cvar values. Effects that are off are set to off
 // explicitly, so the launcher's view is what the game uses.
 static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values ) {
@@ -1163,6 +1191,11 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		// longer blur needs more samples to not look banded
 		GFX_SET( "r_motionBlurSamples", va( "%d", 8 + (int)( 16.0f * t ) ) );
 	}
+	// Code Modification - Motion Blur Quality: 4x .. 32x = r_motionBlurQuality 2 .. 5 (log2 of the
+	// samples, as Doom 3 BFG's r_motionBlur); 0 keeps the Strength slider's sample count
+	const bool mbQuality = g[ GFX_MOTIONBLUR ].on && g[ GFX_MOTIONBLURQUALITY ].on;
+	GFX_SET( "r_motionBlurQuality", mbQuality ? va( "%d", GfxLevel( g[ GFX_MOTIONBLURQUALITY ] ) + 1 ) : "0" );
+	// End of Code Modification - Motion Blur Quality
 	// Code Modification - idTech6 Effects
 	GFX_SET( "r_ssao", g[ GFX_SSAO ].on ? "1" : "0" );
 	if ( g[ GFX_SSAO ].on ) {
@@ -1208,8 +1241,20 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	// alpha to coverage also needs it because it works on the post-processing (MSAA) target
 	bool post = false;
 	for ( int i = GFX_HDR; i <= GFX_CINEMATIC; i++ ) {
+		// Code Modification - Motion Blur Quality: the sample count alone is no effect
+		if ( i == GFX_MOTIONBLURQUALITY ) {
+			continue;
+		}
+		// End of Code Modification - Motion Blur Quality
 		post |= g[i].on;
 	}
+	// Code Modification - Dynamic Resolution: the scaled view is stretched by the post-processing path
+	post |= g[ GFX_DYNRES ].on;
+	GFX_SET( "r_dynamicResolution", g[ GFX_DYNRES ].on ? "1" : "0" );
+	if ( g[ GFX_DYNRES ].on ) {
+		GFX_SET( "r_dynamicResolutionTargetFPS", va( "%d", GfxFps( g[ GFX_DYNRES ] ) ) );
+	}
+	// End of Code Modification - Dynamic Resolution
 	GFX_SET( "r_postProcess", post ? "1" : "0" );
 
 	// Code Modification - Launcher Rendering Effects
@@ -1300,6 +1345,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			continue;
 		}
 		// End of Code Modification - Launcher Rendering Effects
+		// Code Modification - Motion Blur Quality: the sample count only means something with motion blur
+		if ( i == GFX_MOTIONBLURQUALITY && !st.gfx[ GFX_MOTIONBLUR ].on ) {
+			continue;
+		}
+		// End of Code Modification - Motion Blur Quality
 		ImGui::PushID( i );
 		ImGui::Checkbox( def.label, &g.on );
 		if ( ImGui::IsItemHovered() ) {
@@ -1327,6 +1377,26 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 				if ( ImGui::SliderInt( def.sliderLabel, &threads, 0, maxThreads, threads == 0 ? "Automatic" : "%d", ImGuiSliderFlags_AlwaysClamp ) ) {
 					g.value = threads;
 				}
+			// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
+			} else if ( def.slider == GFX_SLIDER_FPS ) {
+				// snap to common refresh rates
+				const int fps = GfxFps( g );
+				int step = 0;
+				for ( int k = 1; k < GFX_FPS_STEPS; k++ ) {
+					if ( abs( gfxFpsSteps[k] - fps ) < abs( gfxFpsSteps[step] - fps ) ) {
+						step = k;
+					}
+				}
+				if ( ImGui::SliderInt( def.sliderLabel, &step, 0, GFX_FPS_STEPS - 1, va( "%d fps", gfxFpsSteps[step] ), ImGuiSliderFlags_NoInput ) ) {
+					g.value = gfxFpsSteps[step];
+				}
+			} else if ( def.slider == GFX_SLIDER_SAMPLES ) {
+				static const char *sampleNames[4] = { "4x", "8x", "16x", "32x" };
+				int level = GfxLevel( g );
+				if ( ImGui::SliderInt( def.sliderLabel, &level, 1, 4, sampleNames[ level - 1 ], ImGuiSliderFlags_NoInput ) ) {
+					g.value = level;
+				}
+			// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 			}
 		}
 		ImGui::PopID();

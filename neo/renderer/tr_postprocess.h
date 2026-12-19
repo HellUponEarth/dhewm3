@@ -82,6 +82,16 @@ bool	RB_PostProcess_DrawDistortion( const struct drawSurf_s *surf, int stageInde
 const char *R_ARBProgramName( unsigned int target, int ident );
 // End of Code Modification - idTech6 Effects
 
+// Code Modification - Dynamic Resolution
+// front end, idRenderWorldLocal::RenderScene(): shrinks the viewport of the fullscreen main view
+// while r_dynamicResolution is on and the GPU is over budget (sets viewDef->dynamicResolution)
+void	R_PostProcess_ScaleViewport( struct viewDef_s *viewDef );
+
+// back end: bracket the frame with GPU timestamp queries (RB_SetBuffer / RB_SwapBuffers)
+void	RB_PostProcess_FrameBegin( void );
+void	RB_PostProcess_FrameEnd( void );
+// End of Code Modification - Dynamic Resolution
+
 // back end: make sure the window framebuffer is bound again (swap buffers, set buffer, copy render)
 void	RB_PostProcess_BindDefaultFramebuffer( void );
 
