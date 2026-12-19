@@ -1,0 +1,40 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 10: the path traced lit image: the denoised diffuse
+// illumination times the diffuse albedo, plus the denoised specular radiance, darkened by the material's
+// occlusion map, plus the emissive. It takes the place of the deferred lighting pass's output, so the
+// composite (fog), the forward passes and the post chain work as without path tracing.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#define PT_NO_LIGHTS
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 8 ) uniform texture2D gEmissive;
+layout( set = 0, binding = 31 ) uniform texture2D denoisedDiffuse;
+layout( set = 0, binding = 32 ) uniform texture2D denoisedSpecular;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	// rgb HDR, a 1 where a surface is
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( pixel, ivec2( lc.renderSize.xy ) ) ) ) {
+		return;
+	}
+	if ( !HasSurface( pixel ) ) {
+		imageStore( litImage, pixel, vec4( 0.0 ) );
+		return;
+	}
+	PTSurface s = LoadSurface( pixel );
+	vec3 emissive = texelFetch( gEmissive, pixel, 0 ).rgb;
+	if ( s.unlit ) {
+		imageStore( litImage, pixel, vec4( emissive, 1.0 ) );
+		return;
+	}
+	vec3 albedoD = max( DiffuseAlbedo( s ), vec3( 0.01 ) );
+	vec3 lit = texelFetch( denoisedDiffuse, pixel, 0 ).rgb * albedoD + texelFetch( denoisedSpecular, pixel, 0 ).rgb;
+	imageStore( litImage, pixel, vec4( max( lit, vec3( 0.0 ) ) * s.occlusion + emissive, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 10

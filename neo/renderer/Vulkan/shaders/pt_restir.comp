@@ -1,0 +1,105 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 10: ReSTIR direct lighting, candidates and temporal reuse. Each
+// pixel draws pt.params.w lights from the world light grid cell of its surface (uniformly, source pdf 1 /
+// lights in the cell) and keeps one by weighted reservoir sampling with the unshadowed contribution's
+// luminance as target. Then the reservoir of the same surface last frame (motion vector, normal and depth
+// checked, the light recognised by its key since the light list is rebuilt every frame) is merged, its
+// sample count capped so old samples fade. No shadow ray here: visibility is traced once, at shading.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 18 ) uniform texture2D motion;		// uv now - uv last frame
+layout( set = 0, binding = 23 ) uniform texture2D prevGuide;	// last frame: octahedral normal, view distance
+layout( std430, set = 0, binding = 24 ) readonly buffer PrevReservoirs { Reservoir prevReservoirs[]; };
+layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D guide;	// this frame: octahedral normal, view distance
+
+// last frame's surface at a pixel is the same surface: close view distance and normal
+bool SameSurface( vec4 g, PTSurface s ) {
+	return g.z > 0.0 && abs( g.z - s.w ) < 0.1 * s.w && dot( OctDecode( g.xy ), s.n ) > 0.9;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	Reservoir r;
+	r.light = PT_NO_LIGHT;
+	r.W = 0.0;
+	r.M = 0.0;
+	r.key = 0u;
+	if ( !HasSurface( pixel ) ) {
+		outReservoirs[index] = r;
+		imageStore( guide, pixel, vec4( 0.0 ) );
+		return;
+	}
+	PTSurface s = LoadSurface( pixel );
+	imageStore( guide, pixel, vec4( OctEncode( s.n ), s.w, 0.0 ) );
+	if ( s.unlit ) {
+		outReservoirs[index] = r;
+		return;
+	}
+	uint state = RngSeed( pixel, pt.params.x, 0u );
+	float weightSum = 0.0;
+	float target = 0.0;
+
+	uint base, count;
+	if ( CellLights( s.p, base, count ) ) {
+		uint candidates = max( pt.params.w, 1u );
+		for ( uint i = 0u; i < candidates; i++ ) {
+			uint pick = min( uint( Rand( state ) * float( count ) ), count - 1u );
+			uint li = lightGrid[base + 1u + pick];
+			float t = TargetOf( lights[li], s );
+			if ( ReservoirAdd( weightSum, t * float( count ), state ) ) {
+				r.light = li;
+				target = t;
+			}
+		}
+		r.M = float( candidates );
+	}
+
+	// temporal reuse
+	if ( ( pt.params.z & ( PT_HISTORY | PT_TEMPORAL ) ) == ( PT_HISTORY | PT_TEMPORAL ) ) {
+		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw - texelFetch( motion, pixel, 0 ).rg;
+		ivec2 prev = ivec2( floor( uv * lc.renderSize.xy ) );
+		if ( all( greaterThanEqual( prev, ivec2( 0 ) ) ) && all( lessThan( prev, size ) ) && SameSurface( texelFetch( prevGuide, prev, 0 ), s ) ) {
+			Reservoir pr = prevReservoirs[uint( prev.y ) * uint( size.x ) + uint( prev.x )];
+			if ( pr.light != PT_NO_LIGHT && pr.light < lc.counts.x && LightKey( lights[pr.light] ) == pr.key ) {
+				float m = min( pr.M, pt.params2.y * max( r.M, 1.0 ) );
+				float t = TargetOf( lights[pr.light], s );
+				if ( ReservoirAdd( weightSum, t * pr.W * m, state ) ) {
+					r.light = pr.light;
+					target = t;
+				}
+				r.M += m;
+			}
+		}
+	}
+
+	r.W = ( target > 0.0 && r.M > 0.0 ) ? weightSum / ( r.M * target ) : 0.0;
+	if ( r.W <= 0.0 ) {
+		r.light = PT_NO_LIGHT;
+	}
+	r.key = r.light != PT_NO_LIGHT ? LightKey( lights[r.light] ) : 0u;
+	outReservoirs[index] = r;
+}
+// End of Code Modification - Vulkan Renderer Stage 10
