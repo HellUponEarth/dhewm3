@@ -5,7 +5,7 @@
 > `r_blendLayers` work as described below.
 
 This is Doom Eternal-style layered materials for Doom 3 maps. You paint rust, dirt, moss or
-puddles over a surface in the Forge level editor. The renderer then blends the layers, using each
+puddles over a surface in the Studio level editor. The renderer then blends the layers, using each
 layer's brightness as a height map, so the edges look natural.
 
 ## Turning it on
@@ -33,9 +33,9 @@ textures/mymap/floor_rusty
 Each layer uses the first bump, diffuse and specular maps of its material. A layer can't itself
 be a blend material.
 
-The Forge **Paint** tab can create these materials for you. Pick a base material and up to three
-layers in the Materials tab, then click **Create**. Forge writes the result to
-`materials/forge_blend.mtr` as `textures/forge/<name>`.
+The Studio **Paint** tab can create these materials for you. Pick a base material and up to three
+layers in the Materials tab, then click **Create**. Studio writes the result to
+`materials/studio_blend.mtr` as `textures/studio/<name>`.
 
 ## Painting
 
@@ -59,7 +59,7 @@ idTech 7 stores these weights in vertex colours. Doom 3 can't, for three reasons
 only four corners, the `.map` and `.proc` formats store no vertex colours for brushes, and dmap
 re-tessellates everything. So the weights live in a world space grid instead. Each RGBA8 cell
 holds R, G and B for layers 1 to 3, and A for wetness. The cells are 16 units by default
-(`forge_paintCell`). The grid only covers the map's bounds, at most 128 cells per axis (8 MB),
+(`studio_paintCell`). The grid only covers the map's bounds, at most 128 cells per axis (8 MB),
 and it grows its cells for big maps.
 
 One side effect: both faces of a wall thinner than a cell share the same paint.

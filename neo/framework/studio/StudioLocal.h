@@ -22,12 +22,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-#ifndef __FORGE_LOCAL_H__
-#define __FORGE_LOCAL_H__
+#ifndef __STUDIO_LOCAL_H__
+#define __STUDIO_LOCAL_H__
 
-// Code Modification - Forge Editor
-// Internal types shared by the Forge editor's source files (document, scene and UI).
-// Nothing outside framework/forge/ includes this; the engine only uses Forge.h.
+// Code Modification - Studio Editor
+// Internal types shared by the Studio editor's source files (document, scene and UI).
+// Nothing outside framework/studio/ includes this; the engine only uses Studio.h.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
@@ -40,14 +40,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/math/Plane.h"
 #include "idlib/math/Matrix.h"
 #include "renderer/RenderWorld.h"
-#include "renderer/BlendLayers.h"	// Code Modification - Forge Editor: paint volume (stage 4)
+#include "renderer/BlendLayers.h"	// Code Modification - Studio Editor: paint volume (stage 4)
 
 class idRenderModel;
 
 /*
 ===============================================================================
 
-	Document data. Everything in forgeEntityData_t is plain value data so a whole
+	Document data. Everything in studioEntityData_t is plain value data so a whole
 	entity can be copied for undo/redo. Brush planes and patch vertices are kept
 	in the same space the .map file uses: relative to the entity's "origin" key
 	(worldspawn has no origin, so its brushes are in world space). The entity's
@@ -57,15 +57,15 @@ class idRenderModel;
 ===============================================================================
 */
 
-struct forgeBrushSide_t {
+struct studioBrushSide_t {
 	idPlane					plane;			// entity-local; the normal points out of the brush
 	idVec3					texMat[2];		// Doom 3 brush primitive texture matrix
 	idStr					material;
 };
 
-class forgeBrush {
+class studioBrush {
 public:
-	idList<forgeBrushSide_t> sides;
+	idList<studioBrushSide_t> sides;
 	idDict					epairs;			// primitive key/values, kept for a lossless round trip
 
 	// derived from the sides by BuildWindings(), not saved
@@ -81,7 +81,7 @@ public:
 	void					Transform( const idVec3 &pivot, const idMat3 &linear );	// any invertible linear map around pivot
 };
 
-struct forgePatch_t {
+struct studioPatch_t {
 	idStr					material;
 	int						width;
 	int						height;
@@ -92,29 +92,29 @@ struct forgePatch_t {
 	idDict					epairs;			// primitive key/values (rarely used, kept for a lossless round trip)
 };
 
-struct forgeEntityData_t {
+struct studioEntityData_t {
 	int						uid;			// stable id inside this editing session (not saved)
 	idDict					args;
-	idList<forgeBrush>		brushes;
-	idList<forgePatch_t>	patches;
+	idList<studioBrush>		brushes;
+	idList<studioPatch_t>	patches;
 };
 
 /*
 ===============================================================================
 
-	Brush tools (ForgeBrush.cpp, stage 2). All of them work in the brush's own
+	Brush tools (StudioBrush.cpp, stage 2). All of them work in the brush's own
 	entity space.
 
 ===============================================================================
 */
 
-struct forgeTexParams_t {
+struct studioTexParams_t {
 	float					sizeS, sizeT;	// world units per texture repeat (negative = mirrored)
 	float					rotation;		// degrees
 	float					offsetS, offsetT;	// in repeats
 };
 
-enum forgeShape_t {
+enum studioShape_t {
 	SHAPE_BOX,
 	SHAPE_CYLINDER,
 	SHAPE_CONE,
@@ -124,30 +124,30 @@ enum forgeShape_t {
 	SHAPE_COUNT
 };
 
-bool	Forge_BrushIsValid( const forgeBrush &b );
-void	Forge_CleanBrush( forgeBrush &b );
-void	Forge_BrushPoints( const forgeBrush &b, idList<idVec3> &pts );
-void	Forge_DefaultTexMat( idVec3 texMat[2], float size );
-void	Forge_TexMatToParams( const idVec3 texMat[2], forgeTexParams_t &p );
-void	Forge_ParamsToTexMat( const forgeTexParams_t &p, idVec3 texMat[2] );
-void	Forge_FitTexture( forgeBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin );
-bool	Forge_BrushFromPoints( const idList<idVec3> &pts, const forgeBrush *texSource, const char *material, forgeBrush &out );
-bool	Forge_ClipBrush( const forgeBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, forgeBrush &out );
-bool	Forge_BrushCrossesPlane( const forgeBrush &b, const idPlane &plane );
-bool	Forge_SubtractBrush( const forgeBrush &target, const forgeBrush &cutter, idList<forgeBrush> &fragments );
-void	Forge_HollowBrush( const forgeBrush &b, float thickness, idList<forgeBrush> &walls );
-bool	Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, forgeBrush &out );
-bool	Forge_MoveBrushPoints( const forgeBrush &in, const idList<idVec3> &points, const idVec3 &delta, forgeBrush &out );
+bool	Studio_BrushIsValid( const studioBrush &b );
+void	Studio_CleanBrush( studioBrush &b );
+void	Studio_BrushPoints( const studioBrush &b, idList<idVec3> &pts );
+void	Studio_DefaultTexMat( idVec3 texMat[2], float size );
+void	Studio_TexMatToParams( const idVec3 texMat[2], studioTexParams_t &p );
+void	Studio_ParamsToTexMat( const studioTexParams_t &p, idVec3 texMat[2] );
+void	Studio_FitTexture( studioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin );
+bool	Studio_BrushFromPoints( const idList<idVec3> &pts, const studioBrush *texSource, const char *material, studioBrush &out );
+bool	Studio_ClipBrush( const studioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, studioBrush &out );
+bool	Studio_BrushCrossesPlane( const studioBrush &b, const idPlane &plane );
+bool	Studio_SubtractBrush( const studioBrush &target, const studioBrush &cutter, idList<studioBrush> &fragments );
+void	Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBrush> &walls );
+bool	Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, studioBrush &out );
+bool	Studio_MoveBrushPoints( const studioBrush &in, const idList<idVec3> &points, const idVec3 &delta, studioBrush &out );
 
 /*
 ===============================================================================
 
-	Patch tools (ForgePatch.cpp, stage 3). Control points in the patch's own space.
+	Patch tools (StudioPatch.cpp, stage 3). Control points in the patch's own space.
 
 ===============================================================================
 */
 
-enum forgePatchShape_t {
+enum studioPatchShape_t {
 	PATCH_PLANE,
 	PATCH_CYLINDER,
 	PATCH_CONE,
@@ -156,18 +156,18 @@ enum forgePatchShape_t {
 	PATCH_SHAPE_COUNT
 };
 
-bool	Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, forgePatch_t &out );
-void	Forge_PatchNaturalTexture( forgePatch_t &p, float unitsPerRepeat );
-void	Forge_PatchFitTexture( forgePatch_t &p, float repeatS, float repeatT );
-void	Forge_PatchInvert( forgePatch_t &p );
-void	Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps );
-void	Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idList<forgePatch_t> &out );
-bool	Forge_PatchInsert( forgePatch_t &p, bool columns );
-bool	Forge_PatchRemove( forgePatch_t &p, bool columns );
+bool	Studio_MakePatch( studioPatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, studioPatch_t &out );
+void	Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat );
+void	Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT );
+void	Studio_PatchInvert( studioPatch_t &p );
+void	Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps );
+void	Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, idList<studioPatch_t> &out );
+bool	Studio_PatchInsert( studioPatch_t &p, bool columns );
+bool	Studio_PatchRemove( studioPatch_t &p, bool columns );
 
-// map file conversion shared by maps and prefabs (ForgeDoc.cpp)
-void	Forge_ReadMapEntity( idMapEntity *me, forgeEntityData_t &d );
-idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d );
+// map file conversion shared by maps and prefabs (StudioDoc.cpp)
+void	Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d );
+idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d );
 
 /*
 ===============================================================================
@@ -177,14 +177,14 @@ idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d );
 ===============================================================================
 */
 
-class forgeEntity {
+class studioEntity {
 public:
-							forgeEntity( void );
-							~forgeEntity( void );
+							studioEntity( void );
+							~studioEntity( void );
 
-	forgeEntityData_t		data;
+	studioEntityData_t		data;
 
-	// render state, owned by forgeScene
+	// render state, owned by studioScene
 	qhandle_t				renderEntity;
 	qhandle_t				lightDef;
 	idRenderModel *			ownModel;		// brush/patch model or posed md5 mesh built for this entity
@@ -222,21 +222,21 @@ public:
 ===============================================================================
 */
 
-struct forgeUndoEntry_t {
+struct studioUndoEntry_t {
 	int						uid;
 	bool					existedBefore;
 	bool					existsAfter;
 	int						indexBefore;
 	int						indexAfter;
-	forgeEntityData_t		before;
-	forgeEntityData_t		after;
+	studioEntityData_t		before;
+	studioEntityData_t		after;
 };
 
-struct forgeUndoStep_t {
+struct studioUndoStep_t {
 	idStr					name;
 	int						time;			// Sys_Milliseconds() when it ended
 	bool					mergeable;		// consecutive edits of the same field fold into one step
-	idList<forgeUndoEntry_t> entries;
+	idList<studioUndoEntry_t> entries;
 };
 
 /*
@@ -247,13 +247,13 @@ struct forgeUndoStep_t {
 ===============================================================================
 */
 
-class forgeDoc {
+class studioDoc {
 public:
-							forgeDoc( void );
-							~forgeDoc( void );
+							studioDoc( void );
+							~studioDoc( void );
 
-	idList<forgeEntity *>	entities;		// [0] is always worldspawn
-	idStr					mapName;		// "forge/untitled" style: relative to maps/, no extension; empty = never saved
+	idList<studioEntity *>	entities;		// [0] is always worldspawn
+	idStr					mapName;		// "studio/untitled" style: relative to maps/, no extension; empty = never saved
 	bool					modified;
 	idStrList				layers;			// "Default" is always first
 
@@ -262,12 +262,12 @@ public:
 	bool					Load( const char *name );	// name relative to maps/, extension optional
 	bool					Save( const char *name );
 
-	forgeEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
-	forgeEntity *			FindByUid( int uid ) const;
+	studioEntity *			World( void ) const { return entities.Num() ? entities[0] : NULL; }
+	studioEntity *			FindByUid( int uid ) const;
 	int						IndexOfUid( int uid ) const;
-	forgeEntity *			FindByName( const char *name ) const;
+	studioEntity *			FindByName( const char *name ) const;
 	idStr					UniqueName( const char *classname ) const;
-	forgeEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
+	studioEntity *			CreateEntity( const idDict &args, int index = -1 );	// assigns a uid
 	void					DeleteEntity( int uid );
 	void					CollectLayers( void );
 	int						NewUid( void ) { return nextUid++; }
@@ -276,8 +276,8 @@ public:
 								// mergeable: an inspector field edit; repeated edits of the same entities within a second
 							// become one undo step, so dragging a value or a colour doesn't flood the history
 	void					BeginChange( const char *name, bool mergeable = false );
-	void					Touch( forgeEntity *ent );		// call before changing or deleting an entity
-	void					NoteCreated( forgeEntity *ent );	// call after creating an entity
+	void					Touch( studioEntity *ent );		// call before changing or deleting an entity
+	void					NoteCreated( studioEntity *ent );	// call after creating an entity
 	void					EndChange( void );
 	bool					CanUndo( void ) const { return undoSteps.Num() > 0; }
 	bool					CanRedo( void ) const { return redoSteps.Num() > 0; }
@@ -288,17 +288,17 @@ public:
 	void					ClearUndo( void );
 
 	// called whenever an entity was created, removed or replaced by undo/redo, so the scene can follow
-	void					( *onEntityRemoved )( forgeEntity *ent );
+	void					( *onEntityRemoved )( studioEntity *ent );
 
 private:
 	int						nextUid;
-	idList<forgeUndoStep_t *> undoSteps;
-	idList<forgeUndoStep_t *> redoSteps;
-	forgeUndoStep_t *		current;
+	idList<studioUndoStep_t *> undoSteps;
+	idList<studioUndoStep_t *> redoSteps;
+	studioUndoStep_t *		current;
 	int						changeDepth;
 
-	void					ApplyStep( forgeUndoStep_t *step, bool undo );
-	forgeUndoEntry_t *		FindEntry( int uid );
+	void					ApplyStep( studioUndoStep_t *step, bool undo );
+	studioUndoEntry_t *		FindEntry( int uid );
 };
 
 /*
@@ -309,29 +309,29 @@ private:
 ===============================================================================
 */
 
-class forgeScene {
+class studioScene {
 public:
-							forgeScene( void );
+							studioScene( void );
 
 	idRenderWorld *			world;
 
 	void					Init( void );
 	void					Shutdown( void );
-	void					Sync( forgeDoc &doc, const idStrList &hiddenLayers );	// creates/updates dirty entities
-	void					FreeEntity( forgeEntity *ent );
-	void					FreeAll( forgeDoc &doc );
-	void					UpdateEntityDisplay( forgeEntity *ent );	// bounds/color/light flags without rendering
-	forgeEntity *			TraceModels( forgeDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
+	void					Sync( studioDoc &doc, const idStrList &hiddenLayers );	// creates/updates dirty entities
+	void					FreeEntity( studioEntity *ent );
+	void					FreeAll( studioDoc &doc );
+	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering
+	studioEntity *			TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
 
 private:
-	void					BuildEntity( forgeEntity *ent, bool visible );
-	idRenderModel *			BuildBrushModel( forgeEntity *ent );
+	void					BuildEntity( studioEntity *ent, bool visible );
+	idRenderModel *			BuildBrushModel( studioEntity *ent );
 };
 
 /*
 ===============================================================================
 
-	Paint: the blend layer weights of the map (stage 4, ForgePaint.cpp).
+	Paint: the blend layer weights of the map (stage 4, StudioPaint.cpp).
 
 	Brush faces keep no vertex colors through dmap, so the painted weights live in a world space
 	volume saved next to the map (maps/<map>.blendpaint, see renderer/BlendLayers.h). It has its own
@@ -340,7 +340,7 @@ private:
 ===============================================================================
 */
 
-enum forgePaintChannel_t {
+enum studioPaintChannel_t {
 	PAINT_LAYER1,
 	PAINT_LAYER2,
 	PAINT_LAYER3,
@@ -349,9 +349,9 @@ enum forgePaintChannel_t {
 	PAINT_CHANNEL_COUNT
 };
 
-class forgePaint {
+class studioPaint {
 public:
-							forgePaint( void );
+							studioPaint( void );
 
 	blendPaintVolume_t		vol;
 	bool					modified;
@@ -368,8 +368,8 @@ public:
 
 	// one dab of the brush; returns false when it missed the area, else the changed cell box
 	bool					Dab( const idVec3 &center, float radius, float strength, float hardness,
-								forgePaintChannel_t channel, bool erase, int mins[3], int maxs[3] );
-	void					Fill( forgePaintChannel_t channel, bool erase );	// the whole area at once
+								studioPaintChannel_t channel, bool erase, int mins[3], int maxs[3] );
+	void					Fill( studioPaintChannel_t channel, bool erase );	// the whole area at once
 
 	void					PushUndo( void );	// call before a stroke
 	bool					Undo( void );
@@ -382,9 +382,9 @@ private:
 	idList<blendPaintVolume_t> undo;
 	idList<blendPaintVolume_t> redo;
 
-	void					ApplyCell( byte *cell, float amount, forgePaintChannel_t channel, bool erase ) const;
+	void					ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const;
 };
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor
 
-#endif /* !__FORGE_LOCAL_H__ */
+#endif /* !__STUDIO_LOCAL_H__ */

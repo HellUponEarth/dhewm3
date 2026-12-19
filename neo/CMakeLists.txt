@@ -52,7 +52,7 @@ option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
 # Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
-# with the OpenGL renderer; the in-engine Forge editor replaces them.
+# with the OpenGL renderer; the in-engine Studio editor replaces them.
 set(TOOLS OFF)
 # End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
@@ -769,16 +769,16 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
-	# Code Modification - Forge Editor: the in-engine level editor
-	framework/forge/Forge.cpp
-	framework/forge/ForgeDoc.cpp
-	framework/forge/ForgeScene.cpp
-	framework/forge/ForgeBrush.cpp
-	framework/forge/ForgePatch.cpp
-	framework/forge/ForgePaint.cpp
-	framework/forge/Forge.h
-	framework/forge/ForgeLocal.h
-	# End of Code Modification - Forge Editor
+	# Code Modification - Studio Editor: the in-engine level editor
+	framework/studio/Studio.cpp
+	framework/studio/StudioDoc.cpp
+	framework/studio/StudioScene.cpp
+	framework/studio/StudioBrush.cpp
+	framework/studio/StudioPatch.cpp
+	framework/studio/StudioPaint.cpp
+	framework/studio/Studio.h
+	framework/studio/StudioLocal.h
+	# End of Code Modification - Studio Editor
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp

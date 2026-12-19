@@ -46,8 +46,8 @@
 
 extern void Com_DrawDhewm3SettingsMenu(); // in framework/dhewm3SettingsMenu.cpp
 extern void Com_OpenCloseDhewm3SettingsMenu( bool open ); // ditto
-#include "framework/Console.h" // Code Modification - Forge Editor: console->Active()
-#include "framework/forge/Forge.h" // Code Modification - Forge Editor
+#include "framework/Console.h" // Code Modification - Studio Editor: console->Active()
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 static idCVar imgui_scale( "imgui_scale", "-1.0", CVAR_SYSTEM|CVAR_FLOAT|CVAR_ARCHIVE, "factor to scale ImGUI menus by (-1: auto)" ); // TODO: limit values?
 
@@ -382,11 +382,11 @@ void NewFrame()
 
 	UpdateWarningOverlay();
 
-	// Code Modification - Forge Editor: drawn first so the settings menu (F10) still opens on top of it
-	if (openImguiWindows & D3_ImGuiWin_Forge) {
-		Forge_DrawUI();
+	// Code Modification - Studio Editor: drawn first so the settings menu (F10) still opens on top of it
+	if (openImguiWindows & D3_ImGuiWin_Studio) {
+		Studio_DrawUI();
 	}
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 
 	if (openImguiWindows & D3_ImGuiWin_Settings) {
 		Com_DrawDhewm3SettingsMenu();
@@ -406,19 +406,19 @@ bool keybindModeEnabled = false;
 // returns true if ImGui has handled the event (so it shouldn't be handled by D3)
 bool ProcessEvent(const void* sdlEvent)
 {
-	// Code Modification - Forge Editor: F8 returns from a play-test to the editor. Checked before the
+	// Code Modification - Studio Editor: F8 returns from a play-test to the editor. Checked before the
 	// "no ImGui window open" early-out, because no ImGui window is open while the play-test runs.
 	{
 		const SDL_Event* fev = (const SDL_Event*)sdlEvent;
 #if SDL_VERSION_ATLEAST(3, 0, 0)
-		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Forge_PlaytestKey( fev->key.key == SDLK_F8 ) ) {
+		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Studio_PlaytestKey( fev->key.key == SDLK_F8 ) ) {
 #else
-		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Forge_PlaytestKey( fev->key.keysym.sym == SDLK_F8 ) ) {
+		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Studio_PlaytestKey( fev->key.keysym.sym == SDLK_F8 ) ) {
 #endif
 			return true;
 		}
 	}
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 
 	if (openImguiWindows == 0)
 		return false;
@@ -437,10 +437,10 @@ bool ProcessEvent(const void* sdlEvent)
 		return false;
 	}
 
-	// Code Modification - Forge Editor: the editor covers the whole screen and handles its own mouse and
+	// Code Modification - Studio Editor: the editor covers the whole screen and handles its own mouse and
 	// keyboard (fly camera, shortcuts), so the engine gets none of it, except the console key, F1-F12
 	// (screenshot, settings menu) and everything while the console is down.
-	if ( Forge_IsEditing() ) {
+	if ( Studio_IsEditing() ) {
 		switch ( ev->type ) {
 			case SDL_KEYDOWN:
 			case SDL_KEYUP: {
@@ -464,7 +464,7 @@ bool ProcessEvent(const void* sdlEvent)
 				return true;
 		}
 	}
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 
 	if ( ImGui::IsWindowFocused( ImGuiFocusedFlags_AnyWindow )
 	    && (ev->type == SDL_CONTROLLERAXISMOTION || ev->type == SDL_CONTROLLERBUTTONDOWN) ) {
@@ -531,11 +531,11 @@ void SetKeyBindMode( bool enable )
 
 bool ShouldShowCursor()
 {
-	// Code Modification - Forge Editor: the editor always uses the system cursor (it never grabs the mouse)
-	if ( openImguiWindows & D3_ImGuiWin_Forge ) {
+	// Code Modification - Studio Editor: the editor always uses the system cursor (it never grabs the mouse)
+	if ( openImguiWindows & D3_ImGuiWin_Studio ) {
 		return true;
 	}
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 	if ( sessLocal.GetActiveMenu() == nullptr ) {
 		// when ingame, render the ImGui/SDL/system cursor if an ImGui window is open
 		// because dhewm3 does *not* render its own cursor outside ImGui windows.

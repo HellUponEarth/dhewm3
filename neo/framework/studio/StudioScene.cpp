@@ -22,12 +22,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Forge Editor
-// Forge's render world: turns the document's entities, brushes, patches and lights into
+// Code Modification - Studio Editor
+// Studio's render world: turns the document's entities, brushes, patches and lights into
 // render entities and lights of a private idRenderWorld, so the editor shows the map with
 // the engine's full renderer (every new renderer feature included) without running the game.
 
-#include "framework/forge/ForgeLocal.h"
+#include "framework/studio/StudioLocal.h"
 
 #include "framework/Common.h"
 #include "framework/DeclManager.h"
@@ -36,11 +36,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/Model_local.h"
 #include "renderer/ModelManager.h"
 
-forgeScene::forgeScene( void ) {
+studioScene::studioScene( void ) {
 	world = NULL;
 }
 
-void forgeScene::Init( void ) {
+void studioScene::Init( void ) {
 	if ( world ) {
 		return;
 	}
@@ -49,7 +49,7 @@ void forgeScene::Init( void ) {
 	world->InitFromMap( NULL );
 }
 
-void forgeScene::FreeEntity( forgeEntity *ent ) {
+void studioScene::FreeEntity( studioEntity *ent ) {
 	if ( world ) {
 		if ( ent->renderEntity >= 0 ) {
 			world->FreeEntityDef( ent->renderEntity );
@@ -68,13 +68,13 @@ void forgeScene::FreeEntity( forgeEntity *ent ) {
 	ent->renderDirty = true;
 }
 
-void forgeScene::FreeAll( forgeDoc &doc ) {
+void studioScene::FreeAll( studioDoc &doc ) {
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
 		FreeEntity( doc.entities[i] );
 	}
 }
 
-void forgeScene::Shutdown( void ) {
+void studioScene::Shutdown( void ) {
 	if ( world ) {
 		renderSystem->FreeRenderWorld( world );
 		world = NULL;
@@ -83,13 +83,13 @@ void forgeScene::Shutdown( void ) {
 
 /*
 ================
-forgeScene::UpdateEntityDisplay
+studioScene::UpdateEntityDisplay
 
 Editor-only display info: the entityDef's editor_color / editor_mins / editor_maxs,
 the same keys Radiant uses, so every game and mod's defs show up sensibly.
 ================
 */
-void forgeScene::UpdateEntityDisplay( forgeEntity *ent ) {
+void studioScene::UpdateEntityDisplay( studioEntity *ent ) {
 	const idDict *def = gameEdit ? gameEdit->FindEntityDefDict( ent->ClassName(), false ) : NULL;
 
 	idVec3 color( 0.4f, 0.8f, 1.0f );
@@ -133,7 +133,7 @@ void forgeScene::UpdateEntityDisplay( forgeEntity *ent ) {
 
 /*
 ================
-forgeScene::BuildBrushModel
+studioScene::BuildBrushModel
 
 One render model per entity with one surface per material, built from the brush
 windings and patch tessellation exactly like dmap does (texture vectors from the
@@ -141,25 +141,25 @@ brush primitive matrix, patch subdivision with the default curve error).
 ================
 */
 // file scope, not local: builds without ImGui compile as C++98, which can't use local types as template arguments
-struct forgeMatSurf_t {
+struct studioMatSurf_t {
 	const idMaterial *	material;
 	idList<idDrawVert>	verts;
 	idList<glIndex_t>	indexes;
 };
 
-idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
-	typedef forgeMatSurf_t matSurf_t;
+idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
+	typedef studioMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
 
 	const idVec3 origin = ent->IsWorld() ? vec3_origin : ent->Origin();
 
 	// find or add the surface for a material
-	#define FORGE_SURF_FOR( mat, out ) { out = NULL; \
+	#define STUDIO_SURF_FOR( mat, out ) { out = NULL; \
 		for ( int s_ = 0; s_ < surfs.Num(); s_++ ) { if ( surfs[s_].material == mat ) { out = &surfs[s_]; break; } } \
 		if ( !out ) { out = &surfs.Alloc(); out->material = mat; } }
 
 	for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
-		forgeBrush &brush = ent->data.brushes[b];
+		studioBrush &brush = ent->data.brushes[b];
 		if ( !brush.windings.Num() ) {
 			brush.BuildWindings();
 		}
@@ -168,10 +168,10 @@ idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
 			if ( w.GetNumPoints() < 3 ) {
 				continue;
 			}
-			const forgeBrushSide_t &side = brush.sides[s];
+			const studioBrushSide_t &side = brush.sides[s];
 			const idMaterial *mat = declManager->FindMaterial( side.material );
 			matSurf_t *surf;
-			FORGE_SURF_FOR( mat, surf );
+			STUDIO_SURF_FOR( mat, surf );
 
 			idMapBrushSide tmp;
 			idVec4 tv[2];
@@ -201,7 +201,7 @@ idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
 	}
 
 	for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
-		const forgePatch_t &patch = ent->data.patches[p];
+		const studioPatch_t &patch = ent->data.patches[p];
 		if ( patch.width < 3 || patch.height < 3 || patch.verts.Num() != patch.width * patch.height ) {
 			continue;
 		}
@@ -217,7 +217,7 @@ idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
 		}
 		const idMaterial *mat = declManager->FindMaterial( patch.material );
 		matSurf_t *surf;
-		FORGE_SURF_FOR( mat, surf );
+		STUDIO_SURF_FOR( mat, surf );
 		int firstVert = surf->verts.Num();
 		for ( int k = 0; k < cp.GetNumVertices(); k++ ) {
 			idDrawVert &dv = surf->verts.Alloc();
@@ -229,14 +229,14 @@ idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
 			surf->indexes.Append( firstVert + idx[k] );
 		}
 	}
-	#undef FORGE_SURF_FOR
+	#undef STUDIO_SURF_FOR
 
 	if ( !surfs.Num() ) {
 		return NULL;
 	}
 
 	idRenderModel *model = renderModelManager->AllocModel();
-	model->InitEmpty( va( "_forge_brushes_%d", ent->data.uid ) );
+	model->InitEmpty( va( "_studio_brushes_%d", ent->data.uid ) );
 	for ( int i = 0; i < surfs.Num(); i++ ) {
 		matSurf_t &ms = surfs[i];
 		if ( !ms.indexes.Num() ) {
@@ -262,10 +262,10 @@ idRenderModel *forgeScene::BuildBrushModel( forgeEntity *ent ) {
 
 /*
 ================
-forgeScene::BuildEntity
+studioScene::BuildEntity
 ================
 */
-void forgeScene::BuildEntity( forgeEntity *ent, bool visible ) {
+void studioScene::BuildEntity( studioEntity *ent, bool visible ) {
 	// the old handles always go; the model only when the geometry changed
 	if ( ent->renderEntity >= 0 ) {
 		world->FreeEntityDef( ent->renderEntity );
@@ -385,15 +385,15 @@ void forgeScene::BuildEntity( forgeEntity *ent, bool visible ) {
 
 /*
 ================
-forgeScene::Sync
+studioScene::Sync
 ================
 */
-void forgeScene::Sync( forgeDoc &doc, const idStrList &hiddenLayers ) {
+void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 	if ( !world ) {
 		return;
 	}
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
-		forgeEntity *ent = doc.entities[i];
+		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
 			BuildEntity( ent, visible );
@@ -403,20 +403,20 @@ void forgeScene::Sync( forgeDoc &doc, const idStrList &hiddenLayers ) {
 
 /*
 ================
-forgeScene::TraceModels
+studioScene::TraceModels
 
 Precise picking against what is drawn (brush models, static models, posed md5s).
 renderEntity_t::entityNum carries the editor uid.
 ================
 */
-forgeEntity *forgeScene::TraceModels( forgeDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
+studioEntity *studioScene::TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const {
 	fraction = 1.0f;
 	if ( !world ) {
 		return NULL;
 	}
-	forgeEntity *best = NULL;
+	studioEntity *best = NULL;
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
-		forgeEntity *ent = doc.entities[i];
+		studioEntity *ent = doc.entities[i];
 		if ( ent->renderEntity < 0 || !ent->shown ) {
 			continue;
 		}
@@ -429,4 +429,4 @@ forgeEntity *forgeScene::TraceModels( forgeDoc &doc, const idVec3 &start, const 
 	return best;
 }
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor

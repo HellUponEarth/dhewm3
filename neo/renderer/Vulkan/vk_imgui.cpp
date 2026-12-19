@@ -23,7 +23,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
-// Dear ImGui (settings menu, Forge editor windows) on the new renderer.
+// Dear ImGui (settings menu, Studio editor windows) on the new renderer.
 //
 // sys_imgui.cpp keeps using ImGui's OpenGL2 backend for texture management: its GL calls go through the
 // qgl pointers into the texture emulation (vk_glemu.cpp), so ImGui's font atlas and the editor's
