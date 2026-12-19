@@ -1260,6 +1260,74 @@ void RB_STD_T_RenderShaderPasses( const drawSurf_t *surf ) {
 	}
 }
 
+
+// Code Modification - Frosted Glass /////////////////////////////////////////////////////////////
+// Doom 2016 style blurred refraction: frosted and rough glass samples a mipmapped copy of the
+// scene with an LOD bias (TXB), so a wide blur costs a few taps instead of dozens. The copy is a
+// separate image so _currentRender and every stock effect that reads it stay exactly as they were,
+// and it is only made in views that draw a material sampling _currentRenderBlur (none of the
+// game's own materials do, the d3remaster glass does).
+idCVar r_currentRenderBlur( "r_currentRenderBlur", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"Build mip levels for _currentRenderBlur, the scene copy frosted glass blurs with. Only done in views "
+	"that draw a material sampling it. 0 = those materials get the sharp copy (no blur, one copy less work)" );
+
+typedef void ( APIENTRY *rbGenerateMipmap_t )( GLenum target );
+
+static bool RB_SurfacesUseCurrentRenderBlur( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	idImage *blur = globalImages->currentRenderBlurImage;
+	for ( int i = 0; i < numDrawSurfs; i++ ) {
+		const idMaterial *shader = drawSurfs[i]->material;
+		if ( shader->GetSort() < SS_POST_PROCESS ) {
+			continue;
+		}
+		for ( int s = 0; s < shader->GetNumStages(); s++ ) {
+			const newShaderStage_t *ns = shader->GetStage( s )->newStage;
+			if ( !ns ) {
+				continue;
+			}
+			for ( int j = 0; j < ns->numFragmentProgramImages; j++ ) {
+				if ( ns->fragmentProgramImages[j] == blur ) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+static void RB_CopyCurrentRenderBlur( void ) {
+	static rbGenerateMipmap_t generateMipmap = NULL;
+	static bool looked = false;
+	if ( !looked ) {
+		looked = true;
+		generateMipmap = (rbGenerateMipmap_t)GLimp_ExtensionPointer( "glGenerateMipmap" );
+		if ( !generateMipmap ) {
+			generateMipmap = (rbGenerateMipmap_t)GLimp_ExtensionPointer( "glGenerateMipmapEXT" );
+		}
+	}
+
+	const int w = backEnd.viewDef->viewport.x2 - backEnd.viewDef->viewport.x1 + 1;
+	const int h = backEnd.viewDef->viewport.y2 - backEnd.viewDef->viewport.y1 + 1;
+	idImage *img = globalImages->currentRenderBlurImage;
+	img->CopyFramebuffer( backEnd.viewDef->viewport.x1, backEnd.viewDef->viewport.y1, w, h, true );
+
+	// CopyFramebuffer leaves the image bound with linear filtering and no mip levels
+	float maxLevel = 0.0f;
+	if ( r_currentRenderBlur.GetBool() && generateMipmap ) {
+		generateMipmap( GL_TEXTURE_2D );
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+		maxLevel = idMath::ILog2( Max( img->uploadWidth, img->uploadHeight ) );
+	}
+
+	float parm[4];
+	parm[0] = (float)w / img->uploadWidth;
+	parm[1] = (float)h / img->uploadHeight;
+	parm[2] = maxLevel;
+	parm[3] = 0.0f;
+	qglProgramEnvParameter4fvARB( GL_FRAGMENT_PROGRAM_ARB, PP_CURRENT_RENDER_BLUR, parm );
+}
+// End of Code Modification - Frosted Glass /////////////////////////////////////////////////////
+
 /*
 =====================
 RB_STD_DrawShaderPasses
@@ -1290,6 +1358,11 @@ int RB_STD_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 			globalImages->currentRenderImage->CopyFramebuffer( backEnd.viewDef->viewport.x1,
 				backEnd.viewDef->viewport.y1,  backEnd.viewDef->viewport.x2 -  backEnd.viewDef->viewport.x1 + 1,
 				backEnd.viewDef->viewport.y2 -  backEnd.viewDef->viewport.y1 + 1, true );
+			// Code Modification - Frosted Glass: the mipmapped copy, only when a surface samples it
+			if ( RB_SurfacesUseCurrentRenderBlur( drawSurfs, numDrawSurfs ) ) {
+				RB_CopyCurrentRenderBlur();
+			}
+			// End of Code Modification - Frosted Glass
 		}
 		backEnd.currentRenderCopied = true;
 	}

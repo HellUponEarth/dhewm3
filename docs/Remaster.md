@@ -77,6 +77,35 @@ The ORM map uses the texture coordinates of the material's diffuse stage.
 
 With `r_pbr 0` no ORM image is loaded. Turning it on in game loads the maps on first use.
 
+## Glass (`glprogs/d3remaster_glass.vfp`, `r_currentRenderBlur`)
+
+`d3remaster.py` rebuilds every translucent material with the `glass` surface type (44 in Doom 3,
+including id's big windows that already used a heat haze stage) as one stage running our own
+program `mods/d3remaster/glprogs/d3remaster_glass.vfp`:
+
+- refraction of the scene behind the pane, bent by the material's normal map;
+- Schlick Fresnel: almost no reflection looking straight through, a mirror at grazing angles,
+  from the material's own environment cube map (`env/gen1` when it has none), scaled by the
+  smudge mask of id's window materials;
+- the material's colour map as a tint filter and its additive map as grime and streaks;
+- frosted edges along the border of each texture tile, broken up by the game's own frost decal
+  (`textures/decals/frosty`): blurred, lightened, rougher and less reflective. No new textures.
+
+The blur reads `_currentRenderBlur`, a second, mipmapped copy of the scene the engine makes only
+in views that draw a material sampling it (Doom 2016 style: an LOD bias picks the blur radius,
+so a wide blur costs four taps). `_currentRender` and every stock effect stay as they were.
+
+| cvar | default | meaning |
+|---|---|---|
+| `r_currentRenderBlur` | 1 | build the mip levels of `_currentRenderBlur`; 0 = materials get the sharp copy |
+
+Cost: only while such glass is on screen, one extra screen copy (RGB8) plus mip generation
+(about a third more memory than `_currentRender`), and 9 texture reads per glass pixel.
+Like `_currentRender`, the copy is 8 bit, so very bright HDR light behind glass is clamped.
+Frosted edges follow the texture tiles: on panes mapped with one tile per pane they sit on the
+frame; on materials whose texture repeats across a pane they repeat too (`--glass-frost-width`,
+`--glass-frost 0`). Models and crystals get no frost. `--no-glass` keeps the original materials.
+
 ## The d3remaster mod folder
 
 The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in

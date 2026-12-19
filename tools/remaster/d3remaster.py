@@ -671,6 +671,9 @@ def first_leaf(expr, want_role=None):
 GLASS_SKIP_TOKENS = {"mirrorrendermap", "remoterendermap", "xrayrendermap", "_currentrender", "program",
                      "vertexprogram", "fragmentprogram", "megatexture", "videomap", "soundmap", "guisurf",
                      "if", "decal_macro", "polygonoffset", "mirror", "portalsky"}
+# id's big windows already refract with a heat haze stage: those are rebuilt too, the stage's
+# normal map is kept and their smudge mask (a maskcolor stage) becomes the reflection mask
+GLASS_HAZE_TOKENS = {"_currentrender", "program", "vertexprogram", "fragmentprogram"}
 GLASS_TINT_BLENDS = {"diffusemap", "filter", "modulate", "blend", "gl_dst_color"}
 GLASS_FROST = "textures/decals/frosty"
 GLASS_DEFAULT_ENV = "env/gen1"
@@ -684,6 +687,8 @@ class GlassPlan:
         self.overlay = None
         self.bump = None
         self.env = None
+        self.refl_mask = None   # image whose alpha scales the reflection
+        self.frost = True
 
 
 def plan_glass(m, text):
@@ -694,9 +699,15 @@ def plan_glass(m, text):
     clean = strip_comments_keep_offsets(body)
     toks = list(tokens(clean))
     low = [t[0].lower() for t in toks]
-    if GLASS_SKIP_TOKENS.intersection(low):
-        return None
+    skip = GLASS_SKIP_TOKENS.intersection(low)
+    if skip:
+        programs = [low[k + 1] for k, t in enumerate(low[:-1]) if t in ("program", "fragmentprogram", "vertexprogram")]
+        if not skip <= GLASS_HAZE_TOKENS or not programs or not all("heathaze" in p for p in programs):
+            return None
     plan = GlassPlan()
+    # on models and crystals the texture tiles don't follow the shape: no frosted edges there
+    if m.name.startswith("models/") or "crystal" in m.name:
+        plan.frost = False
     top = set()
     depth = 0
     i, n = 0, len(toks)
@@ -709,14 +720,21 @@ def plan_glass(m, text):
             depth += 1
             if depth == 1:
                 stage_start = toks[i][1]
-                blend = imgexpr = cube = None
+                blend = imgexpr = cube = haze_normal = None
+                mask = False
                 scale = 1.0
             i += 1
             continue
         if t == "}":
             if depth == 1:
                 plan.remove.append((stage_start, toks[i][2]))
-                if cube:
+                if haze_normal:
+                    plan.bump = plan.bump or haze_normal
+                elif mask:
+                    # "maskcolor / map makealpha(x)": the alpha of x masks the reflection
+                    if imgexpr and plan.refl_mask is None:
+                        plan.refl_mask = imgexpr
+                elif cube:
                     plan.env = plan.env or cube
                 elif imgexpr and blend == "add":
                     plan.overlay = plan.overlay or imgexpr
@@ -755,6 +773,18 @@ def plan_glass(m, text):
         if t == "cubemap" and i + 1 < n:
             cube = toks[i + 1][0]
             i += 2
+            continue
+        if t == "maskcolor":
+            mask = True
+        if t == "fragmentmap" and i + 2 < n and toks[i + 1][0] == "1":
+            k = i + 2
+            while k < n and low[k] in ("cubemap", "cameracubemap", "nearest", "linear", "clamp", "noclamp",
+                                       "zeroclamp", "alphazeroclamp", "forcehighquality", "uncompressed",
+                                       "highquality", "nopicmip"):
+                k += 1
+            _e, j, st, en = parse_image_program(toks, k)
+            haze_normal = body[st:en]
+            i = j
             continue
         if t == "scale" and i + 3 < n and low[i + 2] == ",":
             try:
@@ -797,11 +827,28 @@ def glass_tint_gain(fs, expr, cache):
     return cache[key]
 
 
+def glass_normal(fs, expr, cache):
+    """a normal map expression for the glass stage: id's heat haze glass sometimes uses a grey
+    smudge image as its "normal map", which is turned into a real one with heightmap()"""
+    if "(" in expr:
+        return expr
+    key = expr.lower()
+    if key not in cache:
+        grey = False
+        src, _rel = resolve_image(fs, expr)
+        img = load_image(fs, src) if src else None
+        if img is not None and img.shape[2] >= 3:
+            grey = float(np.abs(img[:, :, 0] - img[:, :, 2]).mean()) < 0.01
+        cache[key] = "heightmap(%s, 3)" % expr if grey else expr
+    return cache[key]
+
+
 def glass_body(m, text, plan, gain, args):
     body = text[m.body_open:m.body_close]
     for st, en in sorted(plan.remove, reverse=True):
         body = body[:st] + body[en:]
     body = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", body).rstrip() + "\n"
+    frost = args.glass_frost if plan.frost else 0.0
     if plan.bump:
         # wrapped so the image is loaded on its own: the bumpmap copy of the same file is
         # stored swizzled for the interaction programs
@@ -820,16 +867,17 @@ def glass_body(m, text, plan, gain, args):
         "\t\tfragmentMap\t1\t%s\n"
         "\t\tfragmentMap\t2\t%s\n"
         "\t\tfragmentMap\t3\t%s\n"
-        "\t\tfragmentMap\t4\tforceHighQuality heightmap(%s, 4)\n"
+        "\t\tfragmentMap\t4\t_currentRenderBlur\n"
         "\t\tfragmentMap\t5\tcubeMap %s\n"
         "\t\tfragmentMap\t6\t%s\n"
+        "\t\tfragmentMap\t7\t%s\n"
         "\t}\n" % (
-            plan.tint_scale, nstrength, args.glass_frost_width, args.glass_frost,
+            plan.tint_scale, nstrength, args.glass_frost_width, frost,
             args.glass_refraction, args.glass_frost_blur, 0.04, args.glass_reflection,
             args.glass_tint if plan.tint else 0.0,
             gain, args.glass_grime if plan.overlay else 0.0, 1.0, 0.35,
-            normal, plan.tint or "_white", GLASS_FROST, GLASS_FROST,
-            plan.env or GLASS_DEFAULT_ENV, plan.overlay or "_black"))
+            normal, plan.tint or "_white", GLASS_FROST,
+            plan.env or GLASS_DEFAULT_ENV, plan.overlay or "_black", plan.refl_mask or "_white"))
 
 
 def main():
@@ -854,7 +902,7 @@ def main():
     ap.add_argument("--glass-refraction", type=float, default=1.0, help="how strongly glass bends the view (0 = none)")
     ap.add_argument("--glass-frost", type=float, default=0.85, help="strength of the frosted edges (0 = none)")
     ap.add_argument("--glass-frost-width", type=float, default=0.12, help="width of the frosted edge, share of a texture tile")
-    ap.add_argument("--glass-frost-blur", type=float, default=0.8, help="blur of the view through the frost")
+    ap.add_argument("--glass-frost-blur", type=float, default=1.5, help="blur of the view through the frost (engine side: r_currentRenderBlur)")
     ap.add_argument("--glass-reflection", type=float, default=1.0, help="strength of the Fresnel reflection")
     ap.add_argument("--glass-tint", type=float, default=0.6, help="how much the colour map tints the glass")
     ap.add_argument("--glass-grime", type=float, default=0.5, help="strength of additive streak / grime maps")
@@ -941,12 +989,15 @@ def main():
     glass_names = set()
     if not args.no_glass:
         gains = {}
+        normals = {}
         args.glass_frost_width = max(args.glass_frost_width, 0.001)
         for m in materials:
             plan = plan_glass(m, texts[m.file])
             if not plan:
                 continue
             gain = glass_tint_gain(fs, plan.tint, gains)
+            if plan.bump:
+                plan.bump = glass_normal(fs, plan.bump, normals)
             glass_edits.setdefault(m.file, []).append(
                 (m.body_open, m.body_close, glass_body(m, texts[m.file], plan, gain, args)))
             glass_names.add(m.name)

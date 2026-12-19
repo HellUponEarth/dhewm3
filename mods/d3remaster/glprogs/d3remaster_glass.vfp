@@ -104,12 +104,15 @@ OPTION ARB_precision_hint_fastest;
 #           _flat can't be used, it is stored swizzled for the interaction programs)
 # texture 2 is the tint map (the material's colour map, _white when it has none)
 # texture 3 is the frost pattern (textures/decals/frosty)
-# texture 4 is the frost normal map (a heightmap of the frost pattern)
+# texture 4 is _currentRenderBlur, the mipmapped scene copy (r_currentRenderBlur) that the frost
+#           blurs with an LOD bias, Doom 2016 style
 # texture 5 is the environment cube map
 # texture 6 is the additive overlay (the material's additive map, _black when it has none)
+# texture 7 is the reflection mask in alpha (smudges of id's heat haze glass, _white otherwise)
 #
 # env[0] is the 1.0 to _currentRender conversion
 # env[1] is the fragment.position to 0.0 - 1.0 conversion
+# env[25] is the 1.0 to _currentRenderBlur conversion in xy, its highest mip level in z
 
 TEMP	uv, R0, R1, R2, frostUV, fp, edge, N, Nf, scr, center, ofs, tap, acc, col, tint, E, Nw, ndv, F, refl;
 
@@ -120,6 +123,7 @@ PARAM	lum = { 0.299, 0.587, 0.114, 0 };
 PARAM	flatN = { 0, 0, 1, 0 };
 PARAM	tapA = { 1.0, 0.5, -0.5, 1.0 };
 PARAM	tapB = { -1.0, -0.5, 0.5, -1.0 };
+PARAM	grad = { 0.015625, 0, 0, 0.015625 };	# frost pattern gradient step (1/64 of a tile)
 PARAM	misc = { 0.45, 1.6, 0.2, 0.06 };	# frost: base, pattern gain, blur fraction / grey lift
 PARAM	misc2 = { 0.6, 1.15, 5, 0.25 };	# reflection loss in frost, frost brighten, Fresnel power, tap weight
 
@@ -149,8 +153,14 @@ MUL		edge.x, edge.x, fragment.texcoord[0].w;
 TEX		N, fragment.texcoord[0], texture[1], 2D;
 MAD		N, N, scaleTwo, subOne;
 LRP		N, fragment.texcoord[6].w, N, flatN;
-TEX		Nf, frostUV, texture[4], 2D;
-MAD		Nf, Nf, scaleTwo, subOne;
+# frost relief from the slope of the frost pattern
+ADD		R1, frostUV, grad.xyxy;
+TEX		R1, R1, texture[3], 2D;
+ADD		R2, frostUV, grad.zwzw;
+TEX		R2, R2, texture[3], 2D;
+SUB		Nf.x, fp.x, R1.x;
+SUB		Nf.y, fp.x, R2.x;
+MUL		Nf.xy, Nf, 4;
 MAD		N.xy, Nf, edge.x, N;
 DP3		R0.x, N, N;
 RSQ		R0.x, R0.x;
@@ -162,34 +172,40 @@ MAD_SAT	center.xy, N, fragment.texcoord[2].x, scr;
 MUL		R0.xy, center, program.env[0];
 TEX		col, R0, texture[0], 2D;
 
-# frost blur: four taps around the refracted point, jittered by the frost normal
+# frost blur: the mipmapped scene copy, read at an LOD that matches the blur radius in pixels
+# (radius shrinks with distance like the refraction), four taps jittered by the frost relief
+# hide the box filter of the mip chain
 MUL		R1.x, fragment.texcoord[2].y, edge.x;
+RCP		R0.x, program.env[1].x;
+MUL		R0.x, R1.x, R0.x;
+LG2		R0.x, R0.x;
+MAX		R0.x, R0.x, 0;
+MIN		tap.w, R0.x, program.env[25].z;
+MUL		R1.x, R1.x, misc2.w;
 MAD		ofs, Nf.xyxy, misc.z, tapA;
 MUL		ofs, ofs, R1.x;
-MOV		acc, col;
 
 ADD_SAT	tap.xy, center, ofs;
-MUL		tap.xy, tap, program.env[0];
-TEX		R2, tap, texture[0], 2D;
-ADD		acc, acc, R2;
+MUL		tap.xy, tap, program.env[25];
+TXB		acc, tap, texture[4], 2D;
 ADD_SAT	tap.xy, center, ofs.zwzw;
-MUL		tap.xy, tap, program.env[0];
-TEX		R2, tap, texture[0], 2D;
+MUL		tap.xy, tap, program.env[25];
+TXB		R2, tap, texture[4], 2D;
 ADD		acc, acc, R2;
 
 MAD		ofs, Nf.yxyx, misc.z, tapB;
 MUL		ofs, ofs, R1.x;
 ADD_SAT	tap.xy, center, ofs;
-MUL		tap.xy, tap, program.env[0];
-TEX		R2, tap, texture[0], 2D;
+MUL		tap.xy, tap, program.env[25];
+TXB		R2, tap, texture[4], 2D;
 ADD		acc, acc, R2;
 ADD_SAT	tap.xy, center, ofs.zwzw;
-MUL		tap.xy, tap, program.env[0];
-TEX		R2, tap, texture[0], 2D;
+MUL		tap.xy, tap, program.env[25];
+TXB		R2, tap, texture[4], 2D;
 ADD		acc, acc, R2;
 
-# acc holds five samples; the blurred colour takes over as the frost gets denser
-MUL		acc, acc, 0.2;
+# the blurred colour takes over as the frost gets denser
+MUL		acc, acc, misc2.w;
 MUL_SAT	R1.x, edge.x, scaleTwo.x;
 LRP		col, R1.x, acc, col;
 
@@ -241,6 +257,10 @@ TEX		refl, R0, texture[5], CUBE;
 # frost scatters the mirror image too
 MAD		R1.x, edge.x, -misc2.x, one.x;
 MUL		F.x, F.x, R1.x;
+# smudges and dirt reflect more than clean glass, but clean glass still reflects
+TEX		R2, fragment.texcoord[0], texture[7], 2D;
+MAD		R2.x, R2.w, 0.65, 0.35;
+MUL		F.x, F.x, R2.x;
 MUL		F.x, F.x, fragment.texcoord[2].w;
 LRP		col, F.x, refl, col;
 
