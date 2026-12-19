@@ -879,6 +879,10 @@ void R_InitOpenGL( void ) {
 	R_VirtualTexture_InitGL();
 	// End of Code Modification - Virtual Texturing
 
+	// Code Modification - GPU Particles: forget GL objects of a previous context (the program is created on first use).
+	R_ParticleFX_InitGL();
+	// End of Code Modification - GPU Particles
+
 	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
 	R_ReloadARBPrograms_f( idCmdArgs() );
 
@@ -2191,6 +2195,9 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
+	// Code Modification - GPU Particles: free the particle shader with the context.
+	R_ParticleFX_ShutdownGL();
+	// End of Code Modification - GPU Particles
 	// free the context and close the window
 	GLimp_Shutdown();
 	glConfig.isInitialized = false;
@@ -2552,6 +2559,9 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
 	R_PostProcess_Shutdown();
 	// End of Code Modification - Post Processing
+	// Code Modification - GPU Particles: free the particle shader with the context.
+	R_ParticleFX_ShutdownGL();
+	// End of Code Modification - GPU Particles
 
 	// free the context and close the window
 	GLimp_Shutdown();

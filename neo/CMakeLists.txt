@@ -659,6 +659,7 @@ set(src_renderer
 	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
 	renderer/tr_postprocess.cpp
+	renderer/tr_particlefx.cpp
 	renderer/tr_render.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
