@@ -40,6 +40,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/math/Plane.h"
 #include "idlib/math/Matrix.h"
 #include "renderer/RenderWorld.h"
+#include "renderer/BlendLayers.h"	// Code Modification - Forge Editor: paint volume (stage 4)
 
 class idRenderModel;
 
@@ -325,6 +326,63 @@ public:
 private:
 	void					BuildEntity( forgeEntity *ent, bool visible );
 	idRenderModel *			BuildBrushModel( forgeEntity *ent );
+};
+
+/*
+===============================================================================
+
+	Paint: the blend layer weights of the map (stage 4, ForgePaint.cpp).
+
+	Brush faces keep no vertex colors through dmap, so the painted weights live in a world space
+	volume saved next to the map (maps/<map>.blendpaint, see renderer/BlendLayers.h). It has its own
+	undo, separate from the document's: paint strokes don't touch any entity.
+
+===============================================================================
+*/
+
+enum forgePaintChannel_t {
+	PAINT_LAYER1,
+	PAINT_LAYER2,
+	PAINT_LAYER3,
+	PAINT_WETNESS,
+	PAINT_BASE,			// takes the painted layers away again
+	PAINT_CHANNEL_COUNT
+};
+
+class forgePaint {
+public:
+							forgePaint( void );
+
+	blendPaintVolume_t		vol;
+	bool					modified;
+
+	bool					HasVolume( void ) const { return vol.texels.Num() > 0; }
+	float					CellSize( void ) const;
+	void					Clear( void );
+	// area of cellSize cells over the bounds (grown when it would need more than BLEND_PAINT_MAX_CELLS)
+	void					Create( const idBounds &area, float cellSize );
+	// moves the painting into a new area / cell size, keeping what was painted
+	void					Fit( const idBounds &area, float cellSize );
+	bool					Load( const char *mapName );	// clears when the map has no painting
+	bool					Save( const char *mapName );	// removes an old file when nothing is painted
+
+	// one dab of the brush; returns false when it missed the area, else the changed cell box
+	bool					Dab( const idVec3 &center, float radius, float strength, float hardness,
+								forgePaintChannel_t channel, bool erase, int mins[3], int maxs[3] );
+	void					Fill( forgePaintChannel_t channel, bool erase );	// the whole area at once
+
+	void					PushUndo( void );	// call before a stroke
+	bool					Undo( void );
+	bool					Redo( void );
+	bool					CanUndo( void ) const { return undo.Num() > 0; }
+	bool					CanRedo( void ) const { return redo.Num() > 0; }
+	void					ClearUndo( void );
+
+private:
+	idList<blendPaintVolume_t> undo;
+	idList<blendPaintVolume_t> redo;
+
+	void					ApplyCell( byte *cell, float amount, forgePaintChannel_t channel, bool erase ) const;
 };
 
 // End of Code Modification - Forge Editor

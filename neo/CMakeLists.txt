@@ -670,6 +670,7 @@ set(src_renderer
 	renderer/tr_clustered.cpp
 	renderer/tr_raytrace.cpp
 	renderer/tr_meshdecals.cpp
+	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
 	renderer/tr_gpuskin.cpp
 	renderer/tr_gpucompute.cpp # Code Modification - GPU Compute
 	renderer/tr_gpulightcull.cpp # Code Modification - GPU Light Culling
@@ -723,6 +724,7 @@ set(src_framework
 	framework/forge/ForgeScene.cpp
 	framework/forge/ForgeBrush.cpp
 	framework/forge/ForgePatch.cpp
+	framework/forge/ForgePaint.cpp
 	framework/forge/Forge.h
 	framework/forge/ForgeLocal.h
 	# End of Code Modification - Forge Editor

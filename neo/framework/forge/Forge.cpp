@@ -100,6 +100,8 @@ enum forgeTool_t {
 	TOOL_SCALE,
 	TOOL_DRAW,		// stage 2: drag out new brushes
 	TOOL_CLIP,		// stage 2: cut brushes along a plane
+	TOOL_PAINT,		// stage 4: paint blend material layers and wetness
+	TOOL_FX,		// stage 4: preview blood splats and liquid splashes
 	TOOL_COUNT
 };
 
@@ -320,6 +322,28 @@ public:
 	bool				previewWanted;
 	bool				previewReady;
 
+	// painting and previews (stage 4)
+	forgePaint			paint;
+	int					paintChannel;	// forgePaintChannel_t
+	float				paintRadius, paintStrength, paintHardness;
+	bool				paintErase;
+	bool				painting;
+	bool				paintMissWarned;
+	idVec3				paintLastDab;
+	bool				paintHoverValid;
+	idVec3				paintHover, paintHoverNormal;
+	idStr				blendSlots[4];	// base, layer 1-3
+	float				blendScales[4];
+	float				blendContrast;
+	char				blendName[128];
+	int					fxMode;			// forgeFxMode_t
+	idStrList			goreMaterials;
+	idStr				goreMaterial;
+	float				goreSize;
+	float				splashRadius, splashStrength;
+	bool				liquidPreview;
+	idRandom			fxRandom;
+
 						forgeEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
@@ -342,6 +366,10 @@ static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl
 static void RegroupSelection( void );
 static void SelectItemGrouped( int uid, int brush, bool add, bool toggle );
 static void FreeAssetPreview( void );
+// painting and previews (stage 4)
+static void PushPaintAll( void );
+static void DrawPaintOverlay( int view, ImDrawList *dl );
+static void PaintUndo( bool redo );
 
 enum {
 	POPUP_OPEN,
@@ -435,6 +463,25 @@ forgeEditor::forgeEditor( void ) {
 	previewPitch = 20.0f;
 	previewZoom = 1.0f;
 	previewWanted = previewReady = false;
+	paintChannel = PAINT_LAYER1;
+	paintRadius = 48.0f;
+	paintStrength = 0.35f;
+	paintHardness = 0.3f;
+	paintErase = painting = paintMissWarned = paintHoverValid = false;
+	paintLastDab.Zero();
+	paintHover.Zero();
+	paintHoverNormal.Set( 0.0f, 0.0f, 1.0f );
+	for ( int i = 0; i < 4; i++ ) {
+		blendScales[i] = 1.0f;
+	}
+	blendContrast = 2.0f;
+	idStr::Copynz( blendName, "myblend", sizeof( blendName ) );
+	fxMode = 0;
+	goreSize = 48.0f;
+	splashRadius = 24.0f;
+	splashStrength = 60.0f;
+	liquidPreview = false;
+	fxRandom.SetSeed( 1234 );
 }
 
 void forgeEditor::Message( bool error, const char *fmt, ... ) {
@@ -1930,6 +1977,12 @@ static bool LoadMap( const char *name ) {
 		fe->Message( true, "couldn't open maps/%s.map", name );
 		return false;
 	}
+	// Code Modification - Forge Editor: the map's painting (stage 4)
+	if ( !fe->paint.Load( fe->doc.mapName ) ) {
+		fe->Message( true, "couldn't read the painting of maps/%s (maps/%s.blendpaint)", fe->doc.mapName.c_str(), fe->doc.mapName.c_str() );
+	}
+	PushPaintAll();
+	// End of Code Modification - Forge Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "opened maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
@@ -1937,6 +1990,12 @@ static bool LoadMap( const char *name ) {
 
 static void NewMap( void ) {
 	fe->doc.New();
+	// Code Modification - Forge Editor: a new map starts unpainted (stage 4)
+	fe->paint.Clear();
+	fe->paint.ClearUndo();
+	fe->paint.modified = false;
+	PushPaintAll();
+	// End of Code Modification - Forge Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "new map" );
 }
@@ -1946,6 +2005,12 @@ static bool SaveMap( const char *name ) {
 		fe->Message( true, "couldn't save maps/%s.map", name );
 		return false;
 	}
+	// Code Modification - Forge Editor: the painting goes next to the map (stage 4)
+	if ( !fe->paint.Save( fe->doc.mapName ) ) {
+		fe->Message( true, "couldn't save the painting as maps/%s.blendpaint", fe->doc.mapName.c_str() );
+		return false;
+	}
+	// End of Code Modification - Forge Editor
 	fe->Message( false, "saved maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
 }
@@ -1986,6 +2051,10 @@ static void EnterEditor( const char *mapToOpen ) {
 	} else if ( fromPlaytest ) {
 		fe->Message( false, "back from the play-test" );
 	}
+	// Code Modification - Forge Editor: a level load replaced the renderer's painting; splats were
+	// on render entities that are gone now
+	PushPaintAll();
+	// End of Code Modification - Forge Editor
 	D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Forge );
 }
 
@@ -2002,6 +2071,11 @@ static void ExitEditor( void ) {
 	}
 	fe->unlitLight = -1;
 	FreeAssetPreview();
+	// Code Modification - Forge Editor: the game draws without the editor's painting and ripples
+	R_LiquidRipples_SetPreviewWorld( NULL );
+	R_BlendLayers_SetVolume( NULL );
+	fe->painting = false;
+	// End of Code Modification - Forge Editor
 	fe->scene.Shutdown();
 	sessLocal.StartMenu();
 }
@@ -2063,7 +2137,7 @@ static void ForgePlayBuilt_f( const idCmdArgs &args ) {
 
 static void RequestAction( int action, const char *map = NULL ) {
 	fe->pendingMap = map ? map : "";
-	if ( fe->doc.modified ) {
+	if ( fe->doc.modified || fe->paint.modified ) {	// Code Modification - Forge Editor: unsaved painting counts too
 		fe->pendingAction = action;
 		fe->openPopupRequest[ POPUP_DISCARD ] = true;
 		return;
@@ -3502,6 +3576,7 @@ static void DrawMaterials( void ) {
 */
 
 static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl ) {
+	DrawPaintOverlay( view, dl );	// Code Modification - Forge Editor: stage 4 brush circle
 	// selected faces: tinted and outlined
 	if ( fe->editMode == MODE_FACE ) {
 		const ImDrawListFlags oldFlags = dl->Flags;
@@ -3604,6 +3679,612 @@ static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl
 /*
 ===============================================================================
 
+	Stage 4: blend layer painting, gore splats and liquid ripples
+
+	Painting writes the weights of blend materials (materials with blendLayer keywords) into the
+	map's paint volume (forgePaint, ForgePaint.cpp); the renderer draws them with r_blendLayers 1.
+	The FX tool previews what the game adds at run time: blood splats projected like the game's
+	decals, and splashes in the liquid ripple field of the remaster liquids.
+
+===============================================================================
+*/
+
+static idCVar forge_paintCell( "forge_paintCell", "16", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
+	"Forge editor: size of a paint cell in world units (smaller = finer painting and more memory; it grows for big maps)", 4.0f, 128.0f );
+
+static const char *paintChannelNames[ PAINT_CHANNEL_COUNT ] = { "Layer 1", "Layer 2", "Layer 3", "Wetness", "Base (remove layers)" };
+
+enum forgeFxMode_t {
+	FX_GORE,
+	FX_LIQUID,
+	FX_COUNT
+};
+
+static const char *fxModeNames[ FX_COUNT ] = { "Blood splat", "Liquid splash" };
+
+// the renderer's copy of the painting follows the document's
+static void PushPaintAll( void ) {
+	R_BlendLayers_SetVolume( fe->paint.HasVolume() ? &fe->paint.vol : NULL );
+}
+
+static void PushPaintBox( const int mins[3], const int maxs[3] ) {
+	R_BlendLayers_UpdateVolume( fe->paint.vol, mins, maxs );
+}
+
+// world bounds of everything with geometry: the area a new paint volume covers
+static idBounds PaintableBounds( void ) {
+	idBounds b;
+	b.Clear();
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		const forgeEntity *ent = fe->doc.entities[i];
+		if ( !ent->data.brushes.Num() && !ent->data.patches.Num() ) {
+			continue;
+		}
+		const idBounds eb = ent->WorldBounds();
+		if ( !eb.IsCleared() ) {
+			b.AddBounds( eb );
+		}
+	}
+	if ( !b.IsCleared() ) {
+		b.ExpandSelf( 32.0f );
+	}
+	return b;
+}
+
+/*
+================
+SurfaceHit
+
+Nearest surface under a world ray: brush faces with their normal, models and patches (through the
+renderer's trace) facing the ray.
+================
+*/
+static bool SurfaceHit( const idVec3 &start, const idVec3 &dir, idVec3 &point, idVec3 &normal, forgeEntity **entity ) {
+	bool found = false;
+	float best = idMath::INFINITY;
+	forgeFaceSel_t face;
+	idVec3 fp, fn;
+	if ( PickFace( start, dir, face, fp, fn ) ) {
+		best = ( fp - start ) * dir;
+		point = fp;
+		normal = fn;
+		*entity = fe->doc.FindByUid( face.uid );
+		found = true;
+	}
+	float fraction;
+	const float maxDist = 65536.0f;
+	forgeEntity *m = fe->scene.TraceModels( fe->doc, start, start + dir * maxDist, fraction );
+	// the face wins ties: it has a real normal
+	if ( m && fraction * maxDist < best - 0.5f ) {
+		point = start + dir * ( fraction * maxDist );
+		normal = -dir;
+		*entity = m;
+		found = true;
+	}
+	return found;
+}
+
+static bool PaintChannelErases( void ) {
+	return fe->paintErase != ImGui::GetIO().KeyCtrl;
+}
+
+static void PaintDab( const idVec3 &p ) {
+	int mins[3], maxs[3];
+	if ( fe->paint.Dab( p, fe->paintRadius, fe->paintStrength, fe->paintHardness, (forgePaintChannel_t)fe->paintChannel,
+			PaintChannelErases(), mins, maxs ) ) {
+		PushPaintBox( mins, maxs );
+	} else if ( !fe->paintMissWarned ) {
+		fe->paintMissWarned = true;
+		fe->Message( true, "the brush is outside the paint area: use Paint > Fit paint area to the map" );
+	}
+}
+
+// makes the paint area on the first stroke, so painting just works on a new map
+static bool EnsurePaintVolume( void ) {
+	if ( fe->paint.HasVolume() ) {
+		return true;
+	}
+	fe->paint.Create( PaintableBounds(), forge_paintCell.GetFloat() );
+	if ( !fe->paint.HasVolume() ) {
+		fe->Message( true, "nothing to paint: the map has no brushes or patches yet" );
+		return false;
+	}
+	PushPaintAll();
+	fe->Message( false, "paint area created: %d x %d x %d cells of %.0f units", fe->paint.vol.size[0],
+		fe->paint.vol.size[1], fe->paint.vol.size[2], fe->paint.CellSize() );
+	return true;
+}
+
+static void FitPaintArea( void ) {
+	const idBounds area = PaintableBounds();
+	if ( area.IsCleared() ) {
+		fe->Message( true, "nothing to paint: the map has no brushes or patches yet" );
+		return;
+	}
+	if ( fe->paint.HasVolume() ) {
+		fe->paint.PushUndo();
+	}
+	fe->paint.Fit( area, forge_paintCell.GetFloat() );
+	PushPaintAll();
+	fe->Message( false, "paint area: %d x %d x %d cells of %.0f units", fe->paint.vol.size[0],
+		fe->paint.vol.size[1], fe->paint.vol.size[2], fe->paint.CellSize() );
+}
+
+static void ClearPainting( void ) {
+	if ( !fe->paint.HasVolume() ) {
+		return;
+	}
+	fe->paint.PushUndo();
+	fe->paint.Clear();
+	fe->paint.modified = true;
+	PushPaintAll();
+	fe->Message( false, "painting cleared (saving the map removes its .blendpaint file)" );
+}
+
+static void PaintUndo( bool redo ) {
+	if ( redo ? fe->paint.Redo() : fe->paint.Undo() ) {
+		PushPaintAll();
+	}
+}
+
+static bool PaintToolPress( int view, const ImVec2 &mouse ) {
+	if ( view != -1 ) {
+		return false;	// paints on surfaces in the 3D view; the grid views keep selecting
+	}
+	idVec3 rs, rd, p, n;
+	forgeEntity *ent = NULL;
+	MouseRay( mouse, rs, rd );
+	if ( !SurfaceHit( rs, rd, p, n, &ent ) || !EnsurePaintVolume() ) {
+		return true;
+	}
+	fe->paint.PushUndo();
+	fe->painting = true;
+	fe->paintMissWarned = false;
+	fe->paintLastDab = p;
+	PaintDab( p );
+	return true;
+}
+
+// keeps the brush circle on the surface under the mouse and lays dabs along a stroke
+static void PaintToolUpdate( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	if ( view != -1 ) {
+		return;
+	}
+	fe->paintHoverValid = false;
+	if ( r.Contains( mouse ) && !fe->flying && !fe->orbiting ) {
+		idVec3 rs, rd;
+		forgeEntity *ent = NULL;
+		MouseRay( mouse, rs, rd );
+		fe->paintHoverValid = SurfaceHit( rs, rd, fe->paintHover, fe->paintHoverNormal, &ent );
+	}
+	if ( !fe->painting ) {
+		return;
+	}
+	if ( !ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
+		fe->painting = false;
+		return;
+	}
+	// dabs a quarter of the brush apart: even coverage at any mouse speed
+	if ( fe->paintHoverValid && ( fe->paintHover - fe->paintLastDab ).LengthFast() >= Max( fe->paintRadius * 0.25f, 1.0f ) ) {
+		PaintDab( fe->paintHover );
+		fe->paintLastDab = fe->paintHover;
+	}
+}
+
+static void DrawSurfaceCircle( ImDrawList *dl, const idVec3 &center, const idVec3 &normal, float radius, ImU32 color, float thickness ) {
+	idVec3 a, b;
+	normal.NormalVectors( a, b );
+	ImVec2 pts[48];
+	int n = 0;
+	for ( int i = 0; i < 48; i++ ) {
+		float s, c;
+		idMath::SinCos( i * idMath::TWO_PI / 48.0f, s, c );
+		if ( !Project( center + ( a * c + b * s ) * radius + normal * 0.5f, pts[n] ) ) {
+			return;
+		}
+		n++;
+	}
+	dl->AddPolyline( pts, n, color, ImDrawFlags_Closed, thickness );
+}
+
+static void DrawPaintOverlay( int view, ImDrawList *dl ) {
+	if ( view != -1 || !fe->paintHoverValid ) {
+		return;
+	}
+	if ( fe->tool == TOOL_PAINT ) {
+		static const ImU32 colors[ PAINT_CHANNEL_COUNT ] = {
+			IM_COL32( 255, 90, 90, 255 ), IM_COL32( 90, 255, 90, 255 ), IM_COL32( 110, 140, 255, 255 ),
+			IM_COL32( 90, 230, 255, 255 ), IM_COL32( 230, 230, 230, 255 ) };
+		const ImU32 color = PaintChannelErases() ? IM_COL32( 255, 200, 60, 255 ) : colors[ fe->paintChannel ];
+		DrawSurfaceCircle( dl, fe->paintHover, fe->paintHoverNormal, fe->paintRadius, color, 2.0f );
+		if ( fe->paintHardness > 0.02f ) {
+			DrawSurfaceCircle( dl, fe->paintHover, fe->paintHoverNormal, fe->paintRadius * fe->paintHardness, color & 0x80FFFFFF, 1.0f );
+		}
+	} else if ( fe->tool == TOOL_FX ) {
+		const float radius = ( fe->fxMode == FX_GORE ) ? fe->goreSize * 0.5f : fe->splashRadius;
+		DrawSurfaceCircle( dl, fe->paintHover, fe->paintHoverNormal, radius,
+			fe->fxMode == FX_GORE ? IM_COL32( 200, 30, 30, 255 ) : IM_COL32( 80, 180, 255, 255 ), 2.0f );
+	}
+}
+
+// blood decal materials of the game (the gore system picks from the same ones)
+static void RefreshGoreMaterials( void ) {
+	if ( fe->goreMaterials.Num() ) {
+		return;
+	}
+	const int count = declManager->GetNumDecls( DECL_MATERIAL );
+	for ( int i = 0; i < count; i++ ) {
+		const idDecl *decl = declManager->DeclByIndex( DECL_MATERIAL, i, false );
+		if ( !decl ) {
+			continue;
+		}
+		idStr name = decl->GetName();
+		name.ToLower();
+		if ( name.Find( "decal" ) >= 0 && ( name.Find( "blood" ) >= 0 || name.Find( "splat" ) >= 0 || name.Find( "gore" ) >= 0 ) ) {
+			fe->goreMaterials.Append( decl->GetName() );
+		}
+	}
+	fe->goreMaterials.Sort();
+	if ( fe->goreMaterials.Num() && fe->goreMaterials.FindIndex( fe->goreMaterial ) < 0 ) {
+		fe->goreMaterial = fe->goreMaterials[0];
+	}
+}
+
+/*
+================
+ProjectSplat
+
+idGameLocal::ProjectDecal() on one render entity of the editor's world: a randomly turned square
+projected along dir (into the surface).
+================
+*/
+static void ProjectSplat( forgeEntity *ent, const idVec3 &origin, const idVec3 &dir, float size, const idMaterial *material ) {
+	static const idVec3 corners[4] = {
+		idVec3( 1.0f, 1.0f, 0.0f ), idVec3( -1.0f, 1.0f, 0.0f ), idVec3( -1.0f, -1.0f, 0.0f ), idVec3( 1.0f, -1.0f, 0.0f ) };
+	static const idVec2 st[4] = { idVec2( 1, 1 ), idVec2( 0, 1 ), idVec2( 0, 0 ), idVec2( 1, 0 ) };
+	idMat3 axis, tmp;
+	float s, c;
+	idMath::SinCos16( fe->fxRandom.RandomFloat() * idMath::TWO_PI, s, c );
+	axis[2] = dir;
+	axis[2].Normalize();
+	axis[2].NormalVectors( tmp[0], tmp[1] );
+	axis[0] = tmp[0] * c + tmp[1] * -s;
+	axis[1] = tmp[0] * -s + tmp[1] * -c;
+	const float depth = size;
+	const idVec3 windingOrigin = origin + depth * axis[2];
+	const idVec3 projectionOrigin = origin - depth * axis[2];
+	idFixedWinding winding;
+	for ( int i = 0; i < 4; i++ ) {
+		winding += idVec5( windingOrigin + ( axis * corners[i] ) * ( size * 0.5f ), st[i] );
+	}
+	fe->scene.world->ProjectDecal( ent->renderEntity, winding, projectionOrigin, true, depth * 0.5f, material, com_frameTime );
+}
+
+static bool FxToolPress( int view, const ImVec2 &mouse ) {
+	if ( view != -1 ) {
+		return false;
+	}
+	idVec3 rs, rd, p, n;
+	forgeEntity *ent = NULL;
+	MouseRay( mouse, rs, rd );
+	if ( !SurfaceHit( rs, rd, p, n, &ent ) ) {
+		return true;
+	}
+	if ( fe->fxMode == FX_GORE ) {
+		const idMaterial *material = fe->goreMaterial.Length() ? declManager->FindMaterial( fe->goreMaterial, false ) : NULL;
+		if ( !material ) {
+			fe->Message( true, "pick a blood decal material first" );
+			return true;
+		}
+		if ( ent && ent->renderEntity >= 0 ) {
+			ProjectSplat( ent, p, -n, fe->goreSize * ( 0.75f + 0.5f * fe->fxRandom.RandomFloat() ), material );
+		}
+	} else {
+		if ( !fe->liquidPreview ) {
+			fe->liquidPreview = true;
+			fe->Message( false, "liquid preview on: liquids with the remaster's ripple overlay react to clicks" );
+		}
+		R_LiquidRipples_Splash( p, fe->splashRadius, fe->splashStrength );
+	}
+	return true;
+}
+
+static void ClearSplats( void ) {
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		if ( fe->doc.entities[i]->renderEntity >= 0 ) {
+			fe->scene.world->RemoveDecals( fe->doc.entities[i]->renderEntity );
+		}
+	}
+}
+
+/*
+================
+CreateBlendMaterial
+
+Writes textures/forge/<name> to materials/forge_blend.mtr: the base material's own definition with
+the picked layers added, so it renders exactly like the base until something is painted.
+================
+*/
+static bool CreateBlendMaterial( void ) {
+	idStr shortName = fe->blendName;
+	shortName.StripLeading( ' ' );
+	shortName.StripTrailing( ' ' );
+	shortName.ToLower();
+	shortName.Replace( " ", "_" );
+	shortName.BackSlashesToSlashes();
+	if ( !shortName.Length() ) {
+		fe->Message( true, "give the blend material a name" );
+		return false;
+	}
+	const idStr name = idStr( "textures/forge/" ) + shortName;
+	const idMaterial *base = fe->blendSlots[0].Length() ? declManager->FindMaterial( fe->blendSlots[0], false ) : NULL;
+	if ( !base || base->GetState() == DS_DEFAULTED ) {
+		fe->Message( true, "pick the base material first (Materials tab, then \"Use picked\")" );
+		return false;
+	}
+	if ( base->GetNumBlendLayers() ) {
+		fe->Message( true, "%s already is a blend material: pick a plain one as the base", base->GetName() );
+		return false;
+	}
+	const idMaterial *existing = declManager->FindMaterial( name, false );
+	if ( existing && existing->GetState() != DS_DEFAULTED && idStr::Icmp( existing->GetFileName(), "materials/forge_blend.mtr" ) != 0 ) {
+		fe->Message( true, "%s is already defined in %s", name.c_str(), existing->GetFileName() );
+		return false;
+	}
+
+	idStr layers;
+	int numLayers = 0;
+	for ( int i = 1; i <= idMaterial::MAX_BLEND_LAYERS; i++ ) {
+		if ( !fe->blendSlots[i].Length() ) {
+			continue;
+		}
+		const idMaterial *layer = declManager->FindMaterial( fe->blendSlots[i], false );
+		if ( !layer || layer->GetState() == DS_DEFAULTED || layer == base || layer->GetNumBlendLayers() ) {
+			fe->Message( true, "layer %d (%s) is missing, the base itself or a blend material", i, fe->blendSlots[i].c_str() );
+			return false;
+		}
+		layers += va( "\tblendLayer %s %g\n", layer->GetName(), fe->blendScales[i] );
+		numLayers++;
+	}
+	if ( !numLayers ) {
+		fe->Message( true, "pick at least one layer" );
+		return false;
+	}
+
+	// the body of the base material's definition, between its outer braces
+	const int length = base->GetTextLength();
+	char *text = (char *)Mem_Alloc( length + 1 );
+	base->GetText( text );
+	idStr source = text;
+	Mem_Free( text );
+	const int open = source.Find( '{' );
+	const int close = source.Last( '}' );
+	if ( open < 0 || close <= open ) {
+		fe->Message( true, "couldn't read the definition of %s", base->GetName() );
+		return false;
+	}
+	idStr body = source.Mid( open + 1, close - open - 1 );
+
+	idStr def = name;
+	def += "\n{\n";
+	def += va( "\t// made in the Forge editor: %s with painted layers (r_blendLayers 1 shows them)\n", base->GetName() );
+	def += layers;
+	def += va( "\tblendContrast %g\n", fe->blendContrast );
+	def += body;
+	def += "\n}\n";
+
+	idDecl *decl = declManager->CreateNewDecl( DECL_MATERIAL, name, "materials/forge_blend.mtr" );
+	decl->SetText( def );
+	if ( !decl->ReplaceSourceFileText() ) {
+		fe->Message( true, "couldn't write materials/forge_blend.mtr" );
+		return false;
+	}
+	decl->Invalidate();	// parse the new text on its next use
+	declManager->FindMaterial( name );
+	fe->materialListCount = -1;	// the material browser picks the new one up
+	forge_defaultMaterial.SetString( name );
+	fe->Message( false, "created %s with %d layers in materials/forge_blend.mtr", name.c_str(), numLayers );
+	return true;
+}
+
+static void BlendSlot( int index, const char *label ) {
+	ImGui::PushID( index );
+	if ( ImGui::Button( "Use picked" ) ) {
+		fe->blendSlots[index] = forge_defaultMaterial.GetString();
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "The material picked in the Materials tab (%s)", forge_defaultMaterial.GetString() );
+	}
+	ImGui::SameLine();
+	if ( index > 0 ) {
+		if ( ImGui::SmallButton( "x" ) ) {
+			fe->blendSlots[index].Clear();
+		}
+		ImGui::SameLine();
+	}
+	ImGui::Text( "%s:", label );
+	ImGui::SameLine();
+	if ( fe->blendSlots[index].Length() ) {
+		ImGui::TextUnformatted( fe->blendSlots[index].c_str() );
+	} else {
+		ImGui::TextDisabled( "(none)" );
+	}
+	if ( index > 0 && fe->blendSlots[index].Length() ) {
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 70.0f );
+		ImGui::DragFloat( "##scale", &fe->blendScales[index], 0.01f, 0.05f, 16.0f, "x%.2f" );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Texture scale of the layer (2 = repeats twice as often)" );
+		}
+	}
+	ImGui::PopID();
+}
+
+// the bottom panel's Paint tab: the paint area, what the picked material blends, and new blend materials
+static void DrawPaintPanel( void ) {
+	if ( ImGui::BeginTable( "##paint", 3, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable ) ) {
+		ImGui::TableNextColumn();
+		ImGui::SeparatorText( "Paint area" );
+		bool show = r_blendLayers.GetBool();
+		if ( ImGui::Checkbox( "Show painted layers (r_blendLayers)", &show ) ) {
+			r_blendLayers.SetBool( show );
+		}
+		if ( fe->paint.HasVolume() ) {
+			ImGui::Text( "%d x %d x %d cells of %.0f units", fe->paint.vol.size[0], fe->paint.vol.size[1],
+				fe->paint.vol.size[2], fe->paint.CellSize() );
+		} else {
+			ImGui::TextDisabled( "nothing painted yet (the first stroke creates it)" );
+		}
+		float cell = forge_paintCell.GetFloat();
+		ImGui::SetNextItemWidth( 120.0f );
+		if ( ImGui::SliderFloat( "cell size", &cell, 4.0f, 128.0f, "%.0f units" ) ) {
+			forge_paintCell.SetFloat( cell );
+		}
+		if ( ImGui::Button( "Fit area to the map" ) ) {
+			FitPaintArea();
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Clear painting" ) ) {
+			ClearPainting();
+		}
+		ImGui::BeginDisabled( !fe->paint.HasVolume() );
+		if ( ImGui::Button( va( "Fill with %s", paintChannelNames[ fe->paintChannel ] ) ) ) {
+			fe->paint.PushUndo();
+			fe->paint.Fill( (forgePaintChannel_t)fe->paintChannel, fe->paintErase );
+			PushPaintAll();
+		}
+		ImGui::EndDisabled();
+		ImGui::BeginDisabled( !fe->paint.CanUndo() );
+		if ( ImGui::Button( "Undo stroke" ) ) {
+			PaintUndo( false );
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled( !fe->paint.CanRedo() );
+		if ( ImGui::Button( "Redo stroke" ) ) {
+			PaintUndo( true );
+		}
+		ImGui::EndDisabled();
+
+		ImGui::TableNextColumn();
+		ImGui::SeparatorText( "Picked material" );
+		const idMaterial *picked = declManager->FindMaterial( forge_defaultMaterial.GetString(), false );
+		ImGui::TextUnformatted( forge_defaultMaterial.GetString() );
+		if ( picked && picked->GetNumBlendLayers() ) {
+			ImGui::Text( "blend material, contrast %.2f:", picked->GetBlendContrast() );
+			for ( int i = 0; i < picked->GetNumBlendLayers(); i++ ) {
+				const bool ok = picked->GetBlendLayer( i ) != NULL;
+				ImGui::TextColored( ok ? ImVec4( 1, 1, 1, 1 ) : ImVec4( 1, 0.4f, 0.4f, 1 ), "  %s %s x%.2f%s", paintChannelNames[i],
+					picked->GetBlendLayerName( i ), picked->GetBlendLayerScale( i ), ok ? "" : "  (missing)" );
+			}
+		} else {
+			ImGui::TextDisabled( "not a blend material: painting doesn't show on it" );
+		}
+		ImGui::TextWrapped( "Paint shows only on faces with a blend material. Wetness shows on every blend material." );
+
+		ImGui::TableNextColumn();
+		ImGui::SeparatorText( "New blend material" );
+		BlendSlot( 0, "Base" );
+		BlendSlot( 1, "Layer 1" );
+		BlendSlot( 2, "Layer 2" );
+		BlendSlot( 3, "Layer 3" );
+		ImGui::SetNextItemWidth( 160.0f );
+		ImGui::InputTextWithHint( "##blendname", "name", fe->blendName, sizeof( fe->blendName ) );
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 100.0f );
+		ImGui::SliderFloat( "contrast", &fe->blendContrast, 0.0f, 8.0f, "%.1f" );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "How much the layers' bright parts lead the blend (0 = plain cross fade)" );
+		}
+		if ( ImGui::Button( "Create" ) ) {
+			CreateBlendMaterial();
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Create and apply to selection" ) && CreateBlendMaterial() ) {
+			ApplyMaterial( forge_defaultMaterial.GetString() );
+		}
+		ImGui::EndTable();
+	}
+}
+
+static void DrawPaintToolbar( void ) {
+	if ( fe->tool == TOOL_PAINT ) {
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 150 );
+		if ( ImGui::BeginCombo( "##channel", paintChannelNames[ fe->paintChannel ] ) ) {
+			for ( int i = 0; i < PAINT_CHANNEL_COUNT; i++ ) {
+				if ( ImGui::Selectable( paintChannelNames[i], i == fe->paintChannel ) ) {
+					fe->paintChannel = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 90 );
+		ImGui::SliderFloat( "##radius", &fe->paintRadius, 4.0f, 512.0f, "radius %.0f", ImGuiSliderFlags_Logarithmic );
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 90 );
+		ImGui::SliderFloat( "##strength", &fe->paintStrength, 0.01f, 1.0f, "strength %.2f" );
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 90 );
+		ImGui::SliderFloat( "##hardness", &fe->paintHardness, 0.0f, 0.95f, "hardness %.2f" );
+		ImGui::SameLine();
+		ImGui::Checkbox( "Erase (Ctrl)", &fe->paintErase );
+		if ( !r_blendLayers.GetBool() ) {
+			ImGui::SameLine();
+			if ( ImGui::SmallButton( "Show layers" ) ) {
+				r_blendLayers.SetBool( true );
+			}
+			if ( ImGui::IsItemHovered() ) {
+				ImGui::SetTooltip( "r_blendLayers is 0, so painted layers aren't drawn. Turn it on?" );
+			}
+		}
+	} else if ( fe->tool == TOOL_FX ) {
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 120 );
+		if ( ImGui::BeginCombo( "##fx", fxModeNames[ fe->fxMode ] ) ) {
+			for ( int i = 0; i < FX_COUNT; i++ ) {
+				if ( ImGui::Selectable( fxModeNames[i], i == fe->fxMode ) ) {
+					fe->fxMode = i;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if ( fe->fxMode == FX_GORE ) {
+			RefreshGoreMaterials();
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth( 220 );
+			if ( ImGui::BeginCombo( "##gore", fe->goreMaterial.Length() ? fe->goreMaterial.c_str() : "(no blood decals found)" ) ) {
+				for ( int i = 0; i < fe->goreMaterials.Num(); i++ ) {
+					if ( ImGui::Selectable( fe->goreMaterials[i], fe->goreMaterials[i] == fe->goreMaterial ) ) {
+						fe->goreMaterial = fe->goreMaterials[i];
+					}
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth( 90 );
+			ImGui::SliderFloat( "##goresize", &fe->goreSize, 8.0f, 256.0f, "size %.0f" );
+			ImGui::SameLine();
+			if ( ImGui::SmallButton( "Clear splats" ) ) {
+				ClearSplats();
+			}
+		} else {
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth( 90 );
+			ImGui::SliderFloat( "##splashr", &fe->splashRadius, 4.0f, 128.0f, "radius %.0f" );
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth( 90 );
+			ImGui::SliderFloat( "##splashs", &fe->splashStrength, 1.0f, 200.0f, "strength %.0f" );
+			ImGui::SameLine();
+			ImGui::Checkbox( "Ripples", &fe->liquidPreview );
+		}
+	}
+}
+
+/*
+===============================================================================
+
 	Tool input shared by the views
 
 ===============================================================================
@@ -3611,6 +4292,14 @@ static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl
 
 // a left press with the draw or clip tool; returns true when the tool took it
 static bool BrushToolPress( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
+	// Code Modification - Forge Editor: stage 4 tools work on surfaces in the 3D view
+	if ( fe->tool == TOOL_PAINT ) {
+		return PaintToolPress( view, mouse );
+	}
+	if ( fe->tool == TOOL_FX ) {
+		return FxToolPress( view, mouse );
+	}
+	// End of Code Modification - Forge Editor
 	if ( fe->tool == TOOL_DRAW ) {
 		DrawToolPress( view, r, mouse );
 		return true;
@@ -3625,6 +4314,13 @@ static bool BrushToolPress( int view, const forgeRect_t &r, const ImVec2 &mouse 
 // follows a draw or clip-point drag in its view; a press that didn't move selects like a click
 static void BrushToolUpdate( int view, const forgeRect_t &r, const ImVec2 &mouse ) {
 	ImGuiIO &io = ImGui::GetIO();
+	// Code Modification - Forge Editor: stage 4 brush circle and paint strokes
+	if ( fe->tool == TOOL_PAINT || fe->tool == TOOL_FX ) {
+		PaintToolUpdate( view, r, mouse );
+		return;
+	}
+	fe->paintHoverValid = false;
+	// End of Code Modification - Forge Editor
 	if ( fe->drawing && fe->drawView == view ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
 			DrawToolUpdate( r, mouse );
@@ -4834,7 +5530,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	ImGui::SetNextWindowSize( size );
 	ImGui::Begin( "##forgetoolbar", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus );
 
-	static const char *toolNames[ TOOL_COUNT ] = { "Select (Q)", "Move (W)", "Rotate (E)", "Scale (R)", "Draw (B)", "Clip (X)" };
+	static const char *toolNames[ TOOL_COUNT ] = { "Select (Q)", "Move (W)", "Rotate (E)", "Scale (R)", "Draw (B)", "Clip (X)", "Paint (P)", "FX (G)" };
 	for ( int i = 0; i < TOOL_COUNT; i++ ) {
 		if ( i ) {
 			ImGui::SameLine();
@@ -4875,6 +5571,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::SetTooltip( "%s", modeTips[i] );
 		}
 	}
+	DrawPaintToolbar();	// Code Modification - Forge Editor: stage 4 tool options
 	if ( fe->tool == TOOL_DRAW ) {
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 90 );
@@ -5602,6 +6299,39 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
+	// Code Modification - Forge Editor: stage 4
+	if ( ImGui::BeginMenu( "Paint" ) ) {
+		if ( ImGui::MenuItem( "Paint tool", "P", fe->tool == TOOL_PAINT ) ) {
+			fe->tool = TOOL_PAINT;
+		}
+		if ( ImGui::MenuItem( "FX preview tool", "G", fe->tool == TOOL_FX ) ) {
+			fe->tool = TOOL_FX;
+		}
+		ImGui::Separator();
+		bool show = r_blendLayers.GetBool();
+		if ( ImGui::MenuItem( "Show painted layers (r_blendLayers)", NULL, &show ) ) {
+			r_blendLayers.SetBool( show );
+		}
+		ImGui::MenuItem( "Liquid ripples preview", NULL, &fe->liquidPreview );
+		ImGui::Separator();
+		if ( ImGui::MenuItem( "Undo paint stroke", "Ctrl+Z (paint tool)", false, fe->paint.CanUndo() ) ) {
+			PaintUndo( false );
+		}
+		if ( ImGui::MenuItem( "Redo paint stroke", "Ctrl+Y (paint tool)", false, fe->paint.CanRedo() ) ) {
+			PaintUndo( true );
+		}
+		if ( ImGui::MenuItem( "Fit paint area to the map" ) ) {
+			FitPaintArea();
+		}
+		if ( ImGui::MenuItem( "Clear painting", NULL, false, fe->paint.HasVolume() ) ) {
+			ClearPainting();
+		}
+		if ( ImGui::MenuItem( "Clear blood splats" ) ) {
+			ClearSplats();
+		}
+		ImGui::EndMenu();
+	}
+	// End of Code Modification - Forge Editor
 	if ( ImGui::BeginMenu( "Build" ) ) {
 		if ( ImGui::MenuItem( "Play", "Ctrl+P" ) ) {
 			StartPlaytest( false );
@@ -5624,7 +6354,7 @@ static void DrawMenuBar( void ) {
 		ImGui::EndMenu();
 	}
 	// current map and its state on the right
-	const char *title = va( "%s%s", fe->doc.mapName.Length() ? fe->doc.mapName.c_str() : "(untitled)", fe->doc.modified ? " *" : "" );
+	const char *title = va( "%s%s", fe->doc.mapName.Length() ? fe->doc.mapName.c_str() : "(untitled)", ( fe->doc.modified || fe->paint.modified ) ? " *" : "" );
 	ImGui::SameLine( ImGui::GetWindowWidth() - ImGui::CalcTextSize( title ).x - 16.0f );
 	ImGui::TextDisabled( "%s", title );
 	ImGui::EndMainMenuBar();
@@ -5734,6 +6464,7 @@ static void DrawPopups( void ) {
 		ImGui::SameLine();
 		if ( ImGui::Button( "Discard changes" ) ) {
 			fe->doc.modified = false;
+			fe->paint.modified = false;	// Code Modification - Forge Editor
 			go = true;
 			ImGui::CloseCurrentPopup();
 		}
@@ -5785,6 +6516,12 @@ static void DrawPopups( void ) {
 			"  Ctrl+G / Ctrl+Shift+G   group / ungroup\n"
 			"  Assets tab              models, particles, sounds and prefabs, with a preview\n"
 			"\n"
+			"Painting and previews\n"
+			"  Paint (P)               paint layers of blend materials, or wetness, in 3D\n"
+			"                          (Ctrl erases; Ctrl+Z / Ctrl+Y undo strokes)\n"
+			"  Paint tab               paint area, and new blend materials from picked ones\n"
+			"  FX (G)                  click surfaces: blood splats or liquid splashes\n"
+			"\n"
 			"Everywhere\n"
 			"  Ctrl+Z / Ctrl+Y         undo / redo\n"
 			"  Ctrl+D, Del             duplicate, delete\n"
@@ -5804,6 +6541,13 @@ static void HandleShortcuts( void ) {
 	}
 	const bool ctrl = io.KeyCtrl;
 	if ( ctrl ) {
+		// Code Modification - Forge Editor: with the paint tool, undo / redo take back paint strokes
+		if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
+			PaintUndo( io.KeyShift );
+		} else if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
+			PaintUndo( true );
+		} else
+		// End of Code Modification - Forge Editor
 		if ( ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
 			DoUndo( io.KeyShift );
 		} else if ( ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
@@ -5853,6 +6597,12 @@ static void HandleShortcuts( void ) {
 		fe->tool = TOOL_DRAW;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_X, false ) ) {
 		fe->tool = TOOL_CLIP;
+	// Code Modification - Forge Editor: stage 4 tools
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_P, false ) ) {
+		fe->tool = TOOL_PAINT;
+	} else if ( ImGui::IsKeyPressed( ImGuiKey_G, false ) ) {
+		fe->tool = TOOL_FX;
+	// End of Code Modification - Forge Editor
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_1, false ) ) {
 		fe->editMode = MODE_OBJECT;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_2, false ) ) {
@@ -5957,6 +6707,9 @@ void Forge_DrawUI( void ) {
 
 	// bring the render world up to date first, so the overlays use fresh bounds
 	fe->scene.Sync( fe->doc, fe->hiddenLayers );
+	// Code Modification - Forge Editor: the ripple field runs in the editor's world only while previewed
+	R_LiquidRipples_SetPreviewWorld( fe->liquidPreview ? fe->scene.world : NULL );
+	// End of Code Modification - Forge Editor
 
 	DrawMenuBar();
 	HandleShortcuts();
@@ -6020,6 +6773,12 @@ void Forge_DrawUI( void ) {
 				DrawAssets();
 				ImGui::EndTabItem();
 			}
+			// Code Modification - Forge Editor: stage 4
+			if ( ImGui::BeginTabItem( "Paint" ) ) {
+				DrawPaintPanel();
+				ImGui::EndTabItem();
+			}
+			// End of Code Modification - Forge Editor
 			if ( ImGui::BeginTabItem( "Messages" ) ) {
 				DrawMessages();
 				ImGui::EndTabItem();

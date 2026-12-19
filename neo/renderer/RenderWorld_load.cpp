@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
 ================
@@ -497,6 +498,11 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	// DG: this must be set to false somewhere as a default, here feels safe
 	//     (it will be properly set in idRenderSystemLocal::EndLevelLoad())
 	tr.allowNoSpecular = false;
+
+	// Code Modification - Blend Layers: the painted layer weights saved next to the map by the level
+	// editor (before the "retaining existing map" shortcut, so new painting is picked up).
+	R_BlendLayers_LoadMapVolume( name );
+	// End of Code Modification - Blend Layers
 
 	// load it
 	filename = name;
