@@ -66,7 +66,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "GameCallbacks_local.h"
 #include "Session_local.h" // DG: For FT_IsDemo/isDemo() hack
-#include "framework/forge/Forge.h" // Code Modification - Forge Editor
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #define	MAX_PRINT_MSG_SIZE	4096
 #define MAX_WARNING_LIST	256
@@ -2428,7 +2428,7 @@ void idCommonLocal::InitCommands( void ) {
 
 	cmdSystem->AddCommand( "dhewm3Settings", Com_Dhewm3Settings_f, CMD_FL_SYSTEM, "Toggles (opens/closes) the (advanced) dhewm3 settings menu" );
 
-	Forge_RegisterCommands(); // Code Modification - Forge Editor: "forge" opens the in-engine level editor
+	Studio_RegisterCommands(); // Code Modification - Studio Editor: "studio" opens the in-engine level editor
 
 #if	!defined( ID_DEDICATED )
 	// compilers
@@ -3209,9 +3209,9 @@ void idCommonLocal::Init( int argc, char **argv ) {
 
 #ifdef ID_ALLOW_TOOLS
 		// Code Modification - Launcher Editor: same tool mode setup as "+editor" in CheckToolMode()
-		// Code Modification - Forge Editor: only for Radiant; Forge runs in the normal game window
-		if ( Com_LauncherStartsEditor() && !Com_LauncherStartsForge() ) {
-		// End of Code Modification - Forge Editor
+		// Code Modification - Studio Editor: only for Radiant; Studio runs in the normal game window
+		if ( Com_LauncherStartsEditor() && !Com_LauncherStartsStudio() ) {
+		// End of Code Modification - Studio Editor
 			com_editors |= EDITOR_RADIANT;
 			cvarSystem->SetCVarBool( "r_fullscreen", false );
 		}
@@ -3227,11 +3227,11 @@ void idCommonLocal::Init( int argc, char **argv ) {
 #else
 		if ( !AddStartupCommands() ) {
 #endif
-			// Code Modification - Forge Editor: the launcher's Editor button opens Forge instead of the main menu
-			if ( Com_LauncherStartsForge() ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "forge\n" );
+			// Code Modification - Studio Editor: the launcher's Editor button opens Studio instead of the main menu
+			if ( Com_LauncherStartsStudio() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
 			} else
-			// End of Code Modification - Forge Editor
+			// End of Code Modification - Studio Editor
 #ifdef ID_ALLOW_TOOLS
 			// Code Modification - Launcher Editor: open Radiant instead of the main menu, as "+editor" would
 			if ( Com_LauncherStartsEditor() ) {
@@ -3497,9 +3497,9 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 
 	idAsyncNetwork::client.Shutdown();
 
-	// Code Modification - Forge Editor: free the editor's render world and models while the renderer is still up
-	Forge_Shutdown();
-	// End of Code Modification - Forge Editor
+	// Code Modification - Studio Editor: free the editor's render world and models while the renderer is still up
+	Studio_Shutdown();
+	// End of Code Modification - Studio Editor
 
 	// shut down the session
 	session->Shutdown();

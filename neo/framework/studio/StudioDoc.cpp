@@ -22,10 +22,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Forge Editor
-// Forge's map document: brush geometry helpers, .map load/save and undo/redo.
+// Code Modification - Studio Editor
+// Studio's map document: brush geometry helpers, .map load/save and undo/redo.
 
-#include "framework/forge/ForgeLocal.h"
+#include "framework/studio/StudioLocal.h"
 
 #include "framework/Common.h"
 #include "framework/FileSystem.h"
@@ -34,20 +34,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 /*
 ===============================================================================
 
-	forgeBrush
+	studioBrush
 
 ===============================================================================
 */
 
 /*
 ================
-forgeBrush::BuildWindings
+studioBrush::BuildWindings
 
 Same construction dmap uses (CreateBrushWindings): start with a huge polygon on
 each side's plane and clip it by every other side, keeping what is behind it.
 ================
 */
-void forgeBrush::BuildWindings( void ) {
+void studioBrush::BuildWindings( void ) {
 	windings.SetNum( sides.Num() );
 	bounds.Clear();
 
@@ -75,13 +75,13 @@ void forgeBrush::BuildWindings( void ) {
 
 /*
 ================
-forgeBrush::RayIntersection
+studioBrush::RayIntersection
 
 Ray against the convex volume: the latest entering plane and earliest leaving
 plane bound the inside interval (standard slab test on the brush planes).
 ================
 */
-bool forgeBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const {
+bool studioBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, float &dist ) const {
 	float enter = -idMath::INFINITY;
 	float leave = idMath::INFINITY;
 
@@ -121,16 +121,16 @@ bool forgeBrush::RayIntersection( const idVec3 &start, const idVec3 &dir, float 
 
 /*
 ================
-forgeBrush::Translate
+studioBrush::Translate
 
 Texture coordinates of brush faces come from world-space texture vectors
 (st = worldPos . v + offset, see idMapBrushSide::GetTextureVectors), so moving
 a face shifts its texture unless the offsets are compensated: texture lock.
 ================
 */
-void forgeBrush::Translate( const idVec3 &delta, bool moveGeometry, bool textureLock ) {
+void studioBrush::Translate( const idVec3 &delta, bool moveGeometry, bool textureLock ) {
 	for ( int i = 0; i < sides.Num(); i++ ) {
-		forgeBrushSide_t &s = sides[i];
+		studioBrushSide_t &s = sides[i];
 		if ( textureLock ) {
 			idMapBrushSide tmp;
 			idVec4 v[2];
@@ -151,14 +151,14 @@ void forgeBrush::Translate( const idVec3 &delta, bool moveGeometry, bool texture
 
 /*
 ================
-forgeBrush::Transform
+studioBrush::Transform
 
 Applies p' = pivot + ( p - pivot ) * linear to the volume. Planes transform with
 the inverse of the map (normals) so non-uniform scales and mirrors stay exact.
 Textures are re-projected (no texture lock for rotation/scale yet).
 ================
 */
-void forgeBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
+void studioBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
 	idMat3 inv = linear;
 	if ( !inv.InverseFastSelf() ) {
 		return;
@@ -182,12 +182,12 @@ void forgeBrush::Transform( const idVec3 &pivot, const idMat3 &linear ) {
 /*
 ===============================================================================
 
-	forgeEntity
+	studioEntity
 
 ===============================================================================
 */
 
-forgeEntity::forgeEntity( void ) {
+studioEntity::studioEntity( void ) {
 	data.uid = 0;
 	renderEntity = -1;
 	lightDef = -1;
@@ -203,11 +203,11 @@ forgeEntity::forgeEntity( void ) {
 	hasModel = false;
 }
 
-forgeEntity::~forgeEntity( void ) {
-	// render handles are freed by forgeScene::FreeEntity before deletion
+studioEntity::~studioEntity( void ) {
+	// render handles are freed by studioScene::FreeEntity before deletion
 }
 
-idMat3 forgeEntity::Axis( void ) const {
+idMat3 studioEntity::Axis( void ) const {
 	idMat3 axis;
 	if ( data.args.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
 		return axis;
@@ -219,19 +219,19 @@ idMat3 forgeEntity::Axis( void ) const {
 	return mat3_identity;
 }
 
-void forgeEntity::SetOrigin( const idVec3 &org ) {
+void studioEntity::SetOrigin( const idVec3 &org ) {
 	data.args.SetVector( "origin", org );
 }
 
 /*
 ================
-forgeEntity::SetAxis
+studioEntity::SetAxis
 
 Writes "angle" when the rotation is a pure yaw (what the game and mappers
 expect for most point entities), "rotation" otherwise, never both.
 ================
 */
-void forgeEntity::SetAxis( const idMat3 &axis ) {
+void studioEntity::SetAxis( const idMat3 &axis ) {
 	if ( idMath::Fabs( axis[2][2] - 1.0f ) < 1e-4f ) {
 		float yaw = RAD2DEG( idMath::ATan16( axis[0][1], axis[0][0] ) );
 		yaw = idMath::AngleNormalize360( yaw );
@@ -250,11 +250,11 @@ void forgeEntity::SetAxis( const idMat3 &axis ) {
 	}
 }
 
-const char *forgeEntity::Layer( void ) const {
-	return data.args.GetString( "forge_layer", "Default" );
+const char *studioEntity::Layer( void ) const {
+	return data.args.GetString( "studio_layer", "Default" );
 }
 
-idBounds forgeEntity::WorldBounds( void ) const {
+idBounds studioEntity::WorldBounds( void ) const {
 	idBounds b;
 	if ( IsWorld() ) {
 		b.Clear();
@@ -272,12 +272,12 @@ idBounds forgeEntity::WorldBounds( void ) const {
 /*
 ===============================================================================
 
-	forgeDoc
+	studioDoc
 
 ===============================================================================
 */
 
-forgeDoc::forgeDoc( void ) {
+studioDoc::studioDoc( void ) {
 	modified = false;
 	nextUid = 1;
 	current = NULL;
@@ -285,11 +285,11 @@ forgeDoc::forgeDoc( void ) {
 	onEntityRemoved = NULL;
 }
 
-forgeDoc::~forgeDoc( void ) {
+studioDoc::~studioDoc( void ) {
 	Clear();
 }
 
-void forgeDoc::Clear( void ) {
+void studioDoc::Clear( void ) {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( onEntityRemoved ) {
 			onEntityRemoved( entities[i] );
@@ -303,7 +303,7 @@ void forgeDoc::Clear( void ) {
 	modified = false;
 }
 
-void forgeDoc::New( void ) {
+void studioDoc::New( void ) {
 	Clear();
 	idDict args;
 	args.Set( "classname", "worldspawn" );
@@ -311,7 +311,7 @@ void forgeDoc::New( void ) {
 	CollectLayers();
 }
 
-static void ConvertBrush( idMapBrush *mb, forgeBrush &b ) {
+static void ConvertBrush( idMapBrush *mb, studioBrush &b ) {
 	b.epairs = mb->epairs;
 	b.sides.SetNum( mb->GetNumSides() );
 	for ( int i = 0; i < mb->GetNumSides(); i++ ) {
@@ -323,7 +323,7 @@ static void ConvertBrush( idMapBrush *mb, forgeBrush &b ) {
 	b.BuildWindings();
 }
 
-static void ConvertPatch( idMapPatch *mp, forgePatch_t &p ) {
+static void ConvertPatch( idMapPatch *mp, studioPatch_t &p ) {
 	p.epairs = mp->epairs;
 	p.material = mp->GetMaterial();
 	p.width = mp->GetWidth();
@@ -337,15 +337,33 @@ static void ConvertPatch( idMapPatch *mp, forgePatch_t &p ) {
 	}
 }
 
+// Code Modification - Studio Editor: the editor was called Forge before; maps and prefabs saved
+// then carry its layer and group keys under the old names
+static void RenameLegacyKeys( idDict &dict ) {
+	static const char *keys[2][2] = { { "forge_layer", "studio_layer" }, { "forge_group", "studio_group" } };
+	for ( int i = 0; i < 2; i++ ) {
+		const idKeyValue *kv = dict.FindKey( keys[i][0] );
+		if ( kv ) {
+			if ( !dict.FindKey( keys[i][1] ) ) {
+				dict.Set( keys[i][1], kv->GetValue() );
+			}
+			dict.Delete( keys[i][0] );
+		}
+	}
+}
+// End of Code Modification - Studio Editor
+
 // one map entity (key/values, brushes, patches) into document data; the uid is left alone
-void Forge_ReadMapEntity( idMapEntity *me, forgeEntityData_t &d ) {
+void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
 	d.args = me->epairs;
+	RenameLegacyKeys( d.args );	// Code Modification - Studio Editor
 	d.brushes.Clear();
 	d.patches.Clear();
 	for ( int j = 0; j < me->GetNumPrimitives(); j++ ) {
 		idMapPrimitive *prim = me->GetPrimitive( j );
 		if ( prim->GetType() == idMapPrimitive::TYPE_BRUSH ) {
 			ConvertBrush( static_cast<idMapBrush *>( prim ), d.brushes.Alloc() );
+			RenameLegacyKeys( d.brushes[ d.brushes.Num() - 1 ].epairs );	// Code Modification - Studio Editor
 		} else if ( prim->GetType() == idMapPrimitive::TYPE_PATCH ) {
 			ConvertPatch( static_cast<idMapPatch *>( prim ), d.patches.Alloc() );
 		}
@@ -353,11 +371,11 @@ void Forge_ReadMapEntity( idMapEntity *me, forgeEntityData_t &d ) {
 }
 
 // document data back to a map entity, for saving maps and prefabs
-idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d ) {
+idMapEntity *Studio_BuildMapEntity( const studioEntityData_t &d ) {
 	idMapEntity *me = new idMapEntity();
 	me->epairs = d.args;
 	for ( int j = 0; j < d.brushes.Num(); j++ ) {
-		const forgeBrush &b = d.brushes[j];
+		const studioBrush &b = d.brushes[j];
 		idMapBrush *mb = new idMapBrush();
 		mb->epairs = b.epairs;
 		for ( int k = 0; k < b.sides.Num(); k++ ) {
@@ -370,7 +388,7 @@ idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d ) {
 		me->AddPrimitive( mb );
 	}
 	for ( int j = 0; j < d.patches.Num(); j++ ) {
-		const forgePatch_t &p = d.patches[j];
+		const studioPatch_t &p = d.patches[j];
 		idMapPatch *mp = new idMapPatch( p.width, p.height );
 		mp->SetSize( p.width, p.height );
 		mp->epairs = p.epairs;
@@ -388,13 +406,13 @@ idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d ) {
 
 /*
 ================
-forgeDoc::Load
+studioDoc::Load
 
-Uses idMapFile so Forge reads exactly what dmap and the game read
+Uses idMapFile so Studio reads exactly what dmap and the game read
 (brushDef2/3, Quake 3 brushes, patchDef2/3, primitive epairs).
 ================
 */
-bool forgeDoc::Load( const char *name ) {
+bool studioDoc::Load( const char *name ) {
 	idStr path = name;
 	path.BackSlashesToSlashes();
 	path.StripFileExtension();
@@ -404,15 +422,15 @@ bool forgeDoc::Load( const char *name ) {
 
 	idMapFile mapFile;
 	if ( !mapFile.Parse( idStr( "maps/" ) + path, true, false ) ) {
-		common->Warning( "Forge: couldn't load maps/%s.map", path.c_str() );
+		common->Warning( "Studio: couldn't load maps/%s.map", path.c_str() );
 		return false;
 	}
 
 	Clear();
 	for ( int i = 0; i < mapFile.GetNumEntities(); i++ ) {
 		idMapEntity *me = mapFile.GetEntity( i );
-		forgeEntity *ent = CreateEntity( me->epairs );
-		Forge_ReadMapEntity( me, ent->data );
+		studioEntity *ent = CreateEntity( me->epairs );
+		Studio_ReadMapEntity( me, ent->data );
 	}
 
 	// a map without worldspawn (or with it not first) still gets one in slot 0
@@ -425,7 +443,7 @@ bool forgeDoc::Load( const char *name ) {
 			}
 		}
 		if ( worldIndex > 0 ) {
-			forgeEntity *w = entities[worldIndex];
+			studioEntity *w = entities[worldIndex];
 			entities.RemoveIndex( worldIndex );
 			entities.Insert( w, 0 );
 		} else if ( worldIndex < 0 ) {
@@ -438,19 +456,19 @@ bool forgeDoc::Load( const char *name ) {
 	mapName = path;
 	modified = false;
 	CollectLayers();
-	common->Printf( "Forge: loaded maps/%s.map (%d entities)\n", path.c_str(), entities.Num() );
+	common->Printf( "Studio: loaded maps/%s.map (%d entities)\n", path.c_str(), entities.Num() );
 	return true;
 }
 
 /*
 ================
-forgeDoc::Save
+studioDoc::Save
 
 Keeps one backup of the file as it was before this editor session first
-overwrote it (<name>.map.forgebak), so a bad save never loses a map.
+overwrote it (<name>.map.studiobak), so a bad save never loses a map.
 ================
 */
-bool forgeDoc::Save( const char *name ) {
+bool studioDoc::Save( const char *name ) {
 	static idStrList backedUp;
 
 	idStr path = name;
@@ -468,8 +486,8 @@ bool forgeDoc::Save( const char *name ) {
 		void *buffer = NULL;
 		int len = fileSystem->ReadFile( qpath, &buffer );
 		if ( len > 0 && buffer ) {
-			fileSystem->WriteFile( qpath + ".forgebak", buffer, len, "fs_devpath" );
-			common->Printf( "Forge: backed up the previous %s as %s.forgebak\n", qpath.c_str(), qpath.c_str() );
+			fileSystem->WriteFile( qpath + ".studiobak", buffer, len, "fs_devpath" );
+			common->Printf( "Studio: backed up the previous %s as %s.studiobak\n", qpath.c_str(), qpath.c_str() );
 		}
 		if ( buffer ) {
 			fileSystem->FreeFile( buffer );
@@ -479,7 +497,7 @@ bool forgeDoc::Save( const char *name ) {
 
 	idMapFile mapFile;
 	for ( int i = 0; i < entities.Num(); i++ ) {
-		mapFile.AddEntity( Forge_BuildMapEntity( entities[i]->data ) );
+		mapFile.AddEntity( Studio_BuildMapEntity( entities[i]->data ) );
 	}
 
 	if ( !mapFile.Write( idStr( "maps/" ) + path, ".map", true ) ) {
@@ -490,7 +508,7 @@ bool forgeDoc::Save( const char *name ) {
 	return true;
 }
 
-forgeEntity *forgeDoc::FindByUid( int uid ) const {
+studioEntity *studioDoc::FindByUid( int uid ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( entities[i]->data.uid == uid ) {
 			return entities[i];
@@ -499,7 +517,7 @@ forgeEntity *forgeDoc::FindByUid( int uid ) const {
 	return NULL;
 }
 
-int forgeDoc::IndexOfUid( int uid ) const {
+int studioDoc::IndexOfUid( int uid ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( entities[i]->data.uid == uid ) {
 			return i;
@@ -508,7 +526,7 @@ int forgeDoc::IndexOfUid( int uid ) const {
 	return -1;
 }
 
-forgeEntity *forgeDoc::FindByName( const char *name ) const {
+studioEntity *studioDoc::FindByName( const char *name ) const {
 	for ( int i = 0; i < entities.Num(); i++ ) {
 		if ( idStr::Icmp( entities[i]->Name(), name ) == 0 ) {
 			return entities[i];
@@ -517,7 +535,7 @@ forgeEntity *forgeDoc::FindByName( const char *name ) const {
 	return NULL;
 }
 
-idStr forgeDoc::UniqueName( const char *classname ) const {
+idStr studioDoc::UniqueName( const char *classname ) const {
 	idStr base = classname;
 	// "info_player_start" -> "info_player_start_1", like the game's GetUniqueEntityName
 	for ( int n = 1; ; n++ ) {
@@ -528,8 +546,8 @@ idStr forgeDoc::UniqueName( const char *classname ) const {
 	}
 }
 
-forgeEntity *forgeDoc::CreateEntity( const idDict &args, int index ) {
-	forgeEntity *ent = new forgeEntity();
+studioEntity *studioDoc::CreateEntity( const idDict &args, int index ) {
+	studioEntity *ent = new studioEntity();
 	ent->data.uid = NewUid();
 	ent->data.args = args;
 	if ( index < 0 || index > entities.Num() ) {
@@ -540,12 +558,12 @@ forgeEntity *forgeDoc::CreateEntity( const idDict &args, int index ) {
 	return ent;
 }
 
-void forgeDoc::DeleteEntity( int uid ) {
+void studioDoc::DeleteEntity( int uid ) {
 	int index = IndexOfUid( uid );
 	if ( index <= 0 ) {
 		return;	// never delete worldspawn
 	}
-	forgeEntity *ent = entities[index];
+	studioEntity *ent = entities[index];
 	if ( onEntityRemoved ) {
 		onEntityRemoved( ent );
 	}
@@ -553,7 +571,7 @@ void forgeDoc::DeleteEntity( int uid ) {
 	delete ent;
 }
 
-void forgeDoc::CollectLayers( void ) {
+void studioDoc::CollectLayers( void ) {
 	if ( layers.FindIndex( "Default" ) < 0 ) {
 		layers.Insert( "Default", 0 );
 	}
@@ -573,7 +591,7 @@ void forgeDoc::CollectLayers( void ) {
 ===============================================================================
 */
 
-void forgeDoc::ClearUndo( void ) {
+void studioDoc::ClearUndo( void ) {
 	undoSteps.DeleteContents( true );
 	redoSteps.DeleteContents( true );
 	delete current;
@@ -581,17 +599,17 @@ void forgeDoc::ClearUndo( void ) {
 	changeDepth = 0;
 }
 
-void forgeDoc::BeginChange( const char *name, bool mergeable ) {
+void studioDoc::BeginChange( const char *name, bool mergeable ) {
 	if ( changeDepth++ > 0 ) {
 		return;	// nested: everything goes into the outermost step
 	}
-	current = new forgeUndoStep_t;
+	current = new studioUndoStep_t;
 	current->name = name;
 	current->mergeable = mergeable;
 	current->time = 0;
 }
 
-forgeUndoEntry_t *forgeDoc::FindEntry( int uid ) {
+studioUndoEntry_t *studioDoc::FindEntry( int uid ) {
 	if ( !current ) {
 		return NULL;
 	}
@@ -603,11 +621,11 @@ forgeUndoEntry_t *forgeDoc::FindEntry( int uid ) {
 	return NULL;
 }
 
-void forgeDoc::Touch( forgeEntity *ent ) {
+void studioDoc::Touch( studioEntity *ent ) {
 	if ( !current || !ent || FindEntry( ent->data.uid ) ) {
 		return;
 	}
-	forgeUndoEntry_t &e = current->entries.Alloc();
+	studioUndoEntry_t &e = current->entries.Alloc();
 	e.uid = ent->data.uid;
 	e.existedBefore = true;
 	e.existsAfter = true;
@@ -617,11 +635,11 @@ void forgeDoc::Touch( forgeEntity *ent ) {
 	modified = true;
 }
 
-void forgeDoc::NoteCreated( forgeEntity *ent ) {
+void studioDoc::NoteCreated( studioEntity *ent ) {
 	if ( !current || !ent || FindEntry( ent->data.uid ) ) {
 		return;
 	}
-	forgeUndoEntry_t &e = current->entries.Alloc();
+	studioUndoEntry_t &e = current->entries.Alloc();
 	e.uid = ent->data.uid;
 	e.existedBefore = false;
 	e.existsAfter = true;
@@ -630,7 +648,7 @@ void forgeDoc::NoteCreated( forgeEntity *ent ) {
 	modified = true;
 }
 
-void forgeDoc::EndChange( void ) {
+void studioDoc::EndChange( void ) {
 	if ( changeDepth <= 0 || --changeDepth > 0 ) {
 		return;
 	}
@@ -639,8 +657,8 @@ void forgeDoc::EndChange( void ) {
 	}
 	// capture the after state of everything the step touched
 	for ( int i = 0; i < current->entries.Num(); i++ ) {
-		forgeUndoEntry_t &e = current->entries[i];
-		forgeEntity *ent = FindByUid( e.uid );
+		studioUndoEntry_t &e = current->entries[i];
+		studioEntity *ent = FindByUid( e.uid );
 		e.existsAfter = ( ent != NULL );
 		e.indexAfter = IndexOfUid( e.uid );
 		if ( ent ) {
@@ -651,7 +669,7 @@ void forgeDoc::EndChange( void ) {
 
 	// fold a repeated field edit into the previous step (same name, same entities, within a second)
 	if ( current->mergeable && current->entries.Num() && undoSteps.Num() ) {
-		forgeUndoStep_t *last = undoSteps[ undoSteps.Num() - 1 ];
+		studioUndoStep_t *last = undoSteps[ undoSteps.Num() - 1 ];
 		bool same = last->mergeable && last->name == current->name && last->entries.Num() == current->entries.Num()
 			&& current->time - last->time < 1000 && !redoSteps.Num();
 		for ( int i = 0; same && i < current->entries.Num(); i++ ) {
@@ -684,16 +702,16 @@ void forgeDoc::EndChange( void ) {
 	current = NULL;
 }
 
-void forgeDoc::ApplyStep( forgeUndoStep_t *step, bool undo ) {
+void studioDoc::ApplyStep( studioUndoStep_t *step, bool undo ) {
 	// undo walks the entries backwards so creation/deletion order is reversed too
 	for ( int n = 0; n < step->entries.Num(); n++ ) {
 		int i = undo ? step->entries.Num() - 1 - n : n;
-		const forgeUndoEntry_t &e = step->entries[i];
+		const studioUndoEntry_t &e = step->entries[i];
 		bool exists = undo ? e.existedBefore : e.existsAfter;
-		const forgeEntityData_t &state = undo ? e.before : e.after;
+		const studioEntityData_t &state = undo ? e.before : e.after;
 		int index = undo ? e.indexBefore : e.indexAfter;
 
-		forgeEntity *ent = FindByUid( e.uid );
+		studioEntity *ent = FindByUid( e.uid );
 		if ( !exists ) {
 			if ( ent ) {
 				DeleteEntity( e.uid );
@@ -701,7 +719,7 @@ void forgeDoc::ApplyStep( forgeUndoStep_t *step, bool undo ) {
 			continue;
 		}
 		if ( !ent ) {
-			ent = new forgeEntity();
+			ent = new studioEntity();
 			if ( index < 0 || index > entities.Num() ) {
 				entities.Append( ent );
 			} else {
@@ -715,24 +733,24 @@ void forgeDoc::ApplyStep( forgeUndoStep_t *step, bool undo ) {
 	CollectLayers();
 }
 
-void forgeDoc::Undo( void ) {
+void studioDoc::Undo( void ) {
 	if ( !undoSteps.Num() ) {
 		return;
 	}
-	forgeUndoStep_t *step = undoSteps[ undoSteps.Num() - 1 ];
+	studioUndoStep_t *step = undoSteps[ undoSteps.Num() - 1 ];
 	undoSteps.RemoveIndex( undoSteps.Num() - 1 );
 	ApplyStep( step, true );
 	redoSteps.Append( step );
 }
 
-void forgeDoc::Redo( void ) {
+void studioDoc::Redo( void ) {
 	if ( !redoSteps.Num() ) {
 		return;
 	}
-	forgeUndoStep_t *step = redoSteps[ redoSteps.Num() - 1 ];
+	studioUndoStep_t *step = redoSteps[ redoSteps.Num() - 1 ];
 	redoSteps.RemoveIndex( redoSteps.Num() - 1 );
 	ApplyStep( step, false );
 	undoSteps.Append( step );
 }
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor

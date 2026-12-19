@@ -22,25 +22,25 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Forge Editor
-// Forge stage 3: patch (bezier mesh) tools. Doom 3 patches are grids of quadratic bezier
+// Code Modification - Studio Editor
+// Studio stage 3: patch (bezier mesh) tools. Doom 3 patches are grids of quadratic bezier
 // sections: odd width and height, every second control point an "on curve" point.
 // Shapes, texture mapping, caps, thickening and adding/removing sections, all on plain
 // control point grids so the UI and undo treat them like any other entity data.
 
-#include "framework/forge/ForgeLocal.h"
+#include "framework/studio/StudioLocal.h"
 
 #include "idlib/geometry/Surface_Patch.h"
 
-static idDrawVert &CP( forgePatch_t &p, int row, int col ) {
+static idDrawVert &CP( studioPatch_t &p, int row, int col ) {
 	return p.verts[ row * p.width + col ];
 }
 
-static const idDrawVert &CP( const forgePatch_t &p, int row, int col ) {
+static const idDrawVert &CP( const studioPatch_t &p, int row, int col ) {
 	return p.verts[ row * p.width + col ];
 }
 
-static void InitPatch( forgePatch_t &p, int width, int height, const char *material ) {
+static void InitPatch( studioPatch_t &p, int width, int height, const char *material ) {
 	p.material = material;
 	p.width = width;
 	p.height = height;
@@ -64,9 +64,9 @@ triangle a, b, c is ( c - a ) x ( b - a ), the same order brush faces are built 
 wanted() gives the direction the visible side should face at a point.
 ================
 */
-typedef idVec3 ( *forgeWantedDir_t )( const idVec3 &p, const void *ctx );
+typedef idVec3 ( *studioWantedDir_t )( const idVec3 &p, const void *ctx );
 
-static float FrontAgreement( const forgePatch_t &p, forgeWantedDir_t wanted, const void *ctx ) {
+static float FrontAgreement( const studioPatch_t &p, studioWantedDir_t wanted, const void *ctx ) {
 	idSurface_Patch s( p.width, p.height );
 	s.SetSize( p.width, p.height );
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
@@ -85,39 +85,39 @@ static float FrontAgreement( const forgePatch_t &p, forgeWantedDir_t wanted, con
 	return sum;
 }
 
-static void OrientPatch( forgePatch_t &p, forgeWantedDir_t wanted, const void *ctx ) {
+static void OrientPatch( studioPatch_t &p, studioWantedDir_t wanted, const void *ctx ) {
 	if ( FrontAgreement( p, wanted, ctx ) < 0.0f ) {
-		Forge_PatchInvert( p );
+		Studio_PatchInvert( p );
 	}
 }
 
-struct forgeShapeCtx_t {
+struct studioShapeCtx_t {
 	idBounds	bounds;
 	int			ua;
 };
 
 static idVec3 WantedRadial( const idVec3 &p, const void *ctx ) {
-	const forgeShapeCtx_t *c = static_cast<const forgeShapeCtx_t *>( ctx );
+	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	idVec3 d = p - c->bounds.GetCenter();
 	d[ c->ua ] = 0.0f;
 	return d;
 }
 
 static idVec3 WantedUp( const idVec3 &p, const void *ctx ) {
-	const forgeShapeCtx_t *c = static_cast<const forgeShapeCtx_t *>( ctx );
+	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	idVec3 d( 0, 0, 0 );
 	d[ c->ua ] = 1.0f;
 	return d;
 }
 
 static idVec3 WantedInward( const idVec3 &p, const void *ctx ) {
-	const forgeShapeCtx_t *c = static_cast<const forgeShapeCtx_t *>( ctx );
+	const studioShapeCtx_t *c = static_cast<const studioShapeCtx_t *>( ctx );
 	return c->bounds.GetCenter() - p;
 }
 
 /*
 ================
-Forge_MakePatch
+Studio_MakePatch
 
 A patch shape fitted into bounds (world or entity space, whatever the bounds are in).
 upAxis is what a cylinder stands along and what a plane faces; planeSize is the number of
@@ -126,7 +126,7 @@ cylinders and cones, up for planes, and into the bounds for bevels and end caps 
 round off the corner or ceiling of a room). Natural texture mapping, 128 units per repeat.
 ================
 */
-bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, forgePatch_t &out ) {
+bool Studio_MakePatch( studioPatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, studioPatch_t &out ) {
 	const int ua = upAxis;
 	const int a0 = ( ua + 1 ) % 3;
 	const int a1 = ( ua + 2 ) % 3;
@@ -137,7 +137,7 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 			return false;
 		}
 	}
-	forgeShapeCtx_t ctx;
+	studioShapeCtx_t ctx;
 	ctx.bounds = bounds;
 	ctx.ua = ua;
 
@@ -154,7 +154,7 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 					CP( out, row, col ).xyz = p;
 				}
 			}
-			Forge_PatchNaturalTexture( out, 128.0f );
+			Studio_PatchNaturalTexture( out, 128.0f );
 			OrientPatch( out, WantedUp, &ctx );
 			return true;
 		}
@@ -175,7 +175,7 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 					CP( out, row, col ).xyz = p;
 				}
 			}
-			Forge_PatchNaturalTexture( out, 128.0f );
+			Studio_PatchNaturalTexture( out, 128.0f );
 			OrientPatch( out, WantedRadial, &ctx );
 			return true;
 		}
@@ -191,7 +191,7 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 				CP( out, row, 1 ).xyz = p1;
 				CP( out, row, 2 ).xyz = p2;
 			}
-			Forge_PatchNaturalTexture( out, 128.0f );
+			Studio_PatchNaturalTexture( out, 128.0f );
 			OrientPatch( out, WantedInward, &ctx );
 			return true;
 		}
@@ -210,7 +210,7 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 					CP( out, row, col ).xyz = p;
 				}
 			}
-			Forge_PatchNaturalTexture( out, 128.0f );
+			Studio_PatchNaturalTexture( out, 128.0f );
 			OrientPatch( out, WantedInward, &ctx );
 			return true;
 		}
@@ -221,13 +221,13 @@ bool Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxi
 
 /*
 ================
-Forge_PatchNaturalTexture
+Studio_PatchNaturalTexture
 
 Texture repeats every unitsPerRepeat world units along the surface: s follows the
 distance along the middle row, t the distance along the middle column.
 ================
 */
-void Forge_PatchNaturalTexture( forgePatch_t &p, float unitsPerRepeat ) {
+void Studio_PatchNaturalTexture( studioPatch_t &p, float unitsPerRepeat ) {
 	if ( unitsPerRepeat <= 0.0f ) {
 		unitsPerRepeat = 128.0f;
 	}
@@ -252,7 +252,7 @@ void Forge_PatchNaturalTexture( forgePatch_t &p, float unitsPerRepeat ) {
 }
 
 // the texture repeats exactly repeatS x repeatT times over the patch
-void Forge_PatchFitTexture( forgePatch_t &p, float repeatS, float repeatT ) {
+void Studio_PatchFitTexture( studioPatch_t &p, float repeatS, float repeatT ) {
 	if ( repeatS <= 0.0f ) {
 		repeatS = 1.0f;
 	}
@@ -267,7 +267,7 @@ void Forge_PatchFitTexture( forgePatch_t &p, float repeatS, float repeatT ) {
 }
 
 // shows the other side: mirrors the columns, which reverses every triangle
-void Forge_PatchInvert( forgePatch_t &p ) {
+void Studio_PatchInvert( studioPatch_t &p ) {
 	for ( int row = 0; row < p.height; row++ ) {
 		for ( int col = 0; col < p.width / 2; col++ ) {
 			idSwap( CP( p, row, col ), CP( p, row, p.width - 1 - col ) );
@@ -277,22 +277,22 @@ void Forge_PatchInvert( forgePatch_t &p ) {
 
 /*
 ================
-Forge_PatchCaps
+Studio_PatchCaps
 
 Closes the first and last rows (a cylinder's ends): each cap runs from the edge to the
 centre of the edge, a fan that tessellates into a flat disc. The caps face away from the
 patch, so they close it from the outside.
 ================
 */
-struct forgeCapCtx_t {
+struct studioCapCtx_t {
 	idVec3		away;
 };
 
 static idVec3 WantedAway( const idVec3 &p, const void *ctx ) {
-	return static_cast<const forgeCapCtx_t *>( ctx )->away;
+	return static_cast<const studioCapCtx_t *>( ctx )->away;
 }
 
-void Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps ) {
+void Studio_PatchCaps( const studioPatch_t &p, idList<studioPatch_t> &caps ) {
 	caps.Clear();
 	idVec3 patchCenter( 0, 0, 0 );
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
@@ -315,7 +315,7 @@ void Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps ) {
 			count--;
 		}
 		center /= (float)count;
-		forgePatch_t cap;
+		studioPatch_t cap;
 		InitPatch( cap, p.width, 3, p.material );
 		for ( int col = 0; col < p.width; col++ ) {
 			const idDrawVert &e = CP( p, row, col );
@@ -323,8 +323,8 @@ void Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps ) {
 			CP( cap, 2, col ).xyz = center;
 			CP( cap, 1, col ).xyz = ( e.xyz + center ) * 0.5f;
 		}
-		Forge_PatchNaturalTexture( cap, 128.0f );
-		forgeCapCtx_t ctx;
+		Studio_PatchNaturalTexture( cap, 128.0f );
+		studioCapCtx_t ctx;
 		ctx.away = center - patchCenter;
 		if ( ctx.away.LengthSqr() < 1e-6f ) {
 			continue;
@@ -336,21 +336,21 @@ void Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps ) {
 
 /*
 ================
-Forge_PatchThicken
+Studio_PatchThicken
 
 A back copy of the patch thickness units behind its visible side, facing the other way,
 and optionally the four seams that join their edges into a closed slab.
 ================
 */
-struct forgeSeamCtx_t {
+struct studioSeamCtx_t {
 	idVec3		center;
 };
 
 static idVec3 WantedFromCenter( const idVec3 &p, const void *ctx ) {
-	return p - static_cast<const forgeSeamCtx_t *>( ctx )->center;
+	return p - static_cast<const studioSeamCtx_t *>( ctx )->center;
 }
 
-static idVec3 TessellatedFront( const forgePatch_t &p ) {
+static idVec3 TessellatedFront( const studioPatch_t &p ) {
 	idSurface_Patch s( p.width, p.height );
 	s.SetSize( p.width, p.height );
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
@@ -368,7 +368,7 @@ static idVec3 TessellatedFront( const forgePatch_t &p ) {
 	return sum;
 }
 
-void Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idList<forgePatch_t> &out ) {
+void Studio_PatchThicken( const studioPatch_t &p, float thickness, bool seams, idList<studioPatch_t> &out ) {
 	out.Clear();
 	// control point normals from the grid, signed to agree with the side the renderer draws
 	idList<idVec3> normals;
@@ -389,17 +389,17 @@ void Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idL
 			normals[i] = -normals[i];
 		}
 	}
-	forgePatch_t back = p;
+	studioPatch_t back = p;
 	for ( int i = 0; i < back.verts.Num(); i++ ) {
 		back.verts[i].xyz -= normals[i] * thickness;
 	}
-	Forge_PatchInvert( back );
+	Studio_PatchInvert( back );
 	out.Append( back );
 	if ( !seams ) {
 		return;
 	}
 
-	forgeSeamCtx_t ctx;
+	studioSeamCtx_t ctx;
 	ctx.center.Zero();
 	for ( int i = 0; i < p.verts.Num(); i++ ) {
 		ctx.center += p.verts[i].xyz - normals[i] * ( thickness * 0.5f );
@@ -409,7 +409,7 @@ void Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idL
 	for ( int edge = 0; edge < 4; edge++ ) {
 		const bool alongRow = edge < 2;
 		const int n = alongRow ? p.width : p.height;
-		forgePatch_t seam;
+		studioPatch_t seam;
 		InitPatch( seam, n, 3, p.material );
 		for ( int k = 0; k < n; k++ ) {
 			const int row = alongRow ? ( edge == 0 ? 0 : p.height - 1 ) : k;
@@ -420,7 +420,7 @@ void Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idL
 			CP( seam, 1, k ).xyz = ( front + rear ) * 0.5f;
 			CP( seam, 2, k ).xyz = rear;
 		}
-		Forge_PatchNaturalTexture( seam, 128.0f );
+		Studio_PatchNaturalTexture( seam, 128.0f );
 		OrientPatch( seam, WantedFromCenter, &ctx );
 		out.Append( seam );
 	}
@@ -428,7 +428,7 @@ void Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idL
 
 /*
 ================
-Forge_PatchInsert / Forge_PatchRemove
+Studio_PatchInsert / Studio_PatchRemove
 
 Insert splits the last bezier section of every row (columns) or column (rows) in half
 with de Casteljau, which adds two control points and leaves the shape exactly as it was.
@@ -441,7 +441,7 @@ static idDrawVert Mid( const idDrawVert &a, const idDrawVert &b ) {
 	return v;
 }
 
-static void Transpose( forgePatch_t &p ) {
+static void Transpose( studioPatch_t &p ) {
 	idList<idDrawVert> v;
 	v.SetNum( p.verts.Num() );
 	for ( int row = 0; row < p.height; row++ ) {
@@ -454,11 +454,11 @@ static void Transpose( forgePatch_t &p ) {
 	idSwap( p.horzSubdivisions, p.vertSubdivisions );
 }
 
-bool Forge_PatchInsert( forgePatch_t &p, bool columns ) {
+bool Studio_PatchInsert( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		// work on columns of the transposed grid; transposing twice keeps the winding
 		Transpose( p );
-		const bool ok = Forge_PatchInsert( p, true );
+		const bool ok = Studio_PatchInsert( p, true );
 		Transpose( p );
 		return ok;
 	}
@@ -489,10 +489,10 @@ bool Forge_PatchInsert( forgePatch_t &p, bool columns ) {
 	return true;
 }
 
-bool Forge_PatchRemove( forgePatch_t &p, bool columns ) {
+bool Studio_PatchRemove( studioPatch_t &p, bool columns ) {
 	if ( !columns ) {
 		Transpose( p );
-		const bool ok = Forge_PatchRemove( p, true );
+		const bool ok = Studio_PatchRemove( p, true );
 		Transpose( p );
 		return ok;
 	}
@@ -522,4 +522,4 @@ bool Forge_PatchRemove( forgePatch_t &p, bool columns ) {
 	return true;
 }
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor

@@ -23,32 +23,32 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Forge Editor (whole file)
-// Forge stage 4: the paint volume of blend materials (Doom Eternal style layered materials).
+// Code Modification - Studio Editor (whole file)
+// Studio stage 4: the paint volume of blend materials (Doom Eternal style layered materials).
 // Brush faces have four corners and keep no vertex colors through dmap, so the weights are painted
 // into world space cells instead (see renderer/BlendLayers.h and tr_blendlayers.cpp). Nothing here
-// knows about the UI; Forge.cpp turns mouse strokes into dabs and pushes changes to the renderer.
+// knows about the UI; Studio.cpp turns mouse strokes into dabs and pushes changes to the renderer.
 
-#include "framework/forge/ForgeLocal.h"
+#include "framework/studio/StudioLocal.h"
 
 #include "framework/Common.h"
 #include "framework/FileSystem.h"
 
-static const int FORGE_PAINT_UNDO_STEPS = 16;	// whole volume copies: at most 16 x 8 MB
+static const int STUDIO_PAINT_UNDO_STEPS = 16;	// whole volume copies: at most 16 x 8 MB
 
-forgePaint::forgePaint( void ) {
+studioPaint::studioPaint( void ) {
 	modified = false;
 	Clear();
 }
 
-float forgePaint::CellSize( void ) const {
+float studioPaint::CellSize( void ) const {
 	if ( !HasVolume() ) {
 		return 0.0f;
 	}
 	return ( vol.bounds[1].x - vol.bounds[0].x ) / vol.size[0];
 }
 
-void forgePaint::Clear( void ) {
+void studioPaint::Clear( void ) {
 	vol.bounds.Zero();
 	vol.size[0] = vol.size[1] = vol.size[2] = 0;
 	vol.texels.Clear();
@@ -56,12 +56,12 @@ void forgePaint::Clear( void ) {
 
 /*
 ================
-forgePaint::Create
+studioPaint::Create
 
 Cubic cells snapped to the cell grid, so a refit with the same cell size lines up with the old one.
 ================
 */
-void forgePaint::Create( const idBounds &area, float cellSize ) {
+void studioPaint::Create( const idBounds &area, float cellSize ) {
 	Clear();
 	if ( area.IsCleared() ) {
 		return;
@@ -87,12 +87,12 @@ void forgePaint::Create( const idBounds &area, float cellSize ) {
 
 /*
 ================
-forgePaint::Fit
+studioPaint::Fit
 
 Resamples the old cells (nearest) into a new area; cells outside the old one start unpainted.
 ================
 */
-void forgePaint::Fit( const idBounds &area, float cellSize ) {
+void studioPaint::Fit( const idBounds &area, float cellSize ) {
 	const blendPaintVolume_t old = vol;
 	Create( area, cellSize );
 	if ( !HasVolume() || old.texels.Num() == 0 ) {
@@ -120,7 +120,7 @@ void forgePaint::Fit( const idBounds &area, float cellSize ) {
 	modified = true;
 }
 
-bool forgePaint::Load( const char *mapName ) {
+bool studioPaint::Load( const char *mapName ) {
 	Clear();
 	ClearUndo();
 	modified = false;
@@ -135,7 +135,7 @@ bool forgePaint::Load( const char *mapName ) {
 	return true;
 }
 
-bool forgePaint::Save( const char *mapName ) {
+bool studioPaint::Save( const char *mapName ) {
 	const idStr fileName = R_BlendLayers_FileForMap( idStr( "maps/" ) + mapName );
 	if ( !HasVolume() ) {
 		// a cleared painting must not come back from an older file next to the map
@@ -155,13 +155,13 @@ bool forgePaint::Save( const char *mapName ) {
 
 /*
 ================
-forgePaint::ApplyCell
+studioPaint::ApplyCell
 
 Layers stack in order (layer 2 is drawn over layer 1, layer 3 over both), so painting a layer also
 takes the layers above it away where it lands; otherwise they would keep hiding it.
 ================
 */
-void forgePaint::ApplyCell( byte *cell, float amount, forgePaintChannel_t channel, bool erase ) const {
+void studioPaint::ApplyCell( byte *cell, float amount, studioPaintChannel_t channel, bool erase ) const {
 	bool touched[4] = { false, false, false, false };
 	float target[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	if ( channel == PAINT_BASE ) {
@@ -190,8 +190,8 @@ void forgePaint::ApplyCell( byte *cell, float amount, forgePaintChannel_t channe
 	}
 }
 
-bool forgePaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
-						forgePaintChannel_t channel, bool erase, int mins[3], int maxs[3] ) {
+bool studioPaint::Dab( const idVec3 &center, float radius, float strength, float hardness,
+						studioPaintChannel_t channel, bool erase, int mins[3], int maxs[3] ) {
 	if ( !HasVolume() || radius <= 0.0f || strength <= 0.0f ) {
 		return false;
 	}
@@ -239,22 +239,22 @@ bool forgePaint::Dab( const idVec3 &center, float radius, float strength, float 
 	return any;
 }
 
-void forgePaint::Fill( forgePaintChannel_t channel, bool erase ) {
+void studioPaint::Fill( studioPaintChannel_t channel, bool erase ) {
 	for ( int i = 0; i < vol.texels.Num(); i += 4 ) {
 		ApplyCell( vol.texels.Ptr() + i, 1.0f, channel, erase );
 	}
 	modified = true;
 }
 
-void forgePaint::PushUndo( void ) {
+void studioPaint::PushUndo( void ) {
 	redo.Clear();
-	if ( undo.Num() >= FORGE_PAINT_UNDO_STEPS ) {
+	if ( undo.Num() >= STUDIO_PAINT_UNDO_STEPS ) {
 		undo.RemoveIndex( 0 );
 	}
 	undo.Append( vol );
 }
 
-bool forgePaint::Undo( void ) {
+bool studioPaint::Undo( void ) {
 	if ( !undo.Num() ) {
 		return false;
 	}
@@ -265,7 +265,7 @@ bool forgePaint::Undo( void ) {
 	return true;
 }
 
-bool forgePaint::Redo( void ) {
+bool studioPaint::Redo( void ) {
 	if ( !redo.Num() ) {
 		return false;
 	}
@@ -276,8 +276,8 @@ bool forgePaint::Redo( void ) {
 	return true;
 }
 
-void forgePaint::ClearUndo( void ) {
+void studioPaint::ClearUndo( void ) {
 	undo.Clear();
 	redo.Clear();
 }
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor

@@ -22,17 +22,17 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Forge Editor
-// Forge stage 2: brush geometry tools (convex hull rebuild for vertex/edge/face edits, clipping,
+// Code Modification - Studio Editor
+// Studio stage 2: brush geometry tools (convex hull rebuild for vertex/edge/face edits, clipping,
 // CSG subtract/hollow/merge, primitive shapes) and brush face texture alignment.
 // Everything here works on one convex brush in its entity's space and knows nothing about the UI.
 
-#include "framework/forge/ForgeLocal.h"
+#include "framework/studio/StudioLocal.h"
 
 #include "framework/Common.h"
 
-static const float FORGE_POINT_EPSILON = 0.01f;		// points closer than this are the same vertex
-static const float FORGE_PLANE_EPSILON = 0.02f;		// points closer than this to a plane are on it
+static const float STUDIO_POINT_EPSILON = 0.01f;		// points closer than this are the same vertex
+static const float STUDIO_PLANE_EPSILON = 0.02f;		// points closer than this to a plane are on it
 
 /*
 ===============================================================================
@@ -42,7 +42,7 @@ static const float FORGE_PLANE_EPSILON = 0.02f;		// points closer than this to a
 ===============================================================================
 */
 
-bool Forge_BrushIsValid( const forgeBrush &b ) {
+bool Studio_BrushIsValid( const studioBrush &b ) {
 	if ( b.sides.Num() < 4 || b.windings.Num() != b.sides.Num() || b.bounds.IsCleared() ) {
 		return false;
 	}
@@ -58,13 +58,13 @@ bool Forge_BrushIsValid( const forgeBrush &b ) {
 
 /*
 ================
-Forge_CleanBrush
+Studio_CleanBrush
 
 Drops sides that ended up with no face (their plane doesn't touch the volume), the
 way the classic editor tidies a brush after clipping, so the saved brush stays minimal.
 ================
 */
-void Forge_CleanBrush( forgeBrush &b ) {
+void Studio_CleanBrush( studioBrush &b ) {
 	b.BuildWindings();
 	for ( int i = b.sides.Num() - 1; i >= 0; i-- ) {
 		if ( b.windings[i].GetNumPoints() < 3 ) {
@@ -74,7 +74,7 @@ void Forge_CleanBrush( forgeBrush &b ) {
 	b.BuildWindings();
 }
 
-void Forge_BrushPoints( const forgeBrush &b, idList<idVec3> &pts ) {
+void Studio_BrushPoints( const studioBrush &b, idList<idVec3> &pts ) {
 	pts.Clear();
 	for ( int i = 0; i < b.windings.Num(); i++ ) {
 		const idWinding &w = b.windings[i];
@@ -82,7 +82,7 @@ void Forge_BrushPoints( const forgeBrush &b, idList<idVec3> &pts ) {
 			const idVec3 p = w[k].ToVec3();
 			bool found = false;
 			for ( int j = 0; j < pts.Num() && !found; j++ ) {
-				found = pts[j].Compare( p, FORGE_POINT_EPSILON );
+				found = pts[j].Compare( p, STUDIO_POINT_EPSILON );
 			}
 			if ( !found ) {
 				pts.Append( p );
@@ -105,7 +105,7 @@ void Forge_BrushPoints( const forgeBrush &b, idList<idVec3> &pts ) {
 ===============================================================================
 */
 
-void Forge_DefaultTexMat( idVec3 texMat[2], float size ) {
+void Studio_DefaultTexMat( idVec3 texMat[2], float size ) {
 	texMat[0].Set( 1.0f / size, 0.0f, 0.0f );
 	texMat[1].Set( 0.0f, 1.0f / size, 0.0f );
 }
@@ -124,7 +124,7 @@ static void FaceTextureAxes( const idPlane &plane, idVec3 &texX, idVec3 &texY ) 
 	texY = v[1].ToVec3();
 }
 
-void Forge_TexMatToParams( const idVec3 texMat[2], forgeTexParams_t &p ) {
+void Studio_TexMatToParams( const idVec3 texMat[2], studioTexParams_t &p ) {
 	const float lenS = idMath::Sqrt( texMat[0].x * texMat[0].x + texMat[0].y * texMat[0].y );
 	const float lenT = idMath::Sqrt( texMat[1].x * texMat[1].x + texMat[1].y * texMat[1].y );
 	p.sizeS = lenS > 1e-8f ? 1.0f / lenS : 128.0f;
@@ -139,7 +139,7 @@ void Forge_TexMatToParams( const idVec3 texMat[2], forgeTexParams_t &p ) {
 	p.offsetT = texMat[1].z;
 }
 
-void Forge_ParamsToTexMat( const forgeTexParams_t &p, idVec3 texMat[2] ) {
+void Studio_ParamsToTexMat( const studioTexParams_t &p, idVec3 texMat[2] ) {
 	float s, c;
 	idMath::SinCos( DEG2RAD( p.rotation ), s, c );
 	const float sizeS = idMath::Fabs( p.sizeS ) > 1e-4f ? p.sizeS : 1e-4f;
@@ -150,19 +150,19 @@ void Forge_ParamsToTexMat( const forgeTexParams_t &p, idVec3 texMat[2] ) {
 
 /*
 ================
-Forge_FitTexture
+Studio_FitTexture
 
 Scales and shifts the face's texture so it repeats exactly repeatS x repeatT times across
 the face, keeping its rotation. origin is the entity origin (textures use world positions).
 ================
 */
-void Forge_FitTexture( forgeBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin ) {
+void Studio_FitTexture( studioBrush &b, int side, float repeatS, float repeatT, const idVec3 &origin ) {
 	if ( side < 0 || side >= b.sides.Num() || b.windings[side].GetNumPoints() < 3 ) {
 		return;
 	}
-	forgeBrushSide_t &s = b.sides[side];
-	forgeTexParams_t p;
-	Forge_TexMatToParams( s.texMat, p );
+	studioBrushSide_t &s = b.sides[side];
+	studioTexParams_t p;
+	Studio_TexMatToParams( s.texMat, p );
 	idVec3 texX, texY;
 	FaceTextureAxes( s.plane, texX, texY );
 	float sn, cs;
@@ -188,11 +188,11 @@ void Forge_FitTexture( forgeBrush &b, int side, float repeatS, float repeatT, co
 	p.sizeT = Max( maxV - minV, 0.01f ) / repeatT;
 	p.offsetS = -minU / p.sizeS;
 	p.offsetT = -minV / p.sizeT;
-	Forge_ParamsToTexMat( p, s.texMat );
+	Studio_ParamsToTexMat( p, s.texMat );
 }
 
 // keeps a face's texture where it was when its plane changed slightly (vertex edits, clipping caps)
-static void CopyTextureFrom( forgeBrushSide_t &dst, const forgeBrush *source, const char *fallbackMaterial ) {
+static void CopyTextureFrom( studioBrushSide_t &dst, const studioBrush *source, const char *fallbackMaterial ) {
 	int best = -1;
 	float bestDot = -2.0f;
 	if ( source ) {
@@ -210,7 +210,7 @@ static void CopyTextureFrom( forgeBrushSide_t &dst, const forgeBrush *source, co
 		dst.texMat[1] = source->sides[best].texMat[1];
 	} else {
 		dst.material = ( best >= 0 && !fallbackMaterial ) ? source->sides[best].material.c_str() : ( fallbackMaterial ? fallbackMaterial : "_default" );
-		Forge_DefaultTexMat( dst.texMat, 128.0f );
+		Studio_DefaultTexMat( dst.texMat, 128.0f );
 	}
 }
 
@@ -223,12 +223,12 @@ static void CopyTextureFrom( forgeBrushSide_t &dst, const forgeBrush *source, co
 ===============================================================================
 */
 
-bool Forge_BrushFromPoints( const idList<idVec3> &input, const forgeBrush *texSource, const char *material, forgeBrush &out ) {
+bool Studio_BrushFromPoints( const idList<idVec3> &input, const studioBrush *texSource, const char *material, studioBrush &out ) {
 	idList<idVec3> pts;
 	for ( int i = 0; i < input.Num(); i++ ) {
 		bool found = false;
 		for ( int j = 0; j < pts.Num() && !found; j++ ) {
-			found = pts[j].Compare( input[i], FORGE_POINT_EPSILON );
+			found = pts[j].Compare( input[i], STUDIO_POINT_EPSILON );
 		}
 		if ( !found ) {
 			pts.Append( input[i] );
@@ -250,9 +250,9 @@ bool Forge_BrushFromPoints( const idList<idVec3> &input, const forgeBrush *texSo
 				int front = 0, back = 0;
 				for ( int m = 0; m < pts.Num() && !( front && back ); m++ ) {
 					const float s = n * pts[m] - d;
-					if ( s > FORGE_PLANE_EPSILON ) {
+					if ( s > STUDIO_PLANE_EPSILON ) {
 						front++;
-					} else if ( s < -FORGE_PLANE_EPSILON ) {
+					} else if ( s < -STUDIO_PLANE_EPSILON ) {
 						back++;
 					}
 				}
@@ -266,7 +266,7 @@ bool Forge_BrushFromPoints( const idList<idVec3> &input, const forgeBrush *texSo
 				idPlane p = front ? idPlane( -n, -d ) : idPlane( n, d );
 				bool dup = false;
 				for ( int q = 0; q < planes.Num() && !dup; q++ ) {
-					dup = planes[q].Normal() * p.Normal() > 0.9999f && idMath::Fabs( planes[q].Dist() - p.Dist() ) < FORGE_PLANE_EPSILON;
+					dup = planes[q].Normal() * p.Normal() > 0.9999f && idMath::Fabs( planes[q].Dist() - p.Dist() ) < STUDIO_PLANE_EPSILON;
 				}
 				if ( !dup ) {
 					planes.Append( p );
@@ -284,15 +284,15 @@ bool Forge_BrushFromPoints( const idList<idVec3> &input, const forgeBrush *texSo
 		out.epairs = texSource->epairs;
 	}
 	for ( int i = 0; i < planes.Num(); i++ ) {
-		forgeBrushSide_t &s = out.sides.Alloc();
+		studioBrushSide_t &s = out.sides.Alloc();
 		s.plane = planes[i];
 		CopyTextureFrom( s, texSource, texSource ? NULL : material );
 		if ( !texSource && material ) {
 			s.material = material;
 		}
 	}
-	Forge_CleanBrush( out );
-	return Forge_BrushIsValid( out );
+	Studio_CleanBrush( out );
+	return Studio_BrushIsValid( out );
 }
 
 /*
@@ -305,16 +305,16 @@ bool Forge_BrushFromPoints( const idList<idVec3> &input, const forgeBrush *texSo
 
 /*
 ================
-Forge_ClipBrush
+Studio_ClipBrush
 
 Keeps the part of the brush in front of the plane (keepFront) or behind it. The new face
 gets capMaterial, or the material of the brush face most like it when capMaterial is NULL.
 Returns false when nothing is left.
 ================
 */
-bool Forge_ClipBrush( const forgeBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, forgeBrush &out ) {
+bool Studio_ClipBrush( const studioBrush &in, const idPlane &plane, bool keepFront, const char *capMaterial, studioBrush &out ) {
 	out = in;
-	forgeBrushSide_t cap;
+	studioBrushSide_t cap;
 	// brush planes face outward: keeping the front means the new face looks back along the plane
 	cap.plane = keepFront ? -plane : plane;
 	CopyTextureFrom( cap, &in, NULL );
@@ -322,20 +322,20 @@ bool Forge_ClipBrush( const forgeBrush &in, const idPlane &plane, bool keepFront
 		cap.material = capMaterial;
 	}
 	out.sides.Append( cap );
-	Forge_CleanBrush( out );
-	return Forge_BrushIsValid( out );
+	Studio_CleanBrush( out );
+	return Studio_BrushIsValid( out );
 }
 
 // true when the brush has volume on both sides of the plane
-bool Forge_BrushCrossesPlane( const forgeBrush &b, const idPlane &plane ) {
+bool Studio_BrushCrossesPlane( const studioBrush &b, const idPlane &plane ) {
 	bool front = false, back = false;
 	for ( int i = 0; i < b.windings.Num(); i++ ) {
 		const idWinding &w = b.windings[i];
 		for ( int k = 0; k < w.GetNumPoints(); k++ ) {
 			const float d = plane.Distance( w[k].ToVec3() );
-			if ( d > FORGE_PLANE_EPSILON ) {
+			if ( d > STUDIO_PLANE_EPSILON ) {
 				front = true;
-			} else if ( d < -FORGE_PLANE_EPSILON ) {
+			} else if ( d < -STUDIO_PLANE_EPSILON ) {
 				back = true;
 			}
 		}
@@ -345,27 +345,27 @@ bool Forge_BrushCrossesPlane( const forgeBrush &b, const idPlane &plane ) {
 
 /*
 ================
-Forge_SubtractBrush
+Studio_SubtractBrush
 
 Classic carve: peel off the parts of target outside each plane of the cutter; what is
 left at the end is inside the cutter and goes away. Returns false (and no fragments) when
 the brushes don't overlap, so the target is left alone.
 ================
 */
-bool Forge_SubtractBrush( const forgeBrush &target, const forgeBrush &cutter, idList<forgeBrush> &fragments ) {
+bool Studio_SubtractBrush( const studioBrush &target, const studioBrush &cutter, idList<studioBrush> &fragments ) {
 	fragments.Clear();
 	if ( !target.bounds.IntersectsBounds( cutter.bounds ) ) {
 		return false;
 	}
-	forgeBrush rest = target;
+	studioBrush rest = target;
 	for ( int i = 0; i < cutter.sides.Num(); i++ ) {
 		const idPlane &p = cutter.sides[i].plane;
-		if ( !Forge_BrushCrossesPlane( rest, p ) ) {
+		if ( !Studio_BrushCrossesPlane( rest, p ) ) {
 			// entirely outside this plane: no overlap at all; entirely inside: nothing to peel
 			bool outside = true;
 			for ( int s = 0; s < rest.windings.Num() && outside; s++ ) {
 				for ( int k = 0; k < rest.windings[s].GetNumPoints() && outside; k++ ) {
-					outside = p.Distance( rest.windings[s][k].ToVec3() ) > -FORGE_PLANE_EPSILON;
+					outside = p.Distance( rest.windings[s][k].ToVec3() ) > -STUDIO_PLANE_EPSILON;
 				}
 			}
 			if ( outside ) {
@@ -374,12 +374,12 @@ bool Forge_SubtractBrush( const forgeBrush &target, const forgeBrush &cutter, id
 			}
 			continue;
 		}
-		forgeBrush outsidePart;
-		if ( Forge_ClipBrush( rest, p, true, NULL, outsidePart ) ) {
+		studioBrush outsidePart;
+		if ( Studio_ClipBrush( rest, p, true, NULL, outsidePart ) ) {
 			fragments.Append( outsidePart );
 		}
-		forgeBrush insidePart;
-		if ( !Forge_ClipBrush( rest, p, false, NULL, insidePart ) ) {
+		studioBrush insidePart;
+		if ( !Studio_ClipBrush( rest, p, false, NULL, insidePart ) ) {
 			fragments.Clear();
 			return false;
 		}
@@ -390,13 +390,13 @@ bool Forge_SubtractBrush( const forgeBrush &target, const forgeBrush &cutter, id
 
 /*
 ================
-Forge_HollowBrush
+Studio_HollowBrush
 
 One wall per face, thickness units deep, like the classic editor's hollow. The walls
 overlap at the edges, which dmap handles fine.
 ================
 */
-void Forge_HollowBrush( const forgeBrush &b, float thickness, idList<forgeBrush> &walls ) {
+void Studio_HollowBrush( const studioBrush &b, float thickness, idList<studioBrush> &walls ) {
 	walls.Clear();
 	for ( int i = 0; i < b.sides.Num(); i++ ) {
 		if ( b.windings[i].GetNumPoints() < 3 ) {
@@ -405,8 +405,8 @@ void Forge_HollowBrush( const forgeBrush &b, float thickness, idList<forgeBrush>
 		const idPlane &face = b.sides[i].plane;
 		// keep what lies within thickness of this face: in front of the plane moved inward
 		idPlane inner( face.Normal(), face.Dist() - thickness );
-		forgeBrush wall;
-		if ( Forge_ClipBrush( b, inner, true, NULL, wall ) ) {
+		studioBrush wall;
+		if ( Studio_ClipBrush( b, inner, true, NULL, wall ) ) {
 			walls.Append( wall );
 		}
 	}
@@ -421,7 +421,7 @@ void Forge_HollowBrush( const forgeBrush &b, float thickness, idList<forgeBrush>
 ===============================================================================
 */
 
-bool Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, forgeBrush &out ) {
+bool Studio_MakeShape( studioShape_t shape, const idBounds &bounds, int upAxis, int numSides, const char *material, studioBrush &out ) {
 	const int ua = upAxis;
 	const int a0 = ( ua + 1 ) % 3;
 	const int a1 = ( ua + 2 ) % 3;
@@ -430,7 +430,7 @@ bool Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, in
 	idList<idVec3> pts;
 
 	// a point on the base or top ring, angle in radians, level 0 = bottom, 1 = top
-	#define FORGE_RING( angle, level, scale ) { idVec3 p_; p_[a0] = c[a0] + idMath::Cos( angle ) * h[a0] * ( scale ); \
+	#define STUDIO_RING( angle, level, scale ) { idVec3 p_; p_[a0] = c[a0] + idMath::Cos( angle ) * h[a0] * ( scale ); \
 		p_[a1] = c[a1] + idMath::Sin( angle ) * h[a1] * ( scale ); p_[ua] = bounds[ level ][ua]; pts.Append( p_ ); }
 
 	switch ( shape ) {
@@ -449,9 +449,9 @@ bool Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, in
 			const float scale = 1.0f / idMath::Cos( idMath::PI / numSides );
 			for ( int i = 0; i < numSides; i++ ) {
 				const float a = offset + idMath::TWO_PI * i / numSides;
-				FORGE_RING( a, 0, scale );
+				STUDIO_RING( a, 0, scale );
 				if ( shape == SHAPE_CYLINDER ) {
-					FORGE_RING( a, 1, scale );
+					STUDIO_RING( a, 1, scale );
 				}
 			}
 			if ( shape == SHAPE_CONE ) {
@@ -512,14 +512,14 @@ bool Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, in
 			break;
 		}
 	}
-	#undef FORGE_RING
+	#undef STUDIO_RING
 
-	if ( !Forge_BrushFromPoints( pts, NULL, material, out ) ) {
+	if ( !Studio_BrushFromPoints( pts, NULL, material, out ) ) {
 		return false;
 	}
 	for ( int i = 0; i < out.sides.Num(); i++ ) {
 		out.sides[i].material = material;
-		Forge_DefaultTexMat( out.sides[i].texMat, 128.0f );
+		Studio_DefaultTexMat( out.sides[i].texMat, 128.0f );
 	}
 	return true;
 }
@@ -534,16 +534,16 @@ bool Forge_MakeShape( forgeShape_t shape, const idBounds &bounds, int upAxis, in
 
 /*
 ================
-Forge_MoveBrushPoints
+Studio_MoveBrushPoints
 
 Moves every brush vertex that matches one of the given points by delta and rebuilds the
 brush as the hull of the result, keeping each face's texture from the most similar old
 face. Fails (leaving out untouched) if the result has no volume.
 ================
 */
-bool Forge_MoveBrushPoints( const forgeBrush &in, const idList<idVec3> &points, const idVec3 &delta, forgeBrush &out ) {
+bool Studio_MoveBrushPoints( const studioBrush &in, const idList<idVec3> &points, const idVec3 &delta, studioBrush &out ) {
 	idList<idVec3> pts;
-	Forge_BrushPoints( in, pts );
+	Studio_BrushPoints( in, pts );
 	bool moved = false;
 	for ( int i = 0; i < pts.Num(); i++ ) {
 		for ( int j = 0; j < points.Num(); j++ ) {
@@ -558,7 +558,7 @@ bool Forge_MoveBrushPoints( const forgeBrush &in, const idList<idVec3> &points, 
 		out = in;
 		return true;
 	}
-	return Forge_BrushFromPoints( pts, &in, NULL, out );
+	return Studio_BrushFromPoints( pts, &in, NULL, out );
 }
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor

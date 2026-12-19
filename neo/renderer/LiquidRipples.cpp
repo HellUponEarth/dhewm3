@@ -94,7 +94,7 @@ static struct {
 	int						numRects;
 	int						rectsView;			// tr.viewCount the rects belong to
 	idList<liquidTrack_t>	tracks;				// by entityDef index
-	const idRenderWorld *	previewWorld;		// Code Modification - Forge Editor: editor world that may run the field
+	const idRenderWorld *	previewWorld;		// Code Modification - Studio Editor: editor world that may run the field
 	float					env[4];				// world xy -> texture uv: scale x, scale y, offset x, offset y
 } lr;
 
@@ -383,7 +383,7 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 		return;
 	}
 	const idRenderWorldLocal *world = static_cast<const idRenderWorldLocal *>( viewDef->renderWorld );
-	// Code Modification - Forge Editor: the editor's liquid preview runs the field in its own world
+	// Code Modification - Studio Editor: the editor's liquid preview runs the field in its own world
 	// (no map name) and without the interactive water switch.
 	const bool preview = ( lr.previewWorld != NULL && viewDef->renderWorld == lr.previewWorld );
 	if ( ( world->mapName.Length() == 0 && !preview ) || lr.frameCount == tr.frameCount ) {
@@ -392,7 +392,7 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 	lr.frameCount = tr.frameCount;
 
 	if ( ( !preview && cvarSystem->GetCVarInteger( "r_liquidSim" ) != 1 ) || !r_liquidRipples.GetBool() ) {
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 		LR_UploadFlat();
 		return;
 	}
@@ -440,7 +440,7 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 	LR_Upload();
 }
 
-// Code Modification - Forge Editor
+// Code Modification - Studio Editor
 /*
 ====================
 R_LiquidRipples_SetPreviewWorld / R_LiquidRipples_Splash
@@ -460,7 +460,7 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 	LR_Disturb( pos.x, pos.y, idMath::ClampFloat( 4.0f, 128.0f, radius ), idMath::ClampFloat( 0.0f, 400.0f, amount ) );
 	lr.active = true;
 }
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor
 
 // Code Modification - Vulkan Renderer Stage 12: RB_LiquidRipples_SetProgramEnv set the ARB program
 // environment of the deleted GL back end; the world to texture mapping stays in lr.env

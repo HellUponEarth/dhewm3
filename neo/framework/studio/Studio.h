@@ -22,23 +22,23 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-#ifndef __FORGE_H__
-#define __FORGE_H__
+#ifndef __STUDIO_H__
+#define __STUDIO_H__
 
-// Code Modification - Forge Editor
+// Code Modification - Studio Editor
 /*
 ===============================================================================
 
-	Forge: the in-engine level editor.
+	Studio: the in-engine level editor.
 
-	Forge is an editor mode of the engine executable, separate from gameplay.
+	Studio is an editor mode of the engine executable, separate from gameplay.
 	It edits its own map document (loaded from and saved to .map files),
 	renders it with the engine's own renderer in a free-fly 3D view plus
 	optional top/front/side grid views, and draws its panels with Dear ImGui.
 	Play-testing saves the map, compiles it with the built-in dmap/AAS
 	compilers and starts it; F8 returns from the play-test to the editor.
 
-	It is only entered through the "forge" console command or the launcher's
+	It is only entered through the "studio" console command or the launcher's
 	Editor button, so the normal game path is unchanged unless it is used.
 	It needs Dear ImGui; in builds without ImGui (or dedicated servers) every
 	function here is a harmless stub and the command just prints a message.
@@ -46,28 +46,28 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===============================================================================
 */
 
-// registers the "forge" command and the forge_* cvars' commands (called from idCommonLocal::InitCommands)
-void	Forge_RegisterCommands( void );
+// registers the "studio" command and the studio_* cvars' commands (called from idCommonLocal::InitCommands)
+void	Studio_RegisterCommands( void );
 
 // frees the editor's render world and document (called before the renderer shuts down)
-void	Forge_Shutdown( void );
+void	Studio_Shutdown( void );
 
 // true while the editor owns the screen (UI + editor scene, no game running)
-bool	Forge_IsEditing( void );
+bool	Studio_IsEditing( void );
 
-// true while a map started with Forge's Play button is running (F8 returns to the editor)
-bool	Forge_IsPlaytesting( void );
+// true while a map started with Studio's Play button is running (F8 returns to the editor)
+bool	Studio_IsPlaytesting( void );
 
 // called from D3::ImGuiHooks::NewFrame() while the editor is open: builds all editor UI
-void	Forge_DrawUI( void );
+void	Studio_DrawUI( void );
 
-// called from idSessionLocal::Draw() instead of the menu/game drawing while Forge_IsEditing()
-void	Forge_DrawScene( void );
+// called from idSessionLocal::Draw() instead of the menu/game drawing while Studio_IsEditing()
+void	Studio_DrawScene( void );
 
 // called from D3::ImGuiHooks::ProcessEvent() for every key press while playtesting,
 // returns true if the key was used (F8 = back to the editor)
-bool	Forge_PlaytestKey( bool isF8 );
+bool	Studio_PlaytestKey( bool isF8 );
 
-// End of Code Modification - Forge Editor
+// End of Code Modification - Studio Editor
 
-#endif /* !__FORGE_H__ */
+#endif /* !__STUDIO_H__ */

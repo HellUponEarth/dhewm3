@@ -36,7 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/Session_local.h"
-#include "framework/forge/Forge.h" // Code Modification - Forge Editor
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -2501,12 +2501,12 @@ void idSessionLocal::Draw() {
 	D3P_ScopedCPUSample(Session_Draw);
 	bool fullConsole = false;
 
-	// Code Modification - Forge Editor: while the level editor is open it draws its own scene instead
+	// Code Modification - Studio Editor: while the level editor is open it draws its own scene instead
 	// of the menus or the game; the console and wipes below are still drawn on top as usual
-	if ( Forge_IsEditing() && !insideExecuteMapChange ) {
-		Forge_DrawScene();
+	if ( Studio_IsEditing() && !insideExecuteMapChange ) {
+		Studio_DrawScene();
 	} else
-	// End of Code Modification - Forge Editor
+	// End of Code Modification - Studio Editor
 	if ( insideExecuteMapChange ) {
 		if ( guiLoading ) {
 			guiLoading->Redraw( com_frameTime );

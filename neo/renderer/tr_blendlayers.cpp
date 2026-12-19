@@ -40,7 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 // saved next to the map as maps/<map>.blendpaint:
 //   R, G, B = weight of blend layer 1, 2, 3 (each one is painted over the layers before it)
 //   A       = wetness (darker diffuse, brighter and smoother specular, flatter normal)
-// The level editor (Forge) paints it; this file loads it with the map and keeps the CPU copy.
+// The level editor (Studio) paints it; this file loads it with the map and keeps the CPU copy.
 // Code Modification - Vulkan Renderer Stage 12: the Vulkan material pass uploads the volume as a 3D
 // texture (R_BlendLayers_ActiveVolume) and mixes the layers' bump / diffuse / specular maps there;
 // the GL drawing that used to live here is gone with the GL renderer.
