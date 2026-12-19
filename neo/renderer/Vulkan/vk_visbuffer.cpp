@@ -594,12 +594,17 @@ void VK_ViewProjection( const viewDef_t *view, float out[16] ) {
 
 void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkv.haveView = false;
-	// subviews (mirrors, cameras, portals) come with stage 6; until then only the main views cull, so
-	// they don't replace the main view's last frame visibility
-	if ( !vkv.initialized || scenePass < 0 || view->isSubview || VK_Scene_NumInstances() <= 0 ) {
+	if ( !vkv.initialized || scenePass < 0 || VK_Scene_NumInstances() <= 0 ) {
 		return;
 	}
-	VK_ReadStats();
+	// Code Modification - Vulkan Renderer Stage 6: views other than the history view (subviews, GUI 3D views)
+	// have no last frame of their own: they draw everything in the frustum in phase 0 (no HZB, no phase 1)
+	// and leave the visibility, the previous view projection and the statistics to the history view
+	const bool historyView = VK_Backend_IsHistoryView();
+	if ( historyView ) {
+		VK_ReadStats();
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 	VK_EnsureTargets();
 	VK_EnsureBuffers();
 	if ( !vkv.initialized ) {
@@ -629,9 +634,15 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkViewConstants_t &c = vkv.constants;
 	memset( &c, 0, sizeof( c ) );
 	VK_ViewProjection( view, c.viewProj );
-	memcpy( c.prevViewProj, vkv.havePrevViewProj ? vkv.prevViewProj : c.viewProj, sizeof( c.prevViewProj ) );
-	memcpy( vkv.prevViewProj, c.viewProj, sizeof( vkv.prevViewProj ) );
-	vkv.havePrevViewProj = true;
+	// Code Modification - Vulkan Renderer Stage 6: only the history view moves the previous projection on
+	if ( historyView ) {
+		memcpy( c.prevViewProj, vkv.havePrevViewProj ? vkv.prevViewProj : c.viewProj, sizeof( c.prevViewProj ) );
+		memcpy( vkv.prevViewProj, c.viewProj, sizeof( vkv.prevViewProj ) );
+		vkv.havePrevViewProj = true;
+	} else {
+		memcpy( c.prevViewProj, c.viewProj, sizeof( c.prevViewProj ) );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 	c.viewOrigin[0] = view->renderView.vieworg[0];
 	c.viewOrigin[1] = view->renderView.vieworg[1];
 	c.viewOrigin[2] = view->renderView.vieworg[2];
@@ -654,6 +665,23 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	// without occlusion culling every instance counts as visible last frame: phase 0 draws all of them
 	// and phase 1 adds nothing
 	c.counts[3] = r_vkOcclusionCulling.GetBool() ? 0u : VIS_FLAG_NO_OCCLUSION;
+	// Code Modification - Vulkan Renderer Stage 6: subview flags and the mirror clip plane (world space,
+	// the positive side is visible, as R_GlobalPlaneToLocal() uses it for the stage shaders)
+	if ( !historyView ) {
+		c.counts[3] |= VIS_FLAG_NO_OCCLUSION | VIS_FLAG_NO_HISTORY;
+	}
+	if ( view->isMirror ) {
+		c.counts[3] |= VIS_FLAG_MIRROR;
+	}
+	if ( view->numClipPlanes > 0 ) {
+		for ( int i = 0; i < 4; i++ ) {
+			c.clipPlane[i] = view->clipPlanes[0][i];
+		}
+	} else {
+		c.clipPlane[0] = c.clipPlane[1] = c.clipPlane[2] = 0.0f;
+		c.clipPlane[3] = 1.0f;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// the passes are recorded later (VK_Graph_Execute), so they get their own copy of the frame state
 	vkv.recordClearVisible = vkv.clearVisible;
@@ -663,12 +691,17 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	int setup = VK_Graph_AddPass( "vis setup", VKQ_GRAPHICS, VK_VisSetupPass, NULL );
 	VK_Graph_AddPass( "cull phase 0", VKQ_GRAPHICS, VK_CullPhase0Pass, NULL );
 	VK_Graph_AddPass( "visibility buffer phase 0", VKQ_GRAPHICS, VK_RasterPhase0Pass, NULL );
+	(void)setup;
+	vkv.haveView = true;
+	// Code Modification - Vulkan Renderer Stage 6: phase 1 and the history for the history view only
+	if ( !historyView ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 	VK_Graph_AddPass( "HZB", VKQ_GRAPHICS, VK_HzbPass, NULL );
 	VK_Graph_AddPass( "cull phase 1", VKQ_GRAPHICS, VK_CullPhase1Pass, NULL );
 	VK_Graph_AddPass( "visibility buffer phase 1", VKQ_GRAPHICS, VK_RasterPhase1Pass, NULL );
-	(void)setup;
 	vkv.readbackPending[vkr.frameIndex] = true;
-	vkv.haveView = true;
 	// the next frame reads the visibility this frame writes
 	vkv.visibleCurrent ^= 1;
 }

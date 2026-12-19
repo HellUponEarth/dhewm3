@@ -133,6 +133,11 @@ static struct {
 	nvrhi::FramebufferHandle		decalFramebuffer;
 	nvrhi::TextureHandle			tileRates;
 	nvrhi::TextureHandle			viewDepth;		// Code Modification - Vulkan Renderer Stage 5: R32F clip w
+	// Code Modification - Vulkan Renderer Stage 6: the history view's albedo and motion, the VRCS rate
+	// source of the next frame (subviews drawn before the main view overwrite the G-buffer itself)
+	nvrhi::TextureHandle			historyAlbedo;
+	nvrhi::TextureHandle			historyMotion;
+	// End of Code Modification - Vulkan Renderer Stage 6
 	int								targetWidth, targetHeight;
 	uint32_t						tileCapacity;		// per material type
 
@@ -311,6 +316,7 @@ void VK_Material_Shutdown( void ) {
 	vkm.decalFramebuffer = nullptr;
 	vkm.tileRates = nullptr;
 	vkm.viewDepth = nullptr;	// Code Modification - Vulkan Renderer Stage 5
+	vkm.historyAlbedo = vkm.historyMotion = nullptr;	// Code Modification - Vulkan Renderer Stage 6
 	vkm.tiles = vkm.tileCounts = vkm.args = nullptr;
 	vkm.targetWidth = vkm.targetHeight = 0;
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
@@ -350,6 +356,11 @@ static void VK_EnsureMaterialTargets( void ) {
 		vkm.gbuffer[i] = VK_MaterialTarget( vkGBufferNames[i], vkr.width, vkr.height, vkGBufferFormats[i], true, false );
 	}
 	vkm.viewDepth = VK_MaterialTarget( "G-buffer view depth", vkr.width, vkr.height, nvrhi::Format::R32_FLOAT, true, false );	// Code Modification - Vulkan Renderer Stage 5
+	// Code Modification - Vulkan Renderer Stage 6: VRCS history copies (same formats: copied, not converted)
+	vkm.historyAlbedo = VK_MaterialTarget( "VRCS history albedo", vkr.width, vkr.height, vkGBufferFormats[VK_GBUFFER_ALBEDO], false, false );
+	vkm.historyMotion = VK_MaterialTarget( "VRCS history motion", vkr.width, vkr.height, vkGBufferFormats[VK_GBUFFER_MOTION], false, false );
+	vkm.prevRenderWidth = vkm.prevRenderHeight = 0;	// no history at the new size
+	// End of Code Modification - Vulkan Renderer Stage 6
 	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
@@ -408,8 +419,10 @@ static void VK_EnsureMaterialSets( void ) {
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, VK_VisBuffer_Clusters() ) );
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 10, VK_Scene_Surfaces() ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
-	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.gbuffer[VK_GBUFFER_ALBEDO] ) );
-	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 16, vkm.gbuffer[VK_GBUFFER_MOTION] ) );
+	// Code Modification - Vulkan Renderer Stage 6: last frame's history view, not whatever view drew last
+	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.historyAlbedo ) );
+	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 16, vkm.historyMotion ) );
+	// End of Code Modification - Vulkan Renderer Stage 6
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tiles ) );
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.tileCounts ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkm.tileRates ) );
@@ -531,6 +544,15 @@ static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( vkm.renderWidth + 7 ) / 8, ( vkm.renderHeight + 7 ) / 8 );
 }
 
+// Code Modification - Vulkan Renderer Stage 6: keeps the history view's final albedo and motion (after decals)
+// for the next frame's VRCS classification. Two copies of the rendered area: about 8 bytes per pixel.
+static void VK_VrcsHistoryPass( nvrhi::ICommandList *cmd, void * ) {
+	nvrhi::TextureSlice slice = nvrhi::TextureSlice().setOrigin( 0, 0, 0 ).setWidth( (uint32_t)vkm.renderWidth ).setHeight( (uint32_t)vkm.renderHeight ).setDepth( 1 );
+	cmd->copyTexture( vkm.historyAlbedo, slice, vkm.gbuffer[VK_GBUFFER_ALBEDO], slice );
+	cmd->copyTexture( vkm.historyMotion, slice, vkm.gbuffer[VK_GBUFFER_MOTION], slice );
+}
+// End of Code Modification - Vulkan Renderer Stage 6
+
 /*
 ================================================================================================
 
@@ -557,14 +579,22 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	memset( &c, 0, sizeof( c ) );
 	c.tileCapacity = vkm.tileCapacity;
 	// last frame's image is the rate source; there is none in the first frame (or after a resize)
-	c.vrcs = r_vkVRCS.GetBool() && vkm.prevRenderWidth > 0 ? 1 : 0;
+	// Code Modification - Vulkan Renderer Stage 6: and none for subviews and GUI 3D views, which shade
+	// every pixel and keep the history view's size
+	const bool historyView = VK_Backend_IsHistoryView();
+	c.vrcs = r_vkVRCS.GetBool() && historyView && vkm.prevRenderWidth > 0 ? 1 : 0;
+	// End of Code Modification - Vulkan Renderer Stage 6
 	c.contrastLimit = r_vkVRCSContrast.GetFloat();
 	c.motionLimit = r_vkVRCSMotion.GetFloat();
 	c.darkLimit = r_vkVRCSDark.GetFloat();
 	c.previousScale[0] = vkm.prevRenderWidth > 0 ? (float)vkm.prevRenderWidth / vkm.renderWidth : 1.0f;
 	c.previousScale[1] = vkm.prevRenderHeight > 0 ? (float)vkm.prevRenderHeight / vkm.renderHeight : 1.0f;
-	vkm.prevRenderWidth = vkm.renderWidth;
-	vkm.prevRenderHeight = vkm.renderHeight;
+	// Code Modification - Vulkan Renderer Stage 6: the history view only
+	if ( historyView ) {
+		vkm.prevRenderWidth = vkm.renderWidth;
+		vkm.prevRenderHeight = vkm.renderHeight;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// Vulkan depth of the view's projection as depth = alpha + beta / w (VK_ViewProjection moves the
 	// OpenGL depth range to [0, 1]): the decal pass's distance test
@@ -584,6 +614,13 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	if ( !vkm.decals.empty() && vkm.decalPipeline ) {
 		VK_Graph_AddPass( "decals + G-buffer update", VKQ_GRAPHICS, VK_DecalPass, NULL );
 	}
+	// Code Modification - Vulkan Renderer Stage 6
+	if ( historyView && r_vkVRCS.GetBool() ) {
+		VK_Graph_AddPass( "VRCS history", VKQ_GRAPHICS, VK_VrcsHistoryPass, NULL );
+	} else if ( historyView ) {
+		vkm.prevRenderWidth = vkm.prevRenderHeight = 0;	// VRCS off: no history is kept
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 	vkm.haveView = true;
 }
 

@@ -26,75 +26,18 @@ layout( set = 0, binding = 7 ) uniform texture2D gParams;
 layout( set = 0, binding = 8 ) uniform texture2D gEmissive;
 layout( std430, set = 0, binding = 9 ) readonly buffer TileLights { uint tileLights[]; };
 layout( set = 0, binding = 10 ) uniform texture2D tileRates;		// VRCS rate of each 8x8 tile (material pass)
-layout( std430, set = 0, binding = 11 ) readonly buffer Instances { Instance instances[]; };
-layout( std430, set = 0, binding = 12 ) readonly buffer Geometries { Geometry geometries[]; };
-layout( std430, set = 0, binding = 13 ) readonly buffer StaticVertices { float staticVertices[]; };
-layout( std430, set = 0, binding = 14 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
-layout( std430, set = 0, binding = 15 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
-layout( std430, set = 0, binding = 16 ) readonly buffer DynamicIndexes { uint dynamicIndexes[]; };
-layout( set = 0, binding = 17 ) uniform accelerationStructureEXT tlas;
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	// rgb HDR, a 1 where a surface is
 
-const uint DRAWVERT_FLOATS = 15u;
-const uint RT_MASK_SHADOW = 1u;
-
 shared uint sharedIds[64];
 shared vec3 sharedLit[64];
 
-vec4 SampleLod0( uint code, vec2 uv ) {
-	uint slot = code & 0xffffffu;
-	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
-	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, 0.0 );
-}
-
-// Doom 3's specular table (R_SpecularTableImage): what the ARB2 interaction program reads for N.H
-float SpecularTable( float x ) {
-	float f = max( ( clamp( x, 0.0, 1.0 ) - 0.75 ) * 4.0, 0.0 );
-	return f * f;
-}
-
-// alpha test of a candidate hit on a perforated caster, like the visibility buffer's alpha tested pass
-bool CandidateBlocks( rayQueryEXT q ) {
-	uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, false );
-	Instance inst = instances[instanceIndex];
-	if ( ( inst.flags & INSTANCE_PERFORATED ) == 0u ) {
-		return true;
-	}
-	Geometry geo = geometries[inst.geometry];
-	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
-	uint first = geo.firstIndex + uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, false ) ) * 3u;
-	vec2 st = vec2( 0.0 );
-	vec2 bary = rayQueryGetIntersectionBarycentricsEXT( q, false );
-	vec3 weights = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
-	for ( uint c = 0u; c < 3u; c++ ) {
-		uint v = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
-		uint f = v * DRAWVERT_FLOATS + 3u;
-		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
-		st += vst * weights[c];
-	}
-	return SampleLod0( inst.alphaTexture, st ).a > inst.alphaRef;
-}
-
-// 1 lit, 0 in shadow
-float TraceShadow( vec3 origin, vec3 target ) {
-	vec3 d = target - origin;
-	float dist = length( d );
-	if ( dist <= 1e-3 ) {
-		return 1.0;
-	}
-	rayQueryEXT q;
-	rayQueryInitializeEXT( q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-		RT_MASK_SHADOW, origin, 0.0, d / dist, dist - 1e-2 );
-	while ( rayQueryProceedEXT( q ) ) {
-		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
-			rayQueryConfirmIntersectionEXT( q );
-		}
-	}
-	return rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
-}
+// Code Modification - Vulkan Renderer Stage 6: the shadow rays and the specular table are shared with the
+// forward interaction pass (rt_shadow.glsl)
+#include "rt_shadow.glsl"
+// End of Code Modification - Vulkan Renderer Stage 6
 
 vec3 LightPixel( ivec2 pixel ) {
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
@@ -160,7 +103,10 @@ vec3 LightPixel( ivec2 pixel ) {
 			color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
 		} else {
 			vec3 h = normalize( ld + v );
-			color = ( albedoOcc.rgb + specRough.rgb * ( SpecularTable( dot( n, h ) ) * specularScale ) ) * nl;
+			// Code Modification - Vulkan Renderer Stage 6: the specular map counts twice, as in the stock
+			// interaction program ("modulate by the specular map * 2") and the old GLSL ports
+			color = ( albedoOcc.rgb + specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale ) ) * nl;
+			// End of Code Modification - Vulkan Renderer Stage 6
 		}
 		color *= light;
 		if ( useSsdo ) {

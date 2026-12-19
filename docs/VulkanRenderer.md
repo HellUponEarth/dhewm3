@@ -46,6 +46,8 @@ project's "New renderer: staged plan".
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
 | `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
+| `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
+| `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
@@ -168,10 +170,48 @@ Headless test (lavapipe, no game data): the lit image of a scene with two sphere
 caster outside the view, a point light with a projected texture and an ambient light matched a CPU
 reference of the same model and shadow rays on every pixel.
 
-Not yet: fog and blend lights, lit translucent surfaces (stage 6). Per light shadow exceptions
+Not yet (fog, blend lights and lit translucent surfaces followed in stage 6): per light shadow exceptions
 (`suppressShadowInLightID`, `NOSELFSHADOW`) aren't separated: a surface that casts for one light casts
 for all. Cube map and 3D light projection images light as white. Shadows of parallel lights trace to the
 light origin like point lights. The soft shadow option is noisy until the denoiser (stage 10).
+
+## Stage 6 (translucency, fog, heat haze, subviews): what works
+
+* **Lit translucent surfaces**: every light interaction of a translucent surface (the light's
+  `translucentInteractions`) is drawn additively with a forward pass after the opaque lighting, before
+  the surface's own stages, as the old renderer did: the same interaction math as the deferred pass
+  (light image, falloff, bump mapped N.L, diffuse plus specular map times 2 times the specular table,
+  vertex color), with a ray traced shadow from the view's TLAS. The old renderer never shadowed
+  translucent surfaces; `r_vkTranslucentShadows 0` keeps that.
+* **Fog and blend lights**: `RB_FogPass` and `RB_BlendLight` ported: fog over the visible surfaces in the
+  light (depth equal) plus the back faces of the fog frustum, blend lights over the surfaces they touch,
+  with the old texgen planes evaluated per pixel. Xray views skip fog as before.
+* **Heat haze**: the stock `heatHaze`, `heatHazeWithMask` and `heatHazeWithMaskAndVertex` programs
+  (glass, fire, flame thrower and shockwave distortion) run as one GLSL shader with the same math, reading
+  `_currentRender`.
+* **Subviews**: mirrors, remote cameras (security monitors), portal skies, xray views and 3D GUI views now
+  go through the GPU pipeline too: visibility buffer, materials and ray traced lighting. Mirrors clip at
+  their plane in the mesh shader and flip the triangle winding. The first main view of a frame keeps the
+  history the next frame needs (last frame's visibility for occlusion culling, transforms for motion
+  vectors, VRCS rates); other views draw everything in their frustum, have no motion vectors and shade
+  every pixel, so they don't disturb it.
+* Fix to stage 5: the specular of the deferred pass is now twice the specular table, as in the stock
+  interaction program.
+
+Cost: one forward draw per light and lit translucent surface (one ray per pixel with shadows on), a full
+visibility buffer, material and lighting pass per subview (as the old renderer redrew the whole view), and
+two copies of the rendered area per frame (albedo and motion, 8 bytes a pixel) to keep the VRCS history.
+
+Headless tests (lavapipe, no game data): a mirrored view with a clip plane matched a CPU ray cast on every
+pixel, depth included, and left the main view's visibility untouched (without the winding flip it fails on
+4 to 7% of the pixels); the forward interaction (diffuse, specular, ambient, ray traced shadow from an
+occluder) and the fog / blend light shader matched a CPU evaluation of the same formulas on every pixel;
+the stage 5 lighting test still passes with the corrected specular.
+
+Not yet: GPU particles with ray query collisions move to stage 7 with the rest of the async GPU
+simulation; particles draw as before (forward stages). Other custom ARB fragment programs than heat haze
+still don't draw (their stages are skipped). Translucent surfaces get no GI or volumetric light until
+stage 7.
 
 ## Source layout
 
@@ -185,6 +225,7 @@ light origin like point lights. The soft shadow option is noisy until the denois
 * `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
 * `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
+* `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

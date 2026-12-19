@@ -1128,6 +1128,7 @@ static void VK_Cleanup( void ) {
 		vkr.device->waitForIdle();
 	}
 
+	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	// Code Modification - Vulkan Renderer Stage 5: lighting reads the G-buffer and the ray tracing world.
 	VK_Lighting_Shutdown();
 	VK_RT_Shutdown();
@@ -1258,6 +1259,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_RT_Init();
 	VK_Lighting_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
+	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
 
 	vkr.active = true;
 	return true;

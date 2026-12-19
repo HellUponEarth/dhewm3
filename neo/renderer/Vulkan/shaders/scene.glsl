@@ -105,6 +105,10 @@ struct Cluster {
 const uint VIS_TRI_BITS				= 7u;
 const uint VIS_EMPTY				= 0xffffffffu;
 const uint VIS_FLAG_NO_OCCLUSION	= 1u;	// counts.w: everything counts as visible last frame
+// Code Modification - Vulkan Renderer Stage 6: subviews (mirrors, cameras, portal skies) and GUI 3D views
+const uint VIS_FLAG_MIRROR			= 2u;	// counts.w: the view matrix mirrors, screen winding flips
+const uint VIS_FLAG_NO_HISTORY		= 4u;	// counts.w: don't write the visibility the next frame reads
+// End of Code Modification - Vulkan Renderer Stage 6
 
 // per view constants of the GPU-driven passes, std140. Mirrors vkViewConstants_t in vk_local.h.
 struct ViewConstants {
@@ -115,6 +119,7 @@ struct ViewConstants {
 	vec4	renderSize;			// width, height, 1 / width, 1 / height of the rendered area
 	vec4	hzbSize;			// mip 0 width, height, number of mips, unused
 	uvec4	counts;				// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+	vec4	clipPlane;			// Code Modification - Vulkan Renderer Stage 6: world space, visible side positive, (0,0,0,1) when unused
 };
 
 vec3 TransformPoint( const vec4 rows[3], vec3 p ) {

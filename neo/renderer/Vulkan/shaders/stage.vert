@@ -19,6 +19,10 @@ out gl_PerVertex {
 	vec4 gl_Position;
 	float gl_ClipDistance[1];
 };
+// Code Modification - Vulkan Renderer Stage 6: fog and blend lights draw with depth func equal over the
+// depth pass; every pipeline with this shader must compute the same positions
+invariant gl_Position;
+// End of Code Modification - Vulkan Renderer Stage 6
 
 void main() {
 	vec4 position = vec4( inPosition, 1.0 );

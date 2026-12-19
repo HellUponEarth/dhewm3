@@ -11,6 +11,13 @@
 layout( local_size_x = 64 ) in;
 layout( triangles, max_vertices = 192, max_primitives = 124 ) out;
 
+// Code Modification - Vulkan Renderer Stage 6: one clip distance for the mirror plane of subviews
+out gl_MeshPerVertexEXT {
+	vec4	gl_Position;
+	float	gl_ClipDistance[1];
+} gl_MeshVerticesEXT[];
+// End of Code Modification - Vulkan Renderer Stage 6
+
 layout( std430, set = 0, binding = 3 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
 layout( std430, set = 0, binding = 4 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
 layout( std430, set = 0, binding = 5 ) readonly buffer StaticVertices { float staticVertices[]; };
@@ -77,7 +84,11 @@ void main() {
 		uint local = linear ? GeometryIndex( dynamicPool, geo.firstIndex + firstTri * 3u + v ) : meshletVertices[m.vertexOffset + v];
 		uint base = ( geo.firstVertex + local ) * DRAWVERT_FLOATS;
 		vec3 p = vec3( VertexFloat( dynamicPool, base ), VertexFloat( dynamicPool, base + 1u ), VertexFloat( dynamicPool, base + 2u ) );
-		vec4 clip = view.viewProj * vec4( TransformPoint( inst.model, p ), 1.0 );
+		// Code Modification - Vulkan Renderer Stage 6: world position kept for the mirror clip plane
+		vec3 world = TransformPoint( inst.model, p );
+		vec4 clip = view.viewProj * vec4( world, 1.0 );
+		gl_MeshVerticesEXT[v].gl_ClipDistance[0] = dot( vec4( world, 1.0 ), view.clipPlane );
+		// End of Code Modification - Vulkan Renderer Stage 6
 		if ( weapon ) {
 			clip.z *= 0.5;		// the weapon depth hack: depth range [0, 0.5], always in front of the world
 		}
@@ -91,6 +102,11 @@ void main() {
 
 	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
 	bool backSided = ( inst.flags & INSTANCE_BACK_SIDED ) != 0u;
+	// Code Modification - Vulkan Renderer Stage 6: a mirrored view sees the back of the front faces on screen
+	if ( ( view.counts.w & VIS_FLAG_MIRROR ) != 0u ) {
+		backSided = !backSided;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 6
 	for ( uint t = gl_LocalInvocationIndex; t < numTris; t += 64u ) {
 		uvec3 tri;
 		if ( linear ) {
