@@ -80,6 +80,20 @@ struct Surface {
 	vec4	bumpMatrix[2];
 	vec4	specularMatrix[2];
 	vec4	emissiveMatrix[2];
+	// Code Modification - Vulkan Renderer Stage 12: blend layers (SURFACE_BLEND only)
+	vec4	layerScale;			// st scale of layer 1-3, w = number of layers
+	uint	layerTextures[9];	// bump, diffuse, specular of layer 1, 2, 3
+	float	blendContrast;
+	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (SURFACE_SSS only)
+	uint	sssTexture;			// subsurfaceMap (white without one), in the diffuse map's texture space
+	uint	sssParms;			// unorm16 strength | unorm16 width / 4 << 16
+	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
+	uint	vtBase;
+	uint	vtInfo;
+	uint	vtPad0;
+	uint	vtPad1;
+	// End of Code Modification - Vulkan Renderer Stage 12
 };
 
 const uint SURFACE_LIT					= 1u;
@@ -88,6 +102,12 @@ const uint SURFACE_EMISSIVE				= 4u;
 const uint SURFACE_VERTEX_COLOR			= 8u;
 const uint SURFACE_INVERSE_VERTEX_COLOR	= 16u;
 const uint SURFACE_EMISSIVE_VERTEX_COLOR	= 32u;
+const uint SURFACE_BLEND					= 64u;	// Code Modification - Vulkan Renderer Stage 12
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (r_sss, vk_sss.cpp)
+const uint SURFACE_SSS					= 128u;	// writes the scattering mask into G-buffer params.ba
+const uint SURFACE_SSS_TONE				= 256u;	// only skin colored diffuse texels scatter (r_sssAutoMaterials)
+const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
+// End of Code Modification - Vulkan Renderer Stage 12
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model

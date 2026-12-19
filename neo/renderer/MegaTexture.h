@@ -73,8 +73,8 @@ class idMegaTexture {
 public:
 	bool	InitFromMegaFile( const char *fileBase );
 	void	SetMappingForSurface( const srfTriangles_t *tri );	// analyzes xyz and st to create a mapping
-	void	BindForViewOrigin( const idVec3 origin );	// binds images and sets program parameters
-	void	Unbind();								// removes texture bindings
+	// Code Modification - Vulkan Renderer Stage 12: BindForViewOrigin / Unbind bound the levels for the
+	// deleted ARB2 megaTexture program; MegaTexture.cpp keeps the level streaming and the build tools
 
 	static	void MakeMegaTexture_f( const idCmdArgs &args );
 private:

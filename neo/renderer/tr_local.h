@@ -123,11 +123,6 @@ typedef struct drawSurf_s {
 	struct vertCache_s		*dynamicTexCoords;	// float * in vertex cache memory
 	// specular directions for non vertex program cards, skybox texcoords, etc
 	float					particle_radius;	// The radius of individual quads for soft particles #3878
-	// Code Modification - GPU Particles: GPU simulation constants and light list of particle surfaces
-	// (tr_particlefx.cpp), NULL for every other surface and whenever r_gpuParticles and
-	// r_particleLighting are 0.
-	const struct particleFxSurf_s *particleFx;
-	// End of Code Modification - GPU Particles
 } drawSurf_t;
 
 
@@ -1024,12 +1019,7 @@ GL wrapper/helper functions
 ====================================================================
 */
 
-void	GL_SelectTexture( int unit );
 void	GL_CheckErrors( void );
-void	GL_ClearStateDelta( void );
-void	GL_State( int stateVector );
-void	GL_TexEnv( int env );
-void	GL_Cull( int cullType );
 
 const int GLS_SRCBLEND_ZERO						= 0x00000001;
 const int GLS_SRCBLEND_ONE						= 0x0;
@@ -1085,7 +1075,6 @@ void R_SetColorMappings( void );
 void R_ScreenShot_f( const idCmdArgs &args );
 void R_StencilShot( void );
 
-bool R_CheckExtension( const char *name );
 
 
 /*
@@ -1283,28 +1272,10 @@ RENDER
 ============================================================
 */
 
-void RB_EnterWeaponDepthHack();
-void RB_EnterModelDepthHack( float depth );
-void RB_LeaveDepthHack();
-void RB_DrawElementsImmediate( const srfTriangles_t *tri );
-void RB_RenderTriangleSurface( const srfTriangles_t *tri );
-void RB_T_RenderTriangleSurface( const drawSurf_t *surf );
-void RB_RenderDrawSurfListWithFunction( drawSurf_t **drawSurfs, int numDrawSurfs,
-					  void (*triFunc_)( const drawSurf_t *) );
-void RB_RenderDrawSurfChainWithFunction( const drawSurf_t *drawSurfs,
-										void (*triFunc_)( const drawSurf_t *) );
-void RB_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_LoadShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture );
 void RB_GetShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture, float matrix[16] );
-void RB_CreateSingleDrawInteractions( const drawSurf_t *surf, void (*DrawInteraction)(const drawInteraction_t *) );
 
-const shaderStage_t *RB_SetLightTexture( const idRenderLightLocal *light );
 
-void RB_DrawView( const void *data );
 
-void RB_DetermineLightScale( void );
-void RB_STD_LightScale( void );
-void RB_BeginDrawingView (void);
 
 /*
 ============================================================
@@ -1314,15 +1285,6 @@ DRAW_STANDARD
 ============================================================
 */
 
-void RB_DrawElementsWithCounters( const srfTriangles_t *tri );
-void RB_DrawShadowElementsWithCounters( const srfTriangles_t *tri, int numIndexes );
-void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_BindVariableStageImage( const textureStage_t *texture, const float *shaderRegisters );
-void RB_BindStageTexture( const float *shaderRegisters, const textureStage_t *texture, const drawSurf_t *surf );
-void RB_FinishStageTexture( const textureStage_t *texture, const drawSurf_t *surf );
-void RB_StencilShadowPass( const drawSurf_t *drawSurfs );
-void RB_STD_DrawView( void );
-void RB_STD_FogAllLights( void );
 void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float textureMatrix[16] );
 
 /*
@@ -1333,124 +1295,34 @@ DRAW_*
 ============================================================
 */
 
-void	R_ARB2_Init( void );
-void	RB_ARB2_DrawInteractions( void );
 
-// Code Modification - GPU Particles: GPU particle simulation and particle lighting (tr_particlefx.cpp)
+// Code Modification - Vulkan Renderer Stage 12: what is left of the declarations of the deleted GL
+// modules (shadow maps, clustered forward, mesh decals, PBR, ray tracing, GPU skinning / culling /
+// deforms / shadow volumes, bindless, draw merging, GPU particles) is what the front end and the
+// Vulkan renderer still use; the helpers live in RenderCommon.cpp now.
 class idParticleStage;
-extern idCVar r_gpuParticles;
-extern idCVar r_particleLighting;
-void	R_ParticleFX_InitGL( void );
-void	R_ParticleFX_ShutdownGL( void );
-bool	R_ParticleFX_GpuParticlesActive( void );
-bool	R_ParticleFX_StageUsesGpu( const idParticleStage *stage );
-bool	R_ParticleFX_MaterialGpuEligible( const idMaterial *shader );
-srfTriangles_t *R_ParticleFX_CreateSeedGeometry( const idParticleStage *stage, int stageNum );
-bool	R_ParticleFX_SurfaceDrawable( const idParticleStage *gpuStage, const idMaterial *shader );
-void	R_ParticleFX_SetupDrawSurf( drawSurf_t *drawSurf, const viewEntity_t *vEntity, const idParticleStage *gpuStage, bool isParticle );
-bool	RB_ParticleFX_DrawStage( const drawSurf_t *surf, const shaderStage_t *pStage, const float *regs, idDrawVert *ac );
-// Model_prt.cpp: the particle stage simulated on the GPU for a surface of a particle snapshot model, or NULL
-const idParticleStage *R_PrtSnapshot_GpuStage( const idRenderModel *dynamicModel, int surfaceId );
-// End of Code Modification - GPU Particles
+class idRenderWorldLocal;
 
-// Code Modification - Shadow Maps: soft shadow maps and reflective shadow map indirect lighting (tr_shadowmap.cpp)
-typedef enum {
-	SM_LIGHT_NOT_USED,		// use the original stencil shadow path for this light
-	SM_LIGHT_UNSHADOWED,	// shadow maps are active, but the light has no casters
-	SM_LIGHT_MASKED			// the shadow term is in destination alpha, blend interactions with it
-} shadowMapLightResult_t;
-
-extern idCVar r_shadowMapping;
-extern idCVar r_indirectLighting;
-
-void	R_ShadowMap_InitGL( void );
-void	R_ShadowMap_ShutdownGL( void );
-bool	R_ShadowMap_CollectCasters( void );
-bool	R_ShadowMap_ReplacesStencilShadows( void );
+// every light keeps the surfaces that cast its shadows (Interaction.cpp), for the ray traced shadows
 void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
 							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
-shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight );
 
-// Code Modification - Shadow Map Atlas: per view shadow atlas, also meant for other lighting paths
-// (e.g. clustered forward shading) that want to sample the same shadows.
-typedef struct {
-	idVec4		worldToClip[4];		// rows: clip = row dot ( world xyz, 1 ); ndc = clip.xyz / clip.w
-	idVec4		tileScaleBias;		// atlas uv = ( ndc.xy * 0.5 + 0.5 ) * scale + bias; depth to compare = ndc.z * 0.5 + 0.5
-	idVec4		tileClamp;			// { min u, min v, max u, max v } to keep filter taps inside the tile
-	int			tileRect[3];		// x, y, size in texels
-	bool		ortho;				// parallel light projection
-} shadowAtlasFace_t;
-
-typedef struct {
-	int					numFaces;					// 1 for projected / parallel lights, 6 for point lights
-	shadowAtlasFace_t	faces[6];					// all casters: use for normal receivers
-	shadowAtlasFace_t	noSelfShadowFaces[6];		// without NOSELFSHADOW casters: use for NOSELFSHADOW receivers
-} shadowAtlasLight_t;
-
-void						RB_ShadowAtlas_RenderView( void );
-const shadowAtlasLight_t *	RB_ShadowAtlas_FindLight( const viewLight_t *vLight );
-unsigned int				RB_ShadowAtlas_Texture( int *size );	// GL depth texture with compare mode, 0 if none
-// End of Code Modification - Shadow Map Atlas
-void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
-// Code Modification - Normal Map Shadows: self shadowing traced through the normal maps (tr_shadowmap.cpp).
-bool	RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap );
-// End of Code Modification - Normal Map Shadows
-// End of Code Modification - Shadow Maps
-
-// Code Modification - Clustered Forward: one pass shading of opaque surfaces with all their unshadowed lights (tr_clustered.cpp)
-extern idCVar r_clusteredForward;
-void	R_Clustered_InitGL( void );
-void	R_Clustered_ShutdownGL( void );
-void	RB_Clustered_DrawInteractions( void );
-// End of Code Modification - Clustered Forward
-// Code Modification - Mesh Decals: Doom Eternal style geometry decals blended into the material of the
-// surface below before lighting (tr_meshdecals.cpp)
-extern idCVar r_meshDecals;
-void	R_MeshDecals_InitGL( void );
-void	R_MeshDecals_ShutdownGL( void );
+// lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
-void	RB_MeshDecals_BeginView( drawSurf_t **drawSurfs, int numDrawSurfs );
-void	RB_MeshDecals_RenderView( drawSurf_t **drawSurfs, int numDrawSurfs );
-void	RB_MeshDecals_EndView( void );
-bool	RB_MeshDecals_SkipSurface( const drawSurf_t *surf );
-bool	RB_MeshDecals_IsReceiver( const drawSurf_t *surf );
-bool	RB_MeshDecals_RectHasDecals( const idScreenRect &rect );
-void	RB_MeshDecals_CreateDrawInteractions( const drawSurf_t *surf );
-bool	RB_MeshDecals_BindBuffers( int firstUnit, float invSize[2] );
-// End of Code Modification - Mesh Decals
 
-// Code Modification - PBR Materials: pbrMap / pbrParms material data for the reflection passes (Material.cpp)
+// pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;
 extern idCVar r_pbrMaxRoughness;
-// End of Code Modification - PBR Materials
 
-// Code Modification - PBR Direct Lighting: GGX shading of PBR materials under lamps and the flashlight
-// (tr_pbr.cpp for the stock interaction path; the GLSL model is shared through PBRShading.h)
-void	R_PBR_InitGL( void );
-void	R_PBR_ShutdownGL( void );
-float	R_PBR_LightSpecularScale( const viewLight_t *vLight );
-void	RB_PBR_BindImage( idImage *image, int unit );
-bool	RB_PBR_IsPBRSurface( const drawSurf_t *surf );
-void	RB_PBR_CreateDrawInteractions( const drawSurf_t *surfList );
-// End of Code Modification - PBR Direct Lighting
-
-// Code Modification - Subsurface Scattering: name patterns of automatically detected skin materials (Material.cpp)
+// name patterns of automatically detected skin materials (Material.cpp)
 extern idCVar r_sssAutoMaterials;
-// End of Code Modification - Subsurface Scattering
 
-// Code Modification - Ray Tracing: GLSL ray traced shadows, probe GI and reflections (tr_raytrace.cpp)
-class idRenderWorldLocal;
-extern idCVar r_rayTracing;
-void	R_RayTrace_InitGL( void );
-void	R_RayTrace_ShutdownGL( void );
-void	R_RayTrace_FreeWorld( const idRenderWorldLocal *world );	// map unloaded: drop the cached BVHs
-void	R_RayTrace_GatherScene( viewDef_t *viewDef );				// front end, R_RenderView
+int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
+// End of Code Modification - Vulkan Renderer Stage 12
+
 // Code Modification - Blend Layers (tr_blendlayers.cpp)
 void	R_BlendLayers_InitGL( void );
 void	R_BlendLayers_ShutdownGL( void );
-bool	RB_BlendLayers_IsBlendSurface( const drawSurf_t *surf );
-void	RB_BlendLayers_CreateDrawInteractions( const drawSurf_t *surf );
-void	RB_BlendLayers_EndView( void );
 extern idCVar r_blendLayers;
 // End of Code Modification - Blend Layers
 
@@ -1458,125 +1330,13 @@ extern idCVar r_blendLayers;
 void	R_LiquidRipplesImage( idImage *image );
 void	R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity );
 void	R_LiquidRipples_Update( viewDef_t *viewDef );
-void	RB_LiquidRipples_SetProgramEnv( void );
 // Code Modification - Forge Editor: ripple preview in the level editor's own world (it has no map
 // name, which the field normally requires) and splashes the editor's liquid tool makes.
 void	R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world );	// NULL = off
 void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
 // End of Code Modification - Forge Editor
 // End of Code Modification - Liquid Ripples
-bool	R_RayTrace_ReplacesStencilShadows( void );					// front end: don't create shadow volumes
-bool	R_RayTrace_ShadowsLight( const viewLight_t *vLight );		// the light's shadow term comes from rays
-bool	R_RayTrace_SkipAmbientLight( const viewLight_t *vLight );	// r_rtgiAmbientLights 0: GI replaces it
-void	RB_RayTrace_BeginView( void );								// back end: upload scene, update probes
-shadowMapLightResult_t RB_RayTrace_PrepareLight( const viewLight_t *vLight );	// shadow term into dst alpha
-void	RB_RayTrace_DrawIndirect( void );							// back end: GI + reflections pass
-// End of Code Modification - Ray Tracing
-// Code Modification - GPU Skinning: MD5 skinning with transform feedback into the ambient vertex cache (tr_gpuskin.cpp)
-typedef struct gpuSkinMesh_s gpuSkinMesh_t;
-typedef struct gpuSkinSurface_s gpuSkinSurface_t;
-extern idCVar r_gpuSkinning;
-bool	R_GpuSkin_Enabled( void );
-gpuSkinMesh_t *R_GpuSkin_CreateMesh( int numOutputVerts, float *vertexData, int numWeights, idVec4 *weightData,
-									 int numJoints, float *bindRotation, const void *bindKey );
-void	R_GpuSkin_FreeMesh( gpuSkinMesh_t *mesh );
-bool	R_GpuSkin_AttachSurface( srfTriangles_t *tri, gpuSkinMesh_t *mesh, const idJointMat *joints, int numJoints );
-void	R_GpuSkin_FreeSurface( srfTriangles_t *tri );
-bool	R_GpuSkin_CreateAmbientCache( srfTriangles_t *tri );
-void	RB_GpuSkin_ExecuteJobs( void );
-void	R_GpuSkin_InitGL( void );
-void	R_GpuSkin_ShutdownGL( void );
-// End of Code Modification - GPU Skinning
-// Code Modification - GPU Compute: shared GL 4.3 compute helpers (tr_gpucompute.h / .cpp).
-void	R_GpuCompute_InitGL( void );
-// End of Code Modification - GPU Compute
-// Code Modification - GPU Light Culling: light triangles culled per light in a compute pass (tr_gpulightcull.cpp).
-// Values of srfTriangles_t::gpuLightCull
-#define GPU_LIGHT_CULL_FACING	1		// back faces and triangles outside the light volume
-#define GPU_LIGHT_CULL_VOLUME	2		// only triangles outside the light volume (back faces are lit)
-extern idCVar r_gpuLightCulling;
-bool	R_GpuLightCull_UseForSurface( const srfTriangles_t *tri );
-bool	R_GpuLightCull_SurfaceInsideLight( const idRenderEntityLocal *ent, const srfTriangles_t *tri, const idRenderLightLocal *light );
-bool	R_GpuLightCull_CvarChanged( void );
-void	RB_GpuLightCull_CullView( void );
-bool	RB_GpuLightCull_Draw( const srfTriangles_t *tri );
-void	R_GpuLightCull_InitGL( void );
-void	R_GpuLightCull_ShutdownGL( void );
-// End of Code Modification - GPU Light Culling
-// Code Modification - GPU Deforms: deforms computed in a compute pass (tr_gpudeform.cpp).
-extern idCVar r_gpuDeforms;
-bool	R_GpuDeform_DeformDrawSurf( drawSurf_t *drawSurf );
-void	RB_GpuDeform_ExecuteJobs( void );
-void	R_GpuDeform_InitGL( void );
-void	R_GpuDeform_ShutdownGL( void );
-int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
-// End of Code Modification - GPU Deforms
-// Code Modification - Full GPU Skinning: MD5 positions skinned on the CPU only on demand (r_gpuSkinningFull).
-// Code that reads tri->verts positions of a model surface during gameplay calls
-// R_GpuSkin_EnsureCpuPositions( tri ) first; it is a no-op for everything but pending MD5 surfaces.
-extern idCVar r_gpuSkinningFull;
-bool	R_GpuSkin_FullEnabled( void );
-void	R_GpuSkin_SetCpuSource( gpuSkinMesh_t *mesh, const idVec4 *scaledWeights, const int *weightIndex, int numWeights, int numSourceVerts );
-bool	R_GpuSkin_MaterialAllowsDeferral( const idMaterial *shader );
-bool	R_GpuSkin_DeferCpuPositions( srfTriangles_t *tri );
-bool	R_GpuSkin_CpuPositionsPending( const srfTriangles_t *tri );
-void	R_GpuSkin_EnsureCpuPositions( const srfTriangles_t *tri );
-// End of Code Modification - Full GPU Skinning
-// Code Modification - GPU Shadow Volumes: stencil shadow volumes of MD5 surfaces extruded in a geometry shader (tr_gpushadow.cpp).
-typedef struct gpuShadowMesh_s gpuShadowMesh_t;
-extern idCVar r_gpuShadowVolumes;
-bool	R_GpuShadow_UseForSurface( const srfTriangles_t *tri, int shadowGen );
-srfTriangles_t *R_GpuShadow_CreateVolume( srfTriangles_t *tri );
-bool	R_GpuShadow_PrepareVolume( srfTriangles_t *shadowTri );
-void	R_GpuShadow_FreeMesh( gpuShadowMesh_t *mesh );
-bool	RB_GpuShadow_Begin( const drawSurf_t *surf );
-void	RB_GpuShadow_DrawElements( const srfTriangles_t *tri, int numIndexes );
-void	RB_GpuShadow_End( void );
-void	R_GpuShadow_InitGL( void );
-void	R_GpuShadow_ShutdownGL( void );
-// End of Code Modification - GPU Shadow Volumes
-// Code Modification - Bindless Resources: global bindless texture table (tr_bindless.cpp).
-// Other GPU driven paths can use it too: RB_Bindless_Active() once per view, RB_Bindless_TextureSlot()
-// per loaded 2D file image, RB_Bindless_BindTable() before the draw, then in GLSL
-// sampler2D( handles[ slot ] ) from  layout( std430, binding = N ) readonly buffer { uvec2 handles[]; }.
-extern idCVar r_bindlessTextures;
-void	R_Bindless_InitGL( void );
-void	R_Bindless_ShutdownGL( void );
-bool	RB_Bindless_Active( void );
-int		RB_Bindless_TextureSlot( idImage *image );
-void	RB_Bindless_ReleaseImage( idImage *image );
-bool	RB_Bindless_ImageIsImmutable( const idImage *image );
-bool	RB_Bindless_BindTable( int bindingPoint );
-int		RB_Bindless_NumResident( void );
-// End of Code Modification - Bindless Resources
 
-// Code Modification - Draw Call Merging: merged depth prepass (tr_drawmerge.cpp).
-extern idCVar r_drawMerge;
-void	R_DrawMerge_InitGL( void );
-void	R_DrawMerge_ShutdownGL( void );
-void	RB_DrawMerge_ReleaseCacheBlock( struct vertCache_s *block );
-bool	RB_DrawMerge_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs, drawSurf_t ***remainingSurfs, int *numRemainingSurfs );
-// Code Modification - GPU Culling: phase 2 of the culled merged prepass, called by tr_gpucull.cpp.
-void	RB_DrawMerge_DrawCulledPhase2( void );
-// End of Code Modification - GPU Culling
-// End of Code Modification - Draw Call Merging
-
-// Code Modification - GPU Culling: compute frustum + Hi-Z occlusion culling with indirect draws (tr_gpucull.cpp).
-extern idCVar r_gpuCulling;
-void	R_GpuCull_InitGL( void );
-void	R_GpuCull_ShutdownGL( void );
-// merged depth prepass (tr_drawmerge.cpp): register the merged draws, cull phase 1, draw by command range
-bool	RB_GpuCull_BeginPrepass( void );
-int		RB_GpuCull_AddPrepassObject( const drawSurf_t *surf, int firstIndex, int numIndexes );
-void	RB_GpuCull_CullPrepassPhase1( void );
-void	RB_GpuCull_MultiDrawPrepass( int phase, int firstCommand, int numCommands );
-// end of RB_STD_FillDepthBuffer(): Hi-Z, prepass phase 2, culling of the light / shader passes
-void	RB_GpuCull_EndDepthPrepass( drawSurf_t **drawSurfs, int numDrawSurfs );
-// draws the surface with its culled indirect command, false = no command, use the original draw
-bool	RB_GpuCull_DrawElements( const drawSurf_t *surf );
-void	RB_GpuCull_EndView( void );
-// End of Code Modification - GPU Culling
-void	R_ReloadARBPrograms_f( const idCmdArgs &args );
 int		R_FindARBProgram( GLenum target, const char *program );
 
 typedef enum {
@@ -1829,11 +1589,6 @@ typedef struct deformInfo_s {
 	silEdge_t *		silEdges;
 
 	dominantTri_t *	dominantTris;
-
-	// Code Modification - GPU Shadow Volumes: index buffers of the GPU extruded shadow volume,
-	// built on first use, freed by R_FreeDeformInfo() (tr_gpushadow.cpp)
-	struct gpuShadowMesh_s *	gpuShadowMesh;
-	// End of Code Modification - GPU Shadow Volumes
 } deformInfo_t;
 
 
@@ -1888,14 +1643,6 @@ void RB_AddDebugLine( const idVec4 &color, const idVec3 &start, const idVec3 &en
 void RB_ClearDebugLines( int time );
 void RB_AddDebugPolygon( const idVec4 &color, const idWinding &winding, const int lifeTime, const bool depthTest );
 void RB_ClearDebugPolygons( int time );
-void RB_DrawBounds( const idBounds &bounds );
-void RB_ShowLights( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_ShowLightCount( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_PolygonClear( void );
-void RB_ScanStencilBuffer( void );
-void RB_ShowDestinationAlpha( void );
-void RB_ShowOverdraw( void );
-void RB_RenderDebugTools( drawSurf_t **drawSurfs, int numDrawSurfs );
 void RB_ShutdownDebugTools( void );
 
 /*
@@ -1906,10 +1653,7 @@ TR_BACKEND
 =============================================================
 */
 
-void RB_SetDefaultGLState( void );
-void RB_SetGL2D( void );
 
-void RB_ShowImages( void );
 
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds );
 
@@ -1962,7 +1706,6 @@ typedef struct {
 } localTrace_t;
 
 localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );
-void RB_ShowTrace( drawSurf_t **drawSurfs, int numDrawSurfs );
 
 /*
 =============================================================

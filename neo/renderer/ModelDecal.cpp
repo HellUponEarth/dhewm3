@@ -315,7 +315,6 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 			continue;
 		}
 
-		R_GpuSkin_EnsureCpuPositions( stri );	// Code Modification - Full GPU Skinning: the projection reads positions
 
 		// allocate memory for the cull bits
 		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );

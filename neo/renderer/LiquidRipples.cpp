@@ -462,17 +462,6 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 }
 // End of Code Modification - Forge Editor
 
-/*
-====================
-RB_LiquidRipples_SetProgramEnv
-
-Back end, RB_SetProgramEnvironment: the world to texture mapping of _liquidRipples.
-====================
-*/
-void RB_LiquidRipples_SetProgramEnv( void ) {
-	if ( lr.env[0] == 0.0f && lr.env[2] == 0.0f ) {
-		lr.env[2] = lr.env[3] = 0.5f;
-	}
-	qglProgramEnvParameter4fvARB( GL_VERTEX_PROGRAM_ARB, PP_LIQUID_RIPPLES, lr.env );
-}
+// Code Modification - Vulkan Renderer Stage 12: RB_LiquidRipples_SetProgramEnv set the ARB program
+// environment of the deleted GL back end; the world to texture mapping stays in lr.env
 // End of Code Modification - Liquid Ripples /////////////////////////////////////////////////////

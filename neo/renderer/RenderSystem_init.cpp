@@ -40,7 +40,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
-#include "renderer/tr_postprocess.h"
 // Code Modification - Vulkan Renderer
 #include "renderer/Vulkan/vk_public.h"
 // End of Code Modification - Vulkan Renderer
@@ -107,7 +106,6 @@ idCVar r_renderer( "r_renderer", "best", CVAR_RENDERER | CVAR_ARCHIVE, "hardware
 // Code Modification - Vulkan Renderer: selects the new renderer (renderer/Vulkan) or the old OpenGL renderer.
 // Takes effect on vid_restart; "vulkan" falls back to OpenGL when the GPU lacks the required features.
 // Not the same as r_renderer, which picks the old renderer's back end path.
-idCVar r_backend( "r_backend", "opengl", CVAR_RENDERER | CVAR_ARCHIVE, "graphics API: opengl or vulkan (needs hardware ray tracing and mesh shaders, vid_restart)" );
 // End of Code Modification - Vulkan Renderer
 
 idCVar r_jitter( "r_jitter", "0", CVAR_RENDERER | CVAR_BOOL, "randomly subpixel jitter the projection matrix" );
@@ -326,284 +324,6 @@ PFNGLDEBUGMESSAGECALLBACKARBPROC        qglDebugMessageCallbackARB;
 //  it must set g_screenshotFormat accordingly before each call to TakeScreenshot().
 int g_screenshotFormat = -1;
 
-enum {
-	// Not all GL.h header know about GL_DEBUG_SEVERITY_NOTIFICATION_*.
-	QGL_DEBUG_SEVERITY_NOTIFICATION = 0x826B
-};
-
-/*
- * Callback function for debug output.
- */
-static void APIENTRY
-DebugCallback( GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
-              const GLchar *message, const void *userParam )
-{
-	const char* sourceStr = "Source: Unknown";
-	const char* typeStr = "Type: Unknown";
-	const char* severityStr = "Severity: Unknown";
-
-	switch (severity)
-	{
-#define SVRCASE(X, STR)  case GL_DEBUG_SEVERITY_ ## X ## _ARB : severityStr = STR; break;
-		case QGL_DEBUG_SEVERITY_NOTIFICATION: return;
-		SVRCASE(HIGH, "Severity: High")
-		SVRCASE(MEDIUM, "Severity: Medium")
-		SVRCASE(LOW, "Severity: Low")
-#undef SVRCASE
-	}
-
-	switch (source)
-	{
-#define SRCCASE(X)  case GL_DEBUG_SOURCE_ ## X ## _ARB: sourceStr = "Source: " #X; break;
-		SRCCASE(API);
-		SRCCASE(WINDOW_SYSTEM);
-		SRCCASE(SHADER_COMPILER);
-		SRCCASE(THIRD_PARTY);
-		SRCCASE(APPLICATION);
-		SRCCASE(OTHER);
-#undef SRCCASE
-	}
-
-	switch(type)
-	{
-#define TYPECASE(X)  case GL_DEBUG_TYPE_ ## X ## _ARB: typeStr = "Type: " #X; break;
-		TYPECASE(ERROR);
-		TYPECASE(DEPRECATED_BEHAVIOR);
-		TYPECASE(UNDEFINED_BEHAVIOR);
-		TYPECASE(PORTABILITY);
-		TYPECASE(PERFORMANCE);
-		TYPECASE(OTHER);
-#undef TYPECASE
-	}
-
-	common->Warning( "GLDBG %s %s %s: %s\n", sourceStr, typeStr, severityStr, message );
-
-}
-
-/*
-=================
-R_CheckExtension
-=================
-*/
-bool R_CheckExtension( const char *name ) {
-	if ( !strstr( glConfig.extensions_string, name ) ) {
-		common->Printf( "X..%s not found\n", name );
-		return false;
-	}
-
-	common->Printf( "...using %s\n", name );
-	return true;
-}
-
-/*
-==================
-R_CheckPortableExtensions
-
-==================
-*/
-static void R_CheckPortableExtensions( void ) {
-	glConfig.glVersion = atof( glConfig.version_string );
-
-	// GL_ARB_multitexture
-	glConfig.multitextureAvailable = R_CheckExtension( "GL_ARB_multitexture" );
-	if ( glConfig.multitextureAvailable ) {
-		qglMultiTexCoord2fARB = (void(APIENTRY *)(GLenum, GLfloat, GLfloat))GLimp_ExtensionPointer( "glMultiTexCoord2fARB" );
-		qglMultiTexCoord2fvARB = (void(APIENTRY *)(GLenum, GLfloat *))GLimp_ExtensionPointer( "glMultiTexCoord2fvARB" );
-		qglActiveTextureARB = (void(APIENTRY *)(GLenum))GLimp_ExtensionPointer( "glActiveTextureARB" );
-		qglClientActiveTextureARB = (void(APIENTRY *)(GLenum))GLimp_ExtensionPointer( "glClientActiveTextureARB" );
-		qglGetIntegerv( GL_MAX_TEXTURE_UNITS_ARB, (GLint *)&glConfig.maxTextureUnits );
-		if ( glConfig.maxTextureUnits > MAX_MULTITEXTURE_UNITS ) {
-			glConfig.maxTextureUnits = MAX_MULTITEXTURE_UNITS;
-		}
-		if ( glConfig.maxTextureUnits < 2 ) {
-			glConfig.multitextureAvailable = false;	// shouldn't ever happen
-		}
-		qglGetIntegerv( GL_MAX_TEXTURE_COORDS_ARB, (GLint *)&glConfig.maxTextureCoords );
-		qglGetIntegerv( GL_MAX_TEXTURE_IMAGE_UNITS_ARB, (GLint *)&glConfig.maxTextureImageUnits );
-	}
-
-	// GL_ARB_texture_env_combine
-	glConfig.textureEnvCombineAvailable = R_CheckExtension( "GL_ARB_texture_env_combine" );
-
-	// GL_ARB_texture_cube_map
-	glConfig.cubeMapAvailable = R_CheckExtension( "GL_ARB_texture_cube_map" );
-
-	// GL_ARB_texture_env_dot3
-	glConfig.envDot3Available = R_CheckExtension( "GL_ARB_texture_env_dot3" );
-
-	// GL_ARB_texture_env_add
-	glConfig.textureEnvAddAvailable = R_CheckExtension( "GL_ARB_texture_env_add" );
-
-	// GL_ARB_texture_non_power_of_two
-	glConfig.textureNonPowerOfTwoAvailable = R_CheckExtension( "GL_ARB_texture_non_power_of_two" );
-
-	// GL_ARB_texture_compression + GL_S3_s3tc
-	// DRI drivers may have GL_ARB_texture_compression but no GL_EXT_texture_compression_s3tc
-	if ( R_CheckExtension( "GL_ARB_texture_compression" ) && R_CheckExtension( "GL_EXT_texture_compression_s3tc" ) ) {
-		glConfig.textureCompressionAvailable = true;
-		qglCompressedTexImage2DARB = (PFNGLCOMPRESSEDTEXIMAGE2DARBPROC)GLimp_ExtensionPointer( "glCompressedTexImage2DARB" );
-		qglGetCompressedTexImageARB = (PFNGLGETCOMPRESSEDTEXIMAGEARBPROC)GLimp_ExtensionPointer( "glGetCompressedTexImageARB" );
-		if ( R_CheckExtension( "GL_ARB_texture_compression_bptc" ) ) {
-			glConfig.bptcTextureCompressionAvailable = true;
-		}
-	} else {
-		glConfig.textureCompressionAvailable = false;
-		glConfig.bptcTextureCompressionAvailable = false;
-	}
-
-	// GL_EXT_texture_filter_anisotropic
-	glConfig.anisotropicAvailable = R_CheckExtension( "GL_EXT_texture_filter_anisotropic" );
-	if ( glConfig.anisotropicAvailable ) {
-		qglGetFloatv( GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &glConfig.maxTextureAnisotropy );
-		common->Printf( "   maxTextureAnisotropy: %g\n", glConfig.maxTextureAnisotropy );
-	} else {
-		glConfig.maxTextureAnisotropy = 1;
-	}
-
-	// GL_EXT_texture_lod_bias
-	// The actual extension is broken as specificed, storing the state in the texture unit instead
-	// of the texture object.  The behavior in GL 1.4 is the behavior we use.
-	if ( glConfig.glVersion >= 1.4 || R_CheckExtension( "GL_EXT_texture_lod" ) ) {
-		common->Printf( "...using %s\n", "GL_1.4_texture_lod_bias" );
-		glConfig.textureLODBiasAvailable = true;
-	} else {
-		common->Printf( "X..%s not found\n", "GL_1.4_texture_lod_bias" );
-		glConfig.textureLODBiasAvailable = false;
-	}
-
-	// GL_EXT_shared_texture_palette
-	glConfig.sharedTexturePaletteAvailable = R_CheckExtension( "GL_EXT_shared_texture_palette" );
-	if ( glConfig.sharedTexturePaletteAvailable ) {
-		qglColorTableEXT = ( void ( APIENTRY * ) ( int, int, int, int, int, const void * ) ) GLimp_ExtensionPointer( "glColorTableEXT" );
-	}
-
-	// GL_EXT_texture3D (not currently used for anything)
-	glConfig.texture3DAvailable = R_CheckExtension( "GL_EXT_texture3D" );
-	if ( glConfig.texture3DAvailable ) {
-		qglTexImage3D =
-			(void (APIENTRY *)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid *) )
-			GLimp_ExtensionPointer( "glTexImage3D" );
-	}
-
-	// EXT_stencil_wrap
-	// This isn't very important, but some pathological case might cause a clamp error and give a shadow bug.
-	// Nvidia also believes that future hardware may be able to run faster with this enabled to avoid the
-	// serialization of clamping.
-	if ( R_CheckExtension( "GL_EXT_stencil_wrap" ) ) {
-		tr.stencilIncr = GL_INCR_WRAP_EXT;
-		tr.stencilDecr = GL_DECR_WRAP_EXT;
-	} else {
-		tr.stencilIncr = GL_INCR;
-		tr.stencilDecr = GL_DECR;
-	}
-
-	// GL_EXT_stencil_two_side
-	glConfig.twoSidedStencilAvailable = R_CheckExtension( "GL_EXT_stencil_two_side" );
-	if ( glConfig.twoSidedStencilAvailable )
-		qglActiveStencilFaceEXT = (PFNGLACTIVESTENCILFACEEXTPROC)GLimp_ExtensionPointer( "glActiveStencilFaceEXT" );
-
-	if( glConfig.glVersion >= 2.0) {
-		common->Printf( "...got GL2.0+ glStencilOpSeparate()\n" );
-		qglStencilOpSeparate = (PFNGLSTENCILOPSEPARATEPROC)GLimp_ExtensionPointer( "glStencilOpSeparate" );
-	} else if( R_CheckExtension( "GL_ATI_separate_stencil" ) ) {
-		common->Printf( "...got glStencilOpSeparateATI() (GL_ATI_separate_stencil)\n" );
-		// the ATI version of glStencilOpSeparate() has the same signature and should also
-		// behave identical to the GL2 version (in Mesa3D it's just an alias)
-		qglStencilOpSeparate = (PFNGLSTENCILOPSEPARATEPROC)GLimp_ExtensionPointer( "glStencilOpSeparateATI" );
-	} else {
-		common->Printf( "X..don't have glStencilOpSeparateATI() or (GL2.0+) glStencilOpSeparate()\n" );
-		qglStencilOpSeparate = NULL;
-	}
-
-	// ARB_vertex_buffer_object
-	glConfig.ARBVertexBufferObjectAvailable = R_CheckExtension( "GL_ARB_vertex_buffer_object" );
-	if(glConfig.ARBVertexBufferObjectAvailable) {
-		qglBindBufferARB = (PFNGLBINDBUFFERARBPROC)GLimp_ExtensionPointer( "glBindBufferARB");
-		qglDeleteBuffersARB = (PFNGLDELETEBUFFERSARBPROC)GLimp_ExtensionPointer( "glDeleteBuffersARB");
-		qglGenBuffersARB = (PFNGLGENBUFFERSARBPROC)GLimp_ExtensionPointer( "glGenBuffersARB");
-		qglIsBufferARB = (PFNGLISBUFFERARBPROC)GLimp_ExtensionPointer( "glIsBufferARB");
-		qglBufferDataARB = (PFNGLBUFFERDATAARBPROC)GLimp_ExtensionPointer( "glBufferDataARB");
-		qglBufferSubDataARB = (PFNGLBUFFERSUBDATAARBPROC)GLimp_ExtensionPointer( "glBufferSubDataARB");
-		qglGetBufferSubDataARB = (PFNGLGETBUFFERSUBDATAARBPROC)GLimp_ExtensionPointer( "glGetBufferSubDataARB");
-		qglMapBufferARB = (PFNGLMAPBUFFERARBPROC)GLimp_ExtensionPointer( "glMapBufferARB");
-		qglUnmapBufferARB = (PFNGLUNMAPBUFFERARBPROC)GLimp_ExtensionPointer( "glUnmapBufferARB");
-		qglGetBufferParameterivARB = (PFNGLGETBUFFERPARAMETERIVARBPROC)GLimp_ExtensionPointer( "glGetBufferParameterivARB");
-		qglGetBufferPointervARB = (PFNGLGETBUFFERPOINTERVARBPROC)GLimp_ExtensionPointer( "glGetBufferPointervARB");
-	}
-
-	// ARB_vertex_program
-	glConfig.ARBVertexProgramAvailable = R_CheckExtension( "GL_ARB_vertex_program" );
-	if (glConfig.ARBVertexProgramAvailable) {
-		qglVertexAttribPointerARB = (PFNGLVERTEXATTRIBPOINTERARBPROC)GLimp_ExtensionPointer( "glVertexAttribPointerARB" );
-		qglEnableVertexAttribArrayARB = (PFNGLENABLEVERTEXATTRIBARRAYARBPROC)GLimp_ExtensionPointer( "glEnableVertexAttribArrayARB" );
-		qglDisableVertexAttribArrayARB = (PFNGLDISABLEVERTEXATTRIBARRAYARBPROC)GLimp_ExtensionPointer( "glDisableVertexAttribArrayARB" );
-		qglProgramStringARB = (PFNGLPROGRAMSTRINGARBPROC)GLimp_ExtensionPointer( "glProgramStringARB" );
-		qglBindProgramARB = (PFNGLBINDPROGRAMARBPROC)GLimp_ExtensionPointer( "glBindProgramARB" );
-		qglGenProgramsARB = (PFNGLGENPROGRAMSARBPROC)GLimp_ExtensionPointer( "glGenProgramsARB" );
-		qglProgramEnvParameter4fvARB = (PFNGLPROGRAMENVPARAMETER4FVARBPROC)GLimp_ExtensionPointer( "glProgramEnvParameter4fvARB" );
-		qglProgramLocalParameter4fvARB = (PFNGLPROGRAMLOCALPARAMETER4FVARBPROC)GLimp_ExtensionPointer( "glProgramLocalParameter4fvARB" );
-	}
-
-	// ARB_fragment_program
-	if ( r_inhibitFragmentProgram.GetBool() ) {
-		glConfig.ARBFragmentProgramAvailable = false;
-	} else {
-		glConfig.ARBFragmentProgramAvailable = R_CheckExtension( "GL_ARB_fragment_program" );
-		if (glConfig.ARBFragmentProgramAvailable) {
-			// these are the same as ARB_vertex_program
-			qglProgramStringARB = (PFNGLPROGRAMSTRINGARBPROC)GLimp_ExtensionPointer( "glProgramStringARB" );
-			qglBindProgramARB = (PFNGLBINDPROGRAMARBPROC)GLimp_ExtensionPointer( "glBindProgramARB" );
-			qglProgramEnvParameter4fvARB = (PFNGLPROGRAMENVPARAMETER4FVARBPROC)GLimp_ExtensionPointer( "glProgramEnvParameter4fvARB" );
-			qglProgramLocalParameter4fvARB = (PFNGLPROGRAMLOCALPARAMETER4FVARBPROC)GLimp_ExtensionPointer( "glProgramLocalParameter4fvARB" );
-		}
-	}
-
-	// check for minimum set
-	if ( !glConfig.multitextureAvailable || !glConfig.textureEnvCombineAvailable || !glConfig.cubeMapAvailable
-		|| !glConfig.envDot3Available ) {
-			common->Error( "%s", common->GetLanguageDict()->GetString( "#str_06780" ) );
-	}
-
-	// GL_EXT_depth_bounds_test
-	glConfig.depthBoundsTestAvailable = R_CheckExtension( "EXT_depth_bounds_test" );
-	if ( glConfig.depthBoundsTestAvailable ) {
-		qglDepthBoundsEXT = (PFNGLDEPTHBOUNDSEXTPROC)GLimp_ExtensionPointer( "glDepthBoundsEXT" );
-	}
-
-	// GL_ARB_debug_output
-	glConfig.glDebugOutputAvailable = false;
-	if ( glConfig.haveDebugContext ) {
-		if ( strstr( glConfig.extensions_string, "GL_ARB_debug_output" ) ) {
-			glConfig.glDebugOutputAvailable = true;
-			qglDebugMessageCallbackARB = (PFNGLDEBUGMESSAGECALLBACKARBPROC)GLimp_ExtensionPointer( "glDebugMessageCallbackARB" );
-			if ( r_glDebugContext.GetBool() ) {
-				common->Printf( "...using GL_ARB_debug_output (r_glDebugContext is set)\n" );
-				qglDebugMessageCallbackARB(DebugCallback, NULL);
-				qglEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
-			} else {
-				common->Printf( "...found GL_ARB_debug_output, but not using it (r_glDebugContext is not set)\n" );
-			}
-		} else {
-			common->Printf( "X..GL_ARB_debug_output not found\n" );
-			qglDebugMessageCallbackARB = NULL;
-			if ( r_glDebugContext.GetBool() ) {
-				common->Warning( "r_glDebugContext is set, but can't be used because GL_ARB_debug_output is not supported" );
-			}
-		}
-	} else {
-		if ( strstr( glConfig.extensions_string, "GL_ARB_debug_output" ) ) {
-			if ( r_glDebugContext.GetBool() ) {
-				common->Printf( "...found GL_ARB_debug_output, but not using it (no debug context)\n" );
-			} else {
-				common->Printf( "...found GL_ARB_debug_output, but not using it (r_glDebugContext is not set)\n" );
-			}
-		} else {
-			common->Printf( "X..GL_ARB_debug_output not found\n" );
-		}
-	}
-}
-
-
 /*
 ====================
 R_GetModeInfo
@@ -783,11 +503,10 @@ and model information functions.
 ==================
 */
 void R_InitOpenGL( void ) {
-	GLint			temp;
 	glimpParms_t	parms;
 	int				i;
 
-	common->Printf( "----- Initializing OpenGL -----\n" );
+	common->Printf( "----- Initializing the renderer -----\n" );
 
 	if ( glConfig.isInitialized ) {
 		common->FatalError( "R_InitOpenGL called while active" );
@@ -820,7 +539,7 @@ void R_InitOpenGL( void ) {
 		}
 
 		if ( i == 1 ) {
-			common->FatalError( "Unable to initialize OpenGL" );
+			common->FatalError( "Unable to initialize the Vulkan renderer" );
 		}
 
 		// if we failed, set everything back to "safe mode"
@@ -831,170 +550,26 @@ void R_InitOpenGL( void ) {
 		r_multiSamples.SetInteger( 0 );
 	}
 
-	// Code Modification - Vulkan Renderer: GLimp_Init() created a Vulkan device instead of a GL context.
-	// The qgl pointers go to the texture emulation and no-op functions, glConfig describes what the new
-	// renderer supports, and none of the old renderer's GL features (ARB programs, GLSL features,
-	// post processing) are initialized: they check glConfig / their GL objects and stay off.
-	if ( VK_IsActive() ) {
-		VK_InitGLEmulation();
-
-		// input and sound systems need to be tied to the new window
-		Sys_InitInput();
-		soundSystem->InitHW();
-
-		VK_SetupGLConfig();
-		glConfig.isInitialized = true;
-		common->Printf( "Renderer: %s\n", glConfig.renderer_string );
-		common->Printf( "Vulkan version: %s\n", glConfig.version_string );
-
-		// materials still reference ARB programs by name (drawn by the new material passes later)
-		cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
-
-		vertexCache.Init();
-		r_renderer.SetModified();
-		tr.SetBackEndRenderer();
-		R_InitFrameData();
-		r_gammaInShader.ClearModified();
-		return;
-	}
-	// End of Code Modification - Vulkan Renderer
-
-// load qgl function pointers
-#define QGLPROC(name, rettype, args) \
-	q##name = (rettype(APIENTRYP)args)GLimp_ExtensionPointer(#name); \
-	if (!q##name) \
-		common->FatalError("Unable to initialize OpenGL (%s)", #name);
-
-#include "renderer/qgl_proc.h"
+	// Code Modification - Vulkan Renderer Stage 12: GLimp_Init() created the Vulkan device (there is no GL
+	// context). The qgl pointers go to the texture emulation and no-op functions (vk_glemu.cpp) and
+	// glConfig describes what the renderer supports.
+	VK_InitGLEmulation();
 
 	// input and sound systems need to be tied to the new window
 	Sys_InitInput();
 	soundSystem->InitHW();
 
-	// get our config strings
-	glConfig.vendor_string = (const char *)qglGetString(GL_VENDOR);
-	glConfig.renderer_string = (const char *)qglGetString(GL_RENDERER);
-	glConfig.version_string = (const char *)qglGetString(GL_VERSION);
-	glConfig.extensions_string = (const char *)qglGetString(GL_EXTENSIONS);
-
-	// OpenGL driver constants
-	qglGetIntegerv( GL_MAX_TEXTURE_SIZE, &temp );
-	glConfig.maxTextureSize = temp;
-
-	// stubbed or broken drivers may have reported 0...
-	if ( glConfig.maxTextureSize <= 0 ) {
-		glConfig.maxTextureSize = 256;
-	}
-
+	VK_SetupGLConfig();
 	glConfig.isInitialized = true;
+	common->Printf( "Renderer: %s\n", glConfig.renderer_string );
+	common->Printf( "Vulkan version: %s\n", glConfig.version_string );
 
-	common->Printf("OpenGL vendor: %s\n", glConfig.vendor_string );
-	common->Printf("OpenGL renderer: %s\n", glConfig.renderer_string );
-	common->Printf("OpenGL version: %s\n", glConfig.version_string );
-
-	// recheck all the extensions (FIXME: this might be dangerous)
-	R_CheckPortableExtensions();
-
-	// Code Modification - Post Processing: look up the FBO / GLSL entry points before the ARB programs
-	// are parsed, because the HDR variant of the gamma injection depends on their availability.
-	R_PostProcess_Init();
-	// End of Code Modification - Post Processing
-
-	// parse our vertex and fragment programs, possibly disably support for
-	// one of the paths if there was an error
-	R_ARB2_Init();
-
-	// Code Modification - Shadow Maps: check shadow map support for the new context (objects are created on first use).
-	R_ShadowMap_InitGL();
-	// End of Code Modification - Shadow Maps
-	// Code Modification - Clustered Forward: reset its state for the new context (objects are created on first use).
-	R_Clustered_InitGL();
-	// Code Modification - Ray Tracing
-	R_RayTrace_InitGL();
-	// End of Code Modification - Ray Tracing
-	// End of Code Modification - Clustered Forward
-	// Code Modification - Mesh Decals: reset its state for the new context (objects are created on first use).
-	R_MeshDecals_InitGL();
-	// End of Code Modification - Mesh Decals
-	// Code Modification - Blend Layers: forget the old context's objects (the painted volume itself is kept).
-	R_BlendLayers_InitGL();
-	// End of Code Modification - Blend Layers
-	// Code Modification - GPU Skinning: forget the old context (entry points and objects are created on first use).
-	R_GpuSkin_InitGL();
-	// End of Code Modification - GPU Skinning
-	// Code Modification - GPU Compute: forget the compute entry points and objects of an old context
-	// (light culling, deforms; looked up and created on first use).
-	R_GpuCompute_InitGL();
-	R_GpuLightCull_InitGL();
-	R_GpuDeform_InitGL();
-	// End of Code Modification - GPU Compute
-	// Code Modification - GPU Shadow Volumes: forget the old context (objects are created on first use).
-	R_GpuShadow_InitGL();
-	// End of Code Modification - GPU Shadow Volumes
-
-	// Code Modification - PBR Direct Lighting: the program is created on first use with r_pbr 1.
-	R_PBR_InitGL();
-	// End of Code Modification - PBR Direct Lighting
-	// Code Modification - Virtual Texturing: GL objects are created on first use with r_virtualTexture 1.
-	R_VirtualTexture_InitGL();
-	// End of Code Modification - Virtual Texturing
-	// Code Modification - Bindless Resources: GL objects are created on first use with r_bindlessTextures 1.
-	R_Bindless_InitGL();
-	// End of Code Modification - Bindless Resources
-	// Code Modification - Draw Call Merging: GL objects are created on first use with r_drawMerge 1.
-	R_DrawMerge_InitGL();
-	// End of Code Modification - Draw Call Merging
-	// Code Modification - GPU Culling: GL objects are created on first use with r_gpuCulling 1.
-	R_GpuCull_InitGL();
-	// End of Code Modification - GPU Culling
-
-	// Code Modification - GPU Particles: forget GL objects of a previous context (the program is created on first use).
-	R_ParticleFX_InitGL();
-	// End of Code Modification - GPU Particles
-
-	cmdSystem->AddCommand( "reloadARBprograms", R_ReloadARBPrograms_f, CMD_FL_RENDERER, "reloads ARB programs" );
-	R_ReloadARBPrograms_f( idCmdArgs() );
-
-	// allocate the vertex array range or vertex objects
 	vertexCache.Init();
-
-	// select which renderSystem we are going to use
 	r_renderer.SetModified();
 	tr.SetBackEndRenderer();
-
-	// allocate the frame data, which may be more if smp is enabled
 	R_InitFrameData();
-
-	// Reset our gamma
 	r_gammaInShader.ClearModified();
-	if ( r_gammaInShader.GetBool() ) {
-		common->Printf( "Will apply r_gamma and r_brightness in shaders (r_gammaInShader 1)\n" );
-	} else {
-		common->Printf( "Will apply r_gamma and r_brightness in hardware (possibly on all screens; r_gammaInShader 0)\n" );
-		R_SetColorMappings();
-	}
-
-#ifdef _WIN32
-	static bool glCheck = false;
-	if ( !glCheck && win32.osversion.dwMajorVersion == 6 ) {
-		glCheck = true;
-		if ( !idStr::Icmp( glConfig.vendor_string, "Microsoft" ) && idStr::FindText( glConfig.renderer_string, "OpenGL-D3D" ) != -1 ) {
-			if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart partial windowed\n" );
-				Sys_GrabMouseCursor( false );
-			}
-			int ret = MessageBox( NULL, "Please install OpenGL drivers from your graphics hardware vendor to run " GAME_NAME ".\nYour OpenGL functionality is limited.",
-				"Insufficient OpenGL capabilities", MB_OKCANCEL | MB_ICONWARNING | MB_TASKMODAL );
-			if ( ret == IDCANCEL ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
-				cmdSystem->ExecuteCommandBuffer();
-			}
-			if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "vid_restart\n" );
-			}
-		}
-	}
-#endif
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 /*
@@ -2252,52 +1827,12 @@ void R_VidRestart_f( const idCmdArgs &args ) {
 	soundSystem->ShutdownHW();
 	Sys_ShutdownInput();
 	globalImages->PurgeAllImages();
-	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
-	R_ShadowMap_ShutdownGL();
-	// End of Code Modification - Shadow Maps
-	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
+	// Code Modification - Virtual Texturing: free the page cache and page tables with the device.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
-	// Code Modification - PBR Direct Lighting: free the PBR interaction program while the context still exists.
-	R_PBR_ShutdownGL();
-	// End of Code Modification - PBR Direct Lighting
-	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
-	R_Clustered_ShutdownGL();
-	// Code Modification - Ray Tracing
-	R_RayTrace_ShutdownGL();
-	// End of Code Modification - Ray Tracing
-	// End of Code Modification - Clustered Forward
-	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
-	R_MeshDecals_ShutdownGL();
-	// End of Code Modification - Mesh Decals
-	// Code Modification - Blend Layers: free its shader and volume texture while the context still exists.
+	// Code Modification - Blend Layers: free the volume texture with the device.
 	R_BlendLayers_ShutdownGL();
 	// End of Code Modification - Blend Layers
-	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
-	R_GpuSkin_ShutdownGL();
-	// End of Code Modification - GPU Skinning
-	// Code Modification - GPU Compute: free the light culling and deform programs and buffers with the context.
-	R_GpuLightCull_ShutdownGL();
-	R_GpuDeform_ShutdownGL();
-	// End of Code Modification - GPU Compute
-	// Code Modification - GPU Shadow Volumes: free its GL objects while the context still exists.
-	R_GpuShadow_ShutdownGL();
-	// End of Code Modification - GPU Shadow Volumes
-	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
-	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
-	R_GpuCull_ShutdownGL();
-	// End of Code Modification - GPU Culling
-	R_DrawMerge_ShutdownGL();
-	// End of Code Modification - Draw Call Merging
-	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
-	R_Bindless_ShutdownGL();
-	// End of Code Modification - Bindless Resources
-	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
-	R_PostProcess_Shutdown();
-	// End of Code Modification - Post Processing
-	// Code Modification - GPU Particles: free the particle shader with the context.
-	R_ParticleFX_ShutdownGL();
-	// End of Code Modification - GPU Particles
 	// free the context and close the window
 	GLimp_Shutdown();
 	glConfig.isInitialized = false;
@@ -2596,9 +2131,6 @@ void idRenderSystemLocal::EndLevelLoad( void ) {
 		VK_EndLevelLoad();
 	}
 	// End of Code Modification - Vulkan Renderer
-	if ( r_forceLoadImages.GetBool() ) {
-		RB_ShowImages();
-	}
 	// DG: check if the levels worldspawn has "allow_nospecular" set, which tells us that
 	//     the map author wants "nospecular" parms of lights to be respected by the renderer
 	//     (Vanilla Doom3 didn't, even though some official levels have it set, so to not
@@ -2648,56 +2180,12 @@ void idRenderSystemLocal::ShutdownOpenGL( void ) {
 
 	R_ShutdownFrameData();
 
-	// as the input is tied to the window, it should be shut down when the window
-	// is destroyed (relevant when starting a mod which also recreates window)
-	Sys_ShutdownInput();
-
-	// Code Modification - Shadow Maps: free shadow map GL objects while the context still exists.
-	R_ShadowMap_ShutdownGL();
-	// End of Code Modification - Shadow Maps
-	// Code Modification - Virtual Texturing: free the page cache, page tables and feedback target with the context.
+	// Code Modification - Virtual Texturing: free the page cache and page tables with the device.
 	R_VirtualTexture_ShutdownGL();
 	// End of Code Modification - Virtual Texturing
-	// Code Modification - PBR Direct Lighting: free the PBR interaction program while the context still exists.
-	R_PBR_ShutdownGL();
-	// End of Code Modification - PBR Direct Lighting
-	// Code Modification - Clustered Forward: free its GL objects while the context still exists.
-	R_Clustered_ShutdownGL();
-	// Code Modification - Ray Tracing
-	R_RayTrace_ShutdownGL();
-	// End of Code Modification - Ray Tracing
-	// End of Code Modification - Clustered Forward
-	// Code Modification - Mesh Decals: free the decal buffer and its shaders while the context still exists.
-	R_MeshDecals_ShutdownGL();
-	// End of Code Modification - Mesh Decals
-	// Code Modification - Blend Layers: free its shader and volume texture while the context still exists.
+	// Code Modification - Blend Layers: free the volume texture with the device.
 	R_BlendLayers_ShutdownGL();
 	// End of Code Modification - Blend Layers
-	// Code Modification - GPU Skinning: free its GL objects while the context still exists.
-	R_GpuSkin_ShutdownGL();
-	// End of Code Modification - GPU Skinning
-	// Code Modification - GPU Compute: free the light culling and deform programs and buffers with the context.
-	R_GpuLightCull_ShutdownGL();
-	R_GpuDeform_ShutdownGL();
-	// End of Code Modification - GPU Compute
-	// Code Modification - GPU Shadow Volumes: free its GL objects while the context still exists.
-	R_GpuShadow_ShutdownGL();
-	// End of Code Modification - GPU Shadow Volumes
-	// Code Modification - Draw Call Merging: free the geometry pool and the merge program with the context.
-	// Code Modification - GPU Culling: free the Hi-Z, the command buffers and the compute programs with the context.
-	R_GpuCull_ShutdownGL();
-	// End of Code Modification - GPU Culling
-	R_DrawMerge_ShutdownGL();
-	// End of Code Modification - Draw Call Merging
-	// Code Modification - Bindless Resources: release the texture handles and the handle table with the context.
-	R_Bindless_ShutdownGL();
-	// End of Code Modification - Bindless Resources
-	// Code Modification - Post Processing: free the post-processing targets and shaders with the context.
-	R_PostProcess_Shutdown();
-	// End of Code Modification - Post Processing
-	// Code Modification - GPU Particles: free the particle shader with the context.
-	R_ParticleFX_ShutdownGL();
-	// End of Code Modification - GPU Particles
 
 	// free the context and close the window
 	GLimp_Shutdown();

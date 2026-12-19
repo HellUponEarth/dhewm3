@@ -243,69 +243,11 @@ This can be configured with the following CVars:
   See [docs/VirtualTexturing.md](docs/VirtualTexturing.md) for building virtual textures and the
   `vt_*` CVars and commands.
 
-- `r_meshDecals` Doom Eternal style mesh decals: `0` (the default) keeps the original decal rendering,
-  `1` blends lit decal geometry (materials with `polygonOffset` and `sort decal`, e.g. `DECAL_MACRO`)
-  into the diffuse, normal and specular of the surface below before lighting, so decals blend softly and
-  no longer cost a draw in every light pass. Materials can opt in or out with the `meshDecal` /
-  `noMeshDecal` keywords. `r_meshDecalDepthTolerance` (world units, default `0.5`) and
-  `r_meshDecalDepthScale` (fraction of the view distance, default `0.002`) set how close a decal must be
-  to the visible surface; `r_showMeshDecals 1` prints statistics, `2` tints the decal coverage green.
-  Needs `r_postProcess 1` when multisampling is on. See [docs/MeshDecals.md](docs/MeshDecals.md).
-
-- `r_gpuSkinning` skins MD5 (animated) meshes on the GPU with transform feedback: `0` (the default)
-  keeps the original CPU skinning and per-frame tangent derivation, `1` writes the skinned vertexes
-  straight into the vertex cache on the GPU (needs OpenGL 3.0). Positions are still skinned on the CPU
-  for stencil shadows, decals and traces; normals and tangents are the skinned bind pose frames, so
-  shading on strongly bent joints can differ slightly. Surfaces with material deforms or MD5 skin
-  scale stay on the CPU. `r_showGpuSkinning 1` prints per-frame statistics.
-  `r_showNormals` / `r_showTangentSpace` show CPU data, which GPU skinned surfaces don't compute.
-
-- `r_gpuLightCulling` culls the triangles of light surfaces (back faces, triangles outside the light
-  volume) in a compute pass instead of on the CPU: `0` (the default) keeps the original
-  `R_CreateLightTris` culling, `1` lets surfaces with at least `r_gpuLightCullMinTris` (default `64`)
-  triangles keep all their indexes and draws them from a GPU culled index list with indirect draws.
-  Positions come from the vertex cache, so GPU skinned meshes are culled with their GPU positions.
-  Changing it rebuilds the light interactions. `r_usePreciseTriangleInteractions 1` keeps the CPU path.
-  `r_showGpuLightCulling 1` prints statistics. Needs OpenGL 4.3.
-
-- `r_gpuDeforms` computes the `deform sprite`, `tube`, `flare`, `turbulent`, `expand` and `move`
-  material deforms in a compute pass instead of on the CPU: `0` (the default) keeps the original
-  per-vertex CPU code, `1` reserves the vertexes in the vertex cache and fills them on the GPU before
-  the frame is drawn. Only materials without light interactions use it (lit deformed surfaces need CPU
-  tangents); eyeball and particle deforms stay on the CPU. `r_showGpuDeforms 1` prints statistics.
-  Needs OpenGL 4.3.
-
-- `r_rtGpuRefit` (with `r_rayTracing 1`) refits the ray tracing BVHs of animated models in compute
-  passes: `0` (the default) keeps the CPU refit, `1` writes the new triangle positions straight from the
-  vertex cache into the GPU triangle pool and refits the nodes bottom up, one dispatch per tree depth.
-  Full rebuilds (every `r_rtRefitFrames` frames) and the top level BVH stay on the CPU.
-  See [docs/GpuComputePasses.md](docs/GpuComputePasses.md) for all three compute passes.
-
-- `r_gpuSkinningFull` (needs `r_gpuSkinning 1`): `0` (the default) still skins the positions on the
-  CPU every frame as described above; `1` skips that too. The CPU positions are then only computed when
-  something on the CPU needs them (traces, overlays and decals, CPU stencil shadow volumes, ray tracing,
-  `r_checkBounds`), at most once per animation update. Surface bounds come from the joints and are a
-  little larger than the exact ones. Lit triangles of such a surface are not culled per triangle against
-  the light any more (like the BFG edition does for skinned meshes), and `r_drawMerge` leaves them to the
-  original depth pass. Materials with subviews, GUIs or skybox texgen keep CPU positions. Entities
-  with overlays (e.g. blood on monsters) still skin on the CPU when they animate.
-
-- `r_gpuShadowVolumes` builds the stencil shadow volumes of animated (MD5) models on the GPU with
-  geometry shaders: `0` (the default) keeps the original CPU "turbo" shadow volumes, `1` finds the
-  silhouette and extrudes the volume on the GPU from the same vertex buffer the lighting uses (needs
-  OpenGL 3.2). The result is the same geometry as the CPU code, including `r_useShadowProjectedCull`;
-  it is only used where the original would use turbo shadows (`r_useTurboShadow 1`). Together with
-  `r_gpuSkinning 1` and `r_gpuSkinningFull 1` a shadow casting character needs no per-vertex CPU work.
-  Shadow maps (`r_shadowMapping`) and ray traced shadows don't use shadow volumes at all.
-
-- `r_gpuCulling` GPU driven culling: `0` (the default) keeps the original CPU culling, `1` culls surfaces
-  in a compute shader against the view frustum and a hierarchical depth buffer (Hi-Z) of the depth
-  prepass and draws them with indirect draws, so geometry hidden behind walls costs no vertex or fill
-  work (needs OpenGL 4.3). `r_gpuCullPrepass 1` culls the merged depth prepass (needs `r_drawMerge 1`)
-  in two phases against last frame's and this frame's Hi-Z; `r_gpuCullPasses 1` culls the light
-  interactions and shader passes (needs `r_useIndexBuffers 1`). `r_gpuCullOcclusion 0` keeps frustum
-  culling only, `r_showGpuCull 1` prints per view statistics. See
-  [docs/GpuCulling.md](docs/GpuCulling.md).
+- The renderer is a GPU-driven Vulkan renderer (it replaced the OpenGL renderer and its optional
+  features such as `r_meshDecals`, `r_gpuSkinning`, `r_gpuCulling`, `r_drawMerge`, `r_shadowMapping`,
+  `r_hdr`, `r_taa` and `r_rayTracing`, which no longer exist). It needs a GPU with hardware ray tracing
+  and mesh shaders. Its CVars (`r_vk*`) and features are described in
+  [docs/VulkanRenderer.md](docs/VulkanRenderer.md).
 
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
@@ -334,9 +276,6 @@ This can be configured with the following CVars:
 - `r_windowResizable` if set to `1` (the default), the dhewm3 window (when in windowed mode..)
    can be freely resized. Needs SDL2; with 2.0.5 and newer it's applied immediately, otherwise when
    creating the window (startup or `vid_restart`).
-- `r_fillWindowAlphaChan` Make sure alpha channel of windows default framebuffer is completely opaque
-  at the end of each frame. Needed at least when using Wayland.  
-  `1`: do this, `0`: don't do it, `-1`: let dhewm3 decide (default)
 
 - `r_useSoftParticles` Soften particle transitions when player walks through them or they cross solid geometry.
    Needs r_enableDepthCapture. Can slow down rendering! `1`: enable (default), `0`: disable
@@ -345,16 +284,14 @@ This can be configured with the following CVars:
    This can be used in custom materials with the "_currentDepth" texture.
 - `r_gammaInShader` If set to `1` (the default), gamma and brightness are applied in shaders
    instead of using hardware gamma. May cause visual glitches with some mods like Sikkmod.
-- `r_useCarmacksReverse` Use Z-Fail ("Carmack's Reverse") when rendering shadows (default `1`)
-- `r_useStencilOpSeparate` Use glStencilOpSeparate() (if available) when rendering shadow (default `1`)
 - `r_scaleMenusTo43` Render full-screen menus in 4:3 by adding black bars on the left/right if necessary (default `1`)
 - `r_supportNoSpecular` Allow using the "nospecular" parm of lights under certain circumstances. If set to:
     - `0` "nospecular" will always be ignored, as it's the case in Vanilla Doom3
     - `1` "nospecular" is always used, even in old maps where it changes what they look like
     - `-1` (the default) "nospecular" is only used in (new) maps that explicitly enable it
       by setting `"allow_nospecular" "1"` in the worldspawn, existing maps continue to ignore it
-- `r_glDebugContext` Enable OpenGL debug context and printing warnings/errors from the graphics driver.  
-  Changing that CVar requires a `vid_restart` (or set it as startup argument)
+- `r_vkValidation` enables the Vulkan validation layers and prints warnings/errors from the driver
+  (replaces `r_glDebugContext`). Changing it requires a `vid_restart`.
 
 - `image_usePrecompressedTextures` can now also be set to `2`.
     - `1` Use precompressed textures (.dds files), no matter which format they're in

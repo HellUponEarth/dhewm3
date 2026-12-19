@@ -33,7 +33,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
-#include "renderer/tr_postprocess.h"	// Code Modification - Dynamic Resolution
 
 /*
 ===================
@@ -715,11 +714,6 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 
 	// set up viewport, adjusted for resolution and OpenGL style 0 at the bottom
 	tr.RenderViewToViewport( &parms->renderView, &parms->viewport );
-
-	// Code Modification - Dynamic Resolution: shrink the fullscreen main view to keep the GPU frame
-	// time under the target. Must happen before the scissor below is derived from the viewport.
-	R_PostProcess_ScaleViewport( parms );
-	// End of Code Modification - Dynamic Resolution
 
 	// the scissor bounds may be shrunk in subviews even if
 	// the viewport stays the same

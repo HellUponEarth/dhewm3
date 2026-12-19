@@ -103,6 +103,40 @@ void	RB_VirtualTexture_UnbindUnits( const int units[VT_BIND_UNITS] );
 // probes) from its diffuse / specular / ORM layers; false = not virtual textured, draw it as usual
 bool	RB_VirtualTexture_DrawReflectivityMask( const struct drawSurf_s *surf );
 // End of Code Modification - Virtual Texturing PBR
+
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing on the Vulkan renderer. The streaming,
+// residency and page table code is shared; the Vulkan renderer keeps the page tables in one storage
+// buffer (vk_vt.cpp), samples the cache in the material pass and writes the feedback from there.
+typedef struct {
+	int		index;			// texture index (feedback and page table region)
+	int		pagesWide;		// pages per side at mip 0
+	int		numLevels;
+	int		layerMask;		// VT_LAYER_BIT_*
+} vtVkSurface_t;
+
+// the virtual texture of a material, loading it on first use; false = none (or r_virtualTexture 0)
+bool	R_VirtualTexture_VkSurface( const class idMaterial *material, vtVkSurface_t *out );
+// cache addressing ( padded / size, border / size, page / size, trilinear ), the GL texture names of
+// the cache layers (0 = not created) and the sampling bias
+void	R_VirtualTexture_VkParms( float cache[4], unsigned int cacheTextures[4], float *lodBias, bool *showLevels );
+// GPU feedback of an earlier frame (VT_AnalyzeFeedback encoding, w * h texels): streams the pages in
+// and writes the changed page table entries
+void	R_VirtualTexture_VkFeedback( const unsigned char *pixels, int w, int h );
+// feedback buffer size divisor
+int		R_VirtualTexture_VkFeedbackScale( void );
+
+// implemented by the Vulkan renderer (vk_vt.cpp): page table entries ( 4 x uint16, vtEntry_t );
+// the dedicated server has no renderer and gets these stubs (virtual texturing never activates there)
+#ifdef D3_VULKAN
+bool	VK_VT_CreateTable( int index, int numEntries );
+void	VK_VT_WriteTable( int index, int firstEntry, int numEntries, const void *entries );
+void	VK_VT_FreeTable( int index );
+#else
+inline bool	VK_VT_CreateTable( int, int ) { return false; }
+inline void	VK_VT_WriteTable( int, int, int, const void * ) {}
+inline void	VK_VT_FreeTable( int ) {}
+#endif
+// End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Virtual Texturing
 
 #endif /* !__VIRTUALTEXTURE_H__ */

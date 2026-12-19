@@ -28,21 +28,110 @@ layout( set = 0, binding = 390, r32f ) uniform writeonly image2D gViewDepth;
 layout( push_constant ) uniform MaterialParms {
 	uint	tileCapacity;
 	uint	vrcs;				// 0: shade every pixel
+	// Code Modification - Vulkan Renderer Stage 12: blend layers
+	uint	blendVolume;		// 1: the paint volume is bound
+	uint	blendDebug;			// 1: tint the painted weights (r_showBlendLayers 2)
+	vec4	volumeScale;		// world -> paint volume texture coordinates
+	vec4	volumeBias;
+	// virtual texturing (vk_vt.cpp)
+	vec4	vtCache;			// padded / size, border / size, page / size, trilinear
+	uvec4	vtLayers;			// texture codes of the diffuse, normal, specular, ORM cache layers
+	uint	vtFeedbackWidth;
+	uint	vtFeedbackScale;
+	float	vtLodBias;
+	uint	vtFlags;			// 1 = write the page requests, 2 = tint by level (vt_showLevels)
+	// End of Code Modification - Vulkan Renderer Stage 12
 } parms;
+
+// Code Modification - Vulkan Renderer Stage 12: blend layers, the math of the OpenGL blend layer program
+// (tr_blendlayers.cpp). RGBA8 weights of layer 1-3 and wetness, sampled with linear filtering.
+layout( set = 0, binding = 15 ) uniform texture3D paintVolume;
+const uint SAMPLER_LINEAR_CLAMP = 13u;	// VKR_FILTER_LINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
+
+float BlendHeight( vec3 c ) {
+	return dot( c, vec3( 0.299, 0.587, 0.114 ) );
+}
+
+// painted weight -> coverage: the layer's bright (high) texels appear first and the edge gets sharper with
+// the contrast; weight 0 is always 0 and weight 1 always 1
+float BlendCoverage( float w, float hLayer, float hBase, float contrast ) {
+	float h = clamp( hLayer - hBase + 0.5, 0.0, 1.0 );
+	return smoothstep( 0.0, 1.0, w * ( 1.0 + contrast ) - ( 1.0 - h ) * contrast );
+}
+
+void BlendLayer( Surface surf, uint layer, vec2 st, vec2 stdx, vec2 stdy, float w,
+		inout vec3 n, inout vec4 diffuse, inout vec4 specular ) {
+	float scale = surf.layerScale[layer];
+	vec2 uv = st * scale, dx = stdx * scale, dy = stdy * scale;
+	vec4 d = SampleTexture( surf.layerTextures[layer * 3u + 1u], uv, dx, dy );
+	float a = BlendCoverage( w, BlendHeight( d.rgb ), BlendHeight( diffuse.rgb ), surf.blendContrast );
+	n = mix( n, DecodeNormalMap( SampleTexture( surf.layerTextures[layer * 3u], uv, dx, dy ) ), a );
+	diffuse = mix( diffuse, d, a );
+	specular = mix( specular, SampleTexture( surf.layerTextures[layer * 3u + 2u], uv, dx, dy ), a );
+}
+
+// the layers and wetness painted at a world position; returns the weights for the debug tint
+vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
+		inout vec3 n, inout vec4 diffuse, inout vec4 specular ) {
+	vec3 v = world * parms.volumeScale.xyz + parms.volumeBias.xyz;
+	// outside the painted volume everything is the base layer
+	if ( parms.blendVolume == 0u || any( lessThan( v, vec3( 0.0 ) ) ) || any( greaterThan( v, vec3( 1.0 ) ) ) ) {
+		return vec4( 0.0 );
+	}
+	vec4 paint = textureLod( sampler3D( paintVolume, samplers[SAMPLER_LINEAR_CLAMP] ), v, 0.0 );
+	float numLayers = surf.layerScale.w;
+	if ( numLayers > 0.5 && paint.r > 0.003 ) {
+		BlendLayer( surf, 0u, st, stdx, stdy, paint.r, n, diffuse, specular );
+	}
+	if ( numLayers > 1.5 && paint.g > 0.003 ) {
+		BlendLayer( surf, 1u, st, stdx, stdy, paint.g, n, diffuse, specular );
+	}
+	if ( numLayers > 2.5 && paint.b > 0.003 ) {
+		BlendLayer( surf, 2u, st, stdx, stdy, paint.b, n, diffuse, specular );
+	}
+	// wetness: water darkens what it soaks, adds a smooth specular film and hides the small bumps
+	if ( paint.a > 0.003 ) {
+		float wet = paint.a;
+		diffuse.rgb *= 1.0 - 0.45 * wet;
+		specular.rgb = mix( specular.rgb, vec3( 0.6 ), 0.85 * wet );
+		n = mix( n, vec3( 0.0, 0.0, 1.0 ), 0.75 * wet );
+	}
+	return paint;
+}
+// End of Code Modification - Vulkan Renderer Stage 12
 
 shared uint sharedIds[64];
 shared vec4 sharedAlbedo[64];
 shared vec4 sharedSpecular[64];
 shared vec4 sharedNormalParams[64];	// xy octahedral normal, z metalness, w shading model
 shared vec3 sharedEmissive[64];
+shared vec2 sharedSss[64];	// Code Modification - Vulkan Renderer Stage 12
 
 struct GBufferTexel {
 	vec4	albedo;
 	vec2	normal;
 	vec4	specular;
-	vec2	params;
+	vec4	params;		// Code Modification - Vulkan Renderer Stage 12: ba = subsurface scattering strength, width / 4
 	vec3	emissive;
 };
+
+// Code Modification - Vulkan Renderer Stage 12: subsurface scattering mask (the OpenGL skin mask pass).
+// Skin tone test for automatically detected materials: the chroma of the diffuse texel in YCbCr (the
+// classic skin color detector range Cb 77..127, Cr 133..173 of 255) with soft edges, so clothes, hair and
+// armor that share the texture with the face don't scatter.
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing (reads parms.vt*)
+#include "vt_sample.glsl"
+// End of Code Modification - Vulkan Renderer Stage 12
+
+float SkinTone( vec3 c ) {
+	float y = dot( c, vec3( 0.299, 0.587, 0.114 ) );
+	float cb = 0.5 + ( c.b - y ) * 0.564;
+	float cr = 0.5 + ( c.r - y ) * 0.713;
+	return smoothstep( 0.27, 0.31, cb ) * ( 1.0 - smoothstep( 0.49, 0.53, cb ) )
+		* smoothstep( 0.50, 0.53, cr ) * ( 1.0 - smoothstep( 0.67, 0.71, cr ) )
+		* smoothstep( 0.03, 0.08, y );
+}
+// End of Code Modification - Vulkan Renderer Stage 12
 
 // pixel center in NDC (clip y up, rows go down)
 vec2 PixelToNdc( ivec2 pixel ) {
@@ -76,7 +165,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	GBufferTexel g;
 	g.albedo = vec4( 0.0, 0.0, 0.0, 1.0 );
 	g.specular = vec4( 0.0 );
-	g.params = vec2( 0.0, float( SHADING_UNLIT ) / 255.0 );
+	g.params = vec4( 0.0, float( SHADING_UNLIT ) / 255.0, 0.0, 0.0 );	// Code Modification - Vulkan Renderer Stage 12: vec4
 	g.emissive = vec3( 0.0 );
 
 #if MATERIAL_TYPE == 0
@@ -86,12 +175,42 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	} else if ( ( surf.flags & SURFACE_INVERSE_VERTEX_COLOR ) != 0u ) {
 		vertexScale = 1.0 - color;
 	}
+	// Code Modification - Vulkan Renderer Stage 12: the vertex color is applied after the blend layers, as
+	// the OpenGL blend layer program applies it to the whole result
 	vec4 diffuse = SampleTexture( surf.diffuseTexture, TransformST( surf.diffuseMatrix, st ),
-		TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ) * surf.diffuseColor * vertexScale;
+		TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ) * surf.diffuseColor;
 	vec4 specular = SampleTexture( surf.specularTexture, TransformST( surf.specularMatrix, st ),
-		TransformGradient( surf.specularMatrix, stdx ), TransformGradient( surf.specularMatrix, stdy ) ) * surf.specularColor * vertexScale;
+		TransformGradient( surf.specularMatrix, stdx ), TransformGradient( surf.specularMatrix, stdy ) ) * surf.specularColor;
 	vec3 local = DecodeNormalMap( SampleTexture( surf.bumpTexture, TransformST( surf.bumpMatrix, st ),
 		TransformGradient( surf.bumpMatrix, stdx ), TransformGradient( surf.bumpMatrix, stdy ) ) );
+	// Code Modification - Vulkan Renderer Stage 12: virtual texture layers replace the stage images
+	vec4 vtOrm = vec4( 1.0 );
+	bool haveVtOrm = false;
+	if ( ( surf.flags & SURFACE_VT ) != 0u ) {
+		ApplyVirtualTexture( surf.vtBase, surf.vtInfo, surf.diffuseColor, surf.specularColor, pixel, TransformST( surf.diffuseMatrix, st ), TransformGradient( surf.diffuseMatrix, stdx ),
+			TransformGradient( surf.diffuseMatrix, stdy ), diffuse, specular, local, vtOrm, haveVtOrm );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Vulkan Renderer Stage 12: the scattering mask from the base diffuse texel
+	vec2 sss = vec2( 0.0 );
+	if ( ( surf.flags & SURFACE_SSS ) != 0u ) {
+		vec2 parms = unpackUnorm2x16( surf.sssParms );
+		float s = parms.x * SampleTexture( surf.sssTexture, TransformST( surf.diffuseMatrix, st ),
+			TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ).r;
+		if ( ( surf.flags & SURFACE_SSS_TONE ) != 0u ) {
+			s *= SkinTone( diffuse.rgb );
+		}
+		sss = vec2( s, parms.y );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
+	vec4 paint = vec4( 0.0 );
+	if ( ( surf.flags & SURFACE_BLEND ) != 0u ) {
+		vec3 object = v0.position * b.lambda.x + v1.position * b.lambda.y + v2.position * b.lambda.z;
+		paint = ApplyBlendLayers( surf, TransformPoint( inst.model, object ), st, stdx, stdy, local, diffuse, specular );
+	}
+	diffuse *= vertexScale;
+	specular *= vertexScale;
+	// End of Code Modification - Vulkan Renderer Stage 12
 	// unit tangents: a scaled model matrix must not tilt the normal map
 	vec3 t = SafeNormalize( TransformVector( inst.model, v0.tangent0 * b.lambda.x + v1.tangent0 * b.lambda.y + v2.tangent0 * b.lambda.z ) );
 	vec3 bt = SafeNormalize( TransformVector( inst.model, v0.tangent1 * b.lambda.x + v1.tangent1 * b.lambda.y + v2.tangent1 * b.lambda.z ) );
@@ -104,6 +223,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		// the ORM map shares the diffuse map's texture space (see Material.h)
 		vec4 orm = SampleTexture( surf.pbrTexture, TransformST( surf.diffuseMatrix, st ),
 			TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) );
+		orm = haveVtOrm ? vtOrm : orm;	// Code Modification - Vulkan Renderer Stage 12: the virtual texture's ORM layer
 		occlusion = orm.r;
 		roughness = surf.roughness >= 0.0 ? surf.roughness : orm.g;
 		metalness = surf.metalness >= 0.0 ? surf.metalness : orm.b;
@@ -111,7 +231,12 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	}
 	g.albedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ), occlusion );
 	g.specular = vec4( clamp( specular.rgb, 0.0, 1.0 ), roughness );
-	g.params = vec2( metalness, float( model ) / 255.0 );
+	g.params = vec4( metalness, float( model ) / 255.0, sss );	// Code Modification - Vulkan Renderer Stage 12: + scattering mask
+	// Code Modification - Vulkan Renderer Stage 12: r_showBlendLayers 2 tints the painted weights
+	if ( parms.blendDebug != 0u ) {
+		g.emissive += 0.3 * vec3( paint.r, paint.g + 0.5 * paint.a, paint.b + paint.a );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 12
 #endif
 
 	if ( ( surf.flags & SURFACE_EMISSIVE ) != 0u ) {
@@ -120,7 +245,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		if ( ( surf.flags & SURFACE_EMISSIVE_VERTEX_COLOR ) != 0u ) {
 			e *= color;
 		}
-		g.emissive = max( e.rgb, vec3( 0.0 ) );
+		g.emissive += max( e.rgb, vec3( 0.0 ) );	// Code Modification - Vulkan Renderer Stage 12: keeps the blend debug tint
 	}
 	g.normal = EncodeNormal( n );
 	return g;
@@ -197,7 +322,8 @@ void main() {
 		g = EvaluateMaterial( id, pixel, leader == i ? vec2( rate ) : vec2( 1.0 ) );
 		sharedAlbedo[i] = g.albedo;
 		sharedSpecular[i] = g.specular;
-		sharedNormalParams[i] = vec4( g.normal, g.params );
+		sharedNormalParams[i] = vec4( g.normal, g.params.xy );
+		sharedSss[i] = g.params.zw;	// Code Modification - Vulkan Renderer Stage 12
 		sharedEmissive[i] = g.emissive;
 	}
 	barrier();
@@ -208,13 +334,13 @@ void main() {
 		g.albedo = sharedAlbedo[leader];
 		g.specular = sharedSpecular[leader];
 		g.normal = sharedNormalParams[leader].xy;
-		g.params = sharedNormalParams[leader].zw;
+		g.params = vec4( sharedNormalParams[leader].zw, sharedSss[leader] );	// Code Modification - Vulkan Renderer Stage 12
 		g.emissive = sharedEmissive[leader];
 	}
 	imageStore( gAlbedo, pixel, g.albedo );
 	imageStore( gNormal, pixel, vec4( g.normal, 0.0, 0.0 ) );
 	imageStore( gSpecular, pixel, g.specular );
-	imageStore( gParams, pixel, vec4( g.params, 0.0, 0.0 ) );
+	imageStore( gParams, pixel, g.params );	// Code Modification - Vulkan Renderer Stage 12: ba = scattering mask
 	imageStore( gEmissive, pixel, vec4( g.emissive, 0.0 ) );
 	// Code Modification - Vulkan Renderer Stage 5: per pixel view distance next to the motion vector
 	float viewDepth;

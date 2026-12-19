@@ -776,6 +776,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	ptIn.renderWidth = vkl.renderWidth;
 	ptIn.renderHeight = vkl.renderHeight;
 	if ( VK_PT_AddPasses( view, ptIn ) ) {
+		VK_SSS_AddPasses( view, vkl.litImage, vkl.renderWidth, vkl.renderHeight );	// Code Modification - Vulkan Renderer Stage 12
 		vkl.haveView = true;
 		return;
 	}
@@ -790,6 +791,10 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	// Code Modification - Vulkan Renderer Stage 7: the fog volume of the composite comes from the async queue
 	VK_Graph_DependsOn( lightingPass, giPass );
 	// End of Code Modification - Vulkan Renderer Stage 7
+	// Code Modification - Vulkan Renderer Stage 12: skin scattering on the lit image, before the reflections
+	// are added (as in the OpenGL post chain, where it comes before SSR)
+	VK_SSS_AddPasses( view, vkl.litImage, vkl.renderWidth, vkl.renderHeight );
+	// End of Code Modification - Vulkan Renderer Stage 12
 	// Code Modification - Vulkan Renderer Stage 8: reflections are added to the lit image before the composite
 	vkReflectionInputs_t refl;
 	refl.lightingConstants = vkl.constants;

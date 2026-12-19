@@ -279,13 +279,6 @@ public:
 	idImage *			hashNext;				// for hash chains to speed lookup
 
 	int					refCount;				// overall ref count
-
-	// Code Modification - Bindless Resources: slot in the global bindless texture table (tr_bindless.cpp).
-	// The serial must match the table's, so a slot left over from a purged image is never trusted.
-	int					bindlessSlot;			// -1 = no handle
-	int					bindlessSerial;
-	GLuint				bindlessFailedTexnum;	// texture object the driver refused a handle for, 0 = none
-	// End of Code Modification - Bindless Resources
 };
 
 ID_INLINE idImage::idImage() {
@@ -315,11 +308,6 @@ ID_INLINE idImage::idImage() {
 	uploadWidth = uploadHeight = uploadDepth = 0;
 	internalFormat = 0;
 	cacheUsagePrev = cacheUsageNext = NULL;
-	// Code Modification - Bindless Resources
-	bindlessSlot = -1;
-	bindlessSerial = 0;
-	bindlessFailedTexnum = 0;
-	// End of Code Modification - Bindless Resources
 	hashNext = NULL;
 	refCount = 0;
 }

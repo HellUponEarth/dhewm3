@@ -26,31 +26,26 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // The parts of the new Vulkan renderer that the rest of the engine calls. Nothing in here exposes Vulkan
 // or NVRHI types, so glimp.cpp, sys_imgui.cpp and the old renderer files only need this header.
 //
-// The new renderer is built beside the old OpenGL renderer until it renders all of Doom 3, then the
-// old one is deleted. Until then r_backend "vulkan" (vid_restart) selects it:
-//  - glimp creates the window with SDL_WINDOW_VULKAN and calls VK_Init() instead of making a GL context
+// The Vulkan renderer is the engine's only renderer (the OpenGL renderer was removed in stage 12):
+//  - glimp creates the window with SDL_WINDOW_VULKAN and calls VK_Init(); there is no GL context
 //  - the qgl function pointers point at a small emulation (vk_glemu.cpp): GL texture objects become
 //    NVRHI textures in the bindless table so idImage keeps loading images unchanged, every other GL
 //    entry point does nothing. The vertex cache runs from system memory (no GL buffer objects).
 //  - RB_ExecuteBackEndCommands() hands the command list to RB_VK_ExecuteBackEndCommands()
 // If Vulkan can't be initialized (or the GPU lacks hardware ray tracing / mesh shaders) the engine
-// falls back to OpenGL with a warning.
+// stops with an error. The dedicated server is built without D3_VULKAN and gets the stubs below.
 #ifndef __VK_PUBLIC_H__
 #define __VK_PUBLIC_H__
 
 struct ImDrawData;
 
-extern idCVar r_backend;
-
 #ifdef D3_VULKAN
 
-// r_backend asks for Vulkan (decided once per window creation)
-bool	VK_BackendRequested( void );
 // true between a successful VK_Init() and VK_Shutdown()
 bool	VK_IsActive( void );
 // SDL window flag the window must be created with (SDL_WINDOW_VULKAN)
 unsigned int VK_SDLWindowFlag( void );
-// creates instance, device and swapchain for an SDL window; false = use OpenGL
+// creates instance, device and swapchain for an SDL window; false = the system can't run the renderer
 bool	VK_Init( void *sdlWindow );
 void	VK_Shutdown( void );
 // swap interval for the next swapchain (0 = immediate / mailbox, 1 = fifo)
@@ -79,7 +74,6 @@ int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
 
 #else // !D3_VULKAN
 
-inline bool VK_BackendRequested( void ) { return false; }
 inline bool VK_IsActive( void ) { return false; }
 inline unsigned int VK_SDLWindowFlag( void ) { return 0; }
 inline bool VK_Init( void * ) { return false; }

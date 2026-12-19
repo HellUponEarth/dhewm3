@@ -38,7 +38,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
-#include "renderer/tr_postprocess.h"
 
 idRenderSystemLocal	tr;
 idRenderSystem	*renderSystem = &tr;
@@ -242,10 +241,6 @@ See if some cvars that we watch have changed
 static void R_CheckCvars( void ) {
 	globalImages->CheckCvars();
 
-	// Code Modification - Post Processing: rebuild the ARB programs when HDR rendering is toggled.
-	R_PostProcess_CheckCvars();
-	// End of Code Modification - Post Processing
-
 	// gamma stuff
 	if ( r_gamma.IsModified() || r_brightness.IsModified() ) {
 		r_gamma.ClearModified();
@@ -255,9 +250,6 @@ static void R_CheckCvars( void ) {
 
 	if ( r_gammaInShader.IsModified() ) {
 		r_gammaInShader.ClearModified();
-		// reload shaders so they either add or remove the code for setting gamma/brightness in shader
-		R_ReloadARBPrograms_f( idCmdArgs() );
-
 		if ( r_gammaInShader.GetBool() ) {
 			common->Printf( "Will apply r_gamma and r_brightness in shaders\n" );
 			GLimp_ResetGamma(); // reset hardware gamma
@@ -598,18 +590,6 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 			r_useScissor.SetBool( origUseScissor );
 		}
 	} // DG end
-
-	// Code Modification - GPU Light Culling: light surfaces of static interactions are kept until the
-	// interaction is freed, so switching r_gpuLightCulling frees all interactions; they are recreated
-	// with the new path when they are used again.
-	if ( R_GpuLightCull_CvarChanged() ) {
-		for ( int i = 0; i < worlds.Num(); i++ ) {
-			if ( worlds[i] ) {
-				worlds[i]->FreeInteractions();
-			}
-		}
-	}
-	// End of Code Modification - GPU Light Culling
 
 	// determine which back end we will use
 	SetBackEndRenderer();
