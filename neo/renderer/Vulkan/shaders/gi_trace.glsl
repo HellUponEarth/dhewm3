@@ -60,24 +60,26 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	hit.t = rayQueryGetIntersectionTEXT( q, true );
 	hit.position = origin + dir * hit.t;
 
-	Instance inst = instances[instanceIndex];
-	Geometry geo = geometries[inst.geometry];
+	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
+	// explicit layout decorations, which current spirv-val rejects for Function variables.
+	// End of Code Modification - Vulkan Renderer Validation Fix
+	Geometry geo = geometries[instances[instanceIndex].geometry];
 	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
 	uint first = geo.firstIndex + prim * 3u;
 	uvec3 vi;
 	for ( uint c = 0u; c < 3u; c++ ) {
 		vi[c] = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
 	}
-	vec3 p0 = TransformPoint( inst.model, SceneVertexPosition( dynamicPool, vi.x ) );
-	vec3 p1 = TransformPoint( inst.model, SceneVertexPosition( dynamicPool, vi.y ) );
-	vec3 p2 = TransformPoint( inst.model, SceneVertexPosition( dynamicPool, vi.z ) );
+	vec3 p0 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.x ) );
+	vec3 p1 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.y ) );
+	vec3 p2 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.z ) );
 	// Doom 3's front side is clockwise seen from the front: the front normal is ( p2 - p0 ) x ( p1 - p0 )
 	vec3 gn = cross( p2 - p0, p1 - p0 );
 	float len = length( gn );
 	gn = len > 1e-12 ? gn / len : -dir;
 	bool facing = dot( gn, dir ) < 0.0;
-	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
-	bool backSided = ( inst.flags & INSTANCE_BACK_SIDED ) != 0u;
+	bool twoSided = ( instances[instanceIndex].flags & INSTANCE_TWO_SIDED ) != 0u;
+	bool backSided = ( instances[instanceIndex].flags & INSTANCE_BACK_SIDED ) != 0u;
 	hit.backFace = !twoSided && ( backSided ? facing : !facing );
 	hit.normal = facing ? gn : -gn;
 

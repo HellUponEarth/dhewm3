@@ -47,6 +47,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 const int VK_MAX_FRAMES					= 2;
 const int VK_MAX_SWAPCHAIN_IMAGES		= 8;
 const int VK_INITIAL_BINDLESS_CAPACITY	= 8192;
+// Code Modification - Vulkan Renderer Validation Fix: sampled image slots left for the textures a pass binds next to the bindless table
+const int VK_BINDLESS_RESERVE			= 1024;
+// End of Code Modification - Vulkan Renderer Validation Fix
 // the driver's compiled pipelines, kept between runs (written to fs_savepath)
 #define VK_PIPELINE_CACHE_FILE			"vulkan/pipelines.bin"
 // Code Modification - Vulkan Renderer Stage 12 Fix: NVRHI's validation layer counts push constants as a
@@ -138,6 +141,9 @@ typedef struct {
 	bool						rayQuery;
 	bool						meshShader;
 	float						maxAnisotropy;
+	// Code Modification - Vulkan Renderer Validation Fix: size of the bindless texture array, below the device's sampled image limits
+	int							maxBindlessTextures;
+	// End of Code Modification - Vulkan Renderer Validation Fix
 	char						deviceName[256];
 	char						driverVersion[64];
 	char						apiVersion[32];
@@ -166,6 +172,9 @@ void					VK_FlushFrameList( void );
 void					VK_EndFrame( void );
 // writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
 void					VK_SavePipelineCache( void );
+// Code Modification - Vulkan Renderer Validation Fix: prints the queued NVRHI / validation layer messages (main thread only)
+void					VK_FlushMessages( void );
+// End of Code Modification - Vulkan Renderer Validation Fix
 // (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
 void					VK_EnsureBackBuffer( void );
 // converts a rectangle with OpenGL's bottom-left origin in a target of the given height
