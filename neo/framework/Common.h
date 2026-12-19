@@ -289,6 +289,11 @@ public:
 		// or answered more than 60 frames ago.
 		FT_GpuRayQueryResult,
 		// End of Code Modification - GPU Ray Queries
+		// Code Modification - Jolt Physics: the engine's rigid body world (framework/PhysicsService.h).
+		// idPhysicsService *fn(void): the service, created on first call; the function is unavailable
+		// (GetAdditionalFunction returns false) when the engine was built without Jolt.
+		FT_PhysicsService,
+		// End of Code Modification - Jolt Physics
 	};
 
 	// returns true if that function is available in this version of dhewm3

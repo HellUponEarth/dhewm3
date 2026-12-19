@@ -528,6 +528,50 @@ evaluation of the formulas within 3e-5 units, copy the other vertex floats and w
 Next (stage 11b): Jolt Physics for rigid bodies, ragdolls and debris on the job system, exposed to the game
 code as an engine service.
 
+## Stage 11b (Jolt Physics): what works
+
+The engine now carries Jolt Physics 5.7 (MIT, `neo/libs/JoltPhysics`) as a rigid body service for the game
+code: `framework/PhysicsService.h` is the interface (plain floats, Doom 3 units and conventions, no Jolt
+headers), `framework/JoltPhysics.cpp` the implementation. Game DLLs get it through
+`common->GetAdditionalFunction( idCommon::FT_PhysicsService, ... )`; engines built without it (`-DJOLT=OFF`)
+answer "unavailable" and the game keeps its own physics.
+
+`g_physicsJolt 1` (default `0`, read when a map starts; single player and multiplayer servers) puts every
+`idPhysics_RigidBody` on Jolt: moveables, barrels, debris, gibs, dropped items. In the base game and in d3xp.
+
+* The map's collision model becomes one static triangle mesh (solid and moveable clip surfaces, with their
+  materials, so impacts still pick the right sound and decal). `func_static` and other `idPhysics_Static`
+  entities become static bodies.
+* Everything else that is solid (players, monsters, corpses, ragdolls, doors, lifts, bound objects) gets a
+  kinematic proxy that follows its clip model each frame and pushes rigid bodies out of its way.
+* Rigid bodies hand the game's changes to Jolt (teleports, velocities, impulses from weapons and the player,
+  forces, rest) and read their new state back each frame. New contacts reach `idEntity::Collide` as before
+  (impact sounds, damage, barrel explosions), and actors that are hit get the impulse as with the game's solver.
+* Debris (`idDebris`, items) is on its own layer: it hits the world, props and actors but not other debris.
+  Small and debris bodies use swept collision so they don't pass through thin walls.
+* Jolt runs on its own worker threads (as many as the engine's job system has) while the game thread waits;
+  it is set to be deterministic across platforms. The world is rebuilt from scratch on every map load.
+* `g_physicsJoltStats 1` prints body counts every second.
+* The collision model manager has a new `GetModelTriangles` call (appended to the interface, so existing game
+  DLLs keep working).
+
+Cost: about 35 MB (32 MB step scratch memory, the world mesh, bodies) once a map uses it. The step costs
+time on the worker threads; the proxies are refreshed on the game thread (one pass over the spawned entities).
+None of it runs with `g_physicsJolt 0`.
+
+Tested headlessly (Jolt built in the container): a crate dropped on a floor mesh rests at the right height and
+sleeps, its impact is reported once with the fall speed, the floor normal and the floor's material; rays hit
+the front of one sided world triangles and pass their backs; mesh winding, axis rows, capsule orientation,
+kinematic pushing, debris layers, convex hulls, a hinge, disabling and destroying bodies, stale handles after
+a map change, and the same result for the same scene twice. The game side compiles for both game DLLs; it
+has not run in game yet.
+
+Needs a check in game: friction and bounce feel (Doom's friction values are mapped onto Jolt's), the
+player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps with the frame's time).
+
+Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
+the Quake 4 and Prey game code.
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -548,6 +592,7 @@ code as an engine service.
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
+* `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

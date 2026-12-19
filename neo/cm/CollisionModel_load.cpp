@@ -3612,6 +3612,83 @@ bool idCollisionModelManagerLocal::GetModelPolygon( cmHandle_t model, int polygo
 #endif // 0
 }
 
+// Code Modification - Jolt Physics: polygons are shared between the nodes of the model's spatial tree,
+// so they are collected once (sorted pointer list) and then fanned into triangles. The winding is checked
+// against the polygon plane rather than assumed, so the triangles face like the polygons.
+static void CM_CollectPolygons( const cm_node_t *node, idList<const cm_polygon_t *> &list ) {
+	while ( node ) {
+		for ( const cm_polygonRef_t *ref = node->polygons; ref; ref = ref->next ) {
+			list.Append( ref->p );
+		}
+		if ( node->planeType == -1 ) {
+			break;
+		}
+		CM_CollectPolygons( node->children[1], list );
+		node = node->children[0];
+	}
+}
+
+static int CM_ComparePolygonPointers( const void *a, const void *b ) {
+	const cm_polygon_t *pa = *(const cm_polygon_t * const *)a, *pb = *(const cm_polygon_t * const *)b;
+	return pa < pb ? -1 : ( pa > pb ? 1 : 0 );
+}
+
+/*
+===================
+idCollisionModelManagerLocal::GetModelTriangles
+===================
+*/
+int idCollisionModelManagerLocal::GetModelTriangles( cmHandle_t model, int contentsMask, int &numPoints, float *points, int maxPoints,
+														int *indexes, const idMaterial **triangleMaterials, int maxTriangles ) const {
+	numPoints = 0;
+	if ( model < 0 || model > MAX_SUBMODELS || model >= numModels || !models[model] ) {
+		common->Printf( "idCollisionModelManagerLocal::GetModelTriangles: invalid model handle\n" );
+		return 0;
+	}
+	const cm_model_t *cm = models[model];
+	idList<const cm_polygon_t *> polys;
+	polys.SetGranularity( 1024 );
+	CM_CollectPolygons( cm->node, polys );
+	if ( polys.Num() > 1 ) {
+		qsort( polys.Ptr(), polys.Num(), sizeof( polys[0] ), CM_ComparePolygonPointers );
+	}
+
+	numPoints = cm->numVertices;
+	if ( points ) {
+		for ( int i = 0; i < cm->numVertices && i < maxPoints; i++ ) {
+			points[i * 3 + 0] = cm->vertices[i].p.x;
+			points[i * 3 + 1] = cm->vertices[i].p.y;
+			points[i * 3 + 2] = cm->vertices[i].p.z;
+		}
+	}
+	int numTris = 0;
+	for ( int i = 0; i < polys.Num(); i++ ) {
+		const cm_polygon_t *p = polys[i];
+		if ( ( i > 0 && p == polys[i - 1] ) || !( p->contents & contentsMask ) || p->numEdges < 3 ) {
+			continue;
+		}
+		int v0 = cm->edges[abs( p->edges[0] )].vertexNum[INTSIGNBITSET( p->edges[0] )];
+		for ( int e = 1; e + 1 < p->numEdges; e++ ) {
+			int v1 = cm->edges[abs( p->edges[e] )].vertexNum[INTSIGNBITSET( p->edges[e] )];
+			int v2 = cm->edges[abs( p->edges[e + 1] )].vertexNum[INTSIGNBITSET( p->edges[e + 1] )];
+			if ( indexes && numTris < maxTriangles ) {
+				// Doom front normal: ( p2 - p0 ) x ( p1 - p0 )
+				const idVec3 &a = cm->vertices[v0].p, &b = cm->vertices[v1].p, &c = cm->vertices[v2].p;
+				bool flip = ( ( c - a ).Cross( b - a ) * p->plane.Normal() ) < 0.0f;
+				indexes[numTris * 3 + 0] = v0;
+				indexes[numTris * 3 + 1] = flip ? v2 : v1;
+				indexes[numTris * 3 + 2] = flip ? v1 : v2;
+				if ( triangleMaterials ) {
+					triangleMaterials[numTris] = p->material;
+				}
+			}
+			numTris++;
+		}
+	}
+	return numTris;
+}
+// End of Code Modification - Jolt Physics
+
 /*
 ==================
 idCollisionModelManagerLocal::LoadModel

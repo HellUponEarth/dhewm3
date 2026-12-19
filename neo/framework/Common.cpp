@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
 #include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
+#include "framework/PhysicsService.h" // Code Modification - Jolt Physics
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -3290,6 +3291,12 @@ void idCommonLocal::Shutdown( void ) {
 	// game specific shut down
 	ShutdownGame( false );
 
+	// Code Modification - Jolt Physics: the game is gone, so are its bodies; stop Jolt's worker threads.
+#ifdef D3_JOLT
+	Physics_ShutdownService();
+#endif
+	// End of Code Modification - Jolt Physics
+
 	// Code Modification - Job System: Join the worker threads once nothing (game, renderer) can submit jobs anymore.
 	jobSystem->Shutdown();
 	// End of Code Modification - Job System
@@ -3603,6 +3610,17 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			*out_fnptr = (idCommon::FunctionPointer)VK_RayQuery_Result;
 			return true;
 		// End of Code Modification - GPU Ray Queries
+
+		// Code Modification - Jolt Physics
+		case idCommon::FT_PhysicsService:
+#ifdef D3_JOLT
+			*out_fnptr = (idCommon::FunctionPointer)Physics_GetService;
+			return true;
+#else
+			*out_fnptr = NULL;
+			return false;
+#endif
+		// End of Code Modification - Jolt Physics
 
 		default:
 			*out_fnptr = NULL;

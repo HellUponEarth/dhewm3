@@ -34,6 +34,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 
 #include "physics/Physics_RigidBody.h"
+#include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
+#include "Projectile.h"			// Code Modification - Jolt Physics: idDebris
 
 CLASS_DECLARATION( idPhysics_Base, idPhysics_RigidBody )
 END_CLASS
@@ -473,6 +475,8 @@ idPhysics_RigidBody::idPhysics_RigidBody( void ) {
 	hasMaster = false;
 	isOrientated = false;
 
+	joltBody = 0;	// Code Modification - Jolt Physics
+
 #ifdef RB_TIMINGS
 	lastTimerReset = 0;
 #endif
@@ -484,6 +488,7 @@ idPhysics_RigidBody::~idPhysics_RigidBody
 ================
 */
 idPhysics_RigidBody::~idPhysics_RigidBody( void ) {
+	JoltDestroyBody();	// Code Modification - Jolt Physics
 	if ( clipModel ) {
 		delete clipModel;
 		clipModel = NULL;
@@ -591,6 +596,11 @@ void idPhysics_RigidBody::Restore( idRestoreGame *savefile ) {
 
 	savefile->ReadBool( hasMaster );
 	savefile->ReadBool( isOrientated );
+
+	// Code Modification - Jolt Physics: Jolt bodies aren't saved; the world builds a new one from this state
+	joltBody = 0;
+	joltContacts.Clear();
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -608,6 +618,8 @@ void idPhysics_RigidBody::SetClipModel( idClipModel *model, const float density,
 	assert( model );					// we need a clip model
 	assert( model->IsTraceModel() );	// and it should be a trace model
 	assert( density > 0.0f );			// density should be valid
+
+	JoltDestroyBody();	// Code Modification - Jolt Physics: a new shape; the world creates a new body
 
 	if ( clipModel && clipModel != model && freeOld ) {
 		delete clipModel;
@@ -679,6 +691,7 @@ void idPhysics_RigidBody::SetMass( float mass, int id ) {
 	inverseInertiaTensor = inertiaTensor.Inverse() * (1.0f / 6.0f);
 	this->mass = mass;
 	inverseMass = 1.0f / mass;
+	JoltDestroyBody();	// Code Modification - Jolt Physics: recreated with the new mass
 }
 
 /*
@@ -704,6 +717,7 @@ void idPhysics_RigidBody::SetFriction( const float linear, const float angular, 
 	linearFriction = linear;
 	angularFriction = angular;
 	contactFriction = contact;
+	JoltDestroyBody();	// Code Modification - Jolt Physics: recreated with the new friction
 }
 
 /*
@@ -716,6 +730,7 @@ void idPhysics_RigidBody::SetBouncyness( const float b ) {
 		return;
 	}
 	bouncyness = b;
+	JoltDestroyBody();	// Code Modification - Jolt Physics: recreated with the new bouncyness
 }
 
 /*
@@ -728,6 +743,12 @@ void idPhysics_RigidBody::Rest( void ) {
 	current.i.linearMomentum.Zero();
 	current.i.angularMomentum.Zero();
 	self->BecomeInactive( TH_PHYSICS );
+	// Code Modification - Jolt Physics
+	if ( joltBody ) {
+		JoltPushVelocity();
+		gameJolt.Service()->SleepBody( joltBody );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -757,6 +778,11 @@ idPhysics_RigidBody::Activate
 void idPhysics_RigidBody::Activate( void ) {
 	current.atRest = -1;
 	self->BecomeActive( TH_PHYSICS );
+	// Code Modification - Jolt Physics
+	if ( joltBody ) {
+		gameJolt.Service()->WakeBody( joltBody );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -795,6 +821,7 @@ idPhysics_RigidBody::SetContents
 */
 void idPhysics_RigidBody::SetContents( int contents, int id ) {
 	clipModel->SetContents( contents );
+	JoltDestroyBody();	// Code Modification - Jolt Physics: the layer depends on the contents
 }
 
 /*
@@ -866,6 +893,12 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 
 		return ( current.i.position != oldOrigin || current.i.orientation != oldAxis );
 	}
+
+	// Code Modification - Jolt Physics: Jolt moved the body this frame
+	if ( joltBody ) {
+		return JoltEvaluate( timeStep );
+	}
+	// End of Code Modification - Jolt Physics
 
 	// if the body is at rest
 	if ( current.atRest >= 0 || timeStep <= 0.0f ) {
@@ -1049,6 +1082,11 @@ void idPhysics_RigidBody::ApplyImpulse( const int id, const idVec3 &point, const
 	current.i.linearMomentum += impulse;
 	current.i.angularMomentum += ( point - ( current.i.position + centerOfMass * current.i.orientation ) ).Cross( impulse );
 	Activate();
+	// Code Modification - Jolt Physics
+	if ( joltBody ) {
+		gameJolt.Service()->AddImpulse( joltBody, point.ToFloatPtr(), impulse.ToFloatPtr() );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1063,6 +1101,12 @@ void idPhysics_RigidBody::AddForce( const int id, const idVec3 &point, const idV
 	current.externalForce += force;
 	current.externalTorque += ( point - ( current.i.position + centerOfMass * current.i.orientation ) ).Cross( force );
 	Activate();
+	// Code Modification - Jolt Physics: a force acts for this game frame
+	if ( joltBody ) {
+		idVec3 impulse = force * MS2SEC( gameLocal.msec );
+		gameJolt.Service()->AddImpulse( joltBody, point.ToFloatPtr(), impulse.ToFloatPtr() );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1112,6 +1156,11 @@ void idPhysics_RigidBody::RestoreState( void ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
 
 	EvaluateContacts();
+
+	// Code Modification - Jolt Physics
+	JoltPushTransform();
+	JoltPushVelocity();
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1135,6 +1184,7 @@ void idPhysics_RigidBody::SetOrigin( const idVec3 &newOrigin, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, clipModel->GetAxis() );
 
 	Activate();
+	JoltPushTransform();	// Code Modification - Jolt Physics
 }
 
 /*
@@ -1158,6 +1208,7 @@ void idPhysics_RigidBody::SetAxis( const idMat3 &newAxis, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), clipModel->GetOrigin(), current.i.orientation );
 
 	Activate();
+	JoltPushTransform();	// Code Modification - Jolt Physics
 }
 
 /*
@@ -1173,6 +1224,7 @@ void idPhysics_RigidBody::Translate( const idVec3 &translation, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, clipModel->GetAxis() );
 
 	Activate();
+	JoltPushTransform();	// Code Modification - Jolt Physics
 }
 
 /*
@@ -1200,6 +1252,7 @@ void idPhysics_RigidBody::Rotate( const idRotation &rotation, int id ) {
 	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
 
 	Activate();
+	JoltPushTransform();	// Code Modification - Jolt Physics
 }
 
 /*
@@ -1228,6 +1281,7 @@ idPhysics_RigidBody::SetLinearVelocity
 void idPhysics_RigidBody::SetLinearVelocity( const idVec3 &newLinearVelocity, int id ) {
 	current.i.linearMomentum = newLinearVelocity * mass;
 	Activate();
+	JoltPushVelocity();	// Code Modification - Jolt Physics
 }
 
 /*
@@ -1238,6 +1292,12 @@ idPhysics_RigidBody::SetAngularVelocity
 void idPhysics_RigidBody::SetAngularVelocity( const idVec3 &newAngularVelocity, int id ) {
 	current.i.angularMomentum = newAngularVelocity * inertiaTensor;
 	Activate();
+	// Code Modification - Jolt Physics: the velocity as given (the momentum above doesn't convert back exactly)
+	if ( joltBody ) {
+		idVec3 linear = current.i.linearMomentum * inverseMass;
+		gameJolt.Service()->SetBodyVelocity( joltBody, linear.ToFloatPtr(), newAngularVelocity.ToFloatPtr() );
+	}
+	// End of Code Modification - Jolt Physics
 }
 
 /*
@@ -1321,6 +1381,7 @@ idPhysics_RigidBody::DisableClip
 */
 void idPhysics_RigidBody::DisableClip( void ) {
 	clipModel->Disable();
+	JoltDestroyBody();	// Code Modification - Jolt Physics: not solid: the world recreates it when it is again
 }
 
 /*
@@ -1432,6 +1493,7 @@ void idPhysics_RigidBody::SetMaster( idEntity *master, const bool orientated ) {
 			hasMaster = true;
 			isOrientated = orientated;
 			ClearContacts();
+			JoltDestroyBody();	// Code Modification - Jolt Physics: bound bodies follow their master
 		}
 	}
 	else {
@@ -1540,3 +1602,210 @@ void idPhysics_RigidBody::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 		clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
 	}
 }
+
+// Code Modification - Jolt Physics: the rigid body on the engine's Jolt world (physics/JoltWorld.h)
+
+/*
+================
+idPhysics_RigidBody::JoltEnsureBody
+
+  Called by the Jolt world every frame. Bodies that stay on the game's own solver: bound ones, clients in
+  multiplayer (the server simulates), flat trace models (Jolt needs a volume).
+================
+*/
+bool idPhysics_RigidBody::JoltEnsureBody( void ) {
+	if ( joltBody ) {
+		return true;
+	}
+	if ( !gameJolt.IsActive() || hasMaster || clipModel == NULL || !clipModel->IsTraceModel() || self == NULL ) {
+		return false;
+	}
+	if ( !clipModel->IsEnabled() ) {
+		return false;
+	}
+	physBodyDesc_t desc;
+	if ( !gameJolt.DescribeClipModel( clipModel, desc ) || desc.shape != PHYS_SHAPE_CONVEX ) {
+		return false;
+	}
+	desc.motion = PHYS_MOTION_DYNAMIC;
+	// debris and bodies other bodies don't collide with (items, shells) don't hit each other
+	bool solidToOthers = ( clipModel->GetContents() & ( CONTENTS_SOLID | CONTENTS_BODY | CONTENTS_CORPSE | CONTENTS_MOVEABLECLIP ) ) != 0;
+	desc.layer = ( self->IsType( idDebris::Type ) || !solidToOthers ) ? PHYS_LAYER_DEBRIS : PHYS_LAYER_MOVING;
+	desc.mass = mass;
+	// Doom's contact friction is a small number on its own scale (0.05 for most moveables)
+	desc.friction = idMath::ClampFloat( 0.0f, 1.0f, 0.5f + contactFriction );
+	desc.restitution = bouncyness;
+	// the game's linear and angular friction damp momentum per second, as Jolt's damping does
+	desc.linearDamping = linearFriction;
+	desc.angularDamping = angularFriction;
+	float worldGravity = gameLocal.GetGravity().Length();
+	desc.gravityFactor = worldGravity > 0.0f ? gravityVector.Length() / worldGravity : 1.0f;
+	desc.userData = idJoltWorld::EntityUserData( self );
+	desc.startAwake = current.atRest < 0;
+	// small or debris bodies sweep, so they don't tunnel through thin walls
+	desc.continuous = desc.layer == PHYS_LAYER_DEBRIS || clipModel->GetBounds().GetRadius() < 12.0f;
+	memcpy( desc.origin, current.i.position.ToFloatPtr(), sizeof( desc.origin ) );
+	memcpy( desc.axis, current.i.orientation.ToFloatPtr(), sizeof( desc.axis ) );
+	idVec3 linear = current.i.linearMomentum * inverseMass;
+	idVec3 angular = GetAngularVelocity();
+	memcpy( desc.linearVelocity, linear.ToFloatPtr(), sizeof( desc.linearVelocity ) );
+	memcpy( desc.angularVelocity, angular.ToFloatPtr(), sizeof( desc.angularVelocity ) );
+
+	joltBody = gameJolt.Service()->CreateBody( desc );
+	if ( joltBody == 0 ) {
+		return false;
+	}
+	gameJolt.Service()->SetBodyReportsContacts( joltBody, true );
+	gameJolt.Register( this, joltBody );
+	joltContacts.Clear();
+	return true;
+}
+
+void idPhysics_RigidBody::JoltDestroyBody( void ) {
+	if ( joltBody == 0 ) {
+		return;
+	}
+	if ( gameJolt.Service() ) {
+		gameJolt.Service()->DestroyBody( joltBody );
+	}
+	gameJolt.Unregister( this, joltBody );
+	joltBody = 0;
+	joltContacts.Clear();
+}
+
+void idPhysics_RigidBody::JoltForgetBody( void ) {
+	joltBody = 0;
+	joltContacts.Clear();
+}
+
+void idPhysics_RigidBody::JoltPushTransform( void ) {
+	if ( joltBody ) {
+		gameJolt.Service()->SetBodyTransform( joltBody, current.i.position.ToFloatPtr(), current.i.orientation.ToFloatPtr(), current.atRest < 0 );
+	}
+}
+
+void idPhysics_RigidBody::JoltPushVelocity( void ) {
+	if ( joltBody ) {
+		idVec3 linear = current.i.linearMomentum * inverseMass;
+		idVec3 angular = GetAngularVelocity();
+		gameJolt.Service()->SetBodyVelocity( joltBody, linear.ToFloatPtr(), angular.ToFloatPtr() );
+	}
+}
+
+void idPhysics_RigidBody::JoltAddContact( const physContact_t &contact ) {
+	// a body that keeps bouncing doesn't need more than a few impacts reported per frame
+	if ( joltContacts.Num() < 8 ) {
+		joltContacts.Append( contact );
+	}
+}
+
+void idPhysics_RigidBody::JoltAfterStep( void ) {
+	if ( joltBody == 0 || current.atRest < 0 ) {
+		return;
+	}
+	physBodyState_t st;
+	if ( gameJolt.Service()->GetBodyState( joltBody, st ) && st.awake ) {
+		// something hit it: think again (Activate keeps the Jolt body awake)
+		current.atRest = -1;
+		self->BecomeActive( TH_PHYSICS );
+	}
+}
+
+/*
+================
+idPhysics_RigidBody::JoltEvaluate
+
+  Takes the state Jolt computed this frame, links the clip model there and tells the entity about new
+  impacts like the game's own solver does (idEntity::Collide: sounds, damage, decals).
+================
+*/
+bool idPhysics_RigidBody::JoltEvaluate( float timeStep ) {
+	idPhysicsService *ps = gameJolt.Service();
+	if ( dropToFloor ) {
+		// the game's drop to floor puts it down and to rest; Jolt starts from there
+		DropToFloorAndRest();
+		current.externalForce.Zero();
+		current.externalTorque.Zero();
+		JoltPushTransform();
+		ps->SleepBody( joltBody );
+		joltContacts.Clear();
+		return true;
+	}
+	if ( current.atRest >= 0 || timeStep <= 0.0f ) {
+		joltContacts.Clear();
+		return false;
+	}
+	physBodyState_t st;
+	if ( !ps->GetBodyState( joltBody, st ) ) {
+		JoltForgetBody();
+		return false;
+	}
+	idVec3 oldOrigin = current.i.position;
+	idMat3 oldAxis = current.i.orientation;
+	current.i.position.Set( st.origin[0], st.origin[1], st.origin[2] );
+	current.i.orientation = idMat3( st.axis[0], st.axis[1], st.axis[2], st.axis[3], st.axis[4], st.axis[5], st.axis[6], st.axis[7], st.axis[8] );
+	current.localOrigin = current.i.position;
+	current.localAxis = current.i.orientation;
+	idVec3 linear( st.linearVelocity[0], st.linearVelocity[1], st.linearVelocity[2] );
+	idVec3 angular( st.angularVelocity[0], st.angularVelocity[1], st.angularVelocity[2] );
+	current.i.linearMomentum = linear * mass;
+	// the inverse of GetAngularVelocity, so it returns Jolt's angular velocity
+	current.i.angularMomentum = ( current.i.orientation.Transpose() * inverseInertiaTensor.Inverse() * current.i.orientation ) * angular;
+	current.lastTimeStep = timeStep;
+	current.externalForce.Zero();
+	current.externalTorque.Zero();
+	current.pushVelocity.Zero();
+
+	clipModel->Link( gameLocal.clip, self, clipModel->GetId(), current.i.position, current.i.orientation );
+
+	// impacts
+	bool cameToRest = false;
+	for ( int i = 0; i < joltContacts.Num() && !cameToRest; i++ ) {
+		const physContact_t &c = joltContacts[i];
+		idEntity *other = idJoltWorld::EntityFromUserData( c.otherUserData );
+		trace_t collision;
+		memset( &collision, 0, sizeof( collision ) );
+		collision.fraction = 0.0f;
+		collision.endpos = current.i.position;
+		collision.endAxis = current.i.orientation;
+		collision.c.type = CONTACT_TRMVERTEX;
+		collision.c.point.Set( c.point[0], c.point[1], c.point[2] );
+		collision.c.normal.Set( c.normal[0], c.normal[1], c.normal[2] );
+		collision.c.dist = collision.c.normal * collision.c.point;
+		collision.c.contents = CONTENTS_SOLID;
+		collision.c.material = c.otherMaterial;
+		collision.c.entityNum = other ? other->entityNumber : ENTITYNUM_WORLD;
+		collision.c.id = 0;
+		// the velocity into the surface at the impact
+		idVec3 velocity = -collision.c.normal * c.speed;
+		if ( self->Collide( collision, velocity ) ) {
+			cameToRest = true;
+		}
+		// entities Jolt doesn't simulate (actors, movers) feel the hit like with the game's solver
+		if ( other && other != self && other->entityNumber != ENTITYNUM_WORLD ) {
+			idPhysics *op = other->GetPhysics();
+			bool simulatedHere = op && op->IsType( idPhysics_RigidBody::Type ) && static_cast<idPhysics_RigidBody *>( op )->JoltBody() != 0;
+			if ( !simulatedHere && !other->IsAtRest() ) {
+				other->ApplyImpulse( self, 0, collision.c.point, collision.c.normal * ( -c.speed * mass * ( 1.0f + bouncyness ) ) );
+			}
+		}
+	}
+	joltContacts.Clear();
+
+	if ( !noContact ) {
+		EvaluateContacts();
+	}
+	if ( cameToRest || !st.awake ) {
+		Rest();
+	} else {
+		ActivateContactEntities();
+	}
+
+	if ( IsOutsideWorld() ) {
+		gameLocal.Warning( "rigid body moved outside world bounds for entity '%s' type '%s' at (%s)",
+					self->name.c_str(), self->GetType()->classname, current.i.position.ToString(0) );
+		Rest();
+	}
+	return current.i.position != oldOrigin || current.i.orientation != oldAxis;
+}
+// End of Code Modification - Jolt Physics
