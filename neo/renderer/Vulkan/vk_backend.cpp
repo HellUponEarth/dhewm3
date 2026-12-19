@@ -1028,11 +1028,18 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	}
 
 	// perforated: every enabled stage with an alpha test
+	// Code Modification - Vulkan Renderer Character Depth Fix: like RB_T_FillDepthBuffer(), a perforated
+	// surface whose alpha tested stages are all switched off by their condition is filled solid. Without
+	// this the male NPC jumpsuit (perforated, alpha test only in a conditional stage) never reached the
+	// depth buffer, so GUIs, glass and decals drew over the characters, and r_vkLighting 0 lost them.
+	bool didDraw = false;
+	// End of Code Modification - Vulkan Renderer Character Depth Fix
 	for ( stage = 0; stage < shader->GetNumStages(); stage++ ) {
 		const shaderStage_t *pStage = shader->GetStage( stage );
 		if ( !pStage->hasAlphaTest || regs[ pStage->conditionRegister ] <= 0 ) {
 			continue;
 		}
+		didDraw = true;		// Code Modification - Vulkan Renderer Character Depth Fix
 		float color[4];
 		color[0] = black[0];
 		color[1] = black[1];
@@ -1050,6 +1057,13 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, su, stateBits, offset, needSkyCoords );
 	}
+	// Code Modification - Vulkan Renderer Character Depth Fix
+	if ( !didDraw ) {
+		u.texInfo[0] = white.slot;
+		u.texInfo[1] = white.sampler;
+		VK_DrawSurface( surf, u, stateBits, polygonOffset, false );
+	}
+	// End of Code Modification - Vulkan Renderer Character Depth Fix
 }
 
 // Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////////////
