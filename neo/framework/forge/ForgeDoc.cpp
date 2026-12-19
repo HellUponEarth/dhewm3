@@ -337,6 +337,55 @@ static void ConvertPatch( idMapPatch *mp, forgePatch_t &p ) {
 	}
 }
 
+// one map entity (key/values, brushes, patches) into document data; the uid is left alone
+void Forge_ReadMapEntity( idMapEntity *me, forgeEntityData_t &d ) {
+	d.args = me->epairs;
+	d.brushes.Clear();
+	d.patches.Clear();
+	for ( int j = 0; j < me->GetNumPrimitives(); j++ ) {
+		idMapPrimitive *prim = me->GetPrimitive( j );
+		if ( prim->GetType() == idMapPrimitive::TYPE_BRUSH ) {
+			ConvertBrush( static_cast<idMapBrush *>( prim ), d.brushes.Alloc() );
+		} else if ( prim->GetType() == idMapPrimitive::TYPE_PATCH ) {
+			ConvertPatch( static_cast<idMapPatch *>( prim ), d.patches.Alloc() );
+		}
+	}
+}
+
+// document data back to a map entity, for saving maps and prefabs
+idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d ) {
+	idMapEntity *me = new idMapEntity();
+	me->epairs = d.args;
+	for ( int j = 0; j < d.brushes.Num(); j++ ) {
+		const forgeBrush &b = d.brushes[j];
+		idMapBrush *mb = new idMapBrush();
+		mb->epairs = b.epairs;
+		for ( int k = 0; k < b.sides.Num(); k++ ) {
+			idMapBrushSide *ms = new idMapBrushSide();
+			ms->SetPlane( b.sides[k].plane );
+			ms->SetTextureMatrix( b.sides[k].texMat );
+			ms->SetMaterial( b.sides[k].material );
+			mb->AddSide( ms );
+		}
+		me->AddPrimitive( mb );
+	}
+	for ( int j = 0; j < d.patches.Num(); j++ ) {
+		const forgePatch_t &p = d.patches[j];
+		idMapPatch *mp = new idMapPatch( p.width, p.height );
+		mp->SetSize( p.width, p.height );
+		mp->epairs = p.epairs;
+		mp->SetMaterial( p.material );
+		mp->SetExplicitlySubdivided( p.explicitSubdivisions );
+		mp->SetHorzSubdivisions( p.horzSubdivisions );
+		mp->SetVertSubdivisions( p.vertSubdivisions );
+		for ( int k = 0; k < p.verts.Num(); k++ ) {
+			( *mp )[k] = p.verts[k];
+		}
+		me->AddPrimitive( mp );
+	}
+	return me;
+}
+
 /*
 ================
 forgeDoc::Load
@@ -363,14 +412,7 @@ bool forgeDoc::Load( const char *name ) {
 	for ( int i = 0; i < mapFile.GetNumEntities(); i++ ) {
 		idMapEntity *me = mapFile.GetEntity( i );
 		forgeEntity *ent = CreateEntity( me->epairs );
-		for ( int j = 0; j < me->GetNumPrimitives(); j++ ) {
-			idMapPrimitive *prim = me->GetPrimitive( j );
-			if ( prim->GetType() == idMapPrimitive::TYPE_BRUSH ) {
-				ConvertBrush( static_cast<idMapBrush *>( prim ), ent->data.brushes.Alloc() );
-			} else if ( prim->GetType() == idMapPrimitive::TYPE_PATCH ) {
-				ConvertPatch( static_cast<idMapPatch *>( prim ), ent->data.patches.Alloc() );
-			}
-		}
+		Forge_ReadMapEntity( me, ent->data );
 	}
 
 	// a map without worldspawn (or with it not first) still gets one in slot 0
@@ -437,37 +479,7 @@ bool forgeDoc::Save( const char *name ) {
 
 	idMapFile mapFile;
 	for ( int i = 0; i < entities.Num(); i++ ) {
-		const forgeEntityData_t &d = entities[i]->data;
-		idMapEntity *me = new idMapEntity();
-		me->epairs = d.args;
-		for ( int j = 0; j < d.brushes.Num(); j++ ) {
-			const forgeBrush &b = d.brushes[j];
-			idMapBrush *mb = new idMapBrush();
-			mb->epairs = b.epairs;
-			for ( int k = 0; k < b.sides.Num(); k++ ) {
-				idMapBrushSide *ms = new idMapBrushSide();
-				ms->SetPlane( b.sides[k].plane );
-				ms->SetTextureMatrix( b.sides[k].texMat );
-				ms->SetMaterial( b.sides[k].material );
-				mb->AddSide( ms );
-			}
-			me->AddPrimitive( mb );
-		}
-		for ( int j = 0; j < d.patches.Num(); j++ ) {
-			const forgePatch_t &p = d.patches[j];
-			idMapPatch *mp = new idMapPatch( p.width, p.height );
-			mp->SetSize( p.width, p.height );
-			mp->epairs = p.epairs;
-			mp->SetMaterial( p.material );
-			mp->SetExplicitlySubdivided( p.explicitSubdivisions );
-			mp->SetHorzSubdivisions( p.horzSubdivisions );
-			mp->SetVertSubdivisions( p.vertSubdivisions );
-			for ( int k = 0; k < p.verts.Num(); k++ ) {
-				( *mp )[k] = p.verts[k];
-			}
-			me->AddPrimitive( mp );
-		}
-		mapFile.AddEntity( me );
+		mapFile.AddEntity( Forge_BuildMapEntity( entities[i]->data ) );
 	}
 
 	if ( !mapFile.Write( idStr( "maps/" ) + path, ".map", true ) ) {

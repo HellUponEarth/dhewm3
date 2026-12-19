@@ -137,19 +137,24 @@ struct forgeFaceSel_t {
 	int					side;
 };
 
-// a vertex (b == a) or an edge picked in vertex/edge mode, in the owning entity's space
+// a vertex (b == a) or an edge picked in vertex/edge mode, in the owning entity's space;
+// patch >= 0 makes it control point cp of that patch (brush is then -1)
 struct forgeCompSel_t {
 	int					uid;
 	int					brush;
 	idVec3				a, b;
 	bool				edge;
+	int					patch;
+	int					cp;
 };
 
-// the points of one brush that a face/edge/vertex drag moves, in entity space
+// the points of one brush (or control points of one patch) that a face/edge/vertex drag moves, in entity space
 struct forgeCompMove_t {
 	int					uid;
 	int					brush;
 	idList<idVec3>		points;
+	int					patch;
+	idList<int>			cps;
 };
 
 struct forgeBrushRef_t {
@@ -258,7 +263,7 @@ public:
 	idList<forgeMessage_t> messages;
 	int					pendingAction;	// what to do after "discard changes?" is answered
 	idStr				pendingMap;
-	bool				openPopupRequest[4];
+	bool				openPopupRequest[5];	// POPUP_COUNT
 	bool				playFromCamera;
 	int					playBuildTime;
 	idStr				playMap;
@@ -291,6 +296,30 @@ public:
 	bool				materialListTexturesOnly;
 	float				fitRepeat[2];
 
+	// patches, groups, prefabs, assets (stage 3)
+	int					patchSubdivisions;
+	bool				pickGroups;
+	bool				prefabAsGroup;
+	char				prefabName[128];
+	idStrList			prefabList;
+	idStrList			assetModels;
+	int					assetKind;
+	char				assetFilter[128];
+	idStr				assetSelected;
+	idList<int>			assetList;
+	int					assetListKind;
+	int					assetListCount;
+	idStr				assetListFilter;
+	idRenderWorld *		previewWorld;
+	qhandle_t			previewEntity;
+	qhandle_t			previewLight;
+	idStr				previewModel;
+	renderEntity_t		previewRent;
+	int					previewStart;
+	float				previewYaw, previewPitch, previewZoom;
+	bool				previewWanted;
+	bool				previewReady;
+
 						forgeEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
@@ -309,12 +338,18 @@ static void FinishComponentDrag( void );
 static bool IsEditBrush( int uid, int brush );
 static void ClearClip( void );
 static void DrawBrushToolOverlay( int view, const forgeRect_t &r, ImDrawList *dl );
+// patches, groups, prefabs, assets (stage 3)
+static void RegroupSelection( void );
+static void SelectItemGrouped( int uid, int brush, bool add, bool toggle );
+static void FreeAssetPreview( void );
 
 enum {
 	POPUP_OPEN,
 	POPUP_SAVEAS,
 	POPUP_DISCARD,
-	POPUP_HELP
+	POPUP_HELP,
+	POPUP_PREFAB,
+	POPUP_COUNT
 };
 
 enum {
@@ -384,6 +419,22 @@ forgeEditor::forgeEditor( void ) {
 	materialListTexturesOnly = false;
 	fitRepeat[0] = fitRepeat[1] = 1.0f;
 	drag.compMode = drag.compFailed = false;
+	patchSubdivisions = 4;
+	pickGroups = true;
+	prefabAsGroup = true;
+	idStr::Copynz( prefabName, "myprefab", sizeof( prefabName ) );
+	assetKind = 0;
+	assetFilter[0] = '\0';
+	assetListKind = -1;
+	assetListCount = -1;
+	previewWorld = NULL;
+	previewEntity = previewLight = -1;
+	memset( &previewRent, 0, sizeof( previewRent ) );
+	previewStart = 0;
+	previewYaw = 45.0f;
+	previewPitch = 20.0f;
+	previewZoom = 1.0f;
+	previewWanted = previewReady = false;
 }
 
 void forgeEditor::Message( bool error, const char *fmt, ... ) {
@@ -496,7 +547,7 @@ static void ValidateSelection( void ) {
 	}
 	for ( int i = fe->comps.Num() - 1; i >= 0; i-- ) {
 		forgeEntity *ent = fe->doc.FindByUid( fe->comps[i].uid );
-		if ( !ent || fe->comps[i].brush >= ent->data.brushes.Num() || !IsEditBrush( fe->comps[i].uid, fe->comps[i].brush ) ) {
+		if ( !ent || fe->comps[i].brush >= ent->data.brushes.Num() || fe->comps[i].patch >= ent->data.patches.Num() || !IsEditBrush( fe->comps[i].uid, fe->comps[i].brush ) ) {
 			fe->comps.RemoveIndex( i );
 		}
 	}
@@ -615,14 +666,20 @@ static void TransformEntity( forgeEntity *ent, const forgeXform_t &x ) {
 				}
 				ent->data.args.SetVector( "light_radius", radius );
 				MarkEntityChanged( ent, false );
-			} else if ( ent->data.brushes.Num() ) {
-				// scale the brushes around the pivot expressed in entity space
+			} else if ( ent->data.brushes.Num() || ent->data.patches.Num() ) {
+				// scale the brushes (and patch control points) around the pivot expressed in entity space
 				const idMat3 axis = ent->Axis();
 				const idVec3 localPivot = ( x.pivot - ent->Origin() ) * axis.Transpose();
 				idMat3 s( x.scale.x, 0, 0, 0, x.scale.y, 0, 0, 0, x.scale.z );
 				const idMat3 linear = axis * x.scaleAxis.Transpose() * s * x.scaleAxis * axis.Transpose();
 				for ( int i = 0; i < ent->data.brushes.Num(); i++ ) {
 					ent->data.brushes[i].Transform( localPivot, linear );
+				}
+				for ( int i = 0; i < ent->data.patches.Num(); i++ ) {
+					for ( int k = 0; k < ent->data.patches[i].verts.Num(); k++ ) {
+						idVec3 &xyz = ent->data.patches[i].verts[k].xyz;
+						xyz = localPivot + linear * ( xyz - localPivot );
+					}
 				}
 				MarkEntityChanged( ent, true );
 			}
@@ -810,8 +867,9 @@ static void DuplicateSelection( void ) {
 			newSel.Append( ns );
 		}
 	}
-	fe->doc.EndChange();
 	fe->selection = newSel;
+	RegroupSelection();	// the copies form groups of their own
+	fe->doc.EndChange();
 	fe->Message( false, "duplicated %d item(s)", newSel.Num() );
 }
 
@@ -1907,6 +1965,7 @@ static void EnterEditor( const char *mapToOpen ) {
 	sessLocal.Stop();
 	fe->state = FS_EDITING;
 	fe->scene.Init();
+	FreeAssetPreview();	// a level load may have purged its model
 	// level loads purge models and images the editor's render world pointed at: rebuild everything
 	fe->scene.FreeAll( fe->doc );
 	if ( fe->unlitLight >= 0 ) {
@@ -1942,6 +2001,7 @@ static void ExitEditor( void ) {
 		fe->scene.world->FreeLightDef( fe->unlitLight );
 	}
 	fe->unlitLight = -1;
+	FreeAssetPreview();
 	fe->scene.Shutdown();
 	sessLocal.StartMenu();
 }
@@ -2258,6 +2318,7 @@ static void CollectHandles( bool edges, idList<forgeCompSel_t> &out, idList<idVe
 				c.brush = refs[i].brush;
 				c.a = c.b = pts[k];
 				c.edge = false;
+				c.patch = c.cp = -1;
 				worldPts.Append( org + pts[k] * axis );
 				worldPts.Append( org + pts[k] * axis );
 			}
@@ -2281,16 +2342,46 @@ static void CollectHandles( bool edges, idList<forgeCompSel_t> &out, idList<idVe
 				c.a = a;
 				c.b = b;
 				c.edge = true;
+				c.patch = c.cp = -1;
 				worldPts.Append( org + a * axis );
 				worldPts.Append( org + b * axis );
+			}
+		}
+	}
+	// patch control points of selected entities (vertex mode)
+	if ( edges ) {
+		return;
+	}
+	for ( int i = 0; i < fe->selection.Num() && out.Num() < 8192; i++ ) {
+		forgeEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		if ( !ent || fe->selection[i].brush >= 0 || !ent->data.patches.Num() ) {
+			continue;
+		}
+		const idVec3 org = OwnerOrigin( ent );
+		const idMat3 axis = OwnerAxis( ent );
+		for ( int p = 0; p < ent->data.patches.Num(); p++ ) {
+			const forgePatch_t &patch = ent->data.patches[p];
+			for ( int k = 0; k < patch.verts.Num(); k++ ) {
+				forgeCompSel_t &c = out.Alloc();
+				c.uid = ent->data.uid;
+				c.brush = -1;
+				c.a = c.b = patch.verts[k].xyz;
+				c.edge = false;
+				c.patch = p;
+				c.cp = k;
+				worldPts.Append( org + c.a * axis );
+				worldPts.Append( org + c.a * axis );
 			}
 		}
 	}
 }
 
 static bool CompMatches( const forgeCompSel_t &x, const forgeCompSel_t &y ) {
-	if ( x.uid != y.uid || x.brush != y.brush || x.edge != y.edge ) {
+	if ( x.uid != y.uid || x.brush != y.brush || x.edge != y.edge || x.patch != y.patch ) {
 		return false;
+	}
+	if ( x.patch >= 0 ) {
+		return x.cp == y.cp;
 	}
 	if ( !x.edge ) {
 		return x.a.Compare( y.a, 0.05f );
@@ -2434,15 +2525,16 @@ static bool ComponentPivot( idVec3 &pivot ) {
 	return true;
 }
 
-static int CompMoveIndex( idList<forgeCompMove_t> &list, int uid, int brush ) {
+static int CompMoveIndex( idList<forgeCompMove_t> &list, int uid, int brush, int patch = -1 ) {
 	for ( int i = 0; i < list.Num(); i++ ) {
-		if ( list[i].uid == uid && list[i].brush == brush ) {
+		if ( list[i].uid == uid && list[i].brush == brush && list[i].patch == patch ) {
 			return i;
 		}
 	}
 	forgeCompMove_t &m = list.Alloc();
 	m.uid = uid;
 	m.brush = brush;
+	m.patch = patch;
 	return list.Num() - 1;
 }
 
@@ -2466,6 +2558,11 @@ static void CollectCompMoves( idList<forgeCompMove_t> &out ) {
 	}
 	for ( int i = 0; i < fe->comps.Num(); i++ ) {
 		const forgeCompSel_t &c = fe->comps[i];
+		if ( c.patch >= 0 ) {
+			const int m = CompMoveIndex( out, c.uid, -1, c.patch );
+			out[m].cps.Append( c.cp );
+			continue;
+		}
 		if ( !FindBrush( c.uid, c.brush, NULL ) ) {
 			continue;
 		}
@@ -2482,6 +2579,22 @@ static void ApplyComponentMove( const idVec3 &delta ) {
 	bool failed = false;
 	for ( int i = 0; i < fe->drag.compItems.Num(); i++ ) {
 		const forgeCompMove_t &m = fe->drag.compItems[i];
+		if ( m.patch >= 0 ) {
+			// patch control points simply move
+			forgeEntity *pent = fe->doc.FindByUid( m.uid );
+			if ( !pent || m.patch >= pent->data.patches.Num() ) {
+				continue;
+			}
+			forgePatch_t &patch = pent->data.patches[ m.patch ];
+			const idVec3 ld = delta * OwnerAxis( pent ).Transpose();
+			for ( int k = 0; k < m.cps.Num(); k++ ) {
+				if ( m.cps[k] < patch.verts.Num() ) {
+					patch.verts[ m.cps[k] ].xyz += ld;
+				}
+			}
+			MarkEntityChanged( pent, true );
+			continue;
+		}
 		forgeEntity *ent;
 		forgeBrush *brush = FindBrush( m.uid, m.brush, &ent );
 		if ( !brush ) {
@@ -3535,7 +3648,7 @@ static void BrushToolUpdate( int view, const forgeRect_t &r, const ImVec2 &mouse
 					found = PickOrtho( view, r, mouse, hit );
 				}
 				if ( found ) {
-					SelectItem( hit.uid, hit.brush, io.KeyShift, io.KeyCtrl );
+					SelectItemGrouped( hit.uid, hit.brush, io.KeyShift, io.KeyCtrl );
 				} else if ( !io.KeyShift && !io.KeyCtrl ) {
 					ClearSelection();
 				}
@@ -3549,6 +3662,893 @@ static void BrushToolUpdate( int view, const forgeRect_t &r, const ImVec2 &mouse
 			fe->clipDragPoint = -1;
 		}
 	}
+}
+
+/*
+===============================================================================
+
+	Patches (stage 3). Forge keeps each new patch in its own func_static, so it can
+	be picked, moved and grouped like any other object; dmap builds it the same way.
+
+===============================================================================
+*/
+
+static const char *patchShapeNames[ PATCH_SHAPE_COUNT ] = { "Plane", "Cylinder", "Cone", "Bevel", "Arch" };
+
+// a func_static holding one patch given in world space (stored relative to the entity origin)
+static forgeEntity *CreatePatchEntity( const forgePatch_t &worldPatch ) {
+	idBounds b;
+	b.Clear();
+	for ( int i = 0; i < worldPatch.verts.Num(); i++ ) {
+		b.AddPoint( worldPatch.verts[i].xyz );
+	}
+	const idVec3 origin = SnapVec( b.GetCenter(), 1.0f );
+	idDict args;
+	args.Set( "classname", "func_static" );
+	const idStr name = fe->doc.UniqueName( "func_static" );
+	args.Set( "name", name );
+	args.Set( "model", name );
+	args.SetVector( "origin", origin );
+	forgeEntity *ent = fe->doc.CreateEntity( args );
+	forgePatch_t p = worldPatch;
+	for ( int i = 0; i < p.verts.Num(); i++ ) {
+		p.verts[i].xyz -= origin;
+	}
+	ent->data.patches.Append( p );
+	ent->MarkDirty( true );
+	fe->doc.NoteCreated( ent );
+	return ent;
+}
+
+// one patch per selected world brush (replacing it, like the classic editor), else one at the view centre
+static void CreatePatch( forgePatchShape_t shape, int planeSize ) {
+	idList<int> brushes;
+	SelectedWorldBrushes( brushes );
+	forgeEntity *world = fe->doc.World();
+	idList<idBounds> boxes;
+	for ( int i = 0; i < brushes.Num(); i++ ) {
+		boxes.Append( world->data.brushes[ brushes[i] ].bounds );
+	}
+	if ( !boxes.Num() ) {
+		const idVec3 c = PlacementPoint();
+		const float half = Max( 64.0f, (float)fe->GridSize() * 2.0f );
+		boxes.Append( idBounds( c - idVec3( half, half, half ), c + idVec3( half, half, half ) ) );
+	}
+	fe->doc.BeginChange( va( "Create %s patch", patchShapeNames[ shape ] ) );
+	idList<int> uids;
+	for ( int i = 0; i < boxes.Num(); i++ ) {
+		forgePatch_t p;
+		if ( Forge_MakePatch( shape, boxes[i], 2, planeSize, forge_defaultMaterial.GetString(), p ) ) {
+			uids.Append( CreatePatchEntity( p )->data.uid );
+		}
+	}
+	if ( brushes.Num() && uids.Num() ) {
+		fe->doc.Touch( world );
+		brushes.Sort();
+		for ( int i = brushes.Num() - 1; i >= 0; i-- ) {
+			world->data.brushes.RemoveIndex( brushes[i] );
+		}
+		MarkEntityChanged( world, true );
+	}
+	fe->doc.EndChange();
+	if ( !uids.Num() ) {
+		fe->Message( true, "the %s patch needs some size on every axis", patchShapeNames[ shape ] );
+		return;
+	}
+	ClearSelection();
+	fe->faces.Clear();
+	fe->comps.Clear();
+	for ( int i = 0; i < uids.Num(); i++ ) {
+		SelectItem( uids[i], -1, true, false );
+	}
+}
+
+enum forgePatchOp_t {
+	PATCHOP_CAP,
+	PATCHOP_THICKEN,
+	PATCHOP_INVERT,
+	PATCHOP_INSERT_COLUMNS,
+	PATCHOP_INSERT_ROWS,
+	PATCHOP_REMOVE_COLUMNS,
+	PATCHOP_REMOVE_ROWS,
+	PATCHOP_NATURAL,
+	PATCHOP_FIT,
+	PATCHOP_SUBDIV_AUTO,
+	PATCHOP_SUBDIV_FIXED,
+	PATCHOP_COUNT
+};
+
+static void SelectedPatchEntities( idList<forgeEntity *> &out ) {
+	out.Clear();
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.FindByUid( fe->selection[i].uid );
+		if ( ent && fe->selection[i].brush < 0 && ent->data.patches.Num() && out.FindIndex( ent ) < 0 ) {
+			out.Append( ent );
+		}
+	}
+}
+
+// applies to every patch of the selected entities; caps and thickening add patches next to them
+static void PatchOp( forgePatchOp_t op ) {
+	static const char *names[ PATCHOP_COUNT ] = { "Cap patch", "Thicken patch", "Invert patch", "Insert columns", "Insert rows",
+		"Remove columns", "Remove rows", "Natural texture", "Fit texture", "Patch subdivision", "Patch subdivision" };
+	idList<forgeEntity *> ents;
+	SelectedPatchEntities( ents );
+	if ( !ents.Num() ) {
+		fe->Message( true, "select an entity with patches first (Patch > Create)" );
+		return;
+	}
+	int refused = 0;
+	fe->doc.BeginChange( names[ op ] );
+	for ( int e = 0; e < ents.Num(); e++ ) {
+		forgeEntity *ent = ents[e];
+		fe->doc.Touch( ent );
+		const int count = ent->data.patches.Num();	// patches added below are not processed again
+		for ( int i = 0; i < count; i++ ) {
+			forgePatch_t &patch = ent->data.patches[i];
+			switch ( op ) {
+				case PATCHOP_CAP: {
+					idList<forgePatch_t> caps;
+					Forge_PatchCaps( forgePatch_t( patch ), caps );
+					ent->data.patches.Append( caps );
+					break;
+				}
+				case PATCHOP_THICKEN: {
+					idList<forgePatch_t> parts;
+					Forge_PatchThicken( forgePatch_t( patch ), (float)fe->GridSize(), true, parts );
+					ent->data.patches.Append( parts );
+					break;
+				}
+				case PATCHOP_INVERT:			Forge_PatchInvert( patch ); break;
+				case PATCHOP_INSERT_COLUMNS:	refused += !Forge_PatchInsert( patch, true ); break;
+				case PATCHOP_INSERT_ROWS:		refused += !Forge_PatchInsert( patch, false ); break;
+				case PATCHOP_REMOVE_COLUMNS:	refused += !Forge_PatchRemove( patch, true ); break;
+				case PATCHOP_REMOVE_ROWS:		refused += !Forge_PatchRemove( patch, false ); break;
+				case PATCHOP_NATURAL:			Forge_PatchNaturalTexture( patch, 128.0f ); break;
+				case PATCHOP_FIT:				Forge_PatchFitTexture( patch, fe->fitRepeat[0], fe->fitRepeat[1] ); break;
+				case PATCHOP_SUBDIV_AUTO:
+					patch.explicitSubdivisions = false;
+					break;
+				case PATCHOP_SUBDIV_FIXED:
+					patch.explicitSubdivisions = true;
+					patch.horzSubdivisions = patch.vertSubdivisions = fe->patchSubdivisions;
+					break;
+				default:
+					break;
+			}
+		}
+		MarkEntityChanged( ent, true );
+	}
+	fe->doc.EndChange();
+	fe->comps.Clear();	// control point indexes may have changed
+	if ( refused ) {
+		fe->Message( true, "%d patch%s already at the smallest or largest size", refused, refused == 1 ? " is" : "es are" );
+	}
+}
+
+static void DrawPatchInspector( forgeEntity *ent ) {
+	const forgePatch_t &first = ent->data.patches[0];
+	ImGui::SeparatorText( "Patches" );
+	ImGui::Text( "%d patch%s, first is %d x %d", ent->data.patches.Num(), ent->data.patches.Num() == 1 ? "" : "es", first.width, first.height );
+	idStr mat;
+	if ( InputTextCommit( "Material##patch", first.material, mat ) && mat.Length() ) {
+		ApplyMaterial( mat );
+	}
+	if ( ImGui::Button( "Use browser material##patch" ) ) {
+		ApplyMaterial( forge_defaultMaterial.GetString() );
+	}
+	bool fixed = first.explicitSubdivisions;
+	if ( ImGui::Checkbox( "Fixed subdivision", &fixed ) ) {
+		PatchOp( fixed ? PATCHOP_SUBDIV_FIXED : PATCHOP_SUBDIV_AUTO );
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip( "Off: dmap subdivides by curvature (the default). On: the same number of steps per section everywhere" );
+	}
+	if ( fixed ) {
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 100.0f );
+		if ( ImGui::SliderInt( "##subdiv", &fe->patchSubdivisions, 1, 16 ) ) {
+			PatchOp( PATCHOP_SUBDIV_FIXED );
+		}
+	}
+	if ( ImGui::Button( "Cap" ) ) { PatchOp( PATCHOP_CAP ); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip( "Close the first and last rows (the ends of a cylinder)" ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "Thicken" ) ) { PatchOp( PATCHOP_THICKEN ); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip( "Add a back side one grid step behind, with seams" ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "Invert" ) ) { PatchOp( PATCHOP_INVERT ); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip( "Show the other side" ); }
+	if ( ImGui::Button( "+ Columns" ) ) { PatchOp( PATCHOP_INSERT_COLUMNS ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "- Columns" ) ) { PatchOp( PATCHOP_REMOVE_COLUMNS ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "+ Rows" ) ) { PatchOp( PATCHOP_INSERT_ROWS ); }
+	ImGui::SameLine();
+	if ( ImGui::Button( "- Rows" ) ) { PatchOp( PATCHOP_REMOVE_ROWS ); }
+	if ( ImGui::Button( "Natural texture" ) ) { PatchOp( PATCHOP_NATURAL ); }
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth( 100.0f );
+	ImGui::InputFloat2( "##patchfit", fe->fitRepeat, "%.1f" );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Fit##patch" ) ) { PatchOp( PATCHOP_FIT ); }
+	ImGui::TextDisabled( "Vertex mode (4) drags control points" );
+	ImGui::Separator();
+}
+
+/*
+===============================================================================
+
+	Groups: a "forge_group" key on entities and in world brushes' editor key/values
+	(dmap and the game ignore both). Clicking one member picks the whole group.
+
+===============================================================================
+*/
+
+static const char *GroupOf( int uid, int brush ) {
+	forgeEntity *ent = fe->doc.FindByUid( uid );
+	if ( !ent ) {
+		return "";
+	}
+	if ( brush >= 0 ) {
+		return brush < ent->data.brushes.Num() ? ent->data.brushes[ brush ].epairs.GetString( "forge_group" ) : "";
+	}
+	return ent->data.args.GetString( "forge_group" );
+}
+
+static void DeselectItem( int uid, int brush ) {
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		if ( fe->selection[i].uid == uid && fe->selection[i].brush == brush ) {
+			fe->selection.RemoveIndex( i );
+			return;
+		}
+	}
+}
+
+// selects or deselects every member of a group
+static void SetGroupSelected( const char *group, bool selected ) {
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.entities[i];
+		if ( !Selectable( ent ) ) {
+			continue;
+		}
+		if ( ent->IsWorld() ) {
+			for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
+				if ( !idStr::Icmp( ent->data.brushes[b].epairs.GetString( "forge_group" ), group ) ) {
+					if ( selected ) {
+						SelectItem( ent->data.uid, b, true, false );
+					} else {
+						DeselectItem( ent->data.uid, b );
+					}
+				}
+			}
+		} else if ( !idStr::Icmp( ent->data.args.GetString( "forge_group" ), group ) ) {
+			if ( selected ) {
+				SelectItem( ent->data.uid, -1, true, false );
+			} else {
+				DeselectItem( ent->data.uid, -1 );
+			}
+		}
+	}
+}
+
+// picking in the views: like SelectItem, but takes the item's whole group with it
+static void SelectItemGrouped( int uid, int brush, bool add, bool toggle ) {
+	SelectItem( uid, brush, add, toggle );
+	if ( !fe->pickGroups ) {
+		return;
+	}
+	const idStr group = GroupOf( uid, brush );
+	if ( group.Length() ) {
+		SetGroupSelected( group, IsSelected( uid, brush ) );
+	}
+}
+
+static void CollectGroups( idStrList &groups ) {
+	groups.Clear();
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.entities[i];
+		const char *g = ent->data.args.GetString( "forge_group" );
+		if ( g[0] ) {
+			groups.AddUnique( g );
+		}
+		if ( ent->IsWorld() ) {
+			for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
+				const char *bg = ent->data.brushes[b].epairs.GetString( "forge_group" );
+				if ( bg[0] ) {
+					groups.AddUnique( bg );
+				}
+			}
+		}
+	}
+}
+
+static idStr NewGroupName( void ) {
+	idStrList groups;
+	CollectGroups( groups );
+	for ( int n = 1; ; n++ ) {
+		idStr name = va( "group_%d", n );
+		if ( groups.FindIndex( name ) < 0 ) {
+			return name;
+		}
+	}
+}
+
+// sets (or with an empty name, removes) the group of every selected item, inside the caller's undo step
+static void SetSelectionGroupKeys( const char *group ) {
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const forgeSel_t &s = fe->selection[i];
+		forgeEntity *ent = fe->doc.FindByUid( s.uid );
+		if ( !ent ) {
+			continue;
+		}
+		fe->doc.Touch( ent );
+		idDict &dict = ( s.brush >= 0 ) ? ent->data.brushes[ s.brush ].epairs : ent->data.args;
+		if ( group && group[0] ) {
+			dict.Set( "forge_group", group );
+		} else {
+			dict.Delete( "forge_group" );
+		}
+		fe->doc.modified = true;
+	}
+}
+
+static void GroupSelection( void ) {
+	if ( fe->selection.Num() < 2 ) {
+		fe->Message( true, "select two or more things to group" );
+		return;
+	}
+	const idStr name = NewGroupName();
+	fe->doc.BeginChange( "Group" );
+	SetSelectionGroupKeys( name );
+	fe->doc.EndChange();
+	fe->Message( false, "grouped %d item(s) as %s", fe->selection.Num(), name.c_str() );
+}
+
+static void UngroupSelection( void ) {
+	fe->doc.BeginChange( "Ungroup" );
+	SetSelectionGroupKeys( "" );
+	fe->doc.EndChange();
+}
+
+// copies made by duplicate or prefab insertion get groups of their own
+static void RegroupSelection( void ) {
+	idStrList oldGroups, newGroups;
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const idStr g = GroupOf( fe->selection[i].uid, fe->selection[i].brush );
+		if ( g.Length() && oldGroups.FindIndex( g ) < 0 ) {
+			oldGroups.Append( g );
+		}
+	}
+	idStrList taken;
+	CollectGroups( taken );
+	for ( int i = 0; i < oldGroups.Num(); i++ ) {
+		for ( int n = 1; ; n++ ) {
+			idStr name = va( "group_%d", n );
+			if ( taken.FindIndex( name ) < 0 ) {
+				newGroups.Append( name );
+				taken.Append( name );
+				break;
+			}
+		}
+	}
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const forgeSel_t &s = fe->selection[i];
+		const int k = oldGroups.FindIndex( GroupOf( s.uid, s.brush ) );
+		forgeEntity *ent = fe->doc.FindByUid( s.uid );
+		if ( k < 0 || !ent ) {
+			continue;
+		}
+		fe->doc.Touch( ent );
+		idDict &dict = ( s.brush >= 0 ) ? ent->data.brushes[ s.brush ].epairs : ent->data.args;
+		dict.Set( "forge_group", newGroups[k] );
+	}
+}
+
+static void DrawGroups( void ) {
+	ImGui::SeparatorText( "Groups" );
+	ImGui::Checkbox( "Clicking picks the whole group", &fe->pickGroups );
+	if ( ImGui::Button( "Group (Ctrl+G)" ) ) {
+		GroupSelection();
+	}
+	ImGui::SameLine();
+	if ( ImGui::Button( "Ungroup (Ctrl+Shift+G)" ) ) {
+		UngroupSelection();
+	}
+	idStrList groups;
+	CollectGroups( groups );
+	for ( int i = 0; i < groups.Num(); i++ ) {
+		ImGui::PushID( i );
+		if ( ImGui::SmallButton( "Select" ) ) {
+			if ( !ImGui::GetIO().KeyShift ) {
+				ClearSelection();
+			}
+			SetGroupSelected( groups[i], true );
+		}
+		ImGui::SameLine();
+		ImGui::TextUnformatted( groups[i] );
+		ImGui::PopID();
+	}
+	if ( !groups.Num() ) {
+		ImGui::TextDisabled( "No groups yet" );
+	}
+}
+
+/*
+===============================================================================
+
+	Prefabs: pieces of maps saved as their own .map files under prefabs/,
+	inserted at the view centre with fresh names (and the links between them kept).
+
+===============================================================================
+*/
+
+static bool SavePrefab( const char *name ) {
+	idStr clean = name;
+	clean.BackSlashesToSlashes();
+	clean.StripFileExtension();
+	if ( !clean.Length() || !fe->selection.Num() ) {
+		fe->Message( true, "select what goes into the prefab and give it a name" );
+		return false;
+	}
+	// the selection's bottom centre becomes the prefab's origin, so it sits on the floor where it is inserted
+	const idBounds b = SelectionBounds();
+	idVec3 pivot = b.GetCenter();
+	pivot.z = b[0].z;
+	pivot = SnapVec( pivot, (float)fe->GridSize() );
+
+	forgeEntityData_t worldData;
+	worldData.uid = 0;
+	worldData.args.Set( "classname", "worldspawn" );
+	idList<forgeEntityData_t> ents;
+	for ( int i = 0; i < fe->selection.Num(); i++ ) {
+		const forgeSel_t &s = fe->selection[i];
+		forgeEntity *ent = fe->doc.FindByUid( s.uid );
+		if ( !ent ) {
+			continue;
+		}
+		if ( s.brush >= 0 ) {
+			forgeBrush copy = ent->data.brushes[ s.brush ];
+			copy.Translate( -pivot, true, true );
+			worldData.brushes.Append( copy );
+		} else if ( !ent->IsWorld() ) {
+			forgeEntityData_t d = ent->data;
+			d.args.SetVector( "origin", ent->Origin() - pivot );
+			for ( int k = 0; k < d.brushes.Num(); k++ ) {
+				d.brushes[k].Translate( -pivot, false, true );
+			}
+			ents.Append( d );
+		}
+	}
+	idMapFile mapFile;
+	mapFile.AddEntity( Forge_BuildMapEntity( worldData ) );
+	for ( int i = 0; i < ents.Num(); i++ ) {
+		mapFile.AddEntity( Forge_BuildMapEntity( ents[i] ) );
+	}
+	if ( !mapFile.Write( idStr( "prefabs/" ) + clean, ".map", true ) ) {
+		fe->Message( true, "couldn't write prefabs/%s.map", clean.c_str() );
+		return false;
+	}
+	fe->prefabList.Clear();	// rescan
+	fe->Message( false, "saved prefabs/%s.map (%d brushes, %d entities)", clean.c_str(), worldData.brushes.Num(), ents.Num() );
+	return true;
+}
+
+static void InsertPrefab( const char *name ) {
+	idMapFile mapFile;
+	if ( !mapFile.Parse( idStr( "prefabs/" ) + name, true, false ) ) {
+		fe->Message( true, "couldn't load prefabs/%s.map", name );
+		return;
+	}
+	const idVec3 at = SnapVec( PlacementPoint(), (float)fe->GridSize() );
+	forgeEntity *world = fe->doc.World();
+	idList<int> newUids;
+	idStrList oldNames, newNames;
+	idList<int> newBrushes;
+
+	fe->doc.BeginChange( va( "Insert prefab %s", name ) );
+	for ( int i = 0; i < mapFile.GetNumEntities(); i++ ) {
+		forgeEntityData_t d;
+		Forge_ReadMapEntity( mapFile.GetEntity( i ), d );
+		if ( !idStr::Icmp( d.args.GetString( "classname" ), "worldspawn" ) ) {
+			// its brushes join the world; its patches get an entity each, like new patches do
+			if ( d.brushes.Num() ) {
+				fe->doc.Touch( world );
+				for ( int k = 0; k < d.brushes.Num(); k++ ) {
+					d.brushes[k].Translate( at, true, true );
+					newBrushes.Append( world->data.brushes.Append( d.brushes[k] ) );
+				}
+				MarkEntityChanged( world, true );
+			}
+			for ( int k = 0; k < d.patches.Num(); k++ ) {
+				forgePatch_t p = d.patches[k];
+				for ( int v = 0; v < p.verts.Num(); v++ ) {
+					p.verts[v].xyz += at;
+				}
+				newUids.Append( CreatePatchEntity( p )->data.uid );
+			}
+			continue;
+		}
+		const idStr oldName = d.args.GetString( "name" );
+		if ( oldName.Length() && fe->doc.FindByName( oldName ) ) {
+			const idStr newName = fe->doc.UniqueName( d.args.GetString( "classname" ) );
+			oldNames.Append( oldName );
+			newNames.Append( newName );
+			d.args.Set( "name", newName );
+		}
+		d.args.SetVector( "origin", d.args.GetVector( "origin" ) + at );
+		for ( int k = 0; k < d.brushes.Num(); k++ ) {
+			d.brushes[k].Translate( at, false, true );
+		}
+		forgeEntity *ent = fe->doc.CreateEntity( d.args );
+		ent->data.brushes = d.brushes;
+		ent->data.patches = d.patches;
+		ent->MarkDirty( true );
+		fe->doc.NoteCreated( ent );
+		newUids.Append( ent->data.uid );
+	}
+	// links between the inserted entities (targets, binds, brush models) follow the renames
+	for ( int i = 0; i < newUids.Num(); i++ ) {
+		forgeEntity *ent = fe->doc.FindByUid( newUids[i] );
+		for ( int k = 0; ent && k < ent->data.args.GetNumKeyVals(); k++ ) {
+			const idKeyValue *kv = ent->data.args.GetKeyVal( k );
+			if ( !idStr::Icmp( kv->GetKey(), "name" ) ) {
+				continue;
+			}
+			const int r = oldNames.FindIndex( kv->GetValue() );
+			if ( r >= 0 ) {
+				ent->data.args.Set( kv->GetKey(), newNames[r] );
+			}
+		}
+	}
+	ClearSelection();
+	for ( int i = 0; i < newBrushes.Num(); i++ ) {
+		SelectItem( world->data.uid, newBrushes[i], true, false );
+	}
+	for ( int i = 0; i < newUids.Num(); i++ ) {
+		SelectItem( newUids[i], -1, true, false );
+	}
+	// the copy is its own group (and keeps its inner groups apart from other copies)
+	RegroupSelection();
+	if ( fe->prefabAsGroup && fe->selection.Num() > 1 ) {
+		SetSelectionGroupKeys( NewGroupName() );
+	}
+	fe->doc.EndChange();
+	fe->Message( false, "inserted prefab %s", name );
+}
+
+static void RefreshPrefabList( void ) {
+	if ( fe->prefabList.Num() ) {
+		return;
+	}
+	idFileList *files = fileSystem->ListFilesTree( "prefabs", ".map", true );
+	for ( int i = 0; i < files->GetNumFiles(); i++ ) {
+		idStr f = files->GetFile( i );
+		f.StripFileExtension();
+		if ( f.Icmpn( "prefabs/", 8 ) == 0 ) {
+			f = f.Right( f.Length() - 8 );
+		}
+		fe->prefabList.Append( f );
+	}
+	fileSystem->FreeFileList( files );
+	if ( !fe->prefabList.Num() ) {
+		fe->prefabList.Append( "" );	// scanned, nothing there (keeps the list from rescanning every frame)
+	}
+}
+
+/*
+===============================================================================
+
+	Asset browser: models, particles and sounds, with a rendered preview
+
+===============================================================================
+*/
+
+enum forgeAssetKind_t {
+	ASSET_MODEL,
+	ASSET_PARTICLE,
+	ASSET_SOUND,
+	ASSET_PREFAB
+};
+
+static void RefreshAssetLists( void ) {
+	if ( !fe->assetModels.Num() ) {
+		// static model formats the renderer loads directly (md5 characters come through entity defs)
+		static const char *exts[] = { ".lwo", ".ase", ".ma", ".flt" };
+		for ( int e = 0; e < 4; e++ ) {
+			idFileList *files = fileSystem->ListFilesTree( "models", exts[e], true );
+			for ( int i = 0; i < files->GetNumFiles(); i++ ) {
+				fe->assetModels.Append( files->GetFile( i ) );
+			}
+			fileSystem->FreeFileList( files );
+		}
+		fe->assetModels.Sort();
+		if ( !fe->assetModels.Num() ) {
+			fe->assetModels.Append( "" );
+		}
+	}
+}
+
+static int AssetCount( int kind ) {
+	switch ( kind ) {
+		case ASSET_MODEL:		return fe->assetModels.Num();
+		case ASSET_PARTICLE:	return declManager->GetNumDecls( DECL_PARTICLE );
+		case ASSET_SOUND:		return declManager->GetNumDecls( DECL_SOUND );
+		default:				return fe->prefabList.Num();
+	}
+}
+
+static const char *AssetName( int kind, int index ) {
+	switch ( kind ) {
+		case ASSET_MODEL:		return fe->assetModels[ index ];
+		case ASSET_PARTICLE:	return declManager->DeclByIndex( DECL_PARTICLE, index, false )->GetName();
+		case ASSET_SOUND:		return declManager->DeclByIndex( DECL_SOUND, index, false )->GetName();
+		default:				return fe->prefabList[ index ];
+	}
+}
+
+static void PlaceAsset( int kind, const char *name ) {
+	if ( !name || !name[0] ) {
+		return;
+	}
+	if ( kind == ASSET_PREFAB ) {
+		InsertPrefab( name );
+		return;
+	}
+	static const char *classes[] = { "func_static", "func_emitter", "speaker" };
+	fe->doc.BeginChange( va( "Place %s", name ) );
+	forgeEntity *ent = CreateEntityAt( classes[ kind ], PlacementPoint(), true );
+	if ( kind == ASSET_MODEL ) {
+		ent->data.args.Set( "model", name );
+	} else if ( kind == ASSET_PARTICLE ) {
+		ent->data.args.Set( "model", va( "%s.prt", name ) );
+	} else {
+		ent->data.args.Set( "s_shader", name );
+	}
+	ent->MarkDirty( true );
+	fe->doc.EndChange();
+}
+
+static void PlayAssetSound( const char *name ) {
+	if ( !sessLocal.menuSoundWorld ) {
+		return;
+	}
+	soundSystem->SetPlayingSoundWorld( sessLocal.menuSoundWorld );
+	sessLocal.menuSoundWorld->StopAllSounds();
+	if ( name && name[0] ) {
+		sessLocal.menuSoundWorld->PlayShaderDirectly( name );
+	}
+}
+
+static void DrawAssetPreview( void ) {
+	const float size = 256.0f;
+	ImGui::BeginGroup();
+	const char *name = fe->assetSelected.c_str();
+	const bool renderable = fe->assetSelected.Length() && ( fe->assetKind == ASSET_MODEL || fe->assetKind == ASSET_PARTICLE );
+	const ImVec2 pos = ImGui::GetCursorScreenPos();
+	ImGui::InvisibleButton( "##preview", ImVec2( size, size ) );
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	idImage *img = renderable ? globalImages->GetImage( "_forgePreview" ) : NULL;
+	if ( img && img->texnum != idImage::TEXTURE_NOT_LOADED && fe->previewReady ) {
+		// captured from the GL framebuffer: row 0 is the bottom
+		dl->AddImage( ImTextureRef( (ImTextureID)img->texnum ), pos, pos + ImVec2( size, size ), ImVec2( 0, 1 ), ImVec2( 1, 0 ) );
+	} else {
+		dl->AddRectFilled( pos, pos + ImVec2( size, size ), IM_COL32( 24, 26, 30, 255 ) );
+		dl->AddText( pos + ImVec2( 8, 8 ), IM_COL32( 160, 160, 160, 255 ), renderable ? "loading..." : ( fe->assetKind == ASSET_SOUND ? "sound: use Play" : "no preview" ) );
+	}
+	if ( ImGui::IsItemActive() ) {
+		fe->previewYaw -= ImGui::GetIO().MouseDelta.x * 0.5f;
+		fe->previewPitch = idMath::ClampFloat( -89.0f, 89.0f, fe->previewPitch + ImGui::GetIO().MouseDelta.y * 0.5f );
+	}
+	if ( ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f ) {
+		fe->previewZoom = idMath::ClampFloat( 0.2f, 5.0f, fe->previewZoom * idMath::Pow( 0.85f, ImGui::GetIO().MouseWheel ) );
+	}
+	if ( ImGui::IsItemHovered() && renderable ) {
+		ImGui::SetTooltip( "Drag to turn, wheel to zoom" );
+	}
+	// the scene renders this before the next frame's UI
+	fe->previewWanted = renderable;
+	if ( fe->assetSelected.Length() ) {
+		ImGui::PushTextWrapPos( ImGui::GetCursorPosX() + size );
+		ImGui::TextUnformatted( name );
+		ImGui::PopTextWrapPos();
+		if ( fe->assetKind == ASSET_SOUND ) {
+			if ( ImGui::Button( "Play" ) ) {
+				PlayAssetSound( name );
+			}
+			ImGui::SameLine();
+			if ( ImGui::Button( "Stop" ) ) {
+				PlayAssetSound( NULL );
+			}
+			ImGui::SameLine();
+		}
+		if ( ImGui::Button( fe->assetKind == ASSET_PREFAB ? "Insert" : "Place" ) ) {
+			PlaceAsset( fe->assetKind, name );
+		}
+	}
+	ImGui::EndGroup();
+}
+
+static void DrawAssets( void ) {
+	static const char *kinds[] = { "Models", "Particles", "Sounds", "Prefabs" };
+	for ( int i = 0; i < 4; i++ ) {
+		if ( i ) {
+			ImGui::SameLine();
+		}
+		if ( ImGui::RadioButton( kinds[i], fe->assetKind == i ) && fe->assetKind != i ) {
+			fe->assetKind = i;
+			fe->assetSelected.Clear();
+		}
+	}
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth( 220.0f );
+	ImGui::InputTextWithHint( "##assetfilter", "Filter", fe->assetFilter, sizeof( fe->assetFilter ) );
+	if ( fe->assetKind == ASSET_PREFAB ) {
+		ImGui::SameLine();
+		ImGui::Checkbox( "Insert as a group", &fe->prefabAsGroup );
+		ImGui::SameLine();
+		if ( ImGui::Button( "Save selection as prefab..." ) ) {
+			fe->openPopupRequest[ POPUP_PREFAB ] = true;
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Rescan" ) ) {
+			fe->prefabList.Clear();
+		}
+		RefreshPrefabList();
+	} else if ( fe->assetKind == ASSET_MODEL ) {
+		RefreshAssetLists();
+	}
+
+	const float previewW = 270.0f;
+	ImGui::BeginChild( "##assetlist", ImVec2( Max( ImGui::GetContentRegionAvail().x - previewW, 100.0f ), 0 ), ImGuiChildFlags_Borders );
+	// filtered indexes, rebuilt when the filter or the list changes
+	const int count = AssetCount( fe->assetKind );
+	if ( fe->assetListKind != fe->assetKind || fe->assetListCount != count || fe->assetListFilter != fe->assetFilter ) {
+		fe->assetListKind = fe->assetKind;
+		fe->assetListCount = count;
+		fe->assetListFilter = fe->assetFilter;
+		fe->assetList.Clear();
+		for ( int i = 0; i < count; i++ ) {
+			const char *n = AssetName( fe->assetKind, i );
+			if ( n[0] && ( !fe->assetFilter[0] || idStr::FindText( n, fe->assetFilter, false ) >= 0 ) ) {
+				fe->assetList.Append( i );
+			}
+		}
+	}
+	ImGuiListClipper clipper;
+	clipper.Begin( fe->assetList.Num() );
+	while ( clipper.Step() ) {
+		for ( int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++ ) {
+			const char *n = AssetName( fe->assetKind, fe->assetList[ row ] );
+			ImGui::PushID( row );
+			if ( ImGui::Selectable( n, !fe->assetSelected.Icmp( n ), ImGuiSelectableFlags_AllowDoubleClick ) ) {
+				fe->assetSelected = n;
+				if ( ImGui::IsMouseDoubleClicked( ImGuiMouseButton_Left ) ) {
+					if ( fe->assetKind == ASSET_SOUND ) {
+						PlayAssetSound( n );
+					} else {
+						PlaceAsset( fe->assetKind, n );
+					}
+				}
+			}
+			ImGui::PopID();
+		}
+	}
+	clipper.End();
+	if ( !fe->assetList.Num() ) {
+		ImGui::TextDisabled( fe->assetKind == ASSET_PREFAB ? "No prefabs yet: select something and use \"Save selection as prefab\"" : "Nothing matches" );
+	}
+	ImGui::EndChild();
+	ImGui::SameLine();
+	DrawAssetPreview();
+}
+
+/*
+================
+RenderAssetPreview
+
+Renders the selected model or particle system into a 256x256 corner of the frame and
+copies it into the "_forgePreview" image before the editor's main view is drawn over it.
+================
+*/
+static void FreeAssetPreview( void ) {
+	if ( fe->previewWorld ) {
+		renderSystem->FreeRenderWorld( fe->previewWorld );
+		fe->previewWorld = NULL;
+	}
+	fe->previewEntity = fe->previewLight = -1;
+	fe->previewModel.Clear();
+	fe->previewReady = false;
+}
+
+// the capture target exists from the start, so looking it up never tries to load a file of that name
+static void ForgePreviewImage( idImage *image ) {
+	byte data[8][8][4];
+	memset( data, 0, sizeof( data ) );
+	image->GenerateImage( (byte *)data, 8, 8, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+}
+
+static void RenderAssetPreview( void ) {
+	if ( !fe->previewWanted ) {
+		return;
+	}
+	globalImages->ImageFromFunction( "_forgePreview", ForgePreviewImage );
+	fe->previewWanted = false;	// the UI asks again every frame the preview is on screen
+	if ( !fe->previewWorld ) {
+		fe->previewWorld = renderSystem->AllocRenderWorld();
+		fe->previewWorld->InitFromMap( NULL );
+		fe->previewEntity = fe->previewLight = -1;
+	}
+	const idStr modelName = ( fe->assetKind == ASSET_PARTICLE ) ? va( "%s.prt", fe->assetSelected.c_str() ) : fe->assetSelected.c_str();
+	if ( modelName.Icmp( fe->previewModel ) ) {
+		if ( fe->previewEntity >= 0 ) {
+			fe->previewWorld->FreeEntityDef( fe->previewEntity );
+			fe->previewEntity = -1;
+		}
+		fe->previewModel = modelName;
+		fe->previewStart = com_frameTime;
+		fe->previewYaw = 45.0f;
+		fe->previewPitch = 20.0f;
+		fe->previewZoom = 1.0f;
+		idRenderModel *model = renderModelManager->FindModel( modelName );
+		if ( model ) {
+			memset( &fe->previewRent, 0, sizeof( fe->previewRent ) );
+			fe->previewRent.hModel = model;
+			fe->previewRent.axis.Identity();
+			fe->previewRent.shaderParms[ SHADERPARM_RED ] = 1.0f;
+			fe->previewRent.shaderParms[ SHADERPARM_GREEN ] = 1.0f;
+			fe->previewRent.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
+			fe->previewRent.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+			fe->previewRent.shaderParms[ SHADERPARM_TIMEOFFSET ] = -MS2SEC( fe->previewStart );
+			fe->previewRent.bounds = model->Bounds( &fe->previewRent );
+			fe->previewEntity = fe->previewWorld->AddEntityDef( &fe->previewRent );
+		}
+	}
+
+	idBounds b = fe->previewRent.bounds;
+	if ( fe->previewEntity < 0 || b.IsCleared() ) {
+		b = idBounds( vec3_origin ).Expand( 32.0f );
+	}
+	const float radius = Max( b.GetRadius(), 16.0f );
+	const idVec3 center = b.GetCenter();
+	idAngles angles( fe->previewPitch, fe->previewYaw, 0.0f );
+	const idMat3 axis = angles.ToMat3();
+	// 60 degree view: twice the radius fits the whole model
+	const idVec3 eye = center - axis[0] * ( radius * 2.0f * fe->previewZoom );
+
+	renderLight_t light;
+	memset( &light, 0, sizeof( light ) );
+	light.origin = eye + axis[2] * radius;
+	light.axis.Identity();
+	light.lightRadius.Set( radius * 8.0f, radius * 8.0f, radius * 8.0f );
+	light.pointLight = true;
+	light.noShadows = true;
+	light.shaderParms[ SHADERPARM_RED ] = light.shaderParms[ SHADERPARM_GREEN ] = light.shaderParms[ SHADERPARM_BLUE ] = 1.0f;
+	light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+	if ( fe->previewLight < 0 ) {
+		fe->previewLight = fe->previewWorld->AddLightDef( &light );
+	} else {
+		fe->previewWorld->UpdateLightDef( fe->previewLight, &light );
+	}
+
+	renderSystem->CropRenderSize( 256, 256, true, true );
+	renderSystem->SetColor4( 0.11f, 0.12f, 0.14f, 1.0f );
+	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
+	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
+	renderView_t rv;
+	memset( &rv, 0, sizeof( rv ) );
+	rv.x = 0;
+	rv.y = 0;
+	rv.width = SCREEN_WIDTH;
+	rv.height = SCREEN_HEIGHT;
+	rv.fov_x = rv.fov_y = 60.0f;	// the crop is square
+	rv.vieworg = eye;
+	rv.viewaxis = axis;
+	rv.time = com_frameTime;
+	fe->previewWorld->RenderScene( &rv );
+	renderSystem->CaptureRenderToImage( "_forgePreview" );
+	renderSystem->UnCrop();
+	fe->previewReady = true;
 }
 
 /*
@@ -3659,7 +4659,7 @@ static void HandleView3D( const forgeRect_t &r ) {
 			forgeSel_t hit;
 			float dist;
 			if ( PickRay( rs, rd, hit, dist ) ) {
-				SelectItem( hit.uid, hit.brush, io.KeyShift, io.KeyCtrl );
+				SelectItemGrouped( hit.uid, hit.brush, io.KeyShift, io.KeyCtrl );
 			} else if ( !io.KeyShift && !io.KeyCtrl ) {
 				ClearSelection();
 			}
@@ -3725,7 +4725,7 @@ static void HandleOrthoView( int index, const forgeRect_t &r ) {
 			}
 		} else if ( PickOrtho( index, r, mouse, hit ) ) {
 			if ( !IsSelected( hit.uid, hit.brush ) && !io.KeyCtrl ) {
-				SelectItem( hit.uid, hit.brush, io.KeyShift, false );
+				SelectItemGrouped( hit.uid, hit.brush, io.KeyShift, false );
 			}
 			fe->pressOnSelection = IsSelected( hit.uid, hit.brush );
 		}
@@ -3763,9 +4763,9 @@ static void HandleOrthoView( int index, const forgeRect_t &r ) {
 			forgeSel_t hit;
 			if ( PickOrtho( index, r, mouse, hit ) ) {
 				if ( io.KeyCtrl ) {
-					SelectItem( hit.uid, hit.brush, true, true );
+					SelectItemGrouped( hit.uid, hit.brush, true, true );
 				} else if ( !io.KeyShift ) {
-					SelectItem( hit.uid, hit.brush, false, false );
+					SelectItemGrouped( hit.uid, hit.brush, false, false );
 				}
 			} else if ( !io.KeyShift && !io.KeyCtrl ) {
 				ClearSelection();
@@ -4116,6 +5116,7 @@ static void DrawLayers( void ) {
 		fe->newLayerName[0] = '\0';
 	}
 	ImGui::TextWrapped( "Layers are saved as the \"forge_layer\" key, which the game ignores. Hidden layers are still compiled and played." );
+	DrawGroups();
 }
 
 static void DrawEntityInspector( forgeEntity *ent ) {
@@ -4255,6 +5256,9 @@ static void DrawInspector( void ) {
 	}
 	forgeEntity *single = SingleSelectedEntity();
 	if ( single ) {
+		if ( single->data.patches.Num() ) {
+			DrawPatchInspector( single );
+		}
 		DrawEntityInspector( single );
 		return;
 	}
@@ -4472,6 +5476,17 @@ static void DrawMenuBar( void ) {
 		if ( ImGui::MenuItem( "Deselect", "Esc" ) ) {
 			ClearSelection();
 		}
+		ImGui::Separator();
+		if ( ImGui::MenuItem( "Group", "Ctrl+G", false, fe->selection.Num() > 1 ) ) {
+			GroupSelection();
+		}
+		if ( ImGui::MenuItem( "Ungroup", "Ctrl+Shift+G", false, fe->selection.Num() > 0 ) ) {
+			UngroupSelection();
+		}
+		ImGui::MenuItem( "Clicks pick whole groups", NULL, &fe->pickGroups );
+		if ( ImGui::MenuItem( "Save selection as prefab...", NULL, false, fe->selection.Num() > 0 ) ) {
+			fe->openPopupRequest[ POPUP_PREFAB ] = true;
+		}
 		ImGui::EndMenu();
 	}
 	if ( ImGui::BeginMenu( "View" ) ) {
@@ -4558,6 +5573,35 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
+	if ( ImGui::BeginMenu( "Patch" ) ) {
+		if ( ImGui::BeginMenu( "Create" ) ) {
+			for ( int i = 0; i < PATCH_SHAPE_COUNT; i++ ) {
+				if ( i == PATCH_PLANE ) {
+					static const int sizes[] = { 3, 5, 7, 9 };
+					for ( int k = 0; k < 4; k++ ) {
+						if ( ImGui::MenuItem( va( "Plane %dx%d", sizes[k], sizes[k] ) ) ) {
+							CreatePatch( PATCH_PLANE, sizes[k] );
+						}
+					}
+					continue;
+				}
+				if ( ImGui::MenuItem( patchShapeNames[i] ) ) {
+					CreatePatch( (forgePatchShape_t)i, 3 );
+				}
+			}
+			ImGui::Separator();
+			ImGui::TextDisabled( "Selected world brushes become patches of their size" );
+			ImGui::EndMenu();
+		}
+		ImGui::Separator();
+		static const char *opNames[] = { "Cap ends", "Thicken", "Invert", "Insert columns", "Insert rows", "Remove columns", "Remove rows", "Natural texture", "Fit texture" };
+		for ( int i = 0; i <= PATCHOP_FIT; i++ ) {
+			if ( ImGui::MenuItem( opNames[i] ) ) {
+				PatchOp( (forgePatchOp_t)i );
+			}
+		}
+		ImGui::EndMenu();
+	}
 	if ( ImGui::BeginMenu( "Build" ) ) {
 		if ( ImGui::MenuItem( "Play", "Ctrl+P" ) ) {
 			StartPlaytest( false );
@@ -4587,8 +5631,8 @@ static void DrawMenuBar( void ) {
 }
 
 static void DrawPopups( void ) {
-	static const char *ids[] = { "Open map##forge", "Save map as##forge", "Unsaved changes##forge", "Forge controls##forge" };
-	for ( int i = 0; i < 4; i++ ) {
+	static const char *ids[ POPUP_COUNT ] = { "Open map##forge", "Save map as##forge", "Unsaved changes##forge", "Forge controls##forge", "Save prefab##forge" };
+	for ( int i = 0; i < POPUP_COUNT; i++ ) {
 		if ( fe->openPopupRequest[i] ) {
 			fe->openPopupRequest[i] = false;
 			if ( i == POPUP_OPEN ) {
@@ -4635,6 +5679,24 @@ static void DrawPopups( void ) {
 		ImGui::TextDisabled( "Double-click a map to open it" );
 		if ( chosen.Length() ) {
 			LoadMap( chosen );
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+
+	ImGui::SetNextWindowPos( center, ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
+	if ( ImGui::BeginPopupModal( ids[ POPUP_PREFAB ], NULL, ImGuiWindowFlags_AlwaysAutoResize ) ) {
+		ImGui::Text( "Saves the %d selected item(s); the bottom centre of the selection becomes the prefab's origin.", fe->selection.Num() );
+		ImGui::TextUnformatted( "prefabs/" );
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth( 320 );
+		bool enter = ImGui::InputText( ".map##prefab", fe->prefabName, sizeof( fe->prefabName ), ImGuiInputTextFlags_EnterReturnsTrue );
+		if ( ( ImGui::Button( "Save" ) || enter ) && fe->prefabName[0] ) {
+			SavePrefab( fe->prefabName );
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if ( ImGui::Button( "Cancel" ) ) {
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndPopup();
@@ -4716,6 +5778,13 @@ static void DrawPopups( void ) {
 			"  Brush menu              subtract, hollow, merge\n"
 			"  Materials tab           click picks, double-click applies\n"
 			"\n"
+			"Patches, groups, prefabs\n"
+			"  Patch menu              create shapes (selected brushes become patches),\n"
+			"                          cap, thicken, invert, add/remove rows and columns\n"
+			"  Vertex mode (4)         drag patch control points\n"
+			"  Ctrl+G / Ctrl+Shift+G   group / ungroup\n"
+			"  Assets tab              models, particles, sounds and prefabs, with a preview\n"
+			"\n"
 			"Everywhere\n"
 			"  Ctrl+Z / Ctrl+Y         undo / redo\n"
 			"  Ctrl+D, Del             duplicate, delete\n"
@@ -4753,6 +5822,12 @@ static void HandleShortcuts( void ) {
 			RequestAction( ACTION_NEW );
 		} else if ( ImGui::IsKeyPressed( ImGuiKey_P, false ) ) {
 			StartPlaytest( io.KeyShift );
+		} else if ( ImGui::IsKeyPressed( ImGuiKey_G, false ) ) {
+			if ( io.KeyShift ) {
+				UngroupSelection();
+			} else {
+				GroupSelection();
+			}
 		}
 		return;
 	}
@@ -4941,6 +6016,10 @@ void Forge_DrawUI( void ) {
 				DrawMaterials();
 				ImGui::EndTabItem();
 			}
+			if ( ImGui::BeginTabItem( "Assets" ) ) {
+				DrawAssets();
+				ImGui::EndTabItem();
+			}
 			if ( ImGui::BeginTabItem( "Messages" ) ) {
 				DrawMessages();
 				ImGui::EndTabItem();
@@ -5041,6 +6120,8 @@ void Forge_DrawScene( void ) {
 	if ( !Forge_IsEditing() ) {
 		return;
 	}
+	// the asset preview renders into a corner first; the editor's own frame then covers it
+	RenderAssetPreview();
 	renderSystem->SetColor4( 0.07f, 0.075f, 0.085f, 1.0f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
@@ -5099,6 +6180,7 @@ void Forge_Shutdown( void ) {
 		D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Forge );
 	}
 	fe->state = FS_CLOSED;
+	FreeAssetPreview();
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;

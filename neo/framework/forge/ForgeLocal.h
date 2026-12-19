@@ -141,6 +141,36 @@ bool	Forge_MoveBrushPoints( const forgeBrush &in, const idList<idVec3> &points, 
 /*
 ===============================================================================
 
+	Patch tools (ForgePatch.cpp, stage 3). Control points in the patch's own space.
+
+===============================================================================
+*/
+
+enum forgePatchShape_t {
+	PATCH_PLANE,
+	PATCH_CYLINDER,
+	PATCH_CONE,
+	PATCH_BEVEL,		// quarter pipe rounding the +a0/+a1 corner of the bounds
+	PATCH_ENDCAP,		// half pipe (arch) over the bounds
+	PATCH_SHAPE_COUNT
+};
+
+bool	Forge_MakePatch( forgePatchShape_t shape, const idBounds &bounds, int upAxis, int planeSize, const char *material, forgePatch_t &out );
+void	Forge_PatchNaturalTexture( forgePatch_t &p, float unitsPerRepeat );
+void	Forge_PatchFitTexture( forgePatch_t &p, float repeatS, float repeatT );
+void	Forge_PatchInvert( forgePatch_t &p );
+void	Forge_PatchCaps( const forgePatch_t &p, idList<forgePatch_t> &caps );
+void	Forge_PatchThicken( const forgePatch_t &p, float thickness, bool seams, idList<forgePatch_t> &out );
+bool	Forge_PatchInsert( forgePatch_t &p, bool columns );
+bool	Forge_PatchRemove( forgePatch_t &p, bool columns );
+
+// map file conversion shared by maps and prefabs (ForgeDoc.cpp)
+void	Forge_ReadMapEntity( idMapEntity *me, forgeEntityData_t &d );
+idMapEntity *Forge_BuildMapEntity( const forgeEntityData_t &d );
+
+/*
+===============================================================================
+
 	Runtime entity: document data plus the render handles that show it.
 
 ===============================================================================
