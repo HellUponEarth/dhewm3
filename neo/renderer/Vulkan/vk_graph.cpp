@@ -76,7 +76,13 @@ typedef struct {
 	int							waitFor[4];		// passes on the other queue, -1 = unused
 	nvrhi::CommandListHandle	lists[VK_MAX_FRAMES];	// per frame slot, reused
 	uint64_t					submitted;		// submission instance once submitted, 0 = not yet
+	int							timer;			// Code Modification - Vulkan Renderer Dynamic Resolution Fix: its timed span, -1 = none
 } vkGraphPass_t;
+
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans per frame slot (the frame list's
+// submissions and the graphics queue passes of every view)
+const int VK_MAX_TIMED_SPANS = 256;
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 
 static struct {
 	vkGraphPass_t				passes[VK_MAX_PASSES];
@@ -88,6 +94,11 @@ static struct {
 	int							historyCount;
 	int							historyNext;
 	int							settleFrames;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	nvrhi::TimerQueryHandle		spanTimers[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
+	int							spansUsed[VK_MAX_FRAMES];
+	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 } vkg;
 
 /*
@@ -105,10 +116,13 @@ void VK_Graph_Init( void ) {
 	vkg.settleFrames = 0;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.numPasses = 0;
 	vkg.begun = false;
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: created on first use
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		vkr.frameTimers[i] = vkr.device->createTimerQuery();
-		vkr.frameTimerStarted[i] = false;
+		vkg.spansUsed[i] = 0;
+		vkg.spansLost[i] = false;
 	}
+	vkr.frameListSpan = -1;
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkr.gpuFrameMs = 0.0f;
 	vkr.renderScale = 1.0f;
 }
@@ -119,10 +133,15 @@ void VK_Graph_Shutdown( void ) {
 			vkg.passes[i].lists[j] = nullptr;
 		}
 	}
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		vkr.frameTimers[i] = nullptr;
-		vkr.frameTimerStarted[i] = false;
+		for ( int j = 0; j < VK_MAX_TIMED_SPANS; j++ ) {
+			vkg.spanTimers[i][j] = nullptr;
+		}
+		vkg.spansUsed[i] = 0;
+		vkg.spansLost[i] = false;
 	}
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkg.numPasses = 0;
 	vkg.begun = false;
 }
@@ -154,6 +173,7 @@ int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void
 		pass.waitFor[i] = -1;
 	}
 	pass.submitted = 0;
+	pass.timer = -1;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	return vkg.numPasses++;
 }
 
@@ -213,9 +233,11 @@ static void VK_RecordPassesJob( void *data, int begin, int end ) {
 		vkGraphPass_t &pass = vkg.passes[i];
 		nvrhi::ICommandList *cmd = lists[i];
 		cmd->open();
+		VK_Graph_BeginSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 		cmd->beginMarker( pass.name );
 		pass.func( cmd, pass.data );
 		cmd->endMarker();
+		VK_Graph_EndSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 		cmd->close();
 	}
 }
@@ -233,6 +255,10 @@ void VK_Graph_Execute( void ) {
 	nvrhi::ICommandList *lists[VK_MAX_PASSES];
 	for ( int i = 0; i < vkg.numPasses; i++ ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
+		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the graphics queue's passes count toward
+		// the frame's GPU time; async compute overlaps them and doesn't
+		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan() : -1;
+		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
 	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
 		jobSystem->ParallelFor( "vkRecordPasses", VK_RecordPassesJob, lists, vkg.numPasses, 1 );
@@ -328,8 +354,8 @@ void VK_Graph_Execute( void ) {
 
 	Dynamic resolution
 
-	The GPU time of a frame is measured with two timestamps on the graphics queue, around everything
-	the frame submits, and read when its frame slot comes around again (the frame is finished by then,
+	The GPU time of a frame is the sum of timed spans around the work it submits to the graphics queue
+	(see VK_Graph_TakeSpan), read when its frame slot comes around again (the frame is finished by then,
 	so this never stalls). The scale follows the average of the last frames: GPU time grows about with
 	the pixel count, so the per axis scale changes by the square root of target / measured. Raising the
 	scale is damped so the resolution doesn't oscillate.
@@ -337,20 +363,43 @@ void VK_Graph_Execute( void ) {
 ================================================================================================
 */
 
-void VK_Graph_FrameStarted( nvrhi::ICommandList *firstList ) {
-	int slot = vkr.frameIndex;
-	if ( vkr.frameTimers[slot] && !vkr.frameTimerStarted[slot] ) {
-		firstList->beginTimerQuery( vkr.frameTimers[slot] );
-		vkr.frameTimerStarted[slot] = true;
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////////////
+// A frame's GPU time is the sum of timed spans around each piece of work it submits to the graphics queue
+// (every submission of the frame list and every graphics pass of every view), not one span from its first
+// to its last command: the GPU idles between submissions while the CPU runs the game and records the next
+// view, and with vsync the frames are spread out, so one span measured CPU time and waits (3-48 ms at a few
+// ms of work) and kept the scale at its minimum.
+
+// a timer for a span of the current frame (main thread only), -1 when they ran out
+int VK_Graph_TakeSpan( void ) {
+	const int slot = vkr.frameIndex;
+	if ( vkg.spansUsed[slot] >= VK_MAX_TIMED_SPANS ) {
+		vkg.spansLost[slot] = true;
+		return -1;
+	}
+	nvrhi::TimerQueryHandle &timer = vkg.spanTimers[slot][vkg.spansUsed[slot]];
+	if ( !timer ) {
+		timer = vkr.device->createTimerQuery();
+		if ( !timer ) {
+			vkg.spansLost[slot] = true;
+			return -1;
+		}
+	}
+	return vkg.spansUsed[slot]++;
+}
+
+void VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span ) {
+	if ( span >= 0 ) {
+		cmd->beginTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
 	}
 }
 
-void VK_Graph_FrameEnding( nvrhi::ICommandList *lastList ) {
-	int slot = vkr.frameIndex;
-	if ( vkr.frameTimers[slot] && vkr.frameTimerStarted[slot] ) {
-		lastList->endTimerQuery( vkr.frameTimers[slot] );
+void VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span ) {
+	if ( span >= 0 ) {
+		cmd->endTimerQuery( vkg.spanTimers[vkr.frameIndex][span] );
 	}
 }
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////
 
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
@@ -362,19 +411,29 @@ static float VK_DynResTargetMs( void ) {
 }
 
 void VK_Graph_FrameSlotReused( int frameIndex ) {
-	if ( !vkr.frameTimerStarted[frameIndex] ) {
+	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the sum of the frame's timed spans
+	const int used = vkg.spansUsed[frameIndex];
+	const bool lost = vkg.spansLost[frameIndex];
+	vkg.spansUsed[frameIndex] = 0;
+	vkg.spansLost[frameIndex] = false;
+	if ( used == 0 ) {
 		return;
 	}
-	vkr.frameTimerStarted[frameIndex] = false;
-	if ( !vkr.device->pollTimerQuery( vkr.frameTimers[frameIndex] ) ) {
-		vkr.device->resetTimerQuery( vkr.frameTimers[frameIndex] );
-		return;		// lost (device lost, or the slot never submitted)
+	float ms = 0.0f;
+	bool complete = !lost;
+	for ( int i = 0; i < used; i++ ) {
+		nvrhi::ITimerQuery *timer = vkg.spanTimers[frameIndex][i];
+		if ( vkr.device->pollTimerQuery( timer ) ) {
+			ms += vkr.device->getTimerQueryTime( timer ) * 1000.0f;
+		} else {
+			complete = false;	// lost (device lost, or never submitted)
+		}
+		vkr.device->resetTimerQuery( timer );
 	}
-	float ms = vkr.device->getTimerQueryTime( vkr.frameTimers[frameIndex] ) * 1000.0f;
-	vkr.device->resetTimerQuery( vkr.frameTimers[frameIndex] );
-	if ( ms <= 0.0f || ms > 1000.0f ) {
-		return;		// timestamps wrapped or a hitch (level load); not a sample
+	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
+		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
+	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkr.gpuFrameMs = ms;
 
 	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: frames recorded before the last scale

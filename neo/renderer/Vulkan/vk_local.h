@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #define __VK_LOCAL_H__
 
 #include <nvrhi/nvrhi.h>
+#include <vector>	// Code Modification - Vulkan Renderer Particles: particle light lists
 
 #include "renderer/Vulkan/vk_public.h"
 
@@ -203,10 +204,10 @@ typedef struct {
 	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
 	uint64_t					completedSerial;// last frame known to be finished on the GPU
 
-	// GPU time of whole frames (timestamps at the first and last command of a frame), for the dynamic
-	// resolution scaler; read when the frame slot is reused, so it lags VK_MAX_FRAMES frames behind
-	nvrhi::TimerQueryHandle		frameTimers[VK_MAX_FRAMES];
-	bool						frameTimerStarted[VK_MAX_FRAMES];
+	// GPU time of whole frames (Code Modification - Vulkan Renderer Dynamic Resolution Fix: the sum of the
+	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
+	// reused, so it lags VK_MAX_FRAMES frames behind
+	int							frameListSpan;	// timed span of the open frame list, -1 = none
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
 
@@ -398,8 +399,11 @@ void					VK_Graph_DependsOn( int pass, int mustFinish );
 // records all passes and submits them after the commands the frame list recorded so far
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
-void					VK_Graph_FrameStarted( nvrhi::ICommandList *firstList );
-void					VK_Graph_FrameEnding( nvrhi::ICommandList *lastList );
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
+int						VK_Graph_TakeSpan( void );
+void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
+void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 void					VK_Graph_FrameSlotReused( int frameIndex );
 // resolution of a view of the given output size this frame (dynamic resolution applied)
 void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );
@@ -870,8 +874,38 @@ void					VK_Embers_Shutdown( void );
 void					VK_Embers_AddPasses( const viewDef_t *view );
 void					VK_Embers_Draw( void );
 // vk_backend.cpp: additive world space quads with the stage program, color scaled by brightness
-void					VK_Backend_DrawEmbers( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
+void					VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
 											   idImage *image, float brightness );
+// the capsule shaped glow texture of the embers and sparks
+idImage *				VK_GlowCapsule( void );
+// buffers for count glow quads: simulation records, the vertexes the simulation writes, the fixed indexes
+bool					VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
+											nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes );
+
+// a point light that a particle effect gives off this frame (embers, spark bursts); VK_BuildLightList adds
+// them to the view's light list after the level's lights
+typedef struct {
+	idVec3					origin;
+	idVec3					color;
+	float					radius;
+	bool					shadows;
+} vkParticleLight_t;
+void					VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
+
+/*
+================================================================================================
+
+	GPU sparks (vk_sparks.cpp)
+
+================================================================================================
+*/
+
+void					VK_Sparks_Init( void );
+void					VK_Sparks_Shutdown( void );
+// the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
+void					VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass );
+void					VK_Sparks_Draw( void );
+void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 // Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////

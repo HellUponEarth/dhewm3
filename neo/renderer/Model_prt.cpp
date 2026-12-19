@@ -130,6 +130,13 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			staticModel->DeleteSurfaceWithId( stageNum );
 			continue;
 		}
+		// Code Modification - Vulkan Renderer Particles: the level's continuous spark emitters are drawn by the
+		// GPU sparks (directed bursts every few seconds, vk_sparks.cpp) instead of this stage's quads.
+		if ( VK_Sparks_ReplaceStage( stage, stageNum, renderEntity, &viewDef->renderView ) ) {
+			staticModel->DeleteSurfaceWithId( stageNum );
+			continue;
+		}
+		// End of Code Modification - Vulkan Renderer Particles
 
 		idRandom steppingRandom, steppingRandom2;
 

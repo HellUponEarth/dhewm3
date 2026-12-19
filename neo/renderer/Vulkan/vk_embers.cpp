@@ -37,8 +37,10 @@ If you have questions concerning this license or the applicable additional terms
 // depends on k and the burn's age, and it starts on a random point of the body's current triangles (picked
 // on the CPU from the skinned mesh the frame draws, a hash of the entity, k and the ember's cycle). The
 // compute pass (ember_sim.comp) does the rest on the GPU: the rise, drift and swirl, the cooling from yellow
-// to dark red, the flicker and the camera facing quad, written as idDrawVert quads that the main view draws
-// additively after its shader passes. The HDR target lets them reach the bloom.
+// to dark red, the flicker and a small capsule shaped streak along its motion, written as idDrawVert quads that
+// the main view draws additively after its shader passes. The HDR target lets them reach the bloom. Each
+// burning body also gives off a flickering orange light (VK_Embers_Lights, ray traced shadows) for its embers,
+// since thousands of single lights would cost far more than they add.
 //
 // Cost: CPU a few hundred random triangle picks per burning body per frame; GPU one thread per ember (at most
 // r_vkEmberMax) and an additive draw of their quads, only while something burns.
@@ -54,14 +56,22 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_vkEmbers( "r_vkEmbers", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "GPU embers rise from burning bodies" );
-idCVar r_vkEmberCount( "r_vkEmberCount", "160", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"embers alive at once on a burning body", 0, 1024 );
-idCVar r_vkEmberMax( "r_vkEmberMax", "4096", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most embers per frame", 0, 65536 );
+// Code Modification - Vulkan Renderer Particles: several thousand small embers per body (user, 2026-12-19)
+idCVar r_vkEmberCount( "r_vkEmberCount", "3000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"embers alive at once on a burning body", 0, 16384 );
+idCVar r_vkEmberMax( "r_vkEmberMax", "32768", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most embers per frame", 0, 262144 );
 idCVar r_vkEmberBurnTime( "r_vkEmberBurnTime", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds after a body starts to burn that it gives off embers" );
 idCVar r_vkEmberLife( "r_vkEmberLife", "1.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
-idCVar r_vkEmberRise( "r_vkEmberRise", "42", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
-idCVar r_vkEmberSize( "r_vkEmberSize", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half size of an ember (units)" );
+idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
+idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
+idCVar r_vkEmberSize( "r_vkEmberSize", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
+idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.06", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"length of an ember's streak, in seconds of its travel" );
+idCVar r_vkEmberLight( "r_vkEmberLight", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of the light a burning body's embers give off (0 = none)" );
+idCVar r_vkEmberLightRadius( "r_vkEmberLightRadius", "220", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
+// End of Code Modification - Vulkan Renderer Particles
 idCVar r_vkEmberBrightness( "r_vkEmberBrightness", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"ember brightness (above 1 they reach the bloom)" );
 
@@ -74,7 +84,8 @@ typedef struct {
 typedef struct {
 	float		right[4];	// camera right, life
 	float		up[4];		// camera up, rise speed
-	float		params[4];	// half size, view time, unused
+	float		params[4];	// half width, view time, streak seconds, drift speed
+	float		camera[4];	// camera position
 	uint32_t	counts[4];	// embers
 } vkEmberConstants_t;
 
@@ -94,22 +105,32 @@ static struct {
 	uint32_t						drawCount;
 } vke;
 
-// a soft round dot, white in the middle
-static void VK_EmberImage( idImage *image ) {
-	const int size = 32;
-	byte data[size][size][4];
-	for ( int y = 0; y < size; y++ ) {
-		for ( int x = 0; x < size; x++ ) {
-			float dx = ( x + 0.5f ) / size * 2.0f - 1.0f;
-			float dy = ( y + 0.5f ) / size * 2.0f - 1.0f;
-			float d = idMath::Sqrt( dx * dx + dy * dy );
+// a capsule 1 wide and 4 long (round ends in the first and last eighth of t), hot white in the middle; the
+// GPU embers and sparks draw their streaks with it (glow_quad.glsl)
+static void VK_GlowCapsuleImage( idImage *image ) {
+	const int width = 16, height = 64;
+	static byte data[height][width][4];
+	const float radius = width * 0.5f;
+	for ( int y = 0; y < height; y++ ) {
+		for ( int x = 0; x < width; x++ ) {
+			float px = x + 0.5f - radius;
+			float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
+			float d = idMath::Sqrt( px * px + py * py ) / radius;
 			float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - d );
 			v = v * v * ( 3.0f - 2.0f * v );
 			byte b = (byte)idMath::FtoiFast( v * 255.0f );
 			data[y][x][0] = data[y][x][1] = data[y][x][2] = data[y][x][3] = b;
 		}
 	}
-	image->GenerateImage( (byte *)data, size, size, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+	image->GenerateImage( (byte *)data, width, height, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+}
+
+idImage *VK_GlowCapsule( void ) {
+	static idImage *image = NULL;
+	if ( !image ) {
+		image = globalImages->ImageFromFunction( "_vkGlowCapsule", VK_GlowCapsuleImage );
+	}
+	return image;
 }
 
 void VK_Embers_Init( void ) {
@@ -161,7 +182,51 @@ void VK_Embers_Shutdown( void ) {
 	vke.drawSerial = 0;
 }
 
-// grows the buffers to hold count embers (power of two); the quads' index buffer never changes
+// the buffers of count glow quads: records of recordStride bytes for the simulation, the quads' vertexes it
+// writes and their index buffer, which never changes (shared by the embers and the sparks)
+bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
+	nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes ) {
+	nvrhi::BufferDesc rd;
+	rd.byteSize = (uint64_t)count * recordStride;
+	rd.structStride = recordStride;
+	rd.debugName = va( "%s records", name );
+	rd.initialState = nvrhi::ResourceStates::ShaderResource;
+	rd.keepInitialState = true;
+	records = vkr.device->createBuffer( rd );
+
+	nvrhi::BufferDesc vd;
+	vd.byteSize = (uint64_t)count * 4 * sizeof( idDrawVert );
+	vd.structStride = 4;		// the shader writes the vertexes as floats
+	vd.debugName = va( "%s vertexes", name );
+	vd.canHaveUAVs = true;
+	vd.isVertexBuffer = true;
+	vd.initialState = nvrhi::ResourceStates::VertexBuffer;
+	vd.keepInitialState = true;
+	vertexes = vkr.device->createBuffer( vd );
+
+	nvrhi::BufferDesc id;
+	id.byteSize = (uint64_t)count * 6 * sizeof( uint32_t );
+	id.debugName = va( "%s indexes", name );
+	id.isIndexBuffer = true;
+	id.initialState = nvrhi::ResourceStates::IndexBuffer;
+	id.keepInitialState = true;
+	indexes = vkr.device->createBuffer( id );
+	if ( !records || !vertexes || !indexes ) {
+		records = vertexes = indexes = nullptr;
+		return false;
+	}
+	// the particle model's quad order (0 1 / 2 3)
+	std::vector<uint32_t> idx( (size_t)count * 6 );
+	for ( uint32_t q = 0; q < count; q++ ) {
+		uint32_t v = q * 4;
+		uint32_t *i = &idx[(size_t)q * 6];
+		i[0] = v; i[1] = v + 2; i[2] = v + 3; i[3] = v; i[4] = v + 3; i[5] = v + 1;
+	}
+	VK_FrameList()->writeBuffer( indexes, idx.data(), idx.size() * sizeof( uint32_t ) );
+	return true;
+}
+
+// grows the buffers to hold count embers (power of two)
 static bool VK_Embers_Ensure( uint32_t count ) {
 	if ( vke.records && vke.capacity >= count ) {
 		return true;
@@ -170,45 +235,11 @@ static bool VK_Embers_Ensure( uint32_t count ) {
 	while ( capacity < count ) {
 		capacity *= 2;
 	}
-	nvrhi::BufferDesc rd;
-	rd.byteSize = capacity * sizeof( vkEmberRecord_t );
-	rd.structStride = sizeof( vkEmberRecord_t );
-	rd.debugName = "ember records";
-	rd.initialState = nvrhi::ResourceStates::ShaderResource;
-	rd.keepInitialState = true;
-	vke.records = vkr.device->createBuffer( rd );
-
-	nvrhi::BufferDesc vd;
-	vd.byteSize = (uint64_t)capacity * 4 * sizeof( idDrawVert );
-	vd.structStride = 4;		// the shader writes the vertexes as floats
-	vd.debugName = "ember vertexes";
-	vd.canHaveUAVs = true;
-	vd.isVertexBuffer = true;
-	vd.initialState = nvrhi::ResourceStates::VertexBuffer;
-	vd.keepInitialState = true;
-	vke.vertexes = vkr.device->createBuffer( vd );
-
-	nvrhi::BufferDesc id;
-	id.byteSize = (uint64_t)capacity * 6 * sizeof( uint32_t );
-	id.debugName = "ember indexes";
-	id.isIndexBuffer = true;
-	id.initialState = nvrhi::ResourceStates::IndexBuffer;
-	id.keepInitialState = true;
-	vke.indexes = vkr.device->createBuffer( id );
 	vke.set = nullptr;
-	if ( !vke.records || !vke.vertexes || !vke.indexes ) {
-		vke.records = vke.vertexes = vke.indexes = nullptr;
-		vke.capacity = 0;
+	vke.capacity = 0;
+	if ( !VK_GlowQuadBuffers( capacity, sizeof( vkEmberRecord_t ), "ember", vke.records, vke.vertexes, vke.indexes ) ) {
 		return false;
 	}
-	// the particle model's quad order (0 1 / 2 3)
-	std::vector<uint32_t> idx( capacity * 6 );
-	for ( uint32_t q = 0; q < capacity; q++ ) {
-		uint32_t v = q * 4;
-		uint32_t *i = &idx[q * 6];
-		i[0] = v; i[1] = v + 2; i[2] = v + 3; i[3] = v; i[4] = v + 3; i[5] = v + 1;
-	}
-	VK_FrameList()->writeBuffer( vke.indexes, idx.data(), idx.size() * sizeof( uint32_t ) );
 	vke.capacity = capacity;
 
 	nvrhi::BindingSetDesc set;
@@ -380,7 +411,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		return;
 	}
 	if ( !vke.image ) {
-		vke.image = globalImages->ImageFromFunction( "_vkEmber", VK_EmberImage );
+		vke.image = VK_GlowCapsule();
 	}
 
 	vkEmberConstants_t &c = vke.frameConstants;
@@ -395,8 +426,13 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 	c.up[1] = axis[2].y;
 	c.up[2] = axis[2].z;
 	c.up[3] = r_vkEmberRise.GetFloat();
-	c.params[0] = Max( 0.05f, r_vkEmberSize.GetFloat() );
+	c.params[0] = Max( 0.02f, r_vkEmberSize.GetFloat() );
 	c.params[1] = now;
+	c.params[2] = Max( 0.0f, r_vkEmberStreak.GetFloat() );
+	c.params[3] = Max( 0.0f, r_vkEmberDrift.GetFloat() );
+	c.camera[0] = view->renderView.vieworg.x;
+	c.camera[1] = view->renderView.vieworg.y;
+	c.camera[2] = view->renderView.vieworg.z;
 	c.counts[0] = (uint32_t)vke.recordData.size();
 
 	VK_Graph_AddPass( "embers", VKQ_GRAPHICS, VK_Embers_Pass, NULL );
@@ -409,6 +445,44 @@ void VK_Embers_Draw( void ) {
 	if ( !vke.initialized || vke.drawCount == 0 || vke.drawSerial != vkr.frameSerial || !VK_Backend_IsHistoryView() ) {
 		return;
 	}
-	VK_Backend_DrawEmbers( vke.vertexes, vke.indexes, vke.drawCount * 6, vke.image, Max( 0.0f, r_vkEmberBrightness.GetFloat() ) );
+	VK_Backend_DrawGlowQuads( vke.vertexes, vke.indexes, vke.drawCount * 6, vke.image, Max( 0.0f, r_vkEmberBrightness.GetFloat() ) );
+}
+
+// one flickering orange light per burning body for its embers, above the middle of its bounds, rising and
+// fading with the burn
+void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
+	const float strength = r_vkEmberLight.GetFloat();
+	if ( !vke.initialized || !r_vkEmbers.GetBool() || strength <= 0.0f || r_vkEmberCount.GetInteger() <= 0 ) {
+		return;
+	}
+	const float now = view->floatTime;
+	const float burnTime = Max( 0.01f, r_vkEmberBurnTime.GetFloat() );
+	const float life = Max( 0.1f, r_vkEmberLife.GetFloat() );
+	const float radius = Max( 8.0f, r_vkEmberLightRadius.GetFloat() );
+	for ( viewEntity_t *v = view->viewEntitys; v; v = v->next ) {
+		const idRenderEntityLocal *def = v->entityDef;
+		float burnAge;
+		if ( !def || v->weaponDepthHack || !VK_Embers_IsBurning( def, now, burnAge ) ) {
+			continue;
+		}
+		// up over the first fifth of the burn, down after the last embers are born
+		float k = Min( 1.0f, burnAge / ( 0.2f * burnTime ) );
+		if ( burnAge > burnTime ) {
+			k *= 1.0f - ( burnAge - burnTime ) / life;
+		}
+		uint32_t state = VK_Embers_Hash( (uint32_t)def->index * 31u + (uint32_t)idMath::FtoiFast( now * 20.0f ) );
+		k *= 0.8f + 0.2f * VK_Embers_Random( state );
+		if ( k <= 0.02f ) {
+			continue;
+		}
+		const idBounds &b = def->referenceBounds;
+		idVec3 local( 0.5f * ( b[0].x + b[1].x ), 0.5f * ( b[0].y + b[1].y ), b[0].z + 0.6f * ( b[1].z - b[0].z ) );
+		vkParticleLight_t l;
+		l.origin = def->parms.origin + def->parms.axis * local;
+		l.radius = radius;
+		l.color.Set( strength * k * 1.0f, strength * k * 0.42f, strength * k * 0.12f );
+		l.shadows = true;
+		out.push_back( l );
+	}
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////

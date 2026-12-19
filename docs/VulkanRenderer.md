@@ -69,8 +69,13 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
 | `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
-| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `160` / `4096` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
-| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberSize` / `r_vkEmberBrightness` | `3` / `1.6` / `42` / `0.9` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising speed, half size, brightness (above 1 reaches the bloom). |
+| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `3000` / `32768` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
+| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberBrightness` | `3` / `1.6` / `48` / `18` / `0.3` / `0.06` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width, streak length in seconds of travel, brightness (above 1 reaches the bloom). |
+| `r_vkEmberLight` / `r_vkEmberLightRadius` | `1.5` / `220` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
+| `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
+| `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 30%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
+| `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkBrightness` / `r_vkSparkSteps` | `0.22` / `0.025` / `6` / `8` | Half width, streak length in seconds of flight, brightness, ray segments per flight. |
+| `r_vkSparkLight` / `r_vkSparkLightRadius` / `r_vkSparkLightTime` | `2.5` / `200` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
 | `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |
@@ -375,21 +380,44 @@ ballistic); collisions don't change a particle's fade or size.
   first hit each trail point flies on to its own age, so the streak bends at the wall or floor instead of
   passing through it.
 * **Embers** (`r_vkEmbers`): while a body burns away (`shaderParms[7]`, the burn's start time, set by
-  `idAI::Event_Burn`; only MD5 bodies count, other entities use parm 7 for other things), glowing embers
-  rise from it for `r_vkEmberBurnTime` seconds. They are stateless like the collisions: ember k is born at a
-  time that only depends on k and the burn's age, on a random point of the body's current triangles (picked
-  on the CPU from the skinned mesh). `ember_sim.comp` moves it (slowing rise, drift, swirl), cools it from
-  yellow to dark red with a flicker, fades it and writes its camera facing quad; the main view draws them
-  additively after its shader passes, bright enough for the bloom. Embers are drawn in the main view only
-  (not in mirrors or cameras). Cost: a few hundred triangle picks per burning body on the CPU, one thread
-  per ember and one draw, only while something burns.
+  `idAI::Event_Burn`; only MD5 bodies count, other entities use parm 7 for other things), several thousand
+  small glowing embers scatter up from it for `r_vkEmberBurnTime` seconds. They are stateless like the
+  collisions: ember k is born at a time that only depends on k and the burn's age, on a random point of the
+  body's current triangles (picked on the CPU from the skinned mesh). `ember_sim.comp` moves it (slowing
+  rise, a sideways scatter, swirl), cools it from yellow to dark red with a flicker, fades it and writes a
+  small capsule shaped streak from where it was a moment ago to where it is (`glow_quad.glsl`, the
+  `_vkGlowCapsule` texture); the main view draws them additively after its shader passes, bright enough for
+  the bloom. Each burning body also gives off one flickering orange point light above its middle with ray
+  traced shadows (`r_vkEmberLight`), rising and fading with the burn: one light per body rather than per
+  ember. Embers are drawn in the main view only (not in mirrors or cameras). Cost: about 3000 triangle
+  picks per burning body on the CPU (a fraction of a millisecond), one thread per ember, one draw and one
+  shadowed light per burning body, only while something burns.
+* **GPU sparks** (`r_vkSparks`): continuous spark emitters of the world (particle stages that cycle forever,
+  whose material name has "spark", on an entity that stands still, not the view weapon) are taken off the
+  CPU particle model (`VK_Sparks_ReplaceStage` in `Model_prt.cpp`). Each fires one short burst of
+  `r_vkSparkCount` sparks every `r_vkSparkInterval` seconds (each emitter has its own interval within 30% and
+  its own phase), in a `r_vkSparkCone` degree cone around the emitter's direction (its +Z axis, the axis
+  Doom 3's particle cones are around) instead of the old steady fountain. `spark_sim.comp` flies each spark
+  under gravity against the solid world with ray queries (`particle_trace.glsl`, shared with the particle
+  collisions): it bounces, then rests; it cools from white hot to orange, fades, and is drawn as a small
+  capsule streak along its motion. Each burst also flashes a point light at the emitter with ray traced
+  shadows (`r_vkSparkLight`), so sparks light the walls around them. Moving entities (projectile trails)
+  and one-shot effects (bullet impacts) keep their CPU particles and their GPU collisions. Cost: one thread
+  per live spark with `r_vkSparkSteps` ray segments for its head and its tail, one draw, and one shadowed
+  light per burst for a fraction of a second.
+* **Particle lights**: the ember and spark lights join the view's light list after the level's lights
+  (within `r_vkMaxLights`) as Doom 3 point lights (generated `_vkPointDisc` projection and `_vkPointFalloff`
+  images), so the deferred and forward lighting, the light grid, the GI and the lit smoke all see them.
 
 Headless tests (lavapipe): the collision test above plus four aimed sparks (floor hit with the whole trail
 following, a wall hit that bends the trail, one in the air unchanged, a young one whose tail is before its
 birth), all matching a CPU version vertex by vertex; the soft fade of an additive quad that slants through a
 wall at distance 20, read from a depth copy made with the renderer's state sequence, matching the expected
 fade per pixel with and without the particle light multiply, with the validation layer on and no messages;
-the ember pass (rising, camera facing quads, cooling colors, dead embers degenerate). The particle light
+the ember pass (rising, capsules whose width runs across the line of sight, cooling colors, dead embers
+degenerate); the spark pass against a floor and a wall (young sparks within the cone, none going backwards,
+none behind the floor or the wall, sparks aimed at the wall bounce back, sparks aimed at the floor land,
+the streak runs along the motion, sparks fade out at the end of their life). The particle light
 compute shader only has a compile check: it needs the GI world, which has no headless harness yet.
 
 ## Stage 8 (reflections): what works

@@ -493,7 +493,7 @@ static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 	dest[3] = p[3];
 }
 
-static void VK_BuildLightList( const viewDef_t *view ) {
+static void VK_BuildLevelLights( const viewDef_t *view ) {
 	vkl.lights.clear();
 	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
 
@@ -614,6 +614,147 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 		}
 	}
 }
+
+// Code Modification - Vulkan Renderer Particles //////////////////////////////////////////////////////
+// Particle effects that glow (embers of burning bodies, spark bursts) light their surroundings as point
+// lights with ray traced shadows: one light per burning body or burst, not per particle, which would cost far
+// more than it adds. They go after the level's lights within r_vkMaxLights.
+
+// a soft round spot, 0 at its rim (the projection of the particle lights)
+static void VK_PointDiscImage( idImage *image ) {
+	const int size = 32;
+	static byte data[size][size][4];
+	for ( int y = 0; y < size; y++ ) {
+		for ( int x = 0; x < size; x++ ) {
+			float dx = ( x + 0.5f ) / size * 2.0f - 1.0f, dy = ( y + 0.5f ) / size * 2.0f - 1.0f;
+			float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( dx * dx + dy * dy ) * 1.08f );
+			byte b = (byte)idMath::FtoiFast( v * 255.0f );
+			data[y][x][0] = data[y][x][1] = data[y][x][2] = data[y][x][3] = b;
+		}
+	}
+	image->GenerateImage( (byte *)data, size, size, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+}
+
+// 1 - z^2 across the light's height, 0 at both ends (its falloff)
+static void VK_PointFalloffImage( idImage *image ) {
+	const int size = 32;
+	static byte data[2][size][4];
+	for ( int x = 0; x < size; x++ ) {
+		float d = ( x + 0.5f ) / size * 2.0f - 1.0f;
+		float v = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - d * d * 1.08f );
+		byte b = (byte)idMath::FtoiFast( v * 255.0f );
+		for ( int y = 0; y < 2; y++ ) {
+			data[y][x][0] = data[y][x][1] = data[y][x][2] = data[y][x][3] = b;
+		}
+	}
+	image->GenerateImage( (byte *)data, size, 2, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+}
+
+// the light's pixels at render resolution (top down) from its bounds; the whole view when the camera is
+// inside or close to them
+static bool VK_ParticleLightRect( const viewDef_t *view, const idBounds &b, int rect[4] ) {
+	rect[0] = 0;
+	rect[1] = 0;
+	rect[2] = vkl.renderWidth - 1;
+	rect[3] = vkl.renderHeight - 1;
+	float x1 = 1.0f, y1 = 1.0f, x2 = -1.0f, y2 = -1.0f;
+	for ( int c = 0; c < 8; c++ ) {
+		idVec3 corner( b[c & 1][0], b[( c >> 1 ) & 1][1], b[( c >> 2 ) & 1][2] );
+		idPlane eye, clip;
+		R_TransformModelToClip( corner, view->worldSpace.modelViewMatrix, view->projectionMatrix, eye, clip );
+		if ( clip[3] <= 1.0f ) {
+			return true;
+		}
+		float nx = clip[0] / clip[3], ny = clip[1] / clip[3];
+		x1 = Min( x1, nx );
+		x2 = Max( x2, nx );
+		y1 = Min( y1, ny );
+		y2 = Max( y2, ny );
+	}
+	if ( x2 < -1.0f || x1 > 1.0f || y2 < -1.0f || y1 > 1.0f ) {
+		return false;
+	}
+	x1 = idMath::ClampFloat( -1.0f, 1.0f, x1 );
+	x2 = idMath::ClampFloat( -1.0f, 1.0f, x2 );
+	y1 = idMath::ClampFloat( -1.0f, 1.0f, y1 );
+	y2 = idMath::ClampFloat( -1.0f, 1.0f, y2 );
+	rect[0] = Max( 0, (int)idMath::Floor( ( x1 * 0.5f + 0.5f ) * vkl.renderWidth ) );
+	rect[2] = Min( vkl.renderWidth - 1, (int)idMath::Ceil( ( x2 * 0.5f + 0.5f ) * vkl.renderWidth ) );
+	rect[1] = Max( 0, (int)idMath::Floor( ( 0.5f - y2 * 0.5f ) * vkl.renderHeight ) );
+	rect[3] = Min( vkl.renderHeight - 1, (int)idMath::Ceil( ( 0.5f - y1 * 0.5f ) * vkl.renderHeight ) );
+	return rect[0] <= rect[2] && rect[1] <= rect[3];
+}
+
+static void VK_AddParticleLights( const viewDef_t *view ) {
+	static std::vector<vkParticleLight_t> particleLights;
+	particleLights.clear();
+	VK_Embers_Lights( view, particleLights );
+	VK_Sparks_Lights( view, particleLights );
+	if ( particleLights.empty() ) {
+		return;
+	}
+	static idImage *disc = NULL, *falloff = NULL;
+	if ( !disc ) {
+		disc = globalImages->ImageFromFunction( "_vkPointDisc", VK_PointDiscImage );
+		falloff = globalImages->ImageFromFunction( "_vkPointFalloff", VK_PointFalloffImage );
+	}
+	const uint32_t discCode = VK_LightTextureCode( disc );
+	const uint32_t falloffCode = VK_LightTextureCode( falloff );
+	const idVec3 &viewOrigin = view->renderView.vieworg;
+	const idVec3 &forward = view->renderView.viewaxis[0];
+	const int maxLights = r_vkMaxLights.GetInteger();
+	for ( const vkParticleLight_t &p : particleLights ) {
+		if ( (int)vkl.lights.size() >= maxLights ) {
+			return;
+		}
+		const float r = p.radius;
+		idBounds b( p.origin - idVec3( r, r, r ), p.origin + idVec3( r, r, r ) );
+		vkGpuLight_t l;
+		memset( &l, 0, sizeof( l ) );
+		if ( !VK_ParticleLightRect( view, b, l.rect ) ) {
+			continue;
+		}
+		float z = ( p.origin - viewOrigin ) * forward;
+		if ( z + r < 0.0f ) {
+			continue;
+		}
+		l.depthRange[0] = Max( 0.0f, z - r * 1.74f );	// the box's corners
+		l.depthRange[1] = z + r * 1.74f;
+		// Doom's point light planes: s, t and the falloff run 0..1 across the light's box
+		const float inv = 0.5f / r;
+		l.projectS[0] = inv;
+		l.projectS[3] = 0.5f - p.origin.x * inv;
+		l.projectT[1] = inv;
+		l.projectT[3] = 0.5f - p.origin.y * inv;
+		l.projectQ[3] = 1.0f;
+		l.falloff[2] = inv;
+		l.falloff[3] = 0.5f - p.origin.z * inv;
+		l.origin[0] = p.origin.x;
+		l.origin[1] = p.origin.y;
+		l.origin[2] = p.origin.z;
+		l.color[0] = r_lightScale.GetFloat() * p.color.x;
+		l.color[1] = r_lightScale.GetFloat() * p.color.y;
+		l.color[2] = r_lightScale.GetFloat() * p.color.z;
+		l.color[3] = 1.0f;
+		l.projectionTexture = discCode;
+		l.falloffTexture = falloffCode;
+		l.flags = p.shadows ? 0 : VK_LIGHT_NO_SHADOWS;
+		vkLightBounds_t bounds;
+		for ( int a = 0; a < 3; a++ ) {
+			bounds.mins[a] = b[0][a];
+			bounds.maxs[a] = b[1][a];
+		}
+		bounds.mins[3] = bounds.maxs[3] = 0.0f;
+		vkl.lights.push_back( l );
+		vkl.lightBounds.push_back( bounds );
+	}
+}
+
+static void VK_BuildLightList( const viewDef_t *view ) {
+	VK_BuildLevelLights( view );
+	VK_AddParticleLights( view );
+}
+// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 // rows 0, 1 and 3 of the view projection, inverted: world position from ndc and clip w
 static void VK_SetReconstruction( vkLightingConstants_t &c ) {

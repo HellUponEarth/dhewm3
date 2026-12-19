@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 struct srfTriangles_s;
 struct renderEntity_s;
+struct renderView_s;
 
 #ifdef D3_VULKAN
 
@@ -46,11 +47,16 @@ struct renderEntity_s;
 int		VK_Particles_BeginSurface( const struct srfTriangles_s *tri, const idParticleStage *stage, const struct renderEntity_s *ent );
 // a particle that CreateParticle() just wrote: numVerts vertexes from firstVert of the surface
 void	VK_Particles_AddParticle( int surface, const idParticleStage *stage, const particleGen_t *g, int firstVert, int numVerts );
+// Code Modification - Vulkan Renderer Particles: true when the GPU sparks take over this stage (a continuous
+// spark emitter of the world): the particle model then skips its quads
+bool	VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const struct renderEntity_s *ent, const struct renderView_s *view );
+// End of Code Modification - Vulkan Renderer Particles
 
 #else // !D3_VULKAN
 
 inline int VK_Particles_BeginSurface( const struct srfTriangles_s *, const idParticleStage *, const struct renderEntity_s * ) { return -1; }
 inline void VK_Particles_AddParticle( int, const idParticleStage *, const particleGen_t *, int, int ) {}
+inline bool VK_Sparks_ReplaceStage( const idParticleStage *, int, const struct renderEntity_s *, const struct renderView_s * ) { return false; }	// Code Modification - Vulkan Renderer Particles
 
 #endif // D3_VULKAN
 
