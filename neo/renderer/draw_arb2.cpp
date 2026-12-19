@@ -213,14 +213,29 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 	const drawSurf_t *firstSurf = surf;
 	bool hasVirtualSurfaces = false;
 	// End of Code Modification - Virtual Texturing
+	// Code Modification - Mesh Decals: surfaces under mesh decals are drawn after this loop as well.
+	bool hasDecalReceivers = false;
+	// End of Code Modification - Mesh Decals
 
 	for ( ; surf ; surf=surf->nextOnLight ) {
+		// Code Modification - Mesh Decals: the decal geometry never gets light passes (it is blended into the
+		// surface below by the decal buffer), and the surfaces below it use the receiver shader.
+		if ( RB_MeshDecals_SkipSurface( surf ) ) {
+			continue;
+		}
+		// End of Code Modification - Mesh Decals
 		// Code Modification - Virtual Texturing: skip surfaces the virtual texture shader draws (only with r_virtualTexture 1).
 		if ( surf->material->GetVirtualTexture() && RB_VirtualTexture_IsVirtualSurface( surf ) ) {
 			hasVirtualSurfaces = true;
 			continue;
 		}
 		// End of Code Modification - Virtual Texturing
+		// Code Modification - Mesh Decals: drawn by RB_MeshDecals_CreateDrawInteractions() below.
+		if ( RB_MeshDecals_IsReceiver( surf ) ) {
+			hasDecalReceivers = true;
+			continue;
+		}
+		// End of Code Modification - Mesh Decals
 
 		// perform setup here that will not change over multiple interaction passes
 
@@ -268,6 +283,12 @@ void RB_ARB2_CreateDrawInteractions( const drawSurf_t *surf ) {
 
 	qglDisable(GL_VERTEX_PROGRAM_ARB);
 	qglDisable(GL_FRAGMENT_PROGRAM_ARB);
+
+	// Code Modification - Mesh Decals: same blend state (set above), GLSL receiver shader.
+	if ( hasDecalReceivers ) {
+		RB_MeshDecals_CreateDrawInteractions( firstSurf );
+	}
+	// End of Code Modification - Mesh Decals
 
 	// Code Modification - Virtual Texturing: same blend state (set above), GLSL interaction shader.
 	if ( hasVirtualSurfaces ) {

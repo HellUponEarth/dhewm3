@@ -109,6 +109,7 @@ void idMaterial::CommonInit() {
 	allowOverlays = true;
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
+	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
 	gui = NULL;
 	memset( deformRegisters, 0, sizeof( deformRegisters ) );
 	editorAlpha = 1.0;
@@ -2016,6 +2017,18 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Virtual Texturing
+		// Code Modification - Mesh Decals: "meshDecal" forces a lit material into the mesh decal pass of
+		// r_meshDecals, "noMeshDecal" keeps a lit decal material on the original multipass path.
+		// Without either keyword, lit polygonOffset materials with sort decal are mesh decals.
+		else if ( !token.Icmp( "meshDecal" ) ) {
+			meshDecalMode = 1;
+			continue;
+		}
+		else if ( !token.Icmp( "noMeshDecal" ) ) {
+			meshDecalMode = -1;
+			continue;
+		}
+		// End of Code Modification - Mesh Decals
 		// lightFallofImage <imageprogram>
 		// specifies the image to use for the third axis of projected
 		// light volumes

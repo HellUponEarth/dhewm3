@@ -382,6 +382,13 @@ void RB_T_FillDepthBuffer( const drawSurf_t *surf ) {
 		return;
 	}
 
+	// Code Modification - Mesh Decals: mesh decals are drawn into the decal buffer instead, the surface
+	// below them must keep its own depth so it can blend them in.
+	if ( RB_MeshDecals_SkipSurface( surf ) ) {
+		return;
+	}
+	// End of Code Modification - Mesh Decals
+
 	// some deforms may disable themselves by setting numIndexes = 0
 	if ( !tri->numIndexes ) {
 		return;
@@ -2012,9 +2019,17 @@ void	RB_STD_DrawView( void ) {
 	// decide how much overbrighting we are going to do
 	RB_DetermineLightScale();
 
+	// Code Modification - Mesh Decals: decide before the depth fill, which leaves the mesh decals out.
+	RB_MeshDecals_BeginView( drawSurfs, numDrawSurfs );
+	// End of Code Modification - Mesh Decals
+
 	// fill the depth buffer and clear color buffer to black except on
 	// subviews
 	RB_STD_FillDepthBuffer( drawSurfs, numDrawSurfs );
+
+	// Code Modification - Mesh Decals: draw the mesh decals into the decal buffer (r_meshDecals 1 only).
+	RB_MeshDecals_RenderView( drawSurfs, numDrawSurfs );
+	// End of Code Modification - Mesh Decals
 
 	// Code Modification - SSR Specular Reflectivity: per pixel reflectivity for SSR from the specular maps.
 	RB_PostProcess_DrawSpecularMask( drawSurfs, numDrawSurfs );
@@ -2051,4 +2066,7 @@ void	RB_STD_DrawView( void ) {
 
 	RB_RenderDebugTools( drawSurfs, numDrawSurfs );
 
+	// Code Modification - Mesh Decals: statistics, and the next view starts without decals.
+	RB_MeshDecals_EndView();
+	// End of Code Modification - Mesh Decals
 }

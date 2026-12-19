@@ -238,6 +238,15 @@ This can be configured with the following CVars:
   See [docs/VirtualTexturing.md](docs/VirtualTexturing.md) for building virtual textures and the
   `vt_*` CVars and commands.
 
+- `r_meshDecals` Doom Eternal style mesh decals: `0` (the default) keeps the original decal rendering,
+  `1` blends lit decal geometry (materials with `polygonOffset` and `sort decal`, e.g. `DECAL_MACRO`)
+  into the diffuse, normal and specular of the surface below before lighting, so decals blend softly and
+  no longer cost a draw in every light pass. Materials can opt in or out with the `meshDecal` /
+  `noMeshDecal` keywords. `r_meshDecalDepthTolerance` (world units, default `0.5`) and
+  `r_meshDecalDepthScale` (fraction of the view distance, default `0.002`) set how close a decal must be
+  to the visible surface; `r_showMeshDecals 1` prints statistics, `2` tints the decal coverage green.
+  Needs `r_postProcess 1` when multisampling is on. See [docs/MeshDecals.md](docs/MeshDecals.md).
+
 - `r_gpuSkinning` skins MD5 (animated) meshes on the GPU with transform feedback: `0` (the default)
   keeps the original CPU skinning and per-frame tangent derivation, `1` writes the skinned vertexes
   straight into the vertex cache on the GPU (needs OpenGL 3.0). Positions are still skinned on the CPU

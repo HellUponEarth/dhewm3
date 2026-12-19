@@ -610,6 +610,12 @@ static dmClass_t DM_ClassifySurface( const drawSurf_t *surf, bool perforatedOk )
 	if ( !shader->IsDrawn() || !tri->numIndexes || shader->Coverage() == MC_TRANSLUCENT ) {
 		return DM_SKIP;
 	}
+	// Code Modification - Mesh Decals: mesh decals stay out of the depth buffer (r_meshDecals 1); hand them
+	// back to RB_T_FillDepthBuffer(), which skips them, so the merged path can never write their depth.
+	if ( RB_MeshDecals_SkipSurface( surf ) ) {
+		return DM_ORIGINAL;
+	}
+	// End of Code Modification - Mesh Decals
 	if ( !tri->ambientCache ) {
 		return DM_ORIGINAL;		// keeps the original warning
 	}

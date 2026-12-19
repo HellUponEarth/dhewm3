@@ -425,6 +425,11 @@ public:
 	const char *		GetVirtualTexture( void ) const { return virtualTexture.Length() ? virtualTexture.c_str() : NULL; }
 	// End of Code Modification - Virtual Texturing
 
+	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
+	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
+	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	// End of Code Modification - Mesh Decals
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -665,6 +670,7 @@ private:
 	bool				ambientLight;
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
