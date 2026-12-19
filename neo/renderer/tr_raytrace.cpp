@@ -85,6 +85,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "renderer/RenderWorld_local.h"
 #include "renderer/tr_postprocess.h"
 // Code Modification - RT GPU Refit: shared compute entry points for the BVH refit pass.
@@ -2126,6 +2129,11 @@ BVHs, builds the top level BVH and the light list. The back end uploads it in RB
 ==================
 */
 void R_RayTrace_GatherScene( viewDef_t *viewDef ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_rayTracing.GetBool() || !( r_rtShadows.GetBool() || r_rtGI.GetBool() || r_rtReflections.GetBool() ) ) {
 		return;
 	}
@@ -3297,6 +3305,11 @@ void RB_RayTrace_BeginView( void ) {
 }
 
 bool R_RayTrace_ReplacesStencilShadows( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	return r_rayTracing.GetBool() && r_rtShadows.GetBool() && RT_CheckSupport() && !rtb.programsFailed;
 }
 

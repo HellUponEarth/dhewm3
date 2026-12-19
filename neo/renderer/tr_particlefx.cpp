@@ -90,6 +90,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "renderer/Model_local.h"
 
 /*
@@ -897,6 +900,11 @@ R_ParticleFX_GpuParticlesActive
 ==================
 */
 bool R_ParticleFX_GpuParticlesActive( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_gpuParticles.GetBool() ) {
 		return false;
 	}
@@ -916,6 +924,11 @@ R_ParticleFX_StageUsesGpu
 ==================
 */
 bool R_ParticleFX_StageUsesGpu( const idParticleStage *stage ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return false;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( stage == NULL || stage->material == NULL ) {
 		return false;
 	}
@@ -1209,6 +1222,11 @@ added for a particle surface.
 */
 void R_ParticleFX_SetupDrawSurf( drawSurf_t *drawSurf, const viewEntity_t *vEntity, const idParticleStage *gpuStage, bool isParticle ) {
 	drawSurf->particleFx = NULL;
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 	const idMaterial *shader = drawSurf->material;
 	const srfTriangles_t *tri = drawSurf->geo;

@@ -45,6 +45,20 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/sys_imgui.h"
 
+// Code Modification - Vulkan Renderer: r_backend "vulkan" creates a Vulkan window and device instead of a GL
+// context (renderer/Vulkan/vk_public.h).
+#include "renderer/Vulkan/vk_public.h"
+#ifdef D3_VULKAN
+  #if SDL_VERSION_ATLEAST(3, 0, 0)
+    #include <SDL3/SDL_vulkan.h>
+  #else
+    #include <SDL_vulkan.h>
+  #endif
+#endif
+// true while the window was created for the Vulkan renderer
+static bool vkWindow = false;
+// End of Code Modification - Vulkan Renderer
+
 #if defined(_WIN32) && defined(ID_ALLOW_TOOLS)
 #include "sys/win32/win_local.h"
 
@@ -184,7 +198,13 @@ bool GLimp_Init(glimpParms_t parms) {
 
 	assert(SDL_WasInit(SDL_INIT_VIDEO));
 
-	My_SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
+	// Code Modification - Vulkan Renderer: the Vulkan renderer needs a window without a GL context.
+	vkWindow = false;
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	vkWindow = VK_BackendRequested();
+#endif
+	My_SDL_WindowFlags flags = vkWindow ? (My_SDL_WindowFlags)VK_SDLWindowFlag() : (My_SDL_WindowFlags)SDL_WINDOW_OPENGL;
+	// End of Code Modification - Vulkan Renderer
 
 	if (parms.fullScreen == 1)
 	{
@@ -573,7 +593,21 @@ try_again:
 		}
 	#endif // SDL2
 
-		context = SDL_GL_CreateContext(window);
+		// Code Modification - Vulkan Renderer: create the Vulkan device for the window instead of a GL
+		// context. If that fails (no Vulkan driver, or a GPU without hardware ray tracing / mesh shaders),
+		// the window is created again for OpenGL, so the game still starts.
+		if ( vkWindow ) {
+			if ( !VK_Init( window ) ) {
+				common->Warning( "The Vulkan renderer can't run on this system, falling back to OpenGL (r_backend opengl)" );
+				SDL_DestroyWindow( window );
+				window = NULL;
+				r_backend.SetString( "opengl" );
+				return GLimp_Init( parms );
+			}
+		} else {
+			context = SDL_GL_CreateContext(window);
+		}
+		// End of Code Modification - Vulkan Renderer
 
 		GLimp_SetSwapInterval( r_swapInterval.GetInteger() );
 		r_swapInterval.ClearModified();
@@ -642,6 +676,11 @@ try_again:
 		// The tools are Win32 specific.  If building the tools
 		// then we know we are win32 and we have to include this
 		// config to get the editors to work.
+
+		// Code Modification - Vulkan Renderer: the old Win32 editors draw with OpenGL, they are not
+		// available on the Vulkan renderer (no pixel format setup for a window without GL context).
+		if ( !vkWindow ) {
+		// End of Code Modification - Vulkan Renderer
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 		HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
@@ -730,6 +769,9 @@ try_again:
 			// TODO: can we just disable them?
 			common->Error("SDL_GetWindowWMInfo(), which is needed for Tools to work, failed!");
 		}		
+		// Code Modification - Vulkan Renderer
+		} // !vkWindow
+		// End of Code Modification - Vulkan Renderer
 #endif // defined(_WIN32) && defined(ID_ALLOW_TOOLS)
 
 		idStr msaaStr;
@@ -1112,6 +1154,13 @@ void GLimp_Shutdown() {
 
 	common->Printf("Shutting down OpenGL subsystem\n");
 
+	// Code Modification - Vulkan Renderer: the device and swapchain go before their window
+	if ( VK_IsActive() ) {
+		VK_Shutdown();
+	}
+	vkWindow = false;
+	// End of Code Modification - Vulkan Renderer
+
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	if (context) {
 		SDL_GL_DeleteContext(context);
@@ -1131,6 +1180,11 @@ GLimp_SwapBuffers
 ===================
 */
 void GLimp_SwapBuffers() {
+	// Code Modification - Vulkan Renderer: the Vulkan renderer presents in RC_SWAP_BUFFERS itself
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 	D3P_BeginCPUSample(SDL_GL_SwapWindow);
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	SDL_GL_SwapWindow(window);
@@ -1157,6 +1211,11 @@ GLimp_SetGamma
 =================
 */
 void GLimp_SetGamma(unsigned short red[256], unsigned short green[256], unsigned short blue[256]) {
+	// Code Modification - Vulkan Renderer: gamma and brightness are applied when presenting
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 	if ( ! r_gammaInShader.GetBool() ) {
 		common->Warning( "This build of dhewm3 uses SDL3, which does not support hardware gamma." );
@@ -1242,6 +1301,13 @@ GLimp_ExtensionPointer
 GLExtension_t GLimp_ExtensionPointer(const char *name) {
 	assert(SDL_WasInit(SDL_INIT_VIDEO));
 
+	// Code Modification - Vulkan Renderer: there are no GL entry points, so the old renderer's GL features
+	// that look up their extensions stay off
+	if ( VK_IsActive() || vkWindow ) {
+		return NULL;
+	}
+	// End of Code Modification - Vulkan Renderer
+
 	return (GLExtension_t)SDL_GL_GetProcAddress(name);
 }
 
@@ -1289,6 +1355,13 @@ void GLimp_GrabInput(int flags) {
 static int cur_swapInterval = 0;
 bool GLimp_SetSwapInterval( int swapInterval )
 {
+	// Code Modification - Vulkan Renderer: the swapchain's present mode follows r_swapInterval
+	if ( VK_IsActive() ) {
+		VK_SetSwapInterval( swapInterval );
+		cur_swapInterval = swapInterval;
+		return true;
+	}
+	// End of Code Modification - Vulkan Renderer
 #if SDL_VERSION_ATLEAST(2, 0, 0)
   #if SDL_VERSION_ATLEAST(3, 0, 0)
 	if ( ! SDL_GL_SetSwapInterval( swapInterval ) ) {
@@ -1341,6 +1414,13 @@ void GLimp_UpdateWindowSize()
 		glConfig.winHeight = fullscreenMode->h;
 	}
   #else // SDL2
+	// Code Modification - Vulkan Renderer: a Vulkan window has no GL drawable
+#ifdef D3_VULKAN
+	if ( vkWindow ) {
+		SDL_Vulkan_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );
+	} else
+#endif
+	// End of Code Modification - Vulkan Renderer
 	SDL_GL_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );
 	if ( (winFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN ) {
 		// real fullscreen mode => must use SDL_GetWindowDisplayMode()

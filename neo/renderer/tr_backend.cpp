@@ -31,6 +31,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 #include "renderer/tr_postprocess.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
 static idCVar r_fillWindowAlphaChan( "r_fillWindowAlphaChan", "-1", CVAR_SYSTEM | CVAR_NOCHEAT | CVAR_ARCHIVE, "Make sure alpha channel of windows default framebuffer is completely opaque at the end of each frame. Needed at least when using Wayland with older drivers.\n 1: do this, 0: don't do it, -1: let dhewm3 decide (default)" );
 
@@ -667,6 +670,13 @@ void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	if ( cmds->commandId == RC_NOP && !cmds->next ) {
 		return;
 	}
+
+	// Code Modification - Vulkan Renderer: the new renderer executes the same command list
+	if ( VK_IsActive() ) {
+		RB_VK_ExecuteBackEndCommands( cmds );
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 	backEndStartTime = Sys_Milliseconds();
 

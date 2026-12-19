@@ -60,6 +60,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 #include "renderer/ModelManager.h"	// Code Modification - Reflection Probes: area models for probe placement
 #include "renderer/tr_local.h"
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "renderer/RenderWorld_local.h"	// Code Modification - Reflection Probes: map name and areas
 #include "renderer/tr_postprocess.h"
 #include "renderer/VirtualTexture.h"	// Code Modification - Virtual Texturing PBR: reflectivity mask of virtual textured surfaces
@@ -2057,6 +2060,11 @@ whole view (depth fill, lights, the post chain's depth reconstruction) uses the 
 ==================
 */
 void R_PostProcess_JitterProjection( viewDef_t *viewDef ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !r_postProcess.GetBool() || !r_taa.GetBool() || !pp.loaded || !pp.supported || pp.disabledByError ) {
 		return;
 	}
@@ -2580,6 +2588,11 @@ anything else (cropped views, GUI model views, screenshots, the editors) keeps i
 */
 void R_PostProcess_ScaleViewport( viewDef_t *parms ) {
 	parms->dynamicResolution = false;
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 	if ( !PP_DynRes_Active() ) {
 		return;
 	}
@@ -2779,6 +2792,11 @@ R_PostProcess_CheckCvars
 ==================
 */
 void R_PostProcess_CheckCvars( void ) {
+	// Code Modification - Vulkan Renderer: this OpenGL feature is off while the new renderer is active.
+	if ( VK_IsActive() ) {
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer
 	static bool commandAdded = false;
 	if ( !commandAdded ) {
 		cmdSystem->AddCommand( "reloadPostProcess", R_PostProcess_Reload_f, CMD_FL_RENDERER, "recompiles the post-processing shaders (including r_postCustomShader) and recreates its render targets" );
