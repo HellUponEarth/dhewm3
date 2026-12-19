@@ -284,8 +284,7 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
 * ORM maps are capped at `--orm-size` 1024 pixels (tool 1.10; larger ones from older runs are redone),
   and `remaster.cfg` sets `image_useCompression 1` so the 4x textures are block compressed.
-* Writes a displacement height map for world materials (`textures/` only, tool 1.10: model materials
-  are also used by skinned characters) (`_disp.tga`, at most `--disp-size` 1024 pixels) next to the
+* Writes a displacement height map (`_disp.tga`, at most `--disp-size` 1024 pixels) next to the
   colour map of every opaque lit material, after upscaling: the material's own `_h` height map where its
   bump map has one, mixed with a height field integrated out of the upscaled normal map, or the colour
   map's fine detail where there is neither. The material copies get `displacementMap` and

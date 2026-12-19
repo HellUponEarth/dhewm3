@@ -1418,12 +1418,6 @@ def main():
         for m in lit:
             if m.translucent or m.name in glass_names or m.name in liquid_names:
                 continue
-            # Code Modification - Remaster Memory: world surfaces only. Model materials are also
-            # used by skinned characters, where displacement makes lumps and cracks at the seams,
-            # and their height maps would only cost memory and load time.
-            if not m.name.startswith("textures/"):
-                continue
-            # End of Code Modification - Remaster Memory
             dl = first_leaf(m.diffuse)
             nl = first_leaf(m.bump, "normal")
             hl = first_leaf(m.bump, "height")
