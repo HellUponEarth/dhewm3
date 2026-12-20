@@ -1074,6 +1074,83 @@ void idImage::Reload( bool checkPrecompressed, bool force ) {
 	ActuallyLoadImage( checkPrecompressed, false );
 }
 
+// Code Modification - Image Cache //////////////////////////////////////////////////////////////////////////
+/*
+===============
+R_BuildImageCache_f
+
+Loads every image that a material can use, so the image cache (image_cacheCompressed, Image_load.cpp) holds all
+of them: every declared material, plus the images under guis/, gfx/ and fonts/ that GUIs use by name. Images
+that are already loaded stay; the others are purged again after their cache file is written, so video memory
+doesn't fill up. Writes imagecache/uncached.txt: the images that were loaded but not cached (uncompressed
+images, cube maps, failures), whose source files a mod that ships only the cache must keep.
+===============
+*/
+static void R_BuildImageCache_f( const idCmdArgs &args ) {
+	if ( globalImages->image_cacheCompressed.GetInteger() != 1 ) {
+		common->Printf( "buildImageCache needs image_cacheCompressed 1\n" );
+		return;
+	}
+	const int start = Sys_Milliseconds();
+
+	// parse everything first without loading: insideLevelLoad keeps image_preload from loading each image
+	const bool wasInside = globalImages->insideLevelLoad;
+	globalImages->insideLevelLoad = true;
+	const int numMaterials = declManager->GetNumDecls( DECL_MATERIAL );
+	for ( int i = 0; i < numMaterials; i++ ) {
+		declManager->DeclByIndex( DECL_MATERIAL, i, true );
+	}
+	static const char *guiFolders[] = { "guis", "gfx", "fonts" };
+	static const char *imageExtensions[] = { ".tga", ".png", ".jpg" };
+	for ( int f = 0; f < 3; f++ ) {
+		for ( int e = 0; e < 3; e++ ) {
+			idFileList *files = fileSystem->ListFilesTree( guiFolders[f], imageExtensions[e] );
+			for ( int i = 0; i < files->GetNumFiles(); i++ ) {
+				idStr name = files->GetFile( i );
+				name.StripFileExtension();
+				declManager->FindMaterial( name );
+			}
+			fileSystem->FreeFileList( files );
+		}
+	}
+	globalImages->insideLevelLoad = wasInside;
+
+	memset( &imageLoadStats, 0, sizeof( imageLoadStats ) );
+	idStr uncached;
+	int loaded = 0, skipped = 0;
+	const int numImages = globalImages->images.Num();
+	for ( int i = 0; i < numImages; i++ ) {
+		idImage *image = globalImages->images[i];
+		if ( image->generatorFunction || image->isPartialImage ) {
+			continue;
+		}
+		if ( image->texnum != idImage::TEXTURE_NOT_LOADED ) {
+			skipped++;	// loaded already, its cache file (if it is cacheable) was written then
+		} else {
+			image->ActuallyLoadImage( true, false );
+			image->PurgeImage();
+			loaded++;
+			if ( ( loaded % 250 ) == 0 ) {
+				common->Printf( "buildImageCache: %d of %d images (%d written, %d already cached)\n", i + 1, numImages,
+					imageLoadStats.cacheWrites, imageLoadStats.cacheHits );
+			}
+		}
+		char cacheName[MAX_IMAGE_NAME];
+		image->ImageCacheFileName( cacheName );
+		ID_TIME_T cacheTime;
+		fileSystem->ReadFile( cacheName, NULL, &cacheTime );
+		if ( cacheTime == FILE_NOT_FOUND_TIMESTAMP && !image->precompressedFile ) {
+			uncached += image->imgName;
+			uncached += "\n";
+		}
+	}
+	fileSystem->WriteFile( "imagecache/uncached.txt", uncached.c_str(), uncached.Length() );
+	common->Printf( "buildImageCache: %d images loaded in %.1f s: %d written, %d already cached, %d were loaded before; "
+		"images without a cache file are listed in imagecache/uncached.txt\n", loaded, ( Sys_Milliseconds() - start ) * 0.001f,
+		imageLoadStats.cacheWrites, imageLoadStats.cacheHits, skipped );
+}
+// End of Code Modification - Image Cache //////////////////////////////////////////////////////////////////
+
 /*
 ===============
 R_ReloadImages_f
@@ -2035,6 +2112,7 @@ void idImageManager::Init() {
 	currentDepthImage = ImageFromFunction( "_currentDepth", R_DepthImage ); // #3877. Allow shaders to access scene depth
 
 	cmdSystem->AddCommand( "reloadImages", R_ReloadImages_f, CMD_FL_RENDERER, "reloads images" );
+	cmdSystem->AddCommand( "buildImageCache", R_BuildImageCache_f, CMD_FL_RENDERER, "writes the image cache (imagecache/*.dds) for every image the materials use" );	// Code Modification - Image Cache
 	cmdSystem->AddCommand( "listImages", R_ListImages_f, CMD_FL_RENDERER, "lists images" );
 	cmdSystem->AddCommand( "combineCubeImages", R_CombineCubeImages_f, CMD_FL_RENDERER, "combines six images for roq compression" );
 
@@ -2101,6 +2179,7 @@ void idImageManager::EndLevelLoad() {
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
 	int			start = Sys_Milliseconds();
+	memset( &imageLoadStats, 0, sizeof( imageLoadStats ) );	// Code Modification - Image Load Profiling
 
 	insideLevelLoad = false;
 	if ( idAsyncNetwork::serverDedicated.GetInteger() ) {
@@ -2153,6 +2232,16 @@ void idImageManager::EndLevelLoad() {
 	common->Printf( "%5i kept from previous\n", keepCount );
 	common->Printf( "%5i new loaded\n", loadCount );
 	common->Printf( "all images loaded in %5.1f seconds\n", (end-start) * 0.001 );
+	// Code Modification - Image Load Profiling: upload is part of generate
+	common->Printf( "  %d images, %.0f MB decoded: read+decode %.1f s, hash %.1f s, generate %.1f s (upload %.1f s), "
+		"precompressed writes %.1f s\n", imageLoadStats.images, imageLoadStats.sourceMB, imageLoadStats.readDecodeMs * 0.001,
+		imageLoadStats.hashMs * 0.001, imageLoadStats.generateMs * 0.001, imageLoadStats.uploadMs * 0.001,
+		imageLoadStats.writeMs * 0.001 );
+	// Code Modification - Image Cache
+	common->Printf( "  image cache: %d images loaded from it (%.0f MB, %.1f s), %d written\n", imageLoadStats.cacheHits,
+		imageLoadStats.cacheMB, imageLoadStats.cacheReadMs * 0.001, imageLoadStats.cacheWrites );
+	// End of Code Modification - Image Cache
+	// End of Code Modification - Image Load Profiling
 }
 
 /*

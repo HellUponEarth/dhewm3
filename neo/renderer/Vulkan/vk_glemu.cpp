@@ -834,8 +834,19 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 }
 // End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
 
+// Code Modification - Image Load Profiling: times every upload for imageLoadStats
+static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
+							  GLenum format, GLenum type, const GLvoid *pixels );
 static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 						 GLenum format, GLenum type, const GLvoid *pixels ) {
+	double start = Sys_MillisecondsPrecise();
+	VK_TexImageTimed( target, level, internalformat, width, height, depth, format, type, pixels );
+	imageLoadStats.uploadMs += Sys_MillisecondsPrecise() - start;
+}
+// End of Code Modification - Image Load Profiling
+
+static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
+							  GLenum format, GLenum type, const GLvoid *pixels ) {
 	vkTexObj_t *obj = VK_BoundTexture( target );
 	if ( !obj || width <= 0 || height <= 0 || depth <= 0 || level < 0 || level > 15 ) {
 		return;
