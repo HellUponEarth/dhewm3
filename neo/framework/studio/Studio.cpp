@@ -82,6 +82,13 @@ static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM |
 	"Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds "
 	"per frame, with a progress window; 0 = the original build of the whole map in one frame", 0, 1000 );
 // End of Code Modification - Studio Map Loading
+// Code Modification - Studio Light Budget: the editor's world has no portals, so without a limit every light
+// of a level (hundreds) was drawn with its shadows every frame, which stalled the GPU for seconds per frame
+static idCVar studio_maxLights( "studio_maxLights", "32", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)", 0, 4096 );
+static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
+// End of Code Modification - Studio Light Budget
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -7052,6 +7059,9 @@ static void DrawUIFrame( void ) {
 		fe->scene.Sync( fe->doc, fe->hiddenLayers );
 	}
 	// End of Code Modification - Studio Map Loading
+	// Code Modification - Studio Light Budget
+	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
+	// End of Code Modification - Studio Light Budget
 	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
 		fe->Message( true, "%s", fe->scene.errors[i].c_str() );
 	}
