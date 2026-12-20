@@ -150,13 +150,18 @@ struct studioMatSurf_t {
 idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
 	typedef studioMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
+	surfs.SetGranularity( 256 );	// Code Modification - Studio Map Loading: growing copies every surface's lists
 
 	const idVec3 origin = ent->IsWorld() ? vec3_origin : ent->Origin();
 
 	// find or add the surface for a material
+	// Code Modification - Studio Map Loading: a level's world surfaces reach many thousands of vertexes, and
+	// idList's default growth of 16 copied them over and over while they were filled
 	#define STUDIO_SURF_FOR( mat, out ) { out = NULL; \
 		for ( int s_ = 0; s_ < surfs.Num(); s_++ ) { if ( surfs[s_].material == mat ) { out = &surfs[s_]; break; } } \
-		if ( !out ) { out = &surfs.Alloc(); out->material = mat; } }
+		if ( !out ) { out = &surfs.Alloc(); out->material = mat; \
+			out->verts.SetGranularity( 1024 ); out->indexes.SetGranularity( 1536 ); } }
+	// End of Code Modification - Studio Map Loading
 
 	for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
 		studioBrush &brush = ent->data.brushes[b];
@@ -283,6 +288,12 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 
 	UpdateEntityDisplay( ent );
 	ent->hasModel = false;
+	// Code Modification - Studio Light Budget: a rebuilt light starts in the render world; the budget
+	// takes it out again if it isn't among the nearest
+	ent->lightWanted = false;
+	ent->lightCulled = false;
+	ent->lightShadowsCut = false;
+	// End of Code Modification - Studio Light Budget
 	ent->shown = visible;
 	ent->renderDirty = false;
 
@@ -306,6 +317,10 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 		memset( &ent->rlight, 0, sizeof( ent->rlight ) );
 		gameEdit->ParseSpawnArgsToRenderLight( &args, &ent->rlight );
 		ent->lightDef = world->AddLightDef( &ent->rlight );
+		// Code Modification - Studio Light Budget
+		ent->lightWanted = true;
+		ent->lightSpawnNoShadows = ent->rlight.noShadows;
+		// End of Code Modification - Studio Light Budget
 	}
 
 	memset( &ent->rent, 0, sizeof( ent->rent ) );
@@ -388,10 +403,14 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 studioScene::Sync
 ================
 */
-void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
+// Code Modification - Studio Map Loading: returns the dirty entities left once deadlineMs has passed
+int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
 	if ( !world ) {
-		return;
+		return 0;
 	}
+	int left = 0;
+	int built = 0;
+	// End of Code Modification - Studio Map Loading
 	// Code Modification - Studio Error Recovery: loading an entity's model runs game and decl code that
 	// can raise an error (common->Error), for example a model def whose anims don't fit its mesh. With
 	// EDITOR_GUI set, as id's GUI editor does, that error only throws an idException: it doesn't stop
@@ -403,8 +422,24 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
+			// Code Modification - Studio Map Loading: once the frame's time is used up, the rest waits for the
+			// next frame; at least one entity is built per frame, so a slow one can't stall the load
+			if ( deadlineMs && left == 0 && built > 0 && Sys_Milliseconds() >= deadlineMs ) {
+				left = 1;
+			}
+			if ( left ) {
+				left++;
+				continue;
+			}
+			built++;
+			// End of Code Modification - Studio Map Loading
 			const char *modelName = ent->data.args.GetString( "model" );
 			const bool modelFailed = modelName[0] && failedModels.FindIndex( modelName ) >= 0;
+			// Code Modification - Studio Map Loading: with developer 1 the log names each entity before it is
+			// built, and any entity that takes long is named always, so a stall in one can be found
+			common->DPrintf( "Studio: building %s (%s, model \"%s\")\n", ent->Name(), ent->ClassName(), modelName );
+			const int buildStart = Sys_Milliseconds();
+			// End of Code Modification - Studio Map Loading
 			try {
 				BuildEntity( ent, visible, !modelFailed );
 			} catch ( idException &ex ) {
@@ -421,11 +456,113 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 					ent->shown = visible;
 				}
 			}
+			// Code Modification - Studio Map Loading
+			const int buildTime = Sys_Milliseconds() - buildStart;
+			if ( buildTime >= 500 ) {
+				common->Printf( "Studio: building %s (%s) took %d ms\n", ent->Name(), ent->ClassName(), buildTime );
+			}
+			// End of Code Modification - Studio Map Loading
 		}
 	}
 	com_editors = savedEditors;
 	// End of Code Modification - Studio Error Recovery
+	return left > 0 ? left - 1 : 0;	// Code Modification - Studio Map Loading
 }
+
+// Code Modification - Studio Light Budget //////////////////////////////////////////////////////////////////
+// The editor's render world has no areas or portals, so unlike a level in game, where portals limit a frame
+// to the few lights the player can see, every light of the map was drawn every frame, each with its shadow
+// maps: several hundred in a level like delta1, enough to keep the GPU busy for seconds per frame. Only the
+// lights nearest the camera stay in the render world now, and only the nearest of those cast shadows.
+// Cost: one distance per light entity and a sort per frame; a lightDef is added or freed only when a light
+// crosses the limit.
+static int StudioLightDistanceCompare( const void *a, const void *b ) {
+	const float da = static_cast<const idVec2 *>( a )->x;
+	const float db = static_cast<const idVec2 *>( b )->x;
+	return da < db ? -1 : ( da > db ? 1 : 0 );
+}
+
+void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+								float maxRange, int maxLights, int maxShadowLights ) {
+	if ( !world ) {
+		return;
+	}
+	// the view's side planes through viewOrg, normals pointing into the view (axis: forward, left, up)
+	float sx, cx, sy, cy;
+	idMath::SinCos( DEG2RAD( Min( fovX, 179.0f ) * 0.5f ), sx, cx );
+	idMath::SinCos( DEG2RAD( Min( fovY, 179.0f ) * 0.5f ), sy, cy );
+	const idVec3 sides[5] = {
+		viewAxis[0],
+		viewAxis[0] * sx - viewAxis[1] * cx,
+		viewAxis[0] * sx + viewAxis[1] * cx,
+		viewAxis[0] * sy - viewAxis[2] * cy,
+		viewAxis[0] * sy + viewAxis[2] * cy
+	};
+	// x = distance from the view to the light's volume, y = entity index
+	idList<idVec2> order;
+	order.SetGranularity( 256 );
+	for ( int i = 0; i < doc.entities.Num(); i++ ) {
+		const studioEntity *ent = doc.entities[i];
+		if ( !ent->lightWanted ) {
+			continue;
+		}
+		const renderLight_t &l = ent->rlight;
+		idBounds volume;
+		if ( l.pointLight ) {
+			volume = idBounds( l.origin - l.lightRadius, l.origin + l.lightRadius );
+		} else {
+			// the projection's pyramid, from its origin out to the far corners
+			volume.Clear();
+			volume.AddPoint( l.origin );
+			const idVec3 farCenter = l.origin + l.target;
+			volume.AddPoint( farCenter + l.right + l.up );
+			volume.AddPoint( farCenter + l.right - l.up );
+			volume.AddPoint( farCenter - l.right + l.up );
+			volume.AddPoint( farCenter - l.right - l.up );
+		}
+		idVec3 nearest;
+		for ( int k = 0; k < 3; k++ ) {
+			nearest[k] = idMath::ClampFloat( volume[0][k], volume[1][k], viewOrg[k] );
+		}
+		const float dist = ( nearest - viewOrg ).LengthFast();
+		// out of range or out of view: not drawn and not counted against the budget
+		bool outside = maxRange > 0.0f && dist > maxRange;
+		if ( !outside && dist > 0.0f ) {
+			const idVec3 center = volume.GetCenter() - viewOrg;
+			const float radius = volume.GetRadius();
+			for ( int k = 0; k < 5 && !outside; k++ ) {
+				outside = ( sides[k] * center ) < -radius;
+			}
+		}
+		order.Append( idVec2( outside ? idMath::INFINITY : dist, (float)i ) );
+	}
+	if ( order.Num() ) {
+		qsort( order.Ptr(), order.Num(), sizeof( idVec2 ), StudioLightDistanceCompare );
+	}
+	for ( int rank = 0; rank < order.Num(); rank++ ) {
+		studioEntity *ent = doc.entities[ idMath::Ftoi( order[rank].y ) ];
+		const bool culled = ( maxLights > 0 && rank >= maxLights ) || order[rank].x == idMath::INFINITY;
+		const bool shadowsCut = maxShadowLights > 0 && rank >= maxShadowLights;
+		if ( culled ) {
+			if ( ent->lightDef >= 0 ) {
+				world->FreeLightDef( ent->lightDef );
+				ent->lightDef = -1;
+			}
+			ent->lightCulled = true;
+			continue;
+		}
+		const bool shadowsChanged = shadowsCut != ent->lightShadowsCut;
+		ent->lightShadowsCut = shadowsCut;
+		ent->rlight.noShadows = ent->lightSpawnNoShadows || shadowsCut;
+		if ( ent->lightDef < 0 ) {
+			ent->lightDef = world->AddLightDef( &ent->rlight );
+		} else if ( shadowsChanged ) {
+			world->UpdateLightDef( ent->lightDef, &ent->rlight );
+		}
+		ent->lightCulled = false;
+	}
+}
+// End of Code Modification - Studio Light Budget //////////////////////////////////////////////////////////////
 
 /*
 ================

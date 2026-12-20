@@ -2464,6 +2464,17 @@ idSessionLocal::PacifierUpdate
 */
 void idSessionLocal::PacifierUpdate() {
 	if ( !insideExecuteMapChange ) {
+		// Code Modification - Studio Map Loading: Studio loads a map's images as one batch, outside a map
+		// change, from inside its frame; the window's events are still handled meanwhile (input only goes
+		// into the event and ImGui queues) so the OS doesn't call the window not responding
+		if ( Studio_IsEditing() ) {
+			const int now = Sys_Milliseconds();
+			if ( now - lastPacifierTime >= 100 ) {
+				lastPacifierTime = now;
+				Sys_GenerateEvents();
+			}
+		}
+		// End of Code Modification - Studio Map Loading
 		return;
 	}
 
@@ -2612,7 +2623,12 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	D3P_ScopedCPUSample(Session_UpdateScreen);
 #ifdef _WIN32
 
-	if ( com_editors ) {
+	// Code Modification - Studio Editor: Studio keeps EDITOR_AAS in com_editors while it is open (entityDefs
+	// are then parsed without precaching their media), but it draws in the game window, not in a tool window.
+	// Sys_IsWindowVisible() looks at win32.hWnd, which the SDL builds never set, so this check stopped every
+	// frame on Windows from the moment Studio opened: the editor never appeared and the process sat idle.
+	if ( com_editors && !Studio_IsEditing() ) {
+	// End of Code Modification - Studio Editor
 		if ( !Sys_IsWindowVisible() ) {
 			return;
 		}
