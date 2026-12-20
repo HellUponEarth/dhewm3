@@ -236,6 +236,11 @@ public:
 									 textureDepth_t minimumDepth ) const;
 	void		ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const;
 	int			NumLevelsForImageSize( int width, int height ) const;
+	// Code Modification - Image Cache: block compressed copies of loaded images, see Image_load.cpp
+	void		ImageCacheFileName( char *fileName ) const;
+	bool		LoadCachedImage( textureDepth_t requestedDepth );
+	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
+	// End of Code Modification - Image Cache
 
 	// data commonly accessed is grouped here
 	static const int TEXTURE_NOT_LOADED = -1;
@@ -385,6 +390,7 @@ public:
 	// cvars
 	static idCVar		image_roundDown;			// round bad sizes down to nearest power of two
 	static idCVar		image_colorMipLevels;		// development aid to see texture mip usage
+	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/*.dds
 	static idCVar		image_downSize;				// controls texture downsampling
 	static idCVar		image_useCompression;		// 0 = force everything to high quality 1 = compress with S3TC (DXT) 2 = compress with BPTC if possible
 	static idCVar		image_filter;				// changes texture filtering on mipmapped images
@@ -472,6 +478,26 @@ public:
 };
 
 extern idImageManager	*globalImages;		// pointer to global list for the rest of the system
+
+// Code Modification - Image Load Profiling: where a level's image load time goes (printed by EndLevelLoad);
+// the remaster mod's levels took about a minute to load
+typedef struct {
+	double		readDecodeMs;	// R_LoadImageProgram: file reads, decoding, image programs
+	double		hashMs;			// MD4 of every loaded image
+	double		generateMs;		// GenerateImage / GenerateCubeImage: resampling, mipmaps and the uploads below
+	double		uploadMs;		// texture uploads (Vulkan: pixel conversion, staging, GPU compression)
+	double		writeMs;		// WritePrecompressedImage
+	double		sourceMB;		// decoded RGBA8 megabytes
+	int			images;
+	// Code Modification - Image Cache
+	double		cacheReadMs;	// reading and uploading imagecache/*.dds files
+	double		cacheMB;		// their size
+	int			cacheHits;		// images loaded from the cache
+	int			cacheWrites;	// images encoded and written to the cache
+	// End of Code Modification - Image Cache
+} imageLoadStats_t;
+extern imageLoadStats_t	imageLoadStats;
+// End of Code Modification - Image Load Profiling
 
 int MakePowerOfTwo( int num );
 

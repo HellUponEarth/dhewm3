@@ -237,6 +237,7 @@ nvrhi::ICommandList *	VK_FrameList( void );
 nvrhi::ICommandList *	VK_UploadList( void );
 // counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
 void					VK_NoteUpload( uint64_t bytes );
+void					VK_WaitIdleChecked( const char *where );	// Code Modification - Vulkan Device Lost: quits with an error on a lost device
 // executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
 // a frame that was being recorded continues in a fresh frame list
 void					VK_SubmitAndWait( void );

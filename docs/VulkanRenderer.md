@@ -73,6 +73,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberBrightness` | `3` / `1.6` / `48` / `18` / `0.3` / `0.06` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width (never under about one pixel: a far ember is widened and dimmed), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
 | `r_vkEmberGlow` / `r_vkEmberGlowRadius` | `0.8` / `160` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
+| `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
+| `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
 | `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
 | `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkBrightness` / `r_vkSparkSteps` | `0.22` / `0.025` / `6` / `8` | Half width, streak length in seconds of flight, brightness, ray segments per flight. |
@@ -806,6 +808,18 @@ them yet.
 Tested: every touched file compiles on its own (engine and dedicated server configurations); the blend
 layer, SSS and virtual texture passes passed headless tests against CPU references in the container.
 Not yet built as a whole or run in game.
+
+## Image cache
+
+The remaster mod's levels took about a minute to load against about seven seconds for the original game. Its 11,138 upscaled `.tga` textures (20.8 GB) were decoded, mipmapped and compressed again on every load. Disk reads weren't the problem: they sit on a fast NVMe drive.
+
+- **First load of an image:** decode as before, then encode every mipmap level as BC1 (opaque `DXT1` requests) or BC3 (everything with alpha, including the `RXGB` normal maps). The encoder (`vkbc::EncodeRowsRefined` in `vk_bcencode.h`) refines the endpoints by least squares; block rows are spread over the job system's workers. The blocks are uploaded directly (no GPU encode pass) and written to `imagecache/<image>.dds` under `fs_savepath`.
+- **Later loads:** read the `.dds` and upload it as it is, about a quarter of the decoded size with mipmaps included.
+- **Validity:** the file stores a key of the requested depth, clamp mode and the `image_useCompression`, `image_useNormalCompression` and downsize cvars. It is used when the key matches and the file is not older than the image's sources (all files of an image program). When the sources are gone, any cache file of the image is used whatever its key, so a mod can ship the cache in a `.pk4` (stored, not deflated) without its source images.
+- **Uncompressed images** (`image_useCompression 0`, `image_useNormalCompression 0`, `highquality`, fonts, `r_vkCompressTextures 0`) are cached as RGBA8 levels: no smaller, but the decode and mipmapping are skipped. Not cached: image functions and cube maps.
+- **Normal maps:** use `image_useNormalCompression 2` (the default). The Vulkan shaders always read RXGB (x in alpha). Value 1 used to skip that swap unless the palettized path existed, which it never does under Vulkan; it now swaps too.
+- **`buildImageCache`:** parses every material and the images under `guis/`, `gfx/` and `fonts/`, loads each image that isn't loaded (purging it again afterwards) and writes `imagecache/uncached.txt`, the images that have no cache file. A mod that drops its source images has to keep the sources of those.
+- **Cost:** the first load of each image is slower (about 75 MB/s of source pixels per core); the cache takes about a quarter of the decoded images' size on disk. `EndLevelLoad` prints how many images came from the cache and how long they took.
 
 ## Source layout
 
