@@ -33,7 +33,7 @@ The mod has three kinds of files, and each one is handled differently.
 |------|----------|------------------------|
 | **Our own content** | everything in `mods/d3remaster` (new materials, guis, the showcase level, scripts, configs) | Shared under **CC BY-NC-SA 4.0**, see [mods/d3remaster/LICENSE.txt](../mods/d3remaster/LICENSE.txt) |
 | **Remastered textures** | 4x upscaled colour maps, ORM, normal and height maps made from Doom 3's art | Shared as a Doom 3 mod under id Software's Doom 3 terms: non-commercial, only for owners of the game, and only usable with the game installed |
-| **Copies of game files** | material files with remaster stages, `default.cfg`, `pda.gui`, map reworks, subtitle transcripts | **Never shared.** The tool builds them on each player's PC from their own copy (`--install`) |
+| **Copies of game files** | material files with remaster stages, `default.cfg`, `pda.gui`, `mainmenu.gui`, map reworks, subtitle transcripts | **Never shared.** The tool builds them on each player's PC from their own copy (`--install`) |
 
 ### Rules for the repository
 
