@@ -70,7 +70,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.11"
+VERSION = "1.12"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -1538,6 +1538,9 @@ def main():
         # Code Modification - Remaster Memory: the 4x textures need block compression to fit in
         # video memory; older setups left image_useCompression 0 in autoexec.cfg.
         f.write("seta image_useCompression 1\n")
+        # normal maps as RXGB in BC3, the engine default the Vulkan shaders read (1 = plain BC3
+        # without the channel swap, 0 = uncompressed: older setups left 0 in autoexec.cfg)
+        f.write("seta image_useNormalCompression 2\n")
         # End of Code Modification - Remaster Memory
     write_mod_default_cfg(fs, out_dir)
     add_pda_map_button(fs, out_dir)
