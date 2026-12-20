@@ -606,6 +606,11 @@ int						VK_Scene_EmissiveStage( const drawSurf_t *surf );
 bool					VK_Scene_IsVisBufferSurface( const drawSurf_t *surf );
 // static geometry slot of a geometry table entry (-1: dynamic), for the BLAS cache
 int						VK_Scene_GeometrySlot( int geometry );
+// Code Modification - Tessellation LOD: a simplified level's geometry gives slot | level << VK_SLOT_LOD_SHIFT (its
+// BLAS is a separate static one); levels go up to VK_SLOT_MAX_LODS
+const int VK_SLOT_LOD_SHIFT = 24;
+const int VK_SLOT_MAX_LODS = 6;
+// End of Code Modification - Tessellation LOD
 // End of Code Modification - Vulkan Renderer Stage 5	// the visibility buffer fills in the visible count
 
 /*
@@ -939,38 +944,71 @@ void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 ================================================================================================
 */
 
-// GPU record, mirrored in shaders/tess_common.glsl (std430)
+// Code Modification - Tessellation LOD: the per surface job became a surface record plus work items, so every
+// base triangle gets its own level (from its edges' distance to the camera) and far surfaces draw simplified
+// index lists (fewer triangles than the original mesh). GPU records, mirrored in shaders/tess_common.glsl (std430).
 typedef struct {
-	uint32_t	src[4];		// static first vertex, static first index, base triangles, first topology word
-	uint32_t	dst[4];		// dynamic first vertex, dynamic first index, level, first output vertex (flattened)
-	uint32_t	info[4];	// height texture code, first output triangle (flattened), limit share (float bits), unused
-	float		parms[4];	// scale, bias, edge fade, texture lod
+	uint32_t	src[4];		// static first vertex, static first index, source vertexes, first topology word
+	uint32_t	dst[4];		// first output vertex (flattened), first output triangle (flattened), height texture code, flags
+	float		parms[4];	// scale, bias, edge fade, limit share of the shortest edge
+	float		eye[4];		// eye in object space, distance where the displacement has faded out
+	float		lod[4];		// height map texels per st unit, world units per target segment at distance 1, high pass mips, unused
 	float		heightMatrix[2][4];
-} vkTessJob_t;
+	uint32_t	vertexWords[4];	// first per vertex topology word, unused
+} vkTessSurface_t;
 
-// Code Modification - Displacement Tessellation Fixes: per base triangle: pinned edge / corner flags, then the
-// shortest edge at each corner (float bits)
-const uint32_t VK_TESS_TOPOLOGY_WORDS = 4;
-// End of Code Modification - Displacement Tessellation Fixes
+const uint32_t VK_TESS_SURFACE_HIGHPASS = 1;	// vkTessSurface_t::dst[3]: displace by fine detail minus a coarse mip
+
+// a run of work: the surface's vertex copy, a run of base triangles drawn as they are, or one subdivided triangle
+typedef struct {
+	uint32_t	a[4];		// surface | type << 24, base triangle, levels ( n | e0 << 8 | e1 << 16 | e2 << 24 ) or count, first output vertex (flattened)
+	uint32_t	b[4];		// first output triangle (flattened), unused
+} vkTessItem_t;
+
+const uint32_t VK_TESS_ITEM_COPY = 0;
+const uint32_t VK_TESS_ITEM_RUN = 1;
+const uint32_t VK_TESS_ITEM_GRID = 2;
+
+// topology pool: per base triangle VK_TESS_TRI_WORDS (pinned edge bits, then each edge's two vertexes in canonical
+// order), then per vertex VK_TESS_VERT_WORDS (welded representative | pinned << 31, shortest edge, st units per
+// world unit, unused)
+const uint32_t VK_TESS_TRI_WORDS = 8;
+const uint32_t VK_TESS_VERT_WORDS = 4;
+
+// where a tessellated copy went, relative to the start of the view's tessellation area
+typedef struct {
+	uint32_t	firstVertex;
+	uint32_t	numVerts;
+	uint32_t	firstIndex;
+	uint32_t	numIndexes;
+	float		maxOffset;	// largest displacement (bounds grow by it)
+} vkTessOutput_t;
+// End of Code Modification - Tessellation LOD
+
 void					VK_Tess_Init( void );
 void					VK_Tess_Shutdown( void );
 void					VK_Tess_FreeSlot( int slot );
 bool					VK_Tess_Wanted( const drawSurf_t *surf );
-float					VK_Tess_MaxOffset( const idMaterial *material );
-// the GPU scene, per view: start, plan + a job per tessellated copy (output ranges relative to the view's
-// tessellation area), then the area's place in the dynamic pool, buffers on the main thread, the dispatches
-// in the scene upload pass
+// Code Modification - Tessellation LOD: per view: start, a tessellated copy per surface (false = draw the original or
+// a simplified level), then the area's place in the dynamic pool, buffers on the main thread, the dispatches in
+// the scene upload pass
 void					VK_Tess_BeginView( const viewDef_t *view );
-int						VK_Tess_Plan( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
-							const void *indexes, int numIndexes, uint32_t heightTexture, int heightWidth, int heightHeight, vkTessJob_t &job );
-void					VK_Tess_AddJob( vkTessJob_t &job, uint32_t staticFirstVertex, uint32_t staticFirstIndex, uint32_t dstVertex, uint32_t dstIndex );
-uint32_t				VK_Tess_JobVertexes( const vkTessJob_t &job );
-uint32_t				VK_Tess_JobIndexes( const vkTessJob_t &job );
+bool					VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBounds, uint32_t staticFirstVertex,
+							uint32_t staticFirstIndex, const void *verts, int numVerts, const void *indexes, int numIndexes,
+							uint32_t heightTexture, int heightWidth, int heightHeight, vkTessOutput_t &out );
+// a simplified index list (in the static index pool, relative to the slot's first vertex) whose error stays under
+// r_vkLodPixels at the surface's distance; false = draw the original. lod is 1 for the first simplified level.
+bool					VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
+							const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count );
 void					VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *staticIndexes, nvrhi::IBuffer *dynamicVertices,
 							nvrhi::IBuffer *dynamicIndexes, uint32_t vertexBase, uint32_t indexBase );
 void					VK_Tess_Record( nvrhi::ICommandList *cmd );
 float					VK_Tess_DecalTolerance( void );		// largest displacement of the view, 0 when nothing is displaced
-void					VK_Tess_Stats( int &jobs, int &triangles );
+void					VK_Tess_Stats( int &surfaces, int &triangles, int &lodSurfaces );
+// the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
+bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
+void					VK_Scene_FreeIndexes( const vkRange_t &range );
+// End of Code Modification - Tessellation LOD
 // End of Code Modification - Displacement Tessellation ///////////////////////////////////////////////
 
 // Code Modification - GPU Ray Queries ////////////////////////////////////////////////////////////////

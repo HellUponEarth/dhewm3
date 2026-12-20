@@ -133,6 +133,7 @@ static struct {
 	uint32_t						tessVertexes;
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
+	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Tessellation LOD: ( static slot, level ) -> index in geometries
 
 	nvrhi::BufferHandle				instanceBuffer;
 	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
@@ -519,37 +520,84 @@ static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void 
 	const vkStaticGeometry_t &geo = vks.slots[slot];
 	idImage *height = surf->material->GetDisplacementImage();
 	uint32_t heightCode = VK_TextureCode( height, globalImages->blackImage );	// loads it (Bind) before its size is read
-	vkTessJob_t job;
-	memset( &job, 0, sizeof( job ) );
-	int level = VK_Tess_Plan( surf, slot, geo.bounds, verts, (int)geo.vertexes.count, indexes, surf->geo->numIndexes,
-		heightCode, height ? height->uploadWidth : 1, height ? height->uploadHeight : 1, job );
-	if ( level < 2 ) {
+	// Code Modification - Tessellation LOD: a level per base triangle (vk_tessellation.cpp); the output's ranges are
+	// relative to the view's tessellation area
+	vkTessOutput_t out;
+	if ( !VK_Tess_Build( surf, slot, geo.bounds, geo.vertexes.first, geo.indexes.first, verts, (int)geo.vertexes.count, indexes,
+			surf->geo->numIndexes, heightCode, height ? height->uploadWidth : 1, height ? height->uploadHeight : 1, out ) ) {
 		vks.tessGeometry[key] = -1;
 		return -1;
 	}
-	uint32_t numVerts = VK_Tess_JobVertexes( job );
-	uint32_t numIndexes = VK_Tess_JobIndexes( job );
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
-	g.firstVertex = vks.tessVertexes;
-	g.numVerts = numVerts;
-	g.firstIndex = vks.tessIndexes;
-	g.numIndexes = numIndexes;
+	g.firstVertex = out.firstVertex;
+	g.numVerts = out.numVerts;
+	g.firstIndex = out.firstIndex;
+	g.numIndexes = out.numIndexes;
 	// linear clusters: no meshlets are built for per view geometry
 	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
-	g.numMeshlets = ( numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	g.numMeshlets = ( out.numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	idBounds bounds = geo.bounds;
-	bounds.ExpandSelf( VK_Tess_MaxOffset( surf->material ) );
+	bounds.ExpandSelf( out.maxOffset );
 	VK_SetGeometryBounds( g, bounds );
-	VK_Tess_AddJob( job, geo.vertexes.first, geo.indexes.first, vks.tessVertexes, vks.tessIndexes );
-	vks.tessVertexes += numVerts;
-	vks.tessIndexes += numIndexes;
+	vks.tessVertexes = out.firstVertex + out.numVerts;
+	vks.tessIndexes = out.firstIndex + out.numIndexes;
+	// End of Code Modification - Tessellation LOD
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );
 	vks.tessGeometries.push_back( index );
 	vks.tessGeometry[key] = index;
 	return index;
+}
+
+// Code Modification - Tessellation LOD: a simplified level of a static geometry, far from the camera: the slot's
+// vertexes with a shorter index list from the static index pool (vk_tessellation.cpp keeps it per mesh shape).
+// The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
+static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
+	if ( VK_IsGBufferDecal( surf ) ) {
+		return -1;
+	}
+	const vkStaticGeometry_t &geo = vks.slots[slot];
+	int lod;
+	uint32_t firstIndex, count;
+	if ( !VK_Lod_Select( surf, slot, geo.bounds, verts, (int)geo.vertexes.count, indexes, surf->geo->numIndexes, lod, firstIndex, count ) ) {
+		return -1;
+	}
+	uint64_t key = (uint64_t)slot | ( (uint64_t)lod << 32 );
+	std::unordered_map<uint64_t, int>::iterator it = vks.lodGeometry.find( key );
+	if ( it != vks.lodGeometry.end() ) {
+		return it->second;
+	}
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = geo.vertexes.first;
+	g.numVerts = geo.vertexes.count;
+	g.firstIndex = firstIndex;
+	g.numIndexes = count;
+	g.flags = VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	VK_SetGeometryBounds( g, geo.bounds );
+	int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
+	vks.lodGeometry[key] = index;
+	return index;
+}
+
+bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range ) {
+	if ( !vks.initialized || !vks.indexAlloc.Alloc( count, range ) ) {
+		return false;
+	}
+	VK_FrameList()->writeBuffer( vks.staticIndexes, indexes, (size_t)count * sizeof( uint32_t ), (uint64_t)range.first * sizeof( uint32_t ) );
+	return true;
+}
+
+// the caller makes sure no frame in flight still reads the range
+void VK_Scene_FreeIndexes( const vkRange_t &range ) {
+	if ( vks.initialized && range.count ) {
+		vks.indexAlloc.Free( range );
+	}
 }
 // End of Code Modification - Displacement Tessellation
 
@@ -587,6 +635,12 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 				}
 			}
 			// End of Code Modification - Displacement Tessellation
+			// Code Modification - Tessellation LOD: far away, a simplified level with fewer triangles
+			int lodGeometry = VK_LodGeometry( surf, slot, verts, indexes );
+			if ( lodGeometry >= 0 ) {
+				return lodGeometry;
+			}
+			// End of Code Modification - Tessellation LOD
 			std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
 			if ( it != vks.slotToGeometry.end() ) {
 				return it->second;
@@ -1033,6 +1087,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.tessGeometries.clear();
 	vks.tessVertexes = 0;
 	vks.tessIndexes = 0;
+	vks.lodGeometry.clear();	// Code Modification - Tessellation LOD
 	VK_Tess_BeginView( view );
 	// End of Code Modification - Displacement Tessellation
 
@@ -1215,10 +1270,12 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		g.firstIndex += tessIndexBase;
 	}
 	vks.stats.dynamicPoolBytes += (uint64_t)vks.tessVertexes * sizeof( idDrawVert ) + (uint64_t)vks.tessIndexes * sizeof( uint32_t );
-	if ( r_vkShowScene.GetBool() && !vks.tessGeometries.empty() ) {
-		int tessJobs, tessTris;
-		VK_Tess_Stats( tessJobs, tessTris );
-		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles\n", tessJobs, tessTris );
+	if ( r_vkShowScene.GetBool() && ( !vks.tessGeometries.empty() || !vks.lodGeometry.empty() ) ) {	// Code Modification - Tessellation LOD
+		// Code Modification - Tessellation LOD
+		int tessSurfaces, tessTris, lodSurfaces;
+		VK_Tess_Stats( tessSurfaces, tessTris, lodSurfaces );
+		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles, %d simplified surfaces\n", tessSurfaces, tessTris, lodSurfaces );
+		// End of Code Modification - Tessellation LOD
 	}
 	// End of Code Modification - Displacement Tessellation
 	if ( r_vkShowScene.GetBool() ) {
