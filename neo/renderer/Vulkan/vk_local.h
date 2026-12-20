@@ -957,7 +957,7 @@ void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 typedef struct {
 	uint32_t	src[4];		// static first vertex, static first index, source vertexes, first topology word
 	uint32_t	dst[4];		// first output vertex (flattened), first output triangle (flattened), height texture code, flags
-	float		parms[4];	// scale, bias, edge fade, limit share of the shortest edge
+	float		parms[4];	// scale, bias, edge fade (world units), limit share of the shortest edge
 	float		eye[4];		// eye in object space, distance where the displacement has faded out
 	float		lod[4];		// height map texels per st unit, world units per target segment at distance 1, high pass mips, unused
 	float		heightMatrix[2][4];

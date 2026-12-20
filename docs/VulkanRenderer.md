@@ -110,8 +110,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
 | `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
 | `r_vkTessRayTrace` | `0` | Ray trace tessellated surfaces as displaced. Off: shadows, GI, reflections and particle collisions use their base meshes (static BLASes, built once), so the displacement casts no small self shadows. On: their BLASes are rebuilt every frame, which took 20-31 ms of GPU time at 1080p with the remaster mod (about 1M tessellated triangles, RTX 4060 Ti). |
-| `r_vkTessPixels` / `r_vkTessMaxLevel` / `r_vkTessMaxTriangles` | `4` / `32` / `2000000` | Target length of a tessellated edge in pixels (each edge at its own distance), most subdivisions of a base edge, most tessellated triangles per view (over it, edges get longer until it fits). |
-| `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessEdgeFade` | `1536` / `1` / `0.15` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, share of a triangle over which the depth fades in next to borders and seams. |
+| `r_vkTessPixels` / `r_vkTessMaxLevel` | `4` / `255` | Target length of a tessellated edge in pixels (each edge at its own distance), most subdivisions of a base edge (a brush face is often two triangles across a wall). |
+| `r_vkTessMaxVertices` / `r_vkTessMaxTriangles` | `15000000` / `30000000` | Most tessellated vertexes and triangles per view (user: about 15 million vertexes per frame); over either, edges get longer for the next frames until it fits. |
+| `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessFadeUnits` | `1536` / `1` / `2` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, world units over which the depth fades in next to borders and hard edges. |
 | `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `1` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
 | `r_vkTessTopologyMB` | `64` | Pool of the edge data of tessellated meshes, 32 bytes per base triangle and 16 per vertex (`vid_restart`). |
 | `r_vkTessHighPass` / `r_vkTessHighPassMips` | `1` / `4` | Displace by the height map's fine detail only (height minus a mip that many levels coarser, centred on the surface): `0` never, `1` animated models, `2` everything. |
@@ -696,9 +697,10 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
 * **Level of detail per edge** (user, 2026-12-19: faces follow the distance, fewer than the original far away,
   every small depth visible up close, characters included): each edge of a base triangle gets its own level from
   its own length on screen (about `r_vkTessPixels` pixels per small edge), never finer than the height map's
-  texels, at most `r_vkTessMaxLevel`; a triangle is cut into `n * n` with `n` the largest of its edges, and
+  texels, at most `r_vkTessMaxLevel` (255: a brush face is often two triangles across a whole wall, and bolts
+  and grates need edges well under a unit); a triangle is cut into `n * n` with `n` the largest of its edges, and
   triangles that need nothing are copied as they are. One floor is fine at the feet and coarse at the far wall.
-  Over `r_vkTessMaxTriangles` the target edge grows for the next frames until it fits, and shrinks back with room.
+  Over `r_vkTessMaxVertices` (15 million, the user's budget) or `r_vkTessMaxTriangles` the target edge grows for the next frames until it fits, and shrinks back with room.
   The height map is read from the mip whose texels are about one small edge long at that point's distance, so a
   vertex that appears when the level rises lands on the surface the coarser level showed: the shape changes
   smoothly instead of popping. The depth fades out over the last quarter of `r_vkTessDistance`.
@@ -712,7 +714,8 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
   both its triangles use, and a grid point snaps onto the edge's own steps, so both copies of every point on a
   shared edge are bit identical whatever level each triangle has (the extra small triangles collapse to nothing).
   Open borders and hard edges (normals more than about 45 degrees apart) stay in place, and the depth fades in
-  next to them over `r_vkTessEdgeFade` of the triangle.
+  next to them over `r_vkTessFadeUnits` world units (a share of the triangle flattened a fifth of a big brush
+  triangle, often where a panel's bolts are).
 * **Characters** (`r_vkTessHighPass 1`): skinned meshes get a new static slot every frame, so what is learned
   about a mesh (welded topology, edge list, simplified levels) is cached per mesh, not per slot. Animated models
   are displaced by the height map's fine detail only, centred on the surface: integrating a normal map over a
@@ -728,8 +731,8 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
 
 Cost: GPU one invocation per output vertex (one height map fetch, two for high pass; 60 bytes written) and per
 output triangle, plus the per frame BLAS build of the displaced copies like other dynamic geometry. Memory about
-85 bytes per tessellated triangle per view in the dynamic pool, only what is drawn (up to about 170 MB at the
-default budget of two million). CPU: a mesh's shape once (weld, edge map; a meshoptimizer simplification when it
+60 bytes per tessellated vertex and 12 per triangle per view in the dynamic pool, only what is drawn (up to
+about 1.26 GB at the default budgets of 15 million vertexes and 30 million triangles). CPU: a mesh's shape once (weld, edge map; a meshoptimizer simplification when it
 first goes far, at most `r_vkLodBuildsPerFrame` per frame), then a few dozen instructions per edge and 32 bytes
 uploaded per subdivided triangle per view. Simplified levels cost static index pool memory (at most the
 original's index count again) and draw fewer triangles. With `r_vkTessellation 0` and `r_vkMeshLod 0` nothing
@@ -741,9 +744,10 @@ vectors when their level changes.
 
 Headless test (lavapipe, `tess_*.comp` with a copy of the CPU planner): seven meshes in one flattened 2D dispatch
 (a floor seen from one corner, one reaching past `r_vkTessDistance`, a hard and a smooth cube, a tube with a UV
-seam, a thin cable, a high pass blob) with triangle levels 1, 4, 5, 6, 12 and 32 mixed. The output is watertight
+seam, a thin cable, a high pass blob, a two triangle brush face 256 units wide seen from close) with triangle
+levels from 1 to 255 mixed (4.8 million triangles). The output is watertight
 (welded by bits, no open edge except on the mesh borders, no edge with three triangles), every shared point is
-bit identical (18731 checks), both sides of every shared edge make the same points, inner points match a CPU
+bit identical (57132 checks), both sides of every shared edge make the same points, inner points match a CPU
 reference (largest error 8e-5), the seam is displaced, the cable keeps its radius (0.366 to 0.5), the high pass
 goes both ways around the surface, and nothing outside the reserved ranges is written. The simplification loop
 on a curved grid halves the triangles per level with every border vertex kept.

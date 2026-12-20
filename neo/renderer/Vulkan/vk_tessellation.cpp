@@ -59,12 +59,12 @@ If you have questions concerning this license or the applicable additional terms
 //   the zombie's shoulder); the displacement on a seam reads the height of one fixed side for both. Animated
 //   models are displaced by their height map's fine detail only (the height minus a coarse mip,
 //   r_vkTessHighPass), which drops the lumps that integrating a normal map over a texture atlas leaves.
-// - Budget: a view keeps r_vkTessMaxTriangles; when the wanted triangles go over it, the target edge length of
+// - Budget: a view keeps r_vkTessMaxVertices and r_vkTessMaxTriangles; when the wanted ones go over, the target edge length of
 //   the next frames grows until they fit, and shrinks back when there is room.
 //
 // Cracks against things that can't move: edges not shared by exactly two triangles of the mesh (open borders,
 // where another material continues) and hard edges (normals more than about 45 degrees apart) are "pinned":
-// they are subdivided but not displaced, and the displacement fades in over r_vkTessEdgeFade away from them.
+// they are subdivided but not displaced, and the displacement fades in over r_vkTessFadeUnits away from them.
 //
 // Earlier fixes after the first test in game: by default the displacement only goes into the surface (the highest
 // point of the height map stays where the surface was, r_vkTessOutward), polygonOffset overlays are never
@@ -72,8 +72,8 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Cost: GPU one invocation per output vertex (one or two height map fetches, 60 bytes written) and per output
 // triangle (12 bytes), plus the per frame BLAS build of the displaced copies (like other dynamic geometry);
-// memory up to about 85 bytes per output triangle in the dynamic pool (r_vkTessMaxTriangles 2M: up to about
-// 170 MB per view, usually far less because only what is drawn is allocated). CPU per surface and view: the
+// memory 60 bytes per output vertex and 12 per output triangle in the dynamic pool (at the default budgets of 15M
+// vertexes and 30M triangles up to about 1.26 GB per view; only what is drawn is allocated). CPU per surface and view: the
 // shape once (a weld and an edge map, a meshoptimizer simplification for the levels below the original), then
 // a few dozen instructions per edge and 32 bytes uploaded per subdivided triangle. Simplified levels cost
 // static index pool memory (at most the original's index count again) and draw fewer triangles.
@@ -104,17 +104,26 @@ idCVar r_vkTessellation( "r_vkTessellation", "1", CVAR_RENDERER | CVAR_BOOL | CV
 // budget below and the texel limit keep it bounded
 idCVar r_vkTessPixels( "r_vkTessPixels", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"target length in pixels of a tessellated edge (smaller = more triangles)", 1.0f, 256.0f );
-idCVar r_vkTessMaxLevel( "r_vkTessMaxLevel", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"most subdivisions of a base triangle edge (level n makes n * n triangles)", 2, 64 );
-idCVar r_vkTessMaxTriangles( "r_vkTessMaxTriangles", "2000000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"most tessellated triangles per view (about 85 bytes of GPU memory each); over it, edges get longer until it fits", 1024, 16000000 );
+// Code Modification - Tessellation Detail: user, 2026-12-20: about 15 million vertexes per frame, and bolts and grates
+// on brush walls must get real depth. A brush face is often two triangles across a whole wall, so a base edge must
+// be cut far finer than 32 times (255 is what the level byte holds; the height map's texels still limit it).
+idCVar r_vkTessMaxLevel( "r_vkTessMaxLevel", "255", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most subdivisions of a base triangle edge (level n makes n * n triangles)", 2, 255 );
+idCVar r_vkTessMaxVertices( "r_vkTessMaxVertices", "15000000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most tessellated vertexes per view (60 bytes of GPU memory each); over it, edges get longer until it fits", 1024, 60000000 );
+idCVar r_vkTessMaxTriangles( "r_vkTessMaxTriangles", "30000000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most tessellated triangles per view (12 bytes of GPU memory each); over it, edges get longer until it fits", 1024, 120000000 );
+// End of Code Modification - Tessellation Detail
 // End of Code Modification - Tessellation LOD
 idCVar r_vkTessDistance( "r_vkTessDistance", "1536", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"distance in world units beyond which surfaces are not displaced (the last quarter fades out)" );
 idCVar r_vkTessScale( "r_vkTessScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"scale of every material's displacement depth" );
-idCVar r_vkTessEdgeFade( "r_vkTessEdgeFade", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"share of a triangle over which the displacement fades in next to edges that can't move (borders, hard edges)", 0.0f, 1.0f );
+// Code Modification - Tessellation Detail: the fade next to edges that can't move is in world units now. As a share of
+// the triangle it flattened a fifth of a big brush triangle, often where the bolts of a panel are.
+idCVar r_vkTessFadeUnits( "r_vkTessFadeUnits", "2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"world units over which the displacement fades in next to edges and corners that can't move (borders, hard edges)", 0.0f, 256.0f );
+// End of Code Modification - Tessellation Detail
 idCVar r_vkTessTopologyMB( "r_vkTessTopologyMB", "64", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"size of the pool of edge data of tessellated meshes in MB (32 bytes per base triangle and 16 per vertex, needs vid_restart)", 1, 1024 );
 // Code Modification - Displacement Tessellation Fixes: found in game (Mars City). Pushing walls outwards covered
@@ -193,6 +202,7 @@ static struct {
 	uint64_t					lastSweep;
 	float						quality;		// target edge length divisor, < 1 when the budget is short
 	uint32_t					wantedTriangles;	// this view, before the budget
+	uint32_t					wantedVertexes;		// Code Modification - Tessellation Detail
 	std::vector<uint8_t>		edgeLevels;		// scratch
 	std::vector<uint8_t>		triLevels;		// scratch
 	int							lodSurfaces;
@@ -676,6 +686,7 @@ void VK_Tess_BeginView( const viewDef_t *view ) {
 	vkt.totalVertexes = 0;
 	vkt.totalTriangles = 0;
 	vkt.wantedTriangles = 0;	// Code Modification - Tessellation LOD
+	vkt.wantedVertexes = 0;		// Code Modification - Tessellation Detail
 	vkt.lodSurfaces = 0;		// Code Modification - Tessellation LOD
 	vkt.maxOffset = 0.0f;
 	vkt.ready = false;
@@ -769,7 +780,7 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 	// edge levels: small edges of about r_vkTessPixels pixels at the edge's own distance, never finer than the height
 	// map's texels; beyond r_vkTessDistance nothing is cut
 	float targetPixels = Max( 1.0f, r_vkTessPixels.GetFloat() ) / vkt.quality;
-	int maxLevel = idMath::ClampInt( 2, 64, r_vkTessMaxLevel.GetInteger() );
+	int maxLevel = idMath::ClampInt( 2, 255, r_vkTessMaxLevel.GetInteger() );	// Code Modification - Tessellation Detail: a byte per level
 	uint32_t numEdges = (uint32_t)shape->edgeVerts.size() / 2;
 	vkt.edgeLevels.resize( numEdges );
 	for ( uint32_t e = 0; e < numEdges; e++ ) {
@@ -805,8 +816,11 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 		return false;
 	}
 	vkt.wantedTriangles += outTris;
-	uint32_t budget = (uint32_t)r_vkTessMaxTriangles.GetInteger();
-	if ( (uint64_t)vkt.totalTriangles + outTris > budget || (uint64_t)vkt.totalVertexes + outVerts > budget ) {
+	// Code Modification - Tessellation Detail: separate vertex and triangle budgets
+	vkt.wantedVertexes += outVerts;
+	if ( (uint64_t)vkt.totalTriangles + outTris > (uint64_t)r_vkTessMaxTriangles.GetInteger()
+		|| (uint64_t)vkt.totalVertexes + outVerts > (uint64_t)r_vkTessMaxVertices.GetInteger() ) {
+	// End of Code Modification - Tessellation Detail
 		return false;
 	}
 
@@ -826,7 +840,7 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 	rec.dst[3] = highPass ? VK_TESS_SURFACE_HIGHPASS : 0;
 	rec.parms[0] = scale;
 	rec.parms[1] = bias;
-	rec.parms[2] = r_vkTessEdgeFade.GetFloat();
+	rec.parms[2] = r_vkTessFadeUnits.GetFloat();	// Code Modification - Tessellation Detail: world units
 	rec.parms[3] = r_vkTessMaxRelative.GetFloat();
 	rec.eye[0] = localEye.x;
 	rec.eye[1] = localEye.y;
@@ -973,10 +987,13 @@ void VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *static
 	vkt.ready = false;
 	// Code Modification - Tessellation LOD: over the budget, longer edges next frame; with room, back towards the
 	// requested length
-	uint32_t budget = (uint32_t)r_vkTessMaxTriangles.GetInteger();
-	if ( vkt.wantedTriangles > budget ) {
-		vkt.quality = Max( 0.05f, vkt.quality * idMath::Sqrt( (float)budget / (float)vkt.wantedTriangles ) * 0.95f );
-	} else if ( vkt.wantedTriangles < budget / 2 && vkt.quality < 1.0f ) {
+	// Code Modification - Tessellation Detail: the fuller of the two budgets decides
+	float use = Max( (float)vkt.wantedTriangles / (float)Max( 1, r_vkTessMaxTriangles.GetInteger() ),
+		(float)vkt.wantedVertexes / (float)Max( 1, r_vkTessMaxVertices.GetInteger() ) );
+	if ( use > 1.0f ) {
+		vkt.quality = Max( 0.05f, vkt.quality * idMath::Sqrt( 1.0f / use ) * 0.95f );
+	} else if ( use < 0.5f && vkt.quality < 1.0f ) {
+	// End of Code Modification - Tessellation Detail
 		vkt.quality = Min( 1.0f, vkt.quality * 1.05f );
 	}
 	// End of Code Modification - Tessellation LOD

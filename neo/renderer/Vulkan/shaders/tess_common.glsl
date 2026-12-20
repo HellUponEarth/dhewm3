@@ -18,7 +18,7 @@
 // canonical end vertexes only (the same two for both triangles, ordered by position on the CPU), with the same
 // integer step, and a corner from its welded representative vertex only, so both copies come out bit identical:
 // the height map is read at the same place and mip, the fades use the same numbers. Edges the CPU marked "pinned"
-// (open borders, hard edges) are not displaced, and the displacement fades in over r_vkTessEdgeFade away from them
+// (open borders, hard edges) are not displaced, and the displacement fades in over r_vkTessFadeUnits away from them
 // and from every corner that touches one.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -30,7 +30,7 @@ const uint DRAWVERT_FLOATS = 15u;
 struct TessSurface {
 	uvec4	src;		// static first vertex, static first index, source vertexes, first topology word
 	uvec4	dst;		// first output vertex (flattened), first output triangle (flattened), height texture (bindless slot | sampler << 24), flags
-	vec4	parms;		// scale, bias, edge fade (barycentric), limit share of the shortest edge
+	vec4	parms;		// scale, bias, edge fade (world units), limit share of the shortest edge
 	vec4	eye;		// eye in object space, distance where the displacement has faded out
 	vec4	lod;		// height map texels per st unit, world units per target segment at distance 1, high pass mips, unused
 	vec4	heightMatrix[2];	// s, t rows: dot( row.xy, st ) + row.w (the bump stage's texture matrix)
