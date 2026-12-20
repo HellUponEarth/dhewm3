@@ -79,8 +79,8 @@ static idCVar studio_unlitMaterial( "studio_unlitMaterial", "lights/ambientLight
 // its textures took to load (about a minute with the remaster's upscaled textures), so Windows showed it as not
 // responding and nothing told the user what was happening. 0 = the original single-frame build.
 static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
-	"Studio editor: milliseconds per frame spent loading an opened map's materials and models, with a progress bar; "
-	"0 = load it all in one frame, without progress", 0, 1000 );
+	"Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds "
+	"per frame, with a progress window; 0 = the original build of the whole map in one frame", 0, 1000 );
 // End of Code Modification - Studio Map Loading
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -357,6 +357,7 @@ public:
 	int					loadStartTime;
 	idStrList			loadMaterials;	// the materials the map's brushes and patches use
 	int					loadMaterialIndex;
+	bool				loadImagesShown;
 	int					loadEntitiesLeft;
 	// End of Code Modification - Studio Map Loading
 
@@ -420,6 +421,7 @@ studioEditor::studioEditor( void ) {
 	loading = false;
 	loadStartTime = 0;
 	loadMaterialIndex = 0;
+	loadImagesShown = false;
 	loadEntitiesLeft = 0;
 	// End of Code Modification - Studio Map Loading
 	lit = true;
@@ -2031,6 +2033,7 @@ static void ResetViewsToStart( void ) {
 static void BeginMapLoading( void ) {
 	fe->loadMaterials.Clear();
 	fe->loadMaterialIndex = 0;
+	fe->loadImagesShown = false;
 	fe->loadEntitiesLeft = 0;
 	fe->loading = studio_loadFrameTime.GetInteger() > 0;
 	if ( !fe->loading ) {
@@ -2068,18 +2071,56 @@ static void BeginMapLoading( void ) {
 	}
 }
 
-// one frame of loading: materials first (FindMaterial loads their images right away), then the entities,
-// within studio_loadFrameTime; ends the loading once nothing is left
-static void StepMapLoading( void ) {
-	const int deadline = Sys_Milliseconds() + studio_loadFrameTime.GetInteger();
-	while ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
-		// advance first: a material that raises an error is not tried again every frame
-		const char *name = fe->loadMaterials[ fe->loadMaterialIndex++ ].c_str();
-		declManager->FindMaterial( name );
-		if ( Sys_Milliseconds() >= deadline ) {
-			return;
+// a material parsed before the level load bracket doesn't look its images up again, so they are marked
+// as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
+static void KeepMaterialImage( idImage *image ) {
+	if ( image && !image->generatorFunction ) {
+		image->levelLoadReferenced = true;
+	}
+}
+
+static void KeepMaterialImages( const idMaterial *mat ) {
+	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = mat->GetStage( i );
+		KeepMaterialImage( stage->texture.image );
+		if ( stage->newStage ) {
+			for ( int j = 0; j < stage->newStage->numFragmentProgramImages; j++ ) {
+				KeepMaterialImage( stage->newStage->fragmentProgramImages[j] );
+			}
 		}
 	}
+	KeepMaterialImage( mat->GetPBRImage() );
+	KeepMaterialImage( mat->GetSubsurfaceImage() );
+	KeepMaterialImage( mat->GetDisplacementImage() );
+}
+
+// one frame of loading. The first frame only shows the progress window. The second loads the materials
+// inside an image level load bracket, as a level load does: their images are then loaded together by
+// idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this
+// map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
+static void StepMapLoading( void ) {
+	if ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
+		if ( !fe->loadImagesShown ) {
+			fe->loadImagesShown = true;	// the progress window is on screen before the long step
+			return;
+		}
+		globalImages->BeginLevelLoad();
+		try {
+			while ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
+				// advance first: a material that raises an error is not tried again
+				const idMaterial *mat = declManager->FindMaterial( fe->loadMaterials[ fe->loadMaterialIndex++ ].c_str() );
+				if ( mat ) {
+					KeepMaterialImages( mat );
+				}
+			}
+		} catch ( idException & ) {
+			globalImages->EndLevelLoad();	// never leave the image manager inside a level load
+			throw;
+		}
+		globalImages->EndLevelLoad();
+		return;
+	}
+	const int deadline = Sys_Milliseconds() + studio_loadFrameTime.GetInteger();
 	fe->loadEntitiesLeft = fe->scene.Sync( fe->doc, fe->hiddenLayers, deadline );
 	if ( fe->loadEntitiesLeft == 0 ) {
 		fe->loading = false;
@@ -2098,8 +2139,8 @@ static void DrawMapLoading( void ) {
 	float done;
 	idStr text;
 	if ( fe->loadMaterialIndex < materials ) {
-		done = 0.7f * fe->loadMaterialIndex / Max( materials, 1 );
-		text = va( "Loading materials and textures: %d / %d", fe->loadMaterialIndex, materials );
+		done = 0.0f;
+		text = va( "Loading %d materials and their textures...", materials );
 	} else {
 		const int built = entities - fe->loadEntitiesLeft;
 		done = 0.7f + 0.3f * built / Max( entities, 1 );
