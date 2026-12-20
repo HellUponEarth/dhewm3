@@ -1,5 +1,9 @@
 #version 460
 // Code Modification - Displacement Tessellation: one invocation per output vertex (see tess_common.glsl).
+// Code Modification - Tessellation LOD: three kinds of output vertex, each displaced from data both copies of a
+// shared point agree on: a corner (the vertex copy, and grid corners) from its welded representative, a point on
+// an edge from the edge's canonical end vertexes at a snapped step, an inner grid point from its own triangle.
+// The shading attributes (st, normal, tangents, color) stay the triangle's own; only the position is shared.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -14,16 +18,119 @@ float ReadStatic( uint vertex, uint f ) {
 	return staticVertices[vertex * DRAWVERT_FLOATS + f];
 }
 
-// lexicographic order of two corners' positions; equal positions fall back to the pool index
-bool CornerBefore( uint a, uint b ) {
-	for ( uint f = 0u; f < 3u; f++ ) {
-		float pa = ReadStatic( a, f );
-		float pb = ReadStatic( b, f );
-		if ( pa != pb ) {
-			return pa < pb;
-		}
+// per vertex topology words of a surface's (relative) vertex
+uint VertexWord( TessSurface s, uint v, uint w ) {
+	return topology[s.vertexWords.x + v * VERT_WORDS + w];
+}
+
+// what the displacement of a point needs, from its canonical source
+struct Canon {
+	vec3	pos;
+	vec3	normal;		// not normalized
+	vec2	st;
+	float	shortest;
+	float	density;	// st units per world unit
+	float	weight;		// edge fade, 0 = pinned
+};
+
+float HeightSample( TessSurface s, vec2 uv, float lod ) {
+	uint slot = s.dst.z & 0xffffffu;
+	uint samplerIndex = min( s.dst.z >> 24u, uint( NUM_SAMPLERS - 1 ) );
+	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, lod ).r;
+}
+
+vec3 Displace( TessSurface s, Canon c ) {
+	if ( c.weight <= 0.0 || s.parms.x == 0.0 ) {
+		return c.pos;
 	}
-	return a < b;
+	float dist = length( c.pos - s.eye.xyz );
+	// fades out over the last quarter of r_vkTessDistance (per point: shared points agree)
+	float w = c.weight * clamp( ( s.eye.w - dist ) / ( 0.25 * s.eye.w ), 0.0, 1.0 );
+	if ( w <= 0.0 ) {
+		return c.pos;
+	}
+	vec2 uv = vec2( dot( s.heightMatrix[0].xy, c.st ) + s.heightMatrix[0].w, dot( s.heightMatrix[1].xy, c.st ) + s.heightMatrix[1].w );
+	// the mip whose texels are about one small edge long at this distance: a vertex that appears when the level
+	// goes up lands on the surface the coarser level already showed
+	float texels = c.density * s.lod.x * max( dist, 1.0 ) * s.lod.y;
+	float lod = log2( max( texels, 1.0 ) );
+	float h = HeightSample( s, uv, lod );
+	float offset;
+	if ( ( s.dst.w & SURFACE_HIGHPASS ) != 0u ) {
+		// fine detail only, centred on the surface: the lumps of a texture atlas's low frequencies cancel
+		offset = ( h - HeightSample( s, uv, lod + s.lod.z ) ) * s.parms.x;
+	} else {
+		offset = ( h - s.parms.y ) * s.parms.x;
+	}
+	offset *= w;
+	// thin models (cables, pipes) keep their shape: at most a share of the shortest edge at this point
+	if ( s.parms.w > 0.0 ) {
+		float limit = s.parms.w * c.shortest;
+		offset = clamp( offset, -limit, limit );
+	}
+	float len = length( c.normal );
+	vec3 n = len > 1e-6 ? c.normal / len : vec3( 0.0, 0.0, 1.0 );
+	return c.pos + n * offset;
+}
+
+vec3 SourcePos( uint v ) {
+	return vec3( ReadStatic( v, 0u ), ReadStatic( v, 1u ), ReadStatic( v, 2u ) );
+}
+
+vec3 SourceNormal( uint v ) {
+	return vec3( ReadStatic( v, 5u ), ReadStatic( v, 6u ), ReadStatic( v, 7u ) );
+}
+
+vec2 SourceST( uint v ) {
+	return vec2( ReadStatic( v, 3u ), ReadStatic( v, 4u ) );
+}
+
+// a corner: its welded representative (relative vertex v of the surface)
+vec3 CornerPosition( TessSurface s, uint v ) {
+	uint word = VertexWord( s, v, 0u );
+	uint r = word & 0x7fffffffu;
+	uint sr = s.src.x + r;
+	Canon c;
+	c.pos = SourcePos( sr );
+	c.normal = SourceNormal( sr );
+	c.st = SourceST( sr );
+	c.shortest = uintBitsToFloat( VertexWord( s, r, 1u ) );
+	c.density = uintBitsToFloat( VertexWord( s, r, 2u ) );
+	c.weight = ( word & 0x80000000u ) != 0u ? 0.0 : 1.0;
+	return Displace( s, c );
+}
+
+// a point on an edge: canonical end vertexes a, b (relative), parameter t from a
+vec3 EdgePosition( TessSurface s, uint a, uint b, float t, bool edgePinned ) {
+	uint sa = s.src.x + a, sb = s.src.x + b;
+	Canon c;
+	vec3 pa = SourcePos( sa );
+	c.pos = pa + ( SourcePos( sb ) - pa ) * t;
+	vec3 na = SourceNormal( sa );
+	c.normal = na + ( SourceNormal( sb ) - na ) * t;
+	vec2 ta = SourceST( sa );
+	c.st = ta + ( SourceST( sb ) - ta ) * t;
+	float la = uintBitsToFloat( VertexWord( s, a, 1u ) );
+	c.shortest = la + ( uintBitsToFloat( VertexWord( s, b, 1u ) ) - la ) * t;
+	float da = uintBitsToFloat( VertexWord( s, a, 2u ) );
+	c.density = da + ( uintBitsToFloat( VertexWord( s, b, 2u ) ) - da ) * t;
+	float w = edgePinned ? 0.0 : 1.0;
+	float fade = max( s.parms.z, 1e-4 );
+	if ( ( VertexWord( s, a, 0u ) & 0x80000000u ) != 0u ) {
+		w = min( w, clamp( t / fade, 0.0, 1.0 ) );
+	}
+	if ( ( VertexWord( s, b, 0u ) & 0x80000000u ) != 0u ) {
+		w = min( w, clamp( ( 1.0 - t ) / fade, 0.0, 1.0 ) );
+	}
+	c.weight = w * w * ( 3.0 - 2.0 * w );
+	return Displace( s, c );
+}
+
+void WriteVertex( uint element, float f[DRAWVERT_FLOATS] ) {
+	uint dst = ( pc.vertexBase + element ) * DRAWVERT_FLOATS;
+	for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
+		dynamicVertices[dst + k] = f[k];
+	}
 }
 
 void main() {
@@ -31,119 +138,129 @@ void main() {
 	if ( element >= pc.total ) {
 		return;
 	}
-	TessJob job = jobs[FindJob( element, true )];
-	uint level = job.dst.z;
-	uint perTri = VertsPerTriangle( level );
-	uint local = element - job.dst.w;
-	uint tri = local / perTri;
-	uvec2 g = GridVertex( local - tri * perTri );
+	TessItem item = items[FindItem( element, true )];
+	TessSurface s = surfaces[item.a.x & 0xffffffu];
+	uint local = element - item.a.w;
+	float f[DRAWVERT_FLOATS];
 
-	uint baseIndex = job.src.y + tri * 3u;
+	if ( ( item.a.x >> 24u ) == ITEM_COPY ) {
+		// the vertex copy: the vertex itself, displaced as its welded corner
+		for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
+			f[k] = ReadStatic( s.src.x + local, k );
+		}
+		vec3 p = CornerPosition( s, local );
+		f[0] = p.x;
+		f[1] = p.y;
+		f[2] = p.z;
+		WriteVertex( element, f );
+		return;
+	}
+
+	// a grid vertex
+	uint tri = item.a.y;
+	uint level = item.a.z & 0xffu;
+	uvec2 g = GridVertex( local );
 	uint corner[3];
 	for ( uint c = 0u; c < 3u; c++ ) {
-		corner[c] = job.src.x + staticIndexes[baseIndex + c];
+		corner[c] = staticIndexes[s.src.y + tri * 3u + c];	// relative to the surface's first vertex
 	}
 	uint weight[3];
 	weight[0] = level - g.x;
 	weight[1] = g.x - g.y;
 	weight[2] = g.y;
-
-	// the corners that carry weight; on an edge or a corner, in canonical order
-	float invLevel = 1.0 / float( level );
-	float f[DRAWVERT_FLOATS];
 	uint nonZero = ( weight[0] != 0u ? 1u : 0u ) + ( weight[1] != 0u ? 1u : 0u ) + ( weight[2] != 0u ? 1u : 0u );
-	vec4 color;
-	// Code Modification - Displacement Tessellation Fixes: the corners' shortest edges, interpolated like the
-	// other attributes (on an edge from its two corners only, so shared edge vertexes agree)
-	uint topoBase = job.src.w + tri * TOPOLOGY_WORDS;
-	float shortest;
-	// End of Code Modification - Displacement Tessellation Fixes
+	uint topoBase = s.src.w + tri * TRI_WORDS;
+	uint topo = topology[topoBase];
+	// shading attributes: the triangle's own corners with these weights (snapped on edges, below)
+	float bw[3];
+	vec3 position;
+	float invLevel = 1.0 / float( level );
+
 	if ( nonZero == 1u ) {
 		uint c = weight[0] != 0u ? 0u : ( weight[1] != 0u ? 1u : 2u );
-		for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
-			f[k] = ReadStatic( corner[c], k );
-		}
-		color = unpackUnorm4x8( floatBitsToUint( f[14] ) );
-		shortest = uintBitsToFloat( topology[topoBase + 1u + c] );	// Code Modification - Displacement Tessellation Fixes
+		bw[0] = c == 0u ? 1.0 : 0.0;
+		bw[1] = c == 1u ? 1.0 : 0.0;
+		bw[2] = c == 2u ? 1.0 : 0.0;
+		position = CornerPosition( s, corner[c] );
 	} else if ( nonZero == 2u ) {
-		uint a = weight[0] == 0u ? 1u : 0u;
-		uint b = weight[2] == 0u ? 1u : 2u;
-		if ( CornerBefore( corner[b], corner[a] ) ) {
-			uint t = a; a = b; b = t;
+		// edge c runs from corner c to corner c + 1; the corner opposite it (weight 0) is c + 2
+		uint z = weight[0] == 0u ? 0u : ( weight[1] == 0u ? 1u : 2u );
+		uint c = ( z + 1u ) % 3u;
+		uint p = corner[c], q = corner[( c + 1u ) % 3u];
+		uint ea = topology[topoBase + 1u + c * 2u];
+		uint eb = topology[topoBase + 2u + c * 2u];
+		// k steps from the canonical start a; q is at b when its welded representative is b's
+		bool qIsB = ( VertexWord( s, q, 0u ) & 0x7fffffffu ) == ( VertexWord( s, eb, 0u ) & 0x7fffffffu );
+		uint k = qIsB ? weight[( c + 1u ) % 3u] : weight[c];
+		uint e = ( item.a.z >> ( 8u * ( c + 1u ) ) ) & 0xffu;
+		e = clamp( e, 1u, level );
+		uint ks = ( 2u * k * e + level ) / ( 2u * level );	// the edge's own step: round( k e / n )
+		float t = float( ks ) / float( e );
+		float tq = qIsB ? t : 1.0 - t;	// towards q
+		bw[0] = 0.0;
+		bw[1] = 0.0;
+		bw[2] = 0.0;
+		bw[c] = 1.0 - tq;
+		bw[( c + 1u ) % 3u] = tq;
+		if ( ks == 0u ) {
+			position = CornerPosition( s, qIsB ? p : q );
+		} else if ( ks == e ) {
+			position = CornerPosition( s, qIsB ? q : p );
+		} else {
+			position = EdgePosition( s, ea, eb, t, ( topo & ( 1u << c ) ) != 0u );
 		}
-		float s = float( weight[b] ) * invLevel;
-		for ( uint k = 0u; k < 14u; k++ ) {
-			float va = ReadStatic( corner[a], k );
-			f[k] = va + ( ReadStatic( corner[b], k ) - va ) * s;
-		}
-		vec4 ca = unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[a], 14u ) ) );
-		color = ca + ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[b], 14u ) ) ) - ca ) * s;
-		// Code Modification - Displacement Tessellation Fixes
-		float la = uintBitsToFloat( topology[topoBase + 1u + a] );
-		shortest = la + ( uintBitsToFloat( topology[topoBase + 1u + b] ) - la ) * s;
-		// End of Code Modification - Displacement Tessellation Fixes
 	} else {
-		for ( uint k = 0u; k < 14u; k++ ) {
-			f[k] = ( ReadStatic( corner[0], k ) * float( weight[0] ) + ReadStatic( corner[1], k ) * float( weight[1] )
-				+ ReadStatic( corner[2], k ) * float( weight[2] ) ) * invLevel;
+		for ( uint c = 0u; c < 3u; c++ ) {
+			bw[c] = float( weight[c] ) * invLevel;
 		}
-		color = ( unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[0], 14u ) ) ) * float( weight[0] )
-			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[1], 14u ) ) ) * float( weight[1] )
-			+ unpackUnorm4x8( floatBitsToUint( ReadStatic( corner[2], 14u ) ) ) * float( weight[2] ) ) * invLevel;
-		// Code Modification - Displacement Tessellation Fixes
-		shortest = ( uintBitsToFloat( topology[topoBase + 1u] ) * float( weight[0] ) + uintBitsToFloat( topology[topoBase + 2u] ) * float( weight[1] )
-			+ uintBitsToFloat( topology[topoBase + 3u] ) * float( weight[2] ) ) * invLevel;
-		// End of Code Modification - Displacement Tessellation Fixes
+		Canon cn;
+		uint s0 = s.src.x + corner[0], s1 = s.src.x + corner[1], s2 = s.src.x + corner[2];
+		cn.pos = ( SourcePos( s0 ) * float( weight[0] ) + SourcePos( s1 ) * float( weight[1] ) + SourcePos( s2 ) * float( weight[2] ) ) * invLevel;
+		cn.normal = ( SourceNormal( s0 ) * float( weight[0] ) + SourceNormal( s1 ) * float( weight[1] ) + SourceNormal( s2 ) * float( weight[2] ) ) * invLevel;
+		cn.st = ( SourceST( s0 ) * float( weight[0] ) + SourceST( s1 ) * float( weight[1] ) + SourceST( s2 ) * float( weight[2] ) ) * invLevel;
+		cn.shortest = 0.0;
+		cn.density = 0.0;
+		for ( uint c = 0u; c < 3u; c++ ) {
+			cn.shortest += uintBitsToFloat( VertexWord( s, corner[c], 1u ) ) * bw[c];
+			cn.density += uintBitsToFloat( VertexWord( s, corner[c], 2u ) ) * bw[c];
+		}
+		// fade: 0 on pinned edges and at pinned corners, 1 a fade width away
+		float fade = max( s.parms.z, 1e-4 );
+		float w = 1.0;
+		for ( uint c = 0u; c < 3u; c++ ) {
+			if ( ( VertexWord( s, corner[c], 0u ) & 0x80000000u ) != 0u ) {
+				w = min( w, clamp( float( level - weight[c] ) * invLevel / fade, 0.0, 1.0 ) );
+			}
+			if ( ( topo & ( 1u << c ) ) != 0u ) {
+				w = min( w, clamp( float( weight[( c + 2u ) % 3u] ) * invLevel / fade, 0.0, 1.0 ) );
+			}
+		}
+		cn.weight = w * w * ( 3.0 - 2.0 * w );
+		position = Displace( s, cn );
 	}
 
-	// fade: 0 on pinned edges and at pinned corners, 1 a fade width away. The terms only use the integer
-	// weights, so both copies of a shared edge vertex get the same value (see tess_common.glsl).
-	uint topo = topology[topoBase];	// Code Modification - Displacement Tessellation Fixes: 4 words per triangle
-	float fade = max( job.parms.z, 1e-4 );
-	float w = 1.0;
+	// shading attributes from the triangle's own corners; the bump map already shades the detail, so the normal
+	// stays the interpolated one
+	uint sc[3];
 	for ( uint c = 0u; c < 3u; c++ ) {
-		if ( ( topo & ( 8u << c ) ) != 0u ) {
-			w = min( w, clamp( float( level - weight[c] ) * invLevel / fade, 0.0, 1.0 ) );
-		}
-		// edge c runs from corner c to corner c + 1; the corner opposite it is c + 2
-		if ( ( topo & ( 1u << c ) ) != 0u ) {
-			w = min( w, clamp( float( weight[( c + 2u ) % 3u] ) * invLevel / fade, 0.0, 1.0 ) );
-		}
+		sc[c] = s.src.x + corner[c];
 	}
-	w = w * w * ( 3.0 - 2.0 * w );
-
+	for ( uint k = 3u; k < 14u; k++ ) {
+		f[k] = ReadStatic( sc[0], k ) * bw[0] + ReadStatic( sc[1], k ) * bw[1] + ReadStatic( sc[2], k ) * bw[2];
+	}
+	vec4 color = unpackUnorm4x8( floatBitsToUint( ReadStatic( sc[0], 14u ) ) ) * bw[0]
+		+ unpackUnorm4x8( floatBitsToUint( ReadStatic( sc[1], 14u ) ) ) * bw[1]
+		+ unpackUnorm4x8( floatBitsToUint( ReadStatic( sc[2], 14u ) ) ) * bw[2];
 	vec3 normal = vec3( f[5], f[6], f[7] );
 	float len = length( normal );
 	normal = len > 1e-6 ? normal / len : vec3( 0.0, 0.0, 1.0 );
-	if ( w > 0.0 && job.parms.x != 0.0 ) {
-		vec2 st = vec2( f[3], f[4] );
-		vec2 uv = vec2( dot( job.heightMatrix[0].xy, st ) + job.heightMatrix[0].w, dot( job.heightMatrix[1].xy, st ) + job.heightMatrix[1].w );
-		uint code = job.info.x;
-		uint slot = code & 0xffffffu;
-		uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
-		float height = textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, job.parms.w ).r;
-		float offset = ( height - job.parms.y ) * job.parms.x * w;
-		// Code Modification - Displacement Tessellation Fixes: thin models (cables, pipes) keep their shape: at most
-		// a share of the shortest edge at this point
-		float relative = uintBitsToFloat( job.info.z );
-		if ( relative > 0.0 ) {
-			float limit = relative * shortest;
-			offset = clamp( offset, -limit, limit );
-		}
-		// End of Code Modification - Displacement Tessellation Fixes
-		f[0] += normal.x * offset;
-		f[1] += normal.y * offset;
-		f[2] += normal.z * offset;
-	}
-	// the shading frame stays the interpolated one: the bump map already shades the detail
+	f[0] = position.x;
+	f[1] = position.y;
+	f[2] = position.z;
 	f[5] = normal.x;
 	f[6] = normal.y;
 	f[7] = normal.z;
 	f[14] = uintBitsToFloat( packUnorm4x8( clamp( color, 0.0, 1.0 ) ) );
-
-	uint dst = ( job.dst.x + local ) * DRAWVERT_FLOATS;
-	for ( uint k = 0u; k < DRAWVERT_FLOATS; k++ ) {
-		dynamicVertices[dst + k] = f[k];
-	}
+	WriteVertex( element, f );
 }
 // End of Code Modification - Displacement Tessellation

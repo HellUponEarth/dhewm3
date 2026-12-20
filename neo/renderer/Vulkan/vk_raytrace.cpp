@@ -112,6 +112,11 @@ void VK_RT_Shutdown( void ) {
 void VK_RT_FreeSlot( int slot ) {
 	// NVRHI keeps the structure alive until the command lists that use it have finished
 	vkrt.staticBlas.erase( slot );
+	// Code Modification - Tessellation LOD: and the BLASes of its simplified levels
+	for ( int lod = 1; lod <= VK_SLOT_MAX_LODS; lod++ ) {
+		vkrt.staticBlas.erase( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
+	}
+	// End of Code Modification - Tessellation LOD
 }
 
 nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
