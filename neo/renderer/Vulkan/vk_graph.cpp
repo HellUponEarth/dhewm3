@@ -33,6 +33,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+// Code Modification - Vulkan Renderer Pass Times
+#include <algorithm>
+#include <string>
+#include <unordered_map>
+#include <vector>
+// End of Code Modification - Vulkan Renderer Pass Times
 
 #include "sys/platform.h"
 #include "framework/JobSystem.h"
@@ -59,6 +65,11 @@ idCVar r_vkDynResMax( "r_vkDynResMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_AR
 	"all the time)", 0.25f, 1.0f );
 idCVar r_vkShowGraph( "r_vkShowGraph", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print the passes of the next frame graph and the dynamic resolution state" );
+// Code Modification - Vulkan Renderer Pass Times: per pass GPU times for profiling (the user's 1080p 60 FPS
+// target); reads the timers dynamic resolution already takes, so it costs nothing but the printing
+idCVar r_vkPassTimes( "r_vkPassTimes", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"Vulkan renderer: every this many frames, print each pass's average GPU time (ms per frame), 0 = off", 0, 100000 );
+// End of Code Modification - Vulkan Renderer Pass Times
 
 extern idCVar r_displayRefresh;
 
@@ -98,6 +109,7 @@ static struct {
 	nvrhi::TimerQueryHandle		spanTimers[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];
 	int							spansUsed[VK_MAX_FRAMES];
 	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
+	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 } vkg;
 
@@ -257,7 +269,7 @@ void VK_Graph_Execute( void ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
 		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the graphics queue's passes count toward
 		// the frame's GPU time; async compute overlaps them and doesn't
-		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan() : -1;
+		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name ) : -1;
 		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
 	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
@@ -371,7 +383,7 @@ void VK_Graph_Execute( void ) {
 // ms of work) and kept the scale at its minimum.
 
 // a timer for a span of the current frame (main thread only), -1 when they ran out
-int VK_Graph_TakeSpan( void ) {
+int VK_Graph_TakeSpan( const char *name ) {
 	const int slot = vkr.frameIndex;
 	if ( vkg.spansUsed[slot] >= VK_MAX_TIMED_SPANS ) {
 		vkg.spansLost[slot] = true;
@@ -385,6 +397,7 @@ int VK_Graph_TakeSpan( void ) {
 			return -1;
 		}
 	}
+	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;	// Code Modification - Vulkan Renderer Pass Times
 	return vkg.spansUsed[slot]++;
 }
 
@@ -421,10 +434,13 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	float ms = 0.0f;
 	bool complete = !lost;
+	float spanMs[VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
 	for ( int i = 0; i < used; i++ ) {
 		nvrhi::ITimerQuery *timer = vkg.spanTimers[frameIndex][i];
+		spanMs[i] = 0.0f;
 		if ( vkr.device->pollTimerQuery( timer ) ) {
-			ms += vkr.device->getTimerQueryTime( timer ) * 1000.0f;
+			spanMs[i] = vkr.device->getTimerQueryTime( timer ) * 1000.0f;
+			ms += spanMs[i];
 		} else {
 			complete = false;	// lost (device lost, or never submitted)
 		}
@@ -433,6 +449,44 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
+	// Code Modification - Vulkan Renderer Pass Times: the average per pass name (a pass of several views
+	// adds up) over r_vkPassTimes frames, sorted by cost
+	{
+		static std::unordered_map<std::string, double> totals;
+		static int frames = 0;
+		static double frameTotal = 0.0;
+		const int every = r_vkPassTimes.GetInteger();
+		if ( every <= 0 ) {
+			totals.clear();
+			frames = 0;
+			frameTotal = 0.0;
+		} else {
+			for ( int i = 0; i < used; i++ ) {
+				totals[vkg.spanNames[frameIndex][i] ? vkg.spanNames[frameIndex][i] : "?"] += spanMs[i];
+			}
+			frameTotal += ms;
+			if ( ++frames >= every ) {
+				std::vector<std::pair<double, std::string>> sorted;
+				for ( const auto &t : totals ) {
+					sorted.push_back( std::make_pair( t.second / frames, t.first ) );
+				}
+				std::sort( sorted.begin(), sorted.end(), []( const std::pair<double, std::string> &a, const std::pair<double, std::string> &b ) {
+					return a.first > b.first;
+				} );
+				common->Printf( "GPU pass times, average of %d frames: %.2f ms per frame, render %dx%d (scale %.2f)\n", frames,
+					frameTotal / frames, idMath::FtoiFast( vkr.width * vkr.renderScale ), idMath::FtoiFast( vkr.height * vkr.renderScale ), vkr.renderScale );
+				for ( const auto &p : sorted ) {
+					if ( p.first >= 0.005 ) {
+						common->Printf( "  %7.3f ms  %s\n", p.first, p.second.c_str() );
+					}
+				}
+				totals.clear();
+				frames = 0;
+				frameTotal = 0.0;
+			}
+		}
+	}
+	// End of Code Modification - Vulkan Renderer Pass Times
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	vkr.gpuFrameMs = ms;
 

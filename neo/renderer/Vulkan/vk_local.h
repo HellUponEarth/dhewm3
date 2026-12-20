@@ -400,7 +400,7 @@ void					VK_Graph_DependsOn( int pass, int mustFinish );
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
 // Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
-int						VK_Graph_TakeSpan( void );
+int						VK_Graph_TakeSpan( const char *name = "frame list (forward, post, 2D)" );	// Code Modification - Vulkan Renderer Pass Times: named for r_vkPassTimes
 void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
 void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
 // End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
@@ -505,6 +505,13 @@ const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list thi
 // the eye in the visibility buffer like glPolygonOffset did in the old renderer
 const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
+// Code Modification - Tessellation Ray Tracing Proxy: a tessellated instance is drawn displaced but traced
+// against its base mesh (r_vkTessRayTrace 0): the drawn instance stays out of the TLAS (NO_RT) and a proxy
+// with the base geometry takes its place there. A proxy hit closer to the ray's origin than its alphaRef
+// (the displacement margin) is the surface the ray starts on and doesn't block.
+const uint32_t VK_INSTANCE_NO_RT		= 8192;
+const uint32_t VK_INSTANCE_TESS_PROXY	= 16384;
+// End of Code Modification - Tessellation Ray Tracing Proxy
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips

@@ -109,6 +109,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
 | `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
+| `r_vkTessRayTrace` | `0` | Ray trace tessellated surfaces as displaced. Off: shadows, GI, reflections and particle collisions use their base meshes (static BLASes, built once), so the displacement casts no small self shadows. On: their BLASes are rebuilt every frame, which took 20-31 ms of GPU time at 1080p with the remaster mod (about 1M tessellated triangles, RTX 4060 Ti). |
 | `r_vkTessPixels` / `r_vkTessMaxLevel` / `r_vkTessMaxTriangles` | `4` / `32` / `2000000` | Target length of a tessellated edge in pixels (each edge at its own distance), most subdivisions of a base edge, most tessellated triangles per view (over it, edges get longer until it fits). |
 | `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessEdgeFade` | `1536` / `1` / `0.15` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, share of a triangle over which the depth fades in next to borders and seams. |
 | `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `1` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
@@ -118,6 +119,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTessOutward` / `r_vkTessMaxRelative` | `0` / `0.25` | `0`: the highest point of the height map stays on the surface and the rest goes into it (`1`: as `displacementParms` says, out of the surface too); most displacement at a vertex as a share of its shortest edge (`0` = no limit). |
 | `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
+| `r_vkPassTimes` | `0` | Every this many frames, print each graphics pass's average GPU time in ms per frame, sorted by cost, with the render resolution. A pass that runs in several views adds up. The forward passes, post chain and 2D share the "frame list" entry. Async compute passes aren't timed. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
 ## Stage 1 (foundation): what works
