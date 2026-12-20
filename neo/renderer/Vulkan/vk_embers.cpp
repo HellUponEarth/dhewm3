@@ -68,9 +68,12 @@ idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR
 idCVar r_vkEmberSize( "r_vkEmberSize", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
 idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.06", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of an ember's streak, in seconds of its travel" );
-idCVar r_vkEmberLight( "r_vkEmberLight", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Embers Visibility: the first light (1.5, 220 units) turned a whole room
+// orange within three seconds. New names so the archived old values don't keep the old strength.
+idCVar r_vkEmberLight( "r_vkEmberGlow", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the light a burning body's embers give off (0 = none)" );
-idCVar r_vkEmberLightRadius( "r_vkEmberLightRadius", "220", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
+idCVar r_vkEmberLightRadius( "r_vkEmberGlowRadius", "160", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
+// End of Code Modification - Vulkan Renderer Embers Visibility
 // End of Code Modification - Vulkan Renderer Particles
 idCVar r_vkEmberBrightness( "r_vkEmberBrightness", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"ember brightness (above 1 they reach the bloom)" );
@@ -433,6 +436,13 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 	c.camera[0] = view->renderView.vieworg.x;
 	c.camera[1] = view->renderView.vieworg.y;
 	c.camera[2] = view->renderView.vieworg.z;
+	// Code Modification - Vulkan Renderer Embers Visibility: the width of one pixel at one unit of distance,
+	// for the embers' smallest size (ember_sim.comp)
+	{
+		const int width = Max( 1, view->viewport.x2 - view->viewport.x1 + 1 );
+		c.camera[3] = 2.0f * idMath::Tan( DEG2RAD( view->renderView.fov_x ) * 0.5f ) / width;
+	}
+	// End of Code Modification - Vulkan Renderer Embers Visibility
 	c.counts[0] = (uint32_t)vke.recordData.size();
 
 	VK_Graph_AddPass( "embers", VKQ_GRAPHICS, VK_Embers_Pass, NULL );
