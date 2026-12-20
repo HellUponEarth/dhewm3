@@ -44,6 +44,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
+// Code Modification - Ray Tracing Statistics: mars_city1 spent 10 to 45 ms per frame in BLAS builds
+idCVar r_vkShowBlas( "r_vkShowBlas", "0", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: print the BLAS builds of every view (static / dynamic counts and triangles, instances)" );
+// End of Code Modification - Ray Tracing Statistics
 idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
@@ -329,6 +333,26 @@ int VK_RT_AddPasses( int scenePass ) {
 	}
 	vkrt.frameTlas = vkrt.tlas[slot];
 	vkrt.builtTlas = vkrt.frameTlas;
+
+	// Code Modification - Ray Tracing Statistics
+	if ( r_vkShowBlas.GetBool() ) {
+		int staticBuilds = 0, dynamicBuilds = 0;
+		uint64_t staticTris = 0, dynamicTris = 0;
+		for ( size_t i = 0; i < vkrt.builds.size(); i++ ) {
+			const nvrhi::rt::GeometryTriangles &t = vkrt.builds[i].geometry.geometryData.triangles;
+			if ( vkrt.builds[i].as->getDesc().buildFlags == nvrhi::rt::AccelStructBuildFlags::PreferFastBuild ) {
+				dynamicBuilds++;
+				dynamicTris += t.indexCount / 3;
+			} else {
+				staticBuilds++;
+				staticTris += t.indexCount / 3;
+			}
+		}
+		common->Printf( "BLAS %s view: %d static builds (%llu tris), %d dynamic builds (%llu tris), %d instances, %d static BLASes kept\n",
+			VK_Backend_IsHistoryView() ? "main" : "sub", staticBuilds, (unsigned long long)staticTris, dynamicBuilds,
+			(unsigned long long)dynamicTris, (int)vkrt.instances.size(), (int)vkrt.staticBlas.size() );
+	}
+	// End of Code Modification - Ray Tracing Statistics
 
 	// BLAS builds read the scene pools the scene pass uploads; the TLAS reads the BLASes
 	int blasPass = -1;
