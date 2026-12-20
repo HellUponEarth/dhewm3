@@ -1033,6 +1033,15 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			continue;
 		}
 
+		// Code Modification - Remaster Settings Button: the d3remaster mod's main menu button opens the
+		// settings menu (F10) with the gore, gamepad, HUD and renderer options. Buffered like the F10
+		// binding, so the menu opens outside of the gui's event handling.
+		if ( !idStr::Icmp( cmd, "dhewm3Settings" ) ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "dhewm3Settings\n" );
+			continue;
+		}
+		// End of Code Modification - Remaster Settings Button
+
 		if ( !idStr::Icmp( cmd, "CheckUpdate" ) ) {
 			idAsyncNetwork::client.SendVersionCheck();
 			continue;
