@@ -17,7 +17,7 @@ layout( set = 0, binding = 256 ) uniform EmberConstants {
 	vec4	right;		// camera right, life (seconds)
 	vec4	up;			// camera up, rise speed (units per second)
 	vec4	params;		// half width (units), view time (seconds), streak (seconds of travel), drift speed
-	vec4	camera;		// camera position, unused
+	vec4	camera;		// camera position, size of one pixel at one unit of distance (units)
 	uvec4	counts;		// embers
 } ec;
 
@@ -67,11 +67,24 @@ void main() {
 
 	// hot yellow to dying dark red; a quick fade in and a slow fade out; a flicker
 	float heat = 1.0 - t;
-	vec3 color = mix( vec3( 0.55, 0.06, 0.0 ), vec3( 1.0, 0.62, 0.2 ), heat * heat );
+	// Code Modification - Vulkan Renderer Embers Visibility: heat falls linearly (was squared) so most of an
+	// ember's life reads as orange-yellow, not as a dark red that disappears against the walls.
+	vec3 color = mix( vec3( 0.7, 0.12, 0.0 ), vec3( 1.0, 0.62, 0.2 ), heat );
+	// End of Code Modification - Vulkan Renderer Embers Visibility
 	float flicker = 0.7 + 0.3 * sin( ec.params.y * ( 14.0 + 10.0 * Random( state ) ) + m.swirlPhase * 3.0 );
 	float fade = smoothstep( 0.0, 0.08, t ) * ( 1.0 - smoothstep( 0.6, 1.0, t ) );
 	color *= flicker * fade;
 	float width = ec.params.x * ( 0.6 + 0.8 * Random( state ) ) * ( 0.45 + 0.55 * heat );
+	// Code Modification - Vulkan Renderer Embers Visibility: at a few metres most embers were thinner than a
+	// pixel, flickered in and out of the raster and only the largest few dozen were seen. Each ember is at
+	// least about one pixel wide; the extra width dims it by the square root of the widening, so a far ember
+	// stays a small spark instead of growing into a blob, but is still seen.
+	float minWidth = 0.6 * ec.camera.w * distance( head, ec.camera.xyz );
+	if ( width > 0.0 && width < minWidth ) {
+		color *= sqrt( width / minWidth );
+		width = minWidth;
+	}
+	// End of Code Modification - Vulkan Renderer Embers Visibility
 	if ( fade <= 0.0 ) {
 		width = 0.0;		// a dead ember: a degenerate quad
 		tail = head;
