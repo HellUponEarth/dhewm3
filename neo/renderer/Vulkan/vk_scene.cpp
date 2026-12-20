@@ -51,6 +51,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
+// Code Modification - Tessellation Ray Tracing Proxy: rebuilding the BLASes of a million tessellated triangles
+// every frame took 20-31 ms of GPU time at 1080p with the remaster mod (RTX 4060 Ti). Tracing the base meshes
+// (static BLASes, built once) costs nothing per frame; the displacement's own small shadows are lost.
+idCVar r_vkTessRayTrace( "r_vkTessRayTrace", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: ray trace tessellated surfaces as displaced (rebuilds their BLASes every frame, very "
+	"expensive) instead of their base meshes" );
+// End of Code Modification - Tessellation Ray Tracing Proxy
 idCVar r_vkSceneVertexMB( "r_vkSceneVertexMB", "256", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: size of the static vertex pool of the GPU scene in MB (needs vid_restart)", 16, 4096 );
 idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -130,6 +137,7 @@ static struct {
 	// which follows the CPU written part of the dynamic pool (so it is never uploaded from the CPU)
 	std::unordered_map<uint64_t, int>	tessGeometry;
 	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
+	std::unordered_map<int, int>	tessBaseSlot;		// Code Modification - Tessellation Ray Tracing Proxy: tessellated geometry -> its static slot
 	uint32_t						tessVertexes;
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
@@ -547,6 +555,7 @@ static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void 
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );
 	vks.tessGeometries.push_back( index );
+	vks.tessBaseSlot[index] = slot;	// Code Modification - Tessellation Ray Tracing Proxy
 	vks.tessGeometry[key] = index;
 	return index;
 }
@@ -602,6 +611,36 @@ void VK_Scene_FreeIndexes( const vkRange_t &range ) {
 // End of Code Modification - Displacement Tessellation
 
 // index of the surface's geometry in this view's table, -1 = nothing to draw
+// Code Modification - Tessellation Ray Tracing Proxy: moved out of VK_SceneGeometry, which still uses it; the
+// geometry table entry of a static slot, added once per view
+static int VK_StaticGeometryIndex( int slot ) {
+	std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
+	if ( it != vks.slotToGeometry.end() ) {
+		return it->second;
+	}
+	const vkStaticGeometry_t &geo = vks.slots[slot];
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = geo.vertexes.first;
+	g.numVerts = geo.vertexes.count;
+	g.firstIndex = geo.indexes.first;
+	g.numIndexes = geo.indexes.count;
+	if ( geo.meshlets.count ) {
+		g.firstMeshlet = geo.meshlets.first;
+		g.numMeshlets = geo.meshlets.count;
+	} else {
+		g.flags |= VK_GEOMETRY_LINEAR;
+		g.numMeshlets = ( geo.indexes.count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	}
+	VK_SetGeometryBounds( g, geo.bounds );
+	int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( slot );	// Code Modification - Vulkan Renderer Stage 5
+	vks.slotToGeometry[slot] = index;
+	return index;
+}
+// End of Code Modification - Tessellation Ray Tracing Proxy
+
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
@@ -645,30 +684,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 				return lodGeometry;
 			}
 			// End of Code Modification - Tessellation LOD
-			std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
-			if ( it != vks.slotToGeometry.end() ) {
-				return it->second;
-			}
-			const vkStaticGeometry_t &geo = vks.slots[slot];
-			vkGpuGeometry_t g;
-			memset( &g, 0, sizeof( g ) );
-			g.firstVertex = geo.vertexes.first;
-			g.numVerts = geo.vertexes.count;
-			g.firstIndex = geo.indexes.first;
-			g.numIndexes = geo.indexes.count;
-			if ( geo.meshlets.count ) {
-				g.firstMeshlet = geo.meshlets.first;
-				g.numMeshlets = geo.meshlets.count;
-			} else {
-				g.flags |= VK_GEOMETRY_LINEAR;
-				g.numMeshlets = ( geo.indexes.count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
-			}
-			VK_SetGeometryBounds( g, geo.bounds );
-			int index = (int)vks.geometries.size();
-			vks.geometries.push_back( g );
-			vks.geometrySlots.push_back( slot );	// Code Modification - Vulkan Renderer Stage 5
-			vks.slotToGeometry[slot] = index;
-			return index;
+			return VK_StaticGeometryIndex( slot );	// Code Modification - Tessellation Ray Tracing Proxy: shared with the proxies
 		}
 		// another index list over the same vertexes (or the pools are full): stream it
 	}
@@ -1089,6 +1105,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// Code Modification - Displacement Tessellation
 	vks.tessGeometry.clear();
 	vks.tessGeometries.clear();
+	vks.tessBaseSlot.clear();	// Code Modification - Tessellation Ray Tracing Proxy
 	vks.tessVertexes = 0;
 	vks.tessIndexes = 0;
 	vks.lodGeometry.clear();	// Code Modification - Tessellation LOD
@@ -1236,6 +1253,42 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		}
 	}
 	// End of Code Modification - Vulkan Renderer Stage 5
+
+	// Code Modification - Tessellation Ray Tracing Proxy: tessellated instances are traced as their base meshes.
+	// Alpha tested ones keep their displaced BLAS (their alphaRef is the alpha test's, not a margin).
+	if ( !r_vkTessRayTrace.GetBool() && !vks.tessBaseSlot.empty() ) {
+		// the base mesh is within the largest displacement of the drawn surface; grazing rays travel further
+		const float margin = 3.0f * VK_Tess_DecalTolerance() + 0.5f;
+		const size_t count = vks.instances.size();
+		for ( size_t i = 0; i < count; i++ ) {
+			std::unordered_map<int, int>::iterator it = vks.tessBaseSlot.find( (int)vks.instances[i].geometry );
+			if ( it == vks.tessBaseSlot.end() || ( vks.instances[i].flags & VK_INSTANCE_PERFORATED ) ) {
+				continue;
+			}
+			const int baseGeometry = VK_StaticGeometryIndex( it->second );
+			vkGpuInstance_t &inst = vks.instances[i];
+			if ( !( inst.flags & ( VK_INSTANCE_VISBUFFER | VK_INSTANCE_DECAL ) ) ) {
+				// not drawn (a caster outside the view): trace the base mesh in place
+				inst.geometry = (uint32_t)baseGeometry;
+				inst.flags |= VK_INSTANCE_TESS_PROXY;
+				inst.alphaRef = margin;
+				continue;
+			}
+			vkGpuInstance_t proxy = inst;
+			proxy.geometry = (uint32_t)baseGeometry;
+			proxy.flags = ( inst.flags & ~( VK_INSTANCE_VISBUFFER | VK_INSTANCE_DECAL ) ) | VK_INSTANCE_TESS_PROXY;
+			proxy.alphaRef = margin;
+			// an id of its own (offset material key): the culling pass clears its visibility bit
+			proxy.persistentId = VK_PersistentId( proxy.entity, proxy.material | 0x400000u );
+			inst.flags |= VK_INSTANCE_NO_RT;
+			const viewEntity_t *space = vks.instanceSpaces[i];
+			const vkGpuSurface_t surface = vks.surfaces[i];
+			vks.instances.push_back( proxy );
+			vks.instanceSpaces.push_back( space );
+			vks.surfaces.push_back( surface );
+		}
+	}
+	// End of Code Modification - Tessellation Ray Tracing Proxy
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	// Code Modification - Vulkan Renderer Stage 6: the history view only

@@ -35,6 +35,17 @@ bool CandidateBlocks( rayQueryEXT q ) {
 	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
 	// explicit layout decorations, which current spirv-val rejects for Function variables.
 	// End of Code Modification - Vulkan Renderer Validation Fix
+	// Code Modification - Tessellation Ray Tracing Proxy: the base mesh of a displaced surface lies within the
+	// displacement margin of the drawn surface, so a hit on it that close to the ray's origin is the surface
+	// itself. Collision rays (particles, gameplay queries: RT_SOLID_PROXIES) start anywhere and keep every hit.
+	if ( ( instances[instanceIndex].flags & INSTANCE_TESS_PROXY ) != 0u ) {
+#ifdef RT_SOLID_PROXIES
+		return true;
+#else
+		return rayQueryGetIntersectionTEXT( q, false ) > instances[instanceIndex].alphaRef;
+#endif
+	}
+	// End of Code Modification - Tessellation Ray Tracing Proxy
 	if ( ( instances[instanceIndex].flags & INSTANCE_PERFORATED ) == 0u ) {
 		return true;
 	}

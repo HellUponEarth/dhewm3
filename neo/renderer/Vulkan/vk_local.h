@@ -505,6 +505,13 @@ const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list thi
 // the eye in the visibility buffer like glPolygonOffset did in the old renderer
 const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
+// Code Modification - Tessellation Ray Tracing Proxy: a tessellated instance is drawn displaced but traced
+// against its base mesh (r_vkTessRayTrace 0): the drawn instance stays out of the TLAS (NO_RT) and a proxy
+// with the base geometry takes its place there. A proxy hit closer to the ray's origin than its alphaRef
+// (the displacement margin) is the surface the ray starts on and doesn't block.
+const uint32_t VK_INSTANCE_NO_RT		= 8192;
+const uint32_t VK_INSTANCE_TESS_PROXY	= 16384;
+// End of Code Modification - Tessellation Ray Tracing Proxy
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips

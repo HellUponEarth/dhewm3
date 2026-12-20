@@ -251,6 +251,11 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( !( inst.flags & ( VK_INSTANCE_OPAQUE | VK_INSTANCE_PERFORATED ) ) || ( inst.flags & VK_INSTANCE_DECAL ) ) {
 			continue;	// translucent surfaces and decals don't block light
 		}
+		// Code Modification - Tessellation Ray Tracing Proxy: a proxy with the base mesh is traced instead
+		if ( inst.flags & VK_INSTANCE_NO_RT ) {
+			continue;
+		}
+		// End of Code Modification - Tessellation Ray Tracing Proxy
 		if ( inst.geometry >= geometries.size() ) {
 			continue;
 		}
@@ -258,7 +263,9 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( geo.numIndexes < 3 || geo.numVerts == 0 ) {
 			continue;
 		}
-		bool opaque = ( inst.flags & VK_INSTANCE_PERFORATED ) == 0;
+		// Code Modification - Tessellation Ray Tracing Proxy: proxies go through CandidateBlocks (rt_shadow.glsl)
+		bool opaque = ( inst.flags & ( VK_INSTANCE_PERFORATED | VK_INSTANCE_TESS_PROXY ) ) == 0;
+		// End of Code Modification - Tessellation Ray Tracing Proxy
 		nvrhi::rt::IAccelStruct *blas = NULL;
 		if ( geo.flags & VK_GEOMETRY_DYNAMIC ) {
 			std::unordered_map<uint32_t, nvrhi::rt::IAccelStruct *>::iterator it = frameDynamic.find( inst.geometry );
