@@ -652,11 +652,6 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				}
 			}
 
-			//
-			// create a new interaction, but don't do any work other than bbox to frustum culling
-			//
-			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
-
 			// do a check of the entity reference bounds against the light frustum,
 			// trying to avoid creating a viewEntity if it hasn't been already
 			float	modelMatrix[16];
@@ -668,8 +663,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				R_AxisToModelMatrix( edef->parms.axis, edef->parms.origin, modelMatrix );
 				m = modelMatrix;
 			}
+			const bool culled = R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum );
 
-			if ( R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum ) ) {
+			// Code Modification - Single Area Interactions: Studio's render world is one area with every entity and
+			// light of a map and no interaction table, so the empty interactions kept for culled pairs made each
+			// entity's chain as long as the light count: the chain scans above cost lights x entities x lights per
+			// frame and the editor's first frame on delta1 never finished. Without a table, culled pairs get no
+			// interaction and are culled again next time; maps loaded by the game (areas, table) are unchanged.
+			if ( culled && !this->interactionTable ) {
+				continue;
+			}
+			// End of Code Modification - Single Area Interactions
+
+			//
+			// create a new interaction, but don't do any work other than bbox to frustum culling
+			//
+			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
+
+			if ( culled ) {
 				inter->MakeEmpty();
 				continue;
 			}
