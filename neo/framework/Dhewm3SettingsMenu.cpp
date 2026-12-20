@@ -1700,6 +1700,44 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_skipSpecular", "Disable Specular", OT_BOOL ),
 	CVarOption( "r_skipBump", "Disable Bump Maps", OT_BOOL ),
 
+	// Code Modification - Vulkan Renderer Options: the renderer's effects in the in-game menu (the
+	// launcher's Graphics tab sets the same cvars plus quality levels that need a restart).
+	CVarOption( "Renderer: Lighting and Shadows" ),
+	CVarOption( "r_vkShadows", "Ray Traced Shadows", OT_BOOL ),
+	CVarOption( "r_vkShadowSoftness", "Shadow Softness (0 = hard Doom 3 shadows)", OT_FLOAT, 0.0f, 16.0f ),
+	CVarOption( "r_vkSSDO", "Contact Shadows (SSDO)", OT_BOOL ),
+	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
+	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
+	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
+	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
+	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
+
+	CVarOption( "Renderer: Reflections and Surfaces" ),
+	CVarOption( "r_vkReflections", "Reflections (needs Global Illumination)", OT_BOOL ),
+	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
+	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
+	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
+	CVarOption( "r_vkTessellation", "Tessellation and Displacement", OT_BOOL ),
+	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
+
+	CVarOption( "Renderer: Post-Processing" ),
+	CVarOption( "r_vkTAA", "Temporal Anti-Aliasing", OT_BOOL ),
+	CVarOption( "r_vkTAAFeedback", "TAA History Blend (lower = smoother, more ghosting)", OT_FLOAT, 0.04f, 0.5f ),
+	CVarOption( "r_vkBloom", "Bloom Strength (0 = off)", OT_FLOAT, 0.0f, 0.6f ),
+	CVarOption( "r_vkAutoExposure", "Eye Adaptation", OT_BOOL ),
+	CVarOption( "r_vkExposureSpeed", "Eye Adaptation Speed", OT_FLOAT, 0.5f, 3.0f ),
+	CVarOption( "r_vkMotionBlur", "Motion Blur Strength (0 = off)", OT_FLOAT, 0.0f, 1.5f ),
+	CVarOption( "r_vkSharpen", "Sharpen (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkVignette", "Vignette (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkFilmGrain", "Film Grain (0 = off)", OT_FLOAT, 0.0f, 0.2f ),
+	CVarOption( "r_vkChromaticAberration", "Chromatic Aberration (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+
+	CVarOption( "Renderer: Performance" ),
+	CVarOption( "r_vkDynamicResolution", "Dynamic Resolution", OT_BOOL ),
+	CVarOption( "r_vkVRCS", "Variable Rate Shading", OT_BOOL ),
+	CVarOption( "r_vkAsyncCompute", "Async Compute", OT_BOOL ),
+	// End of Code Modification - Vulkan Renderer Options
 };
 
 idList<VidMode> vidModes;

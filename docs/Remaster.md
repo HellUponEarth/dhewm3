@@ -87,6 +87,11 @@ away since that time in seconds (for effects like rising embers).
 
 ## Modern comfort
 
+All these options, the gore amount, the gamepad options and the renderer's effects are in the
+settings menu (**F10**, or the REMASTER SETTINGS button the tool adds to the main menu through a
+`guis/mainmenu.gui` copy, menu command `dhewm3Settings`): Game Options, Control Options, and Video
+Options under "Renderer".
+
 | cvar / command | default | d3remaster | meaning |
 |---|---|---|---|
 | `hud_anchor` | 0 | 1 | the HUD guis in `hud_anchorGuis` keep their shape on wide screens: each element goes to the nearest screen edge or corner (thirds of the 640x480 layout) |
