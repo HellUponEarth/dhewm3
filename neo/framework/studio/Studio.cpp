@@ -2077,6 +2077,11 @@ static void EnterEditor( const char *mapToOpen ) {
 	// the editor owns the screen: no game, no menu
 	sessLocal.Stop();
 	fe->state = FS_EDITING;
+	// Code Modification - Studio Error Recovery: while editing, entityDefs are parsed without
+	// precaching their media (as for Radiant and the AAS compiler): loading a map's 2800 entities
+	// otherwise precached every model, anim and sound they name, and raised errors from that data
+	com_editors |= EDITOR_AAS;
+	// End of Code Modification - Studio Error Recovery
 	fe->scene.Init();
 	FreeAssetPreview();	// a level load may have purged its model
 	// level loads purge models and images the editor's render world pointed at: rebuild everything
@@ -2112,6 +2117,7 @@ static void ExitEditor( void ) {
 	}
 	EndDrag();
 	fe->state = FS_CLOSED;
+	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	if ( fe->unlitLight >= 0 && fe->scene.world ) {
@@ -2178,6 +2184,7 @@ static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 	fe->playMap.Clear();
 
 	fe->state = FS_PLAYTEST;
+	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery: the game precaches as usual
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "map \"%s\"\n", map.c_str() ) );
@@ -6169,12 +6176,25 @@ static void DrawInspector( void ) {
 }
 
 static void CollectEntityClasses( void ) {
-	if ( fe->entityClasses.Num() ) {
+	// Code Modification - Studio Error Recovery: collected once, even when some defs fail to parse
+	// (an empty list used to start the whole parse again every frame)
+	static int collectedCount = -1;
+	const int num = declManager->GetNumDecls( DECL_ENTITYDEF );
+	if ( fe->entityClasses.Num() || collectedCount == num ) {
 		return;
 	}
-	const int num = declManager->GetNumDecls( DECL_ENTITYDEF );
+	collectedCount = num;
+	// End of Code Modification - Studio Error Recovery
 	for ( int i = 0; i < num; i++ ) {
-		const idDeclEntityDef *def = static_cast<const idDeclEntityDef *>( declManager->DeclByIndex( DECL_ENTITYDEF, i, true ) );
+		// Code Modification - Studio Error Recovery: a def that raises an error is left out of the palette
+		const idDeclEntityDef *def = NULL;
+		try {
+			def = static_cast<const idDeclEntityDef *>( declManager->DeclByIndex( DECL_ENTITYDEF, i, true ) );
+		} catch ( idException &ex ) {
+			fe->Message( true, "entity class %d left out of the palette: %s", i, ex.error );
+			def = NULL;
+		}
+		// End of Code Modification - Studio Error Recovery
 		if ( !def ) {
 			continue;
 		}
@@ -7054,9 +7074,15 @@ void Studio_DrawUI( void ) {
 	ImGuiErrorRecoveryState recovery;
 	ImGui::ErrorRecoveryStoreState( &recovery );
 	const int savedEditors = com_editors;
-	com_editors |= EDITOR_GUI;
+	// Code Modification - Studio Error Recovery: EDITOR_AAS as well, so entityDefs the editor parses
+	// (the class palette parses all of them) don't precache every model, anim and sound they name
+	// through game->CacheDictionaryMedia: that took minutes and raised errors from unrelated data
+	com_editors |= EDITOR_GUI | EDITOR_AAS;
+	// End of Code Modification - Studio Error Recovery
+	static int failedFrames = 0;
 	try {
 		DrawUIFrame();
+		failedFrames = 0;
 	} catch ( idException &ex ) {
 		// ends the open windows and pops styles and IDs; the recovery is expected here, so no assert
 		ImGuiIO &io = ImGui::GetIO();
@@ -7066,6 +7092,12 @@ void Studio_DrawUI( void ) {
 		io.ConfigErrorRecoveryEnableAssert = savedAssert;
 		if ( fe ) {
 			fe->Message( true, "%s", ex.error );
+		}
+		// the same error every frame: leave the editor instead of spinning on it
+		if ( ++failedFrames >= 30 ) {
+			failedFrames = 0;
+			common->Warning( "Studio: the editor failed 30 frames in a row and was closed: %s", ex.error );
+			ExitEditor();
 		}
 	}
 	com_editors = savedEditors;
