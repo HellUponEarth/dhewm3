@@ -65,10 +65,29 @@ static const idMaterial *WhiteMaterial( void ) {
 // a batch of coloured triangles in 640x480 virtual coordinates
 class idHudTris {
 public:
+	// Code Modification - PDA Map Colours: gui surfaces take their colour only from SetColor
+	// (idGuiModel ignores vertex colours and _white has no vertexColor stage), so a batch holds
+	// one colour: a new colour draws what is queued first. Batches can be clipped to a rect.
+	idHudTris( void ) : curColor( 1.0f, 1.0f, 1.0f, 1.0f ), clip( false ), clipX0( 0.0f ), clipY0( 0.0f ), clipX1( 640.0f ), clipY1( 480.0f ) {}
+	void SetClip( float x0, float y0, float x1, float y1 ) {
+		Flush();
+		clip = true; clipX0 = x0; clipY0 = y0; clipX1 = x1; clipY1 = y1;
+	}
+	void ClearClip( void ) {
+		Flush();
+		clip = false;
+	}
+	// End of Code Modification - PDA Map Colours
 	void Clear( void ) { verts.SetNum( 0, false ); indexes.SetNum( 0, false ); }
 	void Tri( const idVec2 &a, const idVec2 &b, const idVec2 &c, const idVec4 &color ) {
+		// Code Modification - PDA Map Colours: one colour per batch
+		if ( indexes.Num() && !curColor.Compare( color ) ) {
+			Flush();
+		}
+		curColor = color;
+		// End of Code Modification - PDA Map Colours
 		int base = verts.Num();
-		AddVert( a, color ); AddVert( b, color ); AddVert( c, color );
+		AddVert( a ); AddVert( b ); AddVert( c );
 		indexes.Append( base ); indexes.Append( base + 1 ); indexes.Append( base + 2 );
 		if ( verts.Num() > 6000 ) {
 			Flush();
@@ -90,12 +109,16 @@ public:
 	}
 	void Flush( void ) {
 		if ( indexes.Num() ) {
-			renderSystem->DrawStretchPic( verts.Ptr(), indexes.Ptr(), verts.Num(), indexes.Num(), WhiteMaterial(), false );
+			// Code Modification - PDA Map Colours: the batch colour and clip rect
+			renderSystem->SetColor( curColor );
+			renderSystem->DrawStretchPic( verts.Ptr(), indexes.Ptr(), verts.Num(), indexes.Num(), WhiteMaterial(), clip, clipX0, clipY0, clipX1, clipY1 );
+			renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
+			// End of Code Modification - PDA Map Colours
 		}
 		Clear();
 	}
 private:
-	void AddVert( const idVec2 &p, const idVec4 &color ) {
+	void AddVert( const idVec2 &p ) {	// Code Modification - PDA Map Colours: white, the colour comes from SetColor
 		idDrawVert &v = verts.Alloc();
 		v.Clear();
 		v.xyz.Set( p.x, p.y, 0.0f );
@@ -103,13 +126,15 @@ private:
 		v.normal.Set( 0.0f, 0.0f, 1.0f );
 		v.tangents[0].Set( 1.0f, 0.0f, 0.0f );
 		v.tangents[1].Set( 0.0f, 1.0f, 0.0f );
-		v.color[0] = (byte)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, color.x ) * 255.0f );
-		v.color[1] = (byte)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, color.y ) * 255.0f );
-		v.color[2] = (byte)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, color.z ) * 255.0f );
-		v.color[3] = (byte)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, color.w ) * 255.0f );
+		v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
 	}
 	idList<idDrawVert>	verts;
 	idList<glIndex_t>	indexes;
+	// Code Modification - PDA Map Colours
+	idVec4				curColor;
+	bool				clip;
+	float				clipX0, clipY0, clipX1, clipY1;
+	// End of Code Modification - PDA Map Colours
 };
 
 static idHudTris hudTris;
@@ -534,20 +559,38 @@ static void DrawMap( idPlayer *player ) {
 	PixelScale( pxW, pxH );
 	const idMaterial *white = WhiteMaterial();
 
+	// Code Modification - PDA Map Area: the PDA is drawn 4:3 in the middle of a wide screen
+	// (r_scaleMenusTo43), while this overlay uses the whole 640x480 virtual screen: keep the map
+	// inside the PDA's area, below its top bar where the MAP button is.
+	float areaW = 640.0f;
+	if ( cvarSystem->GetCVarBool( "r_scaleMenusTo43" ) ) {
+		const float aspect = (float)Max( 1, renderSystem->GetScreenWidth() ) / (float)Max( 1, renderSystem->GetScreenHeight() );
+		if ( aspect > 4.0f / 3.0f ) {
+			areaW = 640.0f * ( 4.0f / 3.0f ) / aspect;
+		}
+	}
+	const float areaX0 = 320.0f - areaW * 0.5f + areaW * ( 8.0f / 640.0f );
+	const float areaX1 = 320.0f + areaW * 0.5f - areaW * ( 8.0f / 640.0f );
+	const float areaY0 = 30.0f, areaY1 = 472.0f;
+	hudTris.SetClip( areaX0, areaY0, areaX1, areaY1 );
+	// End of Code Modification - PDA Map Area
+
 	// background
 	renderSystem->SetColor4( 0.0f, 0.03f, 0.09f, g_mapOpacity.GetFloat() );	// Code Modification - PDA Map: blue PDA theme
-	renderSystem->DrawStretchPic( 0, 0, 640, 480, 0, 0, 1, 1, white );
+	renderSystem->DrawStretchPic( areaX0, areaY0, areaX1 - areaX0, areaY1 - areaY0, 0, 0, 1, 1, white );	// Code Modification - PDA Map Area
 	renderSystem->SetColor4( 1, 1, 1, 1 );
 
 	const idVec3 origin = player->GetPhysics()->GetOrigin();
 	const float feet = origin.z;
 	// world units to virtual units: g_mapZoom world units across the screen height
 	const float worldToPx = renderSystem->GetScreenHeight() / ( g_mapZoom.GetFloat() / mapZoomFactor );
-	const idVec2 center( 320.0f, 240.0f );
+	const idVec2 center( ( areaX0 + areaX1 ) * 0.5f, ( areaY0 + areaY1 ) * 0.5f );	// Code Modification - PDA Map Area
 	// north up: world +y is up on the screen, world +x to the right
 	#define MAP_POINT( v ) idVec2( center.x + ( (v).x - origin.x ) * worldToPx / pxW, center.y - ( (v).y - origin.y ) * worldToPx / pxH )
 
 	// floors: the player's floor bright, the ones above and below faint, far away ones hidden
+	// Code Modification - PDA Map Colours: faint floors first, then the bright ones, one colour each
+	for ( int pass = 0; pass < 2; pass++ )
 	for ( int i = 0; i < mapPolys.Num(); i++ ) {
 		const mapPoly_t &poly = mapPolys[i];
 		const float dz = poly.z - feet;
@@ -559,6 +602,10 @@ static void DrawMap( idPlayer *player ) {
 		} else {
 			continue;
 		}
+		if ( ( alpha > 0.3f ) != ( pass == 1 ) ) {
+			continue;
+		}
+		// End of Code Modification - PDA Map Colours
 		const idVec4 color( 0.08f, 0.26f, 0.58f, alpha );	// Code Modification - PDA Map: blue PDA theme
 		// Code Modification - PDA Map Frame Memory: only floors on screen are sent; a whole level
 		// at once (delta1: ~40k verts) overflowed the renderer's 1 MB frame memory blocks.
@@ -568,7 +615,7 @@ static void DrawMap( idPlayer *player ) {
 			const idVec2 sp = MAP_POINT( mapVerts[ poly.firstVert + v ] );
 			screenBounds.AddPoint( idVec3( sp.x, sp.y, 0.0f ) );
 		}
-		if ( screenBounds[1].x < 0.0f || screenBounds[0].x > 640.0f || screenBounds[1].y < 0.0f || screenBounds[0].y > 480.0f ) {
+		if ( screenBounds[1].x < areaX0 || screenBounds[0].x > areaX1 || screenBounds[1].y < areaY0 || screenBounds[0].y > areaY1 ) {
 			continue;
 		}
 		// End of Code Modification - PDA Map Frame Memory
@@ -581,6 +628,7 @@ static void DrawMap( idPlayer *player ) {
 
 	// outlines
 	const float lineWidth = Max( 1.0f, renderSystem->GetScreenHeight() / 720.0f );
+	for ( int pass = 0; pass < 2; pass++ )	// Code Modification - PDA Map Colours: faint outlines first
 	for ( int i = 0; i < mapWalls.Num(); i++ ) {
 		const mapEdge_t &w = mapWalls[i];
 		const float dz = ( w.a.z + w.b.z ) * 0.5f - feet;
@@ -592,10 +640,13 @@ static void DrawMap( idPlayer *player ) {
 		} else {
 			continue;
 		}
+		if ( ( alpha > 0.5f ) != ( pass == 1 ) ) {	// Code Modification - PDA Map Colours
+			continue;
+		}
 		// Code Modification - PDA Map Frame Memory: skip outlines that are entirely off screen.
 		const idVec2 la = MAP_POINT( w.a ), lb = MAP_POINT( w.b );
-		if ( ( la.x < 0.0f && lb.x < 0.0f ) || ( la.x > 640.0f && lb.x > 640.0f ) ||
-			 ( la.y < 0.0f && lb.y < 0.0f ) || ( la.y > 480.0f && lb.y > 480.0f ) ) {
+		if ( ( la.x < areaX0 && lb.x < areaX0 ) || ( la.x > areaX1 && lb.x > areaX1 ) ||
+			 ( la.y < areaY0 && lb.y < areaY0 ) || ( la.y > areaY1 && lb.y > areaY1 ) ) {
 			continue;
 		}
 		hudTris.Line( la, lb, lineWidth, pxW, pxH, idVec4( 0.55f, 0.85f, 1.0f, alpha ) );	// Code Modification - PDA Map: blue PDA theme
@@ -611,8 +662,8 @@ static void DrawMap( idPlayer *player ) {
 	for ( int i = 0; i < mapMarkers.Num(); i++ ) {
 		const mapMarker_t &m = mapMarkers[i];
 		idVec2 p = MAP_POINT( m.origin );
-		p.x = idMath::ClampFloat( 16.0f, 624.0f, p.x );
-		p.y = idMath::ClampFloat( 16.0f, 464.0f, p.y );
+		p.x = idMath::ClampFloat( areaX0 + 12.0f, areaX1 - 12.0f, p.x );	// Code Modification - PDA Map Area
+		p.y = idMath::ClampFloat( areaY0 + 12.0f, areaY1 - 12.0f, p.y );
 		const float r = 11.0f * unit;
 		const idVec4 color = m.exit ? idVec4( 0.85f, 1.0f, 1.0f, 1.0f ) : idVec4( 1.0f, 0.82f, 0.2f, 1.0f );	// Code Modification - PDA Map: exit stands out on blue
 		const float pulse = 0.75f + 0.25f * idMath::Sin( gameLocal.realClientTime * 0.006f );
@@ -648,7 +699,7 @@ static void DrawMap( idPlayer *player ) {
 	const idVec2 back( center.x - fwd.x * 0.35f * size / pxW, center.y - fwd.y * 0.35f * size / pxH );
 	hudTris.Tri( tip, left, back, idVec4( 1.0f, 0.3f, 0.25f, 1.0f ) );
 	hudTris.Tri( tip, back, rightPt, idVec4( 1.0f, 0.3f, 0.25f, 1.0f ) );
-	hudTris.Flush();
+	hudTris.ClearClip();	// Code Modification - PDA Map Area: flushes the last batch
 	#undef MAP_POINT
 
 	if ( gui ) {
