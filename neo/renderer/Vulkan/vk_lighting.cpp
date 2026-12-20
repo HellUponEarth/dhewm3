@@ -576,10 +576,12 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		if ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) {
 			base.flags |= VK_LIGHT_NO_SHADOWS;
 		}
-		if ( allowNoSpecular && vLight->lightDef && vLight->lightDef->parms.noSpecular ) {
+		// Code Modification - Render Thread: render snapshot of the lightDef's parms (r_renderThread)
+		if ( allowNoSpecular && vLight->lightDef && vLight->noSpecular ) {
 			base.flags |= VK_LIGHT_NO_SPECULAR;
 		}
-		if ( vLight->lightDef && vLight->lightDef->parms.parallel ) {
+		// Code Modification - Render Thread: render snapshot
+		if ( vLight->lightDef && vLight->parallel ) {
 			base.flags |= VK_LIGHT_PARALLEL;
 		}
 

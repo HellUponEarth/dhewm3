@@ -412,7 +412,8 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 
 	int noSpecVar = r_supportNoSpecular.GetInteger();
 	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
-	bool lightNoSpecular = allowNoSpecular && vLight->lightDef->parms.noSpecular;
+	// Code Modification - Render Thread: render snapshot, the lightDef may be gone (r_renderThread)
+	bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
 
 	vkInteraction_t din;
 	for ( int lightStageNum = 0; lightStageNum < lightShader->GetNumStages(); lightStageNum++ ) {

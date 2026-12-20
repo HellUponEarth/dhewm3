@@ -658,6 +658,7 @@ set(src_renderer
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
 	renderer/RenderSystem_init.cpp
+	renderer/RenderThread.cpp		# Code Modification - Render Thread
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp

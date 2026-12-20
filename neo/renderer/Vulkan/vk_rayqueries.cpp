@@ -89,6 +89,10 @@ typedef struct {
 typedef struct {
 	gpuRayResult_t	result;
 	uint64_t		serial;		// frame it was answered in
+	// Code Modification - Render Thread: answers are collected by the back end, which may run on the render
+	// thread while the game parses decls; the material is looked up by the caller of VK_RayQuery_Result()
+	int				materialIndex;	// -1 none
+	// End of Code Modification - Render Thread
 } vkRayAnswer_t;
 
 typedef struct {
@@ -249,6 +253,10 @@ int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 	if ( it != vkrq.answers.end() ) {
 		if ( result ) {
 			*result = it->second.result;
+			// Code Modification - Render Thread: the material on the caller's (game) thread, see vkRayAnswer_t
+			const int m = it->second.materialIndex;
+			result->material = m >= 0 && m < declManager->GetNumDecls( DECL_MATERIAL ) ? declManager->MaterialByIndex( m, false ) : NULL;
+			// End of Code Modification - Render Thread
 		}
 		return it->second.result.status;
 	}
@@ -279,6 +287,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.inFlight.erase( ray.ticket );
 		vkRayAnswer_t answer;
 		memset( &answer, 0, sizeof( answer ) );
+		answer.materialIndex = -1;	// Code Modification - Render Thread
 		gpuRayResult_t &r = answer.result;
 		r.status = GPURAY_MISS;
 		r.fraction = 1.0f;
@@ -292,7 +301,10 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 				r.normal[k] = g.normal[k];
 			}
 			r.frontFace = g.normal[3] > 0.5f;
-			r.material = g.ids[1] < (uint32_t)declManager->GetNumDecls( DECL_MATERIAL ) ? declManager->MaterialByIndex( (int)g.ids[1], false ) : NULL;
+			// Code Modification - Render Thread: resolved in VK_RayQuery_Result(), see vkRayAnswer_t
+			r.material = NULL;
+			answer.materialIndex = g.ids[1] < 0x7fffffffu ? (int)g.ids[1] : -1;
+			// End of Code Modification - Render Thread
 			r.entity = g.ids[2] > 0 ? (int)g.ids[2] - 1 : -1;
 		} else {
 			for ( int k = 0; k < 3; k++ ) {
@@ -303,9 +315,12 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.answers[ray.ticket] = answer;
 		if ( vkrq.testTickets.Remove( ray.ticket ) ) {
 			if ( r.status == GPURAY_HIT ) {
-				common->Printf( "testGpuRay %d: hit at ( %.1f %.1f %.1f ), fraction %.4f, normal ( %.2f %.2f %.2f )%s, material %s, entity %d\n",
+				// Code Modification - Render Thread: the material's decl index, its name would need the decl manager
+				// on the render thread
+				common->Printf( "testGpuRay %d: hit at ( %.1f %.1f %.1f ), fraction %.4f, normal ( %.2f %.2f %.2f )%s, material #%d, entity %d\n",
 					ray.ticket, r.point[0], r.point[1], r.point[2], r.fraction, r.normal[0], r.normal[1], r.normal[2],
-					r.frontFace ? "" : " (back face)", r.material ? r.material->GetName() : "?", r.entity );
+					r.frontFace ? "" : " (back face)", answer.materialIndex, r.entity );
+				// End of Code Modification - Render Thread
 			} else {
 				common->Printf( "testGpuRay %d: no hit\n", ray.ticket );
 			}

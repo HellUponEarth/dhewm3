@@ -1039,6 +1039,9 @@ idImage::Reload
 ===============
 */
 void idImage::Reload( bool checkPrecompressed, bool force ) {
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	// always regenerate functional images
 	if ( generatorFunction ) {
 		common->DPrintf( "regenerating %s.\n", imgName.c_str() );
@@ -1467,6 +1470,9 @@ system to be completely regenerated if needed.
 ==================
 */
 idImage *idImageManager::ImageFromFunction( const char *_name, void (*generatorFunction)( idImage *image ) ) {
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	idStr name;
 	idImage	*image;
 	int	hash;
@@ -1518,6 +1524,10 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	idStr name;
 	idImage	*image;
 	int hash;
+
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 
 	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
 		declManager->MediaPrint( "DEFAULTED\n" );
@@ -1661,6 +1671,9 @@ idImageManager::GetImage
 ===============
 */
 idImage *idImageManager::GetImage( const char *_name ) const {
+	// Code Modification - Render Thread: the render thread may be adding images (ImageFromFunction)
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	idStr name;
 	idImage	*image;
 	int hash;
@@ -1694,6 +1707,9 @@ PurgeAllImages
 ===============
 */
 void idImageManager::PurgeAllImages() {
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	int		i;
 	idImage	*image;
 
@@ -2045,6 +2061,9 @@ loading the actual data.
 ====================
 */
 void idImageManager::BeginLevelLoad() {
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	insideLevelLoad = true;
 
 	for ( int i = 0 ; i < images.Num() ; i++ ) {
@@ -2078,6 +2097,9 @@ preload low mip levels, background load remainder on demand
 ====================
 */
 void idImageManager::EndLevelLoad() {
+	// Code Modification - Render Thread: the image list and the textures change while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	int			start = Sys_Milliseconds();
 
 	insideLevelLoad = false;

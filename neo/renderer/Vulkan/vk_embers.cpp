@@ -275,19 +275,23 @@ typedef struct {
 } vkEmberSurface_t;
 
 typedef struct {
-	const idRenderEntityLocal *		entity;
+	// Code Modification - Render Thread: the entity's index from the render snapshot, the entityDef may be gone
+	int								entityIndex;
+	// End of Code Modification - Render Thread
 	float							burnAge;
 	int								numTris;
 	std::vector<vkEmberSurface_t>	surfaces;
 } vkEmberBody_t;
 
-static bool VK_Embers_IsBurning( const idRenderEntityLocal *def, float now, float &burnAge ) {
-	const float burnStart = def->parms.shaderParms[SHADERPARM_TIME_OF_DEATH];
+// Code Modification - Render Thread: reads the render snapshot (viewEntity_t), the entityDef may be gone
+static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge ) {
+	const float burnStart = space->shaderParms[SHADERPARM_TIME_OF_DEATH];
 	if ( burnStart <= 0.0f ) {
 		return false;
 	}
 	// only animated bodies burn away: other entities use parm 7 for their own things
-	if ( !dynamic_cast<const idRenderModelMD5 *>( def->parms.hModel ) ) {
+	if ( !dynamic_cast<const idRenderModelMD5 *>( space->hModel ) ) {
+// End of Code Modification - Render Thread
 		return false;
 	}
 	burnAge = now - burnStart;
@@ -333,14 +337,16 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		auto it = bodyIndex.find( def );
 		if ( it == bodyIndex.end() ) {
 			float burnAge;
-			if ( !VK_Embers_IsBurning( def, now, burnAge ) ) {
+			// Code Modification - Render Thread: render snapshot
+			if ( !VK_Embers_IsBurning( surf->space, now, burnAge ) ) {
 				bodyIndex[def] = -1;
 				continue;
 			}
 			index = (int)bodies.size();
 			bodyIndex[def] = index;
 			bodies.emplace_back();
-			bodies.back().entity = def;
+			// Code Modification - Render Thread: render snapshot
+			bodies.back().entityIndex = surf->space->entityIndex;
 			bodies.back().burnAge = burnAge;
 			bodies.back().numTris = 0;
 		} else {
@@ -365,7 +371,8 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		if ( body.numTris <= 0 ) {
 			continue;
 		}
-		const uint32_t bodySeed = VK_Embers_Hash( (uint32_t)body.entity->index * 7919u + 17u );
+		// Code Modification - Render Thread: render snapshot
+		const uint32_t bodySeed = VK_Embers_Hash( (uint32_t)body.entityIndex * 7919u + 17u );
 		for ( int k = 0; k < perBody && vke.recordData.size() < maxEmbers; k++ ) {
 			// ember k is born every life seconds, shifted by k / perBody of a life
 			float t = body.burnAge + life * ( (float)k / perBody );
@@ -470,9 +477,10 @@ void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 	const float life = Max( 0.1f, r_vkEmberLife.GetFloat() );
 	const float radius = Max( 8.0f, r_vkEmberLightRadius.GetFloat() );
 	for ( viewEntity_t *v = view->viewEntitys; v; v = v->next ) {
-		const idRenderEntityLocal *def = v->entityDef;
+		// Code Modification - Render Thread: the render snapshot, the entityDef may be gone
 		float burnAge;
-		if ( !def || v->weaponDepthHack || !VK_Embers_IsBurning( def, now, burnAge ) ) {
+		if ( !v->entityDef || v->weaponDepthHack || !VK_Embers_IsBurning( v, now, burnAge ) ) {
+		// End of Code Modification - Render Thread
 			continue;
 		}
 		// up over the first fifth of the burn, down after the last embers are born
@@ -480,15 +488,18 @@ void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 		if ( burnAge > burnTime ) {
 			k *= 1.0f - ( burnAge - burnTime ) / life;
 		}
-		uint32_t state = VK_Embers_Hash( (uint32_t)def->index * 31u + (uint32_t)idMath::FtoiFast( now * 20.0f ) );
+		// Code Modification - Render Thread: render snapshot
+		uint32_t state = VK_Embers_Hash( (uint32_t)v->entityIndex * 31u + (uint32_t)idMath::FtoiFast( now * 20.0f ) );
 		k *= 0.8f + 0.2f * VK_Embers_Random( state );
 		if ( k <= 0.02f ) {
 			continue;
 		}
-		const idBounds &b = def->referenceBounds;
+		// Code Modification - Render Thread: render snapshot
+		const idBounds &b = v->referenceBounds;
 		idVec3 local( 0.5f * ( b[0].x + b[1].x ), 0.5f * ( b[0].y + b[1].y ), b[0].z + 0.6f * ( b[1].z - b[0].z ) );
 		vkParticleLight_t l;
-		l.origin = def->parms.origin + def->parms.axis * local;
+		l.origin = v->origin + v->axis * local;
+		// End of Code Modification - Render Thread
 		l.radius = radius;
 		l.color.Set( strength * k * 1.0f, strength * k * 0.42f, strength * k * 0.12f );
 		l.shadows = true;

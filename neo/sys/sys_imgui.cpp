@@ -75,6 +75,10 @@ extern bool ReadImGuiStyle( ImGuiStyle& style, const char* filename );
 extern ImGuiTextBuffer WriteImGuiStyleToCode( const ImGuiStyle& style, const ImGuiStyle* refStyle = nullptr );
 } //namespace DG
 
+// Code Modification - Render Thread: renderer/RenderThread.cpp
+bool R_RenderThread_IsCurrent( void );
+// End of Code Modification - Render Thread
+
 namespace D3 {
 namespace ImGuiHooks {
 
@@ -598,6 +602,12 @@ void EndFrame()
 
 	// I think this can happen if we're not coming from idCommon::Frame() but screenshot or sth
 	if ( !haveNewFrame ) {
+		// Code Modification - Render Thread: the windows (Studio, settings) are built on the main thread only;
+		// a back end on the render thread without a started ImGui frame (after an error) draws no ImGui
+		if ( R_RenderThread_IsCurrent() ) {
+			return;
+		}
+		// End of Code Modification - Render Thread
 		NewFrame();
 	}
 	haveNewFrame = false;

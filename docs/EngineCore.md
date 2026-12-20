@@ -10,9 +10,9 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Job graph, memory system, SoA math | This change |
-| 2 | Frame pipelining: render thread, double-buffered render snapshot | Next |
-| 3 | Streaming service (async I/O, budgets) and texture mip streaming from MIP feedback | After step 2 |
+| 1 | Job graph, memory system, SoA math | Done (PR 83) |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | This change (`r_renderThread`, off by default until tested in game) |
+| 3 | Streaming service (async I/O, budgets) and texture mip streaming from MIP feedback | Next |
 
 Renderer internals of the same spec (frame graph resource declarations with automatic barriers, transient
 memory aliasing, per-pass GPU timings for dynamic resolution, reverse-Z, camera-relative rendering, one
@@ -90,10 +90,57 @@ times for box culling, 9 to 16 times for sphere culling, 3 to 6 times for the OB
 from the reference. The OBB test was also compared with an exact separating axis test (`idBox`) on
 1 million pairs and missed no overlap.
 
-## Next: frame pipelining (step 2)
+## Frame pipelining (`renderer/RenderThread.cpp`)
 
-The game runs frame n+1 on the main thread while a render thread records and submits frame n. At the end
-of each frame the front end copies everything the renderer needs (view definitions, entity and light
-parameters, transforms, bone matrices, decals, particle and spark emitters) into a snapshot in the frame
-arena. The back end only reads that snapshot, never live game or render world objects. The main thread
-waits for the render thread once per frame, before the arena of two frames ago is reused.
+With `r_renderThread 1` the back end of frame n (Vulkan command recording and submission) runs on a render
+thread while the game logic of frame n+1 runs on the main thread:
+
+```
+main:    ... front end n | EndFrame: hand off n | events | game tics n+1 .......... | ImGui, front end n+1 ...
+render:                                                  | back end n (overlap) |
+```
+
+Only the game tics overlap the back end. The front end, the image and model managers, the vertex cache,
+the GL texture emulation and ImGui were written for one thread, so everything except the game tics stays
+ordered with the back end. The game tics (physics, AI, scripts, animation) are the part of the frame that
+never touches GPU resources, and in busy scenes a large part of the CPU frame. How the overlap stays safe:
+
+| What the game tics change | How the back end is protected |
+| --- | --- |
+| entityDefs and lightDefs (moved, freed) | The back end reads the render snapshot copied into `viewEntity_t` / `viewLight_t` when the view was built (model, entity index, shader parms, origin, axis, bounds, xray index, noShadow, noSpecular, parallel). `entityDef` / `lightDef` are only compared, never read. |
+| Freed triangle surfaces and vertex cache blocks | They are deferred as before. The frame memory reset and `vertexCache.EndFrame()` run after the back end has finished (the after-back-end step at the next sync), not inside `EndFrame()`. |
+| An entity's dynamic model rebuilt in place (model traces on an animated entity) | `R_EntityDefDynamicModel()` waits for the back end first. |
+| Image, model and level loads, renderer / system / tool commands, screenshots, `vid_restart` | These entry points call `R_RenderThread_Sync()`, which waits for the back end (or runs a back end that hasn't started yet). |
+| Ray query answers | The back end keeps the material's decl index; `VK_RayQuery_Result()` looks the material up on the game's thread. |
+
+The render thread never reads files. Images it meets unloaded are drawn white for that frame and loaded by
+the main thread at the next sync; images of the frame's materials and cinematic frames are loaded or decoded
+on the main thread before the hand-off. Prints from the render thread and from job workers go to a queue the
+main thread prints. An error on the render thread ends that back end and is raised again on the main thread.
+
+Job domains: a job list belongs to the thread that started the work (lists submitted from a job inherit its
+domain). Workers run jobs of every domain, but the main thread and the render thread only help with their
+own lists while they wait. Otherwise the main thread could run a render thread job in the middle of the
+game logic, and that job could wait for the main thread.
+
+When nothing opens the overlap window (menus, loading screens, multiplayer, demos), the main thread runs
+the waiting back end itself at the next sync, in the original order. The ImGui frame starts after the game
+tics when the render thread is on, because the previous frame's ImGui draw data is rendered by that back end.
+
+| Cvar | Default | Meaning |
+| --- | --- | --- |
+| `r_renderThread` | `0` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
+| `r_showRenderThread` | `0` | Prints once a second how many back ends ran on the render thread, how many on the main thread, and how long the main thread waited. |
+
+Cost: one thread (8 MB stack) once enabled, a few microseconds per frame for the hand-off and the image /
+cinematic prepass, and about 150 bytes more per `viewEntity_t`. The main thread waits only when the back
+end takes longer than the game tics. Known limits: the back end still reads triangle data of the frame it
+draws on the CPU in two places (particle collision vertexes, ember birth triangles); if the game frees a
+decal of a burning body in the same frame, the embers can read freed decal vertexes for that frame (wrong
+ember positions for one frame at worst). A `common->Error` on a job worker during the back end is not
+handed to the main thread (as before this change).
+
+## Next: streaming (step 3)
+
+Next to pipelining, step 3 adds the streaming service under fixed budgets: async file reads on an I/O
+thread, texture mip streaming driven by the material pass's MIP feedback, and geometry / BLAS streaming.

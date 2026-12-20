@@ -1645,6 +1645,10 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 	int		width, height;
 	byte	*pic;
 
+	// Code Modification - Render Thread: textures are created and replaced while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
 	// this is the ONLY place generatorFunction will ever be called
 	if ( generatorFunction ) {
 		generatorFunction( this );
@@ -1739,6 +1743,9 @@ PurgeImage
 ===============
 */
 void idImage::PurgeImage() {
+	// Code Modification - Render Thread: textures are deleted while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( texnum != TEXTURE_NOT_LOADED ) {
 		qglDeleteTextures( 1, &texnum );	// this should be the ONLY place it is ever called!
 		texnum = TEXTURE_NOT_LOADED;
@@ -1777,6 +1784,19 @@ void idImage::Bind() {
 
 	// load the image if necessary (FIXME: not SMP safe!)
 	if ( texnum == TEXTURE_NOT_LOADED ) {
+		// Code Modification - Render Thread: off the main thread the back end never reads image files (the file
+		// system has no lock and the game may be loading too). The main thread loads the image at its next sync;
+		// this frame draws with white, which is also what the Vulkan back end uses for any texture it doesn't have.
+		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
+			R_RenderThread_QueueImageLoad( this );
+			if ( partialImage ) {
+				partialImage->Bind();
+			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
+				globalImages->whiteImage->Bind();
+			}
+			return;
+		}
+		// End of Code Modification - Render Thread
 		if ( partialImage ) {
 			// if we have a partial image, go ahead and use that
 			this->partialImage->Bind();
@@ -1869,6 +1889,19 @@ void idImage::BindFragment() {
 
 	// load the image if necessary (FIXME: not SMP safe!)
 	if ( texnum == TEXTURE_NOT_LOADED ) {
+		// Code Modification - Render Thread: off the main thread the back end never reads image files (the file
+		// system has no lock and the game may be loading too). The main thread loads the image at its next sync;
+		// this frame draws with white, which is also what the Vulkan back end uses for any texture it doesn't have.
+		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
+			R_RenderThread_QueueImageLoad( this );
+			if ( partialImage ) {
+				partialImage->BindFragment();
+			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
+				globalImages->whiteImage->BindFragment();
+			}
+			return;
+		}
+		// End of Code Modification - Render Thread
 		if ( partialImage ) {
 			// if we have a partial image, go ahead and use that
 			this->partialImage->BindFragment();

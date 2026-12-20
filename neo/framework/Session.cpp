@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EventLoop.h"
 #include "renderer/ModelManager.h"
 
+#include "framework/EngineCore.h" // Code Modification - Render Thread
 #include "framework/Session_local.h"
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
@@ -2860,6 +2861,14 @@ void idSessionLocal::Frame() {
 
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
+	// Code Modification - Render Thread: frame pipelining. The game logic of this frame runs while the render
+	// thread (r_renderThread) runs the back end of the previous frame. Only the game tics overlap: renderer
+	// entry points that touch GPU resources (image and model loads, level loads, screenshots) wait for the
+	// back end first, and the back end reads only its render snapshot, never live entity or light defs.
+	if ( gameTicsToRun > 0 ) {
+		EngineCore_OpenRenderWindow();
+	}
+	// End of Code Modification - Render Thread
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
 		RunGameTic();
 		if ( !mapSpawned ) {
@@ -2871,6 +2880,9 @@ void idSessionLocal::Frame() {
 			break;
 		}
 	}
+	// Code Modification - Render Thread: end of the overlap, the back end is idle again after this
+	EngineCore_CloseRenderWindow();
+	// End of Code Modification - Render Thread
 }
 
 /*

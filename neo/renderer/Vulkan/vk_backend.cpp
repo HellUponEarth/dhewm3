@@ -1218,8 +1218,10 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 	const idMaterial *material = surf->material;
 	const srfTriangles_t *tri = surf->geo;
 	const viewEntity_t *space = surf->space;
-	const idRenderEntityLocal *def = space ? space->entityDef : NULL;
-	const char *model = ( def && def->parms.hModel ) ? def->parms.hModel->Name() : "-";
+	// Code Modification - Render Thread: the render snapshot, the entityDef may be gone (r_renderThread)
+	const int entityIndex = ( space && space->entityDef ) ? space->entityIndex : -1;
+	const char *model = ( space && space->entityDef && space->hModel ) ? space->hModel->Name() : "-";
+	// End of Code Modification - Render Thread
 	static const char *coverages[] = { "bad", "opaque", "perforated", "translucent" };
 	int coverage = material ? (int)material->Coverage() : 0;
 
@@ -1246,7 +1248,7 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 	const idScreenRect &sc = surf->scissorRect;
 	common->Printf( "%4d sort %5.2f %-11s ent %4d %-40s %-48s %s v%d i%d scissor %d,%d-%d,%d fill %s"
 		" v0 (%.1f %.1f %.1f) clip v0 w %.1f z %.5f centre w %.1f z %.5f%s%s\n",
-		index, material ? material->GetSort() : 0.0f, coverages[coverage & 3], def ? def->index : -1,
+		index, material ? material->GetSort() : 0.0f, coverages[coverage & 3], entityIndex,
 		model, material ? material->GetName() : "-", tag, tri ? tri->numVerts : 0, tri ? tri->numIndexes : 0,
 		sc.x1, sc.y1, sc.x2, sc.y2, VK_DrawResultName( fillResult ), vert.x, vert.y, vert.z,
 		clipVert.w, zv, clipCenter.w, zc, space && space->weaponDepthHack ? " weaponhack" : "",
@@ -1889,7 +1891,8 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 			continue;
 		}
 		if ( vkb.view->isXraySubview && surf->space->entityDef ) {
-			if ( surf->space->entityDef->parms.xrayIndex != 2 ) {
+			// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+			if ( surf->space->xrayIndex != 2 ) {
 				continue;
 			}
 		}
@@ -2088,7 +2091,12 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	int startTime = Sys_Milliseconds();
 
 	VK_EnsureBackBuffer();
-	globalImages->CompleteBackgroundImageLoads();
+	// Code Modification - Render Thread: on the render thread the main thread did this before handing the
+	// commands over (R_RenderThread_Prepass), the file system has no lock
+	if ( !R_RenderThread_IsCurrent() ) {
+		globalImages->CompleteBackgroundImageLoads();
+	}
+	// End of Code Modification - Render Thread
 
 	for ( ; cmds; cmds = (const emptyCommand_t *)cmds->next ) {
 		switch ( cmds->commandId ) {

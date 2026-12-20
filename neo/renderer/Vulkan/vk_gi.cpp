@@ -899,7 +899,8 @@ static bool VK_GI_IsLitParticle( const drawSurf_t *surf ) {
 	if ( !material || material->ReceivesLighting() || !surf->space || !surf->space->entityDef ) {
 		return false;
 	}
-	if ( !dynamic_cast<const idRenderModelPrt *>( surf->space->entityDef->parms.hModel ) ) {
+	// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+	if ( !dynamic_cast<const idRenderModelPrt *>( surf->space->hModel ) ) {
 		return false;
 	}
 	const char *name = material->GetName();

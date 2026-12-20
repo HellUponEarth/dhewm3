@@ -39,4 +39,37 @@ void	EngineCore_Shutdown( void );
 
 // End of Code Modification - Engine Core
 
+// Code Modification - Render Thread: hooks between the framework (session, console, prints) and the optional
+// render thread of the renderer (renderer/RenderThread.cpp, cvar r_renderThread). The renderer installs them
+// when its thread starts; without a render thread every call below does nothing (or returns false).
+//
+// The back end of frame n may only run while the game logic of frame n+1 runs (the "overlap window"
+// around the session's game tics). Everything else on the main thread sees an idle back end.
+struct engineRenderThreadHooks_t {
+	void	( *sync )( void );			// main thread: wait for (or run) the pending back end
+	void	( *openWindow )( void );	// main thread: the pending back end may now run on the render thread
+	void	( *closeWindow )( void );	// main thread: end of the overlap, waits for the back end
+	bool	( *active )( void );		// the back end goes to the render thread this frame
+};
+void	EngineCore_SetRenderThreadHooks( const engineRenderThreadHooks_t *hooks );	// NULL removes them
+void	EngineCore_SyncRenderThread( void );
+void	EngineCore_OpenRenderWindow( void );
+void	EngineCore_CloseRenderWindow( void );
+bool	EngineCore_RenderThreadActive( void );
+
+// common->Printf / Warning from a thread marked here go to a queue the main thread prints at its next
+// EngineCore_FlushPrints() (the console and the warning list have no lock)
+void	EngineCore_InitPrintQueue( void );					// main thread, before a thread queues
+void	EngineCore_SetPrintQueueThread( bool queue );	// call on the thread itself
+bool	EngineCore_IsPrintQueueThread( void );
+void	EngineCore_QueuePrint( const char *msg );
+void	EngineCore_FlushPrints( void );						// main thread
+
+// common->Error / FatalError on the render thread (a thread marked with EngineCore_SetPrintQueueThread) must not
+// stop the session from there: the message is kept, the caller throws idException to end the back end, and the
+// main thread raises the error again at its next sync with the render thread
+bool	EngineCore_DeferThreadError( const char *msg, bool fatal );	// true: deferred, throw
+bool	EngineCore_TakeThreadError( char *msg, int size, bool &fatal );	// main thread
+// End of Code Modification - Render Thread
+
 #endif /* !__FRAMEWORK_ENGINECORE_H__ */
