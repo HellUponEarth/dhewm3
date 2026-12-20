@@ -328,7 +328,10 @@ public:
 	int						Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
 	// Code Modification - Studio Light Budget: keeps the maxLights lights nearest viewOrg in the render
 	// world, the nearest maxShadowLights of them with shadows (0 = no limit)
-	void					ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, int maxLights, int maxShadowLights );
+	// lights whose volume is outside the view (viewAxis, fovX/fovY in degrees) or farther than maxRange (0 = any)
+	// are left out as well: the editor world's single area makes every light cost a test against every entity
+	void					ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+								float maxRange, int maxLights, int maxShadowLights );
 	// End of Code Modification - Studio Light Budget
 	// End of Code Modification - Studio Map Loading
 	void					FreeEntity( studioEntity *ent );

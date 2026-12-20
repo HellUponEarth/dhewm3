@@ -84,7 +84,10 @@ static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM |
 // End of Code Modification - Studio Map Loading
 // Code Modification - Studio Light Budget: the editor's world has no portals, so without a limit every light
 // of a level (hundreds) was drawn with its shadows every frame, which stalled the GPU for seconds per frame
-static idCVar studio_maxLights( "studio_maxLights", "32", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar studio_lightRange( "studio_lightRange", "4096", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
+	"Studio editor: lights whose volume is farther from the camera than this aren't drawn; 0 = no limit. "
+	"Lights outside the view are never drawn (the editor's world has no portals to cull them)", 0.0f, 65536.0f );
+static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)", 0, 4096 );
 static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
@@ -7065,7 +7068,8 @@ static void DrawUIFrame( void ) {
 	}
 	// End of Code Modification - Studio Map Loading
 	// Code Modification - Studio Light Budget
-	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
+	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
+		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
 	// End of Code Modification - Studio Light Budget
 	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
 		fe->Message( true, "%s", fe->scene.errors[i].c_str() );

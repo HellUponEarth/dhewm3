@@ -482,10 +482,22 @@ static int StudioLightDistanceCompare( const void *a, const void *b ) {
 	return da < db ? -1 : ( da > db ? 1 : 0 );
 }
 
-void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, int maxLights, int maxShadowLights ) {
+void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+								float maxRange, int maxLights, int maxShadowLights ) {
 	if ( !world ) {
 		return;
 	}
+	// the view's side planes through viewOrg, normals pointing into the view (axis: forward, left, up)
+	float sx, cx, sy, cy;
+	idMath::SinCos( DEG2RAD( Min( fovX, 179.0f ) * 0.5f ), sx, cx );
+	idMath::SinCos( DEG2RAD( Min( fovY, 179.0f ) * 0.5f ), sy, cy );
+	const idVec3 sides[5] = {
+		viewAxis[0],
+		viewAxis[0] * sx - viewAxis[1] * cx,
+		viewAxis[0] * sx + viewAxis[1] * cx,
+		viewAxis[0] * sy - viewAxis[2] * cy,
+		viewAxis[0] * sy + viewAxis[2] * cy
+	};
 	// x = distance from the view to the light's volume, y = entity index
 	idList<idVec2> order;
 	order.SetGranularity( 256 );
@@ -495,25 +507,41 @@ void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, int m
 			continue;
 		}
 		const renderLight_t &l = ent->rlight;
-		float dist;
+		idBounds volume;
 		if ( l.pointLight ) {
-			idBounds volume( l.origin - l.lightRadius, l.origin + l.lightRadius );
-			idVec3 nearest;
-			for ( int k = 0; k < 3; k++ ) {
-				nearest[k] = idMath::ClampFloat( volume[0][k], volume[1][k], viewOrg[k] );
-			}
-			dist = ( nearest - viewOrg ).LengthFast();
+			volume = idBounds( l.origin - l.lightRadius, l.origin + l.lightRadius );
 		} else {
-			dist = ( l.origin - viewOrg ).LengthFast();
+			// the projection's pyramid, from its origin out to the far corners
+			volume.Clear();
+			volume.AddPoint( l.origin );
+			const idVec3 farCenter = l.origin + l.target;
+			volume.AddPoint( farCenter + l.right + l.up );
+			volume.AddPoint( farCenter + l.right - l.up );
+			volume.AddPoint( farCenter - l.right + l.up );
+			volume.AddPoint( farCenter - l.right - l.up );
 		}
-		order.Append( idVec2( dist, (float)i ) );
+		idVec3 nearest;
+		for ( int k = 0; k < 3; k++ ) {
+			nearest[k] = idMath::ClampFloat( volume[0][k], volume[1][k], viewOrg[k] );
+		}
+		const float dist = ( nearest - viewOrg ).LengthFast();
+		// out of range or out of view: not drawn and not counted against the budget
+		bool outside = maxRange > 0.0f && dist > maxRange;
+		if ( !outside && dist > 0.0f ) {
+			const idVec3 center = volume.GetCenter() - viewOrg;
+			const float radius = volume.GetRadius();
+			for ( int k = 0; k < 5 && !outside; k++ ) {
+				outside = ( sides[k] * center ) < -radius;
+			}
+		}
+		order.Append( idVec2( outside ? idMath::INFINITY : dist, (float)i ) );
 	}
 	if ( order.Num() ) {
 		qsort( order.Ptr(), order.Num(), sizeof( idVec2 ), StudioLightDistanceCompare );
 	}
 	for ( int rank = 0; rank < order.Num(); rank++ ) {
 		studioEntity *ent = doc.entities[ idMath::Ftoi( order[rank].y ) ];
-		const bool culled = maxLights > 0 && rank >= maxLights;
+		const bool culled = ( maxLights > 0 && rank >= maxLights ) || order[rank].x == idMath::INFINITY;
 		const bool shadowsCut = maxShadowLights > 0 && rank >= maxShadowLights;
 		if ( culled ) {
 			if ( ent->lightDef >= 0 ) {
