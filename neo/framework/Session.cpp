@@ -2623,7 +2623,12 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	D3P_ScopedCPUSample(Session_UpdateScreen);
 #ifdef _WIN32
 
-	if ( com_editors ) {
+	// Code Modification - Studio Editor: Studio keeps EDITOR_AAS in com_editors while it is open (entityDefs
+	// are then parsed without precaching their media), but it draws in the game window, not in a tool window.
+	// Sys_IsWindowVisible() looks at win32.hWnd, which the SDL builds never set, so this check stopped every
+	// frame on Windows from the moment Studio opened: the editor never appeared and the process sat idle.
+	if ( com_editors && !Studio_IsEditing() ) {
+	// End of Code Modification - Studio Editor
 		if ( !Sys_IsWindowVisible() ) {
 			return;
 		}

@@ -2129,6 +2129,13 @@ static void StepMapLoading( void ) {
 	}
 	const int deadline = Sys_Milliseconds() + studio_loadFrameTime.GetInteger();
 	fe->loadEntitiesLeft = fe->scene.Sync( fe->doc, fe->hiddenLayers, deadline );
+	// a line every two seconds shows in the log that the loading frames keep coming, and how far they are
+	static int lastReport = 0;
+	const int now = Sys_Milliseconds();
+	if ( now - lastReport >= 2000 ) {
+		lastReport = now;
+		common->Printf( "Studio: loading, %d of %d entities left (%.0f s)\n", fe->loadEntitiesLeft, fe->doc.entities.Num(), ( now - fe->loadStartTime ) * 0.001f );
+	}
 	if ( fe->loadEntitiesLeft == 0 ) {
 		fe->loading = false;
 		const int ms = Sys_Milliseconds() - fe->loadStartTime;

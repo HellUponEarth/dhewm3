@@ -435,6 +435,11 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 			// End of Code Modification - Studio Map Loading
 			const char *modelName = ent->data.args.GetString( "model" );
 			const bool modelFailed = modelName[0] && failedModels.FindIndex( modelName ) >= 0;
+			// Code Modification - Studio Map Loading: with developer 1 the log names each entity before it is
+			// built, and any entity that takes long is named always, so a stall in one can be found
+			common->DPrintf( "Studio: building %s (%s, model \"%s\")\n", ent->Name(), ent->ClassName(), modelName );
+			const int buildStart = Sys_Milliseconds();
+			// End of Code Modification - Studio Map Loading
 			try {
 				BuildEntity( ent, visible, !modelFailed );
 			} catch ( idException &ex ) {
@@ -451,6 +456,12 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 					ent->shown = visible;
 				}
 			}
+			// Code Modification - Studio Map Loading
+			const int buildTime = Sys_Milliseconds() - buildStart;
+			if ( buildTime >= 500 ) {
+				common->Printf( "Studio: building %s (%s) took %d ms\n", ent->Name(), ent->ClassName(), buildTime );
+			}
+			// End of Code Modification - Studio Map Loading
 		}
 	}
 	com_editors = savedEditors;
