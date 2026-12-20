@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "renderer/Image.h"
 #include "renderer/Model.h"
@@ -2550,6 +2551,11 @@ void idCommonLocal::Frame( void ) {
 		jobSystem->BeginFrame();
 		// End of Code Modification - Job System
 
+		// Code Modification - Engine Core: reset this frame's memory arena, report memory budget overruns,
+		// apply com_simdSoA changes. Must run while no job list is running, like jobSystem->BeginFrame().
+		EngineCore_BeginFrame();
+		// End of Code Modification - Engine Core
+
 		// change SIMD implementation if required
 		if ( com_forceGenericSIMD.IsModified() ) {
 			InitSIMD();
@@ -3196,6 +3202,10 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		jobSystem->Init();
 		// End of Code Modification - Job System
 
+		// Code Modification - Engine Core: memory system (tags, frame arenas, pools) and the SoA math kernels
+		EngineCore_Init();
+		// End of Code Modification - Engine Core
+
 #ifdef ID_WRITE_VERSION
 		config_compressor = idCompressor::AllocArithmetic();
 #endif
@@ -3300,6 +3310,10 @@ void idCommonLocal::Shutdown( void ) {
 	// Code Modification - Job System: Join the worker threads once nothing (game, renderer) can submit jobs anymore.
 	jobSystem->Shutdown();
 	// End of Code Modification - Job System
+
+	// Code Modification - Engine Core: after the workers are gone nothing can use frame memory or the pools
+	EngineCore_Shutdown();
+	// End of Code Modification - Engine Core
 
 	// shut down non-portable system services
 	Sys_Shutdown();
