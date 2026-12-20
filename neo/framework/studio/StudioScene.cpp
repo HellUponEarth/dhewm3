@@ -398,7 +398,7 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 	// the session or turn a quick series of errors into a fatal one. The entity is then shown as its
 	// editor box, and other entities using the same model skip it instead of failing again.
 	const int savedEditors = com_editors;
-	com_editors |= EDITOR_GUI;
+	com_editors |= EDITOR_GUI | EDITOR_AAS;	// AAS: parsing an entityDef doesn't precache all of its media
 	for ( int i = 0; i < doc.entities.Num(); i++ ) {
 		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
