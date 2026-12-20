@@ -388,10 +388,14 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 studioScene::Sync
 ================
 */
-void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
+// Code Modification - Studio Map Loading: returns the dirty entities left once deadlineMs has passed
+int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
 	if ( !world ) {
-		return;
+		return 0;
 	}
+	int left = 0;
+	int built = 0;
+	// End of Code Modification - Studio Map Loading
 	// Code Modification - Studio Error Recovery: loading an entity's model runs game and decl code that
 	// can raise an error (common->Error), for example a model def whose anims don't fit its mesh. With
 	// EDITOR_GUI set, as id's GUI editor does, that error only throws an idException: it doesn't stop
@@ -403,6 +407,17 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
+			// Code Modification - Studio Map Loading: once the frame's time is used up, the rest waits for the
+			// next frame; at least one entity is built per frame, so a slow one can't stall the load
+			if ( deadlineMs && left == 0 && built > 0 && Sys_Milliseconds() >= deadlineMs ) {
+				left = 1;
+			}
+			if ( left ) {
+				left++;
+				continue;
+			}
+			built++;
+			// End of Code Modification - Studio Map Loading
 			const char *modelName = ent->data.args.GetString( "model" );
 			const bool modelFailed = modelName[0] && failedModels.FindIndex( modelName ) >= 0;
 			try {
@@ -425,6 +440,7 @@ void studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers ) {
 	}
 	com_editors = savedEditors;
 	// End of Code Modification - Studio Error Recovery
+	return left > 0 ? left - 1 : 0;	// Code Modification - Studio Map Loading
 }
 
 /*

@@ -317,7 +317,10 @@ public:
 
 	void					Init( void );
 	void					Shutdown( void );
-	void					Sync( studioDoc &doc, const idStrList &hiddenLayers );	// creates/updates dirty entities
+	// Code Modification - Studio Map Loading: a time limit spreads a map's first build over frames
+	// creates/updates dirty entities until deadlineMs (Sys_Milliseconds, 0 = no limit); returns how many are left
+	int						Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
+	// End of Code Modification - Studio Map Loading
 	void					FreeEntity( studioEntity *ent );
 	void					FreeAll( studioDoc &doc );
 	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering
