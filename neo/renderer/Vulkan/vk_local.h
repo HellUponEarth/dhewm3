@@ -400,7 +400,7 @@ void					VK_Graph_DependsOn( int pass, int mustFinish );
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
 // Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
-int						VK_Graph_TakeSpan( void );
+int						VK_Graph_TakeSpan( const char *name = "frame list (forward, post, 2D)" );	// Code Modification - Vulkan Renderer Pass Times: named for r_vkPassTimes
 void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
 void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
 // End of Code Modification - Vulkan Renderer Dynamic Resolution Fix

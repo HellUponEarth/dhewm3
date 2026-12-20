@@ -118,6 +118,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTessOutward` / `r_vkTessMaxRelative` | `0` / `0.25` | `0`: the highest point of the height map stays on the surface and the rest goes into it (`1`: as `displacementParms` says, out of the surface too); most displacement at a vertex as a share of its shortest edge (`0` = no limit). |
 | `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
+| `r_vkPassTimes` | `0` | Every this many frames, print each graphics pass's average GPU time in ms per frame, sorted by cost, with the render resolution. A pass that runs in several views adds up. The forward passes, post chain and 2D share the "frame list" entry. Async compute passes aren't timed. |
 | `r_vkShowScene` | `0` | Print GPU scene statistics every frame. |
 
 ## Stage 1 (foundation): what works
