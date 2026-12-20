@@ -60,7 +60,7 @@ If you have questions concerning this license or the applicable additional terms
 idCVar r_vkSparks( "r_vkSparks", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"GPU sparks replace the level's continuous spark emitters (Vulkan, needs ray tracing)" );
 idCVar r_vkSparkInterval( "r_vkSparkInterval", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"average seconds between two bursts of a spark emitter (each emitter varies it by up to 30%)" );
+	"average seconds between two bursts of a spark emitter (each emitter varies it by up to 15%)" );
 idCVar r_vkSparkCount( "r_vkSparkCount", "40", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "sparks per burst", 1, 512 );
 idCVar r_vkSparkCone( "r_vkSparkCone", "14", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"half angle (degrees) of the cone around the emitter's direction that the sparks fly in" );
@@ -73,9 +73,12 @@ idCVar r_vkSparkStreak( "r_vkSparkStreak", "0.025", CVAR_RENDERER | CVAR_FLOAT |
 idCVar r_vkSparkBrightness( "r_vkSparkBrightness", "6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"spark brightness (above 1 they reach the bloom)" );
 idCVar r_vkSparkSteps( "r_vkSparkSteps", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "ray segments of a spark's flight", 2, 32 );
-idCVar r_vkSparkLight( "r_vkSparkLight", "2.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Sparks Tuning: the first flash (r_vkSparkLight 2.5, 200 units) lit a
+// dark room five times brighter. New names so the archived old values don't keep the old strength.
+idCVar r_vkSparkLight( "r_vkSparkFlash", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the flash a burst lights its surroundings with (0 = none)" );
-idCVar r_vkSparkLightRadius( "r_vkSparkLightRadius", "200", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that flash (units)" );
+idCVar r_vkSparkLightRadius( "r_vkSparkFlashRadius", "140", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that flash (units)" );
+// End of Code Modification - Vulkan Renderer Sparks Tuning
 idCVar r_vkSparkLightTime( "r_vkSparkLightTime", "0.18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds the flash takes to fade to a third" );
 
@@ -244,11 +247,14 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 ================================================================================================
 */
 
-// an emitter's bursts: every interval seconds (its own, 0.7 to 1.3 times the average) from its own phase
+// an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
+// Code Modification - Vulkan Renderer Sparks Tuning: up to 30% let an emitter wait almost 4 s between bursts,
+// which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
 static float VK_Sparks_Interval( const vkSparkEmitter_t &e ) {
 	uint32_t state = e.seed;
-	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.7f + 0.6f * VK_Sparks_Random( state ) );
+	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_Sparks_Random( state ) );
 }
+// End of Code Modification - Vulkan Renderer Sparks Tuning
 
 static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
 	uint32_t state = VK_Sparks_Hash( e.seed ^ 0x51ed27u );

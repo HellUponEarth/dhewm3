@@ -74,9 +74,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkEmberLight` / `r_vkEmberLightRadius` | `1.5` / `220` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
-| `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 30%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
+| `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
 | `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkBrightness` / `r_vkSparkSteps` | `0.22` / `0.025` / `6` / `8` | Half width, streak length in seconds of flight, brightness, ray segments per flight. |
-| `r_vkSparkLight` / `r_vkSparkLightRadius` / `r_vkSparkLightTime` | `2.5` / `200` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
+| `r_vkSparkFlash` / `r_vkSparkFlashRadius` / `r_vkSparkLightTime` | `0.9` / `140` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
 | `r_vkSSR` / `r_vkSSRRoughness` | `1` / `0.6` | Screen space reflections first, on surfaces up to this roughness. |
@@ -398,13 +398,13 @@ ballistic); collisions don't change a particle's fade or size.
 * **GPU sparks** (`r_vkSparks`): continuous spark emitters of the world (particle stages that cycle forever,
   whose material name has "spark", on an entity that stands still, not the view weapon) are taken off the
   CPU particle model (`VK_Sparks_ReplaceStage` in `Model_prt.cpp`). Each fires one short burst of
-  `r_vkSparkCount` sparks every `r_vkSparkInterval` seconds (each emitter has its own interval within 30% and
+  `r_vkSparkCount` sparks every `r_vkSparkInterval` seconds (each emitter has its own interval within 15% and
   its own phase), in a `r_vkSparkCone` degree cone around the emitter's direction (its +Z axis, the axis
   Doom 3's particle cones are around) instead of the old steady fountain. `spark_sim.comp` flies each spark
   under gravity against the solid world with ray queries (`particle_trace.glsl`, shared with the particle
   collisions): it bounces, then rests; it cools from white hot to orange, fades, and is drawn as a small
   capsule streak along its motion. Each burst also flashes a point light at the emitter with ray traced
-  shadows (`r_vkSparkLight`), so sparks light the walls around them. Moving entities (projectile trails)
+  shadows (`r_vkSparkFlash`), so sparks light the walls around them. Moving entities (projectile trails)
   and one-shot effects (bullet impacts) keep their CPU particles and their GPU collisions. Cost: one thread
   per live spark with `r_vkSparkSteps` ray segments for its head and its tail, one draw, and one shadowed
   light per burst for a fraction of a second.
