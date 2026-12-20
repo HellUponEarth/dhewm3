@@ -2139,9 +2139,7 @@ static void StepMapLoading( void ) {
 	if ( fe->loadEntitiesLeft == 0 ) {
 		fe->loading = false;
 		const int ms = Sys_Milliseconds() - fe->loadStartTime;
-		if ( ms >= 1000 ) {
-			fe->Message( false, "loaded in %.1f s (%d materials)", ms * 0.001f, fe->loadMaterials.Num() );
-		}
+		fe->Message( false, "loaded in %.1f s (%d materials, %d entities)", ms * 0.001f, fe->loadMaterials.Num(), fe->doc.entities.Num() );
 		fe->loadMaterials.Clear();
 	}
 }
