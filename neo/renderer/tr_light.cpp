@@ -559,7 +559,19 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 		area = lref->area;
 
 		// check all the models in this area
+		// Code Modification - Area Reference Guard: Studio's first frames spun here forever (a cycle in the area's
+		// entity list); a list can't hold more references than there are entity defs, so stop and say which
+		int areaRefCount = 0;
 		for ( eref = area->entityRefs.areaNext ; eref != &area->entityRefs ; eref = eref->areaNext ) {
+			if ( ++areaRefCount > entityDefs.Num() + 1 ) {
+				static int warnings = 0;
+				if ( warnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the entity list of area %d loops (light %d '%s', entity %d '%s'); "
+					"skipping the rest of it", area->areaNum, ldef->index, ldef->lightShader ? ldef->lightShader->GetName() : "",
+					eref->entity ? eref->entity->index : -1,
+					eref->entity && eref->entity->parms.hModel ? eref->entity->parms.hModel->Name() : "" );
+				break;
+			}
+		// End of Code Modification - Area Reference Guard
 			edef = eref->entity;
 
 			// if the entity doesn't have any light-interacting surfaces, we could skip this,
