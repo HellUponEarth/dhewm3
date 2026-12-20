@@ -1441,9 +1441,9 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 	}
 
 	// add the lightweight decal surfaces
-	for ( idRenderModelDecal *decal = def->decals; decal; decal = decal->Next() ) {
-		decal->AddDecalDrawSurf( vEntity );
-	}
+	// Code Modification - Decal Batching: one drawSurf per material for the whole chain
+	idRenderModelDecal::AddDecalDrawSurfs( def->decals, vEntity );
+	// End of Code Modification - Decal Batching
 }
 
 /*
