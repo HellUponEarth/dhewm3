@@ -1094,6 +1094,10 @@ void idRenderSystemLocal::TakeScreenshot( int width, int height, const char *fil
 	byte		*buffer, *swapBuffer;
 	int			i, j;
 
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
 	takingScreenshot = true;
 
 	int	pix = width * height;
@@ -1747,6 +1751,10 @@ R_VidRestart_f
 void R_VidRestart_f( const idCmdArgs &args ) {
 	int	err;
 
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
 	// if OpenGL isn't started, do nothing
 	if ( !glConfig.isInitialized ) {
 		return;
@@ -2066,6 +2074,13 @@ void idRenderSystemLocal::Init( void ) {
 	identitySpace.modelMatrix[2*4+2] = 1.0f;
 
 	origWidth = origHeight = 0; // DG: for resetting width/height in EndFrame()
+
+	// Code Modification - Render Thread: lets the session and the console wait for the back end
+	R_RenderThread_Init();
+	// End of Code Modification - Render Thread
+	// Code Modification - Texture Streaming
+	R_ImageStreaming_Init();
+	// End of Code Modification - Texture Streaming
 }
 
 /*
@@ -2075,6 +2090,13 @@ idRenderSystemLocal::Shutdown
 */
 void idRenderSystemLocal::Shutdown( void ) {
 	common->Printf( "idRenderSystem::Shutdown()\n" );
+
+	// Code Modification - Render Thread: finish the last back end and stop the render thread
+	R_RenderThread_Shutdown();
+	// End of Code Modification - Render Thread
+	// Code Modification - Texture Streaming: cancels the reads in flight while the file system is still up
+	R_ImageStreaming_Shutdown();
+	// End of Code Modification - Texture Streaming
 
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
 
@@ -2114,6 +2136,9 @@ idRenderSystemLocal::BeginLevelLoad
 ========================
 */
 void idRenderSystemLocal::BeginLevelLoad( void ) {
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	renderModelManager->BeginLevelLoad();
 	globalImages->BeginLevelLoad();
 }
@@ -2124,6 +2149,9 @@ idRenderSystemLocal::EndLevelLoad
 ========================
 */
 void idRenderSystemLocal::EndLevelLoad( void ) {
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	renderModelManager->EndLevelLoad();
 	globalImages->EndLevelLoad();
 	// Code Modification - Vulkan Renderer: create the level's pipelines now instead of mid game.
@@ -2156,6 +2184,9 @@ idRenderSystemLocal::InitOpenGL
 ========================
 */
 void idRenderSystemLocal::InitOpenGL( void ) {
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	// if OpenGL isn't started, start it now
 	if ( !glConfig.isInitialized ) {
 		int	err;
@@ -2177,6 +2208,9 @@ idRenderSystemLocal::ShutdownOpenGL
 ========================
 */
 void idRenderSystemLocal::ShutdownOpenGL( void ) {
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 
 	R_ShutdownFrameData();
 

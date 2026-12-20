@@ -5,6 +5,9 @@
 // has no hardware derivatives). The material is evaluated once per pixel, or once per VRCS group, and
 // written to the G-buffer, with the motion vector of every pixel. Included by material_lit.comp and
 // material_unlit.comp with MATERIAL_TYPE set.
+// Code Modification - Texture Streaming: these passes write the MIP feedback (material_common.glsl)
+#define STREAM_FEEDBACK
+// End of Code Modification - Texture Streaming
 #include "material_common.glsl"
 #include "material_tiles.glsl"
 
@@ -41,6 +44,10 @@ layout( push_constant ) uniform MaterialParms {
 	float	vtLodBias;
 	uint	vtFlags;			// 1 = write the page requests, 2 = tint by level (vt_showLevels)
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming: 1 = write the MIP feedback; bits 8-10 / 11-13: the pixel x / y
+	// (mod 8) that samples this frame
+	uint	streamFlags;
+	// End of Code Modification - Texture Streaming
 } parms;
 
 // Code Modification - Vulkan Renderer Stage 12: blend layers, the math of the OpenGL blend layer program
@@ -319,6 +326,10 @@ void main() {
 
 	GBufferTexel g;
 	if ( shade ) {
+		// Code Modification - Texture Streaming: one pixel of each 8x8 block reports its texture sizes
+		streamSample = ( parms.streamFlags & 1u ) != 0u && ( uint( pixel.x ) & 7u ) == ( ( parms.streamFlags >> 8u ) & 7u )
+			&& ( uint( pixel.y ) & 7u ) == ( ( parms.streamFlags >> 11u ) & 7u );
+		// End of Code Modification - Texture Streaming
 		g = EvaluateMaterial( id, pixel, leader == i ? vec2( rate ) : vec2( 1.0 ) );
 		sharedAlbedo[i] = g.albedo;
 		sharedSpecular[i] = g.specular;

@@ -393,10 +393,12 @@ static inline uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes ) {
 // animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
 static bool VK_Tess_IsAnimated( const drawSurf_t *surf ) {
 	const viewEntity_t *space = surf->space;
-	if ( !space || !space->entityDef || !space->entityDef->parms.hModel ) {
+	// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+	if ( !space || !space->entityDef || !space->hModel ) {
 		return false;
 	}
-	return space->entityDef->parms.hModel->IsDynamicModel() != DM_STATIC;
+	return space->hModel->IsDynamicModel() != DM_STATIC;
+	// End of Code Modification - Render Thread
 }
 
 // the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
@@ -413,7 +415,8 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 		if ( VK_Tess_IsAnimated( surf ) ) {
 			// the index list may move between frames (its vertex cache block is renewed with the vertexes), the
 			// model it comes from does not
-			uintptr_t model = (uintptr_t)surf->space->entityDef->parms.hModel;
+			// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+			uintptr_t model = (uintptr_t)surf->space->hModel;
 			key = VK_Fnv( key, &model, sizeof( model ) );
 		} else {
 			const idDrawVert *v = (const idDrawVert *)verts;

@@ -1061,6 +1061,27 @@ void Mem_UpdateFreeStats( int size ) {
 
 #ifndef ID_DEBUG_MEMORY
 
+// Code Modification - Render Thread: idHeap has no lock of its own, but with r_renderThread the renderer back
+// end (texture uploads, scratch images) can allocate on the render thread while the game tics allocate on the
+// main thread. An uncontended spin lock costs a few nanoseconds per call; contention is rare because most
+// allocations go through new/malloc, not this heap. Recursive use can't happen: idHeap never calls Mem_Alloc.
+#include "framework/Atomics.h"
+
+static idAtomicPtr_t mem_heapLock;
+
+class idScopedHeapLock {
+public:
+	idScopedHeapLock() {
+		while ( !idAtomic_CASPtr( &mem_heapLock, NULL, (void *)&mem_heapLock ) ) {
+			idAtomic_Pause();
+		}
+	}
+	~idScopedHeapLock() {
+		idAtomic_SetPtr( &mem_heapLock, NULL );
+	}
+};
+// End of Code Modification - Render Thread
+
 /*
 ==================
 Mem_Alloc
@@ -1076,6 +1097,8 @@ void *Mem_Alloc( const int size ) {
 #endif
 		return malloc( size );
 	}
+	// Code Modification - Render Thread: see idScopedHeapLock
+	idScopedHeapLock lock;
 	void *mem = mem_heap->Allocate( size );
 	Mem_UpdateAllocStats( mem_heap->Msize( mem ) );
 	return mem;
@@ -1097,6 +1120,8 @@ void Mem_Free( void *ptr ) {
 		free( ptr );
 		return;
 	}
+	// Code Modification - Render Thread: see idScopedHeapLock
+	idScopedHeapLock lock;
 	Mem_UpdateFreeStats( mem_heap->Msize( ptr ) );
 	mem_heap->Free( ptr );
 }
@@ -1116,6 +1141,8 @@ void *Mem_Alloc16( const int size ) {
 #endif
 		return malloc( size );
 	}
+	// Code Modification - Render Thread: see idScopedHeapLock
+	idScopedHeapLock lock;
 	void *mem = mem_heap->Allocate16( size );
 	// make sure the memory is 16 byte aligned
 	assert( ( ((intptr_t)mem) & 15) == 0 );
@@ -1140,6 +1167,8 @@ void Mem_Free16( void *ptr ) {
 	}
 	// make sure the memory is 16 byte aligned
 	assert( ( ((intptr_t)ptr) & 15) == 0 );
+	// Code Modification - Render Thread: see idScopedHeapLock
+	idScopedHeapLock lock;
 	mem_heap->Free16( ptr );
 }
 
@@ -1160,6 +1189,8 @@ Mem_ClearedAlloc
 ==================
 */
 void Mem_AllocDefragBlock( void ) {
+	// Code Modification - Render Thread: see idScopedHeapLock
+	idScopedHeapLock lock;
 	mem_heap->AllocDefragBlock();
 }
 

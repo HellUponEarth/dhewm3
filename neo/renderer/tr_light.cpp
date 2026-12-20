@@ -406,6 +406,17 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 
 	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, vModel->modelMatrix );
 
+	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the entityDef
+	vModel->hModel = def->parms.hModel;
+	vModel->entityIndex = def->index;
+	vModel->xrayIndex = def->parms.xrayIndex;
+	vModel->noShadow = def->parms.noShadow;
+	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
+	vModel->origin = def->parms.origin;
+	vModel->axis = def->parms.axis;
+	vModel->referenceBounds = def->referenceBounds;
+	// End of Code Modification - Render Thread
+
 	// we may not have a viewDef if we are just creating shadows at entity creation time
 	if ( tr.viewDef ) {
 		myGlMultMatrix( vModel->modelMatrix, tr.viewDef->worldSpace.modelViewMatrix, vModel->modelViewMatrix );
@@ -509,6 +520,10 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->falloffImage = light->falloffImage;
 	vLight->lightShader = light->lightShader;
 	vLight->shaderRegisters = NULL;		// allocated and evaluated in R_AddLightSurfaces
+	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the lightDef
+	vLight->noSpecular = light->parms.noSpecular;
+	vLight->parallel = light->parms.parallel;
+	// End of Code Modification - Render Thread
 
 	// link the view light
 	vLight->next = tr.viewDef->viewLights;
@@ -1139,11 +1154,18 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 
 	// continously animating models (particle systems, etc) will have their snapshot updated every single view
 	if ( callbackUpdate || ( model->IsDynamicModel() == DM_CONTINUOUS && def->dynamicModelFrameCount != tr.frameCount ) ) {
+		// Code Modification - Render Thread: game code (model traces) can get here while the back end of the
+		// previous frame draws this same snapshot; it is rebuilt in place, so the back end finishes first
+		R_RenderThread_Sync();
+		// End of Code Modification - Render Thread
 		R_ClearEntityDefDynamicModel( def );
 	}
 
 	// if we don't have a snapshot of the dynamic model, generate it now
 	if ( !def->dynamicModel ) {
+		// Code Modification - Render Thread: see above, the cached snapshot is reused in place
+		R_RenderThread_Sync();
+		// End of Code Modification - Render Thread
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
 		def->cachedDynamicModel = model->InstantiateDynamicModel( &def->parms, tr.viewDef, def->cachedDynamicModel );

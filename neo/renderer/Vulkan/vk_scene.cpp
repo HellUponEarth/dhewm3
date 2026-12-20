@@ -1129,7 +1129,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		if ( view->isSubview && material->SuppressInSubview() ) {
 			continue;
 		}
-		if ( view->isXraySubview && surf->space->entityDef && surf->space->entityDef->parms.xrayIndex != 2 ) {
+		// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+		if ( view->isXraySubview && surf->space->entityDef && surf->space->xrayIndex != 2 ) {
 			continue;
 		}
 		// End of Code Modification - Vulkan Renderer Stage 6
@@ -1178,14 +1179,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			inst.flags |= VK_INSTANCE_POLYGON_OFFSET;
 		}
 		// End of Code Modification - Vulkan Renderer Polygon Offset Fix
-		const idRenderEntityLocal *def = space->entityDef;
-		if ( def ) {
-			inst.entity = (uint32_t)def->index + 1;
-			if ( def->parms.noShadow ) {
+		// Code Modification - Render Thread: the render snapshot, the entityDef is only an identity here
+		if ( space->entityDef ) {
+			inst.entity = (uint32_t)space->entityIndex + 1;
+			if ( space->noShadow ) {
 				inst.flags |= VK_INSTANCE_NO_SHADOWS;
 			}
 			// last frame's transform for velocity; an entity seen first (or after a gap) has none
-			std::unordered_map<int, vkPrevTransform_t>::iterator it = vks.prevTransforms.find( def->index );
+			std::unordered_map<int, vkPrevTransform_t>::iterator it = vks.prevTransforms.find( space->entityIndex );
 			// Code Modification - Vulkan Renderer Stage 6: other views have no velocity (no history to reproject)
 			if ( historyView && it != vks.prevTransforms.end() ) {
 				if ( it->second.serial + 1 >= vkr.frameSerial && it->second.serial != vkr.frameSerial ) {
@@ -1193,6 +1194,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				}
 			}
 		}
+		// End of Code Modification - Render Thread
 		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
 		// Code Modification - Vulkan Renderer Stage 4: pass flags and the material inputs
 		if ( isDecal ) {
@@ -1245,7 +1247,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( inst.flags & VK_INSTANCE_PERFORATED ) {
 						VK_SetAlphaInfo( surf, inst );
 					}
-					inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityDef->index + 1 : 0;
+					// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+					inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
 					// an id of its own (offset material key): the culling pass clears its visibility bit
 					inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
 					vkGpuSurface_t surface;

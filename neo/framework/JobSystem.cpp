@@ -134,6 +134,19 @@ static SDL_Thread *JobCreateThread( int ( SDLCALL *func )( void * ), const char 
 #endif
 // End of Code Modification - Job Graph
 
+// Code Modification - Render Thread: job domains. Every list belongs to the thread that started the work: the
+// main thread (0), a registered thread such as the render thread (its index), and a list submitted from inside
+// a job belongs to that job's domain. Workers run jobs of every domain, but the main thread and registered
+// threads only help with lists of their own domain while they wait. Otherwise the main thread could end up
+// running a render thread job (Vulkan recording) in the middle of the game logic, and a job that waits for the
+// main thread could then never finish.
+#if defined( _MSC_VER )
+	static __declspec( thread ) int	jobDomain = -1;
+#else
+	static __thread int				jobDomain = -1;
+#endif
+// End of Code Modification - Render Thread
+
 idCVar com_jobs( "com_jobs", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
 	"use the multithreaded job system. 0 = original single-threaded path (jobs run inline on the calling thread), 1 = run jobs on worker threads" );
 idCVar com_jobThreads( "com_jobThreads", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -238,6 +251,9 @@ public:
 	idList<idJobListLocal *> dependents;	// held lists to release when this one finishes
 	int						pendingDeps;
 	int						slot;			// index in the slot table while published, else -1
+	// Code Modification - Render Thread: see jobDomain, set by SubmitList()
+	int						domain;
+	// End of Code Modification - Render Thread
 };
 
 /*
@@ -283,7 +299,9 @@ public:
 private:
 	void					RunJob( idJobListLocal *list, int index );
 	bool					TakeFromList( idJobListLocal *list, int &index );
-	bool					RunAnyJob( int scanStart );
+	// Code Modification - Render Thread: domain >= 0 only takes lists of that domain (see jobDomain)
+	bool					RunAnyJob( int scanStart, int domain = -1 );
+	// End of Code Modification - Render Thread
 	void					PublishLocked( idJobListLocal *list, idList<idJobListLocal *> &runInline );
 	void					FinishList( idJobListLocal *list );
 	void					RunListInline( idJobListLocal *list );
@@ -370,6 +388,7 @@ idJobListLocal::idJobListLocal( idJobSystemLocal *owner_, const char *name_ ) {
 	pendingDeps = 0;
 	LIST_SET( state, JOBLIST_IDLE );
 	slot = -1;
+	domain = -1;	// Code Modification - Render Thread
 }
 
 idJobListLocal::~idJobListLocal( void ) {
@@ -498,6 +517,7 @@ int idJobSystemLocal::RegisterThread( const char *name ) {
 	const int index = MAX_JOB_THREADS + 1 + JobAtomicAdd( &nextThreadSlot, 1 );
 	if ( index < MAX_JOB_THREAD_SLOTS ) {
 		jobThreadIndex = index;
+		jobDomain = index;	// Code Modification - Render Thread: its lists form a domain of their own
 		return index;
 	}
 	common->Warning( "Job system: no free thread slot for '%s'", name ? name : "?" );
@@ -519,9 +539,14 @@ void idJobSystemLocal::RunJob( idJobListLocal *list, int index ) {
 	const int numJobs = list->numJobs;
 	const double start = Sys_MillisecondsPrecise();
 	{
+		// Code Modification - Render Thread: lists submitted by this job belong to the same domain
+		const int savedDomain = jobDomain;
+		jobDomain = list->domain;
+		// End of Code Modification - Render Thread
 		D3P_BeginCPUSampleDynamic( jobZone, list->name.c_str() );
 		job.func( job.data, job.begin, job.end );
 		D3P_EndCPUSample( jobZone );
+		jobDomain = savedDomain;	// Code Modification - Render Thread
 	}
 	LIST_ADD( list->busyMicroSec, (int)( ( Sys_MillisecondsPrecise() - start ) * 1000.0 ) );
 
@@ -554,7 +579,7 @@ Scans the slot table for any published list with a job left and runs one job.
 Returns false when no work was found.
 ========================
 */
-bool idJobSystemLocal::RunAnyJob( int scanStart ) {
+bool idJobSystemLocal::RunAnyJob( int scanStart, int domain ) {
 #if ID_JOBS_HAVE_THREADS
 	const int highWater = JobAtomicGet( &slotHighWater );
 	if ( highWater <= 0 ) {
@@ -568,7 +593,9 @@ bool idJobSystemLocal::RunAnyJob( int scanStart ) {
 		JobAtomicAdd( &s.users, 1 );
 		idJobListLocal *list = (idJobListLocal *)JobAtomicGetPtr( &s.list );
 		int index = -1;
-		const bool took = ( list != NULL ) && TakeFromList( list, index );
+		// Code Modification - Render Thread: the waiting main / render thread keeps to its own domain
+		const bool took = ( list != NULL ) && ( domain < 0 || list->domain == domain ) && TakeFromList( list, index );
+		// End of Code Modification - Render Thread
 		// the reserved job keeps the list alive (it can't finish without it), so the slot can be released now
 		JobAtomicAdd( &s.users, -1 );
 		if ( took ) {
@@ -746,6 +773,7 @@ void idJobSystemLocal::SubmitList( idJobListLocal *list ) {
 	assert( !list->running );
 
 	list->numJobs = list->jobs.Num();
+	list->domain = jobDomain;	// Code Modification - Render Thread
 	LIST_SET( list->nextJob, 0 );
 	LIST_SET( list->numDone, 0 );
 	LIST_SET( list->busyMicroSec, 0 );
@@ -803,7 +831,10 @@ void idJobSystemLocal::WaitList( idJobListLocal *list ) {
 			break;
 		}
 		// own list blocked by dependencies or all of its jobs running elsewhere: help with any other work
-		if ( RunAnyJob( scanStart++ ) ) {
+		// Code Modification - Render Thread: workers help with any domain, the main / render thread with its own
+		const bool isWorker = jobThreadIndex >= 1 && jobThreadIndex <= MAX_JOB_THREADS;
+		if ( RunAnyJob( scanStart++, isWorker ? -1 : jobDomain ) ) {
+		// End of Code Modification - Render Thread
 			continue;
 		}
 #if ID_JOBS_HAVE_THREADS
@@ -1050,6 +1081,7 @@ void idJobSystemLocal::Init( void ) {
 		return;
 	}
 	jobThreadIndex = 0;	// Init() runs on the main thread
+	jobDomain = 0;		// Code Modification - Render Thread
 #if ID_JOBS_HAVE_THREADS
 	mutex = SDL_CreateMutex();
 	workCond = JobCondCreate();

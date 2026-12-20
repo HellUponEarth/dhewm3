@@ -270,6 +270,9 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 
 		if ( canonical.Icmp( model->Name() ) == 0 ) {
 			if ( !model->IsLoaded() ) {
+				// Code Modification - Render Thread: models are loaded while the back end is idle
+				R_RenderThread_Sync();
+				// End of Code Modification - Render Thread
 				// reload it if it was purged
 				model->LoadModel();
 			} else if ( insideLevelLoad && !model->IsLevelLoadReferenced() ) {
@@ -284,6 +287,10 @@ idRenderModel *idRenderModelManagerLocal::GetModel( const char *modelName, bool 
 	}
 
 	// see if we can load it
+
+	// Code Modification - Render Thread: models are loaded while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 
 	// determine which subclass of idRenderModel to initialize
 
@@ -361,6 +368,9 @@ idRenderModelManagerLocal::FreeModel
 =================
 */
 void idRenderModelManagerLocal::FreeModel( idRenderModel *model ) {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( !model ) {
 		return;
 	}
@@ -428,6 +438,9 @@ idRenderModelManagerLocal::RemoveModel
 =================
 */
 void idRenderModelManagerLocal::RemoveModel( idRenderModel *model ) {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	int index = models.FindIndex( model );
 	hash.RemoveIndex( hash.GenerateKey( model->Name(), false ), index );
 	models.RemoveIndex( index );
@@ -439,6 +452,9 @@ idRenderModelManagerLocal::ReloadModels
 =================
 */
 void idRenderModelManagerLocal::ReloadModels( bool forceAll ) {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( forceAll ) {
 		common->Printf( "Reloading all model files...\n" );
 	} else {
@@ -482,6 +498,9 @@ idRenderModelManagerLocal::FreeModelVertexCaches
 =================
 */
 void idRenderModelManagerLocal::FreeModelVertexCaches() {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	for ( int i = 0 ; i < models.Num() ; i++ ) {
 		idRenderModel *model = models[i];
 		model->FreeVertexCache();
@@ -494,6 +513,9 @@ idRenderModelManagerLocal::BeginLevelLoad
 =================
 */
 void idRenderModelManagerLocal::BeginLevelLoad() {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	insideLevelLoad = true;
 
 	for ( int i = 0 ; i < models.Num() ; i++ ) {
@@ -517,6 +539,9 @@ idRenderModelManagerLocal::EndLevelLoad
 =================
 */
 void idRenderModelManagerLocal::EndLevelLoad() {
+	// Code Modification - Render Thread: models are loaded and freed while the back end is idle
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	common->Printf( "----- idRenderModelManagerLocal::EndLevelLoad -----\n" );
 
 	int start = Sys_Milliseconds();

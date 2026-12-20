@@ -347,6 +347,11 @@ typedef struct viewLight_s {
 	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
 	bool					clusteredForward;
 	// End of Code Modification - Clustered Forward
+
+	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
+	bool					noSpecular;
+	bool					parallel;
+	// End of Code Modification - Render Thread
 } viewLight_t;
 
 
@@ -374,6 +379,19 @@ typedef struct viewEntity_s {
 
 	float				modelMatrix[16];		// local coords to global coords
 	float				modelViewMatrix[16];	// local coords to eye coords
+
+	// Code Modification - Render Thread: render snapshot. With r_renderThread the back end runs while the game
+	// logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the
+	// viewEntity is created) and uses entityDef only as an identity, never dereferences it.
+	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
+	int					entityIndex;			// entityDef->index, -1 without an entityDef
+	int					xrayIndex;
+	bool				noShadow;
+	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
+	idVec3				origin;
+	idMat3				axis;
+	idBounds			referenceBounds;		// model space
+	// End of Code Modification - Render Thread
 } viewEntity_t;
 
 
@@ -1659,6 +1677,38 @@ TR_BACKEND
 
 
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds );
+
+/*
+=============================================================
+
+RENDER THREAD (RenderThread.cpp)
+
+Code Modification - Render Thread: frame pipelining. With r_renderThread 1 the back end of frame n runs on
+its own thread while the game logic (the session's game tics) of frame n+1 runs. The main thread waits for
+the back end (R_RenderThread_Sync) before anything else touches renderer state: the front end, image,
+model and level loads, renderer commands. See docs/EngineCore.md.
+
+=============================================================
+*/
+
+void	R_RenderThread_Init( void );
+void	R_RenderThread_Shutdown( void );
+// EndFrame: applies r_renderThread, true when this frame's back end goes to the render thread
+bool	R_RenderThread_BeginHandOff( void );
+// EndFrame: images and cinematic frames the commands need are loaded here, on the main thread
+void	R_RenderThread_Prepass( const emptyCommand_t *cmds );
+// EndFrame: the commands wait for the overlap window; afterBackEnd runs on the main thread once they ran
+void	R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( void ) );
+// main thread: the back end is idle when this returns (runs a pending one here); no-op on the render thread
+void	R_RenderThread_Sync( void );
+// true while a kicked back end has not finished, main thread only
+bool	R_RenderThread_Busy( void );
+bool	R_RenderThread_IsCurrent( void );
+// true where the back end may run off the main thread (render thread, job workers while it is on): no file loads
+bool	R_RenderThread_MustDeferLoads( void );
+// render thread: an image the back end found unloaded, loaded by the main thread at the next sync
+void	R_RenderThread_QueueImageLoad( idImage *image );
+// End of Code Modification - Render Thread
 
 
 /*

@@ -658,6 +658,8 @@ set(src_renderer
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
 	renderer/RenderSystem_init.cpp
+	renderer/RenderThread.cpp		# Code Modification - Render Thread
+	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp
@@ -715,6 +717,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
+	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
@@ -762,6 +765,7 @@ set(src_framework
 	framework/JobSystem.cpp # Code Modification - Job System
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
+	framework/StreamingIO.cpp # Code Modification - Streaming I/O
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp

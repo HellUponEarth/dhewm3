@@ -678,6 +678,9 @@ to handle mirrors,
 extern void R_SetupViewFrustum( viewDef_t* viewDef );
 extern void R_SetupProjection( viewDef_t * viewDef );
 void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
+	// Code Modification - Render Thread: the back end is idle before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 #ifndef	ID_DEDICATED
 	renderView_t	copy;
 

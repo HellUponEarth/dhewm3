@@ -88,6 +88,9 @@ typedef struct {
 	float		vtLodBias;
 	uint32_t	vtFlags;
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming: MIP feedback (VK_Stream_BeginView)
+	uint32_t	streamFlags;
+	// End of Code Modification - Texture Streaming
 } vkMaterialParms_t;
 
 typedef struct {
@@ -159,7 +162,8 @@ static struct {
 	nvrhi::BufferHandle				args;
 
 	nvrhi::BindingSetHandle			classifySet, argsSet, materialSet, updateSet, debugSet;
-	const void *					setKey[22];	// Code Modification - Vulkan Renderer Stage 12: + virtual texturing buffers
+	// Code Modification - Texture Streaming: 23 with the MIP feedback buffer
+	const void *					setKey[23];	// Code Modification - Vulkan Renderer Stage 12: + virtual texturing buffers
 	int								vtSlot;		// Code Modification - Vulkan Renderer Stage 12: feedback readback, -1 = none
 
 	// this view
@@ -252,6 +256,9 @@ void VK_Material_Init( void ) {
 	}
 	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// Code Modification - Vulkan Renderer Stage 5: view depth
 	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1 ) );	// Code Modification - Vulkan Renderer Stage 12: VT feedback
+	// Code Modification - Texture Streaming: MIP feedback (binding 392 in material_common.glsl)
+	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 2 ) );
+	// End of Code Modification - Texture Streaming
 	// Code Modification - Vulkan Renderer Stage 12: the material and decal passes share the push constants
 	material.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
 	vkm.materialLayout = vkr.device->createBindingLayout( material );
@@ -483,12 +490,13 @@ static void VK_UpdatePaintVolume( void ) {
 // End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////
 
 static void VK_EnsureMaterialSets( void ) {
-	const void *key[22] = {	// Code Modification - Vulkan Renderer Stage 12: 22
+	// Code Modification - Texture Streaming: 23 with the MIP feedback buffer
+	const void *key[23] = {	// Code Modification - Vulkan Renderer Stage 12: 22
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
 		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(),
-		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), NULL };	// Code Modification - Vulkan Renderer Stage 12
+		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(), NULL };	// Code Modification - Vulkan Renderer Stage 12
 	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
 		return;
 	}
@@ -536,6 +544,9 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );	// Code Modification - Vulkan Renderer Stage 5
 	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1, VK_VT_FeedbackBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming
+	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 2, VK_Stream_FeedbackBuffer() ) );
+	// End of Code Modification - Texture Streaming
 	material.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );	// Code Modification - Vulkan Renderer Stage 12
 	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
 
@@ -593,6 +604,9 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 		VK_VT_ClearFeedback( cmd );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming: "not sampled" for every slot, then the passes write their requests
+	VK_Stream_ClearFeedback( cmd );
+	// End of Code Modification - Texture Streaming
 	for ( int type = 0; type < VK_NUM_MATERIAL_TYPES; type++ ) {
 		nvrhi::ComputeState typeState;
 		typeState.pipeline = vkm.typePipelines[type];
@@ -607,6 +621,9 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 		VK_VT_CopyFeedback( cmd, vkm.vtSlot );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming
+	VK_Stream_CopyFeedback( cmd );
+	// End of Code Modification - Texture Streaming
 }
 
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
@@ -688,6 +705,9 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 		vkm.vtSlot = VK_VT_RecordSlot();
 	}
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming: the history view reports which texture sizes it sampled
+	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
+	// End of Code Modification - Texture Streaming
 	VK_EnsureMaterialSets();
 
 	VK_VisBuffer_RenderSize( &vkm.renderWidth, &vkm.renderHeight );

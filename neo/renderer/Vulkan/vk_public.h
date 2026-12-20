@@ -71,6 +71,15 @@ void	VK_EndLevelLoad( void );
 int		VK_RayQuery_Submit( const float start[3], const float end[3], int flags );
 int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
 // End of Code Modification - GPU Ray Queries
+// Code Modification - Texture Streaming: the material pass's MIP feedback (vk_stream.cpp), per bindless texture
+// slot 1 + log2 of the texture size the samples wanted (0 = not sampled); the newest finished readback.
+// sequence changes with each new readback. Main thread while the back end is idle.
+const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence );
+// bindless slot of a GL texture name, -1 = none (vk_glemu.cpp); no side effects
+int		VK_GLEmu_TextureSlot( unsigned int texnum );
+// the material passes write the feedback only while something is streamed
+void	VK_Stream_Enable( bool enable );
+// End of Code Modification - Texture Streaming
 
 #else // !D3_VULKAN
 
@@ -88,6 +97,11 @@ inline void VK_Scene_FreeCacheBlock( int ) {}
 inline void VK_EndLevelLoad( void ) {}
 inline int VK_RayQuery_Submit( const float *, const float *, int ) { return -1; }	// Code Modification - GPU Ray Queries
 inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; }	// Code Modification - GPU Ray Queries
+// Code Modification - Texture Streaming
+inline const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) { *count = 0; *sequence = 0; return NULL; }
+inline int VK_GLEmu_TextureSlot( unsigned int ) { return -1; }
+inline void VK_Stream_Enable( bool ) {}
+// End of Code Modification - Texture Streaming
 
 #endif // D3_VULKAN
 

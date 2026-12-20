@@ -10,9 +10,10 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Job graph, memory system, SoA math | This change |
-| 2 | Frame pipelining: render thread, double-buffered render snapshot | Next |
-| 3 | Streaming service (async I/O, budgets) and texture mip streaming from MIP feedback | After step 2 |
+| 1 | Job graph, memory system, SoA math | Done (PR 83) |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, off by default until tested in game) |
+| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streaming`, off by default until tested in game) |
+| 4 | Geometry and BLAS streaming | Later: Doom 3 levels fit in memory, so it only pays off for large mod levels |
 
 Renderer internals of the same spec (frame graph resource declarations with automatic barriers, transient
 memory aliasing, per-pass GPU timings for dynamic resolution, reverse-Z, camera-relative rendering, one
@@ -56,7 +57,7 @@ the thread-safety rules jobs must follow).
 | Fixed lists | `idFixedList<T>`: capacity set once (startup or level load), never grows; a full list refuses the element and counts an overrun for its tag, like the renderer's hard limits on lights, decals and IDs per grid cell. |
 | Tagged blocks | `Mem_AllocTagged()` / `Mem_FreeTagged()`: thread-safe aligned allocation for big blocks that a system divides itself. |
 
-Doom 3's own heap (`Mem_Alloc`) is unchanged and stays main-thread only.
+Doom 3's own heap (`Mem_Alloc`) keeps its allocator but now takes a spin lock, because with `r_renderThread` the back end can allocate (texture uploads) while the game tics allocate on the main thread.
 
 | Cvar / command | Default | Meaning |
 | --- | --- | --- |
@@ -90,10 +91,110 @@ times for box culling, 9 to 16 times for sphere culling, 3 to 6 times for the OB
 from the reference. The OBB test was also compared with an exact separating axis test (`idBox`) on
 1 million pairs and missed no overlap.
 
-## Next: frame pipelining (step 2)
+## Frame pipelining (`renderer/RenderThread.cpp`)
 
-The game runs frame n+1 on the main thread while a render thread records and submits frame n. At the end
-of each frame the front end copies everything the renderer needs (view definitions, entity and light
-parameters, transforms, bone matrices, decals, particle and spark emitters) into a snapshot in the frame
-arena. The back end only reads that snapshot, never live game or render world objects. The main thread
-waits for the render thread once per frame, before the arena of two frames ago is reused.
+With `r_renderThread 1` the back end of frame n (Vulkan command recording and submission) runs on a render
+thread while the game logic of frame n+1 runs on the main thread:
+
+```
+main:    ... front end n | EndFrame: hand off n | events | game tics n+1 .......... | ImGui, front end n+1 ...
+render:                                                  | back end n (overlap) |
+```
+
+Only the game tics overlap the back end. The front end, the image and model managers, the vertex cache,
+the GL texture emulation and ImGui were written for one thread, so everything except the game tics stays
+ordered with the back end. The game tics (physics, AI, scripts, animation) are the part of the frame that
+never touches GPU resources, and in busy scenes a large part of the CPU frame. How the overlap stays safe:
+
+| What the game tics change | How the back end is protected |
+| --- | --- |
+| entityDefs and lightDefs (moved, freed) | The back end reads the render snapshot copied into `viewEntity_t` / `viewLight_t` when the view was built (model, entity index, shader parms, origin, axis, bounds, xray index, noShadow, noSpecular, parallel). `entityDef` / `lightDef` are only compared, never read. |
+| Freed triangle surfaces and vertex cache blocks | They are deferred as before. The frame memory reset and `vertexCache.EndFrame()` run after the back end has finished (the after-back-end step at the next sync), not inside `EndFrame()`. |
+| An entity's dynamic model rebuilt in place (model traces on an animated entity) | `R_EntityDefDynamicModel()` waits for the back end first. |
+| Image, model and level loads, renderer / system / tool commands, screenshots, `vid_restart` | These entry points call `R_RenderThread_Sync()`, which waits for the back end (or runs a back end that hasn't started yet). |
+| Ray query answers | The back end keeps the material's decl index; `VK_RayQuery_Result()` looks the material up on the game's thread. |
+
+The render thread never reads files. Images it meets unloaded are drawn white for that frame and loaded by
+the main thread at the next sync; images of the frame's materials and cinematic frames are loaded or decoded
+on the main thread before the hand-off. Prints from the render thread and from job workers go to a queue the
+main thread prints. An error on the render thread ends that back end and is raised again on the main thread.
+
+Job domains: a job list belongs to the thread that started the work (lists submitted from a job inherit its
+domain). Workers run jobs of every domain, but the main thread and the render thread only help with their
+own lists while they wait. Otherwise the main thread could run a render thread job in the middle of the
+game logic, and that job could wait for the main thread.
+
+When nothing opens the overlap window (menus, loading screens, multiplayer, demos), the main thread runs
+the waiting back end itself at the next sync, in the original order. The ImGui frame starts after the game
+tics when the render thread is on, because the previous frame's ImGui draw data is rendered by that back end.
+
+| Cvar | Default | Meaning |
+| --- | --- | --- |
+| `r_renderThread` | `0` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
+| `r_showRenderThread` | `0` | Prints once a second how many back ends ran on the render thread, how many on the main thread, and how long the main thread waited. |
+
+Cost: one thread (8 MB stack) once enabled, a few microseconds per frame for the hand-off and the image /
+cinematic prepass, and about 150 bytes more per `viewEntity_t`. The main thread waits only when the back
+end takes longer than the game tics. Known limits: the back end still reads triangle data of the frame it
+draws on the CPU in two places (particle collision vertexes, ember birth triangles); if the game frees a
+decal of a burning body in the same frame, the embers can read freed decal vertexes for that frame (wrong
+ember positions for one frame at worst). A `common->Error` on a job worker during the back end is not
+handed to the main thread (as before this change).
+
+## Streaming I/O (`framework/StreamingIO.h`)
+
+One I/O thread reads byte ranges of files for every streaming system. The file system has no lock, so
+the main thread finds and opens the file and hands the `idFile` over; the thread only seeks and reads it
+(each opened file has its own handle, also inside a `.pk4`), and the main thread closes it when the request
+is released. Requests sit in a fixed table of 512, are taken by priority and then in order, and are polled
+(`StreamIO_Status`); the destination memory stays the caller's. Without threads (dedicated server) a read
+happens when its status is asked for.
+
+## Texture streaming (`renderer/ImageStreaming.cpp`, `renderer/Vulkan/vk_stream.cpp`)
+
+Built on the image cache (`imagecache/*.dds`, see `VulkanRenderer.md`): its files hold every mip level,
+largest first, so any set of the smaller levels is one contiguous read.
+
+```
+level load:  header + levels <= image_streamMinSize  ->  texture with those levels (fast, small)
+GPU frame n: material pass, 1 pixel in 64 (rotating) -> atomicMax( feedback[bindless slot], wanted size )
+CPU n+2..3:  readback -> wanted level per image (held 120 frames) -> reads, largest gap first, within budget
+I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them as a new, larger texture
+```
+
+* **Wanted size.** Each sample in the material pass knows its UV gradients; the size at which one texel
+  covers one pixel (minor axis, capped at 16:1 like anisotropic filtering) is the level it needs. The
+  feedback is per bindless slot, in normalized texture coordinates, so it doesn't depend on what is resident.
+* **Residency.** A streamed image's GPU texture holds the levels from its resident level down; shaders
+  sample normalized coordinates, so a texture with fewer levels is the same image at a lower resolution.
+  `uploadWidth`/`uploadHeight` keep the full size (GUIs and materials take sizes from them). An upgrade
+  creates a new texture with a new bindless slot; the old one lives until the frames that used it finished.
+* **Budget.** `image_streamBudgetMB` covers all streamed images. Upgrades go in order of the largest gap;
+  when they don't fit, images not drawn for `image_streamKeepFrames` frames go back to their small levels
+  first. If the total is over budget (the budget was lowered), the least needed images give levels back.
+* **Missing data.** An image draws with what it has until its levels arrive. Images drawn but never in the
+  feedback (forward pass, GUIs, translucent surfaces) stream to full size with the lowest priority. Images of
+  materials that must stay sharp (`allowDownSize` off: GUIs, `nopicmip`, `highquality`) are never streamed.
+* **Not streamed:** uncompressed images, cube maps, image programs that aren't in the cache, virtual textures.
+
+| Cvar | Default | |
+| --- | --- | --- |
+| `image_streaming` | `0` | `1` streams cached images (for images loaded after the change). Turning it off streams everything back to full size. |
+| `image_streamMinSize` | `256` | Levels at or below this size are always resident. |
+| `image_streamBudgetMB` | `4096` | Video memory for streamed images. |
+| `image_streamUploadMB` | `48` | Read and upload limit per frame (reads in flight: twice this). |
+| `image_streamBias` | `0` | Levels sharper (+) or blurrier (-) than the feedback asks for. |
+| `image_streamHoldFrames` / `image_streamKeepFrames` | `120` / `600` | How long a request is held; frames unused before an image may shrink. |
+| `image_showStreaming` | `0` | Prints images, resident MB, reads and uploads once a second. |
+
+`imageStreamingInfo` prints the state (`imageStreamingInfo all` lists every image).
+
+**Cost.** GPU: clearing and copying the feedback buffer (4 bytes per bindless slot, at most 1 MB) and one
+atomic per texture sample in 1 of 64 pixels, well under 0.1 ms at 1080p. CPU: one pass over the streamed
+images per frame, plus the uploads of the levels that arrive (at most `image_streamUploadMB` per frame). With
+`image_streaming 0` and no streamed images, the material pass writes no feedback (a flag in its push
+constants) and the update returns at once.
+
+**Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
+old and new texture yet). `listImages` shows the full size of streamed images. The tessellation's height
+maps can be streamed too, which lowers displacement detail until their levels arrive.

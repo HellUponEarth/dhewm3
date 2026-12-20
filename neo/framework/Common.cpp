@@ -440,6 +440,16 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		return;
 	}
 
+	// Code Modification - Render Thread: the console, the log file and the redirect buffer are main thread
+	// only, so prints of the render thread are queued and printed by the main thread (EngineCore_FlushPrints)
+	if ( EngineCore_IsPrintQueueThread() ) {
+		idStr::vsnPrintf( msg, MAX_PRINT_MSG_SIZE - 1, fmt, args );
+		msg[MAX_PRINT_MSG_SIZE - 1] = '\0';
+		EngineCore_QueuePrint( msg );
+		return;
+	}
+	// End of Code Modification - Render Thread
+
 	// optionally put a timestamp at the beginning of each print,
 	// so we can see how long different init sections are taking
 	if ( com_timestampPrints.GetInteger() ) {
@@ -610,7 +620,9 @@ void idCommonLocal::Warning( const char *fmt, ... ) {
 
 	Printf( S_COLOR_YELLOW "WARNING: " S_COLOR_RED "%s\n", msg );
 
-	if ( warningList.Num() < MAX_WARNING_LIST ) {
+	// Code Modification - Render Thread: the warning list has no lock, the queued print above is enough
+	if ( warningList.Num() < MAX_WARNING_LIST && !EngineCore_IsPrintQueueThread() ) {
+	// End of Code Modification - Render Thread
 		warningList.AddUnique( msg );
 	}
 }
@@ -715,6 +727,20 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 
 	int code = ERP_DROP;
 
+	// Code Modification - Render Thread: an error of the render thread ends its back end here and is raised
+	// again by the main thread (EngineCore_TakeThreadError); the session can only be stopped from the main thread
+	if ( EngineCore_IsPrintQueueThread() ) {
+		char threadMsg[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
+		va_end( argptr );
+		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		if ( EngineCore_DeferThreadError( threadMsg, false ) ) {
+			throw idException( threadMsg );
+		}
+	}
+	// End of Code Modification - Render Thread
+
 	// always turn this off after an error
 	com_refreshOnPrint = false;
 
@@ -804,6 +830,19 @@ Dump out of the game to a system dialog
 */
 void idCommonLocal::FatalError( const char *fmt, ... ) {
 	va_list		argptr;
+
+	// Code Modification - Render Thread: see Error(), the main thread shuts down
+	if ( EngineCore_IsPrintQueueThread() ) {
+		char threadMsg[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
+		va_end( argptr );
+		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		if ( EngineCore_DeferThreadError( threadMsg, true ) ) {
+			throw idException( threadMsg );
+		}
+	}
+	// End of Code Modification - Render Thread
 
 	// if we got a recursive error, make it fatal
 	if ( com_errorEntered ) {
@@ -2571,8 +2610,17 @@ void idCommonLocal::Frame( void ) {
 
 		eventLoop->RunEventLoop();
 
+		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is
+		// rendered by the back end while the game tics run (inside session->Frame()), so the new ImGui frame
+		// starts after them, see below. Without it this is the original place.
+		const bool renderThreadFrame = EngineCore_RenderThreadActive();
+		if ( !renderThreadFrame ) {
+		// End of Code Modification - Render Thread
 		// DG: prepare new ImGui frame - I guess this is a good place, as all new events should be available?
 		D3::ImGuiHooks::NewFrame();
+		// Code Modification - Render Thread
+		}
+		// End of Code Modification - Render Thread
 
 		Com_UpdateFrameTime(); // DG: put updating com_frameTime into a function
 
@@ -2580,11 +2628,28 @@ void idCommonLocal::Frame( void ) {
 
 		if ( idAsyncNetwork::IsActive() ) {
 			if ( idAsyncNetwork::serverDedicated.GetInteger() != 1 ) {
+				// Code Modification - Render Thread: no overlap window here, the ImGui frame starts once the
+				// previous back end is done
+				if ( renderThreadFrame ) {
+					EngineCore_SyncRenderThread();
+					EngineCore_FlushPrints();
+					D3::ImGuiHooks::NewFrame();
+				}
+				// End of Code Modification - Render Thread
 				session->GuiFrameEvents();
 				session->UpdateScreen( false );
 			}
 		} else {
 			session->Frame();
+
+			// Code Modification - Render Thread: the game tics are done and the back end is idle again
+			// (session->Frame() closed the overlap window), now the ImGui frame can start
+			EngineCore_SyncRenderThread();
+			EngineCore_FlushPrints();
+			if ( renderThreadFrame ) {
+				D3::ImGuiHooks::NewFrame();
+			}
+			// End of Code Modification - Render Thread
 
 			// normal, in-sequence screen update
 			session->UpdateScreen( false );
