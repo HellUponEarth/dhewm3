@@ -56,7 +56,7 @@ the thread-safety rules jobs must follow).
 | Fixed lists | `idFixedList<T>`: capacity set once (startup or level load), never grows; a full list refuses the element and counts an overrun for its tag, like the renderer's hard limits on lights, decals and IDs per grid cell. |
 | Tagged blocks | `Mem_AllocTagged()` / `Mem_FreeTagged()`: thread-safe aligned allocation for big blocks that a system divides itself. |
 
-Doom 3's own heap (`Mem_Alloc`) is unchanged and stays main-thread only.
+Doom 3's own heap (`Mem_Alloc`) keeps its allocator but now takes a spin lock, because with `r_renderThread` the back end can allocate (texture uploads) while the game tics allocate on the main thread.
 
 | Cvar / command | Default | Meaning |
 | --- | --- | --- |
