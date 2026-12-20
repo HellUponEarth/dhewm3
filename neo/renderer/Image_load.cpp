@@ -1738,6 +1738,15 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 		return false;	// the source changed after the cache file was written: encode it again
 	}
 
+	// Code Modification - Texture Streaming: read only the header and the small levels; the rest streams in
+	if ( R_ImageStreaming_Wanted( this ) ) {
+		const int streamed = LoadCachedImageStreamed( fileName, sourceTime, cacheTime, requestedDepth );
+		if ( streamed >= 0 ) {
+			return streamed == 1;
+		}
+	}
+	// End of Code Modification - Texture Streaming
+
 	void *buffer = NULL;
 	int len = fileSystem->ReadFile( fileName, &buffer, NULL );
 	if ( len < (int)( 4 + sizeof( ddsFileHeader_t ) ) || !buffer ) {
@@ -1798,6 +1807,83 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 	fileSystem->FreeFile( buffer );
 	return true;
 }
+
+// Code Modification - Texture Streaming: like LoadCachedImage(), but reads the header and then only the
+// levels from R_ImageStreaming_FloorLevel() down; ImageStreaming.cpp reads the larger levels later from the
+// same file. The levels are stored largest first, so the small ones are one read at the end of the file.
+int idImage::LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth ) {
+	idFile *f = fileSystem->OpenFileRead( fileName );
+	if ( !f ) {
+		return 0;
+	}
+	const int headerSize = 4 + (int)sizeof( ddsFileHeader_t );
+	byte headerData[4 + sizeof( ddsFileHeader_t )];
+	const int fileLength = f->Length();
+	if ( fileLength < headerSize || f->Read( headerData, headerSize ) != headerSize ) {
+		fileSystem->CloseFile( f );
+		return 0;
+	}
+	ddsFileHeader_t header;
+	memcpy( &header, headerData + 4, sizeof( header ) );
+	const unsigned int magic = LittleInt( *(const unsigned int *)headerData );
+	const unsigned int fourCC = LittleInt( header.ddspf.dwFourCC );
+	const int w = LittleInt( header.dwWidth ), h = LittleInt( header.dwHeight );
+	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && LittleInt( header.dwReserved1[0] ) == IMAGE_CACHE_MAGIC
+		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) )
+		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
+	if ( valid && sourceTime != FILE_NOT_FOUND_TIMESTAMP
+		&& (unsigned int)LittleInt( header.dwReserved1[1] ) != ImageCacheKey( requestedDepth, allowDownSize, repeat ) ) {
+		valid = false;
+	}
+	const bool bc3 = fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' );
+	const int blockBytes = bc3 ? 16 : 8;
+	int levels = 0;
+	if ( valid && fileLength < headerSize + ImageCacheDataSize( w, h, blockBytes, &levels ) ) {
+		valid = false;
+	}
+	if ( !valid ) {
+		fileSystem->CloseFile( f );
+		return 0;
+	}
+	const int first = R_ImageStreaming_FloorLevel( w, h, levels );
+	if ( first <= 0 ) {
+		fileSystem->CloseFile( f );
+		return -1;	// small enough to load whole
+	}
+	int offset = headerSize;
+	int lw = w, lh = h;
+	for ( int level = 0; level < first; level++ ) {
+		offset += ( ( lw + 3 ) / 4 ) * ( ( lh + 3 ) / 4 ) * blockBytes;
+		lw = Max( lw >> 1, 1 );
+		lh = Max( lh >> 1, 1 );
+	}
+	const int tailBytes = headerSize + ImageCacheDataSize( w, h, blockBytes, NULL ) - offset;
+	byte *tail = (byte *)Mem_Alloc( tailBytes );
+	const bool ok = f->Seek( offset, FS_SEEK_SET ) == 0 && f->Read( tail, tailBytes ) == tailBytes;
+	fileSystem->CloseFile( f );
+	if ( !ok ) {
+		Mem_Free( tail );
+		return 0;
+	}
+
+	PurgeImage();
+	qglGenTextures( 1, &texnum );
+	type = TT_2D;
+	depth = (textureDepth_t)LittleInt( header.dwReserved1[2] );
+	imageHash = LittleInt( header.dwReserved1[3] );
+	internalFormat = bc3 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+	uploadWidth = w;	// the full size, see idImage::stream
+	uploadHeight = h;
+	precompressedFile = false;
+	timestamp = sourceTime != FILE_NOT_FOUND_TIMESTAMP ? sourceTime : cacheTime;
+
+	R_ImageStreaming_UploadLevels( this, tail, w, h, first, levels, blockBytes, internalFormat );
+	R_ImageStreaming_Register( this, fileName, w, h, levels, blockBytes, internalFormat, first );
+	imageLoadStats.cacheMB += ( headerSize + tailBytes ) / ( 1024.0 * 1024.0 );
+	Mem_Free( tail );
+	return 1;
+}
+// End of Code Modification - Texture Streaming
 
 typedef struct {
 	const byte *	rgba;
@@ -2065,6 +2151,11 @@ void idImage::PurgeImage() {
 	// Code Modification - Render Thread: textures are deleted while the back end is idle
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
+	// Code Modification - Texture Streaming: drops the residency state and cancels a read in progress
+	if ( stream ) {
+		R_ImageStreaming_Forget( this );
+	}
+	// End of Code Modification - Texture Streaming
 	if ( texnum != TEXTURE_NOT_LOADED ) {
 		qglDeleteTextures( 1, &texnum );	// this should be the ONLY place it is ever called!
 		texnum = TEXTURE_NOT_LOADED;

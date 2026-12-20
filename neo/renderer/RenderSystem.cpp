@@ -593,6 +593,10 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
 
+	// Code Modification - Texture Streaming: uploads finished reads and starts new ones while the back end is idle
+	R_ImageStreaming_Update();
+	// End of Code Modification - Texture Streaming
+
 	// DG: r_lockSurfaces only works properly if r_useScissor is disabled
 	if ( r_lockSurfaces.IsModified() ) {
 		static bool origUseScissor = true;

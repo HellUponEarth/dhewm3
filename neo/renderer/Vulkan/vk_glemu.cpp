@@ -338,6 +338,16 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 	return true;
 }
 
+// Code Modification - Texture Streaming: the slot the material pass's MIP feedback is indexed by
+// (ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
+int VK_GLEmu_TextureSlot( unsigned int texnum ) {
+	if ( texnum == 0 || texnum >= (unsigned int)vkTextures.Num() || !vkTextures[texnum] ) {
+		return -1;
+	}
+	return vkTextures[texnum]->slot;
+}
+// End of Code Modification - Texture Streaming
+
 static float VK_HalfToFloat( unsigned short h ) {
 	int sign = ( h >> 15 ) & 1, exponent = ( h >> 10 ) & 31, mantissa = h & 1023;
 	float v;

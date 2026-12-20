@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CmdSystem.h"
 #include "framework/Common.h"
 #include "framework/MemorySystem.h"
+#include "framework/StreamingIO.h"	// Code Modification - Streaming I/O
 
 #include "framework/EngineCore.h"
 #include "idlib/containers/StrList.h"
@@ -88,6 +89,9 @@ void EngineCore_Init( void ) {
 	printMainThread = true;
 	// End of Code Modification - Render Thread
 	Mem_InitSystem();
+	// Code Modification - Streaming I/O: the I/O thread of the streaming systems
+	StreamIO_Init();
+	// End of Code Modification - Streaming I/O
 	EngineCore_ApplySoALevel();
 	cmdSystem->AddCommand( "soaTest", SoA_Test_f, CMD_FL_SYSTEM, "checks the SSE4.1 / AVX2 SoA math kernels against the scalar reference and times them" );
 }
@@ -101,6 +105,9 @@ void EngineCore_BeginFrame( void ) {
 
 void EngineCore_Shutdown( void ) {
 	cmdSystem->RemoveCommand( "soaTest" );
+	// Code Modification - Streaming I/O
+	StreamIO_Shutdown();
+	// End of Code Modification - Streaming I/O
 	Mem_ShutdownSystem();
 }
 

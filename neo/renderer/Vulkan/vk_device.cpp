@@ -1228,6 +1228,9 @@ static void VK_Cleanup( void ) {
 
 	VK_SSS_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
 	VK_VT_Shutdown();	// Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Texture Streaming
+	VK_Stream_Shutdown();
+	// End of Code Modification - Texture Streaming
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
@@ -1360,6 +1363,9 @@ bool VK_Init( void *sdlWindow ) {
 	// End of Code Modification - Vulkan Renderer Stage 3
 	// Code Modification - Vulkan Renderer Stage 4: material classification, evaluation, decals.
 	VK_VT_Init();	// Code Modification - Vulkan Renderer Stage 12: virtual texturing
+	// Code Modification - Texture Streaming: MIP feedback buffer
+	VK_Stream_Init();
+	// End of Code Modification - Texture Streaming
 	VK_Material_Init();
 	// End of Code Modification - Vulkan Renderer Stage 4
 	// Code Modification - Vulkan Renderer Stage 5: acceleration structures, light tiles, SSDO, lighting.

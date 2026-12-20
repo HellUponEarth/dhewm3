@@ -104,9 +104,40 @@ Barycentrics ComputeBarycentrics( vec4 clip0, vec4 clip1, vec4 clip2, vec2 ndc, 
 	return b;
 }
 
+// Code Modification - Texture Streaming: MIP feedback for the texture streaming (ImageStreaming.cpp, vk_stream.cpp).
+// The material passes define STREAM_FEEDBACK and set streamSample for one pixel in 64 (rotating each frame).
+// Per bindless slot the buffer keeps the largest texture size a sample wanted: the size at which one texel
+// covers one pixel along the gradient's minor axis (what anisotropic filtering reads, at most 16:1), stored
+// as 1 + log2 so that 0 means "not sampled". Gradients are in normalized texture coordinates, so the result
+// doesn't depend on how many levels of the texture are resident.
+#ifdef STREAM_FEEDBACK
+layout( std430, set = 0, binding = 392 ) buffer StreamFeedback { uint streamFeedback[]; };
+bool streamSample = false;
+
+void StreamFeedbackWrite( uint slot, vec2 dx, vec2 dy ) {
+	if ( slot >= uint( streamFeedback.length() ) ) {
+		return;
+	}
+	float lx = dot( dx, dx ), ly = dot( dy, dy );
+	float major = max( lx, ly );
+	float minor = max( min( lx, ly ), major * ( 1.0 / 256.0 ) );
+	float wantLog2 = -0.5 * log2( max( minor, 1.0e-12 ) );
+	uint v = uint( clamp( ceil( wantLog2 ), 0.0, 15.0 ) ) + 1u;
+	atomicMax( streamFeedback[slot], v );
+}
+#endif
+// End of Code Modification - Texture Streaming
+
 vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
+	// Code Modification - Texture Streaming
+#ifdef STREAM_FEEDBACK
+	if ( streamSample ) {
+		StreamFeedbackWrite( slot, dx, dy );
+	}
+#endif
+	// End of Code Modification - Texture Streaming
 	return textureGrad( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, dx, dy );
 }
 

@@ -241,6 +241,10 @@ public:
 	bool		LoadCachedImage( textureDepth_t requestedDepth );
 	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
 	// End of Code Modification - Image Cache
+	// Code Modification - Texture Streaming: a cache file loaded with its small mip levels only (1 = loaded,
+	// 0 = the cache file is unusable, -1 = not worth streaming, load it whole)
+	int			LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth );
+	// End of Code Modification - Texture Streaming
 
 	// data commonly accessed is grouped here
 	static const int TEXTURE_NOT_LOADED = -1;
@@ -284,6 +288,12 @@ public:
 	idImage *			hashNext;				// for hash chains to speed lookup
 
 	int					refCount;				// overall ref count
+
+	// Code Modification - Texture Streaming: residency state of a streamed image (renderer/ImageStreaming.cpp),
+	// NULL when the whole image is loaded. uploadWidth / uploadHeight keep the full size while fewer levels
+	// are resident, because GUIs and materials take image sizes from them.
+	struct imageStream_t *	stream;
+	// End of Code Modification - Texture Streaming
 };
 
 ID_INLINE idImage::idImage() {
@@ -315,7 +325,25 @@ ID_INLINE idImage::idImage() {
 	cacheUsagePrev = cacheUsageNext = NULL;
 	hashNext = NULL;
 	refCount = 0;
+	stream = NULL;	// Code Modification - Texture Streaming
 }
+
+// Code Modification - Texture Streaming: renderer/ImageStreaming.cpp. Main thread, with the back end idle.
+// Images loaded from the image cache start with their small levels (image_streamMinSize) and get more
+// levels when the material pass's MIP feedback asks for them, within image_streamBudgetMB.
+bool	R_ImageStreaming_Wanted( const idImage *image );
+// level of a w x h image with levels levels that streaming keeps resident at least
+int		R_ImageStreaming_FloorLevel( int w, int h, int levels );
+// uploads levels firstLevel..levels-1 of a cache file's blocks as the image's whole texture
+void	R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, int h, int firstLevel, int levels,
+									   int blockBytes, int internalFormat );
+void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, int h, int levels, int blockBytes,
+								   int internalFormat, int residentLevel );
+void	R_ImageStreaming_Forget( idImage *image );	// PurgeImage
+void	R_ImageStreaming_Update( void );			// once a frame (BeginFrame)
+void	R_ImageStreaming_Init( void );
+void	R_ImageStreaming_Shutdown( void );
+// End of Code Modification - Texture Streaming
 
 
 // data is RGBA

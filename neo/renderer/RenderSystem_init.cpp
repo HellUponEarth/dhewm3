@@ -2078,6 +2078,9 @@ void idRenderSystemLocal::Init( void ) {
 	// Code Modification - Render Thread: lets the session and the console wait for the back end
 	R_RenderThread_Init();
 	// End of Code Modification - Render Thread
+	// Code Modification - Texture Streaming
+	R_ImageStreaming_Init();
+	// End of Code Modification - Texture Streaming
 }
 
 /*
@@ -2091,6 +2094,9 @@ void idRenderSystemLocal::Shutdown( void ) {
 	// Code Modification - Render Thread: finish the last back end and stop the render thread
 	R_RenderThread_Shutdown();
 	// End of Code Modification - Render Thread
+	// Code Modification - Texture Streaming: cancels the reads in flight while the file system is still up
+	R_ImageStreaming_Shutdown();
+	// End of Code Modification - Texture Streaming
 
 	common->SetRefreshOnPrint( false ); // without a renderer there's nothing to refresh
 

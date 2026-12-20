@@ -1090,6 +1090,16 @@ void					VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, v
 int						VK_VT_RecordSlot( void );
 void					VK_VT_ClearFeedback( nvrhi::ICommandList *cmd );
 void					VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot );
+
+// Code Modification - Texture Streaming: MIP feedback of the material passes (vk_stream.cpp)
+void					VK_Stream_Init( void );
+void					VK_Stream_Shutdown( void );
+nvrhi::IBuffer *		VK_Stream_FeedbackBuffer( void );
+// push constant flags of the material passes for this view (0 = no feedback); polls finished readbacks
+uint32_t				VK_Stream_BeginView( bool historyView );
+void					VK_Stream_ClearFeedback( nvrhi::ICommandList *cmd );	// before the material passes
+void					VK_Stream_CopyFeedback( nvrhi::ICommandList *cmd );	// after them
+// End of Code Modification - Texture Streaming
 // End of Code Modification - Vulkan Renderer Stage 12
 
 /*

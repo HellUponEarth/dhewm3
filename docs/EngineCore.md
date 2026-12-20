@@ -11,8 +11,9 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Job graph, memory system, SoA math | Done (PR 83) |
-| 2 | Frame pipelining: render thread, render snapshot, job domains | This change (`r_renderThread`, off by default until tested in game) |
-| 3 | Streaming service (async I/O, budgets) and texture mip streaming from MIP feedback | Next |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, off by default until tested in game) |
+| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streaming`, off by default until tested in game) |
+| 4 | Geometry and BLAS streaming | Later: Doom 3 levels fit in memory, so it only pays off for large mod levels |
 
 Renderer internals of the same spec (frame graph resource declarations with automatic barriers, transient
 memory aliasing, per-pass GPU timings for dynamic resolution, reverse-Z, camera-relative rendering, one
@@ -140,7 +141,60 @@ decal of a burning body in the same frame, the embers can read freed decal verte
 ember positions for one frame at worst). A `common->Error` on a job worker during the back end is not
 handed to the main thread (as before this change).
 
-## Next: streaming (step 3)
+## Streaming I/O (`framework/StreamingIO.h`)
 
-Next to pipelining, step 3 adds the streaming service under fixed budgets: async file reads on an I/O
-thread, texture mip streaming driven by the material pass's MIP feedback, and geometry / BLAS streaming.
+One I/O thread reads byte ranges of files for every streaming system. The file system has no lock, so
+the main thread finds and opens the file and hands the `idFile` over; the thread only seeks and reads it
+(each opened file has its own handle, also inside a `.pk4`), and the main thread closes it when the request
+is released. Requests sit in a fixed table of 512, are taken by priority and then in order, and are polled
+(`StreamIO_Status`); the destination memory stays the caller's. Without threads (dedicated server) a read
+happens when its status is asked for.
+
+## Texture streaming (`renderer/ImageStreaming.cpp`, `renderer/Vulkan/vk_stream.cpp`)
+
+Built on the image cache (`imagecache/*.dds`, see `VulkanRenderer.md`): its files hold every mip level,
+largest first, so any set of the smaller levels is one contiguous read.
+
+```
+level load:  header + levels <= image_streamMinSize  ->  texture with those levels (fast, small)
+GPU frame n: material pass, 1 pixel in 64 (rotating) -> atomicMax( feedback[bindless slot], wanted size )
+CPU n+2..3:  readback -> wanted level per image (held 120 frames) -> reads, largest gap first, within budget
+I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them as a new, larger texture
+```
+
+* **Wanted size.** Each sample in the material pass knows its UV gradients; the size at which one texel
+  covers one pixel (minor axis, capped at 16:1 like anisotropic filtering) is the level it needs. The
+  feedback is per bindless slot, in normalized texture coordinates, so it doesn't depend on what is resident.
+* **Residency.** A streamed image's GPU texture holds the levels from its resident level down; shaders
+  sample normalized coordinates, so a texture with fewer levels is the same image at a lower resolution.
+  `uploadWidth`/`uploadHeight` keep the full size (GUIs and materials take sizes from them). An upgrade
+  creates a new texture with a new bindless slot; the old one lives until the frames that used it finished.
+* **Budget.** `image_streamBudgetMB` covers all streamed images. Upgrades go in order of the largest gap;
+  when they don't fit, images not drawn for `image_streamKeepFrames` frames go back to their small levels
+  first. If the total is over budget (the budget was lowered), the least needed images give levels back.
+* **Missing data.** An image draws with what it has until its levels arrive. Images drawn but never in the
+  feedback (forward pass, GUIs, translucent surfaces) stream to full size with the lowest priority. Images of
+  materials that must stay sharp (`allowDownSize` off: GUIs, `nopicmip`, `highquality`) are never streamed.
+* **Not streamed:** uncompressed images, cube maps, image programs that aren't in the cache, virtual textures.
+
+| Cvar | Default | |
+| --- | --- | --- |
+| `image_streaming` | `0` | `1` streams cached images (for images loaded after the change). Turning it off streams everything back to full size. |
+| `image_streamMinSize` | `256` | Levels at or below this size are always resident. |
+| `image_streamBudgetMB` | `4096` | Video memory for streamed images. |
+| `image_streamUploadMB` | `48` | Read and upload limit per frame (reads in flight: twice this). |
+| `image_streamBias` | `0` | Levels sharper (+) or blurrier (-) than the feedback asks for. |
+| `image_streamHoldFrames` / `image_streamKeepFrames` | `120` / `600` | How long a request is held; frames unused before an image may shrink. |
+| `image_showStreaming` | `0` | Prints images, resident MB, reads and uploads once a second. |
+
+`imageStreamingInfo` prints the state (`imageStreamingInfo all` lists every image).
+
+**Cost.** GPU: clearing and copying the feedback buffer (4 bytes per bindless slot, at most 1 MB) and one
+atomic per texture sample in 1 of 64 pixels, well under 0.1 ms at 1080p. CPU: one pass over the streamed
+images per frame, plus the uploads of the levels that arrive (at most `image_streamUploadMB` per frame). With
+`image_streaming 0` and no streamed images, the material pass writes no feedback (a flag in its push
+constants) and the update returns at once.
+
+**Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
+old and new texture yet). `listImages` shows the full size of streamed images. The tessellation's height
+maps can be streamed too, which lowers displacement detail until their levels arrive.
