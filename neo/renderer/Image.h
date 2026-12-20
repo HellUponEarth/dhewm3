@@ -473,6 +473,20 @@ public:
 
 extern idImageManager	*globalImages;		// pointer to global list for the rest of the system
 
+// Code Modification - Image Load Profiling: where a level's image load time goes (printed by EndLevelLoad);
+// the remaster mod's levels took about a minute to load
+typedef struct {
+	double		readDecodeMs;	// R_LoadImageProgram: file reads, decoding, image programs
+	double		hashMs;			// MD4 of every loaded image
+	double		generateMs;		// GenerateImage / GenerateCubeImage: resampling, mipmaps and the uploads below
+	double		uploadMs;		// texture uploads (Vulkan: pixel conversion, staging, GPU compression)
+	double		writeMs;		// WritePrecompressedImage
+	double		sourceMB;		// decoded RGBA8 megabytes
+	int			images;
+} imageLoadStats_t;
+extern imageLoadStats_t	imageLoadStats;
+// End of Code Modification - Image Load Profiling
+
 int MakePowerOfTwo( int num );
 
 /*

@@ -2079,6 +2079,7 @@ preload low mip levels, background load remainder on demand
 */
 void idImageManager::EndLevelLoad() {
 	int			start = Sys_Milliseconds();
+	memset( &imageLoadStats, 0, sizeof( imageLoadStats ) );	// Code Modification - Image Load Profiling
 
 	insideLevelLoad = false;
 	if ( idAsyncNetwork::serverDedicated.GetInteger() ) {
@@ -2131,6 +2132,12 @@ void idImageManager::EndLevelLoad() {
 	common->Printf( "%5i kept from previous\n", keepCount );
 	common->Printf( "%5i new loaded\n", loadCount );
 	common->Printf( "all images loaded in %5.1f seconds\n", (end-start) * 0.001 );
+	// Code Modification - Image Load Profiling: upload is part of generate
+	common->Printf( "  %d images, %.0f MB decoded: read+decode %.1f s, hash %.1f s, generate %.1f s (upload %.1f s), "
+		"precompressed writes %.1f s\n", imageLoadStats.images, imageLoadStats.sourceMB, imageLoadStats.readDecodeMs * 0.001,
+		imageLoadStats.hashMs * 0.001, imageLoadStats.generateMs * 0.001, imageLoadStats.uploadMs * 0.001,
+		imageLoadStats.writeMs * 0.001 );
+	// End of Code Modification - Image Load Profiling
 }
 
 /*

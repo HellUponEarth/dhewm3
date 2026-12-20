@@ -33,6 +33,10 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Image.h"
 
+// Code Modification - Image Load Profiling
+imageLoadStats_t imageLoadStats;
+// End of Code Modification - Image Load Profiling
+
 /*
 PROBLEM: compressed textures may break the zero clamp rule!
 */
@@ -1676,7 +1680,13 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 			return;
 		}
 
+		// Code Modification - Image Load Profiling
+		double genStart = Sys_MillisecondsPrecise();
 		GenerateCubeImage( (const byte **)pics, width, filter, allowDownSize, depth );
+		imageLoadStats.generateMs += Sys_MillisecondsPrecise() - genStart;
+		imageLoadStats.sourceMB += 6.0 * width * width * 4 / ( 1024.0 * 1024.0 );
+		imageLoadStats.images++;
+		// End of Code Modification - Image Load Profiling
 		precompressedFile = false;
 
 		for ( int i = 0 ; i < 6 ; i++ ) {
@@ -1695,7 +1705,11 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 			// fall through to load the normal image
 		}
 
+		// Code Modification - Image Load Profiling
+		double readStart = Sys_MillisecondsPrecise();
 		R_LoadImageProgram( imgName, &pic, &width, &height, &timestamp, &depth );
+		imageLoadStats.readDecodeMs += Sys_MillisecondsPrecise() - readStart;
+		// End of Code Modification - Image Load Profiling
 
 		if ( pic == NULL ) {
 			common->Warning( "Couldn't load image: %s", imgName.c_str() );
@@ -1718,9 +1732,18 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 		// build a hash for checking duplicate image files
 		// NOTE: takes about 10% of image load times (SD)
 		// may not be strictly necessary, but some code uses it, so let's leave it in
+		// Code Modification - Image Load Profiling
+		double hashStart = Sys_MillisecondsPrecise();
 		imageHash = MD4_BlockChecksum( pic, width * height * 4 );
+		double genStart = Sys_MillisecondsPrecise();
+		imageLoadStats.hashMs += genStart - hashStart;
 
 		GenerateImage( pic, width, height, filter, allowDownSize, repeat, depth );
+		double writeStart = Sys_MillisecondsPrecise();
+		imageLoadStats.generateMs += writeStart - genStart;
+		imageLoadStats.sourceMB += (double)width * height * 4 / ( 1024.0 * 1024.0 );
+		imageLoadStats.images++;
+		// End of Code Modification - Image Load Profiling
 		timestamp = timestamp;
 		precompressedFile = false;
 
@@ -1728,6 +1751,7 @@ void	idImage::ActuallyLoadImage( bool checkForPrecompressed, bool fromBackEnd ) 
 
 		// write out the precompressed version of this file if needed
 		WritePrecompressedImage();
+		imageLoadStats.writeMs += Sys_MillisecondsPrecise() - writeStart;	// Code Modification - Image Load Profiling
 	}
 }
 
