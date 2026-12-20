@@ -188,12 +188,19 @@ static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t byte
 
 // makes sure a per view buffer holds bytes; recreated larger (with headroom) when it doesn't. A buffer
 // still read by a frame in flight is kept alive by NVRHI until that frame finished.
-static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav ) {
+// Code Modification - Tessellation Culling: the budget sizes the fixed tessellation pool
+extern idCVar r_vkTessMaxVertices;
+extern idCVar r_vkTessMaxTriangles;
+// End of Code Modification - Tessellation Culling
+
+// Code Modification - Tessellation Culling: fixedBytes is a fixed size area (the tessellation pool) that gets no headroom
+static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav, uint64_t fixedBytes = 0 ) {
 	bytes = Max( bytes, (uint64_t)stride * 256 );
-	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
+	if ( buffer && buffer->getDesc().byteSize >= bytes + fixedBytes ) {
 		return;
 	}
-	uint64_t size = bytes + bytes / 2;
+	uint64_t size = bytes + bytes / 2 + fixedBytes;
+// End of Code Modification - Tessellation Culling
 	size = ( size + 65535 ) & ~(uint64_t)65535;
 	buffer = VK_CreateSceneBuffer( name, size, stride, vertex, index, uav );
 }
@@ -1331,7 +1338,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		// Code Modification - Tessellation LOD
 		int tessSurfaces, tessTris, lodSurfaces;
 		VK_Tess_Stats( tessSurfaces, tessTris, lodSurfaces );
-		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles, %d simplified surfaces\n", tessSurfaces, tessTris, lodSurfaces );
+		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles, %d simplified surfaces, %d base triangles culled\n", tessSurfaces, tessTris, lodSurfaces,
+			VK_Tess_CulledTriangles() );	// Code Modification - Tessellation Culling
 		// End of Code Modification - Tessellation LOD
 	}
 	// End of Code Modification - Displacement Tessellation
@@ -1351,11 +1359,23 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
 	// Code Modification - Displacement Tessellation: plus room for the tessellation area
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.dynamicVertices.size() + vks.tessVertexes ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	// Code Modification - Tessellation Culling: user, 2026-12-20: a fixed tessellation pool. Once a view tessellates,
+	// the area is reserved at the full budget (r_vkTessMaxVertices / r_vkTessMaxTriangles) instead of growing with
+	// the busiest view so far, so a busy room never recreates the buffers mid game; the budget feedback in
+	// vk_tessellation.cpp lengthens the small edges when a view comes near the ceiling.
+	uint64_t tessPoolVertexes = 0, tessPoolIndexes = 0;
+	if ( vks.tessVertexes ) {
+		tessPoolVertexes = Max( (uint64_t)vks.tessVertexes, (uint64_t)Max( 0, r_vkTessMaxVertices.GetInteger() ) );
+		tessPoolIndexes = Max( (uint64_t)vks.tessIndexes, (uint64_t)Max( 0, r_vkTessMaxTriangles.GetInteger() ) * 3 );
+	}
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true,
+		tessPoolVertexes * sizeof( idDrawVert ) );
+	// End of Code Modification - Tessellation Culling
 	// End of Code Modification - GPU Deformation
 	// Code Modification - Displacement Tessellation: room for the tessellation area; tess_indexes.comp writes the
 	// index pool (UAV)
-	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.dynamicIndexes.size() + vks.tessIndexes ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, true );
+	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, true,
+		tessPoolIndexes * sizeof( uint32_t ) );	// Code Modification - Tessellation Culling: fixed pool
 	// End of Code Modification - Displacement Tessellation
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
 	// Code Modification - Displacement Tessellation

@@ -102,8 +102,15 @@ idCVar r_vkTessellation( "r_vkTessellation", "1", CVAR_RENDERER | CVAR_BOOL | CV
 	"compute shader tessellation with height map displacement of materials with a displacementMap (or a heightmap() bump map, r_vkTessAuto)" );
 // Code Modification - Tessellation LOD: finer by default (the user wants every small depth visible up close); the
 // budget below and the texel limit keep it bounded
-idCVar r_vkTessPixels( "r_vkTessPixels", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"target length in pixels of a tessellated edge (smaller = more triangles)", 1.0f, 256.0f );
+// Code Modification - Tessellation Culling: user, 2026-12-20: small triangles about 4 to 8 pixels across; below 1 to 2
+// pixels the 2x2 pixel quads of the material pass do the work several times over and no silhouette detail is
+// gained. A level is ceil( pixels / target ), so a small edge is between half the target and the target: 8 gives
+// 4 to 8 pixel edges, and the target never goes below 4 (2 pixel edges).
+idCVar r_vkTessPixels( "r_vkTessPixels", "8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"largest length in pixels of a tessellated edge; edges are between half this and this (smaller = more triangles)", 4.0f, 256.0f );
+idCVar r_vkTessCull( "r_vkTessCull", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"cut only base triangles that are inside the view frustum (and facing the camera on one sided materials); the rest stay coarse" );
+// End of Code Modification - Tessellation Culling
 // Code Modification - Tessellation Detail: user, 2026-12-20: about 15 million vertexes per frame, and bolts and grates
 // on brush walls must get real depth. A brush face is often two triangles across a whole wall, so a base edge must
 // be cut far finer than 32 times (255 is what the level byte holds; the height map's texels still limit it).
@@ -212,6 +219,12 @@ static struct {
 	const viewDef_t *			view;
 	idVec3						viewOrigin;
 	float						pixelsPerUnit;	// at distance 1
+	// Code Modification - Tessellation Culling
+	idPlane						frustum[5];		// global, positive side outside
+	bool						mirror;			// facing is inverted
+	std::vector<uint8_t>		edgeVisible;	// scratch: the edge belongs to a triangle in view
+	uint32_t					culledTriangles;	// this view: base triangles left coarse by the culling
+	// End of Code Modification - Tessellation Culling
 	float						maxOffset;		// largest displacement of the view (decal tolerance)
 	std::vector<vkTessSurface_t>	surfaces;
 	std::vector<vkTessItem_t>	items;
@@ -697,6 +710,13 @@ void VK_Tess_BeginView( const viewDef_t *view ) {
 	// projectionMatrix[0] is cot( fov_x / 2 ): half the viewport width in pixels per unit at distance 1
 	float width = (float)( view->viewport.x2 - view->viewport.x1 + 1 );
 	vkt.pixelsPerUnit = fabsf( view->projectionMatrix[0] ) * width * 0.5f;
+	// Code Modification - Tessellation Culling
+	for ( int i = 0; i < 5; i++ ) {
+		vkt.frustum[i] = view->frustum[i];
+	}
+	vkt.mirror = view->isMirror;
+	vkt.culledTriangles = 0;
+	// End of Code Modification - Tessellation Culling
 	// Code Modification - Tessellation LOD: once per frame
 	static uint64_t lastFrame = 0;
 	if ( lastFrame != vkr.frameSerial ) {
@@ -777,18 +797,73 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 		idVec2( rec.heightMatrix[1][0], rec.heightMatrix[1][1] ).Length() );
 	float texelsPerST = stScale * (float)Max( heightWidth, heightHeight );
 
+	// Code Modification - Tessellation Culling: user, 2026-12-20: off-screen parts must generate no vertexes. The
+	// front end already drops surfaces of areas the portals hide and surfaces outside the frustum; this goes down to
+	// the base triangles of the surfaces that are left. A triangle is in view unless all three corners are further
+	// than the largest displacement outside one frustum plane, or (one sided materials) the eye is further than that
+	// behind its plane. Only edges of triangles in view get a level above 1. A triangle out of view next to one in view
+	// still gets the shared edge's level, so the two keep identical edge vertexes and no crack opens; triangles with
+	// no edge in view stay as they are.
+	bool highPass = VK_Tess_HighPass( surf );
+	float scale = surf->material->GetDisplacementScale() * Max( 0.0f, r_vkTessScale.GetFloat() );
+	float bias = highPass ? 0.0f : VK_Tess_Bias( surf->material );
+	float maxOffset = highPass ? scale : scale * Max( bias, 1.0f - bias );
+	uint32_t numTris = shape->numTris;
+	uint32_t numEdges = (uint32_t)shape->edgeVerts.size() / 2;
+	bool cull = r_vkTessCull.GetBool();
+	vkt.edgeVisible.assign( numEdges, cull ? 0 : 1 );
+	if ( cull ) {
+		idPlane planes[5];
+		for ( int i = 0; i < 5; i++ ) {
+			R_GlobalPlaneToLocal( space->modelMatrix, vkt.frustum[i], planes[i] );
+		}
+		bool backCull = surf->material->GetCullType() == CT_FRONT_SIDED && !vkt.mirror;
+		float pad = maxOffset + 1.0f;
+		const glIndex_t *idx = (const glIndex_t *)indexes;
+		uint32_t inView = 0;
+		for ( uint32_t t = 0; t < numTris; t++ ) {
+			const idVec3 &a = v[idx[t * 3]].xyz;
+			const idVec3 &b = v[idx[t * 3 + 1]].xyz;
+			const idVec3 &c = v[idx[t * 3 + 2]].xyz;
+			bool visible = true;
+			for ( int i = 0; i < 5 && visible; i++ ) {
+				if ( planes[i].Distance( a ) > pad && planes[i].Distance( b ) > pad && planes[i].Distance( c ) > pad ) {
+					visible = false;
+				}
+			}
+			if ( visible && backCull ) {
+				// Doom 3 winding: the face plane normal is ( c - a ) x ( b - a ), front when the eye is on its side
+				idVec3 normal = ( c - a ).Cross( b - a );
+				float len = normal.Length();
+				if ( len > 1e-6f && ( normal * ( localEye - a ) ) / len < -pad ) {
+					visible = false;
+				}
+			}
+			if ( visible ) {
+				inView++;
+				vkt.edgeVisible[shape->triEdges[t * 3]] = 1;
+				vkt.edgeVisible[shape->triEdges[t * 3 + 1]] = 1;
+				vkt.edgeVisible[shape->triEdges[t * 3 + 2]] = 1;
+			}
+		}
+		vkt.culledTriangles += numTris - inView;
+		if ( inView == 0 ) {
+			return false;
+		}
+	}
+	// End of Code Modification - Tessellation Culling
+
 	// edge levels: small edges of about r_vkTessPixels pixels at the edge's own distance, never finer than the height
 	// map's texels; beyond r_vkTessDistance nothing is cut
-	float targetPixels = Max( 1.0f, r_vkTessPixels.GetFloat() ) / vkt.quality;
+	float targetPixels = Max( 4.0f, r_vkTessPixels.GetFloat() ) / vkt.quality;	// Code Modification - Tessellation Culling: never below 2 pixel edges at full quality
 	int maxLevel = idMath::ClampInt( 2, 255, r_vkTessMaxLevel.GetInteger() );	// Code Modification - Tessellation Detail: a byte per level
-	uint32_t numEdges = (uint32_t)shape->edgeVerts.size() / 2;
 	vkt.edgeLevels.resize( numEdges );
 	for ( uint32_t e = 0; e < numEdges; e++ ) {
 		const idDrawVert &a = v[shape->edgeVerts[e * 2]];
 		const idDrawVert &b = v[shape->edgeVerts[e * 2 + 1]];
 		float dist = VK_SegmentDistance( localEye, a.xyz, b.xyz );
 		int level = 1;
-		if ( dist < maxDist ) {
+		if ( dist < maxDist && vkt.edgeVisible[e] ) {	// Code Modification - Tessellation Culling: edges out of view stay whole
 			float pixels = ( a.xyz - b.xyz ).Length() * vkt.pixelsPerUnit / Max( dist, 4.0f );
 			float wanted = Min( pixels / targetPixels, ( a.st - b.st ).Length() * texelsPerST );
 			level = idMath::ClampInt( 1, maxLevel, (int)ceilf( wanted ) );
@@ -797,7 +872,6 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 	}
 
 	// triangle levels and the size of the copy
-	uint32_t numTris = shape->numTris;
 	vkt.triLevels.resize( numTris );
 	uint32_t outVerts = (uint32_t)numVerts, outTris = 0;
 	bool any = false;
@@ -826,9 +900,6 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 
 	// the surface record
 	uint32_t surfaceIndex = (uint32_t)vkt.surfaces.size();
-	bool highPass = VK_Tess_HighPass( surf );
-	float scale = surf->material->GetDisplacementScale() * Max( 0.0f, r_vkTessScale.GetFloat() );
-	float bias = highPass ? 0.0f : VK_Tess_Bias( surf->material );
 	rec.src[0] = staticFirstVertex;
 	rec.src[1] = staticFirstIndex;
 	rec.src[2] = (uint32_t)numVerts;
@@ -897,7 +968,7 @@ bool VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBound
 	out.numVerts = outVerts;
 	out.firstIndex = vkt.totalTriangles * 3;
 	out.numIndexes = outTris * 3;
-	out.maxOffset = highPass ? scale : scale * Max( bias, 1.0f - bias );
+	out.maxOffset = maxOffset;
 	vkt.totalVertexes = vtx;
 	vkt.totalTriangles = tri;
 	vkt.maxOffset = Max( vkt.maxOffset, out.maxOffset );
@@ -959,6 +1030,12 @@ void VK_Tess_Stats( int &surfaces, int &triangles, int &lodSurfaces ) {
 	triangles = (int)vkt.totalTriangles;
 	lodSurfaces = vkt.lodSurfaces;
 }
+
+// Code Modification - Tessellation Culling: base triangles of tessellated surfaces left coarse in this view
+int VK_Tess_CulledTriangles( void ) {
+	return (int)vkt.culledTriangles;
+}
+// End of Code Modification - Tessellation Culling
 
 // grows a per view upload buffer to hold count records
 static bool VK_Tess_EnsureBuffer( nvrhi::BufferHandle &buffer, uint64_t &capacity, size_t count, uint32_t stride, const char *name ) {

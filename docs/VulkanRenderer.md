@@ -110,8 +110,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
 | `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
 | `r_vkTessRayTrace` | `0` | Ray trace tessellated surfaces as displaced. Off: shadows, GI, reflections and particle collisions use their base meshes (static BLASes, built once), so the displacement casts no small self shadows. On: their BLASes are rebuilt every frame, which took 20-31 ms of GPU time at 1080p with the remaster mod (about 1M tessellated triangles, RTX 4060 Ti). |
-| `r_vkTessPixels` / `r_vkTessMaxLevel` | `4` / `255` | Target length of a tessellated edge in pixels (each edge at its own distance), most subdivisions of a base edge (a brush face is often two triangles across a wall). |
-| `r_vkTessMaxVertices` / `r_vkTessMaxTriangles` | `15000000` / `30000000` | Most tessellated vertexes and triangles per view (user: about 15 million vertexes per frame); over either, edges get longer for the next frames until it fits. |
+| `r_vkTessPixels` / `r_vkTessMaxLevel` | `8` / `255` | Largest length of a tessellated edge in pixels (each edge at its own distance; edges come out between half this and this, so 4 to 8 pixels, never below 2), most subdivisions of a base edge (a brush face is often two triangles across a wall). |
+| `r_vkTessCull` | `1` | Only base triangles inside the view frustum (padded by the largest displacement) and, on one sided materials, facing the camera are cut; the rest stay coarse and generate no extra vertexes. |
+| `r_vkTessMaxVertices` / `r_vkTessMaxTriangles` | `15000000` / `30000000` | Most tessellated vertexes and triangles per view (user: about 15 million vertexes per frame); over either, edges get longer for the next frames until it fits. They also size the fixed tessellation pool, reserved once at the first tessellated view: 60 bytes a vertex and 12 a triangle (about 1.26 GB at the defaults; 6000000 / 12000000 is about 500 MB). |
 | `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessFadeUnits` | `1536` / `1` / `2` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, world units over which the depth fades in next to borders and hard edges. |
 | `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `1` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
 | `r_vkTessTopologyMB` | `64` | Pool of the edge data of tessellated meshes, 32 bytes per base triangle and 16 per vertex (`vid_restart`). |
@@ -701,6 +702,15 @@ GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by defau
   and grates need edges well under a unit); a triangle is cut into `n * n` with `n` the largest of its edges, and
   triangles that need nothing are copied as they are. One floor is fine at the feet and coarse at the far wall.
   Over `r_vkTessMaxVertices` (15 million, the user's budget) or `r_vkTessMaxTriangles` the target edge grows for the next frames until it fits, and shrinks back with room.
+* **Screen size, culling and the pool** (user, 2026-12-20): small edges are 4 to 8 pixels (`r_vkTessPixels 8`,
+  never below 2 pixels, where the 2x2 pixel quads of the material pass would redo work with no silhouette gain).
+  The front end already drops surfaces in areas the portals hide and outside the frustum; `r_vkTessCull` goes
+  down to base triangles: one is cut only when it is inside the frustum padded by the largest displacement and,
+  on one sided materials, the eye is not behind it. A triangle out of view next to one in view keeps the shared
+  edge's level, so no crack opens at the screen border. Shadows are ray traced from the base mesh (no shadow maps,
+  tessellated copies are made once per view and stay out of the ray tracing world while `r_vkTessRayTrace` is 0), so
+  lights add no tessellation cost. The tessellation area at the end of the dynamic pool is reserved at the full
+  budget the first time a view tessellates and is never regrown mid game.
   The height map is read from the mip whose texels are about one small edge long at that point's distance, so a
   vertex that appears when the level rises lands on the surface the coarser level showed: the shape changes
   smoothly instead of popping. The depth fades out over the last quarter of `r_vkTessDistance`.

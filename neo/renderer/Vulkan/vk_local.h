@@ -1012,6 +1012,7 @@ void					VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *st
 void					VK_Tess_Record( nvrhi::ICommandList *cmd );
 float					VK_Tess_DecalTolerance( void );		// largest displacement of the view, 0 when nothing is displaced
 void					VK_Tess_Stats( int &surfaces, int &triangles, int &lodSurfaces );
+int						VK_Tess_CulledTriangles( void );	// Code Modification - Tessellation Culling
 // the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
 bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
 void					VK_Scene_FreeIndexes( const vkRange_t &range );
