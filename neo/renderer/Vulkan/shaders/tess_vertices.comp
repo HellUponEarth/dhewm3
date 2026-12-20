@@ -115,13 +115,16 @@ vec3 EdgePosition( TessSurface s, uint a, uint b, float t, bool edgePinned ) {
 	float da = uintBitsToFloat( VertexWord( s, a, 2u ) );
 	c.density = da + ( uintBitsToFloat( VertexWord( s, b, 2u ) ) - da ) * t;
 	float w = edgePinned ? 0.0 : 1.0;
+	// Code Modification - Tessellation Detail: fade in world units, from the canonical end points (both sides agree)
 	float fade = max( s.parms.z, 1e-4 );
+	float len = length( SourcePos( sb ) - pa );
 	if ( ( VertexWord( s, a, 0u ) & 0x80000000u ) != 0u ) {
-		w = min( w, clamp( t / fade, 0.0, 1.0 ) );
+		w = min( w, clamp( t * len / fade, 0.0, 1.0 ) );
 	}
 	if ( ( VertexWord( s, b, 0u ) & 0x80000000u ) != 0u ) {
-		w = min( w, clamp( ( 1.0 - t ) / fade, 0.0, 1.0 ) );
+		w = min( w, clamp( ( 1.0 - t ) * len / fade, 0.0, 1.0 ) );
 	}
+	// End of Code Modification - Tessellation Detail
 	c.weight = w * w * ( 3.0 - 2.0 * w );
 	return Displace( s, c );
 }
@@ -225,16 +228,26 @@ void main() {
 			cn.density += uintBitsToFloat( VertexWord( s, corner[c], 2u ) ) * bw[c];
 		}
 		// fade: 0 on pinned edges and at pinned corners, 1 a fade width away
+		// Code Modification - Tessellation Detail: in world units: the distance to a pinned corner, and to a pinned
+		// edge its barycentric distance times the triangle's height over that edge
 		float fade = max( s.parms.z, 1e-4 );
+		vec3 cp[3];
+		cp[0] = SourcePos( s0 );
+		cp[1] = SourcePos( s1 );
+		cp[2] = SourcePos( s2 );
+		float doubleArea = length( cross( cp[1] - cp[0], cp[2] - cp[0] ) );
 		float w = 1.0;
 		for ( uint c = 0u; c < 3u; c++ ) {
 			if ( ( VertexWord( s, corner[c], 0u ) & 0x80000000u ) != 0u ) {
-				w = min( w, clamp( float( level - weight[c] ) * invLevel / fade, 0.0, 1.0 ) );
+				w = min( w, clamp( length( cn.pos - cp[c] ) / fade, 0.0, 1.0 ) );
 			}
+			// edge c runs from corner c to corner c + 1; its height is measured from corner c + 2
 			if ( ( topo & ( 1u << c ) ) != 0u ) {
-				w = min( w, clamp( float( weight[( c + 2u ) % 3u] ) * invLevel / fade, 0.0, 1.0 ) );
+				float height = doubleArea / max( length( cp[( c + 1u ) % 3u] - cp[c] ), 1e-6 );
+				w = min( w, clamp( float( weight[( c + 2u ) % 3u] ) * invLevel * height / fade, 0.0, 1.0 ) );
 			}
 		}
+		// End of Code Modification - Tessellation Detail
 		cn.weight = w * w * ( 3.0 - 2.0 * w );
 		position = Displace( s, cn );
 	}
