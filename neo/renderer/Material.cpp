@@ -39,6 +39,13 @@ If you have questions concerning this license or the applicable additional terms
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
 idCVar r_pbrMaxRoughness( "r_pbrMaxRoughness", "0.7", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "PBR materials rougher than this don't reflect (saves the reflection ray)" );
+// Code Modification - Image Cache: the remaster mod's ~500 ORM maps took 1.9 GB of video memory as RGBA8.
+// image_compressORM 1 compresses them like specular maps (BC1: AO 5 bits, roughness 6, metalness 5 per endpoint,
+// four levels between), a quarter of that; 0 keeps them uncompressed
+idCVar image_compressORM( "image_compressORM", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"block compress the packed PBR (ORM) maps; 0 = keep them uncompressed (more video memory, no banding); "
+	"takes effect for images loaded afterwards" );
+// End of Code Modification - Image Cache
 
 /*
 =================
@@ -51,7 +58,10 @@ idImage *idMaterial::GetPBRImage( void ) const {
 	}
 	if ( !pbrImage ) {
 		// linear data like a specular map: no compression that would band roughness
-		pbrImage = globalImages->ImageFromFile( pbrImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
+		// Code Modification - Image Cache: image_compressORM, see its definition
+		pbrImage = globalImages->ImageFromFile( pbrImageName, TF_DEFAULT, true, TR_REPEAT,
+			image_compressORM.GetBool() ? TD_SPECULAR : TD_HIGH_QUALITY );
+		// End of Code Modification - Image Cache
 		if ( !pbrImage ) {
 			pbrImage = globalImages->whiteImage;
 		}

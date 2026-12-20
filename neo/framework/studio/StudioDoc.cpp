@@ -194,6 +194,12 @@ studioEntity::studioEntity( void ) {
 	ownModel = NULL;
 	memset( &rent, 0, sizeof( rent ) );
 	memset( &rlight, 0, sizeof( rlight ) );
+	// Code Modification - Studio Light Budget
+	lightWanted = false;
+	lightCulled = false;
+	lightShadowsCut = false;
+	lightSpawnNoShadows = false;
+	// End of Code Modification - Studio Light Budget
 	geometryDirty = true;
 	renderDirty = true;
 	shown = true;

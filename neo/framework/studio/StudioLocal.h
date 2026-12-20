@@ -190,6 +190,12 @@ public:
 	idRenderModel *			ownModel;		// brush/patch model or posed md5 mesh built for this entity
 	renderEntity_t			rent;
 	renderLight_t			rlight;
+	// Code Modification - Studio Light Budget: only the lights nearest the camera are in the render world
+	bool					lightWanted;	// a visible light entity whose rlight is valid
+	bool					lightCulled;	// beyond studio_maxLights: its lightDef is freed
+	bool					lightShadowsCut;	// beyond studio_maxShadowLights: drawn without shadows
+	bool					lightSpawnNoShadows;	// the light's own noShadows
+	// End of Code Modification - Studio Light Budget
 	bool					geometryDirty;	// brushes/patches changed: rebuild the model
 	bool					renderDirty;	// keys changed: update the render entity / light
 	bool					shown;			// false while its layer is hidden
@@ -317,7 +323,17 @@ public:
 
 	void					Init( void );
 	void					Shutdown( void );
-	void					Sync( studioDoc &doc, const idStrList &hiddenLayers );	// creates/updates dirty entities
+	// Code Modification - Studio Map Loading: a time limit spreads a map's first build over frames
+	// creates/updates dirty entities until deadlineMs (Sys_Milliseconds, 0 = no limit); returns how many are left
+	int						Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
+	// Code Modification - Studio Light Budget: keeps the maxLights lights nearest viewOrg in the render
+	// world, the nearest maxShadowLights of them with shadows (0 = no limit)
+	// lights whose volume is outside the view (viewAxis, fovX/fovY in degrees) or farther than maxRange (0 = any)
+	// are left out as well: the editor world's single area makes every light cost a test against every entity
+	void					ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
+								float maxRange, int maxLights, int maxShadowLights );
+	// End of Code Modification - Studio Light Budget
+	// End of Code Modification - Studio Map Loading
 	void					FreeEntity( studioEntity *ent );
 	void					FreeAll( studioDoc &doc );
 	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering

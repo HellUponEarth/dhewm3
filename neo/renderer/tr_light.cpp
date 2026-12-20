@@ -574,7 +574,19 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 		area = lref->area;
 
 		// check all the models in this area
+		// Code Modification - Area Reference Guard: Studio's first frames spun here forever (a cycle in the area's
+		// entity list); a list can't hold more references than there are entity defs, so stop and say which
+		int areaRefCount = 0;
 		for ( eref = area->entityRefs.areaNext ; eref != &area->entityRefs ; eref = eref->areaNext ) {
+			if ( ++areaRefCount > entityDefs.Num() + 1 ) {
+				static int warnings = 0;
+				if ( warnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the entity list of area %d loops (light %d '%s', entity %d '%s'); "
+					"skipping the rest of it", area->areaNum, ldef->index, ldef->lightShader ? ldef->lightShader->GetName() : "",
+					eref->entity ? eref->entity->index : -1,
+					eref->entity && eref->entity->parms.hModel ? eref->entity->parms.hModel->Name() : "" );
+				break;
+			}
+		// End of Code Modification - Area Reference Guard
 			edef = eref->entity;
 
 			// if the entity doesn't have any light-interacting surfaces, we could skip this,
@@ -625,11 +637,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				// we could check either model refs or light refs for matches, but it is
 				// assumed that there will be less lights in an area than models
 				// so the entity chains should be somewhat shorter (they tend to be fairly close).
+				// Code Modification - Area Reference Guard: same guard for the entity's interaction chain
+				int chainCount = 0;
 				for ( inter = edef->firstInteraction; inter != NULL; inter = inter->entityNext ) {
 					if ( inter->lightDef == ldef ) {
 						break;
 					}
+					if ( ++chainCount > lightDefs.Num() + 1 ) {
+						static int chainWarnings = 0;
+						if ( chainWarnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the interaction chain of entity %d '%s' loops",
+							edef->index, edef->parms.hModel ? edef->parms.hModel->Name() : "" );
+						inter = NULL;
+						break;
+					}
 				}
+				if ( chainCount > lightDefs.Num() + 1 ) {
+					continue;	// don't link a new interaction into a broken chain
+				}
+				// End of Code Modification - Area Reference Guard
 
 				// if we already have an interaction, we don't need to do anything
 				if ( inter != NULL ) {
@@ -642,11 +667,6 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				}
 			}
 
-			//
-			// create a new interaction, but don't do any work other than bbox to frustum culling
-			//
-			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
-
 			// do a check of the entity reference bounds against the light frustum,
 			// trying to avoid creating a viewEntity if it hasn't been already
 			float	modelMatrix[16];
@@ -658,8 +678,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				R_AxisToModelMatrix( edef->parms.axis, edef->parms.origin, modelMatrix );
 				m = modelMatrix;
 			}
+			const bool culled = R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum );
 
-			if ( R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum ) ) {
+			// Code Modification - Single Area Interactions: Studio's render world is one area with every entity and
+			// light of a map and no interaction table, so the empty interactions kept for culled pairs made each
+			// entity's chain as long as the light count: the chain scans above cost lights x entities x lights per
+			// frame and the editor's first frame on delta1 never finished. Without a table, culled pairs get no
+			// interaction and are culled again next time; maps loaded by the game (areas, table) are unchanged.
+			if ( culled && !this->interactionTable ) {
+				continue;
+			}
+			// End of Code Modification - Single Area Interactions
+
+			//
+			// create a new interaction, but don't do any work other than bbox to frustum culling
+			//
+			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
+
+			if ( culled ) {
 				inter->MakeEmpty();
 				continue;
 			}

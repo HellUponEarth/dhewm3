@@ -1021,9 +1021,32 @@ vkFrame_t &VK_CurrentFrame( void ) {
 	return vkr.frames[vkr.frameIndex];
 }
 
+// Code Modification - Vulkan Device Lost: a lost device (GPU hang, driver timeout) used to leave the engine
+// waiting on a frame's fence forever with nothing in the log. The frame wait now polls; after 10 s it waits for
+// the device to go idle, which reports a lost device, and quits with an error that says so.
+void VK_WaitIdleChecked( const char *where ) {
+	if ( !vkr.device->waitForIdle() ) {
+		common->FatalError( "Vulkan: the GPU stopped responding (device lost) %s. This is usually a GPU hang or a "
+			"driver timeout; the GPU driver's own logs may say more.", where );
+	}
+}
+
+static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query ) {
+	const int start = Sys_Milliseconds();
+	while ( !vkr.device->pollEventQuery( query ) ) {
+		if ( Sys_Milliseconds() - start > 10000 ) {
+			common->Warning( "Vulkan: a frame has not finished after 10 seconds, checking the device" );
+			VK_WaitIdleChecked( "while waiting for a frame" );
+			return;
+		}
+		Sys_Sleep( 0 );
+	}
+}
+// End of Code Modification - Vulkan Device Lost
+
 static void VK_WaitForFrame( vkFrame_t &frame ) {
 	if ( frame.submitted ) {
-		vkr.device->waitEventQuery( frame.done );
+		VK_WaitEventQueryChecked( frame.done );	// Code Modification - Vulkan Device Lost
 		frame.submitted = false;
 		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
 	}
@@ -1071,7 +1094,7 @@ void VK_NoteUpload( uint64_t bytes ) {
 	// level loads upload hundreds of MB; NVRHI keeps the staging memory until the list finished
 	if ( vkr.uploadBytes > 128ull * 1024 * 1024 ) {
 		VK_ExecuteUploads();
-		vkr.device->waitForIdle();
+		VK_WaitIdleChecked( "during texture uploads" );	// Code Modification - Vulkan Device Lost
 		vkr.device->runGarbageCollection();
 	}
 }
@@ -1088,7 +1111,7 @@ void VK_SubmitAndWait( void ) {
 		vkr.device->executeCommandList( vkr.frameList );
 		vkr.frameOpen = false;
 	}
-	vkr.device->waitForIdle();
+	VK_WaitIdleChecked( "while waiting for submitted work" );	// Code Modification - Vulkan Device Lost
 	vkr.device->runGarbageCollection();
 	if ( reopen ) {
 		VK_FrameList();
@@ -1220,7 +1243,12 @@ void VK_EndFrame( void ) {
 
 static void VK_Cleanup( void ) {
 	if ( native.device ) {
-		native.device.waitIdle();
+		// Code Modification - Vulkan Device Lost: a lost device throws here; shut down anyway
+		try {
+			native.device.waitIdle();
+		} catch ( ... ) {
+		}
+		// End of Code Modification - Vulkan Device Lost
 	}
 	if ( vkr.device ) {
 		vkr.device->waitForIdle();

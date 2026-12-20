@@ -237,6 +237,7 @@ nvrhi::ICommandList *	VK_FrameList( void );
 nvrhi::ICommandList *	VK_UploadList( void );
 // counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
 void					VK_NoteUpload( uint64_t bytes );
+void					VK_WaitIdleChecked( const char *where );	// Code Modification - Vulkan Device Lost: quits with an error on a lost device
 // executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
 // a frame that was being recorded continues in a fresh frame list
 void					VK_SubmitAndWait( void );
@@ -957,7 +958,7 @@ void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 typedef struct {
 	uint32_t	src[4];		// static first vertex, static first index, source vertexes, first topology word
 	uint32_t	dst[4];		// first output vertex (flattened), first output triangle (flattened), height texture code, flags
-	float		parms[4];	// scale, bias, edge fade, limit share of the shortest edge
+	float		parms[4];	// scale, bias, edge fade (world units), limit share of the shortest edge
 	float		eye[4];		// eye in object space, distance where the displacement has faded out
 	float		lod[4];		// height map texels per st unit, world units per target segment at distance 1, high pass mips, unused
 	float		heightMatrix[2][4];
@@ -1012,6 +1013,7 @@ void					VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *st
 void					VK_Tess_Record( nvrhi::ICommandList *cmd );
 float					VK_Tess_DecalTolerance( void );		// largest displacement of the view, 0 when nothing is displaced
 void					VK_Tess_Stats( int &surfaces, int &triangles, int &lodSurfaces );
+int						VK_Tess_CulledTriangles( void );	// Code Modification - Tessellation Culling
 // the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
 bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
 void					VK_Scene_FreeIndexes( const vkRange_t &range );

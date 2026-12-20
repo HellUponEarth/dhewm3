@@ -75,6 +75,23 @@ bool Studio_PlaytestKey( bool isF8 ) { return false; }
 static idCVar studio_fov( "studio_fov", "90", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: horizontal field of view of the 3D view", 40.0f, 140.0f );
 static idCVar studio_cameraSpeed( "studio_cameraSpeed", "400", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: fly speed of the 3D camera in units per second", 10.0f, 10000.0f );
 static idCVar studio_unlitMaterial( "studio_unlitMaterial", "lights/ambientLight", CVAR_SYSTEM | CVAR_ARCHIVE, "Studio editor: light material used to light the scene evenly in Unlit mode" );
+// Code Modification - Studio Map Loading: building a big map in one frame blocked the window for as long as
+// its textures took to load (about a minute with the remaster's upscaled textures), so Windows showed it as not
+// responding and nothing told the user what was happening. 0 = the original single-frame build.
+static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds "
+	"per frame, with a progress window; 0 = the original build of the whole map in one frame", 0, 1000 );
+// End of Code Modification - Studio Map Loading
+// Code Modification - Studio Light Budget: the editor's world has no portals, so without a limit every light
+// of a level (hundreds) was drawn with its shadows every frame, which stalled the GPU for seconds per frame
+static idCVar studio_lightRange( "studio_lightRange", "4096", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
+	"Studio editor: lights whose volume is farther from the camera than this aren't drawn; 0 = no limit. "
+	"Lights outside the view are never drawn (the editor's world has no portals to cull them)", 0.0f, 65536.0f );
+static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)", 0, 4096 );
+static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
+	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
+// End of Code Modification - Studio Light Budget
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -345,6 +362,15 @@ public:
 	bool				liquidPreview;
 	idRandom			fxRandom;
 
+	// Code Modification - Studio Map Loading: an opened map is built over several frames
+	bool				loading;
+	int					loadStartTime;
+	idStrList			loadMaterials;	// the materials the map's brushes and patches use
+	int					loadMaterialIndex;
+	bool				loadImagesShown;
+	int					loadEntitiesLeft;
+	// End of Code Modification - Studio Map Loading
+
 						studioEditor( void );
 
 	int					GridSize( void ) const { return 1 << gridPower; }
@@ -401,6 +427,13 @@ studioEditor::studioEditor( void ) {
 	gridPower = 3;
 	snap = true;
 	rotateSnap = 0.0f;	// Code Modification - Studio Editor: 0 = the grid size in degrees
+	// Code Modification - Studio Map Loading
+	loading = false;
+	loadStartTime = 0;
+	loadMaterialIndex = 0;
+	loadImagesShown = false;
+	loadEntitiesLeft = 0;
+	// End of Code Modification - Studio Map Loading
 	lit = true;
 	fourViews = false;
 	leftWidth = 260.0f;
@@ -2005,6 +2038,142 @@ static void ResetViewsToStart( void ) {
 	UpdateCameraAxis();
 }
 
+// Code Modification - Studio Map Loading: lists the materials of the map's brushes and patches, which
+// the loading frames then load (with their images) a few at a time before the scene is built
+static void BeginMapLoading( void ) {
+	fe->loadMaterials.Clear();
+	fe->loadMaterialIndex = 0;
+	fe->loadImagesShown = false;
+	fe->loadEntitiesLeft = 0;
+	fe->loading = studio_loadFrameTime.GetInteger() > 0;
+	if ( !fe->loading ) {
+		return;
+	}
+	fe->loadStartTime = Sys_Milliseconds();
+	idHashIndex hash;
+	for ( int i = 0; i < fe->doc.entities.Num(); i++ ) {
+		const studioEntityData_t &data = fe->doc.entities[i]->data;
+		for ( int b = 0; b < data.brushes.Num(); b++ ) {
+			const studioBrush &brush = data.brushes[b];
+			for ( int k = 0; k < brush.sides.Num(); k++ ) {
+				const idStr &name = brush.sides[k].material;
+				const int key = hash.GenerateKey( name.c_str(), false );
+				int found = hash.First( key );
+				while ( found >= 0 && fe->loadMaterials[found].Icmp( name ) ) {
+					found = hash.Next( found );
+				}
+				if ( found < 0 && name.Length() ) {
+					hash.Add( key, fe->loadMaterials.Append( name ) );
+				}
+			}
+		}
+		for ( int p = 0; p < data.patches.Num(); p++ ) {
+			const idStr &name = data.patches[p].material;
+			const int key = hash.GenerateKey( name.c_str(), false );
+			int found = hash.First( key );
+			while ( found >= 0 && fe->loadMaterials[found].Icmp( name ) ) {
+				found = hash.Next( found );
+			}
+			if ( found < 0 && name.Length() ) {
+				hash.Add( key, fe->loadMaterials.Append( name ) );
+			}
+		}
+	}
+}
+
+// a material parsed before the level load bracket doesn't look its images up again, so they are marked
+// as used here; otherwise EndLevelLoad would purge them and the first draw would load them one by one
+static void KeepMaterialImage( idImage *image ) {
+	if ( image && !image->generatorFunction ) {
+		image->levelLoadReferenced = true;
+	}
+}
+
+static void KeepMaterialImages( const idMaterial *mat ) {
+	for ( int i = 0; i < mat->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = mat->GetStage( i );
+		KeepMaterialImage( stage->texture.image );
+		if ( stage->newStage ) {
+			for ( int j = 0; j < stage->newStage->numFragmentProgramImages; j++ ) {
+				KeepMaterialImage( stage->newStage->fragmentProgramImages[j] );
+			}
+		}
+	}
+	KeepMaterialImage( mat->GetPBRImage() );
+	KeepMaterialImage( mat->GetSubsurfaceImage() );
+	KeepMaterialImage( mat->GetDisplacementImage() );
+}
+
+// one frame of loading. The first frame only shows the progress window. The second loads the materials
+// inside an image level load bracket, as a level load does: their images are then loaded together by
+// idImageManager::EndLevelLoad (which can use several cores), and images of a previous level that this
+// map doesn't use are freed. The frames after that build the entities within studio_loadFrameTime.
+static void StepMapLoading( void ) {
+	if ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
+		if ( !fe->loadImagesShown ) {
+			fe->loadImagesShown = true;	// the progress window is on screen before the long step
+			return;
+		}
+		globalImages->BeginLevelLoad();
+		try {
+			while ( fe->loadMaterialIndex < fe->loadMaterials.Num() ) {
+				// advance first: a material that raises an error is not tried again
+				const idMaterial *mat = declManager->FindMaterial( fe->loadMaterials[ fe->loadMaterialIndex++ ].c_str() );
+				if ( mat ) {
+					KeepMaterialImages( mat );
+				}
+			}
+		} catch ( idException & ) {
+			globalImages->EndLevelLoad();	// never leave the image manager inside a level load
+			throw;
+		}
+		globalImages->EndLevelLoad();
+		return;
+	}
+	const int deadline = Sys_Milliseconds() + studio_loadFrameTime.GetInteger();
+	fe->loadEntitiesLeft = fe->scene.Sync( fe->doc, fe->hiddenLayers, deadline );
+	// a line every two seconds shows in the log that the loading frames keep coming, and how far they are
+	static int lastReport = 0;
+	const int now = Sys_Milliseconds();
+	if ( now - lastReport >= 2000 ) {
+		lastReport = now;
+		common->Printf( "Studio: loading, %d of %d entities left (%.0f s)\n", fe->loadEntitiesLeft, fe->doc.entities.Num(), ( now - fe->loadStartTime ) * 0.001f );
+	}
+	if ( fe->loadEntitiesLeft == 0 ) {
+		fe->loading = false;
+		const int ms = Sys_Milliseconds() - fe->loadStartTime;
+		fe->Message( false, "loaded in %.1f s (%d materials, %d entities)", ms * 0.001f, fe->loadMaterials.Num(), fe->doc.entities.Num() );
+		fe->loadMaterials.Clear();
+	}
+}
+
+// a progress window over the editor while a map loads
+static void DrawMapLoading( void ) {
+	const int materials = fe->loadMaterials.Num();
+	const int entities = fe->doc.entities.Num();
+	float done;
+	idStr text;
+	if ( fe->loadMaterialIndex < materials ) {
+		done = 0.0f;
+		text = va( "Loading %d materials and their textures...", materials );
+	} else {
+		const int built = entities - fe->loadEntitiesLeft;
+		done = 0.7f + 0.3f * built / Max( entities, 1 );
+		text = va( "Building entities and models: %d / %d", built, entities );
+	}
+	const ImGuiViewport *vp = ImGui::GetMainViewport();
+	ImGui::SetNextWindowPos( ImVec2( vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
+	ImGui::SetNextWindowSize( ImVec2( 460.0f, 0.0f ) );
+	ImGui::Begin( "Opening map##studioloading", NULL, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
+		| ImGuiWindowFlags_NoSavedSettings );
+	ImGui::Text( "maps/%s", fe->doc.mapName.c_str() );
+	ImGui::ProgressBar( done, ImVec2( -1.0f, 0.0f ) );
+	ImGui::TextUnformatted( text.c_str() );
+	ImGui::TextDisabled( "%.0f s", ( Sys_Milliseconds() - fe->loadStartTime ) * 0.001f );
+	ImGui::End();
+}
+// End of Code Modification - Studio Map Loading
+
 static void AfterDocumentReplaced( void ) {
 	ClearSelection();
 	fe->hiddenLayers.Clear();
@@ -2018,6 +2187,7 @@ static void AfterDocumentReplaced( void ) {
 		}
 	}
 	ResetViewsToStart();
+	BeginMapLoading();	// Code Modification - Studio Map Loading
 }
 
 static bool LoadMap( const char *name ) {
@@ -2108,6 +2278,10 @@ static void EnterEditor( const char *mapToOpen ) {
 	// on render entities that are gone now
 	PushPaintAll();
 	// End of Code Modification - Studio Editor
+	// Code Modification - Studio Map Loading: back from a play-test the whole map is rebuilt (the level load
+	// purged its models and images), which goes through the loading frames like an opened map
+	BeginMapLoading();
+	// End of Code Modification - Studio Map Loading
 	D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 }
 
@@ -6886,7 +7060,17 @@ static void DrawUIFrame( void ) {
 	PushStudioStyle();
 
 	// bring the render world up to date first, so the overlays use fresh bounds
-	fe->scene.Sync( fe->doc, fe->hiddenLayers );
+	// Code Modification - Studio Map Loading: an opened map loads over several frames
+	if ( fe->loading ) {
+		StepMapLoading();
+	} else {
+		fe->scene.Sync( fe->doc, fe->hiddenLayers );
+	}
+	// End of Code Modification - Studio Map Loading
+	// Code Modification - Studio Light Budget
+	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
+		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
+	// End of Code Modification - Studio Light Budget
 	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
 		fe->Message( true, "%s", fe->scene.errors[i].c_str() );
 	}
@@ -7053,6 +7237,11 @@ static void DrawUIFrame( void ) {
 	StudioFxEditor_Draw();
 	// End of Code Modification - Studio Material and FX Editors
 
+	// Code Modification - Studio Map Loading
+	if ( fe->loading ) {
+		DrawMapLoading();
+	}
+	// End of Code Modification - Studio Map Loading
 	DrawPopups();
 	PopStudioStyle();
 }
@@ -7127,6 +7316,11 @@ void Studio_DrawScene( void ) {
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
 
+	// Code Modification - Studio Map Loading: a half built map isn't worth the time its frames would take
+	if ( fe->loading ) {
+		return;
+	}
+	// End of Code Modification - Studio Map Loading
 	const studioRect_t &r = fe->cam.rect;
 	const ImVec2 display = ImGui::GetIO().DisplaySize;
 	if ( !fe->scene.world || r.Width() < 8.0f || r.Height() < 8.0f || display.x < 1.0f || display.y < 1.0f ) {
