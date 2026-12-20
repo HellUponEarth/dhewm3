@@ -622,11 +622,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				// we could check either model refs or light refs for matches, but it is
 				// assumed that there will be less lights in an area than models
 				// so the entity chains should be somewhat shorter (they tend to be fairly close).
+				// Code Modification - Area Reference Guard: same guard for the entity's interaction chain
+				int chainCount = 0;
 				for ( inter = edef->firstInteraction; inter != NULL; inter = inter->entityNext ) {
 					if ( inter->lightDef == ldef ) {
 						break;
 					}
+					if ( ++chainCount > lightDefs.Num() + 1 ) {
+						static int chainWarnings = 0;
+						if ( chainWarnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the interaction chain of entity %d '%s' loops",
+							edef->index, edef->parms.hModel ? edef->parms.hModel->Name() : "" );
+						inter = NULL;
+						break;
+					}
 				}
+				if ( chainCount > lightDefs.Num() + 1 ) {
+					continue;	// don't link a new interaction into a broken chain
+				}
+				// End of Code Modification - Area Reference Guard
 
 				// if we already have an interaction, we don't need to do anything
 				if ( inter != NULL ) {
