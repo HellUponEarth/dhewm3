@@ -760,6 +760,8 @@ set(src_framework
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/MemorySystem.cpp # Code Modification - Memory System
+	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp
@@ -965,7 +967,25 @@ set(src_idlib
 	idlib/Base64.cpp
 	idlib/Timer.cpp
 	idlib/Heap.cpp
+	# Code Modification - SIMD SoA Math
+	idlib/math/SimdSoA.cpp
+	idlib/math/SimdSoA_SSE41.cpp
+	idlib/math/SimdSoA_AVX2.cpp
+	# End of Code Modification - SIMD SoA Math
 )
+
+# Code Modification - SIMD SoA Math: only these two files are compiled for SSE4.1 / AVX2 + FMA. idSIMDSoA picks
+# them at runtime after checking the CPU, so the rest of the engine (and the game DLLs) still run on any x86 CPU.
+# Other architectures compile them as empty stubs and use the scalar kernels.
+if(cpu STREQUAL "x86_64" OR cpu STREQUAL "x86")
+	if(MSVC)
+		set_source_files_properties(idlib/math/SimdSoA_AVX2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+	else()
+		set_source_files_properties(idlib/math/SimdSoA_SSE41.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1")
+		set_source_files_properties(idlib/math/SimdSoA_AVX2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+	endif()
+endif()
+# End of Code Modification - SIMD SoA Math
 
 add_globbed_headers(src_idlib "idlib")
 
