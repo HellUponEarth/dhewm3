@@ -35,7 +35,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Vulkan/vk_public.h"
 // End of Code Modification - Vulkan Renderer
 
-static const int	FRAME_MEMORY_BYTES = 0x200000;
+// Code Modification - Decal Batching: was 2 MB. Thousands of decals, gore and skinned characters overflowed
+// it, and every overflowing surface became a static block allocated and freed each frame, which the Vulkan
+// scene then registered as new static geometry (pool copy and meshlet build) every frame. Under Vulkan the
+// cache is CPU memory copied into the frame's dynamic pool, so 16 MB per frame costs only memory.
+static const int	FRAME_MEMORY_BYTES = 0x1000000;
+// End of Code Modification - Decal Batching
 static const int	EXPAND_HEADERS = 1024;
 
 idCVar idVertexCache::r_showVertexCache( "r_showVertexCache", "0", CVAR_INTEGER|CVAR_RENDERER, "" );

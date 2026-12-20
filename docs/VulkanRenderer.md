@@ -201,6 +201,19 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
 * Translucent surfaces, GUIs and post-process materials stay out of the visibility buffer (they are drawn
   forward from stage 6).
 * `r_vkShowGBuffer` shows each G-buffer channel and the VRCS rates.
+* **Decal batching** (`ModelDecal.cpp`): Doom 3 stores an entity's decals in a chain of small links,
+  and each link used to become its own drawSurf. A link held at most 40 vertexes, so it filled after a few
+  decals. Now:
+  * Each link holds up to 256 vertexes, and all links of a material on one entity or world area become
+    one drawSurf. Thousands of decals cost a few draws, not thousands.
+  * The per frame fade and cleanup skip links whose oldest decal is still within its stay time, and they
+    run once per entity per frame.
+  * Adding a decal walks the chain without recursion.
+  * The frame temp vertex area is 16 MB (was 2 MB). When it overflows, the overflowing surfaces are
+    streamed like temp ones. Before, the Vulkan scene registered each one as new static geometry (a pool
+    copy and a meshlet build) every frame.
+  * What remains per new decal is Doom 3's CPU clip of the decal against the triangles below it, when the
+    decal is made (gore caps it at `g_goreMaxDecalsPerFrame` per frame).
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
 texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final

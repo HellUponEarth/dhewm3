@@ -615,7 +615,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	}
 
 	// static: in the pools already, or copied there now
-	if ( block->tag != TAG_TEMP ) {
+	// Code Modification - Decal Batching: a frame temp allocation that overflowed the temp area is a static
+	// block freed at once (user cleared); it lives one frame, so it is streamed like the temp ones instead of
+	// being copied into the static pools and given meshlets every frame.
+	if ( block->tag != TAG_TEMP && block->user != NULL ) {
+	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
 		if ( slot < 0 ) {
 			slot = VK_RegisterStatic( block, tri, verts, indexes );
