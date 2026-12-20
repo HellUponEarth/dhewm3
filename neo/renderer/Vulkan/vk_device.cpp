@@ -1243,7 +1243,12 @@ void VK_EndFrame( void ) {
 
 static void VK_Cleanup( void ) {
 	if ( native.device ) {
-		native.device.waitIdle();
+		// Code Modification - Vulkan Device Lost: a lost device throws here; shut down anyway
+		try {
+			native.device.waitIdle();
+		} catch ( ... ) {
+		}
+		// End of Code Modification - Vulkan Device Lost
 	}
 	if ( vkr.device ) {
 		vkr.device->waitForIdle();
