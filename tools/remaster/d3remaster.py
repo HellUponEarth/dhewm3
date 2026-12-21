@@ -1083,7 +1083,7 @@ def glass_normal(fs, expr, cache):
         img = load_image(fs, src) if src else None
         if img is not None and img.shape[2] >= 3:
             grey = float(np.abs(img[:, :, 0] - img[:, :, 2]).mean()) < 0.01
-        cache[key] = "heightmap(%s, 3)" % expr if grey else expr
+        cache[key] = "heightmap(%s, 1)" % expr if grey else expr    # Code Modification - Glass Look: 1 (was 3), smudges are faint
     return cache[key]
 
 
@@ -1467,7 +1467,9 @@ def main():
     ap.add_argument("--no-upscale", action="store_true", help="only generate PBR maps and materials")
     ap.add_argument("--no-pbr", action="store_true", help="only upscale")
     ap.add_argument("--no-glass", action="store_true", help="keep the original glass materials")
-    ap.add_argument("--glass-refraction", type=float, default=1.0, help="how strongly glass bends the view (0 = none)")
+    # Code Modification - Glass Look: 0.2 (was 1.0). Full strength through the glass bump maps bent the view
+    # like a warped plastic sheet (user, 2026-12-21); window glass is flat and only bends it a little.
+    ap.add_argument("--glass-refraction", type=float, default=0.2, help="how strongly glass bends the view (0 = none)")
     ap.add_argument("--glass-frost", type=float, default=0.85, help="strength of the frosted edges (0 = none)")
     ap.add_argument("--glass-frost-width", type=float, default=0.12, help="width of the frosted edge, share of a texture tile")
     ap.add_argument("--glass-frost-blur", type=float, default=1.5, help="blur of the view through the frost (engine side: r_currentRenderBlur)")
