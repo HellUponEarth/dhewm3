@@ -1,0 +1,44 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays, step 1: what shines. At half
+// resolution, the bright part of what glows by itself: the emissive G-buffer (lamp fixtures, screens, the
+// sky, fire) and whatever is behind the drawn world. Lit surfaces are left out: they are the occluders the
+// rays pass between. The view weapon is left out too (a muzzle flash would throw rays at every lamp).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+#include "post_scene.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// output resolution, scene linear
+layout( set = 0, binding = 1 ) uniform texture2D emissive;		// render resolution (G-buffer)
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D maskOut;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;
+	vec2	halfScale;
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+void main() {
+	ivec2 h = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( h, hp.halfSize ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
+	ivec2 r = SceneRenderPixel( uv );
+	uint id = texelFetch( ids, r, 0 ).r;
+	vec3 c = vec3( 0.0 );
+	if ( id == VIS_EMPTY ) {
+		c = texelFetch( image, min( h * 2, pc.outRect.zw - 1 ), 0 ).rgb;
+	} else if ( !IsWeaponPixel( id ) ) {
+		c = texelFetch( emissive, r, 0 ).rgb;
+	}
+	// soft threshold: dim glows (a monitor's dark pixels) give nothing, bright ones all they have
+	float l = Luminance( c );
+	float thr = pc.shafts.z;
+	float k = clamp( ( l - thr ) / max( thr, 1e-3 ), 0.0, 1.0 );
+	imageStore( maskOut, h, vec4( c * k, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
