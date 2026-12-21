@@ -28,7 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from d3remaster import GameFS     # noqa: E402  (the pk4 / folder reader of the texture tool)
 
-VERSION = "1.0"
+VERSION = "1.1"
 SOUND_EXTS = (".wav", ".ogg")
 
 
@@ -74,6 +74,79 @@ def quote(text):
     return '"%s"' % text.replace('"', "'").replace("\n", " ").strip()
 
 
+# Code Modification - Remaster Subtitles: the sound is decoded here and handed to Whisper as 16 kHz
+# mono samples. faster-whisper's own decoder passes PyAV options that some PyAV versions reject
+# ("open() got an unexpected keyword argument 'metadata_errors'", seen with Python 3.14), so only
+# PyAV calls that every version has are used, and plain .wav files need no PyAV at all.
+WHISPER_RATE = 16000
+
+
+def resample(samples, rate):
+    import numpy as np
+    if rate == WHISPER_RATE or len(samples) == 0:
+        return samples.astype(np.float32)
+    n = max(1, int(round(len(samples) * WHISPER_RATE / float(rate))))
+    t = np.arange(n, dtype=np.float64) * (float(rate) / WHISPER_RATE)
+    return np.interp(t, np.arange(len(samples), dtype=np.float64), samples).astype(np.float32)
+
+
+def decode_wav(data):
+    import wave
+    import numpy as np
+    with wave.open(io.BytesIO(data)) as w:
+        channels, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+        raw = w.readframes(w.getnframes())
+    if width == 1:
+        pcm = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    elif width == 2:
+        pcm = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    elif width == 4:
+        pcm = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError("unsupported wav sample size %d" % width)
+    if channels > 1:
+        pcm = pcm[: len(pcm) // channels * channels].reshape(-1, channels).mean(axis=1)
+    return resample(pcm, rate)
+
+
+def decode_av(data):
+    import av
+    import numpy as np
+    parts = []
+    with av.open(io.BytesIO(data)) as container:
+        stream = container.streams.audio[0]
+        for frame in container.decode(stream):
+            # float planar or packed, any channel count: mix to mono here
+            arr = frame.to_ndarray().astype(np.float32)
+            if frame.format.name in ("s16", "s16p"):
+                arr /= 32768.0
+            elif frame.format.name in ("s32", "s32p"):
+                arr /= 2147483648.0
+            elif frame.format.name in ("u8", "u8p"):
+                arr = ( arr - 128.0 ) / 128.0
+            channels = len(frame.layout.channels)
+            if frame.format.is_planar:
+                arr = arr.reshape(channels, -1).mean(axis=0)
+            else:
+                arr = arr.reshape(-1, channels).mean(axis=1)
+            parts.append(arr)
+            rate = frame.sample_rate
+    if not parts:
+        raise ValueError("no audio")
+    return resample(np.concatenate(parts), rate)
+
+
+def decode_sound(data):
+    """16 kHz mono float32 samples of a .wav or .ogg file"""
+    if data[:4] == b"RIFF":
+        try:
+            return decode_wav(data)
+        except Exception:
+            pass    # compressed wav: PyAV below
+    return decode_av(data)
+# End of Code Modification - Remaster Subtitles
+
+
 def main():
     ap = argparse.ArgumentParser(description="subtitles for the Doom 3 PDA audio logs and videos")
     ap.add_argument("--game", required=True, action="append", help="the game's base folder (repeat for more)")
@@ -117,7 +190,12 @@ def main():
             compute = "int8" if args.device == "cpu" else "float16"
             print("loading Whisper model %s on %s (downloaded on the first run) ..." % (args.model, args.device))
             model = WhisperModel(args.model, device=args.device, compute_type=compute)
-        segments, _info = model.transcribe(io.BytesIO(data), language="en", beam_size=5, vad_filter=True)
+        try:
+            audio = decode_sound(data)    # Code Modification - Remaster Subtitles: see decode_sound
+        except Exception as e:
+            print("  %s: could not decode the sound (%s), skipped" % (shader, e))
+            continue
+        segments, _info = model.transcribe(audio, language="en", beam_size=5, vad_filter=True)
         cues = [[round(s.start, 2), round(s.end, 2), s.text.strip()] for s in segments if s.text.strip()]
         cache[key] = {"shader": shader, "model": args.model, "cues": cues}
         print("  [%d/%d] %s: %d lines" % (i + 1, len(tracks), shader, len(cues)))

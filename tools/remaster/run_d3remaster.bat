@@ -24,11 +24,11 @@ set SUBARGS=make_subtitles.py --game "..\base"
 
 where py >nul 2>nul
 if not errorlevel 1 (
-	py -3 -m pip install --quiet numpy pillow
-	if defined AIPKG py -3 -m pip install --quiet %AIPKG%
+	py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location numpy pillow
+	if defined AIPKG py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location %AIPKG%
 	py -3 %ARGS%
 	if "%SUBS%"=="1" (
-		py -3 -m pip install --quiet faster-whisper
+		py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location faster-whisper
 		py -3 %SUBARGS%
 	)
 	goto done
@@ -36,11 +36,11 @@ if not errorlevel 1 (
 rem the Microsoft Store stub "python.exe" only opens the Store: check that it really runs
 python -c "import sys" >nul 2>nul
 if not errorlevel 1 (
-	python -m pip install --quiet numpy pillow
-	if defined AIPKG python -m pip install --quiet %AIPKG%
+	python -m pip install --quiet --disable-pip-version-check --no-warn-script-location numpy pillow
+	if defined AIPKG python -m pip install --quiet --disable-pip-version-check --no-warn-script-location %AIPKG%
 	python %ARGS%
 	if "%SUBS%"=="1" (
-		python -m pip install --quiet faster-whisper
+		python -m pip install --quiet --disable-pip-version-check --no-warn-script-location faster-whisper
 		python %SUBARGS%
 	)
 	goto done
