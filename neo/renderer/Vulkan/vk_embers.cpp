@@ -75,6 +75,11 @@ idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_A
 // Code Modification - Vulkan Renderer Ember Glow: wider scatter, so the embers don't merge into one clipped
 // glowing area around the body (seen in game); new name so an archived 18 doesn't stay
 idCVar r_vkEmberDrift( "r_vkEmberScatter", "32", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
+// Code Modification - Ember Swirl: how much each ember's path bends and curls as it rises (user, 2026-12-21:
+// embers should bend and swirl in the air). 0 = straight paths, as before.
+idCVar r_vkEmberSwirl( "r_vkEmberSwirl", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much an ember's path bends and curls as it rises (0 = straight)", 0.0f, 4.0f );
+// End of Code Modification - Ember Swirl
 // End of Code Modification - Vulkan Renderer Ember Glow
 // Code Modification - Vulkan Renderer Ember Look: smaller embers (user, 2026-12-21: "still need to be
 // smaller"). New name so an archived 0.3 doesn't keep the old size.
@@ -581,6 +586,12 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		memcpy( &c.counts[1], &haloScale, sizeof( haloScale ) );
 	}
 	// End of Code Modification - Vulkan Renderer Ember Glow
+	// Code Modification - Ember Swirl
+	{
+		const float swirl = Max( 0.0f, r_vkEmberSwirl.GetFloat() );
+		memcpy( &c.counts[2], &swirl, sizeof( swirl ) );
+	}
+	// End of Code Modification - Ember Swirl
 
 	VK_Graph_AddPass( "embers", VKQ_GRAPHICS, VK_Embers_Pass, NULL );
 	vke.drawSerial = vkr.frameSerial;
