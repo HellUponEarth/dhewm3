@@ -32,6 +32,18 @@ layout( set = 0, binding = 18 ) uniform texture2D giR;
 layout( set = 0, binding = 19 ) uniform texture2D giG;
 layout( set = 0, binding = 20 ) uniform texture2D giB;
 layout( set = 0, binding = 21 ) uniform texture2D giGuide;
+// Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion, half resolution, blurred (gtao.comp)
+layout( set = 0, binding = 22 ) uniform texture2D ssaoTex;
+
+// Jimenez et al. 2016: light bouncing inside the occluded crease gives back some of what the visibility
+// takes away, more for bright albedos (their cubic fit), so occlusion doesn't grey out light surfaces
+vec3 AOMultiBounce( float visibility, vec3 albedo ) {
+	vec3 a = 2.0404 * albedo - 0.3324;
+	vec3 b = -4.7951 * albedo + 0.6417;
+	vec3 c = 2.7552 * albedo + 0.6903;
+	return max( vec3( visibility ), ( ( visibility * a + b ) * visibility + c ) * visibility );
+}
+// End of Code Modification - Vulkan Renderer SSAO
 
 vec3 GIOctDecode( vec2 e ) {
 	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
@@ -114,6 +126,16 @@ vec3 LightPixel( ivec2 pixel ) {
 		vec4 s = texelFetch( ssdo, min( pixel / 2, halfSize - 1 ), 0 );
 		contact = vec4( normalize( s.xyz * 2.0 - 1.0 ), s.w );
 	}
+	// Code Modification - Vulkan Renderer SSAO: occlusion of the light that has no direction (ambient light
+	// shaders, the GI bounce); 1 when r_vkSSAO is off
+	vec3 ambientOcclusion = vec3( 1.0 );
+	bool useSsao = ( lc.options.x & LIGHTING_SSAO ) != 0u;
+	if ( useSsao ) {
+		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+		float ao = mix( 1.0, texelFetch( ssaoTex, min( pixel / 2, halfSize - 1 ), 0 ).r, lc.ssao.y );
+		ambientOcclusion = lc.ssao.z > 0.0 ? AOMultiBounce( ao, albedoOcc.rgb ) : vec3( ao );
+	}
+	// End of Code Modification - Vulkan Renderer SSAO
 	// shadow ray origin: off the surface towards the viewer and along the normal, further away from the
 	// camera where the reconstructed position is less precise
 	float bias = lc.shadow.x + lc.shadow.y * w;
@@ -141,7 +163,7 @@ vec3 LightPixel( ivec2 pixel ) {
 		}
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular
-			total += albedoOcc.rgb * light;
+			total += albedoOcc.rgb * light * ambientOcclusion;	// Code Modification - Vulkan Renderer SSAO
 			continue;
 		}
 		vec3 lv = l.origin.xyz - p;
@@ -186,8 +208,11 @@ vec3 LightPixel( ivec2 pixel ) {
 	// albedo the way a direct light of that color would. SSDO's visibility restores the small scale
 	// occlusion that the simplified ray traced world misses.
 	if ( ( lc.options.x & LIGHTING_GI ) != 0u ) {
-		float visibility = useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0;
+		// Code Modification - Vulkan Renderer SSAO: the horizon based occlusion replaces SSDO's 8 sample
+		// visibility for the bounce light when it is on (both would darken the same creases twice)
+		vec3 visibility = useSsao ? ambientOcclusion : vec3( useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0 );
 		total += albedoOcc.rgb * GIIrradiance( pixel, w, n ) * ( visibility * lc.ssdo.w );
+		// End of Code Modification - Vulkan Renderer SSAO
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
 	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)

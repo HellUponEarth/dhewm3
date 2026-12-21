@@ -1707,9 +1707,15 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkShadowSoftness", "Shadow Softness (0 = hard Doom 3 shadows)", OT_FLOAT, 0.0f, 16.0f ),
 	CVarOption( "r_vkSSDO", "Contact Shadows (SSDO)", OT_BOOL ),
 	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
+	// Code Modification - Vulkan Renderer SSAO
+	CVarOption( "r_vkSSAO", "Ambient Occlusion (SSAO)", OT_BOOL ),
+	CVarOption( "r_vkSSAOStrength", "Ambient Occlusion Strength", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
+	// End of Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
+	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
 	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
 
@@ -1724,10 +1730,16 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "Renderer: Post-Processing" ),
 	CVarOption( "r_vkTAA", "Temporal Anti-Aliasing", OT_BOOL ),
 	CVarOption( "r_vkTAAFeedback", "TAA History Blend (lower = smoother, more ghosting)", OT_FLOAT, 0.04f, 0.5f ),
+	CVarOption( "r_vkEdgeAA", "Edge Anti-Aliasing (post-process)", OT_BOOL ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkBloom", "Bloom Strength (0 = off)", OT_FLOAT, 0.0f, 0.6f ),
 	CVarOption( "r_vkAutoExposure", "Eye Adaptation", OT_BOOL ),
 	CVarOption( "r_vkExposureSpeed", "Eye Adaptation Speed", OT_FLOAT, 0.5f, 3.0f ),
 	CVarOption( "r_vkMotionBlur", "Motion Blur Strength (0 = off)", OT_FLOAT, 0.0f, 1.5f ),
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	CVarOption( "r_vkDOF", "Depth of Field (bokeh)", OT_BOOL ),
+	CVarOption( "r_vkDOFStrength", "Depth of Field Strength", OT_FLOAT, 0.1f, 2.0f ),
+	CVarOption( "r_vkDOFFocusDistance", "Depth of Field Focus Distance (0 = auto focus)", OT_FLOAT, 0.0f, 2048.0f ),
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkSharpen", "Sharpen (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkVignette", "Vignette (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkFilmGrain", "Film Grain (0 = off)", OT_FLOAT, 0.0f, 0.2f ),

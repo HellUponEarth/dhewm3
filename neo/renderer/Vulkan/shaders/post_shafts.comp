@@ -1,0 +1,60 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays, step 2 (screen space light
+// scattering, the radial blur of GPU Gems 3 chapter 13). For each of up to four light sources on screen
+// (the brightest lights whose origin is in view, chosen on the CPU) every pixel walks toward the source
+// and sums the glow mask with a decay per step, so the glow of the lamp streams out between the occluders.
+// Only the glow close to a source on screen counts for it, so a lamp doesn't pull rays out of every glowing
+// panel in the room. Added to the scene before the exposure (post_tonemap.comp). The volumetric fog
+// (r_vkVolumetricFog) gives physically lit shafts of a few shadowed lights in 3D; these are the cheap,
+// stronger screen space look that also works for the sky and for lights the fog doesn't shadow.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D mask;		// half resolution
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D shaftsOut;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;
+	vec2	halfScale;
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+void main() {
+	ivec2 h = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( h, hp.halfSize ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
+	float aspect = float( pc.outRect.z ) / float( max( pc.outRect.w, 1 ) );
+	int samples = max( int( pc.shafts2.x ), 8 );
+	float jitter = PostNoise( vec2( h ), pc.film.z );
+	vec2 lo = hp.halfTexel * 0.5;
+	vec2 hi = hp.halfScale - hp.halfTexel * 0.5;
+	vec3 total = vec3( 0.0 );
+	int sources = int( pc.shafts.y );
+	for ( int i = 0; i < sources; i++ ) {
+		vec4 src = pc.shaftSource[i];
+		vec2 stepUV = ( src.xy - uv ) * ( pc.shafts2.y / float( samples ) );
+		vec2 t = uv + stepUV * jitter;
+		float illumination = 1.0;
+		vec3 sum = vec3( 0.0 );
+		for ( int k = 0; k < samples; k++ ) {
+			vec2 toSource = ( t - src.xy ) * vec2( aspect, 1.0 );
+			float reach = clamp( 1.0 - length( toSource ) / src.z, 0.0, 1.0 );
+			if ( reach > 0.0 && all( greaterThanEqual( t, vec2( 0.0 ) ) ) && all( lessThanEqual( t, vec2( 1.0 ) ) ) ) {
+				sum += textureLod( sampler2D( mask, linearClamp ), clamp( t * hp.halfScale, lo, hi ), 0.0 ).rgb
+					* ( reach * reach * illumination );
+			}
+			illumination *= pc.shafts.w;
+			t += stepUV;
+		}
+		total += sum * pc.shaftColor[i].rgb * ( src.w / float( samples ) );
+	}
+	imageStore( shaftsOut, h, vec4( total * pc.shafts.x, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

@@ -11,12 +11,17 @@ layout( local_size_x = 8, local_size_y = 8 ) in;
 layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, output resolution
 layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
 layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
+layout( set = 0, binding = 3 ) uniform texture2D shaftsTex;	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: half resolution
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
 layout( push_constant ) uniform TonemapParms {
 	vec2	bloomScale;		// output uv to bloom texture uv (its used area)
 	vec2	bloomTexel;		// 1 / bloom texture size
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	vec2	shaftScale;		// output uv to god ray texture uv
+	vec2	shaftTexel;
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 } tp;
 
 vec3 ACESFilm( vec3 x ) {
@@ -61,6 +66,13 @@ void main() {
 	} else {
 		c = texelFetch( image, p, 0 ).rgb;
 	}
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays are light in the scene: they
+	// go through the exposure, the bloom threshold doesn't see them (it ran before), the tone curve does
+	if ( pc.shafts.x > 0.0 && pc.shafts.y > 0.0 ) {
+		vec2 suv = clamp( uv * tp.shaftScale, tp.shaftTexel * 0.5, tp.shaftScale - tp.shaftTexel * 0.5 );
+		c += textureLod( sampler2D( shaftsTex, linearClamp ), suv, 0.0 ).rgb;
+	}
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	c = max( c, vec3( 0.0 ) ) * exposureState.x;
 
 	if ( pc.bloom.x > 0.0 ) {

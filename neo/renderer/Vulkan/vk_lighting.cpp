@@ -66,6 +66,20 @@ idCVar r_vkSSDORadius( "r_vkSSDORadius", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR
 	"Vulkan renderer: SSDO sample radius in world units", 1.0f, 128.0f );
 idCVar r_vkSSDOStrength( "r_vkSSDOStrength", "0.7", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: how much SSDO darkens the light from occluded directions", 0.0f, 1.0f );
+// Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion (gtao.comp) of the light without a
+// direction: Doom 3's ambient light shaders and the GI bounce. About 0.3 ms at 1080p (half resolution, 24
+// samples per pixel, plus a 5x5 blur); 0 skips both passes and the lighting reads nothing more.
+idCVar r_vkSSAO( "r_vkSSAO", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: screen space ambient occlusion (GTAO) of the ambient lights and the bounce light" );
+idCVar r_vkSSAORadius( "r_vkSSAORadius", "32", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: SSAO search radius in world units", 4.0f, 256.0f );
+idCVar r_vkSSAOStrength( "r_vkSSAOStrength", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: SSAO strength (0 = none, 1 = full occlusion)", 0.0f, 1.0f );
+idCVar r_vkSSAOMultiBounce( "r_vkSSAOMultiBounce", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: SSAO gives back the light bright surfaces bounce inside a crease" );
+idCVar r_vkSSAOMaxPixels( "r_vkSSAOMaxPixels", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: longest SSAO search on screen in render pixels (close surfaces)", 8, 512 );
+// End of Code Modification - Vulkan Renderer SSAO
 idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -92,6 +106,7 @@ typedef struct {
 	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale (stage 7)
 	float		shadow[4];		// bias, bias per view distance, light radius
 	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity (stage 7)
+	float		ssao[4];		// Code Modification - Vulkan Renderer SSAO: radius, strength, multi bounce, most pixels
 } vkLightingConstants_t;
 
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
@@ -100,6 +115,7 @@ const uint32_t VK_LIGHTING_VRCS			= 4;
 const uint32_t VK_LIGHTING_PBR			= 8;
 const uint32_t VK_LIGHTING_SPECULAR		= 16;
 const uint32_t VK_LIGHTING_GI			= 32;	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse
+const uint32_t VK_LIGHTING_SSAO			= 64;	// Code Modification - Vulkan Renderer SSAO
 
 typedef struct {
 	int32_t		viewport[4];
@@ -115,6 +131,12 @@ static struct {
 	nvrhi::ShaderHandle				cullCS, ssdoCS, blurCS, lightCS, compositeVS, compositePS;
 	nvrhi::BindingLayoutHandle		cullLayout, ssdoLayout, blurLayout, lightLayout, compositeLayout;
 	nvrhi::ComputePipelineHandle	cullPipeline, ssdoPipeline, blurPipeline, lightPipeline;
+	// Code Modification - Vulkan Renderer SSAO: GTAO and its blur share the SSDO passes' layouts
+	nvrhi::ShaderHandle				ssaoCS, ssaoBlurCS;
+	nvrhi::ComputePipelineHandle	ssaoPipeline, ssaoBlurPipeline;
+	nvrhi::TextureHandle			ssaoRaw, ssaoBlurred;
+	nvrhi::BindingSetHandle			ssaoSet, ssaoBlurSet;
+	// End of Code Modification - Vulkan Renderer SSAO
 	nvrhi::GraphicsPipelineHandle	compositePipeline;
 	nvrhi::IFramebuffer *			compositePipelineFor;
 
@@ -133,7 +155,7 @@ static struct {
 	nvrhi::BindingSetHandle			cullSet, ssdoSet, blurSet, compositeSet;
 	nvrhi::BindingSetHandle			lightSets[VK_MAX_FRAMES + 1];
 	const void *					lightSetTlas[VK_MAX_FRAMES + 1];
-	const void *					setKey[16];
+	const void *					setKey[17];	// Code Modification - Vulkan Renderer SSAO: + the SSAO target
 
 	// this view (main thread -> recording threads)
 	std::vector<vkGpuLight_t>		lights;
@@ -181,6 +203,10 @@ void VK_Lighting_Init( void ) {
 	vkl.cullCS = VK_LightingShader( "light_cull.comp", nvrhi::ShaderType::Compute );
 	vkl.ssdoCS = VK_LightingShader( "ssdo.comp", nvrhi::ShaderType::Compute );
 	vkl.blurCS = VK_LightingShader( "ssdo_blur.comp", nvrhi::ShaderType::Compute );
+	// Code Modification - Vulkan Renderer SSAO
+	vkl.ssaoCS = VK_LightingShader( "gtao.comp", nvrhi::ShaderType::Compute );
+	vkl.ssaoBlurCS = VK_LightingShader( "gtao_blur.comp", nvrhi::ShaderType::Compute );
+	// End of Code Modification - Vulkan Renderer SSAO
 	vkl.lightCS = vkr.rayQuery ? VK_LightingShader( "lighting.comp", nvrhi::ShaderType::Compute ) : nullptr;
 	vkl.compositeVS = VK_LightingShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkl.compositePS = VK_LightingShader( "lighting_composite.frag", nvrhi::ShaderType::Pixel );
@@ -228,6 +254,7 @@ void VK_Lighting_Init( void ) {
 		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
+	light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 22 ) );	// Code Modification - Vulkan Renderer SSAO
 	light.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	vkl.lightLayout = vkr.device->createBindingLayout( light );
@@ -252,6 +279,17 @@ void VK_Lighting_Init( void ) {
 	if ( vkl.blurCS ) {
 		vkl.blurPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.blurCS ).addBindingLayout( vkl.blurLayout ) );
 	}
+	// Code Modification - Vulkan Renderer SSAO: same bindings as SSDO (gtao.comp) and its blur
+	if ( vkl.ssaoCS ) {
+		vkl.ssaoPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssaoCS ).addBindingLayout( vkl.ssdoLayout ) );
+	}
+	if ( vkl.ssaoBlurCS ) {
+		vkl.ssaoBlurPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssaoBlurCS ).addBindingLayout( vkl.blurLayout ) );
+	}
+	if ( !vkl.ssaoPipeline || !vkl.ssaoBlurPipeline ) {
+		common->Warning( "Vulkan: the SSAO pipelines couldn't be created, r_vkSSAO does nothing" );
+	}
+	// End of Code Modification - Vulkan Renderer SSAO
 	if ( vkl.lightCS ) {
 		vkl.lightPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.lightCS )
 			.addBindingLayout( vkl.lightLayout ).addBindingLayout( VK_BindlessLayout() ) );
@@ -289,6 +327,12 @@ void VK_Lighting_Shutdown( void ) {
 	vkl.initialized = false;
 	vkl.haveView = false;
 	vkl.cullSet = vkl.ssdoSet = vkl.blurSet = vkl.compositeSet = vkl.frameLightSet = nullptr;
+	// Code Modification - Vulkan Renderer SSAO
+	vkl.ssaoSet = vkl.ssaoBlurSet = nullptr;
+	vkl.ssaoPipeline = vkl.ssaoBlurPipeline = nullptr;
+	vkl.ssaoCS = vkl.ssaoBlurCS = nullptr;
+	vkl.ssaoRaw = vkl.ssaoBlurred = nullptr;
+	// End of Code Modification - Vulkan Renderer SSAO
 	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
 		vkl.lightSets[i] = nullptr;
 		vkl.lightSetTlas[i] = NULL;
@@ -346,6 +390,10 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 		vkl.litImage = VK_LightingTarget( "lit image", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 		vkl.ssdoRaw = VK_LightingTarget( "SSDO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
 		vkl.ssdoBlurred = VK_LightingTarget( "SSDO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
+		// Code Modification - Vulkan Renderer SSAO: 2 x 0.5 MB at 1080p
+		vkl.ssaoRaw = VK_LightingTarget( "SSAO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
+		vkl.ssaoBlurred = VK_LightingTarget( "SSAO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
+		// End of Code Modification - Vulkan Renderer SSAO
 	}
 	if ( !vkl.lightBuffer || vkl.lightCapacity < (uint32_t)numLights ) {
 		vkl.lightCapacity = Max( 64u, (uint32_t)numLights * 2 );
@@ -362,11 +410,12 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 }
 
 static void VK_EnsureLightingSets( void ) {
-	const void *key[16] = {
+	const void *key[17] = {	// Code Modification - Vulkan Renderer SSAO: 17 (+ the SSAO target)
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
 		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
-		VK_GI_Irradiance( 0 ), VK_GI_FogVolume() };	// Code Modification - Vulkan Renderer Stage 7: GI targets
+		VK_GI_Irradiance( 0 ), VK_GI_FogVolume(),	// Code Modification - Vulkan Renderer Stage 7: GI targets
+		vkl.ssaoRaw.Get() };	// Code Modification - Vulkan Renderer SSAO
 	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
 		return;
 	}
@@ -398,6 +447,23 @@ static void VK_EnsureLightingSets( void ) {
 	blur.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkl.ssdoRaw ) );
 	blur.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.ssdoBlurred ) );
 	vkl.blurSet = vkr.device->createBindingSet( blur, vkl.blurLayout );
+
+	// Code Modification - Vulkan Renderer SSAO: the SSDO layouts, other targets
+	nvrhi::BindingSetDesc ssao;
+	ssao.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	ssao.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	ssao.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	ssao.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+	ssao.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.ssaoRaw ) );
+	vkl.ssaoSet = vkr.device->createBindingSet( ssao, vkl.ssdoLayout );
+
+	nvrhi::BindingSetDesc ssaoBlur;
+	ssaoBlur.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
+	ssaoBlur.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	ssaoBlur.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkl.ssaoRaw ) );
+	ssaoBlur.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.ssaoBlurred ) );
+	vkl.ssaoBlurSet = vkr.device->createBindingSet( ssaoBlur, vkl.blurLayout );
+	// End of Code Modification - Vulkan Renderer SSAO
 
 	nvrhi::BindingSetDesc composite;
 	composite.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkl.litImage ) );
@@ -454,6 +520,7 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 		light.addItem( nvrhi::BindingSetItem::Texture_SRV( 18 + i, VK_GI_Irradiance( i ) ) );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
+	light.addItem( nvrhi::BindingSetItem::Texture_SRV( 22, vkl.ssaoBlurred ) );	// Code Modification - Vulkan Renderer SSAO
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		light.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
@@ -820,6 +887,22 @@ static void VK_SSDOPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
 }
 
+// Code Modification - Vulkan Renderer SSAO
+static void VK_SSAOPass( nvrhi::ICommandList *cmd, void * ) {
+	int halfW = ( vkl.renderWidth + 1 ) / 2;
+	int halfH = ( vkl.renderHeight + 1 ) / 2;
+	nvrhi::ComputeState state;
+	state.pipeline = vkl.ssaoPipeline;
+	state.bindings = { vkl.ssaoSet };
+	cmd->setComputeState( state );
+	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
+	state.pipeline = vkl.ssaoBlurPipeline;
+	state.bindings = { vkl.ssaoBlurSet };
+	cmd->setComputeState( state );
+	cmd->dispatch( ( halfW + 7 ) / 8, ( halfH + 7 ) / 8 );
+}
+// End of Code Modification - Vulkan Renderer SSAO
+
 static void VK_LightingPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::ComputeState state;
 	state.pipeline = vkl.lightPipeline;
@@ -888,6 +971,16 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssdo[0] = r_vkSSDORadius.GetFloat();
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded
+	// Code Modification - Vulkan Renderer SSAO
+	bool ssao = r_vkSSAO.GetBool() && r_vkSSAOStrength.GetFloat() > 0.0f && vkl.ssaoPipeline && vkl.ssaoBlurPipeline;
+	if ( ssao ) {
+		c.options[0] |= VK_LIGHTING_SSAO;
+	}
+	c.ssao[0] = r_vkSSAORadius.GetFloat();
+	c.ssao[1] = r_vkSSAOStrength.GetFloat();
+	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
+	c.ssao[3] = (float)r_vkSSAOMaxPixels.GetInteger();
+	// End of Code Modification - Vulkan Renderer SSAO
 
 	int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
 	// Code Modification - Vulkan Renderer Stage 7: GI and fog passes (world passes on the async queue)
@@ -931,6 +1024,11 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	if ( ssdo ) {
 		VK_Graph_AddPass( "SSDO", VKQ_GRAPHICS, VK_SSDOPass, NULL );
 	}
+	// Code Modification - Vulkan Renderer SSAO
+	if ( ssao ) {
+		VK_Graph_AddPass( "SSAO", VKQ_GRAPHICS, VK_SSAOPass, NULL );
+	}
+	// End of Code Modification - Vulkan Renderer SSAO
 	int lightingPass = VK_Graph_AddPass( "deferred lighting", VKQ_GRAPHICS, VK_LightingPass, NULL );
 	if ( tlasPass >= 0 ) {
 		VK_Graph_DependsOn( lightingPass, tlasPass );
