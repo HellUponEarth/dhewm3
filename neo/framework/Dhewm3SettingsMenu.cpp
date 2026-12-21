@@ -2420,6 +2420,22 @@ static CVarOption gameOptions[] = {
 	CVarOption( "hud_safeArea", "HUD Safe Area (distance from the screen edges)", OT_FLOAT, 0.0f, 0.15f ),
 	CVarOption( "g_mapOpacity", "Map Screen Opacity (bind a key to toggleMap)", OT_FLOAT, 0.2f, 1.0f ),
 	// End of Code Modification - Remaster Options
+
+	// Code Modification - Remaster Exploration: the supply balance that makes searching the
+	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
+	CVarOption( "Survival and Exploration" ),
+	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_enemyDropScale", "Supplies Dropped by Enemies", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_lateGameSupplyScale", "Extra Factor for Late-Game Levels (path and drops)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_logMaxHealthBonus", "Max Health per PDA or Video Found", OT_INT, 0.0f, 10.0f ),
+	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
+	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
+	// End of Code Modification - Remaster Exploration
 };
 
 static char playerNameBuf[128] = {};

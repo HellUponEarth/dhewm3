@@ -70,6 +70,32 @@ change or the map loads.
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
 
+## Exploration (`neo/game/RemasterExplore.cpp`)
+
+Searching the levels pays off, and skipping the lockers, cabinets and PDAs leaves the player short,
+without any level edit (level design stays with the mapper). Single player only; every default is
+the original game and the mod's `default.cfg` turns it on. All of these are in the F10 settings
+menu, Game Options, "Survival and Exploration".
+
+| cvar | original | d3remaster | what it does |
+|------|----------|------------|--------------|
+| `g_pathSupplyScale` | 1 | 0.5 | ammo, health and armour of open pickups on the main path |
+| `g_stashSupplyScale` | 1 | 2 | the same for items in lockers, storage cabinets and gun racks |
+| `g_enemyDropScale` | 1 | 0.5 | items monsters drop (the zombies' clips and shells) |
+| `g_lateGameSupplyScale` | 1 | 0.75 | extra factor for path pickups and drops on the levels in `g_lateGameMaps` (Delta 4 onwards, Hell, the caverns; ROE's Erebus 6, Phobos 3 and 4, Hell) |
+| `g_logMaxHealthBonus` / `g_logMaxHealthCap` | 0 / 50 | 2 / 50 | maximum health for every PDA and video disc found, up to the cap |
+| `g_logHealBonus` | 0 | 10 | health restored when a new PDA or video disc is found |
+| `g_healthStationScale` | 1 | 0.5 | charge of the health stations (from the next level start) |
+| `g_healthStationNeedsPDA` | 0 | 1 | stations stay offline ("Find a PDA in this area") until a PDA of the level is picked up; levels without a PDA keep their stations |
+| `g_bossHealthScale` | 1 | 1.5 | health of `monster_boss_*` |
+
+`g_ammoPickupScale` (0.5 in the mod) applies on top, so main path ammo is a quarter of the
+original and locker ammo the original amount; health and armour are half and double. Stash items
+are found when a level spawns: items that must be triggered first (cabinet contents), items inside
+an `env_storagecabinet`, and items at gun racks, peg mounts and wall cabinet or locker doors. A
+mapper can set `"d3r_stash" "1"` or `"0"` on an item to decide it. Weapons, keys and PDAs are never
+scaled. The console prints how many stash and path items a level has.
+
 ## Dismemberment (`g_dismember`) and burn-away (`g_burnAllEnemies`)
 
 Damage each limb takes (the def's `head`, `left_arm`, `right_arm` and `legs` damage zones) is added

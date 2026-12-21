@@ -1881,6 +1881,19 @@ seta g_ammoPickupScale 0.5
 seta g_enemyDamageScale 2
 seta g_pistolDamageScale 1.5
 seta g_headshotScale 2
+// exploration: the main path and dead enemies give half (ammo a quarter, with the pickup scale
+// above); lockers, storage cabinets and gun racks give double. Every PDA or video found adds 2
+// maximum health (up to 50) and heals 10, health stations hold half and need the area's PDA,
+// late levels are leaner still and the bosses tougher.
+seta g_pathSupplyScale 0.5
+seta g_stashSupplyScale 2
+seta g_enemyDropScale 0.5
+seta g_lateGameSupplyScale 0.75
+seta g_logMaxHealthBonus 2
+seta g_logHealBonus 10
+seta g_healthStationScale 0.5
+seta g_healthStationNeedsPDA 1
+seta g_bossHealthScale 1.5
 // modern comfort: widescreen HUD, gentle head bob, hitmarker, subtitles, map screen, gamepad
 seta hud_anchor 1
 seta g_headBob 2
