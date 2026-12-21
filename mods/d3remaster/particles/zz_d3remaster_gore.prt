@@ -1,5 +1,6 @@
 // d3remaster gore particles (our own art: CC BY-NC-SA 4.0). Used when g_goreTextures is 1.
-// gravity here is half the acceleration (the particle falls gravity * t * t units).
+// gravity here is half the acceleration (the particle falls gravity * t * t units). Without
+// "world" it pulls along the emitter's -z axis, not down.
 
 // one drop of blood falling from a ceiling or a wound
 particle d3remaster/gore/drip {
@@ -13,7 +14,7 @@ particle d3remaster/gore/drip {
 		direction			cone 0
 		orientation			view
 		speed				"0"
-		size				"1.1" to "1.6"
+		size				"2" to "3"
 		aspect				"0.5"
 		angle				0
 		rotation			"0"
@@ -21,7 +22,7 @@ particle d3remaster/gore/drip {
 		fadeOut				0.15
 		color				1 1 1 1
 		fadeColor			1 1 1 0
-		gravity				400
+		gravity				world 400
 	}
 }
 

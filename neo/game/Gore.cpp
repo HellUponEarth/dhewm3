@@ -951,7 +951,10 @@ void idGoreManager::ThinkDrips( void ) {
 		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( 0.25f + 0.25f * rnd.RandomFloat() );
 		SpawnDrop( pos + down * 1.0f, drift, d.splat, NULL, size, false );
 		if ( !wound && d.particle ) {
-			Emit( d.particle, pos, down.ToMat3() );
+			// Code Modification - Gore Textures: a particle's own gravity pulls along -z of its axis,
+			// and down.ToMat3() pointed z sideways, so ceiling drips flew off along the ceiling
+			Emit( d.particle, pos, GoreZAxis( -down ) );
+			// End of Code Modification - Gore Textures
 		}
 
 		if ( wound ) {
