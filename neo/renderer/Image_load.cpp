@@ -1704,6 +1704,23 @@ static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDown
 	return (unsigned int)MD4_BlockChecksum( key.c_str(), key.Length() );
 }
 
+// Code Modification - Image Cache Tool Files: the remaster installer writes the cache offline (no game launch,
+// user request 2026-12-21) and can't reproduce the engine's settings key. Its files carry IMAGE_CACHE_TOOL in
+// dwReserved1[6] and are accepted for any key, as long as a normal map request gets a normal map (stored depth
+// TD_BUMP, RXGB: x in alpha) and the other requests don't. The downsize cvars are applied when they are loaded.
+static const unsigned int IMAGE_CACHE_TOOL = DDS_MAKEFOURCC( 'T', 'O', 'O', 'L' );
+
+static bool ImageCacheKeyAccepted( const ddsFileHeader_t &header, bool sourcePresent, textureDepth_t requestedDepth,
+								   bool allowDownSize, textureRepeat_t repeat ) {
+	if ( (unsigned int)LittleInt( header.dwReserved1[6] ) == IMAGE_CACHE_TOOL ) {
+		const bool storedBump = LittleInt( header.dwReserved1[2] ) == TD_BUMP;
+		return storedBump == ( requestedDepth == TD_BUMP );
+	}
+	// with the source present, the settings must match; without it the cache file is all there is
+	return !sourcePresent || (unsigned int)LittleInt( header.dwReserved1[1] ) == ImageCacheKey( requestedDepth, allowDownSize, repeat );
+}
+// End of Code Modification - Image Cache Tool Files
+
 void idImage::ImageCacheFileName( char *fileName ) const {
 	char ddsName[MAX_IMAGE_NAME];
 	ImageProgramStringToCompressedFileName( imgName, ddsName );
@@ -1773,7 +1790,6 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 	memcpy( &header, data + 4, sizeof( header ) );
 	const unsigned int magic = LittleInt( *(const unsigned int *)data );
 	const unsigned int cacheMagic = LittleInt( header.dwReserved1[0] );
-	const unsigned int cacheKey = LittleInt( header.dwReserved1[1] );
 	const unsigned int fourCC = LittleInt( header.ddspf.dwFourCC );
 	const int w = LittleInt( header.dwWidth ), h = LittleInt( header.dwHeight );
 	// uncompressed images are stored as RGBA8 levels (no FourCC) with the engine's internal format alongside
@@ -1783,10 +1799,12 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && cacheMagic == IMAGE_CACHE_MAGIC
 		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) || rgba8 )
 		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
-	// with the source present, the settings must match; without it the cache file is all there is
-	if ( valid && sourceTime != FILE_NOT_FOUND_TIMESTAMP && cacheKey != ImageCacheKey( requestedDepth, allowDownSize, repeat ) ) {
+	// Code Modification - Image Cache Tool Files
+	if ( valid && !ImageCacheKeyAccepted( header, sourceTime != FILE_NOT_FOUND_TIMESTAMP, requestedDepth, allowDownSize, repeat ) ) {
 		valid = false;
 	}
+	const bool toolBuilt = (unsigned int)LittleInt( header.dwReserved1[6] ) == IMAGE_CACHE_TOOL;
+	// End of Code Modification - Image Cache Tool Files
 	const bool bc3 = fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' );
 	const int blockBytes = rgba8 ? 64 : ( bc3 ? 16 : 8 );	// RGBA8: a 4x4 block is 64 bytes, see ImageCacheLevelSize
 	int levels = 0;
@@ -1809,15 +1827,34 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 	precompressedFile = false;
 	timestamp = sourceTime != FILE_NOT_FOUND_TIMESTAMP ? sourceTime : cacheTime;
 
+	// Code Modification - Image Cache Tool Files: tool files are full size; skip the levels above the downsize
+	// limit (the engine's own files were written at the downsized size, which their key covers)
+	int skip = 0;
+	if ( toolBuilt ) {
+		int tw = w, th = h;
+		GetDownsize( tw, th );
+		int sw = w, sh = h;
+		while ( skip + 1 < levels && ( sw > tw || sh > th ) ) {
+			sw = Max( sw >> 1, 1 );
+			sh = Max( sh >> 1, 1 );
+			skip++;
+		}
+		uploadWidth = sw;
+		uploadHeight = sh;
+	}
+	// End of Code Modification - Image Cache Tool Files
+
 	Bind();
 	const byte *blocks = data + 4 + sizeof( ddsFileHeader_t );
 	int lw = w, lh = h;
 	for ( int level = 0; level < levels; level++ ) {
 		const int size = ImageCacheLevelSize( lw, lh, blockBytes );
-		if ( rgba8 ) {
-			qglTexImage2D( GL_TEXTURE_2D, level, internalFormat, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, blocks );
-		} else {
-			qglCompressedTexImage2DARB( GL_TEXTURE_2D, level, internalFormat, lw, lh, 0, size, blocks );
+		if ( level >= skip ) {	// Code Modification - Image Cache Tool Files
+			if ( rgba8 ) {
+				qglTexImage2D( GL_TEXTURE_2D, level - skip, internalFormat, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, blocks );
+			} else {
+				qglCompressedTexImage2DARB( GL_TEXTURE_2D, level - skip, internalFormat, lw, lh, 0, size, blocks );
+			}
 		}
 		blocks += size;
 		lw = Max( lw >> 1, 1 );
@@ -1852,10 +1889,11 @@ int idImage::LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime
 	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && LittleInt( header.dwReserved1[0] ) == IMAGE_CACHE_MAGIC
 		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) )
 		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
-	if ( valid && sourceTime != FILE_NOT_FOUND_TIMESTAMP
-		&& (unsigned int)LittleInt( header.dwReserved1[1] ) != ImageCacheKey( requestedDepth, allowDownSize, repeat ) ) {
+	// Code Modification - Image Cache Tool Files
+	if ( valid && !ImageCacheKeyAccepted( header, sourceTime != FILE_NOT_FOUND_TIMESTAMP, requestedDepth, allowDownSize, repeat ) ) {
 		valid = false;
 	}
+	// End of Code Modification - Image Cache Tool Files
 	const bool bc3 = fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' );
 	const int blockBytes = bc3 ? 16 : 8;
 	int levels = 0;

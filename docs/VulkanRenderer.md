@@ -821,6 +821,29 @@ The remaster mod's levels took about a minute to load against about seven second
 - **`buildImageCache`:** parses every material and the images under `guis/`, `gfx/` and `fonts/`, loads each image that isn't loaded (purging it again afterwards) and writes `imagecache/uncached.txt`, the images that have no cache file. A mod that drops its source images has to keep the sources of those.
 - **Cost:** the first load of each image is slower (about 75 MB/s of source pixels per core); the cache takes about a quarter of the decoded images' size on disk. `EndLevelLoad` prints how many images came from the cache and how long they took.
 
+### Image cache files written by tools
+
+The remaster installer builds the cache offline, without launching the game. The engine accepts such files when they follow these rules:
+
+- **Name:** `imagecache/` + the image name mapped like `idImage::ImageProgramStringToCompressedFileName`, without its leading `dds/`.
+  - The first four `/`, `\` or `(` become `/`; later ones become a space.
+  - `< > : | " .` become `_`.
+  - A space right after a `/` is dropped, `)` and `,` are dropped, and `.dds` is appended.
+  - Example: `textures/base_wall/foo` gives `imagecache/textures/base_wall/foo.dds`.
+  - The image name is exactly the string in the material: the stage's map, including any image program, without the file extension the material gives.
+- **Header:** the `DDS ` magic, then a standard 124-byte header with `dwFlags` including `DDSD_MIPMAPCOUNT`, and a full mip chain down to 1x1, largest first, no padding.
+- **Pixel format:**
+  - `DXT1` (opaque) or `DXT5` FourCC; or
+  - uncompressed RGBA8 (no FourCC, `DDPF_RGB|DDPF_ALPHAPIXELS`, 32 bits, bytes in R, G, B, A order) with `dwReserved1[5]` = the GL internal format (`0x8058` GL_RGBA8).
+- **`dwReserved1`:**
+  - `[0]` = `'D3IC'` (0x43493344, little endian)
+  - `[2]` = the depth: 0 specular, 1 diffuse, 2 default, 3 bump, 4 high quality
+  - `[6]` = `'TOOL'` (0x4C4F4F54)
+  - the rest 0
+- **Normal maps** (`bumpmap` stages, depth 3) must be stored RXGB: the source's x (red) moved to alpha, red cleared, then encoded as DXT5. A normal map request only takes a file with depth 3, and other requests only take files without it.
+- **Sizes:** power of two, as the engine would resample: each side rounded down to a power of two by box filtering. The engine skips levels above the downsize limits itself.
+- **Staleness:** a file older than its source image is ignored, so write the cache after the sources, or drop the sources (`.pk4` timestamps count).
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
