@@ -509,7 +509,10 @@ void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damage
 	if ( !g_goreExplode.GetBool() || gameLocal.isMultiplayer || !actor || actor->health > 0 ) {
 		return;
 	}
-	if ( location != INVALID_JOINT && damageDef.GetFloat( "radius" ) <= 0.0f ) {
+	// Only splash damage (idGameLocal::RadiusDamage) counts. Location-less damage from triggers,
+	// crushers and map scripts that kill enemies has no radius, and bursting those broke map
+	// scripts that still use the enemy at level start.
+	if ( damageDef.GetFloat( "radius" ) <= 0.0f || gameLocal.GameState() != GAMESTATE_ACTIVE ) {
 		return;		// not an explosion
 	}
 	if ( damage < g_goreExplodeDamage.GetFloat() || !actor->IsType( idAI::Type ) ||
