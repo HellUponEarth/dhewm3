@@ -1248,6 +1248,119 @@ def hipoly_material_names(fs, folders):
 # End of Code Modification - Hipoly Meshes
 
 
+# Code Modification - Wet Blood Decals: the levels' own blood decals become lit, wet decals like the
+# d3remaster gore (user, 2026-12-21: blood placed in the maps was still drawn unlit). The Vulkan
+# renderer blends a decal with a diffusemap stage into the G-buffer, so a material with diffuse
+# (coverage in alpha), bump and specular stages and a pbrParms roughness takes the room's light and
+# reflections. Only single-stage unlit blood decals are rebuilt; the image comes from the player's
+# own copy of the game.
+WET_DECAL_RE = re.compile(r"blood|splat")
+WET_DECAL_SKIP_RE = re.compile(r"glow")
+WET_DECAL_DIR = "textures/d3remaster/wetdecals/"
+WET_DECAL_SPEC = "textures/d3remaster/gore/wet_s.tga"     # in base/zz_d3remaster_gore.pk4
+WET_DECAL_ROUGHNESS = 0.15
+WET_STAGE_KEYS = {"blend", "map", "clamp", "zeroclamp", "alphazeroclamp", "vertexcolor", "inversevertexcolor"}
+WET_BLENDS = {("gl_zero", "gl_one_minus_src_color"): "inverse", ("gl_dst_color", "gl_zero"): "filter",
+              ("filter",): "filter", ("blend",): "alpha", ("gl_src_alpha", "gl_one_minus_src_alpha"): "alpha"}
+
+
+def plan_wet_decal(m, text):
+    """(stage kind, image name, top level text, clamp keyword, vertex colour keyword) for a level's
+    unlit blood decal we can rebuild as a lit one, else None"""
+    name = m.name
+    if not name.startswith("textures/decals") or m.diffuse or m.has_pbr:
+        return None
+    leaf = name.rsplit("/", 1)[-1]
+    if not WET_DECAL_RE.search(leaf) or WET_DECAL_SKIP_RE.search(leaf):
+        return None
+    body = strip_comments_keep_offsets(text[m.body_open:m.body_close])
+    toks = [t[0] for t in tokens(body)]
+    low = [t.lower() for t in toks]
+    if not ("decal_macro" in low or "polygonoffset" in low):
+        return None
+    top, stages, cur, depth = [], [], None, 0
+    for t, tl in zip(toks, low):
+        if t == "{":
+            depth += 1
+            if depth == 1:
+                cur = []
+            continue
+        if t == "}":
+            if depth == 1:
+                stages.append(cur)
+            depth -= 1
+            continue
+        if depth == 0:
+            top.append(t)
+        elif depth == 1:
+            cur.append(tl)
+        else:
+            return None
+    if len(stages) != 1:
+        return None
+    st = [t for t in stages[0] if t != ","]
+    if not st or st[0] != "blend" or "map" not in st:
+        return None
+    k = st.index("map")
+    if k + 1 >= len(st) or k < 2:
+        return None
+    blend = tuple(st[1:k])
+    kind = WET_BLENDS.get(blend)
+    image = st[k + 1]
+    rest = st[k + 2:]
+    if kind is None or any(t not in WET_STAGE_KEYS for t in rest):
+        return None
+    clamp = next((t for t in rest if t in ("clamp", "zeroclamp", "alphazeroclamp")), "")
+    vcolor = next((t for t in rest if t in ("vertexcolor", "inversevertexcolor")), "")
+    return kind, image, top, clamp, vcolor
+
+
+def wet_decal_maps(rgba, kind):
+    """(diffuse RGBA, normal RGB) from a blood decal image drawn with the given blend"""
+    rgb = rgba[:, :, :3]
+    if kind == "inverse":           # dst * (1 - src): the image is how much is taken away
+        a = rgb.max(axis=2)
+    elif kind == "filter":          # dst * src: the image is what is let through
+        a = 1.0 - rgb.min(axis=2)
+    else:
+        a = rgba[:, :, 3] if rgba.shape[2] == 4 else rgb.max(axis=2)
+    a = np.clip(a, 0.0, 1.0)
+    # fresh blood: deep red, darker where it is thick
+    albedo = np.stack([0.30 - 0.14 * a, 0.012 + 0.0 * a, 0.012 + 0.0 * a], axis=2)
+    diffuse = np.concatenate([albedo, a[:, :, None]], axis=2)
+    h = a.shape[0]
+    height = gaussian(a, max(1.0, h / 160.0))
+    gy, gx = np.gradient(height)
+    strength = h / 48.0
+    n = np.stack([-gx * strength, gy * strength, np.ones_like(height)], axis=2)
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return diffuse, n * 0.5 + 0.5
+
+
+def wet_decal_body(m, plan, rel):
+    kind, image, top, clamp, vcolor = plan
+    out = ["\n\t// d3remaster: lit wet blood (was an unlit %s decal of %s)\n" % (kind, image)]
+    line = []
+    # "translucent" would keep the lit stages from being drawn as a lit decal: coverage is the
+    # diffuse alpha now
+    top = [t for t in top if t.lower() != "translucent"]
+    for t in top:
+        line.append(t if re.match(r'^[\w./,()-]+$', t) else '"%s"' % t)
+    # the top level keywords, one per line as far as they go (qer_editorimage skips the rest of its line)
+    text = " ".join(line)
+    text = re.sub(r"\s+(?=(?:qer_editorimage|description|nonsolid|noimpact|decal_macro|noshadows|"
+                  r"translucent|polygonoffset|sort|decalinfo|discrete|noselfshadow|twosided|"
+                  r"surfaceparm|guisurf|deform)\b)", "\n\t", text, flags=re.I)
+    out.append("\t" + text + "\n")
+    out.append("\tpbrParms %.2f 0\n" % WET_DECAL_ROUGHNESS)
+    out.append("\t{\n\t\tblend diffusemap\n\t\tmap %s_d.tga%s\n%s\t}\n" % (
+        rel, (" " + clamp) if clamp else "", ("\t\t%s\n" % vcolor) if vcolor else ""))
+    out.append("\t{\n\t\tblend bumpmap\n\t\tmap %s_n.tga%s\n\t}\n" % (rel, (" " + clamp) if clamp else ""))
+    out.append("\t{\n\t\tblend specularmap\n\t\tmap %s\n\t}\n" % WET_DECAL_SPEC)
+    return "".join(out)
+# End of Code Modification - Wet Blood Decals
+
+
 def plan_liquid(m, text):
     """returns (kind, env cube) for a liquid surface material we can overlay, else None"""
     name = m.name
@@ -1351,6 +1464,7 @@ def main():
     ap.add_argument("--glass-tint", type=float, default=0.6, help="how much the colour map tints the glass")
     ap.add_argument("--glass-grime", type=float, default=0.5, help="strength of additive streak / grime maps")
     ap.add_argument("--no-liquids", action="store_true", help="keep the original lava, slime and water materials")
+    ap.add_argument("--no-wet-decals", action="store_true", help="keep the levels' blood decals unlit")    # Code Modification - Wet Blood Decals
     # Code Modification - Displacement Tessellation
     ap.add_argument("--no-displacement", action="store_true", help="no height maps for the engine's displacement")
     ap.add_argument("--disp-scale", type=float, default=1.0, help="scale of the displacement depth of every material")
@@ -1608,6 +1722,43 @@ def main():
             counts[k] = counts.get(k, 0) + 1
         print("%d liquid materials got ripple / reflection overlays (%s)" % (
             len(liquid_names), ", ".join("%d %s" % (n, k) for k, n in sorted(counts.items())) or "none"))
+
+    # Code Modification - Wet Blood Decals
+    wet_count = 0
+    if not args.no_wet_decals:
+        for m in materials:
+            if m.name in glass_names or m.name in liquid_names:
+                continue
+            plan = plan_wet_decal(m, texts[m.file])
+            if not plan:
+                continue
+            path, _rel = resolve_image(fs, plan[1])
+            if not path:
+                continue
+            rel = WET_DECAL_DIR + re.sub(r"[^a-z0-9_]+", "_", m.name)
+            dpath = os.path.join(out_dir, rel + "_d.tga")
+            npath = os.path.join(out_dir, rel + "_n.tga")
+            if not shared_has(shared, rel + "_d.tga") and not (current(dpath) and current(npath)):
+                # the upscaled copy of this run when there is one, else the game's own image
+                up = os.path.join(out_dir, _rel) if _rel else None
+                img = None
+                if up and os.path.exists(up):
+                    try:
+                        with Image.open(up) as im:
+                            img = np.asarray(im.convert("RGBA" if "A" in im.getbands() else "RGB")).astype(np.float32) / 255.0
+                    except Exception:
+                        img = None
+                if img is None:
+                    img = load_image(fs, path)
+                if img is None:
+                    continue
+                diffuse, normal = wet_decal_maps(img, plan[0])
+                save_tga(dpath, diffuse)
+                save_tga(npath, normal)
+            glass_edits.setdefault(m.file, []).append((m.body_open, m.body_close, wet_decal_body(m, plan, rel)))
+            wet_count += 1
+        print("%d blood decals of the levels made lit and wet" % wet_count)
+    # End of Code Modification - Wet Blood Decals
 
     if not args.no_pbr:
         report = []
