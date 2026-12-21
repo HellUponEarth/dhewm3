@@ -8,23 +8,23 @@
 // decalInfo fades its colour to black, which leaves the surface as it was.
 
 // --- floor and wall splats ---------------------------------------------------------------
-d3remaster/gore/splat_floor1 { qer_editorimage textures/d3remaster/gore/splat_floor1.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor1.tga vertexColor } }
-d3remaster/gore/splat_floor2 { qer_editorimage textures/d3remaster/gore/splat_floor2.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor2.tga vertexColor } }
-d3remaster/gore/splat_floor3 { qer_editorimage textures/d3remaster/gore/splat_floor3.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor3.tga vertexColor } }
-d3remaster/gore/splat_floor4 { qer_editorimage textures/d3remaster/gore/splat_floor4.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor4.tga vertexColor } }
+d3remaster/gore/splat_floor1 { qer_editorimage textures/d3remaster/gore/splat_floor1.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_floor1.tga clamp vertexColor } }
+d3remaster/gore/splat_floor2 { qer_editorimage textures/d3remaster/gore/splat_floor2.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_floor2.tga clamp vertexColor } }
+d3remaster/gore/splat_floor3 { qer_editorimage textures/d3remaster/gore/splat_floor3.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_floor3.tga clamp vertexColor } }
+d3remaster/gore/splat_floor4 { qer_editorimage textures/d3remaster/gore/splat_floor4.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_floor4.tga clamp vertexColor } }
 
 // small splats where single drops land
-d3remaster/gore/splat_drop1 { qer_editorimage textures/d3remaster/gore/splat_drop1.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop1.tga vertexColor } }
-d3remaster/gore/splat_drop2 { qer_editorimage textures/d3remaster/gore/splat_drop2.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop2.tga vertexColor } }
-d3remaster/gore/splat_drop3 { qer_editorimage textures/d3remaster/gore/splat_drop3.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop3.tga vertexColor } }
-d3remaster/gore/splat_drop4 { qer_editorimage textures/d3remaster/gore/splat_drop4.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop4.tga vertexColor } }
+d3remaster/gore/splat_drop1 { qer_editorimage textures/d3remaster/gore/splat_drop1.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_drop1.tga clamp vertexColor } }
+d3remaster/gore/splat_drop2 { qer_editorimage textures/d3remaster/gore/splat_drop2.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_drop2.tga clamp vertexColor } }
+d3remaster/gore/splat_drop3 { qer_editorimage textures/d3remaster/gore/splat_drop3.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_drop3.tga clamp vertexColor } }
+d3remaster/gore/splat_drop4 { qer_editorimage textures/d3remaster/gore/splat_drop4.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/splat_drop4.tga clamp vertexColor } }
 
 // blood soaked into a ceiling, with the start of drips hanging from it
-d3remaster/gore/ceiling { qer_editorimage textures/d3remaster/gore/ceiling.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/ceiling.tga vertexColor } }
+d3remaster/gore/ceiling { qer_editorimage textures/d3remaster/gore/ceiling.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/ceiling.tga clamp vertexColor } }
 
 // a streak running down a wall; the code places the top of the image at the hit point and
 // points the image down the wall
-d3remaster/gore/wallrun { qer_editorimage textures/d3remaster/gore/wallrun.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/wallrun.tga vertexColor } }
+d3remaster/gore/wallrun { qer_editorimage textures/d3remaster/gore/wallrun.tga nonsolid noimpact DECAL_MACRO noShadows decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map textures/d3remaster/gore/wallrun.tga clamp vertexColor } }
 
 // --- particles ----------------------------------------------------------------------------
 // colour already divided by alpha, so plain alpha blending shows the dark edge of a drop
@@ -36,7 +36,7 @@ d3remaster/gore/drop {
 	noimpact
 	{
 		blend blend
-		map clamp textures/d3remaster/gore/drop.tga
+		map textures/d3remaster/gore/drop.tga clamp
 		vertexColor
 	}
 }
@@ -49,7 +49,7 @@ d3remaster/gore/spray {
 	noimpact
 	{
 		blend blend
-		map clamp textures/d3remaster/gore/spray.tga
+		map textures/d3remaster/gore/spray.tga clamp
 		vertexColor
 	}
 }
