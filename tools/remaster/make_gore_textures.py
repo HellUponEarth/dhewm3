@@ -100,9 +100,19 @@ def decal(rgb):
     return 1.0 - transmission
 
 
+def blood_grade(colour):
+    """Dark arterial red. Particles are drawn unlit (full bright), so the source's light red and
+    its near-white highlights read as pink in Doom 3's dark rooms: keep only the shading and put
+    it on a dark red, with faint highlights."""
+    lum = colour[:, :, :3].mean(axis=2, keepdims=True)
+    red = 0.10 + 0.32 * lum
+    rest = 0.012 + 0.05 * lum * lum
+    return np.concatenate([red, rest, rest], axis=2)
+
+
 def particle(rgb):
     a = coverage(rgb)[:, :, None]
-    colour = np.clip(rgb / np.maximum(a, 1e-3), 0.0, 1.0)
+    colour = blood_grade(np.clip(rgb / np.maximum(a, 1e-3), 0.0, 1.0))
     return np.concatenate([colour, a], axis=2)
 
 
