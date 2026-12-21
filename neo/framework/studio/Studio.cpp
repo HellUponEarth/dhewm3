@@ -92,6 +92,10 @@ static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARC
 static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
 // End of Code Modification - Studio Light Budget
+// Code Modification - Studio Exit: the user wants Exit to close the program, not to fall back to the game's menu
+static idCVar studio_exitQuits( "studio_exitQuits", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+	"Studio editor: Exit quits the program (1) or goes back to the game's main menu (0, the original behavior)" );
+// End of Code Modification - Studio Exit
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -2386,7 +2390,10 @@ static void RequestAction( int action, const char *map = NULL ) {
 				fe->openPopupRequest[ POPUP_OPEN ] = true;
 			}
 			break;
-		case ACTION_EXIT:	ExitEditor(); break;
+		// Code Modification - Studio Exit: the user's Exit (after the unsaved-changes question) runs from the
+		// command buffer, outside the editor's ImGui frame, and quits the game unless studio_exitQuits is 0
+		case ACTION_EXIT:	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio_leave\n" ); break;
+		// End of Code Modification - Studio Exit
 	}
 }
 
@@ -6506,7 +6513,7 @@ static void DrawMenuBar( void ) {
 			fe->openPopupRequest[ POPUP_SAVEAS ] = true;
 		}
 		ImGui::Separator();
-		if ( ImGui::MenuItem( "Exit editor" ) ) {
+		if ( ImGui::MenuItem( studio_exitQuits.GetBool() ? "Exit" : "Exit editor" ) ) {	// Code Modification - Studio Exit
 			RequestAction( ACTION_EXIT );
 		}
 		ImGui::EndMenu();
@@ -7318,6 +7325,13 @@ void Studio_DrawUI( void ) {
 		}
 	}
 	com_editors = savedEditors;
+	// Code Modification - Studio Exit: leaving the editor in this frame cleared EDITOR_AAS, and restoring the
+	// flags saved at the frame's start put it back. On Windows a com_editors flag outside the editor stops
+	// idSessionLocal::UpdateScreen from drawing, so the game window froze after Exit.
+	if ( !Studio_IsEditing() ) {
+		com_editors &= ~EDITOR_AAS;
+	}
+	// End of Code Modification - Studio Exit
 }
 // End of Code Modification - Studio Error Recovery
 
@@ -7435,6 +7449,20 @@ static void Studio_f( const idCmdArgs &args ) {
 	EnterEditor( map );
 }
 
+// Code Modification - Studio Exit
+static void StudioLeave_f( const idCmdArgs &args ) {
+	if ( !fe || fe->state != FS_EDITING ) {
+		return;
+	}
+	if ( studio_exitQuits.GetBool() ) {
+		// the normal shutdown frees the editor (Studio_Shutdown) while the renderer is still up
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
+	} else {
+		ExitEditor();
+	}
+}
+// End of Code Modification - Studio Exit
+
 static void StudioExit_f( const idCmdArgs &args ) {
 	if ( fe && fe->state == FS_EDITING ) {
 		RequestAction( ACTION_EXIT );
@@ -7447,6 +7475,7 @@ void Studio_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "studio", Studio_f, CMD_FL_TOOL, "opens the Studio level editor (optionally with a map: studio <name>), or returns to it from a play-test", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "studio_exit", StudioExit_f, CMD_FL_TOOL, "leaves the Studio level editor" );
 	cmdSystem->AddCommand( "studio_playBuilt", StudioPlayBuilt_f, CMD_FL_TOOL, "used by Studio's Play button after dmap: starts the compiled map" );
+	cmdSystem->AddCommand( "studio_leave", StudioLeave_f, CMD_FL_TOOL, "used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)" );	// Code Modification - Studio Exit
 }
 
 #endif // ImGui available
