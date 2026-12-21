@@ -531,6 +531,10 @@ void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat
 		if ( n * up > -0.7f ) {
 			continue;	// hit a wall on the way up; the sprays cover walls
 		}
+		// Code Modification - Gore Textures: a dripping ceiling stain is worth going over the per frame
+		// budget for, like the pool; an explosion bursts the body three times in one frame and used it up
+		decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
+		// End of Code Modification - Gore Textures
 		if ( !Splat( tr.endpos, -n, size * ( 0.6f + 0.8f * rnd.RandomFloat() ), splat ) ) {
 			return;	// decal budget used up this frame
 		}
