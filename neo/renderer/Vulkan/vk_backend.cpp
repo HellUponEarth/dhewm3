@@ -51,6 +51,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
+#include "renderer/Model_local.h"	// Code Modification - Vulkan Renderer Spark Glow: idRenderModelPrt
 
 #include <unordered_map>
 
@@ -1788,6 +1789,26 @@ static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pS
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+// Code Modification - Vulkan Renderer Spark Glow: the game's own spark particles (bullet impacts, the sparks of
+// effects that the GPU sparks don't replace) are drawn as plain additive stages at brightness 1 or less, so they
+// never reach the bloom. The user wants them as bright as the embers (2026-12-21) with their shape unchanged:
+// additive particle stages whose material is a spark get their colour scaled into HDR. Only the stage colour
+// changes, so the cost is nothing.
+static idCVar r_vkSparkParticleIntensity( "r_vkSparkParticleIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of the game's spark particles (1 = original; above 1 they reach the bloom)" );
+
+static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t *pStage, int blendBits ) {
+	if ( blendBits != ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE ) && blendBits != ( GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE ) ) {
+		return false;
+	}
+	// the render snapshot's model (r_renderThread: the entityDef may be gone)
+	if ( !surf->space || !dynamic_cast<const idRenderModelPrt *>( surf->space->hModel ) ) {
+		return false;
+	}
+	return idStr::FindText( surf->material->GetName(), "spark", false ) >= 0;
+}
+// End of Code Modification - Vulkan Renderer Spark Glow
+
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
@@ -1837,6 +1858,15 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( blendBits == ( GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA ) && color[3] <= 0 ) {
 			continue;
 		}
+
+		// Code Modification - Vulkan Renderer Spark Glow
+		if ( vkb.is3D && VK_IsSparkParticleStage( surf, pStage, blendBits ) ) {
+			const float intensity = Max( 0.0f, r_vkSparkParticleIntensity.GetFloat() );
+			color[0] *= intensity;
+			color[1] *= intensity;
+			color[2] *= intensity;
+		}
+		// End of Code Modification - Vulkan Renderer Spark Glow
 
 		vkStageUniforms_t u = base;
 		bool needSkyCoords;
