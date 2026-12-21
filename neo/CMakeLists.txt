@@ -788,6 +788,7 @@ set(src_framework
 	framework/studio/StudioPreview.cpp
 	framework/studio/StudioMaterialEditor.cpp
 	framework/studio/StudioFxEditor.cpp
+	framework/studio/StudioGpuFx.cpp # Code Modification - Studio GPU Effects
 	framework/studio/Studio.h
 	framework/studio/StudioLocal.h
 	# End of Code Modification - Studio Editor

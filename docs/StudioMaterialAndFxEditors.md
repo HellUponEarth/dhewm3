@@ -59,3 +59,23 @@ when a particle effect is selected.
 
 Neither editor costs anything while it is closed. Its preview renders only while its window is
 showing.
+
+## GPU Embers & Sparks
+
+The FX editor has a second page, **GPU Embers & Sparks**, for the Vulkan renderer's own effects. These effects aren't particle decls. They are set with cvars, which the renderer reads every frame, so every change shows at once.
+
+- **Embers** rise from burning bodies (`r_vkEmber*`). The settings are the number of embers, burn time, life, rise and drift speed, size, streak, brightness, and the red light each burning body gives off.
+- **Sparks** replace the level's continuous spark emitters (`r_vkSpark*`). The settings are the time between bursts, sparks per burst, cone, speed, life, size, streak, brightness, ray segments and the flash. The bounce and friction settings at the end apply to all GPU particles.
+
+A control is hidden when its cvar doesn't exist in the running build. Hover over a control to see its cvar name and description.
+
+- **Burn in view** stands the chosen monster in front of the camera and sets it burning. With **Loop** ticked, it is lit again once its embers die out.
+- **Sparks in view** places the chosen spark effect there. Only effects that the renderer turns into GPU sparks are listed: a continuous stage with a spark material.
+
+These test effects exist only in the 3D view and are never saved with the map. **Remove test effects** takes them away. They need the Vulkan renderer with ray tracing.
+
+- **Revert** goes back to the values from when the page was opened, or from when you last pressed **Keep**.
+- **Defaults** sets the renderer's defaults.
+- **Export .cfg** writes the values as `seta` lines to `studio_gpuFxFile` (default `studio_gpufx.cfg`), for example for a mod's `default.cfg`.
+
+The values are saved with the game's config like any other setting.

@@ -2303,6 +2303,7 @@ static void ExitEditor( void ) {
 	StudioMaterialEditor_ReleasePreview();
 	StudioFxEditor_ReleasePreview();
 	// End of Code Modification - Studio Material and FX Editors
+	StudioGpuFx_Release();	// Code Modification - Studio GPU Effects
 	// Code Modification - Studio Editor: the game draws without the editor's painting and ripples
 	R_LiquidRipples_SetPreviewWorld( NULL );
 	R_BlendLayers_SetVolume( NULL );
@@ -5289,6 +5290,32 @@ void Studio_PlaceParticle( const char *name ) {
 	}
 }
 
+// Code Modification - Studio GPU Effects
+idRenderWorld *Studio_SceneWorld( void ) {
+	return ( fe && Studio_IsEditing() ) ? fe->scene.world : NULL;
+}
+
+idVec3 Studio_CameraOrigin( void ) {
+	return fe ? fe->cam.origin : vec3_origin;
+}
+
+idVec3 Studio_TestEffectPoint( bool onFloor ) {
+	if ( !fe ) {
+		return vec3_origin;
+	}
+	idVec3 p = PlacementPoint();
+	if ( onFloor ) {
+		// stand it on what is below, if there is anything within reach
+		studioSel_t hit;
+		float dist;
+		if ( PickRay( p + idVec3( 0.0f, 0.0f, 8.0f ), idVec3( 0.0f, 0.0f, -1.0f ), hit, dist ) && dist < 1024.0f ) {
+			p.z += 8.0f - dist;
+		}
+	}
+	return p;
+}
+// End of Code Modification - Studio GPU Effects
+
 // particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
 void Studio_ParticleChanged( const char *name ) {
 	if ( !fe || !fe->scene.world ) {
@@ -7067,6 +7094,7 @@ static void DrawUIFrame( void ) {
 		fe->scene.Sync( fe->doc, fe->hiddenLayers );
 	}
 	// End of Code Modification - Studio Map Loading
+	StudioGpuFx_Frame();	// Code Modification - Studio GPU Effects
 	// Code Modification - Studio Light Budget
 	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
 		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
@@ -7380,6 +7408,7 @@ void Studio_Shutdown( void ) {
 	StudioMaterialEditor_Shutdown();
 	StudioFxEditor_Shutdown();
 	// End of Code Modification - Studio Material and FX Editors
+	StudioGpuFx_Shutdown();	// Code Modification - Studio GPU Effects
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;
