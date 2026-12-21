@@ -167,9 +167,59 @@ def engine_image_name(name):
     return name.replace(".tga", "").replace("\\", "/")
 
 
+def _md4(data):
+    """MD4 (RFC 1320); hashlib's md4 is missing on OpenSSL 3 builds"""
+    def f(x, y, z): return (x & y) | (~x & z)
+    def g(x, y, z): return (x & y) | (x & z) | (y & z)
+    def h(x, y, z): return x ^ y ^ z
+    def rol(v, n): v &= 0xffffffff; return ((v << n) | (v >> (32 - n))) & 0xffffffff
+    msg = bytearray(data)
+    bits = (len(msg) * 8) & 0xffffffffffffffff
+    msg.append(0x80)
+    while len(msg) % 64 != 56:
+        msg.append(0)
+    msg += struct.pack("<Q", bits)
+    a, b, c, d = 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476
+    for off in range(0, len(msg), 64):
+        x = struct.unpack("<16I", bytes(msg[off:off + 64]))
+        aa, bb, cc, dd = a, b, c, d
+        for i, k in enumerate((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)):
+            sh = (3, 7, 11, 19)[i % 4]
+            if i % 4 == 0: a = rol(a + f(b, c, d) + x[k], sh)
+            elif i % 4 == 1: d = rol(d + f(a, b, c) + x[k], sh)
+            elif i % 4 == 2: c = rol(c + f(d, a, b) + x[k], sh)
+            else: b = rol(b + f(c, d, a) + x[k], sh)
+        for i, k in enumerate((0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)):
+            sh = (3, 5, 9, 13)[i % 4]
+            if i % 4 == 0: a = rol(a + g(b, c, d) + x[k] + 0x5a827999, sh)
+            elif i % 4 == 1: d = rol(d + g(a, b, c) + x[k] + 0x5a827999, sh)
+            elif i % 4 == 2: c = rol(c + g(d, a, b) + x[k] + 0x5a827999, sh)
+            else: b = rol(b + g(c, d, a) + x[k] + 0x5a827999, sh)
+        for i, k in enumerate((0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15)):
+            sh = (3, 9, 11, 15)[i % 4]
+            if i % 4 == 0: a = rol(a + h(b, c, d) + x[k] + 0x6ed9eba1, sh)
+            elif i % 4 == 1: d = rol(d + h(a, b, c) + x[k] + 0x6ed9eba1, sh)
+            elif i % 4 == 2: c = rol(c + h(d, a, b) + x[k] + 0x6ed9eba1, sh)
+            else: b = rol(b + h(c, d, a) + x[k] + 0x6ed9eba1, sh)
+        a, b, c, d = [(v + w) & 0xffffffff for v, w in ((a, aa), (b, bb), (c, cc), (d, dd))]
+    return struct.pack("<4I", a, b, c, d)
+
+
+def md4_block_checksum(data):
+    """idlib MD4_BlockChecksum: the four 32-bit words of the MD4 digest XORed together"""
+    w = struct.unpack("<4I", _md4(data))
+    return w[0] ^ w[1] ^ w[2] ^ w[3]
+
+
+# Code Modification - Image Name Overflow: mirrors the engine (PR 90): a name longer than
+# MAX_IMAGE_NAME - 1 - 4 - 7 = 244 characters with its "dds/" is cut to 235 and ends in "~" and the
+# 8 hex digits of MD4_BlockChecksum of the whole program string.
+CACHE_NAME_MAX_BASE = 256 - 1 - 4 - 7
+
+
 def cache_file_name(img_name):
     """idImage::ImageProgramStringToCompressedFileName without "dds/", plus .dds"""
-    out = []
+    out = list("dds/")
     depth = 0
     for c in img_name:
         if c in "/\\(":
@@ -186,7 +236,11 @@ def cache_file_name(img_name):
             pass
         else:
             out.append(c)
-    return "".join(out) + ".dds"
+    name = "".join(out)
+    if len(name) > CACHE_NAME_MAX_BASE:
+        name = name[:CACHE_NAME_MAX_BASE - 9] + "~%08x" % md4_block_checksum(img_name.encode("latin-1", "replace"))
+    return name[4:] + ".dds"
+# End of Code Modification - Image Name Overflow
 
 
 # --- the materials: which image names the engine loads, and how -----------------------------------
