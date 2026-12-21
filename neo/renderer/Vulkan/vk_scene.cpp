@@ -138,6 +138,7 @@ static struct {
 	std::unordered_map<uint64_t, int>	tessGeometry;
 	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
 	std::unordered_map<int, int>	tessBaseSlot;		// Code Modification - Tessellation Ray Tracing Proxy: tessellated geometry -> its static slot
+	float							silPomMaxDepth;		// Code Modification - SilPOM: largest SilPOM depth of the view (decals)
 	uint32_t						tessVertexes;
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
@@ -273,6 +274,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
+	vks.silPomMaxDepth = 0.0f;	// Code Modification - SilPOM
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -1099,6 +1101,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
+	vks.silPomMaxDepth = 0.0f;	// Code Modification - SilPOM
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -1214,6 +1217,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			// white = the top of the prism: a height map that failed to load draws the polygon flat
 			inst.alphaTexture = VK_TextureCode( material->GetDisplacementImage(), globalImages->whiteImage );
 			inst.alphaRef = VK_SilPom_Depth( material );
+			vks.silPomMaxDepth = Max( vks.silPomMaxDepth, inst.alphaRef );
 			float bias = VK_SilPom_Bias( material );
 			memcpy( &inst.pad, &bias, sizeof( inst.pad ) );
 		}
@@ -1489,3 +1493,10 @@ const vkSceneStats_t &VK_Scene_Stats( void ) {
 }
 
 // End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////
+
+// Code Modification - SilPOM: SilPOM hits lie up to the depth behind their polygon, and the decal pass compares
+// the decal's plane with the visibility buffer depth: its tolerance grows by the largest depth of the view
+float VK_SilPom_DecalTolerance( void ) {
+	return VK_SilPom_Active() ? vks.silPomMaxDepth : 0.0f;
+}
+// End of Code Modification - SilPOM

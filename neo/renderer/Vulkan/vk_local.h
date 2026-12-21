@@ -1026,6 +1026,7 @@ bool					VK_SilPom_Active( void );
 bool					VK_SilPom_Wanted( const drawSurf_t *surf );
 float					VK_SilPom_Depth( const idMaterial *material );	// world units, r_vkSilPOMScale applied
 float					VK_SilPom_Bias( const idMaterial *material );	// prism height that lies on the polygon
+float					VK_SilPom_DecalTolerance( void );	// largest SilPOM depth of the view, 0 without SilPOM
 uint32_t				VK_SilPom_Steps( void );			// visibility buffer: minimum | maximum << 16
 uint32_t				VK_SilPom_ShadowSteps( void );		// lighting pass: 0 = no self shadows
 float					VK_SilPom_ShadowSoftness( void );

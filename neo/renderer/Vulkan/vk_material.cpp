@@ -643,7 +643,8 @@ static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 		parms.depthAlpha = vkm.depthAlpha;
 		parms.depthBeta = vkm.depthBeta;
 		// Code Modification - Displacement Tessellation: walls under decals may be displaced by up to this much
-		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Tess_DecalTolerance();
+		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Tess_DecalTolerance()
+			+ VK_SilPom_DecalTolerance();	// Code Modification - SilPOM: hits behind the polygon
 		parms.depthScale = r_vkDecalDepthScale.GetFloat();
 		cmd->setPushConstants( &parms, sizeof( parms ) );
 		cmd->draw( nvrhi::DrawArguments().setVertexCount( vkm.decalIndexes[i] ) );
