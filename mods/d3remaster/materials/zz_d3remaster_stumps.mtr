@@ -1,0 +1,440 @@
+// d3remaster limb stump materials (our own art: CC BY-NC-SA 4.0, see LICENSE.txt).
+// Written by hand from tools/remaster/d3stumps.py's contract; regenerate the same way if the bit count changes.
+//
+// d3stumps.py gives every cut of a model its own surface, stump_<flesh>_<bit>. The surface draws only
+// while bit <bit> of the entity's shaderParm10 is set: material % is an integer modulo, so
+// ( parm10 / 2^bit ) % 2 is that bit. Until the game sets it the caps stay hidden, also where they would
+// poke through the skin of an intact limb, and with every stage off the surface draws nothing at all
+// (not even depth). noShadows: the caps sit at the joints, inside the body's own shadow.
+
+d3remaster/gore/stump_human_0 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 1 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 1 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 1 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_1 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 2 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 2 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 2 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_2 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 4 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 4 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 4 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_3 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 8 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 8 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 8 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_4 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 16 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 16 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 16 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_5 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 32 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 32 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 32 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_6 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 64 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 64 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 64 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_7 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 128 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 128 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 128 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_8 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 256 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 256 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 256 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_9 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 512 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 512 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 512 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_10 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 1024 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 1024 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 1024 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_11 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 2048 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 2048 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 2048 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_12 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 4096 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 4096 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 4096 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_13 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 8192 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 8192 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 8192 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_14 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 16384 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 16384 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 16384 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_15 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 32768 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 32768 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 32768 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_16 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 65536 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 65536 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 65536 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_17 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 131072 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 131072 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 131072 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_18 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 262144 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 262144 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 262144 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_19 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 524288 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 524288 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 524288 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_20 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 1048576 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 1048576 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 1048576 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_21 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 2097152 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 2097152 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 2097152 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_22 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 4194304 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 4194304 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 4194304 ) % 2 ) }
+}
+
+d3remaster/gore/stump_human_23 {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_human_d.jpg if ( ( parm10 / 8388608 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_human_local.jpg if ( ( parm10 / 8388608 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_human_d.jpg ) if ( ( parm10 / 8388608 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_0 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 1 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 1 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 1 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_1 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 2 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 2 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 2 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_2 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 4 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 4 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 4 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_3 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 8 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 8 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 8 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_4 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 16 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 16 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 16 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_5 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 32 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 32 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 32 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_6 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 64 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 64 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 64 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_7 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 128 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 128 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 128 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_8 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 256 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 256 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 256 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_9 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 512 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 512 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 512 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_10 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 1024 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 1024 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 1024 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_11 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 2048 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 2048 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 2048 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_12 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 4096 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 4096 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 4096 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_13 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 8192 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 8192 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 8192 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_14 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 16384 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 16384 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 16384 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_15 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 32768 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 32768 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 32768 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_16 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 65536 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 65536 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 65536 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_17 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 131072 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 131072 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 131072 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_18 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 262144 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 262144 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 262144 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_19 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 524288 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 524288 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 524288 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_20 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 1048576 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 1048576 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 1048576 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_21 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 2097152 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 2097152 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 2097152 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_22 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 4194304 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 4194304 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 4194304 ) % 2 ) }
+}
+
+d3remaster/gore/stump_demon_23 {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	noShadows
+	{ blend diffusemap map textures/d3remaster/gore/stump_demon_d.jpg if ( ( parm10 / 8388608 ) % 2 ) }
+	{ blend bumpmap map textures/d3remaster/gore/stump_demon_local.jpg if ( ( parm10 / 8388608 ) % 2 ) }
+	{ blend specularmap map makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg ) if ( ( parm10 / 8388608 ) % 2 ) }
+}
