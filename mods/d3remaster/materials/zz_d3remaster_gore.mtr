@@ -1,0 +1,79 @@
+// d3remaster gore materials (our own art: CC BY-NC-SA 4.0, see LICENSE.txt).
+// Made from the Gore_System_Textures set by tools/remaster/make_gore_textures.py.
+// Used by idGoreManager when g_goreTextures is 1 (the mod's default.cfg turns it on).
+//
+// Decals darken what they land on like the stock blood (textures/decals/dsplat2): the image is
+// "1 - how much light the blood lets through", drawn with gl_zero, gl_one_minus_src_color, and
+// decalInfo fades its colour to black, which leaves the surface as it was.
+
+// --- floor and wall splats ---------------------------------------------------------------
+d3remaster/gore/splat_floor1 { qer_editorimage textures/d3remaster/gore/splat_floor1.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor1.tga vertexColor } }
+d3remaster/gore/splat_floor2 { qer_editorimage textures/d3remaster/gore/splat_floor2.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor2.tga vertexColor } }
+d3remaster/gore/splat_floor3 { qer_editorimage textures/d3remaster/gore/splat_floor3.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor3.tga vertexColor } }
+d3remaster/gore/splat_floor4 { qer_editorimage textures/d3remaster/gore/splat_floor4.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_floor4.tga vertexColor } }
+
+// small splats where single drops land
+d3remaster/gore/splat_drop1 { qer_editorimage textures/d3remaster/gore/splat_drop1.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop1.tga vertexColor } }
+d3remaster/gore/splat_drop2 { qer_editorimage textures/d3remaster/gore/splat_drop2.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop2.tga vertexColor } }
+d3remaster/gore/splat_drop3 { qer_editorimage textures/d3remaster/gore/splat_drop3.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop3.tga vertexColor } }
+d3remaster/gore/splat_drop4 { qer_editorimage textures/d3remaster/gore/splat_drop4.tga DECAL_MACRO noShadows translucent decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/splat_drop4.tga vertexColor } }
+
+// blood soaked into a ceiling, with the start of drips hanging from it
+d3remaster/gore/ceiling { qer_editorimage textures/d3remaster/gore/ceiling.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/ceiling.tga vertexColor } }
+
+// a streak running down a wall; the code places the top of the image at the hit point and
+// points the image down the wall
+d3remaster/gore/wallrun { qer_editorimage textures/d3remaster/gore/wallrun.tga DECAL_MACRO noShadows translucent decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 ) { blend gl_zero, gl_one_minus_src_color map clamp textures/d3remaster/gore/wallrun.tga vertexColor } }
+
+// --- particles ----------------------------------------------------------------------------
+// colour already divided by alpha, so plain alpha blending shows the dark edge of a drop
+d3remaster/gore/drop {
+	qer_editorimage textures/d3remaster/gore/drop.tga
+	noShadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend blend
+		map clamp textures/d3remaster/gore/drop.tga
+		vertexColor
+	}
+}
+
+d3remaster/gore/spray {
+	qer_editorimage textures/d3remaster/gore/spray.tga
+	noShadows
+	translucent
+	nonsolid
+	noimpact
+	{
+		blend blend
+		map clamp textures/d3remaster/gore/spray.tga
+		vertexColor
+	}
+}
+
+// --- surfaces for models (for the limb stubs and wet blood on bodies; not used by code yet) ---
+d3remaster/gore/stump_human {
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	diffusemap textures/d3remaster/gore/stump_human_d.jpg
+	bumpmap textures/d3remaster/gore/stump_human_local.jpg
+	specularmap makeIntensity( textures/d3remaster/gore/stump_human_d.jpg )
+}
+
+d3remaster/gore/stump_demon {
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	diffusemap textures/d3remaster/gore/stump_demon_d.jpg
+	bumpmap textures/d3remaster/gore/stump_demon_local.jpg
+	specularmap makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg )
+}
+
+d3remaster/gore/wet {
+	qer_editorimage textures/d3remaster/gore/wet_d.jpg
+	flesh
+	diffusemap textures/d3remaster/gore/wet_d.jpg
+	bumpmap textures/d3remaster/gore/wet_local.jpg
+	specularmap makeIntensity( textures/d3remaster/gore/wet_d.jpg )
+}

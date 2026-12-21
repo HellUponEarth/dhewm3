@@ -140,6 +140,12 @@ private:
 	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
 	void				CeilingSplash( const idVec3 &origin, const idMaterial *splat, const idDeclParticle *particle, int count, float size );
 	// End of Code Modification - Gore Amount
+	// Code Modification - Gore Textures: the mod's own blood decals and particles (g_goreTextures)
+	bool				UseGoreTextures( const idMaterial *stock ) const;
+	const idMaterial *	GoreTexture( const idVec3 &intoSurface, float size );
+	bool				WallRunDecal( const idVec3 &pos, const idVec3 &normal, float length );
+	const idDeclParticle *SpurtParticle( const idMaterial *splat, const idDeclParticle *fallback ) const;
+	// End of Code Modification - Gore Textures
 
 	void				ThinkDrops( float dt );
 	void				ThinkRuns( void );

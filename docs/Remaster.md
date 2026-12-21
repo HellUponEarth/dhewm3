@@ -26,6 +26,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | `g_goreMaxDrops` | 1536 | drops in flight at most |
 | `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
 | `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
+| `g_goreTextures` | 0 (mod: 1) | use the mod's own blood textures (below) in place of the monster's splat |
 
 What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
 the shooter and upwards; they splat where they land. Splats on walls can run down the wall as
@@ -39,6 +40,19 @@ Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal pro
 frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
 version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
 costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+
+Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
+for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
+source images by `tools/remaster/make_gore_textures.py`, with materials in
+`materials/zz_d3remaster_gore.mtr` and particles in `particles/zz_d3remaster_gore.prt`. With it on,
+only red blood is replaced (a splat material named `*splat*` or `*blood*`): big splats on floors
+become one of four pools, single drops leave small drop splats, ceilings get a soaked stain with
+hanging drips, a drop that hits a wall leaves one streak decal turned to run down the wall (instead
+of the chain of round splats), drips are a single falling drop, and hits and pumping wounds throw a
+spurt of droplets with a short spray along the wound. Missing materials fall back to the stock
+splat. The stump caps and the tiling wet blood are defined (`d3remaster/gore/stump_human`,
+`stump_demon`, `wet`) for the Blender limb stubs; no code uses them yet. Cost: the same number of
+decals as before; the spurt adds about 30 particles per hit.
 
 Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
 launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and

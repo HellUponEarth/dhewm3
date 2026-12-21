@@ -1927,6 +1927,8 @@ seta g_shotgunDamageScale 2.5
 seta g_shotgunSpreadScale 0.65
 // gore: Game options > Gore Amount (0 off, 1 standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x)
 seta g_gore 1
+// realistic blood: our own pools, drop splats, ceiling stains, wall streaks, drips and spurts
+seta g_goreTextures 1
 // brutal deaths: limbs come off, every dead enemy burns away like the demons
 seta g_dismember 1
 seta g_burnAllEnemies 1

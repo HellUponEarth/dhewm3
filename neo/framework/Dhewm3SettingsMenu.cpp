@@ -2397,6 +2397,9 @@ static CVarOption gameOptions[] = {
 		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
+	// Code Modification - Gore Textures: the mod's own blood decals and particles
+	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
+	// End of Code Modification - Gore Textures
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),
