@@ -5964,8 +5964,13 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 		}
 	}
 	// Code Modification - Studio Editor: the toolbar has two rows (tools and their options, then
-	// snapping, view and play), so tool options never push other controls under the Play buttons
-	ImGui::NewLine();
+	// snapping, view and play), so tool options never push other controls under the Play buttons.
+	// Code Modification - Studio Toolbar Rows: the second row is placed directly. ImGui::NewLine() here
+	// added an empty text line, because the last option already ended the first row, and pushed the
+	// second row below the toolbar's height, under the panels.
+	ImGui::GetCurrentWindow()->DC.IsSameLine = false;	// a dangling SameLine() would keep the row
+	ImGui::SetCursorPosY( ImGui::GetStyle().WindowPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y );
+	// End of Code Modification - Studio Toolbar Rows
 	// End of Code Modification - Studio Editor
 	if ( ImGui::Button( fe->localSpace ? "Local" : "World" ) ) {
 		fe->localSpace = !fe->localSpace;
