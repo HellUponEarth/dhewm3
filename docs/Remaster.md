@@ -348,7 +348,7 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
   runs it with onnxruntime-directml, so any DirectX 12 GPU works and TGA/DDS input is no problem (the
   tool has the pixels in memory). `--ai-model x4plus` (default, best) or `general` (about 10x faster,
   softer); `--ai-jobs` worker processes hold a GPU session each (default 2), `--ai-tile` lowers GPU
-  memory use, `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
+  memory use, `--ai-tile` (128 pixels, tool 1.15) keeps each GPU call short; after a GPU failure (Windows resetting the driver, DXGI 887A0006) the tool makes a new session with half the tile size and tries the texture again, and a texture that still fails is listed in `d3remaster_noai.txt` and made again by the next run (tool 1.15). `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
   Without onnxruntime-directml the tool says so and upscales without AI. `--ai-upscaler <exe>` still
   takes an external Real-ESRGAN ncnn-vulkan program instead. The network sees each texture with a
   wrapped margin, so tiling textures keep no seam. Normal maps are

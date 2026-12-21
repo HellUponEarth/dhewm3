@@ -53,6 +53,7 @@ Displacement height maps (for the engine's compute tessellation, r_vkTessellatio
 import argparse
 import concurrent.futures
 import csv
+import gc
 import hashlib
 import io
 import os
@@ -73,7 +74,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.14"
+VERSION = "1.15"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -431,6 +432,7 @@ class Upscaler:
         self.ai_models = args.ai_models
         self.ai_model = args.ai_model
         self.max_size = args.max_size
+        self.ai_missed = False      # Code Modification - Remaster AI Recovery: made without AI
 
     def target_size(self, h, w):
         s = self.scale
@@ -467,21 +469,43 @@ class Upscaler:
                 return None
         return resize(out, tw, th)
 
+    # Code Modification - Remaster AI Recovery: a GPU failure (most often Windows resetting the
+    # driver because one tile ran past its 2 second limit, DXGI_ERROR_DEVICE_HUNG 887A0006) used to
+    # turn the AI off for the rest of the run. Now the session is dropped, a new one is made with
+    # half the tile size (shorter GPU work per call) after a pause for the driver to recover, and the
+    # same texture is tried again. Only a texture that fails every try is made without AI, and the
+    # job reports it (ai_missed), so the next run makes it again. AI_GIVE_UP failed textures in a row
+    # mean the GPU can't run it at all: then this worker stops trying.
     def ai_builtin(self, rgb, th, tw):
         """Real-ESRGAN run by esrgan.py; one onnxruntime session per worker process"""
-        global _ai_session
-        try:
-            if _ai_session is None:
-                import esrgan
-                _ai_session = esrgan.Upscaler4x(self.ai_onnx, tile=self.ai_tile, device=self.ai_device)
-            out = _ai_session.upscale(rgb, wrap=True)
-        except Exception as e:
-            if _ai_session is not False:
-                print("warning: AI upscaler failed (%s), using Lanczos only" % e)
-            _ai_session = False
-            self.ai_onnx = None
+        global _ai_session, _ai_tile, _ai_fail_streak
+        if _ai_fail_streak >= AI_GIVE_UP:
+            self.ai_missed = True
             return None
-        return resize(np.clip(out, 0.0, 1.0), tw, th)
+        if _ai_tile is None:
+            _ai_tile = self.ai_tile
+        for attempt in range(AI_TRIES):
+            try:
+                if _ai_session is None:
+                    import esrgan
+                    _ai_session = esrgan.Upscaler4x(self.ai_onnx, tile=_ai_tile, device=self.ai_device)
+                out = _ai_session.upscale(rgb, wrap=True)
+                _ai_fail_streak = 0
+                return resize(np.clip(out, 0.0, 1.0), tw, th)
+            except Exception as e:
+                _ai_session = None
+                gc.collect()        # releases the broken device before a new session asks for one
+                _ai_tile = max(AI_MIN_TILE, _ai_tile // 2)
+                print("warning: AI upscaler failed (%s); new GPU session with %d pixel tiles in %d s (try %d of %d)"
+                      % (str(e).strip()[:300], _ai_tile, AI_RETRY_PAUSE * (attempt + 1), attempt + 1, AI_TRIES))
+                time.sleep(AI_RETRY_PAUSE * (attempt + 1))
+        _ai_fail_streak += 1
+        if _ai_fail_streak >= AI_GIVE_UP:
+            print("warning: the AI upscaler failed on %d textures in a row: this worker goes on without it; "
+                  "run the tool again later to redo those textures" % AI_GIVE_UP)
+        self.ai_missed = True
+        return None
+    # End of Code Modification - Remaster AI Recovery
 
     def color(self, arr, name, grain=1.0):
         h, w = arr.shape[:2]
@@ -775,7 +799,8 @@ def job_upscale(task):
     else:
         out = up.color(arr, name)
     save_tga(dst, out)
-    return src, "ok %dx%d -> %dx%d" % (arr.shape[1], arr.shape[0], out.shape[1], out.shape[0])
+    return src, "ok %dx%d -> %dx%d%s" % (arr.shape[1], arr.shape[0], out.shape[1], out.shape[0],
+                                         " (no AI)" if up.ai_missed else "")
 
 
 def job_pbr(task):
@@ -844,7 +869,16 @@ def job_height(task):
 
 
 _worker_fs = {}
-_ai_session = None  # esrgan.Upscaler4x of this worker process, False after a failure
+_ai_session = None  # esrgan.Upscaler4x of this worker process
+# Code Modification - Remaster AI Recovery
+_ai_tile = None         # tile size of this worker, halved after each GPU failure
+_ai_fail_streak = 0     # textures in a row that failed every try
+AI_TRIES = 3
+AI_RETRY_PAUSE = 5      # seconds, times the try number
+AI_MIN_TILE = 64
+AI_GIVE_UP = 5
+NOAI_LIST = "d3remaster_noai.txt"   # textures made without AI while the AI was on: redone next run
+# End of Code Modification - Remaster AI Recovery
 
 
 def worker_fs(dirs):
@@ -1242,7 +1276,9 @@ def main():
     ap.add_argument("--ai-device", default="gpu", choices=("gpu", "cpu", "auto"),
                     help="where the built-in AI runs; cpu works everywhere but takes days for the whole game")
     ap.add_argument("--ai-jobs", type=int, default=2, help="worker processes while the AI upscales (each holds a GPU session)")
-    ap.add_argument("--ai-tile", type=int, default=256, help="AI tile size in source pixels (lower it if the GPU runs out of memory)")
+    ap.add_argument("--ai-tile", type=int, default=128,
+                    help="AI tile size in source pixels: smaller is shorter GPU work per call (Windows resets the "
+                         "driver after 2 s) and less GPU memory; halved automatically after a GPU failure")
     ap.add_argument("--ai-cache", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"),
                     help="folder for the downloaded AI weights and the generated network")
     ap.add_argument("--ai-upscaler", default=None,
@@ -1409,6 +1445,13 @@ def main():
             return False
     # End of Code Modification - Remaster Memory
 
+    # Code Modification - Remaster AI Recovery: textures an earlier run made without AI
+    noai_path = os.path.join(out_dir, NOAI_LIST)
+    noai = set()
+    if os.path.exists(noai_path):
+        with open(noai_path) as f:
+            noai = set(line.strip().lower() for line in f if line.strip())
+    # End of Code Modification - Remaster AI Recovery
     tasks = []
     resolved = {}
     for name, role in sorted(roles.items()):
@@ -1419,7 +1462,7 @@ def main():
         if args.no_upscale or not rel.startswith(prefixes) or not own(src):
             continue
         dst = os.path.join(out_dir, rel)
-        if current(dst):
+        if current(dst) and not ( args.ai_onnx and rel.lower() in noai ):    # Code Modification - Remaster AI Recovery
             continue
         dsrc = None
         if role == "normal" and name in detail_for:
@@ -1429,7 +1472,23 @@ def main():
     if tasks:
         jobs = min(args.jobs, max(1, args.ai_jobs)) if args.ai_onnx else args.jobs
         print("upscaling %d images x%d with %d jobs ..." % (len(tasks), args.scale, jobs))
-        run(job_upscale, tasks, jobs)
+        statuses = run(job_upscale, tasks, jobs)
+        # Code Modification - Remaster AI Recovery: keep the list of what still lacks the AI
+        if args.ai_onnx:
+            for task, status in zip(tasks, statuses):
+                rel = os.path.relpath(task[2], out_dir).replace("\\", "/").lower()
+                if status.endswith("(no AI)"):
+                    noai.add(rel)
+                elif status.startswith("ok"):
+                    noai.discard(rel)
+            if noai:
+                print("note: %d textures were made without the AI upscaler; the next run makes them again" % len(noai))
+        # End of Code Modification - Remaster AI Recovery
+    # Code Modification - Remaster AI Recovery
+    if noai or os.path.exists(noai_path):
+        with open(noai_path, "w") as f:
+            f.write("".join(sorted(r + "\n" for r in noai)))
+    # End of Code Modification - Remaster AI Recovery
 
     # --- PBR maps and material files ---------------------------------------------------------
     # --- glass ------------------------------------------------------------------------------
@@ -2209,18 +2268,22 @@ def scale_epoch(out_dir, key):
 
 
 def run(fn, tasks, jobs):
+    """runs fn on every task; returns the statuses in task order"""
     done = 0
+    statuses = []
     if jobs <= 1:
         results = map(lambda t: guarded(fn, t), tasks)
     else:
         pool = concurrent.futures.ProcessPoolExecutor(max_workers=jobs)
         results = pool.map(guarded, [fn] * len(tasks), tasks, chunksize=4)
     for name, status in results:
+        statuses.append(status)
         done += 1
         if not status.startswith("ok") or done % 100 == 0 or done == len(tasks):
             print("  [%d/%d] %s: %s" % (done, len(tasks), name, status))
     if jobs > 1:
         pool.shutdown()
+    return statuses
 
 
 if __name__ == "__main__":
