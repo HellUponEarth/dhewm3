@@ -192,7 +192,8 @@ static void VK_EmberGlowImage( idImage *image ) {
 			core = core * core * ( 3.0f - 2.0f * core );
 			// the halo: falls off exponentially from the core and reaches 0 at the edge
 			float h = idMath::ClampFloat( 0.0f, 1.0f, ( d - EMBER_CORE ) / ( 1.0f - EMBER_CORE ) );
-			float halo = 0.3f * idMath::Exp( -4.0f * h ) * ( 1.0f - h );
+			// (stronger and wider than first written: in game only the core was seen)
+			float halo = 0.55f * idMath::Exp( -2.5f * h ) * ( 1.0f - h );
 			// the halo is redder than the core (orange-red against yellow-white once the ember colour multiplies)
 			float r = Max( core, halo );
 			float g = Max( core, halo * 0.35f );

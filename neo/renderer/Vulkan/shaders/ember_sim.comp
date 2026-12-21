@@ -94,6 +94,18 @@ void main() {
 		width = 0.0;		// a dead ember: a degenerate quad
 		tail = head;
 	}
+	// Code Modification - Vulkan Renderer Ember Glow: a short trail at most, never longer than one and a half
+	// core widths, so a fast ember close to the camera is still a glowing dot and not a long line (in game the
+	// trail of r_vkEmberTrail seconds still reached 15-60 pixels)
+	{
+		vec3 trail = head - tail;
+		float len = length( trail );
+		float maxLen = 1.5 * width;
+		if ( len > maxLen && len > 0.0 ) {
+			tail = head - trail * ( maxLen / len );
+		}
+	}
+	// End of Code Modification - Vulkan Renderer Ember Glow
 	// Code Modification - Vulkan Renderer Ember Glow: the quad reaches past the core for its halo
 	// (VK_EmberGlowImage); the core keeps the width worked out above
 	width *= uintBitsToFloat( ec.counts.y );
