@@ -97,6 +97,26 @@ def q_from_to(a, b):
     return tuple(x / l for x in q)
 
 
+def q_slerp(a, b, t):
+    d = sum(x * y for x, y in zip(a, b))
+    if d < 0.0:
+        b, d = tuple(-x for x in b), -d
+    if d > 0.9995:
+        q = tuple(x + (y - x) * t for x, y in zip(a, b))
+    else:
+        th = math.acos(d)
+        sa, sb = math.sin((1.0 - t) * th), math.sin(t * th)
+        q = tuple((x * sa + y * sb) / math.sin(th) for x, y in zip(a, b))
+    l = math.sqrt(sum(x * x for x in q))
+    return tuple(x / l for x in q)
+
+
+def catmull(p0, p1, p2, p3, t):
+    t2, t3 = t * t, t * t * t
+    return tuple(0.5 * (2.0 * p1[k] + (-p0[k] + p2[k]) * t + (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]) * t2 +
+                        (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]) * t3) for k in range(3))
+
+
 def md5_quat(q):
     """md5 files store x y z of a unit quaternion whose w is negative"""
     if q[3] > 0.0:
@@ -155,10 +175,16 @@ def write_mesh(path, joints):
         ja, jb = 1 + seg, 2 + seg
         pa, qa = joints[ja][2], joints[ja][3]
         pb, qb = joints[jb][2], joints[jb][3]
-        centre = v_add(v_mul(pa, 1.0 - frac), v_mul(pb, frac))
-        # the ring's frame: the bone's own axes
-        side = q_rotate(qa, (0.0, 1.0, 0.0))
-        up = q_rotate(qa, (0.0, 0.0, 1.0))
+        # a Catmull-Rom curve through the joints and a frame turned smoothly from one bone to the
+        # next: straight bones with a hard turn at every joint made kinks along the tube
+        p0 = joints[max(ja - 1, 1)][2]
+        p3 = joints[min(jb + 1, len(joints) - 1)][2]
+        centre = catmull(p0, pa, pb, p3, frac)
+        qn = joints[min(jb + 1, len(joints) - 1)][3] if jb < len(joints) - 1 else qb
+        qm = q_slerp(qa, qb, 0.5)
+        qr = q_slerp(qa, qm, frac * 2.0) if frac < 0.5 else q_slerp(qm, q_slerp(qb, qn, 0.5), frac * 2.0 - 1.0)
+        side = q_rotate(qr, (0.0, 1.0, 0.0))
+        up = q_rotate(qr, (0.0, 0.0, 1.0))
         # bulges every bone, thinner towards the cut end, narrow "pinches" between them
         bulge = 1.0 + 0.18 * math.cos(frac * 2.0 * math.pi)
         taper = 1.0 - 0.25 * (t / SEGMENTS)
