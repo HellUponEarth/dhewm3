@@ -3431,6 +3431,15 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 		return;
 	}
 
+	// Code Modification - Glowing Eyes: shaderParm11 = 1 marks the body dead, so the remaster's eye
+	// glow (d3remaster/eyes/glow_*, "if ( parm11 == 0 )") goes out when the monster dies.
+	renderEntity.shaderParms[ 11 ] = 1.0f;
+	UpdateVisuals();
+	if ( head.GetEntity() ) {
+		head.GetEntity()->SetShaderParm( 11, 1.0f );
+	}
+	// End of Code Modification - Glowing Eyes
+
 	// stop all voice sounds
 	StopSound( SND_CHANNEL_VOICE, false );
 	if ( head.GetEntity() ) {
