@@ -61,6 +61,7 @@ import concurrent.futures
 import csv
 import hashlib
 import io
+import math
 import os
 import re
 import shutil
@@ -1116,30 +1117,104 @@ SILPOM_SKIP = ("textures/common/", "textures/editor/", "textures/decals/")
 SILPOM_ROUND_RE = re.compile(r"rail|pipe|tube|cable|braid|rod|banister")
 
 
+SILPOM_BRUSH_RE = re.compile(r'brushDef3\s*\{([^{}]*)\}')
+# ladders, rungs, thin trims and bars: a brush face narrower than this (world units) has no room for the
+# relief (its prism walls take most of it and the outline frays); a material
+# drawn mostly (by area) on such faces stays flat (user 2026-12-21: "SilPOM glitches on the ladder")
+SILPOM_THIN = 6.0
+
+
+def _silpom_brush_faces(planes):
+    """planes: [(nx, ny, nz, d)] of one brush -> [(index, area, narrowest width)] of its faces"""
+    def solve(p, q, r):
+        # three planes n . x + d = 0 (Cramer's rule)
+        (a1, b1, c1, d1), (a2, b2, c2, d2), (a3, b3, c3, d3) = p, q, r
+        det = a1 * (b2 * c3 - b3 * c2) - b1 * (a2 * c3 - a3 * c2) + c1 * (a2 * b3 - a3 * b2)
+        if abs(det) < 1e-9:
+            return None
+        e1, e2, e3 = -d1, -d2, -d3
+        x = (e1 * (b2 * c3 - b3 * c2) - b1 * (e2 * c3 - e3 * c2) + c1 * (e2 * b3 - e3 * b2)) / det
+        y = (a1 * (e2 * c3 - e3 * c2) - e1 * (a2 * c3 - a3 * c2) + c1 * (a2 * e3 - a3 * e2)) / det
+        z = (a1 * (b2 * e3 - b3 * e2) - b1 * (a2 * e3 - a3 * e2) + e1 * (a2 * b3 - a3 * b2)) / det
+        return (x, y, z)
+    n = len(planes)
+    if n < 4 or n > 40:
+        return []
+    for sign in (1.0, -1.0):        # the side the brush lies on, whichever way the file writes d
+        pl = [(a, b, c, d * sign) for a, b, c, d in planes]
+        verts = []
+        for i in range(n):
+            for j in range(i + 1, n):
+                for k in range(j + 1, n):
+                    v = solve(pl[i], pl[j], pl[k])
+                    if v and all(a * v[0] + b * v[1] + c * v[2] + d <= 0.05 for a, b, c, d in pl):
+                        verts.append(v)
+        if len(verts) >= 4:
+            break
+    else:
+        return []
+    out = []
+    for i, (a, b, c, d) in enumerate(pl):
+        dist = [a * v[0] + b * v[1] + c * v[2] + d for v in verts]
+        on = [v for v, e in zip(verts, dist) if abs(e) < 0.1]
+        if len(on) < 3:
+            continue
+        # two axes in the face's plane
+        ax = (1.0, 0.0, 0.0) if abs(a) < 0.9 else (0.0, 1.0, 0.0)
+        u = (b * ax[2] - c * ax[1], c * ax[0] - a * ax[2], a * ax[1] - b * ax[0])
+        ul = max((u[0] ** 2 + u[1] ** 2 + u[2] ** 2) ** 0.5, 1e-9)
+        u = (u[0] / ul, u[1] / ul, u[2] / ul)
+        w = (b * u[2] - c * u[1], c * u[0] - a * u[2], a * u[1] - b * u[0])
+        pts = [(v[0] * u[0] + v[1] * u[1] + v[2] * u[2], v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) for v in on]
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        pts.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+        area = 0.5 * abs(sum(pts[k][0] * pts[k - 1][1] - pts[k - 1][0] * pts[k][1] for k in range(len(pts))))
+        # the face's narrowest width: its extent along directions every 15 degrees
+        width = min(max(p[0] * math.cos(t) + p[1] * math.sin(t) for p in pts) -
+                    min(p[0] * math.cos(t) + p[1] * math.sin(t) for p in pts)
+                    for t in [k * math.pi / 12.0 for k in range(12)])
+        out.append((i, area, width))
+    return out
+
+
 def map_surface_materials(fs):
     """lower case material name -> set of "floor" / "wall" / "ceiling", from every map's brushes and patches;
-    a material used on patches at least as often as on brush faces also gets "patch" """
+    a material used on patches at least as often as on brush faces also gets "patch", and one drawn mostly
+    (by area) on faces thinner than SILPOM_THIN gets "thin" """
     kinds = {}
     faces = {}
     patches = {}
+    area = {}
+    thin = {}
     maps = fs.list("maps/", ".map")
     for path in maps:
         data = fs.read(path)
         if not data:
             continue
         text = data.decode("latin-1", "replace")
-        for m in SILPOM_FACE_RE.finditer(text):
-            name = m.group(4).lower()
-            if name.startswith(SILPOM_SKIP):
-                continue
-            try:
-                n = [float(m.group(i)) for i in (1, 2, 3)]
-            except ValueError:
-                continue
-            length = max((n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5, 1e-9)
-            z = n[2] / length
-            kinds.setdefault(name, set()).add("floor" if z > 0.7 else ("ceiling" if z < -0.7 else "wall"))
-            faces[name] = faces.get(name, 0) + 1
+        for brush in SILPOM_BRUSH_RE.finditer(text):
+            sides = []
+            for m in SILPOM_FACE_RE.finditer(brush.group(1)):
+                try:
+                    plane = tuple(float(x) for x in m.group(0)[m.group(0).index("(") + 1:m.group(0).index(")")].split())
+                except ValueError:
+                    continue
+                if len(plane) == 4:
+                    sides.append((plane, m.group(4).lower()))
+            measured = {i: (ar, size) for i, ar, size in _silpom_brush_faces([p for p, _ in sides])}
+            for i, (n, name) in enumerate(sides):
+                if name.startswith(SILPOM_SKIP):
+                    continue
+                length = max((n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5, 1e-9)
+                z = n[2] / length
+                kinds.setdefault(name, set()).add("floor" if z > 0.7 else ("ceiling" if z < -0.7 else "wall"))
+                faces[name] = faces.get(name, 0) + 1
+                if i in measured:
+                    ar, size = measured[i]
+                    area[name] = area.get(name, 0.0) + ar
+                    if size < SILPOM_THIN:
+                        thin[name] = thin.get(name, 0.0) + ar
         for m in SILPOM_PATCH_RE.finditer(text):
             name = m.group(1).lower()
             if not name.startswith(SILPOM_SKIP):
@@ -1148,6 +1223,9 @@ def map_surface_materials(fs):
     for name, n in patches.items():
         if n >= faces.get(name, 0):
             kinds[name].add("patch")
+    for name, ar in thin.items():
+        if ar >= 0.5 * area.get(name, 0.0):
+            kinds[name].add("thin")
     return kinds, len(maps)
 
 
@@ -1162,10 +1240,10 @@ def add_silpom_lines(fs, lit, edits, scale):
         where = kinds.get(m.name.lower())
         if not where:
             continue
-        if "patch" in where and SILPOM_ROUND_RE.search(m.name.lower()):
+        if ( "patch" in where and SILPOM_ROUND_RE.search(m.name.lower()) ) or "thin" in where:
             rounds += 1
             continue
-        where = where - {"patch"}
+        where = where - {"patch", "thin"}
         if not any(st == m.body_open and "displacementMap" in new for st, _en, new in edits.get(m.file, [])):
             continue
         line = "\n\tsilPOM\t// d3remaster: map %s\n" % "/".join(sorted(where))
@@ -1174,7 +1252,7 @@ def add_silpom_lines(fs, lit, edits, scale):
             line += "\tsilPOMParms %.2f 0.5\t// d3remaster: wall depth, the displacement depth is the models'\n" % depth
         edits.setdefault(m.file, []).append((m.body_open, m.body_open, line))
         count += 1
-    print("%d map wall / floor / ceiling materials use SilPOM, %d railing / pipe materials stay flat "
+    print("%d map wall / floor / ceiling materials use SilPOM, %d railing / pipe / ladder / thin trim materials stay flat "
           "(%d maps scanned, engine: r_vkSilPOM 1)" % (count, rounds, num_maps))
 # End of Code Modification - SilPOM
 
