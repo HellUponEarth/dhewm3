@@ -57,26 +57,42 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkEmbers( "r_vkEmbers", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "GPU embers rise from burning bodies" );
 // Code Modification - Vulkan Renderer Particles: several thousand small embers per body (user, 2026-12-19)
-idCVar r_vkEmberCount( "r_vkEmberCount", "3000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Ember Look: about 4,000 bright red capsule embers per burning body (user,
+// 2026-12-21, reference: a dense cloud of small glowing streaks drifting up). New name so an archived 3000
+// doesn't keep the old amount.
+idCVar r_vkEmberCount( "r_vkEmberParticles", "4000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"embers alive at once on a burning body", 0, 16384 );
+// End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberMax( "r_vkEmberMax", "32768", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most embers per frame", 0, 262144 );
 idCVar r_vkEmberBurnTime( "r_vkEmberBurnTime", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds after a body starts to burn that it gives off embers" );
-idCVar r_vkEmberLife( "r_vkEmberLife", "1.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
+// Code Modification - Vulkan Renderer Ember Look: longer lives so the cloud rises higher above the body
+idCVar r_vkEmberLife( "r_vkEmberLife", "2.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
+// End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
 idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
 idCVar r_vkEmberSize( "r_vkEmberSize", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
-idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.06", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Ember Look: a slightly longer capsule, like the reference's streaks
+idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.08", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of an ember's streak, in seconds of its travel" );
+// End of Code Modification - Vulkan Renderer Ember Look
 // Code Modification - Vulkan Renderer Embers Visibility: the first light (1.5, 220 units) turned a whole room
 // orange within three seconds. New names so the archived old values don't keep the old strength.
-idCVar r_vkEmberLight( "r_vkEmberGlow", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"brightness of the light a burning body's embers give off (0 = none)" );
-idCVar r_vkEmberLightRadius( "r_vkEmberGlowRadius", "160", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
+// (r_vkEmberGlow 0.8 / r_vkEmberGlowRadius 160 were replaced by r_vkEmberLightIntensity / r_vkEmberLightRadius)
 // End of Code Modification - Vulkan Renderer Embers Visibility
+// Code Modification - Vulkan Renderer Ember Look: the user wants the embers' light "really bright" and red
+// (2026-12-21). The light is stronger and wider, the embers themselves three times as bright so they all
+// bloom. New names so archived older values don't keep the old strength. Still one light per body, so the
+// cost doesn't change with the ember count.
+idCVar r_vkEmberLightIntensity( "r_vkEmberLightIntensity", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of the red light a burning body's embers give off (0 = none)" );
+idCVar r_vkEmberLightRadius( "r_vkEmberLightRadius", "256", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
+// End of Code Modification - Vulkan Renderer Ember Look
 // End of Code Modification - Vulkan Renderer Particles
-idCVar r_vkEmberBrightness( "r_vkEmberBrightness", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Ember Look: brighter emissive embers (was r_vkEmberBrightness 3)
+idCVar r_vkEmberBrightness( "r_vkEmberIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"ember brightness (above 1 they reach the bloom)" );
+// End of Code Modification - Vulkan Renderer Ember Look
 
 // GPU records, mirrored in ember_sim.comp
 typedef struct {
@@ -468,7 +484,7 @@ void VK_Embers_Draw( void ) {
 // one flickering orange light per burning body for its embers, above the middle of its bounds, rising and
 // fading with the burn
 void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
-	const float strength = r_vkEmberLight.GetFloat();
+	const float strength = r_vkEmberLightIntensity.GetFloat();
 	if ( !vke.initialized || !r_vkEmbers.GetBool() || strength <= 0.0f || r_vkEmberCount.GetInteger() <= 0 ) {
 		return;
 	}
@@ -501,7 +517,9 @@ void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 		l.origin = v->origin + v->axis * local;
 		// End of Code Modification - Render Thread
 		l.radius = radius;
-		l.color.Set( strength * k * 1.0f, strength * k * 0.42f, strength * k * 0.12f );
+		// Code Modification - Vulkan Renderer Ember Look: a red light (was orange 1, 0.42, 0.12)
+		l.color.Set( strength * k * 1.0f, strength * k * 0.2f, strength * k * 0.04f );
+		// End of Code Modification - Vulkan Renderer Ember Look
 		l.shadows = true;
 		out.push_back( l );
 	}

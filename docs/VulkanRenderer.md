@@ -69,9 +69,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
 | `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
-| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `3000` / `32768` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
-| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberBrightness` | `3` / `1.6` / `48` / `18` / `0.3` / `0.06` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width (never under about one pixel: a far ember is widened and dimmed), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
-| `r_vkEmberGlow` / `r_vkEmberGlowRadius` | `0.8` / `160` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
+| `r_vkEmbers` / `r_vkEmberParticles` / `r_vkEmberMax` | `1` / `4000` / `32768` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
+| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberIntensity` | `3` / `2.2` / `48` / `18` / `0.3` / `0.08` / `9` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width (never under about one pixel: a far ember is widened and dimmed), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
+| `r_vkEmberLightIntensity` / `r_vkEmberLightRadius` | `3` / `256` | Brightness and radius of the flickering red light a burning body's embers give off (ray traced shadows; 0 = none). |
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
 | `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
@@ -410,7 +410,7 @@ ballistic); collisions don't change a particle's fade or size.
   small capsule shaped streak from where it was a moment ago to where it is (`glow_quad.glsl`, the
   `_vkGlowCapsule` texture); the main view draws them additively after its shader passes, bright enough for
   the bloom. Each burning body also gives off one flickering orange point light above its middle with ray
-  traced shadows (`r_vkEmberGlow`), rising and fading with the burn: one light per body rather than per
+  traced shadows (`r_vkEmberLightIntensity`), rising and fading with the burn: one light per body rather than per
   ember. Embers are drawn in the main view only (not in mirrors or cameras). Cost: about 3000 triangle
   picks per burning body on the CPU (a fraction of a millisecond), one thread per ember, one draw and one
   shadowed light per burning body, only while something burns.
