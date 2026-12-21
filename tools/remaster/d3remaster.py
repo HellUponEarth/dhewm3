@@ -1817,8 +1817,32 @@ def write_base_gore_pk4(src, base_dir):
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for arc, path in sorted(entries):
             z.write(path, arc)
-    os.replace(tmp, dst)
+    # a running game (or Explorer's preview) holds the pk4 open on Windows: retry for a few seconds,
+    # then go on with the rest of the build instead of stopping it; an identical pk4 needs no swap
+    for attempt in range(10):
+        try:
+            os.replace(tmp, dst)
+            break
+        except PermissionError:
+            if os.path.exists(dst) and _same_pk4(tmp, dst):
+                os.remove(tmp)
+                print("%s is in use but already up to date" % dst)
+                return
+            time.sleep(1.0)
+    else:
+        print("warning: %s is in use (is Doom 3 running?); the new gore files are left in %s. "
+              "Close the game and run the installer again to put them in place." % (dst, tmp))
+        return
     print("%d gore files of our own -> %s (standard game and mods)" % (len(entries), dst))
+
+
+def _same_pk4(a, b):
+    """same files with the same contents (CRCs), whatever the zip timestamps"""
+    try:
+        with zipfile.ZipFile(a) as za, zipfile.ZipFile(b) as zb:
+            return sorted((i.filename, i.CRC) for i in za.infolist()) == sorted((i.filename, i.CRC) for i in zb.infolist())
+    except (OSError, zipfile.BadZipFile):
+        return False
 # End of Code Modification - Gore Textures
 
 

@@ -53,6 +53,8 @@ echo then double-click this file again.
 goto done
 
 :pip
+rem leftovers of an interrupted pip run ("~ip-...", "~umpy" folders) make pip warn on every call: remove them
+%PY% -c "import glob, os, shutil, sysconfig; [shutil.rmtree(p, ignore_errors=True) for p in glob.glob(os.path.join(sysconfig.get_paths()['purelib'], '~*'))]" >nul 2>nul
 %PY% -m pip install %PIPARGS% numpy "pillow>=11.2" onnx
 if "%SUBS%"=="1" %PY% -m pip install %PIPARGS% faster-whisper
 rem faster-whisper brings the CPU-only "onnxruntime", which takes the place of the DirectML build
