@@ -1259,14 +1259,14 @@ WET_DECAL_SKIP_RE = re.compile(r"glow")
 WET_DECAL_DIR = "textures/d3remaster/wetdecals/"
 WET_DECAL_SPEC = "textures/d3remaster/gore/wet_s.tga"     # in base/zz_d3remaster_gore.pk4
 WET_DECAL_ROUGHNESS = 0.15
-WET_STAGE_KEYS = {"blend", "map", "clamp", "zeroclamp", "alphazeroclamp", "vertexcolor", "inversevertexcolor"}
+WET_STAGE_KEYS = {"clamp", "zeroclamp", "alphazeroclamp", "vertexcolor", "inversevertexcolor", "colored"}
 WET_BLENDS = {("gl_zero", "gl_one_minus_src_color"): "inverse", ("gl_dst_color", "gl_zero"): "filter",
               ("filter",): "filter", ("blend",): "alpha", ("gl_src_alpha", "gl_one_minus_src_alpha"): "alpha"}
 
 
 def plan_wet_decal(m, text):
-    """(stage kind, image name, top level text, clamp keyword, vertex colour keyword) for a level's
-    unlit blood decal we can rebuild as a lit one, else None"""
+    """(stage kind, image name, top level text, stage lines to keep) for a level's unlit blood decal
+    we can rebuild as a lit one, else None"""
     name = m.name
     if not name.startswith("textures/decals") or m.diffuse or m.has_pbr:
         return None
@@ -1274,45 +1274,55 @@ def plan_wet_decal(m, text):
     if not WET_DECAL_RE.search(leaf) or WET_DECAL_SKIP_RE.search(leaf):
         return None
     body = strip_comments_keep_offsets(text[m.body_open:m.body_close])
-    toks = [t[0] for t in tokens(body)]
-    low = [t.lower() for t in toks]
-    if not ("decal_macro" in low or "polygonoffset" in low):
+    if not re.search(r"\b(decal_macro|polygonoffset)\b", body, re.I):
         return None
-    top, stages, cur, depth = [], [], None, 0
-    for t, tl in zip(toks, low):
-        if t == "{":
+    # the top level text and the one stage, by braces
+    top, stages, depth, start = [], [], 0, 0
+    for k, ch in enumerate(body):
+        if ch == "{":
+            if depth == 0:
+                top.append(body[start:k])
+                start = k + 1
             depth += 1
-            if depth == 1:
-                cur = []
-            continue
-        if t == "}":
-            if depth == 1:
-                stages.append(cur)
+        elif ch == "}":
             depth -= 1
+            if depth == 0:
+                stages.append(body[start:k])
+                start = k + 1
+            elif depth < 0:
+                return None
+    top.append(body[start:])
+    if len(stages) != 1 or depth != 0:
+        return None
+    blend = image = None
+    keep = []
+    for line in stages[0].splitlines():
+        words = line.split()
+        if not words:
             continue
-        if depth == 0:
-            top.append(t)
-        elif depth == 1:
-            cur.append(tl)
+        key = words[0].lower()
+        if key == "blend":
+            blend = tuple(w.lower() for w in " ".join(words[1:]).replace(",", " ").split())
+        elif key == "map" and len(words) >= 2:
+            image = words[1].strip('"')
+            extra = [w.lower() for w in words[2:]]
+            if any(w not in WET_STAGE_KEYS for w in extra):
+                return None
+            keep.extend(extra)
+        elif key in WET_STAGE_KEYS and len(words) == 1:
+            keep.append(key)
+        elif key in ("rgb", "rgba"):
+            # the decal's fade: on a lit decal it has to scale the coverage (alpha) too
+            keep.append("rgba " + " ".join(words[1:]))
         else:
             return None
-    if len(stages) != 1:
+    kind = WET_BLENDS.get(blend or ())
+    if kind is None or not image:
         return None
-    st = [t for t in stages[0] if t != ","]
-    if not st or st[0] != "blend" or "map" not in st:
-        return None
-    k = st.index("map")
-    if k + 1 >= len(st) or k < 2:
-        return None
-    blend = tuple(st[1:k])
-    kind = WET_BLENDS.get(blend)
-    image = st[k + 1]
-    rest = st[k + 2:]
-    if kind is None or any(t not in WET_STAGE_KEYS for t in rest):
-        return None
-    clamp = next((t for t in rest if t in ("clamp", "zeroclamp", "alphazeroclamp")), "")
-    vcolor = next((t for t in rest if t in ("vertexcolor", "inversevertexcolor")), "")
-    return kind, image, top, clamp, vcolor
+    top_text = " ".join(" ".join(top).split())
+    # a bare "sort" right before the stage brace (some id decals): it would take the next keyword
+    top_text = re.sub(r"\bsort\s*$", "", top_text, flags=re.I).strip()
+    return kind, image, top_text, keep
 
 
 def wet_decal_maps(rgba, kind):
@@ -1338,25 +1348,24 @@ def wet_decal_maps(rgba, kind):
 
 
 def wet_decal_body(m, plan, rel):
-    kind, image, top, clamp, vcolor = plan
+    kind, image, top, keep = plan
+    clamp = next((t for t in keep if t in ("clamp", "zeroclamp", "alphazeroclamp")), "")
+    colour = [t for t in keep if t not in ("clamp", "zeroclamp", "alphazeroclamp")]
     out = ["\n\t// d3remaster: lit wet blood (was an unlit %s decal of %s)\n" % (kind, image)]
-    line = []
     # "translucent" would keep the lit stages from being drawn as a lit decal: coverage is the
     # diffuse alpha now
-    top = [t for t in top if t.lower() != "translucent"]
-    for t in top:
-        line.append(t if re.match(r'^[\w./,()-]+$', t) else '"%s"' % t)
-    # the top level keywords, one per line as far as they go (qer_editorimage skips the rest of its line)
-    text = " ".join(line)
-    text = re.sub(r"\s+(?=(?:qer_editorimage|description|nonsolid|noimpact|decal_macro|noshadows|"
-                  r"translucent|polygonoffset|sort|decalinfo|discrete|noselfshadow|twosided|"
-                  r"surfaceparm|guisurf|deform)\b)", "\n\t", text, flags=re.I)
-    out.append("\t" + text + "\n")
+    top = re.sub(r"\btranslucent\b", "", top, flags=re.I)
+    # the top level keywords one per line (qer_editorimage skips the rest of its line)
+    top = re.sub(r"\s+(?=(?:qer_editorimage|description|nonsolid|noimpact|decal_macro|noshadows|"
+                 r"polygonoffset|sort|decalinfo|discrete|noselfshadow|twosided|surfaceparm|"
+                 r"guisurf|deform|blood|flesh|metal|stone)\b)", "\n\t", " " + top, flags=re.I)
+    out.append("\t" + top.strip() + "\n")
     out.append("\tpbrParms %.2f 0\n" % WET_DECAL_ROUGHNESS)
     out.append("\t{\n\t\tblend diffusemap\n\t\tmap %s_d.tga%s\n%s\t}\n" % (
-        rel, (" " + clamp) if clamp else "", ("\t\t%s\n" % vcolor) if vcolor else ""))
+        rel, (" " + clamp) if clamp else "", "".join("\t\t%s\n" % t for t in colour)))
     out.append("\t{\n\t\tblend bumpmap\n\t\tmap %s_n.tga%s\n\t}\n" % (rel, (" " + clamp) if clamp else ""))
-    out.append("\t{\n\t\tblend specularmap\n\t\tmap %s\n\t}\n" % WET_DECAL_SPEC)
+    out.append("\t{\n\t\tblend specularmap\n\t\tmap %s\n%s\t}\n" % (
+        WET_DECAL_SPEC, "".join("\t\t%s\n" % t for t in colour)))
     return "".join(out)
 # End of Code Modification - Wet Blood Decals
 
