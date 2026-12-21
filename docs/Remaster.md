@@ -260,20 +260,21 @@ content; players extract it into their Doom 3 folder and run `d3remaster_tool\in
 (`--install`: keeps the shipped textures, skips the AI upscaler, builds the material, cfg, gui, map
 and subtitle files from their own copy). Licenses: [Licensing.md](Licensing.md).
 
-Packing (tool 1.13, `tools/remaster/d3pack.py`, on by default, `--no-pack` to skip): the tool's
-last step starts the engine once (windowed, about 7 minutes) with `+buildImageCache +quit` and
-`fs_savepath <game dir>/d3remaster_cache`, so every image is compressed to DXT1/DXT5 once. The cache
-goes into `zz_d3remaster_imgcache_NN.pk4` (stored), the rest of the mod into
-`zz_d3remaster_data_NN.pk4` (deflated), each under 2 GB; source images that are fully cached (not in
-`imagecache/uncached.txt`) are left out, since the engine uses a cache file even when its source is
-gone. Files at the top of the mod folder (description, cfgs, tool state) and `subtitles/` stay loose.
-The packed loose files are moved, never deleted, to `<game dir>/d3remaster_sources`; every run moves
-them back first, so nothing is regenerated, and `--unpack` does only that. A map load
-(`--pack-verify-map`, default `game/mars_city1`) with `image_cacheCompressed 2` then checks for
-"Couldn't load image" and puts any such image back as a loose file. The engine is `--engine <exe>`
-(remembered in `d3remaster_tool/engine.txt`), else `dhewm3.exe` next to the game; without an engine
-that has `buildImageCache`, the mod stays loose. The pk4s hold derived game data: like the rest of
-the generated folder they are for the player's own PC, not for sharing.
+Packing (tool 1.13, `tools/remaster/d3pack.py` and `d3cache.py`, on by default, `--no-pack` to
+skip): the tool writes the engine's compressed image cache itself, without starting the game, in the
+format the engine accepts from tools (docs/VulkanRenderer.md, "Image cache files written by tools"):
+one DDS file per image name as the materials write it, image programs (heightmap, addnormals, ...)
+evaluated like the engine, mipmaps made like `R_MipMap`, DXT1 for opaque and specular images, DXT5
+for alpha, RXGB DXT5 for normal maps (Pillow's BC1 / BC3 encoder, Pillow 11.2 or newer). Images the
+engine keeps uncompressed (highquality, displacement maps), zero-clamped images, cube maps and
+anything it can't evaluate keep their sources. The cache goes into
+`zz_d3remaster_imgcache_NN.pk4` (stored), the rest of the mod into `zz_d3remaster_data_NN.pk4`
+(deflated), each under 2 GB; mod images whose every use has a cache file are left out. Files at the
+top of the mod folder (description, cfgs, tool state) and `subtitles/` stay loose. The packed loose
+files are moved, never deleted, to `<game dir>/d3remaster_sources`; every run moves them back first,
+so nothing is regenerated, and `--unpack` does only that. The cache itself is kept in
+`<game dir>/d3remaster_cache`, so a later run only compresses what changed. The pk4s hold derived
+game data: like the rest of the generated folder they are for the player's own PC, not for sharing.
 
 ## Texture upscaling and PBR generation (`tools/remaster/d3remaster.py`)
 

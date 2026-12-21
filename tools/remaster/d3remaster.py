@@ -1231,17 +1231,13 @@ def main():
     ap.add_argument("--install", action="store_true",
                     help="player side of a release: keep the shipped images and make the rest from the player's game")
     # End of Code Modification - Remaster Release
-    # Code Modification - Remaster Packing: the last step packs the mod into pk4s with a compressed
-    # image cache (d3pack.py), so levels load in seconds instead of re-compressing ~20 GB of tga files.
+    # Code Modification - Remaster Packing: the last step writes the engine's compressed image cache
+    # itself (d3cache.py, no game launch) and packs the mod into pk4s (d3pack.py), so levels load in
+    # seconds instead of re-compressing ~20 GB of tga files.
     ap.add_argument("--no-pack", action="store_true",
                     help="leave the mod as loose files (no image cache, no pk4s)")
     ap.add_argument("--unpack", action="store_true",
                     help="only move the packed loose files back into the mod folder and remove its pk4s")
-    ap.add_argument("--engine", default=None, metavar="EXE",
-                    help="dhewm3 executable used to build the image cache (remembered in engine.txt); "
-                         "default: dhewm3.exe next to the game")
-    ap.add_argument("--pack-verify-map", default="game/mars_city1",
-                    help="map loaded after packing to find images missing from the pk4s (none = skip)")
     # End of Code Modification - Remaster Packing
     args = ap.parse_args()
     if args.install:
@@ -1577,8 +1573,7 @@ def main():
         build_release(args, out_dir)    # Code Modification - Remaster Release
     # Code Modification - Remaster Packing: after the release, which reads the loose images
     if not args.no_pack:
-        d3pack.pack_mod(args, out_dir, os.path.dirname(os.path.abspath(args.game[0])),
-                        os.path.dirname(os.path.abspath(__file__)))
+        d3pack.pack_mod(args, out_dir, fs)
     # End of Code Modification - Remaster Packing
 
 
@@ -1805,7 +1800,7 @@ def write_mod_default_cfg(fs, out_dir):
 
 # Code Modification - Remaster Release
 RELEASE_IMAGE_EXTS = (".tga", ".png", ".jpg", ".jpeg", ".dds")
-RELEASE_TOOL_FILES = ("d3remaster.py", "d3pack.py", "esrgan.py", "make_subtitles.py", "run_d3remaster.bat",
+RELEASE_TOOL_FILES = ("d3remaster.py", "d3pack.py", "d3cache.py", "esrgan.py", "make_subtitles.py", "run_d3remaster.bat",
                       "install_d3remaster.bat", "README.md", "COPYING.txt")
 RELEASE_README = """d3remaster %s - Doom 3 remaster mod
 
