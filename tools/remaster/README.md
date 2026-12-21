@@ -11,6 +11,10 @@ own files (the tool, `COPYING.txt` and `mods/d3remaster`), and players run `inst
 (`--install`) to build the rest from their own copy of Doom 3. The tool is GPL v3 (`COPYING.txt`); our
 mod content is CC BY-NC-SA 4.0. See [docs/Licensing.md](../../docs/Licensing.md).
 
+As the last step the tool packs the mod into `.pk4` files with a compressed image cache built by the
+engine (`d3pack.py`, see docs/Remaster.md). `--engine <dhewm3.exe>` names the engine once if it isn't
+next to the game, `--no-pack` keeps the mod loose and `--unpack` restores the loose files.
+
 AI upscaling uses Real-ESRGAN (BSD-3-Clause, Xintao Wang et al., https://github.com/xinntao/Real-ESRGAN):
 `esrgan.py` downloads the official weights into `tools/remaster/models/` on the first run and runs them
 with onnxruntime-directml. The weights are not part of this repository.

@@ -64,13 +64,16 @@ import time
 import tempfile
 import zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import d3pack    # Code Modification - Remaster Packing
+
 try:
     import numpy as np
     from PIL import Image
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.12"
+VERSION = "1.13"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -1228,6 +1231,18 @@ def main():
     ap.add_argument("--install", action="store_true",
                     help="player side of a release: keep the shipped images and make the rest from the player's game")
     # End of Code Modification - Remaster Release
+    # Code Modification - Remaster Packing: the last step packs the mod into pk4s with a compressed
+    # image cache (d3pack.py), so levels load in seconds instead of re-compressing ~20 GB of tga files.
+    ap.add_argument("--no-pack", action="store_true",
+                    help="leave the mod as loose files (no image cache, no pk4s)")
+    ap.add_argument("--unpack", action="store_true",
+                    help="only move the packed loose files back into the mod folder and remove its pk4s")
+    ap.add_argument("--engine", default=None, metavar="EXE",
+                    help="dhewm3 executable used to build the image cache (remembered in engine.txt); "
+                         "default: dhewm3.exe next to the game")
+    ap.add_argument("--pack-verify-map", default="game/mars_city1",
+                    help="map loaded after packing to find images missing from the pk4s (none = skip)")
+    # End of Code Modification - Remaster Packing
     args = ap.parse_args()
     if args.install:
         args.no_upscale = True      # Code Modification - Remaster Release: the release brings the images
@@ -1240,6 +1255,12 @@ def main():
         if os.path.abspath(g) == out_dir:
             sys.exit("d3remaster: --out must be a separate folder, not the game data folder")
     os.makedirs(out_dir, exist_ok=True)
+    # Code Modification - Remaster Packing: generation works on the loose files, so the ones a
+    # previous run packed come back first (nothing is redone) and the old pk4s are removed.
+    d3pack.unpack_mod(out_dir)
+    if args.unpack:
+        return
+    # End of Code Modification - Remaster Packing
     fs = GameFS(args.game)
     print("d3remaster %s: %d files in the game data -> %s" % (VERSION, len(fs.files), out_dir))
     mod_src = os.path.abspath(args.mod_source)
@@ -1554,6 +1575,11 @@ def main():
     print("done: start the game with +set fs_game %s (or pick it in the launcher)" % os.path.basename(out_dir))
     if args.release:
         build_release(args, out_dir)    # Code Modification - Remaster Release
+    # Code Modification - Remaster Packing: after the release, which reads the loose images
+    if not args.no_pack:
+        d3pack.pack_mod(args, out_dir, os.path.dirname(os.path.abspath(args.game[0])),
+                        os.path.dirname(os.path.abspath(__file__)))
+    # End of Code Modification - Remaster Packing
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1779,7 +1805,7 @@ def write_mod_default_cfg(fs, out_dir):
 
 # Code Modification - Remaster Release
 RELEASE_IMAGE_EXTS = (".tga", ".png", ".jpg", ".jpeg", ".dds")
-RELEASE_TOOL_FILES = ("d3remaster.py", "esrgan.py", "make_subtitles.py", "run_d3remaster.bat",
+RELEASE_TOOL_FILES = ("d3remaster.py", "d3pack.py", "esrgan.py", "make_subtitles.py", "run_d3remaster.bat",
                       "install_d3remaster.bat", "README.md", "COPYING.txt")
 RELEASE_README = """d3remaster %s - Doom 3 remaster mod
 
