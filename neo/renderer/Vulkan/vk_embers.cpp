@@ -78,8 +78,11 @@ idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR
 idCVar r_vkEmberSize( "r_vkEmberWidth", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
 // End of Code Modification - Vulkan Renderer Ember Look
 // Code Modification - Vulkan Renderer Ember Look: a slightly longer capsule, like the reference's streaks
-idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.08", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Ember Glow: round glowing dots like the glow reference, with only a
+// short trail (new name, an archived 0.08 would keep the long streaks)
+idCVar r_vkEmberStreak( "r_vkEmberTrail", "0.025", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of an ember's streak, in seconds of its travel" );
+// End of Code Modification - Vulkan Renderer Ember Glow
 // End of Code Modification - Vulkan Renderer Ember Look
 // Code Modification - Vulkan Renderer Embers Visibility: the first light (1.5, 220 units) turned a whole room
 // orange within three seconds. New names so the archived old values don't keep the old strength.
@@ -165,6 +168,52 @@ idImage *VK_GlowCapsule( void ) {
 	}
 	return image;
 }
+
+// Code Modification - Vulkan Renderer Ember Glow: the user's glow reference (2026-12-21) shows each ember as
+// a small hot yellow-white core inside a soft orange-red halo. Same capsule layout as VK_GlowCapsuleImage
+// (1 wide, 4 long, round ends in the first and last eighth of t), but the core fills only the inner
+// EMBER_CORE of the width and a dimmer, redder halo falls off around it to the edge. The ember's colour
+// multiplies it, so the core (white here) takes the ember's hot colour and, with r_vkEmberIntensity, goes past
+// 1 into the bloom, while the halo stays a dim red glow around it. ember_sim.comp widens the quad by
+// 1 / EMBER_CORE so r_vkEmberWidth stays the size of the core.
+static const float EMBER_CORE = 0.3f;
+
+static void VK_EmberGlowImage( idImage *image ) {
+	const int width = 32, height = 128;
+	static byte data[height][width][4];
+	const float radius = width * 0.5f;
+	for ( int y = 0; y < height; y++ ) {
+		for ( int x = 0; x < width; x++ ) {
+			float px = x + 0.5f - radius;
+			float py = idMath::ClampFloat( radius, height - radius, y + 0.5f ) - ( y + 0.5f );
+			float d = idMath::Sqrt( px * px + py * py ) / radius;	// 0 in the middle, 1 at the quad's edge
+			// the core: full white, a smooth edge
+			float core = idMath::ClampFloat( 0.0f, 1.0f, ( EMBER_CORE - d ) / ( 0.35f * EMBER_CORE ) + 0.5f );
+			core = core * core * ( 3.0f - 2.0f * core );
+			// the halo: falls off exponentially from the core and reaches 0 at the edge
+			float h = idMath::ClampFloat( 0.0f, 1.0f, ( d - EMBER_CORE ) / ( 1.0f - EMBER_CORE ) );
+			float halo = 0.3f * idMath::Exp( -4.0f * h ) * ( 1.0f - h );
+			// the halo is redder than the core (orange-red against yellow-white once the ember colour multiplies)
+			float r = Max( core, halo );
+			float g = Max( core, halo * 0.35f );
+			float b = Max( core, halo * 0.08f );
+			data[y][x][0] = (byte)idMath::FtoiFast( r * 255.0f );
+			data[y][x][1] = (byte)idMath::FtoiFast( g * 255.0f );
+			data[y][x][2] = (byte)idMath::FtoiFast( b * 255.0f );
+			data[y][x][3] = (byte)idMath::FtoiFast( r * 255.0f );
+		}
+	}
+	image->GenerateImage( (byte *)data, width, height, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
+}
+
+static idImage *VK_EmberGlow( void ) {
+	static idImage *image = NULL;
+	if ( !image ) {
+		image = globalImages->ImageFromFunction( "_vkEmberGlow", VK_EmberGlowImage );
+	}
+	return image;
+}
+// End of Code Modification - Vulkan Renderer Ember Glow
 
 void VK_Embers_Init( void ) {
 	vke.initialized = false;
@@ -490,7 +539,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		return;
 	}
 	if ( !vke.image ) {
-		vke.image = VK_GlowCapsule();
+		vke.image = VK_EmberGlow();	// Code Modification - Vulkan Renderer Ember Glow: core and halo
 	}
 
 	vkEmberConstants_t &c = vke.frameConstants;
@@ -520,6 +569,12 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 	}
 	// End of Code Modification - Vulkan Renderer Embers Visibility
 	c.counts[0] = (uint32_t)vke.recordData.size();
+	// Code Modification - Vulkan Renderer Ember Glow: how much wider the quad is than the core (the halo)
+	{
+		const float haloScale = 1.0f / EMBER_CORE;
+		memcpy( &c.counts[1], &haloScale, sizeof( haloScale ) );
+	}
+	// End of Code Modification - Vulkan Renderer Ember Glow
 
 	VK_Graph_AddPass( "embers", VKQ_GRAPHICS, VK_Embers_Pass, NULL );
 	vke.drawSerial = vkr.frameSerial;

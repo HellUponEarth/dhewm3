@@ -18,7 +18,7 @@ layout( set = 0, binding = 256 ) uniform EmberConstants {
 	vec4	up;			// camera up, rise speed (units per second)
 	vec4	params;		// half width (units), view time (seconds), streak (seconds of travel), drift speed
 	vec4	camera;		// camera position, size of one pixel at one unit of distance (units)
-	uvec4	counts;		// embers
+	uvec4	counts;		// embers, halo scale (float bits: quad width over core width)
 } ec;
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Records { EmberRecord records[]; };
@@ -94,6 +94,10 @@ void main() {
 		width = 0.0;		// a dead ember: a degenerate quad
 		tail = head;
 	}
+	// Code Modification - Vulkan Renderer Ember Glow: the quad reaches past the core for its halo
+	// (VK_EmberGlowImage); the core keeps the width worked out above
+	width *= uintBitsToFloat( ec.counts.y );
+	// End of Code Modification - Vulkan Renderer Ember Glow
 	WriteCapsule( index * 4u, head, tail, width, ec.camera.xyz, ec.right.xyz, ec.up.xyz, vec4( color, fade ) );
 }
 // End of Code Modification - Vulkan Renderer Particles
