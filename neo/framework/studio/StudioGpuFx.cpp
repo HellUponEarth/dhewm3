@@ -83,11 +83,11 @@ static const gpuFxCvar_t gpuFxEmbers[] = {
 	{ "r_vkEmbers",					"Embers",					GPUFX_BOOL,		0.0f, 1.0f,		0.0f },
 	{ "r_vkEmberParticles",			"Embers per body",			GPUFX_INT,		0.0f, 16384.0f,	10.0f },
 	{ "r_vkEmberBurnTime",			"Burn time (s)",			GPUFX_FLOAT,	0.1f, 20.0f,	0.05f },
-	{ "r_vkEmberLife",				"Ember life (s)",			GPUFX_FLOAT,	0.1f, 10.0f,	0.02f },
+	{ "r_vkEmberLifetime",			"Ember life (s)",			GPUFX_FLOAT,	0.1f, 20.0f,	0.02f },
 	{ "r_vkEmberRise",				"Rise speed",				GPUFX_FLOAT,	0.0f, 400.0f,	0.5f },
 	{ "r_vkEmberDrift",				"Drift speed",				GPUFX_FLOAT,	0.0f, 200.0f,	0.25f },
-	{ "r_vkEmberWidth",				"Half width",				GPUFX_FLOAT,	0.01f, 4.0f,	0.005f },
-	{ "r_vkEmberStreak",			"Streak (s of travel)",		GPUFX_FLOAT,	0.0f, 1.0f,		0.002f },
+	{ "r_vkEmberWidth",				"Core half width",			GPUFX_FLOAT,	0.01f, 4.0f,	0.005f },
+	{ "r_vkEmberTrail",				"Trail (s of travel)",		GPUFX_FLOAT,	0.0f, 0.5f,		0.001f },
 	{ "r_vkEmberIntensity",			"Brightness",				GPUFX_FLOAT,	0.0f, 50.0f,	0.05f },
 	{ "r_vkEmberLightIntensity",	"Light brightness",			GPUFX_FLOAT,	0.0f, 20.0f,	0.02f },
 	{ "r_vkEmberLightRadius",		"Light radius",				GPUFX_FLOAT,	0.0f, 2048.0f,	1.0f },
@@ -445,7 +445,7 @@ static void UpdateTests( void ) {
 	gpuFxTest_t &t = gfx->burn;
 	if ( t.handle >= 0 && gfx->loopBurn ) {
 		idCVar *burnTime = cvarSystem->Find( "r_vkEmberBurnTime" );
-		idCVar *life = cvarSystem->Find( "r_vkEmberLife" );
+		idCVar *life = cvarSystem->Find( "r_vkEmberLifetime" );
 		const float cycle = ( burnTime ? burnTime->GetFloat() : 3.0f ) + ( life ? life->GetFloat() : 2.0f ) + 1.0f;
 		if ( com_frameTime - t.burnStart > SEC2MS( cycle ) ) {
 			t.burnStart = com_frameTime;

@@ -64,7 +64,7 @@ showing.
 
 The FX editor has a second page, **GPU Embers & Sparks**, for the Vulkan renderer's own effects. These effects aren't particle decls. They are set with cvars, which the renderer reads every frame, so every change shows at once.
 
-- **Embers** rise from burning bodies (`r_vkEmber*`). The settings are the number of embers, burn time, life, rise and drift speed, size, streak, brightness, and the red light each burning body gives off.
+- **Embers** rise from burning bodies (`r_vkEmber*`). The settings are the number of embers, burn time, life, rise and drift speed, core size, trail, brightness, and the red light each burning body gives off.
 - **Sparks** replace the level's continuous spark emitters (`r_vkSpark*`). The settings are the time between bursts, sparks per burst, cone, speed, life, size, streak, brightness, ray segments and the flash. The bounce and friction settings at the end apply to all GPU particles.
 
 A control is hidden when its cvar doesn't exist in the running build. Hover over a control to see its cvar name and description.
