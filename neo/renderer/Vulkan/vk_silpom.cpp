@@ -84,7 +84,7 @@ idCVar r_vkSilPOMShadows( "r_vkSilPOMShadows", "1", CVAR_RENDERER | CVAR_BOOL | 
 	"Vulkan renderer: SilPOM surfaces shadow themselves from every light" );
 idCVar r_vkSilPOMShadowSteps( "r_vkSilPOMShadowSteps", "16", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: height samples of a SilPOM self shadow, per pixel and light", 2, 64 );
-idCVar r_vkSilPOMShadowSoftness( "r_vkSilPOMShadowSoftness", "12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkSilPOMShadowSoftness( "r_vkSilPOMShadowSoftness", "6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: SilPOM self shadow hardness: occlusion per unit of height a sample lies under the surface "
 	"(larger = harder edges)", 1.0f, 256.0f );
 

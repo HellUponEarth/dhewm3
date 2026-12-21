@@ -179,10 +179,16 @@ SilPomPixel SilPomSetup( uint id, ivec2 pixel, vec3 p, float w ) {
 // light passing the height field towards a light (ld: unit direction to it), and where the ray traced shadow
 // starts: on the ray to the light, where it comes up through the polygon's plane, so the base mesh in the
 // ray tracing world doesn't block the surface it belongs to
-float SilPomShadow( SilPomPixel sp, vec3 p, vec3 ld, out vec3 origin ) {
+float SilPomShadow( SilPomPixel sp, vec3 p, vec3 ld, float noise, out vec3 origin ) {
 	vec3 dq = sp.frame.toPrism * ld;
 	vec2 duv = sp.frame.du1 * dq.x + sp.frame.du2 * dq.y;
-	float lit = SilPomSelfShadow( sp.code, sp.q, dq, sp.uv, duv, sp.gx, sp.gy, int( lc.options.w ), lc.shadow.w );
+	// the march starts on the height field itself: the hit rebuilt from the view depth can lie a little
+	// under it (depth precision, the material pass' last secant step), and every light then found the
+	// surface in its own way, which showed as speckles and ridges across lit walls
+	int steps = int( lc.options.w );
+	vec3 q0 = vec3( sp.q.xy, max( sp.q.z, SilPomHeight( sp.code, sp.uv, sp.gx, sp.gy ) ) );
+	float tolerance = 0.5 / float( max( steps, 1 ) ) + 0.01;
+	float lit = SilPomSelfShadow( sp.code, q0, dq, sp.uv, duv, sp.gx, sp.gy, steps, lc.shadow.w, noise, tolerance );
 	origin = p;
 	if ( sp.q.z < sp.planeHeight && dq.z > 1e-6 ) {
 		origin = p + ld * ( ( sp.planeHeight - sp.q.z ) / dq.z );
@@ -275,7 +281,7 @@ vec3 LightPixel( ivec2 pixel ) {
 		vec3 shadowOrigin = rayOrigin;
 		if ( silPom.enabled ) {
 			vec3 above;
-			float lit = SilPomShadow( silPom, p, ld, above );
+			float lit = SilPomShadow( silPom, p, ld, fract( noise + float( i ) * 0.618034 ), above );
 			if ( lit <= 0.0 ) {
 				continue;
 			}

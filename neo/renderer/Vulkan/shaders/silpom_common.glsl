@@ -158,7 +158,12 @@ bool SilPomMarch( uint code, vec3 q0, vec3 dq, vec2 uv0, vec2 duv, float tEnd, v
 // continues over the neighbors, which share the plane and the mapping on brush walls and floors.
 // softness: occlusion per unit of height that a sample lies under the surface (larger = harder); blockers
 // further along the ray count less, which widens the penumbra with the distance like an area light's.
-float SilPomSelfShadow( uint code, vec3 q0, vec3 dq, vec2 uv0, vec2 duv, vec2 gx, vec2 gy, int steps, float softness ) {
+// jitter (0..1, per pixel and frame) moves the samples within their steps: fixed sample positions turn into
+// bands across the surface wherever a blocker falls between two samples, jittered ones into a fine noise the
+// temporal filter removes. tolerance: height a sample must lie under the ray to count, so the texture
+// filtering of the height map around the start can't shadow the surface it starts on (acne).
+float SilPomSelfShadow( uint code, vec3 q0, vec3 dq, vec2 uv0, vec2 duv, vec2 gx, vec2 gy, int steps, float softness,
+	float jitter, float tolerance ) {
 	if ( dq.z <= 1e-6 ) {
 		return 0.0;		// the light is at or below the plane of the face
 	}
@@ -168,11 +173,10 @@ float SilPomSelfShadow( uint code, vec3 q0, vec3 dq, vec2 uv0, vec2 duv, vec2 gx
 	}
 	steps = max( steps, 1 );
 	float occlusion = 0.0;
-	// the first sample sits half a step away: the point itself is on the surface
 	for ( int i = 0; i < steps; i++ ) {
-		float frac = ( float( i ) + 0.5 ) / float( steps );
+		float frac = ( float( i ) + jitter ) / float( steps );
 		float t = tEnd * frac;
-		float under = SilPomHeight( code, uv0 + duv * t, gx, gy ) - ( q0.z + dq.z * t );
+		float under = SilPomHeight( code, uv0 + duv * t, gx, gy ) - ( q0.z + dq.z * t ) - tolerance;
 		if ( under > 0.0 ) {
 			occlusion = max( occlusion, under * softness * ( 1.0 - frac ) );
 			if ( occlusion >= 1.0 ) {
