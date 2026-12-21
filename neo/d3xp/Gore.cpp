@@ -75,6 +75,10 @@ static const char *GORE_TEX_CEILING		= "d3remaster/gore/ceiling";
 static const char *GORE_PRT_DRIP		= "d3remaster/gore/drip";
 static const char *GORE_PRT_SPURT		= "d3remaster/gore/spurt";
 // End of Code Modification - Gore Textures
+// Code Modification - Gore Debug
+static idCVar g_goreDebug( "g_goreDebug", "0", CVAR_GAME | CVAR_BOOL,
+	"gore: print ceiling stains, the drops they let fall and where those land" );
+// End of Code Modification - Gore Debug
 static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARCHIVE,
 	"gore: particle shown where blood drips from (empty = the wound particle of the bleeding monster)" );
 
@@ -406,7 +410,10 @@ idGoreManager::Landed
 */
 void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 	const idVec3 &n = tr.c.normal;
-	Splat( tr.endpos, -n, drop.size, drop.splat );
+	const bool splatted = Splat( tr.endpos, -n, drop.size, drop.splat );
+	if ( g_goreDebug.GetBool() && !drop.canRun ) {	// Code Modification - Gore Debug: drips and wound drops
+		gameLocal.Printf( "gore: %d drop landed at %s, normal %s, splat %s\n", gameLocal.time, tr.endpos.ToString( 0 ), n.ToString( 1 ), splatted ? "yes" : "no" );
+	}
 	if ( !drop.canRun ) {
 		return;
 	}
@@ -468,6 +475,9 @@ bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, con
 	d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 900 );
 	d.endTime = gameLocal.time + 90000;
 	d.nextBleedTime = 0;
+	if ( g_goreDebug.GetBool() ) {	// Code Modification - Gore Debug
+		gameLocal.Printf( "gore: ceiling drip at %s, %d drops, particle %s\n", pos.ToString( 0 ), d.dripsLeft, d.particle ? d.particle->GetName() : "none" );
+	}
 	return true;
 }
 
@@ -530,6 +540,27 @@ void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat
 	}
 }
 // End of Code Modification - Gore Amount
+
+// Code Modification - Gore Debug
+/*
+================
+idGoreManager::CeilingTest
+
+Puts blood on the ceiling above origin the way a hit does, so ceiling stains and their drips can be
+checked without a fight.
+================
+*/
+void idGoreManager::CeilingTest( const idVec3 &origin ) {
+	const idMaterial *splat = declManager->FindMaterial( "textures/decals/dsplat2", false );
+	if ( !Enabled() || !splat ) {
+		gameLocal.Printf( "gore: off (g_gore 0 or g_bloodEffects 0) or no textures/decals/dsplat2\n" );
+		return;
+	}
+	const int before = drips.Num();
+	CeilingSplash( origin, splat, DripParticle( NULL ), 8, Max( g_goreSplatSize.GetFloat(), 1.0f ) * 1.5f );
+	gameLocal.Printf( "gore: %d ceiling drips started above %s\n", drips.Num() - before, origin.ToString( 0 ) );
+}
+// End of Code Modification - Gore Debug
 
 /*
 ================
@@ -952,6 +983,9 @@ void idGoreManager::ThinkDrips( void ) {
 		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( wound ? ( 0.25f + 0.25f * rnd.RandomFloat() ) : ( 0.45f + 0.35f * rnd.RandomFloat() ) );
 		// End of Code Modification - Gore Textures
 		SpawnDrop( pos + down * 1.0f, drift, d.splat, NULL, size, false );
+		if ( !wound && g_goreDebug.GetBool() ) {	// Code Modification - Gore Debug
+			gameLocal.Printf( "gore: %d drop falls from %s (size %.1f), %d drops in the air\n", gameLocal.time, pos.ToString( 0 ), size, drops.Num() );
+		}
 		if ( !wound && d.particle ) {
 			// Code Modification - Gore Textures: a particle's own gravity pulls along -z of its axis,
 			// and down.ToMat3() pointed z sideways, so ceiling drips flew off along the ceiling

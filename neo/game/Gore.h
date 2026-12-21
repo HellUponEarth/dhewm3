@@ -72,6 +72,10 @@ public:
 	void				RedMist( idEntity *ent, const idVec3 &dir, const idDict &damageDef );	// Code Modification - Explosive Gore
 	// End of Code Modification - Limb Damage
 
+	// Code Modification - Gore Debug: blood on the ceiling above origin that drips (goreCeilingTest)
+	void				CeilingTest( const idVec3 &origin );
+	// End of Code Modification - Gore Debug
+
 	static bool			Enabled( void );
 
 private:
