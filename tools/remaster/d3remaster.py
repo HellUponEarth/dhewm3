@@ -74,7 +74,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.16"
+VERSION = "1.17"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -672,6 +672,12 @@ DISP_DEPTH = {
 # the atlas masking was added: model height maps older than that are made again.
 DISP_MODEL_DEPTH = 0.75
 DISP_MODEL_EPOCH = 1797724200.0
+# Code Modification - Hipoly Meshes: monsters whose mesh in the meshes pk4 (zzz_*.pk4, made by
+# d3meshes.py / d3hipoly.py) is subdivided and already displaced by the normal map's height get
+# only this much more from the engine, so the bumps are not doubled
+DISP_HIPOLY_DEPTH = 0.25
+HIPOLY_VERT_RATIO = 2.0     # a mesh with this many times the game's vertices is a hipoly mesh
+# End of Code Modification - Hipoly Meshes
 # End of Code Modification - Model Displacement
 
 
@@ -1196,6 +1202,40 @@ def animated_material_names(fs):
 # End of Code Modification - Model Displacement
 
 
+# Code Modification - Hipoly Meshes
+def md5_vert_count(data):
+    return sum(int(n) for n in re.findall(rb"numverts\s+(\d+)", data))
+
+
+def hipoly_material_names(fs, folders):
+    """materials of the md5 meshes in the mod's zzz_*.pk4 files that have far more vertices than
+    the game's own mesh of the same path (stump-only copies keep the game's vertex count)"""
+    names = set()
+    for folder in folders:
+        if not folder or not os.path.isdir(folder):
+            continue
+        for n in sorted(os.listdir(folder)):
+            if not (n.lower().startswith("zzz_") and n.lower().endswith(".pk4")):
+                continue
+            try:
+                z = zipfile.ZipFile(os.path.join(folder, n))
+            except (OSError, zipfile.BadZipFile):
+                continue
+            with z:
+                for info in z.infolist():
+                    path = info.filename.replace("\\", "/").lower()
+                    if not path.endswith(".md5mesh"):
+                        continue
+                    data = z.read(info)
+                    stock = fs.read(path) or b""
+                    if not stock or md5_vert_count(data) < HIPOLY_VERT_RATIO * md5_vert_count(stock):
+                        continue
+                    for m in re.finditer(rb'shader\s+"([^"]+)"', data):
+                        names.add(m.group(1).decode("latin-1").lower())
+    return names
+# End of Code Modification - Hipoly Meshes
+
+
 def plan_liquid(m, text):
     """returns (kind, env cube) for a liquid surface material we can overlay, else None"""
     name = m.name
@@ -1613,6 +1653,9 @@ def main():
         disp_tasks = []
         disp_queued = set()
         animated = animated_material_names(fs)    # Code Modification - Model Displacement
+        hipoly = hipoly_material_names(fs, (out_dir, shared))    # Code Modification - Hipoly Meshes
+        if hipoly:
+            print("%d materials are on hipoly meshes: displacement depth %.2f" % (len(hipoly), DISP_HIPOLY_DEPTH))
         count = 0
         for m in lit:
             if m.translucent or m.name in glass_names or m.name in liquid_names:
@@ -1632,6 +1675,8 @@ def main():
             if m.name.lower() in animated or ( m.name.startswith("models/") and cls == "flesh" ):
                 depth = min(depth, DISP_MODEL_DEPTH * args.disp_scale)
             # End of Code Modification - Model Displacement
+            if m.name.lower() in hipoly:    # Code Modification - Hipoly Meshes
+                depth = min(depth, DISP_HIPOLY_DEPTH * args.disp_scale)
             if depth <= 0:
                 continue
             disp_rel = os.path.splitext(dpath[1])[0] + "_disp.tga"
