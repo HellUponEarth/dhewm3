@@ -1251,6 +1251,10 @@ void R_SetLightProject( idPlane lightProject[4], const idVec3 origin, const idVe
 
 void R_AddLightSurfaces( void );
 void R_AddModelSurfaces( void );
+// Code Modification - Projectile Light Shadows: the light's material casts shadows, or it is a marked projectile
+// light and r_vkProjectileLightShadows is on (tr_light.cpp)
+bool R_LightCastsShadows( const idRenderLightLocal *light );
+// End of Code Modification - Projectile Light Shadows
 void R_RemoveUnecessaryViewLights( void );
 
 void R_FreeDerivedData( void );

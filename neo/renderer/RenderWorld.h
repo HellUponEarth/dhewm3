@@ -78,6 +78,11 @@ const int SHADERPARM_SPRITE_WIDTH		= 8;
 const int SHADERPARM_SPRITE_HEIGHT		= 9;
 
 const int SHADERPARM_PARTICLE_STOPTIME = 8;	// don't spawn any more particles after this time
+// Code Modification - Projectile Light Shadows: a light whose shaderParms[11] is 1 is a projectile's light (set by
+// idProjectile); the renderer gives it ray traced shadows even when its material says noshadows
+// (r_vkProjectileLightShadows, R_LightCastsShadows). No stock light material reads parm 11 on projectile lights.
+const int SHADERPARM_LIGHT_PROJECTILE = 11;
+// End of Code Modification - Projectile Light Shadows
 
 // guis
 const int MAX_RENDERENTITY_GUI		= 3;

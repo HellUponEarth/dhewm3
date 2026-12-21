@@ -40,6 +40,24 @@ If you have questions concerning this license or the applicable additional terms
 
 static const float CHECK_BOUNDS_EPSILON = 1.0f;
 
+
+// Code Modification - Projectile Light Shadows: the dynamic lights of projectiles (plasma bolts, rockets) have
+// "noshadows" light materials, which made sense for stencil shadow volumes. With ray traced shadows a small
+// moving light costs one shadow ray per lit pixel inside its radius, so they may cast shadows (user,
+// 2026-12-21). The game marks them with light shaderParm SHADERPARM_LIGHT_PROJECTILE = 1. Off keeps the
+// original no-shadow lights; the d3remaster mod turns it on.
+idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials" );
+
+bool R_LightCastsShadows( const idRenderLightLocal *light ) {
+	if ( light->lightShader->LightCastsShadows() ) {
+		return true;
+	}
+	return r_vkProjectileLightShadows.GetBool() && !light->lightShader->IsAmbientLight()
+		&& light->parms.shaderParms[SHADERPARM_LIGHT_PROJECTILE] == 1.0f;
+}
+// End of Code Modification - Projectile Light Shadows
+
 /*
 ===========================================================================================
 
@@ -596,7 +614,8 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 			// if the entity isn't viewed
 			if ( tr.viewDef && edef->viewCount != tr.viewCount ) {
 				// if the light doesn't cast shadows, skip
-				if ( !ldef->lightShader->LightCastsShadows() ) {
+				// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
+				if ( !R_LightCastsShadows( ldef ) ) {
 					continue;
 				}
 				// if we are suppressing its shadow in this view, skip
