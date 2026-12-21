@@ -35,7 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Like the particle collisions the embers are stateless: ember k of a body was born at a time that only
 // depends on k and the burn's age, and it starts on a random point of the body's current triangles (picked
-// on the CPU from the skinned mesh the frame draws, a hash of the entity, k and the ember's cycle). The
+// on the CPU from the skinned mesh the frame draws, a hash of the entity and k; each ember is born once). The
 // compute pass (ember_sim.comp) does the rest on the GPU: the rise, drift and swirl, the cooling from yellow
 // to dark red, the flicker and a small capsule shaped streak along its motion, written as idDrawVert quads that
 // the main view draws additively after its shader passes. The HDR target lets them reach the bloom. Each
@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include <nvrhi/nvrhi.h>
 #include <unordered_map>
 #include <vector>
+#include <algorithm>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -61,13 +62,14 @@ idCVar r_vkEmbers( "r_vkEmbers", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, 
 // 2026-12-21, reference: a dense cloud of small glowing streaks drifting up). New name so an archived 3000
 // doesn't keep the old amount.
 idCVar r_vkEmberCount( "r_vkEmberParticles", "4000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"embers alive at once on a burning body", 0, 16384 );
+	"embers a burning body gives off over its burn (all alive at once when r_vkEmberLifetime >= r_vkEmberBurnTime)", 0, 16384 );
 // End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberMax( "r_vkEmberMax", "32768", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most embers per frame", 0, 262144 );
 idCVar r_vkEmberBurnTime( "r_vkEmberBurnTime", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds after a body starts to burn that it gives off embers" );
-// Code Modification - Vulkan Renderer Ember Look: longer lives so the cloud rises higher above the body
-idCVar r_vkEmberLife( "r_vkEmberLife", "2.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
+// Code Modification - Vulkan Renderer Ember Look: longer lives so the cloud rises higher above the body (user,
+// 2026-12-21: "the embers' lifetime needs to be longer"). New name so an archived value doesn't keep the old one.
+idCVar r_vkEmberLife( "r_vkEmberLifetime", "5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
 // End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
 idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
@@ -124,6 +126,15 @@ static struct {
 	std::vector<vkEmberRecord_t>	recordData;
 	vkEmberConstants_t				frameConstants;
 	uint64_t						drawSerial;			// frame whose history view has embers to draw
+	// Code Modification - Vulkan Renderer Ember Look: the embers of each burning body as last picked, with
+	// their birth times, so they keep rising for their whole (now long) lives after the body is removed or
+	// leaves the view; keyed by entity index
+	struct cachedBody_t {
+		float							lastSeen;
+		std::vector<vkEmberRecord_t>	records;	// spawn[3] = birth time (view time, seconds)
+	};
+	std::unordered_map<int, cachedBody_t>	cache;
+	// End of Code Modification - Vulkan Renderer Ember Look
 	uint32_t						drawCount;
 } vke;
 
@@ -201,6 +212,7 @@ void VK_Embers_Shutdown( void ) {
 	vke.capacity = 0;
 	vke.image = NULL;		// the image manager owns it
 	vke.recordData.clear();
+	vke.cache.clear();	// Code Modification - Vulkan Renderer Ember Look
 	vke.drawSerial = 0;
 }
 
@@ -381,26 +393,32 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 		body.surfaces.push_back( s );
 		body.numTris += surf->geo->numIndexes / 3;
 	}
-	if ( bodies.empty() ) {
+	// Code Modification - Vulkan Renderer Ember Look: removed or unseen bodies still have embers in vke.cache
+	if ( bodies.empty() && vke.cache.empty() ) {
 		return;
 	}
+	// End of Code Modification - Vulkan Renderer Ember Look
 
 	vke.recordData.clear();
+	std::vector<vkEmberRecord_t> bodyRecords;	// Code Modification - Vulkan Renderer Ember Look
 	for ( const vkEmberBody_t &body : bodies ) {
 		if ( body.numTris <= 0 ) {
 			continue;
 		}
 		// Code Modification - Render Thread: render snapshot
 		const uint32_t bodySeed = VK_Embers_Hash( (uint32_t)body.entityIndex * 7919u + 17u );
-		for ( int k = 0; k < perBody && vke.recordData.size() < maxEmbers; k++ ) {
-			// ember k is born every life seconds, shifted by k / perBody of a life
-			float t = body.burnAge + life * ( (float)k / perBody );
-			float cycle = idMath::Floor( t / life );
-			float age = t - cycle * life;
-			float born = body.burnAge - age;
-			if ( born < 0.0f || born > burnTime ) {
+		// Code Modification - Vulkan Renderer Ember Look: every ember is born once, spread evenly over the burn
+		// (was: reborn every life seconds), so with long lives the whole cloud of r_vkEmberParticles rises
+		// together and each ember lives its full r_vkEmberLifetime
+		bodyRecords.clear();
+		const int cycle = 0;
+		for ( int k = 0; k < perBody; k++ ) {
+			float born = burnTime * ( (float)k / perBody );
+			float age = body.burnAge - born;
+			if ( age < 0.0f || age > life ) {
 				continue;
 			}
+		// End of Code Modification - Vulkan Renderer Ember Look
 			uint32_t state = VK_Embers_Hash( bodySeed ^ VK_Embers_Hash( (uint32_t)k * 65537u + (uint32_t)(int)cycle ) );
 			const uint32_t seed = state;
 			// a random triangle of the body (uniform by count), a random point on it
@@ -433,9 +451,41 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 			r.spawn[3] = age;
 			r.info[0] = seed;
 			r.info[1] = r.info[2] = r.info[3] = 0;
-			vke.recordData.push_back( r );
+			// Code Modification - Vulkan Renderer Ember Look: kept with its birth time (see vke.cache)
+			bodyRecords.push_back( r );
+			bodyRecords.back().spawn[3] = now - age;
+			// End of Code Modification - Vulkan Renderer Ember Look
+		}
+		// Code Modification - Vulkan Renderer Ember Look
+		auto &cached = vke.cache[body.entityIndex];
+		cached.lastSeen = now;
+		cached.records.swap( bodyRecords );
+		// End of Code Modification - Vulkan Renderer Ember Look
+	}
+	// Code Modification - Vulkan Renderer Ember Look: every cached body (seen this frame or not) gives its
+	// living embers; bodies whose embers have all died are dropped
+	for ( auto it = vke.cache.begin(); it != vke.cache.end(); ) {
+		bool alive = false;
+		for ( const vkEmberRecord_t &cr : it->second.records ) {
+			const float age = now - cr.spawn[3];
+			if ( age < 0.0f || age > life ) {
+				continue;
+			}
+			alive = true;
+			if ( vke.recordData.size() < maxEmbers ) {
+				vkEmberRecord_t r = cr;
+				r.spawn[3] = age;
+				vke.recordData.push_back( r );
+			}
+		}
+		// a time jump back (a new map, a loaded game) leaves no stale bodies either
+		if ( !alive || now < it->second.lastSeen ) {
+			it = vke.cache.erase( it );
+		} else {
+			++it;
 		}
 	}
+	// End of Code Modification - Vulkan Renderer Ember Look
 	if ( vke.recordData.empty() || !VK_Embers_Ensure( (uint32_t)vke.recordData.size() ) ) {
 		return;
 	}
