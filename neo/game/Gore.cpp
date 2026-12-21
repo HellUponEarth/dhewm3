@@ -226,10 +226,23 @@ void idGoreManager::Emit( const idDeclParticle *particle, const idVec3 &origin, 
 	if ( !particle || emitters.Num() >= GORE_MAX_EMITTERS ) {
 		return;
 	}
+	// Code Modification - Gore Textures: emit this frame. EmitSmoke only lets out a system's first
+	// particle in the frame the system starts (deltaMsec < USERCMD_MSEC), and ThinkEmitters already
+	// ran this frame, so a one-particle system (the ceiling drip) never showed.
+	const float diversity = rnd.CRandomFloat();
+	const bool more = gameLocal.smokeParticles->EmitSmoke( particle, gameLocal.time, diversity, origin, axis
+#ifdef _D3XP
+		, TIME_GROUP1
+#endif
+		);
+	if ( !more ) {
+		return;
+	}
+	// End of Code Modification - Gore Textures
 	goreEmitter_t &e = emitters.Alloc();
 	e.particle = particle;
 	e.startTime = gameLocal.time;
-	e.diversity = rnd.CRandomFloat();
+	e.diversity = diversity;
 	e.origin = origin;
 	e.axis = axis;
 }
