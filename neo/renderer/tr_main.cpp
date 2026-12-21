@@ -209,7 +209,13 @@ void R_ToggleSmpFrame( void ) {
 
 //=====================================================
 
-#define	MEMORY_BLOCK_SIZE	0x100000
+// Code Modification - Frame Memory: was 1 MB (0x100000), sized for 2004. A single large particle system, a
+// gore-heavy scene or a dense decal batch asks for more than that in one allocation, which was a fatal error
+// ("R_FrameAlloc of ... exceeded MEMORY_BLOCK_SIZE"). Blocks are 16 MB now, and R_FrameAlloc adds a block as
+// large as any single request needs, so no frame allocation size is fatal. The blocks are kept and reused
+// every frame, so this costs memory only (a few tens of MB at most), no per-frame allocation once warmed up.
+#define	MEMORY_BLOCK_SIZE	0x1000000
+// End of Code Modification - Frame Memory
 
 /*
 =====================
@@ -379,27 +385,26 @@ void *R_FrameAlloc( int bytes ) {
 
 	// advance to the next memory block if available
 	block = block->next;
-	// create a new block if we are at the end of
-	// the chain
-	if ( !block ) {
-		int		size;
-
-		size = MEMORY_BLOCK_SIZE;
-		block = (frameMemoryBlock_t *)Mem_Alloc( size + sizeof( *block ) );
-		if ( !block ) {
-			common->FatalError( "R_FrameAlloc: Mem_Alloc() failed" );
+	// Code Modification - Frame Memory: create a new block at the end of the chain, or in front of the next
+	// block when that one is too small for this request. The new block is at least as large as the request
+	// (rounded up to whole megabytes), so a large allocation never fails; the smaller blocks after it are still
+	// used by later, smaller allocations of the frame.
+	if ( !block || bytes > block->size ) {
+		const int size = Max( MEMORY_BLOCK_SIZE, ( bytes + 0xfffff ) & ~0xfffff );
+		frameMemoryBlock_t *newBlock = (frameMemoryBlock_t *)Mem_Alloc( size + sizeof( *newBlock ) );
+		if ( !newBlock ) {
+			common->FatalError( "R_FrameAlloc: Mem_Alloc() of %i bytes failed", size );
 		}
-		block->size = size;
-		block->used = 0;
-		block->next = NULL;
-		frame->alloc->next = block;
+		newBlock->size = size;
+		newBlock->used = 0;
+		newBlock->next = block;
+		frame->alloc->next = newBlock;
+		block = newBlock;
+		if ( size > MEMORY_BLOCK_SIZE ) {
+			common->DPrintf( "R_FrameAlloc: added a %i KB frame memory block for a %i KB allocation\n", size / 1024, bytes / 1024 );
+		}
 	}
-
-	// we could fix this if we needed to...
-	if ( bytes > block->size ) {
-		common->FatalError( "R_FrameAlloc of %i exceeded MEMORY_BLOCK_SIZE",
-			bytes );
-	}
+	// End of Code Modification - Frame Memory
 
 	frame->alloc = block;
 
