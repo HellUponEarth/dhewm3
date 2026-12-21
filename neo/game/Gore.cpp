@@ -948,7 +948,9 @@ void idGoreManager::ThinkDrips( void ) {
 		idVec3 right, up;
 		down.NormalVectors( right, up );
 		const idVec3 drift = ( right * rnd.CRandomFloat() + up * rnd.CRandomFloat() ) * 6.0f;
-		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( 0.25f + 0.25f * rnd.RandomFloat() );
+		// Code Modification - Gore Textures: ceiling drips leave splats big enough to see on the floor
+		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( wound ? ( 0.25f + 0.25f * rnd.RandomFloat() ) : ( 0.45f + 0.35f * rnd.RandomFloat() ) );
+		// End of Code Modification - Gore Textures
 		SpawnDrop( pos + down * 1.0f, drift, d.splat, NULL, size, false );
 		if ( !wound && d.particle ) {
 			// Code Modification - Gore Textures: a particle's own gravity pulls along -z of its axis,
