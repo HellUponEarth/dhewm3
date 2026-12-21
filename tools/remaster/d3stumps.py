@@ -513,6 +513,8 @@ class StumpBuilder:
         jp = self.m.joints[joint][2]
         best = None
         for mi, me in enumerate(self.m.meshes):
+            if me.comment.startswith("// d3"):
+                continue
             pos = self.positions(mi)
             limb = [sum(b for j, b in vert_weights(me, v) if inside[j]) for v in range(len(me.verts))]
             count = {}
@@ -560,6 +562,8 @@ class StumpBuilder:
         inside = subtree(self.parents, joint)
         best = None
         for mi, me in enumerate(self.m.meshes):
+            if me.comment.startswith("// d3"):
+                continue  # our own added surfaces (glowing eyes) are no skin to cut
             limb = [sum(b for j, b in vert_weights(me, v) if inside[j]) for v in range(len(me.verts))]
             nlimb = sum(1 for x in limb if x >= 0.5)
             if nlimb >= 3 and nlimb < len(me.verts) and (best is None or nlimb > best[1]):
