@@ -1,60 +1,59 @@
 @echo off
-rem Code Modification - Remaster Texture Tool: double-click launcher. Place this folder next to
-rem the game's base folder (e.g. "DOOM 3\d3remaster_tool"); writes "DOOM 3\d3remaster".
-rem Finds Python as the "py" launcher, as "python" on the PATH, or runs it through uv (which
-rem downloads its own Python); without any of them it says how to install Python.
-rem Also installs onnx + onnxruntime-directml for the built-in AI upscaler (esrgan.py, runs on any
-rem DirectX 12 GPU); if they can't be installed the tool upscales without AI.
-rem Then makes the PDA subtitles (make_subtitles.py, faster-whisper speech recognition on the CPU;
-rem the Whisper model is downloaded on the first run). Add --no-subtitles to skip that step.
+rem Code Modification - Remaster Launcher: starts the d3remaster mod with our dhewm3, and only with
+rem it: the mod's data (Vulkan PBR materials, displacement, the compressed image cache, the
+rem remaster cvars and menus) needs this engine, other builds would show it broken.
+rem   run_d3remaster.bat          Doom 3
+rem   run_d3remaster.bat roe      Resurrection of Evil
+rem Any other option goes to the game (for example +map game/mars_city1).
+rem The engine is looked for in this order:
+rem   1. the file named in engine.txt next to this file (one line, the full path of dhewm3.exe)
+rem   2. dhewm3.exe in the Doom 3 folder (the one that holds base)
+rem   3. dhewm3.exe next to this file
+rem It counts as ours when it has the Vulkan renderer's r_vkTessellation in it.
+rem Build the mod first with install_d3remaster.bat.
 setlocal
 cd /d "%~dp0"
-set SUBS=1
-rem Code Modification - Remaster Release: --install keeps the shipped textures, so the AI
-rem upscaler packages are not needed for it.
-set AIPKG=onnx onnxruntime-directml
-set UVAI=--with onnx --with onnxruntime-directml
-for %%a in (%*) do if /i "%%~a"=="--install" (set AIPKG=& set UVAI=)
-rem End of Code Modification - Remaster Release
-for %%a in (%*) do if /i "%%~a"=="--no-subtitles" set SUBS=0
-set TOOLARGS=%*
-if "%SUBS%"=="0" set TOOLARGS=%TOOLARGS:--no-subtitles=%
-set ARGS=d3remaster.py --game "..\base" --mod-source "mods\d3remaster" %TOOLARGS%
-set SUBARGS=make_subtitles.py --game "..\base"
+for %%I in ("%~dp0..") do set "D3DIR=%%~fI"
+set "MOD=d3remaster"
+set "GAMEBASE="
+set "GAMEARGS="
+for %%a in (%*) do (
+	if /i "%%~a"=="roe" (set "MOD=d3remaster_roe" & set "GAMEBASE=+set fs_game_base d3xp") else call set GAMEARGS=%%GAMEARGS%% %%a
+)
 
-where py >nul 2>nul
-if not errorlevel 1 (
-	py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location numpy "pillow>=11.2"
-	if defined AIPKG py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location %AIPKG%
-	py -3 %ARGS%
-	if "%SUBS%"=="1" (
-		py -3 -m pip install --quiet --disable-pip-version-check --no-warn-script-location faster-whisper
-		py -3 %SUBARGS%
-	)
-	goto done
+set "ENGINE="
+if exist "engine.txt" set /p ENGINE=<"engine.txt"
+if defined ENGINE set "ENGINE=%ENGINE:"=%"
+if defined ENGINE if not exist "%ENGINE%" (
+	echo engine.txt names "%ENGINE%", which does not exist.
+	set "ENGINE="
 )
-rem the Microsoft Store stub "python.exe" only opens the Store: check that it really runs
-python -c "import sys" >nul 2>nul
-if not errorlevel 1 (
-	python -m pip install --quiet --disable-pip-version-check --no-warn-script-location numpy "pillow>=11.2"
-	if defined AIPKG python -m pip install --quiet --disable-pip-version-check --no-warn-script-location %AIPKG%
-	python %ARGS%
-	if "%SUBS%"=="1" (
-		python -m pip install --quiet --disable-pip-version-check --no-warn-script-location faster-whisper
-		python %SUBARGS%
-	)
-	goto done
+if not defined ENGINE if exist "%D3DIR%\dhewm3.exe" set "ENGINE=%D3DIR%\dhewm3.exe"
+if not defined ENGINE if exist "%~dp0dhewm3.exe" set "ENGINE=%~dp0dhewm3.exe"
+if not defined ENGINE (
+	echo Our dhewm3 was not found. Put dhewm3.exe in "%D3DIR%",
+	echo or write the full path of dhewm3.exe into "%~dp0engine.txt".
+	goto fail
 )
-where uv >nul 2>nul
-if not errorlevel 1 (
-	uv run --python 3.12 --with numpy --with "pillow>=11.2" %UVAI% python %ARGS%
-	if "%SUBS%"=="1" uv run --python 3.12 --with faster-whisper python %SUBARGS%
-	goto done
+set "OURS=0"
+findstr /m /c:"r_vkTessellation" "%ENGINE%" >nul 2>nul && set "OURS=1"
+rem findstr reads binary files, but a second look with PowerShell costs nothing
+if "%OURS%"=="0" powershell -NoProfile -Command "if (Select-String -LiteralPath $env:ENGINE -SimpleMatch -Pattern r_vkTessellation -Quiet) { exit 0 } else { exit 1 }" >nul 2>nul && set "OURS=1"
+if "%OURS%"=="0" (
+	echo "%ENGINE%" is not our dhewm3 ^(it has no Vulkan renderer^).
+	echo The remaster only runs with our dhewm3: write the full path of it into "%~dp0engine.txt".
+	goto fail
 )
-echo Python 3 was not found. Install it with:
-echo     winget install Python.Python.3.12
-echo or from https://www.python.org/downloads/ (tick "Add python.exe to PATH"),
-echo then double-click this file again.
-:done
+if not exist "%D3DIR%\%MOD%\remaster.cfg" (
+	echo "%D3DIR%\%MOD%" is missing or not finished. Build it with install_d3remaster.bat first.
+	goto fail
+)
+for %%I in ("%ENGINE%") do set "ENGINEDIR=%%~dpI"
+echo Starting %MOD% with %ENGINE%
+start "" /D "%ENGINEDIR%" "%ENGINE%" +set fs_basepath "%D3DIR%" %GAMEBASE% +set fs_game %MOD% %GAMEARGS%
+exit /b 0
+:fail
 echo.
 pause
+exit /b 1
+rem End of Code Modification - Remaster Launcher

@@ -108,7 +108,7 @@ Options under "Renderer".
 Doom 3 has no transcripts, so `tools/remaster/make_subtitles.py` makes them on the player's PC:
 it finds the sound shaders of the PDA audio logs and videos (`newpdas/*.pda`), transcribes their
 sound files with faster-whisper (`--model small.en` by default, on the CPU; the model downloads on
-the first run) and writes `<mod>/subtitles/d3remaster.subs`. `run_d3remaster.bat` runs it after
+the first run) and writes `<mod>/subtitles/d3remaster.subs`. `install_d3remaster.bat` runs it after
 the texture tool (`--no-subtitles` skips it). Like the other generated files it is not for sharing.
 
 Autosaves at level start (`com_disableAutoSaves`) and quick save / load (F5 / F9) are stock. All of
@@ -248,6 +248,33 @@ upload, only while a liquid surface is in view. Each liquid surface is drawn onc
 with one screen copy, like the glass. Base Doom 3 has no `postProcessOverlay` materials, so it is
 unaffected.
 
+## Installing and starting (tool 1.14)
+
+Two double-click files in `d3remaster_tool` (next to the game's `base` folder):
+
+* `install_d3remaster.bat` builds everything from the player's own copy: it reads every texture
+  from the pk4s of `base` (and of `d3xp`, Resurrection of Evil, when it is installed), upscales them
+  4x with the AI upscaler, makes the ORM maps, writes the materials with PBR values from
+  physicallybased.info, compresses the textures into the image cache, packs everything into pk4s
+  and makes the subtitles of the PDA audio logs and videos. The result is `DOOM 3\d3remaster`
+  (pk4s plus the loose cfg, description and subtitle files) and `DOOM 3\d3remaster_roe`.
+  `--clean` deletes the earlier results and work folders first, `--no-roe` and `--no-subtitles`
+  skip those parts; other options go to `d3remaster.py`. It installs faster-whisper before the AI
+  packages and removes the CPU-only `onnxruntime` that faster-whisper brings, because that package
+  replaces `onnxruntime-directml` (both are the same Python module) and the upscaler then has no GPU.
+* `run_d3remaster.bat` only starts the mod (`run_d3remaster.bat roe` for Resurrection of Evil),
+  and only with our dhewm3: it takes the engine named in `d3remaster_tool\engine.txt`, else
+  `dhewm3.exe` in the Doom 3 folder, and refuses one without the Vulkan renderer (no
+  `r_vkTessellation` in the executable). It passes `fs_basepath`, so the engine may live elsewhere.
+
+Resurrection of Evil replaces some of Doom 3's own files (main menu, PDA, `default.cfg`, a few
+material, def and script files), so it can't share one mod folder with Doom 3. It runs as
+`+set fs_game_base d3xp +set fs_game d3remaster_roe`, where the engine searches `base`, `d3xp` and
+`d3remaster_roe` but not `d3remaster`. The ROE build (`--game base --game d3xp --shared-mod
+d3remaster`) makes only what comes from `d3xp` and hard links the Doom 3 mod's pk4s into
+`d3remaster_roe` (no extra disk space); their names sort before ROE's own pk4s, so ROE's versions
+of shared files win. There is no game library named d3remaster_roe, so the engine loads the one of `fs_game_base`, d3xp's.
+
 ## The d3remaster mod folder
 
 The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in
@@ -303,6 +330,18 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
+* PBR values (tool 1.14) come from physicallybased.info (measured data, CC0, embedded in
+  `PBR_REFERENCE`). Each class runs from a measured glossy substance, used where the specular map
+  is bright, to a measured dull one: metal Cast Iron 0.3 (metalness 1) to Rust 1.0, stone Concrete
+  0.5 to Brick 1.0, flesh wet Blood to Skin 0.5, liquids Water to Ketchup 0.1, glass Soda-lime glass
+  to Salt 0.2, plastic PVC to Tire 0.7, cardboard and wood (no wood entry) Cardboard 0.5 to Toilet
+  Paper 1.0, everything else Asphalt 0.5 to Gray Card 0.9. Measured roughness 0 is a perfect
+  mirror, so glossy ends stay at or above 0.3 for metal, 0.2 plastic, 0.15 flesh, 0.02 liquids.
+* Coverage (tool 1.14): every lit material the game's maps and models use gets PBR data (checked
+  against every .proc, .md5mesh, .lwo and .ase of Doom 3 and ROE). Six model surfaces name a texture
+  that has no material, so the engine drew them unlit; `materials/zz_d3remaster_implicit.mtr` gives
+  them lit materials with their maps. The unlit materials left are glows, decals, eyes, hair and
+  effects, which PBR doesn't apply to.
 * ORM maps are capped at `--orm-size` 1024 pixels (tool 1.10; larger ones from older runs are redone),
   and `remaster.cfg` sets `image_useCompression 1` and `image_useNormalCompression 2` (tool 1.12) so the 4x textures and normal maps are block compressed.
 * Model height maps (tool 1.10): materials of animated meshes (every md5mesh and skin) and flesh
@@ -328,6 +367,6 @@ ORM maps: R ambient occlusion (cavities of the normal map), G roughness (from th
 the material class, rougher where the normal map is bumpy), B metalness (metal classes only, where
 the specular map is bright). The PBR model takes a metal's colour from the colour map, and Doom 3
 paints metals dark there and keeps their brightness in the specular map, so pixels with a dark colour
-map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil pass `--game base --game d3xp`.
+map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil see "Installing and starting" above.
 
 The output folder is derived from copyrighted game data: keep it for yourself.

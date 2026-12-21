@@ -20,7 +20,7 @@ Usage (Windows example):
     launcher.
 
 Needs Python 3.8+, numpy and Pillow (py -3 -m pip install numpy pillow), and for the AI upscaler
-onnx and onnxruntime-directml (run_d3remaster.bat installs all of them).
+onnx and onnxruntime-directml (install_d3remaster.bat installs all of them).
 
 Upscaling ("gentle"):
   * colour / specular maps: Lanczos resampling, a light unsharp mask and a small amount of
@@ -73,7 +73,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.13"
+VERSION = "1.14"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -85,7 +85,8 @@ class GameFS:
     def __init__(self, base_dirs):
         self.files = {}          # lower case path -> (kind, container, member name)
         self.zips = {}
-        for base in base_dirs:
+        self.origin = {}         # lower case path -> index of the --game folder it comes from
+        for index, base in enumerate(base_dirs):
             if not os.path.isdir(base):
                 sys.exit("d3remaster: '%s' is not a folder" % base)
             paks = sorted(f for f in os.listdir(base) if f.lower().endswith(".pk4"))
@@ -99,7 +100,9 @@ class GameFS:
                 self.zips[path] = z
                 for info in z.infolist():
                     if not info.is_dir():
-                        self.files[info.filename.replace("\\", "/").lower()] = ("zip", path, info.filename)
+                        key = info.filename.replace("\\", "/").lower()
+                        self.files[key] = ("zip", path, info.filename)
+                        self.origin[key] = index
             for root, _dirs, names in os.walk(base):
                 for n in names:
                     if n.lower().endswith(".pk4"):
@@ -107,6 +110,7 @@ class GameFS:
                     full = os.path.join(root, n)
                     rel = os.path.relpath(full, base).replace("\\", "/").lower()
                     self.files[rel] = ("file", full, None)
+                    self.origin[rel] = index
 
     def exists(self, path):
         return path.lower() in self.files
@@ -538,19 +542,64 @@ class Upscaler:
 # PBR derivation
 # ---------------------------------------------------------------------------------------------
 
-# class: (can be metal, roughness of the dullest part, roughness of the glossiest part)
-CLASSES = {
-    "metal":     (True, 0.75, 0.18),
-    "ricochet":  (True, 0.75, 0.18),
-    "stone":     (False, 0.95, 0.55),
-    "flesh":     (False, 0.70, 0.30),
-    "wood":      (False, 0.90, 0.55),
-    "cardboard": (False, 0.95, 0.75),
-    "liquid":    (False, 0.10, 0.02),
-    "glass":     (False, 0.15, 0.02),
-    "plastic":   (False, 0.70, 0.30),
-    "generic":   (False, 0.90, 0.35),
+# Code Modification - Remaster PBR Reference: measured values from physicallybased.info
+# (https://physicallybased.info, API v2, data of 2026-11-03, CC0 1.0 Universal: free to embed).
+# name: (metalness, roughness). The database gives the clean, smooth state of a substance; Doom 3's
+# surfaces are worn, so each material class runs from a measured "glossy" substance (bright parts
+# of the specular map) to a measured "dull" one (dark parts: rust, grime, raw stone).
+PBR_REFERENCE = {
+    "Asphalt (Fresh)":    (0.0, 0.5),
+    "Blackboard":         (0.0, 0.9),
+    "Blood (Oxygenated)": (0.0, 0.0),
+    "Bone":               (0.0, 0.9),
+    "Brick":              (0.0, 1.0),
+    "Cardboard":          (0.0, 0.5),
+    "Cast Iron":          (1.0, 0.3),
+    "Concrete":           (0.0, 0.5),
+    "Glass (Soda-lime)":  (0.0, 0.0),
+    "Gray Card":          (0.0, 0.9),
+    "Ketchup":            (0.0, 0.1),
+    "Plastic (PVC)":      (0.0, 0.0),
+    "Rust":               (0.0, 1.0),
+    "Salt":               (0.0, 0.2),
+    "Sand":               (0.0, 1.0),
+    "Skin II":            (0.0, 0.5),
+    "Stainless Steel":    (1.0, 0.0),
+    "Tire":               (0.0, 0.7),
+    "Toilet Paper":       (0.0, 1.0),
+    "Water":              (0.0, 0.0),
 }
+# Measured roughness 0 is a perfect mirror (polished metal, still water, clean glass). The engine's
+# GGX lighting turns that into single bright pixels, and no surface in the game is polished:
+# glossy ends are kept at or above these values.
+PBR_MIN_ROUGHNESS = {"metal": 0.3, "liquid": 0.02, "glass": 0.02, "plastic": 0.2, "flesh": 0.15}
+
+# class: (glossy substance, dull substance); metal classes take the glossy substance's metalness
+PBR_CLASS_SOURCES = {
+    "metal":     ("Cast Iron", "Rust"),             # machined / cast metal .. rusted
+    "ricochet":  ("Cast Iron", "Rust"),
+    "stone":     ("Concrete", "Brick"),             # poured concrete .. brick, raw rock, sand
+    "flesh":     ("Blood (Oxygenated)", "Skin II"), # wet gore .. dry skin
+    "wood":      ("Cardboard", "Toilet Paper"),     # no wood entry: the nearest cellulose fibres
+    "cardboard": ("Cardboard", "Toilet Paper"),
+    "liquid":    ("Water", "Ketchup"),              # water .. thick, slimy liquid
+    "glass":     ("Glass (Soda-lime)", "Salt"),     # clear glass .. frosted
+    "plastic":   ("Plastic (PVC)", "Tire"),         # hard plastic .. rubber
+    "generic":   ("Asphalt (Fresh)", "Gray Card"),  # painted / coated panels .. matte paint
+}
+
+
+def _class_from_reference(cls):
+    gloss_name, dull_name = PBR_CLASS_SOURCES[cls]
+    metal, gloss = PBR_REFERENCE[gloss_name]
+    _m, dull = PBR_REFERENCE[dull_name]
+    gloss = max(gloss, PBR_MIN_ROUGHNESS.get(cls, 0.0))
+    return (metal >= 0.5, max(dull, gloss), gloss)
+
+
+# class: (can be metal, roughness of the dullest part, roughness of the glossiest part)
+CLASSES = {cls: _class_from_reference(cls) for cls in PBR_CLASS_SOURCES}
+# End of Code Modification - Remaster PBR Reference
 PATH_HINTS = [
     ("metal", ("metal", "steel", "pipe", "grate", "grill", "chrome", "iron", "panel", "vent", "tech", "rail")),
     ("stone", ("rock", "stone", "concrete", "cement", "brick", "mars", "sand", "dirt", "hell")),
@@ -1239,6 +1288,14 @@ def main():
     ap.add_argument("--unpack", action="store_true",
                     help="only move the packed loose files back into the mod folder and remove its pk4s")
     # End of Code Modification - Remaster Packing
+    # Code Modification - Remaster Installer: a clean build, and Resurrection of Evil as a second
+    # mod folder that shares the Doom 3 one (see run_roe_shared below)
+    ap.add_argument("--clean", action="store_true",
+                    help="delete the mod folder and its work folders (<mod>_sources, <mod>_cache) first")
+    ap.add_argument("--shared-mod", default=None, metavar="FOLDER",
+                    help="expansion build: the finished mod of the first --game folder; only what comes from the "
+                         "later --game folders is made, the shared mod's pk4s are hard linked in")
+    # End of Code Modification - Remaster Installer
     args = ap.parse_args()
     if args.install:
         args.no_upscale = True      # Code Modification - Remaster Release: the release brings the images
@@ -1250,6 +1307,11 @@ def main():
     for g in args.game:
         if os.path.abspath(g) == out_dir:
             sys.exit("d3remaster: --out must be a separate folder, not the game data folder")
+    # Code Modification - Remaster Installer: --clean starts from nothing; the folders are only
+    # removed when they look like ours (a d3remaster state file or pk4), never a game folder
+    if args.clean:
+        clean_mod(out_dir)
+    # End of Code Modification - Remaster Installer
     os.makedirs(out_dir, exist_ok=True)
     # Code Modification - Remaster Packing: generation works on the loose files, so the ones a
     # previous run packed come back first (nothing is redone) and the old pk4s are removed.
@@ -1259,10 +1321,24 @@ def main():
     # End of Code Modification - Remaster Packing
     fs = GameFS(args.game)
     print("d3remaster %s: %d files in the game data -> %s" % (VERSION, len(fs.files), out_dir))
+    # Code Modification - Remaster Installer: in an expansion build, files of the first --game
+    # folder (Doom 3's base) are already in the shared mod: own(path) says what this build makes
+    shared = os.path.abspath(args.shared_mod) if args.shared_mod else None
+    if shared and len(args.game) < 2:
+        sys.exit("d3remaster: --shared-mod needs the expansion as a second --game folder")
+
+    def own(path):
+        return not shared or fs.origin.get((path or "").lower(), 0) > 0
+    # End of Code Modification - Remaster Installer
     mod_src = os.path.abspath(args.mod_source)
     if os.path.isdir(mod_src):
         install_mod_source(mod_src, out_dir)
-        apply_map_patches(fs, os.path.join(mod_src, "patches", "maps"), out_dir)
+        # Code Modification - Remaster Installer: the launcher's mod list tells the two apart
+        if shared:
+            with open(os.path.join(out_dir, "description.txt"), "w") as f:
+                f.write("Doom 3 Remastered: Resurrection of Evil")
+        # End of Code Modification - Remaster Installer
+        apply_map_patches(fs, os.path.join(mod_src, "patches", "maps"), out_dir, own)
         write_vt_builds(os.path.join(mod_src, "vt"), out_dir)
     else:
         print("note: no mod source folder at %s, only generated files are written" % mod_src)
@@ -1275,6 +1351,12 @@ def main():
         text = raw.decode("latin-1")
         texts[path] = text
         materials.extend(parse_materials(text, path))
+    # Code Modification - Remaster PBR Coverage: model surfaces that name a texture with no material
+    implicit_text = implicit_materials(fs, set(m.name.lower() for m in materials))
+    if implicit_text:
+        texts[IMPLICIT_MTR] = implicit_text
+        materials.extend(parse_materials(implicit_text, IMPLICIT_MTR))
+    # End of Code Modification - Remaster PBR Coverage
     lit = [m for m in materials if (m.diffuse or m.bump or m.specular) and not m.has_pbr]
     print("%d materials, %d lit" % (len(materials), len(lit)))
 
@@ -1334,7 +1416,7 @@ def main():
         if not src:
             continue
         resolved[name] = (src, rel)
-        if args.no_upscale or not rel.startswith(prefixes):
+        if args.no_upscale or not rel.startswith(prefixes) or not own(src):
             continue
         dst = os.path.join(out_dir, rel)
         if current(dst):
@@ -1429,7 +1511,8 @@ def main():
                 orm_rel = os.path.splitext(dpath[1])[0] + "_orm.tga"
                 line = "\n\tpbrMap %s\t// d3remaster: %s\n" % (orm_rel, cls)
                 # materials sharing a colour map share its ORM map: generate it once
-                if orm_rel not in orm_queued and not orm_current(os.path.join(out_dir, orm_rel)):
+                if orm_rel not in orm_queued and not orm_current(os.path.join(out_dir, orm_rel)) \
+                        and not shared_has(shared, orm_rel):
                     orm_queued.add(orm_rel)
                     pbr_tasks.append((args.game, out_dir, m.name, cls, dpath, npath, spath, orm_rel, args))
             elif m.name in liquid_names:
@@ -1494,7 +1577,7 @@ def main():
             model_stale = disp_rel.startswith("models/") and os.path.exists(disp_path) and \
                 os.path.getmtime(disp_path) < DISP_MODEL_EPOCH and not args.install
             # End of Code Modification - Model Displacement
-            if disp_rel not in disp_queued and (model_stale or not current(disp_path)):
+            if disp_rel not in disp_queued and (model_stale or not current(disp_path)) and not shared_has(shared, disp_rel):
                 disp_queued.add(disp_rel)
                 disp_tasks.append((args.game, out_dir, m.name, dpath, npath, hpath, disp_rel, args))
             line = "\n\tdisplacementMap %s\n\tdisplacementParms %.2f 0.5\t// d3remaster: %s\n" % (disp_rel, depth, cls)
@@ -1508,6 +1591,8 @@ def main():
 
     # material copies: PBR lines inserted, glass materials rebuilt
     for path, edits in glass_edits.items():
+        if not own(path):
+            continue    # Code Modification - Remaster Installer: the shared mod has this copy
         text = texts[path]
         for st, en, new in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
             text = text[:st] + new + text[en:]
@@ -1575,6 +1660,8 @@ def main():
     if not args.no_pack:
         d3pack.pack_mod(args, out_dir, fs)
     # End of Code Modification - Remaster Packing
+    if shared:
+        link_shared_pk4s(shared, out_dir)    # Code Modification - Remaster Installer
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1644,7 +1731,7 @@ def apply_unified_diff(original_lines, patch_text):
     return out
 
 
-def apply_map_patches(fs, patch_dir, out_dir):
+def apply_map_patches(fs, patch_dir, out_dir, own=lambda path: True):
     if not os.path.isdir(patch_dir):
         return
     for root, _dirs, names in os.walk(patch_dir):
@@ -1653,6 +1740,8 @@ def apply_map_patches(fs, patch_dir, out_dir):
                 continue
             rel = os.path.relpath(os.path.join(root, n), patch_dir).replace("\\", "/")
             map_rel = "maps/" + rel[:-len(".patch")].lower() + ".map"
+            if fs.exists(map_rel) and not own(map_rel):
+                continue    # Code Modification - Remaster Installer: the shared mod has it
             data = fs.read(map_rel)
             if data is None:
                 print("warning: %s: the game has no %s" % (rel, map_rel))
@@ -1669,6 +1758,107 @@ def apply_map_patches(fs, patch_dir, out_dir):
             with open(dst, "w", encoding="latin-1", newline="") as f:
                 f.writelines(result)
             print("reworked %s: run 'dmap %s' in game to compile it" % (map_rel, map_rel[5:-4]))
+
+
+# Code Modification - Remaster PBR Coverage
+# Surfaces of the game's maps and models that name a texture for which no material exists (found by
+# reading every .proc, .md5mesh, .lwo and .ase of Doom 3 and Resurrection of Evil). The engine gives
+# such a name an implicit unlit material ("blend blend" with the image), so these parts were drawn
+# full bright, without lighting, shadows or PBR. They get a lit material with the maps that sit next
+# to the texture. Names left out on purpose: the flashlight's beam, bulb and flare, which are glows.
+IMPLICIT_MTR = "materials/zz_d3remaster_implicit.mtr"
+IMPLICIT_LIT = (
+    "models/characters/player_character/body/belt2",
+    "models/characters/player_character/helmet/helmet3",
+    "models/mapobjects/lab/tablecart1/tablecart1a",
+    "models/mapobjects/swinglights/work/swinglighttex2",
+    "models/monsters/hunter_berzerk/berzerker2_heart",
+    "textures/object/tecpipe2sil_d",
+)
+
+
+def implicit_materials(fs, defined):
+    def first(cands):
+        for c in cands:
+            if resolve_image(fs, c)[0]:
+                return c
+        return None
+
+    out = []
+    for name in IMPLICIT_LIT:
+        if name in defined or not resolve_image(fs, name)[0]:
+            continue
+        stem = name[:-2] if name.endswith("_d") else name
+        bump = first((name + "_local", stem + "_local", name + "_l", stem + "_l"))
+        spec = first((name + "_s", stem + "_s"))
+        out.append("%s\n{\n\tdiffusemap\t%s\n" % (name, name))
+        if bump:
+            out.append("\tbumpmap\t\t%s\n" % bump)
+        if spec:
+            out.append("\tspecularmap\t%s\n" % spec)
+        out.append("}\n\n")
+    if not out:
+        return ""
+    return "// d3remaster: lit materials for surfaces that had none (the engine drew them unlit)\n\n" + "".join(out)
+# End of Code Modification - Remaster PBR Coverage
+
+
+# Code Modification - Remaster Installer
+def clean_mod(out_dir):
+    """--clean: removes the mod folder and its work folders. The mod folder is only removed when it
+    looks like one this tool made (its state file, report, remaster.cfg or pk4s inside), so a
+    mistyped --out can't wipe something else."""
+    mod = os.path.basename(out_dir.rstrip("\\/")).lower()
+
+    def ours(path):
+        if not os.path.isdir(path):
+            return False
+        names = [n.lower() for n in os.listdir(path)]
+        return not names or any(n.startswith(("d3remaster_", "zz_%s_" % mod)) or n in ("remaster.cfg", mod)
+                                for n in names)
+
+    for path in (out_dir, d3pack.sources_dir(out_dir), d3pack.cache_save_dir(out_dir)):
+        if os.path.isdir(path):
+            # the work folders carry our suffixes in their names; the mod folder is checked
+            if path == out_dir and not ours(path):
+                sys.exit("d3remaster: --clean: %s does not look like a d3remaster folder, not removed" % path)
+            print("clean: removing %s" % path)
+            shutil.rmtree(path)
+
+
+def shared_has(shared, rel):
+    """an expansion build takes a generated file from the shared (Doom 3) mod when it has it"""
+    if not shared:
+        return False
+    return any(os.path.exists(os.path.join(d, rel)) for d in (shared, d3pack.sources_dir(shared)))
+
+
+def link_shared_pk4s(shared, out_dir):
+    """Resurrection of Evil runs with fs_game_base d3xp, so the engine searches base, d3xp and the
+    expansion mod, never the Doom 3 mod folder. Its pk4s are hard linked into the expansion mod
+    (same files on disk, no extra space; a copy where links can't be made). Their names sort before
+    the expansion's own pk4s (zz_d3remaster_data < zz_d3remaster_roe_...), so the expansion's
+    versions of shared files win."""
+    mod = os.path.basename(shared.rstrip("\\/")).lower()
+    own_prefix = "zz_%s_" % os.path.basename(out_dir.rstrip("\\/")).lower()
+    for n in os.listdir(out_dir):
+        low = n.lower()
+        if low.startswith("zz_%s_" % mod) and low.endswith(".pk4") and not low.startswith(own_prefix):
+            os.remove(os.path.join(out_dir, n))
+    linked = copied = 0
+    for n in sorted(os.listdir(shared)):
+        low = n.lower()
+        if not ( low.startswith("zz_%s_" % mod) and low.endswith(".pk4") ):
+            continue
+        a, b = os.path.join(shared, n), os.path.join(out_dir, n)
+        try:
+            os.link(a, b)
+            linked += 1
+        except OSError:
+            shutil.copy2(a, b)
+            copied += 1
+    print("shared: %d pk4s of %s linked in%s" % (linked + copied, shared, (" (%d copied)" % copied) if copied else ""))
+# End of Code Modification - Remaster Installer
 
 
 REMASTER_DEFAULTS = """
@@ -1811,7 +2001,8 @@ Install
   2. Double-click d3remaster_tool\\install_d3remaster.bat. It reads your own game files and
      makes the rest of the mod (materials, settings, map reworks, PDA map button, subtitles)
      in the d3remaster folder. Python 3 is needed (winget install Python.Python.3.12).
-  3. Start the game with +set fs_game d3remaster, or pick d3remaster in the launcher.
+  3. Start it with d3remaster_tool\\run_d3remaster.bat (it needs our dhewm3: put dhewm3.exe in
+     your Doom 3 folder, or its full path into d3remaster_tool\\engine.txt).
 
 Licenses (two separate ones)
   * The engine and game DLL (dhewm3 based) are GPL v3, distributed separately with their source.
@@ -1867,6 +2058,10 @@ def build_release(args, out_dir):
     print("packing %d files into %s ..." % (len(entries), zip_path))
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         z.writestr("README_d3remaster.txt", RELEASE_README % VERSION)
+        # Code Modification - Remaster Installer: install_d3remaster.bat adds --install when it
+        # finds this file, so a release keeps the textures it ships and skips the AI upscaler
+        z.writestr("d3remaster_tool/release.txt", "d3remaster %s release: the textures come with it\n" % VERSION)
+        # End of Code Modification - Remaster Installer
         for i, (arc, path) in enumerate(entries):
             z.write(path, arc)
             if i % 1000 == 999:

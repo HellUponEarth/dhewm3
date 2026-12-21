@@ -1,5 +1,10 @@
 # d3remaster
 
+`install_d3remaster.bat` builds the whole mod from your own Doom 3 (and Resurrection of Evil) into
+`DOOM 3\d3remaster` and `DOOM 3\d3remaster_roe`; `run_d3remaster.bat` (`roe` for the expansion)
+starts it, and only with our dhewm3 (`engine.txt` names its path). `--clean` rebuilds from nothing.
+PBR values come from physicallybased.info (CC0 data, embedded in `d3remaster.py`).
+
 Upscales the textures of your own Doom 3 installation and generates PBR (AO / roughness /
 metalness) maps plus material overrides for `r_pbr 1`, and rebuilds the glass materials
 (refraction, Fresnel reflection, frosted edges; `--no-glass` to keep them) and the liquids
