@@ -2043,6 +2043,7 @@ seta g_ammoPickupScale 1
 seta g_enemyDamageScale 2
 seta g_pistolDamageScale 1.5
 seta g_headshotScale 2
+seta g_headshotKill 1
 // exploration: the main path and dead enemies give half the ammo, health and armour; lockers,
 // storage cabinets and gun racks give double. Game Options > Default Resources (g_defaultResources 1)
 // brings back the original amounts. Every PDA or video found adds 2
@@ -2125,7 +2126,7 @@ REMASTER_GAME_PAGES = [
         ("Explosions Burst Enemies", "g_goreExplode", "choice", BOOL),
         ("Enemy Damage", "g_enemyDamageScale", "slider", (0.5, 4.0, 0.25)),
         ("Boss Health", "g_bossHealthScale", "slider", (0.5, 4.0, 0.25)),
-        ("Head Bob", "g_headBob", "choice", ("Off;Original;Gentle", "0;1;2")),
+        ("Headshots Kill Humans", "g_headshotKill", "choice", BOOL),
         ("Hitmarker", "g_hitmarker", "choice", BOOL),
         ("Weapon Field of View", "r_weaponFov", "slider", (0, 120, 5)),
     ]),
@@ -2142,6 +2143,7 @@ REMASTER_GAME_PAGES = [
         ("Stations Need the PDA", "g_healthStationNeedsPDA", "choice", BOOL),
     ]),
     ("HUD", [
+        ("Head Bob", "g_headBob", "choice", ("Off;Original;Gentle", "0;1;2")),
         ("Widescreen HUD", "hud_anchor", "choice", BOOL),
         ("HUD Scale", "hud_scale", "slider", (0.5, 2.0, 0.1)),
         ("HUD Safe Area", "hud_safeArea", "slider", (0.0, 0.15, 0.01)),

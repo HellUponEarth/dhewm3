@@ -44,6 +44,34 @@ static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE 
 	"damage multiplier for the player's hits on an enemy's head (1 = original)", 0.1f, 10.0f );
 // End of Code Modification - Pistol Buff
 
+// Code Modification - Headshot Kills: one shot to the head kills a human enemy (zombies, Z-Sec),
+// never imps or other demons. Matched by entity def name prefix, so the possessed humans of the
+// expansion count too. A def can opt in or out with "headshot_kill" "1"/"0".
+static idCVar g_headshotKill( "g_headshotKill", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)" );
+static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
+	"entity def name prefixes of the enemies that g_headshotKill kills with one head hit" );
+
+static bool HeadshotKills( const idEntity *ent ) {
+	int forced;
+	if ( ent->spawnArgs.GetInt( "headshot_kill", "-1", forced ) && forced >= 0 ) {
+		return forced != 0;
+	}
+	const char *name = ent->GetEntityDefName();
+	if ( !name || !name[0] ) {
+		return false;
+	}
+	idLexer lex( g_headshotKillClasses.GetString(), idStr::Length( g_headshotKillClasses.GetString() ), "g_headshotKillClasses", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken prefix;
+	while ( lex.ReadToken( &prefix ) ) {
+		if ( prefix.Length() && idStr::Icmpn( name, prefix.c_str(), prefix.Length() ) == 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Headshot Kills
+
 
 /***********************************************************************
 
@@ -2262,6 +2290,13 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		damage = idMath::FtoiFast( damage * g_headshotScale.GetFloat() + 0.5f );
 	}
 	// End of Code Modification - Pistol Buff
+
+	// Code Modification - Headshot Kills: enough damage to drop a human enemy with one head hit
+	if ( g_headshotKill.GetBool() && damage > 0 && health > 0 && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
+		IsType( idAI::Type ) && idStr::Icmp( GetDamageGroup( location ), "head" ) == 0 && HeadshotKills( this ) ) {
+		damage = Max( damage, health );
+	}
+	// End of Code Modification - Headshot Kills
 
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );

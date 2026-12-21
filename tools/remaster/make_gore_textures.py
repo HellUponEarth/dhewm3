@@ -84,6 +84,10 @@ def fit(rgb, cap):
 
 def save(path, arr, mode):
     img = Image.fromarray(np.clip(arr * 255 + 0.5, 0, 255).astype(np.uint8), mode)
+    if mode == "RGB":
+        # decals: a light blur takes the grain of the source images out, so pools look wet and
+        # smooth instead of rough
+        img = img.filter(ImageFilter.GaussianBlur(max(1.0, img.size[0] / 256.0 * 1.2)))
     if path.endswith(".tga"):
         img.save(path, compression="tga_rle")
     else:
@@ -155,7 +159,9 @@ def main():
             y, x = (128 - p.shape[0]) // 2, (64 - p.shape[1]) // 2
             cell[y:y + p.shape[0], x:x + p.shape[1]] = p
             frames.append(cell)
-    save(os.path.join(out, "drop.tga"), particle(frames[11]), "RGBA")
+    # upside down: the "aimed" particle puts the top of the image at the leading end, and a falling
+    # drop leads with its round end
+    save(os.path.join(out, "drop.tga"), particle(frames[11][::-1]), "RGBA")
     strip = np.concatenate(frames + [np.zeros_like(frames[0])] * 4, axis=1)     # 16 frames, 1024 wide
     save(os.path.join(out, "drops.tga"), particle(strip), "RGBA")
 

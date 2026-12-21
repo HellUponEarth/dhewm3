@@ -152,6 +152,7 @@ void idGoreManager::Clear( void ) {
 	drips.Clear();
 	emitters.Clear();
 	trails.Clear();		// Code Modification - Limb Damage
+	grows.Clear();		// Code Modification - Blood Runs
 	lastThinkTime = -1;
 }
 
@@ -354,7 +355,7 @@ turned so its image points down the wall. The stepped run of the stock splat (Th
 chain of round blobs; this replaces it when the mod's textures are on.
 ================
 */
-bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float length ) {
+bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float length, float width ) {
 	if ( !g_decals.GetBool() || decalsThisFrame >= GORE_MAX_DECALS ) {
 		return false;
 	}
@@ -377,6 +378,9 @@ bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float
 	axis[0] = axis[1].Cross( axis[2] );
 
 	const float half = length * 0.5f;
+	// Code Modification - Blood Runs: a growing streak keeps its width while its length grows
+	const float halfW = ( width > 0.0f ? width : length ) * 0.5f;
+	// End of Code Modification - Blood Runs
 	const float depth = 8.0f;
 	const idVec3 center = pos + down * ( half * 0.85f );
 	// same projection as idGameLocal::ProjectDecal() with parallel set
@@ -384,10 +388,10 @@ bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float
 	const idVec3 projectionOrigin = center - axis[2] * depth;
 
 	idFixedWinding winding;
-	winding += idVec5( windingOrigin + ( axis[0] *  half + axis[1] *  half ), idVec2( 1, 1 ) );
-	winding += idVec5( windingOrigin + ( axis[0] * -half + axis[1] *  half ), idVec2( 0, 1 ) );
-	winding += idVec5( windingOrigin + ( axis[0] * -half + axis[1] * -half ), idVec2( 0, 0 ) );
-	winding += idVec5( windingOrigin + ( axis[0] *  half + axis[1] * -half ), idVec2( 1, 0 ) );
+	winding += idVec5( windingOrigin + ( axis[0] *  halfW + axis[1] *  half ), idVec2( 1, 1 ) );
+	winding += idVec5( windingOrigin + ( axis[0] * -halfW + axis[1] *  half ), idVec2( 0, 1 ) );
+	winding += idVec5( windingOrigin + ( axis[0] * -halfW + axis[1] * -half ), idVec2( 0, 0 ) );
+	winding += idVec5( windingOrigin + ( axis[0] *  halfW + axis[1] * -half ), idVec2( 1, 0 ) );
 	gameRenderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, true, depth * 0.5f, material, gameLocal.time );
 	return true;
 }
@@ -443,7 +447,7 @@ void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 		// Code Modification - Gore Textures: one streak decal instead of a run of round splats
 		if ( UseGoreTextures( drop.splat ) && declManager->FindMaterial( GORE_TEX_WALLRUN, false ) ) {
 			if ( rnd.RandomFloat() < g_goreWallRuns.GetFloat() ) {
-				WallRunDecal( tr.endpos, n, ( 24.0f + rnd.RandomFloat() * 40.0f ) * idMath::Sqrt( level ) );
+				AddWallRun( tr.endpos, n, ( 24.0f + rnd.RandomFloat() * 40.0f ) * idMath::Sqrt( level ), drop.splat );	// Code Modification - Blood Runs: grows down the wall
 			}
 			return;
 		}
@@ -650,6 +654,12 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		Emit( bleed, origin, d.ToMat3() );
 	}
 
+	// Code Modification - Blood Runs: blood runs from the wound down the side of the body
+	if ( UseGoreTextures( splat ) ) {
+		AddBodyRun( ent, origin, d, splat );
+	}
+	// End of Code Modification - Blood Runs
+
 	// the wound keeps dripping; one drip source per wound, oldest replaced per entity
 	if ( g_goreWoundBleedTime.GetFloat() > 0.0f && joint != INVALID_JOINT ) {
 		int woundCount = 0, oldest = -1;
@@ -824,6 +834,147 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 }
 // End of Code Modification - Limb Damage
+
+// Code Modification - Blood Runs
+static idCVar g_goreBodyRuns( "g_goreBodyRuns", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"gore: chance that a wound sends blood running down the side of the body (needs g_goreTextures; 0 = never)", 0.0f, 1.0f );
+
+/*
+================
+idGoreManager::AddWallRun
+
+A streak of blood that runs down the wall from pos over a few seconds, then drips off its end.
+================
+*/
+void idGoreManager::AddWallRun( const idVec3 &pos, const idVec3 &normal, float length, const idMaterial *splat ) {
+	if ( grows.Num() >= GORE_MAX_RUNS ) {
+		WallRunDecal( pos, normal, length );
+		return;
+	}
+	goreGrow_t &g = grows.Alloc();
+	g.ent = NULL;
+	g.onBody = false;
+	g.pos = pos;
+	g.normal = normal;
+	g.length = length;
+	g.width = length * 0.6f;
+	g.step = 0;
+	g.steps = 4;
+	g.nextTime = gameLocal.time;
+	g.splat = splat;
+}
+
+/*
+================
+idGoreManager::AddBodyRun
+
+Blood running from a wound down the side of a body, as overlays on its animated model, so the streak
+moves with the body. Kept in the model's space so it can still grow once the body has moved.
+================
+*/
+void idGoreManager::AddBodyRun( idEntity *ent, const idVec3 &origin, const idVec3 &dir, const idMaterial *splat ) {
+	if ( !ent || grows.Num() >= GORE_MAX_RUNS || rnd.RandomFloat() >= g_goreBodyRuns.GetFloat() ) {
+		return;
+	}
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !re || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return;		// overlays only go on animated md5 models
+	}
+	goreGrow_t &g = grows.Alloc();
+	g.ent = ent;
+	g.onBody = true;
+	re->axis.ProjectVector( origin - re->origin, g.pos );
+	re->axis.ProjectVector( dir, g.normal );
+	g.width = 3.0f + rnd.RandomFloat() * 3.0f;
+	g.length = ( 14.0f + rnd.RandomFloat() * 22.0f ) * idMath::Sqrt( Level() );
+	g.step = 0;
+	g.steps = 3;
+	g.nextTime = gameLocal.time + 150 + rnd.RandomInt( 250 );
+	g.splat = splat;
+}
+
+/*
+================
+idGoreManager::BodyRunOverlay
+
+The wall run image projected onto the model: s across the streak, t from the wound (0) down the body
+(1), along the world's down direction as seen from the shot.
+================
+*/
+bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length ) {
+	const idMaterial *material = declManager->FindMaterial( GORE_TEX_WALLRUN, false );
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !material || !re || ent->GetModelDefHandle() < 0 || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return false;
+	}
+	// down in model space, across the shot direction
+	idVec3 down;
+	re->axis.ProjectVector( GoreGravityDir(), down );
+	idVec3 into = localDir;
+	if ( into.Normalize() < 0.001f ) {
+		return false;
+	}
+	down -= into * ( down * into );
+	if ( down.Normalize() < 0.3f ) {
+		return false;	// shot from straight above or below: nothing runs across the view
+	}
+	const idVec3 side = down.Cross( into );
+
+	idPlane planes[2];
+	idVec3 sAxis = side * ( 1.0f / width );
+	idVec3 tAxis = down * ( 1.0f / length );
+	planes[0] = sAxis;
+	planes[0][3] = -( localPos * sAxis ) + 0.5f;
+	planes[1] = tAxis;
+	planes[1][3] = -( localPos * tAxis ) + 0.05f;	// the top of the image a little above the wound
+	gameRenderWorld->ProjectOverlay( ent->GetModelDefHandle(), planes, material );
+	ent->UpdateVisuals();
+	return true;
+}
+
+/*
+================
+idGoreManager::ThinkGrows
+================
+*/
+void idGoreManager::ThinkGrows( void ) {
+	for ( int i = grows.Num() - 1; i >= 0; i-- ) {
+		goreGrow_t &g = grows[i];
+		if ( gameLocal.time < g.nextTime ) {
+			continue;
+		}
+		g.step++;
+		const float len = g.length * g.step / g.steps;
+		if ( g.onBody ) {
+			idEntity *ent = g.ent.GetEntity();
+			if ( !ent || ent->IsHidden() || !BodyRunOverlay( ent, g.pos, g.normal, g.width, len ) ) {
+				GoreRemoveFast( grows, i );
+				continue;
+			}
+		} else if ( !WallRunDecal( g.pos, g.normal, len, g.width ) ) {
+			if ( decalsThisFrame >= GORE_MAX_DECALS ) {
+				g.step--;	// out of decal budget this frame, try again next frame
+				continue;
+			}
+			GoreRemoveFast( grows, i );
+			continue;
+		}
+		if ( g.step >= g.steps ) {
+			if ( !g.onBody && rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
+				// the end of the streak drips onto the floor for a while
+				const idVec3 gravity = GoreGravityDir();
+				idVec3 down = gravity - g.normal * ( gravity * g.normal );
+				down.Normalize();
+				AddCeilingDrip( g.pos + down * ( len * 0.85f ) - g.normal * 0.5f, g.normal, g.splat, NULL );
+			}
+			GoreRemoveFast( grows, i );
+			continue;
+		}
+		// slower as it goes, like blood running out of momentum
+		g.nextTime = gameLocal.time + 500 + g.step * 350 + rnd.RandomInt( 400 );
+	}
+}
+// End of Code Modification - Blood Runs
 
 // Code Modification - Explosive Gore
 /*
@@ -1125,7 +1276,7 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
-		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() ) {
+		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() || grows.Num() ) {
 			Clear();
 		}
 		return;
@@ -1143,6 +1294,7 @@ void idGoreManager::Think( void ) {
 
 	ThinkEmitters();
 	ThinkTrails();		// Code Modification - Limb Damage
+	ThinkGrows();		// Code Modification - Blood Runs
 	ThinkDrips();
 	ThinkRuns();
 	if ( dt > 0.0f ) {

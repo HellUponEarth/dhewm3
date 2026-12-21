@@ -19,6 +19,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | `g_goreSplatSize` | 20 | average splat size |
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
 | `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
+| `g_goreBodyRuns` | 1 | chance that a wound sends blood running down the side of the body (overlay on the model, grows over about a second; needs `g_goreTextures`) |
 | `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
 | `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
 | `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
@@ -84,6 +85,7 @@ change or the map loads.
 | `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
+| `g_headshotKill` | 0 | 1 | one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
 
 ## Exploration (`neo/game/RemasterExplore.cpp`)
 
