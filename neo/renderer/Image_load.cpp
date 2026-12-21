@@ -1008,12 +1008,15 @@ void idImage::GenerateCubeImage( const byte *pic[6], int size,
 ImageProgramStringToFileCompressedFileName
 ================
 */
+// Code Modification - Image Name Overflow: the whole function is rewritten. An image program can be up to
+// MAX_IMAGE_NAME - 1 characters (parseBuffer), and "dds/" plus ".dds" around it overran the caller's
+// MAX_IMAGE_NAME stack buffer: a stack cookie crash loading a d3remaster map (mc_underground, 2026-12-21),
+// whose generated materials have long addnormals/heightmap programs. Long names are now cut and end in "~"
+// and eight hex digits of a checksum of the whole program, so different long programs still get different
+// files. Names that fit are unchanged (the d3remaster tool's d3cache.py mirrors both rules).
 void idImage::ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const {
 	const char	*s;
-	char	*f;
-
-	strcpy( fileName, "dds/" );
-	f = fileName + strlen( fileName );
+	idStr		name = "dds/";
 
 	int depth = 0;
 
@@ -1022,25 +1025,31 @@ void idImage::ImageProgramStringToCompressedFileName( const char *imageProg, cha
 	for ( s = imageProg ; *s ; s++ ) {
 		if ( *s == '/' || *s == '\\' || *s == '(') {
 			if ( depth < 4 ) {
-				*f = '/';
+				name += '/';
 				depth ++;
 			} else {
-				*f = ' ';
+				name += ' ';
 			}
-			f++;
 		} else if ( *s == '<' || *s == '>' || *s == ':' || *s == '|' || *s == '"' || *s == '.' ) {
-			*f = '_';
-			f++;
-		} else if ( *s == ' ' && *(f-1) == '/' ) {	// ignore a space right after a slash
+			name += '_';
+		} else if ( *s == ' ' && name.Length() > 0 && name[name.Length() - 1] == '/' ) {	// ignore a space right after a slash
 		} else if ( *s == ')' || *s == ',' ) {		// always ignore these
 		} else {
-			*f = *s;
-			f++;
+			name += *s;
 		}
 	}
-	*f++ = 0;
-	strcat( fileName, ".dds" );
+	// room for ".dds" and the terminator in the callers' MAX_IMAGE_NAME buffers, and for "imagecache/" in
+	// place of "dds/" (ImageCacheFileName)
+	const int maxBase = MAX_IMAGE_NAME - 1 - 4 - 7;
+	if ( name.Length() > maxBase ) {
+		const unsigned int sum = (unsigned int)MD4_BlockChecksum( imageProg, (int)strlen( imageProg ) );
+		name.CapLength( maxBase - 9 );
+		name += va( "~%08x", sum );
+	}
+	name += ".dds";
+	idStr::Copynz( fileName, name.c_str(), MAX_IMAGE_NAME );
 }
+// End of Code Modification - Image Name Overflow
 
 /*
 ==================
