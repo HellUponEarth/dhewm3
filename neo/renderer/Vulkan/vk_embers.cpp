@@ -71,7 +71,10 @@ idCVar r_vkEmberLife( "r_vkEmberLife", "2.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 // End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
 idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
-idCVar r_vkEmberSize( "r_vkEmberSize", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
+// Code Modification - Vulkan Renderer Ember Look: smaller embers (user, 2026-12-21: "still need to be
+// smaller"). New name so an archived 0.3 doesn't keep the old size.
+idCVar r_vkEmberSize( "r_vkEmberWidth", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
+// End of Code Modification - Vulkan Renderer Ember Look
 // Code Modification - Vulkan Renderer Ember Look: a slightly longer capsule, like the reference's streaks
 idCVar r_vkEmberStreak( "r_vkEmberStreak", "0.08", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of an ember's streak, in seconds of its travel" );
