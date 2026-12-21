@@ -2218,6 +2218,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
 		// Killed, so the ragdoll starts from the whole body.
 		idDismember::Damage( this, inflictor, attacker, dir, damage, location );	// Code Modification - Limb Damage: inflictor, for kills by limb loss
+		idDismember::Explode( this, dir, damageDefName, *damageDef, damage, location );	// Code Modification - Explosive Gore
 		// End of Code Modification - Dismemberment
 	} else {
 		// don't accumulate knockback

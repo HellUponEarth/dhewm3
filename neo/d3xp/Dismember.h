@@ -53,6 +53,10 @@ public:
 	static void			Damage( idActor *actor, idEntity *inflictor, idEntity *attacker, const idVec3 &dir, int damage, int location );
 	// re-applies the severed limbs after a savegame was loaded
 	static void			Restore( idActor *actor );
+	// Code Modification - Explosive Gore: a lethal explosion bursts the enemy into a red mist,
+	// its limbs and guts flying ( idActor::Damage with splash damage )
+	static void			Explode( idActor *actor, const idVec3 &dir, const char *damageDefName, const idDict &damageDef, int damage, int location );
+	// End of Code Modification - Explosive Gore
 
 private:
 	static jointHandle_t LimbRoot( idActor *actor, int location, const char *group );

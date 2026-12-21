@@ -124,6 +124,16 @@ Since the limb damage work, every monster with head, arm or leg damage zones tak
 defs, the imp and the bosses included, set neither `mtr_splat_flesh` nor `gib`, so the first rule
 left them out); `"dismember" "0"` still turns it off for a def.
 
+### Explosions (`g_goreExplode`, mod default 1)
+
+Splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
+`radius`) of at least `g_goreExplodeDamage` (40) that leaves an enemy dead, or hits its corpse, bursts
+it: the stock gib runs (sound, gib models where the def has them, removal), the body is hidden, the
+gore layer throws the gib burst twice over plus a cloud of spurt particles (the stock blood decal
+when neither the enemy nor the explosion has a splat), and the head, both arms, both legs and the
+guts fly out of the blast as bleeding physics pieces (the limb damage gibs). Bots (`"dismember" "0"`)
+are left to the stock code.
+
 ### Limb damage (`g_limbDamage`, mod default 1)
 
 Locational damage on top of the health bar: every hit still costs the enemy health as before, and is

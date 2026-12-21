@@ -69,6 +69,7 @@ public:
 	// ( idDismember::ThrowGib ), and a stomach wound spills its guts ( idDismember::SpillGuts )
 	void				AddTrail( idEntity *ent, float seconds, const char *splatMaterial, float squirmSeconds = 0.0f );
 	void				GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	void				RedMist( idEntity *ent, const idVec3 &dir, const idDict &damageDef );	// Code Modification - Explosive Gore
 	// End of Code Modification - Limb Damage
 
 	static bool			Enabled( void );

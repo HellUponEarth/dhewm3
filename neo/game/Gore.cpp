@@ -777,6 +777,40 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 }
 // End of Code Modification - Limb Damage
 
+// Code Modification - Explosive Gore
+/*
+================
+idGoreManager::RedMist
+
+An enemy blown apart: the gib burst twice over, thrown in every direction, a cloud of the spurt
+particle around the body, and a wide splatter on the floor. Explosion damage defs rarely carry a
+blood splat, so the stock blood decal stands in when neither the enemy nor the def has one.
+================
+*/
+void idGoreManager::RedMist( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	idDict def = damageDef;
+	if ( ent->spawnArgs.GetString( "mtr_splat_flesh" )[0] == '\0' && def.GetString( "mtr_splat_flesh" )[0] == '\0' ) {
+		def.Set( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	}
+	GibBurst( ent, dir, def );
+	GibBurst( ent, -dir, def );
+
+	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+	const idVec3 center = bounds.GetCenter();
+	const idDeclParticle *mist = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, GORE_PRT_SPURT, false ) );
+	if ( mist ) {
+		const int bursts = idMath::FtoiFast( 6.0f * idMath::Sqrt( Level() ) );
+		for ( int i = 0; i < bursts; i++ ) {
+			const idVec3 d = RandomCone( -GoreGravityDir(), 1.6f );
+			Emit( mist, center + d * ( bounds.GetRadius() * 0.3f ), GoreZAxis( d ) );
+		}
+	}
+}
+// End of Code Modification - Explosive Gore
+
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;

@@ -2404,6 +2404,7 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
 	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies, guts spill)", OT_BOOL ),
 	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
+	CVarOption( "g_goreExplode", "Explosions Burst Enemies into a Red Mist", OT_BOOL ),
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),

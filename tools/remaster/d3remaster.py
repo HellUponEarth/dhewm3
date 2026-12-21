@@ -2030,6 +2030,8 @@ seta g_gore 1
 seta g_dismember 1
 // limb damage: limbs come off living enemies and fly off bleeding, head and legs kill, guts spill
 seta g_limbDamage 1
+// explosions that kill burst enemies into a red mist with their limbs and guts flying
+seta g_goreExplode 1
 seta g_burnAllEnemies 1
 // survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light
 seta g_clipSizeScale 0.6667

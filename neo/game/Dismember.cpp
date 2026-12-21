@@ -69,6 +69,13 @@ idCVar g_limbBleedTime( "g_limbBleedTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_
 	"seconds a severed limb trails blood", 0.0f, 60.0f );
 idCVar g_limbThrowSpeed( "g_limbThrowSpeed", "260", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"speed a severed limb flies off at", 0.0f, 2000.0f );
+// Code Modification - Explosive Gore
+idCVar g_goreExplode( "g_goreExplode", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"barrels, rockets and grenades that kill an enemy (or hit a corpse) burst it into a red mist: "
+	"the body is gone, its head, arms, legs and guts fly and blood covers everything around (0 = original)" );
+idCVar g_goreExplodeDamage( "g_goreExplodeDamage", "40", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"least splash damage of one explosion that bursts a dead enemy", 1.0f, 1000.0f );
+// End of Code Modification - Explosive Gore
 // End of Code Modification - Limb Damage
 
 static const char *limbGroups[] = { "head", "left_arm", "right_arm", "legs" };
@@ -485,3 +492,65 @@ void idDismember::SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &
 	goreManager.GutSpill( actor, joint, origin, dir );
 }
 // End of Code Modification - Limb Damage
+
+// Code Modification - Explosive Gore
+/*
+=====================
+idDismember::Explode
+
+Splash damage (location INVALID_JOINT, from idGameLocal::RadiusDamage, or a damage def with a
+radius) that leaves the enemy dead bursts it: the stock gib (sounds, gib models where the def has
+them, removal), the body hidden, a red mist of blood thrown everywhere, and the head, both arms,
+both legs and the guts thrown out of the blast. Monsters whose def says "dismember" "0" (bots)
+are left to the stock code.
+=====================
+*/
+void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damageDefName, const idDict &damageDef, int damage, int location ) {
+	if ( !g_goreExplode.GetBool() || gameLocal.isMultiplayer || !actor || actor->health > 0 ) {
+		return;
+	}
+	if ( location != INVALID_JOINT && damageDef.GetFloat( "radius" ) <= 0.0f ) {
+		return;		// not an explosion
+	}
+	if ( damage < g_goreExplodeDamage.GetFloat() || !actor->IsType( idAI::Type ) ||
+		!actor->spawnArgs.GetBool( "dismember", "1" ) || actor->spawnArgs.GetBool( "remaster_exploded" ) ) {
+		return;
+	}
+	actor->spawnArgs.SetBool( "remaster_exploded", true );
+
+	const idVec3 center = actor->GetPhysics()->GetAbsBounds().GetCenter();
+	idVec3 blast = dir;
+	if ( blast.Normalize() < 0.001f ) {
+		blast.Set( 0.0f, 0.0f, 1.0f );
+	}
+
+	// the red mist: the gore layer's gib burst (sprays, ceiling, pool), on top of the stock gib
+	goreManager.RedMist( actor, blast, damageDef );
+	actor->Gib( blast, damageDefName );
+	actor->Hide();
+	if ( actor->head.GetEntity() ) {
+		actor->head.GetEntity()->Hide();
+	}
+	actor->GetPhysics()->SetContents( 0 );
+	actor->PostEventSec( &EV_Remove, 4.0f );
+
+	// the pieces fly out of the blast, mostly away from it and up
+	const char *pieces[6] = {
+		actor->spawnArgs.GetString( "def_limb_head", g_limbGibHead.GetString() ),
+		actor->spawnArgs.GetString( "def_limb_left_arm", g_limbGibArm.GetString() ),
+		actor->spawnArgs.GetString( "def_limb_right_arm", g_limbGibArm.GetString() ),
+		actor->spawnArgs.GetString( "def_limb_legs", g_limbGibLeg.GetString() ),
+		actor->spawnArgs.GetString( "def_limb_legs", g_limbGibLeg.GetString() ),
+		actor->spawnArgs.GetString( "def_guts", g_gutGib.GetString() ),
+	};
+	if ( pieces[5][0] && !gameLocal.FindEntityDefDict( pieces[5], false ) ) {
+		pieces[5] = GUT_GIB_FALLBACK;
+	}
+	const float speed = g_limbThrowSpeed.GetFloat() * 1.6f;
+	for ( int i = 0; i < 6; i++ ) {
+		idVec3 d = blast + idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.RandomFloat() );
+		d.Normalize();
+		ThrowGib( actor, pieces[i], center + d * 8.0f, d, speed * ( 0.6f + 0.6f * gameLocal.random.RandomFloat() ), i == 5 ? 4.0f : 0.0f );
+	}
+}
+// End of Code Modification - Explosive Gore
