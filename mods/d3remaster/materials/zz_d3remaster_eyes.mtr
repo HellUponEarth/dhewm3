@@ -12,7 +12,8 @@ d3remaster/eyes/glow_red {
 	{
 		if ( parm11 == 0 )
 		blend add
-		map clamp textures/d3remaster/eyes/glow.tga
+		map textures/d3remaster/eyes/glow.tga
+		clamp
 		red 3.2 + 0.6 * sintable[ time * 0.35 ]
 		green 0.35
 		blue 0.12
