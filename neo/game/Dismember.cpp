@@ -59,8 +59,10 @@ idCVar g_limbGibArm( "g_limbGibArm", "moveable_item_rup_arm_pork", CVAR_GAME | C
 	"entityDef thrown when an arm comes off (\"def_limb_left_arm\" / \"def_limb_right_arm\" win)" );
 idCVar g_limbGibLeg( "g_limbGibLeg", "moveable_item_lup_leg_pork", CVAR_GAME | CVAR_ARCHIVE,
 	"entityDef thrown when a leg comes off (\"def_limb_legs\" wins)" );
-idCVar g_gutGib( "g_gutGib", "moveable_item_left_waist_pork", CVAR_GAME | CVAR_ARCHIVE,
-	"entityDef of the guts that spill out (\"def_guts\" wins; empty = blood only)" );
+idCVar g_gutGib( "g_gutGib", "d3remaster_gibs_intestines", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef of the guts that spill out: the remaster's intestine ragdoll; without it the stock "
+	"moveable_item_left_waist_pork (\"def_guts\" wins; empty = blood only)" );
+static const char *GUT_GIB_FALLBACK = "moveable_item_left_waist_pork";
 idCVar g_limbGibTime( "g_limbGibTime", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"seconds a severed limb stays on the floor", 1.0f, 600.0f );
 idCVar g_limbBleedTime( "g_limbBleedTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -422,7 +424,7 @@ the gore layer trail blood from it while it bleeds out. The stock "pork" gibs st
 remaster's own limb models exist; a monster def's def_limb_<zone> / def_guts picks another.
 =====================
 */
-idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed ) {
+idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed, float squirm ) {
 	if ( !defName || !defName[0] || !gameLocal.FindEntityDefDict( defName, false ) ) {
 		return NULL;
 	}
@@ -444,15 +446,19 @@ idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVe
 	}
 	idVec3 vel = d * speed + up * ( speed * 0.5f );
 	vel += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * ( speed * 0.2f );
-	ent->GetPhysics()->SetLinearVelocity( vel );
-	ent->GetPhysics()->SetAngularVelocity( idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * 12.0f );
+	// every body of a ragdoll (the intestines), the one body of a moveable
+	const idVec3 spin = idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * 12.0f;
+	for ( int i = 0; i < Max( ent->GetPhysics()->GetNumClipModels(), 1 ); i++ ) {
+		ent->GetPhysics()->SetLinearVelocity( vel, i );
+		ent->GetPhysics()->SetAngularVelocity( spin, i );
+	}
 	ent->PostEventSec( &EV_Remove, g_limbGibTime.GetFloat() );
 
 	const char *splat = actor->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
 	if ( !splat[0] ) {
 		splat = "textures/decals/dsplat2";
 	}
-	goreManager.AddTrail( ent, g_limbBleedTime.GetFloat(), splat );
+	goreManager.AddTrail( ent, g_limbBleedTime.GetFloat(), splat, squirm );
 	return ent;
 }
 
@@ -469,8 +475,13 @@ void idDismember::SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &
 		origin = actor->GetPhysics()->GetAbsBounds().GetCenter();
 	}
 	// the guts slump out of the wound, along the shot and down, not flying like a limb
+	// the intestine ragdoll's first joint is the wound end and the coil runs along +X, which
+	// ThrowGib turns along the shot; it squirms on the floor for a few seconds
 	const char *defName = actor->spawnArgs.GetString( "def_guts", g_gutGib.GetString() );
-	ThrowGib( actor, defName, origin, dir, g_limbThrowSpeed.GetFloat() * 0.25f );
+	if ( defName[0] && !gameLocal.FindEntityDefDict( defName, false ) ) {
+		defName = GUT_GIB_FALLBACK;
+	}
+	ThrowGib( actor, defName, origin, dir, g_limbThrowSpeed.GetFloat() * 0.25f, 4.0f );
 	goreManager.GutSpill( actor, joint, origin, dir );
 }
 // End of Code Modification - Limb Damage

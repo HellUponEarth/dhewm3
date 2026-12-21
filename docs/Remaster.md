@@ -136,7 +136,8 @@ also counted on the limb it hit.
 | `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
 | `g_gutDamage` | 0.35 | damage to the stomach before the guts spill, as a share of full health (0 = never) |
 | `g_gutJoints` | `waist stomach belly ...` | chest-zone joint names that count as the stomach |
-| `g_limbGibHead` / `Arm` / `Leg`, `g_gutGib` | stock `moveable_item_*_pork` | entityDef thrown for the severed part (a def's `def_limb_<zone>` / `def_guts` wins) |
+| `g_limbGibHead` / `Arm` / `Leg` | stock `moveable_item_*_pork` | entityDef thrown for the severed limb (a def's `def_limb_<zone>` wins) |
+| `g_gutGib` | `d3remaster_gibs_intestines` | the guts: the remaster's intestine ragdoll (PR 93), which squirms on the floor for 4 s; the stock `moveable_item_left_waist_pork` when it is missing (`def_guts` wins) |
 | `g_limbGibTime` | 60 | seconds a severed part stays |
 | `g_limbBleedTime` | 8 | seconds it trails blood (longer with more gore) |
 | `g_limbThrowSpeed` | 260 | how fast it flies off |

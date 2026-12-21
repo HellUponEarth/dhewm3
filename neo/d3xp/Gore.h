@@ -67,7 +67,7 @@ public:
 	// End of Code Modification - Dismemberment
 	// Code Modification - Limb Damage: a severed limb trails blood while it flies and slides
 	// ( idDismember::ThrowGib ), and a stomach wound spills its guts ( idDismember::SpillGuts )
-	void				AddTrail( idEntity *ent, float seconds, const char *splatMaterial );
+	void				AddTrail( idEntity *ent, float seconds, const char *splatMaterial, float squirmSeconds = 0.0f );
 	void				GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
 	// End of Code Modification - Limb Damage
 
@@ -119,6 +119,7 @@ private:
 		int				startTime;
 		int				endTime;
 		int				nextTime;
+		int				squirmEnd;	// a ragdoll (the guts) gets small random pushes until then
 	} goreTrail_t;
 	// End of Code Modification - Limb Damage
 

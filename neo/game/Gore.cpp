@@ -672,7 +672,7 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 idGoreManager::AddTrail
 ================
 */
-void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMaterial ) {
+void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMaterial, float squirmSeconds ) {
 	if ( !Enabled() || !ent || seconds <= 0.0f || trails.Num() >= 64 ) {
 		return;
 	}
@@ -686,6 +686,8 @@ void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMat
 	t.startTime = gameLocal.time;
 	t.endTime = gameLocal.time + SEC2MS( seconds * idMath::Sqrt( Level() ) );
 	t.nextTime = gameLocal.time;
+	t.squirmEnd = gameLocal.time + SEC2MS( squirmSeconds );
+	t.endTime = Max( t.endTime, t.squirmEnd );
 }
 
 /*
@@ -704,6 +706,13 @@ void idGoreManager::ThinkTrails( void ) {
 		if ( !ent || ent->IsHidden() || gameLocal.time > t.endTime ) {
 			GoreRemoveFast( trails, i );
 			continue;
+		}
+		// guts squirm: a ragdoll can't play its wriggle anim, so its bodies get small random pushes
+		idPhysics *phys = ent->GetPhysics();
+		if ( gameLocal.time < t.squirmEnd && phys->GetNumClipModels() > 1 && rnd.RandomFloat() < 0.3f ) {
+			const int body = rnd.RandomInt( phys->GetNumClipModels() );
+			const idVec3 push = idVec3( rnd.CRandomFloat(), rnd.CRandomFloat(), 0.3f + 0.5f * rnd.RandomFloat() ) * ( phys->GetMass( body ) * 40.0f );
+			phys->ApplyImpulse( body, phys->GetOrigin( body ), push );
 		}
 		if ( gameLocal.time < t.nextTime ) {
 			continue;

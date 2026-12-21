@@ -63,7 +63,7 @@ private:
 	static void			ApplyStumpCaps( idActor *actor );
 	static bool			IsKillZone( idActor *actor, const char *group );
 	static bool			IsGutJoint( idActor *actor, int location );
-	static idEntity *	ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed );
+	static idEntity *	ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed, float squirm = 0.0f );
 	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );
 	// End of Code Modification - Limb Damage
 };
