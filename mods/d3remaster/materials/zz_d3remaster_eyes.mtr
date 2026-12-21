@@ -1,0 +1,21 @@
+// d3remaster glowing demon eyes (written by tools/remaster/d3eyes.py --assets; CC BY-NC-SA 4.0)
+// Additive and unlit, brighter than 1 so the HDR bloom picks it up; a slow throb. Off once the
+// demon dies (idAI::Killed sets shaderParm 11 to 1 on the body and its head).
+
+d3remaster/eyes/glow_red {
+	qer_editorimage textures/d3remaster/eyes/glow.tga
+	noShadows
+	translucent
+	nonsolid
+	noimpact
+	polygonOffset 1
+	{
+		if ( parm11 == 0 )
+		blend add
+		map textures/d3remaster/eyes/glow.tga
+		clamp
+		red 3.2 + 0.6 * sintable[ time * 0.35 ]
+		green 0.35
+		blue 0.12
+	}
+}
