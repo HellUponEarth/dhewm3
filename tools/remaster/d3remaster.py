@@ -1109,11 +1109,19 @@ SILPOM_FACE_RE = re.compile(
 SILPOM_PATCH_RE = re.compile(r'patchDef[23]\s*\{\s*"([^"]+)"')
 # decals lie on other surfaces (polygonOffset), so they stay flat
 SILPOM_SKIP = ("textures/common/", "textures/editor/", "textures/decals/")
+# railings, pipes, tubes and cables: thin round patches, a few units across, whose prisms bend into each
+# other on the curves and wobble their outlines (user 2026-12-21: "turn off SilPOM for the railings"). A
+# material of this kind stays flat when the maps use it on patches at least as often as on brush faces,
+# so the flat wall panels of pipes (superpipes, girders) keep SilPOM.
+SILPOM_ROUND_RE = re.compile(r"rail|pipe|tube|cable|braid|rod|banister")
 
 
 def map_surface_materials(fs):
-    """lower case material name -> set of "floor" / "wall" / "ceiling", from every map's brushes and patches"""
+    """lower case material name -> set of "floor" / "wall" / "ceiling", from every map's brushes and patches;
+    a material used on patches at least as often as on brush faces also gets "patch" """
     kinds = {}
+    faces = {}
+    patches = {}
     maps = fs.list("maps/", ".map")
     for path in maps:
         data = fs.read(path)
@@ -1131,10 +1139,15 @@ def map_surface_materials(fs):
             length = max((n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5, 1e-9)
             z = n[2] / length
             kinds.setdefault(name, set()).add("floor" if z > 0.7 else ("ceiling" if z < -0.7 else "wall"))
+            faces[name] = faces.get(name, 0) + 1
         for m in SILPOM_PATCH_RE.finditer(text):
             name = m.group(1).lower()
             if not name.startswith(SILPOM_SKIP):
                 kinds.setdefault(name, set()).add("wall")
+                patches[name] = patches.get(name, 0) + 1
+    for name, n in patches.items():
+        if n >= faces.get(name, 0):
+            kinds[name].add("patch")
     return kinds, len(maps)
 
 
@@ -1144,10 +1157,15 @@ def add_silpom_lines(fs, lit, edits, scale):
     kinds, num_maps = map_surface_materials(fs)
     animated = animated_material_names(fs)
     count = 0
+    rounds = 0
     for m in lit:
         where = kinds.get(m.name.lower())
         if not where:
             continue
+        if "patch" in where and SILPOM_ROUND_RE.search(m.name.lower()):
+            rounds += 1
+            continue
+        where = where - {"patch"}
         if not any(st == m.body_open and "displacementMap" in new for st, _en, new in edits.get(m.file, [])):
             continue
         line = "\n\tsilPOM\t// d3remaster: map %s\n" % "/".join(sorted(where))
@@ -1156,7 +1174,8 @@ def add_silpom_lines(fs, lit, edits, scale):
             line += "\tsilPOMParms %.2f 0.5\t// d3remaster: wall depth, the displacement depth is the models'\n" % depth
         edits.setdefault(m.file, []).append((m.body_open, m.body_open, line))
         count += 1
-    print("%d map wall / floor / ceiling materials use SilPOM (%d maps scanned, engine: r_vkSilPOM 1)" % (count, num_maps))
+    print("%d map wall / floor / ceiling materials use SilPOM, %d railing / pipe materials stay flat "
+          "(%d maps scanned, engine: r_vkSilPOM 1)" % (count, rounds, num_maps))
 # End of Code Modification - SilPOM
 
 
