@@ -1232,6 +1232,18 @@ def hipoly_material_names(fs, folders):
                         continue
                     for m in re.finditer(rb'shader\s+"([^"]+)"', data):
                         names.add(m.group(1).decode("latin-1").lower())
+    # entity skins (zombie variants, imp and hell knight skins) swap those materials at run time:
+    # their replacements are drawn on the same hipoly surfaces
+    if names:
+        for path in fs.list("skins/", ".skin"):
+            text = (fs.read(path) or b"").decode("latin-1")
+            for m in re.finditer(r'skin\s+\S+\s*\{([^}]*)\}', text, re.I):
+                body = m.group(1)
+                body = re.sub(r'\bmodel\s+\S+', '', body, flags=re.I)
+                toks = [t.replace("\\", "/").lower() for t in re.findall(r'"?([A-Za-z0-9_/\\.]+)"?', body)]
+                for a, b in zip(toks[0::2], toks[1::2]):
+                    if a in names:
+                        names.add(b)
     return names
 # End of Code Modification - Hipoly Meshes
 
