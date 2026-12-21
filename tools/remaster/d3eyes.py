@@ -94,7 +94,8 @@ def uv_hits(model, mesh, pos, u, v):
         if min(l0, l1, l2) < -1e-4:
             continue
         p = md5.add(md5.add(md5.mul(pos[a], l0), md5.mul(pos[b], l1)), md5.mul(pos[c], l2))
-        n = md5.norm(md5.cross(md5.sub(pos[b], pos[a]), md5.sub(pos[c], pos[a])))
+        # id's winding makes (b-a)x(c-a) point into the skin: turn it round to face out
+        n = md5.norm(md5.cross(md5.sub(pos[c], pos[a]), md5.sub(pos[b], pos[a])))
         w = {}
         for vi, l in ((a, l0), (b, l1), (c, l2)):
             for j, bias in md5.vert_weights(mesh, vi):
@@ -125,7 +126,8 @@ def add_eye(model, out, p, n, weights, radius, max_weights, skin):
     for q in skin:
         d = md5.sub(q, p)
         h = md5.dot(d, n)
-        if h > lift and md5.length(md5.sub(d, md5.mul(n, h))) < radius * 1.1:
+        # only the skin around the socket: deeper than a few radii is the other side of the head
+        if lift < h < radius * 3.0 and md5.length(md5.sub(d, md5.mul(n, h))) < radius * 1.1:
             lift = h
     p = md5.add(p, md5.mul(n, lift + radius * 0.05))
     # highest in the middle
