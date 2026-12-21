@@ -501,8 +501,47 @@ def load_leaf(name):
     im = im.convert("RGBA")
     a = np.asarray(im)
     if not ( is_pow2(a.shape[0]) and is_pow2(a.shape[1]) ):
-        raise ValueError("%s is not a power of two" % name)
+        # Code Modification - Remaster Image Cache: the engine resamples these when it loads them
+        # (R_LoadImage with makePowerOf2), so the cache holds the same resampled picture
+        a = engine_pow2(a)
+        # End of Code Modification - Remaster Image Cache
     return a
+
+
+# Code Modification - Remaster Image Cache: non power of two images
+MAX_DIMENSION = 4096     # Image_process.cpp
+
+
+def engine_pow2(a, round_down=True):
+    """R_LoadImage's power of two step, bit for bit: sizes go to the power of two below
+    (image_roundDown 1, the default) or above, capped at MAX_DIMENSION, and R_ResampleTexture
+    averages four samples per output pixel (integer >> 2)."""
+    h, w = a.shape[:2]
+    sw = 1
+    while sw < w:
+        sw <<= 1
+    sh = 1
+    while sh < h:
+        sh <<= 1
+    if round_down and sw > w:
+        sw >>= 1
+    if round_down and sh > h:
+        sh >>= 1
+    ow, oh = min(sw, MAX_DIMENSION), min(sh, MAX_DIMENSION)
+    if (ow, oh) == (w, h):
+        return a
+    fracstep = (w * 0x10000) // ow
+    j = np.arange(ow, dtype=np.int64)
+    p1 = ((fracstep >> 2) + j * fracstep) >> 16
+    p2 = (3 * (fracstep >> 2) + j * fracstep) >> 16
+    i = np.arange(oh, dtype=np.float64)
+    # the C code computes ( i + 0.25f ) * inheight / outheight in float and truncates
+    r1 = ((i.astype(np.float32) + np.float32(0.25)) * np.float32(h) / np.float32(oh)).astype(np.int64)
+    r2 = ((i.astype(np.float32) + np.float32(0.75)) * np.float32(h) / np.float32(oh)).astype(np.int64)
+    src = a.astype(np.uint32)
+    out = (src[r1][:, p1] + src[r1][:, p2] + src[r2][:, p1] + src[r2][:, p2]) >> 2
+    return out.astype(np.uint8)
+# End of Code Modification - Remaster Image Cache
 
 
 def build_one(job):
