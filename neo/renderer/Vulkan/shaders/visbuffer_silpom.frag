@@ -55,14 +55,17 @@ void main() {
 	if ( !SilPomMarch( inHeight, inPrism, dq, inUV, duv, tEnd, gx, gy, steps, t ) ) {
 		// Code Modification - SilPOM: a miss is a silhouette only where the ray leaves the prism above the
 		// polygon's own plane (outward relief, r_vkSilPOMOutward): past that, the eye really sees what lies
-		// behind. A ray that leaves through a side wall or the bottom below the plane is under the original,
-		// closed surface (edges of a face whose neighbor isn't SilPOM, corners, a face's edge when rounding
-		// leaves no room to march): discarding it opened holes through floors and walls into the void.
-		// It stops at its exit instead, on the prism's wall.
-		if ( inPrism.z + dq.z * tEnd > inEyeUV.z + 1e-3 ) {
+		// behind. A ray that leaves through a side wall below the plane goes on under the neighbor
+		// triangle's polygon: the neighbor's prism draws that side wall from its own side and finds the hit.
+		// Discarding here opened holes where there is no SilPOM neighbor (open edges, corners, faces next to
+		// flat ones); stopping on the wall drew smears and stairs along every triangle edge, because the
+		// wall is nearer than the neighbor's hit and won the depth test. So the ray goes on, unbounded by
+		// the sides, to the bottom of the relief (height 0): always behind whatever the neighbor finds, and
+		// it closes the surface where there is none.
+		if ( inPrism.z + dq.z * tEnd > inEyeUV.z + 1e-3 || dq.z >= 0.0 ) {
 			discard;
 		}
-		t = tEnd;
+		t = -inPrism.z / dq.z;
 		// End of Code Modification - SilPOM
 	}
 	vec3 world = inWorld + dWorld * t;

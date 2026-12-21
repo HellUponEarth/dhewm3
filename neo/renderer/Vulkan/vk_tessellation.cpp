@@ -77,7 +77,8 @@ If you have questions concerning this license or the applicable additional terms
 // shape once (a weld and an edge map, a meshoptimizer simplification for the levels below the original), then
 // a few dozen instructions per edge and 32 bytes uploaded per subdivided triangle. Simplified levels cost
 // static index pool memory (at most the original's index count again) and draw fewer triangles.
-// On by default (user decision); with r_vkTessellation 0 and r_vkMeshLod 0 nothing of this runs.
+// Off by default (user decision 2026-12-21: SilPOM draws the walls' relief); with r_vkTessellation 0 and
+// r_vkMeshLod 0 nothing of this runs.
 //
 // Limits: decals, alpha tested and translucent surfaces and wind deformed materials are not displaced (but get
 // the simplified levels if opaque or translucent); the view weapon is never simplified.
@@ -98,7 +99,8 @@ If you have questions concerning this license or the applicable additional terms
 void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
 						  idImage **image, idVec4 matrix[2], float color[4] );
 
-idCVar r_vkTessellation( "r_vkTessellation", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+idCVar r_vkTessellation( "r_vkTessellation", "0",	// Code Modification - SilPOM: off by default (user decision)
+	 CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"compute shader tessellation with height map displacement of materials with a displacementMap (or a heightmap() bump map, r_vkTessAuto)" );
 // Code Modification - Tessellation LOD: finer by default (the user wants every small depth visible up close); the
 // budget below and the texel limit keep it bounded

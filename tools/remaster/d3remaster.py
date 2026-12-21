@@ -1382,7 +1382,7 @@ def main():
     ap.add_argument("--disp-size", type=int, default=1024, help="largest height map side")
     # Code Modification - SilPOM
     ap.add_argument("--no-silpom", action="store_true",
-                    help="no silPOM keyword on the maps' wall, floor and ceiling materials (they get tessellated instead)")
+                    help="no silPOM keyword on the maps' wall, floor and ceiling materials (flat, or tessellated with r_vkTessellation 1)")
     # End of Code Modification - SilPOM
     ap.add_argument("--orm-size", type=int, default=1024, help="largest ORM (PBR) map side")    # Code Modification - Remaster Memory
     # End of Code Modification - Displacement Tessellation
@@ -1708,9 +1708,11 @@ def main():
         f.write("seta r_liquidSim 1\n")
         f.write("seta r_liquidRipples 1\n")
         # Code Modification - Displacement Tessellation: the height maps above give walls real depth
-        if not args.no_displacement:
-            f.write("// real geometric depth from the generated height maps (compute tessellation)\n")
-            f.write("seta r_vkTessellation 1\n")
+        # Code Modification - SilPOM: compute tessellation off (user 2026-12-21); the height maps give the maps'
+        # walls their depth through SilPOM. Written out so an older version's "1" doesn't stay archived.
+        f.write("// compute tessellation off: SilPOM draws the relief of the height maps\n")
+        f.write("seta r_vkTessellation 0\n")
+        # End of Code Modification - SilPOM
         # End of Code Modification - Displacement Tessellation
         f.write("// the original .dds copies in the game data would hide the upscaled .tga files\n")
         f.write("seta image_usePrecompressedTextures 0\n")
