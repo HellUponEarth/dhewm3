@@ -188,6 +188,22 @@ float idMaterial::GetDisplacementBias( void ) const {
 }
 // End of Code Modification - Displacement Tessellation /////////////////////////////////////////////////
 
+// Code Modification - SilPOM ///////////////////////////////////////////////////////////////////////////
+// SilPOM reads the same height map as the tessellation, so the two never disagree about a surface's shape;
+// the renderer picks one of them per surface (vk_silpom.cpp).
+bool idMaterial::IsSilPOM( void ) const {
+	return silPOM && GetDisplacementImage() != NULL && GetSilPOMDepth() > 0.0f;
+}
+
+float idMaterial::GetSilPOMDepth( void ) const {
+	return silPOMDepth >= 0.0f ? silPOMDepth : GetDisplacementScale();
+}
+
+float idMaterial::GetSilPOMBias( void ) const {
+	return silPOMBias >= 0.0f ? silPOMBias : GetDisplacementBias();
+}
+// End of Code Modification - SilPOM ///////////////////////////////////////////////////////////////////////
+
 // Code Modification - Liquid Overlay
 /*
 =================
@@ -428,6 +444,11 @@ void idMaterial::CommonInit() {
 	displacementAutoScale = 0.0f;
 	displacementIsAuto = false;
 	// End of Code Modification - Displacement Tessellation
+	// Code Modification - SilPOM
+	silPOM = false;
+	silPOMDepth = -1.0f;
+	silPOMBias = -1.0f;
+	// End of Code Modification - SilPOM
 	subsurfaceImageName.Clear();
 	subsurfaceImage = NULL;
 	subsurfaceAutoGen = 0;
@@ -2505,6 +2526,29 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Displacement Tessellation
+		// Code Modification - SilPOM: silPOM / silPOMParms <depth> [<bias>] / noSilPOM
+		else if ( !token.Icmp( "silPOM" ) ) {
+			silPOM = true;
+			continue;
+		}
+		else if ( !token.Icmp( "silPOMParms" ) ) {
+			silPOMDepth = idMath::ClampFloat( 0.0f, 64.0f, src.ParseFloat() );
+			// the bias is optional: a number on the same line
+			idToken next;
+			if ( src.ReadTokenOnLine( &next ) ) {
+				if ( next.type == TT_NUMBER ) {
+					silPOMBias = idMath::ClampFloat( 0.0f, 1.0f, next.GetFloatValue() );
+				} else {
+					src.UnreadToken( &next );
+				}
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "noSilPOM" ) ) {
+			silPOM = false;
+			continue;
+		}
+		// End of Code Modification - SilPOM
 		// decalInfo <staySeconds> <fadeSeconds> ( <start rgb> ) ( <end rgb> )
 		else if ( !token.Icmp( "decalInfo" ) ) {
 			ParseDecalInfo( src );

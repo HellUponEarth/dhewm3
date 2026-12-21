@@ -722,6 +722,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_tessellation.cpp	# Code Modification - Displacement Tessellation
+	renderer/Vulkan/vk_silpom.cpp	# Code Modification - SilPOM
 	renderer/Vulkan/vk_rayqueries.cpp	# Code Modification - GPU Ray Queries
 	renderer/Vulkan/vk_device.cpp
 	renderer/Vulkan/vk_glemu.cpp

@@ -89,8 +89,8 @@ typedef struct {
 	float		viewOrigin[4];
 	float		renderSize[4];
 	uint32_t	counts[4];		// lights, tiles x, tiles y, lights per tile
-	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale (stage 7)
-	float		shadow[4];		// bias, bias per view distance, light radius
+	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale (stage 7), SilPOM shadow steps
+	float		shadow[4];		// bias, bias per view distance, light radius, SilPOM shadow softness
 	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity (stage 7)
 } vkLightingConstants_t;
 
@@ -133,7 +133,7 @@ static struct {
 	nvrhi::BindingSetHandle			cullSet, ssdoSet, blurSet, compositeSet;
 	nvrhi::BindingSetHandle			lightSets[VK_MAX_FRAMES + 1];
 	const void *					lightSetTlas[VK_MAX_FRAMES + 1];
-	const void *					setKey[16];
+	const void *					setKey[21];	// Code Modification - SilPOM: + 5 SilPOM buffers
 
 	// this view (main thread -> recording threads)
 	std::vector<vkGpuLight_t>		lights;
@@ -228,6 +228,11 @@ void VK_Lighting_Init( void ) {
 		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
+	// Code Modification - SilPOM: the cluster list, meshlets and surfaces, to find a SilPOM pixel's triangle (23..27: 22 is the SSAO target of the Sikkmod effects)
+	for ( int i = 23; i <= 27; i++ ) {
+		light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
+	}
+	// End of Code Modification - SilPOM
 	light.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	vkl.lightLayout = vkr.device->createBindingLayout( light );
@@ -362,11 +367,14 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 }
 
 static void VK_EnsureLightingSets( void ) {
-	const void *key[16] = {
+	const void *key[21] = {
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
 		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
-		VK_GI_Irradiance( 0 ), VK_GI_FogVolume() };	// Code Modification - Vulkan Renderer Stage 7: GI targets
+		VK_GI_Irradiance( 0 ), VK_GI_FogVolume(),	// Code Modification - Vulkan Renderer Stage 7: GI targets
+		// Code Modification - SilPOM
+		VK_VisBuffer_Clusters(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(), VK_Scene_Surfaces() };
+		// End of Code Modification - SilPOM
 	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
 		return;
 	}
@@ -454,6 +462,13 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 		light.addItem( nvrhi::BindingSetItem::Texture_SRV( 18 + i, VK_GI_Irradiance( i ) ) );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
+	// Code Modification - SilPOM
+	nvrhi::IBuffer *silPomBuffers[5] = {
+		VK_VisBuffer_Clusters(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(), VK_Scene_Surfaces() };
+	for ( int i = 0; i < 5; i++ ) {
+		light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23 + i, silPomBuffers[i] ) );
+	}
+	// End of Code Modification - SilPOM
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		light.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
@@ -885,6 +900,10 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.shadow[0] = r_vkShadowBias.GetFloat();
 	c.shadow[1] = r_vkShadowBiasScale.GetFloat();
 	c.shadow[2] = r_vkShadowSoftness.GetFloat();
+	// Code Modification - SilPOM: height field self shadows of SilPOM pixels
+	c.options[3] = VK_SilPom_ShadowSteps();
+	c.shadow[3] = VK_SilPom_ShadowSoftness();
+	// End of Code Modification - SilPOM
 	c.ssdo[0] = r_vkSSDORadius.GetFloat();
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded

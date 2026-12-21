@@ -92,6 +92,105 @@ shared vec3 sharedLit[64];
 #include "rt_shadow.glsl"
 // End of Code Modification - Vulkan Renderer Stage 6
 
+// Code Modification - SilPOM: self shadowing of SilPOM surfaces from every light. A SilPOM pixel's view
+// distance is its height field hit (material pass); its triangle (visibility buffer ID) gives the prism to
+// march towards each light (silpom_common.glsl).
+layout( std430, set = 0, binding = 23 ) readonly buffer Clusters { Cluster clusters[]; };
+layout( std430, set = 0, binding = 24 ) readonly buffer Meshlets { Meshlet meshlets[]; };
+layout( std430, set = 0, binding = 25 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
+layout( std430, set = 0, binding = 26 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
+layout( std430, set = 0, binding = 27 ) readonly buffer Surfaces { Surface surfaces[]; };
+#include "silpom_common.glsl"
+
+struct SilPomPixel {
+	bool		enabled;
+	uint		code;		// height map
+	SilPomFrame	frame;
+	vec3		q;			// the hit in prism space
+	vec2		uv;
+	vec2		gx, gy;		// height map footprint of the pixel
+	vec3		normal;		// face normal (drawn side)
+	float		planeHeight;	// prism height of the polygon (the bias)
+};
+
+float SilPomVertexFloat( bool dynamicPool, uint index ) {
+	return dynamicPool ? dynamicVertices[index] : staticVertices[index];
+}
+
+SilPomPixel SilPomSetup( uint id, ivec2 pixel, vec3 p, float w ) {
+	SilPomPixel sp;
+	sp.enabled = false;
+	if ( lc.options.w == 0u || id == VIS_EMPTY ) {
+		return sp;
+	}
+	Cluster cluster = clusters[id >> VIS_TRI_BITS];
+	if ( ( instances[cluster.instance].flags & INSTANCE_SILPOM ) == 0u ) {
+		return sp;
+	}
+	Geometry geo = geometries[instances[cluster.instance].geometry];
+	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+	uint tri = id & ( ( 1u << VIS_TRI_BITS ) - 1u );
+	uvec3 local;
+	if ( ( geo.flags & GEOMETRY_LINEAR ) != 0u ) {
+		uint first = geo.firstIndex + ( cluster.meshlet * LINEAR_TRIS + tri ) * 3u;
+		local = dynamicPool ? uvec3( dynamicIndexes[first], dynamicIndexes[first + 1u], dynamicIndexes[first + 2u] )
+			: uvec3( staticIndexes[first], staticIndexes[first + 1u], staticIndexes[first + 2u] );
+	} else {
+		Meshlet m = meshlets[geo.firstMeshlet + cluster.meshlet];
+		uint packed = meshletTriangles[m.triangleOffset + tri];
+		local = uvec3( meshletVertices[m.vertexOffset + ( packed & 0xffu )], meshletVertices[m.vertexOffset + ( ( packed >> 8u ) & 0xffu )],
+			meshletVertices[m.vertexOffset + ( ( packed >> 16u ) & 0xffu )] );
+	}
+	vec3 w3[3];
+	vec2 uv3[3];
+	vec3 normalSum = vec3( 0.0 );
+	for ( int c = 0; c < 3; c++ ) {
+		uint b = ( geo.firstVertex + local[c] ) * DRAWVERT_FLOATS;
+		vec3 pos = vec3( SilPomVertexFloat( dynamicPool, b ), SilPomVertexFloat( dynamicPool, b + 1u ), SilPomVertexFloat( dynamicPool, b + 2u ) );
+		vec2 st = vec2( SilPomVertexFloat( dynamicPool, b + 3u ), SilPomVertexFloat( dynamicPool, b + 4u ) );
+		vec3 n = vec3( SilPomVertexFloat( dynamicPool, b + 5u ), SilPomVertexFloat( dynamicPool, b + 6u ), SilPomVertexFloat( dynamicPool, b + 7u ) );
+		w3[c] = vec3( dot( instances[cluster.instance].model[0], vec4( pos, 1.0 ) ), dot( instances[cluster.instance].model[1], vec4( pos, 1.0 ) ),
+			dot( instances[cluster.instance].model[2], vec4( pos, 1.0 ) ) );
+		uv3[c] = vec2( dot( surfaces[cluster.instance].bumpMatrix[0].xy, st ) + surfaces[cluster.instance].bumpMatrix[0].w,
+			dot( surfaces[cluster.instance].bumpMatrix[1].xy, st ) + surfaces[cluster.instance].bumpMatrix[1].w );
+		normalSum += vec3( dot( instances[cluster.instance].model[0].xyz, n ), dot( instances[cluster.instance].model[1].xyz, n ),
+			dot( instances[cluster.instance].model[2].xyz, n ) );
+	}
+	sp.frame = SilPomBuildFrame( w3[0], w3[1], w3[2], uv3[0], uv3[1], uv3[2], normalSum, instances[cluster.instance].alphaRef,
+		uintBitsToFloat( instances[cluster.instance].pad ) );
+	if ( !sp.frame.valid ) {
+		return sp;
+	}
+	sp.enabled = true;
+	sp.code = instances[cluster.instance].alphaTexture;
+	sp.q = SilPomToPrism( sp.frame, p );
+	sp.uv = SilPomUV( sp.frame, sp.q );
+	// the pixel's footprint: the world step to the next pixel in x and y at this distance, in uv
+	vec2 ndc = PixelToNdc( pixel );
+	vec3 qx = sp.frame.toPrism * ( ReconstructPosition( ndc + vec2( 2.0 * lc.renderSize.z, 0.0 ), w ) - p );
+	vec3 qy = sp.frame.toPrism * ( ReconstructPosition( ndc + vec2( 0.0, 2.0 * lc.renderSize.w ), w ) - p );
+	sp.gx = sp.frame.du1 * qx.x + sp.frame.du2 * qx.y;
+	sp.gy = sp.frame.du1 * qy.x + sp.frame.du2 * qy.y;
+	sp.normal = normalize( sp.frame.e3 );
+	sp.planeHeight = uintBitsToFloat( instances[cluster.instance].pad );
+	return sp;
+}
+
+// light passing the height field towards a light (ld: unit direction to it), and where the ray traced shadow
+// starts: on the ray to the light, where it comes up through the polygon's plane, so the base mesh in the
+// ray tracing world doesn't block the surface it belongs to
+float SilPomShadow( SilPomPixel sp, vec3 p, vec3 ld, out vec3 origin ) {
+	vec3 dq = sp.frame.toPrism * ld;
+	vec2 duv = sp.frame.du1 * dq.x + sp.frame.du2 * dq.y;
+	float lit = SilPomSelfShadow( sp.code, sp.q, dq, sp.uv, duv, sp.gx, sp.gy, int( lc.options.w ), lc.shadow.w );
+	origin = p;
+	if ( sp.q.z < sp.planeHeight && dq.z > 1e-6 ) {
+		origin = p + ld * ( ( sp.planeHeight - sp.q.z ) / dq.z );
+	}
+	return lit;
+}
+// End of Code Modification - SilPOM
+
 vec3 LightPixel( ivec2 pixel ) {
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
@@ -119,6 +218,9 @@ vec3 LightPixel( ivec2 pixel ) {
 	float bias = lc.shadow.x + lc.shadow.y * w;
 	vec3 rayOrigin = p + n * bias + v * bias;
 	float noise = InterleavedGradientNoise( vec2( pixel ), lc.options.y );
+	// Code Modification - SilPOM: height field self shadows (the pixel's triangle, when it is SilPOM)
+	SilPomPixel silPom = SilPomSetup( texelFetch( ids, pixel, 0 ).r, pixel, p, w );
+	// End of Code Modification - SilPOM
 
 	uint tile = uint( pixel.x ) / LIGHT_TILE + ( uint( pixel.y ) / LIGHT_TILE ) * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
@@ -167,6 +269,20 @@ vec3 LightPixel( ivec2 pixel ) {
 			float open = clamp( contact.w + dot( contact.xyz, ld ) * ( 1.0 - contact.w ), 0.0, 1.0 );
 			color *= mix( 1.0, open, lc.ssdo.y );
 		}
+		// Code Modification - SilPOM: the height field shadows the pixel from this light first (every light
+		// with a direction, also the ones that cast no shadows: the relief is the surface's own shape); a fully
+		// shadowed pixel needs no ray. The ray traced shadow then starts where the light ray leaves the surface.
+		vec3 shadowOrigin = rayOrigin;
+		if ( silPom.enabled ) {
+			vec3 above;
+			float lit = SilPomShadow( silPom, p, ld, above );
+			if ( lit <= 0.0 ) {
+				continue;
+			}
+			color *= lit;
+			shadowOrigin = above + silPom.normal * bias + v * bias;
+		}
+		// End of Code Modification - SilPOM
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
 			vec3 target = l.origin.xyz;
 			if ( lc.shadow.z > 0.0 ) {
@@ -177,7 +293,7 @@ vec3 LightPixel( ivec2 pixel ) {
 				float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
 				target += ( t * cos( a ) + b * sin( a ) ) * r;
 			}
-			color *= TraceShadow( rayOrigin, target );
+			color *= TraceShadow( shadowOrigin, target );	// Code Modification - SilPOM: shadowOrigin
 		}
 		total += color;
 	}

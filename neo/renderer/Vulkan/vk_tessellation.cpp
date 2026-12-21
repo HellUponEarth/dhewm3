@@ -679,6 +679,12 @@ bool VK_Tess_Wanted( const drawSurf_t *surf ) {
 		return false;
 	}
 	// End of Code Modification - Displacement Tessellation Fixes
+	// Code Modification - SilPOM: SilPOM surfaces show the same height map per pixel; tessellating them too
+	// would displace them twice
+	if ( VK_SilPom_Wanted( surf ) ) {
+		return false;
+	}
+	// End of Code Modification - SilPOM
 	return material->HasDisplacement();
 }
 

@@ -1207,6 +1207,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		VK_BuildSurface( surf, surface );
 		vks.surfaces.push_back( surface );
 		// End of Code Modification - Vulkan Renderer Stage 4
+		// Code Modification - SilPOM: drawn as height field prisms; the instance carries the height map, the
+		// depth and the bias (the culling, raster and lighting passes read them, see vk_silpom.cpp)
+		if ( isVisBuffer && VK_SilPom_Wanted( surf ) ) {
+			inst.flags |= VK_INSTANCE_SILPOM;
+			// white = the top of the prism: a height map that failed to load draws the polygon flat
+			inst.alphaTexture = VK_TextureCode( material->GetDisplacementImage(), globalImages->whiteImage );
+			inst.alphaRef = VK_SilPom_Depth( material );
+			float bias = VK_SilPom_Bias( material );
+			memcpy( &inst.pad, &bias, sizeof( inst.pad ) );
+		}
+		// End of Code Modification - SilPOM
 		vks.instances.push_back( inst );
 		vks.instanceSpaces.push_back( space );	// Code Modification - Vulkan Renderer Stage 5
 	}

@@ -26,8 +26,9 @@ layout( push_constant ) uniform CullParms {
 
 shared bool sharedDraw;
 
-void Append( uint instanceIndex, uint cluster, bool alpha ) {
-	uint list = alpha ? 1u : 0u;
+// Code Modification - SilPOM: list 0 opaque, 1 alpha tested, 2 SilPOM prisms (LIST_SILPOM)
+void Append( uint instanceIndex, uint cluster, uint list ) {
+// End of Code Modification - SilPOM
 	uint slot = atomicAdd( counters[COUNTER_TOTAL + list], 1u );
 	if ( slot < view.counts.y ) {
 		clusters[list * view.counts.y + slot] = Cluster( instanceIndex, cluster );
@@ -50,13 +51,19 @@ void main() {
 	}
 	// End of Code Modification - Vulkan Renderer Stage 4
 	Geometry geo = geometries[inst.geometry];
-	bool alpha = ( inst.flags & INSTANCE_PERFORATED ) != 0u;
+	// Code Modification - SilPOM: SilPOM instances get their own list, and their bounds grow by the prisms'
+	// depth (height 0 is below the polygons, height 1 may be above them)
+	bool silPom = ( inst.flags & INSTANCE_SILPOM ) != 0u;
+	uint list = silPom ? LIST_SILPOM : ( ( inst.flags & INSTANCE_PERFORATED ) != 0u ? 1u : 0u );
+	float grow = silPom ? inst.alphaRef : 0.0;
+	// End of Code Modification - SilPOM
 	bool always = ( inst.flags & ( INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) != 0u;
 	bool wasVisible = prevVisible[inst.persistentId] != 0u || ( view.counts.w & VIS_FLAG_NO_OCCLUSION ) != 0u;
 
 	if ( gl_LocalInvocationIndex == 0u ) {
 		vec3 center, extents;
 		TransformBounds( inst.model, geo.boundsMin, geo.boundsMax, center, extents );
+		extents += vec3( grow );	// Code Modification - SilPOM
 		bool draw = always || BoxInFrustum( center, extents );
 		if ( parms.phase == 0u ) {
 			draw = draw && wasVisible;
@@ -80,12 +87,12 @@ void main() {
 	float scale = InstanceScale( inst.model );
 	for ( uint c = gl_LocalInvocationIndex; c < geo.numMeshlets; c += 64u ) {
 		if ( linear || always ) {
-			Append( instanceIndex, c, alpha );	// no per cluster bounds (or depth hacked): draw it
+			Append( instanceIndex, c, list );	// no per cluster bounds (or depth hacked): draw it
 			continue;
 		}
 		Meshlet m = meshlets[geo.firstMeshlet + c];
 		vec3 center = TransformPoint( inst.model, m.sphere.xyz );
-		float radius = m.sphere.w * scale;
+		float radius = m.sphere.w * scale + grow;	// Code Modification - SilPOM: + the prism depth
 		if ( !BoxInFrustum( center, vec3( radius ) ) ) {
 			continue;
 		}
@@ -103,7 +110,7 @@ void main() {
 		if ( parms.phase == 1u && OccludedByHZB( center, vec3( radius ) ) ) {
 			continue;
 		}
-		Append( instanceIndex, c, alpha );
+		Append( instanceIndex, c, list );
 	}
 }
 // End of Code Modification - Vulkan Renderer

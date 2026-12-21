@@ -506,6 +506,16 @@ public:
 	float				GetDisplacementBias( void ) const;		// height that stays on the surface
 	// End of Code Modification - Displacement Tessellation
 
+	// Code Modification - SilPOM: silhouette parallax occlusion mapping of the material's height map
+	// (displacementMap, or the automatic heightmap() lookup) by the Vulkan renderer's visibility buffer
+	// (vk_silpom.cpp, r_vkSilPOM). "silPOM" turns it on for the material; "silPOMParms <depth> [<bias>]"
+	// overrides the world units between height 0 and 1 and the height that lies on the polygon (default:
+	// the displacementParms values). "noSilPOM" turns it off again (for a material copied with silPOM).
+	bool				IsSilPOM( void ) const;					// keyword set and a usable height map
+	float				GetSilPOMDepth( void ) const;			// world units from height 0 to 1
+	float				GetSilPOMBias( void ) const;			// height that lies on the polygon
+	// End of Code Modification - SilPOM
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -822,6 +832,12 @@ private:
 	mutable float		displacementAutoScale;	// scale of an automatic height map, from its heightmap() strength
 	mutable bool		displacementIsAuto;
 	// End of Code Modification - Displacement Tessellation
+
+	// Code Modification - SilPOM (appended, so the game DLLs' view of the earlier members stays the same)
+	bool				silPOM;
+	float				silPOMDepth;			// < 0 = displacementParms
+	float				silPOMBias;				// < 0 = displacementParms
+	// End of Code Modification - SilPOM
 };
 
 typedef idList<const idMaterial *> idMatList;

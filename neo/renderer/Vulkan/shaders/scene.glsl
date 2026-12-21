@@ -68,6 +68,10 @@ const uint INSTANCE_POLYGON_OFFSET	= 4096u;
 const uint INSTANCE_NO_RT			= 8192u;
 const uint INSTANCE_TESS_PROXY		= 16384u;
 // End of Code Modification - Tessellation Ray Tracing Proxy
+// Code Modification - SilPOM: drawn as height field prisms (vk_silpom.cpp). alphaTexture is the height map,
+// alphaRef the depth in world units and pad the bias (float bits), see silpom_common.glsl.
+const uint INSTANCE_SILPOM			= 32768u;
+// End of Code Modification - SilPOM
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated

@@ -1018,6 +1018,18 @@ int						VK_Tess_CulledTriangles( void );	// Code Modification - Tessellation Cu
 bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
 void					VK_Scene_FreeIndexes( const vkRange_t &range );
 // End of Code Modification - Tessellation LOD
+
+// Code Modification - SilPOM: silhouette parallax occlusion mapping (vk_silpom.cpp)
+extern idCVar r_vkSilPOM;
+const uint32_t VK_INSTANCE_SILPOM		= 32768;	// drawn as height field prisms; alphaTexture = height map, alphaRef = depth, pad = bias bits
+bool					VK_SilPom_Active( void );
+bool					VK_SilPom_Wanted( const drawSurf_t *surf );
+float					VK_SilPom_Depth( const idMaterial *material );	// world units, r_vkSilPOMScale applied
+float					VK_SilPom_Bias( const idMaterial *material );	// prism height that lies on the polygon
+uint32_t				VK_SilPom_Steps( void );			// visibility buffer: minimum | maximum << 16
+uint32_t				VK_SilPom_ShadowSteps( void );		// lighting pass: 0 = no self shadows
+float					VK_SilPom_ShadowSoftness( void );
+// End of Code Modification - SilPOM
 // End of Code Modification - Displacement Tessellation ///////////////////////////////////////////////
 
 // Code Modification - GPU Ray Queries ////////////////////////////////////////////////////////////////

@@ -48,7 +48,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_vkMaxClusters( "r_vkMaxClusters", "1048576", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested); "
+	"Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested, SilPOM); "
 	"more are dropped", 65536, 16777215 );
 idCVar r_vkShowVisBuffer( "r_vkShowVisBuffer", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"Vulkan renderer: show the visibility buffer: 1 clusters, 2 triangles, 3 instances", 0, 3 );
@@ -56,12 +56,17 @@ idCVar r_vkOcclusionCulling( "r_vkOcclusionCulling", "1", CVAR_RENDERER | CVAR_B
 	"Vulkan renderer: two phase HZB occlusion culling; 0 draws everything in the frustum (for comparisons)" );
 
 const int VK_NUM_COUNTERS = 8;
+// Code Modification - SilPOM: opaque, alpha tested and SilPOM cluster lists (shaders/visbuffer_common.glsl)
+const int VK_VIS_LISTS = 3;
+const int VK_COUNTER_VISIBLE = 6;
+// End of Code Modification - SilPOM
 const int VK_MAX_HZB_MIPS = 16;
 
 typedef struct {
 	uint32_t	phase;
 	uint32_t	list;
-	uint32_t	pad[2];
+	uint32_t	silPomSteps;	// Code Modification - SilPOM: VK_SilPom_Steps(), read by the SilPOM list's shaders
+	uint32_t	pad;
 } vkPhaseParms_t;
 
 typedef struct {
@@ -81,10 +86,12 @@ static struct {
 	// shaders and pipelines
 	nvrhi::ShaderHandle				cullCS, argsCS, hzbCS;
 	nvrhi::ShaderHandle				meshMS, meshPS, alphaMS, alphaPS;
+	nvrhi::ShaderHandle				silPomMS, silPomPS;	// Code Modification - SilPOM
 	nvrhi::ShaderHandle				debugVS, debugPS;
 	nvrhi::BindingLayoutHandle		cullLayout, argsLayout, meshLayout, hzbLayout, debugLayout;
 	nvrhi::ComputePipelineHandle	cullPipeline, argsPipeline, hzbPipeline;
 	nvrhi::MeshletPipelineHandle	meshPipeline, alphaPipeline;
+	nvrhi::MeshletPipelineHandle	silPomPipeline;	// Code Modification - SilPOM
 	nvrhi::GraphicsPipelineHandle	debugPipeline;
 	nvrhi::IFramebuffer *			debugPipelineFor;
 
@@ -171,6 +178,10 @@ void VK_VisBuffer_Init( void ) {
 	vkv.meshPS = VK_LoadShader( "visbuffer.frag", nvrhi::ShaderType::Pixel );
 	vkv.alphaMS = VK_LoadShader( "visbuffer_alpha.mesh", nvrhi::ShaderType::Mesh );
 	vkv.alphaPS = VK_LoadShader( "visbuffer_alpha.frag", nvrhi::ShaderType::Pixel );
+	// Code Modification - SilPOM
+	vkv.silPomMS = VK_LoadShader( "visbuffer_silpom.mesh", nvrhi::ShaderType::Mesh );
+	vkv.silPomPS = VK_LoadShader( "visbuffer_silpom.frag", nvrhi::ShaderType::Pixel );
+	// End of Code Modification - SilPOM
 	vkv.debugVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkv.debugPS = VK_LoadShader( "visdebug.frag", nvrhi::ShaderType::Pixel );
 
@@ -196,9 +207,11 @@ void VK_VisBuffer_Init( void ) {
 	vkv.argsLayout = vkr.device->createBindingLayout( args );
 
 	// raster: everything a cluster is built from, plus the shared samplers of the alpha tested variant
+	// Code Modification - SilPOM: and the surfaces (SRV 11), whose bump matrix maps the SilPOM height map
 	nvrhi::BindingLayoutDesc mesh = VK_LayoutDesc( nvrhi::ShaderType::All );
 	mesh.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
-	for ( int i = 0; i <= 10; i++ ) {
+	for ( int i = 0; i <= 11; i++ ) {
+	// End of Code Modification - SilPOM
 		mesh.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
 	}
 	mesh.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
@@ -240,7 +253,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true, nvrhi::ResourceStates::ShaderResource );
 	{
 		nvrhi::BufferDesc desc;
-		desc.byteSize = 4 * 3 * sizeof( uint32_t );
+		desc.byteSize = 2 * VK_VIS_LISTS * 3 * sizeof( uint32_t );	// Code Modification - SilPOM: phases * lists
 		desc.structStride = sizeof( uint32_t );
 		desc.canHaveUAVs = true;
 		desc.isDrawIndirectArgs = true;
@@ -284,6 +297,10 @@ void VK_VisBuffer_Shutdown( void ) {
 	vkv.cullPipeline = vkv.argsPipeline = vkv.hzbPipeline = nullptr;
 	vkv.cullLayout = vkv.argsLayout = vkv.meshLayout = vkv.hzbLayout = vkv.debugLayout = nullptr;
 	vkv.cullCS = vkv.argsCS = vkv.hzbCS = vkv.meshMS = vkv.meshPS = vkv.alphaMS = vkv.alphaPS = vkv.debugVS = vkv.debugPS = nullptr;
+	// Code Modification - SilPOM
+	vkv.silPomPipeline = nullptr;
+	vkv.silPomMS = vkv.silPomPS = nullptr;
+	// End of Code Modification - SilPOM
 	vkv.viewConstants = vkv.counters = vkv.args = vkv.clusters = nullptr;
 	vkv.visible[0] = vkv.visible[1] = nullptr;
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
@@ -369,6 +386,17 @@ static void VK_EnsureTargets( void ) {
 			common->Warning( "Vulkan: creating the visibility buffer mesh pipelines failed" );
 			vkv.initialized = false;
 		}
+		// Code Modification - SilPOM: the prisms (same state; the fragment shader writes depth). Without it the
+		// SilPOM list stays empty (r_vkSilPOM is forced off) and its surfaces draw as before.
+		if ( vkv.silPomMS && vkv.silPomPS ) {
+			desc.setMeshShader( vkv.silPomMS ).setFragmentShader( vkv.silPomPS );
+			vkv.silPomPipeline = vkr.device->createMeshletPipeline( desc, vkv.framebuffer->getFramebufferInfo() );
+		}
+		if ( !vkv.silPomPipeline ) {
+			common->Warning( "Vulkan: the SilPOM pipeline couldn't be created, SilPOM is off" );
+			r_vkSilPOM.SetBool( false );
+		}
+		// End of Code Modification - SilPOM
 	}
 	memset( vkv.setKey, 0, sizeof( vkv.setKey ) );
 	for ( int i = 0; i < VK_MAX_HZB_MIPS; i++ ) {
@@ -380,7 +408,7 @@ static void VK_EnsureBuffers( void ) {
 	uint32_t capacity = (uint32_t)r_vkMaxClusters.GetInteger();
 	if ( !vkv.clusters || vkv.clusterCapacity != capacity ) {
 		vkv.clusterCapacity = capacity;
-		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * 2 * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true, nvrhi::ResourceStates::ShaderResource );
+		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * VK_VIS_LISTS * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true, nvrhi::ResourceStates::ShaderResource );	// Code Modification - SilPOM: 3 lists
 	}
 	uint32_t ids = (uint32_t)Max( 1024, VK_Scene_PersistentIdCapacity() );
 	if ( !vkv.visible[0] || ids > vkv.visibleCapacity ) {
@@ -397,7 +425,8 @@ static void VK_EnsureSets( void ) {
 	const void *key[16] = {
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
-		vkv.clusters.Get(), vkv.visible[0].Get(), vkv.visible[1].Get(), vkv.ids.Get(), vkv.hzb.Get(), vkv.counters.Get(), NULL };
+		vkv.clusters.Get(), vkv.visible[0].Get(), vkv.visible[1].Get(), vkv.ids.Get(), vkv.hzb.Get(), vkv.counters.Get(),
+		VK_Scene_Surfaces() };	// Code Modification - SilPOM: the raster set binds the surfaces
 	if ( !memcmp( key, vkv.setKey, sizeof( key ) ) && vkv.meshSet ) {
 		return;
 	}
@@ -425,13 +454,15 @@ static void VK_EnsureSets( void ) {
 	args.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.argsSet = vkr.device->createBindingSet( args, vkv.argsLayout );
 
-	nvrhi::IBuffer *meshBuffers[11] = {
+	// Code Modification - SilPOM: + the surfaces (SRV 11)
+	nvrhi::IBuffer *meshBuffers[12] = {
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
-		vkv.clusters, vkv.counters };
+		vkv.clusters, vkv.counters, VK_Scene_Surfaces() };
 	nvrhi::BindingSetDesc mesh;
 	mesh.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkv.viewConstants ) );
-	for ( int i = 0; i <= 10; i++ ) {
+	for ( int i = 0; i <= 11; i++ ) {
+	// End of Code Modification - SilPOM
 		mesh.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, meshBuffers[i] ) );
 	}
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
@@ -489,7 +520,7 @@ static void VK_VisSetupPass( nvrhi::ICommandList *cmd, void * ) {
 }
 
 static void VK_CullPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
-	vkPhaseParms_t parms = { phase, 0, { 0, 0 } };
+	vkPhaseParms_t parms = { phase, 0, 0, 0 };
 	nvrhi::ComputeState state;
 	state.pipeline = vkv.cullPipeline;
 	state.bindings = { vkv.cullSets[vkv.recordVisible] };
@@ -509,17 +540,23 @@ static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 		cmd->clearTextureUInt( vkv.ids, nvrhi::AllSubresources, 0xffffffffu );
 		cmd->clearDepthStencilTexture( vkv.depth, nvrhi::AllSubresources, true, 1.0f, false, 0 );
 	}
-	for ( uint32_t list = 0; list < 2; list++ ) {
+	// Code Modification - SilPOM: the third list draws prisms (empty when no instance is SilPOM)
+	const uint32_t steps = VK_SilPom_Steps();
+	for ( uint32_t list = 0; list < (uint32_t)VK_VIS_LISTS; list++ ) {
+		if ( list == 2 && !vkv.silPomPipeline ) {
+			continue;
+		}
 		nvrhi::MeshletState state;
-		state.pipeline = list == 0 ? vkv.meshPipeline : vkv.alphaPipeline;
+		state.pipeline = list == 0 ? vkv.meshPipeline : ( list == 1 ? vkv.alphaPipeline : vkv.silPomPipeline );
+	// End of Code Modification - SilPOM
 		state.framebuffer = vkv.framebuffer;
 		state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkv.renderWidth, (float)vkv.renderHeight ) );
 		state.bindings = { vkv.meshSet, VK_BindlessTable() };
 		state.indirectParams = vkv.args;
 		cmd->setMeshletState( state );
-		vkPhaseParms_t parms = { phase, list, { 0, 0 } };
+		vkPhaseParms_t parms = { phase, list, steps, 0 };
 		cmd->setPushConstants( &parms, sizeof( parms ) );
-		cmd->dispatchMeshIndirect( ( phase * 2 + list ) * 3 * sizeof( uint32_t ), 1 );
+		cmd->dispatchMeshIndirect( ( phase * VK_VIS_LISTS + list ) * 3 * sizeof( uint32_t ), 1 );	// Code Modification - SilPOM
 	}
 }
 
@@ -576,10 +613,12 @@ static void VK_ReadStats( void ) {
 	const uint32_t *c = (const uint32_t *)vkr.device->mapBuffer( vkv.readback[slot], nvrhi::CpuAccessMode::Read );
 	if ( c ) {
 		vkSceneStats_t &stats = VK_Scene_MutableStats();
-		stats.visibleInstances = (int)c[4];
-		if ( c[0] > vkv.clusterCapacity || c[1] > vkv.clusterCapacity ) {
-			common->DWarning( "Vulkan: %u / %u clusters requested, r_vkMaxClusters is %u", c[0], c[1], vkv.clusterCapacity );
+		// Code Modification - SilPOM: three lists
+		stats.visibleInstances = (int)c[VK_COUNTER_VISIBLE];
+		if ( c[0] > vkv.clusterCapacity || c[1] > vkv.clusterCapacity || c[2] > vkv.clusterCapacity ) {
+			common->DWarning( "Vulkan: %u / %u / %u clusters requested, r_vkMaxClusters is %u", c[0], c[1], c[2], vkv.clusterCapacity );
 		}
+		// End of Code Modification - SilPOM
 		vkr.device->unmapBuffer( vkv.readback[slot] );
 	}
 }

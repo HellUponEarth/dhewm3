@@ -48,6 +48,12 @@ Displacement height maps (for the engine's compute tessellation, r_vkTessellatio
     the colour map's fine detail (dark = deep);
   * normalized so mid grey is the original surface; the material gets "displacementMap" and
     "displacementParms <depth> 0.5" with a depth in world units from its class (--disp-scale).
+
+Silhouette parallax occlusion mapping (r_vkSilPOM 1):
+  * every material used on a brush face or patch of a map (walls, floors, ceilings, read from the
+    maps/*.map files of your copy) that got a height map also gets the "silPOM" keyword (--no-silpom
+    leaves it out): the engine draws its height map per pixel with real silhouettes and self shadows
+    instead of tessellating it.
 """
 
 import argparse
@@ -1092,6 +1098,64 @@ def burn_material_names(fs):
     return names
 
 
+# Code Modification - SilPOM: the materials of the maps' walls, floors and ceilings. Brush faces in .map
+# files are "( nx ny nz d ) ( ( texture matrix ) ) "material" ...": the plane's normal points out of the
+# brush, so +z is a floor, -z a ceiling and anything else a wall. Patches (curved walls, pipes, arches)
+# count as walls. Editor and tool materials (caulk, clip, triggers) never get drawn and are left out, and
+# so are the materials of animated models (a door frame texture on a brush is fine, a character's isn't).
+SILPOM_FACE_RE = re.compile(
+    r'\(\s*([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+[-+\d.eE]+\s*\)\s*\(\s*\([^()]*\)\s*\([^()]*\)\s*\)\s*"([^"]+)"')
+SILPOM_PATCH_RE = re.compile(r'patchDef[23]\s*\{\s*"([^"]+)"')
+# decals lie on other surfaces (polygonOffset), so they stay flat
+SILPOM_SKIP = ("textures/common/", "textures/editor/", "textures/decals/")
+
+
+def map_surface_materials(fs):
+    """lower case material name -> set of "floor" / "wall" / "ceiling", from every map's brushes and patches"""
+    kinds = {}
+    maps = fs.list("maps/", ".map")
+    for path in maps:
+        data = fs.read(path)
+        if not data:
+            continue
+        text = data.decode("latin-1", "replace")
+        for m in SILPOM_FACE_RE.finditer(text):
+            name = m.group(4).lower()
+            if name.startswith(SILPOM_SKIP):
+                continue
+            try:
+                n = [float(m.group(i)) for i in (1, 2, 3)]
+            except ValueError:
+                continue
+            length = max((n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5, 1e-9)
+            z = n[2] / length
+            kinds.setdefault(name, set()).add("floor" if z > 0.7 else ("ceiling" if z < -0.7 else "wall"))
+        for m in SILPOM_PATCH_RE.finditer(text):
+            name = m.group(1).lower()
+            if not name.startswith(SILPOM_SKIP):
+                kinds.setdefault(name, set()).add("wall")
+    return kinds, len(maps)
+
+
+def add_silpom_lines(fs, lit, edits):
+    """adds "silPOM" to every map wall / floor / ceiling material that got a displacement height map in
+    this run (its displacementMap line is among the edits at the start of its body)"""
+    kinds, num_maps = map_surface_materials(fs)
+    animated = animated_material_names(fs)
+    count = 0
+    for m in lit:
+        where = kinds.get(m.name.lower())
+        if not where or m.name.lower() in animated:
+            continue
+        if not any(st == m.body_open and "displacementMap" in new for st, _en, new in edits.get(m.file, [])):
+            continue
+        line = "\n\tsilPOM\t// d3remaster: map %s\n" % "/".join(sorted(where))
+        edits.setdefault(m.file, []).append((m.body_open, m.body_open, line))
+        count += 1
+    print("%d map wall / floor / ceiling materials use SilPOM (%d maps scanned, engine: r_vkSilPOM 1)" % (count, num_maps))
+# End of Code Modification - SilPOM
+
+
 # Code Modification - Model Displacement
 def animated_material_names(fs):
     """Materials of every md5 (animated) mesh and the skins that replace them: characters,
@@ -1215,6 +1279,10 @@ def main():
     ap.add_argument("--no-displacement", action="store_true", help="no height maps for the engine's displacement")
     ap.add_argument("--disp-scale", type=float, default=1.0, help="scale of the displacement depth of every material")
     ap.add_argument("--disp-size", type=int, default=1024, help="largest height map side")
+    # Code Modification - SilPOM
+    ap.add_argument("--no-silpom", action="store_true",
+                    help="no silPOM keyword on the maps' wall, floor and ceiling materials (they get tessellated instead)")
+    # End of Code Modification - SilPOM
     ap.add_argument("--orm-size", type=int, default=1024, help="largest ORM (PBR) map side")    # Code Modification - Remaster Memory
     # End of Code Modification - Displacement Tessellation
     ap.add_argument("--no-burn", action="store_true", help="don't give zombies and soldiers the demons' burn-away stages")
@@ -1488,6 +1556,12 @@ def main():
             run(job_height, disp_tasks, args.jobs)
         print("%d materials got displacement height maps (engine: r_vkTessellation 1)" % count)
     # End of Code Modification - Displacement Tessellation
+
+    # Code Modification - SilPOM: the maps' walls, floors and ceilings show their height map with silhouette
+    # parallax occlusion mapping (and are not tessellated, see renderer/Vulkan/vk_silpom.cpp)
+    if not args.no_displacement and not args.no_silpom:
+        add_silpom_lines(fs, lit, glass_edits)
+    # End of Code Modification - SilPOM
 
     # material copies: PBR lines inserted, glass materials rebuilt
     for path, edits in glass_edits.items():

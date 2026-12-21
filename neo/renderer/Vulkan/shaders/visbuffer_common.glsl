@@ -9,11 +9,19 @@ layout( std430, set = 0, binding = 1 ) readonly buffer Geometries { Geometry geo
 layout( std430, set = 0, binding = 2 ) readonly buffer Meshlets { Meshlet meshlets[]; };
 
 // the cluster lists: opaque entries from 0, alpha tested ones from view.counts.y
-// counters: [0] opaque total, [1] alpha total, [2] opaque after phase 1, [3] alpha after phase 1,
-//           [4] instances visible this frame (statistics)
+// Code Modification - SilPOM: a third list of SilPOM clusters from 2 * view.counts.y. Each of its clusters
+// is drawn by SILPOM_SPLIT mesh shader workgroups (every triangle becomes a prism of 6 vertexes and 7
+// triangles, more than one workgroup may output).
+// counters: [0..2] list totals, [3..5] list totals after phase 1 (phase 0's counts),
+//           [6] instances visible this frame (statistics)
+const uint VIS_LISTS				= 3u;
 const uint COUNTER_TOTAL			= 0u;
-const uint COUNTER_PHASE1			= 2u;
-const uint COUNTER_VISIBLE			= 4u;
+const uint COUNTER_PHASE1			= 3u;
+const uint COUNTER_VISIBLE			= 6u;
+const uint LIST_SILPOM				= 2u;
+const uint SILPOM_SPLIT				= 4u;
+const uint SILPOM_TRIS				= 31u;	// triangles per workgroup: 31 * 4 >= 124 (a meshlet), 31 * 7 <= 256 primitives
+// End of Code Modification - SilPOM
 
 // world space box of a sphere under an instance transform (uniform scale assumed by the radius)
 float InstanceScale( const vec4 rows[3] ) {

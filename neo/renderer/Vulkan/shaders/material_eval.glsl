@@ -145,6 +145,39 @@ vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * view.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * view.renderSize.w * 2.0 );
 }
 
+// Code Modification - SilPOM: where the SilPOM raster pass (visbuffer_silpom.frag) found the height field.
+// Its depth is in the visibility buffer's depth target; the pixel's view ray crosses the triangle's plane
+// at planeLambda, so the hit is the point of that ray with the stored depth. Mapped into the triangle's
+// prism it gives the barycentric weights of the displaced texture coordinates (silpom_common.glsl).
+#include "silpom_common.glsl"
+
+layout( set = 0, binding = 14 ) uniform texture2D visDepth;
+
+// lambda: barycentric weights at the hit (texture coordinates, vertex attributes); world: the hit point
+void SilPomResolve( Instance inst, Surface surf, Vertex v0, Vertex v1, Vertex v2, vec3 planeLambda, ivec2 pixel,
+		out vec3 lambda, out vec3 world ) {
+	vec3 w0 = TransformPoint( inst.model, v0.position );
+	vec3 w1 = TransformPoint( inst.model, v1.position );
+	vec3 w2 = TransformPoint( inst.model, v2.position );
+	vec3 eye = view.viewOrigin.xyz;
+	vec3 dir = w0 * planeLambda.x + w1 * planeLambda.y + w2 * planeLambda.z - eye;
+	// clip z / clip w along eye + s * dir equals the stored depth
+	vec4 clipEye = view.viewProj * vec4( eye, 1.0 );
+	vec4 clipDir = view.viewProj * vec4( dir, 0.0 );
+	float d = texelFetch( visDepth, pixel, 0 ).r;
+	float denom = d * clipDir.w - clipDir.z;
+	float s = abs( denom ) > 1e-20 ? ( clipEye.z - d * clipEye.w ) / denom : 1.0;
+	world = eye + dir * max( s, 0.0 );
+	SilPomFrame f = SilPomBuildFrame( w0, w1, w2, TransformST( surf.bumpMatrix, v0.st ), TransformST( surf.bumpMatrix, v1.st ),
+		TransformST( surf.bumpMatrix, v2.st ), TransformVector( inst.model, v0.normal + v1.normal + v2.normal ),
+		inst.alphaRef, uintBitsToFloat( inst.pad ) );
+	lambda = f.valid ? SilPomLambda( SilPomToPrism( f, world ) ) : planeLambda;
+	if ( !f.valid ) {
+		world = eye + dir;
+	}
+}
+// End of Code Modification - SilPOM
+
 GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
@@ -159,6 +192,13 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ), vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
+	// Code Modification - SilPOM: every attribute at the height field hit instead of the polygon; the texture
+	// gradients stay the polygon's (the footprint of the pixel on the surface)
+	if ( ( inst.flags & INSTANCE_SILPOM ) != 0u ) {
+		vec3 hitWorld;
+		SilPomResolve( inst, surf, v0, v1, v2, b.lambda, pixel, b.lambda, hitWorld );
+	}
+	// End of Code Modification - SilPOM
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;
 	b.ddy *= rate.y;
@@ -275,6 +315,23 @@ vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, p2 ), 1.0 );
 	vec2 ndc = PixelToNdc( pixel );
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, ndc, vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
+	// Code Modification - SilPOM: the hit point's distance and motion. The hit moves with the polygon point
+	// under it (its offset along the face normal is kept as it is: rotations of SilPOM movers are small).
+	if ( ( inst.flags & INSTANCE_SILPOM ) != 0u ) {
+		vec3 lambda, hitWorld;
+		SilPomResolve( inst, surfaces[cluster.instance], LoadVertex( dynamicPool, vi.x ), LoadVertex( dynamicPool, vi.y ),
+			LoadVertex( dynamicPool, vi.z ), b.lambda, pixel, lambda, hitWorld );
+		vec3 base = p0 * lambda.x + p1 * lambda.y + p2 * lambda.z;
+		vec3 offset = hitWorld - TransformPoint( inst.model, base );
+		viewDepth = ( view.viewProj * vec4( hitWorld, 1.0 ) ).w;
+		vec4 prevHit = view.prevViewProj * vec4( TransformPoint( inst.prevModel, base ) + offset, 1.0 );
+		if ( prevHit.w <= 1e-4 ) {
+			return vec2( 0.0 );
+		}
+		vec2 prevHitNdc = prevHit.xy / prevHit.w;
+		return vec2( ndc.x - prevHitNdc.x, prevHitNdc.y - ndc.y ) * 0.5;
+	}
+	// End of Code Modification - SilPOM
 	vec3 object = p0 * b.lambda.x + p1 * b.lambda.y + p2 * b.lambda.z;
 	viewDepth = dot( b.lambda, vec3( c0.w, c1.w, c2.w ) );	// Code Modification - Vulkan Renderer Stage 5: w is affine
 	vec4 prev = view.prevViewProj * vec4( TransformPoint( inst.prevModel, object ), 1.0 );
