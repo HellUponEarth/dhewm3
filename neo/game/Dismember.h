@@ -36,19 +36,36 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The severed joints are kept in the actor's spawnArgs, which savegames already store, so a
 // loaded game keeps them without a savegame format change. g_dismember 0 (default) does nothing.
+//
+// Code Modification - Limb Damage: with g_limbDamage 1 limbs also come off LIVING enemies. Every hit
+// goes to the limb it lands on as well as to the enemy's health: a limb that took g_limbHealth of
+// the enemy's full health comes off, flies away as a physics gib that trails blood, and a limb
+// in g_limbKillZones (or marked "kill" in the model's .stumps file) kills the enemy outright,
+// bosses included. Hits to the stomach (g_gutJoints) spill the guts once they took g_gutDamage.
+// Cut stumps get their caps from the remaster meshes: the model's <mesh>.stumps file gives each
+// cut joint a bit of shaderParms[10] that turns its cap surface on.
 class idActor;
 class idEntity;
 
 class idDismember {
 public:
 	// after idActor::Damage applied damage to a joint (location) of the actor
-	static void			Damage( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location );
+	static void			Damage( idActor *actor, idEntity *inflictor, idEntity *attacker, const idVec3 &dir, int damage, int location );
 	// re-applies the severed limbs after a savegame was loaded
 	static void			Restore( idActor *actor );
 
 private:
 	static jointHandle_t LimbRoot( idActor *actor, int location, const char *group );
-	static void			Sever( idActor *actor, jointHandle_t root, const idVec3 &dir );
+	static void			Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group );
+	// Code Modification - Limb Damage
+	static int			FullHealth( idActor *actor );
+	static bool			StumpInfo( idActor *actor, const char *jointName, int &bit, bool &kill );
+	static void			ApplyStumpCaps( idActor *actor );
+	static bool			IsKillZone( idActor *actor, const char *group );
+	static bool			IsGutJoint( idActor *actor, int location );
+	static idEntity *	ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed );
+	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );
+	// End of Code Modification - Limb Damage
 };
 // End of Code Modification - Dismemberment
 

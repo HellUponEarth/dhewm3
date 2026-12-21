@@ -147,6 +147,7 @@ void idGoreManager::Clear( void ) {
 	runs.Clear();
 	drips.Clear();
 	emitters.Clear();
+	trails.Clear();		// Code Modification - Limb Damage
 	lastThinkTime = -1;
 }
 
@@ -665,6 +666,108 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 }
 // End of Code Modification - Dismemberment
 
+// Code Modification - Limb Damage
+/*
+================
+idGoreManager::AddTrail
+================
+*/
+void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMaterial ) {
+	if ( !Enabled() || !ent || seconds <= 0.0f || trails.Num() >= 64 ) {
+		return;
+	}
+	const idMaterial *splat = SplatMaterial( splatMaterial );
+	if ( !splat ) {
+		return;
+	}
+	goreTrail_t &t = trails.Alloc();
+	t.ent = ent;
+	t.splat = splat;
+	t.startTime = gameLocal.time;
+	t.endTime = gameLocal.time + SEC2MS( seconds * idMath::Sqrt( Level() ) );
+	t.nextTime = gameLocal.time;
+}
+
+/*
+================
+idGoreManager::ThinkTrails
+
+Drops fall from the limb wherever it is, thick at first and thinning out as it bleeds dry, so a
+limb that tumbles across the floor paints the path it took.
+================
+*/
+void idGoreManager::ThinkTrails( void ) {
+	const float base = Max( g_goreSplatSize.GetFloat(), 1.0f );
+	for ( int i = trails.Num() - 1; i >= 0; i-- ) {
+		goreTrail_t &t = trails[i];
+		idEntity *ent = t.ent.GetEntity();
+		if ( !ent || ent->IsHidden() || gameLocal.time > t.endTime ) {
+			GoreRemoveFast( trails, i );
+			continue;
+		}
+		if ( gameLocal.time < t.nextTime ) {
+			continue;
+		}
+		const idVec3 pos = ent->GetPhysics()->GetAbsBounds().GetCenter();
+		const idVec3 vel = ent->GetPhysics()->GetLinearVelocity() * 0.4f +
+			idVec3( rnd.CRandomFloat(), rnd.CRandomFloat(), rnd.RandomFloat() ) * 30.0f;
+		SpawnDrop( pos, vel, t.splat, NULL, base * ( 0.3f + 0.5f * rnd.RandomFloat() ), false );
+		const float left = idMath::ClampFloat( 0.0f, 1.0f, (float)( t.endTime - gameLocal.time ) / Max( t.endTime - t.startTime, 1 ) );
+		t.nextTime = gameLocal.time + 40 + rnd.RandomInt( 60 ) + idMath::FtoiFast( ( 1.0f - left ) * 500.0f );
+	}
+}
+
+/*
+================
+idGoreManager::GutSpill
+
+The stomach wound pours: a heavy wound bleed pointing down, a gush of slow drops, and a wide pool
+under the body.
+================
+*/
+void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	const char *splatName = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
+	if ( splatName[0] == '\0' ) {
+		splatName = "textures/decals/dsplat2";
+	}
+	const idMaterial *splat = SplatMaterial( splatName );
+	if ( !splat ) {
+		return;
+	}
+	const char *bleedName = ent->spawnArgs.GetString( "smoke_wound_flesh" );
+	const idDeclParticle *bleed = NULL;
+	if ( bleedName[0] != '\0' ) {
+		bleed = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleedName, false ) );
+	}
+	const idVec3 down = GoreGravityDir();
+	idVec3 out = dir;
+	if ( out.Normalize() < 0.001f ) {
+		out = -down;
+	}
+	const float level = Level();
+	idVec3 pour = out * 0.4f + down;
+	pour.Normalize();
+	WoundHit( ent, joint, vec3_zero, origin, pour, splatName, bleed );
+	Spray( origin, down, 0.5f, idMath::FtoiFast( 20.0f * level ), g_goreSpraySpeed.GetFloat() * 0.3f, splat, bleed );
+
+	trace_t tr;
+	if ( gameLocal.clip.TracePoint( tr, origin, origin + down * 256.0f, CONTENTS_SOLID, ent ) &&
+		!( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
+		const float poolSize = Max( g_goreSplatSize.GetFloat(), 1.0f ) * 3.0f * idMath::Sqrt( level );
+		idVec3 right, fwd;
+		down.NormalVectors( right, fwd );
+		for ( int i = 0; i < 3; i++ ) {
+			const idVec3 offset = ( right * rnd.CRandomFloat() + fwd * rnd.CRandomFloat() ) * poolSize * 0.5f;
+			decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );	// a pool is worth going over the budget for
+			Splat( tr.endpos + offset, -tr.c.normal, poolSize * ( 0.6f + 0.5f * rnd.RandomFloat() ), splat );
+		}
+	}
+}
+// End of Code Modification - Limb Damage
+
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;
@@ -923,7 +1026,7 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
-		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() ) {
+		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() ) {
 			Clear();
 		}
 		return;
@@ -940,6 +1043,7 @@ void idGoreManager::Think( void ) {
 	decalsThisFrame = 0;
 
 	ThinkEmitters();
+	ThinkTrails();		// Code Modification - Limb Damage
 	ThinkDrips();
 	ThinkRuns();
 	if ( dt > 0.0f ) {

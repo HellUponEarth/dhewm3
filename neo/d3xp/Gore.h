@@ -65,6 +65,11 @@ public:
 	// Code Modification - Dismemberment: a limb came off at joint ( idDismember::Sever )
 	void				LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
 	// End of Code Modification - Dismemberment
+	// Code Modification - Limb Damage: a severed limb trails blood while it flies and slides
+	// ( idDismember::ThrowGib ), and a stomach wound spills its guts ( idDismember::SpillGuts )
+	void				AddTrail( idEntity *ent, float seconds, const char *splatMaterial );
+	void				GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	// End of Code Modification - Limb Damage
 
 	static bool			Enabled( void );
 
@@ -107,6 +112,16 @@ private:
 		int				nextBleedTime;	// wounds: when the bleed particle is restarted
 	} goreDrip_t;
 
+	// Code Modification - Limb Damage: a bleeding severed limb
+	typedef struct {
+		idEntityPtr<idEntity> ent;
+		const idMaterial *splat;
+		int				startTime;
+		int				endTime;
+		int				nextTime;
+	} goreTrail_t;
+	// End of Code Modification - Limb Damage
+
 	// a particle system that has to be emitted every frame until it finished
 	typedef struct {
 		const idDeclParticle *particle;
@@ -124,6 +139,7 @@ private:
 	idList<goreRun_t>	runs;
 	idList<goreDrip_t>	drips;
 	idList<goreEmitter_t> emitters;
+	idList<goreTrail_t>	trails;		// Code Modification - Limb Damage
 
 	float				Level( void ) const;
 	idVec3				RandomCone( const idVec3 &dir, float spread );
@@ -151,6 +167,7 @@ private:
 	void				ThinkRuns( void );
 	void				ThinkDrips( void );
 	void				ThinkEmitters( void );
+	void				ThinkTrails( void );	// Code Modification - Limb Damage
 
 	bool				WoundPosition( const goreDrip_t &drip, idVec3 &pos, idMat3 &axis ) const;
 };

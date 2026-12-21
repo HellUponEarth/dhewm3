@@ -211,6 +211,7 @@ public:
 
 protected:
 	friend class			idAnimState;
+	friend class			idDismember;	// Code Modification - Limb Damage: hides a severed zombie's head model
 
 	float					fovDot;				// cos( fovDegrees )
 	idVec3					eyeOffset;			// offset of eye relative to physics origin

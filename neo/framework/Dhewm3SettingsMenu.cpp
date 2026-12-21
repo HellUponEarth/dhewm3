@@ -2400,6 +2400,11 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Gore Textures: the mod's own blood decals and particles
 	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
 	// End of Code Modification - Gore Textures
+	// Code Modification - Limb Damage: locational damage and dismemberment
+	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
+	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies, guts spill)", OT_BOOL ),
+	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
+	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),

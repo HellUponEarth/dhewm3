@@ -120,6 +120,37 @@ on ragdolls), and the gore layer sprays blood from the stump, which keeps drippi
 bleed flesh and can be gibbed take part (`"dismember" "0"/"1"` overrides). The severed joints are
 kept in the spawnArgs, so savegames keep them without a format change.
 
+Since the limb damage work, every monster with head, arm or leg damage zones takes part (most stock
+defs, the imp and the bosses included, set neither `mtr_splat_flesh` nor `gib`, so the first rule
+left them out); `"dismember" "0"` still turns it off for a def.
+
+### Limb damage (`g_limbDamage`, mod default 1)
+
+Locational damage on top of the health bar: every hit still costs the enemy health as before, and is
+also counted on the limb it hit.
+
+| cvar | default | |
+|---|---|---|
+| `g_limbDamage` | 0 (mod: 1) | limbs come off living enemies, fly off, guts spill |
+| `g_limbHealth` | 0.5 | damage a limb of a living enemy takes before it comes off, as a share of the enemy's full health (bosses' limbs are as tough as their health bar) |
+| `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
+| `g_gutDamage` | 0.35 | damage to the stomach before the guts spill, as a share of full health (0 = never) |
+| `g_gutJoints` | `waist stomach belly ...` | chest-zone joint names that count as the stomach |
+| `g_limbGibHead` / `Arm` / `Leg`, `g_gutGib` | stock `moveable_item_*_pork` | entityDef thrown for the severed part (a def's `def_limb_<zone>` / `def_guts` wins) |
+| `g_limbGibTime` | 60 | seconds a severed part stays |
+| `g_limbBleedTime` | 8 | seconds it trails blood (longer with more gore) |
+| `g_limbThrowSpeed` | 260 | how fast it flies off |
+
+A severed limb is a physics moveable thrown along the shot and up, tumbling, and the gore layer
+drops blood from it wherever it goes, so it paints its path across the floor. Guts slump out of the
+stomach wound with a heavy downward bleed, a gush of drops and a wide pool. A zombie's separate head
+model is hidden when the neck is cut. Stump caps: the remaster meshes (tools/remaster/d3stumps.py)
+come with `<mesh>.stumps` (`<joint> <bit> <zone> <kill>` per cut); the cut sets that bit of
+`shaderParms[10]`, which turns the cap surface on. The stand-in gibs are the game's own human
+"pork" pieces until our own limb and gut models exist; point the cvars or def keys at those.
+Cost: one entity per severed part (removed after `g_limbGibTime`), a drop every 40-600 ms per
+bleeding part.
+
 With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
 runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
 imp's burn particles. The tool gives their materials (and the zombie heads') the imp's two `parm7`

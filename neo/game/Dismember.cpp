@@ -22,10 +22,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+
 #include "sys/platform.h"
+#include "framework/FileSystem.h"
 
 #include "gamesys/SysCvar.h"
 #include "Actor.h"
+#include "AFEntity.h"
 #include "Game_local.h"
 #include "Gore.h"
 #include "ai/AI.h"
@@ -37,31 +40,79 @@ idCVar g_dismember( "g_dismember", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 idCVar g_dismemberDamage( "g_dismemberDamage", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage a limb has to take (in total) before it comes off a dead enemy", 1.0f, 1000.0f );
 
+// Code Modification - Limb Damage
+idCVar g_limbDamage( "g_limbDamage", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"locational damage: limbs come off living enemies, fly off bleeding, some limbs kill outright, "
+	"stomach hits spill guts (needs g_dismember 1; 0 = limbs only come off the dead)" );
+idCVar g_limbHealth( "g_limbHealth", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage a limb of a living enemy takes before it comes off, as a fraction of the enemy's full health", 0.05f, 5.0f );
+idCVar g_limbKillZones( "g_limbKillZones", "head legs", CVAR_GAME | CVAR_ARCHIVE,
+	"damage zones (head left_arm right_arm legs) whose loss kills an enemy outright, bosses too; "
+	"a monster def can say \"limb_kill_<zone>\" \"0\"/\"1\"" );
+idCVar g_gutDamage( "g_gutDamage", "0.35", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage to the stomach before an enemy's guts spill out, as a fraction of its full health (0 = never)", 0.0f, 5.0f );
+idCVar g_gutJoints( "g_gutJoints", "waist stomach belly abdomen spine1 spine_1 lowerback", CVAR_GAME | CVAR_ARCHIVE,
+	"joint names (parts of names, any case) of the chest zone that count as the stomach" );
+idCVar g_limbGibHead( "g_limbGibHead", "moveable_item_head_pork", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef thrown when a head comes off (a monster def's \"def_limb_head\" wins)" );
+idCVar g_limbGibArm( "g_limbGibArm", "moveable_item_rup_arm_pork", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef thrown when an arm comes off (\"def_limb_left_arm\" / \"def_limb_right_arm\" win)" );
+idCVar g_limbGibLeg( "g_limbGibLeg", "moveable_item_lup_leg_pork", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef thrown when a leg comes off (\"def_limb_legs\" wins)" );
+idCVar g_gutGib( "g_gutGib", "moveable_item_left_waist_pork", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef of the guts that spill out (\"def_guts\" wins; empty = blood only)" );
+idCVar g_limbGibTime( "g_limbGibTime", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"seconds a severed limb stays on the floor", 1.0f, 600.0f );
+idCVar g_limbBleedTime( "g_limbBleedTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"seconds a severed limb trails blood", 0.0f, 60.0f );
+idCVar g_limbThrowSpeed( "g_limbThrowSpeed", "260", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"speed a severed limb flies off at", 0.0f, 2000.0f );
+// End of Code Modification - Limb Damage
+
 static const char *limbGroups[] = { "head", "left_arm", "right_arm", "legs" };
 static const int NUM_LIMB_GROUPS = sizeof( limbGroups ) / sizeof( limbGroups[0] );
 
 // joints that were cut off, as joint names separated by spaces
 static const char *SEVERED_KEY = "remaster_severed";
+// Code Modification - Limb Damage: the guts already came out
+static const char *GUTS_KEY = "remaster_guts";
+// End of Code Modification - Limb Damage
 
 /*
 =====================
 idDismember::Damage
 =====================
 */
-void idDismember::Damage( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location ) {
+void idDismember::Damage( idActor *actor, idEntity *inflictor, idEntity *attacker, const idVec3 &dir, int damage, int location ) {
 	if ( !g_dismember.GetBool() || gameLocal.isMultiplayer || !actor || damage <= 0 || location == INVALID_JOINT ) {
 		return;
 	}
 	if ( !actor->IsType( idAI::Type ) || !actor->GetAnimator()->ModelDef() ) {
 		return;
 	}
-	// things that bleed flesh and can be gibbed; the def may say otherwise
-	const bool fleshy = actor->spawnArgs.GetString( "mtr_splat_flesh" )[0] != '\0' && actor->spawnArgs.GetBool( "gib" );
-	if ( !actor->spawnArgs.GetBool( "dismember", fleshy ? "1" : "0" ) ) {
+	// Code Modification - Limb Damage: every monster with head, arm or leg damage zones takes part.
+	// The first version asked for mtr_splat_flesh and gib, which most stock monster defs (imp, hell
+	// knight, the bosses) do not set, so they never lost a limb. Bots have no such zones; a def can
+	// still say "dismember" "0".
+	if ( !actor->spawnArgs.GetBool( "dismember", "1" ) ) {
 		return;
 	}
+	// End of Code Modification - Limb Damage
 
 	const char *group = actor->GetDamageGroup( location );
+	const bool alive = actor->health > 0;
+
+	// Code Modification - Limb Damage: stomach hits pile up until the guts come out
+	if ( g_limbDamage.GetBool() && g_gutDamage.GetFloat() > 0.0f && !actor->spawnArgs.GetBool( GUTS_KEY ) &&
+		IsGutJoint( actor, location ) ) {
+		const float gut = actor->spawnArgs.GetFloat( "remaster_gutdamage" ) + damage;
+		actor->spawnArgs.SetFloat( "remaster_gutdamage", gut );
+		if ( gut >= g_gutDamage.GetFloat() * FullHealth( actor ) ) {
+			SpillGuts( actor, ( jointHandle_t )location, dir );
+		}
+	}
+	// End of Code Modification - Limb Damage
+
 	int limb;
 	for ( limb = 0; limb < NUM_LIMB_GROUPS; limb++ ) {
 		if ( idStr::Icmp( group, limbGroups[limb] ) == 0 ) {
@@ -82,10 +133,31 @@ void idDismember::Damage( idActor *actor, idEntity *attacker, const idVec3 &dir,
 	const float total = actor->spawnArgs.GetFloat( key ) + damage;
 	actor->spawnArgs.SetFloat( key, total );
 
-	if ( actor->health > 0 || total < g_dismemberDamage.GetFloat() ) {
+	// Code Modification - Limb Damage: living enemies lose a limb once it took its share of their
+	// health; the dead keep the first version's fixed amount
+	float needed = g_dismemberDamage.GetFloat();
+	if ( alive ) {
+		if ( !g_limbDamage.GetBool() ) {
+			return;
+		}
+		needed = g_limbHealth.GetFloat() * FullHealth( actor );
+	}
+	if ( total < needed ) {
 		return;
 	}
-	Sever( actor, root, dir );
+	Sever( actor, root, dir, group );
+
+	// losing this limb kills, whatever is left of the health bar
+	if ( alive && actor->health > 0 ) {
+		int bit;
+		bool stumpKill = false;
+		StumpInfo( actor, jointName, bit, stumpKill );
+		if ( stumpKill || IsKillZone( actor, group ) ) {
+			actor->health = 0;
+			actor->Killed( inflictor, attacker, damage, dir, location );
+		}
+	}
+	// End of Code Modification - Limb Damage
 }
 
 /*
@@ -152,7 +224,7 @@ jointHandle_t idDismember::LimbRoot( idActor *actor, int location, const char *g
 idDismember::Sever
 =====================
 */
-void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir ) {
+void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group ) {
 	idAnimator *animator = actor->GetAnimator();
 
 	// where the cut is, before the limb is collapsed into it
@@ -172,6 +244,20 @@ void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir )
 
 	// blood from the stump; the stump keeps dripping while the body lies there
 	goreManager.LimbBurst( actor, root, origin, dir );
+
+	// Code Modification - Limb Damage: the cap of the stump, the head model of a zombie, and the
+	// limb itself flying off
+	ApplyStumpCaps( actor );
+	const bool head = idStr::Icmp( group, "head" ) == 0;
+	if ( head && actor->head.GetEntity() ) {
+		actor->head.GetEntity()->Hide();
+	}
+	if ( g_limbDamage.GetBool() ) {
+		const char *defName = actor->spawnArgs.GetString( va( "def_limb_%s", group ),
+			head ? g_limbGibHead.GetString() : ( idStr::Icmp( group, "legs" ) == 0 ? g_limbGibLeg.GetString() : g_limbGibArm.GetString() ) );
+		ThrowGib( actor, defName, origin, dir, g_limbThrowSpeed.GetFloat() );
+	}
+	// End of Code Modification - Limb Damage
 
 	actor->UpdateAnimation();
 	actor->UpdateVisuals();
@@ -193,7 +279,198 @@ void idDismember::Restore( idActor *actor ) {
 		const jointHandle_t joint = actor->GetAnimator()->GetJointHandle( token );
 		if ( joint != INVALID_JOINT ) {
 			actor->GetAnimator()->CollapseJoint( joint );
+			// Code Modification - Limb Damage: a zombie's separate head model stays hidden
+			if ( idStr::Icmp( actor->GetDamageGroup( joint ), "head" ) == 0 && actor->head.GetEntity() ) {
+				actor->head.GetEntity()->Hide();
+			}
+			// End of Code Modification - Limb Damage
 		}
 	}
+	ApplyStumpCaps( actor );	// Code Modification - Limb Damage
 }
 // End of Code Modification - Dismemberment
+
+// Code Modification - Limb Damage
+/*
+=====================
+idDismember::FullHealth
+
+The health the monster spawned with: limb and gut amounts are shares of it, so a boss's limbs
+take as much more as its health bar does.
+=====================
+*/
+int idDismember::FullHealth( idActor *actor ) {
+	return Max( actor->spawnArgs.GetInt( "health", "100" ), 20 );
+}
+
+/*
+=====================
+idDismember::StumpInfo
+
+The remaster meshes come with "<mesh>.stumps" beside the .md5mesh (tools/remaster/d3stumps.py):
+one line per cut, "<joint> <bit> <zone> <kill 0/1>". The cap surface of a cut draws while its
+bit of shaderParms[10] is set. Without the file there are no caps and nothing kills by itself.
+=====================
+*/
+bool idDismember::StumpInfo( idActor *actor, const char *jointName, int &bit, bool &kill ) {
+	bit = -1;
+	kill = false;
+	const idRenderModel *model = actor->GetAnimator()->ModelHandle();
+	if ( !model ) {
+		return false;
+	}
+	idStr path = model->Name();
+	path.SetFileExtension( "stumps" );
+	char *text = NULL;
+	const int len = fileSystem->ReadFile( path, ( void ** )&text );
+	if ( len <= 0 || !text ) {
+		return false;
+	}
+	bool found = false;
+	idLexer src( text, len, path, LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES | LEXFL_NOSTRINGESCAPECHARS );
+	idToken joint, num, zone, killFlag;
+	while ( src.ReadToken( &joint ) && src.ReadToken( &num ) && src.ReadToken( &zone ) && src.ReadToken( &killFlag ) ) {
+		if ( joint.Icmp( jointName ) == 0 ) {
+			bit = num.GetIntValue();
+			kill = killFlag.GetIntValue() != 0;
+			found = true;
+			break;
+		}
+	}
+	fileSystem->FreeFile( text );
+	return found && bit >= 0 && bit < 24;	// shaderParms are floats: 24 bits stay exact
+}
+
+/*
+=====================
+idDismember::ApplyStumpCaps
+=====================
+*/
+void idDismember::ApplyStumpCaps( idActor *actor ) {
+	const char *severed = actor->spawnArgs.GetString( SEVERED_KEY );
+	if ( !severed[0] ) {
+		return;
+	}
+	int bits = 0;
+	idLexer src( severed, idStr::Length( severed ), SEVERED_KEY, LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken token;
+	while ( src.ReadToken( &token ) ) {
+		int bit;
+		bool kill;
+		if ( StumpInfo( actor, token, bit, kill ) ) {
+			bits |= 1 << bit;
+		}
+	}
+	if ( bits ) {
+		renderEntity_t *re = actor->GetRenderEntity();
+		re->shaderParms[10] = ( float )( ( int )re->shaderParms[10] | bits );
+		actor->UpdateVisuals();
+	}
+}
+
+/*
+=====================
+idDismember::IsKillZone
+=====================
+*/
+bool idDismember::IsKillZone( idActor *actor, const char *group ) {
+	const char *defKey = va( "limb_kill_%s", group );
+	if ( actor->spawnArgs.FindKey( defKey ) ) {
+		return actor->spawnArgs.GetBool( defKey );
+	}
+	const char *list = g_limbKillZones.GetString();
+	idLexer src( list, idStr::Length( list ), "g_limbKillZones", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken token;
+	while ( src.ReadToken( &token ) ) {
+		if ( token.Icmp( group ) == 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+=====================
+idDismember::IsGutJoint
+=====================
+*/
+bool idDismember::IsGutJoint( idActor *actor, int location ) {
+	if ( idStr::Icmp( actor->GetDamageGroup( location ), "chest" ) != 0 ) {
+		return false;
+	}
+	const char *name = actor->GetAnimator()->GetJointName( ( jointHandle_t )location );
+	if ( !name || !name[0] ) {
+		return false;
+	}
+	const char *list = g_gutJoints.GetString();
+	idLexer src( list, idStr::Length( list ), "g_gutJoints", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken token;
+	while ( src.ReadToken( &token ) ) {
+		if ( idStr::FindText( name, token, false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+=====================
+idDismember::ThrowGib
+
+Spawns the severed part as a moveable thrown along the shot and a little up, tumbling, and lets
+the gore layer trail blood from it while it bleeds out. The stock "pork" gibs stand in until the
+remaster's own limb models exist; a monster def's def_limb_<zone> / def_guts picks another.
+=====================
+*/
+idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed ) {
+	if ( !defName || !defName[0] || !gameLocal.FindEntityDefDict( defName, false ) ) {
+		return NULL;
+	}
+	idVec3 d = dir;
+	if ( d.Normalize() < 0.001f ) {
+		d = actor->GetPhysics()->GetAxis()[0];
+	}
+	idDict args;
+	args.Set( "classname", defName );
+	args.SetVector( "origin", origin + d * 8.0f );
+	args.SetMatrix( "rotation", d.ToMat3() );
+	idEntity *ent = NULL;
+	if ( !gameLocal.SpawnEntityDef( args, &ent ) || !ent ) {
+		return NULL;
+	}
+	idVec3 up = -gameLocal.GetGravity();
+	if ( up.Normalize() < 0.001f ) {
+		up.Set( 0.0f, 0.0f, 1.0f );
+	}
+	idVec3 vel = d * speed + up * ( speed * 0.5f );
+	vel += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * ( speed * 0.2f );
+	ent->GetPhysics()->SetLinearVelocity( vel );
+	ent->GetPhysics()->SetAngularVelocity( idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * 12.0f );
+	ent->PostEventSec( &EV_Remove, g_limbGibTime.GetFloat() );
+
+	const char *splat = actor->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	if ( !splat[0] ) {
+		splat = "textures/decals/dsplat2";
+	}
+	goreManager.AddTrail( ent, g_limbBleedTime.GetFloat(), splat );
+	return ent;
+}
+
+/*
+=====================
+idDismember::SpillGuts
+=====================
+*/
+void idDismember::SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir ) {
+	actor->spawnArgs.SetBool( GUTS_KEY, true );
+	idVec3 origin;
+	idMat3 axis;
+	if ( !actor->GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
+		origin = actor->GetPhysics()->GetAbsBounds().GetCenter();
+	}
+	// the guts slump out of the wound, along the shot and down, not flying like a limb
+	const char *defName = actor->spawnArgs.GetString( "def_guts", g_gutGib.GetString() );
+	ThrowGib( actor, defName, origin, dir, g_limbThrowSpeed.GetFloat() * 0.25f );
+	goreManager.GutSpill( actor, joint, origin, dir );
+}
+// End of Code Modification - Limb Damage

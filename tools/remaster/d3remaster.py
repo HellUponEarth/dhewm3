@@ -1971,6 +1971,8 @@ seta g_shotgunSpreadScale 0.65
 seta g_gore 1
 // brutal deaths: limbs come off, every dead enemy burns away like the demons
 seta g_dismember 1
+// limb damage: limbs come off living enemies and fly off bleeding, head and legs kill, guts spill
+seta g_limbDamage 1
 seta g_burnAllEnemies 1
 // survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light
 seta g_clipSizeScale 0.6667
