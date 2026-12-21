@@ -74,7 +74,7 @@ try:
 except ImportError:
     sys.exit("d3remaster: needs numpy and Pillow  ->  python -m pip install numpy pillow")
 
-VERSION = "1.15"
+VERSION = "1.16"
 
 # ---------------------------------------------------------------------------------------------
 # Virtual file system: pk4 archives in alphabetical order, later ones win, loose files win last
@@ -1369,6 +1369,10 @@ def main():
     mod_src = os.path.abspath(args.mod_source)
     if os.path.isdir(mod_src):
         install_mod_source(mod_src, out_dir)
+        # Code Modification - Gore Textures
+        if not shared:
+            write_base_gore_pk4(mod_src, os.path.abspath(args.game[0]))
+        # End of Code Modification - Gore Textures
         # Code Modification - Remaster Installer: the launcher's mod list tells the two apart
         if shared:
             with open(os.path.join(out_dir, "description.txt"), "w") as f:
@@ -1729,6 +1733,37 @@ def main():
 
 MOD_SOURCE_SKIP = {"readme.md", ".gitignore", ".keep"}
 
+# Code Modification - Gore Textures: our own blood textures also go into the standard game (the user
+# asked for them there too): they are packed into <Doom 3>/base/zz_d3remaster_gore.pk4 instead of the
+# mod folder. The mod still sees them, because base is searched under every mod; one copy keeps
+# the materials from being defined twice.
+GORE_PK4 = "zz_d3remaster_gore.pk4"
+
+
+def is_gore_file(rel):
+    rel = rel.replace("\\", "/").lower()
+    return rel.startswith("textures/d3remaster/gore/") or os.path.basename(rel) in (
+        "zz_d3remaster_gore.mtr", "zz_d3remaster_gore.prt")
+
+
+def write_base_gore_pk4(src, base_dir):
+    entries = []
+    for root, _dirs, names in os.walk(src):
+        for n in names:
+            rel = os.path.relpath(os.path.join(root, n), src).replace("\\", "/")
+            if is_gore_file(rel):
+                entries.append((rel.lower(), os.path.join(root, n)))
+    if not entries:
+        return
+    dst = os.path.join(base_dir, GORE_PK4)
+    tmp = dst + ".part"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for arc, path in sorted(entries):
+            z.write(path, arc)
+    os.replace(tmp, dst)
+    print("%d gore files of our own -> %s (standard game and mods)" % (len(entries), dst))
+# End of Code Modification - Gore Textures
+
 
 def install_mod_source(src, out_dir):
     copied = 0
@@ -1740,6 +1775,13 @@ def install_mod_source(src, out_dir):
             if n.lower() in MOD_SOURCE_SKIP:
                 continue
             rel = os.path.normpath(os.path.join(rel_root, n))
+            # Code Modification - Gore Textures: these live in base (write_base_gore_pk4)
+            if is_gore_file(rel):
+                stale = os.path.join(out_dir, rel.lower())
+                if os.path.exists(stale):
+                    os.remove(stale)      # left by tool 1.15
+                continue
+            # End of Code Modification - Gore Textures
             dst = os.path.join(out_dir, rel.lower())
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(os.path.join(root, n), dst)
@@ -1927,8 +1969,6 @@ seta g_shotgunDamageScale 2.5
 seta g_shotgunSpreadScale 0.65
 // gore: Game options > Gore Amount (0 off, 1 standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x)
 seta g_gore 1
-// realistic blood: our own pools, drop splats, ceiling stains, wall streaks, drips and spurts
-seta g_goreTextures 1
 // brutal deaths: limbs come off, every dead enemy burns away like the demons
 seta g_dismember 1
 seta g_burnAllEnemies 1

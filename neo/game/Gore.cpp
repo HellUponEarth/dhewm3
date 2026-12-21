@@ -62,12 +62,14 @@ static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.6", CVAR_GAME | CVA
 static idCVar g_goreWoundDripRate( "g_goreWoundDripRate", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: how many times faster than the first version a wound drips (1 = first version)", 0.25f, 8.0f );
 // End of Code Modification - Gore Amount
-// Code Modification - Gore Textures: the d3remaster mod ships realistic blood decals and particles
-// (materials/zz_d3remaster_gore.mtr, particles/zz_d3remaster_gore.prt). Off keeps the monsters' own
-// splat material and wound particles, so the base game is unchanged; the mod's default.cfg turns it on.
-static idCVar g_goreTextures( "g_goreTextures", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+// Code Modification - Gore Textures: realistic blood decals and particles of our own
+// (materials/zz_d3remaster_gore.mtr, particles/zz_d3remaster_gore.prt), which the remaster installer
+// packs into base/zz_d3remaster_gore.pk4 for the standard game and the mods. On by default (the
+// user's choice): without those files every lookup fails and the monsters' own splat material and
+// wound particles are used, so a game without them looks as before. 0 always keeps the original.
+static idCVar g_goreTextures( "g_goreTextures", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"gore: use the d3remaster blood textures (floor pools, drop splats, ceiling stains, wall runs, drips and spurts) "
-	"in place of each monster's own splat; needs the mod's d3remaster/gore materials" );
+	"in place of each monster's own splat; needs base/zz_d3remaster_gore.pk4 from the remaster installer" );
 static const char *GORE_TEX_WALLRUN		= "d3remaster/gore/wallrun";
 static const char *GORE_TEX_CEILING		= "d3remaster/gore/ceiling";
 static const char *GORE_PRT_DRIP		= "d3remaster/gore/drip";

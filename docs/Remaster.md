@@ -26,7 +26,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | `g_goreMaxDrops` | 1536 | drops in flight at most |
 | `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
 | `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
-| `g_goreTextures` | 0 (mod: 1) | use the mod's own blood textures (below) in place of the monster's splat |
+| `g_goreTextures` | 1 | use the mod's own blood textures (below) in place of the monster's splat |
 
 What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
 the shooter and upwards; they splat where they land. Splats on walls can run down the wall as
@@ -49,8 +49,9 @@ only red blood is replaced (a splat material named `*splat*` or `*blood*`): big 
 become one of four pools, single drops leave small drop splats, ceilings get a soaked stain with
 hanging drips, a drop that hits a wall leaves one streak decal turned to run down the wall (instead
 of the chain of round splats), drips are a single falling drop, and hits and pumping wounds throw a
-spurt of droplets with a short spray along the wound. Missing materials fall back to the stock
-splat. The stump caps and the tiling wet blood are defined (`d3remaster/gore/stump_human`,
+spurt of droplets with a short spray along the wound. The installer (tool 1.16) packs these files into
+`<Doom 3>/base/zz_d3remaster_gore.pk4`, so the standard game gets the new blood too (and the mods
+see it through base); without that pk4, or with `g_goreTextures 0`, the stock splat is used. The stump caps and the tiling wet blood are defined (`d3remaster/gore/stump_human`,
 `stump_demon`, `wet`) for the Blender limb stubs; no code uses them yet. Cost: the same number of
 decals as before; the spurt adds about 30 particles per hit.
 

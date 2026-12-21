@@ -1,6 +1,7 @@
 // d3remaster gore materials (our own art: CC BY-NC-SA 4.0, see LICENSE.txt).
 // Made from the Gore_System_Textures set by tools/remaster/make_gore_textures.py.
-// Used by idGoreManager when g_goreTextures is 1 (the mod's default.cfg turns it on).
+// Used by idGoreManager when g_goreTextures is 1 (default). The installer packs them into
+// <Doom 3>/base/zz_d3remaster_gore.pk4, so the standard game and the mods all get them.
 //
 // Decals darken what they land on like the stock blood (textures/decals/dsplat2): the image is
 // "1 - how much light the blood lets through", drawn with gl_zero, gl_one_minus_src_color, and
