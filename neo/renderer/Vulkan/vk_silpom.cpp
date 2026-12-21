@@ -108,6 +108,11 @@ bool VK_SilPom_Wanted( const drawSurf_t *surf ) {
 	if ( surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f || material->TestMaterialFlag( MF_POLYGONOFFSET ) ) {
 		return false;
 	}
+	// animated models (MD5) get new vertexes every frame: a material shared by a wall and a character stays
+	// flat (or tessellated) on the character
+	if ( surf->space->entityDef && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC ) {
+		return false;
+	}
 	return material->IsSilPOM();
 }
 

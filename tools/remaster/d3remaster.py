@@ -1102,7 +1102,8 @@ def burn_material_names(fs):
 # files are "( nx ny nz d ) ( ( texture matrix ) ) "material" ...": the plane's normal points out of the
 # brush, so +z is a floor, -z a ceiling and anything else a wall. Patches (curved walls, pipes, arches)
 # count as walls. Editor and tool materials (caulk, clip, triggers) never get drawn and are left out, and
-# so are the materials of animated models (a door frame texture on a brush is fine, a character's isn't).
+# materials also used by animated models get the wall depth back (their displacementParms are made for the
+# models): the engine keeps SilPOM off animated models itself (vk_silpom.cpp).
 SILPOM_FACE_RE = re.compile(
     r'\(\s*([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+[-+\d.eE]+\s*\)\s*\(\s*\([^()]*\)\s*\([^()]*\)\s*\)\s*"([^"]+)"')
 SILPOM_PATCH_RE = re.compile(r'patchDef[23]\s*\{\s*"([^"]+)"')
@@ -1137,7 +1138,7 @@ def map_surface_materials(fs):
     return kinds, len(maps)
 
 
-def add_silpom_lines(fs, lit, edits):
+def add_silpom_lines(fs, lit, edits, scale):
     """adds "silPOM" to every map wall / floor / ceiling material that got a displacement height map in
     this run (its displacementMap line is among the edits at the start of its body)"""
     kinds, num_maps = map_surface_materials(fs)
@@ -1145,11 +1146,14 @@ def add_silpom_lines(fs, lit, edits):
     count = 0
     for m in lit:
         where = kinds.get(m.name.lower())
-        if not where or m.name.lower() in animated:
+        if not where:
             continue
         if not any(st == m.body_open and "displacementMap" in new for st, _en, new in edits.get(m.file, [])):
             continue
         line = "\n\tsilPOM\t// d3remaster: map %s\n" % "/".join(sorted(where))
+        if m.name.lower() in animated or ( m.name.startswith("models/") and classify(m) == "flesh" ):
+            depth = DISP_DEPTH.get(classify(m), DISP_DEPTH["generic"]) * scale
+            line += "\tsilPOMParms %.2f 0.5\t// d3remaster: wall depth, the displacement depth is the models'\n" % depth
         edits.setdefault(m.file, []).append((m.body_open, m.body_open, line))
         count += 1
     print("%d map wall / floor / ceiling materials use SilPOM (%d maps scanned, engine: r_vkSilPOM 1)" % (count, num_maps))
@@ -1526,10 +1530,14 @@ def main():
             nl = first_leaf(m.bump, "normal")
             hl = first_leaf(m.bump, "height")
             dpath = resolved.get(dl.lower()) if dl else None
-            if not dpath:
-                continue
             npath = resolved.get(nl.lower()) if nl else None
             hpath = resolved.get(hl.lower()) if hl else None
+            # Code Modification - SilPOM: some map materials name a colour map the game doesn't ship (it
+            # draws them black); their normal or height map still gives the relief and names the height map
+            src = dpath or npath or hpath
+            if not src:
+                continue
+            # End of Code Modification - SilPOM
             cls = classify(m)
             depth = DISP_DEPTH.get(cls, DISP_DEPTH["generic"]) * args.disp_scale
             # Code Modification - Model Displacement: characters, monsters and other animated models
@@ -1539,7 +1547,7 @@ def main():
             # End of Code Modification - Model Displacement
             if depth <= 0:
                 continue
-            disp_rel = os.path.splitext(dpath[1])[0] + "_disp.tga"
+            disp_rel = os.path.splitext(src[1])[0] + "_disp.tga"    # Code Modification - SilPOM: src, not only dpath
             disp_path = os.path.join(out_dir, disp_rel)
             # Code Modification - Model Displacement: model height maps from before the atlas masking are redone
             model_stale = disp_rel.startswith("models/") and os.path.exists(disp_path) and \
@@ -1560,7 +1568,7 @@ def main():
     # Code Modification - SilPOM: the maps' walls, floors and ceilings show their height map with silhouette
     # parallax occlusion mapping (and are not tessellated, see renderer/Vulkan/vk_silpom.cpp)
     if not args.no_displacement and not args.no_silpom:
-        add_silpom_lines(fs, lit, glass_edits)
+        add_silpom_lines(fs, lit, glass_edits, args.disp_scale)
     # End of Code Modification - SilPOM
 
     # material copies: PBR lines inserted, glass materials rebuilt
