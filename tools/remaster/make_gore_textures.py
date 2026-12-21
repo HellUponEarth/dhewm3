@@ -83,8 +83,10 @@ def fit(rgb, cap):
 
 
 def save(path, arr, mode):
+    blur = mode == "RGB"
+    mode = "RGB" if mode == "RGB_NB" else mode
     img = Image.fromarray(np.clip(arr * 255 + 0.5, 0, 255).astype(np.uint8), mode)
-    if mode == "RGB":
+    if blur:
         # decals: a light blur takes the grain of the source images out, so pools look wet and
         # smooth instead of rough
         img = img.filter(ImageFilter.GaussianBlur(max(1.0, img.size[0] / 256.0 * 1.2)))
@@ -118,6 +120,31 @@ def particle(rgb):
     a = coverage(rgb)[:, :, None]
     colour = blood_grade(np.clip(rgb / np.maximum(a, 1e-3), 0.0, 1.0))
     return np.concatenate([colour, a], axis=2)
+
+
+# Code Modification - Wet Blood: lit decals (renderer decal pass, PR 90). The splats become real
+# surfaces: an RGBA diffuse map (dark red albedo, coverage in alpha), a normal map from the blood's
+# thickness and a shared wet specular map; the material's pbrParms makes the surface glossy.
+def smooth(arr, radius):
+    out = []
+    for ch in range(arr.shape[2]):
+        img = Image.fromarray(np.clip(arr[:, :, ch] * 255 + 0.5, 0, 255).astype(np.uint8), "L")
+        out.append(np.asarray(img.filter(ImageFilter.GaussianBlur(radius))).astype(np.float32) / 255.0)
+    return np.stack(out, axis=2)
+
+
+def wet_decal(out, name, rgb, size):
+    rgb = fit(rgb, size)
+    rgb = smooth(rgb, max(1.0, size / 256.0 * 1.2))
+    a = coverage(rgb)[:, :, None]
+    colour = np.clip(rgb / np.maximum(a, 1e-3), 0.0, 1.0)
+    lum = colour.mean(axis=2, keepdims=True)
+    # albedo of fresh blood: deep red, darker where it pools thick
+    albedo = np.concatenate([0.16 + 0.22 * lum, 0.008 + 0.02 * lum, 0.008 + 0.02 * lum], axis=2)
+    save(os.path.join(out, name + "_d.tga"), np.concatenate([albedo, a], axis=2), "RGBA")
+    height = smooth(a, max(1.5, size / 256.0 * 2.0))[:, :, 0]
+    save(os.path.join(out, name + "_n.tga"), normal_map(height, size / 64.0), "RGB_NB")
+# End of Code Modification - Wet Blood
 
 
 def normal_map(height, strength):
@@ -170,6 +197,17 @@ def main():
     save(os.path.join(out, "wallrun.tga"), fit(decal(wall), 1024), "RGB")
     spray = crop(load(src, "Limb_Spurt_Arterial_Spray"), square=False)
     save(os.path.join(out, "spray.tga"), fit(particle(spray), 1024), "RGBA")
+
+    # Code Modification - Wet Blood: lit versions of the decals
+    for i, c in enumerate([floor[0][0], floor[0][1], floor[1][0], floor[1][1]]):
+        wet_decal(out, "wet_floor%d" % (i + 1), crop(c), 512)
+    for i, c in enumerate(drops[3]):
+        wet_decal(out, "wet_drop%d" % (i + 1), crop(c), 256)
+    wet_decal(out, "wet_ceiling", crop(load(src, "Ceiling_Drop_Source")), 1024)
+    wet_decal(out, "wet_wallrun", wall, 1024)
+    # wet sheen: bright, a little red (direct light specular takes this colour)
+    save(os.path.join(out, "wet_s.tga"), np.tile(np.array([0.62, 0.42, 0.40], np.float32), (8, 8, 1)), "RGB_NB")
+    # End of Code Modification - Wet Blood
 
     wet = load(src, "Tilable_Wet_Blood")
     save(os.path.join(out, "wet_d.jpg"), wet, "RGB")

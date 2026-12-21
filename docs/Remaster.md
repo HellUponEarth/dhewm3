@@ -20,6 +20,7 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
 | `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
 | `g_goreBodyRuns` | 1 | chance that a wound sends blood running down the side of the body (overlay on the model, grows over about a second; needs `g_goreTextures`) |
+| `g_goreWetBlood` | 1 | lit blood decals (`d3remaster/gore/wet/*`): diffuse with coverage in alpha, a thickness normal map, a wet specular map and `pbrParms` roughness 0.12-0.18, blended into the G-buffer by the Vulkan decal pass, so blood takes the light and reflects; dark where the room is dark. 0 = the unlit stains |
 | `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
 | `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
 | `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |

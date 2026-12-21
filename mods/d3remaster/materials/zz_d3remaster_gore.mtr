@@ -158,6 +158,245 @@ d3remaster/gore/wallrun
 	}
 }
 
+
+// --- wet (lit) blood: g_goreWetBlood ------------------------------------------------------
+// Code Modification - Wet Blood: the same splats as lit decals. The Vulkan renderer blends a decal
+// with a diffusemap stage into the G-buffer (albedo, normal, specular), so the blood takes the
+// room's light, its normal map gives the pools some thickness and pbrParms makes the surface under
+// it glossy for reflections. Coverage is the diffuse alpha times the vertex colour, which
+// decalInfo fades to 0. Lit blood is dark where the room is dark, like the walls.
+d3remaster/gore/wet/splat_floor1
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor1_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor1_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor1_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_floor2
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor2_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor2_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor2_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_floor3
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor3_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor3_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor3_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_floor4
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor4_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor4_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor4_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_drop1
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop1_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop1_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop1_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_drop2
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop2_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop2_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop2_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_drop3
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop3_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop3_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop3_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/splat_drop4
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop4_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.12 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop4_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop4_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/ceiling
+{
+	qer_editorimage textures/d3remaster/gore/wet_ceiling_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.18 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_ceiling_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_ceiling_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/wet/wallrun
+{
+	qer_editorimage textures/d3remaster/gore/wet_wallrun_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.15 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_wallrun_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_wallrun_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+// End of Code Modification - Wet Blood
+
 // --- particles ----------------------------------------------------------------------------
 // colour already divided by alpha, so plain alpha blending shows the dark edge of a drop
 d3remaster/gore/drop {

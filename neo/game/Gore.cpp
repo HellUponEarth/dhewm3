@@ -73,6 +73,22 @@ static idCVar g_goreTextures( "g_goreTextures", "1", CVAR_GAME | CVAR_ARCHIVE | 
 static const char *GORE_TEX_WALLRUN		= "d3remaster/gore/wallrun";
 static const char *GORE_TEX_CEILING		= "d3remaster/gore/ceiling";
 static const char *GORE_PRT_DRIP		= "d3remaster/gore/drip";
+// Code Modification - Wet Blood: lit versions of the blood decals, d3remaster/gore/wet/<name>
+static idCVar g_goreWetBlood( "g_goreWetBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"gore: blood decals are lit, wet and glossy (they take the room's light and reflections, and are dark in "
+	"dark places); 0 = the unlit blood stains" );
+
+static const idMaterial *GoreDecalMaterial( const char *name ) {
+	static const char prefix[] = "d3remaster/gore/";
+	if ( g_goreWetBlood.GetBool() && idStr::Icmpn( name, prefix, sizeof( prefix ) - 1 ) == 0 ) {
+		const idMaterial *wet = declManager->FindMaterial( va( "d3remaster/gore/wet/%s", name + sizeof( prefix ) - 1 ), false );
+		if ( wet ) {
+			return wet;
+		}
+	}
+	return declManager->FindMaterial( name, false );
+}
+// End of Code Modification - Wet Blood
 static const char *GORE_PRT_SPURT		= "d3remaster/gore/spurt";
 // End of Code Modification - Gore Textures
 // Code Modification - Gore Debug
@@ -343,7 +359,7 @@ const idMaterial *idGoreManager::GoreTexture( const idVec3 &intoSurface, float s
 	} else {
 		name = va( "d3remaster/gore/splat_drop%d", 1 + rnd.RandomInt( 4 ) );
 	}
-	return declManager->FindMaterial( name, false );
+	return GoreDecalMaterial( name );	// Code Modification - Wet Blood
 }
 
 /*
@@ -359,7 +375,7 @@ bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float
 	if ( !g_decals.GetBool() || decalsThisFrame >= GORE_MAX_DECALS ) {
 		return false;
 	}
-	const idMaterial *material = declManager->FindMaterial( GORE_TEX_WALLRUN, false );
+	const idMaterial *material = GoreDecalMaterial( GORE_TEX_WALLRUN );	// Code Modification - Wet Blood
 	if ( !material ) {
 		return false;
 	}
@@ -902,7 +918,7 @@ The wall run image projected onto the model: s across the streak, t from the wou
 ================
 */
 bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length ) {
-	const idMaterial *material = declManager->FindMaterial( GORE_TEX_WALLRUN, false );
+	const idMaterial *material = GoreDecalMaterial( GORE_TEX_WALLRUN );	// Code Modification - Wet Blood
 	const renderEntity_t *re = ent->GetRenderEntity();
 	if ( !material || !re || ent->GetModelDefHandle() < 0 || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
 		return false;

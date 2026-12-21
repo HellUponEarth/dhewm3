@@ -2121,6 +2121,7 @@ REMASTER_GAME_PAGES = [
     ("GORE", [
         ("Gore Amount", "g_gore", "choice", ("Off;Standard;2X;4X;8X;16X", "0;1;2;3;4;5")),
         ("Realistic Blood Textures", "g_goreTextures", "choice", BOOL),
+        ("Wet Lit Blood", "g_goreWetBlood", "choice", BOOL),
         ("Dismemberment", "g_dismember", "choice", BOOL),
         ("Limb Damage", "g_limbDamage", "choice", BOOL),
         ("Limb Toughness", "g_limbHealth", "slider", (0.1, 2.0, 0.1)),

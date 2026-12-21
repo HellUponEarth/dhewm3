@@ -2399,6 +2399,7 @@ static CVarOption gameOptions[] = {
 	// End of Code Modification - Gore Slider
 	// Code Modification - Gore Textures: the mod's own blood decals and particles
 	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
+	CVarOption( "g_goreWetBlood", "Wet Lit Blood (glossy, takes the room's light)", OT_BOOL ),	// Code Modification - Wet Blood
 	// End of Code Modification - Gore Textures
 	// Code Modification - Limb Damage: locational damage and dismemberment
 	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
