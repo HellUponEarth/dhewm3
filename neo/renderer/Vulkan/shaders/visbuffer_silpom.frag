@@ -25,7 +25,7 @@ layout( push_constant ) uniform DrawParms {
 layout( location = 0 ) perprimitiveEXT flat in uint inId;
 layout( location = 1 ) perprimitiveEXT flat in uint inHeight;
 layout( location = 2 ) perprimitiveEXT flat in vec4 inEyePrism;	// w: the depth in world units
-layout( location = 3 ) perprimitiveEXT flat in vec4 inEyeUV;
+layout( location = 3 ) perprimitiveEXT flat in vec4 inEyeUV;	// z: the prism height of the polygon (bias)
 layout( location = 4 ) in vec3 inPrism;
 layout( location = 5 ) in vec2 inUV;
 layout( location = 6 ) in vec3 inWorld;
@@ -53,7 +53,17 @@ void main() {
 	int steps = SilPomSteps( cosine, parms.steps & 0xffffu, parms.steps >> 16u );
 	float t;
 	if ( !SilPomMarch( inHeight, inPrism, dq, inUV, duv, tEnd, gx, gy, steps, t ) ) {
-		discard;
+		// Code Modification - SilPOM: a miss is a silhouette only where the ray leaves the prism above the
+		// polygon's own plane (outward relief, r_vkSilPOMOutward): past that, the eye really sees what lies
+		// behind. A ray that leaves through a side wall or the bottom below the plane is under the original,
+		// closed surface (edges of a face whose neighbor isn't SilPOM, corners, a face's edge when rounding
+		// leaves no room to march): discarding it opened holes through floors and walls into the void.
+		// It stops at its exit instead, on the prism's wall.
+		if ( inPrism.z + dq.z * tEnd > inEyeUV.z + 1e-3 ) {
+			discard;
+		}
+		t = tEnd;
+		// End of Code Modification - SilPOM
 	}
 	vec3 world = inWorld + dWorld * t;
 	vec4 clip = view.viewProj * vec4( world, 1.0 );

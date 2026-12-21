@@ -47,7 +47,7 @@ const uint DRAWVERT_FLOATS = 15u;
 layout( location = 0 ) perprimitiveEXT flat out uint outId[];
 layout( location = 1 ) perprimitiveEXT flat out uint outHeight[];		// height map: bindless slot | sampler << 24
 layout( location = 2 ) perprimitiveEXT flat out vec4 outEyePrism[];		// the eye in prism space, w the depth in world units
-layout( location = 3 ) perprimitiveEXT flat out vec4 outEyeUV[];		// its height map coordinates (zw unused)
+layout( location = 3 ) perprimitiveEXT flat out vec4 outEyeUV[];		// its height map coordinates, z the prism height of the polygon (bias), w unused
 layout( location = 4 ) out vec3 outPrism[];		// prism coordinates (exact when interpolated: the map is affine)
 layout( location = 5 ) out vec2 outUV[];		// height map coordinates
 layout( location = 6 ) out vec3 outWorld[];		// world position
@@ -183,7 +183,7 @@ void main() {
 		outId[pb + p] = id;
 		outHeight[pb + p] = inst.alphaTexture;
 		outEyePrism[pb + p] = vec4( eye, inst.alphaRef );
-		outEyeUV[pb + p] = vec4( eyeUV, 0.0, 0.0 );
+		outEyeUV[pb + p] = vec4( eyeUV, bias, 0.0 );
 		bool cull = hidden || !entered[( p + 1u ) / 2u] || ClipCulled( clip[face.x], clip[face.y], clip[face.z] );
 		CullPrimitive( pb + p, cull );
 	}
