@@ -8,8 +8,10 @@
 #   4. a pk4 with all of it (models/md5/...), plus our own mod content these need (stump, eye and
 #      intestine materials, the glow texture, the intestines model, ragdoll and def)
 #
-# Doom 3's meshes go into <game>/d3remaster/zz_d3remaster_meshes.pk4, Resurrection of Evil's own
-# into <game>/d3remaster_roe/zz_d3remaster_meshes_roe.pk4 when that folder exists. Each step is
+# Doom 3's meshes go into <game>/d3remaster/zzz_d3remaster_meshes.pk4; <game>/d3remaster_roe gets its
+# own zzz_d3remaster_meshes.pk4 with the Doom 3 meshes and Resurrection of Evil's (that mod does not
+# read the Doom 3 mod's folder). "zzz_" loads after the remaster's own pk4s, and the installer, which
+# rebuilds the zz_d3remaster_* pk4s, leaves it alone. Each step is
 # written into --work and the next step reads it, so a step can be looked at on its own.
 #
 # Copyright (C) 2026 the Dhewm3Enhanced contributors. GPL v3 or later, see COPYING.txt.
@@ -93,17 +95,20 @@ def build(a, part):
     return final
 
 
-def pack(tree, pk4, own):
+def pack(trees, pk4, own):
     tmp = pk4 + ".tmp"
     n = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, _, files in os.walk(tree):
-            for f in files:
-                if not f.lower().endswith((".md5mesh", ".stumps")):
-                    continue
-                s = os.path.join(root, f)
-                z.write(s, os.path.relpath(s, tree).replace("\\", "/"))
-                n += 1
+        files = {}
+        for tree in trees:  # a later tree wins
+            for root, _, names in os.walk(tree):
+                for f in names:
+                    if f.lower().endswith((".md5mesh", ".stumps")):
+                        src = os.path.join(root, f)
+                        files[os.path.relpath(src, tree).replace("\\", "/")] = src
+        for rel in sorted(files):
+            z.write(files[rel], rel)
+            n += 1
         if own:
             for rel in OWN_FILES:
                 s = os.path.join(MOD_SRC, rel)
@@ -123,16 +128,15 @@ def main():
     ap.add_argument("--levels", default="2")
     ap.add_argument("--no-hipoly", action="store_true")
     a = ap.parse_args()
-    for part, mod, name, own in (("doom3", "d3remaster", "zz_d3remaster_meshes.pk4", True),
-                                 ("roe", "d3remaster_roe", "zz_d3remaster_meshes_roe.pk4", False)):
-        tree = build(a, part)
-        if tree is None:
-            continue
+    d3 = build(a, "doom3")
+    roe = build(a, "roe")
+    for mod, trees in (("d3remaster", [d3]), ("d3remaster_roe", [d3, roe])):
+        trees = [t for t in trees if t]
         mod_dir = os.path.join(a.game, mod)
-        if not os.path.isdir(mod_dir):
-            print("%s missing: %s meshes not installed" % (mod_dir, part))
+        if not trees or not os.path.isdir(mod_dir):
+            print("%s: nothing to install or folder missing" % mod_dir)
             continue
-        pack(tree, os.path.join(mod_dir, name), own)
+        pack(trees, os.path.join(mod_dir, "zzz_d3remaster_meshes.pk4"), True)
 
 
 if __name__ == "__main__":
