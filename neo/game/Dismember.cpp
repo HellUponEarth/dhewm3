@@ -515,7 +515,7 @@ void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damage
 	if ( damageDef.GetFloat( "radius" ) <= 0.0f || gameLocal.GameState() != GAMESTATE_ACTIVE ) {
 		return;		// not an explosion
 	}
-	if ( damage < g_goreExplodeDamage.GetFloat() || !actor->IsType( idAI::Type ) ||
+	if ( damage < g_goreExplodeDamage.GetFloat() || !actor->IsType( idAI::Type ) || actor->IsHidden() ||
 		!actor->spawnArgs.GetBool( "dismember", "1" ) || actor->spawnArgs.GetBool( "remaster_exploded" ) ) {
 		return;
 	}
@@ -529,7 +529,11 @@ void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damage
 
 	// the red mist: the gore layer's gib burst (sprays, ceiling, pool), on top of the stock gib
 	goreManager.RedMist( actor, blast, damageDef );
-	actor->Gib( blast, damageDefName );
+	// the stock gib only where the monster def has it set up, like idActor::Damage; Gib on an
+	// enemy without "gib" crashed (NULL entity in idAFEntity_Gibbable::Gib)
+	if ( actor->spawnArgs.GetBool( "gib" ) ) {
+		actor->Gib( blast, damageDefName );
+	}
 	actor->Hide();
 	if ( actor->head.GetEntity() ) {
 		actor->head.GetEntity()->Hide();
