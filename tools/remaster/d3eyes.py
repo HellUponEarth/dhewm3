@@ -103,8 +103,8 @@ def uv_hits(model, mesh, pos, u, v):
     return hits
 
 
-def add_eye(model, out, p, n, weights, radius, max_weights):
-    """a low dome over the eye, facing out along n"""
+def add_eye(model, out, p, n, weights, radius, max_weights, skin):
+    """a low dome over the eye, facing out along n, lifted clear of the skin around it"""
     ax = md5.norm(md5.cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0)))
     ay = md5.cross(n, ax)
     w = sorted(weights.items(), key=lambda kv: -kv[1])[:max_weights]
@@ -118,7 +118,17 @@ def add_eye(model, out, p, n, weights, radius, max_weights):
         out.verts.append((uv[0], uv[1], ws, len(w)))
         return len(out.verts) - 1
 
-    # lifted off the skin a little so it isn't buried in it, highest in the middle
+    # Eyes sit in sockets: the brow and cheeks around them rise above the eye's tangent plane (more
+    # so on d3hipoly meshes) and would bury a dome laid on that plane. Lift the whole dome above
+    # the highest skin point within its reach, plus a small gap.
+    lift = 0.0
+    for q in skin:
+        d = md5.sub(q, p)
+        h = md5.dot(d, n)
+        if h > lift and md5.length(md5.sub(d, md5.mul(n, h))) < radius * 1.1:
+            lift = h
+    p = md5.add(p, md5.mul(n, lift + radius * 0.05))
+    # highest in the middle
     centre = vert(md5.add(p, md5.mul(n, radius * 0.35)), (0.5, 0.5))
     rim = []
     for s in range(SIDES):
@@ -155,6 +165,10 @@ def main():
         out.shader = "d3remaster/eyes/glow_red"
         out.comment = "// d3eyes: glowing eyes"
         placed = []
+        skin = []
+        for me in model.meshes:
+            if not me.comment.startswith("// d3"):
+                skin += [md5.vert_position(model, me, vi) for vi in range(len(me.verts))]
         for eye in eyes:
             r = float(eye["radius"]) * a.scale
             for me in model.meshes:
@@ -165,7 +179,7 @@ def main():
                     if any(md5.length(md5.sub(p, q)) < r for q in placed):
                         continue
                     placed.append(p)
-                    add_eye(model, out, p, n, w, r, max(len(md5.vert_weights(me, 0)), 4))
+                    add_eye(model, out, p, n, w, r, max(len(md5.vert_weights(me, 0)), 4), skin)
         if not placed:
             print("  %s: no triangle holds the eye UVs" % rel)
             continue

@@ -96,6 +96,10 @@ def build(a, part):
 
 
 def pack(trees, pk4, own):
+    # the glow texture is a .tga, which the mod folder's .gitignore keeps out of the repository:
+    # make it (and its material) if it is missing instead of leaving it out of the pk4
+    if own and not os.path.exists(os.path.join(MOD_SRC, "textures", "d3remaster", "eyes", "glow.tga")):
+        run("d3eyes.py", "--assets", MOD_SRC)
     tmp = pk4 + ".tmp"
     n = 0
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
@@ -115,6 +119,8 @@ def pack(trees, pk4, own):
                 if os.path.exists(s):
                     z.write(s, rel)
                     n += 1
+                else:
+                    print("WARNING: %s missing, not in the pk4" % s)
     os.replace(tmp, pk4)
     print("%s: %d files" % (pk4, n))
 

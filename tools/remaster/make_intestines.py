@@ -168,6 +168,7 @@ def write_mesh(path, joints):
     verts, tris, weights = [], [], []
     total_len = SEGMENTS * SEG_LEN
     rings = SEGMENTS * RINGS_PER_SEG + 1
+    prev_up = None
     for r in range(rings):
         t = r / float(RINGS_PER_SEG)          # position along the chain, in bones
         seg = min(int(t), SEGMENTS - 1)
@@ -180,11 +181,17 @@ def write_mesh(path, joints):
         p0 = joints[max(ja - 1, 1)][2]
         p3 = joints[min(jb + 1, len(joints) - 1)][2]
         centre = catmull(p0, pa, pb, p3, frac)
-        qn = joints[min(jb + 1, len(joints) - 1)][3] if jb < len(joints) - 1 else qb
-        qm = q_slerp(qa, qb, 0.5)
-        qr = q_slerp(qa, qm, frac * 2.0) if frac < 0.5 else q_slerp(qm, q_slerp(qb, qn, 0.5), frac * 2.0 - 1.0)
-        side = q_rotate(qr, (0.0, 1.0, 0.0))
-        up = q_rotate(qr, (0.0, 0.0, 1.0))
+        # the ring frame is carried along the curve without twisting (parallel transport): the
+        # bones' own roll changes from joint to joint and twisted the tube where loops cross
+        e = 1e-3
+        ahead = catmull(p0, pa, pb, p3, min(frac + e, 1.0))
+        behind = catmull(p0, pa, pb, p3, max(frac - e, 0.0))
+        tangent = v_norm(v_sub(ahead, behind))
+        if prev_up is None:
+            prev_up = (0.0, 0.0, 1.0)
+        up = v_norm(v_sub(prev_up, v_mul(tangent, v_dot(prev_up, tangent))))
+        prev_up = up
+        side = v_cross(up, tangent)
         # bulges every bone, thinner towards the cut end, narrow "pinches" between them
         bulge = 1.0 + 0.18 * math.cos(frac * 2.0 * math.pi)
         taper = 1.0 - 0.25 * (t / SEGMENTS)
