@@ -68,6 +68,16 @@ static bool ExploreActive( void ) {
 	return !gameLocal.isMultiplayer;
 }
 
+// Code Modification - Default Resources: one tick box (Game Options) that brings back the original
+// amounts of ammo, health and armour, whatever the scales above are set to
+idCVar g_defaultResources( "g_defaultResources", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"1 = the original Doom 3 amounts of ammo, health and armour (ignores the pickup, locker, enemy drop and health station scales)" );
+
+static bool ResourcesScaled( void ) {
+	return ExploreActive() && !g_defaultResources.GetBool();
+}
+// End of Code Modification - Default Resources
+
 /*
 ================
 IsStashHolder
@@ -139,7 +149,7 @@ void idRemasterExplore::MapSpawned( void ) {
 		// health stations: the charge is gui_parm1, also shown by their gui
 		idStr gui = ent->spawnArgs.GetString( "gui" );
 		gui.ToLower();
-		if ( gui.Find( "healthstation" ) >= 0 && g_healthStationScale.GetFloat() != 1.0f ) {
+		if ( gui.Find( "healthstation" ) >= 0 && g_healthStationScale.GetFloat() != 1.0f && ResourcesScaled() ) {	// Code Modification - Default Resources
 			int charge = ScaleAmount( ent->spawnArgs.GetInt( "gui_parm1" ), g_healthStationScale.GetFloat() );
 			ent->spawnArgs.SetInt( "gui_parm1", charge );
 			if ( ent->GetRenderEntity() && ent->GetRenderEntity()->gui[ 0 ] ) {
@@ -195,7 +205,7 @@ idRemasterExplore::SupplyScale
 ================
 */
 float idRemasterExplore::SupplyScale( const idItem *item ) {
-	if ( !ExploreActive() || item == NULL || !GivesSupplies( item ) ) {
+	if ( !ResourcesScaled() || item == NULL || !GivesSupplies( item ) ) {	// Code Modification - Default Resources
 		return 1.0f;
 	}
 	if ( item->spawnArgs.GetBool( "d3r_stash" ) ) {
@@ -273,7 +283,7 @@ idRemasterExplore::HealthStationPowered
 ================
 */
 bool idRemasterExplore::HealthStationPowered( idPlayer *player ) {
-	if ( !ExploreActive() || !g_healthStationNeedsPDA.GetBool() || player == NULL || gameLocal.world == NULL ) {
+	if ( !ResourcesScaled() || !g_healthStationNeedsPDA.GetBool() || player == NULL || gameLocal.world == NULL ) {	// Code Modification - Default Resources
 		return true;
 	}
 	idStr list = gameLocal.world->spawnArgs.GetString( MAP_PDAS_KEY );

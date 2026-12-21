@@ -51,6 +51,8 @@ class idItem;
 class idPlayer;
 class idAI;
 
+extern idCVar g_defaultResources;	// Code Modification - Default Resources
+
 class idRemasterExplore {
 public:
 	// once the map's entities are spawned: classifies the items, scales the health stations

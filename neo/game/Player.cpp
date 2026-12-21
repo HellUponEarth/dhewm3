@@ -772,7 +772,7 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 		}
 		amount = atoi( value );
 		// Code Modification - Survival Balance: pickups give g_ammoPickupScale of their ammo (at least 1)
-		if ( amount > 0 && scaleAmmoPickup && g_ammoPickupScale.GetFloat() != 1.0f ) {
+		if ( amount > 0 && scaleAmmoPickup && g_ammoPickupScale.GetFloat() != 1.0f && !g_defaultResources.GetBool() ) {	// Code Modification - Default Resources
 			amount = Max( 1, idMath::FtoiFast( amount * g_ammoPickupScale.GetFloat() + 0.5f ) );
 		}
 		// End of Code Modification - Survival Balance

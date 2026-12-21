@@ -170,10 +170,12 @@ away since that time in seconds (for effects like rising embers).
 
 ## Modern comfort
 
-All these options, the gore amount, the gamepad options and the renderer's effects are in the
-settings menu (**F10**, or the REMASTER SETTINGS button the tool adds to the main menu through a
-`guis/mainmenu.gui` copy, menu command `dhewm3Settings`): Game Options, Control Options, and Video
-Options under "Renderer".
+In the mod these options are in the game's own Options menu (main menu and the Esc menu): the
+tool writes a `guis/mainmenu.gui` copy whose Game page has a **Default Resources** tick box
+(`g_defaultResources`: the original amounts of ammo, health and armour) and a **REMASTER >** button
+(pages GORE, SUPPLIES and HUD), and whose System page has an **EFFECTS >** button (LIGHTING and
+POST FX). The standard game keeps its menu; there, and for every other option, the dhewm3 settings
+menu (**F10**) has them all: Game Options, Control Options, and Video Options under "Renderer".
 
 | cvar / command | default | d3remaster | meaning |
 |---|---|---|---|

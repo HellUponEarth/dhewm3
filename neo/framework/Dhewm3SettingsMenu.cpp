@@ -2433,6 +2433,7 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Remaster Exploration: the supply balance that makes searching the
 	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
 	CVarOption( "Survival and Exploration" ),
+	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
 	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
