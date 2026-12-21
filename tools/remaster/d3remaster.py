@@ -1274,7 +1274,7 @@ def plan_wet_decal(m, text):
     if not WET_DECAL_RE.search(leaf) or WET_DECAL_SKIP_RE.search(leaf):
         return None
     body = strip_comments_keep_offsets(text[m.body_open:m.body_close])
-    if not re.search(r"\b(decal_macro|polygonoffset)\b", body, re.I):
+    if not re.search(r"\b(decal_macro|polygonoffset)\b|\bsort\s+decal\b", body, re.I):
         return None
     # the top level text and the one stage, by braces
     top, stages, depth, start = [], [], 0, 0
@@ -1360,6 +1360,8 @@ def wet_decal_body(m, plan, rel):
                  r"polygonoffset|sort|decalinfo|discrete|noselfshadow|twosided|surfaceparm|"
                  r"guisurf|deform|blood|flesh|metal|stone)\b)", "\n\t", " " + top, flags=re.I)
     out.append("\t" + top.strip() + "\n")
+    if not re.search(r"\b(decal_macro|polygonoffset)\b", top, re.I):
+        out.append("\tpolygonOffset 1\n")      # the renderer takes decals with a polygon offset as lit decals
     out.append("\tpbrParms %.2f 0\n" % WET_DECAL_ROUGHNESS)
     out.append("\t{\n\t\tblend diffusemap\n\t\tmap %s_d.tga%s\n%s\t}\n" % (
         rel, (" " + clamp) if clamp else "", "".join("\t\t%s\n" % t for t in colour)))
