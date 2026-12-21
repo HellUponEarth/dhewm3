@@ -72,7 +72,10 @@ idCVar r_vkEmberBurnTime( "r_vkEmberBurnTime", "3", CVAR_RENDERER | CVAR_FLOAT |
 idCVar r_vkEmberLife( "r_vkEmberLifetime", "5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "seconds an ember glows" );
 // End of Code Modification - Vulkan Renderer Ember Look
 idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "rising speed of an ember (units per second)" );
-idCVar r_vkEmberDrift( "r_vkEmberDrift", "18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
+// Code Modification - Vulkan Renderer Ember Glow: wider scatter, so the embers don't merge into one clipped
+// glowing area around the body (seen in game); new name so an archived 18 doesn't stay
+idCVar r_vkEmberDrift( "r_vkEmberScatter", "32", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
+// End of Code Modification - Vulkan Renderer Ember Glow
 // Code Modification - Vulkan Renderer Ember Look: smaller embers (user, 2026-12-21: "still need to be
 // smaller"). New name so an archived 0.3 doesn't keep the old size.
 idCVar r_vkEmberSize( "r_vkEmberWidth", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of an ember (units)" );
@@ -92,7 +95,9 @@ idCVar r_vkEmberStreak( "r_vkEmberTrail", "0.025", CVAR_RENDERER | CVAR_FLOAT | 
 // (2026-12-21). The light is stronger and wider, the embers themselves three times as bright so they all
 // bloom. New names so archived older values don't keep the old strength. Still one light per body, so the
 // cost doesn't change with the ember count.
-idCVar r_vkEmberLightIntensity( "r_vkEmberLightIntensity", "3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// (In game 3 flooded the room around a burning imp red, mean wall colour 132, 42, 16 against 13, 13, 12 unlit:
+// 1.5 under a new name, so an archived 3 doesn't stay.)
+idCVar r_vkEmberLightIntensity( "r_vkEmberLightLevel", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the red light a burning body's embers give off (0 = none)" );
 idCVar r_vkEmberLightRadius( "r_vkEmberLightRadius", "256", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that light (units)" );
 // End of Code Modification - Vulkan Renderer Ember Look
