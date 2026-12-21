@@ -2044,6 +2044,7 @@ seta g_enemyDamageScale 2
 seta g_pistolDamageScale 1.5
 seta g_headshotScale 2
 seta g_headshotKill 1
+seta r_vkProjectileLightShadows 1
 // exploration: the main path and dead enemies give half the ammo, health and armour; lockers,
 // storage cabinets and gun racks give double. Game Options > Default Resources (g_defaultResources 1)
 // brings back the original amounts. Every PDA or video found adds 2
@@ -2158,6 +2159,7 @@ REMASTER_GAME_PAGES = [
 REMASTER_SYSTEM_PAGES = [
     ("LIGHTING", [
         ("Ray Traced Shadows", "r_vkShadows", "choice", BOOL),
+        ("Projectile Light Shadows", "r_vkProjectileLightShadows", "choice", BOOL),
         ("Shadow Softness", "r_vkShadowSoftness", "slider", (0.0, 16.0, 1.0)),
         ("Contact Shadows", "r_vkSSDO", "choice", BOOL),
         ("Contact Shadow Strength", "r_vkSSDOStrength", "slider", (0.0, 1.0, 0.1)),

@@ -38,6 +38,13 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Projectile.h"
 
+// Code Modification - Projectile Light Shadows: the renderer (r_vkProjectileLightShadows) lets lights
+// marked with this parm cast shadows even when their material says noshadows. Same value as
+// SHADERPARM_LIGHT_PROJECTILE in renderer/RenderWorld.h.
+#ifndef SHADERPARM_LIGHT_PROJECTILE
+#define SHADERPARM_LIGHT_PROJECTILE	11
+#endif
+// End of Code Modification - Projectile Light Shadows
 /*
 ===============================================================================
 
@@ -238,6 +245,7 @@ void idProjectile::Create( idEntity *owner, const idVec3 &start, const idVec3 &d
 		renderLight.shaderParms[1] = light_color[1];
 		renderLight.shaderParms[2] = light_color[2];
 		renderLight.shaderParms[3] = 1.0f;
+		renderLight.shaderParms[SHADERPARM_LIGHT_PROJECTILE] = 1.0f;	// Code Modification - Projectile Light Shadows
 	}
 
 	spawnArgs.GetVector( "light_offset", "0 0 0", lightOffset );
@@ -861,6 +869,7 @@ void idProjectile::Explode( const trace_t &collision, idEntity *ignore ) {
 		renderLight.shaderParms[SHADERPARM_BLUE] = lightColor.z;
 		renderLight.shaderParms[SHADERPARM_ALPHA] = 1.0f;
 		renderLight.shaderParms[SHADERPARM_TIMEOFFSET] = -MS2SEC( gameLocal.time );
+		renderLight.shaderParms[SHADERPARM_LIGHT_PROJECTILE] = 1.0f;	// Code Modification - Projectile Light Shadows
 		light_fadetime = spawnArgs.GetFloat( "explode_light_fadetime", "0.5" );
 		lightStartTime = gameLocal.time;
 		lightEndTime = gameLocal.time + SEC2MS( light_fadetime );
