@@ -17,6 +17,7 @@ layout( location = 4 ) in vec3 inTangent1;
 layout( location = 0 ) out vec4 outAlbedo;		// premultiplied rgb, coverage
 layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
+layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness * coverage, coverage
 
 // view distance (clip w) of a depth buffer value
 float DepthToW( float depth ) {
@@ -58,5 +59,9 @@ void main() {
 	outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
 	outNormal = vec4( n * coverage, coverage );
 	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );
+	// Code Modification - Wet Decals: only materials with a pbrParms roughness replace the surface's roughness
+	float roughCoverage = surf.roughness >= 0.0 ? coverage : 0.0;
+	outRoughness = vec4( vec3( clamp( surf.roughness, 0.0, 1.0 ) * roughCoverage ), roughCoverage );
+	// End of Code Modification - Wet Decals
 }
 // End of Code Modification - Vulkan Renderer Stage 4

@@ -9,6 +9,7 @@ layout( local_size_x = 8, local_size_y = 8 ) in;
 layout( set = 0, binding = 0 ) uniform texture2D decalAlbedo;
 layout( set = 0, binding = 1 ) uniform texture2D decalNormal;
 layout( set = 0, binding = 2 ) uniform texture2D decalSpecular;
+layout( set = 0, binding = 3 ) uniform texture2D decalRoughness;	// Code Modification - Wet Decals
 
 layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
 layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
@@ -55,6 +56,9 @@ void main() {
 		imageStore( gNormal, p, vec4( EncodeNormal( normalize( normal ) ), 0.0, 0.0 ) );
 	}
 	vec4 specular = imageLoad( gSpecular, p );
-	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a ) );
+	// Code Modification - Wet Decals: blend the decals' roughness over the surface's (was specular.a)
+	vec4 r = texelFetch( decalRoughness, p, 0 );
+	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
+	// End of Code Modification - Wet Decals
 }
 // End of Code Modification - Vulkan Renderer Stage 4

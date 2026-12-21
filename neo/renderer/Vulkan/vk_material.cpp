@@ -62,6 +62,14 @@ idCVar r_vkDecalDepthScale( "r_vkDecalDepthScale", "0.002", CVAR_RENDERER | CVAR
 const int VK_NUM_MATERIAL_TYPES = 2;	// MATERIAL_TYPE_LIT, MATERIAL_TYPE_UNLIT (material_tiles.glsl)
 const int VK_MATERIAL_TILE = 8;
 
+// Code Modification - Wet Decals: decal accumulation targets. The fourth holds the roughness of decal materials
+// that give one ("pbrParms <roughness> <metalness>"), so blood and other wet decals can make the surface below
+// them glossy for the reflection passes (user, 2026-12-21: blood "less rough and more reflective"). Decals
+// without pbrParms write zero coverage there and keep the surface's roughness, as before. Cost: one more
+// RGBA8 render target (8 MB at 1080p), cleared each frame and written where decals are.
+static const int VK_DECAL_TARGETS = 4;
+// End of Code Modification - Wet Decals
+
 typedef struct {
 	uint32_t	tileCapacity;
 	uint32_t	vrcs;
@@ -145,7 +153,9 @@ static struct {
 
 	// window sized targets
 	nvrhi::TextureHandle			gbuffer[VK_GBUFFER_COUNT];
-	nvrhi::TextureHandle			decalTargets[3];	// premultiplied albedo, normal, specular
+	// Code Modification - Wet Decals: a fourth target carries the decal's own roughness (was decalTargets[3])
+	nvrhi::TextureHandle			decalTargets[VK_DECAL_TARGETS];	// premultiplied albedo, normal, specular, roughness
+	// End of Code Modification - Wet Decals
 	nvrhi::FramebufferHandle		decalFramebuffer;
 	nvrhi::TextureHandle			tileRates;
 	nvrhi::TextureHandle			viewDepth;		// Code Modification - Vulkan Renderer Stage 5: R32F clip w
@@ -268,6 +278,7 @@ void VK_Material_Init( void ) {
 		update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 		update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
+	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );	// Code Modification - Wet Decals: decal roughness
 	update.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateLayout = vkr.device->createBindingLayout( update );
 
@@ -342,7 +353,7 @@ void VK_Material_Shutdown( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		vkm.gbuffer[i] = nullptr;
 	}
-	for ( int i = 0; i < 3; i++ ) {
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {	// Code Modification - Wet Decals (was 3)
 		vkm.decalTargets[i] = nullptr;
 	}
 	vkm.decalFramebuffer = nullptr;
@@ -400,8 +411,11 @@ static void VK_EnsureMaterialTargets( void ) {
 	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
+	// Code Modification - Wet Decals: roughness target (rgb roughness * coverage, a coverage)
+	vkm.decalTargets[3] = VK_MaterialTarget( "decal roughness", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
-		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ) );
+		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
+	// End of Code Modification - Wet Decals
 
 	int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
 	int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
@@ -424,7 +438,7 @@ static void VK_EnsureMaterialTargets( void ) {
 		pd.primType = nvrhi::PrimitiveType::TriangleList;
 		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 		pd.renderState.rasterState.setCullNone();
-		for ( int i = 0; i < 3; i++ ) {
+		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {	// Code Modification - Wet Decals (was 3)
 			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
 			rt.setBlendEnable( true ).setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::InvSrcAlpha )
 				.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
@@ -555,6 +569,7 @@ static void VK_EnsureMaterialSets( void ) {
 		update.addItem( nvrhi::BindingSetItem::Texture_SRV( i, vkm.decalTargets[i] ) );
 		update.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i == 0 ? VK_GBUFFER_ALBEDO : ( i == 1 ? VK_GBUFFER_NORMAL : VK_GBUFFER_SPECULAR )] ) );
 	}
+	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkm.decalTargets[3] ) );	// Code Modification - Wet Decals
 	update.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
 
@@ -627,7 +642,7 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 }
 
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
-	for ( int i = 0; i < 3; i++ ) {
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {	// Code Modification - Wet Decals (was 3)
 		cmd->clearTextureFloat( vkm.decalTargets[i], nvrhi::AllSubresources, nvrhi::Color( 0.0f ) );
 	}
 	nvrhi::GraphicsState state;
