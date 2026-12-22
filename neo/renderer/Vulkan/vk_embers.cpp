@@ -77,6 +77,11 @@ idCVar r_vkEmberRise( "r_vkEmberRise", "48", CVAR_RENDERER | CVAR_FLOAT | CVAR_A
 idCVar r_vkEmberDrift( "r_vkEmberScatter", "32", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "sideways scatter speed of an ember (units per second)" );
 // Code Modification - Ember Swirl: how much each ember's path bends and curls as it rises (user, 2026-12-21:
 // embers should bend and swirl in the air). 0 = straight paths, as before.
+// Code Modification - Ember Smoulder: embers from kept corpses (entity shaderParm 9, set by the game's g_keepCorpses)
+static const int SHADERPARM_SMOULDER_TIME = 9;	// game: AI_events.cpp
+idCVar r_vkEmberSmoulder( "r_vkEmberSmoulder", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"embers also rise from a smouldering corpse the game keeps (entity shaderParm 9 = smoulder start time, md5 bodies only)" );
+// End of Code Modification - Ember Smoulder
 idCVar r_vkEmberSwirl( "r_vkEmberSwirl", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how much an ember's path bends and curls as it rises (0 = straight)", 0.0f, 4.0f );
 // End of Code Modification - Ember Swirl
@@ -376,7 +381,15 @@ typedef struct {
 
 // Code Modification - Render Thread: reads the render snapshot (viewEntity_t), the entityDef may be gone
 static bool VK_Embers_IsBurning( const viewEntity_t *space, float now, float &burnAge ) {
-	const float burnStart = space->shaderParms[SHADERPARM_TIME_OF_DEATH];
+	float burnStart = space->shaderParms[SHADERPARM_TIME_OF_DEATH];
+	// Code Modification - Ember Smoulder: a corpse the game keeps (g_keepCorpses) doesn't burn away: the game
+	// leaves parm 7 at 0, so nothing dissolves, and puts the time its smoulder started in parm 9 instead. Its
+	// embers rise for r_vkEmberBurnTime and fade out the same way as a burning body's. Parm 9 is read on
+	// animated (md5) bodies only (below): md3, beam, sprite and liquid models use it for other things.
+	if ( burnStart <= 0.0f && r_vkEmberSmoulder.GetBool() ) {
+		burnStart = space->shaderParms[SHADERPARM_SMOULDER_TIME];
+	}
+	// End of Code Modification - Ember Smoulder
 	if ( burnStart <= 0.0f ) {
 		return false;
 	}
