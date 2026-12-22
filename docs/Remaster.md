@@ -179,6 +179,9 @@ body lies dead and visible, and ROE's soul harvesting no longer burns the body. 
 hidden bodies (waiting to be resurrected) still go; a def can opt out with `"keepCorpse" "0"`. Lost
 souls and other bodies without a ragdoll still shrivel away. A ragdoll at rest is not simulated, so
 each corpse costs only its drawing (GPU skinned, like the zombies that always stayed in Doom 3).
+Demons that would have burned away smoulder instead: shader parm 9 (`SHADERPARM_SMOULDER_TIME`) on the
+body and its head is the time in seconds the smouldering started, for the renderer's embers; parm 7
+(which runs the materials' burn-away stages) stays 0.
 
 ## Modern comfort
 
