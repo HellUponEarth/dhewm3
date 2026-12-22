@@ -778,6 +778,7 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/Automation.cpp # Code Modification - DarkRadiant Link
 	# Code Modification - Studio Editor: the in-engine level editor
 	framework/studio/Studio.cpp
 	framework/studio/StudioDoc.cpp
