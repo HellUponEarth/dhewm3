@@ -44,6 +44,15 @@ static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIV
 	"seconds a dead enemy lies before it burns away with g_burnAllEnemies", 0.0f, 60.0f );
 // End of Code Modification - Burn Away
 
+// Code Modification - Keep Corpses: dead monsters and demons stay where they fell for good (user,
+// 2026-12-22). The demons' death script burns them away and removes every body after a few seconds
+// ("burnaway", monster_base::state_Dead); with g_keepCorpses the burn and the script's remove() are
+// ignored while the body lies dead and visible. A resting ragdoll costs no physics, only drawing.
+// Gibs, red mist and other removals the game code posts directly still take the body.
+idCVar g_keepCorpses( "g_keepCorpses", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)" );
+// End of Code Modification - Keep Corpses
+
 /***********************************************************************
 
 	AI Events
@@ -252,6 +261,7 @@ CLASS_DECLARATION( idActor, idAI )
 	EVENT( AI_TestAnimAttack,					idAI::Event_TestAnimAttack )
 	EVENT( AI_Shrivel,							idAI::Event_Shrivel )
 	EVENT( AI_Burn,								idAI::Event_Burn )
+	EVENT( EV_SafeRemove,						idAI::Event_SafeRemove )	// Code Modification - Keep Corpses
 	EVENT( AI_PreBurn,							idAI::Event_PreBurn )
 	EVENT( AI_SetSmokeVisibility,				idAI::Event_SetSmokeVisibility )
 	EVENT( AI_NumSmokeEmitters,					idAI::Event_NumSmokeEmitters )
@@ -1846,6 +1856,12 @@ idAI::Event_PreBurn
 =====================
 */
 void idAI::Event_PreBurn( void ) {
+	// Code Modification - Keep Corpses: no burn, and no burn sound from the script
+	if ( KeepCorpse() ) {
+		spawnArgs.Set( "snd_burn", "" );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	// for now this just turns shadows off
 	renderEntity.noShadow = true;
 	// Code Modification - Burn Away: zombies and soldiers have a separate head entity
@@ -1862,6 +1878,11 @@ idAI::Event_Burn
 =====================
 */
 void idAI::Event_Burn( void ) {
+	// Code Modification - Keep Corpses
+	if ( KeepCorpse() ) {
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	// Code Modification - Burn Away: hook for the renderer. A render entity whose shader parm 7
 	// (SHADERPARM_TIME_OF_DEATH) is not 0 is burning away since that time in seconds; its
 	// materials dissolve over about 3 seconds and it is removed after that. Renderer effects
@@ -1885,7 +1906,7 @@ runs for "burnaway" defs, as events, so it works whatever the character's script
 =====================
 */
 void idAI::StartBurnAway( void ) {
-	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer ) {
+	if ( !g_burnAllEnemies.GetBool() || gameLocal.isMultiplayer || g_keepCorpses.GetBool() ) {	// Code Modification - Keep Corpses
 		return;
 	}
 	// the def burns already (its script does it), or the body is needed afterwards
@@ -1912,6 +1933,36 @@ void idAI::StartBurnAway( void ) {
 	PostEventSec( &EV_Remove, delay + 3.0f );
 }
 // End of Code Modification - Burn Away
+
+// Code Modification - Keep Corpses
+/*
+=====================
+idAI::KeepCorpse
+
+True while this enemy lies dead and visible and corpses are kept. Hidden bodies (gibbed, or waiting
+to be resurrected) may still go.
+=====================
+*/
+bool idAI::KeepCorpse( void ) const {
+	// only ragdolls: a lost soul has no body to leave and shrivels away
+	return g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && health <= 0 && !IsHidden() && af.IsLoaded() &&
+		spawnArgs.GetBool( "keepCorpse", "1" );
+}
+
+/*
+=====================
+idAI::Event_SafeRemove
+
+The script's remove(): ignored for a kept corpse.
+=====================
+*/
+void idAI::Event_SafeRemove( void ) {
+	if ( KeepCorpse() ) {
+		return;
+	}
+	PostEventMS( &EV_Remove, 0 );	// as idClass::Event_SafeRemove
+}
+// End of Code Modification - Keep Corpses
 
 /*
 =====================

@@ -173,6 +173,13 @@ imp's burn particles. The tool gives their materials (and the zombie heads') the
 burn stages (`--no-burn` to skip). Renderer hook: a render entity with shader parm 7 != 0 is burning
 away since that time in seconds (for effects like rising embers).
 
+`g_keepCorpses 1` (mod default; standard game 0) overrides all of that: dead monsters and demons never
+burn away or vanish. The burn events and the death script's `remove()` are ignored while a ragdoll
+body lies dead and visible, and ROE's soul harvesting no longer burns the body. Gibs, the red mist and
+hidden bodies (waiting to be resurrected) still go; a def can opt out with `"keepCorpse" "0"`. Lost
+souls and other bodies without a ragdoll still shrivel away. A ragdoll at rest is not simulated, so
+each corpse costs only its drawing (GPU skinned, like the zombies that always stayed in Doom 3).
+
 ## Modern comfort
 
 In the mod these options are in the game's own Options menu (main menu and the Esc menu): the

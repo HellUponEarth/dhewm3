@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "AFEntity.h"
 
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
 /*
 ===============================================================================
 
@@ -3309,7 +3310,11 @@ void idHarvestable::Think() {
 	}
 
 	if(startTime && gameLocal.slow.time - startTime > removeDelay) {
-		parent->PostEventMS( &EV_Remove, 0 );
+		// Code Modification - Keep Corpses: the harvested body stays
+		if ( !g_keepCorpses.GetBool() || gameLocal.isMultiplayer ) {
+			parent->PostEventMS( &EV_Remove, 0 );
+		}
+		// End of Code Modification - Keep Corpses
 		PostEventMS( &EV_Remove, 0 );
 	}
 
@@ -3358,6 +3363,11 @@ void idHarvestable::BeginBurn() {
 	if(!spawnArgs.GetBool("burn")) {
 		return;
 	}
+	// Code Modification - Keep Corpses: harvesting doesn't burn the body away
+	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer ) {
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 
 
 	//Switch Skins if the parent would like us to.

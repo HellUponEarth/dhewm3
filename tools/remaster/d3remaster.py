@@ -2221,6 +2221,7 @@ seta g_limbDamage 1
 // explosions that kill burst enemies into a red mist with their limbs and guts flying
 seta g_goreExplode 1
 seta g_burnAllEnemies 1
+seta g_keepCorpses 1
 // survival: magazines 1.5x smaller, a narrower flashlight beam, darker fill light
 seta g_clipSizeScale 0.6667
 seta g_flashlightConeScale 0.7
@@ -2314,6 +2315,7 @@ REMASTER_GAME_PAGES = [
         ("Limb Damage", "g_limbDamage", "choice", BOOL),
         ("Limb Toughness", "g_limbHealth", "slider", (0.1, 2.0, 0.1)),
         ("Explosions Burst Enemies", "g_goreExplode", "choice", BOOL),
+        ("Corpses Stay", "g_keepCorpses", "choice", BOOL),
         ("Enemy Damage", "g_enemyDamageScale", "slider", (0.5, 4.0, 0.25)),
         ("Boss Health", "g_bossHealthScale", "slider", (0.5, 4.0, 0.25)),
         ("Headshots Kill Humans", "g_headshotKill", "choice", BOOL),
