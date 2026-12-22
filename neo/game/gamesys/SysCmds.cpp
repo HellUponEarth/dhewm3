@@ -668,6 +668,15 @@ void Cmd_GetViewpos_f( const idCmdArgs &args ) {
 		return;
 	}
 
+	// Code Modification - DarkRadiant Link: "getviewpos full" prints all numbers of the camera, for the editor
+	if ( args.Argc() == 2 && !idStr::Icmp( args.Argv( 1 ), "full" ) ) {
+		player->GetViewPos( origin, axis );
+		const idAngles viewAngles = axis.ToAngles();
+		gameLocal.Printf( "%.3f %.3f %.3f %.3f %.3f %.3f\n", origin.x, origin.y, origin.z, viewAngles.pitch, viewAngles.yaw, viewAngles.roll );
+		return;
+	}
+	// End of Code Modification - DarkRadiant Link
+
 	const renderView_t *view = player->GetRenderView();
 	if ( view ) {
 		gameLocal.Printf( "(%s) %.1f\n", view->vieworg.ToString(), view->viewaxis[0].ToYaw() );
@@ -692,6 +701,24 @@ void Cmd_SetViewpos_f( const idCmdArgs &args ) {
 	if ( !player || !gameLocal.CheatsOk() ) {
 		return;
 	}
+
+	// Code Modification - DarkRadiant Link: with <pitch> <yaw> <roll> the view follows the camera of the editor. This
+	// happens many times per second, so unlike Teleport it doesn't lower the weapon or snap to the floor.
+	if ( args.Argc() == 7 ) {
+		for ( i = 0 ; i < 3 ; i++ ) {
+			origin[i] = atof( args.Argv( i + 1 ) );
+			angles[i] = atof( args.Argv( i + 4 ) );
+		}
+		origin -= player->EyeOffset();
+		angles.roll = 0.0f;
+
+		player->SetOrigin( origin );
+		player->GetPhysics()->SetLinearVelocity( vec3_origin );
+		player->SetViewAngles( angles );
+		player->UpdateVisuals();
+		return;
+	}
+	// End of Code Modification - DarkRadiant Link
 
 	if ( ( args.Argc() != 4 ) && ( args.Argc() != 5 ) ) {
 		gameLocal.Printf( "usage: setviewpos <x> <y> <z> <yaw>\n" );
