@@ -476,6 +476,17 @@ void		Studio_ApplyMaterialToSelection( const char *material );
 void		Studio_MaterialsChanged( void );		// the material browser lists a new material
 void		Studio_PlaceParticle( const char *name );
 void		Studio_ParticleChanged( const char *name );	// rebuilds the map's emitters that show it
+// Code Modification - Studio GPU Effects: the FX editor's ember and spark tests go into the 3D view's world
+idRenderWorld *Studio_SceneWorld( void );			// NULL while Studio isn't editing
+idVec3		Studio_CameraOrigin( void );
+idVec3		Studio_TestEffectPoint( bool onFloor );	// in front of the camera, dropped to the floor below if asked
+
+// the "GPU Embers & Sparks" page of the FX editor (StudioGpuFx.cpp)
+void		StudioGpuFx_DrawPage( void );
+void		StudioGpuFx_Frame( void );		// every editor frame: keeps the test monster burning
+void		StudioGpuFx_Release( void );		// leaving Studio: the test effects go
+void		StudioGpuFx_Shutdown( void );
+// End of Code Modification - Studio GPU Effects
 
 // an ImGui text field, or a text box when multiline, that edits an idStr of any length (StudioPreview.cpp)
 bool		Studio_InputString( const char *label, idStr &value, bool multiline = false, float height = 0.0f, int imguiInputTextFlags = 0 );
