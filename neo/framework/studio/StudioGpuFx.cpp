@@ -94,6 +94,7 @@ static const gpuFxCvar_t gpuFxEmbers[] = {
 	{ "r_vkEmberRise",				"Rise speed",				GPUFX_FLOAT,	0.0f, 400.0f,	0.5f },
 	{ "r_vkEmberScatter",			"Scatter speed",				GPUFX_FLOAT,	0.0f, 200.0f,	0.25f },
 	{ "r_vkEmberSwirl",				"Swirl",					GPUFX_FLOAT,	0.0f, 4.0f,		0.01f },	// Code Modification - Studio GPU Effects: renderer PR 90
+	{ "r_vkEmberSmoulder",			"Smoulder on kept corpses",	GPUFX_BOOL,		0.0f, 1.0f,		0.0f },	// Code Modification - Studio GPU Effects: renderer PR 90 (shaderParm 9)
 	{ "r_vkEmberWidth",				"Core half width",			GPUFX_FLOAT,	0.01f, 4.0f,	0.005f },
 	{ "r_vkEmberTrail",				"Trail (s of travel)",		GPUFX_FLOAT,	0.0f, 0.5f,		0.001f },
 	{ "r_vkEmberIntensity",			"Brightness",				GPUFX_FLOAT,	0.0f, 50.0f,	0.05f },
