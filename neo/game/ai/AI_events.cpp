@@ -49,9 +49,6 @@ static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIV
 // ("burnaway", monster_base::state_Dead); with g_keepCorpses the burn and the script's remove() are
 // ignored while the body lies dead and visible. A resting ragdoll costs no physics, only drawing.
 // Gibs, red mist and other removals the game code posts directly still take the body.
-#ifndef SHADERPARM_SMOULDER_TIME
-#define SHADERPARM_SMOULDER_TIME	9	// md5 bodies only (parm 9 is otherwise used by md3, beam, sprite and liquid models)
-#endif
 idCVar g_keepCorpses( "g_keepCorpses", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)" );
 // End of Code Modification - Keep Corpses
@@ -1881,15 +1878,8 @@ idAI::Event_Burn
 =====================
 */
 void idAI::Event_Burn( void ) {
-	// Code Modification - Keep Corpses: the body doesn't burn away, but it smoulders: shader parm 9
-	// (SHADERPARM_SMOULDER_TIME) is the time in seconds the smouldering started, which the renderer's
-	// embers key off without dissolving the body (parm 7 would run the materials' burn-away stages)
+	// Code Modification - Keep Corpses: no burn at all, no embers (user, 2026-12-23)
 	if ( KeepCorpse() ) {
-		const float now = gameLocal.time * 0.001f;
-		SetShaderParm( SHADERPARM_SMOULDER_TIME, now );
-		if ( head.GetEntity() ) {
-			head.GetEntity()->SetShaderParm( SHADERPARM_SMOULDER_TIME, now );
-		}
 		return;
 	}
 	// End of Code Modification - Keep Corpses

@@ -35,6 +35,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Dismember.h"
 
 // Code Modification - Dismemberment
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
 idCVar g_dismember( "g_dismember", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"heads, arms and legs come off enemies that are killed or shot after death (0 = original)" );
 idCVar g_dismemberDamage( "g_dismemberDamage", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -459,7 +460,11 @@ idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVe
 		ent->GetPhysics()->SetLinearVelocity( vel, i );
 		ent->GetPhysics()->SetAngularVelocity( spin, i );
 	}
-	ent->PostEventSec( &EV_Remove, g_limbGibTime.GetFloat() );
+	// Code Modification - Keep Corpses: severed limbs and guts stay with the bodies
+	if ( !g_keepCorpses.GetBool() ) {
+		ent->PostEventSec( &EV_Remove, g_limbGibTime.GetFloat() );
+	}
+	// End of Code Modification - Keep Corpses
 
 	const char *splat = actor->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
 	if ( !splat[0] ) {
