@@ -745,13 +745,22 @@ double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 	double thinnest = DBL_MAX;
 	// some 3 million ray triangle tests at most, a few ten milliseconds
 	const size_t rays = std::min( (size_t)96, (size_t)( 3000000.0 / ( (double)std::max( parms.numSolidTris, 1 ) * comps.size() ) ) + 4 );
-	const size_t step = std::max( (size_t)1, c.tris.size() / rays );
-	for ( size_t i = 0; i < c.tris.size(); i += step ) {
-		const reliefTri_t &t = tris[c.tris[i]];
+	const size_t points = c.tris.size() * 4;
+	size_t step = std::max( (size_t)1, points / rays );
+	step += step > 1 ? 1 - ( step & 1 ) : 0;		// odd, so that it goes through all four places
+	for ( size_t ray = 0; ray < points; ray += step ) {
+		const reliefTri_t &t = tris[c.tris[ray / 4]];
 		if ( t.area <= 1e-4 ) {
 			continue;
 		}
-		const rvec_t from = ( rvec_t( src[t.v[0]].xyz ) + rvec_t( src[t.v[1]].xyz ) + rvec_t( src[t.v[2]].xyz ) ) * ( 1.0 / 3.0 );
+		// the middle and next to the corners: what is close behind a big panel often is so only at its rim
+		const int corner = (int)( ray & 3 );
+		double w[3] = { 1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0 };
+		if ( corner < 3 ) {
+			w[0] = w[1] = w[2] = 0.05;
+			w[corner] = 0.9;
+		}
+		const rvec_t from = rvec_t( src[t.v[0]].xyz ) * w[0] + rvec_t( src[t.v[1]].xyz ) * w[1] + rvec_t( src[t.v[2]].xyz ) * w[2];
 		const rvec_t dir = t.normal * -1.0;
 		for ( int s = 0; s < parms.numSolidTris; s++ ) {
 			const float *q = parms.solid + (size_t)s * 9;

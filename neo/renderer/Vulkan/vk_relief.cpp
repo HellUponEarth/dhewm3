@@ -101,12 +101,16 @@ idCVar r_vkReliefOutward( "r_vkReliefOutward", "0", CVAR_RENDERER | CVAR_BOOL | 
 	"let heights above the material's bias stand out of the original surface instead of only going into it" );
 idCVar r_vkReliefPixels( "r_vkReliefPixels", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"allowed error of a relief mesh in pixels (larger = fewer triangles)", 0.25f, 16.0f );
+idCVar r_vkReliefPropPixels( "r_vkReliefPropPixels", "2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"the same for props, of which many are in view", 0.25f, 16.0f );
+idCVar r_vkReliefPropTriangles( "r_vkReliefPropTriangles", "1000000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most triangles of all props' relief meshes, on top of r_vkReliefMaxTriangles (pool memory, needs vid_restart)", 50000, 20000000 );
 idCVar r_vkReliefMinError( "r_vkReliefMinError", "0.05", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"relief meshes are never more precise than this, in world units", 0.005f, 4.0f );
 idCVar r_vkReliefDistance( "r_vkReliefDistance", "2048", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"world units beyond which surfaces stay flat", 64.0f, 65536.0f );
 idCVar r_vkReliefMaxTriangles( "r_vkReliefMaxTriangles", "4000000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"most triangles of all relief meshes together; over it they get coarser (pool memory, needs vid_restart)", 100000, 40000000 );
+	"most triangles of the relief meshes of walls and floors; over it they get coarser (pool memory, needs vid_restart)", 100000, 40000000 );
 idCVar r_vkReliefUploadTriangles( "r_vkReliefUploadTriangles", "150000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"most new relief triangles per frame (a bigger mesh comes alone), limits the cost of a frame's BLAS builds", 1000, 10000000 );
 idCVar r_vkReliefTextureSize( "r_vkReliefTextureSize", "512", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -324,6 +328,7 @@ static float VK_Relief_PropDistance( int level ) {
 struct reliefProp_t {
 	std::shared_ptr<std::vector<float> >	solid;	// the triangles of its whole model
 	bool									atlas;	// its parts use separate pieces of the image
+	float									area;
 };
 
 // a surface with (or waiting for) a relief mesh
@@ -344,6 +349,7 @@ typedef struct {
 	float			askedError;
 	uint64_t		lastUsed;		// frame serial
 	uint64_t		lastBuilt;
+	int				group;			// of the budget
 } reliefEntry_t;
 
 typedef struct {
@@ -358,6 +364,13 @@ typedef struct {
 
 typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t>	reliefEntries_t;
 
+// Walls and props have separate budgets: a room full of machinery must not make the walls coarser.
+typedef struct {
+	int				liveTris;
+	float			quality;		// error multiplier while over the budget
+	uint64_t		lastQuality;
+} reliefBudget_t;
+
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
 static struct reliefState_s {
@@ -368,15 +381,13 @@ static struct reliefState_s {
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			materials;
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			propMaterials[2];	// [1]: heights for an atlas
 	std::unordered_map<const srfTriangles_t *, reliefProp_t>			props;
-	int				loadStart;
+	int				loadMsec;		// what the level load spent here
 
 	reliefEntries_t	entries;
 	std::unordered_map<uint64_t, reliefKey_t>	byId;
 	uint64_t		nextId;
-	int				liveTris;
+	reliefBudget_t	budget[2];		// [0] map geometry, [1] props
 	int				pending;
-	float			quality;		// error multiplier while over the budget
-	uint64_t		lastQuality;
 	uint32_t		settings;		// checksum of the cvars that shape a mesh
 
 	// this view
@@ -587,7 +598,7 @@ static bool VK_Relief_MaterialSource( const idMaterial *material, idStr &program
 static void VK_Relief_FreeEntry( reliefEntry_t &e ) {
 	if ( e.slot >= 0 ) {
 		VK_Scene_FreeStaticMesh( e.slot );
-		vkrl.liveTris -= e.tris;
+		vkrl.budget[e.group].liveTris -= e.tris;
 		e.slot = -1;
 		e.tris = 0;
 	}
@@ -646,7 +657,7 @@ static bool VK_Relief_IsProp( const idRenderModel *model ) {
 
 // Do most of a surface's parts use only a piece of the image, or is it covered or tiled like on a wall? The heights of
 // the latter can keep their widest shapes, the ones of an atlas can't (Relief_FieldFromNormals).
-static bool VK_Relief_IsAtlas( const srfTriangles_t *tri ) {
+static bool VK_Relief_IsAtlas( const srfTriangles_t *tri, float &surfaceArea ) {
 	std::vector<int> part( tri->numVerts );
 	for ( int i = 0; i < tri->numVerts; i++ ) {
 		part[i] = i;
@@ -676,6 +687,7 @@ static bool VK_Relief_IsAtlas( const srfTriangles_t *tri ) {
 		const idVec3 size = extent[find( tri->indexes[i] )][1] - extent[find( tri->indexes[i] )][0];
 		( Max( size.x, size.y ) >= 0.75f ? whole : pieces ) += area;
 	}
+	surfaceArea = ( pieces + whole ) * 0.5f;
 	return pieces > whole;
 }
 
@@ -705,7 +717,8 @@ static void VK_Relief_LoadProps( void ) {
 			if ( !tri || tri->mapGeometry || !tri->verts || !tri->indexes || !surf->shader || tri->numIndexes < 3 || tri->numIndexes > 3 * 50000 ) {
 				continue;
 			}
-			const bool atlas = VK_Relief_IsAtlas( tri );
+			float area;
+			const bool atlas = VK_Relief_IsAtlas( tri, area );
 			std::unordered_map<const idMaterial *, reliefMaterial_t> &table = vkrl.propMaterials[atlas];
 			VK_Relief_AddMaterial( table, surf->shader, atlas );
 			bool any = table[surf->shader].source != nullptr;
@@ -740,6 +753,7 @@ static void VK_Relief_LoadProps( void ) {
 			reliefProp_t p;
 			p.solid = solid;
 			p.atlas = atlas;
+			p.area = area;
 			vkrl.props[tri] = p;
 		}
 	}
@@ -763,7 +777,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 		return;
 	}
 	R_RenderThread_Sync();
-	vkrl.loadStart = Sys_Milliseconds();
+	const int start = Sys_Milliseconds();
 	for ( int i = 0; i < models.Num(); i++ ) {
 		for ( int j = 0; j < models[i]->NumSurfaces(); j++ ) {
 			const modelSurface_t *surf = models[i]->Surface( j );
@@ -772,6 +786,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 			}
 		}
 	}
+	vkrl.loadMsec += Sys_Milliseconds() - start;
 }
 
 void VK_Relief_FreeWorld( const idList<idRenderModel *> &models ) {
@@ -804,10 +819,12 @@ void VK_Relief_EndLevelLoad( void ) {
 	if ( !vkrl.initialized || !r_vkRelief.GetBool() || !vkrl.poolTriangles ) {
 		return;
 	}
+	const int start = Sys_Milliseconds();
 	VK_Relief_LoadProps();
 	if ( vkrl.sources.empty() ) {
 		return;
 	}
+	const int waitStart = Sys_Milliseconds();
 	{
 		std::unique_lock<std::mutex> guard( vkrq.lock );
 		while ( vkrq.fieldsLeft > 0 ) {
@@ -817,10 +834,13 @@ void VK_Relief_EndLevelLoad( void ) {
 			guard.lock();
 		}
 	}
-	int ready = 0, flat = 0;
+	const int waited = Sys_Milliseconds() - waitStart;
+	int ready = 0, flat = 0, cached = 0;
 	for ( std::unordered_map<std::string, std::shared_ptr<reliefSource_t> >::iterator it = vkrl.sources.begin(); it != vkrl.sources.end(); ++it ) {
 		if ( it->second->saveCache ) {
 			VK_Relief_WriteCache( *it->second );
+		} else {
+			cached++;
 		}
 		if ( it->second->state.load( std::memory_order_acquire ) == RSRC_READY ) {
 			ready++;
@@ -828,8 +848,9 @@ void VK_Relief_EndLevelLoad( void ) {
 			flat++;
 		}
 	}
-	common->Printf( "Relief: heights of %d textures (%d flat or missing), %d prop surfaces, %d ms after the map's geometry\n", ready, flat,
-		(int)vkrl.props.size(), Sys_Milliseconds() - vkrl.loadStart );
+	common->Printf( "Relief: heights of %d textures (%d flat or missing, %d from the cache), %d prop surfaces, added %d ms to the load (%d ms of it waiting)\n", ready, flat, cached,
+		r_vkReliefProps.GetBool() ? (int)vkrl.props.size() : 0, vkrl.loadMsec + Sys_Milliseconds() - start, waited );
+	vkrl.loadMsec = 0;
 }
 
 static void VK_ReloadRelief_f( const idCmdArgs &args ) {
@@ -839,7 +860,6 @@ static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 	vkrl.propMaterials[0].clear();
 	vkrl.propMaterials[1].clear();
 	vkrl.sources.clear();
-	vkrl.loadStart = Sys_Milliseconds();
 	for ( int i = 0; i < tr.worlds.Num(); i++ ) {
 		if ( tr.worlds[i] ) {
 			VK_Relief_LoadWorld( tr.worlds[i]->localModels );
@@ -859,17 +879,19 @@ static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 // asked by VK_Scene_Init, before VK_Relief_Init
 uint32_t VK_Relief_PoolTriangles( void ) {
 	// a quarter more: a mesh and its replacement exist side by side for a few frames
-	vkrl.poolTriangles = r_vkRelief.GetBool() ? (uint32_t)r_vkReliefMaxTriangles.GetInteger() / 4 * 5 : 0;
+	vkrl.poolTriangles = r_vkRelief.GetBool() ? (uint32_t)( r_vkReliefMaxTriangles.GetInteger() + r_vkReliefPropTriangles.GetInteger() ) / 4 * 5 : 0;
 	return vkrl.poolTriangles;
 }
 
 void VK_Relief_Init( void ) {
-	vkrl.quality = 1.0f;
-	vkrl.lastQuality = 0;
+	for ( int i = 0; i < 2; i++ ) {
+		vkrl.budget[i].liveTris = 0;
+		vkrl.budget[i].quality = 1.0f;
+		vkrl.budget[i].lastQuality = 0;
+	}
 	vkrl.settings = 0;
 	vkrl.viewSerial = 0;
 	vkrl.view = NULL;
-	vkrl.liveTris = 0;
 	vkrl.pending = 0;
 	vkrl.initialized = true;
 	cmdSystem->RemoveCommand( "reloadRelief" );
@@ -915,7 +937,7 @@ static void VK_Relief_Integrate( reliefJob_t &job ) {
 			job.meshlets, bounds );
 		if ( slot < 0 ) {
 			// no room: keep what is there, everything gets coarser until it fits
-			vkrl.quality = Min( vkrl.quality * 1.5f, 64.0f );
+			vkrl.budget[e.group].quality = Min( vkrl.budget[e.group].quality * 1.5f, 64.0f );
 			e.lastBuilt = vkr.frameSerial;
 			return;
 		}
@@ -924,7 +946,7 @@ static void VK_Relief_Integrate( reliefJob_t &job ) {
 	e.slot = slot;
 	e.tris = slot >= 0 ? (int)( job.mesh.indexes.size() / 3 ) : 0;
 	e.depth = slot >= 0 ? job.mesh.depth : 0.0f;
-	vkrl.liveTris += e.tris;
+	vkrl.budget[e.group].liveTris += e.tris;
 	e.built = true;
 	e.outdated = false;
 	e.camera = e.askedCamera;
@@ -983,10 +1005,11 @@ void VK_Relief_BeginFrame( void ) {
 	}
 
 	// surfaces out of sight for a while go away, sooner when the budget is short
-	const int budget = r_vkReliefMaxTriangles.GetInteger();
-	const uint64_t keep = vkrl.liveTris > budget / 10 * 9 ? 30 : 600;
+	const int budgets[2] = { r_vkReliefMaxTriangles.GetInteger(), r_vkReliefPropTriangles.GetInteger() };
 	if ( ( vkr.frameSerial & 15 ) == 0 ) {
 		for ( reliefEntries_t::iterator it = vkrl.entries.begin(); it != vkrl.entries.end(); ) {
+			const int group = it->second.group;
+			const uint64_t keep = vkrl.budget[group].liveTris > budgets[group] / 10 * 9 ? 30 : 600;
 			if ( !it->second.pending && it->second.lastUsed + keep < vkr.frameSerial ) {
 				VK_Relief_EraseEntry( it );
 			} else {
@@ -995,21 +1018,27 @@ void VK_Relief_BeginFrame( void ) {
 		}
 	}
 	// what is in sight doesn't fit: allow more error. In steps, so that meshes aren't rebuilt for every little change.
-	if ( vkrl.lastQuality + 45 < vkr.frameSerial && vkrl.pending == 0 ) {
-		vkrl.lastQuality = vkr.frameSerial;
-		if ( vkrl.liveTris > budget / 10 * 9 ) {
-			vkrl.quality = Min( vkrl.quality * 1.5f, 64.0f );
-		} else if ( vkrl.quality > 1.0f && vkrl.liveTris < budget / 3 ) {
-			vkrl.quality = Max( vkrl.quality / 1.5f, 1.0f );
+	for ( int i = 0; i < 2 && vkrl.pending == 0; i++ ) {
+		reliefBudget_t &b = vkrl.budget[i];
+		if ( b.lastQuality + 45 >= vkr.frameSerial ) {
+			continue;
+		}
+		b.lastQuality = vkr.frameSerial;
+		if ( b.liveTris > budgets[i] / 10 * 9 ) {
+			b.quality = Min( b.quality * 1.5f, 64.0f );
+		} else if ( b.quality > 1.0f && b.liveTris < budgets[i] / 3 ) {
+			b.quality = Max( b.quality / 1.5f, 1.0f );
 		}
 	}
 	if ( r_vkShowRelief.GetBool() ) {
-		int meshes = 0;
+		int surfaces[2] = { 0, 0 }, meshes[2] = { 0, 0 };
 		for ( reliefEntries_t::iterator it = vkrl.entries.begin(); it != vkrl.entries.end(); ++it ) {
-			meshes += it->second.slot >= 0 ? 1 : 0;
+			surfaces[it->second.group]++;
+			meshes[it->second.group] += it->second.slot >= 0 ? 1 : 0;
 		}
-		common->Printf( "Relief: %d surfaces, %d meshes, %d triangles, %d in work, %d uploaded, error x%.2f\n", (int)vkrl.entries.size(), meshes,
-			vkrl.liveTris, vkrl.pending, (int)uploaded, vkrl.quality );
+		common->Printf( "Relief: map %d surfaces, %d meshes, %d triangles, error x%.2f; props %d surfaces, %d meshes, %d triangles, error x%.2f; %d in work, %d uploaded\n",
+			surfaces[0], meshes[0], vkrl.budget[0].liveTris, vkrl.budget[0].quality, surfaces[1], meshes[1], vkrl.budget[1].liveTris, vkrl.budget[1].quality,
+			vkrl.pending, (int)uploaded );
 	}
 }
 
@@ -1065,6 +1094,7 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 		reliefEntry_t e;
 		memset( (void *)&e, 0, sizeof( e ) );
 		e.id = ++vkrl.nextId;
+		e.group = prop ? 1 : 0;
 		e.slot = -1;
 		e.boost = 1.0f;
 		it = vkrl.entries.insert( std::make_pair( key, e ) ).first;
@@ -1077,7 +1107,7 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 	e.lastUsed = vkr.frameSerial;
 
 	if ( vkrl.historyView && !e.pending ) {
-		const float wanted = r_vkReliefPixels.GetFloat() * vkrl.quality / vkrl.pixelsPerUnit;
+		const float wanted = ( prop ? r_vkReliefPropPixels : r_vkReliefPixels ).GetFloat() * vkrl.budget[prop].quality / vkrl.pixelsPerUnit;
 		const bool moved = !prop && e.built && ( eye - e.camera ).LengthSqr() > e.reuseRadius * e.reuseRadius;
 		const float ratio = e.built ? wanted * e.boost / e.errorPerUnit : 1.0f;
 		// a surface that is walked along isn't rebuilt more than a few times per second
@@ -1176,14 +1206,16 @@ void VK_Relief_EndView( void ) {
 		}
 		p.reuseRadius = r.reuseRadius;
 		p.errorPerUnit = r.errorPerUnit;
-		p.minError = r_vkReliefMinError.GetFloat() * Max( vkrl.quality * e.boost, 1.0f );
+		p.minError = r_vkReliefMinError.GetFloat() * Max( vkrl.budget[e.group].quality * e.boost, 1.0f );
 		p.fade = r_vkReliefFade.GetFloat();
 		p.maxTriangles = (uint32_t)Max( r_vkReliefMaxTriangles.GetInteger() / 8, 20000 );
 		if ( prop ) {
-			// there are many props, and no single one may take the walls' share
-			p.maxTriangles = Min( p.maxTriangles, 60000u );
 			p.prop = true;
 			p.uniformDistance = VK_Relief_PropDistance( r.key.level );
+			// one triangle per 4 pixels that the visible half can cover is plenty; never fewer than the original has
+			const float perUnit = vkrl.pixelsPerUnit / p.uniformDistance;
+			const float covered = vkrl.props[tri].area * perUnit * perUnit * 0.5f / 4.0f;
+			p.maxTriangles = Min( p.maxTriangles, Max( (uint32_t)Min( covered, 60000.0f ), (uint32_t)( tri->numIndexes / 3 * 2 + 200 ) ) );
 			job->solid = vkrl.props[tri].solid;
 			if ( job->solid ) {
 				p.solid = job->solid->data();

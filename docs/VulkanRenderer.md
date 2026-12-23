@@ -115,6 +115,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkReliefAuto` / `r_vkReliefAutoScale` | `1` / `1` | Materials without a `displacementMap` get their heights from the normal map; scale of that depth (1 = as deep as its slopes say). |
 | `r_vkReliefScale` / `r_vkReliefMaxDepth` / `r_vkReliefOutward` | `1` / `4` / `0` | Scale of every relief's depth, deepest relief in world units, let heights above the bias stand out of the original surface. |
 | `r_vkReliefPixels` / `r_vkReliefMinError` / `r_vkReliefDistance` | `1` / `0.05` / `2048` | Allowed error of a mesh in pixels, finest error in world units, distance beyond which surfaces stay flat. |
+| `r_vkReliefPropPixels` / `r_vkReliefPropTriangles` | `2` / `1000000` | Allowed error of props' meshes in pixels, and their own triangle budget on top of `r_vkReliefMaxTriangles` (needs `vid_restart`). |
 | `r_vkReliefFade` | `1` | World units over which the relief fades in next to the edges of a surface. |
 | `r_vkReliefMaxTriangles` / `r_vkReliefUploadTriangles` | `4000000` / `150000` | Most relief triangles together (sizes the pools, needs `vid_restart`; over it everything gets coarser), most new ones per frame. |
 | `r_vkReliefTextureSize` / `r_vkReliefThreads` / `r_vkReliefCache` | `512` / `0` / `1` | Resolution of a texture's height data, background threads (0 = by CPU cores), keep the height data in `reliefcache/`. |
@@ -709,11 +710,12 @@ triangles and a BLAS that is built once.
   of a camera position, and moving around builds nothing once the ranges in use exist. The depth is at most 0.3 of
   the thinnest place of a part, found by tracing rays through the model; sheets stay flat. Parts that use pieces of
   an atlas count their depth from the highest point of their own piece, and only shapes up to about a third of the
-  image come out of an atlas' normal map. At most 60000 triangles per mesh. `reloadModels` drops the props' relief
+  image come out of an atlas' normal map. At most 60000 triangles per mesh, fewer when it covers
+  few pixels. Props have a budget of their own (`r_vkReliefPropTriangles`), so they never make the walls coarser. `reloadModels` drops the props' relief
   until `reloadRelief`.
 
 Cost: no work per frame for a still camera beyond drawing and tracing more triangles. About 45 bytes per triangle
-in the pools (reserved for `r_vkReliefMaxTriangles` plus a quarter at start) plus the BLASes, 1 MB of system memory
+in the pools (reserved for both budgets plus a quarter at start) plus the BLASes, 1 MB of system memory
 per material, one BLAS build per new mesh.
 
 Left out: animated models (monsters, characters), weapons, gibs, models over 50000 triangles per surface, models
