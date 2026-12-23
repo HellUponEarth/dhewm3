@@ -1430,8 +1430,10 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			continue;
 		}
 
-		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts)
-		if ( i < 32 && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
+		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts).
+		// Static models only: an MD5 drops hidden meshes when it is instantiated, because its dynamic
+		// surface order is not the mesh order the mask uses.
+		if ( i < 32 && !def->dynamicModel && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
 			continue;
 		}
 		// End of Code Modification - Game Profiles
