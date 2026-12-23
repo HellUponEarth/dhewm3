@@ -250,7 +250,24 @@ typedef struct renderView_s {
 	int						time;
 	float					shaderParms[MAX_GLOBAL_SHADER_PARMS];		// can be used in any way by shader
 	const idMaterial		*globalMaterial;							// used to override everything draw
+
+	// Code Modification - Game Profiles: Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3
+	// code that fills the fields above is unaffected. The engine sets this itself from
+	// idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
+	struct {
+		int					viewFlags;
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderView_t;
+
+// Code Modification - Game Profiles: Quake 4 view flags carried in renderView_t::q4.viewFlags.
+// Values are the Quake 4 game's RF_* bits.
+enum {
+	Q4VIEW_DEFER_COMMAND_SUBMIT	= 1 << 0,	// more views follow before the frame's commands go out
+	Q4VIEW_PORTAL_SKY			= 1 << 1,	// this view is the portal sky seen through SS_PORTAL_SKY surfaces
+	Q4VIEW_PRIMARY_VIEW			= 1 << 2,	// the player's main view
+};
+// End of Code Modification - Game Profiles
 
 
 // exitPortal_t is returned by idRenderWorld::GetPortal()
@@ -447,6 +464,11 @@ public:
 
 	// Text drawing for debug visualization.
 	virtual void			DrawText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align = 1, const int lifetime = 0, bool depthTest = false ) = 0;
+
+	// Code Modification - Game Profiles: RenderScene with Quake 4 view flags (Q4VIEW_*), used by the Quake 4
+	// game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
+	virtual void			RenderSceneWithFlags( const renderView_t *renderView, int viewFlags ) = 0;
+	// End of Code Modification - Game Profiles
 };
 
 #endif /* !__RENDERWORLD_H__ */
