@@ -2101,7 +2101,6 @@ static void KeepMaterialImages( const idMaterial *mat ) {
 	}
 	KeepMaterialImage( mat->GetPBRImage() );
 	KeepMaterialImage( mat->GetSubsurfaceImage() );
-	KeepMaterialImage( mat->GetDisplacementImage() );
 }
 
 // one frame of loading. The first frame only shows the progress window. The second loads the materials

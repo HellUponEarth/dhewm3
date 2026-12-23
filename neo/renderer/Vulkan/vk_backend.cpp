@@ -137,6 +137,7 @@ typedef struct {
 	uint64_t			indexOffset;
 	nvrhi::IBuffer *	texCoordBuffer;		// skybox texgen coordinates, NULL when not needed
 	uint64_t			texCoordOffset;
+	uint32_t			numIndexes;			// Code Modification - Texture Relief: the relief mesh has its own
 } vkGeometry_t;
 
 // Code Modification - Vulkan Renderer Stage 6: geometry is keyed by its vertexes and its indexes, because
@@ -532,6 +533,24 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		vkb.geometrySerial = vkr.frameSerial;
 	}
 
+	// Code Modification - Texture Relief: passes that draw over the visibility buffer's depth (glow stages, fog, blend
+	// lights: GLS_DEPTHFUNC_EQUAL) must rasterize the mesh that it drew, or nothing passes the depth test. A light's
+	// index list is a part of the original triangles; the whole relief mesh covers it, and what lies outside
+	// the light gets nothing from its textures.
+	const int relief = needSkyCoords ? -1 : VK_Relief_DrawnSlot( surf );
+	vkRange_t reliefVerts, reliefIndexes;
+	if ( relief >= 0 && VK_Scene_StaticMeshRanges( relief, reliefVerts, reliefIndexes ) ) {
+		out.vertexBuffer = VK_Scene_StaticVertices();
+		out.vertexOffset = (uint64_t)reliefVerts.first * sizeof( idDrawVert );
+		out.indexBuffer = VK_Scene_StaticIndexes();
+		out.indexOffset = (uint64_t)reliefIndexes.first * sizeof( uint32_t );
+		out.texCoordBuffer = out.vertexBuffer;
+		out.texCoordOffset = out.vertexOffset;
+		out.numIndexes = reliefIndexes.count;
+		return true;
+	}
+	// End of Code Modification - Texture Relief
+
 	vkStreamBuffer &stream = VK_CurrentFrame().stream;
 	// Code Modification - Vulkan Renderer Stage 6: vertexes and indexes together (interaction surfaces)
 	vkGeometryKey_t key;
@@ -558,6 +577,7 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		it = vkb.geometry.insert( std::make_pair( key, geo ) ).first;
 	}
 	out = it->second;
+	out.numIndexes = (uint32_t)tri->numIndexes;	// Code Modification - Texture Relief
 	out.texCoordBuffer = NULL;
 	out.texCoordOffset = 0;
 
@@ -878,11 +898,11 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	cmd->setGraphicsState( state );
 
 	nvrhi::DrawArguments args;
-	args.setVertexCount( (uint32_t)surf->geo->numIndexes );
+	args.setVertexCount( geo.numIndexes );	// Code Modification - Texture Relief
 	cmd->drawIndexed( args );
 
 	backEnd.pc.c_drawElements++;
-	backEnd.pc.c_drawIndexes += surf->geo->numIndexes;
+	backEnd.pc.c_drawIndexes += geo.numIndexes;
 	backEnd.pc.c_drawVertexes += surf->geo->numVerts;
 	return true;
 }
@@ -1305,6 +1325,7 @@ void VK_EndLevelLoad( void ) {
 		}
 	}
 	VK_SavePipelineCache();
+	VK_Relief_EndLevelLoad();	// Code Modification - Texture Relief
 	// Code Modification - Vulkan Renderer Validation Fix: print what the pipeline creation reported
 	VK_FlushMessages();
 	// End of Code Modification - Vulkan Renderer Validation Fix
@@ -1376,8 +1397,22 @@ static vkTextureRef_t VK_ImageRef( idImage *image ) {
 	return VK_GetTexture( image->texnum );
 }
 
+// Code Modification - Texture Relief: see lightvolume.frag
+static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *vLight, vkStageUniforms_t &u ) {
+	if ( VK_Relief_DrawnSlot( surf ) < 0 ) {
+		return;
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		idPlane local;
+		R_GlobalPlaneToLocal( surf->space->modelMatrix, vLight->lightProject[i], local );
+		VK_SetPlane( u.prog[i], local );
+	}
+	u.tex2Info[1] = 1;
+}
+// End of Code Modification - Texture Relief
+
 // RB_T_BasicFog: the fog image along the view direction, faded by the fog enter image at the light's top plane
-static void VK_FogSurface( const drawSurf_t *surf, const idPlane fogPlanes[4], const float color[4], const vkTextureRef_t &fog,
+static void VK_FogSurface( const viewLight_t *vLight, const drawSurf_t *surf, const idPlane fogPlanes[4], const float color[4], const vkTextureRef_t &fog,
 						   const vkTextureRef_t &fogEnter, int stateBits, int cullType ) {
 	vkStageUniforms_t u;
 	VK_SetupSurfaceUniforms( surf, u );
@@ -1398,6 +1433,7 @@ static void VK_FogSurface( const drawSurf_t *surf, const idPlane fogPlanes[4], c
 	VK_SetTextureInfo( u.tex1Info, fogEnter );
 	// glColor3fv: the alpha comes from the fog images only
 	VK_SetVec4( u.color, color[0], color[1], color[2], 1.0f );
+	VK_SetReliefLightVolume( surf, vLight, u );	// Code Modification - Texture Relief
 	VK_DrawSurface( surf, u, stateBits, 0.0f, false, VK_PROGRAM_LIGHT_VOLUME, cullType );
 }
 
@@ -1445,7 +1481,7 @@ static void VK_FogLight( const viewLight_t *vLight ) {
 	const drawSurf_t *lists[2] = { vLight->globalInteractions, vLight->localInteractions };
 	for ( int l = 0; l < 2; l++ ) {
 		for ( const drawSurf_t *surf = lists[l]; surf; surf = surf->nextOnLight ) {
-			VK_FogSurface( surf, fogPlanes, color, fog, fogEnter, fogBits | GLS_DEPTHFUNC_EQUAL, -1 );
+			VK_FogSurface( vLight, surf, fogPlanes, color, fog, fogEnter, fogBits | GLS_DEPTHFUNC_EQUAL, -1 );
 		}
 	}
 	// the light frustum's back faces close the fog volume where no surface is (depth less, not equal)
@@ -1454,7 +1490,7 @@ static void VK_FogLight( const viewLight_t *vLight ) {
 	ds.space = &vkb.view->worldSpace;
 	ds.geo = frustumTris;
 	ds.scissorRect = vkb.view->scissor;
-	VK_FogSurface( &ds, fogPlanes, color, fog, fogEnter, fogBits, CT_BACK_SIDED );
+	VK_FogSurface( vLight, &ds, fogPlanes, color, fog, fogEnter, fogBits, CT_BACK_SIDED );
 }
 
 // RB_BlendLight: the light's projected and falloff images, blended with each stage's blend mode
@@ -1488,6 +1524,7 @@ static void VK_BlendLight( const viewLight_t *vLight ) {
 				VK_SetPlane( u.texGenT, lightProject[1] );
 				VK_SetPlane( u.texGenQ, lightProject[2] );
 				VK_SetPlane( u.extra[0], lightProject[3] );
+				VK_SetReliefLightVolume( surf, vLight, u );	// Code Modification - Texture Relief
 				VK_SetVec4( u.extra[1], 0, 0, 0, 0.5f );
 				if ( stage->texture.hasMatrix ) {
 					VK_SetVec4( u.texMatrixS, matrix[0], matrix[4], matrix[8], matrix[12] );

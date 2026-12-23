@@ -196,5 +196,4 @@ images per frame, plus the uploads of the levels that arrive (at most `image_str
 constants) and the update returns at once.
 
 **Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
-old and new texture yet). `listImages` shows the full size of streamed images. The tessellation's height
-maps can be streamed too, which lowers displacement detail until their levels arrive.
+old and new texture yet). `listImages` shows the full size of streamed images.

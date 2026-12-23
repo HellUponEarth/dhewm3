@@ -1718,7 +1718,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
 	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
 	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
-	CVarOption( "r_vkTessellation", "Tessellation and Displacement", OT_BOOL ),
+	// Code Modification - Texture Relief
+	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),
+	CVarOption( "r_vkReliefAutoScale", "Relief Depth from Normal Maps", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Texture Relief
 	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
 
 	CVarOption( "Renderer: Post-Processing" ),

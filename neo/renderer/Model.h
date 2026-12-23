@@ -140,6 +140,11 @@ typedef struct srfTriangles_s {
 	struct vertCache_s *		ambientCache;			// idDrawVert
 	struct vertCache_s *		lightingCache;			// lightingCache_t
 	struct vertCache_s *		shadowCache;			// shadowCache_t
+
+	// Code Modification - Texture Relief: brush or patch geometry of a map (.proc), gets real depth from its texture.
+	// Last member: the game DLLs know this struct.
+	bool						mapGeometry;
+	// End of Code Modification - Texture Relief
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;
