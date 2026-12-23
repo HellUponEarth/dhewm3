@@ -34,6 +34,13 @@ float GuideWeight( vec4 center, vec4 other ) {
 	return wn * wd * wr;
 }
 
+// Code Modification - Alpha Textures
+bool SameSurface( vec4 ps, vec4 s ) {
+	return ps.z > 0.0 && abs( ps.z - s.z ) < DEPTH_TOLERANCE * 2.0 * s.z
+		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > 0.8 && abs( ps.w - s.w ) < 0.1;
+}
+// End of Code Modification - Alpha Textures
+
 void main() {
 	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 size = ivec2( rc.traceParams.xy );
@@ -80,8 +87,20 @@ void main() {
 		if ( all( greaterThanEqual( prevUV, vec2( 0.0 ) ) ) && all( lessThan( prevUV, vec2( 1.0 ) ) ) ) {
 			ivec2 prev = min( ivec2( prevUV * lc.renderSize.xy ) / scale, size - 1 );
 			vec4 ps = texelFetch( historyGuide, prev, 0 );
-			bool sameSurface = ps.z > 0.0 && abs( ps.z - s.z ) < DEPTH_TOLERANCE * 2.0 * s.z
-				&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > 0.8 && abs( ps.w - roughness ) < 0.1;
+			bool sameSurface = SameSurface( ps, s );
+			// Code Modification - Alpha Textures: next to a fence or a grate the traced pixel alternates between it and the
+			// wall behind it, which threw the history away again and again (noise). The surface's
+			// last result is then in a neighbor. Only pixels that lost their surface pay for the search.
+			ivec2 center = prev;
+			for ( int i = 0; i < 9 && !sameSurface; i++ ) {
+				ivec2 q = clamp( center + ivec2( i % 3, i / 3 ) - 1, ivec2( 0 ), size - 1 );
+				ps = texelFetch( historyGuide, q, 0 );
+				if ( SameSurface( ps, s ) ) {
+					prev = q;
+					sameSurface = true;
+				}
+			}
+			// End of Code Modification - Alpha Textures
 			if ( sameSurface ) {
 				float maxFrames = mix( 4.0, rc.resolveParams.x, clamp( roughness * 2.0, 0.0, 1.0 ) );
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, maxFrames );

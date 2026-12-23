@@ -45,7 +45,7 @@ vec2 SceneVertexST( bool dynamicPool, uint v ) {
 
 bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	rayQueryEXT q;
-	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_GI, origin, 0.0, dir, tMax );
+	rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS, RT_MASK_GI, origin, 0.0, dir, tMax );
 	while ( rayQueryProceedEXT( q ) ) {
 		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
 			rayQueryConfirmIntersectionEXT( q );

@@ -3,6 +3,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require	// Code Modification - Vulkan Renderer Particles
 #include "common.glsl"
+#include "alpha_test.glsl"	// Code Modification - Alpha Textures
 
 layout( location = 0 ) in vec4 inTexCoord;
 layout( location = 1 ) in vec4 inColor;
@@ -42,7 +43,17 @@ void main() {
 	}
 
 	int func = int( parms.alphaTest.x );
-	if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
+	// Code Modification - Alpha Textures: the depth fill (alphaTest.w 1) covers the same pixels as the visibility buffer
+	if ( func == ATEST_GREATER && parms.alphaTest.w != 0.0 && type != TT_CUBE && type != TT_3D ) {
+		vec2 uv = inTexCoord.xy / inTexCoord.w;
+		float lod = textureQueryLod( sampler2D( textures2D[slot], samplers[samp] ), uv ).y;
+		// the vertex alpha scales the reference, as VK_SetAlphaInfo() does for the visibility buffer
+		float reference = parms.alphaTest.y / max( inColor.a, 1e-4 );
+		if ( !AlphaTestPasses( texel.a, reference, lod, uv, dFdx( uv ), dFdy( uv ) ) ) {
+			discard;
+		}
+	} else if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
+	// End of Code Modification - Alpha Textures
 		discard;
 	} else if ( func == ATEST_EQ_255 && color.a < 1.0 ) {
 		discard;
