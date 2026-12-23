@@ -424,6 +424,24 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 			if ( soundSystemLocal.soundCache && numEntries < maxSamples ) {
 				token.BackSlashesToSlashes();
 				idStr lang = cvarSystem->GetCVarString( "sys_lang" );
+				// Code Modification - Quake 4 Voices: Quake 4 names voice files "sound/vo/..." in its shaders but
+				// ships every language, English included, as "sound/vo_<language>/..."
+				if ( Com_IsQuake4() ) {
+					token.ToLower();
+					if ( idStr::Cmpn( token, "sound/vo/", 9 ) == 0 ) {
+						idStr rest = token.c_str() + 9;
+						for ( int l = 0; l < 2; l++ ) {
+							idStr work = va( "sound/vo_%s/%s", l == 0 ? lang.c_str() : "english", rest.c_str() );
+							idStr workOgg = work;
+							workOgg.SetFileExtension( ".ogg" );
+							if ( fileSystem->ReadFile( work, NULL, NULL ) > 0 || fileSystem->ReadFile( workOgg, NULL, NULL ) > 0 ) {
+								token = work;
+								break;
+							}
+						}
+					}
+				} else
+				// End of Code Modification - Quake 4 Voices
 				if ( lang.Icmp( "english" ) != 0 && token.Find( "sound/vo/", false ) >= 0 ) {
 					idStr work = token;
 					work.ToLower();

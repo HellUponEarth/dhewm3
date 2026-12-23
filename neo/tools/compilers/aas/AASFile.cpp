@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclEntityDef.h"
 
 #include "tools/compilers/aas/AASFile_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 ===============================================================================
@@ -1193,7 +1194,10 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 	}
 
 	c = token.GetUnsignedIntValue();
-	if ( mapFileCRC && c != mapFileCRC ) {
+	// Code Modification - Quake 4 Support: Quake 4 .aas files carry the CRC Raven's map compiler computed,
+	// which this engine's .map parser doesn't reproduce. The shipped .aas always matches its map, so it is used.
+	if ( mapFileCRC && c != mapFileCRC && !Com_IsQuake4() ) {
+	// End of Code Modification - Quake 4 Support
 		common->Warning( "AAS file '%s' is out of date", name.c_str() );
 		return false;
 	}
