@@ -64,6 +64,15 @@ idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER 
 	"Vulkan renderer: size of the static index pool of the GPU scene in MB (needs vid_restart)", 8, 2048 );
 idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: size of the meshlet pools of the GPU scene in MB (needs vid_restart)", 16, 4096 );
+// Code Modification - Animated Geometry: an animated model (md5 monsters and characters) gets a new vertex
+// cache block from the front end every frame it moves. Each was copied into the static pools, had meshlets built
+// on the CPU and got a new trace optimised static BLAS: 174 full BLAS builds a frame, 26-120 ms of GPU with 33
+// zombies on screen (delta1, 2026-12-23). Such blocks are streamed like dynamic geometry instead (fast build BLAS,
+// no meshlets); a model that stops moving (a corpse at rest) keeps its block and goes static after two frames.
+// 0 = register every static block, as before.
+idCVar r_vkStreamAnimated( "r_vkStreamAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools" );
+// End of Code Modification - Animated Geometry
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
@@ -648,6 +657,20 @@ static int VK_StaticGeometryIndex( int slot ) {
 }
 // End of Code Modification - Tessellation Ray Tracing Proxy
 
+// Code Modification - Animated Geometry: a block a dynamic model allocated in the last two frames (the back end
+// may run a frame behind the front end with r_renderThread)
+static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block ) {
+	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
+		return false;
+	}
+	if ( surf->space->hModel->IsDynamicModel() == DM_STATIC ) {
+		return false;
+	}
+	const int age = tr.frameCount - block->allocFrame;
+	return age >= 0 && age <= 2;
+}
+// End of Code Modification - Animated Geometry
+
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
@@ -664,7 +687,9 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// Code Modification - Decal Batching: a frame temp allocation that overflowed the temp area is a static
 	// block freed at once (user cleared); it lives one frame, so it is streamed like the temp ones instead of
 	// being copied into the static pools and given meshlets every frame.
-	if ( block->tag != TAG_TEMP && block->user != NULL ) {
+	// Code Modification - Animated Geometry: + not a fresh block of an animated model
+	if ( block->tag != TAG_TEMP && block->user != NULL && ( VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 || !VK_IsFreshAnimatedBlock( surf, block ) ) ) {
+	// End of Code Modification - Animated Geometry
 	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
 		if ( slot < 0 ) {
