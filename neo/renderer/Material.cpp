@@ -392,6 +392,7 @@ void idMaterial::CommonInit() {
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
+	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
 	pbrImage = NULL;
@@ -2352,6 +2353,13 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - Mesh Decals
+		// Code Modification - Particle Stop At Hit: a keyword of its own, because stock sparks, blood sprays and
+		// debris use noImpact materials and should keep bouncing
+		else if ( !token.Icmp( "particleStopAtHit" ) ) {
+			particleStopAtHit = true;
+			continue;
+		}
+		// End of Code Modification - Particle Stop At Hit
 		// Code Modification - PBR Materials: pbrMap <imageprogram> / pbrParms <roughness> <metalness>
 		else if ( !token.Icmp( "pbrMap" ) ) {
 			str = R_ParsePastImageProgram( src );

@@ -437,6 +437,10 @@ public:
 	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
+	// their first hit with r_vkParticleCollisions instead of bouncing
+	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
+	// End of Code Modification - Particle Stop At Hit
 	// End of Code Modification - Mesh Decals
 
 	// Code Modification - PBR Materials: optional physically based reflectance data, read by the
@@ -747,6 +751,7 @@ private:
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	idStr				pbrImageName;		// empty = no map
 	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
