@@ -197,6 +197,11 @@ static void VK_Relief_RunMesh( reliefJob_t &job ) {
 	} catch ( const std::bad_alloc & ) {
 		job.result = RELIEF_FLAT;
 	}
+	if ( job.result != RELIEF_OK ) {
+		// the half made mesh of a build that gave up: nothing to upload, and it must not count as that
+		std::vector<reliefVert_t>().swap( job.mesh.verts );
+		std::vector<uint32_t>().swap( job.mesh.indexes );
+	}
 	std::vector<reliefVert_t>().swap( job.verts );
 	std::vector<int>().swap( job.indexes );
 }
@@ -861,7 +866,10 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 		// a surface that is walked along isn't rebuilt more than a few times per second
 		const bool rested = !e.lastBuilt || e.lastBuilt + 15 < vkr.frameSerial;
 		if ( !e.built || e.outdated || ( rested && ( moved || ratio > 1.4f || ratio < 0.7f ) ) ) {
-			if ( moved && e.boost > 1.0f ) {
+			// from a new place it may fit with less error. Compared with the place last asked for, not the one of the mesh
+			// that is there: that one stays until a build fits, so every retry would take back what the failure before it
+			// added, and a wall would keep the coarse mesh of a far camera forever (black shards up close).
+			if ( e.boost > 1.0f && ( eye - e.askedCamera ).LengthSqr() > e.askedReuse * e.askedReuse ) {
 				e.boost = Max( e.boost / 1.6f, 1.0f );
 			}
 			reliefRequest_t r;
