@@ -73,7 +73,9 @@ typedef struct {
 	float					lodError[VK_MAX_LODS];	// object space units
 } vkShape_t;
 
-static struct {
+// named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
+// files that use the same variable name
+static struct meshLodState_s {
 	bool						initialized;
 	std::unordered_map<uint64_t, vkShape_t *>	shapes;
 	std::unordered_map<int, uint64_t>			slotShapes;		// static slot -> shape key

@@ -153,7 +153,9 @@ typedef struct {
 
 typedef std::shared_ptr<reliefJob_t> reliefJobPtr_t;
 
-static struct {
+// named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
+// files that use the same variable name
+static struct reliefThreads_s {
 	std::mutex						lock;
 	std::condition_variable			wake;			// for the threads
 	std::condition_variable			finished;		// for the main thread
@@ -298,7 +300,9 @@ typedef struct {
 	float			errorPerUnit;
 } reliefRequest_t;
 
-static struct {
+// named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
+// files that use the same variable name
+static struct reliefState_s {
 	bool			initialized;
 	uint32_t		poolTriangles;	// what the static pools have room for
 
