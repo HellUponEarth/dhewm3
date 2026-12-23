@@ -109,7 +109,7 @@ typedef struct {
 	float		fog[4];			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } vkCompositeParms_t;
 
-static struct {
+static struct vkLightingState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gives anonymous structs of the same variable name in different files one shared constructor (vk_meshlod.cpp also has a vkl)
 	bool							initialized;
 
 	nvrhi::ShaderHandle				cullCS, ssdoCS, blurCS, lightCS, compositeVS, compositePS;

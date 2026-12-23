@@ -108,7 +108,7 @@ typedef struct {
 	const void *			setKey[8];
 } vkRaySlot_t;
 
-static struct {
+static struct vkRayQueryState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
 	bool							initialized;
 	nvrhi::ShaderHandle				shader;
 	nvrhi::BindingLayoutHandle		layout;
