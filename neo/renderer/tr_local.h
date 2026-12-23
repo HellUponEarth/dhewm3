@@ -110,6 +110,7 @@ SURFACES
 // drawSurf_t are always allocated and freed every frame, they are never cached
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
+static const int	DSF_PROJECTED_DECAL		= 4; // Code Modification - Decal Order: decals made during play (ModelDecal.cpp)
 
 typedef struct drawSurf_s {
 	const srfTriangles_t	*geo;
@@ -1331,6 +1332,9 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 
 // lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
+// Code Modification - Joined Decals: wet decals (blood) that merge into one layer where they overlap
+bool	R_DecalJoins( const idMaterial *material );
+// End of Code Modification - Joined Decals
 
 // pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;

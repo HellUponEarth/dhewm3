@@ -68,6 +68,23 @@ void main() {
 	vec3 bumped = SafeNormalize( inTangent0 ) * local.x + SafeNormalize( inTangent1 ) * local.y + n * local.z;
 	n = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
 
+	// Code Modification - Joined Decals: wet decals are added up, weighted by a high power of their coverage, and
+	// gbuffer_update.comp divides by the weights. Coverage stands for the thickness of the blood: where the rim
+	// of one splat lies on the middle of another, the thicker one decides color and normal, so the inner rims
+	// disappear and the splats run together into one pool. The small linear part keeps the weight of nearly
+	// transparent pixels representable in half floats.
+	if ( parms.join != 0u ) {
+		float c2 = coverage * coverage;
+		float c4 = c2 * c2;
+		float weight = c4 * c4 * c4 + coverage * 0.001;
+		outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * weight, coverage );	// alpha: blended with max
+		outNormal = vec4( n * weight, weight );
+		outSpecular = vec4( clamp( specular, 0.0, 1.0 ), clamp( surf.roughness, 0.0, 1.0 ) ) * weight;
+		outRoughness = vec4( 0.0 );		// not attached
+		return;
+	}
+	// End of Code Modification - Joined Decals
+
 	outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
 	outNormal = vec4( n * coverage, coverage );
 	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );

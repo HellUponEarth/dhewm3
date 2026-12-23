@@ -39,6 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+#include <algorithm>	// Code Modification - Decal Order: std::sort
 #include <unordered_map>
 #include <vector>
 #include <meshoptimizer.h>
@@ -126,6 +127,10 @@ static struct {
 	std::vector<vkGpuSurface_t>		surfaces;		// Code Modification - Vulkan Renderer Stage 4: per instance
 	std::vector<const viewEntity_t *>	instanceSpaces;	// Code Modification - Vulkan Renderer Stage 5: per instance
 	std::vector<uint32_t>			decals;			// Code Modification - Vulkan Renderer Stage 4: decal instances
+	// Code Modification - Decal Order
+	std::vector<std::pair<uint64_t, uint32_t>>	decalOrder;	// sort key, instance
+	int								numJoinedDecals;
+	// End of Code Modification - Decal Order
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
 	std::vector<uint32_t>			dynamicIndexes;
@@ -1095,6 +1100,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
+	vks.decalOrder.clear();	// Code Modification - Decal Order
+	vks.numJoinedDecals = 0;
 
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -1199,7 +1206,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 4: pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
-			vks.decals.push_back( (uint32_t)vks.instances.size() );
+			// Code Modification - Decal Order: sorted below (was vks.decals.push_back)
+			const bool joins = R_DecalJoins( material );
+			vks.numJoinedDecals += joins ? 1 : 0;
+			const uint64_t key = ( (uint64_t)( joins ? 1 : 0 ) << 63 )
+				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 62 )
+				| ( (uint64_t)( inst.material & 0xffffffu ) << 32 ) | (uint64_t)inst.entity;
+			vks.decalOrder.push_back( std::make_pair( key, (uint32_t)vks.instances.size() ) );
+			// End of Code Modification - Decal Order
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
 		}
@@ -1210,6 +1224,16 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		vks.instances.push_back( inst );
 		vks.instanceSpaces.push_back( space );	// Code Modification - Vulkan Renderer Stage 5
 	}
+
+	// Code Modification - Decal Order: drawSurfs come in the order the view reaches their entities, which
+	// changes as the camera moves through portals, so overlapping decals of different entities (each world area
+	// is one) swapped places. A fixed order instead: the level's decals, then the ones made during play, then
+	// wet decals, which merge; each by material and entity.
+	std::sort( vks.decalOrder.begin(), vks.decalOrder.end() );
+	for ( size_t i = 0; i < vks.decalOrder.size(); i++ ) {
+		vks.decals.push_back( vks.decalOrder[i].second );
+	}
+	// End of Code Modification - Decal Order
 
 	// Code Modification - Vulkan Renderer Stage 5: shadow casters for the ray tracing world. Every surface
 	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
@@ -1395,6 +1419,12 @@ nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
 const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 	return vks.decals;
 }
+
+// Code Modification - Joined Decals
+int VK_Scene_NumJoinedDecals( void ) {
+	return vks.numJoinedDecals;
+}
+// End of Code Modification - Joined Decals
 
 const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 	return vks.geometries;

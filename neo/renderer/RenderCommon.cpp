@@ -397,6 +397,26 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	return material->TestMaterialFlag( MF_POLYGONOFFSET ) && material->GetSort() == SS_DECAL;
 }
 
+// Code Modification - Joined Decals
+idCVar r_vkDecalJoin( "r_vkDecalJoin", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"overlapping wet decals (lit decal materials with a pbrParms roughness up to 0.35, like blood) merge into one layer instead of being stacked" );
+
+/*
+====================
+R_DecalJoins
+
+Liquids: the gore materials and the level blood that the remaster tool converts have pbrParms 0.12 - 0.18.
+====================
+*/
+bool R_DecalJoins( const idMaterial *material ) {
+	if ( !r_vkDecalJoin.GetBool() || !R_MeshDecals_IsDecalMaterial( material ) ) {
+		return false;
+	}
+	const float roughness = material->GetPBRRoughness();
+	return roughness >= 0.0f && roughness <= 0.35f && material->GetPBRMetalness() <= 0.0f;
+}
+// End of Code Modification - Joined Decals
+
 /*
 ====================================================================
 

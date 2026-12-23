@@ -36,6 +36,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
+| `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
+| `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
@@ -225,6 +227,20 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     copy and a meshlet build) every frame.
   * What remains per new decal is Doom 3's CPU clip of the decal against the triangles below it, when the
     decal is made (gore caps it at `g_goreMaxDecalsPerFrame` per frame).
+* **Joined decals** (`ModelDecal.cpp`, `decal.frag`, `gbuffer_update.comp`): overlapping decals used to
+  flicker in patches that looked like Z-fighting. The decals write no depth; the causes and fixes are:
+  * Decals made during play had no normals or tangents (Doom 3's are unlit), so lit blood read uninitialized
+    memory for its lighting and its coplanar test. They now get the smooth normal of the surface and
+    tangents along the decal's texture. Overlays on animated bodies derive theirs again for each pose.
+  * Decals were drawn in the order the view reaches their entities, which changes with the camera. The order
+    is now fixed: the level's decals, decals made during play, then wet decals, each by material and entity.
+  * Wet decals merge with blending that doesn't depend on the order: sums weighted by a high power of the
+    coverage, and the largest coverage. The thickest splat decides a pixel, so splats run together into one
+    pool without inner rims. Cost: 16 MB more render targets at 1080p, and in views with wet decals a clear
+    of three targets, plus a second G-buffer update when there are other lit decals too.
+  * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
+    every splat that landed on them.
+  * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
 texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final

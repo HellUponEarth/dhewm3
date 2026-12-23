@@ -37,9 +37,9 @@ If you have questions concerning this license or the applicable additional terms
 
 	Decals are lightweight primitives for bullet / blood marks.
 	Decals with common materials will be merged together, but additional
-	decals will be allocated as needed. The material should not be
-	one that receives lighting, because no interactions are generated
-	for these lightweight surfaces.
+	decals will be allocated as needed. No light interactions are generated
+	for these lightweight surfaces; the Vulkan renderer blends the ones whose
+	material receives lighting into the G-buffer.
 
 	FIXME:	Decals on models in portalled off areas do not get freed
 			until the area becomes visible again.
@@ -60,7 +60,16 @@ typedef struct decalProjectionInfo_s {
 	float						fadeDepth;
 	int							startTime;
 	bool						force;
+	int							decalId;	// Code Modification - Joined Decals: 0 = none, see ExpireDecal()
 } decalProjectionInfo_t;
+
+// Code Modification - Decal Normals: the surface triangle a decal winding was clipped from
+typedef struct decalBaseTri_s {
+	const idDrawVert *			verts[3];
+	idVec3						faceNormal;
+	idVec3						textureDir[2];	// directions in which s and t grow
+} decalBaseTri_t;
+// End of Code Modification - Decal Normals
 
 
 class idRenderModelDecal {
@@ -79,6 +88,11 @@ public:
 
 								// Creates a deal on the given model.
 	void						CreateDecal( const idRenderModel *model, const decalProjectionInfo_t &localInfo );
+
+	// Code Modification - Joined Decals: makes the triangles of one decal count as completely faded, so
+	// the next RemoveFadedDecals() drops them.
+	static void					ExpireDecal( idRenderModelDecal *decals, int decalId );
+	// End of Code Modification - Joined Decals
 
 								// Remove decals that are completely faded away.
 	static idRenderModelDecal *	RemoveFadedDecals( idRenderModelDecal *decals, int time );
@@ -111,6 +125,7 @@ private:
 	float						vertDepthFade[MAX_DECAL_VERTS];
 	glIndex_t					indexes[MAX_DECAL_INDEXES];
 	int							indexStartTime[MAX_DECAL_INDEXES];
+	int							triDecalId[MAX_DECAL_INDEXES / 3];	// Code Modification - Joined Decals
 	idRenderModelDecal *		nextDecal;
 	// Code Modification - Decal Batching: the oldest triangle's start time (nothing to fade or remove before
 	// it stays its stayTime), and the last time RemoveFadedDecals looked at this chain (a head checked once
@@ -124,13 +139,13 @@ private:
 
 								// Adds the winding triangles to the appropriate decal in the
 								// chain, creating a new one if necessary.
-	void						AddWinding( const idWinding &w, const idMaterial *decalMaterial, const idPlane fadePlanes[2], float fadeDepth, int startTime );
+	void						AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base );	// Code Modification - Decal Normals: base
 
 								// Adds depth faded triangles for the winding to the appropriate
 								// decal in the chain, creating a new one if necessary.
 								// The part of the winding at the front side of both fade planes is not faded.
 								// The parts at the back sides of the fade planes are faded with the given depth.
-	void						AddDepthFadedWinding( const idWinding &w, const idMaterial *decalMaterial, const idPlane fadePlanes[2], float fadeDepth, int startTime );
+	void						AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base );	// Code Modification - Decal Normals: base
 };
 
 #endif /* !__MODELDECAL_H__ */

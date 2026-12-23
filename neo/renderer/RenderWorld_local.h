@@ -244,6 +244,22 @@ public:
 
 	void					ResizeInteractionTable();
 
+	// Code Modification - Joined Decals: the wet decals on the world, so a spot that is hit again and again
+	// doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+	typedef struct {
+		int						id;
+		int						startTime;
+		int						endTime;
+		idVec3					origin;
+		idVec3					normal;
+		float					radius;
+	} joinedDecal_t;
+	idList<joinedDecal_t>	joinedDecals;
+	int						lastDecalId;
+
+	int						NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId );
+	// End of Code Modification - Joined Decals
+
 	void					AddEntityRefToArea( idRenderEntityLocal *def, portalArea_t *area );
 	void					AddLightRefToArea( idRenderLightLocal *light, portalArea_t *area );
 

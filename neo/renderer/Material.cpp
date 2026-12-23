@@ -2792,6 +2792,13 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		if ( GetSurfaceFlags() & SURF_NOIMPACT ) {
 			allowOverlays = false;
 		}
+		// Code Modification - Joined Decals: lit decals count as opaque, so new decals were projected onto the
+		// level's decals as well as onto the wall right behind them: two copies of every splat, one slightly
+		// in front of the other. The wall's copy is enough.
+		if ( TestMaterialFlag( MF_POLYGONOFFSET ) && sort == SS_DECAL ) {
+			allowOverlays = false;
+		}
+		// End of Code Modification - Joined Decals
 	}
 
 	// add a tiny offset to the sort orders, so that different materials

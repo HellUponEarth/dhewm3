@@ -17,6 +17,7 @@ layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
 
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
+	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums
 } parms;
 
 vec2 OctWrap( vec2 v ) {
@@ -49,6 +50,20 @@ void main() {
 	}
 	vec4 n = texelFetch( decalNormal, p, 0 );
 	vec4 s = texelFetch( decalSpecular, p, 0 );
+	vec4 r = texelFetch( decalRoughness, p, 0 );
+	// Code Modification - Joined Decals: weighted averages with the largest coverage, premultiplied like
+	// the stacked decals below
+	if ( parms.join != 0 ) {
+		if ( n.a <= 0.0 ) {
+			return;
+		}
+		float scale = a.a / n.a;
+		r = vec4( vec3( s.a * scale ), a.a );
+		a.rgb *= scale;
+		s = vec4( s.rgb * scale, a.a );
+		n = vec4( dot( n.xyz, n.xyz ) > 1e-12 ? normalize( n.xyz ) * a.a : vec3( 0.0 ), a.a );
+	}
+	// End of Code Modification - Joined Decals
 	vec4 albedo = imageLoad( gAlbedo, p );
 	imageStore( gAlbedo, p, vec4( albedo.rgb * ( 1.0 - a.a ) + a.rgb, albedo.a ) );
 	vec3 normal = DecodeNormal( imageLoad( gNormal, p ).xy ) * ( 1.0 - n.a ) + n.xyz;
@@ -57,7 +72,6 @@ void main() {
 	}
 	vec4 specular = imageLoad( gSpecular, p );
 	// Code Modification - Wet Decals: blend the decals' roughness over the surface's (was specular.a)
-	vec4 r = texelFetch( decalRoughness, p, 0 );
 	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
 	// End of Code Modification - Wet Decals
 }

@@ -602,6 +602,9 @@ nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
 // the lit decal instances, in draw order
 nvrhi::IBuffer *		VK_Scene_Surfaces( void );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+// Code Modification - Joined Decals: this many at the end of the list are wet decals that merge (R_DecalJoins)
+int								VK_Scene_NumJoinedDecals( void );
+// End of Code Modification - Joined Decals
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
 // End of Code Modification - Vulkan Renderer Stage 4

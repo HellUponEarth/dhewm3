@@ -358,6 +358,12 @@ void idRenderModelOverlay::AddOverlaySurfacesToModel( idRenderModel *baseModel )
 		newTri->numVerts = numVerts;
 		newTri->numIndexes = numIndexes;
 		R_BoundTriSurf( newTri );
+		// Code Modification - Decal Normals: the buffers are reused while the model animates, so lit overlays
+		// (wet blood on bodies) kept the normals of the pose they were first drawn in. Derived again when the
+		// overlay is drawn; unlit overlays never need them.
+		newTri->facePlanesCalculated = false;
+		newTri->tangentsCalculated = false;
+		// End of Code Modification - Decal Normals
 
 		staticModel->overlaysAdded++;	// so we don't create an overlay on an overlay surface
 	}
