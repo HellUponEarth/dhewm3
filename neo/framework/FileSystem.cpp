@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclManager.h"
 
 #include "framework/FileSystem.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 /*
 =============================================================================
@@ -861,17 +862,18 @@ const char *idFileSystemLocal::OSPathToRelativePath( const char *OSPath ) {
 	// "//Purgatory/purgatory/doom/base/models/mapobjects/bitch/hologirl.tga"
 	// which won't match any of our drive letter based search paths
 	// look for the first complete directory name
-	base = strstr( OSPath, BASE_GAMEDIR );
+	const char *baseGameDir = Com_GameBaseDir(); // Code Modification - Game Profiles: was BASE_GAMEDIR
+	base = strstr( OSPath, baseGameDir );
 	while ( base ) {
 		char c1 = '\0', c2;
 		if ( base > OSPath ) {
 			c1 = *(base - 1);
 		}
-		c2 = *( base + strlen( BASE_GAMEDIR ) );
+		c2 = *( base + strlen( baseGameDir ) );
 		if ( ( c1 == '/' || c1 == '\\' ) && ( c2 == '/' || c2 == '\\' ) ) {
 			break;
 		}
-		base = strstr( base + 1, BASE_GAMEDIR );
+		base = strstr( base + 1, baseGameDir );
 	}
 
 	// fs_game and fs_game_base support - look for first complete name with a mod path
@@ -1748,6 +1750,7 @@ idModList *idFileSystemLocal::ListMods( void ) {
 		dirs.Remove( "." );
 		dirs.Remove( ".." );
 		dirs.Remove( "base" );
+		dirs.Remove( Com_GameBaseDir() ); // Code Modification - Game Profiles: the base folder of the running game is no mod
 		dirs.Remove( "pb" );
 
 		// see if there are any pk4 files in each directory
@@ -2319,17 +2322,20 @@ void idFileSystemLocal::Startup( void ) {
 		common->Printf( "restarting filesystem with %d addon pak file(s) to include\n", addonChecksums.Num() );
 	}
 
-	SetupGameDirectories( BASE_GAMEDIR );
+	// Code Modification - Game Profiles: The base folder comes from the game profile ("q4base" for Quake 4),
+	// BASE_GAMEDIR for Doom 3.
+	const char *baseGameDir = Com_GameBaseDir();
+	SetupGameDirectories( baseGameDir );
 
 	// fs_game_base override
 	if ( fs_game_base.GetString()[0] &&
-		 idStr::Icmp( fs_game_base.GetString(), BASE_GAMEDIR ) ) {
+		 idStr::Icmp( fs_game_base.GetString(), baseGameDir ) ) {
 		SetupGameDirectories( fs_game_base.GetString() );
 	}
 
 	// fs_game override
 	if ( fs_game.GetString()[0] &&
-		 idStr::Icmp( fs_game.GetString(), BASE_GAMEDIR ) &&
+		 idStr::Icmp( fs_game.GetString(), baseGameDir ) &&
 		 idStr::Icmp( fs_game.GetString(), fs_game_base.GetString() ) ) {
 		SetupGameDirectories( fs_game.GetString() );
 	}
@@ -2793,7 +2799,8 @@ void idFileSystemLocal::Init( void ) {
 
 	if ( ReadFile( "default.cfg", NULL, NULL ) <= 0 ) {
 		// DG: the demo gamedata is in demo/ instead of base/. to make it "just work", add a fallback for that
-		if(fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0) {
+		// Code Modification - Game Profiles: The Doom 3 demo fallback makes no sense for other games.
+		if(Com_IsDoom3Profile() && (fs_game.GetString()[0] == '\0' || idStr::Icmp(fs_game.GetString(), BASE_GAMEDIR) == 0)) {
 			common->Warning("Couldn't find default.cfg in %s/, trying again with demo/\n", BASE_GAMEDIR);
 			fs_game.SetString("demo");
 			fs_game_base.SetString("demo");

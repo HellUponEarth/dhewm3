@@ -389,7 +389,32 @@ typedef struct {
 	idJobSystem *				jobSystem;				// shared worker thread pool, see framework/JobSystem.h
 	// End of Code Modification - Job System
 
+	// Code Modification - Game Profiles: Appended like jobSystem above, so Doom 3 game libraries keep loading.
+	// Quake 4 / Prey game libraries rebuilt for this engine read it to find their extra engine services.
+	const struct gameImportEx_s *	importEx;			// never NULL when set by this engine
+	// End of Code Modification - Game Profiles
+
 } gameImport_t;
+
+// Code Modification - Game Profiles
+const int GAME_IMPORT_EX_VERSION	= 1;
+
+typedef struct gameImportEx_s {
+	int							version;				// GAME_IMPORT_EX_VERSION
+	int							structSize;				// sizeof( gameImportEx_t ), fields are only ever appended
+	int							gameProfile;			// gameProfile_t the engine runs, see framework/GameProfile.h
+	// Looks up an engine service registered with Com_RegisterEngineExtension(), NULL if missing or
+	// if it has a different interface version.
+	void *						(*GetEngineExtension)( const char *name, int version );
+} gameImportEx_t;
+
+// Exported by game libraries built for a non-Doom 3 game ("GetGameProfile", returns a gameProfile_t).
+// A library without it is a Doom 3 one. The engine refuses to run a library under another game's profile,
+// because the game code and the data it reads would not match.
+extern "C" {
+typedef int (*GetGameProfile_t)( void );
+}
+// End of Code Modification - Game Profiles
 
 typedef struct {
 

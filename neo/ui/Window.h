@@ -126,6 +126,9 @@ struct idRegEntry {
 };
 
 class rvGEWindowWrapper;
+#define Q4_GUI_INIT_EVENT "__q4OnInit" // Code Modification - Quake 4 Support: named event that holds onInit scripts
+#define Q4_GUI_ICON_PREFIX "__q4icon_" // Code Modification - Quake 4 Support: desktop vars made by defineicon
+
 class idWindow;
 
 struct idTimeLineEvent {
@@ -305,6 +308,8 @@ public:
 	void ResetCinematics();
 
 	int NumTransitions();
+	void ClearTransitions() { transitions.Clear(); } // Code Modification - Quake 4 Support: stopTransitions gui call
+	idWinVar *GetQ4ComponentVar( const idStr &fullName, drawWin_t **owner ); // Code Modification - Quake 4 Support
 
 	bool ParseScript(idParser *src, idGuiScriptList &list, int *timeParm = NULL, bool allowIf = false);
 	bool RunScript(int n);

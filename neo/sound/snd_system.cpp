@@ -29,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/FileSystem.h" // Code Modification - Quake 4 Support
 #include <limits.h>
 
 #ifdef ID_DEDICATED
@@ -1229,6 +1231,7 @@ void idSoundSystemLocal::BeginLevelLoad() {
 		EFXDatabase.Clear();
 		efxloaded = false;
 	}
+	q4AreaReverbs.Clear(); // Code Modification - Quake 4 Support
 }
 
 /*
@@ -1253,6 +1256,46 @@ void idSoundSystemLocal::EndLevelLoad( const char *mapstring ) {
 	efxname += mapname;
 
 	efxloaded = EFXDatabase.LoadFile( efxname );
+
+	// Code Modification - Quake 4 Support: without a per-map .efx, use Quake 4's preset library
+	// (efxs/default.efx) and the map's area -> preset table (maps/<map>.reverb):
+	//   reverb { { <area> <presetName> } ... }
+	if ( !efxloaded && Com_IsQuake4() ) {
+		idStr reverbName( mapstring );
+		reverbName.SetFileExtension( ".reverb" );
+		char *text = NULL;
+		if ( fileSystem->ReadFile( reverbName, (void **)&text ) > 0 && text ) {
+			idLexer src( text, idStr::Length( text ), reverbName, LEXFL_NOSTRINGCONCAT | LEXFL_NOFATALERRORS | LEXFL_ALLOWPATHNAMES );
+			idToken token;
+			if ( src.ExpectTokenString( "reverb" ) && src.ExpectTokenString( "{" ) ) {
+				while ( src.ReadToken( &token ) && token != "}" ) {
+					if ( token != "{" ) {
+						continue;
+					}
+					int area = src.ParseInt();
+					src.ReadToken( &token );
+					if ( area >= 0 && area < 65536 && token != "}" ) {
+						while ( q4AreaReverbs.Num() <= area ) {
+							q4AreaReverbs.Append( "" );
+						}
+						q4AreaReverbs[area] = token;
+						src.ReadToken( &token );
+					}
+					while ( token != "}" && src.ReadToken( &token ) ) {
+					}
+				}
+			}
+			fileSystem->FreeFile( text );
+			if ( q4AreaReverbs.Num() ) {
+				efxname = "efxs/default.efx";
+				efxloaded = EFXDatabase.LoadFile( efxname );
+				if ( !efxloaded ) {
+					q4AreaReverbs.Clear();
+				}
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( efxloaded ) {
 		common->Printf("sound: found %s\n", efxname.c_str() );

@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 ==================
@@ -536,6 +537,11 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 			soundSystemLocal.alAuxiliaryEffectSlotf(listenerSlot, AL_EFFECTSLOT_GAIN, gain);
 		}
 
+		// Code Modification - Quake 4 Support: area preset from the map's .reverb table
+		if ( listenerArea >= 0 && listenerArea < soundSystemLocal.q4AreaReverbs.Num() && soundSystemLocal.q4AreaReverbs[listenerArea].Length() ) {
+			s = soundSystemLocal.q4AreaReverbs[listenerArea];
+		}
+		// End of Code Modification - Quake 4 Support
 		bool found = soundSystemLocal.EFXDatabase.FindEffect(s, &effect);
 		if (!found) {
 			s = listenerAreaName;
@@ -1864,7 +1870,9 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
 #endif
-			alSourcef( chan->openalSource, AL_PITCH, ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) );
+			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
+			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
+			// End of Code Modification - Game Profiles
 
 			if (idSoundSystemLocal::useEFXReverb) {
 				if (enviroSuitActive) {

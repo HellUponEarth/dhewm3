@@ -107,6 +107,10 @@ public:
 
 	virtual void			SetRenderView( const renderView_t *renderView );
 	virtual	void			RenderScene( const renderView_t *renderView );
+	// Code Modification - Game Profiles: Quake 4 view flags, see idRenderWorld::RenderSceneWithFlags
+	virtual void			RenderSceneWithFlags( const renderView_t *renderView, int viewFlags );
+	int						pendingViewFlags;
+	// End of Code Modification - Game Profiles
 
 	virtual	int				NumAreas( void ) const;
 	virtual int				PointInArea( const idVec3 &point ) const;
