@@ -8,8 +8,9 @@
 > damage, corpses, options, HUD, survival balance) stays; sections about the installer describe the
 > removed tool and are kept only for reference.
 
-Every feature here is off by default: with the default cvars the game plays and looks like the
-original release. Nothing in this repository contains id Software game data; tools that derive
+Every feature here is off by default (the default cvars play and look like the original release),
+except the gore: since 2026-12-23 heavy gore is on by default in the standard game (`g_gore` 3,
+wall runs, ceiling drips, dismemberment, limb damage, red mist, kept corpses, headshots kill humans). Nothing in this repository contains id Software game data; tools that derive
 files from the game work on your own copy and write into a separate folder that is for your
 own use only.
 
@@ -21,18 +22,18 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 0 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
+| `g_gore` | 3 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
 | `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
 | `g_goreSpraySpeed` | 360 | launch speed of the drops |
 | `g_goreSplatSize` | 20 | average splat size |
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
-| `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
+| `g_goreWallRuns` | 1 | chance that blood on a wall runs down it |
 | `g_goreBodyRuns` | 1 | chance that a wound sends blood running down the side of the body (overlay on the model, grows over about a second; needs `g_goreTextures`) |
 | `g_goreWetBlood` | 1 | lit blood decals (`d3remaster/gore/wet/*`): diffuse with coverage in alpha, a thickness normal map, a wet specular map and `pbrParms` roughness 0.12-0.18, blended into the G-buffer by the Vulkan decal pass, so blood takes the light and reflects; dark where the room is dark. 0 = the unlit stains |
 
 The installer also rebuilds the levels' own unlit blood decals (`textures/decals*` named blood or splat, one filter or blend stage) as lit wet decals: `textures/d3remaster/wetdecals/*_d.tga` (dark red, coverage in alpha from the original image), `_n.tga` (thickness), the gore `wet_s.tga` specular and `pbrParms 0.15 0`. `--no-wet-decals` keeps them unlit.
 | `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
-| `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
+| `g_goreCeilingSplash` | 0.8 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
 | `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
 | `g_goreGibScale` | 4 | how much more blood a gibbing throws |
 | `g_goreMaxDrops` | 1536 | drops in flight at most |
@@ -96,7 +97,7 @@ change or the map loads.
 | `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
-| `g_headshotKill` | 0 | 1 | one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
+| `g_headshotKill` | 1 | 1 | one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
 
 ## Exploration (`neo/game/RemasterExplore.cpp`)
 
@@ -137,7 +138,7 @@ Since the limb damage work, every monster with head, arm or leg damage zones tak
 defs, the imp and the bosses included, set neither `mtr_splat_flesh` nor `gib`, so the first rule
 left them out); `"dismember" "0"` still turns it off for a def.
 
-### Explosions (`g_goreExplode`, mod default 1)
+### Explosions (`g_goreExplode`, default 1)
 
 Splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
 `radius`) of at least `g_goreExplodeDamage` (40) that leaves an enemy dead, or hits its corpse, bursts
@@ -154,7 +155,7 @@ also counted on the limb it hit.
 
 | cvar | default | |
 |---|---|---|
-| `g_limbDamage` | 0 (mod: 1) | limbs come off living enemies, fly off, guts spill |
+| `g_limbDamage` | 1 | limbs come off living enemies, fly off, guts spill |
 | `g_limbHealth` | 0.5 | damage a limb of a living enemy takes before it comes off, as a share of the enemy's full health (bosses' limbs are as tough as their health bar) |
 | `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
 | `g_gutDamage` | 0.35 | damage to the stomach before the guts spill, as a share of full health (0 = never) |

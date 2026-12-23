@@ -34,7 +34,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Gore Slider: the player picks the amount in the Game options:
 // 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood.
-static idCVar g_gore( "g_gore", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+// Code Modification - Gore Defaults: the gore used to be switched on by the d3remaster mod's config, which
+// was removed; heavy gore (4x blood, dismemberment, limb damage, red mist, kept corpses) is now the game's own default
+static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"extra gore: 0 = original blood effects, 1 = standard (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
 // End of Code Modification - Gore Slider
 // Code Modification - Gore Amount: defaults raised to about three times the blood of the first
@@ -47,7 +49,7 @@ static idCVar g_goreSplatSize( "g_goreSplatSize", "20", CVAR_GAME | CVAR_ARCHIVE
 	"gore: average size of the splat a sprayed drop leaves" );
 static idCVar g_goreWoundBleedTime( "g_goreWoundBleedTime", "12", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: seconds a wound keeps dripping (0 = wounds don't drip)" );
-static idCVar g_goreWallRuns( "g_goreWallRuns", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_goreWallRuns( "g_goreWallRuns", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a wall runs down it (0 = never)", 0.0f, 1.0f );
 static idCVar g_goreCeilingDrips( "g_goreCeilingDrips", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a ceiling drips from it (0 = never)", 0.0f, 1.0f );
@@ -57,7 +59,7 @@ static idCVar g_goreMaxDrops( "g_goreMaxDrops", "1536", CVAR_GAME | CVAR_ARCHIVE
 	"gore: blood drops in flight at most", 16, 4096 );
 static idCVar g_goreMaxDecalsPerFrame( "g_goreMaxDecalsPerFrame", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"gore: blood decals projected per frame at most (decal projection costs CPU)", 1, 256 );
-static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.6", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that a hit throws blood up onto the ceiling above it, which then drips (gibbing always does; 0 = never)", 0.0f, 1.0f );
 static idCVar g_goreWoundDripRate( "g_goreWoundDripRate", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: how many times faster than the first version a wound drips (1 = first version)", 0.25f, 8.0f );

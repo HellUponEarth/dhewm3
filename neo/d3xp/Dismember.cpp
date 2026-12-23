@@ -36,13 +36,15 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Dismemberment
 extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
-idCVar g_dismember( "g_dismember", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+// Code Modification - Gore Defaults: the gore used to be switched on by the d3remaster mod's config, which
+// was removed; heavy gore (4x blood, dismemberment, limb damage, red mist, kept corpses) is now the game's own default
+idCVar g_dismember( "g_dismember", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"heads, arms and legs come off enemies that are killed or shot after death (0 = original)" );
 idCVar g_dismemberDamage( "g_dismemberDamage", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage a limb has to take (in total) before it comes off a dead enemy", 1.0f, 1000.0f );
 
 // Code Modification - Limb Damage
-idCVar g_limbDamage( "g_limbDamage", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+idCVar g_limbDamage( "g_limbDamage", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"locational damage: limbs come off living enemies, fly off bleeding, some limbs kill outright, "
 	"stomach hits spill guts (needs g_dismember 1; 0 = limbs only come off the dead)" );
 idCVar g_limbHealth( "g_limbHealth", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -71,7 +73,7 @@ idCVar g_limbBleedTime( "g_limbBleedTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_
 idCVar g_limbThrowSpeed( "g_limbThrowSpeed", "260", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"speed a severed limb flies off at", 0.0f, 2000.0f );
 // Code Modification - Explosive Gore
-idCVar g_goreExplode( "g_goreExplode", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+idCVar g_goreExplode( "g_goreExplode", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"barrels, rockets and grenades that kill an enemy (or hit a corpse) burst it into a red mist: "
 	"the body is gone, its head, arms, legs and guts fly and blood covers everything around (0 = original)" );
 idCVar g_goreExplodeDamage( "g_goreExplodeDamage", "40", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,

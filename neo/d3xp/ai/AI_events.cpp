@@ -49,7 +49,7 @@ static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIV
 // ("burnaway", monster_base::state_Dead); with g_keepCorpses the burn and the script's remove() are
 // ignored while the body lies dead and visible. A resting ragdoll costs no physics, only drawing.
 // Gibs, red mist and other removals the game code posts directly still take the body.
-idCVar g_keepCorpses( "g_keepCorpses", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+idCVar g_keepCorpses( "g_keepCorpses", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"dead monsters and demons never burn away or vanish: corpses stay in the level (0 = original)" );
 // End of Code Modification - Keep Corpses
 

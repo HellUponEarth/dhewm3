@@ -47,7 +47,7 @@ static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE 
 // Code Modification - Headshot Kills: one shot to the head kills a human enemy (zombies, Z-Sec),
 // never imps or other demons. Matched by entity def name prefix, so the possessed humans of the
 // expansion count too. A def can opt in or out with "headshot_kill" "1"/"0".
-static idCVar g_headshotKill( "g_headshotKill", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+static idCVar g_headshotKill( "g_headshotKill", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)" );
 static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
 	"entity def name prefixes of the enemies that g_headshotKill kills with one head hit" );
