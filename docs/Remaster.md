@@ -1,5 +1,13 @@
 # Doom 3 Remaster features
 
+> **2026-12-23: the remaster installer is gone.** At the user's request the generator tool
+> (`tools/remaster/d3remaster.py`, `install_d3remaster.bat`, `run_d3remaster.bat`, the AI upscaler,
+> texture cache, packer, gore texture and subtitle scripts) and every mod it had installed were deleted.
+> The user is remaking the assets themselves; they will be put together into an all-in-one mod later,
+> from files and instructions the user provides. The game and engine code described here (gore, limb
+> damage, corpses, options, HUD, survival balance) stays; sections about the installer describe the
+> removed tool and are kept only for reference.
+
 Every feature here is off by default: with the default cvars the game plays and looks like the
 original release. Nothing in this repository contains id Software game data; tools that derive
 files from the game work on your own copy and write into a separate folder that is for your
