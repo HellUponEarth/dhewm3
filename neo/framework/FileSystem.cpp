@@ -49,6 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/FileSystem.h"
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 
 /*
 =============================================================================
@@ -1524,6 +1525,12 @@ int idFileSystemLocal::GetFileList( const char *relativePath, const idStrList &e
 				}
 			}
 
+			// Code Modification - Original Doom 3: loose game content isn't part of the original game
+			if ( !Com_OriginalAllowsLooseFile( search->dir->gamedir, relativePath, true ) ) {
+				continue;
+			}
+			// End of Code Modification - Original Doom 3
+
 			idStrList	sysFiles;
 			idStr		netpath;
 
@@ -2143,6 +2150,12 @@ void idFileSystemLocal::AddGameDirectory( const char *path, const char *dir ) {
 	pakfiles.Sort();
 
 	for ( i = 0; i < pakfiles.Num(); i++ ) {
+		// Code Modification - Original Doom 3: leave out pk4s that don't belong to the game (our blood pack, other mods)
+		if ( !Com_OriginalAllowsPak( dir, pakfiles[i] ) ) {
+			common->Printf( "Original Doom 3: left out %s/%s\n", dir, pakfiles[i].c_str() );
+			continue;
+		}
+		// End of Code Modification - Original Doom 3
 		pakfile = BuildOSPath( path, dir, pakfiles[i] );
 		pak = LoadZipFile( pakfile );
 		if ( !pak ) {
@@ -3133,6 +3146,12 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 					continue;
 				}
 			}
+
+			// Code Modification - Original Doom 3: loose game content isn't part of the original game
+			if ( !Com_OriginalAllowsLooseFile( dir->gamedir, relativePath, false ) ) {
+				continue;
+			}
+			// End of Code Modification - Original Doom 3
 
 			netpath = BuildOSPath( dir->path, dir->gamedir, relativePath );
 			fp = OpenOSFileCorrectName( netpath, "rb" );
