@@ -614,6 +614,7 @@ int						VK_Scene_EmissiveStage( const drawSurf_t *surf );
 bool					VK_Scene_IsVisBufferSurface( const drawSurf_t *surf );
 // static geometry slot of a geometry table entry (-1: dynamic), for the BLAS cache
 int						VK_Scene_GeometrySlot( int geometry );
+uint64_t				VK_Scene_GeometryRefitKey( int geometry );	// Code Modification - Animated Geometry
 // Code Modification - Tessellation LOD: a simplified level's geometry gives slot | level << VK_SLOT_LOD_SHIFT (its
 // BLAS is a separate static one); levels go up to VK_SLOT_MAX_LODS
 const int VK_SLOT_LOD_SHIFT = 24;

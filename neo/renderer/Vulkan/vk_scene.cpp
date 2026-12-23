@@ -69,6 +69,7 @@ idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INT
 // on the CPU and got a new trace optimised static BLAS: 174 full BLAS builds a frame, 26-120 ms of GPU with 33
 // zombies on screen (delta1, 2026-12-23). Such blocks are streamed like dynamic geometry instead (fast build BLAS,
 // no meshlets); a model that stops moving (a corpse at rest) keeps its block and goes static after two frames.
+// Their BLASes are refit, not rebuilt, from frame to frame (r_vkBlasRefit in vk_raytrace.cpp).
 // 0 = register every static block, as before.
 idCVar r_vkStreamAnimated( "r_vkStreamAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools" );
@@ -148,6 +149,11 @@ static struct {
 	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
 	std::unordered_map<int, int>	tessBaseSlot;		// Code Modification - Tessellation Ray Tracing Proxy: tessellated geometry -> its static slot
 	uint32_t						tessVertexes;
+	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
+	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
+	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
+	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
+	// End of Code Modification - Animated Geometry
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
 	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Tessellation LOD: ( static slot, level ) -> index in geometries
@@ -285,6 +291,8 @@ void VK_Scene_Shutdown( void ) {
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
+	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.refitKeys.clear();		// Code Modification - Animated Geometry
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -721,6 +729,18 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		// another index list over the same vertexes (or the pools are full): stream it
 	}
 
+	// Code Modification - Animated Geometry: one streamed copy per block and view. Without this every draw
+	// surface of a skinned mesh (its shadow casters too) got a copy and a BLAS of its own: 2.3x the triangles
+	// of the static path with 33 zombies on screen (delta1, 2026-12-23).
+	const bool freshAnimated = block->tag != TAG_TEMP && block->user != NULL && VK_IsFreshAnimatedBlock( surf, block );
+	if ( freshAnimated ) {
+		std::unordered_map<const vertCache_t *, int>::const_iterator it = vks.freshAnimated.find( block );
+		if ( it != vks.freshAnimated.end() && vks.geometries[it->second].numIndexes == (uint32_t)tri->numIndexes ) {
+			return it->second;
+		}
+	}
+	// End of Code Modification - Animated Geometry
+
 	// dynamic: copied into this frame's dynamic pool
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
@@ -740,6 +760,17 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );	// Code Modification - Vulkan Renderer Stage 5
+	// Code Modification - Animated Geometry: the same entity's surface next frame has the same topology, so
+	// the ray tracing world refits its BLAS instead of building a new one (vk_raytrace.cpp)
+	if ( freshAnimated ) {
+		vks.freshAnimated[block] = index;
+		const idRenderEntityLocal *def = surf->space->entityDef;
+		uint64_t key = (uint64_t)(uintptr_t)def * 0x9E3779B97F4A7C15ull;
+		key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
+		key ^= ( (uint64_t)(uint32_t)tri->numIndexes << 32 ) | (uint32_t)tri->numVerts;
+		vks.refitKeys[index] = key ? key : 1;
+	}
+	// End of Code Modification - Animated Geometry
 	return index;
 }
 
@@ -1127,6 +1158,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
+	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.refitKeys.clear();		// Code Modification - Animated Geometry
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -1448,6 +1481,13 @@ int VK_Scene_GeometrySlot( int geometry ) {
 	}
 	return vks.geometrySlots[geometry];
 }
+
+// Code Modification - Animated Geometry: 0 = not a refittable geometry
+uint64_t VK_Scene_GeometryRefitKey( int geometry ) {
+	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitKeys.find( geometry );
+	return it != vks.refitKeys.end() ? it->second : 0;
+}
+// End of Code Modification - Animated Geometry
 // End of Code Modification - Vulkan Renderer Stage 5
 
 int VK_Scene_NumInstances( void ) {
