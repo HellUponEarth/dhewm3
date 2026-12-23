@@ -109,6 +109,7 @@ SURFACES
 
 // drawSurf_t are always allocated and freed every frame, they are never cached
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
+static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
 
 typedef struct drawSurf_s {
@@ -355,6 +356,7 @@ typedef struct viewLight_s {
 	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
 	bool					noSpecular;
 	bool					parallel;
+	bool					q4NoDynamicShadows;	// Code Modification - Quake 4 Vulkan: only the world casts shadows (renderLight_t::q4)
 	// End of Code Modification - Render Thread
 } viewLight_t;
 
@@ -390,6 +392,10 @@ typedef struct viewEntity_s {
 	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
+	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
+	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
+	bool				q4SuppressLOD;			// keep full detail
+	// End of Code Modification - Quake 4 Vulkan
 	bool				noShadow;
 	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
 	idVec3				origin;

@@ -1122,6 +1122,73 @@ static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 }
 // End of Code Modification - Vulkan Renderer Mirror Fix ////////////////////////////////////////////////////////////////
 
+// Code Modification - Quake 4 Vulkan: portal skies. Quake 4 renders the portal sky camera as a view of its
+// own (Q4VIEW_PORTAL_SKY) before the primary view; the surfaces with a portalSky material (SS_PORTAL_SKY)
+// show that picture. The sky view's finished image is copied like a mirror's, and the primary view draws it
+// into those surfaces in screen space after the composite, instead of their own stages.
+static idImage *		vkPortalSkyImage;
+static int				vkPortalSkyWidth, vkPortalSkyHeight;
+static uint64_t			vkPortalSkySerial;		// frame whose sky view the image holds (0: none)
+
+static bool VK_IsPortalSkyView( const viewDef_t *view ) {
+	return view && ( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY ) != 0;
+}
+
+// end of a portal sky view: keep its picture for the primary view
+static void VK_SavePortalSky( const viewDef_t *view ) {
+	if ( !VK_IsPortalSkyView( view ) ) {
+		return;
+	}
+	if ( !vkPortalSkyImage ) {
+		vkPortalSkyImage = globalImages->ImageFromFunction( "_vkPortalSky", VK_SubviewImage );
+	}
+	const idScreenRect &vp = view->viewport;
+	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	if ( w <= 0 || h <= 0 || !vkPortalSkyImage ) {
+		return;
+	}
+	vkPortalSkyImage->CopyFramebuffer( vp.x1, vp.y1, w, h, true );
+	vkPortalSkyWidth = w;
+	vkPortalSkyHeight = h;
+	vkPortalSkySerial = vkr.frameSerial;
+}
+
+// true: this surface shows this frame's portal sky picture instead of its own stages
+static bool VK_PortalSkyReplaces( const drawSurf_t *surf ) {
+	return surf->material->GetSort() == SS_PORTAL_SKY && vkPortalSkySerial == vkr.frameSerial && vkPortalSkyImage
+		&& !VK_IsPortalSkyView( vkb.view );
+}
+
+// after the composite (like the mirror copies): the sky picture into the portal sky surfaces
+static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
+	for ( int i = 0; i < numDrawSurfs; i++ ) {
+		const drawSurf_t *surf = drawSurfs[i];
+		if ( surf->material->GetSort() > SS_PORTAL_SKY ) {
+			break;		// sorted
+		}
+		if ( !VK_PortalSkyReplaces( surf ) ) {
+			continue;
+		}
+		vkStageUniforms_t u;
+		VK_SetupSurfaceUniforms( surf, u );
+		vkPortalSkyImage->Bind();
+		vkTextureRef_t ref = VK_GetTexture( vkPortalSkyImage->texnum );
+		u.texInfo[0] = ref.slot;
+		u.texInfo[1] = ref.sampler;
+		u.texInfo[2] = VK_TT_2D;
+		u.texInfo[3] = VK_TG_SCREEN;
+		float sx = (float)vkPortalSkyWidth / Max( vkPortalSkyImage->uploadWidth, 1 );
+		float sy = (float)vkPortalSkyHeight / Max( vkPortalSkyImage->uploadHeight, 1 );
+		VK_SetVec4( u.texMatrixS, 0.5f * sx, 0, 0, 0.5f * sx );
+		VK_SetVec4( u.texMatrixT, 0, 0.5f * sy, 0, 0.5f * sy );
+		const float white[4] = { 1, 1, 1, 1 };
+		VK_SetVertexColor( SVC_IGNORE, white, u );
+		// depth written too: a translucent sky material left no depth in the fill
+		VK_DrawSurface( surf, u, 0, 0.0f, false );
+	}
+}
+// End of Code Modification - Quake 4 Vulkan
+
 // RB_T_FillDepthBuffer(): opaque surfaces black, perforated ones through their alpha tested stages
 static void VK_FillDepth( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
@@ -1929,6 +1996,11 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		if ( !copied && surf->material->GetSort() >= SS_POST_PROCESS && !backEnd.currentRenderCopied ) {
 			break;
 		}
+		// Code Modification - Quake 4 Vulkan: VK_DrawPortalSky drew the sky picture there
+		if ( vkb.is3D && VK_PortalSkyReplaces( surf ) ) {
+			continue;
+		}
+		// End of Code Modification - Quake 4 Vulkan
 		VK_RenderShaderPasses( surf );
 	}
 	return i;
@@ -1945,7 +2017,8 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// Code Modification - Vulkan Renderer Stage 6: the first main 3D view of the frame keeps the history the
 	// next frame reads (last frame's visibility, transforms, VRCS image); subviews (mirrors, cameras, drawn
 	// before it) and GUI 3D views (drawn after it) render through the same passes without touching it
-	vkb.historyView = vkb.is3D && !view->isSubview && vkb.historyViewSerial != vkr.frameSerial;
+	vkb.historyView = vkb.is3D && !view->isSubview && vkb.historyViewSerial != vkr.frameSerial
+		&& !( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY );	// Code Modification - Quake 4 Vulkan: the sky camera comes first
 	if ( vkb.historyView ) {
 		vkb.historyViewSerial = vkr.frameSerial;
 	}
@@ -2043,6 +2116,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Mirror Fix: mirror pictures back over the composite
 		VK_DrawSubviewCopies( drawSurfs, numDrawSurfs );
 		// End of Code Modification - Vulkan Renderer Mirror Fix
+		VK_DrawPortalSky( drawSurfs, numDrawSurfs );	// Code Modification - Quake 4 Vulkan
 		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 3
@@ -2083,6 +2157,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// Code Modification - Vulkan Renderer Mirror Fix: keep a mirror's picture for its parent view
 	if ( vkb.is3D ) {
 		VK_SaveSubview( view );
+		VK_SavePortalSky( view );	// Code Modification - Quake 4 Vulkan
 	}
 	// End of Code Modification - Vulkan Renderer Mirror Fix
 }

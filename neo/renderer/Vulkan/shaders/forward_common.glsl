@@ -25,6 +25,7 @@ layout( set = 0, binding = 256, std140 ) uniform ForwardBlock {
 const uint FORWARD_AMBIENT		= 1u;	// ambient light: no normal, no specular
 const uint FORWARD_SHADOWS		= 2u;	// trace a shadow ray
 const uint FORWARD_SPECULAR		= 4u;	// r_skipSpecular 0 and the light allows specular
+const uint FORWARD_WORLD_SHADOWS	= 8u;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
 
 // Doom 3 normal maps keep x in alpha (RXGB)
 vec3 DecodeNormalMapTexel( vec4 texel ) {

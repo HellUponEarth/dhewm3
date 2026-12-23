@@ -604,6 +604,7 @@ nvrhi::IBuffer *		VK_Scene_Surfaces( void );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+const viewEntity_t *	VK_Scene_InstanceSpace( int instance );	// Code Modification - Quake 4 Vulkan
 // End of Code Modification - Vulkan Renderer Stage 4
 const vkSceneStats_t &	VK_Scene_Stats( void );
 vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
@@ -725,6 +726,10 @@ const uint32_t VK_RT_MASK_VISIBLE		= 2;
 // weapon or depth hacked models) for particle collisions; translucent surfaces, particles included, are
 // only VK_RT_MASK_VISIBLE.
 const uint32_t VK_RT_MASK_SOLID			= 4;
+// Code Modification - Quake 4 Vulkan: shadow casters that are world geometry; lights with
+// renderLight_t::q4.noDynamicShadows (VK_LIGHT_WORLD_SHADOWS) trace only these
+const uint32_t VK_RT_MASK_WORLD_SHADOW	= 8;
+// End of Code Modification - Quake 4 Vulkan
 
 void					VK_RT_Init( void );
 void					VK_RT_Shutdown( void );
@@ -771,6 +776,7 @@ const uint32_t VK_LIGHT_AMBIENT			= 1;	// ambient light shader: no normal, no sp
 const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
+const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
 
 void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );

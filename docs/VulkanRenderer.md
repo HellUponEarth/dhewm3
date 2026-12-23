@@ -882,3 +882,15 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
   `glslangValidator` (only needed after changing a shader).
+
+## Quake 4 render options (Vulkan)
+
+Read only under the Quake 4 game profile (the game fills `renderEntity_t::q4`, `renderLight_t::q4` and the engine sets `renderView_t::q4.viewFlags`); Doom 3 is unchanged.
+
+| Option | Vulkan behaviour |
+|---|---|
+| Portal sky (`Q4VIEW_PORTAL_SKY` view, `portalSky` materials) | The sky view's finished picture is copied (`_vkPortalSky`) and drawn in screen space into the primary view's `SS_PORTAL_SKY` surfaces after the composite, in place of their own stages. The sky view never becomes the history view. |
+| `noDynamicShadows` light | Shadow rays use the instance mask `VK_RT_MASK_WORLD_SHADOW`, which only static world geometry has. |
+| `shadowLODDistance` | An entity farther than this from the view casts no ray traced shadow (it stays visible to GI and reflections). |
+| `suppressLOD` | The mesh LOD never swaps the entity's surfaces for a simplified level. |
+| `overlayShader` | The overlay copy of a surface (`DSF_Q4_OVERLAY`) stays out of the visibility buffer and draws on the stage path over the base surface (depth test passes on equal depth). |

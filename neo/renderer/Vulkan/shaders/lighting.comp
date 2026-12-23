@@ -177,7 +177,7 @@ vec3 LightPixel( ivec2 pixel ) {
 				float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
 				target += ( t * cos( a ) + b * sin( a ) ) * r;
 			}
-			color *= TraceShadow( rayOrigin, target );
+			color *= TraceShadowMask( rayOrigin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 		}
 		total += color;
 	}

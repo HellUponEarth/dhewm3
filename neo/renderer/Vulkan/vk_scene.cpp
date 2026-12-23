@@ -588,6 +588,11 @@ static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void 
 // vertexes with a shorter index list from the static index pool (vk_tessellation.cpp keeps it per mesh shape).
 // The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
 static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
+	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.suppressLOD keeps the full mesh
+	if ( surf->space && surf->space->q4SuppressLOD ) {
+		return -1;
+	}
+	// End of Code Modification - Quake 4 Vulkan
 	if ( VK_IsGBufferDecal( surf ) ) {
 		return -1;
 	}
@@ -1127,6 +1132,13 @@ static bool VK_IsGBufferDecal( const drawSurf_t *surf ) {
 // process surfaces stay with the forward passes
 static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 	const idMaterial *material = surf->material;
+	// Code Modification - Quake 4 Vulkan: an entity overlay shader's copy of a surface has the same triangles;
+	// in the visibility buffer it would fight the base surface for every pixel, so it draws on the forward
+	// (stage) path over it instead, with a depth test that passes on equal depth
+	if ( surf->dsFlags & DSF_Q4_OVERLAY ) {
+		return false;
+	}
+	// End of Code Modification - Quake 4 Vulkan
 	if ( !material->IsDrawn() || material->HasGui() || material->GetSort() >= SS_POST_PROCESS || material->GetSort() == SS_SUBVIEW ) {
 		return false;
 	}
@@ -1457,6 +1469,15 @@ const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 	return vks.geometries;
 }
+
+// Code Modification - Quake 4 Vulkan: the view entity of an instance of this view's table (NULL when unknown)
+const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
+	if ( instance < 0 || instance >= (int)vks.instanceSpaces.size() ) {
+		return NULL;
+	}
+	return vks.instanceSpaces[instance];
+}
+// End of Code Modification - Quake 4 Vulkan
 
 const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
 	return vks.instances;

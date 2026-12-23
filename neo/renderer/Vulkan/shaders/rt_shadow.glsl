@@ -16,6 +16,14 @@ layout( set = 0, binding = 17 ) uniform accelerationStructureEXT tlas;
 
 const uint DRAWVERT_FLOATS = 15u;
 const uint RT_MASK_SHADOW = 1u;
+// Code Modification - Quake 4 Vulkan: world shadow casters (VK_RT_MASK_WORLD_SHADOW) and the light flag that
+// limits a light to them (VK_LIGHT_WORLD_SHADOWS, renderLight_t::q4.noDynamicShadows)
+const uint RT_MASK_WORLD_SHADOW = 8u;
+const uint LIGHT_FLAG_WORLD_SHADOWS = 32u;
+uint ShadowMaskOfLight( uint lightFlags ) {
+	return ( lightFlags & LIGHT_FLAG_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW;
+}
+// End of Code Modification - Quake 4 Vulkan
 
 vec4 SampleLod0( uint code, vec2 uv ) {
 	uint slot = code & 0xffffffu;
@@ -65,7 +73,8 @@ bool CandidateBlocks( rayQueryEXT q ) {
 }
 
 // 1 lit, 0 in shadow
-float TraceShadow( vec3 origin, vec3 target ) {
+// Code Modification - Quake 4 Vulkan: + the instance mask of the casters (ShadowMaskOfLight)
+float TraceShadowMask( vec3 origin, vec3 target, uint mask ) {
 	vec3 d = target - origin;
 	float dist = length( d );
 	if ( dist <= 1e-3 ) {
@@ -73,7 +82,7 @@ float TraceShadow( vec3 origin, vec3 target ) {
 	}
 	rayQueryEXT q;
 	rayQueryInitializeEXT( q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
-		RT_MASK_SHADOW, origin, 0.0, d / dist, dist - 1e-2 );
+		mask, origin, 0.0, d / dist, dist - 1e-2 );
 	while ( rayQueryProceedEXT( q ) ) {
 		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
 			rayQueryConfirmIntersectionEXT( q );
@@ -81,4 +90,9 @@ float TraceShadow( vec3 origin, vec3 target ) {
 	}
 	return rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
+
+float TraceShadow( vec3 origin, vec3 target ) {
+	return TraceShadowMask( origin, target, RT_MASK_SHADOW );
+}
+// End of Code Modification - Quake 4 Vulkan
 // End of Code Modification - Vulkan Renderer Stage 6

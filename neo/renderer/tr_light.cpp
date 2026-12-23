@@ -429,6 +429,10 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	vModel->hModel = def->parms.hModel;
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
+	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
+	vModel->q4ShadowLODDistance = Com_IsQuake4() ? def->parms.q4.shadowLODDistance : 0.0f;
+	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;
+	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
 	vModel->origin = def->parms.origin;
@@ -542,6 +546,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the lightDef
 	vLight->noSpecular = light->parms.noSpecular;
 	vLight->parallel = light->parms.parallel;
+	vLight->q4NoDynamicShadows = Com_IsQuake4() && light->parms.q4.noDynamicShadows;	// Code Modification - Quake 4 Vulkan
 	// End of Code Modification - Render Thread
 
 	// link the view light
@@ -1525,6 +1530,10 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				const idMaterial *q4Overlay = vEntity->entityDef->parms.q4.overlayShader;
 				if ( q4Overlay->IsDrawn() ) {
 					R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, q4Overlay, vEntity->scissorRect, -1.0f );
+					// Code Modification - Quake 4 Vulkan: marked, so the Vulkan renderer keeps it out of the visibility
+					// buffer, where it would fight the base surface over the same pixels
+					tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_Q4_OVERLAY;
+					// End of Code Modification - Quake 4 Vulkan
 				}
 			}
 			// End of Code Modification - Quake 4 Render Options

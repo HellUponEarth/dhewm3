@@ -389,6 +389,20 @@ int VK_RT_AddPasses( int scenePass ) {
 			| ( ( inst.flags & VK_INSTANCE_RT_ONLY ) ? 0 : VK_RT_MASK_VISIBLE )
 			// Code Modification - Vulkan Renderer Stage 7b: what particles collide with
 			| ( ( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_DECAL ) ) ? 0 : VK_RT_MASK_SOLID );
+		// Code Modification - Quake 4 Vulkan: world geometry also answers lights that only take world shadows,
+		// and an entity past its renderEntity_t::q4.shadowLODDistance casts no shadow (it is still seen by
+		// reflections and GI)
+		if ( desc.instanceMask & VK_RT_MASK_SHADOW ) {
+			const viewEntity_t *space = VK_Scene_InstanceSpace( (int)i );
+			if ( space && space->hModel && space->hModel->IsStaticWorldModel() ) {
+				desc.instanceMask |= VK_RT_MASK_WORLD_SHADOW;
+			} else if ( space && space->q4ShadowLODDistance > 0.0f && backEnd.viewDef
+				&& ( space->origin - backEnd.viewDef->renderView.vieworg ).LengthSqr()
+					> space->q4ShadowLODDistance * space->q4ShadowLODDistance ) {
+				desc.instanceMask &= ~VK_RT_MASK_SHADOW;
+			}
+		}
+		// End of Code Modification - Quake 4 Vulkan
 		desc.instanceContributionToHitGroupIndex = 0;
 		// Doom 3 shadows don't depend on facing (shadow volumes cap both sides)
 		desc.flags = nvrhi::rt::InstanceFlags::TriangleCullDisable

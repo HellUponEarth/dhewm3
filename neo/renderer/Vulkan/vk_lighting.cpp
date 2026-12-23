@@ -584,6 +584,11 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		if ( vLight->lightDef && vLight->parallel ) {
 			base.flags |= VK_LIGHT_PARALLEL;
 		}
+		// Code Modification - Quake 4 Vulkan: renderLight_t::q4.noDynamicShadows (render snapshot)
+		if ( vLight->q4NoDynamicShadows ) {
+			base.flags |= VK_LIGHT_WORLD_SHADOWS;
+		}
+		// End of Code Modification - Quake 4 Vulkan
 
 		for ( int s = 0; s < lightShader->GetNumStages(); s++ ) {
 			const shaderStage_t *stage = lightShader->GetStage( s );

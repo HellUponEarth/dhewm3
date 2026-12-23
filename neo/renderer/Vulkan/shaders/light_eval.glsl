@@ -49,7 +49,7 @@ vec3 DiffuseLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 				continue;	// unshadowed light would leak through walls: leave it out instead
 			}
 			traced++;
-			light *= TraceShadow( p, l.origin.xyz );
+			light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 		}
 		total += light;
 	}

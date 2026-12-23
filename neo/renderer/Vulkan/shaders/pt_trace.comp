@@ -84,7 +84,7 @@ vec3 HitDirect( SceneHit h, inout uint state ) {
 		}
 		light *= nl;
 		if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
-			light *= TraceShadow( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz );
+			light *= TraceShadowMask( h.position + h.normal * PT_HIT_BIAS, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 		}
 	}
 	return light * float( count );
@@ -174,7 +174,7 @@ void main() {
 					float a = Rand( state ) * 6.28318531;
 					target += ( t * cos( a ) + b * sin( a ) ) * ( sqrt( Rand( state ) ) * lc.shadow.z );
 				}
-				visibility = TraceShadow( origin, target );
+				visibility = TraceShadowMask( origin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 			}
 			diffuse += diff * ( r.W * visibility ) / albedoD;
 			specular += ( total - diff ) * ( r.W * visibility );
