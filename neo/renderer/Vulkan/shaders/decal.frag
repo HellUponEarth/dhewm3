@@ -18,7 +18,7 @@ layout( location = 5 ) in vec3 inWorld;	// Code Modification - Decal Distance
 layout( location = 0 ) out vec4 outAlbedo;		// premultiplied rgb, coverage
 layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
-layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness * coverage, coverage
+layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness and metalness * coverage, 0, coverage
 
 // view distance (clip w) of a depth buffer value
 float DepthToW( float depth ) {
@@ -90,7 +90,9 @@ void main() {
 	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );
 	// Code Modification - Wet Decals: only materials with a pbrParms roughness replace the surface's roughness
 	float roughCoverage = surf.roughness >= 0.0 ? coverage : 0.0;
-	outRoughness = vec4( vec3( clamp( surf.roughness, 0.0, 1.0 ) * roughCoverage ), roughCoverage );
+	// Code Modification - Decal Metalness: these materials bring their metalness too (a negative one means "from the
+	// ORM map", which decals don't read). Blood on a metal floor kept the floor's and shone like red chrome.
+	outRoughness = vec4( clamp( surf.roughness, 0.0, 1.0 ), clamp( surf.metalness, 0.0, 1.0 ), 0.0, 1.0 ) * roughCoverage;
 	// End of Code Modification - Wet Decals
 }
 // End of Code Modification - Vulkan Renderer Stage 4

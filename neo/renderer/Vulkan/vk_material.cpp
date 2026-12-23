@@ -73,7 +73,7 @@ static const int VK_DECAL_TARGETS = 4;
 // largest coverage. The sum of the coverages goes into the roughness target (joined decals keep their
 // roughness in the specular target's alpha), so it costs no memory, only the writes to that target.
 idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"how much darker and glossier joined wet decals (blood) get at most where many overlap; thin spots fill up too (0 = off)", 0.0f, 0.8f );
+	"how much darker joined wet decals (blood) get at most where many overlap; thin spots fill up too (0 = off)", 0.0f, 0.8f );
 // End of Code Modification - Deep Blood
 
 typedef struct {
@@ -291,6 +291,7 @@ void VK_Material_Init( void ) {
 		update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
 	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );	// Code Modification - Wet Decals: decal roughness
+	update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );	// Code Modification - Decal Metalness: G-buffer params
 	update.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateLayout = vkr.device->createBindingLayout( update );
 
@@ -427,7 +428,7 @@ static void VK_EnsureMaterialTargets( void ) {
 	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	// End of Code Modification - Joined Decals
-	// Code Modification - Wet Decals: roughness target (rgb roughness * coverage, a coverage)
+	// Code Modification - Wet Decals: roughness target (r roughness, g metalness, both * coverage, a coverage)
 	vkm.decalTargets[3] = VK_MaterialTarget( "decal roughness", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
 		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
@@ -601,6 +602,7 @@ static void VK_EnsureMaterialSets( void ) {
 		update.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i == 0 ? VK_GBUFFER_ALBEDO : ( i == 1 ? VK_GBUFFER_NORMAL : VK_GBUFFER_SPECULAR )] ) );
 	}
 	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkm.decalTargets[3] ) );	// Code Modification - Wet Decals
+	update.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkm.gbuffer[VK_GBUFFER_PARAMS] ) );	// Code Modification - Decal Metalness
 	update.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
 

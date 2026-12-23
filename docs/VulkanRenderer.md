@@ -37,7 +37,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
 | `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
-| `r_vkDecalJoinDeepen` | `0.3` | How much darker and glossier joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. |
+| `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
@@ -239,8 +239,10 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     coverage, and the largest coverage. The thickest splat decides a pixel, so splats run together into one
     pool without inner rims. Cost: 16 MB more render targets at 1080p, and in views with wet decals a clear
     of the targets, plus a second G-buffer update when there are other lit decals too.
-  * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker and
-    glossier towards a limit (`r_vkDecalJoinDeepen`).
+  * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker
+    towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
+  * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
+    coloured chrome.
   * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
     every splat that landed on them.
   * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.

@@ -14,6 +14,7 @@ layout( set = 0, binding = 3 ) uniform texture2D decalRoughness;	// Code Modific
 layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
 layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
 layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// Code Modification - Decal Metalness: r = metalness
 
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
@@ -60,21 +61,23 @@ void main() {
 		}
 		float scale = a.a / n.a;
 		// Code Modification - Deep Blood: the layers beyond the thickest one (the target holds the sum of the
-		// coverages / 8; the margin is its rounding). They close thin spots, darken the color and smooth
-		// the surface, approaching a limit so a deep pool stays red. The darkening builds up slowly: large
+		// coverages / 8; the margin is its rounding). They close thin spots and darken the
+		// color, approaching a limit so a deep pool stays red. The darkening builds up slowly: large
 		// steps would show the outline of every splat inside the pool again.
 		float extra = max( r.r * 8.0 - a.a - 0.03, 0.0 );
 		float fill = parms.deepen > 0.0 ? 1.0 - exp( -0.7 * extra ) : 0.0;
 		float coverage = a.a + ( 1.0 - a.a ) * fill;
 		float shade = 1.0 - parms.deepen * ( 1.0 - exp( -0.35 * extra ) );
 		// End of Code Modification - Deep Blood
-		r = vec4( vec3( s.a * scale ), a.a );
+		// Code Modification - Decal Metalness: g = 0, since only materials without metalness join (R_DecalJoins)
+		r = vec4( s.a * scale, 0.0, 0.0, a.a );
 		a.rgb *= scale;
 		s = vec4( s.rgb * scale, a.a );
 		n = vec4( dot( n.xyz, n.xyz ) > 1e-12 ? normalize( n.xyz ) * a.a : vec3( 0.0 ), a.a );
-		// Code Modification - Deep Blood
+		// Code Modification - Deep Blood: the roughness stays the material's own. Smoother than that, blood
+		// turned into a mirror.
 		float grow = coverage / a.a;
-		r = vec4( r.rgb * grow * shade, coverage );
+		r = vec4( r.rgb * grow, coverage );
 		s = vec4( s.rgb * grow, coverage );
 		n *= grow;
 		a = vec4( a.rgb * grow * shade, coverage );
@@ -91,5 +94,11 @@ void main() {
 	// Code Modification - Wet Decals: blend the decals' roughness over the surface's (was specular.a)
 	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
 	// End of Code Modification - Wet Decals
+	// Code Modification - Decal Metalness: the shading model and the scattering mask stay the surface's
+	if ( r.a > 0.0 ) {
+		vec4 params = imageLoad( gParams, p );
+		imageStore( gParams, p, vec4( params.r * ( 1.0 - r.a ) + r.g, params.gba ) );
+	}
+	// End of Code Modification - Decal Metalness
 }
 // End of Code Modification - Vulkan Renderer Stage 4
