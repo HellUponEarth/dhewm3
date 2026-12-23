@@ -860,7 +860,7 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 		}
 
 		// Code Modification - Game Profiles: hidden Quake 4 surfaces get no light interactions either
-		if ( c < 32 && ( entityDef->parms.q4.suppressSurfaceMask & ( 1 << c ) ) && Com_IsQuake4() ) {
+		if ( c < 32 && !entityDef->dynamicModel && ( entityDef->parms.q4.suppressSurfaceMask & ( 1 << c ) ) && Com_IsQuake4() ) {	// static models only, see tr_light.cpp
 			continue;
 		}
 		// End of Code Modification - Game Profiles

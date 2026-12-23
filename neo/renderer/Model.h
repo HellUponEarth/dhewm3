@@ -312,6 +312,12 @@ public:
 	// Writing to and reading from a demo file.
 	virtual void				ReadFromDemoFile( class idDemoFile *f ) = 0;
 	virtual void				WriteToDemoFile( class idDemoFile *f ) = 0;
+
+	// Code Modification - Quake 4 Render Options: Quake 4 hides model parts by name through
+	// renderEntity_t::q4.suppressSurfaceMask. Returns the mask bits of the surfaces (MD5: meshes, by mesh
+	// index) whose material has this name. Appended last so the existing vtable order is unchanged.
+	virtual int					GetSurfaceMask( const char *surfaceName ) const = 0;
+	// End of Code Modification - Quake 4 Render Options
 };
 
 #endif /* !__MODEL_H__ */
