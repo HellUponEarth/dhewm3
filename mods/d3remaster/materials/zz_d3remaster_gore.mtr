@@ -167,6 +167,12 @@ d3remaster/gore/wallrun
 // room's light, its normal map gives the pools some thickness and pbrParms makes the surface under
 // it glossy for reflections. Coverage is the diffuse alpha times the vertex colour, which
 // decalInfo fades to 0. Lit blood is dark where the room is dark, like the walls.
+// Code Modification - Blood PBR: values from physicallybased.info "Blood" (IOR 1.35, roughness 0, a liquid):
+// wet_s.tga is the F0 of a dielectric with IOR 1.35, ((1.35 - 1) / (1.35 + 1))^2 = 0.022, neutral grey. It was
+// a bright pink 0.62 0.42 0.40, which made the blood a pink mirror ("pink jam", user 2026-12-23). Fresh blood
+// is nearly smooth: roughness 0.05 for pools, drops and ceilings, 0.08 for the thinner runs. The albedo is a
+// dark, saturated venous red (green and blue a few percent of red) and the normal maps are half as steep, so
+// pools read as a flat liquid.
 d3remaster/gore/wet/splat_floor1
 {
 	qer_editorimage textures/d3remaster/gore/wet_floor1_d.tga
@@ -175,7 +181,7 @@ d3remaster/gore/wet/splat_floor1
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor1_d.tga clamp
@@ -198,7 +204,7 @@ d3remaster/gore/wet/splat_floor2
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor2_d.tga clamp
@@ -221,7 +227,7 @@ d3remaster/gore/wet/splat_floor3
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor3_d.tga clamp
@@ -244,7 +250,7 @@ d3remaster/gore/wet/splat_floor4
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor4_d.tga clamp
@@ -267,7 +273,7 @@ d3remaster/gore/wet/splat_drop1
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop1_d.tga clamp
@@ -290,7 +296,7 @@ d3remaster/gore/wet/splat_drop2
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop2_d.tga clamp
@@ -313,7 +319,7 @@ d3remaster/gore/wet/splat_drop3
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop3_d.tga clamp
@@ -336,7 +342,7 @@ d3remaster/gore/wet/splat_drop4
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.12 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop4_d.tga clamp
@@ -359,7 +365,7 @@ d3remaster/gore/wet/ceiling
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.18 0
+	pbrParms 0.05 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_ceiling_d.tga clamp
@@ -382,7 +388,7 @@ d3remaster/gore/wet/wallrun
 	DECAL_MACRO
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
-	pbrParms 0.15 0
+	pbrParms 0.08 0
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_wallrun_d.tga clamp
