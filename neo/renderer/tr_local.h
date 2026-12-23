@@ -268,6 +268,10 @@ public:
 	int						dynamicModelFrameCount;	// continuously animating dynamic models will recreate
 													// dynamicModel if this doesn't == tr.viewCount
 	idRenderModel *			cachedDynamicModel;
+	// Code Modification - Unchanged Pose: hash of parms.joints when the entity was last updated, so an update
+	// with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
+	uint64_t				jointsHash;
+	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
 

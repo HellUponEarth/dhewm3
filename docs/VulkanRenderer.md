@@ -29,6 +29,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
 | `r_vkStreamAnimated` | `1` | Geometry of animated models (md5 monsters) that changed in the last two frames is streamed (one copy per block and view, no meshlets) instead of being copied into the static pools with a new trace-optimised BLAS every frame. Its BLAS is refit (see `r_vkBlasRefit`). 0 = the old path (33 animated zombies: 174 static BLAS builds a frame, 26.5 ms GPU). |
 | `r_vkBlasRefit` / `r_vkBlasRefitRebuild` | `1` / `30` | Each animated entity surface keeps one BLAS per frame slot and refits it to the new pose; a full rebuild after 30 refits or when the topology changes. `r_vkShowBlas` prints the refit counts. 0 = a fast build per surface every frame. |
+| `r_skipUnchangedPose` | `1` | An update of an animated entity with the same joints and parms as the last one keeps its skinned snapshot, so a corpse at rest stops being skinned (and its BLAS refit) every frame. A new overlay (blood on the body) forces the next update through. 0 = skin again on every update, as before. |
 | `r_vkSceneMeshletMB` | `160` | Size of the meshlet pools of static geometry (`vid_restart`). |
 | `r_vkMaxClusters` | `1048576` | Clusters the visibility buffer can draw per frame, per list (opaque, alpha tested). |
 | `r_vkOcclusionCulling` | `1` | Two phase HZB occlusion culling; `0` draws everything in the frustum (for comparisons). |
