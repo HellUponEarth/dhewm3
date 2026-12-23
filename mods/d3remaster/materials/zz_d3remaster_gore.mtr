@@ -6,6 +6,8 @@
 // Decals darken what they land on like the stock blood (textures/decals/dsplat2): the image is
 // "1 - how much light the blood lets through", drawn with gl_zero, gl_one_minus_src_color, and
 // decalInfo fades its colour to black, which leaves the surface as it was.
+// Blood stays ten minutes (decalInfo 600) before it fades, like the corpses that stay; r_decalMaxOverlap
+// keeps pile-ups on one spot bounded.
 // Keep one keyword per line: qer_editorimage skips the rest of its line, so a one-line material
 // loses everything after it and is drawn as the grey default material.
 
@@ -17,7 +19,7 @@ d3remaster/gore/splat_floor1
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_floor1.tga clamp
@@ -31,7 +33,7 @@ d3remaster/gore/splat_floor2
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_floor2.tga clamp
@@ -45,7 +47,7 @@ d3remaster/gore/splat_floor3
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_floor3.tga clamp
@@ -59,7 +61,7 @@ d3remaster/gore/splat_floor4
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_floor4.tga clamp
@@ -75,7 +77,7 @@ d3remaster/gore/splat_drop1
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_drop1.tga clamp
@@ -89,7 +91,7 @@ d3remaster/gore/splat_drop2
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_drop2.tga clamp
@@ -103,7 +105,7 @@ d3remaster/gore/splat_drop3
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_drop3.tga clamp
@@ -117,7 +119,7 @@ d3remaster/gore/splat_drop4
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 60 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/splat_drop4.tga clamp
@@ -133,7 +135,7 @@ d3remaster/gore/ceiling
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/ceiling.tga clamp
@@ -150,7 +152,7 @@ d3remaster/gore/wallrun
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	{
 		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/wallrun.tga clamp
@@ -172,7 +174,7 @@ d3remaster/gore/wet/splat_floor1
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -195,7 +197,7 @@ d3remaster/gore/wet/splat_floor2
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -218,7 +220,7 @@ d3remaster/gore/wet/splat_floor3
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -241,7 +243,7 @@ d3remaster/gore/wet/splat_floor4
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -264,7 +266,7 @@ d3remaster/gore/wet/splat_drop1
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -287,7 +289,7 @@ d3remaster/gore/wet/splat_drop2
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -310,7 +312,7 @@ d3remaster/gore/wet/splat_drop3
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -333,7 +335,7 @@ d3remaster/gore/wet/splat_drop4
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.12 0
 	{
 		blend diffusemap
@@ -356,7 +358,7 @@ d3remaster/gore/wet/ceiling
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.18 0
 	{
 		blend diffusemap
@@ -379,7 +381,7 @@ d3remaster/gore/wet/wallrun
 	noimpact
 	DECAL_MACRO
 	noShadows
-	decalInfo 90 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.15 0
 	{
 		blend diffusemap
