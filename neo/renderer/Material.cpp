@@ -629,6 +629,7 @@ static const infoParm_t	quake4InfoParms[] = {
 	{"itemClip",			0,	0,	CONTENTS_ITEMCLIP },
 	{"flyClip",				0,	0,	CONTENTS_FLYCLIP },
 	{"noTacticalFeatures",	0,	0,	CONTENTS_NOTACTICALFEATURES },
+	{"projectileClip",		0,	0,	CONTENTS_PROJECTILECLIP },
 	{"bounce",				0,	SURF_BOUNCE,	0 },
 };
 static const int numQuake4InfoParms = sizeof( quake4InfoParms ) / sizeof( quake4InfoParms[0] );

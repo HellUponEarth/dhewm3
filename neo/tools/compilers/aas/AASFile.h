@@ -172,6 +172,10 @@ typedef struct aasArea_s {
 	// indexes into the feature index; both 0 for Doom 3 files
 	int							firstFeature;
 	int							numFeatures;
+	// top of the area volume (bounds[1].z), filled at load for every file
+	float						ceiling;
+	// head of a list the Quake 4 game keeps per area (obstacle avoidance); the engine never reads it
+	struct aasMarker_s *		firstMarker;
 	// End of Code Modification - Quake 4 Support
 } aasArea_t;
 
@@ -187,6 +191,7 @@ typedef struct aasFeature_s {
 	short						x;
 	short						y;
 	short						z;
+	float						weight;			// scratch score the Quake 4 game writes while picking cover, not in the file
 
 	idVec3						Origin( void ) const { return idVec3( x, y, z ); }
 	idVec3						Normal( void ) const { return idVec3( ( normalx - 127.0f ) / 127.0f, ( normaly - 127.0f ) / 127.0f, 0.0f ); }

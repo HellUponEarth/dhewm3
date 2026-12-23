@@ -69,6 +69,16 @@ typedef struct {
 	float					shakes;
 	int						soundShaderFlags;		// SSF_* bit flags
 	int						soundClass;				// for global fading of sounds
+
+	// Code Modification - Game Profiles: Quake 4 pitch shift, appended so Doom 3 code that fills the
+	// fields above is unaffected. Only read under the quake4 profile. frequencyShift is the game's
+	// per-sound override (0 = none); shiftMin/shiftMax is the shader's random range (0 = none).
+	struct {
+		float				frequencyShift;
+		float				shiftMin;
+		float				shiftMax;
+	} q4;
+	// End of Code Modification - Game Profiles
 } soundShaderParms_t;
 
 

@@ -1870,7 +1870,9 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
 #endif
-			alSourcef( chan->openalSource, AL_PITCH, ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) );
+			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
+			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
+			// End of Code Modification - Game Profiles
 
 			if (idSoundSystemLocal::useEFXReverb) {
 				if (enviroSuitActive) {

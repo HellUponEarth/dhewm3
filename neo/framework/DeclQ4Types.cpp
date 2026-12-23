@@ -31,6 +31,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/Material.h"
 
 #include "framework/DeclQ4Types.h"
+#include "framework/GameProfile.h"
 
 static const int Q4_DECL_LEXER_FLAGS = LEXFL_NOSTRINGCONCAT | LEXFL_NOSTRINGESCAPECHARS | LEXFL_ALLOWPATHNAMES
 	| LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT | LEXFL_NOFATALERRORS;
@@ -256,15 +257,6 @@ void idDeclPlayback::FreeData( void ) {
 
 /*
 ================
-idDeclPlayback::GetDuration
-================
-*/
-int idDeclPlayback::GetDuration( void ) const {
-	return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate );
-}
-
-/*
-================
 idDeclPlayback::GetFrameAtTime
 ================
 */
@@ -304,8 +296,16 @@ typedef struct {
 
 static idList<q4MaterialTypeInfo_t> q4MaterialTypes;
 
+// hashed by material pointer: the game asks for every impact and footstep
+static idHashIndex q4MaterialTypeHash;
+
+static int Q4_MaterialTypeKey( const idMaterial *material ) {
+	return static_cast<int>( reinterpret_cast<uintptr_t>( material ) >> 4 );
+}
+
 static int Q4_FindMaterialTypeInfo( const idMaterial *material ) {
-	for ( int i = 0; i < q4MaterialTypes.Num(); i++ ) {
+	const int key = Q4_MaterialTypeKey( material );
+	for ( int i = q4MaterialTypeHash.First( key ); i != -1; i = q4MaterialTypeHash.Next( i ) ) {
 		if ( q4MaterialTypes[i].material == material ) {
 			return i;
 		}
@@ -315,10 +315,12 @@ static int Q4_FindMaterialTypeInfo( const idMaterial *material ) {
 
 void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, const char *typeImage ) {
 	int index = Q4_FindMaterialTypeInfo( material );
-	// a reparsed material without either key drops its old entry
+	// a reparsed material without either key clears its old entry (entries are never removed,
+	// which keeps the hash indices valid)
 	if ( ( typeName == NULL || !typeName[0] ) && ( typeImage == NULL || !typeImage[0] ) ) {
 		if ( index >= 0 ) {
-			q4MaterialTypes.RemoveIndex( index );
+			q4MaterialTypes[index].typeName.Clear();
+			q4MaterialTypes[index].typeImage.Clear();
 		}
 		return;
 	}
@@ -326,6 +328,7 @@ void Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeName, c
 		index = q4MaterialTypes.Num();
 		q4MaterialTypes.Append( q4MaterialTypeInfo_t() );
 		q4MaterialTypes[index].material = material;
+		q4MaterialTypeHash.Add( Q4_MaterialTypeKey( material ), index );
 	}
 	q4MaterialTypes[index].typeName = typeName ? typeName : "";
 	q4MaterialTypes[index].typeImage = typeImage ? typeImage : "";
@@ -355,7 +358,13 @@ const char *Q4_GetMaterialTypeName( const idMaterial *material ) {
 DeclQ4Types_Register
 ================
 */
+static const q4MaterialsExtension_t q4MaterialsExtension = {
+	Q4_GetMaterialType,
+	Q4_GetMaterialTypeImage
+};
+
 void DeclQ4Types_Register( idDeclManager *manager ) {
+	Com_RegisterEngineExtension( Q4_MATERIALS_EXTENSION, Q4_MATERIALS_VERSION, const_cast<q4MaterialsExtension_t *>( &q4MaterialsExtension ) );
 	manager->RegisterDeclType( "materialType", DECL_Q4_MATERIALTYPE, idDeclAllocator<idDeclMaterialType> );
 	manager->RegisterDeclType( "lipSync", DECL_Q4_LIPSYNC, idDeclAllocator<idDeclLipSync> );
 	manager->RegisterDeclFolder( "materials/types", ".mtt", DECL_Q4_MATERIALTYPE );

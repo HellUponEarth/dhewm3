@@ -55,8 +55,18 @@ static bool Q4_ParseSoundShaderKey( idLexer &src, const idToken &key, soundShade
 		return true;
 	}
 	if ( !key.Icmp( "frequencyshift" ) ) {
-		// "min,max" pitch range; the Doom 3 mixer has no per-shader pitch shift yet
-		src.SkipRestOfLine();
+		// "min,max" pitch range (one value means a fixed pitch); a random pitch in it is picked
+		// each time the shader starts on a channel
+		float lo = src.ParseFloat();
+		float hi = lo;
+		if ( src.CheckTokenString( "," ) ) {
+			hi = src.ParseFloat();
+		}
+		if ( hi < lo ) {
+			float t = lo; lo = hi; hi = t;
+		}
+		parms.q4.shiftMin = lo;
+		parms.q4.shiftMax = hi;
 		return true;
 	}
 	if ( !key.Icmp( "no_shakes" ) ) {
@@ -226,6 +236,10 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 	parms.shakes = 0;
 	parms.soundShaderFlags = 0;
 	parms.soundClass = 0;
+	// Code Modification - Game Profiles: no Quake 4 pitch shift unless the shader sets one
+	parms.q4.frequencyShift = 0.0f;
+	parms.q4.shiftMin = parms.q4.shiftMax = 0.0f;
+	// End of Code Modification - Game Profiles
 
 	speakerMask = 0;
 	altSound = NULL;

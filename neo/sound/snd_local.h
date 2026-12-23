@@ -437,6 +437,7 @@ public:
 	bool				paused;					// DG: currently paused, but generally still playing - for when menu is open etc
 
 	bool				disallowSlow;
+	float				q4Pitch;				// Code Modification - Game Profiles: Quake 4 pitch shift, 1 = none
 
 };
 

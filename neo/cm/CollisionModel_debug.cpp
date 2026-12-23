@@ -128,6 +128,7 @@ int idCollisionModelManagerLocal::ContentsFromString( const char *string ) const
 				{ "shotClip", CONTENTS_SHOTCLIP }, { "vehicleClip", CONTENTS_VEHICLECLIP },
 				{ "itemClip", CONTENTS_ITEMCLIP }, { "flyClip", CONTENTS_FLYCLIP },
 				{ "noTacticalFeatures", CONTENTS_NOTACTICALFEATURES }, { "projectile", CONTENTS_PROJECTILE },
+				{ "projectileClip", CONTENTS_PROJECTILECLIP },
 			};
 			for ( size_t k = 0; k < sizeof( quake4Contents ) / sizeof( quake4Contents[0] ); k++ ) {
 				if ( token.Icmp( quake4Contents[k].name ) == 0 ) {

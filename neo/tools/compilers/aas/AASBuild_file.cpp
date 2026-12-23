@@ -304,6 +304,8 @@ bool idAASBuild::GetAreaForLeafNode( idBrushBSPNode *node, int *areaNum ) {
 	area.rev_reach = NULL;
 	area.firstFeature = 0;	// Code Modification - Quake 4 Support: the compiler writes no tactical features
 	area.numFeatures = 0;
+	area.ceiling = 0.0f;	// Code Modification - Quake 4 Support: set from the bounds when the file is loaded
+	area.firstMarker = NULL;
 	area.bounds.Zero();
 	area.center.Zero();
 	area.travelFlags = 0;

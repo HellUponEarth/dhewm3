@@ -309,6 +309,7 @@ typedef enum {
 	CONTENTS_ITEMCLIP			= BIT(22),	// solid to items
 	CONTENTS_FLYCLIP			= BIT(23),	// solid to flying AI
 	CONTENTS_NOTACTICALFEATURES	= BIT(24),	// AAS compiler hint: no tactical features here
+	CONTENTS_PROJECTILECLIP		= BIT(25),	// blocks projectiles but not hitscans (Quake 4 game code adds it to projectile clip masks)
 	// End of Code Modification - Quake 4 Support
 
 	// contents used by utils

@@ -75,7 +75,8 @@ public:
 	// string table id of the spoken line (#str_...)
 	const char *			GetText( void ) const { return text.c_str(); }
 	// viseme string for a language, falling back to english, or "" when there is none
-	const char *			GetVisemes( const char *language ) const;
+	// virtual so a game DLL can call it through the object (the game cannot link engine methods)
+	virtual const char *	GetVisemes( const char *language ) const;
 	int						GetNumLanguages( void ) const { return languages.Num(); }
 	const char *			GetLanguage( int index ) const { return languages[index].c_str(); }
 
@@ -111,11 +112,11 @@ public:
 	float					GetFrameRate( void ) const { return frameRate; }
 	int						GetNumFrames( void ) const { return frames.Num(); }
 	// length in milliseconds
-	int						GetDuration( void ) const;
+	int						GetDuration( void ) const { return idMath::FtoiFast( frames.Num() * 1000.0f / frameRate ); }	// inline: called from the game DLL
 	// frame values with earlier frames carried forward; flags tell what this frame itself wrote
 	const q4PlaybackFrame_t &GetFrame( int index ) const { return frames[ idMath::ClampInt( 0, frames.Num() - 1, index ) ]; }
 	// linear blend between the frames around a time in milliseconds from the start
-	void					GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;
+	virtual void			GetFrameAtTime( int timeMS, q4PlaybackFrame_t &out ) const;	// virtual: called from the game DLL
 
 private:
 	idVec3					origin;
@@ -132,6 +133,14 @@ void						Q4_SetMaterialTypeInfo( const idMaterial *material, const char *typeNa
 const idDeclMaterialType *	Q4_GetMaterialType( const idMaterial *material );
 const char *				Q4_GetMaterialTypeImage( const idMaterial *material );
 const char *				Q4_GetMaterialTypeName( const idMaterial *material );
+
+// the game library reads the material type side table through this engine extension
+#define Q4_MATERIALS_EXTENSION		"quake4.materials"
+#define Q4_MATERIALS_VERSION		1
+typedef struct {
+	const idDeclMaterialType *	( *GetMaterialType )( const idMaterial *material );
+	const char *				( *GetMaterialTypeImage )( const idMaterial *material );
+} q4MaterialsExtension_t;
 
 #endif // !__DECLQ4TYPES_H__
 

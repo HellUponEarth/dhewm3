@@ -985,6 +985,8 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 		// Code Modification - Quake 4 Support: version 1.08 areas list their tactical features
 		area.firstFeature = 0;
 		area.numFeatures = 0;
+		area.ceiling = 0.0f;
+		area.firstMarker = NULL;
 		if ( fileHasFeatures ) {
 			area.firstFeature = src.ParseInt();
 			area.numFeatures = src.ParseInt();
@@ -1109,6 +1111,10 @@ void idAASFileLocal::FinishAreas( void ) {
 	for ( i = 0; i < areas.Num(); i++ ) {
 		areas[i].center = AreaReachableGoal( i );
 		areas[i].bounds = AreaBounds( i );
+		// Code Modification - Quake 4 Support: areas are closed volumes, so their top is the ceiling
+		areas[i].ceiling = areas[i].bounds[1].z;
+		areas[i].firstMarker = NULL;
+		// End of Code Modification - Quake 4 Support
 	}
 }
 
@@ -1136,6 +1142,7 @@ bool idAASFileLocal::ParseFeatures( idLexer &src ) {
 		feature.x = src.ParseInt();
 		feature.y = src.ParseInt();
 		feature.z = src.ParseInt();
+		feature.weight = 0.0f;
 		src.ExpectTokenString( ")" );
 		features.Append( feature );
 	}

@@ -48,7 +48,10 @@ public:
 	virtual bool			Parse( const char *text, const int textLength );
 	virtual void			FreeData( void );
 
-	float					TableLookup( float index ) const;
+	// Code Modification - Game Profiles: virtual so game DLLs can call it through the object; the Quake 4
+	// game uses tables directly and cannot link engine methods
+	virtual float			TableLookup( float index ) const;
+	// End of Code Modification - Game Profiles
 
 	// Code Modification - GPU Deforms: read access for the compute version of the turbulent deform
 	// (tr_gpudeform.cpp), which runs TableLookup() on the GPU.
