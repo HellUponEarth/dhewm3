@@ -35,9 +35,9 @@ The launcher remembers your choice in `launcher.cfg` in the config folder. It do
 the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
 
 **Original Doom 3** (below the list of games, for Doom 3 and Resurrection of Evil) plays the game as it
-shipped: only its own `pak*.pk4` / `game*.pk4` files are loaded, and the added gore, gameplay and graphics
-features are off. Your own settings and ticked mods are kept and come back when you turn it off. The
-renderer is still the Vulkan one, so the picture is close to the original but not identical.
+shipped: only its own `pak*.pk4` / `game*.pk4` files are loaded, and the added gameplay and gore features
+are off. Graphics (ray tracing, lighting, anti-aliasing, 3D surfaces) and engine optimizations stay as you
+set them. Your own settings and ticked mods are kept and come back when you turn it off.
 
 The **Graphics** tab sets up the Vulkan renderer (see `docs/VulkanRenderer.md`): ray traced shadows
 (with a softness slider), contact shadows (SSDO), global illumination, path tracing, volumetric fog,

@@ -2605,7 +2605,7 @@ void Com_DrawDhewm3SettingsMenu()
 
 	// Code Modification - Original Doom 3
 	if ( Com_OriginalDoom3() ) {
-		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gore, gameplay and graphics options only last until you quit." );
+		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gameplay and gore options only last until you quit." );
 	}
 	// End of Code Modification - Original Doom 3
 

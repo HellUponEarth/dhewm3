@@ -36,7 +36,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // CVAR_INIT: it decides which pk4s are mounted, so it can only be chosen before the file system
 // starts. Not archived: the launcher remembers the choice in launcher.cfg.
 static idCVar com_originalDoom3( "com_originalDoom3", "0", CVAR_SYSTEM | CVAR_INIT | CVAR_BOOL,
-	"play Doom 3 as shipped: only the game's own files, without our gameplay, gore and graphics changes. "
+	"play Doom 3 as shipped: only the game's own files, without our gameplay and gore changes. Graphics stay as set. "
 	"Command line or launcher only; your own settings are kept" );
 
 struct originalValue_t {
@@ -45,9 +45,9 @@ struct originalValue_t {
 };
 
 // Names that don't exist in a build are harmless: they become plain unsaved variables.
-// Left alone on purpose, because they change neither the game nor its look: performance options
-// (com_jobs, r_renderThread, culling, mesh LOD, texture compression and streaming) and personal
-// comfort options that are off by default (subtitles, rumble, skipping the intro).
+// Gameplay and gore only. The user wants graphics (ray tracing, lighting, 3D surfaces, visual animation)
+// and engine optimizations left exactly as the player has them set, so no r_* or image_* rows here.
+// Comfort options (subtitles, rumble, head bob, HUD layout, skipping the intro) are the player's too.
 static const originalValue_t originalValues[] = {
 	// --- gore ---
 	{ "g_gore", "0" },
@@ -59,8 +59,6 @@ static const originalValue_t originalValues[] = {
 	{ "g_gutDamage", "0" },
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },
-	{ "g_burnStockParticles", "1" },
-	{ "r_decalMaxOverlap", "0" },		// 0 = no limit, as in the original
 
 	// --- gameplay ---
 	{ "g_headshotKill", "0" },
@@ -84,71 +82,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_logMaxHealthBonus", "0" },
 	{ "g_aimAssist", "0" },
 	{ "g_physicsJolt", "0" },
-	{ "g_proceduralAnim", "0" },
-
-	// --- view and HUD ---
-	{ "g_headBob", "1" },
 	{ "g_hitmarker", "0" },
-	{ "g_ambientLightScale", "1" },
-	{ "r_weaponFov", "0" },
-	{ "hud_anchor", "0" },
-
-	// --- lighting: direct light with hard shadows, nothing else ---
-	{ "r_vkShadows", "1" },
-	{ "r_vkShadowSoftness", "0" },
-	{ "r_vkTranslucentShadows", "0" },
-	{ "r_vkProjectileLightShadows", "0" },
-	{ "r_vkGI", "0" },
-	{ "r_vkPathTracing", "0" },
-	{ "r_vkSSDO", "0" },
-	{ "r_vkSSAO", "0" },
-	{ "r_vkVolumetricFog", "0" },
-	{ "r_vkGodRays", "0" },
-	{ "r_vkReflections", "0" },
-	{ "r_pbr", "0" },
-	{ "r_sss", "0" },
-	{ "r_vkVRCS", "0" },
-
-	// --- surfaces and particles ---
-	{ "r_vkRelief", "0" },
-	{ "r_vkReliefProps", "0" },
-	{ "r_vkDecalJoin", "0" },
-	{ "r_vkDeform", "0" },
-	{ "r_blendLayers", "0" },
-	{ "r_virtualTexture", "0" },
-	{ "r_liquidSim", "0" },
-	{ "r_vkEmbers", "0" },
-	{ "r_vkSparks", "0" },
-	{ "r_vkSparkParticleIntensity", "1" },
-	{ "r_vkParticleCollisions", "0" },
-	{ "r_vkParticleLighting", "0" },
-	{ "r_vkSoftParticles", "0" },
-
-	// --- post-processing ---
-	{ "r_vkTAA", "0" },
-	{ "r_vkEdgeAA", "0" },
-	{ "r_vkDynamicResolution", "0" },
-	{ "r_vkBloom", "0" },
-	{ "r_vkAutoExposure", "0" },
-	{ "r_vkExposure", "1" },
-	{ "r_vkToneMap", "0" },				// clamp, like the original's 8 bit frame buffer
-	{ "r_vkContrast", "1" },
-	{ "r_vkSaturation", "1" },
-	{ "r_vkMotionBlur", "0" },
-	{ "r_vkDOF", "0" },
-	{ "r_vkSharpen", "0" },
-	{ "r_vkVignette", "0" },
-	{ "r_vkFilmGrain", "0" },
-	{ "r_vkChromaticAberration", "0" },
-
-	// The renderer moves old configs to newer look defaults once, by setting some of the cvars above.
-	// That must not happen to the overridden values, so pretend the config is up to date; the real
-	// version is saved and the move happens on the next normal start.
-	{ "r_vkLookVersion", "1000" },
-
-	// The image cache is shared with modded runs and only knows image names, so it could hand out a
-	// mod's version of a texture.
-	{ "image_cacheCompressed", "0" },
 };
 
 bool Com_OriginalDoom3( void ) {
@@ -213,7 +147,7 @@ bool Com_OriginalAllowsLooseFile( const char *gameDir, const char *relativePath,
 		return true;	// directly in the game folder: configs, keys, console history
 	}
 	// written by the engine itself; everything else is game content, which stock Doom 3 has in its pk4s
-	static const char *userDirs[] = { "savegames", "screenshots", "demos" };
+	static const char *userDirs[] = { "savegames", "screenshots", "demos", "imagecache", "reliefcache" };
 	for ( size_t i = 0; i < sizeof( userDirs ) / sizeof( userDirs[0] ); i++ ) {
 		if ( idStr::Length( userDirs[i] ) == len && idStr::Icmpn( relativePath, userDirs[i], len ) == 0 ) {
 			return true;

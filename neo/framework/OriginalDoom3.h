@@ -34,14 +34,15 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 	Plays Doom 3 / Resurrection of Evil as shipped, for one run of the engine:
 	- the file system only mounts the game's own pk4s (pak000.pk4, game00.pk4, ...)
 	  and ignores loose game content in base/ and d3xp/
-	- the cvars of our gameplay, gore and graphics features are overridden with the
-	  values that give the original behaviour
+	- the cvars of our gameplay and gore features are overridden with the values that
+	  give the original behaviour
+	Graphics and engine optimizations are not part of it: they stay as the player set them.
 
 	The player's own settings are never touched: an overridden cvar remembers its
 	real value and that is what gets written to the config (see CVar_Override).
 
-	New features whose default isn't the original behaviour must be added to the
-	table in OriginalDoom3.cpp, and so must any feature a player can switch on.
+	New features that change gameplay or gore must be added to the table in
+	OriginalDoom3.cpp. Graphics and performance features must not.
 
 ===============================================================================
 */

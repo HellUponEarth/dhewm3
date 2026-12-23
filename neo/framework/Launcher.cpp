@@ -1308,13 +1308,6 @@ static int GfxMaxThreads() {
 }
 
 static void DrawGraphicsTab( launcherState_t &st ) {
-	// Code Modification - Original Doom 3: it sets the graphics itself
-	if ( OriginalActive( st ) ) {
-		ImGui::TextWrapped( "Original Doom 3 is on, so the added graphics effects are off. "
-			"Your choices here are kept for when you turn it off." );
-		return;
-	}
-	// End of Code Modification - Original Doom 3
 	ImGui::Checkbox( "Let the launcher set the graphics options", &st.gfxApply );
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip( "When ticked, the options below are applied every time you start the game from here\n"
@@ -1499,9 +1492,9 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	if ( OriginalAvailable( st ) ) {
 		ImGui::Checkbox( "Original Doom 3", &st.originalDoom3 );
 		if ( ImGui::IsItemHovered() ) {
-			ImGui::SetTooltip( "Play the game as it shipped: no mods, and none of the added gore, gameplay\n"
-				"and graphics changes. Your own settings and ticked mods are kept and come back\n"
-				"when you turn this off." );
+			ImGui::SetTooltip( "Play the game as it shipped: no mods, and none of the added gameplay and gore\n"
+				"changes. Graphics stay as you set them. Your own settings and ticked mods are kept\n"
+				"and come back when you turn this off." );
 		}
 	}
 	if ( !OriginalActive( st ) ) { // the mods list has no effect in this mode, so it is hidden
@@ -1934,7 +1927,7 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 		ApplySelection( *st );
 	}
 	// Code Modification - Launcher Graphics: Queue the graphics cvars, they are set once the configs ran.
-	if ( play && st->gfxApply && !OriginalActive( *st ) ) { // Code Modification - Original Doom 3
+	if ( play && st->gfxApply ) {
 		GfxBuildCvars( *st, launcherGfxNames, launcherGfxValues );
 	}
 	// End of Code Modification - Launcher Graphics
