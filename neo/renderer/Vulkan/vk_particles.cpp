@@ -72,6 +72,12 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkParticleCollisions( "r_vkParticleCollisions", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"particles bounce off the ray tracing world (Vulkan, needs r_vkRayTracing)" );
+// Code Modification - Particle Stop At Hit: blood drops bounced back up off the floor and flew on head first
+// (upside down) for the rest of their life, and the game already puts a splat where they land (2026-12-23).
+// A stage whose material has noImpact now vanishes at its first hit instead of bouncing.
+idCVar r_vkParticleStopNoImpact( "r_vkParticleStopNoImpact", "1", CVAR_RENDERER | CVAR_BOOL,
+	"particles of a stage whose material has noImpact vanish at their first hit instead of bouncing" );
+// End of Code Modification - Particle Stop At Hit
 idCVar r_vkParticleBounce( "r_vkParticleBounce", "0.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of a colliding particle's speed into the surface that it keeps, reversed" );
 idCVar r_vkParticleFriction( "r_vkParticleFriction", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -253,6 +259,11 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 	float size = stage->size.Eval( g->frac, random );
 	r.params[1] = Max( 0.5f, r_vkParticleLift.GetFloat() * size );
 	r.params[2] = (float)segments;
+	// Code Modification - Particle Stop At Hit: a negative segment count tells the shader
+	if ( r_vkParticleStopNoImpact.GetBool() && stage->material && ( stage->material->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
+		r.params[2] = -r.params[2];
+	}
+	// End of Code Modification - Particle Stop At Hit
 	r.params[3] = 0.0f;
 	surf->particles.push_back( r );
 

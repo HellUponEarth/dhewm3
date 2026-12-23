@@ -26,7 +26,8 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 struct ParticleRecord {
 	uvec4	info;		// first vertex (in the vertex buffer), vertex count, first sample, surface
-	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments,
+	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments (negative: the
+						// particle vanishes at its first hit, Code Modification - Particle Stop At Hit),
 						// trail points of an aimed particle (0: a single quad)
 };
 
@@ -82,7 +83,7 @@ void main() {
 	ParticleSurface s = particleSurfaces[r.info.w];
 	float age = r.params.x;
 	float lift = r.params.y;
-	uint segments = uint( r.params.z );
+	uint segments = uint( abs( r.params.z ) );	// Code Modification - Particle Stop At Hit: sign = stop at hit
 	if ( age <= 0.0 || segments == 0u ) {
 		return;
 	}
@@ -113,6 +114,20 @@ void main() {
 	if ( !collided ) {
 		return;
 	}
+
+	// Code Modification - Particle Stop At Hit: every vertex of the particle (its whole trail) collapses to the
+	// hit point, so nothing is drawn after the hit
+	if ( r.params.z < 0.0 ) {
+		vec3 hit = ModelOffset( s, position - vec3( s.model[0].w, s.model[1].w, s.model[2].w ) );
+		for ( uint v = 0u; v < r.info.y; v++ ) {
+			uint f = ( r.info.x + v ) * DRAWVERT_FLOATS;
+			vertexes[f] = hit.x;
+			vertexes[f + 1u] = hit.y;
+			vertexes[f + 2u] = hit.z;
+		}
+		return;
+	}
+	// End of Code Modification - Particle Stop At Hit
 
 	// Code Modification - Vulkan Renderer Particles: the flight after the first hit is in Fly(), so the trail
 	// points of aimed particles (sparks) can each fly to their own, earlier age
