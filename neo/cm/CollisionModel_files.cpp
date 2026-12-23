@@ -561,6 +561,13 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 	// parse the file
 	src->ExpectTokenType( TT_STRING, 0, &token );
 	model->name = token;
+	// Code Modification - Quake 4 Collision Models: Quake 4 writes a number after the model name
+	// (collisionModel "worldMap" 10234 {), which the loader doesn't need.
+	if ( Com_IsQuake4() ) {
+		idToken skip;
+		src->CheckTokenType( TT_NUMBER, 0, &skip );
+	}
+	// End of Code Modification - Quake 4 Collision Models
 	src->ExpectTokenString( "{" );
 	while ( !src->CheckTokenString( "}" ) ) {
 

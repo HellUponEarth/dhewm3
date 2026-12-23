@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "framework/Console.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Console Font
 
 #include "tools/edit_public.h"
 
@@ -419,7 +420,9 @@ the renderSystem is initialized
 ==============
 */
 void idConsoleLocal::LoadGraphics() {
-	charSetShader = declManager->FindMaterial( "textures/bigchars" );
+	// Code Modification - Quake 4 Console Font: Quake 4 has no textures/bigchars; its console font is fonts/english/bigchars.
+	charSetShader = declManager->FindMaterial( Com_IsQuake4() ? "fonts/english/bigchars" : "textures/bigchars" );
+	// End of Code Modification - Quake 4 Console Font
 	whiteShader = declManager->FindMaterial( "_white" );
 	consoleShader = declManager->FindMaterial( "console" );
 }
