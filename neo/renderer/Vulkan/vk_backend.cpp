@@ -1187,6 +1187,10 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 		VK_SetVertexColor( SVC_IGNORE, color, su );
 		su.alphaTest[0] = VK_ATEST_GREATER;
 		su.alphaTest[1] = regs[ pStage->alphaTestRegister ];
+		// Code Modification - Alpha Textures: cover the same pixels as the visibility buffer, which keeps the average
+		// coverage of minified textures (stage.frag, alpha_test.glsl)
+		su.alphaTest[3] = 1.0f;
+		// End of Code Modification - Alpha Textures
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, su, stateBits, offset, needSkyCoords );
 	}

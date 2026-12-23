@@ -68,6 +68,27 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 		b += texelFetch( giB, q, 0 ) * wb;
 		weightSum += wb;
 	}
+	// Code Modification - Alpha Textures: thin wires and bars are often missed by all four gather pixels, and took the light
+	// of whatever is behind them, a different one every frame. Look one gather pixel further then.
+	if ( weightSum < 0.02 ) {
+		for ( int i = 0; i < 16; i++ ) {
+			ivec2 o = ivec2( i & 3, i >> 2 ) - 1;
+			if ( all( greaterThanEqual( o, ivec2( 0 ) ) ) && all( lessThan( o, ivec2( 2 ) ) ) ) {
+				continue;	// had its turn above
+			}
+			ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
+			vec4 s = texelFetch( giGuide, q, 0 );
+			if ( s.z <= 0.0 ) {
+				continue;
+			}
+			float wb = exp( -abs( s.z - w ) / tolerance ) * ( pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
+			r += texelFetch( giR, q, 0 ) * wb;
+			g += texelFetch( giG, q, 0 ) * wb;
+			b += texelFetch( giB, q, 0 ) * wb;
+			weightSum += wb;
+		}
+	}
+	// End of Code Modification - Alpha Textures
 	if ( weightSum <= 0.0 ) {
 		return vec3( 0.0 );
 	}

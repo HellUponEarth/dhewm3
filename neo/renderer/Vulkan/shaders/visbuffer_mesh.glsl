@@ -102,7 +102,10 @@ void main() {
 		gl_MeshVerticesEXT[v].gl_Position = clip;
 		clipPositions[v] = clip;
 #ifdef ALPHA_TESTED
-		outTexCoord[v] = vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) );
+		// Code Modification - Alpha Textures: through the stage's texture matrix, like the material pass samples the diffuse
+		// map. Without it a "scale 2, 2" fence was cut out with holes that didn't line up with its wires.
+		outTexCoord[v] = TransformAlphaST( inst.alphaMatrix, vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) ) );
+		// End of Code Modification - Alpha Textures
 #endif
 	}
 	barrier();

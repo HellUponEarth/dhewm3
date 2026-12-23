@@ -16,6 +16,15 @@ layout( set = 0, binding = 17 ) uniform accelerationStructureEXT tlas;
 
 const uint DRAWVERT_FLOATS = 15u;
 const uint RT_MASK_SHADOW = 1u;
+// Code Modification - Alpha Textures: ray flags of closest hit queries. Lit two sided materials (most grates and fences)
+// exist twice in the scene, a front and a reversed copy in the same plane (idRenderModelStatic::FinishSurfaces),
+// so a ray hit both at the same distance and which one won was up to the build of that frame. Half of
+// the rays took the copy facing away, which counts as the inside of a mesh and is black: the indirect light
+// and the reflections around such surfaces flickered. The flag drops the copy that faces away; it only
+// affects instances without TriangleCullDisable (INSTANCE_BACK_TWIN, vk_raytrace.cpp).
+// Doom 3's front side is clockwise, which is the back side to Vulkan.
+const uint RT_CLOSEST_HIT_FLAGS = gl_RayFlagsCullFrontFacingTrianglesEXT;
+// End of Code Modification - Alpha Textures
 
 vec4 SampleLod0( uint code, vec2 uv ) {
 	uint slot = code & 0xffffffu;
@@ -61,6 +70,10 @@ bool CandidateBlocks( rayQueryEXT q ) {
 		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 		st += vst * weights[c];
 	}
+	// Code Modification - Alpha Textures: the stage's texture matrix, as in the visibility buffer
+	st = vec2( dot( instances[instanceIndex].alphaMatrix[0].xy, st ) + instances[instanceIndex].alphaMatrix[0].w,
+		dot( instances[instanceIndex].alphaMatrix[1].xy, st ) + instances[instanceIndex].alphaMatrix[1].w );
+	// End of Code Modification - Alpha Textures
 	return SampleLod0( instances[instanceIndex].alphaTexture, st ).a > instances[instanceIndex].alphaRef;
 }
 

@@ -72,6 +72,31 @@ void main() {
 			hl += texelFetch( histLength, q, 0 ).r * w;
 			weightSum += w;
 		}
+		// Code Modification - Alpha Textures: the camera's sub pixel jitter moves the edges of fences and grates by a pixel
+		// every frame, so their last result is often one pixel further out. Only pixels that found
+		// nothing pay for the search.
+		if ( weightSum <= 0.01 ) {
+			ivec2 nearest = ivec2( floor( prevPos + 0.5 ) );
+			hd = hs = vec3( 0.0 );
+			hm = vec4( 0.0 );
+			hl = weightSum = 0.0;
+			for ( int i = 0; i < 9; i++ ) {
+				ivec2 q = nearest + ivec2( i % 3, i / 3 ) - 1;
+				if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
+					continue;
+				}
+				vec4 pg = texelFetch( prevGuide, q, 0 );
+				if ( pg.z <= 0.0 || abs( pg.z - g.w ) > 0.1 * g.w || dot( OctDecode( pg.xy ), g.n ) < 0.9 ) {
+					continue;
+				}
+				hd += texelFetch( histDiffuse, q, 0 ).rgb;
+				hs += texelFetch( histSpecular, q, 0 ).rgb;
+				hm += texelFetch( histMoments, q, 0 );
+				hl += texelFetch( histLength, q, 0 ).r;
+				weightSum += 1.0;
+			}
+		}
+		// End of Code Modification - Alpha Textures
 	}
 	bool valid = weightSum > 0.01;
 	float len = 1.0;
