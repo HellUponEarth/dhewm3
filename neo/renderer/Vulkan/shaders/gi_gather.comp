@@ -1,0 +1,104 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: the final gather. Every gather pixel (a reduced resolution
+// grid; the full resolution pixel it stands for moves through its block from frame to frame) traces one ray
+// over the hemisphere of its G-buffer normal. No shading happens here: a hit reads the world radiance cache
+// (and registers its cell for shading when it has none yet), else the hit's albedo times the irradiance
+// volumes; a miss brings nothing (Doom 3 has no sky light). The result is a radiance estimate projected
+// on two band spherical harmonics, one RGBA16F texture per color channel, so each pixel acts as a small
+// irradiance probe that later passes evaluate with the full resolution (bumped) normal.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D shR;
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D shG;
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D shB;
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;	// normal (octahedral), view depth, hit distance
+
+const float SH_Y0 = 0.282095;
+const float SH_Y1 = 0.488603;
+
+void main() {
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( uvec2( g ), gc.gatherParams.xy ) ) ) {
+		return;
+	}
+	int scale = int( gc.gatherParams.z );
+	uint frame = lc.options.y;
+	uint cell = frame % uint( scale * scale );
+	ivec2 pixel = g * scale + ivec2( int( cell ) % scale, int( cell ) / scale );
+	pixel = min( pixel, ivec2( lc.renderSize.xy ) - 1 );
+	uint id = texelFetch( ids, pixel, 0 ).r;
+	if ( id == VIS_EMPTY ) {
+		imageStore( shR, g, vec4( 0.0 ) );
+		imageStore( shG, g, vec4( 0.0 ) );
+		imageStore( shB, g, vec4( 0.0 ) );
+		imageStore( guide, g, vec4( 0.0 ) );
+		return;
+	}
+	float w = texelFetch( viewDepth, pixel, 0 ).r;
+	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+	// a geometric normal facing away from the view (bump maps, back sided materials) would trace into the surface
+	if ( dot( n, v ) < 0.0 ) {
+		n = normalize( n - v * dot( n, v ) * 1.01 );
+	}
+
+	// uniform hemisphere direction: R2 sequence over frames, rotated per pixel by interleaved gradient noise
+	float u1 = fract( InterleavedGradientNoise( vec2( pixel ), frame ) + float( frame ) * 0.7548777 );
+	float u2 = fract( InterleavedGradientNoise( vec2( pixel ) + vec2( 37.0, 11.0 ), frame ) + float( frame ) * 0.5698403 );
+	float z = u1;
+	float r = sqrt( max( 1.0 - z * z, 0.0 ) );
+	float phi = 6.28318531 * u2;
+	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 b = cross( n, t );
+	vec3 dir = normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * z );
+
+	float bias = lc.shadow.x + lc.shadow.y * w;
+	vec3 origin = p + n * bias + v * bias;
+	float rayLength = gc.gatherParams2.x;
+	vec3 radiance = vec3( 0.0 );
+	float hitDistance = rayLength;
+	SceneHit hit;
+	if ( TraceScene( origin, dir, rayLength, hit ) ) {
+		hitDistance = hit.t;
+		if ( !hit.backFace ) {
+			uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+			bool shaded;
+			radiance = CacheRadiance( index, shaded );
+			if ( !shaded ) {
+				radiance = hit.emissive;
+				if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
+					radiance += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
+				}
+			}
+		}
+	}
+	// estimator of the SH projection with a uniform hemisphere pdf of 1 / ( 2 pi )
+	vec4 basis = vec4( SH_Y0, SH_Y1 * dir ) * 6.28318531;
+	imageStore( shR, g, basis * radiance.r );
+	imageStore( shG, g, basis * radiance.g );
+	imageStore( shB, g, basis * radiance.b );
+	imageStore( guide, g, vec4( OctEncode( n ), w, hitDistance ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

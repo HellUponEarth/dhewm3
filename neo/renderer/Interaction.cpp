@@ -838,16 +838,6 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 		return;
 	}
 
-	// use the turbo shadow path
-	shadowGen_t shadowGen = SG_DYNAMIC;
-
-	// really large models, like outside terrain meshes, should use
-	// the more exactly culled static shadow path instead of the turbo shadow path.
-	// FIXME: this is a HACK, we should probably have a material flag.
-	if ( bounds[1][0] - bounds[0][0] > 3000 ) {
-		shadowGen = SG_STATIC;
-	}
-
 	//
 	// create slots for each of the model's surfaces
 	//
@@ -906,26 +896,13 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 			interactionGenerated = true;
 		}
 
-		// if the interaction has shadows and this surface casts a shadow
+		// Code Modification - Vulkan Renderer Stage 12: the renderer traces shadow rays against the original
+		// surfaces (R_ShadowMap_AddCaster), so no stencil shadow volume is built. A surface that only casts a
+		// shadow (no light surface) must still keep the interaction from being made empty.
 		if ( HasShadows() && shader->SurfaceCastsShadow() && tri->silEdges != NULL ) {
-
-			// if the light has an optimized shadow volume, don't create shadows for any models that are part of the base areas
-			if ( lightDef->parms.prelightModel == NULL || !model->IsStaticWorldModel() || !r_useOptimizedShadows.GetBool() ) {
-
-				// this is the only place during gameplay (outside the utilities) that R_CreateShadowVolume() is called
-				sint->shadowTris = R_CreateShadowVolume( entityDef, tri, lightDef, shadowGen, sint->cullInfo );
-				if ( sint->shadowTris ) {
-					if ( shader->Coverage() != MC_OPAQUE || ( !r_skipSuppress.GetBool() && entityDef->parms.suppressSurfaceInViewID ) ) {
-						// if any surface is a shadow-casting perforated or translucent surface, or the
-						// base surface is suppressed in the view (world weapon shadows) we can't use
-						// the external shadow optimizations because we can see through some of the faces
-						sint->shadowTris->numShadowIndexesNoCaps = sint->shadowTris->numIndexes;
-						sint->shadowTris->numShadowIndexesNoFrontCaps = sint->shadowTris->numIndexes;
-					}
-				}
-				interactionGenerated = true;
-			}
+			interactionGenerated = true;
 		}
+		// End of Code Modification - Vulkan Renderer Stage 12
 
 		// free the cull information when it's no longer needed
 		if ( sint->lightTris != LIGHT_TRIS_DEFERRED ) {
@@ -937,79 +914,6 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 	if ( !interactionGenerated ) {
 		MakeEmpty();
 	}
-}
-
-/*
-======================
-R_PotentiallyInsideInfiniteShadow
-
-If we know that we are "off to the side" of an infinite shadow volume,
-we can draw it without caps in zpass mode
-======================
-*/
-static bool R_PotentiallyInsideInfiniteShadow( const srfTriangles_t *occluder,
-											  const idVec3 &localView, const idVec3 &localLight ) {
-	idBounds	exp;
-
-	// expand the bounds to account for the near clip plane, because the
-	// view could be mathematically outside, but if the near clip plane
-	// chops a volume edge, the zpass rendering would fail.
-	float	znear = r_znear.GetFloat();
-	if ( tr.viewDef->renderView.cramZNear ) {
-		znear *= 0.25f;
-	}
-	float	stretch = znear * 2;	// in theory, should vary with FOV
-	exp[0][0] = occluder->bounds[0][0] - stretch;
-	exp[0][1] = occluder->bounds[0][1] - stretch;
-	exp[0][2] = occluder->bounds[0][2] - stretch;
-	exp[1][0] = occluder->bounds[1][0] + stretch;
-	exp[1][1] = occluder->bounds[1][1] + stretch;
-	exp[1][2] = occluder->bounds[1][2] + stretch;
-
-	if ( exp.ContainsPoint( localView ) ) {
-		return true;
-	}
-	if ( exp.ContainsPoint( localLight ) ) {
-		return true;
-	}
-
-	// if the ray from localLight to localView intersects a face of the
-	// expanded bounds, we will be inside the projection
-
-	idVec3	ray = localView - localLight;
-
-	// intersect the ray from the view to the light with the near side of the bounds
-	for ( int axis = 0; axis < 3; axis++ ) {
-		float	d, frac;
-		idVec3	hit;
-
-		if ( localLight[axis] < exp[0][axis] ) {
-			if ( localView[axis] < exp[0][axis] ) {
-				continue;
-			}
-			d = exp[0][axis] - localLight[axis];
-			frac = d / ray[axis];
-			hit = localLight + frac * ray;
-			hit[axis] = exp[0][axis];
-		} else if ( localLight[axis] > exp[1][axis] ) {
-			if ( localView[axis] > exp[1][axis] ) {
-				continue;
-			}
-			d = exp[1][axis] - localLight[axis];
-			frac = d / ray[axis];
-			hit = localLight + frac * ray;
-			hit[axis] = exp[1][axis];
-		} else {
-			continue;
-		}
-
-		if ( exp.ContainsPoint( hit ) ) {
-			return true;
-		}
-	}
-
-	// the view is definitely not inside the projected shadow
-	return false;
 }
 
 /*
@@ -1028,8 +932,6 @@ void idInteraction::AddActiveInteraction( void ) {
 	viewEntity_t *	vEntity;
 	idScreenRect	shadowScissor;
 	idScreenRect	lightScissor;
-	idVec3			localLightOrigin;
-	idVec3			localViewOrigin;
 
 	vLight = lightDef->viewLight;
 	vEntity = entityDef->viewEntity;
@@ -1083,8 +985,6 @@ void idInteraction::AddActiveInteraction( void ) {
 		CreateInteraction( model );
 	}
 
-	R_GlobalPointToLocal( vEntity->modelMatrix, lightDef->globalLightOrigin, localLightOrigin );
-	R_GlobalPointToLocal( vEntity->modelMatrix, tr.viewDef->renderView.vieworg, localViewOrigin );
 
 	// calculate the scissor as the intersection of the light and model rects
 	// this is used for light triangles, but not for shadow triangles
@@ -1172,93 +1072,15 @@ void idInteraction::AddActiveInteraction( void ) {
 			}
 		}
 
-		// Code Modification - Shadow Maps: collect the original surfaces as shadow map casters.
-		// Uses the same "does this surface cast a shadow" test as CreateInteraction(), but not
-		// sint->shadowTris, because static world geometry of lights with an optimized (prelight)
-		// shadow volume has no per-interaction shadow volume.
-		if ( R_ShadowMap_CollectCasters() ) {
-			if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
-				&& sint->ambientTris->silEdges != NULL && sint->shader->Spectrum() == lightDef->lightShader->Spectrum() ) {
-				R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
-					sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
-			}
-			if ( R_ShadowMap_ReplacesStencilShadows() ) {
-				// shadow volumes are not drawn, don't upload them to the vertex cache
-				continue;
-			}
+		// Code Modification - Vulkan Renderer Stage 12: collect the original surfaces as shadow casters; the
+		// renderer traces its shadow rays against them. Uses the same "does this surface cast a shadow" test
+		// as CreateInteraction(). Stencil shadow volumes are no longer built or drawn.
+		if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
+			&& sint->ambientTris->silEdges != NULL && sint->shader->Spectrum() == lightDef->lightShader->Spectrum() ) {
+			R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
+				sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
 		}
-		// End of Code Modification - Shadow Maps
-
-		srfTriangles_t *shadowTris = sint->shadowTris;
-
-		// the shadows will always have to be added, unless we can tell they
-		// are from a surface in an unconnected area
-		if ( shadowTris ) {
-
-			// check for view specific shadow suppression (player shadows, etc)
-			if ( !r_skipSuppress.GetBool() ) {
-				if ( entityDef->parms.suppressShadowInViewID &&
-					entityDef->parms.suppressShadowInViewID == tr.viewDef->renderView.viewID ) {
-					continue;
-				}
-				if ( entityDef->parms.suppressShadowInLightID &&
-					entityDef->parms.suppressShadowInLightID == lightDef->parms.lightId ) {
-					continue;
-				}
-			}
-
-			// cull static shadows that have a non-empty bounds
-			// dynamic shadows that use the turboshadow code will not have valid
-			// bounds, because the perspective projection extends them to infinity
-			if ( r_useShadowCulling.GetBool() && !shadowTris->bounds.IsCleared() ) {
-				if ( R_CullLocalBox( shadowTris->bounds, vEntity->modelMatrix, 5, tr.viewDef->frustum ) ) {
-					continue;
-				}
-			}
-
-			// copy the shadow vertexes to the vertex cache if they have been purged
-
-			// if we are using shared shadowVertexes and letting a vertex program fix them up,
-			// get the shadowCache from the parent ambient surface
-			if ( !shadowTris->shadowVertexes ) {
-				// the data may have been purged, so get the latest from the "home position"
-				shadowTris->shadowCache = sint->ambientTris->shadowCache;
-			}
-
-			// if we have been purged, re-upload the shadowVertexes
-			if ( !shadowTris->shadowCache ) {
-				if ( shadowTris->shadowVertexes ) {
-					// each interaction has unique vertexes
-					R_CreatePrivateShadowCache( shadowTris );
-				} else {
-					R_CreateVertexProgramShadowCache( sint->ambientTris );
-					shadowTris->shadowCache = sint->ambientTris->shadowCache;
-				}
-				// if we are out of vertex cache space, skip the interaction
-				if ( !shadowTris->shadowCache ) {
-					continue;
-				}
-			}
-
-			// touch the shadow surface so it won't get purged
-			vertexCache.Touch( shadowTris->shadowCache );
-
-			if ( !shadowTris->indexCache && r_useIndexBuffers.GetBool() ) {
-				vertexCache.Alloc( shadowTris->indexes, shadowTris->numIndexes * sizeof( shadowTris->indexes[0] ), &shadowTris->indexCache, true );
-				vertexCache.Touch( shadowTris->indexCache );
-			}
-
-			// see if we can avoid using the shadow volume caps
-			bool inside = R_PotentiallyInsideInfiniteShadow( sint->ambientTris, localViewOrigin, localLightOrigin );
-
-			if ( sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ) ) {
-				R_LinkLightSurf( &vLight->localShadows,
-					shadowTris, vEntity, lightDef, NULL, shadowScissor, inside );
-			} else {
-				R_LinkLightSurf( &vLight->globalShadows,
-					shadowTris, vEntity, lightDef, NULL, shadowScissor, inside );
-			}
-		}
+		// End of Code Modification - Vulkan Renderer Stage 12
 	}
 }
 

@@ -31,8 +31,16 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/VertexCache.h"
+// Code Modification - Vulkan Renderer: VK_Scene_FreeCacheBlock
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 
-static const int	FRAME_MEMORY_BYTES = 0x200000;
+// Code Modification - Decal Batching: was 2 MB. Thousands of decals, gore and skinned characters overflowed
+// it, and every overflowing surface became a static block allocated and freed each frame, which the Vulkan
+// scene then registered as new static geometry (pool copy and meshlet build) every frame. Under Vulkan the
+// cache is CPU memory copied into the frame's dynamic pool, so 16 MB per frame costs only memory.
+static const int	FRAME_MEMORY_BYTES = 0x1000000;
+// End of Code Modification - Decal Batching
 static const int	EXPAND_HEADERS = 1024;
 
 idCVar idVertexCache::r_showVertexCache( "r_showVertexCache", "0", CVAR_INTEGER|CVAR_RENDERER, "" );
@@ -64,6 +72,13 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 		*block->user = NULL;
 		block->user = NULL;
 	}
+
+	// Code Modification - Vulkan Renderer: the GPU scene's copy of this block is no longer valid.
+	if ( block->vkSceneGeometry >= 0 ) {
+		VK_Scene_FreeCacheBlock( block->vkSceneGeometry );
+		block->vkSceneGeometry = -1;
+	}
+	// End of Code Modification - Vulkan Renderer
 
 	// temp blocks are in a shared space that won't be freed
 	if ( block->tag != TAG_TEMP ) {
@@ -244,6 +259,12 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 			block->next->prev = block;
 			block->prev->next = block;
 
+			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers. In
+			// virtual memory mode (always under Vulkan) no buffer object is generated, so a garbage vbo made
+			// Alloc() skip the system memory copy and Position() return a bare offset (crash in the back end).
+			block->vbo = 0;
+			block->virtMem = NULL;
+			// End of Code Modification - Vulkan Renderer Stage 12 Fix
 			if( !virtualMemory ) {
 				qglGenBuffersARB( 1, & block->vbo );
 			}
@@ -262,6 +283,10 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	block->size = size;
 	block->offset = 0;
 	block->tag = TAG_USED;
+
+	// Code Modification - Vulkan Renderer: new contents are not in the GPU scene's static pool yet.
+	block->vkSceneGeometry = -1;
+	// End of Code Modification - Vulkan Renderer
 
 	// save data for debugging
 	staticAllocThisFrame += block->size;
@@ -394,6 +419,10 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 			block->prev = &freeDynamicHeaders;
 			block->next->prev = block;
 			block->prev->next = block;
+			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers.
+			block->vbo = 0;
+			block->virtMem = NULL;
+			// End of Code Modification - Vulkan Renderer Stage 12 Fix
 		}
 	}
 
@@ -414,10 +443,20 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 	dynamicCountThisFrame++;
 	block->user = NULL;
 	block->frameUsed = 0;
+	// Code Modification - Vulkan Renderer: new contents are not in the GPU scene's static pool yet.
+	block->vkSceneGeometry = -1;
+	// End of Code Modification - Vulkan Renderer
 
 	// copy the data
 	block->virtMem = tempBuffers[listNum]->virtMem;
 	block->vbo = tempBuffers[listNum]->vbo;
+
+	// Code Modification - GPU Deforms: NULL data only reserves the space, a compute pass of the back end
+	// fills it (tr_gpudeform.cpp). Only used with VBOs (vertexCache.IsFast()).
+	if ( data == NULL ) {
+		return block;
+	}
+	// End of Code Modification - GPU Deforms
 
 	if ( block->vbo ) {
 		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, block->vbo );

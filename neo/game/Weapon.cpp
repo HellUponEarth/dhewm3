@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Weapon.h"
+#include "RemasterHud.h"	// Code Modification - Remaster HUD (rumble)
 
 extern bool IsDoom3DemoVersion(); // DG: hack to support the Demo version of Doom3
 
@@ -51,6 +52,47 @@ extern bool IsDoom3DemoVersion(); // DG: hack to support the Demo version of Doo
 //
 // event defs
 //
+// Code Modification - Shotgun Buff: the stock shotgun's 13 pellets do too little damage and
+// spread too wide to feel like a shotgun. These scale the shotgun pellets' damage and spread;
+// 1 = original. The d3remaster mod sets stronger values in its remaster.cfg.
+static idCVar g_shotgunDamageScale( "g_shotgunDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage multiplier for shotgun pellets (1 = original)", 0.1f, 10.0f );
+static idCVar g_shotgunSpreadScale( "g_shotgunSpreadScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"spread multiplier for shotgun pellets (1 = original, smaller = tighter)", 0.1f, 2.0f );
+
+// weapon_shotgun, and weapon_shotgun_double in Resurrection of Evil
+static bool IsShotgunDef( const idDeclEntityDef *def ) {
+	return def && idStr::Icmpn( def->GetName(), "weapon_shotgun", 14 ) == 0;
+}
+// End of Code Modification - Shotgun Buff
+
+// Code Modification - Pistol Buff: the stock pistol needs several hits for a zombie, which makes
+// careful aim pointless. A modest multiplier rewards placed shots without making it a hand cannon;
+// 1 = original. The d3remaster mod sets 1.5 in remaster.cfg.
+static idCVar g_pistolDamageScale( "g_pistolDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage multiplier for the pistol (1 = original)", 0.1f, 5.0f );
+
+static bool IsPistolDef( const idDeclEntityDef *def ) {
+	return def && idStr::Icmp( def->GetName(), "weapon_pistol" ) == 0;
+}
+// End of Code Modification - Pistol Buff
+
+// Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
+// survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
+static idCVar g_clipSizeScale( "g_clipSizeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"multiplier for weapon clip sizes (1 = original, 0.667 = 1.5 times smaller); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
+
+// clip sizes stay at least 1 so a weapon with a clip never becomes clipless
+static int ScaledClipValue( int value ) {
+	if ( value <= 0 || g_clipSizeScale.GetFloat() == 1.0f ) {
+		return value;
+	}
+	return Max( 1, idMath::FtoiFast( value * g_clipSizeScale.GetFloat() + 0.5f ) );
+}
+// End of Code Modification - Survival Tuning
+
 const idEventDef EV_Weapon_Clear( "<clear>" );
 const idEventDef EV_Weapon_GetOwner( "getOwner", NULL, 'e' );
 const idEventDef EV_Weapon_Next( "nextWeapon" );
@@ -801,8 +843,10 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	clipSize			= weaponDef->dict.GetInt( "clipSize" );
-	lowAmmo				= weaponDef->dict.GetInt( "lowAmmo" );
+	// Code Modification - Survival Tuning: g_clipSizeScale
+	clipSize			= ScaledClipValue( weaponDef->dict.GetInt( "clipSize" ) );
+	lowAmmo				= ScaledClipValue( weaponDef->dict.GetInt( "lowAmmo" ) );
+	// End of Code Modification - Survival Tuning
 
 	icon				= weaponDef->dict.GetString( "icon" );
 	silent_fire			= weaponDef->dict.GetBool( "silent_fire" );
@@ -903,6 +947,15 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	flashTarget		= weaponDef->dict.GetVector( "flashTarget" );
 	flashUp			= weaponDef->dict.GetVector( "flashUp" );
 	flashRight		= weaponDef->dict.GetVector( "flashRight" );
+
+	// Code Modification - Survival Tuning: narrower flashlight cone (g_flashlightConeScale). The
+	// up / right vectors span the frustum at the target distance, so scaling them narrows the beam
+	// while range and brightness stay the same.
+	if ( !idStr::Icmp( weaponDef->GetName(), "weapon_flashlight" ) ) {
+		flashUp *= g_flashlightConeScale.GetFloat();
+		flashRight *= g_flashlightConeScale.GetFloat();
+	}
+	// End of Code Modification - Survival Tuning
 
 	memset( &muzzleFlash, 0, sizeof( muzzleFlash ) );
 	muzzleFlash.lightId = LIGHTID_VIEW_MUZZLE_FLASH + owner->entityNumber;
@@ -2829,6 +2882,19 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 	idVec3			muzzle_pos;
 	idBounds		ownerBounds, projBounds;
 
+	// Code Modification - Shotgun Buff: tighter spread and more damage per pellet (g_shotgun*Scale)
+	float pelletDamageScale = 1.0f;
+	if ( IsShotgunDef( weaponDef ) ) {
+		spread *= g_shotgunSpreadScale.GetFloat();
+		pelletDamageScale = g_shotgunDamageScale.GetFloat();
+	}
+	// End of Code Modification - Shotgun Buff
+	// Code Modification - Pistol Buff: reuses the per-projectile damage scale of the shotgun buff
+	if ( IsPistolDef( weaponDef ) ) {
+		pelletDamageScale = g_pistolDamageScale.GetFloat();
+	}
+	// End of Code Modification - Pistol Buff
+
 	if ( IsHidden() ) {
 		return;
 	}
@@ -2872,6 +2938,12 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 		// wake up nearby monsters
 		gameLocal.AlertAI( owner );
 	}
+
+	// Code Modification - Remaster HUD: gamepad rumble for each shot of the local player (joy_rumble)
+	if ( owner == gameLocal.GetLocalPlayer() ) {
+		idRemasterHud::WeaponRumble( weaponDef ? weaponDef->GetName() : "", num_projectiles );
+	}
+	// End of Code Modification - Remaster HUD
 
 	// set the shader parm to the time of last projectile firing,
 	// which the gun material shaders can reference for single shot barrel glows, etc
@@ -2975,7 +3047,7 @@ void idWeapon::Event_LaunchProjectiles( int num_projectiles, float spread, float
 				muzzle_pos = tr.endpos;
 			}
 
-			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower );
+			proj->Launch( muzzle_pos, dir, pushVelocity, fuseOffset, launchPower, dmgPower * pelletDamageScale );	// Code Modification - Shotgun Buff
 		}
 
 		// toss the brass

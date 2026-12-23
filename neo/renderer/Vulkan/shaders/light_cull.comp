@@ -1,0 +1,63 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 5: light tiles. Each 16x16 pixel tile finds the view distance
+// range of its pixels, then keeps the lights whose screen rectangle and distance range touch it. Tile t
+// of the list: tileLights[t * ( perTile + 1 )] = count, followed by the light indexes.
+#extension GL_GOOGLE_include_directive : require
+#include "lighting_common.glsl"
+
+layout( local_size_x = 16, local_size_y = 16 ) in;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( std430, set = 0, binding = 384 ) writeonly buffer TileLights { uint tileLights[]; };
+
+shared uint minDepthBits;
+shared uint maxDepthBits;
+shared uint tileCount;
+
+void main() {
+	uint local = gl_LocalInvocationIndex;
+	if ( local == 0u ) {
+		minDepthBits = 0x7f7fffffu;		// FLT_MAX: positive floats order like their bits
+		maxDepthBits = 0u;
+		tileCount = 0u;
+	}
+	barrier();
+
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( all( lessThan( pixel, ivec2( lc.renderSize.xy ) ) ) && texelFetch( ids, pixel, 0 ).r != VIS_EMPTY ) {
+		uint bits = floatBitsToUint( max( texelFetch( viewDepth, pixel, 0 ).r, 0.0 ) );
+		atomicMin( minDepthBits, bits );
+		atomicMax( maxDepthBits, bits );
+	}
+	barrier();
+
+	uint tile = gl_WorkGroupID.x + gl_WorkGroupID.y * lc.counts.y;
+	uint base = tile * ( lc.counts.w + 1u );
+	bool empty = maxDepthBits == 0u && minDepthBits == 0x7f7fffffu;
+	if ( !empty ) {
+		float zMin = uintBitsToFloat( minDepthBits );
+		float zMax = uintBitsToFloat( maxDepthBits );
+		ivec2 tileMin = ivec2( gl_WorkGroupID.xy * LIGHT_TILE );
+		ivec2 tileMax = tileMin + ivec2( LIGHT_TILE - 1u );
+		for ( uint i = local; i < lc.counts.x; i += 256u ) {
+			Light l = lights[i];
+			if ( l.rect.x > tileMax.x || l.rect.z < tileMin.x || l.rect.y > tileMax.y || l.rect.w < tileMin.y ) {
+				continue;
+			}
+			if ( l.depthRange.x > zMax || l.depthRange.y < zMin ) {
+				continue;
+			}
+			uint slot = atomicAdd( tileCount, 1u );
+			if ( slot < lc.counts.w ) {
+				tileLights[base + 1u + slot] = i;
+			}
+		}
+	}
+	barrier();
+	if ( local == 0u ) {
+		tileLights[base] = min( tileCount, lc.counts.w );
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 5

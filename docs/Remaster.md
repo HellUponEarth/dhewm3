@@ -1,0 +1,317 @@
+# Doom 3 Remaster features
+
+Every feature here is off by default: with the default cvars the game plays and looks like the
+original release. Nothing in this repository contains id Software game data; tools that derive
+files from the game work on your own copy and write into a separate folder that is for your
+own use only.
+
+## Gore (`g_gore`)
+
+Brutal-style gore built only from the blood the game data already defines for each monster
+(`mtr_splat_<surface>` decals and `smoke_wound_<surface>` particles in the entityDefs), so it
+looks like the stock blood and never appears on things that don't bleed (bots, metal).
+
+| cvar | default | meaning |
+|---|---|---|
+| `g_gore` | 0 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
+| `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
+| `g_goreSpraySpeed` | 360 | launch speed of the drops |
+| `g_goreSplatSize` | 20 | average splat size |
+| `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
+| `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
+| `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
+| `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
+| `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
+| `g_goreGibScale` | 4 | how much more blood a gibbing throws |
+| `g_goreMaxDrops` | 1536 | drops in flight at most |
+| `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
+| `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
+
+What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
+the shooter and upwards; they splat where they land. Splats on walls can run down the wall as
+streaks and drip off ledges; splats on ceilings drip onto the floor below. Wounds keep pumping
+the stock wound particle and drip from the moving body for a while. Gibbing throws a large
+burst and leaves a pool. Everything is a client side visual: it uses its own random
+generator, is not saved in savegames and is cleared on map change. `g_bloodEffects 0` turns it
+off as well.
+
+Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal projections per
+frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
+version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
+costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+
+Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
+launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and
+`g_goreCeilingSplash` paints the ceiling straight above some hits (every gibbing), which then drips.
+
+## Shotgun (`g_shotgunDamageScale`, `g_shotgunSpreadScale`)
+
+The stock shotgun fires 13 weak pellets in a wide cone. Both cvars default to 1 (original);
+the d3remaster mod's `remaster.cfg` sets damage 2.5x and spread 0.65x. They apply to
+`weapon_shotgun` and Resurrection of Evil's `weapon_shotgun_double`. Server side in multiplayer.
+
+## Survival tuning
+
+| cvar | default | d3remaster | meaning |
+|---|---|---|---|
+| `g_clipSizeScale` | 1 | 0.6667 | clip (and low ammo warning) sizes; clips stay at least 1 (pistol 12 -> 8, shotgun 8 -> 5, machinegun 60 -> 40) |
+| `g_flashlightConeScale` | 1 | 0.7 | width of the flashlight beam; range and brightness unchanged |
+| `g_ambientLightScale` | 1 | 0.65 | brightness of ambient (fill) lights, so shadows are darker |
+
+Clip and flashlight changes apply when the weapon is selected again; ambient lights when they
+change or the map loads.
+
+## Survival balance, pistol and headshots
+
+| cvar | default | d3remaster | meaning |
+|---|---|---|---|
+| `g_ammoPickupScale` | 1 | 0.5 | ammo from pickups (boxes, clips on the floor, dropped by enemies); at least 1 |
+| `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
+| `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
+| `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
+
+## Dismemberment (`g_dismember`) and burn-away (`g_burnAllEnemies`)
+
+Damage each limb takes (the def's `head`, `left_arm`, `right_arm` and `legs` damage zones) is added
+up on the enemy. Once it is dead, a limb that took `g_dismemberDamage` (60) comes off: the animator
+shrinks the limb's top joint and everything below it into the cut (`idAnimator::CollapseJoint`, also
+on ragdolls), and the gore layer sprays blood from the stump, which keeps dripping. Only defs that
+bleed flesh and can be gibbed take part (`"dismember" "0"/"1"` overrides). The severed joints are
+kept in the spawnArgs, so savegames keep them without a format change.
+
+With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
+runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
+imp's burn particles. The tool gives their materials (and the zombie heads') the imp's two `parm7`
+burn stages (`--no-burn` to skip). Renderer hook: a render entity with shader parm 7 != 0 is burning
+away since that time in seconds (for effects like rising embers).
+
+## Modern comfort
+
+All these options, the gore amount, the gamepad options and the renderer's effects are in the
+settings menu (**F10**, or the REMASTER SETTINGS button the tool adds to the main menu through a
+`guis/mainmenu.gui` copy, menu command `dhewm3Settings`): Game Options, Control Options, and Video
+Options under "Renderer".
+
+| cvar / command | default | d3remaster | meaning |
+|---|---|---|---|
+| `hud_anchor` | 0 | 1 | the HUD guis in `hud_anchorGuis` keep their shape on wide screens: each element goes to the nearest screen edge or corner (thirds of the 640x480 layout) |
+| `hud_scale` / `hud_safeArea` | 1 / 0 | | size of the anchored HUD; distance from the screen edges (share of the screen) |
+| `r_weaponFov` | 0 | | field of view of the weapon model, separate from `g_fov` (0 = same) |
+| `g_hitmarker` | 0 | 1 | a short X on the crosshair when a shot hits an enemy |
+| `g_headBob` | 1 | 2 | 0 = off, 1 = original, 2 = gentle (small step dip and sway) |
+| `com_skipIntroVideos` | 0 | 1 | the main menu starts without the intro video |
+| `g_subtitles` / `g_subtitleScale` | 0 / 1 | 1 | subtitles for PDA audio logs and videos from `subtitles/*.subs` (`"sound shader" { start end "text" ... }`) |
+| `toggleMap`, `mapZoom <in/out>` | | `bind m toggleMap` | level map, shown only inside the PDA (the map key opens the PDA on the map), built from the level's AAS walk areas, current floor bright, objective markers (from the objective's trigger) and the level exit. The tool adds a MAP button to the PDA (`guis/pda.gui` copy, game command `pdaMap`) |
+| `g_aimAssist` | 0 | 0.5 | gamepad stick only, singleplayer: slows the stick over an enemy and pulls gently towards it |
+| `joy_rumble` | 0 | 1 | gamepad rumble on damage taken and weapons fired (`in_rumble <low> <high> <ms>`) |
+
+Doom 3 has no transcripts, so `tools/remaster/make_subtitles.py` makes them on the player's PC:
+it finds the sound shaders of the PDA audio logs and videos (`newpdas/*.pda`), transcribes their
+sound files with faster-whisper (`--model small.en` by default, on the CPU; the model downloads on
+the first run) and writes `<mod>/subtitles/d3remaster.subs`. `run_d3remaster.bat` runs it after
+the texture tool (`--no-subtitles` skips it). Like the other generated files it is not for sharing.
+
+Autosaves at level start (`com_disableAutoSaves`) and quick save / load (F5 / F9) are stock. All of
+these are in the dhewm3 settings menu (Game and Control options). The tool now writes the remaster
+values as defaults into the mod's `default.cfg` (the game's own default.cfg plus the remaster lines),
+so a choice made in the menu is kept; `remaster.cfg` only holds what the generated data needs.
+
+## PBR materials (`r_pbr`)
+
+Two new material keywords give surfaces physically based reflectance data for the reflection
+passes (SSR / reflection probes from `r_postProcess`, ray traced reflections from
+`r_rayTracing`) and for direct lighting from lamps and the flashlight (see below).
+
+```
+textures/base_wall/panel1
+{
+	pbrMap textures/base_wall/panel1_d_orm.tga	// R = AO, G = roughness, B = metalness (glTF ORM)
+	pbrParms -1 -1									// optional constants overriding the map (-1 = map)
+	...
+}
+```
+
+The ORM map uses the texture coordinates of the material's diffuse stage.
+
+| cvar | default | meaning |
+|---|---|---|
+| `r_pbr` | 0 | 0 = reflectivity from specular maps (original), 1 = use pbrMap / pbrParms |
+| `r_pbrMaxRoughness` | 0.7 | rougher surfaces don't reflect (saves rays) |
+
+With `r_pbr 0` no ORM image is loaded. Turning it on in game loads the maps on first use.
+
+### PBR direct lighting
+
+With `r_pbr 1`, surfaces of materials with `pbrMap` / `pbrParms` are lit with a physically based
+model instead of Doom 3's lookup table specular, in all three lighting paths: the stock multipass
+interactions, clustered forward (`r_clusteredForward`) and virtual texturing (`r_virtualTexture`,
+where an ORM layer counts as well).
+
+* Model: GGX / Cook-Torrance (GGX distribution, height correlated Smith visibility, Schlick
+  Fresnel) plus Lambert diffuse scaled by `1 - metalness`, the glTF 2.0 metallic-roughness model.
+  The BRDF is scaled by pi so a rough white wall is exactly as bright as before; smooth and metal
+  surfaces get tight, bright highlights and metals take their color from the diffuse map.
+* The diffuse map is the albedo, the diffuse stage color times the light color is the light's
+  radiance. The specular stage of a PBR material is not used for direct light (the microfacet lobe
+  replaces it).
+* Ambient lights keep the original diffuse response, darkened by the ORM ambient occlusion.
+  `nospecular` lights and `r_skipSpecular` drop the specular lobe.
+* Shadows are unchanged: stencil shadows, shadow maps, ray traced shadows and normal map self
+  shadows (destination alpha) apply exactly as before.
+* Materials without `pbrMap` / `pbrParms` keep the original shading and the mod's own
+  `interaction.vfp`, if any. Mesh decal receivers (`r_meshDecals`) keep the original shading in
+  the stock path.
+* Clustered forward needs 15 texture image units and virtual texturing 9 for the ORM map; with fewer
+  (very old GPUs), those paths keep the original shading for PBR materials.
+* Cost: one more texture fetch and about 40 more shader instructions per pixel and light on PBR
+  surfaces only. Nothing runs with `r_pbr 0`.
+
+The GLSL of the model lives in `neo/renderer/PBRShading.h` (`PBR_GLSL_BRDF`), written in the
+common subset of GLSL 1.10 and 4.50 so a Vulkan backend can compile the same functions to SPIR-V.
+
+## Glass (`glprogs/d3remaster_glass.vfp`, `r_currentRenderBlur`)
+
+`d3remaster.py` rebuilds every translucent material with the `glass` surface type (44 in Doom 3,
+including id's big windows that already used a heat haze stage) as one stage running our own
+program `mods/d3remaster/glprogs/d3remaster_glass.vfp`:
+
+- refraction of the scene behind the pane, bent by the material's normal map;
+- Schlick Fresnel: almost no reflection looking straight through, a mirror at grazing angles,
+  from the material's own environment cube map (`env/gen1` when it has none), scaled by the
+  smudge mask of id's window materials;
+- the material's colour map as a tint filter and its additive map as grime and streaks;
+- frosted edges along the border of each texture tile, broken up by the game's own frost decal
+  (`textures/decals/frosty`): blurred, lightened, rougher and less reflective. No new textures.
+
+The blur reads `_currentRenderBlur`, a second, mipmapped copy of the scene the engine makes only
+in views that draw a material sampling it (Doom 2016 style: an LOD bias picks the blur radius,
+so a wide blur costs four taps). `_currentRender` and every stock effect stay as they were.
+
+| cvar | default | meaning |
+|---|---|---|
+| `r_currentRenderBlur` | 1 | build the mip levels of `_currentRenderBlur`; 0 = materials get the sharp copy |
+
+Cost: only while such glass is on screen, one extra screen copy (RGB8) plus mip generation
+(about a third more memory than `_currentRender`), and 9 texture reads per glass pixel.
+Like `_currentRender`, the copy is 8 bit, so very bright HDR light behind glass is clamped.
+Frosted edges follow the texture tiles: on panes mapped with one tile per pane they sit on the
+frame; on materials whose texture repeats across a pane they repeat too (`--glass-frost-width`,
+`--glass-frost 0`). Models and crystals get no frost. `--no-glass` keeps the original materials.
+
+## Glass and liquids on the Vulkan renderer
+
+The Vulkan renderer has no ARB programs, so it runs the two programs as GLSL shaders
+(`neo/renderer/Vulkan/shaders/remaster_glass.frag`, `remaster_liquid.frag`), chosen by the program name
+in the mod's materials; the material stages, images and vertexParms are the same. Differences:
+
+- the frost blur is a 16 tap disk over `_currentRender` (no mipmapped `_currentRenderBlur`), rotated per
+  pixel so temporal AA smooths it;
+- glass takes its tangent frame from screen derivatives, and the smudge reflection mask is not used;
+- a liquid's own surface is an opaque PBR material, so with `r_vkReflections` it already mirrors the
+  room (screen space and ray traced) in the image the overlay reads back: the cube map then only adds a
+  sheen (15%).
+
+Cost: one draw per glass or liquid surface with one screen copy, as before; frosted glass reads up to
+17 screen texels per pixel on its frosted border.
+
+## Liquids and interactive water (`glprogs/d3remaster_liquid.vfp`, `r_liquidRipples`)
+
+Doom 3's liquids (Hell lava, slime and blood pools, the dirty water, radioactive and teleporter goo,
+the washroom water) are flat, scrolling surfaces. The tool (1.2) finds them by name (`--no-liquids`
+keeps them as they were) and gives each one:
+
+- wet PBR values (water 0.05, slime 0.12, blood 0.15, lava 0.35 roughness) so SSR and RT reflections
+  show on them;
+- an overlay material `<name>__d3rliquid` (in `materials/zz_d3remaster_liquids.mtr`), attached with
+  the new material keyword `postProcessOverlay`. The original surface stays lit and drawn as before;
+  the overlay is drawn after it in the post-process sort and re-samples the scene with refraction,
+  two layers of flow from the surface's own normal map, Fresnel reflection and (lava) a crest glow.
+
+Interactive water: `func_liquid` keeps its own `r_liquidSim` solver. For every other liquid surface the
+engine runs one shared world-space ripple field (`neo/renderer/LiquidRipples.cpp`): a 256x256 height
+field centred on the viewer, disturbed by moving entities (player, monsters, gibs, projectiles) whose
+bounds touch a liquid surface, and read by the liquid overlays through `_liquidRipples` (vertex env 26).
+It runs only when `r_liquidSim 1` (the launcher's water toggle) and `r_liquidRipples 1`; otherwise the
+image is flat and nothing is simulated. Walls (blood running down) get the flow and reflections but no
+ripples.
+
+| cvar | default | meaning |
+|---|---|---|
+| `r_liquidRipples` | 1 | shared ripple field for liquid materials (needs `r_liquidSim 1`) |
+| `r_liquidRippleCell` | 6 | world units per field cell (256 cells: 1536 units across) |
+| `r_liquidRippleSpeed` | 140 | wave speed, units/s |
+| `r_liquidRippleDamping` | 1.2 | how fast ripples fade |
+| `r_liquidRippleStrength` | 1 | how hard moving entities push the surface |
+
+Cost: the field is a CPU step of 64K cells at 60 Hz (up to 4 steps a frame) plus a 256 KB texture
+upload, only while a liquid surface is in view. Each liquid surface is drawn once more (the overlay)
+with one screen copy, like the glass. Base Doom 3 has no `postProcessOverlay` materials, so it is
+unaffected.
+
+## The d3remaster mod folder
+
+The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in
+this repository holds only our own content (new materials, meshes, art, level rework patches,
+MegaTexture build lists); `d3remaster.py` merges it with the files it generates from the
+player's copy into `<game dir>/d3remaster`. See `mods/d3remaster/README.md` for the layout.
+
+Sharing the mod (tool 1.9): `--release <zip>` packs only the generated images, the tool and our own
+content; players extract it into their Doom 3 folder and run `d3remaster_tool\install_d3remaster.bat`
+(`--install`: keeps the shipped textures, skips the AI upscaler, builds the material, cfg, gui, map
+and subtitle files from their own copy). Licenses: [Licensing.md](Licensing.md).
+
+## Texture upscaling and PBR generation (`tools/remaster/d3remaster.py`)
+
+Generates the remaster data from your own installation:
+
+```
+py -3 -m pip install numpy pillow onnx onnxruntime-directml
+py -3 tools/remaster/d3remaster.py --game "C:/Games/Doom 3/base"
+dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launcher)
+```
+
+* Upscales every texture under `textures/`, `models/` and `particles/` (guis and fonts stay
+  pixel exact) by 4x by default (tool 1.4; up to `--max-size` 4096): Lanczos, a light unsharp mask and a little synthesized fine
+  detail that follows the local contrast of the original, blended 50/50 (`--ai-blend`) with
+  **Real-ESRGAN run by the tool itself** (tool 1.5, `tools/remaster/esrgan.py`). On the first run it
+  downloads the official BSD-3 weights from the Real-ESRGAN GitHub releases (checksum checked), reads
+  the PyTorch checkpoint without PyTorch, writes the network as ONNX into `tools/remaster/models/` and
+  runs it with onnxruntime-directml, so any DirectX 12 GPU works and TGA/DDS input is no problem (the
+  tool has the pixels in memory). `--ai-model x4plus` (default, best) or `general` (about 10x faster,
+  softer); `--ai-jobs` worker processes hold a GPU session each (default 2), `--ai-tile` lowers GPU
+  memory use, `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
+  Without onnxruntime-directml the tool says so and upscales without AI. `--ai-upscaler <exe>` still
+  takes an external Real-ESRGAN ncnn-vulkan program instead. The network sees each texture with a
+  wrapped margin, so tiling textures keep no seam. Normal maps are
+  resampled as vectors, get fine detail from the colour map and are renormalized.
+* Writes an ORM map next to every lit material's colour map and a copy of every material file
+  with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
+  from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
+* ORM maps are capped at `--orm-size` 1024 pixels (tool 1.10; larger ones from older runs are redone),
+  and `remaster.cfg` sets `image_useCompression 1` and `image_useNormalCompression 2` (tool 1.12) so the 4x textures and normal maps are block compressed.
+* Model height maps (tool 1.10): materials of animated meshes (every md5mesh and skin) and flesh
+  on models get a depth of 0.75 units, and the empty areas of model UV atlases are made flat
+  before the normal map is integrated, so they no longer make lumps; older model height maps are
+  made again.
+* Writes a displacement height map (`_disp.tga`, at most `--disp-size` 1024 pixels) next to the
+  colour map of every opaque lit material, after upscaling: the material's own `_h` height map where its
+  bump map has one, mixed with a height field integrated out of the upscaled normal map, or the colour
+  map's fine detail where there is neither. The material copies get `displacementMap` and
+  `displacementParms <depth> 0.5` (depth in world units by class, stone 4, metal 1.5, `--disp-scale`
+  scales them) and `remaster.cfg` sets `r_vkTessellation 1`, so the engine's compute tessellation gives
+  walls real depth. `--no-displacement` leaves it out. Details in `docs/VulkanRenderer.md`.
+* `remaster.cfg` sets `r_pbr 1`, `g_gore 1`, the shotgun buff and `image_usePrecompressedTextures 0` (otherwise the game's own
+  .dds copies would be used instead of the upscaled textures).
+
+Run it again with `--force` to regenerate; `--scale 2` for the gentler upscale of earlier versions,
+`--no-upscale` for PBR data only. A run with another scale than the last one makes the images and ORM
+maps again (`d3remaster_scale.txt` in the output folder records it, so an interrupted run resumes).
+A 4x mod is about four times the size of a 2x one on disk and in video memory.
+
+ORM maps: R ambient occlusion (cavities of the normal map), G roughness (from the specular map and
+the material class, rougher where the normal map is bumpy), B metalness (metal classes only, where
+the specular map is bright). The PBR model takes a metal's colour from the colour map, and Doom 3
+paints metals dark there and keeps their brightness in the specular map, so pixels with a dark colour
+map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil pass `--game base --game d3xp`.
+
+The output folder is derived from copyrighted game data: keep it for yourself.

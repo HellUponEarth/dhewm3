@@ -156,6 +156,7 @@ void idRenderModelOverlay::CreateOverlay( const idRenderModel *model, const idPl
 			continue;
 		}
 
+
 		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
 		idVec2 *texCoords = (idVec2 *)_alloca16( stri->numVerts * sizeof( texCoords[0] ) );
 
@@ -326,6 +327,7 @@ void idRenderModelOverlay::AddOverlaySurfacesToModel( idRenderModel *baseModel )
 					continue;
 				}
 			}
+
 
 			// copy indexes;
 			for ( j = 0; j < surf->numIndexes; j++ ) {

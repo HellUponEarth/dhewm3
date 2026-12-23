@@ -1,0 +1,22 @@
+// d3remaster renderer showcase: the wading pool (func_liquid "pool_water" in maps/d3r_showcase.map).
+// 81 x 57 grid over 640 x 448 units (8 units per column). With r_liquidSim 1 the shallow water
+// height field solver runs: players, monsters and barrels leave wakes, and the drops below make
+// a light rain. It writes _d3rShowcaseWater (normal map + height), which the water material
+// refracts through. With r_liquidSim 0 id's original solver moves the mesh instead.
+verts_x				81
+verts_y				57
+size_x				640
+size_y				448
+liquid_type			1
+density				0.97
+drop_height			3
+drop_radius			3
+drop_delay			0.8
+update_rate			60
+wave_speed			160
+damping				0.8
+disturb_strength	40
+flat_mesh			0
+heightfield_image	_d3rShowcaseWater
+heightfield_size	128
+shader				textures/d3remaster/showcase/water

@@ -236,6 +236,15 @@ public:
 									 textureDepth_t minimumDepth ) const;
 	void		ImageProgramStringToCompressedFileName( const char *imageProg, char *fileName ) const;
 	int			NumLevelsForImageSize( int width, int height ) const;
+	// Code Modification - Image Cache: block compressed copies of loaded images, see Image_load.cpp
+	void		ImageCacheFileName( char *fileName ) const;
+	bool		LoadCachedImage( textureDepth_t requestedDepth );
+	void		GenerateCachedImage( byte *scaledBuffer, int width, int height, bool preserveBorder );
+	// End of Code Modification - Image Cache
+	// Code Modification - Texture Streaming: a cache file loaded with its small mip levels only (1 = loaded,
+	// 0 = the cache file is unusable, -1 = not worth streaming, load it whole)
+	int			LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime, ID_TIME_T cacheTime, textureDepth_t requestedDepth );
+	// End of Code Modification - Texture Streaming
 
 	// data commonly accessed is grouped here
 	static const int TEXTURE_NOT_LOADED = -1;
@@ -279,6 +288,12 @@ public:
 	idImage *			hashNext;				// for hash chains to speed lookup
 
 	int					refCount;				// overall ref count
+
+	// Code Modification - Texture Streaming: residency state of a streamed image (renderer/ImageStreaming.cpp),
+	// NULL when the whole image is loaded. uploadWidth / uploadHeight keep the full size while fewer levels
+	// are resident, because GUIs and materials take image sizes from them.
+	struct imageStream_t *	stream;
+	// End of Code Modification - Texture Streaming
 };
 
 ID_INLINE idImage::idImage() {
@@ -310,7 +325,25 @@ ID_INLINE idImage::idImage() {
 	cacheUsagePrev = cacheUsageNext = NULL;
 	hashNext = NULL;
 	refCount = 0;
+	stream = NULL;	// Code Modification - Texture Streaming
 }
+
+// Code Modification - Texture Streaming: renderer/ImageStreaming.cpp. Main thread, with the back end idle.
+// Images loaded from the image cache start with their small levels (image_streamMinSize) and get more
+// levels when the material pass's MIP feedback asks for them, within image_streamBudgetMB.
+bool	R_ImageStreaming_Wanted( const idImage *image );
+// level of a w x h image with levels levels that streaming keeps resident at least
+int		R_ImageStreaming_FloorLevel( int w, int h, int levels );
+// uploads levels firstLevel..levels-1 of a cache file's blocks as the image's whole texture
+void	R_ImageStreaming_UploadLevels( idImage *image, const byte *blocks, int w, int h, int firstLevel, int levels,
+									   int blockBytes, int internalFormat );
+void	R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, int h, int levels, int blockBytes,
+								   int internalFormat, int residentLevel );
+void	R_ImageStreaming_Forget( idImage *image );	// PurgeImage
+void	R_ImageStreaming_Update( void );			// once a frame (BeginFrame)
+void	R_ImageStreaming_Init( void );
+void	R_ImageStreaming_Shutdown( void );
+// End of Code Modification - Texture Streaming
 
 
 // data is RGBA
@@ -385,6 +418,7 @@ public:
 	// cvars
 	static idCVar		image_roundDown;			// round bad sizes down to nearest power of two
 	static idCVar		image_colorMipLevels;		// development aid to see texture mip usage
+	static idCVar		image_cacheCompressed;		// Code Modification - Image Cache: write and load imagecache/*.dds
 	static idCVar		image_downSize;				// controls texture downsampling
 	static idCVar		image_useCompression;		// 0 = force everything to high quality 1 = compress with S3TC (DXT) 2 = compress with BPTC if possible
 	static idCVar		image_filter;				// changes texture filtering on mipmapped images
@@ -430,6 +464,8 @@ public:
 	idImage *			scratchImage2;
 	idImage *			accumImage;
 	idImage *			currentRenderImage;			// for SS_POST_PROCESS shaders
+	idImage *			currentRenderBlurImage;		// Code Modification - Frosted Glass: mipmapped scene copy
+	idImage *			liquidRipplesImage;			// Code Modification - Liquid Ripples: world ripple field
 	idImage *			scratchCubeMapImage;
 	idImage *			specularTableImage;			// 1D intensity texture with our specular function
 	idImage *			specular2DTableImage;		// 2D intensity texture with our specular function with variable specularity
@@ -470,6 +506,26 @@ public:
 };
 
 extern idImageManager	*globalImages;		// pointer to global list for the rest of the system
+
+// Code Modification - Image Load Profiling: where a level's image load time goes (printed by EndLevelLoad);
+// the remaster mod's levels took about a minute to load
+typedef struct {
+	double		readDecodeMs;	// R_LoadImageProgram: file reads, decoding, image programs
+	double		hashMs;			// MD4 of every loaded image
+	double		generateMs;		// GenerateImage / GenerateCubeImage: resampling, mipmaps and the uploads below
+	double		uploadMs;		// texture uploads (Vulkan: pixel conversion, staging, GPU compression)
+	double		writeMs;		// WritePrecompressedImage
+	double		sourceMB;		// decoded RGBA8 megabytes
+	int			images;
+	// Code Modification - Image Cache
+	double		cacheReadMs;	// reading and uploading imagecache/*.dds files
+	double		cacheMB;		// their size
+	int			cacheHits;		// images loaded from the cache
+	int			cacheWrites;	// images encoded and written to the cache
+	// End of Code Modification - Image Cache
+} imageLoadStats_t;
+extern imageLoadStats_t	imageLoadStats;
+// End of Code Modification - Image Load Profiling
 
 int MakePowerOfTwo( int num );
 

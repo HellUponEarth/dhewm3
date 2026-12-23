@@ -52,6 +52,10 @@ typedef struct vertCache_s {
 	struct vertCache_s	**	user;				// will be set to zero when purged
 	struct vertCache_s *next, *prev;	// may be on the static list or one of the frame lists
 	int				frameUsed;			// it can't be purged if near the current frame
+	// Code Modification - Vulkan Renderer: slot of this (static) block in the GPU scene's static geometry
+	// pool (renderer/Vulkan/vk_scene.cpp), -1 = not copied there. Released when the block is freed.
+	int				vkSceneGeometry;
+	// End of Code Modification - Vulkan Renderer
 } vertCache_t;
 
 

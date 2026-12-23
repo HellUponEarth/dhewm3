@@ -1,0 +1,92 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 10: ReSTIR spatial reuse. A pixel merges the reservoirs of
+// pt.params2.w random neighbors within pt.params2.z pixels that show a similar surface (view distance,
+// normal), each neighbor's light re-weighted by its target at this pixel. The result is the reservoir the
+// shading pass uses and next frame's temporal input.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+#include "pt_common.glsl"
+#include "pt_gbuffer.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( std430, set = 0, binding = 24 ) readonly buffer InReservoirs { Reservoir inReservoirs[]; };
+layout( set = 0, binding = 33 ) uniform texture2D curGuide;		// octahedral normal, view distance
+layout( std430, set = 0, binding = 394 ) writeonly buffer OutReservoirs { Reservoir outReservoirs[]; };
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	uint index = uint( pixel.y ) * uint( size.x ) + uint( pixel.x );
+	Reservoir own = inReservoirs[index];
+	if ( ( pt.params.z & PT_SPATIAL ) == 0u || !HasSurface( pixel ) ) {
+		outReservoirs[index] = own;
+		return;
+	}
+	PTSurface s = LoadSurface( pixel );
+	if ( s.unlit ) {
+		outReservoirs[index] = own;
+		return;
+	}
+	uint state = RngSeed( pixel, pt.params.x, 1u );
+	float weightSum = 0.0;
+	float target = 0.0;
+	Reservoir r;
+	r.light = PT_NO_LIGHT;
+	r.M = 0.0;
+	if ( own.light != PT_NO_LIGHT ) {
+		float t = TargetOf( lights[own.light], s );
+		if ( ReservoirAdd( weightSum, t * own.W * own.M, state ) ) {
+			r.light = own.light;
+			target = t;
+		}
+	}
+	r.M = own.M;
+
+	int samples = int( pt.params2.w );
+	for ( int i = 0; i < samples; i++ ) {
+		float a = Rand( state ) * 6.28318531;
+		float d = sqrt( Rand( state ) ) * pt.params2.z;
+		ivec2 q = pixel + ivec2( round( vec2( cos( a ), sin( a ) ) * d ) );
+		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) || q == pixel ) {
+			continue;
+		}
+		vec4 g = texelFetch( curGuide, q, 0 );
+		if ( g.z <= 0.0 || abs( g.z - s.w ) > 0.1 * s.w || dot( OctDecode( g.xy ), s.n ) < 0.9 ) {
+			continue;
+		}
+		Reservoir nr = inReservoirs[uint( q.y ) * uint( size.x ) + uint( q.x )];
+		if ( nr.light == PT_NO_LIGHT ) {
+			r.M += nr.M;	// its candidates found nothing: they still count
+			continue;
+		}
+		float t = TargetOf( lights[nr.light], s );
+		if ( ReservoirAdd( weightSum, t * nr.W * nr.M, state ) ) {
+			r.light = nr.light;
+			target = t;
+		}
+		r.M += nr.M;
+	}
+	r.W = ( target > 0.0 && r.M > 0.0 ) ? weightSum / ( r.M * target ) : 0.0;
+	if ( r.W <= 0.0 ) {
+		r.light = PT_NO_LIGHT;
+	}
+	r.key = r.light != PT_NO_LIGHT ? LightKey( lights[r.light] ) : 0u;
+	outReservoirs[index] = r;
+}
+// End of Code Modification - Vulkan Renderer Stage 10

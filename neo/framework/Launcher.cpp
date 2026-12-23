@@ -96,6 +96,23 @@ bool Com_ApplyLauncherGraphics( void ) {
 }
 // End of Code Modification - Launcher Graphics
 
+// Code Modification - Launcher Editor: set when the player picked "Editor" instead of "Play"
+static bool launcherStartsEditor = false;
+// Code Modification - Studio Editor: which editor the button opens (Studio in builds without the MFC tools)
+static bool launcherEditorIsStudio = false;
+// End of Code Modification - Studio Editor
+
+bool Com_LauncherStartsEditor( void ) {
+	return launcherStartsEditor;
+}
+
+// Code Modification - Studio Editor
+bool Com_LauncherStartsStudio( void ) {
+	return launcherStartsEditor && launcherEditorIsStudio;
+}
+// End of Code Modification - Studio Editor
+// End of Code Modification - Launcher Editor
+
 #if defined( IMGUI_DISABLE ) || defined( ID_DEDICATED )
 
 bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
@@ -174,30 +191,35 @@ struct launcherMod_t {
 */
 
 enum gfxEffect_t {
-	GFX_SHADOWMAPS,
-	GFX_INDIRECT,
-	GFX_NORMALSHADOWS,
-	GFX_HDR,
-	GFX_BLOOM,
-	GFX_GODRAYS,
+	// Code Modification - Launcher Vulkan Renderer: rows for the Vulkan renderer's effects. The old OpenGL
+	// renderer and its cvars are gone, so the old rows (shadow maps, r_postProcess chain, GPU driven GL
+	// paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
+	GFX_SHADOWS,
+	GFX_SSDO,
+	GFX_GI,
+	GFX_PATHTRACING,
+	GFX_FOG,
+	GFX_REFLECTIONS,
 	GFX_SSR,
-	GFX_DOF,
-	GFX_MOTIONBLUR,
-	// Code Modification - idTech6 Effects: must stay between GFX_HDR and GFX_CINEMATIC (they turn r_postProcess on)
-	GFX_SSAO,
-	GFX_ENVPROBES,
-	GFX_DOWNSCALEBLUR,
-	GFX_DISTORTION,
+	GFX_REFLRT,
 	GFX_TAA,
-	GFX_SCENELUMINANCE,
-	// End of Code Modification - idTech6 Effects
-	GFX_A2C,
+	GFX_BLOOM,
+	GFX_AUTOEXPOSURE,
+	GFX_MOTIONBLUR,
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
+	GFX_SSS,
+	GFX_VIRTUALTEXTURE,
+	GFX_PARTICLECOLLISIONS,
 	GFX_WATER,
 	GFX_CLOTH,
 	GFX_PROCANIM,
 	GFX_JOBS,
+	GFX_DYNRES,
+	GFX_VRCS,
+	GFX_ASYNCCOMPUTE,
+	GFX_PARALLELRECORDING,
+	// End of Code Modification - Launcher Vulkan Renderer
 	GFX_COUNT
 };
 
@@ -205,7 +227,11 @@ enum gfxSlider_t {
 	GFX_SLIDER_NONE,
 	GFX_SLIDER_QUALITY,		// 1..4: Low, Medium, High, Ultra
 	GFX_SLIDER_STRENGTH,	// 0..1, shown in percent
-	GFX_SLIDER_THREADS		// 0 = automatic, else worker thread count
+	GFX_SLIDER_THREADS,		// 0 = automatic, else worker thread count
+	// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
+	GFX_SLIDER_FPS,			// target frame rate
+	GFX_SLIDER_SAMPLES		// 1..4: 4x, 8x, 16x, 32x
+	// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 };
 
 struct gfxEffectDef_t {
@@ -215,71 +241,91 @@ struct gfxEffectDef_t {
 	gfxSlider_t		slider;
 	const char *	sliderLabel;
 	float			defaultValue;
+	bool			defaultOn;	// Code Modification - Launcher Vulkan Renderer: the renderer's own default
 	const char *	help;		// what it does and what it costs
 };
 
 static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
-	{ "shadowMaps", "Soft shadow maps", "Lighting and shadows", GFX_SLIDER_QUALITY, "Quality", 2,
-		"Shadow maps with soft (filtered) edges instead of the original hard stencil shadows.\n"
-		"Quality sets the shadow map resolution and filter taps. GPU cost: medium to high, more with many lights." },
-	{ "indirect", "Indirect lighting", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
-		"Light bouncing off walls (reflective shadow maps). Needs soft shadow maps.\n"
-		"Strength sets how bright the bounced light is. GPU cost: high." },
-	{ "normalMapShadows", "Bump self-shadows", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
-		"Bumps in normal maps cast small shadows on their own surface, away from the light.\n"
-		"Works with or without soft shadow maps. Strength sets darkness and shadow length. GPU cost: medium." },
-	{ "hdr", "HDR rendering", "Post-processing", GFX_SLIDER_STRENGTH, "Brightness", 0.5f,
-		"Renders with high dynamic range and tonemaps the result (ACES).\n"
-		"Brightness sets the exposure. GPU cost: low, uses more video memory." },
-	{ "bloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
+	// Code Modification - Launcher Vulkan Renderer: defaults (value, on) match the r_vk* cvar defaults,
+	// so the "Defaults" preset is exactly what the renderer does without a config
+	// Code Modification - Vulkan Renderer Doom Look: 50% = the soft default r_vkShadowSoftness 4
+	{ "vkShadows", "Ray traced shadows", "Lighting and shadows", GFX_SLIDER_STRENGTH, "Softness", 0.5f, true,
+		"Shadows of every shadow casting light, traced against the scene. Turning them off removes all shadows.\n"
+		"Softness widens the shadow edges with distance from the caster (0% = Doom 3's hard shadows,\n"
+		"more is softer but noisier before the denoiser settles). GPU cost: medium." },
+	{ "vkSSDO", "Contact shadows (SSDO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.57f, true,
+		"Small shadows in creases, corners and where objects touch, for every light (half resolution).\n"
+		"Strength sets how dark they get. GPU cost: low." },
+	{ "vkGI", "Global illumination", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
+		"Ray traced bounce light: light reflects off walls and glowing surfaces into the rest of the room.\n"
+		"Reflections and path tracing need it. Quality sets the gather resolution and how far around\n"
+		"the camera the light probes reach. GPU cost: high." },
+	{ "vkPathTracing", "Path tracing", NULL, GFX_SLIDER_QUALITY, "Quality", 2, false,
+		"Only shown with global illumination on: path traces all the lighting of the view (many-light\n"
+		"sampling, indirect bounces, own denoiser) instead of the separate light and GI passes.\n"
+		"Quality sets the light samples and bounces. GPU cost: very high." },
+	{ "vkFog", "Volumetric fog", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
+		"Light shafts and glow in the air, lit by the map's lights and the bounce light.\n"
+		"Quality sets the fog grid resolution. GPU cost: medium." },
+	{ "vkReflections", "Reflections", "Reflections", GFX_SLIDER_QUALITY, "Quality", 2, true,
+		"Reflections on shiny surfaces from the screen, ray tracing and reflection probes. Needs global\n"
+		"illumination (hidden without it). Quality sets the reflection resolution and the probe size. GPU cost: high." },
+	{ "vkSSR", "Screen space reflections", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Reflects what is on screen first, which is cheap; the rest is ray traced. GPU cost: low." },
+	{ "vkReflRT", "Ray traced reflections", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Ray traced reflections on smooth surfaces, including what is off screen. Without it smooth\n"
+		"surfaces fall back to the reflection probes. GPU cost: medium to high." },
+	{ "vkTAA", "Temporal anti-aliasing", "Post-processing", GFX_SLIDER_STRENGTH, "Smoothness", 0.75f, true,
+		"Removes jagged and shimmering edges by blending frames over time; also upscales the view\n"
+		"for dynamic resolution. Smoothness: higher is steadier but can ghost on fast motion. GPU cost: low." },
+	{ "vkBloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.25f, true,
 		"Bright lights bleed a soft glow into their surroundings. GPU cost: low." },
-	{ "godRays", "God rays", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
-		"Light shafts from the brightest visible light. GPU cost: low to medium." },
-	{ "ssr", "Screen space reflections", NULL, GFX_SLIDER_QUALITY, "Quality", 2,
-		"Reflections on every surface whose specular map makes it shiny, from what is on screen.\n"
-		"Quality sets the ray length, the number of steps and how many surfaces reflect. GPU cost: medium to high." },
-	{ "dof", "Depth of field", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
-		"Blurs what is far from the focus point (the screen center). GPU cost: medium." },
-	{ "motionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
-		"Blurs the image when the camera turns or moves fast. GPU cost: low to medium." },
-	// Code Modification - idTech6 Effects
-	{ "ssao", "Ambient occlusion (SSAO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
-		"Darkens creases, corners and contact areas from the depth buffer.\n"
-		"Strength sets how dark the occlusion gets. GPU cost: medium (half resolution)." },
-	{ "envProbes", "Cubemap reflections", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
-		"Static cubemap reflections on shiny surfaces, used where screen space reflections find nothing.\n"
-		"Each map needs its probes baked once: open the console in the map and run bakeEnvProbes.\n"
-		"Strength sets the reflection brightness. GPU cost: low." },
-	{ "downscaleBlur", "Glossy blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.7f,
-		"Downscaled and blurred copies of the scene: duller surfaces get blurrier reflections and\n"
-		"far out of focus areas get a smoother depth of field. Only used with reflections or depth of field. GPU cost: low." },
-	{ "distortion", "HDR heat haze", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f,
-		"Heat haze and refraction effects distort the full HDR image instead of a clamped copy,\n"
-		"so bright lights behind them keep their glow. Strength scales the distortion. GPU cost: very low." },
-	{ "taa", "Temporal anti-aliasing", NULL, GFX_SLIDER_STRENGTH, "Smoothness", 0.5f,
-		"Removes jagged and shimmering edges by blending jittered frames over time.\n"
-		"Smoothness: higher is steadier but can ghost on fast motion. GPU cost: low." },
-	{ "sceneLuminance", "Eye adaptation metering", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.5f,
-		"The exposure adapts to the scene brightness, weighted to the screen center so lamps and\n"
-		"dark corners don't swing it. Needs HDR rendering. Speed sets how fast the eye adapts. GPU cost: very low." },
-	// End of Code Modification - idTech6 Effects
-	{ "alphaToCoverage", "Smooth grates and fences", NULL, GFX_SLIDER_NONE, NULL, 0,
-		"Alpha to coverage: antialiases see-through surfaces like grates and fences.\n"
-		"Only has an effect with antialiasing (MSAA) enabled in the game's options. GPU cost: very low." },
-	{ "sharpen", "Sharpen", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
-		"Sharpens the final image, useful at high resolutions or with blur effects. GPU cost: very low." },
-	{ "cinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f,
+	{ "vkAutoExposure", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, false,
+		"The exposure adapts to the scene brightness, like eyes getting used to the dark.\n"
+		"Speed sets how fast it adapts. GPU cost: very low." },
+	{ "vkMotionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.29f, true,
+		"Blurs what moves fast on screen (camera turns and fast objects). GPU cost: low." },
+	{ "vkSharpen", "Sharpen", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.2f, true,
+		"Contrast adaptive sharpening of the final image, useful with temporal anti-aliasing. GPU cost: very low." },
+	{ "vkCinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f, false,
 		"Vignette, film grain and a little chromatic aberration. GPU cost: very low." },
-	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0,
+	// End of Code Modification - Launcher Vulkan Renderer
+	// Code Modification - Subsurface Scattering
+	{ "subsurface", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f, false,
+		"Light bleeds softly into skin (faces, hands, flesh), with red reaching furthest, instead of\n"
+		"the hard plastic look. Clothes and armor stay sharp. Strength sets how much light scatters.\n"
+		"GPU cost: low (only skin pixels do work)." },
+	// End of Code Modification - Subsurface Scattering
+	{ "virtualTexture", "Virtual texturing", "Surfaces and particles", GFX_SLIDER_NONE, NULL, 0, false,
+		"Streams only the visible parts of very large textures (MegaTexture). Only mods and maps\n"
+		"made for it use it; everything else looks the same. Video memory: about 100 MB while on." },
+	// Code Modification - Launcher Vulkan Renderer
+	{ "vkParticleCollisions", "Particle collisions", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Sparks, debris and smoke bounce off walls and floors (against the ray tracing world). GPU cost: low." },
+	// End of Code Modification - Launcher Vulkan Renderer
+	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0, false,
 		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
 		"CPU cost: low, only where a map has simulated liquids." },
-	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0,
+	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0, false,
 		"Simulated cloth (banners, flags) where a map or mod places it. CPU cost: low." },
-	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0,
+	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0, false,
 		"Monsters flinch from hits and turn their head and upper body towards their target,\n"
 		"on top of their normal animations. Single player only. CPU cost: very low." },
-	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0,
-		"Spreads work (e.g. character skinning) over several CPU cores. Usually faster on modern CPUs." },
+	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, false,
+		"Spreads work (e.g. character skinning, recording the renderer's passes) over several CPU cores.\n"
+		"Usually faster on modern CPUs." },
+	// Code Modification - Launcher Vulkan Renderer
+	{ "vkDynamicResolution", "Dynamic resolution", NULL, GFX_SLIDER_FPS, "Target FPS", 60, true,
+		"When the graphics card can't keep the target frame rate, the 3D view is rendered at a lower\n"
+		"resolution (down to half per axis) and upscaled; the HUD and menus stay sharp. GPU cost: none." },
+	{ "vkVRCS", "Variable rate shading", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Shades flat, dark or fast moving areas at a lower rate. Saves GPU time with little visible change." },
+	{ "vkAsyncCompute", "Async compute", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Runs lighting work on a second GPU queue so it overlaps drawing. Usually faster; turn it off\n"
+		"if a driver misbehaves." },
+	{ "vkParallelRecording", "Parallel command recording", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Only shown with multithreading on: the renderer's passes are recorded on several CPU cores." },
+	// End of Code Modification - Launcher Vulkan Renderer
 };
 
 struct launcherGfx_t {
@@ -296,7 +342,7 @@ enum gfxPreset_t {
 	GFX_PRESET_COUNT
 };
 
-static const char *gfxPresetNames[ GFX_PRESET_COUNT ] = { "Original", "Low", "Medium", "High", "Ultra" };
+static const char *gfxPresetNames[ GFX_PRESET_COUNT ] = { "Defaults", "Low", "Medium", "High", "Ultra" } /* Code Modification - Launcher Vulkan Renderer: Defaults = the renderer's own defaults */;
 static const char *gfxQualityNames[ 4 ] = { "Low", "Medium", "High", "Ultra" };
 // End of Code Modification - Launcher Graphics
 
@@ -316,6 +362,10 @@ struct launcherState_t {
 	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
 	launcherGfx_t			gfx[ GFX_COUNT ];
 	// End of Code Modification - Launcher Graphics
+	// Code Modification - Studio Editor: builds with the id tools can still open Radiant (their original
+	// Editor button); this remembers the choice. Builds without them only have Studio.
+	bool					editorClassic;
+	// End of Code Modification - Studio Editor
 };
 
 static void NormalizePath( idStr &path ) {
@@ -434,6 +484,15 @@ static void AddStoreInstallPaths( idStrList &roots ) {
 		steamRoots.Append( JoinPath( pf, "Steam" ) );
 	}
 	roots.Append( "C:/GOG Games/Doom 3" );
+	// Code Modification - Launcher Loose Mods: GOG lets players pick any drive and often a folder
+	// like "D:/GOGGames"; check the usual GOG folder names on every drive letter
+	for ( char drive = 'C'; drive <= 'Z'; drive++ ) {
+		static const char *gogDirs[] = { "GOG Games/Doom 3", "GOGGames/Doom 3", "GOG Galaxy/Games/Doom 3", "Games/Doom 3" };
+		for ( int i = 0; i < (int)( sizeof( gogDirs ) / sizeof( gogDirs[0] ) ); i++ ) {
+			roots.Append( va( "%c:/%s", drive, gogDirs[i] ) );
+		}
+	}
+	// End of Code Modification - Launcher Loose Mods
 #elif defined( MACOS_X )
 	const char *home = getenv( "HOME" );
 	if ( home ) {
@@ -512,8 +571,24 @@ static bool GameLibraryExists( const char *modDir ) {
 	return false;
 }
 
+// Code Modification - Launcher Loose Mods: names of mods whose folder may lack a description.txt
+// (the remaster tools write one, but a hand copied install may not have it)
+static const char *KnownModTitle( const idStr &dirName ) {
+	if ( dirName.Icmp( "d3remaster" ) == 0 ) {
+		return "Doom 3 Remastered";
+	}
+	return NULL;
+}
+// End of Code Modification - Launcher Loose Mods
+
 static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 	idStr title = fallback;
+	// Code Modification - Launcher Loose Mods
+	const char *known = KnownModTitle( fallback );
+	if ( known ) {
+		title = known;
+	}
+	// End of Code Modification - Launcher Loose Mods
 	FILE *f = fopen( JoinPath( modPath, "description.txt" ).c_str(), "rb" );
 	if ( f ) {
 		char line[ 256 ];
@@ -535,6 +610,35 @@ static bool IsReservedDir( const idStr &dir ) {
 		|| dir.Icmp( "q4base" ) == 0 // Code Modification - Game Profiles: Quake 4's base folder is no mod
 		|| dir.Icmp( "pb" ) == 0 || dir.Icmp( "addons" ) == 0;
 }
+
+// Code Modification - Launcher Loose Mods
+// The file system reads loose files in a game folder just like files inside pk4s, so a mod can ship
+// without any pk4 (e.g. the d3remaster folder: only textures/, materials/ and cfg files). A folder
+// counts as a mod when it has a pk4, a description.txt or game code, or when it holds Doom 3 asset
+// folders or an autoexec.cfg. Requiring those markers keeps unrelated folders of a store install
+// (redistributables, manuals, support files) out of the list.
+static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
+	if ( FileExists( JoinPath( dirPath, "description.txt" ) ) || FileExists( JoinPath( dirPath, "autoexec.cfg" ) )
+		|| GameLibraryExists( dirName ) ) {
+		return true;
+	}
+	static const char *assetDirs[] = {
+		"textures", "materials", "models", "maps", "def", "script", "guis", "sound", "sounds",
+		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings",
+		"effects", "guides", "lipsync", "playbacks" // Code Modification - Quake 4 Support: Quake 4 asset folders
+	};
+	idStrList subDirs;
+	ListDirs( dirPath, subDirs );
+	for ( int i = 0; i < subDirs.Num(); i++ ) {
+		for ( int j = 0; j < (int)( sizeof( assetDirs ) / sizeof( assetDirs[0] ) ); j++ ) {
+			if ( subDirs[i].Icmp( assetDirs[j] ) == 0 ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+// End of Code Modification - Launcher Loose Mods
 
 static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4, int profile ) {
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
@@ -603,7 +707,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 	}
 	// End of Code Modification - Game Profiles
 
-	// mod folders: anything (but the games themselves) that holds pk4 files
+	// mod folders: anything (but the games themselves) that holds pk4 files or loose mod files
 	for ( int i = 0; i < dirs.Num(); i++ ) {
 		idStr dirPath = JoinPath( root, dirs[i] );
 		if ( dirs[i].Icmp( "addons" ) == 0 ) {
@@ -618,13 +722,25 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			continue;
 		}
 		ListPk4s( dirPath, pk4s );
-		if ( pk4s.Num() ) {
+		// Code Modification - Launcher Loose Mods: also accept mods made of loose files only
+		if ( pk4s.Num() || LooksLikeLooseMod( dirPath, dirs[i] ) ) {
+		// End of Code Modification - Launcher Loose Mods
 			AddMod( st, root, dirPath, dirs[i], false, rootProfile );
 		}
 	}
 
 	// pk4 files lying directly in a user-added mod folder
 	if ( !lookForGames ) {
+		// Code Modification - Launcher Loose Mods: the added folder may itself be a loose file mod
+		// (e.g. the player added ".../Doom 3/d3remaster" instead of ".../Doom 3")
+		idStr parent = root;
+		parent.StripFilename();
+		idStr name = root;
+		name.StripPath();
+		if ( parent.Length() && name.Length() && !IsReservedDir( name ) && LooksLikeLooseMod( root, name ) ) {
+			AddMod( st, parent, root, name, false, rootProfile );
+		}
+		// End of Code Modification - Launcher Loose Mods
 		ListPk4s( root, pk4s );
 		for ( int j = 0; j < pk4s.Num(); j++ ) {
 			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true, rootProfile );
@@ -642,6 +758,13 @@ static idStr SettingsFile() {
 
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
+	// Code Modification - Studio Editor: Radiant stays the default where it exists (original path)
+#ifdef ID_ALLOW_TOOLS
+	st.editorClassic = true;
+#else
+	st.editorClassic = false;
+#endif
+	// End of Code Modification - Studio Editor
 	idStr file = SettingsFile();
 	FILE *f = file.Length() ? fopen( file.c_str(), "rb" ) : NULL;
 	if ( !f ) {
@@ -662,6 +785,12 @@ static void LoadSettings( launcherState_t &st ) {
 		idStr value = l.Right( l.Length() - space - 1 );
 		if ( key == "showAtStartup" ) {
 			st.showAtStartup = atoi( value.c_str() ) != 0;
+		// Code Modification - Studio Editor
+		} else if ( key == "editorClassic" ) {
+#ifdef ID_ALLOW_TOOLS
+			st.editorClassic = atoi( value.c_str() ) != 0;
+#endif
+		// End of Code Modification - Studio Editor
 		} else if ( key == "gameDir" ) {
 			st.wantedGameDir = value;
 		} else if ( key == "gameRoot" ) {
@@ -707,6 +836,7 @@ static void SaveSettings( const launcherState_t &st ) {
 	}
 	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
 	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
+	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 ); // Code Modification - Studio Editor
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
 		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
 		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
@@ -922,6 +1052,7 @@ static void ApplySelection( launcherState_t &st ) {
 enum launcherResult_t {
 	LAUNCHER_RUNNING,
 	LAUNCHER_PLAY,
+	LAUNCHER_EDITOR,	// Code Modification - Launcher Editor: like Play, then open the level editor
 	LAUNCHER_QUIT
 };
 
@@ -953,15 +1084,17 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 static void GfxSetDefaults( launcherState_t &st ) {
 	st.gfxApply = false;
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
-		st.gfx[i].on = false;
+		st.gfx[i].on = gfxDefs[i].defaultOn; // Code Modification - Launcher Vulkan Renderer
 		st.gfx[i].value = gfxDefs[i].defaultValue;
 	}
 }
 
-// Presets are a starting point; taste effects (DoF, motion blur, cinematic look) stay off in all of them.
+// Code Modification - Launcher Vulkan Renderer
+// Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
+// cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
 static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
-		st.gfx[i].on = false;
+		st.gfx[i].on = gfxDefs[i].defaultOn;
 		st.gfx[i].value = gfxDefs[i].defaultValue;
 	}
 	if ( preset == GFX_PRESET_ORIGINAL ) {
@@ -969,41 +1102,30 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	}
 	const int q = (int)preset; // Low = 1 ... Ultra = 4
 
+	st.gfx[ GFX_MOTIONBLUR ].on = false;
+	st.gfx[ GFX_CINEMATIC ].on = false;
 	st.gfx[ GFX_JOBS ].on = true;
 	st.gfx[ GFX_WATER ].on = true;
 	st.gfx[ GFX_CLOTH ].on = true;
-	st.gfx[ GFX_SHADOWMAPS ].on = true;
-	st.gfx[ GFX_SHADOWMAPS ].value = q;
-	st.gfx[ GFX_BLOOM ].on = true;
-	st.gfx[ GFX_BLOOM ].value = 0.4f;
+	st.gfx[ GFX_GI ].value = q;
+	st.gfx[ GFX_FOG ].value = q;
+	st.gfx[ GFX_REFLECTIONS ].value = q;
+	if ( preset == GFX_PRESET_LOW ) {
+		st.gfx[ GFX_SSDO ].on = false;
+		st.gfx[ GFX_FOG ].on = false;
+		st.gfx[ GFX_REFLRT ].on = false;
+	}
 	if ( preset >= GFX_PRESET_MEDIUM ) {
-		st.gfx[ GFX_HDR ].on = true;
-		st.gfx[ GFX_BLOOM ].value = 0.5f;
-		st.gfx[ GFX_GODRAYS ].on = true;
-		st.gfx[ GFX_GODRAYS ].value = 0.4f;
 		st.gfx[ GFX_PROCANIM ].on = true;
 	}
 	if ( preset >= GFX_PRESET_HIGH ) {
-		st.gfx[ GFX_INDIRECT ].on = true;
-		st.gfx[ GFX_INDIRECT ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.5f : 0.4f;
-		st.gfx[ GFX_SSR ].on = true;
-		st.gfx[ GFX_SSR ].value = q - 1;
-		st.gfx[ GFX_A2C ].on = true;
-		st.gfx[ GFX_GODRAYS ].value = 0.5f;
-		st.gfx[ GFX_SHARPEN ].on = true;
-		st.gfx[ GFX_SHARPEN ].value = 0.3f;
-		st.gfx[ GFX_NORMALSHADOWS ].on = true;
-		// Code Modification - idTech6 Effects
-		st.gfx[ GFX_SSAO ].on = true;
-		st.gfx[ GFX_DOWNSCALEBLUR ].on = true;
-		st.gfx[ GFX_DISTORTION ].on = true;
-		if ( preset == GFX_PRESET_ULTRA ) {
-			st.gfx[ GFX_TAA ].on = true;
-			st.gfx[ GFX_SCENELUMINANCE ].on = true;
-		}
-		// End of Code Modification - idTech6 Effects
+		// Code Modification - Vulkan Renderer Doom Look: softer than the 50% default, not harder
+		st.gfx[ GFX_SHADOWS ].value = ( preset == GFX_PRESET_ULTRA ) ? 0.7f : 0.6f;
+		st.gfx[ GFX_AUTOEXPOSURE ].on = true;
+		st.gfx[ GFX_SSS ].on = true;
 	}
 }
+// End of Code Modification - Launcher Vulkan Renderer
 
 static float GfxLerp( float a, float b, float t ) {
 	return a + ( b - a ) * t;
@@ -1014,6 +1136,16 @@ static int GfxLevel( const launcherGfx_t &g ) {
 	return level < 1 ? 1 : ( level > 4 ? 4 : level );
 }
 
+// Code Modification - Dynamic Resolution: the frame rates the Target FPS slider offers
+static const int gfxFpsSteps[] = { 30, 45, 60, 75, 90, 120, 144, 165, 240 };
+static const int GFX_FPS_STEPS = sizeof( gfxFpsSteps ) / sizeof( gfxFpsSteps[0] );
+
+static int GfxFps( const launcherGfx_t &g ) {
+	int fps = (int)( g.value + 0.5f );
+	return fps < 20 ? 20 : ( fps > 360 ? 360 : fps );
+}
+// End of Code Modification - Dynamic Resolution
+
 // Translates the switches and sliders into cvar values. Effects that are off are set to off
 // explicitly, so the launcher's view is what the game uses.
 static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrList &values ) {
@@ -1023,122 +1155,103 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 
 	const launcherGfx_t *g = st.gfx;
 
-	// --- shadows / indirect light ---
-	GFX_SET( "r_shadowMapping", g[ GFX_SHADOWMAPS ].on ? "1" : "0" );
-	if ( g[ GFX_SHADOWMAPS ].on ) {
-		static const char *sizes[4] = { "512", "1024", "2048", "4096" };
-		static const char *samples[4] = { "4", "8", "16", "16" };
-		static const char *softness[4] = { "1.5", "2", "2.5", "3" };
-		const int l = GfxLevel( g[ GFX_SHADOWMAPS ] ) - 1;
-		GFX_SET( "r_shadowMapSize", sizes[l] );
-		GFX_SET( "r_shadowMapSamples", samples[l] );
-		GFX_SET( "r_shadowMapSoftness", softness[l] );
+	// Code Modification - Launcher Vulkan Renderer: one switch and one slider per effect, mapped onto the
+	// r_vk* cvars (docs/VulkanRenderer.md). Medium quality / the default slider position gives the cvar defaults.
+
+	// --- lighting and shadows ---
+	GFX_SET( "r_vkShadows", g[ GFX_SHADOWS ].on ? "1" : "0" );
+	if ( g[ GFX_SHADOWS ].on ) {
+		// 0 = Doom 3's hard shadows; the light radius grows quickly in the first half of the slider
+		const float t = g[ GFX_SHADOWS ].value;
+		GFX_SET( "r_vkShadowSoftness", va( "%.1f", 16.0f * t * t ) );
 	}
-	// indirect lighting is computed from the shadow maps, so it can't be on without them
-	const bool indirect = g[ GFX_INDIRECT ].on && g[ GFX_SHADOWMAPS ].on;
-	GFX_SET( "r_indirectLighting", indirect ? "1" : "0" );
-	if ( indirect ) {
-		GFX_SET( "r_indirectScale", va( "%.2f", GfxLerp( 0.25f, 1.5f, g[ GFX_INDIRECT ].value ) ) );
+	GFX_SET( "r_vkSSDO", g[ GFX_SSDO ].on ? "1" : "0" );
+	if ( g[ GFX_SSDO ].on ) {
+		GFX_SET( "r_vkSSDOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSDO ].value ) ) );
 	}
 
-	GFX_SET( "r_normalMapShadows", g[ GFX_NORMALSHADOWS ].on ? "1" : "0" );
-	if ( g[ GFX_NORMALSHADOWS ].on ) {
-		const float t = g[ GFX_NORMALSHADOWS ].value;
-		GFX_SET( "r_normalMapShadowStrength", va( "%.2f", GfxLerp( 0.4f, 1.0f, t ) ) );
-		GFX_SET( "r_normalMapShadowLength", va( "%.0f", GfxLerp( 12.0f, 48.0f, t ) ) );
-		GFX_SET( "r_normalMapShadowHeight", va( "%.2f", GfxLerp( 0.75f, 1.5f, t ) ) );
+	// reflections and path tracing are built on the GI's radiance cache, so they need it
+	const bool gi = g[ GFX_GI ].on;
+	GFX_SET( "r_vkGI", gi ? "1" : "0" );
+	if ( gi ) {
+		static const char *giRes[4] = { "4", "2", "2", "1" };
+		static const char *giCascades[4] = { "3", "4", "5", "6" };
+		static const char *giRays[4] = { "32", "64", "64", "64" };
+		const int l = GfxLevel( g[ GFX_GI ] ) - 1;
+		GFX_SET( "r_vkGIResolution", giRes[l] );
+		GFX_SET( "r_vkGIProbeCascades", giCascades[l] );
+		GFX_SET( "r_vkGIProbeRays", giRays[l] );
 	}
+	const bool pathTracing = g[ GFX_PATHTRACING ].on && gi;
+	GFX_SET( "r_vkPathTracing", pathTracing ? "1" : "0" );
+	if ( pathTracing ) {
+		static const char *ptCandidates[4] = { "4", "8", "16", "32" };
+		static const char *ptBounces[4] = { "1", "1", "2", "2" };
+		const int l = GfxLevel( g[ GFX_PATHTRACING ] ) - 1;
+		GFX_SET( "r_vkPTCandidates", ptCandidates[l] );
+		GFX_SET( "r_vkPTBounces", ptBounces[l] );
+	}
+	GFX_SET( "r_vkVolumetricFog", g[ GFX_FOG ].on ? "1" : "0" );
+	if ( g[ GFX_FOG ].on ) {
+		static const char *fogW[4] = { "96", "160", "240", "320" };
+		static const char *fogH[4] = { "54", "90", "135", "180" };
+		static const char *fogSlices[4] = { "32", "64", "96", "128" };
+		const int l = GfxLevel( g[ GFX_FOG ] ) - 1;
+		GFX_SET( "r_vkFogGridWidth", fogW[l] );
+		GFX_SET( "r_vkFogGridHeight", fogH[l] );
+		GFX_SET( "r_vkFogSlices", fogSlices[l] );
+	}
+
+	// --- reflections ---
+	const bool refl = g[ GFX_REFLECTIONS ].on && gi;
+	GFX_SET( "r_vkReflections", refl ? "1" : "0" );
+	if ( refl ) {
+		static const char *reflRes[4] = { "4", "2", "2", "1" };
+		static const char *probeSize[4] = { "32", "64", "64", "128" };
+		static const char *ssrSteps[4] = { "16", "32", "48", "64" };
+		const int l = GfxLevel( g[ GFX_REFLECTIONS ] ) - 1;
+		GFX_SET( "r_vkReflResolution", reflRes[l] );
+		GFX_SET( "r_vkReflProbeSize", probeSize[l] );
+		GFX_SET( "r_vkSSRSteps", ssrSteps[l] );
+	}
+	GFX_SET( "r_vkSSR", ( refl && g[ GFX_SSR ].on ) ? "1" : "0" );
+	GFX_SET( "r_vkReflRT", ( refl && g[ GFX_REFLRT ].on ) ? "1" : "0" );
 
 	// --- post-processing ---
-	const bool hdr = g[ GFX_HDR ].on;
-	GFX_SET( "r_hdr", hdr ? "1" : "0" );
-	if ( hdr ) {
-		// 0.5 .. 2.0, 50% = 1.0 (neutral)
-		GFX_SET( "r_hdrExposure", va( "%.2f", 0.5f * idMath::Pow( 4.0f, g[ GFX_HDR ].value ) ) );
-	}
-	GFX_SET( "r_bloom", g[ GFX_BLOOM ].on ? "1" : "0" );
-	if ( g[ GFX_BLOOM ].on ) {
-		GFX_SET( "r_bloomIntensity", va( "%.2f", GfxLerp( 0.05f, 0.6f, g[ GFX_BLOOM ].value ) ) );
-		// in HDR, only things brighter than white should glow
-		GFX_SET( "r_bloomThreshold", hdr ? "1.0" : "0.8" );
-	}
-	GFX_SET( "r_godRays", g[ GFX_GODRAYS ].on ? "1" : "0" );
-	if ( g[ GFX_GODRAYS ].on ) {
-		GFX_SET( "r_godRaysIntensity", va( "%.2f", GfxLerp( 0.1f, 1.2f, g[ GFX_GODRAYS ].value ) ) );
-	}
-	GFX_SET( "r_ssr", g[ GFX_SSR ].on ? "1" : "0" );
-	if ( g[ GFX_SSR ].on ) {
-		static const char *steps[4] = { "16", "24", "32", "48" };
-		static const char *dist[4] = { "512", "768", "1024", "1536" };
-		const int l = GfxLevel( g[ GFX_SSR ] ) - 1;
-		GFX_SET( "r_ssrSteps", steps[l] );
-		GFX_SET( "r_ssrMaxDistance", dist[l] );
-		// reflectivity comes from the materials' specular maps: higher quality lets duller
-		// surfaces reflect too and makes shiny ones reflect a bit more (Medium = cvar defaults)
-		static const char *specScale[4] = { "0.75", "1.0", "1.15", "1.3" };
-		static const char *specThreshold[4] = { "0.2", "0.1", "0.07", "0.05" };
-		GFX_SET( "r_ssrSpecularScale", specScale[l] );
-		GFX_SET( "r_ssrSpecularThreshold", specThreshold[l] );
-	}
-	GFX_SET( "r_dof", g[ GFX_DOF ].on ? "1" : "0" );
-	if ( g[ GFX_DOF ].on ) {
-		GFX_SET( "r_dofMaxBlur", va( "%.1f", GfxLerp( 2.0f, 12.0f, g[ GFX_DOF ].value ) ) );
-	}
-	GFX_SET( "r_motionBlur", g[ GFX_MOTIONBLUR ].on ? "1" : "0" );
-	if ( g[ GFX_MOTIONBLUR ].on ) {
-		const float t = g[ GFX_MOTIONBLUR ].value;
-		GFX_SET( "r_motionBlurScale", va( "%.2f", GfxLerp( 0.15f, 1.0f, t ) ) );
-		// longer blur needs more samples to not look banded
-		GFX_SET( "r_motionBlurSamples", va( "%d", 8 + (int)( 16.0f * t ) ) );
-	}
-	// Code Modification - idTech6 Effects
-	GFX_SET( "r_ssao", g[ GFX_SSAO ].on ? "1" : "0" );
-	if ( g[ GFX_SSAO ].on ) {
-		GFX_SET( "r_ssaoIntensity", va( "%.2f", GfxLerp( 0.4f, 1.6f, g[ GFX_SSAO ].value ) ) );
-	}
-	GFX_SET( "r_envProbes", g[ GFX_ENVPROBES ].on ? "1" : "0" );
-	if ( g[ GFX_ENVPROBES ].on ) {
-		GFX_SET( "r_envProbeIntensity", va( "%.2f", GfxLerp( 0.2f, 1.0f, g[ GFX_ENVPROBES ].value ) ) );
-	}
-	GFX_SET( "r_downscaleBlur", g[ GFX_DOWNSCALEBLUR ].on ? "1" : "0" );
-	if ( g[ GFX_DOWNSCALEBLUR ].on ) {
-		GFX_SET( "r_downscaleBlurStrength", va( "%.2f", GfxLerp( 0.25f, 1.0f, g[ GFX_DOWNSCALEBLUR ].value ) ) );
-	}
-	GFX_SET( "r_distortion", g[ GFX_DISTORTION ].on ? "1" : "0" );
-	if ( g[ GFX_DISTORTION ].on ) {
-		GFX_SET( "r_distortionScale", va( "%.2f", GfxLerp( 0.5f, 1.5f, g[ GFX_DISTORTION ].value ) ) );
-	}
-	GFX_SET( "r_taa", g[ GFX_TAA ].on ? "1" : "0" );
+	GFX_SET( "r_vkTAA", g[ GFX_TAA ].on ? "1" : "0" );
 	if ( g[ GFX_TAA ].on ) {
-		GFX_SET( "r_taaFeedback", va( "%.3f", GfxLerp( 0.8f, 0.95f, g[ GFX_TAA ].value ) ) );
+		// share of the new frame: smaller is smoother (75% = the 0.1 default)
+		const float feedback = GfxLerp( 0.4f, 0.0f, g[ GFX_TAA ].value );
+		GFX_SET( "r_vkTAAFeedback", va( "%.3f", feedback < 0.04f ? 0.04f : feedback ) );
 	}
-	// eye adaptation reads the HDR scene, so it is only switched on together with HDR rendering
-	const bool sceneLum = g[ GFX_SCENELUMINANCE ].on && hdr;
-	GFX_SET( "r_hdrAutoExposure", sceneLum ? "1" : "0" );
-	GFX_SET( "r_sceneLuminance", sceneLum ? "1" : "0" );
-	if ( sceneLum ) {
-		GFX_SET( "r_hdrAutoExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_SCENELUMINANCE ].value ) ) );
+	GFX_SET( "r_vkBloom", g[ GFX_BLOOM ].on ? va( "%.2f", GfxLerp( 0.03f, 0.51f, g[ GFX_BLOOM ].value ) ) : "0" );
+	GFX_SET( "r_vkAutoExposure", g[ GFX_AUTOEXPOSURE ].on ? "1" : "0" );
+	if ( g[ GFX_AUTOEXPOSURE ].on ) {
+		GFX_SET( "r_vkExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_AUTOEXPOSURE ].value ) ) );
 	}
-	// End of Code Modification - idTech6 Effects
-	GFX_SET( "r_alphaToCoverage", g[ GFX_A2C ].on ? "1" : "0" );
-	GFX_SET( "r_postSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", GfxLerp( 0.1f, 1.0f, g[ GFX_SHARPEN ].value ) ) : "0" );
+	GFX_SET( "r_vkMotionBlur", g[ GFX_MOTIONBLUR ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_MOTIONBLUR ].value ) ) : "0" );
+	GFX_SET( "r_vkSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", g[ GFX_SHARPEN ].value ) : "0" );
 	if ( g[ GFX_CINEMATIC ].on ) {
 		const float t = g[ GFX_CINEMATIC ].value;
-		GFX_SET( "r_postVignette", va( "%.2f", GfxLerp( 0.1f, 0.6f, t ) ) );
-		GFX_SET( "r_postFilmGrain", va( "%.3f", GfxLerp( 0.01f, 0.08f, t ) ) );
-		GFX_SET( "r_postChromaticAberration", va( "%.2f", GfxLerp( 0.0f, 0.5f, t ) ) );
+		GFX_SET( "r_vkVignette", va( "%.2f", GfxLerp( 0.2f, 1.0f, t ) ) );
+		GFX_SET( "r_vkFilmGrain", va( "%.3f", GfxLerp( 0.03f, 0.2f, t ) ) );
+		GFX_SET( "r_vkChromaticAberration", va( "%.2f", GfxLerp( 0.0f, 1.0f, t ) ) );
 	} else {
-		GFX_SET( "r_postVignette", "0" );
-		GFX_SET( "r_postFilmGrain", "0" );
-		GFX_SET( "r_postChromaticAberration", "0" );
+		GFX_SET( "r_vkVignette", "0" );
+		GFX_SET( "r_vkFilmGrain", "0" );
+		GFX_SET( "r_vkChromaticAberration", "0" );
 	}
-	// the post-processing chain only runs (and allocates its targets) when an effect needs it;
-	// alpha to coverage also needs it because it works on the post-processing (MSAA) target
-	bool post = false;
-	for ( int i = GFX_HDR; i <= GFX_CINEMATIC; i++ ) {
-		post |= g[i].on;
+	// End of Code Modification - Launcher Vulkan Renderer
+	// Code Modification - Subsurface Scattering
+	GFX_SET( "r_sss", g[ GFX_SSS ].on ? "1" : "0" );
+	if ( g[ GFX_SSS ].on ) {
+		GFX_SET( "r_sssStrength", va( "%.2f", GfxLerp( 0.4f, 1.4f, g[ GFX_SSS ].value ) ) );
 	}
-	GFX_SET( "r_postProcess", post ? "1" : "0" );
+	// End of Code Modification - Subsurface Scattering
+
+	// --- surfaces and particles ---
+	GFX_SET( "r_virtualTexture", g[ GFX_VIRTUALTEXTURE ].on ? "1" : "0" );
+	GFX_SET( "r_vkParticleCollisions", g[ GFX_PARTICLECOLLISIONS ].on ? "1" : "0" ); // Code Modification - Launcher Vulkan Renderer
 
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
@@ -1150,6 +1263,16 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_JOBS ].on ) {
 		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
 	}
+	// Code Modification - Launcher Vulkan Renderer
+	GFX_SET( "r_vkDynamicResolution", g[ GFX_DYNRES ].on ? "1" : "0" );
+	if ( g[ GFX_DYNRES ].on ) {
+		GFX_SET( "r_vkDynResTargetMs", va( "%.2f", 1000.0f / GfxFps( g[ GFX_DYNRES ] ) ) );
+	}
+	GFX_SET( "r_vkVRCS", g[ GFX_VRCS ].on ? "1" : "0" );
+	GFX_SET( "r_vkAsyncCompute", g[ GFX_ASYNCCOMPUTE ].on ? "1" : "0" );
+	// recording on worker threads needs the job system
+	GFX_SET( "r_vkParallelRecording", ( g[ GFX_PARALLELRECORDING ].on && g[ GFX_JOBS ].on ) ? "1" : "0" );
+	// End of Code Modification - Launcher Vulkan Renderer
 	#undef GFX_SET
 }
 
@@ -1186,8 +1309,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 	ImGui::SameLine();
 	ImGui::TextDisabled( "(?)" );
 	if ( ImGui::IsItemHovered() ) {
-		ImGui::SetTooltip( "Original turns everything off, like the original game.\n"
-			"Depth of field, motion blur and the cinematic look are a matter of taste and stay off in all presets." );
+		// Code Modification - Launcher Vulkan Renderer
+		ImGui::SetTooltip( "Defaults is the renderer's own setup, as without a config.\n"
+			"Motion blur and the cinematic look are a matter of taste and stay off in Low to Ultra.\n"
+			"Path tracing is in no preset: turn it on yourself." );
+		// End of Code Modification - Launcher Vulkan Renderer
 	}
 
 	const float labelWidth = ImGui::CalcTextSize( "Screen space reflections" ).x + ImGui::GetFrameHeight() * 2.0f;
@@ -1197,10 +1323,18 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 		if ( def.section ) {
 			ImGui::SeparatorText( def.section );
 		}
-		// indirect light can't work without shadow maps: hide it rather than show a dead switch
-		if ( i == GFX_INDIRECT && !st.gfx[ GFX_SHADOWMAPS ].on ) {
+		// Code Modification - Launcher Vulkan Renderer: hide rows whose base effect is off rather than show dead switches
+		const bool giOn = st.gfx[ GFX_GI ].on;
+		if ( ( i == GFX_PATHTRACING || i == GFX_REFLECTIONS ) && !giOn ) {
 			continue;
 		}
+		if ( ( i == GFX_SSR || i == GFX_REFLRT ) && !( giOn && st.gfx[ GFX_REFLECTIONS ].on ) ) {
+			continue;
+		}
+		if ( i == GFX_PARALLELRECORDING && !st.gfx[ GFX_JOBS ].on ) {
+			continue;
+		}
+		// End of Code Modification - Launcher Vulkan Renderer
 		ImGui::PushID( i );
 		ImGui::Checkbox( def.label, &g.on );
 		if ( ImGui::IsItemHovered() ) {
@@ -1228,6 +1362,26 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 				if ( ImGui::SliderInt( def.sliderLabel, &threads, 0, maxThreads, threads == 0 ? "Automatic" : "%d", ImGuiSliderFlags_AlwaysClamp ) ) {
 					g.value = threads;
 				}
+			// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
+			} else if ( def.slider == GFX_SLIDER_FPS ) {
+				// snap to common refresh rates
+				const int fps = GfxFps( g );
+				int step = 0;
+				for ( int k = 1; k < GFX_FPS_STEPS; k++ ) {
+					if ( abs( gfxFpsSteps[k] - fps ) < abs( gfxFpsSteps[step] - fps ) ) {
+						step = k;
+					}
+				}
+				if ( ImGui::SliderInt( def.sliderLabel, &step, 0, GFX_FPS_STEPS - 1, va( "%d fps", gfxFpsSteps[step] ), ImGuiSliderFlags_NoInput ) ) {
+					g.value = gfxFpsSteps[step];
+				}
+			} else if ( def.slider == GFX_SLIDER_SAMPLES ) {
+				static const char *sampleNames[4] = { "4x", "8x", "16x", "32x" };
+				int level = GfxLevel( g );
+				if ( ImGui::SliderInt( def.sliderLabel, &level, 1, 4, sampleNames[ level - 1 ], ImGuiSliderFlags_NoInput ) ) {
+					g.value = level;
+				}
+			// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 			}
 		}
 		ImGui::PopID();
@@ -1461,7 +1615,44 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		ImGui::SetTooltip( "Start with \"+set com_launcher 2\" to bring it back when it's hidden." );
 	}
 	const float buttonWidth = ImGui::CalcTextSize( "Quit" ).x * 3.0f;
-	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - ImGui::GetStyle().ItemSpacing.x );
+	// Code Modification - Launcher Editor: opens a level editor with the selected game and mods.
+	// Code Modification - Studio Editor: every build has Studio, the in-engine editor, so the button is always
+	// there. Builds with the id tools (TOOLS=ON, Visual Studio + MFC) can still pick Radiant instead with a
+	// right-click; Radiant stays their default so their original behaviour is unchanged.
+	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
+	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
+	if ( st.selectedGame >= 0 ) {
+		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
+			result = LAUNCHER_EDITOR;
+		}
+#ifdef ID_ALLOW_TOOLS
+		if ( ImGui::BeginPopupContextItem( "##editorkind" ) ) {
+			if ( ImGui::RadioButton( "Studio (in-engine editor)", !st.editorClassic ) ) {
+				st.editorClassic = false;
+			}
+			if ( ImGui::RadioButton( "Radiant (classic editor)", st.editorClassic ) ) {
+				st.editorClassic = true;
+			}
+			ImGui::EndPopup();
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( st.editorClassic
+				? "Start the selected game and mods straight in the level editor (Radiant),\n"
+				  "like starting with \"+editor\". The game runs in a window.\nRight-click to use Studio, the in-engine editor, instead."
+				: "Start the selected game and mods in Studio, the in-engine level editor.\nRight-click to use Radiant instead." );
+		}
+#else
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Start the selected game and mods in Studio, the in-engine level editor\n"
+				"(same as the \"studio\" console command)." );
+		}
+#endif
+	} else {
+		ImGui::Dummy( ImVec2( editorWidth, 0 ) );
+	}
+	ImGui::SameLine();
+	// End of Code Modification - Studio Editor
+	// End of Code Modification - Launcher Editor
 	// without a game there is nothing to play, so the button is hidden rather than greyed out
 	if ( st.selectedGame >= 0 ) {
 		if ( ImGui::Button( "Play", ImVec2( buttonWidth, 0 ) ) || ( ImGui::IsKeyPressed( ImGuiKey_Enter, false ) && !ImGui::IsAnyItemActive() ) ) {
@@ -1686,7 +1877,11 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 
 	launcherResult_t result = RunLauncherWindow( *st );
 
-	bool play = ( result == LAUNCHER_PLAY );
+	// Code Modification - Launcher Editor: the editor starts the same game and mods as Play
+	bool play = ( result == LAUNCHER_PLAY || result == LAUNCHER_EDITOR );
+	launcherStartsEditor = ( result == LAUNCHER_EDITOR );
+	launcherEditorIsStudio = !st->editorClassic; // Code Modification - Studio Editor
+	// End of Code Modification - Launcher Editor
 	if ( play && st->selectedGame >= 0 ) {
 		ApplySelection( *st );
 	}

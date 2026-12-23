@@ -1,0 +1,1166 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
+// Internal header of the new renderer (renderer/Vulkan/*.cpp only). All GPU work goes through NVRHI,
+// which tracks resource states and barriers; only vk_device.cpp talks to Vulkan directly (instance,
+// device, swapchain).
+//
+// Frame model: one NVRHI command list per frame ("frame list"), opened by the first back end command
+// and executed at RC_SWAP_BUFFERS. Texture data that the engine hands over while no frame is being
+// recorded (level loading) goes into a separate upload list that is executed in front of the next
+// frame, or earlier when it grew large. At most VK_MAX_FRAMES frames are in flight.
+//
+// Image orientation: all render targets are stored top-down (row 0 is the top row, as NVRHI's
+// viewport convention expects). OpenGL rectangles (viewport, scissor, glCopyTexSubImage2D,
+// glReadPixels) have a bottom-left origin and are converted with VK_GLRectToTopDown(). Textures
+// copied from the screen are flipped while copying, so they keep OpenGL's layout (row 0 = bottom)
+// that screen texgen and the old materials expect.
+#ifndef __VK_LOCAL_H__
+#define __VK_LOCAL_H__
+
+#include <nvrhi/nvrhi.h>
+#include <vector>	// Code Modification - Vulkan Renderer Particles: particle light lists
+
+#include "renderer/Vulkan/vk_public.h"
+
+const int VK_MAX_FRAMES					= 2;
+const int VK_MAX_SWAPCHAIN_IMAGES		= 8;
+const int VK_INITIAL_BINDLESS_CAPACITY	= 8192;
+// Code Modification - Vulkan Renderer Validation Fix: sampled image slots left for the textures a pass binds next to the bindless table
+const int VK_BINDLESS_RESERVE			= 1024;
+// End of Code Modification - Vulkan Renderer Validation Fix
+// the driver's compiled pipelines, kept between runs (written to fs_savepath)
+#define VK_PIPELINE_CACHE_FILE			"vulkan/pipelines.bin"
+// Code Modification - Vulkan Renderer Stage 12 Fix: NVRHI's validation layer counts push constants as a
+// constant buffer register ("b" slot), so a layout with ConstantBuffer( 0 ) and PushConstants( 0 ) is
+// rejected as a duplicate b0 (and the engine then crashes on the null layout). The Vulkan backend ignores
+// the push constant slot, so every push constant block uses this otherwise unused slot.
+const uint32_t VK_PUSH_CONSTANT_SLOT	= 13;
+// End of Code Modification - Vulkan Renderer Stage 12 Fix
+
+// Code Modification - Displacement Tessellation: moved here from vk_scene.cpp so that the tessellation pass
+// (vk_tessellation.cpp) can keep its topology pool with the same first fit allocator
+// a range of a pool, in elements
+typedef struct {
+	uint32_t	first;
+	uint32_t	count;
+} vkRange_t;
+
+// first fit allocator of element ranges (vertexes or indexes) of a pool
+class vkRangeAllocator {
+public:
+	void		Init( uint32_t capacity );
+	bool		Alloc( uint32_t count, vkRange_t &out );
+	void		Free( const vkRange_t &range );
+	uint32_t	Used() const { return used; }
+	uint32_t	Capacity() const { return capacity; }
+
+private:
+	idList<vkRange_t> freeRanges;	// sorted by first, never adjacent
+	uint32_t	capacity;
+	uint32_t	used;
+};
+
+inline void vkRangeAllocator::Init( uint32_t cap ) {
+	capacity = cap;
+	used = 0;
+	freeRanges.Clear();
+	vkRange_t all = { 0, cap };
+	freeRanges.Append( all );
+}
+
+inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
+	if ( count == 0 ) {
+		return false;
+	}
+	for ( int i = 0; i < freeRanges.Num(); i++ ) {
+		vkRange_t &r = freeRanges[i];
+		if ( r.count >= count ) {
+			out.first = r.first;
+			out.count = count;
+			r.first += count;
+			r.count -= count;
+			if ( r.count == 0 ) {
+				freeRanges.RemoveIndex( i );
+			}
+			used += count;
+			return true;
+		}
+	}
+	return false;
+}
+
+inline void vkRangeAllocator::Free( const vkRange_t &range ) {
+	if ( range.count == 0 ) {
+		return;
+	}
+	used -= range.count;
+	int i = 0;
+	while ( i < freeRanges.Num() && freeRanges[i].first < range.first ) {
+		i++;
+	}
+	freeRanges.Insert( range, i );
+	// merge with the next and the previous range
+	if ( i + 1 < freeRanges.Num() && freeRanges[i].first + freeRanges[i].count == freeRanges[i + 1].first ) {
+		freeRanges[i].count += freeRanges[i + 1].count;
+		freeRanges.RemoveIndex( i + 1 );
+	}
+	if ( i > 0 && freeRanges[i - 1].first + freeRanges[i - 1].count == freeRanges[i].first ) {
+		freeRanges[i - 1].count += freeRanges[i].count;
+		freeRanges.RemoveIndex( i );
+	}
+}
+// End of Code Modification - Displacement Tessellation
+
+/*
+================================================================================================
+
+	Device (vk_device.cpp)
+
+================================================================================================
+*/
+
+// host visible, persistently mapped buffer chunk for per frame vertices / indexes
+typedef struct {
+	nvrhi::BufferHandle	buffer;
+	byte *				mapped;
+	uint64_t			size;
+	uint64_t			used;
+} vkStreamChunk_t;
+
+// per frame linear allocator of vertex and index data (reset when the frame is known to be finished)
+class vkStreamBuffer {
+public:
+	void				Init( uint64_t chunkSize );
+	void				Shutdown();
+	void				Reset();
+	// copies data and returns the buffer / offset to bind, NULL on failure
+	nvrhi::IBuffer *	Alloc( const void *data, uint64_t size, uint64_t align, uint64_t *offset );
+	uint64_t			BytesUsed() const;
+
+private:
+	idList<vkStreamChunk_t *> chunks;
+	int					current;
+	uint64_t			chunkSize;
+};
+
+typedef struct {
+	nvrhi::EventQueryHandle	done;		// signaled when the GPU finished the frame
+	bool					submitted;
+	vkStreamBuffer			stream;
+} vkFrame_t;
+
+typedef struct {
+	bool						active;
+	void *						window;			// SDL_Window
+
+	nvrhi::DeviceHandle			device;			// validation wrapped when r_vkValidation is set
+	nvrhi::CommandListHandle	frameList;		// see the top of this file
+	nvrhi::CommandListHandle	uploadList;
+	bool						frameOpen;
+	bool						uploadOpen;
+	uint64_t					uploadBytes;	// bytes recorded into the upload list since it was opened
+
+	// swapchain images wrapped as NVRHI textures (owned by vk_device.cpp's native swapchain)
+	int							numSwapImages;
+	nvrhi::TextureHandle		swapTextures[VK_MAX_SWAPCHAIN_IMAGES];
+	nvrhi::FramebufferHandle	swapFramebuffers[VK_MAX_SWAPCHAIN_IMAGES];
+	nvrhi::Format				swapFormat;
+	int							swapWidth, swapHeight;
+	int							swapIndex;		// acquired image, -1 = none
+
+	// the "window framebuffer" that the old renderer's commands draw into (vidWidth x vidHeight)
+	int							width, height;
+	nvrhi::TextureHandle		backColor;		// RGBA8
+	nvrhi::TextureHandle		backDepth;		// D24S8 or D32S8
+	nvrhi::FramebufferHandle	backFramebuffer;
+	nvrhi::Format				depthFormat;
+
+	// frames
+	vkFrame_t					frames[VK_MAX_FRAMES];
+	int							frameIndex;
+	uint64_t					frameSerial;	// serial of the frame being recorded (starts at 1)
+	uint64_t					completedSerial;// last frame known to be finished on the GPU
+
+	// GPU time of whole frames (Code Modification - Vulkan Renderer Dynamic Resolution Fix: the sum of the
+	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
+	// reused, so it lags VK_MAX_FRAMES frames behind
+	int							frameListSpan;	// timed span of the open frame list, -1 = none
+	float						gpuFrameMs;		// last measured frame, 0 = none yet
+	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
+
+	// capabilities (all required by the minimum spec, kept for reporting)
+	bool						asyncCompute;	// a compute-only queue exists (r_vkAsyncCompute)
+	bool						rayQuery;
+	bool						meshShader;
+	float						maxAnisotropy;
+	// Code Modification - Vulkan Renderer Validation Fix: size of the bindless texture array, below the device's sampled image limits
+	int							maxBindlessTextures;
+	// End of Code Modification - Vulkan Renderer Validation Fix
+	char						deviceName[256];
+	char						driverVersion[64];
+	char						apiVersion[32];
+} vkState_t;
+
+extern vkState_t vkr;
+
+extern idCVar r_vkValidation;
+extern idCVar r_vkDevice;
+extern idCVar r_vkAsyncCompute;
+
+vkFrame_t &				VK_CurrentFrame( void );
+// the frame list, opened on first use in a frame
+nvrhi::ICommandList *	VK_FrameList( void );
+// where texture uploads go right now: the frame list while a frame is recorded, else the upload list
+nvrhi::ICommandList *	VK_UploadList( void );
+// counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
+void					VK_NoteUpload( uint64_t bytes );
+void					VK_WaitIdleChecked( const char *where );	// Code Modification - Vulkan Device Lost: quits with an error on a lost device
+// executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
+// a frame that was being recorded continues in a fresh frame list
+void					VK_SubmitAndWait( void );
+// executes what the frame list recorded so far without waiting; the next VK_FrameList() opens a
+// fresh one. Used in front of the frame graph so its command lists run after the earlier commands.
+void					VK_FlushFrameList( void );
+// executes the frame, presents it and advances to the next frame
+void					VK_EndFrame( void );
+// writes the driver's pipeline cache to VK_PIPELINE_CACHE_FILE
+void					VK_SavePipelineCache( void );
+// Code Modification - Vulkan Renderer Validation Fix: prints the queued NVRHI / validation layer messages (main thread only)
+void					VK_FlushMessages( void );
+// End of Code Modification - Vulkan Renderer Validation Fix
+// (re)creates the window framebuffer textures for glConfig.vidWidth / vidHeight
+void					VK_EnsureBackBuffer( void );
+// converts a rectangle with OpenGL's bottom-left origin in a target of the given height
+nvrhi::Rect				VK_GLRectToTopDown( int x, int y, int w, int h, int targetHeight );
+
+/*
+================================================================================================
+
+	OpenGL texture emulation and the bindless texture table (vk_glemu.cpp)
+
+================================================================================================
+*/
+
+// sampler indexes of the shared sampler array (set 0, binding 128): filter * 9 + wrapS * 3 + wrapT
+enum {
+	VKR_FILTER_NEAREST,
+	VKR_FILTER_LINEAR,			// no mipmaps
+	VKR_FILTER_TRILINEAR,
+	VKR_FILTER_ANISOTROPIC,
+	VKR_NUM_FILTERS
+};
+enum {
+	VKR_WRAP_REPEAT,
+	VKR_WRAP_CLAMP,				// clamp to edge
+	VKR_WRAP_BORDER,				// clamp to transparent black
+	VKR_NUM_WRAPS
+};
+const int VK_NUM_SAMPLERS = VKR_NUM_FILTERS * VKR_NUM_WRAPS * VKR_NUM_WRAPS;
+// Code Modification - Vulkan Renderer Stage 12: linear filtering, clamped (filter * 9 + wrap s * 3 + wrap t)
+const int VK_SAMPLER_LINEAR_CLAMP = VKR_FILTER_LINEAR * VKR_NUM_WRAPS * VKR_NUM_WRAPS + VKR_WRAP_CLAMP * VKR_NUM_WRAPS + VKR_WRAP_CLAMP;
+
+typedef struct {
+	int		slot;				// index into the bindless texture table
+	int		sampler;			// index into the sampler array
+	bool	cube;
+	bool	is3D;
+} vkTextureRef_t;
+
+void					VK_GLEmu_Init( void );
+void					VK_GLEmu_Shutdown( void );
+// installs the emulated / no-op qgl entry points
+void					VK_GLEmu_InstallProcs( void );
+// texture of a GL texture name; unknown names give the white texture
+vkTextureRef_t			VK_GetTexture( unsigned int texnum );
+vkTextureRef_t			VK_WhiteTexture( bool cube );
+// Code Modification - Vulkan Renderer Particles: a renderer owned texture (scene depth copy, particle light)
+// in the bindless table; key 0..VK_GLEMU_EXTERNAL_KEYS-1 names the user, a new texture takes a new slot
+const int				VK_GLEMU_EXTERNAL_KEYS = 4;
+int						VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture );
+// End of Code Modification - Vulkan Renderer Particles
+// the bindless table and the sampler array (bound as set 1 and as part of set 0)
+nvrhi::IBindingLayout *	VK_BindlessLayout( void );
+nvrhi::IDescriptorTable * VK_BindlessTable( void );
+nvrhi::ISampler *		VK_Sampler( int index );
+// bindless slots freed by redefined textures are reused once the frames that used them finished
+void					VK_GLEmu_FrameFinished( uint64_t completedSerial );
+
+/*
+================================================================================================
+
+	Back end (vk_backend.cpp)
+
+================================================================================================
+*/
+
+void					VK_Backend_Init( void );
+void					VK_Backend_Shutdown( void );
+// draws src (top-down render target) into a texture region keeping OpenGL's row order (see above)
+void					VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, int dstX, int dstY,
+												  nvrhi::ITexture *src, int srcX, int srcY, int w, int h );
+// presents backColor into the acquired swapchain image (gamma applied), then ImGui draws on top
+void					VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex );
+
+// shader byte code (vk_shaders.cpp, generated SPIR-V from renderer/Vulkan/shaders)
+typedef struct {
+	const char *			name;
+	const unsigned int *	code;
+	size_t					size;
+} vkShaderBinary_t;
+const vkShaderBinary_t *VK_FindShaderBinary( const char *name );
+
+// creates the stage pipelines the given material can need, so they don't compile mid game
+void					VK_Backend_PrecompileMaterial( const idMaterial *material );
+// Code Modification - Vulkan Renderer Stage 6: what the forward interaction pass shares with the stage draws
+// OpenGL clip space transform of a surface with the depth hacks (the stage and forward vertex shaders)
+void					VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] );
+// draws a surface of the current view with a pipeline whose set 0 holds one volatile constant buffer
+// (written with the uniforms) and set 1 the bindless table; false when nothing was drawn
+bool					VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline,
+													nvrhi::IBindingSet *set0, nvrhi::IBuffer *volatileCB,
+													const void *uniforms, size_t uniformBytes, bool needSkyCoords );
+// depth bias of a material's polygon offset: an index for pipeline keys, and its values
+int						VK_Backend_DepthBiasIndex( float polygonOffset );
+void					VK_Backend_GetDepthBias( int index, float *factor, float *units );
+// a material cull type in the current view (mirrors swap the culled side)
+nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
+// idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
+nvrhi::IInputLayout *	VK_Backend_StageInput( void );
+const viewDef_t *		VK_Backend_View( void );
+// true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame);
+// subviews and GUI 3D views go through the same passes but keep the frame history untouched
+bool					VK_Backend_IsHistoryView( void );
+// End of Code Modification - Vulkan Renderer Stage 6
+
+/*
+================================================================================================
+
+	Frame graph (vk_graph.cpp)
+
+	A frame is a list of passes. Each pass records its own command list; the lists are recorded in
+	parallel on the job system (r_vkParallelRecording) and then submitted in the order the passes were
+	added. Passes go to one of two queues:
+
+	  VKQ_GRAPHICS  the main chain (culling, visibility buffer, materials, lighting, post, UI)
+	  VKQ_ASYNC     work that can overlap it (TLAS build, light grid, GI, particle simulation). It runs on
+	                a compute-only queue when the GPU has one (r_vkAsyncCompute), else on the graphics
+	                queue in submission order, which gives the same results.
+
+	Order on one queue is the submission order. Across queues a pass must name what it waits for with
+	DependsOn(); the graph inserts the semaphore wait. NVRHI places all barriers inside a list.
+
+	Rules for pass record functions (they may run on worker threads, see framework/JobSystem.h):
+	- only record into the given command list; no Printf, Mem_Alloc, cvar writes, file system, or engine
+	  state changes. Prepare everything on the main thread before VK_Graph_Execute().
+	- a volatile constant buffer belongs to one pass (NVRHI versions it per command list).
+	- textures and buffers shared between passes are created with keepInitialState = true and an
+	  initialState, so every list starts and ends with them in a known state.
+
+================================================================================================
+*/
+
+typedef enum {
+	VKQ_GRAPHICS,
+	VKQ_ASYNC
+} vkQueue_t;
+
+typedef void ( *vkPassFunc_t )( nvrhi::ICommandList *cmd, void *data );
+
+void					VK_Graph_Init( void );
+void					VK_Graph_Shutdown( void );
+// starts collecting the passes of one graph execution (one per rendered view)
+void					VK_Graph_Begin( void );
+// adds a pass and returns its handle
+int						VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data );
+// pass may only start once mustFinish (an earlier pass on the other queue) finished
+void					VK_Graph_DependsOn( int pass, int mustFinish );
+// records all passes and submits them after the commands the frame list recorded so far
+void					VK_Graph_Execute( void );
+// frame timing for the dynamic resolution scaler (called by vk_device.cpp)
+// Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
+int						VK_Graph_TakeSpan( const char *name = "frame list (forward, post, 2D)" );	// Code Modification - Vulkan Renderer Pass Times: named for r_vkPassTimes
+void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
+void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
+// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
+void					VK_Graph_FrameSlotReused( int frameIndex );
+// resolution of a view of the given output size this frame (dynamic resolution applied)
+void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );
+
+/*
+================================================================================================
+
+	GPU scene (vk_scene.cpp)
+
+	Everything the GPU-driven passes read about the world: geometry pools, one instance per drawn
+	surface with its current and previous transform, and the visible instance list of the culling
+	pass. Static geometry (vertex cache blocks that live longer than a frame) is copied once into
+	device local pools and stays there until the engine frees the block; frame temporary geometry
+	(CPU deforms) goes into a per frame dynamic pool.
+
+================================================================================================
+*/
+
+// mirrors of the shader structures in shaders/scene.glsl (std430)
+typedef struct {
+	uint32_t	firstVertex;	// in the pool selected by flags
+	uint32_t	numVerts;
+	uint32_t	firstIndex;
+	uint32_t	numIndexes;
+	float		boundsMin[3];
+	uint32_t	flags;			// VK_GEOMETRY_*
+	float		boundsMax[3];
+	uint32_t	firstMeshlet;	// in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
+	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
+	uint32_t	pad[3];
+} vkGpuGeometry_t;
+
+const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
+const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
+
+const int VK_MESHLET_MAX_VERTS			= 64;
+const int VK_MESHLET_MAX_TRIS			= 124;
+const int VK_LINEAR_TRIS				= 64;
+
+typedef struct {
+	uint32_t	vertexOffset;	// into the meshlet vertex pool
+	uint32_t	triangleOffset;	// into the meshlet triangle pool (one uint per triangle)
+	uint32_t	vertexCount;
+	uint32_t	triangleCount;
+	float		sphere[4];		// object space center, radius
+	float		coneApex[4];
+	float		coneAxisCutoff[4];
+} vkGpuMeshlet_t;
+
+typedef struct {
+	uint32_t	instance;
+	uint32_t	meshlet;		// cluster index within the instance's geometry
+} vkGpuCluster_t;
+
+float VK_WeaponFovScale( const viewDef_t *view );	// Code Modification - Weapon FOV (vk_backend.cpp)
+
+// per view constants of the GPU-driven passes (std140); mirrors ViewConstants in shaders/scene.glsl
+typedef struct {
+	float		viewProj[16];		// column major, world to Vulkan clip space
+	float		prevViewProj[16];
+	float		viewOrigin[4];
+	float		frustum[5][4];
+	float		renderSize[4];		// width, height, 1 / width, 1 / height
+	float		hzbSize[4];			// mip 0 width, height, mips, weapon FOV clip scale (Code Modification - Weapon FOV)
+	uint32_t	counts[4];			// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
+	float		clipPlane[4];		// Code Modification - Vulkan Renderer Stage 6: world space mirror plane, (0,0,0,1) when unused
+} vkViewConstants_t;
+
+typedef struct {
+	float		model[12];		// rows 0..2 of the object to world matrix
+	float		prevModel[12];	// last frame's, for velocity (equals model for new instances)
+	uint32_t	geometry;		// index into the geometry table of this frame
+	uint32_t	material;		// material decl index
+	uint32_t	flags;			// VK_INSTANCE_*
+	uint32_t	entity;			// render entity index + 1, 0 = world / none
+	uint32_t	persistentId;	// stable across frames, indexes the last frame visibility bits
+	uint32_t	alphaTexture;	// perforated: bindless slot | sampler << 24
+	float		alphaRef;		// perforated: alpha test reference
+	uint32_t	pad;
+} vkGpuInstance_t;
+
+const uint32_t VK_INSTANCE_OPAQUE		= 1;
+const uint32_t VK_INSTANCE_PERFORATED	= 2;	// alpha tested
+const uint32_t VK_INSTANCE_TRANSLUCENT	= 4;
+const uint32_t VK_INSTANCE_WEAPON		= 8;	// weapon depth hack (own field of view / depth range)
+const uint32_t VK_INSTANCE_MODEL_HACK	= 16;	// model depth hack
+const uint32_t VK_INSTANCE_NO_SHADOWS	= 32;
+const uint32_t VK_INSTANCE_TWO_SIDED	= 64;
+const uint32_t VK_INSTANCE_BACK_SIDED	= 128;
+// Code Modification - Vulkan Renderer Stage 4: which pass draws the instance.
+const uint32_t VK_INSTANCE_VISBUFFER	= 256;	// opaque / alpha tested: visibility buffer and material passes
+const uint32_t VK_INSTANCE_DECAL		= 512;	// lit decal: blended into the G-buffer by the decal pass
+// End of Code Modification - Vulkan Renderer Stage 4
+// Code Modification - Vulkan Renderer Stage 5: a shadow caster outside the view, only in the ray tracing world
+const uint32_t VK_INSTANCE_RT_ONLY		= 1024;
+const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list this frame
+// End of Code Modification - Vulkan Renderer Stage 5
+// Code Modification - Vulkan Renderer Polygon Offset Fix: material with polygonOffset (overlay meshes, coplanar detail), pulled towards
+// the eye in the visibility buffer like glPolygonOffset did in the old renderer
+const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
+// End of Code Modification - Vulkan Renderer Polygon Offset Fix
+// Code Modification - Tessellation Ray Tracing Proxy: a tessellated instance is drawn displaced but traced
+// against its base mesh (r_vkTessRayTrace 0): the drawn instance stays out of the TLAS (NO_RT) and a proxy
+// with the base geometry takes its place there. A proxy hit closer to the ray's origin than its alphaRef
+// (the displacement margin) is the surface the ray starts on and doesn't block.
+const uint32_t VK_INSTANCE_NO_RT		= 8192;
+const uint32_t VK_INSTANCE_TESS_PROXY	= 16384;
+// End of Code Modification - Tessellation Ray Tracing Proxy
+const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
+// Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
+const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
+const uint32_t VIS_FLAG_NO_HISTORY		= 4;	// do not write the visibility the next frame reads
+// End of Code Modification - Vulkan Renderer Stage 6
+
+// Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
+// The material inputs of one instance (std430, 16 byte aligned): the textures, colors and texture
+// matrices of its first bump / diffuse / specular interaction, its PBR data and one emissive stage, with
+// the shader registers of this frame already evaluated. Mirrors Surface in shaders/scene.glsl.
+typedef struct {
+	uint32_t	flags;				// VK_SURFACE_*
+	uint32_t	diffuseTexture;		// bindless slot | sampler << 24 (black when missing)
+	uint32_t	bumpTexture;		// flat normal map when missing
+	uint32_t	specularTexture;	// black when missing
+	uint32_t	emissiveTexture;
+	uint32_t	pbrTexture;			// ORM: occlusion, roughness, metalness (white when missing)
+	float		roughness;			// < 0: from the ORM map
+	float		metalness;			// < 0: from the ORM map
+	float		diffuseColor[4];
+	float		specularColor[4];
+	float		emissiveColor[4];
+	float		diffuseMatrix[2][4];	// s, t rows: dot( row.xy, st ) + row.w
+	float		bumpMatrix[2][4];
+	float		specularMatrix[2][4];
+	float		emissiveMatrix[2][4];
+	// Code Modification - Vulkan Renderer Stage 12: blend layers (BlendLayers.h), VK_SURFACE_BLEND only
+	float		layerScale[4];		// st scale of layer 1-3, w = number of layers
+	uint32_t	layerTextures[9];	// bump, diffuse, specular of layer 1, 2, 3
+	float		blendContrast;
+	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp), VK_SURFACE_SSS only
+	uint32_t	sssTexture;			// subsurfaceMap, diffuse texture space
+	uint32_t	sssParms;			// unorm16 strength | unorm16 width / 4 << 16
+	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
+	uint32_t	vtBase;
+	uint32_t	vtInfo;
+	uint32_t	vtPad[2];
+	// End of Code Modification - Vulkan Renderer Stage 12
+} vkGpuSurface_t;
+typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// Code Modification - Vulkan Renderer Stage 12: std430 size of Surface
+
+const uint32_t VK_SURFACE_LIT				= 1;	// has interaction stages
+const uint32_t VK_SURFACE_PBR				= 2;	// pbrMap / pbrParms
+const uint32_t VK_SURFACE_EMISSIVE			= 4;	// emissiveTexture is used
+const uint32_t VK_SURFACE_VERTEX_COLOR		= 8;	// diffuse / specular modulated by the vertex color
+const uint32_t VK_SURFACE_INVERSE_VERTEX_COLOR = 16;	// ... by one minus the vertex color
+const uint32_t VK_SURFACE_EMISSIVE_VERTEX_COLOR = 32;	// emissive modulated by the vertex color
+const uint32_t VK_SURFACE_BLEND				= 64;	// Code Modification - Vulkan Renderer Stage 12: painted blend layers
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp)
+const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer params.ba)
+const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
+const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
+// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
+
+typedef struct {
+	int			numInstances;
+	int			numGeometries;
+	int			numPersistentIds;
+	int			numMeshlets;		// in the static pool
+	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
+	int			numDecals;			// Code Modification - Vulkan Renderer Stage 4: lit decal instances
+	int			numShadowOnly;		// Code Modification - Vulkan Renderer Stage 5: casters outside the view
+	uint64_t	staticPoolBytes;
+	uint64_t	dynamicPoolBytes;
+} vkSceneStats_t;
+
+void					VK_Scene_Init( void );
+void					VK_Scene_Shutdown( void );
+// builds the instances of a view and adds the scene upload pass to the graph; returns that pass, -1 when
+// the view has nothing to draw
+int						VK_Scene_BuildView( const viewDef_t *view );
+int						VK_Scene_NumInstances( void );
+int						VK_Scene_PersistentIdCapacity( void );
+// buffers of the current view, for the passes that follow the culling pass
+nvrhi::IBuffer *		VK_Scene_Instances( void );
+nvrhi::IBuffer *		VK_Scene_Geometries( void );
+nvrhi::IBuffer *		VK_Scene_Meshlets( void );
+nvrhi::IBuffer *		VK_Scene_MeshletVertices( void );
+nvrhi::IBuffer *		VK_Scene_MeshletTriangles( void );
+nvrhi::IBuffer *		VK_Scene_StaticVertices( void );
+nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
+nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
+nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
+// Code Modification - Vulkan Renderer Stage 4: material inputs (one vkGpuSurface_t per instance) and
+// the lit decal instances, in draw order
+nvrhi::IBuffer *		VK_Scene_Surfaces( void );
+const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
+const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+// End of Code Modification - Vulkan Renderer Stage 4
+const vkSceneStats_t &	VK_Scene_Stats( void );
+vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
+// Code Modification - Vulkan Renderer Stage 5: the ambient stage of a surface that the material pass took
+// as its emissive (-1: none); the forward ambient passes skip it so it isn't added twice
+int						VK_Scene_EmissiveStage( const drawSurf_t *surf );
+// true when the surface is drawn by the visibility buffer and material passes
+bool					VK_Scene_IsVisBufferSurface( const drawSurf_t *surf );
+// static geometry slot of a geometry table entry (-1: dynamic), for the BLAS cache
+int						VK_Scene_GeometrySlot( int geometry );
+// Code Modification - Tessellation LOD: a simplified level's geometry gives slot | level << VK_SLOT_LOD_SHIFT (its
+// BLAS is a separate static one); levels go up to VK_SLOT_MAX_LODS
+const int VK_SLOT_LOD_SHIFT = 24;
+const int VK_SLOT_MAX_LODS = 6;
+// End of Code Modification - Tessellation LOD
+// End of Code Modification - Vulkan Renderer Stage 5	// the visibility buffer fills in the visible count
+
+/*
+================================================================================================
+
+	Visibility buffer (vk_visbuffer.cpp)
+
+	Two phase GPU-driven occlusion culling and the visibility buffer raster:
+	  1. cull: instances visible last frame -> frustum / cone culled clusters
+	  2. raster those clusters (mesh shaders): depth + 32 bit ID per pixel
+	  3. HZB from that depth
+	  4. cull: every instance against the HZB (its visibility for the next frame); the ones not drawn in 1
+	     -> clusters, each tested against the HZB too
+	  5. raster those
+	The ID is cluster entry << 7 | triangle; the material pass reconstructs everything from it.
+
+================================================================================================
+*/
+
+void					VK_VisBuffer_Init( void );
+void					VK_VisBuffer_Shutdown( void );
+// adds the culling, raster and HZB passes of a view to the graph (after VK_Scene_BuildView)
+void					VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass );
+// r_vkShowVisBuffer: draws the IDs as colors into the window framebuffer
+void					VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd );
+nvrhi::ITexture *		VK_VisBuffer_IDs( void );
+nvrhi::ITexture *		VK_VisBuffer_Depth( void );
+nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
+nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
+// Code Modification - Vulkan Renderer Stage 4
+bool					VK_VisBuffer_HasView( void );	// this frame's passes were added
+void					VK_VisBuffer_RenderSize( int *width, int *height );
+void					VK_VisBuffer_ViewportRect( int rect[4] );	// top down, in the window framebuffer
+// End of Code Modification - Vulkan Renderer Stage 4
+// Code Modification - Vulkan Renderer Stage 5: the view's world to Vulkan clip space matrix (column major)
+void					VK_ViewProjection( const viewDef_t *view, float out[16] );
+// End of Code Modification - Vulkan Renderer Stage 5
+// Code Modification - Vulkan Renderer Stage 4
+
+/*
+================================================================================================
+
+	Materials (vk_material.cpp)
+
+	Compute material evaluation from the visibility buffer into the G-buffer:
+	  1. classify: 8x8 tiles -> per material type tile lists, VRCS shading rate per tile
+	  2. one indirect dispatch per material type: reconstruct the pixel's triangle, interpolate its
+	     attributes with analytic gradients, evaluate the material (once per VRCS group), write the
+	     G-buffer and per pixel motion vectors
+	  3. decals: lit decal geometry into premultiplied accumulation targets
+	  4. G-buffer update: blends the decals into the G-buffer
+	G-buffer (window sized, rendered in the top left area like the visibility buffer):
+	  albedo RGBA8 (rgb, occlusion), normal RG16 (octahedral, world), specular RGBA8 (rgb, roughness),
+	  params RGBA8 (metalness, shading model), emissive R11G11B10F, motion RG16F (uv now - uv last frame)
+
+================================================================================================
+*/
+
+void					VK_Material_Init( void );
+void					VK_Material_Shutdown( void );
+// adds the material, decal and G-buffer update passes (after VK_VisBuffer_AddPasses)
+void					VK_Material_AddPasses( const viewDef_t *view );
+// r_vkShowGBuffer
+void					VK_Material_DrawDebug( nvrhi::ICommandList *cmd );
+nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
+// Code Modification - Vulkan Renderer Stage 5: per pixel view distance (clip w, R32F), unaffected by depth
+// hacks: the lighting passes reconstruct world positions from it
+nvrhi::ITexture *		VK_Material_ViewDepth( void );
+bool					VK_Material_HasView( void );
+nvrhi::ITexture *		VK_Material_TileRates( void );
+// End of Code Modification - Vulkan Renderer Stage 5
+
+enum {
+	VK_GBUFFER_ALBEDO,
+	VK_GBUFFER_NORMAL,
+	VK_GBUFFER_SPECULAR,
+	VK_GBUFFER_PARAMS,
+	VK_GBUFFER_EMISSIVE,
+	VK_GBUFFER_MOTION,
+	VK_GBUFFER_COUNT
+};
+// End of Code Modification - Vulkan Renderer Stage 4
+
+// Code Modification - Vulkan Renderer Stage 5 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Ray tracing world (vk_raytrace.cpp)
+
+	Hardware ray tracing (ray queries) for shadows now, GI and reflections later.
+	  * BLAS: one per static geometry slot, built the first time the slot is seen and kept until the
+	    vertex cache frees it; per frame geometry (CPU skinning, deforms) gets a fast build every frame.
+	  * TLAS: rebuilt every frame from the view's instances plus the shadow casters outside the view, on
+	    the async compute queue when there is one. Instance custom index = scene instance index.
+	Masks: VK_RT_MASK_SHADOW for shadow casters, VK_RT_MASK_VISIBLE for everything (GI, reflections).
+
+================================================================================================
+*/
+
+const uint32_t VK_RT_MASK_SHADOW		= 1;
+const uint32_t VK_RT_MASK_VISIBLE		= 2;
+// Code Modification - Vulkan Renderer Stage 7b: solid surfaces (opaque and alpha tested, not the view
+// weapon or depth hacked models) for particle collisions; translucent surfaces, particles included, are
+// only VK_RT_MASK_VISIBLE.
+const uint32_t VK_RT_MASK_SOLID			= 4;
+
+void					VK_RT_Init( void );
+void					VK_RT_Shutdown( void );
+// the vertex cache freed a static geometry slot: its BLAS goes once the GPU can't use it anymore
+void					VK_RT_FreeSlot( int slot );
+// adds the BLAS and TLAS build passes of this view; returns the TLAS pass (-1: no TLAS this frame)
+int						VK_RT_AddPasses( int scenePass );
+nvrhi::rt::IAccelStruct *	VK_RT_TLAS( void );		// null until the first build
+
+/*
+================================================================================================
+
+	Lighting (vk_lighting.cpp)
+
+	Direct lighting of the G-buffer:
+	  1. light list: every stage of every view light (Doom 3 light shaders: projection and falloff
+	     images, texture matrices, shader parms), built on the CPU
+	  2. light tiles: 16x16 pixel tiles collect the lights whose screen rectangle and depth range touch them
+	  3. SSDO: screen space directional occlusion at half resolution (bent normal + visibility), blurred
+	  4. deferred lighting (compute): per pixel, the tile's lights with ray traced shadows, Doom 3's
+	     interaction model or GGX for PBR materials, SSDO contact shadows, plus emissive -> HDR image
+	  5. composite of the lit image into the view (frame list, after the graph)
+
+================================================================================================
+*/
+
+// one light stage (std430); mirrors Light in shaders/lighting_common.glsl
+typedef struct {
+	float		projectS[4];		// world space planes: s, t, q of the projection image
+	float		projectT[4];
+	float		projectQ[4];
+	float		falloff[4];			// r of the falloff image
+	float		origin[4];			// xyz: globalLightOrigin, w: unused
+	float		color[4];			// rgb: stage color * light scale
+	uint32_t	projectionTexture;	// bindless slot | sampler << 24
+	uint32_t	falloffTexture;
+	uint32_t	flags;				// VK_LIGHT_*
+	uint32_t	pad;
+	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
+	float		depthRange[4];		// min, max view distance of the light volume
+} vkGpuLight_t;
+
+const uint32_t VK_LIGHT_AMBIENT			= 1;	// ambient light shader: no normal, no specular, no shadow
+const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
+const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
+const uint32_t VK_LIGHT_PARALLEL		= 8;
+
+void					VK_Lighting_Init( void );
+void					VK_Lighting_Shutdown( void );
+// adds the light tile, SSDO and lighting passes (after VK_Material_AddPasses)
+void					VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass );
+// draws the lit image into the view's area of the window framebuffer; false when there was none
+bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
+// Code Modification - Vulkan Renderer Stage 6: the TLAS of this view's shadow rays (an empty one when the
+// view has none: *real is false then); NULL when the lighting passes didn't run
+nvrhi::rt::IAccelStruct *	VK_Lighting_FrameTlas( bool *real );
+// End of Code Modification - Vulkan Renderer Stage 6
+// End of Code Modification - Vulkan Renderer Stage 5 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Forward lighting of translucent surfaces (vk_forward.cpp)
+	The light interactions of the view lights' translucent surfaces, drawn additively on the frame list
+	after the lit image (the old renderer's translucent interaction passes, with ray traced shadows).
+
+================================================================================================
+*/
+void					VK_Forward_Init( void );
+void					VK_Forward_Shutdown( void );
+void					VK_Forward_DrawTranslucentInteractions( const viewDef_t *view );
+// End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 7 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Global illumination and volumetric fog (vk_gi.cpp)
+
+	World light grid, irradiance volumes (DDGI), world radiance cache, final gather to 2 band SH with
+	denoise and temporal accumulation, froxel volumetric fog. The lighting module adds the passes after
+	its light tile pass, reads the GI in the deferred lighting pass and applies the fog in its composite.
+
+================================================================================================
+*/
+
+// world bounds of a light (std430); mirrors LightBounds in shaders/light_grid.comp, one per vkGpuLight_t
+typedef struct {
+	float		mins[4];
+	float		maxs[4];
+} vkLightBounds_t;
+
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256), uploaded by the light tile pass
+	nvrhi::IBuffer *			lights;				// vkGpuLight_t list
+	const vkLightBounds_t *		bounds;
+	int							numLights;
+	nvrhi::rt::IAccelStruct *	tlas;				// the frame's TLAS or an empty one
+	bool						tlasReal;
+	bool						shadows;			// r_vkShadows
+	int							tlasPass;
+	int							lightTilePass;
+	int							renderWidth, renderHeight;
+} vkGIInputs_t;
+
+void					VK_GI_Init( void );
+void					VK_GI_Shutdown( void );
+// the targets the lighting module binds (GI result at gather resolution, fog volume)
+void					VK_GI_EnsureTargets( void );
+// adds the GI world, fog and gather passes; returns the pass the deferred lighting waits for, -1 for none
+int						VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in );
+bool					VK_GI_Active( void );				// this view has a GI result
+nvrhi::ITexture *		VK_GI_Irradiance( int channel );	// 0..2: SH of red, green, blue; 3: gather guide
+int						VK_GI_GatherScale( void );
+// fog of this view: params = near, far, slices, enabled
+bool					VK_GI_Fog( float params[4] );
+nvrhi::ITexture *		VK_GI_FogVolume( void );
+// Code Modification - Vulkan Renderer Stage 8: what the reflections share with the GI world
+void					VK_GI_WorldItems( nvrhi::BindingSetDesc &desc );	// GI constants, surfaces, volumes, radiance cache
+int						VK_GI_WorldPassHandle( void );		// the pass that shades the radiance cache, -1 for none
+bool					VK_GI_VolumesValid( void );			// the irradiance volumes hold light
+// End of Code Modification - Vulkan Renderer Stage 8
+// Code Modification - Vulkan Renderer Particles: the light table entry of a lit particle surface of the
+// current view (bindless slot of the table, entry index); false when the surface isn't lit
+bool					VK_GI_ParticleLight( const drawSurf_t *surf, int &slot, int &index );
+float					VK_GI_ParticleLightMin( void );
+// End of Code Modification - Vulkan Renderer Particles
+// End of Code Modification - Vulkan Renderer Stage 7 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Particle collisions (vk_particles.cpp)
+
+================================================================================================
+*/
+
+void					VK_Particles_Init( void );
+void					VK_Particles_Shutdown( void );
+// once per frame, in the first 3D view with a TLAS: the collision pass of the particles the front end
+// registered this frame (vk_particles.h)
+void					VK_Particles_AddPasses( int tlasPass );
+// the collided vertexes of a registered particle surface this frame; false: draw tri's own vertexes
+bool					VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, uint64_t *offset );
+// End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Embers of burning bodies (vk_embers.cpp)
+
+================================================================================================
+*/
+
+void					VK_Embers_Init( void );
+void					VK_Embers_Shutdown( void );
+// the main view: births on the CPU, the GPU simulation pass; the draw after the view's shader passes
+void					VK_Embers_AddPasses( const viewDef_t *view );
+void					VK_Embers_Draw( void );
+// vk_backend.cpp: additive world space quads with the stage program, color scaled by brightness
+void					VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes,
+											   idImage *image, float brightness );
+// the capsule shaped glow texture of the embers and sparks
+idImage *				VK_GlowCapsule( void );
+// buffers for count glow quads: simulation records, the vertexes the simulation writes, the fixed indexes
+bool					VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
+											nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes );
+
+// a point light that a particle effect gives off this frame (embers, spark bursts); VK_BuildLightList adds
+// them to the view's light list after the level's lights
+typedef struct {
+	idVec3					origin;
+	idVec3					color;
+	float					radius;
+	bool					shadows;
+} vkParticleLight_t;
+void					VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
+
+/*
+================================================================================================
+
+	GPU sparks (vk_sparks.cpp)
+
+================================================================================================
+*/
+
+void					VK_Sparks_Init( void );
+void					VK_Sparks_Shutdown( void );
+// the main view: the live sparks of this frame's emitters, their flight pass after the TLAS build
+void					VK_Sparks_AddPasses( const viewDef_t *view, int tlasPass );
+void					VK_Sparks_Draw( void );
+void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
+// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
+
+// Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Wind deformation of sway / flutter materials (vk_deform.cpp)
+
+================================================================================================
+*/
+
+void					VK_Deform_Init( void );
+void					VK_Deform_Shutdown( void );
+bool					VK_Deform_Wanted( const idMaterial *material );
+float					VK_Deform_MaxOffset( const idMaterial *material );
+// the GPU scene, per view: start, a job per deformed copy, buffers on the main thread, the dispatch in
+// the scene upload pass
+void					VK_Deform_BeginView( void );
+void					VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[16], const idBounds &bounds,
+							uint32_t staticFirst, uint32_t dynamicFirst, uint32_t count );
+void					VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices );
+void					VK_Deform_Record( nvrhi::ICommandList *cmd );
+// End of Code Modification - GPU Deformation /////////////////////////////////////////////////////////
+
+// Code Modification - Displacement Tessellation /////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Compute tessellation with height map displacement (vk_tessellation.cpp)
+
+================================================================================================
+*/
+
+// Code Modification - Tessellation LOD: the per surface job became a surface record plus work items, so every
+// base triangle gets its own level (from its edges' distance to the camera) and far surfaces draw simplified
+// index lists (fewer triangles than the original mesh). GPU records, mirrored in shaders/tess_common.glsl (std430).
+typedef struct {
+	uint32_t	src[4];		// static first vertex, static first index, source vertexes, first topology word
+	uint32_t	dst[4];		// first output vertex (flattened), first output triangle (flattened), height texture code, flags
+	float		parms[4];	// scale, bias, edge fade (world units), limit share of the shortest edge
+	float		eye[4];		// eye in object space, distance where the displacement has faded out
+	float		lod[4];		// height map texels per st unit, world units per target segment at distance 1, high pass mips, unused
+	float		heightMatrix[2][4];
+	uint32_t	vertexWords[4];	// first per vertex topology word, unused
+} vkTessSurface_t;
+
+const uint32_t VK_TESS_SURFACE_HIGHPASS = 1;	// vkTessSurface_t::dst[3]: displace by fine detail minus a coarse mip
+
+// a run of work: the surface's vertex copy, a run of base triangles drawn as they are, or one subdivided triangle
+typedef struct {
+	uint32_t	a[4];		// surface | type << 24, base triangle, levels ( n | e0 << 8 | e1 << 16 | e2 << 24 ) or count, first output vertex (flattened)
+	uint32_t	b[4];		// first output triangle (flattened), unused
+} vkTessItem_t;
+
+const uint32_t VK_TESS_ITEM_COPY = 0;
+const uint32_t VK_TESS_ITEM_RUN = 1;
+const uint32_t VK_TESS_ITEM_GRID = 2;
+
+// topology pool: per base triangle VK_TESS_TRI_WORDS (pinned edge bits, then each edge's two vertexes in canonical
+// order), then per vertex VK_TESS_VERT_WORDS (welded representative | pinned << 31, shortest edge, st units per
+// world unit, unused)
+const uint32_t VK_TESS_TRI_WORDS = 8;
+const uint32_t VK_TESS_VERT_WORDS = 4;
+
+// where a tessellated copy went, relative to the start of the view's tessellation area
+typedef struct {
+	uint32_t	firstVertex;
+	uint32_t	numVerts;
+	uint32_t	firstIndex;
+	uint32_t	numIndexes;
+	float		maxOffset;	// largest displacement (bounds grow by it)
+} vkTessOutput_t;
+// End of Code Modification - Tessellation LOD
+
+void					VK_Tess_Init( void );
+void					VK_Tess_Shutdown( void );
+void					VK_Tess_FreeSlot( int slot );
+bool					VK_Tess_Wanted( const drawSurf_t *surf );
+// Code Modification - Tessellation LOD: per view: start, a tessellated copy per surface (false = draw the original or
+// a simplified level), then the area's place in the dynamic pool, buffers on the main thread, the dispatches in
+// the scene upload pass
+void					VK_Tess_BeginView( const viewDef_t *view );
+bool					VK_Tess_Build( const drawSurf_t *surf, int slot, const idBounds &localBounds, uint32_t staticFirstVertex,
+							uint32_t staticFirstIndex, const void *verts, int numVerts, const void *indexes, int numIndexes,
+							uint32_t heightTexture, int heightWidth, int heightHeight, vkTessOutput_t &out );
+// a simplified index list (in the static index pool, relative to the slot's first vertex) whose error stays under
+// r_vkLodPixels at the surface's distance; false = draw the original. lod is 1 for the first simplified level.
+bool					VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
+							const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count );
+void					VK_Tess_PrepareView( nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *staticIndexes, nvrhi::IBuffer *dynamicVertices,
+							nvrhi::IBuffer *dynamicIndexes, uint32_t vertexBase, uint32_t indexBase );
+void					VK_Tess_Record( nvrhi::ICommandList *cmd );
+float					VK_Tess_DecalTolerance( void );		// largest displacement of the view, 0 when nothing is displaced
+void					VK_Tess_Stats( int &surfaces, int &triangles, int &lodSurfaces );
+int						VK_Tess_CulledTriangles( void );	// Code Modification - Tessellation Culling
+// the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
+bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
+void					VK_Scene_FreeIndexes( const vkRange_t &range );
+// End of Code Modification - Tessellation LOD
+// End of Code Modification - Displacement Tessellation ///////////////////////////////////////////////
+
+// Code Modification - GPU Ray Queries ////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Batched gameplay ray queries (vk_rayqueries.cpp)
+
+================================================================================================
+*/
+
+void					VK_RayQueries_Init( void );
+void					VK_RayQueries_Shutdown( void );
+// once per frame, in the first 3D view with a TLAS: the batch of queued rays
+void					VK_RayQueries_AddPasses( int tlasPass );
+// after the graph of that view was submitted
+void					VK_RayQueries_AfterExecute( void );
+// End of Code Modification - GPU Ray Queries /////////////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 8 ////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Reflections (vk_reflections.cpp)
+
+================================================================================================
+*/
+
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256)
+	nvrhi::ITexture *			litImage;			// read by the screen space reflections, the result is added to it
+	nvrhi::ITexture *			ssdo;				// blurred SSDO (specular occlusion)
+	nvrhi::rt::IAccelStruct *	tlas;
+	bool						tlasReal;
+	int							tlasPass;
+	int							renderWidth, renderHeight;
+} vkReflectionInputs_t;
+
+void					VK_Reflections_Init( void );		// after VK_GI_Init
+void					VK_Reflections_Shutdown( void );
+// adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
+int						VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in );
+// End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////
+
+// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp)
+void					VK_SSS_Init( void );
+void					VK_SSS_Shutdown( void );
+// blurs the skin pixels of the main view's lit image; returns the last pass, -1 when off
+int						VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int renderWidth, int renderHeight );
+// End of Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing (vk_vt.cpp, VirtualTexture.cpp)
+const uint32_t VK_VT_FEEDBACK		= 1;	// write the page requests of this view
+const uint32_t VK_VT_SHOW_LEVELS	= 2;	// vt_showLevels tint
+typedef struct {
+	float		cache[4];			// padded / size, border / size, page / size, trilinear
+	uint32_t	cacheTextures[4];	// texture codes of the diffuse, normal, specular, ORM cache layers
+	uint32_t	feedbackWidth;
+	uint32_t	feedbackScale;
+	float		lodBias;
+	uint32_t	flags;				// VK_VT_*
+} vkVTViewParms_t;
+void					VK_VT_Init( void );
+void					VK_VT_Shutdown( void );
+uint32_t				VK_VT_TableBase( int index );
+nvrhi::IBuffer *		VK_VT_TableBuffer( void );
+nvrhi::IBuffer *		VK_VT_FeedbackBuffer( void );
+// a virtual textured surface is in this frame's scene (feedback is only written then)
+void					VK_VT_NoteSurface( void );
+// streams in what earlier feedback asked for, uploads the page tables and fills the view's parameters
+void					VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTViewParms_t &out );
+int						VK_VT_RecordSlot( void );
+void					VK_VT_ClearFeedback( nvrhi::ICommandList *cmd );
+void					VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot );
+
+// Code Modification - Texture Streaming: MIP feedback of the material passes (vk_stream.cpp)
+void					VK_Stream_Init( void );
+void					VK_Stream_Shutdown( void );
+nvrhi::IBuffer *		VK_Stream_FeedbackBuffer( void );
+// push constant flags of the material passes for this view (0 = no feedback); polls finished readbacks
+uint32_t				VK_Stream_BeginView( bool historyView );
+void					VK_Stream_ClearFeedback( nvrhi::ICommandList *cmd );	// before the material passes
+void					VK_Stream_CopyFeedback( nvrhi::ICommandList *cmd );	// after them
+// End of Code Modification - Texture Streaming
+// End of Code Modification - Vulkan Renderer Stage 12
+
+/*
+================================================================================================
+
+	Resolve and post-processing (vk_post.cpp)
+
+================================================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 9 ////////////////////////////////////////////////////////
+void					VK_Post_Init( void );
+void					VK_Post_Shutdown( void );
+// before the view's passes: true when the view goes through the post chain. Then the view is drawn at render
+// resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
+bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
+bool					VK_Post_Active( void );
+void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
+// after all of the view's surfaces: temporal upscale and the post chain into the view's area
+void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
+// End of Code Modification - Vulkan Renderer Stage 9 /////////////////////////////////////////////////
+
+/*
+================================================================================================
+
+	Path tracer (vk_pathtracer.cpp)
+
+================================================================================================
+*/
+
+// Code Modification - Vulkan Renderer Stage 10 ///////////////////////////////////////////////////////
+typedef struct {
+	nvrhi::IBuffer *			lightingConstants;	// LightingConstants (binding 256)
+	nvrhi::IBuffer *			lights;				// this view's light list (the world light grid indexes it)
+	nvrhi::ITexture *			litImage;			// written instead of the deferred lighting pass
+	nvrhi::rt::IAccelStruct *	tlas;
+	bool						tlasReal;
+	int							tlasPass;
+	int							giPass;				// the GI world pass (light grid, volumes, radiance cache)
+	int							renderWidth, renderHeight;
+} vkPathTracerInputs_t;
+
+void					VK_PT_Init( void );		// after VK_GI_Init
+void					VK_PT_Shutdown( void );
+// after the GI passes: true when the path tracer lights this view (the deferred lighting and the
+// reflection passes are then left out)
+bool					VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in );
+void					VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc );	// the world light grid (slot 21)
+// End of Code Modification - Vulkan Renderer Stage 10 ////////////////////////////////////////////////
+
+/*
+================================================================================================
+
+	Dear ImGui renderer (vk_imgui.cpp)
+
+================================================================================================
+*/
+
+void					VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height );
+
+#endif // __VK_LOCAL_H__
+// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

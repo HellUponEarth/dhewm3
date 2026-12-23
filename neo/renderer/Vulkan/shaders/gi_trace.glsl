@@ -1,0 +1,200 @@
+// Code Modification - Vulkan Renderer Stage 7: rays into the scene for GI (probe rays, the per pixel final
+// gather): the closest hit (alpha tested casters run their alpha test), the hit surface's position,
+// normal, albedo and emissive from the scene buffers and its surface record, and the world radiance
+// cache's find / insert / request. Needs gi_common.glsl and rt_shadow.glsl first.
+
+layout( std430, set = 0, binding = 9 ) readonly buffer Surfaces { Surface surfaces[]; };
+
+layout( std430, set = 0, binding = 385 ) buffer CacheKeys { uint cacheKeys[]; };
+layout( std430, set = 0, binding = 386 ) buffer CacheEntries { CacheEntry cacheEntries[]; };
+layout( std430, set = 0, binding = 387 ) buffer CacheRequests { uint cacheRequests[]; };
+layout( std430, set = 0, binding = 388 ) buffer CacheCounter { uint cacheCounter[]; };
+
+const uint RT_MASK_GI			= 3u;		// shadow casters outside the view and the view's surfaces
+const float GI_ALBEDO_LOD		= 4.0;		// texture level for hit albedo: close to the average, cheap
+
+struct SceneHit {
+	vec3	position;
+	vec3	normal;		// geometric, facing the ray
+	vec3	albedo;
+	vec3	emissive;
+	float	t;
+	bool	backFace;	// the ray hit a one sided surface from behind
+};
+
+vec4 SampleLod( uint code, vec2 uv, float lod ) {
+	uint slot = code & 0xffffffu;
+	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
+	return textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, lod );
+}
+
+vec2 TransformSTRows( const vec4 rows[2], vec2 st ) {
+	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
+}
+
+vec3 SceneVertexPosition( bool dynamicPool, uint v ) {
+	uint f = v * DRAWVERT_FLOATS;
+	return dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
+		: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
+}
+
+vec2 SceneVertexST( bool dynamicPool, uint v ) {
+	uint f = v * DRAWVERT_FLOATS + 3u;
+	return dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
+}
+
+bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_GI, origin, 0.0, dir, tMax );
+	while ( rayQueryProceedEXT( q ) ) {
+		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
+			rayQueryConfirmIntersectionEXT( q );
+		}
+	}
+	if ( rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ) {
+		return false;
+	}
+	uint instanceIndex = rayQueryGetIntersectionInstanceCustomIndexEXT( q, true );
+	uint prim = uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, true ) );
+	vec2 bary = rayQueryGetIntersectionBarycentricsEXT( q, true );
+	hit.t = rayQueryGetIntersectionTEXT( q, true );
+	hit.position = origin + dir * hit.t;
+
+	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
+	// explicit layout decorations, which current spirv-val rejects for Function variables.
+	// End of Code Modification - Vulkan Renderer Validation Fix
+	Geometry geo = geometries[instances[instanceIndex].geometry];
+	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+	uint first = geo.firstIndex + prim * 3u;
+	uvec3 vi;
+	for ( uint c = 0u; c < 3u; c++ ) {
+		vi[c] = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
+	}
+	vec3 p0 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.x ) );
+	vec3 p1 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.y ) );
+	vec3 p2 = TransformPoint( instances[instanceIndex].model, SceneVertexPosition( dynamicPool, vi.z ) );
+	// Doom 3's front side is clockwise seen from the front: the front normal is ( p2 - p0 ) x ( p1 - p0 )
+	vec3 gn = cross( p2 - p0, p1 - p0 );
+	float len = length( gn );
+	gn = len > 1e-12 ? gn / len : -dir;
+	bool facing = dot( gn, dir ) < 0.0;
+	bool twoSided = ( instances[instanceIndex].flags & INSTANCE_TWO_SIDED ) != 0u;
+	bool backSided = ( instances[instanceIndex].flags & INSTANCE_BACK_SIDED ) != 0u;
+	hit.backFace = !twoSided && ( backSided ? facing : !facing );
+	hit.normal = facing ? gn : -gn;
+
+	vec3 w = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
+	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
+	Surface s = surfaces[instanceIndex];
+	if ( s.flags == 0u && s.diffuseTexture == 0u ) {
+		// ray tracing only casters carry no surface record: a neutral grey
+		hit.albedo = vec3( 0.5 );
+		hit.emissive = vec3( 0.0 );
+		return true;
+	}
+	hit.albedo = vec3( 0.0 );
+	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
+		hit.albedo = SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), GI_ALBEDO_LOD ).rgb * s.diffuseColor.rgb;
+		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 ) {
+			hit.albedo *= 1.0 - s.metalness;	// metals reflect, they don't scatter diffusely
+		}
+	}
+	hit.emissive = vec3( 0.0 );
+	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
+		hit.emissive = SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), GI_ALBEDO_LOD ).rgb * s.emissiveColor.rgb;
+	}
+	return true;
+}
+
+uint PackRGBA8( vec3 c ) {
+	return packUnorm4x8( vec4( clamp( c, 0.0, 1.0 ), 1.0 ) );
+}
+
+// the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
+// ~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
+// when it has no radiance yet or its radiance is older than cacheParams.w frames.
+uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
+	uint key, bucket;
+	float size;
+	CacheCell( p, n, key, bucket, size );
+	uint frame = gc.cacheParams.z;
+	uint index = ~0u;
+	bool inserted = false;
+	uint oldestSlot = bucket;
+	uint oldestUse = 0xffffffffu;
+	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
+		uint slot = bucket + i;
+		uint k = cacheKeys[slot];
+		if ( k == key ) {
+			index = slot;
+			break;
+		}
+		if ( k == 0u ) {
+			uint prev = atomicCompSwap( cacheKeys[slot], 0u, key );
+			if ( prev == 0u ) {
+				index = slot;
+				inserted = true;
+				break;
+			}
+			if ( prev == key ) {
+				index = slot;
+				break;
+			}
+			k = prev;
+		}
+		uint used = cacheEntries[slot].lastUsed;
+		if ( used < oldestUse ) {
+			oldestUse = used;
+			oldestSlot = slot;
+		}
+	}
+	if ( index == ~0u ) {
+		// full bucket: take over the least recently used entry, unless it was used this frame
+		if ( oldestUse == frame ) {
+			return ~0u;
+		}
+		uint oldKey = cacheKeys[oldestSlot];
+		if ( atomicCompSwap( cacheKeys[oldestSlot], oldKey, key ) != oldKey ) {
+			return ~0u;
+		}
+		index = oldestSlot;
+		inserted = true;
+	}
+	if ( inserted ) {
+		cacheEntries[index].positionSize = vec4( p, size );
+		cacheEntries[index].normal = packSnorm2x16( OctEncode( n ) );
+		cacheEntries[index].albedo = PackRGBA8( albedo );
+		cacheEntries[index].emissiveRG = packHalf2x16( emissive.rg );
+		cacheEntries[index].emissiveB = packHalf2x16( vec2( emissive.b, 0.0 ) );
+		cacheEntries[index].radiance = vec4( 0.0 );
+		cacheEntries[index].lastShaded = GI_NEVER;
+		cacheEntries[index].requested = 0u;
+	}
+	cacheEntries[index].lastUsed = frame;
+	uint shaded = inserted ? GI_NEVER : cacheEntries[index].lastShaded;
+	if ( shaded == GI_NEVER || frame - shaded >= gc.cacheParams.w ) {
+		if ( atomicExchange( cacheEntries[index].requested, frame ) != frame ) {
+			uint at = atomicAdd( cacheCounter[0], 1u );
+			if ( at < gc.cacheParams.y ) {
+				cacheRequests[at] = index;
+			}
+		}
+	}
+	return index;
+}
+
+// radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
+vec3 CacheRadiance( uint index, out bool shaded ) {
+	shaded = index != ~0u && cacheEntries[index].lastShaded != GI_NEVER;
+	return shaded ? cacheEntries[index].radiance.rgb : vec3( 0.0 );
+}
+
+// cosine weighted direction around n from two uniform numbers
+vec3 CosineDirection( vec3 n, vec2 u ) {
+	float r = sqrt( u.x );
+	float phi = 6.28318531 * u.y;
+	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 b = cross( n, t );
+	return normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * sqrt( max( 1.0 - u.x, 0.0 ) ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

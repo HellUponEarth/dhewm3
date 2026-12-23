@@ -1,0 +1,74 @@
+#version 460
+// Code Modification - Vulkan Renderer: see stage.vert.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require	// Code Modification - Vulkan Renderer Particles
+#include "common.glsl"
+
+layout( location = 0 ) in vec4 inTexCoord;
+layout( location = 1 ) in vec4 inColor;
+layout( location = 2 ) in vec3 inNormal;
+layout( location = 3 ) in vec3 inToEye;
+
+layout( location = 0 ) out vec4 outColor;
+
+void main() {
+	int slot = parms.texInfo.x;
+	int samp = parms.texInfo.y;
+	int type = parms.texInfo.z;
+	int texgen = parms.texInfo.w;
+
+	vec4 texel;
+	if ( texgen == TG_REFLECT_CUBE ) {
+		// per pixel reflection in object space, turned into a world space direction (environment.vfp)
+		vec3 N = normalize( inNormal );
+		vec3 toEye = normalize( inToEye );
+		vec3 R = 2.0 * dot( N, toEye ) * N - toEye;
+		vec3 W = vec3( dot( parms.modelMatrixX.xyz, R ), dot( parms.modelMatrixY.xyz, R ), dot( parms.modelMatrixZ.xyz, R ) );
+		texel = texture( samplerCube( texturesCube[slot], samplers[samp] ), W );
+	} else if ( type == TT_CUBE ) {
+		texel = texture( samplerCube( texturesCube[slot], samplers[samp] ), inTexCoord.xyz );
+	} else if ( type == TT_3D ) {
+		texel = texture( sampler3D( textures3D[slot], samplers[samp] ), inTexCoord.xyz / inTexCoord.w );
+	} else {
+		texel = texture( sampler2D( textures2D[slot], samplers[samp] ), inTexCoord.xy / inTexCoord.w );
+	}
+
+	vec4 color = texel * inColor;
+
+	// bumpInfo.z: preview lighting of the diffuse stage until the lighting passes exist (headlight)
+	if ( parms.bumpInfo.z != 0 ) {
+		float NdotE = abs( dot( normalize( inNormal ), normalize( inToEye ) ) );
+		color.rgb *= 0.25 + 0.75 * NdotE;
+	}
+
+	int func = int( parms.alphaTest.x );
+	if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
+		discard;
+	} else if ( func == ATEST_EQ_255 && color.a < 1.0 ) {
+		discard;
+	} else if ( func == ATEST_LT_128 && !( color.a < 0.5 ) ) {
+		discard;
+	} else if ( func == ATEST_GE_128 && !( color.a >= 0.5 ) ) {
+		discard;
+	}
+	// Code Modification - Vulkan Renderer Particles: see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
+	// The plain stage program leaves extra[] at 0 for everything else.
+	if ( parms.extra[3].x != 0.0 ) {
+		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( int( parms.extra[3].z ), 0 ), 0 ).rgb;
+		color.rgb *= max( light, vec3( parms.extra[3].w ) );
+	}
+	if ( parms.extra[0].x != 0.0 ) {
+		// the stored depth is (z_ndc + 1) / 2 of the Doom projection: view distance w = m14 / (z_ndc + m10)
+		float d = texelFetch( textures2D[int( parms.extra[0].y )], ivec2( gl_FragCoord.xy ), 0 ).r;
+		float zNdc = d * 2.0 - 1.0;
+		float denom = zNdc + parms.extra[2].x;
+		float sceneW = denom < -1e-6 ? parms.extra[2].y / denom : 1e30;
+		float fragW = 1.0 / gl_FragCoord.w;
+		float fade = clamp( ( sceneW - fragW ) * parms.extra[0].z, 0.0, 1.0 )
+			* clamp( ( fragW - parms.extra[2].z ) * parms.extra[0].w, 0.0, 1.0 );
+		color *= clamp( vec4( fade ) + parms.extra[1], 0.0, 1.0 );
+	}
+	// End of Code Modification - Vulkan Renderer Particles
+	outColor = color;
+}
+// End of Code Modification - Vulkan Renderer

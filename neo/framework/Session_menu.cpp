@@ -610,6 +610,14 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			// need to do this here to make sure com_frameTime is correct or the gui activates with a time that
 			// is "however long map load took" time in the past
 			common->GUIFrame( false, false );
+			// Code Modification - Skip Intro Videos: straight into the game without the intro movie
+			extern idCVar com_skipIntroVideos;
+			if ( com_skipIntroVideos.GetBool() ) {
+				menuSoundWorld->ClearAllSoundEmitters();
+				ExitMenu();
+				continue;
+			}
+			// End of Code Modification - Skip Intro Videos
 			SetGUI( guiIntro, NULL );
 			guiIntro->StateChanged( com_frameTime, true );
 			// stop playing the game sounds
@@ -1024,6 +1032,15 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "promptKey\n" );
 			continue;
 		}
+
+		// Code Modification - Remaster Settings Button: the d3remaster mod's main menu button opens the
+		// settings menu (F10) with the gore, gamepad, HUD and renderer options. Buffered like the F10
+		// binding, so the menu opens outside of the gui's event handling.
+		if ( !idStr::Icmp( cmd, "dhewm3Settings" ) ) {
+			cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "dhewm3Settings\n" );
+			continue;
+		}
+		// End of Code Modification - Remaster Settings Button
 
 		if ( !idStr::Icmp( cmd, "CheckUpdate" ) ) {
 			idAsyncNetwork::client.SendVersionCheck();

@@ -1,0 +1,60 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 4: the deferred G-buffer update: blends the accumulated
+// decals (decal.frag) into the material pass's G-buffer, before lighting reads it.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D decalAlbedo;
+layout( set = 0, binding = 1 ) uniform texture2D decalNormal;
+layout( set = 0, binding = 2 ) uniform texture2D decalSpecular;
+
+layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
+layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
+layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+
+layout( push_constant ) uniform UpdateParms {
+	ivec2	size;		// rendered area
+} parms;
+
+vec2 OctWrap( vec2 v ) {
+	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
+}
+
+vec2 EncodeNormal( vec3 n ) {
+	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
+	vec2 e = n.z >= 0.0 ? n.xy : OctWrap( n.xy );
+	return e * 0.5 + 0.5;
+}
+
+vec3 DecodeNormal( vec2 e ) {
+	e = e * 2.0 - 1.0;
+	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
+	float t = clamp( -n.z, 0.0, 1.0 );
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize( n );
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, parms.size ) ) ) {
+		return;
+	}
+	vec4 a = texelFetch( decalAlbedo, p, 0 );
+	if ( a.a <= 0.0 ) {
+		return;
+	}
+	vec4 n = texelFetch( decalNormal, p, 0 );
+	vec4 s = texelFetch( decalSpecular, p, 0 );
+	vec4 albedo = imageLoad( gAlbedo, p );
+	imageStore( gAlbedo, p, vec4( albedo.rgb * ( 1.0 - a.a ) + a.rgb, albedo.a ) );
+	vec3 normal = DecodeNormal( imageLoad( gNormal, p ).xy ) * ( 1.0 - n.a ) + n.xyz;
+	if ( dot( normal, normal ) > 1e-12 ) {
+		imageStore( gNormal, p, vec4( EncodeNormal( normalize( normal ) ), 0.0, 0.0 ) );
+	}
+	vec4 specular = imageLoad( gSpecular, p );
+	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 4

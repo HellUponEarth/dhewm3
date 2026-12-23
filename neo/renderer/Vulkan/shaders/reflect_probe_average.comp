@@ -1,0 +1,48 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 8: closes a probe capture. Averages the probe's smallest mip
+// (the roughest lobe, close to the average radiance over the sphere) and writes the slot's info: the cell
+// it now holds and, unless too many of its rays hit back faces (inside a wall), PROBE_STATE_VALID.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "reflect_common.glsl"
+
+layout( local_size_x = 64 ) in;
+
+layout( set = 0, binding = 26 ) uniform texture2DArray lastMip;		// a view of the smallest mip
+layout( std430, set = 0, binding = 27 ) readonly buffer CaptureCounters { uint captureCounters[]; };
+layout( std430, set = 0, binding = 394 ) buffer ProbeInfos { ProbeInfo probeInfos[]; };
+
+shared vec3 partial[64];
+
+void main() {
+	uint i = gl_LocalInvocationIndex;
+	if ( rc.captureCell.w < 0 ) {
+		return;
+	}
+	uint slot = uint( rc.captureCell.w );
+	int size = textureSize( lastMip, 0 ).x;
+	int texels = size * size * 6;
+	vec3 sum = vec3( 0.0 );
+	for ( int t = int( i ); t < texels; t += 64 ) {
+		int face = t / ( size * size );
+		int r = t - face * size * size;
+		sum += texelFetch( lastMip, ivec3( r % size, r / size, int( slot ) * 6 + face ), 0 ).rgb;
+	}
+	partial[i] = sum;
+	barrier();
+	for ( uint s = 32u; s > 0u; s >>= 1u ) {
+		if ( i < s ) {
+			partial[i] += partial[i + s];
+		}
+		barrier();
+	}
+	if ( i == 0u ) {
+		vec3 average = partial[0] / float( texels );
+		uint rays = uint( rc.probeOrigin.w * rc.probeOrigin.w * 6 );
+		bool valid = float( captureCounters[0] ) < PROBE_BACKFACE_LIMIT * float( rays );
+		probeInfos[slot].cell = ivec4( rc.captureCell.xyz, valid ? int( PROBE_STATE_VALID ) : 0 );
+		probeInfos[slot].average = vec4( average, Luminance( average ) );
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 8

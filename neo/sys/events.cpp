@@ -858,6 +858,45 @@ enum {
 };
 #endif // ! SDL_VERSION_ATLEAST(2, 24, 0)
 
+// Code Modification - Gamepad Rumble: the game asks for rumble with "in_rumble <low> <high> <ms>"
+// (damage taken, weapons firing); joy_rumble scales it and 0 turns it off.
+idCVar joy_rumble( "joy_rumble", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
+	"strength of gamepad rumble on damage and weapon fire (0 = off, 1 = full)", 0.0f, 2.0f );
+
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+static idList<SDL_GameController*> openGamepads;
+
+static void RememberGamepad( SDL_GameController* gc ) {
+	if ( gc != NULL && openGamepads.FindIndex( gc ) < 0 ) {
+		openGamepads.Append( gc );
+	}
+}
+#endif
+
+static void Rumble_f( const idCmdArgs &args ) {
+	if ( args.Argc() < 4 ) {
+		common->Printf( "usage: in_rumble <low frequency 0..1> <high frequency 0..1> <milliseconds>\n" );
+		return;
+	}
+	const float scale = joy_rumble.GetFloat();
+	if ( scale <= 0.0f || !in_useGamepad.GetBool() ) {
+		return;
+	}
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+	const Uint16 low = (Uint16)( idMath::ClampFloat( 0.0f, 1.0f, atof( args.Argv( 1 ) ) * scale ) * 65535.0f );
+	const Uint16 high = (Uint16)( idMath::ClampFloat( 0.0f, 1.0f, atof( args.Argv( 2 ) ) * scale ) * 65535.0f );
+	const Uint32 ms = (Uint32)idMath::ClampInt( 0, 2000, atoi( args.Argv( 3 ) ) );
+	for ( int i = 0; i < openGamepads.Num(); i++ ) {
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+		SDL_RumbleGamepad( openGamepads[i], low, high, ms );
+#else
+		SDL_GameControllerRumble( openGamepads[i], low, high, ms );
+#endif
+	}
+#endif
+}
+// End of Code Modification - Gamepad Rumble
+
 static void setGamepadType( SDL_GameController* gc )
 {
 #if SDL_VERSION_ATLEAST(2, 0, 12)
@@ -930,6 +969,7 @@ Sys_InitInput
 =================
 */
 void Sys_InitInput() {
+	cmdSystem->AddCommand( "in_rumble", Rumble_f, CMD_FL_SYSTEM, "gamepad rumble: in_rumble <low 0..1> <high 0..1> <ms>" );	// Code Modification - Gamepad Rumble
 	kbd_polls.SetGranularity(64);
 	mouse_polls.SetGranularity(64);
 
@@ -969,6 +1009,7 @@ void Sys_InitInput() {
 		SDL_GameController* gc = SDL_GameControllerOpen( joysticks[i] );
 		if ( gc != NULL ) {
 			setGamepadType( gc );
+			RememberGamepad( gc );	// Code Modification - Gamepad Rumble
 		}
 	}
 	SDL_free(joysticks);
@@ -985,6 +1026,7 @@ void Sys_InitInput() {
 		SDL_GameController* gc = SDL_GameControllerOpen( i );
 		if ( gc != NULL ) {
 			setGamepadType( gc );
+			RememberGamepad( gc );	// Code Modification - Gamepad Rumble
 		}
 	}
 #endif // gamecontroller/gamepad not supported in SDL1
@@ -1000,6 +1042,9 @@ void Sys_ShutdownInput() {
 	mouse_polls.Clear();
 	joystick_polls.Clear();
 	event_overflow.Clear();
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	openGamepads.Clear();	// Code Modification - Gamepad Rumble
+#endif
 }
 
 /*
@@ -1653,6 +1698,7 @@ sysEvent_t Sys_GetEvent() {
 			SDL_GameController* gc = SDL_GameControllerOpen( ev.jdevice.which );
 			if ( gc != NULL ) {
 				setGamepadType( gc );
+				RememberGamepad( gc );	// Code Modification - Gamepad Rumble
 			}
 			// TODO: hot swapping maybe.
 			//lbOnControllerPlugIn(event.jdevice.which);

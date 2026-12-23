@@ -1,0 +1,113 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 10: denoiser, edge avoiding a-trous wavelet filter (SVGF). One
+// iteration of a 5x5 B3 spline kernel with holes (step 1, 2, 4, ...), on the diffuse and the specular
+// signal at once. Weights stop at edges in view distance, normal and luminance, the luminance tolerance
+// scaled by the standard deviation (3x3 Gaussian of the variance), so noisy regions blur more than clean
+// ones. The variance is filtered with the squared weights for the next iteration. The first iteration's
+// result is also next frame's history.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#define PT_NO_LIGHTS
+#include "pt_common.glsl"
+#include "pt_denoise_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 6 ) uniform texture2D gSpecular;		// a: roughness
+layout( set = 0, binding = 31 ) uniform texture2D inDiffuse;		// rgb, a: variance
+layout( set = 0, binding = 32 ) uniform texture2D inSpecular;
+layout( set = 0, binding = 398, rgba16f ) uniform writeonly image2D outDiffuse;
+layout( set = 0, binding = 399, rgba16f ) uniform writeonly image2D outSpecular;
+layout( set = 0, binding = 402, rgba16f ) uniform writeonly image2D histDiffuse;
+layout( set = 0, binding = 403, rgba16f ) uniform writeonly image2D histSpecular;
+
+layout( push_constant ) uniform AtrousParms {
+	int		stepSize;
+	int		writeHistory;
+	int		pad0, pad1;
+} ap;
+
+const float KERNEL[3] = float[3]( 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0 );
+
+// 3x3 Gaussian of the variance around the pixel
+vec2 FilteredVariance( ivec2 pixel, ivec2 size ) {
+	const float g[2] = float[2]( 0.25, 0.125 );
+	vec2 v = vec2( 0.0 );
+	float sum = 0.0;
+	for ( int y = -1; y <= 1; y++ ) {
+		for ( int x = -1; x <= 1; x++ ) {
+			ivec2 q = clamp( pixel + ivec2( x, y ), ivec2( 0 ), size - 1 );
+			float w = g[abs( x )] * g[abs( y )];
+			v += vec2( texelFetch( inDiffuse, q, 0 ).a, texelFetch( inSpecular, q, 0 ).a ) * w;
+			sum += w;
+		}
+	}
+	return v / sum;
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	Guide g = LoadGuide( pixel );
+	vec4 cd = texelFetch( inDiffuse, pixel, 0 );
+	vec4 cs = texelFetch( inSpecular, pixel, 0 );
+	if ( g.w <= 0.0 ) {
+		imageStore( outDiffuse, pixel, cd );
+		imageStore( outSpecular, pixel, cs );
+		if ( ap.writeHistory != 0 ) {
+			imageStore( histDiffuse, pixel, cd );
+			imageStore( histSpecular, pixel, cs );
+		}
+		return;
+	}
+	vec2 sigma = sqrt( FilteredVariance( pixel, size ) );
+	float ld = Luma( cd.rgb ), ls = Luma( cs.rgb );
+	float rough = texelFetch( gSpecular, pixel, 0 ).a;
+	// smooth surfaces keep sharp reflections: a stricter normal test for the specular signal
+	float normalPowerS = mix( 4.0, 1.0, clamp( rough * 2.0, 0.0, 1.0 ) ) * pt.denoise.w;
+
+	vec3 sumD = vec3( 0.0 ), sumS = vec3( 0.0 );
+	vec2 sumV = vec2( 0.0 );
+	vec2 weightSum = vec2( 0.0 );
+	for ( int y = -2; y <= 2; y++ ) {
+		for ( int x = -2; x <= 2; x++ ) {
+			ivec2 q = pixel + ivec2( x, y ) * ap.stepSize;
+			if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
+				continue;
+			}
+			Guide gq = LoadGuide( q );
+			if ( gq.w <= 0.0 ) {
+				continue;
+			}
+			vec4 qd = texelFetch( inDiffuse, q, 0 );
+			vec4 qs = texelFetch( inSpecular, q, 0 );
+			float k = KERNEL[abs( x )] * KERNEL[abs( y )];
+			float wz = exp( -abs( gq.w - g.w ) / ( max( 0.01 * g.w, 1e-3 ) * float( ap.stepSize ) ) );
+			float nd = max( dot( gq.n, g.n ), 0.0 );
+			float wnD = pow( nd, pt.denoise.w );
+			float wnS = pow( nd, normalPowerS );
+			float wlD = exp( -abs( Luma( qd.rgb ) - ld ) / ( pt.denoise.z * sigma.x + 1e-4 ) );
+			float wlS = exp( -abs( Luma( qs.rgb ) - ls ) / ( pt.denoise.z * sigma.y + 1e-4 ) );
+			vec2 w = vec2( k * wz * wnD * wlD, k * wz * wnS * wlS );
+			sumD += qd.rgb * w.x;
+			sumS += qs.rgb * w.y;
+			sumV += vec2( qd.a, qs.a ) * w * w;
+			weightSum += w;
+		}
+	}
+	// the center always takes part (weight k * 1 * 1 * 1), so the sums are positive
+	vec4 rd = vec4( sumD / weightSum.x, sumV.x / ( weightSum.x * weightSum.x ) );
+	vec4 rs = vec4( sumS / weightSum.y, sumV.y / ( weightSum.y * weightSum.y ) );
+	imageStore( outDiffuse, pixel, rd );
+	imageStore( outSpecular, pixel, rs );
+	if ( ap.writeHistory != 0 ) {
+		imageStore( histDiffuse, pixel, rd );
+		imageStore( histSpecular, pixel, rs );
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 10

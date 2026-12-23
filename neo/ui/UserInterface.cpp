@@ -548,11 +548,44 @@ void idUserInterfaceLocal::Redraw( int _time ) {
 		}
 
 		time = _time;
+		// Code Modification - Widescreen HUD: lay out the HUD guis listed in hud_anchorGuis
+		const bool wasHudLayout = idDeviceContext::hudLayout;
+		idDeviceContext::hudLayout = IsAnchoredHud();
 		uiManagerLocal.dc.PushClipRect( uiManagerLocal.screenRect );
 		desktop->Redraw( 0, 0 );
 		uiManagerLocal.dc.PopClipRect();
+		idDeviceContext::hudLayout = wasHudLayout;
+		// End of Code Modification - Widescreen HUD
 	}
 }
+
+// Code Modification - Widescreen HUD
+bool idUserInterfaceLocal::IsAnchoredHud() const {
+	extern idCVar hud_anchor;
+	extern idCVar hud_anchorGuis;
+	if ( !hud_anchor.GetBool() || ( desktop->GetFlags() & WIN_MENUGUI ) ) {
+		return false;
+	}
+	idStr list = hud_anchorGuis.GetString();
+	idStr file = source;
+	file.BackSlashesToSlashes();
+	int start = 0;
+	while ( start <= list.Length() ) {
+		int end = list.Find( ',', start );
+		if ( end < 0 ) {
+			end = list.Length();
+		}
+		idStr entry = list.Mid( start, end - start );
+		entry.StripLeading( ' ' );
+		entry.StripTrailing( ' ' );
+		if ( entry.Length() && file.Icmp( entry ) == 0 ) {
+			return true;
+		}
+		start = end + 1;
+	}
+	return false;
+}
+// End of Code Modification - Widescreen HUD
 
 void idUserInterfaceLocal::DrawCursor() {
 	if ( !desktop || desktop->GetFlags() & WIN_MENUGUI ) {

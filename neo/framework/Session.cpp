@@ -35,9 +35,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EventLoop.h"
 #include "renderer/ModelManager.h"
 
+#include "framework/EngineCore.h" // Code Modification - Render Thread
 #include "framework/Session_local.h"
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #if defined(__AROS__)
 #define CDKEY_FILEPATH CDKEY_FILE
@@ -64,6 +66,10 @@ idCVar	idSessionLocal::com_numQuicksaves( "com_numQuicksaves", "4", CVAR_SYSTEM|
                                            "number of quicksaves to keep before overwriting the oldest", 1, 99 );
 idCVar	idSessionLocal::com_disableAutoSaves( "com_disableAutoSaves", "0", CVAR_SYSTEM|CVAR_ARCHIVE|CVAR_BOOL,
                                               "Don't create Autosaves when entering a new map" );
+// Code Modification - Skip Intro Videos: the intro movie after "New Game" (guis/intro.gui)
+idCVar	com_skipIntroVideos( "com_skipIntroVideos", "0", CVAR_SYSTEM|CVAR_ARCHIVE|CVAR_BOOL,
+                             "start a new game without the intro movie" );
+// End of Code Modification - Skip Intro Videos
 
 idSessionLocal		sessLocal;
 idSession			*session = &sessLocal;
@@ -2470,6 +2476,17 @@ idSessionLocal::PacifierUpdate
 */
 void idSessionLocal::PacifierUpdate() {
 	if ( !insideExecuteMapChange ) {
+		// Code Modification - Studio Map Loading: Studio loads a map's images as one batch, outside a map
+		// change, from inside its frame; the window's events are still handled meanwhile (input only goes
+		// into the event and ImGui queues) so the OS doesn't call the window not responding
+		if ( Studio_IsEditing() ) {
+			const int now = Sys_Milliseconds();
+			if ( now - lastPacifierTime >= 100 ) {
+				lastPacifierTime = now;
+				Sys_GenerateEvents();
+			}
+		}
+		// End of Code Modification - Studio Map Loading
 		return;
 	}
 
@@ -2511,6 +2528,12 @@ void idSessionLocal::Draw() {
 	D3P_ScopedCPUSample(Session_Draw);
 	bool fullConsole = false;
 
+	// Code Modification - Studio Editor: while the level editor is open it draws its own scene instead
+	// of the menus or the game; the console and wipes below are still drawn on top as usual
+	if ( Studio_IsEditing() && !insideExecuteMapChange ) {
+		Studio_DrawScene();
+	} else
+	// End of Code Modification - Studio Editor
 	if ( insideExecuteMapChange ) {
 		if ( guiLoading ) {
 			guiLoading->Redraw( com_frameTime );
@@ -2612,7 +2635,12 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	D3P_ScopedCPUSample(Session_UpdateScreen);
 #ifdef _WIN32
 
-	if ( com_editors ) {
+	// Code Modification - Studio Editor: Studio keeps EDITOR_AAS in com_editors while it is open (entityDefs
+	// are then parsed without precaching their media), but it draws in the game window, not in a tool window.
+	// Sys_IsWindowVisible() looks at win32.hWnd, which the SDL builds never set, so this check stopped every
+	// frame on Windows from the moment Studio opened: the editor never appeared and the process sat idle.
+	if ( com_editors && !Studio_IsEditing() ) {
+	// End of Code Modification - Studio Editor
 		if ( !Sys_IsWindowVisible() ) {
 			return;
 		}
@@ -2860,6 +2888,14 @@ void idSessionLocal::Frame() {
 
 	int	gameTicsToRun = latchedTicNumber - lastGameTic;
 	int i;
+	// Code Modification - Render Thread: frame pipelining. The game logic of this frame runs while the render
+	// thread (r_renderThread) runs the back end of the previous frame. Only the game tics overlap: renderer
+	// entry points that touch GPU resources (image and model loads, level loads, screenshots) wait for the
+	// back end first, and the back end reads only its render snapshot, never live entity or light defs.
+	if ( gameTicsToRun > 0 ) {
+		EngineCore_OpenRenderWindow();
+	}
+	// End of Code Modification - Render Thread
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
 		RunGameTic();
 		if ( !mapSpawned ) {
@@ -2871,6 +2907,9 @@ void idSessionLocal::Frame() {
 			break;
 		}
 	}
+	// Code Modification - Render Thread: end of the overlap, the back end is idle again after this
+	EngineCore_CloseRenderWindow();
+	// End of Code Modification - Render Thread
 }
 
 /*

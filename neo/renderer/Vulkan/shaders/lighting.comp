@@ -1,0 +1,239 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 5: deferred direct lighting of the G-buffer (compute). Every
+// pixel loops over its light tile's lights: Doom 3's interaction model (diffuse + the specular table, the
+// light's projection and falloff images) or GGX for PBR materials, a ray traced shadow per light (ray
+// queries into the TLAS, alpha tested casters included), and the SSDO contact shadow; then adds its
+// emissive. With VRCS a coarse group (low contrast, dark or fast moving tile, decided by the material
+// pass) lights one pixel and shares it, like the material pass shared its G-buffer values.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#include "lighting_common.glsl"
+#include "pbr_brdf.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#define NUM_SAMPLERS 36
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 4 ) uniform texture2D ssdo;			// half resolution, blurred
+layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 6 ) uniform texture2D gSpecular;
+layout( set = 0, binding = 7 ) uniform texture2D gParams;
+layout( set = 0, binding = 8 ) uniform texture2D gEmissive;
+layout( std430, set = 0, binding = 9 ) readonly buffer TileLights { uint tileLights[]; };
+layout( set = 0, binding = 10 ) uniform texture2D tileRates;		// VRCS rate of each 8x8 tile (material pass)
+// Code Modification - Vulkan Renderer Stage 7: the resolved GI irradiance at gather resolution (one 2 band SH
+// per gather pixel and channel) and the gather's guide (octahedral normal, view distance, hit distance)
+layout( set = 0, binding = 18 ) uniform texture2D giR;
+layout( set = 0, binding = 19 ) uniform texture2D giG;
+layout( set = 0, binding = 20 ) uniform texture2D giB;
+layout( set = 0, binding = 21 ) uniform texture2D giGuide;
+
+vec3 GIOctDecode( vec2 e ) {
+	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
+	float t = clamp( -n.z, 0.0, 1.0 );
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize( n );
+}
+
+// cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
+// four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
+// the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
+vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
+	int scale = int( lc.options.z );
+	ivec2 size = ( ivec2( lc.renderSize.xy ) + scale - 1 ) / scale;
+	vec2 fp = ( vec2( pixel ) - float( scale - 1 ) * 0.5 ) / float( scale );
+	ivec2 base = ivec2( floor( fp ) );
+	vec2 f = fp - vec2( base );
+	vec4 r = vec4( 0.0 ), g = vec4( 0.0 ), b = vec4( 0.0 );
+	float weightSum = 0.0;
+	float tolerance = max( 0.05 * w, 1e-3 );
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 o = ivec2( i & 1, i >> 1 );
+		ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
+		vec4 s = texelFetch( giGuide, q, 0 );
+		if ( s.z <= 0.0 ) {
+			continue;
+		}
+		float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) + 1e-3;
+		wb *= exp( -abs( s.z - w ) / tolerance );
+		wb *= pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
+		r += texelFetch( giR, q, 0 ) * wb;
+		g += texelFetch( giG, q, 0 ) * wb;
+		b += texelFetch( giB, q, 0 ) * wb;
+		weightSum += wb;
+	}
+	if ( weightSum <= 0.0 ) {
+		return vec3( 0.0 );
+	}
+	r /= weightSum;
+	g /= weightSum;
+	b /= weightSum;
+	const float y0 = 0.282095;		// Y0
+	const float y1 = 0.325735;		// 2 / 3 * Y1
+	return max( vec3( y0 * r.x + y1 * dot( r.yzw, n ), y0 * g.x + y1 * dot( g.yzw, n ), y0 * b.x + y1 * dot( b.yzw, n ) ), vec3( 0.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 7
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	// rgb HDR, a 1 where a surface is
+
+shared uint sharedIds[64];
+shared vec3 sharedLit[64];
+
+// Code Modification - Vulkan Renderer Stage 6: the shadow rays and the specular table are shared with the
+// forward interaction pass (rt_shadow.glsl)
+#include "rt_shadow.glsl"
+// End of Code Modification - Vulkan Renderer Stage 6
+
+vec3 LightPixel( ivec2 pixel ) {
+	float w = texelFetch( viewDepth, pixel, 0 ).r;
+	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
+	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
+	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
+	vec3 emissive = texelFetch( gEmissive, pixel, 0 ).rgb;
+	uint model = uint( params.g * 255.0 + 0.5 );
+	if ( model == SHADING_UNLIT ) {
+		return emissive;
+	}
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+
+	vec4 contact = vec4( n, 1.0 );
+	bool useSsdo = ( lc.options.x & LIGHTING_SSDO ) != 0u;
+	if ( useSsdo ) {
+		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
+		vec4 s = texelFetch( ssdo, min( pixel / 2, halfSize - 1 ), 0 );
+		contact = vec4( normalize( s.xyz * 2.0 - 1.0 ), s.w );
+	}
+	// shadow ray origin: off the surface towards the viewer and along the normal, further away from the
+	// camera where the reconstructed position is less precise
+	float bias = lc.shadow.x + lc.shadow.y * w;
+	vec3 rayOrigin = p + n * bias + v * bias;
+	float noise = InterleavedGradientNoise( vec2( pixel ), lc.options.y );
+
+	uint tile = uint( pixel.x ) / LIGHT_TILE + ( uint( pixel.y ) / LIGHT_TILE ) * lc.counts.y;
+	uint base = tile * ( lc.counts.w + 1u );
+	uint count = tileLights[base];
+	vec3 total = vec3( 0.0 );
+	for ( uint i = 0u; i < count; i++ ) {
+		Light l = lights[tileLights[base + 1u + i]];
+		if ( pixel.x < l.rect.x || pixel.x > l.rect.z || pixel.y < l.rect.y || pixel.y > l.rect.w ) {
+			continue;
+		}
+		vec4 p4 = vec4( p, 1.0 );
+		float q = dot( l.projectQ, p4 );
+		if ( q <= 0.0 ) {
+			continue;
+		}
+		vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
+		vec3 light = SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
+		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+			continue;
+		}
+		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
+			// ambient light shaders: no direction, so no normal and no specular
+			total += albedoOcc.rgb * light;
+			continue;
+		}
+		vec3 lv = l.origin.xyz - p;
+		vec3 ld = normalize( lv );
+		float nl = dot( n, ld );
+		if ( nl <= 0.0 ) {
+			continue;
+		}
+		float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+		vec3 color;
+		if ( pbr ) {
+			color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
+		} else {
+			vec3 h = normalize( ld + v );
+			// Code Modification - Vulkan Renderer Stage 6: the specular map counts twice, as in the stock
+			// interaction program ("modulate by the specular map * 2") and the old GLSL ports
+			color = ( albedoOcc.rgb + specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale ) ) * nl;
+			// End of Code Modification - Vulkan Renderer Stage 6
+		}
+		color *= light;
+		if ( useSsdo ) {
+			// contact shadow: light from the closed side of the hemisphere is blocked nearby
+			float open = clamp( contact.w + dot( contact.xyz, ld ) * ( 1.0 - contact.w ), 0.0, 1.0 );
+			color *= mix( 1.0, open, lc.ssdo.y );
+		}
+		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
+			vec3 target = l.origin.xyz;
+			if ( lc.shadow.z > 0.0 ) {
+				// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
+				vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
+				vec3 b = cross( ld, t );
+				float a = noise * 6.28318531;
+				float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
+				target += ( t * cos( a ) + b * sin( a ) ) * r;
+			}
+			color *= TraceShadow( rayOrigin, target );
+		}
+		total += color;
+	}
+	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse. The gather's SH holds the irradiance E
+	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the
+	// albedo the way a direct light of that color would. SSDO's visibility restores the small scale
+	// occlusion that the simplified ray traced world misses.
+	if ( ( lc.options.x & LIGHTING_GI ) != 0u ) {
+		float visibility = useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0;
+		total += albedoOcc.rgb * GIIrradiance( pixel, w, n ) * ( visibility * lc.ssdo.w );
+	}
+	// End of Code Modification - Vulkan Renderer Stage 7
+	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)
+	return total * albedoOcc.a + emissive;
+}
+
+void main() {
+	// 2x2 quads are consecutive invocations, so a VRCS group's pixels share a wave (as in the material pass)
+	uint i = gl_LocalInvocationIndex;
+	uint quad = i >> 2u;
+	uvec2 local = uvec2( ( i & 1u ) + ( quad & 3u ) * 2u, ( ( i >> 1u ) & 1u ) + ( quad >> 2u ) * 2u );
+	ivec2 pixel = ivec2( gl_WorkGroupID.xy * 8u + local );
+	bool inside = all( lessThan( pixel, ivec2( lc.renderSize.xy ) ) );
+
+	uint id = inside ? texelFetch( ids, pixel, 0 ).r : VIS_EMPTY;
+	sharedIds[i] = id;
+	uvec2 rate = uvec2( 1u );
+	if ( ( lc.options.x & LIGHTING_VRCS ) != 0u ) {
+		rate = uvec2( texelFetch( tileRates, ivec2( gl_WorkGroupID.xy ), 0 ).rg + 0.5 ) + 1u;
+	}
+	barrier();
+
+	uvec2 leaderLocal = local & ~( rate - 1u );
+	uint leaderQuad = ( leaderLocal.x >> 1u ) + ( leaderLocal.y >> 1u ) * 4u;
+	uint leader = leaderQuad * 4u + ( leaderLocal.x & 1u ) + ( leaderLocal.y & 1u ) * 2u;
+	uint leaderId = sharedIds[leader];
+	bool shade = id != VIS_EMPTY;
+	if ( shade && leader != i && leaderId != VIS_EMPTY ) {
+		shade = ( leaderId >> VIS_TRI_BITS ) != ( id >> VIS_TRI_BITS );	// another cluster: an edge
+	}
+	vec3 lit = vec3( 0.0 );
+	if ( shade ) {
+		lit = LightPixel( pixel );
+		sharedLit[i] = lit;
+	}
+	barrier();
+	if ( !inside ) {
+		return;
+	}
+	if ( id == VIS_EMPTY ) {
+		imageStore( litImage, pixel, vec4( 0.0 ) );
+		return;
+	}
+	if ( !shade ) {
+		lit = sharedLit[leader];
+	}
+	imageStore( litImage, pixel, vec4( lit, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 5

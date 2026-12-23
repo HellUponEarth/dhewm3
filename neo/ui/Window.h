@@ -467,6 +467,9 @@ protected:
 	idWinInt	cstAnchorTo;		// for anchor transitions
 	idWinFloat	cstAnchorFactor;	// for anchor transitions
 	bool		cstNoClipBackground;
+	// Code Modification - Widescreen HUD: anchor picked for this draw by hud_anchor (not saved)
+	int			cstAutoAnchor;
+	// End of Code Modification - Widescreen HUD
 	//#modified-fva; END
 };
 

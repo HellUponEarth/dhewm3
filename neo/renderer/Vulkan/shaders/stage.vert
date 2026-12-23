@@ -1,0 +1,52 @@
+#version 460
+// Code Modification - Vulkan Renderer: one material stage, the fixed function pipeline of the old
+// renderer's shader passes (texgens, texture matrix, vertex color modes) as a shader.
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout( location = 0 ) in vec3 inPosition;
+layout( location = 1 ) in vec2 inTexCoord;
+layout( location = 2 ) in vec3 inNormal;
+layout( location = 3 ) in vec4 inColor;
+layout( location = 4 ) in vec3 inTexCoord3;	// skybox texgen coordinates (second vertex stream)
+
+layout( location = 0 ) out vec4 outTexCoord;
+layout( location = 1 ) out vec4 outColor;
+layout( location = 2 ) out vec3 outNormal;
+layout( location = 3 ) out vec3 outToEye;
+
+out gl_PerVertex {
+	vec4 gl_Position;
+	float gl_ClipDistance[1];
+};
+// Code Modification - Vulkan Renderer Stage 6: fog and blend lights draw with depth func equal over the
+// depth pass; every pipeline with this shader must compute the same positions
+invariant gl_Position;
+// End of Code Modification - Vulkan Renderer Stage 6
+
+void main() {
+	vec4 position = vec4( inPosition, 1.0 );
+	gl_Position = parms.mvp * position;
+	// OpenGL's depth range [-1, 1] to Vulkan's [0, 1]
+	gl_Position.z = ( gl_Position.z + gl_Position.w ) * 0.5;
+	gl_ClipDistance[0] = dot( position, parms.clipPlane );
+
+	vec4 tc;
+	int texgen = parms.texInfo.w;
+	if ( texgen == TG_DIFFUSE_CUBE ) {
+		tc = vec4( inNormal, 1.0 );
+	} else if ( texgen == TG_SKYBOX_CUBE ) {
+		tc = vec4( inTexCoord3, 1.0 );
+	} else if ( texgen == TG_SCREEN ) {
+		tc = vec4( dot( position, parms.texGenS ), dot( position, parms.texGenT ), 0.0, dot( position, parms.texGenQ ) );
+	} else {
+		tc = vec4( inTexCoord, 0.0, 1.0 );
+	}
+	// the texture matrix transforms s and t, r and q pass through like with glMatrixMode( GL_TEXTURE )
+	outTexCoord = vec4( dot( parms.texMatrixS, tc ), dot( parms.texMatrixT, tc ), tc.z, tc.w );
+
+	outColor = ( inColor * parms.vertexColorScale + parms.vertexColorAdd ) * parms.color;
+	outNormal = inNormal;
+	outToEye = parms.localViewOrigin.xyz - inPosition;
+}
+// End of Code Modification - Vulkan Renderer

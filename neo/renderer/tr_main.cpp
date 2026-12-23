@@ -38,7 +38,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
-#include "renderer/tr_postprocess.h"	// Code Modification - Temporal Anti-Aliasing
 
 //====================================================================
 
@@ -955,9 +954,6 @@ void R_SetupProjection( viewDef_t * viewDef ) {
 	viewDef->projectionMatrix[7] = 0;
 	viewDef->projectionMatrix[11] = -1;
 	viewDef->projectionMatrix[15] = 0;
-
-	// Code Modification - Temporal Anti-Aliasing: per frame sub pixel offset (only when r_taa is on)
-	R_PostProcess_JitterProjection( viewDef );
 }
 
 /*
@@ -1138,6 +1134,10 @@ void R_RenderView( viewDef_t *parms ) {
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists
 	R_AddModelSurfaces();
+
+	// Code Modification - Liquid Ripples: entities moving through the liquid surfaces just added
+	R_LiquidRipples_Update( tr.viewDef );
+	// End of Code Modification - Liquid Ripples
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_RemoveUnecessaryViewLights();

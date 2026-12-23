@@ -1,0 +1,85 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 12: separable screen space subsurface scattering for skin
+// (r_sss), the OpenGL post-process pass on the Vulkan lit image. After Jimenez et al., "Separable
+// Subsurface Scattering" (2015): one horizontal and one vertical pass of a 1D kernel built from the sum of
+// gaussians skin diffusion profile (d'Eon and Luebke, GPU Gems 3 chapter 14) in vk_sss.cpp. The kernel is
+// in world units and scaled to pixels by the view distance of the center pixel, so the scattering looks
+// the same at any distance. Samples that are not skin, or lie on another surface (distance jump), are
+// replaced by the center color, which keeps light from bleeding over silhouettes. Samples are nearest
+// texels (no filtering): a filtered sample could mix in a pixel the first pass didn't write. The mask (strength,
+// width / 4) is in the blue and alpha of the G-buffer params, written by the material pass. Pixels that
+// are not skin are left alone in both passes: the second pass only reads the first one's output where the
+// mask is set, so the lit image needs no copy.
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 256, std140 ) uniform SSSConstants {
+	vec4	kernel[25];		// rgb = weight, a = offset in -1..1 of the width; [0] = center
+	vec4	size;			// render width, height, unused
+	vec4	parms;			// strength, width (world units), depth tolerance, longest step in pixels
+	vec4	proj;			// projectionMatrix[0], [5], samples, 1 = debug view of the mask
+} sss;
+
+layout( push_constant ) uniform SSSPush {
+	uint	horizontal;
+	uint	last;			// the second pass, which shows the debug view
+} pc;
+
+layout( set = 0, binding = 0 ) uniform texture2D srcImage;
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;	// clip w (vk_material.cpp)
+layout( set = 0, binding = 2 ) uniform texture2D gParams;	// ba = strength, width / 4
+layout( set = 0, binding = 3 ) uniform utexture2D ids;		// visibility buffer: empty pixels keep stale G-buffer texels
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D dstImage;
+
+const uint VIS_EMPTY = 0xffffffffu;
+
+vec2 Mask( ivec2 p ) {
+	if ( texelFetch( ids, p, 0 ).r == VIS_EMPTY ) {
+		return vec2( 0.0 );
+	}
+	return texelFetch( gParams, p, 0 ).ba;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, ivec2( sss.size.xy ) ) ) ) {
+		return;
+	}
+	vec2 m = Mask( p );
+	if ( sss.proj.w > 0.5 && pc.last != 0u ) {
+		imageStore( dstImage, p, vec4( m.x, m.y, 0.0, 1.0 ) );
+		return;
+	}
+	if ( m.x <= 0.001 ) {
+		return;
+	}
+	vec4 c = texelFetch( srcImage, p, 0 );
+	float s = clamp( m.x * sss.parms.x, 0.0, 2.0 );
+	float dist = texelFetch( viewDepth, p, 0 ).r;
+	float width = sss.parms.y * m.y * 4.0;
+	bool horizontal = pc.horizontal != 0u;
+	vec2 dir = horizontal ? vec2( 1.0, 0.0 ) : vec2( 0.0, 1.0 );
+	float projScale = horizontal ? sss.proj.x : sss.proj.y;
+	float pixels = horizontal ? sss.size.x : sss.size.y;
+	float stepPixels = min( 0.5 * projScale * width / max( dist, 0.01 ) * pixels, sss.parms.w );
+	float tolerance = max( width * sss.parms.z, 0.01 );
+	int samples = int( sss.proj.z );
+
+	vec3 sum = c.rgb * sss.kernel[0].rgb;
+	for ( int i = 1; i < 25; i++ ) {
+		if ( i >= samples ) {
+			break;
+		}
+		vec2 pos = clamp( vec2( p ) + 0.5 + dir * stepPixels * sss.kernel[i].a, vec2( 0.5 ), sss.size.xy - 0.5 );
+		ivec2 q = ivec2( pos );
+		float sm = Mask( q ).x;
+		float w = clamp( 1.0 - abs( texelFetch( viewDepth, q, 0 ).r - dist ) / tolerance, 0.0, 1.0 ) * step( 0.001, sm );
+		// the first pass doesn't write pixels without the mask: never read them
+		vec3 sc = w > 0.0 ? texelFetch( srcImage, q, 0 ).rgb : c.rgb;
+		sum += mix( c.rgb, sc, w ) * sss.kernel[i].rgb;
+	}
+	// strength > 1 overshoots the blur slightly: clamp so it can't go negative
+	imageStore( dstImage, p, vec4( max( mix( c.rgb, sum, s ), vec3( 0.0 ) ), c.a ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 12

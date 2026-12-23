@@ -1,0 +1,152 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7b: particle collisions with the ray tracing world. One
+// invocation per particle. Doom 3 particles are analytic (idParticleStage::ParticleOrigin): the CPU
+// samples each particle's path at evenly spaced ages from 0 to its current age, in model space, and
+// writes its quad at the end of the path. This pass walks the sampled path with ray queries against the
+// solid scene (opaque and alpha tested surfaces, on or off screen). Without a hit nothing changes. At the
+// first hit the particle leaves its path: it bounces (normal speed times the bounce factor, tangential
+// speed reduced by the friction) and flies on ballistically under the stage's gravity, bouncing again,
+// until its current age; a particle too slow to leave the surface rests on it. The quad's vertexes move by
+// the difference between that position and the path's end. Stateless: the result only depends on the
+// particle's age, so every view and every frame agree without a particle pool.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#define RT_SOLID_PROXIES	// Code Modification - Tessellation Ray Tracing Proxy: collision rays keep every proxy hit
+#include "rt_shadow.glsl"
+
+struct ParticleRecord {
+	uvec4	info;		// first vertex (in the vertex buffer), vertex count, first sample, surface
+	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments,
+						// trail points of an aimed particle (0: a single quad)
+};
+
+struct ParticleSurface {
+	vec4	model[3];	// rows of the model to world matrix
+	vec4	inverse[3];	// rows of the inverse of its 3x3 part (world offset -> model offset)
+	vec4	accel;		// gravity acceleration (world units / s^2, world space), unused
+};
+
+layout( set = 0, binding = 256 ) uniform ParticleConstants {
+	uvec4	counts;		// particles, most bounces, ballistic steps, unused
+	vec4	params;		// bounce, friction, rest speed (world units / s), unused
+} pc;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Records { ParticleRecord records[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer Samples { vec4 samples[]; };
+layout( std430, set = 0, binding = 2 ) readonly buffer Surfaces { ParticleSurface particleSurfaces[]; };
+layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
+
+// Code Modification - Vulkan Renderer Particles: TraceSolid and the flight are shared with the GPU sparks
+#include "particle_trace.glsl"
+// End of Code Modification - Vulkan Renderer Particles
+
+vec3 Bounce( vec3 velocity, vec3 normal ) {
+	return BounceWith( velocity, normal, pc.params.x, pc.params.y );	// Code Modification - Vulkan Renderer Particles
+}
+
+// Code Modification - Vulkan Renderer Particles: flies a bounced particle on for the given time (see
+// FlyWith in particle_trace.glsl, shared with the GPU sparks)
+vec3 Fly( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel, float lift ) {
+	return FlyWith( position, velocity, normal, remaining, accel, lift, pc.counts.z, pc.counts.y, pc.params.x, pc.params.y, pc.params.z );
+}
+
+// a world space offset in the particle model's space
+vec3 ModelOffset( ParticleSurface s, vec3 w ) {
+	return vec3( dot( s.inverse[0].xyz, w ), dot( s.inverse[1].xyz, w ), dot( s.inverse[2].xyz, w ) );
+}
+
+void MoveVertex( uint vertex, vec3 offset ) {
+	uint f = vertex * DRAWVERT_FLOATS;
+	vertexes[f] += offset.x;
+	vertexes[f + 1u] += offset.y;
+	vertexes[f + 2u] += offset.z;
+}
+// End of Code Modification - Vulkan Renderer Particles
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= pc.counts.x ) {
+		return;
+	}
+	ParticleRecord r = records[index];
+	ParticleSurface s = particleSurfaces[r.info.w];
+	float age = r.params.x;
+	float lift = r.params.y;
+	uint segments = uint( r.params.z );
+	if ( age <= 0.0 || segments == 0u ) {
+		return;
+	}
+	float segmentTime = age / float( segments );
+
+	// walk the analytic path
+	vec3 a = TransformPoint( s.model, samples[r.info.z].xyz );
+	vec3 position = vec3( 0.0 ), velocity = vec3( 0.0 ), normal = vec3( 0.0, 0.0, 1.0 );
+	float time = 0.0;
+	bool collided = false;
+	for ( uint k = 0u; k < segments; k++ ) {
+		vec3 b = TransformPoint( s.model, samples[r.info.z + k + 1u].xyz );
+		vec3 d = b - a;
+		float len = length( d );
+		float tHit;
+		vec3 n;
+		if ( len > 1e-4 && TraceSolid( a, d / len, len + SEGMENT_OVERLAP, tHit, n ) ) {
+			float f = min( tHit / len, 1.0 );
+			position = a + d * f + n * lift;
+			velocity = d / segmentTime;
+			normal = n;
+			time = ( float( k ) + f ) * segmentTime;
+			collided = true;
+			break;
+		}
+		a = b;
+	}
+	if ( !collided ) {
+		return;
+	}
+
+	// Code Modification - Vulkan Renderer Particles: the flight after the first hit is in Fly(), so the trail
+	// points of aimed particles (sparks) can each fly to their own, earlier age
+	vec3 accel = s.accel.xyz;
+	vec3 bounced = Bounce( velocity, normal );
+	uint trailPoints = uint( r.params.w );
+	if ( trailPoints == 0u ) {
+		// move the quad: the CPU placed it at the path's end (the last sample)
+		vec3 end = TransformPoint( s.model, samples[r.info.z + segments].xyz );
+		vec3 offset = ModelOffset( s, Fly( position, bounced, normal, age - time, accel, lift ) - end );
+		for ( uint v = 0u; v < r.info.y; v++ ) {
+			MoveVertex( r.info.x + v, offset );
+		}
+		return;
+	}
+	// an aimed trail: point j is the head of quad j (vertexes 0, 1) and the tail of quad j - 1 (vertexes 2, 3);
+	// points older than the hit are still on their original path
+	uint trailBase = r.info.z + segments + 1u;
+	for ( uint j = 0u; j < trailPoints; j++ ) {
+		vec4 original = samples[trailBase + j];
+		if ( original.w <= time ) {
+			break;		// older points come later in the list
+		}
+		vec3 offset = ModelOffset( s, Fly( position, bounced, normal, original.w - time, accel, lift )
+			- TransformPoint( s.model, original.xyz ) );
+		if ( j + 1u < trailPoints ) {
+			MoveVertex( r.info.x + j * 4u, offset );
+			MoveVertex( r.info.x + j * 4u + 1u, offset );
+		}
+		if ( j > 0u ) {
+			MoveVertex( r.info.x + ( j - 1u ) * 4u + 2u, offset );
+			MoveVertex( r.info.x + ( j - 1u ) * 4u + 3u, offset );
+		}
+	}
+	// End of Code Modification - Vulkan Renderer Particles
+}
+// End of Code Modification - Vulkan Renderer Stage 7b

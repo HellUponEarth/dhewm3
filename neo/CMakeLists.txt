@@ -51,14 +51,22 @@ include(TestBigEndian)
 option(CORE			"Build the core" ON)
 option(BASE			"Build the base game code" ON)
 option(D3XP			"Build the d3xp game code" ON)
-if(MSVC)
-	option(TOOLS		"Build the tools game code (Visual Studio+SDL2/SDL3 only)" OFF)
-endif()
+# Code Modification - Vulkan Renderer Stage 12: the old MFC editors (TOOLS) drew with OpenGL and were removed
+# with the OpenGL renderer; the in-engine Studio editor replaces them.
+set(TOOLS OFF)
+# End of Code Modification - Vulkan Renderer Stage 12
 option(DEDICATED	"Build the dedicated server" OFF)
 option(ONATIVE		"Optimize for the host CPU" OFF)
 option(SDL2			"Use SDL2 instead of SDL1.2" ON)
 option(SDL3			"Use SDL3 instead of SDL2 or SDL1.2" OFF)
 option(IMGUI		"Build with Dear ImGui integration - requires SDL2/SDL3 and C++11" ON)
+# Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer is the only renderer of the engine
+# executable (requires SDL2/SDL3 and C++17); the dedicated server has none.
+set(VULKAN ON)
+# End of Code Modification - Vulkan Renderer Stage 12
+# Code Modification - Jolt Physics
+option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPhysics, MIT) - requires C++17" ON)
+# End of Code Modification - Jolt Physics
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -260,6 +268,20 @@ if(NOT IMGUI)
 	set (CMAKE_CXX_STANDARD 98)
 endif()
 
+# Code Modification - Vulkan Renderer: the new renderer (renderer/Vulkan) and NVRHI (libs/nvrhi, MIT) need
+# C++17, which is only enabled for the engine executable and the nvrhi library. Nothing links against a
+# Vulkan SDK: SDL loads the Vulkan loader at runtime and the headers are in libs/vulkan (Apache-2.0).
+if(VULKAN)
+	if(CORE AND NOT SDL2 AND NOT SDL3)
+		message(FATAL_ERROR "The engine needs SDL2 or SDL3 (the Vulkan renderer doesn't support SDL1.2)")
+	elseif(NOT CORE)
+		set(VULKAN OFF)
+	else()
+		message(STATUS "Vulkan renderer enabled")
+	endif()
+endif()
+# End of Code Modification - Vulkan Renderer
+
 if(DEFINED ENV{MSYSTEM})
 	message(STATUS "Detected MSYS or similar environment. Using alternate curl path")
 	set(CURL_NO_CURL_CMAKE ON)
@@ -315,13 +337,6 @@ set(D3_COMPILER_IS_CLANG FALSE)
 set(D3_COMPILER_IS_GCC_OR_CLANG FALSE)
 
 if(MSVC)
-	# This is required for tools on windows.
-	find_package(MFC)
-	
-	if(TOOLS AND NOT MFC_FOUND)
-		message(SEND_ERROR "MFC ('Microsoft Foundation Classes for C++') couldn't be found, but is needed for TOOLS!")
-		message(FATAL_ERROR "If you're using VS2013, you'll also need the 'Multibyte MFC Library for Visual Studio 2013': https://www.microsoft.com/en-us/download/details.aspx?id=40770 (VS2015 and 2017 include that in the default MFC package)")
-	endif()
 
 else() # not MSVC
 
@@ -637,6 +652,7 @@ set(src_renderer
 	renderer/Model_beam.cpp
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
+	renderer/LiquidRipples.cpp
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
@@ -647,14 +663,14 @@ set(src_renderer
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
 	renderer/RenderSystem_init.cpp
+	renderer/RenderThread.cpp		# Code Modification - Render Thread
+	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp
 	renderer/RenderWorld_load.cpp
 	renderer/RenderWorld_portals.cpp
 	renderer/VertexCache.cpp
-	renderer/draw_arb2.cpp
-	renderer/draw_common.cpp
-	renderer/tr_backend.cpp
+	renderer/RenderCommon.cpp # Code Modification - Vulkan Renderer Stage 12: helpers kept from the OpenGL renderer
 	renderer/tr_deform.cpp
 	renderer/tr_font.cpp
 	renderer/tr_guisurf.cpp
@@ -663,15 +679,11 @@ set(src_renderer
 	renderer/tr_main.cpp
 	renderer/tr_orderIndexes.cpp
 	renderer/tr_polytope.cpp
-	renderer/tr_postprocess.cpp
-	renderer/tr_particlefx.cpp
-	renderer/tr_render.cpp
 	renderer/tr_rendertools.cpp
 	renderer/tr_shadowbounds.cpp
 	renderer/tr_stencilshadow.cpp
-	renderer/tr_shadowmap.cpp
 	renderer/VirtualTexture.cpp
-	renderer/tr_clustered.cpp
+	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
@@ -693,12 +705,72 @@ endfunction()
 
 add_globbed_headers(src_renderer "renderer")
 
+# Code Modification - Vulkan Renderer: compiled into the engine executable only (not the dedicated server)
+set(src_vulkan
+	renderer/Vulkan/vk_backend.cpp
+	renderer/Vulkan/vk_graph.cpp
+	renderer/Vulkan/vk_scene.cpp
+	renderer/Vulkan/vk_visbuffer.cpp
+	renderer/Vulkan/vk_material.cpp
+	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
+	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
+	renderer/Vulkan/vk_gi.cpp			# Code Modification - Vulkan Renderer Stage 7
+	renderer/Vulkan/vk_particles.cpp	# Code Modification - Vulkan Renderer Stage 7b
+	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
+	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
+	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
+	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
+	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
+	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
+	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
+	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
+	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
+	renderer/Vulkan/vk_tessellation.cpp	# Code Modification - Displacement Tessellation
+	renderer/Vulkan/vk_rayqueries.cpp	# Code Modification - GPU Ray Queries
+	renderer/Vulkan/vk_device.cpp
+	renderer/Vulkan/vk_glemu.cpp
+	renderer/Vulkan/vk_imgui.cpp
+	renderer/Vulkan/vk_shaders.cpp
+)
+
+set(src_nvrhi
+	libs/nvrhi/src/common/aftermath.cpp
+	libs/nvrhi/src/common/format-info.cpp
+	libs/nvrhi/src/common/misc.cpp
+	libs/nvrhi/src/common/state-tracking.cpp
+	libs/nvrhi/src/common/utils.cpp
+	libs/nvrhi/src/validation/validation-commandlist.cpp
+	libs/nvrhi/src/validation/validation-device.cpp
+	libs/nvrhi/src/vulkan/vulkan-allocator.cpp
+	libs/nvrhi/src/vulkan/vulkan-buffer.cpp
+	libs/nvrhi/src/vulkan/vulkan-commandlist.cpp
+	libs/nvrhi/src/vulkan/vulkan-compute.cpp
+	libs/nvrhi/src/vulkan/vulkan-constants.cpp
+	libs/nvrhi/src/vulkan/vulkan-device.cpp
+	libs/nvrhi/src/vulkan/vulkan-graphics.cpp
+	libs/nvrhi/src/vulkan/vulkan-meshlets.cpp
+	libs/nvrhi/src/vulkan/vulkan-queries.cpp
+	libs/nvrhi/src/vulkan/vulkan-queue.cpp
+	libs/nvrhi/src/vulkan/vulkan-raytracing.cpp
+	libs/nvrhi/src/vulkan/vulkan-resource-bindings.cpp
+	libs/nvrhi/src/vulkan/vulkan-shader.cpp
+	libs/nvrhi/src/vulkan/vulkan-staging-texture.cpp
+	libs/nvrhi/src/vulkan/vulkan-state-tracking.cpp
+	libs/nvrhi/src/vulkan/vulkan-texture.cpp
+	libs/nvrhi/src/vulkan/vulkan-upload.cpp
+)
+# End of Code Modification - Vulkan Renderer
+
 set(src_framework
 	framework/CVarSystem.cpp
 	framework/CmdSystem.cpp
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/MemorySystem.cpp # Code Modification - Memory System
+	framework/EngineCore.cpp # Code Modification - Engine Core
+	framework/StreamingIO.cpp # Code Modification - Streaming I/O
 	framework/Console.cpp
 	framework/DemoFile.cpp
 	framework/DeclAF.cpp
@@ -716,6 +788,19 @@ set(src_framework
 	framework/EngineModule.cpp # Code Modification - Engine Modules
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
+	# Code Modification - Studio Editor: the in-engine level editor
+	framework/studio/Studio.cpp
+	framework/studio/StudioDoc.cpp
+	framework/studio/StudioScene.cpp
+	framework/studio/StudioBrush.cpp
+	framework/studio/StudioPatch.cpp
+	framework/studio/StudioPaint.cpp
+	framework/studio/StudioPreview.cpp
+	framework/studio/StudioMaterialEditor.cpp
+	framework/studio/StudioFxEditor.cpp
+	framework/studio/Studio.h
+	framework/studio/StudioLocal.h
+	# End of Code Modification - Studio Editor
 	framework/EditField.cpp
 	framework/EventLoop.cpp
 	framework/File.cpp
@@ -896,7 +981,25 @@ set(src_idlib
 	idlib/Base64.cpp
 	idlib/Timer.cpp
 	idlib/Heap.cpp
+	# Code Modification - SIMD SoA Math
+	idlib/math/SimdSoA.cpp
+	idlib/math/SimdSoA_SSE41.cpp
+	idlib/math/SimdSoA_AVX2.cpp
+	# End of Code Modification - SIMD SoA Math
 )
+
+# Code Modification - SIMD SoA Math: only these two files are compiled for SSE4.1 / AVX2 + FMA. idSIMDSoA picks
+# them at runtime after checking the CPU, so the rest of the engine (and the game DLLs) still run on any x86 CPU.
+# Other architectures compile them as empty stubs and use the scalar kernels.
+if(cpu STREQUAL "x86_64" OR cpu STREQUAL "x86")
+	if(MSVC)
+		set_source_files_properties(idlib/math/SimdSoA_AVX2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+	else()
+		set_source_files_properties(idlib/math/SimdSoA_SSE41.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1")
+		set_source_files_properties(idlib/math/SimdSoA_AVX2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+	endif()
+endif()
+# End of Code Modification - SIMD SoA Math
 
 add_globbed_headers(src_idlib "idlib")
 
@@ -952,6 +1055,9 @@ set(src_game
 	game/PlayerView.cpp
 	game/Projectile.cpp
 	game/ProcAnim.cpp
+	game/Gore.cpp	# Code Modification - Gore
+	game/Dismember.cpp	# Code Modification - Dismemberment
+	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -997,6 +1103,7 @@ set(src_game
 	game/physics/Physics_Parametric.cpp
 	game/physics/Physics_Player.cpp
 	game/physics/Physics_RigidBody.cpp
+	game/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	game/physics/Physics_Static.cpp
 	game/physics/Physics_StaticMulti.cpp
 	game/physics/Push.cpp
@@ -1028,6 +1135,9 @@ set(src_d3xp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
+	d3xp/Gore.cpp	# Code Modification - Gore
+	d3xp/Dismember.cpp	# Code Modification - Dismemberment
+	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
@@ -1073,6 +1183,7 @@ set(src_d3xp
 	d3xp/physics/Physics_Parametric.cpp
 	d3xp/physics/Physics_Player.cpp
 	d3xp/physics/Physics_RigidBody.cpp
+	d3xp/physics/JoltWorld.cpp # Code Modification - Jolt Physics
 	d3xp/physics/Physics_Static.cpp
 	d3xp/physics/Physics_StaticMulti.cpp
 	d3xp/physics/Push.cpp
@@ -1116,92 +1227,12 @@ set(src_tools
 
 # TODO: add_globbed_headers(src_tools "tools/guied")
 
-# Begin normal tools code
-if (TOOLS AND MFC_FOUND AND MSVC)
-	set(ALLOWRESOURCES ON)
-	# Common files.
-	file(GLOB src_comafx "tools/comafx/*.cpp")
-	add_globbed_headers(src_comafx "tools/comafx")
-	file(GLOB_RECURSE src_tools_common "tools/common/*.cpp")
-	add_globbed_headers(src_tools_common "tools/common")
-
-	#Compilers.
-	# DG: this is always added, why add it again? file(GLOB src_compiler_renderbump "neo/tools/compilers/renderbump/*.cpp")
-	file(GLOB src_compiler_roqvq	  "tools/compilers/roqvq/*.cpp") # FIXME: some of those were added before
-	add_globbed_headers(src_compiler_roqvq "tools/compilers/roqvq")
-	#tools
-	# Articulated Frame editor.
-	file(GLOB src_afeditor "tools/af/*.cpp")
-	add_globbed_headers(src_afeditor "tools/af")
-	# Declaration editor
-	file(GLOB src_decleditor "tools/decl/*.cpp")
-	add_globbed_headers(src_decleditor "tools/decl")
-	# GUI Editor.
-	file(GLOB src_gui_editor "tools/guied/*.cpp")
-	add_globbed_headers(src_gui_editor "tools/guied")
-	# Material editor
-	file(GLOB src_materialeditor "tools/materialeditor/*.cpp")
-	add_globbed_headers(src_materialeditor "tools/materialeditor")
-	# Particle Editor
-	file(GLOB src_particleeditor "tools/particle/*.cpp")
-	add_globbed_headers(src_particleeditor "tools/particle")
-	# PDA editor
-	file(GLOB src_pdaeditor "tools/pda/*.cpp")
-	add_globbed_headers(src_pdaeditor "tools/pda")
-	# Radiant ( Map editor )
-	file(GLOB src_map_editor "tools/radiant/*.cpp")
-	add_globbed_headers(src_map_editor "tools/radiant")
-	# Script editor
-	file(GLOB src_script_editor "tools/script/*.cpp")
-	add_globbed_headers(src_script_editor "tools/script")
-	# Script Debugger
-	set(src_debuggerClient
-		tools/debugger/DebuggerClient.h
-		tools/debugger/DebuggerClient.cpp
-		tools/debugger/DebuggerApp.h
-		tools/debugger/DebuggerApp.cpp
-		tools/debugger/DebuggerQuickWatchDlg.h
-		tools/debugger/DebuggerQuickWatchDlg.cpp
-		tools/debugger/DebuggerWindow.h
-		tools/debugger/DebuggerWindow.cpp
-		tools/debugger/DebuggerFindDlg.h
-		tools/debugger/DebuggerFindDlg.cpp
-	)
-	set(src_script_debugger
-		${src_debuggerServer}
-		${src_debuggerClient}
-	)
-	# sound editor?
-	file(GLOB src_sound_editor "tools/sound/*.cpp")
-	add_globbed_headers(src_sound_editor "tools/sound")
-	
-
-	# The numerous tools in a nice list.
-	list(APPEND src_editor_tools
-		${src_comafx}
-		${src_tools_common}
-		${src_compiler_renderbump}
-		${src_afeditor}
-		${src_decleditor}
-		${src_gui_editor}
-		${src_materialeditor}
-		${src_particleeditor}
-		${src_pdaeditor}
-		${src_map_editor}
-		${src_script_editor}
-		${src_sound_editor}
-		${src_script_debugger}
-		"tools/edit_public.h"
-		"tools/edit_gui_common.h"
-		)
-	SET(CMAKE_MFC_FLAG 2)
-	set(TOOLS_DEFINES "ID_ALLOW_TOOLS;_AFXDLL")
-else()
-	set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
-	list(APPEND src_editor_tools
-		${src_debuggerServer}
-	)
-endif()
+# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
+set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
+list(APPEND src_editor_tools
+	${src_debuggerServer}
+)
+# End of Code Modification - Vulkan Renderer Stage 12
 
 
 if(AROS)
@@ -1354,6 +1385,49 @@ endforeach()
 # kept out of src_core: source_group(TREE) only accepts files inside this source tree
 source_group("private modules" FILES ${DHEWM3_PRIVATE_MODULE_SOURCES})
 # End of Code Modification - Engine Modules
+# Code Modification - Jolt Physics: Jolt Physics 5.7 (MIT) with its own CMake file, pinned to what the
+# engine needs: no GPU compute, debug renderer, profiler, object streams or install rules; the DLL MSVC runtime
+# like the rest of dhewm3; cross platform determinism (the same simulation on every platform, for demos and
+# multiplayer); no AVX so it runs on every x86-64 CPU; warnings not as errors. Only the engine includes Jolt's
+# headers; game DLLs use the abstract idPhysicsService (framework/PhysicsService.h).
+if(JOLT AND NOT CORE AND NOT DEDICATED)
+	set(JOLT OFF)
+endif()
+if(JOLT)
+	foreach(opt USE_STATIC_MSVC_RUNTIME_LIBRARY JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE
+			ENABLE_ALL_WARNINGS ENABLE_INSTALL ENABLE_OBJECT_STREAM DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
+			PROFILER_IN_DEBUG_AND_RELEASE INTERPROCEDURAL_OPTIMIZATION FLOATING_POINT_EXCEPTIONS_ENABLED
+			USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD USE_ASSERTS
+			TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER)
+		set(${opt} OFF CACHE BOOL "" FORCE)
+	endforeach()
+	set(CROSS_PLATFORM_DETERMINISTIC ON CACHE BOOL "" FORCE)
+	add_subdirectory(libs/JoltPhysics/Build ${CMAKE_BINARY_DIR}/jolt EXCLUDE_FROM_ALL)
+	set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	message(STATUS "Jolt Physics service enabled")
+endif()
+
+function(d3_add_jolt target)
+	target_sources(${target} PRIVATE framework/JoltPhysics.cpp)
+	target_compile_definitions(${target} PRIVATE D3_JOLT)
+	target_link_libraries(${target} Jolt)
+	set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	# Jolt's inline math in its headers must be compiled like Jolt: the SSE4.2 instructions it was built for
+	# and no fused multiply-add (or the simulation differs between builds)
+	if(NOT MSVC)
+		if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i.86|x86")
+			set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_OPTIONS "-msse4.2;-mpopcnt;-ffp-contract=off")
+		else()
+			set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+		endif()
+	elseif(WIN32)
+		set_source_files_properties(framework/JoltPhysics.cpp PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
+	endif()
+	if(WIN32 AND NOT MSVC)
+		set_property(SOURCE framework/JoltPhysics.cpp APPEND PROPERTY COMPILE_DEFINITIONS NOMINMAX)
+	endif()
+endfunction()
+# End of Code Modification - Jolt Physics
 
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
@@ -1374,6 +1448,42 @@ if(CORE)
 
 	target_include_directories(${DHEWM3BINARY} PRIVATE "${CMAKE_SOURCE_DIR}/libs/imgui")
 
+	# Code Modification - Vulkan Renderer
+	if(VULKAN)
+		add_library(nvrhi STATIC ${src_nvrhi})
+		set_target_properties(nvrhi PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+		target_include_directories(nvrhi PUBLIC "${CMAKE_SOURCE_DIR}/libs/nvrhi/include" "${CMAKE_SOURCE_DIR}/libs/vulkan/include")
+		target_include_directories(nvrhi PRIVATE "${CMAKE_SOURCE_DIR}/libs/nvrhi/src")
+		target_compile_definitions(nvrhi PUBLIC NVRHI_WITH_AFTERMATH=0)
+		if(WIN32)
+			# the platform define changes Vulkan-Hpp's dispatcher layout, so the engine must see it too
+			target_compile_definitions(nvrhi PUBLIC VK_USE_PLATFORM_WIN32_KHR)
+			target_compile_definitions(nvrhi PRIVATE NOMINMAX)
+			# windows.h comes in through vulkan.h there; the old editors still use its min / max macros
+			set_source_files_properties(${src_vulkan} PROPERTIES COMPILE_DEFINITIONS NOMINMAX)
+		endif()
+		if(MSVC)
+			# Vulkan-Hpp needs big object files
+			target_compile_options(nvrhi PRIVATE /bigobj)
+		endif()
+
+		target_sources(${DHEWM3BINARY} PRIVATE ${src_vulkan})
+		source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX neo FILES ${src_vulkan})
+		set_target_properties(${DHEWM3BINARY} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+		if(MSVC)
+			target_compile_options(${DHEWM3BINARY} PRIVATE /bigobj)
+		endif()
+		target_link_libraries(${DHEWM3BINARY} nvrhi)
+
+		# meshoptimizer (MIT): meshlets and LODs of the GPU scene
+		file(GLOB src_meshoptimizer "libs/meshoptimizer/src/*.cpp")
+		add_library(meshoptimizer STATIC ${src_meshoptimizer})
+		set_target_properties(meshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src")
+		target_link_libraries(${DHEWM3BINARY} meshoptimizer)
+	endif()
+	# End of Code Modification - Vulkan Renderer
+
 if(HARDLINK_GAME)
 	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "${TOOLS_DEFINES}")
 	target_include_directories(${DHEWM3BINARY} PRIVATE ${game_includes})
@@ -1381,6 +1491,16 @@ else()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES COMPILE_DEFINITIONS "__DOOM_DLL__;${TOOLS_DEFINES}")
 endif()
 	set_target_properties(${DHEWM3BINARY} PROPERTIES LINK_FLAGS "${ldflags}")
+	# Code Modification - Vulkan Renderer: after COMPILE_DEFINITIONS was set above
+	if(VULKAN)
+		target_compile_definitions(${DHEWM3BINARY} PRIVATE D3_VULKAN)
+	endif()
+	# End of Code Modification - Vulkan Renderer
+	# Code Modification - Jolt Physics
+	if(JOLT)
+		d3_add_jolt(${DHEWM3BINARY})
+	endif()
+	# End of Code Modification - Jolt Physics
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}
@@ -1419,6 +1539,11 @@ else()
 	set_target_properties(${DHEWM3BINARY}ded PROPERTIES COMPILE_DEFINITIONS "IMGUI_DISABLE;ID_DEDICATED;__DOOM_DLL__")
 endif()
 	set_target_properties(${DHEWM3BINARY}ded PROPERTIES LINK_FLAGS "${ldflags}")
+	# Code Modification - Jolt Physics: a dedicated server runs the game, so it needs the physics service too
+	if(JOLT)
+		d3_add_jolt(${DHEWM3BINARY}ded)
+	endif()
+	# End of Code Modification - Jolt Physics
 	target_link_libraries(${DHEWM3BINARY}ded
 		idlib
 		${CURL_LIBRARY}

@@ -52,6 +52,8 @@ idRenderModelDecal::idRenderModelDecal( void ) {
 	tri.indexes = indexes;
 	material = NULL;
 	nextDecal = NULL;
+	oldestStartTime = 0;		// Code Modification - Decal Batching
+	lastFadeCheckTime = -1;		// Code Modification - Decal Batching
 }
 
 /*
@@ -206,66 +208,82 @@ void idRenderModelDecal::GlobalProjectionInfoToLocal( decalProjectionInfo_t &loc
 idRenderModelDecal::AddWinding
 =================
 */
+// Code Modification - Decal Batching: iterative (the original recursed once per chain link, for every
+// winding of every decal), and the winding goes into the last link of the chain with the same material
+// and room for it, so links fill in time order and stay few.
 void idRenderModelDecal::AddWinding( const idWinding &w, const idMaterial *decalMaterial, const idPlane fadePlanes[2], float fadeDepth, int startTime ) {
 	int i;
 	float invFadeDepth, fade;
 	decalInfo_t	decalInfo;
 
-	if ( ( material == NULL || material == decalMaterial ) &&
-			tri.numVerts + w.GetNumPoints() < MAX_DECAL_VERTS &&
-				tri.numIndexes + ( w.GetNumPoints() - 2 ) * 3 < MAX_DECAL_INDEXES ) {
-
-		material = decalMaterial;
-
-		// add to this decal
-		decalInfo = material->GetDecalInfo();
-		invFadeDepth = -1.0f / fadeDepth;
-
-		for ( i = 0; i < w.GetNumPoints(); i++ ) {
-			fade = fadePlanes[0].Distance( w[i].ToVec3() ) * invFadeDepth;
-			if ( fade < 0.0f ) {
-				fade = fadePlanes[1].Distance( w[i].ToVec3() ) * invFadeDepth;
-			}
-			if ( fade < 0.0f ) {
-				fade = 0.0f;
-			} else if ( fade > 0.99f ) {
-				fade = 1.0f;
-			}
-			fade = 1.0f - fade;
-			vertDepthFade[tri.numVerts + i] = fade;
-			tri.verts[tri.numVerts + i].xyz = w[i].ToVec3();
-			tri.verts[tri.numVerts + i].st[0] = w[i].s;
-			tri.verts[tri.numVerts + i].st[1] = w[i].t;
-			for ( int k = 0 ; k < 4 ; k++ ) {
-				int icolor = idMath::FtoiFast( decalInfo.start[k] * fade * 255.0f );
-				if ( icolor < 0 ) {
-					icolor = 0;
-				} else if ( icolor > 255 ) {
-					icolor = 255;
-				}
-				tri.verts[tri.numVerts + i].color[k] = icolor;
-			}
-		}
-		for ( i = 2; i < w.GetNumPoints(); i++ ) {
-			tri.indexes[tri.numIndexes + 0] = tri.numVerts;
-			tri.indexes[tri.numIndexes + 1] = tri.numVerts + i - 1;
-			tri.indexes[tri.numIndexes + 2] = tri.numVerts + i;
-			indexStartTime[tri.numIndexes] =
-			indexStartTime[tri.numIndexes + 1] =
-			indexStartTime[tri.numIndexes + 2] = startTime;
-			tri.numIndexes += 3;
-		}
-		tri.numVerts += w.GetNumPoints();
+	const int numPoints = w.GetNumPoints();
+	if ( numPoints < 3 || numPoints > MAX_DECAL_VERTS || ( numPoints - 2 ) * 3 > MAX_DECAL_INDEXES ) {
 		return;
 	}
 
-	// if we are at the end of the list, create a new decal
-	if ( !nextDecal ) {
-		nextDecal = idRenderModelDecal::Alloc();
+	idRenderModelDecal *target = NULL;
+	idRenderModelDecal *last = this;
+	for ( idRenderModelDecal *d = this; d; d = d->nextDecal ) {
+		if ( ( d->material == NULL || d->material == decalMaterial ) &&
+				d->tri.numVerts + numPoints < MAX_DECAL_VERTS &&
+					d->tri.numIndexes + ( numPoints - 2 ) * 3 < MAX_DECAL_INDEXES ) {
+			target = d;
+		}
+		last = d;
 	}
-	// let the next decal on the chain take a look
-	nextDecal->AddWinding( w, decalMaterial, fadePlanes, fadeDepth, startTime );
+	if ( !target ) {
+		// at the end of the list: a new link
+		last->nextDecal = idRenderModelDecal::Alloc();
+		target = last->nextDecal;
+	}
+
+	if ( target->tri.numIndexes == 0 || startTime < target->oldestStartTime ) {
+		target->oldestStartTime = startTime;
+	}
+	target->material = decalMaterial;
+	srfTriangles_t &t = target->tri;
+
+	// add to this decal
+	decalInfo = decalMaterial->GetDecalInfo();
+	invFadeDepth = -1.0f / fadeDepth;
+
+	for ( i = 0; i < numPoints; i++ ) {
+		fade = fadePlanes[0].Distance( w[i].ToVec3() ) * invFadeDepth;
+		if ( fade < 0.0f ) {
+			fade = fadePlanes[1].Distance( w[i].ToVec3() ) * invFadeDepth;
+		}
+		if ( fade < 0.0f ) {
+			fade = 0.0f;
+		} else if ( fade > 0.99f ) {
+			fade = 1.0f;
+		}
+		fade = 1.0f - fade;
+		target->vertDepthFade[t.numVerts + i] = fade;
+		t.verts[t.numVerts + i].xyz = w[i].ToVec3();
+		t.verts[t.numVerts + i].st[0] = w[i].s;
+		t.verts[t.numVerts + i].st[1] = w[i].t;
+		for ( int k = 0 ; k < 4 ; k++ ) {
+			int icolor = idMath::FtoiFast( decalInfo.start[k] * fade * 255.0f );
+			if ( icolor < 0 ) {
+				icolor = 0;
+			} else if ( icolor > 255 ) {
+				icolor = 255;
+			}
+			t.verts[t.numVerts + i].color[k] = icolor;
+		}
+	}
+	for ( i = 2; i < numPoints; i++ ) {
+		t.indexes[t.numIndexes + 0] = t.numVerts;
+		t.indexes[t.numIndexes + 1] = t.numVerts + i - 1;
+		t.indexes[t.numIndexes + 2] = t.numVerts + i;
+		target->indexStartTime[t.numIndexes] =
+		target->indexStartTime[t.numIndexes + 1] =
+		target->indexStartTime[t.numIndexes + 2] = startTime;
+		t.numIndexes += 3;
+	}
+	t.numVerts += numPoints;
 }
+// End of Code Modification - Decal Batching
 
 /*
 =================
@@ -314,6 +332,7 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 		if ( !localInfo.projectionBounds.IntersectsBounds( stri->bounds ) ) {
 			continue;
 		}
+
 
 		// allocate memory for the cull bits
 		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
@@ -387,97 +406,120 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 idRenderModelDecal::RemoveFadedDecals
 =====================
 */
+// Code Modification - Decal Batching: iterative (the original recursed down the whole chain), runs once per
+// chain and time however many areas and views reach the entity, and skips links whose oldest triangle has
+// not faded yet instead of compacting every link every frame.
 idRenderModelDecal *idRenderModelDecal::RemoveFadedDecals( idRenderModelDecal *decals, int time ) {
 	int i, j, minTime, newNumIndexes, newNumVerts;
 	int inUse[MAX_DECAL_VERTS];
 	decalInfo_t	decalInfo;
-	idRenderModelDecal *nextDecal;
 
 	if ( decals == NULL ) {
 		return NULL;
 	}
-
-	// recursively free any next decals
-	decals->nextDecal = RemoveFadedDecals( decals->nextDecal, time );
-
-	// free the decals if no material set
-	if ( decals->material == NULL ) {
-		nextDecal = decals->nextDecal;
-		Free( decals );
-		return nextDecal;
+	if ( decals->lastFadeCheckTime == time ) {
+		return decals;
 	}
 
-	decalInfo = decals->material->GetDecalInfo();
-	minTime = time - ( decalInfo.stayTime + decalInfo.fadeTime );
+	idRenderModelDecal *head = NULL;
+	idRenderModelDecal **link = &head;
+	idRenderModelDecal *next;
+	for ( idRenderModelDecal *d = decals; d; d = next ) {
+		next = d->nextDecal;
+		d->nextDecal = NULL;
 
-	newNumIndexes = 0;
-	for ( i = 0; i < decals->tri.numIndexes; i += 3 ) {
-		if ( decals->indexStartTime[i] > minTime ) {
-			// keep this triangle
-			if ( newNumIndexes != i ) {
-				for ( j = 0; j < 3; j++ ) {
-					decals->tri.indexes[newNumIndexes+j] = decals->tri.indexes[i+j];
-					decals->indexStartTime[newNumIndexes+j] = decals->indexStartTime[i+j];
-				}
-			}
-			newNumIndexes += 3;
-		}
-	}
-
-	// free the decals if all trianges faded away
-	if ( newNumIndexes == 0 ) {
-		nextDecal = decals->nextDecal;
-		Free( decals );
-		return nextDecal;
-	}
-
-	decals->tri.numIndexes = newNumIndexes;
-
-	memset( inUse, 0, sizeof( inUse ) );
-	for ( i = 0; i < decals->tri.numIndexes; i++ ) {
-		inUse[decals->tri.indexes[i]] = 1;
-	}
-
-	newNumVerts = 0;
-	for ( i = 0; i < decals->tri.numVerts; i++ ) {
-		if ( !inUse[i] ) {
+		// free the decals if no material set
+		if ( d->material == NULL ) {
+			Free( d );
 			continue;
 		}
-		decals->tri.verts[newNumVerts] = decals->tri.verts[i];
-		decals->vertDepthFade[newNumVerts] = decals->vertDepthFade[i];
-		inUse[i] = newNumVerts;
-		newNumVerts++;
-	}
-	decals->tri.numVerts = newNumVerts;
 
-	for ( i = 0; i < decals->tri.numIndexes; i++ ) {
-		decals->tri.indexes[i] = inUse[decals->tri.indexes[i]];
-	}
+		decalInfo = d->material->GetDecalInfo();
+		minTime = time - ( decalInfo.stayTime + decalInfo.fadeTime );
 
-	return decals;
+		if ( d->oldestStartTime <= minTime ) {
+			newNumIndexes = 0;
+			int oldest = 0x7fffffff;
+			for ( i = 0; i < d->tri.numIndexes; i += 3 ) {
+				if ( d->indexStartTime[i] > minTime ) {
+					// keep this triangle
+					if ( newNumIndexes != i ) {
+						for ( j = 0; j < 3; j++ ) {
+							d->tri.indexes[newNumIndexes+j] = d->tri.indexes[i+j];
+							d->indexStartTime[newNumIndexes+j] = d->indexStartTime[i+j];
+						}
+					}
+					oldest = Min( oldest, d->indexStartTime[i] );
+					newNumIndexes += 3;
+				}
+			}
+
+			// free the decals if all trianges faded away
+			if ( newNumIndexes == 0 ) {
+				Free( d );
+				continue;
+			}
+
+			d->tri.numIndexes = newNumIndexes;
+			d->oldestStartTime = oldest;
+
+			memset( inUse, 0, sizeof( inUse ) );
+			for ( i = 0; i < d->tri.numIndexes; i++ ) {
+				inUse[d->tri.indexes[i]] = 1;
+			}
+
+			newNumVerts = 0;
+			for ( i = 0; i < d->tri.numVerts; i++ ) {
+				if ( !inUse[i] ) {
+					continue;
+				}
+				d->tri.verts[newNumVerts] = d->tri.verts[i];
+				d->vertDepthFade[newNumVerts] = d->vertDepthFade[i];
+				inUse[i] = newNumVerts;
+				newNumVerts++;
+			}
+			d->tri.numVerts = newNumVerts;
+
+			for ( i = 0; i < d->tri.numIndexes; i++ ) {
+				d->tri.indexes[i] = inUse[d->tri.indexes[i]];
+			}
+		}
+
+		*link = d;
+		link = &d->nextDecal;
+	}
+	if ( head ) {
+		head->lastFadeCheckTime = time;
+	}
+	return head;
 }
+// End of Code Modification - Decal Batching
 
+// Code Modification - Decal Batching: the fade of the original AddDecalDrawSurf, skipped while even the
+// oldest triangle of the link is within its stay time (the common case)
 /*
 =====================
-idRenderModelDecal::AddDecalDrawSurf
+idRenderModelDecal::UpdateFade
 =====================
 */
-void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
-	int i, j, maxTime;
+void idRenderModelDecal::UpdateFade( int time ) {
+	int i, j;
 	float f;
-	decalInfo_t	decalInfo;
 
-	if ( tri.numIndexes == 0 ) {
+	if ( tri.numIndexes == 0 || material == NULL ) {
 		return;
 	}
 
 	// fade down all the verts with time
-	decalInfo = material->GetDecalInfo();
-	maxTime = decalInfo.stayTime + decalInfo.fadeTime;
+	const decalInfo_t &decalInfo = material->GetDecalInfo();
+	const int maxTime = decalInfo.stayTime + decalInfo.fadeTime;
+	if ( time - oldestStartTime <= decalInfo.stayTime ) {
+		return;
+	}
 
 	// set vertex colors and remove faded triangles
 	for ( i = 0 ; i < tri.numIndexes ; i += 3 ) {
-		int	deltaTime = tr.viewDef->renderView.time - indexStartTime[i];
+		int	deltaTime = time - indexStartTime[i];
 
 		if ( deltaTime > maxTime ) {
 			continue;
@@ -505,6 +547,19 @@ void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
 			}
 		}
 	}
+}
+
+/*
+=====================
+idRenderModelDecal::AddDecalDrawSurf
+=====================
+*/
+void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
+	if ( tri.numIndexes == 0 ) {
+		return;
+	}
+
+	UpdateFade( tr.viewDef->renderView.time );
 
 	// copy the tri and indexes to temp heap memory,
 	// because if we are running multi-threaded, we wouldn't
@@ -518,6 +573,89 @@ void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
 	// create the drawsurf
 	R_AddDrawSurf( newTri, space, &space->entityDef->parms, material, space->scissorRect );
 }
+
+/*
+=====================
+idRenderModelDecal::AddDecalDrawSurfs
+
+All the links of a chain with the same material become one drawSurf: their faded vertexes and indexes are
+copied into one frame triangle list. Decals of one material draw in the order they were made either way
+(links fill in time order), so the result looks the same as one drawSurf per link.
+=====================
+*/
+void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEntity_t *space ) {
+	static const int MAX_BATCH_MATERIALS = 16;
+	const idMaterial *materials[MAX_BATCH_MATERIALS];
+	int numVerts[MAX_BATCH_MATERIALS];
+	int numIndexes[MAX_BATCH_MATERIALS];
+	int numMaterials = 0;
+	const int time = tr.viewDef->renderView.time;
+
+	// fade, and count each material's vertexes and indexes
+	for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		if ( d->tri.numIndexes == 0 || d->material == NULL ) {
+			continue;
+		}
+		d->UpdateFade( time );
+		int m;
+		for ( m = 0; m < numMaterials && materials[m] != d->material; m++ ) {
+		}
+		if ( m == numMaterials ) {
+			if ( numMaterials == MAX_BATCH_MATERIALS ) {
+				continue;	// drawn on its own below
+			}
+			materials[m] = d->material;
+			numVerts[m] = numIndexes[m] = 0;
+			numMaterials++;
+		}
+		numVerts[m] += d->tri.numVerts;
+		numIndexes[m] += d->tri.numIndexes;
+	}
+
+	for ( int m = 0; m < numMaterials; m++ ) {
+		srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+		newTri->numVerts = numVerts[m];
+		newTri->numIndexes = numIndexes[m];
+		idDrawVert *verts = (idDrawVert *)R_FrameAlloc( numVerts[m] * sizeof( idDrawVert ) );
+		glIndex_t *indexes = (glIndex_t *)R_FrameAlloc( numIndexes[m] * sizeof( glIndex_t ) );
+		int v = 0, ix = 0;
+		newTri->bounds.Clear();
+		for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+			if ( d->material != materials[m] || d->tri.numIndexes == 0 ) {
+				continue;
+			}
+			memcpy( verts + v, d->tri.verts, d->tri.numVerts * sizeof( idDrawVert ) );
+			for ( int i = 0; i < d->tri.numIndexes; i++ ) {
+				indexes[ix + i] = d->tri.indexes[i] + v;
+			}
+			for ( int i = 0; i < d->tri.numVerts; i++ ) {
+				newTri->bounds.AddPoint( d->tri.verts[i].xyz );
+			}
+			v += d->tri.numVerts;
+			ix += d->tri.numIndexes;
+		}
+		newTri->verts = verts;
+		newTri->indexes = indexes;
+		newTri->ambientCache = vertexCache.AllocFrameTemp( verts, numVerts[m] * sizeof( idDrawVert ) );
+		R_AddDrawSurf( newTri, space, &space->entityDef->parms, materials[m], space->scissorRect );
+	}
+
+	// materials past the batch table: one drawSurf per link, as before
+	if ( numMaterials == MAX_BATCH_MATERIALS ) {
+		for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+			if ( d->tri.numIndexes == 0 || d->material == NULL ) {
+				continue;
+			}
+			int m;
+			for ( m = 0; m < numMaterials && materials[m] != d->material; m++ ) {
+			}
+			if ( m == numMaterials ) {
+				d->AddDecalDrawSurf( space );	// its fade above is repeated; harmless
+			}
+		}
+	}
+}
+// End of Code Modification - Decal Batching
 
 /*
 ====================

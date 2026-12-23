@@ -39,9 +39,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/miniz/miniz.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
-#include "renderer/tr_postprocess.h"
 
 #include "renderer/VirtualTexture.h"
+#include "renderer/Vulkan/vk_public.h"	// Code Modification - Vulkan Renderer Stage 12: VK_IsActive()
 
 /*
 =================================================================================
@@ -58,7 +58,8 @@ static const int	VT_PAGE_BYTES = VT_PADDED * VT_PADDED * 4;
 static const int	VT_MAX_PAGES = 1024;	// pages per side at mip 0 (128k x 128k texels)
 static const int	VT_MAX_LEVELS = 11;		// log2( VT_MAX_PAGES ) + 1
 static const int	VT_MAX_TEXTURES = 15;	// feedback encodes the texture index in 4 bits, 15 = nothing
-static const int	VT_NUM_LAYERS = 3;
+// Code Modification - Virtual Texturing PBR: fourth layer, a packed ORM map (one texture, glTF channel order)
+static const int	VT_NUM_LAYERS = 4;
 static const int	VT_LEVEL_NONE = 15;		// page table level for "nothing resident" (never sampled once pinned)
 static const int	VT_PIN_MAX_PAGES = 16;	// levels with at most this many pages stay resident
 static const int	VT_HASH_SIZE = 16384;	// feedback dedupe table (power of two)
@@ -66,14 +67,18 @@ static const int	VT_HASH_SIZE = 16384;	// feedback dedupe table (power of two)
 enum {
 	VT_LAYER_DIFFUSE,
 	VT_LAYER_NORMAL,
-	VT_LAYER_SPECULAR
+	VT_LAYER_SPECULAR,
+	VT_LAYER_ORM		// Code Modification - Virtual Texturing PBR: R = ambient occlusion, G = roughness, B = metalness
 };
-static const char *vtLayerNames[VT_NUM_LAYERS] = { "diffuse", "normal", "specular" };
+static const char *vtLayerNames[VT_NUM_LAYERS] = { "diffuse", "normal", "specular", "orm" };
 
 // .vt file: header, page directory, zlib compressed RGBA8 pages of VT_PADDED x VT_PADDED texels.
 // The directory has, for every page of every level (level 0 first, rows top to bottom),
 // an (offset, size) pair per present layer. All integers are little endian.
+// Code Modification - Virtual Texturing PBR: version 2 files may have the ORM layer (bit 3 of layerMask);
+// files without it are still written as version 1, so older builds keep reading them.
 static const int	VT_FILE_VERSION = 1;
+static const int	VT_FILE_VERSION_ORM = 2;
 typedef struct {
 	char	magic[4];		// "DVT1"
 	int		version;
@@ -102,113 +107,6 @@ static ID_INLINE int VT_EntryLevel( const vtEntry_t &e ) {
 /*
 =================================================================================
 
-GL entry points (own names, so nothing collides with qgl or the other modules)
-
-=================================================================================
-*/
-
-#define VT_GL_FRAMEBUFFER				0x8D40
-#define VT_GL_RENDERBUFFER				0x8D41
-#define VT_GL_COLOR_ATTACHMENT0			0x8CE0
-#define VT_GL_DEPTH_ATTACHMENT			0x8D00
-#define VT_GL_FRAMEBUFFER_COMPLETE		0x8CD5
-#define VT_GL_FRAMEBUFFER_BINDING		0x8CA6
-#define VT_GL_DEPTH_COMPONENT24			0x81A6
-#define VT_GL_PIXEL_PACK_BUFFER			0x88EB
-#define VT_GL_STREAM_READ				0x88E1
-#define VT_GL_READ_ONLY					0x88B8
-#define VT_GL_FRAGMENT_SHADER			0x8B30
-#define VT_GL_VERTEX_SHADER				0x8B31
-#define VT_GL_COMPILE_STATUS			0x8B81
-#define VT_GL_LINK_STATUS				0x8B82
-#define VT_GL_TEXTURE_MAX_LEVEL			0x813D
-#define VT_GL_RGBA16					0x805B
-#define VT_GL_UNPACK_ROW_LENGTH			0x0CF2
-#define VT_GL_UNPACK_SKIP_ROWS			0x0CF3
-#define VT_GL_UNPACK_SKIP_PIXELS		0x0CF4
-#define VT_GL_UNPACK_ALIGNMENT			0x0CF5
-
-typedef void	( APIENTRYP vtGenFramebuffers_t )( GLsizei n, GLuint *ids );
-typedef void	( APIENTRYP vtDeleteFramebuffers_t )( GLsizei n, const GLuint *ids );
-typedef void	( APIENTRYP vtBindFramebuffer_t )( GLenum target, GLuint id );
-typedef void	( APIENTRYP vtFramebufferRenderbuffer_t )( GLenum target, GLenum attachment, GLenum rbtarget, GLuint rb );
-typedef GLenum	( APIENTRYP vtCheckFramebufferStatus_t )( GLenum target );
-typedef void	( APIENTRYP vtGenRenderbuffers_t )( GLsizei n, GLuint *ids );
-typedef void	( APIENTRYP vtDeleteRenderbuffers_t )( GLsizei n, const GLuint *ids );
-typedef void	( APIENTRYP vtBindRenderbuffer_t )( GLenum target, GLuint id );
-typedef void	( APIENTRYP vtRenderbufferStorage_t )( GLenum target, GLenum internalformat, GLsizei width, GLsizei height );
-
-typedef void	( APIENTRYP vtGenBuffers_t )( GLsizei n, GLuint *ids );
-typedef void	( APIENTRYP vtDeleteBuffers_t )( GLsizei n, const GLuint *ids );
-typedef void	( APIENTRYP vtBindBuffer_t )( GLenum target, GLuint id );
-typedef void	( APIENTRYP vtBufferData_t )( GLenum target, ptrdiff_t size, const void *data, GLenum usage );
-typedef void *	( APIENTRYP vtMapBuffer_t )( GLenum target, GLenum access );
-typedef GLboolean ( APIENTRYP vtUnmapBuffer_t )( GLenum target );
-
-typedef GLuint	( APIENTRYP vtCreateShader_t )( GLenum type );
-typedef void	( APIENTRYP vtDeleteShader_t )( GLuint shader );
-typedef void	( APIENTRYP vtShaderSource_t )( GLuint shader, GLsizei count, const char * const *strings, const GLint *lengths );
-typedef void	( APIENTRYP vtCompileShader_t )( GLuint shader );
-typedef void	( APIENTRYP vtGetShaderiv_t )( GLuint shader, GLenum pname, GLint *params );
-typedef void	( APIENTRYP vtGetShaderInfoLog_t )( GLuint shader, GLsizei maxLength, GLsizei *length, char *log );
-typedef GLuint	( APIENTRYP vtCreateProgram_t )( void );
-typedef void	( APIENTRYP vtDeleteProgram_t )( GLuint program );
-typedef void	( APIENTRYP vtAttachShader_t )( GLuint program, GLuint shader );
-typedef void	( APIENTRYP vtBindAttribLocation_t )( GLuint program, GLuint index, const char *name );
-typedef void	( APIENTRYP vtLinkProgram_t )( GLuint program );
-typedef void	( APIENTRYP vtGetProgramiv_t )( GLuint program, GLenum pname, GLint *params );
-typedef void	( APIENTRYP vtGetProgramInfoLog_t )( GLuint program, GLsizei maxLength, GLsizei *length, char *log );
-typedef void	( APIENTRYP vtUseProgram_t )( GLuint program );
-typedef GLint	( APIENTRYP vtGetUniformLocation_t )( GLuint program, const char *name );
-typedef void	( APIENTRYP vtUniform1i_t )( GLint location, GLint v0 );
-typedef void	( APIENTRYP vtUniform1f_t )( GLint location, GLfloat v0 );
-typedef void	( APIENTRYP vtUniform3f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2 );
-typedef void	( APIENTRYP vtUniform4f_t )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3 );
-typedef void	( APIENTRYP vtUniform4fv_t )( GLint location, GLsizei count, const GLfloat *value );
-
-static struct {
-	vtGenFramebuffers_t			GenFramebuffers;
-	vtDeleteFramebuffers_t		DeleteFramebuffers;
-	vtBindFramebuffer_t			BindFramebuffer;
-	vtFramebufferRenderbuffer_t	FramebufferRenderbuffer;
-	vtCheckFramebufferStatus_t	CheckFramebufferStatus;
-	vtGenRenderbuffers_t		GenRenderbuffers;
-	vtDeleteRenderbuffers_t		DeleteRenderbuffers;
-	vtBindRenderbuffer_t		BindRenderbuffer;
-	vtRenderbufferStorage_t		RenderbufferStorage;
-
-	vtGenBuffers_t				GenBuffers;
-	vtDeleteBuffers_t			DeleteBuffers;
-	vtBindBuffer_t				BindBuffer;
-	vtBufferData_t				BufferData;
-	vtMapBuffer_t				MapBuffer;
-	vtUnmapBuffer_t				UnmapBuffer;
-
-	vtCreateShader_t			CreateShader;
-	vtDeleteShader_t			DeleteShader;
-	vtShaderSource_t			ShaderSource;
-	vtCompileShader_t			CompileShader;
-	vtGetShaderiv_t				GetShaderiv;
-	vtGetShaderInfoLog_t		GetShaderInfoLog;
-	vtCreateProgram_t			CreateProgram;
-	vtDeleteProgram_t			DeleteProgram;
-	vtAttachShader_t			AttachShader;
-	vtBindAttribLocation_t		BindAttribLocation;
-	vtLinkProgram_t				LinkProgram;
-	vtGetProgramiv_t			GetProgramiv;
-	vtGetProgramInfoLog_t		GetProgramInfoLog;
-	vtUseProgram_t				UseProgram;
-	vtGetUniformLocation_t		GetUniformLocation;
-	vtUniform1i_t				Uniform1i;
-	vtUniform1f_t				Uniform1f;
-	vtUniform3f_t				Uniform3f;
-	vtUniform4f_t				Uniform4f;
-	vtUniform4fv_t				Uniform4fv;
-} vtgl;
-
-/*
-=================================================================================
-
 Cvars
 
 =================================================================================
@@ -221,223 +119,8 @@ idCVar vt_feedbackScale( "vt_feedbackScale", "8", CVAR_RENDERER | CVAR_ARCHIVE |
 idCVar vt_lodBias( "vt_lodBias", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Mip level bias of virtual texture sampling and page requests (negative = sharper, needs more pages)" );
 idCVar vt_trilinear( "vt_trilinear", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Blend between two virtual texture mip levels (two page table lookups per sample)" );
 idCVar vt_freeze( "vt_freeze", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Stop processing the feedback (pages neither load nor get evicted)" );
-idCVar vt_showCache( "vt_showCache", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_CHEAT, "Draw a physical cache layer on screen: 1 = diffuse, 2 = normal, 3 = specular", 0, 3 );
+idCVar vt_showCache( "vt_showCache", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_CHEAT, "Draw a physical cache layer on screen: 1 = diffuse, 2 = normal, 3 = specular, 4 = ORM (occlusion / roughness / metalness)", 0, 4 );
 idCVar vt_showLevels( "vt_showLevels", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Tint virtual textured surfaces by the mip level of the page they sample" );
-
-/*
-=================================================================================
-
-Shaders (GLSL 1.10)
-
-=================================================================================
-*/
-
-// The virtual texture lookup shared by the interaction shader.
-// u_vtPages: x = pages per side at mip 0, y = highest mip level, z = log2( page size ), w = lod bias
-// u_vtCache: x = padded page size / cache size, y = border / cache size, z = page size / cache size
-//
-// The page table has the same mip chain as the virtual texture (one texel per page), so with a
-// texture bias of ( level - rawLod + log2( pageSize ) ) the hardware picks exactly page table level
-// "level" with nearest filtering, and the derivatives stay continuous across wrapped coordinates.
-static const char *vtShaderLookup =
-	"uniform sampler2D u_pageTable;\n"
-	"uniform vec4 u_vtPages;\n"
-	"uniform vec4 u_vtCache;\n"
-	"float vtRawLod( vec2 uv ) {\n"
-	"	vec2 t = uv * ( u_vtPages.x * exp2( u_vtPages.z ) );\n"
-	"	vec2 dx = dFdx( t );\n"
-	"	vec2 dy = dFdy( t );\n"
-	"	return 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1.0e-8 ) );\n"
-	"}\n"
-	// returns the physical cache coordinate in xy and the resident level in z
-	"vec3 vtPhysical( vec2 uv, float level, float rawLod ) {\n"
-	"	vec4 e = floor( texture2D( u_pageTable, uv, level - rawLod + u_vtPages.z ) * 65535.0 + 0.5 );\n"
-	"	float lvl = floor( e.a / 4096.0 );\n"
-	"	vec2 page = vec2( e.b, e.a - lvl * 4096.0 );\n"
-	"	float pagesAt = u_vtPages.x / exp2( lvl );\n"
-	"	vec2 d = fract( uv ) * pagesAt - page;\n"
-	// a lookup across the wrap seam of a tiling texture
-	"	d -= pagesAt * step( 1.5, d );\n"
-	"	d += pagesAt * step( d, vec2( -0.5 ) );\n"
-	"	return vec3( e.rg * u_vtCache.x + u_vtCache.y + d * u_vtCache.z, lvl );\n"
-	"}\n";
-
-// GLSL port of the stock interaction.vfp (same texture units, same math), with the bump,
-// diffuse and specular inputs coming either from the virtual texture or from the material images.
-static const char *vtInteractionVS =
-	"#version 110\n"
-	"attribute vec2 a_st;\n"			// 8
-	"attribute vec3 a_tangent0;\n"		// 9
-	"attribute vec3 a_tangent1;\n"		// 10
-	"attribute vec3 a_normal;\n"		// 11
-	"uniform vec4 u_lightOrigin;\n"
-	"uniform vec4 u_viewOrigin;\n"
-	"uniform vec4 u_lightProjS;\n"
-	"uniform vec4 u_lightProjT;\n"
-	"uniform vec4 u_lightProjQ;\n"
-	"uniform vec4 u_lightFalloffS;\n"
-	"uniform vec4 u_bumpS;\n"
-	"uniform vec4 u_bumpT;\n"
-	"uniform vec4 u_diffuseS;\n"
-	"uniform vec4 u_diffuseT;\n"
-	"uniform vec4 u_specularS;\n"
-	"uniform vec4 u_specularT;\n"
-	"uniform vec4 u_vtS;\n"
-	"uniform vec4 u_vtT;\n"
-	"uniform vec4 u_colorModulate;\n"
-	"uniform vec4 u_colorAdd;\n"
-	"varying vec3 v_light;\n"
-	"varying vec3 v_halfAngle;\n"
-	"varying vec4 v_lightProj;\n"
-	"varying float v_falloff;\n"
-	"varying vec2 v_bumpUV;\n"
-	"varying vec2 v_diffuseUV;\n"
-	"varying vec2 v_specularUV;\n"
-	"varying vec2 v_vtUV;\n"
-	"varying vec4 v_color;\n"
-	"void main() {\n"
-	"	gl_Position = ftransform();\n"	// invariant with the depth fill pass
-	"	vec4 pos = gl_Vertex;\n"
-	"	vec4 st = vec4( a_st, 0.0, 1.0 );\n"
-	"	vec3 L = u_lightOrigin.xyz - pos.xyz;\n"
-	"	v_light = vec3( dot( a_tangent0, L ), dot( a_tangent1, L ), dot( a_normal, L ) );\n"
-	"	vec3 V = u_viewOrigin.xyz - pos.xyz;\n"
-	"	vec3 H = L * inversesqrt( max( dot( L, L ), 1.0e-12 ) ) + V * inversesqrt( max( dot( V, V ), 1.0e-12 ) );\n"
-	"	v_halfAngle = vec3( dot( a_tangent0, H ), dot( a_tangent1, H ), dot( a_normal, H ) );\n"
-	"	v_lightProj = vec4( dot( pos, u_lightProjS ), dot( pos, u_lightProjT ), 0.0, dot( pos, u_lightProjQ ) );\n"
-	"	v_falloff = dot( pos, u_lightFalloffS );\n"
-	"	v_bumpUV = vec2( dot( st, u_bumpS ), dot( st, u_bumpT ) );\n"
-	"	v_diffuseUV = vec2( dot( st, u_diffuseS ), dot( st, u_diffuseT ) );\n"
-	"	v_specularUV = vec2( dot( st, u_specularS ), dot( st, u_specularT ) );\n"
-	"	v_vtUV = vec2( dot( st, u_vtS ), dot( st, u_vtT ) );\n"
-	"	v_color = gl_Color * u_colorModulate + u_colorAdd;\n"
-	"}\n";
-
-static const char *vtInteractionFS =
-	"uniform samplerCube u_lightCube;\n"	// 0
-	"uniform sampler2D u_falloff;\n"		// 2
-	"uniform sampler2D u_lightImage;\n"		// 3
-	"uniform sampler2D u_diffuse;\n"		// 4
-	"uniform sampler2D u_specular;\n"		// 5
-	"uniform sampler2D u_specularTable;\n"	// 6
-	"uniform sampler2D u_bump;\n"			// 7
-	"uniform vec4 u_diffuseColor;\n"
-	"uniform vec4 u_specularColor;\n"
-	"uniform vec3 u_layerMode;\n"			// 1 = from the virtual texture, 0 = material image
-	"uniform vec4 u_gammaBrightness;\n"		// xyz = brightness, w = 1 / gamma
-	"uniform float u_gammaMode;\n"			// 0 = none, 1 = clamped, 2 = unclamped (HDR target)
-	"uniform float u_trilinear;\n"
-	"uniform float u_showLevels;\n"
-	"varying vec3 v_light;\n"
-	"varying vec3 v_halfAngle;\n"
-	"varying vec4 v_lightProj;\n"
-	"varying float v_falloff;\n"
-	"varying vec2 v_bumpUV;\n"
-	"varying vec2 v_diffuseUV;\n"
-	"varying vec2 v_specularUV;\n"
-	"varying vec2 v_vtUV;\n"
-	"varying vec4 v_color;\n"
-	"void main() {\n"
-	// virtual texture addressing, both lookups are unconditional so the derivatives stay defined
-	"	float rawLod = vtRawLod( v_vtUV );\n"
-	"	float lod = clamp( rawLod + u_vtPages.w, 0.0, u_vtPages.y );\n"
-	"	float level0 = floor( lod );\n"
-	"	vec3 p0 = vtPhysical( v_vtUV, level0, rawLod );\n"
-	"	vec3 p1 = vtPhysical( v_vtUV, min( level0 + 1.0, u_vtPages.y ), rawLod );\n"
-	"	float blend = ( lod - level0 ) * u_trilinear;\n"
-
-	"	vec4 bumpVT = mix( texture2D( u_bump, p0.xy ), texture2D( u_bump, p1.xy ), blend );\n"
-	"	vec4 bumpImg = texture2D( u_bump, v_bumpUV );\n"
-	// the material bump images keep x in alpha (as the stock interaction program expects)
-	"	vec3 localNormal = u_layerMode.y > 0.5 ? bumpVT.xyz : bumpImg.wyz;\n"
-	"	localNormal = localNormal * 2.0 - 1.0;\n"
-
-	"	vec4 diffuseVT = mix( texture2D( u_diffuse, p0.xy ), texture2D( u_diffuse, p1.xy ), blend );\n"
-	"	vec4 diffuse = u_layerMode.x > 0.5 ? diffuseVT : texture2D( u_diffuse, v_diffuseUV );\n"
-	"	vec4 specVT = mix( texture2D( u_specular, p0.xy ), texture2D( u_specular, p1.xy ), blend );\n"
-	"	vec4 specMap = u_layerMode.z > 0.5 ? specVT : texture2D( u_specular, v_specularUV );\n"
-
-	"	if ( u_showLevels > 0.5 ) {\n"
-	"		float l = p0.z;\n"
-	"		vec3 tint = vec3( mod( l, 2.0 ), mod( floor( l / 2.0 ), 2.0 ), mod( floor( l / 4.0 ), 2.0 ) );\n"
-	"		diffuse.rgb *= mix( vec3( 1.0 ), tint * 0.75 + 0.25, 0.6 );\n"
-	"	}\n"
-
-	"	vec3 lightVec = textureCube( u_lightCube, v_light ).xyz * 2.0 - 1.0;\n"
-	"	vec4 light = vec4( dot( lightVec, localNormal ) );\n"
-	"	light *= texture2DProj( u_lightImage, v_lightProj.xyw );\n"
-	"	light *= texture2D( u_falloff, vec2( v_falloff, 0.5 ) );\n"
-
-	"	vec4 color = diffuse * u_diffuseColor;\n"
-	"	vec3 H = v_halfAngle * inversesqrt( max( dot( v_halfAngle, v_halfAngle ), 1.0e-12 ) );\n"
-	"	float NdotH = dot( H, localNormal );\n"
-	"	vec4 specular = texture2D( u_specularTable, vec2( NdotH, NdotH ) ) * u_specularColor;\n"
-	"	color += specular * ( specMap * 2.0 );\n"
-	"	color = light * color * v_color;\n"
-
-	"	if ( u_gammaMode > 1.5 ) {\n"
-	"		vec3 c = max( color.rgb, 0.0 ) * u_gammaBrightness.xyz;\n"
-	"		color.rgb = pow( c, vec3( u_gammaBrightness.w ) );\n"
-	"	} else if ( u_gammaMode > 0.5 ) {\n"
-	"		vec3 c = clamp( color.rgb * u_gammaBrightness.xyz, 0.0, 1.0 );\n"
-	"		color.rgb = pow( c, vec3( u_gammaBrightness.w ) );\n"
-	"	} else {\n"
-	"		color.rgb = max( color.rgb, 0.0 );\n"
-	"	}\n"
-	"	gl_FragColor = color;\n"
-	"}\n";
-
-// Feedback: writes the page each pixel wants at the resolution it is drawn with.
-// RGBA8: r/g = low 8 bits of page x/y, b = high bits of x | high bits of y << 4,
-// a = level | texture index << 4, 255 = no request.
-static const char *vtFeedbackVS =
-	"#version 110\n"
-	"uniform vec4 u_vtS;\n"
-	"uniform vec4 u_vtT;\n"
-	"varying vec2 v_uv;\n"
-	"void main() {\n"
-	"	gl_Position = ftransform();\n"
-	"	vec4 st = vec4( gl_MultiTexCoord0.xy, 0.0, 1.0 );\n"
-	"	v_uv = vec2( dot( st, u_vtS ), dot( st, u_vtT ) );\n"
-	"}\n";
-
-static const char *vtFeedbackFS =
-	"#version 110\n"
-	"uniform vec4 u_vtPages;\n"		// as above, w = lod bias - log2( feedback downscale )
-	"uniform float u_vtIndex;\n"	// < 0: occluder only
-	"varying vec2 v_uv;\n"
-	"void main() {\n"
-	"	if ( u_vtIndex < 0.0 ) {\n"
-	"		gl_FragColor = vec4( 1.0 );\n"
-	"		return;\n"
-	"	}\n"
-	"	vec2 t = v_uv * ( u_vtPages.x * exp2( u_vtPages.z ) );\n"
-	"	vec2 dx = dFdx( t );\n"
-	"	vec2 dy = dFdy( t );\n"
-	"	float rawLod = 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1.0e-8 ) );\n"
-	"	float level = floor( clamp( rawLod + u_vtPages.w, 0.0, u_vtPages.y ) );\n"
-	"	float pagesAt = u_vtPages.x / exp2( level );\n"
-	"	vec2 page = min( floor( fract( v_uv ) * pagesAt ), vec2( pagesAt - 1.0 ) );\n"
-	"	vec2 hi = floor( page / 256.0 );\n"
-	"	vec2 lo = page - hi * 256.0;\n"
-	"	gl_FragColor = vec4( lo.x, lo.y, hi.x + hi.y * 16.0, level + u_vtIndex * 16.0 ) / 255.0;\n"
-	"}\n";
-
-static const char *vtShowVS =
-	"#version 110\n"
-	"varying vec2 v_uv;\n"
-	"void main() {\n"
-	"	gl_Position = gl_Vertex;\n"
-	"	v_uv = gl_MultiTexCoord0.xy;\n"
-	"}\n";
-
-static const char *vtShowFS =
-	"#version 110\n"
-	"uniform sampler2D u_tex;\n"
-	"varying vec2 v_uv;\n"
-	"void main() {\n"
-	"	gl_FragColor = vec4( texture2D( u_tex, v_uv ).rgb, 1.0 );\n"
-	"}\n";
 
 /*
 =================================================================================
@@ -461,11 +144,10 @@ public:
 	int				totalPages;
 	vtEntry_t *		table;					// CPU copy of the page table, all levels
 	short *			slotOf;					// resident slot per page, -1 = not resident
-	GLuint			tableTex;
 	int				dirty[VT_MAX_LEVELS][4];	// x1, y1, x2, y2 of the changed texels, x1 > x2 = clean
 
 	idVTFile() : file( NULL ), index( -1 ), numLayers( 0 ), dir( NULL ), totalPages( 0 ),
-		table( NULL ), slotOf( NULL ), tableTex( 0 ) {}
+		table( NULL ), slotOf( NULL ) {}
 	~idVTFile() {
 		if ( file ) {
 			fileSystem->CloseFile( file );
@@ -501,24 +183,14 @@ typedef struct {
 	bool			ok;
 } vtLoad_t;
 
+// Code Modification - Vulkan Renderer Stage 12: the GL programs, feedback target and readback buffers
+// are gone; the Vulkan renderer samples the cache and writes the feedback in its material pass
 static struct vtState_t {
-	bool		entryPointsLoaded;
+	bool		entryPointsLoaded;		// initialised since the last vid_restart
 	bool		supported;
-	bool		pboSupported;
-	bool		failed;					// GL resources could not be created; retried after vid_restart
+	bool		failed;					// resources could not be created; retried after vid_restart
 	bool		allocated;
-
-	GLuint		progInteraction;
-	GLuint		progFeedback;
-	GLuint		progShow;
-
-	// interaction uniform locations
-	GLint		uLightOrigin, uViewOrigin, uLightProjS, uLightProjT, uLightProjQ, uLightFalloffS;
-	GLint		uBumpS, uBumpT, uDiffuseS, uDiffuseT, uSpecularS, uSpecularT, uVtS, uVtT;
-	GLint		uColorModulate, uColorAdd, uDiffuseColor, uSpecularColor, uLayerMode;
-	GLint		uGammaBrightness, uGammaMode, uTrilinear, uShowLevels, uVtPages, uVtCache;
-	// feedback uniform locations
-	GLint		fVtS, fVtT, fVtPages, fVtIndex;
+// End of Code Modification - Vulkan Renderer Stage 12
 
 	// physical cache
 	GLuint		cacheTex[VT_NUM_LAYERS];
@@ -530,17 +202,6 @@ static struct vtState_t {
 
 	idVTFile *	textures[VT_MAX_TEXTURES];
 	idStrList	failedNames;			// not retried every frame
-
-	// feedback target
-	GLuint		fbo, fbColor, fbDepth;
-	int			fbWidth, fbHeight;
-	GLuint		pbo[2];
-	int			pboWidth[2], pboHeight[2];
-	bool		pboPending[2];
-	int			pboNext;
-	byte *		syncPixels;				// readback without pixel buffer objects
-	int			syncWidth, syncHeight;
-	bool		syncPending;
 
 	int			frame;					// increments per processed feedback
 	int			lastFeedbackFrame;		// backEnd.frameCount of the last feedback pass
@@ -563,87 +224,11 @@ static struct vtState_t {
 	int			statRequested;
 } vt;
 
-/*
-=================================================================================
 
-Helpers
-
-=================================================================================
-*/
-
-static void *VT_GetProc( const char *name, const char *alt ) {
-	void *p = (void *)GLimp_ExtensionPointer( name );
-	if ( !p && alt ) {
-		p = (void *)GLimp_ExtensionPointer( alt );
-	}
-	return p;
-}
-
-#define VT_LOAD( member, name, alt ) \
-	vtgl.member = ( vt##member##_t )VT_GetProc( name, alt ); \
-	if ( !vtgl.member ) { missing = name; }
-
-static void VT_LoadEntryPoints( void ) {
-	const char *missing = NULL;
-
-	memset( &vtgl, 0, sizeof( vtgl ) );
-
-	VT_LOAD( GenFramebuffers, "glGenFramebuffers", "glGenFramebuffersEXT" );
-	VT_LOAD( DeleteFramebuffers, "glDeleteFramebuffers", "glDeleteFramebuffersEXT" );
-	VT_LOAD( BindFramebuffer, "glBindFramebuffer", "glBindFramebufferEXT" );
-	VT_LOAD( FramebufferRenderbuffer, "glFramebufferRenderbuffer", "glFramebufferRenderbufferEXT" );
-	VT_LOAD( CheckFramebufferStatus, "glCheckFramebufferStatus", "glCheckFramebufferStatusEXT" );
-	VT_LOAD( GenRenderbuffers, "glGenRenderbuffers", "glGenRenderbuffersEXT" );
-	VT_LOAD( DeleteRenderbuffers, "glDeleteRenderbuffers", "glDeleteRenderbuffersEXT" );
-	VT_LOAD( BindRenderbuffer, "glBindRenderbuffer", "glBindRenderbufferEXT" );
-	VT_LOAD( RenderbufferStorage, "glRenderbufferStorage", "glRenderbufferStorageEXT" );
-
-	VT_LOAD( CreateShader, "glCreateShader", NULL );
-	VT_LOAD( DeleteShader, "glDeleteShader", NULL );
-	VT_LOAD( ShaderSource, "glShaderSource", NULL );
-	VT_LOAD( CompileShader, "glCompileShader", NULL );
-	VT_LOAD( GetShaderiv, "glGetShaderiv", NULL );
-	VT_LOAD( GetShaderInfoLog, "glGetShaderInfoLog", NULL );
-	VT_LOAD( CreateProgram, "glCreateProgram", NULL );
-	VT_LOAD( DeleteProgram, "glDeleteProgram", NULL );
-	VT_LOAD( AttachShader, "glAttachShader", NULL );
-	VT_LOAD( BindAttribLocation, "glBindAttribLocation", NULL );
-	VT_LOAD( LinkProgram, "glLinkProgram", NULL );
-	VT_LOAD( GetProgramiv, "glGetProgramiv", NULL );
-	VT_LOAD( GetProgramInfoLog, "glGetProgramInfoLog", NULL );
-	VT_LOAD( UseProgram, "glUseProgram", NULL );
-	VT_LOAD( GetUniformLocation, "glGetUniformLocation", NULL );
-	VT_LOAD( Uniform1i, "glUniform1i", NULL );
-	VT_LOAD( Uniform1f, "glUniform1f", NULL );
-	VT_LOAD( Uniform3f, "glUniform3f", NULL );
-	VT_LOAD( Uniform4f, "glUniform4f", NULL );
-	VT_LOAD( Uniform4fv, "glUniform4fv", NULL );
-
-	const char *missingCore = missing;
-
-	// pixel buffer objects are optional (the readback is synchronous without them)
-	missing = NULL;
-	VT_LOAD( GenBuffers, "glGenBuffers", "glGenBuffersARB" );
-	VT_LOAD( DeleteBuffers, "glDeleteBuffers", "glDeleteBuffersARB" );
-	VT_LOAD( BindBuffer, "glBindBuffer", "glBindBufferARB" );
-	VT_LOAD( BufferData, "glBufferData", "glBufferDataARB" );
-	VT_LOAD( MapBuffer, "glMapBuffer", "glMapBufferARB" );
-	VT_LOAD( UnmapBuffer, "glUnmapBuffer", "glUnmapBufferARB" );
-	vt.pboSupported = ( missing == NULL ) && ( glConfig.glVersion >= 2.1f || R_CheckExtension( "GL_ARB_pixel_buffer_object" ) );
-
-	vt.entryPointsLoaded = true;
-	// eight texture image units: the interaction shader uses units 0 - 7
-	vt.supported = ( missingCore == NULL ) && glConfig.glVersion >= 2.0f && glConfig.maxTextureImageUnits >= 8
-		&& glConfig.maxTextureSize >= 2048;
-
-	if ( missingCore ) {
-		common->Printf( "Virtual texturing unavailable: missing %s\n", missingCore );
-	} else if ( !vt.supported ) {
-		common->Printf( "Virtual texturing unavailable: needs OpenGL 2.0 with 8 texture image units\n" );
-	} else {
-		common->Printf( "Virtual texturing available (r_virtualTexture)%s\n", vt.pboSupported ? "" : ", synchronous feedback readback" );
-	}
-}
+// Code Modification - Vulkan Renderer Stage 12: the cache layers still go through the GL texture emulation
+#define VT_GL_TEXTURE_MAX_LEVEL			0x813D
+#define VT_GL_UNPACK_ALIGNMENT			0x0CF5
+// End of Code Modification - Vulkan Renderer Stage 12
 
 // binds a raw GL texture and invalidates the engine's binding cache for that unit
 static void VT_BindTexture( int unit, GLuint tex ) {
@@ -655,140 +240,6 @@ static void VT_BindTexture( int unit, GLuint tex ) {
 	}
 }
 
-// selects a unit for idImage::Bind() without touching the client state (as the ARB2 path does)
-static void VT_SelectUnit( int unit ) {
-	backEnd.glState.currenttmu = unit;
-	qglActiveTextureARB( GL_TEXTURE0_ARB + unit );
-}
-
-static GLuint VT_CompileShader( GLenum type, const char *source, const char *source2, const char *name ) {
-	GLuint shader = vtgl.CreateShader( type );
-	const char *sources[3];
-	int count = 0;
-	if ( source2 ) {
-		// the lookup helpers are inserted after the #version line of the main source
-		sources[count++] = "#version 110\n";
-		sources[count++] = source2;
-	}
-	sources[count++] = source;
-	vtgl.ShaderSource( shader, count, sources, NULL );
-	vtgl.CompileShader( shader );
-	GLint status = 0;
-	vtgl.GetShaderiv( shader, VT_GL_COMPILE_STATUS, &status );
-	if ( !status ) {
-		char log[4096];
-		log[0] = '\0';
-		vtgl.GetShaderInfoLog( shader, sizeof( log ), NULL, log );
-		common->Warning( "Virtual texturing: %s shader '%s' failed to compile:\n%s", type == VT_GL_VERTEX_SHADER ? "vertex" : "fragment", name, log );
-		vtgl.DeleteShader( shader );
-		return 0;
-	}
-	return shader;
-}
-
-static GLuint VT_LinkProgram( const char *vs, const char *fs, const char *fsPrefix, const char *name, bool interactionAttribs ) {
-	GLuint v = VT_CompileShader( VT_GL_VERTEX_SHADER, vs, NULL, name );
-	GLuint f = VT_CompileShader( VT_GL_FRAGMENT_SHADER, fs, fsPrefix, name );
-	if ( !v || !f ) {
-		if ( v ) {
-			vtgl.DeleteShader( v );
-		}
-		if ( f ) {
-			vtgl.DeleteShader( f );
-		}
-		return 0;
-	}
-	GLuint prog = vtgl.CreateProgram();
-	vtgl.AttachShader( prog, v );
-	vtgl.AttachShader( prog, f );
-	if ( interactionAttribs ) {
-		// the same generic attribute indexes the ARB2 interaction path feeds
-		vtgl.BindAttribLocation( prog, 8, "a_st" );
-		vtgl.BindAttribLocation( prog, 9, "a_tangent0" );
-		vtgl.BindAttribLocation( prog, 10, "a_tangent1" );
-		vtgl.BindAttribLocation( prog, 11, "a_normal" );
-	}
-	vtgl.LinkProgram( prog );
-	vtgl.DeleteShader( v );
-	vtgl.DeleteShader( f );
-	GLint status = 0;
-	vtgl.GetProgramiv( prog, VT_GL_LINK_STATUS, &status );
-	if ( !status ) {
-		char log[4096];
-		log[0] = '\0';
-		vtgl.GetProgramInfoLog( prog, sizeof( log ), NULL, log );
-		common->Warning( "Virtual texturing: program '%s' failed to link:\n%s", name, log );
-		vtgl.DeleteProgram( prog );
-		return 0;
-	}
-	return prog;
-}
-
-static void VT_SetSampler( GLuint prog, const char *name, int unit ) {
-	GLint loc = vtgl.GetUniformLocation( prog, name );
-	if ( loc >= 0 ) {
-		vtgl.Uniform1i( loc, unit );
-	}
-}
-
-static bool VT_CreatePrograms( void ) {
-	vt.progInteraction = VT_LinkProgram( vtInteractionVS, vtInteractionFS, vtShaderLookup, "interaction", true );
-	vt.progFeedback = VT_LinkProgram( vtFeedbackVS, vtFeedbackFS, NULL, "feedback", false );
-	vt.progShow = VT_LinkProgram( vtShowVS, vtShowFS, NULL, "show cache", false );
-	if ( !vt.progInteraction || !vt.progFeedback || !vt.progShow ) {
-		return false;
-	}
-
-	GLuint p = vt.progInteraction;
-	vtgl.UseProgram( p );
-	VT_SetSampler( p, "u_lightCube", 0 );
-	VT_SetSampler( p, "u_pageTable", 1 );
-	VT_SetSampler( p, "u_falloff", 2 );
-	VT_SetSampler( p, "u_lightImage", 3 );
-	VT_SetSampler( p, "u_diffuse", 4 );
-	VT_SetSampler( p, "u_specular", 5 );
-	VT_SetSampler( p, "u_specularTable", 6 );
-	VT_SetSampler( p, "u_bump", 7 );
-	vt.uLightOrigin = vtgl.GetUniformLocation( p, "u_lightOrigin" );
-	vt.uViewOrigin = vtgl.GetUniformLocation( p, "u_viewOrigin" );
-	vt.uLightProjS = vtgl.GetUniformLocation( p, "u_lightProjS" );
-	vt.uLightProjT = vtgl.GetUniformLocation( p, "u_lightProjT" );
-	vt.uLightProjQ = vtgl.GetUniformLocation( p, "u_lightProjQ" );
-	vt.uLightFalloffS = vtgl.GetUniformLocation( p, "u_lightFalloffS" );
-	vt.uBumpS = vtgl.GetUniformLocation( p, "u_bumpS" );
-	vt.uBumpT = vtgl.GetUniformLocation( p, "u_bumpT" );
-	vt.uDiffuseS = vtgl.GetUniformLocation( p, "u_diffuseS" );
-	vt.uDiffuseT = vtgl.GetUniformLocation( p, "u_diffuseT" );
-	vt.uSpecularS = vtgl.GetUniformLocation( p, "u_specularS" );
-	vt.uSpecularT = vtgl.GetUniformLocation( p, "u_specularT" );
-	vt.uVtS = vtgl.GetUniformLocation( p, "u_vtS" );
-	vt.uVtT = vtgl.GetUniformLocation( p, "u_vtT" );
-	vt.uColorModulate = vtgl.GetUniformLocation( p, "u_colorModulate" );
-	vt.uColorAdd = vtgl.GetUniformLocation( p, "u_colorAdd" );
-	vt.uDiffuseColor = vtgl.GetUniformLocation( p, "u_diffuseColor" );
-	vt.uSpecularColor = vtgl.GetUniformLocation( p, "u_specularColor" );
-	vt.uLayerMode = vtgl.GetUniformLocation( p, "u_layerMode" );
-	vt.uGammaBrightness = vtgl.GetUniformLocation( p, "u_gammaBrightness" );
-	vt.uGammaMode = vtgl.GetUniformLocation( p, "u_gammaMode" );
-	vt.uTrilinear = vtgl.GetUniformLocation( p, "u_trilinear" );
-	vt.uShowLevels = vtgl.GetUniformLocation( p, "u_showLevels" );
-	vt.uVtPages = vtgl.GetUniformLocation( p, "u_vtPages" );
-	vt.uVtCache = vtgl.GetUniformLocation( p, "u_vtCache" );
-
-	p = vt.progFeedback;
-	vtgl.UseProgram( p );
-	vt.fVtS = vtgl.GetUniformLocation( p, "u_vtS" );
-	vt.fVtT = vtgl.GetUniformLocation( p, "u_vtT" );
-	vt.fVtPages = vtgl.GetUniformLocation( p, "u_vtPages" );
-	vt.fVtIndex = vtgl.GetUniformLocation( p, "u_vtIndex" );
-
-	vtgl.UseProgram( vt.progShow );
-	VT_SetSampler( vt.progShow, "u_tex", 0 );
-
-	vtgl.UseProgram( 0 );
-	return true;
-}
-
 /*
 =================================================================================
 
@@ -798,20 +249,6 @@ Page cache
 */
 
 static void VT_FreeTexture( int i );
-
-static void VT_FreeFeedbackTarget( void ) {
-	if ( vt.fbo ) {
-		vtgl.DeleteFramebuffers( 1, &vt.fbo );
-	}
-	if ( vt.fbColor ) {
-		vtgl.DeleteRenderbuffers( 1, &vt.fbColor );
-	}
-	if ( vt.fbDepth ) {
-		vtgl.DeleteRenderbuffers( 1, &vt.fbDepth );
-	}
-	vt.fbo = vt.fbColor = vt.fbDepth = 0;
-	vt.fbWidth = vt.fbHeight = 0;
-}
 
 // frees every GL object and all loaded virtual textures; the next active frame reallocates
 static void VT_FreeAll( void ) {
@@ -830,35 +267,12 @@ static void VT_FreeAll( void ) {
 			vt.cacheTex[i] = 0;
 		}
 	}
-	VT_FreeFeedbackTarget();
-	if ( vt.pboSupported ) {
-		for ( int i = 0; i < 2; i++ ) {
-			if ( vt.pbo[i] ) {
-				vtgl.DeleteBuffers( 1, &vt.pbo[i] );
-				vt.pbo[i] = 0;
-			}
-			vt.pboPending[i] = false;
-		}
-	}
-	if ( vt.progInteraction ) {
-		vtgl.DeleteProgram( vt.progInteraction );
-	}
-	if ( vt.progFeedback ) {
-		vtgl.DeleteProgram( vt.progFeedback );
-	}
-	if ( vt.progShow ) {
-		vtgl.DeleteProgram( vt.progShow );
-	}
-	vt.progInteraction = vt.progFeedback = vt.progShow = 0;
 
 	Mem_Free( vt.slots );
 	vt.slots = NULL;
 	vt.numSlots = 0;
 	vt.freeSlots.Clear();
 	vt.missing.Clear();
-	Mem_Free( vt.syncPixels );
-	vt.syncPixels = NULL;
-	vt.syncPending = false;
 	Mem_Free( vt.hashKeys );
 	vt.hashKeys = NULL;
 	Mem_Free( vt.hashStamp );
@@ -870,13 +284,14 @@ static void VT_FreeAll( void ) {
 }
 
 static bool VT_Allocate( void ) {
-	if ( !VT_CreatePrograms() ) {
-		return false;
-	}
+	// Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer samples the cache in its material
+	// pass; every GPU it runs on supports 16384 texels per side
+	const int maxTextureSize = 16384;
+	// End of Code Modification - Vulkan Renderer Stage 12
 
 	// the cache size is limited by the maximum texture size and the 8 bit slot coordinates
 	int pagesPerSide = vt_cachePages.GetInteger();
-	pagesPerSide = Min( pagesPerSide, glConfig.maxTextureSize / VT_PADDED );
+	pagesPerSide = Min( pagesPerSide, maxTextureSize / VT_PADDED );	// Code Modification - Vulkan Renderer Stage 12
 	pagesPerSide = Min( pagesPerSide, 255 );
 	pagesPerSide = Max( pagesPerSide, 2 );
 	vt.cachePagesPerSide = pagesPerSide;
@@ -904,7 +319,6 @@ static bool VT_Allocate( void ) {
 	vt.loadBuffer = NULL;
 	vt.frame = 1;
 	vt.lastFeedbackFrame = -1;
-	vt.pboNext = 0;
 	vt.allocated = true;
 
 	vt_cachePages.ClearModified();
@@ -1011,8 +425,7 @@ static void VT_TableRemove( idVTFile *vtf, int level, int x, int y ) {
 }
 
 static void VT_UploadTable( idVTFile *vtf, bool all ) {
-	VT_BindTexture( 0, vtf->tableTex );
-	qglPixelStorei( VT_GL_UNPACK_ALIGNMENT, 1 );
+	// Code Modification - Vulkan Renderer Stage 12: the changed rows go into the Vulkan page table buffer
 	for ( int l = 0; l < vtf->header.numLevels; l++ ) {
 		int *d = vtf->dirty[l];
 		const int w = vtf->levelPages[l];
@@ -1022,18 +435,11 @@ static void VT_UploadTable( idVTFile *vtf, bool all ) {
 		if ( d[0] > d[2] ) {
 			continue;
 		}
-		qglPixelStorei( VT_GL_UNPACK_ROW_LENGTH, w );
-		qglPixelStorei( VT_GL_UNPACK_SKIP_PIXELS, d[0] );
-		qglPixelStorei( VT_GL_UNPACK_SKIP_ROWS, d[1] );
-		qglTexSubImage2D( GL_TEXTURE_2D, l, d[0], d[1], d[2] - d[0] + 1, d[3] - d[1] + 1,
-			GL_RGBA, GL_UNSIGNED_SHORT, vtf->table + vtf->levelFirst[l] );
+		const int first = vtf->levelFirst[l] + d[1] * w;
+		VK_VT_WriteTable( vtf->index, first, ( d[3] - d[1] + 1 ) * w, vtf->table + first );
 		d[0] = 1; d[2] = 0;	// clean
 	}
-	qglPixelStorei( VT_GL_UNPACK_ROW_LENGTH, 0 );
-	qglPixelStorei( VT_GL_UNPACK_SKIP_PIXELS, 0 );
-	qglPixelStorei( VT_GL_UNPACK_SKIP_ROWS, 0 );
-	qglPixelStorei( VT_GL_UNPACK_ALIGNMENT, 4 );
-	VT_BindTexture( 0, 0 );
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 /*
@@ -1227,9 +633,7 @@ static void VT_FreeTexture( int i ) {
 			}
 		}
 	}
-	if ( vtf->tableTex && vt.entryPointsLoaded ) {
-		qglDeleteTextures( 1, &vtf->tableTex );
-	}
+	VK_VT_FreeTable( i );	// Code Modification - Vulkan Renderer Stage 12
 	delete vtf;
 	vt.textures[i] = NULL;
 }
@@ -1252,12 +656,14 @@ static bool VT_ReadHeader( idFile *f, vtFileHeader_t &h, const char *fileName ) 
 	h.pagesWide = LittleInt( h.pagesWide );
 	h.numLevels = LittleInt( h.numLevels );
 	h.layerMask = LittleInt( h.layerMask );
-	if ( h.version != VT_FILE_VERSION || h.pageSize != VT_PAGE_SIZE || h.border != VT_BORDER ) {
+	// Code Modification - Virtual Texturing PBR: version 1 (no ORM layer) and version 2
+	if ( ( h.version != VT_FILE_VERSION && h.version != VT_FILE_VERSION_ORM ) || h.pageSize != VT_PAGE_SIZE || h.border != VT_BORDER
+		|| ( h.version == VT_FILE_VERSION && ( h.layerMask & ( 1 << VT_LAYER_ORM ) ) ) ) {
 		common->Warning( "Virtual texturing: '%s' has an unsupported version / page layout", fileName );
 		return false;
 	}
 	if ( h.pagesWide < 1 || h.pagesWide > VT_MAX_PAGES || ( h.pagesWide & ( h.pagesWide - 1 ) ) != 0
-		|| h.numLevels != idMath::ILog2( h.pagesWide ) + 1 || ( h.layerMask & 7 ) == 0 ) {
+		|| h.numLevels != idMath::ILog2( h.pagesWide ) + 1 || ( h.layerMask & 15 ) == 0 || ( h.layerMask & ~15 ) != 0 ) {
 		common->Warning( "Virtual texturing: '%s' has a corrupt header", fileName );
 		return false;
 	}
@@ -1337,27 +743,14 @@ static idVTFile *VT_LoadTexture( const char *name ) {
 		}
 	}
 
-	// page table: one texel per page, same mip chain as the virtual texture
-	qglGetError();
-	qglGenTextures( 1, &vtf->tableTex );
-	VT_BindTexture( 0, vtf->tableTex );
-	for ( int l = 0; l < vtf->header.numLevels; l++ ) {
-		qglTexImage2D( GL_TEXTURE_2D, l, VT_GL_RGBA16, vtf->levelPages[l], vtf->levelPages[l], 0, GL_RGBA, GL_UNSIGNED_SHORT, NULL );
-	}
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT );
-	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT );
-	qglTexParameteri( GL_TEXTURE_2D, VT_GL_TEXTURE_MAX_LEVEL, vtf->header.numLevels - 1 );
-	VT_BindTexture( 0, 0 );
-	if ( qglGetError() != GL_NO_ERROR ) {
+	// Code Modification - Vulkan Renderer Stage 12: a region of the Vulkan page table buffer
+	if ( !VK_VT_CreateTable( index, vtf->totalPages ) ) {
 		common->Warning( "Virtual texturing: could not create the page table of '%s'", fileName.c_str() );
-		qglDeleteTextures( 1, &vtf->tableTex );
-		vtf->tableTex = 0;
 		delete vtf;
 		vt.failedNames.AddUnique( name );
 		return NULL;
 	}
+	// End of Code Modification - Vulkan Renderer Stage 12
 
 	vt.textures[index] = vtf;
 
@@ -1424,7 +817,11 @@ bool RB_VirtualTexture_Active( void ) {
 		return false;
 	}
 	if ( !vt.entryPointsLoaded ) {
-		VT_LoadEntryPoints();
+		// Code Modification - Vulkan Renderer Stage 12: no entry points to load (the cache layers go
+		// through the GL texture emulation, the page tables and feedback are the Vulkan renderer's own)
+		vt.entryPointsLoaded = true;
+		vt.supported = VK_IsActive();
+		// End of Code Modification - Vulkan Renderer Stage 12
 	}
 	if ( !vt.supported || vt.failed ) {
 		return false;
@@ -1444,276 +841,65 @@ bool RB_VirtualTexture_Active( void ) {
 }
 
 /*
-==================
-RB_VirtualTexture_IsVirtualSurface
-==================
+=================================================================================
+
+Vulkan renderer interface
+
+=================================================================================
 */
-bool RB_VirtualTexture_IsVirtualSurface( const drawSurf_t *surf ) {
-	if ( !surf->material->GetVirtualTexture() || !RB_VirtualTexture_Active() ) {
+
+static void VT_AnalyzeFeedback( const byte *pixels, int w, int h );	// Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Vulkan Renderer Stage 12: virtual texturing for the Vulkan renderer (see VirtualTexture.h)
+bool R_VirtualTexture_VkSurface( const idMaterial *material, vtVkSurface_t *out ) {
+	if ( !material || !material->GetVirtualTexture() || !RB_VirtualTexture_Active() ) {
 		return false;
 	}
-	return VT_ForMaterial( surf->material ) != NULL;
-}
-
-/*
-=================================================================================
-
-Interaction drawing
-
-=================================================================================
-*/
-
-// virtual texture coordinates = surface st through the first enabled diffusemap stage's matrix
-static void VT_TextureMatrix( const drawSurf_t *surf, idVec4 matrix[2] ) {
-	const idMaterial *shader = surf->material;
-	const float *regs = surf->shaderRegisters;
-
-	matrix[0].Set( 1, 0, 0, 0 );
-	matrix[1].Set( 0, 1, 0, 0 );
-	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
-		const shaderStage_t *stage = shader->GetStage( i );
-		if ( stage->lighting != SL_DIFFUSE || !regs[stage->conditionRegister] ) {
-			continue;
-		}
-		if ( stage->texture.hasMatrix ) {
-			matrix[0].Set( regs[stage->texture.matrix[0][0]], regs[stage->texture.matrix[0][1]], 0, regs[stage->texture.matrix[0][2]] );
-			matrix[1].Set( regs[stage->texture.matrix[1][0]], regs[stage->texture.matrix[1][1]], 0, regs[stage->texture.matrix[1][2]] );
-		}
-		return;
-	}
-}
-
-static void VT_SetTextureUniforms( const idVTFile *vtf, GLint locPages, float lodOffset ) {
-	vtgl.Uniform4f( locPages, (float)vtf->header.pagesWide, (float)( vtf->header.numLevels - 1 ),
-		(float)idMath::ILog2( VT_PAGE_SIZE ), vt_lodBias.GetFloat() + lodOffset );
-}
-
-static const idVTFile *vtCurrent;	// texture of the surface being drawn
-
-static void RB_VT_DrawInteraction( const drawInteraction_t *din ) {
-	vtgl.Uniform4fv( vt.uLightOrigin, 1, din->localLightOrigin.ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uViewOrigin, 1, din->localViewOrigin.ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uLightProjS, 1, din->lightProjection[0].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uLightProjT, 1, din->lightProjection[1].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uLightProjQ, 1, din->lightProjection[2].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uLightFalloffS, 1, din->lightProjection[3].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uBumpS, 1, din->bumpMatrix[0].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uBumpT, 1, din->bumpMatrix[1].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uDiffuseS, 1, din->diffuseMatrix[0].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uDiffuseT, 1, din->diffuseMatrix[1].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uSpecularS, 1, din->specularMatrix[0].ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uSpecularT, 1, din->specularMatrix[1].ToFloatPtr() );
-
-	switch ( din->vertexColor ) {
-	case SVC_IGNORE:
-		vtgl.Uniform4f( vt.uColorModulate, 0, 0, 0, 0 );
-		vtgl.Uniform4f( vt.uColorAdd, 1, 1, 1, 1 );
-		break;
-	case SVC_MODULATE:
-		vtgl.Uniform4f( vt.uColorModulate, 1, 1, 1, 1 );
-		vtgl.Uniform4f( vt.uColorAdd, 0, 0, 0, 0 );
-		break;
-	case SVC_INVERSE_MODULATE:
-		vtgl.Uniform4f( vt.uColorModulate, -1, -1, -1, -1 );
-		vtgl.Uniform4f( vt.uColorAdd, 1, 1, 1, 1 );
-		break;
-	}
-
-	vtgl.Uniform4fv( vt.uDiffuseColor, 1, din->diffuseColor.ToFloatPtr() );
-	vtgl.Uniform4fv( vt.uSpecularColor, 1, din->specularColor.ToFloatPtr() );
-
-	// the same rules RB_SubmittInteraction() applies to the material images
-	const bool vtDiffuse = vtCurrent->layerIndex[VT_LAYER_DIFFUSE] >= 0 && !r_skipDiffuse.GetBool();
-	const bool vtNormal = vtCurrent->layerIndex[VT_LAYER_NORMAL] >= 0 && !r_skipBump.GetBool();
-	const bool vtSpecular = vtCurrent->layerIndex[VT_LAYER_SPECULAR] >= 0 && !r_skipSpecular.GetBool() && !din->ambientLight;
-	vtgl.Uniform3f( vt.uLayerMode, vtDiffuse ? 1.0f : 0.0f, vtNormal ? 1.0f : 0.0f, vtSpecular ? 1.0f : 0.0f );
-
-	// brightness and gamma like the injected ARB code (r_gammaInShader)
-	if ( r_gammaInShader.GetBool() ) {
-		float parm[4];
-		R_PostProcess_GetShaderGammaBrightness( parm );
-		vtgl.Uniform4fv( vt.uGammaBrightness, 1, parm );
-		vtgl.Uniform1f( vt.uGammaMode, R_PostProcess_WantsUnclampedShaders() ? 2.0f : 1.0f );
-	} else {
-		vtgl.Uniform1f( vt.uGammaMode, 0.0f );
-	}
-
-	VT_SelectUnit( 2 );
-	din->lightFalloffImage->Bind();
-	VT_SelectUnit( 3 );
-	din->lightImage->Bind();
-
-	if ( vtDiffuse ) {
-		VT_BindTexture( 4, vt.cacheTex[VT_LAYER_DIFFUSE] );
-	} else {
-		VT_SelectUnit( 4 );
-		din->diffuseImage->Bind();
-	}
-	if ( vtSpecular ) {
-		VT_BindTexture( 5, vt.cacheTex[VT_LAYER_SPECULAR] );
-	} else {
-		VT_SelectUnit( 5 );
-		din->specularImage->Bind();
-	}
-	if ( vtNormal ) {
-		VT_BindTexture( 7, vt.cacheTex[VT_LAYER_NORMAL] );
-	} else {
-		VT_SelectUnit( 7 );
-		din->bumpImage->Bind();
-	}
-
-	RB_DrawElementsWithCounters( din->surf->geo );
-}
-
-/*
-==================
-RB_VirtualTexture_CreateDrawInteractions
-==================
-*/
-void RB_VirtualTexture_CreateDrawInteractions( const drawSurf_t *surfList ) {
-	if ( !surfList || !RB_VirtualTexture_Active() ) {
-		return;
-	}
-
-	vtgl.UseProgram( vt.progInteraction );
-
-	qglEnableVertexAttribArrayARB( 8 );
-	qglEnableVertexAttribArrayARB( 9 );
-	qglEnableVertexAttribArrayARB( 10 );
-	qglEnableVertexAttribArrayARB( 11 );
-	qglEnableClientState( GL_COLOR_ARRAY );
-
-	// texture 0 is the normalization cube map for the vector towards the light
-	VT_SelectUnit( 0 );
-	if ( backEnd.vLight->lightShader->IsAmbientLight() ) {
-		globalImages->ambientNormalMap->Bind();
-	} else {
-		globalImages->normalCubeMapImage->Bind();
-	}
-	// texture 6 is the specular lookup table
-	VT_SelectUnit( 6 );
-	globalImages->specularTableImage->Bind();
-
-	vtgl.Uniform4f( vt.uVtCache, (float)VT_PADDED / vt.cacheSize, (float)VT_BORDER / vt.cacheSize, (float)VT_PAGE_SIZE / vt.cacheSize, 0.0f );
-	vtgl.Uniform1f( vt.uTrilinear, vt_trilinear.GetBool() ? 1.0f : 0.0f );
-	vtgl.Uniform1f( vt.uShowLevels, vt_showLevels.GetBool() ? 1.0f : 0.0f );
-
-	for ( const drawSurf_t *surf = surfList; surf; surf = surf->nextOnLight ) {
-		if ( !surf->material->GetVirtualTexture() ) {
-			continue;
-		}
-		const idVTFile *vtf = VT_ForMaterial( surf->material );
-		if ( !vtf ) {
-			continue;	// was drawn by the ARB2 path
-		}
-		vtCurrent = vtf;
-
-		idVec4 m[2];
-		VT_TextureMatrix( surf, m );
-		vtgl.Uniform4fv( vt.uVtS, 1, m[0].ToFloatPtr() );
-		vtgl.Uniform4fv( vt.uVtT, 1, m[1].ToFloatPtr() );
-		VT_SetTextureUniforms( vtf, vt.uVtPages, 0.0f );
-		VT_BindTexture( 1, vtf->tableTex );
-
-		idDrawVert *ac = (idDrawVert *)vertexCache.Position( surf->geo->ambientCache );
-		qglColorPointer( 4, GL_UNSIGNED_BYTE, sizeof( idDrawVert ), ac->color );
-		qglVertexAttribPointerARB( 11, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->normal.ToFloatPtr() );
-		qglVertexAttribPointerARB( 10, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->tangents[1].ToFloatPtr() );
-		qglVertexAttribPointerARB( 9, 3, GL_FLOAT, false, sizeof( idDrawVert ), ac->tangents[0].ToFloatPtr() );
-		qglVertexAttribPointerARB( 8, 2, GL_FLOAT, false, sizeof( idDrawVert ), ac->st.ToFloatPtr() );
-		qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
-
-		RB_CreateSingleDrawInteractions( surf, RB_VT_DrawInteraction );
-	}
-	vtCurrent = NULL;
-
-	qglDisableVertexAttribArrayARB( 8 );
-	qglDisableVertexAttribArrayARB( 9 );
-	qglDisableVertexAttribArrayARB( 10 );
-	qglDisableVertexAttribArrayARB( 11 );
-	qglDisableClientState( GL_COLOR_ARRAY );
-
-	vtgl.UseProgram( 0 );
-
-	for ( int unit = 7; unit >= 1; unit-- ) {
-		VT_SelectUnit( unit );
-		globalImages->BindNull();
-	}
-	backEnd.glState.currenttmu = -1;
-	GL_SelectTexture( 0 );
-}
-
-/*
-=================================================================================
-
-Feedback
-
-=================================================================================
-*/
-
-static bool VT_EnsureFeedbackTarget( int w, int h ) {
-	if ( vt.fbo && vt.fbWidth == w && vt.fbHeight == h ) {
-		return true;
-	}
-	VT_FreeFeedbackTarget();
-	vtgl.GenRenderbuffers( 1, &vt.fbColor );
-	vtgl.BindRenderbuffer( VT_GL_RENDERBUFFER, vt.fbColor );
-	vtgl.RenderbufferStorage( VT_GL_RENDERBUFFER, GL_RGBA8, w, h );
-	vtgl.GenRenderbuffers( 1, &vt.fbDepth );
-	vtgl.BindRenderbuffer( VT_GL_RENDERBUFFER, vt.fbDepth );
-	vtgl.RenderbufferStorage( VT_GL_RENDERBUFFER, VT_GL_DEPTH_COMPONENT24, w, h );
-	vtgl.BindRenderbuffer( VT_GL_RENDERBUFFER, 0 );
-	vtgl.GenFramebuffers( 1, &vt.fbo );
-	vtgl.BindFramebuffer( VT_GL_FRAMEBUFFER, vt.fbo );
-	vtgl.FramebufferRenderbuffer( VT_GL_FRAMEBUFFER, VT_GL_COLOR_ATTACHMENT0, VT_GL_RENDERBUFFER, vt.fbColor );
-	vtgl.FramebufferRenderbuffer( VT_GL_FRAMEBUFFER, VT_GL_DEPTH_ATTACHMENT, VT_GL_RENDERBUFFER, vt.fbDepth );
-	const GLenum status = vtgl.CheckFramebufferStatus( VT_GL_FRAMEBUFFER );
-	if ( status != VT_GL_FRAMEBUFFER_COMPLETE ) {
-		common->Warning( "Virtual texturing: feedback framebuffer incomplete (0x%x)", status );
-		VT_FreeFeedbackTarget();
+	const idVTFile *vtf = VT_ForMaterial( material );
+	if ( !vtf ) {
 		return false;
 	}
-	vt.fbWidth = w;
-	vt.fbHeight = h;
+	out->index = vtf->index;
+	out->pagesWide = vtf->header.pagesWide;
+	out->numLevels = vtf->header.numLevels;
+	out->layerMask = 0;
+	for ( int i = 0; i < VT_NUM_LAYERS; i++ ) {
+		if ( vtf->layerIndex[i] >= 0 ) {
+			out->layerMask |= 1 << i;
+		}
+	}
 	return true;
 }
 
-static float vtFeedbackLodOffset;
-
-static void RB_VT_T_Feedback( const drawSurf_t *surf ) {
-	const idMaterial *shader = surf->material;
-	const srfTriangles_t *tri = surf->geo;
-
-	if ( !shader->IsDrawn() || !tri || !tri->numIndexes || !tri->ambientCache ) {
-		return;
+void R_VirtualTexture_VkParms( float cache[4], unsigned int cacheTextures[4], float *lodBias, bool *showLevels ) {
+	const float size = (float)Max( vt.cacheSize, 1 );
+	cache[0] = (float)VT_PADDED / size;
+	cache[1] = (float)VT_BORDER / size;
+	cache[2] = (float)VT_PAGE_SIZE / size;
+	cache[3] = vt_trilinear.GetBool() ? 1.0f : 0.0f;
+	for ( int i = 0; i < VT_NUM_LAYERS; i++ ) {
+		cacheTextures[i] = vt.allocated ? vt.cacheTex[i] : 0;
 	}
-	if ( shader->GetSort() >= SS_POST_PROCESS ) {
-		return;
-	}
-
-	const idVTFile *vtf = shader->GetVirtualTexture() ? VT_ForMaterial( shader ) : NULL;
-	if ( vtf ) {
-		idVec4 m[2];
-		VT_TextureMatrix( surf, m );
-		vtgl.Uniform4fv( vt.fVtS, 1, m[0].ToFloatPtr() );
-		vtgl.Uniform4fv( vt.fVtT, 1, m[1].ToFloatPtr() );
-		VT_SetTextureUniforms( vtf, vt.fVtPages, vtFeedbackLodOffset );
-		vtgl.Uniform1f( vt.fVtIndex, (float)vtf->index );
-	} else {
-		// only solid surfaces hide virtual textured ones behind them
-		if ( shader->Coverage() != MC_OPAQUE ) {
-			return;
-		}
-		vtgl.Uniform1f( vt.fVtIndex, -1.0f );
-	}
-
-	GL_Cull( shader->GetCullType() );
-
-	idDrawVert *ac = (idDrawVert *)vertexCache.Position( tri->ambientCache );
-	qglVertexPointer( 3, GL_FLOAT, sizeof( idDrawVert ), ac->xyz.ToFloatPtr() );
-	qglTexCoordPointer( 2, GL_FLOAT, sizeof( idDrawVert ), reinterpret_cast<void *>( &ac->st ) );
-	RB_DrawElementsWithCounters( tri );
+	*lodBias = vt_lodBias.GetFloat();
+	*showLevels = vt_showLevels.GetBool();
 }
+
+int R_VirtualTexture_VkFeedbackScale( void ) {
+	return vt_feedbackScale.GetInteger();
+}
+
+void R_VirtualTexture_VkFeedback( const unsigned char *pixels, int w, int h ) {
+	if ( !vt.allocated || vt_freeze.GetBool() ) {
+		return;
+	}
+	VT_AnalyzeFeedback( pixels, w, h );
+	for ( int t = 0; t < VT_MAX_TEXTURES; t++ ) {
+		if ( vt.textures[t] ) {
+			VT_UploadTable( vt.textures[t], false );
+		}
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 12
 
 static void VT_Touch( int slot ) {
 	if ( slot >= 0 && slot < vt.numSlots ) {
@@ -1824,189 +1010,6 @@ static void VT_AnalyzeFeedback( const byte *pixels, int w, int h ) {
 		xs[i] = key & 4095;
 	}
 	VT_LoadPages( vtfs, levels, xs, ys, count2, false );
-}
-
-static void VT_ProcessReadback( void ) {
-	if ( vt_freeze.GetBool() ) {
-		return;
-	}
-	if ( vt.pboSupported ) {
-		// the buffer written two feedback passes ago: by now the GPU has finished it, so mapping
-		// it doesn't stall even with a few frames queued in the driver
-		const int i = vt.pboNext;
-		if ( !vt.pboPending[i] ) {
-			return;
-		}
-		vt.pboPending[i] = false;
-		vtgl.BindBuffer( VT_GL_PIXEL_PACK_BUFFER, vt.pbo[i] );
-		const byte *pixels = (const byte *)vtgl.MapBuffer( VT_GL_PIXEL_PACK_BUFFER, VT_GL_READ_ONLY );
-		if ( pixels ) {
-			VT_AnalyzeFeedback( pixels, vt.pboWidth[i], vt.pboHeight[i] );
-			vtgl.BindBuffer( VT_GL_PIXEL_PACK_BUFFER, vt.pbo[i] );	// VT_AnalyzeFeedback doesn't touch it, but be safe
-			vtgl.UnmapBuffer( VT_GL_PIXEL_PACK_BUFFER );
-		}
-		vtgl.BindBuffer( VT_GL_PIXEL_PACK_BUFFER, 0 );
-	} else if ( vt.syncPending ) {
-		vt.syncPending = false;
-		VT_AnalyzeFeedback( vt.syncPixels, vt.syncWidth, vt.syncHeight );
-	}
-
-	// page tables of every texture that changed
-	for ( int t = 0; t < VT_MAX_TEXTURES; t++ ) {
-		if ( vt.textures[t] ) {
-			VT_UploadTable( vt.textures[t], false );
-		}
-	}
-}
-
-static void VT_ReadFeedback( int w, int h ) {
-	if ( vt.pboSupported ) {
-		const int i = vt.pboNext;
-		if ( !vt.pbo[i] ) {
-			vtgl.GenBuffers( 1, &vt.pbo[i] );
-		}
-		vtgl.BindBuffer( VT_GL_PIXEL_PACK_BUFFER, vt.pbo[i] );
-		if ( vt.pboWidth[i] != w || vt.pboHeight[i] != h ) {
-			vtgl.BufferData( VT_GL_PIXEL_PACK_BUFFER, w * h * 4, NULL, VT_GL_STREAM_READ );
-			vt.pboWidth[i] = w;
-			vt.pboHeight[i] = h;
-		}
-		qglReadPixels( 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, NULL );
-		vtgl.BindBuffer( VT_GL_PIXEL_PACK_BUFFER, 0 );
-		vt.pboPending[i] = true;
-		vt.pboNext ^= 1;
-	} else {
-		if ( vt.syncWidth * vt.syncHeight < w * h || !vt.syncPixels ) {
-			Mem_Free( vt.syncPixels );
-			vt.syncPixels = (byte *)Mem_Alloc( w * h * 4 );
-		}
-		vt.syncWidth = w;
-		vt.syncHeight = h;
-		qglReadPixels( 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, vt.syncPixels );
-		vt.syncPending = true;
-	}
-}
-
-/*
-==================
-RB_VirtualTexture_Feedback
-==================
-*/
-void RB_VirtualTexture_Feedback( drawSurf_t **drawSurfs, int numDrawSurfs ) {
-	if ( !r_virtualTexture.GetBool() && !vt.allocated ) {
-		return;	// original path: not even a cvar lookup more than this
-	}
-	if ( !RB_VirtualTexture_Active() ) {
-		return;
-	}
-	if ( backEnd.viewDef->isSubview || backEnd.viewDef->isEditor ) {
-		return;	// subviews use whatever the main view streamed in
-	}
-	if ( backEnd.frameCount == vt.lastFeedbackFrame ) {
-		return;
-	}
-
-	// is there anything virtual textured in view?
-	bool any = false;
-	for ( int i = 0; i < numDrawSurfs; i++ ) {
-		if ( drawSurfs[i]->material->GetVirtualTexture() && VT_ForMaterial( drawSurfs[i]->material ) ) {
-			any = true;
-			break;
-		}
-	}
-
-	vt.lastFeedbackFrame = backEnd.frameCount;
-
-	// stream in what the previous frame asked for, before this frame samples the textures
-	VT_ProcessReadback();
-
-	if ( !any || vt_freeze.GetBool() ) {
-		return;
-	}
-
-	const int viewW = backEnd.viewDef->viewport.x2 - backEnd.viewDef->viewport.x1 + 1;
-	const int viewH = backEnd.viewDef->viewport.y2 - backEnd.viewDef->viewport.y1 + 1;
-	const int scale = vt_feedbackScale.GetInteger();
-	const int fw = Max( 1, viewW / scale );
-	const int fh = Max( 1, viewH / scale );
-	if ( !VT_EnsureFeedbackTarget( fw, fh ) ) {
-		return;
-	}
-	// the feedback derivatives are 'scale' times bigger than on screen
-	vtFeedbackLodOffset = -idMath::Log( (float)viewW / fw ) / idMath::Log( 2.0f );
-
-	GLint prevFBO = 0;
-	GLint prevViewport[4];
-	GLfloat prevClear[4];
-	qglGetIntegerv( VT_GL_FRAMEBUFFER_BINDING, &prevFBO );
-	qglGetIntegerv( GL_VIEWPORT, prevViewport );
-	qglGetFloatv( GL_COLOR_CLEAR_VALUE, prevClear );
-	const GLboolean scissor = qglIsEnabled( GL_SCISSOR_TEST );
-	const GLboolean stencil = qglIsEnabled( GL_STENCIL_TEST );
-
-	vtgl.BindFramebuffer( VT_GL_FRAMEBUFFER, vt.fbo );
-	qglViewport( 0, 0, fw, fh );
-	qglDisable( GL_SCISSOR_TEST );
-	qglDisable( GL_VERTEX_PROGRAM_ARB );
-	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
-	GL_State( GLS_DEPTHFUNC_LESS );
-	qglDisable( GL_STENCIL_TEST );
-	qglClearColor( 1.0f, 1.0f, 1.0f, 1.0f );
-	qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
-
-	vtgl.UseProgram( vt.progFeedback );
-	GL_SelectTexture( 0 );
-	qglEnableClientState( GL_TEXTURE_COORD_ARRAY );
-
-	RB_RenderDrawSurfListWithFunction( drawSurfs, numDrawSurfs, RB_VT_T_Feedback );
-
-	vtgl.UseProgram( 0 );
-	VT_ReadFeedback( fw, fh );
-
-	// back to the view
-	vtgl.BindFramebuffer( VT_GL_FRAMEBUFFER, (GLuint)prevFBO );
-	qglViewport( prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3] );
-	qglClearColor( prevClear[0], prevClear[1], prevClear[2], prevClear[3] );
-	if ( stencil ) {
-		qglEnable( GL_STENCIL_TEST );
-	}
-	if ( scissor ) {
-		qglEnable( GL_SCISSOR_TEST );
-	}
-	backEnd.currentScissor = backEnd.viewDef->scissor;
-	qglScissor( backEnd.viewDef->viewport.x1 + backEnd.currentScissor.x1,
-		backEnd.viewDef->viewport.y1 + backEnd.currentScissor.y1,
-		backEnd.currentScissor.x2 + 1 - backEnd.currentScissor.x1,
-		backEnd.currentScissor.y2 + 1 - backEnd.currentScissor.y1 );
-	backEnd.glState.forceGlState = true;
-	backEnd.currentSpace = NULL;
-}
-
-/*
-==================
-RB_VirtualTexture_DebugOverlay
-==================
-*/
-void RB_VirtualTexture_DebugOverlay( void ) {
-	const int layer = vt_showCache.GetInteger() - 1;
-	if ( layer < 0 || !vt.allocated || backEnd.viewDef->isSubview || !vt.cacheTex[layer] ) {
-		return;
-	}
-	GL_State( GLS_DEPTHFUNC_ALWAYS );
-	qglDisable( GL_VERTEX_PROGRAM_ARB );
-	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
-	vtgl.UseProgram( vt.progShow );
-	VT_BindTexture( 0, vt.cacheTex[layer] );
-	// bottom left half of the screen height, in clip space
-	qglBegin( GL_QUADS );
-	qglTexCoord2f( 0, 0 ); qglVertex2f( -1.0f, -1.0f );
-	qglTexCoord2f( 1, 0 ); qglVertex2f( 0.0f, -1.0f );
-	qglTexCoord2f( 1, 1 ); qglVertex2f( 0.0f, 0.0f );
-	qglTexCoord2f( 0, 1 ); qglVertex2f( -1.0f, 0.0f );
-	qglEnd();
-	vtgl.UseProgram( 0 );
-	VT_BindTexture( 0, 0 );
-	backEnd.glState.forceGlState = true;
 }
 
 /*
@@ -2163,7 +1166,7 @@ static bool VT_BuildBegin( vtBuilder_t &b, const char *name, int pagesWide, int 
 	vtFileHeader_t h;
 	memset( &h, 0, sizeof( h ) );
 	memcpy( h.magic, "DVT1", 4 );
-	h.version = LittleInt( VT_FILE_VERSION );
+	h.version = LittleInt( ( layerMask & ( 1 << VT_LAYER_ORM ) ) ? VT_FILE_VERSION_ORM : VT_FILE_VERSION );	// Code Modification - Virtual Texturing PBR
 	h.pageSize = LittleInt( VT_PAGE_SIZE );
 	h.border = LittleInt( VT_BORDER );
 	h.pagesWide = LittleInt( pagesWide );
@@ -2223,14 +1226,15 @@ vt_build <name> <diffuse image> [normal image|-] [specular image|-]
 */
 static void VT_Build_f( const idCmdArgs &args ) {
 	if ( args.Argc() < 3 ) {
-		common->Printf( "usage: vt_build <name> <diffuse image|-> [normal image|-] [specular image|-]\n"
+		common->Printf( "usage: vt_build <name> <diffuse image|-> [normal image|-] [specular image|-] [orm image|-]\n"
 			"  builds <name>.vt (in fs_savepath) from square power of two images of at least %d texels\n"
-			"  (image programs like heightmap() work for the normal layer). Use it in a material:\n"
+			"  (image programs like heightmap() work for the normal layer). The orm image is one packed\n"
+			"  PBR map: R = ambient occlusion, G = roughness, B = metalness. Use it in a material:\n"
 			"  virtualTexture <name>\n", VT_PAGE_SIZE );
 		return;
 	}
 
-	const char *sources[VT_NUM_LAYERS] = { NULL, NULL, NULL };
+	const char *sources[VT_NUM_LAYERS] = { NULL, NULL, NULL, NULL };
 	int layerMask = 0;
 	for ( int l = 0; l < VT_NUM_LAYERS; l++ ) {
 		if ( args.Argc() > 2 + l && idStr::Cmp( args.Argv( 2 + l ), "-" ) != 0 ) {
@@ -2322,7 +1326,7 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 	}
 
 	vtBuilder_t b;
-	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 7 ) ) {
+	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 15 ) ) {	// Code Modification - Virtual Texturing PBR: all four layers
 		VT_BuildEnd( b );
 		return;
 	}
@@ -2368,9 +1372,16 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 								out[1] = (byte)( ( n.y + 1.0f ) * 127.5f );
 								out[2] = (byte)( ( n.z + 1.0f ) * 127.5f );
 								out[3] = 255;
-							} else {
+							} else if ( layer == VT_LAYER_SPECULAR ) {
 								const byte s = checker ? 200 : 40;
 								out[0] = out[1] = out[2] = s;
+								out[3] = 255;
+							} else {
+								// Code Modification - Virtual Texturing PBR: glossy metal on the darker checker
+								// squares, rough dielectric on the others, occlusion in the page edge lines
+								out[0] = pageEdge ? 96 : 255;
+								out[1] = checker ? 40 : 200;
+								out[2] = checker ? 255 : 0;
 								out[3] = 255;
 							}
 						}
@@ -2403,7 +1414,7 @@ static void VT_Info_f( const idCmdArgs &args ) {
 		}
 	}
 	common->Printf( "page cache: %d / %d pages used (%d pinned), %d x %d texels per layer\n", used, vt.numSlots, pinned, vt.cacheSize, vt.cacheSize );
-	common->Printf( "feedback: %d x %d, %s readback\n", vt.fbWidth, vt.fbHeight, vt.pboSupported ? "asynchronous" : "synchronous" );
+	common->Printf( "feedback: 1/%d of the view, written by the material pass\n", vt_feedbackScale.GetInteger() );	// Code Modification - Vulkan Renderer Stage 12
 	common->Printf( "totals: %d pages requested, %d loaded, %d evicted, %d times the cache was full\n",
 		vt.statRequested, vt.statLoaded, vt.statEvicted, vt.statCacheFull );
 	for ( int i = 0; i < VT_MAX_TEXTURES; i++ ) {
@@ -2442,7 +1453,7 @@ R_VirtualTexture_RegisterCommands
 ==================
 */
 void R_VirtualTexture_RegisterCommands( void ) {
-	cmdSystem->AddCommand( "vt_build", VT_Build_f, CMD_FL_RENDERER, "builds a virtual texture (.vt) from images: vt_build <name> <diffuse> [normal] [specular]" );
+	cmdSystem->AddCommand( "vt_build", VT_Build_f, CMD_FL_RENDERER, "builds a virtual texture (.vt) from images: vt_build <name> <diffuse> [normal] [specular] [orm]" );
 	cmdSystem->AddCommand( "vt_buildTest", VT_BuildTest_f, CMD_FL_RENDERER, "builds a procedural test virtual texture: vt_buildTest <name> [pages per side]" );
 	cmdSystem->AddCommand( "vt_info", VT_Info_f, CMD_FL_RENDERER, "prints virtual texture cache statistics" );
 	cmdSystem->AddCommand( "vt_purge", VT_Purge_f, CMD_FL_RENDERER, "unloads all virtual textures and frees the page cache" );

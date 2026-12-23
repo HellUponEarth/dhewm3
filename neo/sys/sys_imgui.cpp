@@ -38,11 +38,16 @@
 #include "framework/Session_local.h" // sessLocal.GetActiveMenu()
 #include "renderer/qgl.h"
 #include "renderer/tr_local.h" // glconfig
+// Code Modification - Vulkan Renderer
+#include "renderer/Vulkan/vk_public.h"
+// End of Code Modification - Vulkan Renderer
 #include "ui/DeviceContext.h"
 #include "ui/UserInterface.h"
 
 extern void Com_DrawDhewm3SettingsMenu(); // in framework/dhewm3SettingsMenu.cpp
 extern void Com_OpenCloseDhewm3SettingsMenu( bool open ); // ditto
+#include "framework/Console.h" // Code Modification - Studio Editor: console->Active()
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 static idCVar imgui_scale( "imgui_scale", "-1.0", CVAR_SYSTEM|CVAR_FLOAT|CVAR_ARCHIVE, "factor to scale ImGUI menus by (-1: auto)" ); // TODO: limit values?
 
@@ -69,6 +74,10 @@ extern bool ReadImGuiStyle( ImGuiStyle& style, const char* filename );
 // if refStyle is set, only differences in style compared to refStyle are written
 extern ImGuiTextBuffer WriteImGuiStyleToCode( const ImGuiStyle& style, const ImGuiStyle* refStyle = nullptr );
 } //namespace DG
+
+// Code Modification - Render Thread: renderer/RenderThread.cpp
+bool R_RenderThread_IsCurrent( void );
+// End of Code Modification - Render Thread
 
 namespace D3 {
 namespace ImGuiHooks {
@@ -377,6 +386,12 @@ void NewFrame()
 
 	UpdateWarningOverlay();
 
+	// Code Modification - Studio Editor: drawn first so the settings menu (F10) still opens on top of it
+	if (openImguiWindows & D3_ImGuiWin_Studio) {
+		Studio_DrawUI();
+	}
+	// End of Code Modification - Studio Editor
+
 	if (openImguiWindows & D3_ImGuiWin_Settings) {
 		Com_DrawDhewm3SettingsMenu();
 	}
@@ -395,6 +410,20 @@ bool keybindModeEnabled = false;
 // returns true if ImGui has handled the event (so it shouldn't be handled by D3)
 bool ProcessEvent(const void* sdlEvent)
 {
+	// Code Modification - Studio Editor: F8 returns from a play-test to the editor. Checked before the
+	// "no ImGui window open" early-out, because no ImGui window is open while the play-test runs.
+	{
+		const SDL_Event* fev = (const SDL_Event*)sdlEvent;
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Studio_PlaytestKey( fev->key.key == SDLK_F8 ) ) {
+#else
+		if ( fev->type == SDL_KEYDOWN && !fev->key.repeat && Studio_PlaytestKey( fev->key.keysym.sym == SDLK_F8 ) ) {
+#endif
+			return true;
+		}
+	}
+	// End of Code Modification - Studio Editor
+
 	if (openImguiWindows == 0)
 		return false;
 
@@ -411,6 +440,35 @@ bool ProcessEvent(const void* sdlEvent)
 		// to internal events and we can access and use them to create a new binding
 		return false;
 	}
+
+	// Code Modification - Studio Editor: the editor covers the whole screen and handles its own mouse and
+	// keyboard (fly camera, shortcuts), so the engine gets none of it, except the console key, F1-F12
+	// (screenshot, settings menu) and everything while the console is down.
+	if ( Studio_IsEditing() ) {
+		switch ( ev->type ) {
+			case SDL_KEYDOWN:
+			case SDL_KEYUP: {
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+				const int sym = ev->key.key;
+				const bool consoleKey = ( ev->key.scancode == SDL_SCANCODE_GRAVE );
+#else
+				const int sym = ev->key.keysym.sym;
+				const bool consoleKey = ( ev->key.keysym.scancode == SDL_SCANCODE_GRAVE );
+#endif
+				if ( consoleKey || console->Active() || ( sym >= SDLK_F1 && sym <= SDLK_F12 ) ) {
+					return false;
+				}
+				return ev->type == SDL_KEYDOWN;	// key ups still go through, so nothing stays held
+			}
+			case SDL_TEXTINPUT:
+				return !console->Active();
+			case SDL_MOUSEMOTION:
+			case SDL_MOUSEWHEEL:
+			case SDL_MOUSEBUTTONDOWN:
+				return true;
+		}
+	}
+	// End of Code Modification - Studio Editor
 
 	if ( ImGui::IsWindowFocused( ImGuiFocusedFlags_AnyWindow )
 	    && (ev->type == SDL_CONTROLLERAXISMOTION || ev->type == SDL_CONTROLLERBUTTONDOWN) ) {
@@ -477,6 +535,11 @@ void SetKeyBindMode( bool enable )
 
 bool ShouldShowCursor()
 {
+	// Code Modification - Studio Editor: the editor always uses the system cursor (it never grabs the mouse)
+	if ( openImguiWindows & D3_ImGuiWin_Studio ) {
+		return true;
+	}
+	// End of Code Modification - Studio Editor
 	if ( sessLocal.GetActiveMenu() == nullptr ) {
 		// when ingame, render the ImGui/SDL/system cursor if an ImGui window is open
 		// because dhewm3 does *not* render its own cursor outside ImGui windows.
@@ -539,44 +602,30 @@ void EndFrame()
 
 	// I think this can happen if we're not coming from idCommon::Frame() but screenshot or sth
 	if ( !haveNewFrame ) {
+		// Code Modification - Render Thread: the windows (Studio, settings) are built on the main thread only;
+		// a back end on the render thread without a started ImGui frame (after an error) draws no ImGui
+		if ( R_RenderThread_IsCurrent() ) {
+			return;
+		}
+		// End of Code Modification - Render Thread
 		NewFrame();
 	}
 	haveNewFrame = false;
 	ImGui::Render();
 
-	// Doom3 uses the OpenGL ARB shader extensions, for most things it renders.
-	// disable those shaders, the OpenGL classic integration of ImGui doesn't use shaders
-	qglDisable( GL_VERTEX_PROGRAM_ARB );
-	qglDisable( GL_FRAGMENT_PROGRAM_ARB );
-
-	// Doom3 uses OpenGL's ARB_vertex_buffer_object extension to use VBOs on the GPU
-	// as buffers for glDrawElements() (instead of passing userspace buffers to that function)
-	// ImGui however uses userspace buffers, so remember the currently bound VBO
-	// and unbind it (after drawing, bind it again)
-	GLint curArrayBuffer = 0;
-	if ( glConfig.ARBVertexBufferObjectAvailable ) {
-		qglGetIntegerv( GL_ARRAY_BUFFER_BINDING_ARB, &curArrayBuffer );
-		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, 0 );
-	}
-
-	// disable all texture units, ImGui_ImplOpenGL2_RenderDrawData() will enable texture 0
-	// and bind its own textures to it as needed
-	for ( int i = glConfig.maxTextureUnits - 1 ; i >= 0 ; i-- ) {
-		GL_SelectTexture( i );
-		qglDisable( GL_TEXTURE_2D );
-		if ( glConfig.texture3DAvailable ) {
-			qglDisable( GL_TEXTURE_3D );
-		}
-		if ( glConfig.cubeMapAvailable ) {
-			qglDisable( GL_TEXTURE_CUBE_MAP_EXT );
+	// Code Modification - Vulkan Renderer: the GL2 backend only manages the textures (through the texture
+	// emulation), the draw data is drawn by the Vulkan renderer when it presents this frame.
+	ImDrawData *drawData = ImGui::GetDrawData();
+	if ( drawData && drawData->Textures ) {
+		for ( int i = 0; i < drawData->Textures->Size; i++ ) {
+			ImTextureData *tex = ( *drawData->Textures )[i];
+			if ( tex->Status != ImTextureStatus_OK ) {
+				ImGui_ImplOpenGL2_UpdateTexture( tex );
+			}
 		}
 	}
-
-	ImGui_ImplOpenGL2_RenderDrawData( ImGui::GetDrawData() );
-
-	if ( curArrayBuffer != 0 ) {
-		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, curArrayBuffer );
-	}
+	VK_ImGui_RenderDrawData( drawData );
+	// End of Code Modification - Vulkan Renderer
 
 	// reset this at the end of each frame, will be set again by ProcessEvent()
 	if ( hadKeyDownEvent ) {

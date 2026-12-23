@@ -1,0 +1,41 @@
+// Code Modification - Vulkan Renderer Stage 9: what the resolve and post-processing passes share: their
+// constants and color helpers. The 3D view was drawn at render resolution into the bottom left corner of its
+// area of the window framebuffer (sceneRect), with a sub pixel jitter; the passes write the view's full
+// area (outRect) at output resolution.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+struct PostConstants {
+	ivec4	sceneRect;		// x, y, width, height of the render resolution image in the window framebuffer (top down)
+	ivec4	outRect;		// x, y, width, height of the view in the window framebuffer (output resolution)
+	vec4	jitter;			// xy: this frame's jitter, zw: last frame's (render uv units, top down)
+	vec4	taa;			// x: share of the new frame, y: history valid, z: kernel radius scale, w: unused
+	vec4	motionBlur;		// x: shutter (share of the frame's motion), y: most pixels, z: samples, w: on
+	vec4	exposure;		// x: manual exposure, y: auto exposure on, z: key (target average), w: adaptation this frame
+	vec4	exposure2;		// x: smallest, y: largest auto exposure, z: frame time (s), w: r_vkToneMap 2 knee
+	vec4	bloom;			// x: intensity, y: threshold, z: soft knee, w: levels
+	vec4	lens;			// x: chromatic aberration, y: vignette, z: saturation, w: contrast
+	vec4	film;			// x: grain, y: sharpening, z: frame number, w: tone map (0 clamp, 1 ACES)
+	vec4	sizes;			// xy: history / output texture size, zw: render (window framebuffer) size
+};
+
+layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };
+
+float Luminance( vec3 c ) {
+	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+}
+
+vec3 RGBToYCoCg( vec3 c ) {
+	return vec3( 0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b );
+}
+
+vec3 YCoCgToRGB( vec3 c ) {
+	return vec3( c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z );
+}
+
+// interleaved gradient noise (Jimenez 2014)
+float PostNoise( vec2 pixel, float frame ) {
+	pixel += mod( frame, 64.0 ) * 5.588238;
+	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

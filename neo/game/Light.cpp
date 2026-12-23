@@ -34,6 +34,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Light.h"
 
+// Code Modification - Survival Tuning
+static idCVar g_ambientLightScale( "g_ambientLightScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"brightness of ambient (fill) lights (1 = original, smaller = darker shadows); applied when a light changes or the map loads", 0.0f, 2.0f );
+// End of Code Modification - Survival Tuning
+
 /*
 ===============================================================================
 
@@ -709,11 +714,25 @@ idLight::PresentLightDefChange
 */
 void idLight::PresentLightDefChange( void ) {
 	// let the renderer apply it to the world
-	if ( ( lightDefHandle != -1 ) ) {
-		gameRenderWorld->UpdateLightDef( lightDefHandle, &renderLight );
-	} else {
-		lightDefHandle = gameRenderWorld->AddLightDef( &renderLight );
+	// Code Modification - Survival Tuning: g_ambientLightScale dims the map's ambient (fill)
+	// lights so shadows get darker. Applied to a copy so the entity's own color, which scripts
+	// fade and savegames store, keeps its original value.
+	const renderLight_t *present = &renderLight;
+	renderLight_t dimmed;
+	const float ambientScale = g_ambientLightScale.GetFloat();
+	if ( ambientScale != 1.0f && renderLight.shader && renderLight.shader->IsAmbientLight() ) {
+		dimmed = renderLight;
+		dimmed.shaderParms[ SHADERPARM_RED ] *= ambientScale;
+		dimmed.shaderParms[ SHADERPARM_GREEN ] *= ambientScale;
+		dimmed.shaderParms[ SHADERPARM_BLUE ] *= ambientScale;
+		present = &dimmed;
 	}
+	if ( ( lightDefHandle != -1 ) ) {
+		gameRenderWorld->UpdateLightDef( lightDefHandle, present );
+	} else {
+		lightDefHandle = gameRenderWorld->AddLightDef( present );
+	}
+	// End of Code Modification - Survival Tuning
 }
 
 /*

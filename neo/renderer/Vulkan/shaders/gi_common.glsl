@@ -1,0 +1,221 @@
+// Code Modification - Vulkan Renderer Stage 7: what the global illumination and volumetric fog passes share.
+//
+//  - the world light grid: camera centered cascades of 16^3 cells, each listing the lights that touch it,
+//    for lighting anywhere in the world (radiance cache, fog, off screen hits)
+//  - the irradiance volumes: camera centered cascades of 16^3 probes (DDGI style), each an 8x8 octahedral
+//    irradiance tile and an 8x8 visibility tile (mean distance, mean squared distance) with a 1 texel border
+//  - the world radiance cache: a hash table of small world cells (about 25 cm, growing with distance)
+//    holding a surface sample and its outgoing radiance, shaded once and reused for several frames
+//
+// Units: radiance and irradiance follow Doom 3's lighting model, where a surface lit by a light of color c
+// at N.L 1 shows diffuse * c. Probes store the cosine weighted average of the incoming radiance (E / pi), so
+// the indirect diffuse of a pixel is albedo * that average, the same scale as a direct light.
+//
+// Including shaders declare samplers[NUM_SAMPLERS] (binding 128) and textures2D[] (set 1) first, and include
+// lighting_common.glsl (lighting constants at binding 256, scene structures).
+#extension GL_GOOGLE_include_directive : require
+
+const uint GI_GRID_SIZE			= 16u;		// light grid cells per cascade side
+const uint GI_MAX_GRID_CASCADES	= 8u;
+const uint GI_PROBES			= 16u;		// probes per cascade side
+const uint GI_MAX_PROBE_CASCADES	= 6u;
+const uint GI_PROBE_TEXELS		= 8u;		// octahedral tile interior
+const uint GI_PROBE_TILE		= 10u;		// with the border
+const uint GI_CACHE_BUCKET		= 8u;		// entries probed per hash bucket
+const uint GI_NEVER				= 0u;		// lastShaded of an entry that has no radiance yet
+
+// per view constants of the GI and fog passes (std140). Mirrors vkGIConstants_t in vk_gi.cpp.
+struct GIConstants {
+	vec4	gridCascades[GI_MAX_GRID_CASCADES];		// xyz: min corner, w: cell size
+	uvec4	gridParams;			// cascades, max lights per cell, lights, unused
+	ivec4	probeOrigin[GI_MAX_PROBE_CASCADES];		// xyz: probe coordinate of the volume's min corner
+	vec4	probeSpacing[GI_MAX_PROBE_CASCADES];	// x: spacing in world units
+	uvec4	probeParams;		// cascades, rays per probe, cascade updated this frame (~0u none), frame
+	vec4	probeParams2;		// hysteresis, max ray distance (world units), normal bias (spacings), backface fraction that disables a probe
+	vec4	rayRotation[3];		// rows of this frame's random rotation of the probe ray directions
+	uvec4	cacheParams;		// capacity (power of 2), request capacity, frame, frames before an entry is shaded again
+	vec4	cacheParams2;		// cell size, distance where cells start to grow, radiance hysteresis, multiple bounce scale
+	uvec4	cacheParams3;		// lights shaded per entry, unused, unused, unused
+	uvec4	gatherParams;		// gather width, height, pixels per gather pixel, GI_GATHER_* flags
+	vec4	gatherParams2;		// ray length, intensity, most frames of temporal accumulation, depth tolerance
+	mat4	prevViewProj;		// last frame's view projection (history reprojection)
+	vec4	fogParams;			// density per world unit, phase anisotropy, near, far
+	uvec4	fogGrid;			// froxels x, y, z, FOG_* flags
+	vec4	fogParams2;			// ambient scale, history weight, depth jitter, lights with shadow rays
+};
+
+const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)
+const uint GI_GATHER_VOLUMES	= 2u;	// the irradiance volumes have data
+const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
+const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
+
+layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
+
+/*
+	world light grid
+*/
+
+// cell index of a world position in the finest cascade that holds it, -1 outside the grid
+int LightGridCell( vec3 p ) {
+	for ( uint c = 0u; c < gc.gridParams.x; c++ ) {
+		vec3 local = ( p - gc.gridCascades[c].xyz ) / gc.gridCascades[c].w;
+		if ( all( greaterThanEqual( local, vec3( 0.0 ) ) ) && all( lessThan( local, vec3( float( GI_GRID_SIZE ) ) ) ) ) {
+			uvec3 cell = uvec3( local );
+			return int( ( ( c * GI_GRID_SIZE + cell.z ) * GI_GRID_SIZE + cell.y ) * GI_GRID_SIZE + cell.x );
+		}
+	}
+	return -1;
+}
+
+/*
+	octahedral directions
+*/
+
+vec2 OctEncode( vec3 n ) {
+	n /= abs( n.x ) + abs( n.y ) + abs( n.z );
+	vec2 e = n.xy;
+	if ( n.z < 0.0 ) {
+		e = ( 1.0 - abs( n.yx ) ) * vec2( n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0 );
+	}
+	return e;	// [-1, 1]
+}
+
+vec3 OctDecode( vec2 e ) {
+	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
+	float t = clamp( -n.z, 0.0, 1.0 );
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize( n );
+}
+
+/*
+	irradiance volumes
+*/
+
+// storage slot of a probe (toroidal: probes keep their data while the volume scrolls with the camera)
+uint ProbeSlot( uint cascade, ivec3 coord ) {
+	uvec3 m = uvec3( ( coord % int( GI_PROBES ) + int( GI_PROBES ) ) % int( GI_PROBES ) );
+	return ( ( cascade * GI_PROBES + m.z ) * GI_PROBES + m.y ) * GI_PROBES + m.x;
+}
+
+// top left texel of a probe's tile (border included) in the atlases
+ivec2 ProbeTileOrigin( uint slot ) {
+	uint x = slot % GI_PROBES;
+	uint y = ( slot / GI_PROBES ) % GI_PROBES;
+	uint z = ( slot / ( GI_PROBES * GI_PROBES ) ) % GI_PROBES;
+	uint cascade = slot / ( GI_PROBES * GI_PROBES * GI_PROBES );
+	return ivec2( ( x + z * GI_PROBES ) * GI_PROBE_TILE, ( y + cascade * GI_PROBES ) * GI_PROBE_TILE );
+}
+
+vec3 ProbePosition( uint cascade, ivec3 coord ) {
+	return vec3( coord ) * gc.probeSpacing[cascade].x;
+}
+
+// the shared sampler array's linear (no mipmaps), clamp to edge sampler: VKR_FILTER_LINEAR * 9 +
+// VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP (vk_local.h)
+const uint GI_LINEAR_SAMPLER	= 13u;
+
+#ifdef GI_SAMPLE_VOLUMES
+// needs: probeIrradiance and probeVisibility (sampled atlases), probeStates (xyz: coordinate of the data,
+// w: GI_PROBE_* bits), a linear clamp sampler index
+const uint GI_PROBE_VALID		= 1u;
+const uint GI_PROBE_INACTIVE	= 2u;	// inside geometry: most of its rays hit back faces
+
+vec2 ProbeAtlasUV( uint slot, vec3 dir, vec2 atlasSize ) {
+	vec2 local = ( OctEncode( dir ) * 0.5 + 0.5 ) * float( GI_PROBE_TEXELS ) + 1.0;
+	return ( vec2( ProbeTileOrigin( slot ) ) + local ) / atlasSize;
+}
+
+// irradiance (cosine weighted average radiance) arriving at p around the normal n; DDGI's weighting:
+// trilinear, a smooth backface term and a Chebyshev visibility test against the probe's distances
+vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
+	vec2 atlasSize = vec2( textureSize( probeIrradiance, 0 ) );
+	for ( uint c = 0u; c < gc.probeParams.x; c++ ) {
+		float spacing = gc.probeSpacing[c].x;
+		vec3 biased = p + ( n * 0.2 + viewDir * 0.8 ) * ( gc.probeParams2.z * spacing );
+		vec3 grid = biased / spacing;
+		ivec3 base = ivec3( floor( grid ) );
+		ivec3 lo = gc.probeOrigin[c].xyz;
+		if ( any( lessThan( base, lo ) ) || any( greaterThanEqual( base + 1, lo + int( GI_PROBES ) ) ) ) {
+			continue;	// outside this cascade: try a coarser one
+		}
+		vec3 f = grid - vec3( base );
+		vec3 sum = vec3( 0.0 );
+		float weightSum = 0.0;
+		for ( int i = 0; i < 8; i++ ) {
+			ivec3 offset = ivec3( i & 1, ( i >> 1 ) & 1, ( i >> 2 ) & 1 );
+			ivec3 coord = base + offset;
+			uint slot = ProbeSlot( c, coord );
+			ivec4 state = probeStates[slot];
+			if ( state.xyz != coord || ( uint( state.w ) & GI_PROBE_VALID ) == 0u || ( uint( state.w ) & GI_PROBE_INACTIVE ) != 0u ) {
+				continue;
+			}
+			vec3 probePos = ProbePosition( c, coord );
+			vec3 toProbe = probePos - p;
+			float toProbeLen = length( toProbe );
+			vec3 dirToProbe = toProbeLen > 1e-4 ? toProbe / toProbeLen : n;
+			vec3 tri = mix( 1.0 - f, f, vec3( offset ) );
+			float weight = 1.0;
+			float wrap = ( dot( dirToProbe, n ) + 1.0 ) * 0.5;
+			weight *= wrap * wrap + 0.2;
+			// visibility: the probe's distances towards the sample point
+			vec3 fromProbe = biased - probePos;
+			float dist = length( fromProbe );
+			vec2 moments = textureLod( sampler2D( probeVisibility, samplers[GI_LINEAR_SAMPLER] ), ProbeAtlasUV( slot, dist > 1e-4 ? fromProbe / dist : -n, atlasSize ), 0.0 ).rg;
+			if ( dist > moments.x ) {
+				float variance = abs( moments.y - moments.x * moments.x );
+				float d = dist - moments.x;
+				float chebyshev = variance / ( variance + d * d );
+				weight *= max( chebyshev * chebyshev * chebyshev, 0.05 );
+			}
+			weight = max( weight, 1e-4 ) * tri.x * tri.y * tri.z;
+			vec3 irradiance = textureLod( sampler2D( probeIrradiance, samplers[GI_LINEAR_SAMPLER] ), ProbeAtlasUV( slot, n, atlasSize ), 0.0 ).rgb;
+			sum += irradiance * weight;
+			weightSum += weight;
+		}
+		if ( weightSum > 1e-5 ) {
+			return sum / weightSum;
+		}
+	}
+	return vec3( 0.0 );
+}
+#endif
+
+/*
+	world radiance cache
+*/
+
+struct CacheEntry {
+	vec4	positionSize;	// xyz: world position of the sample, w: cell size
+	uint	normal;			// octahedral, 2 x 16 bit snorm
+	uint	albedo;			// rgba8
+	uint	emissiveRG;		// 2 x half
+	uint	emissiveB;		// half
+	vec4	radiance;		// rgb: outgoing radiance (Doom 3 light units), a: unused
+	uint	lastUsed;		// frame
+	uint	lastShaded;		// frame, GI_NEVER before the first shading
+	uint	requested;		// frame the entry was put on the shading list
+	uint	pad;
+};
+
+uint PcgHash( uint v ) {
+	uint state = v * 747796405u + 2891336453u;
+	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	return ( word >> 22u ) ^ word;
+}
+
+// cell of a world position: size doubles with every doubling of the distance past cacheParams2.y; the
+// normal's dominant axis is part of the key, so the two sides of a thin wall don't share an entry
+void CacheCell( vec3 p, vec3 n, out uint key, out uint bucket, out float size ) {
+	float dist = length( p - lc.viewOrigin.xyz );
+	float level = clamp( floor( log2( max( dist / gc.cacheParams2.y, 1.0 ) ) ), 0.0, 7.0 );
+	size = gc.cacheParams2.x * exp2( level );
+	ivec3 q = ivec3( floor( p / size ) );
+	vec3 a = abs( n );
+	uint axis = a.x >= a.y && a.x >= a.z ? 0u : ( a.y >= a.z ? 1u : 2u );
+	uint sgn = ( axis == 0u ? n.x : ( axis == 1u ? n.y : n.z ) ) < 0.0 ? 1u : 0u;
+	uint h = PcgHash( uint( q.x ) ^ PcgHash( uint( q.y ) ^ PcgHash( uint( q.z ) ^ PcgHash( uint( level ) * 6u + axis * 2u + sgn ) ) ) );
+	key = h | 1u;	// 0 marks a free slot
+	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
+}
+// End of Code Modification - Vulkan Renderer Stage 7

@@ -1,0 +1,109 @@
+#version 460
+// Code Modification - Vulkan Renderer: instance and cluster culling of the two phase occlusion culling.
+// One workgroup per instance; its threads walk the instance's clusters.
+//  phase 0: instances visible last frame -> their frustum / cone visible clusters (no occlusion test)
+//  phase 1: every instance against the HZB of the phase 0 depth; the result is its visibility for the
+//           next frame. Instances that weren't drawn in phase 0 add their clusters that pass the HZB.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "visbuffer_common.glsl"
+
+layout( local_size_x = 64 ) in;
+
+layout( std430, set = 0, binding = 3 ) readonly buffer PrevVisible { uint prevVisible[]; };
+layout( set = 0, binding = 4 ) uniform texture2D hzb;
+
+layout( std430, set = 0, binding = 384 ) buffer Clusters { Cluster clusters[]; };
+layout( std430, set = 0, binding = 385 ) buffer Counters { uint counters[]; };
+layout( std430, set = 0, binding = 386 ) buffer NextVisible { uint nextVisible[]; };
+
+layout( push_constant ) uniform CullParms {
+	uint	phase;
+} parms;
+
+#include "hzb.glsl"
+
+shared bool sharedDraw;
+
+void Append( uint instanceIndex, uint cluster, bool alpha ) {
+	uint list = alpha ? 1u : 0u;
+	uint slot = atomicAdd( counters[COUNTER_TOTAL + list], 1u );
+	if ( slot < view.counts.y ) {
+		clusters[list * view.counts.y + slot] = Cluster( instanceIndex, cluster );
+	}
+}
+
+void main() {
+	uint instanceIndex = gl_WorkGroupID.x + gl_WorkGroupID.y * 65535u;
+	if ( instanceIndex >= view.counts.x ) {
+		return;
+	}
+	Instance inst = instances[instanceIndex];
+	// Code Modification - Vulkan Renderer Stage 4: decal instances are drawn by the decal pass
+	if ( ( inst.flags & INSTANCE_VISBUFFER ) == 0u ) {
+		// Code Modification - Vulkan Renderer Stage 6: views without history leave the visibility alone
+		if ( gl_LocalInvocationIndex == 0u && ( view.counts.w & VIS_FLAG_NO_HISTORY ) == 0u ) {
+			nextVisible[inst.persistentId] = 0u;
+		}
+		return;
+	}
+	// End of Code Modification - Vulkan Renderer Stage 4
+	Geometry geo = geometries[inst.geometry];
+	bool alpha = ( inst.flags & INSTANCE_PERFORATED ) != 0u;
+	bool always = ( inst.flags & ( INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) != 0u;
+	bool wasVisible = prevVisible[inst.persistentId] != 0u || ( view.counts.w & VIS_FLAG_NO_OCCLUSION ) != 0u;
+
+	if ( gl_LocalInvocationIndex == 0u ) {
+		vec3 center, extents;
+		TransformBounds( inst.model, geo.boundsMin, geo.boundsMax, center, extents );
+		bool draw = always || BoxInFrustum( center, extents );
+		if ( parms.phase == 0u ) {
+			draw = draw && wasVisible;
+		} else {
+			bool visible = draw && ( always || !OccludedByHZB( center, extents ) );
+			nextVisible[inst.persistentId] = visible ? 1u : 0u;
+			if ( visible ) {
+				atomicAdd( counters[COUNTER_VISIBLE], 1u );
+			}
+			draw = visible && !wasVisible;
+		}
+		sharedDraw = draw;
+	}
+	barrier();
+	if ( !sharedDraw ) {
+		return;
+	}
+
+	bool linear = ( geo.flags & GEOMETRY_LINEAR ) != 0u;
+	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
+	float scale = InstanceScale( inst.model );
+	for ( uint c = gl_LocalInvocationIndex; c < geo.numMeshlets; c += 64u ) {
+		if ( linear || always ) {
+			Append( instanceIndex, c, alpha );	// no per cluster bounds (or depth hacked): draw it
+			continue;
+		}
+		Meshlet m = meshlets[geo.firstMeshlet + c];
+		vec3 center = TransformPoint( inst.model, m.sphere.xyz );
+		float radius = m.sphere.w * scale;
+		if ( !BoxInFrustum( center, vec3( radius ) ) ) {
+			continue;
+		}
+		// normal cone (meshoptimizer's test): the cluster is skipped when the drawn side of every triangle
+		// faces away from the viewer. The cones were computed for the side front sided materials draw
+		// (see VK_BuildMeshlets), so two sided and back sided materials skip the test.
+		if ( !twoSided && ( inst.flags & INSTANCE_BACK_SIDED ) == 0u && m.coneAxisCutoff.w < 1.0 ) {
+			vec3 apex = TransformPoint( inst.model, m.coneApex.xyz );
+			vec3 axis = normalize( vec3( dot( inst.model[0].xyz, m.coneAxisCutoff.xyz ), dot( inst.model[1].xyz, m.coneAxisCutoff.xyz ),
+				dot( inst.model[2].xyz, m.coneAxisCutoff.xyz ) ) );
+			if ( dot( normalize( apex - view.viewOrigin.xyz ), axis ) >= m.coneAxisCutoff.w ) {
+				continue;
+			}
+		}
+		if ( parms.phase == 1u && OccludedByHZB( center, vec3( radius ) ) ) {
+			continue;
+		}
+		Append( instanceIndex, c, alpha );
+	}
+}
+// End of Code Modification - Vulkan Renderer

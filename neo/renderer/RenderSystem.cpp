@@ -38,7 +38,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
-#include "renderer/tr_postprocess.h"
 
 idRenderSystemLocal	tr;
 idRenderSystem	*renderSystem = &tr;
@@ -137,6 +136,9 @@ Called by R_EndFrame each frame
 ====================
 */
 static void R_IssueRenderCommands( void ) {
+	// Code Modification - Render Thread: a kicked frame is finished (and its chain reset) first
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( frameData->cmdHead->commandId == RC_NOP
 		&& !frameData->cmdHead->next ) {
 		// nothing to issue
@@ -169,6 +171,13 @@ current command chain.
 */
 void *R_GetCommandBuffer( int bytes ) {
 	emptyCommand_t	*cmd;
+
+	// Code Modification - Render Thread: commands are added after the kicked frame was synced, because the
+	// sync resets the frame memory (R_RenderThread_FrameDone)
+	if ( R_RenderThread_Busy() ) {
+		R_RenderThread_Sync();
+	}
+	// End of Code Modification - Render Thread
 
 	cmd = (emptyCommand_t *)R_FrameAlloc( bytes );
 	cmd->next = NULL;
@@ -242,10 +251,6 @@ See if some cvars that we watch have changed
 static void R_CheckCvars( void ) {
 	globalImages->CheckCvars();
 
-	// Code Modification - Post Processing: rebuild the ARB programs when HDR rendering is toggled.
-	R_PostProcess_CheckCvars();
-	// End of Code Modification - Post Processing
-
 	// gamma stuff
 	if ( r_gamma.IsModified() || r_brightness.IsModified() ) {
 		r_gamma.ClearModified();
@@ -255,9 +260,6 @@ static void R_CheckCvars( void ) {
 
 	if ( r_gammaInShader.IsModified() ) {
 		r_gammaInShader.ClearModified();
-		// reload shaders so they either add or remove the code for setting gamma/brightness in shader
-		R_ReloadARBPrograms_f( idCmdArgs() );
-
 		if ( r_gammaInShader.GetBool() ) {
 			common->Printf( "Will apply r_gamma and r_brightness in shaders\n" );
 			GLimp_ResetGamma(); // reset hardware gamma
@@ -587,6 +589,14 @@ void idRenderSystemLocal::BeginFrame( int windowWidth, int windowHeight ) {
 		return;
 	}
 
+	// Code Modification - Render Thread: the previous frame's back end is done before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
+
+	// Code Modification - Texture Streaming: uploads finished reads and starts new ones while the back end is idle
+	R_ImageStreaming_Update();
+	// End of Code Modification - Texture Streaming
+
 	// DG: r_lockSurfaces only works properly if r_useScissor is disabled
 	if ( r_lockSurfaces.IsModified() ) {
 		static bool origUseScissor = true;
@@ -671,6 +681,16 @@ void idRenderSystemLocal::DrawDemoPics() {
 	demoGuiModel->EmitFullScreen();
 }
 
+// Code Modification - Render Thread: what EndFrame does after the back end in the original order, run by the
+// main thread once the render thread's back end has finished (R_RenderThread_Sync)
+static void R_RenderThread_FrameDone( void ) {
+	// frees the triangle surfaces deferred in this frame and resets the frame memory and the command chain
+	R_ToggleSmpFrame();
+	// we can now release the vertexes used this frame
+	vertexCache.EndFrame();
+}
+// End of Code Modification - Render Thread
+
 /*
 =============
 EndFrame
@@ -710,6 +730,17 @@ void idRenderSystemLocal::EndFrame( int *frontEndMsec, int *backEndMsec ) {
 	cmd = (emptyCommand_t *)R_GetCommandBuffer( sizeof( *cmd ) );
 	cmd->commandId = RC_SWAP_BUFFERS;
 
+	// Code Modification - Render Thread: frame pipelining (r_renderThread). The commands are handed to the
+	// render thread, which runs them during the next frame's game tics; the frame memory and the vertex cache
+	// frame are released once that back end has finished (R_RenderThread_FrameDone, at the next sync).
+	if ( R_RenderThread_BeginHandOff() ) {
+		R_RenderThread_Prepass( frameData->cmdHead );
+		R_RenderThread_Kick( frameData->cmdHead, R_RenderThread_FrameDone );
+		// later commands (none are expected before the sync) must not extend the chain the back end walks
+		frameData->cmdHead = frameData->cmdTail = NULL;
+	} else {
+	// End of Code Modification - Render Thread
+
 	// start the back end up again with the new command list
 	R_IssueRenderCommands();
 
@@ -720,6 +751,10 @@ void idRenderSystemLocal::EndFrame( int *frontEndMsec, int *backEndMsec ) {
 
 	// we can now release the vertexes used this frame
 	vertexCache.EndFrame();
+
+	// Code Modification - Render Thread
+	}
+	// End of Code Modification - Render Thread
 
 	if ( session->writeDemo ) {
 		session->writeDemo->WriteInt( DS_RENDER );
@@ -890,6 +925,9 @@ CaptureRenderToImage
 ================
 */
 void idRenderSystemLocal::CaptureRenderToImage( const char *imageName ) {
+	// Code Modification - Render Thread: the previous frame's back end is done before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( !glConfig.isInitialized ) {
 		return;
 	}
@@ -930,6 +968,9 @@ CaptureRenderToFile
 ==============
 */
 void idRenderSystemLocal::CaptureRenderToFile( const char *fileName, bool fixAlpha ) {
+	// Code Modification - Render Thread: the previous frame's back end is done before this touches renderer state
+	R_RenderThread_Sync();
+	// End of Code Modification - Render Thread
 	if ( !glConfig.isInitialized ) {
 		return;
 	}

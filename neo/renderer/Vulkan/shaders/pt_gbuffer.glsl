@@ -1,0 +1,34 @@
+// Code Modification - Vulkan Renderer Stage 10: the G-buffer as the path tracer's primary hit (the
+// visibility buffer and the material pass give the first surface of every path). Needs pt_common.glsl.
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 6 ) uniform texture2D gSpecular;
+layout( set = 0, binding = 7 ) uniform texture2D gParams;
+
+bool HasSurface( ivec2 pixel ) {
+	return texelFetch( ids, pixel, 0 ).r != VIS_EMPTY;
+}
+
+PTSurface LoadSurface( ivec2 pixel ) {
+	PTSurface s;
+	s.w = texelFetch( viewDepth, pixel, 0 ).r;
+	s.p = ReconstructPosition( PixelToNdc( pixel ), s.w );
+	s.n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	s.v = normalize( lc.viewOrigin.xyz - s.p );
+	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
+	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
+	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
+	uint model = uint( params.g * 255.0 + 0.5 );
+	s.albedo = albedoOcc.rgb;
+	s.occlusion = albedoOcc.a;
+	s.specular = specRough.rgb;
+	s.roughness = specRough.a;
+	s.metalness = params.r;
+	s.pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
+	s.unlit = model == SHADING_UNLIT;
+	return s;
+}
+// End of Code Modification - Vulkan Renderer Stage 10

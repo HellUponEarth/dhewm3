@@ -859,6 +859,7 @@ Writes the facePlanes values, overwriting existing ones if present
 void R_DeriveFacePlanes( srfTriangles_t *tri ) {
 	idPlane *	planes;
 
+
 	if ( !tri->facePlanes ) {
 		R_AllocStaticTriSurfPlanes( tri, tri->numIndexes );
 	}
@@ -1419,6 +1420,7 @@ void R_DeriveTangentsWithoutNormals( srfTriangles_t *tri ) {
 	faceTangents_t	*faceTangents;
 	faceTangents_t	*ft;
 	idDrawVert		*vert;
+
 
 	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
 	size_t allocaSize = sizeof(faceTangents[0]) * tri->numIndexes/3;

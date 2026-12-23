@@ -164,6 +164,7 @@ void R_CreateVertexProgramShadowCache( srfTriangles_t *tri ) {
 		return;
 	}
 
+
 	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
 	bool tempOnStack;
 	shadowCache_t *temp = (shadowCache_t *)Mem_MallocA( tri->numVerts * 2 * sizeof( shadowCache_t ), tempOnStack );
@@ -405,6 +406,17 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 
 	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, vModel->modelMatrix );
 
+	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the entityDef
+	vModel->hModel = def->parms.hModel;
+	vModel->entityIndex = def->index;
+	vModel->xrayIndex = def->parms.xrayIndex;
+	vModel->noShadow = def->parms.noShadow;
+	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
+	vModel->origin = def->parms.origin;
+	vModel->axis = def->parms.axis;
+	vModel->referenceBounds = def->referenceBounds;
+	// End of Code Modification - Render Thread
+
 	// we may not have a viewDef if we are just creating shadows at entity creation time
 	if ( tr.viewDef ) {
 		myGlMultMatrix( vModel->modelMatrix, tr.viewDef->worldSpace.modelViewMatrix, vModel->modelViewMatrix );
@@ -508,6 +520,10 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->falloffImage = light->falloffImage;
 	vLight->lightShader = light->lightShader;
 	vLight->shaderRegisters = NULL;		// allocated and evaluated in R_AddLightSurfaces
+	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the lightDef
+	vLight->noSpecular = light->parms.noSpecular;
+	vLight->parallel = light->parms.parallel;
+	// End of Code Modification - Render Thread
 
 	// link the view light
 	vLight->next = tr.viewDef->viewLights;
@@ -558,7 +574,19 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 		area = lref->area;
 
 		// check all the models in this area
+		// Code Modification - Area Reference Guard: Studio's first frames spun here forever (a cycle in the area's
+		// entity list); a list can't hold more references than there are entity defs, so stop and say which
+		int areaRefCount = 0;
 		for ( eref = area->entityRefs.areaNext ; eref != &area->entityRefs ; eref = eref->areaNext ) {
+			if ( ++areaRefCount > entityDefs.Num() + 1 ) {
+				static int warnings = 0;
+				if ( warnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the entity list of area %d loops (light %d '%s', entity %d '%s'); "
+					"skipping the rest of it", area->areaNum, ldef->index, ldef->lightShader ? ldef->lightShader->GetName() : "",
+					eref->entity ? eref->entity->index : -1,
+					eref->entity && eref->entity->parms.hModel ? eref->entity->parms.hModel->Name() : "" );
+				break;
+			}
+		// End of Code Modification - Area Reference Guard
 			edef = eref->entity;
 
 			// if the entity doesn't have any light-interacting surfaces, we could skip this,
@@ -609,11 +637,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				// we could check either model refs or light refs for matches, but it is
 				// assumed that there will be less lights in an area than models
 				// so the entity chains should be somewhat shorter (they tend to be fairly close).
+				// Code Modification - Area Reference Guard: same guard for the entity's interaction chain
+				int chainCount = 0;
 				for ( inter = edef->firstInteraction; inter != NULL; inter = inter->entityNext ) {
 					if ( inter->lightDef == ldef ) {
 						break;
 					}
+					if ( ++chainCount > lightDefs.Num() + 1 ) {
+						static int chainWarnings = 0;
+						if ( chainWarnings++ < 10 ) common->Warning( "CreateLightDefInteractions: the interaction chain of entity %d '%s' loops",
+							edef->index, edef->parms.hModel ? edef->parms.hModel->Name() : "" );
+						inter = NULL;
+						break;
+					}
 				}
+				if ( chainCount > lightDefs.Num() + 1 ) {
+					continue;	// don't link a new interaction into a broken chain
+				}
+				// End of Code Modification - Area Reference Guard
 
 				// if we already have an interaction, we don't need to do anything
 				if ( inter != NULL ) {
@@ -626,11 +667,6 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				}
 			}
 
-			//
-			// create a new interaction, but don't do any work other than bbox to frustum culling
-			//
-			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
-
 			// do a check of the entity reference bounds against the light frustum,
 			// trying to avoid creating a viewEntity if it hasn't been already
 			float	modelMatrix[16];
@@ -642,8 +678,24 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 				R_AxisToModelMatrix( edef->parms.axis, edef->parms.origin, modelMatrix );
 				m = modelMatrix;
 			}
+			const bool culled = R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum );
 
-			if ( R_CullLocalBox( edef->referenceBounds, m, 6, ldef->frustum ) ) {
+			// Code Modification - Single Area Interactions: Studio's render world is one area with every entity and
+			// light of a map and no interaction table, so the empty interactions kept for culled pairs made each
+			// entity's chain as long as the light count: the chain scans above cost lights x entities x lights per
+			// frame and the editor's first frame on delta1 never finished. Without a table, culled pairs get no
+			// interaction and are culled again next time; maps loaded by the game (areas, table) are unchanged.
+			if ( culled && !this->interactionTable ) {
+				continue;
+			}
+			// End of Code Modification - Single Area Interactions
+
+			//
+			// create a new interaction, but don't do any work other than bbox to frustum culling
+			//
+			idInteraction *inter = idInteraction::AllocAndLink( edef, ldef );
+
+			if ( culled ) {
 				inter->MakeEmpty();
 				continue;
 			}
@@ -680,9 +732,6 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 	drawSurf->scissorRect = scissor;
 	drawSurf->dsFlags = 0;
 	drawSurf->particle_radius = 0.0f; // #3878
-	// Code Modification - GPU Particles: light interaction surfaces never carry particle data.
-	drawSurf->particleFx = NULL;
-	// End of Code Modification - GPU Particles
 
 	if ( viewInsideShadow ) {
 		drawSurf->dsFlags |= DSF_VIEW_INSIDE_SHADOW;
@@ -1022,45 +1071,9 @@ void R_AddLightSurfaces( void ) {
 			vertexCache.Touch( light->frustumTris->ambientCache );
 		}
 
-		// add the prelight shadows for the static world geometry
-		if ( light->parms.prelightModel && r_useOptimizedShadows.GetBool() ) {
-
-			if ( !light->parms.prelightModel->NumSurfaces() ) {
-				common->Error( "no surfs in prelight model '%s'", light->parms.prelightModel->Name() );
-			}
-
-			srfTriangles_t	*tri = light->parms.prelightModel->Surface( 0 )->geometry;
-			if ( !tri->shadowVertexes ) {
-				common->Error( "R_AddLightSurfaces: prelight model '%s' without shadowVertexes", light->parms.prelightModel->Name() );
-			}
-
-			// these shadows will all have valid bounds, and can be culled normally
-			if ( r_useShadowCulling.GetBool() ) {
-				if ( R_CullLocalBox( tri->bounds, tr.viewDef->worldSpace.modelMatrix, 5, tr.viewDef->frustum ) ) {
-					continue;
-				}
-			}
-
-			// if we have been purged, re-upload the shadowVertexes
-			if ( !tri->shadowCache ) {
-				R_CreatePrivateShadowCache( tri );
-				if ( !tri->shadowCache ) {
-					continue;
-				}
-			}
-
-			// touch the shadow surface so it won't get purged
-			vertexCache.Touch( tri->shadowCache );
-
-			if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-				vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-			}
-			if ( tri->indexCache ) {
-				vertexCache.Touch( tri->indexCache );
-			}
-
-			R_LinkLightSurf( &vLight->globalShadows, tri, NULL, light, NULL, vLight->scissorRect, true /* FIXME? */ );
-		}
+		// Code Modification - Vulkan Renderer Stage 12: the prelight (optimized) shadow volumes of the static
+		// world are no longer drawn; shadows are ray traced against the original surfaces.
+		// End of Code Modification - Vulkan Renderer Stage 12
 	}
 }
 
@@ -1141,11 +1154,18 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 
 	// continously animating models (particle systems, etc) will have their snapshot updated every single view
 	if ( callbackUpdate || ( model->IsDynamicModel() == DM_CONTINUOUS && def->dynamicModelFrameCount != tr.frameCount ) ) {
+		// Code Modification - Render Thread: game code (model traces) can get here while the back end of the
+		// previous frame draws this same snapshot; it is rebuilt in place, so the back end finishes first
+		R_RenderThread_Sync();
+		// End of Code Modification - Render Thread
 		R_ClearEntityDefDynamicModel( def );
 	}
 
 	// if we don't have a snapshot of the dynamic model, generate it now
 	if ( !def->dynamicModel ) {
+		// Code Modification - Render Thread: see above, the cached snapshot is reused in place
+		R_RenderThread_Sync();
+		// End of Code Modification - Render Thread
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
 		def->cachedDynamicModel = model->InstantiateDynamicModel( &def->parms, tr.viewDef, def->cachedDynamicModel );
@@ -1210,9 +1230,6 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 	drawSurf->material = shader;
 	drawSurf->scissorRect = scissor;
 	drawSurf->sort = shader->GetSort() + tr.sortOffset;
-	// Code Modification - GPU Particles: set by R_ParticleFX_SetupDrawSurf() for particle surfaces.
-	drawSurf->particleFx = NULL;
-	// End of Code Modification - GPU Particles
 
 	if ( soft_particle_radius != -1.0f )	// #3878
 	{
@@ -1461,27 +1478,19 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				}
 			}
 
-			// Code Modification - GPU Particles: a GPU simulated stage is a seed mesh that only the particle
-			// shader can draw, so it is hidden if a skin or material override remaps it to anything else.
-			const idParticleStage *gpuStage = r_gpuParticles.GetBool() ? R_PrtSnapshot_GpuStage( model, surf->id ) : NULL;
-			if ( !R_ParticleFX_SurfaceDrawable( gpuStage, shader ) ) {
-				continue;
-			}
-			// End of Code Modification - GPU Particles
-
 			// add the surface for drawing
 			R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, shader, vEntity->scissorRect, particle_radius );
 
-			// Code Modification - GPU Particles: attach the GPU simulation constants and the particle light list.
-			// Particle surfaces are .prt models, the game's smoke particles and "deform particle" materials.
-			if ( gpuStage || r_particleLighting.GetBool() ) {
-				const bool isParticle = gpuStage != NULL
-					|| dynamic_cast<const idRenderModelPrt *>( def->parms.hModel ) != NULL
-					|| idStr::Cmp( def->parms.hModel->Name(), "_SmokeParticle_Snapshot_" ) == 0
-					|| shader->Deform() == DFRM_PARTICLE || shader->Deform() == DFRM_PARTICLE2;
-				R_ParticleFX_SetupDrawSurf( tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1], vEntity, gpuStage, isParticle );
+			// Code Modification - Liquid Overlay: the overlay draws the same triangles after the scene,
+			// and liquid surfaces of the main view tell the ripple field where entities can make waves
+			const idMaterial *overlay = shader->GetPostProcessOverlay();
+			if ( overlay && overlay->IsDrawn() ) {
+				R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, overlay, vEntity->scissorRect, -1.0f );
 			}
-			// End of Code Modification - GPU Particles
+			if ( overlay || shader->GetSurfaceType() == SURFTYPE_LIQUID ) {
+				R_LiquidRipples_NoteSurface( tri, vEntity );
+			}
+			// End of Code Modification - Liquid Overlay
 
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all
@@ -1490,9 +1499,9 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 	}
 
 	// add the lightweight decal surfaces
-	for ( idRenderModelDecal *decal = def->decals; decal; decal = decal->Next() ) {
-		decal->AddDecalDrawSurf( vEntity );
-	}
+	// Code Modification - Decal Batching: one drawSurf per material for the whole chain
+	idRenderModelDecal::AddDecalDrawSurfs( def->decals, vEntity );
+	// End of Code Modification - Decal Batching
 }
 
 /*

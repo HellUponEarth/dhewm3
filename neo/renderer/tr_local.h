@@ -123,11 +123,6 @@ typedef struct drawSurf_s {
 	struct vertCache_s		*dynamicTexCoords;	// float * in vertex cache memory
 	// specular directions for non vertex program cards, skybox texcoords, etc
 	float					particle_radius;	// The radius of individual quads for soft particles #3878
-	// Code Modification - GPU Particles: GPU simulation constants and light list of particle surfaces
-	// (tr_particlefx.cpp), NULL for every other surface and whenever r_gpuParticles and
-	// r_particleLighting are 0.
-	const struct particleFxSurf_s *particleFx;
-	// End of Code Modification - GPU Particles
 } drawSurf_t;
 
 
@@ -352,6 +347,11 @@ typedef struct viewLight_s {
 	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
 	bool					clusteredForward;
 	// End of Code Modification - Clustered Forward
+
+	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
+	bool					noSpecular;
+	bool					parallel;
+	// End of Code Modification - Render Thread
 } viewLight_t;
 
 
@@ -379,6 +379,19 @@ typedef struct viewEntity_s {
 
 	float				modelMatrix[16];		// local coords to global coords
 	float				modelViewMatrix[16];	// local coords to eye coords
+
+	// Code Modification - Render Thread: render snapshot. With r_renderThread the back end runs while the game
+	// logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the
+	// viewEntity is created) and uses entityDef only as an identity, never dereferences it.
+	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
+	int					entityIndex;			// entityDef->index, -1 without an entityDef
+	int					xrayIndex;
+	bool				noShadow;
+	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
+	idVec3				origin;
+	idMat3				axis;
+	idBounds			referenceBounds;		// model space
+	// End of Code Modification - Render Thread
 } viewEntity_t;
 
 
@@ -447,6 +460,13 @@ typedef struct viewDef_s {
 	// An array in frame temporary memory that lists if an area can be reached without
 	// crossing a closed door.  This is used to avoid drawing interactions
 	// when the light is behind a closed door.
+
+	// Code Modification - Dynamic Resolution: true when the front end shrank the viewport of this
+	// fullscreen main view (r_dynamicResolution). The view is drawn into the lower left corner of the
+	// post-processing target and RB_PostProcess_EndView() scales it back up to the window size.
+	// Subviews copy the parent viewDef, so only !isSubview views act on it.
+	bool				dynamicResolution;
+	// End of Code Modification - Dynamic Resolution
 
 } viewDef_t;
 
@@ -1017,12 +1037,7 @@ GL wrapper/helper functions
 ====================================================================
 */
 
-void	GL_SelectTexture( int unit );
 void	GL_CheckErrors( void );
-void	GL_ClearStateDelta( void );
-void	GL_State( int stateVector );
-void	GL_TexEnv( int env );
-void	GL_Cull( int cullType );
 
 const int GLS_SRCBLEND_ZERO						= 0x00000001;
 const int GLS_SRCBLEND_ONE						= 0x0;
@@ -1078,7 +1093,6 @@ void R_SetColorMappings( void );
 void R_ScreenShot_f( const idCmdArgs &args );
 void R_StencilShot( void );
 
-bool R_CheckExtension( const char *name );
 
 
 /*
@@ -1276,28 +1290,10 @@ RENDER
 ============================================================
 */
 
-void RB_EnterWeaponDepthHack();
-void RB_EnterModelDepthHack( float depth );
-void RB_LeaveDepthHack();
-void RB_DrawElementsImmediate( const srfTriangles_t *tri );
-void RB_RenderTriangleSurface( const srfTriangles_t *tri );
-void RB_T_RenderTriangleSurface( const drawSurf_t *surf );
-void RB_RenderDrawSurfListWithFunction( drawSurf_t **drawSurfs, int numDrawSurfs,
-					  void (*triFunc_)( const drawSurf_t *) );
-void RB_RenderDrawSurfChainWithFunction( const drawSurf_t *drawSurfs,
-										void (*triFunc_)( const drawSurf_t *) );
-void RB_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_LoadShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture );
 void RB_GetShaderTextureMatrix( const float *shaderRegisters, const textureStage_t *texture, float matrix[16] );
-void RB_CreateSingleDrawInteractions( const drawSurf_t *surf, void (*DrawInteraction)(const drawInteraction_t *) );
 
-const shaderStage_t *RB_SetLightTexture( const idRenderLightLocal *light );
 
-void RB_DrawView( const void *data );
 
-void RB_DetermineLightScale( void );
-void RB_STD_LightScale( void );
-void RB_BeginDrawingView (void);
 
 /*
 ============================================================
@@ -1307,15 +1303,6 @@ DRAW_STANDARD
 ============================================================
 */
 
-void RB_DrawElementsWithCounters( const srfTriangles_t *tri );
-void RB_DrawShadowElementsWithCounters( const srfTriangles_t *tri, int numIndexes );
-void RB_STD_FillDepthBuffer( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_BindVariableStageImage( const textureStage_t *texture, const float *shaderRegisters );
-void RB_BindStageTexture( const float *shaderRegisters, const textureStage_t *texture, const drawSurf_t *surf );
-void RB_FinishStageTexture( const textureStage_t *texture, const drawSurf_t *surf );
-void RB_StencilShadowPass( const drawSurf_t *drawSurfs );
-void RB_STD_DrawView( void );
-void RB_STD_FogAllLights( void );
 void RB_BakeTextureMatrixIntoTexgen( idPlane lightProject[3], const float textureMatrix[16] );
 
 /*
@@ -1326,77 +1313,51 @@ DRAW_*
 ============================================================
 */
 
-void	R_ARB2_Init( void );
-void	RB_ARB2_DrawInteractions( void );
 
-// Code Modification - GPU Particles: GPU particle simulation and particle lighting (tr_particlefx.cpp)
+// Code Modification - Vulkan Renderer Stage 12: what is left of the declarations of the deleted GL
+// modules (shadow maps, clustered forward, mesh decals, PBR, ray tracing, GPU skinning / culling /
+// deforms / shadow volumes, bindless, draw merging, GPU particles) is what the front end and the
+// Vulkan renderer still use; the helpers live in RenderCommon.cpp now.
 class idParticleStage;
-extern idCVar r_gpuParticles;
-extern idCVar r_particleLighting;
-void	R_ParticleFX_InitGL( void );
-void	R_ParticleFX_ShutdownGL( void );
-bool	R_ParticleFX_GpuParticlesActive( void );
-bool	R_ParticleFX_StageUsesGpu( const idParticleStage *stage );
-bool	R_ParticleFX_MaterialGpuEligible( const idMaterial *shader );
-srfTriangles_t *R_ParticleFX_CreateSeedGeometry( const idParticleStage *stage, int stageNum );
-bool	R_ParticleFX_SurfaceDrawable( const idParticleStage *gpuStage, const idMaterial *shader );
-void	R_ParticleFX_SetupDrawSurf( drawSurf_t *drawSurf, const viewEntity_t *vEntity, const idParticleStage *gpuStage, bool isParticle );
-bool	RB_ParticleFX_DrawStage( const drawSurf_t *surf, const shaderStage_t *pStage, const float *regs, idDrawVert *ac );
-// Model_prt.cpp: the particle stage simulated on the GPU for a surface of a particle snapshot model, or NULL
-const idParticleStage *R_PrtSnapshot_GpuStage( const idRenderModel *dynamicModel, int surfaceId );
-// End of Code Modification - GPU Particles
+class idRenderWorldLocal;
 
-// Code Modification - Shadow Maps: soft shadow maps and reflective shadow map indirect lighting (tr_shadowmap.cpp)
-typedef enum {
-	SM_LIGHT_NOT_USED,		// use the original stencil shadow path for this light
-	SM_LIGHT_UNSHADOWED,	// shadow maps are active, but the light has no casters
-	SM_LIGHT_MASKED			// the shadow term is in destination alpha, blend interactions with it
-} shadowMapLightResult_t;
-
-extern idCVar r_shadowMapping;
-extern idCVar r_indirectLighting;
-
-void	R_ShadowMap_InitGL( void );
-void	R_ShadowMap_ShutdownGL( void );
-bool	R_ShadowMap_CollectCasters( void );
-bool	R_ShadowMap_ReplacesStencilShadows( void );
+// every light keeps the surfaces that cast its shadows (Interaction.cpp), for the ray traced shadows
 void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const idRenderLightLocal *lightDef,
 							   const idMaterial *shader, srfTriangles_t *tri, bool noSelfShadow, const idScreenRect &scissor );
-shadowMapLightResult_t RB_ShadowMap_PrepareLight( const viewLight_t *vLight );
 
-// Code Modification - Shadow Map Atlas: per view shadow atlas, also meant for other lighting paths
-// (e.g. clustered forward shading) that want to sample the same shadows.
-typedef struct {
-	idVec4		worldToClip[4];		// rows: clip = row dot ( world xyz, 1 ); ndc = clip.xyz / clip.w
-	idVec4		tileScaleBias;		// atlas uv = ( ndc.xy * 0.5 + 0.5 ) * scale + bias; depth to compare = ndc.z * 0.5 + 0.5
-	idVec4		tileClamp;			// { min u, min v, max u, max v } to keep filter taps inside the tile
-	int			tileRect[3];		// x, y, size in texels
-	bool		ortho;				// parallel light projection
-} shadowAtlasFace_t;
+// lit decal materials that the material pass blends into the surface below
+bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
 
-typedef struct {
-	int					numFaces;					// 1 for projected / parallel lights, 6 for point lights
-	shadowAtlasFace_t	faces[6];					// all casters: use for normal receivers
-	shadowAtlasFace_t	noSelfShadowFaces[6];		// without NOSELFSHADOW casters: use for NOSELFSHADOW receivers
-} shadowAtlasLight_t;
+// pbrMap / pbrParms material data (Material.cpp)
+extern idCVar r_pbr;
+extern idCVar r_pbrMaxRoughness;
 
-void						RB_ShadowAtlas_RenderView( void );
-const shadowAtlasLight_t *	RB_ShadowAtlas_FindLight( const viewLight_t *vLight );
-unsigned int				RB_ShadowAtlas_Texture( int *size );	// GL depth texture with compare mode, 0 if none
-// End of Code Modification - Shadow Map Atlas
-void	RB_IndirectLight_DrawLight( viewLight_t *vLight );
-// Code Modification - Normal Map Shadows: self shadowing traced through the normal maps (tr_shadowmap.cpp).
-bool	RB_NormalMapShadows_DrawLight( viewLight_t *vLight, bool alphaHoldsShadowMap );
-// End of Code Modification - Normal Map Shadows
-// End of Code Modification - Shadow Maps
+// name patterns of automatically detected skin materials (Material.cpp)
+extern idCVar r_sssAutoMaterials;
 
-// Code Modification - Clustered Forward: one pass shading of opaque surfaces with all their unshadowed lights (tr_clustered.cpp)
-extern idCVar r_clusteredForward;
-void	R_Clustered_InitGL( void );
-void	R_Clustered_ShutdownGL( void );
-void	RB_Clustered_DrawInteractions( void );
-// End of Code Modification - Clustered Forward
-void	R_ReloadARBPrograms_f( const idCmdArgs &args );
+int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
+// End of Code Modification - Vulkan Renderer Stage 12
+
+// Code Modification - Blend Layers (tr_blendlayers.cpp)
+void	R_BlendLayers_InitGL( void );
+void	R_BlendLayers_ShutdownGL( void );
+extern idCVar r_blendLayers;
+// End of Code Modification - Blend Layers
+
+// Code Modification - Liquid Ripples (LiquidRipples.cpp)
+void	R_LiquidRipplesImage( idImage *image );
+void	R_LiquidRipples_NoteSurface( const srfTriangles_t *tri, const viewEntity_t *vEntity );
+void	R_LiquidRipples_Update( viewDef_t *viewDef );
+// Code Modification - Remaster Glass (Vulkan): world xy to _liquidRipples uv (scale x, y, offset x, y)
+void	R_LiquidRipples_GetMapping( float out[4] );
+// End of Code Modification - Remaster Glass (Vulkan)
+// Code Modification - Studio Editor: ripple preview in the level editor's own world (it has no map
+// name, which the field normally requires) and splashes the editor's liquid tool makes.
+void	R_LiquidRipples_SetPreviewWorld( const idRenderWorld *world );	// NULL = off
+void	R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount );
+// End of Code Modification - Studio Editor
+// End of Code Modification - Liquid Ripples
+
 int		R_FindARBProgram( GLenum target, const char *program );
 
 typedef enum {
@@ -1481,6 +1442,15 @@ typedef enum {
 	//     Particles with additive blend need their RGB channels modifying to blend them out
 	//     Particles with an alpha blend need their alpha channel modifying.
 	PP_PARTICLE_COLCHAN_MASK = 24,
+	// Code Modification - Frosted Glass: { viewport width / _currentRenderBlur upload width,
+	//     viewport height / upload height, highest mip level, 0 } for materials that sample the
+	//     mipmapped scene copy. Its upload size can differ from _currentRender's.
+	PP_CURRENT_RENDER_BLUR = 25,
+	// End of Code Modification - Frosted Glass
+	// Code Modification - Liquid Ripples: vertex program env, world xy to _liquidRipples uv:
+	//     { scale x, scale y, offset x, offset y }
+	PP_LIQUID_RIPPLES = 26,
+	// End of Code Modification - Liquid Ripples
 } programParameter_t;
 
 
@@ -1694,14 +1664,6 @@ void RB_AddDebugLine( const idVec4 &color, const idVec3 &start, const idVec3 &en
 void RB_ClearDebugLines( int time );
 void RB_AddDebugPolygon( const idVec4 &color, const idWinding &winding, const int lifeTime, const bool depthTest );
 void RB_ClearDebugPolygons( int time );
-void RB_DrawBounds( const idBounds &bounds );
-void RB_ShowLights( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_ShowLightCount( drawSurf_t **drawSurfs, int numDrawSurfs );
-void RB_PolygonClear( void );
-void RB_ScanStencilBuffer( void );
-void RB_ShowDestinationAlpha( void );
-void RB_ShowOverdraw( void );
-void RB_RenderDebugTools( drawSurf_t **drawSurfs, int numDrawSurfs );
 void RB_ShutdownDebugTools( void );
 
 /*
@@ -1712,12 +1674,41 @@ TR_BACKEND
 =============================================================
 */
 
-void RB_SetDefaultGLState( void );
-void RB_SetGL2D( void );
 
-void RB_ShowImages( void );
 
 void RB_ExecuteBackEndCommands( const emptyCommand_t *cmds );
+
+/*
+=============================================================
+
+RENDER THREAD (RenderThread.cpp)
+
+Code Modification - Render Thread: frame pipelining. With r_renderThread 1 the back end of frame n runs on
+its own thread while the game logic (the session's game tics) of frame n+1 runs. The main thread waits for
+the back end (R_RenderThread_Sync) before anything else touches renderer state: the front end, image,
+model and level loads, renderer commands. See docs/EngineCore.md.
+
+=============================================================
+*/
+
+void	R_RenderThread_Init( void );
+void	R_RenderThread_Shutdown( void );
+// EndFrame: applies r_renderThread, true when this frame's back end goes to the render thread
+bool	R_RenderThread_BeginHandOff( void );
+// EndFrame: images and cinematic frames the commands need are loaded here, on the main thread
+void	R_RenderThread_Prepass( const emptyCommand_t *cmds );
+// EndFrame: the commands wait for the overlap window; afterBackEnd runs on the main thread once they ran
+void	R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( void ) );
+// main thread: the back end is idle when this returns (runs a pending one here); no-op on the render thread
+void	R_RenderThread_Sync( void );
+// true while a kicked back end has not finished, main thread only
+bool	R_RenderThread_Busy( void );
+bool	R_RenderThread_IsCurrent( void );
+// true where the back end may run off the main thread (render thread, job workers while it is on): no file loads
+bool	R_RenderThread_MustDeferLoads( void );
+// render thread: an image the back end found unloaded, loaded by the main thread at the next sync
+void	R_RenderThread_QueueImageLoad( idImage *image );
+// End of Code Modification - Render Thread
 
 
 /*
@@ -1768,7 +1759,6 @@ typedef struct {
 } localTrace_t;
 
 localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );
-void RB_ShowTrace( drawSurf_t **drawSurfs, int numDrawSurfs );
 
 /*
 =============================================================

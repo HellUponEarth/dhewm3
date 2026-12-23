@@ -87,6 +87,11 @@ public:
 								// then copy the verts to temporary vertex cache and adds a drawSurf.
 	void						AddDecalDrawSurf( struct viewEntity_s *space );
 
+	// Code Modification - Decal Batching: one drawSurf per material for a whole chain instead of one per
+	// chain link, so thousands of decals on an entity (or a world area) cost a few draws, not thousands.
+	static void					AddDecalDrawSurfs( idRenderModelDecal *decals, struct viewEntity_s *space );
+	// End of Code Modification - Decal Batching
+
 								// Returns the next decal in the chain.
 	idRenderModelDecal *		Next( void ) const { return nextDecal; }
 
@@ -94,8 +99,11 @@ public:
 	void						WriteToDemoFile( class idDemoFile *f ) const;
 
 private:
-	static const int			MAX_DECAL_VERTS = 40;
-	static const int			MAX_DECAL_INDEXES = 60;
+	// Code Modification - Decal Batching: was 40 / 60, which split every few decals into a new chain link,
+	// and every link was walked, faded and drawn on its own each frame. A link is about 19 KB now.
+	static const int			MAX_DECAL_VERTS = 256;
+	static const int			MAX_DECAL_INDEXES = 384;
+	// End of Code Modification - Decal Batching
 
 	const idMaterial *			material;
 	srfTriangles_t				tri;
@@ -104,6 +112,15 @@ private:
 	glIndex_t					indexes[MAX_DECAL_INDEXES];
 	int							indexStartTime[MAX_DECAL_INDEXES];
 	idRenderModelDecal *		nextDecal;
+	// Code Modification - Decal Batching: the oldest triangle's start time (nothing to fade or remove before
+	// it stays its stayTime), and the last time RemoveFadedDecals looked at this chain (a head checked once
+	// per time, however many areas and views reach its entity)
+	int							oldestStartTime;
+	int							lastFadeCheckTime;
+
+								// Fades the vertex colors of the triangles past their stay time.
+	void						UpdateFade( int time );
+	// End of Code Modification - Decal Batching
 
 								// Adds the winding triangles to the appropriate decal in the
 								// chain, creating a new one if necessary.

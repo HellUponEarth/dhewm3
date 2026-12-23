@@ -1,0 +1,51 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase downsample (Bjorge, SIGGRAPH 2015).
+// Level 0 reads the image at output resolution, applies the exposure and the soft threshold, and writes
+// half resolution; every further level halves again. Five taps: the center and four diagonal ones a
+// source texel away.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D source;
+layout( std430, set = 0, binding = 1 ) readonly buffer Exposure { vec4 exposureState; };
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D dest;
+
+layout( push_constant ) uniform BloomParms {
+	ivec2	destSize;		// used area of the destination level
+	int		level;
+	int		pad;
+	vec2	sourceScale;	// destination uv to source texture uv (the source's used area)
+	vec2	sourceTexel;	// 1 / source texture size
+} bp;
+
+vec3 Fetch( vec2 uv ) {
+	// stay inside the source's used area
+	uv = clamp( uv, bp.sourceTexel * 0.5, bp.sourceScale - bp.sourceTexel * 0.5 );
+	return textureLod( sampler2D( source, linearClamp ), uv, 0.0 ).rgb;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, bp.destSize ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( bp.destSize ) * bp.sourceScale;
+	vec2 h = bp.sourceTexel;
+	vec3 c = Fetch( uv ) * 4.0 + Fetch( uv - h ) + Fetch( uv + h ) + Fetch( uv + vec2( h.x, -h.y ) ) + Fetch( uv - vec2( h.x, -h.y ) );
+	c *= 0.125;
+	if ( bp.level == 0 ) {
+		c *= exposureState.x;
+		// soft threshold: the part above the threshold, with a quadratic knee
+		float brightness = max( c.r, max( c.g, c.b ) );
+		float knee = max( pc.bloom.z, 1e-4 );
+		float soft = clamp( brightness - pc.bloom.y + knee, 0.0, 2.0 * knee );
+		soft = soft * soft / ( 4.0 * knee );
+		c *= max( soft, brightness - pc.bloom.y ) / max( brightness, 1e-5 );
+	}
+	imageStore( dest, p, vec4( max( c, vec3( 0.0 ) ), 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

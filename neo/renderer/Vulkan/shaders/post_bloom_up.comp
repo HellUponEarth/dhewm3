@@ -1,0 +1,42 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase upsample. Eight taps of the smaller
+// level (four a source texel away along the axes, four diagonal at half that, weighted 1 and 2), plus this
+// level's downsample.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D lower;		// the smaller level of the upsample chain
+layout( set = 0, binding = 1 ) uniform texture2D current;	// this level's downsample
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D dest;
+
+layout( push_constant ) uniform BloomParms {
+	ivec2	destSize;
+	int		level;
+	int		pad;
+	vec2	sourceScale;	// destination uv to the smaller level's texture uv
+	vec2	sourceTexel;	// 1 / the smaller level's texture size
+} bp;
+
+vec3 Fetch( vec2 uv ) {
+	uv = clamp( uv, bp.sourceTexel * 0.5, bp.sourceScale - bp.sourceTexel * 0.5 );
+	return textureLod( sampler2D( lower, linearClamp ), uv, 0.0 ).rgb;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, bp.destSize ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( bp.destSize ) * bp.sourceScale;
+	vec2 h = bp.sourceTexel * 0.5;
+	vec3 c = Fetch( uv + vec2( -2.0 * h.x, 0.0 ) ) + Fetch( uv + vec2( 2.0 * h.x, 0.0 ) )
+		+ Fetch( uv + vec2( 0.0, -2.0 * h.y ) ) + Fetch( uv + vec2( 0.0, 2.0 * h.y ) )
+		+ ( Fetch( uv + vec2( -h.x, h.y ) ) + Fetch( uv + vec2( h.x, h.y ) ) + Fetch( uv + vec2( h.x, -h.y ) ) + Fetch( uv + vec2( -h.x, -h.y ) ) ) * 2.0;
+	c = c / 12.0 + texelFetch( current, p, 0 ).rgb;
+	imageStore( dest, p, vec4( c, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

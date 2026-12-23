@@ -303,6 +303,12 @@ void idGuiModel::EmitFullScreen( void ) {
 	R_AddDrawViewCmd( viewDef );
 }
 
+// Code Modification - GUI Frame Memory: per surface limits, well below the 1 MB R_FrameAlloc
+// block (8192 * sizeof( idDrawVert ) = 480 KB, 24576 indexes = 96 KB).
+const int idGuiModel::GUI_MAX_SURFACE_VERTS = 8192;
+const int idGuiModel::GUI_MAX_SURFACE_INDEXES = 24576;
+// End of Code Modification - GUI Frame Memory
+
 /*
 =============
 AdvanceSurf
@@ -380,6 +386,16 @@ void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dind
 		const_cast<idMaterial *>(hShader)->EnsureNotPurged();	// in case it was a gui item started before a level change
 		surf->material = hShader;
 	}
+
+	// Code Modification - GUI Frame Memory: every gui surface is copied into one R_FrameAlloc
+	// block (1 MB) at emit time, and calls with the same material and colour merge into one
+	// surface, so many large calls (the PDA map) could exceed a block and end the game.
+	// Start a new surface with the same material and colour before it grows past that.
+	if ( surf->numVerts && ( surf->numVerts + vertCount > GUI_MAX_SURFACE_VERTS ||
+							 surf->numIndexes + indexCount > GUI_MAX_SURFACE_INDEXES ) ) {
+		AdvanceSurf();
+	}
+	// End of Code Modification - GUI Frame Memory
 
 	// add the verts and indexes to the current surface
 

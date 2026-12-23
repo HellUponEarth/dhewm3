@@ -1,0 +1,129 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 9: temporal anti-aliasing and upscaling (TAAU). Every output
+// pixel takes the render resolution samples around it (each rendered with this frame's sub pixel jitter,
+// weighted by its distance to the pixel), and the history reprojected with the motion vectors (the
+// closest surface of the 3x3 neighborhood, the jitter difference taken out), read with a Catmull-Rom
+// filter and clipped to the neighborhood's color box (YCoCg variance clipping). Without history (camera
+// cut, first frame, off screen) the spatial result is used alone, which is also the r_vkTAA 0 upscaler.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D scene;		// the window framebuffer: the view at render resolution
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;	// render resolution, 0 where no visibility buffer surface
+layout( set = 0, binding = 2 ) uniform texture2D motion;		// render resolution: uv now - uv last frame
+layout( set = 0, binding = 3 ) uniform texture2D history;		// last frame's output (output resolution)
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outHistory;
+
+vec3 SceneSample( ivec2 p ) {
+	p = clamp( p, ivec2( 0 ), pc.sceneRect.zw - 1 );
+	return max( texelFetch( scene, pc.sceneRect.xy + p, 0 ).rgb, vec3( 0.0 ) );
+}
+
+// Catmull-Rom with 5 bilinear taps (the corners are dropped), inside the history's used area
+vec3 SampleHistory( vec2 pos ) {
+	vec2 texSize = pc.sizes.xy;
+	vec2 lo = vec2( 0.5 ), hi = vec2( pc.outRect.zw ) - 0.5;
+	vec2 tc1 = floor( pos - 0.5 ) + 0.5;
+	vec2 f = pos - tc1;
+	vec2 w0 = f * ( -0.5 + f * ( 1.0 - 0.5 * f ) );
+	vec2 w1 = 1.0 + f * f * ( -2.5 + 1.5 * f );
+	vec2 w2 = f * ( 0.5 + f * ( 2.0 - 1.5 * f ) );
+	vec2 w3 = f * f * ( -0.5 + 0.5 * f );
+	vec2 w12 = w1 + w2;
+	vec2 tc0 = clamp( tc1 - 1.0, lo, hi ) / texSize;
+	vec2 tc3 = clamp( tc1 + 2.0, lo, hi ) / texSize;
+	vec2 tc12 = clamp( tc1 + w2 / w12, lo, hi ) / texSize;
+	vec3 c = vec3( 0.0 );
+	float w = 0.0;
+	float wt;
+	wt = w12.x * w0.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc12.x, tc0.y ), 0.0 ).rgb * wt; w += wt;
+	wt = w0.x * w12.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc0.x, tc12.y ), 0.0 ).rgb * wt; w += wt;
+	wt = w12.x * w12.y;	c += textureLod( sampler2D( history, linearClamp ), tc12, 0.0 ).rgb * wt; w += wt;
+	wt = w3.x * w12.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc3.x, tc12.y ), 0.0 ).rgb * wt; w += wt;
+	wt = w12.x * w3.y;	c += textureLod( sampler2D( history, linearClamp ), vec2( tc12.x, tc3.y ), 0.0 ).rgb * wt; w += wt;
+	return max( c / w, vec3( 0.0 ) );
+}
+
+void main() {
+	ivec2 o = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( o, pc.outRect.zw ) ) ) {
+		return;
+	}
+	vec2 outSize = vec2( pc.outRect.zw );
+	vec2 renderSize = vec2( pc.sceneRect.zw );
+	vec2 u = ( vec2( o ) + 0.5 ) / outSize;
+	vec2 jitterPx = pc.jitter.xy * renderSize;
+	vec2 x = u * renderSize;					// where the output pixel is in the unjittered render image
+	ivec2 c = ivec2( floor( x + jitterPx ) );	// the sample whose position ( i + 0.5 - jitter ) is nearest
+
+	// the samples around the pixel: weighted color (luminance weighted against fireflies), color box,
+	// and the closest surface for the motion vector
+	vec3 sum = vec3( 0.0 );
+	float weightSum = 0.0;
+	float nearest = 0.0;
+	vec3 m1 = vec3( 0.0 ), m2 = vec3( 0.0 );
+	vec3 boxMin = vec3( 1e30 ), boxMax = vec3( -1e30 );
+	float closest = 1e30;
+	ivec2 closestPx = clamp( c, ivec2( 0 ), pc.sceneRect.zw - 1 );
+	float radiusScale = pc.taa.z;
+	for ( int dy = -1; dy <= 1; dy++ ) {
+		for ( int dx = -1; dx <= 1; dx++ ) {
+			ivec2 p = c + ivec2( dx, dy );
+			vec3 s = SceneSample( p );
+			vec2 d = ( vec2( p ) + 0.5 - jitterPx - x ) / radiusScale;
+			float w = exp( -2.29 * dot( d, d ) );
+			w /= 1.0 + Luminance( s );
+			sum += s * w;
+			weightSum += w;
+			nearest = max( nearest, exp( -2.29 * dot( d, d ) ) );
+			vec3 y = RGBToYCoCg( s );
+			m1 += y;
+			m2 += y * y;
+			boxMin = min( boxMin, y );
+			boxMax = max( boxMax, y );
+			ivec2 q = clamp( p, ivec2( 0 ), pc.sceneRect.zw - 1 );
+			float depth = texelFetch( viewDepth, q, 0 ).r;
+			depth = depth > 0.0 ? depth : 1e20;
+			if ( depth < closest ) {
+				closest = depth;
+				closestPx = q;
+			}
+		}
+	}
+	vec3 current = sum / max( weightSum, 1e-6 );
+
+	vec3 result = current;
+	if ( pc.taa.y > 0.0 ) {
+		vec2 mv = texelFetch( motion, closestPx, 0 ).rg - ( pc.jitter.xy - pc.jitter.zw );
+		vec2 prevUV = u - mv;
+		if ( all( greaterThanEqual( prevUV, vec2( 0.0 ) ) ) && all( lessThan( prevUV, vec2( 1.0 ) ) ) ) {
+			vec3 hist = SampleHistory( prevUV * outSize );
+			// variance clipping: the box around the mean, inside the samples' extent
+			vec3 mean = m1 / 9.0;
+			vec3 sigma = sqrt( max( m2 / 9.0 - mean * mean, vec3( 0.0 ) ) );
+			vec3 lo = max( boxMin, mean - sigma * 1.25 );
+			vec3 hi = min( boxMax, mean + sigma * 1.25 );
+			vec3 h = RGBToYCoCg( hist );
+			vec3 center = ( lo + hi ) * 0.5;
+			vec3 extent = max( ( hi - lo ) * 0.5, vec3( 1e-5 ) );
+			vec3 offset = h - center;
+			vec3 units = abs( offset / extent );
+			float maxUnit = max( units.x, max( units.y, units.z ) );
+			if ( maxUnit > 1.0 ) {
+				h = center + offset / maxUnit;
+			}
+			hist = max( YCoCgToRGB( h ), vec3( 0.0 ) );
+			// more of the new frame where a sample lands close to the pixel
+			float alpha = clamp( pc.taa.x * mix( 0.5, 1.5, nearest ), 0.0, 1.0 );
+			float wh = ( 1.0 - alpha ) / ( 1.0 + Luminance( hist ) );
+			float wc = alpha / ( 1.0 + Luminance( current ) );
+			result = ( hist * wh + current * wc ) / max( wh + wc, 1e-6 );
+		}
+	}
+	imageStore( outHistory, o, vec4( result, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

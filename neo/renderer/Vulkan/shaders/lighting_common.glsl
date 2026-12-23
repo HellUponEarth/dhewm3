@@ -1,0 +1,79 @@
+// Code Modification - Vulkan Renderer Stage 5: what the lighting passes share: the light list (one entry
+// per light stage, see vkGpuLight_t in vk_local.h), the lighting constants and the reconstruction of
+// a pixel's world position from its view distance.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "scene.glsl"
+
+struct Light {
+	vec4	projectS;			// world space planes of the projection image (s / q, t / q)
+	vec4	projectT;
+	vec4	projectQ;
+	vec4	falloff;			// s of the falloff image (t = 0.5)
+	vec4	origin;				// xyz: globalLightOrigin
+	vec4	color;				// rgb: stage color * r_lightScale
+	uint	projectionTexture;	// bindless slot | sampler << 24
+	uint	falloffTexture;
+	uint	flags;				// LIGHT_*
+	uint	pad;
+	ivec4	rect;				// render pixels x1, y1, x2, y2 (inclusive, top down)
+	vec4	depthRange;			// min, max view distance of the light volume
+};
+
+const uint LIGHT_AMBIENT		= 1u;	// no normal, no specular, no shadow
+const uint LIGHT_NO_SHADOWS		= 2u;
+const uint LIGHT_NO_SPECULAR	= 4u;
+const uint LIGHT_PARALLEL		= 8u;
+
+const uint LIGHT_TILE			= 16u;	// pixels per light tile side
+
+// per view constants of the lighting passes, std140. Mirrors vkLightingConstants_t in vk_lighting.cpp.
+struct LightingConstants {
+	mat4	viewProj;			// world to Vulkan clip space (VK_ViewProjection)
+	vec4	invRows[3];			// world position = invRows * ( ndc.x * w - w0.x, ndc.y * w - w0.y, w - w0.z )
+	vec4	w0;					// xyz: translation column of viewProj rows 0, 1, 3
+	vec4	viewOrigin;
+	vec4	renderSize;			// width, height, 1 / width, 1 / height
+	uvec4	counts;				// lights, tiles in x, tiles in y, lights per tile
+	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), unused
+	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: unused
+	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
+};
+
+const uint LIGHTING_SHADOWS		= 1u;
+const uint LIGHTING_SSDO		= 2u;
+const uint LIGHTING_VRCS		= 4u;
+const uint LIGHTING_PBR			= 8u;	// GGX for PBR materials (r_pbr)
+const uint LIGHTING_SPECULAR	= 16u;	// r_skipSpecular 0
+// Code Modification - Vulkan Renderer Stage 7: indirect diffuse from the GI final gather (r_vkGI)
+const uint LIGHTING_GI			= 32u;
+// End of Code Modification - Vulkan Renderer Stage 7
+
+layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
+
+vec2 PixelToNdc( ivec2 pixel ) {
+	return vec2( ( float( pixel.x ) + 0.5 ) * lc.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * lc.renderSize.w * 2.0 );
+}
+
+// clip x = row0 . p + w0.x, clip y = row1 . p + w0.y, clip w = row3 . p + w0.z: solved for p
+vec3 ReconstructPosition( vec2 ndc, float w ) {
+	vec3 r = vec3( ndc.x * w - lc.w0.x, ndc.y * w - lc.w0.y, w - lc.w0.z );
+	return vec3( dot( lc.invRows[0].xyz, r ), dot( lc.invRows[1].xyz, r ), dot( lc.invRows[2].xyz, r ) );
+}
+
+vec3 DecodeNormal( vec2 e ) {
+	e = e * 2.0 - 1.0;
+	vec3 n = vec3( e, 1.0 - abs( e.x ) - abs( e.y ) );
+	float t = clamp( -n.z, 0.0, 1.0 );
+	n.x += n.x >= 0.0 ? -t : t;
+	n.y += n.y >= 0.0 ? -t : t;
+	return normalize( n );
+}
+
+// interleaved gradient noise (Jimenez 2014): per pixel rotation of sample patterns
+float InterleavedGradientNoise( vec2 pixel, uint frame ) {
+	pixel += float( frame % 64u ) * 5.588238;
+	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 5

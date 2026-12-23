@@ -34,12 +34,17 @@ Mods that need Resurrection of Evil are only listed when RoE is selected.
 The launcher remembers your choice in `launcher.cfg` in the config folder. It does not show up when
 the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
 
-The **Graphics** tab turns the engine's new effects on and off: soft shadow maps, indirect lighting,
-bump self-shadows, HDR, bloom, god rays, screen space reflections, depth of field, motion blur,
-smooth grates/fences (alpha to coverage), sharpen, a cinematic look, interactive water, cloth,
-procedural animation and multithreading. Each effect has one switch and at most one Quality or
-Strength slider, which sets several of the effect's cvars to values that work together; presets
-(Original, Low, Medium, High, Ultra) fill everything in at once. The graphics choices are only used
+The **Graphics** tab sets up the Vulkan renderer (see `docs/VulkanRenderer.md`): ray traced shadows
+(with a softness slider), contact shadows (SSDO), global illumination, path tracing, volumetric fog,
+reflections (screen space and ray traced), temporal anti-aliasing, bloom, eye adaptation, motion blur,
+sharpen, a cinematic look (vignette, film grain, chromatic aberration), skin subsurface scattering,
+virtual texturing, particle collisions, interactive water, cloth, procedural animation, multithreading,
+dynamic resolution, variable rate shading, async compute and parallel command recording. Each effect has
+one switch and at most one Quality or Strength slider, which sets several of the effect's `r_vk*` cvars to
+values that work together. Presets (Defaults, Low, Medium, High, Ultra) fill everything in at once:
+Defaults is the renderer's own setup, motion blur and the cinematic look stay off in Low to Ultra, and
+path tracing is in no preset. Rows that need another effect (reflections and path tracing need global
+illumination) are hidden while it is off. The graphics choices are only used
 when "Let the launcher set the graphics options" is ticked (off by default). They are applied after
 the config files (so they win over dhewm.cfg, and are saved into it), but the command line still wins.
 
@@ -238,6 +243,12 @@ This can be configured with the following CVars:
   See [docs/VirtualTexturing.md](docs/VirtualTexturing.md) for building virtual textures and the
   `vt_*` CVars and commands.
 
+- The renderer is a GPU-driven Vulkan renderer (it replaced the OpenGL renderer and its optional
+  features such as `r_meshDecals`, `r_gpuSkinning`, `r_gpuCulling`, `r_drawMerge`, `r_shadowMapping`,
+  `r_hdr`, `r_taa` and `r_rayTracing`, which no longer exist). It needs a GPU with hardware ray tracing
+  and mesh shaders. Its CVars (`r_vk*`) and features are described in
+  [docs/VulkanRenderer.md](docs/VulkanRenderer.md).
+
 - `g_hitEffect` if set to `1` (the default), mess up player camera when taking damage.
    Set to `0` if you don't like that effect.
 
@@ -265,9 +276,6 @@ This can be configured with the following CVars:
 - `r_windowResizable` if set to `1` (the default), the dhewm3 window (when in windowed mode..)
    can be freely resized. Needs SDL2; with 2.0.5 and newer it's applied immediately, otherwise when
    creating the window (startup or `vid_restart`).
-- `r_fillWindowAlphaChan` Make sure alpha channel of windows default framebuffer is completely opaque
-  at the end of each frame. Needed at least when using Wayland.  
-  `1`: do this, `0`: don't do it, `-1`: let dhewm3 decide (default)
 
 - `r_useSoftParticles` Soften particle transitions when player walks through them or they cross solid geometry.
    Needs r_enableDepthCapture. Can slow down rendering! `1`: enable (default), `0`: disable
@@ -276,16 +284,14 @@ This can be configured with the following CVars:
    This can be used in custom materials with the "_currentDepth" texture.
 - `r_gammaInShader` If set to `1` (the default), gamma and brightness are applied in shaders
    instead of using hardware gamma. May cause visual glitches with some mods like Sikkmod.
-- `r_useCarmacksReverse` Use Z-Fail ("Carmack's Reverse") when rendering shadows (default `1`)
-- `r_useStencilOpSeparate` Use glStencilOpSeparate() (if available) when rendering shadow (default `1`)
 - `r_scaleMenusTo43` Render full-screen menus in 4:3 by adding black bars on the left/right if necessary (default `1`)
 - `r_supportNoSpecular` Allow using the "nospecular" parm of lights under certain circumstances. If set to:
     - `0` "nospecular" will always be ignored, as it's the case in Vanilla Doom3
     - `1` "nospecular" is always used, even in old maps where it changes what they look like
     - `-1` (the default) "nospecular" is only used in (new) maps that explicitly enable it
       by setting `"allow_nospecular" "1"` in the worldspawn, existing maps continue to ignore it
-- `r_glDebugContext` Enable OpenGL debug context and printing warnings/errors from the graphics driver.  
-  Changing that CVar requires a `vid_restart` (or set it as startup argument)
+- `r_vkValidation` enables the Vulkan validation layers and prints warnings/errors from the driver
+  (replaces `r_glDebugContext`). Changing it requires a `vid_restart`.
 
 - `image_usePrecompressedTextures` can now also be set to `2`.
     - `1` Use precompressed textures (.dds files), no matter which format they're in

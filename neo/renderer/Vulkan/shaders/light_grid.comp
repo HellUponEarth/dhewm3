@@ -1,0 +1,79 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 7: the world light grid. One workgroup takes 4x4x4 cells of a
+// cascade: it first keeps the lights whose bounds touch the group's box (shared memory list), then every
+// cell tests that short list against its own box. A cell lists at most gridParams.y lights; the rest are
+// dropped (counted, not stored).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+
+layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
+
+struct LightBounds {
+	vec4	mins;
+	vec4	maxs;
+};
+
+layout( std430, set = 0, binding = 8 ) readonly buffer Bounds { LightBounds lightBounds[]; };
+layout( std430, set = 0, binding = 384 ) writeonly buffer Grid { uint lightGrid[]; };
+
+const uint GROUP_LIST = 256u;
+shared uint groupLights[GROUP_LIST];
+shared uint groupCount;
+
+bool Overlaps( vec3 amin, vec3 amax, vec3 bmin, vec3 bmax ) {
+	return all( lessThanEqual( amin, bmax ) ) && all( lessThanEqual( bmin, amax ) );
+}
+
+void main() {
+	uint cascade = gl_WorkGroupID.z / ( GI_GRID_SIZE / 4u );
+	uvec3 cell = uvec3( gl_WorkGroupID.xy * 4u, ( gl_WorkGroupID.z % ( GI_GRID_SIZE / 4u ) ) * 4u ) + gl_LocalInvocationID;
+	float size = gc.gridCascades[cascade].w;
+	vec3 origin = gc.gridCascades[cascade].xyz;
+	vec3 groupMin = origin + vec3( gl_WorkGroupID.xy * 4u, ( gl_WorkGroupID.z % ( GI_GRID_SIZE / 4u ) ) * 4u ) * size;
+	vec3 groupMax = groupMin + vec3( 4.0 * size );
+
+	if ( gl_LocalInvocationIndex == 0u ) {
+		groupCount = 0u;
+	}
+	barrier();
+	uint numLights = gc.gridParams.z;
+	for ( uint i = gl_LocalInvocationIndex; i < numLights; i += 64u ) {
+		if ( Overlaps( groupMin, groupMax, lightBounds[i].mins.xyz, lightBounds[i].maxs.xyz ) ) {
+			uint at = atomicAdd( groupCount, 1u );
+			if ( at < GROUP_LIST ) {
+				groupLights[at] = i;
+			}
+		}
+	}
+	barrier();
+
+	vec3 cellMin = origin + vec3( cell ) * size;
+	vec3 cellMax = cellMin + vec3( size );
+	uint cellIndex = ( ( cascade * GI_GRID_SIZE + cell.z ) * GI_GRID_SIZE + cell.y ) * GI_GRID_SIZE + cell.x;
+	uint base = cellIndex * ( gc.gridParams.y + 1u );
+	uint count = 0u;
+	uint listed = min( groupCount, GROUP_LIST );
+	// the shared list is in no particular order: sort the cell's lights by index so the result is stable
+	uint last = 0u;
+	bool first = true;
+	for ( uint n = 0u; n < gc.gridParams.y; n++ ) {
+		uint best = 0xffffffffu;
+		for ( uint i = 0u; i < listed; i++ ) {
+			uint l = groupLights[i];
+			if ( ( first || l > last ) && l < best && Overlaps( cellMin, cellMax, lightBounds[l].mins.xyz, lightBounds[l].maxs.xyz ) ) {
+				best = l;
+			}
+		}
+		if ( best == 0xffffffffu ) {
+			break;
+		}
+		lightGrid[base + 1u + count] = best;
+		count++;
+		last = best;
+		first = false;
+	}
+	lightGrid[base] = count;
+}
+// End of Code Modification - Vulkan Renderer Stage 7

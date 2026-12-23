@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
@@ -57,6 +58,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
+#include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
+#include "framework/PhysicsService.h" // Code Modification - Jolt Physics
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -67,6 +70,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "GameCallbacks_local.h"
 #include "Session_local.h" // DG: For FT_IsDemo/isDemo() hack
+#include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #define	MAX_PRINT_MSG_SIZE	4096
 #define MAX_WARNING_LIST	256
@@ -439,6 +443,16 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		return;
 	}
 
+	// Code Modification - Render Thread: the console, the log file and the redirect buffer are main thread
+	// only, so prints of the render thread are queued and printed by the main thread (EngineCore_FlushPrints)
+	if ( EngineCore_IsPrintQueueThread() ) {
+		idStr::vsnPrintf( msg, MAX_PRINT_MSG_SIZE - 1, fmt, args );
+		msg[MAX_PRINT_MSG_SIZE - 1] = '\0';
+		EngineCore_QueuePrint( msg );
+		return;
+	}
+	// End of Code Modification - Render Thread
+
 	// optionally put a timestamp at the beginning of each print,
 	// so we can see how long different init sections are taking
 	if ( com_timestampPrints.GetInteger() ) {
@@ -609,7 +623,9 @@ void idCommonLocal::Warning( const char *fmt, ... ) {
 
 	Printf( S_COLOR_YELLOW "WARNING: " S_COLOR_RED "%s\n", msg );
 
-	if ( warningList.Num() < MAX_WARNING_LIST ) {
+	// Code Modification - Render Thread: the warning list has no lock, the queued print above is enough
+	if ( warningList.Num() < MAX_WARNING_LIST && !EngineCore_IsPrintQueueThread() ) {
+	// End of Code Modification - Render Thread
 		warningList.AddUnique( msg );
 	}
 }
@@ -714,6 +730,20 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 
 	int code = ERP_DROP;
 
+	// Code Modification - Render Thread: an error of the render thread ends its back end here and is raised
+	// again by the main thread (EngineCore_TakeThreadError); the session can only be stopped from the main thread
+	if ( EngineCore_IsPrintQueueThread() ) {
+		char threadMsg[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
+		va_end( argptr );
+		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		if ( EngineCore_DeferThreadError( threadMsg, false ) ) {
+			throw idException( threadMsg );
+		}
+	}
+	// End of Code Modification - Render Thread
+
 	// always turn this off after an error
 	com_refreshOnPrint = false;
 
@@ -803,6 +833,19 @@ Dump out of the game to a system dialog
 */
 void idCommonLocal::FatalError( const char *fmt, ... ) {
 	va_list		argptr;
+
+	// Code Modification - Render Thread: see Error(), the main thread shuts down
+	if ( EngineCore_IsPrintQueueThread() ) {
+		char threadMsg[MAX_STRING_CHARS];
+		va_start( argptr, fmt );
+		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
+		va_end( argptr );
+		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		if ( EngineCore_DeferThreadError( threadMsg, true ) ) {
+			throw idException( threadMsg );
+		}
+	}
+	// End of Code Modification - Render Thread
 
 	// if we got a recursive error, make it fatal
 	if ( com_errorEntered ) {
@@ -2429,6 +2472,8 @@ void idCommonLocal::InitCommands( void ) {
 
 	cmdSystem->AddCommand( "dhewm3Settings", Com_Dhewm3Settings_f, CMD_FL_SYSTEM, "Toggles (opens/closes) the (advanced) dhewm3 settings menu" );
 
+	Studio_RegisterCommands(); // Code Modification - Studio Editor: "studio" opens the in-engine level editor
+
 #if	!defined( ID_DEDICATED )
 	// compilers
 	cmdSystem->AddCommand( "dmap", Dmap_f, CMD_FL_TOOL, "compiles a map", idCmdSystem::ArgCompletion_MapName );
@@ -2549,6 +2594,11 @@ void idCommonLocal::Frame( void ) {
 		jobSystem->BeginFrame();
 		// End of Code Modification - Job System
 
+		// Code Modification - Engine Core: reset this frame's memory arena, report memory budget overruns,
+		// apply com_simdSoA changes. Must run while no job list is running, like jobSystem->BeginFrame().
+		EngineCore_BeginFrame();
+		// End of Code Modification - Engine Core
+
 		// change SIMD implementation if required
 		if ( com_forceGenericSIMD.IsModified() ) {
 			InitSIMD();
@@ -2564,8 +2614,17 @@ void idCommonLocal::Frame( void ) {
 
 		eventLoop->RunEventLoop();
 
+		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is
+		// rendered by the back end while the game tics run (inside session->Frame()), so the new ImGui frame
+		// starts after them, see below. Without it this is the original place.
+		const bool renderThreadFrame = EngineCore_RenderThreadActive();
+		if ( !renderThreadFrame ) {
+		// End of Code Modification - Render Thread
 		// DG: prepare new ImGui frame - I guess this is a good place, as all new events should be available?
 		D3::ImGuiHooks::NewFrame();
+		// Code Modification - Render Thread
+		}
+		// End of Code Modification - Render Thread
 
 		Com_UpdateFrameTime(); // DG: put updating com_frameTime into a function
 
@@ -2573,11 +2632,28 @@ void idCommonLocal::Frame( void ) {
 
 		if ( idAsyncNetwork::IsActive() ) {
 			if ( idAsyncNetwork::serverDedicated.GetInteger() != 1 ) {
+				// Code Modification - Render Thread: no overlap window here, the ImGui frame starts once the
+				// previous back end is done
+				if ( renderThreadFrame ) {
+					EngineCore_SyncRenderThread();
+					EngineCore_FlushPrints();
+					D3::ImGuiHooks::NewFrame();
+				}
+				// End of Code Modification - Render Thread
 				session->GuiFrameEvents();
 				session->UpdateScreen( false );
 			}
 		} else {
 			session->Frame();
+
+			// Code Modification - Render Thread: the game tics are done and the back end is idle again
+			// (session->Frame() closed the overlap window), now the ImGui frame can start
+			EngineCore_SyncRenderThread();
+			EngineCore_FlushPrints();
+			if ( renderThreadFrame ) {
+				D3::ImGuiHooks::NewFrame();
+			}
+			// End of Code Modification - Render Thread
 
 			// normal, in-sequence screen update
 			session->UpdateScreen( false );
@@ -3225,6 +3301,10 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		jobSystem->Init();
 		// End of Code Modification - Job System
 
+		// Code Modification - Engine Core: memory system (tags, frame arenas, pools) and the SoA math kernels
+		EngineCore_Init();
+		// End of Code Modification - Engine Core
+
 #ifdef ID_WRITE_VERSION
 		config_compressor = idCompressor::AllocArithmetic();
 #endif
@@ -3236,6 +3316,17 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 		// End of Code Modification - Game Launcher
 
+#ifdef ID_ALLOW_TOOLS
+		// Code Modification - Launcher Editor: same tool mode setup as "+editor" in CheckToolMode()
+		// Code Modification - Studio Editor: only for Radiant; Studio runs in the normal game window
+		if ( Com_LauncherStartsEditor() && !Com_LauncherStartsStudio() ) {
+		// End of Code Modification - Studio Editor
+			com_editors |= EDITOR_RADIANT;
+			cvarSystem->SetCVarBool( "r_fullscreen", false );
+		}
+		// End of Code Modification - Launcher Editor
+#endif
+
 		// game specific initialization
 		InitGame();
 
@@ -3244,6 +3335,18 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		if ( !session->CDKeysAreValid( false ) || !AddStartupCommands() ) {
 #else
 		if ( !AddStartupCommands() ) {
+#endif
+			// Code Modification - Studio Editor: the launcher's Editor button opens Studio instead of the main menu
+			if ( Com_LauncherStartsStudio() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
+			} else
+			// End of Code Modification - Studio Editor
+#ifdef ID_ALLOW_TOOLS
+			// Code Modification - Launcher Editor: open Radiant instead of the main menu, as "+editor" would
+			if ( Com_LauncherStartsEditor() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "editor\n" );
+			} else
+			// End of Code Modification - Launcher Editor
 #endif
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
@@ -3297,9 +3400,19 @@ void idCommonLocal::Shutdown( void ) {
 	// game specific shut down
 	ShutdownGame( false );
 
+	// Code Modification - Jolt Physics: the game is gone, so are its bodies; stop Jolt's worker threads.
+#ifdef D3_JOLT
+	Physics_ShutdownService();
+#endif
+	// End of Code Modification - Jolt Physics
+
 	// Code Modification - Job System: Join the worker threads once nothing (game, renderer) can submit jobs anymore.
 	jobSystem->Shutdown();
 	// End of Code Modification - Job System
+
+	// Code Modification - Engine Core: after the workers are gone nothing can use frame memory or the pools
+	EngineCore_Shutdown();
+	// End of Code Modification - Engine Core
 
 	// shut down non-portable system services
 	Sys_Shutdown();
@@ -3508,6 +3621,10 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 
 	idAsyncNetwork::client.Shutdown();
 
+	// Code Modification - Studio Editor: free the editor's render world and models while the renderer is still up
+	Studio_Shutdown();
+	// End of Code Modification - Studio Editor
+
 	// shut down the session
 	session->Shutdown();
 
@@ -3610,6 +3727,27 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			*out_fnptr = (idCommon::FunctionPointer)updateDebugger;
 			com_debuggerSupported = true;
 			return true;
+
+		// Code Modification - GPU Ray Queries
+		case idCommon::FT_GpuRayQuery:
+			*out_fnptr = (idCommon::FunctionPointer)VK_RayQuery_Submit;
+			return true;
+
+		case idCommon::FT_GpuRayQueryResult:
+			*out_fnptr = (idCommon::FunctionPointer)VK_RayQuery_Result;
+			return true;
+		// End of Code Modification - GPU Ray Queries
+
+		// Code Modification - Jolt Physics
+		case idCommon::FT_PhysicsService:
+#ifdef D3_JOLT
+			*out_fnptr = (idCommon::FunctionPointer)Physics_GetService;
+			return true;
+#else
+			*out_fnptr = NULL;
+			return false;
+#endif
+		// End of Code Modification - Jolt Physics
 
 		default:
 			*out_fnptr = NULL;

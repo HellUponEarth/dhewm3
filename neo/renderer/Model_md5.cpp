@@ -481,6 +481,7 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 
 // End of Code Modification - Job System
 
+
 /*
 ====================
 idMD5Mesh::CalcBounds
@@ -769,6 +770,7 @@ void idRenderModelMD5::List() const {
 idRenderModelMD5::CalculateBounds
 ====================
 */
+
 void idRenderModelMD5::CalculateBounds( const idJointMat *entJoints ) {
 	int			i;
 	idMD5Mesh	*mesh;
@@ -954,6 +956,7 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			surf->shader = NULL;
 			surf->id = i;
 		}
+
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {

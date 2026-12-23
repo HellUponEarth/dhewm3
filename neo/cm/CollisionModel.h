@@ -149,6 +149,16 @@ public:
 	virtual void			ListModels( void ) = 0;
 	// Writes a collision model file for the given map entity.
 	virtual bool			WriteCollisionModelForMapEntity( const idMapEntity *mapEnt, const char *filename, const bool testTraceModel = true ) = 0;
+
+	// Code Modification - Jolt Physics: the triangles of a collision model's polygons whose contents match
+	// contentsMask, for the physics service (static world and mover meshes). Call it first with NULL arrays to
+	// get the counts: returns the number of triangles and sets numPoints. Then points (3 floats per point,
+	// model space), indexes (3 per triangle, Doom winding: clockwise seen from the front) and the material of
+	// each triangle are filled, up to maxPoints / maxTriangles. Appended last so existing game DLLs keep
+	// their slots in this interface.
+	virtual int				GetModelTriangles( cmHandle_t model, int contentsMask, int &numPoints, float *points, int maxPoints,
+												int *indexes, const idMaterial **triangleMaterials, int maxTriangles ) const = 0;
+	// End of Code Modification - Jolt Physics
 };
 
 extern idCollisionModelManager *		collisionModelManager;

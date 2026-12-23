@@ -1,0 +1,24 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 4: turns the material tile counts into one indirect dispatch
+// per material type (x split over y past 65535 groups, like vis_args.comp). Also clamps the counts to the
+// list capacity, which the material passes read.
+layout( local_size_x = 1 ) in;
+
+layout( std430, set = 0, binding = 384 ) buffer TileCounts { uint tileCounts[]; };
+layout( std430, set = 0, binding = 385 ) buffer Args { uint args[]; };
+
+layout( push_constant ) uniform ArgsParms {
+	uint	tileCapacity;
+	uint	numTypes;
+} parms;
+
+void main() {
+	for ( uint type = 0u; type < parms.numTypes; type++ ) {
+		uint count = min( tileCounts[type], parms.tileCapacity );
+		tileCounts[type] = count;
+		args[type * 3u + 0u] = min( count, 65535u );
+		args[type * 3u + 1u] = ( count + 65534u ) / 65535u;
+		args[type * 3u + 2u] = 1u;
+	}
+}
+// End of Code Modification - Vulkan Renderer Stage 4

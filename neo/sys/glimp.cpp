@@ -31,7 +31,6 @@ If you have questions concerning this license or the applicable additional terms
 #if SDL_VERSION_ATLEAST(3, 0, 0)
   // backwards-compat with SDL2
   #define SDL_WINDOW_ALLOW_HIGHDPI SDL_WINDOW_HIGH_PIXEL_DENSITY
-  #define SDL_GL_DeleteContext SDL_GL_DestroyContext
   typedef SDL_WindowFlags My_SDL_WindowFlags;
 #else // SDL1.2 or SDL2
   // for compat with SDL3 - unfortunately SDL2 also has a SDL_WindowFlags type, but it's an enum
@@ -45,82 +44,25 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/sys_imgui.h"
 
-#if defined(_WIN32) && defined(ID_ALLOW_TOOLS)
-#include "sys/win32/win_local.h"
-
-// SDL3 doesn't have SDL_syswm.h
-#if ! SDL_VERSION_ATLEAST(3, 0, 0)
-  #include <SDL_syswm.h>
-#endif
-
-// from SDL_windowsopengl.h (internal SDL2 header)
-#ifndef WGL_ARB_pixel_format
-#define WGL_NUMBER_PIXEL_FORMATS_ARB   0x2000
-#define WGL_DRAW_TO_WINDOW_ARB         0x2001
-#define WGL_DRAW_TO_BITMAP_ARB         0x2002
-#define WGL_ACCELERATION_ARB           0x2003
-#define WGL_NEED_PALETTE_ARB           0x2004
-#define WGL_NEED_SYSTEM_PALETTE_ARB    0x2005
-#define WGL_SWAP_LAYER_BUFFERS_ARB     0x2006
-#define WGL_SWAP_METHOD_ARB            0x2007
-#define WGL_NUMBER_OVERLAYS_ARB        0x2008
-#define WGL_NUMBER_UNDERLAYS_ARB       0x2009
-#define WGL_TRANSPARENT_ARB            0x200A
-#define WGL_TRANSPARENT_RED_VALUE_ARB  0x2037
-#define WGL_TRANSPARENT_GREEN_VALUE_ARB 0x2038
-#define WGL_TRANSPARENT_BLUE_VALUE_ARB 0x2039
-#define WGL_TRANSPARENT_ALPHA_VALUE_ARB 0x203A
-#define WGL_TRANSPARENT_INDEX_VALUE_ARB 0x203B
-#define WGL_SHARE_DEPTH_ARB            0x200C
-#define WGL_SHARE_STENCIL_ARB          0x200D
-#define WGL_SHARE_ACCUM_ARB            0x200E
-#define WGL_SUPPORT_GDI_ARB            0x200F
-#define WGL_SUPPORT_OPENGL_ARB         0x2010
-#define WGL_DOUBLE_BUFFER_ARB          0x2011
-#define WGL_STEREO_ARB                 0x2012
-#define WGL_PIXEL_TYPE_ARB             0x2013
-#define WGL_COLOR_BITS_ARB             0x2014
-#define WGL_RED_BITS_ARB               0x2015
-#define WGL_RED_SHIFT_ARB              0x2016
-#define WGL_GREEN_BITS_ARB             0x2017
-#define WGL_GREEN_SHIFT_ARB            0x2018
-#define WGL_BLUE_BITS_ARB              0x2019
-#define WGL_BLUE_SHIFT_ARB             0x201A
-#define WGL_ALPHA_BITS_ARB             0x201B
-#define WGL_ALPHA_SHIFT_ARB            0x201C
-#define WGL_ACCUM_BITS_ARB             0x201D
-#define WGL_ACCUM_RED_BITS_ARB         0x201E
-#define WGL_ACCUM_GREEN_BITS_ARB       0x201F
-#define WGL_ACCUM_BLUE_BITS_ARB        0x2020
-#define WGL_ACCUM_ALPHA_BITS_ARB       0x2021
-#define WGL_DEPTH_BITS_ARB             0x2022
-#define WGL_STENCIL_BITS_ARB           0x2023
-#define WGL_AUX_BUFFERS_ARB            0x2024
-#define WGL_NO_ACCELERATION_ARB        0x2025
-#define WGL_GENERIC_ACCELERATION_ARB   0x2026
-#define WGL_FULL_ACCELERATION_ARB      0x2027
-#define WGL_SWAP_EXCHANGE_ARB          0x2028
-#define WGL_SWAP_COPY_ARB              0x2029
-#define WGL_SWAP_UNDEFINED_ARB         0x202A
-#define WGL_TYPE_RGBA_ARB              0x202B
-#define WGL_TYPE_COLORINDEX_ARB        0x202C
-#endif
-
-#ifndef WGL_ARB_multisample
-#define WGL_SAMPLE_BUFFERS_ARB         0x2041
-#define WGL_SAMPLES_ARB                0x2042
-#endif
-
-#endif // _WIN32 and ID_ALLOW_TOOLS
-
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-static SDL_Window *window = NULL;
-static SDL_GLContext context = NULL;
+// Code Modification - Vulkan Renderer: the window is created for the Vulkan renderer, without a GL
+// context (renderer/Vulkan/vk_public.h).
+#include "renderer/Vulkan/vk_public.h"
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+  #include <SDL3/SDL_vulkan.h>
 #else
-static SDL_Surface *window = NULL;
-#define SDL_WINDOW_OPENGL SDL_OPENGL
-#define SDL_WINDOW_FULLSCREEN SDL_FULLSCREEN
+  #include <SDL_vulkan.h>
 #endif
+// true while the window was created for the Vulkan renderer
+static bool vkWindow = false;
+// End of Code Modification - Vulkan Renderer
+
+
+// Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer needs SDL2 or SDL3
+#if ! SDL_VERSION_ATLEAST(2, 0, 0)
+  #error "the Vulkan renderer needs SDL2 or SDL3"
+#endif
+static SDL_Window *window = NULL;
+// End of Code Modification - Vulkan Renderer Stage 12
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 
@@ -179,12 +121,16 @@ static void SetSDLIcon()
 GLimp_Init
 ===================
 */
+// Code Modification - Vulkan Renderer Stage 12: the OpenGL renderer was removed, so the window is always
+// created for Vulkan (SDL2 or SDL3) and has no GL context. A system that can't run the Vulkan renderer
+// (no driver, or a GPU without hardware ray tracing / mesh shaders) can't start the game.
 bool GLimp_Init(glimpParms_t parms) {
-	common->Printf("Initializing OpenGL subsystem\n");
+	common->Printf("Initializing the Vulkan window\n");
 
 	assert(SDL_WasInit(SDL_INIT_VIDEO));
 
-	My_SDL_WindowFlags flags = SDL_WINDOW_OPENGL;
+	vkWindow = true;
+	My_SDL_WindowFlags flags = (My_SDL_WindowFlags)VK_SDLWindowFlag();
 
 	if (parms.fullScreen == 1)
 	{
@@ -195,140 +141,23 @@ bool GLimp_Init(glimpParms_t parms) {
 		if(parms.fullScreen && parms.fullScreenDesktop) {
 			flags |= SDL_WINDOW_FULLSCREEN;
 		}
-#elif SDL_VERSION_ATLEAST(2, 0, 0)
+#else // SDL2
 		flags |= parms.fullScreenDesktop ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN;
-#else // SDL1.2
-		flags |= SDL_WINDOW_FULLSCREEN;
 #endif
-
 	}
 
 	r_windowResizable.ClearModified();
-#if SDL_VERSION_ATLEAST(2, 0, 0)
 	flags |= SDL_WINDOW_ALLOW_HIGHDPI;
 
 	if ( r_windowResizable.GetBool() ) {
 		flags |= SDL_WINDOW_RESIZABLE;
 	}
 
-	/* Doom3 has the nasty habit of modifying the default framebuffer's alpha channel and then
-	 * relying on those modifications in blending operations (using GL_DST_(ONE_MINUS_)ALPHA).
-	 * So far that hasn't been much of a problem, because Windows, macOS, X11 etc
-	 * just ignore the alpha chan (unless maybe you explicitly tell a window it should be transparent).
-	 * Unfortunately, Wayland by default *does* use the alpha channel, which often leads to
-	 * rendering bugs (the window is partly transparent or very white in areas with low alpha).
-	 * Mesa introduced an EGL extension that's supposed to fix that (EGL_EXT_present_opaque)
-	 * and newer SDL2 versions use it by default (in the Wayland backend).
-	 * Unfortunately, the implementation of that extension was broken (at least in Mesa before 24.1),
-	 * seems like they just give you a visual without any alpha chan - which doesn't
-	 * work for Doom3, as it needs a functioning alpha chan for blending operations, see above.
-	 * See also: https://gitlab.freedesktop.org/mesa/mesa/-/issues/5886
-	 *
-	 * So to make sure dhewm3 (finally) works as expected on Wayland, we tell SDL2 to
-	 * allow transparency and then fill the alpha-chan ourselves in RB_SwapBuffers()
-	 * (unless the user disables that with r_fillWindowAlphaChan 0)
-	 *
-	 * NOTE: This bug is fixed in Mesa 24.1 and newer, and doesn't seem to occur with recent
-	 *       NVIDIA drivers either, so for SDL3 (which should be mostly used with current drivers/mesa)
-	 *       I don't enable this hack by default. If r_fillWindowAlphaChan == 1, it's enabled
-	 *       when creating the window, though.
-	 */
-  #ifdef SDL_HINT_VIDEO_EGL_ALLOW_TRANSPARENCY
-	SDL_SetHint(SDL_HINT_VIDEO_EGL_ALLOW_TRANSPARENCY, "1");
-  #elif SDL_MAJOR_VERSION == 2 // little hack so this works if the SDL2 version used for building is older than runtime version
-	SDL_SetHint("SDL_VIDEO_EGL_ALLOW_TRANSPARENCY", "1");
-  #endif
-#endif
+	// the renderer resolves MSAA itself (temporal anti-aliasing), the swapchain is never multisampled
+	parms.multiSamples = 0;
+	r_multiSamples.SetInteger( 0 );
 
-	int colorbits = 24;
-	int depthbits = 24;
-	int stencilbits = 8;
-
-	for (int i = 0; i < 16; i++) {
-
-		int multisamples = parms.multiSamples;
-
-		// 0 - default
-		// 1 - minus colorbits
-		// 2 - minus depthbits
-		// 3 - minus stencil
-		if ((i % 4) == 0 && i) {
-			// one pass, reduce
-			switch (i / 4) {
-			case 2 :
-				if (colorbits == 24)
-					colorbits = 16;
-				break;
-			case 1 :
-				if (depthbits == 24)
-					depthbits = 16;
-				else if (depthbits == 16)
-					depthbits = 8;
-			case 3 :
-				if (stencilbits == 24)
-					stencilbits = 16;
-				else if (stencilbits == 16)
-					stencilbits = 8;
-			}
-		}
-
-		int tcolorbits = colorbits;
-		int tdepthbits = depthbits;
-		int tstencilbits = stencilbits;
-
-		if ((i % 4) == 3) {
-			// reduce colorbits
-			if (tcolorbits == 24)
-				tcolorbits = 16;
-		}
-
-		if ((i % 4) == 2) {
-			// reduce depthbits
-			if (tdepthbits == 24)
-				tdepthbits = 16;
-			else if (tdepthbits == 16)
-				tdepthbits = 8;
-		}
-
-		if ((i % 4) == 1) {
-			// reduce stencilbits
-			if (tstencilbits == 24)
-				tstencilbits = 16;
-			else if (tstencilbits == 16)
-				tstencilbits = 8;
-			else
-				tstencilbits = 0;
-		}
-
-		int channelcolorbits = 4;
-		if (tcolorbits == 24)
-			channelcolorbits = 8;
-
-		int talphabits = channelcolorbits;
-
-try_again:
-
-		SDL_GL_SetAttribute(SDL_GL_RED_SIZE, channelcolorbits);
-		SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, channelcolorbits);
-		SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, channelcolorbits);
-		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, tdepthbits);
-		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, tstencilbits);
-
-		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, talphabits);
-
-		SDL_GL_SetAttribute(SDL_GL_STEREO, parms.stereo ? 1 : 0);
-
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, (multisamples > 1) ? 1 : 0);
-		SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, multisamples);
-
-#if SDL_VERSION_ATLEAST(2, 0, 0) // SDL2 and SDL3 window creation
-
-		if ( r_glDebugContext.GetBool() ) {
-			common->Printf( "Requesting an OpenGL Debug Context (r_glDebugContext is enabled)\n" );
-			SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
-		}
-
+	{
 		if ( parms.fullScreen && parms.fullScreenDesktop ) {
 			common->Printf( "Will create a pseudo-fullscreen window at the current desktop resolution\n" );
 		} else {
@@ -407,37 +236,14 @@ try_again:
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, parms.height);
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags);
 
-		// See above for the big comment about Wayland and alpha channels.
-		// When using SDL3 I assume that people usually won't be affected by this bug,
-		// because it's fixed in recent Mesa versions (and also works with the NVIDIA driver).
-		// However, with `r_fillWindowAlphaChan 1` its usage can still be enforced
-		// on Unix-like platforms (I don't think there's a point in this on Windows or Mac)
-	  #if defined(__unix__) && !defined(__APPLE__)
-		if ( cvarSystem->GetCVarInteger( "r_fillWindowAlphaChan" ) == 1 ) {
-			SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true);
-		}
-	  #endif
+		// Code Modification - Vulkan Renderer Stage 12: r_fillWindowAlphaChan (the GL Wayland alpha channel
+		// workaround) went with the GL back end; the Vulkan swapchain is created opaque
 
 		window = SDL_CreateWindowWithProperties(props);
 		SDL_DestroyProperties(props);
 		if (window == NULL) {
-			common->Warning("Couldn't set GL mode %d/%d/%d with %dx MSAA: %s",
-							channelcolorbits, tdepthbits, tstencilbits, multisamples, SDL_GetError());
-
-			// before trying to reduce color channel size or whatever, first try reducing MSAA, if possible
-			if (multisamples > 1) {
-				multisamples = (multisamples <= 2) ? 0 : (multisamples/2);
-
-				// using goto because enhancing that logic which reduces attributes
-				// based on i (so it'd first try reducing MSAA) would be too painful
-				goto try_again;
-			}
-
-			continue;
-		} else {
-			// creating the window succeeded, so adjust r_multiSamples to the value that was actually used
-			parms.multiSamples = multisamples;
-			r_multiSamples.SetInteger(multisamples);
+			common->Warning( "Couldn't create the window: %s", SDL_GetError() );
+			return false;
 		}
 
 		// handle exclusive fullscreen mode (windowed mode and fullscreen
@@ -484,23 +290,8 @@ try_again:
 									parms.width, parms.height, flags);
 
 		if (!window) {
-			common->Warning("Couldn't set GL mode %d/%d/%d with %dx MSAA: %s",
-							channelcolorbits, tdepthbits, tstencilbits, multisamples, SDL_GetError());
-
-			// before trying to reduce color channel size or whatever, first try reducing MSAA, if possible
-			if(multisamples > 1) {
-				multisamples = (multisamples <= 2) ? 0 : (multisamples/2);
-
-				// using goto because enhancing that logic which reduces attributes
-				// based on i (so it'd first try reducing MSAA) would be too painful
-				goto try_again;
-			}
-
-			continue;
-		} else {
-			// creating the window succeeded, so adjust r_multiSamples to the value that was actually used
-			parms.multiSamples = multisamples;
-			r_multiSamples.SetInteger(multisamples);
+			common->Warning( "Couldn't create the window: %s", SDL_GetError() );
+			return false;
 		}
 
 		/* Check if we're really in the requested display mode. There is
@@ -573,7 +364,14 @@ try_again:
 		}
 	#endif // SDL2
 
-		context = SDL_GL_CreateContext(window);
+
+		if ( !VK_Init( window ) ) {
+			SDL_DestroyWindow( window );
+			window = NULL;
+			common->FatalError( "The Vulkan renderer can't run on this system. It needs a Vulkan 1.3 driver and a GPU "
+				"with hardware ray tracing and mesh shaders (NVIDIA RTX 20 series, AMD RX 6000 series, Intel Arc or newer)." );
+			return false;
+		}
 
 		GLimp_SetSwapInterval( r_swapInterval.GetInteger() );
 		r_swapInterval.ClearModified();
@@ -592,229 +390,23 @@ try_again:
 		} else {
 			common->Printf( "Got a %swindow with resolution %g x %g\n", fsStr, glConfig.winWidth, glConfig.winHeight );
 		}
-#else // SDL1.2 window creation
-		SDL_WM_SetCaption(ENGINE_VERSION, ENGINE_VERSION);
 
-		SetSDLIcon(); // for SDL1.2  this must be done before creating the window
-
-		if (SDL_GL_SetAttribute(SDL_GL_SWAP_CONTROL, r_swapInterval.GetInteger()) < 0)
-			common->Warning("SDL_GL_SWAP_CONTROL not supported");
-
-		if ( r_glDebugContext.GetBool() ) {
-			common->Warning( "r_glDebugContext is set, but not supported by SDL1.2!\n" );
-		}
-
-		r_swapInterval.ClearModified();
-
-		window = SDL_SetVideoMode(parms.width, parms.height, colorbits, flags);
-		if (!window) {
-			common->DPrintf("Couldn't set GL mode %d/%d/%d: %s",
-							channelcolorbits, tdepthbits, tstencilbits, SDL_GetError());
-
-			// before trying to reduce color channel size or whatever, first try reducing MSAA, if possible
-			if(multisamples > 1) {
-				multisamples = (multisamples <= 2) ? 0 : (multisamples/2);
-
-				// using goto because enhancing that logic which reduces attributes
-				// based on i (so it'd first try reducing MSAA) would be too painful
-				goto try_again;
-			}
-
-			continue;
-		} else {
-			// creating the window succeeded, so adjust r_multiSamples to the value that was actually used
-			parms.multiSamples = multisamples;
-			r_multiSamples.SetInteger(multisamples);
-		}
-
-		glConfig.vidWidth = window->w;
-		glConfig.vidHeight = window->h;
-
-		glConfig.isFullscreen = (window->flags & SDL_FULLSCREEN) == SDL_FULLSCREEN;
-#endif
-
-#if defined(_WIN32) && defined(ID_ALLOW_TOOLS)
-
-#if ! SDL_VERSION_ATLEAST(2, 0, 0)
-	#error "dhewm3 only supports the tools with SDL2, not SDL1!"
-#endif
-
-		// The tools are Win32 specific.  If building the tools
-		// then we know we are win32 and we have to include this
-		// config to get the editors to work.
-
-#if SDL_VERSION_ATLEAST(3, 0, 0)
-		HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-		HDC hdc = (HDC)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HDC_POINTER, NULL);
-		if ( hwnd && hdc ) {
-			win32.hWnd = hwnd;
-			win32.hDC = hdc;
-#else // SDL2
-		// Get the HWND for later use.
-		SDL_SysWMinfo sdlinfo;
-		SDL_version sdlver;
-		SDL_VERSION(&sdlver);
-		sdlinfo.version = sdlver;
-		if (SDL_GetWindowWMInfo(window, &sdlinfo) && sdlinfo.subsystem == SDL_SYSWM_WINDOWS) {
-			win32.hWnd = sdlinfo.info.win.window;
-			win32.hDC = sdlinfo.info.win.hdc;
-#endif
-			// NOTE: hInstance is set in main()
-			win32.hGLRC = qwglGetCurrentContext();
-
-			int pfIdx = GetPixelFormat(win32.hDC);
-			PIXELFORMATDESCRIPTOR src = {};
-			if (DescribePixelFormat(win32.hDC, pfIdx, sizeof(PIXELFORMATDESCRIPTOR), &win32.pfd) == 0)
-			{
-				common->Warning("DescribePixelFormat() failed: %d!\n", GetLastError());
-				PIXELFORMATDESCRIPTOR src =
-				{
-					sizeof(PIXELFORMATDESCRIPTOR),	// size of this pfd
-					1,								// version number
-					PFD_DRAW_TO_WINDOW |			// support window
-					PFD_SUPPORT_OPENGL |			// support OpenGL
-					PFD_DOUBLEBUFFER,				// double buffered
-					PFD_TYPE_RGBA,					// RGBA type
-					32,								// 32-bit color depth
-					0, 0, 0, 0, 0, 0,				// color bits ignored
-					8,								// 8 bit destination alpha
-					0,								// shift bit ignored
-					0,								// no accumulation buffer
-					0, 0, 0, 0, 					// accum bits ignored
-					24,								// 24-bit z-buffer
-					8,								// 8-bit stencil buffer
-					0,								// no auxiliary buffer
-					PFD_MAIN_PLANE,					// main layer
-					0,								// reserved
-					0, 0, 0							// layer masks ignored
-				};
-				memcpy(&win32.pfd, &src, sizeof(PIXELFORMATDESCRIPTOR));
-			}
-			
-			win32.piAttribIList = NULL;
-
-			win32.wglGetPixelFormatAttribivARB = (BOOL(WINAPI*)(HDC,int,int,UINT,const int*,int*))SDL_GL_GetProcAddress("wglGetPixelFormatAttribivARB");
-			win32.wglChoosePixelFormatARB = (BOOL(WINAPI*)(HDC,const int*,const FLOAT*,UINT,int*piFormats,UINT*))SDL_GL_GetProcAddress("wglChoosePixelFormatARB");
-
-			if(win32.wglGetPixelFormatAttribivARB != NULL && win32.wglChoosePixelFormatARB != NULL) {
-				const int queryAttributes[] = {
-					// equivalents of all the SDL_GL_* attributes we set above (and ones set implicitly)
-					WGL_DRAW_TO_WINDOW_ARB,
-					WGL_RED_BITS_ARB,
-					WGL_GREEN_BITS_ARB,
-					WGL_BLUE_BITS_ARB,
-					WGL_ALPHA_BITS_ARB,
-					WGL_DOUBLE_BUFFER_ARB,
-					WGL_DEPTH_BITS_ARB,
-					WGL_STENCIL_BITS_ARB,
-					// WGL_ACCUM_*_BITS_ARB - not used
-					WGL_STEREO_ARB,
-					WGL_SAMPLE_BUFFERS_ARB,
-					WGL_SAMPLES_ARB,
-					// WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB - not used
-					WGL_ACCELERATION_ARB,
-				};
-				enum { NUM_ATTRIBUTES = sizeof(queryAttributes)/sizeof(queryAttributes[0]) };
-				int queryResults[NUM_ATTRIBUTES] = {};
-				
-				win32.wglGetPixelFormatAttribivARB(win32.hDC, pfIdx, PFD_MAIN_PLANE, NUM_ATTRIBUTES, queryAttributes, queryResults);
-				
-				static int attribIList[2*NUM_ATTRIBUTES+2] = {}; // +2 for terminating 0, 0 pair
-				for(int i=0; i<NUM_ATTRIBUTES; ++i) {
-					attribIList[i*2] = queryAttributes[i];
-					attribIList[i*2+1] = queryResults[i];
-				}
-				win32.piAttribIList = attribIList;
-			}
-		} else {
-			// TODO: can we just disable them?
-			common->Error("SDL_GetWindowWMInfo(), which is needed for Tools to work, failed!");
-		}		
-#endif // defined(_WIN32) && defined(ID_ALLOW_TOOLS)
-
-		idStr msaaStr;
-		if (parms.multiSamples > 0)
-			msaaStr = idStr::Format("%dx MSAA", parms.multiSamples);
-		else
-			msaaStr = "no MSAA";
-
-
-		common->Printf("Requested %d color bits per chan, %d alpha %d depth, %d stencil and %s\n",
-						channelcolorbits, talphabits, tdepthbits, tstencilbits, msaaStr.c_str());
-
-		{
-			int r, g, b, a, d, s, msaa;
-			SDL_GL_GetAttribute(SDL_GL_RED_SIZE, &r);
-			SDL_GL_GetAttribute(SDL_GL_GREEN_SIZE, &g);
-			SDL_GL_GetAttribute(SDL_GL_BLUE_SIZE, &b);
-			SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &a);
-			SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &d);
-			SDL_GL_GetAttribute(SDL_GL_STENCIL_SIZE, &s);
-			SDL_GL_GetAttribute(SDL_GL_MULTISAMPLEBUFFERS, &msaa);
-			if (msaa) {
-				SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &msaa);
-			}
-
-			if (msaa > 0)
-				msaaStr = idStr::Format("%dx MSAA", msaa);
-			else
-				msaaStr = "no MSAA";
-
-			common->Printf("Got %d stencil bits, %d depth bits, color bits: r%d g%d b%d a%d and %s\n", s, d, r, g, b, a, msaaStr.c_str());
-
-			glConfig.colorBits = r+g+b; // a bit imprecise, but seems to be used only in GfxInfo_f()
-			glConfig.alphabits = a;
-			glConfig.depthBits = d;
-			glConfig.stencilBits = s;
-			r_multiSamples.SetInteger(msaa);
-		}
-
+		// the swapchain images have no alpha, depth or stencil; the renderer keeps its own targets
+		glConfig.colorBits = 24;
+		glConfig.alphabits = 8;
+		glConfig.depthBits = 24;
+		glConfig.stencilBits = 8;
 		glConfig.displayFrequency = 0;
-
-		// for r_fillWindowAlphaChan -1, see also the big comment above
 		glConfig.shouldFillWindowAlpha = false;
-		glConfig.isWayland = false;
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-		const char* videoDriver = SDL_GetCurrentVideoDriver();
-		if (idStr::Icmp(videoDriver, "wayland") == 0) {
-	#if SDL_MAJOR_VERSION == 2 // don't enable this hack by default with SDL3
-			glConfig.shouldFillWindowAlpha = true;
-	#endif
-			glConfig.isWayland = true;
-		}
-#endif
-
+		glConfig.isWayland = idStr::Icmp( SDL_GetCurrentVideoDriver(), "wayland" ) == 0;
 		glConfig.haveDebugContext = false;
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-		int cflags = 0;
-	#if SDL_VERSION_ATLEAST(3, 0, 0)
-		if ( SDL_GL_GetAttribute( SDL_GL_CONTEXT_FLAGS, &cflags ) ) {
-	#else // SDL2
-		if ( SDL_GL_GetAttribute( SDL_GL_CONTEXT_FLAGS, &cflags ) == 0 ) {
-	#endif
-			glConfig.haveDebugContext = (cflags & SDL_GL_CONTEXT_DEBUG_FLAG) != 0;
-			if ( glConfig.haveDebugContext )
-				common->Printf( "Got a debug context!\n" );
-			else if( r_glDebugContext.GetBool() ) {
-				common->Warning( "Requested a debug context, but didn't get one!\n" );
-			}
-		}
-#endif
-		break;
 	}
 
-	if (!window) {
-		common->Warning("No usable GL mode found: %s", SDL_GetError());
-		return false;
-	}
-
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	// SDL1.2 has no context, and is not supported by ImGui anyway
-	D3::ImGuiHooks::Init(window, context);
-#endif
+	D3::ImGuiHooks::Init(window, NULL);
 
 	return true;
 }
+// End of Code Modification - Vulkan Renderer Stage 12
 
 /*
 ===================
@@ -1036,17 +628,9 @@ glimpParms_t GLimp_GetCurState()
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	My_SDL_WindowFlags winFlags = SDL_GetWindowFlags( window );
 	ret.fullScreen = (winFlags & SDL_WINDOW_FULLSCREEN) != 0;
-	int curMultiSamples = 0;
+	int curMultiSamples = 0;	// Code Modification - Vulkan Renderer Stage 12: the swapchain is never multisampled
 
   #if SDL_VERSION_ATLEAST(3, 0, 0)
-	if ( SDL_GL_GetAttribute( SDL_GL_MULTISAMPLEBUFFERS, &curMultiSamples ) && curMultiSamples > 0 ) {
-		if ( ! SDL_GL_GetAttribute( SDL_GL_MULTISAMPLESAMPLES, &curMultiSamples ) ) {
-			curMultiSamples = 0; // SDL_GL_GetAttribute() call failed, assume no MSAA
-		}
-	} else {
-		curMultiSamples = 0; // SDL_GL_GetAttribute() call failed, assume no MSAA
-	}
-
 	if (ret.fullScreen) {
 		const SDL_DisplayMode* fullscreenMode = SDL_GetWindowFullscreenMode( window );
 		if (fullscreenMode != NULL) {
@@ -1060,14 +644,6 @@ glimpParms_t GLimp_GetCurState()
 		}
 	}
   #else // SDL2
-	if ( SDL_GL_GetAttribute( SDL_GL_MULTISAMPLEBUFFERS, &curMultiSamples ) == 0 && curMultiSamples > 0 ) {
-		if ( SDL_GL_GetAttribute( SDL_GL_MULTISAMPLESAMPLES, &curMultiSamples ) != 0 ) {
-			curMultiSamples = 0; // SDL_GL_GetAttribute() call failed, assume no MSAA
-		}
-	} else {
-		curMultiSamples = 0; // SDL_GL_GetAttribute() call failed, assume no MSAA
-	}
-
 	ret.fullScreenDesktop = (winFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
 	if ( ret.fullScreen && !ret.fullScreenDesktop ) { // I think SDL_GetWindowDisplayMode() is only for "real" fullscreen?
 		SDL_DisplayMode real_mode = {};
@@ -1110,19 +686,17 @@ void GLimp_Shutdown() {
 
 	D3::ImGuiHooks::Shutdown();
 
-	common->Printf("Shutting down OpenGL subsystem\n");
+	common->Printf("Shutting down the Vulkan window\n");
 
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	if (context) {
-		SDL_GL_DeleteContext(context);
-		context = NULL;
-	}
+	// Code Modification - Vulkan Renderer Stage 12: the device and swapchain go before their window
+	VK_Shutdown();
+	vkWindow = false;
 
 	if (window) {
 		SDL_DestroyWindow(window);
 		window = NULL;
 	}
-#endif
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 /*
@@ -1131,25 +705,10 @@ GLimp_SwapBuffers
 ===================
 */
 void GLimp_SwapBuffers() {
-	D3P_BeginCPUSample(SDL_GL_SwapWindow);
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	SDL_GL_SwapWindow(window);
-#else
-	SDL_GL_SwapBuffers();
-#endif
-	D3P_EndCPUSample(SDL_GL_SwapWindow);
-
+	// Code Modification - Vulkan Renderer Stage 12: the renderer presents in RC_SWAP_BUFFERS itself
 	D3P_NAMED_FRAMEMARK("Render Frame");
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
-
-// SDL3 doesn't support hardware gamma
-#if ! SDL_VERSION_ATLEAST(3, 0, 0)
-static bool gammaOrigError = false;
-static bool gammaOrigSet = false;
-static unsigned short gammaOrigRed[256];
-static unsigned short gammaOrigGreen[256];
-static unsigned short gammaOrigBlue[256];
-#endif
 
 /*
 =================
@@ -1157,62 +716,17 @@ GLimp_SetGamma
 =================
 */
 void GLimp_SetGamma(unsigned short red[256], unsigned short green[256], unsigned short blue[256]) {
-#if SDL_VERSION_ATLEAST(3, 0, 0)
-	if ( ! r_gammaInShader.GetBool() ) {
-		common->Warning( "This build of dhewm3 uses SDL3, which does not support hardware gamma." );
-		common->Warning( "If you want to adjust gamma or brightness, enable r_gammaInShader" );
-	}
-#else // SDL2 and SDL1.2
-	if (!window) {
-		common->Warning("GLimp_SetGamma called without window");
-		return;
-	}
-
-	if ( !gammaOrigSet ) {
-		gammaOrigSet = true;
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-		if ( SDL_GetWindowGammaRamp( window, gammaOrigRed, gammaOrigGreen, gammaOrigBlue ) == -1 ) {
-#else
-		if ( SDL_GetGammaRamp( gammaOrigRed, gammaOrigGreen, gammaOrigBlue ) == -1 ) {
-#endif
-			gammaOrigError = true;
-			common->Warning( "Failed to get Gamma Ramp: %s\n", SDL_GetError() );
-		}
-	}
-
-
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-	if (SDL_SetWindowGammaRamp(window, red, green, blue))
-#else
-	if (SDL_SetGammaRamp(red, green, blue))
-#endif
-		common->Warning("Couldn't set gamma ramp: %s", SDL_GetError());
-#endif // SDL2 and SDL1.2
+	// Code Modification - Vulkan Renderer Stage 12: gamma and brightness are applied when presenting,
+	// the hardware gamma ramp is never changed
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 /*
 =================
 GLimp_ResetGamma
-
-Restore original system gamma setting
 =================
 */
 void GLimp_ResetGamma() {
-#if ! SDL_VERSION_ATLEAST(3, 0, 0) // only for SDL2 and SDL1.2
-	if( gammaOrigError ) {
-		common->Warning( "Can't reset hardware gamma because getting the Gamma Ramp at startup failed!\n" );
-		common->Warning( "You might have to restart the game for gamma/brightness in shaders to work properly.\n" );
-		return;
-	}
-
-	if( gammaOrigSet ) {
-  #if SDL_VERSION_ATLEAST(2, 0, 0)
-		SDL_SetWindowGammaRamp( window, gammaOrigRed, gammaOrigGreen, gammaOrigBlue );
-  #else
-		SDL_SetGammaRamp( gammaOrigRed, gammaOrigGreen, gammaOrigBlue );
-  #endif
-	}
-#endif // ! SDL_VERSION_ATLEAST(3, 0, 0)
 }
 
 
@@ -1240,9 +754,9 @@ GLimp_ExtensionPointer
 ===================
 */
 GLExtension_t GLimp_ExtensionPointer(const char *name) {
-	assert(SDL_WasInit(SDL_INIT_VIDEO));
-
-	return (GLExtension_t)SDL_GL_GetProcAddress(name);
+	// Code Modification - Vulkan Renderer Stage 12: there is no GL context and no GL entry point
+	return NULL;
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 void GLimp_GrabInput(int flags) {
@@ -1289,23 +803,11 @@ void GLimp_GrabInput(int flags) {
 static int cur_swapInterval = 0;
 bool GLimp_SetSwapInterval( int swapInterval )
 {
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-  #if SDL_VERSION_ATLEAST(3, 0, 0)
-	if ( ! SDL_GL_SetSwapInterval( swapInterval ) ) {
-  #elif SDL_VERSION_ATLEAST(2, 0, 0)
-	if ( SDL_GL_SetSwapInterval( swapInterval ) < 0 ) {
-  #endif
-		common->Warning( "SDL_GL_SetSwapInterval( %d ) not supported", swapInterval );
-		cur_swapInterval = 0;
-		return false;
-	}
+	// Code Modification - Vulkan Renderer Stage 12: the swapchain's present mode follows r_swapInterval
+	VK_SetSwapInterval( swapInterval );
 	cur_swapInterval = swapInterval;
 	return true;
-#else
-	common->Warning( "SDL1.2 does not support changing the swapinterval (vsync) on-the-fly!" );
-	cur_swapInterval = 0;
-	return false;
-#endif
+	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 int GLimp_GetSwapInterval()
@@ -1341,7 +843,7 @@ void GLimp_UpdateWindowSize()
 		glConfig.winHeight = fullscreenMode->h;
 	}
   #else // SDL2
-	SDL_GL_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );
+	SDL_Vulkan_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );	// Code Modification - Vulkan Renderer Stage 12: no GL drawable
 	if ( (winFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN ) {
 		// real fullscreen mode => must use SDL_GetWindowDisplayMode()
 		// TODO: well, theoretically SDL_GetWindowSize() should work for fullscreen mode as well,

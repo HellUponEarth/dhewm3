@@ -173,6 +173,7 @@ void idWindow::CommonInit() {
 	cstAnchorTo = idDeviceContext::CST_ANCHOR_NONE;
 	cstAnchorFactor = 0.0f;
 	cstNoClipBackground = false;
+	cstAutoAnchor = idDeviceContext::CST_ANCHOR_NONE; // Code Modification - Widescreen HUD
 	//#modified-fva; END
 }
 
@@ -1311,14 +1312,26 @@ void idWindow::Redraw(float x, float y) {
 		cstAnchorTo = parent->cstAnchorTo;
 		cstAnchorFactor = parent->cstAnchorFactor;
 	}
-	if (!cst_hudAdjustAspect.GetBool() || cstAnchor == idDeviceContext::CST_ANCHOR_NONE) {
+	// Code Modification - Widescreen HUD: windows of a HUD gui without an anchor of their own get one
+	// from their position (top level) or their parent's automatic one
+	cstAutoAnchor = idDeviceContext::CST_ANCHOR_NONE;
+	if ( cstAnchor == idDeviceContext::CST_ANCHOR_NONE && idDeviceContext::hudLayout && parent ) {
+		if ( parent->cstAutoAnchor != idDeviceContext::CST_ANCHOR_NONE ) {
+			cstAutoAnchor = parent->cstAutoAnchor;
+		} else if ( parent->flags & WIN_DESKTOP ) {
+			cstAutoAnchor = idDeviceContext::CstAutoAnchor( rect.x(), rect.y(), rect.w(), rect.h() );
+		}
+	}
+	const int useAnchor = cstAnchor != idDeviceContext::CST_ANCHOR_NONE ? (int)cstAnchor : cstAutoAnchor;
+	// End of Code Modification - Widescreen HUD
+	if (!cst_hudAdjustAspect.GetBool() || useAnchor == idDeviceContext::CST_ANCHOR_NONE) {
 		dc->SetSize(forceAspectWidth, forceAspectHeight);
 	} else {
 		// DG: if this Window uses anchors, it already is aspect-ratio-aware
 		//     so a potentially active menuscalefix must be disabled
 		//    (else it's "fixed" twice => wrong ratio in other direction)
 		dc->SetMenuScaleFix(false);
-		dc->CstSetSize(cstAnchor, cstAnchorTo, cstAnchorFactor);
+		dc->CstSetSize(useAnchor, cstAnchor != idDeviceContext::CST_ANCHOR_NONE ? (int)cstAnchorTo : (int)idDeviceContext::CST_ANCHOR_NONE, cstAnchorFactor);
 	}
 	//#modified-fva; END
 

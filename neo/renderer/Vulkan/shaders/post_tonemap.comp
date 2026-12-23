@@ -1,0 +1,94 @@
+#version 460
+// Code Modification - Vulkan Renderer Stage 9: lens effects and tone mapping. Chromatic aberration, the
+// exposure, the bloom, a vignette, then the ACES filmic curve (Narkowicz's fit) or a plain clamp, and
+// last a saturation and contrast grade. The result is display referred [0,1] at output resolution.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, output resolution
+layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
+layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
+
+layout( push_constant ) uniform TonemapParms {
+	vec2	bloomScale;		// output uv to bloom texture uv (its used area)
+	vec2	bloomTexel;		// 1 / bloom texture size
+} tp;
+
+vec3 ACESFilm( vec3 x ) {
+	return clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 );
+}
+
+// Code Modification - Vulkan Renderer Doom Look: unchanged below the knee, an exponential shoulder above it
+// that approaches 1 (on the brightest channel, so hues keep their ratios)
+vec3 DoomRollOff( vec3 c, float knee ) {
+	float m = max( c.r, max( c.g, c.b ) );
+	if ( m <= knee ) {
+		return c;
+	}
+	float range = 1.0 - knee;
+	float mapped = knee + range * ( 1.0 - exp( -( m - knee ) / range ) );
+	return c * ( mapped / m );
+}
+// End of Code Modification - Vulkan Renderer Doom Look
+
+vec3 SampleImage( vec2 uv ) {
+	// uv over the view area; the image texture may be larger than the view
+	vec2 texel = 1.0 / pc.sizes.xy;
+	vec2 hi = vec2( pc.outRect.zw ) * texel - texel * 0.5;
+	return textureLod( sampler2D( image, linearClamp ), clamp( uv * vec2( pc.outRect.zw ) * texel, texel * 0.5, hi ), 0.0 ).rgb;
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, pc.outRect.zw ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( p ) + 0.5 ) / vec2( pc.outRect.zw );
+	vec2 fromCenter = uv - 0.5;
+
+	vec3 c;
+	if ( pc.lens.x > 0.0 ) {
+		// red and blue are scaled away from and toward the center; strongest at the edges
+		vec2 shift = fromCenter * dot( fromCenter, fromCenter ) * pc.lens.x * 0.1;
+		c.r = SampleImage( uv + shift ).r;
+		c.g = texelFetch( image, p, 0 ).g;
+		c.b = SampleImage( uv - shift ).b;
+	} else {
+		c = texelFetch( image, p, 0 ).rgb;
+	}
+	c = max( c, vec3( 0.0 ) ) * exposureState.x;
+
+	if ( pc.bloom.x > 0.0 ) {
+		vec2 buv = clamp( uv * tp.bloomScale, tp.bloomTexel * 0.5, tp.bloomScale - tp.bloomTexel * 0.5 );
+		// the bloom chain already carries the exposure (applied in its first downsample)
+		c += textureLod( sampler2D( bloomTex, linearClamp ), buv, 0.0 ).rgb * pc.bloom.x;
+	}
+
+	if ( pc.lens.y > 0.0 ) {
+		float v = clamp( 1.0 - dot( fromCenter, fromCenter ) * 2.0 * pc.lens.y, 0.0, 1.0 );
+		c *= v * v;
+	}
+
+	// Code Modification - Vulkan Renderer Doom Look
+	if ( pc.film.w > 1.5 ) {
+		c = clamp( DoomRollOff( c, pc.exposure2.w ), 0.0, 1.0 );
+	} else if ( pc.film.w > 0.5 ) {
+	// End of Code Modification - Vulkan Renderer Doom Look
+		c = ACESFilm( c );
+	} else {
+		c = clamp( c, 0.0, 1.0 );
+	}
+
+	// grade in display space: saturation around the luminance, contrast around middle grey
+	float l = Luminance( c );
+	c = mix( vec3( l ), c, pc.lens.z );
+	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
+
+	imageStore( outImage, p, vec4( c, 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer Stage 9

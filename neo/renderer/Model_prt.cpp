@@ -30,38 +30,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/Model_local.h"
+// Code Modification - Vulkan Renderer Stage 7b: particle collisions with the ray tracing world.
+#include "renderer/Vulkan/vk_particles.h"
 
 static const char *parametricParticle_SnapshotName = "_ParametricParticle_Snapshot_";
-
-// Code Modification - GPU Particles: the snapshot model remembers which surfaces hold a GPU seed mesh
-// (tr_particlefx.cpp) instead of CPU generated quads, so the seed mesh is built once and the
-// renderer knows which stage to simulate when it adds the surface.
-class idRenderModelPrtSnapshot : public idRenderModelStatic {
-public:
-	// indexed by stage number (= surface id)
-	idList<const idParticleStage *>	gpuStages;		// stage simulated on the GPU this frame, NULL = CPU generated
-	idList<int>						gpuSeedQuads;	// number of quads in the seed mesh, 0 = no seed mesh
-};
-
-/*
-====================
-R_PrtSnapshot_GpuStage
-====================
-*/
-const idParticleStage *R_PrtSnapshot_GpuStage( const idRenderModel *dynamicModel, int surfaceId ) {
-	if ( dynamicModel == NULL || surfaceId < 0 ) {
-		return NULL;
-	}
-	if ( idStr::Cmp( dynamicModel->Name(), parametricParticle_SnapshotName ) != 0 ) {
-		return NULL;
-	}
-	const idRenderModelPrtSnapshot *snapshot = dynamic_cast<const idRenderModelPrtSnapshot *>( dynamicModel );
-	if ( snapshot == NULL || surfaceId >= snapshot->gpuStages.Num() ) {
-		return NULL;
-	}
-	return snapshot->gpuStages[surfaceId];
-}
-// End of Code Modification - GPU Particles
 
 /*
 ====================
@@ -125,33 +97,18 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 	}
 	*/
 
-	// Code Modification - GPU Particles: snapshots are idRenderModelPrtSnapshot, which also records the
-	// GPU simulated stages.
-	idRenderModelPrtSnapshot *snapshot = NULL;
 	if ( cachedModel != NULL ) {
 
 		assert( dynamic_cast<idRenderModelStatic *>(cachedModel) != NULL );
 		assert( idStr::Icmp( cachedModel->Name(), parametricParticle_SnapshotName ) == 0 );
 
-		snapshot = dynamic_cast<idRenderModelPrtSnapshot *>( cachedModel );
-		if ( snapshot == NULL ) {
-			delete cachedModel;
-			cachedModel = NULL;
-		}
-	}
-	if ( snapshot == NULL ) {
-		snapshot = new idRenderModelPrtSnapshot;
-		snapshot->InitEmpty( parametricParticle_SnapshotName );
-	}
-	staticModel = snapshot;
+		staticModel = static_cast<idRenderModelStatic *>(cachedModel);
 
-	const bool gpuParticles = R_ParticleFX_GpuParticlesActive();
-	snapshot->gpuStages.AssureSize( particleSystem->stages.Num(), NULL );
-	snapshot->gpuSeedQuads.AssureSize( particleSystem->stages.Num(), 0 );
-	for ( int i = 0; i < snapshot->gpuStages.Num(); i++ ) {
-		snapshot->gpuStages[i] = NULL;
+	} else {
+
+		staticModel = new idRenderModelStatic;
+		staticModel->InitEmpty( parametricParticle_SnapshotName );
 	}
-	// End of Code Modification - GPU Particles
 
 	particleGen_t g;
 
@@ -173,6 +130,13 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			staticModel->DeleteSurfaceWithId( stageNum );
 			continue;
 		}
+		// Code Modification - Vulkan Renderer Particles: the level's continuous spark emitters are drawn by the
+		// GPU sparks (directed bursts every few seconds, vk_sparks.cpp) instead of this stage's quads.
+		if ( VK_Sparks_ReplaceStage( stage, stageNum, renderEntity, &viewDef->renderView ) ) {
+			staticModel->DeleteSurfaceWithId( stageNum );
+			continue;
+		}
+		// End of Code Modification - Vulkan Renderer Particles
 
 		idRandom steppingRandom, steppingRandom2;
 
@@ -184,39 +148,6 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 		steppingRandom2.SetSeed( (( (stageCycle-1) << 10 ) & idRandom::MAX_RAND) ^ (int)( renderEntity->shaderParms[SHADERPARM_DIVERSITY] * idRandom::MAX_RAND )  );
 
 		int	count = stage->totalParticles * stage->NumQuadsPerParticle();
-
-		// Code Modification - GPU Particles: eligible stages use a static seed mesh that the vertex shader
-		// animates (tr_particlefx.cpp). It is built once and kept with its vertex cache, only rebuilt when
-		// the particle count changes (particle editor) or the stage switches between CPU and GPU.
-		if ( gpuParticles && R_ParticleFX_StageUsesGpu( stage ) ) {
-			int surfaceNum;
-			modelSurface_t *surf;
-			if ( staticModel->FindSurfaceWithId( stageNum, surfaceNum ) ) {
-				surf = &staticModel->surfaces[surfaceNum];
-				if ( snapshot->gpuSeedQuads[stageNum] != count ) {
-					R_FreeStaticTriSurf( surf->geometry );
-					surf->geometry = R_ParticleFX_CreateSeedGeometry( stage, stageNum );
-				}
-			} else {
-				surf = &staticModel->surfaces.Alloc();
-				surf->id = stageNum;
-				surf->geometry = R_ParticleFX_CreateSeedGeometry( stage, stageNum );
-			}
-			surf->shader = stage->material;
-			surf->geometry->bounds = stage->bounds;		// just always draw the particles
-			snapshot->gpuSeedQuads[stageNum] = count;
-			snapshot->gpuStages[stageNum] = stage;
-			continue;
-		}
-		if ( snapshot->gpuSeedQuads[stageNum] != 0 ) {
-			// the stage was simulated on the GPU before, drop the seed mesh and generate quads again
-			int surfaceNum;
-			if ( staticModel->FindSurfaceWithId( stageNum, surfaceNum ) ) {
-				staticModel->DeleteSurfaceWithId( stageNum );
-			}
-			snapshot->gpuSeedQuads[stageNum] = 0;
-		}
-		// End of Code Modification - GPU Particles
 
 		int surfaceNum;
 		modelSurface_t *surf;
@@ -236,6 +167,10 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 
 		int numVerts = 0;
 		idDrawVert *verts = surf->geometry->verts;
+		// Code Modification - Vulkan Renderer Stage 7b: register the surface when its particles collide with
+		// the ray tracing world; the GPU moves each registered particle's quad to its collided position.
+		int collisionSurface = VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
+		// End of Code Modification - Vulkan Renderer Stage 7b
 
 		for ( int index = 0; index < stage->totalParticles; index++ ) {
 			g.index = index;
@@ -289,7 +224,13 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			g.age = g.frac * stage->particleLife;
 
 			// if the particle doesn't get drawn because it is faded out or beyond a kill region, don't increment the verts
-			numVerts += stage->CreateParticle( &g, verts + numVerts );
+			// Code Modification - Vulkan Renderer Stage 7b: the particle's trajectory for the collision pass.
+			int particleVerts = stage->CreateParticle( &g, verts + numVerts );
+			if ( collisionSurface >= 0 && particleVerts > 0 ) {
+				VK_Particles_AddParticle( collisionSurface, stage, &g, numVerts, particleVerts );
+			}
+			numVerts += particleVerts;
+			// End of Code Modification - Vulkan Renderer Stage 7b
 		}
 
 		// numVerts must be a multiple of 4

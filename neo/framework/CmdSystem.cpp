@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclManager.h"
 #include "framework/Session.h"
 
+#include "framework/EngineCore.h" // Code Modification - Render Thread
 #include "framework/CmdSystem.h"
 
 /*
@@ -495,6 +496,14 @@ void idCmdSystemLocal::ExecuteTokenizedString( const idCmdArgs &args ) {
 			if ( !cmd->function ) {
 				break;
 			} else {
+				// Code Modification - Render Thread: renderer, system and tool commands (vid_restart, reloadImages,
+				// map, screenshots, the editor) may free or replace GPU resources, so a back end still pending or
+				// running on the render thread finishes first. Game commands only reach the renderer through
+				// entry points that wait by themselves.
+				if ( cmd->flags & ( CMD_FL_RENDERER | CMD_FL_SYSTEM | CMD_FL_TOOL ) ) {
+					EngineCore_SyncRenderThread();
+				}
+				// End of Code Modification - Render Thread
 				cmd->function( args );
 			}
 			return;

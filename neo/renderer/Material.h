@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #define __MATERIAL_H__
 
 #include "idlib/containers/List.h"
+#include "idlib/containers/StrList.h"	// Code Modification - Blend Layers: blendLayerNames
 #include "idlib/Lexer.h"
 #include "framework/DeclManager.h"
 
@@ -83,6 +84,14 @@ typedef enum {
 	DFRM_PARTICLE2,
 	DFRM_TURB
 } deform_t;
+
+// Code Modification - GPU Deformation: see idMaterial::GetGpuDeform()
+typedef enum {
+	GPUDEFORM_NONE,
+	GPUDEFORM_SWAY,
+	GPUDEFORM_FLUTTER
+} gpuDeform_t;
+// End of Code Modification - GPU Deformation
 
 typedef enum {
 	DI_STATIC,
@@ -437,6 +446,78 @@ public:
 	const char *		GetVirtualTexture( void ) const { return virtualTexture.Length() ? virtualTexture.c_str() : NULL; }
 	// End of Code Modification - Virtual Texturing
 
+	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
+	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
+	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	// End of Code Modification - Mesh Decals
+
+	// Code Modification - PBR Materials: optional physically based reflectance data, read by the
+	// reflection passes (SSR, reflection probes, ray traced reflections) when r_pbr is enabled.
+	// "pbrMap <image>" is an ORM image in the diffuse map's texture space (glTF convention:
+	// R = ambient occlusion, G = roughness, B = metalness); "pbrParms <roughness> <metalness>"
+	// gives constants that override the map's channels (-1 = from the map).
+	// Code Modification - PBR Direct Lighting: with r_pbr 1 direct lighting uses them as well
+	// (GGX model of PBRShading.h); the specular stage is then replaced by the microfacet lobe.
+	bool				HasPBR( void ) const { return pbrImageName.Length() > 0 || pbrRoughness >= 0.0f || pbrMetalness >= 0.0f; }
+	idImage *			GetPBRImage( void ) const;	// white when the material only has pbrParms
+	float				GetPBRRoughness( void ) const { return pbrRoughness; }	// < 0: from the map
+	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
+	// End of Code Modification - PBR Materials
+
+	// Code Modification - Liquid Overlay: "postProcessOverlay <material>" draws a second material on
+	// the same geometry, sorted as a post process (it can sample _currentRender), while this
+	// material keeps its own sort, coverage and lighting. Used by the d3remaster liquids to ripple
+	// and reflect lava, slime and water that are drawn and lit normally.
+	const idMaterial *	GetPostProcessOverlay( void ) const;	// NULL when none
+	// End of Code Modification - Liquid Overlay
+
+	// Code Modification - Blend Layers: "blendLayer <material> [scale]" (up to MAX_BLEND_LAYERS) adds
+	// materials that are painted over this one with the level editor's paint tool, Doom Eternal
+	// style. The painted weights live in a per map volume (maps/<map>.blendpaint) and are only drawn
+	// with r_blendLayers 1; otherwise the material renders exactly as its own stages say.
+	// "blendContrast <value>" sets how much the layers' height (diffuse brightness) sharpens the
+	// transition (0 = plain cross fade).
+	static const int	MAX_BLEND_LAYERS = 3;
+	int					GetNumBlendLayers( void ) const { return blendLayerNames.Num(); }
+	const char *		GetBlendLayerName( int index ) const { return blendLayerNames[index].c_str(); }
+	const idMaterial *	GetBlendLayer( int index ) const;	// NULL if missing (looked up on first use)
+	float				GetBlendLayerScale( int index ) const { return blendLayerScales[index]; }
+	float				GetBlendContrast( void ) const { return blendContrast; }
+	// End of Code Modification - Blend Layers
+
+	// Code Modification - Subsurface Scattering: screen space skin scattering (r_sss, tr_postprocess.cpp).
+	// "subsurface" marks a material as skin, "subsurfaceParms <strength> <width>" sets how much light
+	// scatters (0..1) and the scatter radius relative to r_sssWidth, "subsurfaceMap <image>" scales the
+	// strength per texel in the diffuse map's texture space (e.g. black for teeth, eyes, eyebrows), and
+	// "noSubsurface" stops r_sssAutoMaterials from picking the material.
+	float				GetSubsurfaceStrength( void ) const;	// 0 = no scattering
+	float				GetSubsurfaceWidth( void ) const { return subsurfaceWidth; }
+	bool				IsSubsurfaceAuto( void ) const;			// strength comes from r_sssAutoMaterials (skin tone test applies)
+	idImage *			GetSubsurfaceImage( void ) const;		// white when the material has no subsurfaceMap
+	// End of Code Modification - Subsurface Scattering
+
+	// Code Modification - GPU Deformation: wind motion of foliage and cloth, computed on the GPU by the
+	// Vulkan renderer every frame (vk_deform.cpp, r_vkDeform). The CPU deforms above stay as they are.
+	// "sway <amplitude> <frequency> <height>": plants and trees bend in the wind, held at their base: the
+	// displacement grows with the square of the height above the model's lowest point, amplitude world
+	// units at <height> units up. "flutter <amplitude> <frequency> <length>": banners, flags and cloth
+	// ripple in waves travelling <length> units along the wind, held at their top edge.
+	gpuDeform_t			GetGpuDeform( void ) const { return gpuDeform; }
+	const float *		GetGpuDeformParms( void ) const { return gpuDeformParms; }	// amplitude, frequency, height / length
+	// End of Code Modification - GPU Deformation
+
+	// Code Modification - Displacement Tessellation: real geometric depth from a height map, made by the
+	// Vulkan renderer's compute tessellation pass (vk_tessellation.cpp, r_vkTessellation).
+	// "displacementMap <image>" is a height map (red channel, white = high) in the bump map's texture space;
+	// "displacementParms <scale> <bias>" moves a vertex ( height - bias ) * scale world units along its
+	// normal (default 2 and 0.5: mid grey stays on the surface). "noDisplacement" turns it off for the
+	// material, also the automatic use of a "heightmap( image, n )" bump map (r_vkTessAuto).
+	bool				HasDisplacement( void ) const;
+	idImage *			GetDisplacementImage( void ) const;		// NULL when the material has none
+	float				GetDisplacementScale( void ) const;		// world units from height 0 to 1
+	float				GetDisplacementBias( void ) const;		// height that stays on the surface
+	// End of Code Modification - Displacement Tessellation
+
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
 						// This will always return false for translucent surfaces
@@ -677,6 +758,33 @@ private:
 	bool				ambientLight;
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	// Code Modification - PBR Materials
+	idStr				pbrImageName;		// empty = no map
+	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed
+	float				pbrRoughness;		// < 0 = from the map
+	float				pbrMetalness;		// < 0 = from the map
+	// End of Code Modification - PBR Materials
+	// Code Modification - Liquid Overlay
+	idStr						postOverlayName;	// empty = none
+	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order
+	mutable bool				postOverlayResolved;
+	// End of Code Modification - Liquid Overlay
+	// Code Modification - Blend Layers
+	idStrList					blendLayerNames;
+	idList<float>				blendLayerScales;
+	float						blendContrast;
+	mutable const idMaterial *	blendLayers[MAX_BLEND_LAYERS];	// looked up on first use, so materials can be in any order
+	mutable bool				blendLayersResolved;
+	// End of Code Modification - Blend Layers
+	// Code Modification - Subsurface Scattering
+	float				subsurfaceStrength;		// < 0 = not set in the material (r_sssAutoMaterials decides), 0 = never
+	float				subsurfaceWidth;		// scale of r_sssWidth
+	idStr				subsurfaceImageName;	// empty = no map
+	mutable idImage *	subsurfaceImage;		// loaded on first use
+	mutable int			subsurfaceAutoGen;		// r_sssAutoMaterials generation the cached match belongs to
+	mutable bool		subsurfaceAutoMatch;
+	// End of Code Modification - Subsurface Scattering
 	bool				hasSubview;			// mirror, remote render, etc
 	bool				allowOverlays;
 
@@ -707,6 +815,25 @@ private:
 	bool				suppressInSubview;
 	bool				portalSky;
 	int					refCount;
+
+	// Code Modification - GPU Deformation
+	gpuDeform_t			gpuDeform;
+	float				gpuDeformParms[3];
+	// End of Code Modification - GPU Deformation
+
+	// Code Modification - Displacement Tessellation (appended, so the game DLLs' view of the earlier
+	// members stays the same)
+	void				ResolveDisplacement( void ) const;
+	idStr				displacementImageName;	// "displacementMap", empty = none (automatic lookup may find one)
+	float				displacementScale;		// < 0 = not set
+	float				displacementBias;		// < 0 = not set
+	bool				noDisplacement;
+	mutable bool		displacementResolved;	// the image is loaded / the automatic lookup was done
+	mutable int			displacementAutoGen;	// r_vkTessAuto value of the cached lookup, -1 = none yet
+	mutable idImage *	displacementImage;
+	mutable float		displacementAutoScale;	// scale of an automatic height map, from its heightmap() strength
+	mutable bool		displacementIsAuto;
+	// End of Code Modification - Displacement Tessellation
 };
 
 typedef idList<const idMaterial *> idMatList;
