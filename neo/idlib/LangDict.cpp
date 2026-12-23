@@ -167,6 +167,20 @@ const char *idLangDict::GetString( const char *str ) const {
 		}
 	}
 
+	// Code Modification - Quake 4 Strings: Quake 4 renumbered the Doom 3 era ids by +100000
+	// (#str_07183 is #str_107183), but its guis still use the old ids. Doom 3 has no 6-digit
+	// ids, so this extra lookup only matters for Quake 4 data.
+	if ( idStr::Length( str ) == STRTABLE_ID_LENGTH + 5 ) {
+		idStr shifted = va( "%s1%s", STRTABLE_ID, str + STRTABLE_ID_LENGTH );
+		hashKey = GetHashKey( shifted );
+		for ( int i = hash.First( hashKey ); i != -1; i = hash.Next( i ) ) {
+			if ( args[i].key.Cmp( shifted ) == 0 ) {
+				return args[i].value;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Strings
+
 	idLib::common->Warning( "Unknown string id %s", str );
 	return str;
 }

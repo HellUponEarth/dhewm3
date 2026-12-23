@@ -92,6 +92,7 @@ void idRenderWorldLocal::FreeWorld() {
 		delete localModels[i];
 	}
 	localModels.Clear();
+	skyAreas.Clear();		// Code Modification - Quake 4 Portal Sky
 
 	areaReferenceAllocator.Shutdown();
 	interactionAllocator.Shutdown();
@@ -138,11 +139,14 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		src->Error( "R_ParseModel: bad numSurfaces" );
 	}
 
-	// Code Modification - Quake 4 Support: Quake 4 .proc models may carry a sky flag after the surface count.
-	// The engine has no separate sky path yet, so it is read and ignored.
+	// Code Modification - Quake 4 Support: Quake 4 .proc models may carry a sky flag after the surface count: the
+	// area sees the portal sky. The map has no sky surfaces, so the game asks for the flag with AreaHasSky().
 	const bool quake4Proc = Com_IsQuake4();
 	if ( quake4Proc && !src->PeekTokenString( "{" ) && !src->PeekTokenString( "}" ) ) {
-		src->ParseInt();
+		const int skyFlag = src->ParseInt();
+		if ( skyFlag && token.Icmpn( "_area", 5 ) == 0 ) {
+			skyAreas.AddUnique( atoi( token.c_str() + 5 ) );
+		}
 	}
 	// End of Code Modification - Quake 4 Support
 

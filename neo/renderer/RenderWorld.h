@@ -474,6 +474,11 @@ public:
 	// game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
 	virtual void			RenderSceneWithFlags( const renderView_t *renderView, int viewFlags ) = 0;
 	// End of Code Modification - Game Profiles
+
+	// Code Modification - Quake 4 Portal Sky: true if the .proc marks the area as seeing the portal sky.
+	// Appended last so the Doom 3 vtable order is unchanged.
+	virtual bool			AreaHasSky( int areaNum ) const = 0;
+	// End of Code Modification - Quake 4 Portal Sky
 };
 
 #endif /* !__RENDERWORLD_H__ */

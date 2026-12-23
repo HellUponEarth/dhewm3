@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_public.h"
 
 #include "framework/KeyInput.h"
+#include "framework/GameProfile.h"	// Code Modification - Quake 4 Support
 
 typedef struct {
 	const char	*name;
@@ -355,6 +356,21 @@ int idKeyInput::StringToKeyNum( const char *str ) {
 
 		return n1 * 16 + n2;
 	}
+
+	// Code Modification - Quake 4 Support: Quake 4's default.cfg tells the left and right modifier keys apart
+	if ( Com_IsQuake4() ) {
+		static const struct { const char *name; int key; } q4Keys[] = {
+			{ "LEFTSHIFT", K_SHIFT }, { "RIGHTSHIFT", K_RIGHT_SHIFT },
+			{ "LEFTCTRL", K_CTRL }, { "RIGHTCTRL", K_RIGHT_CTRL },
+			{ "LEFTALT", K_ALT }, { "RIGHTALT", K_RIGHT_ALT },
+		};
+		for ( size_t i = 0; i < sizeof( q4Keys ) / sizeof( q4Keys[0] ); i++ ) {
+			if ( !idStr::Icmp( str, q4Keys[i].name ) ) {
+				return q4Keys[i].key;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	// DG: scancode names start with "SC_"
 	if ( idStr::Icmpn( str, "SC_", 3 ) == 0 ) {

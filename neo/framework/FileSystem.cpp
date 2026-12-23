@@ -2142,6 +2142,26 @@ void idFileSystemLocal::AddGameDirectory( const char *path, const char *dir ) {
 	// earlier ones. This makes pak1.pk4 override pak0.pk4
 	pakfiles.Sort();
 
+	// Code Modification - Quake 4 Support: Quake 4 installs zpak_<language>[_NN].pk4 for several languages side
+	// by side. Those of other languages also hold a default.cfg and guis, which by name alone would override the
+	// game's own files (the last one, Spanish, won). They go first, so they only add what nothing else has.
+	if ( Com_IsQuake4() ) {
+		common->StartupVariable( "sys_lang", false );
+		const idStr ownPrefix = va( "zpak_%s", cvarSystem->GetCVarString( "sys_lang" ) );
+		idStrList ordered;
+		for ( int pass = 0; pass < 2; pass++ ) {
+			for ( i = 0; i < pakfiles.Num(); i++ ) {
+				const bool otherLanguage = pakfiles[i].Icmpn( "zpak_", 5 ) == 0
+					&& pakfiles[i].Icmpn( ownPrefix, ownPrefix.Length() ) != 0;
+				if ( otherLanguage == ( pass == 0 ) ) {
+					ordered.Append( pakfiles[i] );
+				}
+			}
+		}
+		pakfiles = ordered;
+	}
+	// End of Code Modification - Quake 4 Support
+
 	for ( i = 0; i < pakfiles.Num(); i++ ) {
 		pakfile = BuildOSPath( path, dir, pakfiles[i] );
 		pak = LoadZipFile( pakfile );

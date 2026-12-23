@@ -2557,7 +2557,10 @@ void idCommonLocal::PrintLoadingMessage( const char *msg ) {
 	renderSystem->BeginFrame( renderSystem->GetScreenWidth(), renderSystem->GetScreenHeight() );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "splashScreen" ) );
 	int len = strlen( msg );
-	renderSystem->DrawSmallStringExt( ( 640 - len * SMALLCHAR_WIDTH ) / 2, 410, msg, idVec4( 0.0f, 0.81f, 0.94f, 1.0f ), true, declManager->FindMaterial( "textures/bigchars" ) );
+	// Code Modification - Quake 4 Console Font: Quake 4 has no textures/bigchars; its console font is fonts/english/bigchars.
+	const idMaterial *charSet = declManager->FindMaterial( Com_IsQuake4() ? "fonts/english/bigchars" : "textures/bigchars" );
+	renderSystem->DrawSmallStringExt( ( 640 - len * SMALLCHAR_WIDTH ) / 2, 410, msg, idVec4( 0.0f, 0.81f, 0.94f, 1.0f ), true, charSet );
+	// End of Code Modification - Quake 4 Console Font
 	renderSystem->EndFrame( NULL, NULL );
 }
 
