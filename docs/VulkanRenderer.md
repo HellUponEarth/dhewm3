@@ -111,6 +111,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
 | `r_vkRelief` | `1` | Texture relief: real 3D meshes from the height or normal maps of map brushes and patches, seen by path tracing and ray tracing too (turning it on needs `vid_restart` and a map load). |
+| `r_vkReliefProps` | `1` | Static models of the level (crates, pipes, machinery) get real geometry too (turning it on needs `reloadRelief` or a map load). |
 | `r_vkReliefAuto` / `r_vkReliefAutoScale` | `1` / `1` | Materials without a `displacementMap` get their heights from the normal map; scale of that depth (1 = as deep as its slopes say). |
 | `r_vkReliefScale` / `r_vkReliefMaxDepth` / `r_vkReliefOutward` | `1` / `4` / `0` | Scale of every relief's depth, deepest relief in world units, let heights above the bias stand out of the original surface. |
 | `r_vkReliefPixels` / `r_vkReliefMinError` / `r_vkReliefDistance` | `1` / `0.05` / `2048` | Allowed error of a mesh in pixels, finest error in world units, distance beyond which surfaces stay flat. |
@@ -703,12 +704,20 @@ triangles and a BLAS that is built once.
 * Decals keep sticking: their depth tolerance grows by the view's deepest relief. Fog and blend lights test each
   pixel against the light volume on relief surfaces.
 
+* **Props** (`r_vkReliefProps`): static models loaded with the level get the same, with every skin that was asked for.
+  Instances share meshes, so a prop's mesh is made for a range of distances (up to 64 units, then doubling) instead
+  of a camera position, and moving around builds nothing once the ranges in use exist. The depth is at most 0.3 of
+  the thinnest place of a part, found by tracing rays through the model; sheets stay flat. Parts that use pieces of
+  an atlas count their depth from the highest point of their own piece, and only shapes up to about a third of the
+  image come out of an atlas' normal map. At most 60000 triangles per mesh. `reloadModels` drops the props' relief
+  until `reloadRelief`.
+
 Cost: no work per frame for a still camera beyond drawing and tracing more triangles. About 45 bytes per triangle
 in the pools (reserved for `r_vkReliefMaxTriangles` plus a quarter at start) plus the BLASes, 1 MB of system memory
 per material, one BLAS build per new mesh.
 
-Left out: models that aren't part of the map (monsters, props, `func_static` models), decals, translucent, two
-sided, wind deformed and `polygonOffset` surfaces, bump maps with a texture matrix, and alpha tested ones unless
+Left out: animated models (monsters, characters), weapons, gibs, models over 50000 triangles per surface, models
+that are first loaded in the middle of a level, decals, translucent, two sided, wind deformed and `polygonOffset` surfaces, bump maps with a texture matrix, and alpha tested ones unless
 they have their own `displacementMap`.
 
 ## Mesh LOD
@@ -799,7 +808,7 @@ The remaster mod's levels took about a minute to load against about seven second
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
-* `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces; `vk_meshlod.cpp`: simplified mesh levels.
+* `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).

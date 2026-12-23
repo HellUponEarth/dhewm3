@@ -144,6 +144,7 @@ typedef struct srfTriangles_s {
 	// Code Modification - Texture Relief: brush or patch geometry of a map (.proc), gets real depth from its texture.
 	// Last member: the game DLLs know this struct.
 	bool						mapGeometry;
+	bool						propGeometry;			// the same for a surface of a static model in the level (vk_relief.cpp sets it)
 	// End of Code Modification - Texture Relief
 } srfTriangles_t;
 

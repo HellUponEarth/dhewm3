@@ -160,7 +160,7 @@ static void Relief_FFT2D( std::vector<std::complex<double> > &data, int n, bool 
 // A normal map stores the slopes of the surface it was made from; the heights whose slopes fit best in the least
 // squares sense are the solution of a Poisson equation, which a wrapping texture lets us solve exactly with a
 // Fourier transform (Frankot and Chellappa 1988). This gives stock materials without a height map their depth.
-bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field ) {
+bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field, bool atlas ) {
 	if ( !rgba || width < 1 || height < 1 ) {
 		return false;
 	}
@@ -205,7 +205,10 @@ bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int si
 			}
 			const double w = 2.0 * 3.14159265358979323846 / n;
 			// 8 bit normals drift: tiny errors add up over the whole tile, so the slowest waves count less
-			const double keep = cycles / ( cycles + 0.5 );
+			double keep = cycles / ( cycles + 0.5 );
+			if ( atlas ) {
+				keep *= 1.0 - exp( -cycles / 9.0 );
+			}
 			h[(size_t)y * n + x] = -I * ( fgx * ( cx * w ) + fgy * ( cy * w ) ) / ( cycles * w * w ) * keep;
 		}
 	}
@@ -344,6 +347,7 @@ typedef struct {
 	rvec_t							mins, maxs;
 	double							scale;			// world units per 16 bit height step
 	double							offset;			// world units, of height value 0
+	double							lowest, highest;	// props: limits of the depth
 	bool							flat;
 } reliefComponent_t;
 
@@ -455,6 +459,8 @@ private:
 	void				Weld();
 	void				Connect();
 	void				Measure();
+	void				HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const;
+	double				Thickness( const reliefComponent_t &c ) const;
 	void				EmitFlat( const reliefComponent_t &c );
 	void				MeshChart( const std::vector<int> &chart );
 	void				Recurse( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
@@ -468,12 +474,16 @@ private:
 	bool				Split( const reliefPoint_t &mid, int level, int firstSeg, int numSegs ) const;
 
 	double				RawDepth( const reliefPoint_t &p ) const {
-		return comp->offset + field.heights[(size_t)( p.v & mask ) * n + ( p.u & mask )] * comp->scale;
+		const double depth = comp->offset + field.heights[(size_t)( p.v & mask ) * n + ( p.u & mask )] * comp->scale;
+		return std::min( std::max( depth, comp->lowest ), comp->highest );
 	}
 	rvec_t				ChartPosition( double u, double v ) const { return chartTri->O + chartTri->Du * u + chartTri->Dv * v; }
 	double				Fade( const rvec_t &p ) const;
 	double				PointDepth( const reliefPoint_t &p );
 	double				AllowedError( double distance ) const {
+		if ( parms.prop ) {
+			return std::max( (double)parms.minError, (double)parms.errorPerUnit * parms.uniformDistance );
+		}
 		return std::max( (double)parms.minError, parms.errorPerUnit * std::max( distance - parms.reuseRadius, 1.0 ) );
 	}
 	uint32_t			AddVertex( const rvec_t &pos, const rvec_t &dir, double depth, double u, double v,
@@ -696,6 +706,82 @@ void idReliefMesher::Connect() {
 }
 
 // how deep each connected part may go, and what is seen of it from the camera
+// the heights that a part of a prop really uses out of its atlas
+void idReliefMesher::HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const {
+	lowest = 65535;
+	highest = 0;
+	const int step = std::max( 1, (int)sqrt( c.cells / 16384.0 ) );
+	for ( size_t i = 0; i < c.tris.size(); i++ ) {
+		const reliefTri_t &t = tris[c.tris[i]];
+		if ( !t.valid ) {
+			continue;
+		}
+		double lo[2], hi[2];
+		for ( int k = 0; k < 2; k++ ) {
+			lo[k] = floor( std::min( t.uv[0][k], std::min( t.uv[1][k], t.uv[2][k] ) ) );
+			hi[k] = ceil( std::max( t.uv[0][k], std::max( t.uv[1][k], t.uv[2][k] ) ) );
+			// a tiled texture repeats: one tile says it all
+			hi[k] = std::min( hi[k], lo[k] + 2.0 * n );
+		}
+		for ( int v = (int)lo[1]; v <= (int)hi[1]; v += step ) {
+			for ( int u = (int)lo[0]; u <= (int)hi[0]; u += step ) {
+				bool in = true;
+				for ( int k = 0; k < 3 && in; k++ ) {
+					const double *e0 = t.uv[k], *e1 = t.uv[( k + 1 ) % 3];
+					in = ( t.det > 0.0 ? 1.0 : -1.0 ) * Cross2( e1[0] - e0[0], e1[1] - e0[1], u - e0[0], v - e0[1] ) >= 0.0;
+				}
+				if ( in ) {
+					const int h = field.heights[(size_t)( v & mask ) * n + ( u & mask )];
+					lowest = std::min( lowest, h );
+					highest = std::max( highest, h );
+				}
+			}
+		}
+	}
+}
+
+// how far it is from a part of a prop through the model to its other side, where it is thinnest
+double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
+	double thinnest = DBL_MAX;
+	// some 3 million ray triangle tests at most, a few ten milliseconds
+	const size_t rays = std::min( (size_t)96, (size_t)( 3000000.0 / ( (double)std::max( parms.numSolidTris, 1 ) * comps.size() ) ) + 4 );
+	const size_t step = std::max( (size_t)1, c.tris.size() / rays );
+	for ( size_t i = 0; i < c.tris.size(); i += step ) {
+		const reliefTri_t &t = tris[c.tris[i]];
+		if ( t.area <= 1e-4 ) {
+			continue;
+		}
+		const rvec_t from = ( rvec_t( src[t.v[0]].xyz ) + rvec_t( src[t.v[1]].xyz ) + rvec_t( src[t.v[2]].xyz ) ) * ( 1.0 / 3.0 );
+		const rvec_t dir = t.normal * -1.0;
+		for ( int s = 0; s < parms.numSolidTris; s++ ) {
+			const float *q = parms.solid + (size_t)s * 9;
+			const rvec_t a( q ), e1 = rvec_t( q + 3 ) - a, e2 = rvec_t( q + 6 ) - a;
+			const rvec_t h = dir.Cross( e2 );
+			const double det = e1.Dot( h );
+			if ( fabs( det ) < 1e-9 ) {
+				continue;
+			}
+			const rvec_t o = from - a;
+			const double u = o.Dot( h ) / det;
+			if ( u < 0.0 || u > 1.0 ) {
+				continue;
+			}
+			const rvec_t r = o.Cross( e1 );
+			const double v = dir.Dot( r ) / det;
+			if ( v < 0.0 || u + v > 1.0 ) {
+				continue;
+			}
+			const double d = e2.Dot( r ) / det;
+			if ( d > 0.02 ) {
+				thinnest = std::min( thinnest, d );
+			} else if ( d > -0.02 && t.normal.Dot( e2.Cross( e1 ).Normalized() ) < -0.9 ) {
+				return 0.0;		// a sheet modelled with two sides
+			}
+		}
+	}
+	return thinnest;
+}
+
 void idReliefMesher::Measure() {
 	weldNormal.assign( numSrc, rvec_t() );
 	for ( size_t i = 0; i < comps.size(); i++ ) {
@@ -761,19 +847,41 @@ void idReliefMesher::Measure() {
 			const double texels = c.cells * ( (double)field.sourceWidth / n ) * ( (double)field.sourceHeight / n );
 			perHeight *= sqrt( c.area / texels );
 		}
-		double depth = perHeight * ( field.hi - field.lo );
+		int lowest = 0, highest = 65535;
+		if ( parms.prop ) {
+			HeightRange( c, lowest, highest );
+			if ( lowest >= highest ) {
+				c.flat = true;
+				continue;
+			}
+		}
+		const double perStep = ( field.hi - field.lo ) / 65535.0;
+		double depth = perHeight * perStep * ( highest - lowest );
 		// narrow trims and thin pipes keep their shape: area / border is about half the width of a strip
 		double limit = parms.maxDepth;
 		if ( c.borderLength > 0.0 ) {
 			limit = std::min( limit, 0.25 * c.area / c.borderLength );
 		}
 		limit = std::min( limit, 0.15 * c.curveRadius );
+		if ( parms.prop && depth > AllowedError( 0.0 ) ) {
+			// both sides of a plate go in: they must not meet
+			limit = std::min( limit, 0.3 * Thickness( c ) );
+		}
 		if ( depth > limit ) {
 			perHeight *= limit / depth;
 			depth = limit;
 		}
-		c.scale = perHeight * ( field.hi - field.lo ) / 65535.0;
-		c.offset = parms.outward ? perHeight * ( field.lo - ( field.inTexels ? 0.0f : parms.bias ) ) : -depth;
+		c.scale = perHeight * perStep;
+		c.lowest = -DBL_MAX;
+		c.highest = DBL_MAX;
+		if ( parms.prop && !parms.outward ) {
+			// the highest point that this part uses stays on its surface, whatever the rest of the atlas holds
+			c.offset = -c.scale * highest;
+			c.lowest = -depth;
+			c.highest = 0.0;
+		} else {
+			c.offset = parms.outward ? perHeight * ( field.lo - ( field.inTexels ? 0.0f : parms.bias ) ) : -depth;
+		}
 		// nothing to see from the nearest point: keep the original triangles
 		const rvec_t nearest( std::min( std::max( camera.x, c.mins.x ), c.maxs.x ), std::min( std::max( camera.y, c.mins.y ), c.maxs.y ),
 			std::min( std::max( camera.z, c.mins.z ), c.maxs.z ) );

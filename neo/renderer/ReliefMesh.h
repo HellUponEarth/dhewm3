@@ -88,6 +88,11 @@ typedef struct {
 	float		minError;			// never finer than this, world units
 	float		fade;				// world units over which the relief fades in next to edges that can't move
 	uint32_t	maxTriangles;		// gives up above it
+	// props: many instances share one mesh, their textures are atlases, and parts can be thin
+	bool		prop;
+	float		uniformDistance;	// props: the whole mesh is made for this distance, camera and reuseRadius don't matter
+	const float *	solid;			// props: triangles of the whole model (9 floats each), to find how thick its parts are
+	int			numSolidTris;
 } reliefParms_t;
 
 typedef struct {
@@ -107,7 +112,9 @@ typedef enum {
 // heights from an RGBA image: the average of r, g and b. size is the largest cell count (a power of two)
 bool			Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int size, reliefField_t &field );
 // heights from an RGBA tangent space normal map in Doom 3's convention, by integrating its slopes
-bool			Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field );
+// atlas: unrelated parts of a model share the image. Heights can't be followed from one part to the next, so only shapes
+// up to about a third of the image are kept; slower waves are errors that would tilt and bulge whole parts.
+bool			Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field, bool atlas = false );
 // computes field.errors from field.heights
 void			Relief_BuildErrors( reliefField_t &field );
 

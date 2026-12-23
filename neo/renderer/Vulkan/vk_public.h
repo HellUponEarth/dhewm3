@@ -83,6 +83,7 @@ void	VK_Stream_Enable( bool enable );
 // Code Modification - Texture Relief: the map models of a render world were loaded / are about to be freed
 void	VK_Relief_LoadWorld( const idList<idRenderModel *> &models );
 void	VK_Relief_FreeWorld( const idList<idRenderModel *> &models );
+void	VK_Relief_FreeSurface( const srfTriangles_t *tri );	// a surface of a static model (propGeometry) goes away
 // End of Code Modification - Texture Relief
 
 #else // !D3_VULKAN
@@ -107,6 +108,7 @@ inline int VK_GLEmu_TextureSlot( unsigned int ) { return -1; }
 inline void VK_Stream_Enable( bool ) {}
 inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
 inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
+inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}			// Code Modification - Texture Relief
 // End of Code Modification - Texture Streaming
 
 #endif // D3_VULKAN

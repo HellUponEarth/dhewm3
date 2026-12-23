@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Vulkan/vk_public.h"	// Code Modification - Texture Relief
 
 /*
 ==============================================================================
@@ -375,6 +376,12 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 	if ( !tri ) {
 		return;
 	}
+
+	// Code Modification - Texture Relief: its meshes are found by this address, which the next surface may get
+	if ( tri->propGeometry ) {
+		VK_Relief_FreeSurface( tri );
+	}
+	// End of Code Modification - Texture Relief
 
 	R_FreeStaticTriSurfVertexCaches( tri );
 
