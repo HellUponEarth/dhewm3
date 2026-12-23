@@ -69,8 +69,12 @@ const int VK_MATERIAL_TILE = 8;
 // RGBA8 render target (8 MB at 1080p), cleared each frame and written where decals are.
 static const int VK_DECAL_TARGETS = 4;
 // End of Code Modification - Wet Decals
-// Code Modification - Joined Decals: wet decals keep their roughness in the specular target's alpha
-static const int VK_JOINED_DECAL_TARGETS = 3;
+// Code Modification - Deep Blood: joined decals lost the look of blood piling up, because the pool only takes the
+// largest coverage. The sum of the coverages goes into the roughness target (joined decals keep their
+// roughness in the specular target's alpha), so it costs no memory, only the writes to that target.
+idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how much darker and glossier joined wet decals (blood) get at most where many overlap; thin spots fill up too (0 = off)", 0.0f, 0.8f );
+// End of Code Modification - Deep Blood
 
 typedef struct {
 	uint32_t	tileCapacity;
@@ -122,7 +126,7 @@ typedef struct {
 typedef struct {
 	int32_t		size[2];
 	int32_t		join;		// Code Modification - Joined Decals (was pad)
-	int32_t		pad;
+	float		deepen;		// Code Modification - Deep Blood (was pad)
 } vkUpdateParms_t;
 
 typedef struct {
@@ -163,7 +167,6 @@ static struct {
 	nvrhi::FramebufferHandle		decalFramebuffer;
 	// Code Modification - Joined Decals
 	nvrhi::GraphicsPipelineHandle	joinedDecalPipeline;
-	nvrhi::FramebufferHandle		joinedDecalFramebuffer;
 	int								numJoinedDecals;	// at the end of decals
 	// End of Code Modification - Joined Decals
 	nvrhi::TextureHandle			tileRates;
@@ -367,7 +370,6 @@ void VK_Material_Shutdown( void ) {
 		vkm.decalTargets[i] = nullptr;
 	}
 	vkm.decalFramebuffer = nullptr;
-	vkm.joinedDecalFramebuffer = nullptr;	// Code Modification - Joined Decals
 	vkm.tileRates = nullptr;
 	vkm.viewDepth = nullptr;	// Code Modification - Vulkan Renderer Stage 5
 	vkm.historyAlbedo = vkm.historyMotion = nullptr;	// Code Modification - Vulkan Renderer Stage 6
@@ -430,10 +432,6 @@ static void VK_EnsureMaterialTargets( void ) {
 	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
 		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
 	// End of Code Modification - Wet Decals
-	// Code Modification - Joined Decals
-	vkm.joinedDecalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
-		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ) );
-	// End of Code Modification - Joined Decals
 
 	int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
 	int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
@@ -469,15 +467,14 @@ static void VK_EnsureMaterialTargets( void ) {
 		}
 		// Code Modification - Joined Decals: everything adds up, except the coverage (alpha of the first
 		// target), which keeps the largest
-		for ( int i = 0; i < VK_JOINED_DECAL_TARGETS; i++ ) {
+		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
 			rt.setDestBlend( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::One );
 			if ( i == 0 ) {
 				rt.setBlendOpAlpha( nvrhi::BlendOp::Max );
 			}
 		}
-		pd.renderState.blendState.targets[3] = nvrhi::BlendState::RenderTarget();
-		vkm.joinedDecalPipeline = vkr.device->createGraphicsPipeline( pd, vkm.joinedDecalFramebuffer->getFramebufferInfo() );
+		vkm.joinedDecalPipeline = vkr.device->createGraphicsPipeline( pd, vkm.decalFramebuffer->getFramebufferInfo() );
 		if ( !vkm.joinedDecalPipeline ) {
 			common->Warning( "Vulkan: creating the joined decal pipeline failed" );
 			vkm.initialized = false;
@@ -680,18 +677,17 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 // gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and
 // the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
 // layer: no edges of one splat on top of another, and nothing that could swap places. A round without decals is
-// skipped. Cost of the second round: clearing three targets and one more G-buffer update over the view.
+// skipped. Cost of the second round: clearing the targets and one more G-buffer update over the view.
 static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, bool join ) {
 	if ( count == 0 ) {
 		return;
 	}
-	const int numTargets = join ? VK_JOINED_DECAL_TARGETS : VK_DECAL_TARGETS;
-	for ( int i = 0; i < numTargets; i++ ) {
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 		cmd->clearTextureFloat( vkm.decalTargets[i], nvrhi::AllSubresources, nvrhi::Color( 0.0f ) );
 	}
 	nvrhi::GraphicsState state;
 	state.pipeline = join ? vkm.joinedDecalPipeline : vkm.decalPipeline;
-	state.framebuffer = join ? vkm.joinedDecalFramebuffer : vkm.decalFramebuffer;
+	state.framebuffer = vkm.decalFramebuffer;
 	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkm.renderWidth, (float)vkm.renderHeight ) );
 	state.bindings = { vkm.materialSet, VK_BindlessTable() };
 	cmd->setGraphicsState( state );
@@ -714,7 +710,7 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	}
 
 	// the deferred G-buffer update
-	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join ? 1 : 0, 0 };
+	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join ? 1 : 0, r_vkDecalJoinDeepen.GetFloat() };
 	nvrhi::ComputeState cs;
 	cs.pipeline = vkm.updatePipeline;
 	cs.bindings = { vkm.updateSet };

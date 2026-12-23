@@ -18,6 +18,7 @@ layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
 	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums
+	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off
 } parms;
 
 vec2 OctWrap( vec2 v ) {
@@ -58,10 +59,26 @@ void main() {
 			return;
 		}
 		float scale = a.a / n.a;
+		// Code Modification - Deep Blood: the layers beyond the thickest one (the target holds the sum of the
+		// coverages / 8; the margin is its rounding). They close thin spots, darken the color and smooth
+		// the surface, approaching a limit so a deep pool stays red. The darkening builds up slowly: large
+		// steps would show the outline of every splat inside the pool again.
+		float extra = max( r.r * 8.0 - a.a - 0.03, 0.0 );
+		float fill = parms.deepen > 0.0 ? 1.0 - exp( -0.7 * extra ) : 0.0;
+		float coverage = a.a + ( 1.0 - a.a ) * fill;
+		float shade = 1.0 - parms.deepen * ( 1.0 - exp( -0.35 * extra ) );
+		// End of Code Modification - Deep Blood
 		r = vec4( vec3( s.a * scale ), a.a );
 		a.rgb *= scale;
 		s = vec4( s.rgb * scale, a.a );
 		n = vec4( dot( n.xyz, n.xyz ) > 1e-12 ? normalize( n.xyz ) * a.a : vec3( 0.0 ), a.a );
+		// Code Modification - Deep Blood
+		float grow = coverage / a.a;
+		r = vec4( r.rgb * grow * shade, coverage );
+		s = vec4( s.rgb * grow, coverage );
+		n *= grow;
+		a = vec4( a.rgb * grow * shade, coverage );
+		// End of Code Modification - Deep Blood
 	}
 	// End of Code Modification - Joined Decals
 	vec4 albedo = imageLoad( gAlbedo, p );

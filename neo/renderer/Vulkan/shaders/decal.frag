@@ -80,7 +80,7 @@ void main() {
 		outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * weight, coverage );	// alpha: blended with max
 		outNormal = vec4( n * weight, weight );
 		outSpecular = vec4( clamp( specular, 0.0, 1.0 ), clamp( surf.roughness, 0.0, 1.0 ) ) * weight;
-		outRoughness = vec4( 0.0 );		// not attached
+		outRoughness = vec4( coverage * 0.125 );	// how much blood lies here, up to 8 full layers
 		return;
 	}
 	// End of Code Modification - Joined Decals
