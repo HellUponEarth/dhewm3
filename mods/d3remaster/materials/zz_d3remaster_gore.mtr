@@ -405,6 +405,7 @@ d3remaster/gore/drop {
 	translucent
 	nonsolid
 	noimpact
+	particleStopAtHit	// engine keyword: the renderer ends the drop where it lands (the game leaves a splat there) instead of bouncing it
 	{
 		blend blend
 		map textures/d3remaster/gore/drop.tga clamp
@@ -418,6 +419,7 @@ d3remaster/gore/spray {
 	translucent
 	nonsolid
 	noimpact
+	particleStopAtHit	// engine keyword: the renderer ends the drop where it lands (the game leaves a splat there) instead of bouncing it
 	{
 		blend blend
 		map textures/d3remaster/gore/spray.tga clamp
