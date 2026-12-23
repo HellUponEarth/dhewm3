@@ -1240,10 +1240,11 @@ void idEffectSystemLocal::ProjectDecal( idFxInstance *inst, const fxSegment_t *s
 	const float hy = size.y * 0.5f;
 
 	idFixedWinding winding;
-	winding += idVec5( windingOrigin + left * hx + up * hy, idVec2( 1, 1 ) );
-	winding += idVec5( windingOrigin - left * hx + up * hy, idVec2( 0, 1 ) );
-	winding += idVec5( windingOrigin - left * hx - up * hy, idVec2( 0, 0 ) );
+	// the winding has to face the projection origin, or the projection depth is negative and the decal is lost
 	winding += idVec5( windingOrigin + left * hx - up * hy, idVec2( 1, 0 ) );
+	winding += idVec5( windingOrigin - left * hx - up * hy, idVec2( 0, 0 ) );
+	winding += idVec5( windingOrigin - left * hx + up * hy, idVec2( 0, 1 ) );
+	winding += idVec5( windingOrigin + left * hx + up * hy, idVec2( 1, 1 ) );
 	inst->parms.renderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, true, depth * 0.5f, part.material, time );
 }
 
