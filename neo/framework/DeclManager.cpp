@@ -1088,10 +1088,22 @@ void idDeclManagerLocal::RegisterDeclFolder( const char *folder, const char *ext
 	}
 
 	// scan for decl files
+	// Code Modification - Quake 4 Decl Folders: Quake 4 keeps its decl files in subfolders
+	// (materials/common/common_guis.mtr, ...), which the flat Doom 3 scan never loads.
+	const bool recursive = Com_IsQuake4();
+	if ( recursive ) {
+		fileList = fileSystem->ListFilesTree( declFolder->folder, declFolder->extension, true );
+	} else
+	// End of Code Modification - Quake 4 Decl Folders
 	fileList = fileSystem->ListFiles( declFolder->folder, declFolder->extension, true );
 
 	// load and parse decl files
 	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
+		// Code Modification - Quake 4 Decl Folders: the tree listing already holds the full relative path.
+		if ( recursive ) {
+			fileName = fileList->GetFile( i );
+		} else
+		// End of Code Modification - Quake 4 Decl Folders
 		fileName = declFolder->folder + "/" + fileList->GetFile( i );
 
 		// check whether this file has already been loaded
