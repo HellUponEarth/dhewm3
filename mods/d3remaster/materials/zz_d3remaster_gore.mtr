@@ -4,7 +4,8 @@
 // <Doom 3>/base/zz_d3remaster_gore.pk4, so the standard game and the mods all get them.
 //
 // Decals darken what they land on like the stock blood (textures/decals/dsplat2): the image is
-// "1 - how much light the blood lets through", drawn with gl_zero, gl_one_minus_src_color, and
+// "1 - how much light the blood lets through" (1 - transmittance over the blood's thickness), drawn with
+// gl_zero, gl_one_minus_src_color, and
 // decalInfo fades its colour to black, which leaves the surface as it was.
 // Blood stays ten minutes (decalInfo 600) before it fades, like the corpses that stay; r_decalMaxOverlap
 // keeps pile-ups on one spot bounded.
@@ -167,12 +168,14 @@ d3remaster/gore/wallrun
 // room's light, its normal map gives the pools some thickness and pbrParms makes the surface under
 // it glossy for reflections. Coverage is the diffuse alpha times the vertex colour, which
 // decalInfo fades to 0. Lit blood is dark where the room is dark, like the walls.
-// Code Modification - Blood PBR: values from physicallybased.info "Blood" (IOR 1.35, roughness 0, a liquid):
-// wet_s.tga is the F0 of a dielectric with IOR 1.35, ((1.35 - 1) / (1.35 + 1))^2 = 0.022, neutral grey. It was
-// a bright pink 0.62 0.42 0.40, which made the blood a pink mirror ("pink jam", user 2026-12-23). Fresh blood
-// is nearly smooth: roughness 0.05 for pools, drops and ceilings, 0.08 for the thinner runs. The albedo is a
-// dark, saturated venous red (green and blue a few percent of red) and the normal maps are half as steep, so
-// pools read as a flat liquid.
+// Code Modification - Blood PBR: values from the user (2026-12-24) and physicallybased.info "Blood": no base
+// colour, metalness 0, F0 0.022 (IOR 1.35; Unreal specular 0.277), transmittance 0.644 0.003 0.005. Light goes
+// through the blood to the surface under it and back, so that surface is tinted by
+// T = transmittance ^ ( 2 * thickness / depth ) (decalTransmittance <r g b> <depth mm>, decalThickness <mm> for
+// diffusemap rgb 1; the diffuse alpha is the coverage). An opaque red albedo looked like jam. The normal maps
+// come from the real thickness (at most 2 mm), so pools are flat with a soft edge. wet_s.tga is F0 0.022 grey
+// (it was a bright pink 0.62 0.42 0.40). Roughness 0.05, runs 0.08: fresh blood is nearly smooth.
+// Needs an engine that knows decalTransmittance (an older one gives the material MF_DEFAULTED).
 d3remaster/gore/wet/splat_floor1
 {
 	qer_editorimage textures/d3remaster/gore/wet_floor1_d.tga
@@ -182,6 +185,8 @@ d3remaster/gore/wet/splat_floor1
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor1_d.tga clamp
@@ -205,6 +210,8 @@ d3remaster/gore/wet/splat_floor2
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor2_d.tga clamp
@@ -228,6 +235,8 @@ d3remaster/gore/wet/splat_floor3
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor3_d.tga clamp
@@ -251,6 +260,8 @@ d3remaster/gore/wet/splat_floor4
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_floor4_d.tga clamp
@@ -274,6 +285,8 @@ d3remaster/gore/wet/splat_drop1
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop1_d.tga clamp
@@ -297,6 +310,8 @@ d3remaster/gore/wet/splat_drop2
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop2_d.tga clamp
@@ -320,6 +335,8 @@ d3remaster/gore/wet/splat_drop3
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop3_d.tga clamp
@@ -343,6 +360,8 @@ d3remaster/gore/wet/splat_drop4
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_drop4_d.tga clamp
@@ -366,6 +385,8 @@ d3remaster/gore/wet/ceiling
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_ceiling_d.tga clamp
@@ -389,6 +410,8 @@ d3remaster/gore/wet/wallrun
 	noShadows
 	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
 	pbrParms 0.08 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// colour after 1 mm of blood (user, physicallybased.info "Blood")
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
 	{
 		blend diffusemap
 		map textures/d3remaster/gore/wet_wallrun_d.tga clamp
@@ -415,7 +438,7 @@ d3remaster/gore/drop {
 	noimpact
 	particleStopAtHit	// engine keyword: the renderer ends the drop where it lands (the game leaves a splat there) instead of bouncing it
 	{
-		blend blend
+		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/drop.tga clamp
 		vertexColor
 	}
@@ -429,7 +452,7 @@ d3remaster/gore/spray {
 	noimpact
 	particleStopAtHit	// engine keyword: the renderer ends the drop where it lands (the game leaves a splat there) instead of bouncing it
 	{
-		blend blend
+		blend gl_zero, gl_one_minus_src_color
 		map textures/d3remaster/gore/spray.tga clamp
 		vertexColor
 	}

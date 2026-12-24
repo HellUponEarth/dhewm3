@@ -1,6 +1,9 @@
 // d3remaster gore particles (our own art: CC BY-NC-SA 4.0). Used when g_goreTextures is 1.
 // gravity here is half the acceleration (the particle falls gravity * t * t units). Without
 // "world" it pulls along the emitter's -z axis, not down.
+// Blood has no colour of its own (user 2026-12-24): the drop materials multiply what is behind them by
+// the blood's transmittance (gl_zero, gl_one_minus_src_color), so the colour fades to 0 (no tint) instead
+// of the alpha.
 
 // one drop of blood falling from a ceiling or a wound
 particle d3remaster/gore/drip {
@@ -21,7 +24,7 @@ particle d3remaster/gore/drip {
 		fadeIn				0.05
 		fadeOut				0.15
 		color				1 1 1 1
-		fadeColor			1 1 1 0
+		fadeColor			0 0 0 0
 		gravity				world 400
 	}
 }
@@ -46,7 +49,7 @@ particle d3remaster/gore/spurt {
 		fadeIn				0
 		fadeOut				0.25
 		color				1 1 1 1
-		fadeColor			1 1 1 0
+		fadeColor			0 0 0 0
 		gravity				300
 	}
 	{
@@ -66,7 +69,7 @@ particle d3remaster/gore/spurt {
 		fadeIn				0
 		fadeOut				0.6
 		color				1 1 1 0.9
-		fadeColor			1 1 1 0
+		fadeColor			0 0 0 0
 		gravity				120
 	}
 }
