@@ -1231,7 +1231,9 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 		// End of Code Modification - Render Thread
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
+		R_MD5_QueueSkinning( deferSkinning );		// Code Modification - Parallel Monsters
 		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
+		R_MD5_QueueSkinning( false );				// Code Modification - Parallel Monsters
 
 		if ( def->cachedDynamicModel ) {
 

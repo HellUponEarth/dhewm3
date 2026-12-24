@@ -2541,6 +2541,10 @@ void idSessionLocal::DrawCmdGraph() {
 	}
 }
 
+// Code Modification - Render Thread: true while a scene or a cropped render is being built (RenderWorld.cpp)
+bool R_FrontEndBusy( void );
+// End of Code Modification - Render Thread
+
 /*
 ===============
 idSessionLocal::PacifierUpdate
@@ -2567,6 +2571,13 @@ void idSessionLocal::PacifierUpdate() {
 	if ( insideUpdateScreen ) {
 		return;
 	}
+	// Code Modification - Render Thread: the wipe and game tics that take a camera shot draw outside UpdateScreen().
+	// A print from there must not start a whole frame in the middle: it would release the memory of the view that is
+	// being built, and its commands would then be drawn from memory that belongs to something else.
+	if ( R_FrontEndBusy() ) {
+		return;
+	}
+	// End of Code Modification - Render Thread
 
 	int	time = eventLoop->Milliseconds();
 

@@ -1265,6 +1265,7 @@ bool R_IssueEntityDefCallback( idRenderEntityLocal *def );
 idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def );
 // Code Modification - Parallel Monsters (Model_md5.cpp)
 void R_MD5_BeginSkinBatch( void );
+void R_MD5_QueueSkinning( bool queue );
 void R_MD5_EndSkinBatch( void );
 // End of Code Modification - Parallel Monsters
 
@@ -1757,6 +1758,8 @@ void	R_RenderThread_Sync( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
 bool	R_RenderThread_IsCurrent( void );
+// true on every thread but the main one, once the renderer is initialized
+bool	R_RenderThread_IsForeign( void );
 // true where the back end may run off the main thread (render thread, job workers while it is on): no file loads
 bool	R_RenderThread_MustDeferLoads( void );
 // render thread: an image the back end found unloaded, loaded by the main thread at the next sync

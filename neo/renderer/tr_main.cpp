@@ -183,8 +183,11 @@ void R_ShowColoredScreenRect( const idScreenRect &rect, int colorIndex ) {
 R_ToggleSmpFrame
 ====================
 */
+static void R_FreeForeignFrameBlocks( void );	// Code Modification - Render Thread
+
 void R_ToggleSmpFrame( void ) {
 	R_FreeDeferredTriSurfs( frameData );
+	R_FreeForeignFrameBlocks();		// Code Modification - Render Thread
 
 	// clear frame-temporary data
 	frameData_t		*frame;
@@ -336,6 +339,49 @@ void R_StaticFree( void *data ) {
 	Mem_Free( data );
 }
 
+// Code Modification - Render Thread: frame memory has no lock and is reset when a frame's back end has finished, so a
+// call from another thread, or before the kicked frame was synced, would hand out memory that is overwritten while
+// it is still linked into a view. The second happens in game tics that draw (idObjective::Event_CamShot) and in level
+// loads (GenerateAllInteractions), so R_FrameAlloc() syncs first. The first should not happen: a foreign thread gets
+// a block of its own instead of corrupting the frame, and the main thread reports it.
+static frameMemoryBlock_t *	foreignFrameBlocks = NULL;		// under CRITICAL_SECTION_THREE
+static int					foreignFrameBytes = 0;
+
+static void *R_FrameAllocForeign( int bytes ) {
+	assert( !"R_FrameAlloc() called off the main thread" );
+	const int header = ( sizeof( frameMemoryBlock_t ) + 15 ) & ~15;
+	frameMemoryBlock_t *block = (frameMemoryBlock_t *)Mem_Alloc16( header + bytes );
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	block->next = foreignFrameBlocks;
+	foreignFrameBlocks = block;
+	foreignFrameBytes += bytes;
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	return (byte *)block + header;
+}
+
+static void R_FreeForeignFrameBlocks( void ) {
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	frameMemoryBlock_t *block = foreignFrameBlocks;
+	const int bytes = foreignFrameBytes;
+	foreignFrameBlocks = NULL;
+	foreignFrameBytes = 0;
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	if ( !block ) {
+		return;
+	}
+	while ( block ) {
+		frameMemoryBlock_t *next = block->next;
+		Mem_Free16( block );
+		block = next;
+	}
+	static bool warned = false;
+	if ( !warned ) {
+		warned = true;
+		common->Warning( "R_FrameAlloc: %i bytes were requested off the main thread", bytes );
+	}
+}
+// End of Code Modification - Render Thread
+
 /*
 ================
 R_FrameAlloc
@@ -367,6 +413,16 @@ void *R_FrameAlloc( int bytes ) {
 	void			*buf;
 
 	bytes = (bytes+16)&~15;
+	// Code Modification - Render Thread
+	if ( R_RenderThread_IsForeign() ) {
+		return R_FrameAllocForeign( bytes );
+	}
+	if ( R_RenderThread_Busy() ) {
+		// the sync resets the frame memory, so it has to come before the allocation. A back end that the sync itself
+		// runs on this thread gets through: a nested sync does nothing.
+		R_RenderThread_Sync();
+	}
+	// End of Code Modification - Render Thread
 	// see if it can be satisfied in the current block
 	frame = frameData;
 	block = frame->alloc;

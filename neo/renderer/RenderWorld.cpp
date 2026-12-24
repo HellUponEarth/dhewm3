@@ -752,7 +752,20 @@ to handle mirrors,
 */
 extern void R_SetupViewFrustum( viewDef_t* viewDef );
 extern void R_SetupProjection( viewDef_t * viewDef );
+// Code Modification - Render Thread: see R_FrontEndBusy(). A destructor also counts down when an error leaves the scene.
+static int sceneDepth = 0;
+struct sceneScope_t {
+	sceneScope_t( void ) { sceneDepth++; }
+	~sceneScope_t( void ) { sceneDepth--; }
+};
+
+bool R_FrontEndBusy( void ) {
+	return sceneDepth > 0 || tr.currentRenderCrop > 0;
+}
+// End of Code Modification - Render Thread
+
 void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
+	const sceneScope_t scope;	// Code Modification - Render Thread
 	// Code Modification - Render Thread: the back end is idle before this touches renderer state
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread

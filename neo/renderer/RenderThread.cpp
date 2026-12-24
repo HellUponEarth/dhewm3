@@ -143,6 +143,12 @@ bool R_RenderThread_IsCurrent( void ) {
 	return rtIsRenderThread;
 }
 
+static bool rtMainThreadKnown = false;		// set once by R_RenderThread_Init(), before any other thread uses the renderer
+
+bool R_RenderThread_IsForeign( void ) {
+	return rtMainThreadKnown && !rtIsMainThread;
+}
+
 bool R_RenderThread_MustDeferLoads( void ) {
 	// the render thread, and job workers while the render thread is on (they record its passes while the
 	// main thread runs the game logic). With r_renderThread 0 nothing changes for the workers.
@@ -313,7 +319,20 @@ void R_RenderThread_Sync( void ) {
 	}
 	SDL_UnlockMutex( rt.lock );
 	if ( runHere ) {
-		RB_ExecuteBackEndCommands( runHere );
+		try {
+			RB_ExecuteBackEndCommands( runHere );
+		} catch ( ... ) {
+			// common->Error() in the back end: with busy and syncing left set, no later sync would wait for the
+			// render thread again and both threads would share the frame memory
+			rt.busy = false;
+			rt.syncing = false;
+			void ( *done )( void ) = rt.afterBackEnd;
+			rt.afterBackEnd = NULL;
+			if ( done ) {
+				done();
+			}
+			throw;
+		}
 		rt.inlineFrames++;
 	}
 #endif
@@ -493,6 +512,7 @@ void R_RenderThread_Prepass( const emptyCommand_t *cmds ) {
 
 void R_RenderThread_Init( void ) {
 	rtIsMainThread = true;	// the renderer is initialized on the main thread
+	rtMainThreadKnown = true;
 	static engineRenderThreadHooks_t hooks;
 	hooks.sync = R_RenderThread_Sync;
 	hooks.openWindow = R_RenderThread_OpenWindow;

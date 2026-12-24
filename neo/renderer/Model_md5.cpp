@@ -388,7 +388,13 @@ static md5SkinBatch_t md5Batch;
 void R_MD5_BeginSkinBatch( void ) {
 	md5Batch.jobs.SetNum( 0, false );
 	md5Batch.models.SetNum( 0, false );
-	md5Batch.open = true;
+	md5Batch.open = false;		// an error may have left the last one half way
+}
+
+// The batch is only open around the calls whose snapshots wait for R_MD5_EndSkinBatch(). An entity callback can
+// instantiate a model for the game, which needs its vertexes at once and may free the model before the batch runs.
+void R_MD5_QueueSkinning( bool queue ) {
+	md5Batch.open = queue;
 }
 // End of Code Modification - Parallel Monsters
 
