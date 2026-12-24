@@ -978,12 +978,18 @@ static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out 
 // Code Modification - Decal Transmittance: how materials with decalTransmittance (blood) look. New names (were
 // r_vkDecalTintGamma, r_vkDecalTintMinLight), as the old defaults are saved in players' configs. No GPU cost.
 // User, 2026-12-24: "a very dark red and make them reflective". The measured reflectance of blood is 0.022, which
-// shows nothing in Doom 3's dark rooms, so the default is about nine times that. It is grey, never tinted: a
+// shows nothing in Doom 3's dark rooms, so the default is about five times that (r_vkLiquidReflect 0.2 before: washed the red
+// out; renamed because it is saved in players' configs). It is grey, never tinted: a
 // pink reflectance is what once made blood look like jam.
 idCVar r_vkLiquidDepth( "r_vkLiquidDepth", "1.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker", 0.0f, 10.0f );
-idCVar r_vkLiquidReflect( "r_vkLiquidReflect", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)", 0.0f, 1.0f );
+// Code Modification - Blood Body: blood needs a red of its own, see gbuffer_update.comp. One setting for the stains and
+// the 3D blood, so they always match. A few instructions per pixel under blood.
+idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.45", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
+// End of Code Modification - Blood Body
 // End of Code Modification - Decal Transmittance
 
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
@@ -1090,10 +1096,19 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		if ( out.roughness < 0.0f ) {
 			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
 		}
-		if ( r_vkLiquidReflect.GetFloat() > 0.0f ) {
+		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of gbuffer_update.comp
+		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
+			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
+			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			out.diffuseColor[0] = deep;
+			out.diffuseColor[1] = deep * 0.03f;
+			out.diffuseColor[2] = deep * 0.04f;
+		}
+		// End of Code Modification - Blood Body
+		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {
 			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
 			for ( int i = 0; i < 3; i++ ) {
-				out.specularColor[i] = r_vkLiquidReflect.GetFloat();
+				out.specularColor[i] = r_vkLiquidGloss.GetFloat();
 			}
 			out.specularColor[3] = 1.0f;
 		}

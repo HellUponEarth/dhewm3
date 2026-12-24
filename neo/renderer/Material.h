@@ -455,7 +455,7 @@ public:
 
 	// Code Modification - Decal Transmittance: a lit decal that is a clear, coloured liquid (blood). It has no
 	// colour of its own: light passes it on the way to the surface below and back, so it tints that surface.
-	// An opaque material with it (the 3D blood) keeps its diffuse color and only reflects like a liquid.
+	// An opaque material with it (the 3D blood) reflects like a liquid and gets blood's red from r_vkLiquidBody.
 	// "decalTransmittance <r> <g> <b> <depthMM>" is the light left after depthMM millimetres, "decalThickness
 	// <maxMM>" the thickness where the diffuse map is white (its rgb is the thickness, its alpha the coverage).
 	bool				HasDecalTransmittance( void ) const { return decalThickness > 0.0f && decalTransmittanceDepth > 0.0f; }

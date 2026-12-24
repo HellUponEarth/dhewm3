@@ -133,6 +133,7 @@ typedef struct {
 	int32_t		size[2];
 	int32_t		join;		// Code Modification - Joined Decals (was pad)
 	float		deepen;		// Code Modification - Deep Blood (was pad); join 2: largest optical depth, 0 = no limit
+	float	body;		// Code Modification - Blood Body: see r_vkLiquidBody
 } vkUpdateParms_t;
 
 typedef struct {
@@ -727,6 +728,7 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 		update.deepen = -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f );
 	}
 	// End of Code Modification - Visible Blood
+	update.body = join == 2 ? r_vkLiquidBody.GetFloat() : 0.0f;	// Code Modification - Blood Body
 	nvrhi::ComputeState cs;
 	cs.pipeline = vkm.updatePipeline;
 	cs.bindings = { vkm.updateSet };
