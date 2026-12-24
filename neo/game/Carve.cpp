@@ -59,6 +59,8 @@ idCVar g_carveMaxPieces( "g_carveMaxPieces", "48", CVAR_GAME | CVAR_ARCHIVE | CV
 idCVar g_carvePerFrame( "g_carvePerFrame", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"holes cut per frame; the rest waits for the next frames", 1, 16 );
 
+idCVar g_carveDebug( "g_carveDebug", "0", CVAR_GAME | CVAR_BOOL, "prints every hole and every cut" );
+
 static const char *	OP_KEY			= "carve_op_";
 static const char *	CUT_KEY			= "carve_cut_";		// + name of the joint below the cut
 static const int	MAX_QUEUED		= 64;
@@ -216,28 +218,78 @@ void idCarveManager::Blast( idEntity *target, const idVec3 &origin, const idDict
 	if ( dir.Normalize() < 0.1f ) {
 		return;
 	}
-	modelTrace_t trace;
-	if ( ent->GetModelDefHandle() < 0 || !gameRenderWorld->ModelTrace( trace, ent->GetModelDefHandle(), origin - dir * 8.0f, end + dir * 64.0f, 0.0f ) ) {
-		return;
+	carveHit_t hit;
+	// start outside the body: a rocket goes off on or inside the bounds, and a trace that starts inside the mesh only sees back faces
+	const float back = Max( ( end - origin ).Length() + 8.0f, size.Length() );
+	if ( TraceHit( ent, end - dir * back, end + dir * 64.0f, hit ) ) {
+		const float radius = damageDef.GetFloat( "carve_radius", va( "%f", 1.2f * idMath::Pow( damage, 1.0f / 3.0f ) ) );
+		hit.volume = radius * radius * radius;
+		Add( ent, hit );
 	}
+}
+
+/*
+================
+idCarveManager::TraceHit
+
+Where a line hits the skin; false when it misses.
+================
+*/
+bool idCarveManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, carveHit_t &hit ) {
+	modelTrace_t trace;
 	const renderEntity_t *re = ent->GetRenderEntity();
-	if ( trace.jointNumber < 0 || trace.jointNumber >= re->numJoints ) {
-		return;
+	if ( ent->GetModelDefHandle() < 0 || !gameRenderWorld->ModelTrace( trace, ent->GetModelDefHandle(), start, end, 0.0f ) ||
+		trace.jointNumber < 0 || trace.jointNumber >= re->numJoints ) {
+		return false;
 	}
 	const idMat3 axis = re->joints[trace.jointNumber].ToMat3() * re->axis;
 	const idVec3 jointOrigin = re->origin + re->joints[trace.jointNumber].ToVec3() * re->axis;
-	carveHit_t hit;
+	idVec3 dir = end - start;
+	dir.Normalize();
 	hit.ent = ent;
 	hit.joint = (jointHandle_t)trace.jointNumber;
 	hit.localOrigin = ( trace.point - jointOrigin ) * axis.Transpose();
 	hit.localDir = dir * axis.Transpose();
 	hit.time = gameLocal.time;
 	hit.hits = 1;
-	const float radius = damageDef.GetFloat( "carve_radius", va( "%f", 1.2f * idMath::Pow( damage, 1.0f / 3.0f ) ) );
-	hit.volume = radius * radius * radius;
 	hit.shape = CARVE_SPHERE;
 	hit.slab = false;
-	Add( ent, hit );
+	return true;
+}
+
+/*
+================
+idCarveManager::Test
+================
+*/
+void idCarveManager::Test( idEntity *target, float radius, const char *shape ) {
+	idVec3 start, end;
+	if ( target ) {
+		// from a random side at a random height
+		const idBounds &bounds = target->GetPhysics()->GetAbsBounds();
+		const float angle = gameLocal.random.RandomFloat() * idMath::TWO_PI;
+		end = bounds.GetCenter();
+		end.z = bounds[0].z + ( bounds[1].z - bounds[0].z ) * gameLocal.random.RandomFloat();
+		start = end + idVec3( idMath::Cos( angle ), idMath::Sin( angle ), 0.2f ) * 96.0f;
+		end += end - start;
+	} else {
+		idPlayer *player = gameLocal.GetLocalPlayer();
+		start = player->GetEyePosition();
+		end = start + player->viewAxis[0] * 4096.0f;
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL, player );
+		target = gameLocal.entities[ tr.c.entityNum ];
+	}
+	carveHit_t hit;
+	if ( !target || !target->IsType( idAnimatedEntity::Type ) || !CanCarve( static_cast<idAnimatedEntity *>( target ) ) ||
+		!TraceHit( static_cast<idAnimatedEntity *>( target ), start, end, hit ) ) {
+		gameLocal.Printf( "carveTest: nothing to carve there\n" );
+		return;
+	}
+	hit.volume = radius * radius * radius;
+	hit.slab = idStr::Icmp( shape, "blade" ) == 0;
+	hit.shape = hit.slab || idStr::Icmp( shape, "box" ) == 0 ? CARVE_BOX : CARVE_SPHERE;
+	Add( static_cast<idAnimatedEntity *>( target ), hit );
 }
 
 /*
@@ -349,6 +401,10 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 		AddOp( ent->spawnArgs, op );
 		SetModel( ent, carved );
 		Bleed( ent, openings, numOpenings, 1.0f );
+	}
+	if ( g_carveDebug.GetBool() ) {
+		gameLocal.Printf( "carve: %s in '%s' at %s, radius %.1f, %d hits, %d openings%s\n", carved ? "hole" : "no hole", ent->name.c_str(),
+			ent->animator.GetJointName( hit.joint ), radius, hit.hits, numOpenings, haveCut ? ", bone hit" : "" );
 	}
 
 	if ( haveCut && carver->CheckCut( ent->GetRenderEntity()->hModel, cut ) ) {
@@ -775,6 +831,10 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 	const char *splat = ent->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
 	goreManager.AddTrail( piece, 8.0f, splat[0] ? splat : "textures/decals/dsplat2" );
 	ent->UpdateVisuals();
+	if ( g_carveDebug.GetBool() ) {
+		gameLocal.Printf( "carve: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),
+			ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies() );
+	}
 	return true;
 }
 

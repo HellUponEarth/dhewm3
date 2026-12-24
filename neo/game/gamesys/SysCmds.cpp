@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "Misc.h"
 #include "Gore.h"	// Code Modification - Gore Debug
+#include "Carve.h"	// Code Modification - Carving
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 #include "SysCmds.h"
@@ -844,6 +845,31 @@ static void Cmd_GoreCeilingTest_f( const idCmdArgs &args ) {
 	}
 	goreManager.CeilingTest( player->GetEyePosition() );
 }
+
+// Code Modification - Carving
+/*
+==================
+Cmd_CarveTest_f
+
+carveTest [<radius> [sphere|box|blade [<entity>]]]: blows a hole where the player looks, or at a random spot
+of the entity (see g_carveDebug).
+==================
+*/
+static void Cmd_CarveTest_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idEntity *target = NULL;
+	if ( args.Argc() > 3 ) {
+		target = gameLocal.FindEntity( args.Argv( 3 ) );
+		if ( !target ) {
+			gameLocal.Printf( "entity '%s' not found\n", args.Argv( 3 ) );
+			return;
+		}
+	}
+	carveManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 4.0f, args.Argc() > 2 ? args.Argv( 2 ) : "sphere" );
+}
+// End of Code Modification - Carving
 
 // Code Modification - Blood Fluid
 /*
@@ -2443,6 +2469,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "goreCeilingTest",		Cmd_GoreCeilingTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"puts dripping blood on the ceiling above the player" );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
+	cmdSystem->AddCommand( "carveTest",				Cmd_CarveTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"blows a hole into the monster the player looks at: carveTest [radius] [sphere|box|blade] [entity]" );	// Code Modification - Carving
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );

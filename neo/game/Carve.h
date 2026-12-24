@@ -65,6 +65,9 @@ public:
 	bool				SeverLimb( idActor *actor, jointHandle_t root, const idVec3 &dir );
 	bool				IsSevered( idAnimatedEntity *ent, jointHandle_t root ) const;
 
+	// carveTest: a hole where the player looks, or anywhere on target
+	void				Test( idEntity *target, float radius, const char *shape );
+
 	// a savegame was loaded ( idAnimatedEntity::Restore )
 	void				Restore( idAnimatedEntity *ent );
 	void				FreeModel( idAnimatedEntity *ent );
@@ -105,6 +108,7 @@ private:
 	void				DrawStain( const carveStain_t &stain );
 
 	static bool			CanCarve( idAnimatedEntity *ent );
+	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, carveHit_t &hit );
 	bool				Materials( idAnimatedEntity *ent, const idMaterial *&flesh, const idMaterial *&stump );
 	void				Add( idAnimatedEntity *ent, const carveHit_t &hit );
 	void				Process( const carveHit_t &hit );

@@ -80,6 +80,42 @@ the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blo
 Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
 model is one box around the whole body), and the fluid casts no shadow.
 
+### Holes and bodies cut in two (`g_carve`, default 1)
+
+Every bullet, claw, blade and explosion that hits a monster takes a real piece out of its mesh: a sphere, a
+box or a blade shape, placed at the impact and pushed in along the shot, with a flesh wall inside (material
+`d3remaster/gore/carve_flesh`). The monster gets its own copy of the model, so the hole is the same in the
+image, the shadows, the ray and path tracer and for the next shot, which can pass through it. Holes on the same
+spot in one frame (shotgun pellets) become one bigger hole.
+
+When a hole eats through a bone, the body is cut there: both ends get a stump with broken bone and the
+part that came off is an entity of its own (`idCarvedPiece`) with the ragdoll bodies of that part. It can be
+shot, holed and cut again. The living lose only arms this way; a neck, leg or waist is cut once the monster
+is dead, or when limb damage (below) takes the limb. Bosses (`finalBoss`) keep their limbs, players are never
+carved. The pieces stay, like the corpses. Every hole and cut pours 3D blood.
+
+| cvar | default | |
+|---|---|---|
+| `g_carve` | 1 | holes on; 0 is the old behaviour (single player only) |
+| `g_carveSplit` | 1 | bodies come apart where a hole goes through a bone |
+| `g_carveScale` | 1 | size of the holes |
+| `g_carveLiving` | 1 | living monsters get holes too, not only the dead |
+| `g_carveBoneThickness` | 0.35 | how far past the bone a hole has to reach to cut it, as a share of the limb's thickness; lower = bodies come apart sooner |
+| `g_carveMinDamage` | 4 | weaker hits leave no hole |
+| `g_carveMaxHoles` | 40 | holes per body |
+| `g_carveMaxPieces` | 48 | parts lying around at once; past that, bodies only get holes |
+| `g_carvePerFrame` | 1 | holes cut per frame; the rest wait a frame |
+| `g_carveDebug` | 0 | prints every hole and cut |
+
+Defs: a damage def can set `carve_radius` and `carve_shape` (`sphere`, `box`, `blade`); a monster `carve 0`,
+`dismember 0`, `mtr_carve_flesh` and `mtr_carve_stump`. `carveTest [radius] [sphere|box|blade] [entity]` cuts a
+hole where the player looks.
+
+Cost: 1 to 8 ms of CPU time in the frame of a hit (measured on stock monster meshes in the build container),
+and a few hundred more triangles on that monster. A monster without holes costs nothing extra to draw; one with
+holes no longer shares its model with others. Savegames store the list of holes, not meshes, and cut them again
+on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Carve.*`.
+
 Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
 for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
 source images by `tools/remaster/make_gore_textures.py`, with materials in
