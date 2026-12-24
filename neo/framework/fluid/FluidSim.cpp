@@ -437,7 +437,9 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 			float angle = em.spread * 1.5708f * sqrtf( Random() );
 			float b = Random() * 6.2831853f;
 			Vec3 d = dir * cosf( angle ) + ( side * cosf( b ) + up * sinf( b ) ) * sinf( angle );
-			p.v = em.baseVelocity + d * ( em.speed * ( 0.6f + 0.5f * Random() ) );
+			// a jet keeps together because all of it is equally fast; sprays are uneven
+			const float vary = 0.45f * ClampF( em.spread * 4.0f, 0.0f, 1.0f );
+			p.v = em.baseVelocity + d * ( em.speed * ( 1.0f - vary * 0.9f + vary * 1.1f * Random() ) );
 			p.p = em.origin + ( side * cosf( a ) + up * sinf( a ) ) * r + p.v * ( dt * Random() );
 			// The opening may be wider than the room it is in, and the head start may cross a wall: begin where
 			// a straight line from the wound still is in front of everything.
@@ -1014,6 +1016,7 @@ uint64_t Sim::ColliderMask( const Vec3 &p ) const {
 	return colMask[Mix( PackCell( FloorI( p.x * inv ), FloorI( p.y * inv ), FloorI( p.z * inv ) ) ) & 1023];
 }
 
+// Stains are smaller than the liquid that makes them: they are what is left of it, not a halo around it.
 // Many particles touch the same spot. Small stains are made on first touch; where a lot of blood arrives they
 // give way to few big ones, so a pool costs a handful of decals and not hundreds.
 void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain> &stains ) {
@@ -1039,15 +1042,15 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 		cell[0]->amount += t.amount;
 		cell[1]->amount += t.amount;
 		float size = 0.0f;
-		if ( cell[1]->level < 2 && cell[1]->amount >= 45.0f && !body ) {
+		if ( cell[1]->level < 2 && cell[1]->amount >= 90.0f && !body ) {
 			cell[1]->level = 2;
-			size = 24.0f + 6.0f * Random();
-		} else if ( cell[1]->level < 1 && cell[1]->amount >= 9.0f && !body ) {
+			size = 16.0f + 4.0f * Random();
+		} else if ( cell[1]->level < 1 && cell[1]->amount >= 24.0f && !body ) {
 			cell[1]->level = 1;
-			size = 15.0f + 5.0f * Random();
+			size = 10.0f + 4.0f * Random();
 		} else if ( cell[1]->level == 0 && cell[0]->level == 0 ) {
 			cell[0]->level = 1;
-			size = 5.0f + 4.0f * Random();
+			size = 2.5f + 2.5f * Random();
 		}
 		if ( size > 0.0f ) {
 			Stain s;

@@ -682,12 +682,12 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 			wound.dir = GoreGravityDir() * 0.25f - d;
 			wound.radius = 1.2f;
 			wound.flow = own ? 0.6f : 2.0f;
-			wound.seconds = own ? 2.0f : 5.0f;
+			wound.seconds = own ? 2.0f : 14.0f;
 			bloodFluid.AddWound( wound );
 		}
-		bloodFluid.Burst( origin, d, 0.35f, speed * 0.7f, own ? 0.3f : 1.0f );
+		// narrow: wide bursts are lone drops, which make many stains and little liquid
+		bloodFluid.Burst( origin, d, 0.18f, speed * 0.8f, own ? 0.3f : 1.0f );
 		if ( !own ) {
-			bloodFluid.Burst( origin, -d, 0.5f, speed * 0.35f, 0.3f );
 			if ( bloodFluid.Replaces() && rnd.RandomFloat() < 0.5f ) {
 				bloodFluid.Burst( origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, speed * 0.8f ), 0.6f );
 			}
@@ -797,7 +797,7 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 		wound.dir = outOfStump;
 		wound.radius = 2.5f;
 		wound.flow = 7.0f;
-		wound.seconds = 10.0f;
+		wound.seconds = 18.0f;
 		bloodFluid.AddWound( wound );
 		bloodFluid.Burst( origin, outOfStump, 0.5f, g_goreSpraySpeed.GetFloat(), 8.0f );
 	}
@@ -925,7 +925,7 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 		wound.dir = pour;
 		wound.radius = 4.0f;
 		wound.flow = 10.0f;
-		wound.seconds = 9.0f;
+		wound.seconds = 16.0f;
 		bloodFluid.AddWound( wound );
 		if ( bloodFluid.Replaces() ) {
 			return;		// Code Modification - Liquid Blood Only

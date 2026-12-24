@@ -58,8 +58,8 @@ costs about three times the CPU of the first version. Lower `g_goreSprayCount` t
 
 Wounds, stumps, spilled guts, severed limbs and gibbed bodies pour real fluid: particles that fly, pool,
 run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
-it touches, it leaves the blood decals above, which stay after the fluid has dried. Bone wounds follow the
-bone and pump while the monster lives. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
+it touches, it leaves the blood decals above, which stay after the fluid has dried. Wounds follow their
+bone, pour, and spray in pulses until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
 `neo/framework/FluidService.*` its threads and render models, `neo/game/BloodFluid.*` the wounds. It needs
 the material `d3remaster/gore/fluid` of the current gore pack; with an older pack it stays off and says so in
 the console.
@@ -71,7 +71,8 @@ the console.
 | `g_bloodFluidVolume` | 1 | how much a wound pours; grows with the square root of the gore amount too |
 | `g_bloodFluidLimit` | 16384 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
 | `g_bloodFluidStepTime` | 10 | ms; when a step takes its threads longer, the particle limit goes down by itself |
-| `g_bloodFluidDryTime` | 8 | seconds resting blood stays 3D |
+| `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
+| `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
 | `g_bloodFluidDebug` | 0 | prints particles, vertices and time every second |

@@ -82,6 +82,8 @@ private:
 	enum {
 		MAX_WOUNDS				= 64,
 		MAX_WOUNDS_PER_ENTITY	= 10,
+		MAX_JETS				= 12,	// Code Modification - Arterial Spray
+		MAX_JETS_PER_ENTITY		= 4,
 		MAX_EMITS				= 256,
 		MAX_BURSTS				= 96,
 		MAX_STAINS				= 1536
@@ -100,6 +102,12 @@ private:
 		float			left;
 		float			phase;			// of the pulse
 		float			fraction;		// of a particle not emitted yet
+		// Code Modification - Arterial Spray
+		bool			jet;			// sprays in pulses, besides pouring
+		idVec3			localJetDir;
+		float			jetFraction;
+		float			strayFraction;
+		// End of Code Modification - Arterial Spray
 	} fluidWound_t;
 
 	// blood thrown out at once, on its way out
