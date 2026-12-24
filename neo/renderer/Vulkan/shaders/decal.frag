@@ -80,11 +80,12 @@ void main() {
 		outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * weight, coverage );	// alpha: blended with max
 		// Code Modification - Decal Transmittance: the diffuse map is the liquid's thickness. The light that is left,
 		// mix( 1, 2 ^ -depth, coverage ), multiplies the surface's albedo; its logarithms add up, so overlapping
-		// splats give the product in any order. At least 1/1024 is left, below what the G-buffer can store.
+		// splats give the product in any order. At least 1/65536 is left, so green and blue
+		// stay at 0 after r_vkDecalTintMinLight has shrunk the depths.
 		if ( parms.join == 2u ) {
 			vec3 thickness = clamp( SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ).rgb * surf.diffuseColor.rgb, 0.0, 1.0 );
 			vec3 left = mix( vec3( 1.0 ), exp2( -surf.layerScale.rgb * thickness ), coverage );
-			outAlbedo.rgb = -log2( max( left, vec3( 1.0 / 1024.0 ) ) );
+			outAlbedo.rgb = -log2( max( left, vec3( 1.0 / 65536.0 ) ) );
 			// a fading decal loses coverage only, its reflectance stays the liquid's
 			specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor ).rgb;
 		}

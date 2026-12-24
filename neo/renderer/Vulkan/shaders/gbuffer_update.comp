@@ -19,7 +19,7 @@ layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// Code Modific
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
 	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums; 2 = optical depths in decalAlbedo
-	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off
+	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off; join 2: largest optical depth
 } parms;
 
 vec2 OctWrap( vec2 v ) {
@@ -62,6 +62,13 @@ void main() {
 		}
 		// Code Modification - Decal Transmittance
 		if ( parms.join == 2 ) {
+			// Code Modification - Visible Blood: the depth of the brightest channel approaches a limit, thin blood hardly
+			// changes. The other channels shrink by the same factor, so blood stays red instead of getting pale.
+			float least = min( a.r, min( a.g, a.b ) );
+			if ( parms.deepen > 0.0 && least > 1e-4 ) {
+				a.rgb *= parms.deepen * ( 1.0 - exp( -least / parms.deepen ) ) / least;
+			}
+			// End of Code Modification - Visible Blood
 			tint = exp2( -a.rgb );
 			a.rgb = vec3( 0.0 );
 		}
@@ -72,9 +79,10 @@ void main() {
 		// color, approaching a limit so a deep pool stays red. The darkening builds up slowly: large
 		// steps would show the outline of every splat inside the pool again.
 		float extra = max( r.r * 8.0 - a.a - 0.03, 0.0 );
-		float fill = parms.deepen > 0.0 ? 1.0 - exp( -0.7 * extra ) : 0.0;
+		float deepen = parms.join == 1 ? parms.deepen : 0.0;	// clear liquids darken by their depth above
+		float fill = deepen > 0.0 ? 1.0 - exp( -0.7 * extra ) : 0.0;
 		float coverage = a.a + ( 1.0 - a.a ) * fill;
-		float shade = 1.0 - parms.deepen * ( 1.0 - exp( -0.35 * extra ) );
+		float shade = 1.0 - deepen * ( 1.0 - exp( -0.35 * extra ) );
 		// End of Code Modification - Deep Blood
 		// Code Modification - Decal Metalness: g = 0, since only materials without metalness join (R_DecalJoins)
 		r = vec4( s.a * scale, 0.0, 0.0, a.a );

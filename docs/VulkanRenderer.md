@@ -38,6 +38,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
 | `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
 | `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
+| `r_vkDecalTintMinLight` | `0.35` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red. `0` = the material's exact values, nearly black where splats pile up. |
 | `r_vkDecalTintGamma` | `2.2` | How `decalTransmittance` materials (blood) tint: `2.2` takes the values as linear light, like measured ones, and converts them; `1` multiplies them in as they are, which is darker. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
@@ -247,7 +248,7 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
   * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
     liquid: the diffuse map's rgb is its thickness (white = maxMM), its alpha times the vertex color the coverage.
     It multiplies the albedo of the surface below by `transmittance ^ (2 * thickness / depthMM)`, per channel
-    (converted from linear light, `r_vkDecalTintGamma`);
+    (converted from linear light, `r_vkDecalTintGamma`; limited by `r_vkDecalTintMinLight`);
     overlaps multiply again, in any order, whatever `r_vkDecalJoin` is. Specular, `pbrParms` roughness (0.05
     without) and metalness 0 replace the surface's by coverage. Cost: a further decal round (clear and G-buffer
     update) in views that show such decals together with other lit ones.
