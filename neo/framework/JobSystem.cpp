@@ -147,8 +147,14 @@ static SDL_Thread *JobCreateThread( int ( SDLCALL *func )( void * ), const char 
 #endif
 // End of Code Modification - Render Thread
 
-idCVar com_jobs( "com_jobs", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+idCVar com_jobs( "com_jobs", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
 	"use the multithreaded job system. 0 = original single-threaded path (jobs run inline on the calling thread), 1 = run jobs on worker threads" );
+// Code Modification - CPU Cores Default
+// Configs archive every cvar, so the new defaults of com_jobs and r_renderThread would never reach an existing
+// config: this moves older ones once. Turning them off afterwards sticks.
+static idCVar com_coresVersion( "com_coresVersion", "0", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
+	"internal: version of the multi-core defaults this config was moved to" );
+// End of Code Modification - CPU Cores Default
 idCVar com_jobThreads( "com_jobThreads", "0", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"number of job worker threads when com_jobs is 1. 0 = automatic (logical CPU cores - 1)", 0, MAX_JOB_THREADS );
 // Code Modification - Job Graph: waking a sleeping thread costs several microseconds, more than many small
@@ -1120,6 +1126,15 @@ void idJobSystemLocal::BeginFrame( void ) {
 	if ( !initialized ) {
 		return;
 	}
+
+	// Code Modification - CPU Cores Default: the first frame, the configs and the command line have been read
+	if ( com_coresVersion.GetInteger() < 1 ) {
+		com_coresVersion.SetInteger( 1 );
+		com_jobs.SetBool( true );
+		cvarSystem->SetCVarBool( "r_renderThread", true );
+		cvarSystem->SetCVarBool( "r_vkParallelRecording", true );
+	}
+	// End of Code Modification - CPU Cores Default
 
 	// only the main thread changes the worker count, between frames, when no list is running
 	if ( com_jobs.IsModified() || com_jobThreads.IsModified() ) {

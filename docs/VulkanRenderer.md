@@ -45,6 +45,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
 | `r_vkShadowSoftness` | `4` | Light radius in world units for soft shadows (one ray per pixel and light, smoothed by the temporal upscaler); `0` = Doom 3's hard shadows. |
+| `r_vkShadowRays` | `3` | Most shadow rays per pixel in the deferred light pass. Where more shadowed lights overlap, the brightest keep their ray and the others take turns at random (a little noise, averaged by TAA). `0` traces one ray for every light. |
 | `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
 | `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
 | `r_vkSSDORadius` / `r_vkSSDOStrength` | `12` / `0.7` | SSDO sample radius in world units, and how much it darkens light from occluded directions. |

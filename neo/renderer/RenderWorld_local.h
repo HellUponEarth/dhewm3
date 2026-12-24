@@ -80,6 +80,8 @@ typedef struct {
 } areaNode_t;
 
 
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
+
 class idRenderWorldLocal : public idRenderWorld {
 public:
 							idRenderWorldLocal();
@@ -166,6 +168,26 @@ public:
 
 	idList<idRenderEntityLocal*>	entityDefs;
 	idList<idRenderLightLocal*>		lightDefs;
+
+	// Code Modification - Uncapped Frame Rate: see FrameInterpolation.cpp
+	typedef struct {
+		renderView_t		prev, cur;			// the camera the game asked for in the last two tics it drew
+		int					prevTic, tic;
+		int					drawnTime;
+	} interpView_t;
+	typedef struct {
+		bool				active;
+		bool				applied;			// the moving definitions hold in-between transforms
+		int					tic;
+		float				fraction;
+		int					pass;
+		int					numViews;			// scenes drawn this frame
+		interpView_t		views[INTERP_MAX_VIEWS];
+		idList<int>			entities;			// definitions that moved in this tic or the one before
+		idList<int>			lights;
+	} frameInterp_t;
+	frameInterp_t			interp;
+	// End of Code Modification - Uncapped Frame Rate
 
 	idBlockAlloc<areaReference_t, 1024> areaReferenceAllocator;
 	idBlockAlloc<idInteraction, 256>	interactionAllocator;

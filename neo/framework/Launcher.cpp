@@ -311,9 +311,12 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0, false,
 		"Monsters flinch from hits and turn their head and upper body towards their target,\n"
 		"on top of their normal animations. Single player only. CPU cost: very low." },
-	{ "jobs", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, false,
-		"Spreads work (e.g. character skinning, recording the renderer's passes) over several CPU cores.\n"
-		"Usually faster on modern CPUs." },
+	// Code Modification - CPU Cores Default: on by default. The key was "jobs"; under the new one a choice saved while it was off by
+	// default is ignored once.
+	{ "cpuCores", "Multithreading", "Performance", GFX_SLIDER_THREADS, "Threads", 0, true,
+		"Spreads work (posing the monsters, recording the renderer's passes) over several CPU cores and prepares\n"
+		"the next frame while the graphics card is fed the last one." },
+	// End of Code Modification - CPU Cores Default
 	// Code Modification - Launcher Vulkan Renderer
 	{ "vkDynamicResolution", "Dynamic resolution", NULL, GFX_SLIDER_FPS, "Target FPS", 60, true,
 		"When the graphics card can't keep the target frame rate, the 3D view is rendered at a lower\n"
@@ -1260,6 +1263,10 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 
 	// --- performance ---
 	GFX_SET( "com_jobs", g[ GFX_JOBS ].on ? "1" : "0" );
+	// Code Modification - CPU Cores Default
+	GFX_SET( "r_renderThread", g[ GFX_JOBS ].on ? "1" : "0" );
+	GFX_SET( "com_coresVersion", "1" );	// the choice made here counts
+	// End of Code Modification - CPU Cores Default
 	if ( g[ GFX_JOBS ].on ) {
 		GFX_SET( "com_jobThreads", va( "%d", (int)( g[ GFX_JOBS ].value + 0.5f ) ) );
 	}

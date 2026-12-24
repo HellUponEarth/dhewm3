@@ -895,7 +895,8 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 
 		// generate a lighted surface and add it
 		if ( shader->ReceivesLighting() ) {
-			if ( tri->ambientViewCount == tr.viewCount ) {
+			// Code Modification - Parallel Monsters: a monster's list is made only if AddActiveInteraction() needs it
+			if ( tri->ambientViewCount == tr.viewCount && !entityDef->dynamicModel ) {
 				sint->lightTris = R_CreateLightTris( entityDef, tri, lightDef, shader, sint->cullInfo );
 			} else {
 				// this will be calculated when sint->ambientTris is actually in view
@@ -1008,6 +1009,19 @@ void idInteraction::AddActiveInteraction( void ) {
 		// see if the base surface is visible, we may still need to add shadows even if empty
 		if ( !lightScissorsEmpty && sint->ambientTris && sint->ambientTris->ambientViewCount == tr.viewCount ) {
 
+			// Code Modification - Parallel Monsters: the list of triangles that face the light is only drawn for translucent surfaces,
+			// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
+			// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
+			if ( entityDef->dynamicModel && sint->lightTris == LIGHT_TRIS_DEFERRED && sint->ambientTris->ambientCache
+				&& sint->shader->Coverage() != MC_TRANSLUCENT && !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) {
+				const idMaterial *shader = sint->shader;
+				R_GlobalShaderOverride( &shader );
+				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );
+				R_LinkLightSurf( local ? &vLight->localInteractions : &vLight->globalInteractions, sint->ambientTris,
+					vEntity, lightDef, shader, lightScissor, false );
+			} else {
+			// End of Code Modification - Parallel Monsters
+
 			// make sure we have created this interaction, which may have been deferred
 			// on a previous use that only needed the shadow
 			if ( sint->lightTris == LIGHT_TRIS_DEFERRED ) {
@@ -1078,6 +1092,7 @@ void idInteraction::AddActiveInteraction( void ) {
 					}
 				}
 			}
+			}	// Code Modification - Parallel Monsters
 		}
 
 		// Code Modification - Vulkan Renderer Stage 12: collect the original surfaces as shadow casters; the

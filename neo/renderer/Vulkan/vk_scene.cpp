@@ -667,12 +667,8 @@ static int VK_StaticGeometryIndex( int slot ) {
 // BLAS is reused without a refit while the snapshot is unchanged (vk_raytrace.cpp), so the saving of not
 // re-skinning it is kept. An entity the game stopped updating ages into the static path as it always did.
 static bool VK_IsKeptPoseBlock( const drawSurf_t *surf ) {
-	const idRenderEntityLocal *def = surf->space ? surf->space->entityDef : NULL;
-	if ( !def ) {
-		return false;
-	}
-	const int since = tr.frameCount - def->keptPoseFrame;
-	return since >= 0 && since <= 2;
+	// from the snapshot: with r_renderThread the game may be freeing the entityDef right now
+	return surf->space && surf->space->entityDef && surf->space->keptPose;
 }
 // End of Code Modification - Kept Pose Streaming
 
@@ -684,7 +680,7 @@ static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *
 		return false;
 	}
 	const int age = tr.frameCount - block->allocFrame;
-	return ( age >= 0 && age <= 2 ) || VK_IsKeptPoseBlock( surf );	// Code Modification - Kept Pose Streaming
+	return ( age >= 0 && age <= surf->space->animatedAge ) || VK_IsKeptPoseBlock( surf );	// Code Modification - Kept Pose Streaming
 }
 // End of Code Modification - Animated Geometry
 
@@ -782,8 +778,12 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	} else {
 	// End of Code Modification - Cheaper Monsters
 	const glIndex_t *ix = (const glIndex_t *)indexes;
+	// one growth check instead of one per index, this runs for every monster in every frame
+	const size_t firstIndex = vks.dynamicIndexes.size();
+	vks.dynamicIndexes.resize( firstIndex + tri->numIndexes );
+	uint32_t *out = vks.dynamicIndexes.data() + firstIndex;
 	for ( int i = 0; i < tri->numIndexes; i++ ) {
-		vks.dynamicIndexes.push_back( (uint32_t)ix[i] );
+		out[i] = (uint32_t)ix[i];
 	}
 	}	// Code Modification - Cheaper Monsters
 	int index = (int)vks.geometries.size();

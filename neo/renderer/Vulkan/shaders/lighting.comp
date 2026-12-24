@@ -92,6 +92,41 @@ shared vec3 sharedLit[64];
 #include "rt_shadow.glsl"
 // End of Code Modification - Vulkan Renderer Stage 6
 
+// Code Modification - Fewer Shadow Rays: a shadow ray towards the light's disc, see LightPixel()
+float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise ) {
+	vec3 target = l.origin.xyz;
+	if ( lc.shadow.z > 0.0 ) {
+		// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
+		vec3 ld = normalize( l.origin.xyz - p );
+		vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
+		vec3 b = cross( ld, t );
+		float a = noise * 6.28318531;
+		float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
+		target += ( t * cos( a ) + b * sin( a ) ) * r;
+	}
+	return TraceShadowMask( rayOrigin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+}
+
+// The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray)
+// are traced as always. The last ray goes to one of the others, picked at random by brightness and weighted up by
+// how unlikely the pick was, so the average over the frames TAA blends is the same light as with every ray. A
+// pixel with no more lights than rays is lit exactly as before.
+// weighted pick of one light out of a stream, with a single random number
+void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout vec4 pickedColor, inout uint pickedLight ) {
+	float chance = color.w / sum;
+	if ( pick < chance ) {
+		pickedColor = color;
+		pickedLight = light;
+		pick /= chance;
+	} else {
+		pick = ( pick - chance ) / max( 1.0 - chance, 1e-6 );
+	}
+}
+
+const uint MAX_SHADOW_RAYS = 8u;
+const float NEGLIGIBLE_LIGHT = 0.001;	// a quarter of an 8 bit step: the faint rim of a light's volume
+// End of Code Modification - Fewer Shadow Rays
+
 vec3 LightPixel( ivec2 pixel ) {
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
@@ -124,6 +159,16 @@ vec3 LightPixel( ivec2 pixel ) {
 	uint base = tile * ( lc.counts.w + 1u );
 	uint count = tileLights[base];
 	vec3 total = vec3( 0.0 );
+	// Code Modification - Fewer Shadow Rays
+	uint rayBudget = min( uint( lc.shadow.w ), MAX_SHADOW_RAYS );	// 0: one ray per light
+	uint keptLight[MAX_SHADOW_RAYS];
+	vec4 keptColor[MAX_SHADOW_RAYS];	// a: brightness
+	uint numKept = 0u;
+	float otherSum = 0.0;
+	float pick = InterleavedGradientNoise( vec2( pixel ) + vec2( 47.0, 17.0 ), lc.options.y );
+	vec4 pickedColor = vec4( 0.0 );
+	uint pickedLight = 0u;
+	// End of Code Modification - Fewer Shadow Rays
 	for ( uint i = 0u; i < count; i++ ) {
 		Light l = lights[tileLights[base + 1u + i]];
 		if ( pixel.x < l.rect.x || pixel.x > l.rect.z || pixel.y < l.rect.y || pixel.y > l.rect.w ) {
@@ -168,19 +213,58 @@ vec3 LightPixel( ivec2 pixel ) {
 			color *= mix( 1.0, open, lc.ssdo.y );
 		}
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
-			vec3 target = l.origin.xyz;
-			if ( lc.shadow.z > 0.0 ) {
-				// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
-				vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
-				vec3 b = cross( ld, t );
-				float a = noise * 6.28318531;
-				float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
-				target += ( t * cos( a ) + b * sin( a ) ) * r;
+			// Code Modification - Fewer Shadow Rays
+			if ( rayBudget > 0u ) {
+				float brightness = max( color.r, max( color.g, color.b ) );
+				if ( brightness < NEGLIGIBLE_LIGHT ) {
+					continue;
+				}
+				uint light = tileLights[base + 1u + i];
+				if ( numKept < rayBudget ) {
+					keptLight[numKept] = light;
+					keptColor[numKept] = vec4( color, brightness );
+					numKept++;
+					continue;
+				}
+				// the weakest of the kept lights makes room for a brighter one
+				uint weakest = 0u;
+				for ( uint k = 1u; k < numKept; k++ ) {
+					weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+				}
+				vec4 other = vec4( color, brightness );
+				if ( brightness > keptColor[weakest].w ) {
+					uint swapLight = keptLight[weakest];
+					vec4 swapColor = keptColor[weakest];
+					keptLight[weakest] = light;
+					keptColor[weakest] = other;
+					light = swapLight;
+					other = swapColor;
+				}
+				otherSum += other.w;
+				ReservoirAdd( other, light, otherSum, pick, pickedColor, pickedLight );
+				continue;
 			}
-			color *= TraceShadowMask( rayOrigin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+			// End of Code Modification - Fewer Shadow Rays
+			color *= TraceLight( l, p, rayOrigin, noise );
 		}
 		total += color;
 	}
+	// Code Modification - Fewer Shadow Rays
+	if ( otherSum > 0.0 ) {
+		// one more light than rays: the weakest kept one shares the last ray with the others
+		uint weakest = 0u;
+		for ( uint k = 1u; k < numKept; k++ ) {
+			weakest = keptColor[k].w < keptColor[weakest].w ? k : weakest;
+		}
+		otherSum += keptColor[weakest].w;
+		ReservoirAdd( keptColor[weakest], keptLight[weakest], otherSum, pick, pickedColor, pickedLight );
+		keptLight[weakest] = pickedLight;
+		keptColor[weakest] = pickedColor * ( otherSum / pickedColor.w );
+	}
+	for ( uint k = 0u; k < numKept; k++ ) {
+		total += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise );
+	}
+	// End of Code Modification - Fewer Shadow Rays
 	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse. The gather's SH holds the irradiance E
 	// around the pixel; E / pi for the normal is the cosine weighted average radiance, which lights the
 	// albedo the way a direct light of that color would. SSDO's visibility restores the small scale

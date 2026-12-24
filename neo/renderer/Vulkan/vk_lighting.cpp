@@ -56,6 +56,11 @@ idCVar r_vkShadowSoftness( "r_vkShadowSoftness", "4", CVAR_RENDERER | CVAR_FLOAT
 	"Vulkan renderer: radius in world units of the lights for soft ray traced shadows (one ray per pixel per "
 	"light, smoothed by the temporal upscaler); 0 gives Doom 3's hard shadows", 0.0f, 64.0f );
 // End of Code Modification - Vulkan Renderer Doom Look
+// Code Modification - Fewer Shadow Rays
+idCVar r_vkShadowRays( "r_vkShadowRays", "3", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"most shadow rays per pixel: where more lights than this overlap, the brightest keep their own ray and the others "
+	"take turns, which adds a little noise there. 0 = one ray for every light", 0, 8, idCmdSystem::ArgCompletion_Integer<0,8> );
+// End of Code Modification - Fewer Shadow Rays
 idCVar r_vkShadowBias( "r_vkShadowBias", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: world units a shadow ray starts off its surface", 0.0f, 16.0f );
 idCVar r_vkShadowBiasScale( "r_vkShadowBiasScale", "0.001", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -890,6 +895,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.shadow[0] = r_vkShadowBias.GetFloat();
 	c.shadow[1] = r_vkShadowBiasScale.GetFloat();
 	c.shadow[2] = r_vkShadowSoftness.GetFloat();
+	c.shadow[3] = (float)idMath::ClampInt( 0, 8, r_vkShadowRays.GetInteger() );	// Code Modification - Fewer Shadow Rays
 	c.ssdo[0] = r_vkSSDORadius.GetFloat();
 	c.ssdo[1] = r_vkSSDOStrength.GetFloat();
 	c.ssdo[2] = 0.5f;	// world units a sample must be behind the surface before it counts as occluded

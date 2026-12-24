@@ -60,7 +60,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
 
-idCVar r_renderThread( "r_renderThread", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+idCVar r_renderThread( "r_renderThread", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"frame pipelining: 1 = the back end of a frame runs on its own thread while the game logic of the next "
 	"frame runs, 0 = original order (back end inside EndFrame)" );
 idCVar r_showRenderThread( "r_showRenderThread", "0", CVAR_RENDERER | CVAR_BOOL,

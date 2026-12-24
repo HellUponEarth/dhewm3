@@ -147,6 +147,18 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	interactionTable = 0;
 	interactionTableWidth = 0;
 	interactionTableHeight = 0;
+
+	// Code Modification - Uncapped Frame Rate
+	interp.active = interp.applied = false;
+	interp.tic = 0;
+	interp.fraction = 1.0f;
+	interp.pass = 0;
+	interp.numViews = 0;
+	for ( int i = 0; i < INTERP_MAX_VIEWS; i++ ) {
+		interp.views[i].prevTic = interp.views[i].tic = -1;
+		interp.views[i].drawnTime = -1;
+	}
+	// End of Code Modification - Uncapped Frame Rate
 }
 
 /*
@@ -295,6 +307,8 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			}
 		}
 
+		R_Interp_EntityUpdate( this, def, re );	// Code Modification - Uncapped Frame Rate
+
 		// save any decals if the model is the same, allowing marks to move with entities
 		if ( def->parms.hModel == re->hModel ) {
 			R_FreeEntityDefDerivedData( def, true, true );
@@ -354,6 +368,7 @@ void idRenderWorldLocal::FreeEntityDef( qhandle_t entityHandle ) {
 	}
 
 	R_FreeEntityDefDerivedData( def, false, false );
+	R_Interp_FreePose( def );	// Code Modification - Uncapped Frame Rate
 
 	if ( session->writeDemo && def->archived ) {
 		WriteFreeEntity( entityHandle );
@@ -454,6 +469,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
+			R_Interp_LightUpdate( this, light, rlight );	// Code Modification - Uncapped Frame Rate
 			R_FreeLightDefDerivedData( light );
 		}
 	} else {
@@ -748,6 +764,13 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	copy = *renderView;
+	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
+	// this one. The game's own values are back in place before this returns.
+	if ( interp.active ) {
+		R_Interp_View( this, copy );
+		renderView = &copy;
+	}
+	// End of Code Modification - Uncapped Frame Rate
 
 	// skip front end rendering work, which will result
 	// in only gui drawing
@@ -758,6 +781,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	if ( renderView->fov_x <= 0 || renderView->fov_y <= 0 ) {
 		common->Error( "idRenderWorld::RenderScene: bad FOVs: %f, %f", renderView->fov_x, renderView->fov_y );
 	}
+
+	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
 
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();
@@ -866,6 +891,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		}
 	}
 #endif
+
+	R_Interp_RestoreWorld( this );	// Code Modification - Uncapped Frame Rate
 
 	int endTime = Sys_Milliseconds();
 

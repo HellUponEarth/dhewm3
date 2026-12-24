@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineCore.h" // Code Modification - Render Thread
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
 #include "framework/Session_local.h"
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
@@ -2639,6 +2640,7 @@ void idSessionLocal::Draw() {
 		bool gameDraw = false;
 		// normal drawing for both single and multi player
 		if ( !com_skipGameDraw.GetBool() && GetLocalClientNum() >= 0 ) {
+			R_Interp_BeginFrame( rw, Com_TicFraction( lastGameTic ) );	// Code Modification - Uncapped Frame Rate
 			// draw the game view
 			int	start = Sys_Milliseconds();
 			gameDraw = game->Draw( GetLocalClientNum() );
@@ -2749,6 +2751,31 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	insideUpdateScreen = false;
 }
 
+// Code Modification - Uncapped Frame Rate
+int GLimp_GetSwapInterval();
+float GLimp_GetDisplayRefresh();
+
+idCVar com_uncapFPS( "com_uncapFPS", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"1 = draw as many frames as the machine manages, smoothed between the game's 60 updates a second (shows the "
+	"world up to 1/60 s later, costs CPU time for every extra frame), 0 = one frame per game update, 60 at most" );
+
+// Only single player gameplay: the menus have nothing to smooth, multiplayer has its own prediction, and demos,
+// AVI captures and the debug pacing cvars need one frame per tic.
+bool Com_UncappedFrames() {
+	if ( !com_uncapFPS.GetBool() || !sessLocal.IsPlayingSinglePlayer() ) {
+		return false;
+	}
+	// a 60 Hz display with vsync shows 60 frames either way, so it keeps the original pacing and its lower delay
+	return GLimp_GetSwapInterval() == 0 || fabsf( 60.0f - GLimp_GetDisplayRefresh() ) >= 1.0f;
+}
+
+bool idSessionLocal::IsPlayingSinglePlayer() const {
+	return mapSpawned && !guiActive && !insideExecuteMapChange && !readDemo && !writeDemo && !cmdDemoFile && !aviCaptureMode
+		&& com_fixedTic.GetInteger() == 0 && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0
+		&& !Studio_IsEditing() && !idAsyncNetwork::IsActive();
+}
+// End of Code Modification - Uncapped Frame Rate
+
 /*
 ===============
 idSessionLocal::Frame
@@ -2837,6 +2864,15 @@ void idSessionLocal::Frame() {
 	if ( com_fixedTic.GetInteger() ) {
 		minTic = latchedTicNumber;
 	}
+
+	// Code Modification - Uncapped Frame Rate: don't wait for the next tic. Without a new one no game logic runs below, and
+	// the frame shows the world a bit further on the way to the last tic.
+	const bool uncapped = Com_UncappedFrames();
+	R_Interp_SetActive( rw, uncapped );
+	if ( uncapped ) {
+		minTic = latchedTicNumber;
+	}
+	// End of Code Modification - Uncapped Frame Rate
 
 	while( 1 ) {
 		latchedTicNumber = com_ticNumber;
@@ -2946,7 +2982,7 @@ void idSessionLocal::Frame() {
 	// force only one game frame update this frame.  the game code requests this after skipping cinematics
 	// so we come back immediately after the cinematic is done instead of a few frames later which can
 	// cause sounds played right after the cinematic to not play.
-	if ( syncNextGameFrame ) {
+	if ( syncNextGameFrame && ( !uncapped || latchedTicNumber > lastGameTic ) ) {	// Code Modification - Uncapped Frame Rate: only when a tic is due
 		lastGameTic = latchedTicNumber - 1;
 		syncNextGameFrame = false;
 	}
@@ -2968,6 +3004,7 @@ void idSessionLocal::Frame() {
 	}
 	// End of Code Modification - Render Thread
 	for ( i = 0 ; i < gameTicsToRun ; i++ ) {
+		R_Interp_BeginTic( rw );	// Code Modification - Uncapped Frame Rate
 		RunGameTic();
 		if ( !mapSpawned ) {
 			// exited game play

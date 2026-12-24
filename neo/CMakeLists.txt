@@ -664,6 +664,8 @@ set(src_renderer
 	renderer/RenderSystem.cpp
 	renderer/RenderSystem_init.cpp
 	renderer/RenderThread.cpp		# Code Modification - Render Thread
+	renderer/FrameInterpolation.cpp	# Code Modification - Uncapped Frame Rate
+	renderer/FrameInterpolation.h	# Code Modification - Uncapped Frame Rate
 	renderer/ImageStreaming.cpp		# Code Modification - Texture Streaming
 	renderer/RenderWorld.cpp
 	renderer/RenderWorld_demo.cpp

@@ -11,7 +11,7 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Job graph, memory system, SoA math | Done (PR 83) |
-| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, off by default until tested in game) |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, on by default) |
 | 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streaming`, off by default until tested in game) |
 | 4 | Geometry and BLAS streaming | Later: Doom 3 levels fit in memory, so it only pays off for large mod levels |
 
@@ -41,7 +41,10 @@ the thread-safety rules jobs must follow).
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `com_jobs` | `0` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `com_jobs` | `1` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `r_jobsMonsters` | `1` | With `com_jobs 1`: skins every animated model in view, tangents included, in one parallel batch. `0` skins them one after the other. |
+| `com_uncapFPS` | `1` | Single player draws frames between the 60 game tics a second, see below. `0` is one frame per tic. |
+| `com_maxFPS` | `0` | With `com_uncapFPS`: most frames per second, `0` = no limit (vsync still applies). |
 | `com_jobThreads` | `0` | Worker threads; `0` = logical cores - 1. |
 | `com_jobSpin` | `2000` | Pause loops an idle worker polls for new work before it sleeps. Waking a thread costs several microseconds, more than many small jobs take. `0` sleeps at once. |
 
@@ -130,7 +133,7 @@ tics when the render thread is on, because the previous frame's ImGui draw data 
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `r_renderThread` | `0` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
+| `r_renderThread` | `1` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
 | `r_showRenderThread` | `0` | Prints once a second how many back ends ran on the render thread, how many on the main thread, and how long the main thread waited. |
 
 Cost: one thread (8 MB stack) once enabled, a few microseconds per frame for the hand-off and the image /
@@ -197,3 +200,20 @@ constants) and the update returns at once.
 
 **Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
 old and new texture yet). `listImages` shows the full size of streamed images.
+
+## Multi-core defaults
+
+`com_jobs` and `r_renderThread` are on by default. Configs archive every cvar, so `com_coresVersion` moves an older config
+to them once; turning them off after that sticks. The launcher's Multithreading switch sets both.
+
+## Frames between the game tics (`com_uncapFPS`)
+
+The game logic stays at 60 tics a second. Every frame shows the camera, the moving entities and lights and the joints of
+animated models part of the way from the previous tic to the current one (`renderer/FrameInterpolation.cpp`). The game never
+sees these values: they are in place only while `RenderScene` runs.
+
+- The picture is up to one tic (16.7 ms) behind the original pacing.
+- Every extra frame skins the visible monsters again, on the job threads.
+- Teleports and camera cuts are not blended (128 units or 60 degrees in one tic).
+- Models the game rebuilds itself (cloth, breaking glass, liquids) still move 60 times a second.
+- Off in menus, multiplayer, demos, AVI captures and editors, and on a 60 Hz display with vsync, where it could show nothing more.

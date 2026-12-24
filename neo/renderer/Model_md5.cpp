@@ -375,6 +375,23 @@ typedef struct {
 	bool					deriveTangents;
 } md5SkinJob_t;
 
+// Code Modification - Parallel Monsters: while the batch is open, InstantiateDynamicModel() only allocates and queues its
+// meshes. One job list then skins the meshes of every monster in view, so the cores share a crowd evenly instead
+// of taking turns monster by monster. The snapshots have no vertexes and no bounds before the batch ends.
+typedef struct {
+	bool							open;
+	idList<md5SkinJob_t>			jobs;
+	idList<idRenderModelStatic *>	models;		// the snapshot each job belongs to
+} md5SkinBatch_t;
+static md5SkinBatch_t md5Batch;
+
+void R_MD5_BeginSkinBatch( void ) {
+	md5Batch.jobs.SetNum( 0, false );
+	md5Batch.models.SetNum( 0, false );
+	md5Batch.open = true;
+}
+// End of Code Modification - Parallel Monsters
+
 /*
 ====================
 idMD5Mesh::PrepareSurfaceForJob
@@ -482,6 +499,22 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 
 // End of Code Modification - Job System
 
+
+// Code Modification - Parallel Monsters
+void R_MD5_EndSkinBatch( void ) {
+	md5Batch.open = false;
+	const int numJobs = md5Batch.jobs.Num();
+	if ( numJobs == 0 ) {
+		return;
+	}
+	jobSystem->ParallelFor( "md5SkinBatch", idMD5Mesh::SkinSurfacesJob, md5Batch.jobs.Ptr(), numJobs, 1 );
+	// in the queued order, so the bounds are what the serial path gets
+	for ( int i = 0; i < numJobs; i++ ) {
+		md5Batch.models[i]->bounds.AddPoint( md5Batch.jobs[i].tri->bounds[0] );
+		md5Batch.models[i]->bounds.AddPoint( md5Batch.jobs[i].tri->bounds[1] );
+	}
+}
+// End of Code Modification - Parallel Monsters
 
 /*
 ====================
@@ -937,6 +970,9 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 	md5SkinJob_t *skinJobs = NULL;
 	int numSkinJobs = 0;
 	const bool deriveTangents = !r_useDeferredTangents.GetBool();
+	if ( md5Batch.open ) {
+		// every mesh goes into the batch, see R_MD5_BeginSkinBatch()
+	} else	// Code Modification - Parallel Monsters
 	if ( jobSystem->IsMultithreaded() && r_jobsSkinningMinVerts.GetInteger() > 0 && meshes.Num() > 1 ) {
 		int totalVerts = 0;
 		for ( i = 0; i < meshes.Num(); i++ ) {
@@ -983,6 +1019,22 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			surf->id = i;
 		}
 
+
+		// Code Modification - Parallel Monsters: allocate now, skinned with all other monsters by R_MD5_EndSkinBatch().
+		// The tangents were left for the main thread, one surface at a time, when the surface was drawn first: the
+		// largest part of its work with a crowd on screen. A surface drawn lit needs them anyway.
+		if ( md5Batch.open ) {
+			md5SkinJob_t job;
+			job.mesh = mesh;
+			job.deriveTangents = deriveTangents || shader->ReceivesLighting();
+			job.tri = mesh->PrepareSurfaceForJob( ent, surf, job.deriveTangents );
+			job.joints = ent->joints;
+			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+			md5Batch.jobs.Append( job );
+			md5Batch.models.Append( staticModel );
+			continue;
+		}
+		// End of Code Modification - Parallel Monsters
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {

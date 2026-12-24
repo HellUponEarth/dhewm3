@@ -236,6 +236,17 @@ public:
 	idInteraction *			lastInteraction;
 
 	struct doublePortal_s *	foggedPortals;
+
+	// Code Modification - Uncapped Frame Rate: the state one tic back, see FrameInterpolation.cpp
+	int						interpTic;
+	bool					interpListed;
+	bool					interpApplied;
+	int						interpPass;
+	idVec3					interpOrigin;
+	idMat3					interpAxis;
+	idVec3					interpSavedOrigin;
+	idMat3					interpSavedAxis;
+	// End of Code Modification - Uncapped Frame Rate
 };
 
 
@@ -272,6 +283,7 @@ public:
 	// Code Modification - Unchanged Pose: hash of parms.joints when the entity was last updated, so an update
 	// with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
 	uint64_t				jointsHash;
+	int						preparedViewCount;	// Code Modification - Parallel Monsters: skinned ahead for this view
 	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
 	// End of Code Modification - Unchanged Pose
 
@@ -297,6 +309,25 @@ public:
 	idInteraction *			lastInteraction;
 
 	bool					needsPortalSky;
+
+	// Code Modification - Uncapped Frame Rate: the state one tic back, see FrameInterpolation.cpp
+	int						interpTic;				// the tic that changed the entity last
+	bool					interpListed;			// in the world's list of moving entities
+	bool					interpApplied;			// parms hold an in-between transform, the game's is saved
+	int						interpPass;
+	idVec3					interpOrigin;			// before interpTic
+	idMat3					interpAxis;
+	idVec3					interpSavedOrigin;
+	idMat3					interpSavedAxis;
+	idJointMat *			poseJoints[2];			// the poses of the last two tics it was drawn in
+	int						poseTic[2];
+	int						poseCur;
+	int						poseNumJoints;
+	const idRenderModel *	poseModel;
+	bool					poseMoved;				// the two poses differ
+	bool					poseBlended;			// dynamicModel shows an in-between pose
+	int						poseBlendFrame;
+	// End of Code Modification - Uncapped Frame Rate
 };
 
 
@@ -391,6 +422,8 @@ typedef struct viewEntity_s {
 	// logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the
 	// viewEntity is created) and uses entityDef only as an identity, never dereferences it.
 	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
+	bool				keptPose;				// the game still updates the entity, but its pose did not change (keptPoseFrame)
+	int					animatedAge;			// a skinned vertex block up to this many frames old is this entity's current one
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
@@ -1230,6 +1263,10 @@ void R_ListRenderEntityDefs_f( const idCmdArgs &args );
 
 bool R_IssueEntityDefCallback( idRenderEntityLocal *def );
 idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def );
+// Code Modification - Parallel Monsters (Model_md5.cpp)
+void R_MD5_BeginSkinBatch( void );
+void R_MD5_EndSkinBatch( void );
+// End of Code Modification - Parallel Monsters
 
 viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def );
 viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def );

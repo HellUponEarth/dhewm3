@@ -34,6 +34,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "renderer/tr_local.h"
+#include "framework/JobSystem.h"	// Code Modification - Parallel Monsters
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 #include "Model_local.h"
@@ -427,6 +429,11 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 
 	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the entityDef
 	vModel->hModel = def->parms.hModel;
+	// one frame of slack for a back end that runs behind the front end, one more as before, and the frames
+	// com_uncapFPS drew since the last tic, in which nothing is updated
+	vModel->animatedAge = 2 + R_Interp_FramesSinceTic();	// Code Modification - Uncapped Frame Rate
+	const int sinceKept = tr.frameCount - def->keptPoseFrame;
+	vModel->keptPose = sinceKept >= 0 && sinceKept <= vModel->animatedAge;
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
 	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
@@ -1145,6 +1152,32 @@ bool R_IssueEntityDefCallback( idRenderEntityLocal *def ) {
 	return update;
 }
 
+// Code Modification - Parallel Monsters
+static idList<idRenderEntityLocal *> preparedModels;		// their snapshots wait for the skinning batch
+
+// moved out of R_EntityDefDynamicModel() unchanged, it reads the skinned vertexes
+static void R_FinishDynamicModel( idRenderEntityLocal *def ) {
+	// add any overlays to the snapshot of the dynamic model
+	if ( def->overlay && !r_skipOverlays.GetBool() ) {
+		def->overlay->AddOverlaySurfacesToModel( def->cachedDynamicModel );
+	} else {
+		idRenderModelOverlay::RemoveOverlaySurfacesFromModel( def->cachedDynamicModel );
+	}
+
+	if ( r_checkBounds.GetBool() ) {
+		idBounds b = def->cachedDynamicModel->Bounds();
+		if (	b[0][0] < def->referenceBounds[0][0] - CHECK_BOUNDS_EPSILON ||
+				b[0][1] < def->referenceBounds[0][1] - CHECK_BOUNDS_EPSILON ||
+				b[0][2] < def->referenceBounds[0][2] - CHECK_BOUNDS_EPSILON ||
+				b[1][0] > def->referenceBounds[1][0] + CHECK_BOUNDS_EPSILON ||
+				b[1][1] > def->referenceBounds[1][1] + CHECK_BOUNDS_EPSILON ||
+				b[1][2] > def->referenceBounds[1][2] + CHECK_BOUNDS_EPSILON ) {
+			common->Printf( "entity %i dynamic model exceeded reference bounds\n", def->index );
+		}
+	}
+}
+// End of Code Modification - Parallel Monsters
+
 /*
 ===================
 R_EntityDefDynamicModel
@@ -1155,7 +1188,7 @@ Returns the cached dynamic model if present, otherwise creates
 it and any necessary overlays
 ===================
 */
-idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
+static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning ) {	// Code Modification - Parallel Monsters
 	bool callbackUpdate;
 
 	// allow deferred entities to construct themselves
@@ -1164,6 +1197,11 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 	} else {
 		callbackUpdate = false;
 	}
+
+	// Code Modification - Uncapped Frame Rate: the pose between two tics while a scene is drawn
+	renderEntity_t interpCopy;
+	const renderEntity_t *poseParms = R_Interp_Pose( def, interpCopy );
+	// End of Code Modification - Uncapped Frame Rate
 
 	idRenderModel *model = def->parms.hModel;
 
@@ -1193,28 +1231,18 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 		// End of Code Modification - Render Thread
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
-		def->cachedDynamicModel = model->InstantiateDynamicModel( &def->parms, tr.viewDef, def->cachedDynamicModel );
+		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
 
 		if ( def->cachedDynamicModel ) {
 
-			// add any overlays to the snapshot of the dynamic model
-			if ( def->overlay && !r_skipOverlays.GetBool() ) {
-				def->overlay->AddOverlaySurfacesToModel( def->cachedDynamicModel );
+			// Code Modification - Parallel Monsters: a queued snapshot has no vertexes yet, R_PrepareAnimatedModels() does
+			// this part after the batch
+			if ( deferSkinning ) {
+				preparedModels.Append( def );
 			} else {
-				idRenderModelOverlay::RemoveOverlaySurfacesFromModel( def->cachedDynamicModel );
+				R_FinishDynamicModel( def );
 			}
-
-			if ( r_checkBounds.GetBool() ) {
-				idBounds b = def->cachedDynamicModel->Bounds();
-				if (	b[0][0] < def->referenceBounds[0][0] - CHECK_BOUNDS_EPSILON ||
-						b[0][1] < def->referenceBounds[0][1] - CHECK_BOUNDS_EPSILON ||
-						b[0][2] < def->referenceBounds[0][2] - CHECK_BOUNDS_EPSILON ||
-						b[1][0] > def->referenceBounds[1][0] + CHECK_BOUNDS_EPSILON ||
-						b[1][1] > def->referenceBounds[1][1] + CHECK_BOUNDS_EPSILON ||
-						b[1][2] > def->referenceBounds[1][2] + CHECK_BOUNDS_EPSILON ) {
-					common->Printf( "entity %i dynamic model exceeded reference bounds\n", def->index );
-				}
-			}
+			// End of Code Modification - Parallel Monsters
 		}
 
 		def->dynamicModel = def->cachedDynamicModel;
@@ -1235,6 +1263,54 @@ idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
 
 	return def->dynamicModel;
 }
+
+// Code Modification - Parallel Monsters
+static idScreenRect R_CalcEntityScissorRectangle( viewEntity_t *vEntity );
+
+idCVar r_jobsMonsters( "r_jobsMonsters", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with com_jobs 1: skin all animated models of a view in one parallel batch before the surfaces are added, "
+	"0 = one model after the other" );
+
+idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def ) {
+	// asking the callback again could throw the prepared snapshot away
+	if ( tr.viewDef && def->preparedViewCount == tr.viewCount && def->dynamicModel ) {
+		return def->dynamicModel;
+	}
+	return R_BuildDynamicModel( def, false );
+}
+
+// Skins every animated model that is on screen, in parallel, before R_AddModelSurfaces() walks the entities.
+// The callbacks (the game's joint blending) and the allocations stay on the main thread, in the same order.
+static void R_PrepareAnimatedModels( void ) {
+	if ( !r_jobsMonsters.GetBool() || !jobSystem->IsMultithreaded() ) {
+		return;
+	}
+	preparedModels.SetNum( 0, false );
+	R_MD5_BeginSkinBatch();
+	for ( viewEntity_t *vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
+		idRenderEntityLocal *def = vEntity->entityDef;
+		// plain MD5 monsters only: other models depend on the view or the time group's clock
+		if ( !def->parms.joints || !def->parms.hModel || def->parms.timeGroup || def->parms.xrayIndex
+			|| def->parms.hModel->IsDynamicModel() != DM_CACHED || vEntity->scissorRect.IsEmpty() ) {
+			continue;
+		}
+		if ( r_useEntityScissors.GetBool() ) {
+			idScreenRect rect = vEntity->scissorRect;
+			rect.Intersect( R_CalcEntityScissorRectangle( vEntity ) );
+			if ( rect.IsEmpty() ) {
+				continue;
+			}
+		}
+		game->SelectTimeGroup( def->parms.timeGroup );
+		R_BuildDynamicModel( def, true );
+		def->preparedViewCount = tr.viewCount;
+	}
+	R_MD5_EndSkinBatch();
+	for ( int i = 0; i < preparedModels.Num(); i++ ) {
+		R_FinishDynamicModel( preparedModels[i] );
+	}
+}
+// End of Code Modification - Parallel Monsters
 
 /*
 =================
@@ -1585,6 +1661,8 @@ void R_AddModelSurfaces( void ) {
 	// clear the ambient surface list
 	tr.viewDef->numDrawSurfs = 0;
 	tr.viewDef->maxDrawSurfs = 0;	// will be set to INITIAL_DRAWSURFS on R_AddDrawSurf
+
+	R_PrepareAnimatedModels();	// Code Modification - Parallel Monsters
 
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)

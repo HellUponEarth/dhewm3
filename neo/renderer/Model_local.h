@@ -176,6 +176,7 @@ private:
 	// unchanged as the original single-threaded path.
 	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
+	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
 };
 

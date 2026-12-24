@@ -42,6 +42,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	dynamicModelFrameCount	= 0;
 	cachedDynamicModel		= NULL;
 	jointsHash				= 0;	// Code Modification - Unchanged Pose
+	preparedViewCount		= -1;	// Code Modification - Parallel Monsters
 	keptPoseFrame			= -1000;	// Code Modification - Kept Pose Streaming
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
@@ -53,6 +54,22 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	firstInteraction		= NULL;
 	lastInteraction			= NULL;
 	needsPortalSky			= false;
+	// Code Modification - Uncapped Frame Rate
+	interpTic				= -1;
+	interpListed			= false;
+	interpApplied			= false;
+	interpPass				= 0;
+	poseJoints[0]			= NULL;
+	poseJoints[1]			= NULL;
+	poseTic[0]				= -1;
+	poseTic[1]				= -1;
+	poseCur					= 0;
+	poseNumJoints			= 0;
+	poseModel				= NULL;
+	poseMoved				= false;
+	poseBlended				= false;
+	poseBlendFrame			= -1;
+	// End of Code Modification - Uncapped Frame Rate
 }
 
 void idRenderEntityLocal::FreeRenderEntity() {
@@ -103,6 +120,12 @@ idRenderLightLocal::idRenderLightLocal() {
 	foggedPortals			= NULL;
 	firstInteraction		= NULL;
 	lastInteraction			= NULL;
+	// Code Modification - Uncapped Frame Rate
+	interpTic				= -1;
+	interpListed			= false;
+	interpApplied			= false;
+	interpPass				= 0;
+	// End of Code Modification - Uncapped Frame Rate
 }
 
 void idRenderLightLocal::FreeRenderLight() {

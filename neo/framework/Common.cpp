@@ -114,6 +114,10 @@ idCVar com_showAsyncStats( "com_showAsyncStats", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR
 idCVar com_showSoundDecoders( "com_showSoundDecoders", "0", CVAR_BOOL|CVAR_SYSTEM|CVAR_NOCHEAT, "show sound decoders" );
 idCVar com_timestampPrints( "com_timestampPrints", "0", CVAR_SYSTEM, "print time with each console print, 1 = msec, 2 = sec", 0, 2, idCmdSystem::ArgCompletion_Integer<0,2> );
 idCVar com_timescale( "timescale", "1", CVAR_SYSTEM | CVAR_FLOAT, "scales the time", 0.1f, 10.0f );
+// Code Modification - Uncapped Frame Rate
+idCVar com_maxFPS( "com_maxFPS", "0", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with com_uncapFPS: the most frames per second to draw, 0 = no limit. Vsync limits it to the display's rate too", 0, 1000 );
+// End of Code Modification - Uncapped Frame Rate
 idCVar com_makingBuild( "com_makingBuild", "0", CVAR_BOOL | CVAR_SYSTEM, "1 when making a build" );
 idCVar com_updateLoadSize( "com_updateLoadSize", "0", CVAR_BOOL | CVAR_SYSTEM | CVAR_NOCHEAT, "update the load size after loading a map" );
 
@@ -290,7 +294,9 @@ void Com_UpdateTicNumber() {
 			// <=> 1 + timediff / (1000.0 / USERCMD_HZ) // 1000ms in one second
 			// <=> 1 + timediff * (USERCMD_HZ / 1000.0) // USERCMD_HZ = 60;
 			// <=> 1 + timediff * 0.06;
-			int numTics = 1 + timeDiff * 0.06;
+			// Code Modification - Uncapped Frame Rate: in units of the scaled tic length, like nextTicTime below. A frame
+			// that came late in slow motion (timescale 0.1) counted several tics at once and then waited them out.
+			int numTics = 1 + timeDiff * 0.06 * com_timescale.GetFloat();
 			com_ticNumber += numTics;
 
 			// the number of msec per tic can be varied with the timescale cvar
@@ -321,6 +327,35 @@ void Com_UpdateFrameTime() {
 }
 
 // DG: waits until com_ticNumber should be increased and then calls Com_UpdateFrameTime() to make that happen
+// Code Modification - Uncapped Frame Rate: how far the clock is into the given tic, 0 to 1. A tic that is not the
+// newest one (the game is behind, or paused) is over: 1.
+float Com_TicFraction( int tic ) {
+	if ( nextTicTime == 0.0 || tic != com_ticNumber ) {
+		return 1.0f;
+	}
+	const double length = com_preciseFrameLengthMS / com_timescale.GetFloat();
+	const double fraction = 1.0 - ( nextTicTime - Sys_MillisecondsPrecise() ) / length;
+	return (float)( fraction < 0.0 ? 0.0 : ( fraction > 1.0 ? 1.0 : fraction ) );
+}
+
+// com_maxFPS while frames are not tied to the tics
+static void Com_LimitFrameRate() {
+	static double nextFrameTime = 0.0;
+	const int maxFPS = com_maxFPS.GetInteger();
+	if ( maxFPS <= 0 ) {
+		return;
+	}
+	const double length = 1000.0 / maxFPS;
+	const double now = Sys_MillisecondsPrecise();
+	if ( nextFrameTime > now && nextFrameTime <= now + length ) {
+		Sys_SleepUntilPrecise( nextFrameTime );
+		nextFrameTime += length;
+	} else {
+		nextFrameTime = now + length;	// a slow frame, or the first one
+	}
+}
+// End of Code Modification - Uncapped Frame Rate
+
 void Com_WaitForNextTicStart() {
 	D3P_CPUSampleFn();
 	if ( nextTicTime != 0.0 ) {
@@ -2686,6 +2721,11 @@ void idCommonLocal::Frame( void ) {
 		if ( com_editors == 0 )
 #endif
 		{
+			// Code Modification - Uncapped Frame Rate: the next frame starts at once, whether or not a tic is due
+			if ( Com_UncappedFrames() ) {
+				Com_LimitFrameRate();
+			} else
+			// End of Code Modification - Uncapped Frame Rate
 			if ( com_timescale.GetFloat() == 1.0f && GLimp_GetSwapInterval() != 0
 				&& fabsf(60.0f - GLimp_GetDisplayRefresh()) < 1.0f ) {
 				// if we're using vsync and the display is running at about 60Hz, start next tic
