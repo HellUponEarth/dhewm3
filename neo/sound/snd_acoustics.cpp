@@ -698,9 +698,10 @@ void idAcousticListener::Trace( const idAcousticScene &scene, const idVec3 &_ori
 				const float share = meters * meters / cosine;
 				area += share;
 				absorbingArea += share * midAbsorption / ( 1.0f - midAbsorption );
-				const float near = ( 1.0f - midAbsorption ) / Max( 0.25f, meters * meters );
-				wallDir += dir * near;
-				wallWeight += near;
+				// not called "near": the Windows headers define that as an empty macro
+				const float nearness = ( 1.0f - midAbsorption ) / Max( 0.25f, meters * meters );
+				wallDir += dir * nearness;
+				wallWeight += nearness;
 				firstDist.Alloc() = meters;
 			}
 
