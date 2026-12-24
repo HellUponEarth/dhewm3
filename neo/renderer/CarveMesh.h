@@ -49,6 +49,16 @@ enum {
 	CARVE_STUMP					// cross section where a body was cut in two
 };
 
+// Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
+// vertexes in a row, an eyeball is one eye with a triangle in front of it and one behind. Half of one is an
+// error for the renderer that ended the level, so a hole takes such a part completely or leaves it alone.
+enum {
+	CARVE_WHOLE_NO = 0,			// any triangle can be cut
+	CARVE_WHOLE_TRIS,			// every triangle emits its own particles: more triangles would mean more of them
+	CARVE_WHOLE_QUADS,
+	CARVE_WHOLE_MESH
+};
+
 class idCarveMesh {
 public:
 							idCarveMesh( void );
@@ -56,6 +66,7 @@ public:
 	const idMaterial *		shader;
 	int						kind;			// CARVE_*
 	bool					capped;			// holes in this mesh get flesh (not in glass, hair cards, glows)
+	int						whole;			// CARVE_WHOLE_*
 	bool					touched;		// differs from the mesh it was made from
 	int						sourceMesh;		// index in the model it was made from, -1 = new
 
@@ -147,6 +158,7 @@ private:
 	} capPoint_t;
 
 	bool					Cut( const idField &field, idList<capPoint_t> &points, idList<int> &segments );
+	bool					CutWhole( idCarveMesh &mesh, const idList<idVec3> &pos, const idList<float> &wFar, const idList<float> &wOther, const idField &field ) const;
 	void					Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<float> &wFar, idList<float> &wOther, const idField &field );
 	void					JointMask( int joint, idList<byte> &mask ) const;
 	void					CutWeights( const idCarveMesh &mesh, const carveCut_t &cut, const idList<byte> &farMask, idList<float> &wFar, idList<float> &wOther ) const;

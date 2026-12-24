@@ -116,6 +116,27 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *
 		mesh->capped = in.shader && in.shader->Coverage() != MC_TRANSLUCENT && in.shader->GetCullType() != CT_TWO_SIDED &&
 			( mesh->kind != CARVE_SKIN || idStr::FindText( in.shader->GetName(), "stump", false ) < 0 );
 
+		if ( in.shader ) {
+			switch ( in.shader->Deform() ) {
+				case DFRM_SPRITE:
+				case DFRM_TUBE:
+					mesh->whole = CARVE_WHOLE_QUADS;
+					break;
+				case DFRM_FLARE:
+				case DFRM_EYEBALL:
+					mesh->whole = CARVE_WHOLE_MESH;
+					break;
+				case DFRM_PARTICLE2:
+					mesh->whole = CARVE_WHOLE_TRIS;
+					break;
+				default:			// expand, move, turbulent and area particles take any triangles
+					break;
+			}
+			if ( in.shader->HasGui() ) {
+				mesh->whole = CARVE_WHOLE_MESH;		// a screen is one flat quad
+			}
+		}
+
 		mesh->st = in.texCoords;
 		mesh->weights.SetNum( in.numWeights );
 		mesh->firstWeight.SetNum( in.texCoords.Num() + 1 );

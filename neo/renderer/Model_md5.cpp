@@ -1075,7 +1075,10 @@ int idRenderModelMD5::NearestJoint( int surfaceNum, int a, int b, int c ) const 
 	const idMD5Mesh *mesh;
 
 	if ( surfaceNum > meshes.Num() ) {
-		common->Error( "idRenderModelMD5::NearestJoint: surfaceNum > meshes.Num()" );
+		// Code Modification - Carving: blood overlays come after the meshes, and a cut body has few meshes. No
+		// reason to end the level: such a surface belongs to the root like any other unknown one
+		return 0;
+		// End of Code Modification - Carving
 	}
 
 	for ( mesh = meshes.Ptr(), i = 0; i < meshes.Num(); i++, mesh++ ) {

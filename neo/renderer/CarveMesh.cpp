@@ -182,6 +182,7 @@ idCarveMesh::idCarveMesh( void ) {
 	shader = NULL;
 	kind = CARVE_SKIN;
 	capped = true;
+	whole = CARVE_WHOLE_NO;
 	touched = false;
 	sourceMesh = -1;
 	// the default granularity of 16 would copy the arrays hundreds of times while a mesh is cut
@@ -407,6 +408,110 @@ void idCarveModel::Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<flo
 
 /*
 =====================
+idCarveModel::CutWhole
+
+For meshes that only work whole: a quad, or the entire mesh, goes when its middle is gone. The vertexes that are
+left keep their order, which the renderer's sprites depend on.
+=====================
+*/
+bool idCarveModel::CutWhole( idCarveMesh &mesh, const idList<idVec3> &pos, const idList<float> &wFar, const idList<float> &wOther, const idField &field ) const {
+	const int numVerts = mesh.NumVerts();
+	if ( mesh.whole == CARVE_WHOLE_TRIS ) {
+		int left = 0;
+		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
+			const int a = mesh.tris[t], b = mesh.tris[t + 1], c = mesh.tris[t + 2];
+			const float third = 1.0f / 3.0f;
+			if ( field.Eval( ( pos[a] + pos[b] + pos[c] ) * third, field.cut ? ( wFar[a] + wFar[b] + wFar[c] ) * third : 0.0f,
+					field.cut ? ( wOther[a] + wOther[b] + wOther[c] ) * third : 0.0f ) > 0.0f ) {
+				continue;
+			}
+			mesh.tris[left++] = a;
+			mesh.tris[left++] = b;
+			mesh.tris[left++] = c;
+		}
+		if ( left == mesh.tris.Num() ) {
+			return false;
+		}
+		mesh.tris.SetNum( left, false );
+		mesh.touched = true;
+		return true;
+	}
+	bool quads = mesh.whole == CARVE_WHOLE_QUADS && ( numVerts & 3 ) == 0 && mesh.tris.Num() == numVerts / 4 * 6;
+	for ( int t = 0; t < mesh.tris.Num() && quads; t += 3 ) {
+		quads = mesh.tris[t] / 4 == mesh.tris[t + 1] / 4 && mesh.tris[t] / 4 == mesh.tris[t + 2] / 4;
+	}
+	// the single triangles of an eyeball point far out of the head: its middle is that of the vertexes that
+	// several triangles share
+	idList<int> uses;
+	uses.SetNum( numVerts );
+	for ( int v = 0; v < numVerts; v++ ) {
+		uses[v] = 0;
+	}
+	int most = 0;
+	for ( int i = 0; i < mesh.tris.Num(); i++ ) {
+		most = Max( most, ++uses[ mesh.tris[i] ] );
+	}
+	const int size = quads ? 4 : numVerts;
+	const int numParts = quads ? numVerts / 4 : 1;
+	idList<byte> gone;
+	gone.SetNum( numParts );
+	bool any = false;
+	for ( int p = 0; p < numParts; p++ ) {
+		idVec3 middle( 0.0f, 0.0f, 0.0f );
+		float f = 0.0f, o = 0.0f;
+		int num = 0;
+		for ( int v = p * size; v < ( p + 1 ) * size; v++ ) {
+			if ( !quads && uses[v] < Min( most, 2 ) ) {
+				continue;
+			}
+			middle += pos[v];
+			if ( field.cut ) {
+				f += wFar[v];
+				o += wOther[v];
+			}
+			num++;
+		}
+		gone[p] = 0;
+		if ( num > 0 ) {
+			const float share = 1.0f / num;
+			gone[p] = field.Eval( middle * share, f * share, o * share ) > 0.0f;
+		}
+		any |= gone[p] != 0;
+	}
+	if ( !any ) {
+		return false;
+	}
+
+	// Compact would number the vertexes in the order the triangles use them
+	idCarveMesh old;
+	old.st = mesh.st;
+	old.firstWeight = mesh.firstWeight;
+	old.weights = mesh.weights;
+	old.tris = mesh.tris;
+	mesh.st.SetNum( 0, false );
+	mesh.firstWeight.SetNum( 0, false );
+	mesh.firstWeight.Append( 0 );
+	mesh.weights.SetNum( 0, false );
+	mesh.tris.SetNum( 0, false );
+	idList<int> remap;
+	remap.SetNum( numVerts );
+	for ( int v = 0; v < numVerts; v++ ) {
+		remap[v] = -1;
+		if ( !gone[v / size] ) {
+			remap[v] = mesh.AddVert( old.st[v], &old.weights[ old.firstWeight[v] ], old.firstWeight[v + 1] - old.firstWeight[v] );
+		}
+	}
+	for ( int i = 0; i < old.tris.Num(); i++ ) {
+		if ( remap[ old.tris[i] ] >= 0 ) {
+			mesh.tris.Append( remap[ old.tris[i] ] );
+		}
+	}
+	mesh.touched = true;
+	return true;
+}
+
+/*
+=====================
 idCarveModel::Cut
 
 Removes everything the field says is gone. Triangles across the border are clipped; their new edges are
@@ -455,6 +560,10 @@ bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList
 			}
 		}
 
+		if ( mesh.whole != CARVE_WHOLE_NO ) {
+			changed |= CutWhole( mesh, pos, wFar, wOther, field );
+			continue;
+		}
 		Subdivide( mesh, pos, wFar, wOther, field );
 
 		const int numVerts = mesh.NumVerts();
@@ -1289,6 +1398,9 @@ Drops vertexes no triangle uses any more; they would still be skinned every fram
 =====================
 */
 void idCarveModel::Compact( idCarveMesh &mesh ) const {
+	if ( mesh.whole == CARVE_WHOLE_QUADS || mesh.whole == CARVE_WHOLE_MESH ) {
+		return;			// done by CutWhole, in the order these need
+	}
 	idList<int> remap;
 	remap.SetNum( mesh.NumVerts() );
 	for ( int i = 0; i < remap.Num(); i++ ) {
