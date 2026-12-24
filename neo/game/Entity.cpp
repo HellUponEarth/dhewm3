@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
+#include "Carve.h"	// Code Modification - Carving
 #include "Gore.h"	// Code Modification - Gore
 
 #include "Entity.h"
@@ -4921,6 +4922,7 @@ idAnimatedEntity::idAnimatedEntity
 idAnimatedEntity::idAnimatedEntity() {
 	animator.SetEntity( this );
 	damageEffects = NULL;
+	carvedModel = NULL;		// Code Modification - Carving
 }
 
 /*
@@ -4935,6 +4937,14 @@ idAnimatedEntity::~idAnimatedEntity() {
 		damageEffects = de->next;
 		delete de;
 	}
+
+	// Code Modification - Carving: the renderer lets go of the model first
+	if ( carvedModel ) {
+		FreeModelDef();
+		renderEntity.hModel = NULL;
+		carveManager.FreeModel( this );
+	}
+	// End of Code Modification - Carving
 }
 
 /*
@@ -4970,6 +4980,7 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 		if ( modelDefHandle != -1 ) {
 			gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 		}
+		carveManager.Restore( this );	// Code Modification - Carving: cut the holes again
 	}
 }
 
@@ -5053,6 +5064,7 @@ idAnimatedEntity::SetModel
 */
 void idAnimatedEntity::SetModel( const char *modelname ) {
 	FreeModelDef();
+	carveManager.Forget( this );	// Code Modification - Carving
 
 	renderEntity.hModel = animator.SetModel( modelname );
 	if ( !renderEntity.hModel ) {
@@ -5273,6 +5285,12 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
 	}
 	// End of Code Modification - Gore
+
+	// Code Modification - Carving: and it blows a hole
+	if ( *splat != '\0' ) {
+		carveManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
+	}
+	// End of Code Modification - Carving
 }
 
 /*

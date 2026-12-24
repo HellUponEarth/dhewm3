@@ -475,6 +475,42 @@ d3remaster/gore/stump_demon {
 	specularmap makeIntensity( textures/d3remaster/gore/stump_demon_d.jpg )
 }
 
+// Code Modification - Carving: the inside of monsters that were shot open (g_carve, neo/game/Carve.cpp).
+// twoSided, because monster meshes have gaps through which the inside of the flesh can be seen.
+d3remaster/gore/carve_flesh
+{
+	qer_editorimage textures/d3remaster/gore/wet_d.jpg
+	flesh
+	twoSided
+	pbrParms 0.25 0
+	diffusemap textures/d3remaster/gore/wet_d.jpg
+	bumpmap textures/d3remaster/gore/wet_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+
+d3remaster/gore/carve_stump_human
+{
+	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
+	flesh
+	twoSided
+	pbrParms 0.25 0
+	diffusemap textures/d3remaster/gore/stump_human_d.jpg
+	bumpmap textures/d3remaster/gore/stump_human_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+
+d3remaster/gore/carve_stump_demon
+{
+	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
+	flesh
+	twoSided
+	pbrParms 0.25 0
+	diffusemap textures/d3remaster/gore/stump_demon_d.jpg
+	bumpmap textures/d3remaster/gore/stump_demon_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+// End of Code Modification - Carving
+
 d3remaster/gore/wet {
 	qer_editorimage textures/d3remaster/gore/wet_d.jpg
 	flesh

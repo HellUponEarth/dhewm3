@@ -144,6 +144,7 @@ protected:
 
 class idMD5Mesh {
 	friend class				idRenderModelMD5;
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 
 public:
 								idMD5Mesh();
@@ -166,6 +167,10 @@ private:
 	int							numTris;			// number of triangles
 	struct deformInfo_s *		deformInfo;			// used to create srfTriangles_t from base frames and new vertexes
 	int							surfaceNum;			// number of the static surface created for this mesh
+	// Code Modification - Carving: carved copies of a model use the weights and the deform info of the meshes
+	// that have no hole. Number of meshes that use them, NULL = only this one
+	mutable int *				shared;
+	// End of Code Modification - Carving
 
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
@@ -179,6 +184,7 @@ private:
 };
 
 class idRenderModelMD5 : public idRenderModelStatic {
+	friend class				idModelCarverLocal;	// Code Modification - Carving
 public:
 	virtual void				InitFromFile( const char *fileName );
 	virtual dynamicModel_t		IsDynamicModel() const;

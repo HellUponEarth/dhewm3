@@ -64,6 +64,7 @@ idMD5Mesh::idMD5Mesh() {
 	numTris			= 0;
 	deformInfo		= NULL;
 	surfaceNum		= 0;
+	shared			= NULL;		// Code Modification - Carving
 }
 
 /*
@@ -72,6 +73,12 @@ idMD5Mesh::~idMD5Mesh
 ====================
 */
 idMD5Mesh::~idMD5Mesh() {
+	// Code Modification - Carving: the last mesh that uses the data frees it
+	if ( shared && --( *shared ) > 0 ) {
+		return;
+	}
+	delete shared;
+	// End of Code Modification - Carving
 	Mem_Free16( scaledWeights );
 	Mem_Free16( weightIndex );
 	if ( deformInfo ) {

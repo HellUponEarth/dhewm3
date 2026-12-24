@@ -57,6 +57,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ModelCarve.h" // Code Modification - Carving
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
 #include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
@@ -3763,6 +3764,11 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetService;
 			return true;
 		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving
+		case idCommon::FT_ModelCarver:
+			*out_fnptr = (idCommon::FunctionPointer)R_GetModelCarver;
+			return true;
+		// End of Code Modification - Carving
 
 		default:
 			*out_fnptr = NULL;

@@ -55,6 +55,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_goreWetBlood", "0" },
 	{ "g_goreExplode", "0" },
 	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
+	{ "g_carve", "0" },	// Code Modification - Carving
 	{ "g_dismember", "0" },
 	{ "g_limbDamage", "0" },
 	{ "g_gutDamage", "0" },

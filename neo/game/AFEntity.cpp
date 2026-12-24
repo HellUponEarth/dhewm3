@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Gore.h"	// Code Modification - Gore
 
 #include "AFEntity.h"
+#include "Carve.h"	// Code Modification - Carving
 
 extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
 /*
@@ -395,7 +396,12 @@ void idAFAttachment::AddDamageEffect( const trace_t &collision, const idVec3 &ve
 	if ( body ) {
 		trace_t c = collision;
 		c.c.id = JOINT_HANDLE_TO_CLIPMODEL_ID( attachJoint );
+		// Code Modification - Carving: the hole goes into this model, not into the neck of the body
+		carveManager.HitAttachment( this, body, collision, velocity, damageDefName );
+		carveManager.ignoreHits = true;
 		body->AddDamageEffect( c, velocity, damageDefName );
+		carveManager.ignoreHits = false;
+		// End of Code Modification - Carving
 	}
 }
 

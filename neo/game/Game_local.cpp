@@ -52,6 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "Carve.h"	// Code Modification - Carving
 #include "Gore.h"	// Code Modification - Gore
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
@@ -1514,6 +1515,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	carveManager.Clear();	// Code Modification - Carving
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -2410,6 +2412,7 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		idEvent::ServiceEvents();
 
 		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
+		carveManager.Think();	// Code Modification - Carving: before the blood of its wounds
 		goreManager.Think();
 		// End of Code Modification - Gore
 
@@ -3755,6 +3758,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			}
 
 			ent->Damage( inflictor, attacker, dir, damageDefName, damageScale, INVALID_JOINT );
+			carveManager.Blast( ent, origin, *damageDef, damageScale );	// Code Modification - Carving
 		}
 	}
 

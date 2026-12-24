@@ -33,6 +33,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "ai/AI.h"
 #include "Dismember.h"
+#include "Carve.h"	// Code Modification - Carving
 
 // Code Modification - Dismemberment
 extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
@@ -137,7 +138,8 @@ void idDismember::Damage( idActor *actor, idEntity *inflictor, idEntity *attacke
 
 	// legs are one damage zone for both legs, so the total is kept per joint chain instead
 	const jointHandle_t root = LimbRoot( actor, location, group );
-	if ( root == INVALID_JOINT || actor->GetAnimator()->IsJointCollapsed( root ) ) {
+	if ( root == INVALID_JOINT || actor->GetAnimator()->IsJointCollapsed( root ) ||
+		carveManager.IsSevered( actor, root ) ) {	// Code Modification - Carving
 		return;
 	}
 	const char *jointName = actor->GetAnimator()->GetJointName( root );
@@ -245,6 +247,14 @@ void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, 
 	if ( !actor->GetJointWorldTransform( root, gameLocal.time, origin, axis ) ) {
 		origin = actor->GetPhysics()->GetAbsBounds().GetCenter();
 	}
+
+	// Code Modification - Carving: the monster's own limb comes off as a ragdoll of its own. Models that can't
+	// be cut there keep the old way: the limb shrinks into the stump and a stock gib flies off.
+	if ( carveManager.SeverLimb( actor, root, dir ) ) {
+		goreManager.LimbBurst( actor, root, origin, dir );
+		return;
+	}
+	// End of Code Modification - Carving
 
 	animator->CollapseJoint( root );
 	idStr severed = actor->spawnArgs.GetString( SEVERED_KEY );

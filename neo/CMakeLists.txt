@@ -657,6 +657,8 @@ set(src_renderer
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/ModelCarve.cpp	# Code Modification - Carving
+	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -1061,6 +1063,7 @@ set(src_game
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Dismember.cpp	# Code Modification - Dismemberment
+	game/Carve.cpp	# Code Modification - Carving
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
@@ -1143,6 +1146,7 @@ set(src_d3xp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Dismember.cpp	# Code Modification - Dismemberment
+	d3xp/Carve.cpp	# Code Modification - Carving
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp

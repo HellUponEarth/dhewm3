@@ -298,6 +298,10 @@ public:
 		// idFluidService *fn(void): the service, created on first call.
 		FT_FluidService,
 		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving: cuts chunks out of skinned models (renderer/ModelCarve.h).
+		// idModelCarver *fn(void)
+		FT_ModelCarver,
+		// End of Code Modification - Carving
 	};
 
 	// returns true if that function is available in this version of dhewm3
