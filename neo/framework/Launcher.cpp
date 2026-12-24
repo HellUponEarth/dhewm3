@@ -38,6 +38,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/sys_public.h"
 
 #include "framework/Launcher.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +161,7 @@ struct launcherGame_t {
 	idStr	root;		// installation folder (becomes fs_basepath)
 	idStr	gameDir;	// BASE_GAMEDIR or "d3xp"
 	idStr	title;
+	int		profile;	// Code Modification - Game Profiles: gameProfile_t of this installation
 };
 
 struct launcherMod_t {
@@ -171,6 +174,7 @@ struct launcherMod_t {
 	bool	needsD3XP;
 	bool	caseWarning;	// uppercase folder name on a case sensitive OS: the file system lowercases it
 	bool	enabled;
+	int		profile;	// Code Modification - Game Profiles: game the mod was found next to (Doom 3 for user folders)
 };
 
 // Code Modification - Launcher Graphics
@@ -363,6 +367,7 @@ struct launcherState_t {
 	// Editor button); this remembers the choice. Builds without them only have Studio.
 	bool					editorClassic;
 	// End of Code Modification - Studio Editor
+	bool					originalDoom3;	// Code Modification - Original Doom 3: ticked; only counts while a Doom 3 game is selected
 };
 
 static void NormalizePath( idStr &path ) {
@@ -509,7 +514,27 @@ static void AddStoreInstallPaths( idStrList &roots ) {
 	}
 	for ( int i = 0; i < libraries.Num(); i++ ) {
 		roots.Append( JoinPath( libraries[i], "steamapps/common/Doom 3" ) );
+		roots.Append( JoinPath( libraries[i], "steamapps/common/Quake 4" ) ); // Code Modification - Game Profiles
 	}
+
+	// Code Modification - Game Profiles: Store and retail default folders of the other idTech 4 games.
+	// Prey has no store release today, so only the retail installer's folders are known.
+#ifdef _WIN32
+	if ( pf86 ) {
+		roots.Append( JoinPath( pf86, "GOG Galaxy/Games/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "GOG.com/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "id Software/Quake 4" ) );
+		roots.Append( JoinPath( pf86, "Prey" ) );
+		roots.Append( JoinPath( pf86, "Human Head Studios/Prey" ) );
+		roots.Append( JoinPath( pf86, "2K Games/Prey" ) );
+	}
+	if ( pf ) {
+		roots.Append( JoinPath( pf, "id Software/Quake 4" ) );
+		roots.Append( JoinPath( pf, "Prey" ) );
+	}
+	roots.Append( "C:/GOG Games/Quake 4" );
+#endif
+	// End of Code Modification - Game Profiles
 }
 
 // Same places LoadGameDLLbyName() looks in, so "has game code" matches what will really be loaded.
@@ -584,6 +609,7 @@ static idStr ReadModTitle( const idStr &modPath, const idStr &fallback ) {
 
 static bool IsReservedDir( const idStr &dir ) {
 	return dir.Icmp( BASE_GAMEDIR ) == 0 || dir.Icmp( "d3xp" ) == 0 || dir.Icmp( "demo" ) == 0
+		|| dir.Icmp( "q4base" ) == 0 // Code Modification - Game Profiles: Quake 4's base folder is no mod
 		|| dir.Icmp( "pb" ) == 0 || dir.Icmp( "addons" ) == 0;
 }
 
@@ -600,7 +626,8 @@ static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 	}
 	static const char *assetDirs[] = {
 		"textures", "materials", "models", "maps", "def", "script", "guis", "sound", "sounds",
-		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings"
+		"particles", "skins", "env", "fonts", "newfonts", "video", "lights", "dds", "af", "strings",
+		"effects", "guides", "lipsync", "playbacks" // Code Modification - Quake 4 Support: Quake 4 asset folders
 	};
 	idStrList subDirs;
 	ListDirs( dirPath, subDirs );
@@ -615,7 +642,7 @@ static bool LooksLikeLooseMod( const idStr &dirPath, const idStr &dirName ) {
 }
 // End of Code Modification - Launcher Loose Mods
 
-static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4 ) {
+static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, const idStr &dirName, bool isPk4, int profile ) {
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		if ( SamePath( st.mods[i].path, path ) ) {
 			return;
@@ -628,6 +655,7 @@ static void AddMod( launcherState_t &st, const idStr &root, const idStr &path, c
 	mod.isPk4 = isPk4;
 	mod.enabled = false;
 	mod.caseWarning = false;
+	mod.profile = profile; // Code Modification - Game Profiles
 	if ( isPk4 ) {
 		mod.title = dirName;
 		mod.hasGameCode = false;
@@ -651,25 +679,25 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		return;
 	}
 
-	if ( lookForGames ) {
-		bool hasDoom3 = false;
-		for ( int i = 0; i < dirs.Num(); i++ ) {
-			if ( dirs[i].Icmp( BASE_GAMEDIR ) == 0 && FileExists( JoinPath( JoinPath( root, dirs[i] ), "pak000.pk4" ) ) ) {
-				hasDoom3 = true;
-			}
+	// Code Modification - Game Profiles: Besides Doom 3 / RoE, recognize Quake 4 and Prey installations.
+	// Prey's data also sits in base/pak000.pk4, so Com_IsGameInstalledAt() tells it apart by its executables.
+	const gameProfile_t detected = Com_DetectGameProfile( root.c_str() );
+	const int rootProfile = detected == GAMEPROFILE_NONE ? GAMEPROFILE_DOOM3 : detected;
+
+	if ( lookForGames && detected != GAMEPROFILE_NONE ) {
+		launcherGame_t game;
+		game.root = root;
+		game.profile = detected;
+		game.gameDir = Com_GameProfileInfo( detected ).baseGameDir;
+		game.title = Com_GameProfileInfo( detected ).title;
+		bool dup = false;
+		for ( int i = 0; i < st.games.Num(); i++ ) {
+			dup |= SamePath( st.games[i].root, root ) && st.games[i].gameDir.Icmp( game.gameDir ) == 0 && st.games[i].profile == game.profile;
 		}
-		if ( hasDoom3 ) {
-			launcherGame_t game;
-			game.root = root;
-			game.gameDir = BASE_GAMEDIR;
-			game.title = "Doom 3";
-			bool dup = false;
-			for ( int i = 0; i < st.games.Num(); i++ ) {
-				dup |= SamePath( st.games[i].root, root ) && st.games[i].gameDir.Icmp( BASE_GAMEDIR ) == 0;
-			}
-			if ( !dup ) {
-				st.games.Append( game );
-			}
+		if ( !dup ) {
+			st.games.Append( game );
+		}
+		if ( detected == GAMEPROFILE_DOOM3 ) {
 			for ( int i = 0; i < dirs.Num(); i++ ) {
 				if ( dirs[i].Icmp( "d3xp" ) == 0 && FileExists( JoinPath( JoinPath( root, dirs[i] ), "pak000.pk4" ) ) ) {
 					game.gameDir = "d3xp";
@@ -679,6 +707,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			}
 		}
 	}
+	// End of Code Modification - Game Profiles
 
 	// mod folders: anything (but the games themselves) that holds pk4 files or loose mod files
 	for ( int i = 0; i < dirs.Num(); i++ ) {
@@ -687,7 +716,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 			// drop-in folder for single pk4 mods
 			ListPk4s( dirPath, pk4s );
 			for ( int j = 0; j < pk4s.Num(); j++ ) {
-				AddMod( st, root, JoinPath( dirPath, pk4s[j] ), pk4s[j], true );
+				AddMod( st, root, JoinPath( dirPath, pk4s[j] ), pk4s[j], true, rootProfile );
 			}
 			continue;
 		}
@@ -698,7 +727,7 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		// Code Modification - Launcher Loose Mods: also accept mods made of loose files only
 		if ( pk4s.Num() || LooksLikeLooseMod( dirPath, dirs[i] ) ) {
 		// End of Code Modification - Launcher Loose Mods
-			AddMod( st, root, dirPath, dirs[i], false );
+			AddMod( st, root, dirPath, dirs[i], false, rootProfile );
 		}
 	}
 
@@ -711,12 +740,12 @@ static void ScanRoot( launcherState_t &st, const idStr &root, bool lookForGames 
 		idStr name = root;
 		name.StripPath();
 		if ( parent.Length() && name.Length() && !IsReservedDir( name ) && LooksLikeLooseMod( root, name ) ) {
-			AddMod( st, parent, root, name, false );
+			AddMod( st, parent, root, name, false, rootProfile );
 		}
 		// End of Code Modification - Launcher Loose Mods
 		ListPk4s( root, pk4s );
 		for ( int j = 0; j < pk4s.Num(); j++ ) {
-			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true );
+			AddMod( st, root, JoinPath( root, pk4s[j] ), pk4s[j], true, rootProfile );
 		}
 	}
 }
@@ -731,6 +760,7 @@ static idStr SettingsFile() {
 
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
+	st.originalDoom3 = false; // Code Modification - Original Doom 3
 	// Code Modification - Studio Editor: Radiant stays the default where it exists (original path)
 #ifdef ID_ALLOW_TOOLS
 	st.editorClassic = true;
@@ -764,6 +794,10 @@ static void LoadSettings( launcherState_t &st ) {
 			st.editorClassic = atoi( value.c_str() ) != 0;
 #endif
 		// End of Code Modification - Studio Editor
+		// Code Modification - Original Doom 3
+		} else if ( key == "originalDoom3" ) {
+			st.originalDoom3 = atoi( value.c_str() ) != 0;
+		// End of Code Modification - Original Doom 3
 		} else if ( key == "gameDir" ) {
 			st.wantedGameDir = value;
 		} else if ( key == "gameRoot" ) {
@@ -810,6 +844,7 @@ static void SaveSettings( const launcherState_t &st ) {
 	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
 	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
 	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 ); // Code Modification - Studio Editor
+	fprintf( f, "originalDoom3 %d\n", st.originalDoom3 ? 1 : 0 ); // Code Modification - Original Doom 3
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
 		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
 		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
@@ -938,8 +973,24 @@ static bool SelectedIsRoE( const launcherState_t &st ) {
 	return st.selectedGame >= 0 && st.games[ st.selectedGame ].gameDir.Icmp( "d3xp" ) == 0;
 }
 
+// Code Modification - Original Doom 3: only offered for Doom 3 and Resurrection of Evil
+static bool OriginalAvailable( const launcherState_t &st ) {
+	return st.selectedGame >= 0 && st.games[ st.selectedGame ].profile == GAMEPROFILE_DOOM3;
+}
+
+static bool OriginalActive( const launcherState_t &st ) {
+	return st.originalDoom3 && OriginalAvailable( st );
+}
+// End of Code Modification - Original Doom 3
+
 // Mods that can't run on the selected game are hidden instead of shown disabled.
 static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
+	// Code Modification - Game Profiles: A mod only shows up for the game it was found next to.
+	const int selectedProfile = st.selectedGame >= 0 ? st.games[ st.selectedGame ].profile : GAMEPROFILE_DOOM3;
+	if ( mod.profile != selectedProfile ) {
+		return false;
+	}
+	// End of Code Modification - Game Profiles
 	return !mod.needsD3XP || SelectedIsRoE( st );
 }
 
@@ -958,13 +1009,19 @@ static void ApplySelection( launcherState_t &st ) {
 	if ( !st.basePathFromCommandLine ) {
 		cvarSystem->SetCVarString( "fs_basepath", game.root );
 	}
+	// Code Modification - Game Profiles: The chosen game decides the base folder and game library.
+	cvarSystem->SetCVarString( "com_gameProfile", Com_GameProfileInfo( (gameProfile_t)game.profile ).name );
 
 	// the (single) mod with its own game code becomes fs_game, everything else is layered via fs_addons
 	const launcherMod_t *gameMod = NULL;
 	idStr addons;
+	// Code Modification - Original Doom 3: no mods; they stay ticked for the next normal start
+	const bool original = OriginalActive( st );
+	cvarSystem->SetCVarBool( "com_originalDoom3", original );
+	// End of Code Modification - Original Doom 3
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		const launcherMod_t &mod = st.mods[i];
-		if ( !mod.enabled || !ModVisible( st, mod ) ) {
+		if ( original || !mod.enabled || !ModVisible( st, mod ) ) { // Code Modification - Original Doom 3
 			continue;
 		}
 		if ( mod.hasGameCode && gameMod == NULL ) {
@@ -1000,6 +1057,7 @@ static void ApplySelection( launcherState_t &st ) {
 	}
 	cvarSystem->SetCVarString( "fs_addons", addons );
 
+	common->Printf( "Launcher: com_gameProfile \"%s\"\n", cvarSystem->GetCVarString( "com_gameProfile" ) ); // Code Modification - Game Profiles
 	common->Printf( "Launcher: fs_basepath \"%s\" fs_game \"%s\" fs_game_base \"%s\" fs_addons \"%s\"\n",
 		cvarSystem->GetCVarString( "fs_basepath" ), cvarSystem->GetCVarString( "fs_game" ),
 		cvarSystem->GetCVarString( "fs_game_base" ), cvarSystem->GetCVarString( "fs_addons" ) );
@@ -1387,7 +1445,8 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// --- games ---
 	ImGui::SeparatorText( "Game" );
 	if ( st.games.Num() == 0 ) {
-		ImGui::TextWrapped( "No Doom 3 installation was found. Copy the game data (base/pak000.pk4 ...) next to the engine, "
+		// Code Modification - Game Profiles: Quake 4 and Prey are found too.
+		ImGui::TextWrapped( "No Doom 3, Quake 4 or Prey installation was found. Copy the game data (base/pak000.pk4 ..., or q4base/ for Quake 4) next to the engine, "
 			"or add the folder of an existing installation under \"Search folders\" below (you can also drag it onto this window)." );
 	} else if ( ImGui::BeginTable( "games", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp ) ) {
 		ImGui::TableSetupColumn( "Game", ImGuiTableColumnFlags_WidthStretch, 1.0f );
@@ -1414,6 +1473,32 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		ImGui::EndTable();
 	}
 
+	// Code Modification - Game Profiles: Quake 4 and Prey only run with a game library rebuilt for this
+	// engine from the game's SDK on the player's own machine; nothing of it ships with the engine.
+	if ( st.selectedGame >= 0 && st.games[ st.selectedGame ].profile != GAMEPROFILE_DOOM3 ) {
+		const gameProfileInfo_t &info = Com_GameProfileInfo( (gameProfile_t)st.games[ st.selectedGame ].profile );
+		if ( !GameLibraryExists( info.gameLibName ) ) {
+			char dll[ MAX_OSPATH ];
+			sys->DLL_GetFileName( info.gameLibName, dll, sizeof( dll ) );
+			ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.0f, 0.75f, 0.3f, 1.0f ) );
+			ImGui::TextWrapped( "%s needs its game library (%s) next to the engine. It is not included: build it yourself "
+				"from the game's SDK for this engine.", info.title, dll );
+			ImGui::PopStyleColor();
+		}
+	}
+	// End of Code Modification - Game Profiles
+
+	// Code Modification - Original Doom 3
+	if ( OriginalAvailable( st ) ) {
+		ImGui::Checkbox( "Original Doom 3", &st.originalDoom3 );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Play the game as it shipped: no mods, and none of the added gameplay and gore\n"
+				"changes. Graphics stay as you set them. Your own settings and ticked mods are kept\n"
+				"and come back when you turn this off." );
+		}
+	}
+	if ( !OriginalActive( st ) ) { // the mods list has no effect in this mode, so it is hidden
+	// End of Code Modification - Original Doom 3
 	// --- mods ---
 	ImGui::SeparatorText( "Mods" );
 	int numVisible = 0;
@@ -1508,6 +1593,8 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		}
 	}
 
+	} // Code Modification - Original Doom 3
+
 	// --- search folders ---
 	ImGui::Spacing();
 	if ( ImGui::CollapsingHeader( "Search folders", st.games.Num() == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0 ) ) {
@@ -1549,6 +1636,10 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	ImGui::Separator();
 	if ( st.status.Length() ) {
 		ImGui::TextUnformatted( st.status.c_str() );
+	// Code Modification - Original Doom 3
+	} else if ( OriginalActive( st ) ) {
+		ImGui::Text( "%s, original", st.games[ st.selectedGame ].title.c_str() );
+	// End of Code Modification - Original Doom 3
 	} else if ( st.selectedGame >= 0 ) {
 		int numMods = 0;
 		for ( int i = 0; i < st.mods.Num(); i++ ) {
@@ -1569,7 +1660,7 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// right-click; Radiant stays their default so their original behaviour is unchanged.
 	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
 	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
-	if ( st.selectedGame >= 0 ) {
+	if ( st.selectedGame >= 0 && !OriginalActive( st ) ) { // Code Modification - Original Doom 3: the editor needs loose files, which this mode ignores
 		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
 			result = LAUNCHER_EDITOR;
 		}
@@ -1816,6 +1907,8 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	GfxSetDefaults( *st ); // Code Modification - Launcher Graphics
 	LoadSettings( *st );
 	if ( !st->showAtStartup && mode != 2 ) {
+		// Code Modification - Original Doom 3: the choice also holds while the launcher is hidden
+		cvarSystem->SetCVarBool( "com_originalDoom3", st->originalDoom3 );
 		delete st;
 		return true;
 	}
