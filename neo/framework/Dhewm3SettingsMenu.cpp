@@ -14,6 +14,7 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -2601,6 +2602,12 @@ void Com_DrawDhewm3SettingsMenu()
 	ImGui::SetNextWindowPos( settingsMenuDefaultPos, ImGuiCond_Once );
 
 	ImGui::Begin("dhewm3 Settings", &showSettingsWindow);
+
+	// Code Modification - Original Doom 3
+	if ( Com_OriginalDoom3() ) {
+		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gameplay and gore options only last until you quit." );
+	}
+	// End of Code Modification - Original Doom 3
 
 	ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
 	if (ImGui::BeginTabBar("SettingsTabBar", tab_bar_flags))

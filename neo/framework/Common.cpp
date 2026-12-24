@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/JobSystem.h" // Code Modification - Job System
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
@@ -1007,6 +1008,7 @@ bool idCommonLocal::CommandLineSelectsGame( void ) const {
 		if ( line.Argc() > 1 ) {
 			const char *cvar = line.Argv( 1 );
 			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" )
+				|| !idStr::Icmp( cvar, "com_originalDoom3" ) // Code Modification - Original Doom 3: lets a shortcut start it directly
 				|| !idStr::Icmp( cvar, "com_gameProfile" ) ) { // Code Modification - Game Profiles: an explicit game choice
 				return true;
 			}
@@ -3525,6 +3527,8 @@ void idCommonLocal::InitGame( void ) {
 	// but the command line (re-applied below) still wins over both.
 	const bool launcherGraphics = Com_ApplyLauncherGraphics();
 	// End of Code Modification - Launcher Graphics
+
+	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
 
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
