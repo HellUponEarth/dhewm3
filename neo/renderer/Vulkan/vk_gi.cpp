@@ -59,6 +59,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"	// Code Modification - Vulkan Renderer Particles: idRenderModelPrt
 
 #include "renderer/Vulkan/vk_local.h"
+#include "framework/GameProfile.h"	// Code Modification - Quake 4 Vulkan
 
 idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
@@ -101,6 +102,12 @@ idCVar r_vkGIGridLights( "r_vkGIGridLights", "32", CVAR_RENDERER | CVAR_INTEGER 
 
 idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"froxel volumetric fog lit by the Doom 3 lights and the irradiance volumes" );
+// Code Modification - Quake 4 Vulkan: this fog is tuned for Doom 3's small dark rooms. Quake 4 has space
+// scenes and wide outdoor areas lit by very large lights, which turned them grey to white. It has its own
+// switch, because an existing Quake 4 config already has r_vkVolumetricFog 1 archived.
+static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"allow r_vkVolumetricFog in Quake 4 too" );
+// End of Code Modification - Quake 4 Vulkan
 idCVar r_vkFogDensity( "r_vkFogDensity", "0.0002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit" );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
@@ -984,7 +991,8 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		return -1;
 	}
 	bool gi = r_vkGI.GetBool() && in.tlasReal;
-	bool fog = r_vkVolumetricFog.GetBool() && r_vkFogDensity.GetFloat() > 0.0f;
+	bool fog = r_vkVolumetricFog.GetBool() && r_vkFogDensity.GetFloat() > 0.0f
+		&& ( r_vkQuake4Fog.GetBool() || !Com_IsQuake4() );	// Code Modification - Quake 4 Vulkan
 	if ( !gi && !fog ) {
 		vkgi.haveHistory = false;
 		vkgi.haveFogHistory = false;

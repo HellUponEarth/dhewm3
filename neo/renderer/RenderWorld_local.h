@@ -107,6 +107,14 @@ public:
 
 	virtual void			SetRenderView( const renderView_t *renderView );
 	virtual	void			RenderScene( const renderView_t *renderView );
+	// Code Modification - Game Profiles: Quake 4 view flags, see idRenderWorld::RenderSceneWithFlags
+	virtual void			RenderSceneWithFlags( const renderView_t *renderView, int viewFlags );
+	int						pendingViewFlags;
+	// Code Modification - Quake 4 Portal Sky
+	virtual bool			AreaHasSky( int areaNum ) const { return skyAreas.FindIndex( areaNum ) >= 0; }
+	idList<int>				skyAreas;			// areas the .proc marks with the sky flag
+	// End of Code Modification - Quake 4 Portal Sky
+	// End of Code Modification - Game Profiles
 
 	virtual	int				NumAreas( void ) const;
 	virtual int				PointInArea( const idVec3 &point ) const;

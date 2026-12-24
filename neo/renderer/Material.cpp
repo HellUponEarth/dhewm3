@@ -35,6 +35,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Material.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+#include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
 
 // Code Modification - PBR Materials
 idCVar r_pbr( "r_pbr", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "use the pbrMap / pbrParms of materials: GGX direct lighting from lamps and the flashlight (stock, clustered and virtual texture paths) and reflectivity for SSR, reflection probes and ray traced reflections; 0 = original diffuse / specular shading and reflectivity from specular maps" );
@@ -483,6 +485,10 @@ idMaterial::FreeData
 void idMaterial::FreeData() {
 	int i;
 
+	// Code Modification - Quake 4 Support: forget the material type, a reparse sets it again
+	Q4_SetMaterialTypeInfo( this, NULL, NULL );
+	// End of Code Modification - Quake 4 Support
+
 	if ( stages ) {
 		// delete any idCinematic textures
 		for ( i = 0; i < numStages; i++ ) {
@@ -613,6 +619,22 @@ static const infoParm_t	infoParms[] = {
 
 static const int numInfoParms = sizeof(infoParms) / sizeof (infoParms[0]);
 
+// Code Modification - Quake 4 Support: surface parms that only Quake 4 materials use, checked under the
+// quake4 game profile only, so a Doom 3 material using one of these words still gets the original warning.
+static const infoParm_t	quake4InfoParms[] = {
+	{"sightClip",			0,	0,	CONTENTS_SIGHTCLIP },
+	{"largeShotClip",		0,	0,	CONTENTS_LARGESHOTCLIP },
+	{"shotClip",			0,	0,	CONTENTS_SHOTCLIP },
+	{"vehicleClip",			0,	0,	CONTENTS_VEHICLECLIP },
+	{"itemClip",			0,	0,	CONTENTS_ITEMCLIP },
+	{"flyClip",				0,	0,	CONTENTS_FLYCLIP },
+	{"noTacticalFeatures",	0,	0,	CONTENTS_NOTACTICALFEATURES },
+	{"projectileClip",		0,	0,	CONTENTS_PROJECTILECLIP },
+	{"bounce",				0,	SURF_BOUNCE,	0 },
+};
+static const int numQuake4InfoParms = sizeof( quake4InfoParms ) / sizeof( quake4InfoParms[0] );
+// End of Code Modification - Quake 4 Support
+
 
 /*
 ===============
@@ -637,6 +659,17 @@ bool idMaterial::CheckSurfaceParm( idToken *token ) {
 			return true;
 		}
 	}
+	// Code Modification - Quake 4 Support
+	if ( Com_IsQuake4() ) {
+		for ( int i = 0; i < numQuake4InfoParms; i++ ) {
+			if ( !token->Icmp( quake4InfoParms[i].name ) ) {
+				surfaceFlags |= quake4InfoParms[i].surfaceFlags;
+				contentFlags |= quake4InfoParms[i].contents;
+				return true;
+			}
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 	return false;
 }
 
@@ -934,6 +967,24 @@ int idMaterial::ParseTerm( idLexer &src ) {
 	if ( !token.Icmp( "fragmentPrograms" ) ) {
 		return GetExpressionConstant( (float) glConfig.ARBFragmentProgramAvailable );
 	}
+
+	// Code Modification - Quake 4 Support: Quake 4 materials pick between GLSL stages ("if glslPrograms")
+	// and ARB/fixed fallbacks. Raven's GLSL material programs aren't supported, so the fallbacks are used.
+	if ( Com_IsQuake4() && !token.Icmp( "glslPrograms" ) ) {
+		return GetExpressionConstant( 0.0f );
+	}
+	// Raven's other built-in terms, as constants until their engine features exist: textures are never
+	// padded to powers of two here (POTCorrection 1), decals use their full life, multiplayer state and the
+	// vertex randomizer aren't wired into materials yet.
+	if ( Com_IsQuake4() ) {
+		if ( !token.Icmp( "POTCorrectionX" ) || !token.Icmp( "POTCorrectionY" ) || !token.Icmp( "DecalLife" ) ) {
+			return GetExpressionConstant( 1.0f );
+		}
+		if ( !token.Icmp( "IsMultiplayer" ) || !token.Icmp( "VertexRandomizer" ) || !token.Icmp( "watermove" ) ) {
+			return GetExpressionConstant( 0.0f );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	if ( !token.Icmp( "sound" ) ) {
 		pd->registersAreConstant = false;
@@ -1629,6 +1680,12 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 				texGenRegisters[0] = ParseExpression( src );
 				texGenRegisters[1] = ParseExpression( src );
 				texGenRegisters[2] = ParseExpression( src );
+			// Code Modification - Quake 4 Support: Raven's "potCorrection" scaled texture coordinates of
+			// screen images that were padded to a power of two. Images aren't padded here, so plain
+			// explicit coordinates are the same thing.
+			} else if ( Com_IsQuake4() && !token.Icmp( "potCorrection" ) ) {
+				ts->texgen = TG_EXPLICIT;
+			// End of Code Modification - Quake 4 Support
 			} else {
 				common->Warning( "bad texGen '%s' in material %s", token.c_str(), GetName() );
 				SetMaterialFlag( MF_DEFAULTED );
@@ -1865,6 +1922,26 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 			continue;
 		}
 
+
+		// Code Modification - Quake 4 Support: Raven stage keywords. nomips works like nopicmip, fp20Program is
+		// Quake 4's name for fragmentProgram, and the GLSL stage tokens are skipped (those stages fall back to
+		// the ARB / fixed path). Anything else unknown drops its line instead of defaulting the whole material.
+		if ( Com_IsQuake4() ) {
+			if ( !token.Icmp( "nomips" ) ) {
+				allowPicmip = false;
+				continue;
+			}
+			if ( !token.Icmp( "fp20Program" ) ) {
+				if ( src.ReadTokenOnLine( &token ) ) {
+					newStage.fragmentProgram = R_FindARBProgram( GL_FRAGMENT_PROGRAM_ARB, token.c_str() );
+				}
+				continue;
+			}
+			common->DPrintf( "skipping unknown stage token '%s' in material '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 
 		common->Warning( "unknown token '%s' in material '%s'", token.c_str(), GetName() );
 		SetMaterialFlag( MF_DEFAULTED );
@@ -2204,6 +2281,38 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		else if ( CheckSurfaceParm( &token ) ) {
 			continue;
 		}
+
+		// Code Modification - Quake 4 Support: Raven's extra global material keywords. The hit/impact
+		// type (materialType <type>, or materialImage <image> coloured by type) is kept in a side table
+		// the game reads through Q4_GetMaterialType / Q4_GetMaterialTypeImage.
+		else if ( Com_IsQuake4() && !token.Icmp( "materialType" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, token.c_str(), Q4_GetMaterialTypeImage( this ) );
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "materialImage" ) ) {
+			src.ReadTokenOnLine( &token );
+			Q4_SetMaterialTypeInfo( this, Q4_GetMaterialTypeName( this ), token.c_str() );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "portalImage" ) || !token.Icmp( "portalDistanceNear" ) || !token.Icmp( "portalDistanceFar" ) ) ) {
+			src.ReadTokenOnLine( &token );
+			continue;
+		}
+		else if ( Com_IsQuake4() && ( !token.Icmp( "notfix" ) || !token.Icmp( "needCurrentRender" ) ) ) {
+			continue;
+		}
+		else if ( Com_IsQuake4() && !token.Icmp( "sky" ) ) {
+			// Raven marks sky surfaces explicitly; this engine draws them like any other surface
+			continue;
+		}
+		// Quake 4 writes "decalInfo <staySeconds>, <maxAngle>", which the Doom 3 parser can't read.
+		// The decal keeps the default timing.
+		else if ( Com_IsQuake4() && !token.Icmp( "decalInfo" ) ) {
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 
 
 		// polygonOffset
@@ -2567,6 +2676,14 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			ParseStage( src, trpDefault );
 			continue;
 		}
+		// Code Modification - Quake 4 Support: Raven tools wrote keywords this engine doesn't know (editor and
+		// console-port hints). Dropping the line keeps the material usable instead of turning it into the default.
+		else if ( Com_IsQuake4() ) {
+			common->DPrintf( "skipping unknown material parameter '%s' in '%s'\n", token.c_str(), GetName() );
+			src.SkipRestOfLine();
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 		else {
 			common->Warning( "unknown general material parameter '%s' in '%s'", token.c_str(), GetName() );
 			SetMaterialFlag( MF_DEFAULTED );

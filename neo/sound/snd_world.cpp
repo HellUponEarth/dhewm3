@@ -32,6 +32,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+
+// Code Modification - Quake 4 Support: Quake 4's settings menu sets these two (0 to 1). They only count in
+// Quake 4, on top of s_volume_dB. Every shader in its sound/music.sndshd has soundClass 3.
+static idCVar s_q4Volume( "s_volume", "1", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "Quake 4: volume of everything", 0.0f, 1.0f );
+static idCVar s_q4MusicVolume( "s_musicVolume", "1", CVAR_SOUND | CVAR_ARCHIVE | CVAR_FLOAT, "Quake 4: volume of the music", 0.0f, 1.0f );
+static const int Q4_SOUNDCLASS_MUSIC = 3;
+// End of Code Modification - Quake 4 Support
 
 /*
 ==================
@@ -536,6 +544,11 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 			soundSystemLocal.alAuxiliaryEffectSlotf(listenerSlot, AL_EFFECTSLOT_GAIN, gain);
 		}
 
+		// Code Modification - Quake 4 Support: area preset from the map's .reverb table
+		if ( listenerArea >= 0 && listenerArea < soundSystemLocal.q4AreaReverbs.Num() && soundSystemLocal.q4AreaReverbs[listenerArea].Length() ) {
+			s = soundSystemLocal.q4AreaReverbs[listenerArea];
+		}
+		// End of Code Modification - Quake 4 Support
 		bool found = soundSystemLocal.EFXDatabase.FindEffect(s, &effect);
 		if (!found) {
 			s = listenerAreaName;
@@ -1815,6 +1828,14 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	// global volume scale - DG: now done after clamping to 1.0, so reducing the
 	// global volume doesn't cause the different weapon volume issues described above
 	volume *= soundSystemLocal.dB2Scale( idSoundSystemLocal::s_volume.GetFloat() );
+	// Code Modification - Quake 4 Support: the volume sliders of Quake 4's settings menu
+	if ( Com_IsQuake4() ) {
+		volume *= idMath::ClampFloat( 0.0f, 1.0f, s_q4Volume.GetFloat() );
+		if ( parms->soundClass == Q4_SOUNDCLASS_MUSIC ) {
+			volume *= idMath::ClampFloat( 0.0f, 1.0f, s_q4MusicVolume.GetFloat() );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
 
 	//
 	// do we have anything to add?
@@ -1864,7 +1885,9 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
 #endif
-			alSourcef( chan->openalSource, AL_PITCH, ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) );
+			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
+			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
+			// End of Code Modification - Game Profiles
 
 			if (idSoundSystemLocal::useEFXReverb) {
 				if (enviroSuitActive) {

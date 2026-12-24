@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 #include "Model_local.h"
 
@@ -1405,6 +1406,14 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			continue;
 		}
 
+		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts).
+		// Static models only: an MD5 drops hidden meshes when it is instantiated, because its dynamic
+		// surface order is not the mesh order the mask uses.
+		if ( i < 32 && !def->dynamicModel && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
+			continue;
+		}
+		// End of Code Modification - Game Profiles
+
 		tri = surf->geometry;
 		if ( !tri ) {
 			continue;
@@ -1491,6 +1500,17 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				R_LiquidRipples_NoteSurface( tri, vEntity );
 			}
 			// End of Code Modification - Liquid Overlay
+
+			// Code Modification - Quake 4 Render Options: Quake 4's entity overlay shader (shields, damage and
+			// spawn-in effects) draws over every surface of the model, on the same triangles. It is drawn like
+			// any other material on the surface, so the material's own blend and sort decide how it combines.
+			if ( Com_IsQuake4() && vEntity->entityDef->parms.q4.overlayShader ) {
+				const idMaterial *q4Overlay = vEntity->entityDef->parms.q4.overlayShader;
+				if ( q4Overlay->IsDrawn() ) {
+					R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, q4Overlay, vEntity->scissorRect, -1.0f );
+				}
+			}
+			// End of Code Modification - Quake 4 Render Options
 
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all

@@ -128,6 +128,7 @@ idRenderWorldLocal::idRenderWorldLocal
 ===================
 */
 idRenderWorldLocal::idRenderWorldLocal() {
+	pendingViewFlags = 0;	// Code Modification - Game Profiles
 	mapName.Clear();
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
@@ -666,6 +667,21 @@ void idRenderWorldLocal::SetRenderView( const renderView_t *renderView ) {
 
 /*
 ====================
+idRenderWorldLocal::RenderSceneWithFlags
+
+Code Modification - Game Profiles: Quake 4 renders its portal sky as a view of its own before the
+primary view. The flags reach the renderer through viewDef_t::renderView.q4.viewFlags.
+====================
+*/
+void idRenderWorldLocal::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags ) {
+	pendingViewFlags = viewFlags;
+	RenderScene( renderView );
+	pendingViewFlags = 0;	// also when RenderScene returned early
+}
+// End of Code Modification - Game Profiles
+
+/*
+====================
 RenderScene
 
 Draw a 3D view into a part of the window, then return
@@ -710,6 +726,10 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	//
 	viewDef_t		*parms = (viewDef_t *)R_ClearedFrameAlloc( sizeof( *parms ) );
 	parms->renderView = *renderView;
+	// Code Modification - Game Profiles: only RenderSceneWithFlags sets view flags
+	parms->renderView.q4.viewFlags = pendingViewFlags;
+	pendingViewFlags = 0;
+	// End of Code Modification - Game Profiles
 
 	if ( tr.takingScreenshot ) {
 		parms->renderView.forceUpdate = true;

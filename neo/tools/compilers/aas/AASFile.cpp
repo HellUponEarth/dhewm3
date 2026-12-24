@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/DeclEntityDef.h"
 
 #include "tools/compilers/aas/AASFile_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 ===============================================================================
@@ -166,6 +167,7 @@ idAASSettings::idAASSettings( void ) {
 	tt_startCrouching = 100;
 	tt_waterJump = 100;
 	tt_startWalkOffLedge = 100;
+	generateTacticalFeatures = false;	// Code Modification - Quake 4 Support
 }
 
 /*
@@ -289,6 +291,11 @@ bool idAASSettings::FromParser( idLexer &src ) {
 		else if ( token == "allowFlyReachabilities" ) {
 			if ( !ParseBool( src, allowFlyReachabilities ) ) { return false; }
 		}
+		// Code Modification - Quake 4 Support: Quake 4's setting for building tactical features
+		else if ( token == "generateTacticalFeatures" ) {
+			if ( !ParseBool( src, generateTacticalFeatures ) ) { return false; }
+		}
+		// End of Code Modification - Quake 4 Support
 		else if ( token == "fileExtension" ) {
 			src.ExpectTokenString( "=" );
 			src.ExpectTokenType( TT_STRING, 0, &token );
@@ -569,6 +576,7 @@ idAASFileLocal::idAASFileLocal
 ================
 */
 idAASFileLocal::idAASFileLocal( void ) {
+	fileHasFeatures = false;	// Code Modification - Quake 4 Support
 	planeList.SetGranularity( AAS_PLANE_GRANULARITY );
 	vertices.SetGranularity( AAS_VERTEX_GRANULARITY );
 	edges.SetGranularity( AAS_EDGE_GRANULARITY );
@@ -616,6 +624,8 @@ void idAASFileLocal::Clear( void ) {
 	portals.Clear();
 	portalIndex.Clear();
 	clusters.Clear();
+	features.Clear();		// Code Modification - Quake 4 Support
+	featureIndex.Clear();	// Code Modification - Quake 4 Support
 }
 
 /*
@@ -973,6 +983,16 @@ bool idAASFileLocal::ParseAreas( idLexer &src ) {
 		area.numFaces = src.ParseInt();
 		area.cluster = src.ParseInt();
 		area.clusterAreaNum = src.ParseInt();
+		// Code Modification - Quake 4 Support: version 1.08 areas list their tactical features
+		area.firstFeature = 0;
+		area.numFeatures = 0;
+		area.ceiling = 0.0f;
+		area.firstMarker = NULL;
+		if ( fileHasFeatures ) {
+			area.firstFeature = src.ParseInt();
+			area.numFeatures = src.ParseInt();
+		}
+		// End of Code Modification - Quake 4 Support
 		area.reach = NULL;
 		area.rev_reach = NULL;
 		area.bounds.Zero();
@@ -1092,8 +1112,44 @@ void idAASFileLocal::FinishAreas( void ) {
 	for ( i = 0; i < areas.Num(); i++ ) {
 		areas[i].center = AreaReachableGoal( i );
 		areas[i].bounds = AreaBounds( i );
+		// Code Modification - Quake 4 Support: areas are closed volumes, so their top is the ceiling
+		areas[i].ceiling = areas[i].bounds[1].z;
+		areas[i].firstMarker = NULL;
+		// End of Code Modification - Quake 4 Support
 	}
 }
+
+/*
+================
+idAASFileLocal::ParseFeatures
+
+Code Modification - Quake 4 Support: "features <count> { <index> ( flags height nx ny x y z ) }"
+================
+*/
+bool idAASFileLocal::ParseFeatures( idLexer &src ) {
+	int numFeatures = src.ParseInt();
+	features.Resize( numFeatures );
+	if ( !src.ExpectTokenString( "{" ) ) {
+		return false;
+	}
+	for ( int i = 0; i < numFeatures; i++ ) {
+		aasFeature_t feature;
+		src.ParseInt();
+		src.ExpectTokenString( "(" );
+		feature.flags = src.ParseInt();
+		feature.height = src.ParseInt();
+		feature.normalx = src.ParseInt();
+		feature.normaly = src.ParseInt();
+		feature.x = src.ParseInt();
+		feature.y = src.ParseInt();
+		feature.z = src.ParseInt();
+		feature.weight = 0.0f;
+		src.ExpectTokenString( ")" );
+		features.Append( feature );
+	}
+	return src.ExpectTokenString( "}" );
+}
+// End of Code Modification - Quake 4 Support
 
 /*
 ================
@@ -1121,7 +1177,13 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		return false;
 	}
 
-	if ( !src.ReadToken( &token ) || token != AAS_FILEVERSION ) {
+	// Code Modification - Quake 4 Support: Quake 4 writes version 1.08, the 1.07 layout plus tactical features
+	if ( !src.ReadToken( &token ) ) {
+		token = "";
+	}
+	fileHasFeatures = ( token == "1.08" );
+	if ( !fileHasFeatures && token != AAS_FILEVERSION ) {
+	// End of Code Modification - Quake 4 Support
 		common->Warning( "AAS file '%s' has version %s instead of %s", name.c_str(), token.c_str(), AAS_FILEVERSION );
 		return false;
 	}
@@ -1132,7 +1194,10 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 	}
 
 	c = token.GetUnsignedIntValue();
-	if ( mapFileCRC && c != mapFileCRC ) {
+	// Code Modification - Quake 4 Support: Quake 4 .aas files carry the CRC Raven's map compiler computed,
+	// which this engine's .map parser doesn't reproduce. The shipped .aas always matches its map, so it is used.
+	if ( mapFileCRC && c != mapFileCRC && !Com_IsQuake4() ) {
+	// End of Code Modification - Quake 4 Support
 		common->Warning( "AAS file '%s' is out of date", name.c_str() );
 		return false;
 	}
@@ -1182,6 +1247,14 @@ bool idAASFileLocal::Load( const idStr &fileName, unsigned int mapFileCRC ) {
 		else if ( token == "clusters" ) {
 			if ( !ParseClusters( src ) ) { return false; }
 		}
+		// Code Modification - Quake 4 Support: tactical features of version 1.08 files
+		else if ( token == "features" ) {
+			if ( !ParseFeatures( src ) ) { return false; }
+		}
+		else if ( token == "featureIndex" ) {
+			if ( !ParseIndex( src, featureIndex ) ) { return false; }
+		}
+		// End of Code Modification - Quake 4 Support
 		else {
 			src.Error( "idAASFileLocal::Load: bad token \"%s\"", token.c_str() );
 			return false;

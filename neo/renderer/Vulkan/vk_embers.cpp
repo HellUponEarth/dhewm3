@@ -54,8 +54,19 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"
 
 #include "renderer/Vulkan/vk_local.h"
+#include "framework/GameProfile.h"	// Code Modification - Quake 4 Vulkan
 
 idCVar r_vkEmbers( "r_vkEmbers", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "GPU embers rise from burning bodies" );
+// Code Modification - Quake 4 Vulkan: Quake 4 has its own death effects and sets SHADERPARM_TIME_OF_DEATH on
+// its dying monsters too, so each of them burst into Doom 3's embers. Its own switch, because an existing
+// Quake 4 config already has r_vkEmbers 1 archived.
+static idCVar r_vkQuake4Embers( "r_vkQuake4Embers", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"allow r_vkEmbers in Quake 4 too" );
+
+static bool VK_Embers_Enabled( void ) {
+	return r_vkEmbers.GetBool() && ( r_vkQuake4Embers.GetBool() || !Com_IsQuake4() );
+}
+// End of Code Modification - Quake 4 Vulkan
 // Code Modification - Vulkan Renderer Particles: several thousand small embers per body (user, 2026-12-19)
 idCVar r_vkEmberCount( "r_vkEmberCount", "3000", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"embers alive at once on a burning body", 0, 16384 );
@@ -311,7 +322,7 @@ static void VK_Embers_Pass( nvrhi::ICommandList *cmd, void * ) {
 // the main view's embers: picks the birth places on the CPU and adds the simulation pass
 void VK_Embers_AddPasses( const viewDef_t *view ) {
 	vke.drawCount = 0;
-	if ( !vke.initialized || !r_vkEmbers.GetBool() || !VK_Backend_IsHistoryView() ) {
+	if ( !vke.initialized || !VK_Embers_Enabled() /* Code Modification - Quake 4 Vulkan */ || !VK_Backend_IsHistoryView() ) {
 		return;
 	}
 	const float now = view->floatTime;
@@ -469,7 +480,7 @@ void VK_Embers_Draw( void ) {
 // fading with the burn
 void VK_Embers_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out ) {
 	const float strength = r_vkEmberLight.GetFloat();
-	if ( !vke.initialized || !r_vkEmbers.GetBool() || strength <= 0.0f || r_vkEmberCount.GetInteger() <= 0 ) {
+	if ( !vke.initialized || !VK_Embers_Enabled() /* Code Modification - Quake 4 Vulkan */ || strength <= 0.0f || r_vkEmberCount.GetInteger() <= 0 ) {
 		return;
 	}
 	const float now = view->floatTime;
