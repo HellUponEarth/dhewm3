@@ -341,6 +341,12 @@ void idRenderModelOverlay::AddOverlaySurfacesToModel( idRenderModel *baseModel )
 
 				newTri->verts[numVerts].st[0] = overlayVert->st[0];
 				newTri->verts[numVerts].st[1] = overlayVert->st[1];
+				// Code Modification - Overlay Vertex Color: it was left at 0, which makes a material with "vertexColor"
+				// (all the gore decals, which take their coverage from it) invisible on bodies. Overlays don't fade.
+				for ( int c = 0; c < 4; c++ ) {
+					newTri->verts[numVerts].color[c] = 255;
+				}
+				// End of Code Modification - Overlay Vertex Color
 
 				if ( overlayVert->vertexNum >= baseSurf->geometry->numVerts ) {
 					// This can happen when playing a demofile and a model has been changed since it was recorded, so just issue a warning and go on.

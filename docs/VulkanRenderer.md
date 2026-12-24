@@ -37,8 +37,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
 | `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
-| `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. |
-| `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`. |
+| `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
+| `r_vkDecalTintGamma` | `1` | How `decalTransmittance` materials (blood) tint: `1` uses the values as they are, `2.2` treats them as linear light, which gives a brighter red. |
+| `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
@@ -243,6 +244,14 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
   * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
     coloured chrome.
+  * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
+    liquid: the diffuse map's rgb is its thickness (white = maxMM), its alpha times the vertex color the coverage.
+    It multiplies the albedo of the surface below by `transmittance ^ (2 * thickness / depthMM)`, per channel;
+    overlaps multiply again, in any order, whatever `r_vkDecalJoin` is. Specular, `pbrParms` roughness (0.05
+    without) and metalness 0 replace the surface's by coverage. Cost: a further decal round (clear and G-buffer
+    update) in views that show such decals together with other lit ones.
+  * Ray traced bounces (GI, reflections of things off screen, path tracing after the first hit) don't see decals.
+  * Overlays on models have a vertex color of 1 (it was 0, so `vertexColor` materials were invisible on bodies).
   * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
     every splat that landed on them.
   * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.

@@ -18,7 +18,7 @@ layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// Code Modific
 
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
-	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums
+	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums; 2 = optical depths in decalAlbedo
 	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off
 } parms;
 
@@ -55,10 +55,17 @@ void main() {
 	vec4 r = texelFetch( decalRoughness, p, 0 );
 	// Code Modification - Joined Decals: weighted averages with the largest coverage, premultiplied like
 	// the stacked decals below
+	vec3 tint = vec3( 1.0 );	// Code Modification - Decal Transmittance: light left by clear liquids
 	if ( parms.join != 0 ) {
 		if ( n.a <= 0.0 ) {
 			return;
 		}
+		// Code Modification - Decal Transmittance
+		if ( parms.join == 2 ) {
+			tint = exp2( -a.rgb );
+			a.rgb = vec3( 0.0 );
+		}
+		// End of Code Modification - Decal Transmittance
 		float scale = a.a / n.a;
 		// Code Modification - Deep Blood: the layers beyond the thickest one (the target holds the sum of the
 		// coverages / 8; the margin is its rounding). They close thin spots and darken the
@@ -85,7 +92,10 @@ void main() {
 	}
 	// End of Code Modification - Joined Decals
 	vec4 albedo = imageLoad( gAlbedo, p );
-	imageStore( gAlbedo, p, vec4( albedo.rgb * ( 1.0 - a.a ) + a.rgb, albedo.a ) );
+	// Code Modification - Decal Transmittance: a clear liquid multiplies the surface's color
+	vec3 blended = parms.join == 2 ? albedo.rgb * tint : albedo.rgb * ( 1.0 - a.a ) + a.rgb;
+	imageStore( gAlbedo, p, vec4( blended, albedo.a ) );
+	// End of Code Modification - Decal Transmittance
 	vec3 normal = DecodeNormal( imageLoad( gNormal, p ).xy ) * ( 1.0 - n.a ) + n.xyz;
 	if ( dot( normal, normal ) > 1e-12 ) {
 		imageStore( gNormal, p, vec4( EncodeNormal( normalize( normal ) ), 0.0, 0.0 ) );

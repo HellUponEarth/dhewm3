@@ -130,6 +130,7 @@ static struct {
 	// Code Modification - Decal Order
 	std::vector<std::pair<uint64_t, uint32_t>>	decalOrder;	// sort key, instance
 	int								numJoinedDecals;
+	int								numTransmittingDecals;	// Code Modification - Decal Transmittance
 	// End of Code Modification - Decal Order
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
@@ -974,6 +975,12 @@ static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out 
 }
 // End of Code Modification - Vulkan Renderer Stage 12
 
+// Code Modification - Decal Transmittance: measured transmittances are for linear light, but textures, lighting and
+// the G-buffer hold gamma encoded values here, where the same factor looks darker. No GPU cost.
+idCVar r_vkDecalTintGamma( "r_vkDecalTintGamma", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how decalTransmittance (blood) is applied to the surface's color: 1 = the material's values as they are, 2.2 = as linear light, which gives a brighter red", 1.0f, 3.0f );
+// End of Code Modification - Decal Transmittance
+
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
@@ -1061,6 +1068,20 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	VK_BuildBlendLayers( surf, out );	// Code Modification - Vulkan Renderer Stage 12
 	VK_BuildSubsurface( surf, diffuse != NULL, out );	// Code Modification - Vulkan Renderer Stage 12
 	VK_BuildVirtualTexture( surf, out );	// Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Decal Transmittance: decals have no blend layers, so their scales carry the optical depth
+	// and the surface record doesn't grow for every surface in the view
+	if ( R_DecalTransmits( material ) ) {
+		const idVec3 depth = material->GetDecalOpticalDepth() * ( 1.0f / Max( r_vkDecalTintGamma.GetFloat(), 0.1f ) );
+		out.flags &= ~VK_SURFACE_BLEND;
+		out.layerScale[0] = depth[0];
+		out.layerScale[1] = depth[1];
+		out.layerScale[2] = depth[2];
+		out.layerScale[3] = 0.0f;
+		if ( out.roughness < 0.0f ) {
+			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
+		}
+	}
+	// End of Code Modification - Decal Transmittance
 }
 
 // lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
@@ -1102,6 +1123,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 	vks.decalOrder.clear();	// Code Modification - Decal Order
 	vks.numJoinedDecals = 0;
+	vks.numTransmittingDecals = 0;	// Code Modification - Decal Transmittance
 
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -1209,8 +1231,13 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			// Code Modification - Decal Order: sorted below (was vks.decals.push_back)
 			const bool joins = R_DecalJoins( material );
 			vks.numJoinedDecals += joins ? 1 : 0;
-			const uint64_t key = ( (uint64_t)( joins ? 1 : 0 ) << 63 )
-				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 62 )
+			// Code Modification - Decal Transmittance: 0 stacked, 1 joined, 2 joined and transmitting (was joins << 63
+			// and the projected flag at 62)
+			const bool transmits = R_DecalTransmits( material );
+			vks.numTransmittingDecals += transmits ? 1 : 0;
+			const uint64_t key = ( (uint64_t)( transmits ? 2 : ( joins ? 1 : 0 ) ) << 62 )
+				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 61 )
+			// End of Code Modification - Decal Transmittance
 				| ( (uint64_t)( inst.material & 0xffffffu ) << 32 ) | (uint64_t)inst.entity;
 			vks.decalOrder.push_back( std::make_pair( key, (uint32_t)vks.instances.size() ) );
 			// End of Code Modification - Decal Order
@@ -1423,6 +1450,10 @@ const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 // Code Modification - Joined Decals
 int VK_Scene_NumJoinedDecals( void ) {
 	return vks.numJoinedDecals;
+}
+
+int VK_Scene_NumTransmittingDecals( void ) {
+	return vks.numTransmittingDecals;
 }
 // End of Code Modification - Joined Decals
 

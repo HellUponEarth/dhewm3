@@ -1334,6 +1334,7 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
 // Code Modification - Joined Decals: wet decals (blood) that merge into one layer where they overlap
 bool	R_DecalJoins( const idMaterial *material );
+bool	R_DecalTransmits( const idMaterial *material );	// Code Modification - Decal Transmittance: tints the surface below
 // End of Code Modification - Joined Decals
 
 // pbrMap / pbrParms material data (Material.cpp)

@@ -73,7 +73,7 @@ static const int VK_DECAL_TARGETS = 4;
 // largest coverage. The sum of the coverages goes into the roughness target (joined decals keep their
 // roughness in the specular target's alpha), so it costs no memory, only the writes to that target.
 idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"how much darker joined wet decals (blood) get at most where many overlap; thin spots fill up too (0 = off)", 0.0f, 0.8f );
+	"how much darker joined wet decals get at most where many overlap; thin spots fill up too (0 = off). Not for decalTransmittance materials (blood), which darken by their thickness", 0.0f, 0.8f );
 // End of Code Modification - Deep Blood
 
 typedef struct {
@@ -168,6 +168,7 @@ static struct {
 	// Code Modification - Joined Decals
 	nvrhi::GraphicsPipelineHandle	joinedDecalPipeline;
 	int								numJoinedDecals;	// at the end of decals
+	int								numTransmittingDecals;	// Code Modification - Decal Transmittance: the last ones of those
 	// End of Code Modification - Joined Decals
 	nvrhi::TextureHandle			tileRates;
 	nvrhi::TextureHandle			viewDepth;		// Code Modification - Vulkan Renderer Stage 5: R32F clip w
@@ -680,7 +681,9 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 // the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
 // layer: no edges of one splat on top of another, and nothing that could swap places. A round without decals is
 // skipped. Cost of the second round: clearing the targets and one more G-buffer update over the view.
-static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, bool join ) {
+// Code Modification - Decal Transmittance: join 2 = transmitting decals (blood): a third round, as its color target
+// holds sums of optical depths. They multiply the albedo below, stacked and joined decals included.
+static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, int join ) {
 	if ( count == 0 ) {
 		return;
 	}
@@ -702,7 +705,7 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 		// Code Modification - Displacement Tessellation: walls under decals may be displaced by up to this much
 		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Tess_DecalTolerance();
 		parms.depthScale = r_vkDecalDepthScale.GetFloat();
-		parms.join = join ? 1 : 0;
+		parms.join = (uint32_t)join;
 		// the pipeline's layout is shared with the material passes: its whole push constant block has to be set
 		// (NVRHI's validation layer drops the draw otherwise, so there were no decals with r_vkValidation)
 		byte block[sizeof( vkDecalParms_t ) > sizeof( vkMaterialParms_t ) ? sizeof( vkDecalParms_t ) : sizeof( vkMaterialParms_t )] = {};
@@ -712,7 +715,7 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	}
 
 	// the deferred G-buffer update
-	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join ? 1 : 0, r_vkDecalJoinDeepen.GetFloat() };
+	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join, join == 1 ? r_vkDecalJoinDeepen.GetFloat() : 0.0f };
 	nvrhi::ComputeState cs;
 	cs.pipeline = vkm.updatePipeline;
 	cs.bindings = { vkm.updateSet };
@@ -724,8 +727,10 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 	const size_t numJoined = Min( (size_t)vkm.numJoinedDecals, vkm.decals.size() );
 	const size_t numStacked = vkm.decals.size() - numJoined;
-	VK_DecalRound( cmd, 0, numStacked, false );
-	VK_DecalRound( cmd, numStacked, numJoined, true );
+	const size_t numTransmitting = Min( (size_t)vkm.numTransmittingDecals, numJoined );	// Code Modification - Decal Transmittance
+	VK_DecalRound( cmd, 0, numStacked, 0 );
+	VK_DecalRound( cmd, numStacked, numJoined - numTransmitting, 1 );
+	VK_DecalRound( cmd, vkm.decals.size() - numTransmitting, numTransmitting, 2 );	// Code Modification - Decal Transmittance
 }
 // End of Code Modification - Joined Decals
 
@@ -814,6 +819,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	const std::vector<uint32_t> &decals = VK_Scene_DecalInstances();
 	vkm.decals = decals;
 	vkm.numJoinedDecals = VK_Scene_NumJoinedDecals();	// Code Modification - Joined Decals
+	vkm.numTransmittingDecals = VK_Scene_NumTransmittingDecals();	// Code Modification - Decal Transmittance
 	vkm.decalIndexes.resize( decals.size() );
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();

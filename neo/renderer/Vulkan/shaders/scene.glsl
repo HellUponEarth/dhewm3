@@ -88,7 +88,7 @@ struct Surface {
 	vec4	specularMatrix[2];
 	vec4	emissiveMatrix[2];
 	// Code Modification - Vulkan Renderer Stage 12: blend layers (SURFACE_BLEND only)
-	vec4	layerScale;			// st scale of layer 1-3, w = number of layers
+	vec4	layerScale;			// st scale of layer 1-3, w = number of layers. Transmitting decals: optical depth (rgb)
 	uint	layerTextures[9];	// bump, diffuse, specular of layer 1, 2, 3
 	float	blendContrast;
 	// End of Code Modification - Vulkan Renderer Stage 12
