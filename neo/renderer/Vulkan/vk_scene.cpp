@@ -153,6 +153,7 @@ static struct {
 	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
 	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
 	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
+	std::unordered_map<int, uint64_t>	refitVersions;		// Code Modification - Kept Pose Streaming: index in geometries -> source snapshot
 	// End of Code Modification - Animated Geometry
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
@@ -293,6 +294,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
 	vks.refitKeys.clear();		// Code Modification - Animated Geometry
+	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -672,6 +674,23 @@ static int VK_StaticGeometryIndex( int slot ) {
 
 // Code Modification - Animated Geometry: a block a dynamic model allocated in the last two frames (the back end
 // may run a frame behind the front end with r_renderThread)
+// Code Modification - Kept Pose Streaming: r_skipUnchangedPose keeps the skinned snapshot of an entity whose
+// pose did not change (a corpse at rest), so its block grows old and the scene used to take it for a static
+// mesh: copied into the static pools with meshlets, LOD levels and a static BLAS. Skinned surfaces never went
+// down that path before, and resting corpses were reported vanishing on it (build 1224b). An entity the game
+// still updates every frame stays on the animated path instead: streamed once per view as before, and its
+// BLAS is reused without a refit while the snapshot is unchanged (vk_raytrace.cpp), so the saving of not
+// re-skinning it is kept. An entity the game stopped updating ages into the static path as it always did.
+static bool VK_IsKeptPoseBlock( const drawSurf_t *surf ) {
+	const idRenderEntityLocal *def = surf->space ? surf->space->entityDef : NULL;
+	if ( !def ) {
+		return false;
+	}
+	const int since = tr.frameCount - def->keptPoseFrame;
+	return since >= 0 && since <= 2;
+}
+// End of Code Modification - Kept Pose Streaming
+
 static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block ) {
 	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
 		return false;
@@ -680,7 +699,7 @@ static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *
 		return false;
 	}
 	const int age = tr.frameCount - block->allocFrame;
-	return age >= 0 && age <= 2;
+	return ( age >= 0 && age <= 2 ) || VK_IsKeptPoseBlock( surf );	// Code Modification - Kept Pose Streaming
 }
 // End of Code Modification - Animated Geometry
 
@@ -701,7 +720,10 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// block freed at once (user cleared); it lives one frame, so it is streamed like the temp ones instead of
 	// being copied into the static pools and given meshlets every frame.
 	// Code Modification - Animated Geometry: + not a fresh block of an animated model
-	if ( block->tag != TAG_TEMP && block->user != NULL && ( VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 || !VK_IsFreshAnimatedBlock( surf, block ) ) ) {
+	// Code Modification - Kept Pose Streaming: + a kept snapshot ignores a static slot it may have got earlier
+	const bool keptPose = r_vkStreamAnimated.GetBool() && VK_IsKeptPoseBlock( surf );
+	if ( block->tag != TAG_TEMP && block->user != NULL && !keptPose && ( VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 || !VK_IsFreshAnimatedBlock( surf, block ) ) ) {
+	// End of Code Modification - Kept Pose Streaming
 	// End of Code Modification - Animated Geometry
 	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
@@ -774,6 +796,9 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
 		key ^= ( (uint64_t)(uint32_t)tri->numIndexes << 32 ) | (uint32_t)tri->numVerts;
 		vks.refitKeys[index] = key ? key : 1;
+		// Code Modification - Kept Pose Streaming: which skinned snapshot the copy came from
+		vks.refitVersions[index] = (uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)block->allocFrame;
+		// End of Code Modification - Kept Pose Streaming
 	}
 	// End of Code Modification - Animated Geometry
 	return index;
@@ -1172,6 +1197,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
 	vks.refitKeys.clear();		// Code Modification - Animated Geometry
+	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -1509,6 +1535,14 @@ uint64_t VK_Scene_GeometryRefitKey( int geometry ) {
 	return it != vks.refitKeys.end() ? it->second : 0;
 }
 // End of Code Modification - Animated Geometry
+
+// Code Modification - Kept Pose Streaming: identity of the skinned snapshot a refittable geometry was copied
+// from; the same value next frame means the same vertexes
+uint64_t VK_Scene_GeometryRefitVersion( int geometry ) {
+	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitVersions.find( geometry );
+	return it != vks.refitVersions.end() ? it->second : 0;
+}
+// End of Code Modification - Kept Pose Streaming
 // End of Code Modification - Vulkan Renderer Stage 5
 
 int VK_Scene_NumInstances( void ) {

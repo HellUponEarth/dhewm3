@@ -267,6 +267,7 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 				same.joints = def->parms.joints;	// the animator may hand over the same array with a new pose
 				if ( !memcmp( &same, &def->parms, sizeof( same ) ) && R_JointsHash( re ) == def->jointsHash ) {
 					def->parms.joints = re->joints;
+					def->keptPoseFrame = tr.frameCount;	// Code Modification - Kept Pose Streaming: see vk_scene.cpp
 					return;
 				}
 			}

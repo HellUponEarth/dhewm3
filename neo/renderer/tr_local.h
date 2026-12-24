@@ -272,6 +272,7 @@ public:
 	// Code Modification - Unchanged Pose: hash of parms.joints when the entity was last updated, so an update
 	// with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
 	uint64_t				jointsHash;
+	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
 	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
