@@ -76,9 +76,9 @@ idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_F
 	"how much darker joined wet decals get at most where many overlap; thin spots fill up too (0 = off). Not for decalTransmittance materials (blood), which darken by their thickness", 0.0f, 0.8f );
 // End of Code Modification - Deep Blood
 // Code Modification - Visible Blood: with the measured values, deep or piled-up blood took nearly all the light of
-// Doom 3's dark floors and turned black (user, 2026-12-24: raise it a little so it is visible). The cost is a few
+// Doom 3's dark floors and turned black (user, 2026-12-24: raise it a little so it is visible; later that day: a very dark red, so 0.22, was 0.35). The cost is a few
 // instructions per pixel under blood.
-idCVar r_vkDecalTintMinLight( "r_vkDecalTintMinLight", "0.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+idCVar r_vkLiquidMinLight( "r_vkLiquidMinLight", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black", 0.0f, 0.9f );
 // End of Code Modification - Visible Blood
 
@@ -723,8 +723,8 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	// the deferred G-buffer update
 	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join, join == 1 ? r_vkDecalJoinDeepen.GetFloat() : 0.0f };
 	// Code Modification - Visible Blood
-	if ( join == 2 && r_vkDecalTintMinLight.GetFloat() > 0.0f ) {
-		update.deepen = -idMath::Log( Max( r_vkDecalTintMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f );
+	if ( join == 2 && r_vkLiquidMinLight.GetFloat() > 0.0f ) {
+		update.deepen = -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f );
 	}
 	// End of Code Modification - Visible Blood
 	nvrhi::ComputeState cs;

@@ -29,6 +29,7 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	s.metalness = params.r;
 	s.pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	s.unlit = model == SHADING_UNLIT;
+	s.wet = model == SHADING_WET;	// Code Modification - Wet Surfaces
 	return s;
 }
 // End of Code Modification - Vulkan Renderer Stage 10

@@ -114,12 +114,14 @@ const uint SURFACE_BLEND					= 64u;	// Code Modification - Vulkan Renderer Stage
 const uint SURFACE_SSS					= 128u;	// writes the scattering mask into G-buffer params.ba
 const uint SURFACE_SSS_TONE				= 256u;	// only skin colored diffuse texels scatter (r_sssAutoMaterials)
 const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
+const uint SURFACE_WET					= 1024u;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model
 const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
 const uint SHADING_UNLIT				= 2u;	// emissive only
+const uint SHADING_WET				= 3u;	// Code Modification - Wet Surfaces: diffuse + a smooth liquid's reflection (wet_surface.glsl)
 // End of Code Modification - Vulkan Renderer Stage 4
 
 // what the visibility buffer draws: one entry per cluster

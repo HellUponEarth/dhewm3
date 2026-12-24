@@ -975,10 +975,15 @@ static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out 
 }
 // End of Code Modification - Vulkan Renderer Stage 12
 
-// Code Modification - Decal Transmittance: measured transmittances are for linear light, but textures, lighting and
-// the G-buffer hold gamma encoded values here, where the same factor looks darker, so they are converted. No GPU cost.
-idCVar r_vkDecalTintGamma( "r_vkDecalTintGamma", "2.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"how decalTransmittance (blood) is applied to the surface's color: 2.2 = the material's values are for linear light (measured ones are), 1 = multiply them in as they are, which is darker", 1.0f, 3.0f );
+// Code Modification - Decal Transmittance: how materials with decalTransmittance (blood) look. New names (were
+// r_vkDecalTintGamma, r_vkDecalTintMinLight), as the old defaults are saved in players' configs. No GPU cost.
+// User, 2026-12-24: "a very dark red and make them reflective". The measured reflectance of blood is 0.022, which
+// shows nothing in Doom 3's dark rooms, so the default is about nine times that. It is grey, never tinted: a
+// pink reflectance is what once made blood look like jam.
+idCVar r_vkLiquidDepth( "r_vkLiquidDepth", "1.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker", 0.0f, 10.0f );
+idCVar r_vkLiquidReflect( "r_vkLiquidReflect", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)", 0.0f, 1.0f );
 // End of Code Modification - Decal Transmittance
 
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
@@ -1071,17 +1076,29 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// Code Modification - Decal Transmittance: decals have no blend layers, so their scales carry the optical depth
 	// and the surface record doesn't grow for every surface in the view
 	if ( R_DecalTransmits( material ) ) {
-		const idVec3 depth = material->GetDecalOpticalDepth() * ( 1.0f / Max( r_vkDecalTintGamma.GetFloat(), 0.1f ) );
+		const idVec3 depth = material->GetDecalOpticalDepth() * ( r_vkLiquidDepth.GetFloat() / 2.2f );	// 2.2: measured in linear light, the G-buffer is gamma encoded
 		out.flags &= ~VK_SURFACE_BLEND;
 		out.layerScale[0] = depth[0];
 		out.layerScale[1] = depth[1];
 		out.layerScale[2] = depth[2];
 		out.layerScale[3] = 0.0f;
+	}
+	// End of Code Modification - Decal Transmittance
+	// Code Modification - Wet Surfaces: the decals, and opaque materials with the keyword (the 3D blood)
+	if ( material->HasDecalTransmittance() ) {
+		out.flags |= VK_SURFACE_WET;
 		if ( out.roughness < 0.0f ) {
 			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
 		}
+		if ( r_vkLiquidReflect.GetFloat() > 0.0f ) {
+			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			for ( int i = 0; i < 3; i++ ) {
+				out.specularColor[i] = r_vkLiquidReflect.GetFloat();
+			}
+			out.specularColor[3] = 1.0f;
+		}
 	}
-	// End of Code Modification - Decal Transmittance
+	// End of Code Modification - Wet Surfaces
 }
 
 // lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like

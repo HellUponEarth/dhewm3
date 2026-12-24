@@ -64,6 +64,12 @@ void main() {
 	}
 	vec3 specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor * vertexScale ).rgb;
 	vec3 local = DecodeNormalMap( SampleStage( surf.bumpTexture, surf.bumpMatrix, inST ) );
+	// Code Modification - Wet Surfaces: a liquid levels itself; at full strength the slopes at a pool's rim tear the
+	// mirrored room apart
+	if ( parms.join == 2u ) {
+		local.xy *= 0.5;
+	}
+	// End of Code Modification - Wet Surfaces
 	vec3 n = normalize( inNormal );
 	vec3 bumped = SafeNormalize( inTangent0 ) * local.x + SafeNormalize( inTangent1 ) * local.y + n * local.z;
 	n = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
@@ -81,7 +87,7 @@ void main() {
 		// Code Modification - Decal Transmittance: the diffuse map is the liquid's thickness. The light that is left,
 		// mix( 1, 2 ^ -depth, coverage ), multiplies the surface's albedo; its logarithms add up, so overlapping
 		// splats give the product in any order. At least 1/65536 is left, so green and blue
-		// stay at 0 after r_vkDecalTintMinLight has shrunk the depths.
+		// stay at 0 after r_vkLiquidMinLight has shrunk the depths.
 		if ( parms.join == 2u ) {
 			vec3 thickness = clamp( SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ).rgb * surf.diffuseColor.rgb, 0.0, 1.0 );
 			vec3 left = mix( vec3( 1.0 ), exp2( -surf.layerScale.rgb * thickness ), coverage );
