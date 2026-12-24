@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import dds
 LEAF_COLOURS = ',_blu,_red,_grn,_mcu,_cop,so'
 
 def main():
@@ -22,17 +24,16 @@ def main():
     for name, res in size.items(): run('bake.py', res, name)
     for name, res in size.items(): run('skin.py', name, res, *([LEAF_COLOURS] if name == 'techdr1rt' else []))
     run('export.py', 'mod', *('%s=%d' % x for x in size.items()))
-    dest = 'mod/d3r_models/techdoor1/'; os.makedirs(dest, exist_ok=True)
-    def tga(p):
+    def pack(p):
         n = os.path.basename(p)[:-4]
-        if n.endswith('_glow') and n != 'techdr1frame_glow': return   # only the frame has a lamp and a screen
-        im = Image.open(p)
-        if n.endswith('_glow'): im = im.resize((im.width//2, im.height//2), Image.BOX)
-        im.save(dest+n+'.tga', compression='tga_rle')
-    with ThreadPoolExecutor() as ex: list(ex.map(tga, glob.glob('tex/*.png')))
+        if n.endswith('_glow') and n != 'techdr1frame_glow': return 0   # only the frame has a lamp and a screen
+        im = Image.open(p); kind = n.rsplit('_', 1)[1]
+        if kind == 'glow': im = im.resize((im.width//2, im.height//2), Image.BOX)
+        return dds.write('mod/'+dds.cache_name('d3r_models/techdoor1/%s.tga' % n), im, {'n': dds.TD_BUMP, 'd': dds.TD_DIFFUSE, 'orm': dds.TD_SPECULAR}.get(kind, dds.TD_DEFAULT))
+    with ThreadPoolExecutor(4) as ex: print('textures: %.0f MB of video memory with all colours' % (sum(ex.map(pack, glob.glob('tex/*.png')))/2**20))
     with zipfile.ZipFile('zz_d3r_models.pk4', 'w', zipfile.ZIP_DEFLATED) as z:
         for d, _, names in os.walk('mod'):
-            for n in sorted(names): p = os.path.join(d, n); z.write(p, os.path.relpath(p, 'mod').replace(os.sep, '/'))
+            for n in sorted(names): p = os.path.join(d, n); z.write(p, os.path.relpath(p, 'mod').replace(os.sep, '/'), zipfile.ZIP_STORED if n.endswith('.dds') else None)   # as the engine reads them fastest
     print('wrote', os.path.join(work, 'zz_d3r_models.pk4'))
 
 if __name__ == '__main__': main()

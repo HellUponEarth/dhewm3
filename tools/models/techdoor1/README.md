@@ -13,7 +13,9 @@ script. It contains no id Software data. Model and textures are mod content: CC 
     pip install bpy numpy scipy pillow
     python3 build.py /path/outside/the/repo      # writes zz_d3r_models.pk4
 
-Put the pack in `base` or a mod folder and set `r_pbr 1`.
+Put the pack in the `D3R` mod folder, which sets `r_pbr 1`. The textures ship block compressed in the
+engine's image cache format (`../dds.py`): about 100 MB of video memory for one door colour, 11 MB for
+each further one.
 
 - `kit.py` hard-surface helpers, `door.py` the model, `bake.py` geometry maps, `skin.py` colour,
   normal and ORM maps, `export.py` LWO files and materials, `build.py` runs them all.
