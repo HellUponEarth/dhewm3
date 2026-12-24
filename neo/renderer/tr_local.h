@@ -1341,6 +1341,7 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 
 // lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
+void	R_ListLoadedModels( idList<idRenderModel *> &list );	// Code Modification - Texture Relief (ModelManager.cpp)
 
 // pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;

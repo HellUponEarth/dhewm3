@@ -657,8 +657,8 @@ static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 		parms.instance = vkm.decals[i];
 		parms.depthAlpha = vkm.depthAlpha;
 		parms.depthBeta = vkm.depthBeta;
-		// Code Modification - Displacement Tessellation: walls under decals may be displaced by up to this much
-		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Tess_DecalTolerance();
+		// Code Modification - Texture Relief: walls under decals may be this much deeper than the flat decal
+		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Relief_DecalTolerance();
 		parms.depthScale = r_vkDecalDepthScale.GetFloat();
 		cmd->setPushConstants( &parms, sizeof( parms ) );
 		cmd->draw( nvrhi::DrawArguments().setVertexCount( vkm.decalIndexes[i] ) );

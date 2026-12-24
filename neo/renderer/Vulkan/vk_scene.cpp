@@ -51,13 +51,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Tessellation Ray Tracing Proxy: rebuilding the BLASes of a million tessellated triangles
-// every frame took 20-31 ms of GPU time at 1080p with the remaster mod (RTX 4060 Ti). Tracing the base meshes
-// (static BLASes, built once) costs nothing per frame; the displacement's own small shadows are lost.
-idCVar r_vkTessRayTrace( "r_vkTessRayTrace", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"Vulkan renderer: ray trace tessellated surfaces as displaced (rebuilds their BLASes every frame, very "
-	"expensive) instead of their base meshes" );
-// End of Code Modification - Tessellation Ray Tracing Proxy
 idCVar r_vkSceneVertexMB( "r_vkSceneVertexMB", "256", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: size of the static vertex pool of the GPU scene in MB (needs vid_restart)", 16, 4096 );
 idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -77,8 +70,6 @@ idCVar r_vkStreamAnimated( "r_vkStreamAnimated", "1", CVAR_RENDERER | CVAR_BOOL 
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
-// Code Modification - Displacement Tessellation: vkRange_t and vkRangeAllocator moved to vk_local.h (the
-// tessellation pass keeps its topology pool with the same allocator)
 
 // a static geometry slot (one vertex cache block with the index list it was first drawn with)
 typedef struct {
@@ -142,21 +133,12 @@ static struct {
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
 	std::unordered_map<uint64_t, int>	deformedGeometry;	// Code Modification - GPU Deformation: ( static slot, space ) -> index in geometries
-	// Code Modification - Displacement Tessellation: ( static slot, space, material ) -> index in geometries; the
-	// tessellated copies' vertexes and indexes are counted from the start of the view's tessellation area,
-	// which follows the CPU written part of the dynamic pool (so it is never uploaded from the CPU)
-	std::unordered_map<uint64_t, int>	tessGeometry;
-	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
-	std::unordered_map<int, int>	tessBaseSlot;		// Code Modification - Tessellation Ray Tracing Proxy: tessellated geometry -> its static slot
-	uint32_t						tessVertexes;
 	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
 	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
 	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
 	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
 	// End of Code Modification - Animated Geometry
-	uint32_t						tessIndexes;
-	// End of Code Modification - Displacement Tessellation
-	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Tessellation LOD: ( static slot, level ) -> index in geometries
+	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Mesh LOD: ( static slot, level ) -> index in geometries
 
 	nvrhi::BufferHandle				instanceBuffer;
 	nvrhi::BufferHandle				surfaceBuffer;	// Code Modification - Vulkan Renderer Stage 4
@@ -203,19 +185,13 @@ static nvrhi::BufferHandle VK_CreateSceneBuffer( const char *name, uint64_t byte
 
 // makes sure a per view buffer holds bytes; recreated larger (with headroom) when it doesn't. A buffer
 // still read by a frame in flight is kept alive by NVRHI until that frame finished.
-// Code Modification - Tessellation Culling: the budget sizes the fixed tessellation pool
-extern idCVar r_vkTessMaxVertices;
-extern idCVar r_vkTessMaxTriangles;
-// End of Code Modification - Tessellation Culling
 
-// Code Modification - Tessellation Culling: fixedBytes is a fixed size area (the tessellation pool) that gets no headroom
-static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav, uint64_t fixedBytes = 0 ) {
+static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride, bool vertex, bool index, bool uav ) {
 	bytes = Max( bytes, (uint64_t)stride * 256 );
-	if ( buffer && buffer->getDesc().byteSize >= bytes + fixedBytes ) {
+	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
 		return;
 	}
-	uint64_t size = bytes + bytes / 2 + fixedBytes;
-// End of Code Modification - Tessellation Culling
+	uint64_t size = bytes + bytes / 2;
 	size = ( size + 65535 ) & ~(uint64_t)65535;
 	buffer = VK_CreateSceneBuffer( name, size, stride, vertex, index, uav );
 }
@@ -234,6 +210,12 @@ void VK_Scene_Init( void ) {
 	}
 	uint32_t numVerts = (uint32_t)( (uint64_t)r_vkSceneVertexMB.GetInteger() * 1024 * 1024 / sizeof( idDrawVert ) );
 	uint32_t numIndexes = (uint32_t)( (uint64_t)r_vkSceneIndexMB.GetInteger() * 1024 * 1024 / sizeof( uint32_t ) );
+	// Code Modification - Texture Relief: room for the relief meshes on top of the original geometry. Half a vertex per
+	// triangle inside a mesh, more along its cut outline (measured 0.51 to 0.55).
+	const uint32_t reliefTris = VK_Relief_PoolTriangles();
+	numVerts += reliefTris / 100 * 58;
+	numIndexes += reliefTris * 3;
+	// End of Code Modification - Texture Relief
 	vks.staticVertices = VK_CreateSceneBuffer( "scene static vertices", (uint64_t)numVerts * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, false );
 	vks.staticIndexes = VK_CreateSceneBuffer( "scene static indexes", (uint64_t)numIndexes * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	vks.vertexAlloc.Init( numVerts );
@@ -243,7 +225,7 @@ void VK_Scene_Init( void ) {
 	// entry per triangle; sized from the MB budget with those ratios
 	uint64_t meshletBytes = (uint64_t)r_vkSceneMeshletMB.GetInteger() * 1024 * 1024;
 	uint64_t perTri = sizeof( vkGpuMeshlet_t ) / 100 + 3 + sizeof( uint32_t );	// ~ bytes per triangle
-	uint32_t numTris = (uint32_t)( meshletBytes / perTri );
+	uint32_t numTris = (uint32_t)( meshletBytes / perTri ) + reliefTris;	// Code Modification - Texture Relief
 	uint32_t numMeshlets = numTris / 100 + 1024;
 	uint32_t numMeshletVerts = numTris;		// generous: a meshlet's vertexes <= its triangles + 2
 	vks.meshlets = VK_CreateSceneBuffer( "scene meshlets", (uint64_t)numMeshlets * sizeof( vkGpuMeshlet_t ), sizeof( vkGpuMeshlet_t ), false, false, false );
@@ -350,57 +332,35 @@ static void VK_ReclaimSlots( void ) {
 		vks.meshletVertAlloc.Free( geo.meshletVerts );
 		vks.meshletTriAlloc.Free( geo.meshletTris );
 		VK_RT_FreeSlot( slot );		// Code Modification - Vulkan Renderer Stage 5: its BLAS goes too
-		VK_Tess_FreeSlot( slot );	// Code Modification - Displacement Tessellation: its edge flags go too
+		VK_Lod_FreeSlot( slot );	// Code Modification - Mesh LOD
 		memset( &geo, 0, sizeof( geo ) );
 		vks.freeSlots.Append( slot );
 		vks.pendingFree.RemoveIndex( i );
 	}
 }
 
-// Splits static geometry into meshlets (meshoptimizer) and uploads them: per meshlet the bounding sphere
-// and normal cone for culling, its vertex list and its triangles as packed 8 bit local indexes. On
-// failure (pools full) the ranges stay empty and the geometry is drawn as linear clusters.
-static void VK_BuildMeshlets( const srfTriangles_t *tri, const void *verts, const void *indexes, const vkRange_t &vertexRange,
-							  vkRange_t &meshletRange, vkRange_t &vertRange, vkRange_t &triRange ) {
-	size_t numIndexes = (size_t)tri->numIndexes;
+// Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for
+// culling, its vertex list and its triangles as packed 8 bit local indexes.
+// Code Modification - Texture Relief: apart from the upload, so that the relief's threads can do this part
+void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out ) {
+	out.meshlets.clear();
+	out.verts.clear();
+	out.tris.clear();
 	size_t maxMeshlets = meshopt_buildMeshletsBound( numIndexes, VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS );
 	std::vector<meshopt_Meshlet> meshlets( maxMeshlets );
 	std::vector<unsigned int> meshletVertices( numIndexes );
 	std::vector<unsigned char> meshletTriangles( numIndexes );
-	// glIndex_t is a 32 bit int, the same bits as unsigned
-	const unsigned int *ix = (const unsigned int *)indexes;
 	const float *positions = (const float *)verts;		// idDrawVert::xyz is first
-	size_t count = meshopt_buildMeshlets( meshlets.data(), meshletVertices.data(), meshletTriangles.data(), ix, numIndexes,
-		positions, (size_t)tri->numVerts, sizeof( idDrawVert ), VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS, 0.25f );
+	size_t count = meshopt_buildMeshlets( meshlets.data(), meshletVertices.data(), meshletTriangles.data(), indexes, numIndexes,
+		positions, numVerts, sizeof( idDrawVert ), VK_MESHLET_MAX_VERTS, VK_MESHLET_MAX_TRIS, 0.25f );
 	if ( count == 0 ) {
 		return;
 	}
 	const meshopt_Meshlet &last = meshlets[count - 1];
-	size_t totalVerts = last.vertex_offset + last.vertex_count;
-	size_t totalTris = last.triangle_offset / 3 + last.triangle_count;
-
-	if ( !vks.meshletAlloc.Alloc( (uint32_t)count, meshletRange ) ) {
-		meshletRange.count = 0;
-	} else if ( !vks.meshletVertAlloc.Alloc( (uint32_t)totalVerts, vertRange ) ) {
-		vks.meshletAlloc.Free( meshletRange );
-		meshletRange.count = 0;
-	} else if ( !vks.meshletTriAlloc.Alloc( (uint32_t)totalTris, triRange ) ) {
-		vks.meshletAlloc.Free( meshletRange );
-		vks.meshletVertAlloc.Free( vertRange );
-		meshletRange.count = 0;
-	}
-	if ( meshletRange.count == 0 ) {
-		vertRange.count = 0;
-		triRange.count = 0;
-		if ( !vks.meshletPoolFullWarned ) {
-			common->Warning( "Vulkan: GPU scene meshlet pool is full, raise r_vkSceneMeshletMB" );
-			vks.meshletPoolFullWarned = true;
-		}
-		return;
-	}
-
-	std::vector<vkGpuMeshlet_t> gpuMeshlets( count );
-	std::vector<uint32_t> packedTris( totalTris );
+	const size_t totalVerts = last.vertex_offset + last.vertex_count;
+	const size_t totalTris = last.triangle_offset / 3 + last.triangle_count;
+	out.meshlets.resize( count );
+	out.tris.resize( totalTris );
 	for ( size_t i = 0; i < count; i++ ) {
 		const meshopt_Meshlet &m = meshlets[i];
 		meshopt_optimizeMeshlet( &meshletVertices[m.vertex_offset], &meshletTriangles[m.triangle_offset], m.triangle_count, m.vertex_count );
@@ -414,10 +374,10 @@ static void VK_BuildMeshlets( const srfTriangles_t *tri, const void *verts, cons
 			reversed[t * 3 + 2] = c[1];
 		}
 		meshopt_Bounds b = meshopt_computeMeshletBounds( &meshletVertices[m.vertex_offset], reversed,
-			m.triangle_count, positions, (size_t)tri->numVerts, sizeof( idDrawVert ) );
-		vkGpuMeshlet_t &g = gpuMeshlets[i];
-		g.vertexOffset = vertRange.first + m.vertex_offset;
-		g.triangleOffset = triRange.first + m.triangle_offset / 3;
+			m.triangle_count, positions, numVerts, sizeof( idDrawVert ) );
+		vkGpuMeshlet_t &g = out.meshlets[i];
+		g.vertexOffset = m.vertex_offset;
+		g.triangleOffset = m.triangle_offset / 3;
 		g.vertexCount = m.vertex_count;
 		g.triangleCount = m.triangle_count;
 		for ( int k = 0; k < 3; k++ ) {
@@ -430,27 +390,61 @@ static void VK_BuildMeshlets( const srfTriangles_t *tri, const void *verts, cons
 		g.coneAxisCutoff[3] = b.cone_cutoff;
 		for ( unsigned int t = 0; t < m.triangle_count; t++ ) {
 			const unsigned char *c = &meshletTriangles[m.triangle_offset + t * 3];
-			packedTris[m.triangle_offset / 3 + t] = (uint32_t)c[0] | ( (uint32_t)c[1] << 8 ) | ( (uint32_t)c[2] << 16 );
+			out.tris[m.triangle_offset / 3 + t] = (uint32_t)c[0] | ( (uint32_t)c[1] << 8 ) | ( (uint32_t)c[2] << 16 );
 		}
 	}
-
-	nvrhi::ICommandList *cmd = VK_FrameList();
-	cmd->writeBuffer( vks.meshlets, gpuMeshlets.data(), count * sizeof( vkGpuMeshlet_t ), (uint64_t)meshletRange.first * sizeof( vkGpuMeshlet_t ) );
-	cmd->writeBuffer( vks.meshletVertices, meshletVertices.data(), totalVerts * sizeof( uint32_t ), (uint64_t)vertRange.first * sizeof( uint32_t ) );
-	cmd->writeBuffer( vks.meshletTriangles, packedTris.data(), totalTris * sizeof( uint32_t ), (uint64_t)triRange.first * sizeof( uint32_t ) );
+	out.verts.assign( meshletVertices.begin(), meshletVertices.begin() + totalVerts );
 }
 
-// copies a static block into the pools; -1 when they are full (the caller streams it instead)
-static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes ) {
+// uploads meshlets; when the pools are full the ranges stay empty and the geometry is drawn as linear clusters
+static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRange, vkRange_t &vertRange, vkRange_t &triRange ) {
+	const size_t count = data.meshlets.size();
+	if ( count == 0 ) {
+		return;
+	}
+	if ( !vks.meshletAlloc.Alloc( (uint32_t)count, meshletRange ) ) {
+		meshletRange.count = 0;
+	} else if ( !vks.meshletVertAlloc.Alloc( (uint32_t)data.verts.size(), vertRange ) ) {
+		vks.meshletAlloc.Free( meshletRange );
+		meshletRange.count = 0;
+	} else if ( !vks.meshletTriAlloc.Alloc( (uint32_t)data.tris.size(), triRange ) ) {
+		vks.meshletAlloc.Free( meshletRange );
+		vks.meshletVertAlloc.Free( vertRange );
+		meshletRange.count = 0;
+	}
+	if ( meshletRange.count == 0 ) {
+		vertRange.count = 0;
+		triRange.count = 0;
+		if ( !vks.meshletPoolFullWarned ) {
+			common->Warning( "Vulkan: GPU scene meshlet pool is full, raise r_vkSceneMeshletMB" );
+			vks.meshletPoolFullWarned = true;
+		}
+		return;
+	}
+	std::vector<vkGpuMeshlet_t> gpuMeshlets( data.meshlets );
+	for ( size_t i = 0; i < count; i++ ) {
+		gpuMeshlets[i].vertexOffset += vertRange.first;
+		gpuMeshlets[i].triangleOffset += triRange.first;
+	}
+	nvrhi::ICommandList *cmd = VK_FrameList();
+	cmd->writeBuffer( vks.meshlets, gpuMeshlets.data(), count * sizeof( vkGpuMeshlet_t ), (uint64_t)meshletRange.first * sizeof( vkGpuMeshlet_t ) );
+	cmd->writeBuffer( vks.meshletVertices, data.verts.data(), data.verts.size() * sizeof( uint32_t ), (uint64_t)vertRange.first * sizeof( uint32_t ) );
+	cmd->writeBuffer( vks.meshletTriangles, data.tris.data(), data.tris.size() * sizeof( uint32_t ), (uint64_t)triRange.first * sizeof( uint32_t ) );
+}
+// End of Code Modification - Texture Relief
+
+// Code Modification - Texture Relief: the pool part of VK_RegisterStatic, also for meshes without a cache block
+static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets,
+		const idBounds &bounds ) {
 	vkRange_t vr, ir;
-	if ( !vks.vertexAlloc.Alloc( (uint32_t)tri->numVerts, vr ) ) {
+	if ( !vks.vertexAlloc.Alloc( numVerts, vr ) ) {
 		if ( !vks.poolFullWarned ) {
 			common->Warning( "Vulkan: GPU scene vertex pool is full, raise r_vkSceneVertexMB" );
 			vks.poolFullWarned = true;
 		}
 		return -1;
 	}
-	if ( !vks.indexAlloc.Alloc( (uint32_t)tri->numIndexes, ir ) ) {
+	if ( !vks.indexAlloc.Alloc( numIndexes, ir ) ) {
 		vks.vertexAlloc.Free( vr );
 		if ( !vks.poolFullWarned ) {
 			common->Warning( "Vulkan: GPU scene index pool is full, raise r_vkSceneIndexMB" );
@@ -461,11 +455,11 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 
 	// uploads are recorded into the frame list, which executes in front of the frame graph
 	nvrhi::ICommandList *cmd = VK_FrameList();
-	cmd->writeBuffer( vks.staticVertices, verts, (size_t)tri->numVerts * sizeof( idDrawVert ), (uint64_t)vr.first * sizeof( idDrawVert ) );
-	cmd->writeBuffer( vks.staticIndexes, indexes, (size_t)tri->numIndexes * sizeof( uint32_t ), (uint64_t)ir.first * sizeof( uint32_t ) );
+	cmd->writeBuffer( vks.staticVertices, verts, (size_t)numVerts * sizeof( idDrawVert ), (uint64_t)vr.first * sizeof( idDrawVert ) );
+	cmd->writeBuffer( vks.staticIndexes, indexes, (size_t)numIndexes * sizeof( uint32_t ), (uint64_t)ir.first * sizeof( uint32_t ) );
 
 	vkRange_t mr = { 0, 0 }, mvr = { 0, 0 }, mtr = { 0, 0 };
-	VK_BuildMeshlets( tri, verts, indexes, vr, mr, mvr, mtr );
+	VK_UploadMeshlets( meshlets, mr, mvr, mtr );
 
 	int slot;
 	if ( vks.freeSlots.Num() ) {
@@ -481,13 +475,53 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 	geo.meshlets = mr;
 	geo.meshletVerts = mvr;
 	geo.meshletTris = mtr;
-	geo.indexSource = indexes;
-	geo.numIndexes = tri->numIndexes;
-	geo.bounds = tri->bounds;
+	geo.indexSource = NULL;
+	geo.numIndexes = (int)numIndexes;
+	geo.bounds = bounds;
 	geo.freedSerial = 0;
-	block->vkSceneGeometry = slot | ( vks.generation << VK_SLOT_GENERATION_SHIFT );
 	return slot;
 }
+
+// copies a static block into the pools; -1 when they are full (the caller streams it instead)
+static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes ) {
+	vkMeshletData_t meshlets;
+	// glIndex_t is a 32 bit int, the same bits as unsigned
+	VK_ComputeMeshlets( verts, (size_t)tri->numVerts, (const uint32_t *)indexes, (size_t)tri->numIndexes, meshlets );
+	const int slot = VK_AddStaticSlot( verts, (uint32_t)tri->numVerts, indexes, (uint32_t)tri->numIndexes, meshlets, tri->bounds );
+	if ( slot >= 0 ) {
+		vks.slots[slot].indexSource = indexes;
+		block->vkSceneGeometry = slot | ( vks.generation << VK_SLOT_GENERATION_SHIFT );
+	}
+	return slot;
+}
+
+int VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes,
+		const vkMeshletData_t &meshlets, const idBounds &bounds ) {
+	if ( !vks.initialized ) {
+		return -1;
+	}
+	return VK_AddStaticSlot( drawVerts, numVerts, indexes, numIndexes, meshlets, bounds );
+}
+
+// the ranges return once the frames that may still read them finished
+void VK_Scene_FreeStaticMesh( int slot ) {
+	if ( !vks.initialized || slot < 0 || slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
+		return;
+	}
+	vks.slots[slot].inUse = false;
+	vks.slots[slot].freedSerial = vkr.frameSerial;
+	vks.pendingFree.Append( slot );
+}
+
+bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes ) {
+	if ( !vks.initialized || slot < 0 || slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
+		return false;
+	}
+	vertexes = vks.slots[slot].vertexes;
+	indexes = vks.slots[slot].indexes;
+	return true;
+}
+// End of Code Modification - Texture Relief
 
 static void VK_SetGeometryBounds( vkGpuGeometry_t &g, const idBounds &b ) {
 	for ( int i = 0; i < 3; i++ ) {
@@ -533,59 +567,10 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 }
 // End of Code Modification - GPU Deformation
 
-// Code Modification - Displacement Tessellation: a tessellated, height map displaced copy of a static geometry
-// for one entity of this view (vk_tessellation.cpp): vertexes and indexes reserved in the view's tessellation
-// area and written by tess_vertices.comp / tess_indexes.comp in the upload pass. -1 = the surface is too far
-// or the budget is spent: draw the original geometry.
 static bool VK_IsGBufferDecal( const drawSurf_t *surf );
-static uint32_t VK_TextureCode( idImage *image, idImage *fallback );
 
-static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
-	if ( VK_IsGBufferDecal( surf ) ) {
-		return -1;	// decals sit on the surface below them; they are not displaced
-	}
-	uint64_t key = ( (uint64_t)slot << 40 ) ^ (uint64_t)(uintptr_t)surf->space ^ ( (uint64_t)(uintptr_t)surf->material << 1 );
-	std::unordered_map<uint64_t, int>::iterator it = vks.tessGeometry.find( key );
-	if ( it != vks.tessGeometry.end() ) {
-		return it->second;
-	}
-	const vkStaticGeometry_t &geo = vks.slots[slot];
-	idImage *height = surf->material->GetDisplacementImage();
-	uint32_t heightCode = VK_TextureCode( height, globalImages->blackImage );	// loads it (Bind) before its size is read
-	// Code Modification - Tessellation LOD: a level per base triangle (vk_tessellation.cpp); the output's ranges are
-	// relative to the view's tessellation area
-	vkTessOutput_t out;
-	if ( !VK_Tess_Build( surf, slot, geo.bounds, geo.vertexes.first, geo.indexes.first, verts, (int)geo.vertexes.count, indexes,
-			surf->geo->numIndexes, heightCode, height ? height->uploadWidth : 1, height ? height->uploadHeight : 1, out ) ) {
-		vks.tessGeometry[key] = -1;
-		return -1;
-	}
-	vkGpuGeometry_t g;
-	memset( &g, 0, sizeof( g ) );
-	g.firstVertex = out.firstVertex;
-	g.numVerts = out.numVerts;
-	g.firstIndex = out.firstIndex;
-	g.numIndexes = out.numIndexes;
-	// linear clusters: no meshlets are built for per view geometry
-	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
-	g.numMeshlets = ( out.numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
-	idBounds bounds = geo.bounds;
-	bounds.ExpandSelf( out.maxOffset );
-	VK_SetGeometryBounds( g, bounds );
-	vks.tessVertexes = out.firstVertex + out.numVerts;
-	vks.tessIndexes = out.firstIndex + out.numIndexes;
-	// End of Code Modification - Tessellation LOD
-	int index = (int)vks.geometries.size();
-	vks.geometries.push_back( g );
-	vks.geometrySlots.push_back( -1 );
-	vks.tessGeometries.push_back( index );
-	vks.tessBaseSlot[index] = slot;	// Code Modification - Tessellation Ray Tracing Proxy
-	vks.tessGeometry[key] = index;
-	return index;
-}
-
-// Code Modification - Tessellation LOD: a simplified level of a static geometry, far from the camera: the slot's
-// vertexes with a shorter index list from the static index pool (vk_tessellation.cpp keeps it per mesh shape).
+// Code Modification - Mesh LOD: a simplified level of a static geometry, far from the camera: the slot's
+// vertexes with a shorter index list from the static index pool (vk_meshlod.cpp keeps it per mesh shape).
 // The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
 static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
 	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.suppressLOD keeps the full mesh
@@ -637,11 +622,10 @@ void VK_Scene_FreeIndexes( const vkRange_t &range ) {
 		vks.indexAlloc.Free( range );
 	}
 }
-// End of Code Modification - Displacement Tessellation
+// End of Code Modification - Mesh LOD
 
 // index of the surface's geometry in this view's table, -1 = nothing to draw
-// Code Modification - Tessellation Ray Tracing Proxy: moved out of VK_SceneGeometry, which still uses it; the
-// geometry table entry of a static slot, added once per view
+// the geometry table entry of a static slot, added once per view
 static int VK_StaticGeometryIndex( int slot ) {
 	std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
 	if ( it != vks.slotToGeometry.end() ) {
@@ -668,7 +652,6 @@ static int VK_StaticGeometryIndex( int slot ) {
 	vks.slotToGeometry[slot] = index;
 	return index;
 }
-// End of Code Modification - Tessellation Ray Tracing Proxy
 
 // Code Modification - Animated Geometry: a block a dynamic model allocated in the last two frames (the back end
 // may run a frame behind the front end with r_renderThread)
@@ -714,22 +697,20 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 				return VK_DeformedGeometry( surf, slot, indexes );
 			}
 			// End of Code Modification - GPU Deformation
-			// Code Modification - Displacement Tessellation: height mapped materials near the camera draw a
-			// tessellated, displaced copy
-			if ( VK_Tess_Wanted( surf ) ) {
-				int tess = VK_TessellatedGeometry( surf, slot, verts, indexes );
-				if ( tess >= 0 ) {
-					return tess;
-				}
+			// Code Modification - Texture Relief: the surface's real 3D mesh, once a thread has made it. It is static
+			// geometry like any other: drawn, traced and path traced with a BLAS that is built once.
+			const int relief = VK_IsGBufferDecal( surf ) ? -1 : VK_Relief_Slot( surf, vks.slots[slot].bounds, verts, indexes );
+			if ( relief >= 0 ) {
+				return VK_StaticGeometryIndex( relief );
 			}
-			// End of Code Modification - Displacement Tessellation
-			// Code Modification - Tessellation LOD: far away, a simplified level with fewer triangles
+			// End of Code Modification - Texture Relief
+			// Code Modification - Mesh LOD: far away, a simplified level with fewer triangles
 			int lodGeometry = VK_LodGeometry( surf, slot, verts, indexes );
 			if ( lodGeometry >= 0 ) {
 				return lodGeometry;
 			}
-			// End of Code Modification - Tessellation LOD
-			return VK_StaticGeometryIndex( slot );	// Code Modification - Tessellation Ray Tracing Proxy: shared with the proxies
+			// End of Code Modification - Mesh LOD
+			return VK_StaticGeometryIndex( slot );
 		}
 		// another index list over the same vertexes (or the pools are full): stream it
 	}
@@ -797,7 +778,6 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ) );
 	}
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
-	VK_Tess_Record( cmd );		// Code Modification - Displacement Tessellation: fills the tessellation area
 }
 
 /*
@@ -1159,6 +1139,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		vks.lastViewSerial = vkr.frameSerial;
 		VK_ReclaimSlots();
 		VK_RecyclePersistentIds();
+		VK_Relief_BeginFrame();	// Code Modification - Texture Relief
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
@@ -1179,15 +1160,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.deformedGeometry.clear();
 	VK_Deform_BeginView();
 	// End of Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation
-	vks.tessGeometry.clear();
-	vks.tessGeometries.clear();
-	vks.tessBaseSlot.clear();	// Code Modification - Tessellation Ray Tracing Proxy
-	vks.tessVertexes = 0;
-	vks.tessIndexes = 0;
-	vks.lodGeometry.clear();	// Code Modification - Tessellation LOD
-	VK_Tess_BeginView( view );
-	// End of Code Modification - Displacement Tessellation
+	// Code Modification - Mesh LOD
+	vks.lodGeometry.clear();
+	VK_Lod_BeginView( view );
+	// End of Code Modification - Mesh LOD
+	VK_Relief_BeginView( view, historyView );	// Code Modification - Texture Relief
 
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		const drawSurf_t *surf = view->drawSurfs[i];
@@ -1334,41 +1311,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	// End of Code Modification - Vulkan Renderer Stage 5
 
-	// Code Modification - Tessellation Ray Tracing Proxy: tessellated instances are traced as their base meshes.
-	// Alpha tested ones keep their displaced BLAS (their alphaRef is the alpha test's, not a margin).
-	if ( !r_vkTessRayTrace.GetBool() && !vks.tessBaseSlot.empty() ) {
-		// the base mesh is within the largest displacement of the drawn surface; grazing rays travel further
-		const float margin = 3.0f * VK_Tess_DecalTolerance() + 0.5f;
-		const size_t count = vks.instances.size();
-		for ( size_t i = 0; i < count; i++ ) {
-			std::unordered_map<int, int>::iterator it = vks.tessBaseSlot.find( (int)vks.instances[i].geometry );
-			if ( it == vks.tessBaseSlot.end() || ( vks.instances[i].flags & VK_INSTANCE_PERFORATED ) ) {
-				continue;
-			}
-			const int baseGeometry = VK_StaticGeometryIndex( it->second );
-			vkGpuInstance_t &inst = vks.instances[i];
-			if ( !( inst.flags & ( VK_INSTANCE_VISBUFFER | VK_INSTANCE_DECAL ) ) ) {
-				// not drawn (a caster outside the view): trace the base mesh in place
-				inst.geometry = (uint32_t)baseGeometry;
-				inst.flags |= VK_INSTANCE_TESS_PROXY;
-				inst.alphaRef = margin;
-				continue;
-			}
-			vkGpuInstance_t proxy = inst;
-			proxy.geometry = (uint32_t)baseGeometry;
-			proxy.flags = ( inst.flags & ~( VK_INSTANCE_VISBUFFER | VK_INSTANCE_DECAL ) ) | VK_INSTANCE_TESS_PROXY;
-			proxy.alphaRef = margin;
-			// an id of its own (offset material key): the culling pass clears its visibility bit
-			proxy.persistentId = VK_PersistentId( proxy.entity, proxy.material | 0x400000u );
-			inst.flags |= VK_INSTANCE_NO_RT;
-			const viewEntity_t *space = vks.instanceSpaces[i];
-			const vkGpuSurface_t surface = vks.surfaces[i];
-			vks.instances.push_back( proxy );
-			vks.instanceSpaces.push_back( space );
-			vks.surfaces.push_back( surface );
-		}
-	}
-	// End of Code Modification - Tessellation Ray Tracing Proxy
+	VK_Relief_EndView();	// Code Modification - Texture Relief
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	// Code Modification - Vulkan Renderer Stage 6: the history view only
@@ -1398,24 +1341,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.stats.numGeometries = (int)vks.geometries.size();
 	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * sizeof( idDrawVert ) + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
 	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * sizeof( idDrawVert ) + vks.dynamicIndexes.size() * sizeof( uint32_t );
-	// Code Modification - Displacement Tessellation: the tessellation area follows the CPU written part
-	const uint32_t tessVertexBase = (uint32_t)vks.dynamicVertices.size();
-	const uint32_t tessIndexBase = (uint32_t)vks.dynamicIndexes.size();
-	for ( size_t i = 0; i < vks.tessGeometries.size(); i++ ) {
-		vkGpuGeometry_t &g = vks.geometries[vks.tessGeometries[i]];
-		g.firstVertex += tessVertexBase;
-		g.firstIndex += tessIndexBase;
+	if ( r_vkShowScene.GetBool() && !vks.lodGeometry.empty() ) {
+		common->Printf( "GPU scene: %d simplified surfaces\n", VK_Lod_Surfaces() );
 	}
-	vks.stats.dynamicPoolBytes += (uint64_t)vks.tessVertexes * sizeof( idDrawVert ) + (uint64_t)vks.tessIndexes * sizeof( uint32_t );
-	if ( r_vkShowScene.GetBool() && ( !vks.tessGeometries.empty() || !vks.lodGeometry.empty() ) ) {	// Code Modification - Tessellation LOD
-		// Code Modification - Tessellation LOD
-		int tessSurfaces, tessTris, lodSurfaces;
-		VK_Tess_Stats( tessSurfaces, tessTris, lodSurfaces );
-		common->Printf( "GPU scene: %d tessellated surfaces, %d triangles, %d simplified surfaces, %d base triangles culled\n", tessSurfaces, tessTris, lodSurfaces,
-			VK_Tess_CulledTriangles() );	// Code Modification - Tessellation Culling
-		// End of Code Modification - Tessellation LOD
-	}
-	// End of Code Modification - Displacement Tessellation
 	if ( r_vkShowScene.GetBool() ) {
 		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
 			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.numMeshlets, vks.stats.visibleInstances,
@@ -1431,29 +1359,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	// Code Modification - Displacement Tessellation: plus room for the tessellation area
-	// Code Modification - Tessellation Culling: user, 2026-12-20: a fixed tessellation pool. Once a view tessellates,
-	// the area is reserved at the full budget (r_vkTessMaxVertices / r_vkTessMaxTriangles) instead of growing with
-	// the busiest view so far, so a busy room never recreates the buffers mid game; the budget feedback in
-	// vk_tessellation.cpp lengthens the small edges when a view comes near the ceiling.
-	uint64_t tessPoolVertexes = 0, tessPoolIndexes = 0;
-	if ( vks.tessVertexes ) {
-		tessPoolVertexes = Max( (uint64_t)vks.tessVertexes, (uint64_t)Max( 0, r_vkTessMaxVertices.GetInteger() ) );
-		tessPoolIndexes = Max( (uint64_t)vks.tessIndexes, (uint64_t)Max( 0, r_vkTessMaxTriangles.GetInteger() ) * 3 );
-	}
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true,
-		tessPoolVertexes * sizeof( idDrawVert ) );
-	// End of Code Modification - Tessellation Culling
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
 	// End of Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation: room for the tessellation area; tess_indexes.comp writes the
-	// index pool (UAV)
-	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, true,
-		tessPoolIndexes * sizeof( uint32_t ) );	// Code Modification - Tessellation Culling: fixed pool
-	// End of Code Modification - Displacement Tessellation
+	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation
-	VK_Tess_PrepareView( vks.staticVertices, vks.staticIndexes, vks.dynamicVertexBuffer, vks.dynamicIndexBuffer, tessVertexBase, tessIndexBase );
-	// End of Code Modification - Displacement Tessellation
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

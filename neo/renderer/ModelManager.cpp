@@ -57,6 +57,16 @@ public:
 
 	virtual	void			PrintMemInfo( MemInfo_t *mi );
 
+	// Code Modification - Texture Relief
+	void					ListLoadedModels( idList<idRenderModel *> &list ) const {
+		for ( int i = 0; i < models.Num(); i++ ) {
+			if ( models[i]->IsLoaded() && !models[i]->IsDefaultModel() ) {
+				list.Append( models[i] );
+			}
+		}
+	}
+	// End of Code Modification - Texture Relief
+
 private:
 	idList<idRenderModel*>	models;
 	idHashIndex				hash;
@@ -652,3 +662,10 @@ void idRenderModelManagerLocal::PrintMemInfo( MemInfo_t *mi ) {
 	f->Printf( "\nTotal model bytes allocated: %s\n", idStr::FormatNumber( totalMem ).c_str() );
 	fileSystem->CloseFile( f );
 }
+
+// Code Modification - Texture Relief: the level's static models get real geometry from their textures (vk_relief.cpp).
+// Not a method of idRenderModelManager, whose interface the game DLLs share.
+void R_ListLoadedModels( idList<idRenderModel *> &list ) {
+	localModelManager.ListLoadedModels( list );
+}
+// End of Code Modification - Texture Relief

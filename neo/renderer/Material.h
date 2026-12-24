@@ -511,17 +511,17 @@ public:
 	const float *		GetGpuDeformParms( void ) const { return gpuDeformParms; }	// amplitude, frequency, height / length
 	// End of Code Modification - GPU Deformation
 
-	// Code Modification - Displacement Tessellation: real geometric depth from a height map, made by the
-	// Vulkan renderer's compute tessellation pass (vk_tessellation.cpp, r_vkTessellation).
-	// "displacementMap <image>" is a height map (red channel, white = high) in the bump map's texture space;
-	// "displacementParms <scale> <bias>" moves a vertex ( height - bias ) * scale world units along its
-	// normal (default 2 and 0.5: mid grey stays on the surface). "noDisplacement" turns it off for the
-	// material, also the automatic use of a "heightmap( image, n )" bump map (r_vkTessAuto).
-	bool				HasDisplacement( void ) const;
-	idImage *			GetDisplacementImage( void ) const;		// NULL when the material has none
-	float				GetDisplacementScale( void ) const;		// world units from height 0 to 1
-	float				GetDisplacementBias( void ) const;		// height that stays on the surface
-	// End of Code Modification - Displacement Tessellation
+	// Code Modification - Texture Relief: real 3D geometry from a texture, built by the Vulkan renderer for map brushes
+	// and patches (vk_relief.cpp, r_vkRelief).
+	// "displacementMap <image>" is a height map (white = high) in the bump map's texture space;
+	// "displacementParms <scale> <bias>": scale is the depth in world units from white to black (default 2), bias the
+	// height that stays on the surface when r_vkReliefOutward is on (default 0.5). Without a displacementMap the
+	// heights are recovered from the normal map (r_vkReliefAuto); "noDisplacement" turns both off.
+	const char *		GetDisplacementImageName( void ) const { return displacementImageName.c_str(); }	// "" = none
+	float				GetDisplacementScale( void ) const { return displacementScale; }
+	float				GetDisplacementBias( void ) const { return displacementBias; }
+	bool				NoDisplacement( void ) const { return noDisplacement; }
+	// End of Code Modification - Texture Relief
 
 						// by default, monsters can have blood overlays placed on them, but this can
 						// be overrided on a per-material basis with the "noOverlays" material command.
@@ -827,19 +827,12 @@ private:
 	float				gpuDeformParms[3];
 	// End of Code Modification - GPU Deformation
 
-	// Code Modification - Displacement Tessellation (appended, so the game DLLs' view of the earlier
-	// members stays the same)
-	void				ResolveDisplacement( void ) const;
-	idStr				displacementImageName;	// "displacementMap", empty = none (automatic lookup may find one)
-	float				displacementScale;		// < 0 = not set
-	float				displacementBias;		// < 0 = not set
+	// Code Modification - Texture Relief (appended, so the game DLLs' view of the earlier members stays the same)
+	idStr				displacementImageName;	// image program, empty = none
+	float				displacementScale;
+	float				displacementBias;
 	bool				noDisplacement;
-	mutable bool		displacementResolved;	// the image is loaded / the automatic lookup was done
-	mutable int			displacementAutoGen;	// r_vkTessAuto value of the cached lookup, -1 = none yet
-	mutable idImage *	displacementImage;
-	mutable float		displacementAutoScale;	// scale of an automatic height map, from its heightmap() strength
-	mutable bool		displacementIsAuto;
-	// End of Code Modification - Displacement Tessellation
+	// End of Code Modification - Texture Relief
 };
 
 typedef idList<const idMaterial *> idMatList;

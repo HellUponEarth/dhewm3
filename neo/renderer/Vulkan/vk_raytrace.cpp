@@ -143,11 +143,11 @@ void VK_RT_Shutdown( void ) {
 void VK_RT_FreeSlot( int slot ) {
 	// NVRHI keeps the structure alive until the command lists that use it have finished
 	vkrt.staticBlas.erase( slot );
-	// Code Modification - Tessellation LOD: and the BLASes of its simplified levels
+	// Code Modification - Mesh LOD: and the BLASes of its simplified levels
 	for ( int lod = 1; lod <= VK_SLOT_MAX_LODS; lod++ ) {
 		vkrt.staticBlas.erase( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
 	}
-	// End of Code Modification - Tessellation LOD
+	// End of Code Modification - Mesh LOD
 }
 
 nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
@@ -336,11 +336,6 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( !( inst.flags & ( VK_INSTANCE_OPAQUE | VK_INSTANCE_PERFORATED ) ) || ( inst.flags & VK_INSTANCE_DECAL ) ) {
 			continue;	// translucent surfaces and decals don't block light
 		}
-		// Code Modification - Tessellation Ray Tracing Proxy: a proxy with the base mesh is traced instead
-		if ( inst.flags & VK_INSTANCE_NO_RT ) {
-			continue;
-		}
-		// End of Code Modification - Tessellation Ray Tracing Proxy
 		if ( inst.geometry >= geometries.size() ) {
 			continue;
 		}
@@ -348,9 +343,7 @@ int VK_RT_AddPasses( int scenePass ) {
 		if ( geo.numIndexes < 3 || geo.numVerts == 0 ) {
 			continue;
 		}
-		// Code Modification - Tessellation Ray Tracing Proxy: proxies go through CandidateBlocks (rt_shadow.glsl)
-		bool opaque = ( inst.flags & ( VK_INSTANCE_PERFORATED | VK_INSTANCE_TESS_PROXY ) ) == 0;
-		// End of Code Modification - Tessellation Ray Tracing Proxy
+		bool opaque = ( inst.flags & VK_INSTANCE_PERFORATED ) == 0;
 		nvrhi::rt::IAccelStruct *blas = NULL;
 		if ( geo.flags & VK_GEOMETRY_DYNAMIC ) {
 			std::unordered_map<uint32_t, nvrhi::rt::IAccelStruct *>::iterator it = frameDynamic.find( inst.geometry );

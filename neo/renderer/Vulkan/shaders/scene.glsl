@@ -64,10 +64,6 @@ const uint INSTANCE_CASTS_SHADOWS	= 2048u;	// in a light's caster list this fram
 // End of Code Modification - Vulkan Renderer Stage 5
 // Code Modification - Vulkan Renderer Polygon Offset Fix: polygonOffset materials win the depth test against coplanar surfaces
 const uint INSTANCE_POLYGON_OFFSET	= 4096u;
-// Code Modification - Tessellation Ray Tracing Proxy (vk_local.h)
-const uint INSTANCE_NO_RT			= 8192u;
-const uint INSTANCE_TESS_PROXY		= 16384u;
-// End of Code Modification - Tessellation Ray Tracing Proxy
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated

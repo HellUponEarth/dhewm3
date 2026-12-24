@@ -1272,7 +1272,8 @@ static void VK_Cleanup( void ) {
 	VK_Embers_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
-	VK_Tess_Shutdown();		// Code Modification - Displacement Tessellation
+	VK_Relief_Shutdown();	// Code Modification - Texture Relief
+	VK_Lod_Shutdown();		// Code Modification - Mesh LOD
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
 	VK_GI_Shutdown();	// Code Modification - Vulkan Renderer Stage 7
@@ -1411,7 +1412,8 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Embers_Init();	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
 	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
 	VK_Deform_Init();	// Code Modification - GPU Deformation
-	VK_Tess_Init();		// Code Modification - Displacement Tessellation
+	VK_Lod_Init();		// Code Modification - Mesh LOD
+	VK_Relief_Init();	// Code Modification - Texture Relief
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)
 	VK_PT_Init();	// Code Modification - Vulkan Renderer Stage 10: path tracer (after GI)
