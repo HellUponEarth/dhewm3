@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Builds the high detail tech door as a mod pack: python3 build.py WORKDIR [scale]
+
+WORKDIR takes about 6 GB of temporary maps and must lie outside the repository.
+scale divides the texture sizes: 1 = 4096 frame and leaf, 2048 latch; 8 = quick test.
+Needs Python packages bpy, numpy, scipy and pillow. No game data is read.
+"""
+import glob, os, subprocess, sys, zipfile
+from concurrent.futures import ThreadPoolExecutor
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LEAF_COLOURS = ',_blu,_red,_grn,_mcu,_cop,so'
+
+def main():
+    if len(sys.argv) < 2: sys.exit(__doc__)
+    work = os.path.abspath(sys.argv[1]); scale = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    if os.path.commonpath([work, os.path.dirname(HERE)]) == os.path.dirname(HERE): sys.exit('choose a work folder outside the repository')
+    os.makedirs(work, exist_ok=True); os.chdir(work)
+    run = lambda script, *a: subprocess.run([sys.executable, os.path.join(HERE, script), *map(str, a)], check=True)
+    size = {'techdr1rt': 4096//scale, 'techdr1frame': 4096//scale, 'techdr1lft': 2048//scale}
+    for name, res in size.items(): run('bake.py', res, name)
+    for name, res in size.items(): run('skin.py', name, res, *([LEAF_COLOURS] if name == 'techdr1rt' else []))
+    run('export.py', 'mod', *('%s=%d' % x for x in size.items()))
+    dest = 'mod/d3r_models/techdoor1/'; os.makedirs(dest, exist_ok=True)
+    def tga(p):
+        n = os.path.basename(p)[:-4]
+        if n.endswith('_glow') and n != 'techdr1frame_glow': return   # only the frame has a lamp and a screen
+        im = Image.open(p)
+        if n.endswith('_glow'): im = im.resize((im.width//2, im.height//2), Image.BOX)
+        im.save(dest+n+'.tga', compression='tga_rle')
+    with ThreadPoolExecutor() as ex: list(ex.map(tga, glob.glob('tex/*.png')))
+    with zipfile.ZipFile('zz_d3r_models.pk4', 'w', zipfile.ZIP_DEFLATED) as z:
+        for d, _, names in os.walk('mod'):
+            for n in sorted(names): p = os.path.join(d, n); z.write(p, os.path.relpath(p, 'mod').replace(os.sep, '/'))
+    print('wrote', os.path.join(work, 'zz_d3r_models.pk4'))
+
+if __name__ == '__main__': main()
