@@ -158,11 +158,21 @@ static idFluidServiceLocal *fluidService = NULL;
 
 static int Fluid_NumThreads( void ) {
 	// leave the main and the render thread their cores
-	return idMath::ClampInt( 1, 4, (int)std::thread::hardware_concurrency() - 2 );
+	const int cores = (int)std::thread::hardware_concurrency();
+	return cores >= 12 ? 6 : idMath::ClampInt( 1, 4, cores - 2 );
 }
+
+// The simulation sees the level this much smaller, so its drops are this much bigger in the game. That is 1.7
+// times the blood for the same number of particles and vertices, and thicker streams.
+static const float FLUID_SCALE = 1.2f;
 
 static fluid::Vec3 ToFluid( const float *v ) {
 	return fluid::Vec3( v[0], v[1], v[2] );
+}
+
+// places, distances and speeds; ToFluid is for directions
+static fluid::Vec3 ToFluidScaled( const float *v ) {
+	return ToFluid( v ) * ( 1.0f / FLUID_SCALE );
 }
 
 static void FromFluid( const fluid::Vec3 &v, float *out ) {
@@ -223,10 +233,10 @@ void idFluidServiceLocal::MakeDrawVerts( void ) {
 		for ( size_t i = 0; i < from.size(); i++ ) {
 			const fluid::Vertex &f = from[i];
 			idDrawVert &v = to[i];
-			v.xyz.Set( f.pos.x, f.pos.y, f.pos.z );
+			v.xyz.Set( f.pos.x * FLUID_SCALE, f.pos.y * FLUID_SCALE, f.pos.z * FLUID_SCALE );
 			v.normal.Set( f.normal.x, f.normal.y, f.normal.z );
 			// the material has no texture that needs real coordinates; these keep one usable
-			v.st.Set( ( f.pos.x + f.pos.z ) * ( 1.0f / 32.0f ), ( f.pos.y - f.pos.z ) * ( 1.0f / 32.0f ) );
+			v.st.Set( ( v.xyz.x + v.xyz.z ) * ( 1.0f / 32.0f ), ( v.xyz.y - v.xyz.z ) * ( 1.0f / 32.0f ) );
 			const idVec3 side = idMath::Fabs( v.normal.z ) < 0.9f ? idVec3( v.normal.y, -v.normal.x, 0.0f ) : idVec3( 0.0f, v.normal.z, -v.normal.y );
 			v.tangents[0] = side * ( 1.0f / sqrtf( side.x * side.x + side.y * side.y + side.z * side.z ) );
 			v.tangents[1] = v.normal.Cross( v.tangents[0] );
@@ -270,7 +280,7 @@ void idFluidServiceLocal::SetWorld( const float *points, int numPoints, const in
 	std::unique_ptr<triangleInput_t> in( new triangleInput_t );
 	in->points.resize( numPoints );
 	for ( int i = 0; i < numPoints; i++ ) {
-		in->points[i] = ToFluid( points + i * 3 );
+		in->points[i] = ToFluidScaled( points + i * 3 );
 	}
 	in->indexes.assign( indexes, indexes + numTriangles * 3 );
 	if ( triangleFlags ) {
@@ -285,7 +295,7 @@ int idFluidServiceLocal::AddMesh( const float *points, int numPoints, const int 
 	}
 	std::vector<fluid::Vec3> p( numPoints );
 	for ( int i = 0; i < numPoints; i++ ) {
-		p[i] = ToFluid( points + i * 3 );
+		p[i] = ToFluidScaled( points + i * 3 );
 	}
 	std::shared_ptr<fluid::TriMesh> mesh( new fluid::TriMesh );
 	mesh->Build( p, std::vector<int>( indexes, indexes + numTriangles * 3 ), std::vector<uint8_t>(), 16.0f );
@@ -328,8 +338,8 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 		s.index = m.slot;
 		s.generation = ++generation & 0xffff;
 		if ( !model->indexes.empty() ) {
-			model->meshBounds[0].Set( m.mins.x, m.mins.y, m.mins.z );
-			model->meshBounds[1].Set( m.maxs.x, m.maxs.y, m.maxs.z );
+			model->meshBounds[0] = idVec3( m.mins.x, m.mins.y, m.mins.z ) * FLUID_SCALE;
+			model->meshBounds[1] = idVec3( m.maxs.x, m.maxs.y, m.maxs.z ) * FLUID_SCALE;
 			model->meshBounds.ExpandSelf( 0.1f );
 			s.model = model;
 			for ( int k = 0; k < 3; k++ ) {
@@ -343,10 +353,10 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	}
 	for ( size_t i = 0; i < stains.size(); i++ ) {
 		fluidStain_t s;
-		FromFluid( stains[i].pos, s.pos );
+		FromFluid( stains[i].pos * FLUID_SCALE, s.pos );
 		FromFluid( stains[i].normal, s.normal );
-		FromFluid( stains[i].velocity, s.velocity );
-		s.size = stains[i].size;
+		FromFluid( stains[i].velocity * FLUID_SCALE, s.velocity );
+		s.size = stains[i].size * FLUID_SCALE;
 		s.collider = stains[i].collider;
 		outStains.push_back( s );
 	}
@@ -378,23 +388,23 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 	collected = false;
 	material = s.material;
 	seconds = sec;
-	viewOrigin = ToFluid( view );
-	sim.settings.gravity = ToFluid( s.gravity );
+	viewOrigin = ToFluidScaled( view );
+	sim.settings.gravity = ToFluidScaled( s.gravity );
 	sim.settings.maxParticles = idMath::ClampInt( 256, 65536, s.maxParticles );
 	sim.settings.maxSurfaces = idMath::ClampInt( 1, 1024, s.maxSurfaces );
 	sim.settings.maxMsec = s.maxMsec;
 	sim.settings.drySeconds = s.drySeconds;
 	sim.settings.cellSize = idMath::ClampFloat( 0.5f, 2.0f, s.cellSize );
-	sim.settings.viewDistance = s.viewDistance;
+	sim.settings.viewDistance = s.viewDistance / FLUID_SCALE;
 
 	emits.resize( numEmits );
 	for ( int i = 0; i < numEmits; i++ ) {
-		emits[i].origin = ToFluid( emitList[i].origin );
+		emits[i].origin = ToFluidScaled( emitList[i].origin );
 		emits[i].dir = ToFluid( emitList[i].dir );
-		emits[i].baseVelocity = ToFluid( emitList[i].baseVelocity );
-		emits[i].radius = emitList[i].radius;
+		emits[i].baseVelocity = ToFluidScaled( emitList[i].baseVelocity );
+		emits[i].radius = emitList[i].radius / FLUID_SCALE;
 		emits[i].spread = emitList[i].spread;
-		emits[i].speed = emitList[i].speed;
+		emits[i].speed = emitList[i].speed / FLUID_SCALE;
 		emits[i].count = emitList[i].count;
 	}
 
@@ -410,8 +420,8 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 		if ( in.mesh ) {
 			c.mesh = meshList[in.mesh - 1];
 		}
-		c.halfExtents = ToFluid( in.halfExtents );
-		c.origin = ToFluid( in.origin );
+		c.halfExtents = ToFluidScaled( in.halfExtents );
+		c.origin = ToFluidScaled( in.origin );
 		for ( int a = 0; a < 3; a++ ) {
 			c.axis[a] = ToFluid( in.axis + a * 3 );
 		}

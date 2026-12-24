@@ -175,11 +175,15 @@ private:
 		bool	contact, asleep, dead;
 		bool	active;			// takes part in this sub step
 		bool	lone;			// nothing near it
+		bool	recycled;		// dries up now, to make room
+		bool	shownContact;	// what the surface was last made with, see BuildSurfaces
+		Vec3	shownPos, shownShape;
 	};
 	struct TouchEvent { Vec3 pos, place, normal, velocity; int collider; float amount; };
 	struct Contact { Vec3 n; int collider; bool kill; };
 
 	void			Spawn( const std::vector<Emit> &emits, float dt );
+	void			Recycle( int incoming, const Vec3 &viewOrigin );
 	void			BuildGrid();
 	void			BuildNeighbours();
 	void			SubStep( float dt );
@@ -200,6 +204,11 @@ private:
 	const std::vector<Collider> *cols;
 	std::vector<uint64_t> colMask;
 	float			limitScale;		// of maxParticles, lowered while steps take too long
+	float			incomingRate;	// new particles per step, smoothed
+	float			freshVerts;		// new vertices per step, smoothed
+	float			cellSizeUsed;
+	std::vector<uint64_t> gone;		// cells where blood dried up in the last step
+	std::vector<std::pair<float, int> > oldest;
 	uint32_t		rng;
 	float			clock;
 
@@ -209,10 +218,23 @@ private:
 	std::vector<Vec3> shift;
 	std::vector<uint8_t> activeMarks;
 	std::vector<std::pair<uint64_t, int> > sortKeys;
-	std::vector<std::pair<int, int> > brickPairs;	// brick, particle
+
+	// The surface grid is made in bricks of 8 cells. They are kept from step to step: after a fight most blood
+	// lies still, and only the bricks something moved in are made again.
+	struct Brick {
+		uint64_t key, regionKey, signature;
+		int		count, first;
+		bool	dirty, meshed;
+		Mesh	mesh;
+	};
+	std::vector<Brick> bricks, oldBricks;			// the first numBricks are in use
+	std::vector<int> brickTable, oldBrickTable;		// hash of the keys, -1 = free
+	int				numBricks;
+	std::vector<std::pair<int, int> > brickRefs;	// brick, particle
 	std::vector<int> brickParts;
-	std::vector<Vec3> gridPos;
-	std::vector<Mesh> brickMeshes;
+	int				AddBrick( uint64_t key );
+	static int		FindBrick( const std::vector<int> &table, const std::vector<Brick> &list, uint64_t key );
+	std::vector<float> gridX, gridY, gridZ;
 	std::vector<std::vector<TouchEvent> > threadTouches;
 
 	struct StainCell { float amount, time; int level; };
