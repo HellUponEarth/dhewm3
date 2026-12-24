@@ -1,0 +1,23 @@
+# D3R texture remaster
+
+Builds the **D3R** mod from your own copy of Doom 3 (and Resurrection of Evil, when it is installed):
+
+1. extracts the textures from the game's pk4 archives;
+2. upscales all of them x4 (Real-ESRGAN on the GPU, corrected so the result still matches the original);
+3. removes the light and occlusion painted into the colour maps;
+4. makes normal, occlusion, roughness and metallic maps (normal maps the game has are upscaled and get finer
+   detail, missing ones are made from the colour map);
+5. packs occlusion, roughness and metal into one ORM texture (R, G, B);
+6. writes the game's material files again, under the same names so they override the old ones, with `pbrMap`;
+7. compresses everything and packs it into `D3R/d3r_NN.pk4`.
+
+```
+py -3 -m pip install numpy "pillow>=11.2" onnx onnxruntime-directml
+py -3 d3r.py --game "D:\GOGGames\DOOM 3" --work F:\d3r_work
+```
+
+`--list` only counts, `--only <name> --no-pack` makes a sample, `--no-roe` leaves Resurrection of Evil out. A stopped
+run continues where it was. Start the mod from the launcher, or with `+set fs_addons D3R`; it works for both games.
+
+The result is made from id Software's textures and materials: never commit it or upload it (docs/Licensing.md).
+Decals, glass, screens, particles and lights are upscaled but keep their materials: they are no solid surfaces.
