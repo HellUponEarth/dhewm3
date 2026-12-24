@@ -255,7 +255,8 @@ def delight(rgb, n, ao, tiles=True, strength=1.0, wrap=True):
     L = L0 + (L - L0) * keep
 
     if tiles:
-        slow = blur(L * keep, size / 6.0, wrap) / np.maximum(blur(keep, size / 6.0, wrap), 1e-3)
+        # only gradients about as wide as the picture: anything smaller is a stain, soot or rust and stays
+        slow = blur(L * keep, size / 3.0, wrap) / np.maximum(blur(keep, size / 3.0, wrap), 1e-3)
         L = L - (slow - slow.mean()) * 0.5 * strength * keep
 
     gain = np.clip(np.exp(L - L0), 0.4, 4.0)
@@ -303,8 +304,10 @@ def roughness_metal(cls, color, spec, n, wrap=True):
         sat = blur((mx - mn) / np.maximum(mx, 1e-3), 1.0, wrap)
         warm = np.clip((color[..., 0] - color[..., 2]) / np.maximum(mx, 1e-3), 0.0, 1.0)
         paint = smoothstep(0.35, 0.6, sat)          # strong colour = paint or rust, never bare steel
-        metal *= 1.0 - paint
-        rough = np.maximum(rough, paint * smoothstep(0.3, 0.6, warm) * 0.8)
+        # rust and brown grime are oxide and dirt, dull and never metal, also where they are pale
+        rust = smoothstep(0.22, 0.42, blur(warm, 1.0, wrap))
+        metal *= 1.0 - np.maximum(paint, rust)
+        rough = np.maximum(rough, rust * 0.8)
     return np.clip(rough, 0.03, 1.0).astype(np.float32), metal.astype(np.float32)
 
 
@@ -317,8 +320,11 @@ def base_color(color, spec, metal, wrap=True):
     # the average over a wide area of metal only, so scratches and edge highlights painted into the
     # specular map don't become glowing lines, while dark gun metal still gets a metal's brightness
     size = 32.0 * max(metal.shape) / 512.0
-    level = blur(spec * m, size, wrap) / np.maximum(blur(metal, size, wrap), 1e-2)[..., None]
-    lit = color + level * 0.45
+    area = np.maximum(blur(metal, size, wrap), 1e-2)
+    level = blur(lum(spec) * metal, size, wrap) / area
+    own = np.maximum(blur(lum(color) * metal, size, wrap) / area, 0.02)
+    # scaled, not added: stains, soot and scratches keep their full contrast against the metal around them
+    lit = color * np.minimum(1.0 + 0.45 * level / own, 4.0)[..., None]
     lit = np.clip(lit, 0.0, 0.7)
     return color * (1.0 - m) + lit * m
 # End of Code Modification - D3R Texture Remaster
