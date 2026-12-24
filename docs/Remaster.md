@@ -210,6 +210,26 @@ when neither the enemy nor the explosion has a splat), and the head, both arms, 
 guts fly out of the blast as bleeding physics pieces (the limb damage gibs). Bots (`"dismember" "0"`)
 are left to the stock code.
 
+### Guts (`g_guts`, default 1)
+
+Intestines pour out of a monster when its belly took `g_gutsHealth` of its full health (chest hits count
+half), when a shot into the body kills it, and when its body is torn in half. More come out with more damage,
+three times per monster at most. The strands hang in the wound, so a monster that still walks drags them
+along, until the body lies still. Explosions throw them. Works without `g_dismember` and `g_limbDamage`.
+A def can name its own with `def_guts`; `bleed 0` or `dismember 0` means no guts.
+
+| cvar | default | |
+|---|---|---|
+| `g_guts` | 1 | guts on |
+| `g_gutsHealth` | 0.1 | damage to the belly before they come out, as a share of full health |
+| `g_gutsCount` | 3 | strands at a time |
+| `g_gutsMax` | 24 | strands in the level; the oldest goes when there are more |
+| `g_gutsJoints` | `waist stomach belly hips ...` | joint names that count as the belly |
+| `g_gutsGib` | `d3remaster_gibs_intestines` | the entityDef; the stock `moveable_item_left_waist_pork` when it is missing |
+
+They replace `g_gutDamage`, `g_gutJoints` and `g_gutGib`, whose old values live on in saved configs. Cost: each
+strand is a ragdoll of 18 bodies until it comes to rest, then only its drawing.
+
 ### Limb damage (`g_limbDamage`, mod default 1)
 
 Locational damage on top of the health bar: every hit still costs the enemy health as before, and is
@@ -217,20 +237,16 @@ also counted on the limb it hit.
 
 | cvar | default | |
 |---|---|---|
-| `g_limbDamage` | 1 | limbs come off living enemies, fly off, guts spill |
+| `g_limbDamage` | 1 | limbs come off living enemies and fly off |
 | `g_limbHealth` | 0.5 | damage a limb of a living enemy takes before it comes off, as a share of the enemy's full health (bosses' limbs are as tough as their health bar) |
 | `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
-| `g_gutDamage` | 0.35 | damage to the stomach before the guts spill, as a share of full health (0 = never) |
-| `g_gutJoints` | `waist stomach belly ...` | chest-zone joint names that count as the stomach |
 | `g_limbGibHead` / `Arm` / `Leg` | stock `moveable_item_*_pork` | entityDef thrown for the severed limb (a def's `def_limb_<zone>` wins) |
-| `g_gutGib` | `d3remaster_gibs_intestines` | the guts: the remaster's intestine ragdoll (PR 93), which squirms on the floor for 4 s; the stock `moveable_item_left_waist_pork` when it is missing (`def_guts` wins) |
 | `g_limbGibTime` | 60 | seconds a severed part stays |
 | `g_limbBleedTime` | 8 | seconds it trails blood (longer with more gore) |
 | `g_limbThrowSpeed` | 260 | how fast it flies off |
 
 A severed limb is a physics moveable thrown along the shot and up, tumbling, and the gore layer
-drops blood from it wherever it goes, so it paints its path across the floor. Guts slump out of the
-stomach wound with a heavy downward bleed, a gush of drops and a wide pool. A zombie's separate head
+drops blood from it wherever it goes, so it paints its path across the floor. A zombie's separate head
 model is hidden when the neck is cut. Stump caps: the remaster meshes (tools/remaster/d3stumps.py)
 come with `<mesh>.stumps` (`<joint> <bit> <zone> <kill>` per cut); the cut sets that bit of
 `shaderParms[10]`, which turns the cap surface on. The stand-in gibs are the game's own human

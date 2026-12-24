@@ -28,6 +28,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "gamesys/SysCvar.h"
 #include "Actor.h"
+#include "Guts.h"	// Code Modification - Guts
 #include "AFEntity.h"
 #include "Game_local.h"
 #include "Gore.h"
@@ -47,24 +48,34 @@ idCVar g_dismemberDamage( "g_dismemberDamage", "60", CVAR_GAME | CVAR_ARCHIVE | 
 // Code Modification - Limb Damage
 idCVar g_limbDamage( "g_limbDamage", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"locational damage: limbs come off living enemies, fly off bleeding, some limbs kill outright, "
-	"stomach hits spill guts (needs g_dismember 1; 0 = limbs only come off the dead)" );
+	"needs g_dismember 1; 0 = limbs only come off the dead" );
 idCVar g_limbHealth( "g_limbHealth", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage a limb of a living enemy takes before it comes off, as a fraction of the enemy's full health", 0.05f, 5.0f );
 idCVar g_limbKillZones( "g_limbKillZones", "head legs", CVAR_GAME | CVAR_ARCHIVE,
 	"damage zones (head left_arm right_arm legs) whose loss kills an enemy outright, bosses too; "
 	"a monster def can say \"limb_kill_<zone>\" \"0\"/\"1\"" );
-idCVar g_gutDamage( "g_gutDamage", "0.35", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"damage to the stomach before an enemy's guts spill out, as a fraction of its full health (0 = never)", 0.0f, 5.0f );
-idCVar g_gutJoints( "g_gutJoints", "waist stomach belly abdomen spine1 spine_1 lowerback", CVAR_GAME | CVAR_ARCHIVE,
-	"joint names (parts of names, any case) of the chest zone that count as the stomach" );
+// Code Modification - Guts: these were g_gutDamage .35 and g_gutJoints and needed g_dismember and g_limbDamage.
+// Saved configs keep the values of old defaults (0 for those two), so nobody saw guts: new names, no such needs.
+idCVar g_guts( "g_guts", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"guts pour out of enemies that are hit in the belly, killed by a hit to the body or torn in half (0 = never)" );
+idCVar g_gutsHealth( "g_gutsHealth", "0.1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage to the belly before the guts come out, as a fraction of the enemy's full health; chest hits count half", 0.0f, 5.0f );
+idCVar g_gutsCount( "g_gutsCount", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"strands that pour out at a time", 1, 8 );
+idCVar g_gutsMax( "g_gutsMax", "24", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"strands that can lie around; the oldest one goes when there are more", 1, 64 );
+idCVar g_gutsJoints( "g_gutsJoints", "waist stomach belly abdomen hips pelvis spine1 spine_1 spine_2 lowerback", CVAR_GAME | CVAR_ARCHIVE,
+	"joint names (parts of names, any case) that count as the belly" );
+// End of Code Modification - Guts
 idCVar g_limbGibHead( "g_limbGibHead", "moveable_item_head_pork", CVAR_GAME | CVAR_ARCHIVE,
 	"entityDef thrown when a head comes off (a monster def's \"def_limb_head\" wins)" );
 idCVar g_limbGibArm( "g_limbGibArm", "moveable_item_rup_arm_pork", CVAR_GAME | CVAR_ARCHIVE,
 	"entityDef thrown when an arm comes off (\"def_limb_left_arm\" / \"def_limb_right_arm\" win)" );
 idCVar g_limbGibLeg( "g_limbGibLeg", "moveable_item_lup_leg_pork", CVAR_GAME | CVAR_ARCHIVE,
 	"entityDef thrown when a leg comes off (\"def_limb_legs\" wins)" );
-idCVar g_gutGib( "g_gutGib", "d3remaster_gibs_intestines", CVAR_GAME | CVAR_ARCHIVE,
-	"entityDef of the guts that spill out: the remaster's intestine ragdoll; without it the stock "
+// Code Modification - Guts: was g_gutGib; configs saved before the intestines existed still name the stock pork piece
+idCVar g_gutsGib( "g_gutsGib", "d3remaster_gibs_intestines", CVAR_GAME | CVAR_ARCHIVE,
+	"entityDef of the guts that spill out: the remaster's intestines; without it the stock "
 	"moveable_item_left_waist_pork (\"def_guts\" wins; empty = blood only)" );
 static const char *GUT_GIB_FALLBACK = "moveable_item_left_waist_pork";
 idCVar g_limbGibTime( "g_limbGibTime", "60", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -87,9 +98,13 @@ static const int NUM_LIMB_GROUPS = sizeof( limbGroups ) / sizeof( limbGroups[0] 
 
 // joints that were cut off, as joint names separated by spaces
 static const char *SEVERED_KEY = "remaster_severed";
-// Code Modification - Limb Damage: the guts already came out
+// Code Modification - Guts: how often the guts came out
 static const char *GUTS_KEY = "remaster_guts";
 // End of Code Modification - Limb Damage
+
+// Code Modification - Guts
+static const int	MAX_GUT_SPILLS = 3;		// per monster
+// End of Code Modification - Guts
 
 /*
 =====================
@@ -97,7 +112,7 @@ idDismember::Damage
 =====================
 */
 void idDismember::Damage( idActor *actor, idEntity *inflictor, idEntity *attacker, const idVec3 &dir, int damage, int location ) {
-	if ( !g_dismember.GetBool() || gameLocal.isMultiplayer || !actor || damage <= 0 || location == INVALID_JOINT ) {
+	if ( gameLocal.isMultiplayer || !actor || damage <= 0 || location == INVALID_JOINT ) {
 		return;
 	}
 	if ( !actor->IsType( idAI::Type ) || !actor->GetAnimator()->ModelDef() ) {
@@ -115,16 +130,12 @@ void idDismember::Damage( idActor *actor, idEntity *inflictor, idEntity *attacke
 	const char *group = actor->GetDamageGroup( location );
 	const bool alive = actor->health > 0;
 
-	// Code Modification - Limb Damage: stomach hits pile up until the guts come out
-	if ( g_limbDamage.GetBool() && g_gutDamage.GetFloat() > 0.0f && !actor->spawnArgs.GetBool( GUTS_KEY ) &&
-		IsGutJoint( actor, location ) ) {
-		const float gut = actor->spawnArgs.GetFloat( "remaster_gutdamage" ) + damage;
-		actor->spawnArgs.SetFloat( "remaster_gutdamage", gut );
-		if ( gut >= g_gutDamage.GetFloat() * FullHealth( actor ) ) {
-			SpillGuts( actor, ( jointHandle_t )location, dir );
-		}
+	// Code Modification - Guts
+	GutDamage( actor, dir, damage, location );
+	if ( !g_dismember.GetBool() ) {
+		return;
 	}
-	// End of Code Modification - Limb Damage
+	// End of Code Modification - Guts
 
 	int limb;
 	for ( limb = 0; limb < NUM_LIMB_GROUPS; limb++ ) {
@@ -417,15 +428,18 @@ idDismember::IsGutJoint
 =====================
 */
 bool idDismember::IsGutJoint( idActor *actor, int location ) {
-	if ( idStr::Icmp( actor->GetDamageGroup( location ), "chest" ) != 0 ) {
+	// Code Modification - Guts: the lower belly is skinned to the hips, which are in the legs zone; some monsters have no zones
+	const char *group = actor->GetDamageGroup( location );
+	if ( group[0] != '\0' && idStr::Icmp( group, "chest" ) != 0 && idStr::Icmp( group, "legs" ) != 0 ) {
 		return false;
 	}
+	// End of Code Modification - Guts
 	const char *name = actor->GetAnimator()->GetJointName( ( jointHandle_t )location );
 	if ( !name || !name[0] ) {
 		return false;
 	}
-	const char *list = g_gutJoints.GetString();
-	idLexer src( list, idStr::Length( list ), "g_gutJoints", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	const char *list = g_gutsJoints.GetString();
+	idLexer src( list, idStr::Length( list ), "g_gutsJoints", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
 	idToken token;
 	while ( src.ReadToken( &token ) ) {
 		if ( idStr::FindText( name, token, false ) >= 0 ) {
@@ -486,28 +500,127 @@ idEntity *idDismember::ThrowGib( idActor *actor, const char *defName, const idVe
 	return ent;
 }
 
+// Code Modification - Guts
+/*
+=====================
+idDismember::GutDamage
+
+Belly hits pile up until the guts come out, and more of them later. The shot that kills always brings them
+out when it went into the body.
+=====================
+*/
+void idDismember::GutDamage( idActor *actor, const idVec3 &dir, int damage, int location ) {
+	if ( !g_guts.GetBool() || !actor->spawnArgs.GetBool( "bleed" ) ) {
+		return;
+	}
+	const bool belly = IsGutJoint( actor, location );
+	if ( !belly && idStr::Icmp( actor->GetDamageGroup( location ), "chest" ) != 0 ) {
+		return;
+	}
+	const float total = actor->spawnArgs.GetFloat( "remaster_gutdamage" ) + ( belly ? damage : damage * 0.5f );
+	actor->spawnArgs.SetFloat( "remaster_gutdamage", total );
+	const int spills = actor->spawnArgs.GetInt( GUTS_KEY );
+	const float full = FullHealth( actor );
+	const bool killed = actor->health <= 0 && actor->health + damage > 0;
+	if ( ( killed && spills == 0 ) || total >= ( g_gutsHealth.GetFloat() + spills * 0.5f ) * full ) {
+		SpillGuts( actor, ( jointHandle_t )location, dir );
+	}
+}
+
 /*
 =====================
 idDismember::SpillGuts
+
+g_gutsCount strands slump out of the wound. The first comes out towards the shooter, where it is seen, the
+second is a loop with both ends in the wound, the third goes where the shot left the body, the rest anywhere.
 =====================
 */
 void idDismember::SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir ) {
-	actor->spawnArgs.SetBool( GUTS_KEY, true );
+	const int spills = actor->spawnArgs.GetInt( GUTS_KEY );
+	if ( !g_guts.GetBool() || gameLocal.isMultiplayer || spills >= MAX_GUT_SPILLS || !actor->spawnArgs.GetBool( "bleed" ) ||
+		!actor->spawnArgs.GetBool( "dismember", "1" ) ) {
+		return;
+	}
+	actor->spawnArgs.SetInt( GUTS_KEY, spills + 1 );
 	idVec3 origin;
 	idMat3 axis;
 	if ( !actor->GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
-		origin = actor->GetPhysics()->GetAbsBounds().GetCenter();
+		return;
 	}
-	// the guts slump out of the wound, along the shot and down, not flying like a limb
-	// the intestine ragdoll's first joint is the wound end and the coil runs along +X, which
-	// ThrowGib turns along the shot; it squirms on the floor for a few seconds
-	const char *defName = actor->spawnArgs.GetString( "def_guts", g_gutGib.GetString() );
+	idVec3 shot = dir;
+	if ( shot.Normalize() < 0.001f ) {
+		shot = -actor->GetPhysics()->GetAxis()[0];
+	}
+	for ( int i = 0; i < g_gutsCount.GetInteger(); i++ ) {
+		idVec3 out = i < 2 ? -shot : ( i == 2 ? shot : vec3_origin );
+		out += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), 0.0f ) * ( i < 3 ? 0.35f : 1.0f );
+		out.z *= 0.3f;
+		if ( out.Normalize() < 0.001f ) {
+			out = -shot;
+		}
+		// not into the wall behind the monster
+		trace_t trace;
+		gameLocal.clip.TracePoint( trace, origin, origin + out * 28.0f, CONTENTS_SOLID, actor );
+		if ( trace.fraction < 1.0f ) {
+			out = -out;
+		}
+		// out of the skin, not out of the bone
+		idVec3 wound = origin + out * 7.0f;
+		gameLocal.clip.TracePoint( trace, origin + out * 48.0f, origin, MASK_SHOT_RENDERMODEL, NULL );
+		if ( trace.fraction < 1.0f && trace.c.entityNum == actor->entityNumber ) {
+			wound = trace.endpos - out * 1.5f;
+		}
+		ThrowGuts( actor, joint, wound, out, g_limbThrowSpeed.GetFloat() * 0.25f, true, i == 1 );
+	}
+	goreManager.GutSpill( actor, joint, origin, dir );
+}
+
+/*
+=====================
+idDismember::ThrowGuts
+
+One strand: idGutStrand when the def is the intestine model, else the def as a gib.
+=====================
+*/
+void idDismember::ThrowGuts( idActor *actor, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, float speed, bool hang, bool loop ) {
+	const char *defName = actor->spawnArgs.GetString( "def_guts", g_gutsGib.GetString() );
 	if ( defName[0] && !gameLocal.FindEntityDefDict( defName, false ) ) {
 		defName = GUT_GIB_FALLBACK;
 	}
-	ThrowGib( actor, defName, origin, dir, g_limbThrowSpeed.GetFloat() * 0.25f, 4.0f );
-	goreManager.GutSpill( actor, joint, origin, dir );
+	idVec3 velocity = dir * speed;
+	velocity -= gameLocal.GetGravity() * ( speed * 0.0004f );
+	idGutStrand *gut = idGutStrand::Throw( defName, hang ? actor : NULL, joint, origin, velocity, loop );
+	if ( !gut ) {
+		ThrowGib( actor, defName, origin, dir, speed, 4.0f );
+		return;
+	}
+	const char *splat = actor->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	goreManager.AddTrail( gut, g_limbBleedTime.GetFloat(), splat[0] ? splat : "textures/decals/dsplat2" );
+	if ( !g_keepCorpses.GetBool() ) {
+		gut->PostEventSec( &EV_Remove, g_limbGibTime.GetFloat() );
+	}
+
+	// make room: the oldest one goes
+	int count = 0;
+	idEntity *oldest = NULL;
+	int oldestTime = 0;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( !ent->IsType( idGutStrand::Type ) || ent->IsHidden() ) {
+			continue;
+		}
+		count++;
+		const int time = static_cast<idGutStrand *>( ent )->StartTime();
+		if ( !oldest || time < oldestTime ) {
+			oldest = ent;
+			oldestTime = time;
+		}
+	}
+	if ( count > Max( 1, g_gutsMax.GetInteger() ) && oldest ) {
+		oldest->Hide();
+		oldest->PostEventMS( &EV_Remove, 0 );
+	}
 }
+// End of Code Modification - Guts
 // End of Code Modification - Limb Damage
 
 // Code Modification - Explosive Gore
@@ -559,22 +672,26 @@ void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damage
 	actor->PostEventSec( &EV_Remove, 4.0f );
 
 	// the pieces fly out of the blast, mostly away from it and up
-	const char *pieces[6] = {
+	const char *pieces[5] = {
 		actor->spawnArgs.GetString( "def_limb_head", g_limbGibHead.GetString() ),
 		actor->spawnArgs.GetString( "def_limb_left_arm", g_limbGibArm.GetString() ),
 		actor->spawnArgs.GetString( "def_limb_right_arm", g_limbGibArm.GetString() ),
 		actor->spawnArgs.GetString( "def_limb_legs", g_limbGibLeg.GetString() ),
 		actor->spawnArgs.GetString( "def_limb_legs", g_limbGibLeg.GetString() ),
-		actor->spawnArgs.GetString( "def_guts", g_gutGib.GetString() ),
 	};
-	if ( pieces[5][0] && !gameLocal.FindEntityDefDict( pieces[5], false ) ) {
-		pieces[5] = GUT_GIB_FALLBACK;
-	}
 	const float speed = g_limbThrowSpeed.GetFloat() * 1.6f;
-	for ( int i = 0; i < 6; i++ ) {
+	const int numGuts = ( g_guts.GetBool() && actor->spawnArgs.GetBool( "bleed" ) ) ? g_gutsCount.GetInteger() : 0;	// Code Modification - Guts
+	for ( int i = 0; i < 5 + numGuts; i++ ) {
 		idVec3 d = blast + idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.RandomFloat() );
 		d.Normalize();
-		ThrowGib( actor, pieces[i], center + d * 8.0f, d, speed * ( 0.6f + 0.6f * gameLocal.random.RandomFloat() ), i == 5 ? 4.0f : 0.0f );
+		const float pieceSpeed = speed * ( 0.6f + 0.6f * gameLocal.random.RandomFloat() );
+		// Code Modification - Guts
+		if ( i >= 5 ) {
+			ThrowGuts( actor, INVALID_JOINT, center + d * 8.0f, d, pieceSpeed, false, false );
+			continue;
+		}
+		// End of Code Modification - Guts
+		ThrowGib( actor, pieces[i], center + d * 8.0f, d, pieceSpeed );
 	}
 }
 // End of Code Modification - Explosive Gore

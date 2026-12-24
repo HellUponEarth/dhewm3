@@ -58,7 +58,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_carve", "0" },	// Code Modification - Carving
 	{ "g_dismember", "0" },
 	{ "g_limbDamage", "0" },
-	{ "g_gutDamage", "0" },
+	{ "g_guts", "0" },
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },
 

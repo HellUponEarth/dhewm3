@@ -2410,7 +2410,8 @@ static CVarOption gameOptions[] = {
 	// End of Code Modification - Gore Textures
 	// Code Modification - Limb Damage: locational damage and dismemberment
 	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
-	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies, guts spill)", OT_BOOL ),
+	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies)", OT_BOOL ),
+	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
 	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
 	CVarOption( "g_goreExplode", "Explosions Burst Enemies into a Red Mist", OT_BOOL ),
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses

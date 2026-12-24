@@ -41,7 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // goes to the limb it lands on as well as to the enemy's health: a limb that took g_limbHealth of
 // the enemy's full health comes off, flies away as a physics gib that trails blood, and a limb
 // in g_limbKillZones (or marked "kill" in the model's .stumps file) kills the enemy outright,
-// bosses included. Hits to the stomach (g_gutJoints) spill the guts once they took g_gutDamage.
+// bosses included. Guts (g_guts) work without g_dismember and g_limbDamage.
 // Cut stumps get their caps from the remaster meshes: the model's <mesh>.stumps file gives each
 // cut joint a bit of shaderParms[10] that turns its cap surface on.
 class idActor;
@@ -57,6 +57,9 @@ public:
 	// its limbs and guts flying ( idActor::Damage with splash damage )
 	static void			Explode( idActor *actor, const idVec3 &dir, const char *damageDefName, const idDict &damageDef, int damage, int location );
 	// End of Code Modification - Explosive Gore
+	// Code Modification - Guts: guts pour out of a joint; also used when a body is torn in half ( Carve.cpp )
+	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );
+	// End of Code Modification - Guts
 
 private:
 	static jointHandle_t LimbRoot( idActor *actor, int location, const char *group );
@@ -68,7 +71,10 @@ private:
 	static bool			IsKillZone( idActor *actor, const char *group );
 	static bool			IsGutJoint( idActor *actor, int location );
 	static idEntity *	ThrowGib( idActor *actor, const char *defName, const idVec3 &origin, const idVec3 &dir, float speed, float squirm = 0.0f );
-	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );
+	// Code Modification - Guts
+	static void			GutDamage( idActor *actor, const idVec3 &dir, int damage, int location );
+	static void			ThrowGuts( idActor *actor, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir, float speed, bool hang, bool loop );
+	// End of Code Modification - Guts
 	// End of Code Modification - Limb Damage
 };
 // End of Code Modification - Dismemberment

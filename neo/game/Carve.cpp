@@ -38,6 +38,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Player.h"
 #include "ai/AI.h"
 #include "Carve.h"
+#include "Dismember.h"
 
 // Code Modification - Carving: see Carve.h
 idCVar g_carve( "g_carve", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
@@ -831,6 +832,11 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 	const char *splat = ent->spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
 	goreManager.AddTrail( piece, 8.0f, splat[0] ? splat : "textures/decals/dsplat2" );
 	ent->UpdateVisuals();
+	// Code Modification - Guts: a body that is torn in half empties itself
+	if ( ent->IsType( idActor::Type ) && idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) {
+		idDismember::SpillGuts( static_cast<idActor *>( ent ), (jointHandle_t)cut.joint, dir );
+	}
+	// End of Code Modification - Guts
 	if ( g_carveDebug.GetBool() ) {
 		gameLocal.Printf( "carve: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),
 			ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies() );
@@ -868,6 +874,19 @@ bool idCarveManager::IsSevered( idAnimatedEntity *ent, jointHandle_t root ) cons
 	for ( const idKeyValue *kv = ent->spawnArgs.MatchPrefix( CUT_KEY ); kv; kv = ent->spawnArgs.MatchPrefix( CUT_KEY, kv ) ) {
 		const jointHandle_t child = ent->animator.GetJointHandle( kv->GetKey().c_str() + idStr::Length( CUT_KEY ) );
 		if ( child != INVALID_JOINT && ( child == root || modelDef->JointParents()[child] == root ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool idCarveManager::IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const {
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	if ( !modelDef || joint < 0 || joint >= modelDef->NumJoints() ) {
+		return false;
+	}
+	for ( int j = joint; j >= 0; j = modelDef->JointParents()[j] ) {
+		if ( ent->spawnArgs.GetBool( va( "%s%s", CUT_KEY, ent->animator.GetJointName( (jointHandle_t)j ) ) ) ) {
 			return true;
 		}
 	}

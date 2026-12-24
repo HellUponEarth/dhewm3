@@ -64,6 +64,8 @@ public:
 	// cuts a limb off at its first joint ( idDismember::Sever ); false = not possible on this model
 	bool				SeverLimb( idActor *actor, jointHandle_t root, const idVec3 &dir );
 	bool				IsSevered( idAnimatedEntity *ent, jointHandle_t root ) const;
+	// joint went with a part that came off
+	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
 
 	// carveTest: a hole where the player looks, or anywhere on target
 	void				Test( idEntity *target, float radius, const char *shape );
