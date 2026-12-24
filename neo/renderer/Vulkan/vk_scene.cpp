@@ -976,9 +976,9 @@ static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out 
 // End of Code Modification - Vulkan Renderer Stage 12
 
 // Code Modification - Decal Transmittance: measured transmittances are for linear light, but textures, lighting and
-// the G-buffer hold gamma encoded values here, where the same factor looks darker. No GPU cost.
-idCVar r_vkDecalTintGamma( "r_vkDecalTintGamma", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"how decalTransmittance (blood) is applied to the surface's color: 1 = the material's values as they are, 2.2 = as linear light, which gives a brighter red", 1.0f, 3.0f );
+// the G-buffer hold gamma encoded values here, where the same factor looks darker, so they are converted. No GPU cost.
+idCVar r_vkDecalTintGamma( "r_vkDecalTintGamma", "2.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how decalTransmittance (blood) is applied to the surface's color: 2.2 = the material's values are for linear light (measured ones are), 1 = multiply them in as they are, which is darker", 1.0f, 3.0f );
 // End of Code Modification - Decal Transmittance
 
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
