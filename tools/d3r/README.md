@@ -17,7 +17,8 @@ py -3 d3r.py --game "D:\GOGGames\DOOM 3" --work F:\d3r_work
 ```
 
 `--list` only counts, `--only <name> --no-pack` makes a sample, `--no-roe` leaves Resurrection of Evil out. A stopped
-run continues where it was. Start the mod from the launcher, or with `+set fs_addons D3R`; it works for both games.
+run continues where it was. Start the mod from the launcher, or with `+set fs_addons "D:\GOGGames\DOOM 3\D3R"` (the full path); it works for
+both games. On Linux the folder name has to be lower case (`--mod .../d3r`).
 
 The result is made from id Software's textures and materials: never commit it or upload it (docs/Licensing.md).
 Decals, glass, screens, particles and lights are upscaled but keep their materials: they are no solid surfaces.

@@ -205,47 +205,63 @@ def delight(rgb, n, ao, tiles=True, strength=1.0, wrap=True):
     3. lift what is still darker than its surroundings inside creases;
     4. even out slow gradients over the whole tile (only tiling textures, half strength).
     Real holes (black and deep) stay dark: nothing in the engine could darken them again under a lamp."""
-    L0 = np.log(lum(rgb) + 0.01)
+    Y = lum(rgb)
+    L0 = np.log(Y + 0.01)
     size = max(rgb.shape[:2])
-    H, W = L0.shape
     lao = np.log(np.clip(ao, 0.05, 1.0))
-    curv = np.tanh(blur(ao, 1.5, wrap) * 0 + (blur(n[..., 0], 1.0, wrap) - np.roll(blur(n[..., 0], 1.0, wrap), 2, 1)
-                   + blur(n[..., 1], 1.0, wrap) - np.roll(blur(n[..., 1], 1.0, wrap), 2, 0)))   # > 0 on raised edges
+    open_ = smoothstep(0.75, 0.95, ao) + 1e-3
+    # slots and gaps: much darker than the open surface and deep
+    typical = float(np.median(Y[ao > np.median(ao) - 1e-6]))
+    hole = smoothstep(0.35 * typical, 0.15 * typical, Y) * smoothstep(0.9, 0.7, ao)
+    nx, ny = blur(n[..., 0], 1.0, wrap), blur(n[..., 1], 1.0, wrap)
+    curv = np.tanh(nx - np.roll(nx, 2, 1) + ny - np.roll(ny, 2, 0))        # raised edges, where highlights are painted
     feats = [lao, blur(lao, 4.0, wrap), n[..., 0], n[..., 1], n[..., 2], curv]
     sigma = size / 10.0
-    y = L0 - blur(L0, sigma, wrap)
-    X = np.stack([f - blur(f, sigma, wrap) for f in feats], -1)
+    keep = 1.0 - hole
+    near = np.maximum(blur(keep, sigma, wrap), 1e-3)
+
+    def local(f):
+        return f - blur(f * keep, sigma, wrap) / near
+
+    y, X = local(L0), np.stack([local(f) for f in feats], -1)
     step = max(1, size // 256)
     ys, Xs = y[::step, ::step].ravel(), X[::step, ::step].reshape(-1, len(feats))
+    ks = keep[::step, ::step].ravel() ** 2
     scale = Xs.std(0) + 1e-4
     Xs = Xs / scale
-    w = np.ones_like(ys)
-    b = np.zeros(len(feats))
+    w, b = ks, np.zeros(len(feats))
     for _ in range(4):      # robust: lettering and paint must not steer the fit
         A = (Xs * w[:, None]).T @ Xs + np.eye(len(feats)) * 0.02 * len(ys)
         b = np.linalg.solve(A, (Xs * w[:, None]).T @ ys)
         b[:2] = np.maximum(b[:2], 0.0)      # less sky never makes a surface brighter
         b[4] = max(b[4], 0.0)
         r = np.abs(ys - Xs @ b)
-        w = 1.0 / (1.0 + (r / (1.5 * np.median(r) + 1e-4)) ** 2)
-    fit = (X / scale) @ b
-    fit = np.clip(fit, -1.6, 0.7)
-    hole = smoothstep(0.035, 0.012, lum(rgb)) * smoothstep(0.75, 0.45, ao)
-    L = L0 - fit * strength * (1.0 - hole)
-
-    crease = smoothstep(0.92, 0.6, ao) * (1.0 - hole)
-    around = blur(L * ao * ao, 6.0 * size / 1024.0 + 3.0, wrap) / np.maximum(blur(ao * ao, 6.0 * size / 1024.0 + 3.0, wrap), 1e-3)
-    L = L + crease * np.maximum(around - L, 0.0) * 0.7 * strength
+        w = ks / (1.0 + (r / (1.5 * np.median(r[ks > 0.5]) + 1e-4)) ** 2) if (ks > 0.5).any() else ks
+    fit = np.clip((X / scale) @ b, -1.6, 0.7)
+    # what the open surface around a point looks like
+    reach = 10.0 * size / 1024.0 + 3.0
+    around = blur(L0 * open_, reach, wrap) / np.maximum(blur(open_, reach, wrap), 1e-3)
+    L = L0 - fit * strength
+    crease = smoothstep(0.92, 0.6, ao)
+    L = L + crease * np.maximum(around - L, 0.0) * 0.6 * strength
+    # light can only be taken out up to the look of the surroundings: never a crease brighter or a
+    # highlight darker than the open surface next to it
+    L = np.where(L > L0, np.minimum(L, np.maximum(L0, around)), np.maximum(L, np.minimum(L0, around)))
+    # nor more than the shape can have taken away: an open, flat spot next to a crease was never darkened,
+    # lifting it would draw a glowing line along every edge
+    shaded = -1.2 * np.minimum(lao, 0.0) + 0.7 * np.hypot(n[..., 0], n[..., 1])
+    L = np.minimum(L, L0 + shaded)
+    L = L0 + (L - L0) * keep
 
     if tiles:
-        slow = blur(L, size / 6.0, wrap)
-        L = L - (slow - slow.mean()) * 0.5 * strength
+        slow = blur(L * keep, size / 6.0, wrap) / np.maximum(blur(keep, size / 6.0, wrap), 1e-3)
+        L = L - (slow - slow.mean()) * 0.5 * strength * keep
 
-    gain = (np.exp(L)) / (np.exp(L0))
-    out = rgb * np.clip(gain, 0.4, 4.0)[..., None]
-    # same average brightness as before: the light left the texture, the room stays as dark
-    out *= lum(rgb).mean() / max(float(lum(out).mean()), 1e-4)
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
+    gain = np.clip(np.exp(L - L0), 0.4, 4.0)
+    # the open surface keeps its brightness, so rooms stay as dark as they were
+    w = open_ * keep
+    gain *= np.clip((Y * w).sum() / max(float((Y * gain * w).sum()), 1e-4), 0.8, 1.25)
+    return np.clip(rgb * gain[..., None], 0.0, 1.0).astype(np.float32)
 
 
 # --- step 4: roughness and metal ---------------------------------------------------------------------------
@@ -299,6 +315,7 @@ def base_color(color, spec, metal, wrap=True):
     m = metal[..., None]
     # the average brightness of the area, so scratches and edge highlights painted into the specular
     # map don't become glowing lines
-    lit = np.clip(color + blur(spec, 8.0 * max(metal.shape) / 512.0, wrap) * 0.45, 0.0, 0.7)
+    lit = np.minimum(color + blur(spec, 8.0 * max(metal.shape) / 512.0, wrap) * 0.45, color * 1.4 + 0.03)
+    lit = np.clip(lit, 0.0, 0.7)
     return color * (1.0 - m) + lit * m
 # End of Code Modification - D3R Texture Remaster

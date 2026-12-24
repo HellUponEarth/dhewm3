@@ -25,7 +25,7 @@ size of the mod); delete that folder to start over.
 import argparse
 import collections
 import concurrent.futures
-import fnmatch
+import hashlib
 import io
 import os
 import re
@@ -201,8 +201,24 @@ class Net:
         import esrgan
         self.esrgan, self.path = esrgan, esrgan.prepare("x4plus", cache)
         self.device, self.tile, self.lock, self.session = device, tile, threading.Lock(), None
+        self.cache = os.path.join(os.path.dirname(cache), "_up")
+        os.makedirs(self.cache, exist_ok=True)
 
     def __call__(self, rgb, wrap):
+        """the network's answers are kept: changing how the maps are made doesn't need the GPU again"""
+        rgb = np.clip(rgb, 0.0, 1.0).astype(np.float32)
+        key = hashlib.md5(rgb.tobytes() + repr((rgb.shape, wrap)).encode()).hexdigest()
+        p = os.path.join(self.cache, key[:2], key + ".png")
+        if os.path.exists(p):
+            return np.asarray(Image.open(p)).astype(np.float32) / 255.0
+        out = np.clip(self.infer(rgb, wrap) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".%d.part" % threading.get_ident()
+        Image.fromarray(out).save(tmp, format="PNG", compress_level=1)
+        os.replace(tmp, p)
+        return out.astype(np.float32) / 255.0
+
+    def infer(self, rgb, wrap):
         with self.lock:
             for attempt in range(4):
                 try:
@@ -527,13 +543,20 @@ def pack(fs, work, mod, jobs):
     cache = os.path.join(work, "_cache")
     src = os.path.join(work, "files")
     droppable = d3cache.build_cache(fs, src, cache, jobs)
+    # a material has one pbrMap: the ORM texture of a second colour layer is used by nothing
+    used = set()
+    for d, _, names in os.walk(os.path.join(src, "materials")):
+        for n in names:
+            with open(os.path.join(d, n), encoding="latin-1") as f:
+                used.update(re.findall(r"pbrMap\s+(\S+)", f.read()))
     entries = []
     for root, sub in ((src, ""), (os.path.join(cache, "imagecache"), "imagecache/")):
         for d, _, names in os.walk(root):
             for n in names:
                 p = os.path.join(d, n)
                 rel = os.path.relpath(p, root).replace("\\", "/")
-                if not n.endswith(".part") and rel.lower() not in droppable:
+                unused = sub == "" and rel.endswith("_orm.tga") and rel not in used
+                if not n.endswith(".part") and rel.lower() not in droppable and not unused:
                     entries.append((sub + rel, p))
     os.makedirs(mod, exist_ok=True)
     for n in os.listdir(mod):
