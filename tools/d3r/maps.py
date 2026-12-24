@@ -211,7 +211,8 @@ def delight(rgb, n, ao, tiles=True, strength=1.0, wrap=True):
     lao = np.log(np.clip(ao, 0.05, 1.0))
     open_ = smoothstep(0.75, 0.95, ao) + 1e-3
     # slots and gaps: much darker than the open surface and deep
-    typical = float(np.median(Y[ao > np.median(ao) - 1e-6]))
+    # (a picture that is mostly black, like a pair of glasses on a black sheet, still needs a level above zero)
+    typical = max(float(np.median(Y[ao > np.median(ao) - 1e-6])), 0.01)
     hole = smoothstep(0.35 * typical, 0.15 * typical, Y) * smoothstep(0.9, 0.7, ao)
     nx, ny = blur(n[..., 0], 1.0, wrap), blur(n[..., 1], 1.0, wrap)
     curv = np.tanh(nx - np.roll(nx, 2, 1) + ny - np.roll(ny, 2, 0))        # raised edges, where highlights are painted

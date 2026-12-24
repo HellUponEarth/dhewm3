@@ -215,7 +215,12 @@ class Net:
         os.makedirs(os.path.dirname(p), exist_ok=True)
         tmp = p + ".%d.part" % threading.get_ident()
         Image.fromarray(out).save(tmp, format="PNG", compress_level=1)
-        os.replace(tmp, p)
+        try:
+            os.replace(tmp, p)
+        except PermissionError:     # Windows: another thread just saved the same picture and has it open
+            if not os.path.exists(p):
+                raise
+            os.remove(tmp)
         return out.astype(np.float32) / 255.0
 
     def infer(self, rgb, wrap):
@@ -267,6 +272,8 @@ class Images:
     def save(self, rel, a):
         p = self.path(rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
+        if not np.isfinite(a).all():
+            raise ValueError("invalid values in %s" % rel)      # would be saved as black
         a = np.clip(a * 255.0 + 0.5, 0, 255).astype(np.uint8)
         tmp = "%s.%d.part" % (p, threading.get_ident())
         Image.fromarray(a, "RGBA" if a.shape[2] == 4 else "RGB").save(tmp, format="TGA", compression="tga_rle")
