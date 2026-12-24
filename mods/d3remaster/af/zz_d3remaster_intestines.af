@@ -19,9 +19,10 @@ settings {
 	selfCollision 0
 }
 
+// the engine refuses a ragdoll whose first body does not move the origin joint
 body "seg0" {
-	joint "gut0"
-	mod orientation
+	joint "origin"
+	mod both
 	model bone( joint( "gut0" ), joint( "gut1" ), 1.84 )
 	origin bonecenter( "gut0", "gut1" )
 	density 0.25

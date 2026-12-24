@@ -12,9 +12,7 @@ d3remaster/gore/intestines {
 		blue 0.8
 	}
 	bumpmap textures/d3remaster/gore/wet_local.jpg
-	{
-		blend specularmap
-		map makeIntensity( textures/d3remaster/gore/wet_d.jpg )
-		rgb 1.6
-	}
+	// the Vulkan renderer takes the specular map as the reflectance itself: the bright red one looked like jam
+	pbrParms 0.25 0
+	specularmap textures/d3remaster/gore/wet_s.tga
 }

@@ -392,7 +392,15 @@ def write_af(path):
             contained = '"*gut%d"' % i
         else:
             contained = '"*gut%d -*gut%d"' % (i, i + 1)
-        o += ['body "seg%d" {' % i, '\tjoint "gut%d"' % i, "\tmod orientation",
+        # Code Modification - Gore Intestines: idAF::Load refuses a ragdoll whose first body does not
+        # move the origin joint, so seg0 drives "origin" (position and orientation).
+        if i == 0:
+            o.append("// the engine refuses a ragdoll whose first body does not move the origin joint")
+            drive = ['\tjoint "origin"', "\tmod both"]
+        else:
+            drive = ['\tjoint "gut%d"' % i, "\tmod orientation"]
+        # End of Code Modification - Gore Intestines
+        o += ['body "seg%d" {' % i] + drive + [
               '\tmodel bone( joint( "gut%d" ), joint( "gut%d" ), %s )' % (i, i + 1, f(RADIUS * 1.6)),
               '\torigin bonecenter( "gut%d", "gut%d" )' % (i, i + 1), "\tdensity 0.25",
               "\tfriction 0.02, 0.02, 0.9", "\tcontents corpse", "\tclipMask solid, corpse",
@@ -448,11 +456,9 @@ d3remaster/gore/intestines {
 		blue 0.8
 	}
 	bumpmap textures/d3remaster/gore/wet_local.jpg
-	{
-		blend specularmap
-		map makeIntensity( textures/d3remaster/gore/wet_d.jpg )
-		rgb 1.6
-	}
+	// the Vulkan renderer takes the specular map as the reflectance itself: the bright red one looked like jam
+	pbrParms 0.25 0
+	specularmap textures/d3remaster/gore/wet_s.tga
 }
 """
 
