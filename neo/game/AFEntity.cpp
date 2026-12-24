@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "SmokeParticles.h"
 #include "Gore.h"	// Code Modification - Gore
+#include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
 #include "AFEntity.h"
 
@@ -1124,6 +1125,11 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 	// spawn gib items
 	idMoveableItem::DropItems( this, "gib", &list );
 
+	// Code Modification - Liquid Blood Only: the pieces trail 3D blood instead of the blood particle
+	const char *trailSplat = spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	const bool fluidOnly = idGoreManager::IsBlood( trailSplat ) && bloodFluid.Replaces();
+	// End of Code Modification - Liquid Blood Only
+
 	// blow out the gibs in the given direction away from the center of the entity
 	entityCenter = GetPhysics()->GetAbsBounds().GetCenter();
 	gibNonSolid = damageDef->GetBool( "gibNonSolid" );
@@ -1142,6 +1148,14 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 			list[i]->GetPhysics()->SetLinearVelocity( velocity * 75.0f );
 		}
 		list[i]->GetRenderEntity()->noShadow = true;
+		// Code Modification - Liquid Blood Only
+		if ( fluidOnly ) {
+			if ( list[i]->IsType( idMoveableItem::Type ) ) {
+				list[i]->BecomeInactive( TH_UPDATEPARTICLES );
+			}
+			goreManager.AddTrail( list[i], 3.0f, trailSplat );
+		}
+		// End of Code Modification - Liquid Blood Only
 		// Code Modification - Keep Corpses: the gibs stay too, without burning away (no parm 7: the
 		// materials' burn stages and the renderer's embers key off it)
 		if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer ) {

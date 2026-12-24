@@ -72,6 +72,10 @@ option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
 
 option(HARDLINK_GAME "Compile gamecode into executable (no game DLLs)" OFF)
+# Code Modification - Quake 4 Support: the Quake 4 game library (q4game) is built from the player's own
+# local port of the Quake 4 game code, which is never part of this repository. Point this at that folder.
+set(Q4_GAME_DIR "" CACHE PATH "Folder with the locally rebuilt Quake 4 game code (contains CMakeLists.txt); empty = don't build it")
+# End of Code Modification - Quake 4 Support
 
 if(NOT MSVC) # GCC/clang or compatible, hopefully
 	option(FORCE_COLORED_OUTPUT "Always produce ANSI-colored compiler warnings/errors (GCC/Clang only; esp. useful with ninja)." OFF)
@@ -654,6 +658,7 @@ set(src_renderer
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
 	renderer/Model_prt.cpp
+	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
 	renderer/RenderEntity.cpp
 	renderer/RenderSystem.cpp
@@ -763,6 +768,8 @@ set(src_framework
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/FluidService.cpp # Code Modification - Blood Fluid
+	framework/fluid/FluidSim.cpp # Code Modification - Blood Fluid
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
@@ -778,6 +785,12 @@ set(src_framework
 	framework/DeclTable.cpp
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
+	framework/GameProfile.cpp # Code Modification - Game Profiles
+	framework/OriginalDoom3.cpp # Code Modification - Original Doom 3
+	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
+	framework/EngineModule.cpp # Code Modification - Engine Modules
+	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
+	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	# Code Modification - Studio Editor: the in-engine level editor
 	framework/studio/Studio.cpp
 	framework/studio/StudioDoc.cpp
@@ -1046,6 +1059,7 @@ set(src_game
 	game/Projectile.cpp
 	game/ProcAnim.cpp
 	game/Gore.cpp	# Code Modification - Gore
+	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Dismember.cpp	# Code Modification - Dismemberment
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
@@ -1127,6 +1141,7 @@ set(src_d3xp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
+	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Dismember.cpp	# Code Modification - Dismemberment
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
@@ -1361,6 +1376,22 @@ if(HARDLINK_GAME)
 	endif()
 endif()# HARDLINK_GAME
 
+# Code Modification - Engine Modules: Engine code for other idTech 4 games that must stay out of this
+# repository (see framework/EngineModule.h) is compiled in from folders on the builder's machine.
+# Each folder's module.cmake appends to DHEWM3_PRIVATE_MODULE_SOURCES and may add include dirs.
+set(DHEWM3_PRIVATE_MODULES "" CACHE STRING "';'-separated folders with private engine modules (module.cmake in each), empty = none")
+set(DHEWM3_PRIVATE_MODULE_SOURCES "")
+foreach(module_dir ${DHEWM3_PRIVATE_MODULES})
+	if(NOT EXISTS "${module_dir}/module.cmake")
+		message(FATAL_ERROR "private engine module folder ${module_dir} has no module.cmake")
+	endif()
+	set(DHEWM3_MODULE_DIR "${module_dir}")
+	include("${module_dir}/module.cmake")
+	message(STATUS "Private engine module: ${module_dir}")
+endforeach()
+# kept out of src_core: source_group(TREE) only accepts files inside this source tree
+source_group("private modules" FILES ${DHEWM3_PRIVATE_MODULE_SOURCES})
+# End of Code Modification - Engine Modules
 # Code Modification - Jolt Physics: Jolt Physics 5.7 (MIT) with its own CMake file, pinned to what the
 # engine needs: no GPU compute, debug renderer, profiler, object streams or install rules; the DLL MSVC runtime
 # like the rest of dhewm3; cross platform determinism (the same simulation on every platform, for demos and
@@ -1408,6 +1439,7 @@ endfunction()
 if(CORE)
 	add_executable(${DHEWM3BINARY} WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_sys_base}
 		${src_sys_core}
 		${src_imgui}
@@ -1498,6 +1530,7 @@ endif()
 if(DEDICATED)
 	add_executable(${DHEWM3BINARY}ded WIN32 MACOSX_BUNDLE
 		${src_core}
+		${DHEWM3_PRIVATE_MODULE_SOURCES} # Code Modification - Engine Modules
 		${src_stub_openal}
 		${src_stub_gl}
 		${src_sys_base}
@@ -1593,3 +1626,16 @@ if(D3XP AND NOT HARDLINK_GAME)
 		)
 	endif()
 endif()
+
+# Code Modification - Quake 4 Support: build the private Quake 4 game library (q4game) when its folder is
+# given. The folder's CMakeLists.txt defines the target; it can use the idlib target and the engine source
+# tree (DHEWM3_NEO_DIR), and DHEWM3_GAME_LDFLAGS for the same link flags as the Doom 3 game libraries.
+if(Q4_GAME_DIR AND NOT HARDLINK_GAME)
+	if(NOT EXISTS "${Q4_GAME_DIR}/CMakeLists.txt")
+		message(FATAL_ERROR "Q4_GAME_DIR is set to ${Q4_GAME_DIR}, but there is no CMakeLists.txt in it")
+	endif()
+	set(DHEWM3_NEO_DIR "${CMAKE_SOURCE_DIR}")
+	set(DHEWM3_GAME_LDFLAGS "${ldflags}")
+	add_subdirectory("${Q4_GAME_DIR}" "${CMAKE_BINARY_DIR}/q4game")
+endif()
+# End of Code Modification - Quake 4 Support

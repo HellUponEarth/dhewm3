@@ -14,6 +14,7 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -2400,6 +2401,14 @@ static CVarOption gameOptions[] = {
 	// Code Modification - Gore Textures: the mod's own blood decals and particles
 	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
 	CVarOption( "g_goreWetBlood", "Wet Lit Blood (glossy, takes the room's light)", OT_BOOL ),	// Code Modification - Wet Blood
+	// Code Modification - Blood Fluid
+	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
+	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
+	CVarOption( "g_goreOldBlood", "Also Show The Old Blood (sprayed decals, streaks, drips)", OT_BOOL ),	// Code Modification - Liquid Blood Only
+	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
+	// End of Code Modification - Blood Fluid
 	// End of Code Modification - Gore Textures
 	// Code Modification - Limb Damage: locational damage and dismemberment
 	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
@@ -2639,6 +2648,12 @@ void Com_DrawDhewm3SettingsMenu()
 	ImGui::SetNextWindowPos( settingsMenuDefaultPos, ImGuiCond_Once );
 
 	ImGui::Begin("dhewm3 Settings", &showSettingsWindow);
+
+	// Code Modification - Original Doom 3
+	if ( Com_OriginalDoom3() ) {
+		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gameplay and gore options only last until you quit." );
+	}
+	// End of Code Modification - Original Doom 3
 
 	ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
 	if (ImGui::BeginTabBar("SettingsTabBar", tab_bar_flags))

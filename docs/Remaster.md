@@ -54,6 +54,37 @@ frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled a
 version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
 costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
 
+### 3D blood (`g_bloodFluid`, default 1)
+
+Wounds, stumps, spilled guts, severed limbs and gibbed bodies pour real fluid: particles that fly, pool,
+run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
+it touches, it leaves the blood decals above, which stay after the fluid has dried. Wounds follow their
+bone, pour, and spray in pulses until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
+`neo/framework/FluidService.*` its threads and render models, `neo/game/BloodFluid.*` the wounds. It needs
+the material `d3remaster/gore/fluid` of the current gore pack; with an older pack it stays off and says so in
+the console.
+
+| cvar | default | |
+|---|---|---|
+| `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
+| `g_goreOldBlood` | 0 | 1 = also the older effects below: sprayed splats, streaks on walls and bodies, ceiling stains, drips, blood particles, the stock splats and wound marks |
+| `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
+| `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
+| `g_bloodFluidStepTime` | 10 | ms; when a step takes its threads longer, the particle limit goes down by itself |
+| `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
+| `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
+| `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
+| `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
+| `g_bloodFluidDebug` | 0 | prints particles, vertices and time every second |
+
+The 3D blood is the only blood: every hit on something that bleeds feeds it, and the sprays, splats and streaks
+described further down only show with `g_goreOldBlood 1`, or when the fluid can't run (older gore pack).
+
+The simulation runs on up to six threads of its own and the game never waits for it: when it can't keep up,
+the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.
+Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
+model is one box around the whole body), and the fluid casts no shadow.
+
 Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
 for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
 source images by `tools/remaster/make_gore_textures.py`, with materials in

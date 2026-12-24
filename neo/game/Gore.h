@@ -77,6 +77,15 @@ public:
 	// End of Code Modification - Gore Debug
 
 	static bool			Enabled( void );
+	// Code Modification - Liquid Blood Only: is this mtr_splat_* material red blood (not oil, sparks)?
+	static bool			IsBlood( const char *splatName );
+	// End of Code Modification - Liquid Blood Only
+
+	// Code Modification - Blood Fluid: what the 3D blood leaves behind ( idBloodFluid )
+	float				Amount( void ) const { return Level(); }
+	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size );
+	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir );
+	// End of Code Modification - Blood Fluid
 
 private:
 	enum { MAX_WOUNDS_PER_ENTITY = 6 };

@@ -26,9 +26,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
+#include "Player.h"
 #include "Game_local.h"
 #include "SmokeParticles.h"
 #include "Gore.h"
+#include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 // Code Modification - Gore: See Gore.h for the description.
 
@@ -97,6 +99,11 @@ static const char *GORE_PRT_SPURT		= "d3remaster/gore/spurt";
 static idCVar g_goreDebug( "g_goreDebug", "0", CVAR_GAME | CVAR_BOOL,
 	"gore: print ceiling stains, the drops they let fall and where those land" );
 // End of Code Modification - Gore Debug
+// Code Modification - Liquid Blood Only: the 3D blood (BloodFluid.h) is the only blood by default. The older effects
+// stay for players who want both, and for games without the current gore pack.
+idCVar g_goreOldBlood( "g_goreOldBlood", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"gore: also show the older blood next to the 3D blood: sprayed splats, streaks on walls and bodies, ceiling stains, drips and blood particles" );
+// End of Code Modification - Liquid Blood Only
 static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARCHIVE,
 	"gore: particle shown where blood drips from (empty = the wound particle of the bleeding monster)" );
 
@@ -172,6 +179,7 @@ void idGoreManager::Clear( void ) {
 	trails.Clear();		// Code Modification - Limb Damage
 	grows.Clear();		// Code Modification - Blood Runs
 	lastThinkTime = -1;
+	bloodFluid.Clear();	// Code Modification - Blood Fluid
 }
 
 /*
@@ -334,12 +342,22 @@ bool idGoreManager::UseGoreTextures( const idMaterial *stock ) const {
 	if ( !g_goreTextures.GetBool() || !stock ) {
 		return false;
 	}
-	const char *name = stock->GetName();
-	if ( idStr::FindText( name, "d3remaster/gore/", false ) == 0 ) {
+	return IsBlood( stock->GetName() );
+}
+
+// Code Modification - Liquid Blood Only
+/*
+================
+idGoreManager::IsBlood
+================
+*/
+bool idGoreManager::IsBlood( const char *splatName ) {
+	if ( idStr::FindText( splatName, "d3remaster/gore/", false ) == 0 ) {
 		return true;	// already one of ours (wall runs and pools pass ours back in)
 	}
-	return idStr::FindText( name, "splat", false ) >= 0 || idStr::FindText( name, "blood", false ) >= 0;
+	return idStr::FindText( splatName, "splat", false ) >= 0 || idStr::FindText( splatName, "blood", false ) >= 0;
 }
+// End of Code Modification - Liquid Blood Only
 
 /*
 ================
@@ -649,6 +667,37 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		d.Set( 0.0f, 0.0f, 1.0f );
 	}
 
+	// Code Modification - Liquid Blood Only
+	const bool blood = IsBlood( splat->GetName() );
+	if ( blood ) {
+		// It comes out where the shot went in, back at the shooter and down, because that is the side the player
+		// sees; the burst goes with the shot, and some of it up to the ceiling.
+		// The player's own wounds stay small: that blood is right in front of the eyes.
+		const bool own = ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum;
+		if ( joint != INVALID_JOINT ) {
+			bloodWound_t wound;
+			wound.ent = ent;
+			wound.joint = joint;
+			wound.origin = origin;
+			wound.dir = GoreGravityDir() * 0.25f - d;
+			wound.radius = 1.2f;
+			wound.flow = own ? 0.6f : 2.0f;
+			wound.seconds = own ? 2.0f : 14.0f;
+			bloodFluid.AddWound( wound );
+		}
+		// narrow: wide bursts are lone drops, which make many stains and little liquid
+		bloodFluid.Burst( origin, d, 0.18f, speed * 0.8f, own ? 0.3f : 1.0f );
+		if ( !own ) {
+			if ( bloodFluid.Replaces() && rnd.RandomFloat() < 0.5f ) {
+				bloodFluid.Burst( origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, speed * 0.8f ), 0.6f );
+			}
+		}
+	}
+	if ( blood && bloodFluid.Replaces() ) {
+		return;
+	}
+	// End of Code Modification - Liquid Blood Only
+
 	// exit spray along the shot, a smaller one back at the shooter, and a little upwards so
 	// ceilings get some too
 	Spray( origin, d, 0.6f, count, speed, splat, bleed );
@@ -739,6 +788,20 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 	}
 	WoundHit( ent, joint, vec3_zero, origin, outOfStump, splatName, bleed );
 	WoundHit( ent, INVALID_JOINT, vec3_zero, origin, RandomCone( -GoreGravityDir(), 0.6f ), splatName, bleed );
+	// Code Modification - Blood Fluid: an artery pumps out of the stump
+	if ( IsBlood( splatName ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = outOfStump;
+		wound.radius = 2.5f;
+		wound.flow = 7.0f;
+		wound.seconds = 18.0f;
+		bloodFluid.AddWound( wound );
+		bloodFluid.Burst( origin, outOfStump, 0.5f, g_goreSpraySpeed.GetFloat(), 8.0f );
+	}
+	// End of Code Modification - Blood Fluid
 }
 // End of Code Modification - Dismemberment
 
@@ -764,6 +827,19 @@ void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMat
 	t.nextTime = gameLocal.time;
 	t.squirmEnd = gameLocal.time + SEC2MS( squirmSeconds );
 	t.endTime = Max( t.endTime, t.squirmEnd );
+	// Code Modification - Blood Fluid: the thrown piece pours while it flies, bounces and slides
+	if ( IsBlood( splat->GetName() ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = INVALID_JOINT;
+		wound.origin = ent->GetPhysics()->GetAbsBounds().GetCenter();
+		wound.dir = -GoreGravityDir();
+		wound.radius = 1.8f;
+		wound.flow = 3.0f;
+		wound.seconds = Min( seconds, 6.0f );
+		bloodFluid.AddWound( wound );
+	}
+	// End of Code Modification - Blood Fluid
 }
 
 /*
@@ -776,6 +852,7 @@ limb that tumbles across the floor paints the path it took.
 */
 void idGoreManager::ThinkTrails( void ) {
 	const float base = Max( g_goreSplatSize.GetFloat(), 1.0f );
+	const bool fluidOnly = trails.Num() && bloodFluid.Replaces();	// Code Modification - Liquid Blood Only
 	for ( int i = trails.Num() - 1; i >= 0; i-- ) {
 		goreTrail_t &t = trails[i];
 		idEntity *ent = t.ent.GetEntity();
@@ -792,6 +869,9 @@ void idGoreManager::ThinkTrails( void ) {
 		}
 		if ( gameLocal.time < t.nextTime ) {
 			continue;
+		}
+		if ( fluidOnly && IsBlood( t.splat->GetName() ) ) {
+			continue;	// Code Modification - Liquid Blood Only: its wound (AddTrail) leaves the trail
 		}
 		const idVec3 pos = ent->GetPhysics()->GetAbsBounds().GetCenter();
 		const idVec3 vel = ent->GetPhysics()->GetLinearVelocity() * 0.4f +
@@ -836,6 +916,22 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 	idVec3 pour = out * 0.4f + down;
 	pour.Normalize();
 	WoundHit( ent, joint, vec3_zero, origin, pour, splatName, bleed );
+	// Code Modification - Blood Fluid
+	if ( IsBlood( splatName ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = pour;
+		wound.radius = 4.0f;
+		wound.flow = 10.0f;
+		wound.seconds = 16.0f;
+		bloodFluid.AddWound( wound );
+		if ( bloodFluid.Replaces() ) {
+			return;		// Code Modification - Liquid Blood Only
+		}
+	}
+	// End of Code Modification - Blood Fluid
 	Spray( origin, down, 0.5f, idMath::FtoiFast( 20.0f * level ), g_goreSpraySpeed.GetFloat() * 0.3f, splat, bleed );
 
 	trace_t tr;
@@ -994,6 +1090,40 @@ void idGoreManager::ThinkGrows( void ) {
 }
 // End of Code Modification - Blood Runs
 
+// Code Modification - Blood Fluid
+/*
+================
+idGoreManager::FluidStain
+
+A place 3D blood flowed over. The same decals as every other splat, so they join into the same pools.
+================
+*/
+void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size ) {
+	const idMaterial *splat = GoreDecalMaterial( "d3remaster/gore/splat_drop1" );
+	if ( !splat || !g_decals.GetBool() ) {
+		return;
+	}
+	const float up = -( normal * GoreGravityDir() );
+	// Code Modification - Liquid Blood Only: no picture of streaks where the real ones ran
+	if ( !bloodFluid.Replaces() && idMath::Fabs( up ) < 0.5f && size >= 14.0f && WallRunDecal( pos, normal, size * 1.8f, size * 0.9f ) ) {
+		return;		// a lot of blood on a wall: a streak
+	}
+	Splat( pos, -normal, size, splat );
+}
+
+/*
+================
+idGoreManager::FluidBodyStain
+================
+*/
+void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir ) {
+	const idMaterial *splat = GoreDecalMaterial( "d3remaster/gore/splat_drop1" );
+	if ( splat ) {
+		AddBodyRun( ent, pos, dir, splat );
+	}
+}
+// End of Code Modification - Blood Fluid
+
 // Code Modification - Explosive Gore
 /*
 ================
@@ -1013,6 +1143,11 @@ void idGoreManager::RedMist( idEntity *ent, const idVec3 &dir, const idDict &dam
 		def.Set( "mtr_splat_flesh", "textures/decals/dsplat2" );
 	}
 	GibBurst( ent, dir, def );
+	// Code Modification - Liquid Blood Only
+	if ( bloodFluid.Replaces() ) {
+		return;		// one burst of 3D blood is all of it, and idActor::Gib adds its own
+	}
+	// End of Code Modification - Liquid Blood Only
 	GibBurst( ent, -dir, def );
 
 	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
@@ -1038,6 +1173,11 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	if ( splatName[0] == '\0' ) {
 		splatName = damageDef.RandomPrefix( "mtr_splat_flesh", rnd );
 	}
+	// Code Modification - Liquid Blood Only: a body that bursts always bleeds, also if neither names a splat
+	if ( splatName[0] == '\0' && bloodFluid.Replaces() ) {
+		splatName = "textures/decals/dsplat2";
+	}
+	// End of Code Modification - Liquid Blood Only
 	const idMaterial *splat = SplatMaterial( splatName );
 	if ( !splat ) {
 		return;
@@ -1064,6 +1204,16 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	if ( d.Normalize() < 0.001f ) {
 		d = up;
 	}
+	// Code Modification - Liquid Blood Only: the body's blood goes in all directions at once
+	if ( IsBlood( splat->GetName() ) ) {
+		bloodFluid.Burst( center, up, 1.0f, speed * 0.8f, 12.0f );
+		bloodFluid.Burst( center, d, 0.6f, speed, 10.0f );
+		if ( bloodFluid.Replaces() ) {
+			bloodFluid.Burst( center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f );
+			return;
+		}
+	}
+	// End of Code Modification - Liquid Blood Only
 	// Code Modification - Gore Amount: part of the burst reaches the ceiling, which drips afterwards
 	Spray( center, up, 1.0f, count / 3, speed, splat, bleed );
 	Spray( center, up, 0.4f, count / 6, CeilingReachSpeed( center, speed ), splat, bleed );
@@ -1294,6 +1444,7 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
+		bloodFluid.Think();	// Code Modification - Blood Fluid: lets it clean up
 		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() || grows.Num() ) {
 			Clear();
 		}
@@ -1318,5 +1469,6 @@ void idGoreManager::Think( void ) {
 	if ( dt > 0.0f ) {
 		ThinkDrops( dt );
 	}
+	bloodFluid.Think();		// Code Modification - Blood Fluid: last, its decals get what is left of the budget
 }
 // End of Code Modification - Gore

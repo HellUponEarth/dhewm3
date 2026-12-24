@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 #include "Model_local.h"
 
@@ -1404,6 +1405,12 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 		if ( r_singleSurface.GetInteger() >= 0 && i != r_singleSurface.GetInteger() ) {
 			continue;
 		}
+
+		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts)
+		if ( i < 32 && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
+			continue;
+		}
+		// End of Code Modification - Game Profiles
 
 		tri = surf->geometry;
 		if ( !tri ) {
