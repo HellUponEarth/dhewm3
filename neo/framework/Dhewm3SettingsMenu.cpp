@@ -2405,7 +2405,16 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
 	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies, guts spill)", OT_BOOL ),
 	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
-	CVarOption( "g_goreExplode", "Explosions Burst Enemies into a Red Mist", OT_BOOL ),
+	// Code Modification - Keep Corpses: 1 tears the body open and leaves it, 2 is the red mist that hides it
+	CVarOption( "g_goreExplode", []( idCVar& cvar ) {
+		static const char *modes[] = { "Original", "Tear Open (body stays)", "Red Mist (body gone)" };
+		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
+		if ( ImGui::SliderInt( "Explosions", &val, 0, 2, modes[val], ImGuiSliderFlags_AlwaysClamp ) ) {
+			cvar.SetInteger( val );
+		}
+		AddCVarOptionTooltips( cvar );
+	} ),
+	// End of Code Modification - Keep Corpses
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_headshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
 	// End of Code Modification - Limb Damage
