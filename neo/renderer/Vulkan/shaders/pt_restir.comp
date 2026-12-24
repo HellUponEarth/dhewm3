@@ -11,6 +11,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
+#include "wet_surface.glsl"	// Code Modification - Wet Surfaces
 
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];

@@ -9,5 +9,6 @@ layout( push_constant ) uniform DecalParms {
 	float	depthBeta;
 	float	depthTolerance;		// world units between the decal and the surface below it
 	float	depthScale;			// plus this fraction of the distance
+	uint	join;				// Code Modification - Joined Decals: 1 = weighted sums (see decal.frag), 2 = and optical depths
 } parms;
 // End of Code Modification - Vulkan Renderer Stage 4

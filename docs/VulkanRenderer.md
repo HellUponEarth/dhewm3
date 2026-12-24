@@ -36,6 +36,13 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
+| `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
+| `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
+| `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
+| `r_vkLiquidBody` | `0.45` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
+| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). |
+| `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
+| `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
@@ -69,15 +76,20 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
 | `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
-| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `3000` / `32768` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
-| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberBrightness` | `3` / `1.6` / `48` / `18` / `0.3` / `0.06` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width (never under about one pixel: a far ember is widened and dimmed), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
-| `r_vkEmberGlow` / `r_vkEmberGlowRadius` | `0.8` / `160` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
+| `r_vkEmbers` / `r_vkEmberParticles` / `r_vkEmberMax` | `1` / `4000` / `32768` | GPU embers rise from burning bodies; embers a body gives off over its burn (each born once, all alive together when the lifetime is longer than the burn; they keep rising after the body is removed); most per frame. While they are on, the game leaves out the stock burn-away particles (burn_imp.prt and similar flakes); `g_burnStockParticles 1` brings them back. |
+| `r_vkEmberBurnTime` / `r_vkEmberLifetime` / `r_vkEmberRise` / `r_vkEmberScatter` / `r_vkEmberWidth` / `r_vkEmberTrail` / `r_vkEmberIntensity` | `3` / `5` / `48` / `32` / `0.15` / `0.025` / `9` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width of the hot core (never under about one pixel: a far ember is widened and dimmed; a soft orange-red halo about three times as wide glows around it), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
+| `r_vkEmberSwirl` | `1` | How much each ember's path bends into a curling arc and swirls as it rises (0 = straight paths). |
+| `r_vkEmberSmoulder` | `1` | Embers also rise from a corpse the game keeps instead of burning away (`g_keepCorpses`: entity shaderParm 9 = smoulder start time, md5 bodies only), for `r_vkEmberBurnTime` seconds, then they fade; nothing dissolves. |
+| `r_vkEmberLightLevel` / `r_vkEmberLightRadius` | `1.5` / `256` | Brightness and radius of the flickering red light a burning body's embers give off (ray traced shadows; 0 = none). |
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
 | `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
 | `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
-| `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkBrightness` / `r_vkSparkSteps` | `0.22` / `0.025` / `6` / `8` | Half width, streak length in seconds of flight, brightness, ray segments per flight. |
+| `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkIntensity` / `r_vkSparkSteps` | `0.22` / `0.025` / `9` / `8` | Half width, streak length in seconds of flight, brightness (as bright as the embers), ray segments per flight. |
+| `r_vkSparkParticleIntensity` | `9` | Brightness of the game's own additive spark particles (impacts, effects the GPU sparks don't replace), so they reach the bloom; their shape is unchanged (1 = original). |
+| `r_vkProjectileLightShadows` | `0` | Ray traced shadows for projectile lights (plasma bolts, rockets) that the game marks with light shaderParm 11 = 1, even though their materials say noshadows. Costs one shadow ray per lit pixel inside each such light, not yet measured. The d3remaster mod turns it on. |
+| (decal materials) | | Lit decals and overlays (diffusemap/specularmap stages, sort decal + polygonOffset) are blended into the G-buffer. A decal material with `pbrParms <roughness> <metalness>` also replaces the surface's roughness under it, so wet blood can look glossy in reflections; without pbrParms the surface keeps its own. |
 | `r_vkSparkFlash` / `r_vkSparkFlashRadius` / `r_vkSparkLightTime` | `0.9` / `140` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
@@ -220,6 +232,38 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     copy and a meshlet build) every frame.
   * What remains per new decal is Doom 3's CPU clip of the decal against the triangles below it, when the
     decal is made (gore caps it at `g_goreMaxDecalsPerFrame` per frame).
+* **Joined decals** (`ModelDecal.cpp`, `decal.frag`, `gbuffer_update.comp`): overlapping decals used to
+  flicker in patches that looked like Z-fighting. The decals write no depth; the causes and fixes are:
+  * Decals made during play had no normals or tangents (Doom 3's are unlit), so lit blood read uninitialized
+    memory for its lighting and its coplanar test. They now get the smooth normal of the surface and
+    tangents along the decal's texture. Overlays on animated bodies derive theirs again for each pose.
+  * Decals were drawn in the order the view reaches their entities, which changes with the camera. The order
+    is now fixed: the level's decals, decals made during play, then wet decals, each by material and entity.
+  * Wet decals merge with blending that doesn't depend on the order: sums weighted by a high power of the
+    coverage, and the largest coverage. The thickest splat decides a pixel, so splats run together into one
+    pool without inner rims. Cost: 16 MB more render targets at 1080p, and in views with wet decals a clear
+    of the targets, plus a second G-buffer update when there are other lit decals too.
+  * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker
+    towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
+  * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
+    coloured chrome.
+  * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
+    liquid: the diffuse map's rgb is its thickness (white = maxMM), its alpha times the vertex color the coverage.
+    It multiplies the albedo of the surface below by `transmittance ^ (2 * thickness / depthMM)`, per channel
+    (converted from linear light, times `r_vkLiquidDepth`; limited by `r_vkLiquidMinLight`), and covers it with a dark red of its own (`r_vkLiquidBody`; the color is
+    blood's, so another liquid with the keyword would need its own);
+    overlaps multiply again, in any order, whatever `r_vkDecalJoin` is. Specular, `pbrParms` roughness (0.05
+    without) and metalness 0 replace the surface's by coverage. Cost: a further decal round (clear and G-buffer
+    update) in views that show such decals together with other lit ones.
+  * Such liquids use their own shading model (`SHADING_WET`, `wet_surface.glsl`): a tight lamp highlight and a neutral
+    reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color. An opaque material with the
+    `decalTransmittance` keyword (the 3D blood) gets it too, with the same red as deep stains instead of its diffuse map. No extra rays: these pixels
+    were already traced, their reflection was just too weak to see.
+  * Ray traced bounces (GI, reflections of things off screen, path tracing after the first hit) don't see decals.
+  * Overlays on models have a vertex color of 1 (it was 0, so `vertexColor` materials were invisible on bodies).
+  * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
+    every splat that landed on them.
+  * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
 texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final
@@ -410,7 +454,7 @@ ballistic); collisions don't change a particle's fade or size.
   small capsule shaped streak from where it was a moment ago to where it is (`glow_quad.glsl`, the
   `_vkGlowCapsule` texture); the main view draws them additively after its shader passes, bright enough for
   the bloom. Each burning body also gives off one flickering orange point light above its middle with ray
-  traced shadows (`r_vkEmberGlow`), rising and fading with the burn: one light per body rather than per
+  traced shadows (`r_vkEmberLightLevel`), rising and fading with the burn: one light per body rather than per
   ember. Embers are drawn in the main view only (not in mirrors or cameras). Cost: about 3000 triangle
   picks per burning body on the CPU (a fraction of a millisecond), one thread per ember, one draw and one
   shadowed light per burning body, only while something burns.
@@ -820,6 +864,29 @@ The remaster mod's levels took about a minute to load against about seven second
 - **Normal maps:** use `image_useNormalCompression 2` (the default). The Vulkan shaders always read RXGB (x in alpha). Value 1 used to skip that swap unless the palettized path existed, which it never does under Vulkan; it now swaps too.
 - **`buildImageCache`:** parses every material and the images under `guis/`, `gfx/` and `fonts/`, loads each image that isn't loaded (purging it again afterwards) and writes `imagecache/uncached.txt`, the images that have no cache file. A mod that drops its source images has to keep the sources of those.
 - **Cost:** the first load of each image is slower (about 75 MB/s of source pixels per core); the cache takes about a quarter of the decoded images' size on disk. `EndLevelLoad` prints how many images came from the cache and how long they took.
+
+### Image cache files written by tools
+
+The remaster installer builds the cache offline, without launching the game. The engine accepts such files when they follow these rules:
+
+- **Name:** `imagecache/` + the image name mapped like `idImage::ImageProgramStringToCompressedFileName`, without its leading `dds/`.
+  - The first four `/`, `\` or `(` become `/`; later ones become a space.
+  - `< > : | " .` become `_`.
+  - A space right after a `/` is dropped, `)` and `,` are dropped, and `.dds` is appended.
+  - Example: `textures/base_wall/foo` gives `imagecache/textures/base_wall/foo.dds`.
+  - The image name is exactly the string in the material: the stage's map, including any image program, without the file extension the material gives.
+- **Header:** the `DDS ` magic, then a standard 124-byte header with `dwFlags` including `DDSD_MIPMAPCOUNT`, and a full mip chain down to 1x1, largest first, no padding.
+- **Pixel format:**
+  - `DXT1` (opaque) or `DXT5` FourCC; or
+  - uncompressed RGBA8 (no FourCC, `DDPF_RGB|DDPF_ALPHAPIXELS`, 32 bits, bytes in R, G, B, A order) with `dwReserved1[5]` = the GL internal format (`0x8058` GL_RGBA8).
+- **`dwReserved1`:**
+  - `[0]` = `'D3IC'` (0x43493344, little endian)
+  - `[2]` = the depth: 0 specular, 1 diffuse, 2 default, 3 bump, 4 high quality
+  - `[6]` = `'TOOL'` (0x4C4F4F54)
+  - the rest 0
+- **Normal maps** (`bumpmap` stages, depth 3) must be stored RXGB: the source's x (red) moved to alpha, red cleared, then encoded as DXT5. A normal map request only takes a file with depth 3, and other requests only take files without it.
+- **Sizes:** power of two, as the engine would resample: each side rounded down to a power of two by box filtering. The engine skips levels above the downsize limits itself.
+- **Staleness:** a file older than its source image is ignored, so write the cache after the sources, or drop the sources (`.pk4` timestamps count).
 
 ## Source layout
 

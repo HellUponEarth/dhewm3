@@ -566,6 +566,7 @@ const uint32_t VK_SURFACE_BLEND				= 64;	// Code Modification - Vulkan Renderer 
 const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer params.ba)
 const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
 const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
+const uint32_t VK_SURFACE_WET				= 1024;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
@@ -602,6 +603,10 @@ nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
 // the lit decal instances, in draw order
 nvrhi::IBuffer *		VK_Scene_Surfaces( void );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+// Code Modification - Joined Decals: this many at the end of the list are wet decals that merge (R_DecalJoins)
+int								VK_Scene_NumJoinedDecals( void );
+int								VK_Scene_NumTransmittingDecals( void );	// Code Modification - Decal Transmittance: the last ones of those
+// End of Code Modification - Joined Decals
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
 // End of Code Modification - Vulkan Renderer Stage 4

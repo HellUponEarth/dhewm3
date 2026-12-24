@@ -70,8 +70,11 @@ idCVar r_vkSparkLife( "r_vkSparkLife", "1.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 idCVar r_vkSparkSize( "r_vkSparkSize", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of a spark (units)" );
 idCVar r_vkSparkStreak( "r_vkSparkStreak", "0.025", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of a spark's streak, in seconds of its flight" );
-idCVar r_vkSparkBrightness( "r_vkSparkBrightness", "6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Vulkan Renderer Spark Glow: as bright as the embers so they bloom the same way (user,
+// 2026-12-21). New name so an archived 6 doesn't keep the old brightness.
+idCVar r_vkSparkBrightness( "r_vkSparkIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"spark brightness (above 1 they reach the bloom)" );
+// End of Code Modification - Vulkan Renderer Spark Glow
 idCVar r_vkSparkSteps( "r_vkSparkSteps", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "ray segments of a spark's flight", 2, 32 );
 // Code Modification - Vulkan Renderer Sparks Tuning: the first flash (r_vkSparkLight 2.5, 200 units) lit a
 // dark room five times brighter. New names so the archived old values don't keep the old strength.

@@ -39,6 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+#include <algorithm>	// Code Modification - Decal Order: std::sort
 #include <unordered_map>
 #include <vector>
 #include <meshoptimizer.h>
@@ -126,6 +127,11 @@ static struct {
 	std::vector<vkGpuSurface_t>		surfaces;		// Code Modification - Vulkan Renderer Stage 4: per instance
 	std::vector<const viewEntity_t *>	instanceSpaces;	// Code Modification - Vulkan Renderer Stage 5: per instance
 	std::vector<uint32_t>			decals;			// Code Modification - Vulkan Renderer Stage 4: decal instances
+	// Code Modification - Decal Order
+	std::vector<std::pair<uint64_t, uint32_t>>	decalOrder;	// sort key, instance
+	int								numJoinedDecals;
+	int								numTransmittingDecals;	// Code Modification - Decal Transmittance
+	// End of Code Modification - Decal Order
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
 	std::vector<uint32_t>			dynamicIndexes;
@@ -969,6 +975,23 @@ static void VK_BuildVirtualTexture( const drawSurf_t *surf, vkGpuSurface_t &out 
 }
 // End of Code Modification - Vulkan Renderer Stage 12
 
+// Code Modification - Decal Transmittance: how materials with decalTransmittance (blood) look. New names (were
+// r_vkDecalTintGamma, r_vkDecalTintMinLight), as the old defaults are saved in players' configs. No GPU cost.
+// User, 2026-12-24: "a very dark red and make them reflective". The measured reflectance of blood is 0.022, which
+// shows nothing in Doom 3's dark rooms, so the default is about five times that (r_vkLiquidReflect 0.2 before: washed the red
+// out; renamed because it is saved in players' configs). It is grey, never tinted: a
+// pink reflectance is what once made blood look like jam.
+idCVar r_vkLiquidDepth( "r_vkLiquidDepth", "1.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"blood and other decalTransmittance materials: how strongly their thickness darkens the surface below, 1 = as measured, higher = darker", 0.0f, 10.0f );
+idCVar r_vkLiquidGloss( "r_vkLiquidGloss", "0.12", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"blood and other decalTransmittance materials: share of the light reflected when looked at straight on, 0 = the material's specular map (real blood: 0.022)", 0.0f, 1.0f );
+// Code Modification - Blood Body: blood needs a red of its own, see gbuffer_update.comp. One setting for the stains and
+// the 3D blood, so they always match. A few instructions per pixel under blood.
+idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.45", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"brightness of the blood's own red, on stains and on the 3D blood: higher = brighter red, 0 = a clear liquid that only tints the surface below (looks colorless on dark floors)", 0.0f, 1.0f );
+// End of Code Modification - Blood Body
+// End of Code Modification - Decal Transmittance
+
 static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
@@ -1056,6 +1079,41 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	VK_BuildBlendLayers( surf, out );	// Code Modification - Vulkan Renderer Stage 12
 	VK_BuildSubsurface( surf, diffuse != NULL, out );	// Code Modification - Vulkan Renderer Stage 12
 	VK_BuildVirtualTexture( surf, out );	// Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Decal Transmittance: decals have no blend layers, so their scales carry the optical depth
+	// and the surface record doesn't grow for every surface in the view
+	if ( R_DecalTransmits( material ) ) {
+		const idVec3 depth = material->GetDecalOpticalDepth() * ( r_vkLiquidDepth.GetFloat() / 2.2f );	// 2.2: measured in linear light, the G-buffer is gamma encoded
+		out.flags &= ~VK_SURFACE_BLEND;
+		out.layerScale[0] = depth[0];
+		out.layerScale[1] = depth[1];
+		out.layerScale[2] = depth[2];
+		out.layerScale[3] = 0.0f;
+	}
+	// End of Code Modification - Decal Transmittance
+	// Code Modification - Wet Surfaces: the decals, and opaque materials with the keyword (the 3D blood)
+	if ( material->HasDecalTransmittance() ) {
+		out.flags |= VK_SURFACE_WET;
+		if ( out.roughness < 0.0f ) {
+			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
+		}
+		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of gbuffer_update.comp
+		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
+			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
+			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			out.diffuseColor[0] = deep;
+			out.diffuseColor[1] = deep * 0.03f;
+			out.diffuseColor[2] = deep * 0.04f;
+		}
+		// End of Code Modification - Blood Body
+		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {
+			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			for ( int i = 0; i < 3; i++ ) {
+				out.specularColor[i] = r_vkLiquidGloss.GetFloat();
+			}
+			out.specularColor[3] = 1.0f;
+		}
+	}
+	// End of Code Modification - Wet Surfaces
 }
 
 // lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
@@ -1095,6 +1153,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
+	vks.decalOrder.clear();	// Code Modification - Decal Order
+	vks.numJoinedDecals = 0;
+	vks.numTransmittingDecals = 0;	// Code Modification - Decal Transmittance
 
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -1199,7 +1260,19 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 4: pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
-			vks.decals.push_back( (uint32_t)vks.instances.size() );
+			// Code Modification - Decal Order: sorted below (was vks.decals.push_back)
+			const bool joins = R_DecalJoins( material );
+			vks.numJoinedDecals += joins ? 1 : 0;
+			// Code Modification - Decal Transmittance: 0 stacked, 1 joined, 2 joined and transmitting (was joins << 63
+			// and the projected flag at 62)
+			const bool transmits = R_DecalTransmits( material );
+			vks.numTransmittingDecals += transmits ? 1 : 0;
+			const uint64_t key = ( (uint64_t)( transmits ? 2 : ( joins ? 1 : 0 ) ) << 62 )
+				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 61 )
+			// End of Code Modification - Decal Transmittance
+				| ( (uint64_t)( inst.material & 0xffffffu ) << 32 ) | (uint64_t)inst.entity;
+			vks.decalOrder.push_back( std::make_pair( key, (uint32_t)vks.instances.size() ) );
+			// End of Code Modification - Decal Order
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
 		}
@@ -1210,6 +1283,16 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		vks.instances.push_back( inst );
 		vks.instanceSpaces.push_back( space );	// Code Modification - Vulkan Renderer Stage 5
 	}
+
+	// Code Modification - Decal Order: drawSurfs come in the order the view reaches their entities, which
+	// changes as the camera moves through portals, so overlapping decals of different entities (each world area
+	// is one) swapped places. A fixed order instead: the level's decals, then the ones made during play, then
+	// wet decals, which merge; each by material and entity.
+	std::sort( vks.decalOrder.begin(), vks.decalOrder.end() );
+	for ( size_t i = 0; i < vks.decalOrder.size(); i++ ) {
+		vks.decals.push_back( vks.decalOrder[i].second );
+	}
+	// End of Code Modification - Decal Order
 
 	// Code Modification - Vulkan Renderer Stage 5: shadow casters for the ray tracing world. Every surface
 	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
@@ -1395,6 +1478,16 @@ nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
 const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 	return vks.decals;
 }
+
+// Code Modification - Joined Decals
+int VK_Scene_NumJoinedDecals( void ) {
+	return vks.numJoinedDecals;
+}
+
+int VK_Scene_NumTransmittingDecals( void ) {
+	return vks.numTransmittingDecals;
+}
+// End of Code Modification - Joined Decals
 
 const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 	return vks.geometries;

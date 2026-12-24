@@ -43,6 +43,14 @@ static idCVar g_burnAllEnemies( "g_burnAllEnemies", "0", CVAR_GAME | CVAR_ARCHIV
 static idCVar g_burnAwayDelay( "g_burnAwayDelay", "2.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"seconds a dead enemy lies before it burns away with g_burnAllEnemies", 0.0f, 60.0f );
 // End of Code Modification - Burn Away
+// Code Modification - Burn Away Embers: the stock burn-away particles (burn_imp.prt and the defs' own
+// smoke_burnParticleSystem) are large flat orange flakes that don't glow. The user wants small emissive
+// embers instead (2026-12-21); the Vulkan renderer draws those itself on every burning body (r_vkEmbers,
+// vk_embers.cpp), so while it does, the stock particles are left out. A dedicated server has no
+// r_vkEmbers and keeps them.
+static idCVar g_burnStockParticles( "g_burnStockParticles", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"also spawn the original burn-away particles when the renderer draws its own embers (r_vkEmbers)" );
+// End of Code Modification - Burn Away Embers
 
 /***********************************************************************
 
@@ -1867,7 +1875,11 @@ void idAI::Event_Burn( void ) {
 	// materials dissolve over about 3 seconds and it is removed after that. Renderer effects
 	// such as rising embers can key off this without any game code.
 	renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
-	SpawnParticles( "smoke_burnParticleSystem" );
+	// Code Modification - Burn Away Embers: the renderer's emissive embers replace the stock particles
+	if ( g_burnStockParticles.GetBool() || !cvarSystem->GetCVarBool( "r_vkEmbers" ) ) {
+		SpawnParticles( "smoke_burnParticleSystem" );
+	}
+	// End of Code Modification - Burn Away Embers
 	UpdateVisuals();
 	if ( g_burnAllEnemies.GetBool() && head.GetEntity() ) {
 		head.GetEntity()->SetShaderParm( SHADERPARM_TIME_OF_DEATH, renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] );

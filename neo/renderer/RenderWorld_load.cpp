@@ -40,6 +40,7 @@ idRenderWorldLocal::FreeWorld
 ================
 */
 void idRenderWorldLocal::FreeWorld() {
+	joinedDecals.Clear();	// Code Modification - Joined Decals
 	int i;
 
 	// this will free all the lightDefs and entityDefs

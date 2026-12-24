@@ -102,6 +102,7 @@ bool idRenderModelDecal::CreateProjectionInfo( decalProjectionInfo_t &info, cons
 	info.fadeDepth = fadeDepth;
 	info.startTime = startTime;
 	info.force = false;
+	info.decalId = 0;	// Code Modification - Joined Decals
 
 	// get the winding plane and the depth of the projection volume
 	idPlane windingPlane;
@@ -201,7 +202,51 @@ void idRenderModelDecal::GlobalProjectionInfoToLocal( decalProjectionInfo_t &loc
 	localInfo.fadeDepth = info.fadeDepth;
 	localInfo.startTime = info.startTime;
 	localInfo.force = info.force;
+	localInfo.decalId = info.decalId;	// Code Modification - Joined Decals
 }
+
+// Code Modification - Decal Normals: decals only had positions, texture coordinates and colors, because
+// Doom 3's own decals are unlit. Lit decals (wet blood) go through the G-buffer, which also reads the normal
+// and tangents: those were uninitialized memory, so every splat was lit in its own random direction and
+// failed the coplanar depth test in its own places. Where splats overlapped they swapped in triangle shaped
+// patches as the camera moved, which looked like Z-fighting. Cost: a few dot products per decal vertex, once,
+// when the decal is made.
+/*
+=================
+R_DecalVertexFrame
+
+Normal and tangents of a decal vertex: the surface's own (smooth) normal at that point, and the directions
+in which the decal's texture coordinates grow along the surface.
+=================
+*/
+static void R_DecalVertexFrame( idDrawVert &v, const decalBaseTri_t &base ) {
+	const idVec3 e0 = base.verts[1]->xyz - base.verts[0]->xyz;
+	const idVec3 e1 = base.verts[2]->xyz - base.verts[0]->xyz;
+	const idVec3 p = v.xyz - base.verts[0]->xyz;
+	const float d00 = e0 * e0, d01 = e0 * e1, d11 = e1 * e1;
+	const float denom = d00 * d11 - d01 * d01;
+
+	idVec3 normal = base.faceNormal;
+	if ( denom > 1e-12f ) {
+		const float b1 = ( d11 * ( p * e0 ) - d01 * ( p * e1 ) ) / denom;
+		const float b2 = ( d00 * ( p * e1 ) - d01 * ( p * e0 ) ) / denom;
+		idVec3 smooth = base.verts[0]->normal * ( 1.0f - b1 - b2 ) + base.verts[1]->normal * b1 + base.verts[2]->normal * b2;
+		// surfaces that never needed lighting may not have normals
+		if ( smooth.Normalize() > 0.1f && smooth * base.faceNormal > 0.1f ) {
+			normal = smooth;
+		}
+	}
+	v.normal = normal;
+	for ( int i = 0; i < 2; i++ ) {
+		v.tangents[i] = base.textureDir[i] - normal * ( base.textureDir[i] * normal );
+		if ( v.tangents[i].Normalize() < 0.001f ) {
+			// projected along the surface: any direction in it
+			idVec3 other;
+			normal.NormalVectors( v.tangents[i], other );
+		}
+	}
+}
+// End of Code Modification - Decal Normals
 
 /*
 =================
@@ -211,7 +256,11 @@ idRenderModelDecal::AddWinding
 // Code Modification - Decal Batching: iterative (the original recursed once per chain link, for every
 // winding of every decal), and the winding goes into the last link of the chain with the same material
 // and room for it, so links fill in time order and stay few.
-void idRenderModelDecal::AddWinding( const idWinding &w, const idMaterial *decalMaterial, const idPlane fadePlanes[2], float fadeDepth, int startTime ) {
+void idRenderModelDecal::AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base ) {
+	const idMaterial *decalMaterial = localInfo.material;
+	const idPlane *fadePlanes = localInfo.fadePlanes;
+	const float fadeDepth = localInfo.fadeDepth;
+	const int startTime = localInfo.startTime;
 	int i;
 	float invFadeDepth, fade;
 	decalInfo_t	decalInfo;
@@ -262,6 +311,7 @@ void idRenderModelDecal::AddWinding( const idWinding &w, const idMaterial *decal
 		t.verts[t.numVerts + i].xyz = w[i].ToVec3();
 		t.verts[t.numVerts + i].st[0] = w[i].s;
 		t.verts[t.numVerts + i].st[1] = w[i].t;
+		R_DecalVertexFrame( t.verts[t.numVerts + i], base );	// Code Modification - Decal Normals
 		for ( int k = 0 ; k < 4 ; k++ ) {
 			int icolor = idMath::FtoiFast( decalInfo.start[k] * fade * 255.0f );
 			if ( icolor < 0 ) {
@@ -279,6 +329,7 @@ void idRenderModelDecal::AddWinding( const idWinding &w, const idMaterial *decal
 		target->indexStartTime[t.numIndexes] =
 		target->indexStartTime[t.numIndexes + 1] =
 		target->indexStartTime[t.numIndexes + 2] = startTime;
+		target->triDecalId[t.numIndexes / 3] = localInfo.decalId;	// Code Modification - Joined Decals
 		t.numIndexes += 3;
 	}
 	t.numVerts += numPoints;
@@ -290,19 +341,19 @@ void idRenderModelDecal::AddWinding( const idWinding &w, const idMaterial *decal
 idRenderModelDecal::AddDepthFadedWinding
 =================
 */
-void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const idMaterial *decalMaterial, const idPlane fadePlanes[2], float fadeDepth, int startTime ) {
+void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base ) {
 	idFixedWinding front, back;
 
 	front = w;
-	if ( front.Split( &back, fadePlanes[0], 0.1f ) == SIDE_CROSS ) {
-		AddWinding( back, decalMaterial, fadePlanes, fadeDepth, startTime );
+	if ( front.Split( &back, localInfo.fadePlanes[0], 0.1f ) == SIDE_CROSS ) {
+		AddWinding( back, localInfo, base );
 	}
 
-	if ( front.Split( &back, fadePlanes[1], 0.1f ) == SIDE_CROSS ) {
-		AddWinding( back, decalMaterial, fadePlanes, fadeDepth, startTime );
+	if ( front.Split( &back, localInfo.fadePlanes[1], 0.1f ) == SIDE_CROSS ) {
+		AddWinding( back, localInfo, base );
 	}
 
-	AddWinding( front, decalMaterial, fadePlanes, fadeDepth, startTime );
+	AddWinding( front, localInfo, base );
 }
 
 /*
@@ -396,10 +447,42 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 				continue;
 			}
 
-			AddDepthFadedWinding( fw, localInfo.material, localInfo.fadePlanes, localInfo.fadeDepth, localInfo.startTime );
+			// Code Modification - Decal Normals
+			decalBaseTri_t base;
+			base.verts[0] = &stri->verts[v1];
+			base.verts[1] = &stri->verts[v2];
+			base.verts[2] = &stri->verts[v3];
+			// front faces are clockwise, as in R_DeriveFacePlanes()
+			base.faceNormal = ( base.verts[2]->xyz - base.verts[0]->xyz ).Cross( base.verts[1]->xyz - base.verts[0]->xyz );
+			if ( base.faceNormal.Normalize() < 1e-6f ) {
+				continue;	// no area, nothing to draw
+			}
+			base.textureDir[0] = localInfo.textureAxis[0].Normal();
+			base.textureDir[1] = localInfo.textureAxis[1].Normal();
+			AddDepthFadedWinding( fw, localInfo, base );
+			// End of Code Modification - Decal Normals
 		}
 	}
 }
+
+// Code Modification - Joined Decals
+/*
+=====================
+idRenderModelDecal::ExpireDecal
+=====================
+*/
+void idRenderModelDecal::ExpireDecal( idRenderModelDecal *decals, int decalId ) {
+	const int longAgo = -0x40000000;	// far enough back for any stay time, without overflowing time - startTime
+	for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		for ( int i = 0; i < d->tri.numIndexes; i += 3 ) {
+			if ( d->triDecalId[i / 3] == decalId ) {
+				d->indexStartTime[i] = d->indexStartTime[i + 1] = d->indexStartTime[i + 2] = longAgo;
+				d->oldestStartTime = longAgo;
+			}
+		}
+	}
+}
+// End of Code Modification - Joined Decals
 
 /*
 =====================
@@ -449,6 +532,7 @@ idRenderModelDecal *idRenderModelDecal::RemoveFadedDecals( idRenderModelDecal *d
 							d->indexStartTime[newNumIndexes+j] = d->indexStartTime[i+j];
 						}
 					}
+					d->triDecalId[newNumIndexes / 3] = d->triDecalId[i / 3];	// Code Modification - Joined Decals
 					oldest = Min( oldest, d->indexStartTime[i] );
 					newNumIndexes += 3;
 				}
@@ -549,6 +633,15 @@ void idRenderModelDecal::UpdateFade( int time ) {
 	}
 }
 
+// Code Modification - Decal Order: tells the back end that the drawSurf just added holds decals made during
+// play (blood, bullet holes), which belong on top of the level's own decals
+static void R_MarkProjectedDecal( const srfTriangles_t *tri ) {
+	if ( tr.viewDef->numDrawSurfs > 0 && tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->geo == tri ) {
+		tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_PROJECTED_DECAL;
+	}
+}
+// End of Code Modification - Decal Order
+
 /*
 =====================
 idRenderModelDecal::AddDecalDrawSurf
@@ -572,6 +665,7 @@ void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
 
 	// create the drawsurf
 	R_AddDrawSurf( newTri, space, &space->entityDef->parms, material, space->scissorRect );
+	R_MarkProjectedDecal( newTri );	// Code Modification - Decal Order
 }
 
 /*
@@ -612,6 +706,18 @@ void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEnti
 		numIndexes[m] += d->tri.numIndexes;
 	}
 
+	// Code Modification - Decal Order: materials in a fixed order. They were drawn in the order they first
+	// appear in the chain, which changes when the oldest link fades away, so overlapping decals of
+	// different materials swapped places.
+	for ( int m = 1; m < numMaterials; m++ ) {
+		for ( int n = m; n > 0 && materials[n]->Index() < materials[n - 1]->Index(); n-- ) {
+			idSwap( materials[n], materials[n - 1] );
+			idSwap( numVerts[n], numVerts[n - 1] );
+			idSwap( numIndexes[n], numIndexes[n - 1] );
+		}
+	}
+	// End of Code Modification - Decal Order
+
 	for ( int m = 0; m < numMaterials; m++ ) {
 		srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
 		newTri->numVerts = numVerts[m];
@@ -638,6 +744,7 @@ void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEnti
 		newTri->indexes = indexes;
 		newTri->ambientCache = vertexCache.AllocFrameTemp( verts, numVerts[m] * sizeof( idDrawVert ) );
 		R_AddDrawSurf( newTri, space, &space->entityDef->parms, materials[m], space->scissorRect );
+		R_MarkProjectedDecal( newTri );	// Code Modification - Decal Order
 	}
 
 	// materials past the batch table: one drawSurf per link, as before

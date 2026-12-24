@@ -236,6 +236,12 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		metalness = surf.metalness >= 0.0 ? surf.metalness : orm.b;
 		model = SHADING_PBR;
 	}
+	// Code Modification - Wet Surfaces: the 3D blood; its reflectance is in the specular color
+	if ( ( surf.flags & SURFACE_WET ) != 0u ) {
+		model = SHADING_WET;
+		metalness = 0.0;
+	}
+	// End of Code Modification - Wet Surfaces
 	g.albedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ), occlusion );
 	g.specular = vec4( clamp( specular.rgb, 0.0, 1.0 ), roughness );
 	g.params = vec4( metalness, float( model ) / 255.0, sss );	// Code Modification - Vulkan Renderer Stage 12: + scattering mask

@@ -145,6 +145,7 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	interactionTable = 0;
 	interactionTableWidth = 0;
 	interactionTableHeight = 0;
+	lastDecalId = 0;	// Code Modification - Joined Decals
 }
 
 /*
@@ -497,6 +498,84 @@ const renderLight_t *idRenderWorldLocal::GetRenderLight( qhandle_t lightHandle )
 	return &def->parms;
 }
 
+// Code Modification - Joined Decals: overlapping wet decals are drawn as one layer, so past a few of them a new
+// splat on the same spot changes nothing visible but still costs its pixels. The oldest one it covers is
+// dropped instead, which bounds the overdraw of a floor that keeps getting bled on. CPU cost: a scan of at
+// most MAX_JOINED_DECALS entries per new wet decal.
+idCVar r_decalMaxOverlap( "r_decalMaxOverlap", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"wet decals (blood) that may lie on one spot; the oldest one covered by a new decal is removed (0 = no limit)", 0, 256 );
+
+static const int MAX_JOINED_DECALS = 4096;
+
+/*
+================
+idRenderWorldLocal::NoteJoinedDecal
+
+Returns the id for a new decal (0 = it isn't tracked) and the id of the decal it replaces (0 = none).
+================
+*/
+int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId ) {
+	replacedId = 0;
+	const int maxOverlap = r_decalMaxOverlap.GetInteger();
+	if ( maxOverlap <= 0 || !R_DecalJoins( material ) ) {
+		return 0;
+	}
+
+	joinedDecal_t decal;
+	idPlane plane;
+	winding.GetPlane( plane );
+	const decalInfo_t info = material->GetDecalInfo();
+	decal.startTime = startTime;
+	decal.endTime = startTime + info.stayTime + info.fadeTime;
+	decal.normal = plane.Normal();
+	decal.origin = ( winding.GetCenter() + projectionOrigin ) * 0.5f;	// the winding is as far behind the surface
+	// the short side: a long streak is not taken for something that covers a circle
+	decal.radius = 0.5f * Min( ( winding[1].ToVec3() - winding[0].ToVec3() ).Length(), ( winding[2].ToVec3() - winding[1].ToVec3() ).Length() );
+
+	int overlaps = 0;
+	int replace = -1;
+	int oldest = -1;
+	for ( int i = 0; i < joinedDecals.Num(); i++ ) {
+		const joinedDecal_t &d = joinedDecals[i];
+		// faded, or from before the map was restarted
+		if ( d.endTime <= startTime || d.startTime > startTime ) {
+			joinedDecals[i] = joinedDecals[joinedDecals.Num() - 1];
+			joinedDecals.SetNum( joinedDecals.Num() - 1, false );
+			i--;
+			continue;
+		}
+		if ( oldest < 0 || d.id < joinedDecals[oldest].id ) {
+			oldest = i;
+		}
+		if ( d.normal * decal.normal < 0.9f ) {
+			continue;
+		}
+		const float distSqr = ( d.origin - decal.origin ).LengthSqr();
+		const float reach = Max( d.radius, decal.radius );
+		if ( distSqr >= reach * reach ) {
+			continue;	// neither lies on the other's center
+		}
+		overlaps++;
+		// covered: the blood of a splat ends before the corners of its image
+		const float inside = decal.radius - 0.6f * d.radius;
+		if ( inside > 0.0f && distSqr < inside * inside && ( replace < 0 || d.id < joinedDecals[replace].id ) ) {
+			replace = i;
+		}
+	}
+
+	decal.id = ++lastDecalId;
+	if ( overlaps >= maxOverlap && replace >= 0 ) {
+		replacedId = joinedDecals[replace].id;
+		joinedDecals[replace] = decal;
+	} else if ( joinedDecals.Num() >= MAX_JOINED_DECALS ) {
+		joinedDecals[oldest] = decal;	// stays on the world until it fades, it just isn't tracked anymore
+	} else {
+		joinedDecals.Append( decal );
+	}
+	return decal.id;
+}
+// End of Code Modification - Joined Decals
+
 /*
 ================
 idRenderWorldLocal::ProjectDecalOntoWorld
@@ -513,6 +592,11 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 	if ( !idRenderModelDecal::CreateProjectionInfo( info, winding, projectionOrigin, parallel, fadeDepth, material, startTime ) ) {
 		return;
 	}
+
+	// Code Modification - Joined Decals
+	int replacedId;
+	info.decalId = NoteJoinedDecal( winding, projectionOrigin, material, startTime, replacedId );
+	// End of Code Modification - Joined Decals
 
 	// get the world areas touched by the projection volume
 	numAreas = BoundsInAreas( info.projectionBounds, areas, 10 );
@@ -551,6 +635,11 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 			if ( !def->decals ) {
 				def->decals = idRenderModelDecal::Alloc();
 			}
+			// Code Modification - Joined Decals
+			if ( replacedId ) {
+				idRenderModelDecal::ExpireDecal( def->decals, replacedId );
+			}
+			// End of Code Modification - Joined Decals
 			def->decals->CreateDecal( model, localInfo );
 		}
 	}
