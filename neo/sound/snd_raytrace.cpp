@@ -60,6 +60,8 @@ static idCVar s_rtUpdateHz( "s_rtUpdateHz", "20", CVAR_SOUND | CVAR_INTEGER | CV
 
 static const int	RT_COPY_TRIS		= 40000;	// copied from the renderer's models per update
 static const float	RT_ENTITY_RADIUS	= 3000.0f;	// Doom units; doors, machines etc. farther away are left out
+static const int	RT_MAX_CHANGES		= 16;		// a model that changes more often (falling glass, cloth) stops blocking sound
+static const int	RT_KEEP_UPDATES		= 1200;		// copies nobody needed for a minute are freed
 static const float	RT_MIN_SIZE			= 24.0f;	// Doom units; smaller things don't block sound
 
 #if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
@@ -252,6 +254,10 @@ void idSoundTracer::RunUpdate( void ) {
 ================================================================================================
 */
 
+static int ModelKey( const idRenderModel *model ) {
+	return (int)( ( (uintptr_t)model >> 4 ) & 0x7fffffff );
+}
+
 void idSoundTracer::FreeMeshes( void ) {
 	for ( int i = 0; i < meshes.Num(); i++ ) {
 		delete meshes[i].mesh;
@@ -261,6 +267,26 @@ void idSoundTracer::FreeMeshes( void ) {
 	oldMeshes.DeleteContents( true );
 	jobMeshes.Clear();
 	jobInstances.Clear();
+}
+
+/*
+===============
+idSoundTracer::FreeUnusedMeshes
+
+Only while the thread is idle and its last result was collected: the front scene was built after the old meshes
+had been replaced, and the back one is emptied here.
+===============
+*/
+void idSoundTracer::FreeUnusedMeshes( void ) {
+	halves[front ^ 1].scene.Clear();
+	oldMeshes.DeleteContents( true );
+	for ( int i = meshes.Num() - 1; i >= 0; i-- ) {
+		if ( updateCount - meshes[i].lastUsed > RT_KEEP_UPDATES ) {
+			delete meshes[i].mesh;
+			meshHash.RemoveIndex( ModelKey( meshes[i].model ), i );
+			meshes.RemoveIndex( i );
+		}
+	}
 }
 
 /*
@@ -373,15 +399,18 @@ idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBud
 		}
 	}
 
-	const int key = (int)( ( (uintptr_t)model >> 4 ) & 0x7fffffff );
+	const int key = ModelKey( model );
 	int i;
 	for ( i = meshHash.First( key ); i != -1; i = meshHash.Next( i ) ) {
 		if ( meshes[i].model == model ) {
 			break;
 		}
 	}
-	if ( i != -1 && meshes[i].signature == signature && meshes[i].numIndexes == numIndexes ) {
-		return meshes[i].mesh;
+	if ( i != -1 ) {
+		meshes[i].lastUsed = updateCount;
+		if ( ( meshes[i].signature == signature && meshes[i].numIndexes == numIndexes ) || meshes[i].changes > RT_MAX_CHANGES ) {
+			return meshes[i].mesh;
+		}
 	}
 	if ( triBudget <= 0 ) {
 		return NULL;
@@ -390,15 +419,18 @@ idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBud
 		meshEntry_t entry;
 		entry.model = model;
 		entry.mesh = NULL;
+		entry.changes = 0;
+		entry.lastUsed = updateCount;
 		i = meshes.Append( entry );
 		meshHash.Add( key, i );
 	} else {
 		oldMeshes.Append( meshes[i].mesh );
+		meshes[i].changes++;
 	}
 	meshes[i].signature = signature;
 	meshes[i].numIndexes = numIndexes;
 	meshes[i].mesh = new idAcousticMesh;
-	if ( CopyModel( model, meshes[i].mesh ) ) {
+	if ( meshes[i].changes <= RT_MAX_CHANGES && CopyModel( model, meshes[i].mesh ) ) {
 		jobMeshes.Append( meshes[i].mesh );
 	}
 	triBudget -= numIndexes / 3 + 1;
@@ -540,6 +572,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 		return;
 	}
 	lastUpdateTime = now;
+	FreeUnusedMeshes();
 
 	// the level first, then whatever stands or moves in it
 	const idVec3 &listener = world->listenerQU;
@@ -649,7 +682,8 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 idSoundTracer::PrintInfo
 ===============
 */
-void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) const {
+void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) {
+	WaitUntilIdle();		// new meshes may still be building
 	const half_t &half = halves[front];
 	int tris = 0;
 	size_t memory = 0;

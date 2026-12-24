@@ -82,7 +82,7 @@ public:
 	void					Collect( idSoundWorldLocal *world );
 	void					EmitterUpdate( idSoundEmitterLocal *emitter );
 	void					StartUpdate( idSoundWorldLocal *world );
-	void					PrintInfo( const idSoundWorldLocal *world ) const;
+	void					PrintInfo( const idSoundWorldLocal *world );
 
 	// mixer
 	bool					HasRoom( void ) const { return roomValid; }
@@ -114,6 +114,8 @@ private:
 		const idRenderModel *	model;
 		const void *		signature;			// changes when the model is reloaded or its memory is reused
 		int					numIndexes;
+		int					changes;			// how often it was copied again
+		int					lastUsed;			// update
 		idAcousticMesh *	mesh;
 	} meshEntry_t;
 
@@ -124,6 +126,7 @@ private:
 	void					StartThread( void );
 	void					StopThread( void );
 	void					FreeMeshes( void );
+	void					FreeUnusedMeshes( void );
 
 	idAcousticMesh *		FindMesh( const idRenderModel *model, int &triBudget );
 	static bool				CopyModel( const idRenderModel *model, idAcousticMesh *mesh );
@@ -159,7 +162,7 @@ private:
 	// main thread
 	idHashIndex				meshHash;
 	idList<meshEntry_t>		meshes;
-	idList<idAcousticMesh *>	oldMeshes;		// replaced ones, maybe still in use by a scene
+	idList<idAcousticMesh *>	oldMeshes;		// replaced ones, in use by a scene until the next update
 	idStr					mapName;
 	const idRenderModel *	firstModel;
 	int						lastUpdateTime;

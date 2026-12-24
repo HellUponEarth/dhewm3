@@ -138,6 +138,10 @@ static float BinArea( const buildBin_t &b ) {
 	return x * y + y * z + z * x;
 }
 
+static ID_INLINE int BinForCenter( float center, float mins, float scale ) {
+	return idMath::ClampInt( 0, BVH_BINS - 1, (int)( ( center - mins ) * scale ) );
+}
+
 /*
 ===============
 BuildNodes_r
@@ -179,7 +183,7 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 		}
 		const float scale = BVH_BINS * 0.9999f / size;
 		for ( int i = first; i < first + count; i++ ) {
-			GrowBin( bins[ (int)( ( items[i].center[axis] - centers.mins[axis] ) * scale ) ], items[i].mins, items[i].maxs, 1 );
+			GrowBin( bins[ BinForCenter( items[i].center[axis], centers.mins[axis], scale ) ], items[i].mins, items[i].maxs, 1 );
 		}
 		float rightCost[BVH_BINS];
 		buildBin_t sum;
@@ -208,7 +212,7 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 		const float scale = BVH_BINS * 0.9999f / ( centers.maxs[bestAxis] - centers.mins[bestAxis] );
 		middle = first;
 		for ( int i = first; i < first + count; i++ ) {
-			if ( (int)( ( items[i].center[bestAxis] - centers.mins[bestAxis] ) * scale ) < bestSplit ) {
+			if ( BinForCenter( items[i].center[bestAxis], centers.mins[bestAxis], scale ) < bestSplit ) {
 				buildItem_t t = items[i];
 				items[i] = items[middle];
 				items[middle] = t;
@@ -217,10 +221,22 @@ static void BuildNodes_r( idAcousticArray<acousticNode_t> &nodes, buildItem_t *i
 		}
 	}
 
+	if ( middle == first || middle == first + count ) {
+		middle = first + count / 2;		// an empty leaf would be taken for a node
+	}
+
 	BuildNodes_r( nodes, items, first, middle - first, depth + 1 );
 	nodes[nodeNum].first = nodes.Num();
 	nodes[nodeNum].count = 0;
 	BuildNodes_r( nodes, items, middle, first + count - middle, depth + 1 );
+}
+
+// A position the level can't have. Not a number and infinity would send the builder's bins out of their array.
+static const float MAX_COORD = 1000000.0f;
+
+static bool SanePosition( const idVec3 &v ) {
+	// written so that a NaN fails
+	return idMath::Fabs( v.x ) < MAX_COORD && idMath::Fabs( v.y ) < MAX_COORD && idMath::Fabs( v.z ) < MAX_COORD;
 }
 
 static ID_INLINE bool HitBox( const acousticNode_t &n, const idVec3 &start, const idVec3 &inv, float minDist, float maxDist, float &enter ) {
@@ -264,6 +280,9 @@ outside: any vector that points to the side the surface is seen from
 ===============
 */
 void idAcousticMesh::AddTriangle( const idVec3 &a, const idVec3 &b, const idVec3 &c, const idVec3 &outside, int material ) {
+	if ( !SanePosition( a ) || !SanePosition( b ) || !SanePosition( c ) ) {
+		return;
+	}
 	acousticTri_t t;
 	t.v0 = a;
 	t.e1 = b - a;
@@ -333,11 +352,17 @@ void idAcousticScene::AddInstance( const idAcousticMesh *mesh, const idVec3 &ori
 	if ( !mesh->nodes.Num() ) {
 		return;
 	}
+	// an entity whose physics went wrong can be anywhere
+	idBounds bounds;
+	bounds.FromTransformedBounds( mesh->bounds, origin, axis );
+	if ( !SanePosition( origin ) || !SanePosition( bounds[0] ) || !SanePosition( bounds[1] ) ) {
+		return;
+	}
 	acousticInstance_t &inst = instances.Alloc();
 	inst.mesh = mesh;
 	inst.origin = origin;
 	inst.axis = axis;
-	inst.bounds.FromTransformedBounds( mesh->bounds, origin, axis );
+	inst.bounds = bounds;
 }
 
 /*
@@ -784,6 +809,10 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
 		path.direct[b] = 1.0f;
 		path.indirect[b] = 0.0f;
+	}
+	if ( !SanePosition( source ) || !SanePosition( origin ) ) {
+		path.directDir.Set( 0.0f, 0.0f, 1.0f );
+		return;
 	}
 
 	// how much of the source is in sight

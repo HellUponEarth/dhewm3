@@ -1089,7 +1089,11 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 	// Code Modification - Ray Traced Sound: menus have a sound world of their own, with no listener entity in it
 	const bool rayTraced = idSoundTracer::IsEnabled() && rw && listenerPrivateId > 0;
 	if ( rayTraced && !tracer ) {
-		tracer = new idSoundTracer;
+		// the mixer must never see one that is still being set up
+		idSoundTracer *newTracer = new idSoundTracer;
+		Sys_EnterCriticalSection();
+		tracer = newTracer;
+		Sys_LeaveCriticalSection();
 	}
 	// End of Code Modification - Ray Traced Sound
 
