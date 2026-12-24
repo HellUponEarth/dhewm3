@@ -70,6 +70,7 @@ struct PTSurface {
 	float	occlusion;
 	bool	pbr;
 	bool	unlit;
+	bool	wet;		// Code Modification - Wet Surfaces: specular is the reflectance at normal incidence
 };
 
 // the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
@@ -79,6 +80,9 @@ vec3 DiffuseAlbedo( PTSurface s ) {
 
 // the specular reflectance at normal incidence (indirect specular, GGX)
 vec3 SpecularF0( PTSurface s ) {
+	if ( s.wet ) {
+		return s.specular;	// Code Modification - Wet Surfaces
+	}
 	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : clamp( s.specular * 2.0, 0.0, 1.0 );
 }
 
@@ -102,6 +106,12 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 		return false;
 	}
 	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+	// Code Modification - Wet Surfaces
+	if ( s.wet ) {
+		total = WET_DirectLight( s.n, ld, s.v, s.albedo, s.specular, s.roughness, specularScale ) * light;
+		diffuse = min( s.albedo * nl * light, total );
+	} else
+	// End of Code Modification - Wet Surfaces
 	if ( s.pbr ) {
 		total = PBR_DirectLight( s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
 		diffuse = min( DiffuseAlbedo( s ) * nl * light, total );

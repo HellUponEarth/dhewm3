@@ -112,10 +112,11 @@ void main() {
 	// Code Modification - Wet Decals: blend the decals' roughness over the surface's (was specular.a)
 	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
 	// End of Code Modification - Wet Decals
-	// Code Modification - Decal Metalness: the shading model and the scattering mask stay the surface's
+	// Code Modification - Decal Metalness: the shading model and the scattering mask stay the surface's.
+	// Code Modification - Wet Surfaces: except under a liquid that covers enough of the pixel (SHADING_WET = 3)
 	if ( r.a > 0.0 ) {
 		vec4 params = imageLoad( gParams, p );
-		imageStore( gParams, p, vec4( params.r * ( 1.0 - r.a ) + r.g, params.gba ) );
+		imageStore( gParams, p, vec4( params.r * ( 1.0 - r.a ) + r.g, parms.join == 2 && r.a > 0.3 ? 3.0 / 255.0 : params.g, params.ba ) );
 	}
 	// End of Code Modification - Decal Metalness
 }

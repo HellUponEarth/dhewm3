@@ -10,6 +10,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
+#include "wet_surface.glsl"	// Code Modification - Wet Surfaces
 
 layout( local_size_x = 64 ) in;
 
@@ -152,6 +153,11 @@ vec3 LightPixel( ivec2 pixel ) {
 		}
 		float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
 		vec3 color;
+		// Code Modification - Wet Surfaces
+		if ( model == SHADING_WET ) {
+			color = WET_DirectLight( n, ld, v, albedoOcc.rgb, specRough.rgb, specRough.a, specularScale );
+		} else
+		// End of Code Modification - Wet Surfaces
 		if ( pbr ) {
 			color = PBR_DirectLight( n, ld, v, albedoOcc.rgb, specRough.a, params.r, specularScale );
 		} else {

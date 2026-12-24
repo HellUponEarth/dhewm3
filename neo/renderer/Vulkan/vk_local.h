@@ -570,6 +570,7 @@ const uint32_t VK_SURFACE_BLEND				= 64;	// Code Modification - Vulkan Renderer 
 const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer params.ba)
 const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
 const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
+const uint32_t VK_SURFACE_WET				= 1024;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
