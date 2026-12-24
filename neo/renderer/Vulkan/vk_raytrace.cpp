@@ -59,6 +59,11 @@ idCVar r_vkBlasRefitRebuild( "r_vkBlasRefitRebuild", "30", CVAR_RENDERER | CVAR_
 	"Vulkan renderer: refits of an animated model's BLAS before a full rebuild (a tree refit for poses far from the one "
 	"it was built for traces slower)", 1, 1000 );
 // End of Code Modification - Animated Geometry
+// Code Modification - Cheaper Monsters: NVRHI puts a barrier in front of every BLAS build, so the GPU ran a crowd's
+// refits (one per monster surface) strictly one after another. No build of the pass reads another one's result.
+idCVar r_vkBlasBatch( "r_vkBlasBatch", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: one barrier for all BLAS builds of a view, so the GPU runs them side by side; 0 = a barrier per build" );
+// End of Code Modification - Cheaper Monsters
 idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
@@ -275,7 +280,16 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, const vkGpuGeometry_
 			return NULL;
 		}
 	}
-	entry.refits = update ? entry.refits + 1 : 0;
+	// Code Modification - Cheaper Monsters: monsters that came into view together would all reach
+	// r_vkBlasRefitRebuild in the same frame, a hitch every 30 frames; a start value from the key spreads them out
+	if ( update ) {
+		entry.refits++;
+	} else if ( entry.lastSerial == 0 ) {
+		entry.refits = (int)( ( key >> 32 ) % (uint64_t)r_vkBlasRefitRebuild.GetInteger() );
+	} else {
+		entry.refits = 0;
+	}
+	// End of Code Modification - Cheaper Monsters
 	entry.lastSerial = vkr.frameSerial;
 	vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
 	vkrt.builds.push_back( build );
@@ -298,10 +312,37 @@ static void VK_EvictRefitBlas( void ) {
 // End of Code Modification - Animated Geometry
 
 static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
+	// Code Modification - Cheaper Monsters: all transitions first, then the builds with nothing between them.
+	// Safe because a BLAS is in the list at most once and every build gets scratch memory of its own.
+	const bool batch = r_vkBlasBatch.GetBool() && vkrt.builds.size() > 1;
+	if ( batch ) {
+		nvrhi::IBuffer *lastVertices = NULL, *lastIndexes = NULL;
+		for ( size_t i = 0; i < vkrt.builds.size(); i++ ) {
+			const vkBlasBuild_t &b = vkrt.builds[i];
+			const nvrhi::rt::GeometryTriangles &tris = b.geometry.geometryData.triangles;
+			if ( tris.vertexBuffer != lastVertices ) {
+				lastVertices = tris.vertexBuffer;
+				cmd->setBufferState( lastVertices, nvrhi::ResourceStates::AccelStructBuildInput );
+			}
+			if ( tris.indexBuffer != lastIndexes ) {
+				lastIndexes = tris.indexBuffer;
+				cmd->setBufferState( lastIndexes, nvrhi::ResourceStates::AccelStructBuildInput );
+			}
+			cmd->setAccelStructState( b.as, nvrhi::ResourceStates::AccelStructWrite );
+		}
+		cmd->commitBarriers();
+		cmd->setEnableAutomaticBarriers( false );
+	}
+	// End of Code Modification - Cheaper Monsters
 	for ( size_t i = 0; i < vkrt.builds.size(); i++ ) {
 		const vkBlasBuild_t &b = vkrt.builds[i];
 		cmd->buildBottomLevelAccelStruct( b.as, &b.geometry, 1, b.flags );	// Code Modification - Animated Geometry: per build flags
 	}
+	// Code Modification - Cheaper Monsters
+	if ( batch ) {
+		cmd->setEnableAutomaticBarriers( true );
+	}
+	// End of Code Modification - Cheaper Monsters
 }
 
 static void VK_TlasPass( nvrhi::ICommandList *cmd, void * ) {

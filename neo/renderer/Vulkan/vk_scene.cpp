@@ -136,6 +136,7 @@ static struct {
 	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
 	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
 	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
+	std::unordered_map<const vertCache_t *, int>	freshIndexCounts;	// Code Modification - Cheaper Monsters: block -> indexes of its full mesh
 	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
 	// End of Code Modification - Animated Geometry
 	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Mesh LOD: ( static slot, level ) -> index in geometries
@@ -274,6 +275,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.freshIndexCounts.clear();	// Code Modification - Cheaper Monsters
 	vks.refitKeys.clear();		// Code Modification - Animated Geometry
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
@@ -721,11 +723,24 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const bool freshAnimated = block->tag != TAG_TEMP && block->user != NULL && VK_IsFreshAnimatedBlock( surf, block );
 	if ( freshAnimated ) {
 		std::unordered_map<const vertCache_t *, int>::const_iterator it = vks.freshAnimated.find( block );
-		if ( it != vks.freshAnimated.end() && vks.geometries[it->second].numIndexes == (uint32_t)tri->numIndexes ) {
+		if ( it != vks.freshAnimated.end() && vks.freshIndexCounts[block] == tri->numIndexes ) {	// Code Modification - Cheaper Monsters: the copy may be a simplified level
 			return it->second;
 		}
 	}
 	// End of Code Modification - Animated Geometry
+
+	// Code Modification - Cheaper Monsters: far away, a simplified level's index list is streamed instead of the full
+	// one: fewer triangles to rasterize, to trace and to refit the BLAS with. The vertexes stay complete.
+	uint32_t numIndexes = (uint32_t)tri->numIndexes;
+	const uint32_t *lodIndexes = NULL;
+	if ( freshAnimated && !surf->space->q4SuppressLOD && !VK_IsGBufferDecal( surf ) ) {
+		int lod;
+		uint32_t count;
+		if ( VK_Lod_SelectStreamed( surf, tri->bounds, verts, tri->numVerts, indexes, tri->numIndexes, lod, lodIndexes, count ) ) {
+			numIndexes = count;
+		}
+	}
+	// End of Code Modification - Cheaper Monsters
 
 	// dynamic: copied into this frame's dynamic pool
 	vkGpuGeometry_t g;
@@ -733,16 +748,22 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	g.firstVertex = (uint32_t)vks.dynamicVertices.size();
 	g.numVerts = (uint32_t)tri->numVerts;
 	g.firstIndex = (uint32_t)vks.dynamicIndexes.size();
-	g.numIndexes = (uint32_t)tri->numIndexes;
+	g.numIndexes = numIndexes;	// Code Modification - Cheaper Monsters
 	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
-	g.numMeshlets = ( (uint32_t)tri->numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	g.numMeshlets = ( numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	VK_SetGeometryBounds( g, tri->bounds );
 	const idDrawVert *v = (const idDrawVert *)verts;
 	vks.dynamicVertices.insert( vks.dynamicVertices.end(), v, v + tri->numVerts );
+	// Code Modification - Cheaper Monsters
+	if ( lodIndexes ) {
+		vks.dynamicIndexes.insert( vks.dynamicIndexes.end(), lodIndexes, lodIndexes + numIndexes );
+	} else {
+	// End of Code Modification - Cheaper Monsters
 	const glIndex_t *ix = (const glIndex_t *)indexes;
 	for ( int i = 0; i < tri->numIndexes; i++ ) {
 		vks.dynamicIndexes.push_back( (uint32_t)ix[i] );
 	}
+	}	// Code Modification - Cheaper Monsters
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );	// Code Modification - Vulkan Renderer Stage 5
@@ -750,10 +771,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// the ray tracing world refits its BLAS instead of building a new one (vk_raytrace.cpp)
 	if ( freshAnimated ) {
 		vks.freshAnimated[block] = index;
+		vks.freshIndexCounts[block] = tri->numIndexes;	// Code Modification - Cheaper Monsters
 		const idRenderEntityLocal *def = surf->space->entityDef;
 		uint64_t key = (uint64_t)(uintptr_t)def * 0x9E3779B97F4A7C15ull;
 		key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
-		key ^= ( (uint64_t)(uint32_t)tri->numIndexes << 32 ) | (uint32_t)tri->numVerts;
+		key ^= ( (uint64_t)numIndexes << 32 ) | (uint32_t)tri->numVerts;	// Code Modification - Cheaper Monsters: each level has its own BLAS
 		vks.refitKeys[index] = key ? key : 1;
 	}
 	// End of Code Modification - Animated Geometry
@@ -1152,6 +1174,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.freshIndexCounts.clear();	// Code Modification - Cheaper Monsters
 	vks.refitKeys.clear();		// Code Modification - Animated Geometry
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
@@ -1341,7 +1364,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.stats.numGeometries = (int)vks.geometries.size();
 	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * sizeof( idDrawVert ) + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
 	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * sizeof( idDrawVert ) + vks.dynamicIndexes.size() * sizeof( uint32_t );
-	if ( r_vkShowScene.GetBool() && !vks.lodGeometry.empty() ) {
+	if ( r_vkShowScene.GetBool() && VK_Lod_Surfaces() > 0 ) {	// Code Modification - Cheaper Monsters: streamed levels are not in lodGeometry
 		common->Printf( "GPU scene: %d simplified surfaces\n", VK_Lod_Surfaces() );
 	}
 	if ( r_vkShowScene.GetBool() ) {

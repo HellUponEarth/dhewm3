@@ -51,6 +51,15 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkMeshLod( "r_vkMeshLod", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"far away meshes draw simplified versions (fewer triangles than the original) whose error stays under r_vkLodPixels" );
+// Code Modification - Cheaper Monsters: moving monsters are streamed (r_vkStreamAnimated), and that path had lost the
+// simplified levels: every zombie of a crowd was drawn, traced and refit with its full mesh at any distance
+idCVar r_vkMeshLodAnimated( "r_vkMeshLodAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"far away moving monsters and characters use simplified meshes too (needs r_vkMeshLod)" );
+// stricter than r_vkLodPixels: the player looks at monsters, and a mesh within one pixel of the original still
+// loses visible shading (its normals are interpolated over larger triangles)
+idCVar r_vkLodPixelsAnimated( "r_vkLodPixelsAnimated", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"like r_vkLodPixels, for monsters and characters", 0.05f, 64.0f );
+// End of Code Modification - Cheaper Monsters
 idCVar r_vkLodPixels( "r_vkLodPixels", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"most geometric error in pixels of a simplified mesh level (r_vkMeshLod)", 0.1f, 64.0f );
 idCVar r_vkLodMinTriangles( "r_vkLodMinTriangles", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -71,6 +80,7 @@ typedef struct {
 	int						numLods;
 	vkRange_t				lodRanges[VK_MAX_LODS];	// static index pool
 	float					lodError[VK_MAX_LODS];	// object space units
+	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];	// Code Modification - Cheaper Monsters: animated meshes only, for the streamed copies
 } vkShape_t;
 
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
@@ -169,28 +179,45 @@ static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
 	// End of Code Modification - Render Thread
 }
 
+// Code Modification - Cheaper Monsters: the identity of an animated mesh. Every instance of an MD5 model points at the
+// index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell
+// meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get
+// the same key, so a monster that stops moving keeps its level.
+static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, const void *indexes, int numIndexes ) {
+	const glIndex_t *list = surf->geo->indexes ? surf->geo->indexes : (const glIndex_t *)indexes;
+	const uintptr_t source[2] = { (uintptr_t)surf->space->hModel, (uintptr_t)list };
+	const uint32_t counts[2] = { (uint32_t)numVerts, (uint32_t)numIndexes };
+	uint32_t samples[64];
+	for ( int i = 0; i < 64; i++ ) {
+		samples[i] = (uint32_t)list[(size_t)numIndexes * i / 64];
+	}
+	uint64_t key = VK_Fnv( 14695981039346656037ull, source, sizeof( source ) );
+	key = VK_Fnv( key, counts, sizeof( counts ) );
+	return VK_Fnv( key, samples, sizeof( samples ) );
+}
+// End of Code Modification - Cheaper Monsters
+
 // the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
 // animated ones by their indexes and their model (their positions change every frame).
 static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *verts, int numVerts, const void *indexes, int numIndexes ) {
 	uint64_t key;
 	std::unordered_map<int, uint64_t>::iterator sit = vkl.slotShapes.find( slot );
-	if ( sit != vkl.slotShapes.end() ) {
+	// Code Modification - Cheaper Monsters: slot -1 = streamed, only for animated meshes
+	if ( slot < 0 ) {
+		key = VK_Shape_AnimatedKey( surf, numVerts, indexes, numIndexes );
+	} else if ( sit != vkl.slotShapes.end() ) {
 		key = sit->second;
+	} else if ( VK_Lod_IsAnimated( surf ) ) {
+		key = VK_Shape_AnimatedKey( surf, numVerts, indexes, numIndexes );
+		vkl.slotShapes[slot] = key;
+	// End of Code Modification - Cheaper Monsters
 	} else {
 		key = VK_Fnv( 14695981039346656037ull, indexes, (size_t)numIndexes * sizeof( glIndex_t ) );
 		uint32_t counts[2] = { (uint32_t)numVerts, (uint32_t)numIndexes };
 		key = VK_Fnv( key, counts, sizeof( counts ) );
-		if ( VK_Lod_IsAnimated( surf ) ) {
-			// the index list may move between frames (its vertex cache block is renewed with the vertexes), the
-			// model it comes from does not
-			// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
-			uintptr_t model = (uintptr_t)surf->space->hModel;
-			key = VK_Fnv( key, &model, sizeof( model ) );
-		} else {
-			const idDrawVert *v = (const idDrawVert *)verts;
-			for ( int i = 0; i < numVerts; i++ ) {
-				key = VK_Fnv( key, v[i].xyz.ToFloatPtr(), sizeof( float ) * 3 );
-			}
+		const idDrawVert *v = (const idDrawVert *)verts;
+		for ( int i = 0; i < numVerts; i++ ) {
+			key = VK_Fnv( key, v[i].xyz.ToFloatPtr(), sizeof( float ) * 3 );
 		}
 		vkl.slotShapes[slot] = key;
 	}
@@ -213,7 +240,7 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 
 // simplified levels: each about half the triangles of the one before, borders locked (another surface or material
 // continues there), position error plus a little texture coordinate and normal error
-static void VK_Shape_Lods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes ) {
+static void VK_Shape_Lods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes ) {
 	if ( shape->lodsTried ) {
 		return;
 	}
@@ -252,6 +279,11 @@ static void VK_Shape_Lods( vkShape_t *shape, const idDrawVert *verts, const glIn
 			break;
 		}
 		shape->lodRanges[shape->numLods] = range;
+		// Code Modification - Cheaper Monsters
+		if ( keepIndexes ) {
+			shape->lodIndexes[shape->numLods].assign( result.begin(), result.begin() + made );
+		}
+		// End of Code Modification - Cheaper Monsters
 		// each level simplifies the one before: its error adds to theirs
 		shape->lodError[shape->numLods] = error * scale + ( shape->numLods ? shape->lodError[shape->numLods - 1] : 0.0f );
 		shape->numLods++;
@@ -292,48 +324,77 @@ static float VK_BoundsDistance( const idBounds &bounds, const idVec3 &p ) {
 
 /*
 =====================
-VK_Lod_Select
+VK_Lod_Pick
 
 The coarsest simplified level whose error, seen from the eye at the nearest point of the surface's bounds, stays
 under r_vkLodPixels. Levels are made the first time a mesh is far enough to want one.
 =====================
 */
-bool VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
-		const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count ) {
+// Code Modification - Cheaper Monsters: split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
+		const void *indexes, int numIndexes, int &best ) {
 	if ( !vkl.initialized || !vkl.view || !r_vkMeshLod.GetBool() || !surf->space || !surf->material ) {
-		return false;
+		return NULL;
 	}
 	if ( numIndexes / 3 < r_vkLodMinTriangles.GetInteger() || surf->space->weaponDepthHack || surf->material->HasGui() ) {
-		return false;
+		return NULL;
 	}
 	idVec3 localEye;
 	R_GlobalPointToLocal( surf->space->modelMatrix, vkl.viewOrigin, localEye );
 	float dist = VK_BoundsDistance( localBounds, localEye );
 	// world units one pixel covers there, times the allowed pixels
-	float allowed = r_vkLodPixels.GetFloat() * Max( dist, 1.0f ) / Max( vkl.pixelsPerUnit, 1e-3f );
+	const float pixels = VK_Lod_IsAnimated( surf ) ? r_vkLodPixelsAnimated.GetFloat() : r_vkLodPixels.GetFloat();	// Code Modification - Cheaper Monsters
+	float allowed = pixels * Max( dist, 1.0f ) / Max( vkl.pixelsPerUnit, 1e-3f );
 	vkShape_t *shape = VK_Shape_Get( surf, slot, verts, numVerts, indexes, numIndexes );
 	if ( !shape->lodsTried ) {
 		// not worth the work while even a lossless level would barely change anything on screen
 		if ( allowed < localBounds.GetRadius() * 0.002f ) {
-			return false;
+			return NULL;
 		}
-		VK_Shape_Lods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes );
+		VK_Shape_Lods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes, VK_Lod_IsAnimated( surf ) );
 	}
-	int best = -1;
+	best = -1;
 	for ( int i = 0; i < shape->numLods; i++ ) {
 		if ( shape->lodError[i] <= allowed ) {
 			best = i;
 		}
 	}
 	if ( best < 0 ) {
+		return NULL;
+	}
+	vkl.lodSurfaces++;
+	return shape;
+}
+
+bool VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
+		const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count ) {
+	int best;
+	const vkShape_t *shape = VK_Lod_Pick( surf, slot, localBounds, verts, numVerts, indexes, numIndexes, best );
+	if ( !shape ) {
 		return false;
 	}
 	lod = best + 1;
 	firstIndex = shape->lodRanges[best].first;
 	count = shape->lodRanges[best].count;
-	vkl.lodSurfaces++;
 	return true;
 }
+
+bool VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, int numVerts,
+		const void *indexes, int numIndexes, int &lod, const uint32_t *&list, uint32_t &count ) {
+	if ( !r_vkMeshLodAnimated.GetBool() || !VK_Lod_IsAnimated( surf ) ) {
+		return false;
+	}
+	int best;
+	const vkShape_t *shape = VK_Lod_Pick( surf, -1, localBounds, verts, numVerts, indexes, numIndexes, best );
+	if ( !shape || shape->lodIndexes[best].empty() ) {
+		return false;
+	}
+	lod = best + 1;
+	list = shape->lodIndexes[best].data();
+	count = (uint32_t)shape->lodIndexes[best].size();
+	return true;
+}
+// End of Code Modification - Cheaper Monsters
 
 int VK_Lod_Surfaces( void ) {
 	return vkl.lodSurfaces;

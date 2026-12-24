@@ -958,6 +958,11 @@ void					VK_Lod_BeginView( const viewDef_t *view );
 // r_vkLodPixels at the surface's distance; false = draw the original. lod is 1 for the first simplified level.
 bool					VK_Lod_Select( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
 							const void *indexes, int numIndexes, int &lod, uint32_t &firstIndex, uint32_t &count );
+// Code Modification - Cheaper Monsters: the same for an animated mesh that has no static slot because its vertexes
+// are streamed every frame: list points at the level's indexes in CPU memory (valid until the next view)
+bool					VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds, const void *verts, int numVerts,
+							const void *indexes, int numIndexes, int &lod, const uint32_t *&list, uint32_t &count );
+// End of Code Modification - Cheaper Monsters
 int						VK_Lod_Surfaces( void );
 // the static index pool of the GPU scene (vk_scene.cpp), for the simplified levels
 bool					VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range );
