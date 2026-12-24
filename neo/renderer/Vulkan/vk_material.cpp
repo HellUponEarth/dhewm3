@@ -81,6 +81,7 @@ idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_F
 idCVar r_vkLiquidMinLight( "r_vkLiquidMinLight", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black", 0.0f, 0.9f );
 // End of Code Modification - Visible Blood
+extern idCVar r_vkLiquidBody;	// Code Modification - Blood Body: vk_scene.cpp
 
 typedef struct {
 	uint32_t	tileCapacity;
