@@ -89,6 +89,7 @@ typedef struct {
 	uint32_t						numIndexes;
 	int								refits;			// since the last full build
 	uint64_t						lastSerial;		// frame that last built or refit it
+	uint64_t						version;		// Code Modification - Kept Pose Streaming: snapshot it was built from
 } vkRefitBlas_t;
 // End of Code Modification - Animated Geometry
 
@@ -252,7 +253,7 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 // Code Modification - Animated Geometry: this frame slot's BLAS of an animated entity surface, refit when the
 // topology is the one it was built with, else built anew. Another view of the same frame reuses it as is
 // (same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
-static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, const vkGpuGeometry_t &geo ) {
+static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, const vkGpuGeometry_t &geo ) {
 	if ( !key || !r_vkBlasRefit.GetBool() ) {
 		return NULL;
 	}
@@ -261,6 +262,13 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, const vkGpuGeometry_
 	if ( entry.as && entry.lastSerial == vkr.frameSerial ) {
 		return entry.as;
 	}
+	// Code Modification - Kept Pose Streaming: the snapshot this slot's BLAS was built from is unchanged (a
+	// corpse at rest), so it is used as it is, without a refit
+	if ( entry.as && version != 0 && entry.version == version && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes ) {
+		entry.lastSerial = vkr.frameSerial;
+		return entry.as;
+	}
+	// End of Code Modification - Kept Pose Streaming
 	nvrhi::rt::GeometryDesc geometry = VK_BlasGeometry( geo, true );
 	geometry.setFlags( nvrhi::rt::GeometryFlags::None );
 	const nvrhi::rt::AccelStructBuildFlags base = nvrhi::rt::AccelStructBuildFlags::AllowUpdate
@@ -291,6 +299,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, const vkGpuGeometry_
 	}
 	// End of Code Modification - Cheaper Monsters
 	entry.lastSerial = vkr.frameSerial;
+	entry.version = version;	// Code Modification - Kept Pose Streaming
 	vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
 	vkrt.builds.push_back( build );
 	return entry.as;
@@ -392,7 +401,7 @@ int VK_RT_AddPasses( int scenePass ) {
 				blas = it->second;
 			} else {
 				// Code Modification - Animated Geometry: skinned meshes refit their own BLAS
-				blas = VK_RefitBlas( VK_Scene_GeometryRefitKey( (int)inst.geometry ), geo );
+				blas = VK_RefitBlas( VK_Scene_GeometryRefitKey( (int)inst.geometry ), VK_Scene_GeometryRefitVersion( (int)inst.geometry ), geo );	// Code Modification - Kept Pose Streaming: + version
 				if ( !blas ) {
 				// End of Code Modification - Animated Geometry
 				blas = VK_DynamicBlas( geo, dynamicUsed );

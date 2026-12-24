@@ -42,6 +42,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	dynamicModelFrameCount	= 0;
 	cachedDynamicModel		= NULL;
 	jointsHash				= 0;	// Code Modification - Unchanged Pose
+	keptPoseFrame			= -1000;	// Code Modification - Kept Pose Streaming
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;
