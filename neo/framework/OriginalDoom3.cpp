@@ -54,7 +54,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_goreTextures", "0" },
 	{ "g_goreWetBlood", "0" },
 	{ "g_goreExplode", "0" },
-	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid: without it (and g_gore) the stock splats are back too
+	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
 	{ "g_dismember", "0" },
 	{ "g_limbDamage", "0" },
 	{ "g_gutDamage", "0" },
