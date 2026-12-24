@@ -513,6 +513,10 @@ const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 const uint32_t VK_INSTANCE_NO_RT		= 8192;
 const uint32_t VK_INSTANCE_TESS_PROXY	= 16384;
 // End of Code Modification - Tessellation Ray Tracing Proxy
+// Code Modification - Decals On Characters: an animated mesh; only decals of its own entity (blood overlays) may paint
+// it, not the level's (decal.frag). 32768 is taken by the alpha texture branch.
+const uint32_t VK_INSTANCE_ANIMATED		= 65536;
+// End of Code Modification - Decals On Characters
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips

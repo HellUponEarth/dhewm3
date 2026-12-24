@@ -230,6 +230,12 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     copy and a meshlet build) every frame.
   * What remains per new decal is Doom 3's CPU clip of the decal against the triangles below it, when the
     decal is made (gore caps it at `g_goreMaxDecalsPerFrame` per frame).
+* **Decals and characters** (`decal.frag`): the coplanar test also accepts a character that passes close to a
+  decal, so level decals in a doorway were painted onto it. Animated meshes (`VK_INSTANCE_ANIMATED`) now only
+  take decals of their own entity, which are the blood overlays projected onto them.
+* **Spectrum lights** ("invisible ink", `spectrum` materials): hidden hell symbols are not G-buffer decals and
+  their lights are not in the deferred light list. The forward interactions draw the symbols, only under lights
+  of their spectrum, as Doom 3 did. Only translucent surfaces can have a spectrum; the game has no others.
 * **Joined decals** (`ModelDecal.cpp`, `decal.frag`, `gbuffer_update.comp`): overlapping decals used to
   flicker in patches that looked like Z-fighting. The decals write no depth; the causes and fixes are:
   * Decals made during play had no normals or tangents (Doom 3's are unlit), so lit blood read uninitialized
