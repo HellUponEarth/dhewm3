@@ -2241,6 +2241,15 @@ static void DrawAudioOptionsMenu()
 		ImGui::EndDisabled();
 	}
 
+	// Code Modification - Ray Traced Sound
+	bool rayTracedSound = cvarSystem->GetCVarBool( "s_rayTracing" );
+	if ( ImGui::Checkbox( "Ray traced sound", &rayTracedSound ) ) {
+		cvarSystem->SetCVarBool( "s_rayTracing", rayTracedSound );
+	}
+	AddTooltip( "s_rayTracing" );
+	AddDescrTooltip( "Walls and doors muffle the sounds behind them, sound bends around corners, and every room echoes by its size and materials.\nNeeds EAX/EFX reverb effects for the echoes." );
+	// End of Code Modification - Ray Traced Sound
+
 	if ( idSoundSystemLocal::useEFXReverb ) {
 		float reverbGain = idSoundSystemLocal::s_alReverbGain.GetFloat();
 		if ( ImGui::SliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,

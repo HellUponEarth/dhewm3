@@ -1,0 +1,896 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
+// See snd_raytrace.h.
+
+#include "sys/platform.h"
+
+#include "sys/sys_sdl.h"
+#include "sys/sys_public.h"
+#include "framework/CVarSystem.h"
+#include "framework/DeclManager.h"
+#include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"
+
+#include "sound/snd_local.h"
+#include "sound/snd_raytrace.h"
+
+// Off by default: the original sound stays as it was, and with 0 no thread runs and no level data is copied.
+// Costs when on, on its own thread: a few ms of one CPU core s_rtUpdateHz times a second. Main thread: copying
+// the level's triangles in the first moments of a level (RT_COPY_TRIS per frame), then well under 0.1 ms.
+// Memory: about 60 bytes per triangle of the level.
+static idCVar s_rayTracing( "s_rayTracing", "0", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
+	"trace sound through the level: walls and doors muffle it, it bends around corners, rooms echo by their size and materials; 0 = original sound" );
+static idCVar s_rtOcclusion( "s_rtOcclusion", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced sound: walls and doors muffle the sounds behind them" );
+static idCVar s_rtReverb( "s_rtReverb", "1", CVAR_SOUND | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced sound: echo of the room around the listener instead of the level's reverb presets (needs s_useEAXReverb)" );
+static idCVar s_rtReverbTime( "s_rtReverbTime", "1", CVAR_SOUND | CVAR_FLOAT | CVAR_ARCHIVE,
+	"ray traced sound: scales how long echoes last", 0.1f, 4.0f );
+static idCVar s_rtRays( "s_rtRays", "256", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE,
+	"ray traced sound: rays sent out from the listener per update", 16, ACOUSTIC_MAX_RAYS );
+static idCVar s_rtBounces( "s_rtBounces", "8", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE,
+	"ray traced sound: walls each of these rays is reflected from", 1, ACOUSTIC_MAX_BOUNCES );
+static idCVar s_rtMaxSources( "s_rtMaxSources", "24", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE,
+	"ray traced sound: sounds traced per update, the others take turns", 1, 256 );
+static idCVar s_rtUpdateHz( "s_rtUpdateHz", "20", CVAR_SOUND | CVAR_INTEGER | CVAR_ARCHIVE,
+	"ray traced sound: updates per second", 1, 120 );
+
+static const int	RT_COPY_TRIS		= 40000;	// copied from the renderer's models per update
+static const float	RT_ENTITY_RADIUS	= 3000.0f;	// Doom units; doors, machines etc. farther away are left out
+static const float	RT_MIN_SIZE			= 24.0f;	// Doom units; smaller things don't block sound
+
+#if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
+	#define RT_HAVE_THREADS 1
+#else
+	#define RT_HAVE_THREADS 0
+#endif
+
+#if RT_HAVE_THREADS
+#if SDL_VERSION_ATLEAST( 3, 0, 0 )
+typedef SDL_Mutex		rtMutex_t;
+typedef SDL_Condition	rtCond_t;
+#define RtCondCreate	SDL_CreateCondition
+#define RtCondDestroy	SDL_DestroyCondition
+#define RtCondWait		SDL_WaitCondition
+#define RtCondBroadcast	SDL_BroadcastCondition
+#else
+typedef SDL_mutex		rtMutex_t;
+typedef SDL_cond		rtCond_t;
+#define RtCondCreate	SDL_CreateCond
+#define RtCondDestroy	SDL_DestroyCond
+#define RtCondWait		SDL_CondWait
+#define RtCondBroadcast	SDL_CondBroadcast
+#endif
+#define RT_LOCK()		SDL_LockMutex( (rtMutex_t *)lock )
+#define RT_UNLOCK()		SDL_UnlockMutex( (rtMutex_t *)lock )
+#endif
+
+/*
+================================================================================================
+
+	Thread
+
+================================================================================================
+*/
+
+idSoundTracer::idSoundTracer( void ) {
+	front = 0;
+	halves[0].ready = halves[1].ready = false;
+	halves[0].listener.numRays = halves[1].listener.numRays = 0;
+	jobReady = false;
+	jobRays = jobBounces = jobSeed = 0;
+	jobAbsorption = 1.0f;
+	jobMsec = averageMsec = 0.0;
+	thread = lock = wake = done = NULL;
+	busy = quit = noThread = false;
+	firstModel = NULL;
+	lastUpdateTime = lastFrameTime = 0;
+	frameBlend = 1.0f;
+	updateCount = nextSerial = 0;
+	memset( (void *)&room, 0, sizeof( room ) );
+	roomValid = false;
+	filter = effect = 0;
+	alFailed = effectSet = false;
+	lastEffectTime = 0;
+	memset( lastEffect, 0, sizeof( lastEffect ) );
+}
+
+idSoundTracer::~idSoundTracer( void ) {
+	StopThread();
+	FreeMeshes();
+}
+
+void idSoundTracer::StartThread( void ) {
+	if ( thread || noThread ) {
+		return;
+	}
+	quit = busy = false;
+#if RT_HAVE_THREADS
+	lock = SDL_CreateMutex();
+	wake = RtCondCreate();
+	done = RtCondCreate();
+	if ( lock && wake && done ) {
+		thread = SDL_CreateThread( ThreadMain, "soundTracer", this );
+	}
+	if ( !thread ) {
+		common->Warning( "Ray traced sound: couldn't start the tracer thread, the main thread does its work" );
+		StopThread();
+		noThread = true;
+	}
+#else
+	noThread = true;
+#endif
+}
+
+void idSoundTracer::StopThread( void ) {
+#if RT_HAVE_THREADS
+	if ( thread ) {
+		RT_LOCK();
+		quit = true;
+		RtCondBroadcast( (rtCond_t *)wake );
+		RT_UNLOCK();
+		SDL_WaitThread( (SDL_Thread *)thread, NULL );
+		thread = NULL;
+	}
+	if ( wake ) {
+		RtCondDestroy( (rtCond_t *)wake );
+	}
+	if ( done ) {
+		RtCondDestroy( (rtCond_t *)done );
+	}
+	if ( lock ) {
+		SDL_DestroyMutex( (rtMutex_t *)lock );
+	}
+	lock = wake = done = NULL;
+	busy = false;
+#endif
+}
+
+int idSoundTracer::ThreadMain( void *data ) {
+#if RT_HAVE_THREADS
+	idSoundTracer *self = (idSoundTracer *)data;
+	SDL_LockMutex( (rtMutex_t *)self->lock );
+	while ( 1 ) {
+		while ( !self->busy && !self->quit ) {
+			RtCondWait( (rtCond_t *)self->wake, (rtMutex_t *)self->lock );
+		}
+		if ( self->quit ) {
+			break;
+		}
+		SDL_UnlockMutex( (rtMutex_t *)self->lock );
+		self->RunUpdate();
+		SDL_LockMutex( (rtMutex_t *)self->lock );
+		self->busy = false;
+		RtCondBroadcast( (rtCond_t *)self->done );
+	}
+	SDL_UnlockMutex( (rtMutex_t *)self->lock );
+#endif
+	return 0;
+}
+
+bool idSoundTracer::IsBusy( void ) {
+#if RT_HAVE_THREADS
+	if ( thread ) {
+		RT_LOCK();
+		const bool b = busy;
+		RT_UNLOCK();
+		return b;
+	}
+#endif
+	return false;
+}
+
+void idSoundTracer::WaitUntilIdle( void ) {
+#if RT_HAVE_THREADS
+	if ( thread ) {
+		RT_LOCK();
+		while ( busy ) {
+			RtCondWait( (rtCond_t *)done, (rtMutex_t *)lock );
+		}
+		RT_UNLOCK();
+	}
+#endif
+}
+
+/*
+===============
+idSoundTracer::RunUpdate
+
+The tracer thread's work. The back half and the job belong to it until busy is false again.
+===============
+*/
+void idSoundTracer::RunUpdate( void ) {
+	const double start = Sys_MillisecondsPrecise();
+	half_t &half = halves[front ^ 1];
+
+	for ( int i = 0; i < jobMeshes.Num(); i++ ) {
+		jobMeshes[i]->Build();
+	}
+	half.scene.Clear();
+	for ( int i = 0; i < jobInstances.Num(); i++ ) {
+		half.scene.AddInstance( jobInstances[i].mesh, jobInstances[i].origin, jobInstances[i].axis );
+	}
+	half.scene.Build();
+	half.ready = jobReady;
+	if ( half.ready ) {
+		half.listener.Trace( half.scene, jobListener, jobRays, jobBounces, jobAbsorption, jobSeed );
+		for ( int i = 0; i < half.sources.Num(); i++ ) {
+			half.listener.TracePath( half.scene, half.sources[i].origin, false, jobSeed * 31 + i, half.sources[i].path );
+		}
+	}
+	jobMsec = Max( 0.0001, Sys_MillisecondsPrecise() - start );
+}
+
+/*
+================================================================================================
+
+	The level
+
+================================================================================================
+*/
+
+void idSoundTracer::FreeMeshes( void ) {
+	for ( int i = 0; i < meshes.Num(); i++ ) {
+		delete meshes[i].mesh;
+	}
+	meshes.Clear();
+	meshHash.Clear();
+	oldMeshes.DeleteContents( true );
+	jobMeshes.Clear();
+	jobInstances.Clear();
+}
+
+/*
+===============
+idSoundTracer::Reset
+===============
+*/
+void idSoundTracer::Reset( void ) {
+	WaitUntilIdle();
+	for ( int i = 0; i < 2; i++ ) {
+		halves[i].scene.Clear();
+		halves[i].sources.Clear();
+		halves[i].listener.bounces.Clear();
+		halves[i].ready = false;
+	}
+	FreeMeshes();
+	mapName.Clear();
+	firstModel = NULL;
+	roomValid = false;
+}
+
+/*
+===============
+AcousticMaterial
+
+-1: sound passes through
+===============
+*/
+static int AcousticMaterial( const idMaterial *shader ) {
+	if ( !shader || !shader->IsDrawn() || shader->Deform() != DFRM_NONE ) {
+		return -1;
+	}
+	if ( shader->Texgen() == TG_SKYBOX_CUBE || shader->Texgen() == TG_WOBBLESKY_CUBE || shader->GetSort() == SS_PORTAL_SKY ) {
+		return ACOUSTIC_MAT_SKY | ACOUSTIC_TWOSIDED;
+	}
+	if ( shader->Coverage() == MC_TRANSLUCENT ) {
+		// windows; every other translucent surface is a glow, a decal, a liquid, smoke ...
+		return shader->GetSurfaceType() == SURFTYPE_GLASS && shader->GetSort() != SS_DECAL ? ACOUSTIC_MAT_GLASS | ACOUSTIC_TWOSIDED : -1;
+	}
+	if ( shader->Coverage() != MC_OPAQUE || shader->GetSort() == SS_DECAL ) {
+		return -1;		// grates and fences
+	}
+	int material = ACOUSTIC_MAT_DEFAULT;
+	switch ( shader->GetSurfaceType() ) {
+		case SURFTYPE_METAL:
+		case SURFTYPE_RICOCHET:		material = ACOUSTIC_MAT_METAL; break;
+		case SURFTYPE_STONE:		material = ACOUSTIC_MAT_STONE; break;
+		case SURFTYPE_FLESH:		material = ACOUSTIC_MAT_FLESH; break;
+		case SURFTYPE_WOOD:			material = ACOUSTIC_MAT_WOOD; break;
+		case SURFTYPE_CARDBOARD:	material = ACOUSTIC_MAT_CARDBOARD; break;
+		case SURFTYPE_LIQUID:		material = ACOUSTIC_MAT_LIQUID; break;
+		case SURFTYPE_GLASS:		material = ACOUSTIC_MAT_GLASS; break;
+		case SURFTYPE_PLASTIC:		material = ACOUSTIC_MAT_PLASTIC; break;
+		default:					break;
+	}
+	return shader->GetCullType() == CT_TWO_SIDED ? material | ACOUSTIC_TWOSIDED : material;
+}
+
+/*
+===============
+idSoundTracer::CopyModel
+
+The tracer thread works on copies, because the renderer frees and reloads its models whenever it wants.
+===============
+*/
+bool idSoundTracer::CopyModel( const idRenderModel *model, idAcousticMesh *mesh ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *surf = model->Surface( i );
+		const srfTriangles_t *tri = surf->geometry;
+		if ( !tri || !tri->verts || !tri->indexes ) {
+			continue;
+		}
+		const int material = AcousticMaterial( surf->shader );
+		if ( material < 0 ) {
+			continue;
+		}
+		const float side = surf->shader->GetCullType() == CT_BACK_SIDED ? -1.0f : 1.0f;
+		mesh->tris.Reserve( mesh->tris.Num() + tri->numIndexes / 3 );
+		for ( int j = 0; j + 2 < tri->numIndexes; j += 3 ) {
+			const idVec3 &a = tri->verts[ tri->indexes[j+0] ].xyz;
+			const idVec3 &b = tri->verts[ tri->indexes[j+1] ].xyz;
+			const idVec3 &c = tri->verts[ tri->indexes[j+2] ].xyz;
+			// the winding decides what is drawn (see R_DeriveFacePlanes), the vertex normals may be smoothed
+			mesh->AddTriangle( a, b, c, ( c - a ).Cross( b - a ) * side, material );
+		}
+	}
+	return mesh->tris.Num() > 0;
+}
+
+/*
+===============
+idSoundTracer::FindMesh
+
+NULL when it isn't copied yet and the budget is used up
+===============
+*/
+idAcousticMesh *idSoundTracer::FindMesh( const idRenderModel *model, int &triBudget ) {
+	const void *signature = NULL;
+	int numIndexes = 0;
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const srfTriangles_t *tri = model->Surface( i )->geometry;
+		if ( tri ) {
+			numIndexes += tri->numIndexes;
+			if ( !signature ) {
+				signature = tri->verts;
+			}
+		}
+	}
+
+	const int key = (int)( ( (uintptr_t)model >> 4 ) & 0x7fffffff );
+	int i;
+	for ( i = meshHash.First( key ); i != -1; i = meshHash.Next( i ) ) {
+		if ( meshes[i].model == model ) {
+			break;
+		}
+	}
+	if ( i != -1 && meshes[i].signature == signature && meshes[i].numIndexes == numIndexes ) {
+		return meshes[i].mesh;
+	}
+	if ( triBudget <= 0 ) {
+		return NULL;
+	}
+	if ( i == -1 ) {
+		meshEntry_t entry;
+		entry.model = model;
+		entry.mesh = NULL;
+		i = meshes.Append( entry );
+		meshHash.Add( key, i );
+	} else {
+		oldMeshes.Append( meshes[i].mesh );
+	}
+	meshes[i].signature = signature;
+	meshes[i].numIndexes = numIndexes;
+	meshes[i].mesh = new idAcousticMesh;
+	if ( CopyModel( model, meshes[i].mesh ) ) {
+		jobMeshes.Append( meshes[i].mesh );
+	}
+	triBudget -= numIndexes / 3 + 1;
+	return meshes[i].mesh;
+}
+
+/*
+================================================================================================
+
+	Main thread
+
+================================================================================================
+*/
+
+bool idSoundTracer::IsEnabled( void ) {
+	return s_rayTracing.GetBool();
+}
+
+bool idSoundTracer::OcclusionEnabled( void ) {
+	return s_rayTracing.GetBool() && s_rtOcclusion.GetBool();
+}
+
+bool idSoundTracer::ReverbEnabled( void ) {
+	return s_rayTracing.GetBool() && s_rtReverb.GetBool();
+}
+
+/*
+===============
+idSoundTracer::Collect
+===============
+*/
+void idSoundTracer::Collect( idSoundWorldLocal *world ) {
+	const int now = Sys_Milliseconds();
+	const float seconds = idMath::ClampFloat( 0.0f, 1.0f, ( now - lastFrameTime ) * 0.001f );
+	lastFrameTime = now;
+	frameBlend = 1.0f - expf( -seconds / 0.08f );
+
+	if ( IsBusy() || jobMsec <= 0.0 ) {
+		return;
+	}
+	averageMsec += ( jobMsec - averageMsec ) * ( averageMsec > 0.0 ? 0.05 : 1.0 );
+	jobMsec = 0.0;		// taken
+	jobMeshes.Clear();
+	front ^= 1;
+
+	const half_t &half = halves[front];
+	if ( !half.ready ) {
+		roomValid = false;
+		return;
+	}
+	for ( int i = 0; i < half.sources.Num(); i++ ) {
+		const source_t &source = half.sources[i];
+		if ( source.emitter >= world->emitters.Num() ) {
+			continue;
+		}
+		emitterAcoustics_t &a = world->emitters[source.emitter]->acoustics;
+		if ( a.serial != source.serial ) {
+			continue;
+		}
+		a.target = source.path;
+		if ( !a.valid ) {
+			a.path = a.target;
+		}
+		a.valid = a.traced = true;
+	}
+
+	// single updates are noisy, their average isn't
+	const acousticRoom_t &r = half.listener.room;
+	if ( !roomValid ) {
+		room = r;
+		roomValid = true;
+	} else {
+		const float f = 1.0f - expf( -1.0f / ( 0.25f * idMath::ClampInt( 1, 120, s_rtUpdateHz.GetInteger() ) ) );
+		for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
+			room.decayTime[b] += ( r.decayTime[b] - room.decayTime[b] ) * f;
+		}
+		room.criticalDistance += ( r.criticalDistance - room.criticalDistance ) * f;
+		room.openness += ( r.openness - room.openness ) * f;
+		room.firstEcho += ( r.firstEcho - room.firstEcho ) * f;
+		room.meanFreePath += ( r.meanFreePath - room.meanFreePath ) * f;
+		room.nearWalls += ( r.nearWalls - room.nearWalls ) * f;
+	}
+}
+
+/*
+===============
+idSoundTracer::EmitterUpdate
+
+After idSoundEmitterLocal::Spatialize. A sound that just started can't wait for the tracer thread, a shot
+behind a wall would be heard clearly for a moment, so it gets a quick estimate right here.
+===============
+*/
+void idSoundTracer::EmitterUpdate( idSoundEmitterLocal *emitter ) {
+	emitterAcoustics_t &a = emitter->acoustics;
+	if ( !a.valid ) {
+		const half_t &half = halves[front];
+		if ( !half.ready || emitter->realDistance >= emitter->maxDistance ) {
+			return;
+		}
+		half.listener.TracePath( half.scene, emitter->origin, true, nextSerial, a.target );
+		a.serial = ++nextSerial;
+		a.path = a.target;
+		a.valid = true;
+		a.traced = false;
+		a.lastUpdate = 0;
+		return;
+	}
+	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
+		a.path.direct[b] += ( a.target.direct[b] - a.path.direct[b] ) * frameBlend;
+		a.path.indirect[b] += ( a.target.indirect[b] - a.path.indirect[b] ) * frameBlend;
+	}
+	a.path.directDir += ( a.target.directDir - a.path.directDir ) * frameBlend;
+	a.path.indirectDir += ( a.target.indirectDir - a.path.indirectDir ) * frameBlend;
+}
+
+/*
+===============
+idSoundTracer::StartUpdate
+===============
+*/
+void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
+	const int now = Sys_Milliseconds();
+	if ( now >= lastUpdateTime && now - lastUpdateTime < 1000 / idMath::ClampInt( 1, 120, s_rtUpdateHz.GetInteger() ) ) {
+		return;
+	}
+	StartThread();
+	if ( IsBusy() || jobMsec > 0.0 ) {
+		return;		// still tracing, or finished after Collect()
+	}
+
+	const idRenderWorldLocal *rw = static_cast< const idRenderWorldLocal * >( world->rw );
+	const idRenderModel *first = rw->localModels.Num() ? rw->localModels[0] : NULL;
+	if ( mapName != rw->mapName || firstModel != first ) {
+		Reset();
+		mapName = rw->mapName;
+		firstModel = first;
+	}
+	if ( !first || !rw->numPortalAreas ) {
+		return;
+	}
+	lastUpdateTime = now;
+
+	// the level first, then whatever stands or moves in it
+	const idVec3 &listener = world->listenerQU;
+	int budget = RT_COPY_TRIS;
+	jobReady = true;
+	jobInstances.Clear();
+	for ( int pass = 0; pass < 2; pass++ ) {
+		for ( int i = 0; i < rw->entityDefs.Num(); i++ ) {
+			const idRenderEntityLocal *def = rw->entityDefs[i];
+			if ( !def || !def->parms.hModel ) {
+				continue;
+			}
+			const idRenderModel *model = def->parms.hModel;
+			if ( model->IsDynamicModel() != DM_STATIC || model->IsStaticWorldModel() != ( pass == 0 ) ) {
+				continue;		// creatures don't block sound
+			}
+			if ( pass == 1 ) {
+				const renderEntity_t &e = def->parms;
+				if ( e.weaponDepthHack || e.modelDepthHack != 0.0f || e.allowSurfaceInViewID || model->IsDefaultModel()
+						|| ( e.customShader && AcousticMaterial( e.customShader ) < 0 ) ) {
+					continue;
+				}
+				const idBounds bounds = model->Bounds( &e );
+				const idVec3 size = bounds[1] - bounds[0];
+				if ( Max( size.x, Max( size.y, size.z ) ) < RT_MIN_SIZE ) {
+					continue;
+				}
+				const float reach = RT_ENTITY_RADIUS + size.LengthFast();
+				if ( ( e.origin - listener ).LengthSqr() > reach * reach ) {
+					continue;
+				}
+			}
+			const idAcousticMesh *mesh = FindMesh( model, budget );
+			if ( !mesh ) {
+				jobReady = jobReady && pass == 1;
+				continue;
+			}
+			if ( mesh->tris.Num() ) {
+				jobInstance_t &inst = jobInstances.Alloc();
+				inst.mesh = mesh;
+				inst.origin = def->parms.origin;
+				inst.axis = def->parms.axis;
+			}
+		}
+	}
+
+	// the sources that wait longest go first
+	half_t &half = halves[front ^ 1];
+	half.sources.Clear();
+	updateCount++;
+	const int maxSources = Max( 1, s_rtMaxSources.GetInteger() );
+	if ( OcclusionEnabled() ) {
+		for ( int i = 1; i < world->emitters.Num(); i++ ) {
+			idSoundEmitterLocal *def = world->emitters[i];
+			if ( !def || !def->playing || def->removeStatus >= REMOVE_STATUS_SAMPLEFINISHED
+					|| def->listenerId == world->listenerPrivateId || def->realDistance >= def->maxDistance ) {
+				continue;
+			}
+			if ( !def->acoustics.serial ) {
+				def->acoustics.serial = ++nextSerial;
+			}
+			int slot;
+			if ( half.sources.Num() < maxSources ) {
+				slot = half.sources.Num();
+				half.sources.Alloc();
+			} else {
+				slot = 0;
+				for ( int j = 1; j < maxSources; j++ ) {
+					if ( world->emitters[ half.sources[j].emitter ]->acoustics.lastUpdate
+							> world->emitters[ half.sources[slot].emitter ]->acoustics.lastUpdate ) {
+						slot = j;
+					}
+				}
+				if ( world->emitters[ half.sources[slot].emitter ]->acoustics.lastUpdate <= def->acoustics.lastUpdate ) {
+					continue;
+				}
+			}
+			half.sources[slot].emitter = i;
+			half.sources[slot].serial = def->acoustics.serial;
+			half.sources[slot].origin = def->origin;
+		}
+		for ( int i = 0; i < half.sources.Num(); i++ ) {
+			world->emitters[ half.sources[i].emitter ]->acoustics.lastUpdate = updateCount;
+		}
+	}
+
+	jobListener = listener;
+	jobRays = s_rtRays.GetInteger();
+	jobBounces = s_rtBounces.GetInteger();
+	jobAbsorption = 1.0f / idMath::ClampFloat( 0.1f, 4.0f, s_rtReverbTime.GetFloat() );
+	jobSeed = updateCount;
+
+#if RT_HAVE_THREADS
+	if ( thread ) {
+		RT_LOCK();
+		busy = true;
+		RtCondBroadcast( (rtCond_t *)wake );
+		RT_UNLOCK();
+		return;
+	}
+#endif
+	RunUpdate();
+}
+
+/*
+===============
+idSoundTracer::PrintInfo
+===============
+*/
+void idSoundTracer::PrintInfo( const idSoundWorldLocal *world ) const {
+	const half_t &half = halves[front];
+	int tris = 0;
+	size_t memory = 0;
+	for ( int i = 0; i < meshes.Num(); i++ ) {
+		tris += meshes[i].mesh->tris.Num();
+		memory += meshes[i].mesh->tris.Memory() + meshes[i].mesh->nodes.Memory();
+	}
+	common->Printf( "%d models, %d triangles, %.1f MB, %d models around the listener%s\n", meshes.Num(), tris, memory / 1048576.0,
+		half.scene.instances.Num(), half.ready ? "" : ", level not complete yet" );
+	common->Printf( "%.2f ms per update on %s, %d updates\n", averageMsec, thread ? "its own thread" : "the main thread", updateCount );
+	if ( !roomValid ) {
+		return;
+	}
+	common->Printf( "room: echo lasts %.2f / %.2f / %.2f s (low / mid / high), first echo %.0f ms, %.1f m between walls, critical distance %.2f m, %.0f%% open\n",
+		room.decayTime[0], room.decayTime[1], room.decayTime[2], room.firstEcho * 1000.0f, room.meanFreePath, room.criticalDistance, room.openness * 100.0f );
+	for ( int i = 1; i < world->emitters.Num(); i++ ) {
+		const idSoundEmitterLocal *e = world->emitters[i];
+		if ( !e || !e->playing || !e->acoustics.valid || e->realDistance >= e->maxDistance ) {
+			continue;
+		}
+		const acousticPath_t &p = e->acoustics.path;
+		const char *name = "";
+		for ( int j = 0; j < SOUND_MAX_CHANNELS; j++ ) {
+			if ( e->channels[j].triggerState && e->channels[j].soundShader ) {
+				name = e->channels[j].soundShader->GetName();
+				break;
+			}
+		}
+		common->Printf( "%4d: %5.1f m, straight %.4f %.4f %.4f, reflected %.4f %.4f %.4f%s  %s\n", i, e->realDistance,
+			p.direct[0], p.direct[1], p.direct[2], p.indirect[0], p.indirect[1], p.indirect[2], e->portalBlocked ? ", door closed" : "", name );
+	}
+}
+
+/*
+================================================================================================
+
+	Mixer
+
+================================================================================================
+*/
+
+/*
+===============
+idSoundTracer::ChannelAcoustics
+
+Two ways to the listener, each with the original falloff over its own distance: the straight one with what the
+walls let through or what bends around them, and the one through the rooms (the portals the original sound
+system follows) with what the rooms reflect. In the open this is exactly the original volume.
+===============
+*/
+static float DistanceFalloff( float distance, float minDistance, float maxDistance ) {
+	if ( distance >= maxDistance ) {
+		return 0.0f;
+	}
+	if ( distance <= minDistance ) {
+		return 1.0f;
+	}
+	const float frac = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - ( distance - minDistance ) / ( maxDistance - minDistance ) );
+	return idSoundSystemLocal::s_quadraticFalloff.GetBool() ? frac * frac : frac;
+}
+
+void idSoundTracer::ChannelAcoustics( const idSoundEmitterLocal *emitter, float minDistance, float maxDistance, channelAcoustics_t &out ) const {
+	// an open doorway passes on this much even when no ray of the listener finds the way
+	static const float doorway[ACOUSTIC_BANDS] = { 0.10f, 0.05f, 0.015f };
+	// Most of the reflected sound arrives late and is heard as the room's reverb, which gets its share through
+	// the effect slot. This is the most that the early part adds to the sound itself, so something behind a
+	// pillar is still duller and quieter than in sight, also in a room that reflects nearly everything
+	static const float earlyPart[ACOUSTIC_BANDS] = { 0.50f, 0.35f, 0.20f };
+
+	const acousticPath_t &p = emitter->acoustics.path;
+	const float straight = DistanceFalloff( emitter->realDistance, minDistance, maxDistance );
+	const float around = DistanceFalloff( emitter->distance, minDistance, maxDistance );
+	const bool otherRoom = emitter->distance != emitter->realDistance;
+
+	out.volume = Max( straight, around );
+	out.gain = out.gainHF = 1.0f;
+	out.useDir = false;
+	if ( out.volume <= 0.0f || p.direct[ACOUSTIC_HIGH] >= 0.999f ) {
+		return;
+	}
+	const float scale = 1.0f / ( out.volume * out.volume );
+	const float straightEnergy = straight * straight * scale;
+	const float aroundEnergy = around * around * scale;
+	float energy[ACOUSTIC_BANDS];
+	float reflectedMid = 0.0f, doorwayMid = 0.0f;
+	for ( int b = 0; b < ACOUSTIC_BANDS; b++ ) {
+		const float reflected = earlyPart[b] * p.indirect[b] / ( 1.0f + p.indirect[b] );
+		const float opening = otherRoom && !emitter->portalBlocked ? Max( 0.0f, doorway[b] - reflected ) : 0.0f;
+		energy[b] = idMath::ClampFloat( 0.0f, 1.0f, p.direct[b] * straightEnergy + ( reflected + opening ) * aroundEnergy );
+		if ( b == ACOUSTIC_MID ) {
+			reflectedMid = reflected * aroundEnergy;
+			doorwayMid = opening * aroundEnergy;
+		}
+	}
+	// OpenAL's low pass filter knows two gains; the lower one takes the mean of low and mid
+	const float low = sqrtf( energy[ACOUSTIC_LOW] * energy[ACOUSTIC_MID] );
+	out.gain = sqrtf( low );
+	out.gainHF = low > 1e-8f ? idMath::ClampFloat( 0.0f, 1.0f, sqrtf( energy[ACOUSTIC_HIGH] / low ) ) : 0.0f;
+
+	const idSoundWorldLocal *world = emitter->soundWorld;
+	out.dir = p.directDir * ( p.direct[ACOUSTIC_MID] * straightEnergy ) + p.indirectDir * reflectedMid;
+	if ( doorwayMid > 0.0f ) {
+		idVec3 toDoor = emitter->spatializedOrigin - world->listenerQU;
+		toDoor.Normalize();
+		out.dir += toDoor * doorwayMid;
+	}
+	out.useDir = out.dir.Normalize() > 1e-6f;
+}
+
+/*
+===============
+idSoundTracer::ReverbSend
+
+Close to a source it drowns its own echo, beyond the critical distance the echo is louder.
+===============
+*/
+float idSoundTracer::ReverbSend( float distance ) const {
+	const float ratio = distance / Max( 0.05f, room.criticalDistance );
+	return sqrtf( ratio * ratio / ( 1.0f + ratio * ratio ) );
+}
+
+/*
+===============
+idSoundTracer::SetFilter
+
+One filter object is enough: a source copies its settings when it is attached
+===============
+*/
+void idSoundTracer::SetFilter( float gain, float gainHF ) {
+	if ( !filter && !alFailed ) {
+		alGetError();
+		soundSystemLocal.alGenFilters( 1, &filter );
+		if ( alGetError() != AL_NO_ERROR ) {
+			filter = 0;
+			alFailed = true;
+			return;
+		}
+		soundSystemLocal.alFilteri( filter, AL_FILTER_TYPE, AL_FILTER_LOWPASS );
+	}
+	if ( filter ) {
+		soundSystemLocal.alFilterf( filter, AL_LOWPASS_GAIN, idMath::ClampFloat( 0.0f, 1.0f, gain ) );
+		soundSystemLocal.alFilterf( filter, AL_LOWPASS_GAINHF, idMath::ClampFloat( 0.0f, 1.0f, gainHF ) );
+	}
+}
+
+/*
+===============
+idSoundTracer::UpdateReverb
+
+Describes the traced room to OpenAL's reverb
+===============
+*/
+void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
+	if ( !effect && !alFailed ) {
+		alGetError();
+		soundSystemLocal.alGenEffects( 1, &effect );
+		if ( alGetError() == AL_NO_ERROR ) {
+			soundSystemLocal.alEffecti( effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB );
+		}
+		if ( alGetError() != AL_NO_ERROR ) {
+			effect = 0;
+			alFailed = true;
+		}
+		effectSet = false;
+	}
+	if ( !effect ) {
+		return;
+	}
+	const int now = Sys_Milliseconds();
+	if ( effectSet && now >= lastEffectTime && now - lastEffectTime < 100 ) {
+		return;
+	}
+
+	static const ALenum names[] = {
+		AL_EAXREVERB_DECAY_TIME, AL_EAXREVERB_DECAY_HFRATIO, AL_EAXREVERB_DECAY_LFRATIO, AL_EAXREVERB_GAIN,
+		AL_EAXREVERB_REFLECTIONS_GAIN, AL_EAXREVERB_REFLECTIONS_DELAY, AL_EAXREVERB_LATE_REVERB_GAIN, AL_EAXREVERB_LATE_REVERB_DELAY,
+		AL_EAXREVERB_ECHO_TIME, AL_EAXREVERB_ECHO_DEPTH, AL_EAXREVERB_GAINHF, AL_EAXREVERB_DENSITY, AL_EAXREVERB_DIFFUSION
+	};
+	const int NUM_NAMES = sizeof( names ) / sizeof( names[0] );
+	float v[16];
+	const float decay = Max( 0.1f, room.decayTime[ACOUSTIC_MID] );
+	const float closed = idMath::ClampFloat( 0.0f, 1.0f, 1.0f - room.openness );
+	v[0] = idMath::ClampFloat( 0.1f, 20.0f, decay );
+	v[1] = idMath::ClampFloat( 0.1f, 2.0f, room.decayTime[ACOUSTIC_HIGH] / decay );
+	v[2] = idMath::ClampFloat( 0.1f, 2.0f, room.decayTime[ACOUSTIC_LOW] / decay );
+	v[3] = 0.5f * sqrtf( closed );
+	v[4] = 0.6f;
+	v[5] = idMath::ClampFloat( 0.0f, 0.3f, room.firstEcho );
+	v[6] = 1.0f;
+	v[7] = idMath::ClampFloat( 0.0f, 0.1f, room.meanFreePath / 343.0f );
+	// in halls single echoes can be told apart
+	v[8] = idMath::ClampFloat( 0.075f, 0.25f, 2.0f * room.meanFreePath / 343.0f );
+	v[9] = idMath::ClampFloat( 0.0f, 0.4f, ( room.meanFreePath - 6.0f ) * 0.03f );
+	v[10] = 0.8f;
+	v[11] = 1.0f;
+	v[12] = 1.0f;
+	// OpenAL wants the direction as right, up, front
+	const idVec3 walls = room.nearWalls * 0.8f;
+	v[13] = -( walls * listenerAxis[1] );
+	v[14] = walls * listenerAxis[2];
+	v[15] = walls * listenerAxis[0];
+
+	bool changed = !effectSet;
+	for ( int i = 0; i < 16 && !changed; i++ ) {
+		const float tolerance = i >= 13 ? 0.05f : i == 5 || i == 7 ? 0.002f : 0.01f + 0.04f * idMath::Fabs( lastEffect[i] );
+		changed = idMath::Fabs( v[i] - lastEffect[i] ) > tolerance;
+	}
+	if ( !changed ) {
+		return;
+	}
+	alGetError();
+	for ( int i = 0; i < NUM_NAMES; i++ ) {
+		soundSystemLocal.alEffectf( effect, names[i], v[i] );
+	}
+	soundSystemLocal.alEffectfv( effect, AL_EAXREVERB_REFLECTIONS_PAN, &v[13] );
+	soundSystemLocal.alAuxiliaryEffectSloti( slot, AL_EFFECTSLOT_EFFECT, effect );
+	const ALenum e = alGetError();
+	if ( e != AL_NO_ERROR ) {
+		common->Warning( "Ray traced sound: OpenAL refused the reverb: 0x%x", e );
+		alFailed = true;
+		soundSystemLocal.alDeleteEffects( 1, &effect );
+		effect = 0;
+		return;
+	}
+	memcpy( lastEffect, v, sizeof( lastEffect ) );
+	lastEffectTime = now;
+	effectSet = true;
+}
+
+/*
+===============
+idSoundTracer::FreeAL
+===============
+*/
+void idSoundTracer::FreeAL( void ) {
+	if ( filter ) {
+		soundSystemLocal.alDeleteFilters( 1, &filter );
+		filter = 0;
+	}
+	if ( effect ) {
+		soundSystemLocal.alDeleteEffects( 1, &effect );
+		effect = 0;
+	}
+	effectSet = false;
+}
+
+// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

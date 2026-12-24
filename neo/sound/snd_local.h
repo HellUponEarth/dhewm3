@@ -84,6 +84,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/UsercmdGen.h"
 #include "sound/efxlib.h"
 #include "sound/sound.h"
+#include "sound/snd_raytrace.h"	// Code Modification - Ray Traced Sound
 
 // demo sound commands
 typedef enum {
@@ -507,6 +508,10 @@ public:
 	float				distance;					// in meters, this may be the straight-line distance, or
 													// it may go through a chain of portals.  If there
 													// is not an open-portal path, distance will be > maxDistance
+	// Code Modification - Ray Traced Sound: what the rays found out about the way from this emitter to the listener
+	bool				portalBlocked;				// the portal chain goes through a closed door or a window
+	emitterAcoustics_t	acoustics;
+	// End of Code Modification - Ray Traced Sound
 
 	// a single soundEmitter can have many channels playing from the same point
 	idSoundChannel		channels[SOUND_MAX_CHANNELS];
@@ -555,6 +560,7 @@ public:
 typedef struct soundPortalTrace_s {
 	int		portalArea;
 	const struct soundPortalTrace_s	*prevStack;
+	bool	blocked;		// Code Modification - Ray Traced Sound: a closed door on the way to the next area
 } soundPortalTrace_t;
 
 class idSoundWorldLocal : public idSoundWorld {
@@ -650,6 +656,11 @@ public:
 	bool					listenerAreFiltersInitialized;
 	ALuint					listenerFilters[2]; // 0 - direct; 1 - send.
 	float					listenerSlotReverbGain;
+	// Code Modification - Ray Traced Sound
+	idSoundTracer *			tracer;				// NULL until s_rayTracing is on for the first time
+	bool					tracedReverb;		// mixer: the effect slot holds the tracer's reverb
+	bool					tracedFilters;		// mixer: sources may have the tracer's filter
+	// End of Code Modification - Ray Traced Sound
 
 	int						gameMsec;
 	int						game44kHz;
