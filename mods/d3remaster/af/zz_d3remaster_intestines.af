@@ -1,0 +1,393 @@
+// d3remaster intestines ragdoll (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
+// One bone body per gut segment, ball and socket joints with cone limits between them.
+
+articulatedFigure d3remaster_intestines {
+
+settings {
+	model "d3remaster_intestines"
+	skin ""
+	friction 0.02, 0.02, 0.9, 0.6
+	suspendSpeed 20, 30, 40, 60
+	noMoveTime 1.5
+	noMoveTranslation 6
+	noMoveRotation 8
+	minMoveTime -1
+	maxMoveTime 12
+	totalMass 8
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+}
+
+// the engine refuses a ragdoll whose first body does not move the origin joint
+body "seg0" {
+	joint "origin"
+	mod both
+	model bone( joint( "gut0" ), joint( "gut1" ), 1.84 )
+	origin bonecenter( "gut0", "gut1" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*origin -*gut1"
+}
+
+body "seg1" {
+	joint "gut1"
+	mod orientation
+	model bone( joint( "gut1" ), joint( "gut2" ), 1.84 )
+	origin bonecenter( "gut1", "gut2" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut1 -*gut2"
+}
+
+body "seg2" {
+	joint "gut2"
+	mod orientation
+	model bone( joint( "gut2" ), joint( "gut3" ), 1.84 )
+	origin bonecenter( "gut2", "gut3" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut2 -*gut3"
+}
+
+body "seg3" {
+	joint "gut3"
+	mod orientation
+	model bone( joint( "gut3" ), joint( "gut4" ), 1.84 )
+	origin bonecenter( "gut3", "gut4" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut3 -*gut4"
+}
+
+body "seg4" {
+	joint "gut4"
+	mod orientation
+	model bone( joint( "gut4" ), joint( "gut5" ), 1.84 )
+	origin bonecenter( "gut4", "gut5" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut4 -*gut5"
+}
+
+body "seg5" {
+	joint "gut5"
+	mod orientation
+	model bone( joint( "gut5" ), joint( "gut6" ), 1.84 )
+	origin bonecenter( "gut5", "gut6" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut5 -*gut6"
+}
+
+body "seg6" {
+	joint "gut6"
+	mod orientation
+	model bone( joint( "gut6" ), joint( "gut7" ), 1.84 )
+	origin bonecenter( "gut6", "gut7" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut6 -*gut7"
+}
+
+body "seg7" {
+	joint "gut7"
+	mod orientation
+	model bone( joint( "gut7" ), joint( "gut8" ), 1.84 )
+	origin bonecenter( "gut7", "gut8" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut7 -*gut8"
+}
+
+body "seg8" {
+	joint "gut8"
+	mod orientation
+	model bone( joint( "gut8" ), joint( "gut9" ), 1.84 )
+	origin bonecenter( "gut8", "gut9" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut8 -*gut9"
+}
+
+body "seg9" {
+	joint "gut9"
+	mod orientation
+	model bone( joint( "gut9" ), joint( "gut10" ), 1.84 )
+	origin bonecenter( "gut9", "gut10" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut9 -*gut10"
+}
+
+body "seg10" {
+	joint "gut10"
+	mod orientation
+	model bone( joint( "gut10" ), joint( "gut11" ), 1.84 )
+	origin bonecenter( "gut10", "gut11" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut10 -*gut11"
+}
+
+body "seg11" {
+	joint "gut11"
+	mod orientation
+	model bone( joint( "gut11" ), joint( "gut12" ), 1.84 )
+	origin bonecenter( "gut11", "gut12" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut11 -*gut12"
+}
+
+body "seg12" {
+	joint "gut12"
+	mod orientation
+	model bone( joint( "gut12" ), joint( "gut13" ), 1.84 )
+	origin bonecenter( "gut12", "gut13" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut12 -*gut13"
+}
+
+body "seg13" {
+	joint "gut13"
+	mod orientation
+	model bone( joint( "gut13" ), joint( "gut14" ), 1.84 )
+	origin bonecenter( "gut13", "gut14" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut13 -*gut14"
+}
+
+body "seg14" {
+	joint "gut14"
+	mod orientation
+	model bone( joint( "gut14" ), joint( "gut15" ), 1.84 )
+	origin bonecenter( "gut14", "gut15" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut14 -*gut15"
+}
+
+body "seg15" {
+	joint "gut15"
+	mod orientation
+	model bone( joint( "gut15" ), joint( "gut16" ), 1.84 )
+	origin bonecenter( "gut15", "gut16" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut15 -*gut16"
+}
+
+body "seg16" {
+	joint "gut16"
+	mod orientation
+	model bone( joint( "gut16" ), joint( "gut17" ), 1.84 )
+	origin bonecenter( "gut16", "gut17" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut16 -*gut17"
+}
+
+body "seg17" {
+	joint "gut17"
+	mod orientation
+	model bone( joint( "gut17" ), joint( "gut18" ), 1.84 )
+	origin bonecenter( "gut17", "gut18" )
+	density 0.25
+	friction 0.02, 0.02, 0.9
+	contents corpse
+	clipMask solid, corpse
+	selfCollision 0
+	containedJoints "*gut17"
+}
+
+ballAndSocketJoint "link1" {
+	body1 "seg1"
+	body2 "seg0"
+	anchor joint( "gut1" )
+	coneLimit bonedir( "gut0", "gut1" ), 55, bonedir( "gut1", "gut2" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link2" {
+	body1 "seg2"
+	body2 "seg1"
+	anchor joint( "gut2" )
+	coneLimit bonedir( "gut1", "gut2" ), 55, bonedir( "gut2", "gut3" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link3" {
+	body1 "seg3"
+	body2 "seg2"
+	anchor joint( "gut3" )
+	coneLimit bonedir( "gut2", "gut3" ), 55, bonedir( "gut3", "gut4" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link4" {
+	body1 "seg4"
+	body2 "seg3"
+	anchor joint( "gut4" )
+	coneLimit bonedir( "gut3", "gut4" ), 55, bonedir( "gut4", "gut5" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link5" {
+	body1 "seg5"
+	body2 "seg4"
+	anchor joint( "gut5" )
+	coneLimit bonedir( "gut4", "gut5" ), 55, bonedir( "gut5", "gut6" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link6" {
+	body1 "seg6"
+	body2 "seg5"
+	anchor joint( "gut6" )
+	coneLimit bonedir( "gut5", "gut6" ), 55, bonedir( "gut6", "gut7" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link7" {
+	body1 "seg7"
+	body2 "seg6"
+	anchor joint( "gut7" )
+	coneLimit bonedir( "gut6", "gut7" ), 55, bonedir( "gut7", "gut8" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link8" {
+	body1 "seg8"
+	body2 "seg7"
+	anchor joint( "gut8" )
+	coneLimit bonedir( "gut7", "gut8" ), 55, bonedir( "gut8", "gut9" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link9" {
+	body1 "seg9"
+	body2 "seg8"
+	anchor joint( "gut9" )
+	coneLimit bonedir( "gut8", "gut9" ), 55, bonedir( "gut9", "gut10" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link10" {
+	body1 "seg10"
+	body2 "seg9"
+	anchor joint( "gut10" )
+	coneLimit bonedir( "gut9", "gut10" ), 55, bonedir( "gut10", "gut11" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link11" {
+	body1 "seg11"
+	body2 "seg10"
+	anchor joint( "gut11" )
+	coneLimit bonedir( "gut10", "gut11" ), 55, bonedir( "gut11", "gut12" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link12" {
+	body1 "seg12"
+	body2 "seg11"
+	anchor joint( "gut12" )
+	coneLimit bonedir( "gut11", "gut12" ), 55, bonedir( "gut12", "gut13" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link13" {
+	body1 "seg13"
+	body2 "seg12"
+	anchor joint( "gut13" )
+	coneLimit bonedir( "gut12", "gut13" ), 55, bonedir( "gut13", "gut14" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link14" {
+	body1 "seg14"
+	body2 "seg13"
+	anchor joint( "gut14" )
+	coneLimit bonedir( "gut13", "gut14" ), 55, bonedir( "gut14", "gut15" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link15" {
+	body1 "seg15"
+	body2 "seg14"
+	anchor joint( "gut15" )
+	coneLimit bonedir( "gut14", "gut15" ), 55, bonedir( "gut15", "gut16" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link16" {
+	body1 "seg16"
+	body2 "seg15"
+	anchor joint( "gut16" )
+	coneLimit bonedir( "gut15", "gut16" ), 55, bonedir( "gut16", "gut17" )
+	friction 0.6
+}
+
+ballAndSocketJoint "link17" {
+	body1 "seg17"
+	body2 "seg16"
+	anchor joint( "gut17" )
+	coneLimit bonedir( "gut16", "gut17" ), 55, bonedir( "gut17", "gut18" )
+	friction 0.6
+}
+
+}

@@ -1,0 +1,24 @@
+// d3remaster intestines (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
+//
+// d3remaster_intestines           the model; anims "wriggle" (loops, for guts hanging out of a body)
+//                                 and "spill" (unrolls out of a wound, then hand over to wriggle)
+// d3remaster_gibs_intestines      a ragdoll of it to spawn in a belly wound and throw: spills out and
+//                                 piles up on the floor. "gut0" (the model origin) is the wound end.
+
+model d3remaster_intestines {
+	mesh						models/d3remaster/gore/intestines.md5mesh
+	anim af_pose				models/d3remaster/gore/intestines_wriggle.md5anim
+	anim wriggle				models/d3remaster/gore/intestines_wriggle.md5anim
+	anim spill					models/d3remaster/gore/intestines_spill.md5anim
+}
+
+entityDef d3remaster_gibs_intestines {
+	"spawnclass"				"idAFEntity_Generic"
+	"model"						"d3remaster_intestines"
+	"articulatedFigure"			"d3remaster_intestines"
+	"bleed"						"1"
+	"mtr_splat_flesh"			"d3remaster/gore/splat_floor1"
+	"smoke_wound_flesh"			"bloodwound.smoke"
+	"sleep"						"0"
+	"removeDelay"				"30"
+}
