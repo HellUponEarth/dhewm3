@@ -313,9 +313,11 @@ def base_color(color, spec, metal, wrap=True):
     if spec is None or metal.max() <= 0.0:
         return color
     m = metal[..., None]
-    # the average brightness of the area, so scratches and edge highlights painted into the specular
-    # map don't become glowing lines
-    lit = np.minimum(color + blur(spec, 8.0 * max(metal.shape) / 512.0, wrap) * 0.45, color * 1.4 + 0.03)
+    # the average over a wide area of metal only, so scratches and edge highlights painted into the
+    # specular map don't become glowing lines, while dark gun metal still gets a metal's brightness
+    size = 32.0 * max(metal.shape) / 512.0
+    level = blur(spec * m, size, wrap) / np.maximum(blur(metal, size, wrap), 1e-2)[..., None]
+    lit = color + level * 0.45
     lit = np.clip(lit, 0.0, 0.7)
     return color * (1.0 - m) + lit * m
 # End of Code Modification - D3R Texture Remaster
