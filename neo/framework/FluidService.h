@@ -55,7 +55,7 @@ typedef struct fluidSettings_s {
 	int						maxSurfaces;		// limit of render models
 	float					maxMsec;			// a step that takes longer lowers the number of particles
 	float					drySeconds;			// how long blood that came to rest stays 3D
-	float					cellSize;			// detail of the surface in units
+	float					cellSize;			// detail of the surface, about a unit
 	float					viewDistance;		// blood further from the view has no surface
 	const idMaterial *		material;
 } fluidSettings_t;

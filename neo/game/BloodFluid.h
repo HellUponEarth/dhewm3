@@ -70,6 +70,10 @@ public:
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
 
 	static bool			Enabled( void );
+	// Code Modification - Liquid Blood Only: true = no other blood effects (sprays, splats, wall runs, drips,
+	// blood on skin), this is the only blood (g_goreOldBlood 0 and the fluid works)
+	bool				Replaces( void );
+	// End of Code Modification - Liquid Blood Only
 
 	// bloodFluidTest: puts a bleeding wound where the player looks
 	void				Test( const idVec3 &origin, const idVec3 &dir, float flow, float seconds );
@@ -79,7 +83,8 @@ private:
 		MAX_WOUNDS				= 64,
 		MAX_WOUNDS_PER_ENTITY	= 10,
 		MAX_EMITS				= 256,
-		MAX_STAINS				= 768
+		MAX_BURSTS				= 96,
+		MAX_STAINS				= 1536
 	};
 
 	typedef struct fluidWound_s {
@@ -96,6 +101,16 @@ private:
 		float			phase;			// of the pulse
 		float			fraction;		// of a particle not emitted yet
 	} fluidWound_t;
+
+	// blood thrown out at once, on its way out
+	typedef struct fluidBurst_s {
+		idVec3			origin;
+		idVec3			dir;
+		float			radius;
+		float			spread;
+		float			speed;
+		int				count;
+	} fluidBurst_t;
 
 	// a door or lift model, kept until the map ends
 	typedef struct fluidMesh_s {
@@ -114,6 +129,7 @@ private:
 	int					nextReport;
 
 	idList<fluidWound_t> wounds;
+	idList<fluidBurst_t> bursts;
 	idList<fluidEmit_t>	emits;			// not handed over yet
 	idList<fluidStain_t> stains;		// waiting for their decal
 	idList<fluidMesh_t>	meshes;
@@ -125,6 +141,7 @@ private:
 	bool				WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const;
 	void				AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count );
 	void				ThinkWounds( float dt );
+	void				ThinkBursts( float dt );
 	void				UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfaces );
 	void				ThinkStains( void );
 	void				FindColliders( const idVec3 &viewOrigin );

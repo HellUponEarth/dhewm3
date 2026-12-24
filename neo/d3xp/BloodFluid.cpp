@@ -34,29 +34,36 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "BloodFluid.h"
 
+extern idCVar g_goreOldBlood;	// Code Modification - Liquid Blood Only (Gore.cpp)
+
 // Code Modification - Blood Fluid: See BloodFluid.h for the description.
 idBloodFluid	bloodFluid;
 
 static idCVar g_bloodFluid( "g_bloodFluid", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)" );
-static idCVar g_bloodFluidAmount( "g_bloodFluidAmount", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+// Code Modification - Liquid Blood Only: g_bloodFluidVolume, Limit, StepTime and Decals have new names because their old
+// ones are saved in every config that ran a build with the smaller defaults, and a saved value wins over a new default.
+static idCVar g_bloodFluidVolume( "g_bloodFluidVolume", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: how much comes out of a wound; g_gore raises it too", 0.0f, 10.0f );
-static idCVar g_bloodFluidMaxParticles( "g_bloodFluidMaxParticles", "8192", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"3D blood: most particles at a time; wounds bleed less when it gets full", 256, 65536 );
-static idCVar g_bloodFluidMaxMsec( "g_bloodFluidMaxMsec", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_bloodFluidLimit( "g_bloodFluidLimit", "16384", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"3D blood: most particles at a time; when it gets full, the oldest resting blood dries up at once", 256, 65536 );
+static idCVar g_bloodFluidStepTime( "g_bloodFluidStepTime", "10", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: when a step takes its threads longer than this, the particle limit goes down by itself", 1.0f, 50.0f );
+// End of Code Modification - Liquid Blood Only
 static idCVar g_bloodFluidDryTime( "g_bloodFluidDryTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: seconds blood that lies still stays 3D before only its decal is left", 0.5f, 120.0f );
 static idCVar g_bloodFluidDetail( "g_bloodFluidDetail", "0.8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"3D blood: size of a cell of the surface mesh in units; smaller is smoother and costs more", 0.5f, 2.0f );
-static idCVar g_bloodFluidMaxDecals( "g_bloodFluidMaxDecals", "10", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"3D blood: size of a cell of the surface mesh, about a unit; smaller is smoother and costs more", 0.5f, 2.0f );
+static idCVar g_bloodFluidDecals( "g_bloodFluidDecals", "24", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"3D blood: most decals made per frame; more wait their turn", 0, 256 );
 static idCVar g_bloodFluidDebug( "g_bloodFluidDebug", "0", CVAR_GAME | CVAR_BOOL,
 	"3D blood: prints particles, vertices and time once per second" );
 
 static const char *	FLUID_MATERIAL			= "d3remaster/gore/fluid";
-static const float	FLUID_PARTICLES_PER_FLOW = 26.0f;	// per second and unit of flow
-static const float	FLUID_BURST_PARTICLES	= 22.0f;	// per unit of amount
+static const float	FLUID_PARTICLES_PER_FLOW = 45.0f;	// per second and unit of flow
+static const float	FLUID_BURST_PARTICLES	= 40.0f;	// per unit of amount
+static const float	FLUID_BURST_RATE		= 7000.0f;	// particles per second of one burst
+static const float	FLUID_PARTICLE_VOLUME	= 3.8f;		// cubic units
 static const float	FLUID_MAX_FLOW			= 14.0f;
 static const float	FLUID_VIEW_DISTANCE		= 2048.0f;
 static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the blood down instead
@@ -84,8 +91,20 @@ idBloodFluid::Enabled
 ================
 */
 bool idBloodFluid::Enabled( void ) {
-	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidAmount.GetFloat() > 0.0f;
+	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidVolume.GetFloat() > 0.0f;
 }
+
+// Code Modification - Liquid Blood Only
+/*
+================
+idBloodFluid::Replaces
+================
+*/
+bool idBloodFluid::Replaces( void ) {
+	// Start() fails without the engine's service or the gore pack: then the old blood is better than none
+	return !g_goreOldBlood.GetBool() && Enabled() && Start();
+}
+// End of Code Modification - Liquid Blood Only
 
 /*
 ================
@@ -103,6 +122,7 @@ void idBloodFluid::Clear( void ) {
 	surfaceBounds.Clear();
 	wounds.Clear();
 	emits.Clear();
+	bursts.Clear();
 	stains.Clear();
 	meshes.Clear();
 	colliders.Clear();
@@ -298,9 +318,39 @@ void idBloodFluid::Burst( const idVec3 &origin, const idVec3 &dir, float spread,
 	if ( !Enabled() || amount <= 0.0f || !Start() ) {
 		return;
 	}
-	const float scale = g_bloodFluidAmount.GetFloat() * idMath::Sqrt( goreManager.Amount() );
+	if ( bursts.Num() >= MAX_BURSTS ) {
+		return;
+	}
+	const float scale = g_bloodFluidVolume.GetFloat() * idMath::Sqrt( goreManager.Amount() );
 	const int count = idMath::FtoiFast( Min( amount, 60.0f ) * FLUID_BURST_PARTICLES * scale );
-	AddEmit( origin, dir, vec3_zero, 1.0f + idMath::Sqrt( Min( amount, 60.0f ) ), spread, speed, idMath::ClampInt( 1, g_bloodFluidMaxParticles.GetInteger() / 4, count ) );
+	fluidBurst_t &b = bursts.Alloc();
+	b.origin = origin;
+	b.dir = dir;
+	b.radius = 1.0f + idMath::Sqrt( Min( amount, 60.0f ) );
+	b.spread = spread;
+	b.speed = speed;
+	b.count = idMath::ClampInt( 1, g_bloodFluidLimit.GetInteger() / 4, count );
+}
+
+/*
+================
+idBloodFluid::ThinkBursts
+
+A burst of a few thousand particles in one frame would start with all of them inside each other. It comes out
+over some frames instead, a gush instead of a pop.
+================
+*/
+void idBloodFluid::ThinkBursts( float dt ) {
+	for ( int i = bursts.Num() - 1; i >= 0; i-- ) {
+		fluidBurst_t &b = bursts[i];
+		const int count = Min( b.count, Max( 24, idMath::FtoiFast( FLUID_BURST_RATE * dt ) ) );
+		AddEmit( b.origin, b.dir, vec3_zero, b.radius, b.spread, b.speed, count );
+		b.count -= count;
+		b.speed *= 0.93f;		// what comes last is thrown less far, so the blood covers the way and not only its end
+		if ( b.count <= 0 ) {
+			bursts.RemoveIndex( i );
+		}
+	}
 }
 
 /*
@@ -378,7 +428,7 @@ idBloodFluid::ThinkWounds
 ================
 */
 void idBloodFluid::ThinkWounds( float dt ) {
-	const float amount = g_bloodFluidAmount.GetFloat() * idMath::Sqrt( goreManager.Amount() );
+	const float amount = g_bloodFluidVolume.GetFloat() * idMath::Sqrt( goreManager.Amount() );
 	for ( int i = wounds.Num() - 1; i >= 0; i-- ) {
 		fluidWound_t &w = wounds[i];
 		idEntity *ent = w.ent.GetEntity();
@@ -418,7 +468,9 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		if ( count > 0 ) {
 			w.fraction -= count;
 			const float speed = ( 50.0f + 55.0f * idMath::Sqrt( w.flow ) ) * pulse * ( 0.35f + 0.65f * fade );
-			AddEmit( pos + dir * 0.5f, dir, velocity, w.radius * 0.6f, 0.16f, speed, count );
+			// wide enough for that much blood at that speed; squeezed through less it would explode
+			const float need = idMath::Sqrt( w.flow * FLUID_PARTICLES_PER_FLOW * amount * FLUID_PARTICLE_VOLUME / ( idMath::PI * Max( speed, 20.0f ) ) );
+			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.6f, need ), 6.0f ), 0.16f, speed, count );
 		}
 	}
 }
@@ -471,7 +523,7 @@ idBloodFluid::ThinkStains
 ================
 */
 void idBloodFluid::ThinkStains( void ) {
-	int budget = g_bloodFluidMaxDecals.GetInteger();
+	int budget = g_bloodFluidDecals.GetInteger();
 	int done = 0;
 	for ( ; done < stains.Num() && budget > 0; done++ ) {
 		const fluidStain_t &s = stains[done];
@@ -645,6 +697,7 @@ void idBloodFluid::Think( void ) {
 	}
 	pendingTime = Min( pendingTime + dt, FLUID_MAX_STEP );
 	ThinkWounds( dt );
+	ThinkBursts( dt );
 	ThinkStains();
 
 	// the blood is a frame behind the game: what the threads worked on while the last frame was drawn
@@ -656,6 +709,10 @@ void idBloodFluid::Think( void ) {
 	}
 	UpdateSurfaces( surfaces, numSurfaces );
 	for ( int i = 0; i < numStains && stains.Num() < MAX_STAINS; i++ ) {
+		// a body that bursts touches thousands of places at once: when the queue gets long, the big stains matter
+		if ( stains.Num() > MAX_STAINS / 2 && newStains[i].size < 11.0f && ( i & 3 ) ) {
+			continue;
+		}
 		stains.Append( newStains[i] );
 	}
 
@@ -672,9 +729,9 @@ void idBloodFluid::Think( void ) {
 	for ( int i = 0; i < 3; i++ ) {
 		settings.gravity[i] = gravity[i];
 	}
-	settings.maxParticles = g_bloodFluidMaxParticles.GetInteger();
-	settings.maxSurfaces = 96;
-	settings.maxMsec = g_bloodFluidMaxMsec.GetFloat();
+	settings.maxParticles = g_bloodFluidLimit.GetInteger();
+	settings.maxSurfaces = 192;
+	settings.maxMsec = g_bloodFluidStepTime.GetFloat();
 	settings.drySeconds = g_bloodFluidDryTime.GetFloat();
 	settings.cellSize = g_bloodFluidDetail.GetFloat();
 	settings.viewDistance = FLUID_VIEW_DISTANCE;
