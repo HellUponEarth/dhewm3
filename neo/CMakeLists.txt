@@ -1057,6 +1057,7 @@ set(src_game
 	game/Projectile.cpp
 	game/ProcAnim.cpp
 	game/Gore.cpp	# Code Modification - Gore
+	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Dismember.cpp	# Code Modification - Dismemberment
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
@@ -1138,6 +1139,7 @@ set(src_d3xp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
+	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Dismember.cpp	# Code Modification - Dismemberment
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
