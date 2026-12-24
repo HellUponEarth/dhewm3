@@ -16,7 +16,7 @@ py -3 -m pip install numpy "pillow>=11.2" onnx onnxruntime-directml
 py -3 d3r.py --game "D:\GOGGames\DOOM 3" --work F:\d3r_work
 ```
 
-`--list` only counts, `--only <name> --no-pack` makes a sample, `--no-roe` leaves Resurrection of Evil out. A stopped
+`--map mars_city1` makes only what one level uses, everything else keeps the game's look. `--list` only counts, `--only <name> --no-pack` makes a sample, `--no-roe` leaves Resurrection of Evil out. A stopped
 run continues where it was. Start the mod from the launcher, or with `+set fs_addons "D:\GOGGames\DOOM 3\D3R"` (the full path); it works for
 both games. On Linux the folder name has to be lower case (`--mod .../d3r`).
 

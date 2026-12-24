@@ -351,7 +351,7 @@ def make_plain(job, img, net):
 XFORM = ("scale", "centerscale", "translate", "scroll", "rotate", "shear")
 
 
-def plan(fs, img, texts):
+def plan(fs, img, texts, only=None):
     """decides what every material becomes. Returns the texture sets, the other normal maps and the new texts"""
     sets, normals, extra, used = {}, {}, {}, set()
     new_texts, lit = {}, 0
@@ -366,6 +366,8 @@ def plan(fs, img, texts):
     for path, text in texts.items():
         edits = []
         for m in parse(text, path):
+            if only is not None and m.name not in only:
+                continue            # keeps the game's own material and pictures
             by = {k: [s for s in m.stages if s.blend == k and s.map] for k in LIT}
             words = set(m.words)
             decal = "decal_macro" in words or "polygonoffset" in words or "/decals/" in m.name
@@ -459,7 +461,7 @@ def plan(fs, img, texts):
 REF = re.compile(r"[A-Za-z0-9_\-/\\.]+[/\\][A-Za-z0-9_\-/\\.]+")
 
 
-def plain_images(fs, img, texts):
+def plain_images(fs, img, texts, only=None, pictures=()):
     """every other picture the game shows: named by the new materials, guis, defs, particles or skins"""
     names, materials = {}, set()
 
@@ -474,10 +476,16 @@ def plain_images(fs, img, texts):
         text = re.sub(r"(?im)^\s*((qer_)?editorimage|renderbump(flat)?)\b.*$", "", blank_comments(text))
         parsed += [(m, text) for m in parse(text, p)]
     for m, text in parsed:
+        if only is not None and m.name not in only:
+            continue
         for w in m.words + [w for s in m.stages for w in s.words + (REF.findall(text[s.map[0]:s.map[1]]) if s.map else [])]:
             if "/" in w or "\\" in w:
                 add(w, not w.startswith(("guis/", "models/")))
     materials.update(m.name for m, _ in parsed)
+    if only is not None:
+        for w in pictures:
+            add(w, False)
+        return sorted(names.items())
     for p in fs.files:
         if p.endswith((".gui", ".def", ".skin", ".prt", ".script", ".fx", ".pda")):
             for w in REF.findall(fs.read(p).decode("latin-1")):
@@ -485,6 +493,48 @@ def plain_images(fs, img, texts):
         elif p.startswith(("env/", "fonts/")) and p.endswith(".tga"):
             names[p] = False
     return sorted(names.items())
+
+
+def level_materials(fs, level, texts):
+    """the names one level uses, followed from its map through definitions, models, skins, particles, scripts and
+    guis: (material names, picture names). Everything the player can carry is part of every level."""
+    maps = [p for p in fs.files if p.startswith("maps/") and p.endswith("/%s.map" % level.lower())]
+    if not maps:
+        sys.exit("no level is called %s" % level)
+    decls = {}
+    for p in fs.files:
+        if p.endswith((".def", ".skin", ".prt", ".fx", ".af")):
+            w = [m[0].strip('"').lower().replace("\\", "/") for m in TOKEN.finditer(blank_comments(fs.read(p).decode("latin-1")))]
+            depth, start = 0, 0
+            for i, x in enumerate(w):
+                if x == "{":
+                    if depth == 0:
+                        start = i
+                    depth += 1
+                elif x == "}":
+                    depth -= 1
+                    if depth == 0 and start:
+                        decls.setdefault(w[start - 1], []).append(w[start:i])
+    materials = {m.name for p, text in texts.items() for m in parse(text, p)}
+    root = maps[0][:-4]
+    todo, seen = {root + ".map", root + ".proc", root + ".script", "player_doommarine"}, set()
+    while todo:
+        x = todo.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        found = set()
+        for d in decls.get(x, []) + decls.get(os.path.splitext(x)[0], []):
+            found.update(d)
+        if x in fs.files and (x.startswith(root) or x.endswith((".lwo", ".ase", ".md5mesh", ".gui"))):
+            data = fs.read(x).decode("latin-1").lower().replace("\\", "/")
+            # artists' own disk paths end in the game's folder: //server/doom/base/textures/...
+            found.update(r.split("/base/")[-1].lstrip("/") for r in REF.findall(data))
+            if x.endswith((".map", ".script")):
+                found.update(m[0].strip('"') for m in TOKEN.finditer(data) if not m[0][-1:].isdigit() or m[0][0] == '"')
+        found.update(os.path.splitext(f)[0] for f in list(found) if f.endswith((".tga", ".jpg")))
+        todo |= found - seen
+    return seen & materials, {s for s in seen if "/" in s}
 
 
 def merge_roe(fs):
@@ -600,6 +650,7 @@ def main():
     ap.add_argument("--mod", help="the mod folder to write (default: <game>/D3R)")
     ap.add_argument("--work", required=True, help="folder for the unpacked textures, on a disk with room")
     ap.add_argument("--only", action="append", default=[], help="only texture sets whose name contains this (a sample)")
+    ap.add_argument("--map", help="only what one level uses, e.g. mars_city1; everything else stays as it is")
     ap.add_argument("--no-roe", action="store_true", help="leave Resurrection of Evil out")
     ap.add_argument("--no-pack", action="store_true", help="stop after step 6")
     ap.add_argument("--list", action="store_true", help="only count what there is to do")
@@ -613,8 +664,11 @@ def main():
     files = os.path.join(a.work, "files")
     img = Images(fs, files)
     texts = merge_roe(fs)
-    sets, extra, new_texts = plan(fs, img, texts)
-    plain = plain_images(fs, img, {**texts, **new_texts})
+    only, pictures = level_materials(fs, a.map, texts) if a.map else (None, ())
+    if a.map:
+        print("%s uses %d materials" % (a.map, len(only)))
+    sets, extra, new_texts = plan(fs, img, texts, only)
+    plain = plain_images(fs, img, {**texts, **new_texts}, only, pictures)
     if a.only:
         hit = lambda s: any(o in s for o in a.only)
         sets, extra, plain = [s for s in sets if hit(s.d) or hit(s.name)], [], []
