@@ -32,7 +32,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 class idModelCarverLocal : public idModelCarver {
 public:
 	virtual bool			CanCarve( const idRenderModel *model ) const;
-	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, const idMaterial *stump,
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials,
 								carveOpening_t *openings, int maxOpenings, int &numOpenings );
 	virtual void			Free( idRenderModel *model );
 	virtual bool			FindCut( const idRenderModel *model, const carveHole_t &hole, float boneScale, const byte *canCut, carveCut_t &cut );
@@ -44,7 +44,7 @@ public:
 private:
 	static const idRenderModelMD5 *MD5( const idRenderModel *model );
 	static void				BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints );
-	static void				Read( const idRenderModelMD5 &model, const idMaterial *flesh, const idMaterial *stump, idCarveModel &out );
+	static void				Read( const idRenderModelMD5 &model, const carveMaterials_t *materials, idCarveModel &out );
 	static void				WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out );
 	static void				ShareMesh( const idMD5Mesh &in, idMD5Mesh &out );
 };
@@ -86,12 +86,16 @@ void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJoi
 	}
 }
 
-void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *flesh, const idMaterial *stump, idCarveModel &out ) {
+void idModelCarverLocal::Read( const idRenderModelMD5 &model, const carveMaterials_t *materials, idCarveModel &out ) {
 	idList<idJointMat> joints;
 	BindJoints( model, joints );
 	const int numJoints = joints.Num();
+	const idMaterial *flesh = materials ? materials->flesh : NULL;
+	const idMaterial *stump = materials ? materials->stump : NULL;
 	out.fleshShader = flesh;
 	out.stumpShader = stump;
+	out.boneShader = materials ? materials->bone : NULL;
+	out.bloodShader = materials ? materials->blood : NULL;
 	out.jointAxis.SetNum( numJoints );
 	out.jointOrigin.SetNum( numJoints );
 	out.jointParent.SetNum( numJoints );
@@ -111,9 +115,16 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *
 		} else if ( stump && in.shader == stump ) {
 			mesh->kind = CARVE_STUMP;
 		}
+		// Code Modification - Wound Detail: also without materials, because blood must not count as a body part
+		else if ( in.shader && out.boneShader == in.shader ) {
+			mesh->kind = CARVE_BONE;
+		} else if ( R_MeshDecals_IsDecalMaterial( in.shader ) ) {
+			mesh->kind = CARVE_BLOOD;
+		}
+		// End of Code Modification - Wound Detail
 		// eyes behind glass, glows and hair have no inside; nor do the caps of the remaster's limb stumps,
 		// which are hidden until a limb is gone
-		mesh->capped = in.shader && in.shader->Coverage() != MC_TRANSLUCENT && in.shader->GetCullType() != CT_TWO_SIDED &&
+		mesh->capped = in.shader && mesh->kind < CARVE_BONE && in.shader->Coverage() != MC_TRANSLUCENT && in.shader->GetCullType() != CT_TWO_SIDED &&
 			( mesh->kind != CARVE_SKIN || idStr::FindText( in.shader->GetName(), "stump", false ) < 0 );
 
 		if ( in.shader ) {
@@ -204,15 +215,15 @@ void idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &m
 idModelCarverLocal::Carve
 ====================
 */
-idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, const idMaterial *stump,
+idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials,
 		carveOpening_t *openings, int maxOpenings, int &numOpenings ) {
 	numOpenings = 0;
 	const idRenderModelMD5 *md5 = MD5( model );
-	if ( !md5 || !flesh || !stump ) {
+	if ( !md5 || !materials.flesh || !materials.stump ) {
 		return NULL;
 	}
 	idCarveModel carve;
-	Read( *md5, flesh, stump, carve );
+	Read( *md5, &materials, carve );
 	const int numJoints = carve.jointParent.Num();
 
 	bool changed = false;
@@ -298,7 +309,7 @@ bool idModelCarverLocal::FindCut( const idRenderModel *model, const carveHole_t 
 		return false;
 	}
 	idCarveModel carve;
-	Read( *md5, NULL, NULL, carve );
+	Read( *md5, NULL, carve );
 	idList<int> skip;
 	for ( int i = 0; i < carve.jointParent.Num(); i++ ) {
 		if ( !canCut[i] ) {
@@ -314,7 +325,7 @@ bool idModelCarverLocal::CutAtJoint( const idRenderModel *model, int child, int 
 		return false;
 	}
 	idCarveModel carve;
-	Read( *md5, NULL, NULL, carve );
+	Read( *md5, NULL, carve );
 	return carve.CutAtJoint( child, seed, cut );
 }
 
@@ -324,7 +335,7 @@ bool idModelCarverLocal::CheckCut( const idRenderModel *model, carveCut_t &cut )
 		return false;
 	}
 	idCarveModel carve;
-	Read( *md5, NULL, NULL, carve );
+	Read( *md5, NULL, carve );
 	return carve.CheckCut( cut );
 }
 
@@ -335,7 +346,7 @@ int idModelCarverLocal::JointBounds( const idRenderModel *model, const byte *joi
 		return 0;
 	}
 	idCarveModel carve;
-	Read( *md5, NULL, NULL, carve );
+	Read( *md5, NULL, carve );
 	return carve.JointBounds( joints, joint, bounds );
 }
 

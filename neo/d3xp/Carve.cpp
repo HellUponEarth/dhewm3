@@ -60,6 +60,13 @@ idCVar g_carveMaxPieces( "g_carveMaxPieces", "48", CVAR_GAME | CVAR_ARCHIVE | CV
 idCVar g_carvePerFrame( "g_carvePerFrame", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"holes cut per frame; the rest waits for the next frames", 1, 16 );
 
+// Code Modification - Wound Detail
+idCVar g_carveBlood( "g_carveBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"blood splattered on the skin and clothes around a hole: how far it reaches (0 = none)", 0.0f, 2.0f );
+idCVar g_carveDetail( "g_carveDetail", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"holes get a torn edge, and ribs show in chest wounds (0 = plain holes)" );
+// End of Code Modification - Wound Detail
+
 idCVar g_carveDebug( "g_carveDebug", "0", CVAR_GAME | CVAR_BOOL, "prints every hole and every cut" );
 
 static const char *	OP_KEY			= "carve_op_";
@@ -119,15 +126,17 @@ idCarveManager::Materials
 What the inside of this body looks like. They come with the gore pack (mods/d3remaster).
 ================
 */
-bool idCarveManager::Materials( idAnimatedEntity *ent, const idMaterial *&flesh, const idMaterial *&stump ) {
+bool idCarveManager::Materials( idAnimatedEntity *ent, carveMaterials_t &materials ) {
 	const char *model = ent->animator.ModelHandle()->Name();
 	const bool human = idStr::FindText( model, "zomb", false ) >= 0 || idStr::FindText( model, "/zsec", false ) >= 0 ||
 		idStr::FindText( model, "/zfat", false ) >= 0 || idStr::FindText( model, "/char", false ) >= 0 || idStr::FindText( model, "/npc", false ) >= 0;
 	const char *stumpName = ent->spawnArgs.GetString( "mtr_carve_stump", human ? "d3remaster/gore/carve_stump_human" : "d3remaster/gore/carve_stump_demon" );
 	const char *fleshName = ent->spawnArgs.GetString( "mtr_carve_flesh", "d3remaster/gore/carve_flesh" );
-	flesh = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, fleshName, false ) );
-	stump = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, stumpName, false ) );
-	if ( flesh && stump ) {
+	materials.flesh = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, fleshName, false ) );
+	materials.stump = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, stumpName, false ) );
+	materials.bone = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, ent->spawnArgs.GetString( "mtr_carve_bone", "d3remaster/gore/carve_bone" ), false ) );
+	materials.blood = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, ent->spawnArgs.GetString( "mtr_carve_blood", "d3remaster/gore/carve_blood" ), false ) );
+	if ( materials.flesh && materials.stump ) {
 		return true;
 	}
 	if ( !warned ) {
@@ -284,7 +293,7 @@ void idCarveManager::Test( idEntity *target, float radius, const char *shape ) {
 	carveHit_t hit;
 	if ( !target || !target->IsType( idAnimatedEntity::Type ) || !CanCarve( static_cast<idAnimatedEntity *>( target ) ) ||
 		!TraceHit( static_cast<idAnimatedEntity *>( target ), start, end, hit ) ) {
-		gameLocal.Printf( "carveTest: nothing to carve there\n" );
+		gameLocal.Printf( "carveTest: nothing to carve there (%s)\n", target ? target->name.c_str() : "no entity" );
 		return;
 	}
 	hit.volume = radius * radius * radius;
@@ -348,8 +357,8 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 		return;
 	}
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
-	const idMaterial *flesh, *stump;
-	if ( !CanCarve( ent ) || !Materials( ent, flesh, stump ) || ent->spawnArgs.GetInt( "carve_num" ) >= g_carveMaxHoles.GetInteger() ) {
+	carveMaterials_t materials;
+	if ( !CanCarve( ent ) || !Materials( ent, materials ) || ent->spawnArgs.GetInt( "carve_num" ) >= g_carveMaxHoles.GetInteger() ) {
 		return;
 	}
 	idModelCarver *carver = Carver();
@@ -390,6 +399,20 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 	op.hole.axis[1] = left * idMath::Cos( roll ) + down * idMath::Sin( roll );
 	op.hole.axis[2] = op.hole.axis[1].Cross( dir );
 
+	// Code Modification - Wound Detail: kept in the operation, so a loaded game looks the same whatever the cvars are now
+	op.hole.splat = 0.0f;
+	if ( g_carveBlood.GetFloat() > 0.0f ) {
+		// small wounds splash relatively far, but not even a rocket's hole paints more than a large monster
+		const float side = Min( op.hole.extents.y, op.hole.extents.z );
+		op.hole.splat = 1.0f + ( hit.slab ? 1.2f : idMath::ClampFloat( 0.7f, 2.4f, 9.0f / side ) ) * g_carveBlood.GetFloat();
+	}
+	op.hole.lip = g_carveDetail.GetBool() ? ( hit.slab ? 0.6f : 1.0f ) : 0.0f;
+	op.hole.ribs.Zero();
+	if ( g_carveDetail.GetBool() ) {
+		Ribs( ent, hit.joint, op.hole.center, op.hole.ribs );
+	}
+	// End of Code Modification - Wound Detail
+
 	// which bone is in the way has to be known before the chunk is gone
 	carveCut_t cut;
 	byte canCut[MAX_CARVE_JOINTS];
@@ -397,7 +420,7 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 
 	carveOpening_t openings[MAX_OPENINGS];
 	int numOpenings;
-	idRenderModel *carved = carver->Carve( model, &op, 1, flesh, stump, openings, MAX_OPENINGS, numOpenings );
+	idRenderModel *carved = carver->Carve( model, &op, 1, materials, openings, MAX_OPENINGS, numOpenings );
 	if ( carved ) {
 		AddOp( ent->spawnArgs, op );
 		SetModel( ent, carved );
@@ -414,6 +437,62 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 		Split( static_cast<idAFEntity_Base *>( ent ), cut, worldDir, 40.0f + radius * 15.0f );
 	}
 }
+
+// Code Modification - Wound Detail
+/*
+================
+idCarveManager::Ribs
+
+Whether there are ribs at a place in the bind pose, and which way they are stacked. The game knows where the
+chest and the head are from the monster's damage zones; the ribs are in the upper part of the line between
+them, the rest is belly. The result stays in the spawnArgs, because a part that came off has no damage zones.
+================
+*/
+void idCarveManager::Ribs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &center, idVec3 &ribs ) {
+	if ( !ent->spawnArgs.GetBool( "carve_ribs", "1" ) ) {
+		return;
+	}
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	const idRenderModel *model = ent->GetRenderEntity()->hModel;
+	idActor *actor = ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent ) : NULL;
+	if ( actor && idStr::Icmp( actor->GetDamageGroup( joint ), "chest" ) != 0 ) {
+		return;
+	}
+	if ( actor && !ent->spawnArgs.FindKey( "carve_spine" ) ) {
+		int neck = -1;
+		for ( int j = 0; j < modelDef->NumJoints() && neck < 0; j++ ) {
+			if ( idStr::Icmp( actor->GetDamageGroup( j ), "head" ) == 0 ) {
+				neck = j;
+			}
+		}
+		int waist = -1;
+		for ( int j = neck; j >= 0; j = modelDef->JointParents()[j] ) {
+			if ( idStr::Icmp( actor->GetDamageGroup( j ), "chest" ) == 0 ) {
+				waist = j;
+			}
+		}
+		idVec3 top( 0.0f, 0.0f, 0.0f ), bottom( 0.0f, 0.0f, 0.0f );
+		idMat3 axis;
+		if ( neck >= 0 && waist >= 0 ) {
+			Carver()->BindPose( model, neck, top, axis );
+			Carver()->BindPose( model, waist, bottom, axis );
+		}
+		ent->spawnArgs.Set( "carve_spine", va( "%f %f %f %f %f %f", bottom.x, bottom.y, bottom.z, top.x, top.y, top.z ) );
+	}
+	idVec3 bottom( 0.0f, 0.0f, 0.0f ), top( 0.0f, 0.0f, 0.0f );
+	sscanf( ent->spawnArgs.GetString( "carve_spine" ), "%f %f %f %f %f %f", &bottom.x, &bottom.y, &bottom.z, &top.x, &top.y, &top.z );
+	idVec3 spine = top - bottom;
+	const float length = spine.Normalize();
+	if ( length < 6.0f ) {
+		return;
+	}
+	const float along = ( center - bottom ) * spine;
+	const float beside = ( center - bottom - spine * along ).Length();
+	if ( along > length * 0.35f && along < length * 1.05f && ( actor || beside < length * 0.6f ) ) {
+		ribs = spine * idMath::ClampFloat( 1.6f, 4.5f, length * 0.115f );
+	}
+}
+// End of Code Modification - Wound Detail
 
 /*
 ================
@@ -442,7 +521,7 @@ void idCarveManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *opening
 		wound.seconds = 4.0f + o.radius * 1.5f;
 		bloodFluid.AddWound( wound );
 		// a new model starts without the blood that was projected on the old one
-		if ( i < 2 && splat[0] ) {
+		if ( i < 2 && splat[0] && g_carveBlood.GetFloat() <= 0.0f ) {		// Code Modification - Wound Detail: g_carveBlood is a better one
 			AddStain( ent, wound, 12.0f + o.radius * 5.0f, declManager->FindMaterial( splat ) );
 		}
 	}
@@ -555,8 +634,8 @@ idCarveManager::Split
 */
 bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push ) {
 	idModelCarver *carver = Carver();
-	const idMaterial *flesh, *stump;
-	if ( !Materials( ent, flesh, stump ) ) {
+	carveMaterials_t materials;
+	if ( !Materials( ent, materials ) ) {
 		return false;
 	}
 	// a body that is cut in two doesn't finish its death animation
@@ -642,8 +721,8 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 
 	carveOpening_t nearOpenings[MAX_OPENINGS], farOpenings[MAX_OPENINGS];
 	int numNear, numFar;
-	idRenderModel *nearModel = carver->Carve( model, &op, 1, flesh, stump, nearOpenings, MAX_OPENINGS, numNear );
-	idRenderModel *farModel = carver->Carve( model, &farOp, 1, flesh, stump, farOpenings, MAX_OPENINGS, numFar );
+	idRenderModel *nearModel = carver->Carve( model, &op, 1, materials, nearOpenings, MAX_OPENINGS, numNear );
+	idRenderModel *farModel = carver->Carve( model, &farOp, 1, materials, farOpenings, MAX_OPENINGS, numFar );
 	if ( !nearModel || !farModel ) {
 		carver->Free( nearModel );
 		carver->Free( farModel );
@@ -982,12 +1061,13 @@ void idCarveManager::Forget( idAnimatedEntity *ent ) {
 		ent->spawnArgs.Delete( va( "%s%d", OP_KEY, i ) );
 	}
 	ent->spawnArgs.Delete( "carve_num" );
+	ent->spawnArgs.Delete( "carve_spine" );
 }
 
 void idCarveManager::Restore( idAnimatedEntity *ent ) {
 	const int num = ent->spawnArgs.GetInt( "carve_num" );
-	const idMaterial *flesh, *stump;
-	if ( num <= 0 || !Carver() || !ent->animator.ModelHandle() || !Materials( ent, flesh, stump ) ) {
+	carveMaterials_t materials;
+	if ( num <= 0 || !Carver() || !ent->animator.ModelHandle() || !Materials( ent, materials ) ) {
 		return;
 	}
 	idList<carveOp_t> ops;
@@ -998,7 +1078,7 @@ void idCarveManager::Restore( idAnimatedEntity *ent ) {
 		}
 	}
 	int numOpenings;
-	idRenderModel *model = Carver()->Carve( ent->animator.ModelHandle(), ops.Ptr(), ops.Num(), flesh, stump, NULL, 0, numOpenings );
+	idRenderModel *model = Carver()->Carve( ent->animator.ModelHandle(), ops.Ptr(), ops.Num(), materials, NULL, 0, numOpenings );
 	if ( model ) {
 		SetModel( ent, model );
 	}
@@ -1009,9 +1089,9 @@ void idCarveManager::AddOp( idDict &args, const carveOp_t &op ) {
 	idStr text;
 	if ( !op.split ) {
 		const carveHole_t &h = op.hole;
-		text = va( "hole %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d", h.shape, h.center.x, h.center.y, h.center.z,
+		text = va( "hole %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %.9g %.9g %.9g %.9g %.9g", h.shape, h.center.x, h.center.y, h.center.z,
 			h.axis[0].x, h.axis[0].y, h.axis[0].z, h.axis[1].x, h.axis[1].y, h.axis[1].z, h.axis[2].x, h.axis[2].y, h.axis[2].z,
-			h.extents.x, h.extents.y, h.extents.z, h.noise, h.seed );
+			h.extents.x, h.extents.y, h.extents.z, h.noise, h.seed, h.splat, h.lip, h.ribs.x, h.ribs.y, h.ribs.z );
 	} else {
 		const carveCut_t &c = op.cut;
 		text = va( "cut %d %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %d %.9g %d %d %d ", c.joint, c.child,
@@ -1033,9 +1113,11 @@ bool idCarveManager::ReadOp( const char *text, carveOp_t &op ) {
 	op.fallback = 0;
 	carveHole_t &h = op.hole;
 	op.split = false;
-	if ( sscanf( text, "hole %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d", &h.shape, &h.center.x, &h.center.y, &h.center.z,
+	// the last five are missing in older savegames
+	if ( sscanf( text, "hole %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d %f %f %f %f %f", &h.shape, &h.center.x, &h.center.y, &h.center.z,
 			&h.axis[0].x, &h.axis[0].y, &h.axis[0].z, &h.axis[1].x, &h.axis[1].y, &h.axis[1].z, &h.axis[2].x, &h.axis[2].y, &h.axis[2].z,
-			&h.extents.x, &h.extents.y, &h.extents.z, &h.noise, &h.seed ) == 18 ) {
+			&h.extents.x, &h.extents.y, &h.extents.z, &h.noise, &h.seed,
+			&h.splat, &h.lip, &h.ribs.x, &h.ribs.y, &h.ribs.z ) >= 18 ) {
 		return h.extents.x > 0.0f && h.extents.y > 0.0f && h.extents.z > 0.0f;
 	}
 	carveCut_t &c = op.cut;

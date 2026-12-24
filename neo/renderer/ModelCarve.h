@@ -50,6 +50,14 @@ typedef struct carveOp_s {
 	void					SetKeepJoint( int j ) { keepJoint[j >> 3] |= 1 << ( j & 7 ); }
 } carveOp_t;
 
+// what the inside looks like. The last two may be NULL: an older gore pack doesn't have them.
+typedef struct carveMaterials_s {
+	const idMaterial *		flesh;
+	const idMaterial *		stump;
+	const idMaterial *		bone;			// Code Modification - Wound Detail: ribs
+	const idMaterial *		blood;			// Code Modification - Wound Detail: decal on the skin around a hole
+} carveMaterials_t;
+
 class idModelCarver {
 public:
 	virtual					~idModelCarver() {}
@@ -58,7 +66,7 @@ public:
 
 	// Applies the operations in order. Returns a new model, or NULL when nothing changed or nothing is left.
 	// openings (may be NULL): where the last operation broke through the skin, for the blood.
-	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, const idMaterial *stump,
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials,
 								carveOpening_t *openings, int maxOpenings, int &numOpenings ) = 0;
 	virtual void			Free( idRenderModel *model ) = 0;
 

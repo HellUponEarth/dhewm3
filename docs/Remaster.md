@@ -93,6 +93,14 @@ box or a blade shape, placed at the impact and pushed in along the shot, with a 
 image, the shadows, the ray and path tracer and for the next shot, which can pass through it. Holes on the same
 spot in one frame (shotgun pellets) become one bigger hole.
 
+Around the hole, blood is splattered over the skin and clothes, longer in the direction of the shot. It follows
+the body's own surface, so it moves with it, and it uses the same wet blood shading as the other decals. The rim
+is a swollen, torn lip of flesh instead of a clean edge, and holes in the chest show the ribs: they follow the
+shape of the monster's own skin, and the ribs that were hit are broken off. The layout (blood picture placed in the
+space of the hole, anatomy in the gap) follows Valve's GDC 2010 talk on the wounds of Left 4 Dead 2; the meshes
+are generated and the textures are ours (`tools/remaster/gore/make_wound_textures.py`). It needs the current gore
+pack.
+
 When a hole eats through a bone, the body is cut there: both ends get a stump with broken bone and the
 part that came off is an entity of its own (`idCarvedPiece`) with the ragdoll bodies of that part. It can be
 shot, holed and cut again. The living lose only arms this way; a neck, leg or waist is cut once the monster
@@ -104,6 +112,8 @@ carved. The pieces stay, like the corpses. Every hole and cut pours 3D blood.
 | `g_carve` | 1 | holes on; 0 is the old behaviour (single player only) |
 | `g_carveSplit` | 1 | bodies come apart where a hole goes through a bone |
 | `g_carveScale` | 1 | size of the holes |
+| `g_carveBlood` | 1 | reach of the blood splattered around a hole, 0 to 2; 0 = the older single stain |
+| `g_carveDetail` | 1 | torn edges and ribs; 0 = plain holes |
 | `g_carveLiving` | 1 | living monsters get holes too, not only the dead |
 | `g_carveBoneThickness` | 0.35 | how far past the bone a hole has to reach to cut it, as a share of the limb's thickness; lower = bodies come apart sooner |
 | `g_carveMinDamage` | 4 | weaker hits leave no hole |
@@ -113,11 +123,14 @@ carved. The pieces stay, like the corpses. Every hole and cut pours 3D blood.
 | `g_carveDebug` | 0 | prints every hole and cut |
 
 Defs: a damage def can set `carve_radius` and `carve_shape` (`sphere`, `box`, `blade`); a monster `carve 0`,
-`dismember 0`, `mtr_carve_flesh` and `mtr_carve_stump`. `carveTest [radius] [sphere|box|blade] [entity]` cuts a
+`dismember 0`, `mtr_carve_flesh`, `mtr_carve_stump`, `mtr_carve_bone`, `mtr_carve_blood` and
+`carve_ribs 0` (no ribs in its chest). `carveTest [radius] [sphere|box|blade] [entity]` cuts a
 hole where the player looks.
 
-Cost: 1 to 8 ms of CPU time in the frame of a hit (measured on stock monster meshes in the build container),
-and a few hundred more triangles on that monster. A monster without holes costs nothing extra to draw; one with
+Cost: about 3 to 11 ms of CPU time on average in the frame of a hit for the first hole, up to about 25 ms on a body
+with many holes (measured on stock monster meshes in the build container; the splatter, lips and ribs are roughly 1
+to 5 ms of that, `g_carveBlood 0` and `g_carveDetail 0` save it). A few thousand more triangles on that monster,
+with limits per body. A monster without holes costs nothing extra to draw; one with
 holes no longer shares its model with others. Savegames store the list of holes, not meshes, and cut them again
 on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Carve.*`.
 

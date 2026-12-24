@@ -111,7 +111,8 @@ private:
 
 	static bool			CanCarve( idAnimatedEntity *ent );
 	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, carveHit_t &hit );
-	bool				Materials( idAnimatedEntity *ent, const idMaterial *&flesh, const idMaterial *&stump );
+	bool				Materials( idAnimatedEntity *ent, carveMaterials_t &materials );
+	static void			Ribs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &center, idVec3 &ribs );	// Code Modification - Wound Detail
 	void				Add( idAnimatedEntity *ent, const carveHit_t &hit );
 	void				Process( const carveHit_t &hit );
 	void				SetModel( idAnimatedEntity *ent, idRenderModel *model );

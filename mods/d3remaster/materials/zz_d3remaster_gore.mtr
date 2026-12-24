@@ -509,6 +509,44 @@ d3remaster/gore/carve_stump_demon
 	bumpmap textures/d3remaster/gore/stump_demon_local.jpg
 	specularmap textures/d3remaster/gore/wet_s.tga
 }
+// Code Modification - Wound Detail: ribs behind a hole, and the blood on the skin and clothes around it
+// (g_carveDetail, g_carveBlood). The blood is a decal on a copy of the monster's own triangles; "flesh"
+// so that a shot at the blood still bleeds, noOverlays so that no other decal is projected on it.
+d3remaster/gore/carve_bone
+{
+	qer_editorimage textures/d3remaster/gore/wound_bone_d.jpg
+	flesh
+	twoSided
+	pbrParms 0.35 0
+	diffusemap textures/d3remaster/gore/wound_bone_d.jpg
+	bumpmap textures/d3remaster/gore/wound_bone_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+
+d3remaster/gore/carve_blood
+{
+	qer_editorimage textures/d3remaster/gore/wound_blood_d.tga
+	flesh
+	noOverlays
+	DECAL_MACRO
+	noShadows
+	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0	// like the other wet blood
+	decalThickness 2.0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wound_blood_d.tga clamp
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wound_blood_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+// End of Code Modification - Wound Detail
 // End of Code Modification - Carving
 
 d3remaster/gore/wet {

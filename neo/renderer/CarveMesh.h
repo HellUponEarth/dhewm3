@@ -46,7 +46,11 @@ typedef struct carveWeight_s {
 enum {
 	CARVE_SKIN = 0,				// original surface of the model
 	CARVE_FLESH,				// inside of a hole
-	CARVE_STUMP					// cross section where a body was cut in two
+	CARVE_STUMP,				// cross section where a body was cut in two
+	// Code Modification - Wound Detail: see the note above carveHole_t
+	CARVE_BONE,					// ribs behind a hole
+	CARVE_BLOOD					// a copy of the skin around a hole that carries the splatter, drawn as a decal
+	// End of Code Modification - Wound Detail
 };
 
 // Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
@@ -84,6 +88,16 @@ enum {
 	CARVE_BOX
 };
 
+// Code Modification - Wound Detail: what makes a hole look like a wound instead of a clean cut. The idea is
+// from Alex Vlachos, "Rendering Wounds in Left 4 Dead 2" (GDC 2010): the shape that removes the skin also
+// projects blood on the skin around it, fading with the distance in the shape's own space, and the hole is
+// filled with anatomy. There the anatomy is modelled by hand for fixed places; here it is made from the
+// monster's own surface, because a shot can land anywhere:
+//  - splat: the blood on skin and clothes
+//  - lip: the rim swells and tears, which hides the edge of the cut
+//  - ribs: follow the skin that the hole removes, a bit below it, so they fit every monster
+// End of Code Modification - Wound Detail
+
 // a chunk to remove, in bind pose model space
 typedef struct carveHole_s {
 	int						shape;			// CARVE_SPHERE (stretched by the extents) or CARVE_BOX
@@ -92,6 +106,11 @@ typedef struct carveHole_s {
 	idVec3					extents;		// half size along each axis
 	float					noise;			// 0 = smooth, 0.15 = torn
 	int						seed;
+	// Code Modification - Wound Detail: 0 = without it
+	float					splat;			// how far the blood reaches, 1 = the edge of the hole
+	float					lip;			// size of the torn edge, 1 = normal
+	idVec3					ribs;			// along the spine; its length is the distance from rib to rib
+	// End of Code Modification - Wound Detail
 } carveHole_t;
 
 // a cut through the bone from joint to child
@@ -129,6 +148,8 @@ public:
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
 	const idMaterial *		stumpShader;
+	const idMaterial *		boneShader;		// NULL = no ribs
+	const idMaterial *		bloodShader;	// NULL = no blood on the skin
 
 	idVec3					VertPos( const idCarveMesh &mesh, int vert ) const;
 
@@ -153,6 +174,7 @@ private:
 	class idField;
 	typedef struct capPoint_s {
 		idVec3				pos;
+		idVec3				normal;		// sum over the skin next to it, out of the body
 		int					mesh;
 		int					vert;
 	} capPoint_t;
@@ -169,6 +191,12 @@ private:
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
 	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					AddBone( const carveCut_t &cut, bool keepFar );
+	// Code Modification - Wound Detail
+	void					BuildRibs( const carveHole_t &hole, idCarveMesh &ribs ) const;
+	void					BuildLip( const carveHole_t &hole, const idList<capPoint_t> &points, const int *loop, int num );
+	void					BuildSplat( const carveHole_t &hole );
+	int						AddOffsetVert( idCarveMesh &mesh, const idList<carveWeight_t> &weights, const idVec3 &offset, const idVec2 &uv ) const;
+	// End of Code Modification - Wound Detail
 	float					LimbRadius( const carveCut_t &cut ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };
