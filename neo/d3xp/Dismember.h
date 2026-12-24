@@ -59,6 +59,8 @@ public:
 	// End of Code Modification - Explosive Gore
 	// Code Modification - Guts: guts pour out of a joint; also used when a body is torn in half ( Carve.cpp )
 	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );
+	// while a level loads
+	static void			PrecacheGuts( void );
 	// End of Code Modification - Guts
 
 private:

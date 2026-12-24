@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Carve.h"	// Code Modification - Carving
+#include "Dismember.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
@@ -1084,6 +1085,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	idDismember::PrecacheGuts();	// Code Modification - Guts
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();

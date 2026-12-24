@@ -104,6 +104,24 @@ bool idGutStrand::FindJoints( void ) {
 
 /*
 =====================
+idGutStrand::Precache
+
+While a level loads: keeps the model and its textures in memory, so that the first spill does not stutter.
+=====================
+*/
+void idGutStrand::Precache( const char *defName ) {
+	const idDict *def = gameLocal.FindEntityDefDict( defName, false );
+	if ( !def || !def->GetString( "model" )[0] ) {
+		return;
+	}
+	const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, def->GetString( "model" ), false ) );
+	if ( modelDef ) {
+		modelDef->Touch();
+	}
+}
+
+/*
+=====================
 idGutStrand::Throw
 =====================
 */
@@ -114,7 +132,13 @@ idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandl
 	}
 	// ask the model before spawning: "def_guts" of a monster can name any gib
 	const idDeclModelDef *modelDef = static_cast<const idDeclModelDef *>( declManager->FindType( DECL_MODELDEF, def->GetString( "model" ), false ) );
-	if ( !modelDef || !modelDef->FindJoint( "gut18" ) ) {
+	if ( !modelDef || !modelDef->ModelHandle() ) {
+		return NULL;
+	}
+	// A level change empties the models it does not use but keeps their declarations: without loading the model
+	// again, FindJoint read a joint list that was gone and crashed at the first spill of the next level.
+	modelDef->Touch();
+	if ( !modelDef->FindJoint( "gut18" ) ) {
 		return NULL;
 	}
 	idDict args;

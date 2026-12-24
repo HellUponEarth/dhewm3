@@ -47,6 +47,7 @@ public:
 	virtual void			Think( void );
 	int						StartTime( void ) const { return startTime; }
 
+	static void				Precache( const char *defName );
 	// NULL when the entityDef is not the intestine model (then it is a gib to throw).
 	// body NULL = thrown free; wound is a point in the world, axis the one of the joint it hangs from
 	static idGutStrand *	Throw( const char *defName, idEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, bool loop );

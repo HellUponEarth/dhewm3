@@ -577,6 +577,17 @@ void idDismember::SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &
 
 /*
 =====================
+idDismember::PrecacheGuts
+=====================
+*/
+void idDismember::PrecacheGuts( void ) {
+	if ( g_guts.GetBool() && !gameLocal.isMultiplayer && g_gutsGib.GetString()[0] ) {
+		idGutStrand::Precache( g_gutsGib.GetString() );
+	}
+}
+
+/*
+=====================
 idDismember::ThrowGuts
 
 One strand: idGutStrand when the def is the intestine model, else the def as a gib.
