@@ -30,6 +30,83 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FileSystem.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
+
+// Code Modification - Quake 4 Support: Quake 4 sound shaders use a few keys of their own and name most
+// samples without an extension. Written from the shipped .sndshd files.
+
+/*
+===============
+Q4_ParseSoundShaderKey
+
+Returns true when the key was a Quake 4 one and has been consumed.
+===============
+*/
+static bool Q4_ParseSoundShaderKey( idLexer &src, const idToken &key, soundShaderParms_t &parms ) {
+	idToken token;
+	if ( !key.Icmp( "volumeDb" ) ) {
+		// same unit as Doom 3's "volume"
+		parms.volume = src.ParseFloat();
+		return true;
+	}
+	if ( !key.Icmp( "shakeData" ) ) {
+		// precomputed per-channel shake amplitudes; the engine measures shakes from the samples itself
+		src.SkipRestOfLine();
+		return true;
+	}
+	if ( !key.Icmp( "frequencyshift" ) ) {
+		// "min,max" pitch range (one value means a fixed pitch); a random pitch in it is picked
+		// each time the shader starts on a channel
+		float lo = src.ParseFloat();
+		float hi = lo;
+		if ( src.CheckTokenString( "," ) ) {
+			hi = src.ParseFloat();
+		}
+		if ( hi < lo ) {
+			float t = lo; lo = hi; hi = t;
+		}
+		parms.q4.shiftMin = lo;
+		parms.q4.shiftMax = hi;
+		return true;
+	}
+	if ( !key.Icmp( "no_shakes" ) ) {
+		parms.shakes = 0.0f;
+		return true;
+	}
+	if ( !key.Icmp( "frequentlyused" ) || !key.Icmp( "voForPlayer" ) || !key.Icmp( "noRandomStart" ) || !key.Icmp( "causeRumble" ) ) {
+		// streaming / voice-over hints with no Doom 3 counterpart
+		return true;
+	}
+	return false;
+}
+
+/*
+===============
+Q4_ResolveSamplePath
+
+Quake 4 lists samples as "sound/foo/bar" without an extension. Adds the extension of the file that
+exists (.wav first, then .ogg). Returns false for tokens that aren't sample paths.
+===============
+*/
+static bool Q4_ResolveSamplePath( idToken &token ) {
+	if ( token.Find( '/' ) < 0 && token.Find( '\\' ) < 0 ) {
+		return false;
+	}
+	idStr ext;
+	token.ExtractFileExtension( ext );
+	if ( ext.Length() ) {
+		return false;
+	}
+	idStr name = token;
+	name.BackSlashesToSlashes();
+	name.SetFileExtension( ".wav" );
+	if ( fileSystem->FindFile( name ) == FIND_NO ) {
+		name.SetFileExtension( ".ogg" );
+	}
+	token = name;
+	return true;
+}
+// End of Code Modification - Quake 4 Support
 
 /*
 ===============
@@ -159,6 +236,10 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 	parms.shakes = 0;
 	parms.soundShaderFlags = 0;
 	parms.soundClass = 0;
+	// Code Modification - Game Profiles: no Quake 4 pitch shift unless the shader sets one
+	parms.q4.frequencyShift = 0.0f;
+	parms.q4.shiftMin = parms.q4.shiftMax = 0.0f;
+	// End of Code Modification - Game Profiles
 
 	speakerMask = 0;
 	altSound = NULL;
@@ -183,6 +264,11 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 		else if ( token == "}" ) {
 			break;
 		}
+		// Code Modification - Quake 4 Support: Quake 4 only keys
+		else if ( Com_IsQuake4() && Q4_ParseSoundShaderKey( src, token, parms ) ) {
+			continue;
+		}
+		// End of Code Modification - Quake 4 Support
 		// minimum number of sounds
 		else if ( !token.Icmp( "minSamples" ) ) {
 			maxSamples = idMath::ClampInt( src.ParseInt(), SOUND_MAX_LIST_WAVS, maxSamples );
@@ -332,7 +418,8 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 				leadins[ numLeadins ] = soundSystemLocal.soundCache->FindSound( token.c_str(), onDemand );
 				numLeadins++;
 			}
-		} else if ( token.Find( ".wav", false ) != -1 || token.Find( ".ogg", false ) != -1 ) {
+		} else if ( token.Find( ".wav", false ) != -1 || token.Find( ".ogg", false ) != -1
+					|| ( Com_IsQuake4() && Q4_ResolveSamplePath( token ) ) ) { // Code Modification - Quake 4 Support: samples without extension
 			// add to the wav list
 			if ( soundSystemLocal.soundCache && numEntries < maxSamples ) {
 				token.BackSlashesToSlashes();
@@ -356,6 +443,13 @@ bool idSoundShader::ParseShader( idLexer &src ) {
 				numEntries++;
 			}
 		} else {
+			// Code Modification - Quake 4 Support: skip keys we don't know instead of rejecting the shader
+			if ( Com_IsQuake4() ) {
+				common->DPrintf( "sound shader '%s': skipping unknown key '%s'\n", GetName(), token.c_str() );
+				src.SkipRestOfLine();
+				continue;
+			}
+			// End of Code Modification - Quake 4 Support
 			src.Warning( "unknown token '%s'", token.c_str() );
 			return false;
 		}

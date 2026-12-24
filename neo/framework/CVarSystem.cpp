@@ -63,6 +63,12 @@ private:
 	idStr					resetString;			// resetting will change to this value
 	idStr					valueString;			// value
 	idStr					descriptionString;		// description
+	// Code Modification - Original Doom 3: value for this run only, see CVar_Override()
+	bool					overridden;
+	bool					hasSavedString;			// false = the config had no value, take the default once the variable is registered
+	idStr					savedString;			// the player's own value, written to the config
+	idStr					overrideString;
+	// End of Code Modification - Original Doom 3
 
 	virtual void			InternalSetString( const char *newValue );
 	virtual void			InternalServerSetString( const char *newValue );
@@ -77,6 +83,7 @@ idInternalCVar::idInternalCVar
 ============
 */
 idInternalCVar::idInternalCVar( void ) {
+	overridden = hasSavedString = false; // Code Modification - Original Doom 3
 }
 
 /*
@@ -85,6 +92,7 @@ idInternalCVar::idInternalCVar
 ============
 */
 idInternalCVar::idInternalCVar( const char *newName, const char *newValue, int newFlags ) {
+	overridden = hasSavedString = false; // Code Modification - Original Doom 3
 	nameString = newName;
 	name = nameString.c_str();
 	valueString = newValue;
@@ -108,6 +116,7 @@ idInternalCVar::idInternalCVar
 ============
 */
 idInternalCVar::idInternalCVar( const idCVar *cvar ) {
+	overridden = hasSavedString = false; // Code Modification - Original Doom 3
 	nameString = cvar->GetName();
 	name = nameString.c_str();
 	valueString = cvar->GetString();
@@ -195,6 +204,12 @@ void idInternalCVar::Update( const idCVar *cvar ) {
 
 		// the code is now specifying a variable that the user already set a value for, take the new value as the reset value
 		resetString = cvar->GetString();
+		// Code Modification - Original Doom 3: a game cvar that was overridden before the game library registered it
+		if ( overridden && !hasSavedString ) {
+			savedString = resetString;
+			hasSavedString = true;
+		}
+		// End of Code Modification - Original Doom 3
 		descriptionString = cvar->GetDescription();
 		description = descriptionString.c_str();
 		valueMin = cvar->GetMinValue();
@@ -363,6 +378,13 @@ idInternalCVar::Reset
 */
 void idInternalCVar::Reset( void ) {
 	valueString = resetString;
+	// Code Modification - Original Doom 3: the player's value is reset, the override stays in effect
+	if ( overridden ) {
+		savedString = resetString;
+		hasSavedString = true;
+		valueString = overrideString;
+	}
+	// End of Code Modification - Original Doom 3
 	value = valueString.c_str();
 	UpdateValue();
 }
@@ -464,6 +486,10 @@ public:
 	void					RegisterInternal( idCVar *cvar );
 	idInternalCVar *		FindInternal( const char *name ) const;
 	void					SetInternal( const char *name, const char *value, int flags );
+	// Code Modification - Original Doom 3
+	void					Override( const char *name, const char *value );
+	void					EndOverrides( void );
+	// End of Code Modification - Original Doom 3
 
 private:
 	bool					initialized;
@@ -555,6 +581,58 @@ void idCVarSystemLocal::SetInternal( const char *name, const char *value, int fl
 		cvarHash.Add( hash, cvars.Append( internal ) );
 	}
 }
+
+// Code Modification - Original Doom 3
+/*
+============
+idCVarSystemLocal::Override
+
+Overriding a variable again (the engine was reloaded, which executes the config again) keeps the
+value that was saved the first time.
+============
+*/
+void idCVarSystemLocal::Override( const char *name, const char *value ) {
+	idInternalCVar *internal = FindInternal( name );
+	const bool existed = ( internal != NULL );
+	if ( !existed ) {
+		SetInternal( name, value, 0 );
+		internal = FindInternal( name );
+	}
+	if ( !internal->overridden ) {
+		internal->overridden = true;
+		internal->hasSavedString = existed;
+		internal->savedString = internal->valueString;
+	}
+	internal->overrideString = value;
+	internal->InternalSetString( value );
+}
+
+/*
+============
+idCVarSystemLocal::EndOverrides
+============
+*/
+void idCVarSystemLocal::EndOverrides( void ) {
+	for ( int i = 0; i < cvars.Num(); i++ ) {
+		idInternalCVar *cvar = cvars[i];
+		if ( !cvar->overridden ) {
+			continue;
+		}
+		cvar->overridden = false;
+		if ( cvar->hasSavedString ) {
+			cvar->InternalSetString( cvar->savedString );
+		}
+	}
+}
+
+void CVar_Override( const char *name, const char *value ) {
+	localCVarSystem.Override( name, value );
+}
+
+void CVar_EndOverrides( void ) {
+	localCVarSystem.EndOverrides();
+}
+// End of Code Modification - Original Doom 3
 
 /*
 ============
@@ -857,7 +935,10 @@ void idCVarSystemLocal::WriteFlaggedVariables( int flags, const char *setCmd, id
 	for( int i = 0; i < cvars.Num(); i++ ) {
 		idInternalCVar *cvar = cvars[i];
 		if ( cvar->GetFlags() & flags ) {
-			f->Printf( "%s %s \"%s\"\n", setCmd, cvar->GetName(), cvar->GetString() );
+			// Code Modification - Original Doom 3: the config keeps the player's own value
+			const char *value = ( cvar->overridden && cvar->hasSavedString ) ? cvar->savedString.c_str() : cvar->GetString();
+			f->Printf( "%s %s \"%s\"\n", setCmd, cvar->GetName(), value );
+			// End of Code Modification - Original Doom 3
 		}
 	}
 }

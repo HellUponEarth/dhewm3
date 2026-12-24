@@ -160,6 +160,17 @@ typedef struct renderEntity_s {
 	int						forceUpdate;			// force an update (NOTE: not a bool to keep this struct a multiple of 4 bytes)
 	int						timeGroup;
 	int						xrayIndex;
+
+	// Code Modification - Game Profiles: Quake 4 render entity extras. Appended after everything Doom 3
+	// game code knows, so the layout before it is unchanged; the engine reads it only under the Quake 4
+	// profile. Prey's block, when added, goes before this one (agreed between the two ports).
+	struct {
+		const idMaterial *	overlayShader;			// model drawn a second time with this material (powerup shells)
+		int					suppressSurfaceMask;	// bit n hides surface n of the model (first 32 surfaces)
+		int					suppressLOD;			// keep full detail; this engine has no model LODs
+		float				shadowLODDistance;		// unused: no shadow LODs here
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderEntity_t;
 
 
@@ -209,6 +220,14 @@ typedef struct renderLight_s {
 	const idMaterial *		shader;				// NULL = either lights/defaultPointLight or lights/defaultProjectedLight
 	float					shaderParms[MAX_ENTITY_SHADER_PARMS];		// can be used in any way by shader
 	idSoundEmitter *		referenceSound;		// for shader sound tables, allowing effects to vary with sounds
+
+	// Code Modification - Game Profiles: Quake 4 render light extras, appended like renderEntity_t::q4.
+	struct {
+		float				detailLevel;		// light LOD level set by the game; every light is drawn here
+		bool				noDynamicShadows;	// only the static world casts shadows from this light
+		bool				globalLight;		// map-wide light, not limited to the areas it touches
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderLight_t;
 
 

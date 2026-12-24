@@ -31,6 +31,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "sound/snd_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
+
+// Code Modification - Game Profiles: picks Quake 4 shader pitch shifts
+static idRandom q4PitchRandom;
+// End of Code Modification - Game Profiles
 
 /*
 ===================
@@ -180,6 +185,7 @@ void idSoundChannel::Clear( void ) {
 	leadinSample = NULL;
 	trigger44kHzTime = 0;
 	stopped = false;
+	q4Pitch = 1.0f; // Code Modification - Game Profiles
 	for( j = 0; j < 6; j++ ) {
 		lastV[j] = 0.0f;
 	}
@@ -422,6 +428,14 @@ void idSoundEmitterLocal::OverrideParms( const soundShaderParms_t *base,
 		out->soundClass = base->soundClass;
 	}
 	out->soundShaderFlags = base->soundShaderFlags | over->soundShaderFlags;
+	// Code Modification - Game Profiles: Quake 4 pitch override; Doom 3 game code never fills q4,
+	// so it is only read under the quake4 profile
+	if ( Com_IsQuake4() ) {
+		out->q4.frequencyShift = ( over->q4.frequencyShift > 0.0f ) ? over->q4.frequencyShift : base->q4.frequencyShift;
+		out->q4.shiftMin = base->q4.shiftMin;
+		out->q4.shiftMax = base->q4.shiftMax;
+	}
+	// End of Code Modification - Game Profiles
 }
 
 /*
@@ -824,6 +838,18 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 	} else {
 		chan->disallowSlow = !allowSlow;
 	}
+
+	// Code Modification - Game Profiles: Quake 4 pitch, picked once per start like the shader's range implies
+	chan->q4Pitch = 1.0f;
+	if ( Com_IsQuake4() ) {
+		if ( chan->parms.q4.frequencyShift > 0.0f ) {
+			chan->q4Pitch = chan->parms.q4.frequencyShift;
+		} else if ( chan->parms.q4.shiftMax > 0.0f ) {
+			chan->q4Pitch = chan->parms.q4.shiftMin + ( chan->parms.q4.shiftMax - chan->parms.q4.shiftMin ) * q4PitchRandom.RandomFloat();
+		}
+		chan->q4Pitch = idMath::ClampFloat( 0.25f, 4.0f, chan->q4Pitch );
+	}
+	// End of Code Modification - Game Profiles
 
 	ResetSlowChannel( chan );
 
