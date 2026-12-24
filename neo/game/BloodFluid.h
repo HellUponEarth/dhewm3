@@ -25,6 +25,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_BLOODFLUID_H__
 #define __GAME_BLOODFLUID_H__
 
+#include "framework/FluidService.h"
+
 // Code Modification - Blood Fluid: 3D blood that pours out of wounds.
 //
 // Wounds bleed particles of a real fluid simulation: the blood flies, falls, spreads into pools, runs down
@@ -68,6 +70,65 @@ public:
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
 
 	static bool			Enabled( void );
+
+	// bloodFluidTest: puts a bleeding wound where the player looks
+	void				Test( const idVec3 &origin, const idVec3 &dir, float flow, float seconds );
+
+private:
+	enum {
+		MAX_WOUNDS				= 64,
+		MAX_WOUNDS_PER_ENTITY	= 10,
+		MAX_EMITS				= 256,
+		MAX_STAINS				= 768
+	};
+
+	typedef struct fluidWound_s {
+		idEntityPtr<idEntity> ent;
+		bool			attached;		// has an entity: ends when that is gone
+		jointHandle_t	joint;
+		idVec3			localOrigin;	// in the space of the joint, the entity or the world
+		idVec3			localDir;
+		idVec3			lastOrigin;		// world, to give the blood the motion of the body
+		float			radius;
+		float			flow;
+		float			total;			// seconds
+		float			left;
+		float			phase;			// of the pulse
+		float			fraction;		// of a particle not emitted yet
+	} fluidWound_t;
+
+	// a door or lift model, kept until the map ends
+	typedef struct fluidMesh_s {
+		cmHandle_t		handle;
+		int				mesh;
+	} fluidMesh_t;
+
+	idFluidService *	service;
+	bool				serviceChecked;
+	bool				running;		// the level is loaded into the service
+	const idMaterial *	material;
+	idRandom			rnd;
+	int					lastTime;
+	float				pendingTime;	// not simulated yet
+	int					nextBodyRun;
+	int					nextReport;
+
+	idList<fluidWound_t> wounds;
+	idList<fluidEmit_t>	emits;			// not handed over yet
+	idList<fluidStain_t> stains;		// waiting for their decal
+	idList<fluidMesh_t>	meshes;
+	idList<qhandle_t>	surfaceDefs;	// by surface index, -1 = none
+	idList<idBounds>	surfaceBounds;
+	idList<fluidCollider_t> colliders;
+
+	bool				Start( void );
+	bool				WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const;
+	void				AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count );
+	void				ThinkWounds( float dt );
+	void				UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfaces );
+	void				ThinkStains( void );
+	void				FindColliders( const idVec3 &viewOrigin );
+	int					MeshForModel( cmHandle_t handle );
 };
 
 extern idBloodFluid		bloodFluid;

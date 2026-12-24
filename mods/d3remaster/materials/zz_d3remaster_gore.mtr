@@ -482,3 +482,31 @@ d3remaster/gore/wet {
 	bumpmap textures/d3remaster/gore/wet_local.jpg
 	specularmap makeIntensity( textures/d3remaster/gore/wet_d.jpg )
 }
+
+// Code Modification - Blood Fluid: the surface of the 3D blood (g_bloodFluid, neo/game/BloodFluid.cpp), an
+// opaque mesh. The same blood as the wet decals above: metalness 0, F0 0.022 (IOR 1.35), roughness 0.05. There
+// is no surface behind it to tint, so its colour is what that tint comes to in blood of this thickness: the
+// nearly black red of deep blood, raised a little so it can be seen (the user's wish of 2026-12-24). Keep it
+// this dark: a light red here is the "strawberry jam" the decals had once.
+d3remaster/gore/fluid
+{
+	nonsolid
+	noimpact
+	noShadows
+	pbrParms 0.05 0
+	{
+		blend diffusemap
+		map _white
+		red 0.17
+		green 0.006
+		blue 0.007
+	}
+	{
+		blend specularmap
+		map _white
+		red 0.022
+		green 0.022
+		blue 0.022
+	}
+}
+// End of Code Modification - Blood Fluid

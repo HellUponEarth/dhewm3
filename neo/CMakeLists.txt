@@ -768,6 +768,8 @@ set(src_framework
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/FluidService.cpp # Code Modification - Blood Fluid
+	framework/fluid/FluidSim.cpp # Code Modification - Blood Fluid
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
