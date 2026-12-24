@@ -107,7 +107,9 @@ void main() {
 			float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * fw.shadow.z;
 			target += ( tt * cos( a ) + bb * sin( a ) ) * r;
 		}
-		color *= TraceShadow( origin, target );
+		// Code Modification - Quake 4 Vulkan: lights with renderLight_t::q4.noDynamicShadows
+		color *= TraceShadowMask( origin, target, ( flags & FORWARD_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW );
+		// End of Code Modification - Quake 4 Vulkan
 	}
 	// additive: the alpha of the framebuffer stays
 	outColor = vec4( max( color, vec3( 0.0 ) ), 0.0 );

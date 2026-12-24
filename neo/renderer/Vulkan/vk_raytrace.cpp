@@ -33,6 +33,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // costs less than tracking which ones could be refit. The TLAS is rebuilt every frame from the instance
 // table (moving entities just change their transforms), on the async compute queue when there is one;
 // each frame slot has its own TLAS, so a frame in flight never sees the next one's build.
+// Code Modification - Animated Geometry: skinned meshes are the exception: they keep topology, so their
+// BLAS is refit each frame (VK_RefitBlas), which was measured far cheaper than a build per surface.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
@@ -48,6 +50,15 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 idCVar r_vkShowBlas( "r_vkShowBlas", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print the BLAS builds of every view (static / dynamic counts and triangles, instances)" );
 // End of Code Modification - Ray Tracing Statistics
+// Code Modification - Animated Geometry: skinned meshes (r_vkStreamAnimated) keep one BLAS per entity surface
+// and frame slot and refit it to the new pose. 33 zombies on screen spent 19 to 35 ms a frame in full BLAS
+// builds (delta1, 1080p, 2026-12-23); a refit only moves the bounding boxes of the existing tree.
+idCVar r_vkBlasRefit( "r_vkBlasRefit", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: refit the BLASes of animated models from frame to frame instead of building new ones" );
+idCVar r_vkBlasRefitRebuild( "r_vkBlasRefitRebuild", "30", CVAR_RENDERER | CVAR_INTEGER,
+	"Vulkan renderer: refits of an animated model's BLAS before a full rebuild (a tree refit for poses far from the one "
+	"it was built for traces slower)", 1, 1000 );
+// End of Code Modification - Animated Geometry
 idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
@@ -63,7 +74,19 @@ typedef struct {
 typedef struct {
 	nvrhi::rt::IAccelStruct *		as;
 	nvrhi::rt::GeometryDesc			geometry;
+	nvrhi::rt::AccelStructBuildFlags	flags;		// Code Modification - Animated Geometry: PerformUpdate for a refit
 } vkBlasBuild_t;
+
+// Code Modification - Animated Geometry: the refittable BLAS of an animated entity surface
+typedef struct {
+	nvrhi::rt::AccelStructHandle	as;
+	uint32_t						numVerts;
+	uint32_t						numIndexes;
+	int								refits;			// since the last full build
+	uint64_t						lastSerial;		// frame that last built or refit it
+	uint64_t						version;		// Code Modification - Kept Pose Streaming: snapshot it was built from
+} vkRefitBlas_t;
+// End of Code Modification - Animated Geometry
 
 static struct {
 	bool										initialized;
@@ -73,6 +96,10 @@ static struct {
 	nvrhi::rt::AccelStructHandle				tlas[VK_MAX_FRAMES];
 	uint32_t									tlasCapacity[VK_MAX_FRAMES];
 	std::vector<vkDynamicBlas_t>				dynamicBlas[VK_MAX_FRAMES];
+	// Code Modification - Animated Geometry: per frame slot, so a refit never touches a BLAS a frame in flight
+	// traces against
+	std::unordered_map<uint64_t, vkRefitBlas_t>	refitBlas[VK_MAX_FRAMES];
+	// End of Code Modification - Animated Geometry
 
 	// this frame, captured on the main thread for the recording threads
 	std::vector<vkBlasBuild_t>					builds;
@@ -109,6 +136,7 @@ void VK_RT_Shutdown( void ) {
 		vkrt.tlas[i] = nullptr;
 		vkrt.tlasCapacity[i] = 0;
 		vkrt.dynamicBlas[i].clear();
+		vkrt.refitBlas[i].clear();	// Code Modification - Animated Geometry
 	}
 	vkrt.frameTlas = vkrt.builtTlas = NULL;
 }
@@ -212,16 +240,76 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 		return NULL;
 	}
 	vkrt.staticBlas[slot] = as;
-	vkBlasBuild_t build = { as, geometry };
+	vkBlasBuild_t build = { as, geometry, desc.buildFlags };
 	vkrt.builds.push_back( build );
 	return as;
 }
 
+// Code Modification - Animated Geometry: this frame slot's BLAS of an animated entity surface, refit when the
+// topology is the one it was built with, else built anew. Another view of the same frame reuses it as is
+// (same pose). NULL when r_vkBlasRefit is off, so the caller uses the per frame pool.
+static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, const vkGpuGeometry_t &geo ) {
+	if ( !key || !r_vkBlasRefit.GetBool() ) {
+		return NULL;
+	}
+	std::unordered_map<uint64_t, vkRefitBlas_t> &pool = vkrt.refitBlas[vkr.frameIndex];
+	vkRefitBlas_t &entry = pool[key];
+	if ( entry.as && entry.lastSerial == vkr.frameSerial ) {
+		return entry.as;
+	}
+	// Code Modification - Kept Pose Streaming: the snapshot this slot's BLAS was built from is unchanged (a
+	// corpse at rest), so it is used as it is, without a refit
+	if ( entry.as && version != 0 && entry.version == version && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes ) {
+		entry.lastSerial = vkr.frameSerial;
+		return entry.as;
+	}
+	// End of Code Modification - Kept Pose Streaming
+	nvrhi::rt::GeometryDesc geometry = VK_BlasGeometry( geo, true );
+	geometry.setFlags( nvrhi::rt::GeometryFlags::None );
+	const nvrhi::rt::AccelStructBuildFlags base = nvrhi::rt::AccelStructBuildFlags::AllowUpdate
+		| nvrhi::rt::AccelStructBuildFlags::PreferFastTrace;
+	bool update = entry.as && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes
+		&& entry.refits < r_vkBlasRefitRebuild.GetInteger();
+	if ( !entry.as || entry.numVerts != geo.numVerts || entry.numIndexes != geo.numIndexes ) {
+		nvrhi::rt::AccelStructDesc desc;
+		desc.setDebugName( "animated BLAS" );
+		desc.addBottomLevelGeometry( geometry );
+		desc.setBuildFlags( base );
+		entry.as = vkr.device->createAccelStruct( desc );
+		entry.numVerts = geo.numVerts;
+		entry.numIndexes = geo.numIndexes;
+		if ( !entry.as ) {
+			pool.erase( key );
+			return NULL;
+		}
+	}
+	entry.refits = update ? entry.refits + 1 : 0;
+	entry.lastSerial = vkr.frameSerial;
+	entry.version = version;	// Code Modification - Kept Pose Streaming
+	vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
+	vkrt.builds.push_back( build );
+	return entry.as;
+}
+
+// the BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
+// each alive until the command lists that use it have finished
+static void VK_EvictRefitBlas( void ) {
+	std::unordered_map<uint64_t, vkRefitBlas_t> &pool = vkrt.refitBlas[vkr.frameIndex];
+	const uint64_t keepFrames = 8 * VK_MAX_FRAMES;
+	for ( std::unordered_map<uint64_t, vkRefitBlas_t>::iterator it = pool.begin(); it != pool.end(); ) {
+		if ( it->second.lastSerial + keepFrames < vkr.frameSerial ) {
+			it = pool.erase( it );
+		} else {
+			++it;
+		}
+	}
+}
+// End of Code Modification - Animated Geometry
+
 static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
 	for ( size_t i = 0; i < vkrt.builds.size(); i++ ) {
 		const vkBlasBuild_t &b = vkrt.builds[i];
-		nvrhi::rt::AccelStructBuildFlags flags = b.as->getDesc().buildFlags;
-		cmd->buildBottomLevelAccelStruct( b.as, &b.geometry, 1, flags );
+		cmd->buildBottomLevelAccelStruct( b.as, &b.geometry, 1, b.flags );	// Code Modification - Animated Geometry: per build flags
 	}
 }
 
@@ -245,6 +333,8 @@ int VK_RT_AddPasses( int scenePass ) {
 		vkrt.builtTlas = NULL;
 		return -1;
 	}
+
+	VK_EvictRefitBlas();	// Code Modification - Animated Geometry
 
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
@@ -276,12 +366,17 @@ int VK_RT_AddPasses( int scenePass ) {
 			if ( it != frameDynamic.end() ) {
 				blas = it->second;
 			} else {
+				// Code Modification - Animated Geometry: skinned meshes refit their own BLAS
+				blas = VK_RefitBlas( VK_Scene_GeometryRefitKey( (int)inst.geometry ), VK_Scene_GeometryRefitVersion( (int)inst.geometry ), geo );	// Code Modification - Kept Pose Streaming: + version
+				if ( !blas ) {
+				// End of Code Modification - Animated Geometry
 				blas = VK_DynamicBlas( geo, dynamicUsed );
 				if ( blas ) {
-					vkBlasBuild_t build = { blas, VK_BlasGeometry( geo, true ) };
+					vkBlasBuild_t build = { blas, VK_BlasGeometry( geo, true ), nvrhi::rt::AccelStructBuildFlags::PreferFastBuild };
 					build.geometry.setFlags( nvrhi::rt::GeometryFlags::None );
 					vkrt.builds.push_back( build );
 				}
+				}	// Code Modification - Animated Geometry
 				frameDynamic[inst.geometry] = blas;
 			}
 		} else {
@@ -303,6 +398,20 @@ int VK_RT_AddPasses( int scenePass ) {
 			| ( ( inst.flags & VK_INSTANCE_RT_ONLY ) ? 0 : VK_RT_MASK_VISIBLE )
 			// Code Modification - Vulkan Renderer Stage 7b: what particles collide with
 			| ( ( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_DECAL ) ) ? 0 : VK_RT_MASK_SOLID );
+		// Code Modification - Quake 4 Vulkan: world geometry also answers lights that only take world shadows,
+		// and an entity past its renderEntity_t::q4.shadowLODDistance casts no shadow (it is still seen by
+		// reflections and GI)
+		if ( desc.instanceMask & VK_RT_MASK_SHADOW ) {
+			const viewEntity_t *space = VK_Scene_InstanceSpace( (int)i );
+			if ( space && space->hModel && space->hModel->IsStaticWorldModel() ) {
+				desc.instanceMask |= VK_RT_MASK_WORLD_SHADOW;
+			} else if ( space && space->q4ShadowLODDistance > 0.0f && backEnd.viewDef
+				&& ( space->origin - backEnd.viewDef->renderView.vieworg ).LengthSqr()
+					> space->q4ShadowLODDistance * space->q4ShadowLODDistance ) {
+				desc.instanceMask &= ~VK_RT_MASK_SHADOW;
+			}
+		}
+		// End of Code Modification - Quake 4 Vulkan
 		desc.instanceContributionToHitGroupIndex = 0;
 		// Doom 3 shadows don't depend on facing (shadow volumes cap both sides)
 		desc.flags = nvrhi::rt::InstanceFlags::TriangleCullDisable
@@ -336,11 +445,23 @@ int VK_RT_AddPasses( int scenePass ) {
 
 	// Code Modification - Ray Tracing Statistics
 	if ( r_vkShowBlas.GetBool() ) {
-		int staticBuilds = 0, dynamicBuilds = 0;
-		uint64_t staticTris = 0, dynamicTris = 0;
+		int staticBuilds = 0, dynamicBuilds = 0, refits = 0, animatedBuilds = 0;
+		uint64_t staticTris = 0, dynamicTris = 0, refitTris = 0;
 		for ( size_t i = 0; i < vkrt.builds.size(); i++ ) {
 			const nvrhi::rt::GeometryTriangles &t = vkrt.builds[i].geometry.geometryData.triangles;
-			if ( vkrt.builds[i].as->getDesc().buildFlags == nvrhi::rt::AccelStructBuildFlags::PreferFastBuild ) {
+			// Code Modification - Animated Geometry: refits and full builds of the animated BLASes
+			const nvrhi::rt::AccelStructBuildFlags f = vkrt.builds[i].flags;
+			if ( ( f & nvrhi::rt::AccelStructBuildFlags::AllowUpdate ) != nvrhi::rt::AccelStructBuildFlags::None ) {
+				if ( ( f & nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) != nvrhi::rt::AccelStructBuildFlags::None ) {
+					refits++;
+				} else {
+					animatedBuilds++;
+				}
+				refitTris += t.indexCount / 3;
+				continue;
+			}
+			// End of Code Modification - Animated Geometry
+			if ( f == nvrhi::rt::AccelStructBuildFlags::PreferFastBuild ) {
 				dynamicBuilds++;
 				dynamicTris += t.indexCount / 3;
 			} else {
@@ -351,6 +472,11 @@ int VK_RT_AddPasses( int scenePass ) {
 		common->Printf( "BLAS %s view: %d static builds (%llu tris), %d dynamic builds (%llu tris), %d instances, %d static BLASes kept\n",
 			VK_Backend_IsHistoryView() ? "main" : "sub", staticBuilds, (unsigned long long)staticTris, dynamicBuilds,
 			(unsigned long long)dynamicTris, (int)vkrt.instances.size(), (int)vkrt.staticBlas.size() );
+		// Code Modification - Animated Geometry
+		common->Printf( "BLAS %s view: animated %d refits + %d full builds (%llu tris), %d animated BLASes kept\n",
+			VK_Backend_IsHistoryView() ? "main" : "sub", refits, animatedBuilds, (unsigned long long)refitTris,
+			(int)vkrt.refitBlas[vkr.frameIndex].size() );
+		// End of Code Modification - Animated Geometry
 	}
 	// End of Code Modification - Ray Tracing Statistics
 

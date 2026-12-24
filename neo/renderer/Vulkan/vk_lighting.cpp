@@ -109,7 +109,7 @@ typedef struct {
 	float		fog[4];			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } vkCompositeParms_t;
 
-static struct {
+static struct vkLightingState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gives anonymous structs of the same variable name in different files one shared constructor (vk_meshlod.cpp also has a vkl)
 	bool							initialized;
 
 	nvrhi::ShaderHandle				cullCS, ssdoCS, blurCS, lightCS, compositeVS, compositePS;
@@ -584,6 +584,11 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		if ( vLight->lightDef && vLight->parallel ) {
 			base.flags |= VK_LIGHT_PARALLEL;
 		}
+		// Code Modification - Quake 4 Vulkan: renderLight_t::q4.noDynamicShadows (render snapshot)
+		if ( vLight->q4NoDynamicShadows ) {
+			base.flags |= VK_LIGHT_WORLD_SHADOWS;
+		}
+		// End of Code Modification - Quake 4 Vulkan
 
 		for ( int s = 0; s < lightShader->GetNumStages(); s++ ) {
 			const shaderStage_t *stage = lightShader->GetStage( s );

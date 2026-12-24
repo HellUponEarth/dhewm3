@@ -43,6 +43,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Material.h"
 #include "sound/sound.h"
 
+#include "framework/DeclGuide.h" // Code Modification - Quake 4 Support
+#include "framework/DeclEffect.h" // Code Modification - Quake 4 Effects
+#include "framework/DeclQ4Types.h" // Code Modification - Quake 4 Support
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "framework/DeclManager.h"
 
 /*
@@ -663,6 +668,18 @@ int idDeclFile::LoadAndParse() {
 			break;
 		}
 
+		// Code Modification - Quake 4 Support: "guide [type] <name> <guideName>( args )" builds the decl
+		// from a template in guides/*.guide instead of a braced body.
+		bool fromGuide = false;
+		if ( Com_IsQuake4() && token.Icmp( "guide" ) == 0 ) {
+			fromGuide = true;
+			if ( !src.ReadToken( &token ) ) {
+				src.Warning( "Type without definition at end of file" );
+				break;
+			}
+		}
+		// End of Code Modification - Quake 4 Support
+
 		declType_t identifiedType = DECL_MAX_TYPES;
 
 		// get the decl type from the type name
@@ -717,6 +734,26 @@ int idDeclFile::LoadAndParse() {
 
 		name = token;
 
+		// Code Modification - Quake 4 Support: Build the decl text "<type> <name> { expanded }" from the
+		// guide, and expand inlineGuide calls inside ordinary decl bodies.
+		idStr q4DeclText;
+		bool useQ4DeclText = false;
+		if ( fromGuide ) {
+			idStr body;
+			if ( !DeclGuide_ExpandCall( src, body ) ) {
+				continue;
+			}
+			q4DeclText = declManagerLocal.GetDeclNameFromType( identifiedType );
+			q4DeclText += " ";
+			q4DeclText += name;
+			q4DeclText += " ";
+			q4DeclText += body;
+			DeclGuide_ExpandInline( q4DeclText, fileName ); // a guide body may itself use inline guides
+			useQ4DeclText = true;
+			size = src.GetFileOffset() - startMarker;
+		} else {
+		// End of Code Modification - Quake 4 Support
+
 		// make sure there's a '{'
 		if ( !src.ReadToken( &token ) ) {
 			src.Warning( "Type without definition at end of file" );
@@ -731,6 +768,17 @@ int idDeclFile::LoadAndParse() {
 		// now take everything until a matched closing brace
 		src.SkipBracedSection();
 		size = src.GetFileOffset() - startMarker;
+
+		// Code Modification - Quake 4 Support
+			if ( Com_IsQuake4() ) {
+				idStr text( buffer + startMarker, 0, size );
+				if ( text.Find( "inlineGuide", false ) >= 0 && DeclGuide_ExpandInline( text, fileName ) ) {
+					q4DeclText = text;
+					useQ4DeclText = true;
+				}
+			}
+		}
+		// End of Code Modification - Quake 4 Support
 
 		// look it up, possibly getting a newly created default decl
 		reparse = false;
@@ -759,6 +807,11 @@ int idDeclFile::LoadAndParse() {
 			newDecl->textSource = NULL;
 		}
 
+		// Code Modification - Quake 4 Support: guide-built text replaces the raw file text
+		if ( useQ4DeclText ) {
+			newDecl->SetTextLocal( q4DeclText.c_str(), q4DeclText.Length() );
+		} else
+		// End of Code Modification - Quake 4 Support
 		newDecl->SetTextLocal( buffer + startMarker, size );
 		newDecl->sourceFile = this;
 		newDecl->sourceTextOffset = startMarker;
@@ -834,6 +887,24 @@ void idDeclManagerLocal::Init( void ) {
 	RegisterDeclType( "video",				DECL_VIDEO,			idDeclAllocator<idDeclVideo> );
 	RegisterDeclType( "audio",				DECL_AUDIO,			idDeclAllocator<idDeclAudio> );
 
+	// Code Modification - Quake 4 Support: Quake 4 materials are built from guides, which must be known
+	// before the first material file is parsed.
+	if ( Com_IsQuake4() ) {
+		DeclGuide_LoadAll();
+	}
+	// End of Code Modification - Quake 4 Support
+
+	// Code Modification - Engine Modules: game-specific decl types before the first folder is parsed
+	EngineModules_RegisterDecls( this );
+
+	// Code Modification - Quake 4 Effects: effects/*.fx is an engine decl type under the Quake 4
+	// profile, the game only plays them through the effect system.
+	if ( Com_IsQuake4() ) {
+		DeclEffect_Register( this );
+		DeclQ4Types_Register( this ); // Code Modification - Quake 4 Support: materialType, lipSync
+	}
+	// End of Code Modification - Quake 4 Effects
+
 	RegisterDeclFolder( "materials",		".mtr",				DECL_MATERIAL );
 	RegisterDeclFolder( "skins",			".skin",			DECL_SKIN );
 	RegisterDeclFolder( "sound",			".sndshd",			DECL_SOUND );
@@ -883,6 +954,7 @@ idDeclManagerLocal::Shutdown
 ===================
 */
 void idDeclManagerLocal::Shutdown( void ) {
+	DeclGuide_Clear(); // Code Modification - Quake 4 Support
 	int			i, j;
 	idDeclLocal *decl;
 
@@ -922,6 +994,11 @@ idDeclManagerLocal::Reload
 ===================
 */
 void idDeclManagerLocal::Reload( bool force ) {
+	// Code Modification - Quake 4 Support: edited guides must be picked up by the reparsed decls
+	if ( Com_IsQuake4() ) {
+		DeclGuide_LoadAll();
+	}
+	// End of Code Modification - Quake 4 Support
 	for ( int i = 0; i < loadedFiles.Num(); i++ ) {
 		loadedFiles[i]->Reload( force );
 	}
@@ -1011,10 +1088,22 @@ void idDeclManagerLocal::RegisterDeclFolder( const char *folder, const char *ext
 	}
 
 	// scan for decl files
+	// Code Modification - Quake 4 Decl Folders: Quake 4 keeps its decl files in subfolders
+	// (materials/common/common_guis.mtr, ...), which the flat Doom 3 scan never loads.
+	const bool recursive = Com_IsQuake4();
+	if ( recursive ) {
+		fileList = fileSystem->ListFilesTree( declFolder->folder, declFolder->extension, true );
+	} else
+	// End of Code Modification - Quake 4 Decl Folders
 	fileList = fileSystem->ListFiles( declFolder->folder, declFolder->extension, true );
 
 	// load and parse decl files
 	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
+		// Code Modification - Quake 4 Decl Folders: the tree listing already holds the full relative path.
+		if ( recursive ) {
+			fileName = fileList->GetFile( i );
+		} else
+		// End of Code Modification - Quake 4 Decl Folders
 		fileName = declFolder->folder + "/" + fileList->GetFile( i );
 
 		// check whether this file has already been loaded

@@ -812,7 +812,13 @@ static bool VK_CreateDevice( void ) {
 
 static void VK_DestroySwapchain( void ) {
 	if ( native.device ) {
-		native.device.waitIdle();
+		// Code Modification - Vulkan Device Lost: a lost device throws here too (crash on exit with
+		// 0xC0000409 after heavy frames, 2026-12-23); the swapchain is destroyed anyway, as in VK_Cleanup
+		try {
+			native.device.waitIdle();
+		} catch ( ... ) {
+		}
+		// End of Code Modification - Vulkan Device Lost
 	}
 	for ( int i = 0; i < VK_MAX_SWAPCHAIN_IMAGES; i++ ) {
 		vkr.swapFramebuffers[i] = nullptr;

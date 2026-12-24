@@ -27,6 +27,10 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
 | `r_vkDynResMin` / `r_vkDynResMax` | `0.75` / `1` | Range of the dynamic resolution scale per axis. The scaler waits for frames at a new scale before it changes again and has a dead band (down above the target, up below 80% of it). |
 | `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
+| `r_vkStreamAnimated` | `1` | Geometry of animated models (md5 monsters) that changed in the last two frames is streamed (one copy per block and view, no meshlets) instead of being copied into the static pools with a new trace-optimised BLAS every frame. Its BLAS is refit (see `r_vkBlasRefit`). 0 = the old path (33 animated zombies: 174 static BLAS builds a frame, 26.5 ms GPU). |
+| `r_vkBlasRefit` / `r_vkBlasRefitRebuild` | `1` / `30` | Each animated entity surface keeps one BLAS per frame slot and refits it to the new pose; a full rebuild after 30 refits or when the topology changes. `r_vkShowBlas` prints the refit counts. 0 = a fast build per surface every frame. |
+| `r_skipUnchangedPose` | `1` | An update of an animated entity with the same joints and parms as the last one keeps its skinned snapshot, so a corpse at rest stops being skinned (and its BLAS refit) every frame. A new overlay (blood on the body) forces the next update through. A kept snapshot of an entity the game still updates stays on the streamed animated path (not the static pools, LOD or meshlet culling) and reuses its BLAS without a refit; resting corpses vanished on the static path in build 1224b. 0 = skin again on every update, as before. |
+| `r_vkParticleStopAtHit` | `1` | With particle collisions on, a particle of a stage whose material has the `particleStopAtHit` keyword (the remaster's blood drops and spray) vanishes at its first hit instead of bouncing back up head first. Not `noImpact`: stock sparks, blood sprays and debris use that and keep bouncing. 0 = it bounces like other particles. |
 | `r_vkSceneMeshletMB` | `160` | Size of the meshlet pools of static geometry (`vid_restart`). |
 | `r_vkMaxClusters` | `1048576` | Clusters the visibility buffer can draw per frame, per list (opaque, alpha tested). |
 | `r_vkOcclusionCulling` | `1` | Two phase HZB occlusion culling; `0` draws everything in the frustum (for comparisons). |
@@ -69,15 +73,20 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
 | `r_vkSoftParticles` | `1` | Particles fade where they meet the opaque scene and near the camera instead of cutting hard lines (needs `r_useSoftParticles 1`). |
 | `r_vkParticleLighting` / `r_vkParticleShadowedLights` / `r_vkParticleLightMin` | `1` / `4` / `0.05` | Smoke, steam and dust take the light of their place (lights with ray traced shadows plus the indirect light; needs `r_vkGI` or the fog), lights with a shadow ray per particle system, least light. |
-| `r_vkEmbers` / `r_vkEmberCount` / `r_vkEmberMax` | `1` / `3000` / `32768` | GPU embers rise from burning bodies; embers alive at once per body; most per frame. |
-| `r_vkEmberBurnTime` / `r_vkEmberLife` / `r_vkEmberRise` / `r_vkEmberDrift` / `r_vkEmberSize` / `r_vkEmberStreak` / `r_vkEmberBrightness` | `3` / `1.6` / `48` / `18` / `0.3` / `0.06` / `3` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width (never under about one pixel: a far ember is widened and dimmed), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
-| `r_vkEmberGlow` / `r_vkEmberGlowRadius` | `0.8` / `160` | Brightness and radius of the flickering light a burning body's embers give off (ray traced shadows; 0 = none). |
+| `r_vkEmbers` / `r_vkEmberParticles` / `r_vkEmberMax` | `1` / `4000` / `32768` | GPU embers rise from burning bodies; embers a body gives off over its burn (each born once, all alive together when the lifetime is longer than the burn; they keep rising after the body is removed); most per frame. While they are on, the game leaves out the stock burn-away particles (burn_imp.prt and similar flakes); `g_burnStockParticles 1` brings them back. |
+| `r_vkEmberBurnTime` / `r_vkEmberLifetime` / `r_vkEmberRise` / `r_vkEmberScatter` / `r_vkEmberWidth` / `r_vkEmberTrail` / `r_vkEmberIntensity` | `3` / `5` / `48` / `32` / `0.15` / `0.025` / `9` | Seconds a body gives off embers after it starts to burn, seconds an ember glows, rising and sideways scatter speeds, half width of the hot core (never under about one pixel: a far ember is widened and dimmed; a soft orange-red halo about three times as wide glows around it), streak length in seconds of travel, brightness (above 1 reaches the bloom). |
+| `r_vkEmberSwirl` | `1` | How much each ember's path bends into a curling arc and swirls as it rises (0 = straight paths). |
+| `r_vkEmberSmoulder` | `1` | Embers also rise from a corpse the game keeps instead of burning away (`g_keepCorpses`: entity shaderParm 9 = smoulder start time, md5 bodies only), for `r_vkEmberBurnTime` seconds, then they fade; nothing dissolves. |
+| `r_vkEmberLightLevel` / `r_vkEmberLightRadius` | `1.5` / `256` | Brightness and radius of the flickering red light a burning body's embers give off (ray traced shadows; 0 = none). |
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
 | `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
 | `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
-| `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkBrightness` / `r_vkSparkSteps` | `0.22` / `0.025` / `6` / `8` | Half width, streak length in seconds of flight, brightness, ray segments per flight. |
+| `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkIntensity` / `r_vkSparkSteps` | `0.22` / `0.025` / `9` / `8` | Half width, streak length in seconds of flight, brightness (as bright as the embers), ray segments per flight. |
+| `r_vkSparkParticleIntensity` | `9` | Brightness of the game's own additive spark particles (impacts, effects the GPU sparks don't replace), so they reach the bloom; their shape is unchanged (1 = original). |
+| `r_vkProjectileLightShadows` | `0` | Ray traced shadows for projectile lights (plasma bolts, rockets) that the game marks with light shaderParm 11 = 1, even though their materials say noshadows. Costs one shadow ray per lit pixel inside each such light, not yet measured. The d3remaster mod turns it on. |
+| (decal materials) | | Lit decals and overlays (diffusemap/specularmap stages, sort decal + polygonOffset) are blended into the G-buffer. A decal material with `pbrParms <roughness> <metalness>` also replaces the surface's roughness under it, so wet blood can look glossy in reflections; without pbrParms the surface keeps its own. |
 | `r_vkSparkFlash` / `r_vkSparkFlashRadius` / `r_vkSparkLightTime` | `0.9` / `140` / `0.18` | Brightness, radius and fade time of the flash each burst lights its surroundings with (ray traced shadows; 0 = none). |
 | `r_vkReflections` | `1` | Reflections (indirect specular): screen space, ray traced on smooth surfaces, reflection probes. Needs `r_vkGI`. |
 | `r_vkReflIntensity` / `r_vkReflResolution` | `1` / `2` | Scale of the reflections; pixels per reflection ray in x and y (`1` every pixel, `2` a quarter of them). |
@@ -410,7 +419,7 @@ ballistic); collisions don't change a particle's fade or size.
   small capsule shaped streak from where it was a moment ago to where it is (`glow_quad.glsl`, the
   `_vkGlowCapsule` texture); the main view draws them additively after its shader passes, bright enough for
   the bloom. Each burning body also gives off one flickering orange point light above its middle with ray
-  traced shadows (`r_vkEmberGlow`), rising and fading with the burn: one light per body rather than per
+  traced shadows (`r_vkEmberLightLevel`), rising and fading with the burn: one light per body rather than per
   ember. Embers are drawn in the main view only (not in mirrors or cameras). Cost: about 3000 triangle
   picks per burning body on the CPU (a fraction of a millisecond), one thread per ember, one draw and one
   shadowed light per burning body, only while something burns.
@@ -821,6 +830,29 @@ The remaster mod's levels took about a minute to load against about seven second
 - **`buildImageCache`:** parses every material and the images under `guis/`, `gfx/` and `fonts/`, loads each image that isn't loaded (purging it again afterwards) and writes `imagecache/uncached.txt`, the images that have no cache file. A mod that drops its source images has to keep the sources of those.
 - **Cost:** the first load of each image is slower (about 75 MB/s of source pixels per core); the cache takes about a quarter of the decoded images' size on disk. `EndLevelLoad` prints how many images came from the cache and how long they took.
 
+### Image cache files written by tools
+
+The remaster installer builds the cache offline, without launching the game. The engine accepts such files when they follow these rules:
+
+- **Name:** `imagecache/` + the image name mapped like `idImage::ImageProgramStringToCompressedFileName`, without its leading `dds/`.
+  - The first four `/`, `\` or `(` become `/`; later ones become a space.
+  - `< > : | " .` become `_`.
+  - A space right after a `/` is dropped, `)` and `,` are dropped, and `.dds` is appended.
+  - Example: `textures/base_wall/foo` gives `imagecache/textures/base_wall/foo.dds`.
+  - The image name is exactly the string in the material: the stage's map, including any image program, without the file extension the material gives.
+- **Header:** the `DDS ` magic, then a standard 124-byte header with `dwFlags` including `DDSD_MIPMAPCOUNT`, and a full mip chain down to 1x1, largest first, no padding.
+- **Pixel format:**
+  - `DXT1` (opaque) or `DXT5` FourCC; or
+  - uncompressed RGBA8 (no FourCC, `DDPF_RGB|DDPF_ALPHAPIXELS`, 32 bits, bytes in R, G, B, A order) with `dwReserved1[5]` = the GL internal format (`0x8058` GL_RGBA8).
+- **`dwReserved1`:**
+  - `[0]` = `'D3IC'` (0x43493344, little endian)
+  - `[2]` = the depth: 0 specular, 1 diffuse, 2 default, 3 bump, 4 high quality
+  - `[6]` = `'TOOL'` (0x4C4F4F54)
+  - the rest 0
+- **Normal maps** (`bumpmap` stages, depth 3) must be stored RXGB: the source's x (red) moved to alpha, red cleared, then encoded as DXT5. A normal map request only takes a file with depth 3, and other requests only take files without it.
+- **Sizes:** power of two, as the engine would resample: each side rounded down to a power of two by box filtering. The engine skips levels above the downsize limits itself.
+- **Staleness:** a file older than its source image is ignored, so write the cache after the sources, or drop the sources (`.pk4` timestamps count).
+
 ## Source layout
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
@@ -850,3 +882,15 @@ The remaster mod's levels took about a minute to load against about seven second
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with
   `glslangValidator` (only needed after changing a shader).
+
+## Quake 4 render options (Vulkan)
+
+Read only under the Quake 4 game profile (the game fills `renderEntity_t::q4`, `renderLight_t::q4` and the engine sets `renderView_t::q4.viewFlags`); Doom 3 is unchanged.
+
+| Option | Vulkan behaviour |
+|---|---|
+| Portal sky (`Q4VIEW_PORTAL_SKY` view, `portalSky` materials) | The sky view's finished picture is copied (`_vkPortalSky`) and drawn in screen space into the primary view's `SS_PORTAL_SKY` surfaces after the composite, in place of their own stages. The sky view never becomes the history view. |
+| `noDynamicShadows` light | Shadow rays use the instance mask `VK_RT_MASK_WORLD_SHADOW`, which only static world geometry has. |
+| `shadowLODDistance` | An entity farther than this from the view casts no ray traced shadow (it stays visible to GI and reflections). |
+| `suppressLOD` | The mesh LOD never swaps the entity's surfaces for a simplified level. |
+| `overlayShader` | The overlay copy of a surface (`DSF_Q4_OVERLAY`) stays out of the visibility buffer and draws on the stage path over the base surface (depth test passes on equal depth). |

@@ -13,10 +13,12 @@ layout( location = 1 ) in vec4 inColor;
 layout( location = 2 ) in vec3 inNormal;
 layout( location = 3 ) in vec3 inTangent0;
 layout( location = 4 ) in vec3 inTangent1;
+layout( location = 5 ) in vec3 inWorld;	// Code Modification - Decal Distance
 
 layout( location = 0 ) out vec4 outAlbedo;		// premultiplied rgb, coverage
 layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
+layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness * coverage, coverage
 
 // view distance (clip w) of a depth buffer value
 float DepthToW( float depth ) {
@@ -33,9 +35,20 @@ void main() {
 	// coplanar test against the surface the decal was put on
 	float wStored = DepthToW( texelFetch( sceneDepth, ivec2( gl_FragCoord.xy ), 0 ).r );
 	float wDecal = DepthToW( gl_FragCoord.z );
-	if ( abs( wDecal - wStored ) > parms.depthTolerance + wStored * parms.depthScale ) {
+	// Code Modification - Decal Distance: the gap is measured along the surface normal, not along the view
+	// depth (was abs( wDecal - wStored ) > tolerance). A surface whose visible depth lies a little behind its
+	// triangles (SilPOM hits, displacement) seen at a grazing angle, like a floor a few metres ahead, has a view
+	// depth gap that grows with the distance although it is the same small gap along the normal, so blood
+	// decals vanished a short way from the camera (user, 2026-12-21). The cosine is kept above 0.05 so a
+	// surface seen exactly edge on doesn't accept any gap.
+	vec3 toFrag = inWorld - view.viewOrigin.xyz;
+	float fragDist = max( length( toFrag ), 1e-3 );
+	float cosNormal = max( abs( dot( toFrag / fragDist, SafeNormalize( inNormal ) ) ), 0.05 );
+	float rayGap = abs( wDecal - wStored ) * fragDist / max( wDecal, 1e-3 );
+	if ( rayGap * cosNormal > parms.depthTolerance + wStored * parms.depthScale ) {
 		discard;
 	}
+	// End of Code Modification - Decal Distance
 
 	Surface surf = surfaces[parms.instance];
 	vec4 vertexScale = vec4( 1.0 );
@@ -58,5 +71,9 @@ void main() {
 	outAlbedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
 	outNormal = vec4( n * coverage, coverage );
 	outSpecular = vec4( clamp( specular, 0.0, 1.0 ) * coverage, coverage );
+	// Code Modification - Wet Decals: only materials with a pbrParms roughness replace the surface's roughness
+	float roughCoverage = surf.roughness >= 0.0 ? coverage : 0.0;
+	outRoughness = vec4( vec3( clamp( surf.roughness, 0.0, 1.0 ) * roughCoverage ), roughCoverage );
+	// End of Code Modification - Wet Decals
 }
 // End of Code Modification - Vulkan Renderer Stage 4

@@ -382,6 +382,27 @@ ID_TIME_T idRenderModelStatic::Timestamp() const {
 
 /*
 ================
+idRenderModelStatic::GetSurfaceMask
+
+Code Modification - Quake 4 Render Options: bit i for surface i when its material is named surfaceName
+================
+*/
+int idRenderModelStatic::GetSurfaceMask( const char *surfaceName ) const {
+	int mask = 0;
+	if ( !surfaceName || !surfaceName[0] ) {
+		return 0;
+	}
+	for ( int i = 0; i < surfaces.Num() && i < 32; i++ ) {
+		if ( surfaces[i].shader && !idStr::Icmp( surfaces[i].shader->GetName(), surfaceName ) ) {
+			mask |= 1 << i;
+		}
+	}
+	return mask;
+}
+// End of Code Modification - Quake 4 Render Options
+
+/*
+================
 idRenderModelStatic::NumSurfaces
 ================
 */

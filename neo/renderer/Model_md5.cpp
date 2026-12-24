@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
 
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Render Options
 #include "renderer/Model_local.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
 
@@ -856,6 +857,27 @@ void idRenderModelMD5::DrawJoints( const renderEntity_t *ent, const struct viewD
 
 /*
 ====================
+idRenderModelMD5::GetSurfaceMask
+
+Code Modification - Quake 4 Render Options: MD5 bits are mesh indices, matched by the mesh material's name
+====================
+*/
+int idRenderModelMD5::GetSurfaceMask( const char *surfaceName ) const {
+	int mask = 0;
+	if ( !surfaceName || !surfaceName[0] ) {
+		return 0;
+	}
+	for ( int i = 0; i < meshes.Num() && i < 32; i++ ) {
+		if ( meshes[i].shader && !idStr::Icmp( meshes[i].shader->GetName(), surfaceName ) ) {
+			mask |= 1 << i;
+		}
+	}
+	return mask;
+}
+// End of Code Modification - Quake 4 Render Options
+
+/*
+====================
 idRenderModelMD5::InstantiateDynamicModel
 ====================
 */
@@ -934,7 +956,11 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 
 		shader = R_RemapShaderBySkin( shader, ent->customSkin, ent->customShader );
 
-		if ( !shader || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+		// Code Modification - Quake 4 Render Options: a mesh hidden through the Quake 4 surface mask is
+		// treated like a skin nodraw, so it is neither skinned nor drawn nor shadowed
+		const bool q4Hidden = Com_IsQuake4() && i < 32 && ( ent->q4.suppressSurfaceMask & ( 1 << i ) );
+		// End of Code Modification - Quake 4 Render Options
+		if ( !shader || q4Hidden || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
 			staticModel->DeleteSurfaceWithId( i );
 			mesh->surfaceNum = -1;
 			continue;

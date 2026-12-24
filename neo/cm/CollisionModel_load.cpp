@@ -52,6 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "cm/CollisionModel_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 idCollisionModelManagerLocal	collisionModelManagerLocal;
 idCollisionModelManager *		collisionModelManager = &collisionModelManagerLocal;
@@ -126,11 +127,18 @@ void idCollisionModelManagerLocal::LoadProcBSP( const char *name ) {
 		return;
 	}
 
-	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
-		common->Warning( "idCollisionModelManagerLocal::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), PROC_FILE_ID );
+	// Code Modification - Quake 4 Support: Quake 4 procs start with "PROC" "4" <crc>
+	const char *procFileId = Com_IsQuake4() ? "PROC" : PROC_FILE_ID;
+	if ( !src->ReadToken( &token ) || token.Icmp( procFileId ) ) {
+		common->Warning( "idCollisionModelManagerLocal::LoadProcBSP: bad id '%s' instead of '%s'", token.c_str(), procFileId );
 		delete src;
 		return;
 	}
+	if ( Com_IsQuake4() ) {
+		src->ReadToken( &token );	// version
+		src->ReadToken( &token );	// map crc
+	}
+	// End of Code Modification - Quake 4 Support
 
 	// parse the file
 	while ( 1 ) {

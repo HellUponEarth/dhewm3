@@ -40,6 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld.h"
 
 #include "cm/CollisionModel_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 #define CM_FILE_EXT			"cm"
 #define CM_FILEID			"CM"
@@ -388,6 +389,48 @@ cm_node_t *idCollisionModelManagerLocal::ParseNodes( idLexer *src, cm_model_t *m
 	return node;
 }
 
+// Code Modification - Quake 4 Support
+/*
+================
+CM_ParseQuake4BlockCounts
+
+Quake 4 .cm files write two counts ( numItems numSubItems ) in front of the polygon and
+brush blocks where Doom 3 writes one block size. Returns true if the second count was
+there (the counts are then skipped and items are allocated one at a time); otherwise the
+Doom 3 single block size is handed back in blockSize.
+================
+*/
+static bool CM_ParseQuake4BlockCounts( idLexer *src, int &blockSize ) {
+	idToken first, second;
+	blockSize = -1;
+	if ( !src->CheckTokenType( TT_NUMBER, 0, &first ) ) {
+		return false;
+	}
+	if ( Com_IsQuake4() && src->CheckTokenType( TT_NUMBER, 0, &second ) ) {
+		return true;
+	}
+	blockSize = first.GetIntValue();
+	return false;
+}
+
+/*
+================
+CM_SkipQuake4PrimitiveNum
+
+Quake 4 ends polygon and brush records with an optional primitive number on the same line.
+Only a number on the current line is taken, so the next record's count is never eaten.
+================
+*/
+static void CM_SkipQuake4PrimitiveNum( idLexer *src ) {
+	idToken token;
+	if ( src->ReadTokenOnLine( &token ) ) {
+		if ( token.type != TT_NUMBER ) {
+			src->UnreadToken( &token );
+		}
+	}
+}
+// End of Code Modification - Quake 4 Support
+
 /*
 ================
 idCollisionModelManagerLocal::ParsePolygons
@@ -399,11 +442,15 @@ void idCollisionModelManagerLocal::ParsePolygons( idLexer *src, cm_model_t *mode
 	idVec3 normal;
 	idToken token;
 
-	if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
-		model->polygonBlock = (cm_polygonBlock_t *) Mem_Alloc( sizeof( cm_polygonBlock_t ) + token.GetIntValue() );
-		model->polygonBlock->bytesRemaining = token.GetIntValue();
+	// Code Modification - Quake 4 Support: Quake 4 writes two counts instead of a block size.
+	int blockSize;
+	CM_ParseQuake4BlockCounts( src, blockSize );
+	if ( blockSize >= 0 ) {
+		model->polygonBlock = (cm_polygonBlock_t *) Mem_Alloc( sizeof( cm_polygonBlock_t ) + blockSize );
+		model->polygonBlock->bytesRemaining = blockSize;
 		model->polygonBlock->next = ( (byte *) model->polygonBlock ) + sizeof( cm_polygonBlock_t );
 	}
+	// End of Code Modification - Quake 4 Support
 
 	src->ExpectTokenString( "{" );
 	while ( !src->CheckTokenString( "}" ) ) {
@@ -426,6 +473,16 @@ void idCollisionModelManagerLocal::ParsePolygons( idLexer *src, cm_model_t *mode
 		p->material = declManager->FindMaterial( token );
 		p->contents = p->material->GetContentFlags();
 		p->checkcount = 0;
+		// Code Modification - Quake 4 Support: Quake 4 polygons add texture bounds ( s t ) x3 and a primitive
+		// number. Neither is used by this engine's collision code, so both are read and dropped.
+		if ( Com_IsQuake4() && src->PeekTokenString( "(" ) ) {
+			idVec2 texBounds;
+			for ( int k = 0; k < 3; k++ ) {
+				src->Parse1DMatrix( 2, texBounds.ToFloatPtr() );
+			}
+			CM_SkipQuake4PrimitiveNum( src );
+		}
+		// End of Code Modification - Quake 4 Support
 		// filter polygon into tree
 		R_FilterPolygonIntoTree( model, model->node, NULL, p );
 	}
@@ -442,11 +499,15 @@ void idCollisionModelManagerLocal::ParseBrushes( idLexer *src, cm_model_t *model
 	idVec3 normal;
 	idToken token;
 
-	if ( src->CheckTokenType( TT_NUMBER, 0, &token ) ) {
-		model->brushBlock = (cm_brushBlock_t *) Mem_Alloc( sizeof( cm_brushBlock_t ) + token.GetIntValue() );
-		model->brushBlock->bytesRemaining = token.GetIntValue();
+	// Code Modification - Quake 4 Support: Quake 4 writes two counts instead of a block size.
+	int blockSize;
+	CM_ParseQuake4BlockCounts( src, blockSize );
+	if ( blockSize >= 0 ) {
+		model->brushBlock = (cm_brushBlock_t *) Mem_Alloc( sizeof( cm_brushBlock_t ) + blockSize );
+		model->brushBlock->bytesRemaining = blockSize;
 		model->brushBlock->next = ( (byte *) model->brushBlock ) + sizeof( cm_brushBlock_t );
 	}
+	// End of Code Modification - Quake 4 Support
 
 	src->ExpectTokenString( "{" );
 	while ( !src->CheckTokenString( "}" ) ) {
@@ -468,6 +529,11 @@ void idCollisionModelManagerLocal::ParseBrushes( idLexer *src, cm_model_t *model
 			b->contents = token.GetIntValue();		// old .cm files use a single integer
 		} else {
 			b->contents = ContentsFromString( token );
+			// Code Modification - Quake 4 Support: optional primitive number after the contents
+			if ( Com_IsQuake4() ) {
+				CM_SkipQuake4PrimitiveNum( src );
+			}
+			// End of Code Modification - Quake 4 Support
 		}
 		b->checkcount = 0;
 		b->primitiveNum = 0;
@@ -495,6 +561,13 @@ bool idCollisionModelManagerLocal::ParseCollisionModel( idLexer *src ) {
 	// parse the file
 	src->ExpectTokenType( TT_STRING, 0, &token );
 	model->name = token;
+	// Code Modification - Quake 4 Collision Models: Quake 4 writes a number after the model name
+	// (collisionModel "worldMap" 10234 {), which the loader doesn't need.
+	if ( Com_IsQuake4() ) {
+		idToken skip;
+		src->CheckTokenType( TT_NUMBER, 0, &skip );
+	}
+	// End of Code Modification - Quake 4 Collision Models
 	src->ExpectTokenString( "{" );
 	while ( !src->CheckTokenString( "}" ) ) {
 
@@ -575,7 +648,13 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 		return false;
 	}
 
-	if ( !src->ReadToken( &token ) || token != CM_FILEVERSION ) {
+	// Code Modification - Quake 4 Support: Quake 4 writes version "3" (its Awakening expansion "2").
+	bool versionOk = src->ReadToken( &token ) && token == CM_FILEVERSION;
+	if ( !versionOk && Com_IsQuake4() ) {
+		versionOk = token == "3" || token == "3.00" || token == "2" || token == "2.00";
+	}
+	if ( !versionOk ) {
+	// End of Code Modification - Quake 4 Support
 		common->Warning( "%s has version %s instead of %s", fileName.c_str(), token.c_str(), CM_FILEVERSION );
 		delete src;
 		return false;
@@ -588,7 +667,9 @@ bool idCollisionModelManagerLocal::LoadCollisionModelFile( const char *name, uns
 	}
 
 	crc = token.GetUnsignedIntValue();
-	if ( mapFileCRC && crc != mapFileCRC ) {
+	// Code Modification - Quake 4 Support: Quake 4 .cm files carry the CRC Raven's map compiler computed,
+	// which this engine's .map parser doesn't reproduce. The shipped .cm always matches its map, so it is used.
+	if ( mapFileCRC && crc != mapFileCRC && !Com_IsQuake4() ) {
 		common->Printf( "%s is out of date\n", fileName.c_str() );
 		delete src;
 		return false;

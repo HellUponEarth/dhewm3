@@ -64,6 +64,16 @@ idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER 
 	"Vulkan renderer: size of the static index pool of the GPU scene in MB (needs vid_restart)", 8, 2048 );
 idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: size of the meshlet pools of the GPU scene in MB (needs vid_restart)", 16, 4096 );
+// Code Modification - Animated Geometry: an animated model (md5 monsters and characters) gets a new vertex
+// cache block from the front end every frame it moves. Each was copied into the static pools, had meshlets built
+// on the CPU and got a new trace optimised static BLAS: 174 full BLAS builds a frame, 26-120 ms of GPU with 33
+// zombies on screen (delta1, 2026-12-23). Such blocks are streamed like dynamic geometry instead (fast build BLAS,
+// no meshlets); a model that stops moving (a corpse at rest) keeps its block and goes static after two frames.
+// Their BLASes are refit, not rebuilt, from frame to frame (r_vkBlasRefit in vk_raytrace.cpp).
+// 0 = register every static block, as before.
+idCVar r_vkStreamAnimated( "r_vkStreamAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"stream the geometry of animated models that changed in the last two frames instead of copying it into the static pools" );
+// End of Code Modification - Animated Geometry
 idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
@@ -139,6 +149,12 @@ static struct {
 	std::vector<int>				tessGeometries;		// geometries whose ranges are relative to the area
 	std::unordered_map<int, int>	tessBaseSlot;		// Code Modification - Tessellation Ray Tracing Proxy: tessellated geometry -> its static slot
 	uint32_t						tessVertexes;
+	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
+	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
+	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
+	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
+	std::unordered_map<int, uint64_t>	refitVersions;		// Code Modification - Kept Pose Streaming: index in geometries -> source snapshot
+	// End of Code Modification - Animated Geometry
 	uint32_t						tessIndexes;
 	// End of Code Modification - Displacement Tessellation
 	std::unordered_map<uint64_t, int>	lodGeometry;	// Code Modification - Tessellation LOD: ( static slot, level ) -> index in geometries
@@ -276,6 +292,9 @@ void VK_Scene_Shutdown( void ) {
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
+	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.refitKeys.clear();		// Code Modification - Animated Geometry
+	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -571,6 +590,11 @@ static int VK_TessellatedGeometry( const drawSurf_t *surf, int slot, const void 
 // vertexes with a shorter index list from the static index pool (vk_tessellation.cpp keeps it per mesh shape).
 // The ray tracing world uses the same level (its BLAS is keyed by slot and level), so shadows match what is drawn.
 static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, const void *indexes ) {
+	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.suppressLOD keeps the full mesh
+	if ( surf->space && surf->space->q4SuppressLOD ) {
+		return -1;
+	}
+	// End of Code Modification - Quake 4 Vulkan
 	if ( VK_IsGBufferDecal( surf ) ) {
 		return -1;
 	}
@@ -648,6 +672,37 @@ static int VK_StaticGeometryIndex( int slot ) {
 }
 // End of Code Modification - Tessellation Ray Tracing Proxy
 
+// Code Modification - Animated Geometry: a block a dynamic model allocated in the last two frames (the back end
+// may run a frame behind the front end with r_renderThread)
+// Code Modification - Kept Pose Streaming: r_skipUnchangedPose keeps the skinned snapshot of an entity whose
+// pose did not change (a corpse at rest), so its block grows old and the scene used to take it for a static
+// mesh: copied into the static pools with meshlets, LOD levels and a static BLAS. Skinned surfaces never went
+// down that path before, and resting corpses were reported vanishing on it (build 1224b). An entity the game
+// still updates every frame stays on the animated path instead: streamed once per view as before, and its
+// BLAS is reused without a refit while the snapshot is unchanged (vk_raytrace.cpp), so the saving of not
+// re-skinning it is kept. An entity the game stopped updating ages into the static path as it always did.
+static bool VK_IsKeptPoseBlock( const drawSurf_t *surf ) {
+	const idRenderEntityLocal *def = surf->space ? surf->space->entityDef : NULL;
+	if ( !def ) {
+		return false;
+	}
+	const int since = tr.frameCount - def->keptPoseFrame;
+	return since >= 0 && since <= 2;
+}
+// End of Code Modification - Kept Pose Streaming
+
+static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block ) {
+	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
+		return false;
+	}
+	if ( surf->space->hModel->IsDynamicModel() == DM_STATIC ) {
+		return false;
+	}
+	const int age = tr.frameCount - block->allocFrame;
+	return ( age >= 0 && age <= 2 ) || VK_IsKeptPoseBlock( surf );	// Code Modification - Kept Pose Streaming
+}
+// End of Code Modification - Animated Geometry
+
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
@@ -664,7 +719,12 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// Code Modification - Decal Batching: a frame temp allocation that overflowed the temp area is a static
 	// block freed at once (user cleared); it lives one frame, so it is streamed like the temp ones instead of
 	// being copied into the static pools and given meshlets every frame.
-	if ( block->tag != TAG_TEMP && block->user != NULL ) {
+	// Code Modification - Animated Geometry: + not a fresh block of an animated model
+	// Code Modification - Kept Pose Streaming: + a kept snapshot ignores a static slot it may have got earlier
+	const bool keptPose = r_vkStreamAnimated.GetBool() && VK_IsKeptPoseBlock( surf );
+	if ( block->tag != TAG_TEMP && block->user != NULL && !keptPose && ( VK_SlotOfBlock( block->vkSceneGeometry ) >= 0 || !VK_IsFreshAnimatedBlock( surf, block ) ) ) {
+	// End of Code Modification - Kept Pose Streaming
+	// End of Code Modification - Animated Geometry
 	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
 		if ( slot < 0 ) {
@@ -696,6 +756,18 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		// another index list over the same vertexes (or the pools are full): stream it
 	}
 
+	// Code Modification - Animated Geometry: one streamed copy per block and view. Without this every draw
+	// surface of a skinned mesh (its shadow casters too) got a copy and a BLAS of its own: 2.3x the triangles
+	// of the static path with 33 zombies on screen (delta1, 2026-12-23).
+	const bool freshAnimated = block->tag != TAG_TEMP && block->user != NULL && VK_IsFreshAnimatedBlock( surf, block );
+	if ( freshAnimated ) {
+		std::unordered_map<const vertCache_t *, int>::const_iterator it = vks.freshAnimated.find( block );
+		if ( it != vks.freshAnimated.end() && vks.geometries[it->second].numIndexes == (uint32_t)tri->numIndexes ) {
+			return it->second;
+		}
+	}
+	// End of Code Modification - Animated Geometry
+
 	// dynamic: copied into this frame's dynamic pool
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
@@ -715,6 +787,20 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( -1 );	// Code Modification - Vulkan Renderer Stage 5
+	// Code Modification - Animated Geometry: the same entity's surface next frame has the same topology, so
+	// the ray tracing world refits its BLAS instead of building a new one (vk_raytrace.cpp)
+	if ( freshAnimated ) {
+		vks.freshAnimated[block] = index;
+		const idRenderEntityLocal *def = surf->space->entityDef;
+		uint64_t key = (uint64_t)(uintptr_t)def * 0x9E3779B97F4A7C15ull;
+		key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
+		key ^= ( (uint64_t)(uint32_t)tri->numIndexes << 32 ) | (uint32_t)tri->numVerts;
+		vks.refitKeys[index] = key ? key : 1;
+		// Code Modification - Kept Pose Streaming: which skinned snapshot the copy came from
+		vks.refitVersions[index] = (uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)block->allocFrame;
+		// End of Code Modification - Kept Pose Streaming
+	}
+	// End of Code Modification - Animated Geometry
 	return index;
 }
 
@@ -1071,6 +1157,13 @@ static bool VK_IsGBufferDecal( const drawSurf_t *surf ) {
 // process surfaces stay with the forward passes
 static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 	const idMaterial *material = surf->material;
+	// Code Modification - Quake 4 Vulkan: an entity overlay shader's copy of a surface has the same triangles;
+	// in the visibility buffer it would fight the base surface for every pixel, so it draws on the forward
+	// (stage) path over it instead, with a depth test that passes on equal depth
+	if ( surf->dsFlags & DSF_Q4_OVERLAY ) {
+		return false;
+	}
+	// End of Code Modification - Quake 4 Vulkan
 	if ( !material->IsDrawn() || material->HasGui() || material->GetSort() >= SS_POST_PROCESS || material->GetSort() == SS_SUBVIEW ) {
 		return false;
 	}
@@ -1102,6 +1195,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
+	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
+	vks.refitKeys.clear();		// Code Modification - Animated Geometry
+	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
 	vks.slotToGeometry.clear();
@@ -1400,6 +1496,15 @@ const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 	return vks.geometries;
 }
 
+// Code Modification - Quake 4 Vulkan: the view entity of an instance of this view's table (NULL when unknown)
+const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
+	if ( instance < 0 || instance >= (int)vks.instanceSpaces.size() ) {
+		return NULL;
+	}
+	return vks.instanceSpaces[instance];
+}
+// End of Code Modification - Quake 4 Vulkan
+
 const std::vector<vkGpuInstance_t> &VK_Scene_InstanceTable( void ) {
 	return vks.instances;
 }
@@ -1423,6 +1528,21 @@ int VK_Scene_GeometrySlot( int geometry ) {
 	}
 	return vks.geometrySlots[geometry];
 }
+
+// Code Modification - Animated Geometry: 0 = not a refittable geometry
+uint64_t VK_Scene_GeometryRefitKey( int geometry ) {
+	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitKeys.find( geometry );
+	return it != vks.refitKeys.end() ? it->second : 0;
+}
+// End of Code Modification - Animated Geometry
+
+// Code Modification - Kept Pose Streaming: identity of the skinned snapshot a refittable geometry was copied
+// from; the same value next frame means the same vertexes
+uint64_t VK_Scene_GeometryRefitVersion( int geometry ) {
+	std::unordered_map<int, uint64_t>::const_iterator it = vks.refitVersions.find( geometry );
+	return it != vks.refitVersions.end() ? it->second : 0;
+}
+// End of Code Modification - Kept Pose Streaming
 // End of Code Modification - Vulkan Renderer Stage 5
 
 int VK_Scene_NumInstances( void ) {

@@ -109,6 +109,7 @@ SURFACES
 
 // drawSurf_t are always allocated and freed every frame, they are never cached
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
+static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
 
 typedef struct drawSurf_s {
@@ -268,6 +269,11 @@ public:
 	int						dynamicModelFrameCount;	// continuously animating dynamic models will recreate
 													// dynamicModel if this doesn't == tr.viewCount
 	idRenderModel *			cachedDynamicModel;
+	// Code Modification - Unchanged Pose: hash of parms.joints when the entity was last updated, so an update
+	// with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
+	uint64_t				jointsHash;
+	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
+	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
 
@@ -351,6 +357,7 @@ typedef struct viewLight_s {
 	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
 	bool					noSpecular;
 	bool					parallel;
+	bool					q4NoDynamicShadows;	// Code Modification - Quake 4 Vulkan: only the world casts shadows (renderLight_t::q4)
 	// End of Code Modification - Render Thread
 } viewLight_t;
 
@@ -386,6 +393,10 @@ typedef struct viewEntity_s {
 	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
+	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
+	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
+	bool				q4SuppressLOD;			// keep full detail
+	// End of Code Modification - Quake 4 Vulkan
 	bool				noShadow;
 	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
 	idVec3				origin;
@@ -1251,6 +1262,10 @@ void R_SetLightProject( idPlane lightProject[4], const idVec3 origin, const idVe
 
 void R_AddLightSurfaces( void );
 void R_AddModelSurfaces( void );
+// Code Modification - Projectile Light Shadows: the light's material casts shadows, or it is a marked projectile
+// light and r_vkProjectileLightShadows is on (tr_light.cpp)
+bool R_LightCastsShadows( const idRenderLightLocal *light );
+// End of Code Modification - Projectile Light Shadows
 void R_RemoveUnecessaryViewLights( void );
 
 void R_FreeDerivedData( void );

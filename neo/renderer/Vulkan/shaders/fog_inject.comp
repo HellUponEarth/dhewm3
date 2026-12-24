@@ -65,7 +65,7 @@ void main() {
 					continue;	// an unshadowed shaft would shine through walls: leave it out
 				}
 				traced++;
-				light *= TraceShadow( p, l.origin.xyz );
+				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 			}
 			inScatter += light;
 		}

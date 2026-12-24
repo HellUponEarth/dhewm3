@@ -300,6 +300,18 @@ typedef enum {
 	CONTENTS_AAS_OBSTACLE		= BIT(14),	// used to compile an obstacle into AAS that can be enabled/disabled
 	CONTENTS_FLASHLIGHT_TRIGGER	= BIT(15),	// used for triggers that are activated by the flashlight
 
+	// Code Modification - Quake 4 Support: Quake 4's extra content types, in bits Doom 3 leaves unused.
+	// Only Quake 4 data (game profile quake4) sets them, so Doom 3 content masks never see them.
+	CONTENTS_SIGHTCLIP			= BIT(16),	// blocks AI sight only
+	CONTENTS_LARGESHOTCLIP		= BIT(17),	// blocks large projectiles
+	CONTENTS_SHOTCLIP			= BIT(18),	// blocks projectiles and hitscans
+	CONTENTS_VEHICLECLIP		= BIT(19),	// solid to vehicles
+	CONTENTS_ITEMCLIP			= BIT(22),	// solid to items
+	CONTENTS_FLYCLIP			= BIT(23),	// solid to flying AI
+	CONTENTS_NOTACTICALFEATURES	= BIT(24),	// AAS compiler hint: no tactical features here
+	CONTENTS_PROJECTILECLIP		= BIT(25),	// blocks projectiles but not hitscans (Quake 4 game code adds it to projectile clip masks)
+	// End of Code Modification - Quake 4 Support
+
 	// contents used by utils
 	CONTENTS_AREAPORTAL			= BIT(20),	// portal separating renderer areas
 	CONTENTS_NOCSG				= BIT(21),	// don't cut this brush with CSG operations in the editor
@@ -346,8 +358,9 @@ typedef enum {
 	SURF_NOSTEPS				= BIT(9),	// no footstep sounds
 	SURF_DISCRETE				= BIT(10),	// not clipped or merged by utilities
 	SURF_NOFRAGMENT				= BIT(11),	// dmap won't cut surface at each bsp boundary
-	SURF_NULLNORMAL				= BIT(12)	// renderbump will draw this surface as 0x80 0x80 0x80, which
+	SURF_NULLNORMAL				= BIT(12),	// renderbump will draw this surface as 0x80 0x80 0x80, which
 											// won't collect light from any angle
+	SURF_BOUNCE					= BIT(13)	// Code Modification - Quake 4 Support: projectiles bounce off it
 } surfaceFlags_t;
 
 class idSoundEmitter;
@@ -437,6 +450,10 @@ public:
 	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
+	// their first hit with r_vkParticleCollisions instead of bouncing
+	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
+	// End of Code Modification - Particle Stop At Hit
 	// End of Code Modification - Mesh Decals
 
 	// Code Modification - PBR Materials: optional physically based reflectance data, read by the
@@ -747,6 +764,7 @@ private:
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
+	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	idStr				pbrImageName;		// empty = no map
 	mutable idImage *	pbrImage;			// loaded on first use unless r_pbr was on when parsed

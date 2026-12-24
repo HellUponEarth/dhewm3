@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "framework/DeclSkin.h"
+#include "idlib/geometry/JointTransform.h"	// Code Modification - Unchanged Pose: sizeof( idJointMat )
 #include "renderer/GuiModel.h"
 #include "renderer/RenderWorld_local.h"
 
@@ -128,6 +129,7 @@ idRenderWorldLocal::idRenderWorldLocal
 ===================
 */
 idRenderWorldLocal::idRenderWorldLocal() {
+	pendingViewFlags = 0;	// Code Modification - Game Profiles
 	mapName.Clear();
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
@@ -205,6 +207,30 @@ visible entities
 */
 int c_callbackUpdate;
 
+// Code Modification - Unchanged Pose: the game updates an animated entity every frame it thinks, and every
+// update of an entity with joints threw its skinned snapshot away, so the model was skinned again and got a
+// new vertex cache block (and a new ray tracing BLAS) each frame even when the pose had not changed: 85
+// surfaces of corpses at rest were rebuilt every frame on delta1 (2026-12-23). An update whose joints and
+// other parms are the same as the last one now keeps the snapshot.
+idCVar r_skipUnchangedPose( "r_skipUnchangedPose", "1", CVAR_RENDERER | CVAR_BOOL,
+	"keep the skinned snapshot of an animated entity whose update has the same pose and parms as the last one" );
+
+// 0 = no joints; never 0 otherwise
+static uint64_t R_JointsHash( const renderEntity_t *re ) {
+	if ( !re->joints || re->numJoints <= 0 ) {
+		return 0;
+	}
+	// FNV-1a over the joint matrices
+	const byte *p = (const byte *)re->joints;
+	const size_t n = (size_t)re->numJoints * sizeof( idJointMat );
+	uint64_t h = 1469598103934665603ull;
+	for ( size_t i = 0; i < n; i++ ) {
+		h = ( h ^ p[i] ) * 1099511628211ull;
+	}
+	return h ? h : 1;
+}
+// End of Code Modification - Unchanged Pose
+
 void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEntity_t *re ) {
 	if ( r_skipUpdates.GetBool() ) {
 		return;
@@ -233,6 +259,19 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			if ( !re->joints && !re->callbackData && !def->dynamicModel && !memcmp( re, &def->parms, sizeof( *re ) ) ) {
 				return;
 			}
+
+			// Code Modification - Unchanged Pose: same pose and parms as the snapshot was made from
+			if ( r_skipUnchangedPose.GetBool() && re->joints && !re->callback && !re->callbackData && def->dynamicModel
+				&& def->jointsHash != 0 && re->hModel == def->parms.hModel && re->numJoints == def->parms.numJoints ) {
+				renderEntity_t same = *re;
+				same.joints = def->parms.joints;	// the animator may hand over the same array with a new pose
+				if ( !memcmp( &same, &def->parms, sizeof( same ) ) && R_JointsHash( re ) == def->jointsHash ) {
+					def->parms.joints = re->joints;
+					def->keptPoseFrame = tr.frameCount;	// Code Modification - Kept Pose Streaming: see vk_scene.cpp
+					return;
+				}
+			}
+			// End of Code Modification - Unchanged Pose
 
 			// if the only thing that changed was shaderparms, we can just leave things as they are
 			// after updating parms
@@ -272,6 +311,7 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 	}
 
 	def->parms = *re;
+	def->jointsHash = r_skipUnchangedPose.GetBool() ? R_JointsHash( re ) : 0;	// Code Modification - Unchanged Pose
 
 	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
 
@@ -631,6 +671,10 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		def->overlay = idRenderModelOverlay::Alloc();
 	}
 	def->overlay->CreateOverlay( model, localTextureAxis, material );
+	// Code Modification - Unchanged Pose: the snapshot gets the new overlay only when it is made again, so the
+	// next update must not keep it
+	def->jointsHash = 0;
+	// End of Code Modification - Unchanged Pose
 }
 
 /*
@@ -663,6 +707,21 @@ Sets the current view so any calls to the render world will use the correct parm
 void idRenderWorldLocal::SetRenderView( const renderView_t *renderView ) {
 	tr.primaryRenderView = *renderView;
 }
+
+/*
+====================
+idRenderWorldLocal::RenderSceneWithFlags
+
+Code Modification - Game Profiles: Quake 4 renders its portal sky as a view of its own before the
+primary view. The flags reach the renderer through viewDef_t::renderView.q4.viewFlags.
+====================
+*/
+void idRenderWorldLocal::RenderSceneWithFlags( const renderView_t *renderView, int viewFlags ) {
+	pendingViewFlags = viewFlags;
+	RenderScene( renderView );
+	pendingViewFlags = 0;	// also when RenderScene returned early
+}
+// End of Code Modification - Game Profiles
 
 /*
 ====================
@@ -710,6 +769,10 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	//
 	viewDef_t		*parms = (viewDef_t *)R_ClearedFrameAlloc( sizeof( *parms ) );
 	parms->renderView = *renderView;
+	// Code Modification - Game Profiles: only RenderSceneWithFlags sets view flags
+	parms->renderView.q4.viewFlags = pendingViewFlags;
+	pendingViewFlags = 0;
+	// End of Code Modification - Game Profiles
 
 	if ( tr.takingScreenshot ) {
 		parms->renderView.forceUpdate = true;

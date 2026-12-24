@@ -32,6 +32,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Render Options
+
+// Code Modification - Quake 4 Render Options: Quake 4 lights carry a detail level (spawn arg "detailLevel",
+// default 10); lights above this setting are left out so lower settings drop minor lights
+idCVar r_lightDetailLevel( "r_lightDetailLevel", "10", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Quake 4 only: lights with a higher detail level than this are not drawn" );
+// End of Code Modification - Quake 4 Render Options
 
 /*
 
@@ -736,6 +742,24 @@ void idRenderWorldLocal::AddAreaLightRefs( int areaNum, const portalStack_t *ps 
 		if ( r_singleLight.GetInteger() >= 0 && r_singleLight.GetInteger() != light->index ) {
 			continue;
 		}
+
+		// Code Modification - Quake 4 Render Options: detail level culling and global lights. Doom 3 never sets
+		// the q4 block, so this is gated on the profile.
+		bool globalLight = false;
+		if ( Com_IsQuake4() ) {
+			if ( light->parms.q4.detailLevel > r_lightDetailLevel.GetFloat() ) {
+				continue;
+			}
+			globalLight = light->parms.q4.globalLight;
+		}
+		if ( globalLight ) {
+			// a global light is not limited by closed doors or the portal chain it was reached through,
+			// so it lights the whole view wherever it is referenced
+			vLight = R_SetLightDefViewLight( light );
+			vLight->scissorRect.Union( tr.viewDef->scissor );
+			continue;
+		}
+		// End of Code Modification - Quake 4 Render Options
 
 		// check for being closed off behind a door
 		// a light that doesn't cast shadows will still light even if it is behind a door

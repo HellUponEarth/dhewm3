@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
@@ -91,6 +92,7 @@ void idRenderWorldLocal::FreeWorld() {
 		delete localModels[i];
 	}
 	localModels.Clear();
+	skyAreas.Clear();		// Code Modification - Quake 4 Portal Sky
 
 	areaReferenceAllocator.Shutdown();
 	interactionAllocator.Shutdown();
@@ -137,6 +139,17 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		src->Error( "R_ParseModel: bad numSurfaces" );
 	}
 
+	// Code Modification - Quake 4 Support: Quake 4 .proc models may carry a sky flag after the surface count: the
+	// area sees the portal sky. The map has no sky surfaces, so the game asks for the flag with AreaHasSky().
+	const bool quake4Proc = Com_IsQuake4();
+	if ( quake4Proc && !src->PeekTokenString( "{" ) && !src->PeekTokenString( "}" ) ) {
+		const int skyFlag = src->ParseInt();
+		if ( skyFlag && token.Icmpn( "_area", 5 ) == 0 ) {
+			skyAreas.AddUnique( atoi( token.c_str() + 5 ) );
+		}
+	}
+	// End of Code Modification - Quake 4 Support
+
 	for ( i = 0 ; i < numSurfaces ; i++ ) {
 		src->ExpectTokenString( "{" );
 
@@ -152,10 +165,39 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		tri->numVerts = src->ParseInt();
 		tri->numIndexes = src->ParseInt();
 
+		// Code Modification - Quake 4 Support: Untrusted counts from a retail file must not size a huge
+		// allocation or index outside the vertex array.
+		if ( quake4Proc && ( tri->numVerts < 0 || tri->numIndexes < 0 || ( tri->numIndexes % 3 ) != 0 ) ) {
+			src->Error( "R_ParseModel: bad surface counts" );
+		}
+		// End of Code Modification - Quake 4 Support
+
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
 		for ( j = 0 ; j < tri->numVerts ; j++ ) {
-			float	vec[8];
+			float	vec[12];
 
+			// Code Modification - Quake 4 Support: Quake 4 vertices are either the Doom 3 eight floats
+			// ( x y z s t nx ny nz ) or twelve with an RGBA vertex color appended.
+			if ( quake4Proc ) {
+				int numFloats = 0;
+				src->ExpectTokenString( "(" );
+				while ( !src->CheckTokenString( ")" ) ) {
+					if ( numFloats >= 12 ) {
+						src->Error( "R_ParseModel: too many vertex values" );
+					}
+					vec[ numFloats++ ] = src->ParseFloat();
+				}
+				if ( numFloats != 8 && numFloats != 12 ) {
+					src->Error( "R_ParseModel: bad vertex (%d values)", numFloats );
+				}
+				if ( numFloats == 12 ) {
+					tri->verts[j].color[0] = idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, vec[8] ) * 255.0f );
+					tri->verts[j].color[1] = idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, vec[9] ) * 255.0f );
+					tri->verts[j].color[2] = idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, vec[10] ) * 255.0f );
+					tri->verts[j].color[3] = idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, vec[11] ) * 255.0f );
+				}
+			} else
+			// End of Code Modification - Quake 4 Support
 			src->Parse1DMatrix( 8, vec );
 
 			tri->verts[j].xyz[0] = vec[0];
@@ -171,6 +213,11 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		R_AllocStaticTriSurfIndexes( tri, tri->numIndexes );
 		for ( j = 0 ; j < tri->numIndexes ; j++ ) {
 			tri->indexes[j] = src->ParseInt();
+			// Code Modification - Quake 4 Support: reject indexes outside the surface
+			if ( quake4Proc && ( tri->indexes[j] < 0 || tri->indexes[j] >= tri->numVerts ) ) {
+				src->Error( "R_ParseModel: index %d out of range (%d verts)", (int)tri->indexes[j], tri->numVerts );
+			}
+			// End of Code Modification - Quake 4 Support
 		}
 		src->ExpectTokenString( "}" );
 
@@ -313,6 +360,17 @@ void idRenderWorldLocal::ParseInterAreaPortals( idLexer *src ) {
 			(*w)[j][3] = 0;
 			(*w)[j][4] = 0;
 		}
+
+		// Code Modification - Quake 4 Support: Quake 4 portals may end with a distance fade
+		// ( fadeImage near far ). Portal fading isn't implemented, so it is read and ignored.
+		if ( Com_IsQuake4() && src->CheckTokenString( "(" ) ) {
+			idToken fadeImage;
+			src->ExpectAnyToken( &fadeImage );
+			src->ParseFloat();
+			src->ParseFloat();
+			src->ExpectTokenString( ")" );
+		}
+		// End of Code Modification - Quake 4 Support
 
 		// add the portal to a1
 		p = (portal_t *)R_ClearedStaticAlloc( sizeof( *p ) );
@@ -540,11 +598,22 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 		WriteLoadMap();
 	}
 
-	if ( !src->ReadToken( &token ) || token.Icmp( PROC_FILE_ID ) ) {
-		common->Printf( "idRenderWorldLocal::InitFromMap: bad id '%s' instead of '%s'\n", token.c_str(), PROC_FILE_ID );
+	// Code Modification - Quake 4 Support: Quake 4 maps start with "PROC" "4" <map crc> instead of PROC_FILE_ID.
+	const char *procFileId = Com_IsQuake4() ? "PROC" : PROC_FILE_ID;
+	if ( !src->ReadToken( &token ) || token.Icmp( procFileId ) ) {
+		common->Printf( "idRenderWorldLocal::InitFromMap: bad id '%s' instead of '%s'\n", token.c_str(), procFileId );
 		delete src;
 		return false;
 	}
+	if ( Com_IsQuake4() ) {
+		if ( !src->ReadToken( &token ) || token != "4" ) {
+			common->Printf( "idRenderWorldLocal::InitFromMap: bad Quake 4 proc version '%s' instead of '4'\n", token.c_str() );
+			delete src;
+			return false;
+		}
+		src->ReadToken( &token ); // map file crc, only used by the collision files
+	}
+	// End of Code Modification - Quake 4 Support
 
 	// parse the file
 	while ( 1 ) {

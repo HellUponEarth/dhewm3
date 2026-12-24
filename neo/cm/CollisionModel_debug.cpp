@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_public.h"
 
 #include "cm/CollisionModel_local.h"
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 
 /*
 ===============================================================================
@@ -120,6 +121,23 @@ int idCollisionModelManagerLocal::ContentsFromString( const char *string ) const
 				break;
 			}
 		}
+		// Code Modification - Quake 4 Support: content names that only Quake 4 .cm files use
+		if ( cm_contentsNameByIndex[i] == NULL && Com_IsQuake4() ) {
+			static const struct { const char *name; int flag; } quake4Contents[] = {
+				{ "sightClip", CONTENTS_SIGHTCLIP }, { "largeShotClip", CONTENTS_LARGESHOTCLIP },
+				{ "shotClip", CONTENTS_SHOTCLIP }, { "vehicleClip", CONTENTS_VEHICLECLIP },
+				{ "itemClip", CONTENTS_ITEMCLIP }, { "flyClip", CONTENTS_FLYCLIP },
+				{ "noTacticalFeatures", CONTENTS_NOTACTICALFEATURES }, { "projectile", CONTENTS_PROJECTILE },
+				{ "projectileClip", CONTENTS_PROJECTILECLIP },
+			};
+			for ( size_t k = 0; k < sizeof( quake4Contents ) / sizeof( quake4Contents[0] ); k++ ) {
+				if ( token.Icmp( quake4Contents[k].name ) == 0 ) {
+					contents |= quake4Contents[k].flag;
+					break;
+				}
+			}
+		}
+		// End of Code Modification - Quake 4 Support
 	}
 
 	return contents;

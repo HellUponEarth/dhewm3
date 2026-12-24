@@ -78,6 +78,11 @@ const int SHADERPARM_SPRITE_WIDTH		= 8;
 const int SHADERPARM_SPRITE_HEIGHT		= 9;
 
 const int SHADERPARM_PARTICLE_STOPTIME = 8;	// don't spawn any more particles after this time
+// Code Modification - Projectile Light Shadows: a light whose shaderParms[11] is 1 is a projectile's light (set by
+// idProjectile); the renderer gives it ray traced shadows even when its material says noshadows
+// (r_vkProjectileLightShadows, R_LightCastsShadows).
+const int SHADERPARM_LIGHT_PROJECTILE = 11;
+// End of Code Modification - Projectile Light Shadows
 
 // guis
 const int MAX_RENDERENTITY_GUI		= 3;
@@ -160,6 +165,17 @@ typedef struct renderEntity_s {
 	int						forceUpdate;			// force an update (NOTE: not a bool to keep this struct a multiple of 4 bytes)
 	int						timeGroup;
 	int						xrayIndex;
+
+	// Code Modification - Game Profiles: Quake 4 render entity extras. Appended after everything Doom 3
+	// game code knows, so the layout before it is unchanged; the engine reads it only under the Quake 4
+	// profile. Prey's block, when added, goes before this one (agreed between the two ports).
+	struct {
+		const idMaterial *	overlayShader;			// model drawn a second time with this material (powerup shells)
+		int					suppressSurfaceMask;	// bit n hides surface n of the model (first 32 surfaces)
+		int					suppressLOD;			// keep full detail; this engine has no model LODs
+		float				shadowLODDistance;		// unused: no shadow LODs here
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderEntity_t;
 
 
@@ -209,6 +225,14 @@ typedef struct renderLight_s {
 	const idMaterial *		shader;				// NULL = either lights/defaultPointLight or lights/defaultProjectedLight
 	float					shaderParms[MAX_ENTITY_SHADER_PARMS];		// can be used in any way by shader
 	idSoundEmitter *		referenceSound;		// for shader sound tables, allowing effects to vary with sounds
+
+	// Code Modification - Game Profiles: Quake 4 render light extras, appended like renderEntity_t::q4.
+	struct {
+		float				detailLevel;		// light LOD level set by the game; every light is drawn here
+		bool				noDynamicShadows;	// only the static world casts shadows from this light
+		bool				globalLight;		// map-wide light, not limited to the areas it touches
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderLight_t;
 
 
@@ -231,7 +255,24 @@ typedef struct renderView_s {
 	int						time;
 	float					shaderParms[MAX_GLOBAL_SHADER_PARMS];		// can be used in any way by shader
 	const idMaterial		*globalMaterial;							// used to override everything draw
+
+	// Code Modification - Game Profiles: Quake 4 view flags (RF_* in the Quake 4 game), appended so Doom 3
+	// code that fills the fields above is unaffected. The engine sets this itself from
+	// idRenderWorld::RenderSceneWithFlags; whatever the game leaves here is ignored.
+	struct {
+		int					viewFlags;
+	} q4;
+	// End of Code Modification - Game Profiles
 } renderView_t;
+
+// Code Modification - Game Profiles: Quake 4 view flags carried in renderView_t::q4.viewFlags.
+// Values are the Quake 4 game's RF_* bits.
+enum {
+	Q4VIEW_DEFER_COMMAND_SUBMIT	= 1 << 0,	// more views follow before the frame's commands go out
+	Q4VIEW_PORTAL_SKY			= 1 << 1,	// this view is the portal sky seen through SS_PORTAL_SKY surfaces
+	Q4VIEW_PRIMARY_VIEW			= 1 << 2,	// the player's main view
+};
+// End of Code Modification - Game Profiles
 
 
 // exitPortal_t is returned by idRenderWorld::GetPortal()
@@ -428,6 +469,16 @@ public:
 
 	// Text drawing for debug visualization.
 	virtual void			DrawText( const char *text, const idVec3 &origin, float scale, const idVec4 &color, const idMat3 &viewAxis, const int align = 1, const int lifetime = 0, bool depthTest = false ) = 0;
+
+	// Code Modification - Game Profiles: RenderScene with Quake 4 view flags (Q4VIEW_*), used by the Quake 4
+	// game for its portal sky and primary views. Appended last so the Doom 3 vtable order is unchanged.
+	virtual void			RenderSceneWithFlags( const renderView_t *renderView, int viewFlags ) = 0;
+	// End of Code Modification - Game Profiles
+
+	// Code Modification - Quake 4 Portal Sky: true if the .proc marks the area as seeing the portal sky.
+	// Appended last so the Doom 3 vtable order is unchanged.
+	virtual bool			AreaHasSky( int areaNum ) const = 0;
+	// End of Code Modification - Quake 4 Portal Sky
 };
 
 #endif /* !__RENDERWORLD_H__ */

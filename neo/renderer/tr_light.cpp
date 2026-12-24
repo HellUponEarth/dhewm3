@@ -34,11 +34,30 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/Window.h"
 
 #include "renderer/tr_local.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 
 #include "Model_local.h"
 
 
 static const float CHECK_BOUNDS_EPSILON = 1.0f;
+
+
+// Code Modification - Projectile Light Shadows: the dynamic lights of projectiles (plasma bolts, rockets) have
+// "noshadows" light materials, which made sense for stencil shadow volumes. With ray traced shadows a small
+// moving light costs one shadow ray per lit pixel inside its radius, so they may cast shadows (user,
+// 2026-12-21). The game marks them with light shaderParm SHADERPARM_LIGHT_PROJECTILE = 1. Off keeps the
+// original no-shadow lights; the d3remaster mod turns it on.
+idCVar r_vkProjectileLightShadows( "r_vkProjectileLightShadows", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"ray traced shadows for projectile lights (light shaderParm 11 = 1), even with noshadows light materials" );
+
+bool R_LightCastsShadows( const idRenderLightLocal *light ) {
+	if ( light->lightShader->LightCastsShadows() ) {
+		return true;
+	}
+	return r_vkProjectileLightShadows.GetBool() && !light->lightShader->IsAmbientLight()
+		&& light->parms.shaderParms[SHADERPARM_LIGHT_PROJECTILE] == 1.0f;
+}
+// End of Code Modification - Projectile Light Shadows
 
 /*
 ===========================================================================================
@@ -410,6 +429,10 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	vModel->hModel = def->parms.hModel;
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
+	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
+	vModel->q4ShadowLODDistance = Com_IsQuake4() ? def->parms.q4.shadowLODDistance : 0.0f;
+	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;
+	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
 	vModel->origin = def->parms.origin;
@@ -523,6 +546,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// Code Modification - Render Thread: the render snapshot, what the back end reads instead of the lightDef
 	vLight->noSpecular = light->parms.noSpecular;
 	vLight->parallel = light->parms.parallel;
+	vLight->q4NoDynamicShadows = Com_IsQuake4() && light->parms.q4.noDynamicShadows;	// Code Modification - Quake 4 Vulkan
 	// End of Code Modification - Render Thread
 
 	// link the view light
@@ -596,7 +620,8 @@ void idRenderWorldLocal::CreateLightDefInteractions( idRenderLightLocal *ldef ) 
 			// if the entity isn't viewed
 			if ( tr.viewDef && edef->viewCount != tr.viewCount ) {
 				// if the light doesn't cast shadows, skip
-				if ( !ldef->lightShader->LightCastsShadows() ) {
+				// Code Modification - Projectile Light Shadows: R_LightCastsShadows (was lightShader->LightCastsShadows())
+				if ( !R_LightCastsShadows( ldef ) ) {
 					continue;
 				}
 				// if we are suppressing its shadow in this view, skip
@@ -1405,6 +1430,14 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			continue;
 		}
 
+		// Code Modification - Game Profiles: Quake 4 hides model surfaces by index (e.g. gibbed body parts).
+		// Static models only: an MD5 drops hidden meshes when it is instantiated, because its dynamic
+		// surface order is not the mesh order the mask uses.
+		if ( i < 32 && !def->dynamicModel && ( def->parms.q4.suppressSurfaceMask & ( 1 << i ) ) && Com_IsQuake4() ) {
+			continue;
+		}
+		// End of Code Modification - Game Profiles
+
 		tri = surf->geometry;
 		if ( !tri ) {
 			continue;
@@ -1491,6 +1524,21 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 				R_LiquidRipples_NoteSurface( tri, vEntity );
 			}
 			// End of Code Modification - Liquid Overlay
+
+			// Code Modification - Quake 4 Render Options: Quake 4's entity overlay shader (shields, damage and
+			// spawn-in effects) draws over every surface of the model, on the same triangles. It is drawn like
+			// any other material on the surface, so the material's own blend and sort decide how it combines.
+			if ( Com_IsQuake4() && vEntity->entityDef->parms.q4.overlayShader ) {
+				const idMaterial *q4Overlay = vEntity->entityDef->parms.q4.overlayShader;
+				if ( q4Overlay->IsDrawn() ) {
+					R_AddDrawSurf( tri, vEntity, &vEntity->entityDef->parms, q4Overlay, vEntity->scissorRect, -1.0f );
+					// Code Modification - Quake 4 Vulkan: marked, so the Vulkan renderer keeps it out of the visibility
+					// buffer, where it would fight the base surface over the same pixels
+					tr.viewDef->drawSurfs[tr.viewDef->numDrawSurfs - 1]->dsFlags |= DSF_Q4_OVERLAY;
+					// End of Code Modification - Quake 4 Vulkan
+				}
+			}
+			// End of Code Modification - Quake 4 Render Options
 
 			// ambientViewCount is used to allow light interactions to be rejected
 			// if the ambient surface isn't visible at all

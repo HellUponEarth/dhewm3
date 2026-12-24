@@ -36,7 +36,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/ModelManager.h"
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
+#include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
 #include "framework/Session_local.h"
+#include "framework/EngineModule.h" // Code Modification - Engine Modules
+#include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/studio/Studio.h" // Code Modification - Studio Editor
 
 #if defined(__AROS__)
@@ -949,7 +952,14 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 	// bring up the loading screen manually, since demos won't
 	// call ExecuteMapChange()
 	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
-	guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_02087" ) );
+	// Code Modification - Quake 4 Loading Screen: games without guis/map/loading.gui (Quake 4) get NULL here.
+	if ( guiLoading == NULL ) {
+		guiLoading = uiManager->FindGui( "guis/loading/generic.gui", true, false, true );
+	}
+	if ( guiLoading ) {
+		guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_02087" ) );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 	readDemo = new idDemoFile;
 	demoName.DefaultFileExtension( ".demo" );
 	if ( !readDemo->OpenForReading( demoName ) ) {
@@ -965,7 +975,11 @@ void idSessionLocal::StartPlayingRenderDemo( idStr demoName ) {
 	insideExecuteMapChange = true;
 	UpdateScreen();
 	insideExecuteMapChange = false;
-	guiLoading->SetStateString( "demo", "" );
+	// Code Modification - Quake 4 Loading Screen: may be NULL (see above).
+	if ( guiLoading ) {
+		guiLoading->SetStateString( "demo", "" );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 
 	// setup default render demo settings
 	// that's default for <= Doom3 v1.1
@@ -993,7 +1007,9 @@ void idSessionLocal::TimeRenderDemo( const char *demoName, bool twice ) {
 
 	StartPlayingRenderDemo( demo );
 
-	if ( twice && readDemo ) {
+	// Code Modification - Quake 4 Loading Screen: guiLoading may be NULL in games without the Doom 3 loading gui.
+	if ( twice && readDemo && guiLoading ) {
+	// End of Code Modification - Quake 4 Loading Screen
 		// cycle through once to precache everything
 		guiLoading->SetStateString( "demo", common->GetLanguageDict()->GetString( "#str_04852" ) );
 		guiLoading->StateChanged( com_frameTime );
@@ -1468,6 +1484,44 @@ void idSessionLocal::UnloadMap() {
 	Sys_SetInteractiveIngameGuiActive( false, NULL );
 }
 
+// Code Modification - Quake 4 Loading Screen: Quake 4 picks its loading screen from the map's mapDef
+// instead of guis/map/<map>.gui. A mapDef either names its own gui ("loadgui") or only a picture
+// ("loadimage"), which the shared guis/loading/generic.gui shows through gui::loading_bkgnd.
+static const idDict *Q4_LoadingMapDefDict( const char *mapName ) {
+	const idDecl *mapDecl = declManager->FindType( DECL_MAPDEF, mapName, false );
+	const idDeclEntityDef *mapDef = static_cast<const idDeclEntityDef *>( mapDecl );
+	return mapDef ? &mapDef->dict : NULL;
+}
+
+static void Q4_PickLoadingGui( const char *mapName, const idStr &strippedName, char guiMap[ MAX_STRING_CHARS ] ) {
+	const idDict *dict = Q4_LoadingMapDefDict( mapName );
+	const char *loadGui = dict ? dict->GetString( "loadgui" ) : "";
+	if ( loadGui[0] != '\0' && uiManager->CheckGui( loadGui ) ) {
+		idStr::Copynz( guiMap, loadGui, MAX_STRING_CHARS );
+		return;
+	}
+	// multiplayer maps use their own default layout (server info, no "click to continue")
+	const char *defaultGui = ( idAsyncNetwork::IsActive() && uiManager->CheckGui( "guis/loading/mplevel.gui" ) )
+		? "guis/loading/mplevel.gui" : "guis/loading/generic.gui";
+	idStr::Copynz( guiMap, defaultGui, MAX_STRING_CHARS );
+}
+
+static void Q4_SetLoadingGuiState( idUserInterface *gui, const char *mapName, const idStr &strippedName ) {
+	const idDict *dict = Q4_LoadingMapDefDict( mapName );
+	idStr image = dict ? dict->GetString( "loadimage" ) : "";
+	if ( image.Length() == 0 ) {
+		image = "gfx/guis/loadscreens/generic";
+	}
+	idStr levelName = dict ? dict->GetString( "name", strippedName.c_str() ) : strippedName.c_str();
+	if ( levelName.Icmpn( "#str_", 5 ) == 0 ) {
+		levelName = common->GetLanguageDict()->GetString( levelName.c_str() );
+	}
+	gui->SetStateString( "loading_bkgnd", image.c_str() );
+	gui->SetStateString( "loading_levelname", levelName.c_str() );
+	gui->StateChanged( com_frameTime );
+}
+// End of Code Modification - Quake 4 Loading Screen
+
 /*
 ===============
 idSessionLocal::LoadLoadingGui
@@ -1484,12 +1538,31 @@ void idSessionLocal::LoadLoadingGui( const char *mapName ) {
 	// give the gamecode a chance to override
 	game->GetMapLoadingGUI( guiMap );
 
+	// Code Modification - Quake 4 Loading Screen: Quake 4 names its loading screen in the mapDef
+	// ("loadgui") and keeps the defaults in guis/loading/, not guis/map/.
+	if ( Com_IsQuake4() && !uiManager->CheckGui( guiMap ) ) {
+		Q4_PickLoadingGui( mapName, stripped, guiMap );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
+
 	if ( uiManager->CheckGui( guiMap ) ) {
 		guiLoading = uiManager->FindGui( guiMap, true, false, true );
 	} else {
 		guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
 	}
+	// Code Modification - Quake 4 Loading Screen: a game without any loading gui must not crash the map load.
+	if ( guiLoading == NULL ) {
+		common->Warning( "no loading gui for map '%s'", mapName );
+		return;
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 	guiLoading->SetStateFloat( "map_loading", 0.0f );
+
+	// Code Modification - Quake 4 Loading Screen: fill the state the Quake 4 loading guis read.
+	if ( Com_IsQuake4() ) {
+		Q4_SetLoadingGuiState( guiLoading, mapName, stripped );
+	}
+	// End of Code Modification - Quake 4 Loading Screen
 }
 
 /*
@@ -1607,6 +1680,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		declManager->BeginLevelLoad();
 		renderSystem->BeginLevelLoad();
 		soundSystem->BeginLevelLoad();
+		EngineModules_BeginLevelLoad(); // Code Modification - Engine Modules
 	}
 
 	uiManager->BeginLevelLoad();
@@ -1651,6 +1725,13 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 	common->Printf( "Map: %s\n", mapString.c_str() );
 
 	// let the renderSystem load all the geometry
+	// Code Modification - Quake 4 Effects: InitFromMap frees every entity and light def of the world,
+	// so effects holding defs must let go of them first.
+	if ( effectSystem ) {
+		effectSystem->FreeAll();
+	}
+	// End of Code Modification - Quake 4 Effects
+
 	if ( !rw->InitFromMap( fullMapName ) ) {
 		common->Error( "couldn't load %s", fullMapName.c_str() );
 	}
@@ -1696,6 +1777,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 		renderSystem->EndLevelLoad();
 		soundSystem->EndLevelLoad( mapString.c_str() );
 		declManager->EndLevelLoad();
+		EngineModules_EndLevelLoad(); // Code Modification - Engine Modules
 		SetBytesNeededForMapLoad( mapString.c_str(), fileSystem->GetReadCount() );
 	}
 	uiManager->EndLevelLoad();

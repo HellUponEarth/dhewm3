@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "framework/FileSystem.h"
+#include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "sys/posix/posix_public.h"
 #include "sys/sys_local.h"
 
@@ -204,7 +205,7 @@ bool Sys_GetPath(sysPath_t type, idStr &path) {
 		if (Sys_GetPath(PATH_EXE, path)) {
 			path = path.StripFilename();
 			// the path should have a base dir in it, otherwise it probably just contains the executable
-			idStr testPath = path + "/" BASE_GAMEDIR;
+			idStr testPath = path + "/" + Com_GameBaseDir(); // Code Modification - Game Profiles: was BASE_GAMEDIR
 			if (stat(testPath.c_str(), &st) != -1 && S_ISDIR(st.st_mode)) {
 				common->Warning("using path of executable: %s", path.c_str());
 				return true;

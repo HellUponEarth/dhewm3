@@ -48,6 +48,7 @@ class idRenderModelStatic : public idRenderModel {
 public:
 	// the inherited public interface
 	static idRenderModel *		Alloc();
+	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
 
 								idRenderModelStatic();
 	virtual						~idRenderModelStatic();
@@ -196,6 +197,7 @@ public:
 	virtual const char *		GetJointName( jointHandle_t handle ) const;
 	virtual const idJointQuat *	GetDefaultPose( void ) const;
 	virtual int					NearestJoint( int surfaceNum, int a, int b, int c ) const;
+	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
 
 private:
 	idList<idMD5Joint>			joints;

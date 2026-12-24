@@ -85,6 +85,7 @@ typedef struct {
 const uint32_t VK_FORWARD_AMBIENT	= 1;
 const uint32_t VK_FORWARD_SHADOWS	= 2;
 const uint32_t VK_FORWARD_SPECULAR	= 4;
+const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;	// Code Modification - Quake 4 Vulkan
 
 enum {
 	VK_FORWARD_VERTEX_COLOR_IGNORE,
@@ -349,7 +350,8 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	u.textures0[3] = VK_ForwardTextureCode( din.diffuseImage, globalImages->blackImage );
 	u.textures1[0] = VK_ForwardTextureCode( din.specularImage, globalImages->blackImage );
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
-		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 );
+		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
+		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 );	// Code Modification - Quake 4 Vulkan
 	switch ( din.vertexColor ) {
 		case SVC_MODULATE:			u.textures1[2] = VK_FORWARD_VERTEX_COLOR_MODULATE; break;
 		case SVC_INVERSE_MODULATE:	u.textures1[2] = VK_FORWARD_VERTEX_COLOR_INVERSE; break;
