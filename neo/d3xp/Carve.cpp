@@ -22,10 +22,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-#include "sys/platform.h"
-
+// Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
 #include <chrono>
 
+#include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclManager.h"

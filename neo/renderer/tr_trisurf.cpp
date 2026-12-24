@@ -26,12 +26,12 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+// Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
+#include <mutex>
+
 #include "sys/platform.h"
 #include "framework/JobSystem.h"
 #include "renderer/VertexCache.h"
-
-#include <mutex>	// Code Modification - Carving Thread
-
 #include "renderer/tr_local.h"
 
 /*

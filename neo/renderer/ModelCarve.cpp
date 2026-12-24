@@ -22,17 +22,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-#include "sys/platform.h"
-#include "renderer/ModelManager.h"
-#include "renderer/tr_local.h"
-#include "renderer/Model_local.h"
-#include "renderer/ModelCarve.h"
-
+// Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
 #include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <thread>
+
+#include "sys/platform.h"
+#include "renderer/ModelManager.h"
+#include "renderer/tr_local.h"
+#include "renderer/Model_local.h"
+#include "renderer/ModelCarve.h"
 
 // Code Modification - Carving: converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
 class idModelCarverLocal : public idModelCarver {
