@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "ai/AI.h"
 #include "Dismember.h"	// Code Modification - Dismemberment
+#include "Bleeding.h"	// Code Modification - Bleed Damage
 
 // Code Modification - Pistol Buff
 static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -47,10 +48,11 @@ static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE 
 // Code Modification - Headshot Kills: one shot to the head kills a human enemy (zombies, Z-Sec),
 // never imps or other demons. Matched by entity def name prefix, so the possessed humans of the
 // expansion count too. A def can opt in or out with "headshot_kill" "1"/"0".
-static idCVar g_headshotKill( "g_headshotKill", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+// Was g_headshotKill: that one was off by default at first, and configs saved back then kept it off for good.
+static idCVar g_oneHeadshotKill( "g_oneHeadshotKill", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)" );
 static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
-	"entity def name prefixes of the enemies that g_headshotKill kills with one head hit" );
+	"entity def name prefixes of the enemies that g_oneHeadshotKill kills with one head hit" );
 
 static bool HeadshotKills( const idEntity *ent ) {
 	int forced;
@@ -1015,6 +1017,7 @@ void idActor::Restore( idRestoreGame *savefile ) {
 	}
 
 	idDismember::Restore( this );	// Code Modification - Dismemberment: severed limbs stay off
+	bleeding.Restore( this );	// Code Modification - Bleed Damage
 }
 
 /*
@@ -2229,7 +2232,8 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	// End of Code Modification - Pistol Buff
 
 	// Code Modification - Headshot Kills: enough damage to drop a human enemy with one head hit
-	if ( g_headshotKill.GetBool() && damage > 0 && health > 0 && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
+	const int hitDamage = damage;	// what the weapon did: a pistol round that kills still doesn't tear the head off
+	if ( g_oneHeadshotKill.GetBool() && damage > 0 && health > 0 && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
 		IsType( idAI::Type ) && idStr::Icmp( GetDamageGroup( location ), "head" ) == 0 && HeadshotKills( this ) ) {
 		damage = Max( damage, health );
 	}
@@ -2252,9 +2256,10 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		}
 		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
 		// Killed, so the ragdoll starts from the whole body.
-		idDismember::Damage( this, inflictor, attacker, dir, damage, location );	// Code Modification - Limb Damage: inflictor, for kills by limb loss
+		idDismember::Damage( this, inflictor, attacker, dir, hitDamage, location );	// Code Modification - Limb Damage: inflictor, for kills by limb loss
 		idDismember::Explode( this, dir, damageDefName, *damageDef, damage, location );	// Code Modification - Explosive Gore
 		// End of Code Modification - Dismemberment
+		bleeding.Hit( this, attacker, hitDamage, location );	// Code Modification - Bleed Damage
 	} else {
 		// don't accumulate knockback
 		if ( af.IsLoaded() ) {

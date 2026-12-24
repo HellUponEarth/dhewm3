@@ -180,7 +180,10 @@ change or the map loads.
 | `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
-| `g_headshotKill` | 1 | 1 | one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
+| `g_oneHeadshotKill` | 1 | 1 | (was `g_headshotKill`, which old configs keep off) one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
+| `g_bleedDamage` | 0.5 | 0.5 | enemies bleed: after a hit that leaves a wound they lose this share of its damage again, until they die or the wound dries up (0 = off). Not friends, bots or final bosses; a def can set `"bleed_damage" "0"` |
+| `g_bleedTime` | 14 | 14 | seconds a wound bleeds, fast at first, like the 3D blood that pours out of it |
+| `g_bleedLimb` | 0.6 | 0.6 | blood lost with a limb, as a share of the enemy's full health |
 
 ## Exploration (`neo/game/RemasterExplore.cpp`)
 

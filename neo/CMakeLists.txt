@@ -1065,6 +1065,7 @@ set(src_game
 	game/Dismember.cpp	# Code Modification - Dismemberment
 	game/Carve.cpp	# Code Modification - Carving
 	game/Guts.cpp	# Code Modification - Guts
+	game/Bleeding.cpp	# Code Modification - Bleed Damage
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
 	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
@@ -1149,6 +1150,7 @@ set(src_d3xp
 	d3xp/Dismember.cpp	# Code Modification - Dismemberment
 	d3xp/Carve.cpp	# Code Modification - Carving
 	d3xp/Guts.cpp	# Code Modification - Guts
+	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
 	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
