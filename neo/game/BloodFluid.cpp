@@ -41,11 +41,12 @@ idBloodFluid	bloodFluid;
 
 static idCVar g_bloodFluid( "g_bloodFluid", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)" );
-// Code Modification - Liquid Blood Only: g_bloodFluidVolume, Limit, StepTime and Decals have new names because their old
-// ones are saved in every config that ran a build with the smaller defaults, and a saved value wins over a new default.
-static idCVar g_bloodFluidVolume( "g_bloodFluidVolume", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+// Code Modification - Liquid Blood Only: these four have new names because their old ones are saved in every config
+// that ran a build with other defaults, and a saved value wins over a new default. g_bloodFluidPour was Volume 1 and
+// MaxDrops was Limit 16384: the user wanted less, about as much blood as in Killing Floor 2 (2026-12-24).
+static idCVar g_bloodFluidPour( "g_bloodFluidPour", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: how much comes out of a wound; g_gore raises it too", 0.0f, 10.0f );
-static idCVar g_bloodFluidLimit( "g_bloodFluidLimit", "16384", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+static idCVar g_bloodFluidMaxDrops( "g_bloodFluidMaxDrops", "8192", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"3D blood: most particles at a time; when it gets full, the oldest resting blood dries up at once", 256, 65536 );
 static idCVar g_bloodFluidStepTime( "g_bloodFluidStepTime", "10", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: when a step takes its threads longer than this, the particle limit goes down by itself", 1.0f, 50.0f );
@@ -96,7 +97,7 @@ idBloodFluid::Enabled
 ================
 */
 bool idBloodFluid::Enabled( void ) {
-	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidVolume.GetFloat() > 0.0f;
+	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidPour.GetFloat() > 0.0f;
 }
 
 // Code Modification - Liquid Blood Only
@@ -375,7 +376,7 @@ void idBloodFluid::Burst( const idVec3 &origin, const idVec3 &dir, float spread,
 	if ( bursts.Num() >= MAX_BURSTS ) {
 		return;
 	}
-	const float scale = g_bloodFluidVolume.GetFloat() * idMath::Sqrt( goreManager.Amount() );
+	const float scale = g_bloodFluidPour.GetFloat() * idMath::Sqrt( goreManager.Amount() );
 	const int count = idMath::FtoiFast( Min( amount, 60.0f ) * FLUID_BURST_PARTICLES * scale );
 	fluidBurst_t &b = bursts.Alloc();
 	b.origin = origin;
@@ -383,7 +384,7 @@ void idBloodFluid::Burst( const idVec3 &origin, const idVec3 &dir, float spread,
 	b.radius = 1.0f + idMath::Sqrt( Min( amount, 60.0f ) );
 	b.spread = spread;
 	b.speed = speed;
-	b.count = idMath::ClampInt( 1, g_bloodFluidLimit.GetInteger() / 4, count );
+	b.count = idMath::ClampInt( 1, g_bloodFluidMaxDrops.GetInteger() / 4, count );
 }
 
 /*
@@ -493,7 +494,7 @@ idBloodFluid::ThinkWounds
 ================
 */
 void idBloodFluid::ThinkWounds( float dt ) {
-	const float amount = g_bloodFluidVolume.GetFloat() * idMath::Sqrt( goreManager.Amount() );
+	const float amount = g_bloodFluidPour.GetFloat() * idMath::Sqrt( goreManager.Amount() );
 	// Code Modification - Arterial Spray: all wounds together get what the fluid can hold for a few seconds. Beyond that every
 	// stream gets thinner by the same share, which still looks like a stream; without it the fluid would drop
 	// particles at random and tear them all into drops.
@@ -501,7 +502,7 @@ void idBloodFluid::ThinkWounds( float dt ) {
 	if ( wounds.Num() ) {
 		fluidStats_t stats;
 		service->GetStats( stats );
-		const float limit = stats.limit > 0 ? stats.limit : g_bloodFluidLimit.GetInteger();
+		const float limit = stats.limit > 0 ? stats.limit : g_bloodFluidMaxDrops.GetInteger();
 		float demand = 1.0f;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
 			const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, wounds[i].left / wounds[i].total ) );
@@ -842,7 +843,7 @@ void idBloodFluid::Think( void ) {
 	for ( int i = 0; i < 3; i++ ) {
 		settings.gravity[i] = gravity[i];
 	}
-	settings.maxParticles = g_bloodFluidLimit.GetInteger();
+	settings.maxParticles = g_bloodFluidMaxDrops.GetInteger();
 	settings.maxSurfaces = 192;
 	settings.maxMsec = g_bloodFluidStepTime.GetFloat();
 	settings.drySeconds = g_bloodFluidStayTime.GetFloat();

@@ -68,8 +68,8 @@ the console.
 |---|---|---|
 | `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
 | `g_goreOldBlood` | 0 | 1 = also the older effects below: sprayed splats, streaks on walls and bodies, ceiling stains, drips, blood particles, the stock splats and wound marks |
-| `g_bloodFluidVolume` | 1 | how much a wound pours; grows with the square root of the gore amount too |
-| `g_bloodFluidLimit` | 16384 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
+| `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
+| `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
 | `g_bloodFluidStepTime` | 10 | ms; when a step takes its threads longer, the particle limit goes down by itself |
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
