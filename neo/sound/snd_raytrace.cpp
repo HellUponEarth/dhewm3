@@ -832,7 +832,7 @@ void idSoundTracer::UpdateReverb( ALuint slot, const idMat3 &listenerAxis ) {
 	v[0] = idMath::ClampFloat( 0.1f, 20.0f, decay );
 	v[1] = idMath::ClampFloat( 0.1f, 2.0f, room.decayTime[ACOUSTIC_HIGH] / decay );
 	v[2] = idMath::ClampFloat( 0.1f, 2.0f, room.decayTime[ACOUSTIC_LOW] / decay );
-	v[3] = 0.5f * sqrtf( closed );
+	v[3] = 0.7f * sqrtf( closed );	// about 13 dB below a sound 5 m away in a metal room, at the default s_alReverbGain
 	v[4] = 0.6f;
 	v[5] = idMath::ClampFloat( 0.0f, 0.3f, room.firstEcho );
 	v[6] = 1.0f;
