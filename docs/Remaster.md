@@ -54,6 +54,32 @@ frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled a
 version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
 costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
 
+### 3D blood (`g_bloodFluid`, default 1)
+
+Wounds, stumps, spilled guts, severed limbs and gibbed bodies pour real fluid: particles that fly, pool,
+run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
+it touches, it leaves the blood decals above, which stay after the fluid has dried. Bone wounds follow the
+bone and pump while the monster lives. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
+`neo/framework/FluidService.*` its threads and render models, `neo/game/BloodFluid.*` the wounds. It needs
+the material `d3remaster/gore/fluid` of the current gore pack; with an older pack it stays off and says so in
+the console.
+
+| cvar | default | |
+|---|---|---|
+| `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
+| `g_bloodFluidAmount` | 1 | how much a wound pours; grows with the square root of the gore amount too |
+| `g_bloodFluidMaxParticles` | 8192 | particles at most; wounds thin out from 70 % of it on, and resting blood dries sooner |
+| `g_bloodFluidMaxMsec` | 8 | when a step takes its threads longer, the particle limit goes down by itself |
+| `g_bloodFluidDryTime` | 8 | seconds resting blood stays 3D |
+| `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh in units |
+| `g_bloodFluidMaxDecals` | 10 | decals per frame; more wait in a queue |
+| `g_bloodFluidDebug` | 0 | prints particles, vertices and time every second |
+
+The simulation runs on up to four threads of its own and the game never waits for it: when it can't keep up,
+the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.
+Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
+model is one box around the whole body), and the fluid casts no shadow.
+
 Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
 for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
 source images by `tools/remaster/make_gore_textures.py`, with materials in

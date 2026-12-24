@@ -61,6 +61,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
 #include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
 #include "framework/PhysicsService.h" // Code Modification - Jolt Physics
+#include "framework/FluidService.h" // Code Modification - Blood Fluid
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -3647,6 +3648,10 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// shut down the event loop
 	eventLoop->Shutdown();
 
+	// Code Modification - Blood Fluid: its models belong to the renderer's model manager, which frees them now
+	Fluid_ShutdownService();
+	// End of Code Modification - Blood Fluid
+
 	// shut down the renderSystem
 	renderSystem->Shutdown();
 
@@ -3752,6 +3757,12 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			return false;
 #endif
 		// End of Code Modification - Jolt Physics
+
+		// Code Modification - Blood Fluid
+		case idCommon::FT_FluidService:
+			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetService;
+			return true;
+		// End of Code Modification - Blood Fluid
 
 		default:
 			*out_fnptr = NULL;

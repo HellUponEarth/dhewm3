@@ -29,6 +29,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "SmokeParticles.h"
 #include "Gore.h"
+#include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 // Code Modification - Gore: See Gore.h for the description.
 
@@ -172,6 +173,7 @@ void idGoreManager::Clear( void ) {
 	trails.Clear();		// Code Modification - Limb Damage
 	grows.Clear();		// Code Modification - Blood Runs
 	lastThinkTime = -1;
+	bloodFluid.Clear();	// Code Modification - Blood Fluid
 }
 
 /*
@@ -678,6 +680,24 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	}
 	// End of Code Modification - Blood Runs
 
+	// Code Modification - Blood Fluid: and it bleeds 3D blood. It comes out where the shot went in, back at the
+	// shooter and down, because that is the side the player sees.
+	if ( UseGoreTextures( splat ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = GoreGravityDir() * 0.25f - d;
+		wound.radius = 1.2f;
+		wound.flow = 1.0f;
+		wound.seconds = 4.0f;
+		if ( joint != INVALID_JOINT ) {
+			bloodFluid.AddWound( wound );
+		}
+		bloodFluid.Burst( origin, d, 0.35f, speed * 0.7f, 0.6f );
+	}
+	// End of Code Modification - Blood Fluid
+
 	// the wound keeps dripping; one drip source per wound, oldest replaced per entity
 	if ( g_goreWoundBleedTime.GetFloat() > 0.0f && joint != INVALID_JOINT ) {
 		int woundCount = 0, oldest = -1;
@@ -739,6 +759,20 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 	}
 	WoundHit( ent, joint, vec3_zero, origin, outOfStump, splatName, bleed );
 	WoundHit( ent, INVALID_JOINT, vec3_zero, origin, RandomCone( -GoreGravityDir(), 0.6f ), splatName, bleed );
+	// Code Modification - Blood Fluid: an artery pumps out of the stump
+	if ( UseGoreTextures( SplatMaterial( splatName ) ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = outOfStump;
+		wound.radius = 2.5f;
+		wound.flow = 5.0f;
+		wound.seconds = 10.0f;
+		bloodFluid.AddWound( wound );
+		bloodFluid.Burst( origin, outOfStump, 0.5f, g_goreSpraySpeed.GetFloat(), 5.0f );
+	}
+	// End of Code Modification - Blood Fluid
 }
 // End of Code Modification - Dismemberment
 
@@ -764,6 +798,19 @@ void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMat
 	t.nextTime = gameLocal.time;
 	t.squirmEnd = gameLocal.time + SEC2MS( squirmSeconds );
 	t.endTime = Max( t.endTime, t.squirmEnd );
+	// Code Modification - Blood Fluid: the thrown piece pours while it flies, bounces and slides
+	if ( UseGoreTextures( splat ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = INVALID_JOINT;
+		wound.origin = ent->GetPhysics()->GetAbsBounds().GetCenter();
+		wound.dir = -GoreGravityDir();
+		wound.radius = 1.8f;
+		wound.flow = 2.0f;
+		wound.seconds = Min( seconds, 6.0f );
+		bloodFluid.AddWound( wound );
+	}
+	// End of Code Modification - Blood Fluid
 }
 
 /*
@@ -836,6 +883,19 @@ void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const 
 	idVec3 pour = out * 0.4f + down;
 	pour.Normalize();
 	WoundHit( ent, joint, vec3_zero, origin, pour, splatName, bleed );
+	// Code Modification - Blood Fluid
+	if ( UseGoreTextures( splat ) ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = pour;
+		wound.radius = 4.0f;
+		wound.flow = 7.0f;
+		wound.seconds = 9.0f;
+		bloodFluid.AddWound( wound );
+	}
+	// End of Code Modification - Blood Fluid
 	Spray( origin, down, 0.5f, idMath::FtoiFast( 20.0f * level ), g_goreSpraySpeed.GetFloat() * 0.3f, splat, bleed );
 
 	trace_t tr;
@@ -994,6 +1054,39 @@ void idGoreManager::ThinkGrows( void ) {
 }
 // End of Code Modification - Blood Runs
 
+// Code Modification - Blood Fluid
+/*
+================
+idGoreManager::FluidStain
+
+A place 3D blood flowed over. The same decals as every other splat, so they join into the same pools.
+================
+*/
+void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size ) {
+	const idMaterial *splat = GoreDecalMaterial( "d3remaster/gore/splat_drop1" );
+	if ( !splat || !g_decals.GetBool() ) {
+		return;
+	}
+	const float up = -( normal * GoreGravityDir() );
+	if ( idMath::Fabs( up ) < 0.5f && size >= 14.0f && WallRunDecal( pos, normal, size * 1.8f, size * 0.9f ) ) {
+		return;		// a lot of blood on a wall: a streak
+	}
+	Splat( pos, -normal, size, splat );
+}
+
+/*
+================
+idGoreManager::FluidBodyStain
+================
+*/
+void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir ) {
+	const idMaterial *splat = GoreDecalMaterial( "d3remaster/gore/splat_drop1" );
+	if ( splat ) {
+		AddBodyRun( ent, pos, dir, splat );
+	}
+}
+// End of Code Modification - Blood Fluid
+
 // Code Modification - Explosive Gore
 /*
 ================
@@ -1070,6 +1163,13 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	Spray( center, d, 0.8f, count / 2, speed, splat, bleed );
 	CeilingSplash( center, splat, bleed, idMath::FtoiFast( 4.0f * level ), Max( g_goreSplatSize.GetFloat(), 1.0f ) * 1.5f );
 	// End of Code Modification - Gore Amount
+
+	// Code Modification - Blood Fluid: the body's blood goes in all directions at once
+	if ( UseGoreTextures( splat ) ) {
+		bloodFluid.Burst( center, up, 1.0f, speed * 0.8f, 9.0f );
+		bloodFluid.Burst( center, d, 0.6f, speed, 7.0f );
+	}
+	// End of Code Modification - Blood Fluid
 
 	// bursts of the wound particle scattered over the body
 	if ( bleed ) {
@@ -1294,6 +1394,7 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
+		bloodFluid.Think();	// Code Modification - Blood Fluid: lets it clean up
 		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() || grows.Num() ) {
 			Clear();
 		}
@@ -1318,5 +1419,6 @@ void idGoreManager::Think( void ) {
 	if ( dt > 0.0f ) {
 		ThinkDrops( dt );
 	}
+	bloodFluid.Think();		// Code Modification - Blood Fluid: last, its decals get what is left of the budget
 }
 // End of Code Modification - Gore

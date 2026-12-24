@@ -78,6 +78,12 @@ public:
 
 	static bool			Enabled( void );
 
+	// Code Modification - Blood Fluid: what the 3D blood leaves behind ( idBloodFluid )
+	float				Amount( void ) const { return Level(); }
+	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size );
+	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir );
+	// End of Code Modification - Blood Fluid
+
 private:
 	enum { MAX_WOUNDS_PER_ENTITY = 6 };
 
