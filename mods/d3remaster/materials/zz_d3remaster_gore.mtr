@@ -522,20 +522,23 @@ d3remaster/gore/wet {
 // Code Modification - Blood Fluid: the surface of the 3D blood (g_bloodFluid, neo/game/BloodFluid.cpp), an
 // opaque mesh. The same blood as the wet decals above: metalness 0, F0 0.022 (IOR 1.35), roughness 0.05. There
 // is no surface behind it to tint, so its colour is what that tint comes to in blood of this thickness: the
-// nearly black red of deep blood, raised a little so it can be seen (the user's wish of 2026-12-24). Keep it
-// this dark: a light red here is the "strawberry jam" the decals had once.
+// very dark red of deep blood, between a single stain and a deep pool on a mid-grey floor. Keep it this dark: a
+// light red here is the "strawberry jam" the decals had once. decalTransmittance tints nothing on an opaque
+// mesh; it marks the material as a clear liquid, so the renderer gives it the stains' wet reflection
+// (r_vkLiquidReflect).
 d3remaster/gore/fluid
 {
 	nonsolid
 	noimpact
 	noShadows
 	pbrParms 0.05 0
+	decalTransmittance 0.644 0.003 0.005 1.0
 	{
 		blend diffusemap
 		map _white
-		red 0.17
-		green 0.006
-		blue 0.007
+		red 0.10
+		green 0.003
+		blue 0.004
 	}
 	{
 		blend specularmap
