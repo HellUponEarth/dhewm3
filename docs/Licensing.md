@@ -52,7 +52,8 @@ The mod has three kinds of files, and each one is handled differently.
    * `d3remaster_tool/`: the tool, `COPYING.txt` and our own mod source.
    * `README.txt`, which states both licenses.
 2. The player extracts the zip into their own Doom 3 folder and double-clicks
-   `d3remaster_tool\install_d3remaster.bat`. That runs the tool with `--install`, which keeps
+   `d3remaster_tool\install_d3remaster.bat`. A release carries `d3remaster_tool\release.txt`, so the
+   installer runs the tool with `--install`, which keeps
    the shipped textures, skips the AI upscaler, and builds the remaining files from the player's
    own game data.
 

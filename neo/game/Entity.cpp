@@ -1198,6 +1198,14 @@ void idEntity::UpdateModelTransform( void ) {
 	idVec3 origin;
 	idMat3 axis;
 
+	// Code Modification - Savegame Load: a savegame that fails to load deletes the entities it already
+	// made, and one that was constructed but not restored yet (the player's head) has no physics, so
+	// hiding it in the cleanup crashed instead of showing the load error.
+	if ( GetPhysics() == NULL ) {
+		return;
+	}
+	// End of Code Modification - Savegame Load
+
 	if ( GetPhysicsToVisualTransform( origin, axis ) ) {
 		renderEntity.axis = axis * GetPhysics()->GetAxis();
 		renderEntity.origin = GetPhysics()->GetOrigin() + origin * renderEntity.axis;

@@ -34,7 +34,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Gore Slider: the player picks the amount in the Game options:
 // 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood.
-static idCVar g_gore( "g_gore", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+// Code Modification - Gore Defaults: the gore used to be switched on by the d3remaster mod's config, which
+// was removed; heavy gore (4x blood, dismemberment, limb damage, red mist, kept corpses) is now the game's own default
+static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"extra gore: 0 = original blood effects, 1 = standard (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
 // End of Code Modification - Gore Slider
 // Code Modification - Gore Amount: defaults raised to about three times the blood of the first
@@ -47,7 +49,7 @@ static idCVar g_goreSplatSize( "g_goreSplatSize", "20", CVAR_GAME | CVAR_ARCHIVE
 	"gore: average size of the splat a sprayed drop leaves" );
 static idCVar g_goreWoundBleedTime( "g_goreWoundBleedTime", "12", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: seconds a wound keeps dripping (0 = wounds don't drip)" );
-static idCVar g_goreWallRuns( "g_goreWallRuns", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_goreWallRuns( "g_goreWallRuns", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a wall runs down it (0 = never)", 0.0f, 1.0f );
 static idCVar g_goreCeilingDrips( "g_goreCeilingDrips", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that blood landing on a ceiling drips from it (0 = never)", 0.0f, 1.0f );
@@ -57,11 +59,44 @@ static idCVar g_goreMaxDrops( "g_goreMaxDrops", "1536", CVAR_GAME | CVAR_ARCHIVE
 	"gore: blood drops in flight at most", 16, 4096 );
 static idCVar g_goreMaxDecalsPerFrame( "g_goreMaxDecalsPerFrame", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"gore: blood decals projected per frame at most (decal projection costs CPU)", 1, 256 );
-static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.6", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: chance that a hit throws blood up onto the ceiling above it, which then drips (gibbing always does; 0 = never)", 0.0f, 1.0f );
 static idCVar g_goreWoundDripRate( "g_goreWoundDripRate", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"gore: how many times faster than the first version a wound drips (1 = first version)", 0.25f, 8.0f );
 // End of Code Modification - Gore Amount
+// Code Modification - Gore Textures: realistic blood decals and particles of our own
+// (materials/zz_d3remaster_gore.mtr, particles/zz_d3remaster_gore.prt), which the remaster installer
+// packs into base/zz_d3remaster_gore.pk4 for the standard game and the mods. On by default (the
+// user's choice): without those files every lookup fails and the monsters' own splat material and
+// wound particles are used, so a game without them looks as before. 0 always keeps the original.
+static idCVar g_goreTextures( "g_goreTextures", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"gore: use the d3remaster blood textures (floor pools, drop splats, ceiling stains, wall runs, drips and spurts) "
+	"in place of each monster's own splat; needs base/zz_d3remaster_gore.pk4 from the remaster installer" );
+static const char *GORE_TEX_WALLRUN		= "d3remaster/gore/wallrun";
+static const char *GORE_TEX_CEILING		= "d3remaster/gore/ceiling";
+static const char *GORE_PRT_DRIP		= "d3remaster/gore/drip";
+// Code Modification - Wet Blood: lit versions of the blood decals, d3remaster/gore/wet/<name>
+static idCVar g_goreWetBlood( "g_goreWetBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"gore: blood decals are lit, wet and glossy (they take the room's light and reflections, and are dark in "
+	"dark places); 0 = the unlit blood stains" );
+
+static const idMaterial *GoreDecalMaterial( const char *name ) {
+	static const char prefix[] = "d3remaster/gore/";
+	if ( g_goreWetBlood.GetBool() && idStr::Icmpn( name, prefix, sizeof( prefix ) - 1 ) == 0 ) {
+		const idMaterial *wet = declManager->FindMaterial( va( "d3remaster/gore/wet/%s", name + sizeof( prefix ) - 1 ), false );
+		if ( wet ) {
+			return wet;
+		}
+	}
+	return declManager->FindMaterial( name, false );
+}
+// End of Code Modification - Wet Blood
+static const char *GORE_PRT_SPURT		= "d3remaster/gore/spurt";
+// End of Code Modification - Gore Textures
+// Code Modification - Gore Debug
+static idCVar g_goreDebug( "g_goreDebug", "0", CVAR_GAME | CVAR_BOOL,
+	"gore: print ceiling stains, the drops they let fall and where those land" );
+// End of Code Modification - Gore Debug
 static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARCHIVE,
 	"gore: particle shown where blood drips from (empty = the wound particle of the bleeding monster)" );
 
@@ -134,6 +169,8 @@ void idGoreManager::Clear( void ) {
 	runs.Clear();
 	drips.Clear();
 	emitters.Clear();
+	trails.Clear();		// Code Modification - Limb Damage
+	grows.Clear();		// Code Modification - Blood Runs
 	lastThinkTime = -1;
 }
 
@@ -172,6 +209,11 @@ idGoreManager::DripParticle
 */
 const idDeclParticle *idGoreManager::DripParticle( const idDeclParticle *fallback ) const {
 	const char *name = g_goreDripParticle.GetString();
+	// Code Modification - Gore Textures: a single falling drop instead of the wound's smoke puff
+	if ( name[0] == '\0' && g_goreTextures.GetBool() ) {
+		name = GORE_PRT_DRIP;
+	}
+	// End of Code Modification - Gore Textures
 	if ( name[0] != '\0' ) {
 		const idDeclParticle *p = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, name, false ) );
 		if ( p ) {
@@ -203,10 +245,23 @@ void idGoreManager::Emit( const idDeclParticle *particle, const idVec3 &origin, 
 	if ( !particle || emitters.Num() >= GORE_MAX_EMITTERS ) {
 		return;
 	}
+	// Code Modification - Gore Textures: emit this frame. EmitSmoke only lets out a system's first
+	// particle in the frame the system starts (deltaMsec < USERCMD_MSEC), and ThinkEmitters already
+	// ran this frame, so a one-particle system (the ceiling drip) never showed.
+	const float diversity = rnd.CRandomFloat();
+	const bool more = gameLocal.smokeParticles->EmitSmoke( particle, gameLocal.time, diversity, origin, axis
+#ifdef _D3XP
+		, TIME_GROUP1
+#endif
+		);
+	if ( !more ) {
+		return;
+	}
+	// End of Code Modification - Gore Textures
 	goreEmitter_t &e = emitters.Alloc();
 	e.particle = particle;
 	e.startTime = gameLocal.time;
-	e.diversity = rnd.CRandomFloat();
+	e.diversity = diversity;
 	e.origin = origin;
 	e.axis = axis;
 }
@@ -255,9 +310,133 @@ bool idGoreManager::Splat( const idVec3 &pos, const idVec3 &intoSurface, float s
 		return false;
 	}
 	decalsThisFrame++;
+	// Code Modification - Gore Textures: pick the mod's splat for the kind of surface it lands on
+	if ( UseGoreTextures( splat ) ) {
+		const idMaterial *tex = GoreTexture( intoSurface, size );
+		if ( tex ) {
+			splat = tex;
+		}
+	}
+	// End of Code Modification - Gore Textures
 	gameLocal.ProjectDecal( pos, intoSurface, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
 	return true;
 }
+
+// Code Modification - Gore Textures
+/*
+================
+idGoreManager::UseGoreTextures
+
+Only red blood is replaced: a monster whose splat is not blood (oil, sparks) keeps its own.
+================
+*/
+bool idGoreManager::UseGoreTextures( const idMaterial *stock ) const {
+	if ( !g_goreTextures.GetBool() || !stock ) {
+		return false;
+	}
+	const char *name = stock->GetName();
+	if ( idStr::FindText( name, "d3remaster/gore/", false ) == 0 ) {
+		return true;	// already one of ours (wall runs and pools pass ours back in)
+	}
+	return idStr::FindText( name, "splat", false ) >= 0 || idStr::FindText( name, "blood", false ) >= 0;
+}
+
+/*
+================
+idGoreManager::GoreTexture
+
+Floors get the big pools for big splats and the small drop splats for single drops; ceilings get
+the soaked stain with hanging drips; walls get drop splats (the streaks come from WallRunDecal).
+Returns NULL when the mod's materials are missing, so the stock splat is used.
+================
+*/
+const idMaterial *idGoreManager::GoreTexture( const idVec3 &intoSurface, float size ) {
+	const float base = Max( g_goreSplatSize.GetFloat(), 1.0f );
+	const float down = intoSurface * GoreGravityDir();
+	const char *name;
+	if ( down > 0.7f && size >= base * 1.2f ) {
+		name = va( "d3remaster/gore/splat_floor%d", 1 + rnd.RandomInt( 4 ) );
+	} else if ( down < -0.7f && size >= base * 0.8f ) {
+		name = GORE_TEX_CEILING;
+	} else {
+		name = va( "d3remaster/gore/splat_drop%d", 1 + rnd.RandomInt( 4 ) );
+	}
+	return GoreDecalMaterial( name );	// Code Modification - Wet Blood
+}
+
+/*
+================
+idGoreManager::WallRunDecal
+
+One streak of blood running down a wall from the hit point, drawn as a single decal that is
+turned so its image points down the wall. The stepped run of the stock splat (ThinkRuns) is a
+chain of round blobs; this replaces it when the mod's textures are on.
+================
+*/
+bool idGoreManager::WallRunDecal( const idVec3 &pos, const idVec3 &normal, float length, float width ) {
+	if ( !g_decals.GetBool() || decalsThisFrame >= GORE_MAX_DECALS ) {
+		return false;
+	}
+	const idMaterial *material = GoreDecalMaterial( GORE_TEX_WALLRUN );	// Code Modification - Wet Blood
+	if ( !material ) {
+		return false;
+	}
+	const idVec3 gravity = GoreGravityDir();
+	idVec3 down = gravity - normal * ( gravity * normal );
+	if ( down.Normalize() < 0.3f ) {
+		return false;	// not steep enough to run
+	}
+	decalsThisFrame++;
+
+	// the decal's t texture coordinate grows along axis[1]: point it down the wall so the top of
+	// the image (where the streaks start) sits at the hit point
+	idMat3 axis;
+	axis[2] = -normal;
+	axis[1] = down;
+	axis[0] = axis[1].Cross( axis[2] );
+
+	const float half = length * 0.5f;
+	// Code Modification - Blood Runs: a growing streak keeps its width while its length grows
+	const float halfW = ( width > 0.0f ? width : length ) * 0.5f;
+	// End of Code Modification - Blood Runs
+	const float depth = 8.0f;
+	const idVec3 center = pos + down * ( half * 0.85f );
+	// same projection as idGameLocal::ProjectDecal() with parallel set
+	const idVec3 windingOrigin = center + axis[2] * depth;
+	const idVec3 projectionOrigin = center - axis[2] * depth;
+
+	idFixedWinding winding;
+	winding += idVec5( windingOrigin + ( axis[0] *  halfW + axis[1] *  half ), idVec2( 1, 1 ) );
+	winding += idVec5( windingOrigin + ( axis[0] * -halfW + axis[1] *  half ), idVec2( 0, 1 ) );
+	winding += idVec5( windingOrigin + ( axis[0] * -halfW + axis[1] * -half ), idVec2( 0, 0 ) );
+	winding += idVec5( windingOrigin + ( axis[0] *  halfW + axis[1] * -half ), idVec2( 1, 0 ) );
+	gameRenderWorld->ProjectDecalOntoWorld( winding, projectionOrigin, true, depth * 0.5f, material, gameLocal.time );
+	return true;
+}
+
+/*
+================
+idGoreManager::SpurtParticle
+================
+*/
+const idDeclParticle *idGoreManager::SpurtParticle( const idMaterial *splat, const idDeclParticle *fallback ) const {
+	if ( UseGoreTextures( splat ) ) {
+		const idDeclParticle *p = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, GORE_PRT_SPURT, false ) );
+		if ( p ) {
+			return p;
+		}
+	}
+	return fallback;
+}
+
+// particle cones open around the emitter's z axis
+static idMat3 GoreZAxis( const idVec3 &dir ) {
+	idMat3 axis;
+	axis[2] = dir;
+	dir.NormalVectors( axis[0], axis[1] );
+	return axis;
+}
+// End of Code Modification - Gore Textures
 
 /*
 ================
@@ -266,7 +445,10 @@ idGoreManager::Landed
 */
 void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 	const idVec3 &n = tr.c.normal;
-	Splat( tr.endpos, -n, drop.size, drop.splat );
+	const bool splatted = Splat( tr.endpos, -n, drop.size, drop.splat );
+	if ( g_goreDebug.GetBool() && !drop.canRun ) {	// Code Modification - Gore Debug: drips and wound drops
+		gameLocal.Printf( "gore: %d drop landed at %s, normal %s, splat %s\n", gameLocal.time, tr.endpos.ToString( 0 ), n.ToString( 1 ), splatted ? "yes" : "no" );
+	}
 	if ( !drop.canRun ) {
 		return;
 	}
@@ -280,6 +462,14 @@ void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
 		}
 		// End of Code Modification - Gore Amount
 	} else if ( idMath::Fabs( n.z ) < 0.6f ) {
+		// Code Modification - Gore Textures: one streak decal instead of a run of round splats
+		if ( UseGoreTextures( drop.splat ) && declManager->FindMaterial( GORE_TEX_WALLRUN, false ) ) {
+			if ( rnd.RandomFloat() < g_goreWallRuns.GetFloat() ) {
+				AddWallRun( tr.endpos, n, ( 24.0f + rnd.RandomFloat() * 40.0f ) * idMath::Sqrt( level ), drop.splat );	// Code Modification - Blood Runs: grows down the wall
+			}
+			return;
+		}
+		// End of Code Modification - Gore Textures
 		// wall: runs down
 		if ( runs.Num() < GORE_MAX_RUNS && rnd.RandomFloat() < g_goreWallRuns.GetFloat() ) {
 			goreRun_t &r = runs.Alloc();
@@ -320,6 +510,9 @@ bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, con
 	d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 900 );
 	d.endTime = gameLocal.time + 90000;
 	d.nextBleedTime = 0;
+	if ( g_goreDebug.GetBool() ) {	// Code Modification - Gore Debug
+		gameLocal.Printf( "gore: ceiling drip at %s, %d drops, particle %s\n", pos.ToString( 0 ), d.dripsLeft, d.particle ? d.particle->GetName() : "none" );
+	}
 	return true;
 }
 
@@ -373,6 +566,10 @@ void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat
 		if ( n * up > -0.7f ) {
 			continue;	// hit a wall on the way up; the sprays cover walls
 		}
+		// Code Modification - Gore Textures: a dripping ceiling stain is worth going over the per frame
+		// budget for, like the pool; an explosion bursts the body three times in one frame and used it up
+		decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
+		// End of Code Modification - Gore Textures
 		if ( !Splat( tr.endpos, -n, size * ( 0.6f + 0.8f * rnd.RandomFloat() ), splat ) ) {
 			return;	// decal budget used up this frame
 		}
@@ -382,6 +579,27 @@ void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat
 	}
 }
 // End of Code Modification - Gore Amount
+
+// Code Modification - Gore Debug
+/*
+================
+idGoreManager::CeilingTest
+
+Puts blood on the ceiling above origin the way a hit does, so ceiling stains and their drips can be
+checked without a fight.
+================
+*/
+void idGoreManager::CeilingTest( const idVec3 &origin ) {
+	const idMaterial *splat = declManager->FindMaterial( "textures/decals/dsplat2", false );
+	if ( !Enabled() || !splat ) {
+		gameLocal.Printf( "gore: off (g_gore 0 or g_bloodEffects 0) or no textures/decals/dsplat2\n" );
+		return;
+	}
+	const int before = drips.Num();
+	CeilingSplash( origin, splat, DripParticle( NULL ), 8, Max( g_goreSplatSize.GetFloat(), 1.0f ) * 1.5f );
+	gameLocal.Printf( "gore: %d ceiling drips started above %s\n", drips.Num() - before, origin.ToString( 0 ) );
+}
+// End of Code Modification - Gore Debug
 
 /*
 ================
@@ -444,9 +662,21 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 	// End of Code Modification - Gore Amount
 
 	// an extra burst of the stock wound particle, so the spray is visible while it flies
+	// Code Modification - Gore Textures: with the mod's textures, a spurt of droplets along the shot
+	const idDeclParticle *spurt = SpurtParticle( splat, NULL );
+	if ( spurt ) {
+		Emit( spurt, origin, GoreZAxis( d ) );
+	} else
+	// End of Code Modification - Gore Textures
 	if ( bleed ) {
 		Emit( bleed, origin, d.ToMat3() );
 	}
+
+	// Code Modification - Blood Runs: blood runs from the wound down the side of the body
+	if ( UseGoreTextures( splat ) ) {
+		AddBodyRun( ent, origin, d, splat );
+	}
+	// End of Code Modification - Blood Runs
 
 	// the wound keeps dripping; one drip source per wound, oldest replaced per entity
 	if ( g_goreWoundBleedTime.GetFloat() > 0.0f && joint != INVALID_JOINT ) {
@@ -511,6 +741,292 @@ void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const
 	WoundHit( ent, INVALID_JOINT, vec3_zero, origin, RandomCone( -GoreGravityDir(), 0.6f ), splatName, bleed );
 }
 // End of Code Modification - Dismemberment
+
+// Code Modification - Limb Damage
+/*
+================
+idGoreManager::AddTrail
+================
+*/
+void idGoreManager::AddTrail( idEntity *ent, float seconds, const char *splatMaterial, float squirmSeconds ) {
+	if ( !Enabled() || !ent || seconds <= 0.0f || trails.Num() >= 64 ) {
+		return;
+	}
+	const idMaterial *splat = SplatMaterial( splatMaterial );
+	if ( !splat ) {
+		return;
+	}
+	goreTrail_t &t = trails.Alloc();
+	t.ent = ent;
+	t.splat = splat;
+	t.startTime = gameLocal.time;
+	t.endTime = gameLocal.time + SEC2MS( seconds * idMath::Sqrt( Level() ) );
+	t.nextTime = gameLocal.time;
+	t.squirmEnd = gameLocal.time + SEC2MS( squirmSeconds );
+	t.endTime = Max( t.endTime, t.squirmEnd );
+}
+
+/*
+================
+idGoreManager::ThinkTrails
+
+Drops fall from the limb wherever it is, thick at first and thinning out as it bleeds dry, so a
+limb that tumbles across the floor paints the path it took.
+================
+*/
+void idGoreManager::ThinkTrails( void ) {
+	const float base = Max( g_goreSplatSize.GetFloat(), 1.0f );
+	for ( int i = trails.Num() - 1; i >= 0; i-- ) {
+		goreTrail_t &t = trails[i];
+		idEntity *ent = t.ent.GetEntity();
+		if ( !ent || ent->IsHidden() || gameLocal.time > t.endTime ) {
+			GoreRemoveFast( trails, i );
+			continue;
+		}
+		// guts squirm: a ragdoll can't play its wriggle anim, so its bodies get small random pushes
+		idPhysics *phys = ent->GetPhysics();
+		if ( gameLocal.time < t.squirmEnd && phys->GetNumClipModels() > 1 && rnd.RandomFloat() < 0.3f ) {
+			const int body = rnd.RandomInt( phys->GetNumClipModels() );
+			const idVec3 push = idVec3( rnd.CRandomFloat(), rnd.CRandomFloat(), 0.3f + 0.5f * rnd.RandomFloat() ) * ( phys->GetMass( body ) * 40.0f );
+			phys->ApplyImpulse( body, phys->GetOrigin( body ), push );
+		}
+		if ( gameLocal.time < t.nextTime ) {
+			continue;
+		}
+		const idVec3 pos = ent->GetPhysics()->GetAbsBounds().GetCenter();
+		const idVec3 vel = ent->GetPhysics()->GetLinearVelocity() * 0.4f +
+			idVec3( rnd.CRandomFloat(), rnd.CRandomFloat(), rnd.RandomFloat() ) * 30.0f;
+		SpawnDrop( pos, vel, t.splat, NULL, base * ( 0.3f + 0.5f * rnd.RandomFloat() ), false );
+		const float left = idMath::ClampFloat( 0.0f, 1.0f, (float)( t.endTime - gameLocal.time ) / Max( t.endTime - t.startTime, 1 ) );
+		t.nextTime = gameLocal.time + 40 + rnd.RandomInt( 60 ) + idMath::FtoiFast( ( 1.0f - left ) * 500.0f );
+	}
+}
+
+/*
+================
+idGoreManager::GutSpill
+
+The stomach wound pours: a heavy wound bleed pointing down, a gush of slow drops, and a wide pool
+under the body.
+================
+*/
+void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	const char *splatName = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
+	if ( splatName[0] == '\0' ) {
+		splatName = "textures/decals/dsplat2";
+	}
+	const idMaterial *splat = SplatMaterial( splatName );
+	if ( !splat ) {
+		return;
+	}
+	const char *bleedName = ent->spawnArgs.GetString( "smoke_wound_flesh" );
+	const idDeclParticle *bleed = NULL;
+	if ( bleedName[0] != '\0' ) {
+		bleed = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleedName, false ) );
+	}
+	const idVec3 down = GoreGravityDir();
+	idVec3 out = dir;
+	if ( out.Normalize() < 0.001f ) {
+		out = -down;
+	}
+	const float level = Level();
+	idVec3 pour = out * 0.4f + down;
+	pour.Normalize();
+	WoundHit( ent, joint, vec3_zero, origin, pour, splatName, bleed );
+	Spray( origin, down, 0.5f, idMath::FtoiFast( 20.0f * level ), g_goreSpraySpeed.GetFloat() * 0.3f, splat, bleed );
+
+	trace_t tr;
+	if ( gameLocal.clip.TracePoint( tr, origin, origin + down * 256.0f, CONTENTS_SOLID, ent ) &&
+		!( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
+		const float poolSize = Max( g_goreSplatSize.GetFloat(), 1.0f ) * 3.0f * idMath::Sqrt( level );
+		idVec3 right, fwd;
+		down.NormalVectors( right, fwd );
+		for ( int i = 0; i < 3; i++ ) {
+			const idVec3 offset = ( right * rnd.CRandomFloat() + fwd * rnd.CRandomFloat() ) * poolSize * 0.5f;
+			decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );	// a pool is worth going over the budget for
+			Splat( tr.endpos + offset, -tr.c.normal, poolSize * ( 0.6f + 0.5f * rnd.RandomFloat() ), splat );
+		}
+	}
+}
+// End of Code Modification - Limb Damage
+
+// Code Modification - Blood Runs
+static idCVar g_goreBodyRuns( "g_goreBodyRuns", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"gore: chance that a wound sends blood running down the side of the body (needs g_goreTextures; 0 = never)", 0.0f, 1.0f );
+
+/*
+================
+idGoreManager::AddWallRun
+
+A streak of blood that runs down the wall from pos over a few seconds, then drips off its end.
+================
+*/
+void idGoreManager::AddWallRun( const idVec3 &pos, const idVec3 &normal, float length, const idMaterial *splat ) {
+	if ( grows.Num() >= GORE_MAX_RUNS ) {
+		WallRunDecal( pos, normal, length );
+		return;
+	}
+	goreGrow_t &g = grows.Alloc();
+	g.ent = NULL;
+	g.onBody = false;
+	g.pos = pos;
+	g.normal = normal;
+	g.length = length;
+	g.width = length * 0.6f;
+	g.step = 0;
+	g.steps = 4;
+	g.nextTime = gameLocal.time;
+	g.splat = splat;
+}
+
+/*
+================
+idGoreManager::AddBodyRun
+
+Blood running from a wound down the side of a body, as overlays on its animated model, so the streak
+moves with the body. Kept in the model's space so it can still grow once the body has moved.
+================
+*/
+void idGoreManager::AddBodyRun( idEntity *ent, const idVec3 &origin, const idVec3 &dir, const idMaterial *splat ) {
+	if ( !ent || grows.Num() >= GORE_MAX_RUNS || rnd.RandomFloat() >= g_goreBodyRuns.GetFloat() ) {
+		return;
+	}
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !re || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return;		// overlays only go on animated md5 models
+	}
+	goreGrow_t &g = grows.Alloc();
+	g.ent = ent;
+	g.onBody = true;
+	re->axis.ProjectVector( origin - re->origin, g.pos );
+	re->axis.ProjectVector( dir, g.normal );
+	g.width = 3.0f + rnd.RandomFloat() * 3.0f;
+	g.length = ( 14.0f + rnd.RandomFloat() * 22.0f ) * idMath::Sqrt( Level() );
+	g.step = 0;
+	g.steps = 3;
+	g.nextTime = gameLocal.time + 150 + rnd.RandomInt( 250 );
+	g.splat = splat;
+}
+
+/*
+================
+idGoreManager::BodyRunOverlay
+
+The wall run image projected onto the model: s across the streak, t from the wound (0) down the body
+(1), along the world's down direction as seen from the shot.
+================
+*/
+bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length ) {
+	const idMaterial *material = GoreDecalMaterial( GORE_TEX_WALLRUN );	// Code Modification - Wet Blood
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !material || !re || ent->GetModelDefHandle() < 0 || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return false;
+	}
+	// down in model space, across the shot direction
+	idVec3 down;
+	re->axis.ProjectVector( GoreGravityDir(), down );
+	idVec3 into = localDir;
+	if ( into.Normalize() < 0.001f ) {
+		return false;
+	}
+	down -= into * ( down * into );
+	if ( down.Normalize() < 0.3f ) {
+		return false;	// shot from straight above or below: nothing runs across the view
+	}
+	const idVec3 side = down.Cross( into );
+
+	idPlane planes[2];
+	idVec3 sAxis = side * ( 1.0f / width );
+	idVec3 tAxis = down * ( 1.0f / length );
+	planes[0] = sAxis;
+	planes[0][3] = -( localPos * sAxis ) + 0.5f;
+	planes[1] = tAxis;
+	planes[1][3] = -( localPos * tAxis ) + 0.05f;	// the top of the image a little above the wound
+	gameRenderWorld->ProjectOverlay( ent->GetModelDefHandle(), planes, material );
+	ent->UpdateVisuals();
+	return true;
+}
+
+/*
+================
+idGoreManager::ThinkGrows
+================
+*/
+void idGoreManager::ThinkGrows( void ) {
+	for ( int i = grows.Num() - 1; i >= 0; i-- ) {
+		goreGrow_t &g = grows[i];
+		if ( gameLocal.time < g.nextTime ) {
+			continue;
+		}
+		g.step++;
+		const float len = g.length * g.step / g.steps;
+		if ( g.onBody ) {
+			idEntity *ent = g.ent.GetEntity();
+			if ( !ent || ent->IsHidden() || !BodyRunOverlay( ent, g.pos, g.normal, g.width, len ) ) {
+				GoreRemoveFast( grows, i );
+				continue;
+			}
+		} else if ( !WallRunDecal( g.pos, g.normal, len, g.width ) ) {
+			if ( decalsThisFrame >= GORE_MAX_DECALS ) {
+				g.step--;	// out of decal budget this frame, try again next frame
+				continue;
+			}
+			GoreRemoveFast( grows, i );
+			continue;
+		}
+		if ( g.step >= g.steps ) {
+			if ( !g.onBody && rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
+				// the end of the streak drips onto the floor for a while
+				const idVec3 gravity = GoreGravityDir();
+				idVec3 down = gravity - g.normal * ( gravity * g.normal );
+				down.Normalize();
+				AddCeilingDrip( g.pos + down * ( len * 0.85f ) - g.normal * 0.5f, g.normal, g.splat, NULL );
+			}
+			GoreRemoveFast( grows, i );
+			continue;
+		}
+		// slower as it goes, like blood running out of momentum
+		g.nextTime = gameLocal.time + 500 + g.step * 350 + rnd.RandomInt( 400 );
+	}
+}
+// End of Code Modification - Blood Runs
+
+// Code Modification - Explosive Gore
+/*
+================
+idGoreManager::RedMist
+
+An enemy blown apart: the gib burst twice over, thrown in every direction, a cloud of the spurt
+particle around the body, and a wide splatter on the floor. Explosion damage defs rarely carry a
+blood splat, so the stock blood decal stands in when neither the enemy nor the def has one.
+================
+*/
+void idGoreManager::RedMist( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	idDict def = damageDef;
+	if ( ent->spawnArgs.GetString( "mtr_splat_flesh" )[0] == '\0' && def.GetString( "mtr_splat_flesh" )[0] == '\0' ) {
+		def.Set( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	}
+	GibBurst( ent, dir, def );
+	GibBurst( ent, -dir, def );
+
+	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+	const idVec3 center = bounds.GetCenter();
+	const idDeclParticle *mist = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, GORE_PRT_SPURT, false ) );
+	if ( mist ) {
+		const int bursts = idMath::FtoiFast( 6.0f * idMath::Sqrt( Level() ) );
+		for ( int i = 0; i < bursts; i++ ) {
+			const idVec3 d = RandomCone( -GoreGravityDir(), 1.6f );
+			Emit( mist, center + d * ( bounds.GetRadius() * 0.3f ), GoreZAxis( d ) );
+		}
+	}
+}
+// End of Code Modification - Explosive Gore
 
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
@@ -627,6 +1143,12 @@ void idGoreManager::ThinkDrips( void ) {
 			}
 			// restart the stock bleed particle every few seconds so the wound keeps pumping
 			if ( d.particle && gameLocal.time >= d.nextBleedTime ) {
+				// Code Modification - Gore Textures: the wound pumps out a spurt along its joint
+				const idDeclParticle *spurt = SpurtParticle( d.splat, NULL );
+				if ( spurt ) {
+					Emit( spurt, pos, GoreZAxis( axis[0] ) );
+				} else
+				// End of Code Modification - Gore Textures
 				Emit( d.particle, pos, axis );
 				d.nextBleedTime = gameLocal.time + 2000 + rnd.RandomInt( 2000 );
 			}
@@ -643,10 +1165,18 @@ void idGoreManager::ThinkDrips( void ) {
 		idVec3 right, up;
 		down.NormalVectors( right, up );
 		const idVec3 drift = ( right * rnd.CRandomFloat() + up * rnd.CRandomFloat() ) * 6.0f;
-		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( 0.25f + 0.25f * rnd.RandomFloat() );
+		// Code Modification - Gore Textures: ceiling drips leave splats big enough to see on the floor
+		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( wound ? ( 0.25f + 0.25f * rnd.RandomFloat() ) : ( 0.45f + 0.35f * rnd.RandomFloat() ) );
+		// End of Code Modification - Gore Textures
 		SpawnDrop( pos + down * 1.0f, drift, d.splat, NULL, size, false );
+		if ( !wound && g_goreDebug.GetBool() ) {	// Code Modification - Gore Debug
+			gameLocal.Printf( "gore: %d drop falls from %s (size %.1f), %d drops in the air\n", gameLocal.time, pos.ToString( 0 ), size, drops.Num() );
+		}
 		if ( !wound && d.particle ) {
-			Emit( d.particle, pos, down.ToMat3() );
+			// Code Modification - Gore Textures: a particle's own gravity pulls along -z of its axis,
+			// and down.ToMat3() pointed z sideways, so ceiling drips flew off along the ceiling
+			Emit( d.particle, pos, GoreZAxis( -down ) );
+			// End of Code Modification - Gore Textures
 		}
 
 		if ( wound ) {
@@ -764,7 +1294,7 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
-		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() ) {
+		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() || trails.Num() || grows.Num() ) {
 			Clear();
 		}
 		return;
@@ -781,6 +1311,8 @@ void idGoreManager::Think( void ) {
 	decalsThisFrame = 0;
 
 	ThinkEmitters();
+	ThinkTrails();		// Code Modification - Limb Damage
+	ThinkGrows();		// Code Modification - Blood Runs
 	ThinkDrips();
 	ThinkRuns();
 	if ( dt > 0.0f ) {

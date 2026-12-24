@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Gore.h"	// Code Modification - Gore Debug
 
 #include "SysCmds.h"
 
@@ -827,6 +828,61 @@ Cmd_Damage_f
 Damages the specified entity
 ==================
 */
+// Code Modification - Gore Debug
+/*
+==================
+Cmd_GoreCeilingTest_f
+
+Blood on the ceiling above the player that drips (see g_goreDebug).
+==================
+*/
+static void Cmd_GoreCeilingTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	goreManager.CeilingTest( player->GetEyePosition() );
+}
+
+/*
+==================
+Cmd_GoreGibTest_f
+
+goreGibTest <entity> [<splash damage def>]: an explosion right next to the entity, through the
+same idGameLocal::RadiusDamage path barrels and rockets use (see g_goreExplode, g_goreDebug).
+==================
+*/
+static void Cmd_GoreGibTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	if ( args.Argc() < 2 ) {
+		gameLocal.Printf( "usage: goreGibTest <entity> [<splash damage def>]\n" );
+		return;
+	}
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( !ent ) {
+		gameLocal.Printf( "entity '%s' not found\n", args.Argv( 1 ) );
+		return;
+	}
+	const char *defName = args.Argc() > 2 ? args.Argv( 2 ) : NULL;
+	static const char *candidates[] = { "damage_explodingbarrel", "damage_rocketSplash", "damage_grenadeSplash" };
+	for ( int i = 0; !defName && i < 3; i++ ) {
+		if ( gameLocal.FindEntityDefDict( candidates[i], false ) ) {
+			defName = candidates[i];
+		}
+	}
+	if ( !defName || !gameLocal.FindEntityDefDict( defName, false ) ) {
+		gameLocal.Printf( "no splash damage def found\n" );
+		return;
+	}
+	const idVec3 origin = ent->GetPhysics()->GetAbsBounds().GetCenter() - idVec3( 0.0f, 0.0f, 8.0f );
+	gameLocal.Printf( "goreGibTest: %s (radius %s, damage %s) at %s\n", defName, gameLocal.FindEntityDefDict( defName )->GetString( "radius", "none" ), gameLocal.FindEntityDefDict( defName )->GetString( "damage", "?" ), origin.ToString( 0 ) );
+	gameLocal.RadiusDamage( origin, player, player, player, player, defName );
+}
+// End of Code Modification - Gore Debug
+
 void Cmd_Damage_f( const idCmdArgs &args ) {
 	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk( false ) ) {
 		return;
@@ -2359,6 +2415,8 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "teleport",				Cmd_Teleport_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleports the player to an entity location", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "trigger",				Cmd_Trigger_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"triggers an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
+	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
+	cmdSystem->AddCommand( "goreCeilingTest",		Cmd_GoreCeilingTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"puts dripping blood on the ceiling above the player" );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );

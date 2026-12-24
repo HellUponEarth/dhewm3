@@ -35,6 +35,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "Item.h"
+#include "ai/AI.h"	// Code Modification - Remaster Exploration
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 
 /*
 ===============================================================================
@@ -1111,6 +1113,11 @@ void idMoveableItem::DropItems( idAnimatedEntity  *ent, const char *type, idList
 			origin += ent->spawnArgs.GetVector( key2, "0 0 0" );
 
 			item = DropItem( kv->GetValue(), origin, axis, vec3_origin, 0, 0 );
+			// Code Modification - Remaster Exploration: what monsters drop has its own supply scale
+			if ( item && ent->IsType( idAI::Type ) ) {
+				idRemasterExplore::MarkEnemyDrop( item );
+			}
+			// End of Code Modification - Remaster Exploration
 			if ( list && item ) {
 				list->Append( item );
 			}

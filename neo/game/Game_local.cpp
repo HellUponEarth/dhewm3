@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Gore.h"	// Code Modification - Gore
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
@@ -3352,6 +3353,8 @@ void idGameLocal::SpawnMapEntities( void ) {
 	}
 
 	Printf( "...%i entities spawned, %i inhibited\n\n", num, inhibit );
+
+	idRemasterExplore::MapSpawned();	// Code Modification - Remaster Exploration
 }
 
 /*

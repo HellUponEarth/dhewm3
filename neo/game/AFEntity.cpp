@@ -38,6 +38,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "AFEntity.h"
 
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
+extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
 /*
 ===============================================================================
 
@@ -1140,6 +1142,12 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 			list[i]->GetPhysics()->SetLinearVelocity( velocity * 75.0f );
 		}
 		list[i]->GetRenderEntity()->noShadow = true;
+		// Code Modification - Keep Corpses: the gibs stay too, without burning away (no parm 7: the
+		// materials' burn stages and the renderer's embers key off it)
+		if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer ) {
+			continue;
+		}
+		// End of Code Modification - Keep Corpses
 		list[i]->GetRenderEntity()->shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
 		list[i]->PostEventSec( &EV_Remove, 4.0f );
 	}
@@ -1155,6 +1163,16 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: the dead bodies placed in the maps vanished into gib models too;
+	// while bodies stay they get the blood and stay where they are (g_goreExplode 2 keeps the stock gib)
+	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) && g_goreExplode.GetInteger() < 2 ) {
+		gibbed = true;
+		const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
+		idDict none;
+		goreManager.RedMist( this, dir, def ? *def : none );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 
 	const idDict *damageDef = gameLocal.FindEntityDefDict( damageDefName );
 	if ( !damageDef ) {
@@ -1181,7 +1199,11 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 			goreManager.GibBurst( this, dir, *damageDef );
 			// End of Code Modification - Gore
 			renderEntity.noShadow = true;
-			renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
+			// Code Modification - Keep Corpses: the gibbed body doesn't burn away
+			if ( !g_keepCorpses.GetBool() || gameLocal.isMultiplayer ) {
+				renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
+			}
+			// End of Code Modification - Keep Corpses
 			StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
 			gibbed = true;
 		}

@@ -1,7 +1,16 @@
 # Doom 3 Remaster features
 
-Every feature here is off by default: with the default cvars the game plays and looks like the
-original release. Nothing in this repository contains id Software game data; tools that derive
+> **2026-12-23: the remaster installer is gone.** At the user's request the generator tool
+> (`tools/remaster/d3remaster.py`, `install_d3remaster.bat`, `run_d3remaster.bat`, the AI upscaler,
+> texture cache, packer, gore texture and subtitle scripts) and every mod it had installed were deleted.
+> The user is remaking the assets themselves; they will be put together into an all-in-one mod later,
+> from files and instructions the user provides. The game and engine code described here (gore, limb
+> damage, corpses, options, HUD, survival balance) stays; sections about the installer describe the
+> removed tool and are kept only for reference.
+
+Every feature here is off by default (the default cvars play and look like the original release),
+except the gore: since 2026-12-23 heavy gore is on by default in the standard game (`g_gore` 3,
+wall runs, ceiling drips, dismemberment, limb damage, red mist, kept corpses, headshots kill humans). Nothing in this repository contains id Software game data; tools that derive
 files from the game work on your own copy and write into a separate folder that is for your
 own use only.
 
@@ -13,19 +22,24 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 
 | cvar | default | meaning |
 |---|---|---|
-| `g_gore` | 0 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
+| `g_gore` | 3 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
 | `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
 | `g_goreSpraySpeed` | 360 | launch speed of the drops |
 | `g_goreSplatSize` | 20 | average splat size |
 | `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
-| `g_goreWallRuns` | 0.5 | chance that blood on a wall runs down it |
+| `g_goreWallRuns` | 1 | chance that blood on a wall runs down it |
+| `g_goreBodyRuns` | 1 | chance that a wound sends blood running down the side of the body (overlay on the model, grows over about a second; needs `g_goreTextures`) |
+| `g_goreWetBlood` | 1 | lit blood decals (`d3remaster/gore/wet/*`): diffuse with coverage in alpha, a thickness normal map, a wet specular map and `pbrParms` roughness 0.12-0.18, blended into the G-buffer by the Vulkan decal pass, so blood takes the light and reflects; dark where the room is dark. 0 = the unlit stains |
+
+The installer also rebuilds the levels' own unlit blood decals (`textures/decals*` named blood or splat, one filter or blend stage) as lit wet decals: `textures/d3remaster/wetdecals/*_d.tga` (dark red, coverage in alpha from the original image), `_n.tga` (thickness), the gore `wet_s.tga` specular and `pbrParms 0.15 0`. `--no-wet-decals` keeps them unlit.
 | `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
-| `g_goreCeilingSplash` | 0.6 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
+| `g_goreCeilingSplash` | 0.8 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
 | `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
 | `g_goreGibScale` | 4 | how much more blood a gibbing throws |
 | `g_goreMaxDrops` | 1536 | drops in flight at most |
 | `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
 | `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
+| `g_goreTextures` | 1 | use the mod's own blood textures (below) in place of the monster's splat |
 
 What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
 the shooter and upwards; they splat where they land. Splats on walls can run down the wall as
@@ -39,6 +53,20 @@ Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal pro
 frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
 version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
 costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+
+Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
+for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
+source images by `tools/remaster/make_gore_textures.py`, with materials in
+`materials/zz_d3remaster_gore.mtr` and particles in `particles/zz_d3remaster_gore.prt`. With it on,
+only red blood is replaced (a splat material named `*splat*` or `*blood*`): big splats on floors
+become one of four pools, single drops leave small drop splats, ceilings get a soaked stain with
+hanging drips, a drop that hits a wall leaves one streak decal turned to run down the wall (instead
+of the chain of round splats), drips are a single falling drop, and hits and pumping wounds throw a
+spurt of droplets with a short spray along the wound. The installer (tool 1.16) packs these files into
+`<Doom 3>/base/zz_d3remaster_gore.pk4`, so the standard game gets the new blood too (and the mods
+see it through base); without that pk4, or with `g_goreTextures 0`, the stock splat is used. The stump caps and the tiling wet blood are defined (`d3remaster/gore/stump_human`,
+`stump_demon`, `wet`) for the Blender limb stubs; no code uses them yet. Cost: the same number of
+decals as before; the spurt adds about 30 particles per hit.
 
 Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
 launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and
@@ -69,6 +97,33 @@ change or the map loads.
 | `g_enemyDamageScale` | 1 | 2 | damage enemies do to the player, on top of the skill level's own scale, so harder skills stay harder |
 | `g_pistolDamageScale` | 1 | 1.5 | pistol damage |
 | `g_headshotScale` | 1 | 2 | damage of the player's hits on an enemy's `head` damage zone (singleplayer) |
+| `g_headshotKill` | 1 | 1 | one head hit by the player kills a human enemy at once: entity defs whose name starts with a prefix in `g_headshotKillClasses` (`monster_zombie monster_zsec`), never imps or demons; a def can set `"headshot_kill" "0"`/`"1"` |
+
+## Exploration (`neo/game/RemasterExplore.cpp`)
+
+Searching the levels pays off, and skipping the lockers, cabinets and PDAs leaves the player short,
+without any level edit (level design stays with the mapper). Single player only; every default is
+the original game and the mod's `default.cfg` turns it on. All of these are in the F10 settings
+menu, Game Options, "Survival and Exploration".
+
+| cvar | original | d3remaster | what it does |
+|------|----------|------------|--------------|
+| `g_pathSupplyScale` | 1 | 0.5 | ammo, health and armour of open pickups on the main path |
+| `g_stashSupplyScale` | 1 | 2 | the same for items in lockers, storage cabinets and gun racks |
+| `g_enemyDropScale` | 1 | 0.5 | items monsters drop (the zombies' clips and shells) |
+| `g_lateGameSupplyScale` | 1 | 0.75 | extra factor for path pickups and drops on the levels in `g_lateGameMaps` (Delta 4 onwards, Hell, the caverns; ROE's Erebus 6, Phobos 3 and 4, Hell) |
+| `g_logMaxHealthBonus` / `g_logMaxHealthCap` | 0 / 50 | 2 / 50 | maximum health for every PDA and video disc found, up to the cap |
+| `g_logHealBonus` | 0 | 10 | health restored when a new PDA or video disc is found |
+| `g_healthStationScale` | 1 | 0.5 | charge of the health stations (from the next level start) |
+| `g_healthStationNeedsPDA` | 0 | 1 | stations stay offline ("Find a PDA in this area") until a PDA of the level is picked up; levels without a PDA keep their stations |
+| `g_bossHealthScale` | 1 | 1.5 | health of `monster_boss_*` |
+
+`g_ammoPickupScale` (0.5 in the mod) applies on top, so main path ammo is a quarter of the
+original and locker ammo the original amount; health and armour are half and double. Stash items
+are found when a level spawns: items that must be triggered first (cabinet contents), items inside
+an `env_storagecabinet`, and items at gun racks, peg mounts and wall cabinet or locker doors. A
+mapper can set `"d3r_stash" "1"` or `"0"` on an item to decide it. Weapons, keys and PDAs are never
+scaled. The console prints how many stash and path items a level has.
 
 ## Dismemberment (`g_dismember`) and burn-away (`g_burnAllEnemies`)
 
@@ -79,18 +134,77 @@ on ragdolls), and the gore layer sprays blood from the stump, which keeps drippi
 bleed flesh and can be gibbed take part (`"dismember" "0"/"1"` overrides). The severed joints are
 kept in the spawnArgs, so savegames keep them without a format change.
 
+Since the limb damage work, every monster with head, arm or leg damage zones takes part (most stock
+defs, the imp and the bosses included, set neither `mtr_splat_flesh` nor `gib`, so the first rule
+left them out); `"dismember" "0"` still turns it off for a def.
+
+### Explosions (`g_goreExplode`, default 1)
+
+`1` (default, since 2026-12-24) tears the body open and leaves it where it fell: the blood burst, some
+limbs torn off with their stumps, the guts spilled. With `g_keepCorpses` the stock overkill gib does the
+same instead of hiding the body, and the dead bodies placed in maps only get the blood. `2` is the red mist
+below, which removes the body; saved configs hold `1`, so nobody gets it back by accident. `0` = original.
+
+With `2`: splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
+`radius`) of at least `g_goreExplodeDamage` (40) that leaves an enemy dead, or hits its corpse, bursts
+it: the stock gib runs (sound, gib models where the def has them, removal), the body is hidden, the
+gore layer throws the gib burst twice over plus a cloud of spurt particles (the stock blood decal
+when neither the enemy nor the explosion has a splat), and the head, both arms, both legs and the
+guts fly out of the blast as bleeding physics pieces (the limb damage gibs). Bots (`"dismember" "0"`)
+are left to the stock code.
+
+### Limb damage (`g_limbDamage`, mod default 1)
+
+Locational damage on top of the health bar: every hit still costs the enemy health as before, and is
+also counted on the limb it hit.
+
+| cvar | default | |
+|---|---|---|
+| `g_limbDamage` | 1 | limbs come off living enemies, fly off, guts spill |
+| `g_limbHealth` | 0.5 | damage a limb of a living enemy takes before it comes off, as a share of the enemy's full health (bosses' limbs are as tough as their health bar) |
+| `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
+| `g_gutDamage` | 0.35 | damage to the stomach before the guts spill, as a share of full health (0 = never) |
+| `g_gutJoints` | `waist stomach belly ...` | chest-zone joint names that count as the stomach |
+| `g_limbGibHead` / `Arm` / `Leg` | stock `moveable_item_*_pork` | entityDef thrown for the severed limb (a def's `def_limb_<zone>` wins) |
+| `g_gutGib` | `d3remaster_gibs_intestines` | the guts: the remaster's intestine ragdoll (PR 93), which squirms on the floor for 4 s; the stock `moveable_item_left_waist_pork` when it is missing (`def_guts` wins) |
+| `g_limbGibTime` | 60 | seconds a severed part stays |
+| `g_limbBleedTime` | 8 | seconds it trails blood (longer with more gore) |
+| `g_limbThrowSpeed` | 260 | how fast it flies off |
+
+A severed limb is a physics moveable thrown along the shot and up, tumbling, and the gore layer
+drops blood from it wherever it goes, so it paints its path across the floor. Guts slump out of the
+stomach wound with a heavy downward bleed, a gush of drops and a wide pool. A zombie's separate head
+model is hidden when the neck is cut. Stump caps: the remaster meshes (tools/remaster/d3stumps.py)
+come with `<mesh>.stumps` (`<joint> <bit> <zone> <kill>` per cut); the cut sets that bit of
+`shaderParms[10]`, which turns the cap surface on. The stand-in gibs are the game's own human
+"pork" pieces until our own limb and gut models exist; point the cvars or def keys at those.
+Cost: one entity per severed part (removed after `g_limbGibTime`), a drop every 40-600 ms per
+bleeding part.
+
 With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
 runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
 imp's burn particles. The tool gives their materials (and the zombie heads') the imp's two `parm7`
 burn stages (`--no-burn` to skip). Renderer hook: a render entity with shader parm 7 != 0 is burning
 away since that time in seconds (for effects like rising embers).
 
+`g_keepCorpses 1` (mod default; standard game 0) overrides all of that: dead monsters and demons never
+burn away or vanish. The burn events and the death script's `remove()` are ignored while a ragdoll
+body lies dead and visible, and ROE's soul harvesting no longer burns the body. Gibs, the red mist and
+hidden bodies (waiting to be resurrected) still go; a def can opt out with `"keepCorpse" "0"`. Lost
+souls and other bodies without a ragdoll still shrivel away. A ragdoll at rest is not simulated, so
+each corpse costs only its drawing (GPU skinned, like the zombies that always stayed in Doom 3).
+Nothing burns or gives off embers: shader parm 7 (the materials' burn-away stages and the renderer's
+embers) is never set on a kept body, nor on a gibbed body or its gib pieces, which also stay, as do
+severed limbs and guts (no `g_limbGibTime` removal).
+
 ## Modern comfort
 
-All these options, the gore amount, the gamepad options and the renderer's effects are in the
-settings menu (**F10**, or the REMASTER SETTINGS button the tool adds to the main menu through a
-`guis/mainmenu.gui` copy, menu command `dhewm3Settings`): Game Options, Control Options, and Video
-Options under "Renderer".
+In the mod these options are in the game's own Options menu (main menu and the Esc menu): the
+tool writes a `guis/mainmenu.gui` copy whose Game page has a **Default Resources** tick box
+(`g_defaultResources`: the original amounts of ammo, health and armour) and a **REMASTER >** button
+(pages GORE, SUPPLIES and HUD), and whose System page has an **EFFECTS >** button (LIGHTING and
+POST FX). The standard game keeps its menu; there, and for every other option, the dhewm3 settings
+menu (**F10**) has them all: Game Options, Control Options, and Video Options under "Renderer".
 
 | cvar / command | default | d3remaster | meaning |
 |---|---|---|---|
@@ -108,7 +222,7 @@ Options under "Renderer".
 Doom 3 has no transcripts, so `tools/remaster/make_subtitles.py` makes them on the player's PC:
 it finds the sound shaders of the PDA audio logs and videos (`newpdas/*.pda`), transcribes their
 sound files with faster-whisper (`--model small.en` by default, on the CPU; the model downloads on
-the first run) and writes `<mod>/subtitles/d3remaster.subs`. `run_d3remaster.bat` runs it after
+the first run) and writes `<mod>/subtitles/d3remaster.subs`. `install_d3remaster.bat` runs it after
 the texture tool (`--no-subtitles` skips it). Like the other generated files it is not for sharing.
 
 Autosaves at level start (`com_disableAutoSaves`) and quick save / load (F5 / F9) are stock. All of
@@ -248,6 +362,33 @@ upload, only while a liquid surface is in view. Each liquid surface is drawn onc
 with one screen copy, like the glass. Base Doom 3 has no `postProcessOverlay` materials, so it is
 unaffected.
 
+## Installing and starting (tool 1.14)
+
+Two double-click files in `d3remaster_tool` (next to the game's `base` folder):
+
+* `install_d3remaster.bat` builds everything from the player's own copy: it reads every texture
+  from the pk4s of `base` (and of `d3xp`, Resurrection of Evil, when it is installed), upscales them
+  4x with the AI upscaler, makes the ORM maps, writes the materials with PBR values from
+  physicallybased.info, compresses the textures into the image cache, packs everything into pk4s
+  and makes the subtitles of the PDA audio logs and videos. The result is `DOOM 3\d3remaster`
+  (pk4s plus the loose cfg, description and subtitle files) and `DOOM 3\d3remaster_roe`.
+  `--clean` deletes the earlier results and work folders first, `--no-roe` and `--no-subtitles`
+  skip those parts; other options go to `d3remaster.py`. It installs faster-whisper before the AI
+  packages and removes the CPU-only `onnxruntime` that faster-whisper brings, because that package
+  replaces `onnxruntime-directml` (both are the same Python module) and the upscaler then has no GPU.
+* `run_d3remaster.bat` only starts the mod (`run_d3remaster.bat roe` for Resurrection of Evil),
+  and only with our dhewm3: it takes the engine named in `d3remaster_tool\engine.txt`, else
+  `dhewm3.exe` in the Doom 3 folder, and refuses one without the Vulkan renderer (no
+  `r_vkTessellation` in the executable). It passes `fs_basepath`, so the engine may live elsewhere.
+
+Resurrection of Evil replaces some of Doom 3's own files (main menu, PDA, `default.cfg`, a few
+material, def and script files), so it can't share one mod folder with Doom 3. It runs as
+`+set fs_game_base d3xp +set fs_game d3remaster_roe`, where the engine searches `base`, `d3xp` and
+`d3remaster_roe` but not `d3remaster`. The ROE build (`--game base --game d3xp --shared-mod
+d3remaster`) makes only what comes from `d3xp` and hard links the Doom 3 mod's pk4s into
+`d3remaster_roe` (no extra disk space); their names sort before ROE's own pk4s, so ROE's versions
+of shared files win. There is no game library named d3remaster_roe, so the engine loads the one of `fs_game_base`, d3xp's.
+
 ## The d3remaster mod folder
 
 The remaster is a mod folder, `d3remaster`, that runs on top of `base`. `mods/d3remaster` in
@@ -259,6 +400,22 @@ Sharing the mod (tool 1.9): `--release <zip>` packs only the generated images, t
 content; players extract it into their Doom 3 folder and run `d3remaster_tool\install_d3remaster.bat`
 (`--install`: keeps the shipped textures, skips the AI upscaler, builds the material, cfg, gui, map
 and subtitle files from their own copy). Licenses: [Licensing.md](Licensing.md).
+
+Packing (tool 1.13, `tools/remaster/d3pack.py` and `d3cache.py`, on by default, `--no-pack` to
+skip): the tool writes the engine's compressed image cache itself, without starting the game, in the
+format the engine accepts from tools (docs/VulkanRenderer.md, "Image cache files written by tools"):
+one DDS file per image name as the materials write it, image programs (heightmap, addnormals, ...)
+evaluated like the engine, mipmaps made like `R_MipMap`, DXT1 for opaque and specular images, DXT5
+for alpha, RXGB DXT5 for normal maps (Pillow's BC1 / BC3 encoder, Pillow 11.2 or newer). Images the
+engine keeps uncompressed (highquality, displacement maps), zero-clamped images, cube maps and
+anything it can't evaluate keep their sources. The cache goes into
+`zz_d3remaster_imgcache_NN.pk4` (stored), the rest of the mod into `zz_d3remaster_data_NN.pk4`
+(deflated), each under 2 GB; mod images whose every use has a cache file are left out. Files at the
+top of the mod folder (description, cfgs, tool state) and `subtitles/` stay loose. The packed loose
+files are moved, never deleted, to `<game dir>/d3remaster_sources`; every run moves them back first,
+so nothing is regenerated, and `--unpack` does only that. The cache itself is kept in
+`<game dir>/d3remaster_cache`, so a later run only compresses what changed. The pk4s hold derived
+game data: like the rest of the generated folder they are for the player's own PC, not for sharing.
 
 ## Texture upscaling and PBR generation (`tools/remaster/d3remaster.py`)
 
@@ -279,7 +436,7 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
   runs it with onnxruntime-directml, so any DirectX 12 GPU works and TGA/DDS input is no problem (the
   tool has the pixels in memory). `--ai-model x4plus` (default, best) or `general` (about 10x faster,
   softer); `--ai-jobs` worker processes hold a GPU session each (default 2), `--ai-tile` lowers GPU
-  memory use, `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
+  memory use, `--ai-tile` (128 pixels, tool 1.15) keeps each GPU call short; after a GPU failure (Windows resetting the driver, DXGI 887A0006) the tool makes a new session with half the tile size and tries the texture again, and a texture that still fails is listed in `d3remaster_noai.txt` and made again by the next run (tool 1.15). `--ai-device cpu` runs without a GPU (days for the whole game), `--no-ai` turns it off.
   Without onnxruntime-directml the tool says so and upscales without AI. `--ai-upscaler <exe>` still
   takes an external Real-ESRGAN ncnn-vulkan program instead. The network sees each texture with a
   wrapped margin, so tiling textures keep no seam. Normal maps are
@@ -287,6 +444,18 @@ dhewm3 +set fs_game d3remaster        (or pick "Doom 3 Remastered" in the launch
 * Writes an ORM map next to every lit material's colour map and a copy of every material file
   with `pbrMap` (or `pbrParms` where there is no colour map) added. The material class comes
   from surfaceparms or the path; `d3remaster_report.csv` lists the class chosen for each.
+* PBR values (tool 1.14) come from physicallybased.info (measured data, CC0, embedded in
+  `PBR_REFERENCE`). Each class runs from a measured glossy substance, used where the specular map
+  is bright, to a measured dull one: metal Cast Iron 0.3 (metalness 1) to Rust 1.0, stone Concrete
+  0.5 to Brick 1.0, flesh wet Blood to Skin 0.5, liquids Water to Ketchup 0.1, glass Soda-lime glass
+  to Salt 0.2, plastic PVC to Tire 0.7, cardboard and wood (no wood entry) Cardboard 0.5 to Toilet
+  Paper 1.0, everything else Asphalt 0.5 to Gray Card 0.9. Measured roughness 0 is a perfect
+  mirror, so glossy ends stay at or above 0.3 for metal, 0.2 plastic, 0.15 flesh, 0.02 liquids.
+* Coverage (tool 1.14): every lit material the game's maps and models use gets PBR data (checked
+  against every .proc, .md5mesh, .lwo and .ase of Doom 3 and ROE). Six model surfaces name a texture
+  that has no material, so the engine drew them unlit; `materials/zz_d3remaster_implicit.mtr` gives
+  them lit materials with their maps. The unlit materials left are glows, decals, eyes, hair and
+  effects, which PBR doesn't apply to.
 * ORM maps are capped at `--orm-size` 1024 pixels (tool 1.10; larger ones from older runs are redone),
   and `remaster.cfg` sets `image_useCompression 1` and `image_useNormalCompression 2` (tool 1.12) so the 4x textures and normal maps are block compressed.
 * Model height maps (tool 1.10): materials of animated meshes (every md5mesh and skin) and flesh
@@ -312,6 +481,6 @@ ORM maps: R ambient occlusion (cavities of the normal map), G roughness (from th
 the material class, rougher where the normal map is bumpy), B metalness (metal classes only, where
 the specular map is bright). The PBR model takes a metal's colour from the colour map, and Doom 3
 paints metals dark there and keeps their brightness in the specular map, so pixels with a dark colour
-map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil pass `--game base --game d3xp`.
+map stay a glossy dielectric instead of turning into black mirrors (tool 1.4). For Resurrection of Evil see "Installing and starting" above.
 
 The output folder is derived from copyrighted game data: keep it for yourself.

@@ -38,11 +38,40 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "ai/AI.h"
 #include "Dismember.h"	// Code Modification - Dismemberment
+extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
 
 // Code Modification - Pistol Buff
 static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"damage multiplier for the player's hits on an enemy's head (1 = original)", 0.1f, 10.0f );
 // End of Code Modification - Pistol Buff
+
+// Code Modification - Headshot Kills: one shot to the head kills a human enemy (zombies, Z-Sec),
+// never imps or other demons. Matched by entity def name prefix, so the possessed humans of the
+// expansion count too. A def can opt in or out with "headshot_kill" "1"/"0".
+static idCVar g_headshotKill( "g_headshotKill", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"the player's head hits kill human enemies (zombies, Z-Sec) at once, not demons (0 = original)" );
+static idCVar g_headshotKillClasses( "g_headshotKillClasses", "monster_zombie monster_zsec", CVAR_GAME | CVAR_ARCHIVE,
+	"entity def name prefixes of the enemies that g_headshotKill kills with one head hit" );
+
+static bool HeadshotKills( const idEntity *ent ) {
+	int forced;
+	if ( ent->spawnArgs.GetInt( "headshot_kill", "-1", forced ) && forced >= 0 ) {
+		return forced != 0;
+	}
+	const char *name = ent->GetEntityDefName();
+	if ( !name || !name[0] ) {
+		return false;
+	}
+	idLexer lex( g_headshotKillClasses.GetString(), idStr::Length( g_headshotKillClasses.GetString() ), "g_headshotKillClasses", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
+	idToken prefix;
+	while ( lex.ReadToken( &prefix ) ) {
+		if ( prefix.Length() && idStr::Icmpn( name, prefix.c_str(), prefix.Length() ) == 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Headshot Kills
 
 
 /***********************************************************************
@@ -2140,6 +2169,15 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: an overkill gib hid the body and left only gib models; while bodies
+	// stay it tears the body open and leaves it (g_goreExplode 2 keeps the stock gib)
+	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) && g_goreExplode.GetInteger() < 2 ) {
+		gibbed = true;
+		StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
+		idDismember::TearOpen( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	idAFEntity_Gibbable::Gib( dir, damageDefName );
 	if ( head.GetEntity() ) {
 		head.GetEntity()->Hide();
@@ -2200,6 +2238,13 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 	}
 	// End of Code Modification - Pistol Buff
 
+	// Code Modification - Headshot Kills: enough damage to drop a human enemy with one head hit
+	if ( g_headshotKill.GetBool() && damage > 0 && health > 0 && !gameLocal.isMultiplayer && attacker->IsType( idPlayer::Type ) &&
+		IsType( idAI::Type ) && idStr::Icmp( GetDamageGroup( location ), "head" ) == 0 && HeadshotKills( this ) ) {
+		damage = Max( damage, health );
+	}
+	// End of Code Modification - Headshot Kills
+
 	// inform the attacker that they hit someone
 	attacker->DamageFeedback( this, inflictor, damage );
 	if ( damage > 0 ) {
@@ -2217,7 +2262,8 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		}
 		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
 		// Killed, so the ragdoll starts from the whole body.
-		idDismember::Damage( this, attacker, dir, damage, location );
+		idDismember::Damage( this, inflictor, attacker, dir, damage, location );	// Code Modification - Limb Damage: inflictor, for kills by limb loss
+		idDismember::Explode( this, dir, damageDefName, *damageDef, damage, location );	// Code Modification - Explosive Gore
 		// End of Code Modification - Dismemberment
 	} else {
 		// don't accumulate knockback

@@ -2397,6 +2397,27 @@ static CVarOption gameOptions[] = {
 		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
+	// Code Modification - Gore Textures: the mod's own blood decals and particles
+	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
+	CVarOption( "g_goreWetBlood", "Wet Lit Blood (glossy, takes the room's light)", OT_BOOL ),	// Code Modification - Wet Blood
+	// End of Code Modification - Gore Textures
+	// Code Modification - Limb Damage: locational damage and dismemberment
+	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
+	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies, guts spill)", OT_BOOL ),
+	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
+	// Code Modification - Keep Corpses: 1 tears the body open and leaves it, 2 is the red mist that hides it
+	CVarOption( "g_goreExplode", []( idCVar& cvar ) {
+		static const char *modes[] = { "Original", "Tear Open (body stays)", "Red Mist (body gone)" };
+		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
+		if ( ImGui::SliderInt( "Explosions", &val, 0, 2, modes[val], ImGuiSliderFlags_AlwaysClamp ) ) {
+			cvar.SetInteger( val );
+		}
+		AddCVarOptionTooltips( cvar );
+	} ),
+	// End of Code Modification - Keep Corpses
+	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
+	CVarOption( "g_headshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
+	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),
@@ -2420,6 +2441,23 @@ static CVarOption gameOptions[] = {
 	CVarOption( "hud_safeArea", "HUD Safe Area (distance from the screen edges)", OT_FLOAT, 0.0f, 0.15f ),
 	CVarOption( "g_mapOpacity", "Map Screen Opacity (bind a key to toggleMap)", OT_FLOAT, 0.2f, 1.0f ),
 	// End of Code Modification - Remaster Options
+
+	// Code Modification - Remaster Exploration: the supply balance that makes searching the
+	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
+	CVarOption( "Survival and Exploration" ),
+	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
+	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_enemyDropScale", "Supplies Dropped by Enemies", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_lateGameSupplyScale", "Extra Factor for Late-Game Levels (path and drops)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_logMaxHealthBonus", "Max Health per PDA or Video Found", OT_INT, 0.0f, 10.0f ),
+	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
+	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
+	// End of Code Modification - Remaster Exploration
 };
 
 static char playerNameBuf[128] = {};

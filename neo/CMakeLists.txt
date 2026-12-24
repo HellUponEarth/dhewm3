@@ -1048,6 +1048,7 @@ set(src_game
 	game/Gore.cpp	# Code Modification - Gore
 	game/Dismember.cpp	# Code Modification - Dismemberment
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
+	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1128,6 +1129,7 @@ set(src_d3xp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/Dismember.cpp	# Code Modification - Dismemberment
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
+	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp
