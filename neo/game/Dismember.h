@@ -63,6 +63,9 @@ public:
 	static void			PrecacheGuts( void );
 	// End of Code Modification - Guts
 
+	// Code Modification - Carving Thread: a limb goes without a cut through the mesh ( idCarveManager::SeverLimb failed )
+	static void			CollapseLimb( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group );
+
 private:
 	static jointHandle_t LimbRoot( idActor *actor, int location, const char *group );
 	static void			Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group );

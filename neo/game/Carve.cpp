@@ -23,6 +23,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "sys/platform.h"
+
+#include <chrono>
+
 #include "idlib/geometry/JointTransform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclManager.h"
@@ -58,7 +61,11 @@ idCVar g_carveMaxHoles( "g_carveMaxHoles", "40", CVAR_GAME | CVAR_ARCHIVE | CVAR
 idCVar g_carveMaxPieces( "g_carveMaxPieces", "48", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"torn off parts that can lie around in a level; bodies stop coming apart after that, nothing is removed", 0, 500 );
 idCVar g_carvePerFrame( "g_carvePerFrame", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"holes cut per frame; the rest waits for the next frames", 1, 16 );
+	"holes started and put into bodies per frame; the rest of the hits wait", 1, 16 );
+// Code Modification - Carving Thread
+idCVar g_carveThread( "g_carveThread", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"cut holes on a thread of their own: they show up a frame or two after the hit, and the frame of the hit doesn't get longer. 0 = in the frame of the hit" );
+// End of Code Modification - Carving Thread
 
 // Code Modification - Wound Detail
 idCVar g_carveBlood( "g_carveBlood", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -72,7 +79,7 @@ idCVar g_carveDebug( "g_carveDebug", "0", CVAR_GAME | CVAR_BOOL, "prints every h
 static const char *	OP_KEY			= "carve_op_";
 static const char *	CUT_KEY			= "carve_cut_";		// + name of the joint below the cut
 static const int	MAX_QUEUED		= 64;
-static const int	MAX_OPENINGS	= 16;
+static const int	MAX_TASKS		= 4;		// Code Modification - Carving Thread: bodies in work at once
 static const int	MAX_STAINS		= 96;
 static const int	MAX_STAINS_PER_BODY = 6;
 
@@ -98,6 +105,7 @@ idCarveManager::idCarveManager( void ) {
 }
 
 void idCarveManager::Clear( void ) {
+	CancelTasks( NULL );
 	hits.Clear();
 	stains.Clear();
 	ignoreHits = false;
@@ -147,6 +155,23 @@ bool idCarveManager::Materials( idAnimatedEntity *ent, carveMaterials_t &materia
 }
 
 /*
+================
+idCarveManager::Precache
+
+While a level loads. The first hit loaded the textures before, which stopped the game for a moment.
+================
+*/
+void idCarveManager::Precache( void ) {
+	static const char *names[] = { "carve_flesh", "carve_stump_human", "carve_stump_demon", "carve_bone", "carve_blood" };
+	if ( !g_carve.GetBool() || gameLocal.isMultiplayer || !Carver() ) {
+		return;
+	}
+	for ( int i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		declManager->FindType( DECL_MATERIAL, va( "d3remaster/gore/%s", names[i] ), false );
+	}
+}
+
+/*
 ===============================================================================
 
 	Hits
@@ -169,6 +194,7 @@ void idCarveManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVe
 	hit.localDir = localDir;
 	hit.time = gameLocal.time;
 	hit.hits = 1;
+	hit.limb = INVALID_JOINT;
 	// a damage def can say how it cuts: "carve_radius", "carve_shape" "sphere" / "box" / "blade"
 	const float radius = damageDef.GetFloat( "carve_radius", va( "%f", 0.8f * idMath::Pow( damage, 1.0f / 3.0f ) ) );
 	hit.volume = radius * radius * radius;
@@ -264,6 +290,7 @@ bool idCarveManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const
 	hit.hits = 1;
 	hit.shape = CARVE_SPHERE;
 	hit.slab = false;
+	hit.limb = INVALID_JOINT;
 	return true;
 }
 
@@ -319,7 +346,7 @@ void idCarveManager::Add( idAnimatedEntity *ent, const carveHit_t &newHit ) {
 
 	for ( int i = 0; i < hits.Num(); i++ ) {
 		carveHit_t &other = hits[i];
-		if ( other.ent.GetEntity() != ent || other.time != hit.time || other.slab || hit.slab || ( other.origin - hit.origin ).LengthSqr() > 12.0f * 12.0f ) {
+		if ( other.ent.GetEntity() != ent || other.limb != INVALID_JOINT || other.time != hit.time || other.slab || hit.slab || ( other.origin - hit.origin ).LengthSqr() > 12.0f * 12.0f ) {
 			continue;
 		}
 		const float share = hit.volume / ( hit.volume + other.volume );
@@ -338,13 +365,140 @@ void idCarveManager::Add( idAnimatedEntity *ent, const carveHit_t &newHit ) {
 	}
 }
 
+// Code Modification - Carving Thread: a hit goes through up to three steps, each a job of the engine's carving
+// thread ( renderer/ModelCarve.h ): the hole, or finding the place where a limb comes off, and then the split when a
+// bone was cut. Only one job per body at a time, because each needs the model the one before it made.
 void idCarveManager::Think( void ) {
-	for ( int i = 0; i < g_carvePerFrame.GetInteger() && hits.Num(); i++ ) {
-		const carveHit_t hit = hits[0];
-		hits.RemoveIndex( 0 );
-		Process( hit );
+	if ( hits.Num() == 0 && tasks.Num() == 0 ) {
+		return;
+	}
+	const std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+	int budget = g_carvePerFrame.GetInteger();
+	for ( int i = 0; i < tasks.Num() && budget > 0; ) {
+		const int num = tasks.Num();
+		if ( FinishTask( i ) ) {
+			budget--;
+		}
+		if ( tasks.Num() == num ) {
+			i++;
+		}
+	}
+	budget = g_carvePerFrame.GetInteger();
+	for ( int i = 0; i < hits.Num() && budget > 0 && tasks.Num() < MAX_TASKS; ) {
+		const idEntity *ent = hits[i].ent.GetEntity();
+		if ( ent && FindTask( ent ) >= 0 ) {
+			i++;
+			continue;
+		}
+		const carveHit_t hit = hits[i];
+		hits.RemoveIndex( i );
+		if ( hit.limb != INVALID_JOINT ) {
+			ProcessLimb( hit );
+		} else {
+			Process( hit );
+		}
+		budget--;
+	}
+	const float msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - startTime ).count();
+	if ( g_carveDebug.GetBool() && msec > 0.05f ) {
+		gameLocal.Printf( "carve: %.2f ms in this frame\n", msec );
 	}
 }
+
+int idCarveManager::FindTask( const idEntity *ent ) const {
+	for ( int i = 0; i < tasks.Num(); i++ ) {
+		if ( tasks[i].hit.ent.GetEntity() == ent ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// ent NULL = all of them
+void idCarveManager::CancelTasks( const idEntity *ent ) {
+	for ( int i = tasks.Num() - 1; i >= 0; i-- ) {
+		if ( !ent || tasks[i].hit.ent.GetEntity() == ent ) {
+			Carver()->Cancel( tasks[i].job );
+			tasks.RemoveIndex( i );
+		}
+	}
+}
+
+/*
+================
+idCarveManager::StartTask
+================
+*/
+bool idCarveManager::StartTask( idAnimatedEntity *ent, carveTask_t &task, const carveJob_t &job ) {
+	task.model = ent->GetRenderEntity()->hModel;
+	task.job = Carver()->Start( task.model, job, g_carveThread.GetBool() );
+	if ( !task.job ) {
+		return false;
+	}
+	tasks.Append( task );
+	if ( !g_carveThread.GetBool() ) {
+		FinishTask( tasks.Num() - 1 );		// starts the next step itself
+	}
+	return true;
+}
+
+/*
+================
+idCarveManager::FinishTask
+
+false = still in work. A task that has another step is replaced by a new one at the end of the list.
+================
+*/
+bool idCarveManager::FinishTask( int index ) {
+	carveTask_t task = tasks[index];
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( task.hit.ent.GetEntity() );
+	if ( !ent || ent->IsHidden() || ent->GetRenderEntity()->hModel != task.model ) {
+		Carver()->Cancel( task.job );
+		tasks.RemoveIndex( index );
+		return true;
+	}
+	carveResult_t result;
+	if ( !Carver()->Finish( task.job, task.model, result ) ) {
+		return false;
+	}
+	tasks.RemoveIndex( index );
+
+	if ( task.step == STEP_HOLE ) {
+		const carveHalf_t &hole = result.halves[0];
+		if ( hole.model ) {
+			AddOp( ent->spawnArgs, task.op );
+			SetModel( ent, hole.model );
+			Bleed( ent, hole.openings, hole.numOpenings, 1.0f );
+		}
+		if ( g_carveDebug.GetBool() ) {
+			gameLocal.Printf( "carve: %s in '%s' at %s, radius %.1f, %d hits, %d openings%s; %.1f ms on the thread\n", hole.model ? "hole" : "no hole", ent->name.c_str(),
+				ent->animator.GetJointName( task.hit.joint ), task.radius, task.hit.hits, hole.numOpenings, result.haveCut ? ", bone hit" : "", result.msec );
+		}
+		if ( result.haveCut ) {
+			const renderEntity_t *re = ent->GetRenderEntity();
+			task.dir = task.hit.localDir * re->joints[task.hit.joint].ToMat3() * re->axis;
+			task.push = 40.0f + task.radius * 15.0f;
+			StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut );
+		}
+		return true;
+	}
+	bool ok;
+	if ( task.step == STEP_LIMB ) {
+		byte canCut[MAX_CARVE_JOINTS];
+		ok = result.haveCut && MayCutLimb( static_cast<idActor *>( ent ), canCut ) && canCut[ result.cut.child ] &&
+			StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut );
+	} else {
+		ok = Split( static_cast<idAFEntity_Base *>( ent ), task.cut, task.dir, task.push, result );
+		if ( g_carveDebug.GetBool() ) {
+			gameLocal.Printf( "carve: split %s, %.1f ms on the thread\n", ok ? "done" : "failed", result.msec );
+		}
+	}
+	if ( !ok && task.hit.limb != INVALID_JOINT ) {
+		idDismember::CollapseLimb( static_cast<idActor *>( ent ), task.hit.limb, task.hit.localDir, task.hit.group );
+	}
+	return true;
+}
+// End of Code Modification - Carving Thread
 
 /*
 ================
@@ -374,7 +528,11 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 	}
 	const float radius = idMath::ClampFloat( 0.75f, 9.0f, idMath::Pow( hit.volume, 1.0f / 3.0f ) ) * g_carveScale.GetFloat();
 
-	carveOp_t op;
+	carveTask_t task;
+	task.step = STEP_HOLE;
+	task.hit = hit;
+	task.radius = radius;
+	carveOp_t &op = task.op;
 	op.split = false;
 	op.keepFar = false;
 	op.fallback = 0;
@@ -413,29 +571,14 @@ void idCarveManager::Process( const carveHit_t &hit ) {
 	}
 	// End of Code Modification - Wound Detail
 
-	// which bone is in the way has to be known before the chunk is gone
-	carveCut_t cut;
-	byte canCut[MAX_CARVE_JOINTS];
-	bool haveCut = MayCut( ent, canCut ) && carver->FindCut( model, op.hole, g_carveBoneThickness.GetFloat(), canCut, cut );
-
-	carveOpening_t openings[MAX_OPENINGS];
-	int numOpenings;
-	idRenderModel *carved = carver->Carve( model, &op, 1, materials, openings, MAX_OPENINGS, numOpenings );
-	if ( carved ) {
-		AddOp( ent->spawnArgs, op );
-		SetModel( ent, carved );
-		Bleed( ent, openings, numOpenings, 1.0f );
-	}
-	if ( g_carveDebug.GetBool() ) {
-		gameLocal.Printf( "carve: %s in '%s' at %s, radius %.1f, %d hits, %d openings%s\n", carved ? "hole" : "no hole", ent->name.c_str(),
-			ent->animator.GetJointName( hit.joint ), radius, hit.hits, numOpenings, haveCut ? ", bone hit" : "" );
-	}
-
-	if ( haveCut && carver->CheckCut( ent->GetRenderEntity()->hModel, cut ) ) {
-		const renderEntity_t *re = ent->GetRenderEntity();
-		const idVec3 worldDir = hit.localDir * re->joints[hit.joint].ToMat3() * re->axis;
-		Split( static_cast<idAFEntity_Base *>( ent ), cut, worldDir, 40.0f + radius * 15.0f );
-	}
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	job.materials = materials;
+	job.findCut = MayCut( ent, job.canCut );
+	job.boneScale = g_carveBoneThickness.GetFloat();
+	job.numOps = 1;
+	job.ops[0] = op;
+	StartTask( ent, task, job );
 }
 
 // Code Modification - Wound Detail
@@ -629,40 +772,29 @@ static void SetCarveBox( idDict &args, const char *bodyName, const idBounds &ski
 
 /*
 ================
-idCarveManager::Split
+idCarveManager::PlanSplit
+
+Who gets what when a body is cut: joints, ragdoll bodies and skin.
 ================
 */
-bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push ) {
-	idModelCarver *carver = Carver();
-	carveMaterials_t materials;
-	if ( !Materials( ent, materials ) ) {
-		return false;
-	}
-	// a body that is cut in two doesn't finish its death animation
-	if ( ent->IsType( idActor::Type ) && ent->health <= 0 && !ent->af.IsActive() ) {
-		static_cast<idActor *>( ent )->StartRagdoll();
-	}
+bool idCarveManager::PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan ) {
 	idAF &af = ent->af;
-	idRenderModel *model = ent->GetRenderEntity()->hModel;
 	const idDeclModelDef *modelDef = ent->animator.ModelDef();
 	const int numJoints = modelDef->NumJoints();
 	const int *parents = modelDef->JointParents();
 
-	byte farJoint[MAX_CARVE_JOINTS];
-	byte cutBodyJoint[MAX_CARVE_JOINTS];
-	memset( farJoint, 0, sizeof( farJoint ) );
-	memset( cutBodyJoint, 0, sizeof( cutBodyJoint ) );
+	memset( plan.farJoint, 0, sizeof( plan.farJoint ) );
+	memset( plan.cutBodyJoint, 0, sizeof( plan.cutBodyJoint ) );
 	for ( int j = 0; j < numJoints; j++ ) {
-		farJoint[j] = j == cut.child || ( parents[j] >= 0 && farJoint[ parents[j] ] );
+		plan.farJoint[j] = j == cut.child || ( parents[j] >= 0 && plan.farJoint[ parents[j] ] );
 	}
 	// the body the bone belongs to: the nearest one above the cut that moves a joint above the cut
 	int cutBody = 0;
-	int cutBodyMod = -1;
 	for ( int p = cut.joint; p >= 0; p = parents[p] ) {
 		const int body = Max( af.jointBody[p], 0 );
 		bool above = false;
 		for ( int b = 0; b < af.jointMods.Num(); b++ ) {
-			above |= af.jointMods[b].bodyId == body && !farJoint[ af.jointMods[b].jointHandle ];
+			above |= af.jointMods[b].bodyId == body && !plan.farJoint[ af.jointMods[b].jointHandle ];
 		}
 		if ( above ) {
 			cutBody = body;
@@ -670,70 +802,111 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 		}
 	}
 	for ( int j = 0; j < numJoints; j++ ) {
-		cutBodyJoint[j] = af.jointBody[j] == cutBody;
+		plan.cutBodyJoint[j] = af.jointBody[j] == cutBody;
 	}
-	cutBodyJoint[cut.joint] = 1;
+	plan.cutBodyJoint[cut.joint] = 1;
 
 	// which ragdoll bodies go where. The body of the bone that was cut stays with both halves, each with a
 	// box around what is left of it.
-	idStrList nearBodies, farBodies;
-	idStr farBase;
+	plan.cutBodyMod = -1;
 	int farBaseJoint = MAX_CARVE_JOINTS;
 	for ( int b = 0; b < af.jointMods.Num(); b++ ) {
 		const idStr &name = af.physicsObj.GetBody( af.jointMods[b].bodyId )->GetName();
 		const int joint = af.jointMods[b].jointHandle;
 		if ( af.jointMods[b].bodyId == cutBody ) {
-			cutBodyMod = joint;
-		} else if ( farJoint[joint] ) {
-			farBodies.Append( name );
+			plan.cutBodyMod = joint;
+		} else if ( plan.farJoint[joint] ) {
+			plan.farBodies.Append( name );
 			if ( joint < farBaseJoint ) {
 				farBaseJoint = joint;
-				farBase = name;
+				plan.farBase = name;
 			}
 		} else {
-			nearBodies.Append( name );
+			plan.nearBodies.Append( name );
 		}
 	}
-	if ( cutBodyMod < 0 ) {
+	if ( plan.cutBodyMod < 0 ) {
 		return false;
 	}
-	const idStr cutName = af.physicsObj.GetBody( cutBody )->GetName();
-	const bool farKeepsCutBody = farBodies.Num() == 0 || cut.farOwnVerts >= 6;
+	plan.cutName = af.physicsObj.GetBody( cutBody )->GetName();
+	plan.farKeepsCutBody = plan.farBodies.Num() == 0 || cut.farOwnVerts >= 6;
 
-	carveOp_t op;
+	carveOp_t &op = plan.nearOp;
 	memset( &op.hole, 0, sizeof( op.hole ) );
 	op.split = true;
 	op.cut = cut;
 	op.keepFar = false;
 	op.fallback = cut.joint;
 	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
-	carveOp_t farOp = op;
-	farOp.keepFar = true;
-	farOp.fallback = farKeepsCutBody ? cut.joint : cut.child;
+	plan.farOp = op;
+	plan.farOp.keepFar = true;
+	plan.farOp.fallback = plan.farKeepsCutBody ? cut.joint : cut.child;
 	for ( int j = 0; j < numJoints; j++ ) {
-		if ( !farJoint[j] ) {
+		if ( !plan.farJoint[j] ) {
 			op.SetKeepJoint( j );
 		}
-		if ( farJoint[j] || ( farKeepsCutBody && cutBodyJoint[j] ) ) {
-			farOp.SetKeepJoint( j );
+		if ( plan.farJoint[j] || ( plan.farKeepsCutBody && plan.cutBodyJoint[j] ) ) {
+			plan.farOp.SetKeepJoint( j );
 		}
 	}
+	return true;
+}
 
-	carveOpening_t nearOpenings[MAX_OPENINGS], farOpenings[MAX_OPENINGS];
-	int numNear, numFar;
-	idRenderModel *nearModel = carver->Carve( model, &op, 1, materials, nearOpenings, MAX_OPENINGS, numNear );
-	idRenderModel *farModel = carver->Carve( model, &farOp, 1, materials, farOpenings, MAX_OPENINGS, numFar );
-	if ( !nearModel || !farModel ) {
+/*
+================
+idCarveManager::StartSplit
+================
+*/
+bool idCarveManager::StartSplit( idAFEntity_Base *ent, carveTask_t &task, const carveCut_t &cut ) {
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	splitPlan_t plan;
+	if ( !Materials( ent, job.materials ) || !PlanSplit( ent, cut, plan ) ) {
+		return false;
+	}
+	job.numOps = 2;
+	job.ops[0] = plan.nearOp;
+	job.ops[1] = plan.farOp;
+	job.boxes = true;
+	memcpy( job.boxJoints, plan.cutBodyJoint, sizeof( job.boxJoints ) );
+	job.boxJoint = plan.cutBodyMod;
+	task.step = STEP_SPLIT;
+	task.cut = cut;
+	return StartTask( ent, task, job );
+}
+
+/*
+================
+idCarveManager::Split
+
+Both halves of the mesh are ready: makes two bodies of them. Owns the models.
+================
+*/
+bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, const carveResult_t &result ) {
+	idModelCarver *carver = Carver();
+	idRenderModel *nearModel = result.halves[0].model;
+	idRenderModel *farModel = result.halves[1].model;
+	const int nearBoxVerts = result.halves[0].boxVerts;
+	const int farBoxVerts = result.halves[1].boxVerts;
+	const idBounds &nearBox = result.halves[0].box;
+	const idBounds &farBox = result.halves[1].box;
+	splitPlan_t plan;
+	if ( !nearModel || !farModel || !PlanSplit( ent, cut, plan ) ) {
 		carver->Free( nearModel );
 		carver->Free( farModel );
 		return false;
 	}
-	idBounds nearBox, farBox;
-	const int nearBoxVerts = carver->JointBounds( nearModel, cutBodyJoint, cutBodyMod, nearBox );
-	const int farBoxVerts = carver->JointBounds( farModel, cutBodyJoint, cutBodyMod, farBox );
+	// a body that is cut in two doesn't finish its death animation
+	if ( ent->IsType( idActor::Type ) && ent->health <= 0 && !ent->af.IsActive() ) {
+		static_cast<idActor *>( ent )->StartRagdoll();
+	}
+	idAF &af = ent->af;
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	const int numJoints = modelDef->NumJoints();
+	const byte *farJoint = plan.farJoint;
 	idVec3 bindOrigin;
 	idMat3 bindAxis;
-	carver->BindPose( model, cut.joint, bindOrigin, bindAxis );
+	carver->BindPose( ent->GetRenderEntity()->hModel, cut.joint, bindOrigin, bindAxis );
 
 	// where everything is and how it moves, before anything changes
 	const bool wasActive = af.IsActive();
@@ -777,18 +950,18 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 	pieceEnt->noShadow = re->noShadow;
 
 	// the far half: its own list of what is missing
-	AddOp( piece->spawnArgs, farOp );
-	for ( int i = 0; i < nearBodies.Num(); i++ ) {
-		AddBodyName( piece->spawnArgs, nearBodies[i] );
+	AddOp( piece->spawnArgs, plan.farOp );
+	for ( int i = 0; i < plan.nearBodies.Num(); i++ ) {
+		AddBodyName( piece->spawnArgs, plan.nearBodies[i] );
 	}
-	if ( farKeepsCutBody ) {
-		piece->spawnArgs.Set( "carve_base", cutName );
+	if ( plan.farKeepsCutBody ) {
+		piece->spawnArgs.Set( "carve_base", plan.cutName );
 		if ( farBoxVerts >= 6 ) {
-			SetCarveBox( piece->spawnArgs, cutName, farBox );
+			SetCarveBox( piece->spawnArgs, plan.cutName, farBox );
 		}
 	} else {
-		AddBodyName( piece->spawnArgs, cutName );
-		piece->spawnArgs.Set( "carve_base", farBase );
+		AddBodyName( piece->spawnArgs, plan.cutName );
+		piece->spawnArgs.Set( "carve_base", plan.farBase );
 	}
 	piece->af.SetAnimator( piece->GetAnimator() );
 	if ( !piece->af.Load( piece, ent->GetAFName() ) ) {
@@ -804,13 +977,13 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 	piece->spawnAxis = re->axis;
 
 	// the near half
-	AddOp( ent->spawnArgs, op );
+	AddOp( ent->spawnArgs, plan.nearOp );
 	ent->spawnArgs.SetBool( va( "%s%s", CUT_KEY, ent->animator.GetJointName( (jointHandle_t)cut.child ) ), true );
-	for ( int i = 0; i < farBodies.Num(); i++ ) {
-		AddBodyName( ent->spawnArgs, farBodies[i] );
+	for ( int i = 0; i < plan.farBodies.Num(); i++ ) {
+		AddBodyName( ent->spawnArgs, plan.farBodies[i] );
 	}
 	if ( nearBoxVerts >= 6 ) {
-		SetCarveBox( ent->spawnArgs, cutName, nearBox );
+		SetCarveBox( ent->spawnArgs, plan.cutName, nearBox );
 	}
 	SetModel( ent, nearModel );
 	af.Reload();
@@ -897,14 +1070,14 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 	bloodWound_t wound;
 	wound.joint = (jointHandle_t)cut.joint;
 	wound.origin = cutOrigin;
-	wound.radius = numNear ? nearOpenings[0].radius : 3.0f;
+	wound.radius = result.halves[0].numOpenings ? result.halves[0].openings[0].radius : 3.0f;
 	wound.flow = 10.0f;
 	wound.seconds = 12.0f;
 	wound.ent = ent;
 	wound.dir = cutDir;
 	bloodFluid.AddWound( wound );
 	wound.ent = piece;
-	wound.joint = (jointHandle_t)farOp.fallback;
+	wound.joint = (jointHandle_t)plan.farOp.fallback;
 	wound.dir = -cutDir;
 	bloodFluid.AddWound( wound );
 	bloodFluid.Burst( cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
@@ -928,21 +1101,58 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 idCarveManager::SeverLimb
 ================
 */
-bool idCarveManager::SeverLimb( idActor *actor, jointHandle_t root, const idVec3 &dir ) {
+bool idCarveManager::SeverLimb( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group ) {
 	byte canCut[MAX_CARVE_JOINTS];
-	if ( !CanCarve( actor ) || root <= 0 ) {
+	if ( !CanCarve( actor ) || root <= 0 || !MayCutLimb( actor, canCut ) ) {
 		return false;
 	}
-	// the caller decided that this limb comes off, alive or not
+	carveHit_t hit;
+	hit.ent = actor;
+	hit.joint = root;
+	hit.localOrigin.Zero();
+	hit.localDir = dir;			// in world space
+	hit.origin.Zero();
+	hit.time = gameLocal.time;
+	hit.hits = 1;
+	hit.volume = 0.0f;
+	hit.shape = CARVE_SPHERE;
+	hit.slab = false;
+	hit.limb = root;
+	hit.group = group;
+	if ( g_carveThread.GetBool() ) {
+		hits.Insert( hit );		// before the holes
+	} else {
+		ProcessLimb( hit );
+	}
+	return true;
+}
+
+// the caller of SeverLimb decided that this limb comes off, alive or not
+bool idCarveManager::MayCutLimb( idActor *actor, byte *canCut ) {
 	const int health = actor->health;
 	actor->health = 0;
 	const bool may = MayCut( actor, canCut );
 	actor->health = health;
-	carveCut_t cut;
-	if ( !may || !Carver()->CutAtJoint( actor->GetRenderEntity()->hModel, root, gameLocal.random.RandomInt( 30000 ), cut ) || !canCut[cut.child] ) {
-		return false;
+	return may;
+}
+
+void idCarveManager::ProcessLimb( const carveHit_t &hit ) {
+	idActor *actor = static_cast<idActor *>( hit.ent.GetEntity() );
+	if ( !actor ) {
+		return;
 	}
-	return Split( actor, cut, dir, 130.0f );
+	carveTask_t task;
+	task.step = STEP_LIMB;
+	task.hit = hit;
+	task.dir = hit.localDir;
+	task.push = 130.0f;
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	job.child = hit.limb;
+	job.childSeed = gameLocal.random.RandomInt( 30000 );
+	if ( !CanCarve( actor ) || !Materials( actor, job.materials ) || !StartTask( actor, task, job ) ) {
+		idDismember::CollapseLimb( actor, hit.limb, hit.localDir, hit.group );
+	}
 }
 
 bool idCarveManager::IsSevered( idAnimatedEntity *ent, jointHandle_t root ) const {
@@ -950,6 +1160,18 @@ bool idCarveManager::IsSevered( idAnimatedEntity *ent, jointHandle_t root ) cons
 	if ( !modelDef ) {
 		return false;
 	}
+	// Code Modification - Carving Thread: about to come off
+	for ( int i = 0; i < hits.Num(); i++ ) {
+		if ( hits[i].limb == root && hits[i].ent.GetEntity() == ent ) {
+			return true;
+		}
+	}
+	for ( int i = 0; i < tasks.Num(); i++ ) {
+		if ( tasks[i].hit.limb == root && tasks[i].hit.ent.GetEntity() == ent ) {
+			return true;
+		}
+	}
+	// End of Code Modification - Carving Thread
 	for ( const idKeyValue *kv = ent->spawnArgs.MatchPrefix( CUT_KEY ); kv; kv = ent->spawnArgs.MatchPrefix( CUT_KEY, kv ) ) {
 		const jointHandle_t child = ent->animator.GetJointHandle( kv->GetKey().c_str() + idStr::Length( CUT_KEY ) );
 		if ( child != INVALID_JOINT && ( child == root || modelDef->JointParents()[child] == root ) ) {
@@ -1046,6 +1268,7 @@ void idCarveManager::DrawStain( const carveStain_t &stain ) {
 }
 
 void idCarveManager::FreeModel( idAnimatedEntity *ent ) {
+	CancelTasks( ent );
 	if ( ent->carvedModel && Carver() ) {
 		Carver()->Free( ent->carvedModel );
 	}
@@ -1053,6 +1276,7 @@ void idCarveManager::FreeModel( idAnimatedEntity *ent ) {
 }
 
 void idCarveManager::Forget( idAnimatedEntity *ent ) {
+	CancelTasks( ent );
 	if ( !ent->carvedModel ) {
 		return;		// also while a savegame or a new piece still has to cut its holes
 	}
@@ -1077,8 +1301,7 @@ void idCarveManager::Restore( idAnimatedEntity *ent ) {
 			ops.Append( op );
 		}
 	}
-	int numOpenings;
-	idRenderModel *model = Carver()->Carve( ent->animator.ModelHandle(), ops.Ptr(), ops.Num(), materials, NULL, 0, numOpenings );
+	idRenderModel *model = Carver()->Carve( ent->animator.ModelHandle(), ops.Ptr(), ops.Num(), materials );
 	if ( model ) {
 		SetModel( ent, model );
 	}

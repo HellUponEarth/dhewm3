@@ -3653,6 +3653,10 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	Fluid_ShutdownService();
 	// End of Code Modification - Blood Fluid
 
+	// Code Modification - Carving Thread: its unfinished meshes live in the renderer's allocators
+	R_ShutdownModelCarver();
+	// End of Code Modification - Carving Thread
+
 	// shut down the renderSystem
 	renderSystem->Shutdown();
 

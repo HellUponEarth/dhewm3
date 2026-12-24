@@ -119,17 +119,20 @@ carved. The pieces stay, like the corpses. Every hole and cut pours 3D blood.
 | `g_carveMinDamage` | 4 | weaker hits leave no hole |
 | `g_carveMaxHoles` | 40 | holes per body |
 | `g_carveMaxPieces` | 48 | parts lying around at once; past that, bodies only get holes |
-| `g_carvePerFrame` | 1 | holes cut per frame; the rest wait a frame |
-| `g_carveDebug` | 0 | prints every hole and cut |
+| `g_carvePerFrame` | 1 | holes started and put into bodies per frame; the rest of the hits wait |
+| `g_carveThread` | 1 | cut on a thread of its own; 0 = in the frame of the hit |
+| `g_carveDebug` | 0 | prints every hole and cut, and the time they take |
 
 Defs: a damage def can set `carve_radius` and `carve_shape` (`sphere`, `box`, `blade`); a monster `carve 0`,
 `dismember 0`, `mtr_carve_flesh`, `mtr_carve_stump`, `mtr_carve_bone`, `mtr_carve_blood` and
 `carve_ribs 0` (no ribs in its chest). `carveTest [radius] [sphere|box|blade] [entity]` cuts a
 hole where the player looks.
 
-Cost: about 3 to 11 ms of CPU time on average in the frame of a hit for the first hole, up to about 25 ms on a body
-with many holes (measured on stock monster meshes in the build container; the splatter, lips and ribs are roughly 1
-to 5 ms of that, `g_carveBlood 0` and `g_carveDetail 0` save it). A few thousand more triangles on that monster,
+The mesh work runs on a thread of its own (`g_carveThread`), so a hole shows up a frame or two after the hit and
+a split body another one or two later. The game thread only copies the model for it and puts the result in: 0.7 ms
+on average and 1.8 ms at most in a test with 30 holes in one body, against 21 ms and 94 ms with `g_carveThread 0`
+(build container, software Vulkan; the renderer's upload of the new mesh is not in these numbers).
+A few thousand more triangles on that monster,
 with limits per body. A monster without holes costs nothing extra to draw; one with
 holes no longer shares its model with others. Savegames store the list of holes, not meshes, and cut them again
 on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Carve.*`.

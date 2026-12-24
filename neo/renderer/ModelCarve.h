@@ -58,32 +58,74 @@ typedef struct carveMaterials_s {
 	const idMaterial *		blood;			// Code Modification - Wound Detail: decal on the skin around a hole
 } carveMaterials_t;
 
+// Code Modification - Carving Thread: a hole takes several milliseconds of mesh work, which cost whole frames when
+// it ran inside the frame of the hit. A job copies the model once, on the calling thread, and does the rest on a
+// thread of its own; the game goes on with the old model and puts the new one in when it is ready, usually in the
+// next frame.
+//
+// The steps of a job, each of them optional:
+//   1. finds the cut: at the joint child, or where the hole of ops[0] goes through a bone ( findCut )
+//   2. makes one new model for each of the ops. Both start from the same model; two are the halves of a split
+//   3. boxJoints: bounds of the skin of each new model that follows these joints, in the space of boxJoint
+const int MAX_CARVE_OPENINGS = 16;
+
+typedef struct carveJob_s {
+	carveMaterials_t		materials;
+	int						child;			// > 0: see idCarveModel::CutAtJoint
+	int						childSeed;
+	bool					findCut;		// see idCarveModel::FindCut
+	float					boneScale;
+	byte					canCut[MAX_CARVE_JOINTS];	// false for children whose bone never separates
+	int						numOps;			// 0 to 2
+	carveOp_t				ops[2];
+	bool					boxes;
+	byte					boxJoints[MAX_CARVE_JOINTS];
+	int						boxJoint;
+} carveJob_t;
+
+typedef struct carveHalf_s {
+	idRenderModel *			model;			// NULL = nothing changed or nothing is left; belongs to the caller
+	int						numOpenings;
+	carveOpening_t			openings[MAX_CARVE_OPENINGS];
+	int						boxVerts;
+	idBounds				box;
+} carveHalf_t;
+
+typedef struct carveResult_s {
+	bool					haveCut;		// both sides of it are big enough
+	carveCut_t				cut;
+	carveHalf_t				halves[2];
+	float					msec;			// work of the thread
+} carveResult_t;
+// End of Code Modification - Carving Thread
+
 class idModelCarver {
 public:
 	virtual					~idModelCarver() {}
 
 	virtual bool			CanCarve( const idRenderModel *model ) const = 0;
 
-	// Applies the operations in order. Returns a new model, or NULL when nothing changed or nothing is left.
-	// openings (may be NULL): where the last operation broke through the skin, for the blood.
-	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials,
-								carveOpening_t *openings, int maxOpenings, int &numOpenings ) = 0;
+	// Applies the operations in order, at once, for savegames. Returns a new model, or NULL when nothing changed
+	// or nothing is left.
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) = 0;
 	virtual void			Free( idRenderModel *model ) = 0;
 
-	// see idCarveModel::FindCut. canCut: one byte per joint, false for children whose bone never separates
-	virtual bool			FindCut( const idRenderModel *model, const carveHole_t &hole, float boneScale, const byte *canCut, carveCut_t &cut ) = 0;
-	// prepares a cut at a given joint, without a hole
-	virtual bool			CutAtJoint( const idRenderModel *model, int child, int seed, carveCut_t &cut ) = 0;
-	virtual bool			CheckCut( const idRenderModel *model, carveCut_t &cut ) = 0;
-
-	// bounds of the skin that follows the joints (one byte each), in the space of joint; returns the vertex count
-	virtual int				JointBounds( const idRenderModel *model, const byte *joints, int joint, idBounds &bounds ) = 0;
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) = 0;
+
+	// Code Modification - Carving Thread: main thread only.
+	// threaded false = the work is done before Start returns. 0 = the model can't be carved.
+	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded ) = 0;
+	// false = not ready yet. model has to be the one the job was started with, because the meshes without a hole
+	// are shared with it; when it is gone, or carved in the meantime, call Cancel instead.
+	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result ) = 0;
+	virtual void			Cancel( int job ) = 0;
+	// End of Code Modification - Carving Thread
 };
 
 typedef idModelCarver *		( *modelCarverFunc_t )( void );
 
 idModelCarver *				R_GetModelCarver( void );	// engine only
+void						R_ShutdownModelCarver( void );	// Code Modification - Carving Thread
 // End of Code Modification - Carving
 
 #endif /* !__MODELCARVE_H__ */

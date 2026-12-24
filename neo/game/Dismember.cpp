@@ -250,8 +250,6 @@ idDismember::Sever
 =====================
 */
 void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group ) {
-	idAnimator *animator = actor->GetAnimator();
-
 	// where the cut is, before the limb is collapsed into it
 	idVec3 origin;
 	idMat3 axis;
@@ -261,11 +259,30 @@ void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, 
 
 	// Code Modification - Carving: the monster's own limb comes off as a ragdoll of its own. Models that can't
 	// be cut there keep the old way: the limb shrinks into the stump and a stock gib flies off.
-	if ( carveManager.SeverLimb( actor, root, dir ) ) {
-		goreManager.LimbBurst( actor, root, origin, dir );
-		return;
+	if ( !carveManager.SeverLimb( actor, root, dir, group ) ) {
+		CollapseLimb( actor, root, dir, group );
 	}
 	// End of Code Modification - Carving
+
+	// blood from the stump; the stump keeps dripping while the body lies there
+	goreManager.LimbBurst( actor, root, origin, dir );
+}
+
+/*
+=====================
+idDismember::CollapseLimb
+
+Code Modification - Carving Thread: the second half of Sever, on its own because the carving thread may find out
+a few frames later that a limb can't be cut.
+=====================
+*/
+void idDismember::CollapseLimb( idActor *actor, jointHandle_t root, const idVec3 &dir, const char *group ) {
+	idAnimator *animator = actor->GetAnimator();
+	idVec3 origin;
+	idMat3 axis;
+	if ( !actor->GetJointWorldTransform( root, gameLocal.time, origin, axis ) ) {
+		origin = actor->GetPhysics()->GetAbsBounds().GetCenter();
+	}
 
 	animator->CollapseJoint( root );
 	idStr severed = actor->spawnArgs.GetString( SEVERED_KEY );
@@ -274,9 +291,6 @@ void idDismember::Sever( idActor *actor, jointHandle_t root, const idVec3 &dir, 
 	}
 	severed += animator->GetJointName( root );
 	actor->spawnArgs.Set( SEVERED_KEY, severed );
-
-	// blood from the stump; the stump keeps dripping while the body lies there
-	goreManager.LimbBurst( actor, root, origin, dir );
 
 	// Code Modification - Limb Damage: the cap of the stump, the head model of a zombie, and the
 	// limb itself flying off

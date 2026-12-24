@@ -1086,6 +1086,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
 	idDismember::PrecacheGuts();	// Code Modification - Guts
+	idCarveManager::Precache();		// Code Modification - Carving Thread
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
