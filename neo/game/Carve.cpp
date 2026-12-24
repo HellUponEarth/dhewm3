@@ -952,6 +952,11 @@ void idCarveManager::AddStain( idAnimatedEntity *ent, const bloodWound_t &wound,
 }
 
 void idCarveManager::DrawStain( const carveStain_t &stain ) {
+	// Code Modification - Blood Fluid: no painted blood while the 3D blood is the only one
+	if ( bloodFluid.Replaces() ) {
+		return;
+	}
+	// End of Code Modification - Blood Fluid
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( stain.ent.GetEntity() );
 	const renderEntity_t *re = ent->GetRenderEntity();
 	if ( stain.joint < 0 || stain.joint >= re->numJoints ) {

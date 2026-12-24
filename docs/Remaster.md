@@ -220,7 +220,7 @@ are left to the stock code.
 Intestines pour out of a monster when its belly took `g_gutsHealth` of its full health (chest hits count
 half), when a shot into the body kills it, and when its body is torn in half. More come out with more damage,
 three times per monster at most. The strands hang in the wound, so a monster that still walks drags them
-along, until the body lies still. Explosions throw them. Works without `g_dismember` and `g_limbDamage`.
+along, and one of them is a loop with both ends in the wound. Explosions throw them. Works without `g_dismember` and `g_limbDamage`.
 A def can name its own with `def_guts`; `bleed 0` or `dismember 0` means no guts.
 
 | cvar | default | |
@@ -232,8 +232,9 @@ A def can name its own with `def_guts`; `bleed 0` or `dismember 0` means no guts
 | `g_gutsJoints` | `waist stomach belly hips ...` | joint names that count as the belly |
 | `g_gutsGib` | `d3remaster_gibs_intestines` | the entityDef; the stock `moveable_item_left_waist_pork` when it is missing |
 
-They replace `g_gutDamage`, `g_gutJoints` and `g_gutGib`, whose old values live on in saved configs. Cost: each
-strand is a ragdoll of 18 bodies until it comes to rest, then only its drawing.
+They replace `g_gutDamage`, `g_gutJoints` and `g_gutGib`, whose old values live on in saved configs. The strands
+are ropes with physics of their own (`Guts.cpp`): only the level stops them, not bodies, and shots pass through.
+Cost: about 0.04 ms of CPU time per moving strand and frame (software test machine), next to nothing at rest.
 
 ### Limb damage (`g_limbDamage`, mod default 1)
 
