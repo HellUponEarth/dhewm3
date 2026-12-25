@@ -42,6 +42,7 @@ WALL = dict(rusty=1.1, solid=[((-1, 1, 1), (0, 2, 2))], skins={'': None}, old=No
 STRIP = ['textures/base_light/striplight2'+x for x in ('_ed', '_ed_noshadow', '_break', '_dirty', '_dirty_break')]
 ALARMS = (('BUS A/UNDERVOLT', 'BUS B/UNDERVOLT', 'XFMR 1/TEMP HIGH', 'XFMR 2/TEMP HIGH', 'BKR 52-1/TRIP', 'BKR 52-2/TRIP', 'GROUND/FAULT'), ('BUS C/UNDERVOLT', 'BUS D/UNDERVOLT', 'BATTERY/LOW', 'CHARGER/FAIL', 'FAN 1/STOPPED', 'FAN 2/STOPPED', 'SPARE/-'), ('PUMP/PRESSURE', 'COOLANT/LOW', 'FEEDER 3/OVERLOAD', 'FEEDER 4/OVERLOAD', 'DOOR/OPEN', 'TEST/LAMPS', '/'))
 SKM = 'models/mapobjects/skmachines/'
+AIRLOCK = dict(size=2048, rusty=1.8, skins={'': None}, old=None, paint={'': (168, 118, 26)}, frame=(84, 84, 72), lamp=(214, 206, 178), glow=(.5, .46, .36), look=dict(accent=(44, 52, 40)))
 DR2 = dict(size=2048, rusty=1.7, mirror=True, old=D+'techdoor2/techdr2lft', skins={'': None, **{'_'+k: 'skins/techdr2lft_'+k for k in ('red', 'reddirt', 'mcu', 'cop')}, '_so': 'skins/sotechdr2lft'}, paint={'': (48, 64, 78), '_red': (112, 32, 24), '_reddirt': (88, 40, 28), '_mcu': (72, 82, 56), '_cop': (104, 74, 46), '_so': (92, 88, 66)}, frame=(86, 87, 87), lamp=(124, 122, 108), look=dict(accent=(178, 128, 26)))
 def label(z, at=0):
     """warning label on the jar's front: yellow blocks with print on top"""
@@ -211,6 +212,15 @@ PROPS = {
     'skcube': dict(path=SKM+'skcube.lwo', make=('underground', 'air_plant'), size=4096, rusty=2.0, solid=[((-25.8, -24.3, -2.4), (25.8, 25.8, 121.2))], old=SKM+'skcube', skins={'': None, **{'_'+k: 'skins/'+k for k in ('skcubered', 'skcubeyellow', 'skcubegreen', 'skcubeblue', 'skcubedirtred', 'skcubedirtgreen', 'a_skcube_03', 'a_skcube_04', 'a_skcube_05')}},
         paint={'': (120, 130, 124), '_skcubered': (124, 34, 24), '_skcubeyellow': (168, 122, 30), '_skcubegreen': (62, 82, 48), '_skcubeblue': (44, 66, 92), '_skcubedirtred': (98, 66, 52), '_skcubedirtgreen': (74, 78, 58), '_a_skcube_03': (104, 100, 82), '_a_skcube_04': (84, 78, 66), '_a_skcube_05': (74, 80, 84)}, frame=(76, 80, 82), lamp=(118, 116, 100), look=dict(accent=(150, 74, 22)),
         decals=[('UAC', '-y', -8.6, 112.1, 3.6, (222, 128, 36)), ('6836', '-y', -15.7, 68.7, 5.0, (222, 128, 36)), ('UPTAKE', '+y', 1.0, 61.0, 2.6, (206, 120, 34)), ('PULL', '-y', 0, 75.6, .9, (30, 30, 30))]+[('SERVICE', s, 0, 104.9, 1.5, (34, 36, 36)) for s in ('+x', '-x')]),
+    'airlockcomp': dict(path='models/mapobjects/airlock/airlockcomp.lwo', make=('airlock', 'quarter'), size=4096, rusty=1.7, mirror='quarter', skins={'': None}, old=None, paint={'': (134, 131, 104)}, frame=(80, 82, 68), lamp=(214, 206, 178), glow=(.5, .46, .36), look=dict(accent=(48, 58, 42)),
+        solid=[b for s in (1, -1) for b in ([tuple(tuple(sorted((s*p, s*q))[i] if k == 0 else (lo, hi)[i][k] for k in range(3)) for i in (0, 1)) for p, q, lo, hi in (
+            (64, 88, (0, -93, -64), (0, 93, 128)), (64, 70, (0, -112, -64), (0, 112, 64)), (64, 88, (0, -112, 64), (0, 112, 128)), (53.6, 64, (0, -28, -64), (0, 28, 128)), (59, 64, (0, -34, -64), (0, 34, 128)), (56, 64, (0, -112, 80), (0, 112, 128)), (46, 56, (0, -112, 92), (0, 112, 128)))])]
+        +[((-46, -112, 97), (46, 112, 128)), ((-17, -112, 90), (17, 112, 97)), ((-46, -28, 90), (46, 28, 97))]+[((-w, min(s*a, s*b), 64), (w, max(s*a, s*b), 128)) for s in (1, -1) for w, a, b in ((98.6, 112, 129), (88, 129, 146), (72, 146, 163), (50, 163, 178), (26, 178, 189))]),
+    'airlockdoor': dict(path='models/mapobjects/airlock/airlockdoor.lwo', make=('airlock', 'leaf'), size=4096, rusty=1.9, skins={'': None}, old=None, paint={'': (168, 118, 26)}, frame=(84, 84, 72), lamp=(196, 132, 30), look=dict(accent=(44, 52, 40)), solid=[('column', [(-r*np.sin(a), r*np.cos(a)) for r, a in ((78.4, u), (89.6, u), (89.6, v), (78.4, v))], -64, 64) for k in range(5) for u, v in ((k*.2864, (k+1)*.2864),)]+[((-19, 68, -64), (0, 79, 64))]),
+    'airlockbrace': dict(AIRLOCK, path='models/mapobjects/airlock/airlockbrace.lwo', make=('airlock', 'brace'), solid=[((0, -76, -15.6), (3, -14, 15.6)), ((0, -14, -17), (5.5, 0, 17))]),
+    'airlockvertlock': dict(AIRLOCK, path='models/mapobjects/airlock/airlockvertlock.lwo', make=('airlock', 'bolt_lock'), size=1024, solid=[((-6, 68, 0), (6, 77, 18))]),
+    'airlockdoorgui': dict(AIRLOCK, path='models/mapobjects/airlock/airlockdoorgui.lwo', make=('airlock', 'door_panel'), paint={'': (134, 131, 104)}, look=dict(accent=(128, 34, 22)), solid=[('column', [(-24, -3), (-1, -3), (-1, 5), (-24, 4)], -21, 21), ('column', [(-45, -12), (-24, -3), (-24, 4), (-45, -6)], -21, 21), ('column', [(-66, -31), (-45, -12), (-45, -6), (-67, -24)], -15, 15)], quads=[(GUI, (-4.67, 4.12, -7.36), (-20.04, 4.12, -7.36), (-20.04, 4.12, 7.59), (-4.67, 4.12, 7.59))]),
+    'airlockhallgui': dict(AIRLOCK, path='models/mapobjects/airlock/airlockhallgui.lwo', make=('airlock', 'wall_panel'), size=1024, paint={'': (134, 131, 104)}, look=dict(accent=(128, 34, 22)), solid=[((-5, -13, -13), (4.4, 13, 13))], quads=[(GUI, (4.72, -9.01, -8.69), (4.72, 9.48, -8.69), (4.72, 9.48, 5.38), (4.72, -9.01, 5.38))]),
     'techdr2lft': dict(DR2, path=D+'techdoor2/techdr2lft.lwo', make=('underground', 'left_leaf'), solid=[([(-64, 0), (-10, 0), (-10, 39), (10, 69), (10, 119.9), (-64, 119.9)], -2, 2)]),
     'techdr2rt': dict(DR2, path=D+'techdoor2/techdr2rt.lwo', make=('underground', 'right_leaf'), solid=[([(-10, 0), (64, 0), (64, 119.9), (10, 119.9), (10, 69), (-10, 39)], -2, 2)]),
     'techdr2frame': dict(path=D+'techdoor2/techdr2frame.lwo', make=('underground', 'kink_frame'), size=2048, rusty=1.3, mirror=True, old=D+'techdoor2/techdr2frame', skins={'': None, **{'_'+k: 'skins/techdr2frame_'+k for k in ('red', 'mcu', 'grease', 'cop')}, '_so': 'skins/sotechdr2frame'}, solid=[((-16, -64, 0), (16, -56, 128)), ((-16, 56, 0), (16, 64, 128)), ((-16, -56, 120), (16, 56, 128))], paint={v: (70, 72, 74) for v in ('', '_red', '_mcu', '_grease', '_cop', '_so')}, frame={'': (96, 98, 100), '_red': (104, 52, 40), '_mcu': (112, 116, 116), '_grease': (78, 74, 66), '_cop': (108, 84, 60), '_so': (100, 98, 88)}, lamp=(232, 222, 190)),
@@ -228,8 +238,10 @@ def bake(name, scale):
     import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
     dead = cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, 3, p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
-    print('INFO', name, tris(o)*(2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
-    if mirror: m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Scale(-1, 4, (1, 0, 0))); m.data.flip_normals(); objs.append(m)
+    print('INFO', name, tris(o)*(4 if mirror == 'quarter' else 2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
+    for x, y in ([(-1, 1)] if mirror else [])+([(1, -1), (-1, -1)] if mirror == 'quarter' else []):
+        m = link(bpy.data.objects.new('twin', me.copy())); m.data.transform(Matrix.Diagonal((x, y, 1, 1))); objs.append(m)
+        if x*y < 0: m.data.flip_normals()
     for x in S.objects: x.hide_render = x not in objs; x.select_set(x is o)
     bpy.context.view_layer.objects.active = o; img = bpy.data.images.new('b', res, res, float_buffer=True, is_data=True)
     def run(kind, samples, dist=None, inside=False):
@@ -249,6 +261,7 @@ def bake(name, scale):
     K = np.concatenate([co.reshape(-1, 3)[vi], uv.reshape(-1, 2), no.reshape(-1, 3)], 1); _, first, inv = np.unique(np.round(K*np.array([2000]*3+[16384]*2+[200]*3)).astype('i8'), axis=0, return_index=True, return_inverse=True); K = K[first]; T = inv.ravel()[t]
     T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
     if mirror: M = K.copy(); M[:, [0, 5]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
+    if mirror == 'quarter': M = K.copy(); M[:, [1, 6]] *= -1; T = np.concatenate([T, T[:, ::-1]+len(K)]); K = np.concatenate([K, M])
     P, N = K[:, :3], K[:, 5:]
     if p.get('turn'): P, N = (np.stack([v[:, 1], -v[:, 0], v[:, 2]], 1) for v in (P, N))   # modelled facing +x, the game's doors face -y
     out = [('d3r_models/city/'+name, P, N, K[:, 3:5], T)]

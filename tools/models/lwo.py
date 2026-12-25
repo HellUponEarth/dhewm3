@@ -67,10 +67,16 @@ def wedge(poly, x0, x1):
     for i in range(n): j = (i+1) % n; T += [(i, j, j+n), (i, j+n, i+n)]
     return P, np.array(T)
 
+def column(poly, z0, z1):
+    """collision of a convex floor plan: (x,y) points, counter-clockwise seen from above"""
+    n = len(poly); P = np.array([(x, y, z) for z in (z0, z1) for x, y in poly], 'f8'); T = [(0, i+1, i) for i in range(1, n-1)]+[(n, n+i, n+i+1) for i in range(1, n-1)]
+    for i in range(n): j = (i+1) % n; T += [(i, j, j+n), (i, j+n, i+n)]
+    return P, np.array(T)
+
 def collision(solids):
-    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1) or wedges (side view, x0, x1)"""
+    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1) or ('column', floor plan, z0, z1)"""
     P, T, k = [], [], 0
-    for s in solids: p, t = {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
+    for s in solids: p, t = column(*s[1:]) if s[0] == 'column' else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
     P, T = np.concatenate(P), np.concatenate(T); return 'textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T
 
 def quad(material, a, b, c, d, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
