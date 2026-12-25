@@ -28,13 +28,13 @@ layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( std430, set = 0, binding = 384 ) writeonly buffer States { uint states[]; };
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
-const uint DRAWVERT_FLOATS = 15u;
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 const uint STATE_HOLE = 0u, STATE_SOLID = 1u, STATE_UNKNOWN = 3u;	// VkOpacityMicromapSpecialIndexEXT's order
 const int MAX_SAMPLES = 24;		// a larger part has an edge in it anyway
 const float MARGIN = 1.0 / 64.0;	// the hardware's filter weights have few bits
 
 vec2 TexCoord( uint index ) {
-	uint f = ( staticIndexes[index] + job.firstVertex ) * DRAWVERT_FLOATS + 3u;
+	uint f = ( staticIndexes[index] + job.firstVertex ) * SCENE_VERTEX_WORDS + 3u;
 	vec2 st = vec2( staticVertices[f], staticVertices[f + 1u] );
 	return vec2( dot( job.alphaMatrix[0].xy, st ) + job.alphaMatrix[0].w, dot( job.alphaMatrix[1].xy, st ) + job.alphaMatrix[1].w );
 }

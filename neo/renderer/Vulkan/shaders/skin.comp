@@ -3,9 +3,10 @@
 // R_DeriveTangents() do on the CPU. Pass 0 writes the positions and texture coordinates into the view's dynamic
 // vertex pool, pass 1 the normals and tangents from the posed triangles around each vertex. One workgroup
 // poses 64 vertexes of one mesh (a chunk), so meshes of any size share one dispatch.
+#extension GL_GOOGLE_include_directive : require
 layout( local_size_x = 64 ) in;
 
-const uint DRAWVERT_FLOATS = 15u;
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 const uint NONE = 0xffffffffu;
 
 struct SkinJob {
@@ -28,12 +29,12 @@ layout( push_constant ) uniform Push {
 } pc;
 
 vec3 Position( SkinJob job, uint v ) {
-	uint o = ( job.range.x + v ) * DRAWVERT_FLOATS;
+	uint o = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
 }
 
 vec2 TexCoord( SkinJob job, uint v ) {
-	uint o = ( job.range.x + v ) * DRAWVERT_FLOATS;
+	uint o = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 	return vec2( dynamicVertices[o + 3u], dynamicVertices[o + 4u] );
 }
 
@@ -76,7 +77,7 @@ void main() {
 	}
 	bool dominant = job.range.w != 0u;
 	uint record = job.offsets.x + v * ( dominant ? 8u : 6u );
-	uint dst = ( job.range.x + v ) * DRAWVERT_FLOATS;
+	uint dst = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 
 	if ( pc.pass == 0u ) {
 		uint weights = meshes[record + 2u];
@@ -93,7 +94,7 @@ void main() {
 		dynamicVertices[dst + 2u] = p.z;
 		dynamicVertices[dst + 3u] = uintBitsToFloat( meshes[record] );
 		dynamicVertices[dst + 4u] = uintBitsToFloat( meshes[record + 1u] );
-		dynamicVertices[dst + 14u] = 0.0;	// the vertex color of an MD5 mesh
+		dynamicVertices[dst + SCENE_COLOR_WORD] = 0.0;	// the vertex color of an MD5 mesh
 		return;
 	}
 
@@ -121,6 +122,14 @@ void main() {
 		t0 = SafeNormalize( t0 - dot( t0, n ) * n );
 		t1 = SafeNormalize( t1 - dot( t1, n ) * n );
 	}
+	// Code Modification - Packed Vertexes
+	if ( PACKED_SCENE ) {
+		dynamicVertices[dst + 5u] = PackDirection( n );
+		dynamicVertices[dst + 6u] = PackDirection( t0 );
+		dynamicVertices[dst + 7u] = PackDirection( t1 );
+		return;
+	}
+	// End of Code Modification - Packed Vertexes
 	for ( uint i = 0u; i < 3u; i++ ) {
 		dynamicVertices[dst + 5u + i] = n[i];
 		dynamicVertices[dst + 8u + i] = t0[i];

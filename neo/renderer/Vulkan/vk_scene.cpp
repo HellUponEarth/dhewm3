@@ -42,6 +42,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>	// Code Modification - Decal Order: std::sort
 #include <atomic>	// Code Modification - Monster Crowds: GpuSkinning.h needs it and <memory>
 #include <memory>
+#include <mutex>	// Code Modification - Packed Vertexes
+#include <string>
 #include <unordered_map>
 #include <unordered_set>	// Code Modification - Depth Reuse
 #include <vector>
@@ -386,7 +388,7 @@ void VK_Scene_Init( void ) {
 	if ( !vkr.device ) {
 		return;
 	}
-	uint32_t numVerts = (uint32_t)( (uint64_t)r_vkSceneVertexMB.GetInteger() * 1024 * 1024 / sizeof( idDrawVert ) );
+	uint32_t numVerts = (uint32_t)( (uint64_t)r_vkSceneVertexMB.GetInteger() * 1024 * 1024 / VK_SceneVertexBytes() );
 	uint32_t numIndexes = (uint32_t)( (uint64_t)r_vkSceneIndexMB.GetInteger() * 1024 * 1024 / sizeof( uint32_t ) );
 	// Code Modification - Texture Relief: room for the relief meshes on top of the original geometry. Half a vertex per
 	// triangle inside a mesh, more along its cut outline (measured 0.51 to 0.55).
@@ -394,7 +396,7 @@ void VK_Scene_Init( void ) {
 	numVerts += reliefTris / 100 * 58;
 	numIndexes += reliefTris * 3;
 	// End of Code Modification - Texture Relief
-	vks.staticVertices = VK_CreateSceneBuffer( "scene static vertices", (uint64_t)numVerts * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, false );
+	vks.staticVertices = VK_CreateSceneBuffer( "scene static vertices", (uint64_t)numVerts * VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, false );
 	vks.staticIndexes = VK_CreateSceneBuffer( "scene static indexes", (uint64_t)numIndexes * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	vks.vertexAlloc.Init( numVerts );
 	vks.indexAlloc.Init( numIndexes );
@@ -650,6 +652,117 @@ void VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges ) {
 }
 // End of Code Modification - Posed Clusters
 
+// Code Modification - Packed Vertexes ////////////////////////////////////////////////////////////////////////////////
+// shaders/vertex_format.glsl has the format and reads it. Saves 40% of the memory of all meshes, and as much of what the graphics
+// card reads per vertex. Costs a decode of three directions where a pixel is shaded and a pass over the vertexes that
+// the processor still poses or builds in a frame.
+idCVar r_vkPackedVertexes( "r_vkPackedVertexes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: keep the vertexes of walls, props and monsters in 36 instead of 60 bytes (needs vid_restart)" );
+static bool vkPackedVertexes = false;
+
+typedef struct {
+	float		xyz[3];
+	float		st[2];
+	int16_t		normal[2];
+	int16_t		tangents[2][2];
+	byte		color[4];
+} vkPackedVertex_t;
+typedef char packedVertexSizeCheck_t[sizeof( vkPackedVertex_t ) == 36 ? 1 : -1];
+
+void VK_LatchVertexFormat( void ) {
+	vkPackedVertexes = r_vkPackedVertexes.GetBool();
+}
+
+uint32_t VK_SceneVertexBytes( void ) {
+	return vkPackedVertexes ? sizeof( vkPackedVertex_t ) : sizeof( idDrawVert );
+}
+
+// PackDirection() of vertex_format.glsl
+static ID_INLINE void VK_PackDirection( const idVec3 &v, int16_t out[2] ) {
+	const float sum = idMath::Fabs( v.x ) + idMath::Fabs( v.y ) + idMath::Fabs( v.z );
+	if ( !( sum > 1e-20f ) ) {
+		out[0] = out[1] = -32767;
+		return;
+	}
+	const float scale = 1.0f / sum;
+	float x = v.x * scale, y = v.y * scale;
+	if ( v.z < 0.0f ) {
+		const float ax = 1.0f - idMath::Fabs( y ), ay = 1.0f - idMath::Fabs( x );
+		x = x >= 0.0f ? ax : -ax;
+		y = y >= 0.0f ? ay : -ay;
+	}
+	out[0] = (int16_t)( x * 32767.0f + ( x >= 0.0f ? 0.5f : -0.5f ) );
+	out[1] = (int16_t)( y * 32767.0f + ( y >= 0.0f ? 0.5f : -0.5f ) );
+	if ( out[0] <= -32767 && out[1] <= -32767 ) {
+		out[0] = out[1] = 32767;	// straight down has four corners, this one stands for no direction
+	}
+}
+
+static void VK_WriteSceneVertexes( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, const idDrawVert *verts, size_t count, uint32_t first ) {
+	if ( !vkPackedVertexes ) {
+		cmd->writeBuffer( buffer, verts, count * sizeof( idDrawVert ), (uint64_t)first * sizeof( idDrawVert ) );
+		return;
+	}
+	static thread_local std::vector<vkPackedVertex_t> packed;	// static meshes on the main thread, dynamic ones on a recording thread
+	packed.resize( count );
+	for ( size_t i = 0; i < count; i++ ) {
+		const idDrawVert &v = verts[i];
+		vkPackedVertex_t &p = packed[i];
+		memcpy( p.xyz, &v.xyz, sizeof( p.xyz ) );
+		memcpy( p.st, &v.st, sizeof( p.st ) );
+		VK_PackDirection( v.normal, p.normal );
+		VK_PackDirection( v.tangents[0], p.tangents[0] );
+		VK_PackDirection( v.tangents[1], p.tangents[1] );
+		memcpy( p.color, v.color, sizeof( p.color ) );
+	}
+	cmd->writeBuffer( buffer, packed.data(), count * sizeof( vkPackedVertex_t ), (uint64_t)first * sizeof( vkPackedVertex_t ) );
+	if ( packed.capacity() > 262144 ) {
+		std::vector<vkPackedVertex_t>().swap( packed );		// one huge mesh at level load
+	}
+}
+
+// The shaders have the format as specialization constants. NVRHI would want them at every place that makes a pipeline, so the
+// defaults in the byte code are changed instead: a boolean one is the instruction OpSpecConstantFalse or OpSpecConstantTrue.
+const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput ) {
+	const vkShaderBinary_t *bin = VK_FindGeneratedShader( name );
+	if ( !bin || !vkPackedVertexes ) {
+		return bin;
+	}
+	struct variant_t {
+		std::vector<unsigned int>	code;
+		vkShaderBinary_t			bin;
+	};
+	static std::mutex lock;
+	static std::unordered_map<std::string, std::unique_ptr<variant_t>> variants;
+	std::lock_guard<std::mutex> guard( lock );
+	std::unique_ptr<variant_t> &variant = variants[std::string( name ) + ( packedInput ? "+" : "" )];
+	if ( variant ) {
+		return &variant->bin;
+	}
+	variant.reset( new variant_t );
+	variant->code.assign( bin->code, bin->code + bin->size / sizeof( unsigned int ) );
+	std::vector<unsigned int> &code = variant->code;
+	const unsigned int OP_DECORATE = 71, SPEC_ID = 1, OP_SPEC_FALSE = 49, OP_SPEC_TRUE = 48;
+	unsigned int ids[2] = { 0, 0 };
+	for ( size_t i = 5; i < code.size() && ( code[i] >> 16 ) != 0; i += code[i] >> 16 ) {
+		const unsigned int op = code[i] & 0xffff;
+		if ( op == OP_DECORATE && ( code[i] >> 16 ) == 4 && code[i + 2] == SPEC_ID ) {
+			if ( code[i + 3] == 40 ) {
+				ids[0] = code[i + 1];
+			} else if ( code[i + 3] == 41 && packedInput ) {
+				ids[1] = code[i + 1];
+			}
+		} else if ( op == OP_SPEC_FALSE && code[i + 2] != 0 && ( code[i + 2] == ids[0] || code[i + 2] == ids[1] ) ) {
+			code[i] = ( code[i] & 0xffff0000u ) | OP_SPEC_TRUE;
+		}
+	}
+	variant->bin.name = bin->name;
+	variant->bin.code = code.data();
+	variant->bin.size = bin->size;
+	return &variant->bin;
+}
+// End of Code Modification - Packed Vertexes /////////////////////////////////////////////////////////////////////////
+
 // Code Modification - Texture Relief: the pool part of VK_RegisterStatic, also for meshes without a cache block
 static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets,
 		const idBounds &bounds ) {
@@ -666,7 +779,7 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 
 	// uploads are recorded into the frame list, which executes in front of the frame graph
 	nvrhi::ICommandList *cmd = VK_FrameList();
-	cmd->writeBuffer( vks.staticVertices, verts, (size_t)numVerts * sizeof( idDrawVert ), (uint64_t)vr.first * sizeof( idDrawVert ) );
+	VK_WriteSceneVertexes( cmd, vks.staticVertices, (const idDrawVert *)verts, numVerts, vr.first );	// Code Modification - Packed Vertexes
 	cmd->writeBuffer( vks.staticIndexes, indexes, (size_t)numIndexes * sizeof( uint32_t ), (uint64_t)ir.first * sizeof( uint32_t ) );
 
 	vkRange_t mr = { 0, 0 }, mvr = { 0, 0 }, mtr = { 0, 0 };
@@ -1375,8 +1488,8 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vks.surfaceBuffer, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );	// Code Modification - Vulkan Renderer Stage 4
 	cmd->writeBuffer( vks.geometryBuffer, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
 	if ( !vks.dynamicVertices.empty() ) {
-		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ),
-			(uint64_t)vks.keptVertices * sizeof( idDrawVert ) );	// Code Modification - Monster Crowds: behind the kept part
+		VK_WriteSceneVertexes( cmd, vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size(),
+			vks.keptVertices );	// Code Modification - Packed Vertexes; Monster Crowds: behind the kept part
 	}
 	// Code Modification - Monster Crowds
 	if ( vks.keptIndexUploadEnd > vks.keptIndexUpload ) {
@@ -2396,8 +2509,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.stats.numPersistentIds = (int)vks.nextId;
 	vks.stats.numMeshlets = (int)vks.meshletAlloc.Used();
 	vks.stats.numGeometries = (int)vks.geometries.size();
-	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * sizeof( idDrawVert ) + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
-	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * sizeof( idDrawVert ) + vks.dynamicIndexes.size() * sizeof( uint32_t );
+	vks.stats.staticPoolBytes = (uint64_t)vks.vertexAlloc.Used() * VK_SceneVertexBytes() + (uint64_t)vks.indexAlloc.Used() * sizeof( uint32_t );
+	vks.stats.dynamicPoolBytes = vks.dynamicVertices.size() * VK_SceneVertexBytes() + vks.dynamicIndexes.size() * sizeof( uint32_t );
 	if ( r_vkShowScene.GetBool() && VK_Lod_Surfaces() > 0 ) {	// Code Modification - Cheaper Monsters: streamed levels are not in lodGeometry
 		common->Printf( "GPU scene: %d simplified surfaces\n", VK_Lod_Surfaces() );
 	}
@@ -2429,7 +2542,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.keptVertices + vks.dynamicVertices.size() + vks.numPosedVertices ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.keptVertices + vks.dynamicVertices.size() + vks.numPosedVertices ) * VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, true );
 	// End of Code Modification - GPU Deformation
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.keptIndexRoom + vks.dynamicIndexes.size() ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	VK_KeptPoses_EndView();		// Code Modification - Monster Crowds

@@ -1746,6 +1746,7 @@ bool VK_Init( void *sdlWindow ) {
 	vkr.completedSerial = 0;
 
 	VK_CreateSwapchain();	// may fail while the window is minimized, retried every frame
+	VK_LatchVertexFormat();	// Code Modification - Packed Vertexes
 	VK_GLEmu_Init();
 	VK_Graph_Init();
 	VK_Backend_Init();

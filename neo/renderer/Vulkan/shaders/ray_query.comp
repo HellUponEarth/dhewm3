@@ -65,7 +65,7 @@ void main() {
 			uint first = geo.firstIndex + prim * 3u;
 			vec3 p[3];
 			for ( uint c = 0u; c < 3u; c++ ) {
-				uint v = ( ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex ) * DRAWVERT_FLOATS;
+				uint v = ( ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex ) * SCENE_VERTEX_WORDS;
 				vec3 local = dynamicPool ? vec3( dynamicVertices[v], dynamicVertices[v + 1u], dynamicVertices[v + 2u] )
 					: vec3( staticVertices[v], staticVertices[v + 1u], staticVertices[v + 2u] );
 				p[c] = TransformPoint( inst.model, local );

@@ -40,13 +40,13 @@ vec2 TransformSTRows( const vec4 rows[2], vec2 st ) {
 }
 
 vec3 SceneVertexPosition( bool dynamicPool, uint v ) {
-	uint f = v * DRAWVERT_FLOATS;
+	uint f = v * SCENE_VERTEX_WORDS;
 	return dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
 		: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
 }
 
 vec2 SceneVertexST( bool dynamicPool, uint v ) {
-	uint f = v * DRAWVERT_FLOATS + 3u;
+	uint f = v * SCENE_VERTEX_WORDS + 3u;
 	return dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 }
 

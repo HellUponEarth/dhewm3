@@ -22,7 +22,7 @@ layout( std430, set = 0, binding = 10 ) readonly buffer Surfaces { Surface surfa
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
-const uint DRAWVERT_FLOATS = 15u;	// idDrawVert: xyz, st, normal, 2 tangents, color (60 bytes)
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 struct Vertex {
 	vec3	position;	// object space
@@ -42,14 +42,22 @@ uint GeometryIndex( bool dynamicPool, uint index ) {
 }
 
 Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
-	uint b = vertexIndex * DRAWVERT_FLOATS;
+	uint b = vertexIndex * SCENE_VERTEX_WORDS;
 	Vertex v;
 	v.position = vec3( VertexFloat( dynamicPool, b ), VertexFloat( dynamicPool, b + 1u ), VertexFloat( dynamicPool, b + 2u ) );
 	v.st = vec2( VertexFloat( dynamicPool, b + 3u ), VertexFloat( dynamicPool, b + 4u ) );
-	v.normal = vec3( VertexFloat( dynamicPool, b + 5u ), VertexFloat( dynamicPool, b + 6u ), VertexFloat( dynamicPool, b + 7u ) );
-	v.tangent0 = vec3( VertexFloat( dynamicPool, b + 8u ), VertexFloat( dynamicPool, b + 9u ), VertexFloat( dynamicPool, b + 10u ) );
-	v.tangent1 = vec3( VertexFloat( dynamicPool, b + 11u ), VertexFloat( dynamicPool, b + 12u ), VertexFloat( dynamicPool, b + 13u ) );
-	v.color = unpackUnorm4x8( floatBitsToUint( VertexFloat( dynamicPool, b + 14u ) ) );
+	// Code Modification - Packed Vertexes
+	if ( PACKED_SCENE ) {
+		v.normal = UnpackDirection( VertexFloat( dynamicPool, b + 5u ) );
+		v.tangent0 = UnpackDirection( VertexFloat( dynamicPool, b + 6u ) );
+		v.tangent1 = UnpackDirection( VertexFloat( dynamicPool, b + 7u ) );
+	} else {
+		v.normal = vec3( VertexFloat( dynamicPool, b + 5u ), VertexFloat( dynamicPool, b + 6u ), VertexFloat( dynamicPool, b + 7u ) );
+		v.tangent0 = vec3( VertexFloat( dynamicPool, b + 8u ), VertexFloat( dynamicPool, b + 9u ), VertexFloat( dynamicPool, b + 10u ) );
+		v.tangent1 = vec3( VertexFloat( dynamicPool, b + 11u ), VertexFloat( dynamicPool, b + 12u ), VertexFloat( dynamicPool, b + 13u ) );
+	}
+	// End of Code Modification - Packed Vertexes
+	v.color = unpackUnorm4x8( floatBitsToUint( VertexFloat( dynamicPool, b + SCENE_COLOR_WORD ) ) );
 	return v;
 }
 

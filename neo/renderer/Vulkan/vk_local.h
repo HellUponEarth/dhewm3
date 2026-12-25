@@ -359,7 +359,12 @@ typedef struct {
 	const unsigned int *	code;
 	size_t					size;
 } vkShaderBinary_t;
-const vkShaderBinary_t *VK_FindShaderBinary( const char *name );
+// Code Modification - Packed Vertexes: + packedInput, the variant of a vertex shader for vertexes from the scene pools
+const vkShaderBinary_t *VK_FindGeneratedShader( const char *name );
+const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput = false );
+void					VK_LatchVertexFormat( void );	// when the device starts, before any shader is made
+uint32_t				VK_SceneVertexBytes( void );	// one vertex in the scene's pools
+// End of Code Modification - Packed Vertexes
 
 // creates the stage pipelines the given material can need, so they don't compile mid game
 void					VK_Backend_PrecompileMaterial( const idMaterial *material );
@@ -377,7 +382,10 @@ void					VK_Backend_GetDepthBias( int index, float *factor, float *units );
 // a material cull type in the current view (mirrors swap the culled side)
 nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
 // idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
-nvrhi::IInputLayout *	VK_Backend_StageInput( void );
+// Code Modification - Packed Vertexes: does the surface draw from the scene pools, with packed vertexes? Then the pipeline must, too
+nvrhi::IInputLayout *	VK_Backend_StageInput( bool packed );
+bool					VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords );
+// End of Code Modification - Packed Vertexes
 const viewDef_t *		VK_Backend_View( void );
 // Code Modification - Glass Reflections: top left corner of the scene in the framebuffer; the pixels a surface may touch
 void					VK_Backend_SceneViewport( float *minX, float *minY );

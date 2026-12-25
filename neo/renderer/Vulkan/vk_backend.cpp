@@ -141,6 +141,7 @@ typedef struct {
 	nvrhi::IBuffer *	texCoordBuffer;		// skybox texgen coordinates, NULL when not needed
 	uint64_t			texCoordOffset;
 	uint32_t			numIndexes;			// Code Modification - Texture Relief: the relief mesh has its own
+	bool				packed;				// Code Modification - Packed Vertexes: from the scene pools
 } vkGeometry_t;
 
 // Code Modification - Vulkan Renderer Stage 6: geometry is keyed by its vertexes and its indexes, because
@@ -191,6 +192,14 @@ static struct {
 
 	// material stages
 	nvrhi::InputLayoutHandle		stageInput;
+	// Code Modification - Packed Vertexes
+	nvrhi::InputLayoutHandle		packedInput;
+	nvrhi::ShaderHandle				packedVS;
+	const drawSurf_t *				foundSurf;		// VK_Backend_PackedSurface() found its geometry for the draw that follows
+	bool							foundSky;
+	uint64_t						foundSerial;
+	vkGeometry_t					foundGeometry;
+	// End of Code Modification - Packed Vertexes
 	nvrhi::BindingLayoutHandle		stageLayout;
 	nvrhi::BufferHandle				stageCB;
 	nvrhi::BindingSetHandle			stageSet;
@@ -267,8 +276,8 @@ static void VK_DumpSurfaces_f( const idCmdArgs &args ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
+static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->FatalError( "Vulkan: shader %s is missing", name );
 	}
@@ -326,6 +335,20 @@ void VK_Backend_Init( void ) {
 	attribs[6].setName( "BINORMAL" ).setFormat( nvrhi::Format::RGB32_FLOAT ).setBufferIndex( 0 )
 		.setOffset( offsetof( idDrawVert, tangents ) + sizeof( idVec3 ) ).setElementStride( sizeof( idDrawVert ) );
 	vkb.stageInput = device->createInputLayout( attribs, 7 );
+	// Code Modification - Packed Vertexes
+	if ( VK_SceneVertexBytes() != sizeof( idDrawVert ) ) {
+		const uint32_t stride = VK_SceneVertexBytes();
+		attribs[0].setElementStride( stride );
+		attribs[1].setElementStride( stride );
+		attribs[2].setFormat( nvrhi::Format::RG16_SNORM ).setOffset( 20 ).setElementStride( stride );
+		attribs[5].setFormat( nvrhi::Format::RG16_SNORM ).setOffset( 24 ).setElementStride( stride );
+		attribs[6].setFormat( nvrhi::Format::RG16_SNORM ).setOffset( 28 ).setElementStride( stride );
+		attribs[3].setOffset( 32 ).setElementStride( stride );
+		vkb.packedInput = device->createInputLayout( attribs, 7 );
+		vkb.packedVS = VK_CreateShader( "stage.vert", nvrhi::ShaderType::Vertex, true );
+	}
+	vkb.foundSurf = NULL;
+	// End of Code Modification - Packed Vertexes
 	// End of Code Modification - Vulkan Renderer Stage 6
 
 	nvrhi::BindingLayoutDesc stageLayout;
@@ -388,6 +411,8 @@ void VK_Backend_Shutdown( void ) {
 	vkb.fullscreenVS = nullptr;
 	vkb.stageFS = nullptr;
 	vkb.stageVS = nullptr;
+	vkb.packedVS = nullptr;		// Code Modification - Packed Vertexes
+	vkb.packedInput = nullptr;
 	// Code Modification - Vulkan Renderer Stage 6
 	for ( int i = 0; i < VK_NUM_PROGRAMS; i++ ) {
 		vkb.programFS[i] = nullptr;
@@ -464,11 +489,11 @@ static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror ) {
 }
 
 // Code Modification - Vulkan Renderer Stage 6: program selects the fragment shader (VK_PROGRAM_*)
-static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE ) {
+static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE, bool packed = false ) {	// Code Modification - Packed Vertexes: + packed
 	stateBits &= VK_PIPELINE_STATE_BITS;
 	const bool halfRes = vkb.halfDrawing;	// Code Modification - Half Resolution Particles
 	uint64_t key = (uint64_t)(uint32_t)stateBits | ( (uint64_t)cull << 32 ) | ( (uint64_t)depthTest << 34 ) | ( (uint64_t)biasIndex << 35 )
-		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 );	// Code Modification - Half Resolution Particles
+		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 ) | ( (uint64_t)packed << 61 );	// Code Modification - Half Resolution Particles
 	if ( program < 0 || program >= VK_NUM_PROGRAMS || !vkb.programFS[program] ) {
 		return NULL;
 	}
@@ -480,8 +505,10 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( vkb.stageInput );
-	desc.setVertexShader( vkb.stageVS );
+	// Code Modification - Packed Vertexes
+	desc.setInputLayout( packed ? vkb.packedInput : vkb.stageInput );
+	desc.setVertexShader( packed ? vkb.packedVS : vkb.stageVS );
+	// End of Code Modification - Packed Vertexes
 	desc.setPixelShader( vkb.programFS[program] );	// Code Modification - Vulkan Renderer Stage 6
 	desc.addBindingLayout( vkb.stageLayout );
 	desc.addBindingLayout( VK_BindlessLayout() );
@@ -588,12 +615,13 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	vkRange_t reliefVerts, reliefIndexes;
 	if ( relief >= 0 && VK_Scene_StaticMeshRanges( relief, reliefVerts, reliefIndexes ) ) {
 		out.vertexBuffer = VK_Scene_StaticVertices();
-		out.vertexOffset = (uint64_t)reliefVerts.first * sizeof( idDrawVert );
+		out.vertexOffset = (uint64_t)reliefVerts.first * VK_SceneVertexBytes();
 		out.indexBuffer = VK_Scene_StaticIndexes();
 		out.indexOffset = (uint64_t)reliefIndexes.first * sizeof( uint32_t );
 		out.texCoordBuffer = out.vertexBuffer;
 		out.texCoordOffset = out.vertexOffset;
 		out.numIndexes = reliefIndexes.count;
+		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
 		return true;
 	}
 	// End of Code Modification - Texture Relief
@@ -602,12 +630,13 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	uint32_t posedVertex, posedIndex, posedCount;
 	if ( !needSkyCoords && VK_Scene_PosedMesh( surf, posedVertex, posedIndex, posedCount ) ) {
 		out.vertexBuffer = VK_Scene_DynamicVertices();
-		out.vertexOffset = (uint64_t)posedVertex * sizeof( idDrawVert );
+		out.vertexOffset = (uint64_t)posedVertex * VK_SceneVertexBytes();
 		out.indexBuffer = VK_Scene_DynamicIndexes();
 		out.indexOffset = (uint64_t)posedIndex * sizeof( uint32_t );
 		out.texCoordBuffer = out.vertexBuffer;
 		out.texCoordOffset = out.vertexOffset;
 		out.numIndexes = posedCount;
+		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
 		return true;
 	}
 	// End of Code Modification - GPU Skinning
@@ -618,13 +647,14 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		vkRange_t vertexRange, indexRange;
 		if ( VK_Scene_StaticSurface( surf, indexes, vertexRange, indexRange ) ) {
 			out.vertexBuffer = VK_Scene_StaticVertices();
-			out.vertexOffset = (uint64_t)vertexRange.first * sizeof( idDrawVert );
+			out.vertexOffset = (uint64_t)vertexRange.first * VK_SceneVertexBytes();
 			out.indexBuffer = VK_Scene_StaticIndexes();
 			out.indexOffset = (uint64_t)indexRange.first * sizeof( uint32_t );
 			out.texCoordBuffer = out.vertexBuffer;
 			out.texCoordOffset = out.vertexOffset;
 			out.numIndexes = (uint32_t)tri->numIndexes;
-			return true;
+			out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
+		return true;
 		}
 	}
 	// End of Code Modification - Static Surface Reuse
@@ -655,6 +685,7 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		it = vkb.geometry.insert( std::make_pair( key, geo ) ).first;
 	}
 	out = it->second;
+	out.packed = false;	// Code Modification - Packed Vertexes
 	out.numIndexes = (uint32_t)tri->numIndexes;	// Code Modification - Texture Relief
 	out.texCoordBuffer = NULL;
 	out.texCoordOffset = 0;
@@ -929,6 +960,13 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 		return false;
 	}
 	vkGeometry_t geo;
+	// Code Modification - Packed Vertexes
+	const bool found = vkb.foundSurf == surf && vkb.foundSky == needSkyCoords && vkb.foundSerial == vkr.frameSerial;
+	vkb.foundSurf = NULL;
+	if ( found ) {
+		geo = vkb.foundGeometry;
+	} else
+	// End of Code Modification - Packed Vertexes
 	if ( !VK_GetGeometry( surf, needSkyCoords, geo ) ) {
 		vkb.lastDrawResult = VK_DRAW_NO_GEOMETRY;	// Code Modification - Vulkan Renderer Surface Dump
 		return false;
@@ -1086,9 +1124,22 @@ nvrhi::RasterCullMode VK_Backend_CullMode( int cullType ) {
 	return VK_CullMode( cullType, vkb.view && vkb.view->isMirror );
 }
 
-nvrhi::IInputLayout *VK_Backend_StageInput( void ) {
-	return vkb.stageInput;
+// Code Modification - Packed Vertexes
+nvrhi::IInputLayout *VK_Backend_StageInput( bool packed ) {
+	return packed ? vkb.packedInput : vkb.stageInput;
 }
+
+bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords ) {
+	vkb.foundSurf = NULL;
+	if ( !vkb.packedInput || !VK_GetGeometry( surf, needSkyCoords, vkb.foundGeometry ) ) {
+		return false;
+	}
+	vkb.foundSky = needSkyCoords;
+	vkb.foundSerial = vkr.frameSerial;
+	vkb.foundSurf = surf;	// VK_Backend_DrawSurfaceWith() need not look again
+	return vkb.foundGeometry.packed;
+}
+// End of Code Modification - Packed Vertexes
 
 // Code Modification - Glass Reflections
 void VK_Backend_SceneViewport( float *minX, float *minY ) {
@@ -1130,7 +1181,7 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 	if ( !vkb.is3D ) {
 		stateBits |= GLS_DEPTHMASK;
 	}
-	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program );
+	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program, VK_Backend_PackedSurface( surf, needSkyCoords ) );	// Code Modification - Packed Vertexes
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, vkb.stageSet, vkb.stageCB, &u, sizeof( u ), needSkyCoords ) ) {
 		vkb.draws++;
 	}
@@ -1466,23 +1517,27 @@ void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
 	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	int materialBias = polygonOffset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset ) : 0;
 
+	// Code Modification - Packed Vertexes: once for vertexes of the frame, once for those of the scene pools
+	const int numFormats = vkb.packedInput ? 2 : 1;
+	for ( int packed = 0; packed < numFormats; packed++ )
+	// End of Code Modification - Packed Vertexes
 	for ( int mirror = 0; mirror < 2; mirror++ ) {
 		nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
 		// depth fill and preview lighting
 		if ( material->Coverage() != MC_TRANSLUCENT ) {
-			VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias );
-			VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias );
-			VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias );
+			VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
+			VK_StagePipeline( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
+			VK_StagePipeline( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHMASK | GLS_DEPTHFUNC_EQUAL, cull, true, materialBias, VK_PROGRAM_STAGE, packed != 0 );
 		}
 		for ( int i = 0; i < material->GetNumStages(); i++ ) {
 			const shaderStage_t *stage = material->GetStage( i );
 			float offset = stage->privatePolygonOffset != 0.0f ? stage->privatePolygonOffset : polygonOffset;
 			int bias = offset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * offset ) : 0;
-			VK_StagePipeline( stage->drawStateBits, cull, true, bias );
+			VK_StagePipeline( stage->drawStateBits, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
 			if ( material->Coverage() == MC_PERFORATED && stage->hasAlphaTest ) {
-				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias );
+				VK_StagePipeline( GLS_DEPTHFUNC_LESS, cull, true, bias, VK_PROGRAM_STAGE, packed != 0 );
 			}
-			if ( !mirror ) {
+			if ( !mirror && !packed ) {
 				// GUIs and the HUD: no depth test, no depth writes
 				VK_StagePipeline( stage->drawStateBits | GLS_DEPTHMASK, cull, false, bias );
 			}

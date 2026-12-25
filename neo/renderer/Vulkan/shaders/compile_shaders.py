@@ -65,7 +65,7 @@ lines.append( 'static const vkShaderBinary_t vkShaderBinaries[] = {' )
 lines += table
 lines.append( '};' )
 lines.append( '' )
-lines.append( 'const vkShaderBinary_t *VK_FindShaderBinary( const char *name ) {' )
+lines.append( 'const vkShaderBinary_t *VK_FindGeneratedShader( const char *name ) {' )
 lines.append( '\tfor ( size_t i = 0; i < sizeof( vkShaderBinaries ) / sizeof( vkShaderBinaries[0] ); i++ ) {' )
 lines.append( '\t\tif ( !idStr::Cmp( vkShaderBinaries[i].name, name ) ) {' )
 lines.append( '\t\t\treturn &vkShaderBinaries[i];' )

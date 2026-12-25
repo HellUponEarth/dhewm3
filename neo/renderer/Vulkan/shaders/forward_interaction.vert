@@ -4,6 +4,7 @@
 // texture coordinates for the fragment shader.
 #extension GL_GOOGLE_include_directive : require
 #include "forward_common.glsl"
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( location = 0 ) in vec3 inPosition;
 layout( location = 1 ) in vec2 inTexCoord;
@@ -32,9 +33,9 @@ void main() {
 	gl_ClipDistance[0] = dot( position, fw.clipPlane );
 	outPosition = inPosition;
 	outTexCoord = inTexCoord;
-	outNormal = inNormal;
-	outTangent = inTangent;
-	outBinormal = inBinormal;
+	outNormal = InputDirection( inNormal );
+	outTangent = InputDirection( inTangent );
+	outBinormal = InputDirection( inBinormal );
 	outColor = inColor;
 }
 // End of Code Modification - Vulkan Renderer Stage 6

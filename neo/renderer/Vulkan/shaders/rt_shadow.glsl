@@ -14,7 +14,7 @@ layout( std430, set = 0, binding = 15 ) readonly buffer StaticIndexes { uint sta
 layout( std430, set = 0, binding = 16 ) readonly buffer DynamicIndexes { uint dynamicIndexes[]; };
 layout( set = 0, binding = 17 ) uniform accelerationStructureEXT tlas;
 
-const uint DRAWVERT_FLOATS = 15u;
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 const uint RT_MASK_SHADOW = 1u;
 // Code Modification - Quake 4 Vulkan: world shadow casters (VK_RT_MASK_WORLD_SHADOW) and the light flag that
 // limits a light to them (VK_LIGHT_WORLD_SHADOWS, renderLight_t::q4.noDynamicShadows)
@@ -65,7 +65,7 @@ bool CandidateBlocks( rayQueryEXT q ) {
 	vec3 weights = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
 	for ( uint c = 0u; c < 3u; c++ ) {
 		uint v = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
-		uint f = v * DRAWVERT_FLOATS + 3u;
+		uint f = v * SCENE_VERTEX_WORDS + 3u;
 		vec2 vst = dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 		st += vst * weights[c];
 	}
