@@ -30,8 +30,14 @@ def print_crate(z0, z1):
     for s in ('+y', '-y'): yield from [('UAC', s, 0, top-5, 6.4, o), ('SECURITY', s, 0, top-14, 4.2, o), ('CLEARANCE 6', s, 0, top-19.6, 3.4, o), ('WARNING', s, -1.6, z0+13.4, 2.3, o)]
 
 CHAIR = 'models/mapobjects/chairs/modchair/'
-GLOW = {'textures/sfx/flare': (.93, .82, .38), 'textures/sfx/flare2': (.45, .59, .86), 'textures/sfx/flare3': (.45, .59, .86)}   # colour of the glow around the rack's screens
+FLARES = {'textures/sfx/flare': (.93, .82, .38), 'textures/sfx/flare2': (.45, .59, .86), 'textures/sfx/flare3': (.45, .59, .86), 'textures/sfx/flare_cv': (.2, .4, .9), 'textures/sfx/flare_cv2': (.2, .4, .9)}   # colour of the glow around the rack's screens
 FEET = lambda x, y: [([(y+s*a, z) for a, z in ((2, 4), (12, 0), (12, 1), (2, 5))][::s], x-2, x+2) for s in (1, -1)]
+
+DBOX, DSM, JAR, FILL = 'models/mapobjects/lab/diamondbox/diamondbox', 'models/mapobjects/lab/diamondbox/diamondbox_sm', 'models/mapobjects/lab/plasticjar2/plasticjar2', 'models/mapobjects/filler/'
+Y1, K1, BLK = (214, 196, 40), (22, 22, 22), '\u2588'
+def label(z, at=0):
+    """warning label on the jar's front: yellow blocks with print on top"""
+    return [(BLK*4, '-y', at, z, 3.1, Y1), ('CAUTION', '-y', at-.5, z+.85, .62, K1), ('LABOR B', '-y', at-.4, z+.1, .5, K1), ('MARS CITY 04-1187', '-y', at, z-.55, .3, K1), ('KEEP CONTAINER CLOSED', '-y', at, z-.95, .24, K1)]
 
 # file: module, function, argument, texture size, how rusty, collision boxes, extra panels, materials {variant: original names}, colours
 PROPS = {
@@ -55,6 +61,17 @@ PROPS = {
         panels=[('textures/gui/remap1', -8.6, -3.7, -18.47, 39.5, 42.4, 0), ('textures/gui/remap2', -8.6, -3.7, -18.47, 32.9, 35.8, 0), ('textures/gui/remap3', -8.2, -.9, -18.47, 24.3, 28.8, 0),
                 ('textures/sfx/flare', -8.6, -3.7, -18.67, 39.5, 42.4, 0), ('textures/sfx/flare2', -8.6, -3.7, -18.67, 32.9, 35.8, 0), ('textures/sfx/flare3', -8.2, -.9, -18.67, 24.3, 28.8, 0)],
         decals=[('CORE %02d' % 7, '+x', 6.1, 85.6, 1.0, (190, 150, 60)), ('HIGH VOLTAGE', '+y', 0, 27, 1.6, (190, 150, 60)), ('HIGH VOLTAGE', '-y', 0, 27, 1.6, (190, 150, 60))]),
+    'diamondbox': dict(path=DBOX+'.lwo', make=('small', 'box'), size=2048, rusty=1.3, solid=[((-17.3, -25.7, 0), (17.3, 25.7, 34.7))], skins={'': None, '_red': 'skins/diamondbox_red', '_green': 'skins/diamondbox_green'}, old=DBOX+'tex',
+        paint={'': (138, 78, 30), '_red': (104, 34, 24), '_green': (52, 74, 52)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 25.6, 2.2), ('FRAGILE', 0, 9.2, 1.3))]),
+    'diamondbox_sm': dict(zoom=1.4, path=DSM+'.lwo', make=('small', 'box_small'), size=1024, rusty=1.3, solid=[((-12, -17.8, 0), (12, 17.8, 24))], skins={'': None, '_red': 'skins/diamondbox_sm_red', '_grn': 'skins/diamondbox_sm_grn', '_dirt': 'skins/diamondbox_sm_dirt'}, old=DSM,
+        paint={'': (112, 86, 28), '_red': (104, 34, 24), '_grn': (52, 74, 52), '_dirt': (92, 60, 26)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 17.7, 1.5), ('FRAGILE', 0, 6.4, .9))]),
+    'plasticjar2': dict(zoom=4, path=JAR+'.lwo', make=('small', 'jar'), size=1024, rusty=.6, plastic=True, solid=[(4, 1, 0, 9), (3.1, .9, 9, 12)], old=JAR, skins={'': None, 'b': 'skins/plasticjar2b', 'c': 'skins/plasticjar2c', 'o': 'skins/plasticjar2o', 'r': 'skins/plasticjar2r', 'w': 'skins/plasticjar2w'},
+        paint={'': (166, 166, 159), 'b': (81, 62, 35), 'c': (184, 104, 35), 'o': (168, 168, 160), 'r': (138, 143, 143), 'w': (42, 77, 138)}, frame={'': (190, 190, 190), 'b': (56, 56, 57), 'c': (58, 57, 57), 'o': (190, 96, 47), 'r': (190, 46, 47), 'w': (32, 34, 126)}, decals=label(4.2)),
+    'mkeyboard': dict(zoom=3, path=FILL+'mkeyboard.lwo', make=('small', 'keyboard'), size=2048, rusty=.9, plastic=True, solid=[([(-7, 0), (5.8, 0), (5.4, 3.4), (-7, .7)], -12.9, 12.9)], old=FILL+'mkeyboard', skins={'': None, '2': 'skins/mkeyboard2'}, paint={'': (90, 88, 70), '2': (30, 30, 31)}, frame={'': (24, 78, 82), '2': (96, 98, 100)}, lamp=(70, 190, 80), decals=[]),
+    'cola1': dict(zoom=5, path=FILL+'cola1.lwo', make=('small', 'can'), size=1024, rusty=.25, solid=[(1.88, .6, 0, 6.6)], skins={'': None}, old=None, paint={'': (150, 14, 12)}, frame=(150, 150, 150), decals=[(t, s, 0, z, h, c) for s in ('+x', '-x', '+y', '-y') for t, z, h, c in (('ROBO', 3.9, .6, (232, 228, 220)), ('diet', 4.75, .42, (232, 214, 170)), (BLK*6, 3.05, .16, (232, 228, 220)), ('10 OZ', 1.6, .3, (232, 228, 220)))]),
+    'foamcup': dict(zoom=6, path=FILL+'foamcup.lwo', make=('small', 'cup'), size=512, rusty=.4, plastic=True, solid=[(1.5, .5, 0, 3.7)], skins={'': None}, old=None, paint={'': (200, 198, 190)}, frame=(200, 198, 190), lamp=(206, 202, 192)),
+    'emerlight1': dict(zoom=2, path='models/mapobjects/lights/emerlight1/emerlight1.lwo', make=('small', 'light'), size=1024, rusty=1.2, solid=[((-7.6, -10, -4.8), (7.6, 0, 6)), ((-19, -8.6, -5.9), (-9, 0, 4)), ((9.6, -9, -5.9), (19.2, 0, 4.5))], skins={'': None}, old=None, paint={'': (62, 70, 77)}, frame=(112, 114, 116), lamp=(104, 10, 6), glow=(.8, .2, .05),
+        quads=[('textures/sfx/flare_cv', (14.7, -7.1, -1.5), (15.1, -7.0, -1.4), (15.1, -7.2, -1.0), (14.7, -7.3, -1.1)), ('textures/sfx/flare_cv2', (-14.3, -7.2, -1.5), (-13.9, -7.3, -1.5), (-13.9, -7.4, -1.1), (-14.3, -7.3, -1.1))], decals=[('EXIT POWER', '-y', 0, 2.2, .62, (200, 160, 40))]),
 }
 
 def bake(name, scale):
@@ -76,7 +93,7 @@ def bake(name, scale):
             t = nt.nodes.new('ShaderNodeTexImage'); t.image = img; nt.nodes.active = t
         bpy.ops.object.bake(type='EMIT', margin=6, margin_type='EXTEND', use_clear=True); a = np.empty(res*res*4, 'f4'); img.pixels.foreach_get(a); a = a.reshape(res, res, 4)[::-1]
         np.save('maps/%s_%s.npy' % (name, kind), a[..., :3].astype('f4') if kind in ('pos', 'nrm') else a[..., 0].astype('f2'))
-    run('id', 1); run('pos', 1); run('nrm', 1); run('ao', 4, 14); run('cav', 2, 1.4); run('edge', 2, .22, True)
+    run('id', 1); run('pos', 1); run('nrm', 1); zoom = p.get('zoom', 1); run('ao', 4, 14); run('cav', 2, 1.4/zoom); run('edge', 2, .22/zoom, True)
     # the model file
     me.calc_loop_triangles(); L = len(me.loops); vi = np.empty(L, 'i4'); me.loops.foreach_get('vertex_index', vi); co = np.empty(len(me.vertices)*3, 'f4'); me.vertices.foreach_get('co', co)
     uv = np.empty(L*2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); no = np.empty(L*3, 'f4'); me.corner_normals.foreach_get('vector', no); t = np.empty(len(me.loop_triangles)*3, 'i4'); me.loop_triangles.foreach_get('loops', t); t = t.reshape(-1, 3)
@@ -91,25 +108,28 @@ def bake(name, scale):
         if mat == GUI2: w = [(1, 0), (0, 0), (0, 1), (1, 1)]
         if y > 0: c, w = c[::-1], w[::-1]
         out.append(lwo.quad(mat, *c, uv=w))
-    f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(GLOW); lwo.write(f, out+[lwo.collision(p['solid'])])
+    out += [lwo.quad(*q) for q in p.get('quads', ())]
+    f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES); lwo.write(f, out+[lwo.collision(p['solid'])])
 
 def texture(name, scale):
     import dds, skin
     from PIL import Image
-    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ())); size = 0
-    for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]: size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
+    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4)); size = 0
+    for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 
 def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
     game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')]}
+    for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
+    model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm') for s in PROPS[n]['skins'].values() if s}
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''
     for n, p in PROPS.items():
         for v, s in p['skins'].items():
-            t += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n}\n\n' % (n, v, n, n, v, n)
+            t += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\tcolored\n\t}\n' % n if p.get('glow') else '')
             if s: game.setdefault(s, []).append(('d3r_models/city/'+n, 'd3r_models/city/'+n+v))
     open('mod/materials/00_d3r_props.mtr', 'w', newline='\n').write('// D3R models: Mars City props, written by tools/models/props/build.py\n\n'+t)
-    open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s}\n\n' % (s, ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
+    open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s%s}\n\n' % (s, model.get(s, ''), ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
 
 def main():
     if len(sys.argv) < 2: sys.exit(__doc__)

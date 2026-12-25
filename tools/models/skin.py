@@ -23,13 +23,14 @@ def lin(*c): c = np.array(c, 'f4')/255; return np.where(c <= .04045, c/12.92, ((
 
 PAINT = {'': (142, 106, 46), '_blu': (72, 90, 104), '_red': (108, 28, 22), '_grn': (58, 82, 48), '_mcu': (68, 72, 38), '_cop': (64, 66, 68), 'so': (118, 112, 100)}
 
-def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=()):
-    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y; rusty: amount of rust and dirt, 1 = the tech door's leaf"""
+def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4)):
+    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer"""
     d = src or 'maps%d' % res; L = lambda k: np.load('%s/%s_%s.npy' % (d, name, k))
     ID = L('id'); ok = ID > .5; idx = np.flatnonzero(ok.ravel()); g = lambda a: a.reshape(-1, *a.shape[2:])[idx]
     mid = np.rint(g(ID)).astype('i4')-1; P = g(L('pos')).astype('f4'); N = g(L('nrm')).astype('f4'); ao = g(L('ao')).astype('f4'); cav = g(L('cav')).astype('f4'); edge = g(L('edge')).astype('f4')
     x, y, z = P.T
     leaf = name == 'techdr1rt'
+    real = P; P = P*zoom; x, y, z = P.T   # the wear below is made for things the size of a door
     big = fbm(P, .06, 4, 3); mid_n = fbm(P, .35, 4, 11); fine = fbm(P, 1.6, 3, 23); grain = noise(P, 9., 31)*.6+noise(P, 17., 5)*.4
     streak = fbm(P, (.9, .9, .035), 4, 41); blot = fbm(P, .16, 5, 57)
     # scratches: ridges of strongly stretched noise in turned directions
@@ -48,12 +49,14 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
     grime = np.clip(crev*.75+(1-ss(.25, .9, ao))*.45+ss(.5, .8, streak)*.35+low*.25*ss(.4, .6, mid_n), 0, 1)*(.55+.45*mid_n*2*.8)
     grime = np.clip(grime*(1 if rusty is None else .75+.35*rusty), 0, .92)
+    if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint
     F = np.zeros((len(idx), 3), 'f4')
     # base materials
     rough = np.full(len(idx), .5, 'f4'); metal = np.zeros(len(idx), 'f4'); base = np.zeros((len(idx), 3), 'f4')
     def put(n, c, r, m): k = is_[n]; base[k] = c; rough[k] = r; metal[k] = m
     put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(27, 27, 28), .72, 0)
-    put('lamp', lin(236, 222, 190), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
+    put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
+    if plastic: metal[~is_['steel']] = 0
     front = np.abs(N[:, 0]) > .75
     band = is_['paint'] & front & (z > 43.4) & (z < 53.6) & (y > -5.2) & (y < 26.8) if leaf else np.zeros_like(front)
     stripes = ss(-.04, .04, np.sin((y+z*1.0)*2*np.pi/7.2)*.5) if leaf else 0
@@ -80,10 +83,10 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.stack([aom, np.clip(r, .08, 1), np.clip(m, 0, 1)], 1), 0)), name+'_orm.png')
     # height in game units: paint film, chips, scratches, cast grain
     h = (grain-.5)*np.where(is_['dark'], .018, np.where(is_['rubber'], .012, .006))+(fine-.5)*.02*painted - chip*.045 - scr*.02 + rust*(fine-.5)*.09*painted - ss(.60, .8, blot)*.05*painted
-    H = spread(full(h, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
+    P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
     n = np.stack([-dc, -dr, np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2]*.8, -.9, .9); n /= np.linalg.norm(n, axis=-1, keepdims=True); save(n*.5+.5, name+'_n.png')   # green points down the image, as the engine reads it
-    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*np.array([1., .80, .50], 'f4')*.8+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
+    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*np.array(glow, 'f4')+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
         k = 'xy'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x)*s; f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
