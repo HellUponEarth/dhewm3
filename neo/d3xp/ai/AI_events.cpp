@@ -545,7 +545,7 @@ idAI::Event_HeardSound
 */
 void idAI::Event_HeardSound( int ignore_team ) {
 	// check if we heard any sounds in the last frame
-	idActor	*actor = gameLocal.GetAlertEntity();
+	idActor	*actor = HeardEntity();	// Code Modification - Entity Component System: since its last turn
 	if ( actor && ( !ignore_team || ( ReactionTo( actor ) & ATTACK_ON_SIGHT ) ) && gameLocal.InPlayerPVS( this ) ) {
 		idVec3 pos = actor->GetPhysics()->GetOrigin();
 		idVec3 org = physicsObj.GetOrigin();

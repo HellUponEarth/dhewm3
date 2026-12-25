@@ -31,6 +31,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "Entity.h"
 #include "Game_local.h"
 #include "Tear.h"	// Code Modification - Deep Cuts
+#include "Actor.h"	// Code Modification - Entity Component System
+#include "Moveable.h"
 
 #include "physics/Clip.h"
 
@@ -827,6 +829,77 @@ int idClip::ClipModelsTouchingBounds( const idBounds &bounds, int contentMask, i
 
 	return parms.count;
 }
+
+// Code Modification - Entity Component System
+/*
+================
+idClip::ObstaclesTouchingBounds_r
+
+Doesn't use touchCount to find duplicates, that would be a write to shared data. The lists are short because
+walls, triggers and the like are left out, so looking through them is as fast.
+================
+*/
+void idClip::ObstaclesTouchingBounds_r( const struct clipSector_s *node, listParms_t &parms ) const {
+
+	while( node->axis != -1 ) {
+		if ( parms.bounds[0][node->axis] > node->dist ) {
+			node = node->children[0];
+		} else if ( parms.bounds[1][node->axis] < node->dist ) {
+			node = node->children[1];
+		} else {
+			ObstaclesTouchingBounds_r( node->children[0], parms );
+			node = node->children[1];
+		}
+	}
+
+	for ( clipLink_t *link = node->clipLinks; link; link = link->nextInSector ) {
+		idClipModel	*check = link->clipModel;
+
+		if ( !check->enabled || !( check->contents & parms.contentMask ) || !check->absBounds.IntersectsBounds( parms.bounds ) ) {
+			continue;
+		}
+		if ( !check->IsTraceModel() || check->entity == NULL ||
+				( !check->entity->IsType( idActor::Type ) && !check->entity->IsType( idMoveable::Type ) ) ) {
+			continue;
+		}
+
+		int i;
+		for ( i = 0; i < parms.count; i++ ) {
+			if ( parms.list[i] == check ) {
+				break;
+			}
+		}
+		if ( i < parms.count ) {
+			continue;
+		}
+
+		if ( parms.count >= parms.maxCount ) {
+			return;
+		}
+		parms.list[parms.count++] = check;
+	}
+}
+
+/*
+================
+idClip::ObstaclesTouchingBounds
+================
+*/
+int idClip::ObstaclesTouchingBounds( const idBounds &bounds, int contentMask, idClipModel **clipModelList, int maxCount ) const {
+	listParms_t parms;
+
+	parms.bounds[0] = bounds[0] - vec3_boxEpsilon;
+	parms.bounds[1] = bounds[1] + vec3_boxEpsilon;
+	parms.contentMask = contentMask;
+	parms.list = clipModelList;
+	parms.count = 0;
+	parms.maxCount = maxCount;
+
+	ObstaclesTouchingBounds_r( clipSectors, parms );
+
+	return parms.count;
+}
+// End of Code Modification - Entity Component System
 
 /*
 ================

@@ -84,6 +84,7 @@ static const originalValue_t originalValues[] = {
 	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
 	{ "g_livingMonsters", "0" },
+	{ "g_aiThinkRate", "0" },	// Code Modification - Entity Component System: monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
 	// End of Code Modification - Scarier Visuals
 };
