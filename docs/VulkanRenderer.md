@@ -703,6 +703,10 @@ triangles and a BLAS that is built once.
   `reliefcache/` under the save path; a newer image replaces its cache file. A real height map is better: a normal
   map has no steps in it, only slopes. Normal maps must be in the engine's convention, green towards
   the bottom of the image ("DirectX"); a green up ("OpenGL") map is lit upside down and gives wrong depth here.
+  Painted normal maps don't add up to a surface (a bevel is often missing on one side), so the solver minimizes
+  absolute instead of squared errors: the mismatch stays at that bevel and flat plates stay flat. The heights use
+  two cells per texel where `r_vkReliefTextureSize` allows it, with contours smoothed by their curvature, so that
+  slanted and round edges of small pictures don't come out as stairs.
 * **Triangles where the shape is**: the height field is a right triangulated irregular network over one texture
   tile. Flat panels need a handful of triangles, bevels and bolts many. The error allowed is `r_vkReliefPixels`
   pixels at each point's distance from the camera.
@@ -722,7 +726,8 @@ triangles and a BLAS that is built once.
   of a camera position, and moving around builds nothing once the ranges in use exist. The depth is at most 0.3 of
   the thinnest place of a part, found by tracing rays through the model; sheets stay flat. Parts that use pieces of
   an atlas count their depth from the highest point of their own piece, and only shapes up to about a third of the
-  image come out of an atlas' normal map. At most 60000 triangles per mesh, fewer when it covers
+  image come out of an atlas' normal map. Without a height map, a curved part's depth stays within 5% of its
+  radius, because such a normal map repeats roundness that the model already has. At most 60000 triangles per mesh, fewer when it covers
   few pixels. Props have a budget of their own (`r_vkReliefPropTriangles`), so they never make the walls coarser. `reloadModels` drops the props' relief
   until `reloadRelief`.
 

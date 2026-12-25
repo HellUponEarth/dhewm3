@@ -79,6 +79,34 @@ static void Relief_Resample( const std::vector<float> &src, int width, int heigh
 	}
 }
 
+// Catmull-Rom upsampling of a wrapping square grid by a power of 2; vertex x of the grid is at x / m for both sizes
+static void Relief_ResampleGrid( const std::vector<float> &src, int m, int n, std::vector<float> &out ) {
+	std::vector<float> in( src );
+	while ( m < n ) {
+		std::vector<float> next( (size_t)m * m * 4 );
+		const int mask = m - 1;
+		for ( int y = 0; y < m; y++ ) {
+			for ( int x = 0; x < m; x++ ) {
+				const float *r = &in[(size_t)y * m];
+				next[(size_t)y * 4 * m + x * 2] = r[x];
+				next[(size_t)y * 4 * m + x * 2 + 1] = ( 9.0f * ( r[x] + r[( x + 1 ) & mask] ) - r[( x - 1 ) & mask] - r[( x + 2 ) & mask] ) / 16.0f;
+			}
+		}
+		const int w = 2 * m;
+		for ( int y = 0; y < m; y++ ) {
+			const float *a = &next[(size_t)( ( y - 1 ) & mask ) * 2 * w], *b = &next[(size_t)y * 2 * w];
+			const float *c = &next[(size_t)( ( y + 1 ) & mask ) * 2 * w], *d = &next[(size_t)( ( y + 2 ) & mask ) * 2 * w];
+			float *o = &next[(size_t)( y * 2 + 1 ) * w];
+			for ( int x = 0; x < w; x++ ) {
+				o[x] = ( 9.0f * ( b[x] + c[x] ) - a[x] - d[x] ) / 16.0f;
+			}
+		}
+		in.swap( next );
+		m = w;
+	}
+	out.swap( in );
+}
+
 // 16 bit heights between the lowest and highest value, leaving out the given share of outliers at both ends (a
 // few stray texels would push the whole surface away from its original plane)
 static bool Relief_Quantize( const std::vector<float> &h, float outliers, reliefField_t &field ) {
@@ -120,51 +148,178 @@ bool Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int si
 	return true;
 }
 
-// in place radix 2 FFT of n values with the given stride
-static void Relief_FFT( std::complex<double> *data, int n, int stride, bool inverse, std::vector<std::complex<double> > &line ) {
-	line.resize( n );
-	for ( int i = 0, j = 0; i < n; i++ ) {
-		line[j] = data[(size_t)i * stride];
+// Code Modification - Texture Relief: Transform whole rows at a time, the robust solver needs dozens of transforms.
+// In place radix 2 FFT of n groups of "count" complex values, where neighbours of a group are transformed side by side.
+static void Relief_FFTGroups( float *data, int n, int count, bool inverse ) {
+	const size_t stride = (size_t)count * 2;
+	for ( int i = 1, j = 0; i < n; i++ ) {
 		int bit = n >> 1;
-		for ( ; bit && ( j & bit ); bit >>= 1 ) {
+		for ( ; j & bit; bit >>= 1 ) {
 			j ^= bit;
 		}
 		j |= bit;
+		if ( i < j ) {
+			std::swap_ranges( data + i * stride, data + ( i + 1 ) * stride, data + j * stride );
+		}
 	}
 	for ( int len = 2; len <= n; len *= 2 ) {
 		const double angle = ( inverse ? 2.0 : -2.0 ) * 3.14159265358979323846 / len;
 		for ( int k = 0; k < len / 2; k++ ) {
-			const std::complex<double> w( cos( angle * k ), sin( angle * k ) );
+			const float wr = (float)cos( angle * k ), wi = (float)sin( angle * k );
 			for ( int i = k; i < n; i += len ) {
-				const std::complex<double> a = line[i], b = line[i + len / 2] * w;
-				line[i] = a + b;
-				line[i + len / 2] = a - b;
+				float *a = data + i * stride, *b = data + ( i + len / 2 ) * stride;
+				for ( size_t c = 0; c < stride; c += 2 ) {
+					const float br = b[c] * wr - b[c + 1] * wi, bi = b[c] * wi + b[c + 1] * wr;
+					b[c] = a[c] - br;
+					b[c + 1] = a[c + 1] - bi;
+					a[c] += br;
+					a[c + 1] += bi;
+				}
 			}
 		}
 	}
+}
+
+typedef std::complex<float> reliefComplex_t;
+
+// the result of the forward transform is transposed, the inverse one takes such a spectrum and turns it back
+static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool inverse ) {
+	Relief_FFTGroups( reinterpret_cast<float *>( data.data() ), n, n, inverse );
+	const int BLOCK = 16;
+	for ( int by = 0; by < n; by += BLOCK ) {
+		for ( int bx = by; bx < n; bx += BLOCK ) {
+			for ( int y = by; y < by + BLOCK && y < n; y++ ) {
+				for ( int x = std::max( bx, y + 1 ); x < bx + BLOCK && x < n; x++ ) {
+					std::swap( data[(size_t)y * n + x], data[(size_t)x * n + y] );
+				}
+			}
+		}
+	}
+	Relief_FFTGroups( reinterpret_cast<float *>( data.data() ), n, n, inverse );
+}
+// End of Code Modification - Texture Relief
+
+// Code Modification - Texture Relief: Keep flat areas flat and outlines smooth.
+static double Relief_Wave( int i, int n ) {
+	return i == n / 2 ? 0.0 : ( i > n / 2 ? i - n : i );
+}
+
+// heights whose slopes fit gx, gy (height per cell) best in the least squares sense, by a Fourier transform
+// staggered: the slopes are the differences to the next cell, which is what a solver that measures them again needs
+static void Relief_Integrate( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, bool staggered, std::vector<float> &out ) {
+	// both real slope fields in one complex transform
+	std::vector<reliefComplex_t> f( (size_t)n * n ), h( f.size() );
+	for ( size_t i = 0; i < f.size(); i++ ) {
+		f[i] = reliefComplex_t( gx[i], gy[i] );
+	}
+	Relief_FFT2D( f, n, false );
+	const double w = 2.0 * 3.14159265358979323846 / n;
+	// what a slope along an axis multiplies a wave with
+	std::vector<double> waves( n );
+	std::vector<reliefComplex_t> symbol( n );
 	for ( int i = 0; i < n; i++ ) {
-		data[(size_t)i * stride] = line[i];
+		waves[i] = Relief_Wave( i, n );
+		symbol[i] = staggered ? reliefComplex_t( (float)( cos( w * i ) - 1.0 ), (float)sin( w * i ) ) : reliefComplex_t( 0.0f, (float)( waves[i] * w ) );
+	}
+	const float norm = (float)( 1.0 / ( (double)n * n ) );
+	// the spectrum is transposed: x is the row
+	for ( int x = 0; x < n; x++ ) {
+		for ( int y = 0; y < n; y++ ) {
+			const reliefComplex_t a = f[(size_t)x * n + y];
+			const reliefComplex_t b = f[(size_t)( ( n - x ) & ( n - 1 ) ) * n + ( ( n - y ) & ( n - 1 ) )];
+			// the transforms of gx and gy
+			const float xr = ( a.real() + b.real() ) * 0.5f, xi = ( a.imag() - b.imag() ) * 0.5f;
+			const float yr = ( a.imag() + b.imag() ) * 0.5f, yi = ( b.real() - a.real() ) * 0.5f;
+			const reliefComplex_t dx = symbol[x], dy = symbol[y];
+			const float square = dx.real() * dx.real() + dx.imag() * dx.imag() + dy.real() * dy.real() + dy.imag() * dy.imag();
+			if ( !( square > 0.0f ) ) {
+				h[(size_t)x * n + y] = 0.0f;
+				continue;
+			}
+			// 8 bit normals drift: tiny errors add up over the whole tile, so the slowest waves count less
+			const double cycles = waves[x] * waves[x] + waves[y] * waves[y];
+			double keep = staggered ? 1.0 : cycles / ( cycles + 0.5 );
+			if ( atlas && cycles < 200.0 ) {
+				keep *= 1.0 - exp( -cycles / 9.0 );
+			}
+			const float k = (float)keep * norm / square;
+			h[(size_t)x * n + y] = reliefComplex_t( ( xr * dx.real() + xi * dx.imag() + yr * dy.real() + yi * dy.imag() ) * k,
+				( xi * dx.real() - xr * dx.imag() + yi * dy.real() - yr * dy.imag() ) * k );
+		}
+	}
+	Relief_FFT2D( h, n, true );
+	out.resize( h.size() );
+	for ( size_t i = 0; i < h.size(); i++ ) {
+		out[i] = h[i].real();
 	}
 }
 
-static void Relief_FFT2D( std::vector<std::complex<double> > &data, int n, bool inverse ) {
-	std::vector<std::complex<double> > line;
-	for ( int i = 0; i < n; i++ ) {
-		Relief_FFT( &data[(size_t)i * n], n, 1, inverse, line );
+// Painted normal maps are not the slopes of any surface: a bevel is often missing on one side of a panel. Least
+// squares spreads such an error over everything around it, which bends straight ribs and flat plates like melted
+// wax. The sum of absolute errors instead of squared ones leaves the whole error at the few texels that cause it
+// (split Bregman iterations, each one the same Fourier solve).
+static void Relief_IntegrateRobust( const std::vector<float> &gx, const std::vector<float> &gy, int n, bool atlas, std::vector<float> &h ) {
+	const int ITERATIONS = 20;
+	const float SHRINK = 0.1f;
+	const int mask = n - 1;
+	std::vector<float> sx( gx.size() ), sy( gx.size() ), bx( gx.size(), 0.0f ), by( gx.size(), 0.0f ), tx, ty;
+	for ( int y = 0; y < n; y++ ) {
+		for ( int x = 0; x < n; x++ ) {
+			const size_t i = (size_t)y * n + x;
+			sx[i] = 0.5f * ( gx[i] + gx[(size_t)y * n + ( ( x + 1 ) & mask )] );
+			sy[i] = 0.5f * ( gy[i] + gy[(size_t)( ( y + 1 ) & mask ) * n + x] );
+		}
 	}
-	for ( int i = 0; i < n; i++ ) {
-		Relief_FFT( &data[i], n, n, inverse, line );
+	tx = sx;
+	ty = sy;
+	Relief_Integrate( tx, ty, n, atlas, true, h );
+	for ( int k = 0; k < ITERATIONS; k++ ) {
+		for ( int y = 0; y < n; y++ ) {
+			for ( int x = 0; x < n; x++ ) {
+				const size_t i = (size_t)y * n + x;
+				const float ex = h[(size_t)y * n + ( ( x + 1 ) & mask )] - h[i] - sx[i] + bx[i];
+				const float ey = h[(size_t)( ( y + 1 ) & mask ) * n + x] - h[i] - sy[i] + by[i];
+				const float length = sqrtf( ex * ex + ey * ey );
+				const float keep = length > SHRINK ? 1.0f - SHRINK / length : 0.0f;
+				bx[i] = ex - ex * keep;
+				by[i] = ey - ey * keep;
+				tx[i] = sx[i] + ex * keep - bx[i];
+				ty[i] = sy[i] + ey * keep - by[i];
+			}
+		}
+		Relief_Integrate( tx, ty, n, atlas, true, h );
 	}
 }
 
-// A normal map stores the slopes of the surface it was made from; the heights whose slopes fit best in the least
-// squares sense are the solution of a Poisson equation, which a wrapping texture lets us solve exactly with a
-// Fourier transform (Frankot and Chellappa 1988). This gives stock materials without a height map their depth.
+// Moves the height contours by their curvature, which takes the stairs that a coarse picture makes of a slanted or
+// round edge out of it and leaves straight edges and the height of plateaus alone.
+static void Relief_SmoothContours( std::vector<float> &h, int n, int iterations ) {
+	const int mask = n - 1;
+	std::vector<float> next( h.size() );
+	for ( int k = 0; k < iterations; k++ ) {
+		for ( int y = 0; y < n; y++ ) {
+			const float *r0 = &h[(size_t)( ( y - 1 ) & mask ) * n], *r1 = &h[(size_t)y * n], *r2 = &h[(size_t)( ( y + 1 ) & mask ) * n];
+			for ( int x = 0; x < n; x++ ) {
+				const int l = ( x - 1 ) & mask, r = ( x + 1 ) & mask;
+				const float hx = ( r1[r] - r1[l] ) * 0.5f, hy = ( r2[x] - r0[x] ) * 0.5f;
+				const float hxx = r1[r] - 2.0f * r1[x] + r1[l], hyy = r2[x] - 2.0f * r1[x] + r0[x];
+				const float hxy = ( r2[r] - r2[l] - r0[r] + r0[l] ) * 0.25f;
+				const float g = hx * hx + hy * hy;
+				next[(size_t)y * n + x] = r1[x] + 0.2f * ( hxx * hy * hy - 2.0f * hx * hy * hxy + hyy * hx * hx ) / ( g + 1e-4f );
+			}
+		}
+		h.swap( next );
+	}
+}
+
+// A normal map stores the slopes of the surface it was made from; the heights that fit them are the solution of a
+// Poisson equation, which a wrapping texture lets us solve with a Fourier transform (Frankot and Chellappa 1988).
+// This gives stock materials without a height map their depth.
 bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int size, reliefField_t &field, bool atlas ) {
 	if ( !rgba || width < 1 || height < 1 ) {
 		return false;
 	}
-	std::vector<float> sx( (size_t)width * height ), sy( sx.size() ), gx, gy;
+	std::vector<float> sx( (size_t)width * height ), sy( sx.size() ), rx, ry;
 	for ( size_t i = 0; i < sx.size(); i++ ) {
 		const float nx = ( rgba[i * 4 + 0] - 128 ) / 127.0f;
 		const float ny = ( rgba[i * 4 + 1] - 128 ) / 127.0f;
@@ -174,56 +329,58 @@ bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int si
 		sx[i] = -nx / nz;
 		sy[i] = -ny / nz;
 	}
-	const int n = Relief_FieldSize( width, height, size );
+	// the solver's grid; its cost doesn't allow more than 256 for hundreds of textures at a level load
+	const int m = Relief_FieldSize( width, height, std::min( size, 256 ) );
+	// two cells per texel leave room for smooth outlines
+	const int n = Relief_FieldSize( width * 2, height * 2, size );
 	field.size = n;
 	field.sourceWidth = width;
 	field.sourceHeight = height;
 	field.inTexels = true;
-	Relief_Resample( sx, width, height, n, gx );
-	Relief_Resample( sy, width, height, n, gy );
 
-	// both real slope fields in one complex transform
-	std::vector<std::complex<double> > f( (size_t)n * n );
-	for ( size_t i = 0; i < f.size(); i++ ) {
-		// slopes are texel per texel of the source; per cell of the field here
-		f[i] = std::complex<double>( gx[i] * (double)width / n, gy[i] * (double)height / n );
+	std::vector<float> gx( (size_t)m * m ), gy( gx.size() ), coarse, heights;
+	// slopes are texel per texel of the source; per cell of the grid here
+	Relief_Resample( sx, width, height, m, rx );
+	Relief_Resample( sy, width, height, m, ry );
+	for ( size_t i = 0; i < gx.size(); i++ ) {
+		gx[i] = rx[i] * (float)width / m;
+		gy[i] = ry[i] * (float)height / m;
 	}
-	Relief_FFT2D( f, n, false );
-	std::vector<std::complex<double> > h( f.size() );
-	const std::complex<double> I( 0.0, 1.0 );
-	for ( int y = 0; y < n; y++ ) {
-		for ( int x = 0; x < n; x++ ) {
-			const std::complex<double> a = f[(size_t)y * n + x];
-			const std::complex<double> b = std::conj( f[(size_t)( ( n - y ) & ( n - 1 ) ) * n + ( ( n - x ) & ( n - 1 ) )] );
-			const std::complex<double> fgx = ( a + b ) * 0.5, fgy = ( a - b ) * std::complex<double>( 0.0, -0.5 );
-			const int cx = x == n / 2 ? 0 : ( x > n / 2 ? x - n : x );
-			const int cy = y == n / 2 ? 0 : ( y > n / 2 ? y - n : y );
-			const double cycles = (double)cx * cx + (double)cy * cy;
-			if ( cycles == 0.0 ) {
-				h[(size_t)y * n + x] = 0.0;
-				continue;
-			}
-			const double w = 2.0 * 3.14159265358979323846 / n;
-			// 8 bit normals drift: tiny errors add up over the whole tile, so the slowest waves count less
-			double keep = cycles / ( cycles + 0.5 );
-			if ( atlas ) {
-				keep *= 1.0 - exp( -cycles / 9.0 );
-			}
-			h[(size_t)y * n + x] = -I * ( fgx * ( cx * w ) + fgy * ( cy * w ) ) / ( cycles * w * w ) * keep;
+	Relief_IntegrateRobust( gx, gy, m, atlas, coarse );
+
+	const int source = Relief_FieldSize( width, height, size );
+	if ( source > m ) {
+		// the details that the solver's grid is too coarse for come from the plain solution
+		std::vector<float> plain;
+		Relief_Integrate( gx, gy, m, atlas, false, plain );
+		for ( size_t i = 0; i < coarse.size(); i++ ) {
+			coarse[i] -= plain[i];
 		}
+		Relief_Resample( sx, width, height, source, rx );
+		Relief_Resample( sy, width, height, source, ry );
+		gx.resize( rx.size() );
+		gy.resize( rx.size() );
+		for ( size_t i = 0; i < gx.size(); i++ ) {
+			gx[i] = rx[i] * (float)width / source;
+			gy[i] = ry[i] * (float)height / source;
+		}
+		Relief_Integrate( gx, gy, source, atlas, false, plain );
+		std::vector<float> correction;
+		Relief_ResampleGrid( coarse, m, source, correction );
+		for ( size_t i = 0; i < plain.size(); i++ ) {
+			correction[i] += plain[i];
+		}
+		coarse.swap( correction );
 	}
-	Relief_FFT2D( h, n, true );
-	std::vector<float> heights( h.size() );
-	const double norm = 1.0 / ( (double)n * n );
-	for ( size_t i = 0; i < h.size(); i++ ) {
-		heights[i] = (float)( h[i].real() * norm );
-	}
+	Relief_ResampleGrid( coarse, source, n, heights );
+	Relief_SmoothContours( heights, n, n > source ? 12 : 4 );
 	if ( !Relief_Quantize( heights, 0.001f, field ) ) {
 		return false;
 	}
 	Relief_BuildErrors( field );
 	return true;
 }
+// End of Code Modification - Texture Relief
 
 /*
 =====================
@@ -989,10 +1146,14 @@ void idReliefMesher::Measure() {
 		double depth = perHeight * perStep * ( highest - lowest );
 		// narrow trims and thin pipes keep their shape: area / border is about half the width of a strip
 		double limit = parms.maxDepth;
+		// Code Modification - Texture Relief: A prop's normal map is mostly the difference between a detailed model and
+		// this mesh. Its wide shapes are the roundness that the mesh has already: at full depth they dent a barrel.
+		const bool baked = parms.prop && field.inTexels;
+		// End of Code Modification - Texture Relief
 		if ( c.borderLength > 0.0 ) {
-			limit = std::min( limit, 0.25 * c.area / c.borderLength );
+			limit = std::min( limit, ( baked ? 0.12 : 0.25 ) * c.area / c.borderLength );
 		}
-		limit = std::min( limit, 0.15 * c.curveRadius );
+		limit = std::min( limit, ( baked ? 0.05 : 0.15 ) * c.curveRadius );
 		if ( parms.prop && depth > AllowedError( 0.0 ) ) {
 			// both sides of a plate go in: they must not meet
 			limit = std::min( limit, 0.3 * Thickness( c ) );
