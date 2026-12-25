@@ -386,6 +386,13 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	if ( !material->IsDrawn() || !material->ReceivesLighting() ) {
 		return false;
 	}
+	// Code Modification - Spectrum Lights: "invisible ink" (hell symbols that only a light of the same spectrum
+	// reveals) can't go into the G-buffer, which every light shines on, so the symbols showed all the time. The
+	// forward interactions draw them: the front end only links them to lights of their spectrum.
+	if ( material->Spectrum() != 0 && material->Coverage() == MC_TRANSLUCENT ) {
+		return false;
+	}
+	// End of Code Modification - Spectrum Lights
 	// geometry the decal pass can't represent (or that has its own interaction shader)
 	if ( material->Deform() != DFRM_NONE || material->HasGui() || material->GetSort() == SS_SUBVIEW
 		|| material->GetSort() >= SS_POST_PROCESS || material->GetVirtualTexture() ) {

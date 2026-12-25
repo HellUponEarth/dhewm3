@@ -515,6 +515,13 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		if ( !lightShader || !regs || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
 			continue;	// fog and blend lights draw with the translucent passes (stage 6)
 		}
+		// Code Modification - Spectrum Lights: a light with a spectrum only reveals surfaces of the same spectrum
+		// (idInteraction::CreateInteraction). Those are translucent decals, lit by the forward interactions; in
+		// this list the light would shine on everything else.
+		if ( lightShader->Spectrum() != 0 ) {
+			continue;
+		}
+		// End of Code Modification - Spectrum Lights
 		if ( vLight->scissorRect.IsEmpty() ) {
 			continue;
 		}
