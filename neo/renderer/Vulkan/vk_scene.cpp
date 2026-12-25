@@ -1254,6 +1254,22 @@ static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 	if ( !material->IsDrawn() || material->HasGui() || material->GetSort() >= SS_POST_PROCESS || material->GetSort() == SS_SUBVIEW ) {
 		return false;
 	}
+	// Code Modification - Conditioned Off Surfaces: a surface whose stages are all switched off by their
+	// "if" conditions draws nothing, the same as in VK_FillDepth; without this the visibility buffer still
+	// rasterised it (hidden limb stumps, switched off panels). The forward passes skip it stage by stage.
+	const float *regs = surf->shaderRegisters;
+	if ( regs && material->GetNumStages() > 0 ) {
+		int stage;
+		for ( stage = 0; stage < material->GetNumStages(); stage++ ) {
+			if ( regs[ material->GetStage( stage )->conditionRegister ] != 0 ) {
+				break;
+			}
+		}
+		if ( stage == material->GetNumStages() ) {
+			return false;
+		}
+	}
+	// End of Code Modification - Conditioned Off Surfaces
 	return material->Coverage() == MC_OPAQUE || material->Coverage() == MC_PERFORATED;
 }
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////

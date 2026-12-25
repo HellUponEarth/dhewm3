@@ -1,0 +1,18 @@
+// d3remaster intestines material (made by tools/remaster/make_intestines.py; CC BY-NC-SA 4.0)
+// The gore set's wet blood, tinted towards pale pink gut, glossy and slimy.
+
+d3remaster/gore/intestines {
+	qer_editorimage textures/d3remaster/gore/wet_d.jpg
+	flesh
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_d.jpg
+		red 1.35
+		green 0.85
+		blue 0.8
+	}
+	bumpmap textures/d3remaster/gore/wet_local.jpg
+	// the Vulkan renderer takes the specular map as the reflectance itself: the bright red one looked like jam
+	pbrParms 0.25 0
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
