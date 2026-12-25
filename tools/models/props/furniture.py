@@ -79,7 +79,7 @@ def small_cart():
     F = (Vector((0, -13.1, 4.4)), Vector((1, 0, 0)), Vector((0, -.55, 33.4)), 25); B = (Vector((0, 13.2, 4.4)), Vector((-1, 0, 0)), Vector((0, .55, 33.4)), 25); L = (Vector((-12.6, 0, 4.4)), Vector((0, -1, 0)), Vector((-.55, 0, 33.4)), 26); R = (Vector((12.6, 0, 4.4)), Vector((0, 1, 0)), Vector((.55, 0, 33.4)), 26)
     def drawer(w, h): o = slab('d', rr(-w/2, -h/2, w/2, h/2, .7), -.3, .8, 'frame', .22, 3); cut(o, slab('c', rr(-w*.24, h*.02, w*.24, h*.34, .5), .15, 3, 'dark', .02, 1)); return [o, slab('pull', rr(-w*.24, h*.20, w*.24, h*.36, .2), .5, 1.0, 'steel', .1, 2), slab('tag', rr(-w*.16, -h*.32, w*.16, -h*.1, .15), .75, .92, 'lamp', .04, 1)]
     P += lay(F, 0, 27.4, drawer(22.6, 9.4))+lay(F, 0, 17.2, drawer(22.6, 9.4))+lay(F, 0, 6.6, drawer(22.6, 10.2))
-    P += lay(B, 0, 16.8, hatch(22, 30))+lay(B, -7.6, 16.8, moved(grip(7), Matrix.Translation((0, 0, .6)) @ Matrix.Rotation(math.pi/2, 4, 'Z')))
+    P += lay(B, 0, 16.8, hatch(22, 30))+lay(B, -7.6, 16.8, [bent('grip', [(0, -4, .4), (0, -4, 2.4), (0, 4, 2.4), (0, 4, .4)], .42, .9)]+[disc((0, v, .6), Z, .85, .4, 'steel', .1, 24) for v in (-4, 4)])
     for k in (L, R): P += lay(k, -5.2, 16.8, grille(11.6, 28, 18))+lay(k, 6.6, 23.4, hatch(10, 14))+lay(k, 6.6, 8.4, [base(10, 12, 'paint')]+corners(10, 12))
     P += moved([o for x in (-11.4, 11.4) for y in (-11.9, 11.0) for o in castor(x, y, 4.0, 1.7)], Matrix.Translation((0, 0, -.5))); return join('smallcart', P)
 
@@ -87,7 +87,7 @@ def rack():
     """62 x 16 x 74 weapon rack: two uprights and three sloping shelves with slotted backs"""
     P = []; side = [(-8, 0), (8, 0), (8, 74), (0, 74), (-8, 66)]
     for s in (-1, 1):
-        x0, x1 = sorted((s*27, s*31)); P.append(bevel(plate('upright', side, x0, x1, 'paint'), .3, 3, 20)); q = inset(side, 1.1); P.append(bevel(plate('panel', q, *sorted((s*30.9, s*31.0+s*.0)), 'frame'), .02, 1))
+        x0, x1 = sorted((s*27, s*31)); P.append(bevel(plate('upright', side, x0, x1, 'paint'), .3, 3, 20)); q = inset(side, 1.1); P.append(bevel(plate('panel', q, *sorted((s*30.8, s*31.12)), 'frame'), .05, 1))
         k = (Vector((s*31, 0, 0)), Vector((0, s, 0)), Vector((0, 0, 60)), 16); P += lay(k, 0, 50, hatch(11, 16))+lay(k, 0, 24, [slab('p', rr(-5.4, -14, 5.4, 14, 1), -.2, .25, 'paint', .12, 2)])+lay(k, 0, 24, [bolt((u, v, .2), Z, .4, .2) for u in (-4.4, 4.4) for v in (-12.8, 12.8)])
         P += [front_slab('strip', rr(s*29-1.1, z, s*29+1.1, z+h, .3), -8.35, -7.8, m, .1) for z, h, m in ((3.4, 5, 'accent'), (10, 26, 'dark'), (38, 20, 'dark'), (60, 4, 'accent'))]+[bolt((s*29, -8.3, z), (0, -1, 0), .4, .2) for z in (2, 9.2, 37, 59)]; P += [slab('foot', rr(s*29-1.9, y-1.6, s*29+1.9, y+1.6, .5), -.02, .5, 'rubber', .08) for y in (-5.6, 5.6)]
     rnd = random.Random(3)
@@ -152,3 +152,57 @@ def turret_gun():
     P += [bevel(cyl('sleeve', (-29.5, 0, az), ax, 6.0, 10.8, 40, 'frame'), .5, 3), bevel(cyl('ring', (-38.6, 0, az), ax, 5.4, 2.4, 40, 'steel'), .3, 2)]; j = cyl('jacket', (-40, 0, az), ax, 4.6, 36, 40, 'paint'); cut(j, join('cuts', [moved([loft('c', [[(-43.5-i*5.2+x, y, z) for x, y in rr(-1.7, -.8, 1.7, .8, .75, 3)] for z in (2, 7)], 'dark')], Matrix.Translation((0, 0, az)) @ Matrix.Rotation(a*math.pi/4, 4, 'X'))[0] for i in range(6) for a in range(8)])); P.append(j)
     P += [cyl('barrel', (-38, 0, az), ax, 3.1, 44, 32, 'steel')]+[bevel(cyl('band', (x, 0, az), ax, 4.9, 1.0, 40, 'steel'), .15, 2) for x in (-40.2, -57.6, -75)]; m = cyl('muzzle', (-77.5, 0, az), ax, 4.4, 10.4, 40, 'dark'); bevel(m, .4, 3); cut(m, cyl('bore', (-80, 0, az), ax, 1.9, 12, 28, 'dark'), *[loft('c', [[(-80-i*3+x, y, z) for x, z in rr(-.7, az-2, .7, az+2, .4, 3)] for y in (-8, 8)], 'dark') for i in range(3)]); P.append(m); return join('turretgun', P)
 def oval2(r, n=36): return [(r*math.cos(2*math.pi*i/n), r*math.sin(2*math.pi*i/n)) for i in range(n)]
+
+def locker():
+    """80 x 37 x 96 weapon locker for the roll-up door that shutter() makes; the control housing on the right has a flat face for the keypad of the map"""
+    B = lambda x0, y0, z0, x1, y1, z1, m, e=.3, s=3: bevel(loft('b', [[(x, y, z) for x, y in rect(x0, y0, x1, y1)] for z in (z0, z1)], m), e, s, 40)
+    P = [B(-38, -14.8, 6.2, -36, 16, 88, 'paint'), B(-38, -16, 0, 42, 16, 6, 'frame', .45), B(-36.4, 12, 5.6, 26.6, 16, 87, 'dark', .1, 1), B(-36.2, -11.8, 82, 26.2, 12.4, 84, 'dark', .15, 2), B(-36, -14, 5.9, 26, 12.1, 6.3, 'dark', .05, 1)]
+    lid = [(-15.0, 87.6), (-15.6, 86.9), (-15.6, 86.2), (-16, 86.0), (-16, 90.8), (-15.3, 93.4), (-13.4, 95.3), (-10.8, 96), (15.4, 96), (16, 95.4), (16, 87.6)]; P.append(bevel(loft('lid', [[(x, y, z) for y, z in lid] for x in (-38, 42)], 'paint'), .22, 2, 30))
+    for x in (-24, -3, 18): P.append(bevel(loft('band', [[(a, y, z) for y, z in ((-16.25, 88.2), (-16.25, 90.9), (-15.5, 93.6), (-13.5, 95.55), (-10.8, 96.25), (12, 96.25), (12, 95.6), (-10.6, 95.6), (-13.1, 95.0), (-14.9, 93.2), (-15.6, 90.7), (-15.6, 88.2))] for a in (x-1.5, x+1.5)], 'frame'), .1, 2, 30))
+    P += [bolt((x+s, -16.2, 89.4), (0, -1, 0), .4, .2) for x in (-24, -3, 18) for s in (-.8, .8)]
+    # door frame: posts with a guide channel, sill with tread, lintel with a brush
+    for x, s in ((-37, 1), (27.2, -1)): P += [front_slab('post', rr(x-1.05, 5.8, x+1.05, 86.4, .3), -16.0, -14.6, 'frame', .2)]+[bolt((x, -15.95, z), (0, -1, 0), .42, .2) for z in (9, 22, 35, 48, 61, 74, 84)]+[B(x+s*.9-.12, -14.9, 6, x+s*.9+.12, -12.9, 86, 'steel', .05, 1)]
+    P += [front_slab('brush', rect(-35.8, 85.4, 25.8, 86.6), -15.0, -14.7, 'rubber', .05, 1)]+[front_slab('sill', rr(-35, .9, 25, 5.0, .5), -16.4, -15.8, 'dark', .16)]+[front_slab('slot', rr(-33+i*6, 2.0, -29+i*6, 3.9, .5), -16.55, -16.2, 'steel', .1) for i in range(10)]
+    # inside: ribbed back with pegs, rails and light strips
+    P += [front_slab('rib', rr(x-3.1, 9, x+3.1, 80, .5), 11.2, 12.2, 'frame', .3) for x in (-31, -22.4, -13.8, -5.2, 3.4, 12, 20.6)]+[front_slab('rail', rr(-35.6, z-1.1, 25.6, z+1.1, .3), 10.6, 11.6, 'steel', .15) for z in (26, 48, 70)]
+    P += [bevel(cyl('hole', (x, 10.65, z), (0, -1, 0), .45, .12, 14, 'dark'), .02, 1) for z in (26, 48, 70) for x in range(-34, 26, 3)]+[B(-34, -10, 81.2, 24, -7.4, 82.1, 'lamp', .2, 2), B(-34.8, -10.8, 81.7, 24.8, -6.6, 82.2, 'steel', .1, 1)]
+    # control housing
+    side = [(-16, 5.6), (-16, 50), (-21, 57), (-21, 78), (-16, 86), (-16, 88), (16, 88), (16, 5.6)]; P.append(bevel(loft('housing', [[(x, y, z) for y, z in side] for x in (28.0, 42)], 'paint'), .4, 3, 20)); P.append(B(26, -15, 5.8, 28.2, 16, 88, 'dark', .1, 1))
+    P += [front_slab('rim', rr(28.4, 57.4, 41.6, 77.6, .8), -21.18, -20.8, 'frame', .08)]; cut(P[-1], hole(rr(29.3, 58.3, 40.7, 76.7, .5), -23, -19)); P += [front_slab('pad', rr(29.2, 58.2, 40.8, 76.8, .5), -21.05, -20.7, 'dark', .03, 1)]
+    F = (Vector((35, -16, 6)), Vector((1, 0, 0)), Vector((0, 0, 44)), 13)
+    P += lay(F, 0, 22, [base(11.4, 40, 'frame', .45, .9)]+corners(11.4, 40))+lay(F, 0, 34.4, [slab('sign', rr(-4.6, -5, 4.6, 5, .4), .3, .7, 'dark', .1)]+[slab('stripe', [(-4.2+i*2.4+max(0, -(i*2.4))*0, -4.4), (-3.0+i*2.4, -4.4), (-1.8+i*2.4, 4.4), (-3.0+i*2.4, 4.4)], .62, .82, 'accent', .04, 1) for i in range(3)])
+    P += lay(F, 0, 18.4, moved(grille(8.6, 17, 11), Matrix.Translation((0, 0, .5))))+lay(F, -2.6, 5.6, [slab('lampbase', rr(-1.7, -1.3, 1.7, 1.3, .4), .3, 1.0, 'steel', .15), slab('lamp', rr(-1.1, -.7, 1.1, .7, .3), .9, 1.3, 'lamp', .12)])+lay(F, 2.6, 5.6, [disc((0, 0, .4), Z, 1.5, .8, 'steel', .15), slab('key', rr(-.18, -.8, .18, .8, .1), 1.1, 1.28, 'dark', .02, 1)])
+    P += [tube('conduit', [(x, -16.2, 46), (x, -17.4, 47.6), (x, -17.8, 50), (x, -18.4, 52.2), (x, -17.6, 53)], .62, 'rubber', .3, 16, .3, .7) for x in (30.4, 32.4)]+[disc((x, -16.1, 45.8), (0, -.8, .6), 1.0, .7, 'steel', .14, 24) for x in (30.4, 32.4)]
+    for z in (60, 67.5, 75): P += [loft('fin', [[(42.0+a, y, z+b) for y, b in rr(-19, -1.0, -8, 1.0, .5)] for a in (-.2, .55)], 'frame')]
+    # outer sides, back and top
+    L = (Vector((-38, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 88)), 32); R = (Vector((42, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 88)), 32); K = (Vector((0, 16, 0)), Vector((-1, 0, 0)), Vector((0, 0, 88)), 80); T = (Vector((2, -9, 96)), Vector((1, 0, 0)), Vector((0, 24, 0)), 80)
+    for k in (L, R):
+        P += lay(k, 0, 66, hatch(23, 32))+lay(k, 0, 27, [slab('press', rr(-12, -18, 12, 18, 1.4), -.2, .3, 'paint', .18, 2)])
+        for v in (18, 27, 36): P += lay(k, 0, v, [slab('rib', rr(-9.5, -1.6, 9.5, 1.6, 1.4), .1, .85, 'paint', .35, 3)])
+    P += lay(K, 0, 44, [slab('press', rr(-34, -36, 34, 36, 2), -.2, .35, 'paint', .2, 2)])+lay(T, -18, 12, moved(grille(26, 12, 8), Matrix.Translation((0, 0, .05))))+lay(T, 18, 12, hatch(26, 14)); return join('locker', P)
+
+def shutter(parts):
+    """the locker as the game animates it: the body on the root joint, eight real slats that bend round joint8 as they roll up. The slats keep the game's own material and picture layout, so every skin still shows its own lettering"""
+    import numpy as np
+    H = [86.7, 76.7, 66.5, 56.2, 45.9, 35.6, 25.3, 14.9]; J = [('origin', -1, (0, 0, 0), (-.5,)*3), ('joint9', 0, (-13.4, 0, 86.6), (-.5,)*3)]+[('joint%d' % (8-i), i+1, (14, 0, z), (-.5,)*3) for i, z in enumerate(H)]
+    out = []
+    for mat, P, N, U, T in parts: P, N = (np.stack([-v[:, 1], v[:, 0], v[:, 2]], 1) for v in (np.asarray(P), np.asarray(N))); W = np.zeros((len(P), 10)); W[:, 0] = 1; out.append((mat, P, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))
+    prof = []; pitch = 10.29
+    for i in range(7):   # one slat: rounded nose, flat face, step back to the hinge
+        z = 87-i*pitch; prof += [(z-pitch*a, x) for a, x in ((0, 13.45), (.02, 13.75), (.06, 14.05), (.11, 14.22), (.18, 14.28), (.34, 14.3), (.5, 14.3), (.66, 14.3), (.8, 14.26), (.87, 14.12), (.93, 13.85), (.98, 13.5))]
+    prof += [(15, 13.5), (14.8, 14.0), (14.4, 14.2), (12.4, 14.25), (11.4, 14.6), (11.05, 15.6), (10.8, 15.85), (10.4, 16), (6.7, 16), (6.35, 15.85), (6.2, 15.5), (6.1, 14.2)]
+    back = [(6.1, 13.2)]+[(87-pitch*k/4, 13.0) for k in range(30, -1, -1)]; ys = [-36.0, -35.85]+[-36+62*i/12 for i in range(1, 12)]+[25.85, 26.0]
+    def strip(line, front):
+        P = np.array([(x-(.12 if y in (-36, 26) else 0)*(1 if front else -1), y, z) for z, x in line for y in ys]); U = np.array([((y+36)/62, (87-z)/81) for z, x in line for y in ys]); n = len(ys); T = []
+        for i in range(len(line)-1):
+            for j in range(n-1): a = i*n+j; T += [(a, a+n, a+1), (a+1, a+n, a+n+1)]
+        return P, U, np.array(T)
+    parts = [strip(prof, True), strip(back, False)]; ends = []
+    zs = np.linspace(87, 6.1, 60); xf = np.interp(-zs, [-z for z, x in prof], [x for z, x in prof])
+    for y in (-36, 26): P = np.array([(x, y, z) for z, x0 in zip(zs, xf) for x in (13.0, x0-.12)]); U = np.array([(.05+(x-14)*.01, (87-z)/81) for x, y_, z in P]); T = [t for i in range(59) for t in ((2*i, 2*i+1, 2*i+2), (2*i+1, 2*i+3, 2*i+2))]; parts.append((P, U, np.array(T)))
+    P = np.concatenate([p[0] for p in parts]); U = np.concatenate([p[1] for p in parts]); o = np.cumsum([0]+[len(p[0]) for p in parts]); want = [(1, 0, 0), (-1, 0, 0), (0, -1, 0), (0, 1, 0)]; T = []
+    for (p, u, t), k, d in zip(parts, o, want):
+        n = np.cross(p[t[:, 1]]-p[t[:, 0]], p[t[:, 2]]-p[t[:, 0]]).sum(0); T.append((t if n@np.array(d) < 0 else t[:, ::-1])+k)   # clockwise
+    T = np.concatenate(T); W = np.zeros((len(P), 10)); h = np.array(H); z = np.clip(P[:, 2], h[-1], h[0]); i = np.clip(np.searchsorted(-h, -z, 'right')-1, 0, 6); f = (h[i]-z)/(h[i]-h[i+1]); r = np.arange(len(P)); W[r, 2+i] = 1-f; W[r, 3+i] += f; W[W < .002] = 0; W /= W.sum(1, keepdims=True)
+    out.append(('textures/object/storagecabdoor', P, U, T, W)); S = np.zeros((4, 10)); S[:2, 9] = 1; S[2:, 1] = 1
+    out.append(('textures/common/shadow', np.array([(14., -36, 15), (14, 26, 15), (-13.5, 26, 86.5), (-13.5, -36, 86.5)]), np.array([(0., 1), (1, 1), (1, 0), (0, 0)]), np.array([(0, 1, 2), (0, 2, 3)]), S)); return J, out
