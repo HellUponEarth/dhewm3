@@ -50,16 +50,17 @@ def bump_image(body):
 
 def geometry(job):
     """rebuilds one surface; returns the mesh, and writes its normal maps"""
-    key, P, UV, T, W, local, unsmoothed, count, fine, out = job; t = time.time()
+    key, P, UV, T, W, local, unsmoothed, count, fine, out, others = job; t = time.time()
     n = relief.decode(np.asarray(Image.open(io.BytesIO(local)).convert('RGB'))); same = relief.weld(P)[1]
     fr = relief.dominant_frames(P, UV, T) if unsmoothed else relief.smooth_frames(P, UV, T, same)
-    X, tri, B, U, F, D = relief.rebuild(P, UV, T, n, fr, n=max(6, min(12, int(np.sqrt(3.5*count/len(T))))), reach=6, passes=1)
+    X, tri, B, U, F, D = relief.rebuild(P, UV, T, n, fr, n=max(6, min(12, int(np.sqrt(3.5*count/len(T))))), reach=6, passes=1); X0 = np.einsum('ij,ijk->ik', B, P[T[tri]]); X = relief.soften(X, X0, np.minimum(max(.5, .012*np.ptp(P, 0).max()), np.einsum('ij,ij->i', B, relief.room(P, T)[T[tri]])))
+    if others: X = relief.keep_layers(X, X0, others)
     ids, F2 = relief.reduce(X, U, F, count); X2, U2 = X[ids], U[ids]; W2 = np.einsum('ij,ijk->ik', B[ids], W[T[tri[ids]]]); W2[W2 < .01] = 0; W2 /= W2.sum(1, keepdims=True); done = []
     for src, name in fine:
         im = Image.open(src).convert('RGB'); im = im.resize((min(im.width, 2048), min(im.height, 2048)), Image.LANCZOS) if max(im.size) > 2048 else im
         res = max(im.size); nm, mask, _ = relief.rebake((P, UV, T), fr, relief.decode(np.asarray(im)), (X2, U2, F2), res)
         dds.write(os.path.join(out, dds.cache_name(name+'.tga')), Image.fromarray((nm*127.5+128).clip(0, 255).astype('u1')), dds.TD_BUMP); done.append(name)
-    mv = np.linalg.norm(X-np.einsum('ij,ijk->ik', B, P[T[tri]]), axis=1)
+    mv = np.linalg.norm(X-X0, axis=1)
     return key, X2, U2, F2, W2, '%d -> %d triangles, moved %.2f mean %.1f max, %d normal maps, %.0f s' % (len(T), len(F2), mv.mean(), mv.max(), len(done), time.time()-t)
 
 def limit(model):
@@ -96,7 +97,8 @@ def main():
             P, UV = m.skin(s), s['vert'][:, :2]; h = hashlib.sha1(local.encode()+np.round(P, 2).tobytes()+np.round(UV, 4).tobytes()+s['tri'].tobytes()).hexdigest()
             known = keys.setdefault(sh, []); known.append(h) if h not in known else None; k = known.index(h); twin[sh, k] = h; plan.append((h, sh+'_hd'+(str(k) if k else '')))
             j = jobs.setdefault(h, dict(P=P, UV=UV, T=s['tri'], W=m.dense_weights(s), local=G.read(local+'.tga'), un=bool(re.search('unsmoothedtangents', body, re.I)), use=set(), cap=limit(n))); j['use'].add(sh); j['cap'] = min(j['cap'], limit(n))
-            j.setdefault('joints', m.names)
+            j.setdefault('joints', m.names); rest = [o for o in m.surfs if o is not s and len(o['tri']) > 4 and 'skeleton' not in norm(o['shader']) and bump_image(stock.get(norm(o['shader']), '')) != local]   # not glow sprites, nor the bones and wounded copies of the body that skins hide until it is torn open
+            if rest and 'others' not in j: Q = [m.skin(o) for o in rest]; at = np.cumsum([0]+[len(q) for q in Q]); j['others'] = np.concatenate(Q), np.concatenate([o['tri']+i for o, i in zip(rest, at)])
             assert j['joints'] == m.names or True
         if any(plan): meshes[n] = m, plan
     # materials that skins put on these surfaces need twins too
@@ -114,7 +116,7 @@ def main():
     tag = {h: 'g%02d' % i for i, h in enumerate(jobs)}; work = a.out+'_files'; todo = []
     for h, j in jobs.items():
         fine = sorted({bump_image(pbr[s]) for s in j['use']}); j['fine'] = {f: 'd3r_models/monsters/%s_%s' % (f.split('/')[-1], tag[h]) for f in fine}
-        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work))
+        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work, j.get('others')))
     print(len(meshes), 'models,', len(jobs), 'surfaces,', len(twin), 'materials', flush=True); made = {}; t0 = time.time()
     with ProcessPoolExecutor(a.jobs) as ex:
         for i, r in enumerate(ex.map(geometry, sorted(todo, key=lambda x: -x[7]))): made[r[0]] = r; print('%d/%d' % (i+1, len(todo)), ' '.join(sorted(jobs[r[0]]['use']))[:90], r[5], flush=True)

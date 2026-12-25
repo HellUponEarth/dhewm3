@@ -10,3 +10,10 @@ reduces it to a budget (`limit()`: 16,000 to 90,000 triangles in one surface). W
 new normal map. Texture layout, skeleton and weights stay, so animations, skins and gore work as before.
 
 **The result is made from id's data. Never commit or share it.** Each player runs the tool on their own copy.
+
+## Limits on the relief
+
+- `soften` caps how far the surface moves, by the size of the body and of the nearby triangles. Without it the steep lines of a
+  painted mouth add up to a deep pit. What the shape does not hold stays in the normal map.
+- `keep_layers` stops a surface from crossing the model's other surfaces (eyes, teeth, armour). The skeleton and the wounded copy
+  of a body do not count, because the game's skins hide them until the body is torn open.

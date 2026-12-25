@@ -5,6 +5,7 @@ coarse game mesh. This decodes them exactly as the engine does, and finds the su
 near the game mesh (a screened Poisson problem on the mesh itself, so texture seams do not matter).
 """
 import numpy as np
+from scipy.spatial import cKDTree
 from scipy import sparse
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.sparse.linalg import splu
@@ -89,6 +90,36 @@ def rebuild(P, UV, T, normal, frames, n=8, reach=10., strength=1., blur=.6, pass
         X = lu.solve(rhs); Nv = np.zeros_like(X); nn, _ = geometry(X)
         for k in range(3): np.add.at(Nv, FW[:, k], unit(nn))
     return X[W], tri, B, U, F, D
+
+def nearest(X, P, T, spacing=.3, near=6):
+    """closest point of a triangle mesh (P, T) for every X"""
+    a, b, c = (P[T[:, k]] for k in range(3)); e = np.max([np.linalg.norm(b-a, axis=1), np.linalg.norm(c-b, axis=1), np.linalg.norm(a-c, axis=1)], 0); pts, own = [], []
+    for f, m in enumerate(np.clip(np.ceil(e/spacing), 1, 40).astype(int)):
+        i, j = np.meshgrid(np.arange(m+1), np.arange(m+1)); k = i+j <= m; u, v = i[k]/m, j[k]/m; pts.append(a[f]+u[:, None]*(b[f]-a[f])+v[:, None]*(c[f]-a[f])); own.append(np.full(len(u), f))
+    own = np.concatenate(own); ids = own[cKDTree(np.concatenate(pts)).query(X, k=near)[1]]; best = np.full(len(X), np.inf); out = np.zeros_like(X)
+    for col in range(near):
+        t = ids[:, col]; A, u, v = a[t], b[t]-a[t], c[t]-a[t]; w = X-A; uu, uv, vv, wu, wv = (u*u).sum(1), (u*v).sum(1), (v*v).sum(1), (w*u).sum(1), (w*v).sum(1); d = np.maximum(uu*vv-uv*uv, 1e-9)
+        s, r = (vv*wu-uv*wv)/d, (uu*wv-uv*wu)/d; tries = [np.where(((s >= 0) & (r >= 0) & (s+r <= 1))[:, None], A+s[:, None]*u+r[:, None]*v, np.inf)]
+        for o, q in ((A, u), (A, v), (A+u, v-u)): tries.append(o+np.clip(((X-o)*q).sum(1)/np.maximum((q*q).sum(1), 1e-9), 0, 1)[:, None]*q)
+        for q in tries: g = np.linalg.norm(X-q, axis=1); k = g < best; best[k] = g[k]; out[k] = q[k]
+    return out, best
+
+def soften(X, X0, most):
+    """limits how far the relief goes. A painted mouth or eye socket has steep walls in the normal map, which would add up to a
+    deep pit; what the shape no longer holds stays in the normal map."""
+    d = X-X0; m = np.linalg.norm(d, axis=1); return X0+d*(most/(most**4+m**4)**.25)[:, None]
+
+def room(P, T, share=.3):
+    """how far a surface may move at each vertex of the game mesh: small triangles mark small features, such as lips and fingers"""
+    same = weld(P)[1]; e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); g = np.linalg.norm(P[e[:, 0]]-P[e[:, 1]], axis=1); size = same.max()+1
+    total, count = (sum(np.bincount(same[e[:, k]], w, size) for k in (0, 1)) for w in (g, np.ones(len(g)))); return (share*total/np.maximum(count, 1))[same]
+
+def keep_layers(X, X0, others, toward=.4, any_way=4.):
+    """keeps a surface on its side of the model's other surfaces, such as the wounds and bones that lie just under the skin.
+    Each surface may use up less than half of the gap, so two rebuilt ones cannot cross either; where two surfaces already
+    touch or cross in the original, both stay where they are."""
+    q, gap = nearest(X0, *others); d = X-X0; u = (q-X0)/np.maximum(gap, 1e-6)[:, None]; along = (d*u).sum(1); d = d-u*np.maximum(0, along-toward*gap)[:, None]
+    return X0+d*np.minimum(1, any_way*gap/np.maximum(np.linalg.norm(d, axis=1), 1e-9))[:, None]
 
 def reduce(X, U, F, count, normals=1.5, seams=4.):
     """fewer triangles where the surface is flat; the result uses a subset of the vertexes, so uv and weights stay exact"""
