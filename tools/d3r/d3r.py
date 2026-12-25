@@ -297,6 +297,17 @@ class Set:
         self.__dict__.update(k)
 
 
+def alpha_cut(stage):
+    """the alpha a stage hides; -1 (nothing is surely hidden) when an effect moves it, like a dissolving body"""
+    i = stage.words.index("alphatest") + 1
+    rest = stage.words[i:i + 2]
+    try:
+        value = float(rest[0])
+    except (IndexError, ValueError):
+        return -1.0
+    return -1.0 if len(rest) > 1 and rest[1] in ("+", "-", "*", "/", "%") else value
+
+
 def make_set(s, img, net):
     """steps 2 to 5 for one texture set"""
     if img.done(s.d, s.orm) and (not s.own_n or img.done(s.n)):
@@ -306,8 +317,8 @@ def make_set(s, img, net):
     if min(src.shape[:2]) >= 32 and not any(w in s.name for w in ("light", "lamp")):      # not small coloured lamps
         src[..., :3] = M.calm_colors(src[..., :3], wrap)
     solid = None
-    if s.alpha and 0.0 < (src[..., 3] > 0.5).mean() < 1.0:
-        solid = src[..., 3] > 0.5
+    if s.alpha and 0.0 < (src[..., 3] > s.cut).mean() < 1.0:
+        solid = src[..., 3] > s.cut         # what no material shows is free to fill in
         src[..., :3] = M.bleed(src[..., :3], solid, wrap)
     color = M.refine(M.upscale_color(src[..., :3], net, wrap), src, net, wrap)
     H, W = color.shape[:2]
@@ -489,9 +500,11 @@ def plan(fs, img, texts, only=None):
                         n = base + "_n.tga" if own else normals[nname]
                         if nprog is not None:
                             normals[nname] = n
-                        s = sets[key] = Set(d=base + "_d.tga", n=n, orm=base + "_orm.tga", own_n=own, alpha=alpha,
+                        s = sets[key] = Set(d=base + "_d.tga", n=n, orm=base + "_orm.tga", own_n=own, alpha=alpha, cut=0.5,
                                             dprog=dprog, nprog=nprog, sprog=sprog, cls=classify(m), model=model,
                                             aligned=aligned, spec_fits=spec_fits, name=m.name)
+                    if alpha:
+                        s.cut = min(s.cut, alpha_cut(ds))
                     edits.append((ds.map[0], ds.map[1], s.d))
                     if orm is None:
                         orm = s
