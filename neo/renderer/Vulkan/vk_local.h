@@ -510,9 +510,9 @@ const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 // Code Modification - Glass Reflections: collected for the glass rays only (viewDef_t::reflectionSurfs), always with
 // VK_INSTANCE_RT_ONLY; the second one shadows the reflected room
-const uint32_t VK_INSTANCE_GLASS_ONLY	= 8192;
-const uint32_t VK_INSTANCE_NOT_MIRRORED	= 32768;	// glass rays pass through it
-const uint32_t VK_INSTANCE_GLASS_SHADOW	= 16384;
+const uint32_t VK_INSTANCE_GLASS_ONLY	= 262144;
+const uint32_t VK_INSTANCE_NOT_MIRRORED	= 131072;	// glass rays pass through it
+const uint32_t VK_INSTANCE_GLASS_SHADOW	= 524288;
 // End of Code Modification - Glass Reflections
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
@@ -568,7 +568,7 @@ const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer 
 const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
 const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
 // Code Modification - Glass Reflections: a filled record of an off screen instance; GI still takes it as a neutral grey
-const uint32_t VK_SURFACE_RT_ONLY			= 1024;
+const uint32_t VK_SURFACE_RT_ONLY			= 2048;
 // End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////

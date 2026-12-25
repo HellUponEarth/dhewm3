@@ -111,7 +111,7 @@ const uint SURFACE_SSS					= 128u;	// writes the scattering mask into G-buffer p
 const uint SURFACE_SSS_TONE				= 256u;	// only skin colored diffuse texels scatter (r_sssAutoMaterials)
 const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
 // Code Modification - Glass Reflections: off screen instance with a record for glass, a neutral grey for everything else
-const uint SURFACE_RT_ONLY				= 1024u;
+const uint SURFACE_RT_ONLY				= 2048u;
 // End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 12
 
