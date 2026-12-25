@@ -523,10 +523,10 @@ void VK_Post_Init( void ) {
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	// End of Code Modification - Vulkan Renderer Doom Look
 	// Code Modification - Mood: version 3 turns on what was built but off: skin that lets light through, eye adaptation
-	// (darkens only: r_vkExposureMax stays 1) and a little grain
+	// (darkens only, and by 15% at most, or bright rooms lose the look id gave them) and a little grain
 	if ( r_vkLookVersion.GetInteger() < 3 ) {
 		r_vkAutoExposure.SetBool( true );
-		r_vkExposureMin.SetFloat( Max( r_vkExposureMin.GetFloat(), 0.7f ) );
+		r_vkExposureMin.SetFloat( Max( r_vkExposureMin.GetFloat(), 0.85f ) );
 		r_vkExposureMax.SetFloat( Min( r_vkExposureMax.GetFloat(), 1.0f ) );
 		if ( r_vkFilmGrain.GetFloat() == 0.0f ) {
 			r_vkFilmGrain.SetFloat( 0.15f );
