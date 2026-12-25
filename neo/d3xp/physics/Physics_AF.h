@@ -1022,6 +1022,7 @@ private:
 
 private:
 	void					BuildTrees( void );
+	void					UnlinkConstraint( idAFConstraint *constraint );	// Code Modification - Ragdoll Constraint Lists
 	bool					IsClosedLoop( const idAFBody *body1, const idAFBody *body2 ) const;
 	void					PrimaryFactor( void );
 	void					EvaluateBodies( float timeStep );
