@@ -314,11 +314,11 @@ def make_set(s, img, net):
         hgt = M.height_from_normals(shape)
         if s.own_n and s.aligned == (1, 1) and n.shape[0] * n.shape[1] < H * W:
             n = shape           # room for the detail below
-        n = M.add_normals(n, M.detail_normals(M.resize(color, n.shape[1], n.shape[0], wrap), 0.5, wrap))
+        n = M.add_normals(n, M.detail_normals(M.resize(color, n.shape[1], n.shape[0], wrap), 0.08, wrap))
     else:
         hgt = M.height_from_color(color, wrap)
         shape = rough_src = M.normals_from_height(hgt)
-        n = M.add_normals(shape, M.detail_normals(color, 0.35, wrap))
+        n = M.add_normals(shape, M.detail_normals(color, 0.12, wrap))
     if not s.aligned:       # the normal map is scaled differently: it says nothing about this picture
         hgt = np.zeros((H, W), np.float32)
         shape = rough_src = M.normals_from_height(hgt)
@@ -352,6 +352,20 @@ def make_normal(job, img, net):
         img.save(rel, M.upscale_normal(img.evaluate(prog)[..., :3], net, wrap) * 0.5 + 0.5)
 
 
+def make_cutout(job, img, net):
+    """Doom 3 added the light of these see-through decals (logos, door numbers) to the wall, so their black
+    background never showed. The new renderer lays decals over the wall by their alpha, which these pictures don't
+    have: black boxes. The alpha is made from the brightness, and the colour is divided by it to look the same."""
+    prog, rel, wrap = job
+    if img.done(rel):
+        return
+    rgb = M.upscale_color(img.evaluate(prog)[..., :3], net, wrap)
+    rgb = M.refine(rgb, img.evaluate(prog)[..., :3], net, wrap)
+    a = np.clip((rgb.max(-1) - 0.02) / 0.4, 0.0, 1.0)
+    # 0.2: about what the wall underneath added
+    img.save(rel, np.dstack([rgb / np.maximum(a, 0.1)[..., None] + 0.2, a]))
+
+
 def make_plain(job, img, net):
     """step 2 only: pictures that are no surface (screens, decals, particles, lights)"""
     rel, wrap = job
@@ -373,8 +387,9 @@ XFORM = ("scale", "centerscale", "translate", "scroll", "rotate", "shear")
 
 
 def plan(fs, img, texts, only=None):
-    """decides what every material becomes. Returns the texture sets, the other normal maps and the new texts"""
-    sets, normals, extra, used = {}, {}, {}, set()
+    """decides what every material becomes. Returns the texture sets, the other normal maps, the see-through
+    decals and the new texts"""
+    sets, normals, extra, cutouts, used = {}, {}, {}, {}, set()
     new_texts, lit = {}, 0
 
     def free(rel):
@@ -417,6 +432,16 @@ def plan(fs, img, texts, only=None):
                     return None
                 q = b[0] / a[0], b[1] / a[1]
                 return (round(q[0]), round(q[1])) if all(v >= 0.99 and abs(v - round(v)) < 0.01 for v in q) else None
+
+            if words >= {"decal_macro", "translucent"} and "spectrum" not in words and "glass" not in m.name:
+                for ds in by["diffusemap"]:
+                    dname, dprog = program(ds)
+                    if dprog is None or "alphatest" in ds.words or img.evaluate(dprog)[..., 3].min() < 1.0:
+                        continue
+                    if dname not in cutouts:
+                        leaf = os.path.splitext(img.leaf(dprog.leaves()[0]))[0]
+                        cutouts[dname] = (dprog, free(SET_DIR + leaf + "_c") + ".tga", False)
+                    edits.append((ds.map[0], ds.map[1], cutouts[dname][1]))
 
             orm = None
             if surface:
@@ -476,7 +501,7 @@ def plan(fs, img, texts, only=None):
                 text = text[:a] + new + text[b:]
             new_texts[path] = text
     print("%d materials get a PBR surface, from %d texture sets" % (lit, len(sets)))
-    return list(sets.values()), list(extra.values()), new_texts
+    return list(sets.values()), list(extra.values()), list(cutouts.values()), new_texts
 
 
 REF = re.compile(r"[A-Za-z0-9_\-/\\.]+[/\\][A-Za-z0-9_\-/\\.]+")
@@ -715,11 +740,11 @@ def main():
     only, pictures = level_materials(fs, a.map, texts) if a.map else (None, ())
     if a.map:
         print("%s uses %d materials" % (a.map, len(only)))
-    sets, extra, new_texts = plan(fs, img, texts, only)
+    sets, extra, cutouts, new_texts = plan(fs, img, texts, only)
     plain = plain_images(fs, img, {**texts, **new_texts}, only, pictures)
     if a.only:
         hit = lambda s: any(o in s for o in a.only)
-        sets, extra, plain = [s for s in sets if hit(s.d) or hit(s.name)], [], []
+        sets, extra, cutouts, plain = [s for s in sets if hit(s.d) or hit(s.name)], [], [], []
         made = {s.n for s in sets if s.own_n}
         for s in sets:
             s.own_n = s.own_n or s.n not in made
@@ -733,6 +758,7 @@ def main():
     # the sets that make a shared normal map come first, then those that only use it
     failed = run("texture sets", make_set, sets, img, net, a.jobs)
     failed += run("other normal maps", make_normal, extra, img, net, a.jobs)
+    failed += run("see-through decals", make_cutout, cutouts, img, net, a.jobs)
     failed += run("other pictures", make_plain, plain, img, net, a.jobs)
     for p, text in new_texts.items():
         dst = img.path(p)

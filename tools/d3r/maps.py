@@ -182,7 +182,8 @@ def height_from_color(rgb, wrap=True):
 
 def detail_normals(rgb, strength, wrap=True):
     """the fine grain of the x4 colour map (scratches, pores, chips) as small bumps; x4 of a 2004 normal
-    map alone has none"""
+    map alone has none. Kept faint: the picture can't tell a chip from printed lettering, and raised print looks
+    wrong"""
     L = np.log(np.maximum(lum(rgb), 0.0) + 0.03)
     hp = L - blur(L, 3.0, wrap)
     s = max(float(hp.std()), 0.03)
@@ -323,15 +324,17 @@ def grain(cls, metal, rough, h, w, seed):
     wide = _noise(rng, h, w, w / 40.0, h / 40.0)
     dull = smoothstep(0.55, 0.85, rough)
     amount = {"stone": 1.6, "metal": 1.0, "ricochet": 1.0, "flesh": 0.4, "glass": 0.0, "liquid": 0.0}.get(cls, 0.7)
-    pit = -np.maximum(pits - 1.1, 0.0)
-    hgt = (0.05 * fine + 0.30 * pit) * (0.35 + 0.65 * dull)
+    # paint on metal is smooth: pits as deep as in stone make it look like orange peel
+    deep = 0.35 if cls in ("metal", "ricochet") else 1.0
+    pit = -np.maximum(pits - 1.1, 0.0) * deep * smoothstep(0.6, 0.85, rough)
+    hgt = (0.05 * deep * fine + 0.30 * pit) * (0.35 + 0.65 * dull)
     tone = (0.012 * fine + 0.05 * (pit + 0.065)) * (0.35 + 0.65 * dull)
     gloss = 0.035 * wide + 0.015 * fine
     if cls in ("metal", "ricochet"):
         s = _scratches(rng, h, w, int(h * w / 9000))
         bare = 1.0 - 0.6 * dull
         hgt -= 0.45 * s * bare
-        tone += 0.10 * (s - s.mean()) * bare
+        tone += 0.08 * (s - s.mean()) * bare
         gloss -= 0.10 * (s - s.mean()) * bare
         gloss += metal * 0.03 * _noise(rng, h, w, 10.0, 0.6)      # rolling marks
     return hgt * amount, 1.0 + tone * amount, gloss * amount
