@@ -567,6 +567,9 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 idCVar r_vkReuseStatic( "r_vkReuseStatic", "1", CVAR_RENDERER | CVAR_BOOL,
 	"draw walls and props from the copy in video memory; 0 = copy their vertexes to the graphics card again in every frame" );
 
+idCVar r_vkDepthReuse( "r_vkDepthReuse", "1", CVAR_RENDERER | CVAR_BOOL,
+	"take the depth of walls, props and monsters from the visibility buffer; 0 = draw them a second time for it" );
+
 static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeometry_t &out ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numIndexes <= 0 || tri->numVerts <= 0 ) {
@@ -2412,10 +2415,20 @@ static void VK_DrawView( const viewDef_t *view ) {
 			common->Printf( "---- vkDumpSurfaces: %d surfaces, view origin (%.1f %.1f %.1f) ----\n", numDrawSurfs,
 				view->renderView.vieworg.x, view->renderView.vieworg.y, view->renderView.vieworg.z );
 		}
+		// Code Modification - Depth Reuse: the visibility buffer already found the depth of the solid surfaces. Rasterizing
+		// all of them again at full detail took a fifth of the frame in a machine room of Alpha Labs 1 (software driver).
+		// The black it also painted only shows without the lit image.
+		const bool depthCopied = !dumpSurfaces && r_vkDepthReuse.GetBool() && VK_Lighting_CanComposite() && VK_VisBuffer_DepthToView( VK_FrameList() );
+		// End of Code Modification - Depth Reuse
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
 			if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 				break;
 			}
+			// Code Modification - Depth Reuse
+			if ( depthCopied && VK_Scene_DepthInVisBuffer( i ) ) {
+				continue;
+			}
+			// End of Code Modification - Depth Reuse
 			vkb.lastDrawResult = VK_DRAW_SKIPPED;
 			VK_FillDepth( drawSurfs[i] );
 			if ( dumpSurfaces ) {

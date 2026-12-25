@@ -26,7 +26,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDynamicResolution` | `1` | Lower the 3D render resolution when the GPU misses `r_vkDynResTargetMs`. |
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
 | `r_vkDynResMin` / `r_vkDynResMax` | `0.75` / `1` | Range of the dynamic resolution scale per axis. The scaler waits for frames at a new scale before it changes again and has a dead band (down above the target, up below 80% of it). |
-| `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
+| `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Starting size of the GPU scene's static geometry pools (`vid_restart`). They grow when needed, see `r_vkSceneMaxMB`. |
 | `r_vkStreamAnimated` | `1` | Geometry of animated models (md5 monsters) that changed in the last two frames is streamed (one copy per block and view, no meshlets) instead of being copied into the static pools with a new trace-optimised BLAS every frame. Its BLAS is refit (see `r_vkBlasRefit`). 0 = the old path (33 animated zombies: 174 static BLAS builds a frame, 26.5 ms GPU). |
 | `r_vkBlasRefit` / `r_vkBlasRefitRebuild` | `1` / `30` | Each animated entity surface keeps one BLAS per frame slot and refits it to the new pose; a full rebuild after 30 refits or when the topology changes. `r_vkShowBlas` prints the refit counts. 0 = a fast build per surface every frame. |
 | `r_vkBlasBatch` | `1` | One barrier for all BLAS builds and refits of a view, so the GPU runs them side by side. 0 = a barrier in front of every build, which makes the GPU run them one after another. The first full rebuild of each animated BLAS is also spread over `r_vkBlasRefitRebuild` frames, so a crowd does not rebuild in one frame. |
@@ -953,6 +953,9 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkShadowMemory` | 1 | Pixels that are fully lit or fully in shadow for a light trace fewer shadow rays. |
 | `r_vkBlasCompact` | 1 | Static ray tracing data is compacted after it was built. Not archived. |
 | `r_vkOpacityMicromaps` | 0 | Rays through grates and fences skip most alpha tests on cards with `VK_EXT_opacity_micromap`. Needs a restart. Not tested on real hardware yet. |
+| `r_vkSceneMaxMB` | 0 | How far the memory for level and model meshes may grow. 0 = a quarter of the card's memory, 1 = it never grows. Once the limit is reached, meshes that no view has had for 300 frames make room. The console says when it grows (`grew from`) and when it is full. |
+| `r_vkReuseStatic` | 1 | The depth and overlay passes draw walls and props from the static pools instead of copying them to the graphics card for every frame. Not archived. |
+| `r_vkDepthReuse` | 1 | The depth buffer of the view is taken from the visibility buffer instead of drawing the solid surfaces a second time. Surfaces that a later pass draws over with an equal depth test (fog, glow stages, overlay shaders, the weapon) are still drawn. Off in mirrors. Not archived. |
 | `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. |
 | `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
 

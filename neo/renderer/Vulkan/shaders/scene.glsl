@@ -76,6 +76,7 @@ const uint INSTANCE_CASTS_SHADOWS	= 2048u;	// in a light's caster list this fram
 // End of Code Modification - Vulkan Renderer Stage 5
 // Code Modification - Vulkan Renderer Polygon Offset Fix: polygonOffset materials win the depth test against coplanar surfaces
 const uint INSTANCE_POLYGON_OFFSET	= 4096u;
+const uint INSTANCE_OWN_DEPTH		= 8192u;	// Code Modification - Depth Reuse: rasterized again for the view's depth (vk_local.h)
 // Code Modification - Alpha Textures: a twin instance draws the other side (vk_local.h)
 const uint INSTANCE_BACK_TWIN		= 32768u;
 // End of Code Modification - Alpha Textures

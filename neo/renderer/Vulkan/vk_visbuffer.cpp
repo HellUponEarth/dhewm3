@@ -75,6 +75,14 @@ typedef struct {
 	uint32_t	pad[3];
 } vkVisDebugParms_t;
 
+// Code Modification - Depth Reuse
+typedef struct {
+	int32_t		viewport[4];
+	int32_t		renderSize[2];
+	int32_t		pad[2];
+} vkVisDepthParms_t;
+// End of Code Modification - Depth Reuse
+
 static struct {
 	bool							initialized;
 
@@ -87,6 +95,13 @@ static struct {
 	nvrhi::MeshletPipelineHandle	meshPipeline, alphaPipeline;
 	nvrhi::GraphicsPipelineHandle	debugPipeline;
 	nvrhi::IFramebuffer *			debugPipelineFor;
+	// Code Modification - Depth Reuse
+	nvrhi::ShaderHandle				depthPS;
+	nvrhi::BindingLayoutHandle		depthLayout;
+	nvrhi::BindingSetHandle			depthSet;
+	nvrhi::GraphicsPipelineHandle	depthPipeline;
+	nvrhi::IFramebuffer *			depthPipelineFor;
+	// End of Code Modification - Depth Reuse
 
 	// resources
 	nvrhi::BufferHandle				viewConstants;
@@ -173,6 +188,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.alphaPS = VK_LoadShader( "visbuffer_alpha.frag", nvrhi::ShaderType::Pixel );
 	vkv.debugVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkv.debugPS = VK_LoadShader( "visdebug.frag", nvrhi::ShaderType::Pixel );
+	vkv.depthPS = VK_LoadShader( "depth_from_visbuffer.frag", nvrhi::ShaderType::Pixel );	// Code Modification - Depth Reuse
 
 	// culling: view, scene tables, last frame visibility, HZB; cluster lists, counters, next visibility
 	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc( nvrhi::ShaderType::Compute );
@@ -217,6 +233,16 @@ void VK_VisBuffer_Init( void ) {
 	debug.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 11 ) );
 	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugLayout = vkr.device->createBindingLayout( debug );
+
+	// Code Modification - Depth Reuse
+	nvrhi::BindingLayoutDesc depthCopy = VK_LayoutDesc( nvrhi::ShaderType::All );
+	depthCopy.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
+	depthCopy.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
+	depthCopy.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 11 ) );
+	depthCopy.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 12 ) );
+	depthCopy.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDepthParms_t ) ) );
+	vkv.depthLayout = vkr.device->createBindingLayout( depthCopy );
+	// End of Code Modification - Depth Reuse
 
 	if ( vkv.cullCS ) {
 		vkv.cullPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.cullCS ).addBindingLayout( vkv.cullLayout ) );
@@ -266,6 +292,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.havePrevViewProj = false;
 	vkv.haveView = false;
 	vkv.debugPipelineFor = NULL;
+	vkv.depthPipelineFor = NULL;	// Code Modification - Depth Reuse
 	vkv.initialized = vkv.cullPipeline && vkv.argsPipeline && vkv.hzbPipeline && vkv.meshMS && vkv.meshPS && vkv.alphaMS && vkv.alphaPS;
 	if ( !vkv.initialized ) {
 		common->Warning( "Vulkan: the visibility buffer pipelines couldn't be created" );
@@ -281,6 +308,12 @@ void VK_VisBuffer_Shutdown( void ) {
 	}
 	vkv.meshPipeline = vkv.alphaPipeline = nullptr;
 	vkv.debugPipeline = nullptr;
+	// Code Modification - Depth Reuse
+	vkv.depthPS = nullptr;
+	vkv.depthLayout = nullptr;
+	vkv.depthSet = nullptr;
+	vkv.depthPipeline = nullptr;
+	// End of Code Modification - Depth Reuse
 	vkv.cullPipeline = vkv.argsPipeline = vkv.hzbPipeline = nullptr;
 	vkv.cullLayout = vkv.argsLayout = vkv.meshLayout = vkv.hzbLayout = vkv.debugLayout = nullptr;
 	vkv.cullCS = vkv.argsCS = vkv.hzbCS = vkv.meshMS = vkv.meshPS = vkv.alphaMS = vkv.alphaPS = vkv.debugVS = vkv.debugPS = nullptr;
@@ -446,6 +479,16 @@ static void VK_EnsureSets( void ) {
 	debug.addItem( nvrhi::BindingSetItem::Texture_SRV( 11, vkv.ids ) );
 	debug.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugSet = vkr.device->createBindingSet( debug, vkv.debugLayout );
+
+	// Code Modification - Depth Reuse
+	nvrhi::BindingSetDesc depthCopy;
+	depthCopy.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, VK_Scene_Instances() ) );
+	depthCopy.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, vkv.clusters ) );
+	depthCopy.addItem( nvrhi::BindingSetItem::Texture_SRV( 11, vkv.ids ) );
+	depthCopy.addItem( nvrhi::BindingSetItem::Texture_SRV( 12, vkv.depth ) );
+	depthCopy.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDepthParms_t ) ) );
+	vkv.depthSet = vkr.device->createBindingSet( depthCopy, vkv.depthLayout );
+	// End of Code Modification - Depth Reuse
 }
 
 // the HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
@@ -752,6 +795,50 @@ void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
 	cmd->setPushConstants( &parms, sizeof( parms ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
+
+// Code Modification - Depth Reuse /////////////////////////////////////////////////////////////////////
+bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
+	if ( !vkv.haveView || !vkv.depthSet || !vkv.debugVS || !vkv.depthPS || !vkr.backFramebuffer ) {
+		return false;
+	}
+	if ( !vkv.depthPipeline || vkv.depthPipelineFor != vkr.backFramebuffer.Get() ) {
+		nvrhi::GraphicsPipelineDesc desc;
+		desc.VS = vkv.debugVS;
+		desc.PS = vkv.depthPS;
+		desc.primType = nvrhi::PrimitiveType::TriangleList;
+		desc.renderState.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( true )
+			.setDepthFunc( nvrhi::ComparisonFunc::Always ).setStencilEnable( false );
+		desc.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)0 );
+		desc.renderState.rasterState.setCullNone();
+		desc.bindingLayouts = { vkv.depthLayout };
+		vkv.depthPipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+		vkv.depthPipelineFor = vkr.backFramebuffer.Get();
+		if ( !vkv.depthPipeline ) {
+			return false;
+		}
+	}
+	vkVisDepthParms_t parms;
+	memset( &parms, 0, sizeof( parms ) );
+	for ( int i = 0; i < 4; i++ ) {
+		parms.viewport[i] = vkv.viewportRect[i];
+	}
+	// with the post chain the view is drawn at render resolution into the corner of its area
+	if ( VK_Post_Active() ) {
+		VK_Post_SceneRect( parms.viewport );
+	}
+	parms.renderSize[0] = vkv.renderWidth;
+	parms.renderSize[1] = vkv.renderHeight;
+	nvrhi::GraphicsState state;
+	state.pipeline = vkv.depthPipeline;
+	state.framebuffer = vkr.backFramebuffer;
+	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkr.width, (float)vkr.height ) );
+	state.bindings = { vkv.depthSet };
+	cmd->setGraphicsState( state );
+	cmd->setPushConstants( &parms, sizeof( parms ) );
+	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
+	return true;
+}
+// End of Code Modification - Depth Reuse //////////////////////////////////////////////////////////////
 
 nvrhi::ITexture *VK_VisBuffer_IDs( void ) {
 	return vkv.ids;

@@ -151,7 +151,13 @@ void main() {
 			if ( any( equal( round( lo ), round( hi ) ) ) ) {
 				cull = true;
 			}
+		// Code Modification - Depth Reuse: the back of a wall that reaches behind the camera was drawn. The sign of the
+		// determinant is that of the area above and needs no division by w.
+		} else if ( !cull && !twoSided ) {
+			float side = dot( cross( c0.xyw, c1.xyw ), c2.xyw );
+			cull = backSided ? ( side < 0.0 ) : ( side > 0.0 );
 		}
+		// End of Code Modification - Depth Reuse
 		// written as constants in a branch: Mesa's llvmpipe (LLVM 20) fails to compile the direct
 		// assignment of the computed bool ("Cannot emit physreg copy instruction"); same result elsewhere
 		if ( cull ) {

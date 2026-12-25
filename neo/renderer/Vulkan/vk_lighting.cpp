@@ -1426,6 +1426,12 @@ void VK_Lighting_RenderSize( int *width, int *height ) {
 ================================================================================================
 */
 
+// Code Modification - Depth Reuse
+bool VK_Lighting_CanComposite( void ) {
+	return vkl.haveView && vkl.compositeSet && vkr.backFramebuffer && vkl.compositePipeline && vkl.compositePipelineFor == vkr.backFramebuffer.Get();
+}
+// End of Code Modification - Depth Reuse
+
 bool VK_Lighting_Composite( nvrhi::ICommandList *cmd ) {
 	if ( !vkl.haveView || !vkl.compositeSet || !vkr.backFramebuffer ) {
 		return false;

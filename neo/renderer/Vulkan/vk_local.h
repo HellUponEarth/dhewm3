@@ -73,6 +73,7 @@ public:
 	void		Init( uint32_t capacity );
 	bool		Alloc( uint32_t count, vkRange_t &out );
 	void		Free( const vkRange_t &range );
+	bool		HasRoom( uint32_t count ) const;	// Code Modification - Growing Model Memory
 	void		Grow( const vkRange_t &added );	// Code Modification - GPU Skinning: room right after the old capacity
 	uint32_t	Used() const { return used; }
 	uint32_t	Capacity() const { return capacity; }
@@ -111,6 +112,17 @@ inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
 	}
 	return false;
 }
+
+// Code Modification - Growing Model Memory
+inline bool vkRangeAllocator::HasRoom( uint32_t count ) const {
+	for ( int i = 0; i < freeRanges.Num(); i++ ) {
+		if ( freeRanges[i].count >= count ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Growing Model Memory
 
 // Code Modification - GPU Skinning
 inline void vkRangeAllocator::Grow( const vkRange_t &added ) {
@@ -569,6 +581,10 @@ const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list thi
 // Code Modification - Vulkan Renderer Polygon Offset Fix: material with polygonOffset (overlay meshes, coplanar detail), pulled towards
 // the eye in the visibility buffer like glPolygonOffset did in the old renderer
 const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
+// Code Modification - Depth Reuse: a later pass draws it with an equal depth test (glow stages, fog), or its depth isn't
+// the visibility buffer's (weapon, polygon offset): VK_FillDepth still rasterizes it into the view's depth buffer
+const uint32_t VK_INSTANCE_OWN_DEPTH	= 8192;
+// End of Code Modification - Depth Reuse
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 // Code Modification - Glass Reflections: collected for the glass rays only (viewDef_t::reflectionSurfs), always with
 // VK_INSTANCE_RT_ONLY; the second one shadows the reflected room
@@ -734,6 +750,13 @@ void					VK_VisBuffer_Shutdown( void );
 void					VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass );
 // r_vkShowVisBuffer: draws the IDs as colors into the window framebuffer
 void					VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd );
+// Code Modification - Depth Reuse: copies the visibility buffer's depth into the view's depth buffer; false = not possible, the
+// caller rasterizes every surface as before
+bool					VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd );
+// true: the copy holds the depth of view->drawSurfs[index], which needs no drawing for it
+bool					VK_Scene_DepthInVisBuffer( int index );
+bool					VK_Lighting_CanComposite( void );	// VK_Lighting_Composite will draw this view
+// End of Code Modification - Depth Reuse
 nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );

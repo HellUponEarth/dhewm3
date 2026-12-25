@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <nvrhi/nvrhi.h>
 #include <algorithm>	// Code Modification - Decal Order: std::sort
 #include <unordered_map>
+#include <unordered_set>	// Code Modification - Depth Reuse
 #include <vector>
 #include <meshoptimizer.h>
 
@@ -49,16 +50,24 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"	// Code Modification - Mood: mapName
 #include "renderer/BlendLayers.h"
+#include "renderer/RenderStats.h"	// Code Modification - Growing Model Memory: R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"	// Code Modification - Vulkan Renderer Stage 12
 
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_vkSceneVertexMB( "r_vkSceneVertexMB", "256", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"Vulkan renderer: size of the static vertex pool of the GPU scene in MB (needs vid_restart)", 16, 4096 );
+	"Vulkan renderer: size of the static vertex pool of the GPU scene in MB, it grows when needed (needs vid_restart)", 16, 4096 );
 idCVar r_vkSceneIndexMB( "r_vkSceneIndexMB", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"Vulkan renderer: size of the static index pool of the GPU scene in MB (needs vid_restart)", 8, 2048 );
+	"Vulkan renderer: size of the static index pool of the GPU scene in MB, it grows when needed (needs vid_restart)", 8, 2048 );
 idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"Vulkan renderer: size of the meshlet pools of the GPU scene in MB (needs vid_restart)", 16, 4096 );
+	"Vulkan renderer: size of the meshlet pools of the GPU scene in MB, they grow when needed (needs vid_restart)", 16, 4096 );
+// Code Modification - Growing Model Memory: the pools had a fixed size. With remade props and monsters Alpha Labs 1 filled the
+// vertex pool, and from then on every mesh seen for the first time was worked out and sent to the card again in every
+// frame, so the game got slower the further the player went (user's log, 2026-12-25).
+idCVar r_vkSceneMaxMB( "r_vkSceneMaxMB", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"Vulkan renderer: the memory for level and model meshes may grow to this many MB, then meshes unseen for long make room. 0 = a quarter of the card's memory, 1 = never grow", 0, 16384 );
+const int VK_EVICT_UNSEEN_FRAMES = 300;
+// End of Code Modification - Growing Model Memory
 // Code Modification - Animated Geometry: an animated model (md5 monsters and characters) gets a new vertex
 // cache block from the front end every frame it moves. Each was copied into the static pools, had meshlets built
 // on the CPU and got a new trace optimised static BLAS: 174 full BLAS builds a frame, 26-120 ms of GPU with 33
@@ -90,6 +99,10 @@ typedef struct {
 	uint32_t		numFullMeshlets;	// > 0: the meshlets hold levels, the first ones are the full mesh
 	// End of Code Modification - Cluster LOD
 	float			texCoordArea;	// Code Modification - Opacity Micromaps: mean area of a triangle in the picture
+	// Code Modification - Growing Model Memory
+	vertCache_t *	owner;			// the block it was copied from, NULL = a relief mesh (never dropped here)
+	uint64_t		usedSerial;		// last frame a view had it
+	// End of Code Modification - Growing Model Memory
 } vkStaticGeometry_t;
 
 typedef struct {
@@ -144,6 +157,7 @@ static struct {
 	uint32_t						nextLodTicket;
 	// End of Code Modification - Cluster LOD
 	bool							poolFullWarned;
+	uint64_t						evictSerial;	// Code Modification - Growing Model Memory: last frame that looked for unseen meshes
 
 	// per view data, built on the main thread, uploaded by the upload pass
 	std::vector<vkGpuInstance_t>	instances;
@@ -166,6 +180,10 @@ static struct {
 	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
 	// again (shadow casters, other passes) shares one copy, and the refit identity of each such geometry
 	std::unordered_map<const vertCache_t *, int>	freshAnimated;		// block -> index in geometries
+	// Code Modification - Depth Reuse
+	std::unordered_set<uint64_t>	ownDepth;			// meshes a later pass draws over with an equal depth test
+	std::vector<uint8_t>			depthInVisBuffer;	// per drawSurf of the view
+	// End of Code Modification - Depth Reuse
 	std::unordered_map<const vertCache_t *, int>	freshIndexCounts;	// Code Modification - Cheaper Monsters: block -> indexes of its full mesh
 	std::unordered_map<int, uint64_t>	refitKeys;			// index in geometries -> ( entity, surface ) identity
 	std::unordered_map<int, uint64_t>	refitVersions;		// Code Modification - Kept Pose Streaming: index in geometries -> source snapshot
@@ -228,6 +246,99 @@ static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint
 	buffer = VK_CreateSceneBuffer( name, size, stride, vertex, index, uav );
 }
 
+// Code Modification - Growing Model Memory ////////////////////////////////////////////////////////////
+static uint64_t VK_PoolBytes( void ) {
+	nvrhi::IBuffer *pools[5] = { vks.staticVertices, vks.staticIndexes, vks.meshlets, vks.meshletVertices, vks.meshletTriangles };
+	uint64_t bytes = 0;
+	for ( int i = 0; i < 5; i++ ) {
+		bytes += pools[i] ? pools[i]->getDesc().byteSize : 0;
+	}
+	return bytes;
+}
+
+// A larger buffer with the same contents. The copy goes into the frame list, after the writes that filled the old buffer and
+// in front of every pass that reads the new one; the binding sets follow, they are looked up by buffer.
+static bool VK_GrowPool( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count ) {
+	const uint64_t MB = 1024 * 1024;
+	const nvrhi::BufferDesc old = buffer->getDesc();
+	uint64_t limit = (uint64_t)r_vkSceneMaxMB.GetInteger() * MB;
+	if ( limit == 0 ) {
+		int used, budget, card;
+		R_Stats_VideoMemory( &used, &budget, &card );
+		limit = (uint64_t)card * MB / 4;
+	}
+	const uint64_t bytes = VK_PoolBytes();
+	if ( bytes >= limit ) {
+		return false;
+	}
+	// one storage buffer binding holds 4 GB at most, on some cards 2
+	const uint64_t most = Min( limit - bytes, 2048 * MB - Min( 2048 * MB, old.byteSize ) ) / old.structStride;
+	const uint64_t added = Min( Max( (uint64_t)alloc.Capacity() / 2, (uint64_t)count ), most );
+	if ( added < count ) {
+		return false;
+	}
+	nvrhi::BufferDesc desc = old;
+	desc.byteSize = ( (uint64_t)alloc.Capacity() + added ) * old.structStride;
+	nvrhi::BufferHandle larger = vkr.device->createBuffer( desc );
+	if ( !larger ) {
+		return false;
+	}
+	VK_FrameList()->copyBuffer( larger, 0, buffer, 0, (uint64_t)alloc.Capacity() * old.structStride );
+	buffer = larger;
+	vkRange_t range = { alloc.Capacity(), (uint32_t)added };
+	alloc.Grow( range );
+	common->Printf( "Vulkan: %s grew from %d to %d MB\n", old.debugName.c_str(), (int)( old.byteSize / MB ), (int)( desc.byteSize / MB ) );
+	return true;
+}
+
+static bool VK_PoolAlloc( nvrhi::BufferHandle &buffer, vkRangeAllocator &alloc, uint32_t count, vkRange_t &range ) {
+	return alloc.Alloc( count, range ) || ( count > 0 && VK_GrowPool( buffer, alloc, count ) && alloc.Alloc( count, range ) );
+}
+
+// The pools may not grow any more: the meshes that no view has had for longest leave. Their room returns when the frames
+// in flight are done, until then the new mesh is streamed. One that comes back into view is copied again.
+static void VK_EvictUnseen( uint32_t numVerts, uint32_t numIndexes ) {
+	if ( vks.evictSerial == vkr.frameSerial ) {
+		return;
+	}
+	vks.evictSerial = vkr.frameSerial;
+	std::vector<std::pair<uint64_t, int>> unseen;
+	for ( int i = 0; i < vks.slots.Num(); i++ ) {
+		const vkStaticGeometry_t &geo = vks.slots[i];
+		if ( geo.inUse && geo.owner && geo.usedSerial + VK_EVICT_UNSEEN_FRAMES < vkr.frameSerial ) {
+			unseen.push_back( std::make_pair( geo.usedSerial, i ) );
+		}
+	}
+	std::sort( unseen.begin(), unseen.end() );
+	// more than asked for, the free ranges are rarely in one piece
+	const uint64_t wantVerts = Max( (uint64_t)numVerts * 4, (uint64_t)vks.vertexAlloc.Capacity() / 16 );
+	const uint64_t wantIndexes = Max( (uint64_t)numIndexes * 4, (uint64_t)vks.indexAlloc.Capacity() / 16 );
+	uint64_t verts = 0, indexes = 0;
+	for ( size_t i = 0; i < unseen.size() && ( verts < wantVerts || indexes < wantIndexes ); i++ ) {
+		const vkStaticGeometry_t &geo = vks.slots[unseen[i].second];
+		vertCache_t *owner = geo.owner;
+		verts += geo.vertexes.count;
+		indexes += geo.indexes.count;
+		VK_Scene_FreeCacheBlock( owner->vkSceneGeometry );
+		owner->vkSceneGeometry = -1;
+	}
+}
+
+// room for a mesh in the static pools, before any work is put into it
+static bool VK_StaticRoom( uint32_t numVerts, uint32_t numIndexes ) {
+	if ( ( vks.vertexAlloc.HasRoom( numVerts ) || VK_GrowPool( vks.staticVertices, vks.vertexAlloc, numVerts ) )
+		&& ( vks.indexAlloc.HasRoom( numIndexes ) || VK_GrowPool( vks.staticIndexes, vks.indexAlloc, numIndexes ) ) ) {
+		return true;
+	}
+	VK_EvictUnseen( numVerts, numIndexes );
+	if ( !vks.poolFullWarned ) {
+		common->Warning( "Vulkan: the memory for meshes is full (%d MB), raise r_vkSceneMaxMB", (int)( VK_PoolBytes() >> 20 ) );
+		vks.poolFullWarned = true;
+	}
+	return false;
+}
+// End of Code Modification - Growing Model Memory /////////////////////////////////////////////////////
+
 /*
 ================================================================================================
 
@@ -275,6 +386,7 @@ void VK_Scene_Init( void ) {
 	vks.pendingFree.Clear();
 	vks.oldMeshlets.clear();	// Code Modification - Cluster LOD
 	vks.poolFullWarned = false;
+	vks.evictSerial = 0;	// Code Modification - Growing Model Memory
 	vks.prevTransforms.clear();
 	vks.lastViewSerial = 0;
 	memset( &vks.stats, 0, sizeof( vks.stats ) );
@@ -454,12 +566,12 @@ static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRa
 	if ( count == 0 ) {
 		return;
 	}
-	if ( !vks.meshletAlloc.Alloc( (uint32_t)count, meshletRange ) ) {
+	if ( !VK_PoolAlloc( vks.meshlets, vks.meshletAlloc, (uint32_t)count, meshletRange ) ) {
 		meshletRange.count = 0;
-	} else if ( !vks.meshletVertAlloc.Alloc( (uint32_t)data.verts.size(), vertRange ) ) {
+	} else if ( !VK_PoolAlloc( vks.meshletVertices, vks.meshletVertAlloc, (uint32_t)data.verts.size(), vertRange ) ) {
 		vks.meshletAlloc.Free( meshletRange );
 		meshletRange.count = 0;
-	} else if ( !vks.meshletTriAlloc.Alloc( (uint32_t)data.tris.size(), triRange ) ) {
+	} else if ( !VK_PoolAlloc( vks.meshletTriangles, vks.meshletTriAlloc, (uint32_t)data.tris.size(), triRange ) ) {
 		vks.meshletAlloc.Free( meshletRange );
 		vks.meshletVertAlloc.Free( vertRange );
 		meshletRange.count = 0;
@@ -489,21 +601,15 @@ static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRa
 static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets,
 		const idBounds &bounds ) {
 	vkRange_t vr, ir;
-	if ( !vks.vertexAlloc.Alloc( numVerts, vr ) ) {
-		if ( !vks.poolFullWarned ) {
-			common->Warning( "Vulkan: GPU scene vertex pool is full, raise r_vkSceneVertexMB" );
-			vks.poolFullWarned = true;
-		}
+	// Code Modification - Growing Model Memory: was a warning as soon as a pool was full
+	if ( !VK_StaticRoom( numVerts, numIndexes ) || !vks.vertexAlloc.Alloc( numVerts, vr ) ) {
 		return -1;
 	}
 	if ( !vks.indexAlloc.Alloc( numIndexes, ir ) ) {
 		vks.vertexAlloc.Free( vr );
-		if ( !vks.poolFullWarned ) {
-			common->Warning( "Vulkan: GPU scene index pool is full, raise r_vkSceneIndexMB" );
-			vks.poolFullWarned = true;
-		}
 		return -1;
 	}
+	// End of Code Modification - Growing Model Memory
 
 	// uploads are recorded into the frame list, which executes in front of the frame graph
 	nvrhi::ICommandList *cmd = VK_FrameList();
@@ -531,6 +637,8 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	geo.numIndexes = (int)numIndexes;
 	geo.bounds = bounds;
 	geo.freedSerial = 0;
+	geo.owner = NULL;					// Code Modification - Growing Model Memory
+	geo.usedSerial = vkr.frameSerial;	// Code Modification - Growing Model Memory
 	geo.lodTicket = 0;			// Code Modification - Cluster LOD
 	geo.numFullMeshlets = 0;	// Code Modification - Cluster LOD
 	// Code Modification - Opacity Micromaps: the vertexes aren't kept on this side
@@ -571,6 +679,11 @@ void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &d
 
 // copies a static block into the pools; -1 when they are full (the caller streams it instead)
 static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes, bool withMeshlets ) {
+	// Code Modification - Growing Model Memory: without room the meshlets were worked out for nothing, in every frame
+	if ( !VK_StaticRoom( (uint32_t)tri->numVerts, (uint32_t)tri->numIndexes ) ) {
+		return -1;
+	}
+	// End of Code Modification - Growing Model Memory
 	vkMeshletData_t meshlets;
 	if ( withMeshlets ) {	// Code Modification - Changing Meshes
 	// glIndex_t is a 32 bit int, the same bits as unsigned
@@ -579,6 +692,7 @@ static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, con
 	const int slot = VK_AddStaticSlot( verts, (uint32_t)tri->numVerts, indexes, (uint32_t)tri->numIndexes, meshlets, tri->bounds );
 	if ( slot >= 0 ) {
 		vks.slots[slot].indexSource = indexes;
+		vks.slots[slot].owner = block;	// Code Modification - Growing Model Memory
 		block->vkSceneGeometry = slot | ( vks.generation << VK_SLOT_GENERATION_SHIFT );
 	}
 	return slot;
@@ -720,7 +834,7 @@ static int VK_LodGeometry( const drawSurf_t *surf, int slot, const void *verts, 
 }
 
 bool VK_Scene_AllocIndexes( const uint32_t *indexes, uint32_t count, vkRange_t &range ) {
-	if ( !vks.initialized || !vks.indexAlloc.Alloc( count, range ) ) {
+	if ( !vks.initialized || !VK_PoolAlloc( vks.staticIndexes, vks.indexAlloc, count, range ) ) {	// Code Modification - Growing Model Memory
 		return false;
 	}
 	VK_FrameList()->writeBuffer( vks.staticIndexes, indexes, (size_t)count * sizeof( uint32_t ), (uint64_t)range.first * sizeof( uint32_t ) );
@@ -861,6 +975,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			// End of Code Modification - Cluster LOD
 			// End of Code Modification - Changing Meshes
 		}
+		// Code Modification - Growing Model Memory
+		if ( slot >= 0 ) {
+			vks.slots[slot].usedSerial = vkr.frameSerial;
+		}
+		// End of Code Modification - Growing Model Memory
 		if ( slot >= 0 && vks.slots[slot].indexSource == indexes && vks.slots[slot].numIndexes == tri->numIndexes ) {
 			// Code Modification - GPU Deformation: sway / flutter materials draw a moved copy
 			if ( surf->space && VK_Deform_Wanted( surf->material ) ) {
@@ -1607,7 +1726,75 @@ static bool VK_IsVisBufferSurface( const drawSurf_t *surf ) {
 }
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
+// Code Modification - Depth Reuse /////////////////////////////////////////////////////////////////////
+extern idCVar r_vkDepthReuse;
+
+static uint64_t VK_DepthKey( const drawSurf_t *surf ) {
+	return ( (uint64_t)(uintptr_t)surf->geo->ambientCache * 0x9e3779b97f4a7c15ull ) ^ (uint64_t)(uintptr_t)surf->space;
+}
+
+// meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility
+// buffer that share the mesh of one inside it (overlay shaders)
+static void VK_CollectOwnDepth( const viewDef_t *view ) {
+	vks.ownDepth.clear();
+	vks.depthInVisBuffer.assign( view->numDrawSurfs, 0 );
+	for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
+		if ( !vLight->lightShader || !( vLight->lightShader->IsFogLight() || vLight->lightShader->IsBlendLight() ) ) {
+			continue;
+		}
+		const drawSurf_t *lists[2] = { vLight->globalInteractions, vLight->localInteractions };
+		for ( int l = 0; l < 2; l++ ) {
+			for ( const drawSurf_t *surf = lists[l]; surf; surf = surf->nextOnLight ) {
+				if ( surf->geo ) {
+					vks.ownDepth.insert( VK_DepthKey( surf ) );
+				}
+			}
+		}
+	}
+	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
+		const drawSurf_t *surf = view->drawSurfs[i];
+		if ( surf->material && surf->space && surf->geo && !VK_IsVisBufferSurface( surf ) ) {
+			vks.ownDepth.insert( VK_DepthKey( surf ) );
+		}
+	}
+}
+
+// the stages VK_RenderShaderPasses will draw over the lit image
+static bool VK_HasForwardStage( const drawSurf_t *surf ) {
+	const idMaterial *material = surf->material;
+	if ( R_IsReflectiveGlass( surf ) ) {
+		return true;
+	}
+	const float *regs = surf->shaderRegisters;
+	if ( !material->HasAmbient() || !regs ) {
+		return false;
+	}
+	const int emissive = VK_Scene_EmissiveStage( surf );
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( i == emissive || stage->lighting != SL_AMBIENT || regs[ stage->conditionRegister ] == 0 ) {
+			continue;
+		}
+		const int blend = stage->drawStateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS );
+		if ( blend == ( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE ) ) {
+			continue;
+		}
+		const int *color = stage->color.registers;
+		if ( !stage->newStage && blend == ( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE ) && regs[color[0]] <= 0 && regs[color[1]] <= 0 && regs[color[2]] <= 0 ) {
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
+bool VK_Scene_DepthInVisBuffer( int index ) {
+	return (size_t)index < vks.depthInVisBuffer.size() && vks.depthInVisBuffer[index] != 0;
+}
+// End of Code Modification - Depth Reuse //////////////////////////////////////////////////////////////
+
 int VK_Scene_BuildView( const viewDef_t *view ) {
+	vks.depthInVisBuffer.clear();	// Code Modification - Depth Reuse
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
 		return -1;
 	}
@@ -1659,6 +1846,13 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_ClusterLod_Collect();	// Code Modification - Cluster LOD
 	// End of Code Modification - Mesh LOD
 	VK_Relief_BeginView( view, historyView );	// Code Modification - Texture Relief
+	// Code Modification - Depth Reuse: the depth pass of a mirror's view cuts off what is behind the mirror, the visibility
+	// buffer doesn't
+	const bool depthReuse = r_vkDepthReuse.GetBool() && view->numClipPlanes == 0;
+	if ( depthReuse ) {
+		VK_CollectOwnDepth( view );
+	}
+	// End of Code Modification - Depth Reuse
 
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		const drawSurf_t *surf = view->drawSurfs[i];
@@ -1774,6 +1968,16 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				}
 			}
 			// End of Code Modification - Lumen GI
+			// Code Modification - Depth Reuse
+			if ( depthReuse ) {
+				if ( ( inst.flags & ( VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_POLYGON_OFFSET ) )
+					|| vks.ownDepth.count( VK_DepthKey( surf ) ) || VK_HasForwardStage( surf ) ) {
+					inst.flags |= VK_INSTANCE_OWN_DEPTH;
+				} else {
+					vks.depthInVisBuffer[i] = 1;
+				}
+			}
+			// End of Code Modification - Depth Reuse
 		}
 		vkGpuSurface_t surface;
 		VK_BuildSurface( surf, surface );
