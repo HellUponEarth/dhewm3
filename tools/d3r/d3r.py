@@ -55,6 +55,10 @@ PATH_HINTS = (
     ("glass", ("glass", "window")), ("liquid", ("water", "liquid", "slime", "lava")),
     ("wood", ("wood",)), ("plastic", ("plastic", "rubber")),
 )
+# pictures with a lamp's glow painted across them, picked by eye
+LAMP_BANDS = ("textures/mcity/mchangar2", "textures/mcity/mchangar3", "textures/mcity/mchangar15")
+# small print the network can only guess at, drawn again: picture -> (text, left, top, right, bottom) in 0..1
+LETTERING = {"textures/decals/military_logo": ("UNION AEROSPACE", 0.177, 0.8285, 0.8165, 0.8605)}
 SMOOTH = ("lights/", "env/", "fonts/", "fogs/")     # soft gradients and glyphs: no network, it adds false edges
 
 
@@ -328,6 +332,8 @@ def make_set(s, img, net):
     ao = M.occlusion(hgt, r, wrap=wrap) ** 1.3
     spec = fit(M.upscale_color(img.evaluate(s.sprog)[..., :3], net, wrap), s.spec_fits) if s.sprog is not None else None
 
+    if s.dprog.leaves()[0].startswith(LAMP_BANDS):
+        color = M.lamp_bands(color)
     color = M.delight(color, shape, ao, tiles=wrap, wrap=wrap)
     rough, metal = M.roughness_metal(s.cls, color, spec, rough_src, wrap)
     color = M.base_color(color, spec, metal, wrap)
@@ -363,6 +369,9 @@ def make_cutout(job, img, net):
         return
     rgb = M.upscale_color(img.evaluate(prog)[..., :3], net, wrap)
     rgb = M.refine(rgb, img.evaluate(prog)[..., :3], net, wrap)
+    leaf = os.path.splitext(img.leaf(prog.leaves()[0]))[0]
+    if leaf in LETTERING:
+        rgb = M.lettering(rgb, *LETTERING[leaf])
     a = np.clip((rgb.max(-1) - 0.02) / 0.4, 0.0, 1.0)
     # 0.2: about what the wall underneath added
     img.save(rel, np.dstack([rgb / np.maximum(a, 0.1)[..., None] + 0.2, a]))

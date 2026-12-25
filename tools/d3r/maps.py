@@ -10,7 +10,7 @@ agree, which was checked by testing which sign makes them integrate to a surface
 """
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 SCALE = 4
 
@@ -136,6 +136,44 @@ def refine(up, original, net, wrap=True, unit=False):
     return normalize(big) if unit else np.clip(big, 0.0, 1.0)
 
 
+# strokes of the wide UAC letters in a 1 x 1 box, y down
+STROKES = {
+    "U": [[(0, 0), (0, .85), (.12, 1), (.88, 1), (1, .85), (1, 0)]], "N": [[(0, 1), (0, 0), (1, 1), (1, 0)]],
+    "I": [[(.5, 0), (.5, 1)]], "O": [[(.12, 0), (.88, 0), (1, .15), (1, .85), (.88, 1), (.12, 1), (0, .85), (0, .15), (.12, 0)]],
+    "A": [[(0, 1), (.5, 0), (1, 1)], [(.2, .68), (.8, .68)]], "E": [[(1, 0), (0, 0), (0, 1), (1, 1)], [(0, .5), (.9, .5)]],
+    "R": [[(0, 1), (0, 0), (.88, 0), (1, .15), (1, .42), (.88, .56), (0, .56)], [(.55, .56), (1, 1)]],
+    "S": [[(1, 0), (.12, 0), (0, .12), (0, .38), (.12, .5), (.88, .5), (1, .62), (1, .88), (.88, 1), (0, 1)]],
+    "P": [[(0, 1), (0, 0), (.88, 0), (1, .15), (1, .45), (.88, .6), (0, .6)]],
+    "C": [[(1, 0), (.12, 0), (0, .15), (0, .85), (.12, 1), (1, 1)]],
+}
+
+
+def lettering(rgb, text, x0, y0, x1, y1):
+    """draws one line of print again over a black background, in the colour the old print had"""
+    h, w = rgb.shape[:2]
+    k = 4
+    box = np.array([x0 * w, y0 * h, x1 * w, y1 * h])
+    pad = 0.35 * (box[3] - box[1])
+    X0, Y0, X1, Y1 = int(box[0] - pad), int(box[1] - pad), int(box[2] + pad), int(box[3] + pad)
+    im = Image.new("L", ((X1 - X0) * k, (Y1 - Y0) * k))
+    draw = ImageDraw.Draw(im)
+    widths = [{"I": 0.25, " ": 0.45}.get(c, 1.0) for c in text]
+    unit = (box[2] - box[0]) / (sum(widths) + 0.28 * (len(text) - 1))
+    line = 0.17 * (box[3] - box[1])
+    x = box[0]
+    for c, wide in zip(text, widths):
+        for s in STROKES.get(c, []):
+            pts = [((x + line / 2 + px * (wide * unit - line) - X0) * k, (box[1] + line / 2 + py * (box[3] - box[1] - line) - Y0) * k) for px, py in s]
+            draw.line(pts, fill=255, width=max(1, int(line * k)), joint="curve")
+        x += (wide + 0.28) * unit
+    m = np.asarray(im.resize((X1 - X0, Y1 - Y0), Image.BOX)).astype(np.float32)[..., None] / 255.0
+    old = rgb[Y0:Y1, X0:X1]
+    ink = np.percentile(old.reshape(-1, 3), 97, axis=0)
+    out = rgb.copy()
+    out[Y0:Y1, X0:X1] = ink * m
+    return out
+
+
 # --- heights and normals -----------------------------------------------------------------------------------
 
 def height_from_normals(n):
@@ -211,6 +249,23 @@ def occlusion(hgt, radius, dirs=8, wrap=True):
             horizon = np.maximum(horizon, slope * (1.0 - 0.7 * s / radius))
         acc += horizon / np.sqrt(1.0 + horizon * horizon)
     return np.clip(1.0 - acc / dirs, 0.0, 1.0)
+
+
+def lamp_bands(rgb):
+    """Takes out light that was painted as a soft band across a whole tile, like the lamp glow down the middle of
+    the hangar walls. Only for pictures chosen by eye: nothing in a picture tells such a glow from painted
+    panels, and evening those out ruins them."""
+    L = np.log(np.maximum(rgb, 0.0) + 0.02)
+    for axis in (0, 1):
+        p = np.median(L, axis=axis)
+        n = len(p)
+        g = np.exp(-2.0 * (np.pi * n / 16.0 * np.fft.rfftfreq(n)) ** 2)
+        soft = np.fft.irfft(np.fft.rfft(p, axis=0) * g[:, None], n, axis=0)
+        soft -= soft.mean(0)
+        L = L - (soft[None] if axis == 0 else soft[:, None]) * 0.9
+    out = np.exp(L) - 0.02
+    out *= lum(rgb).mean() / max(float(lum(out).mean()), 1e-4)
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
 # --- step 3: taking light and shadow out of the colour map -----------------------------------------------------
