@@ -94,7 +94,12 @@ private:
 	// Everything the thread touches is in the task, a copy: the game can free or replace the model any time.
 	idList<task_t *>		tasks;			// main thread only
 	int						nextId;
-	std::thread				thread;			// starts with the first hole
+	// Code Modification - Flesh Tearing: an explosion in a crowd is dozens of jobs. Each body has one at a time, so
+	// different threads never work on the same model.
+	enum { MAX_CARVE_THREADS = 4 };
+	std::thread				threads[MAX_CARVE_THREADS];	// start with the first hole
+	int						numThreads;
+	// End of Code Modification - Flesh Tearing
 	std::mutex				lock;
 	std::condition_variable	wake;
 	std::deque<task_t *>	queue;
@@ -441,6 +446,7 @@ void idModelCarverLocal::FreeNow( void ) {
 
 idModelCarverLocal::idModelCarverLocal( void ) {
 	nextId = 0;
+	numThreads = 0;
 	quit = false;
 }
 
@@ -553,8 +559,12 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 		task->done = true;
 		return task->id;
 	}
-	if ( !thread.joinable() ) {
-		thread = std::thread( &idModelCarverLocal::Run, this );
+	if ( numThreads == 0 ) {
+		// a quarter of the processor: the game, the renderer and the jobs of the engine need the rest
+		numThreads = idMath::ClampInt( 1, MAX_CARVE_THREADS, (int)std::thread::hardware_concurrency() / 4 );
+		for ( int i = 0; i < numThreads; i++ ) {
+			threads[i] = std::thread( &idModelCarverLocal::Run, this );
+		}
 	}
 	{
 		std::lock_guard<std::mutex> l( lock );
@@ -695,9 +705,10 @@ void idModelCarverLocal::Shutdown( void ) {
 		quit = true;
 	}
 	wake.notify_all();
-	if ( thread.joinable() ) {
-		thread.join();
+	for ( int i = 0; i < numThreads; i++ ) {
+		threads[i].join();
 	}
+	numThreads = 0;
 	FreeNow();	// Code Modification - Flesh Tearing
 	queue.clear();
 	for ( int i = 0; i < tasks.Num(); i++ ) {

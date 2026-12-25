@@ -66,11 +66,18 @@ Damage is added up for each area of a body. When an area has taken a good half o
 stretches with the shot and wobbles while the monster moves. At the full amount it rips off, splits into lumps or
 strips on the way, falls and stays lying there. More damage on the same spot tears deeper. Once the area took
 `g_tearBone` times as much, its bone breaks and the limb, the head or half of the body comes off as a ragdoll of
-its own. The living only lose arms, legs and their head, and nobody survives losing a leg or the head; bodies come
-apart anywhere. Final bosses keep their limbs, players never tear (single player only).
+its own. That goes for the living too; nobody survives losing the head, a leg or half the body. Final bosses keep
+their limbs, players never tear (single player only).
 
-Explosions hit every area that faces them. A body that would have been gibbed comes apart where it is, and what is
-left stays (`g_keepCorpses`). Each tear and cut pours 3D blood, and a torn belly spills the guts.
+The pellets of one shotgun blast count together, and `g_tearShotgun` times as much when at least five of them land in
+one place, so close blasts tear far more than distant ones. The health they take off is the same as ever. A hit
+that is at least twice as strong as the flesh goes right through the chest or belly along the line of the shot, and the
+flesh bursts out of a bigger wound in the back. More hits like that on the same torso tear the body in half. Limbs fly
+in the direction of the shot, the stronger the hit the faster (`g_tearThrow`).
+
+Explosions tear every area that faces them. What they kill, and any body lying close enough, is shredded into limbs and
+flesh thrown away from the blast. The cutting is spread over several frames, and what is left stays
+(`g_keepCorpses`). Each tear and cut pours 3D blood, and a torn belly spills the guts.
 
 The idea of small soft blocks with breakable joins follows Tim McGraw's "Mesh Mortal Kombat" (SIGGRAPH Real-Time
 Live 2024); the code is our own. That demo makes the whole character of voxels on the GPU. Here only the torn piece
@@ -82,6 +89,8 @@ a crowd costs nothing extra.
 | `g_tear` | 1 | tearing on; 0 = the original bodies |
 | `g_tearDamage` | 0.25 | damage an area takes before its flesh tears off, as a share of the monster's full health; lower = more gore |
 | `g_tearBone` | 2 | how many times more than the flesh the bone takes; 0 = limbs stay on |
+| `g_tearShotgun` | 3 | how much more a close shotgun blast tears than the same damage from other weapons; 1 = the same |
+| `g_tearThrow` | 1 | how fast torn off limbs fly; 0 = they just drop |
 | `g_tearSize` | 1 | size of the pieces |
 | `g_tearStretch` | 1 | how far flesh stretches before it splits: low = lumps, high = strips and big flaps |
 | `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
@@ -91,7 +100,7 @@ a crowd costs nothing extra.
 
 Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all), `mtr_carve_flesh` and
 `mtr_carve_stump`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
-off, 2 = the bone breaks. `goreGibTest <entity>` sets off an explosion next to it.
+off, 2 = the bone breaks, -1 = a close shotgun blast. `goreGibTest <entity>` sets off an explosion next to it.
 
 The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
 tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a

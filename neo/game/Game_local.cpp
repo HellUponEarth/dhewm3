@@ -3767,6 +3767,12 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			tearManager.Blast( ent, origin, *damageDef, damageScale );	// Code Modification - Flesh Tearing
 		}
 	}
+	// Code Modification - Flesh Tearing: what a rocket hits directly took its damage already and is left out above,
+	// but nothing is closer to the explosion
+	if ( ignoreDamage && ignoreDamage->fl.takedamage ) {
+		tearManager.Blast( ignoreDamage, origin, *damageDef, dmgPower );
+	}
+	// End of Code Modification - Flesh Tearing
 
 	// push physics objects
 	if ( push ) {

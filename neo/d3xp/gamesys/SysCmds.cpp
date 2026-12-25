@@ -897,7 +897,7 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 Cmd_TearTest_f
 
 tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
-taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks (see g_tearDebug).
+taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast (see g_tearDebug).
 ==================
 */
 static void Cmd_TearTest_f( const idCmdArgs &args ) {
