@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -69,6 +70,7 @@ md5GpuMesh_t::md5GpuMesh_t() {
 	usable = false;
 	vertexOffset = weightOffset = triangleOffset = indexOffset = 0;
 	weightError = 0.0f;
+	traceReady = false;	// Code Modification - Fast Model Traces
 	poolFirst = poolCount = 0;
 	generation = 0;
 }
@@ -164,6 +166,7 @@ static void R_PackGpuMesh( md5GpuMesh_t &mesh, const deformInfo_t *deform, const
 
 	const int stride = mesh.dominant ? 8 : 6;
 	const int numIndexes = deform->numIndexes;
+
 	mesh.vertexOffset = 0;
 	mesh.weightOffset = (uint32_t)( numVerts * stride );
 	mesh.triangleOffset = mesh.weightOffset + (uint32_t)numWeights * 5;
@@ -279,6 +282,222 @@ std::shared_ptr<md5GpuMesh_t> R_MD5_GpuMesh( const deformInfo_t *deform, const i
 	return R_FindGpuMesh( deform, generation, weights, weightIndex, numWeights, texCoords );
 }
 
+// Code Modification - Fast Model Traces: the box of a joint's weights in the space of the model
+static inline void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale ) {
+	const idVec3 center = box.bounds.GetCenter() * scale;
+	const idVec3 extents = ( box.bounds[1] - box.bounds[0] ) * ( 0.5f * idMath::Fabs( scale ) );
+	const float *m = joints[box.joint].ToFloatPtr();
+	idVec3 c, e;
+	for ( int r = 0; r < 3; r++ ) {
+		c[r] = m[r * 4 + 0] * center[0] + m[r * 4 + 1] * center[1] + m[r * 4 + 2] * center[2] + m[r * 4 + 3];
+		e[r] = idMath::Fabs( m[r * 4 + 0] ) * extents[0] + idMath::Fabs( m[r * 4 + 1] ) * extents[1] + idMath::Fabs( m[r * 4 + 2] ) * extents[2];
+	}
+	bounds.AddPoint( c - e );
+	bounds.AddPoint( c + e );
+}
+
+/*
+====================
+R_BuildTraceGroups
+
+Once per mesh, main thread. Triangles of the same joint that lie next to each other in the space of that joint stay
+together in every pose, which is what keeps the boxes small.
+====================
+*/
+static void R_AddTraceBoxes( std::vector<md5GpuMesh_t::jointBox_t> &boxes, size_t firstBox, int joint, const idBounds &bounds ) {
+	size_t b = firstBox;
+	while ( b < boxes.size() && boxes[b].joint != joint ) {
+		b++;
+	}
+	if ( b == boxes.size() ) {
+		md5GpuMesh_t::jointBox_t box;
+		box.joint = joint;
+		box.bounds.Clear();
+		boxes.push_back( box );
+	}
+	boxes[b].bounds.AddBounds( bounds );
+}
+
+static uint32_t R_SpreadBits( uint32_t v ) {	// 10 bits, two zeros between them
+	v = ( v | ( v << 16 ) ) & 0x030000FF;
+	v = ( v | ( v << 8 ) ) & 0x0300F00F;
+	v = ( v | ( v << 4 ) ) & 0x030C30C3;
+	v = ( v | ( v << 2 ) ) & 0x09249249;
+	return v;
+}
+
+static void R_BuildTraceGroups( const srfTriangles_t *tri ) {
+	const md5Pose_t &pose = *tri->pose;
+	md5GpuMesh_t &mesh = *pose.mesh;
+	mesh.traceReady = true;
+
+	std::unordered_map<int, const idBounds *> jointBounds;
+	for ( size_t i = 0; i < mesh.jointBoxes.size(); i++ ) {
+		jointBounds[mesh.jointBoxes[i].joint] = &mesh.jointBoxes[i].bounds;
+	}
+	const int numTris = tri->numIndexes / 3;
+	std::vector<std::pair<uint64_t, int>> order( numTris );
+	for ( int t = 0; t < numTris; t++ ) {
+		const uint32_t range = mesh.vertexWeights[tri->indexes[t * 3]];
+		const int first = (int)( range >> 8 ), count = (int)( range & 255 );
+		int best = first;
+		for ( int j = first + 1; j < first + count; j++ ) {
+			if ( pose.weights[j].w > pose.weights[best].w ) {
+				best = j;
+			}
+		}
+		const int joint = pose.weightIndex[best * 2] / (int)sizeof( idJointMat );
+		uint32_t code = 0;
+		const std::unordered_map<int, const idBounds *>::const_iterator it = jointBounds.find( joint );
+		if ( it != jointBounds.end() && pose.weights[best].w > 1e-6f ) {
+			const idVec3 offset = pose.weights[best].ToVec3() * ( 1.0f / pose.weights[best].w );
+			const idBounds &b = *it->second;
+			float size = 0.001f;	// the same scale in all directions keeps the groups round
+			for ( int k = 0; k < 3; k++ ) {
+				size = Max( size, b[1][k] - b[0][k] );
+			}
+			for ( int k = 0; k < 3; k++ ) {
+				code |= R_SpreadBits( (uint32_t)idMath::ClampFloat( 0.0f, 1023.0f, ( offset[k] - b[0][k] ) / size * 1023.0f ) ) << k;
+			}
+		}
+		order[t] = std::make_pair( ( (uint64_t)joint << 32 ) | code, t * 3 );
+	}
+	std::sort( order.begin(), order.end() );
+
+	mesh.traceTris.resize( numTris );
+	mesh.traceCorners.resize( numTris * 3 );
+	for ( int firstTri = 0; firstTri < numTris; ) {
+		md5GpuMesh_t::traceGroup_t group;
+		group.firstTri = (uint32_t)firstTri;
+		group.firstBox = (uint32_t)mesh.traceBoxes.size();
+		group.firstVert = (uint32_t)mesh.traceVerts.size();
+		// a group ends with its joint, a box over two joints that move apart would be large
+		int t = firstTri;
+		for ( ; t < numTris && t < firstTri + MD5_TRACE_GROUP && ( order[t].first >> 32 ) == ( order[firstTri].first >> 32 ); t++ ) {
+			mesh.traceTris[t] = order[t].second;
+			for ( int k = 0; k < 3; k++ ) {
+				const int v = tri->indexes[order[t].second + k];
+				size_t c = group.firstVert;
+				while ( c < mesh.traceVerts.size() && mesh.traceVerts[c] != v ) {
+					c++;
+				}
+				if ( c == mesh.traceVerts.size() ) {
+					mesh.traceVerts.push_back( v );
+					const uint32_t range = mesh.vertexWeights[v];
+					const int first = (int)( range >> 8 ), count = (int)( range & 255 );
+					for ( int j = first; j < first + count; j++ ) {
+						if ( pose.weights[j].w > 1e-6f ) {
+							R_AddTraceBoxes( mesh.traceBoxes, group.firstBox, pose.weightIndex[j * 2] / (int)sizeof( idJointMat ),
+								idBounds( pose.weights[j].ToVec3() * ( 1.0f / pose.weights[j].w ) ) );
+						}
+					}
+				}
+				mesh.traceCorners[t * 3 + k] = (uint8_t)( c - group.firstVert );
+			}
+		}
+		group.numTris = (uint32_t)( t - firstTri );
+		group.numBoxes = (uint32_t)mesh.traceBoxes.size() - group.firstBox;
+		group.numVerts = (uint32_t)mesh.traceVerts.size() - group.firstVert;
+		mesh.traceGroups.push_back( group );
+		firstTri = t;
+	}
+	const size_t numGroups = mesh.traceGroups.size();
+	const size_t groupsPerParent = 12;
+	for ( size_t g = 0; g < numGroups; g += groupsPerParent ) {
+		md5GpuMesh_t::traceGroup_t parent;
+		memset( &parent, 0, sizeof( parent ) );
+		parent.firstTri = (uint32_t)g;
+		parent.numTris = (uint32_t)( Min( g + groupsPerParent, numGroups ) - g );
+		parent.firstBox = (uint32_t)mesh.traceBoxes.size();
+		for ( size_t i = g; i < g + parent.numTris; i++ ) {
+			const md5GpuMesh_t::traceGroup_t group = mesh.traceGroups[i];
+			for ( uint32_t b = group.firstBox; b < group.firstBox + group.numBoxes; b++ ) {
+				const md5GpuMesh_t::jointBox_t box = mesh.traceBoxes[b];
+				R_AddTraceBoxes( mesh.traceBoxes, parent.firstBox, box.joint, box.bounds );
+			}
+		}
+		parent.numBoxes = (uint32_t)mesh.traceBoxes.size() - parent.firstBox;
+		mesh.traceParents.push_back( parent );
+	}
+}
+
+/*
+====================
+R_MD5_TraceGroups
+====================
+*/
+static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, const idJointMat *joints, float scale,
+		float margin, const idVec3 &start, const idVec3 &end, float &fraction ) {
+	idBounds bounds;
+	bounds.Clear();
+	const md5GpuMesh_t::jointBox_t *boxes = mesh.traceBoxes.data() + group.firstBox;
+	for ( uint32_t b = 0; b < group.numBoxes; b++ ) {
+		R_AddJointBox( bounds, boxes[b], joints, scale );
+	}
+	bounds.ExpandSelf( margin );
+	if ( !bounds.LineIntersection( start, end ) ) {
+		return false;
+	}
+	// where the line enters the box
+	fraction = 0.0f;
+	for ( int i = 0; i < 3; i++ ) {
+		const float dir = end[i] - start[i];
+		if ( idMath::Fabs( dir ) > 1e-3f ) {
+			fraction = Max( fraction, ( ( dir > 0.0f ? bounds[0][i] : bounds[1][i] ) - start[i] ) / dir );
+		}
+	}
+	return true;
+}
+
+bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius, std::vector<std::pair<float, int>> &groups ) {
+	groups.clear();
+	if ( !tri->pose ) {
+		return false;
+	}
+	const md5Pose_t &pose = *tri->pose;
+	const md5GpuMesh_t &mesh = *pose.mesh;
+	// room for rounding, and for vertexes whose weights don't add up to 1 exactly, see R_MD5_PoseOnGpu()
+	float reach = 0.0f;
+	for ( int i = 0; i < 3; i++ ) {
+		reach = Max( reach, Max( idMath::Fabs( tri->bounds[0][i] ), idMath::Fabs( tri->bounds[1][i] ) ) );
+	}
+	const float margin = radius + reach * mesh.weightError + 0.05f;
+	if ( !tri->bounds.Expand( margin ).LineIntersection( start, end ) ) {
+		return true;
+	}
+	if ( !mesh.traceReady ) {
+		R_BuildTraceGroups( tri );
+	}
+	const float scale = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
+	const idJointMat *joints = pose.joints.data();
+	float fraction;
+	for ( size_t p = 0; p < mesh.traceParents.size(); p++ ) {
+		const md5GpuMesh_t::traceGroup_t &parent = mesh.traceParents[p];
+		if ( !R_TraceGroupHit( mesh, parent, joints, scale, margin, start, end, fraction ) ) {
+			continue;
+		}
+		for ( uint32_t g = parent.firstTri; g < parent.firstTri + parent.numTris; g++ ) {
+			if ( R_TraceGroupHit( mesh, mesh.traceGroups[g], joints, scale, margin, start, end, fraction ) ) {
+				groups.push_back( std::make_pair( fraction, (int)g ) );
+			}
+		}
+	}
+	std::sort( groups.begin(), groups.end() );
+	return true;
+}
+// End of Code Modification - Fast Model Traces
+
+// Code Modification - Fast Model Traces
+std::shared_ptr<md5GpuMesh_t> R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
+		const idVec2 *texCoords ) {
+	const uint32_t generation = VK_Skin_Generation();
+	if ( generation == 0 || !r_vkGpuSkinning.GetBool() ) {
+		return std::shared_ptr<md5GpuMesh_t>();
+	}
+	return R_FindGpuMesh( deform, generation, weights, weightIndex, numWeights, texCoords );
+}
+// End of Code Modification - Fast Model Traces
+
 /*
 ====================
 R_MD5_PoseOnGpu
@@ -304,17 +523,7 @@ void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &
 	const float scale = skinScale != 0.0f ? skinScale : 1.0f;
 	tri->bounds.Clear();
 	for ( size_t i = 0; i < mesh->jointBoxes.size(); i++ ) {
-		const md5GpuMesh_t::jointBox_t &box = mesh->jointBoxes[i];
-		const idVec3 center = box.bounds.GetCenter() * scale;
-		const idVec3 extents = ( box.bounds[1] - box.bounds[0] ) * ( 0.5f * idMath::Fabs( scale ) );
-		const float *m = joints[box.joint].ToFloatPtr();
-		idVec3 c, e;
-		for ( int r = 0; r < 3; r++ ) {
-			c[r] = m[r * 4 + 0] * center[0] + m[r * 4 + 1] * center[1] + m[r * 4 + 2] * center[2] + m[r * 4 + 3];
-			e[r] = idMath::Fabs( m[r * 4 + 0] ) * extents[0] + idMath::Fabs( m[r * 4 + 1] ) * extents[1] + idMath::Fabs( m[r * 4 + 2] ) * extents[2];
-		}
-		tri->bounds.AddPoint( c - e );
-		tri->bounds.AddPoint( c + e );
+		R_AddJointBox( tri->bounds, mesh->jointBoxes[i], joints, scale );	// Code Modification - Fast Model Traces: shared
 	}
 	if ( mesh->weightError > 1e-4f ) {
 		float reach = 0.0f;

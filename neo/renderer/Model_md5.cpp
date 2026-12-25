@@ -1104,6 +1104,71 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 	return staticModel;
 }
 
+// Code Modification - Fast Model Traces
+/*
+====================
+idRenderModelMD5::TracePose
+
+The game's traces went against the snapshot that is drawn. A monster that moved since needs a new one, and the snapshot is
+rebuilt in place, so the first sight check of a tic waited until the render thread, and with it the graphics card and vsync,
+had finished the frame before. That undid the frame pipelining in every fight. The surfaces are the ones that
+InstantiateDynamicModel() makes and idRenderWorldLocal::ModelTrace() looks at.
+====================
+*/
+bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
+		struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const {
+	hit.fraction = 1.0f;
+	if ( purged || !ent->joints || ent->numJoints != joints.Num() || Com_IsQuake4() ) {
+		return false;
+	}
+	bool collisionSurface = false;
+	for ( int i = 0; i < meshes.Num() && !collisionSurface; i++ ) {
+		const idMaterial *shader = R_RemapShaderBySkin( meshes[i].shader, ent->customSkin, ent->customShader );
+		collisionSurface = shader && ( shader->IsDrawn() || shader->SurfaceCastsShadow() ) && ( shader->GetSurfaceFlags() & SURF_COLLISION );
+	}
+
+	static thread_local srfTriangles_t tri;		// its pose keeps the memory for the joints
+	bool traced = true;
+	for ( int i = 0; i < meshes.Num() && traced; i++ ) {
+		const idMD5Mesh &mesh = meshes[i];
+		const idMaterial *shader = R_RemapShaderBySkin( mesh.shader, ent->customSkin, ent->customShader );
+		if ( !shader || ( !shader->IsDrawn() && !shader->SurfaceCastsShadow() ) ) {
+			continue;
+		}
+		if ( collisionSurface ) {
+			if ( !( shader->GetSurfaceFlags() & SURF_COLLISION ) ) {
+				continue;
+			}
+		} else if ( !shader->IsDrawn() || ( shader->Coverage() != MC_OPAQUE && shader->Coverage() != MC_PERFORATED ) ) {
+			continue;
+		}
+		const std::shared_ptr<md5GpuMesh_t> traceMesh = R_MD5_TraceMesh( mesh.deformInfo, mesh.scaledWeights, mesh.weightIndex,
+			mesh.numWeights, mesh.texCoords.Ptr() );
+		if ( !traceMesh ) {
+			traced = false;		// used too seldom to be packed, or it can't be
+			break;
+		}
+		tri.numIndexes = mesh.deformInfo->numIndexes;
+		tri.indexes = mesh.deformInfo->indexes;
+		tri.numVerts = mesh.deformInfo->numOutputVerts;
+		R_MD5_PoseOnGpu( &tri, traceMesh, mesh.deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
+			mesh.scaledWeights, mesh.weightIndex, mesh.numWeights );
+		localTrace_t local;
+		local.fraction = 1.0f;
+		R_LocalTracePosed( local, start, end, radius, &tri );
+		if ( local.fraction < hit.fraction ) {
+			hit = local;
+			hitShader = shader;
+			hitJoint = mesh.NearestJoint( local.indexes[0], local.indexes[1], local.indexes[2] );
+		}
+	}
+	if ( tri.pose ) {
+		tri.pose->mesh.reset();		// a mesh goes with the last pose that uses it
+	}
+	return traced;
+}
+// End of Code Modification - Fast Model Traces
+
 /*
 ====================
 idRenderModelMD5::IsDynamicModel

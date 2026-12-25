@@ -1880,7 +1880,7 @@ TR_TRACE
 =============================================================
 */
 
-typedef struct {
+typedef struct localTrace_s {
 	float		fraction;
 	// only valid if fraction < 1.0
 	idVec3		point;
@@ -1889,6 +1889,7 @@ typedef struct {
 } localTrace_t;
 
 localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );
+bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );	// Code Modification - Fast Model Traces
 
 /*
 =============================================================

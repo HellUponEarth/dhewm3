@@ -42,6 +42,8 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Needs <atomic>, <memory> and <vector>, which have to come before the idlib headers.
 
+const int MD5_TRACE_GROUP = 32;		// Code Modification - Fast Model Traces: triangles
+
 // what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
 struct md5GpuMesh_t {
 	int							numVerts;		// output vertexes, mirrored ones included
@@ -59,6 +61,22 @@ struct md5GpuMesh_t {
 	};
 	std::vector<jointBox_t>		jointBoxes;
 	float						weightError;	// how far the weights of a vertex are from a sum of 1
+
+	// Code Modification - Fast Model Traces: made at the first trace. The triangles in groups that lie close together, each
+	// with the boxes of its own weights: a trace skips a group without posing any of its vertexes.
+	struct traceGroup_t {
+		uint32_t				firstBox, numBoxes;		// traceBoxes
+		uint32_t				firstVert, numVerts;	// traceVerts
+		uint32_t				firstTri, numTris;		// traceTris, and three traceCorners each
+	};
+	bool						traceReady;
+	std::vector<jointBox_t>		traceBoxes;
+	std::vector<traceGroup_t>	traceGroups;
+	std::vector<traceGroup_t>	traceParents;	// firstTri and numTris count groups here
+	std::vector<int>			traceVerts;
+	std::vector<uint8_t>		traceCorners;	// of the group's vertexes
+	std::vector<int>			traceTris;		// index of the first corner in tri->indexes
+	// End of Code Modification - Fast Model Traces
 
 	// owned by vk_skin.cpp (back end)
 	uint32_t					poolFirst, poolCount;
@@ -89,6 +107,14 @@ std::shared_ptr<md5GpuMesh_t>	R_MD5_GpuMesh( const deformInfo_t *deform, const i
 // keeps the pose with a surface that has its counts and indexes, and sets the bounds
 void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform,
 				const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights );
+
+// Code Modification - Fast Model Traces: the packed mesh for a trace, whatever its material is
+std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
+				const idVec2 *texCoords );
+// the groups of triangles a line of this radius can touch (tri->pose->mesh->traceGroups)
+// with the fraction of the line at which it reaches them, nearest first. False = has none, look at all triangles
+bool		R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius,
+				std::vector<std::pair<float, int>> &groups );
 
 // vk_skin.cpp: 0 = the GPU can't pose, otherwise changes when the pool was made anew
 uint32_t	VK_Skin_Generation( void );

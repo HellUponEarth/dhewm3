@@ -26,25 +26,246 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include <atomic>
+#include <memory>
+#include <utility>
+#include <vector>
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/GpuSkinning.h"	// Code Modification - Fast Model Traces
 
 //#define TEST_TRACE
 
+// Code Modification - Fast Model Traces: the test of one triangle, taken out of R_LocalTrace() unchanged so that both ways to
+// get at the vertexes share it
+static void R_TraceTriangle( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const idVec3 &startDir, const float radiusSqr,
+		const idPlane &plane, const idVec3 &v0, const idVec3 &v1, const idVec3 &v2, const glIndex_t *indexes ) {
+	float		d1, d2, f, d;
+	float		edgeLengthSqr;
+	idVec3		point;
+	idVec3		dir[3];
+	idVec3		cross;
+	idVec3		edge;
+
+	d1 = plane.Distance( start );
+	d2 = plane.Distance( end );
+
+	if ( d1 <= d2 ) {
+		return;		// comning at it from behind or parallel
+	}
+
+	if ( d1 < 0.0f ) {
+		return;		// starts past it
+	}
+
+	if ( d2 > 0.0f ) {
+		return;		// finishes in front of it
+	}
+
+	f = d1 / ( d1 - d2 );
+
+	if ( f < 0.0f ) {
+		return;		// shouldn't happen
+	}
+
+	if ( f >= hit.fraction ) {
+		return;		// have already hit something closer
+	}
+
+	// find the exact point of impact with the plane
+	point = start + f * startDir;
+
+	// see if the point is within the three edges
+	// if radius > 0 the triangle is expanded with a circle in the triangle plane
+
+	dir[0] = v0 - point;
+	dir[1] = v1 - point;
+
+	cross = dir[0].Cross( dir[1] );
+	d = plane.Normal() * cross;
+	if ( d > 0.0f ) {
+		if ( radiusSqr <= 0.0f ) {
+			return;
+		}
+		edge = v0 - v1;
+		edgeLengthSqr = edge.LengthSqr();
+		if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
+			return;
+		}
+		d = edge * dir[0];
+		if ( d < 0.0f ) {
+			edge = v0 - v2;
+			d = edge * dir[0];
+			if ( d < 0.0f ) {
+				if ( dir[0].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		} else if ( d > edgeLengthSqr ) {
+			edge = v1 - v2;
+			d = edge * dir[1];
+			if ( d < 0.0f ) {
+				if ( dir[1].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		}
+	}
+
+	dir[2] = v2 - point;
+
+	cross = dir[1].Cross( dir[2] );
+	d = plane.Normal() * cross;
+	if ( d > 0.0f ) {
+		if ( radiusSqr <= 0.0f ) {
+			return;
+		}
+		edge = v1 - v2;
+		edgeLengthSqr = edge.LengthSqr();
+		if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
+			return;
+		}
+		d = edge * dir[1];
+		if ( d < 0.0f ) {
+			edge = v1 - v0;
+			d = edge * dir[1];
+			if ( d < 0.0f ) {
+				if ( dir[1].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		} else if ( d > edgeLengthSqr ) {
+			edge = v2 - v0;
+			d = edge * dir[2];
+			if ( d < 0.0f ) {
+				if ( dir[2].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		}
+	}
+
+	cross = dir[2].Cross( dir[0] );
+	d = plane.Normal() * cross;
+	if ( d > 0.0f ) {
+		if ( radiusSqr <= 0.0f ) {
+			return;
+		}
+		edge = v2 - v0;
+		edgeLengthSqr = edge.LengthSqr();
+		if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
+			return;
+		}
+		d = edge * dir[2];
+		if ( d < 0.0f ) {
+			edge = v2 - v1;
+			d = edge * dir[2];
+			if ( d < 0.0f ) {
+				if ( dir[2].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		} else if ( d > edgeLengthSqr ) {
+			edge = v0 - v1;
+			d = edge * dir[0];
+			if ( d < 0.0f ) {
+				if ( dir[0].LengthSqr() > radiusSqr ) {
+					return;
+				}
+			}
+		}
+	}
+
+	// we hit it
+	hit.fraction = f;
+	hit.normal = plane.Normal();
+	hit.point = point;
+	hit.indexes[0] = indexes[0];
+	hit.indexes[1] = indexes[1];
+	hit.indexes[2] = indexes[2];
+}
+
+idCVar r_fastModelTrace( "r_fastModelTrace", "1", CVAR_RENDERER | CVAR_INTEGER,
+	"traces against animated models: 1 = pose only the parts of the model the line comes near, 0 = the drawn model, "
+	"2 = both, and report every difference (slow)", 0, 2 );
+
 /*
 =================
-R_LocalTrace
+R_LocalTracePosed
+
+A monster posed by the graphics card has no vertexes on the CPU. Posing all of them for one line made every sight
+check of a monster past a detailed one cost milliseconds, for the few triangles around the line. False = not such a surface.
+=================
+*/
+bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
+	static thread_local std::vector<std::pair<float, int>> groups;
+	if ( !R_MD5_TraceGroups( tri, start, end, radius, groups ) ) {
+		return false;
+	}
+	hit.fraction = 1.0f;
+	if ( groups.empty() ) {
+		return true;
+	}
+	// the planes of R_LocalTraceAll()
+	idPlane planes[4];
+	idVec3 startDir = end - start;
+	startDir.Normalize();
+	startDir.NormalVectors( planes[0].Normal(), planes[1].Normal() );
+	planes[0][3] = - start * planes[0].Normal();
+	planes[1][3] = - start * planes[1].Normal();
+	planes[2] = startDir;
+	planes[2][3] = - start * planes[2].Normal();
+	planes[3] = -startDir;
+	planes[3][3] = - end * planes[3].Normal();
+	startDir = end - start;
+	const float radiusSqr = Square( radius );
+	idDrawVert verts[MD5_TRACE_GROUP * 3];
+	byte cullBits[MD5_TRACE_GROUP * 3];
+	const md5GpuMesh_t &mesh = *tri->pose->mesh;
+	for ( size_t g = 0; g < groups.size(); g++ ) {
+		if ( groups[g].first > hit.fraction ) {
+			break;		// everything else is behind the hit
+		}
+		const md5GpuMesh_t::traceGroup_t &group = mesh.traceGroups[groups[g].second];
+		for ( uint32_t i = 0; i < group.numVerts; i++ ) {
+			verts[i].xyz = R_MD5_PosedVertex( tri, mesh.traceVerts[group.firstVert + i] );
+		}
+		byte totalOr;
+		SIMDProcessor->TracePointCull( cullBits, totalOr, radius, planes, verts, group.numVerts );
+		if ( ( ( totalOr ^ ( totalOr >> 4 ) ) & 3 ) || ( ( totalOr ^ ( totalOr >> 1 ) ) & 4 ) ) {
+			continue;
+		}
+		for ( uint32_t t = group.firstTri; t < group.firstTri + group.numTris; t++ ) {
+			const uint8_t *c = &mesh.traceCorners[t * 3];
+			const byte triOr = cullBits[c[0]] | cullBits[c[1]] | cullBits[c[2]];
+			if ( ( ( triOr ^ ( triOr >> 4 ) ) & 3 ) || ( ( triOr ^ ( triOr >> 1 ) ) & 4 ) ) {
+				continue;
+			}
+			const int corners[3] = { c[0], c[1], c[2] };
+			idPlane plane;
+			SIMDProcessor->DeriveTriPlanes( &plane, verts, group.numVerts, corners, 3 );
+			R_TraceTriangle( hit, start, end, startDir, radiusSqr, plane, verts[c[0]].xyz, verts[c[1]].xyz, verts[c[2]].xyz,
+				tri->indexes + mesh.traceTris[t] );
+		}
+	}
+	return true;
+}
+// End of Code Modification - Fast Model Traces
+
+/*
+=================
+R_LocalTraceAll
 
 If we resort the vertexes so all silverts come first, we can save some work here.
 =================
 */
-localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
+static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
 	int			i, j;
 	byte *		cullBits;
 	idPlane		planes[4];
 	localTrace_t	hit;
-	int			c_testEdges, c_testPlanes, c_intersect;
 	idVec3		startDir;
 	byte		totalOr;
 	float		radiusSqr;
@@ -89,10 +310,6 @@ localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float r
 	}
 
 	// scan for triangles that cross both planes
-	c_testPlanes = 0;
-	c_testEdges = 0;
-	c_intersect = 0;
-
 	radiusSqr = Square( radius );
 	startDir = end - start;
 
@@ -101,13 +318,6 @@ localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float r
 	}
 
 	for ( i = 0, j = 0; i < tri->numIndexes; i += 3, j++ ) {
-		float		d1, d2, f, d;
-		float		edgeLengthSqr;
-		idPlane *	plane;
-		idVec3		point;
-		idVec3		dir[3];
-		idVec3		cross;
-		idVec3		edge;
 		byte		triOr;
 
 		// get sidedness info for the triangle
@@ -125,160 +335,54 @@ localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float r
 			continue;
 		}
 
-		c_testPlanes++;
-
-		plane = &tri->facePlanes[j];
-		d1 = plane->Distance( start );
-		d2 = plane->Distance( end );
-
-		if ( d1 <= d2 ) {
-			continue;		// comning at it from behind or parallel
-		}
-
-		if ( d1 < 0.0f ) {
-			continue;		// starts past it
-		}
-
-		if ( d2 > 0.0f ) {
-			continue;		// finishes in front of it
-		}
-
-		f = d1 / ( d1 - d2 );
-
-		if ( f < 0.0f ) {
-			continue;		// shouldn't happen
-		}
-
-		if ( f >= hit.fraction ) {
-			continue;		// have already hit something closer
-		}
-
-		c_testEdges++;
-
-		// find the exact point of impact with the plane
-		point = start + f * startDir;
-
-		// see if the point is within the three edges
-		// if radius > 0 the triangle is expanded with a circle in the triangle plane
-
-		dir[0] = tri->verts[ tri->indexes[i+0] ].xyz - point;
-		dir[1] = tri->verts[ tri->indexes[i+1] ].xyz - point;
-
-		cross = dir[0].Cross( dir[1] );
-		d = plane->Normal() * cross;
-		if ( d > 0.0f ) {
-			if ( radiusSqr <= 0.0f ) {
-				continue;
-			}
-			edge = tri->verts[ tri->indexes[i+0] ].xyz - tri->verts[ tri->indexes[i+1] ].xyz;
-			edgeLengthSqr = edge.LengthSqr();
-			if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
-				continue;
-			}
-			d = edge * dir[0];
-			if ( d < 0.0f ) {
-				edge = tri->verts[ tri->indexes[i+0] ].xyz - tri->verts[ tri->indexes[i+2] ].xyz;
-				d = edge * dir[0];
-				if ( d < 0.0f ) {
-					if ( dir[0].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			} else if ( d > edgeLengthSqr ) {
-				edge = tri->verts[ tri->indexes[i+1] ].xyz - tri->verts[ tri->indexes[i+2] ].xyz;
-				d = edge * dir[1];
-				if ( d < 0.0f ) {
-					if ( dir[1].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			}
-		}
-
-		dir[2] = tri->verts[ tri->indexes[i+2] ].xyz - point;
-
-		cross = dir[1].Cross( dir[2] );
-		d = plane->Normal() * cross;
-		if ( d > 0.0f ) {
-			if ( radiusSqr <= 0.0f ) {
-				continue;
-			}
-			edge = tri->verts[ tri->indexes[i+1] ].xyz - tri->verts[ tri->indexes[i+2] ].xyz;
-			edgeLengthSqr = edge.LengthSqr();
-			if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
-				continue;
-			}
-			d = edge * dir[1];
-			if ( d < 0.0f ) {
-				edge = tri->verts[ tri->indexes[i+1] ].xyz - tri->verts[ tri->indexes[i+0] ].xyz;
-				d = edge * dir[1];
-				if ( d < 0.0f ) {
-					if ( dir[1].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			} else if ( d > edgeLengthSqr ) {
-				edge = tri->verts[ tri->indexes[i+2] ].xyz - tri->verts[ tri->indexes[i+0] ].xyz;
-				d = edge * dir[2];
-				if ( d < 0.0f ) {
-					if ( dir[2].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			}
-		}
-
-		cross = dir[2].Cross( dir[0] );
-		d = plane->Normal() * cross;
-		if ( d > 0.0f ) {
-			if ( radiusSqr <= 0.0f ) {
-				continue;
-			}
-			edge = tri->verts[ tri->indexes[i+2] ].xyz - tri->verts[ tri->indexes[i+0] ].xyz;
-			edgeLengthSqr = edge.LengthSqr();
-			if ( cross.LengthSqr() > edgeLengthSqr * radiusSqr ) {
-				continue;
-			}
-			d = edge * dir[2];
-			if ( d < 0.0f ) {
-				edge = tri->verts[ tri->indexes[i+2] ].xyz - tri->verts[ tri->indexes[i+1] ].xyz;
-				d = edge * dir[2];
-				if ( d < 0.0f ) {
-					if ( dir[2].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			} else if ( d > edgeLengthSqr ) {
-				edge = tri->verts[ tri->indexes[i+0] ].xyz - tri->verts[ tri->indexes[i+1] ].xyz;
-				d = edge * dir[0];
-				if ( d < 0.0f ) {
-					if ( dir[0].LengthSqr() > radiusSqr ) {
-						continue;
-					}
-				}
-			}
-		}
-
-		// we hit it
-		c_intersect++;
-
-		hit.fraction = f;
-		hit.normal = plane->Normal();
-		hit.point = point;
-		hit.indexes[0] = tri->indexes[i];
-		hit.indexes[1] = tri->indexes[i+1];
-		hit.indexes[2] = tri->indexes[i+2];
+		// Code Modification - Fast Model Traces
+		R_TraceTriangle( hit, start, end, startDir, radiusSqr, tri->facePlanes[j], tri->verts[ tri->indexes[i+0] ].xyz,
+			tri->verts[ tri->indexes[i+1] ].xyz, tri->verts[ tri->indexes[i+2] ].xyz, tri->indexes + i );
+		// End of Code Modification - Fast Model Traces
 	}
 
 
 #ifdef TEST_TRACE
 	trace_timer.Stop();
-	common->Printf( "testVerts:%i c_testPlanes:%i c_testEdges:%i c_intersect:%i msec:%u\n",
-					tri->numVerts, c_testPlanes, c_testEdges, c_intersect, trace_timer.Milliseconds() );
+	common->Printf( "testVerts:%i msec:%u
+", tri->numVerts, trace_timer.Milliseconds() );
 #endif
 
 	return hit;
 }
+
+// Code Modification - Fast Model Traces
+localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
+	const int mode = r_fastModelTrace.GetInteger();
+	localTrace_t hit;
+	if ( mode == 0 || !tri->pose ) {
+		return R_LocalTraceAll( start, end, radius, tri );
+	}
+	const double startTime = mode == 2 ? Sys_MillisecondsPrecise() : 0.0;
+	if ( !R_LocalTracePosed( hit, start, end, radius, tri ) ) {
+		return R_LocalTraceAll( start, end, radius, tri );
+	}
+	if ( mode == 2 ) {
+		static int count, hits, different;
+		static double fastMs, allMs;
+		const double middle = Sys_MillisecondsPrecise();
+		const localTrace_t all = R_LocalTraceAll( start, end, radius, tri );
+		fastMs += middle - startTime;
+		allMs += Sys_MillisecondsPrecise() - middle;
+		hits += all.fraction < 1.0f;
+		if ( idMath::Fabs( all.fraction - hit.fraction ) > 1e-4f || ( all.fraction < 1.0f && all.indexes[0] != hit.indexes[0] ) ) {
+			different++;
+			common->Printf( "r_fastModelTrace: fraction %f instead of %f, triangle at %d instead of %d\n", hit.fraction, all.fraction,
+				hit.fraction < 1.0f ? hit.indexes[0] : -1, all.fraction < 1.0f ? all.indexes[0] : -1 );
+		}
+		if ( ++count % 100 == 0 ) {
+			common->Printf( "r_fastModelTrace: %d traces, %d hits, %d different, %.3f ms each instead of %.3f ms, radius %.1f\n", count, hits, different,
+				fastMs / count, allMs / count, radius );
+		}
+	}
+	return hit;
+}
+// End of Code Modification - Fast Model Traces
 
 // Code Modification - Vulkan Renderer Stage 12: RB_DrawExpandedTriangles / RB_ShowTrace drew the
 // r_showTrace overlay with immediate mode GL; they went with the GL renderer

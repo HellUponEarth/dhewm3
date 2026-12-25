@@ -207,6 +207,11 @@ public:
 	virtual int					NearestJoint( int surfaceNum, int a, int b, int c ) const;
 	virtual int					GetSurfaceMask( const char *surfaceName ) const;	// Code Modification - Quake 4 Render Options
 
+	// Code Modification - Fast Model Traces: a trace in the space of the model against the joints the entity has now,
+	// without the drawn snapshot. False = can't, the snapshot is needed.
+	bool						TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
+									struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const;
+
 private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;

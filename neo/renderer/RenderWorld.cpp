@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/GuiModel.h"
 #include "renderer/RenderWorld_local.h"
 
+#include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
@@ -1286,6 +1287,50 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 	return pt;
 }
 
+// Code Modification - Fast Model Traces: 0 = not possible, trace the snapshot, 1 = traced, 2 = traced, but compare with the snapshot
+extern idCVar r_fastModelTrace;
+
+static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace ) {
+	// inside a view the snapshot is there already
+	if ( r_fastModelTrace.GetInteger() == 0 || tr.viewDef || !def->parms.joints || !def->parms.hModel ) {
+		return 0;
+	}
+	if ( def->parms.callback && R_IssueEntityDefCallback( def ) ) {
+		def->poseKept = true;		// the callback won't say it again, so the next view has to know
+	}
+	// The game may have blended this tic's joints before (a joint's position is enough), then its callback has nothing new to
+	// tell either and the snapshot still shows the tic before. The traces used to miss that. A fair comparison needs both alike.
+	if ( r_fastModelTrace.GetInteger() == 2 ) {
+		def->poseKept = true;
+	}
+	const idRenderModelMD5 *model = dynamic_cast<const idRenderModelMD5 *>( def->parms.hModel );
+	if ( !model ) {
+		return 0;
+	}
+	float modelMatrix[16];
+	idVec3 localStart, localEnd;
+	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, modelMatrix );
+	R_GlobalPointToLocal( modelMatrix, start, localStart );
+	R_GlobalPointToLocal( modelMatrix, end, localEnd );
+	localTrace_t hit;
+	const idMaterial *shader = NULL;
+	int joint = 0;
+	if ( !model->TracePose( &def->parms, localStart, localEnd, radius, hit, shader, joint ) ) {
+		return 0;
+	}
+	trace.fraction = 1.0f;
+	if ( hit.fraction < 1.0f ) {
+		trace.fraction = hit.fraction;
+		R_LocalPointToGlobal( modelMatrix, hit.point, trace.point );
+		trace.normal = hit.normal * def->parms.axis;
+		trace.material = shader;
+		trace.entity = &def->parms;
+		trace.jointNumber = joint;
+	}
+	return r_fastModelTrace.GetInteger();
+}
+// End of Code Modification - Fast Model Traces
+
 /*
 ===================
 idRenderWorldLocal::ModelTrace
@@ -1314,6 +1359,15 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	}
 
 	renderEntity_t *refEnt = &def->parms;
+
+	// Code Modification - Fast Model Traces
+	modelTrace_t poseTrace;
+	const int fastTrace = R_ModelTracePose( def, start, end, radius, poseTrace );
+	if ( fastTrace == 1 ) {
+		trace = poseTrace;
+		return ( trace.fraction < 1.0f );
+	}
+	// End of Code Modification - Fast Model Traces
 
 	model = R_EntityDefDynamicModel( def );
 	if ( !model ) {
@@ -1372,6 +1426,21 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 			trace.jointNumber = refEnt->hModel->NearestJoint( i, localTrace.indexes[0], localTrace.indexes[1], localTrace.indexes[2] );
 		}
 	}
+
+	// Code Modification - Fast Model Traces
+	if ( fastTrace == 2 ) {
+		static int count, different;
+		if ( idMath::Fabs( trace.fraction - poseTrace.fraction ) > 1e-4f || ( trace.fraction < 1.0f
+			&& ( trace.jointNumber != poseTrace.jointNumber || trace.material != poseTrace.material || !trace.normal.Compare( poseTrace.normal, 0.01f ) ) ) ) {
+			different++;
+			common->Printf( "r_fastModelTrace: pose trace %f joint %d instead of %f joint %d\n", poseTrace.fraction, poseTrace.jointNumber,
+				trace.fraction, trace.jointNumber );
+		}
+		if ( ++count % 100 == 0 ) {
+			common->Printf( "r_fastModelTrace: %d pose traces, %d different\n", count, different );
+		}
+	}
+	// End of Code Modification - Fast Model Traces
 
 	return ( trace.fraction < 1.0f );
 }
