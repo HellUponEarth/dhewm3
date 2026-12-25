@@ -672,6 +672,10 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->magFilter = GL_LINEAR;
 		obj->wrapS = obj->wrapT = GL_REPEAT;
 		obj->anisotropy = 1.0f;
+		// Code Modification - Glowing Screens: "not known" until the pixels arrive. BC7 and copied pictures never set it: what
+		// was in the memory (even NaN) became the light of a monitor, and whole rooms turned green, blue or white
+		memset( obj->average, 0, sizeof( obj->average ) );
+		// End of Code Modification - Glowing Screens
 		vkTextures[name] = obj;
 		textures[i] = name;
 	}
@@ -887,8 +891,9 @@ static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, in
 	}
 }
 
-// BC1 and BC3: the middle of each block's end colours. BC7 keeps the grey it started with.
-static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes ) {
+// BC1, BC2 and BC3: the middle of each block's end colours. BC7 stays "not known". BC2 (half of id's precompressed files) counts
+// its alpha as solid: its 16 values per block aren't worth reading for this.
+static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes, bool endAlpha ) {
 	const int bw = ( width + 3 ) / 4, bh = ( height + 3 ) / 4;
 	const int stepX = Max( 1, bw / 16 ), stepY = Max( 1, bh / 16 );
 	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -903,7 +908,7 @@ static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, in
 				sum[1] += ( ( c >> 5 ) & 63 ) * ( 0.5f / 63.0f );
 				sum[2] += ( c & 31 ) * ( 0.5f / 31.0f );
 			}
-			sum[3] += blockBytes == 16 ? ( block[0] + block[1] ) * ( 0.5f / 255.0f ) : 1.0f;
+			sum[3] += endAlpha ? ( block[0] + block[1] ) * ( 0.5f / 255.0f ) : 1.0f;
 		}
 	}
 	for ( int c = 0; c < 4 && count > 0; c++ ) {
@@ -993,8 +998,8 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 	int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
 	if ( data && imageSize >= needed ) {
 		// Code Modification - Glowing Screens
-		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
-			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes );
+		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC2_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
+			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes, fmt.format == nvrhi::Format::BC3_UNORM );
 		}
 		// End of Code Modification - Glowing Screens
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, 1, (const byte *)data, fmt.blockBytes );
