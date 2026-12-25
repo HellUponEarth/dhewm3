@@ -2174,6 +2174,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		// Code Modification - Render Thread: the render snapshot, the entityDef is only an identity here
 		if ( space->entityDef ) {
 			inst.entity = (uint32_t)space->entityIndex + 1;
+			inst.area = (uint32_t)( space->worldArea + 1 );	// Code Modification - Light Reach
 			if ( space->noShadow ) {
 				inst.flags |= VK_INSTANCE_NO_SHADOWS;
 			}

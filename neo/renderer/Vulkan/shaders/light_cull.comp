@@ -10,11 +10,41 @@ layout( local_size_x = 16, local_size_y = 16 ) in;
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
 layout( set = 0, binding = 2 ) uniform utexture2D ids;
+// Code Modification - Light Reach: which instance a pixel shows
+layout( std430, set = 0, binding = 3 ) readonly buffer Instances { Instance instances[]; };
+layout( std430, set = 0, binding = 4 ) readonly buffer Clusters { Cluster clusters[]; };
+// End of Code Modification - Light Reach
 layout( std430, set = 0, binding = 384 ) writeonly buffer TileLights { uint tileLights[]; };
 
 shared uint minDepthBits;
 shared uint maxDepthBits;
 shared uint tileCount;
+// Code Modification - Light Reach: a tile at the edge of a pillar has pixels near and far and nothing between them, where most of
+// the lights hang that its depth range let through
+const float DEPTH_SLICES = 32.0;
+shared uint depthMask;		// bit n: a pixel in slice n of the tile's depth range
+shared uint areaBits[2];	// the areas of the level its pixels are in
+
+uint DepthSlice( float z, float zMin, float zMax ) {
+	return uint( clamp( ( z - zMin ) / max( zMax - zMin, 1e-3 ) * DEPTH_SLICES, 0.0, DEPTH_SLICES - 1.0 ) );
+}
+
+// is a part of the tile between two view distances on the outer side of one of the light volume's planes?
+// The same volume as LightContains(), which every pixel asks, so no pixel loses a light.
+bool TileOutside( Light l, ivec2 tileMin, float z0, float z1 ) {
+	uint o0 = 0x7fu;
+	for ( uint c = 0u; c < 8u; c++ ) {
+		// half a pixel around the pixel centers
+		vec2 corner = vec2( tileMin ) + vec2( ( c & 1u ) != 0u ? float( LIGHT_TILE ) : 0.0, ( c & 2u ) != 0u ? float( LIGHT_TILE ) : 0.0 );
+		vec2 ndc = vec2( corner.x * lc.renderSize.z * 2.0 - 1.0, 1.0 - corner.y * lc.renderSize.w * 2.0 );
+		vec4 p = vec4( ReconstructPosition( ndc, ( c & 4u ) != 0u ? z1 : z0 ), 1.0 );
+		float q = dot( l.projectQ, p ), s = dot( l.volumeS, p ), t = dot( l.volumeT, p ), f = dot( l.falloff, p );
+		o0 &= ( q <= 0.0 ? 1u : 0u ) | ( s < 0.0 ? 2u : 0u ) | ( s > q ? 4u : 0u ) | ( t < 0.0 ? 8u : 0u )
+			| ( t > q ? 16u : 0u ) | ( f < 0.0 ? 32u : 0u ) | ( f > 1.0 ? 64u : 0u );
+	}
+	return o0 != 0u;
+}
+// End of Code Modification - Light Reach
 
 void main() {
 	uint local = gl_LocalInvocationIndex;
@@ -22,16 +52,46 @@ void main() {
 		minDepthBits = 0x7f7fffffu;		// FLT_MAX: positive floats order like their bits
 		maxDepthBits = 0u;
 		tileCount = 0u;
+		// Code Modification - Light Reach
+		depthMask = 0u;
+		areaBits[0] = areaBits[1] = 0u;
+		// End of Code Modification - Light Reach
 	}
 	barrier();
 
 	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
-	if ( all( lessThan( pixel, ivec2( lc.renderSize.xy ) ) ) && texelFetch( ids, pixel, 0 ).r != VIS_EMPTY ) {
+	// Code Modification - Light Reach
+	uint id = all( lessThan( pixel, ivec2( lc.renderSize.xy ) ) ) ? texelFetch( ids, pixel, 0 ).r : VIS_EMPTY;
+	float pixelDepth = 0.0;
+	if ( id != VIS_EMPTY ) {
+	// End of Code Modification - Light Reach
 		uint bits = floatBitsToUint( max( texelFetch( viewDepth, pixel, 0 ).r, 0.0 ) );
 		atomicMin( minDepthBits, bits );
 		atomicMax( maxDepthBits, bits );
+		// Code Modification - Light Reach
+		pixelDepth = uintBitsToFloat( bits );
+		if ( ( lc.options.x & LIGHTING_AREAS ) != 0u ) {
+			uint area = instances[clusters[id >> VIS_TRI_BITS].instance].area;
+			if ( area == 0u ) {
+				// not a part of the level: it can stand in a doorway
+				atomicOr( areaBits[0], 0xffffffffu );
+				atomicOr( areaBits[1], 0xffffffffu );
+			} else {
+				area = ( area - 1u ) & 63u;
+				atomicOr( areaBits[area >> 5u], 1u << ( area & 31u ) );
+			}
+		}
+		// End of Code Modification - Light Reach
 	}
 	barrier();
+
+	// Code Modification - Light Reach
+	bool tight = ( lc.options.x & LIGHTING_TIGHT ) != 0u;
+	if ( tight && id != VIS_EMPTY ) {
+		atomicOr( depthMask, 1u << DepthSlice( pixelDepth, uintBitsToFloat( minDepthBits ), uintBitsToFloat( maxDepthBits ) ) );
+	}
+	barrier();
+	// End of Code Modification - Light Reach
 
 	uint tile = gl_WorkGroupID.x + gl_WorkGroupID.y * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
@@ -49,9 +109,24 @@ void main() {
 			if ( l.depthRange.x > zMax || l.depthRange.y < zMin ) {
 				continue;
 			}
+			// Code Modification - Light Reach
+			if ( tight ) {
+				float z0 = max( zMin, l.depthRange.x ), z1 = min( zMax, l.depthRange.y );
+				uint first = DepthSlice( z0, zMin, zMax ), last = DepthSlice( z1, zMin, zMax );
+				uint range = ( 0xffffffffu << first ) & ( 0xffffffffu >> ( 31u - last ) );
+				if ( ( depthMask & range ) == 0u || TileOutside( l, tileMin, z0, z1 ) ) {
+					continue;
+				}
+			}
+			uint entry = i;
+			if ( ( lc.options.x & LIGHTING_AREAS ) != 0u && ( l.areas.x | l.areas.y ) != 0u
+				&& ( ( l.areas.x & areaBits[0] ) | ( l.areas.y & areaBits[1] ) ) == 0u ) {
+				entry |= TILE_LIGHT_DARK;
+			}
+			// End of Code Modification - Light Reach
 			uint slot = atomicAdd( tileCount, 1u );
 			if ( slot < lc.counts.w ) {
-				tileLights[base + 1u + slot] = i;
+				tileLights[base + 1u + slot] = entry;
 			}
 		}
 	}

@@ -62,7 +62,7 @@ struct Instance {
 	uint	persistentId;	// stable across frames (last frame visibility), see vk_scene.cpp
 	uint	alphaTexture;	// perforated: bindless slot | sampler << 24 of the alpha tested stage
 	float	alphaRef;		// perforated: alpha test reference
-	uint	pad;
+	uint	area;			// Code Modification - Light Reach: the area of the level this is the geometry of + 1, 0 = anything else
 	// Code Modification - Alpha Textures: the alpha tested stage's texture matrix (scale, scroll, rotate)
 	vec4	alphaMatrix[2];	// s, t rows: dot( row.xy, st ) + row.w
 	// End of Code Modification - Alpha Textures

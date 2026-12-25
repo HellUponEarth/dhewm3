@@ -64,6 +64,12 @@ idCVar r_vkBlasRefitRebuild( "r_vkBlasRefitRebuild", "30", CVAR_RENDERER | CVAR_
 idCVar r_vkBlasBatch( "r_vkBlasBatch", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: one barrier for all BLAS builds of a view, so the GPU runs them side by side; 0 = a barrier per build" );
 // End of Code Modification - Cheaper Monsters
+// Code Modification - Async BLAS Builds: for a crowd of monsters the builds are among the longest passes of a frame, and the
+// graphics queue could do nothing else meanwhile. No graphics work needs them before the lighting. Both queues share the
+// card's memory bandwidth, so the passes beside them get a little slower; without a compute only queue nothing changes.
+idCVar r_vkAsyncBlas( "r_vkAsyncBlas", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: build the ray tracing structures on the async compute queue, while the graphics queue draws the visibility buffer and the materials; 0 = one after the other" );
+// End of Code Modification - Async BLAS Builds
 idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
@@ -682,7 +688,13 @@ int VK_RT_AddPasses( int scenePass ) {
 	int blasPass = -1;
 	const bool compacting = VK_BlasCompact_EndView();	// Code Modification - Ray Tracing Memory
 	if ( !vkrt.builds.empty() || compacting || VK_Micromap_HasWork() ) {	// Code Modification - Opacity Micromaps: + HasWork
-		blasPass = VK_Graph_AddPass( "BLAS builds", VKQ_GRAPHICS, VK_BlasPass, NULL );
+		// Code Modification - Async BLAS Builds
+		const bool async = r_vkAsyncBlas.GetBool() && vkr.asyncCompute && !VK_Micromap_HasWork();	// micromaps sample textures the graphics queue owns
+		blasPass = VK_Graph_AddPass( "BLAS builds", async ? VKQ_ASYNC : VKQ_GRAPHICS, VK_BlasPass, NULL );
+		if ( async ) {
+			VK_Graph_CountAsync( blasPass );
+		}
+		// End of Code Modification - Async BLAS Builds
 		VK_Graph_DependsOn( blasPass, scenePass );
 	}
 	int tlasPass = VK_Graph_AddPass( "TLAS build", VKQ_ASYNC, VK_TlasPass, NULL );

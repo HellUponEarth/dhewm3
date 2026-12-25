@@ -53,6 +53,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	poseSliceShader			= NULL;
 	poseSliceOverlay		= NULL;
 	// End of Code Modification - Monster Crowds
+	worldArea				= -1;	// Code Modification - Light Reach
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
@@ -123,6 +124,10 @@ idRenderLightLocal::idRenderLightLocal() {
 	lightShader				= NULL;
 	falloffImage			= NULL;
 	globalLightOrigin		= vec3_zero;
+	// Code Modification - Light Reach
+	reachAreas				= 0;
+	reachRadius				= -1.0f;
+	// End of Code Modification - Light Reach
 	frustumTris				= NULL;
 	numShadowFrustums		= 0;
 	viewCount				= 0;

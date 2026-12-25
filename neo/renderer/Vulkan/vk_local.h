@@ -438,6 +438,10 @@ void					VK_Graph_Begin( void );
 int						VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data );
 // pass may only start once mustFinish (an earlier pass on the other queue) finished
 void					VK_Graph_DependsOn( int pass, int mustFinish );
+// Code Modification - Async BLAS Builds: an async pass whose time the frame has to wait for as far as the graphics passes beside it are
+// shorter; the dynamic resolution counts that part
+void					VK_Graph_CountAsync( int pass );
+// End of Code Modification - Async BLAS Builds
 // records all passes and submits them after the commands the frame list recorded so far
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
@@ -558,7 +562,7 @@ typedef struct {
 	uint32_t	persistentId;	// stable across frames, indexes the last frame visibility bits
 	uint32_t	alphaTexture;	// perforated: bindless slot | sampler << 24
 	float		alphaRef;		// perforated: alpha test reference
-	uint32_t	pad;
+	uint32_t	area;			// Code Modification - Light Reach: the area of the level this is the geometry of + 1, 0 = anything else
 	// Code Modification - Alpha Textures: perforated: the alpha tested stage's texture matrix (s and t rows)
 	float		alphaMatrix[2][4];
 	// End of Code Modification - Alpha Textures
@@ -919,7 +923,8 @@ typedef struct {
 	uint32_t	flags;				// VK_LIGHT_*
 	uint32_t	pad;				// Code Modification - Lumen GI: which light and stage this is, the same every frame (CPU only)
 	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
-	float		depthRange[4];		// min, max view distance of the light volume
+	float		depthRange[2];		// min, max view distance of the light volume
+	uint32_t	areas[2];			// Code Modification - Light Reach: viewLight_t::reachAreas
 	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix (LightContains)
 	float		volumeS[4];
 	float		volumeT[4];
