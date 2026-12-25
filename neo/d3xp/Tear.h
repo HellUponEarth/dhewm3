@@ -1,0 +1,213 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+#ifndef __GAME_TEAR_H__
+#define __GAME_TEAR_H__
+
+#include "renderer/ModelCarve.h"
+#include "AFEntity.h"
+#include "BloodFluid.h"
+
+// Code Modification - Flesh Tearing: the gore of every monster and body comes from this one system.
+//
+// Damage is added up for each area of a body, about as big as the piece that comes off there. An area that took
+// about half of what it can stand comes loose, one that took all of it is torn off as a soft body ( Flesh.h ) and
+// leaves a hole with flesh inside. When the area goes on taking damage the bone in it breaks: the mesh and the
+// articulated figure are cut there, and the arm, leg, head or half of the body on the far side becomes an
+// idCarvedPiece, a ragdoll that can be shot to pieces the same way. Explosions damage several areas at once.
+// 3D blood ( BloodFluid.h ) comes out of all of it.
+//
+// How much an area can stand is a share of the monster's full health ( g_tearDamage ), so nothing is set up for
+// single monsters. The older spheres and boxes for each weapon, the wound pictures around them, scripted
+// dismemberment and stump meshes are gone: all they did follows from the damage now.
+//
+// The engine ( renderer/ModelCarve.h ) does the mesh work on a thread of its own; the flesh comes off a frame or two
+// after the hit. What a body lost is kept in its spawnArgs ( carve_* ), which savegames store already.
+class idAnimatedEntity;
+class idAFEntity_Base;
+class idActor;
+class idTornFlesh;
+
+class idTearManager {
+public:
+						idTearManager( void );
+
+	void				Clear( void );
+	static void			Precache( void );
+	// once per game frame: works off the hits
+	void				Think( void );
+
+	// a hit on a bleeding surface ( idAnimatedEntity::AddLocalDamageEffect ), everything in joint space
+	void				Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin, const idVec3 &localDir, const idDict &damageDef );
+	// a hit on a separate head model ( idAFAttachment::AddDamageEffect )
+	void				HitAttachment( idAnimatedEntity *ent, idEntity *body, const trace_t &collision, const idVec3 &velocity, const char *damageDefName );
+	// an explosion hurt ent ( idGameLocal::RadiusDamage )
+	void				Blast( idEntity *ent, const idVec3 &origin, const idDict &damageDef, float damageScale );
+	// a body that would have burst into gibs, or was killed by an explosion, comes apart instead
+	void				TearApart( idAFEntity_Base *ent, const idVec3 &dir, const idDict *damageDef );
+	// after idActor::Damage: who gets the kill when a head comes off, and the guts of a shot that kills
+	void				Damaged( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location );
+	// joint went with a part that came off
+	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
+
+	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone
+	void				Test( idEntity *target, float amount );
+
+	// a savegame was loaded ( idAnimatedEntity::Restore )
+	void				Restore( idAnimatedEntity *ent );
+	void				FreeModel( idAnimatedEntity *ent );
+	// the entity gets another model: its holes don't fit any more
+	void				Forget( idAnimatedEntity *ent );
+
+	// for idTornFlesh
+	static idModelCarver *Carver( void );
+	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
+	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
+	void				AddFlesh( idTornFlesh *piece );
+
+	// a hit on a separate head model is passed on to the body, which must not get a second hole
+	bool				ignoreHits;
+
+private:
+	typedef struct tearHit_s {
+		idEntityPtr<idEntity> ent;
+		jointHandle_t	joint;
+		idVec3			localOrigin;
+		idVec3			localDir;
+		idVec3			origin;		// world space when it was added, to join pellets
+		int				time;
+		float			damage;
+		bool			forced;		// this area is torn whatever it took before ( TearApart )
+		jointHandle_t	limb;		// not a hit, the body is cut above this joint; localDir is in world space then
+	} tearHit_t;
+
+	// how much each part of a body took. Not saved: a loaded game starts to count again.
+	typedef struct tearArea_s {
+		jointHandle_t	joint;
+		idVec3			localOrigin;
+		float			damage;
+		int				tears;
+		bool			bone;		// broken
+	} tearArea_t;
+	typedef struct tearBody_s {
+		idEntityPtr<idEntity> ent;
+		idEntityPtr<idEntity> attacker;
+		idList<tearArea_t> areas;
+	} tearBody_t;
+
+	enum {
+		STEP_TEAR,					// a piece of flesh
+		STEP_LIMB,					// finds the place where a limb comes off
+		STEP_SPLIT
+	};
+	typedef struct tearTask_s {
+		int				job;		// of idModelCarver
+		int				step;
+		tearHit_t		hit;
+		const idRenderModel *model;	// the job is void when the body has another one by now
+		carveOp_t		op;			// STEP_TEAR
+		float			radius;
+		bool			off;		// torn off, not only loose
+		float			force;
+		jointHandle_t	limb;		// STEP_TEAR: comes off when the piece itself doesn't break a bone
+		carveCut_t		cut;		// STEP_SPLIT
+		idVec3			dir;		// where the part flies to
+		float			push;
+	} tearTask_t;
+
+	typedef struct splitPlan_s {
+		byte			farJoint[MAX_CARVE_JOINTS];		// comes off
+		byte			cutBodyJoint[MAX_CARVE_JOINTS];	// moves with the ragdoll body that is cut
+		int				cutBodyMod;
+		idStr			cutName;
+		idStrList		nearBodies;
+		idStrList		farBodies;
+		idStr			farBase;
+		bool			farKeepsCutBody;
+		carveOp_t		nearOp;
+		carveOp_t		farOp;
+	} splitPlan_t;
+
+	idList<tearHit_t>	hits;
+	idList<tearTask_t>	tasks;
+	idList<tearBody_t>	bodies;
+	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
+	bool				warned;
+
+	static bool			CanTear( idAnimatedEntity *ent );
+	static float		FullHealth( idAnimatedEntity *ent );
+	static float		Strength( idAnimatedEntity *ent );
+	static float		BoneStrength( idAnimatedEntity *ent );
+	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit );
+	static bool			JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis );
+	bool				Materials( const char *modelName, const idDict &args, carveMaterials_t &materials );
+	tearBody_t &		Body( idEntity *ent );
+	tearArea_t &		Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
+	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
+	void				Process( const tearHit_t &hit );
+	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
+
+	int					FindTask( const idEntity *ent ) const;
+	void				CancelTasks( const idEntity *ent );
+	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
+	bool				FinishTask( int index );
+	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
+	void				SetModel( idAnimatedEntity *ent, idRenderModel *model );
+	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings );
+
+	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
+	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
+	void				CutLimb( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir );
+	void				ProcessLimb( const tearHit_t &hit );
+	static bool			PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
+	bool				StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut );
+	bool				Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, const carveResult_t &result );
+
+	static void			AddOp( idDict &args, const carveOp_t &op );
+	static bool			ReadOp( const char *text, carveOp_t &op );
+	static void			ReadOps( const idDict &args, idList<carveOp_t> &ops );
+};
+
+extern idTearManager	tearManager;
+
+/*
+===============================================================================
+
+	The part of a body that came off. The class has its older name, because savegames know it by that.
+
+===============================================================================
+*/
+class idCarvedPiece : public idAFEntity_Gibbable {
+public:
+	CLASS_PROTOTYPE( idCarvedPiece );
+
+	void				Spawn( void );
+	void				Save( idSaveGame *savefile ) const;
+	void				Restore( idRestoreGame *savefile );
+
+	virtual void		Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
+};
+// End of Code Modification - Flesh Tearing
+
+#endif /* !__GAME_TEAR_H__ */

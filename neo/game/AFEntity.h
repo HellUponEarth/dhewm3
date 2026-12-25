@@ -97,7 +97,7 @@ idAFAttachment
 */
 
 class idAFAttachment : public idAnimatedEntity {
-	friend class			idCarveManager;	// Code Modification - Carving: a head can move to another body
+	friend class			idTearManager;	// Code Modification - Flesh Tearing: a head can move to another body
 public:
 	CLASS_PROTOTYPE( idAFAttachment );
 
@@ -149,7 +149,7 @@ idAFEntity_Base
 */
 
 class idAFEntity_Base : public idAnimatedEntity {
-	friend class			idCarveManager;	// Code Modification - Carving
+	friend class			idTearManager;	// Code Modification - Flesh Tearing
 public:
 	CLASS_PROTOTYPE( idAFEntity_Base );
 

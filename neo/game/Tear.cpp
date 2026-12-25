@@ -1,0 +1,1577 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Flesh Tearing: before idlib's headers, which redefine names the standard library uses
+#include <chrono>
+
+#include "sys/platform.h"
+#include "idlib/geometry/JointTransform.h"
+#include "framework/DeclEntityDef.h"
+#include "framework/DeclManager.h"
+#include "renderer/ModelManager.h"
+#include "renderer/RenderWorld.h"
+
+#include "gamesys/SysCvar.h"
+#include "Actor.h"
+#include "AFEntity.h"
+#include "Game_local.h"
+#include "Gore.h"
+#include "BloodFluid.h"
+#include "Bleeding.h"
+#include "Player.h"
+#include "ai/AI.h"
+#include "Guts.h"
+#include "Flesh.h"
+#include "Tear.h"
+
+// Code Modification - Flesh Tearing: see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
+// is to tune.
+idCVar g_tear( "g_tear", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"flesh, limbs and heads tear off monsters where they take damage (0 = original). Costs CPU time on a thread of its own when something tears" );
+idCVar g_tearDamage( "g_tearDamage", "0.25", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"damage one area of a body takes before its flesh tears off, as a share of the monster's full health; lower = more gore", 0.02f, 2.0f );
+idCVar g_tearBone( "g_tearBone", "2", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how many times more than the flesh the bone in it takes: then the limb, the head or half of the body comes off (0 = never)", 0.0f, 10.0f );
+idCVar g_tearSize( "g_tearSize", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"size of the pieces that tear off", 0.4f, 2.5f );
+idCVar g_tearMax( "g_tearMax", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"torn pieces of flesh that can lie around; the oldest one goes when there are more. Bodies and limbs always stay", 1, 256 );
+static idCVar g_tearThread( "g_tearThread", "1", CVAR_GAME | CVAR_BOOL,
+	"cut the meshes on a thread of their own (0 = in the frame of the hit, for debugging)" );
+static idCVar g_tearDebug( "g_tearDebug", "0", CVAR_GAME | CVAR_BOOL, "prints every tear and every cut" );
+
+extern idCVar		g_keepCorpses;
+
+static const char *	OP_KEY			= "carve_op_";
+static const char *	CUT_KEY			= "carve_cut_";		// + name of the joint below the cut
+static const int	MAX_QUEUED		= 64;
+static const int	MAX_TASKS		= 4;		// bodies in work at once
+static const int	MAX_HOLES		= 40;		// per body; each one adds a few hundred triangles
+static const int	MAX_LIMBS		= 64;		// parts in a level; bodies stop coming apart after that, none is removed
+static const float	LOOSE_SHARE		= 0.55f;	// of the damage that tears the flesh off: now it hangs loose
+
+idTearManager		tearManager;
+
+idModelCarver *idTearManager::Carver( void ) {
+	// asked once: the engine can't change while the game is loaded
+	static idModelCarver *carver = NULL;
+	static bool asked = false;
+	if ( !asked ) {
+		asked = true;
+		modelCarverFunc_t getCarver = NULL;
+		if ( common->GetAdditionalFunction( idCommon::FT_ModelCarver, (idCommon::FunctionPointer *)&getCarver, NULL ) && getCarver ) {
+			carver = getCarver();
+		}
+	}
+	return carver;
+}
+
+idTearManager::idTearManager( void ) {
+	ignoreHits = false;
+	warned = false;
+}
+
+void idTearManager::Clear( void ) {
+	CancelTasks( NULL );
+	hits.Clear();
+	bodies.Clear();
+	flesh.Clear();
+	ignoreHits = false;
+}
+
+/*
+================
+idTearManager::CanTear
+================
+*/
+bool idTearManager::CanTear( idAnimatedEntity *ent ) {
+	if ( !g_tear.GetBool() || gameLocal.isMultiplayer || !ent || ent->IsHidden() || ent->IsType( idPlayer::Type ) || !Carver() ) {
+		return false;
+	}
+	const renderEntity_t *re = ent->GetRenderEntity();
+	// "carve" "0" in a def: this one stays whole
+	return ent->animator.ModelHandle() && re->hModel && re->joints && Carver()->CanCarve( re->hModel ) && ent->spawnArgs.GetBool( "carve", "1" );
+}
+
+/*
+================
+idTearManager::FullHealth
+
+What the monster spawned with. A separate head counts as a part of its body.
+================
+*/
+float idTearManager::FullHealth( idAnimatedEntity *ent ) {
+	const idEntity *owner = ent;
+	if ( ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( ent )->GetBody() ) {
+		owner = static_cast<idAFAttachment *>( ent )->GetBody();
+	}
+	return Max( owner->spawnArgs.GetFloat( "tear_health", owner->spawnArgs.GetString( "health", "100" ) ), 20.0f );
+}
+
+// the damage that tears flesh off. Not without limits: a boss should lose some as well, and an imp not to every pellet
+float idTearManager::Strength( idAnimatedEntity *ent ) {
+	return idMath::ClampFloat( 12.0f, 160.0f, FullHealth( ent ) * g_tearDamage.GetFloat() );
+}
+
+// The damage that breaks the bone. Losing the head or a leg kills, so for the living there is no upper limit: it
+// would make short work of the big ones.
+float idTearManager::BoneStrength( idAnimatedEntity *ent ) {
+	const idEntity *owner = ent;
+	if ( ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( ent )->GetBody() ) {
+		owner = static_cast<idAFAttachment *>( ent )->GetBody();
+	}
+	float strength = Strength( ent );
+	if ( owner->IsType( idActor::Type ) && owner->health > 0 ) {
+		strength = Max( strength, FullHealth( ent ) * g_tearDamage.GetFloat() );
+	}
+	return strength * g_tearBone.GetFloat();
+}
+
+/*
+================
+idTearManager::Materials
+
+What the inside of this body looks like. They come with the gore pack (mods/d3remaster).
+================
+*/
+bool idTearManager::Materials( const char *model, const idDict &args, carveMaterials_t &materials ) {
+	const bool human = idStr::FindText( model, "zomb", false ) >= 0 || idStr::FindText( model, "/zsec", false ) >= 0 ||
+		idStr::FindText( model, "/zfat", false ) >= 0 || idStr::FindText( model, "/char", false ) >= 0 || idStr::FindText( model, "/npc", false ) >= 0 ||
+		idStr::FindText( model, "/heads/", false ) >= 0;
+	const char *stumpName = args.GetString( "mtr_carve_stump", human ? "d3remaster/gore/carve_stump_human" : "d3remaster/gore/carve_stump_demon" );
+	const char *fleshName = args.GetString( "mtr_carve_flesh", "d3remaster/gore/carve_flesh" );
+	materials.flesh = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, fleshName, false ) );
+	materials.stump = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, stumpName, false ) );
+	if ( materials.flesh && materials.stump ) {
+		return true;
+	}
+	if ( !warned ) {
+		warned = true;
+		gameLocal.Warning( "g_tear needs the materials '%s' and '%s' from zz_d3remaster_gore.pk4", fleshName, stumpName );
+	}
+	return false;
+}
+
+/*
+================
+idTearManager::Precache
+
+While a level loads. The first hit loaded the textures before, which stopped the game for a moment.
+================
+*/
+void idTearManager::Precache( void ) {
+	static const char *names[] = { "carve_flesh", "carve_stump_human", "carve_stump_demon" };
+	if ( !g_tear.GetBool() || gameLocal.isMultiplayer || !Carver() ) {
+		return;
+	}
+	for ( int i = 0; i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		declManager->FindType( DECL_MATERIAL, va( "d3remaster/gore/%s", names[i] ), false );
+	}
+}
+
+/*
+===============================================================================
+
+	Damage
+
+===============================================================================
+*/
+
+void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin, const idVec3 &localDir, const idDict &damageDef ) {
+	if ( ignoreHits || !CanTear( ent ) || joint < 0 || joint >= ent->GetRenderEntity()->numJoints ) {
+		return;
+	}
+	tearHit_t hit;
+	hit.ent = ent;
+	hit.joint = joint;
+	hit.localOrigin = localOrigin;
+	hit.localDir = localDir;
+	hit.time = gameLocal.time;
+	hit.damage = damageDef.GetFloat( "damage", "20" );
+	hit.forced = false;
+	hit.limb = INVALID_JOINT;
+	if ( hit.damage > 0.0f ) {
+		Add( ent, hit );
+	}
+}
+
+/*
+================
+idTearManager::HitAttachment
+
+Zombies have their head as a model of its own; hits on it are passed on to the body.
+================
+*/
+void idTearManager::HitAttachment( idAnimatedEntity *ent, idEntity *body, const trace_t &collision, const idVec3 &velocity, const char *damageDefName ) {
+	const idDeclEntityDef *def = gameLocal.FindEntityDef( damageDefName, false );
+	const jointHandle_t joint = CLIPMODEL_ID_TO_JOINT_HANDLE( collision.c.id );
+	idVec3 origin;
+	idMat3 axis;
+	if ( !def || !g_bloodEffects.GetBool() || !body->spawnArgs.GetBool( "bleed" ) || !JointFrame( ent, joint, origin, axis ) ) {
+		return;
+	}
+	const surfTypes_t type = collision.c.material ? collision.c.material->GetSurfaceType() : SURFTYPE_NONE;
+	if ( type != SURFTYPE_NONE && type != SURFTYPE_FLESH ) {
+		return;		// a helmet
+	}
+	idVec3 dir = velocity;
+	dir.Normalize();
+	Hit( ent, joint, ( collision.c.point - origin ) * axis.Transpose(), dir * axis.Transpose(), def->dict );
+}
+
+/*
+================
+idTearManager::Blast
+
+An explosion hits the body in several places at once.
+================
+*/
+void idTearManager::Blast( idEntity *target, const idVec3 &origin, const idDict &damageDef, float damageScale ) {
+	const float damage = damageDef.GetFloat( "damage", "20" ) * damageScale;
+	if ( damage < 10.0f || !target || !target->IsType( idAnimatedEntity::Type ) ) {
+		return;
+	}
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	if ( !CanTear( ent ) || !ent->spawnArgs.GetBool( "bleed" ) ) {
+		return;
+	}
+	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+	const idVec3 size = bounds[1] - bounds[0];
+	const idVec3 center = bounds.GetCenter();
+	if ( ent->IsType( idAI::Type ) && ent->health <= 0 && damage >= 40.0f && g_keepCorpses.GetBool() ) {
+		TearApart( static_cast<idAFEntity_Base *>( ent ), center - origin, &damageDef );
+	}
+	for ( int i = 0; i < 3; i++ ) {
+		idVec3 end = center;
+		end.x += gameLocal.random.CRandomFloat() * size.x * 0.25f;
+		end.y += gameLocal.random.CRandomFloat() * size.y * 0.25f;
+		end.z += gameLocal.random.CRandomFloat() * size.z * 0.4f;
+		idVec3 dir = end - origin;
+		if ( dir.Normalize() < 0.1f ) {
+			continue;
+		}
+		tearHit_t hit;
+		// start outside the body: a rocket goes off on or inside the bounds, and a trace that starts inside the mesh only sees back faces
+		const float back = Max( ( end - origin ).Length() + 8.0f, size.Length() );
+		if ( TraceHit( ent, end - dir * back, end + dir * 64.0f, hit ) ) {
+			hit.damage = damage * 0.6f;
+			Add( ent, hit );
+		}
+	}
+}
+
+/*
+================
+idTearManager::TearApart
+
+Bodies stay where they fall (user 2026-12-24), so what used to burst into gibs loses limbs and flesh instead.
+================
+*/
+void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const idDict *damageDef ) {
+	if ( gameLocal.isMultiplayer || ent->spawnArgs.GetBool( "remaster_torn" ) ) {
+		return;
+	}
+	ent->spawnArgs.SetBool( "remaster_torn", true );
+	idVec3 blast = dir;
+	if ( blast.Normalize() < 0.001f ) {
+		blast.Set( 0.0f, 0.0f, 1.0f );
+	}
+	idDict none;
+	goreManager.GibBurst( ent, blast, damageDef ? *damageDef : none );
+	if ( !CanTear( ent ) ) {
+		return;
+	}
+	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
+	const float reach = ( bounds[1] - bounds[0] ).Length();
+	// flesh first, while the body is whole
+	for ( int i = 0; i < 3; i++ ) {
+		idVec3 end = bounds.GetCenter(), from;
+		for ( int j = 0; j < 3; j++ ) {
+			end[j] += gameLocal.random.CRandomFloat() * ( bounds[1][j] - bounds[0][j] ) * 0.35f;
+			from[j] = gameLocal.random.CRandomFloat();
+		}
+		from -= blast * 0.5f;
+		if ( from.Normalize() < 0.1f ) {
+			continue;
+		}
+		tearHit_t hit;
+		if ( TraceHit( ent, end + from * reach, end - from * reach, hit ) ) {
+			hit.damage = Strength( ent ) * 1.2f;
+			hit.forced = true;
+			Add( ent, hit );
+		}
+	}
+	byte canCut[MAX_CARVE_JOINTS];
+	if ( g_tearBone.GetFloat() <= 0.0f || !MayCut( ent, canCut ) ) {
+		return;
+	}
+	// then up to three different limbs, each at a joint of the ragdoll
+	idList<int> joints;
+	for ( int b = 0; b < ent->af.jointMods.Num(); b++ ) {
+		const int joint = ent->af.jointMods[b].jointHandle;
+		if ( joint > 0 && joint < MAX_CARVE_JOINTS && canCut[joint] && !IsCutOff( ent, (jointHandle_t)joint ) ) {
+			joints.Append( joint );
+		}
+	}
+	for ( int i = 0; i < 3 && joints.Num(); i++ ) {
+		const int pick = gameLocal.random.RandomInt( joints.Num() );
+		const idVec3 stray( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.RandomFloat() );
+		CutLimb( ent, (jointHandle_t)joints[pick], blast + stray );
+		joints.RemoveIndex( pick );
+	}
+}
+
+/*
+================
+idTearManager::Damaged
+================
+*/
+void idTearManager::Damaged( idActor *actor, idEntity *attacker, const idVec3 &dir, int damage, int location ) {
+	if ( gameLocal.isMultiplayer || !actor->IsType( idAI::Type ) || damage <= 0 ) {
+		return;
+	}
+	Body( actor ).attacker = attacker;
+	// the shot that kills brings the guts out when it went into the body
+	if ( location != INVALID_JOINT && actor->health <= 0 && actor->health + damage > 0 &&
+		( idStr::Icmp( actor->GetDamageGroup( location ), "chest" ) == 0 || idGutStrand::IsBelly( actor, location ) ) &&
+		!actor->spawnArgs.GetInt( "remaster_guts" ) ) {
+		idGutStrand::Spill( actor, (jointHandle_t)location, dir );
+	}
+}
+
+void idTearManager::Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir ) {
+	if ( ent->IsType( idAI::Type ) && idGutStrand::IsBelly( static_cast<idActor *>( ent ), joint ) ) {
+		idGutStrand::Spill( static_cast<idActor *>( ent ), joint, dir );
+	}
+}
+
+bool idTearManager::JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis ) {
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !re->joints || joint < 0 || joint >= re->numJoints ) {
+		return false;
+	}
+	axis = re->joints[joint].ToMat3() * re->axis;
+	origin = re->origin + re->joints[joint].ToVec3() * re->axis;
+	return true;
+}
+
+/*
+================
+idTearManager::TraceHit
+
+Where a line hits the skin; false when it misses.
+================
+*/
+bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit ) {
+	modelTrace_t trace;
+	idVec3 origin;
+	idMat3 axis;
+	if ( ent->GetModelDefHandle() < 0 || !gameRenderWorld->ModelTrace( trace, ent->GetModelDefHandle(), start, end, 0.0f ) ||
+		!JointFrame( ent, trace.jointNumber, origin, axis ) ) {
+		return false;
+	}
+	idVec3 dir = end - start;
+	dir.Normalize();
+	hit.ent = ent;
+	hit.joint = (jointHandle_t)trace.jointNumber;
+	hit.localOrigin = ( trace.point - origin ) * axis.Transpose();
+	hit.localDir = dir * axis.Transpose();
+	hit.time = gameLocal.time;
+	hit.damage = 0.0f;
+	hit.forced = false;
+	hit.limb = INVALID_JOINT;
+	return true;
+}
+
+/*
+================
+idTearManager::Test
+================
+*/
+void idTearManager::Test( idEntity *target, float amount ) {
+	idVec3 start, end;
+	if ( target ) {
+		// from a random side at a random height
+		const idBounds &bounds = target->GetPhysics()->GetAbsBounds();
+		const float angle = gameLocal.random.RandomFloat() * idMath::TWO_PI;
+		end = bounds.GetCenter();
+		end.z = bounds[0].z + ( bounds[1].z - bounds[0].z ) * gameLocal.random.RandomFloat();
+		start = end + idVec3( idMath::Cos( angle ), idMath::Sin( angle ), 0.2f ) * 96.0f;
+		end += end - start;
+	} else {
+		idPlayer *player = gameLocal.GetLocalPlayer();
+		start = player->GetEyePosition();
+		end = start + player->viewAxis[0] * 4096.0f;
+		trace_t tr;
+		gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL, player );
+		target = gameLocal.entities[ tr.c.entityNum ];
+	}
+	tearHit_t hit;
+	if ( !target || !target->IsType( idAnimatedEntity::Type ) || !CanTear( static_cast<idAnimatedEntity *>( target ) ) ||
+		!TraceHit( static_cast<idAnimatedEntity *>( target ), start, end, hit ) ) {
+		gameLocal.Printf( "tearTest: nothing to tear there (%s)\n", target ? target->name.c_str() : "no entity" );
+		return;
+	}
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	hit.damage = amount >= 2.0f ? BoneStrength( ent ) * amount * 0.5f : Strength( ent ) * amount;
+	Add( ent, hit );
+}
+
+/*
+================
+idTearManager::Add
+
+Pellets that arrive close together in the same frame are one hit.
+================
+*/
+void idTearManager::Add( idAnimatedEntity *ent, const tearHit_t &newHit ) {
+	tearHit_t hit = newHit;
+	idVec3 origin;
+	idMat3 axis;
+	if ( !JointFrame( ent, hit.joint, origin, axis ) ) {
+		return;
+	}
+	hit.origin = origin + hit.localOrigin * axis;
+
+	for ( int i = 0; i < hits.Num(); i++ ) {
+		tearHit_t &other = hits[i];
+		if ( other.ent.GetEntity() != ent || other.limb != INVALID_JOINT || other.time != hit.time || other.forced || hit.forced ||
+			( other.origin - hit.origin ).LengthSqr() > 12.0f * 12.0f || !JointFrame( ent, other.joint, origin, axis ) ) {
+			continue;
+		}
+		other.damage += hit.damage;
+		other.origin += ( hit.origin - other.origin ) * ( hit.damage / other.damage );
+		other.localOrigin = ( other.origin - origin ) * axis.Transpose();
+		return;
+	}
+	if ( hits.Num() < MAX_QUEUED ) {
+		hits.Append( hit );
+	}
+}
+
+idTearManager::tearBody_t &idTearManager::Body( idEntity *ent ) {
+	for ( int i = bodies.Num() - 1; i >= 0; i-- ) {
+		if ( !bodies[i].ent.IsValid() ) {
+			bodies.RemoveIndex( i );
+		}
+	}
+	for ( int i = 0; i < bodies.Num(); i++ ) {
+		if ( bodies[i].ent.GetEntity() == ent ) {
+			return bodies[i];
+		}
+	}
+	tearBody_t &body = bodies.Alloc();
+	body.ent = ent;
+	body.attacker = NULL;
+	body.areas.Clear();
+	return body;
+}
+
+/*
+================
+idTearManager::Area
+
+The area that is hit: the nearest one close enough, or a new one around this hit.
+================
+*/
+idTearManager::tearArea_t &idTearManager::Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius ) {
+	idList<tearArea_t> &areas = Body( ent ).areas;
+	idVec3 origin, at = hit.origin;
+	idMat3 axis;
+	if ( JointFrame( ent, hit.joint, origin, axis ) ) {
+		at = origin + hit.localOrigin * axis;
+	}
+	int best = -1;
+	float bestDist = Square( radius * 1.3f );
+	for ( int i = 0; i < areas.Num(); i++ ) {
+		if ( JointFrame( ent, areas[i].joint, origin, axis ) ) {
+			const float dist = ( origin + areas[i].localOrigin * axis - at ).LengthSqr();
+			if ( dist < bestDist ) {
+				bestDist = dist;
+				best = i;
+			}
+		}
+	}
+	if ( best >= 0 ) {
+		return areas[best];
+	}
+	tearArea_t &area = areas.Alloc();
+	area.joint = hit.joint;
+	area.localOrigin = hit.localOrigin;
+	area.damage = 0.0f;
+	area.tears = 0;
+	area.bone = false;
+	return area;
+}
+
+/*
+================
+idTearManager::Think
+
+A hit goes through up to three steps, each a job of the engine's carving thread ( renderer/ModelCarve.h ): the flesh,
+finding the place where a limb comes off, and the split. Only one job per body at a time, because each needs the
+model the one before it made.
+================
+*/
+void idTearManager::Think( void ) {
+	if ( hits.Num() == 0 && tasks.Num() == 0 ) {
+		return;
+	}
+	const std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+	// one new model per frame: the renderer has to take it in
+	for ( int i = 0; i < tasks.Num(); i++ ) {
+		if ( FinishTask( i ) ) {
+			break;
+		}
+	}
+	bool started = false;
+	for ( int i = 0; i < hits.Num() && !started && tasks.Num() < MAX_TASKS; ) {
+		const idEntity *ent = hits[i].ent.GetEntity();
+		if ( ent && FindTask( ent ) >= 0 ) {
+			i++;
+			continue;
+		}
+		const tearHit_t hit = hits[i];
+		hits.RemoveIndex( i );
+		if ( hit.limb != INVALID_JOINT ) {
+			ProcessLimb( hit );
+		} else {
+			Process( hit );
+		}
+		// most hits only add up
+		started = ent && FindTask( ent ) >= 0;
+	}
+	const float msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - startTime ).count();
+	if ( g_tearDebug.GetBool() && msec > 0.05f ) {
+		gameLocal.Printf( "tear: %.2f ms in this frame\n", msec );
+	}
+}
+
+int idTearManager::FindTask( const idEntity *ent ) const {
+	for ( int i = 0; i < tasks.Num(); i++ ) {
+		if ( tasks[i].hit.ent.GetEntity() == ent ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// ent NULL = all of them
+void idTearManager::CancelTasks( const idEntity *ent ) {
+	for ( int i = tasks.Num() - 1; i >= 0; i-- ) {
+		if ( !ent || tasks[i].hit.ent.GetEntity() == ent ) {
+			Carver()->Cancel( tasks[i].job );
+			tasks.RemoveIndex( i );
+		}
+	}
+}
+
+/*
+================
+idTearManager::StartTask
+================
+*/
+bool idTearManager::StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job ) {
+	task.model = ent->GetRenderEntity()->hModel;
+	task.job = Carver()->Start( task.model, job, g_tearThread.GetBool() );
+	if ( !task.job ) {
+		return false;
+	}
+	tasks.Append( task );
+	if ( !g_tearThread.GetBool() ) {
+		FinishTask( tasks.Num() - 1 );		// starts the next step itself
+	}
+	return true;
+}
+
+/*
+================
+idTearManager::FinishTask
+
+false = still in work. A task that has another step is replaced by a new one at the end of the list.
+================
+*/
+bool idTearManager::FinishTask( int index ) {
+	tearTask_t task = tasks[index];
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( task.hit.ent.GetEntity() );
+	if ( !ent || ent->IsHidden() || ent->GetRenderEntity()->hModel != task.model ) {
+		Carver()->Cancel( task.job );
+		tasks.RemoveIndex( index );
+		return true;
+	}
+	carveResult_t result;
+	if ( !Carver()->Finish( task.job, task.model, result ) ) {
+		return false;
+	}
+	tasks.RemoveIndex( index );
+
+	if ( task.step == STEP_TEAR ) {
+		FinishTear( ent, task, result );
+		return true;
+	}
+	const bool limb = task.step == STEP_LIMB;
+	bool ok;
+	if ( limb ) {
+		byte canCut[MAX_CARVE_JOINTS];
+		// asked of the limb itself: the joint below the cut may be a hand without a ragdoll body
+		const bool may = MayCut( ent, canCut ) && canCut[ task.hit.limb ];
+		ok = may && result.haveCut && StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut );
+		if ( may && !result.haveCut && ent->IsType( idActor::Type ) ) {
+			// no room for a cut there (a head without joints of its own): one joint further up the same limb
+			idActor *actor = static_cast<idActor *>( ent );
+			const jointHandle_t above = LimbAbove( ent, (jointHandle_t)ent->animator.ModelDef()->JointParents()[ task.hit.limb ] );
+			if ( above != INVALID_JOINT && idStr::Icmp( actor->GetDamageGroup( above ), actor->GetDamageGroup( task.hit.limb ) ) == 0 ) {
+				CutLimb( ent, above, task.dir );
+			}
+		}
+	} else {
+		ok = Split( static_cast<idAFEntity_Base *>( ent ), task.cut, task.dir, task.push, result );
+	}
+	if ( g_tearDebug.GetBool() ) {
+		gameLocal.Printf( "tear: %s of '%s' %s, %.1f ms on the thread\n", limb ? "limb" : "split", ent->name.c_str(), ok ? "done" : "failed", result.msec );
+	}
+	return true;
+}
+
+/*
+================
+idTearManager::FinishTear
+================
+*/
+void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result ) {
+	const carveHalf_t &hole = result.halves[0];
+	idRenderModel *piece = result.halves[1].model;
+	const renderEntity_t *re = ent->GetRenderEntity();
+	task.dir = task.hit.localDir * re->joints[task.hit.joint].ToMat3() * re->axis;
+	task.push = 40.0f + task.radius * 15.0f;
+	if ( hole.model ) {
+		idList<carveOp_t> ops;
+		ReadOps( ent->spawnArgs, ops );
+		if ( result.tore ) {
+			task.op.hole = result.tearHole;
+		}
+		AddOp( ent->spawnArgs, task.op );
+		SetModel( ent, hole.model );
+		Bleed( ent, hole.openings, hole.numOpenings );
+		if ( result.tore && piece ) {
+			idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force );
+			piece = NULL;
+		}
+		if ( task.off ) {
+			Guts( ent, task.hit.joint, task.dir );
+		}
+	}
+	if ( piece ) {
+		Carver()->Free( piece );
+	}
+	if ( g_tearDebug.GetBool() ) {
+		gameLocal.Printf( "tear: %s in '%s' at %s, radius %.1f, %d x %d cells%s; %.1f ms on the thread\n", !hole.model ? "nothing" : !result.tore ? "plain hole" : task.off ? "torn off" : "loose",
+			ent->name.c_str(), ent->animator.GetJointName( task.hit.joint ), task.radius, result.tore ? result.soft.num[0] : 0, result.tore ? result.soft.num[1] : 0,
+			result.haveCut ? ", bone broken" : "", result.msec );
+	}
+	if ( result.haveCut ) {
+		StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut );
+	} else if ( task.limb != INVALID_JOINT ) {
+		CutLimb( ent, task.limb, task.dir );
+	}
+}
+
+/*
+================
+idTearManager::Process
+================
+*/
+void idTearManager::Process( const tearHit_t &hit ) {
+	idEntity *target = hit.ent.GetEntity();
+	if ( !target || !target->IsType( idAnimatedEntity::Type ) ) {
+		return;
+	}
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	if ( !CanTear( ent ) || IsCutOff( ent, hit.joint ) ) {
+		return;
+	}
+	// a shot that does more than it takes tears more out
+	const float strength = Strength( ent );
+	const float radius = idMath::ClampFloat( 4.0f, 10.0f, 1.5f * idMath::Pow( Max( strength, Min( hit.damage, 4.0f * strength ) ), 1.0f / 3.0f ) ) * g_tearSize.GetFloat();
+	tearArea_t &area = Area( ent, hit, idMath::ClampFloat( 4.0f, 10.0f, 1.5f * idMath::Pow( strength, 1.0f / 3.0f ) ) * g_tearSize.GetFloat() );
+	area.damage += hit.damage;
+	if ( hit.forced ) {
+		area.damage = Max( area.damage, strength * ( area.tears + 1 ) );
+	}
+	const float level = area.damage / strength;
+	const bool off = level >= 1.0f;
+
+	idVec3 origin;
+	idMat3 axis;
+	JointFrame( ent, hit.joint, origin, axis );
+	const idVec3 point = origin + hit.localOrigin * axis;
+	const idVec3 worldDir = hit.localDir * axis;
+	const float force = idMath::ClampFloat( 0.8f, 1.8f, hit.damage / strength );
+	bool ripped = false;
+	for ( int i = 0; i < flesh.Num(); i++ ) {
+		idTornFlesh *piece = flesh[i].GetEntity();
+		if ( piece && piece->HangsOn( ent ) && piece->IsNear( point ) ) {
+			if ( off ) {
+				piece->Rip( worldDir, force );
+				ripped = true;
+			} else {
+				piece->Shake( worldDir );
+			}
+		}
+	}
+	if ( ripped ) {
+		Guts( ent, hit.joint, worldDir );
+	}
+
+	// the bone. A separate head comes off the neck of its body.
+	jointHandle_t limb = INVALID_JOINT;
+	idAnimatedEntity *owner = ent;
+	if ( !area.bone && g_tearBone.GetFloat() > 0.0f && area.damage >= BoneStrength( ent ) && !hit.forced ) {
+		area.bone = true;
+		jointHandle_t joint = hit.joint;
+		if ( ent->IsType( idAFAttachment::Type ) ) {
+			idAFAttachment *head = static_cast<idAFAttachment *>( ent );
+			if ( head->GetBody() && head->GetBody()->IsType( idAnimatedEntity::Type ) ) {
+				owner = static_cast<idAnimatedEntity *>( head->GetBody() );
+				joint = head->attachJoint;
+			}
+		}
+		limb = LimbAbove( owner, joint );
+	}
+
+	carveMaterials_t materials;
+	const float needed = area.tears == 0 ? LOOSE_SHARE : area.tears + 1.0f;
+	if ( ripped || level < needed || ent->spawnArgs.GetInt( "carve_num" ) >= MAX_HOLES || !Materials( ent->GetRenderEntity()->hModel->Name(), ent->spawnArgs, materials ) ) {
+		if ( limb != INVALID_JOINT ) {
+			CutLimb( owner, limb, worldDir );
+		}
+		return;
+	}
+	area.tears = Max( area.tears + 1, (int)level );
+
+	// from the joint the shot hit into the bind pose
+	idVec3 bindOrigin;
+	idMat3 bindAxis;
+	Carver()->BindPose( ent->GetRenderEntity()->hModel, hit.joint, bindOrigin, bindAxis );
+	idVec3 dir = hit.localDir * bindAxis;
+	if ( dir.Normalize() < 0.1f ) {
+		return;
+	}
+	tearTask_t task;
+	task.step = STEP_TEAR;
+	task.hit = hit;
+	task.radius = radius;
+	task.off = off;
+	task.force = force;
+	task.limb = INVALID_JOINT;
+	carveOp_t &op = task.op;
+	op.split = false;
+	op.keepFar = false;
+	op.fallback = 0;
+	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
+	op.cut = carveCut_t();
+	op.hole.seed = gameLocal.random.RandomInt( 30000 );
+	op.hole.noise = 0.2f;
+	// flat and wide, the way skin and muscle come off
+	op.hole.extents.Set( radius * 0.65f, radius * 1.1f, radius );
+	op.hole.center = hit.localOrigin * bindAxis + bindOrigin + dir * ( op.hole.extents.x * 0.35f );
+	op.hole.axis[0] = dir;
+	idVec3 left, down;
+	dir.NormalVectors( left, down );
+	const float roll = gameLocal.random.RandomFloat() * idMath::TWO_PI;
+	op.hole.axis[1] = left * idMath::Cos( roll ) + down * idMath::Sin( roll );
+	op.hole.axis[2] = op.hole.axis[1].Cross( dir );
+
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	job.materials = materials;
+	job.numOps = 1;
+	job.ops[0] = op;
+	job.tear = true;
+	job.tearHole = op.hole;
+	if ( limb != INVALID_JOINT && owner == ent ) {
+		job.findCut = MayCut( ent, job.canCut );
+		job.boneScale = 0.1f;
+		task.limb = limb;		// when the hole misses the bone
+	}
+	StartTask( ent, task, job );
+	if ( limb != INVALID_JOINT && owner != ent ) {
+		CutLimb( owner, limb, worldDir );
+	}
+}
+
+/*
+================
+idTearManager::Bleed
+================
+*/
+void idTearManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings ) {
+	const renderEntity_t *re = ent->GetRenderEntity();
+	for ( int i = 0; i < numOpenings; i++ ) {
+		const carveOpening_t &o = openings[i];
+		if ( o.radius < 0.5f || o.joint < 0 || o.joint >= re->numJoints ) {
+			continue;
+		}
+		idVec3 bindOrigin;
+		idMat3 bindAxis;
+		Carver()->BindPose( re->hModel, o.joint, bindOrigin, bindAxis );
+		const idMat3 axis = bindAxis.Transpose() * re->joints[o.joint].ToMat3() * re->axis;
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = (jointHandle_t)o.joint;
+		wound.origin = re->origin + re->joints[o.joint].ToVec3() * re->axis + ( o.center - bindOrigin ) * axis;
+		wound.dir = o.normal * axis;
+		wound.radius = o.radius;
+		wound.flow = idMath::ClampFloat( 1.0f, 10.0f, o.radius * o.radius * 0.2f );
+		wound.seconds = 4.0f + o.radius * 1.5f;
+		bloodFluid.AddWound( wound );
+	}
+}
+
+/*
+===============================================================================
+
+	Cutting a body in two
+
+===============================================================================
+*/
+
+/*
+================
+idTearManager::MayCut
+
+Bones that lead to at least one body of the ragdoll can break. Ribs, fingers and helper joints can't: a part
+without a body of its own would have nothing to fall down with.
+================
+*/
+bool idTearManager::MayCut( idAnimatedEntity *target, byte *canCut ) {
+	memset( canCut, 0, MAX_CARVE_JOINTS );
+	// "dismember" "0" in a def: nothing comes off this one
+	if ( !target->IsType( idAFEntity_Base::Type ) || !target->spawnArgs.GetBool( "dismember", "1" ) ) {
+		return false;
+	}
+	idAFEntity_Base *ent = static_cast<idAFEntity_Base *>( target );
+	if ( !ent->af.IsLoaded() ) {
+		return false;
+	}
+	idActor *actor = ent->IsType( idActor::Type ) ? static_cast<idActor *>( ent ) : NULL;
+	if ( actor && actor->finalBoss ) {
+		return false;
+	}
+	int pieces = 0;
+	for ( idEntity *e = gameLocal.spawnedEntities.Next(); e != NULL; e = e->spawnNode.Next() ) {
+		pieces += e->IsType( idCarvedPiece::Type );
+	}
+	if ( pieces >= MAX_LIMBS ) {
+		return false;
+	}
+
+	const idAF &af = ent->af;
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	const int numJoints = modelDef->NumJoints();
+	const int *parents = modelDef->JointParents();
+	if ( numJoints > MAX_CARVE_JOINTS || af.jointBody.Num() < numJoints ) {
+		return false;
+	}
+	for ( int b = 0; b < af.jointMods.Num(); b++ ) {
+		// never above the body the whole figure hangs on
+		if ( af.jointMods[b].bodyId == 0 ) {
+			continue;
+		}
+		for ( int j = af.jointMods[b].jointHandle; j > 0; j = parents[j] ) {
+			canCut[j] = 1;
+		}
+	}
+	for ( int b = 0; b < af.jointMods.Num(); b++ ) {
+		if ( af.jointMods[b].bodyId == 0 ) {
+			for ( int j = af.jointMods[b].jointHandle; j >= 0; j = parents[j] ) {
+				canCut[j] = 0;
+			}
+		}
+	}
+	bool any = false;
+	for ( int j = 0; j < numJoints; j++ ) {
+		if ( canCut[j] && actor && actor->health > 0 ) {
+			// the living aren't cut in half; their health decides about that
+			const char *zone = actor->GetDamageGroup( j );
+			canCut[j] = idStr::Icmp( zone, "left_arm" ) == 0 || idStr::Icmp( zone, "right_arm" ) == 0 ||
+				idStr::Icmp( zone, "head" ) == 0 || idStr::Icmp( zone, "legs" ) == 0;
+		}
+		any |= canCut[j] != 0;
+	}
+	return any;
+}
+
+// the nearest place where the body can come apart above this joint
+jointHandle_t idTearManager::LimbAbove( idAnimatedEntity *ent, jointHandle_t joint ) {
+	byte canCut[MAX_CARVE_JOINTS];
+	if ( !MayCut( ent, canCut ) || joint >= ent->animator.ModelDef()->NumJoints() ) {
+		return INVALID_JOINT;
+	}
+	const int *parents = ent->animator.ModelDef()->JointParents();
+	for ( int j = joint; j > 0; j = parents[j] ) {
+		if ( canCut[j] ) {
+			return (jointHandle_t)j;
+		}
+	}
+	return INVALID_JOINT;
+}
+
+// dir in world space
+void idTearManager::CutLimb( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir ) {
+	if ( hits.Num() >= MAX_QUEUED ) {
+		return;
+	}
+	tearHit_t hit;
+	hit.ent = ent;
+	hit.joint = limb;
+	hit.localOrigin.Zero();
+	hit.localDir = dir;
+	hit.origin.Zero();
+	hit.time = gameLocal.time;
+	hit.damage = 0.0f;
+	hit.forced = true;
+	hit.limb = limb;
+	hits.Append( hit );
+}
+
+void idTearManager::ProcessLimb( const tearHit_t &hit ) {
+	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( hit.ent.GetEntity() );
+	tearTask_t task;
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	if ( !ent || !CanTear( ent ) || IsCutOff( ent, hit.limb ) || !Materials( ent->GetRenderEntity()->hModel->Name(), ent->spawnArgs, job.materials ) ) {
+		return;
+	}
+	task.step = STEP_LIMB;
+	task.hit = hit;
+	task.radius = 0.0f;
+	task.off = true;
+	task.force = 1.0f;
+	task.limb = INVALID_JOINT;
+	task.dir = hit.localDir;
+	task.push = 130.0f;
+	job.child = hit.limb;
+	job.childSeed = gameLocal.random.RandomInt( 30000 );
+	StartTask( ent, task, job );
+}
+
+// "|a|b|" lists of body names; names can contain spaces
+static void AddBodyName( idDict &args, const char *name ) {
+	idStr list = args.GetString( "carve_drop" );
+	if ( list.Length() == 0 ) {
+		list = "|";
+	}
+	if ( list.Find( va( "|%s|", name ), false ) < 0 ) {
+		list += name;
+		list += "|";
+		args.Set( "carve_drop", list );
+	}
+}
+
+// The collision box for what is left of a bone: a bit smaller than the skin, like the boxes of the .af files,
+// because the skin is round and a box is not.
+static void SetCarveBox( idDict &args, const char *bodyName, const idBounds &skin ) {
+	idBounds box;
+	const idVec3 center = skin.GetCenter();
+	for ( int i = 0; i < 3; i++ ) {
+		const float half = Max( ( skin[1][i] - skin[0][i] ) * 0.5f * 0.85f, 1.5f );
+		box[0][i] = center[i] - half;
+		box[1][i] = center[i] + half;
+	}
+	args.Set( va( "carve_box_%s", bodyName ), va( "%f %f %f %f %f %f", box[0].x, box[0].y, box[0].z, box[1].x, box[1].y, box[1].z ) );
+}
+
+/*
+================
+idTearManager::PlanSplit
+
+Who gets what when a body is cut: joints, ragdoll bodies and skin.
+================
+*/
+bool idTearManager::PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan ) {
+	idAF &af = ent->af;
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	const int numJoints = modelDef->NumJoints();
+	const int *parents = modelDef->JointParents();
+
+	memset( plan.farJoint, 0, sizeof( plan.farJoint ) );
+	memset( plan.cutBodyJoint, 0, sizeof( plan.cutBodyJoint ) );
+	for ( int j = 0; j < numJoints; j++ ) {
+		plan.farJoint[j] = j == cut.child || ( parents[j] >= 0 && plan.farJoint[ parents[j] ] );
+	}
+	// the body the bone belongs to: the nearest one above the cut that moves a joint above the cut
+	int cutBody = 0;
+	for ( int p = cut.joint; p >= 0; p = parents[p] ) {
+		const int body = Max( af.jointBody[p], 0 );
+		bool above = false;
+		for ( int b = 0; b < af.jointMods.Num(); b++ ) {
+			above |= af.jointMods[b].bodyId == body && !plan.farJoint[ af.jointMods[b].jointHandle ];
+		}
+		if ( above ) {
+			cutBody = body;
+			break;
+		}
+	}
+	for ( int j = 0; j < numJoints; j++ ) {
+		plan.cutBodyJoint[j] = af.jointBody[j] == cutBody;
+	}
+	plan.cutBodyJoint[cut.joint] = 1;
+
+	// which ragdoll bodies go where. The body of the bone that was cut stays with both halves, each with a
+	// box around what is left of it.
+	plan.cutBodyMod = -1;
+	int farBaseJoint = MAX_CARVE_JOINTS;
+	for ( int b = 0; b < af.jointMods.Num(); b++ ) {
+		const idStr &name = af.physicsObj.GetBody( af.jointMods[b].bodyId )->GetName();
+		const int joint = af.jointMods[b].jointHandle;
+		if ( af.jointMods[b].bodyId == cutBody ) {
+			plan.cutBodyMod = joint;
+		} else if ( plan.farJoint[joint] ) {
+			plan.farBodies.Append( name );
+			if ( joint < farBaseJoint ) {
+				farBaseJoint = joint;
+				plan.farBase = name;
+			}
+		} else {
+			plan.nearBodies.Append( name );
+		}
+	}
+	if ( plan.cutBodyMod < 0 ) {
+		return false;
+	}
+	plan.cutName = af.physicsObj.GetBody( cutBody )->GetName();
+	// two legs without the hip between them would be two loose bodies in one skin
+	int farTrees = 0;
+	for ( int b = 0; b < af.jointMods.Num(); b++ ) {
+		const int joint = af.jointMods[b].jointHandle, own = af.jointMods[b].bodyId;
+		if ( own == cutBody || !plan.farJoint[joint] ) {
+			continue;
+		}
+		int p = parents[joint];
+		while ( p >= 0 && plan.farJoint[p] && ( af.jointBody[p] < 0 || af.jointBody[p] == own || af.jointBody[p] == cutBody ) ) {
+			p = parents[p];
+		}
+		farTrees += p < 0 || !plan.farJoint[p];
+	}
+	plan.farKeepsCutBody = plan.farBodies.Num() == 0 || cut.farOwnVerts >= 6 || farTrees > 1;
+
+	carveOp_t &op = plan.nearOp;
+	memset( &op.hole, 0, sizeof( op.hole ) );
+	op.split = true;
+	op.cut = cut;
+	op.keepFar = false;
+	op.fallback = cut.joint;
+	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
+	plan.farOp = op;
+	plan.farOp.keepFar = true;
+	plan.farOp.fallback = plan.farKeepsCutBody ? cut.joint : cut.child;
+	for ( int j = 0; j < numJoints; j++ ) {
+		if ( !plan.farJoint[j] ) {
+			op.SetKeepJoint( j );
+		}
+		if ( plan.farJoint[j] || ( plan.farKeepsCutBody && plan.cutBodyJoint[j] ) ) {
+			plan.farOp.SetKeepJoint( j );
+		}
+	}
+	return true;
+}
+
+/*
+================
+idTearManager::StartSplit
+================
+*/
+bool idTearManager::StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut ) {
+	carveJob_t job;
+	memset( &job, 0, sizeof( job ) );
+	splitPlan_t plan;
+	if ( !Materials( ent->GetRenderEntity()->hModel->Name(), ent->spawnArgs, job.materials ) || !PlanSplit( ent, cut, plan ) ) {
+		return false;
+	}
+	job.numOps = 2;
+	job.ops[0] = plan.nearOp;
+	job.ops[1] = plan.farOp;
+	job.boxes = true;
+	memcpy( job.boxJoints, plan.cutBodyJoint, sizeof( job.boxJoints ) );
+	job.boxJoint = plan.cutBodyMod;
+	task.step = STEP_SPLIT;
+	task.cut = cut;
+	return StartTask( ent, task, job );
+}
+
+/*
+================
+idTearManager::Split
+
+Both halves of the mesh are ready: makes two bodies of them. Owns the models.
+================
+*/
+bool idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, const carveResult_t &result ) {
+	idModelCarver *carver = Carver();
+	idRenderModel *nearModel = result.halves[0].model;
+	idRenderModel *farModel = result.halves[1].model;
+	const int nearBoxVerts = result.halves[0].boxVerts;
+	const int farBoxVerts = result.halves[1].boxVerts;
+	const idBounds &nearBox = result.halves[0].box;
+	const idBounds &farBox = result.halves[1].box;
+	splitPlan_t plan;
+	if ( !nearModel || !farModel || !PlanSplit( ent, cut, plan ) ) {
+		carver->Free( nearModel );
+		carver->Free( farModel );
+		return false;
+	}
+	// nobody lives without a head, a leg or half of the body
+	if ( ent->IsType( idActor::Type ) && ent->health > 0 ) {
+		idActor *actor = static_cast<idActor *>( ent );
+		const char *zone = actor->GetDamageGroup( cut.child );
+		if ( idStr::Icmp( zone, "left_arm" ) != 0 && idStr::Icmp( zone, "right_arm" ) != 0 ) {
+			const idRenderModel *model = ent->GetRenderEntity()->hModel;
+			idEntity *attacker = Body( ent ).attacker.GetEntity();
+			if ( !attacker ) {
+				attacker = gameLocal.GetLocalPlayer();
+			}
+			const int damage = actor->health;
+			actor->health = 0;
+			actor->Killed( attacker, attacker, damage, dir, cut.child );
+			// some monsters become another model when they die
+			if ( ent->IsHidden() || ent->GetRenderEntity()->hModel != model ) {
+				carver->Free( nearModel );
+				carver->Free( farModel );
+				return false;
+			}
+		}
+	}
+	// a body that is cut in two doesn't finish its death animation
+	if ( ent->IsType( idActor::Type ) && ent->health <= 0 && !ent->af.IsActive() ) {
+		static_cast<idActor *>( ent )->StartRagdoll();
+	}
+	idAF &af = ent->af;
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	const int numJoints = modelDef->NumJoints();
+	const byte *farJoint = plan.farJoint;
+	idVec3 bindOrigin;
+	idMat3 bindAxis;
+	carver->BindPose( ent->GetRenderEntity()->hModel, cut.joint, bindOrigin, bindAxis );
+
+	// where everything is and how it moves, before anything changes
+	const bool wasActive = af.IsActive();
+	idList<afJointFrame_t> frames;
+	af.GetJointFrames( frames );
+	const renderEntity_t *re = ent->GetRenderEntity();
+	const idMat3 toWorld = bindAxis.Transpose() * re->joints[cut.joint].ToMat3() * re->axis;
+	const idVec3 cutOrigin = re->origin + re->joints[cut.joint].ToVec3() * re->axis + ( cut.point - bindOrigin ) * toWorld;
+	const idVec3 cutDir = cut.normal * toWorld;
+
+	// the new body starts as a copy of the old one, without what makes the old one a character
+	idDict args;
+	for ( int i = 0; i < ent->spawnArgs.GetNumKeyVals(); i++ ) {
+		static const char *skip[] = { "name", "spawnclass", "bind", "target", "scriptobject", "def_", "gib", "model_gib", "skin_drop", "health",
+			"hide", "anim", "size", "mins", "maxs", "clipmodel", "origin", "angle", "rotation", "cinematic", "team", "guiTarget", "cameraTarget",
+			"s_", "remaster_", "body ", "trigger", "call", "item", "state_", "constraint", "networkSync", "remove", NULL };
+		const idKeyValue *kv = ent->spawnArgs.GetKeyVal( i );
+		bool copy = true;
+		for ( int s = 0; skip[s] && copy; s++ ) {
+			copy = idStr::Icmpn( kv->GetKey(), skip[s], idStr::Length( skip[s] ) ) != 0;
+		}
+		if ( copy ) {
+			args.Set( kv->GetKey(), kv->GetValue() );
+		}
+	}
+	args.Set( "articulatedFigure", ent->GetAFName() );
+	args.Set( "model", modelDef->GetName() );
+	args.SetBool( "noclipmodel", true );
+	args.SetFloat( "tear_health", FullHealth( ent ) );
+	args.SetVector( "origin", re->origin );
+	args.SetMatrix( "rotation", re->axis );
+	idEntity *spawned = gameLocal.SpawnEntityType( idCarvedPiece::Type, &args );
+	if ( !spawned || !spawned->IsType( idCarvedPiece::Type ) ) {
+		carver->Free( nearModel );
+		carver->Free( farModel );
+		return false;
+	}
+	idCarvedPiece *piece = static_cast<idCarvedPiece *>( spawned );
+	renderEntity_t *pieceEnt = piece->GetRenderEntity();
+	pieceEnt->customSkin = re->customSkin;
+	memcpy( pieceEnt->shaderParms, re->shaderParms, sizeof( pieceEnt->shaderParms ) );
+	pieceEnt->noShadow = re->noShadow;
+
+	// the far half: its own list of what is missing
+	AddOp( piece->spawnArgs, plan.farOp );
+	for ( int i = 0; i < plan.nearBodies.Num(); i++ ) {
+		AddBodyName( piece->spawnArgs, plan.nearBodies[i] );
+	}
+	if ( plan.farKeepsCutBody ) {
+		piece->spawnArgs.Set( "carve_base", plan.cutName );
+		if ( farBoxVerts >= 6 ) {
+			SetCarveBox( piece->spawnArgs, plan.cutName, farBox );
+		}
+	} else {
+		AddBodyName( piece->spawnArgs, plan.cutName );
+		piece->spawnArgs.Set( "carve_base", plan.farBase );
+	}
+	piece->af.SetAnimator( piece->GetAnimator() );
+	if ( !piece->af.Load( piece, ent->GetAFName() ) ) {
+		carver->Free( nearModel );
+		carver->Free( farModel );
+		piece->PostEventMS( &EV_Remove, 0 );
+		return false;
+	}
+	SetModel( piece, farModel );
+	piece->af.Start();
+	piece->af.SetJointFrames( frames );
+	piece->spawnOrigin = re->origin;
+	piece->spawnAxis = re->axis;
+
+	// the near half
+	AddOp( ent->spawnArgs, plan.nearOp );
+	ent->spawnArgs.SetBool( va( "%s%s", CUT_KEY, ent->animator.GetJointName( (jointHandle_t)cut.child ) ), true );
+	for ( int i = 0; i < plan.farBodies.Num(); i++ ) {
+		AddBodyName( ent->spawnArgs, plan.farBodies[i] );
+	}
+	if ( nearBoxVerts >= 6 ) {
+		SetCarveBox( ent->spawnArgs, plan.cutName, nearBox );
+	}
+	SetModel( ent, nearModel );
+	af.Reload();
+	if ( wasActive ) {
+		af.SetJointFrames( frames );
+		af.UpdateAnimation();
+	}
+
+	// it flies off with the shot, tumbling
+	idVec3 pushDir = dir;
+	pushDir.Normalize();
+	const idVec3 kick = pushDir * push + cutDir * ( push * 0.5f ) + idVec3( 0.0f, 0.0f, push * 0.5f );
+	const idVec3 spin( gameLocal.random.CRandomFloat() * 4.0f, gameLocal.random.CRandomFloat() * 4.0f, gameLocal.random.CRandomFloat() * 4.0f );
+	idPhysics_AF *physics = piece->GetAFPhysics();
+	for ( int i = 0; i < physics->GetNumBodies(); i++ ) {
+		physics->SetLinearVelocity( physics->GetLinearVelocity( i ) + kick, i );
+		physics->SetAngularVelocity( physics->GetAngularVelocity( i ) + spin, i );
+	}
+	// Both halves start inside each other. The piece only collides with the level, so that they don't
+	// blast each other away; shots hit its render model.
+	physics->SetContents( 0 );
+	for ( int i = 0; i < physics->GetNumBodies(); i++ ) {
+		physics->GetBody( i )->SetClipMask( CONTENTS_SOLID );
+	}
+	physics->Activate();
+	piece->af.UpdateAnimation();
+	piece->animator.CreateFrame( gameLocal.time, true );
+	piece->animator.GetBounds( gameLocal.time, piece->GetRenderEntity()->bounds );
+	piece->Present();
+	piece->SetCombatModel();
+	piece->LinkCombat();
+	piece->BecomeActive( TH_THINK );
+
+	// weapons, heads and whatever else hangs on the part that came off goes with it
+	idEntity *next;
+	for ( idEntity *bound = ent->GetNextTeamEntity(); bound != NULL; bound = next ) {
+		next = bound->GetNextTeamEntity();
+		if ( bound->GetBindMaster() != ent || bound->GetBindJoint() == INVALID_JOINT || bound->GetBindJoint() >= numJoints || !farJoint[ bound->GetBindJoint() ] ) {
+			continue;
+		}
+		const jointHandle_t joint = bound->GetBindJoint();
+		bound->Unbind();
+		bound->BindToJoint( piece, joint, true );
+		if ( bound->IsType( idAFAttachment::Type ) ) {
+			idAFAttachment *head = static_cast<idAFAttachment *>( bound );
+			head->body = piece;
+			head->attachJoint = joint;
+			if ( head->combatModel ) {
+				head->combatModel->SetOwner( piece );
+			}
+		}
+		if ( ent->IsType( idActor::Type ) ) {
+			// the body must neither animate nor remove them any more
+			idActor *actor = static_cast<idActor *>( ent );
+			if ( actor->head.GetEntity() == bound ) {
+				actor->head = NULL;
+				actor->copyJoints.Clear();
+				actor->headAnim.Init( actor, &actor->animator, ANIMCHANNEL_HEAD );
+			}
+			for ( int i = actor->attachments.Num() - 1; i >= 0; i-- ) {
+				if ( actor->attachments[i].ent.GetEntity() == bound ) {
+					actor->attachments.RemoveIndex( i );
+				}
+			}
+		}
+		// the team list changed
+		next = ent->GetNextTeamEntity();
+	}
+
+	// blood: open wounds move along, and both ends pour
+	idList<jointHandle_t> moved;
+	for ( int j = 0; j < numJoints; j++ ) {
+		if ( farJoint[j] ) {
+			moved.Append( (jointHandle_t)j );
+		}
+	}
+	if ( ent->IsType( idActor::Type ) ) {
+		bleeding.LimbLost( static_cast<idActor *>( ent ) );
+	}
+	bloodFluid.MoveWounds( ent, piece, moved );
+	bloodWound_t wound;
+	wound.joint = (jointHandle_t)cut.joint;
+	wound.origin = cutOrigin;
+	wound.radius = result.halves[0].numOpenings ? result.halves[0].openings[0].radius : 3.0f;
+	wound.flow = 10.0f;
+	wound.seconds = 12.0f;
+	wound.ent = ent;
+	wound.dir = cutDir;
+	bloodFluid.AddWound( wound );
+	wound.ent = piece;
+	wound.joint = (jointHandle_t)plan.farOp.fallback;
+	wound.dir = -cutDir;
+	bloodFluid.AddWound( wound );
+	bloodFluid.Burst( cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
+	goreManager.AddTrail( piece, 8.0f );
+	ent->UpdateVisuals();
+	// a body that is torn in half empties itself
+	if ( ent->IsType( idActor::Type ) && idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) {
+		idGutStrand::Spill( static_cast<idActor *>( ent ), (jointHandle_t)cut.joint, dir );
+	}
+	if ( g_tearDebug.GetBool() ) {
+		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),
+			ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies() );
+	}
+	return true;
+}
+
+bool idTearManager::IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const {
+	const idDeclModelDef *modelDef = ent->animator.ModelDef();
+	if ( !modelDef || joint < 0 || joint >= modelDef->NumJoints() ) {
+		return false;
+	}
+	for ( int j = joint; j >= 0; j = modelDef->JointParents()[j] ) {
+		if ( ent->spawnArgs.GetBool( va( "%s%s", CUT_KEY, ent->animator.GetJointName( (jointHandle_t)j ) ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===============================================================================
+
+	Models and savegames
+
+===============================================================================
+*/
+
+void idTearManager::SetModel( idAnimatedEntity *ent, idRenderModel *model ) {
+	idRenderModel *old = ent->carvedModel;
+	ent->carvedModel = model;
+	ent->GetRenderEntity()->hModel = model;
+	// the renderer has to let go of the old model before it is freed
+	if ( ent->GetModelDefHandle() != -1 ) {
+		gameRenderWorld->UpdateEntityDef( ent->GetModelDefHandle(), ent->GetRenderEntity() );
+	}
+	if ( old ) {
+		Carver()->Free( old );
+	}
+	ent->UpdateVisuals();
+}
+
+void idTearManager::FreeModel( idAnimatedEntity *ent ) {
+	CancelTasks( ent );
+	if ( ent->carvedModel && Carver() ) {
+		Carver()->Free( ent->carvedModel );
+	}
+	ent->carvedModel = NULL;
+}
+
+void idTearManager::Forget( idAnimatedEntity *ent ) {
+	CancelTasks( ent );
+	if ( !ent->carvedModel ) {
+		return;		// also while a savegame or a new piece still has to cut its holes
+	}
+	FreeModel( ent );
+	for ( int i = ent->spawnArgs.GetInt( "carve_num" ) - 1; i >= 0; i-- ) {
+		ent->spawnArgs.Delete( va( "%s%d", OP_KEY, i ) );
+	}
+	ent->spawnArgs.Delete( "carve_num" );
+	Body( ent ).areas.Clear();
+}
+
+void idTearManager::Restore( idAnimatedEntity *ent ) {
+	carveMaterials_t materials;
+	idList<carveOp_t> ops;
+	ReadOps( ent->spawnArgs, ops );
+	if ( ops.Num() == 0 || !Carver() || !ent->animator.ModelHandle() || !Materials( ent->animator.ModelHandle()->Name(), ent->spawnArgs, materials ) ) {
+		return;
+	}
+	idRenderModel *model = Carver()->Carve( ent->animator.ModelHandle(), ops.Ptr(), ops.Num(), materials );
+	if ( model ) {
+		SetModel( ent, model );
+	}
+}
+
+/*
+================
+idTearManager::AddFlesh
+================
+*/
+void idTearManager::AddFlesh( idTornFlesh *piece ) {
+	idEntityPtr<idTornFlesh> ptr;
+	ptr = piece;
+	flesh.Append( ptr );
+	int num = 0;
+	for ( int i = flesh.Num() - 1; i >= 0; i-- ) {
+		idTornFlesh *old = flesh[i].GetEntity();
+		if ( old && ++num <= g_tearMax.GetInteger() ) {
+			continue;
+		}
+		if ( old ) {
+			old->Hide();
+			old->PostEventMS( &EV_Remove, 0 );
+		}
+		flesh.RemoveIndex( i );
+	}
+}
+
+// what a savegame needs to cut the same piece again
+void idTearManager::WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName ) {
+	for ( int i = 0; i < ops.Num(); i++ ) {
+		AddOp( args, ops[i] );
+	}
+	idDict last;
+	carveOp_t op;
+	op.split = false;
+	op.hole = hole;
+	AddOp( last, op );
+	args.Set( "tear_hole", last.GetString( va( "%s0", OP_KEY ) ) );
+	args.Set( "tear_model", modelName );
+}
+
+idRenderModel *idTearManager::TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft ) {
+	const char *name = args.GetString( "tear_model" );
+	carveMaterials_t materials;
+	carveOp_t op;
+	if ( !Carver() || !name[0] || !ReadOp( args.GetString( "tear_hole" ), op ) || op.split || !Materials( name, args, materials ) ) {
+		return NULL;
+	}
+	model = renderModelManager->FindModel( name );
+	idList<carveOp_t> ops;
+	ReadOps( args, ops );
+	return model && Carver()->CanCarve( model ) ? Carver()->Tear( model, ops.Ptr(), ops.Num(), op.hole, materials, soft ) : NULL;
+}
+
+void idTearManager::ReadOps( const idDict &args, idList<carveOp_t> &ops ) {
+	const int num = args.GetInt( "carve_num" );
+	for ( int i = 0; i < num; i++ ) {
+		carveOp_t op;
+		if ( ReadOp( args.GetString( va( "%s%d", OP_KEY, i ) ), op ) ) {
+			ops.Append( op );
+		}
+	}
+}
+
+void idTearManager::AddOp( idDict &args, const carveOp_t &op ) {
+	const int num = args.GetInt( "carve_num" );
+	idStr text;
+	if ( !op.split ) {
+		const carveHole_t &h = op.hole;
+		text = va( "hole 0 %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d", h.center.x, h.center.y, h.center.z,
+			h.axis[0].x, h.axis[0].y, h.axis[0].z, h.axis[1].x, h.axis[1].y, h.axis[1].z, h.axis[2].x, h.axis[2].y, h.axis[2].z,
+			h.extents.x, h.extents.y, h.extents.z, h.noise, h.seed );
+	} else {
+		const carveCut_t &c = op.cut;
+		text = va( "cut %d %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %d %.9g %d %d %d ", c.joint, c.child,
+			c.point.x, c.point.y, c.point.z, c.normal.x, c.normal.y, c.normal.z, c.gapStart.x, c.gapStart.y, c.gapStart.z,
+			c.gapEnd.x, c.gapEnd.y, c.gapEnd.z, c.boneAtStart, c.boneAtEnd, c.boneRadius, c.seed, op.keepFar, op.fallback );
+		for ( int i = 0; i < MAX_CARVE_JOINTS / 8; i++ ) {
+			text += va( "%02x", op.keepJoint[i] );
+		}
+	}
+	args.Set( va( "%s%d", OP_KEY, num ), text );
+	args.SetInt( "carve_num", num + 1 );
+}
+
+bool idTearManager::ReadOp( const char *text, carveOp_t &op ) {
+	memset( &op.hole, 0, sizeof( op.hole ) );
+	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
+	op.cut = carveCut_t();
+	op.keepFar = false;
+	op.fallback = 0;
+	carveHole_t &h = op.hole;
+	op.split = false;
+	// the first number was the shape (sphere or box), and older savegames have more numbers after these
+	int shape;
+	if ( sscanf( text, "hole %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d", &shape, &h.center.x, &h.center.y, &h.center.z,
+			&h.axis[0].x, &h.axis[0].y, &h.axis[0].z, &h.axis[1].x, &h.axis[1].y, &h.axis[1].z, &h.axis[2].x, &h.axis[2].y, &h.axis[2].z,
+			&h.extents.x, &h.extents.y, &h.extents.z, &h.noise, &h.seed ) == 18 ) {
+		return h.extents.x > 0.0f && h.extents.y > 0.0f && h.extents.z > 0.0f;
+	}
+	carveCut_t &c = op.cut;
+	int start, end, keepFar;
+	char mask[MAX_CARVE_JOINTS / 4 + 1];
+	op.split = true;
+	assert( MAX_CARVE_JOINTS / 4 == 64 );
+	if ( sscanf( text, "cut %d %d %f %f %f %f %f %f %f %f %f %f %f %f %d %d %f %d %d %d %64s", &c.joint, &c.child,
+			&c.point.x, &c.point.y, &c.point.z, &c.normal.x, &c.normal.y, &c.normal.z, &c.gapStart.x, &c.gapStart.y, &c.gapStart.z,
+			&c.gapEnd.x, &c.gapEnd.y, &c.gapEnd.z, &start, &end, &c.boneRadius, &c.seed, &keepFar, &op.fallback, mask ) != 21 ) {
+		return false;
+	}
+	c.boneAtStart = start != 0;
+	c.boneAtEnd = end != 0;
+	op.keepFar = keepFar != 0;
+	for ( int i = 0; i < MAX_CARVE_JOINTS / 8; i++ ) {
+		unsigned int value = 0;
+		if ( sscanf( mask + i * 2, "%2x", &value ) != 1 ) {
+			return false;
+		}
+		op.keepJoint[i] = (byte)value;
+	}
+	return true;
+}
+
+/*
+===============================================================================
+
+	idCarvedPiece
+
+===============================================================================
+*/
+
+CLASS_DECLARATION( idAFEntity_Gibbable, idCarvedPiece )
+END_CLASS
+
+void idCarvedPiece::Spawn( void ) {
+	// the rest is up to idTearManager::Split, which knows the body it came from
+	fl.takedamage = true;
+}
+
+void idCarvedPiece::Save( idSaveGame *savefile ) const {
+}
+
+void idCarvedPiece::Restore( idRestoreGame *savefile ) {
+	// idAF loaded the contents from its file again
+	af.GetPhysics()->SetContents( 0 );
+}
+
+// It has no health to lose. Hits still push it, bleed and tear it, which the callers of Damage do on their own.
+void idCarvedPiece::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
+}
+// End of Code Modification - Flesh Tearing

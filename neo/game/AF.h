@@ -73,7 +73,7 @@ typedef struct afJointFrame_s {
 // End of Code Modification - Carving
 
 class idAF {
-	friend class			idCarveManager;		// Code Modification - Carving
+	friend class			idTearManager;		// Code Modification - Flesh Tearing
 public:
 							idAF( void );
 							~idAF( void );

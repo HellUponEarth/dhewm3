@@ -37,8 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Actor.h"
 #include "Player.h"
 #include "ai/AI.h"
-#include "Dismember.h"	// Code Modification - Dismemberment
-extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
+#include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Bleeding.h"	// Code Modification - Bleed Damage
 
 // Code Modification - Pistol Buff
@@ -1017,7 +1016,6 @@ void idActor::Restore( idRestoreGame *savefile ) {
 		idealState = GetScriptFunction( statename );
 	}
 
-	idDismember::Restore( this );	// Code Modification - Dismemberment: severed limbs stay off
 	bleeding.Restore( this );	// Code Modification - Bleed Damage
 }
 
@@ -2173,11 +2171,11 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 		return;
 	}
 	// Code Modification - Keep Corpses: an overkill gib hid the body and left only gib models; while bodies
-	// stay it tears the body open and leaves it (g_goreExplode 2 keeps the stock gib)
-	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) && g_goreExplode.GetInteger() < 2 ) {
+	// stay it comes apart instead
+	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) ) {
 		gibbed = true;
 		StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
-		idDismember::TearOpen( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
+		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
 		return;
 	}
 	// End of Code Modification - Keep Corpses
@@ -2264,11 +2262,7 @@ void idActor::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir
 		} else {
 			Pain( inflictor, attacker, damage, dir, location );
 		}
-		// Code Modification - Dismemberment: limbs of dead enemies come off (g_dismember). After
-		// Killed, so the ragdoll starts from the whole body.
-		idDismember::Damage( this, inflictor, attacker, dir, hitDamage, location );	// Code Modification - Limb Damage: inflictor, for kills by limb loss
-		idDismember::Explode( this, dir, damageDefName, *damageDef, damage, location );	// Code Modification - Explosive Gore
-		// End of Code Modification - Dismemberment
+		tearManager.Damaged( this, attacker, dir, hitDamage, location );	// Code Modification - Flesh Tearing
 		bleeding.Hit( this, attacker, hitDamage, location );	// Code Modification - Bleed Damage
 	} else {
 		// don't accumulate knockback

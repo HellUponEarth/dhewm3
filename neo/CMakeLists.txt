@@ -1062,8 +1062,8 @@ set(src_game
 	game/ProcAnim.cpp
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
-	game/Dismember.cpp	# Code Modification - Dismemberment
-	game/Carve.cpp	# Code Modification - Carving
+	game/Tear.cpp	# Code Modification - Flesh Tearing
+	game/Flesh.cpp	# Code Modification - Flesh Tearing
 	game/Guts.cpp	# Code Modification - Guts
 	game/Bleeding.cpp	# Code Modification - Bleed Damage
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
@@ -1147,8 +1147,8 @@ set(src_d3xp
 	d3xp/ProcAnim.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
-	d3xp/Dismember.cpp	# Code Modification - Dismemberment
-	d3xp/Carve.cpp	# Code Modification - Carving
+	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
+	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
 	d3xp/Guts.cpp	# Code Modification - Guts
 	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD

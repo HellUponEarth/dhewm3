@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __CARVEMESH_H__
 #define __CARVEMESH_H__
 
-// Code Modification - Carving: cuts spheres and boxes out of a skinned mesh and closes the hole with flesh.
+// Code Modification - Carving: cuts chunks out of a skinned mesh and closes the hole with flesh.
 //
 // Everything happens in the model's bind pose, on the CPU, once per hit. The result is an ordinary skinned
 // mesh, so rasterisation, shadows, ray tracing, path tracing and hit detection see the same hole without
@@ -46,11 +46,7 @@ typedef struct carveWeight_s {
 enum {
 	CARVE_SKIN = 0,				// original surface of the model
 	CARVE_FLESH,				// inside of a hole
-	CARVE_STUMP,				// cross section where a body was cut in two
-	// Code Modification - Wound Detail: see the note above carveHole_t
-	CARVE_BONE,					// ribs behind a hole
-	CARVE_BLOOD					// a copy of the skin around a hole that carries the splatter, drawn as a decal
-	// End of Code Modification - Wound Detail
+	CARVE_STUMP					// cross section where a body was cut in two
 };
 
 // Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
@@ -83,34 +79,13 @@ public:
 	int						AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights );
 };
 
-enum {
-	CARVE_SPHERE = 0,
-	CARVE_BOX
-};
-
-// Code Modification - Wound Detail: what makes a hole look like a wound instead of a clean cut. The idea is
-// from Alex Vlachos, "Rendering Wounds in Left 4 Dead 2" (GDC 2010): the shape that removes the skin also
-// projects blood on the skin around it, fading with the distance in the shape's own space, and the hole is
-// filled with anatomy. There the anatomy is modelled by hand for fixed places; here it is made from the
-// monster's own surface, because a shot can land anywhere:
-//  - splat: the blood on skin and clothes
-//  - lip: the rim swells and tears, which hides the edge of the cut
-//  - ribs: follow the skin that the hole removes, a bit below it, so they fit every monster
-// End of Code Modification - Wound Detail
-
-// a chunk to remove, in bind pose model space
+// a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
 typedef struct carveHole_s {
-	int						shape;			// CARVE_SPHERE (stretched by the extents) or CARVE_BOX
 	idVec3					center;
 	idMat3					axis;			// [0] = the direction of the shot, into the body
 	idVec3					extents;		// half size along each axis
 	float					noise;			// 0 = smooth, 0.15 = torn
 	int						seed;
-	// Code Modification - Wound Detail: 0 = without it
-	float					splat;			// how far the blood reaches, 1 = the edge of the hole
-	float					lip;			// size of the torn edge, 1 = normal
-	idVec3					ribs;			// along the spine; its length is the distance from rib to rib
-	// End of Code Modification - Wound Detail
 } carveHole_t;
 
 // a cut through the bone from joint to child
@@ -130,6 +105,44 @@ typedef struct carveCut_s {
 	int						nearVerts;
 } carveCut_t;
 
+// Code Modification - Flesh Tearing: a chunk that is torn out keeps the skin and flesh the hole takes away. It is
+// divided into a grid of up to 3 x 3 cells, one layer deep, each a closed piece of its own. The game moves the
+// eight corners of every cell like soft flesh ( Flesh.h ) and holds neighbours together until they are pulled too
+// far apart; then the chunk splits there. The idea is from Tim McGraw, "Mesh Mortal Kombat: Real-time voxelized
+// soft-body destruction" (SIGGRAPH Real-Time Live! 2024), which does it with whole models on the GPU.
+//
+// The corners of the grid know their place on the body, so the chunk starts exactly where it was cut out, in any
+// pose, and can hang on there by a strand of flesh per cell.
+const int MAX_SOFT_CELLS = 9;
+const int MAX_SOFT_CORNERS = 32;
+const int SOFT_CELL_JOINTS = 8;			// corners: bit 0 along the shot, bit 1 and 2 across it
+const int SOFT_STRAND_JOINTS = 4;		// at the body, two in the middle where it snaps, at the chunk
+
+typedef struct softCorner_s {
+	idVec3					rest;			// bind pose
+	int						numJoints;
+	int						joint[4];		// of the body
+	idVec4					sw[4];			// joint space offset * weight, weight
+} softCorner_t;
+
+// The chunk's model has SOFT_CELL_JOINTS joints for every cell of the grid, then SOFT_STRAND_JOINTS for the strand of
+// each. Their axes are the identity in the bind pose; the [0] axis of a strand's joints points from body to chunk.
+typedef struct softBody_s {
+	int						num[2];			// cells across the shot
+	int						used[MAX_SOFT_CELLS];	// cell y + num[0] * z has flesh in it
+	idMat3					axis;			// of the grid in the bind pose, [0] = the shot, into the body
+	idVec3					cell;			// size of a cell
+	softCorner_t			corners[MAX_SOFT_CORNERS];
+	idVec3					strandAt[MAX_SOFT_CELLS];	// where the strand is attached, 0 to 1 in the cell
+	float					size;			// mean radius of the chunk
+
+	int						NumCells( void ) const { return num[0] * num[1]; }
+	int						NumJoints( void ) const { return NumCells() * ( SOFT_CELL_JOINTS + SOFT_STRAND_JOINTS ); }
+	int						Corner( int c, int i ) const { return ( i & 1 ) + 2 * ( c % num[0] + ( ( i >> 1 ) & 1 ) + ( num[0] + 1 ) * ( c / num[0] + ( i >> 2 ) ) ); }
+	static float			CornerWeight( int i, const idVec3 &at ) { return ( i & 1 ? at.x : 1.0f - at.x ) * ( i & 2 ? at.y : 1.0f - at.y ) * ( i & 4 ? at.z : 1.0f - at.z ); }
+} softBody_t;
+// End of Code Modification - Flesh Tearing
+
 // where a hole breaks through the skin: blood comes out here
 typedef struct carveOpening_s {
 	idVec3					center;			// bind pose
@@ -148,8 +161,6 @@ public:
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
 	const idMaterial *		stumpShader;
-	const idMaterial *		boneShader;		// NULL = no ribs
-	const idMaterial *		bloodShader;	// NULL = no blood on the skin
 
 	idVec3					VertPos( const idCarveMesh &mesh, int vert ) const;
 
@@ -170,11 +181,19 @@ public:
 	// bounds, in the space of joint, of the skin that mostly follows the joints in the mask
 	int						JointBounds( const byte *joints, int joint, idBounds &bounds ) const;
 
+	// Code Modification - Flesh Tearing
+	// Makes the shape no wider and no deeper than the part of the body it is in, so that it tears flesh off and
+	// not the whole limb. false = there is not enough flesh here.
+	bool					FitTear( carveHole_t &hole ) const;
+	// The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model
+	// are those of softBody_t afterwards. false = nothing usable.
+	bool					Chunk( const carveHole_t &hole, softBody_t &soft );
+	// End of Code Modification - Flesh Tearing
+
 private:
 	class idField;
 	typedef struct capPoint_s {
 		idVec3				pos;
-		idVec3				normal;		// sum over the skin next to it, out of the body
 		int					mesh;
 		int					vert;
 	} capPoint_t;
@@ -191,12 +210,11 @@ private:
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
 	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					AddBone( const carveCut_t &cut, bool keepFar );
-	// Code Modification - Wound Detail
-	void					BuildRibs( const carveHole_t &hole, idCarveMesh &ribs ) const;
-	void					BuildLip( const carveHole_t &hole, const idList<capPoint_t> &points, const int *loop, int num );
-	void					BuildSplat( const carveHole_t &hole );
-	int						AddOffsetVert( idCarveMesh &mesh, const idList<carveWeight_t> &weights, const idVec3 &offset, const idVec2 &uv ) const;
-	// End of Code Modification - Wound Detail
+	// Code Modification - Flesh Tearing
+	bool					Soften( const carveHole_t &hole, softBody_t &soft );
+	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
+	void					AddStrands( const softBody_t &soft );
+	// End of Code Modification - Flesh Tearing
 	float					LimbRadius( const carveCut_t &cut ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };

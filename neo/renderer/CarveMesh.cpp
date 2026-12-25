@@ -39,12 +39,6 @@ static const int	MAX_SUBDIVISIONS	= 6;
 static const float	WELD_DIST			= 0.02f;	// rim points of neighbouring meshes closer than this are one
 static const float	FLESH_TILE			= 14.0f;	// units one repeat of the flesh texture covers
 static const float	JOINT_FIELD			= 8.0f;		// turns a joint weight into a distance, see idField::Eval
-// Code Modification - Wound Detail: indexes per body. A body that was shot to pieces is flesh, bone and blood all
-// over; more detail would only cost frame time.
-static const int	MAX_LIP_INDEXES		= 10000 * 3;
-static const int	MAX_BONE_INDEXES	= 3000 * 3;
-static const int	MAX_BLOOD_INDEXES	= 5000 * 3;
-// End of Code Modification - Wound Detail
 
 /*
 ===============================================================================
@@ -95,6 +89,7 @@ public:
 	const carveHole_t *		hole;
 	const carveCut_t *		cut;
 	bool					keepFar;
+	bool					invert;			// Code Modification - Flesh Tearing: everything outside of the shape goes
 	idMat3					invAxis;
 	idVec3					invExtents;
 	float					maxEdge;		// edges near the cut are split until they are shorter
@@ -104,16 +99,18 @@ public:
 		hole = &h;
 		cut = NULL;
 		keepFar = false;
+		invert = false;
 		invAxis = h.axis.Transpose();
 		invExtents.Set( 1.0f / h.extents.x, 1.0f / h.extents.y, 1.0f / h.extents.z );
 		const float smallest = Min( h.extents.x, Min( h.extents.y, h.extents.z ) );
 		maxEdge = idMath::ClampFloat( 0.6f, 2.5f, smallest * 0.5f );
-		nearDist = h.shape == CARVE_BOX ? 1.8f : 1.3f;
+		nearDist = 1.3f;
 	}
 	idField( const carveCut_t &c, bool keepFarSide ) {
 		hole = NULL;
 		cut = &c;
 		keepFar = keepFarSide;
+		invert = false;
 		maxEdge = 1.75f;
 		nearDist = 2.0f;
 	}
@@ -125,28 +122,17 @@ public:
 	idVec3 FromUnit( const idVec3 &q ) const {
 		return hole->center + idVec3( q.x * hole->extents.x, q.y * hole->extents.y, q.z * hole->extents.z ) * hole->axis;
 	}
-	// length of q in the norm whose unit ball is the shape. The box is a superellipsoid: flat sides with
-	// rounded edges, so the walls of the hole have a direction everywhere.
-	float Norm( const idVec3 &q ) const {
-		if ( hole->shape == CARVE_BOX ) {
-			const float x = q.x * q.x, y = q.y * q.y, z = q.z * q.z;
-			return idMath::Pow( x * x * x + y * y * y + z * z * z, 1.0f / 6.0f );
-		}
-		return q.Length();
-	}
 	// distance of the torn wall along the direction u (unit length), in unit space
 	float Radius( const idVec3 &u ) const {
-		return ( 1.0f + hole->noise * CarveNoise2( u * 2.5f, hole->seed ) ) / Max( Norm( u ), 1e-4f );
+		return ( 1.0f + hole->noise * CarveNoise2( u * 2.5f, hole->seed ) );
 	}
 
 	float Eval( const idVec3 &p, float wFar, float wOther ) const {
 		if ( hole ) {
 			const idVec3 q = ToUnit( p );
 			const float len = q.Length();
-			if ( len < 1e-4f ) {
-				return 1.0f;
-			}
-			return Radius( q * ( 1.0f / len ) ) - len;
+			const float in = len < 1e-4f ? 1.0f : Radius( q * ( 1.0f / len ) ) - len;
+			return invert ? -in : in;
 		}
 		// Which side of the cut. The plane alone would also cut the other arm or a leg that hangs beside the
 		// torso, so it only decides for skin that follows the cut bone's own joint. Skin that follows the
@@ -554,6 +540,12 @@ bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList
 		if ( field.hole ) {
 			const float reach = field.hole->extents.Length() * 1.3f;
 			if ( !bounds.IntersectsBounds( idBounds( field.hole->center ).Expand( reach ) ) ) {
+				// Code Modification - Flesh Tearing
+				if ( field.invert ) {
+					mesh.tris.SetNum( 0, false );
+					mesh.touched = true;
+				}
+				// End of Code Modification - Flesh Tearing
 				continue;
 			}
 		} else {
@@ -639,10 +631,6 @@ bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList
 			if ( !mesh.capped || rim[0] < 0 || rim[1] < 0 ) {
 				continue;
 			}
-			// Code Modification - Wound Detail: the torn edge has to know which way is out of the body
-			idVec3 normal = ( pos[v[2]] - pos[v[0]] ).Cross( pos[v[1]] - pos[v[0]] );
-			normal.Normalize();
-			// End of Code Modification - Wound Detail
 			int id[2];
 			for ( int i = 0; i < 2; i++ ) {
 				const idVec3 &p = pos[ rim[i] ];
@@ -659,13 +647,11 @@ bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList
 				if ( id[i] < 0 ) {
 					capPoint_t point;
 					point.pos = p;
-					point.normal.Zero();
 					point.mesh = m;
 					point.vert = rim[i];
 					id[i] = points.Append( point );
 					weld.Add( cell & 0xffff, id[i] );
 				}
-				points[ id[i] ].normal += normal;
 			}
 			if ( id[0] != id[1] ) {
 				segments.Append( id[0] );
@@ -760,8 +746,7 @@ idCarveMesh *idCarveModel::FleshMesh( int kind ) {
 	}
 	idCarveMesh *mesh = new idCarveMesh;
 	mesh->kind = kind;
-	mesh->shader = kind == CARVE_STUMP ? stumpShader : kind == CARVE_BONE ? boneShader : kind == CARVE_BLOOD ? bloodShader : fleshShader;
-	mesh->capped = kind < CARVE_BONE;
+	mesh->shader = kind == CARVE_STUMP ? stumpShader : fleshShader;
 	mesh->touched = true;
 	mesh->firstWeight.Append( 0 );
 	meshes.Append( mesh );
@@ -1179,11 +1164,6 @@ void idCarveModel::CapHole( const carveHole_t &hole, const idList<capPoint_t> &p
 		if ( area.Length() < 0.05f || unitArea.Length() < 1e-4f ) {
 			continue;
 		}
-		// Code Modification - Wound Detail
-		if ( hole.lip > 0.0f ) {
-			BuildLip( hole, points, loop, r.num );
-		}
-		// End of Code Modification - Wound Detail
 		r.axis = unitArea * handedness;
 		r.area = r.axis.Normalize();
 		rims.Append( r );
@@ -1408,552 +1388,6 @@ void idCarveModel::AddBone( const carveCut_t &cut, bool keepFar ) {
 	}
 }
 
-// Code Modification - Wound Detail: see carveHole_t
-/*
-=====================
-idCarveModel::AddOffsetVert
-
-A vertex that sits at an offset (bind pose) from the point the weights describe and moves with it.
-=====================
-*/
-int idCarveModel::AddOffsetVert( idCarveMesh &mesh, const idList<carveWeight_t> &weights, const idVec3 &offset, const idVec2 &uv ) const {
-	idList<carveWeight_t> moved = weights;
-	for ( int i = 0; i < moved.Num(); i++ ) {
-		moved[i].sw.ToVec3() += ( offset * moved[i].sw.w ) * jointAxis[ moved[i].joint ].Transpose();
-	}
-	return mesh.AddVert( uv, moved.Ptr(), moved.Num() );
-}
-
-/*
-=====================
-idCarveModel::BuildLip
-
-Swollen, torn flesh around the rim: it starts inside the hole, rises over the cut edge and runs out on the skin.
-=====================
-*/
-void idCarveModel::BuildLip( const carveHole_t &hole, const idList<capPoint_t> &points, const int *loop, int num ) {
-	const int RINGS = 5;
-	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH );
-	if ( num < 5 || flesh.tris.Num() >= MAX_LIP_INDEXES ) {
-		return;
-	}
-	const float size = ( hole.extents.x + hole.extents.y + hole.extents.z ) / 3.0f;
-	const float width = idMath::ClampFloat( 0.3f, 1.5f, size * 0.24f ) * hole.lip;
-
-	// Which way is away from the hole: along the skin, across the rim. The whole rim votes on the side.
-	idList<idVec3> normals, away;
-	normals.SetNum( num );
-	away.SetNum( num );
-	float side = 0.0f;
-	for ( int i = 0; i < num; i++ ) {
-		const capPoint_t &p = points[ loop[i] ];
-		normals[i] = p.normal + points[ loop[( i + 1 ) % num] ].normal + points[ loop[( i + num - 1 ) % num] ].normal;
-		normals[i].Normalize();
-		idVec3 tangent = points[ loop[( i + 2 ) % num] ].pos - points[ loop[( i + num - 2 ) % num] ].pos;
-		tangent.Normalize();
-		away[i] = tangent.Cross( normals[i] );
-		away[i].Normalize();
-		side += away[i] * ( p.pos - hole.center );
-	}
-
-	float along = 0.0f;
-	int last[RINGS];
-	float skipped = 0.0f;
-	for ( int i = 0; i <= num; i++ ) {
-		const int n = i % num;
-		const capPoint_t &p = points[ loop[n] ];
-		// the cut has far more points than the lip needs
-		const float toNext = ( points[ loop[( n + 1 ) % num] ].pos - p.pos ).Length();
-		if ( i > 0 && i < num && skipped + toNext < width * 0.45f ) {
-			skipped += toNext;
-			along += toNext;
-			continue;
-		}
-		skipped = 0.0f;
-		const idVec3 &normal = normals[n];
-		const idVec3 out = side < 0.0f ? -away[n] : away[n];
-		const float coarse = CarveNoise( p.pos * 0.9f, hole.seed + 5 );
-		const float fine = CarveNoise( p.pos * 2.7f, hole.seed + 11 );
-		const float w = width * Max( 0.35f, 1.0f + 0.55f * coarse + 0.5f * fine );
-		const float rise = w * ( 0.3f + 0.12f * fine );
-		// here and there a shred hangs into the hole
-		const float shred = w * ( 0.35f + 3.0f * Max( 0.0f, fine + 0.4f * coarse - 0.3f ) );
-
-		idList<carveWeight_t> weights;
-		const idCarveMesh &mesh = *meshes[p.mesh];
-		for ( int j = mesh.firstWeight[p.vert]; j < mesh.firstWeight[p.vert + 1]; j++ ) {
-			weights.Append( mesh.weights[j] );
-		}
-		const idVec3 offsets[RINGS] = {
-			out * -shred - normal * ( w * 0.4f + shred * 0.25f ),
-			out * ( -0.12f * w ) + normal * ( rise * 0.6f ),
-			out * ( 0.25f * w ) + normal * rise,
-			out * ( 0.65f * w ) + normal * ( rise * 0.55f ),
-			out * w - normal * 0.08f			// under the skin, so no edge shows
-		};
-		const float across[RINGS] = { -0.6f * w - shred, 0.0f, 0.4f * w, 0.85f * w, 1.3f * w };
-		int ring[RINGS];
-		for ( int r = 0; r < RINGS; r++ ) {
-			ring[r] = AddOffsetVert( flesh, weights, offsets[r], idVec2( along / FLESH_TILE, 0.3f + across[r] / FLESH_TILE ) );
-		}
-		for ( int r = 0; i > 0 && r + 1 < RINGS; r++ ) {
-			// front faces are clockwise
-			if ( side > 0.0f ) {
-				AddTri( flesh, last[r], ring[r], ring[r + 1] );
-				AddTri( flesh, last[r], ring[r + 1], last[r + 1] );
-			} else {
-				AddTri( flesh, last[r], ring[r + 1], ring[r] );
-				AddTri( flesh, last[r], last[r + 1], ring[r + 1] );
-			}
-		}
-		memcpy( last, ring, sizeof( last ) );
-		along += toNext;
-	}
-}
-
-/*
-=====================
-idCarveModel::BuildSplat
-
-Blood on the skin around the hole: the same triangles again, with a decal on them. The picture is wrapped
-around the shot and its radius is the way from the hole, in the space of the hole, so it bends around the body and
-ends before it comes out on the other side.
-=====================
-*/
-void idCarveModel::BuildSplat( const carveHole_t &hole ) {
-	const idField field( hole );
-	const int numMeshes = meshes.Num();
-	idCarveMesh &blood = *FleshMesh( CARVE_BLOOD );
-	if ( blood.tris.Num() >= MAX_BLOOD_INDEXES ) {
-		return;
-	}
-	// a picture holds four different splashes
-	const idVec2 corner( 0.25f + 0.5f * ( hole.seed & 1 ), 0.25f + 0.5f * ( ( hole.seed >> 1 ) & 1 ) );
-	const float reach = hole.splat * Min( hole.extents.y, hole.extents.z );
-	const float maxEdge = Max( 1.0f, reach * 0.3f );
-	const idBounds area = idBounds( hole.center ).Expand( hole.splat * Max( hole.extents.x, Max( hole.extents.y, hole.extents.z ) ) );
-
-	idCarveMesh part;
-	idList<idVec3> pos;
-	pos.SetGranularity( 1024 );
-	for ( int m = 0; m < numMeshes; m++ ) {
-		const idCarveMesh &mesh = *meshes[m];
-		if ( mesh.kind != CARVE_SKIN || !mesh.capped || mesh.whole != CARVE_WHOLE_NO ) {
-			continue;
-		}
-		idList<idVec3> all;
-		idList<int> remap;
-		all.SetNum( mesh.NumVerts() );
-		remap.SetNum( mesh.NumVerts() );
-		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
-			all[v] = VertPos( mesh, v );
-			remap[v] = -1;
-		}
-		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
-			idBounds bounds;
-			bounds.Clear();
-			for ( int i = 0; i < 3; i++ ) {
-				bounds.AddPoint( all[ mesh.tris[t + i] ] );
-			}
-			if ( !bounds.IntersectsBounds( area ) ) {
-				continue;
-			}
-			for ( int i = 0; i < 3; i++ ) {
-				const int v = mesh.tris[t + i];
-				if ( remap[v] < 0 ) {
-					remap[v] = part.AddVert( mesh.st[v], &mesh.weights[ mesh.firstWeight[v] ], mesh.firstWeight[v + 1] - mesh.firstWeight[v] );
-					pos.Append( all[v] );
-				}
-				part.tris.Append( remap[v] );
-			}
-		}
-	}
-
-	// the wrapping is only right at the vertexes, so large triangles need more of them
-	idList<int> out;
-	out.SetGranularity( 4096 );
-	for ( int pass = 0; pass < 5; pass++ ) {
-		idEdgeVerts edgeVerts;
-		out.SetNum( 0, false );
-		bool split = false;
-		for ( int t = 0; t < part.tris.Num(); t += 3 ) {
-			const int *v = &part.tris[t];
-			const float r[3] = { field.ToUnit( pos[v[0]] ).Length(), field.ToUnit( pos[v[1]] ).Length(), field.ToUnit( pos[v[2]] ).Length() };
-			int mid[3], num = 0;
-			for ( int e = 0; e < 3; e++ ) {
-				const int a = v[e], b = v[( e + 1 ) % 3];
-				mid[e] = -1;
-				// by the edge alone, so that both of its triangles agree
-				const float length = ( pos[a] - pos[b] ).Length();
-				if ( length < maxEdge || Min( r[e], r[( e + 1 ) % 3] ) > hole.splat + length / Min( hole.extents.y, hole.extents.z ) ) {
-					continue;
-				}
-				mid[e] = edgeVerts.Find( a, b );
-				if ( mid[e] < 0 ) {
-					mid[e] = LerpVert( part, a, b, 0.5f );
-					pos.Append( ( pos[a] + pos[b] ) * 0.5f );
-					edgeVerts.Add( a, b, mid[e] );
-				}
-				num++;
-			}
-			SplitTri( v, mid, num, out );
-			split |= num > 0;
-		}
-		if ( !split ) {
-			break;
-		}
-		part.tris = out;
-	}
-
-	idList<float> dist;
-	idList<int> remap;
-	dist.SetNum( pos.Num() );
-	remap.SetNum( pos.Num() );
-	for ( int v = 0; v < pos.Num(); v++ ) {
-		const idVec3 q = field.ToUnit( pos[v] );
-		remap[v] = -1;
-		idVec2 dir( q.y, q.z );
-		const float across = dir.Normalize();
-		if ( across < 1e-5f ) {
-			dir.Set( 1.0f, 0.0f );
-		}
-		// The way along the shot counts in full (the plain length would hardly change along the sides of the
-		// body, and the drops there would be long smears). The skin is hit at about -0.35.
-		dist[v] = ( across + idMath::Fabs( q.x + 0.35f ) * hole.extents.x / Min( hole.extents.y, hole.extents.z ) ) / hole.splat;
-		part.st[v] = corner + dir * ( 0.25f * Min( dist[v], 1.0f ) );
-	}
-	// Cut off at the end of the picture. A triangle that only touches it would otherwise stretch the picture's
-	// rim, or its neighbour in the texture, over its whole length.
-	idEdgeVerts ends;
-	for ( int t = 0; t < part.tris.Num(); t += 3 ) {
-		// The soaked part goes around a thin limb, but the drops don't come through to its far side, where the
-		// picture would shrink to a point.
-		const int *v = &part.tris[t];
-		if ( Min( dist[v[0]], Min( dist[v[1]], dist[v[2]] ) ) > 0.5f ) {
-			idVec3 normal = ( pos[v[2]] - pos[v[0]] ).Cross( pos[v[1]] - pos[v[0]] );
-			normal.Normalize();
-			if ( normal * hole.axis[0] > 0.35f ) {
-				continue;
-			}
-		}
-		int poly[4], num = 0;
-		for ( int e = 0; e < 3; e++ ) {
-			const int a = part.tris[t + e], b = part.tris[t + ( e + 1 ) % 3];
-			if ( dist[a] < 1.0f ) {
-				poly[num++] = a;
-			}
-			if ( ( dist[a] < 1.0f ) == ( dist[b] < 1.0f ) ) {
-				continue;
-			}
-			int n = ends.Find( a, b );
-			if ( n < 0 ) {
-				const int s = Min( a, b ), d = Max( a, b );
-				const float frac = ( 1.0f - dist[s] ) / ( dist[d] - dist[s] );
-				n = LerpVert( part, s, d, frac );
-				idVec2 out = part.st[n] - corner;
-				out.Normalize();
-				part.st[n] = corner + out * 0.25f;
-				dist.Append( 1.0f );
-				remap.Append( -1 );
-				ends.Add( a, b, n );
-			}
-			poly[num++] = n;
-		}
-		for ( int i = 2; i < num; i++ ) {
-			const int tri[3] = { poly[0], poly[i - 1], poly[i] };
-			for ( int k = 0; k < 3; k++ ) {
-				const int v = tri[k];
-				if ( remap[v] < 0 ) {
-					remap[v] = blood.AddVert( part.st[v], &part.weights[ part.firstWeight[v] ], part.firstWeight[v + 1] - part.firstWeight[v] );
-				}
-				blood.tris.Append( remap[v] );
-			}
-		}
-	}
-}
-
-/*
-=====================
-idCarveModel::BuildRibs
-
-Slices the skin around the hole at the height of every rib. Each slice, smoothed and moved inwards, is a rib.
-=====================
-*/
-void idCarveModel::BuildRibs( const carveHole_t &hole, idCarveMesh &ribs ) const {
-	typedef struct ribEnd_s {
-		idVec3					pos;
-		idVec3					normal;
-		idList<carveWeight_t>	weights;
-		int						next[2];
-	} ribEnd_t;
-	typedef struct ribPoint_s {
-		idVec3					skin;
-		idVec3					pos;
-		idVec3					normal;
-		idList<carveWeight_t>	weights;
-	} ribPoint_t;
-
-	const idField field( hole );
-	idVec3 up = hole.ribs;
-	const float pitch = up.Normalize();
-	if ( pitch < 0.5f || Max( hole.extents.y, hole.extents.z ) < pitch * 0.5f ) {
-		return;			// nothing to see through such a small hole
-	}
-	const float SHOWN = 1.3f;			// ribs end inside the flesh, this far out
-	const float height = pitch * 0.21f, thick = pitch * 0.13f, depth = pitch * 0.32f;
-	const idBounds area = idBounds( hole.center ).Expand( SHOWN * Max( hole.extents.x, Max( hole.extents.y, hole.extents.z ) ) );
-
-	idList<idVec3> tris;
-	idList<int> source;				// mesh, first index
-	tris.SetGranularity( 1024 );
-	source.SetGranularity( 1024 );
-	for ( int m = 0; m < meshes.Num(); m++ ) {
-		const idCarveMesh &mesh = *meshes[m];
-		if ( mesh.kind != CARVE_SKIN || !mesh.capped || mesh.whole != CARVE_WHOLE_NO ) {
-			continue;
-		}
-		idList<idVec3> pos;
-		pos.SetNum( mesh.NumVerts() );
-		for ( int v = 0; v < pos.Num(); v++ ) {
-			pos[v] = VertPos( mesh, v );
-		}
-		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
-			idBounds bounds;
-			bounds.Clear();
-			for ( int i = 0; i < 3; i++ ) {
-				bounds.AddPoint( pos[ mesh.tris[t + i] ] );
-			}
-			if ( bounds.IntersectsBounds( area ) ) {
-				for ( int i = 0; i < 3; i++ ) {
-					tris.Append( pos[ mesh.tris[t + i] ] );
-				}
-				source.Append( m );
-				source.Append( t );
-			}
-		}
-	}
-
-	// counted from the model's origin, so the ribs behind neighbouring holes are the same ones
-	const float middle = hole.center * up;
-	const float half = Min( Max( hole.extents.x, Max( hole.extents.y, hole.extents.z ) ), 12.0f );
-	const int firstRib = (int)ceilf( ( middle - half ) / pitch ), lastRib = (int)floorf( ( middle + half ) / pitch );
-	for ( int rib = firstRib; rib <= lastRib; rib++ ) {
-		const float level = rib * pitch + 0.0137f;		// not exactly through a row of vertexes
-		idList<ribEnd_t *> ends;
-		for ( int s = 0; s < source.Num(); s += 2 ) {
-			const idVec3 *p = &tris[s / 2 * 3];
-			const float h[3] = { p[0] * up - level, p[1] * up - level, p[2] * up - level };
-			if ( ( h[0] > 0.0f ) == ( h[1] > 0.0f ) && ( h[1] > 0.0f ) == ( h[2] > 0.0f ) ) {
-				continue;
-			}
-			const idCarveMesh &mesh = *meshes[ source[s] ];
-			idVec3 normal = ( p[2] - p[0] ).Cross( p[1] - p[0] );
-			normal.Normalize();
-			int pair[2], numPair = 0;
-			for ( int e = 0; e < 3 && numPair < 2; e++ ) {
-				const int n = ( e + 1 ) % 3;
-				if ( ( h[e] > 0.0f ) == ( h[n] > 0.0f ) ) {
-					continue;
-				}
-				const float t = h[e] / ( h[e] - h[n] );
-				const idVec3 at = p[e] + ( p[n] - p[e] ) * t;
-				int found = -1;
-				for ( int i = 0; i < ends.Num() && found < 0; i++ ) {
-					if ( ( ends[i]->pos - at ).LengthSqr() < 0.02f * 0.02f ) {
-						found = i;
-					}
-				}
-				if ( found < 0 ) {
-					ribEnd_t *end = new ribEnd_t;
-					end->pos = at;
-					end->normal.Zero();
-					end->next[0] = end->next[1] = -1;
-					for ( int k = 0; k < 2; k++ ) {
-						const int v = mesh.tris[ source[s + 1] + ( k ? n : e ) ];
-						for ( int j = mesh.firstWeight[v]; j < mesh.firstWeight[v + 1]; j++ ) {
-							AddWeight( end->weights, mesh.weights[j], k ? t : 1.0f - t );
-						}
-					}
-					found = ends.Append( end );
-				}
-				ends[found]->normal += normal;
-				pair[numPair++] = found;
-			}
-			if ( numPair < 2 || pair[0] == pair[1] || ends[ pair[0] ]->next[0] == pair[1] || ends[ pair[0] ]->next[1] == pair[1] ) {
-				continue;
-			}
-			// where three pieces meet the chain just ends
-			ribEnd_t &a = *ends[ pair[0] ], &b = *ends[ pair[1] ];
-			if ( a.next[1] < 0 && b.next[1] < 0 ) {
-				a.next[ a.next[0] >= 0 ] = pair[1];
-				b.next[ b.next[0] >= 0 ] = pair[0];
-			}
-		}
-
-		idList<byte> used;
-		used.SetNum( ends.Num() );
-		for ( int i = 0; i < used.Num(); i++ ) {
-			used[i] = 0;
-		}
-		idList<idVec3> done;			// a coat over a shirt has two skins, but there is only one rib
-		// open ends first, then what is left are rings
-		for ( int start = 0; start < ends.Num() * 2; start++ ) {
-			const int from = start % ends.Num();
-			if ( used[from] || ( start < ends.Num() && ends[from]->next[1] >= 0 ) || ends[from]->next[0] < 0 ) {
-				continue;
-			}
-			idList<int> chain;
-			for ( int at = from; at >= 0; ) {
-				used[at] = 1;
-				chain.Append( at );
-				const int n0 = ends[at]->next[0], n1 = ends[at]->next[1];
-				at = n0 >= 0 && !used[n0] ? n0 : n1 >= 0 && !used[n1] ? n1 : -1;
-			}
-			// evenly spaced points. A ring starts somewhere outside of the hole, if it can.
-			int offset = 0;
-			const bool ring = start >= ends.Num() && chain.Num() > 2;
-			if ( ring ) {
-				float farthest = 0.0f;
-				for ( int i = 0; i < chain.Num(); i++ ) {
-					const float d = field.ToUnit( ends[ chain[i] ]->pos ).LengthSqr();
-					if ( d > farthest ) {
-						farthest = d;
-						offset = i;
-					}
-				}
-			}
-			const float step = pitch * 0.4f;
-			idList<ribPoint_t *> line;
-			float carry = 0.0f;
-			const int numPieces = ring ? chain.Num() : chain.Num() - 1;
-			for ( int i = 0; i < numPieces; i++ ) {
-				const ribEnd_t &a = *ends[ chain[( i + offset ) % chain.Num()] ], &b = *ends[ chain[( i + offset + 1 ) % chain.Num()] ];
-				const float length = ( b.pos - a.pos ).Length();
-				for ( ; carry < length; carry += step ) {
-					const float t = carry / length;
-					ribPoint_t *point = new ribPoint_t;
-					point->skin = point->pos = a.pos + ( b.pos - a.pos ) * t;
-					point->normal = a.normal * ( 1.0f - t ) + b.normal * t;
-					for ( int j = 0; j < a.weights.Num(); j++ ) {
-						AddWeight( point->weights, a.weights[j], 1.0f - t );
-					}
-					for ( int j = 0; j < b.weights.Num(); j++ ) {
-						AddWeight( point->weights, b.weights[j], t );
-					}
-					line.Append( point );
-				}
-				carry -= length;
-			}
-
-			// each stretch of the line that passes behind the hole
-			for ( int first = 0; first < line.Num(); ) {
-				int num = 0;
-				float nearest = 10.0f;
-				int nearestPoint = 0;
-				while ( first + num < line.Num() ) {
-					const float d = field.ToUnit( line[first + num]->skin ).Length();
-					if ( d > SHOWN ) {
-						break;
-					}
-					if ( d < nearest ) {
-						nearest = d;
-						nearestPoint = first + num;
-					}
-					num++;
-				}
-				const int end = first + num;
-				bool good = num >= 4 && nearest < 0.95f;
-				for ( int i = 0; i < done.Num() && good; i++ ) {
-					good = ( done[i] - line[nearestPoint]->skin ).LengthSqr() > pitch * pitch * 4.0f;
-				}
-				if ( !good ) {
-					first = end + 1;
-					continue;
-				}
-				done.Append( line[nearestPoint]->skin );
-
-				// without the folds of clothes and muscles
-				for ( int pass = 0; pass < 6; pass++ ) {
-					idVec3 before = line[first]->pos, beforeNormal = line[first]->normal;
-					for ( int i = first + 1; i + 1 < end; i++ ) {
-						const idVec3 keep = line[i]->pos, keepNormal = line[i]->normal;
-						line[i]->pos = ( before + line[i + 1]->pos ) * 0.25f + keep * 0.5f;
-						line[i]->normal = ( beforeNormal + line[i + 1]->normal ) * 0.25f + keepNormal * 0.5f;
-						before = keep;
-						beforeNormal = keepNormal;
-					}
-				}
-
-				// The shot broke the rib in its way, and now and then the ones beside it. The two halves of
-				// a broken rib are two tubes with splintered ends.
-				const bool broken = nearest < 0.35f || CarveHash( rib, 3, 7, hole.seed ) > 0.35f;
-				const float gap = nearest < 0.35f ? 0.4f : 0.2f;
-				const float gapAt = nearest < 0.35f ? 0.0f : 0.35f * CarveHash( rib, 5, 1, hole.seed );
-				int from[2] = { first, end }, to[2] = { end, end };
-				if ( broken ) {
-					const int center = nearestPoint + (int)( gapAt * num );
-					const int halfGap = Max( 1, (int)( gap * num * 0.5f ) );
-					to[0] = idMath::ClampInt( first, end, center - halfGap );
-					from[1] = idMath::ClampInt( to[0], end, center + halfGap );
-				}
-				for ( int piece = 0; piece < 2; piece++ ) {
-					const int count = to[piece] - from[piece];
-					if ( count < 3 ) {
-						continue;
-					}
-					const int SIDES = 6;
-					int last[SIDES + 1];
-					for ( int i = 0; i < count; i++ ) {
-						const ribPoint_t &p = *line[ from[piece] + i ];
-						idVec3 tangent = line[ from[piece] + Min( i + 1, count - 1 ) ]->pos - line[ from[piece] + Max( i - 1, 0 ) ]->pos;
-						tangent.Normalize();
-						idVec3 outward = p.normal - tangent * ( p.normal * tangent );
-						outward -= up * ( outward * up );
-						if ( outward.Normalize() < 0.05f ) {
-							outward = tangent.Cross( up );
-							outward.Normalize();
-						}
-						const bool snapped = broken && i == ( piece == 0 ? count - 1 : 0 );
-						const idVec3 center = p.pos - outward * depth;
-						int now[SIDES + 1];
-						for ( int s = 0; s <= SIDES; s++ ) {
-							const float angle = idMath::TWO_PI * ( s % SIDES ) / SIDES;
-							idVec3 at = center + up * ( idMath::Cos( angle ) * height ) + outward * ( idMath::Sin( angle ) * thick );
-							if ( snapped ) {
-								const float splinter = ( 0.5f + 0.9f * idMath::Fabs( CarveHash( s % SIDES, rib, piece, hole.seed ) ) ) * step;
-								at += ( center - at ) * 0.35f + tangent * ( piece == 0 ? splinter : -splinter );
-							}
-							now[s] = AddOffsetVert( ribs, p.weights, at - p.skin,
-								idVec2( ( from[piece] + i ) * step / ( pitch * 4.0f ) + rib * 0.37f, (float)s / SIDES ) );
-						}
-						for ( int s = 0; s < SIDES && i > 0; s++ ) {
-							// ( up, outward, tangent ) can have either hand
-							if ( up.Cross( outward ) * tangent > 0.0f ) {
-								AddTri( ribs, last[s], now[s], now[s + 1] );
-								AddTri( ribs, last[s], now[s + 1], last[s + 1] );
-							} else {
-								AddTri( ribs, last[s], now[s + 1], now[s] );
-								AddTri( ribs, last[s], last[s + 1], now[s + 1] );
-							}
-						}
-						if ( snapped ) {
-							const int marrow = AddOffsetVert( ribs, p.weights, center - p.skin, idVec2( 0.5f, 0.5f ) );
-							for ( int s = 0; s < SIDES; s++ ) {
-								AddTri( ribs, now[s], now[s + 1], marrow );
-							}
-						}
-						memcpy( last, now, sizeof( last ) );
-					}
-				}
-				first = end + 1;
-			}
-			line.DeleteContents( true );
-		}
-		ends.DeleteContents( true );
-	}
-}
-// End of Code Modification - Wound Detail
-
 /*
 =====================
 idCarveModel::Compact
@@ -2005,30 +1439,9 @@ bool idCarveModel::Hole( const carveHole_t &hole, idList<carveOpening_t> *openin
 	idList<capPoint_t> points;
 	idList<int> segments;
 	const idField field( hole );
-	// Code Modification - Wound Detail: the ribs follow the skin that is about to go
-	idCarveMesh ribs;
-	if ( hole.ribs.LengthSqr() > 0.0f && boneShader && FleshMesh( CARVE_BONE )->tris.Num() < MAX_BONE_INDEXES ) {
-		BuildRibs( hole, ribs );
-	}
-	// End of Code Modification - Wound Detail
 	if ( !Cut( field, points, segments ) ) {
 		return false;
 	}
-	// Code Modification - Wound Detail
-	if ( hole.splat > 1.0f && bloodShader ) {
-		BuildSplat( hole );
-	}
-	if ( ribs.tris.Num() ) {
-		idCarveMesh &bone = *FleshMesh( CARVE_BONE );
-		const int first = bone.NumVerts();
-		for ( int v = 0; v < ribs.NumVerts(); v++ ) {
-			bone.AddVert( ribs.st[v], &ribs.weights[ ribs.firstWeight[v] ], ribs.firstWeight[v + 1] - ribs.firstWeight[v] );
-		}
-		for ( int i = 0; i < ribs.tris.Num(); i++ ) {
-			bone.tris.Append( first + ribs.tris[i] );
-		}
-	}
-	// End of Code Modification - Wound Detail
 	CapHole( hole, points, segments, openings );
 	for ( int i = 0; i < meshes.Num(); i++ ) {
 		if ( meshes[i]->touched ) {
@@ -2091,9 +1504,6 @@ bool idCarveModel::CheckCut( carveCut_t &cut ) const {
 	cut.farOwnVerts = cut.farVerts = cut.nearVerts = 0;
 	for ( int m = 0; m < meshes.Num(); m++ ) {
 		const idCarveMesh &mesh = *meshes[m];
-		if ( mesh.kind >= CARVE_BONE ) {
-			continue;		// blood and ribs don't make a body part
-		}
 		idList<float> wFar, wOther;
 		CutWeights( mesh, cut, farMask, wFar, wOther );
 		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
@@ -2164,6 +1574,23 @@ bool idCarveModel::CutAtJoint( int child, int seed, carveCut_t &cut ) const {
 	cut = carveCut_t();
 	if ( next < 0 || ( jointOrigin[next] - jointOrigin[child] ).LengthSqr() < 1.0f ) {
 		return false;
+	}
+	// a chest carries two arms, a head and ribs: following one of them would only cut that one out. Where most
+	// of the limb is elsewhere, the bone that leads to it breaks instead.
+	idList<byte> all, one;
+	JointMask( child, all );
+	JointMask( next, one );
+	int numAll = 0, numOne = 0;
+	for ( int i = 0; i < numJoints; i++ ) {
+		numAll += all[i] != 0;
+		numOne += one[i] != 0;
+	}
+	if ( numAll - 1 - numOne > numOne ) {
+		next = child;
+		child = jointParent[child];
+		if ( child <= 0 || ( jointOrigin[next] - jointOrigin[child] ).LengthSqr() < 1.0f ) {
+			return false;
+		}
 	}
 	cut.joint = child;
 	cut.child = next;
@@ -2279,4 +1706,453 @@ int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds )
 	}
 	return num;
 }
+
+// Code Modification - Flesh Tearing: see softBody_t
+// How far it is from a point inside the body to where the ray leaves it, corners has the triangles; hits nearer than
+// skip don't count.
+static float ExitDistance( const idList<idVec3> &corners, const idVec3 &start, const idVec3 &dir, float skip ) {
+	float best = 1000.0f;
+	for ( int t = 0; t < corners.Num(); t += 3 ) {
+		const idVec3 e1 = corners[t + 1] - corners[t], e2 = corners[t + 2] - corners[t];
+		const idVec3 p = dir.Cross( e2 );
+		const float det = e1 * p;
+		// front faces are clockwise: seen from the inside, det is positive
+		if ( det < 1e-7f ) {
+			continue;
+		}
+		const idVec3 s = start - corners[t];
+		const float u = s * p;
+		if ( u < 0.0f || u > det ) {
+			continue;
+		}
+		const idVec3 q = s.Cross( e1 );
+		const float v = dir * q;
+		if ( v < 0.0f || u + v > det ) {
+			continue;
+		}
+		const float dist = ( e2 * q ) / det;
+		if ( dist > skip && dist < best ) {
+			best = dist;
+		}
+	}
+	return best;
+}
+
+/*
+=====================
+idCarveModel::FitTear
+=====================
+*/
+bool idCarveModel::FitTear( carveHole_t &hole ) const {
+	const int ANGLES = 6;
+	const idVec3 dir = hole.axis[0];
+	const idVec3 skin = hole.center - dir * ( hole.extents.x * 0.35f );
+	// whatever is farther away than this doesn't limit the size
+	const idBounds area = idBounds( skin ).Expand( 3.0f * Max( hole.extents.x, Max( hole.extents.y, hole.extents.z ) ) );
+	idList<idVec3> corners;
+	corners.SetGranularity( 4096 );
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		const idCarveMesh &mesh = *meshes[m];
+		if ( !mesh.capped || mesh.whole != CARVE_WHOLE_NO ) {
+			continue;
+		}
+		idList<idVec3> pos;
+		pos.SetNum( mesh.NumVerts() );
+		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
+			pos[v] = VertPos( mesh, v );
+		}
+		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
+			idBounds bounds;
+			bounds.Clear();
+			for ( int i = 0; i < 3; i++ ) {
+				bounds.AddPoint( pos[ mesh.tris[t + i] ] );
+			}
+			for ( int i = 0; i < 3 && bounds.IntersectsBounds( area ); i++ ) {
+				corners.Append( pos[ mesh.tris[t + i] ] );
+			}
+		}
+	}
+	const float thick = ExitDistance( corners, skin - dir, dir, 1.3f ) - 1.0f;
+	const idVec3 middle = skin + dir * ( 0.5f * Min( thick, hole.extents.y * 1.5f ) );
+
+	// a limb is narrow in one direction and long in the other
+	const idVec3 left = hole.axis[1], down = hole.axis[2];
+	float width[ANGLES];
+	int narrow = 0;
+	for ( int i = 0; i < ANGLES; i++ ) {
+		const float angle = i * ( idMath::PI / ANGLES );
+		const idVec3 side = left * idMath::Cos( angle ) + down * idMath::Sin( angle );
+		width[i] = ExitDistance( corners, middle, side, 0.05f ) + ExitDistance( corners, middle, -side, 0.05f );
+		if ( width[i] < width[narrow] ) {
+			narrow = i;
+		}
+	}
+	const float angle = narrow * ( idMath::PI / ANGLES );
+	hole.axis[2] = left * idMath::Cos( angle ) + down * idMath::Sin( angle );
+	hole.axis[1] = dir.Cross( hole.axis[2] );
+	if ( left.Cross( down ) * dir < 0.0f ) {
+		hole.axis[1] = -hole.axis[1];		// the same handedness as before
+	}
+	hole.extents.z = Min( hole.extents.z, width[narrow] * 0.55f );
+	hole.extents.y = Min( hole.extents.y, width[( narrow + ANGLES / 2 ) % ANGLES] * 0.55f );
+	hole.extents.x = Min( hole.extents.x, Max( thick * 0.37f, 0.9f ) );
+	hole.center = skin + dir * ( hole.extents.x * 0.35f );
+	return thick > 1.5f && hole.extents.y > 1.2f && hole.extents.z > 1.2f;
+}
+
+/*
+=====================
+idCarveModel::Chunk
+=====================
+*/
+bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft ) {
+	idList<capPoint_t> points;
+	idList<int> segments;
+	idField field( hole );
+	field.invert = true;
+	Cut( field, points, segments );
+
+	// The inside of the chunk is the wall of the hole seen from the other side: built the same way, then turned
+	// around. So both fit together without a gap.
+	for ( int i = 0; i < segments.Num(); i += 2 ) {
+		idSwap( segments[i], segments[i + 1] );
+	}
+	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH );
+	const int first = flesh.tris.Num();
+	CapHole( hole, points, segments, NULL );
+	if ( flesh.tris.Num() == first ) {
+		return false;
+	}
+	for ( int i = first; i < flesh.tris.Num(); i += 3 ) {
+		idSwap( flesh.tris[i + 1], flesh.tris[i + 2] );
+	}
+	for ( int i = 0; i < meshes.Num(); i++ ) {
+		Compact( *meshes[i] );
+	}
+	return Soften( hole, soft );
+}
+
+/*
+=====================
+idCarveModel::Slice
+
+Cuts the chunk with a ragged plane and closes the side that stays.
+=====================
+*/
+void idCarveModel::Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed ) {
+	carveCut_t cut;
+	memset( &cut, 0, sizeof( cut ) );
+	cut.joint = 0;			// Soften ties everything to this one
+	cut.child = 1;
+	cut.point = point;
+	cut.normal = normal;
+	cut.seed = seed;
+	idList<capPoint_t> points;
+	idList<int> segments;
+	const idField field( cut, keepFar );
+	if ( Cut( field, points, segments ) ) {
+		CapPlane( cut, keepFar, points, segments, NULL );
+		for ( int m = 0; m < meshes.Num(); m++ ) {
+			Compact( *meshes[m] );
+		}
+	}
+}
+
+/*
+=====================
+idCarveModel::Soften
+
+Divides the chunk into cells and ties the skin and flesh of each to the corners of its cell.
+=====================
+*/
+bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
+	typedef struct vertRef_s { int mesh, vert; idVec3 pos; } vertRef_t;
+	memset( &soft, 0, sizeof( soft ) );
+	soft.axis = hole.axis;
+	const idMat3 inverse = hole.axis.Transpose();
+	idList<vertRef_t> all;
+	all.SetGranularity( 4096 );
+	idBounds box;
+	box.Clear();
+	int m, v, i, j, c;
+	for ( m = 0; m < meshes.Num(); m++ ) {
+		for ( v = 0; v < meshes[m]->NumVerts() && meshes[m]->tris.Num(); v++ ) {
+			vertRef_t r;
+			r.mesh = m;
+			r.vert = v;
+			r.pos = VertPos( *meshes[m], v );
+			all.Append( r );
+			box.AddPoint( ( r.pos - hole.center ) * inverse );
+		}
+	}
+	const idVec3 size = box[1] - box[0];
+	if ( all.Num() < 24 || Min( size.y, size.z ) < 1.0f ) {
+		return false;		// a crumb
+	}
+	soft.size = ( Max( size.x, 0.5f ) + size.y + size.z ) / 6.0f;
+	soft.num[0] = idMath::ClampInt( 1, 3, idMath::FtoiFast( size.y / 3.2f + 0.3f ) );
+	soft.num[1] = idMath::ClampInt( 1, 3, idMath::FtoiFast( size.z / 3.2f + 0.3f ) );
+	soft.cell.Set( Max( size.x, 0.5f ), size.y / soft.num[0], size.z / soft.num[1] );
+	const idVec3 origin = hole.center + box[0] * hole.axis;
+
+	// the corners of the grid move with the skin around them
+	for ( c = 0; c < 2 * ( soft.num[0] + 1 ) * ( soft.num[1] + 1 ); c++ ) {
+		softCorner_t &corner = soft.corners[c];
+		const int y = ( c >> 1 ) % ( soft.num[0] + 1 ), z = ( c >> 1 ) / ( soft.num[0] + 1 );
+		corner.rest = origin + idVec3( ( c & 1 ) * soft.cell.x, y * soft.cell.y, z * soft.cell.z ) * hole.axis;
+		const int NEAREST = 6;
+		int best[NEAREST];
+		float dist[NEAREST];
+		int num = 0;
+		for ( v = 0; v < all.Num(); v++ ) {
+			const float d = ( all[v].pos - corner.rest ).LengthSqr();
+			if ( num == NEAREST && d >= dist[NEAREST - 1] ) {
+				continue;
+			}
+			int at = num < NEAREST ? num++ : NEAREST - 1;
+			for ( ; at > 0 && dist[at - 1] > d; at-- ) {
+				dist[at] = dist[at - 1];
+				best[at] = best[at - 1];
+			}
+			dist[at] = d;
+			best[at] = v;
+		}
+		idJointBlend blend;
+		for ( i = 0; i < num; i++ ) {
+			const idCarveMesh &mesh = *meshes[ all[ best[i] ].mesh ];
+			const int vert = all[ best[i] ].vert;
+			for ( j = mesh.firstWeight[vert]; j < mesh.firstWeight[vert + 1]; j++ ) {
+				blend.Add( mesh.weights[j].joint, mesh.weights[j].sw.w / ( dist[i] + 0.1f ) );
+			}
+		}
+		float total = 0.0f;
+		while ( corner.numJoints < 4 ) {
+			int strongest = -1;
+			for ( i = 0; i < blend.num; i++ ) {
+				if ( blend.weight[i] > 0.0f && ( strongest < 0 || blend.weight[i] > blend.weight[strongest] ) ) {
+					strongest = i;
+				}
+			}
+			if ( strongest < 0 ) {
+				break;
+			}
+			corner.joint[corner.numJoints] = blend.joint[strongest];
+			corner.sw[corner.numJoints++].w = blend.weight[strongest];
+			total += blend.weight[strongest];
+			blend.weight[strongest] = 0.0f;
+		}
+		if ( corner.numJoints == 0 ) {
+			return false;
+		}
+		for ( i = 0; i < corner.numJoints; i++ ) {
+			const int joint = corner.joint[i];
+			corner.sw[i].w /= total;
+			corner.sw[i].ToVec3() = ( ( corner.rest - jointOrigin[joint] ) * jointAxis[joint].Transpose() ) * corner.sw[i].w;
+		}
+	}
+
+	// from here on the vertexes are plain positions
+	for ( i = 0, m = 0; m < meshes.Num(); m++ ) {
+		idCarveMesh &mesh = *meshes[m];
+		if ( mesh.tris.Num() == 0 ) {
+			continue;
+		}
+		const int numVerts = mesh.NumVerts();
+		mesh.touched = true;
+		mesh.weights.SetNum( numVerts );
+		for ( v = 0; v < numVerts; v++, i++ ) {
+			mesh.weights[v].joint = 0;
+			mesh.weights[v].sw.ToVec3() = all[i].pos;
+			mesh.weights[v].sw.w = 1.0f;
+			mesh.firstWeight[v + 1] = v + 1;
+		}
+	}
+	jointAxis.SetNum( 2 );
+	jointOrigin.SetNum( 2 );
+	jointParent.SetNum( 2 );
+	for ( i = 0; i < 2; i++ ) {
+		jointAxis[i].Identity();
+		jointOrigin[i].Zero();
+		jointParent[i] = i - 1;
+	}
+
+	typedef struct part_s {
+		idCarveModel model;
+		void Take( const idCarveModel &from ) {
+			model.jointAxis = from.jointAxis;
+			model.jointOrigin = from.jointOrigin;
+			model.jointParent = from.jointParent;
+			model.fleshShader = from.fleshShader;
+			model.stumpShader = from.fleshShader;		// what shows where it splits
+			for ( int n = 0; n < from.meshes.Num(); n++ ) {
+				if ( from.meshes[n]->tris.Num() ) {
+					model.meshes.Append( new idCarveMesh( *from.meshes[n] ) );
+				}
+			}
+		}
+		void Cut( const softBody_t &grid, int dir, int at ) {
+			const idVec3 &normal = grid.axis[dir + 1];
+			const idVec3 start = grid.corners[0].rest;
+			if ( at > 0 ) {
+				model.Slice( start + normal * ( at * grid.cell[dir + 1] ), normal, true, dir * 10 + at );
+			}
+			if ( at + 1 < grid.num[dir] ) {
+				model.Slice( start + normal * ( ( at + 1 ) * grid.cell[dir + 1] ), normal, false, dir * 10 + at + 1 );
+			}
+		}
+	} part_t;
+
+	idList<idCarveMesh *> result;
+	for ( int z = 0; z < soft.num[1]; z++ ) {
+		part_t slab;
+		slab.Take( *this );
+		slab.Cut( soft, 1, z );
+		for ( int y = 0; y < soft.num[0]; y++ ) {
+			c = y + z * soft.num[0];
+			part_t part;
+			part.Take( slab.model );
+			part.Cut( soft, 0, y );
+			const idVec3 corner = soft.corners[ soft.Corner( c, 0 ) ].rest;
+			float deepest = -1.0f;
+			for ( m = 0; m < part.model.meshes.Num(); m++ ) {
+				const idCarveMesh &mesh = *part.model.meshes[m];
+				if ( mesh.tris.Num() == 0 ) {
+					continue;
+				}
+				idCarveMesh *out = NULL;
+				for ( i = 0; i < result.Num() && !out; i++ ) {
+					if ( result[i]->shader == mesh.shader && result[i]->kind == mesh.kind && result[i]->sourceMesh == mesh.sourceMesh ) {
+						out = result[i];
+					}
+				}
+				if ( !out ) {
+					out = new idCarveMesh;
+					out->shader = mesh.shader;
+					out->kind = mesh.kind;
+					out->capped = mesh.capped;
+					out->whole = mesh.whole;
+					out->sourceMesh = mesh.sourceMesh;
+					out->touched = true;
+					out->firstWeight.Append( 0 );
+					out->st.SetGranularity( 2048 );
+					out->firstWeight.SetGranularity( 2048 );
+					out->weights.SetGranularity( 8192 );
+					out->tris.SetGranularity( 8192 );
+					result.Append( out );
+				}
+				const int first = out->NumVerts();
+				for ( v = 0; v < mesh.NumVerts(); v++ ) {
+					const idVec3 p = part.model.VertPos( mesh, v );
+					idVec3 at = ( p - corner ) * inverse;
+					// Inside of the cell the corners are mixed; what sticks out moves with the nearest place on
+					// it. At the border both neighbours use the same corners that way, and no gap shows in the
+					// skin as long as they hold together.
+					for ( j = 0; j < 3; j++ ) {
+						at[j] = idMath::ClampFloat( 0.0f, 1.0f, at[j] / soft.cell[j] );
+					}
+					carveWeight_t w[SOFT_CELL_JOINTS];
+					int num = 0;
+					for ( j = 0; j < SOFT_CELL_JOINTS; j++ ) {
+						const float weight = softBody_t::CornerWeight( j, at );
+						if ( weight > 0.0001f ) {
+							w[num].joint = c * SOFT_CELL_JOINTS + j;
+							w[num].sw.ToVec3() = ( p - soft.corners[ soft.Corner( c, j ) ].rest ) * weight;
+							w[num++].sw.w = weight;
+						}
+					}
+					out->AddVert( mesh.st[v], w, num );
+					// deep in the flesh and in the middle of the cell
+					const float depth = 2.0f + at.x - idMath::Fabs( at.y - 0.5f ) - idMath::Fabs( at.z - 0.5f );
+					if ( mesh.kind == CARVE_FLESH && depth > deepest ) {
+						deepest = depth;
+						soft.strandAt[c] = at;
+					}
+				}
+				for ( i = 0; i < mesh.tris.Num(); i++ ) {
+					out->tris.Append( first + mesh.tris[i] );
+				}
+				soft.used[c] = 1;
+			}
+			if ( soft.used[c] && deepest < 0.0f ) {
+				soft.strandAt[c].Set( 0.8f, 0.5f, 0.5f );
+			}
+		}
+	}
+	for ( m = 0; m < meshes.Num(); m++ ) {
+		delete meshes[m];
+	}
+	meshes = result;
+
+	const int numJoints = soft.NumJoints();
+	jointAxis.SetNum( numJoints );
+	jointOrigin.SetNum( numJoints );
+	jointParent.SetNum( numJoints );
+	for ( j = 0; j < numJoints; j++ ) {
+		jointAxis[j].Identity();
+		jointParent[j] = -1;
+		const int strand = j - soft.NumCells() * SOFT_CELL_JOINTS;
+		if ( strand < 0 ) {
+			jointOrigin[j] = soft.corners[ soft.Corner( j / SOFT_CELL_JOINTS, j % SOFT_CELL_JOINTS ) ].rest;
+		} else {
+			// only the normals depend on this: a strand with some length
+			const int at = strand % SOFT_STRAND_JOINTS;
+			jointOrigin[j] = soft.corners[0].rest + idVec3( at == 0 ? 0.0f : at == 3 ? 6.0f : 3.0f, 0.0f, 0.0f );
+		}
+	}
+	AddStrands( soft );
+	return true;
+}
+
+/*
+=====================
+idCarveModel::AddStrands
+
+Each strand is two cones of flesh that touch with their tips: it is thin in the middle, and that is where it snaps.
+=====================
+*/
+void idCarveModel::AddStrands( const softBody_t &soft ) {
+	const int SIDES = 6;
+	const int RINGS = 4;
+	const float thick = idMath::ClampFloat( 0.3f, 1.1f, soft.size * 0.2f );
+	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH );
+	for ( int s = 0; s < soft.NumCells(); s++ ) {
+		for ( int half = 0; half < 2 && soft.used[s]; half++ ) {
+			const int first = soft.NumCells() * SOFT_CELL_JOINTS + s * SOFT_STRAND_JOINTS;
+			const int base = first + ( half ? 3 : 0 );
+			const int tip = first + ( half ? 2 : 1 );
+			int last[SIDES + 1];
+			for ( int r = 0; r < RINGS; r++ ) {
+				const float t = (float)r / ( RINGS - 1 );
+				int ring[SIDES + 1];
+				for ( int i = 0; i <= SIDES; i++ ) {
+					const float angle = ( i % SIDES ) * ( idMath::TWO_PI / SIDES ) + s;
+					const float bump = 1.0f + 0.3f * CarveNoise( idVec3( s * 3.7f + half, r * 1.3f, ( i % SIDES ) * 1.1f ), s );
+					const float radius = thick * ( 0.3f + 0.7f * Square( 1.0f - t ) ) * bump;
+					const idVec3 offset( 0.0f, idMath::Cos( angle ) * radius, idMath::Sin( angle ) * radius );
+					carveWeight_t w[2];
+					w[0].joint = base;
+					w[0].sw.ToVec3() = offset * ( 1.0f - t );
+					w[0].sw.w = 1.0f - t;
+					w[1].joint = tip;
+					w[1].sw.ToVec3() = offset * t;
+					w[1].sw.w = t;
+					const idVec2 uv( (float)i / SIDES * 0.3f + s * 0.13f, ( half ? 0.6f : 0.0f ) + t * 0.3f );
+					ring[i] = r == 0 ? flesh.AddVert( uv, w, 1 ) : r == RINGS - 1 ? flesh.AddVert( uv, w + 1, 1 ) : flesh.AddVert( uv, w, 2 );
+				}
+				for ( int i = 0; r > 0 && i < SIDES; i++ ) {
+					// front faces are clockwise; the second half runs the other way
+					if ( half ) {
+						AddTri( flesh, last[i], last[i + 1], ring[i + 1] );
+						AddTri( flesh, last[i], ring[i + 1], ring[i] );
+					} else {
+						AddTri( flesh, last[i], ring[i + 1], last[i + 1] );
+						AddTri( flesh, last[i], ring[i], ring[i + 1] );
+					}
+				}
+				memcpy( last, ring, sizeof( last ) );
+			}
+		}
+	}
+}
+// End of Code Modification - Flesh Tearing
 // End of Code Modification - Carving

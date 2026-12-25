@@ -50,12 +50,10 @@ typedef struct carveOp_s {
 	void					SetKeepJoint( int j ) { keepJoint[j >> 3] |= 1 << ( j & 7 ); }
 } carveOp_t;
 
-// what the inside looks like. The last two may be NULL: an older gore pack doesn't have them.
+// what the inside looks like
 typedef struct carveMaterials_s {
 	const idMaterial *		flesh;
 	const idMaterial *		stump;
-	const idMaterial *		bone;			// Code Modification - Wound Detail: ribs
-	const idMaterial *		blood;			// Code Modification - Wound Detail: decal on the skin around a hole
 } carveMaterials_t;
 
 // Code Modification - Carving Thread: a hole takes several milliseconds of mesh work, which cost whole frames when
@@ -81,6 +79,11 @@ typedef struct carveJob_s {
 	bool					boxes;
 	byte					boxJoints[MAX_CARVE_JOINTS];
 	int						boxJoint;
+	// Code Modification - Flesh Tearing: tears this out instead of ops[0], together with the piece that comes off.
+	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
+	bool					tear;
+	carveHole_t				tearHole;
+	// End of Code Modification - Flesh Tearing
 } carveJob_t;
 
 typedef struct carveHalf_s {
@@ -95,6 +98,11 @@ typedef struct carveResult_s {
 	bool					haveCut;		// both sides of it are big enough
 	carveCut_t				cut;
 	carveHalf_t				halves[2];
+	// Code Modification - Flesh Tearing
+	bool					tore;			// halves[1] is the piece
+	carveHole_t				tearHole;		// as it was cut
+	softBody_t				soft;
+	// End of Code Modification - Flesh Tearing
 	float					msec;			// work of the thread
 } carveResult_t;
 // End of Code Modification - Carving Thread
@@ -119,6 +127,10 @@ public:
 	// are shared with it; when it is gone, or carved in the meantime, call Cancel instead.
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result ) = 0;
 	virtual void			Cancel( int job ) = 0;
+
+	// Code Modification - Flesh Tearing: the piece that hole tears out after ops, for savegames
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) = 0;
+	// End of Code Modification - Flesh Tearing
 	// End of Code Modification - Carving Thread
 };
 

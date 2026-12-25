@@ -43,7 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
-#include "Carve.h"	// Code Modification - Carving
+#include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Gore.h"	// Code Modification - Gore
 #include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
@@ -5128,7 +5128,7 @@ idAnimatedEntity::idAnimatedEntity
 idAnimatedEntity::idAnimatedEntity() {
 	animator.SetEntity( this );
 	damageEffects = NULL;
-	carvedModel = NULL;		// Code Modification - Carving
+	carvedModel = NULL;		// Code Modification - Flesh Tearing
 }
 
 /*
@@ -5144,13 +5144,13 @@ idAnimatedEntity::~idAnimatedEntity() {
 		delete de;
 	}
 
-	// Code Modification - Carving: the renderer lets go of the model first
+	// Code Modification - Flesh Tearing: the renderer lets go of the model first
 	if ( carvedModel ) {
 		FreeModelDef();
 		renderEntity.hModel = NULL;
-		carveManager.FreeModel( this );
+		tearManager.FreeModel( this );
 	}
-	// End of Code Modification - Carving
+	// End of Code Modification - Flesh Tearing
 }
 
 /*
@@ -5186,7 +5186,7 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 		if ( modelDefHandle != -1 ) {
 			gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 		}
-		carveManager.Restore( this );	// Code Modification - Carving: cut the holes again
+		tearManager.Restore( this );	// Code Modification - Flesh Tearing: cut the holes again
 	}
 }
 
@@ -5270,7 +5270,7 @@ idAnimatedEntity::SetModel
 */
 void idAnimatedEntity::SetModel( const char *modelname ) {
 	FreeModelDef();
-	carveManager.Forget( this );	// Code Modification - Carving
+	tearManager.Forget( this );	// Code Modification - Flesh Tearing
 
 	renderEntity.hModel = animator.SetModel( modelname );
 	if ( !renderEntity.hModel ) {
@@ -5497,25 +5497,18 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		de->time = gameLocal.time;
 	}
 
-	// Code Modification - Gore: with g_gore the same blood the data defines for this surface
-	// sprays around, runs down walls and keeps dripping from the wound. Only surfaces that
-	// have a blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
+	// Code Modification - Gore: 3D blood pours out of the wound and sprays around. Only surfaces that have a
+	// blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
 	if ( fluidOnly ) {
-		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, fluidSplat, NULL );	// Code Modification - Liquid Blood Only
-	} else if ( idGoreManager::Enabled() && *splat != '\0' ) {
-		const idDeclParticle *bleedParticle = NULL;
-		if ( *bleed != '\0' ) {
-			bleedParticle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed, false ) );
-		}
-		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
+		goreManager.WoundHit( this, jointNum, origin, dir );
 	}
 	// End of Code Modification - Gore
 
-	// Code Modification - Carving: and it blows a hole
-	if ( *splat != '\0' ) {
-		carveManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
+	// Code Modification - Flesh Tearing: and enough of them tear the flesh off
+	if ( *fluidSplat != '\0' ) {
+		tearManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
 	}
-	// End of Code Modification - Carving
+	// End of Code Modification - Flesh Tearing
 }
 
 /*

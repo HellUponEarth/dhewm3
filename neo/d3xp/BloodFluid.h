@@ -70,8 +70,8 @@ public:
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
 
 	static bool			Enabled( void );
-	// Code Modification - Liquid Blood Only: true = no other blood effects (sprays, splats, wall runs, drips,
-	// blood on skin), this is the only blood (g_goreOldBlood 0 and the fluid works)
+	// Code Modification - Liquid Blood Only: true = the fluid works and is the only blood; false = the stock
+	// blood effects show
 	bool				Replaces( void );
 	// End of Code Modification - Liquid Blood Only
 

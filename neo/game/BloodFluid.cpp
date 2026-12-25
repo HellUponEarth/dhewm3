@@ -34,7 +34,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "BloodFluid.h"
 
-extern idCVar g_goreOldBlood;	// Code Modification - Liquid Blood Only (Gore.cpp)
 
 // Code Modification - Blood Fluid: See BloodFluid.h for the description.
 idBloodFluid	bloodFluid;
@@ -107,8 +106,8 @@ idBloodFluid::Replaces
 ================
 */
 bool idBloodFluid::Replaces( void ) {
-	// Start() fails without the engine's service or the gore pack: then the old blood is better than none
-	return !g_goreOldBlood.GetBool() && Enabled() && Start();
+	// Start() fails without the engine's service or the gore pack: then the stock blood is better than none
+	return Enabled() && Start();
 }
 // End of Code Modification - Liquid Blood Only
 

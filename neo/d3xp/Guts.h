@@ -34,6 +34,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // kept one link apart (position based dynamics), which stop at the level and at each other. It hangs from its
 // wound by one end, or by both as a loop, follows a monster that walks, and sleeps when it lies still.
 // Only the level stops it: it goes through monsters and players, and shots do not hit it.
+class idActor;
+
 class idGutStrand : public idAnimatedEntity {
 public:
 	CLASS_PROTOTYPE( idGutStrand );
@@ -47,8 +49,13 @@ public:
 	virtual void			Think( void );
 	int						StartTime( void ) const { return startTime; }
 
-	static void				Precache( const char *defName );
-	// NULL when the entityDef is not the intestine model (then it is a gib to throw).
+	// while a level loads
+	static void				Precache( void );
+	// guts slump out of a wound at this joint: a belly that is torn open, a shot to the body that kills, a body torn
+	// in half ( idTearManager )
+	static void				Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir );
+	static bool				IsBelly( idActor *actor, int joint );
+	// NULL when the entityDef is not the intestine model, or not there
 	// body NULL = thrown free; wound is a point in the world, axis the one of the joint it hangs from
 	static idGutStrand *	Throw( const char *defName, idEntity *body, jointHandle_t joint, const idVec3 &wound, const idVec3 &velocity, bool loop );
 

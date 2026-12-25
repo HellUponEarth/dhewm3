@@ -2398,33 +2398,22 @@ static CVarOption gameOptions[] = {
 		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
-	// Code Modification - Gore Textures: the mod's own blood decals and particles
-	CVarOption( "g_goreTextures", "Realistic Blood Textures (d3remaster)", OT_BOOL ),
-	CVarOption( "g_goreWetBlood", "Wet Lit Blood (glossy, takes the room's light)", OT_BOOL ),	// Code Modification - Wet Blood
 	// Code Modification - Blood Fluid
 	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
 	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
 	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
-	CVarOption( "g_goreOldBlood", "Also Show The Old Blood (sprayed decals, streaks, drips)", OT_BOOL ),	// Code Modification - Liquid Blood Only
 	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
-	// End of Code Modification - Gore Textures
-	// Code Modification - Limb Damage: locational damage and dismemberment
-	CVarOption( "g_dismember", "Dismemberment (limbs come off)", OT_BOOL ),
-	CVarOption( "g_limbDamage", "Limb Damage (limbs come off living enemies)", OT_BOOL ),
+	// Code Modification - Flesh Tearing
+	CVarOption( "g_tear", "Tear Flesh And Limbs Off Monsters", OT_BOOL ),
+	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
+	CVarOption( "g_tearBone", "Bone Toughness (times the flesh, 0 = limbs stay on)", OT_FLOAT, 0.0f, 6.0f ),
+	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
+	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// End of Code Modification - Flesh Tearing
 	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
-	CVarOption( "g_limbHealth", "Limb Toughness (share of the enemy's health)", OT_FLOAT, 0.1f, 2.0f ),
-	// Code Modification - Keep Corpses: 1 tears the body open and leaves it, 2 is the red mist that hides it
-	CVarOption( "g_goreExplode", []( idCVar& cvar ) {
-		static const char *modes[] = { "Original", "Tear Open (body stays)", "Red Mist (body gone)" };
-		int val = idMath::ClampInt( 0, 2, cvar.GetInteger() );
-		if ( ImGui::SliderInt( "Explosions", &val, 0, 2, modes[val], ImGuiSliderFlags_AlwaysClamp ) ) {
-			cvar.SetInteger( val );
-		}
-		AddCVarOptionTooltips( cvar );
-	} ),
-	// End of Code Modification - Keep Corpses
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
 	// Code Modification - Bleed Damage

@@ -51,13 +51,8 @@ struct originalValue_t {
 static const originalValue_t originalValues[] = {
 	// --- gore ---
 	{ "g_gore", "0" },
-	{ "g_goreTextures", "0" },
-	{ "g_goreWetBlood", "0" },
-	{ "g_goreExplode", "0" },
 	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
-	{ "g_carve", "0" },	// Code Modification - Carving
-	{ "g_dismember", "0" },
-	{ "g_limbDamage", "0" },
+	{ "g_tear", "0" },	// Code Modification - Flesh Tearing
 	{ "g_guts", "0" },
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },

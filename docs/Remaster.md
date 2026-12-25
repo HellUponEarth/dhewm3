@@ -23,36 +23,12 @@ looks like the stock blood and never appears on things that don't bleed (bots, m
 | cvar | default | meaning |
 |---|---|---|
 | `g_gore` | 3 | Gore Amount slider in the Game options: 0 = off (original), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood. Counts scale with the amount, lengths and pool sizes with its square root; budgets grow up to 4x |
-| `g_goreSprayCount` | 30 | blood drops thrown per hit (times `g_gore`) |
-| `g_goreSpraySpeed` | 360 | launch speed of the drops |
-| `g_goreSplatSize` | 20 | average splat size |
-| `g_goreWoundBleedTime` | 12 | seconds a wound keeps dripping (0 = off) |
-| `g_goreWallRuns` | 1 | chance that blood on a wall runs down it |
-| `g_goreBodyRuns` | 1 | chance that a wound sends blood running down the side of the body (overlay on the model, grows over about a second; needs `g_goreTextures`) |
-| `g_goreWetBlood` | 1 | lit blood decals (`d3remaster/gore/wet/*`): diffuse with coverage in alpha, a thickness normal map, a wet specular map and `pbrParms` roughness 0.12-0.18, blended into the G-buffer by the Vulkan decal pass, so blood takes the light and reflects; dark where the room is dark. 0 = the unlit stains |
 
 The installer also rebuilds the levels' own unlit blood decals (`textures/decals*` named blood or splat, one filter or blend stage) as lit wet decals: `textures/d3remaster/wetdecals/*_d.tga` (dark red, coverage in alpha from the original image), `_n.tga` (thickness), the gore `wet_s.tga` specular and `pbrParms 0.15 0`. `--no-wet-decals` keeps them unlit.
-| `g_goreCeilingDrips` | 1 | chance that blood on a ceiling drips from it |
-| `g_goreCeilingSplash` | 0.8 | chance that a hit throws blood onto the ceiling above it (gibbing always does) |
-| `g_goreWoundDripRate` | 3 | how much faster wounds drip than in the first version |
-| `g_goreGibScale` | 4 | how much more blood a gibbing throws |
-| `g_goreMaxDrops` | 1536 | drops in flight at most |
-| `g_goreMaxDecalsPerFrame` | 64 | decal projections per frame at most (CPU cost) |
-| `g_goreDripParticle` | "" | particle shown at drips (empty = the monster's wound particle) |
-| `g_goreTextures` | 1 | use the mod's own blood textures (below) in place of the monster's splat |
 
-What happens with `g_gore 1`: every hit sprays ballistic blood drops along the shot, back at
-the shooter and upwards; they splat where they land. Splats on walls can run down the wall as
-streaks and drip off ledges; splats on ceilings drip onto the floor below. Wounds keep pumping
-the stock wound particle and drip from the moving body for a while. Gibbing throws a large
-burst and leaves a pool. Everything is a client side visual: it uses its own random
-generator, is not saved in savegames and is cleared on map change. `g_bloodEffects 0` turns it
-off as well.
-
-Cost: one trace per drop per frame and up to `g_goreMaxDecalsPerFrame` decal projections per
-frame while blood is flying; nothing with `g_gore 0`. The amounts were tripled after the first
-version (closer to Brutal Doom): up to 1536 drops in flight and 64 decals a frame, so a firefight
-costs about three times the CPU of the first version. Lower `g_goreSprayCount` to trade blood for speed.
+All blood is the 3D blood below. Everything is a client side visual: it uses its own random generator, is not
+saved in savegames and is cleared on map change. `g_bloodEffects 0` turns it off as well, and `g_gore 0` or an
+older gore pack without the fluid's material brings back the original blood effects.
 
 ### 3D blood (`g_bloodFluid`, default 1)
 
@@ -67,7 +43,6 @@ the console.
 | cvar | default | |
 |---|---|---|
 | `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
-| `g_goreOldBlood` | 0 | 1 = also the older effects below: sprayed splats, streaks on walls and bodies, ceiling stains, drips, blood particles, the stock splats and wound marks |
 | `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
 | `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
 | `g_bloodFluidStepTime` | 10 | ms; when a step takes its threads longer, the particle limit goes down by itself |
@@ -77,83 +52,61 @@ the console.
 | `g_bloodFluidDecals` | 24 | decals per frame; more wait in a queue; 0 = the fluid leaves no decals |
 | `g_bloodFluidDebug` | 0 | prints particles, vertices and time every second |
 
-The 3D blood is the only blood: every hit on something that bleeds feeds it, and the sprays, splats and streaks
-described further down only show with `g_goreOldBlood 1`, or when the fluid can't run (older gore pack).
+The 3D blood is the only blood: every hit on something that bleeds feeds it.
 
 The simulation runs on up to six threads of its own and the game never waits for it: when it can't keep up,
 the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.
 Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
 model is one box around the whole body), and the fluid casts no shadow.
 
-### Holes and bodies cut in two (`g_carve`, default 1)
+### Flesh tearing (`g_tear`, default 1)
 
-Every bullet, claw, blade and explosion that hits a monster takes a real piece out of its mesh: a sphere, a
-box or a blade shape, placed at the impact and pushed in along the shot, with a flesh wall inside (material
-`d3remaster/gore/carve_flesh`). The monster gets its own copy of the model, so the hole is the same in the
-image, the shadows, the ray and path tracer and for the next shot, which can pass through it. Holes on the same
-spot in one frame (shotgun pellets) become one bigger hole.
+Damage is added up for each area of a body. When an area has taken a good half of what it can take
+(`g_tearDamage`), its skin and flesh come loose: that piece becomes a soft body that hangs on strands of flesh,
+stretches with the shot and wobbles while the monster moves. At the full amount it rips off, splits into lumps or
+strips on the way, falls and stays lying there. More damage on the same spot tears deeper. Once the area took
+`g_tearBone` times as much, its bone breaks and the limb, the head or half of the body comes off as a ragdoll of
+its own. The living only lose arms, legs and their head, and nobody survives losing a leg or the head; bodies come
+apart anywhere. Final bosses keep their limbs, players never tear (single player only).
 
-Around the hole, blood is splattered over the skin and clothes, longer in the direction of the shot. It follows
-the body's own surface, so it moves with it, and it uses the same wet blood shading as the other decals. The rim
-is a swollen, torn lip of flesh instead of a clean edge, and holes in the chest show the ribs: they follow the
-shape of the monster's own skin, and the ribs that were hit are broken off. The layout (blood picture placed in the
-space of the hole, anatomy in the gap) follows Valve's GDC 2010 talk on the wounds of Left 4 Dead 2; the meshes
-are generated and the textures are ours (`tools/remaster/gore/make_wound_textures.py`). It needs the current gore
-pack.
+Explosions hit every area that faces them. A body that would have been gibbed comes apart where it is, and what is
+left stays (`g_keepCorpses`). Each tear and cut pours 3D blood, and a torn belly spills the guts.
 
-When a hole eats through a bone, the body is cut there: both ends get a stump with broken bone and the
-part that came off is an entity of its own (`idCarvedPiece`) with the ragdoll bodies of that part. It can be
-shot, holed and cut again. The living lose only arms this way; a neck, leg or waist is cut once the monster
-is dead, or when limb damage (below) takes the limb. Bosses (`finalBoss`) keep their limbs, players are never
-carved. The pieces stay, like the corpses. Every hole and cut pours 3D blood.
+The idea of small soft blocks with breakable joins follows Tim McGraw's "Mesh Mortal Kombat" (SIGGRAPH Real-Time
+Live 2024); the code is our own. That demo makes the whole character of voxels on the GPU. Here only the torn piece
+is soft: at most nine blocks per piece, which carry the skin and flesh cut out of the monster's own mesh, so the rest of
+a crowd costs nothing extra.
 
 | cvar | default | |
 |---|---|---|
-| `g_carve` | 1 | holes on; 0 is the old behaviour (single player only) |
-| `g_carveSplit` | 1 | bodies come apart where a hole goes through a bone |
-| `g_carveScale` | 1 | size of the holes |
-| `g_carveBlood` | 1 | reach of the blood splattered around a hole, 0 to 2; 0 = the older single stain |
-| `g_carveDetail` | 1 | torn edges and ribs; 0 = plain holes |
-| `g_carveLiving` | 1 | living monsters get holes too, not only the dead |
-| `g_carveBoneThickness` | 0.35 | how far past the bone a hole has to reach to cut it, as a share of the limb's thickness; lower = bodies come apart sooner |
-| `g_carveMinDamage` | 4 | weaker hits leave no hole |
-| `g_carveMaxHoles` | 40 | holes per body |
-| `g_carveMaxPieces` | 48 | parts lying around at once; past that, bodies only get holes |
-| `g_carvePerFrame` | 1 | holes started and put into bodies per frame; the rest of the hits wait |
-| `g_carveThread` | 1 | cut on a thread of its own; 0 = in the frame of the hit |
-| `g_carveDebug` | 0 | prints every hole and cut, and the time they take |
+| `g_tear` | 1 | tearing on; 0 = the original bodies |
+| `g_tearDamage` | 0.25 | damage an area takes before its flesh tears off, as a share of the monster's full health; lower = more gore |
+| `g_tearBone` | 2 | how many times more than the flesh the bone takes; 0 = limbs stay on |
+| `g_tearSize` | 1 | size of the pieces |
+| `g_tearStretch` | 1 | how far flesh stretches before it splits: low = lumps, high = strips and big flaps |
+| `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
+| `g_tearMax` | 64 | torn pieces of flesh that can lie around; the oldest goes first. Bodies and limbs always stay |
+| `g_tearThread` | 1 | mesh work on a thread of its own; 0 = in the frame of the hit, for debugging (not saved) |
+| `g_tearDebug` | 0 | prints every tear and cut and the time they take (not saved) |
 
-Defs: a damage def can set `carve_radius` and `carve_shape` (`sphere`, `box`, `blade`); a monster `carve 0`,
-`dismember 0`, `mtr_carve_flesh`, `mtr_carve_stump`, `mtr_carve_bone`, `mtr_carve_blood` and
-`carve_ribs 0` (no ribs in its chest). `carveTest [radius] [sphere|box|blade] [entity]` cuts a
-hole where the player looks.
+Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all), `mtr_carve_flesh` and
+`mtr_carve_stump`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
+off, 2 = the bone breaks. `goreGibTest <entity>` sets off an explosion next to it.
 
-The mesh work runs on a thread of its own (`g_carveThread`), so a hole shows up a frame or two after the hit and
-a split body another one or two later. The game thread only copies the model for it and puts the result in: 0.7 ms
-on average and 1.8 ms at most in a test with 30 holes in one body, against 21 ms and 94 ms with `g_carveThread 0`
-(build container, software Vulkan; the renderer's upload of the new mesh is not in these numbers).
-A few thousand more triangles on that monster,
-with limits per body. A monster without holes costs nothing extra to draw; one with
-holes no longer shares its model with others. Savegames store the list of holes, not meshes, and cut them again
-on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Carve.*`.
+The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
+tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a
+frame or two after the hit. A monster that isn't torn costs nothing extra to draw; a torn one no longer shares its
+model with others and has a few thousand more triangles. Savegames store the list of tears, not meshes, and cut them
+again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Tear.*` (damage,
+limbs, split bodies), `Flesh.*` (the soft pieces).
 
-Realistic blood textures (`g_goreTextures`, also in F10 > Game Options): our own images (made
-for this project, CC BY-NC-SA 4.0) in `mods/d3remaster/textures/d3remaster/gore`, made from the
-source images by `tools/remaster/make_gore_textures.py`, with materials in
-`materials/zz_d3remaster_gore.mtr` and particles in `particles/zz_d3remaster_gore.prt`. With it on,
-only red blood is replaced (a splat material named `*splat*` or `*blood*`): big splats on floors
-become one of four pools, single drops leave small drop splats, ceilings get a soaked stain with
-hanging drips, a drop that hits a wall leaves one streak decal turned to run down the wall (instead
-of the chain of round splats), drips are a single falling drop, and hits and pumping wounds throw a
-spurt of droplets with a short spray along the wound. The installer (tool 1.16) packs these files into
-`<Doom 3>/base/zz_d3remaster_gore.pk4`, so the standard game gets the new blood too (and the mods
-see it through base); without that pk4, or with `g_goreTextures 0`, the stock splat is used. The stump caps and the tiling wet blood are defined (`d3remaster/gore/stump_human`,
-`stump_demon`, `wet`) for the Blender limb stubs; no code uses them yet. Cost: the same number of
-decals as before; the spurt adds about 30 particles per hit.
+This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
+limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and
+drips (`g_goreOldBlood`, `g_goreSpray*`, ...). Those cvars are gone; values left in a saved config do nothing.
 
-Ceilings: drops thrown at `g_goreSpraySpeed` only rise about 60 units, so the upward spray is now
-launched fast enough to reach the ceiling above the hit (traced, up to 512 units), and
-`g_goreCeilingSplash` paints the ceiling straight above some hits (every gibbing), which then drips.
+The blood pictures the fluid leaves behind are our own (CC BY-NC-SA 4.0), in
+`mods/d3remaster/textures/d3remaster/gore`, made by `tools/remaster/make_gore_textures.py`, with materials in
+`materials/zz_d3remaster_gore.mtr`. They go into `<Doom 3>/base/zz_d3remaster_gore.pk4`.
 
 ## Shotgun (`g_shotgunDamageScale`, `g_shotgunSpreadScale`)
 
@@ -211,78 +164,18 @@ an `env_storagecabinet`, and items at gun racks, peg mounts and wall cabinet or 
 mapper can set `"d3r_stash" "1"` or `"0"` on an item to decide it. Weapons, keys and PDAs are never
 scaled. The console prints how many stash and path items a level has.
 
-## Dismemberment (`g_dismember`) and burn-away (`g_burnAllEnemies`)
-
-Damage each limb takes (the def's `head`, `left_arm`, `right_arm` and `legs` damage zones) is added
-up on the enemy. Once it is dead, a limb that took `g_dismemberDamage` (60) comes off: the animator
-shrinks the limb's top joint and everything below it into the cut (`idAnimator::CollapseJoint`, also
-on ragdolls), and the gore layer sprays blood from the stump, which keeps dripping. Only defs that
-bleed flesh and can be gibbed take part (`"dismember" "0"/"1"` overrides). The severed joints are
-kept in the spawnArgs, so savegames keep them without a format change.
-
-Since the limb damage work, every monster with head, arm or leg damage zones takes part (most stock
-defs, the imp and the bosses included, set neither `mtr_splat_flesh` nor `gib`, so the first rule
-left them out); `"dismember" "0"` still turns it off for a def.
-
-### Explosions (`g_goreExplode`, default 1)
-
-`1` (default, since 2026-12-24) tears the body open and leaves it where it fell: the blood burst, some
-limbs torn off with their stumps, the guts spilled. With `g_keepCorpses` the stock overkill gib does the
-same instead of hiding the body, and the dead bodies placed in maps only get the blood. `2` is the red mist
-below, which removes the body; saved configs hold `1`, so nobody gets it back by accident. `0` = original.
-
-With `2`: splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
-`radius`) of at least `g_goreExplodeDamage` (40) that leaves an enemy dead, or hits its corpse, bursts
-it: the stock gib runs (sound, gib models where the def has them, removal), the body is hidden, the
-gore layer throws the gib burst twice over plus a cloud of spurt particles (the stock blood decal
-when neither the enemy nor the explosion has a splat), and the head, both arms, both legs and the
-guts fly out of the blast as bleeding physics pieces (the limb damage gibs). Bots (`"dismember" "0"`)
-are left to the stock code.
+## Guts and burn-away (`g_burnAllEnemies`)
 
 ### Guts (`g_guts`, default 1)
 
-Intestines pour out of a monster when its belly took `g_gutsHealth` of its full health (chest hits count
-half), when a shot into the body kills it, and when its body is torn in half. More come out with more damage,
-three times per monster at most. The strands hang in the wound, so a monster that still walks drags them
-along, and one of them is a loop with both ends in the wound. Explosions throw them. Works without `g_dismember` and `g_limbDamage`.
-A def can name its own with `def_guts`; `bleed 0` or `dismember 0` means no guts.
+Intestines pour out of a monster when the flesh of its belly tears off, when a shot into the body kills it, and when
+its body is torn in half: three strands at a time, three times per monster at most. They hang in the wound, so a
+monster that still walks drags them along, and one of them is a loop with both ends in the wound. Explosions throw
+them. At most 24 strands lie in a level. A def can name its own with `def_guts`; `bleed 0` or `dismember 0` means no
+guts. `g_guts 0` turns them off.
 
-| cvar | default | |
-|---|---|---|
-| `g_guts` | 1 | guts on |
-| `g_gutsHealth` | 0.1 | damage to the belly before they come out, as a share of full health |
-| `g_gutsCount` | 3 | strands at a time |
-| `g_gutsMax` | 24 | strands in the level; the oldest goes when there are more |
-| `g_gutsJoints` | `waist stomach belly hips ...` | joint names that count as the belly |
-| `g_gutsGib` | `d3remaster_gibs_intestines` | the entityDef; the stock `moveable_item_left_waist_pork` when it is missing |
-
-They replace `g_gutDamage`, `g_gutJoints` and `g_gutGib`, whose old values live on in saved configs. The strands
-are ropes with physics of their own (`Guts.cpp`): only the level stops them, not bodies, and shots pass through.
-Cost: about 0.04 ms of CPU time per moving strand and frame (software test machine), next to nothing at rest.
-
-### Limb damage (`g_limbDamage`, mod default 1)
-
-Locational damage on top of the health bar: every hit still costs the enemy health as before, and is
-also counted on the limb it hit.
-
-| cvar | default | |
-|---|---|---|
-| `g_limbDamage` | 1 | limbs come off living enemies and fly off |
-| `g_limbHealth` | 0.5 | damage a limb of a living enemy takes before it comes off, as a share of the enemy's full health (bosses' limbs are as tough as their health bar) |
-| `g_limbKillZones` | `head legs` | zones whose loss kills outright, bosses too; a def's `limb_kill_<zone>` overrides; a `kill` 1 in the mesh's `.stumps` file also kills |
-| `g_limbGibHead` / `Arm` / `Leg` | stock `moveable_item_*_pork` | entityDef thrown for the severed limb (a def's `def_limb_<zone>` wins) |
-| `g_limbGibTime` | 60 | seconds a severed part stays |
-| `g_limbBleedTime` | 8 | seconds it trails blood (longer with more gore) |
-| `g_limbThrowSpeed` | 260 | how fast it flies off |
-
-A severed limb is a physics moveable thrown along the shot and up, tumbling, and the gore layer
-drops blood from it wherever it goes, so it paints its path across the floor. A zombie's separate head
-model is hidden when the neck is cut. Stump caps: the remaster meshes (tools/remaster/d3stumps.py)
-come with `<mesh>.stumps` (`<joint> <bit> <zone> <kill>` per cut); the cut sets that bit of
-`shaderParms[10]`, which turns the cap surface on. The stand-in gibs are the game's own human
-"pork" pieces until our own limb and gut models exist; point the cvars or def keys at those.
-Cost: one entity per severed part (removed after `g_limbGibTime`), a drop every 40-600 ms per
-bleeding part.
+The strands are ropes with physics of their own (`Guts.cpp`): only the level stops them, not bodies, and shots pass
+through. Cost: about 0.04 ms of CPU time per moving strand and frame (software test machine), next to nothing at rest.
 
 With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
 runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
@@ -298,7 +191,7 @@ souls and other bodies without a ragdoll still shrivel away. A ragdoll at rest i
 each corpse costs only its drawing (GPU skinned, like the zombies that always stayed in Doom 3).
 Nothing burns or gives off embers: shader parm 7 (the materials' burn-away stages and the renderer's
 embers) is never set on a kept body, nor on a gibbed body or its gib pieces, which also stay, as do
-severed limbs and guts (no `g_limbGibTime` removal).
+torn limbs and guts.
 
 ## Modern comfort
 

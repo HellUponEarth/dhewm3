@@ -29,7 +29,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "gamesys/SysCvar.h"
 #include "Game_local.h"
 #include "Actor.h"
-#include "Carve.h"
+#include "ai/AI.h"
+#include "Gore.h"
+#include "Tear.h"
 #include "Guts.h"
 
 // Code Modification - Guts: rope physics for the intestines, see Guts.h
@@ -41,6 +43,17 @@ static const int	GUT_PAYOUT = 700;			// ms until a strand has slid out of the wo
 static const int	GUT_WRIGGLE = 4000;			// ms it twitches
 static const int	GUT_ITERATIONS = 12;
 static const int	GUT_STILL_FRAMES = 40;
+
+idCVar g_guts( "g_guts", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"guts pour out of bellies that are torn open, enemies killed by a hit to the body and bodies torn in half (0 = never)" );
+extern idCVar		g_keepCorpses;
+
+static const char *	GUTS_DEF = "d3remaster_gibs_intestines";	// comes with the gore pack; a monster's "def_guts" wins
+static const char *	GUTS_KEY = "remaster_guts";	// how often the guts of this monster came out
+static const int	MAX_GUT_SPILLS = 3;			// per monster
+static const int	GUT_STRANDS = 3;			// that pour out at a time
+static const int	MAX_GUTS = 24;				// strands that can lie around; the oldest one goes when there are more
+static const float	GUT_STAY_TIME = 60.0f;		// seconds, when bodies don't stay either
 
 CLASS_DECLARATION( idAnimatedEntity, idGutStrand )
 END_CLASS
@@ -109,8 +122,11 @@ idGutStrand::Precache
 While a level loads: keeps the model and its textures in memory, so that the first spill does not stutter.
 =====================
 */
-void idGutStrand::Precache( const char *defName ) {
-	const idDict *def = gameLocal.FindEntityDefDict( defName, false );
+void idGutStrand::Precache( void ) {
+	if ( !g_guts.GetBool() || gameLocal.isMultiplayer ) {
+		return;
+	}
+	const idDict *def = gameLocal.FindEntityDefDict( GUTS_DEF, false );
 	if ( !def || !def->GetString( "model" )[0] ) {
 		return;
 	}
@@ -118,6 +134,104 @@ void idGutStrand::Precache( const char *defName ) {
 	if ( modelDef ) {
 		modelDef->Touch();
 	}
+}
+
+/*
+=====================
+idGutStrand::IsBelly
+
+By the names of the joints, which all of the game's monsters share more or less
+=====================
+*/
+bool idGutStrand::IsBelly( idActor *actor, int joint ) {
+	static const char *names[] = { "waist", "stomach", "belly", "abdomen", "hips", "pelvis", "spine1", "spine_1", "spine_2", "lowerback" };
+	// the lower belly is skinned to the hips, which are in the legs zone; some monsters have no zones
+	const char *zone = actor->GetDamageGroup( joint );
+	if ( joint < 0 || ( zone[0] != '\0' && idStr::Icmp( zone, "chest" ) != 0 && idStr::Icmp( zone, "legs" ) != 0 ) ) {
+		return false;
+	}
+	const char *name = actor->GetAnimator()->GetJointName( (jointHandle_t)joint );
+	for ( int i = 0; name && i < (int)( sizeof( names ) / sizeof( names[0] ) ); i++ ) {
+		if ( idStr::FindText( name, names[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+=====================
+idGutStrand::Spill
+
+Three strands slump out of the wound. The first comes out towards the shooter, where it is seen, the second is a
+loop with both ends in the wound, the third goes where the shot left the body.
+=====================
+*/
+void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir ) {
+	const int spills = actor->spawnArgs.GetInt( GUTS_KEY );
+	if ( !g_guts.GetBool() || gameLocal.isMultiplayer || spills >= MAX_GUT_SPILLS || !actor->spawnArgs.GetBool( "bleed" ) ||
+		!actor->spawnArgs.GetBool( "dismember", "1" ) ) {
+		return;
+	}
+	actor->spawnArgs.SetInt( GUTS_KEY, spills + 1 );
+	idVec3 origin;
+	idMat3 axis;
+	if ( !actor->GetJointWorldTransform( joint, gameLocal.time, origin, axis ) ) {
+		return;
+	}
+	idVec3 shot = dir;
+	if ( shot.Normalize() < 0.001f ) {
+		shot = -actor->GetPhysics()->GetAxis()[0];
+	}
+	const char *defName = actor->spawnArgs.GetString( "def_guts", GUTS_DEF );
+	for ( int i = 0; i < GUT_STRANDS; i++ ) {
+		idVec3 out = i < 2 ? -shot : ( i == 2 ? shot : vec3_origin );
+		out += idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), 0.0f ) * ( i < 3 ? 0.35f : 1.0f );
+		out.z *= 0.3f;
+		if ( out.Normalize() < 0.001f ) {
+			out = -shot;
+		}
+		// not into the wall behind the monster
+		trace_t trace;
+		gameLocal.clip.TracePoint( trace, origin, origin + out * 28.0f, CONTENTS_SOLID, actor );
+		if ( trace.fraction < 1.0f ) {
+			out = -out;
+		}
+		// out of the skin, not out of the bone
+		idVec3 wound = origin + out * 7.0f;
+		gameLocal.clip.TracePoint( trace, origin + out * 48.0f, origin, MASK_SHOT_RENDERMODEL, NULL );
+		if ( trace.fraction < 1.0f && trace.c.entityNum == actor->entityNumber ) {
+			wound = trace.endpos - out * 1.5f;
+		}
+		idGutStrand *gut = Throw( defName, actor, joint, wound, out * 65.0f - gameLocal.GetGravity() * 0.026f, i == 1 );
+		if ( !gut ) {
+			break;			// no gore pack: only blood
+		}
+		goreManager.AddTrail( gut, 8.0f );
+		if ( !g_keepCorpses.GetBool() ) {
+			gut->PostEventSec( &EV_Remove, GUT_STAY_TIME );
+		}
+	}
+	// make room: the oldest ones go
+	for ( ;; ) {
+		int count = 0;
+		idGutStrand *oldest = NULL;
+		for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+			if ( ent->IsType( idGutStrand::Type ) && !ent->IsHidden() ) {
+				idGutStrand *gut = static_cast<idGutStrand *>( ent );
+				count++;
+				if ( !oldest || gut->startTime < oldest->startTime ) {
+					oldest = gut;
+				}
+			}
+		}
+		if ( count <= MAX_GUTS ) {
+			break;
+		}
+		oldest->Hide();
+		oldest->PostEventMS( &EV_Remove, 0 );
+	}
+	goreManager.GutSpill( actor, joint, origin, dir );
 }
 
 /*
@@ -190,7 +304,7 @@ Where the wound is now, or false when nothing holds the strand any more.
 bool idGutStrand::Wound( idVec3 &wound ) {
 	idEntity *ent = body.GetEntity();
 	if ( !ent || ent->IsHidden() || !ent->IsType( idAnimatedEntity::Type ) ||
-		carveManager.IsCutOff( static_cast<idAnimatedEntity *>( ent ), joint ) ) {
+		tearManager.IsCutOff( static_cast<idAnimatedEntity *>( ent ), joint ) ) {
 		return false;
 	}
 	idVec3 origin;

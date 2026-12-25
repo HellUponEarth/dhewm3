@@ -42,8 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
-#include "Gore.h"	// Code Modification - Gore Debug
-#include "Carve.h"	// Code Modification - Carving
+#include "Tear.h"	// Code Modification - Flesh Tearing
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 #include "SysCmds.h"
@@ -823,6 +822,31 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 	gameLocal.SpawnEntityDef( dict );
 }
 
+// Code Modification - Flesh Tearing
+/*
+==================
+Cmd_TearTest_f
+
+tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
+taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks (see g_tearDebug).
+==================
+*/
+static void Cmd_TearTest_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idEntity *target = NULL;
+	if ( args.Argc() > 2 ) {
+		target = gameLocal.FindEntity( args.Argv( 2 ) );
+		if ( !target ) {
+			gameLocal.Printf( "entity '%s' not found\n", args.Argv( 2 ) );
+			return;
+		}
+	}
+	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
+}
+// End of Code Modification - Flesh Tearing
+
 /*
 ==================
 Cmd_Damage_f
@@ -831,46 +855,6 @@ Damages the specified entity
 ==================
 */
 // Code Modification - Gore Debug
-/*
-==================
-Cmd_GoreCeilingTest_f
-
-Blood on the ceiling above the player that drips (see g_goreDebug).
-==================
-*/
-static void Cmd_GoreCeilingTest_f( const idCmdArgs &args ) {
-	idPlayer *player = gameLocal.GetLocalPlayer();
-	if ( !player || !gameLocal.CheatsOk() ) {
-		return;
-	}
-	goreManager.CeilingTest( player->GetEyePosition() );
-}
-
-// Code Modification - Carving
-/*
-==================
-Cmd_CarveTest_f
-
-carveTest [<radius> [sphere|box|blade [<entity>]]]: blows a hole where the player looks, or at a random spot
-of the entity (see g_carveDebug).
-==================
-*/
-static void Cmd_CarveTest_f( const idCmdArgs &args ) {
-	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() ) {
-		return;
-	}
-	idEntity *target = NULL;
-	if ( args.Argc() > 3 ) {
-		target = gameLocal.FindEntity( args.Argv( 3 ) );
-		if ( !target ) {
-			gameLocal.Printf( "entity '%s' not found\n", args.Argv( 3 ) );
-			return;
-		}
-	}
-	carveManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 4.0f, args.Argc() > 2 ? args.Argv( 2 ) : "sphere" );
-}
-// End of Code Modification - Carving
-
 // Code Modification - Blood Fluid
 /*
 ==================
@@ -900,7 +884,7 @@ static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
 Cmd_GoreGibTest_f
 
 goreGibTest <entity> [<splash damage def>]: an explosion right next to the entity, through the
-same idGameLocal::RadiusDamage path barrels and rockets use (see g_goreExplode, g_goreDebug).
+same idGameLocal::RadiusDamage path barrels and rockets use (see g_tearDebug).
 ==================
 */
 static void Cmd_GoreGibTest_f( const idCmdArgs &args ) {
@@ -2467,9 +2451,8 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "trigger",				Cmd_Trigger_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"triggers an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
-	cmdSystem->AddCommand( "goreCeilingTest",		Cmd_GoreCeilingTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"puts dripping blood on the ceiling above the player" );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
-	cmdSystem->AddCommand( "carveTest",				Cmd_CarveTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"blows a hole into the monster the player looks at: carveTest [radius] [sphere|box|blade] [entity]" );	// Code Modification - Carving
+	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );

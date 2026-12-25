@@ -38,10 +38,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
 #include "AFEntity.h"
-#include "Carve.h"	// Code Modification - Carving
+#include "Tear.h"	// Code Modification - Flesh Tearing
 
 extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
-extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
 /*
 ===============================================================================
 
@@ -398,12 +397,12 @@ void idAFAttachment::AddDamageEffect( const trace_t &collision, const idVec3 &ve
 	if ( body ) {
 		trace_t c = collision;
 		c.c.id = JOINT_HANDLE_TO_CLIPMODEL_ID( attachJoint );
-		// Code Modification - Carving: the hole goes into this model, not into the neck of the body
-		carveManager.HitAttachment( this, body, collision, velocity, damageDefName );
-		carveManager.ignoreHits = true;
+		// Code Modification - Flesh Tearing: the hole goes into this model, not into the neck of the body
+		tearManager.HitAttachment( this, body, collision, velocity, damageDefName );
+		tearManager.ignoreHits = true;
 		body->AddDamageEffect( c, velocity, damageDefName );
-		carveManager.ignoreHits = false;
-		// End of Code Modification - Carving
+		tearManager.ignoreHits = false;
+		// End of Code Modification - Flesh Tearing
 	}
 }
 
@@ -1159,7 +1158,7 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 			if ( list[i]->IsType( idMoveableItem::Type ) ) {
 				list[i]->BecomeInactive( TH_UPDATEPARTICLES );
 			}
-			goreManager.AddTrail( list[i], 3.0f, trailSplat );
+			goreManager.AddTrail( list[i], 3.0f );
 		}
 		// End of Code Modification - Liquid Blood Only
 		// Code Modification - Keep Corpses: the gibs stay too, without burning away (no parm 7: the
@@ -1184,12 +1183,10 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 		return;
 	}
 	// Code Modification - Keep Corpses: the dead bodies placed in the maps vanished into gib models too;
-	// while bodies stay they get the blood and stay where they are (g_goreExplode 2 keeps the stock gib)
-	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) && g_goreExplode.GetInteger() < 2 ) {
+	// while bodies stay they come apart where they are
+	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) ) {
 		gibbed = true;
-		const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
-		idDict none;
-		goreManager.RedMist( this, dir, def ? *def : none );
+		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
 		return;
 	}
 	// End of Code Modification - Keep Corpses
