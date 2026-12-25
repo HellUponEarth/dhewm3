@@ -110,7 +110,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
 | `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
 | `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
-| `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `6` | Embers that rise from fires, never from bodies: number and brightness. |
+| `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `9` | Embers that rise from fires, never from bodies: number and brightness. |
 | `r_vkQuake4Gas` | `0` | Use the volumetric gas in Quake 4 too (untested there). |
 | `r_vkGasQuality` / `r_vkShowGas` | `-1` / `0` | Testing: fix the quality step (0 best to 6), print the state of the gas every N frames. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |

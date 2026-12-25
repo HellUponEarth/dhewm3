@@ -12,6 +12,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_KHR_shader_subgroup_quad : require	// Code Modification - Shared Glass Rays
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
@@ -185,7 +186,9 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	ivec3 q = ivec3( floor( ( p + n * ( 0.25 * size ) ) / size ) );
 	uint key, bucket;
 	GlassCacheKey( q, uint( level ), face, key, bucket );
-	CacheFindOrInsertKey( key, bucket, size, p, n, vec3( 1.0 ), vec3( 0.0 ), 1u );
+	if ( !gl_HelperInvocation ) {	// Code Modification - Shared Glass Rays: a helper can't write, and reads nonsense back
+		CacheFindOrInsertKey( key, bucket, size, p, n, vec3( 1.0 ), vec3( 0.0 ), 1u );
+	}
 
 	// bilinear between the cells along the surface; a neighbor that no ray has hit has nothing to say
 	int u = ( axis + 1 ) % 3, v = ( axis + 2 ) % 3;
@@ -213,7 +216,54 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	return ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( p, n, toEye ) : vec3( 0.0 );
 }
 
+// Code Modification - Shared Glass Rays: with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
+// tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
+// glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
+// Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
+// may return early before the last of them.
+uint QuadLane() {
+	uvec2 p = uvec2( gl_FragCoord.xy );
+	return ( p.x & 1u ) | ( ( p.y & 1u ) << 1u );
+}
+
+vec4 QuadSum( vec4 v ) {
+	v += subgroupQuadSwapHorizontal( v );
+	return v + subgroupQuadSwapVertical( v );
+}
+// End of Code Modification - Shared Glass Rays
+
 #include "glass_window.glsl"
+
+// what the pane mirrors in one direction
+vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
+	vec3 dir = reflect( -toEye, n );
+	// a bent normal must not send the ray through the pane
+	float away = dot( dir, pane );
+	if ( away < 0.01 ) {
+		dir = normalize( dir + pane * ( 0.01 - away ) );
+	}
+	vec3 origin = inPosition + pane * ( lc.shadow.x + lc.shadow.y * viewDistance );
+
+	vec3 radiance = vec3( 0.0 );
+	GlassHit hit;
+	if ( TraceGlass( origin, dir, glass.params.z, viewDistance, hit ) ) {
+		float coverage = 0.0;
+		vec3 screen = vec3( 0.0 );
+		if ( ( glass.options.y & GLASS_SCREEN ) != 0u ) {
+			screen = ScreenRadiance( hit.position, coverage );
+		}
+		if ( coverage < 1.0 ) {
+			radiance = hit.emissive;
+			if ( max( hit.albedo.r, max( hit.albedo.g, hit.albedo.b ) ) > 0.0 ) {
+				radiance += hit.albedo * ArrivingLight( hit.position, hit.normal, -dir );
+			}
+		}
+		radiance = mix( radiance, screen, coverage );
+	} else if ( ( glass.options.y & GLASS_PROBES ) == 0u || !SampleProbes( inPosition, pane, toEye, dir, 0.0, radiance ) ) {
+		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
+	}
+	return min( radiance, vec3( MAX_RADIANCE ) );
+}
 
 void main() {
 	vec3 toEye = lc.viewOrigin.xyz - inPosition;
@@ -242,46 +292,39 @@ void main() {
 	float reflectivity = mix( glass.params.x, 1.0, grazing * grazing * grazing * grazing * grazing ) * glass.params.y;
 	vec3 tint = max( inColor.rgb, vec3( 0.0 ) ) * reflectivity;
 	vec3 through = vec3( 0.0 );
+	bool share = ( glass.options.y & GLASS_SHARED ) != 0u;
 	if ( ( glass.options.y & GLASS_WINDOW ) != 0u ) {
-		if ( gl_HelperInvocation ) {
+		if ( gl_HelperInvocation && !share ) {
 			outColor = vec4( 0.0 );
 			return;
 		}
 		float gloss;
-		through = WindowBody( pane, n, toEye, viewDistance, nv, gloss );
+		through = WindowBody( pane, n, toEye, viewDistance, nv, share, gloss );
 		tint *= gloss;
 	}
 	outColor = vec4( through, inColor.a );
-	if ( gl_HelperInvocation || max( tint.r, max( tint.g, tint.b ) ) < 1.0 / 512.0 ) {
+	bool dim = max( tint.r, max( tint.g, tint.b ) ) < 1.0 / 512.0;
+	// Code Modification - Shared Glass Rays: another pixel of the block mirrors each frame, the temporal filter evens
+	// out what is left of the blocks
+	if ( share ) {
+		vec4 mirrored = vec4( 0.0 );
+		if ( QuadLane() == ( glass.options.w & 3u ) ) {
+			mirrored = vec4( MirrorImage( pane, n, toEye, viewDistance ), 1.0 );
+		}
+		mirrored = QuadSum( mirrored );
+		if ( gl_HelperInvocation || dim ) {
+			return;
+		}
+		if ( mirrored.w == 0.0 ) {
+			mirrored = vec4( MirrorImage( pane, n, toEye, viewDistance ), 1.0 );
+		}
+		outColor.rgb = through + mirrored.rgb / mirrored.w * tint;
 		return;
 	}
-
-	vec3 dir = reflect( -toEye, n );
-	// a bent normal must not send the ray through the pane
-	float away = dot( dir, pane );
-	if ( away < 0.01 ) {
-		dir = normalize( dir + pane * ( 0.01 - away ) );
+	// End of Code Modification - Shared Glass Rays
+	if ( gl_HelperInvocation || dim ) {
+		return;
 	}
-	vec3 origin = inPosition + pane * ( lc.shadow.x + lc.shadow.y * viewDistance );
-
-	vec3 radiance = vec3( 0.0 );
-	GlassHit hit;
-	if ( TraceGlass( origin, dir, glass.params.z, viewDistance, hit ) ) {
-		float coverage = 0.0;
-		vec3 screen = vec3( 0.0 );
-		if ( ( glass.options.y & GLASS_SCREEN ) != 0u ) {
-			screen = ScreenRadiance( hit.position, coverage );
-		}
-		if ( coverage < 1.0 ) {
-			radiance = hit.emissive;
-			if ( max( hit.albedo.r, max( hit.albedo.g, hit.albedo.b ) ) > 0.0 ) {
-				radiance += hit.albedo * ArrivingLight( hit.position, hit.normal, -dir );
-			}
-		}
-		radiance = mix( radiance, screen, coverage );
-	} else if ( ( glass.options.y & GLASS_PROBES ) == 0u || !SampleProbes( inPosition, pane, toEye, dir, 0.0, radiance ) ) {
-		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
-	}
-	outColor.rgb = through + min( radiance, vec3( MAX_RADIANCE ) ) * tint;
+	outColor.rgb = through + MirrorImage( pane, n, toEye, viewDistance ) * tint;
 }
 // End of Code Modification - Glass Reflections

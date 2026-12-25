@@ -42,7 +42,7 @@ float SmokeShadow( vec3 p, vec3 dir, float dist ) {
 		len *= 1.6;
 		t += len;
 	}
-	return exp( -depth * gas.look.x );
+	return exp( -depth * gas.look.x * 0.45 );	// light that scatters on inside: without it thick steam is black in the middle
 }
 
 void main() {

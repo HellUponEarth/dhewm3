@@ -94,7 +94,7 @@ static void CrashReport_Settings( void ) {
 	}
 	// the switches that matter most when a crash has to be told from its settings
 	static const char *names[] = { "com_jobs", "r_renderThread", "r_vkParallelRecording", "r_vkAsyncCompute", "com_uncapFPS",
-		"r_swapInterval", "r_vkPathTracing", "r_vkGI", "image_streaming", "s_rayTracing", "g_carve", "g_guts", "g_gore" };
+		"r_swapInterval", "r_vkPathTracing", "r_vkGI", "image_streamMode", "s_rayTracing", "g_carve", "g_guts", "g_gore" };
 	idStr notes = va( "mod: %s\n", cvarSystem->GetCVarString( "fs_game" )[0] ? cvarSystem->GetCVarString( "fs_game" ) : "none" );
 	if ( cvarSystem->GetCVarString( "fs_addons" )[0] ) {
 		notes += va( "add-ons: %s\n", cvarSystem->GetCVarString( "fs_addons" ) );

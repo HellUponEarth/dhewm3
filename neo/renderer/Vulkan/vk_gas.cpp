@@ -81,7 +81,7 @@ static idCVar r_vkGasBuoyancy( "r_vkGasBuoyancy", "260", CVAR_RENDERER | CVAR_FL
 	"how fast hot gas rises (units / s^2)", 0.0f, 2000.0f );
 static idCVar r_vkGasShadows( "r_vkGasShadows", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"volumetric smoke throws shadows on the level" );
-static idCVar r_vkFireEmberBrightness( "r_vkFireEmberBrightness", "6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+static idCVar r_vkFireEmberBrightness( "r_vkFireEmberBrightness", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the embers that rise from fires (above 1 they reach the bloom)", 0.0f, 40.0f );
 static idCVar r_vkShowGas( "r_vkShowGas", "0", CVAR_RENDERER | CVAR_INTEGER,
 	"prints the state of the volumetric gas every this many frames, 0 = off", 0, 100000 );
@@ -1459,7 +1459,7 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	}
 	e.camera[3] = 1.0f / Max( view->projectionMatrix[0] * width, 1.0f );	// half a pixel at distance 1
 	e.parms[0] = Min( frame->dt, 0.05f );
-	e.parms[1] = 0.16f;
+	e.parms[1] = 0.22f;
 	e.parms[2] = 0.02f;
 
 	for ( int p = 0; p < GASP_COUNT; p++ ) {

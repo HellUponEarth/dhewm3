@@ -1794,6 +1794,7 @@ void	R_RenderThread_Prepass( const emptyCommand_t *cmds );
 void	R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( void ) );
 // main thread: the back end is idle when this returns (runs a pending one here); no-op on the render thread
 void	R_RenderThread_Sync( void );
+bool	R_RenderThread_Syncing( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
 // Code Modification - Cinematic Threading: true while frames are handed to the render thread (r_renderThread as

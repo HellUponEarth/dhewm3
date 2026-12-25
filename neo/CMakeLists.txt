@@ -725,6 +725,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
+	renderer/Vulkan/vk_blascompact.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
@@ -736,13 +737,15 @@ set(src_vulkan
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
+	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
-	renderer/Vulkan/vk_meshlod.cpp		# Code Modification - Mesh LOD
+	renderer/Vulkan/vk_meshlod.cpp
+	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
 	renderer/Vulkan/vk_relief.cpp		# Code Modification - Texture Relief
 	renderer/ReliefMesh.cpp				# Code Modification - Texture Relief
 	renderer/Vulkan/vk_rayqueries.cpp	# Code Modification - GPU Ray Queries
@@ -1519,7 +1522,7 @@ if(CORE)
 		file(GLOB src_meshoptimizer "libs/meshoptimizer/src/*.cpp")
 		add_library(meshoptimizer STATIC ${src_meshoptimizer})
 		set_target_properties(meshoptimizer PROPERTIES POSITION_INDEPENDENT_CODE ON)
-		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src")
+		target_include_directories(meshoptimizer PUBLIC "${CMAKE_SOURCE_DIR}/libs/meshoptimizer/src" "${CMAKE_SOURCE_DIR}/libs/meshoptimizer")
 		target_link_libraries(${DHEWM3BINARY} meshoptimizer)
 	endif()
 	# End of Code Modification - Vulkan Renderer
