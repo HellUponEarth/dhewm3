@@ -111,6 +111,7 @@ SURFACES
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
 static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
+static const int	DSF_PROJECTED_DECAL		= 4; // Code Modification - Decal Order: decals made during play (ModelDecal.cpp)
 
 typedef struct drawSurf_s {
 	const srfTriangles_t	*geo;
@@ -1396,6 +1397,10 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 // lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
 void	R_ListLoadedModels( idList<idRenderModel *> &list );	// Code Modification - Texture Relief (ModelManager.cpp)
+// Code Modification - Joined Decals: wet decals (blood) that merge into one layer where they overlap
+bool	R_DecalJoins( const idMaterial *material );
+bool	R_DecalTransmits( const idMaterial *material );	// Code Modification - Decal Transmittance: tints the surface below
+// End of Code Modification - Joined Decals
 
 // pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;

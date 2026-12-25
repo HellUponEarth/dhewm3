@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "idlib/containers/StrList.h"	// Code Modification - Blend Layers: blendLayerNames
 #include "idlib/Lexer.h"
+#include "idlib/math/Vector.h"	// Code Modification - Decal Transmittance
 #include "framework/DeclManager.h"
 
 /*
@@ -469,6 +470,16 @@ public:
 	float				GetPBRMetalness( void ) const { return pbrMetalness; }	// < 0: from the map
 	// End of Code Modification - PBR Materials
 
+	// Code Modification - Decal Transmittance: a lit decal that is a clear, coloured liquid (blood). It has no
+	// colour of its own: light passes it on the way to the surface below and back, so it tints that surface.
+	// An opaque material with it (the 3D blood) reflects like a liquid and gets blood's red from r_vkLiquidBody.
+	// "decalTransmittance <r> <g> <b> <depthMM>" is the light left after depthMM millimetres, "decalThickness
+	// <maxMM>" the thickness where the diffuse map is white (its rgb is the thickness, its alpha the coverage).
+	bool				HasDecalTransmittance( void ) const { return decalThickness > 0.0f && decalTransmittanceDepth > 0.0f; }
+	// optical depth of the way in and out where the diffuse map is white: light left = 2 ^ -( depth * map )
+	idVec3				GetDecalOpticalDepth( void ) const;
+	// End of Code Modification - Decal Transmittance
+
 	// Code Modification - Liquid Overlay: "postProcessOverlay <material>" draws a second material on
 	// the same geometry, sorted as a post process (it can sample _currentRender), while this
 	// material keeps its own sort, coverage and lighting. Used by the d3remaster liquids to ripple
@@ -771,6 +782,11 @@ private:
 	float				pbrRoughness;		// < 0 = from the map
 	float				pbrMetalness;		// < 0 = from the map
 	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	idVec3				decalTransmittance;
+	float				decalTransmittanceDepth;	// mm, 0 = not a transmitting decal
+	float				decalThickness;		// mm where the diffuse map is white
+	// End of Code Modification - Decal Transmittance
 	// Code Modification - Liquid Overlay
 	idStr						postOverlayName;	// empty = none
 	mutable const idMaterial *	postOverlay;		// looked up on first use, so materials can be in any order

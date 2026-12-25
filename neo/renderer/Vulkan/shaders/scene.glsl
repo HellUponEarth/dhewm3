@@ -90,7 +90,7 @@ struct Surface {
 	vec4	specularMatrix[2];
 	vec4	emissiveMatrix[2];
 	// Code Modification - Vulkan Renderer Stage 12: blend layers (SURFACE_BLEND only)
-	vec4	layerScale;			// st scale of layer 1-3, w = number of layers
+	vec4	layerScale;			// st scale of layer 1-3, w = number of layers. Transmitting decals: optical depth (rgb)
 	uint	layerTextures[9];	// bump, diffuse, specular of layer 1, 2, 3
 	float	blendContrast;
 	// End of Code Modification - Vulkan Renderer Stage 12
@@ -119,12 +119,14 @@ const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
 // Code Modification - Glass Reflections: off screen instance with a record for glass, a neutral grey for everything else
 const uint SURFACE_RT_ONLY				= 2048u;
 // End of Code Modification - Glass Reflections
+const uint SURFACE_WET					= 1024u;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 
 // G-buffer shading models (params.g * 255)
 const uint SHADING_DOOM					= 0u;	// diffuse + specular color, Doom 3's lighting model
 const uint SHADING_PBR					= 1u;	// GGX metal / roughness (PBRShading.h)
 const uint SHADING_UNLIT				= 2u;	// emissive only
+const uint SHADING_WET				= 3u;	// Code Modification - Wet Surfaces: diffuse + a smooth liquid's reflection (wet_surface.glsl)
 // End of Code Modification - Vulkan Renderer Stage 4
 
 // what the visibility buffer draws: one entry per cluster

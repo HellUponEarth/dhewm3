@@ -49,6 +49,26 @@ idCVar image_compressORM( "image_compressORM", "1", CVAR_RENDERER | CVAR_ARCHIVE
 	"takes effect for images loaded afterwards" );
 // End of Code Modification - Image Cache
 
+// Code Modification - Decal Transmittance
+/*
+=============
+idMaterial::GetDecalOpticalDepth
+
+Beer-Lambert: light left = transmittance ^ ( 2 * thickness / depth ); 2, as it goes in and comes out again.
+=============
+*/
+idVec3 idMaterial::GetDecalOpticalDepth( void ) const {
+	idVec3 depth( 0.0f, 0.0f, 0.0f );
+	if ( HasDecalTransmittance() ) {
+		const float scale = -2.0f * decalThickness / ( decalTransmittanceDepth * idMath::Log( 2.0f ) );
+		for ( int i = 0; i < 3; i++ ) {
+			depth[i] = scale * idMath::Log( Max( decalTransmittance[i], 1e-4f ) );
+		}
+	}
+	return depth;
+}
+// End of Code Modification - Decal Transmittance
+
 /*
 =================
 idMaterial::GetPBRImage
@@ -284,6 +304,11 @@ void idMaterial::CommonInit() {
 	pbrRoughness = -1.0f;
 	pbrMetalness = -1.0f;
 	// End of Code Modification - PBR Materials
+	// Code Modification - Decal Transmittance
+	decalTransmittance.Set( 1.0f, 1.0f, 1.0f );
+	decalTransmittanceDepth = 0.0f;
+	decalThickness = 1.0f;
+	// End of Code Modification - Decal Transmittance
 	// Code Modification - Liquid Overlay
 	postOverlayName.Clear();
 	postOverlay = NULL;
@@ -2368,6 +2393,27 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - PBR Materials
+		// Code Modification - Decal Transmittance: decalTransmittance <r> <g> <b> <depthMM> / decalThickness <maxMM>
+		else if ( !token.Icmp( "decalTransmittance" ) ) {
+			for ( int i = 0; i < 3; i++ ) {
+				decalTransmittance[i] = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			}
+			decalTransmittanceDepth = src.ParseFloat();
+			if ( decalTransmittanceDepth <= 0.0f ) {
+				common->Warning( "decalTransmittance needs a depth above 0 mm in material '%s'", GetName() );
+				decalTransmittanceDepth = 0.0f;
+			}
+			continue;
+		}
+		else if ( !token.Icmp( "decalThickness" ) ) {
+			decalThickness = src.ParseFloat();
+			if ( decalThickness <= 0.0f ) {
+				common->Warning( "decalThickness needs to be above 0 mm in material '%s'", GetName() );
+				decalThickness = 0.0f;
+			}
+			continue;
+		}
+		// End of Code Modification - Decal Transmittance
 		// Code Modification - Liquid Overlay: postProcessOverlay <material>
 		else if ( !token.Icmp( "postProcessOverlay" ) ) {
 			if ( src.ReadTokenOnLine( &token ) ) {
@@ -2800,6 +2846,13 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 		if ( GetSurfaceFlags() & SURF_NOIMPACT ) {
 			allowOverlays = false;
 		}
+		// Code Modification - Joined Decals: lit decals count as opaque, so new decals were projected onto the
+		// level's decals as well as onto the wall right behind them: two copies of every splat, one slightly
+		// in front of the other. The wall's copy is enough.
+		if ( TestMaterialFlag( MF_POLYGONOFFSET ) && sort == SS_DECAL ) {
+			allowOverlays = false;
+		}
+		// End of Code Modification - Joined Decals
 	}
 
 	// add a tiny offset to the sort orders, so that different materials

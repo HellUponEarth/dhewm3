@@ -57,7 +57,9 @@ void main() {
 	float roughness = s.w;
 
 	// spatial: radius 1 on glossy surfaces, 2 on rough ones, nothing on mirrors
-	int radius = rc.resolveParams.y > 0.0 ? ( roughness < 0.05 ? 0 : ( roughness < 0.4 ? 1 : 2 ) ) : 0;
+	// Code Modification - Wet Surfaces: 0.06 (was 0.05): fresh blood's 0.05 is stored as 13 / 255 = 0.051, so its
+	// mirror image got blurred
+	int radius = rc.resolveParams.y > 0.0 ? ( roughness < 0.06 ? 0 : ( roughness < 0.4 ? 1 : 2 ) ) : 0;
 	vec3 sum = c.rgb;
 	float weightSum = 1.0;
 	for ( int y = -radius; y <= radius; y++ ) {
