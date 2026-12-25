@@ -1,6 +1,6 @@
 // Code Modification - Glass Reflections: the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
 // glass and blurred where it is frosted, and the dirt on it, lit by the light that reaches the pane from both sides.
-// Everything is computed in object space units (about 2.5 cm), so it needs no textures and sticks to a moving door.
+// Everything is laid out in object space units (about 2.5 cm), so it sticks to a moving door.
 // For glass_reflect.frag, after ArrivingLight().
 
 const uint RT_MASK_SOLID = 4u;		// vk_raytrace.cpp: opaque and alpha tested, not the weapon
@@ -90,14 +90,29 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, ou
 	float crystals = Fbm( p, vec2( 1.3 ), 4, pixel, seed + 11u );
 	float frost = clamp( smoothstep( 0.0, 0.75, edge ) * ( 0.65 + 0.7 * crystals ), 0.0, 1.0 ) * glass.window.z;
 
-	// dirt: a thin film with wiped patches, runs down the pane, specks, and what collects at the frame
-	float film = smoothstep( 0.35, 0.8, Fbm( p, vec2( 0.03, 0.024 ), 5, pixel, seed + 23u ) );
-	float runs = smoothstep( 0.52, 0.85, Fbm( p + vec2( ( ValueNoise( p * 0.05, seed + 31u ) - 0.5 ) * 6.0, 0.0 ), vec2( 0.55, 0.02 ), 4, pixel, seed + 37u ) );
-	runs *= 0.35 + 0.65 * ValueNoise( p * vec2( 0.07, 0.03 ), seed + 41u );
-	float specks = smoothstep( 0.70, 0.82, Fbm( p, vec2( 0.8 ), 3, pixel, seed + 53u ) );
-	float collected = max( 1.0 - down / ( width * 2.0 ), 0.6 * edge ) * ( 0.4 + 0.8 * Fbm( p, vec2( 0.2 ), 4, pixel, seed + 61u ) );
-	float dirt = 1.0 - ( 1.0 - 0.30 * film ) * ( 1.0 - 0.45 * runs ) * ( 1.0 - 0.55 * specks ) * ( 1.0 - 0.6 * clamp( collected, 0.0, 1.0 ) );
-	dirt = clamp( ( 0.04 + dirt ) * glass.window.y, 0.0, 0.92 );
+	float dirt, haze = 0.0;
+	if ( ( glass.options.y & GLASS_DIRTMAP ) != 0u ) {
+		// The user's dirt picture (red: dirt, green: roughness). A second, turned and larger tile takes over in patches, or
+		// the same specks would line up every half meter. The level comes from the distance: helper pixels stop early.
+		vec2 st = p * glass.dirtScale.x + vec2( Hash2( ivec2( 3, 5 ), seed ), Hash2( ivec2( 7, 1 ), seed ) );
+		vec2 st2 = mat2( 0.788, 0.616, -0.616, 0.788 ) * st * 0.61 + 0.37;
+		float lod = log2( max( pixel * glass.dirtScale.x * float( textureSize( textures2D[nonuniformEXT( glass.options.z & 0xffffffu )], 0 ).x ), 1.0 ) );
+		vec2 a = SampleLod( glass.options.z, st, lod ).rg, b = SampleLod( glass.options.z, st2, max( lod - 0.7, 0.0 ) ).rg;
+		vec2 map = mix( a, b, smoothstep( 0.4, 0.6, Fbm( p, vec2( 0.05 ), 3, pixel, seed + 83u ) ) );
+		// more of it in some places and at the frame, where nobody wipes
+		float amount = 0.7 + 0.8 * Fbm( p, vec2( 0.03 ), 3, pixel, seed + 23u ) + 1.2 * edge;
+		dirt = clamp( map.r * 2.4 * amount * glass.window.y, 0.0, 0.92 );
+		haze = clamp( ( map.g - 0.42 ) * 2.5 * amount * glass.window.y, 0.0, 0.8 );	// the clean glass of the scan is about 0.43
+	} else {
+		// dirt: a thin film with wiped patches, runs down the pane, specks, and what collects at the frame
+		float film = smoothstep( 0.35, 0.8, Fbm( p, vec2( 0.03, 0.024 ), 5, pixel, seed + 23u ) );
+		float runs = smoothstep( 0.52, 0.85, Fbm( p + vec2( ( ValueNoise( p * 0.05, seed + 31u ) - 0.5 ) * 6.0, 0.0 ), vec2( 0.55, 0.02 ), 4, pixel, seed + 37u ) );
+		runs *= 0.35 + 0.65 * ValueNoise( p * vec2( 0.07, 0.03 ), seed + 41u );
+		float specks = smoothstep( 0.70, 0.82, Fbm( p, vec2( 0.8 ), 3, pixel, seed + 53u ) );
+		float collected = max( 1.0 - down / ( width * 2.0 ), 0.6 * edge ) * ( 0.4 + 0.8 * Fbm( p, vec2( 0.2 ), 4, pixel, seed + 61u ) );
+		dirt = 1.0 - ( 1.0 - 0.30 * film ) * ( 1.0 - 0.45 * runs ) * ( 1.0 - 0.55 * specks ) * ( 1.0 - 0.6 * clamp( collected, 0.0, 1.0 ) );
+		dirt = clamp( ( 0.04 + dirt ) * glass.window.y, 0.0, 0.92 );
+	}
 
 	// refraction: a flat pane moves the view sideways, its waves and the normal map bend it
 	float paneDepth = 1.0 / gl_FragCoord.w;
@@ -140,7 +155,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, ou
 		vec3 light = ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + 0.5 * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye );
 		color += light * ( vec3( 0.105, 0.092, 0.075 ) * dirt + vec3( 0.27, 0.285, 0.29 ) * frost );
 	}
-	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.8 * frost );
+	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );
 	if ( ( glass.options.y & GLASS_MASKED ) != 0u ) {
 		gloss *= textureLod( sampler2D( behindGlass, samplers[TRILINEAR_CLAMP] ), gl_FragCoord.xy * glass.sceneOffset.zw, 0.0 ).a;
 	}

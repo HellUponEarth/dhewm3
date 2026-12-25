@@ -10,10 +10,11 @@ layout( set = 0, binding = 259, std140 ) uniform GlassBlock {
 	vec4	vertexColorAdd;
 	vec4	bumpMatrix[2];		// s, t rows
 	vec4	params;				// x: reflectivity seen straight on, y: intensity, z: ray length, w: width of a pixel at distance 1
-	uvec4	options;			// x: normal map code, y: GLASS_* bits
+	uvec4	options;			// x: normal map code, y: GLASS_* bits, z: dirt map code
 	vec4	window;				// refraction, dirt, frost, width of the frosted edge
 	vec4	copyRect;			// centers of the first and last pixel of the copied picture
 	vec4	sceneOffset;		// xy: the scene's top left pixel, zw: 1 / size of the copy
+	vec4	dirtScale;			// x: tiles of the dirt map per unit
 } glass;
 
 const uint GLASS_BUMP		= 1u;	// the material has a normal map
@@ -22,4 +23,5 @@ const uint GLASS_PROBES		= 4u;	// the reflection probes are valid for this view
 const uint GLASS_SCREEN		= 8u;	// take what is on screen from the lit image
 const uint GLASS_WINDOW		= 16u;	// draw what is behind the pane too: refraction, dirt, frosted edges
 const uint GLASS_MASKED		= 32u;	// the picture's alpha scales the reflection
+const uint GLASS_DIRTMAP	= 64u;	// dirt from a texture instead of computed dirt
 // End of Code Modification - Glass Reflections

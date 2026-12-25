@@ -1419,6 +1419,8 @@ const int GLASS_ADD_STAGE	= -1;	// glass without a reflection stage of its own
 int		R_GlassReflectStage( const idMaterial *material );
 bool	R_IsReflectiveGlass( const drawSurf_t *surf );
 bool R_IsWindowGlass( const drawSurf_t *surf );		// it also gets refraction, dirt and frosted edges
+void R_LoadGlassDirt( void );						// before the image manager ends the level load
+idImage *R_GlassDirtImage( void );					// NULL: there is none
 extern idCVar r_vkGlassReflections;
 extern idCVar r_vkGlassReflectPlayer;
 // End of Code Modification - Glass Reflections

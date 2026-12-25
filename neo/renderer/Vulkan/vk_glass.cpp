@@ -35,8 +35,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // 0, VK_Glass_Draw() draws nothing and the caller draws the original stage.
 //
 // Windows (r_vkGlassDetail, R_IsWindowGlass) are drawn whole instead: the picture behind the pane is copied and
-// comes back bent, dimmed by dirt and blurred where the edges are frosted. Dirt and frost are computed in the
-// shader, in the space of the object, so they need no textures, are sharp at any distance and stick to a moving door.
+// comes back bent, dimmed by dirt and blurred where the edges are frosted. Dirt and frost are laid out in the space
+// of the object, so they stick to a moving door. The dirt comes from r_vkGlassDirtTexture when that file is there; the
+// rest, and the dirt without it, is computed in the shader.
 //
 // Cost: a window copies its pixels, traces four short rays to find its edges and reads the picture up to 13 times
 // where it is frosted, once elsewhere. For all glass: one ray, one to four hash table searches and two texture reads per pixel of glass, and the light of the
@@ -61,6 +62,8 @@ idCVar r_vkGlassReflectScreen( "r_vkGlassReflectScreen", "1", CVAR_RENDERER | CV
 
 idCVar r_vkGlassRefract( "r_vkGlassRefract", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "how far windows bend the view through them", 0.0f, 8.0f );
 idCVar r_vkGlassDirt( "r_vkGlassDirt", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "amount of dirt on windows", 0.0f, 3.0f );
+idCVar r_vkGlassDirtSize( "r_vkGlassDirtSize", "20", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"world units that one tile of r_vkGlassDirtTexture covers (20 = half a meter)", 1.0f, 1024.0f );
 idCVar r_vkGlassFrost( "r_vkGlassFrost", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "strength of the frosted edges of windows", 0.0f, 1.0f );
 idCVar r_vkGlassFrostWidth( "r_vkGlassFrostWidth", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "width of the frosted edges of windows (world units)", 0.5f, 32.0f );
 
@@ -86,6 +89,7 @@ typedef struct {
 	float		window[4];
 	float		copyRect[4];
 	float		sceneOffset[4];
+	float		dirtScale[4];
 } vkGlassUniforms_t;
 
 const uint32_t VK_GLASS_BUMP	= 1;
@@ -94,6 +98,7 @@ const uint32_t VK_GLASS_PROBES	= 4;
 const uint32_t VK_GLASS_SCREEN	= 8;
 const uint32_t VK_GLASS_WINDOW	= 16;
 const uint32_t VK_GLASS_MASKED	= 32;
+const uint32_t VK_GLASS_DIRTMAP	= 64;
 
 static struct {
 	bool							initialized;
@@ -484,6 +489,15 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		u.window[1] = r_vkGlassDirt.GetFloat();
 		u.window[2] = r_vkGlassFrost.GetFloat();
 		u.window[3] = r_vkGlassFrostWidth.GetFloat();
+		if ( idImage *dirt = R_GlassDirtImage() ) {
+			dirt->Bind();
+			const vkTextureRef_t ref = VK_GetTexture( dirt->texnum );
+			if ( !ref.cube && !ref.is3D ) {
+				u.options[1] |= VK_GLASS_DIRTMAP;
+				u.options[2] = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+				u.dirtScale[0] = 1.0f / Max( r_vkGlassDirtSize.GetFloat(), 1.0f );
+			}
+		}
 		u.copyRect[0] = rect.minX + 0.5f;
 		u.copyRect[1] = rect.minY + 0.5f;
 		u.copyRect[2] = rect.maxX - 0.5f;

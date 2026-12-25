@@ -57,6 +57,9 @@ idCVar r_vkGlassReflectPlayer( "r_vkGlassReflectPlayer", "1", CVAR_RENDERER | CV
 idCVar r_vkGlassDetail( "r_vkGlassDetail", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"window glass bends the view, is dirty and has frosted edges, 0 = only the reflections (needs r_vkGlassReflections)" );
 
+idCVar r_vkGlassDirtTexture( "r_vkGlassDirtTexture", "textures/glass/window_dirt", CVAR_RENDERER | CVAR_ARCHIVE,
+	"tiling picture of the dirt on windows: red = dirt, green = roughness; read at level load, windows get computed dirt without it" );
+
 extern idCVar r_vkRayTracing;
 
 /*
@@ -170,6 +173,34 @@ bool R_IsWindowGlass( const drawSurf_t *surf ) {
 		}
 	}
 	return true;
+}
+
+/*
+==================
+R_LoadGlassDirt
+
+During the level load, so that the images that the level keeps include it and the first window doesn't wait for it.
+The picture isn't part of the engine: without the file nothing is loaded, and no default image shows up on the glass.
+==================
+*/
+static idImage *r_glassDirtImage = NULL;
+
+void R_LoadGlassDirt( void ) {
+	r_glassDirtImage = NULL;
+	idStr name = r_vkGlassDirtTexture.GetString();
+	if ( name.IsEmpty() || !r_vkGlassReflections.GetBool() || !r_vkGlassDetail.GetBool() ) {
+		return;
+	}
+	name.DefaultFileExtension( ".tga" );
+	if ( fileSystem->ReadFile( name, NULL, NULL ) <= 0 ) {
+		return;
+	}
+	// uncompressed: the faint dirt would show the blocks
+	r_glassDirtImage = globalImages->ImageFromFile( name, TF_DEFAULT, false, TR_REPEAT, TD_HIGH_QUALITY );
+}
+
+idImage *R_GlassDirtImage( void ) {
+	return r_glassDirtImage && !r_glassDirtImage->defaulted ? r_glassDirtImage : NULL;
 }
 
 /*
