@@ -303,6 +303,12 @@ def make_set(s, img, net):
         return
     wrap = not s.model
     src = img.evaluate(s.dprog)
+    if min(src.shape[:2]) >= 32 and not any(w in s.name for w in ("light", "lamp")):      # not small coloured lamps
+        src[..., :3] = M.calm_colors(src[..., :3], wrap)
+    solid = None
+    if s.alpha and 0.0 < (src[..., 3] > 0.5).mean() < 1.0:
+        solid = src[..., 3] > 0.5
+        src[..., :3] = M.bleed(src[..., :3], solid, wrap)
     color = M.refine(M.upscale_color(src[..., :3], net, wrap), src, net, wrap)
     H, W = color.shape[:2]
 
@@ -330,7 +336,12 @@ def make_set(s, img, net):
         shape = rough_src = M.normals_from_height(hgt)
     r = max(W, H) / 32.0
     ao = M.occlusion(hgt, r, wrap=wrap) ** 1.3
-    spec = fit(M.upscale_color(img.evaluate(s.sprog)[..., :3], net, wrap), s.spec_fits) if s.sprog is not None else None
+    spec = old_spec = None
+    if s.sprog is not None:
+        old_spec = img.evaluate(s.sprog)[..., :3]
+        if solid is not None and old_spec.shape[:2] == solid.shape:
+            old_spec = M.bleed(old_spec, solid, wrap)
+        spec = fit(M.upscale_color(old_spec, net, wrap), s.spec_fits)
 
     if s.dprog.leaves()[0].startswith(LAMP_BANDS):
         color = M.lamp_bands(color)
@@ -338,7 +349,7 @@ def make_set(s, img, net):
     rough, metal = M.roughness_metal(s.cls, color, spec, rough_src, wrap)
     color = M.base_color(color, spec, metal, wrap)
     if spec is not None:
-        color = np.clip(color * M.same_brightness(src[..., :3], img.evaluate(s.sprog)[..., :3], shape, color, rough, metal), 0.0, 1.0)
+        color = np.clip(color * M.same_brightness(src[..., :3], old_spec, shape, color, rough, metal), 0.0, 1.0)
     # the same picture gets the same detail in every run; shared normal maps leave it out
     hgt, tone, gloss = M.grain(s.cls, metal, rough, H, W, zlib.crc32(s.d.encode()))
     color = np.clip(color * tone[..., None], 0.0, 1.0)
@@ -734,7 +745,7 @@ def main():
     ap.add_argument("--mod", help="the mod folder to write (default: <game>/D3R)")
     ap.add_argument("--work", required=True, help="folder for the unpacked textures, on a disk with room")
     ap.add_argument("--only", action="append", default=[], help="only texture sets whose name contains this (a sample)")
-    ap.add_argument("--map", help="only what one level uses, e.g. mars_city1; everything else stays as it is")
+    ap.add_argument("--map", action="append", help="only what this level uses, e.g. mars_city1; repeat it for more levels")
     ap.add_argument("--no-roe", action="store_true", help="leave Resurrection of Evil out")
     ap.add_argument("--no-pack", action="store_true", help="stop after step 6")
     ap.add_argument("--list", action="store_true", help="only count what there is to do")
@@ -759,9 +770,11 @@ def main():
     files = os.path.join(a.work, "files")
     img = Images(fs, files)
     texts = merge_roe(fs)
-    only, pictures = level_materials(fs, a.map, texts) if a.map else (None, ())
-    if a.map:
-        print("%s uses %d materials" % (a.map, len(only)))
+    only, pictures = (set(), set()) if a.map else (None, ())
+    for level in a.map or ():
+        m, p = level_materials(fs, level, texts)
+        only, pictures = only | m, pictures | p
+        print("%s uses %d materials, %d in all so far" % (level, len(m), len(only)))
     sets, extra, cutouts, new_texts = plan(fs, img, texts, only)
     plain = plain_images(fs, img, {**texts, **new_texts}, only, pictures)
     if a.only:

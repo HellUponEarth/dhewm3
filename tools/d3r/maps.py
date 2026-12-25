@@ -117,6 +117,38 @@ def upscale_normal(n01, net, wrap=True):
     return normalize(up)
 
 
+def calm_colors(rgb, wrap=True):
+    """Some 2004 pictures were cut to 256 colours, which left single blue and magenta pixels in their rust. Nobody
+    saw them at that size, but the network draws each one as a coloured blot. Takes the hue of such pixels from
+    their neighbours (3 x 3 median) and keeps every pixel's brightness, so no detail is lost."""
+    Y = lum(rgb)
+    h, w = Y.shape
+
+    def median(a):
+        p = np.pad(a, 1, "wrap" if wrap else "edge")
+        return np.median(np.stack([p[i:i + h, j:j + w] for i in range(3) for j in range(3)]), 0)
+
+    r, b = rgb[..., 0] - Y, rgb[..., 2] - Y
+    mr, mb = median(r), median(b)
+    noise = (np.abs(r - mr) + np.abs(b - mb)).mean() / max(float(Y.mean()), 0.03)
+    if noise < 0.05:
+        return rgb
+    return np.clip(np.stack([Y + mr, Y - (mr * 0.2126 + mb * 0.0722) / 0.7152, Y + mb], -1), 0.0, 1.0).astype(np.float32)
+
+
+def bleed(rgb, solid, wrap=True):
+    """spreads the solid parts' colour into the cut-away parts. Doom 3 left those black, and at x4 the black
+    came back as a dark rim around every pipe and grate"""
+    out, m = rgb * solid[..., None], solid.astype(np.float32)
+    fill, have = out.copy(), m.copy()
+    for sigma in (0.7, 1.5, 4.0, 12.0, 40.0):
+        w = blur(m, sigma, wrap)
+        c = blur(out, sigma, wrap) / np.maximum(w, 1e-4)[..., None]
+        new = (have < 0.5) & (w > 0.02)
+        fill[new], have[new] = np.clip(c[new], 0.0, 1.0), 1.0
+    return np.where(solid[..., None], rgb, fill)
+
+
 # --- step 2b: small originals ------------------------------------------------------------------------------
 
 TARGET = 1024
