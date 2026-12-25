@@ -47,6 +47,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
+// Code Modification - Cheaper Camera Views
+idCVar r_vkSubviewScissor( "r_vkSubviewScissor", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: draw and light only the part of a mirror's view that the mirror shows" );
+// End of Code Modification - Cheaper Camera Views
 idCVar r_vkMaxClusters( "r_vkMaxClusters", "1048576", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested); "
 	"more are dropped", 65536, 16777215 );
@@ -137,6 +141,7 @@ static struct {
 	bool							havePrevViewProj;
 	int								renderWidth, renderHeight;
 	int								hzbWidth, hzbHeight, hzbLevels;
+	nvrhi::Rect						scissor;			// Code Modification - Cheaper Camera Views: the part of the render size that is drawn
 	int								viewportRect[4];	// of the last view, top down in the window framebuffer
 	bool							haveView;
 } vkv;
@@ -559,7 +564,10 @@ static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 		nvrhi::MeshletState state;
 		state.pipeline = list == 0 ? vkv.meshPipeline : vkv.alphaPipeline;
 		state.framebuffer = vkv.framebuffer;
-		state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkv.renderWidth, (float)vkv.renderHeight ) );
+		// Code Modification - Cheaper Camera Views: + scissor
+		state.viewport.addViewport( nvrhi::Viewport( (float)vkv.renderWidth, (float)vkv.renderHeight ) );
+		state.viewport.addScissorRect( vkv.scissor );
+		// End of Code Modification - Cheaper Camera Views
 		state.bindings = { vkv.meshSet, VK_BindlessTable() };
 		state.indirectParams = vkv.args;
 		cmd->setMeshletState( state );
@@ -670,6 +678,19 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkv.viewportRect[1] = rect.minY;
 	vkv.viewportRect[2] = rect.maxX - rect.minX;
 	vkv.viewportRect[3] = rect.maxY - rect.minY;
+
+	// Code Modification - Cheaper Camera Views: a mirror's view has the size of the whole screen, but only the mirror's part of
+	// it is seen. Pixels without a surface are skipped by the passes after this one.
+	vkv.scissor = nvrhi::Rect( vkv.renderWidth, vkv.renderHeight );
+	if ( r_vkSubviewScissor.GetBool() && view->isSubview && vp.x1 == 0 && vp.y1 == 0 && !view->scissor.IsEmpty() ) {
+		const float scaleX = (float)vkv.renderWidth / viewW, scaleY = (float)vkv.renderHeight / viewH;
+		const int margin = 16;	// what the filters of the lighting read around a pixel
+		vkv.scissor.minX = Max( 0, idMath::FtoiFast( view->scissor.x1 * scaleX ) - margin );
+		vkv.scissor.maxX = Min( vkv.renderWidth, idMath::FtoiFast( ( view->scissor.x2 + 1 ) * scaleX ) + margin );
+		vkv.scissor.minY = Max( 0, idMath::FtoiFast( ( viewH - 1 - view->scissor.y2 ) * scaleY ) - margin );
+		vkv.scissor.maxY = Min( vkv.renderHeight, idMath::FtoiFast( ( viewH - view->scissor.y1 ) * scaleY ) + margin );
+	}
+	// End of Code Modification - Cheaper Camera Views
 
 	vkv.hzbWidth = Max( 1, ( vkv.renderWidth + 1 ) / 2 );
 	vkv.hzbHeight = Max( 1, ( vkv.renderHeight + 1 ) / 2 );
