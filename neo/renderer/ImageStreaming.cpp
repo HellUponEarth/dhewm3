@@ -347,6 +347,16 @@ static void ApplyFeedback( void ) {
 ================================================================================================
 */
 
+// frames since an image was drawn; one that was only loaded so far counts as unused for ever
+static int UnusedFrames( const imageStream_t &s ) {
+	return s.image->frameUsed <= 0 ? 1 << 20 : Min( backEnd.frameCount - s.image->frameUsed, 1 << 20 );
+}
+
+// true while the screen asks for an image
+static bool OnScreen( const imageStream_t &s ) {
+	return s.lastFeedbackFrame >= 0 && tr.frameCount - s.lastFeedbackFrame <= image_streamHoldFrames.GetInteger();
+}
+
 // the level an image should have resident, ignoring the budget
 static int TargetLevel( const imageStream_t &s ) {
 	if ( s.failed ) {
@@ -358,7 +368,7 @@ static int TargetLevel( const imageStream_t &s ) {
 	if ( !streaming.tight ) {
 		return 0;	// everything fits
 	}
-	if ( backEnd.frameCount - s.image->frameUsed > image_streamKeepFrames.GetInteger() ) {
+	if ( UnusedFrames( s ) > image_streamKeepFrames.GetInteger() ) {
 		return s.floorLevel;
 	}
 	const int hold = image_streamHoldFrames.GetInteger();
@@ -513,7 +523,7 @@ void R_ImageStreaming_Update( void ) {
 			continue;
 		}
 		const int target = TargetLevel( s );
-		const int unused = backEnd.frameCount - s.image->frameUsed;
+		const int unused = UnusedFrames( s );
 		if ( target < s.residentLevel ) {
 			// largest gap first; drawn without feedback last
 			s.order = ( s.residentLevel - target ) * 1024 - Min( unused, 1023 );
@@ -523,7 +533,7 @@ void R_ImageStreaming_Update( void ) {
 			upgrades.Append( &s );
 		} else if ( s.residentLevel < s.floorLevel ) {
 			// can give memory back: unused images first, then those that want less than they have
-			s.order = Min( unused, 1 << 20 ) + ( target - s.residentLevel ) * 1024;
+			s.order = unused + ( target - s.residentLevel ) * 1024;
 			downgrades.Append( &s );
 		}
 	}
@@ -551,13 +561,19 @@ void R_ImageStreaming_Update( void ) {
 			// make room from an image that hasn't been drawn for a while
 			bool freed = false;
 			while ( nextDowngrade < downgrades.Num() ) {
-				imageStream_t &d = *downgrades[nextDowngrade++];
-				if ( backEnd.frameCount - d.image->frameUsed <= image_streamKeepFrames.GetInteger() ) {
-					nextDowngrade = downgrades.Num();	// the rest is in use
-					break;
+				imageStream_t &d = *downgrades[nextDowngrade];
+				// an image on the screen comes before those that have more than they need or that nobody has seen
+				// for a moment: they may have filled the memory while the level was loading
+				const int spare = TargetLevel( d );
+				const bool canGive = UnusedFrames( d ) > image_streamKeepFrames.GetInteger()
+					|| ( OnScreen( s ) && ( spare > d.residentLevel || UnusedFrames( d ) > image_streamHoldFrames.GetInteger() ) );
+				if ( !canGive ) {
+					break;	// the rest is in use
 				}
-				if ( StartRead( d, d.floorLevel, 0 ) ) {
-					planned += BytesFrom( d, d.floorLevel ) - d.residentBytes;
+				nextDowngrade++;
+				const int less = spare > d.residentLevel ? Min( spare, d.floorLevel ) : d.floorLevel;
+				if ( StartRead( d, less, 0 ) ) {
+					planned += BytesFrom( d, less ) - d.residentBytes;
 					freed = true;
 					break;
 				}
@@ -577,8 +593,16 @@ void R_ImageStreaming_Update( void ) {
 
 	if ( image_showStreaming.GetBool() && Sys_Milliseconds() - streaming.lastReport >= 1000 ) {
 		streaming.lastReport = Sys_Milliseconds();
-		common->Printf( "texture streaming: %d images, %.0f MB resident (budget %d MB), %.1f MB reading, %d up / %d down, %.1f MB uploaded\n",
-			streaming.images.Num(), streaming.residentBytes / ( 1024.0 * 1024.0 ), (int)( streaming.budget >> 20 ),
+		int seen = 0, blurry = 0;	// images the screen asked for lately, and those with less than it asked for
+		for ( int i = 0; i < streaming.images.Num(); i++ ) {
+			const imageStream_t &s = *streaming.images[i];
+			if ( OnScreen( s ) ) {
+				seen++;
+				blurry += s.wantLevel < s.residentLevel ? 1 : 0;
+			}
+		}
+		common->Printf( "texture streaming: %d images, %d on the screen (%d not sharp yet), %.0f MB resident (budget %d MB), %.1f MB reading, %d up / %d down, %.1f MB uploaded\n",
+			streaming.images.Num(), seen, blurry, streaming.residentBytes / ( 1024.0 * 1024.0 ), (int)( streaming.budget >> 20 ),
 			streaming.inflightBytes / ( 1024.0 * 1024.0 ), streaming.upgrades, streaming.downgrades, streaming.uploadedMB );
 		streaming.upgrades = streaming.downgrades = 0;
 		streaming.uploadedMB = 0.0;

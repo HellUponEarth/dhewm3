@@ -214,6 +214,21 @@ static byte	mipBlendColors[16][4] = {
 	{0,0,255,128},
 };
 
+// Code Modification - Texture Streaming: every PC of today gets the Ultra preset, which turns compression off
+// (image_useCompression 0). Only compressed images can stream, and uncompressed ones need four to eight times the
+// video memory, so on cards where images start small (R_ImageStreaming_StartSmall) they are compressed anyway.
+// Images marked highquality stay uncompressed.
+static int UseCompression( void ) {
+	const int use = globalImages->image_useCompression.GetInteger();
+	return use == 0 && R_ImageStreaming_StartSmall() ? 1 : use;
+}
+
+static int UseNormalCompression( void ) {
+	const int use = globalImages->image_useNormalCompression.GetInteger();
+	return use == 0 && R_ImageStreaming_StartSmall() ? 2 : use;
+}
+// End of Code Modification - Texture Streaming
+
 /*
 ===============
 SelectInternalFormat
@@ -231,7 +246,7 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	// TODO: or always use BC7 if available? do textures take longer to load then?
 	//       would look better at least...
 	const bool useBC7compression = glConfig.bptcTextureCompressionAvailable
-						&& globalImages->image_useCompression.GetInteger() == 2;
+						&& UseCompression() == 2;
 
 	// determine if the rgb channels are all the same
 	// and if either all rgb or all alpha are 255
@@ -281,10 +296,10 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	// catch normal maps first
 	if ( minimumDepth == TD_BUMP ) {
 		// DG: put the glConfig.sharedTexturePaletteAvailable check first because nowadays it's usually false
-		if ( glConfig.sharedTexturePaletteAvailable && globalImages->image_useCompression.GetBool() && globalImages->image_useNormalCompression.GetInteger() == 1 ) {
+		if ( glConfig.sharedTexturePaletteAvailable && UseCompression() && UseNormalCompression() == 1 ) {
 			// image_useNormalCompression should only be set to 1 on nv_10 and nv_20 paths
 			return GL_COLOR_INDEX8_EXT;
-		} else if ( globalImages->image_useCompression.GetBool() && globalImages->image_useNormalCompression.GetInteger() && glConfig.textureCompressionAvailable ) {
+		} else if ( UseCompression() && UseNormalCompression() && glConfig.textureCompressionAvailable ) {
 			if ( useBC7compression ) {
 				return GL_COMPRESSED_RGBA_BPTC_UNORM;
 			} else {
@@ -298,7 +313,7 @@ GLenum idImage::SelectInternalFormat( const byte **dataPtrs, int numDataPtrs, in
 	}
 
 	// allow a complete override of image compression with a cvar
-	if ( !globalImages->image_useCompression.GetBool() ) {
+	if ( !UseCompression() ) {
 		minimumDepth = TD_HIGH_QUALITY;
 	}
 
@@ -1705,7 +1720,7 @@ static bool ImageCacheWanted( const idImage *image ) {
 // everything besides the source image that changes the cached result
 static unsigned int ImageCacheKey( textureDepth_t requestedDepth, bool allowDownSize, textureRepeat_t repeat ) {
 	idStr key = va( "%u %d %d %d %d %d %d %d %d %d %d %d %d %d", IMAGE_CACHE_VERSION, cvarSystem->GetCVarInteger( "r_vkCompressTextures" ), (int)requestedDepth, allowDownSize ? 1 : 0, (int)repeat,
-		globalImages->image_useCompression.GetInteger(), globalImages->image_useNormalCompression.GetInteger(),
+		UseCompression(), UseNormalCompression(),
 		globalImages->image_downSize.GetInteger(), globalImages->image_downSizeLimit.GetInteger(),
 		globalImages->image_downSizeSpecular.GetInteger(), globalImages->image_downSizeSpecularLimit.GetInteger(),
 		globalImages->image_downSizeBump.GetInteger(), globalImages->image_downSizeBumpLimit.GetInteger(),
@@ -2071,8 +2086,15 @@ void idImage::GenerateCachedImage( byte *scaledBuffer, int width, int height, bo
 	if ( globalImages->image_cacheCompressed.GetInteger() == 1 ) {
 		char fileName[MAX_IMAGE_NAME];
 		ImageCacheFileName( fileName );
-		fileSystem->WriteFile( fileName, file, fileSize );
+		const int written = fileSystem->WriteFile( fileName, file, fileSize );
 		imageLoadStats.cacheWrites++;
+		// Code Modification - Texture Streaming: the first load of an image makes its cache file and has every level
+		// in video memory; from here on it can give them back like one that came from the cache
+		if ( compressed && written == fileSize && R_ImageStreaming_Wanted( this )
+			 && R_ImageStreaming_FloorLevel( uploadWidth, uploadHeight, levels ) > 0 ) {
+			R_ImageStreaming_Register( this, fileName, uploadWidth, uploadHeight, levels, blockBytes, internalFormat, 0 );
+		}
+		// End of Code Modification - Texture Streaming
 	}
 	R_StaticFree( file );
 }
