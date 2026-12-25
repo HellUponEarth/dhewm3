@@ -392,7 +392,10 @@ void idMaterial::FreeData() {
 
 	// Code Modification - Render Thread: a level load purges every material while the last frame of the old level
 	// can still be waiting to be drawn, and drawing it reads the stages that are freed here
-	R_RenderThread_Sync();
+	// (one that has nothing yet, parsed for the first time during play, can't be in that frame)
+	if ( stages || expressionRegisters || constantRegisters || ops ) {
+		R_RenderThread_Sync();
+	}
 	// End of Code Modification - Render Thread
 
 	// Code Modification - Quake 4 Support: forget the material type, a reparse sets it again

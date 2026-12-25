@@ -411,6 +411,7 @@ static void R_RenderThread_OpenWindow( void ) {
 
 static void R_RenderThread_CloseWindow( void ) {
 	R_RenderThread_Sync();
+	R_ProjectPendingOverlays();
 }
 
 static bool R_RenderThread_HookActive( void ) {

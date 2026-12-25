@@ -1826,6 +1826,7 @@ void	R_RenderThread_Sync( void );
 bool	R_RenderThread_Syncing( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
+void	R_ProjectPendingOverlays( void );	// after the last game tic of a frame, see idRenderWorldLocal::ProjectOverlay()
 // Code Modification - Cinematic Threading: true while frames are handed to the render thread (r_renderThread as
 // applied at the last EndFrame), also when the main thread ends up running one of these back ends itself
 bool	R_RenderThread_Pipelined( void );

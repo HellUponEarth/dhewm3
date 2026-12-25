@@ -40,6 +40,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
+static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity );	// Code Modification - Render Thread
+
 /*
 ===================
 R_ListRenderLightDefs_f
@@ -374,6 +376,7 @@ void idRenderWorldLocal::FreeEntityDef( qhandle_t entityHandle ) {
 		return;
 	}
 
+	R_DropPendingOverlays( this, entityHandle );	// Code Modification - Render Thread
 	R_FreeEntityDefDerivedData( def, false, false );
 	R_Interp_FreePose( def );	// Code Modification - Uncapped Frame Rate
 
@@ -761,6 +764,39 @@ void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWind
 	def->decals->CreateDecal( model, localInfo );
 }
 
+// Code Modification - Render Thread: blood that runs down a body needs its posed vertexes, and posing them again in the middle
+// of a game tic waited for the render thread and the graphics card. Such an overlay is put on after the last tic of the
+// frame instead, before anything is drawn, so nobody sees a difference.
+typedef struct {
+	idRenderWorldLocal *	world;
+	qhandle_t				entity;
+	const idRenderModel *	model;
+	idPlane					axis[2];
+	const idMaterial *		material;
+} pendingOverlay_t;
+
+static idList<pendingOverlay_t>	pendingOverlays;
+
+static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity ) {
+	for ( int i = pendingOverlays.Num() - 1; i >= 0; i-- ) {
+		if ( pendingOverlays[i].world == world && ( entity < 0 || pendingOverlays[i].entity == entity ) ) {
+			pendingOverlays.RemoveIndex( i );
+		}
+	}
+}
+
+void R_ProjectPendingOverlays( void ) {
+	for ( int i = 0; i < pendingOverlays.Num(); i++ ) {
+		const pendingOverlay_t o = pendingOverlays[i];
+		const idRenderEntityLocal *def = o.world->entityDefs[o.entity];
+		if ( def && def->parms.hModel == o.model ) {
+			o.world->ProjectOverlay( o.entity, o.axis, o.material );
+		}
+	}
+	pendingOverlays.SetNum( 0, false );
+}
+// End of Code Modification - Render Thread
+
 /*
 ====================
 idRenderWorldLocal::ProjectOverlay
@@ -784,6 +820,19 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 	if ( model->IsDynamicModel() != DM_CACHED ) {	// FIXME: probably should be MD5 only
 		return;
 	}
+	// Code Modification - Render Thread
+	if ( R_RenderThread_Busy() ) {
+		pendingOverlay_t o;
+		o.world = this;
+		o.entity = entityHandle;
+		o.model = model;
+		o.axis[0] = localTextureAxis[0];
+		o.axis[1] = localTextureAxis[1];
+		o.material = material;
+		pendingOverlays.Append( o );
+		return;
+	}
+	// End of Code Modification - Render Thread
 	model = R_EntityDefDynamicModel( def );
 
 	if ( def->overlay == NULL ) {
@@ -811,6 +860,7 @@ void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle ) {
 	if ( !def ) {
 		return;
 	}
+	R_DropPendingOverlays( this, entityHandle );	// Code Modification - Render Thread
 
 	R_FreeEntityDefDecals( def );
 	R_FreeEntityDefOverlay( def );
