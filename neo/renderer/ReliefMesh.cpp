@@ -461,6 +461,10 @@ private:
 	void				Measure();
 	void				HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const;
 	double				Thickness( const reliefComponent_t &c ) const;
+	// Code Modification - Relief Contact Fix
+	double				GapBehind( const reliefComponent_t &c ) const;
+	void				AddContacts( reliefComponent_t &c ) const;
+	// End of Code Modification - Relief Contact Fix
 	void				EmitFlat( const reliefComponent_t &c );
 	void				MeshChart( const std::vector<int> &chart );
 	void				Recurse( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
@@ -791,6 +795,123 @@ double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 	return thinnest;
 }
 
+// Code Modification - Relief Contact Fix ////////////////////////////////////////////////////////////////
+// do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
+static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rvec_t b[3] ) {
+	for ( int pass = 0; pass < 2; pass++ ) {
+		const rvec_t *e = pass ? b : a;
+		const rvec_t *q = pass ? a : b;
+		for ( int k = 0; k < 3; k++ ) {
+			const rvec_t d = e[( k + 1 ) % 3] - e[k];
+			rvec_t side = normal.Cross( d );
+			const double length = side.Length();
+			if ( length < 1e-6 ) {
+				return false;
+			}
+			side = side * ( 1.0 / length );
+			const double inside = side.Dot( e[( k + 2 ) % 3] - e[k] );
+			double nearest = -DBL_MAX;
+			for ( int c = 0; c < 3; c++ ) {
+				nearest = std::max( nearest, side.Dot( q[c] - e[k] ) * ( inside < 0.0 ? -1.0 : 1.0 ) );
+			}
+			if ( nearest < 0.02 ) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// the distance to the nearest surface that lies behind a part and faces the same way: the wall behind a poster, a
+// notice board or a light strip. Relief deeper than that would come out behind the wall.
+double idReliefMesher::GapBehind( const reliefComponent_t &c ) const {
+	double gap = DBL_MAX;
+	for ( int s = 0; s < parms.numOthers; s++ ) {
+		const float *q = parms.others + (size_t)s * 9;
+		const rvec_t b[3] = { rvec_t( q ), rvec_t( q + 3 ), rvec_t( q + 6 ) };
+		const double reach = std::min( gap, (double)parms.maxDepth );
+		if ( std::min( b[0].x, std::min( b[1].x, b[2].x ) ) > c.maxs.x + reach || std::max( b[0].x, std::max( b[1].x, b[2].x ) ) < c.mins.x - reach
+			|| std::min( b[0].y, std::min( b[1].y, b[2].y ) ) > c.maxs.y + reach || std::max( b[0].y, std::max( b[1].y, b[2].y ) ) < c.mins.y - reach
+			|| std::min( b[0].z, std::min( b[1].z, b[2].z ) ) > c.maxs.z + reach || std::max( b[0].z, std::max( b[1].z, b[2].z ) ) < c.mins.z - reach ) {
+			continue;
+		}
+		rvec_t normal = ( b[2] - b[0] ).Cross( b[1] - b[0] );
+		const double length = normal.Length();
+		if ( length < 1e-6 ) {
+			continue;
+		}
+		normal = normal * ( 1.0 / length );
+		for ( size_t i = 0; i < c.tris.size(); i++ ) {
+			const reliefTri_t &t = tris[c.tris[i]];
+			if ( t.area <= 1e-4 || t.normal.Dot( normal ) < 0.999 ) {
+				continue;
+			}
+			const rvec_t a[3] = { rvec_t( src[t.v[0]].xyz ), rvec_t( src[t.v[1]].xyz ), rvec_t( src[t.v[2]].xyz ) };
+			const double d = normal.Dot( ( a[0] + a[1] + a[2] ) * ( 1.0 / 3.0 ) - b[0] );
+			// closer than 0.02 is the same plane: the surface itself and its neighbours
+			if ( d > 0.02 && d < reach && TrianglesOverlap( a, t.normal, b ) ) {
+				gap = std::min( gap, d );
+				break;
+			}
+		}
+	}
+	return gap;
+}
+
+// where other brushes stand on a flat part, the relief must fade out like next to its outline: they end at the
+// original plane, and with the wall sunk away one could look under a picture frame.
+void idReliefMesher::AddContacts( reliefComponent_t &c ) const {
+	const size_t outline = c.borders.size();
+	for ( int s = 0; s < parms.numOthers; s++ ) {
+		const float *q = parms.others + (size_t)s * 9;
+		const rvec_t b[3] = { rvec_t( q ), rvec_t( q + 3 ), rvec_t( q + 6 ) };
+		// flat: one plane for all of the part
+		const reliefTri_t &t = tris[c.tris[0]];
+		const rvec_t origin( src[t.v[0]].xyz );
+		double d[3], lowest = DBL_MAX, highest = -DBL_MAX;
+		for ( int k = 0; k < 3; k++ ) {
+			d[k] = t.normal.Dot( b[k] - origin );
+			d[k] = fabs( d[k] ) < 0.05 ? 0.0 : d[k];
+			lowest = std::min( lowest, d[k] );
+			highest = std::max( highest, d[k] );
+		}
+		// not in front of it, not reaching it, or so deep in it that the relief doesn't come to its end
+		if ( highest <= 0.0 || lowest > 0.0 || lowest < -parms.maxDepth ) {
+			continue;
+		}
+		rvec_t p[3];
+		int num = 0;
+		for ( int k = 0; k < 3; k++ ) {
+			const int next = ( k + 1 ) % 3;
+			if ( d[k] == 0.0 ) {
+				p[num++] = b[k];
+			} else if ( d[k] * d[next] < 0.0 ) {
+				p[num++] = b[k] + ( b[next] - b[k] ) * ( d[k] / ( d[k] - d[next] ) );
+			}
+		}
+		if ( num != 2 || ( p[0] - p[1] ).Length() < 0.05 ) {
+			continue;
+		}
+		reliefSegment_t line;
+		line.a = p[0];
+		line.b = p[1];
+		if ( std::min( line.a.x, line.b.x ) > c.maxs.x + parms.fade || std::max( line.a.x, line.b.x ) < c.mins.x - parms.fade
+			|| std::min( line.a.y, line.b.y ) > c.maxs.y + parms.fade || std::max( line.a.y, line.b.y ) < c.mins.y - parms.fade
+			|| std::min( line.a.z, line.b.z ) > c.maxs.z + parms.fade || std::max( line.a.z, line.b.z ) < c.mins.z - parms.fade ) {
+			continue;
+		}
+		// room corners: the outline is there already
+		bool known = false;
+		for ( size_t i = 0; i < outline && !known; i++ ) {
+			known = SegmentDistance( line.a, c.borders[i] ) < 0.05 && SegmentDistance( line.b, c.borders[i] ) < 0.05;
+		}
+		if ( !known ) {
+			c.borders.push_back( line );
+		}
+	}
+}
+// End of Code Modification - Relief Contact Fix ////////////////////////////////////////////////////////
+
 void idReliefMesher::Measure() {
 	weldNormal.assign( numSrc, rvec_t() );
 	for ( size_t i = 0; i < comps.size(); i++ ) {
@@ -876,6 +997,19 @@ void idReliefMesher::Measure() {
 			// both sides of a plate go in: they must not meet
 			limit = std::min( limit, 0.3 * Thickness( c ) );
 		}
+		// Code Modification - Relief Contact Fix: half of the gap stays free. What is left of a paper on a notice board isn't worth a mesh.
+		if ( parms.numOthers && depth > AllowedError( 0.0 ) ) {
+			const double free = 0.5 * GapBehind( c );
+			if ( free < 0.1 ) {
+				c.flat = true;
+				continue;
+			}
+			limit = std::min( limit, free );
+			if ( !c.curved ) {
+				AddContacts( c );
+			}
+		}
+		// End of Code Modification - Relief Contact Fix
 		if ( depth > limit ) {
 			perHeight *= limit / depth;
 			depth = limit;

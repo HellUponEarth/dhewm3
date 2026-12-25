@@ -24,6 +24,10 @@ out gl_PerVertex {
 	float gl_ClipDistance[1];
 };
 
+// framed pictures draw their reflection over their own depth, which stage.vert wrote: without this the driver may round
+// the two differently, and the reflection flickers through the picture
+invariant gl_Position;
+
 vec3 ToWorld( vec3 v ) {
 	return vec3( dot( glass.modelRows[0].xyz, v ), dot( glass.modelRows[1].xyz, v ), dot( glass.modelRows[2].xyz, v ) );
 }
