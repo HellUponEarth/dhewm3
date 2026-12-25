@@ -114,9 +114,9 @@ public:
 
 private:
 	// Code Modification - Decal Batching: was 40 / 60, which split every few decals into a new chain link,
-	// and every link was walked, faded and drawn on its own each frame. A link is about 19 KB now.
+	// and every link was walked, faded and drawn on its own each frame. A link is about 25 KB now.
 	static const int			MAX_DECAL_VERTS = 256;
-	static const int			MAX_DECAL_INDEXES = 384;
+	static const int			MAX_DECAL_INDEXES = 900;	// Code Modification - Dense Mesh Decals: was 384, but triangles share vertexes now
 	// End of Code Modification - Decal Batching
 
 	const idMaterial *			material;
@@ -132,6 +132,10 @@ private:
 	// per time, however many areas and views reach its entity)
 	int							oldestStartTime;
 	int							lastFadeCheckTime;
+	// Code Modification - Dense Mesh Decals: range of the ids in triDecalId, so that ExpireDecal() can pass over a link
+	int							minDecalId;
+	int							maxDecalId;
+	// End of Code Modification - Dense Mesh Decals
 
 								// Fades the vertex colors of the triangles past their stay time.
 	void						UpdateFade( int time );
@@ -139,13 +143,28 @@ private:
 
 								// Adds the winding triangles to the appropriate decal in the
 								// chain, creating a new one if necessary.
-	void						AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base );	// Code Modification - Decal Normals: base
+	static void					AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer );	// Code Modification - Decal Normals: base
+
+	// Code Modification - Dense Mesh Decals
+								// Makes sure the writer's link has room.
+	static bool					Reserve( const decalProjectionInfo_t &localInfo, int numVerts, int numIndexes, struct decalWriter_s &writer );
+								// Fills in vertex number index and its depth fade.
+	void						SetVertex( int index, const idVec3 &xyz, float s, float t, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base );
+								// Adds a triangle that lies inside the decal as a whole.
+	static void					AddWholeTriangle( const srfTriangles_t *stri, int triNum, const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer );
+								// Projects the decal onto some of the triangles of a surface.
+	static void					ProjectTriangles( const srfTriangles_t *stri, int firstIndex, int endIndex, const byte *cullBits, const decalProjectionInfo_t &localInfo, struct decalWriter_s &writer );
+	// End of Code Modification - Dense Mesh Decals
 
 								// Adds depth faded triangles for the winding to the appropriate
 								// decal in the chain, creating a new one if necessary.
 								// The part of the winding at the front side of both fade planes is not faded.
 								// The parts at the back sides of the fade planes are faded with the given depth.
-	void						AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base );	// Code Modification - Decal Normals: base
+	static void					AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, struct decalWriter_s &writer );	// Code Modification - Decal Normals: base
 };
+
+// Code Modification - Dense Mesh Decals: with the surface it belongs to
+void							R_FreeDecalClusters( srfTriangles_t *tri );
+// End of Code Modification - Dense Mesh Decals
 
 #endif /* !__MODELDECAL_H__ */
