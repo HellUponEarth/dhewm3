@@ -196,16 +196,20 @@ enum gfxEffect_t {
 	// paths, ...) are replaced by these. Rows in launcher.cfg with old keys are simply ignored.
 	GFX_SHADOWS,
 	GFX_SSDO,
+	GFX_SSAO,		// Code Modification - Vulkan Renderer SSAO
 	GFX_GI,
 	GFX_PATHTRACING,
 	GFX_FOG,
+	GFX_GODRAYS,	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_REFLECTIONS,
 	GFX_SSR,
 	GFX_REFLRT,
 	GFX_TAA,
+	GFX_EDGEAA,		// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_BLOOM,
 	GFX_AUTOEXPOSURE,
 	GFX_MOTIONBLUR,
+	GFX_DOF,		// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SHARPEN,
 	GFX_CINEMATIC,
 	GFX_SSS,
@@ -256,6 +260,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkSSDO", "Contact shadows (SSDO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.57f, true,
 		"Small shadows in creases, corners and where objects touch, for every light (half resolution).\n"
 		"Strength sets how dark they get. GPU cost: low." },
+	// Code Modification - Vulkan Renderer SSAO: 100% = r_vkSSAOStrength 1
+	{ "vkSSAO", "Ambient occlusion (SSAO)", NULL, GFX_SLIDER_STRENGTH, "Strength", 1.0f, true,
+		"Darkens the bounce light and Doom 3's ambient lights in corners, creases and under objects\n"
+		"(horizon based GTAO, half resolution). Strength sets how dark they get. GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer SSAO
 	{ "vkGI", "Global illumination", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Ray traced bounce light: light reflects off walls and glowing surfaces into the rest of the room.\n"
 		"Reflections and path tracing need it. Quality sets the gather resolution and how far around\n"
@@ -267,6 +276,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkFog", "Volumetric fog", NULL, GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Light shafts and glow in the air, lit by the map's lights and the bounce light.\n"
 		"Quality sets the fog grid resolution. GPU cost: medium." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: 21% = r_vkGodRays 0.4
+	{ "vkGodRays", "God rays", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.214f, true,
+		"Crepuscular rays: the glow of the brightest lamps and the sky streams out between the things\n"
+		"in front of it (screen space, up to four lights). GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkReflections", "Reflections", "Reflections", GFX_SLIDER_QUALITY, "Quality", 2, true,
 		"Reflections on shiny surfaces from the screen, ray tracing and reflection probes. Needs global\n"
 		"illumination (hidden without it). Quality sets the reflection resolution and the probe size. GPU cost: high." },
@@ -278,6 +292,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkTAA", "Temporal anti-aliasing", "Post-processing", GFX_SLIDER_STRENGTH, "Smoothness", 0.75f, true,
 		"Removes jagged and shimmering edges by blending frames over time; also upscales the view\n"
 		"for dynamic resolution. Smoothness: higher is steadier but can ghost on fast motion. GPU cost: low." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	{ "vkEdgeAA", "Edge anti-aliasing", NULL, GFX_SLIDER_NONE, NULL, 0, false,
+		"Smooths jagged edges that are left in the final image (a post-process filter, like FXAA).\n"
+		"Mostly useful with temporal anti-aliasing off. GPU cost: very low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkBloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.25f, true,
 		"Bright lights bleed a soft glow into their surroundings. GPU cost: low." },
 	{ "vkAutoExposure", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, false,
@@ -285,6 +304,11 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Speed sets how fast it adapts. GPU cost: very low." },
 	{ "vkMotionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.29f, true,
 		"Blurs what moves fast on screen (camera turns and fast objects). GPU cost: low." },
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: 23% = r_vkDOFStrength 0.5
+	{ "vkDOF", "Depth of field (bokeh)", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.231f, false,
+		"Focuses on what the crosshair is on and blurs what is nearer or further away, with round\n"
+		"bokeh highlights. The weapon stays sharp. Strength sets how fast the blur grows. GPU cost: low." },
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkSharpen", "Sharpen", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.2f, true,
 		"Contrast adaptive sharpening of the final image, useful with temporal anti-aliasing. GPU cost: very low." },
 	{ "vkCinematic", "Cinematic look", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.4f, false,
@@ -1115,6 +1139,7 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	st.gfx[ GFX_REFLECTIONS ].value = q;
 	if ( preset == GFX_PRESET_LOW ) {
 		st.gfx[ GFX_SSDO ].on = false;
+		st.gfx[ GFX_GODRAYS ].on = false;	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 		st.gfx[ GFX_FOG ].on = false;
 		st.gfx[ GFX_REFLRT ].on = false;
 	}
@@ -1172,6 +1197,12 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_SSDO ].on ) {
 		GFX_SET( "r_vkSSDOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSDO ].value ) ) );
 	}
+	// Code Modification - Vulkan Renderer SSAO
+	GFX_SET( "r_vkSSAO", g[ GFX_SSAO ].on ? "1" : "0" );
+	if ( g[ GFX_SSAO ].on ) {
+		GFX_SET( "r_vkSSAOStrength", va( "%.2f", GfxLerp( 0.3f, 1.0f, g[ GFX_SSAO ].value ) ) );
+	}
+	// End of Code Modification - Vulkan Renderer SSAO
 
 	// reflections and path tracing are built on the GI's radiance cache, so they need it
 	const bool gi = g[ GFX_GI ].on;
@@ -1204,6 +1235,9 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_vkFogGridHeight", fogH[l] );
 		GFX_SET( "r_vkFogSlices", fogSlices[l] );
 	}
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	GFX_SET( "r_vkGodRays", g[ GFX_GODRAYS ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_GODRAYS ].value ) ) : "0" );
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	// --- reflections ---
 	const bool refl = g[ GFX_REFLECTIONS ].on && gi;
@@ -1227,12 +1261,19 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		const float feedback = GfxLerp( 0.4f, 0.0f, g[ GFX_TAA ].value );
 		GFX_SET( "r_vkTAAFeedback", va( "%.3f", feedback < 0.04f ? 0.04f : feedback ) );
 	}
+	GFX_SET( "r_vkEdgeAA", g[ GFX_EDGEAA ].on ? "1" : "0" );	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SET( "r_vkBloom", g[ GFX_BLOOM ].on ? va( "%.2f", GfxLerp( 0.03f, 0.51f, g[ GFX_BLOOM ].value ) ) : "0" );
 	GFX_SET( "r_vkAutoExposure", g[ GFX_AUTOEXPOSURE ].on ? "1" : "0" );
 	if ( g[ GFX_AUTOEXPOSURE ].on ) {
 		GFX_SET( "r_vkExposureSpeed", va( "%.2f", GfxLerp( 0.5f, 3.0f, g[ GFX_AUTOEXPOSURE ].value ) ) );
 	}
 	GFX_SET( "r_vkMotionBlur", g[ GFX_MOTIONBLUR ].on ? va( "%.2f", GfxLerp( 0.1f, 1.5f, g[ GFX_MOTIONBLUR ].value ) ) : "0" );
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	GFX_SET( "r_vkDOF", g[ GFX_DOF ].on ? "1" : "0" );
+	if ( g[ GFX_DOF ].on ) {
+		GFX_SET( "r_vkDOFStrength", va( "%.2f", GfxLerp( 0.2f, 1.5f, g[ GFX_DOF ].value ) ) );
+	}
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	GFX_SET( "r_vkSharpen", g[ GFX_SHARPEN ].on ? va( "%.2f", g[ GFX_SHARPEN ].value ) : "0" );
 	if ( g[ GFX_CINEMATIC ].on ) {
 		const float t = g[ GFX_CINEMATIC ].value;

@@ -49,6 +49,9 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
 | `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
 | `r_vkSSDORadius` / `r_vkSSDOStrength` | `12` / `0.7` | SSDO sample radius in world units, and how much it darkens light from occluded directions. |
+| `r_vkSSAO` | `1` | Ground truth ambient occlusion (horizon based, half resolution) of the GI bounce and Doom 3's ambient lights. Replaces SSDO's visibility for the bounce light while on. |
+| `r_vkSSAORadius` / `r_vkSSAOStrength` | `32` / `1` | SSAO search radius in world units; strength (0 none, 1 full). |
+| `r_vkSSAOMultiBounce` / `r_vkSSAOMaxPixels` | `1` / `96` | Albedo based multi bounce fit (bright surfaces lose less light); longest search on screen in render pixels. |
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
 | `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
@@ -109,6 +112,16 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
 | `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
+| `r_vkDOF` | `0` | Bokeh depth of field: auto focus on what the crosshair is on (the weapon never blurs). |
+| `r_vkDOFFocusDistance` / `r_vkDOFFocusRange` | `0` / `96` | Manual focus distance in world units (`0` = auto focus); range around the focus that stays sharp. |
+| `r_vkDOFStrength` / `r_vkDOFMaxBlur` | `0.5` / `16` | Aperture (how fast blur grows away from the focus); largest blur radius in pixels at 1080p. |
+| `r_vkDOFBokeh` / `r_vkDOFBokehThreshold` | `4` / `0.8` | How much highlights above the threshold stand out as bokeh discs. |
+| `r_vkDOFFocusSpeed` | `4` | Auto focus speed per second. |
+| `r_vkGodRays` | `0.4` | Screen space crepuscular rays from the brightest lights on screen (`0` = off). The volumetric fog adds 3D shafts of a few shadowed lights on top. |
+| `r_vkGodRaysThreshold` / `r_vkGodRaysDecay` / `r_vkGodRaysLength` | `0.6` / `0.96` / `0.8` | Glow brightness that throws rays; fade per sample; share of the way to the light searched. |
+| `r_vkGodRaysSamples` / `r_vkGodRaysSources` | `48` / `4` | Samples per ray; most lights at once. |
+| `r_vkEdgeAA` | `0` | Post-process edge anti-aliasing after the tone map (on top of, or instead of, TAA). |
+| `r_vkEdgeAAThreshold` / `r_vkEdgeAAMinContrast` / `r_vkEdgeAASubpixel` | `0.125` / `0.04` / `0.75` | Relative and absolute contrast that counts as an edge; softening of single pixel details. |
 | `r_vkPathTracing` | `0` | Path trace the main view instead of the deferred lighting and reflections (needs `r_vkGI 1`). |
 | `r_vkPTBounces` | `1` | Indirect bounces per path, 1 or 2. |
 | `r_vkPTCandidates` | `8` | Light candidates per pixel for ReSTIR. |
@@ -541,10 +554,38 @@ partially weighted samples); exposure (log average, target, clamp, adaptation ha
 0 and 1 (exposure, threshold, used area of the mips) and up; the tone map with every effect on; the final
 pass (sharpening, grain, dither, and nothing outside the view). All within half float precision.
 
-Not yet: depth of field (cutscenes, weapon zoom), HDR10 output, FSR 3.1 as an alternative upscaler, color
+Depth of field, god rays, edge AA and SSAO came later (see "Depth of field, god rays, edge AA, SSAO" below).
+Not yet: HDR10 output, FSR 3.1 as an alternative upscaler, color
 grading LUT files, our own frame generation. The GI and reflection temporal filters reproject with motion
 vectors that include the jitter change (under half a render pixel). Heat haze and other `_currentRender`
 surfaces at dynamic resolution below 100 percent need a check in game.
+
+## Depth of field, god rays, edge AA, SSAO
+
+Sikkmod style effects on the Vulkan post chain, each behind its own cvar; nothing of an effect is recorded
+or allocated while it is off.
+
+* **SSAO** (`gtao.comp`, `gtao_blur.comp`, in the lighting passes): GTAO (Jimenez et al. 2016) at half
+  resolution, 2 slices x 6 steps per side, rotated per pixel and frame, then a depth aware 5x5 blur; the
+  temporal upscaler averages the rest. The lighting pass multiplies the GI bounce and the ambient light
+  shaders by it, with the albedo multi bounce fit. Direct lights keep SSDO's contact shadows. About 0.3 ms
+  at 1080p, 1 MB. Not used by the path tracer.
+* **Depth of field** (`post_dof_*.comp`, after motion blur, before the exposure): auto focus averages
+  1 / distance over the middle of the view (not the weapon) and adapts over time; the circle of confusion
+  grows with |d - F| / d outside the in focus range; the bokeh is a half resolution scatter as gather over a
+  golden angle spiral with a highlight weight; the composite mixes by the full resolution circle of
+  confusion or by how much a blurred foreground covers the pixel. About 0.4 ms at 1080p, 16 MB.
+* **God rays** (`post_shafts*.comp`, added in the tone map before the exposure): the glow mask is the
+  emissive G-buffer and the void above a threshold (lit surfaces are the occluders, the weapon is left
+  out); up to four lights whose origin is in the view frustum (parallel lights: their origin is 100000
+  units along the light) are chosen by brightness and distance on the CPU; each pixel walks toward each
+  source with a decay, only counting glow near that source on screen. About 0.3 ms at 1080p, 4 MB.
+* **Edge AA** (`post_edgeaa.comp`, after the tone map): luma edge detection, edge end search and
+  sub pixel blend in the style of FXAA, our own code. About 0.15 ms at 1080p, 16 MB.
+
+Weapon detection reads the visibility buffer's cluster list and instances (`post_scene.glsl`).
+Checked: glslang compiles, the C++ compiles warning free, and a CPU port of the GTAO math gives about 1 on
+open floors and 0.5 in a wall/floor crease. Not yet run in game.
 
 ## Stage 10 (path tracer): what works
 

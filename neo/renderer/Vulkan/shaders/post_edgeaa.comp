@@ -1,0 +1,127 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: post-process edge anti-aliasing on the tone
+// mapped image (r_vkEdgeAA), for when the temporal AA is off or leaves stair steps (sub pixel motion,
+// GUI surfaces in the world). Luma edges are found in the 3x3 neighborhood; the edge's orientation picks
+// the side to blend with; a search along the edge in both directions finds where it ends, and the pixel's
+// distance to the nearer end says how far to shift its sample across the edge (the stair step becomes a
+// ramp). A sub pixel term also softens single pixel features. The structure follows the luminance edge
+// blending technique Timothy Lottes published as FXAA; this is an independent implementation.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D toned;		// tone mapped, output resolution
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D aaOut;
+
+const int SEARCH_STEPS = 10;
+const float SEARCH_STEP_SIZE[SEARCH_STEPS] = float[]( 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 4.0, 8.0 );
+
+// perceptual luma of the display referred image
+float Luma( vec3 c ) {
+	return sqrt( dot( c, vec3( 0.299, 0.587, 0.114 ) ) );
+}
+
+vec3 FetchColor( ivec2 p ) {
+	return texelFetch( toned, clamp( p, ivec2( 0 ), pc.outRect.zw - 1 ), 0 ).rgb;
+}
+
+float FetchLuma( ivec2 p ) {
+	return Luma( FetchColor( p ) );
+}
+
+// bilinear sample at an output pixel position (pixel centers at .5), kept inside the view's area
+vec3 SampleColor( vec2 pos ) {
+	vec2 lo = vec2( 0.5 );
+	vec2 hi = vec2( pc.outRect.zw ) - 0.5;
+	return textureLod( sampler2D( toned, linearClamp ), clamp( pos, lo, hi ) / pc.sizes.xy, 0.0 ).rgb;
+}
+
+float SampleLuma( vec2 pos ) {
+	return Luma( SampleColor( pos ) );
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, pc.outRect.zw ) ) ) {
+		return;
+	}
+	vec3 color = FetchColor( p );
+	float lC = Luma( color );
+	float lN = FetchLuma( p + ivec2( 0, -1 ) );
+	float lS = FetchLuma( p + ivec2( 0, 1 ) );
+	float lW = FetchLuma( p + ivec2( -1, 0 ) );
+	float lE = FetchLuma( p + ivec2( 1, 0 ) );
+	float lMin = min( lC, min( min( lN, lS ), min( lW, lE ) ) );
+	float lMax = max( lC, max( max( lN, lS ), max( lW, lE ) ) );
+	float range = lMax - lMin;
+	if ( range < max( pc.edgeAA.z, lMax * pc.edgeAA.y ) ) {
+		imageStore( aaOut, p, vec4( color, 1.0 ) );	// no edge
+		return;
+	}
+	float lNW = FetchLuma( p + ivec2( -1, -1 ) );
+	float lNE = FetchLuma( p + ivec2( 1, -1 ) );
+	float lSW = FetchLuma( p + ivec2( -1, 1 ) );
+	float lSE = FetchLuma( p + ivec2( 1, 1 ) );
+
+	// sub pixel: how much the center stands out from its whole neighborhood
+	float average = ( 2.0 * ( lN + lS + lW + lE ) + lNW + lNE + lSW + lSE ) / 12.0;
+	float subpixel = clamp( abs( average - lC ) / range, 0.0, 1.0 );
+	subpixel = smoothstep( 0.0, 1.0, subpixel );
+	subpixel = subpixel * subpixel * pc.edgeAA.w;
+
+	// a horizontal edge has its gradient across the rows
+	float edgeH = abs( lNW - 2.0 * lW + lSW ) + 2.0 * abs( lN - 2.0 * lC + lS ) + abs( lNE - 2.0 * lE + lSE );
+	float edgeV = abs( lNW - 2.0 * lN + lNE ) + 2.0 * abs( lW - 2.0 * lC + lE ) + abs( lSW - 2.0 * lS + lSE );
+	bool horizontal = edgeH >= edgeV;
+
+	// the side of the edge with the steeper gradient is the one to blend toward
+	float l1 = horizontal ? lN : lW;
+	float l2 = horizontal ? lS : lE;
+	float g1 = l1 - lC;
+	float g2 = l2 - lC;
+	bool steeper1 = abs( g1 ) >= abs( g2 );
+	float gradientScaled = 0.25 * max( abs( g1 ), abs( g2 ) );
+	float stepLength = steeper1 ? -1.0 : 1.0;		// toward the north / west neighbor, or south / east
+	float localAverage = 0.5 * ( ( steeper1 ? l1 : l2 ) + lC );
+
+	// search along the edge, half a pixel over on the edge itself
+	vec2 center = vec2( p ) + 0.5;
+	vec2 onEdge = center + ( horizontal ? vec2( 0.0, stepLength * 0.5 ) : vec2( stepLength * 0.5, 0.0 ) );
+	vec2 along = horizontal ? vec2( 1.0, 0.0 ) : vec2( 0.0, 1.0 );
+	vec2 pos1 = onEdge - along * SEARCH_STEP_SIZE[0];
+	vec2 pos2 = onEdge + along * SEARCH_STEP_SIZE[0];
+	float end1 = SampleLuma( pos1 ) - localAverage;
+	float end2 = SampleLuma( pos2 ) - localAverage;
+	bool done1 = abs( end1 ) >= gradientScaled;
+	bool done2 = abs( end2 ) >= gradientScaled;
+	for ( int i = 1; i < SEARCH_STEPS && !( done1 && done2 ); i++ ) {
+		if ( !done1 ) {
+			pos1 -= along * SEARCH_STEP_SIZE[i];
+			end1 = SampleLuma( pos1 ) - localAverage;
+			done1 = abs( end1 ) >= gradientScaled;
+		}
+		if ( !done2 ) {
+			pos2 += along * SEARCH_STEP_SIZE[i];
+			end2 = SampleLuma( pos2 ) - localAverage;
+			done2 = abs( end2 ) >= gradientScaled;
+		}
+	}
+	float dist1 = horizontal ? center.x - pos1.x : center.y - pos1.y;
+	float dist2 = horizontal ? pos2.x - center.x : pos2.y - center.y;
+	bool nearer1 = dist1 < dist2;
+	float nearest = min( dist1, dist2 );
+	float edgeLength = dist1 + dist2;
+	float pixelOffset = 0.5 - nearest / max( edgeLength, 1e-4 );
+
+	// only blend when the edge's end goes the way the center does (else this pixel is the step's top)
+	bool centerSmaller = lC < localAverage;
+	bool correct = ( ( nearer1 ? end1 : end2 ) < 0.0 ) != centerSmaller;
+	float offset = max( correct ? pixelOffset : 0.0, subpixel );
+
+	vec2 samplePos = center + ( horizontal ? vec2( 0.0, offset * stepLength ) : vec2( offset * stepLength, 0.0 ) );
+	imageStore( aaOut, p, vec4( SampleColor( samplePos ), 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

@@ -1,0 +1,45 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: auto focus of the depth of field. One group
+// samples an 8x8 grid in the middle 6% of the view (what the crosshair is on), skips the view weapon and the
+// void, and averages the samples' 1 / distance (a lens focuses in diopters, so a far wall behind a close
+// edge doesn't pull the focus to the middle). The focus then moves there over time like an eye.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+#include "post_scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( std430, set = 0, binding = 384 ) buffer Focus { vec4 focusState; };	// x: focus distance
+
+shared float sharedSum[64];
+shared float sharedWeight[64];
+
+void main() {
+	uint i = gl_LocalInvocationIndex;
+	vec2 grid = vec2( float( i & 7u ), float( i >> 3u ) ) - 3.5;
+	vec2 uv = 0.5 + grid * ( 0.03 / 3.5 );
+	ivec2 r = SceneRenderPixel( uv );
+	uint id = texelFetch( ids, r, 0 ).r;
+	float w = texelFetch( viewDepth, r, 0 ).r;
+	bool valid = id != VIS_EMPTY && w > 0.0 && !IsWeaponPixel( id );
+	float weight = valid ? exp( -dot( grid, grid ) * 0.08 ) : 0.0;
+	sharedSum[i] = valid ? weight / w : 0.0;
+	sharedWeight[i] = weight;
+	barrier();
+	for ( uint stride = 32u; stride > 0u; stride >>= 1u ) {
+		if ( i < stride ) {
+			sharedSum[i] += sharedSum[i + stride];
+			sharedWeight[i] += sharedWeight[i + stride];
+		}
+		barrier();
+	}
+	if ( i == 0u ) {
+		float prev = focusState.x;
+		// nothing to focus on (the weapon fills the middle, or the void): keep the last focus
+		float target = sharedWeight[0] > 1e-4 ? sharedWeight[0] / max( sharedSum[0], 1e-6 ) : ( prev > 0.0 ? prev : 1024.0 );
+		focusState = vec4( prev > 0.0 ? prev + ( target - prev ) * pc.dof2.w : target, target, 0.0, 0.0 );
+	}
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

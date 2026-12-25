@@ -1,0 +1,40 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 1. Halves the image (a
+// brightness weighted 2x2 average, so one hot pixel doesn't turn into a big bokeh disc that flickers) and
+// stores each half resolution pixel's circle of confusion in alpha.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+#include "post_dof_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// output resolution, scene linear
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D halfOut;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;		// used half resolution area
+	vec2	halfScale;		// half uv to texture uv
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+void main() {
+	ivec2 h = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( h, hp.halfSize ) ) ) {
+		return;
+	}
+	ivec2 maxOut = pc.outRect.zw - 1;
+	vec3 sum = vec3( 0.0 );
+	float weights = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 o = min( h * 2 + ivec2( i & 1, i >> 1 ), maxOut );
+		vec3 c = texelFetch( image, o, 0 ).rgb;
+		float wgt = 1.0 / ( 1.0 + Luminance( c ) );
+		sum += c * wgt;
+		weights += wgt;
+	}
+	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
+	imageStore( halfOut, h, vec4( sum / weights, CircleOfConfusion( SceneRenderPixel( uv ) ) ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

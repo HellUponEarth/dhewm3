@@ -56,6 +56,7 @@ struct LightingConstants {
 	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), lights after counts.x that only mirror images see
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: most shadow rays per pixel, 0 = one per light
 	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
+	vec4	ssao;				// Code Modification - Vulkan Renderer SSAO: x: radius, y: strength, z: multi bounce, w: most pixels
 };
 
 const uint LIGHTING_SHADOWS		= 1u;
@@ -66,6 +67,9 @@ const uint LIGHTING_SPECULAR	= 16u;	// r_skipSpecular 0
 // Code Modification - Vulkan Renderer Stage 7: indirect diffuse from the GI final gather (r_vkGI)
 const uint LIGHTING_GI			= 32u;
 // End of Code Modification - Vulkan Renderer Stage 7
+// Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion of the GI and ambient lights (r_vkSSAO)
+const uint LIGHTING_SSAO		= 64u;
+// End of Code Modification - Vulkan Renderer SSAO
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
 
