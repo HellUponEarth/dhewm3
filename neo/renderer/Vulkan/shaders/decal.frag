@@ -6,6 +6,7 @@
 #include "material_common.glsl"
 #include "decal.glsl"
 
+layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;	// Code Modification - Decals On Characters
 layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
 
 layout( location = 0 ) in vec2 inST;
@@ -49,6 +50,18 @@ void main() {
 		discard;
 	}
 	// End of Code Modification - Decal Distance
+
+	// Code Modification - Decals On Characters: the depth test alone also accepts a character that passes within the
+	// tolerance of a decal (it grows with displaced walls), and painted it. Animated meshes only take decals of
+	// their own entity, which are the blood overlays projected onto them.
+	uint id = texelFetch( visibilityIds, ivec2( gl_FragCoord.xy ), 0 ).r;
+	if ( id != VIS_EMPTY ) {
+		Instance receiver = instances[clusters[id >> VIS_TRI_BITS].instance];
+		if ( ( receiver.flags & INSTANCE_ANIMATED ) != 0u && receiver.entity != instances[parms.instance].entity ) {
+			discard;
+		}
+	}
+	// End of Code Modification - Decals On Characters
 
 	Surface surf = surfaces[parms.instance];
 	vec4 vertexScale = vec4( 1.0 );

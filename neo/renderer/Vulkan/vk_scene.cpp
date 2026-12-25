@@ -1368,6 +1368,12 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			inst.flags |= VK_INSTANCE_POLYGON_OFFSET;
 		}
 		// End of Code Modification - Vulkan Renderer Polygon Offset Fix
+		// Code Modification - Decals On Characters: characters walk through decals of the level that hang in doorways or
+		// lie on walls and floors, which must not end up on them
+		if ( surf->geo->deformedSurface ) {
+			inst.flags |= VK_INSTANCE_ANIMATED;
+		}
+		// End of Code Modification - Decals On Characters
 		// Code Modification - Render Thread: the render snapshot, the entityDef is only an identity here
 		if ( space->entityDef ) {
 			inst.entity = (uint32_t)space->entityIndex + 1;

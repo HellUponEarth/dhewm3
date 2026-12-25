@@ -70,6 +70,9 @@ const uint INSTANCE_POLYGON_OFFSET	= 4096u;
 // Code Modification - Alpha Textures: a twin instance draws the other side (vk_local.h)
 const uint INSTANCE_BACK_TWIN		= 32768u;
 // End of Code Modification - Alpha Textures
+// Code Modification - Decals On Characters (vk_local.h)
+const uint INSTANCE_ANIMATED		= 65536u;
+// End of Code Modification - Decals On Characters
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated

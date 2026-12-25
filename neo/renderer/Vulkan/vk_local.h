@@ -527,6 +527,10 @@ const uint32_t VK_INSTANCE_GLASS_SHADOW	= 524288;
 // (idMaterial::ShouldCreateBackSides), rays skip the one that faces away
 const uint32_t VK_INSTANCE_BACK_TWIN	= 32768;
 // End of Code Modification - Alpha Textures
+// Code Modification - Decals On Characters: an animated mesh; only decals of its own entity (blood overlays) may paint
+// it, not the level's (decal.frag).
+const uint32_t VK_INSTANCE_ANIMATED		= 65536;
+// End of Code Modification - Decals On Characters
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
