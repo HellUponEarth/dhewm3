@@ -2709,6 +2709,10 @@ bool idMaterial::Parse( const char *text, const int textLength ) {
 	CommonInit();
 
 	memset( &parsingData, 0, sizeof( parsingData ) );
+	// Code Modification - Constant Materials: the parser only ever cleared this flag, so no material counted as constant and
+	// every surface worked out its registers in every frame, once more for each light on it. r_useConstantMaterials 0 = as before.
+	parsingData.registersAreConstant = true;
+	// End of Code Modification - Constant Materials
 
 	pd = &parsingData;	// this is only valid during parse
 

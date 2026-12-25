@@ -87,6 +87,78 @@ idCVar r_vkShowScene( "r_vkShowScene", "0", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: print GPU scene statistics every frame (visible count lags a few frames)" );
 
 
+// Code Modification - Kept Scene Tables: the tables of a view were worked out surface by surface and sent to the card whole in
+// every frame, although most of a level is the same as in the frame before.
+idCVar r_vkKeepScene( "r_vkKeepScene", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: send only the parts of the surface tables that changed, and work out materials and shadow casters once per view" );
+
+// ( 64 bit key -> int ) for one view. std::unordered_map allocates and frees memory for every surface in it.
+class vkViewMap {
+public:
+	void	Clear() {
+		used = 0;
+		if ( ++stamp == 0 ) {
+			entries.clear();
+			stamp = 1;
+		}
+	}
+	// the value of the key, -1 for one that is new
+	int &	Get( uint64_t key ) {
+		if ( ( used + 1 ) * 2 > entries.size() ) {
+			Grow();
+		}
+		entry_t &e = Find( key );
+		if ( e.stamp != stamp ) {
+			e.key = key;
+			e.stamp = stamp;
+			e.value = -1;
+			used++;
+		}
+		return e.value;
+	}
+private:
+	struct entry_t {
+		uint64_t	key;
+		uint32_t	stamp;
+		int			value;
+	};
+	entry_t &	Find( uint64_t key ) {
+		const size_t mask = entries.size() - 1;		// a power of two
+		size_t i = (size_t)( ( key * 0x9E3779B97F4A7C15ull ) >> 32 ) & mask;
+		while ( entries[i].stamp == stamp && entries[i].key != key ) {
+			i = ( i + 1 ) & mask;
+		}
+		return entries[i];
+	}
+	void	Grow() {
+		std::vector<entry_t> old;
+		old.swap( entries );
+		const entry_t none = { 0, 0, -1 };
+		entries.resize( old.empty() ? 1024 : old.size() * 2, none );
+		for ( size_t i = 0; i < old.size(); i++ ) {
+			if ( old[i].stamp == stamp ) {
+				Find( old[i].key ) = old[i];
+			}
+		}
+	}
+	std::vector<entry_t>	entries;
+	size_t					used = 0;
+	uint32_t				stamp = 1;		// entries of other views don't count, so clearing touches nothing
+};
+
+// what a table buffer on the card holds
+struct vkSentTable_t {
+	nvrhi::IBuffer *		buffer;
+	std::vector<uint8_t>	bytes;
+};
+
+// the record of a material whose values don't change, for surfaces of the level [0] and of moved things [1]
+struct vkKeptSurface_t {
+	uint32_t				view[2];
+	vkGpuSurface_t			surface[2];
+};
+// End of Code Modification - Kept Scene Tables
+
 // a static geometry slot (one vertex cache block with the index list it was first drawn with)
 typedef struct {
 	bool			inUse;
@@ -209,7 +281,7 @@ static struct {
 	nvrhi::IBuffer *				keptIndexBuffer;
 	uint64_t						keptSweepSerial;
 	// End of Code Modification - Monster Crowds
-	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
+	vkViewMap						slotToGeometry;		// Code Modification - Kept Scene Tables (was std::unordered_map); static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
 	std::unordered_map<uint64_t, int>	deformedGeometry;	// Code Modification - GPU Deformation: ( static slot, space ) -> index in geometries
 	// Code Modification - Animated Geometry: streamed blocks of animated models this view, so a surface drawn
@@ -239,7 +311,14 @@ static struct {
 	std::unordered_map<uint64_t, vkPersistentId_t> persistentIds;
 	idList<uint32_t>				freeIds;
 	uint32_t						nextId;
-	std::unordered_map<uint64_t, int> occurrences;	// per view scratch
+	// Code Modification - Kept Scene Tables
+	vkViewMap						occurrences;	// per view scratch (was std::unordered_map)
+	vkViewMap						drawn;			// ( geometry, space ) -> instance
+	vkViewMap						casters;		// ( mesh, space, material ) of a static shadow caster -> instance
+	vkSentTable_t					sentInstances, sentSurfaces, sentGeometries;
+	std::vector<vkKeptSurface_t>	keptSurfaces;	// by material index
+	uint32_t						keptSurfaceView;
+	// End of Code Modification - Kept Scene Tables
 
 	vkSceneStats_t					stats;
 } vks;
@@ -437,6 +516,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.instanceBuffer = nullptr;
 	vks.surfaceBuffer = nullptr;	// Code Modification - Vulkan Renderer Stage 4
 	vks.geometryBuffer = nullptr;
+	vks.sentInstances.buffer = vks.sentSurfaces.buffer = vks.sentGeometries.buffer = NULL;	// Code Modification - Kept Scene Tables
 	vks.dynamicVertexBuffer = nullptr;
 	vks.dynamicIndexBuffer = nullptr;
 	vks.staticVertices = nullptr;
@@ -446,7 +526,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.meshletTriangles = nullptr;
 	vks.persistentIds.clear();
 	vks.freeIds.Clear();
-	vks.occurrences.clear();
+	vks.occurrences.Clear();
 	vks.slots.Clear();
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
@@ -464,7 +544,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
-	vks.slotToGeometry.clear();
+	vks.slotToGeometry.Clear();
 
 	// a vid_restart keeps the vertex cache, whose blocks still name slots of the old pools: a new
 	// generation makes those names invalid (see VK_SlotOfBlock)
@@ -1019,10 +1099,12 @@ void VK_Scene_FreeIndexes( const vkRange_t &range ) {
 // the geometry table entry of a static slot, added once per view
 static int VK_StaticGeometryIndex( int slot ) {
 	const bool lod = VK_ClusterLod_Enabled();	// Code Modification - Cluster LOD
-	std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
-	if ( it != vks.slotToGeometry.end() ) {
-		return it->second;
+	// Code Modification - Kept Scene Tables
+	int &known = vks.slotToGeometry.Get( (uint64_t)slot );
+	if ( known >= 0 ) {
+		return known;
 	}
+	// End of Code Modification - Kept Scene Tables
 	const vkStaticGeometry_t &geo = vks.slots[slot];
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
@@ -1051,7 +1133,7 @@ static int VK_StaticGeometryIndex( int slot ) {
 	int index = (int)vks.geometries.size();
 	vks.geometries.push_back( g );
 	vks.geometrySlots.push_back( slot );	// Code Modification - Vulkan Renderer Stage 5
-	vks.slotToGeometry[slot] = index;
+	known = index;
 	return index;
 }
 
@@ -1483,10 +1565,61 @@ bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t
 // End of Code Modification - GPU Skinning
 
 // graphics queue: copies this view's tables and dynamic geometry into GPU buffers
+// Code Modification - Kept Scene Tables: only the blocks that differ from what the card has. Many small copies would cost more than
+// they save, so a table that changed in many places goes whole.
+static void VK_SendTable( nvrhi::ICommandList *cmd, nvrhi::IBuffer *buffer, vkSentTable_t &sent, const void *data, size_t bytes ) {
+	if ( bytes == 0 ) {
+		return;
+	}
+	const size_t block = 4096;
+	const int maxRuns = 16;
+	const uint8_t *now = (const uint8_t *)data;
+	if ( !r_vkKeepScene.GetBool() ) {
+		cmd->writeBuffer( buffer, data, bytes );
+		sent.buffer = NULL;
+		return;
+	}
+	size_t first[maxRuns], end[maxRuns];
+	int runs = 0;
+	bool whole = sent.buffer != buffer;
+	for ( size_t at = 0; at < bytes && !whole; at += block ) {
+		const size_t size = Min( block, bytes - at );
+		if ( at + size <= sent.bytes.size() && memcmp( now + at, sent.bytes.data() + at, size ) == 0 ) {
+			continue;
+		}
+		if ( runs > 0 && end[runs - 1] + block >= at ) {
+			end[runs - 1] = at + size;
+		} else if ( runs == maxRuns ) {
+			whole = true;
+		} else {
+			first[runs] = at;
+			end[runs++] = at + size;
+		}
+	}
+	if ( whole ) {
+		first[0] = 0;
+		end[0] = bytes;
+		runs = 1;
+	}
+	// what lies behind a table that got shorter is still on the card
+	if ( sent.buffer != buffer ) {
+		sent.buffer = buffer;
+		sent.bytes.clear();
+	}
+	if ( sent.bytes.size() < bytes ) {
+		sent.bytes.resize( bytes );
+	}
+	for ( int i = 0; i < runs; i++ ) {
+		cmd->writeBuffer( buffer, now + first[i], end[i] - first[i], first[i] );
+		memcpy( sent.bytes.data() + first[i], now + first[i], end[i] - first[i] );
+	}
+}
+// End of Code Modification - Kept Scene Tables
+
 static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
-	cmd->writeBuffer( vks.instanceBuffer, vks.instances.data(), vks.instances.size() * sizeof( vkGpuInstance_t ) );
-	cmd->writeBuffer( vks.surfaceBuffer, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );	// Code Modification - Vulkan Renderer Stage 4
-	cmd->writeBuffer( vks.geometryBuffer, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
+	VK_SendTable( cmd, vks.instanceBuffer, vks.sentInstances, vks.instances.data(), vks.instances.size() * sizeof( vkGpuInstance_t ) );
+	VK_SendTable( cmd, vks.surfaceBuffer, vks.sentSurfaces, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );	// Code Modification - Vulkan Renderer Stage 4
+	VK_SendTable( cmd, vks.geometryBuffer, vks.sentGeometries, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
 	if ( !vks.dynamicVertices.empty() ) {
 		VK_WriteSceneVertexes( cmd, vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size(),
 			vks.keptVertices );	// Code Modification - Packed Vertexes; Monster Crowds: behind the kept part
@@ -1527,7 +1660,8 @@ static void VK_ModelRows( const float m[16], float rows[12] ) {
 // had before it in this view. Survives the per frame rebuild of drawSurfs and frame temporary geometry.
 static uint32_t VK_PersistentId( uint32_t entity, uint32_t material ) {
 	uint64_t base = ( (uint64_t)entity << 32 ) | ( (uint64_t)material << 8 );
-	int &occurrence = vks.occurrences[base];
+	int &occurrence = vks.occurrences.Get( base );
+	occurrence = Max( occurrence, 0 );	// Code Modification - Kept Scene Tables: -1 = new
 	uint64_t key = base | (uint64_t)( occurrence & 0xff );
 	occurrence++;
 	std::unordered_map<uint64_t, vkPersistentId_t>::iterator it = vks.persistentIds.find( key );
@@ -1879,7 +2013,7 @@ idCVar r_vkLiquidBody( "r_vkLiquidBody", "0.45", CVAR_RENDERER | CVAR_FLOAT | CV
 // End of Code Modification - Blood Body
 // End of Code Modification - Decal Transmittance
 
-static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
+static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
 	memset( &out, 0, sizeof( out ) );
@@ -2092,6 +2226,32 @@ static uint64_t VK_DepthKey( const drawSurf_t *surf ) {
 
 // meshes that something draws over with an equal depth test: fog and blend lights, and surfaces outside the visibility
 // buffer that share the mesh of one inside it (overlay shaders)
+// Code Modification - Kept Scene Tables: hundreds of surfaces of a level share a material whose values never change. The first one in
+// each view still works it out, which keeps its textures marked as used for the texture streaming.
+static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
+	const idMaterial *material = surf->material;
+	const float *constant = material->ConstantRegisters();
+	if ( !r_vkKeepScene.GetBool() || !constant || surf->shaderRegisters != constant || material->GetNumBlendLayers() > 0 ) {
+		VK_WorkOutSurface( surf, out );
+		return;
+	}
+	const size_t index = (size_t)material->Index();
+	if ( index >= vks.keptSurfaces.size() ) {
+		vkKeptSurface_t none;
+		memset( (void *)&none, 0, sizeof( none ) );
+		vks.keptSurfaces.resize( index + 256, none );
+	}
+	const float *m = surf->space->modelMatrix;	// the same test as for the puddles
+	const int moved = m[0] == 1.0f && m[5] == 1.0f && m[10] == 1.0f && m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f ? 0 : 1;
+	vkKeptSurface_t &kept = vks.keptSurfaces[index];
+	if ( kept.view[moved] != vks.keptSurfaceView ) {
+		VK_WorkOutSurface( surf, kept.surface[moved] );
+		kept.view[moved] = vks.keptSurfaceView;
+	}
+	out = kept.surface[moved];
+}
+// End of Code Modification - Kept Scene Tables
+
 static void VK_CollectOwnDepth( const viewDef_t *view ) {
 	vks.ownDepth.clear();
 	vks.depthInVisBuffer.assign( view->numDrawSurfs, 0 );
@@ -2168,7 +2328,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		VK_Relief_BeginFrame();	// Code Modification - Texture Relief
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
-	vks.occurrences.clear();
+	vks.occurrences.Clear();
 	vks.stats.numScreens = 0;	// Code Modification - Glowing Screens
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 	vks.decalOrder.clear();	// Code Modification - Decal Order
@@ -2187,7 +2347,15 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.refitVersions.clear();	// Code Modification - Kept Pose Streaming
 	vks.dynamicVertices.clear();
 	vks.dynamicIndexes.clear();
-	vks.slotToGeometry.clear();
+	vks.slotToGeometry.Clear();
+	// Code Modification - Kept Scene Tables
+	vks.drawn.Clear();
+	vks.casters.Clear();
+	if ( ++vks.keptSurfaceView == 0 ) {
+		vks.keptSurfaces.clear();
+		vks.keptSurfaceView = 1;
+	}
+	// End of Code Modification - Kept Scene Tables
 	// Code Modification - GPU Deformation
 	vks.deformedGeometry.clear();
 	VK_Deform_BeginView();
@@ -2361,9 +2529,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// in a view light's caster list (the front end applies Doom 3's rules: noShadow, suppressShadowInViewID,
 	// weapons, material flags) is marked; casters outside the view become ray tracing only instances.
 	{
-		std::unordered_map<uint64_t, int> drawn;	// ( geometry, space ) -> instance
+		vkViewMap &drawn = vks.drawn;	// Code Modification - Kept Scene Tables: was a std::unordered_map
+		const bool keep = r_vkKeepScene.GetBool();
 		for ( size_t i = 0; i < vks.instances.size(); i++ ) {
-			drawn[( (uint64_t)vks.instances[i].geometry << 40 ) ^ (uint64_t)(uintptr_t)vks.instanceSpaces[i]] = (int)i;
+			drawn.Get( ( (uint64_t)vks.instances[i].geometry << 40 ) ^ (uint64_t)(uintptr_t)vks.instanceSpaces[i] ) = (int)i;
 		}
 		for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
 			const drawSurf_t *lists[2] = { vLight->shadowMapCasters, vLight->shadowMapLocalCasters };
@@ -2372,14 +2541,27 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( !surf->material || !surf->space ) {
 						continue;
 					}
+					// Code Modification - Kept Scene Tables: a wall is in the list of every light around it
+					uint64_t caster = (uint64_t)(uintptr_t)surf->geo * 0x9E3779B97F4A7C15ull;
+					caster = ( caster ^ ( caster >> 29 ) ^ (uint64_t)(uintptr_t)surf->space ) * 0xC2B2AE3D27D4EB4Full;
+					caster = ( caster ^ ( caster >> 31 ) ^ (uint64_t)(uintptr_t)surf->material ) * 0x9E3779B97F4A7C15ull;
+					if ( keep && vks.casters.Get( caster ) >= 0 ) {
+						continue;
+					}
+					// End of Code Modification - Kept Scene Tables
 					int geometry = VK_SceneGeometry( surf );
 					if ( geometry < 0 ) {
 						continue;
 					}
 					uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
-					std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
-					if ( it != drawn.end() ) {
-						vks.instances[it->second].flags |= VK_INSTANCE_CASTS_SHADOWS;
+					// Code Modification - Kept Scene Tables
+					int &known = drawn.Get( key );
+					if ( keep && vks.geometrySlots[geometry] >= 0 ) {
+						vks.casters.Get( caster ) = known >= 0 ? known : (int)vks.instances.size();
+					}
+					// End of Code Modification - Kept Scene Tables
+					if ( known >= 0 ) {
+						vks.instances[known].flags |= VK_INSTANCE_CASTS_SHADOWS;
 						continue;
 					}
 					vkGpuInstance_t inst;
@@ -2414,7 +2596,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 						memset( &surface, 0, sizeof( surface ) );
 					}
 					// End of Code Modification - Glass Reflections
-					drawn[key] = (int)vks.instances.size();
+					known = (int)vks.instances.size();
 					vks.instances.push_back( inst );
 					vks.instanceSpaces.push_back( surf->space );
 					vks.surfaces.push_back( surface );
@@ -2442,9 +2624,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				| ( forGI && casts ? VK_INSTANCE_GI_SHADOW : 0 );
 			// End of Code Modification - Lumen GI
 			const uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
-			std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
-			if ( it != drawn.end() ) {
-				vks.instances[it->second].flags |= shadow;
+			int &known = drawn.Get( key );	// Code Modification - Kept Scene Tables
+			if ( known >= 0 ) {
+				vks.instances[known].flags |= shadow;
 				continue;
 			}
 			vkGpuInstance_t inst;
@@ -2471,7 +2653,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			}
 			// End of Code Modification - Glowing Screens
 			surface.flags |= VK_SURFACE_RT_ONLY;
-			drawn[key] = (int)vks.instances.size();
+			known = (int)vks.instances.size();
 			vks.instances.push_back( inst );
 			vks.instanceSpaces.push_back( surf->space );
 			vks.surfaces.push_back( surface );
