@@ -67,6 +67,9 @@ set(VULKAN ON)
 # Code Modification - Jolt Physics
 option(JOLT			"Build the Jolt Physics service for game rigid bodies (libs/JoltPhysics, MIT) - requires C++17" ON)
 # End of Code Modification - Jolt Physics
+# Code Modification - Whole Program Optimization: off by default. Switching it compiles every file again, and each link takes longer.
+option(WHOLE_PROGRAM_OPT "Optimize the engine across source files (/GL and /LTCG, -flto): slower to build" OFF)
+# End of Code Modification - Whole Program Optimization
 option(REPRODUCIBLE_BUILD "Replace __DATE__ and __TIME__ by hardcoded values for reproducible builds" OFF)
 
 option(TRACY		"Build and integrate the Tracy profiler, requires HARDLINK_GAME" OFF)
@@ -1553,6 +1556,11 @@ endif()
 		d3_add_jolt(${DHEWM3BINARY})
 	endif()
 	# End of Code Modification - Jolt Physics
+	# Code Modification - Whole Program Optimization: Release only
+	if(WHOLE_PROGRAM_OPT)
+		set_target_properties(${DHEWM3BINARY} idlib PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+	endif()
+	# End of Code Modification - Whole Program Optimization
 	set_target_properties(${DHEWM3BINARY} PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/sys/osx/Info.plist)
 
 	target_link_libraries(${DHEWM3BINARY}

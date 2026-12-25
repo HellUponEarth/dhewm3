@@ -965,6 +965,13 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkAsyncBlas` | 1 | Ray tracing structures are built on the compute queue while the graphics queue draws the visibility buffer and the materials. Without a separate compute queue nothing changes. Not archived. |
 | `r_vkLightVolumes` | 1 | A 16x16 pixel light tile leaves out lights whose volume none of its pixels is in. Same picture. Not archived. |
 | `r_vkLightAreas` | 1 | No shadow rays between surfaces of the level and lamps whose light can't get there through the doorways. Doors count as open. Not archived. |
+| `r_vkPackedVertexes` | 1 | Vertexes of walls, props and monsters take 36 instead of 60 bytes on the graphics card. Needs `vid_restart`. |
+| `r_vkKeepScene` | 1 | Of the instance, surface and geometry tables only the 4 KB blocks that changed since the last view are sent. Materials and static shadow casters are worked out once per view. Same picture. |
+| `r_useConstantMaterials` | 1 | Materials without time, sound or entity values are evaluated once when they are loaded. The setting is Doom 3's own, but never had an effect: the parser didn't set its flag. Not archived. |
+| `r_vkSubviewScissor` | 1 | A mirror's view is drawn and lit only where the mirror shows it, not at the size of the screen. |
+| `r_cameraViewRate` | 30 | How many times a second a security camera's picture is drawn again. 0 = in every frame. |
+| `r_cameraViewFit` | 1 | A camera's picture gets half or a quarter of its size when its monitor is small on the screen. |
+| `r_vkSwapHistory` | 1 | Fog, screen probes and reflections of the last frame change places with this frame's instead of being copied. Same picture. |
 | `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. In the launcher (Graphics) and the F10 menu (Video Options); the launcher only sets it once it was changed there. |
 | `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
 
