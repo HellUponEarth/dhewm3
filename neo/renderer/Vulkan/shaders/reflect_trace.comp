@@ -221,7 +221,7 @@ void main() {
 	if ( ( rc.traceParams.w & REFL_SSR ) != 0u && roughness <= rc.traceParams2.y ) {
 		vec3 color;
 		float fade, dist;
-		if ( TraceScreen( origin, dir, jitter, color, fade, dist ) ) {
+		if ( TraceScreen( origin, dir, jitter, color, fade, dist ) && !ScreenGlowsAt( origin, dir, dist ) ) {	// Code Modification - Glowing Screens: + ScreenGlowsAt
 			radiance = color * fade;
 			covered = fade;
 			hitDistance = dist;
@@ -264,6 +264,7 @@ void main() {
 							rest += hit.albedo * SampleIrradianceVolumes( hit.position, hit.normal, -dir );
 						}
 					}
+					rest *= hit.mirror;	// Code Modification - Glowing Screens
 				}
 			}
 		}

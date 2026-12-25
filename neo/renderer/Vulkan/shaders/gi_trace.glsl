@@ -25,6 +25,7 @@ struct SceneHit {
 	vec3	albedo;		// Code Modification - Linear Light: linear, as the emissive
 	vec3	emissive;
 	float	t;
+	float	mirror;		// Code Modification - Glowing Screens: a screen lights the room more than its reflection shows
 	bool	backFace;	// the ray hit a one sided surface from behind
 };
 
@@ -65,6 +66,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	uint prim = uint( rayQueryGetIntersectionPrimitiveIndexEXT( q, true ) );
 	vec2 bary = rayQueryGetIntersectionBarycentricsEXT( q, true );
 	hit.t = rayQueryGetIntersectionTEXT( q, true );
+	hit.mirror = 1.0;
 	hit.position = origin + dir * hit.t;
 
 	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
@@ -111,6 +113,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 		lod = clamp( lod, 0.0, 12.0 );
 	}
 	// End of Code Modification - Lumen GI
+	hit.mirror = ( s.flags & SURFACE_SCREEN ) != 0u ? s.emissiveColor.a : 1.0;	// Code Modification - Glowing Screens
 	hit.albedo = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
 		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );	// Code Modification - Linear Light
@@ -124,6 +127,22 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	}
 	return true;
 }
+
+// Code Modification - Glowing Screens: is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
+// image hold the dark glass under it, the picture is drawn at the end of the frame: such a ray has to go on in the world.
+// Costs one ray of a few units per screen space hit, only while there are monitors around.
+bool ScreenGlowsAt( vec3 origin, vec3 dir, float t ) {
+	if ( ( gc.cacheParams3.y & GIF_SCREENS ) == 0u ) {
+		return false;
+	}
+	rayQueryEXT q;
+	rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS | gl_RayFlagsOpaqueEXT, gc.cacheParams3.z, origin, max( t - 3.0, 0.0 ), dir, t + 1.0 );
+	while ( rayQueryProceedEXT( q ) ) {
+	}
+	return rayQueryGetIntersectionTypeEXT( q, true ) != gl_RayQueryCommittedIntersectionNoneEXT
+		&& ( surfaces[rayQueryGetIntersectionInstanceCustomIndexEXT( q, true )].flags & SURFACE_SCREEN ) != 0u;
+}
+// End of Code Modification - Glowing Screens
 
 // Code Modification - Linear Light: stored in display values: 8 bits of a linear color would lose the dark ones
 uint PackAlbedo( vec3 c ) {

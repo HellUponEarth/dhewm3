@@ -378,6 +378,12 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 			continue;
 		}
+		// Code Modification - Flashlight Beam: wet blood adds up its light as it always did, so it takes back the 1.3 of
+		// VK_AddLevelLights(); its glint would bloom
+		if ( model == SHADING_WET && ( l.flags & LIGHT_FLASHLIGHT ) != 0u && ( lc.options.x & LIGHTING_LINEAR ) != 0u ) {
+			light *= 1.0 / 1.3;
+		}
+		// End of Code Modification - Flashlight Beam
 		light = linear ? ToLinear( light ) : light;	// Code Modification - Linear Light
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular

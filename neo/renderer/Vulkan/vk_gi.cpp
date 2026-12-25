@@ -189,6 +189,7 @@ const uint32_t VK_GIF_BEST_LIGHTS	= 2;
 const uint32_t VK_GIF_REFRESH		= 4;
 const uint32_t VK_GIF_CLAMP			= 8;
 const uint32_t VK_GIF_RELOCATE		= 16;
+const uint32_t VK_GIF_SCREENS		= 32;	// Code Modification - Glowing Screens
 const uint32_t VK_SPF_HISTORY		= 1;
 const uint32_t VK_SPF_SCREEN_TRACE	= 2;
 const uint32_t VK_SPF_FILTER		= 4;
@@ -1639,7 +1640,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 	if ( view->giSurroundings ) {
 		c.gridParams[3] = (uint32_t)in.numWorldLights;
-		c.cacheParams3[1] |= VK_GIF_WORLD;
+		c.cacheParams3[1] |= VK_GIF_WORLD | ( VK_Scene_HasScreens() ? VK_GIF_SCREENS : 0 );	// Code Modification - Glowing Screens: + GIF_SCREENS
 		c.cacheParams3[2] = VK_RT_MASK_GI_WORLD;
 		c.cacheParams3[3] = VK_RT_MASK_SHADOW | VK_RT_MASK_GI_SHADOW;
 	}

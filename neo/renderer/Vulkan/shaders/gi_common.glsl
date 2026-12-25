@@ -67,6 +67,7 @@ const uint GIF_WORLD			= 1u;	// off screen surroundings have their own materials
 const uint GIF_BEST_LIGHTS		= 2u;	// the brightest lights of a place get its shadow rays, not the first of the list
 const uint GIF_REFRESH			= 4u;	// cache entries follow changing lights and materials
 const uint GIF_CLAMP			= 8u;	// the pixel history is kept within what its neighbors see now
+const uint GIF_SCREENS			= 32u;	// Code Modification - Glowing Screens: there are monitors around
 const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
 // End of Code Modification - Lumen GI
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels

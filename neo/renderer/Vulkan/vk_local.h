@@ -634,6 +634,7 @@ const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
 // Code Modification - Glass Reflections: a filled record of an off screen instance; GI still takes it as a neutral grey
 const uint32_t VK_SURFACE_RT_ONLY			= 2048;
 // End of Code Modification - Glass Reflections
+const uint32_t VK_SURFACE_SCREEN			= 4096;	// Code Modification - Glowing Screens
 const uint32_t VK_SURFACE_WET				= 1024;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
@@ -645,6 +646,7 @@ typedef struct {
 	int			numMeshlets;		// in the static pool
 	int			visibleInstances;	// read back from the culling pass, VK_MAX_FRAMES frames late
 	int			numDecals;			// Code Modification - Vulkan Renderer Stage 4: lit decal instances
+	int			numScreens;			// Code Modification - Glowing Screens
 	int			numShadowOnly;		// Code Modification - Vulkan Renderer Stage 5: casters outside the view
 	uint64_t	staticPoolBytes;
 	uint64_t	dynamicPoolBytes;
@@ -677,6 +679,7 @@ int								VK_Scene_NumTransmittingDecals( void );	// Code Modification - Decal 
 // End of Code Modification - Joined Decals
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+bool					VK_Scene_HasScreens( void );	// Code Modification - Glowing Screens
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );	// Code Modification - Quake 4 Vulkan
 // End of Code Modification - Vulkan Renderer Stage 4
 const vkSceneStats_t &	VK_Scene_Stats( void );

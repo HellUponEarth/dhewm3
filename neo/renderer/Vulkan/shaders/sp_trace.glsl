@@ -189,6 +189,12 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 		start = max( t * 0.98 - 1.0, 0.0 );
 		return false;
 	}
+	// Code Modification - Glowing Screens
+	if ( ScreenGlowsAt( origin, dir, t ) ) {
+		start = max( t - 3.0, 0.0 );
+		return false;
+	}
+	// End of Code Modification - Glowing Screens
 	vec3 p = ReconstructPosition( PixelToNdc( px ), texelFetch( viewDepth, px, 0 ).r );
 	vec3 n = DecodeNormal( texelFetch( gNormal, px, 0 ).rg );
 	vec3 albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );	// Code Modification - Linear Light

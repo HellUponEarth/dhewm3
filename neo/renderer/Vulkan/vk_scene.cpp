@@ -1459,12 +1459,14 @@ static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
 	out.diffuseTexture = out.specularTexture = VK_TextureCode( NULL, globalImages->blackImage );
 	out.bumpTexture = VK_TextureCode( NULL, globalImages->flatNormalMap );
 	out.emissiveTexture = out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
-	out.emissiveColor[0] = color[0];
-	out.emissiveColor[1] = color[1];
-	out.emissiveColor[2] = color[2];
-	out.emissiveColor[3] = 1.0f;
+	// the shaders turn display values into light (x^2.2); w = what a reflection takes back
+	const float boost = idMath::Pow( color[3], 1.0f / 2.2f );
+	out.emissiveColor[0] = color[0] * boost;
+	out.emissiveColor[1] = color[1] * boost;
+	out.emissiveColor[2] = color[2] * boost;
+	out.emissiveColor[3] = 1.0f / Max( color[3], 0.01f );
 	out.roughness = out.metalness = -1.0f;
-	out.flags = VK_SURFACE_EMISSIVE;
+	out.flags = VK_SURFACE_EMISSIVE | VK_SURFACE_SCREEN;
 }
 // End of Code Modification - Glowing Screens
 
@@ -1529,6 +1531,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
+	vks.stats.numScreens = 0;	// Code Modification - Glowing Screens
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 	vks.decalOrder.clear();	// Code Modification - Decal Order
 	vks.numJoinedDecals = 0;
@@ -1799,6 +1802,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			// Code Modification - Glowing Screens: a black sheet that shines in one colour
 			if ( screen ) {
 				VK_BuildScreen( surf->shaderRegisters, surface );
+				vks.stats.numScreens++;
 			} else {
 				VK_BuildSurface( surf, surface );
 			}
@@ -1892,6 +1896,12 @@ const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 }
 
 // Code Modification - Quake 4 Vulkan: the view entity of an instance of this view's table (NULL when unknown)
+// Code Modification - Glowing Screens
+bool VK_Scene_HasScreens( void ) {
+	return vks.stats.numScreens > 0;
+}
+// End of Code Modification - Glowing Screens
+
 const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
 	if ( instance < 0 || instance >= (int)vks.instanceSpaces.size() ) {
 		return NULL;

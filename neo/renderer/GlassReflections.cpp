@@ -235,7 +235,11 @@ when it was last drawn; one that was never seen stays dark.
 Cost: one small sum per drawn screen, one ray tracing instance per screen around the view.
 ==================
 */
-static idCVar r_vkScreenGlow( "r_vkScreenGlow", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// A screen is the brightest thing around it, but its picture is stored no brighter than white paint in the light. The
+// room gets this many times the picture's light; reflections show the screen as the eye sees it.
+static const float SCREEN_LIGHT = 160.0f;
+
+static idCVar r_vkScreenGlow( "r_vkScreenGlow", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1)", 0.0f, 8.0f );
 
 static const int SCREEN_GLOWS = 256;	// a level has a few dozen; when two share a slot the last one drawn wins
@@ -272,7 +276,7 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 	if ( !gui || glow.gui != gui || glow.color.LengthSqr() < 0.0004f ) {
 		return false;
 	}
-	color = glow.color * r_vkScreenGlow.GetFloat();
+	color = glow.color;
 	return true;
 }
 // End of Code Modification - Glowing Screens
@@ -351,10 +355,11 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 				}
 				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, screen, space->scissorRect, false );
 				drawSurf_t *surf = const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs );
-				float *color = (float *)R_FrameAlloc( 3 * sizeof( float ) );
+				float *color = (float *)R_FrameAlloc( 4 * sizeof( float ) );
 				color[0] = glow[0];
 				color[1] = glow[1];
 				color[2] = glow[2];
+				color[3] = SCREEN_LIGHT * r_vkScreenGlow.GetFloat();
 				surf->shaderRegisters = color;
 				surf->dsFlags |= DSF_SCREEN | DSF_FOR_GI | ( forGlass ? DSF_FOR_GLASS : 0 );
 			}
