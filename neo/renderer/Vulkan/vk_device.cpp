@@ -1281,9 +1281,39 @@ void VK_WaitIdleChecked( const char *where ) {
 	}
 }
 
+// Code Modification - Crash Reports: NVRHI asks the driver how far a queue is with a call that throws when the device is
+// lost. Nothing caught that, so the game ended with "abort was called" and a report that didn't name the GPU step.
+bool VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost ) {
+	try {
+		return vkr.device->pollEventQuery( query );
+	} catch ( const vk::SystemError & ) {
+		if ( lost ) {
+			*lost = true;
+		}
+	}
+	return false;
+}
+
+static void VK_CollectGarbageChecked( const char *where ) {
+	try {
+		vkr.device->runGarbageCollection();
+		return;
+	} catch ( const vk::SystemError & ) {
+	}
+	VK_DeviceLost( where );
+}
+// End of Code Modification - Crash Reports
+
 static void VK_WaitEventQueryChecked( nvrhi::IEventQuery *query ) {
 	const int start = Sys_Milliseconds();
-	while ( !vkr.device->pollEventQuery( query ) ) {
+	bool lost = false;		// Code Modification - Crash Reports
+	while ( !VK_PollEventQuery( query, &lost ) ) {
+		// Code Modification - Crash Reports
+		if ( lost ) {
+			VK_DeviceLost( "while waiting for a frame" );
+			return;
+		}
+		// End of Code Modification - Crash Reports
 		if ( Sys_Milliseconds() - start > 10000 ) {
 			common->Warning( "Vulkan: a frame has not finished after 10 seconds, checking the device" );
 			VK_WaitIdleChecked( "while waiting for a frame" );
@@ -1428,6 +1458,9 @@ void VK_NoteUpload( uint64_t bytes ) {
 	if ( vkr.uploadBytes > 128ull * 1024 * 1024 ) {
 		VK_ExecuteUploads();
 		VK_WaitIdleChecked( "during texture uploads" );	// Code Modification - Vulkan Device Lost
+		// Code Modification - Texture Lifetime: all earlier frames are done, so the last level's textures make room now
+		VK_GLEmu_FrameFinished( vkr.frameSerial - 1 );
+		// End of Code Modification - Texture Lifetime
 		vkr.device->runGarbageCollection();
 	}
 }
@@ -1580,7 +1613,7 @@ void VK_EndFrame( void ) {
 		vkr.completedSerial = vkr.frameSerial - VK_MAX_FRAMES;
 	}
 	VK_GLEmu_FrameFinished( vkr.completedSerial );
-	vkr.device->runGarbageCollection();
+	VK_CollectGarbageChecked( "at the end of a frame" );	// Code Modification - Crash Reports
 }
 
 /*
@@ -1662,7 +1695,12 @@ static void VK_Cleanup( void ) {
 	VK_DestroySemaphores();
 
 	if ( vkr.device ) {
-		vkr.device->runGarbageCollection();
+		// Code Modification - Crash Reports: throws on a lost device, which would replace the error message with an abort
+		try {
+			vkr.device->runGarbageCollection();
+		} catch ( ... ) {
+		}
+		// End of Code Modification - Crash Reports
 	}
 	vkr.device = nullptr;
 	native.nvrhiDevice = nullptr;

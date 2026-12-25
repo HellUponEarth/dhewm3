@@ -266,6 +266,7 @@ void					VK_WaitIdleChecked( const char *where );	// Code Modification - Vulkan 
 void					VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name );
 // notes everything the driver tells about a lost device for the crash report, then quits with an error
 void					VK_DeviceLost( const char *where );
+bool					VK_PollEventQuery( nvrhi::IEventQuery *query, bool *lost );	// false + *lost = true when the device is gone
 // End of Code Modification - Crash Reports
 // executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
 // a frame that was being recorded continues in a fresh frame list
