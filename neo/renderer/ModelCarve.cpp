@@ -48,6 +48,8 @@ public:
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
 	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft );	// Code Modification - Flesh Tearing
+	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
+	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	void					Shutdown( void );
 	void					FreeNow( void );	// Code Modification - Flesh Tearing
 
@@ -72,6 +74,7 @@ private:
 		carveCut_t			cut;
 		bool				tore;			// Code Modification - Flesh Tearing
 		softBody_t			soft;
+		sliceResult_t		sliced;			// Code Modification - Deep Cuts
 		float				msec;
 		bool				done;			// guarded by lock
 		bool				cancelled;		// main thread only
@@ -132,7 +135,7 @@ void R_ShutdownModelCarver( void ) {
 
 const idRenderModelMD5 *idModelCarverLocal::MD5( const idRenderModel *model ) {
 	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
-	if ( !md5 || md5->defaulted || md5->joints.Num() == 0 || md5->joints.Num() > MAX_CARVE_JOINTS ) {
+	if ( !md5 || md5->defaulted || md5->joints.Num() == 0 || md5->joints.Num() - md5->carveExtras.Num() > MAX_CARVE_JOINTS ) {
 		return NULL;
 	}
 	if ( md5->purged ) {
@@ -167,6 +170,8 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const carveMateria
 	const int numJoints = joints.Num();
 	const idMaterial *flesh = materials ? materials->flesh : NULL;
 	const idMaterial *stump = materials ? materials->stump : NULL;
+	out.extras = model.carveExtras;		// Code Modification - Deep Cuts
+	out.flaps = model.carveFlaps;
 	out.fleshShader = flesh;
 	out.stumpShader = stump;
 	out.jointAxis.SetNum( numJoints );
@@ -287,10 +292,18 @@ bool idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &m
 
 // false = this operation leaves nothing to draw
 bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings ) {
-	const int numJoints = carve.jointParent.Num();
+	const int numJoints = carve.NumBase();		// Code Modification - Deep Cuts: Split looks after the others
 	openings.Clear();
 	if ( !op.split ) {
-		changed |= carve.Hole( op.hole, &openings );
+		// Code Modification - Deep Cuts
+		if ( !op.slash || op.hole.extents.x > 0.0f ) {
+			changed |= carve.Hole( op.hole, &openings );
+		}
+		if ( op.slash ) {
+			carve.Slash( op.flaps );
+			changed = true;
+		}
+		// End of Code Modification - Deep Cuts
 		return true;
 	}
 	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child <= 0 || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
@@ -356,7 +369,8 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 	result->joints.SetGranularity( 1 );
 	result->joints.SetNum( numJoints );
 	for ( int i = 0; i < numJoints; i++ ) {
-		result->joints[i].name = soft ? va( "soft%d", i ) : source.joints[i].name.c_str();	// Code Modification - Flesh Tearing
+		result->joints[i].name = soft ? va( "soft%d", i ) :	// Code Modification - Flesh Tearing
+			i < carve.NumBase() ? source.joints[i].name.c_str() : va( "flap%d", i );	// Code Modification - Deep Cuts
 		result->joints[i].parent = carve.jointParent[i] >= 0 ? &result->joints[ carve.jointParent[i] ] : NULL;
 	}
 	// Code Modification - Flesh Tearing: a soft piece has joints of its own, none with a parent
@@ -368,6 +382,15 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 		}
 	} else {
 		result->defaultPose = source.defaultPose;
+		// Code Modification - Deep Cuts: the pose is relative to the parent, which is the joint they are a copy of
+		result->defaultPose.SetNum( numJoints );
+		for ( int i = carve.NumBase(); i < numJoints; i++ ) {
+			result->defaultPose[i].q.Set( 0.0f, 0.0f, 0.0f, 1.0f );
+			result->defaultPose[i].t.Zero();
+		}
+		result->carveExtras = carve.extras;
+		result->carveFlaps = carve.flaps;
+		// End of Code Modification - Deep Cuts
 	}
 	// End of Code Modification - Flesh Tearing
 	// filled in place: idMD5Mesh owns plain pointers and must never be copied by the list
@@ -454,6 +477,8 @@ void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 	out.jointAxis = in.jointAxis;
 	out.jointOrigin = in.jointOrigin;
 	out.jointParent = in.jointParent;
+	out.extras = in.extras;			// Code Modification - Deep Cuts
+	out.flaps = in.flaps;
 	out.fleshShader = in.fleshShader;
 	out.stumpShader = in.stumpShader;
 	for ( int m = 0; m < in.meshes.Num(); m++ ) {
@@ -466,17 +491,35 @@ void idModelCarverLocal::Work( task_t &task ) {
 	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	carveJob_t &job = task.job;
 	idCarveModel &source = task.built[0].carve;
+	// Code Modification - Deep Cuts
+	if ( job.slice ) {
+		if ( !source.PlanSlash( job.blade, job.canCut, job.ops[0].hole, job.ops[0].flaps, task.sliced ) ) {
+			task.msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - start ).count();
+			return;
+		}
+		job.ops[0].split = false;
+		job.ops[0].slash = true;
+		job.findCut = task.sliced.sever;
+		for ( int i = 0; i < MAX_CARVE_JOINTS; i++ ) {
+			job.canCut[i] = i == job.ops[0].flaps.child;
+		}
+	}
+	// End of Code Modification - Deep Cuts
 	if ( job.child > 0 ) {
-		task.haveCut = job.child < source.jointParent.Num() && source.CutAtJoint( job.child, job.childSeed, task.cut );
+		task.haveCut = job.child < source.NumBase() && source.CutAtJoint( job.child, job.childSeed, task.cut );
 	} else if ( job.findCut && job.numOps > 0 ) {
 		// which bone is in the way has to be known before the chunk is gone
 		idList<int> skip;
 		for ( int i = 0; i < source.jointParent.Num(); i++ ) {
-			if ( !job.canCut[i] ) {
+			if ( i >= source.NumBase() || !job.canCut[i] ) {
 				skip.Append( i );
 			}
 		}
 		task.haveCut = source.FindCut( job.ops[0].hole, job.boneScale, skip, task.cut );
+		if ( job.slice && !task.haveCut ) {
+			// the last slit only cut the flesh behind the bone
+			task.haveCut = source.CutAtSlit( job.ops[0].hole, job.ops[0].flaps, task.cut );
+		}
 	}
 	if ( job.numOps > 1 ) {
 		// both halves start from the same body
@@ -542,6 +585,7 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	task->job = job;
 	task->haveCut = false;
 	task->cut = carveCut_t();
+	memset( &task->sliced, 0, sizeof( task->sliced ) );	// Code Modification - Deep Cuts
 	task->tore = false;
 	task->msec = 0.0f;
 	task->done = false;
@@ -584,6 +628,7 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.haveCut = false;
 	result.tore = false;
 	result.msec = 0.0f;
+	memset( &result.sliced, 0, sizeof( result.sliced ) );	// Code Modification - Deep Cuts
 	for ( int i = 0; i < 2; i++ ) {
 		result.halves[i].model = NULL;
 		result.halves[i].numOpenings = 0;
@@ -622,6 +667,13 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	result.haveCut = task->haveCut;
 	result.cut = task->cut;
 	result.msec = task->msec;
+	// Code Modification - Deep Cuts
+	result.sliced = task->sliced;
+	if ( task->sliced.cut ) {
+		result.slit = task->job.ops[0].hole;
+		result.flaps = task->job.ops[0].flaps;
+	}
+	// End of Code Modification - Deep Cuts
 	for ( int i = 0; i < task->job.numOps; i++ ) {
 		carveHalf_t &half = result.halves[i];
 		half.model = Assemble( *md5, task->built[i], false );
@@ -717,6 +769,20 @@ void idModelCarverLocal::Shutdown( void ) {
 	tasks.Clear();
 }
 // End of Code Modification - Carving Thread
+
+// Code Modification - Deep Cuts
+int idModelCarverLocal::Extras( const idRenderModel *model, const carveExtra_t **list ) {
+	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
+	*list = md5 ? md5->carveExtras.Ptr() : NULL;
+	return md5 ? md5->carveExtras.Num() : 0;
+}
+
+int idModelCarverLocal::Flaps( const idRenderModel *model, const carveFlap_t **list ) {
+	const idRenderModelMD5 *md5 = dynamic_cast<const idRenderModelMD5 *>( model );
+	*list = md5 ? md5->carveFlaps.Ptr() : NULL;
+	return md5 ? md5->carveFlaps.Num() : 0;
+}
+// End of Code Modification - Deep Cuts
 
 void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) {
 	origin.Zero();

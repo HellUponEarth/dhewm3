@@ -393,6 +393,7 @@ private:
 	int				continuousMouseX, continuousMouseY;	// for gui event generatioin, never zerod
 	int				mouseButton;						// for gui event generatioin
 	bool			mouseDown;
+	bool			tearMouse[2];						// Code Modification - Deep Cuts
 
 	int				mouseDx, mouseDy;	// added to by mouse events
 	float			joystickAxis[MAX_JOYSTICK_AXIS];	// set by joystick events
@@ -1000,6 +1001,15 @@ void idUsercmdGenLocal::CmdButtons( void ) {
 		}
 	}
 
+	// Code Modification - Deep Cuts
+	if ( tearMouse[0] ) {
+		cmd.buttons |= BUTTON_5;
+	}
+	if ( tearMouse[1] ) {
+		cmd.buttons |= BUTTON_6;
+	}
+	// End of Code Modification - Deep Cuts
+
 	// check the attack button
 	if ( ButtonState( UB_ATTACK ) ) {
 		cmd.buttons |= BUTTON_ATTACK;
@@ -1171,6 +1181,7 @@ void idUsercmdGenLocal::Clear( void ) {
 	mouseDx = mouseDy = 0;
 	mouseButton = 0;
 	mouseDown = false;
+	tearMouse[0] = tearMouse[1] = false;	// Code Modification - Deep Cuts
 }
 
 /*
@@ -1224,6 +1235,16 @@ void idUsercmdGenLocal::Key( int keyNum, bool down ) {
 		return;
 	}
 	keyState[ keyNum ] = down;
+
+	// Code Modification - Deep Cuts: with g_tearMouse the two buttons belong to the test mode, whatever they are bound to
+	if ( keyNum == K_MOUSE1 || keyNum == K_MOUSE2 ) {
+		bool &taken = tearMouse[ keyNum - K_MOUSE1 ];
+		if ( down ? cvarSystem->GetCVarBool( "g_tearMouse" ) : taken ) {
+			taken = down;
+			return;
+		}
+	}
+	// End of Code Modification - Deep Cuts
 
 	int action = idKeyInput::GetUsercmdAction( keyNum );
 

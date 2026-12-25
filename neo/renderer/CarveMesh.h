@@ -143,6 +143,82 @@ typedef struct softBody_s {
 } softBody_t;
 // End of Code Modification - Flesh Tearing
 
+// Code Modification - Deep Cuts: a cut goes through a body along the path of a blade. It is a chain of slits, each a very
+// thin hole ( carveHole_t ) with flesh on both sides, so the inside is solid. What opens it is a flap on each side:
+// the skin and flesh there follow extra joints, copies of the body's own that the game turns around the end of the slit.
+// The next slit goes deeper and has flaps of its own that carry the ones before along, which bends the halves instead of
+// folding them. It all stays one skinned mesh: nothing gapes where a half still holds on, and holes, blood, shadows and
+// ray tracing need to know nothing about it.
+const int MAX_FLAP_CHAIN = 12;			// flaps on top of each other, two per slit at most
+const int MAX_SLASH_LIMBS = 8;
+
+typedef struct carveSlash_s {
+	idVec3					tip;			// deepest point of the slit, in the middle of the body, bind pose
+	idVec3					dir;			// the way the blade went
+	idVec3					normal;			// across the slit; for a cut bone towards the part that hangs on it
+	float					ramp;			// how much of the flesh bends
+	float					depth;			// of the whole cut
+	int						prev;			// the slit this one goes on from, counted in the order they were made, -1 = none
+	int						child;			// > 0: the bone to this joint is cut, everything below hangs by its flesh
+	int						sides;			// bit 0: the flap towards normal, bit 1: the other one
+	bool					all;			// for a separate head: every bit of it moves along with the first flap
+	int						link;			// >= 0: a separate head, moves like this slit of its body
+	// Arms and legs that are not cut themselves go with the flesh at their start, or they would be torn lengthwise.
+	int						numLimbs;
+	int						limb[MAX_SLASH_LIMBS];
+	int						limbMode[MAX_SLASH_LIMBS];
+} carveSlash_t;
+
+enum {
+	SLASH_LIMB_OWN = 0,			// the cut goes through it
+	SLASH_LIMB_RIGID,
+	SLASH_LIMB_FIXED			// legs have to stand
+};
+
+// one side of a slit, for the game to move
+typedef struct carveFlap_s {
+	bool					used;
+	int						joint;			// of the body, the hinge moves with it
+	idVec3					tip;			// the hinge, bind pose
+	idVec3					axis;			// turning around it to the right opens the cut
+	idVec3					center;			// middle of what hangs on it
+	idVec3					probe;			// the farthest point of it
+	float					limit;			// widest angle
+	int						link;			// index of the flap of the body this one copies, -1 = none
+} carveFlap_t;
+
+// an extra joint: base, turned by the flaps from the last to the first
+typedef struct carveExtra_s {
+	int						base;
+	int						num;
+	int						flap[MAX_FLAP_CHAIN];
+} carveExtra_t;
+
+// what the blade does next; the slit is made to fit the body ( idCarveModel::PlanSlash )
+typedef struct carveSlice_s {
+	idVec3					point;			// where the blade is on the skin
+	idVec3					through;		// into the body
+	idVec3					dir;			// across through
+	bool					anyDir;			// nobody moves the blade: it comes in from the nearest side
+	bool					open;			// comes out of a separate head: there is no skin at the start
+	float					length;
+	float					maxEntry;		// a slit that starts closer to an edge than this goes in from there
+	int						prev;			// goes on from this slit, -1 = a new cut
+	carveSlash_t			last;			// that slit
+	int						numLimbs;
+	int						limb[MAX_SLASH_LIMBS];
+	int						limbMode[MAX_SLASH_LIMBS];
+} carveSlice_t;
+
+typedef struct sliceResult_s {
+	bool					cut;			// false = no flesh there
+	bool					opens;			// not only a gash in the skin
+	bool					sever;			// so little holds the part below the bone that it comes off
+	bool					through;		// came out on the other side
+	float					coverage;		// share of the body's width that is cut
+} sliceResult_t;
+// End of Code Modification - Deep Cuts
+
 // where a hole breaks through the skin: blood comes out here
 typedef struct carveOpening_s {
 	idVec3					center;			// bind pose
@@ -161,6 +237,20 @@ public:
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
 	const idMaterial *		stumpShader;
+	// Code Modification - Deep Cuts: the extra joints are the last ones in the lists above
+	idList<carveExtra_t>	extras;
+	idList<carveFlap_t>		flaps;			// two for every slit
+
+	int						NumBase( void ) const { return jointParent.Num() - extras.Num(); }
+	int						Base( int joint ) const { return joint < NumBase() ? joint : extras[ joint - NumBase() ].base; }
+	// Decides where the slit goes: from the edge of the body, or the end of the last slit, along the way of the blade.
+	// canCut: see FindCut.
+	bool					PlanSlash( const carveSlice_t &in, const byte *canCut, carveHole_t &slit, carveSlash_t &slash, sliceResult_t &out ) const;
+	// the cut that takes the part below the bone off for good, in the plane of the slit
+	bool					CutAtSlit( const carveHole_t &slit, const carveSlash_t &slash, carveCut_t &cut ) const;
+	// ties what is on both sides of a slit to flaps; the slit itself is a Hole
+	void					Slash( const carveSlash_t &slash );
+	// End of Code Modification - Deep Cuts
 
 	idVec3					VertPos( const idCarveMesh &mesh, int vert ) const;
 
@@ -215,6 +305,9 @@ private:
 	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
 	void					AddStrands( const softBody_t &soft );
 	// End of Code Modification - Flesh Tearing
+	int						FindExtra( int base, const int *chain, int num );	// Code Modification - Deep Cuts
+	int						NearestJoint( const idVec3 &p ) const;
+	void					LimitWeights( idList<carveWeight_t> &list, int first ) const;
 	float					LimbRadius( const carveCut_t &cut ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };

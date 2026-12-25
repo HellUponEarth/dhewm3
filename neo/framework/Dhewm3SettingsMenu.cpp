@@ -2476,6 +2476,9 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearBone", "Bone Toughness (times the flesh, 0 = limbs stay on)", OT_FLOAT, 0.0f, 6.0f ),
 	CVarOption( "g_tearShotgun", "Shotgun Tearing Strength (close blasts)", OT_FLOAT, 1.0f, 10.0f ),
 	CVarOption( "g_tearThrow", "How Far Torn Off Limbs Fly", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearCut", "Chainsaw Cuts Bodies Open", OT_BOOL ),	// Code Modification - Deep Cuts
+	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
+	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),

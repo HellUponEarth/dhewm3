@@ -1093,6 +1093,7 @@ set(src_game
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Tear.cpp	# Code Modification - Flesh Tearing
+	game/Slash.cpp	# Code Modification - Deep Cuts
 	game/Flesh.cpp	# Code Modification - Flesh Tearing
 	game/Guts.cpp	# Code Modification - Guts
 	game/Bleeding.cpp	# Code Modification - Bleed Damage
@@ -1179,6 +1180,7 @@ set(src_d3xp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
+	d3xp/Slash.cpp	# Code Modification - Deep Cuts
 	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
 	d3xp/Guts.cpp	# Code Modification - Guts
 	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage

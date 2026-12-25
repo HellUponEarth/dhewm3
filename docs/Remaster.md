@@ -79,6 +79,15 @@ Explosions tear every area that faces them. What they kill, and any body lying c
 flesh thrown away from the blast. The cutting is spread over several frames, and what is left stays
 (`g_keepCorpses`). Each tear and cut pours 3D blood, and a torn belly spills the guts.
 
+The chainsaw cuts instead of tearing (`g_tearCut`). The cut follows the way the blade is moved, or goes on down by itself
+when it is held still, all the way through the body, with solid flesh inside. The two halves bend apart, sag and hang by
+the flesh that still holds them; a body can go on standing like that. A bone that is cut lets the arm, the leg or the
+upper body hang down, and it comes off when the rest is cut. A head or chest cut nearly in two kills. Any damage def
+with `tear_cut 1` cuts the same way.
+
+`g_tearMouse 1` is a test mode: the left mouse button cuts along the crosshair, the right one grabs a body and pulls it
+apart. Monsters stay on their feet there until something comes off. `notarget` keeps them from attacking meanwhile.
+
 The idea of small soft blocks with breakable joins follows Tim McGraw's "Mesh Mortal Kombat" (SIGGRAPH Real-Time
 Live 2024); the code is our own. That demo makes the whole character of voxels on the GPU. Here only the torn piece
 is soft: at most nine blocks per piece, which carry the skin and flesh cut out of the monster's own mesh, so the rest of
@@ -94,20 +103,24 @@ a crowd costs nothing extra.
 | `g_tearSize` | 1 | size of the pieces |
 | `g_tearStretch` | 1 | how far flesh stretches before it splits: low = lumps, high = strips and big flaps |
 | `g_tearWobble` | 1 | how soft it is: 0.2 = rubber, 3 = jelly |
+| `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |
+| `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
+| `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
 | `g_tearMax` | 64 | torn pieces of flesh that can lie around; the oldest goes first. Bodies and limbs always stay |
 | `g_tearThread` | 1 | mesh work on a thread of its own; 0 = in the frame of the hit, for debugging (not saved) |
 | `g_tearDebug` | 0 | prints every tear and cut and the time they take (not saved) |
 
 Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all), `mtr_carve_flesh` and
 `mtr_carve_stump`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
-off, 2 = the bone breaks, -1 = a close shotgun blast. `goreGibTest <entity>` sets off an explosion next to it.
+off, 2 = the bone breaks, -1 = a close shotgun blast, -2 = one tick of the chainsaw. `tearCut` and `tearPull <x1> <y1>
+<x2> <y2> [frames]` do what the mouse does in the test mode, in degrees from the middle of the view. `goreGibTest <entity>` sets off an explosion next to it.
 
 The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
 tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a
 frame or two after the hit. A monster that isn't torn costs nothing extra to draw; a torn one no longer shares its
 model with others and has a few thousand more triangles. Savegames store the list of tears, not meshes, and cut them
 again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Tear.*` (damage,
-limbs, split bodies), `Flesh.*` (the soft pieces).
+limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `Flesh.*` (the soft pieces).
 
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
 limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and

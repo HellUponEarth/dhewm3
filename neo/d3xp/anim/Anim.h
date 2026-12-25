@@ -518,6 +518,10 @@ public:
 
 	void						GetJoints( int *numJoints, idJointMat **jointsPtr );
 	int							NumJoints( void ) const;
+	// Code Modification - Deep Cuts: joints that only a cut model has, after those of the skeleton. GetJoints counts
+	// them, NumJoints doesn't; idTearManager::PoseFlaps moves them.
+	void						SetExtraJoints( int num );
+	int							NumExtraJoints( void ) const { return numExtraJoints; }
 	jointHandle_t				GetFirstChild( jointHandle_t jointnum ) const;
 	jointHandle_t				GetFirstChild( const char *name ) const;
 
@@ -584,6 +588,7 @@ private:
 	idList<jointMod_t *>		jointMods;
 	int							numJoints;
 	idJointMat *				joints;
+	int							numExtraJoints;		// Code Modification - Deep Cuts
 
 	mutable int					lastTransformTime;		// mutable because the value is updated in CreateFrame
 	mutable bool				stoppedAnimatingUpdate;

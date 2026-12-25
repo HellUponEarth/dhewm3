@@ -925,7 +925,8 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 Cmd_TearTest_f
 
 tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
-taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast (see g_tearDebug).
+taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick
+of the chainsaw (see g_tearDebug).
 ==================
 */
 static void Cmd_TearTest_f( const idCmdArgs &args ) {
@@ -942,6 +943,24 @@ static void Cmd_TearTest_f( const idCmdArgs &args ) {
 	}
 	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
 }
+
+// Code Modification - Deep Cuts
+/*
+==================
+Cmd_TearStroke_f
+
+tearCut <x1> <y1> <x2> <y2> [<frames>]: what the left mouse button does with g_tearMouse, along a line in degrees from the
+middle of the view, right and down. tearPull is the right button.
+==================
+*/
+static void Cmd_TearStroke_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() || args.Argc() < 5 ) {
+		return;
+	}
+	const idVec4 line( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ), atof( args.Argv( 3 ) ), atof( args.Argv( 4 ) ) );
+	tearManager.Stroke( line, args.Argc() > 5 ? atoi( args.Argv( 5 ) ) : 20, idStr::Icmp( args.Argv( 0 ), "tearPull" ) == 0 );
+}
+// End of Code Modification - Deep Cuts
 // End of Code Modification - Flesh Tearing
 
 /*
@@ -2591,6 +2610,8 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
 	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
+	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );

@@ -85,6 +85,14 @@ public:
 	// for idTornFlesh
 	static idModelCarver *Carver( void );
 	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
+	// Code Modification - Deep Cuts: the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
+	static jointHandle_t BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
+	void				PoseFlaps( idEntity *ent, idJointMat *joints, int numJoints );
+	// g_tearMouse: the left button cuts, the right one pulls
+	void				Mouse( idPlayer *player );
+	// tearCut, tearPull: the same for a line on the screen, in degrees from the middle, over some frames
+	void				Stroke( const idVec4 &line, int frames, bool pull );
+	// End of Code Modification - Deep Cuts
 	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
 	void				AddFlesh( idTornFlesh *piece );
 
@@ -122,11 +130,53 @@ private:
 		bool			bone;		// broken
 		bool			through;	// has a hole that goes through
 	} tearArea_t;
+	// Code Modification - Deep Cuts
+	typedef struct flapState_s {
+		bool			used;
+		bool			locked;		// went with the other half of the body
+		int				joint;		// the hinge and the rest are in its space
+		idVec3			tip;
+		idVec3			axis;
+		idVec3			center;
+		idVec3			probe;
+		float			limit;
+		int				link;
+		int				outer;		// an extra joint with this flap, to know what carries it; -1 = none
+		float			angle;
+		float			speed;
+		float			pull;		// of the mouse, 1/s^2
+		idVec3			lastPos;	// world space
+		idVec3			lastVel;
+		int				still;		// frames
+	} flapState_t;
+	typedef struct tearBlade_s {
+		bool			active;
+		bool			mouse;
+		bool			open;		// comes out of the head
+		bool			head;		// the head is cut in two as well
+		bool			started;	// has a first slit
+		int				time;		// of the last contact
+		int				steps;		// without moving
+		float			energy;		// damage that has not cut anything yet
+		float			spent;
+		float			coverage;
+		idVec3			through;	// all in the bind pose
+		idVec3			dir;
+		idVec3			from;
+		idVec3			contact;
+		idVec3			worldDir;
+		jointHandle_t	joint;		// of the contact
+		int				prev;
+		carveSlash_t	last;
+	} tearBlade_t;
+	// End of Code Modification - Deep Cuts
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
 		idEntityPtr<idEntity> attacker;
 		idList<tearArea_t> areas;
 		int				shredTime;	// the last explosion
+		idList<flapState_t> flaps;	// Code Modification - Deep Cuts
+		tearBlade_t		blade;
 	} tearBody_t;
 
 	enum {
@@ -138,7 +188,9 @@ private:
 	enum {
 		STEP_TEAR,					// a piece of flesh
 		STEP_LIMB,					// finds the place where a limb comes off
-		STEP_SPLIT
+		STEP_SPLIT,
+		STEP_SLASH,					// Code Modification - Deep Cuts
+		STEP_LINK					// a separate head follows
 	};
 	typedef struct tearTask_s {
 		int				job;		// of idModelCarver
@@ -173,6 +225,22 @@ private:
 	idList<tearBody_t>	bodies;
 	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
 	bool				warned;
+	// Code Modification - Deep Cuts
+	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
+	idList<carveOp_t>	linkOps;
+	bool				mouseCuts;	// last frame
+	idVec3				mouseDir;
+	float				mouseDist;
+	idEntityPtr<idEntity> mouseEnt;
+	idEntityPtr<idEntity> pulled;
+	jointHandle_t		pullJoint;
+	idVec3				pullLocal;
+	float				pullDist;
+	int					pullTime;	// since when it is stretched too far
+	idVec4				stroke;
+	int					strokeFrame, strokeFrames;
+	bool				strokePull;
+	// End of Code Modification - Deep Cuts
 
 	static bool			CanTear( idAnimatedEntity *ent );
 	static float		FullHealth( idAnimatedEntity *ent );
@@ -189,6 +257,22 @@ private:
 
 	int					FindTask( const idEntity *ent ) const;
 	void				CancelTasks( const idEntity *ent );
+	// Code Modification - Deep Cuts
+	tearBody_t *		FindBody( const idEntity *ent );
+	bool				Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, float energy, bool mouse, const idVec3 *way );
+	void				ThinkBlades( void );
+	bool				StartSlash( idAnimatedEntity *ent );
+	void				FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
+	void				LinkHead( idAnimatedEntity *ent, const carveSlash_t &slash, int ordinal, bool cutToo );
+	void				StartLinks( void );
+	void				SetFlaps( idAnimatedEntity *ent );
+	void				SaveFlaps( idAnimatedEntity *ent );
+	void				SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, const carveOp_t &farOp, int child, idList<afJointFrame_t> &frames );
+	void				MoveFlaps( void );
+	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
+	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
+	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
+	// End of Code Modification - Deep Cuts
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
