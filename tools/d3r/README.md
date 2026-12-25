@@ -4,9 +4,12 @@ Builds the **D3R** mod from your own copy of Doom 3 (and Resurrection of Evil, w
 
 1. extracts the textures from the game's pk4 archives;
 2. upscales all of them x4 (Real-ESRGAN on the GPU, corrected so the result still matches the original);
+   originals of 128 pixels or less go through the network a second time, up to 1024 pixels;
 3. removes the light and occlusion painted into the colour maps;
 4. makes normal, occlusion, roughness and metallic maps (normal maps the game has are upscaled and get finer
    detail, missing ones are made from the colour map);
+   Fine detail no 2004 texture could hold is added here (scratches, pits, grain), and the colour is set so
+   each surface is on average as bright as it was in Doom 3;
 5. packs occlusion, roughness and metal into one ORM texture (R, G, B);
 6. writes the game's material files again, under the same names so they override the old ones, with `pbrMap`;
 7. compresses everything and packs it into `D3R/d3r_NN.pk4`.

@@ -31,6 +31,7 @@ import os
 import re
 import sys
 import threading
+import zlib
 import time
 import zipfile
 
@@ -296,7 +297,7 @@ def make_set(s, img, net):
         return
     wrap = not s.model
     src = img.evaluate(s.dprog)
-    color = M.upscale_color(src[..., :3], net, wrap)
+    color = M.refine(M.upscale_color(src[..., :3], net, wrap), src, net, wrap)
     H, W = color.shape[:2]
 
     def fit(a, times=(1, 1)):
@@ -306,10 +307,13 @@ def make_set(s, img, net):
         return M.resize(np.tile(a, (ty, tx, 1)), W, H, wrap)
 
     if s.nprog is not None:
-        n = M.upscale_normal(img.evaluate(s.nprog)[..., :3], net, wrap)
+        n = img.evaluate(s.nprog)[..., :3]
+        n = M.refine(M.upscale_normal(n, net, wrap), n, net, wrap, unit=True)
         shape = M.normalize(fit(n, s.aligned or (1, 1)))
         rough_src = shape
         hgt = M.height_from_normals(shape)
+        if s.own_n and s.aligned == (1, 1) and n.shape[0] * n.shape[1] < H * W:
+            n = shape           # room for the detail below
         n = M.add_normals(n, M.detail_normals(M.resize(color, n.shape[1], n.shape[0], wrap), 0.5, wrap))
     else:
         hgt = M.height_from_color(color, wrap)
@@ -325,8 +329,16 @@ def make_set(s, img, net):
     color = M.delight(color, shape, ao, tiles=wrap, wrap=wrap)
     rough, metal = M.roughness_metal(s.cls, color, spec, rough_src, wrap)
     color = M.base_color(color, spec, metal, wrap)
+    if spec is not None:
+        color = np.clip(color * M.same_brightness(src[..., :3], img.evaluate(s.sprog)[..., :3], shape, color, rough, metal), 0.0, 1.0)
+    # the same picture gets the same detail in every run; shared normal maps leave it out
+    hgt, tone, gloss = M.grain(s.cls, metal, rough, H, W, zlib.crc32(s.d.encode()))
+    color = np.clip(color * tone[..., None], 0.0, 1.0)
+    rough = np.clip(rough + gloss, 0.03, 1.0)
+    if s.own_n and n.shape[:2] == (H, W):
+        n = M.add_normals(n, M.normals_from_height(hgt))
     if s.alpha:
-        color = np.dstack([color, M.upscale_alpha(src[..., 3], wrap)])
+        color = np.dstack([color, M.resize(M.upscale_alpha(src[..., 3], wrap), W, H, wrap)])
     if s.own_n:
         img.save(s.n, n * 0.5 + 0.5)
     img.save(s.orm, np.dstack([ao, rough, metal]))
@@ -347,9 +359,11 @@ def make_plain(job, img, net):
     if img.done(dst):
         return
     a = img.load(rel).astype(np.float32) / 255.0
-    rgb = M.upscale_color(a[..., :3], None if rel.startswith(SMOOTH) else net, wrap)
+    ai = None if rel.startswith(SMOOTH) else net
+    # posters, papers and labels are read from up close
+    rgb = M.refine(M.upscale_color(a[..., :3], ai, wrap), a, ai, wrap)
     if a[..., 3].min() < 1.0:
-        rgb = np.dstack([rgb, M.upscale_alpha(a[..., 3], wrap)])
+        rgb = np.dstack([rgb, M.resize(M.upscale_alpha(a[..., 3], wrap), rgb.shape[1], rgb.shape[0], wrap)])
     img.save(dst, rgb)
 
 

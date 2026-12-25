@@ -117,6 +117,25 @@ def upscale_normal(n01, net, wrap=True):
     return normalize(up)
 
 
+# --- step 2b: small originals ------------------------------------------------------------------------------
+
+TARGET = 1024
+
+
+def refine(up, original, net, wrap=True, unit=False):
+    """A 32 to 128 pixel original is still soft at x4, and nearly half of what the player sees in a level is
+    that small. A second pass of the network draws its edges again, up to TARGET pixels, x16 at most."""
+    h, w = up.shape[:2]
+    k = min(SCALE, TARGET // max(min(h, w), 1), 2 * TARGET // max(h, w))
+    if net is None or k < 2 or min(original.shape[:2]) < 8:
+        return up
+    # the first pass leaves faint ringing, which the second would draw as lines
+    big = net(blur(up * 0.5 + 0.5 if unit else up, 0.7, wrap), wrap)
+    big = big * 2.0 - 1.0 if unit else big
+    big = stay_true(resize(big, w * k, h * k, wrap, Image.BOX), up, wrap, 2)
+    return normalize(big) if unit else np.clip(big, 0.0, 1.0)
+
+
 # --- heights and normals -----------------------------------------------------------------------------------
 
 def height_from_normals(n):
@@ -266,6 +285,58 @@ def delight(rgb, n, ao, tiles=True, strength=1.0, wrap=True):
     return np.clip(rgb * gain[..., None], 0.0, 1.0).astype(np.float32)
 
 
+# --- step 4: what no 2004 texture could hold ----------------------------------------------------------------
+
+def _noise(rng, h, w, sx, sy):
+    """tiling noise with features sx by sy pixels wide, unit deviation"""
+    fy, fx = np.fft.fftfreq(h)[:, None], np.fft.rfftfreq(w)[None]
+    g = np.exp(-2.0 * np.pi ** 2 * ((sx * fx) ** 2 + (sy * fy) ** 2))
+    a = np.fft.irfft2(np.fft.rfft2(rng.standard_normal((h, w))) * g, s=(h, w))
+    return (a / max(a.std(), 1e-9)).astype(np.float32)
+
+
+def _scratches(rng, h, w, count):
+    """thin tiling scratches, mostly along the surface's long directions like real wear"""
+    out = np.zeros((h, w), np.float32)
+    for _ in range(count):
+        n = int(rng.uniform(0.02, 0.16) * max(h, w))
+        a = rng.choice([0.0, np.pi / 2]) + rng.normal(0.0, 0.35)
+        s = np.arange(n, dtype=np.float32)
+        bend = rng.normal(0.0, 0.0006) * s * s
+        x = rng.uniform(0, w) + s * np.cos(a) - bend * np.sin(a)
+        y = rng.uniform(0, h) + s * np.sin(a) + bend * np.cos(a)
+        depth = rng.uniform(0.25, 1.0) * np.sin(np.pi * (s + 0.5) / max(n, 1)) ** 0.5
+        # split between the pixels it passes, so it isn't a staircase
+        x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+        fx, fy = x - x0, y - y0
+        for dx, dy, q in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+            np.maximum.at(out, ((y0 + dy) % h, (x0 + dx) % w), depth * q)
+    return out
+
+
+def grain(cls, metal, rough, h, w, seed):
+    """Fine surface detail, by kind of material: (heights in pixels, colour factor, roughness offset).
+    Bare metal is rolled and scratched, stone and rust are pitted, the rest has a faint texture. It averages to
+    nothing, so from a distance the surface looks as before."""
+    rng = np.random.default_rng(seed)
+    fine, pits = _noise(rng, h, w, 0.8, 0.8), _noise(rng, h, w, 2.2, 2.2)
+    wide = _noise(rng, h, w, w / 40.0, h / 40.0)
+    dull = smoothstep(0.55, 0.85, rough)
+    amount = {"stone": 1.6, "metal": 1.0, "ricochet": 1.0, "flesh": 0.4, "glass": 0.0, "liquid": 0.0}.get(cls, 0.7)
+    pit = -np.maximum(pits - 1.1, 0.0)
+    hgt = (0.05 * fine + 0.30 * pit) * (0.35 + 0.65 * dull)
+    tone = (0.012 * fine + 0.05 * (pit + 0.065)) * (0.35 + 0.65 * dull)
+    gloss = 0.035 * wide + 0.015 * fine
+    if cls in ("metal", "ricochet"):
+        s = _scratches(rng, h, w, int(h * w / 9000))
+        bare = 1.0 - 0.6 * dull
+        hgt -= 0.45 * s * bare
+        tone += 0.10 * (s - s.mean()) * bare
+        gloss -= 0.10 * (s - s.mean()) * bare
+        gloss += metal * 0.03 * _noise(rng, h, w, 10.0, 0.6)      # rolling marks
+    return hgt * amount, 1.0 + tone * amount, gloss * amount
+
+
 # --- step 4: roughness and metal ---------------------------------------------------------------------------
 
 # class: (can be metal, dullest roughness, glossiest roughness). The ends are measured values from
@@ -327,4 +398,36 @@ def base_color(color, spec, metal, wrap=True):
     lit = color * np.minimum(1.0 + 0.45 * level / own, 4.0)[..., None]
     lit = np.clip(lit, 0.0, 0.7)
     return color * (1.0 - m) + lit * m
+
+
+def same_brightness(old_color, old_spec, n, color, rough, metal):
+    """Doom 3's broad highlight added light to every surface; the PBR one is narrow, so walls and props came out
+    15 to 25 percent darker than the game they replace. Lights both versions from many sides, seen from many
+    sides, and returns how much brighter the colour map must be for the same average."""
+    W = np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+    def small(a):
+        return resize(a, 48, 48, True, Image.BOX).reshape(-1, a.shape[-1])
+
+    d = small(old_color) @ W
+    s = small(old_spec) @ W if old_spec is not None else np.zeros_like(d)
+    nn, c = normalize(small(n)), small(color) @ W
+    r, m = small(rough[..., None])[:, 0], small(metal[..., None])[:, 0]
+    rng = np.random.default_rng(1)
+    v = normalize(rng.standard_normal((160, 3)))
+    v[:, 2] = np.abs(v[:, 2])
+    was = now = 0.0
+    a2 = np.maximum(r, 0.045) ** 4
+    for l, e in zip(v[:80], v[80:]):
+        if e[2] < 0.25:
+            continue
+        h = (l + e) / np.linalg.norm(l + e)
+        nl, nh, nv = np.maximum(nn @ l, 0.0), np.clip(nn @ h, 0.0, 1.0), np.maximum(np.abs(nn @ e), 1e-4)
+        was += ((d + 2.0 * s * np.clip(4.0 * nh - 3.0, 0.0, 1.0) ** 2) * nl).mean()
+        ggx = a2 / (nh * nh * (a2 - 1.0) + 1.0) ** 2
+        vis = 0.5 / (nl * np.sqrt(nv * nv * (1.0 - a2) + a2) + nv * np.sqrt(nl * nl * (1.0 - a2) + a2) + 1e-5)
+        f0 = 0.04 + (c - 0.04) * m
+        F = f0 + (1.0 - f0) * (1.0 - e @ h) ** 5
+        now += ((c * (1.0 - m) * (1.0 - F) + F * ggx * vis) * nl).mean()
+    return float(np.clip(was / max(now, 1e-6), 1.0, 1.35))
 # End of Code Modification - D3R Texture Remaster
