@@ -80,6 +80,7 @@ typedef struct {
 	idAngles	angles;
 	idStr		name;
 	bool		monsters;	// spawn the crowd in front of it
+	idStr		commands;	// console commands on arrival, for effects that are not always on (trigger, spawn)
 } benchmarkView_t;
 
 typedef struct {
@@ -126,7 +127,7 @@ static idStr ViewFileName( const char *map ) {
 =================
 ReadViews
 
-One view per line: x y z pitch yaw roll "name"
+One view per line: x y z pitch yaw roll "name" ["console commands"]
 =================
 */
 static void ReadViews( void ) {
@@ -150,6 +151,13 @@ static void ReadViews( void ) {
 			return;
 		}
 		view.name = token;
+		if ( src.ReadToken( &token ) ) {
+			if ( token.type == TT_STRING ) {
+				view.commands = token;
+			} else {
+				src.UnreadToken( &token );
+			}
+		}
 		bench.views.Append( view );
 	}
 }
@@ -348,6 +356,7 @@ static void Benchmark_f( const idCmdArgs &args ) {
 		benchmarkView_t view = bench.views[listed ? bench.views.Num() - 1 : 0];
 		view.name = va( "%d monsters at %s", bench.monsters, view.name.c_str() );
 		view.monsters = true;
+		view.commands = "";		// a second trigger would switch the effect off again
 		bench.views.Append( view );
 	}
 	bench.tries = 0;
@@ -447,6 +456,9 @@ void Benchmark_Frame( void ) {
 			break;
 		case BENCHMARK_GO:
 			GoToView( view );
+			if ( bench.tries == 0 && view.commands.Length() ) {
+				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "%s\n", view.commands.c_str() ) );
+			}
 			if ( view.monsters && bench.tries == 0 ) {
 				SpawnMonsters( view );
 			}

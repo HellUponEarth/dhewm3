@@ -8,7 +8,8 @@ Measures what each drawing step costs the graphics card in the heavy places of a
 | `benchmarkAdd [name]` | while playing: adds the current view to the level's list |
 | `benchmarkStop` | ends a run early and writes down what it has |
 
-- **Views:** `benchmarks/<map>.txt`, one view per line (`x y z pitch yaw roll "name"`). Without a list, the run visits
+- **Views:** `benchmarks/<map>.txt`, one view per line (`x y z pitch yaw roll "name"`). Console commands in a second
+  pair of quotes run on arrival, such as `"trigger func_beam_1"` for an effect that is not always on. Without a list, the run visits
   places where people stand in the level, spread as far apart as possible, and looks in four directions at each
   (`com_benchmarkSpots`, default 12).
 - **Monsters:** a number after the map name fills a last view with that many `com_benchmarkMonster`.
