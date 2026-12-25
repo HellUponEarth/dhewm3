@@ -892,10 +892,12 @@ set(src_renderbump
 add_globbed_headers(src_renderbump "tools/compilers/renderbump")
 
 set(src_snd
+	sound/snd_acoustics.cpp # Code Modification - Ray Traced Sound
 	sound/snd_cache.cpp
 	sound/snd_decoder.cpp
 	sound/snd_efxfile.cpp
 	sound/snd_emitter.cpp
+	sound/snd_raytrace.cpp # Code Modification - Ray Traced Sound
 	sound/snd_shader.cpp
 	sound/snd_system.cpp
 	sound/snd_wavefile.cpp

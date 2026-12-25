@@ -323,6 +323,22 @@ void SoundSystemRestart_f( const idCmdArgs &args ) {
 	soundSystem->SetMute( false );
 }
 
+// Code Modification - Ray Traced Sound
+/*
+===============
+SoundTraceInfo_f
+===============
+*/
+static void SoundTraceInfo_f( const idCmdArgs &args ) {
+	const idSoundWorldLocal *sw = soundSystemLocal.currentSoundWorld;
+	if ( !sw || !sw->tracer || !idSoundTracer::IsEnabled() ) {
+		common->Printf( "ray traced sound is off (s_rayTracing 1 turns it on in a level)\n" );
+		return;
+	}
+	sw->tracer->PrintInfo( sw );
+}
+// End of Code Modification - Ray Traced Sound
+
 // DG: make this function callable from idSessionLocal::Frame() without having to
 // change the public idSoundSystem interface - that would break mod DLL compat,
 // and this is not relevant for gamecode.
@@ -555,6 +571,7 @@ void idSoundSystemLocal::Init() {
 	cmdSystem->AddCommand( "listSoundDecoders", ListSoundDecoders_f, CMD_FL_SOUND, "list active sound decoders" );
 	cmdSystem->AddCommand( "reloadSounds", SoundReloadSounds_f, CMD_FL_SOUND|CMD_FL_CHEAT, "reloads all sounds" );
 	cmdSystem->AddCommand( "testSound", TestSound_f, CMD_FL_SOUND | CMD_FL_CHEAT, "tests a sound", idCmdSystem::ArgCompletion_SoundName );
+	cmdSystem->AddCommand( "soundTraceInfo", SoundTraceInfo_f, CMD_FL_SOUND, "ray traced sound: shows the traced level, the room and every sound's way to the listener" );	// Code Modification - Ray Traced Sound
 	cmdSystem->AddCommand( "s_restart", SoundSystemRestart_f, CMD_FL_SOUND, "restarts the sound system" );
 }
 
