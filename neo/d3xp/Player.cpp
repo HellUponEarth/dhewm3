@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Tear.h"	// Code Modification - Deep Cuts: the mouse test mode
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
 const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
@@ -5114,6 +5115,12 @@ void idPlayer::UpdateWeapon( void ) {
 		StopFiring();
 		weapon.GetEntity()->LowerWeapon();
 		dragEntity.Update( this );
+	// Code Modification - Deep Cuts
+	} else if ( g_tearMouse.GetBool() ) {
+		StopFiring();
+		weapon.GetEntity()->LowerWeapon();
+		tearManager.Mouse( this );
+	// End of Code Modification - Deep Cuts
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();

@@ -111,6 +111,7 @@ extern idCVar	g_blobSize;
 extern idCVar	g_testHealthVision;
 extern idCVar	g_editEntityMode;
 extern idCVar	g_dragEntity;
+extern idCVar	g_tearMouse;	// Code Modification - Deep Cuts, in Tear.cpp
 extern idCVar	g_dragDamping;
 extern idCVar	g_dragShowSelection;
 extern idCVar	g_dropItemRotation;

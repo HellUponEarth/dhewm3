@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/Model.h"
+#include "renderer/CarveMesh.h"	// Code Modification - Deep Cuts
 
 // Code Modification - Shallow Water Simulation: Needed by the liquid model's height field image.
 class idImage;
@@ -207,6 +208,10 @@ private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
 	idList<idMD5Mesh>			meshes;
+	// Code Modification - Deep Cuts: of a carved model, see CarveMesh.h. The extra joints are the last ones in joints.
+	idList<carveExtra_t>		carveExtras;
+	idList<carveFlap_t>			carveFlaps;
+	// End of Code Modification - Deep Cuts
 
 	void						CalculateBounds( const idJointMat *joints );
 	void						GetFrameBounds( const renderEntity_t *ent, idBounds &bounds ) const;

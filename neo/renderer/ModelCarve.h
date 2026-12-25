@@ -40,6 +40,8 @@ const int MAX_CARVE_JOINTS = 256;
 
 typedef struct carveOp_s {
 	bool					split;			// false = remove hole, true = keep one side of cut
+	bool					slash;			// Code Modification - Deep Cuts: the hole is a slit with flaps; without a hole when extents.x is 0
+	carveSlash_t			flaps;
 	carveHole_t				hole;
 	carveCut_t				cut;
 	bool					keepFar;		// which side of the cut stays
@@ -84,6 +86,9 @@ typedef struct carveJob_s {
 	bool					tear;
 	carveHole_t				tearHole;
 	// End of Code Modification - Flesh Tearing
+	// Code Modification - Deep Cuts: plans the slit and puts it into ops[0]; canCut and findCut work on it
+	bool					slice;
+	carveSlice_t			blade;
 } carveJob_t;
 
 typedef struct carveHalf_s {
@@ -103,6 +108,9 @@ typedef struct carveResult_s {
 	carveHole_t				tearHole;		// as it was cut
 	softBody_t				soft;
 	// End of Code Modification - Flesh Tearing
+	sliceResult_t			sliced;			// Code Modification - Deep Cuts
+	carveHole_t				slit;			// as they were cut
+	carveSlash_t			flaps;
 	float					msec;			// work of the thread
 } carveResult_t;
 // End of Code Modification - Carving Thread
@@ -132,6 +140,11 @@ public:
 	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) = 0;
 	// End of Code Modification - Flesh Tearing
 	// End of Code Modification - Carving Thread
+
+	// Code Modification - Deep Cuts: a cut model has more joints than the one it was made from, these come last. The
+	// lists live as long as the model.
+	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list ) = 0;
+	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list ) = 0;
 };
 
 typedef idModelCarver *		( *modelCarverFunc_t )( void );

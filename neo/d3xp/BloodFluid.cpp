@@ -229,7 +229,7 @@ bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &o
 		return false;
 	}
 	idAnimator *animator = joint != INVALID_JOINT ? ent->GetAnimator() : NULL;
-	if ( animator && joint < animator->NumJoints() ) {
+	if ( animator && joint < animator->NumJoints() + animator->NumExtraJoints() ) {	// Code Modification - Deep Cuts
 		// same transform as idAnimatedEntity::UpdateDamageEffects()
 		const renderEntity_t *re = ent->GetRenderEntity();
 		if ( !animator->GetJointTransform( joint, gameLocal.time, origin, axis ) ) {

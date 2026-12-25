@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "gamesys/SaveGame.h"
 #include "Entity.h"
 #include "Game_local.h"
+#include "Tear.h"	// Code Modification - Deep Cuts
 
 #include "physics/Clip.h"
 
@@ -933,7 +934,13 @@ void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3
 			trace.c.contents = modelTrace.material->GetContentFlags();
 			trace.c.material = modelTrace.material;
 			// NOTE: trace.c.id will be the joint number
-			touch->id = JOINT_HANDLE_TO_CLIPMODEL_ID( modelTrace.jointNumber );
+			// Code Modification - Deep Cuts: damage groups and ragdolls only know the skeleton
+			jointHandle_t joint = (jointHandle_t)modelTrace.jointNumber;
+			if ( touch->entity && touch->entity->IsType( idAnimatedEntity::Type ) ) {
+				joint = idTearManager::BaseJoint( static_cast<const idAnimatedEntity *>( touch->entity ), joint );
+			}
+			touch->id = JOINT_HANDLE_TO_CLIPMODEL_ID( joint );
+			// End of Code Modification - Deep Cuts
 		}
 	}
 }

@@ -38,6 +38,8 @@ static const int	MAX_CAP_JOINTS		= 8;		// joints a cap vertex follows at most
 static const int	MAX_SUBDIVISIONS	= 6;
 static const float	WELD_DIST			= 0.02f;	// rim points of neighbouring meshes closer than this are one
 static const float	FLESH_TILE			= 14.0f;	// units one repeat of the flesh texture covers
+static const int	MAX_SKELETON		= 768;		// Code Modification - Deep Cuts: with the extra joints
+static const int	MAX_VERT_WEIGHTS	= 6;		// after a cut
 static const float	JOINT_FIELD			= 8.0f;		// turns a joint weight into a distance, see idField::Eval
 
 /*
@@ -93,6 +95,7 @@ public:
 	idMat3					invAxis;
 	idVec3					invExtents;
 	float					maxEdge;		// edges near the cut are split until they are shorter
+	float					longEdge;		// Code Modification - Deep Cuts: the same for edges along a slit
 	float					nearDist;		// unit space distance that counts as near
 
 	idField( const carveHole_t &h ) {
@@ -105,13 +108,19 @@ public:
 		const float smallest = Min( h.extents.x, Min( h.extents.y, h.extents.z ) );
 		maxEdge = idMath::ClampFloat( 0.6f, 2.5f, smallest * 0.5f );
 		nearDist = 1.3f;
+		// Code Modification - Deep Cuts: a slit is thin, so only the edges that go across it have to be this short. All of
+		// them would be ten thousand triangles per slit.
+		longEdge = maxEdge;
+		if ( h.extents.z == smallest && h.extents.z * 6.0f < Min( h.extents.x, h.extents.y ) ) {
+			longEdge = 2.0f;
+		}
 	}
 	idField( const carveCut_t &c, bool keepFarSide ) {
 		hole = NULL;
 		cut = &c;
 		keepFar = keepFarSide;
 		invert = false;
-		maxEdge = 1.75f;
+		maxEdge = longEdge = 1.75f;
 		nearDist = 2.0f;
 	}
 
@@ -147,6 +156,9 @@ public:
 		const idVec3 d = b - a;
 		if ( d.LengthSqr() < maxEdge * maxEdge ) {
 			return false;
+		}
+		if ( longEdge > maxEdge && idMath::Fabs( d * hole->axis[2] ) < maxEdge && d.LengthSqr() < longEdge * longEdge ) {
+			return false;		// Code Modification - Deep Cuts
 		}
 		if ( hole ) {
 			const idVec3 qa = ToUnit( a );
@@ -336,7 +348,7 @@ void idCarveModel::CutWeights( const idCarveMesh &mesh, const carveCut_t &cut, c
 		for ( int i = mesh.firstWeight[v]; i < mesh.firstWeight[v + 1]; i++ ) {
 			if ( farMask[ mesh.weights[i].joint ] ) {
 				f += mesh.weights[i].sw.w;
-			} else if ( mesh.weights[i].joint != cut.joint ) {
+			} else if ( Base( mesh.weights[i].joint ) != cut.joint ) {	// Code Modification - Deep Cuts: Base
 				o += mesh.weights[i].sw.w;
 			}
 		}
@@ -1388,6 +1400,44 @@ void idCarveModel::AddBone( const carveCut_t &cut, bool keepFar ) {
 	}
 }
 
+// Code Modification - Deep Cuts
+/*
+=====================
+idCarveModel::LimitWeights
+
+Each cut would add more joints to the vertexes around it. The ones with the least influence go; the vertex stays where it
+is in the bind pose. These are the last weights in the list, from first on.
+=====================
+*/
+void idCarveModel::LimitWeights( idList<carveWeight_t> &list, int first ) const {
+	if ( list.Num() - first <= MAX_VERT_WEIGHTS ) {
+		return;
+	}
+	for ( int i = first; i < first + MAX_VERT_WEIGHTS; i++ ) {
+		int best = i;
+		for ( int j = i + 1; j < list.Num(); j++ ) {
+			if ( list[j].sw.w > list[best].sw.w ) {
+				best = j;
+			}
+		}
+		const carveWeight_t w = list[i];
+		list[i] = list[best];
+		list[best] = w;
+	}
+	idVec3 p( 0.0f, 0.0f, 0.0f );
+	float left = 0.0f;
+	for ( int i = first + MAX_VERT_WEIGHTS; i < list.Num(); i++ ) {
+		const carveWeight_t &w = list[i];
+		p += w.sw.ToVec3() * jointAxis[w.joint] + jointOrigin[w.joint] * w.sw.w;
+		left += w.sw.w;
+	}
+	carveWeight_t &most = list[first];
+	most.sw.ToVec3() += ( p - jointOrigin[most.joint] * left ) * jointAxis[most.joint].Transpose();
+	most.sw.w += left;
+	list.SetNum( first + MAX_VERT_WEIGHTS, false );
+}
+// End of Code Modification - Deep Cuts
+
 /*
 =====================
 idCarveModel::Compact
@@ -1472,6 +1522,18 @@ bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJ
 	AddBone( cut, keepFar );
 
 	const idMat3 fallbackInverse = jointAxis[fallback].Transpose();
+	// Code Modification - Deep Cuts: skin that hangs on a flap stays on it
+	const int numBase = NumBase();
+	idList<int> newJoint;
+	newJoint.SetNum( jointParent.Num() );
+	for ( int j = 0; j < newJoint.Num(); j++ ) {
+		newJoint[j] = keepJoint[ Base( j ) ] ? j : fallback;
+		if ( j >= numBase && newJoint[j] == fallback ) {
+			const carveExtra_t extra = extras[ j - numBase ];
+			newJoint[j] = FindExtra( fallback, extra.flap, extra.num );
+		}
+	}
+	// End of Code Modification - Deep Cuts
 	for ( int m = 0; m < meshes.Num(); m++ ) {
 		idCarveMesh &mesh = *meshes[m];
 		if ( mesh.touched ) {
@@ -1479,13 +1541,13 @@ bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJ
 		}
 		for ( int i = 0; i < mesh.weights.Num(); i++ ) {
 			carveWeight_t &w = mesh.weights[i];
-			if ( keepJoint[w.joint] ) {
+			if ( newJoint[w.joint] == w.joint ) {
 				continue;
 			}
 			// the same bind pose position, expressed in the fallback joint
 			const idVec3 p = w.sw.ToVec3() * jointAxis[w.joint] + jointOrigin[w.joint] * w.sw.w;
 			w.sw.ToVec3() = ( p - jointOrigin[fallback] * w.sw.w ) * fallbackInverse;
-			w.joint = fallback;
+			w.joint = newJoint[w.joint];		// has the bind pose of fallback
 			mesh.touched = true;
 		}
 	}
@@ -1694,7 +1756,7 @@ int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds )
 		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
 			float w = 0.0f;
 			for ( int i = mesh.firstWeight[v]; i < mesh.firstWeight[v + 1]; i++ ) {
-				if ( joints[ mesh.weights[i].joint ] ) {
+				if ( joints[ Base( mesh.weights[i].joint ) ] ) {	// Code Modification - Deep Cuts: Base
 					w += mesh.weights[i].sw.w;
 				}
 			}
@@ -1967,6 +2029,8 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 			mesh.firstWeight[v + 1] = v + 1;
 		}
 	}
+	extras.Clear();			// Code Modification - Deep Cuts: the corners know them already
+	flaps.Clear();
 	jointAxis.SetNum( 2 );
 	jointOrigin.SetNum( 2 );
 	jointParent.SetNum( 2 );
@@ -2155,4 +2219,544 @@ void idCarveModel::AddStrands( const softBody_t &soft ) {
 	}
 }
 // End of Code Modification - Flesh Tearing
+
+/*
+===============================================================================
+
+	Code Modification - Deep Cuts: see carveSlash_t
+
+===============================================================================
+*/
+
+static float SmoothStep( float x ) {
+	x = idMath::ClampFloat( 0.0f, 1.0f, x );
+	return x * x * ( 3.0f - 2.0f * x );
+}
+
+// The joint that is base with these flaps on it. It is made when there is none; -1 = no room.
+int idCarveModel::FindExtra( int base, const int *chain, int num ) {
+	if ( num == 0 ) {
+		return base;
+	}
+	const int first = NumBase();
+	for ( int i = 0; i < extras.Num(); i++ ) {
+		if ( extras[i].base == base && extras[i].num == num && memcmp( extras[i].flap, chain, num * sizeof( chain[0] ) ) == 0 ) {
+			return first + i;
+		}
+	}
+	if ( num > MAX_FLAP_CHAIN || jointParent.Num() >= MAX_SKELETON ) {
+		return base;
+	}
+	carveExtra_t extra;
+	memset( &extra, 0, sizeof( extra ) );
+	extra.base = base;
+	extra.num = num;
+	memcpy( extra.flap, chain, num * sizeof( chain[0] ) );
+	extras.Append( extra );
+	const idMat3 axis = jointAxis[base];
+	const idVec3 origin = jointOrigin[base];
+	jointAxis.Append( axis );
+	jointOrigin.Append( origin );
+	// below its base, so that a cut above the bone takes both along
+	return jointParent.Append( base );
+}
+
+// the joint that has most of the vertex closest to p
+int idCarveModel::NearestJoint( const idVec3 &p ) const {
+	int joint = 0;
+	float nearest = 1e10f;
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		const idCarveMesh &mesh = *meshes[m];
+		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
+			const float dist = ( VertPos( mesh, v ) - p ).LengthSqr();
+			if ( dist >= nearest ) {
+				continue;
+			}
+			nearest = dist;
+			int w = mesh.firstWeight[v];
+			for ( int i = w + 1; i < mesh.firstWeight[v + 1]; i++ ) {
+				if ( mesh.weights[i].sw.w > mesh.weights[w].sw.w ) {
+					w = i;
+				}
+			}
+			joint = mesh.weights[w].joint;
+		}
+	}
+	return joint;
+}
+
+/*
+=====================
+idCarveModel::PlanSlash
+=====================
+*/
+bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveHole_t &slit, carveSlash_t &slash, sliceResult_t &out ) const {
+	const float FAR_AWAY = 900.0f;
+	memset( &out, 0, sizeof( out ) );
+	memset( &slash, 0, sizeof( slash ) );
+	const idBounds area = idBounds( in.point ).Expand( 72.0f );
+	idList<idVec3> corners;
+	corners.SetGranularity( 8192 );
+	for ( int m = 0; m < meshes.Num(); m++ ) {
+		const idCarveMesh &mesh = *meshes[m];
+		if ( !mesh.capped || mesh.whole != CARVE_WHOLE_NO || mesh.kind != CARVE_SKIN ) {
+			continue;
+		}
+		idList<idVec3> pos;
+		pos.SetNum( mesh.NumVerts() );
+		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
+			pos[v] = VertPos( mesh, v );
+		}
+		for ( int t = 0; t < mesh.tris.Num(); t += 3 ) {
+			if ( area.ContainsPoint( pos[ mesh.tris[t] ] ) ) {
+				corners.Append( pos[ mesh.tris[t] ] );
+				corners.Append( pos[ mesh.tris[t + 1] ] );
+				corners.Append( pos[ mesh.tris[t + 2] ] );
+			}
+		}
+	}
+	const idVec3 through = in.through;
+	float thick = ExitDistance( corners, in.point - through, through, 1.3f ) - 1.0f;
+	if ( thick > FAR_AWAY || thick < 0.8f ) {
+		if ( in.prev < 0 ) {
+			return false;
+		}
+		thick = 6.0f;
+	}
+	const idVec3 middle = in.point + through * ( thick * 0.5f );
+	idVec3 dir = in.dir;
+	idVec3 start;
+	if ( in.prev >= 0 ) {
+		start = in.last.tip;
+		slash.depth = in.last.depth;
+		out.opens = in.last.sides != 0;
+	} else if ( in.open ) {
+		start = middle - dir * 5.0f;
+		out.opens = true;
+	} else {
+		float entry = ExitDistance( corners, middle, -dir, 0.05f );
+		if ( in.anyDir ) {
+			const idVec3 side = through.Cross( in.dir );
+			for ( int i = 0; i < 2; i++ ) {
+				const idVec3 d = i ? side : -side;
+				const float dist = ExitDistance( corners, middle, -d, 0.05f );
+				if ( dist >= entry ) {
+					continue;
+				}
+				// not lengthwise through an arm that is held out
+				bool limb = false;
+				for ( int joint = Base( NearestJoint( middle - d * dist ) ); joint >= 0; joint = jointParent[joint] ) {
+					for ( int l = 0; l < in.numLimbs; l++ ) {
+						limb |= in.limb[l] == joint && in.limbMode[l] == SLASH_LIMB_RIGID;
+					}
+				}
+				if ( !limb ) {
+					entry = dist;
+					dir = d;
+				}
+			}
+		}
+		out.opens = entry <= in.maxEntry;
+		start = out.opens ? middle - dir * entry : middle - dir;
+	}
+	// the end of it. A blade that goes on is where it was plus its way, a new one starts where it touches.
+	const idVec3 from = in.prev >= 0 ? start : middle;
+	const float room = ExitDistance( corners, from, dir, 0.05f );
+	float length = in.length;
+	if ( room < length + 1.2f ) {
+		length = room;
+		out.through = true;
+	}
+	idVec3 tip = from + dir * length;
+	// back to the middle of the body, which can be thinner or bent here
+	const idVec3 inside = from + dir * ( length * ( out.through ? 0.5f : 1.0f ) );
+	const float front = ExitDistance( corners, inside, -through, 0.02f ), back = ExitDistance( corners, inside, through, 0.02f );
+	if ( front < 60.0f && back < 60.0f ) {
+		thick = Max( thick, front + back );
+		if ( !out.through ) {
+			tip += through * ( ( back - front ) * 0.5f );
+		}
+	}
+	idVec3 way = tip - start;
+	const float full = way.Normalize();
+	if ( full < 0.5f ) {
+		return false;
+	}
+	way -= through * ( way * through );
+	way.Normalize();
+	const idVec3 normal = through.Cross( way );
+
+	const float half = full * 0.5f;
+	slit.center = ( start + tip ) * 0.5f;
+	slit.axis[0] = through;
+	slit.axis[1] = way;
+	slit.axis[2] = normal;
+	// Pointed like a blade, it has to be a good deal longer and deeper than the cut for the ends to go all the way
+	// through the body as well. A gash that can't open is wider, or nobody would see it.
+	slit.extents.Set( thick * 0.95f + 1.0f, half * 1.35f + 0.8f, out.opens ? 0.4f : 0.9f );
+	slit.noise = 0.12f;
+	slit.seed = in.prev + 2 + (int)( idMath::Fabs( in.point.x * 31.0f + in.point.z * 17.0f ) );
+
+	slash.tip = tip;
+	slash.dir = way;
+	slash.normal = normal;
+	slash.ramp = idMath::ClampFloat( 3.0f, 7.0f, full );
+	slash.depth += full;
+	slash.prev = in.prev;
+	slash.sides = out.opens ? 3 : 0;
+	slash.link = -1;
+	const float left = out.through ? 0.0f : ExitDistance( corners, tip, way, 0.05f );
+	out.coverage = left < 60.0f ? slash.depth / ( slash.depth + left ) : 0.0f;
+
+	// a bone that the cut went across: the part below it hangs down
+	float best = 1000.0f;
+	const float reach = out.opens ? slash.depth + 1.5f : full;
+	for ( int c = 1; c < NumBase(); c++ ) {
+		const int p = jointParent[c];
+		if ( p < 0 || !canCut[c] || !out.opens ) {
+			continue;
+		}
+		idVec3 bone = jointOrigin[c] - jointOrigin[p];
+		const float len = bone.Normalize();
+		const float along = bone * normal;
+		if ( len < 0.5f || idMath::Fabs( along ) < 0.6f ) {
+			continue;
+		}
+		const float at = ( ( tip - jointOrigin[p] ) * normal ) / along;
+		if ( at < 0.0f || at > len ) {
+			continue;
+		}
+		const idVec3 q = jointOrigin[p] + bone * at - tip;
+		const float behind = -( q * way );
+		if ( behind < -0.5f || behind > reach || idMath::Fabs( q * through ) > thick ) {
+			continue;
+		}
+		if ( behind < best ) {
+			best = behind;
+			slash.child = c;
+			slash.sides = 1;
+			slash.normal = along > 0.0f ? normal : -normal;
+		}
+	}
+	out.sever = slash.child > 0 && ( out.through || out.coverage > 0.74f );
+
+	// what the cut goes through moves with its flesh, other limbs as a whole
+	slash.numLimbs = in.numLimbs;
+	for ( int i = 0; i < in.numLimbs; i++ ) {
+		slash.limb[i] = in.limb[i];
+		slash.limbMode[i] = in.limbMode[i];
+		if ( in.prev >= 0 && i < in.last.numLimbs && in.last.limb[i] == in.limb[i] && in.last.limbMode[i] == SLASH_LIMB_OWN ) {
+			slash.limbMode[i] = SLASH_LIMB_OWN;
+		}
+	}
+	const idVec3 ends[2] = { start + way * Min( half, 1.0f ), tip };
+	for ( int e = 0; e < 2; e++ ) {
+		int joint = Base( NearestJoint( ends[e] ) );
+		for ( ; joint >= 0; joint = jointParent[joint] ) {
+			for ( int i = 0; i < slash.numLimbs; i++ ) {
+				if ( slash.limb[i] == joint ) {
+					slash.limbMode[i] = SLASH_LIMB_OWN;
+				}
+			}
+		}
+	}
+	out.cut = true;
+	return true;
+}
+
+/*
+=====================
+idCarveModel::CutAtSlit
+=====================
+*/
+bool idCarveModel::CutAtSlit( const carveHole_t &slit, const carveSlash_t &slash, carveCut_t &cut ) const {
+	if ( slash.child <= 0 ) {
+		return false;
+	}
+	cut = carveCut_t();
+	cut.child = slash.child;
+	cut.joint = jointParent[slash.child];
+	idVec3 bone = jointOrigin[cut.child] - jointOrigin[cut.joint];
+	bone.Normalize();
+	cut.normal = slash.normal;
+	const float along = bone * slash.normal;
+	cut.point = jointOrigin[cut.joint] + bone * ( ( ( slash.tip - jointOrigin[cut.joint] ) * slash.normal ) / Max( along, 0.1f ) );
+	cut.gapStart = cut.point - bone * 0.4f;
+	cut.gapEnd = cut.point + bone * 0.4f;
+	cut.boneAtStart = cut.boneAtEnd = true;
+	cut.seed = slit.seed;
+	cut.boneRadius = idMath::ClampFloat( 0.35f, 2.0f, 0.2f * LimbRadius( cut ) );
+	return CheckCut( cut );
+}
+
+/*
+=====================
+idCarveModel::Slash
+
+Every weight of the skin and flesh is shared out between the joint it had and that joint with the new flap on it.
+=====================
+*/
+void idCarveModel::Slash( const carveSlash_t &slash ) {
+	const int firstFlap = flaps.Num();
+	for ( int side = 0; side < 2; side++ ) {
+		carveFlap_t flap;
+		memset( &flap, 0, sizeof( flap ) );
+		flap.tip = slash.tip;
+		flap.link = slash.link >= 0 ? slash.link * 2 + side : -1;
+		flap.limit = slash.child > 0 ? 1.4f : 0.8f;
+		// it opens towards its own side; what hangs on a cut bone folds back from where the blade went in
+		flap.axis = slash.child > 0 ? slash.normal.Cross( slash.dir ) : ( -slash.dir ).Cross( side ? -slash.normal : slash.normal );
+		flap.axis.Normalize();
+		flap.center = flap.probe = slash.tip;
+		flaps.Append( flap );
+	}
+	if ( slash.sides == 0 ) {
+		return;
+	}
+	const int numJoints = jointParent.Num(), numBase = NumBase();
+	int j, m, v, i;
+
+	// Flaps that carry the place of the tip carry the new ones as well, all the others hang on them.
+	const int tipJoint = NearestJoint( slash.tip );
+	carveExtra_t none;
+	memset( &none, 0, sizeof( none ) );
+	const carveExtra_t outer = tipJoint < numBase || slash.link >= 0 ? none : extras[tipJoint - numBase];
+	flaps[firstFlap].joint = flaps[firstFlap + 1].joint = Base( tipJoint );
+
+	idList<byte> farMask, mask;
+	JointMask( slash.child > 0 ? slash.child : -1, farMask );
+	idList<int> limb, side;
+	limb.SetNum( numJoints );
+	side.SetNum( numJoints );		// of the cut that goes on here, -1 = the plane decides
+	for ( j = 0; j < numJoints; j++ ) {
+		limb[j] = -1;
+		side[j] = -1;
+		const carveExtra_t &extra = j < numBase ? none : extras[j - numBase];
+		for ( i = 0; i < extra.num && slash.prev >= 0; i++ ) {
+			if ( extra.flap[i] / 2 == slash.prev ) {
+				side[j] = extra.flap[i] & 1;
+			}
+		}
+	}
+	if ( slash.prev >= 0 && firstFlap > slash.prev * 2 && slash.child == 0 ) {
+		// both normals point to the same side unless the blade turned around
+		const idVec3 before = ( -flaps[slash.prev * 2].axis ).Cross( slash.dir );
+		if ( before * slash.normal < 0.0f ) {
+			for ( j = 0; j < numJoints; j++ ) {
+				side[j] = side[j] < 0 ? -1 : 1 - side[j];
+			}
+		}
+	}
+	for ( i = 0; i < slash.numLimbs && i < MAX_SLASH_LIMBS; i++ ) {
+		if ( slash.limb[i] < 0 || slash.limb[i] >= numBase ) {
+			continue;
+		}
+		JointMask( slash.limb[i], mask );
+		for ( j = 0; j < numJoints; j++ ) {
+			limb[j] = mask[j] ? i : limb[j];
+		}
+	}
+	const int cutJoint = slash.child > 0 && slash.child < numBase ? jointParent[slash.child] : -1;
+
+	idList<int> newJoint[2];
+	newJoint[0].SetNum( numJoints );
+	newJoint[1].SetNum( numJoints );
+	for ( j = 0; j < numJoints; j++ ) {
+		newJoint[0][j] = newJoint[1][j] = -1;
+	}
+	float total[2] = { 0.0f, 0.0f }, farthest[2] = { 0.0f, 0.0f };
+	idVec3 sum[2];
+	sum[0].Zero();
+	sum[1].Zero();
+
+	for ( m = 0; m < meshes.Num(); m++ ) {
+		idCarveMesh &mesh = *meshes[m];
+		const int numVerts = mesh.NumVerts();
+		idList<int> firstWeight;
+		idList<carveWeight_t> weights;
+		firstWeight.SetGranularity( 2048 );
+		firstWeight.SetNum( numVerts + 1 );
+		weights.SetGranularity( 65536 );
+		weights.Resize( mesh.weights.Num() + mesh.weights.Num() / 4 + 1024 );		// growing it in steps took as long as all the rest
+		firstWeight[0] = 0;
+		bool changed = false;
+		idList<signed char> onSide;		// -1, or the flap that has nearly all of the vertex
+		onSide.SetNum( numVerts );
+		idVec3 whole( 0.0f, 0.0f, 0.0f );
+		for ( v = 0; v < numVerts; v++ ) {
+			idVec3 p = VertPos( mesh, v );
+			// eyes and sprites must not be bent
+			const int group = mesh.whole == CARVE_WHOLE_MESH ? numVerts : mesh.whole == CARVE_WHOLE_QUADS ? 4 : 1;
+			if ( group > 1 ) {
+				if ( v % group == 0 ) {
+					whole.Zero();
+					const int num = Min( group, numVerts - v );
+					for ( i = 0; i < num; i++ ) {
+						whole += VertPos( mesh, v + i ) * ( 1.0f / num );
+					}
+				}
+				p = whole;
+			}
+			float held[2] = { 0.0f, 0.0f };
+			for ( int w = mesh.firstWeight[v]; w < mesh.firstWeight[v + 1]; w++ ) {
+				const carveWeight_t &weight = mesh.weights[w];
+				idVec3 at = p;
+				float share;
+				int s = 0;
+				j = weight.joint;
+				if ( slash.all ) {
+					share = 1.0f;
+				} else if ( slash.child > 0 ) {
+					const idVec3 d = p - slash.tip;
+					const float beyond = d * slash.normal, behind = -( d * slash.dir );
+					if ( farMask[j] ) {
+						// right at the cut its own joint takes over
+						share = SmoothStep( Max( beyond, behind ) / slash.ramp );
+						share = beyond > slash.ramp ? 1.0f : share;
+					} else {
+						share = Base( j ) == cutJoint && beyond > 0.0f ? SmoothStep( Max( beyond, behind ) / slash.ramp ) : 0.0f;
+					}
+				} else {
+					if ( limb[j] >= 0 && slash.limbMode[ limb[j] ] != SLASH_LIMB_OWN ) {
+						if ( slash.limbMode[ limb[j] ] == SLASH_LIMB_FIXED ) {
+							weights.Append( weight );
+							continue;
+						}
+						at = jointOrigin[ slash.limb[ limb[j] ] ];
+					}
+					const idVec3 d = at - slash.tip;
+					const float beside = d * slash.normal;
+					s = side[j] >= 0 ? side[j] : beside < 0.0f;
+					// the flesh far to the side of a short cut stays where it is
+					const float wide = slash.depth * 0.6f;
+					share = SmoothStep( -( d * slash.dir ) / slash.ramp ) * ( 1.0f - SmoothStep( ( idMath::Fabs( beside ) - wide ) / ( slash.depth * 1.4f + 5.0f ) ) );
+					if ( limb[j] >= 0 && slash.limbMode[ limb[j] ] == SLASH_LIMB_RIGID ) {
+						share = share > 0.5f ? 1.0f : 0.0f;		// half of a hand can't go along
+					}
+				}
+				if ( share < 0.01f || !( slash.sides & ( 1 << s ) ) ) {
+					weights.Append( weight );
+					continue;
+				}
+				if ( newJoint[s][j] < 0 ) {
+					const carveExtra_t old = j < numBase ? none : extras[j - numBase];
+					int common = 0;
+					while ( common < old.num && common < outer.num && old.flap[common] == outer.flap[common] ) {
+						common++;
+					}
+					int chain[MAX_FLAP_CHAIN + 1];
+					memcpy( chain, old.flap, common * sizeof( chain[0] ) );
+					chain[common] = firstFlap + s;
+					memcpy( chain + common + 1, old.flap + common, ( old.num - common ) * sizeof( chain[0] ) );
+					newJoint[s][j] = old.num < MAX_FLAP_CHAIN ? FindExtra( Base( j ), chain, old.num + 1 ) : j;
+					if ( newJoint[s][j] < numBase ) {
+						newJoint[s][j] = j;		// no room for another one
+					}
+				}
+				const float part = weight.sw.w * share;
+				total[s] += part;
+				held[s] += part;
+				sum[s] += p * part;
+				if ( share > 0.9f && ( p - slash.tip ).LengthSqr() > farthest[s] ) {
+					farthest[s] = ( p - slash.tip ).LengthSqr();
+					flaps[firstFlap + s].probe = p;
+				}
+				changed = true;
+				carveWeight_t moved = weight;
+				moved.joint = newJoint[s][j];
+				moved.sw *= share;
+				weights.Append( moved );
+				if ( share < 0.99f ) {
+					moved = weight;
+					moved.sw *= 1.0f - share;
+					weights.Append( moved );
+				} else {
+					weights[ weights.Num() - 1 ].sw = weight.sw;
+				}
+			}
+			LimitWeights( weights, firstWeight[v] );
+			firstWeight[v + 1] = weights.Num();
+			onSide[v] = held[0] > 0.5f ? 0 : held[1] > 0.5f ? 1 : -1;
+		}
+		if ( changed && slash.child <= 0 && !slash.all && mesh.whole == CARVE_WHOLE_NO ) {
+			// Slits that follow each other leave a bit of flesh between them here and there. It would stretch from one half to the
+			// other like a sheet; it tears.
+			int numTris = 0;
+			for ( i = 0; i < mesh.tris.Num(); i += 3 ) {
+				const signed char a = onSide[ mesh.tris[i] ], b = onSide[ mesh.tris[i + 1] ], c = onSide[ mesh.tris[i + 2] ];
+				if ( ( a == 0 || b == 0 || c == 0 ) && ( a == 1 || b == 1 || c == 1 ) ) {
+					continue;
+				}
+				mesh.tris[numTris++] = mesh.tris[i];
+				mesh.tris[numTris++] = mesh.tris[i + 1];
+				mesh.tris[numTris++] = mesh.tris[i + 2];
+			}
+			mesh.tris.SetNum( numTris, false );
+		}
+		if ( changed ) {
+			mesh.firstWeight = firstWeight;
+			mesh.weights = weights;
+			mesh.firstWeight.SetGranularity( 2048 );
+			mesh.weights.SetGranularity( 8192 );
+			mesh.touched = true;
+		}
+	}
+
+	// A cut that goes on down the body puts all the flesh of the older flaps on new ones, and their joints are left without
+	// any. The new joints take over those places: the skeleton stays small, and what sticks to the flesh stays on it.
+	if ( jointParent.Num() > numJoints ) {
+		const int numNew = jointParent.Num();
+		idList<bool> inUse;
+		idList<int> remap;
+		inUse.SetNum( numNew );
+		remap.SetNum( numNew );
+		for ( j = 0; j < numNew; j++ ) {
+			inUse[j] = false;
+			remap[j] = j;
+		}
+		for ( m = 0; m < meshes.Num(); m++ ) {
+			for ( i = 0; i < meshes[m]->weights.Num(); i++ ) {
+				inUse[ meshes[m]->weights[i].joint ] = true;
+			}
+		}
+		for ( j = numBase; j < numJoints; j++ ) {
+			for ( int s = 0; s < 2 && !inUse[j]; s++ ) {
+				const int from = newJoint[s][j];
+				if ( from >= numJoints && remap[from] == from ) {
+					extras[j - numBase] = extras[from - numBase];
+					remap[from] = j;
+					inUse[j] = true;
+				}
+			}
+		}
+		int count = numJoints;
+		for ( j = numJoints; j < numNew; j++ ) {
+			if ( remap[j] != j ) {
+				continue;
+			}
+			extras[count - numBase] = extras[j - numBase];
+			jointParent[count] = jointParent[j];
+			jointAxis[count] = jointAxis[j];
+			jointOrigin[count] = jointOrigin[j];
+			remap[j] = count++;
+		}
+		extras.SetNum( count - numBase, false );
+		jointParent.SetNum( count, false );
+		jointAxis.SetNum( count, false );
+		jointOrigin.SetNum( count, false );
+		for ( m = 0; m < meshes.Num(); m++ ) {
+			for ( i = 0; i < meshes[m]->weights.Num(); i++ ) {
+				meshes[m]->weights[i].joint = remap[ meshes[m]->weights[i].joint ];
+			}
+		}
+	}
+	for ( int s = 0; s < 2; s++ ) {
+		carveFlap_t &flap = flaps[firstFlap + s];
+		flap.used = total[s] > 4.0f;
+		if ( flap.used ) {
+			flap.center = sum[s] * ( 1.0f / total[s] );
+		}
+	}
+}
+// End of Code Modification - Deep Cuts
 // End of Code Modification - Carving
