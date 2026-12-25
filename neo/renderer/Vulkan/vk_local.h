@@ -439,6 +439,10 @@ void					VK_Graph_Begin( void );
 int						VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void *data );
 // pass may only start once mustFinish (an earlier pass on the other queue) finished
 void					VK_Graph_DependsOn( int pass, int mustFinish );
+// Code Modification - Async BLAS Builds: an async pass whose time the frame has to wait for as far as the graphics passes beside it are
+// shorter; the dynamic resolution counts that part
+void					VK_Graph_CountAsync( int pass );
+// End of Code Modification - Async BLAS Builds
 // records all passes and submits them after the commands the frame list recorded so far
 void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
@@ -499,11 +503,13 @@ typedef struct {
 	uint32_t	firstMeshlet;	// in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
 	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
 	uint32_t	numFullMeshlets;	// Code Modification - Cluster LOD
-	uint32_t	pad[2];
+	uint32_t	firstBounds;	// Code Modification - Posed Clusters: VK_GEOMETRY_POSED_CLUSTERS
+	uint32_t	pad;
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
 const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
+const uint32_t VK_GEOMETRY_POSED_CLUSTERS	= 8;	// Code Modification - Posed Clusters: the clusters' bounds follow the pose, vk_poseclusters.cpp
 const uint32_t VK_GEOMETRY_CLUSTER_LOD	= 4;	// Code Modification - Cluster LOD: holds coarser versions of its pieces too
 
 const int VK_MESHLET_MAX_VERTS			= 64;
@@ -557,7 +563,7 @@ typedef struct {
 	uint32_t	persistentId;	// stable across frames, indexes the last frame visibility bits
 	uint32_t	alphaTexture;	// perforated: bindless slot | sampler << 24
 	float		alphaRef;		// perforated: alpha test reference
-	uint32_t	pad;
+	uint32_t	area;			// Code Modification - Light Reach: the area of the level this is the geometry of + 1, 0 = anything else
 	// Code Modification - Alpha Textures: perforated: the alpha tested stage's texture matrix (s and t rows)
 	float		alphaMatrix[2][4];
 	// End of Code Modification - Alpha Textures
@@ -918,7 +924,8 @@ typedef struct {
 	uint32_t	flags;				// VK_LIGHT_*
 	uint32_t	pad;				// Code Modification - Lumen GI: which light and stage this is, the same every frame (CPU only)
 	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
-	float		depthRange[4];		// min, max view distance of the light volume
+	float		depthRange[2];		// min, max view distance of the light volume
+	uint32_t	areas[2];			// Code Modification - Light Reach: viewLight_t::reachAreas
 	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix (LightContains)
 	float		volumeS[4];
 	float		volumeT[4];
@@ -1221,6 +1228,23 @@ void					VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts
 							const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out );
 
 // Code Modification - Cluster LOD (vk_clusterlod.cpp)
+// Code Modification - Posed Clusters
+typedef struct {
+	vkRange_t	meshlets, verts, tris;
+} vkMeshletRanges_t;
+bool					VK_Scene_AddMeshlets( const vkMeshletData_t &data, vkMeshletRanges_t &ranges );	// false = the pools are full
+void					VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges );	// at once: no frame in flight may use them
+void					VK_PoseClusters_Init( void );
+void					VK_PoseClusters_Shutdown( void );
+void					VK_PoseClusters_Clear( void );
+void					VK_PoseClusters_BeginView( void );
+bool					VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *indexes, uint32_t numIndexes, uint64_t poseKey, uint64_t version,
+							uint32_t firstVertex, vkGpuGeometry_t &g );
+void					VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices );
+void					VK_PoseClusters_Record( nvrhi::ICommandList *cmd );
+nvrhi::IBuffer *		VK_PoseClusters_Bounds( void );
+int						VK_PoseClusters_ViewJobs( void );
+// End of Code Modification - Posed Clusters
 void					VK_ClusterLod_Init( void );
 void					VK_ClusterLod_Shutdown( void );
 bool					VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes );

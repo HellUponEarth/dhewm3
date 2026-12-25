@@ -90,6 +90,7 @@ typedef struct {
 	int							waitFor[4];		// passes on the other queue, -1 = unused
 	nvrhi::CommandListHandle	lists[VK_MAX_FRAMES];	// per frame slot, reused
 	uint64_t					submitted;		// submission instance once submitted, 0 = not yet
+	bool						countAsync;		// Code Modification - Async BLAS Builds
 	int							timer;			// Code Modification - Vulkan Renderer Dynamic Resolution Fix: its timed span, -1 = none
 } vkGraphPass_t;
 
@@ -115,6 +116,7 @@ static struct {
 	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
 	bool						spanDetail[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Benchmark: not part of the frame's sum
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
+	byte						spanBeside[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Async BLAS Builds: 1 = async work the frame waits for, 2 = graphics passes that run beside it
 } vkg;
 
 /*
@@ -189,9 +191,18 @@ int VK_Graph_AddPass( const char *name, vkQueue_t queue, vkPassFunc_t func, void
 		pass.waitFor[i] = -1;
 	}
 	pass.submitted = 0;
+	pass.countAsync = false;	// Code Modification - Async BLAS Builds
 	pass.timer = -1;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	return vkg.numPasses++;
 }
+
+// Code Modification - Async BLAS Builds
+void VK_Graph_CountAsync( int pass ) {
+	if ( pass >= 0 && pass < vkg.numPasses ) {
+		vkg.passes[pass].countAsync = true;
+	}
+}
+// End of Code Modification - Async BLAS Builds
 
 void VK_Graph_DependsOn( int pass, int mustFinish ) {
 	if ( pass < 0 || mustFinish < 0 || pass >= vkg.numPasses || mustFinish >= pass ) {
@@ -270,6 +281,30 @@ void VK_Graph_Execute( void ) {
 
 	// command lists are created on the main thread (device calls), recording may be spread over workers
 	nvrhi::ICommandList *lists[VK_MAX_PASSES];
+	// Code Modification - Async BLAS Builds: from the pass it waits for up to the first graphics pass that waits for async work
+	int besideFirst = VK_MAX_PASSES, besideLast = -1;
+	for ( int i = 0; i < vkg.numPasses; i++ ) {
+		const vkGraphPass_t &pass = vkg.passes[i];
+		if ( pass.countAsync && VK_NvrhiQueue( pass.queue ) == nvrhi::CommandQueue::Compute ) {
+			besideFirst = 0;
+			for ( int w = 0; w < 4; w++ ) {
+				besideFirst = Max( besideFirst, pass.waitFor[w] + 1 );
+			}
+			besideLast = vkg.numPasses - 1;
+		}
+	}
+	for ( int i = besideFirst; i <= besideLast; i++ ) {
+		if ( VK_NvrhiQueue( vkg.passes[i].queue ) != nvrhi::CommandQueue::Graphics ) {
+			continue;
+		}
+		for ( int w = 0; w < 4; w++ ) {
+			const int dep = vkg.passes[i].waitFor[w];
+			if ( dep >= 0 && VK_NvrhiQueue( vkg.passes[dep].queue ) == nvrhi::CommandQueue::Compute ) {
+				besideLast = i - 1;
+			}
+		}
+	}
+	// End of Code Modification - Async BLAS Builds
 	for ( int i = 0; i < vkg.numPasses; i++ ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
 		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the graphics queue's passes count toward
@@ -277,6 +312,20 @@ void VK_Graph_Execute( void ) {
 		// Code Modification - Benchmark: while passes are being measured, async compute gets a time too, outside the sum
 		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name )
 			: VK_Graph_TakeDetailSpan( vkg.passes[i].name );
+		// Code Modification - Async BLAS Builds
+		if ( vkg.passes[i].countAsync && vkg.passes[i].timer < 0 ) {
+			vkg.passes[i].timer = VK_Graph_TakeSpan( vkg.passes[i].name );
+		}
+		if ( vkg.passes[i].timer >= 0 && besideLast >= 0 ) {
+			const int span = vkg.passes[i].timer;
+			if ( VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ) {
+				vkg.spanBeside[vkr.frameIndex][span] = i >= besideFirst && i <= besideLast ? 2 : 0;
+			} else if ( vkg.passes[i].countAsync ) {
+				vkg.spanDetail[vkr.frameIndex][span] = true;
+				vkg.spanBeside[vkr.frameIndex][span] = 1;
+			}
+		}
+		// End of Code Modification - Async BLAS Builds
 		// End of Code Modification - Benchmark
 		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
@@ -304,6 +353,16 @@ void VK_Graph_Execute( void ) {
 			if ( VK_NvrhiQueue( pass.queue ) != batchQueue ) {
 				flush = true;
 			}
+			// Code Modification - Async BLAS Builds: a batch signals when all of it is done. The scene upload alone lets the async
+			// queue start while the graphics queue goes on with the visibility buffer and the materials.
+			for ( int j = i; j < vkg.numPasses && !flush; j++ ) {
+				if ( vkg.passes[j].countAsync && VK_NvrhiQueue( vkg.passes[j].queue ) != batchQueue ) {
+					for ( int w = 0; w < 4; w++ ) {
+						flush = flush || vkg.passes[j].waitFor[w] == i - 1;
+					}
+				}
+			}
+			// End of Code Modification - Async BLAS Builds
 			// a pass that waits for the other queue starts a new batch, the wait goes in front of it
 			for ( int w = 0; w < 4 && !flush; w++ ) {
 				int dep = pass.waitFor[w];
@@ -407,6 +466,7 @@ int VK_Graph_TakeSpan( const char *name ) {
 	}
 	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;	// Code Modification - Vulkan Renderer Pass Times
 	vkg.spanDetail[slot][vkg.spansUsed[slot]] = false;	// Code Modification - Benchmark
+	vkg.spanBeside[slot][vkg.spansUsed[slot]] = 0;	// Code Modification - Async BLAS Builds
 	return vkg.spansUsed[slot]++;
 }
 
@@ -651,12 +711,17 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	}
 	float ms = 0.0f;
 	bool complete = !lost;
+	float asyncMs = 0.0f, besideMs = 0.0f;	// Code Modification - Async BLAS Builds
 	float spanMs[VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
 	for ( int i = 0; i < used; i++ ) {
 		nvrhi::ITimerQuery *timer = vkg.spanTimers[frameIndex][i];
 		spanMs[i] = 0.0f;
 		if ( vkr.device->pollTimerQuery( timer ) ) {
 			spanMs[i] = vkr.device->getTimerQueryTime( timer ) * 1000.0f;
+			// Code Modification - Async BLAS Builds
+			asyncMs += vkg.spanBeside[frameIndex][i] == 1 ? spanMs[i] : 0.0f;
+			besideMs += vkg.spanBeside[frameIndex][i] == 2 ? spanMs[i] : 0.0f;
+			// End of Code Modification - Async BLAS Builds
 			// Code Modification - Benchmark: details are part of another span or of another queue
 			if ( !vkg.spanDetail[frameIndex][i] ) {
 				ms += spanMs[i];
@@ -667,6 +732,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		}
 		vkr.device->resetTimerQuery( timer );
 	}
+	ms += Max( asyncMs - besideMs, 0.0f );	// Code Modification - Async BLAS Builds: what the graphics queue had to wait
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}

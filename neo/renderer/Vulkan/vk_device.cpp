@@ -1654,6 +1654,7 @@ static void VK_Cleanup( void ) {
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
 	VK_Skin_Shutdown();		// Code Modification - GPU Skinning
 	VK_Relief_Shutdown();	// Code Modification - Texture Relief
+	VK_PoseClusters_Shutdown();	// Code Modification - Posed Clusters
 	VK_ClusterLod_Shutdown();	// Code Modification - Cluster LOD
 	VK_Lod_Shutdown();		// Code Modification - Mesh LOD
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
@@ -1810,6 +1811,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Skin_Init();		// Code Modification - GPU Skinning
 	VK_Micromap_Init();	// Code Modification - Opacity Micromaps
 	VK_Lod_Init();		// Code Modification - Mesh LOD
+	VK_PoseClusters_Init();		// Code Modification - Posed Clusters
 	VK_ClusterLod_Init();	// Code Modification - Cluster LOD
 	VK_Relief_Init();	// Code Modification - Texture Relief
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries

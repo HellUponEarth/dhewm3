@@ -234,6 +234,10 @@ public:
 	void					FlowViewThroughPortals( const idVec3 origin, int numPlanes, const idPlane *planes );
 	void					FloodLightThroughArea_r( idRenderLightLocal *light, int areaNum, const struct portalStack_s *ps );
 	void					FlowLightThroughPortals( idRenderLightLocal *light );
+	// Code Modification - Light Reach
+	bool					FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const struct portalStack_s *ps, int &steps, uint64_t &areas ) const;
+	uint64_t				LightReachAreas( const idRenderLightLocal *light, float radius ) const;
+	// End of Code Modification - Light Reach
 	areaNumRef_t *			FloodFrustumAreas_r( const idFrustum &frustum, const int areaNum, const idBounds &bounds, areaNumRef_t *areas );
 	areaNumRef_t *			FloodFrustumAreas( const idFrustum &frustum, areaNumRef_t *areas );
 	bool					CullEntityByPortals( const idRenderEntityLocal *entity, const struct portalStack_s *ps );

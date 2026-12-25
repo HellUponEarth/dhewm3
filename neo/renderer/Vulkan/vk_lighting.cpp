@@ -109,6 +109,11 @@ idCVar r_vkSSAOMultiBounce( "r_vkSSAOMultiBounce", "1", CVAR_RENDERER | CVAR_BOO
 idCVar r_vkSSAOMaxPixels( "r_vkSSAOMaxPixels", "96", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: longest SSAO search on screen in render pixels (close surfaces)", 8, 512 );
 // End of Code Modification - Vulkan Renderer SSAO
+// Code Modification - Light Reach: a little more work per tile in the light tile pass, less for each of its pixels
+idCVar r_vkLightVolumes( "r_vkLightVolumes", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: a light tile leaves out the lights whose volume none of its pixels is in; 0 = it only looks at their screen rectangle and distance" );
+extern idCVar r_vkLightAreas;	// tr_light.cpp
+// End of Code Modification - Light Reach
 idCVar r_vkMaxLights( "r_vkMaxLights", "1024", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: most light stages lit per view", 16, 8192 );
 idCVar r_vkLightsPerTile( "r_vkLightsPerTile", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -147,6 +152,10 @@ typedef struct {
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
 const uint32_t VK_LIGHTING_SSDO			= 2;
 const uint32_t VK_LIGHTING_VRCS			= 4;
+// Code Modification - Light Reach
+const uint32_t VK_LIGHTING_TIGHT		= 512;
+const uint32_t VK_LIGHTING_AREAS		= 1024;
+// End of Code Modification - Light Reach
 const uint32_t VK_LIGHTING_PBR			= 8;
 const uint32_t VK_LIGHTING_SPECULAR		= 16;
 const uint32_t VK_LIGHTING_GI			= 32;	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse
@@ -203,7 +212,7 @@ static struct vkLightingState_t {	// Code Modification - Static Struct Names: a 
 	nvrhi::BindingSetHandle			cullSet, ssdoSet, blurSet, compositeSet;
 	nvrhi::BindingSetHandle			lightSets[VK_MAX_FRAMES + 1];
 	const void *					lightSetTlas[VK_MAX_FRAMES + 1];
-	const void *					setKey[18];	// Code Modification - Vulkan Renderer SSAO: + the SSAO target; Shadow Filter: + the share
+	const void *					setKey[19];	// Code Modification - Vulkan Renderer SSAO: + the SSAO target; Shadow Filter: + the share
 	// Code Modification - Shadow Filter: 50 MB at 1080p while r_vkShadowFilter is on, one texel each while it is off
 	nvrhi::ShaderHandle				filterCS;
 	nvrhi::BindingLayoutHandle		filterLayout;
@@ -274,6 +283,10 @@ void VK_Lighting_Init( void ) {
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
+	// Code Modification - Light Reach: instances and clusters
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 3 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 4 ) );
+	// End of Code Modification - Light Reach
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkl.cullLayout = vkr.device->createBindingLayout( cull );
 
@@ -516,13 +529,14 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 }
 
 static void VK_EnsureLightingSets( void ) {
-	const void *key[18] = {	// Code Modification - Vulkan Renderer SSAO: 17 (+ the SSAO target)
+	const void *key[19] = {	// Code Modification - Vulkan Renderer SSAO: 17 (+ the SSAO target)
 		vkl.lightBuffer.Get(), vkl.tileLights.Get(), vkl.litImage.Get(), vkl.ssdoRaw.Get(), VK_Material_ViewDepth(),
 		VK_VisBuffer_IDs(), VK_Material_GBuffer( 0 ), VK_Material_TileRates(), VK_Scene_Instances(), VK_Scene_Geometries(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_GI_Irradiance( 0 ), VK_GI_FogVolume(),	// Code Modification - Vulkan Renderer Stage 7: GI targets
 		vkl.ssaoRaw.Get(),	// Code Modification - Vulkan Renderer SSAO
-		vkl.unshadowed.Get() };	// Code Modification - Shadow Filter
+		vkl.unshadowed.Get(),	// Code Modification - Shadow Filter
+		VK_VisBuffer_Clusters() };	// Code Modification - Light Reach
 	if ( !memcmp( key, vkl.setKey, sizeof( key ) ) && vkl.cullSet ) {
 		return;
 	}
@@ -537,6 +551,10 @@ static void VK_EnsureLightingSets( void ) {
 	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkl.lightBuffer ) );
 	cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
 	cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	// Code Modification - Light Reach
+	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, VK_Scene_Instances() ) );
+	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 4, VK_VisBuffer_Clusters() ) );
+	// End of Code Modification - Light Reach
 	cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkl.tileLights ) );
 	vkl.cullSet = vkr.device->createBindingSet( cull, vkl.cullLayout );
 
@@ -869,6 +887,10 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			base.flags |= VK_LIGHT_HELD;
 		}
 		// End of Code Modification - Own Shadow
+		// Code Modification - Light Reach
+		base.areas[0] = (uint32_t)vLight->reachAreas;
+		base.areas[1] = (uint32_t)( vLight->reachAreas >> 32 );
+		// End of Code Modification - Light Reach
 		VK_CopyPlane( base.falloff, vLight->lightProject[3] );
 		// Code Modification - Light Volume Bounds: a scrolling or scaled light image must not move the volume
 		VK_CopyPlane( base.volumeS, vLight->lightProject[0] );
@@ -1255,7 +1277,11 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		| ( r_vkVRCS.GetBool() && r_vkVRCSLighting.GetBool() ? VK_LIGHTING_VRCS : 0 )
 		| ( r_pbr.GetBool() ? VK_LIGHTING_PBR : 0 )
 		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR )
-		| ( r_vkLinearLight.GetBool() ? VK_LIGHTING_LINEAR : 0 );	// Code Modification - Linear Light
+		| ( r_vkLinearLight.GetBool() ? VK_LIGHTING_LINEAR : 0 )	// Code Modification - Linear Light
+		// Code Modification - Light Reach
+		| ( r_vkLightVolumes.GetBool() ? VK_LIGHTING_TIGHT : 0 )
+		| ( r_vkLightAreas.GetBool() ? VK_LIGHTING_AREAS : 0 );
+		// End of Code Modification - Light Reach
 	// Code Modification - Shadow Filter
 	const bool shadowFilter = VK_ShadowFilterOn() && tlas;
 	if ( shadowFilter ) {

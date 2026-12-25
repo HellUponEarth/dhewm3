@@ -13,6 +13,7 @@ layout( local_size_x = 64 ) in;
 
 layout( std430, set = 0, binding = 3 ) readonly buffer PrevVisible { uint prevVisible[]; };
 layout( set = 0, binding = 4 ) uniform texture2D hzb;
+layout( std430, set = 0, binding = 5 ) readonly buffer Posed { PosedBounds posedBounds[]; };	// Code Modification - Posed Clusters
 
 layout( std430, set = 0, binding = 384 ) buffer Clusters { Cluster clusters[]; };
 layout( std430, set = 0, binding = 385 ) buffer Counters { uint counters[]; };
@@ -96,6 +97,29 @@ void main() {
 			Append( instanceIndex, c, alpha );	// no per cluster bounds (or depth hacked): draw it
 			continue;
 		}
+		// Code Modification - Posed Clusters
+		if ( ( geo.flags & GEOMETRY_POSED_CLUSTERS ) != 0u ) {
+			PosedBounds b = posedBounds[geo.firstBounds + c];
+			vec3 at = TransformPoint( inst.model, b.sphere.xyz );
+			float r = b.sphere.w * scale;
+			if ( !BoxInFrustum( at, vec3( r ) ) ) {
+				continue;
+			}
+			// seen from anywhere in the sphere every triangle faces away
+			if ( !twoSided && ( inst.flags & INSTANCE_BACK_SIDED ) == 0u && b.cone.w < 1.0 ) {
+				vec3 axis = normalize( vec3( dot( inst.model[0].xyz, b.cone.xyz ), dot( inst.model[1].xyz, b.cone.xyz ), dot( inst.model[2].xyz, b.cone.xyz ) ) );
+				vec3 to = at - view.viewOrigin.xyz;
+				if ( dot( to, axis ) >= b.cone.w * length( to ) + r ) {
+					continue;
+				}
+			}
+			if ( parms.phase == 1u && OccludedByHZB( at, vec3( r ) ) ) {
+				continue;
+			}
+			Append( instanceIndex, c, alpha );
+			continue;
+		}
+		// End of Code Modification - Posed Clusters
 		Meshlet m = meshlets[geo.firstMeshlet + c];
 		// Code Modification - Cluster LOD: draw the coarsest version that is still fine enough
 		if ( clusterLod && ( ( m.lodError >= 0.0 && !FineEnough( m.lodSphere, m.lodError, inst.model, scale ) ) ||
