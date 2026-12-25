@@ -274,8 +274,8 @@ static void WriteResults( void ) {
 			file->Printf( "  at setviewpos %.0f %.0f %.0f %.0f %.0f 0\n", view.origin.x, view.origin.y, view.origin.z, view.angles.pitch, view.angles.yaw );
 			file->Printf( "  processor per frame: building the view %.2f ms, recording it %.2f ms; frame to frame %.2f ms\n",
 				r.stats.frontEndMs, r.stats.backEndMs, r.frameMs );
-			file->Printf( "  video memory used %d MB of %d MB allowed; %d surfaces, %d clusters drawn\n", r.stats.memoryUsedMB, r.stats.memoryBudgetMB,
-				r.stats.visibleInstances, r.stats.clusters );
+			file->Printf( "  video memory used %d MB of %d MB allowed; %d surfaces, %d clusters drawn, %.1f MB of meshes copied per frame\n", r.stats.memoryUsedMB, r.stats.memoryBudgetMB,
+				r.stats.visibleInstances, r.stats.clusters, r.stats.copiedMB );
 			for ( int j = 0; j < r.passes.Num(); j++ ) {
 				const renderPassTime_t &p = r.passes[j];
 				if ( p.avgMs >= 0.005f ) {

@@ -50,6 +50,7 @@ typedef struct {
 	int			outputHeight;
 	int			clusters;		// average clusters (up to 124 triangles each) that survived culling
 	int			visibleInstances;
+	float		copiedMB;		// vertexes and indexes copied to the graphics card per frame, for draws outside the visibility buffer
 	int			memoryUsedMB;	// video memory of this process, 0 = the driver doesn't tell
 	int			memoryBudgetMB;	// what the system lets it use right now
 	int			memoryCardMB;	// what the card has

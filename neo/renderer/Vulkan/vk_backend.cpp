@@ -564,6 +564,9 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 ================================================================================================
 */
 
+idCVar r_vkReuseStatic( "r_vkReuseStatic", "1", CVAR_RENDERER | CVAR_BOOL,
+	"draw walls and props from the copy in video memory; 0 = copy their vertexes to the graphics card again in every frame" );
+
 static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeometry_t &out ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numIndexes <= 0 || tri->numVerts <= 0 ) {
@@ -605,6 +608,23 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		return true;
 	}
 	// End of Code Modification - GPU Skinning
+
+	// Code Modification - Static Surface Reuse
+	if ( !needSkyCoords && r_vkReuseStatic.GetBool() ) {
+		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
+		vkRange_t vertexRange, indexRange;
+		if ( VK_Scene_StaticSurface( surf, indexes, vertexRange, indexRange ) ) {
+			out.vertexBuffer = VK_Scene_StaticVertices();
+			out.vertexOffset = (uint64_t)vertexRange.first * sizeof( idDrawVert );
+			out.indexBuffer = VK_Scene_StaticIndexes();
+			out.indexOffset = (uint64_t)indexRange.first * sizeof( uint32_t );
+			out.texCoordBuffer = out.vertexBuffer;
+			out.texCoordOffset = out.vertexOffset;
+			out.numIndexes = (uint32_t)tri->numIndexes;
+			return true;
+		}
+	}
+	// End of Code Modification - Static Surface Reuse
 
 	vkStreamBuffer &stream = VK_CurrentFrame().stream;
 	// Code Modification - Vulkan Renderer Stage 6: vertexes and indexes together (interaction surfaces)

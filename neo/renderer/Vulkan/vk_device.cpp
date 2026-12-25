@@ -1381,6 +1381,7 @@ static void VK_WaitForFrame( vkFrame_t &frame ) {
 		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
 		VK_FetchCrashShot( (int)( &frame - vkr.frames ) );	// Code Modification - Crash Reports
 	}
+	VK_Graph_AddCopiedBytes( frame.stream.BytesUsed() );	// Code Modification - Benchmark
 	frame.stream.Reset();
 }
 

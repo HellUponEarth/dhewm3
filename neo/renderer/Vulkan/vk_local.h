@@ -438,6 +438,7 @@ void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
 void					VK_Graph_FrameSlotReused( int frameIndex );
 // Code Modification - Benchmark: the clusters and instances that survived the culling of a finished frame
 void					VK_Graph_AddSceneStats( int clusters, int instances );
+void					VK_Graph_AddCopiedBytes( uint64_t bytes );
 // times a part of the frame list while pass times are being measured (nothing happens otherwise)
 class vkDetailTimer {
 public:
@@ -1213,6 +1214,7 @@ int						VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const
 							const vkMeshletData_t &meshlets, const idBounds &bounds );
 void					VK_Scene_FreeStaticMesh( int slot );
 bool					VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes );
+bool					VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange );	// Code Modification - Static Surface Reuse
 
 void					VK_Relief_Init( void );
 void					VK_Relief_Shutdown( void );

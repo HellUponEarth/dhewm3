@@ -602,6 +602,28 @@ void VK_Scene_FreeStaticMesh( int slot ) {
 	vks.pendingFree.Append( slot );
 }
 
+static bool VK_IsKeptPoseBlock( const drawSurf_t *surf );
+
+// Code Modification - Static Surface Reuse: the depth, glow, fog and decal draws of the frame list copied the vertexes
+// and indexes of every surface to the graphics card in every frame, walls and props included. A surface that is in the
+// static pools is drawn from there instead: the same vertexes and the same index list, so the depths stay equal.
+bool VK_Scene_StaticSurface( const drawSurf_t *surf, const void *indexes, vkRange_t &vertexes, vkRange_t &indexRange ) {
+	const srfTriangles_t *tri = surf->geo;
+	const vertCache_t *block = tri->ambientCache;
+	if ( !vks.initialized || !block || block->tag == TAG_TEMP || block->user == NULL || tri->pose != NULL
+		 || ( r_vkStreamAnimated.GetBool() && VK_IsKeptPoseBlock( surf ) ) ) {
+		return false;
+	}
+	const int slot = VK_SlotOfBlock( block->vkSceneGeometry );
+	if ( slot < 0 || !vks.slots[slot].inUse || vks.slots[slot].indexSource != indexes || vks.slots[slot].numIndexes != tri->numIndexes ) {
+		return false;
+	}
+	vertexes = vks.slots[slot].vertexes;
+	indexRange = vks.slots[slot].indexes;
+	return true;
+}
+// End of Code Modification - Static Surface Reuse
+
 bool VK_Scene_StaticMeshRanges( int slot, vkRange_t &vertexes, vkRange_t &indexes ) {
 	if ( !vks.initialized || slot < 0 || slot >= vks.slots.Num() || !vks.slots[slot].inUse ) {
 		return false;

@@ -466,6 +466,8 @@ static struct {
 	double										clusters;
 	double										instances;
 	int											statFrames;
+	double										copiedBytes;
+	int											copiedFrames;
 	int											renderWidth, renderHeight;
 } vkStats;
 
@@ -508,6 +510,8 @@ void R_Stats_Begin( void ) {
 	vkStats.clusters = 0.0;
 	vkStats.instances = 0.0;
 	vkStats.statFrames = 0;
+	vkStats.copiedBytes = 0.0;
+	vkStats.copiedFrames = 0;
 	vkStats.renderWidth = 0;
 	vkStats.renderHeight = 0;
 	vkStats.collecting = true;
@@ -544,6 +548,15 @@ void VK_Graph_AddSceneStats( int clusters, int instances ) {
 	vkStats.clusters += clusters;
 	vkStats.instances += instances;
 	vkStats.statFrames++;
+}
+
+void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
+	if ( !vkStats.collecting ) {
+		return;
+	}
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.copiedBytes += (double)bytes;
+	vkStats.copiedFrames++;
 }
 
 static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms ) {
@@ -589,6 +602,7 @@ void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 	stats.backEndMs = (float)( vkStats.backEndMs / Max( 1, vkStats.backEndFrames ) );
 	stats.clusters = (int)( vkStats.clusters / Max( 1, vkStats.statFrames ) );
 	stats.visibleInstances = (int)( vkStats.instances / Max( 1, vkStats.statFrames ) );
+	stats.copiedMB = (float)( vkStats.copiedBytes / Max( 1, vkStats.copiedFrames ) / ( 1024.0 * 1024.0 ) );
 	stats.renderWidth = vkStats.renderWidth;
 	stats.renderHeight = vkStats.renderHeight;
 	stats.outputWidth = vkr.width;
