@@ -48,6 +48,10 @@ layout( push_constant ) uniform MaterialParms {
 	// (mod 8) that samples this frame
 	uint	streamFlags;
 	// End of Code Modification - Texture Streaming
+	// Code Modification - FSR Upscaling: size of an output pixel in render pixels (1 with our own upscaler). The upscaler can
+	// only bring back the detail of the full resolution when the textures are read as sharp as they would be there.
+	float	textureDetail;
+	// End of Code Modification - FSR Upscaling
 } parms;
 
 // Code Modification - Vulkan Renderer Stage 12: blend layers, the math of the OpenGL blend layer program
@@ -158,7 +162,8 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c0 = view.viewProj * vec4( TransformPoint( inst.model, v0.position ), 1.0 );
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
-	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ), vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
+	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ),
+		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );	// Code Modification - FSR Upscaling
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;
 	b.ddy *= rate.y;

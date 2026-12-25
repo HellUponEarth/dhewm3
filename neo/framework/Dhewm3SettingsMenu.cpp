@@ -1751,6 +1751,10 @@ static CVarOption videoOptionsImmediately[] = {
 
 	CVarOption( "Renderer: Performance" ),
 	CVarOption( "r_vkDynamicResolution", "Dynamic Resolution", OT_BOOL ),
+	// Code Modification - FSR Upscaling
+	CVarOption( "r_vkFSR", "FSR 3.1 Upscaling (0 = off, 1 = native, 2 = quality, 3 = balanced, 4 = performance)", OT_INT, 0, 4 ),
+	CVarOption( "r_vkFSRSharpness", "FSR Sharpness", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - FSR Upscaling
 	CVarOption( "r_vkVRCS", "Variable Rate Shading", OT_BOOL ),
 	CVarOption( "r_vkAsyncCompute", "Async Compute", OT_BOOL ),
 	// End of Code Modification - Vulkan Renderer Options

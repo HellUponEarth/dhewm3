@@ -1573,6 +1573,7 @@ static void VK_Cleanup( void ) {
 	VK_Stream_Shutdown();
 	// End of Code Modification - Texture Streaming
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
+	VK_Fsr_Shutdown();	// Code Modification - FSR Upscaling
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Glass_Shutdown();	// Code Modification - Glass Reflections
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6

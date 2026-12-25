@@ -806,7 +806,8 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	// the jitter: Halton (2, 3) over 8 frames per render pixel, scaled up when the render resolution is low
 	// so every output pixel keeps getting samples
 	float jx = 0.0f, jy = 0.0f;
-	if ( r_vkTAA.GetBool() ) {
+	const bool fsr = VK_Fsr_BeginView( renderW, renderH, viewW );	// Code Modification - FSR Upscaling: it needs the jitter too
+	if ( r_vkTAA.GetBool() || fsr ) {
 		float ratio = (float)viewW / renderW;
 		int phases = idMath::ClampInt( 8, 32, (int)( 8.0f * ratio * ratio + 0.5f ) );
 		vkpp.jitterIndex = ( vkpp.jitterIndex % phases ) + 1;
@@ -852,7 +853,7 @@ static void VK_Post_Dispatch( nvrhi::ICommandList *cmd, int pass, int level, int
 	cmd->dispatch( ( width + groupSize - 1 ) / groupSize, ( height + groupSize - 1 ) / groupSize );
 }
 
-void VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit ) {
+void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit ) {
 	if ( !vkpp.active ) {
 		return;
 	}
@@ -959,7 +960,11 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit ) {
 	// temporal upscale, motion blur, exposure
 	vkpp.useBlur = c.motionBlur[3] > 0.0f;
 	vkpp.bloomLevels = bloomLevels;
-	VK_Post_Dispatch( cmd, PP_TAA, 0, outW, outH, 8 );
+	// Code Modification - FSR Upscaling: writes the same texture as our own upscaler
+	if ( !VK_Fsr_Upscale( cmd, view, vkpp.history[vkpp.current], outW, outH, vkpp.jitter, vkpp.prevJitter, frameTime, c.taa[1] <= 0.0f ) ) {
+		VK_Post_Dispatch( cmd, PP_TAA, 0, outW, outH, 8 );
+	}
+	// End of Code Modification - FSR Upscaling
 	if ( vkpp.useBlur ) {
 		VK_Post_Dispatch( cmd, PP_MOTION_BLUR, 0, outW, outH, 8 );
 	}

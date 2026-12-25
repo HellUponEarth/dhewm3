@@ -2377,6 +2377,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Material_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 4
 		}	// Code Modification - Benchmark: composeTimer
+		VK_Fsr_KeepSolidScene( VK_FrameList() );	// Code Modification - FSR Upscaling
 		// Code Modification - Vulkan Renderer Stage 6: lit translucent surfaces get their light interactions
 		// before their ambient stages, as in the old renderer (forward, additive, ray traced shadows)
 		if ( vkb.lit ) {
@@ -2402,6 +2403,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// Code Modification - Vulkan Renderer Stage 6: fog and blend lights over everything but the post
 	// processing surfaces (RB_STD_DrawView order)
 	if ( vkb.is3D ) {
+		VK_Fsr_MaskTranslucent( VK_FrameList() );	// Code Modification - FSR Upscaling
 		vkDetailTimer timer( "fog and blend lights" );	// Code Modification - Benchmark
 		VK_FogAllLights();
 	}
@@ -2415,7 +2417,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// sharpening into the view's area (nothing when the view is not in the post chain)
 	if ( vkb.is3D ) {
 		vkDetailTimer timer( "upscale and post effects" );	// Code Modification - Benchmark
-		VK_Post_Resolve( VK_FrameList(), vkb.lit );
+		VK_Post_Resolve( VK_FrameList(), view, vkb.lit );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 9
 	// Code Modification - Vulkan Renderer Mirror Fix: keep a mirror's picture for its parent view

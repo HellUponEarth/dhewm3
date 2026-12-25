@@ -1269,7 +1269,17 @@ bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
 bool					VK_Post_Active( void );
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
 // after all of the view's surfaces: temporal upscale and the post chain into the view's area
-void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
+void					VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit );
+// Code Modification - FSR Upscaling: AMD FSR 3.1's upscaler in place of our own (vk_fsr.cpp, r_vkFSR)
+void					VK_Fsr_Shutdown( void );
+float					VK_Fsr_Scale( void );		// largest render resolution per axis, 0 when off
+float					VK_Fsr_TextureDetail( void );	// size of an output pixel in render pixels, for the current view
+bool					VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth );
+void					VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd );
+void					VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd );
+bool					VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight,
+							const float jitter[2], const float previousJitter[2], float frameTime, bool reset );
+// End of Code Modification - FSR Upscaling
 // End of Code Modification - Vulkan Renderer Stage 9 /////////////////////////////////////////////////
 
 /*
