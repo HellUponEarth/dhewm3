@@ -1,0 +1,22 @@
+# Benchmark
+
+Measures what each drawing step costs the graphics card in the heavy places of a level, the same way every time.
+
+| Command | What it does |
+|---|---|
+| `benchmark <map> [monsters]` | loads the level, looks at each view, writes the results, goes back to the menu |
+| `benchmarkAdd [name]` | while playing: adds the current view to the level's list |
+| `benchmarkStop` | ends a run early and writes down what it has |
+
+- **Views:** `benchmarks/<map>.txt`, one view per line (`x y z pitch yaw roll "name"`). Without a list, the run visits
+  places where people stand in the level, spread as far apart as possible, and looks in four directions at each
+  (`com_benchmarkSpots`, default 12).
+- **Monsters:** a number after the map name fills a last view with that many `com_benchmarkMonster`.
+- **Results:** `benchmarks/results/<map>_001.txt` and up, in the folder of the saved games. The slowest view comes first.
+- **During a run** vsync and the frame rate limit are off and dynamic resolution stays at `r_vkDynResMax`, so the
+  numbers show the full cost. The settings are not changed, nothing has to be put back.
+- **Lines in brackets** are a part of another line, or work that runs beside the rest (async compute). They are not in
+  the total. Taking them splits the last drawing step into pieces, which can add a little time to it.
+- Every view is measured for `com_benchmarkFrames` frames (default 60) after 60 frames to settle.
+
+`r_vkPassTimes <frames>` prints the same list to the console while playing.

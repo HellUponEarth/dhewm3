@@ -52,6 +52,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/VertexCache.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Benchmark
 #include "renderer/Model_local.h"	// Code Modification - Vulkan Renderer Spark Glow: idRenderModelPrt
 
 #include <unordered_map>
@@ -2179,6 +2180,8 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Graph_Execute();
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
+		{
+		vkDetailTimer composeTimer( "depth copy and lit image into the view" );	// Code Modification - Benchmark
 		// Code Modification - Vulkan Renderer Surface Dump: vkDumpSurfaces prints the main view's surfaces
 		const bool dumpSurfaces = vkDumpSurfacesNextView && vkb.historyView;
 		if ( dumpSurfaces ) {
@@ -2222,18 +2225,25 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 4: r_vkShowGBuffer draws the G-buffer over it.
 		VK_Material_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 4
+		}	// Code Modification - Benchmark: composeTimer
 		// Code Modification - Vulkan Renderer Stage 6: lit translucent surfaces get their light interactions
 		// before their ambient stages, as in the old renderer (forward, additive, ray traced shadows)
 		if ( vkb.lit ) {
+			vkDetailTimer timer( "lights on translucent surfaces" );	// Code Modification - Benchmark
 			VK_Forward_DrawTranslucentInteractions( view );
 		}
 		// End of Code Modification - Vulkan Renderer Stage 6
 	}
 
 	VK_Glass_BeginView( view, vkb.lit );	// Code Modification - Glass Reflections
-	int processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );
+	int processed;
+	{
+		vkDetailTimer timer( vkb.is3D ? "translucent surfaces: smoke, particles, glass" : "2D: HUD, menus" );	// Code Modification - Benchmark
+		processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );
+	}
 	// Code Modification - Vulkan Renderer Particles: the embers glow over the translucent surfaces
 	if ( vkb.is3D ) {
+		vkDetailTimer timer( "embers and sparks" );	// Code Modification - Benchmark
 		VK_Embers_Draw();
 		VK_Sparks_Draw();
 	}
@@ -2241,16 +2251,19 @@ static void VK_DrawView( const viewDef_t *view ) {
 	// Code Modification - Vulkan Renderer Stage 6: fog and blend lights over everything but the post
 	// processing surfaces (RB_STD_DrawView order)
 	if ( vkb.is3D ) {
+		vkDetailTimer timer( "fog and blend lights" );	// Code Modification - Benchmark
 		VK_FogAllLights();
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
 	// the post processing stages read _currentRender
 	if ( processed < numDrawSurfs ) {
+		vkDetailTimer timer( "heat haze and other screen effects" );	// Code Modification - Benchmark
 		VK_DrawShaderPasses( drawSurfs + processed, numDrawSurfs - processed );
 	}
 	// Code Modification - Vulkan Renderer Stage 9: temporal upscale, motion blur, exposure, bloom, tone map,
 	// sharpening into the view's area (nothing when the view is not in the post chain)
 	if ( vkb.is3D ) {
+		vkDetailTimer timer( "upscale and post effects" );	// Code Modification - Benchmark
 		VK_Post_Resolve( VK_FrameList(), vkb.lit );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 9
@@ -2294,6 +2307,11 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 		return;
 	}
 	int startTime = Sys_Milliseconds();
+	// Code Modification - Benchmark
+	const double preciseStart = Sys_MillisecondsPrecise();
+	VK_TakeGpuWaitMs();
+	bool wholeFrame = false;
+	// End of Code Modification - Benchmark
 
 	VK_EnsureBackBuffer();
 	// Code Modification - Render Thread: on the render thread the main thread did this before handing the
@@ -2317,6 +2335,7 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 				// ImGui's draw data is drawn into the swapchain image by VK_Backend_Present()
 				D3::ImGuiHooks::EndFrame();
 				VK_EndFrame();
+				wholeFrame = true;	// Code Modification - Benchmark
 				vkb.draws = 0;
 				break;
 			case RC_COPY_RENDER: {
@@ -2333,6 +2352,11 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	}
 	backEnd.viewDef = NULL;
 	backEnd.pc.msec = Sys_Milliseconds() - startTime;
+	// Code Modification - Benchmark
+	if ( wholeFrame ) {
+		R_Stats_AddBackEnd( Sys_MillisecondsPrecise() - preciseStart - VK_TakeGpuWaitMs() );
+	}
+	// End of Code Modification - Benchmark
 	// Code Modification - Vulkan Renderer Validation Fix: print what the validation layer / NVRHI reported during the frame
 	VK_FlushMessages();
 	// End of Code Modification - Vulkan Renderer Validation Fix

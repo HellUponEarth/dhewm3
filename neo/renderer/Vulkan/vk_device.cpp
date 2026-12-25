@@ -55,6 +55,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/crash_public.h"	// Code Modification - Crash Reports
 #include "framework/Licensee.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Benchmark
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -1147,6 +1148,35 @@ void VK_DeviceLost( const char *where ) {
 		"driver timeout; the GPU driver's own logs may say more.", where );
 }
 
+// Code Modification - Benchmark: also used to keep the textures inside the card's memory (ImageStreaming.cpp)
+bool R_Stats_VideoMemory( int *usedMB, int *budgetMB, int *cardMB ) {
+	*usedMB = *budgetMB = *cardMB = 0;
+	if ( !vkr.active || !native.physicalDevice ) {
+		return false;
+	}
+	vk::PhysicalDeviceMemoryBudgetPropertiesEXT budget;
+	vk::PhysicalDeviceMemoryProperties2 props;
+	if ( native.memoryBudget ) {
+		props.pNext = &budget;
+	}
+	native.physicalDevice.getMemoryProperties2( &props );
+	uint64_t used = 0, allowed = 0, card = 0;
+	for ( uint32_t i = 0; i < props.memoryProperties.memoryHeapCount; i++ ) {
+		// cards without resizable BAR have a second, small device local heap the CPU can write: not room for textures
+		if ( ( props.memoryProperties.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal )
+			&& props.memoryProperties.memoryHeaps[i].size > 512ull * 1024 * 1024 ) {
+			used += budget.heapUsage[i];
+			allowed += budget.heapBudget[i];
+			card += props.memoryProperties.memoryHeaps[i].size;
+		}
+	}
+	*usedMB = (int)( used >> 20 );
+	*budgetMB = (int)( ( native.memoryBudget ? allowed : card ) >> 20 );
+	*cardMB = (int)( card >> 20 );
+	return native.memoryBudget;
+}
+// End of Code Modification - Benchmark
+
 // once per second: how much graphics memory the game uses and how much Windows lets it use right now
 static void VK_NoteMemoryUse( void ) {
 	static int nextTime = 0;
@@ -1259,9 +1289,21 @@ static void VK_FetchCrashShot( int frameIndex ) {
 }
 // End of Code Modification - Crash Reports ////////////////////////////////////////////////////////////////
 
+// Code Modification - Benchmark: CPU time the back end spent waiting for the GPU since it was last asked
+static double vkGpuWaitMs;
+
+double VK_TakeGpuWaitMs( void ) {
+	const double ms = vkGpuWaitMs;
+	vkGpuWaitMs = 0.0;
+	return ms;
+}
+// End of Code Modification - Benchmark
+
 static void VK_WaitForFrame( vkFrame_t &frame ) {
 	if ( frame.submitted ) {
+		const double waitStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
 		VK_WaitEventQueryChecked( frame.done );	// Code Modification - Vulkan Device Lost
+		vkGpuWaitMs += Sys_MillisecondsPrecise() - waitStart;	// Code Modification - Benchmark
 		frame.submitted = false;
 		VK_Graph_FrameSlotReused( (int)( &frame - vkr.frames ) );
 		VK_FetchCrashShot( (int)( &frame - vkr.frames ) );	// Code Modification - Crash Reports
@@ -1405,7 +1447,9 @@ void VK_EndFrame( void ) {
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	nvrhi::ICommandList *cmd = VK_FrameList();
 
+	const double acquireStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
 	bool present = VK_AcquireImage();
+	vkGpuWaitMs += Sys_MillisecondsPrecise() - acquireStart;	// Code Modification - Benchmark
 	if ( present ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}

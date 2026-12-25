@@ -56,6 +56,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/Automation.h" // Code Modification - DarkRadiant Link
+#include "framework/Benchmark.h"	// Code Modification - Benchmark
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -346,7 +347,7 @@ float Com_TicFraction( int tic ) {
 // com_maxFPS while frames are not tied to the tics
 static void Com_LimitFrameRate() {
 	static double nextFrameTime = 0.0;
-	const int maxFPS = com_maxFPS.GetInteger();
+	const int maxFPS = Benchmark_Active() ? 0 : com_maxFPS.GetInteger();	// Code Modification - Benchmark
 	if ( maxFPS <= 0 ) {
 		return;
 	}
@@ -2577,6 +2578,7 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "localizeMapsTest", Com_LocalizeMapsTest_f, CMD_FL_SYSTEM, "Create test files that shows which strings will be localized." );
 
 	// build helpers
+	Benchmark_Init();	// Code Modification - Benchmark
 	cmdSystem->AddCommand( "startBuild", Com_StartBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "prepares to make a build" );
 	cmdSystem->AddCommand( "finishBuild", Com_FinishBuild_f, CMD_FL_SYSTEM|CMD_FL_CHEAT, "finishes the build process" );
 
@@ -2676,6 +2678,7 @@ void idCommonLocal::Frame( void ) {
 
 		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
 		Automation_Frame();
+		Benchmark_Frame();	// Code Modification - Benchmark
 		// End of Code Modification - DarkRadiant Link
 
 		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is

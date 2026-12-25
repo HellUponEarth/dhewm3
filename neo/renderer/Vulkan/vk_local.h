@@ -231,6 +231,7 @@ extern idCVar r_vkAsyncCompute;
 vkFrame_t &				VK_CurrentFrame( void );
 // the frame list, opened on first use in a frame
 nvrhi::ICommandList *	VK_FrameList( void );
+double					VK_TakeGpuWaitMs( void );	// Code Modification - Benchmark
 // where texture uploads go right now: the frame list while a frame is recorded, else the upload list
 nvrhi::ICommandList *	VK_UploadList( void );
 // counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
@@ -410,10 +411,31 @@ void					VK_Graph_Execute( void );
 // frame timing for the dynamic resolution scaler (called by vk_device.cpp)
 // Code Modification - Vulkan Renderer Dynamic Resolution Fix: timed spans of the frame's GPU work
 int						VK_Graph_TakeSpan( const char *name = "frame list (forward, post, 2D)" );	// Code Modification - Vulkan Renderer Pass Times: named for r_vkPassTimes
+int						VK_Graph_TakeDetailSpan( const char *name );	// Code Modification - Benchmark: outside the frame's sum, -1 unless somebody measures
 void					VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span );
 void					VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span );
 // End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 void					VK_Graph_FrameSlotReused( int frameIndex );
+// Code Modification - Benchmark: the clusters and instances that survived the culling of a finished frame
+void					VK_Graph_AddSceneStats( int clusters, int instances );
+// times a part of the frame list while pass times are being measured (nothing happens otherwise)
+class vkDetailTimer {
+public:
+	explicit vkDetailTimer( const char *name ) {
+		span = VK_Graph_TakeDetailSpan( name );
+		if ( span >= 0 ) {
+			VK_Graph_BeginSpan( VK_FrameList(), span );
+		}
+	}
+	~vkDetailTimer() {
+		if ( span >= 0 ) {
+			VK_Graph_EndSpan( VK_FrameList(), span );
+		}
+	}
+private:
+	int		span;
+};
+// End of Code Modification - Benchmark
 // resolution of a view of the given output size this frame (dynamic resolution applied)
 void					VK_Graph_RenderSize( int outputWidth, int outputHeight, int *width, int *height );
 
