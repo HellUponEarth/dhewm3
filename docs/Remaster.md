@@ -45,7 +45,9 @@ the console.
 | `g_bloodFluid` | 1 | 3D blood on (needs `g_gore`) |
 | `g_bloodFluidPour` | 0.5 | how much a wound pours; grows with the square root of the gore amount too |
 | `g_bloodFluidMaxDrops` | 8192 | particles at most; when it gets full, the oldest resting blood dries up at once (its decals stay) |
-| `g_bloodFluidStepTime` | 10 | ms; when a step takes its threads longer, the particle limit goes down by itself |
+| `r_vkBloodFluid` | 1 | 1 = the graphics card simulates the blood, 0 = the processor. The same look; changing it removes the blood that is there |
+| `r_vkBloodFluidMs` | 3 | ms per frame the graphics card may spend on it; above that the particle limit goes down by itself |
+| `g_bloodFluidStepTime` | 10 | the same for `r_vkBloodFluid 0`: ms a step may take on the processor's threads |
 | `g_bloodFluidJets` | 1 | strength of the pulsing sprays out of wounds; 0 = wounds only pour. Up to 4 per body and 12 in all, the newest wounds first |
 | `g_bloodFluidStayTime` | 30 | seconds resting blood stays 3D |
 | `g_bloodFluidDetail` | 0.8 | cell size of the surface mesh, about a unit |
@@ -54,8 +56,8 @@ the console.
 
 The 3D blood is the only blood: every hit on something that bleeds feeds it.
 
-The simulation runs on up to six threads of its own and the game never waits for it: when it can't keep up,
-the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.
+The simulation runs on the graphics card (`neo/renderer/Vulkan/vk_fluid.cpp`), or with `r_vkBloodFluid 0` on up to six
+threads of its own. The game never waits for it: when it can't keep up, the blood gets slower, not the game. `bloodFluidTest [flow] [seconds]` pours blood where the player looks.
 Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
 model is one box around the whole body), and the fluid casts no shadow.
 

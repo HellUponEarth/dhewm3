@@ -1,0 +1,47 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: the end of Sim::Step: blood at rest gets older and dries. The histogram tells the
+// processor how much lies how long, so it can say which has to make room for fresh blood (Sim::Recycle).
+#include "fluid_common.glsl"
+layout( local_size_x = 64 ) in;
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if ( i >= counters[C_DROPS] ) {
+		return;
+	}
+	uint flags = drops[i].bits.y;
+	if ( ( flags & DROP_DEAD ) != 0u ) {
+		return;
+	}
+	if ( ( flags & DROP_ASLEEP ) == 0u ) {
+		atomicAdd( counters[C_AWAKE], 1u );
+		return;
+	}
+	vec3 p = drops[i].pos.xyz;
+	uint seed = drops[i].bits.x;
+	float rest = drops[i].vel.w + fp.time.z;
+	float dry = drops[i].shape.w;
+	// what has been lying longest goes first, and of that what is far from the player
+	uint bucket = min( uint( ( rest + length( p - fp.view.xyz ) * ( 1.0 / 100.0 ) ) * 2.0 ), HISTOGRAM - 1u );
+	if ( ( flags & DROP_RECYCLED ) == 0u && ( float( bucket ) > fp.recycle.x
+			|| ( float( bucket ) == fp.recycle.x && Random01( Mix( seed ) ) < fp.recycle.y ) ) ) {
+		flags |= DROP_RECYCLED;
+	}
+	bool recycled = ( flags & DROP_RECYCLED ) != 0u;
+	// All blood shrinks on the same tick: pools keep their mesh between them.
+	if ( fp.counts.w != 0u && ( recycled || dry < 1.0 || rest > fp.time.w * ( 0.7 + 0.6 * Random01( seed ) ) ) ) {
+		dry -= DRY_TICK / ( recycled ? RECYCLE_TIME : DRY_TIME );
+		if ( dry <= 0.0 ) {
+			flags |= DROP_DEAD;
+			grid[G_GONE + GridBucket( ivec3( floor( p * ( 1.0 / H ) ) ) )] = 1u;
+		}
+	}
+	if ( ( flags & DROP_DEAD ) == 0u ) {
+		atomicAdd( counters[recycled ? C_RECYCLED : C_HISTOGRAM + bucket], 1u );
+	}
+	drops[i].vel.w = rest;
+	drops[i].shape.w = dry;
+	drops[i].bits.y = flags;
+}
+// End of Code Modification - GPU Blood Fluid

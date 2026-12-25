@@ -603,6 +603,22 @@ Headless tests (lavapipe, a test room): steam against a wall 2 units thick sprea
 at a pillar; a closed door holds steam and an opening one lets it through; fires, explosions, embers and a walking
 monster draw. A monster and the player drag smoke and flames along, compared with `r_vkGasPush 0`. Its cost on a real GPU is not measured.
 
+## 3D blood on the graphics card (`r_vkBloodFluid 1`)
+
+`shaders/fluid_*.comp` do what `framework/fluid/FluidSim.cpp` does on the processor, with the same constants: change both
+together. `vk_fluid.cpp` runs them once per frame in the main view, as the pass `blood on the graphics card`.
+
+1. **Input.** The fluid's thread throws the new drops and sends them with the colliders of each sub step
+   (`framework/fluid/FluidGpu.h`). The triangles of the level and of doors go to the card once.
+2. **Simulation.** Drops are sorted into a repeating grid of 32 x 32 x 16 cells, push each other, collide and come to rest.
+3. **Surface.** Bricks of 8 x 8 x 8 cells near drops are meshed in parallel (surface nets), then put together per region of
+   the level. Single drops become ready made balls.
+4. **Result.** Two or three frames later the processor reads which regions exist, a hash of each mesh, the places that got
+   wet (for the stains) and how much blood lies how long. No vertex ever comes back. The game shows each region as a render
+   entity whose surface only carries the region's name (`srfTriangles_t::gpuMesh`); the scene copies the meshes.
+
+So the blood is a few frames behind the wound. When the hash of a region stays, its ray tracing structure is kept.
+
 ## Stage 8 (reflections): what works
 
 * **Order of sources**, per reflection ray: screen space first (this frame's lit image), then a ray into

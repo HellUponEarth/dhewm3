@@ -1,0 +1,423 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: Sim::Collide, CollideMesh and Finish: moves the drops, keeps them in front of the
+// level, doors and bodies, and lets them cling, run, drip and come to rest there. New places they touch go to the
+// processor, which makes the stains.
+#include "fluid_common.glsl"
+layout( local_size_x = 64 ) in;
+
+const uint MAX_LIST = 64u;
+uint list[MAX_LIST];
+uint numList;
+
+vec3 ClosestOnTri( vec3 p, vec3 a, vec3 b, vec3 c ) {
+	// Ericson, Real-Time Collision Detection 5.1.5
+	vec3 ab = b - a, ac = c - a, ap = p - a;
+	float d1 = dot( ab, ap ), d2 = dot( ac, ap );
+	if ( d1 <= 0.0 && d2 <= 0.0 ) {
+		return a;
+	}
+	vec3 bp = p - b;
+	float d3 = dot( ab, bp ), d4 = dot( ac, bp );
+	if ( d3 >= 0.0 && d4 <= d3 ) {
+		return b;
+	}
+	float vc = d1 * d4 - d3 * d2;
+	if ( vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 ) {
+		return a + ab * ( d1 / ( d1 - d3 ) );
+	}
+	vec3 cp = p - c;
+	float d5 = dot( ab, cp ), d6 = dot( ac, cp );
+	if ( d6 >= 0.0 && d5 <= d6 ) {
+		return c;
+	}
+	float vb = d5 * d2 - d1 * d6;
+	if ( vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 ) {
+		return a + ac * ( d2 / ( d2 - d6 ) );
+	}
+	float va = d3 * d6 - d5 * d4;
+	if ( va <= 0.0 && ( d4 - d3 ) >= 0.0 && ( d5 - d6 ) >= 0.0 ) {
+		return b + ( c - b ) * ( ( d4 - d3 ) / ( ( d4 - d3 ) + ( d5 - d6 ) ) );
+	}
+	float s = 1.0 / ( va + vb + vc );
+	return a + ab * ( vb * s ) + ac * ( vc * s );
+}
+
+vec3 TriNormal( Tri t ) {
+	return vec3( t.a.w, t.b.w, t.c.w );
+}
+
+// TriMesh::Gather: triangles a drop on its way could touch from their front. grid: first cell, cells - 1
+void Gather( uvec2 mesh, vec3 p0, vec3 p1 ) {
+	numList = 0u;
+	if ( mesh.y == 0u ) {
+		return;
+	}
+	ivec3 c0 = ivec3( floor( ( min( p0, p1 ) - CONTACT_RANGE ) * ( 1.0 / 16.0 ) ) );
+	ivec3 c1 = ivec3( floor( ( max( p0, p1 ) + CONTACT_RANGE ) * ( 1.0 / 16.0 ) ) );
+	c1 = min( c1, c0 + 2 );		// no drop is faster than a cell per sub step
+	bool several = any( notEqual( c0, c1 ) );
+	for ( int x = c0.x; x <= c1.x; x++ ) {
+		for ( int y = c0.y; y <= c1.y; y++ ) {
+			for ( int z = c0.z; z <= c1.z; z++ ) {
+				uvec2 key = uvec2( uint( x & 0xffff ) | ( uint( y & 0xffff ) << 16u ), uint( z & 0xffff ) );
+				uint h = HashCell( ivec3( x, y, z ) ) & mesh.y;
+				uvec4 cell = cells[mesh.x + h];
+				while ( cell.w != 0u && cell.xy != key ) {
+					h = ( h + 1u ) & mesh.y;
+					cell = cells[mesh.x + h];
+				}
+				for ( uint i = 0u; i < cell.w; i++ ) {
+					uint index = triRefs[cell.z + i];
+					vec3 n = vec3( tris[index].a.w, tris[index].b.w, tris[index].c.w );
+					float d = tris[index].d.x;
+					float d0 = dot( n, p0 ) - d, d1 = dot( n, p1 ) - d;
+					if ( min( d0, d1 ) > CONTACT_RANGE || max( d0, d1 ) < -CONTACT_RANGE ) {
+						continue;
+					}
+					// Not in the processor's version: on the graphics card the list is the slow part, so a triangle whose
+					// bounds the way misses stays out of it.
+					vec3 a = tris[index].a.xyz, b = tris[index].b.xyz, c = tris[index].c.xyz;
+					if ( any( greaterThan( min( a, min( b, c ) ), max( p0, p1 ) + CONTACT_RANGE + 0.1 ) )
+						|| any( lessThan( max( a, max( b, c ) ), min( p0, p1 ) - CONTACT_RANGE - 0.1 ) ) ) {
+						continue;
+					}
+					bool known = false;
+					for ( uint k = 0u; several && k < numList && !known; k++ ) {
+						known = list[k] == index;
+					}
+					if ( !known ) {
+						list[numList++] = index;
+						if ( numList == MAX_LIST ) {
+							return;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// moves to so that the way from -> to stays in front of the mesh, at least RADIUS away from it
+bool CollideMesh( uvec2 mesh, vec3 from, inout vec3 to, out vec3 n, inout bool kill ) {
+	n = vec3( 0.0, 0.0, 1.0 );
+	Gather( mesh, from, to );
+	if ( numList == 0u ) {
+		return false;
+	}
+	bool hit = false;
+	vec3 sum = vec3( 0.0 );
+	vec3 start = from, target = to;
+	// 1. sweep the middle of the drop, sliding along what it hits, so nothing fast passes through a wall
+	for ( int pass = 0; pass < 3; pass++ ) {
+		float best = 1.0;
+		int bestTri = -1;
+		for ( uint i = 0u; i < numList; i++ ) {
+			Tri t = tris[list[i]];
+			vec3 tn = TriNormal( t );
+			float d0 = dot( tn, start ) - t.d.x, d1 = dot( tn, target ) - t.d.x;
+			if ( d0 < -0.02 || d1 >= 0.0 || d1 >= d0 ) {
+				continue;
+			}
+			float f = clamp( d0 / ( d0 - d1 ), 0.0, 1.0 );
+			if ( f >= best ) {
+				continue;
+			}
+			vec3 x = start + ( target - start ) * f;
+			vec3 q = ClosestOnTri( x, t.a.xyz, t.b.xyz, t.c.xyz ) - x;
+			if ( dot( q, q ) > 0.05 * 0.05 ) {
+				continue;		// passes the plane beside the triangle; a little overlap closes the seams
+			}
+			best = f;
+			bestTri = int( list[i] );
+		}
+		if ( bestTri < 0 ) {
+			break;
+		}
+		Tri t = tris[bestTri];
+		if ( t.d.y != 0.0 ) {
+			kill = true;
+			return true;
+		}
+		vec3 tn = TriNormal( t );
+		hit = true;
+		sum += tn;
+		vec3 x = start + ( target - start ) * best;
+		vec3 rest = target - x;
+		rest -= tn * dot( rest, tn );
+		start = x + tn * ( 0.03 - ( dot( tn, x ) - t.d.x ) );
+		target = pass < 2 ? start + rest : start;
+	}
+	// 2. keep its radius away from everything near
+	for ( int pass = 0; pass < 3; pass++ ) {
+		bool moved = false;
+		for ( uint i = 0u; i < numList; i++ ) {
+			Tri t = tris[list[i]];
+			vec3 tn = TriNormal( t );
+			float d = dot( tn, target ) - t.d.x;
+			if ( d < -0.05 || d > CONTACT_RANGE ) {
+				continue;
+			}
+			vec3 away = target - ClosestOnTri( target, t.a.xyz, t.b.xyz, t.c.xyz );
+			float l2 = dot( away, away );
+			if ( l2 > CONTACT_RANGE * CONTACT_RANGE ) {
+				continue;
+			}
+			float l = sqrt( l2 );
+			vec3 dir = l > 0.02 && d > 0.0 ? away / l : tn;
+			if ( t.d.y != 0.0 ) {
+				kill = true;
+				return true;
+			}
+			if ( pass == 0 ) {
+				sum += dir * ( 1.01 - l / CONTACT_RANGE );
+				hit = true;
+			}
+			if ( l < RADIUS - 0.005 ) {
+				target += dir * ( RADIUS - l );
+				moved = true;
+			}
+		}
+		if ( !moved ) {
+			break;
+		}
+	}
+	// 3. in tight corners the pushes can fight each other: never end up behind a surface
+	for ( uint i = 0u; hit && i < numList; i++ ) {
+		Tri t = tris[list[i]];
+		vec3 tn = TriNormal( t );
+		float d0 = dot( tn, from ) - t.d.x, d1 = dot( tn, target ) - t.d.x;
+		if ( d0 >= 0.0 && d1 < 0.0 ) {
+			vec3 x = from + ( target - from ) * ( d0 / ( d0 - d1 ) );
+			vec3 q = ClosestOnTri( x, t.a.xyz, t.b.xyz, t.c.xyz ) - x;
+			if ( dot( q, q ) < 0.05 * 0.05 ) {
+				target = from;
+				break;
+			}
+		}
+	}
+	if ( hit ) {
+		to = target;
+		n = SafeNormal( sum );
+	}
+	return hit;
+}
+
+vec3 ToLocal( vec3 p, vec4 origin, vec4 axis[3] ) {
+	vec3 d = p - origin.xyz;
+	return vec3( dot( d, axis[0].xyz ), dot( d, axis[1].xyz ), dot( d, axis[2].xyz ) );
+}
+
+vec3 RotateOut( vec3 p, vec4 axis[3] ) {
+	return axis[0].xyz * p.x + axis[1].xyz * p.y + axis[2].xyz * p.z;
+}
+
+bool InBounds( vec3 p, uint c ) {
+	return all( greaterThanEqual( p, colliders[c].mins.xyz ) ) && all( lessThanEqual( p, colliders[c].maxs.xyz ) );
+}
+
+bool CollideBox( vec3 e, vec3 f, inout vec3 t, out vec3 n ) {
+	n = vec3( 0.0 );
+	// Blood starts inside the body it runs out of: it only collides once it got out.
+	bool inside = true, near = true;
+	int face = 0;
+	float best = 1e30;
+	for ( int a = 0; a < 3; a++ ) {
+		inside = inside && abs( f[a] ) < e[a] - 0.05;
+		float depth = e[a] + CONTACT_RANGE - abs( t[a] );
+		near = near && depth > 0.0;
+		// Leave through the side it came from; without one, through the nearest.
+		float cost = depth + ( abs( f[a] ) >= e[a] - 0.05 ? -1000.0 : 0.0 );
+		if ( cost < best ) {
+			best = cost;
+			face = a;
+		}
+	}
+	if ( !near || inside ) {
+		return false;
+	}
+	float s = ( abs( f[face] ) >= e[face] - 0.05 ? f[face] : t[face] ) < 0.0 ? -1.0 : 1.0;
+	if ( t[face] * s < e[face] + RADIUS ) {
+		t[face] = s * ( e[face] + RADIUS );
+	}
+	n[face] = s;
+	return true;
+}
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if ( i >= counters[C_DROPS] ) {
+		return;
+	}
+	Drop p = drops[i];
+	uint flags = p.bits.y;
+	if ( ( flags & DROP_DEAD ) != 0u ) {
+		return;
+	}
+	vec3 shift = shifts[i].xyz;
+	uint firstCollider = pc.firstCollider;
+	uint numColliders = fp.counts.z;
+	if ( ( flags & DROP_ASLEEP ) != 0u ) {
+		// pushed by fresh blood, robbed of its support, or something moved into or away from it
+		bool wake = dot( shift, shift ) > ( 0.05 * H ) * ( 0.05 * H )
+			|| ( ( flags & ( DROP_CONTACT | DROP_ACTIVE ) ) == DROP_ACTIVE && p.old.w < 0.5 );
+		for ( uint c = 0u; c < numColliders && !wake; c++ ) {
+			wake = colliders[firstCollider + c].halfExtents.w != 0.0 && InBounds( p.pos.xyz, firstCollider + c );
+		}
+		if ( wake && p.shape.w >= 1.0 && ( flags & DROP_RECYCLED ) == 0u ) {
+			drops[i].bits.y = flags & ~DROP_ASLEEP;
+			drops[i].vel.w = 0.0;		// moves from the next sub step on
+		}
+		return;
+	}
+	float dt = fp.gravity.w;
+	vec3 old = p.old.xyz;
+	vec3 pos = p.pos.xyz + shift;
+
+	// ---- Collide ----
+	bool kill = false;
+	vec3 n;
+	int hitCollider = -1;
+	bool hit = CollideMesh( fp.world.xy, old, pos, n, kill );
+	for ( uint c = 0u; c < numColliders && !kill; c++ ) {
+		uint k = firstCollider + c;
+		if ( !InBounds( pos, k ) ) {
+			continue;
+		}
+		// in the collider's own space it stands still: a door that closes pushes, a lift carries
+		Collider box = colliders[k];
+		vec3 from = ToLocal( old, box.prevOrigin, box.prevAxis );
+		vec3 to = ToLocal( pos, box.origin, box.axis );
+		vec3 cn;
+		bool h;
+		if ( box.mesh.z != 0u ) {
+			bool ignored = false;
+			h = CollideMesh( box.mesh.xy, from, to, cn, ignored );
+		} else {
+			h = CollideBox( box.halfExtents.xyz, from, to, cn );
+		}
+		if ( h ) {
+			vec3 before = pos;
+			pos = box.origin.xyz + RotateOut( to, box.axis );
+			n = RotateOut( cn, box.axis );
+			hitCollider = int( k );
+			hit = true;
+			// pushed by a door or body: still not through the wall behind it
+			vec3 wn;
+			bool wallKill = false;
+			if ( CollideMesh( fp.world.xy, old, pos, wn, wallKill ) && dot( before - pos, before - pos ) > 0.0 ) {
+				kill = wallKill;
+			}
+		}
+	}
+	vec3 vel = ( pos - old ) / dt;
+
+	// ---- Finish ----
+	float age = p.pos.w + dt;
+	float rest = p.vel.w;
+	if ( kill || age > 60.0 || ( ( flags & DROP_CONTACT ) == 0u && !hit && age > MAX_AGE_AIR ) ) {
+		drops[i].bits.y = flags | DROP_DEAD;
+		return;
+	}
+	if ( !hit ) {
+		flags &= ~DROP_CONTACT;
+		// blood lying on other blood comes to rest too
+		if ( p.old.w > 0.8 && dot( vel, vel ) < SLEEP_SPEED * SLEEP_SPEED ) {
+			rest += dt;
+			flags |= rest > SLEEP_TIME * 2.0 ? DROP_ASLEEP : 0u;
+		} else {
+			rest = 0.0;
+		}
+		drops[i].pos = vec4( pos, age );
+		drops[i].vel = vec4( vel, rest );
+		drops[i].bits.yz = uvec2( flags, 0u );
+		return;
+	}
+	bool onCollider = hitCollider >= 0;
+	bool colliderMoves = onCollider && colliders[hitCollider].halfExtents.w != 0.0;
+	vec3 g = SafeNormal( fp.gravity.xyz );
+	vec3 surface = vec3( 0.0 );		// velocity of what it touches
+	vec3 place = pos;
+	uint id = 1u;
+	if ( onCollider ) {
+		Collider box = colliders[hitCollider];
+		id = box.mesh.w;
+		place = ToLocal( pos, box.origin, box.axis );
+		if ( colliderMoves ) {
+			surface = ( pos - ( box.prevOrigin.xyz + RotateOut( place, box.prevAxis ) ) ) / dt;
+		}
+	}
+	vec3 before = vel;
+	vec3 v = vel - surface;
+	float up = -dot( n, g );		// 1 = floor, 0 = wall, -1 = ceiling
+
+	// The push out of the surface is not a bounce, and blood clings: only a real pull lifts it off.
+	float vn = dot( v, n );
+	float hang = p.normal.w;
+	bool letGo = false;
+	if ( up < -0.3 ) {
+		hang -= dt;
+		letGo = hang <= 0.0;
+	}
+	if ( !letGo && vn < 120.0 ) {
+		v -= n * vn;
+	}
+	float speed = length( v );
+	float drag = up > 0.7 ? FLOOR_DRAG : WALL_DRAG;
+	float run = p.shownPos.w;
+	if ( up < -0.3 ) {
+		drag = WALL_DRAG;
+		if ( letGo && hang > -0.1 ) {
+			// a drop falls straight down
+			v = g * max( 0.0, dot( v, g ) );
+			speed = length( v );
+		}
+	} else if ( up <= 0.7 ) {
+		// A run gets thinner on its way because it leaves blood on the wall, until what is left sticks.
+		run -= speed * dt;
+		if ( run <= 0.0 ) {
+			v = vec3( 0.0 );
+			speed = 0.0;
+			pos = old + surface * dt;
+		}
+	}
+	// No surface is even: spots that hold blood back make fingers and runs out of round pools and sheets.
+	uint seed = HashCell( ivec3( floor( pos.x * 0.17 ), floor( pos.y * 0.17 ), up > 0.7 ? 0.0 : floor( pos.z * 0.06 ) ) );
+	drag *= 0.45 + 1.4 * Random01( seed );
+	v *= exp( -drag * dt );
+	if ( up > 0.7 && speed < 10.0 ) {
+		// dry friction: a pool ends in an edge instead of thinning out forever
+		v *= max( 0.0, 1.0 - 22.0 * dt / max( speed, 0.5 ) );
+	}
+	flags |= DROP_CONTACT;
+
+	// blood on whatever it touches, once per place
+	// (in the space of a door or lift, else its motion would make every place new again and again)
+	if ( onCollider ) {
+		place = ToLocal( pos, colliders[hitCollider].origin, colliders[hitCollider].axis );
+	} else {
+		place = pos;
+	}
+	uint key = max( Mix( HashCell( ivec3( floor( place * ( 1.0 / STAIN_FINE ) ) ) ) + id ), 1u );
+	if ( key != p.bits.w ) {
+		uint at = atomicAdd( counters[C_TOUCHES], 1u );
+		if ( at < fp.limits.w ) {
+			Touch t;
+			t.pos = vec4( pos - n * RADIUS, uintBitsToFloat( id ) );
+			t.place = vec4( place, onCollider && colliders[hitCollider].mesh.z == 0u ? 1.0 : 0.0 );
+			t.normal = vec4( n, 0.0 );
+			t.velocity = vec4( before - surface, 0.0 );
+			touches[at] = t;
+		}
+	}
+	bool still = speed < SLEEP_SPEED && !colliderMoves && !( up < -0.3 );
+	rest = still ? rest + dt : 0.0;
+	flags |= rest > SLEEP_TIME ? DROP_ASLEEP : 0u;
+
+	drops[i].pos = vec4( pos, age );
+	drops[i].vel = vec4( v + surface, rest );
+	drops[i].normal = vec4( n, hang );
+	drops[i].shownPos.w = run;
+	drops[i].bits.yzw = uvec3( flags, id, key );
+}
+// End of Code Modification - GPU Blood Fluid

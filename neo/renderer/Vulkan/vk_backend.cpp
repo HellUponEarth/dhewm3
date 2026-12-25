@@ -2459,6 +2459,11 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Embers_AddPasses( view );	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
 		VK_Sparks_AddPasses( view, tlasPass );	// Code Modification - Vulkan Renderer Particles: GPU sparks
 		VK_Gas_AddPasses( view );	// Code Modification - Volumetric Gas
+		// Code Modification - GPU Blood Fluid: for the next frames, this one's scene was built already
+		if ( vkb.historyView ) {
+			VK_Fluid_AddPasses();
+		}
+		// End of Code Modification - GPU Blood Fluid
 		VK_Graph_Execute();
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
