@@ -72,6 +72,19 @@ PROPS = {
     'foamcup': dict(zoom=6, path=FILL+'foamcup.lwo', make=('small', 'cup'), size=512, rusty=.4, plastic=True, solid=[(1.5, .5, 0, 3.7)], skins={'': None}, old=None, paint={'': (200, 198, 190)}, frame=(200, 198, 190), lamp=(206, 202, 192)),
     'emerlight1': dict(zoom=2, path='models/mapobjects/lights/emerlight1/emerlight1.lwo', make=('small', 'light'), size=1024, rusty=1.2, solid=[((-7.6, -10, -4.8), (7.6, 0, 6)), ((-19, -8.6, -5.9), (-9, 0, 4)), ((9.6, -9, -5.9), (19.2, 0, 4.5))], skins={'': None}, old=None, paint={'': (62, 70, 77)}, frame=(112, 114, 116), lamp=(104, 10, 6), glow=(.8, .2, .05),
         quads=[('textures/sfx/flare_cv', (14.7, -7.1, -1.5), (15.1, -7.0, -1.4), (15.1, -7.2, -1.0), (14.7, -7.3, -1.1)), ('textures/sfx/flare_cv2', (-14.3, -7.2, -1.5), (-13.9, -7.3, -1.5), (-13.9, -7.4, -1.1), (-14.3, -7.3, -1.1))], decals=[('EXIT POWER', '-y', 0, 2.2, .62, (200, 160, 40))]),
+    'mcitydoor2l': dict(path=D+'mcitydoor2l.lwo', make=('gates', 'left'), size=2048, rusty=1.35, turn=True, mirror=True, solid=[((-56.3, -10, 0), (-10.6, 10, 119.4)), ((-10.6, -6, 0), (1.8, 6, 119.4))], cuts=[(2, 60)],
+        panels=[(LOCK, -19.6, -15.1, y*10.15, 46, 49.3, .5) for y in (-1, 1)]+[(GUI, -27.5, -13.8, 10.2, 60.8, 73.3, 0), (GUI2, -27.5, -13.8, -10.2, 60.8, 73.3, 0)], skins={'': None, '_hangar': 'skins/mcitydoor2_hangar'}, old=D+'mcitydoor2tex',
+        paint={'': (62, 69, 77), '_hangar': (40, 46, 50)}, frame={'': (126, 130, 120), '_hangar': (68, 68, 68)}, lamp=(196, 192, 182)),
+    'mcitydoor2r': dict(path=D+'mcitydoor2r.lwo', make=('gates', 'right'), size=2048, rusty=1.35, turn=True, mirror=True, solid=[((2.6, -10, 0), (56.3, 10, 119.5)), ((-.4, 7, 0), (2.6, 10, 119.5)), ((-.4, -10, 0), (2.6, -7, 119.5))], cuts=[(2, 60)],
+        skins={'': None, '_hangar': 'skins/mcitydoor2_hangar'}, old=D+'mcitydoor2tex', paint={'': (62, 69, 77), '_hangar': (40, 46, 50)}, frame={'': (126, 130, 120), '_hangar': (68, 68, 68)}),
+    'mcdoor2frame': dict(path=D+'mcdoor2frame.lwo', make=('gates', 'frame'), size=2048, rusty=1.35, turn=True, mirror=True, cuts=[(2, 47.2), (2, 84.2)], skins={'': None, '_hangar': 'skins/mcitydoorframe_hangar'}, old=D+'mcitydoorframetex_white',
+        solid=[((-64, -18, 119), (64, 18, 128))]+[((s*60-4, y-4, 0), (s*60+4, y+4, 119)) for s in (-1, 1) for y in (-14, 14)]+[((s*63.6-.4, -10, 0), (s*63.6+.4, 10, 119)) for s in (-1, 1)],
+        panels=[(GLOW, -24.7, 24.1, y*18.3, 121.6, 126.9, 0) for y in (-1, 1)], quads=[(LOCK, *[(-s*55.9, s*b, z) for b, z in ((a, 31.9), (a+1.8, 31.9), (a+1.8, 39.8), (a, 39.8))]) for s in (-1, 1) for a in (13.3, -15.1)],
+        paint={'': (76, 88, 66), '_hangar': (112, 104, 74)}, frame={'': (140, 144, 142), '_hangar': (100, 100, 94)}),
+    'deskcomp': dict(zoom=2.5, path='models/mapobjects/mcity/deskcomp/deskcomp.lwo', make=('desk', 'computer'), size=1024, rusty=.6, plastic=True, solid=[([(-7.7, 0), (8, 0), (3.9, 13.9), (-5.2, 24.5)], -13.2, 13.2)], skins={'': None}, old=None, paint={'': (30, 42, 54)}, frame=(74, 82, 94), lamp=(20, 60, 20), glow=(0, .9, .05),
+        panels=[], quads=[(GUI, (-13.1, -8.4, 5.5), (13.1, -8.4, 5.5), (13.1, -5.4, 24.1), (-13.1, -5.4, 24.1))]),
+    'swinglight1b': dict(zoom=2, path='models/mapobjects/swinglights/swinglight1b.lwo', make=('desk', 'tube'), size=1024, rusty=1.3, solid=[((-2, -57, -77.5), (2, -4, -73.5))], skins={'': None}, old=None, paint={'': (120, 120, 116)}, frame=(118, 120, 118), glow=(1, .96, .86),
+        quads=[('textures/sfx/flare', (-.3, -16, -78.1), (.3, -16, -78.1), (.3, -48, -78.1), (-.3, -48, -78.1))]),
 }
 
 def bake(name, scale):
@@ -105,7 +118,7 @@ def bake(name, scale):
     out = [('d3r_models/city/'+name, P, N, K[:, 3:5], T)]
     for mat, x0, x1, y, z0, z1, v0 in p.get('panels', ()):
         c = [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]; w = [(0, v0), (1, v0), (1, 1), (0, 1)]
-        if mat == GUI2: w = [(1, 0), (0, 0), (0, 1), (1, 1)]
+        if mat in (GUI, GUI2) and y > 0: w = [(1, 0), (0, 0), (0, 1), (1, 1)]
         if y > 0: c, w = c[::-1], w[::-1]
         out.append(lwo.quad(mat, *c, uv=w))
     out += [lwo.quad(*q) for q in p.get('quads', ())]
@@ -120,7 +133,7 @@ def texture(name, scale):
 
 def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
-    game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')]}
+    game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
     model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm') for s in PROPS[n]['skins'].values() if s}
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''

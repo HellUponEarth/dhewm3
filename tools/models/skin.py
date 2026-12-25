@@ -44,6 +44,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     painted = is_['paint'] | is_['frame'] | is_['dark'] | is_['accent']
     # chips: edges first, then impacts, more near the floor and at hand height
     wear = convex*(.62+.5*mid_n+.25*low+.12*hand)+ss(.64, .80, blot+.10*low)*.5*ss(.45, .6, fine)
+    wear = wear-.22*is_['accent']   # small coloured signs must stay readable
     chip = ss(.60, .68, wear+(fine-.5)*.62)*painted; halo = ss(.50, .68, wear+(fine-.5)*.5)*painted
     rust = ss(.57, .80, blot*.62+streak*.38+.10*low+.10*crev+(ss(28, 42, y)*.16 if leaf else 0))*(.35+.65*ss(.4, .6, fine))
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
