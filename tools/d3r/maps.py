@@ -147,7 +147,7 @@ def add_normals(a, b):
 def height_from_color(rgb, wrap=True):
     """a guess at the shape for textures that never had a normal map: dark lines and pits are deep. Built
     from several sizes of detail; large ones count less, because large dark areas are paint, not depth."""
-    L = np.log(lum(rgb) + 0.02)
+    L = np.log(np.maximum(lum(rgb), 0.0) + 0.02)
     L = L - blur(L, max(L.shape) / 12.0, wrap)
     L = np.tanh(L / (2.5 * L.std() + 1e-4))
     out = np.zeros_like(L)
@@ -164,7 +164,7 @@ def height_from_color(rgb, wrap=True):
 def detail_normals(rgb, strength, wrap=True):
     """the fine grain of the x4 colour map (scratches, pores, chips) as small bumps; x4 of a 2004 normal
     map alone has none"""
-    L = np.log(lum(rgb) + 0.03)
+    L = np.log(np.maximum(lum(rgb), 0.0) + 0.03)
     hp = L - blur(L, 3.0, wrap)
     s = max(float(hp.std()), 0.03)
     return normals_from_height(np.tanh(hp / (3.0 * s)) * 3.0 * s * strength)
