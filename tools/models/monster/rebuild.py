@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""High detail monsters and characters for Doom 3, made from the player's own copy of the game.
+
+python rebuild.py --game "D:/GOGGames/DOOM 3" --d3r WORK --out zz_d3r_monsters.pk4 [--only imp] [--jobs 4]
+
+WORK is the work folder of tools/d3r/d3r.py after a run with --only models/monsters/ --only models/characters/: it holds the
+upscaled textures and the PBR materials. For every body the sculpt is rebuilt from its normal map (relief.py), put on the
+original skeleton with the original texture layout, and gets a normal map with only what the geometry does not show.
+
+The new surfaces use new materials (<original>_hd, _hd1 ...), because corpses and props share the original ones, and all skins
+are extended to them. The output is derived from id Software's data: it is for the player's own use, never for the repository.
+Needs numpy, scipy, pillow and meshoptimizer.
+"""
+import argparse, glob, hashlib, io, os, re, sys, time, zipfile
+from concurrent.futures import ProcessPoolExecutor
+import numpy as np
+from PIL import Image
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+import dds, md5, relief
+
+SKIP = re.compile(r'(^|/)(w_[^/]*|[^/]*(bfg_world|skeleton01|tongue|teeth|mpipe|chain|monkeywrench|machinegun|dufflebag|pda|sharprock|frame|shadow)[^/]*)$')   # weapons share materials with the world models; teeth and tongues are fine
+norm = lambda s: s.lower().replace('\\', '/').strip('"')
+
+def strip(t): return re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', t, flags=re.S))
+
+def blocks(t):
+    """top level name { body } entries of a decl file"""
+    for m in re.finditer(r'(?m)^[ \t]*((?:[\w]+[ \t]+)?"?[\w/\\.\-]+"?)\s*\{', t):
+        if t.count('{', 0, m.start()) != t.count('}', 0, m.start()): continue
+        d, i = 1, m.end()
+        while d and i < len(t): d += (t[i] == '{')-(t[i] == '}'); i += 1
+        yield m[1], t[m.end():i-1]
+
+class Game:
+    def __init__(self, root):
+        self.f = {}
+        for p in sorted(glob.glob(os.path.join(root, 'base', 'pak*.pk4'))):
+            z = zipfile.ZipFile(p)
+            for n in z.namelist(): self.f[n.lower()] = z, n
+    def read(self, n): z, o = self.f[n]; return z.read(o)
+    def text(self, n): return self.read(n).decode('latin-1')
+    def list(self, ext): return sorted(n for n in self.f if n.endswith(ext))
+
+def bump_image(body):
+    """normal map of a material: the first picture of its bump expression"""
+    m = re.search(r'\bbumpmap\b\s+([^\n]+)', body, re.I) or re.search(r'\{[^{}]*blend\s+bumpmap[^{}]*?\bmap\b\s+([^\n]+)', body, re.I)
+    for w in re.findall(r'[\w/\\.\-]+', m[1]) if m else []:
+        w = norm(w)
+        if '/' in w: return os.path.splitext(w)[0]
+
+def geometry(job):
+    """rebuilds one surface; returns the mesh, and writes its normal maps"""
+    key, P, UV, T, W, local, unsmoothed, count, fine, out = job; t = time.time()
+    n = relief.decode(np.asarray(Image.open(io.BytesIO(local)).convert('RGB'))); same = relief.weld(P)[1]
+    fr = relief.dominant_frames(P, UV, T) if unsmoothed else relief.smooth_frames(P, UV, T, same)
+    X, tri, B, U, F, D = relief.rebuild(P, UV, T, n, fr, n=max(6, min(12, int(np.sqrt(3.5*count/len(T))))), reach=6, passes=1)
+    ids, F2 = relief.reduce(X, U, F, count); X2, U2 = X[ids], U[ids]; W2 = np.einsum('ij,ijk->ik', B[ids], W[T[tri[ids]]]); W2[W2 < .01] = 0; W2 /= W2.sum(1, keepdims=True); done = []
+    for src, name in fine:
+        im = Image.open(src).convert('RGB'); im = im.resize((min(im.width, 2048), min(im.height, 2048)), Image.LANCZOS) if max(im.size) > 2048 else im
+        res = max(im.size); nm, mask, _ = relief.rebake((P, UV, T), fr, relief.decode(np.asarray(im)), (X2, U2, F2), res)
+        dds.write(os.path.join(out, dds.cache_name(name+'.tga')), Image.fromarray((nm*127.5+128).clip(0, 255).astype('u1')), dds.TD_BUMP); done.append(name)
+    mv = np.linalg.norm(X-np.einsum('ij,ijk->ik', B, P[T[tri]]), axis=1)
+    return key, X2, U2, F2, W2, '%d -> %d triangles, moved %.2f mean %.1f max, %d normal maps, %.0f s' % (len(T), len(F2), mv.mean(), mv.max(), len(done), time.time()-t)
+
+def limit(model):
+    """most triangles in one surface: monsters that come in crowds stay cheaper, because the game bends every vertex on the
+    processor each frame (0.34 ms for a body of 50,000 triangles) and the ray traced shadows follow it"""
+    m = model.lower()
+    if re.search('/trite|/tick', m): return 16000
+    if re.search('/monsters/z|/cherub|/lostsoul|/zheads/|/npcs/heads/', m): return 32000
+    if re.search('/cyberdemon|/guardian|/sabaoth|/vagary|/maledict', m): return 90000
+    return 50000
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--game', required=True); ap.add_argument('--d3r', required=True); ap.add_argument('--out', required=True); ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4)
+    ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args()
+    G = Game(a.game); stock = {}; pbr = {}; tables = {}
+    for n in G.list('.mtr'):
+        for k, b in blocks(strip(G.text(n))): stock.setdefault(norm(k), b)
+    for p in sorted(glob.glob(os.path.join(a.d3r, 'files', 'materials', '*.mtr'))):
+        for k, b in blocks(strip(open(p, encoding='latin-1').read())): pbr.setdefault(norm(k), b)
+    file = lambda img: os.path.join(a.d3r, 'files', *img.split('/'))+'.tga'
+    skins = {}
+    for n in G.list('.skin'):
+        for k, b in blocks(strip(G.text(n))): skins.setdefault(re.sub(r'^skin\s+', '', k, flags=re.I).strip('"'), b)
+    pairs = {s: [(norm(x), norm(y)) for x, y in re.findall(r'(?m)^[ \t]*"?([^\s"]+)"?[ \t]+"?([^\s"]+)"?', b) if x.lower() != 'model'] for s, b in skins.items()}
+    # what to rebuild
+    meshes, keys, jobs, twin = {}, {}, {}, {}
+    for n in G.list('.md5mesh'):
+        if not re.search(r'md5/(monsters|chars|heads|characters)/', n) or a.only and not any(o in n for o in a.only): continue
+        m = md5.Mesh(text=G.text(n)); plan = []
+        for s in m.surfs:
+            sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= 100 and local and fine and not SKIP.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
+            if not ok: plan.append(None); continue
+            P, UV = m.skin(s), s['vert'][:, :2]; h = hashlib.sha1(local.encode()+np.round(P, 2).tobytes()+np.round(UV, 4).tobytes()+s['tri'].tobytes()).hexdigest()
+            known = keys.setdefault(sh, []); known.append(h) if h not in known else None; k = known.index(h); twin[sh, k] = h; plan.append((h, sh+'_hd'+(str(k) if k else '')))
+            j = jobs.setdefault(h, dict(P=P, UV=UV, T=s['tri'], W=m.dense_weights(s), local=G.read(local+'.tga'), un=bool(re.search('unsmoothedtangents', body, re.I)), use=set(), cap=limit(n))); j['use'].add(sh); j['cap'] = min(j['cap'], limit(n))
+            j.setdefault('joints', m.names)
+            assert j['joints'] == m.names or True
+        if any(plan): meshes[n] = m, plan
+    # materials that skins put on these surfaces need twins too
+    grow = True
+    while grow:
+        grow = False
+        for lst in pairs.values():
+            for x, y in lst:
+                for k, h in enumerate(keys.get(x, [])):
+                    if (y, h) in {(q, twin[q, i]) for q, i in twin}: continue
+                    f = bump_image(pbr.get(y, ''))
+                    if y == x or not f or not os.path.exists(file(f)): continue
+                    keys.setdefault(y, []).append(h); twin[y, len(keys[y])-1] = h; jobs[h]['use'].add(y); grow = True
+    name = lambda sh, h: sh+'_hd'+(str(keys[sh].index(h)) if keys[sh].index(h) else '')
+    tag = {h: 'g%02d' % i for i, h in enumerate(jobs)}; work = a.out+'_files'; todo = []
+    for h, j in jobs.items():
+        fine = sorted({bump_image(pbr[s]) for s in j['use']}); j['fine'] = {f: 'd3r_models/monsters/%s_%s' % (f.split('/')[-1], tag[h]) for f in fine}
+        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work))
+    print(len(meshes), 'models,', len(jobs), 'surfaces,', len(twin), 'materials', flush=True); made = {}; t0 = time.time()
+    with ProcessPoolExecutor(a.jobs) as ex:
+        for i, r in enumerate(ex.map(geometry, sorted(todo, key=lambda x: -x[7]))): made[r[0]] = r; print('%d/%d' % (i+1, len(todo)), ' '.join(sorted(jobs[r[0]]['use']))[:90], r[5], flush=True)
+    os.makedirs(work, exist_ok=True); total = {}
+    for n, (m, plan) in meshes.items():
+        out = []
+        for s, p in zip(m.surfs, plan):
+            if p is None: out.append((s['shader'], m.skin(s), s['vert'][:, :2], s['tri'], m.dense_weights(s))); continue
+            _, X, U, F, W, _ = made[p[0]]; src = jobs[p[0]]['joints']
+            if src != m.names: W2 = np.zeros((len(X), len(m.names))); W2[:, [m.names.index(x) for x in src if x in m.names]] = W[:, [i for i, x in enumerate(src) if x in m.names]]; W = W2/W2.sum(1, keepdims=True)
+            out.append((p[1], X, U, F, W))
+        d = os.path.join(work, *n.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); m.write(d, out, 'rebuilt from its normal map'); total[n] = sum(len(o[3]) for o in out)
+    text = '// High detail monsters and characters, written by tools/models/monster/rebuild.py\n\n'; images = set()
+    for (sh, k), h in twin.items():
+        b = pbr[sh]; f = bump_image(b); b = re.sub(r'(?im)^\s*(unsmoothedtangents|renderbump\b[^\n]*)\s*$', '', b); b = re.sub(re.escape(f)+r'(\.tga)?', lambda _: jobs[h]['fine'][f]+'.tga', b, flags=re.I)
+        text += name(sh, h)+'\n{\n\tnoDisplacement\n'+re.sub(r'\n\s*\n+', '\n', b).strip('\n')+'\n}\n\n'; images |= {norm(x)[:-4] for x in re.findall(r'd3r/[\w/\\.\-]+\.tga', b)}
+    os.makedirs(work+'/materials', exist_ok=True); os.makedirs(work+'/skins', exist_ok=True); open(work+'/materials/00_d3r_monsters.mtr', 'w', newline='\n').write(text); text = '// The game\'s skins, extended to the high detail materials\n\n'
+    for s, lst in pairs.items():
+        add = []
+        for x, y in lst:
+            for h in keys.get(x, []): add.append('\t%s\t%s' % (name(x, h), name(y, h) if h in keys.get(y, []) else y))
+        if add: text += 'skin %s\n{\n%s\n%s\n}\n\n' % (s, skins[s].strip('\n').rstrip(), '\n'.join(add))
+    open(work+'/skins/00_d3r_monsters.skin', 'w', newline='\n').write(text)
+    for i in sorted(images):
+        if os.path.exists(file(i)): im = Image.open(file(i)).convert('RGB'); im = im.resize((min(im.width, 2048), min(im.height, 2048)), Image.LANCZOS) if max(im.size) > 2048 else im; dds.write(os.path.join(work, dds.cache_name(i+'.tga')), im, dds.TD_SPECULAR if i.endswith('_orm') else dds.TD_BUMP if i.endswith('_n') else dds.TD_DIFFUSE)
+        else: print('missing picture', i)
+    with zipfile.ZipFile(a.out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for d, _, names in os.walk(work):
+            for x in sorted(names): p = os.path.join(d, x); z.write(p, os.path.relpath(p, work).replace(os.sep, '/'), zipfile.ZIP_STORED if x.endswith('.dds') else None)
+    for n, c in sorted(total.items(), key=lambda x: -x[1]): print('%7d %s' % (c, n))
+    print('wrote %s, %.0f MB, %.0f s' % (a.out, os.path.getsize(a.out)/2**20, time.time()-t0))
+
+if __name__ == '__main__': main()

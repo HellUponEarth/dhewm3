@@ -1,5 +1,6 @@
 # Geometry maps for the texture maker: material id, position, normal, occlusion (wide, small, inside = convex edges)
 import sys, os, time, numpy as np
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kit import *
 import door
 RES = int(sys.argv[1]); which = sys.argv[2].split(','); out = 'maps%d' % RES; os.makedirs(out, exist_ok=True)

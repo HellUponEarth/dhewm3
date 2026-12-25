@@ -19,7 +19,7 @@ def main():
     work = os.path.abspath(sys.argv[1]); scale = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     if os.path.commonpath([work, os.path.dirname(HERE)]) == os.path.dirname(HERE): sys.exit('choose a work folder outside the repository')
     os.makedirs(work, exist_ok=True); os.chdir(work)
-    run = lambda script, *a: subprocess.run([sys.executable, os.path.join(HERE, script), *map(str, a)], check=True)
+    run = lambda script, *a: subprocess.run([sys.executable, os.path.join(HERE if os.path.exists(os.path.join(HERE, script)) else os.path.dirname(HERE), script), *map(str, a)], check=True)
     size = {'techdr1rt': 4096//scale, 'techdr1frame': 4096//scale, 'techdr1lft': 2048//scale}
     for name, res in size.items(): run('bake.py', res, name)
     for name, res in size.items(): run('skin.py', name, res, *([LEAF_COLOURS] if name == 'techdr1rt' else []))

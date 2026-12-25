@@ -117,21 +117,45 @@ def drop_faces(o, test):
 
 def tris(o): o.data.calc_loop_triangles(); return len(o.data.loop_triangles)
 
-def cull_hidden(o, rays=160, far=14.0, seed=1):
+def triangulate(bm):
+    """bmesh's own triangulation can cover the holes of faces that boolean cuts left touching themselves; this one checks the area"""
+    from mathutils.geometry import delaunay_2d_cdt
+    for f in [f for f in bm.faces if len(f.verts) > 4]:
+        q = f.normal.rotation_difference(Vector((0, 0, 1))); vs = list(f.verts); P = [(q @ (v.co-vs[0].co)).to_2d() for v in vs]; n = len(P)
+        V, _, T, ov, _, _ = delaunay_2d_cdt(P, [(i, (i+1) % n) for i in range(n)], [], 0, 1e-5)
+        def inside(t):   # even-odd rule, so edges that bridge to a hole cancel out
+            c = (V[t[0]]+V[t[1]]+V[t[2]])/3; k = 0
+            for a, b in zip(P, P[1:]+P[:1]):
+                if (a.y > c.y) != (b.y > c.y) and c.x < a.x+(b.x-a.x)*(c.y-a.y)/(b.y-a.y): k += 1
+            return k & 1
+        T = [t for t in T if inside(t)]
+        area = sum(abs((V[b]-V[a]).cross(V[c]-V[a]))/2 for a, b, c in T)
+        if any(not o for o in ov) or abs(area-f.calc_area()) > 2e-3*max(area, 1): continue
+        m, s = f.material_index, f.smooth; new = []
+        for t in T:
+            k = [vs[ov[i][0]] for i in t]
+            if (V[t[1]]-V[t[0]]).cross(V[t[2]]-V[t[0]]) < 0: k.reverse()
+            new.append(k)
+        bm.faces.remove(f)
+        for k in new:
+            if bm.faces.get(k) is None: g = bm.faces.new(k); g.material_index = m; g.smooth = s
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3]); bm.normal_update()
+
+def cull_hidden(o, rays=160, far=14.0, seed=1, mirrored=True):
     """delete faces that no viewer can reach (buried backs of plates and bolts), from the mirrored part"""
     import random
     from mathutils.bvhtree import BVHTree
-    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=bm.faces)
+    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(o.data); triangulate(bm)
     bm.to_mesh(o.data); bm.faces.ensure_lookup_table()
     V = [v.co.copy() for v in bm.verts]; F = [[v.index for v in f.verts] for f in bm.faces]; n = len(V)
-    tree = BVHTree.FromPolygons(V+[Vector((-v.x, v.y, v.z)) for v in V], F+[[i+n for i in reversed(f)] for f in F]); dead = []
+    tree = BVHTree.FromPolygons(V, F) if not mirrored else BVHTree.FromPolygons(V+[Vector((-v.x, v.y, v.z)) for v in V], F+[[i+n for i in reversed(f)] for f in F]); dead = []
     for f in bm.faces:
         p = [v.co for v in f.verts]; ok = False
         pts = [(p[0]+p[1]+p[2])/3]+[(p[i]*.8+p[(i+1)%3]*.1+p[(i+2)%3]*.1) for i in range(3)]+[(p[i]*.45+p[(i+1)%3]*.45+p[(i+2)%3]*.1) for i in range(3)]
-        for k in range(rays):
+        for k in range(max(rays, min(6000, int(f.calc_area()*60)))):   # large faces are often seen only through a gap
             d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
             if d.dot(f.normal) < 0: d = -d
-            q = pts[k % len(pts)]+f.normal*.004
+            r = sorted((rnd.random(), rnd.random())); q = (pts[k] if k < len(pts) else p[0]*r[0]+p[1]*(r[1]-r[0])+p[2]*(1-r[1]))+f.normal*.004
             if tree.ray_cast(q, d, far)[0] is None: ok = True; break
         if not ok: dead.append(f)
     c = len(dead); bmesh.ops.delete(bm, geom=dead, context='FACES'); bm.to_mesh(o.data); bm.free(); return c
@@ -140,6 +164,20 @@ def finish_normals(o):
     """smooth shading with area weighted normals, so big faces stay flat and bevels round the corners"""
     for p in o.data.polygons: p.use_smooth = True
     m = o.modifiers.new('w', 'WEIGHTED_NORMAL'); m.weight = 100; m.keep_sharp = False; return apply(o)
+
+def even_scale(me, ids):
+    """the same texture size per unit of surface on every island. Blender's own average_islands_scale lets one sliver without
+    texture area grow over the whole picture, so the factor is held near the usual one of the group here."""
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    n = len(me.loops); v = np.empty(n, 'i4'); me.loops.foreach_get('vertex_index', v); uv = np.empty(n*2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype('f8')
+    co = np.empty(len(me.vertices)*3, 'f4'); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype('f8'); L = np.array([me.polygons[i].loop_indices[:] for i in ids])   # all triangles by now
+    p = co[v[L]]; a3 = np.linalg.norm(np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0]), axis=1); q = uv[L]; d, e = q[:, 1]-q[:, 0], q[:, 2]-q[:, 0]; a2 = np.abs(d[:, 0]*e[:, 1]-d[:, 1]*e[:, 0])
+    _, k = np.unique(np.column_stack([v[L.ravel()], np.round(uv[L.ravel()]*1e6).astype('i8')]), axis=0, return_inverse=True); k = k.ravel().reshape(-1, 3); m = k.max()+1
+    _, lab = connected_components(coo_matrix((np.ones(len(k)*2), (np.r_[k[:, 0], k[:, 0]], np.r_[k[:, 1], k[:, 2]])), (m, m)), False); f = lab[k[:, 0]]; c = lab.max()+1
+    A3, A2 = np.bincount(f, a3, c), np.bincount(f, a2, c); usual = np.sqrt(a3.sum()/a2.sum()); s = np.clip(np.sqrt(A3/np.maximum(A2, 1e-14)), usual*.7, usual*1.5)
+    uv[L.ravel()] *= np.repeat(s[f], 3)[:, None]; me.uv_layers[0].data.foreach_set('uv', uv.astype('f4').ravel())
 
 def unwrap(o, res, margin_px=3, cuts=()):
     """cuts: (axis, value) planes that split large ring shaped islands so that they pack well"""
@@ -150,7 +188,7 @@ def unwrap(o, res, margin_px=3, cuts=()):
         fs = [f for f in bm.faces if min(p.co[ax] for p in f.verts) < v-.01 and max(p.co[ax] for p in f.verts) > v+.01 and f.calc_area() > .6]
         g = set(fs); [g.update(f.edges) for f in fs]; [g.update(f.verts) for f in fs]
         bmesh.ops.bisect_plane(bm, geom=list(g), plane_co=co, plane_no=no, dist=.001)
-    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    triangulate(bm)
     key = lambda f: tuple(f.calc_center_median()[ax] > v for ax, v in cuts)
     groups = {}
     for f in bm.faces: groups.setdefault(key(f), []).append(f.index)
@@ -167,7 +205,7 @@ def unwrap(o, res, margin_px=3, cuts=()):
         bpy.ops.object.mode_set(mode='EDIT')
         bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=0, area_weight=0, correct_aspect=False, scale_to_bounds=False)
         bpy.ops.object.mode_set(mode='OBJECT')
+        even_scale(o.data, np.array(ids))
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(margin_method='FRACTION', margin=margin_px/res, rotate=True, rotate_method='CARDINAL', shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')

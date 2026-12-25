@@ -1,5 +1,6 @@
 # New tech door (models/mapobjects/doors/techdoor1): frame, door leaf and latch, same size as the original.
 # Only the +x side is modelled; finish() mirrors it.
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kit import *
 X = (1, 0, 0)
 

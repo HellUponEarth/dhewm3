@@ -1,0 +1,12 @@
+# High detail Mars City props
+
+`python3 build.py WORKDIR [scale] [prop...]` models, bakes and textures the props in `PROPS` and writes a mod tree in
+`WORKDIR/mod`. Needs the Python packages bpy, numpy, scipy and pillow. No game data is read.
+
+- `city_doors.py`, `storage.py`, `seating.py`, `machines.py`: the models, built from code with `../kit.py`.
+- `../skin.py`: wear, rust, grime and lettering from the baked maps. `rusty` in `PROPS` sets how old a prop looks.
+- Every prop keeps the original's path, size, collision and gui screens, but has its own material `d3r_models/city/<name>`,
+  because the new texture layout doesn't fit the original materials, which other models share.
+- Textures are written block compressed to `imagecache/`, 3 to 13 MB of video memory for each prop.
+
+Our own work, CC BY-NC-SA 4.0 like the rest of the mod content (docs/Licensing.md).

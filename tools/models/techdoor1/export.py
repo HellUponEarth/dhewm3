@@ -1,5 +1,6 @@
 # Writes the LWO models (own normals, simple collision hull) and the materials of the mod
 import sys, os, struct, numpy as np
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kit import *
 DIR = 'models/mapobjects/doors/techdoor1/'; OUT = sys.argv[1]; R = dict(a.split('=') for a in sys.argv[2:])
 def hull_frame():
