@@ -22,6 +22,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+// The standard headers go first: MSVC cannot compile them after the string macros of idlib.
+#include <map>
+#include <unordered_map>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclSkin.h"
@@ -29,12 +36,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/RenderWorld_local.h"
 #include "renderer/tr_local.h"
 #include "renderer/WallPanels.h"
-
-#include <map>
-#include <unordered_map>
-#include <string>
-#include <utility>
-#include <vector>
 
 // Code Modification - Wall Panels: see WallPanels.h
 
