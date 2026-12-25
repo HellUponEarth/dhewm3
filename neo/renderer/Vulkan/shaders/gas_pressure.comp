@@ -1,0 +1,62 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas, step 3: the pressure that keeps the gas from piling up; it is what bends smoke round a
+// pillar. Each group solves its block in shared memory with four red-black sweeps against the neighbors' last
+// values; a few dispatches let the blocks agree. It starts from the last step's pressure.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+layout( set = 0, binding = 50 ) uniform texture3D divergence;
+layout( set = 0, binding = 407, r32f ) uniform image3D pressure;
+
+shared float P[1000];	// 10^3 with the neighbors' faces
+int Index( ivec3 l ) { return ( ( l.z + 1 ) * 10 + l.y + 1 ) * 10 + l.x + 1; }
+
+void main() {
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	ivec3 local = ivec3( gl_LocalInvocationID );
+	ivec3 brick = GasBrick( b.slot ) * 8;
+	uint bits = GasCellBits( b.slot, local );
+	float d = texelFetch( divergence, brick + local, 0 ).r;
+	P[Index( local )] = imageLoad( pressure, brick + local ).r;
+	for ( int a = 0; a < 3; a++ ) {
+		for ( int side = 0; side < 2; side++ ) {
+			if ( local[a] != side * 7 ) {
+				continue;
+			}
+			uint n = b.neighbors[a * 2 + side];
+			ivec3 l = local;
+			l[a] = 7 - side * 7;
+			P[Index( local + GAS_AXIS[a] * ( side * 2 - 1 ) )] = n == GAS_NONE ? 0.0 : imageLoad( pressure, GasBrick( n ) * 8 + l ).r;
+		}
+	}
+	memoryBarrierShared();
+	barrier();
+	int me = Index( local );
+	const int stride[3] = int[3]( 1, 10, 100 );
+	int color = ( local.x + local.y + local.z ) & 1;
+	bool solid = ( bits & GAS_SOLID ) != 0u;
+	for ( int sweep = 0; sweep < 8; sweep++ ) {
+		if ( !solid && ( sweep & 1 ) == color ) {
+			float sum = 0.0;
+			float open = 0.0;
+			for ( int a = 0; a < 3; a++ ) {
+				if ( ( bits & ( GAS_LOWER << a ) ) == 0u ) {
+					sum += P[me - stride[a]];
+					open += 1.0;
+				}
+				if ( ( bits & ( GAS_UPPER << a ) ) == 0u ) {
+					sum += P[me + stride[a]];
+					open += 1.0;
+				}
+			}
+			if ( open > 0.0 ) {
+				P[me] += 1.5 * ( ( sum - d ) / open - P[me] );
+			}
+		}
+		memoryBarrierShared();
+		barrier();
+	}
+	imageStore( pressure, brick + local, vec4( solid ? 0.0 : P[me] ) );
+}
+// End of Code Modification - Volumetric Gas

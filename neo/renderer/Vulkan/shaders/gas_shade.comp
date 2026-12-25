@@ -1,0 +1,104 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas: the bricks the picture is drawn from: scattered light and extinction, and heat, with a
+// border of the neighbors' cells so that the ray march needs one filtered read per sample. Also tells the CPU
+// what each block holds, which decides where blocks are added and removed.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 10, local_size_y = 10, local_size_z = 10 ) in;
+layout( set = 0, binding = 47 ) uniform texture3D velocityIn;
+layout( set = 0, binding = 48 ) uniform texture3D densityIn;
+layout( set = 0, binding = 52 ) uniform texture3D lightIn;
+layout( set = 0, binding = 409, rgba16f ) uniform writeonly image3D shadedOut;
+layout( set = 0, binding = 410, r16f ) uniform writeonly image3D heatOut;
+layout( std430, set = 0, binding = 412 ) writeonly buffer Stats { uint stats[]; };
+
+shared uint maxDensity;
+shared uint maxHeat;
+shared uint sides;
+
+int level;
+
+bool Cell( ivec3 cell, out vec4 density, out float heat ) {
+	density = vec4( 0.0 );
+	heat = 0.0;
+	uint slot = GasPage( level, cell >> 3 );
+	if ( slot == GAS_NONE || ( GasCellBits( slot, cell & 7 ) & GAS_SOLID ) != 0u ) {
+		return slot == GAS_NONE;
+	}
+	ivec3 t = GasBrick( slot ) * 8 + ( cell & 7 );
+	density = texelFetch( densityIn, t, 0 );
+	heat = texelFetch( velocityIn, t, 0 ).a;
+	return true;
+}
+
+vec3 LightAt( ivec3 cell ) {
+	vec3 q = ( vec3( cell ) + 0.5 ) * 0.5 - 0.5;
+	ivec3 i = ivec3( floor( q ) );
+	vec3 f = q - vec3( i );
+	vec4 sum = vec4( 0.0 );
+	for ( int k = 0; k < 8; k++ ) {
+		ivec3 o = ivec3( k & 1, ( k >> 1 ) & 1, k >> 2 );
+		ivec3 c = i + o;
+		uint slot = GasPage( level, c >> 2 );
+		if ( slot != GAS_NONE ) {
+			vec3 w = mix( 1.0 - f, f, vec3( o ) );
+			sum += vec4( texelFetch( lightIn, GasBrick( slot ) * 4 + ( c & 3 ), 0 ).rgb, 1.0 ) * ( w.x * w.y * w.z );
+		}
+	}
+	return sum.rgb / max( sum.a, 1e-4 );
+}
+
+void main() {
+	if ( gl_LocalInvocationIndex == 0u ) {
+		maxDensity = 0u;
+		maxHeat = 0u;
+		sides = 0u;
+	}
+	memoryBarrierShared();
+	barrier();
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	level = b.coord.w;
+	ivec3 local = ivec3( gl_LocalInvocationID ) - 1;
+	ivec3 cell = b.coord.xyz * 8 + local;
+	vec4 density;
+	float heat;
+	if ( !Cell( cell, density, heat ) ) {
+		// inside a wall: what is in front of it, or the smoke would thin out towards every wall
+		float n = 0.0;
+		vec4 sumDensity = vec4( 0.0 );
+		float sumHeat = 0.0;
+		for ( int k = 0; k < 6; k++ ) {
+			vec4 d;
+			float t;
+			if ( Cell( cell + GAS_AXIS[k >> 1] * ( ( k & 1 ) * 2 - 1 ), d, t ) ) {
+				sumDensity += d;
+				sumHeat += t;
+				n += 1.0;
+			}
+		}
+		density = sumDensity / max( n, 1.0 );
+		heat = sumHeat / max( n, 1.0 );
+	} else if ( all( greaterThanEqual( local, ivec3( 0 ) ) ) && all( lessThan( local, ivec3( 8 ) ) ) ) {
+		atomicMax( maxDensity, uint( density.a * 65536.0 ) );
+		atomicMax( maxHeat, uint( heat * 1024.0 ) );
+		if ( density.a > 1e-4 || heat > 0.01 ) {
+			uint s = 0u;
+			for ( int a = 0; a < 3; a++ ) {
+				s |= local[a] < 3 ? 1u << ( a * 2 ) : 0u;
+				s |= local[a] > 4 ? 2u << ( a * 2 ) : 0u;
+			}
+			atomicOr( sides, s );
+		}
+	}
+	ivec3 t = GasBrick( b.slot ) * 10 + ivec3( gl_LocalInvocationID );
+	vec3 light = density.a > 0.0 ? LightAt( cell ) : vec3( 0.0 );
+	imageStore( shadedOut, t, vec4( density.rgb * light, density.a ) * gas.look.x );
+	imageStore( heatOut, t, vec4( heat ) );
+	memoryBarrierShared();
+	barrier();
+	if ( gl_LocalInvocationIndex == 0u ) {
+		stats[b.slot] = sides | min( maxHeat, 4095u ) << 6 | min( maxDensity, 16383u ) << 18;
+	}
+}
+// End of Code Modification - Volumetric Gas

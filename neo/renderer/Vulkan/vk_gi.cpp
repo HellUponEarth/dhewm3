@@ -505,6 +505,7 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	VK_GI_LightItems( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkgi.froxelHistory ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
+	VK_Gas_FogItems( d );	// Code Modification - Volumetric Gas: distant smoke
 }
 
 // Code Modification - Vulkan Renderer Particles
@@ -1163,13 +1164,14 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 
 // binding sets made for other resources are dropped
 static void VK_GI_CheckSetKey( void ) {
-	const void *key[24] = {
+	const void *key[25] = {
 		vkgi.lightingConstants, vkgi.lights, vkgi.lightBounds.Get(), vkgi.grid.Get(), vkgi.probeIrradiance.Get(),
 		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(),
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ),
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
-		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get() };	// Code Modification - Lumen GI: + these four
+		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get(),	// Code Modification - Lumen GI: + these four
+		VK_Gas_FogKey() };	// Code Modification - Volumetric Gas
 	if ( memcmp( key, vkgi.setKey, sizeof( key ) ) ) {
 		memcpy( vkgi.setKey, key, sizeof( key ) );
 		VK_GI_ForgetSets();

@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 struct srfTriangles_s;
 struct renderEntity_s;
 struct renderView_s;
+struct viewDef_s;	// Code Modification - Volumetric Gas
 
 #ifdef D3_VULKAN
 
@@ -51,12 +52,25 @@ void	VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 // spark emitter of the world): the particle model then skips its quads
 bool	VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const struct renderEntity_s *ent, const struct renderView_s *view );
 // End of Code Modification - Vulkan Renderer Particles
+// Code Modification - Volumetric Gas (vk_gas_effects.cpp): the main view before its models are made; a stage of a
+// particle model that is gas in this view; a particle of the game's smoke that became gas; a level is loaded
+void	VK_Gas_FrontEnd( const struct viewDef_s *view );
+bool	VK_Gas_ReplaceStage( int stageNum, const struct renderEntity_s *ent, const struct viewDef_s *view );
+bool	VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g );
+void	VK_Gas_LevelChanged( void );
+// End of Code Modification - Volumetric Gas
 
 #else // !D3_VULKAN
 
 inline int VK_Particles_BeginSurface( const struct srfTriangles_s *, const idParticleStage *, const struct renderEntity_s * ) { return -1; }
 inline void VK_Particles_AddParticle( int, const idParticleStage *, const particleGen_t *, int, int ) {}
 inline bool VK_Sparks_ReplaceStage( const idParticleStage *, int, const struct renderEntity_s *, const struct renderView_s * ) { return false; }	// Code Modification - Vulkan Renderer Particles
+// Code Modification - Volumetric Gas
+inline void VK_Gas_FrontEnd( const struct viewDef_s * ) {}
+inline bool VK_Gas_ReplaceStage( int, const struct renderEntity_s *, const struct viewDef_s * ) { return false; }
+inline bool VK_Gas_TakeSmoke( const idParticleStage *, const particleGen_t * ) { return false; }
+inline void VK_Gas_LevelChanged( void ) {}
+// End of Code Modification - Volumetric Gas
 
 #endif // D3_VULKAN
 

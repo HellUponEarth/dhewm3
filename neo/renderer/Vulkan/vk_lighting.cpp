@@ -1127,6 +1127,12 @@ nvrhi::IBuffer *VK_Lighting_Constants( void ) {
 	return vkl.constants;
 }
 
+// Code Modification - Volumetric Gas
+nvrhi::IBuffer *VK_Lighting_Lights( void ) {
+	return vkl.lightBuffer;
+}
+// End of Code Modification - Volumetric Gas
+
 nvrhi::ITexture *VK_Lighting_LitImage( void ) {
 	return vkl.haveView ? vkl.litImage.Get() : NULL;
 }

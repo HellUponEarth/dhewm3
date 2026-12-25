@@ -1,0 +1,82 @@
+#version 460
+// Code Modification - Volumetric Gas: the shadow the smoke throws on the level, at half resolution. The light image is already
+// complete, so this takes the light that matters most at the pixel, finds how much of it the smoke stops, and
+// darkens the pixel by that light's share.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "light_eval.glsl"
+#include "gas_common.glsl"
+#include "gas_view.glsl"
+layout( local_size_x = 8, local_size_y = 8 ) in;
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 384, r8 ) uniform writeonly image2D shadowOut;
+layout( push_constant ) uniform Parms { vec4 mins; vec4 maxs; } parms;	// world box of all smoke
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 full = pixel * 2;
+	if ( any( greaterThanEqual( full, ivec2( gas.size.xy ) ) ) ) {
+		return;
+	}
+	float result = 1.0;
+	float w = texelFetch( viewDepth, full, 0 ).r;
+	if ( w > 0.0 && ( gas.counts.w & GASF_LIGHTS ) != 0u ) {
+		vec3 p = ReconstructPosition( PixelToNdc( full ), w );
+		int grid = LightGridCell( p );
+		if ( grid >= 0 ) {
+			uint base = uint( grid ) * ( gc.gridParams.y + 1u );
+			uint count = lightGrid[base];
+			float best = 0.0, sum = 0.02;		// a little for the bounce light
+			vec3 origin = vec3( 0.0 );
+			for ( uint i = 0u; i < count; i++ ) {
+				Light l = lights[lightGrid[base + 1u + i]];
+				vec3 light = LightColorAt( l, p );
+				float b = max( light.r, max( light.g, light.b ) );
+				sum += b;
+				if ( b > best && ( l.flags & ( LIGHT_AMBIENT | LIGHT_NO_SHADOWS ) ) == 0u ) {
+					best = b;
+					origin = l.origin.xyz;
+				}
+			}
+			if ( best > 0.01 ) {
+				vec3 to = origin - p;
+				float dist = length( to );
+				vec3 dir = to / max( dist, 1e-3 );
+				vec3 invDir = 1.0 / mix( dir, vec3( 1e-6 ), lessThan( abs( dir ), vec3( 1e-6 ) ) );
+				vec3 a = ( parms.mins.xyz - p ) * invDir, b = ( parms.maxs.xyz - p ) * invDir;
+				vec3 lo = min( a, b ), hi = max( a, b );
+				float t0 = max( max( lo.x, max( lo.y, lo.z ) ), 2.0 ), t1 = min( min( hi.x, min( hi.y, hi.z ) ), dist );
+				if ( t0 < t1 ) {
+					float stepLen = max( ( t1 - t0 ) / 20.0, gas.cell.x * 1.5 );
+					float t = t0 + stepLen * InterleavedGradientNoise( vec2( pixel ), gas.counts.z );
+					float depth = 0.0;
+					for ( int i = 0; i < 20 && t < t1; i++, t += stepLen ) {
+						vec3 q = p + dir * t;
+						for ( int l = 0; l < 2; l++ ) {
+							ivec3 block = ivec3( floor( q / ( gas.cell[l] * 8.0 ) ) );
+							uint slot = GasPage( l, block );
+							if ( slot != GAS_NONE ) {
+								depth += textureLod( sampler3D( gasShaded, samplers[GI_LINEAR_SAMPLER] ), GasShadedUV( slot, block, q / gas.cell[l] ), 0.0 ).a * stepLen;
+							}
+						}
+					}
+					result = 1.0 - ( 1.0 - exp( -depth ) ) * best / sum;
+				}
+			}
+		}
+	}
+	imageStore( shadowOut, pixel, vec4( result ) );
+}
+// End of Code Modification - Volumetric Gas

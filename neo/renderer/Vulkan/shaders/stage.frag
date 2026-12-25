@@ -80,6 +80,15 @@ void main() {
 		color *= clamp( vec4( fade ) + parms.extra[1], 0.0, 1.0 );
 	}
 	// End of Code Modification - Vulkan Renderer Particles
+	// Code Modification - Volumetric Gas: see VK_SetBehindGas in vk_backend.cpp
+	if ( parms.prog[0].x != 0.0 ) {
+		ivec2 at = ivec2( gl_FragCoord.xy - parms.prog[0].yz ) / int( parms.prog[0].w );
+		vec4 gas = texelFetch( textures2D[int( parms.prog[0].x ) - 1], at, 0 );	// z: mean distance, w: transmittance
+		if ( gas.z > 0.0 && 1.0 / gl_FragCoord.w > gas.z ) {
+			color *= clamp( vec4( gas.w ) + parms.prog[1], 0.0, 1.0 );
+		}
+	}
+	// End of Code Modification - Volumetric Gas
 	outColor = color;
 }
 // End of Code Modification - Vulkan Renderer
