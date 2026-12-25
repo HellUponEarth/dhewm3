@@ -35,7 +35,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // about half of what it can stand comes loose, one that took all of it is torn off as a soft body ( Flesh.h ) and
 // leaves a hole with flesh inside. When the area goes on taking damage the bone in it breaks: the mesh and the
 // articulated figure are cut there, and the arm, leg, head or half of the body on the far side becomes an
-// idCarvedPiece, a ragdoll that can be shot to pieces the same way. Explosions damage several areas at once.
+// idCarvedPiece, a ragdoll that can be shot to pieces the same way. That goes for the living as well; without a head, a
+// leg or half of the body they die. A single hit much stronger than the flesh, like a close shotgun blast, goes right
+// through the body and out of its back. Explosions shred the dead and whoever they kill, away from their center.
 // 3D blood ( BloodFluid.h ) comes out of all of it.
 //
 // How much an area can stand is a share of the monster's full health ( g_tearDamage ), so nothing is set up for
@@ -62,7 +64,7 @@ public:
 	void				Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin, const idVec3 &localDir, const idDict &damageDef );
 	// a hit on a separate head model ( idAFAttachment::AddDamageEffect )
 	void				HitAttachment( idAnimatedEntity *ent, idEntity *body, const trace_t &collision, const idVec3 &velocity, const char *damageDefName );
-	// an explosion hurt ent ( idGameLocal::RadiusDamage )
+	// an explosion hurt ent ( idGameLocal::RadiusDamage ): shreds the dead and the ones it killed
 	void				Blast( idEntity *ent, const idVec3 &origin, const idDict &damageDef, float damageScale );
 	// a body that would have burst into gibs, or was killed by an explosion, comes apart instead
 	void				TearApart( idAFEntity_Base *ent, const idVec3 &dir, const idDict *damageDef );
@@ -71,7 +73,7 @@ public:
 	// joint went with a part that came off
 	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
 
-	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone
+	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
 	void				Test( idEntity *target, float amount );
 
 	// a savegame was loaded ( idAnimatedEntity::Restore )
@@ -97,9 +99,17 @@ private:
 		idVec3			localDir;
 		idVec3			origin;		// world space when it was added, to join pellets
 		int				time;
-		float			damage;
+		float			damage;		// for the flesh and the arms, with the shotgun's extra strength
+		float			raw;		// what the weapon did: for whatever kills when it comes off, and for the throw
+		int				pellets;	// of one shotgun blast in this part of the body; 0 = another weapon
+		float			spread;		// how far they are apart
+		bool			burst;		// the far side of a hole that goes through: the flesh bursts out
+		jointHandle_t	exitJoint;	// a hole right through, from localOrigin to here
+		idVec3			exitOrigin;
 		bool			forced;		// this area is torn whatever it took before ( TearApart )
 		jointHandle_t	limb;		// not a hit, the body is cut above this joint; localDir is in world space then
+
+		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
 
 	// how much each part of a body took. Not saved: a loaded game starts to count again.
@@ -108,14 +118,23 @@ private:
 		idVec3			localOrigin;
 		float			damage;
 		int				tears;
+		float			raw;
 		bool			bone;		// broken
+		bool			through;	// has a hole that goes through
 	} tearArea_t;
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
 		idEntityPtr<idEntity> attacker;
 		idList<tearArea_t> areas;
+		int				shredTime;	// the last explosion
 	} tearBody_t;
 
+	enum {
+		ZONE_BODY,					// chest, belly, and everything without a damage zone
+		ZONE_ARM,
+		ZONE_HEAD,
+		ZONE_LEGS
+	};
 	enum {
 		STEP_TEAR,					// a piece of flesh
 		STEP_LIMB,					// finds the place where a limb comes off
@@ -177,8 +196,16 @@ private:
 	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings );
 
 	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
+	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );
 	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
-	void				CutLimb( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir );
+	void				CutLimb( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw );
+	static float		ThrowSpeed( float raw );
+	static bool			IsLiving( const idAnimatedEntity *ent );
+	static int			Zone( idAnimatedEntity *ent, jointHandle_t joint );
+	static jointHandle_t WholeLimb( idAnimatedEntity *ent, jointHandle_t limb );
+	void				Shred( idAnimatedEntity *ent, const idVec3 &origin, float damage );
+	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
+	void				ProcessThrough( const tearHit_t &hit );
 	void				ProcessLimb( const tearHit_t &hit );
 	static bool			PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	bool				StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut );

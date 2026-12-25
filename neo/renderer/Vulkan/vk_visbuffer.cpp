@@ -577,6 +577,7 @@ static void VK_ReadStats( void ) {
 	if ( c ) {
 		vkSceneStats_t &stats = VK_Scene_MutableStats();
 		stats.visibleInstances = (int)c[4];
+		VK_Graph_AddSceneStats( (int)( c[0] + c[1] ), (int)c[4] );	// Code Modification - Benchmark
 		if ( c[0] > vkv.clusterCapacity || c[1] > vkv.clusterCapacity ) {
 			common->DWarning( "Vulkan: %u / %u clusters requested, r_vkMaxClusters is %u", c[0], c[1], vkv.clusterCapacity );
 		}

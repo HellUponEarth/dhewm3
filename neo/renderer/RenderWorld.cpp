@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Benchmark
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
 /*
@@ -904,6 +905,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	R_FreeCarvedModels();	// Code Modification - Flesh Tearing: the bodies' old meshes, see idModelCarverLocal::Free
 
 	int startTime = Sys_Milliseconds();
+	const double preciseStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
 
 	// setup view parms for the initial view
 	//
@@ -1013,6 +1015,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	int endTime = Sys_Milliseconds();
 
 	tr.pc.frontEndMsec += endTime - startTime;
+	R_Stats_AddFrontEnd( Sys_MillisecondsPrecise() - preciseStart );	// Code Modification - Benchmark
 
 	// prepare for any 2D drawing after this
 	tr.guiModel->Clear();

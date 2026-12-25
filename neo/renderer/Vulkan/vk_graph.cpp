@@ -35,6 +35,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <nvrhi/nvrhi.h>
 // Code Modification - Vulkan Renderer Pass Times
 #include <algorithm>
+#include <mutex>	// Code Modification - Benchmark
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/JobSystem.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Benchmark
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -111,6 +113,7 @@ static struct {
 	int							spansUsed[VK_MAX_FRAMES];
 	bool						spansLost[VK_MAX_FRAMES];	// ran out of timers: not a sample
 	const char *				spanNames[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
+	bool						spanDetail[VK_MAX_FRAMES][VK_MAX_TIMED_SPANS];	// Code Modification - Benchmark: not part of the frame's sum
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 } vkg;
 
@@ -271,7 +274,10 @@ void VK_Graph_Execute( void ) {
 		lists[i] = VK_PassList( vkg.passes[i] );
 		// Code Modification - Vulkan Renderer Dynamic Resolution Fix: the graphics queue's passes count toward
 		// the frame's GPU time; async compute overlaps them and doesn't
-		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name ) : -1;
+		// Code Modification - Benchmark: while passes are being measured, async compute gets a time too, outside the sum
+		vkg.passes[i].timer = VK_NvrhiQueue( vkg.passes[i].queue ) == nvrhi::CommandQueue::Graphics ? VK_Graph_TakeSpan( vkg.passes[i].name )
+			: VK_Graph_TakeDetailSpan( vkg.passes[i].name );
+		// End of Code Modification - Benchmark
 		// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	}
 	if ( r_vkParallelRecording.GetBool() && jobSystem && jobSystem->IsMultithreaded() && vkg.numPasses > 1 ) {
@@ -400,8 +406,28 @@ int VK_Graph_TakeSpan( const char *name ) {
 		}
 	}
 	vkg.spanNames[slot][vkg.spansUsed[slot]] = name;	// Code Modification - Vulkan Renderer Pass Times
+	vkg.spanDetail[slot][vkg.spansUsed[slot]] = false;	// Code Modification - Benchmark
 	return vkg.spansUsed[slot]++;
 }
+
+// Code Modification - Benchmark: a time that isn't added to the frame's total, because it is a part of another
+// span (glass or particles in the frame list) or overlaps the graphics queue (async compute). Only taken while
+// somebody looks at the pass times: each one splits the frame list's rendering in two.
+int VK_Graph_TakeDetailSpan( const char *name ) {
+	if ( r_vkPassTimes.GetInteger() <= 0 && !R_Stats_Collecting() ) {
+		return -1;
+	}
+	const int slot = vkr.frameIndex;
+	if ( vkg.spansUsed[slot] >= VK_MAX_TIMED_SPANS - 32 ) {
+		return -1;		// leave room for the spans dynamic resolution needs
+	}
+	const int span = VK_Graph_TakeSpan( name );
+	if ( span >= 0 ) {
+		vkg.spanDetail[slot][span] = true;
+	}
+	return span;
+}
+// End of Code Modification - Benchmark
 
 void VK_Graph_BeginSpan( nvrhi::ICommandList *cmd, int span ) {
 	if ( span >= 0 ) {
@@ -415,6 +441,167 @@ void VK_Graph_EndSpan( nvrhi::ICommandList *cmd, int span ) {
 	}
 }
 // End of Code Modification - Vulkan Renderer Dynamic Resolution Fix ///////////////////////////////////
+
+// Code Modification - Benchmark ///////////////////////////////////////////////////////////////////////
+// The numbers of a capture. The back end (render thread) adds to them and the benchmark reads them on the main
+// thread, hence the lock; it is only taken while a capture runs.
+typedef struct {
+	double		total;
+	float		worst;
+	bool		counted;
+} vkPassSum_t;
+
+static struct {
+	std::mutex									lock;
+	bool										collecting;
+	int											skipFrames;		// recorded before the capture started
+	int											frames;
+	double										gpuMs;
+	float										gpuWorstMs;
+	std::unordered_map<std::string, vkPassSum_t> passes;
+	double										frontEndMs;
+	int											frontEndFrames;
+	double										backEndMs;
+	int											backEndFrames;
+	double										clusters;
+	double										instances;
+	int											statFrames;
+	int											renderWidth, renderHeight;
+} vkStats;
+
+static bool vkHoldResolution;
+
+void R_Stats_HoldResolution( bool hold ) {
+	vkHoldResolution = hold;
+}
+
+bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
+	if ( !tr.primaryWorld ) {
+		return false;
+	}
+	origin = tr.primaryRenderView.vieworg;
+	axis = tr.primaryRenderView.viewaxis;
+	return true;
+}
+
+bool R_Stats_Collecting( void ) {
+	return vkStats.collecting;
+}
+
+void R_Stats_Begin( void ) {
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.skipFrames = VK_MAX_FRAMES + 1;
+	vkStats.frames = 0;
+	vkStats.gpuMs = 0.0;
+	vkStats.gpuWorstMs = 0.0f;
+	vkStats.passes.clear();
+	vkStats.frontEndMs = 0.0;
+	vkStats.frontEndFrames = 0;
+	vkStats.backEndMs = 0.0;
+	vkStats.backEndFrames = 0;
+	vkStats.clusters = 0.0;
+	vkStats.instances = 0.0;
+	vkStats.statFrames = 0;
+	vkStats.renderWidth = 0;
+	vkStats.renderHeight = 0;
+	vkStats.collecting = true;
+}
+
+int R_Stats_Frames( void ) {
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	return vkStats.frames;
+}
+
+void R_Stats_AddFrontEnd( double ms ) {
+	if ( !vkStats.collecting ) {
+		return;
+	}
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.frontEndMs += ms;
+	vkStats.frontEndFrames++;
+}
+
+void R_Stats_AddBackEnd( double ms ) {
+	if ( !vkStats.collecting ) {
+		return;
+	}
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.backEndMs += ms;
+	vkStats.backEndFrames++;
+}
+
+void VK_Graph_AddSceneStats( int clusters, int instances ) {
+	if ( !vkStats.collecting ) {
+		return;
+	}
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.clusters += clusters;
+	vkStats.instances += instances;
+	vkStats.statFrames++;
+}
+
+static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms ) {
+	if ( !vkStats.collecting ) {
+		return;
+	}
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	if ( vkStats.skipFrames > 0 ) {
+		vkStats.skipFrames--;
+		return;
+	}
+	// a pass can run more than once in a frame (mirrors, several submissions of the frame list)
+	std::unordered_map<std::string, vkPassSum_t> frame;
+	for ( int i = 0; i < used; i++ ) {
+		vkPassSum_t &p = frame[vkg.spanNames[slot][i] ? vkg.spanNames[slot][i] : "?"];
+		p.total += spanMs[i];
+		p.counted = !vkg.spanDetail[slot][i];
+	}
+	for ( const auto &p : frame ) {
+		vkPassSum_t &sum = vkStats.passes[p.first];
+		sum.total += p.second.total;
+		sum.worst = Max( sum.worst, (float)p.second.total );
+		sum.counted = p.second.counted;
+	}
+	vkStats.frames++;
+	vkStats.gpuMs += ms;
+	vkStats.gpuWorstMs = Max( vkStats.gpuWorstMs, ms );
+	VK_Graph_RenderSize( vkr.width, vkr.height, &vkStats.renderWidth, &vkStats.renderHeight );
+}
+
+void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
+	std::lock_guard<std::mutex> guard( vkStats.lock );
+	vkStats.collecting = false;
+	memset( &stats, 0, sizeof( stats ) );
+	passes.Clear();
+	idStr::Copynz( stats.gpuName, vkr.deviceName, sizeof( stats.gpuName ) );
+	idStr::Copynz( stats.driver, vkr.driverVersion, sizeof( stats.driver ) );
+	stats.frames = vkStats.frames;
+	const double frames = Max( 1, vkStats.frames );
+	stats.gpuMs = (float)( vkStats.gpuMs / frames );
+	stats.gpuWorstMs = vkStats.gpuWorstMs;
+	stats.frontEndMs = (float)( vkStats.frontEndMs / Max( 1, vkStats.backEndFrames ) );	// several views can make one frame
+	stats.backEndMs = (float)( vkStats.backEndMs / Max( 1, vkStats.backEndFrames ) );
+	stats.clusters = (int)( vkStats.clusters / Max( 1, vkStats.statFrames ) );
+	stats.visibleInstances = (int)( vkStats.instances / Max( 1, vkStats.statFrames ) );
+	stats.renderWidth = vkStats.renderWidth;
+	stats.renderHeight = vkStats.renderHeight;
+	stats.outputWidth = vkr.width;
+	stats.outputHeight = vkr.height;
+	R_Stats_VideoMemory( &stats.memoryUsedMB, &stats.memoryBudgetMB, &stats.memoryCardMB );
+	for ( const auto &p : vkStats.passes ) {
+		renderPassTime_t t;
+		idStr::Copynz( t.name, p.first.c_str(), sizeof( t.name ) );
+		t.avgMs = (float)( p.second.total / frames );
+		t.worstMs = p.second.worst;
+		t.counted = p.second.counted;
+		int at = 0;
+		while ( at < passes.Num() && passes[at].avgMs >= t.avgMs ) {
+			at++;
+		}
+		passes.Insert( t, at );
+	}
+}
+// End of Code Modification - Benchmark ////////////////////////////////////////////////////////////////
 
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
@@ -442,8 +629,12 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		spanMs[i] = 0.0f;
 		if ( vkr.device->pollTimerQuery( timer ) ) {
 			spanMs[i] = vkr.device->getTimerQueryTime( timer ) * 1000.0f;
-			ms += spanMs[i];
-		} else {
+			// Code Modification - Benchmark: details are part of another span or of another queue
+			if ( !vkg.spanDetail[frameIndex][i] ) {
+				ms += spanMs[i];
+			}
+		} else if ( !vkg.spanDetail[frameIndex][i] ) {
+			// End of Code Modification - Benchmark
 			complete = false;	// lost (device lost, or never submitted)
 		}
 		vkr.device->resetTimerQuery( timer );
@@ -451,6 +642,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
+	VK_Stats_AddFrame( frameIndex, used, spanMs, ms );	// Code Modification - Benchmark
 	// Code Modification - Vulkan Renderer Pass Times: the average per pass name (a pass of several views
 	// adds up) over r_vkPassTimes frames, sorted by cost
 	{
@@ -464,7 +656,13 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 			frameTotal = 0.0;
 		} else {
 			for ( int i = 0; i < used; i++ ) {
-				totals[vkg.spanNames[frameIndex][i] ? vkg.spanNames[frameIndex][i] : "?"] += spanMs[i];
+				// Code Modification - Benchmark: details are marked, they don't add up to the total
+				std::string spanName = vkg.spanNames[frameIndex][i] ? vkg.spanNames[frameIndex][i] : "?";
+				if ( vkg.spanDetail[frameIndex][i] ) {
+					spanName = "(" + spanName + ")";
+				}
+				totals[spanName] += spanMs[i];
+				// End of Code Modification - Benchmark
 			}
 			frameTotal += ms;
 			if ( ++frames >= every ) {
@@ -507,7 +705,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 
 	float minScale = r_vkDynResMin.GetFloat();
 	float maxScale = Max( minScale, r_vkDynResMax.GetFloat() );
-	if ( !r_vkDynamicResolution.GetBool() ) {
+	if ( !r_vkDynamicResolution.GetBool() || vkHoldResolution ) {	// Code Modification - Benchmark
 		vkr.renderScale = maxScale;
 		return;
 	}
