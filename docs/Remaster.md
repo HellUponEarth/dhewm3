@@ -112,14 +112,15 @@ a crowd costs nothing extra.
 
 Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all), `mtr_carve_flesh` and
 `mtr_carve_stump`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
-off, 2 = the bone breaks, -1 = a close shotgun blast. `goreGibTest <entity>` sets off an explosion next to it.
+off, 2 = the bone breaks, -1 = a close shotgun blast, -2 = one tick of the chainsaw. `tearCut` and `tearPull <x1> <y1>
+<x2> <y2> [frames]` do what the mouse does in the test mode, in degrees from the middle of the view. `goreGibTest <entity>` sets off an explosion next to it.
 
 The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
 tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a
 frame or two after the hit. A monster that isn't torn costs nothing extra to draw; a torn one no longer shares its
 model with others and has a few thousand more triangles. Savegames store the list of tears, not meshes, and cut them
 again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Tear.*` (damage,
-limbs, split bodies), `Flesh.*` (the soft pieces).
+limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `Flesh.*` (the soft pieces).
 
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
 limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and
