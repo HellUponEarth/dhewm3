@@ -833,6 +833,12 @@ private:
 	float				displacementBias;
 	bool				noDisplacement;
 	// End of Code Modification - Texture Relief
+
+	// Code Modification - Glass Reflections: cache of R_GlassReflectStage(). At the end, so that the inline
+	// accessors compiled into game libraries keep their offsets.
+public:
+	mutable int			glassStage;
+	// End of Code Modification - Glass Reflections
 };
 
 typedef idList<const idMaterial *> idMatList;

@@ -348,6 +348,10 @@ nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
 // idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
 nvrhi::IInputLayout *	VK_Backend_StageInput( void );
 const viewDef_t *		VK_Backend_View( void );
+// Code Modification - Glass Reflections: top left corner of the scene in the framebuffer; the pixels a surface may touch
+void					VK_Backend_SceneViewport( float *minX, float *minY );
+bool					VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect );
+// End of Code Modification - Glass Reflections
 // true while the view whose results the next frame reuses is drawn (the first main 3D view of the frame);
 // subviews and GUI 3D views go through the same passes but keep the frame history untouched
 bool					VK_Backend_IsHistoryView( void );
@@ -504,6 +508,12 @@ const uint32_t VK_INSTANCE_CASTS_SHADOWS	= 2048;	// in a light's caster list thi
 // the eye in the visibility buffer like glPolygonOffset did in the old renderer
 const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
+// Code Modification - Glass Reflections: collected for the glass rays only (viewDef_t::reflectionSurfs), always with
+// VK_INSTANCE_RT_ONLY; the second one shadows the reflected room
+const uint32_t VK_INSTANCE_GLASS_ONLY	= 262144;
+const uint32_t VK_INSTANCE_NOT_MIRRORED	= 131072;	// glass rays pass through it
+const uint32_t VK_INSTANCE_GLASS_SHADOW	= 524288;
+// End of Code Modification - Glass Reflections
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -557,6 +567,9 @@ const uint32_t VK_SURFACE_BLEND				= 64;	// Code Modification - Vulkan Renderer 
 const uint32_t VK_SURFACE_SSS				= 128;	// writes the scattering mask (G-buffer params.ba)
 const uint32_t VK_SURFACE_SSS_TONE			= 256;	// only skin colored diffuse texels scatter
 const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
+// Code Modification - Glass Reflections: a filled record of an off screen instance; GI still takes it as a neutral grey
+const uint32_t VK_SURFACE_RT_ONLY			= 2048;
+// End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 12
 // End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////
 
@@ -722,6 +735,11 @@ const uint32_t VK_RT_MASK_SOLID			= 4;
 // renderLight_t::q4.noDynamicShadows (VK_LIGHT_WORLD_SHADOWS) trace only these
 const uint32_t VK_RT_MASK_WORLD_SHADOW	= 8;
 // End of Code Modification - Quake 4 Vulkan
+// Code Modification - Glass Reflections: what glass mirrors (everything solid but the view weapon), and what only shadows
+// the lights inside the mirror image
+const uint32_t VK_RT_MASK_GLASS			= 16;
+const uint32_t VK_RT_MASK_GLASS_SHADOW	= 32;
+// End of Code Modification - Glass Reflections
 
 void					VK_RT_Init( void );
 void					VK_RT_Shutdown( void );
@@ -784,6 +802,11 @@ bool					VK_Lighting_Composite( nvrhi::ICommandList *cmd );
 // view has none: *real is false then); NULL when the lighting passes didn't run
 nvrhi::rt::IAccelStruct *	VK_Lighting_FrameTlas( bool *real );
 // End of Code Modification - Vulkan Renderer Stage 6
+// Code Modification - Glass Reflections
+nvrhi::IBuffer *		VK_Lighting_Constants( void );
+nvrhi::ITexture *		VK_Lighting_LitImage( void );
+void					VK_Lighting_RenderSize( int *width, int *height );
+// End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 5 /////////////////////////////////////////////////
 
 // Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
@@ -1051,6 +1074,29 @@ void					VK_Reflections_Init( void );		// after VK_GI_Init
 void					VK_Reflections_Shutdown( void );
 // adds the probe capture and reflection passes after the deferred lighting; returns the reflection pass, -1 for none
 int						VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in );
+// Code Modification - Glass Reflections: constants (258), probe cubes (26) and infos (27); true when the reflections of
+// the current view filled them in with valid probes. The items are there either way, once the probes exist.
+bool					VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &desc );
+
+/*
+================================================================================================
+
+	Real-time reflections on glass (vk_glass.cpp, the front end's part is GlassReflections.cpp)
+
+================================================================================================
+*/
+
+void					VK_Glass_Init( void );				// after VK_Reflections_Init
+void					VK_Glass_Shutdown( void );
+// before the translucent surfaces of a view that was lit
+void					VK_Glass_BeginView( const viewDef_t *view, bool lit );
+// draws the traced reflection of a glass surface with a stage's blend bits, tint and vertex color mode; false: nothing
+// drawn, the caller draws the original stage. stage NULL: glass without a reflection stage.
+// window: the surface is drawn whole, with the refracted picture behind it, dirt and frosted edges
+// (after VK_Glass_WindowReady() agreed)
+bool					VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float polygonOffset, bool window );
+bool					VK_Glass_WindowReady( const drawSurf_t *surf );
+// End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////
 
 // Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (vk_sss.cpp)

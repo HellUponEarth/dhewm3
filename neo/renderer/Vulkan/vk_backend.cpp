@@ -999,6 +999,17 @@ nvrhi::IInputLayout *VK_Backend_StageInput( void ) {
 	return vkb.stageInput;
 }
 
+// Code Modification - Glass Reflections
+void VK_Backend_SceneViewport( float *minX, float *minY ) {
+	*minX = vkb.viewport.minX;
+	*minY = vkb.viewport.minY;
+}
+
+bool VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
+	return VK_ScissorRect( surf->scissorRect, rect );
+}
+// End of Code Modification - Glass Reflections
+
 const viewDef_t *VK_Backend_View( void ) {
 	return vkb.view;
 }
@@ -1916,6 +1927,13 @@ static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
+	// Code Modification - Glass Reflections: before the test for ambient stages, which most framed pictures don't have
+	const int glassStage = vkb.is3D && vkb.lit && r_vkGlassReflections.GetBool() && R_IsReflectiveGlass( surf ) ? R_GlassReflectStage( shader ) : GLASS_NONE;
+	if ( glassStage == GLASS_ADD_STAGE && !shader->HasAmbient() && !shader->IsPortalSky() ) {
+		VK_Glass_Draw( surf, NULL, shader->TestMaterialFlag( MF_POLYGONOFFSET ) ? shader->GetPolygonOffset() : 0.0f, false );
+		return;
+	}
+	// End of Code Modification - Glass Reflections
 	if ( !shader->HasAmbient() || shader->IsPortalSky() ) {
 		return;
 	}
@@ -1924,6 +1942,11 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 
 	vkStageUniforms_t base;
 	VK_SetupSurfaceUniforms( surf, base );
+
+	// Code Modification - Glass Reflections: a window is drawn whole, with what is behind it, in place of its reflection
+	const bool window = glassStage != GLASS_NONE && R_IsWindowGlass( surf ) && VK_Glass_WindowReady( surf );
+	bool windowDrawn = false;
+	// End of Code Modification - Glass Reflections
 
 	for ( int stage = 0; stage < shader->GetNumStages(); stage++ ) {
 		const shaderStage_t *pStage = shader->GetStage( stage );
@@ -1940,6 +1963,17 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		}
 		// ARB program stages: the stock heat haze programs have a replacement (Stage 6), the others are
 		// left out (the material evaluation of the new pipeline draws the lit surfaces)
+		// Code Modification - Glass Reflections: the window's own refraction takes the place of the heat haze
+		if ( window && pStage->newStage ) {
+			continue;
+		}
+		if ( window && stage == glassStage ) {
+			windowDrawn = VK_Glass_Draw( surf, pStage, polygonOffset, true );
+			if ( windowDrawn ) {
+				continue;
+			}
+		}
+		// End of Code Modification - Glass Reflections
 		if ( pStage->newStage ) {
 			VK_DrawHeatHaze( surf, pStage );	// Code Modification - Vulkan Renderer Stage 6
 			continue;
@@ -1972,6 +2006,12 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		}
 		// End of Code Modification - Vulkan Renderer Spark Glow
 
+		// Code Modification - Glass Reflections: the traced reflection replaces the static cube map
+		if ( stage == glassStage && VK_Glass_Draw( surf, pStage, polygonOffset, false ) ) {
+			continue;
+		}
+		// End of Code Modification - Glass Reflections
+
 		vkStageUniforms_t u = base;
 		bool needSkyCoords;
 		VK_SetStageTexture( pStage, surf, u, &needSkyCoords );
@@ -1985,6 +2025,11 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, u, pStage->drawStateBits, offset, needSkyCoords );
 	}
+	// Code Modification - Glass Reflections: glass that has no reflection stage of its own
+	if ( glassStage == GLASS_ADD_STAGE || ( window && !windowDrawn ) ) {
+		VK_Glass_Draw( surf, NULL, polygonOffset, window );
+	}
+	// End of Code Modification - Glass Reflections
 }
 
 // RB_STD_DrawShaderPasses()
@@ -2168,6 +2213,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// End of Code Modification - Vulkan Renderer Stage 6
 	}
 
+	VK_Glass_BeginView( view, vkb.lit );	// Code Modification - Glass Reflections
 	int processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );
 	// Code Modification - Vulkan Renderer Particles: the embers glow over the translucent surfaces
 	if ( vkb.is3D ) {

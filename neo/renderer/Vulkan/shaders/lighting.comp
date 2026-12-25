@@ -127,7 +127,7 @@ const uint MAX_SHADOW_RAYS = 8u;
 const float NEGLIGIBLE_LIGHT = 0.001;	// a quarter of an 8 bit step: the faint rim of a light's volume
 // End of Code Modification - Fewer Shadow Rays
 
-vec3 LightPixel( ivec2 pixel ) {
+vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
@@ -160,7 +160,11 @@ vec3 LightPixel( ivec2 pixel ) {
 	uint count = tileLights[base];
 	vec3 total = vec3( 0.0 );
 	// Code Modification - Fewer Shadow Rays
-	uint rayBudget = min( uint( lc.shadow.w ), MAX_SHADOW_RAYS );	// 0: one ray per light
+	// Code Modification - Coarse Shading Flicker: a pixel that lights its whole VRCS group spends the group's rays. With the
+	// rays of one, the lights that take turns switched 2x2 blocks on and off, too coarse for TAA to blend: walls and
+	// picture frames under more than r_vkShadowRays lights flickered in a dotted pattern. Never more rays than without VRCS.
+	uint rayBudget = min( uint( lc.shadow.w ) * numPixels, MAX_SHADOW_RAYS );	// 0: one ray per light
+	// End of Code Modification - Coarse Shading Flicker
 	uint keptLight[MAX_SHADOW_RAYS];
 	vec4 keptColor[MAX_SHADOW_RAYS];	// a: brightness
 	uint numKept = 0u;
@@ -306,7 +310,7 @@ void main() {
 	}
 	vec3 lit = vec3( 0.0 );
 	if ( shade ) {
-		lit = LightPixel( pixel );
+		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
 	}
 	barrier();

@@ -653,6 +653,7 @@ set(src_renderer
 	renderer/Model_ase.cpp
 	renderer/Model_liquid.cpp
 	renderer/LiquidRipples.cpp
+	renderer/GlassReflections.cpp	# Code Modification - Glass Reflections
 	renderer/Model_lwo.cpp
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
@@ -722,6 +723,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_embers.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
+	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback

@@ -2153,6 +2153,7 @@ void idRenderSystemLocal::EndLevelLoad( void ) {
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
 	renderModelManager->EndLevelLoad();
+	R_LoadGlassDirt();	// Code Modification - Glass Reflections
 	globalImages->EndLevelLoad();
 	// Code Modification - Vulkan Renderer: create the level's pipelines now instead of mid game.
 	if ( VK_IsActive() ) {

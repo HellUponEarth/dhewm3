@@ -1198,6 +1198,10 @@ void R_RenderView( viewDef_t *parms ) {
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_RemoveUnecessaryViewLights();
 
+	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
+	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();
+	// End of Code Modification - Glass Reflections
+
 	// sort all the ambient surfaces for translucency ordering
 	R_SortDrawSurfs();
 

@@ -241,6 +241,7 @@ public:
 	void					BuildConnectedAreas_r( int areaNum );
 	void					BuildConnectedAreas( void );
 	void					FindViewLightsAndEntities( void );
+	void					AddGlassReflections( void );	// Code Modification - Glass Reflections
 
 	int						NumPortals( void ) const;
 	qhandle_t				FindPortal( const idBounds &b ) const;

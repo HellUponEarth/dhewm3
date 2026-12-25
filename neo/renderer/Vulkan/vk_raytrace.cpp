@@ -431,7 +431,11 @@ int VK_RT_AddPasses( int scenePass ) {
 		desc.instanceMask = ( ( inst.flags & VK_INSTANCE_CASTS_SHADOWS ) ? VK_RT_MASK_SHADOW : 0 )
 			| ( ( inst.flags & VK_INSTANCE_RT_ONLY ) ? 0 : VK_RT_MASK_VISIBLE )
 			// Code Modification - Vulkan Renderer Stage 7b: what particles collide with
-			| ( ( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_DECAL ) ) ? 0 : VK_RT_MASK_SOLID );
+			| ( ( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_DECAL | VK_INSTANCE_GLASS_ONLY ) ) ? 0 : VK_RT_MASK_SOLID )
+			// Code Modification - Glass Reflections: the view weapon hangs in the air without its owner
+			| ( ( inst.flags & ( VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK | VK_INSTANCE_NOT_MIRRORED ) ) ? 0 : VK_RT_MASK_GLASS )
+			| ( ( inst.flags & VK_INSTANCE_GLASS_SHADOW ) ? VK_RT_MASK_GLASS_SHADOW : 0 );
+			// End of Code Modification - Glass Reflections
 		// Code Modification - Quake 4 Vulkan: world geometry also answers lights that only take world shadows,
 		// and an entity past its renderEntity_t::q4.shadowLODDistance casts no shadow (it is still seen by
 		// reflections and GI)

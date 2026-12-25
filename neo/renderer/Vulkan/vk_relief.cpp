@@ -158,6 +158,7 @@ typedef struct {
 	std::vector<int>					indexes;
 	reliefParms_t						parms;
 	std::shared_ptr<std::vector<float> >	solid;	// parms.solid
+	std::vector<float>					others;		// parms.others (Relief Contact Fix)
 	// output
 	reliefResult_t						result;
 	reliefMesh_t						mesh;
@@ -360,6 +361,7 @@ typedef struct {
 	idVec3			camera;
 	float			reuseRadius;
 	float			errorPerUnit;
+	float			modelMatrix[16];	// Code Modification - Relief Contact Fix: where the surface is in the world
 } reliefRequest_t;
 
 typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t>	reliefEntries_t;
@@ -381,6 +383,7 @@ static struct reliefState_s {
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			materials;
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			propMaterials[2];	// [1]: heights for an atlas
 	std::unordered_map<const srfTriangles_t *, reliefProp_t>			props;
+	std::vector<idVec3>		worldTris;	// Code Modification - Relief Contact Fix: opaque triangles of the areas, 3 corners each
 	int				loadMsec;		// what the level load spent here
 
 	reliefEntries_t	entries;
@@ -400,7 +403,7 @@ static struct reliefState_s {
 	std::vector<reliefRequest_t>	requests;
 } vkrl;
 
-const int RELIEF_CACHE_MAGIC = ( '1' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';
+const int RELIEF_CACHE_MAGIC = ( '2' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';
 
 static int VK_Relief_TextureSize( void ) {
 	int size = 64;
@@ -783,6 +786,15 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 			const modelSurface_t *surf = models[i]->Surface( j );
 			if ( surf->geometry && surf->geometry->mapGeometry ) {
 				VK_Relief_AddMaterial( vkrl.materials, surf->shader, false );
+				// Code Modification - Relief Contact Fix: only the areas, brush entities have no place in the world yet
+				const srfTriangles_t *tri = surf->geometry;
+				if ( !idStr::Icmpn( models[i]->Name(), "_area", 5 ) && tri->verts && tri->indexes && surf->shader->IsDrawn()
+					&& surf->shader->Coverage() != MC_TRANSLUCENT && !R_MeshDecals_IsDecalMaterial( surf->shader ) ) {
+					for ( int k = 0; k < tri->numIndexes - tri->numIndexes % 3; k++ ) {
+						vkrl.worldTris.push_back( tri->verts[tri->indexes[k]].xyz );
+					}
+				}
+				// End of Code Modification - Relief Contact Fix
 			}
 		}
 	}
@@ -809,6 +821,7 @@ void VK_Relief_FreeWorld( const idList<idRenderModel *> &models ) {
 	}
 	vkrl.drawn.clear();
 	// the next map looks its materials up again (they may have been reloaded); jobs keep what they work on
+	vkrl.worldTris.clear();		// Code Modification - Relief Contact Fix
 	vkrl.materials.clear();
 	vkrl.propMaterials[0].clear();
 	vkrl.propMaterials[1].clear();
@@ -856,6 +869,7 @@ void VK_Relief_EndLevelLoad( void ) {
 static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 	R_RenderThread_Sync();
 	VK_Relief_ClearEntries();
+	vkrl.worldTris.clear();		// Code Modification - Relief Contact Fix
 	vkrl.materials.clear();
 	vkrl.propMaterials[0].clear();
 	vkrl.propMaterials[1].clear();
@@ -1127,6 +1141,7 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 			r.camera = eye;
 			r.reuseRadius = Max( 64.0f, distance * 0.35f );
 			r.errorPerUnit = wanted * e.boost;
+			memcpy( r.modelMatrix, surf->space->modelMatrix, sizeof( r.modelMatrix ) );	// Code Modification - Relief Contact Fix
 			vkrl.requests.push_back( r );
 		}
 	}
@@ -1169,6 +1184,40 @@ int VK_Relief_DrawnSlot( const drawSurf_t *surf ) {
 float VK_Relief_DecalTolerance( void ) {
 	return vkrl.decalTolerance;
 }
+
+// Code Modification - Relief Contact Fix
+// the world triangles near a surface, in its space. Cost: one pass over the bounds of the level's triangles (50,000 in
+// mars_city1, some 0.1 ms) per new mesh; the thread that builds the mesh does the rest.
+static void VK_Relief_CollectOthers( const reliefRequest_t &r, reliefJob_t &job ) {
+	idBounds bounds;
+	bounds.Clear();
+	for ( size_t i = 0; i < job.verts.size(); i++ ) {
+		idVec3 global;
+		R_LocalPointToGlobal( r.modelMatrix, idVec3( job.verts[i].xyz[0], job.verts[i].xyz[1], job.verts[i].xyz[2] ), global );
+		bounds.AddPoint( global );
+	}
+	bounds.ExpandSelf( Max( job.parms.maxDepth, job.parms.fade ) );
+	for ( size_t i = 0; i + 2 < vkrl.worldTris.size(); i += 3 ) {
+		const idVec3 *p = &vkrl.worldTris[i];
+		bool outside = false;
+		for ( int k = 0; k < 3 && !outside; k++ ) {
+			outside = Min3( p[0][k], p[1][k], p[2][k] ) > bounds[1][k] || Max3( p[0][k], p[1][k], p[2][k] ) < bounds[0][k];
+		}
+		if ( outside ) {
+			continue;
+		}
+		for ( int c = 0; c < 3; c++ ) {
+			idVec3 local;
+			R_GlobalPointToLocal( r.modelMatrix, p[c], local );
+			job.others.push_back( local.x );
+			job.others.push_back( local.y );
+			job.others.push_back( local.z );
+		}
+	}
+	job.parms.others = job.others.data();
+	job.parms.numOthers = (int)( job.others.size() / 9 );
+}
+// End of Code Modification - Relief Contact Fix
 
 void VK_Relief_EndView( void ) {
 	if ( vkrl.requests.empty() ) {
@@ -1222,6 +1271,11 @@ void VK_Relief_EndView( void ) {
 				p.numSolidTris = (int)( job->solid->size() / 9 );
 			}
 		}
+		// Code Modification - Relief Contact Fix
+		if ( !prop ) {
+			VK_Relief_CollectOthers( r, *job );
+		}
+		// End of Code Modification - Relief Contact Fix
 		e.pending = true;
 		e.askedCamera = r.camera;
 		e.askedReuse = r.reuseRadius;

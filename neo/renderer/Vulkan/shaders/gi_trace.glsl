@@ -86,7 +86,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	vec3 w = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
 	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
 	Surface s = surfaces[instanceIndex];
-	if ( s.flags == 0u && s.diffuseTexture == 0u ) {
+	if ( ( s.flags == 0u && s.diffuseTexture == 0u ) || ( s.flags & SURFACE_RT_ONLY ) != 0u ) {	// Code Modification - Glass Reflections: + the flag
 		// ray tracing only casters carry no surface record: a neutral grey
 		hit.albedo = vec3( 0.5 );
 		hit.emissive = vec3( 0.0 );
@@ -113,10 +113,8 @@ uint PackRGBA8( vec3 c ) {
 // the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
 // ~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
 // when it has no radiance yet or its radiance is older than cacheParams.w frames.
-uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
-	uint key, bucket;
-	float size;
-	CacheCell( p, n, key, bucket, size );
+// Code Modification - Glass Reflections: the search by key, shared with the entries of the glass rays
+uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, vec3 albedo, vec3 emissive, uint mirrored ) {
 	uint frame = gc.cacheParams.z;
 	uint index = ~0u;
 	bool inserted = false;
@@ -169,6 +167,7 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 		cacheEntries[index].radiance = vec4( 0.0 );
 		cacheEntries[index].lastShaded = GI_NEVER;
 		cacheEntries[index].requested = 0u;
+		cacheEntries[index].mirrored = mirrored;	// Code Modification - Glass Reflections
 	}
 	cacheEntries[index].lastUsed = frame;
 	uint shaded = inserted ? GI_NEVER : cacheEntries[index].lastShaded;
@@ -182,6 +181,14 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	}
 	return index;
 }
+
+uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
+	uint key, bucket;
+	float size;
+	CacheCell( p, n, key, bucket, size );
+	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );
+}
+// End of Code Modification - Glass Reflections
 
 // radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
 vec3 CacheRadiance( uint index, out bool shaded ) {

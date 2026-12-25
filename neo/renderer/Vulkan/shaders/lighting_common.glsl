@@ -53,7 +53,7 @@ struct LightingConstants {
 	vec4	viewOrigin;
 	vec4	renderSize;			// width, height, 1 / width, 1 / height
 	uvec4	counts;				// lights, tiles in x, tiles in y, lights per tile
-	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), unused
+	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), lights after counts.x that only mirror images see
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: most shadow rays per pixel, 0 = one per light
 	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
 };

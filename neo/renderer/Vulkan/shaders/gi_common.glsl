@@ -195,7 +195,7 @@ struct CacheEntry {
 	uint	lastUsed;		// frame
 	uint	lastShaded;		// frame, GI_NEVER before the first shading
 	uint	requested;		// frame the entry was put on the shading list
-	uint	pad;
+	uint	mirrored;		// Code Modification - Glass Reflections: 1 = holds the light arriving for glass rays, lit with the mirrored lights too
 };
 
 uint PcgHash( uint v ) {

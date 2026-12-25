@@ -42,7 +42,9 @@ void main() {
 
 	// off the surface: half a cell (at least a unit), so the shadow rays don't start inside it
 	vec3 origin = p + n * max( 0.5 * e.positionSize.w, 1.0 );
-	vec3 direct = DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	// Code Modification - Glass Reflections: + the entries of glass rays
+	vec3 direct = e.mirrored != 0u ? MirroredLightingAt( origin, n, gc.cacheParams3.x ) : DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	// End of Code Modification - Glass Reflections
 	vec3 bounce = vec3( 0.0 );
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
 		bounce = SampleIrradianceVolumes( p, n, n ) * gc.cacheParams2.w;
