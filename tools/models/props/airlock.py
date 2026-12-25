@@ -159,7 +159,6 @@ def leaf():
         P += [bolt(at(a, EX+.72, s*z), out(a), .75, .35) for a, z in ((1.12, 30), (1.12, 46), (.425, 30), (.425, 46), (.78, 30), (.78, 46))]+[curved(a, a+.028, *sorted((s*33, s*43)), EX+.5, EX+1.15, 'dark', .1, .5, .08, 1) for a in (.86, .92, .98)]
         P += [curved(.345, 1.40, *sorted((s*56, s*58.4)), EX-.3, EX+.35, 'steel', .2, .6, .1)]+[bolt(at(a, EX+.35, s*57.2), out(a), .5, .25, 'steel', 'socket') for a in (.4, .7, 1.0, 1.35)]
     g = curved(.86, 1.12, -11, 11, EX-.4, EX+.5, 'frame', .3, 1.8, .25, 3); cut(g, curved(.90, 1.08, -7, 7, EX-.3, EX+3, 'dark', 0, 1.4, 0)); P += [g]; ps = [at(.99, EX+r, z) for r, z in ((-.4, -8.6), (1.5, -7.2), (1.5, 7.2), (-.4, 8.6))]; P.append(hose('grip', ps, .75, 'steel', 14, 4)); P += [bolt(at(a, EX+.5, z), out(a), .5, .25) for a in (.88, 1.10) for z in (-9, 9)]
-    P += [curved(.36+k*.075, .395+k*.075, -18, 18, EX-.1, EX+.12, 'dark', 0, 0, .05, 1) for k in range(5)]
     # edge column on the outside: clamps, a window over the lock, hinge blocks
     P.append(curved(.012, .305, -63.9, 63.9, EX-1.6, EX-.3, 'frame', .1, 0, .2, 3)); cut(P[-1], curved(.095, .222, -60, 60, EX-1.0, EX+2, 'dark', 0, .8, 0)); P.append(curved(.1, .217, -59.6, 59.6, EX-1.8, EX-.95, 'dark', 0, 0, 0))
     for z, h, m, d in ((0, 9.8, 'paint', .8), (-42.4, 4.2, 'steel', .6), (42.4, 4.2, 'steel', .6), (-53.8, 3.6, 'frame', .3), (53.8, 3.6, 'frame', .3)): P.append(curved(.092, .226, z-h, z+h, EX-1.2, EX+d, m, .3, .8, .22, 3)); P += [bolt(at(a, EX+d, z+u), out(a), .5, .25) for a in (.112, .206) for u in ((-h+1.4, h-1.4) if h > 4 else (0,))]
@@ -209,12 +208,15 @@ def brace():
     return join('airlockbrace', P)
 
 def bolt_lock():
-    """wedge-shaped latch above and below the gap of the doors"""
-    P = []; w = lambda y: 6*(y-43.6)/33.2; q = lambda i, a=44.6, b=76.8: [(-w(b)+i, b), (-max(w(a)-i, .1), a), (max(w(a)-i, .1), a), (w(b)-i, b)]
-    P.append(bevel(loft('wedge', [[(x, y, z) for x, y in q(i)] for i, z in ((0, .1), (0, 16.4), (.5, 17.8))], 'frame'), .2, 3)); P.append(bevel(loft('plate', [[(x, y, z) for x, y in [(-w(74)+1.4, 74), (-w(56)+1.0, 56), (w(56)-1.0, 56), (w(74)-1.4, 74)]] for z in (17, 18.2)], 'paint'), .15, 2))
-    P.append(bevel(loft('jaw', [[(x, y, z) for y, z in ((69.4, .1), (67.6, 1.2), (67.2, 8.4), (69.2, 10.6), (76.9, 10.6), (76.9, .1))] for x in (-6, 6)], 'paint'), .25, 3))
-    P += [bevel(loft('tooth', [[(x+u, y, z) for y, z in ((68, 1.6), (66.9, 2.2), (66.9, 7.6), (68, 8.4))] for u in (-.55, .55)], 'steel'), .12, 2) for x in (-4.2, -1.4, 1.4, 4.2)]+[bolt((x, y, 10.6), Z, .5, .25) for x in (-4.7, 4.7) for y in (71, 75.2)]+[bolt((0, y, 18.2), Z, .6, .3, 'steel', 'socket') for y in (59, 71.6)]
-    P += [bevel(cyl('pin', (0, 65, 17.6), Z, 1.8, 1.0, 32, 'steel'), .15, 2)]
+    """block that slides into the gap of the doors from the floor or the ceiling: a yellow jaw towards the room on a steel slide.
+    The original also has a flat triangle at z = 18, but that lies in the floor and is never seen"""
+    P = [bevel(loft('core', [[(x, y, z) for x, y in rect(-5.9, 69.2, 5.9, 77)] for z in (0, 18)], 'frame'), .25, 3)]
+    face = lambda q, a, b, m, tp=0, e=.12: bevel(loft('f', [[(x, y, z) for x, z in (inset(q, tp) if tp and y == b else q)] for y in (a, b)], m), e, 2)
+    jaw = bevel(loft('jaw', [[(x, y, z) for y, z in ((69.4, .1), (67.7, 1.1), (67.0, 2.0), (67.0, 7.6), (67.7, 8.6), (69.2, 10.4), (76.9, 10.4), (76.9, .1))] for x in (-6, 6)], 'paint'), .25, 3)
+    cut(jaw, loft('c', [[(x, y, z) for x, z in rr(-2.6, 2.9, 2.6, 6.7, .8)] for y in (66, 67.9)], 'dark')); P.append(jaw)
+    P += [face(rr(-1.9, 4.2, 1.9, 5.4, .5), 68.1, 67.3, 'steel')]+[bolt((x, 67.0, z), (0, -1, 0), .5, .25) for x in (-4.4, 4.4) for z in (2.9, 6.7)]
+    P += [face(rect(x-1.5, 11.0, x+1.5, 17.7), 69.4, 68.8, 'steel', .15) for x in (-3.9, 3.9)]+[face(rect(-1.9, 11.0, 1.9, 17.7), 69.4, 69.0, 'dark')]
+    P += [bevel(cyl('rod', (0, 68.9, 10.2), Z, .75, 7.6, 24, 'steel'), .1, 1), bevel(cyl('collar', (0, 68.9, 10.3), Z, 1.15, 1.1, 24, 'frame'), .12, 2)]+[bolt((x, 68.8, z), (0, -1, 0), .38, .2, 'steel', 'socket') for x in (-3.9, 3.9) for z in (12.2, 16.4)]
     return join('airlockvertlock', P)
 
 def door_panel():

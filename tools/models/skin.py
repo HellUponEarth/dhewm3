@@ -24,7 +24,7 @@ def lin(*c): c = np.array(c, 'f4')/255; return np.where(c <= .04045, c/12.92, ((
 PAINT = {'': (142, 106, 46), '_blu': (72, 90, 104), '_red': (108, 28, 22), '_grn': (58, 82, 48), '_mcu': (68, 72, 38), '_cop': (64, 66, 68), 'so': (118, 112, 100)}
 
 def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4), soft=False, look=None, zones=None):
-    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y, or +z with z = the place along y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer; soft: the paint slot is woven cloth, the lamp slot moulded plastic"""
+    """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y, '@radius' for a curved wall, or +z with z = the place along y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer; soft: the paint slot is woven cloth, the lamp slot moulded plastic"""
     d = src or 'maps%d' % res; L = lambda k: np.load('%s/%s_%s.npy' % (d, name, k))
     ID = L('id'); ok = ID > .5; idx = np.flatnonzero(ok.ravel()); g = lambda a: a.reshape(-1, *a.shape[2:])[idx]
     mid = np.rint(g(ID)).astype('i4')-1; P = g(L('pos')).astype('f4'); N = g(L('nrm')).astype('f4'); ao = g(L('ao')).astype('f4'); cav = g(L('cav')).astype('f4'); edge = g(L('edge')).astype('f4')
@@ -50,6 +50,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     k = rusty if rusty is not None else 1 if leaf else .55; rust = np.clip(rust*k, 0, 1)
     grime = np.clip(crev*.75+(1-ss(.25, .9, ao))*.45+ss(.5, .8, streak)*.35+low*.25*ss(.4, .6, mid_n), 0, 1)*(.55+.45*mid_n*2*.8)
     grime = np.clip(grime*(1 if rusty is None else .75+.35*rusty), 0, .92)
+    if 'plain' in look: rust = rust*np.min([ss(0, look['plain'], np.abs(c)) for c in (x, y)], axis=0)   # mirrored parts: no rust along the mirror planes, it would show as an ink-blot pattern
     if plastic: chip, halo, rust = chip*0, halo*0, rust*0; scr = scr*.3; grime = grime*.8   # nothing to rust, and no metal under the paint
     F = np.zeros((len(idx), 3), 'f4')
     # base materials
@@ -101,8 +102,10 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
-        k = 'xyz'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
-        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (N[:, k]*s > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
+        wrap = side[0] == '@'; k = 0 if wrap else 'xyz'.index(side[1]); s = 1 if side[0] != '-' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; face = N[:, k]*s
+        if wrap: rad = float(side[1:]); run = rad*np.arctan2(-x, y); up = z if rad > 0 else -z; face = np.where(np.hypot(x, y) > abs(rad)-.6, (N[:, 0]*x+N[:, 1]*y)/np.maximum(np.hypot(x, y), 1e-3), 0)   # '@radius' = round the outside of an upright cylinder, 'at' measured along the curve from +y; '@-radius' = the same turned upside down, 'at' and z as on the turned part
+        on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
+        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (face > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
     for v in variants:
         c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
