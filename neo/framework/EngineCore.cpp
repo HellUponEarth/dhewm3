@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/MemorySystem.h"
 #include "framework/StreamingIO.h"	// Code Modification - Streaming I/O
 
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h"
 #include "idlib/containers/StrList.h"
 
@@ -171,6 +172,7 @@ void EngineCore_QueuePrint( const char *msg ) {
 		return;
 	}
 	SDL_LockMutex( printQueueLock );
+	CrashReport_Log( msg );	// Code Modification - Crash Reports: a crash would lose the queue
 	if ( printQueue.Num() < MAX_QUEUED_PRINTS ) {
 		printQueue.Append( msg );
 	}
@@ -223,8 +225,10 @@ void EngineCore_FlushPrints( void ) {
 	prints = printQueue;
 	printQueue.Clear();
 	SDL_UnlockMutex( printQueueLock );
+	CrashReport_SkipLog( true );	// Code Modification - Crash Reports: they are in its log since they were queued
 	for ( int i = 0; i < prints.Num(); i++ ) {
 		common->Printf( "%s", prints[i].c_str() );
 	}
+	CrashReport_SkipLog( false );	// Code Modification - Crash Reports
 }
 // End of Code Modification - Render Thread

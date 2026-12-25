@@ -48,6 +48,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/KeyInput.h"
 #include "framework/EventLoop.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
@@ -487,6 +488,7 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		return;
 	}
 	// End of Code Modification - Render Thread
+	CrashReport_Heartbeat();	// Code Modification - Crash Reports: work that prints isn't frozen
 
 	// optionally put a timestamp at the beginning of each print,
 	// so we can see how long different init sections are taking
@@ -848,6 +850,7 @@ void idCommonLocal::Error( const char *fmt, ... ) {
 		throw idException( errorMessage );
 	} else {
 		Printf( "********************\nERROR: %s\n********************\n", errorMessage );
+		CrashReport_Fatal( errorMessage );	// Code Modification - Crash Reports
 	}
 
 	if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
@@ -876,6 +879,7 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 		idStr::vsnPrintf( threadMsg, sizeof( threadMsg ), fmt, argptr );
 		va_end( argptr );
 		threadMsg[sizeof( threadMsg ) - 1] = '\0';
+		CrashReport_Fatal( threadMsg );	// Code Modification - Crash Reports: this is the thread that failed
 		if ( EngineCore_DeferThreadError( threadMsg, true ) ) {
 			throw idException( threadMsg );
 		}
@@ -908,6 +912,10 @@ void idCommonLocal::FatalError( const char *fmt, ... ) {
 	idStr::vsnPrintf( errorMessage, sizeof(errorMessage), fmt, argptr );
 	va_end( argptr );
 	errorMessage[sizeof(errorMessage)-1] = '\0';
+
+	// Code Modification - Crash Reports: while everything is still there
+	CrashReport_Fatal( errorMessage );
+	// End of Code Modification - Crash Reports
 
 	if ( cvarSystem->GetCVarBool( "r_fullscreen" ) ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "vid_restart partial windowed\n" );
@@ -1551,7 +1559,7 @@ static void Com_Crash_f( const idCmdArgs &args ) {
 #ifdef __GNUC__
 	__builtin_trap();
 #else
-	* ( int * ) 0 = 0x12345678;
+	* ( volatile int * ) 0 = 0x12345678;	// Code Modification - Crash Reports: without volatile compilers may drop it
 #endif
 }
 
@@ -2617,6 +2625,9 @@ idCommonLocal::Frame
 void idCommonLocal::Frame( void ) {
 	D3P_ScopedCPUSample(Common_Frame);
 	try {
+		CrashReport_Frame();	// Code Modification - Crash Reports
+		CrashReport_Phase( "events and commands" );	// Code Modification - Crash Reports
+
 		// DG: update tic number here for ticNumAtStart (used below to decide whether to sleep before next frame)
 		Com_UpdateTicNumber();
 		int ticNumAtStart = com_ticNumber;
@@ -2721,6 +2732,7 @@ void idCommonLocal::Frame( void ) {
 		if ( com_editors == 0 )
 #endif
 		{
+			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
 			// Code Modification - Uncapped Frame Rate: the next frame starts at once, whether or not a tic is due
 			if ( Com_UncappedFrames() ) {
 				Com_LimitFrameRate();
@@ -3064,6 +3076,7 @@ int idCommonLocal::AsyncThread(void* arg)
 	idCommonLocal* self = (idCommonLocal*)arg;
 
 	double nextTicTargetMsec = Sys_MillisecondsPrecise();
+	CrashReport_InitThread( "sound" );	// Code Modification - Crash Reports
 
 	while ( self->runAsyncThread ) {
 		D3P_ScopedCPUSample(Async_Frame);
@@ -3373,6 +3386,8 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		// game specific initialization
 		InitGame();
 
+		CrashReport_Init();	// Code Modification - Crash Reports: after the configs set its cvars
+
 		// don't add startup commands if no CD key is present
 #if ID_ENFORCE_KEY
 		if ( !session->CDKeysAreValid( false ) || !AddStartupCommands() ) {
@@ -3428,6 +3443,7 @@ idCommonLocal::Shutdown
 =================
 */
 void idCommonLocal::Shutdown( void ) {
+	CrashReport_Phase( "shutting down" );	// Code Modification - Crash Reports
 	if ( asyncThread.threadHandle != NULL ) {
 		runAsyncThread = false;
 		Sys_DestroyThread( asyncThread );

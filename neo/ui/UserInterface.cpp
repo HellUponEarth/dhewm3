@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/FileSystem.h"
 #include "framework/DemoFile.h"
 #include "framework/KeyInput.h"
@@ -373,6 +374,7 @@ bool idUserInterface::IsUserInterfaceScaledTo43( const idUserInterface* ui_ )
 }
 
 const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _time, bool *updateVisuals ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 
 	time = _time;
 
@@ -527,10 +529,12 @@ const char *idUserInterfaceLocal::HandleEvent( const sysEvent_t *event, int _tim
 }
 
 void idUserInterfaceLocal::HandleNamedEvent ( const char* eventName ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	desktop->RunNamedEvent( eventName );
 }
 
 void idUserInterfaceLocal::Redraw( int _time ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	if ( r_skipGuiShaders.GetInteger() > 5 ) {
 		return;
 	}
@@ -636,6 +640,7 @@ float idUserInterfaceLocal::GetStateFloat( const char *varName, const char* defa
 }
 
 void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	if (desktop) {
 		// DG: little hack: allow game DLLs to do
@@ -672,6 +677,7 @@ void idUserInterfaceLocal::StateChanged( int _time, bool redraw ) {
 }
 
 const char *idUserInterfaceLocal::Activate(bool activate, int _time) {
+	idCrashNote crashNote( CRASH_NOTE_GUI, source.c_str() );	// Code Modification - Crash Reports
 	time = _time;
 	active = activate;
 	if ( desktop ) {

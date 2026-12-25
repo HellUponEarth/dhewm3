@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/containers/List.h"
 #include "idlib/Str.h"
 #include "idlib/math/Math.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/CVarSystem.h"
 #include "framework/CmdSystem.h"
 #include "framework/Common.h"
@@ -868,6 +869,11 @@ int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 	worker_t *self = (worker_t *)parm;
 	idJobSystemLocal *sys = self->system;
 	jobThreadIndex = 1 + self->index;
+	// Code Modification - Crash Reports: not va(), its buffer isn't safe here
+	char threadName[32];
+	idStr::snPrintf( threadName, sizeof( threadName ), "job worker %d", 1 + self->index );
+	CrashReport_InitThread( threadName );
+	// End of Code Modification - Crash Reports
 
 	int scanStart = self->index * 7;
 	while ( !sys->quit ) {

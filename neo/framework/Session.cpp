@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Console.h"
 #include "framework/Game.h"
@@ -434,6 +435,7 @@ void idSessionLocal::Stop() {
 
 	insideUpdateScreen = false;
 	insideExecuteMapChange = false;
+	CrashReport_Map( "", false );	// Code Modification - Crash Reports
 
 	// drop all guis
 	SetGUI( NULL, NULL );
@@ -1667,6 +1669,8 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// shut down the existing game if it is running
 	UnloadMap();
+	CrashReport_Map( fullMapName, true );	// Code Modification - Crash Reports
+	CrashReport_Phase( "loading the level" );	// Code Modification - Crash Reports
 
 	// don't do the deferred caching if we are reloading the same map
 	if ( fullMapName == currentMapName ) {
@@ -1830,6 +1834,7 @@ void idSessionLocal::ExecuteMapChange( bool noFadeWipe ) {
 
 	// stop drawing the laoding screen
 	insideExecuteMapChange = false;
+	CrashReport_Map( currentMapName, false );	// Code Modification - Crash Reports
 
 	Sys_SetPhysicalWorkMemory( -1, -1 );
 
@@ -2551,6 +2556,7 @@ idSessionLocal::PacifierUpdate
 ===============
 */
 void idSessionLocal::PacifierUpdate() {
+	CrashReport_Heartbeat();	// Code Modification - Crash Reports: a level load that gets on isn't frozen
 	if ( !insideExecuteMapChange ) {
 		// Code Modification - Studio Map Loading: Studio loads a map's images as one batch, outside a map
 		// change, from inside its frame; the window's events are still handled meanwhile (input only goes
@@ -2749,7 +2755,9 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 	D3P_EndCPUSample(Render_BeginFrame);
 
 	// draw everything
+	const char *oldPhase = CrashReport_Phase( "preparing the picture" );	// Code Modification - Crash Reports
 	Draw();
+	CrashReport_Phase( "drawing, or waiting for the graphics card" );	// Code Modification - Crash Reports
 
 	D3P_BeginCPUSample(Render_EndFrame);
 	if ( com_speeds.GetBool() ) {
@@ -2758,6 +2766,7 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 		renderSystem->EndFrame( NULL, NULL );
 	}
 	D3P_EndCPUSample(Render_EndFrame);
+	CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 
 	insideUpdateScreen = false;
 }
@@ -3070,7 +3079,9 @@ void idSessionLocal::RunGameTic() {
 
 	// run the game logic every player move
 	int	start = Sys_Milliseconds();
+	const char *oldPhase = CrashReport_Phase( "game logic" );	// Code Modification - Crash Reports
 	gameReturn_t	ret = game->RunFrame( &cmd );
+	CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 
 	int end = Sys_Milliseconds();
 	time_gameFrame += end - start;	// note time used for com_speeds

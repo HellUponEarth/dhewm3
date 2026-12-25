@@ -27,6 +27,7 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Session.h"
 #include "framework/DeclSkin.h"
 #include "idlib/geometry/JointTransform.h"	// Code Modification - Unchanged Pose: sizeof( idJointMat )
@@ -879,6 +880,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	tr.primaryWorld = this;
 	tr.primaryRenderView = *renderView;
 	tr.primaryView = parms;
+	CrashReport_View( renderView->vieworg.ToFloatPtr(), renderView->viewaxis[0].ToFloatPtr() );	// Code Modification - Crash Reports
 
 	// rendering this view may cause other views to be rendered
 	// for mirrors / portals / shadows / environment maps

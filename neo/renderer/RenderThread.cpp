@@ -53,6 +53,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Common.h"
 #include "framework/CVarSystem.h"
 #include "framework/JobSystem.h"
@@ -170,6 +171,7 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 	rtIsRenderThread = true;
 	// prints are queued for the main thread; per-thread job and memory slots of its own
 	EngineCore_SetPrintQueueThread( true );
+	CrashReport_InitThread( "render" );	// Code Modification - Crash Reports
 	if ( jobSystem ) {
 		jobSystem->RegisterThread( "render" );
 	}
@@ -315,9 +317,11 @@ void R_RenderThread_Sync( void ) {
 		rt.handed = false;
 	} else if ( rt.running ) {
 		const double start = Sys_MillisecondsPrecise();
+		const char *oldPhase = CrashReport_Phase( "waiting for the render thread or the graphics card" );	// Code Modification - Crash Reports
 		while ( rt.running ) {
 			RtCondWait( rt.done, rt.lock );
 		}
+		CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 		rt.waitMsec += Sys_MillisecondsPrecise() - start;
 		rt.threadFrames++;
 	} else {
@@ -325,8 +329,10 @@ void R_RenderThread_Sync( void ) {
 	}
 	SDL_UnlockMutex( rt.lock );
 	if ( runHere ) {
+		const char *oldPhase = CrashReport_Phase( "drawing, or waiting for the graphics card" );	// Code Modification - Crash Reports
 		try {
 			RB_ExecuteBackEndCommands( runHere );
+			CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 		} catch ( ... ) {
 			// common->Error() in the back end: with busy and syncing left set, no later sync would wait for the
 			// render thread again and both threads would share the frame memory

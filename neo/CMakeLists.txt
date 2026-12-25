@@ -550,6 +550,12 @@ elseif(MSVC)
 	set(CMAKE_C_FLAGS_MINSIZEREL "/Ox /Oy /Os /MD")
 	# use 8MB stack instead of 1MB, so big models don't overflow it with _alloca()
 	set(ldflags "${ldflags} /STACK:8388608")
+	# Code Modification - Crash Reports: a PDB next to the exe and the game DLLs, so that crash reports name the
+	# functions. Linker only: the generated code and the compile options (and so existing object files) stay as
+	# they were; /OPT brings back what /DEBUG would switch off.
+	set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+	set(CMAKE_SHARED_LINKER_FLAGS_RELEASE "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} /DEBUG /OPT:REF /OPT:ICF")
+	# End of Code Modification - Crash Reports
 else()
 	message(FATAL_ERROR "Unsupported compiler")
 endif()
@@ -777,6 +783,7 @@ set(src_framework
 	framework/JobSystem.cpp # Code Modification - Job System
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
+	framework/CrashReport.cpp # Code Modification - Crash Reports
 	framework/StreamingIO.cpp # Code Modification - Streaming I/O
 	framework/Console.cpp
 	framework/DemoFile.cpp
@@ -1277,6 +1284,7 @@ elseif(APPLE)
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 	)
 
 	set(src_sys_core
@@ -1293,6 +1301,7 @@ elseif(WIN32)
 		sys/threads.cpp
 		sys/events.cpp
 		sys/sys_local.cpp
+		sys/win32/win_crash.cpp # Code Modification - Crash Reports
 		sys/win32/win_input.cpp
 		sys/win32/win_main.cpp
 		sys/win32/win_net.cpp
@@ -1333,6 +1342,7 @@ else()
 		sys/sys_local.cpp
 		sys/posix/posix_net.cpp
 		sys/posix/posix_main.cpp
+		sys/stub/crash_stub.cpp # Code Modification - Crash Reports
 		sys/linux/main.cpp
 	)
 
