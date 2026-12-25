@@ -45,7 +45,7 @@ def scratches(rng, h, w, count, longest):
 
 def kind(name):
     n = name.lower()
-    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|weapons/hands/|berserk/fist|sshell|sabaoth|cyberdemon', n): return 'armour'
+    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|/weapons/|sabaoth|cyberdemon', n): return 'armour'
     if re.search('head|hsarge|poppy', n) and '/monsters/' not in n: return 'face'
     if '/characters/' in n or re.search('/zombie/|zsec', n): return 'cloth'
     return 'hide'
@@ -96,13 +96,23 @@ def picture(roots, name, size=None):
         p = os.path.join(r, 'files', *name.split('/'))+'.tga'
         if os.path.exists(p): im = Image.open(p).convert('RGB'); s = size or (min(im.width, 2048), min(im.height, 2048)); return im if im.size == s else im.resize(s, Image.LANCZOS)
 
+def cut_out(text):
+    """pictures whose alpha channel cuts holes into the surface (sights, chains, wings)"""
+    return {re.sub(r'\.tga$', '', m[1]) for s in re.findall(r'\{[^{}]*\}', text) if re.search(r'(?i)blend\s+diffusemap', s) and re.search(r'(?i)alphatest', s) and (m := re.search(r'(?i)\bmap\s+(\S+)', s))}
+
+def alpha(roots, name, size):
+    for r in roots:
+        p = os.path.join(r, 'files', *name.split('/'))+'.tga'
+        if os.path.exists(p): im = Image.open(p); return im.getchannel('A').resize(size, Image.LANCZOS) if im.mode == 'RGBA' else None
+
 def job(a):
-    files, roots, col, orm, bumps = a; t = time.time(); d = picture(roots, col); o = picture(roots, orm, d.size) if d else None
+    files, roots, col, orm, bumps, holes = a; t = time.time(); d = picture(roots, col); o = picture(roots, orm, d.size) if d else None
     if o is None: return col, 'no picture'
     f = lambda im: np.asarray(im).astype('f4')/255; maps = [os.path.join(files, dds.cache_name(b+'.tga')) for b, _ in bumps]; src = picture(roots, col[:-2]+'_n', d.size); ref = decode(src or Image.open(maps[0]))
     if ref.shape[:2] != (d.height, d.width): ref = np.stack([np.asarray(Image.fromarray(ref[..., i]).resize(d.size, Image.BICUBIC)) for i in range(3)], -1)
     c, q, slope = treat(f(d), f(o), ref, col); im8 = lambda x: Image.fromarray((x*255+.5).clip(0, 255).astype('u1')); new = bumps[0][0].rsplit('/', 1)[0]+'/'+'_'.join(col.split('/')[-2:])
-    dds.write(os.path.join(files, dds.cache_name(new+'.tga')), im8(c), dds.TD_DIFFUSE); dds.write(os.path.join(files, dds.cache_name(new[:-2]+'_orm.tga')), im8(q), dds.TD_SPECULAR)
+    c = im8(c); h = alpha(roots, col, c.size) if holes else None; c.putalpha(h) if h else None
+    dds.write(os.path.join(files, dds.cache_name(new+'.tga')), c, dds.TD_DIFFUSE); dds.write(os.path.join(files, dds.cache_name(new[:-2]+'_orm.tga')), im8(q), dds.TD_SPECULAR)
     for (b, to), p in zip(bumps, maps):
         n = decode(Image.open(p)); sl = slope
         if n.shape[:2] != sl.shape[:2]: sl = np.stack([np.asarray(Image.fromarray(sl[..., i]).resize((n.shape[1], n.shape[0]), Image.LANCZOS)) for i in range(2)], -1)
@@ -121,7 +131,7 @@ def main():
             b = b.replace(c[1], new).replace(o[1], new[:-2]+'_orm').replace(n[1]+'.tga', to+'.tga')
         elif b.startswith('models/'): print('left as it is:', b.split('\n')[0])
         out.append(b)
-    print(len(todo), 'pictures', flush=True); jobs = [(a.files, roots, c, o, list(n.items())) for c, (o, n) in todo.items()]; bad = 0
+    print(len(todo), 'pictures', flush=True); holes = cut_out(text); jobs = [(a.files, roots, c, o, list(n.items()), c in holes) for c, (o, n) in todo.items()]; bad = 0
     with ProcessPoolExecutor(a.jobs) as ex:
         for i, (c, s) in enumerate(ex.map(job, jobs)): print('%d/%d %s: %s' % (i+1, len(jobs), c, s), flush=True); bad += s == 'no picture'
     if bad: sys.exit('%d pictures are missing: materials not changed' % bad)

@@ -9,9 +9,8 @@ the normal maps in the engine's own tangent frames, divides the mesh, solves for
 reduces it to a budget (`limit()`: 16,000 to 90,000 triangles in one surface). What the triangles can't hold is baked into a
 new normal map. Texture layout, skeleton and weights stay, so animations, skins and gore work as before.
 
-`--weapons --guns props_work/guns` does the same for the marine's arms in first person, and puts the hand built guns of
-`../props` (`v_machinegun`, `v_pistol`, `v_shotgun`) into the hands. `guns.py` holds where each gun sits and which of its parts
-follow which joint, so slide, pump and magazine move with the game's own animations. Needs `zz_d3r_props.pk4` for their pictures.
+`--weapons` does the same for what the marine holds in first person: arms, hands and all the guns. Guns are hard metal, so
+their relief is limited to 0.15 units and follows the game's shape from 0.7 units up.
 
 **The result is made from id's data. Never commit or share it.** Each player runs the tool on their own copy.
 
