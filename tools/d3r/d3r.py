@@ -198,8 +198,9 @@ class Net:
     """the x4 network, one GPU session shared by all threads. Windows resets the driver when a tile runs
     longer than two seconds: then a new session with half the tile size tries the same picture again."""
 
-    def __init__(self, cache, device, tile):
+    def __init__(self, cache, device, tile, rest=0.0):
         import esrgan
+        self.rest = rest
         self.esrgan, self.path = esrgan, esrgan.prepare("x4plus", cache)
         self.device, self.tile, self.lock, self.session = device, tile, threading.Lock(), None
         self.cache = os.path.join(os.path.dirname(cache), "_up")
@@ -230,6 +231,7 @@ class Net:
                 try:
                     if self.session is None:
                         self.session = self.esrgan.Upscaler4x(self.path, self.tile, self.device)
+                        self.session.rest = self.rest
                         print("AI upscaler: %s, %d pixel tiles" % (self.session.provider, self.tile))
                     return self.session.upscale(rgb.astype(np.float32), wrap=wrap)
                 except Exception as e:
@@ -730,7 +732,18 @@ def main():
     ap.add_argument("--device", default="gpu", choices=("gpu", "cpu", "auto"))
     ap.add_argument("--tile", type=int, default=256, help="network tile size; smaller is gentler on the GPU")
     ap.add_argument("--jobs", type=int, default=max(2, (os.cpu_count() or 4) // 2))
+    ap.add_argument("--gentle", action="store_true", help="work slowly in the background while a game runs")
     a = ap.parse_args()
+    if a.gentle:        # tiny tiles with long pauses: a game waits a few milliseconds at most for the GPU
+        a.tile, a.jobs = 64, 1
+        try:
+            if os.name == "nt":
+                import ctypes
+                ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x40)      # idle priority
+            else:
+                os.nice(19)
+        except (OSError, AttributeError):
+            pass
     mod = a.mod or os.path.join(a.game, "D3R")
     roe = not a.no_roe and os.path.exists(os.path.join(a.game, "d3xp", "pak000.pk4"))
     fs = GameFS(a.game, ["base"] + (["d3xp"] if roe else []))
@@ -754,7 +767,7 @@ def main():
             sum(s.nprog is None for s in sets), sum(s.sprog is None for s in sets)))
         print(collections.Counter(s.cls for s in sets).most_common())
         return
-    net = Net(os.path.join(a.work, "_ai"), a.device, a.tile)
+    net = Net(os.path.join(a.work, "_ai"), a.device, a.tile, 4.0 if a.gentle else 0.0)
     # the sets that make a shared normal map come first, then those that only use it
     failed = run("texture sets", make_set, sets, img, net, a.jobs)
     failed += run("other normal maps", make_normal, extra, img, net, a.jobs)

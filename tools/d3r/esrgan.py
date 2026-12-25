@@ -21,6 +21,7 @@ import io
 import os
 import pickle
 import sys
+import time
 import urllib.request
 import zipfile
 
@@ -270,9 +271,13 @@ class Upscaler4x:
         self.session = ort.InferenceSession(onnx_path, so, providers=providers)
         self.provider = self.session.get_providers()[0]
         self.tile = tile
+        self.rest = 0.0     # pause after each tile, in tile times: leaves the GPU to a game that is running
 
     def run(self, x):
+        start = time.perf_counter()
         out = self.session.run(["output"], {"input": x[None].transpose(0, 3, 1, 2).copy()})[0]
+        if self.rest > 0.0:
+            time.sleep(self.rest * (time.perf_counter() - start))
         return out[0].transpose(1, 2, 0)
 
     def upscale(self, rgb, wrap=True, overlap=16):
