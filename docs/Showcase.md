@@ -45,7 +45,7 @@ console). Pads marked "(OpenGL)" switch features of the OpenGL path; on Vulkan t
 | East: glass and mirrors | Clear, tinted and frosted panes (refraction, lit translucency, ray traced shadows on glass), the remastered stock glass, a full height mirror | `r_vkTranslucentLighting`, `r_vkTranslucentShadows` |
 | South: water and cloth | A wading pool with the shallow water height field (`func_liquid`): walk in it or push the barrels in; a slime channel with the remaster liquid overlay; four banners in a breeze and a curtain in the doorway (`idCloth`) | `r_liquidSim`, `g_cloth` |
 | West: particles | An 8192 spark fountain, smoke lit by red, green and blue lamps, embers and flames over a lava trough, steam, dust in a spot light beam, ground fog, burning barrels | `r_gpuParticles`, `r_particleLighting` |
-| Behind west: creature lab | Three zombies behind a railing: shoot them to see the procedural hit flinch, breathing and leaning; skin subsurface scattering and GPU skinning | `g_proceduralAnim`, `r_sss`, `r_gpuSkinning` |
+| Behind west: creature lab | Three zombies behind a railing: shoot them to see the procedural hit flinch, breathing and leaning; skin subsurface scattering and GPU skinning | `g_livingMonsters`, `r_sss`, `r_gpuSkinning` |
 
 There is a shotgun, a machine gun, ammo and a medkit at the start, and another shotgun in the lab.
 

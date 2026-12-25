@@ -511,6 +511,32 @@ static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes ) {
 	return true;
 }
 
+// Code Modification - Lamp Sizes: Doom 3's lights are points and the levels don't say how big the lamp is that a light
+// stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of
+// a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm).
+static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight ) {
+	if ( parms.parallel ) {
+		return 500.0f;		// 100000 units away: about the half degree of the sun
+	}
+	if ( flashlight ) {
+		return 0.4f;
+	}
+	if ( !parms.pointLight ) {
+		return 1.5f;		// spots
+	}
+	const float reach = Min( parms.lightRadius[0], Min( parms.lightRadius[1], parms.lightRadius[2] ) );
+	float radius = idMath::ClampFloat( 1.0f, 6.0f, reach * 0.016f );
+	const char *name = shader ? shader->GetName() : "";
+	static const char *wide[] = { "fluor", "tube", "strip", "panel", "long", "square", "biground", "fire", "flame" };
+	for ( int i = 0; i < (int)( sizeof( wide ) / sizeof( wide[0] ) ); i++ ) {
+		if ( idStr::FindText( name, wide[i], false ) >= 0 ) {
+			return Min( radius * 1.6f + 1.0f, 10.0f );
+		}
+	}
+	return radius;
+}
+// End of Code Modification - Lamp Sizes
+
 /*
 =============
 R_SetLightDefViewLight
@@ -568,6 +594,11 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->parallel = light->parms.parallel;
 	vLight->q4NoDynamicShadows = Com_IsQuake4() && light->parms.q4.noDynamicShadows;	// Code Modification - Quake 4 Vulkan
 	// End of Code Modification - Render Thread
+	// Code Modification - Lamp Sizes
+	vLight->flashlight = light->lightShader && idStr::FindText( light->lightShader->GetName(), "flashlight", false ) >= 0;
+	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
+	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
+	// End of Code Modification - Lamp Sizes
 
 	// link the view light
 	vLight->next = tr.viewDef->viewLights;

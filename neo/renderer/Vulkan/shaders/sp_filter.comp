@@ -1,0 +1,90 @@
+#version 460
+// Code Modification - Lumen GI: blurs the probes' maps between neighbors, direction by direction. Two passes of a cross reach
+// two tiles, about 32 pixels, which per-pixel blurring couldn't afford. A neighbor's ray only counts when
+// what it hit lies in nearly the same direction from here: that keeps contact shadows and near objects sharp.
+// The second pass also turns each map into spherical harmonics.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#include "sp_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( push_constant ) uniform Push { uvec4 pass; } pc;	// x: 0 first, 1 second
+layout( std430, set = 0, binding = 23 ) readonly buffer Probes { ScreenProbe probes[]; };
+layout( set = 0, binding = 24 ) uniform texture2D source;
+layout( std430, set = 0, binding = 25 ) readonly buffer Counter { uint probeCounter[]; };
+layout( set = 0, binding = 406, rgba16f ) uniform writeonly image2D target;
+layout( std430, set = 0, binding = 407 ) writeonly buffer ProbeSH { ScreenProbeSH probeSH[]; };
+
+shared vec4 texels[64];
+
+void main() {
+	uint index = gl_WorkGroupID.x + gl_WorkGroupID.y * gc.spGrid.x;
+	uint tiles = gc.spGrid.x * gc.spGrid.y;
+	uint self = gl_LocalInvocationIndex;
+	if ( index >= tiles + min( probeCounter[0], gc.spGrid.w ) ) {
+		return;
+	}
+	ivec2 texel = ivec2( gl_LocalInvocationID.xy );
+	ivec2 at = SP_Atlas( index ) + texel;
+	ScreenProbe probe = probes[index];
+	vec4 mine = texelFetch( source, at, 0 );
+	if ( probe.depth > 0.0 && ( gc.spParams.z & SPF_FILTER ) != 0u ) {
+		vec3 n = SP_Normal( probe.normal );
+		vec3 dir = SP_Direction( vec2( texel ) + 0.5 );
+		ivec2 home = index < tiles ? ivec2( gl_WorkGroupID.xy )
+			: min( ivec2( probe.pixel & 0xffffu, probe.pixel >> 16u ) / int( gc.spGrid.z ), ivec2( gc.spGrid.xy ) - 1 );
+		float footprint = SP_PixelSize( probe.depth ) * float( gc.spGrid.z );
+		vec3 sum = mine.rgb;
+		float weights = 1.0;
+		const ivec2 offsets[5] = ivec2[]( ivec2( 1, 0 ), ivec2( -1, 0 ), ivec2( 0, 1 ), ivec2( 0, -1 ), ivec2( 0, 0 ) );
+		for ( int i = 0; i < ( index < tiles ? 4 : 5 ); i++ ) {
+			ivec2 t = home + offsets[i];
+			if ( any( lessThan( t, ivec2( 0 ) ) ) || any( greaterThanEqual( t, ivec2( gc.spGrid.xy ) ) ) ) {
+				continue;
+			}
+			uint o = SP_Index( t );
+			ScreenProbe other = probes[o];
+			if ( other.depth <= 0.0 ) {
+				continue;
+			}
+			float weight = SP_Weight( other.position, SP_Normal( other.normal ), probe.position, n, footprint * 0.5 );
+			if ( weight < 0.01 ) {
+				continue;
+			}
+			vec4 theirs = texelFetch( source, SP_Atlas( o ) + texel, 0 );
+			// their hit seen from here. A neighbor that hit something nearer than this probe did must not
+			// be stretched to its distance, so the shorter one counts
+			vec3 toHit = other.position + dir * min( theirs.a, mine.a > 0.0 ? mine.a : theirs.a ) - probe.position;
+			float cosine = dot( toHit, dir ) / max( length( toHit ), 1e-3 );
+			weight *= clamp( 1.0 - ( 1.0 - cosine ) / 0.03, 0.0, 1.0 );	// gone at 14 degrees
+			sum += theirs.rgb * weight;
+			weights += weight;
+		}
+		mine.rgb = sum / weights;
+	}
+	imageStore( target, at, mine );
+	if ( pc.pass.x == 0u ) {
+		return;
+	}
+	texels[self] = mine;
+	barrier();
+	if ( self == 0u ) {
+		ScreenProbeSH sh = ScreenProbeSH( vec4( 0.0 ), vec4( 0.0 ), vec4( 0.0 ) );
+		float sphere = 0.0;
+		for ( int i = 0; i < 64; i++ ) {
+			vec2 e = vec2( i % 8, i / 8 ) + 0.5;
+			vec4 basis = vec4( 0.282095, 0.488603 * SP_Direction( e ) );
+			float angle = SP_SolidAngle( e );
+			sphere += angle;
+			sh.r += basis * ( texels[i].r * angle );
+			sh.g += basis * ( texels[i].g * angle );
+			sh.b += basis * ( texels[i].b * angle );
+		}
+		float scale = 12.5663706 / sphere;
+		probeSH[index] = ScreenProbeSH( sh.r * scale, sh.g * scale, sh.b * scale );
+	}
+}
+// End of Code Modification - Lumen GI

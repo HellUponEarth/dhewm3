@@ -1087,6 +1087,7 @@ set(src_game
 	game/PlayerView.cpp
 	game/Projectile.cpp
 	game/ProcAnim.cpp
+	game/Horror.cpp
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Tear.cpp	# Code Modification - Flesh Tearing
@@ -1172,6 +1173,7 @@ set(src_d3xp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
+	d3xp/Horror.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Tear.cpp	# Code Modification - Flesh Tearing

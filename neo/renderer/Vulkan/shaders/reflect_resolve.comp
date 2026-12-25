@@ -78,6 +78,34 @@ void main() {
 	}
 	vec3 color = sum / weightSum;
 
+	// Code Modification - Lumen GI: the range of colors around this pixel, for the history below
+	bool lumen = ( rc.traceParams.w & REFL_LUMEN ) != 0u;
+	vec3 lo = vec3( 0.0 ), hi = vec3( 0.0 );
+	float distance = c.a;
+	if ( lumen ) {
+		vec3 m1 = vec3( 0.0 ), m2 = vec3( 0.0 );
+		float n = 0.0;
+		for ( int i = 0; i < 9; i++ ) {
+			ivec2 q = clamp( g + ivec2( i % 3, i / 3 ) - 1, ivec2( 0 ), size - 1 );
+			vec4 o = texelFetch( raw, q, 0 );
+			if ( GuideWeight( s, texelFetch( guide, q, 0 ) ) > 0.1 ) {
+				m1 += o.rgb;
+				m2 += o.rgb * o.rgb;
+				n += 1.0;
+				distance = distance < 0.0 ? o.a : ( o.a >= 0.0 ? min( distance, o.a ) : distance );
+			}
+		}
+		if ( n > 0.0 ) {
+			m1 /= n;
+			vec3 spread = sqrt( max( m2 / n - m1 * m1, vec3( 0.0 ) ) ) * 1.5 + m1 * 0.05;
+			lo = m1 - spread;
+			hi = m1 + spread;
+		} else {
+			lo = hi = color;
+		}
+	}
+	// End of Code Modification - Lumen GI
+
 	// temporal
 	float count = 1.0;
 	if ( ( rc.traceParams.w & REFL_HISTORY ) != 0u ) {
@@ -86,6 +114,24 @@ void main() {
 		ivec2 pixel = min( g * scale + ivec2( int( cell ) % scale, int( cell ) / scale ), ivec2( lc.renderSize.xy ) - 1 );
 		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw;
 		vec2 prevUV = uv - texelFetch( motion, pixel, 0 ).rg;
+		// Code Modification - Lumen GI: a mirrored thing sits as far behind the mirror as the ray went; that point, not the mirror's
+		// surface, is what moves on screen with the camera. The rougher, the more it is the surface.
+		bool mirrored = false;
+		if ( lumen && distance > 0.0 && roughness < 0.4 && dot( texelFetch( motion, pixel, 0 ).rg, texelFetch( motion, pixel, 0 ).rg ) > 1e-9 ) {
+			vec3 p = ReconstructPosition( PixelToNdc( pixel ), s.z );
+			vec3 image = p + normalize( p - lc.viewOrigin.xyz ) * distance;
+			vec4 clip = gc.prevViewProj * vec4( image, 1.0 );
+			if ( clip.w > 1.0 ) {
+				vec2 imageUV = vec2( clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5 );
+				imageUV = mix( imageUV, prevUV, smoothstep( 0.1, 0.4, roughness ) );
+				if ( all( greaterThanEqual( imageUV, vec2( 0.0 ) ) ) && all( lessThan( imageUV, vec2( 1.0 ) ) )
+					&& SameSurface( texelFetch( historyGuide, min( ivec2( imageUV * lc.renderSize.xy ) / scale, size - 1 ), 0 ), s ) ) {
+					prevUV = imageUV;
+					mirrored = true;
+				}
+			}
+		}
+		// End of Code Modification - Lumen GI
 		if ( all( greaterThanEqual( prevUV, vec2( 0.0 ) ) ) && all( lessThan( prevUV, vec2( 1.0 ) ) ) ) {
 			ivec2 prev = min( ivec2( prevUV * lc.renderSize.xy ) / scale, size - 1 );
 			vec4 ps = texelFetch( historyGuide, prev, 0 );
@@ -105,8 +151,15 @@ void main() {
 			// End of Code Modification - Alpha Textures
 			if ( sameSurface ) {
 				float maxFrames = mix( 4.0, rc.resolveParams.x, clamp( roughness * 2.0, 0.0, 1.0 ) );
+				// Code Modification - Lumen GI: safe to average longer when the history is the right one and can't smear
+				vec3 old = texelFetch( history, prev, 0 ).rgb;
+				if ( lumen ) {
+					maxFrames = mirrored ? max( maxFrames, 8.0 ) : maxFrames;
+					old = clamp( old, lo, hi );
+				}
+				// End of Code Modification - Lumen GI
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, maxFrames );
-				color = mix( texelFetch( history, prev, 0 ).rgb, color, 1.0 / count );
+				color = mix( old, color, 1.0 / count );	// Code Modification - Lumen GI: was the unclamped history
 			}
 		}
 	}

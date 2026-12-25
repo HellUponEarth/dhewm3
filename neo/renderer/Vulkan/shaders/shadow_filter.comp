@@ -1,0 +1,104 @@
+#version 460
+// Code Modification - Shadow Filter: smooths the soft shadows. The lighting pass sends one ray per lamp and pixel to a random
+// point of the lamp, so the half shadow of a wide lamp is noise that the temporal upscaler alone doesn't settle while
+// anything moves. This filters the share of light that got through ("ratio estimator", Heitz et al. 2018), not the lit
+// color, so texture and normal map detail stay sharp.
+//
+// The filter is as wide as the half shadow itself, which the rays measured: where an object touches the floor its shadow
+// stays crisp. Two passes: the first looks around for the widest half shadow (a lit pixel next to one doesn't know that it
+// is in it), the second repeats at half the width and completes the lit image. Pixels with no half shadow around cost the
+// 8 reads of the search.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 23 ) uniform texture2D shareIn;		// rgb share of the light, a penumbra in pixels
+layout( set = 0, binding = 24 ) uniform texture2D unshadowed;
+layout( set = 0, binding = 384, rgba16f ) uniform image2D litImage;
+layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D shareOut;
+
+layout( push_constant ) uniform FilterParms {
+	uint	last;		// 1: the second pass
+} parms;
+
+const int SEARCH_TAPS = 8;
+const int FILTER_TAPS = 10;
+const float GOLDEN_ANGLE = 2.3999632;
+
+vec2 Spiral( int i, int count, float turn ) {
+	float a = turn + float( i ) * GOLDEN_ANGLE;
+	return vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / float( count ) );
+}
+
+void Finish( ivec2 pixel, vec4 share ) {
+	if ( parms.last == 0u ) {
+		imageStore( shareOut, pixel, share );
+		return;
+	}
+	vec4 lit = imageLoad( litImage, pixel );
+	// Code Modification - Lamp Overlap
+	vec4 open = texelFetch( unshadowed, pixel, 0 );
+	vec3 arrived = lit.rgb + open.rgb * share.rgb;
+	arrived *= open.a > 1.0 ? OverlapGain( open.a, LightLuma( arrived ), LightLuma( lit.rgb + open.rgb ) ) : 1.0;
+	imageStore( litImage, pixel, vec4( arrived, lit.a ) );
+	// End of Code Modification - Lamp Overlap
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	if ( any( greaterThanEqual( pixel, size ) ) ) {
+		return;
+	}
+	vec4 center = texelFetch( shareIn, pixel, 0 );
+	float widest = lc.penumbra.y;
+	float turn = InterleavedGradientNoise( vec2( pixel ) + vec2( 19.0 * float( parms.last ), 5.0 ), lc.options.y ) * 6.28318531;
+	float width = center.a;
+	if ( parms.last == 0u ) {
+		float sum = min( width, widest ), found = width > 0.0 ? 1.0 : 0.0;
+		for ( int i = 0; i < SEARCH_TAPS; i++ ) {
+			vec2 o = Spiral( i, SEARCH_TAPS, turn ) * widest;
+			float there = min( texelFetch( shareIn, clamp( pixel + ivec2( round( o ) ), ivec2( 0 ), size - 1 ), 0 ).a, widest );
+			// a half shadow only counts where it reaches
+			if ( there > 0.0 && dot( o, o ) <= there * there * 1.5 ) {
+				sum += there;
+				found += 1.0;
+			}
+		}
+		width = found > 0.0 ? sum / found : 0.0;
+	}
+	float radius = min( width, widest ) * ( parms.last == 0u ? 0.5 : 0.25 );
+	if ( radius < 0.5 ) {
+		Finish( pixel, vec4( center.rgb, width ) );
+		return;
+	}
+
+	float w = texelFetch( viewDepth, pixel, 0 ).r;
+	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+	// how far off the surface's plane a neighbor may be. The normal is the bumped one: the plane tilts with it, so the
+	// tolerance grows with the filter
+	float tolerance = 0.25 + 0.5 * radius * w / max( lc.penumbra.x, 1.0 );
+	vec3 sum = center.rgb;
+	float weights = 1.0;
+	for ( int i = 0; i < FILTER_TAPS; i++ ) {
+		ivec2 q = pixel + ivec2( round( Spiral( i, FILTER_TAPS, turn ) * radius ) );
+		if ( any( lessThan( q, ivec2( 0 ) ) ) || any( greaterThanEqual( q, size ) ) ) {
+			continue;
+		}
+		float qw = texelFetch( viewDepth, q, 0 ).r;
+		vec3 qp = ReconstructPosition( PixelToNdc( q ), qw );
+		float weight = exp( -abs( dot( qp - p, n ) ) / tolerance );
+		weight *= abs( qw - w ) < 0.1 * w + 8.0 ? 1.0 : 0.0;
+		float same = max( dot( DecodeNormal( texelFetch( gNormal, q, 0 ).rg ), n ), 0.0 );
+		weight *= same * same * same * same;
+		sum += texelFetch( shareIn, q, 0 ).rgb * weight;
+		weights += weight;
+	}
+	Finish( pixel, vec4( sum / weights, width ) );
+}
+// End of Code Modification - Shadow Filter

@@ -77,6 +77,8 @@ int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
 const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence );
 // bindless slot of a GL texture name, -1 = none (vk_glemu.cpp); no side effects
 int		VK_GLEmu_TextureSlot( unsigned int texnum );
+// Code Modification - Glowing Screens: mean colour of a GL texture, grey while unknown
+void	VK_GLEmu_AverageColor( unsigned int texnum, float color[4] );
 // the material passes write the feedback only while something is streamed
 void	VK_Stream_Enable( bool enable );
 // End of Code Modification - Texture Streaming
@@ -106,6 +108,7 @@ inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; 
 inline const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) { *count = 0; *sequence = 0; return NULL; }
 inline int VK_GLEmu_TextureSlot( unsigned int ) { return -1; }
 inline void VK_Stream_Enable( bool ) {}
+inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = color[1] = color[2] = 0.5f; color[3] = 1.0f; }	// Code Modification - Glowing Screens
 inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
 inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
 inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}			// Code Modification - Texture Relief

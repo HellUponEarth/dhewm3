@@ -70,10 +70,40 @@ void main() {
 			// End of Code Modification - Alpha Textures
 			if ( sameSurface ) {
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, gc.gatherParams2.z );
+				vec4 oldR = texelFetch( historyR, prev, 0 );
+				vec4 oldG = texelFetch( historyG, prev, 0 );
+				vec4 oldB = texelFetch( historyB, prev, 0 );
+				// Code Modification - Lumen GI: the screen probes tell how many frames they still trust (guide.a), and the
+				// brightness of the old result has to be one that this frame's neighbors show
+				if ( ( gc.cacheParams3.y & GIF_CLAMP ) != 0u ) {
+					count = min( count, max( s.w * gc.gatherParams2.z, 2.0 ) );
+					vec3 sum = vec3( 0.0 ), squares = vec3( 0.0 );
+					float n = 0.0;
+					for ( int i = 0; i < 9; i++ ) {
+						ivec2 q = clamp( g + ( ivec2( i % 3, i / 3 ) - 1 ) * 2, ivec2( 0 ), size - 1 );
+						if ( SameSurface( texelFetch( guide, q, 0 ), s ) ) {
+							vec3 c = vec3( texelFetch( inR, q, 0 ).x, texelFetch( inG, q, 0 ).x, texelFetch( inB, q, 0 ).x );
+							sum += c;
+							squares += c * c;
+							n += 1.0;
+						}
+					}
+					if ( n > 0.0 ) {
+						vec3 mean = sum / n;
+						vec3 range = sqrt( max( squares / n - mean * mean, vec3( 0.0 ) ) ) * 2.0 + mean * 0.25;
+						vec3 old = vec3( oldR.x, oldG.x, oldB.x );
+						vec3 scaled = clamp( old, mean - range, mean + range ) / max( old, vec3( 1e-5 ) );
+						scaled = min( scaled, vec3( 4.0 ) );
+						oldR *= scaled.r;
+						oldG *= scaled.g;
+						oldB *= scaled.b;
+					}
+				}
+				// End of Code Modification - Lumen GI
 				float alpha = 1.0 / count;
-				r = mix( texelFetch( historyR, prev, 0 ), r, alpha );
-				gr = mix( texelFetch( historyG, prev, 0 ), gr, alpha );
-				b = mix( texelFetch( historyB, prev, 0 ), b, alpha );
+				r = mix( oldR, r, alpha );
+				gr = mix( oldG, gr, alpha );
+				b = mix( oldB, b, alpha );
 			}
 		}
 	}

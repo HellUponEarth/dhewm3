@@ -86,7 +86,9 @@ void main() {
 			specular = Sample( fw.textures1.x, TransformST( fw.specularMatrix, inTexCoord ) ).rgb * fw.specularColor.rgb
 				* ( 2.0 * SpecularTable( dot( bumped, h ) ) );
 		}
-		color = ( diffuse + specular ) * nl * light;
+		// Code Modification - Linear Light: this pass adds to the finished picture, in display values. The falloff around a
+		// shape is the one its neighbors have, or a decal would stand out from its wall at shallow light.
+		color = ( diffuse + specular ) * ( ( flags & FORWARD_LINEAR ) != 0u ? sqrt( nl ) : nl ) * light;
 	}
 	color *= vertexScale.rgb;
 
@@ -104,7 +106,7 @@ void main() {
 			vec3 tt = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
 			vec3 bb = cross( ld, tt );
 			float a = noise * 6.28318531;
-			float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * fw.shadow.z;
+			float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * min( fw.shadow.z, 0.25 * length( fw.globalLightOrigin.xyz - world ) );	// Code Modification - Lamp Sizes
 			target += ( tt * cos( a ) + bb * sin( a ) ) * r;
 		}
 		// Code Modification - Quake 4 Vulkan: lights with renderLight_t::q4.noDynamicShadows

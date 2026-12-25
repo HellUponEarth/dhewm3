@@ -18,7 +18,7 @@ layout( push_constant ) uniform CompositeParms {
 	ivec4	viewport;		// x, y, width, height of the view in the window framebuffer (top down)
 	ivec2	renderSize;		// of the lit image contents (dynamic resolution)
 	uint	mode;			// 0 lit image, 1 SSDO visibility
-	uint	hdr;			// Code Modification - Vulkan Renderer Stage 9: 1 = no clamp (post chain)
+	uint	hdr;			// Code Modification - Vulkan Renderer Stage 9: 1 = no clamp (post chain); 2 = the lit image is linear (Linear Light)
 	vec4	fog;			// Code Modification - Vulkan Renderer Stage 7: near, far, slices, enabled
 } parms;
 
@@ -34,7 +34,7 @@ void main() {
 	if ( lit.a <= 0.0 ) {
 		discard;
 	}
-	vec3 c = lit.rgb;
+	vec3 c = ( parms.hdr & 2u ) != 0u ? sqrt( max( lit.rgb, vec3( 0.0 ) ) ) : lit.rgb;	// Code Modification - Linear Light: ToDisplay()
 	// Code Modification - Vulkan Renderer Stage 7: fog between the eye and the surface. Slice z of the volume
 	// holds the integral to the far side of froxel slice z, so a view distance at slice coordinate s reads
 	// texel s - 1 (and fades in from no fog over the first slice).
@@ -54,7 +54,7 @@ void main() {
 	}
 	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F; without the post chain
 	// the values are clamped like the GL path did, with it they stay HDR for the tone map
-	outColor = vec4( parms.hdr != 0u ? max( c, vec3( 0.0 ) ) : clamp( c, 0.0, 1.0 ), 1.0 );
+	outColor = vec4( ( parms.hdr & 1u ) != 0u ? max( c, vec3( 0.0 ) ) : clamp( c, 0.0, 1.0 ), 1.0 );
 	// End of Code Modification - Vulkan Renderer Stage 9
 }
 // End of Code Modification - Vulkan Renderer Stage 5

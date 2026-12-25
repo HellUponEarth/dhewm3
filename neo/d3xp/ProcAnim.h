@@ -60,7 +60,7 @@ public:
 	// finds the joints; "proc_spine_joint" / "proc_head_joint" override the defaults
 	void					Init( const idAnimator *animator, const idDict &spawnArgs );
 
-	// g_proceduralAnim is on and at least one joint was found
+	// g_livingMonsters is on and at least one joint was found
 	bool					IsActive( void ) const;
 
 	// kicks the flinch spring; dir is the world space direction of the damage

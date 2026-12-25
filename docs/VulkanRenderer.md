@@ -66,6 +66,19 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
+| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before. Can be switched while playing. |
+| `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
+| `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
+| `r_vkGIScreenTrace` / `r_vkGIImportance` / `r_vkGIProbeFilter` / `r_vkGIProbeFrames` | `1` / `1` / `1` / `8` | Mode 1: depth buffer before the ray tracing world, more rays towards last frame's light, neighboring probes share rays, most frames a probe averages. |
+| `r_vkGIReact` / `r_vkGIRelocate` | `1` / `1` | Mode 1: update bounce light at once near lights that change; volume probes in or at a wall step aside. |
+| `r_vkGIWorld` / `r_vkGIWorldDistance` | `1` / `1024` | Mode 1: keep surroundings the camera doesn't see in the ray tracing world, so bounce light doesn't change when you turn, and how far. |
+| `r_vkGIRayShare` / `r_vkGIVolumeShare` | `2` / `2` | Mode 1: a screen probe traces every 2nd direction per frame, half of a cascade's volume probes update at its turn; the rest is kept from the frames before. `1` = all, `4` = a quarter. New probes and places near changing lights always trace fully. |
+| `r_vkGICompact` | `1` | Mode 1: rays the depth buffer couldn't answer go on a list and only those are traced (16 MB at 1080p). |
+| `r_vkReflFast` | `1` | With `r_vkReflLumen`: roughness limit 0.15 / 0.25 / 0.3 / 0.4 by quality, no world rays for surfaces reflecting less than 3.8%. |
+| `r_vkGIAuto` / `r_vkGIAutoMs` | `1` / `16.6` | Mode 1: a quarter of the rays, then lower limits too, while the GPU frame takes over 90% of the target; back below 70%. Off during benchmark captures, which need equal work. |
+| `r_vkGIReference` | `0` | Brute force bounce light that converges while the camera stands still (ground truth, very slow, not saved). |
+| `r_vkShowGI` | `0` | `1` bounce light alone, `2` screen probes, `3` what they see, `4` cache cells, `5` ray lengths, `6` ray ends (red screen, green world), `7` averaged frames. |
+| `r_vkReflLumen` | `1` | With mode 1: sharper, steadier ray traced reflections; rough surfaces reflect the probes' light. |
 | `r_vkGIAsync` | `1` | Run the GI world passes and the fog on the async compute queue (with `r_vkAsyncCompute`). |
 | `r_vkGIResolution` | `2` | Pixels per final gather ray in x and y (`1` full resolution, `2` a quarter of the rays, `4` a sixteenth). |
 | `r_vkGIRayLength` | `2048` | Length of the final gather rays (world units). |
@@ -413,6 +426,27 @@ froxel's injected light and the integrated fog.
 Not yet: the gather has no screen space step and the ray tracing world only holds what the view and its
 lights see (portal culled), so far rooms are missing from the GI; translucent surfaces and particles get
 no GI or fog; the sky is not fogged.
+
+### Screen probes (`r_vkGIMode 1`)
+
+The irradiance volumes, the radiance cache and the light grid stay; the final gather and the reflections change:
+
+* A min/max depth pyramid, then a probe per 16x16 pixel tile plus extra ones where the tile's probe doesn't fit
+  (edges, thin things). Each traces 8x8 octahedral rays, more of them towards last frame's light.
+* A ray tries the depth pyramid, then the ray tracing world, then the volumes. Hits read the radiance cache.
+* Probes share rays with neighbors on the same surface, keep a history, and each pixel blends the probes around
+  it into the same spherical harmonics as mode 0, so the lighting pass doesn't change.
+* Changed lights shorten the histories around them. The surroundings the camera doesn't see are in the ray
+  tracing world with their own instance masks (64 and 128: **all 8 mask bits are used now**).
+* Reflections sample the visible GGX normals, read textures at the hit, reproject by the reflected image's depth
+  and fall back to the probes' light on rough surfaces.
+
+Relative cost on the software rasterizer (640x360, 24 lights, not a GPU), GI gather + GI world + reflections: 58 ms
+with the defaults, 85 ms before the ray sharing, 61 ms for mode 0 at that time. `r_vkPassTimes` lists the steps inside the
+two GI passes in brackets; they are part of their pass.
+
+Not done: Lumen's surface cache cards (the hash cache serves instead), a far field, front layer translucency,
+traversal step counts (ray queries don't expose them), and monsters out of the camera's sight.
 
 ## Stage 7b (particle collisions): what works
 
@@ -772,6 +806,32 @@ player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps w
 
 Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
 the Quake 4 and Prey game code.
+
+## Scarier, more realistic look
+
+Everything here can be switched off on its own; the F10 menu has a row for each. The gameplay parts are off in "Original Doom 3".
+
+| Cvar | Default | Effect |
+|---|---|---|
+| `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
+| `r_vkLampOverlap` | 0.8 | keeps most of the brightness the levels had where lamps overlap; 0 = the plain linear sum, darker rooms |
+| `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
+| `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
+| `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
+| `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
+| `r_vkLevelTint` | 1 | colour of the shadows by level |
+| `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
+| `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
+| `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one |
+| `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |
+| `r_vkCinematicDOF` | 1 | depth of field in cutscenes only |
+| `g_livingMonsters`, `g_ownShadow` | 1, 1 | monsters breathe and flinch; the player casts a shadow |
+| `r_vkPTAuto`, `r_vkPTAutoMs` | 1, 16.6 | path tracing takes fewer samples, then hands over to the normal lighting, when a frame takes too long |
+| `r_vkHDROutput`, `r_vkHDRPaperWhite`, `r_vkHDRPeak` | 0, 200, 800 | HDR10 or scRGB output on a monitor in HDR mode |
+
+Wet blood (`SHADING_WET`) keeps its own way of adding light, so its approved look doesn't change.
+Screens are in the ray tracing world only. Screen space rays that end on one go on in the world (`ScreenGlowsAt()`), because the G-buffer holds the dark glass under the picture.
+Shaders that call `SampleIrradianceVolumes()` for a display value define `GI_VOLUMES_FOR_DISPLAY` before `gi_common.glsl`; otherwise it returns linear light.
 
 ## Texture relief: real geometry from textures
 

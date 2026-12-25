@@ -179,6 +179,14 @@ static struct {
 	nvrhi::ShaderHandle				programFS[VK_NUM_PROGRAMS];	// Code Modification - Vulkan Renderer Stage 6
 	nvrhi::ShaderHandle				fullscreenVS;
 	nvrhi::ShaderHandle				presentFS;
+	// Code Modification - HDR Output
+	nvrhi::ShaderHandle				hdrFS;
+	nvrhi::BindingLayoutHandle		hdrLayout;
+	nvrhi::GraphicsPipelineHandle	hdrPipeline;
+	nvrhi::Format					hdrFormat;
+	nvrhi::BindingSetHandle			hdrSet;
+	nvrhi::ITexture *				hdrSetFor[2];
+	// End of Code Modification - HDR Output
 	nvrhi::ShaderHandle				copyFS;
 
 	// material stages
@@ -370,6 +378,13 @@ void VK_Backend_Shutdown( void ) {
 	vkb.stageInput = nullptr;
 	vkb.copyFS = nullptr;
 	vkb.presentFS = nullptr;
+	// Code Modification - HDR Output
+	vkb.hdrFS = nullptr;
+	vkb.hdrLayout = nullptr;
+	vkb.hdrPipeline = nullptr;
+	vkb.hdrSet = nullptr;
+	vkb.hdrSetFor[0] = vkb.hdrSetFor[1] = NULL;
+	// End of Code Modification - HDR Output
 	vkb.fullscreenVS = nullptr;
 	vkb.stageFS = nullptr;
 	vkb.stageVS = nullptr;
@@ -2619,12 +2634,77 @@ void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, 
 	backEnd.c_copyFrameBuffer++;
 }
 
+// Code Modification - HDR Output
+// Everything is made when it is first needed: a normal monitor doesn't pay for it.
+static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb ) {
+	int view[4] = { 0, 0, 0, 0 };
+	nvrhi::ITexture *toned = VK_Post_TonedView( view );
+	if ( !toned ) {
+		toned = vkr.backColor;
+		view[2] = 0;
+	}
+	if ( !vkb.hdrFS ) {
+		vkb.hdrFS = VK_CreateShader( "present_hdr.frag", nvrhi::ShaderType::Pixel );
+		nvrhi::BindingLayoutDesc layout;
+		layout.setVisibility( nvrhi::ShaderType::All );
+		layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
+		layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
+		layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 64 ) );
+		vkb.hdrLayout = vkr.device->createBindingLayout( layout );
+	}
+	if ( !vkb.hdrFS || !vkb.hdrLayout ) {
+		return false;
+	}
+	if ( !vkb.hdrPipeline || vkb.hdrFormat != vkr.swapFormat ) {
+		nvrhi::GraphicsPipelineDesc desc = VK_BlitPipelineDesc( vkb.hdrFS );
+		desc.bindingLayouts.resize( 0 );
+		desc.addBindingLayout( vkb.hdrLayout );
+		vkb.hdrPipeline = vkr.device->createGraphicsPipeline( desc, fb->getFramebufferInfo() );
+		vkb.hdrFormat = vkr.swapFormat;
+	}
+	// the set keeps its textures alive, so their addresses can't be reused while it exists
+	if ( !vkb.hdrSet || vkb.hdrSetFor[0] != vkr.backColor.Get() || vkb.hdrSetFor[1] != toned ) {
+		nvrhi::BindingSetDesc set;
+		set.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkr.backColor ) );
+		set.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, toned ) );
+		set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 64 ) );
+		vkb.hdrSet = vkr.device->createBindingSet( set, vkb.hdrLayout );
+		vkb.hdrSetFor[0] = vkr.backColor;
+		vkb.hdrSetFor[1] = toned;
+	}
+	if ( !vkb.hdrPipeline || !vkb.hdrSet ) {
+		return false;
+	}
+	nvrhi::GraphicsState state;
+	state.setPipeline( vkb.hdrPipeline );
+	state.setFramebuffer( fb );
+	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkr.swapWidth, (float)vkr.swapHeight ) );
+	state.bindings.push_back( vkb.hdrSet );
+	cmd->setGraphicsState( state );
+	struct {
+		int		sourceSize[4];
+		float	gamma[4];
+		int		view[4];
+		float	nits[4];
+	} pc = {
+		{ vkr.width, vkr.height, vkr.swapWidth, vkr.swapHeight },
+		{ r_brightness.GetFloat(), 1.0f / ( r_gamma.GetFloat() > 0.1f ? r_gamma.GetFloat() : 1.0f ), cvarSystem->GetCVarFloat( "r_vkToneMapKnee" ), (float)vkr.hdrOutput },
+		{ view[0], view[1], view[2], view[3] },
+		{ r_vkHDRPaperWhite.GetFloat(), r_vkHDRPeak.GetFloat(), 0.0f, 0.0f }
+	};
+	cmd->setPushConstants( &pc, sizeof( pc ) );
+	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
+	return true;
+}
+// End of Code Modification - HDR Output
+
 void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 	if ( swapIndex < 0 || swapIndex >= vkr.numSwapImages || !vkr.backColor ) {
 		return;
 	}
 	nvrhi::IFramebuffer *fb = vkr.swapFramebuffers[swapIndex];
 
+	if ( !vkr.hdrOutput || !VK_PresentHDR( cmd, fb ) ) {	// Code Modification - HDR Output
 	if ( !vkb.presentPipeline || vkb.presentFormat != vkr.swapFormat ) {
 		vkb.presentPipeline = vkr.device->createGraphicsPipeline( VK_BlitPipelineDesc( vkb.presentFS ), fb->getFramebufferInfo() );
 		vkb.presentFormat = vkr.swapFormat;
@@ -2655,6 +2735,7 @@ void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 	pc.gamma[3] = 1.0f / gamma;
 	cmd->setPushConstants( &pc, sizeof( pc ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
+	}	// End of Code Modification - HDR Output
 
 	VK_ImGui_Draw( cmd, fb, vkr.swapWidth, vkr.swapHeight );
 

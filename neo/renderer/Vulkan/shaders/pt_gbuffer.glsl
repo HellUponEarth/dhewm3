@@ -22,7 +22,7 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
 	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
 	uint model = uint( params.g * 255.0 + 0.5 );
-	s.albedo = albedoOcc.rgb;
+	s.albedo = ToLinear( albedoOcc.rgb );	// Code Modification - Linear Light
 	s.occlusion = albedoOcc.a;
 	s.specular = specRough.rgb;
 	s.roughness = specRough.a;

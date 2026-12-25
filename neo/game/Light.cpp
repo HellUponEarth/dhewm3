@@ -214,6 +214,11 @@ idLight::idLight() {
 	fadeStart			= 0;
 	fadeEnd				= 0;
 	soundWasPlaying		= false;
+	// Code Modification - Horror Director
+	failure				= 1.0f;
+	scripted			= false;
+	failureSound		= NULL;
+	// End of Code Modification - Horror Director
 }
 
 /*
@@ -222,6 +227,12 @@ idLight::~idLight
 ================
 */
 idLight::~idLight() {
+	// Code Modification - Horror Director
+	if ( failureSound ) {
+		failureSound->Free( true );
+		failureSound = NULL;
+	}
+	// End of Code Modification - Horror Director
 	if ( lightDefHandle != -1 ) {
 		gameRenderWorld->FreeLightDef( lightDefHandle );
 	}
@@ -651,6 +662,7 @@ idLight::BecomeBroken
 ================
 */
 void idLight::BecomeBroken( idEntity *activator ) {
+	scripted = true;	// Code Modification - Horror Director
 	const char *damageDefName;
 
 	fl.takedamage = false;
@@ -727,6 +739,17 @@ void idLight::PresentLightDefChange( void ) {
 		dimmed.shaderParms[ SHADERPARM_BLUE ] *= ambientScale;
 		present = &dimmed;
 	}
+	// Code Modification - Horror Director: on a copy as well, a script reads and fades the lamp's own colour
+	if ( failure != 1.0f ) {
+		if ( present != &dimmed ) {
+			dimmed = renderLight;
+			present = &dimmed;
+		}
+		dimmed.shaderParms[ SHADERPARM_RED ] *= failure;
+		dimmed.shaderParms[ SHADERPARM_GREEN ] *= failure;
+		dimmed.shaderParms[ SHADERPARM_BLUE ] *= failure;
+	}
+	// End of Code Modification - Horror Director
 	if ( ( lightDefHandle != -1 ) ) {
 		gameRenderWorld->UpdateLightDef( lightDefHandle, present );
 	} else {
@@ -746,13 +769,88 @@ void idLight::PresentModelDefChange( void ) {
 		return;
 	}
 
+	// Code Modification - Horror Director: the tube goes dark with its light
+	float parms[3];
+	for ( int i = 0; i < 3; i++ ) {
+		parms[i] = renderEntity.shaderParms[ SHADERPARM_RED + i ];
+		renderEntity.shaderParms[ SHADERPARM_RED + i ] *= failure;
+	}
+	// End of Code Modification - Horror Director
 	// add to refresh list
 	if ( modelDefHandle == -1 ) {
 		modelDefHandle = gameRenderWorld->AddEntityDef( &renderEntity );
 	} else {
 		gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 	}
+	// Code Modification - Horror Director
+	for ( int i = 0; i < 3; i++ ) {
+		renderEntity.shaderParms[ SHADERPARM_RED + i ] = parms[i];
+	}
+	// End of Code Modification - Horror Director
 }
+
+// Code Modification - Horror Director
+/*
+================
+idLight::IsBurning
+================
+*/
+bool idLight::IsBurning( void ) const {
+	if ( lightDefHandle == -1 || !currentLevel || IsHidden() || !renderLight.shader || renderLight.shader->IsAmbientLight()
+		|| renderLight.shader->IsFogLight() || renderLight.shader->IsBlendLight() ) {
+		return false;
+	}
+	return Max( renderLight.shaderParms[ SHADERPARM_RED ], Max( renderLight.shaderParms[ SHADERPARM_GREEN ], renderLight.shaderParms[ SHADERPARM_BLUE ] ) ) > 0.1f;
+}
+
+/*
+================
+idLight::MayFail
+
+Not what a script or trigger controls, not a lamp that moves, not a tiny glow or a whole hall's light. "nofail" "1"
+in the map keeps a lamp out of it.
+================
+*/
+bool idLight::MayFail( void ) const {
+	if ( scripted || lightParent || targets.Num() || fadeEnd > 0 || levels > 1 || GetBindMaster() || spawnArgs.GetBool( "nofail" ) ) {
+		return false;
+	}
+	if ( !renderLight.pointLight ) {
+		return true;
+	}
+	const float reach = Max( renderLight.lightRadius[0], Max( renderLight.lightRadius[1], renderLight.lightRadius[2] ) );
+	return reach > 80.0f && reach < 900.0f;
+}
+
+/*
+================
+idLight::SetFailure
+================
+*/
+void idLight::SetFailure( float brightness ) {
+	if ( brightness == 1.0f && failureSound ) {
+		failureSound->Free( true );
+		failureSound = NULL;
+	}
+	if ( failure != brightness ) {
+		failure = brightness;
+		PresentLightDefChange();
+		PresentModelDefChange();
+	}
+}
+
+/*
+================
+idLight::SetFailureSound
+================
+*/
+void idLight::SetFailureSound( idSoundEmitter *emitter ) {
+	if ( failureSound ) {
+		failureSound->Free( true );
+	}
+	failureSound = emitter;
+}
+// End of Code Modification - Horror Director
 
 /*
 ================
@@ -870,6 +968,7 @@ idLight::Event_SetShader
 ================
 */
 void idLight::Event_SetShader( const char *shadername ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetShader( shadername );
 }
 
@@ -892,6 +991,7 @@ idLight::Event_SetLightParm
 ================
 */
 void idLight::Event_SetLightParm( int parmnum, float value ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetLightParm( parmnum, value );
 }
 
@@ -901,6 +1001,7 @@ idLight::Event_SetLightParms
 ================
 */
 void idLight::Event_SetLightParms( float parm0, float parm1, float parm2, float parm3 ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetLightParms( parm0, parm1, parm2, parm3 );
 }
 
@@ -910,6 +1011,7 @@ idLight::Event_SetRadiusXYZ
 ================
 */
 void idLight::Event_SetRadiusXYZ( float x, float y, float z ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetRadiusXYZ( x, y, z );
 }
 
@@ -919,6 +1021,7 @@ idLight::Event_SetRadius
 ================
 */
 void idLight::Event_SetRadius( float radius ) {
+	scripted = true;	// Code Modification - Horror Director
 	SetRadius( radius );
 }
 
@@ -928,6 +1031,7 @@ idLight::Event_Hide
 ================
 */
 void idLight::Event_Hide( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Hide();
 	PresentModelDefChange();
 	Off();
@@ -939,6 +1043,7 @@ idLight::Event_Show
 ================
 */
 void idLight::Event_Show( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Show();
 	PresentModelDefChange();
 	On();
@@ -950,6 +1055,7 @@ idLight::Event_On
 ================
 */
 void idLight::Event_On( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	On();
 }
 
@@ -959,6 +1065,7 @@ idLight::Event_Off
 ================
 */
 void idLight::Event_Off( void ) {
+	scripted = true;	// Code Modification - Horror Director
 	Off();
 }
 
@@ -968,6 +1075,7 @@ idLight::Event_ToggleOnOff
 ================
 */
 void idLight::Event_ToggleOnOff( idEntity *activator ) {
+	scripted = true;	// Code Modification - Horror Director
 	triggercount++;
 	if ( triggercount < count ) {
 		return;
@@ -1035,6 +1143,7 @@ idLight::Event_FadeOut
 ================
 */
 void idLight::Event_FadeOut( float time ) {
+	scripted = true;	// Code Modification - Horror Director
 	FadeOut( time );
 }
 
@@ -1044,6 +1153,7 @@ idLight::Event_FadeIn
 ================
 */
 void idLight::Event_FadeIn( float time ) {
+	scripted = true;	// Code Modification - Horror Director
 	FadeIn( time );
 }
 

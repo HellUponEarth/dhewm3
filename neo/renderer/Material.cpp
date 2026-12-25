@@ -297,6 +297,7 @@ void idMaterial::CommonInit() {
 	unsmoothedTangents = false;
 	virtualTexture.Clear();	// Code Modification - Virtual Texturing
 	meshDecalMode = 0;		// Code Modification - Mesh Decals: automatic detection
+	wetness = -1.0f;		// Code Modification - Wet Rooms
 	particleStopAtHit = false;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials
 	pbrImageName.Clear();
@@ -2361,6 +2362,12 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 		// Code Modification - Mesh Decals: "meshDecal" forces a lit material into the mesh decal pass of
 		// r_meshDecals, "noMeshDecal" keeps a lit decal material on the original multipass path.
 		// Without either keyword, lit polygonOffset materials with sort decal are mesh decals.
+		// Code Modification - Wet Rooms: how much water lies on or runs down this material (0 = dry), instead of the guess from its name
+		else if ( !token.Icmp( "wetness" ) ) {
+			wetness = idMath::ClampFloat( 0.0f, 1.0f, src.ParseFloat() );
+			continue;
+		}
+		// End of Code Modification - Wet Rooms
 		else if ( !token.Icmp( "meshDecal" ) ) {
 			meshDecalMode = 1;
 			continue;

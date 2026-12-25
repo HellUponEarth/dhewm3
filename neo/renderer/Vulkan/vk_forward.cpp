@@ -52,7 +52,6 @@ idCVar r_vkTranslucentShadows( "r_vkTranslucentShadows", "1", CVAR_RENDERER | CV
 	"Vulkan renderer: ray traced shadows on lit translucent surfaces (the old renderer never shadowed them)" );
 
 extern idCVar r_vkShadows;
-extern idCVar r_vkShadowSoftness;
 extern idCVar r_vkShadowBias;
 extern idCVar r_vkShadowBiasScale;
 
@@ -86,6 +85,7 @@ const uint32_t VK_FORWARD_AMBIENT	= 1;
 const uint32_t VK_FORWARD_SHADOWS	= 2;
 const uint32_t VK_FORWARD_SPECULAR	= 4;
 const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;	// Code Modification - Quake 4 Vulkan
+const uint32_t VK_FORWARD_LINEAR			= 16;	// Code Modification - Linear Light
 
 enum {
 	VK_FORWARD_VERTEX_COLOR_IGNORE,
@@ -351,7 +351,8 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	u.textures1[0] = VK_ForwardTextureCode( din.specularImage, globalImages->blackImage );
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
 		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
-		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 );	// Code Modification - Quake 4 Vulkan
+		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 )
+		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );	// Code Modification - Quake 4 Vulkan
 	switch ( din.vertexColor ) {
 		case SVC_MODULATE:			u.textures1[2] = VK_FORWARD_VERTEX_COLOR_MODULATE; break;
 		case SVC_INVERSE_MODULATE:	u.textures1[2] = VK_FORWARD_VERTEX_COLOR_INVERSE; break;
@@ -359,7 +360,7 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	u.shadow[0] = r_vkShadowBias.GetFloat();
 	u.shadow[1] = r_vkShadowBiasScale.GetFloat();
-	u.shadow[2] = r_vkShadowSoftness.GetFloat();
+	u.shadow[2] = VK_LampRadius( vkf.vLight );	// Code Modification - Lamp Sizes
 
 	const idMaterial *material = surf->material;
 	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
@@ -424,7 +425,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 			continue;
 		}
 		memset( &din, 0, sizeof( din ) );
-		din.lightImage = lightStage->texture.image;
+		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );	// Code Modification - Flashlight Beam
 		for ( int i = 0; i < 4; i++ ) {
 			din.lightProjection[i] = idVec4( lightProject[i][0], lightProject[i][1], lightProject[i][2], lightProject[i][3] );
 		}

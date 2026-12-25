@@ -451,6 +451,7 @@ public:
 	// Code Modification - Mesh Decals: 1 = "meshDecal" keyword, -1 = "noMeshDecal" keyword, 0 = automatic
 	// (see R_MeshDecals_IsDecalMaterial in tr_meshdecals.cpp).
 	int					GetMeshDecalMode( void ) const { return meshDecalMode; }
+	float				GetWetness( void ) const { return wetness; }	// Code Modification - Wet Rooms: "wetness <0-1>", < 0 = not set
 	// Code Modification - Particle Stop At Hit: "particleStopAtHit" keyword, particles of this material vanish at
 	// their first hit with r_vkParticleCollisions instead of bouncing
 	bool				ParticleStopsAtHit( void ) const { return particleStopAtHit; }
@@ -774,6 +775,7 @@ private:
 	bool				ambientLight;
 	bool				unsmoothedTangents;
 	idStr				virtualTexture;		// Code Modification - Virtual Texturing: empty = none
+	float				wetness;			// Code Modification - Wet Rooms
 	int					meshDecalMode;		// Code Modification - Mesh Decals: 1 force, -1 never, 0 automatic
 	bool				particleStopAtHit;	// Code Modification - Particle Stop At Hit
 	// Code Modification - PBR Materials

@@ -57,6 +57,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Guts.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "Horror.h"	// Code Modification - Horror Director
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -1159,6 +1160,8 @@ void idGameLocal::LocalMapRestart( ) {
 		}
 	}
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_ACTIVE;
 }
 
@@ -1377,6 +1380,8 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_ACTIVE;
 }
@@ -1664,6 +1669,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_ACTIVE;
 
 	return true;
@@ -1723,6 +1730,8 @@ idGameLocal::MapShutdown
 */
 void idGameLocal::MapShutdown( void ) {
 	Printf( "----- Game Map Shutdown -----\n" );
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_SHUTDOWN;
 
@@ -2684,6 +2693,8 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 #endif
 
 		timer_events.Stop();
+
+		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
 		// free the player pvs
 		FreePlayerPVS();

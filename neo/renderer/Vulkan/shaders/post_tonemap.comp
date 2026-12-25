@@ -101,6 +101,22 @@ void main() {
 	c = mix( vec3( l ), c, pc.lens.z );
 	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
 
+	// Code Modification - Mood: a tint per level that sits in the shadows and leaves lamps and highlights alone, and fear:
+	// colours drain, the edges close in with the heart beat. Display values, after the grade, so black stays black. The
+	// blood keeps its red: strong reds don't drain.
+	if ( pc.mood.w > 0.0 ) {
+		float lum = Luminance( c );
+		c *= mix( pc.mood.rgb, vec3( 1.0 ), smoothstep( 0.25, 0.8, lum ) );
+		float fear = pc.fear.x;
+		if ( fear > 0.0 ) {
+			float red = clamp( ( c.r - max( c.g, c.b ) * 1.6 ) * 4.0, 0.0, 1.0 );
+			c = mix( vec3( Luminance( c ) ), c, 1.0 - 0.55 * fear * ( 1.0 - red ) );
+			float edge = dot( fromCenter, fromCenter ) * 2.0;
+			c *= 1.0 - fear * smoothstep( 0.55 - 0.12 * pc.fear.y, 1.15, edge + 0.25 ) * ( 0.5 + 0.2 * pc.fear.y );
+		}
+	}
+	// End of Code Modification - Mood
+
 	imageStore( outImage, p, vec4( c, 1.0 ) );
 }
 // End of Code Modification - Vulkan Renderer Stage 9

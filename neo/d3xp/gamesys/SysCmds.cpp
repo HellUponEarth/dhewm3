@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 #include "SysCmds.h"
+#include "Horror.h"	// Code Modification - Horror Director
 
 /*
 ==================
@@ -1057,6 +1058,15 @@ void Cmd_Remove_f( const idCmdArgs &args ) {
 
 	delete ent;
 }
+
+// Code Modification - Horror Director
+static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && gameLocal.CheatsOk() ) {
+		horrorDirector.TestLamp();
+	}
+}
+// End of Code Modification - Horror Director
 
 /*
 ===================
@@ -2594,6 +2604,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "playerModel",			Cmd_PlayerModel_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"sets the given model on the player", idCmdSystem::ArgCompletion_Decl<DECL_MODELDEF> );
 	cmdSystem->AddCommand( "testFx",				Cmd_TestFx_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testBoneFx",			Cmd_TestBoneFx_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system bound to a joint", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
+	cmdSystem->AddCommand( "testLampFailure",		Cmd_TestLampFailure_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"makes a lamp nearby fail (g_lampFailures)" );	// Code Modification - Horror Director
 	cmdSystem->AddCommand( "testLight",				Cmd_TestLight_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests a light" );
 	cmdSystem->AddCommand( "testPointLight",		Cmd_TestPointLight_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"tests a point light" );
 	cmdSystem->AddCommand( "popLight",				Cmd_PopLight_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes the last created light" );

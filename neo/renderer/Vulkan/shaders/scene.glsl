@@ -112,8 +112,8 @@ struct Surface {
 	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
 	uint	vtBase;
 	uint	vtInfo;
-	uint	vtPad0;
-	uint	vtPad1;
+	uint	wetness;			// Code Modification - Wet Rooms: unorm16 water on floors | unorm16 on walls << 16
+	uint	sheen;				// Code Modification - Living Flesh: unorm16 wet film on flesh and eyes
 	// End of Code Modification - Vulkan Renderer Stage 12
 };
 
@@ -131,6 +131,7 @@ const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
 // Code Modification - Glass Reflections: off screen instance with a record for glass, a neutral grey for everything else
 const uint SURFACE_RT_ONLY				= 2048u;
 // End of Code Modification - Glass Reflections
+const uint SURFACE_SCREEN				= 4096u;	// Code Modification - Glowing Screens: a monitor's light, known to rays only
 const uint SURFACE_WET					= 1024u;	// Code Modification - Wet Surfaces: a clear liquid (decalTransmittance)
 // End of Code Modification - Vulkan Renderer Stage 12
 

@@ -475,6 +475,12 @@ void R_Stats_HoldResolution( bool hold ) {
 	vkHoldResolution = hold;
 }
 
+// Code Modification - Lumen GI: r_vkGIAuto keeps still then too
+bool VK_Graph_ResolutionHeld( void ) {
+	return vkHoldResolution;
+}
+// End of Code Modification - Lumen GI
+
 bool R_Stats_View( idVec3 &origin, idMat3 &axis ) {
 	if ( !tr.primaryWorld ) {
 		return false;

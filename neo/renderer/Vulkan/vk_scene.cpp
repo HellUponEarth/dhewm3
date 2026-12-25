@@ -47,6 +47,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"	// Code Modification - Mood: mapName
 #include "renderer/BlendLayers.h"
 #include "renderer/VirtualTexture.h"	// Code Modification - Vulkan Renderer Stage 12
 
@@ -1220,6 +1221,99 @@ static void VK_BuildBlendLayers( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 }
 // End of Code Modification - Vulkan Renderer Stage 12
 
+// Code Modification - Wet Rooms: no measurable CPU cost (the names are searched once per material and level); a few noise
+// lookups per pixel on wet materials, and their puddles trace reflection rays
+idCVar r_vkWetness( "r_vkWetness", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"puddles and dripping walls where a level would have them (sewers, caves, machine rooms): 0 = dry, 2 = twice as much. "
+	"The material keyword \"wetness <0-1>\" sets the amount for one material", 0.0f, 2.0f );
+// Code Modification - Living Flesh: no cost for the film; the scattering is r_sss
+idCVar r_vkFlesh( "r_vkFlesh", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"wet film on the skin of monsters, on flesh and on eyes; with r_sss demons' skin also lets light through. 0 = off", 0.0f, 2.0f );
+
+struct vkMaterialLook_t {
+	bool	known;
+	bool	flesh;
+	float	floorWater, wallWater;
+	float	sheen;
+};
+static std::vector<vkMaterialLook_t>	vkMaterialLooks;	// by material index
+static idStr							vkMaterialLookMap;
+
+static bool VK_NameHas( const idStr &name, const char * const *parts ) {
+	for ( int i = 0; parts[i]; i++ ) {
+		if ( name.Find( parts[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// a new level: how wet the same material is also depends on where it is
+static void VK_BeginMaterialLooks( const viewDef_t *view ) {
+	const idStr &map = view->renderWorld->mapName;
+	if ( vkMaterialLookMap != map ) {
+		vkMaterialLookMap = map;
+		vkMaterialLooks.clear();
+	}
+}
+
+static const vkMaterialLook_t &VK_MaterialLook( const idMaterial *material ) {
+	const size_t index = (size_t)material->Index();
+	if ( index >= vkMaterialLooks.size() ) {
+		vkMaterialLook_t none = {};
+		vkMaterialLooks.resize( index + 256, none );
+	}
+	vkMaterialLook_t &look = vkMaterialLooks[index];
+	if ( look.known ) {
+		return look;
+	}
+	look.known = true;
+	const idStr name = material->GetName();
+	if ( name.Icmpn( "textures/", 9 ) == 0 ) {
+		// clean, or nothing that water lies on; and there is no rain on Mars
+		static const char * const dry[] = { "carpet", "office", "tile_clean", "/glass", "/skies", "/outside", "/rock", "canyon", "marsrock",
+			"light", "/sfx", "/decals", "monitor", "screen", "/lab", "sand", "/common", "door", NULL };
+		static const char * const soaked[] = { "sewer", "sewage", "sludge", "water", NULL };
+		static const char * const damp[] = { "cave", "recyc", "/hell", "bunker", "stone", NULL };
+		static const char * const machine[] = { "enpro", "pipe", "base_floor", "base_wall", "base_trim", "alphalabs", "mcity", NULL };
+		static const char * const cleanMaps[] = { "mars_city1", "admin", NULL };
+		static const char * const wetMaps[] = { "recycling", "enpro", "caverns", "delta", "hell", "site3", "cpu", "mars_city2", "erebus", "phobos", NULL };
+		if ( !VK_NameHas( name, dry ) ) {
+			if ( VK_NameHas( name, soaked ) ) {
+				look.floorWater = 0.9f;
+				look.wallWater = 0.8f;
+			} else if ( VK_NameHas( name, damp ) ) {
+				look.floorWater = 0.55f;
+				look.wallWater = 0.5f;
+			} else if ( VK_NameHas( name, machine ) ) {
+				look.floorWater = 0.3f;
+				look.wallWater = 0.2f;
+			}
+			const float scale = VK_NameHas( vkMaterialLookMap, cleanMaps ) ? 0.4f : ( VK_NameHas( vkMaterialLookMap, wetMaps ) ? 1.25f : 1.0f );
+			look.floorWater = Min( look.floorWater * scale, 1.0f );
+			look.wallWater = Min( look.wallWater * scale, 1.0f );
+		}
+	}
+	if ( material->GetWetness() >= 0.0f ) {
+		look.floorWater = look.wallWater = material->GetWetness();
+	}
+	static const char * const living[] = { "models/monsters/", "flesh", "/gibs", "guts", "intestine", "tongue", NULL };
+	static const char * const machinery[] = { "sentry", "turret", "commando", "security", "zsec", "armor", "metal", "weapon", "gun", "chain",
+		"mech", "sawyer", "hammer", "visor", "helmet", "cloth", "glass", NULL };
+	static const char * const eyes[] = { "eye", NULL };
+	if ( !material->HasDecalTransmittance() && name.Icmpn( "models/", 7 ) == 0 ) {
+		if ( VK_NameHas( name, eyes ) ) {
+			look.sheen = 1.0f;
+		} else if ( VK_NameHas( name, living ) && !VK_NameHas( name, machinery ) ) {
+			look.flesh = true;
+			look.sheen = 0.45f;
+		}
+	}
+	return look;
+}
+// End of Code Modification - Living Flesh
+// End of Code Modification - Wet Rooms
+
 // Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering (r_sss, vk_sss.cpp): the
 // rules of the OpenGL skin mask pass. Lit, not translucent, with a diffuse map; the material sets the
 // strength and width, or r_sssAutoMaterials picks it by name (then the skin tone test applies).
@@ -1231,7 +1325,13 @@ static void VK_BuildSubsurface( const drawSurf_t *surf, bool hasDiffuse, vkGpuSu
 	if ( !r_sss.GetBool() || !hasDiffuse || !( out.flags & VK_SURFACE_LIT ) || material->Coverage() == MC_TRANSLUCENT ) {
 		return;
 	}
-	const float strength = idMath::ClampFloat( 0.0f, 1.0f, material->GetSubsurfaceStrength() );
+	float strength = idMath::ClampFloat( 0.0f, 1.0f, material->GetSubsurfaceStrength() );
+	// Code Modification - Living Flesh: demons aren't skin coloured, so the skin tone test left them out
+	const bool flesh = strength <= 0.0f && r_vkFlesh.GetFloat() > 0.0f && VK_MaterialLook( material ).flesh;
+	if ( flesh ) {
+		strength = idMath::ClampFloat( 0.0f, 1.0f, 0.6f * r_vkFlesh.GetFloat() );
+	}
+	// End of Code Modification - Living Flesh
 	const float width = idMath::ClampFloat( 0.0f, 4.0f, material->GetSubsurfaceWidth() ) * 0.25f;
 	if ( strength <= 0.0f || width <= 0.0f ) {
 		return;
@@ -1366,6 +1466,21 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
 	}
 	VK_BuildBlendLayers( surf, out );	// Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Wet Rooms + Living Flesh
+	const vkMaterialLook_t &look = VK_MaterialLook( material );
+	if ( r_vkWetness.GetFloat() > 0.0f && ( look.floorWater > 0.0f || look.wallWater > 0.0f ) ) {
+		// the level itself: the puddles are in world space and would slide over a lift
+		const float *m = surf->space->modelMatrix;
+		if ( m[0] == 1.0f && m[5] == 1.0f && m[10] == 1.0f && m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f ) {
+			const float floorWater = idMath::ClampFloat( 0.0f, 1.0f, look.floorWater * r_vkWetness.GetFloat() );
+			const float wallWater = idMath::ClampFloat( 0.0f, 1.0f, look.wallWater * r_vkWetness.GetFloat() );
+			out.wetness = (uint32_t)idMath::FtoiFast( floorWater * 65535.0f ) | ( (uint32_t)idMath::FtoiFast( wallWater * 65535.0f ) << 16 );
+		}
+	}
+	if ( look.sheen > 0.0f && !material->HasPBR() ) {
+		out.sheen = (uint32_t)idMath::FtoiFast( idMath::ClampFloat( 0.0f, 1.0f, look.sheen * r_vkFlesh.GetFloat() ) * 65535.0f );
+	}
+	// End of Code Modification - Living Flesh
 	VK_BuildSubsurface( surf, diffuse != NULL, out );	// Code Modification - Vulkan Renderer Stage 12
 	VK_BuildVirtualTexture( surf, out );	// Code Modification - Vulkan Renderer Stage 12
 	// Code Modification - Decal Transmittance: decals have no blend layers, so their scales carry the optical depth
@@ -1404,6 +1519,28 @@ static void VK_BuildSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	}
 	// End of Code Modification - Wet Surfaces
 }
+
+// Code Modification - Glowing Screens
+static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
+	memset( &out, 0, sizeof( out ) );
+	const idVec4 identity[2] = { idVec4( 1, 0, 0, 0 ), idVec4( 0, 1, 0, 0 ) };
+	VK_SetMatrix( out.diffuseMatrix, identity );
+	VK_SetMatrix( out.bumpMatrix, identity );
+	VK_SetMatrix( out.specularMatrix, identity );
+	VK_SetMatrix( out.emissiveMatrix, identity );
+	out.diffuseTexture = out.specularTexture = VK_TextureCode( NULL, globalImages->blackImage );
+	out.bumpTexture = VK_TextureCode( NULL, globalImages->flatNormalMap );
+	out.emissiveTexture = out.pbrTexture = VK_TextureCode( NULL, globalImages->whiteImage );
+	// the shaders turn display values into light (x^2.2); w = what a reflection takes back
+	const float boost = idMath::Pow( color[3], 1.0f / 2.2f );
+	out.emissiveColor[0] = color[0] * boost;
+	out.emissiveColor[1] = color[1] * boost;
+	out.emissiveColor[2] = color[2] * boost;
+	out.emissiveColor[3] = 1.0f / Max( color[3], 0.01f );
+	out.roughness = out.metalness = -1.0f;
+	out.flags = VK_SURFACE_EMISSIVE | VK_SURFACE_SCREEN;
+}
+// End of Code Modification - Glowing Screens
 
 // lit decals (blood, scorch marks): blended into the G-buffer instead of being drawn as geometry, like
 // the mesh decal pass of the OpenGL renderer; the same materials qualify. Depth hacked spaces don't.
@@ -1452,6 +1589,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
 		return -1;
 	}
+	VK_BeginMaterialLooks( view );	// Code Modification - Wet Rooms
 	// Code Modification - Vulkan Renderer Stage 6: every 3D view of a frame (mirrors, cameras and portal skies
 	// before the main view, GUI 3D views after it) builds its own GPU scene; its passes are submitted before
 	// the next view builds. Slot reclaiming and id recycling are per frame, and only the history view (the
@@ -1465,6 +1603,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.clear();
+	vks.stats.numScreens = 0;	// Code Modification - Glowing Screens
 	vks.stats.numShadowOnly = 0;	// Code Modification - Vulkan Renderer Stage 5
 	vks.decalOrder.clear();	// Code Modification - Decal Order
 	vks.numJoinedDecals = 0;
@@ -1605,6 +1744,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			// End of Code Modification - Decal Order
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
+			// Code Modification - Lumen GI: what is on screen is part of the bounce light's world
+			if ( view->giSurroundings && !( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK ) ) ) {
+				inst.flags |= VK_INSTANCE_GI_WORLD;
+				if ( material->SurfaceCastsShadow() && !space->noShadow ) {
+					inst.flags |= VK_INSTANCE_GI_SHADOW;
+				}
+			}
+			// End of Code Modification - Lumen GI
 		}
 		vkGpuSurface_t surface;
 		VK_BuildSurface( surf, surface );
@@ -1674,7 +1821,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( surf->space->notMirrored ) {
 						inst.flags |= VK_INSTANCE_NOT_MIRRORED;
 					}
-					if ( view->glassReflections ) {
+					if ( view->glassReflections || view->giSurroundings ) {	// Code Modification - Lumen GI: + giSurroundings
 						VK_BuildSurface( surf, surface );
 						surface.flags |= VK_SURFACE_RT_ONLY;
 					} else {
@@ -1693,14 +1840,21 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		// Code Modification - Glass Reflections: what else a window on screen mirrors (GlassReflections.cpp). In the ray
 		// tracing world only, and there only for the glass rays and the shadows of the mirrored room.
 		for ( const drawSurf_t *surf = view->reflectionSurfs; surf; surf = surf->nextOnLight ) {
-			if ( VK_IsGBufferDecal( surf ) || !VK_IsVisBufferSurface( surf ) ) {
+			const bool screen = ( surf->dsFlags & DSF_SCREEN ) != 0;	// Code Modification - Glowing Screens
+			if ( !screen && ( VK_IsGBufferDecal( surf ) || !VK_IsVisBufferSurface( surf ) ) ) {
 				continue;
 			}
 			const int geometry = VK_SceneGeometry( surf );
 			if ( geometry < 0 ) {
 				continue;
 			}
-			const uint32_t shadow = surf->material->SurfaceCastsShadow() && !surf->space->noShadow ? VK_INSTANCE_GLASS_SHADOW : 0;
+			// Code Modification - Lumen GI: the flags of each user of the list (was: glass only)
+			const bool forGlass = ( surf->dsFlags & DSF_FOR_GLASS ) != 0;
+			const bool forGI = ( surf->dsFlags & DSF_FOR_GI ) != 0;
+			const bool casts = !screen && surf->material->SurfaceCastsShadow() && !surf->space->noShadow;
+			const uint32_t shadow = ( forGlass && casts ? VK_INSTANCE_GLASS_SHADOW : 0 ) | ( forGI ? VK_INSTANCE_GI_WORLD : 0 )
+				| ( forGI && casts ? VK_INSTANCE_GI_SHADOW : 0 );
+			// End of Code Modification - Lumen GI
 			const uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
 			std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
 			if ( it != drawn.end() ) {
@@ -1713,7 +1867,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
 			inst.geometry = (uint32_t)geometry;
 			inst.material = (uint32_t)surf->material->Index();
-			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow;
+			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow
+				| ( forGlass ? 0 : VK_INSTANCE_NOT_MIRRORED );	// Code Modification - Lumen GI
 			inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
 			if ( inst.flags & VK_INSTANCE_PERFORATED ) {
 				VK_SetAlphaInfo( surf, inst );
@@ -1721,7 +1876,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
 			inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
 			vkGpuSurface_t surface;
-			VK_BuildSurface( surf, surface );
+			// Code Modification - Glowing Screens: a black sheet that shines in one colour
+			if ( screen ) {
+				VK_BuildScreen( surf->shaderRegisters, surface );
+				vks.stats.numScreens++;
+			} else {
+				VK_BuildSurface( surf, surface );
+			}
+			// End of Code Modification - Glowing Screens
 			surface.flags |= VK_SURFACE_RT_ONLY;
 			drawn[key] = (int)vks.instances.size();
 			vks.instances.push_back( inst );
@@ -1819,6 +1981,12 @@ const std::vector<vkGpuGeometry_t> &VK_Scene_GeometryTable( void ) {
 }
 
 // Code Modification - Quake 4 Vulkan: the view entity of an instance of this view's table (NULL when unknown)
+// Code Modification - Glowing Screens
+bool VK_Scene_HasScreens( void ) {
+	return vks.stats.numScreens > 0;
+}
+// End of Code Modification - Glowing Screens
+
 const viewEntity_t *VK_Scene_InstanceSpace( int instance ) {
 	if ( instance < 0 || instance >= (int)vks.instanceSpaces.size() ) {
 		return NULL;

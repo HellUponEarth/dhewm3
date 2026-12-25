@@ -78,7 +78,10 @@ bool CandidateBlocks( rayQueryEXT q ) {
 
 // 1 lit, 0 in shadow
 // Code Modification - Quake 4 Vulkan: + the instance mask of the casters (ShadowMaskOfLight)
-float TraceShadowMask( vec3 origin, vec3 target, uint mask ) {
+// Code Modification - Shadow Filter: + blocker: how far along the way to the target the blocker is, 0..1. Any blocker (the
+// ray ends at the first one it finds), which is close enough for the width of a penumbra
+float TraceShadowBlocker( vec3 origin, vec3 target, uint mask, out float blocker ) {
+	blocker = 1.0;
 	vec3 d = target - origin;
 	float dist = length( d );
 	if ( dist <= 1e-3 ) {
@@ -92,8 +95,18 @@ float TraceShadowMask( vec3 origin, vec3 target, uint mask ) {
 			rayQueryConfirmIntersectionEXT( q );
 		}
 	}
-	return rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+	if ( rayQueryGetIntersectionTypeEXT( q, true ) == gl_RayQueryCommittedIntersectionNoneEXT ) {
+		return 1.0;
+	}
+	blocker = rayQueryGetIntersectionTEXT( q, true ) / dist;
+	return 0.0;
 }
+
+float TraceShadowMask( vec3 origin, vec3 target, uint mask ) {
+	float blocker;
+	return TraceShadowBlocker( origin, target, mask, blocker );
+}
+// End of Code Modification - Shadow Filter
 
 float TraceShadow( vec3 origin, vec3 target ) {
 	return TraceShadowMask( origin, target, RT_MASK_SHADOW );

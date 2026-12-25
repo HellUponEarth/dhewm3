@@ -20,6 +20,7 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "rt_shadow.glsl"
 #include "gi_trace.glsl"
 
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };	// Code Modification - Lumen GI
 layout( std430, set = 0, binding = 389 ) writeonly buffer ProbeRays { uvec4 probeRays[]; };
 
 vec3 SphericalFibonacci( uint i, uint n ) {
@@ -43,6 +44,15 @@ void main() {
 	}
 	ivec3 coord = gc.probeOrigin[cascade].xyz + ivec3( local % GI_PROBES, ( local / GI_PROBES ) % GI_PROBES, local / ( GI_PROBES * GI_PROBES ) );
 	vec3 origin = ProbePosition( cascade, coord );
+	// Code Modification - Lumen GI
+	ivec4 state = probeStates[ProbeSlot( cascade, coord )];
+	if ( VolumeProbeRests( cascade, coord, state ) ) {
+		return;
+	}
+	if ( state.xyz == coord ) {
+		origin += ProbeOffset( cascade, state.w );
+	}
+	// End of Code Modification - Lumen GI
 	vec3 dir = ProbeRayDirection( ray );
 	float maxDist = gc.probeParams2.y;
 
