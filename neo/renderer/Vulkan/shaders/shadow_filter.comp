@@ -40,7 +40,12 @@ void Finish( ivec2 pixel, vec4 share ) {
 		return;
 	}
 	vec4 lit = imageLoad( litImage, pixel );
-	imageStore( litImage, pixel, vec4( lit.rgb + texelFetch( unshadowed, pixel, 0 ).rgb * share.rgb, lit.a ) );
+	// Code Modification - Lamp Overlap
+	vec4 open = texelFetch( unshadowed, pixel, 0 );
+	vec3 arrived = lit.rgb + open.rgb * share.rgb;
+	arrived *= open.a > 1.0 ? OverlapGain( open.a, LightLuma( arrived ), LightLuma( lit.rgb + open.rgb ) ) : 1.0;
+	imageStore( litImage, pixel, vec4( arrived, lit.a ) );
+	// End of Code Modification - Lamp Overlap
 }
 
 void main() {

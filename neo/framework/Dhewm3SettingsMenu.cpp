@@ -1725,6 +1725,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	// Code Modification - Scarier Visuals
 	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkLampOverlap", "Brightness Where Lamps Overlap (1 = as in 2004)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
 	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
 	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),

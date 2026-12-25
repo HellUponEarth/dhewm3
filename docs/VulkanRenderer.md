@@ -814,6 +814,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | Cvar | Default | Effect |
 |---|---|---|
 | `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
+| `r_vkLampOverlap` | 0.8 | keeps most of the brightness the levels had where lamps overlap; 0 = the plain linear sum, darker rooms |
 | `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |

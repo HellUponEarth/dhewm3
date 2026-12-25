@@ -72,7 +72,7 @@ struct LightingConstants {
 	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
 	vec4	ssao;				// Code Modification - Vulkan Renderer SSAO: x: radius, y: strength, z: multi bounce, w: most pixels
 	vec4	penumbra;			// Code Modification - Shadow Filter: x: render pixels per world unit at view distance 1, y: widest blur in pixels,
-								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow
+								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow, w: Lamp Overlap: r_vkLampOverlap
 	// Code Modification - Shadow Memory
 	mat4	prevViewProj;		// last frame's viewProj, without jitter differences that matter at tile size
 	uvec4	shadowMemory;		// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
@@ -113,6 +113,26 @@ vec3 ToDisplay( vec3 c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? sqrt( max( c, vec3( 0.0 ) ) ) : c;
 }
 // End of Code Modification - Linear Light
+
+// Code Modification - Lamp Overlap: id's levels were lit with sums of display values, where two equal lamps show twice as
+// bright as one; as amounts of light they show 1.4 times as bright. Rooms with many lamps came out a fifth darker than the
+// level designers left them. This gives most of that back (lc.penumbra.w, r_vkLampOverlap), evenly over a pixel, so the
+// colours and shapes of the linear sum stay. Where one lamp shines alone, or the others are in shadow, nothing changes.
+// Cost: one square root per light and pixel, no reads.
+float LightLuma( vec3 c ) {
+	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+}
+
+// how many times the light of the linear sum the old sum shows: 1 for one lamp, 2 for two equal ones
+float LampOverlap( float shown, vec3 sum ) {
+	return max( shown * shown / max( LightLuma( sum ), 1e-7 ), 1.0 );
+}
+
+// arrived, possible: the light with and without the shadows
+float OverlapGain( float overlap, float arrived, float possible ) {
+	return pow( max( overlap * min( arrived / max( possible, 1e-7 ), 1.0 ), 1.0 ), lc.penumbra.w );
+}
+// End of Code Modification - Lamp Overlap
 
 vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * lc.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * lc.renderSize.w * 2.0 );

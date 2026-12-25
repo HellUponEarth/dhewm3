@@ -80,6 +80,9 @@ idCVar r_vkSSDOStrength( "r_vkSSDOStrength", "0.7", CVAR_RENDERER | CVAR_FLOAT |
 idCVar r_vkLinearLight( "r_vkLinearLight", "1", CVAR_RENDERER | CVAR_BOOL,
 	"light is added up as light: overlapping lamps don't burn out and shapes are rounder; 0 = Doom 3's way, which adds "
 	"the values that the monitor shows" );
+// Code Modification - Lamp Overlap
+idCVar r_vkLampOverlap( "r_vkLampOverlap", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"with r_vkLinearLight, how much of the brightness that Doom 3's levels had where lamps overlap is kept: 1 = all, 0 = none (darker rooms)", 0.0f, 1.0f );
 // Code Modification - Lamp Sizes: no cost, the same rays
 idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures "
@@ -1261,6 +1264,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	// the lit image is written by the row: pixels per unit from the vertical field of view
 	c.penumbra[0] = 0.5f * vkl.renderHeight * view->projectionMatrix[5];
 	c.penumbra[2] = cvarSystem->GetCVarBool( "g_ownShadow" ) ? 26.0f : 0.0f;	// Code Modification - Own Shadow
+	c.penumbra[3] = r_vkLinearLight.GetBool() ? r_vkLampOverlap.GetFloat() : 0.0f;	// Code Modification - Lamp Overlap
 	c.penumbra[1] = r_vkShadowFilter.GetFloat() * vkl.renderHeight / 1080.0f;
 	// End of Code Modification - Shadow Filter
 	c.options[1] = (uint32_t)vkr.frameSerial;

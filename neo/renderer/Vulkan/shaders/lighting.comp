@@ -127,6 +127,7 @@ struct Lit {
 	vec3	rest;		// everything, or everything but the shadowed lamps
 	vec3	open;		// the shadowed lamps without their shadows
 	vec4	share;		// what gets through, and the width of the penumbra in pixels
+	float	overlap;	// Code Modification - Lamp Overlap: LampOverlap()
 };
 // End of Code Modification - Shadow Filter
 
@@ -284,6 +285,7 @@ const float NEGLIGIBLE_LINEAR = 0.000004;	// Code Modification - Linear Light: h
 Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Filter: Lit
 	Lit result;
 	result.open = vec3( 0.0 );
+	result.overlap = 1.0;	// Code Modification - Lamp Overlap
 	result.share = vec4( 1.0, 1.0, 1.0, 0.0 );
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
@@ -305,6 +307,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 	bool split = ( lc.options.x & LIGHTING_FILTER ) != 0u && model != SHADING_WET;	// Code Modification - Shadow Filter
 	vec3 open = vec3( 0.0 ), passed = vec3( 0.0 );
 	float penumbra = 0.0;
+	float shown = 0.0;		// Code Modification - Lamp Overlap: the sum of what each light shows on its own
 	// End of Code Modification - Linear Light
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
@@ -388,6 +391,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular
 			total += albedoOcc.rgb * light * ambientOcclusion;	// Code Modification - Vulkan Renderer SSAO
+			shown += sqrt( LightLuma( albedoOcc.rgb * light * ambientOcclusion ) );	// Code Modification - Lamp Overlap
 			continue;
 		}
 		vec3 lv = l.origin.xyz - p;
@@ -420,6 +424,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 			float contactShadow = mix( 1.0, open, lc.ssdo.y );
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;	// Code Modification - Linear Light
 		}
+		shown += sqrt( LightLuma( color ) );	// Code Modification - Lamp Overlap
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
 			// Code Modification - Shadow Memory: known answers cost no ray, which leaves the budget to the lights in question
 			if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
@@ -507,7 +512,9 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 		vec3 bounce = GIIrradiance( pixel, w, n );
 		if ( linear ) {
 			visibility = useSsao ? visibility : ToLinear( visibility );
-			total += albedoOcc.rgb * bounce * ( visibility * ToLinear( lc.ssdo.w ) );
+			bounce *= albedoOcc.rgb * ( visibility * ToLinear( lc.ssdo.w ) );
+			total += bounce;
+			shown += sqrt( LightLuma( bounce ) );	// Code Modification - Lamp Overlap
 		} else {
 			total += albedoOcc.rgb * ToDisplay( bounce ) * ( visibility * lc.ssdo.w );	// the blood; without r_vkLinearLight ToDisplay() does nothing
 		}
@@ -521,6 +528,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 	if ( split ) {
 		result.rest = total * occlusion + ToLinear( emissive );
 		result.open = open * occlusion;
+		result.overlap = LampOverlap( shown + sqrt( LightLuma( ToLinear( emissive ) ) ), total + open + ToLinear( emissive ) );	// Code Modification - Lamp Overlap
 		// a channel no lamp shines in has no share: whatever, it is multiplied by 0
 		result.share.rgb = min( passed / max( open, vec3( 1e-7 ) ), vec3( 8.0 ) );
 		result.share.a = penumbra * lc.penumbra.x / max( w, 1.0 );
@@ -528,6 +536,13 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 	}
 	result.rest = ( total + passed ) * occlusion;
 	result.rest = linear ? result.rest + ToLinear( emissive ) : ToLinear( result.rest + emissive );
+	// Code Modification - Lamp Overlap
+	if ( linear ) {
+		vec3 glow = ToLinear( emissive );
+		result.rest *= OverlapGain( LampOverlap( shown + sqrt( LightLuma( glow ) ), total + open + glow ),
+			LightLuma( total + passed + glow ), LightLuma( total + open + glow ) );
+	}
+	// End of Code Modification - Lamp Overlap
 	return result;
 	// End of Code Modification - Linear Light + Shadow Filter
 }
@@ -564,7 +579,7 @@ void main() {
 	if ( shade && leader != i && leaderId != VIS_EMPTY ) {
 		shade = ( leaderId >> VIS_TRI_BITS ) != ( id >> VIS_TRI_BITS );	// another cluster: an edge
 	}
-	Lit lit = Lit( vec3( 0.0 ), vec3( 0.0 ), vec4( 1.0, 1.0, 1.0, 0.0 ) );	// Code Modification - Shadow Filter
+	Lit lit = Lit( vec3( 0.0 ), vec3( 0.0 ), vec4( 1.0, 1.0, 1.0, 0.0 ), 1.0 );	// Code Modification - Shadow Filter
 	if ( shade ) {
 		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
@@ -602,7 +617,7 @@ void main() {
 	imageStore( litImage, pixel, vec4( lit.rest, 1.0 ) );
 	// Code Modification - Shadow Filter
 	if ( filtered ) {
-		imageStore( unshadowed, pixel, vec4( lit.open, 1.0 ) );
+		imageStore( unshadowed, pixel, vec4( lit.open, lit.overlap ) );
 		imageStore( shadowShare, pixel, lit.share );
 	}
 	// End of Code Modification - Shadow Filter
