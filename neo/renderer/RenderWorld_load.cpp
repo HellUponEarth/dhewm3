@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
@@ -180,6 +181,7 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 
 	src->ExpectTokenString( "}" );
 
+	R_SmoothCurves( model );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 	model->FinishSurfaces();
 
 	return model;
