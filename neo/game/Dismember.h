@@ -56,6 +56,7 @@ public:
 	// Code Modification - Explosive Gore: a lethal explosion bursts the enemy into a red mist,
 	// its limbs and guts flying ( idActor::Damage with splash damage )
 	static void			Explode( idActor *actor, const idVec3 &dir, const char *damageDefName, const idDict &damageDef, int damage, int location );
+	static void			TearOpen( idActor *actor, const idVec3 &dir, const idDict *damageDef );	// Code Modification - Keep Corpses
 	// End of Code Modification - Explosive Gore
 	// Code Modification - Guts: guts pour out of a joint; also used when a body is torn in half ( Carve.cpp )
 	static void			SpillGuts( idActor *actor, jointHandle_t joint, const idVec3 &dir );

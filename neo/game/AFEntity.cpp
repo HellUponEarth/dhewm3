@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Carve.h"	// Code Modification - Carving
 
 extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
+extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
 /*
 ===============================================================================
 
@@ -1182,6 +1183,16 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: the dead bodies placed in the maps vanished into gib models too;
+	// while bodies stay they get the blood and stay where they are (g_goreExplode 2 keeps the stock gib)
+	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) && g_goreExplode.GetInteger() < 2 ) {
+		gibbed = true;
+		const idDict *def = gameLocal.FindEntityDefDict( damageDefName, false );
+		idDict none;
+		goreManager.RedMist( this, dir, def ? *def : none );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 
 	const idDict *damageDef = gameLocal.FindEntityDefDict( damageDefName );
 	if ( !damageDef ) {

@@ -223,7 +223,12 @@ left them out); `"dismember" "0"` still turns it off for a def.
 
 ### Explosions (`g_goreExplode`, default 1)
 
-Splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
+`1` (default, since 2026-12-24) tears the body open and leaves it where it fell: the blood burst, some
+limbs torn off with their stumps, the guts spilled. With `g_keepCorpses` the stock overkill gib does the
+same instead of hiding the body, and the dead bodies placed in maps only get the blood. `2` is the red mist
+below, which removes the body; saved configs hold `1`, so nobody gets it back by accident. `0` = original.
+
+With `2`: splash damage (barrels, rockets, grenades: `idGameLocal::RadiusDamage`, or a damage def with a
 `radius`) of at least `g_goreExplodeDamage` (40) that leaves an enemy dead, or hits its corpse, bursts
 it: the stock gib runs (sound, gib models where the def has them, removal), the body is hidden, the
 gore layer throws the gib burst twice over plus a cloud of spurt particles (the stock blood decal

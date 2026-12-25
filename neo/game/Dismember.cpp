@@ -85,9 +85,13 @@ idCVar g_limbBleedTime( "g_limbBleedTime", "8", CVAR_GAME | CVAR_ARCHIVE | CVAR_
 idCVar g_limbThrowSpeed( "g_limbThrowSpeed", "260", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"speed a severed limb flies off at", 0.0f, 2000.0f );
 // Code Modification - Explosive Gore
-idCVar g_goreExplode( "g_goreExplode", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
-	"barrels, rockets and grenades that kill an enemy (or hit a corpse) burst it into a red mist: "
-	"the body is gone, its head, arms, legs and guts fly and blood covers everything around (0 = original)" );
+// Code Modification - Keep Corpses: 1 used to be the red mist that hides the body. The user wants every body
+// to stay exactly where it fell (2026-12-24), so 1, the value saved in existing configs, now tears the body
+// open and leaves it; the red mist moved to 2.
+idCVar g_goreExplode( "g_goreExplode", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"barrels, rockets and grenades that kill an enemy (or hit a corpse): 0 = original, 1 = tear the body open "
+	"(limbs and guts fly, blood everywhere, the body stays), 2 = burst it into a red mist (the body is gone)", 0, 2 );
+// End of Code Modification - Keep Corpses
 idCVar g_goreExplodeDamage( "g_goreExplodeDamage", "40", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"least splash damage of one explosion that bursts a dead enemy", 1.0f, 1000.0f );
 // End of Code Modification - Explosive Gore
@@ -648,6 +652,70 @@ void idDismember::ThrowGuts( idActor *actor, jointHandle_t joint, const idVec3 &
 // End of Code Modification - Guts
 // End of Code Modification - Limb Damage
 
+// Code Modification - Keep Corpses
+/*
+=====================
+idDismember::TearOpen
+
+What an explosion or an overkill gib does to an enemy while bodies stay (user 2026-12-24: dead bodies
+stay exactly where they are, never vanish): the red mist of blood all around, some of the limbs torn
+off and thrown (with their stumps), and the guts spilled, but the body itself stays where it is.
+=====================
+*/
+void idDismember::TearOpen( idActor *actor, const idVec3 &dir, const idDict *damageDef ) {
+	if ( !actor || gameLocal.isMultiplayer || actor->spawnArgs.GetBool( "remaster_torn" ) ) {
+		return;
+	}
+	actor->spawnArgs.SetBool( "remaster_torn", true );
+	idVec3 blast = dir;
+	if ( blast.Normalize() < 0.001f ) {
+		blast.Set( 0.0f, 0.0f, 1.0f );
+	}
+	idDict none;
+	goreManager.RedMist( actor, blast, damageDef ? *damageDef : none );
+
+	idAnimator *animator = actor->GetAnimator();
+	if ( !animator->ModelDef() || !actor->spawnArgs.GetBool( "dismember", "1" ) ) {
+		return;
+	}
+	const int numJoints = animator->NumJoints();
+	// head 50%, each arm 60%, the legs 50%; at least one limb comes off
+	static const float chance[NUM_LIMB_GROUPS] = { 0.5f, 0.6f, 0.6f, 0.5f };
+	bool severedOne = false;
+	for ( int pass = 0; pass < 2 && !severedOne; pass++ ) {
+		for ( int limb = 0; limb < NUM_LIMB_GROUPS; limb++ ) {
+			if ( pass == 0 && gameLocal.random.RandomFloat() >= chance[limb] ) {
+				continue;
+			}
+			for ( int j = 1; j < numJoints; j++ ) {
+				if ( idStr::Icmp( actor->GetDamageGroup( j ), limbGroups[limb] ) != 0 ) {
+					continue;
+				}
+				const jointHandle_t root = LimbRoot( actor, j, limbGroups[limb] );
+				if ( root != INVALID_JOINT && !animator->IsJointCollapsed( root ) ) {
+					idVec3 d = blast + idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.RandomFloat() );
+					d.Normalize();
+					Sever( actor, root, d, limbGroups[limb] );
+					severedOne = true;
+				}
+				break;
+			}
+			if ( pass == 1 && severedOne ) {
+				break;
+			}
+		}
+	}
+	if ( g_limbDamage.GetBool() && !actor->spawnArgs.GetBool( GUTS_KEY ) ) {
+		for ( int j = 1; j < numJoints; j++ ) {
+			if ( IsGutJoint( actor, j ) ) {
+				SpillGuts( actor, ( jointHandle_t )j, blast );
+				break;
+			}
+		}
+	}
+}
+// End of Code Modification - Keep Corpses
+
 // Code Modification - Explosive Gore
 /*
 =====================
@@ -661,7 +729,7 @@ are left to the stock code.
 =====================
 */
 void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damageDefName, const idDict &damageDef, int damage, int location ) {
-	if ( !g_goreExplode.GetBool() || gameLocal.isMultiplayer || !actor || actor->health > 0 ) {
+	if ( g_goreExplode.GetInteger() <= 0 || gameLocal.isMultiplayer || !actor || actor->health > 0 ) {
 		return;
 	}
 	// Only splash damage (idGameLocal::RadiusDamage) counts. Location-less damage from triggers,
@@ -675,6 +743,13 @@ void idDismember::Explode( idActor *actor, const idVec3 &dir, const char *damage
 		return;
 	}
 	actor->spawnArgs.SetBool( "remaster_exploded", true );
+
+	// Code Modification - Keep Corpses: g_goreExplode 1 leaves the body where it fell, torn open
+	if ( g_goreExplode.GetInteger() < 2 ) {
+		TearOpen( actor, dir, &damageDef );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 
 	const idVec3 center = actor->GetPhysics()->GetAbsBounds().GetCenter();
 	idVec3 blast = dir;

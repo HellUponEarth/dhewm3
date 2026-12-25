@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "ai/AI.h"
 #include "Dismember.h"	// Code Modification - Dismemberment
+extern idCVar g_goreExplode;	// Code Modification - Keep Corpses (Dismember.cpp)
 
 // Code Modification - Pistol Buff
 static idCVar g_headshotScale( "g_headshotScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -2168,6 +2169,15 @@ void idActor::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: an overkill gib hid the body and left only gib models; while bodies
+	// stay it tears the body open and leaves it (g_goreExplode 2 keeps the stock gib)
+	if ( g_keepCorpses.GetBool() && IsType( idAI::Type ) && g_goreExplode.GetInteger() < 2 ) {
+		gibbed = true;
+		StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
+		idDismember::TearOpen( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 	idAFEntity_Gibbable::Gib( dir, damageDefName );
 	if ( head.GetEntity() ) {
 		head.GetEntity()->Hide();
