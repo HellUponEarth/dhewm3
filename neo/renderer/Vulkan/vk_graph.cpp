@@ -41,6 +41,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // End of Code Modification - Vulkan Renderer Pass Times
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/JobSystem.h"
 #include "renderer/tr_local.h"
 
@@ -247,6 +248,7 @@ static void VK_RecordPassesJob( void *data, int begin, int end ) {
 		cmd->open();
 		VK_Graph_BeginSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 		cmd->beginMarker( pass.name );
+		VK_Checkpoint( cmd, pass.name );	// Code Modification - Crash Reports
 		pass.func( cmd, pass.data );
 		cmd->endMarker();
 		VK_Graph_EndSpan( cmd, pass.timer );	// Code Modification - Vulkan Renderer Dynamic Resolution Fix

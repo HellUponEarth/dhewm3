@@ -48,6 +48,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "sys/sys_imgui.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "renderer/VertexCache.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
@@ -1017,6 +1018,7 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 	}
 	int biasIndex = VK_Backend_DepthBiasIndex( polygonOffset );
 	const idMaterial *material = surf->material;
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material->GetName() );	// Code Modification - Crash Reports
 	if ( cullType < 0 ) {
 		cullType = material ? material->GetCullType() : CT_FRONT_SIDED;
 	}
@@ -1212,6 +1214,7 @@ static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 // RB_T_FillDepthBuffer(): opaque surfaces black, perforated ones through their alpha tested stages
 static void VK_FillDepth( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
 	if ( !shader->IsDrawn() || shader->Coverage() == MC_TRANSLUCENT ) {
 		return;
 	}
@@ -1304,6 +1307,7 @@ static const char *VK_DrawResultName( int result ) {
 // centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
 static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) {
 	const idMaterial *material = surf->material;
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material->GetName() );	// Code Modification - Crash Reports
 	const srfTriangles_t *tri = surf->geo;
 	const viewEntity_t *space = surf->space;
 	// Code Modification - Render Thread: the render snapshot, the entityDef may be gone (r_renderThread)
@@ -1404,6 +1408,7 @@ void VK_EndLevelLoad( void ) {
 // preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
 static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
 	if ( !shader->ReceivesLighting() || shader->Coverage() == MC_TRANSLUCENT ) {
 		return;
 	}
@@ -1916,6 +1921,7 @@ static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
 	if ( !shader->HasAmbient() || shader->IsPortalSky() ) {
 		return;
 	}

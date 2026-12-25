@@ -41,6 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #endif
 
 #include "idlib/hashing/MD4.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Licensee.h"
 #include "framework/Unzip.h"
 #include "framework/EventLoop.h"
@@ -3100,6 +3101,8 @@ idFile *idFileSystemLocal::OpenFileReadFlags( const char *relativePath, int sear
 	if ( !relativePath ) {
 		common->FatalError( "idFileSystemLocal::OpenFileRead: NULL 'relativePath' parameter passed\n" );
 	}
+
+	CrashReport_File( relativePath );	// Code Modification - Crash Reports
 
 	if ( foundInPak ) {
 		*foundInPak = NULL;

@@ -236,6 +236,12 @@ nvrhi::ICommandList *	VK_UploadList( void );
 // counts staged upload bytes and executes the upload list early when it grew large (not during a frame)
 void					VK_NoteUpload( uint64_t bytes );
 void					VK_WaitIdleChecked( const char *where );	// Code Modification - Vulkan Device Lost: quits with an error on a lost device
+// Code Modification - Crash Reports
+// marks where the GPU is in a command list; the name must stay valid. Only a lost device reads the marks
+void					VK_Checkpoint( nvrhi::ICommandList *cmd, const char *name );
+// notes everything the driver tells about a lost device for the crash report, then quits with an error
+void					VK_DeviceLost( const char *where );
+// End of Code Modification - Crash Reports
 // executes everything recorded so far and waits for the GPU (glReadPixels, glFinish, shutdown);
 // a frame that was being recorded continues in a fresh frame list
 void					VK_SubmitAndWait( void );

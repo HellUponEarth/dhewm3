@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "framework/Game.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "renderer/VertexCache.h"
 #include "renderer/RenderWorld_local.h"
 #include "ui/Window.h"
@@ -1669,6 +1670,10 @@ void R_AddModelSurfaces( void ) {
 	// go through each entity that is either visible to the view, or to
 	// any light that intersects the view (for shadows)
 	for ( vEntity = tr.viewDef->viewEntitys; vEntity; vEntity = vEntity->next ) {
+		// Code Modification - Crash Reports
+		const idRenderModel *entityModel = vEntity->entityDef->parms.hModel;
+		idCrashNote crashNote( CRASH_NOTE_MODEL, entityModel ? entityModel->Name() : NULL );
+		// End of Code Modification - Crash Reports
 
 		if ( r_useEntityScissors.GetBool() ) {
 			// calculate the screen area covered by the entity
