@@ -45,6 +45,8 @@ const int	VK_GAS_WINDOW_XY = 128;		// blocks around the camera, gas_common.glsl 
 const int	VK_GAS_WINDOW_Z = 32;
 const int	VK_GAS_MAX_PUFFS = 4096;
 const int	VK_GAS_MAX_BODIES = 32;
+const int	VK_GAS_MAX_SPRITES = 4096;	// particles that drift with the gas
+const float	VK_GAS_BODY_REACH = 3.0f;	// how far a moving body stirs the gas, in its own radii; gas_common.glsl
 const int	VK_GAS_QUALITIES = 7;		// 0 = best
 
 inline float VK_Gas_CellSize( int level ) {
@@ -95,6 +97,15 @@ typedef struct {
 	float		velocity[4];	// velocity, life
 } vkGasEmber_t;
 
+// one of the effect's own particles this frame, mirrored in gas_sprites.comp. The GPU works out how far the gas has carried it
+// off its scripted path, and the front end moves its quad by that a few frames later
+typedef struct {
+	float		place[3];		// where the script has it now
+	uint32_t	id;				// another particle in the same slot has another one, never 0
+	float		velocity[3];	// of the script
+	uint32_t	slot;
+} vkGasSprite_t;
+
 typedef struct {
 	int									frameCount;	// tr.frameCount it was built in
 	bool								active;
@@ -108,18 +119,21 @@ typedef struct {
 	std::vector<vkGasMover_t>			movers;
 	std::vector<vkGasBody_t>			bodies;
 	std::vector<vkGasEmber_t>			embers;
+	std::vector<vkGasSprite_t>			sprites;
 } vkGasFrame_t;
 
 // the front end's frame of that number, NULL when there is none
 const vkGasFrame_t *	VK_Gas_Frame( int frameCount );
 // what the back end tells the front end
 extern std::atomic<int>	vkGasQuality;		// 0 .. VK_GAS_QUALITIES - 1
+void					VK_Gas_SetSpriteOffsets( const float *offsets );	// VK_GAS_MAX_SPRITES times xyz, id
 extern std::atomic<bool> vkGasReady;		// the pipelines exist
 bool					VK_Gas_Wanted( void );
 int						VK_Gas_MaxBlocks( void );
 
 extern idCVar r_vkVolumetricParticles;
 extern idCVar r_vkFireEmbers;
+extern idCVar r_vkGasSprites;
 
 #endif // !__VK_GAS_H__
 // End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

@@ -188,9 +188,29 @@ void main() {
 
 	for ( uint i = 0u; i < gas.counts.y; i++ ) {
 		if ( ( b.colliders & ( 1u << i ) ) != 0u ) {
-			vec3 d = ( world - bodies[i].center.xyz ) / bodies[i].extents.xyz;
-			if ( dot( d, d ) < 1.0 ) {
-				v = bodies[i].velocity.xyz;
+			vec3 extents = bodies[i].extents.xyz;
+			vec3 push = bodies[i].velocity.xyz;
+			vec3 d = ( world - bodies[i].center.xyz ) / extents;
+			float r = max( length( d ), 1e-3 );
+			float speed = length( push );
+			if ( r < 1.0 ) {
+				// no gas where the body is. Without this it would travel along inside, and whoever walks through smoke would see
+				// the same smoke in front of their eyes all the way
+				v = push;
+				float gone = exp( -dt * 24.0 * min( speed / 80.0, 1.0 ) * smoothstep( 1.0, 0.8, r ) );
+				m.density *= gone;
+				m.heat *= gone;
+				m.medium *= gone;
+			} else if ( r < GAS_BODY_REACH && speed > 10.0 ) {
+				// the flow around a moving ball: gas gives way in front, streams past and closes in behind, where it whirls. The few
+				// pressure steps alone don't carry a push further than a couple of cells
+				vec3 n = d / r;
+				vec3 around = ( 3.0 * n * dot( n, push / extents ) - push / extents ) * extents * ( 0.5 / ( r * r * r ) );
+				float grab = smoothstep( GAS_BODY_REACH, 1.2, r ) * min( speed / 60.0, 1.0 );
+				v.xy = mix( v.xy, around.xy, grab * ( 1.0 - exp( -dt * 30.0 ) ) );
+				v.z += around.z * grab * dt * 4.0;
+				float behind = max( -dot( normalize( d * extents ), push / speed ), 0.0 );
+				v += GasSwirl( world * 0.13, gas.cell.w * 4.0 ) * ( speed * 10.0 * dt * behind * grab );
 			}
 		}
 	}
