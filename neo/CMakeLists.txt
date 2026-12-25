@@ -803,6 +803,7 @@ set(src_framework
 	framework/EngineModule.cpp # Code Modification - Engine Modules
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
+	framework/Automation.cpp # Code Modification - DarkRadiant Link
 	# Code Modification - Studio Editor: the in-engine level editor
 	framework/studio/Studio.cpp
 	framework/studio/StudioDoc.cpp

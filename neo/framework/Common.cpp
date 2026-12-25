@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
+#include "framework/Automation.h" // Code Modification - DarkRadiant Link
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
@@ -517,6 +518,12 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 		strcat( rd_buffer, msg );
 		return;
 	}
+
+	// Code Modification - DarkRadiant Link: the editor gets the output of the commands it runs
+	if ( automationCapturesPrints ) {
+		Automation_CapturePrint( msg );
+	}
+	// End of Code Modification - DarkRadiant Link
 
 	// echo to console buffer
 	console->Print( msg );
@@ -2663,6 +2670,10 @@ void idCommonLocal::Frame( void ) {
 
 		eventLoop->RunEventLoop();
 
+		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
+		Automation_Frame();
+		// End of Code Modification - DarkRadiant Link
+
 		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is
 		// rendered by the back end while the game tics run (inside session->Frame()), so the new ImGui frame
 		// starts after them, see below. Without it this is the original place.
@@ -3449,6 +3460,8 @@ void idCommonLocal::Shutdown( void ) {
 		Sys_DestroyThread( asyncThread );
 		memset( &asyncThread, 0, sizeof(asyncThread) );
 	}
+
+	Automation_Shutdown(); // Code Modification - DarkRadiant Link
 
 	idAsyncNetwork::server.Kill();
 	idAsyncNetwork::client.Shutdown();
