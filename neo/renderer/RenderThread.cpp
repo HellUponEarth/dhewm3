@@ -298,6 +298,12 @@ static void R_RenderThread_Report( void ) {
 	rt.lastReport = now;
 }
 
+// Code Modification - Render Thread: true while the main thread runs the back end inside a sync
+bool R_RenderThread_Syncing( void ) {
+	return rtIsMainThread && rt.syncing;
+}
+// End of Code Modification - Render Thread
+
 void R_RenderThread_Sync( void ) {
 	// only the main thread waits: a worker running a back end job, or the render thread itself, would wait
 	// for the back end it is part of

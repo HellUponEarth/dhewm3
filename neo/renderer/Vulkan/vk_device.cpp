@@ -775,6 +775,16 @@ static bool VK_CreateDevice( void ) {
 
 	vk::PhysicalDeviceProperties props = pd.getProperties();
 	idStr::Copynz( vkr.deviceName, props.deviceName.data(), sizeof( vkr.deviceName ) );
+	// Code Modification - Shared Glass Rays
+	{
+		vk::PhysicalDeviceVulkan11Properties props11;
+		vk::PhysicalDeviceProperties2 props2;
+		props2.pNext = &props11;
+		pd.getProperties2( &props2 );
+		vkr.quadOperations = ( props11.subgroupSupportedStages & vk::ShaderStageFlagBits::eFragment )
+			&& ( props11.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad );
+	}
+	// End of Code Modification - Shared Glass Rays
 	idStr::snPrintf( vkr.apiVersion, sizeof( vkr.apiVersion ), "%u.%u.%u", VK_API_VERSION_MAJOR( props.apiVersion ),
 		VK_API_VERSION_MINOR( props.apiVersion ), VK_API_VERSION_PATCH( props.apiVersion ) );
 	idStr::snPrintf( vkr.driverVersion, sizeof( vkr.driverVersion ), "0x%08x", props.driverVersion );
@@ -1544,6 +1554,7 @@ static void VK_Cleanup( void ) {
 	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
 	VK_Relief_Shutdown();	// Code Modification - Texture Relief
+	VK_ClusterLod_Shutdown();	// Code Modification - Cluster LOD
 	VK_Lod_Shutdown();		// Code Modification - Mesh LOD
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
@@ -1691,6 +1702,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
 	VK_Deform_Init();	// Code Modification - GPU Deformation
 	VK_Lod_Init();		// Code Modification - Mesh LOD
+	VK_ClusterLod_Init();	// Code Modification - Cluster LOD
 	VK_Relief_Init();	// Code Modification - Texture Relief
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)

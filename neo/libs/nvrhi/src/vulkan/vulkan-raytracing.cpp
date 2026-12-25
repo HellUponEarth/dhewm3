@@ -346,6 +346,25 @@ namespace nvrhi::vulkan
         as->desc = desc;
         as->allowUpdate = (desc.buildFlags & rt::AccelStructBuildFlags::AllowUpdate) != 0;
 
+        // Code Modification - dhewm3 Ray Tracing Memory: placed in a buffer of the caller, with the size the
+        // compaction query returned
+        if (desc.storageBuffer)
+        {
+            Buffer* storage = checked_cast<Buffer*>(desc.storageBuffer);
+            as->dataBuffer = storage;
+            as->desc.storageBuffer = nullptr;
+            as->compacted = true;
+            as->accelStruct = m_Context.device.createAccelerationStructureKHR(vk::AccelerationStructureCreateInfoKHR()
+                .setType(vk::AccelerationStructureTypeKHR::eBottomLevel)
+                .setBuffer(storage->buffer)
+                .setOffset(desc.storageOffset)
+                .setSize(desc.storageSize), m_Context.allocationCallbacks);
+            as->accelStructDeviceAddress = m_Context.device.getAccelerationStructureAddressKHR(
+                vk::AccelerationStructureDeviceAddressInfoKHR().setAccelerationStructure(as->accelStruct));
+            return rt::AccelStructHandle::Create(as);
+        }
+        // End of Code Modification - dhewm3 Ray Tracing Memory
+
 #ifdef NVRHI_WITH_RTXMU
         bool isManaged = desc.isTopLevel;
 #else

@@ -67,6 +67,11 @@ idCVar r_vkGlassDirtSize( "r_vkGlassDirtSize", "20", CVAR_RENDERER | CVAR_FLOAT 
 idCVar r_vkGlassFrost( "r_vkGlassFrost", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "strength of the frosted edges of windows", 0.0f, 1.0f );
 idCVar r_vkGlassFrostWidth( "r_vkGlassFrostWidth", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "width of the frosted edges of windows (world units)", 0.5f, 32.0f );
 
+// Code Modification - Shared Glass Rays: a mirror ray and four frame rays per pixel make a window that fills the screen
+// one of the most expensive things to look at
+idCVar r_vkGlassSharedRays( "r_vkGlassSharedRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel" );
+
 extern idCVar r_vkReflRayLength;
 
 // windows copy the picture behind them: most pixels a view copies, in screens. Windows after that only reflect.
@@ -99,6 +104,7 @@ const uint32_t VK_GLASS_SCREEN	= 8;
 const uint32_t VK_GLASS_WINDOW	= 16;
 const uint32_t VK_GLASS_MASKED	= 32;
 const uint32_t VK_GLASS_DIRTMAP	= 64;
+const uint32_t VK_GLASS_SHARED	= 128;	// Code Modification - Shared Glass Rays
 
 static struct {
 	bool							initialized;
@@ -445,6 +451,12 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	u.params[2] = Max( r_vkReflRayLength.GetFloat(), 64.0f );
 	u.params[3] = vkgl.pixelAngle;
 	u.options[1] = vkgl.viewFlags;
+	// Code Modification - Shared Glass Rays
+	if ( r_vkGlassSharedRays.GetBool() && vkr.quadOperations ) {
+		u.options[1] |= VK_GLASS_SHARED;
+		u.options[3] = (uint32_t)( vkr.frameSerial & 3 );
+	}
+	// End of Code Modification - Shared Glass Rays
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		const shaderStage_t *bumpStage = material->GetStage( i );
 		if ( bumpStage->lighting != SL_BUMP || !regs[ bumpStage->conditionRegister ] || r_skipBump.GetBool() ) {

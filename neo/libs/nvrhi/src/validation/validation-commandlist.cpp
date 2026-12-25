@@ -1761,14 +1761,11 @@ namespace nvrhi::validation
                         return;
                     }
 
-                    if (!blasWrapper->wasBuilt)
-                    {
-                        std::stringstream ss;
-                        ss << "TLAS " << utils::DebugNameToString(as->getDesc().debugName) << " build instance " << i
-                            << " refers to a BLAS which was never built";
-                        error(ss.str());
-                        return;
-                    }
+                    // Code Modification - dhewm3 Ray Tracing Memory: the test for a BLAS that was never built is gone.
+                    // It refused valid TLAS builds, and tracing the TLAS that was left unbuilt crashed: passes are
+                    // recorded in parallel, so the TLAS pass can get here before the BLAS pass that runs ahead of it,
+                    // and a compacted copy is filled by a Vulkan copy command that this layer doesn't see.
+                    // End of Code Modification - dhewm3 Ray Tracing Memory
                 }
 
                 if (instance.instanceMask == 0 && !allowEmptyInstances)
