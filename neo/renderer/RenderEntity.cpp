@@ -47,6 +47,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;
+	reflectionViewCount		= 0;	// Code Modification - Glass Reflections
 	visibleCount			= 0;
 	decals					= NULL;
 	overlay					= NULL;
@@ -116,6 +117,7 @@ idRenderLightLocal::idRenderLightLocal() {
 	numShadowFrustums		= 0;
 	viewCount				= 0;
 	viewLight				= NULL;
+	reflectionViewCount		= 0;	// Code Modification - Glass Reflections
 	references				= NULL;
 	foggedPortals			= NULL;
 	firstInteraction		= NULL;

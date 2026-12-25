@@ -1,0 +1,350 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+// Code Modification - Glass Reflections //////////////////////////////////////////////////////////////
+//
+// The front end's part of r_vkGlassReflections (the back end's part is Vulkan/vk_glass.cpp).
+//
+// Doom 3's glass shows a static cube map of some other room (env/gen2, env/bland ...). The Vulkan renderer
+// traces real reflections in its place. What a window mirrors is mostly behind the camera, and a view only
+// carries what is on screen plus whatever throws a shadow into it, so a traced ray would find an incomplete
+// room without lights. When a view has reflective glass on screen, this file collects the rest: the models and
+// the lights of the areas in view and of the areas next to them. They are kept in lists of their own, which only
+// the glass rays use, so nothing else in the picture changes with a window coming into view.
+//
+// Cost: nothing with r_vkGlassReflections 0 or without glass in the view. Otherwise CPU time for the
+// collected surfaces (a skinned monster behind the camera is animated for its mirror image) and their share of
+// the ray tracing world.
+
+#include "sys/platform.h"
+#include "framework/Game.h"
+#include "renderer/RenderWorld_local.h"
+#include "renderer/VertexCache.h"
+#include "renderer/tr_local.h"
+
+idCVar r_vkGlassReflections( "r_vkGlassReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: real-time ray traced reflections on glass, 0 = the original static cube maps (needs r_vkRayTracing and r_vkGI)" );
+idCVar r_vkGlassReflectDistance( "r_vkGlassReflectDistance", "1536", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how far from the view things outside the screen are still collected for glass reflections (world units)", 0.0f, 16384.0f );
+idCVar r_vkGlassReflectPlayer( "r_vkGlassReflectPlayer", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"the player's own body shows in glass reflections" );
+
+idCVar r_vkGlassDetail( "r_vkGlassDetail", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"window glass bends the view, is dirty and has frosted edges, 0 = only the reflections (needs r_vkGlassReflections)" );
+
+extern idCVar r_vkRayTracing;
+
+/*
+================================================================================================
+
+	Which materials are glass
+
+================================================================================================
+*/
+
+static bool R_IsGlassName( const char *name ) {
+	static const char *words[] = { "glass", "visor", "goggle", "zsgog", "secgog", "window" };
+	for ( int i = 0; i < (int)( sizeof( words ) / sizeof( words[0] ) ); i++ ) {
+		if ( idStr::FindText( name, words[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	// "pane" but not "panel"
+	const int pane = idStr::FindText( name, "pane", false );
+	return pane >= 0 && idStr::ToLower( name[pane + 4] ) != 'l';
+}
+
+// id's posters hang in frames; only one of them has a reflection stage. The D3R texture mod keeps the names.
+static bool R_IsFramedPicture( const idMaterial *material ) {
+	return material->Coverage() == MC_OPAQUE && !idStr::Icmpn( material->GetName(), "textures/decals/p_", 18 );
+}
+
+static int R_FindGlassStage( const idMaterial *material ) {
+	if ( R_IsFramedPicture( material ) ) {
+		for ( int i = 0; i < material->GetNumStages(); i++ ) {
+			const shaderStage_t *stage = material->GetStage( i );
+			if ( !stage->newStage && stage->lighting == SL_AMBIENT && stage->texture.texgen == TG_REFLECT_CUBE ) {
+				return i;
+			}
+		}
+		return GLASS_ADD_STAGE;
+	}
+	if ( material->Coverage() != MC_TRANSLUCENT || !material->HasAmbient() || material->HasGui() ) {
+		return GLASS_NONE;
+	}
+	const bool glassSurface = material->GetSurfaceType() == SURFTYPE_GLASS;
+	if ( !glassSurface && !R_IsGlassName( material->GetName() ) ) {
+		return GLASS_NONE;
+	}
+	bool reflectStage = false;
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = material->GetStage( i );
+		if ( stage->newStage || stage->lighting != SL_AMBIENT || stage->texture.texgen != TG_REFLECT_CUBE ) {
+			continue;
+		}
+		reflectStage = true;
+		const int src = stage->drawStateBits & GLS_SRCBLEND_BITS;
+		const int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
+		// only light that is added to what is behind the glass is a reflection; soul cube and hell crystal style
+		// filters (blend filter with a cube map) are something else
+		if ( dst == GLS_DSTBLEND_ONE && ( src == GLS_SRCBLEND_ONE || src == GLS_SRCBLEND_DST_ALPHA || src == GLS_SRCBLEND_SRC_ALPHA ) ) {
+			return i;
+		}
+	}
+	if ( reflectStage || !glassSurface ) {
+		return GLASS_NONE;
+	}
+	// glass that id left without any reflection. Cracks and dirt that lie on a pane, and the cherub's wings
+	// (whose surface type is glass for the sound of it), aren't panes themselves.
+	if ( material->TestMaterialFlag( MF_POLYGONOFFSET ) || material->GetSort() == SS_DECAL || material->Deform() != DFRM_NONE
+		|| idStr::FindText( material->GetName(), "wing", false ) >= 0 || idStr::FindText( material->GetName(), "cherub", false ) >= 0 ) {
+		return GLASS_NONE;
+	}
+	return GLASS_ADD_STAGE;
+}
+
+/*
+==================
+R_GlassReflectStage
+
+The stage of a glass material that the traced reflection replaces, GLASS_ADD_STAGE when the material has none and
+the reflection goes on top, GLASS_NONE when it isn't glass.
+==================
+*/
+int R_GlassReflectStage( const idMaterial *material ) {
+	if ( material->glassStage == GLASS_UNKNOWN ) {
+		material->glassStage = R_FindGlassStage( material );
+	}
+	return material->glassStage;
+}
+
+// a drawn surface that gets a traced reflection
+bool R_IsReflectiveGlass( const drawSurf_t *surf ) {
+	const int stage = R_GlassReflectStage( surf->material );
+	if ( stage == GLASS_NONE || !surf->space || surf->space->weaponDepthHack || surf->space->modelDepthHack != 0.0f ) {
+		return false;
+	}
+	// a monster's part with the surface type glass but no cube map isn't a pane
+	return stage >= 0 || !surf->space->hModel || surf->space->hModel->IsDynamicModel() == DM_STATIC;
+}
+
+// Glass that gets refraction, dirt and frosted edges (r_vkGlassDetail): panes one looks through. Not the glass over a
+// picture or a screen, which must stay readable, and nothing that a character wears.
+bool R_IsWindowGlass( const drawSurf_t *surf ) {
+	const idMaterial *material = surf->material;
+	if ( !r_vkGlassDetail.GetBool() || material->Coverage() != MC_TRANSLUCENT ) {
+		return false;
+	}
+	if ( surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC ) {
+		return false;
+	}
+	static const char *words[] = { "monitor", "monglass", "guisurfaces", "visor", "goggle", "helmet", "characters/" };
+	for ( int i = 0; i < (int)( sizeof( words ) / sizeof( words[0] ) ); i++ ) {
+		if ( idStr::FindText( material->GetName(), words[i], false ) >= 0 ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+================================================================================================
+
+	Collecting what the glass mirrors
+
+================================================================================================
+*/
+
+static bool R_ViewHasGlass( const viewDef_t *view ) {
+	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
+		if ( R_IsReflectiveGlass( view->drawSurfs[i] ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// off screen, or on screen with some of its surfaces culled
+static void R_AddReflectionEntity( idRenderEntityLocal *def ) {
+	const renderEntity_t &parms = def->parms;
+	if ( !parms.hModel || parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.xrayIndex == 2 ) {
+		return;
+	}
+	// particles, sprites and beams are translucent, rays don't see them: don't simulate them for nothing
+	if ( parms.hModel->IsDynamicModel() == DM_CONTINUOUS ) {
+		return;
+	}
+	// things that only the player's eyes see (the view weapon's flash) have no mirror image; things that are
+	// hidden from them because the eyes are inside (body, head, the weapon in the hands) do have one
+	if ( parms.allowSurfaceInViewID ) {
+		return;
+	}
+	if ( parms.suppressSurfaceInViewID && parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() ) {
+		return;
+	}
+
+	game->SelectTimeGroup( parms.timeGroup );
+	const float oldFloatTime = tr.viewDef->floatTime;
+	const int oldTime = tr.viewDef->renderView.time;
+	if ( parms.timeGroup ) {
+		tr.viewDef->floatTime = game->GetTimeGroupTime( parms.timeGroup ) * 0.001;
+		tr.viewDef->renderView.time = game->GetTimeGroupTime( parms.timeGroup );
+	}
+
+	// an entity that is new to this view gets a viewEntity, but not in the view's list: it isn't drawn
+	viewEntity_t *const viewEntitys = tr.viewDef->viewEntitys;
+	viewEntity_t *space = R_SetEntityDefViewEntity( def );
+	tr.viewDef->viewEntitys = viewEntitys;
+
+	idRenderModel *model = R_EntityDefDynamicModel( def );
+	const int numSurfaces = model ? model->NumSurfaces() : 0;
+	for ( int i = 0; i < numSurfaces; i++ ) {
+		const modelSurface_t *modelSurf = model->Surface( i );
+		srfTriangles_t *tri = modelSurf->geometry;
+		if ( !tri || !tri->numIndexes || !modelSurf->shader || tri->ambientViewCount == tr.viewCount ) {
+			continue;	// ambientViewCount: the view draws it, the rays find it anyway
+		}
+		const idMaterial *shader = R_RemapShaderBySkin( modelSurf->shader, parms.customSkin, parms.customShader );
+		R_GlobalShaderOverride( &shader );
+		if ( !shader || !shader->IsDrawn() || shader->HasGui() || shader->Coverage() == MC_TRANSLUCENT ) {
+			continue;
+		}
+		if ( !tri->ambientCache && !R_CreateAmbientCache( tri, shader->ReceivesLighting() ) ) {
+			continue;
+		}
+		vertexCache.Touch( tri->ambientCache );
+		if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
+			vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
+		}
+		if ( tri->indexCache ) {
+			vertexCache.Touch( tri->indexCache );
+		}
+		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, shader, space->scissorRect, false );
+	}
+
+	if ( parms.timeGroup ) {
+		tr.viewDef->floatTime = oldFloatTime;
+		tr.viewDef->renderView.time = oldTime;
+	}
+}
+
+static void R_AddReflectionLight( idRenderLightLocal *light ) {
+	const idMaterial *lightShader = light->lightShader;
+	if ( !lightShader || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
+		return;
+	}
+	if ( !r_skipSuppress.GetBool() ) {
+		if ( light->parms.suppressLightInViewID && light->parms.suppressLightInViewID == tr.viewDef->renderView.viewID ) {
+			return;
+		}
+		if ( light->parms.allowLightInViewID && light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+			return;
+		}
+	}
+
+	viewLight_t *const viewLights = tr.viewDef->viewLights;
+	viewLight_t *vLight = R_SetLightDefViewLight( light );
+	tr.viewDef->viewLights = viewLights;
+	light->viewCount = 0;	// it is not on the view's list
+
+	float *regs = (float *)R_FrameAlloc( lightShader->GetNumRegisters() * sizeof( float ) );
+	lightShader->EvaluateRegisters( regs, light->parms.shaderParms, tr.viewDef, light->parms.referenceSound );
+	vLight->shaderRegisters = regs;
+	vLight->castsNoShadows = light->parms.noShadows || !lightShader->LightCastsShadows();
+	vLight->next = tr.viewDef->reflectionLights;
+	tr.viewDef->reflectionLights = vLight;
+}
+
+/*
+==================
+idRenderWorldLocal::AddGlassReflections
+
+Fills viewDef->reflectionSurfs and reflectionLights when the view shows reflective glass. After the view's own
+surfaces and lights are known.
+==================
+*/
+void idRenderWorldLocal::AddGlassReflections( void ) {
+	viewDef_t *view = tr.viewDef;
+	// a subview starts as a copy of its parent
+	view->glassReflections = false;
+	view->reflectionSurfs = NULL;
+	view->reflectionLights = NULL;
+	if ( !r_vkGlassReflections.GetBool() || !r_vkRayTracing.GetBool() || view->isSubview || !view->viewEntitys
+		|| view->areaNum < 0 || !R_ViewHasGlass( view ) ) {
+		return;
+	}
+	view->glassReflections = true;
+
+	// the areas in view and the ones behind their open portals
+	bool *areas = (bool *)_alloca( numPortalAreas * sizeof( bool ) );
+	for ( int i = 0; i < numPortalAreas; i++ ) {
+		areas[i] = portalAreas[i].viewCount == tr.viewCount;
+	}
+	for ( int i = 0; i < numPortalAreas; i++ ) {
+		if ( portalAreas[i].viewCount != tr.viewCount ) {
+			continue;
+		}
+		for ( const portal_t *p = portalAreas[i].portals; p; p = p->next ) {
+			if ( !( p->doublePortal->blockingBits & PS_BLOCK_VIEW ) ) {
+				areas[p->intoArea] = true;
+			}
+		}
+	}
+
+	const float distance = r_vkGlassReflectDistance.GetFloat();
+	const idBounds nearby = idBounds( view->renderView.vieworg ).Expand( distance );
+	for ( int i = 0; i < numPortalAreas; i++ ) {
+		if ( !areas[i] ) {
+			continue;
+		}
+		const portalArea_t &area = portalAreas[i];
+		for ( const areaReference_t *ref = area.lightRefs.areaNext; ref != &area.lightRefs; ref = ref->areaNext ) {
+			idRenderLightLocal *light = ref->light;
+			if ( light->reflectionViewCount == tr.viewCount || light->viewCount == tr.viewCount ) {
+				continue;	// collected through another area, or one of the view's own lights
+			}
+			light->reflectionViewCount = tr.viewCount;
+			if ( light->frustumTris && nearby.IntersectsBounds( light->frustumTris->bounds ) ) {
+				R_AddReflectionLight( light );
+			}
+		}
+		for ( const areaReference_t *ref = area.entityRefs.areaNext; ref != &area.entityRefs; ref = ref->areaNext ) {
+			idRenderEntityLocal *def = ref->entity;
+			if ( def->reflectionViewCount == tr.viewCount ) {
+				continue;
+			}
+			def->reflectionViewCount = tr.viewCount;
+			idBounds bounds;
+			bounds.FromTransformedBounds( def->referenceBounds, def->parms.origin, def->parms.axis );
+			if ( nearby.IntersectsBounds( bounds ) ) {
+				R_AddReflectionEntity( def );
+			}
+		}
+	}
+}
+// End of Code Modification - Glass Reflections ///////////////////////////////////////////////////////

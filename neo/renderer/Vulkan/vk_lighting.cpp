@@ -149,6 +149,7 @@ static struct vkLightingState_t {	// Code Modification - Static Struct Names: a 
 	int								renderWidth, renderHeight;
 	int								viewportRect[4];
 	bool							haveView;
+	int								numViewLights;	// Code Modification - Glass Reflections: the lights after these are only for mirror images
 	// Code Modification - Vulkan Renderer Stage 6: the TLAS this view's shadow rays use (the empty one when
 	// there is none), for the forward interaction pass
 	nvrhi::rt::IAccelStruct *		frameTlas;
@@ -498,10 +499,12 @@ static void VK_CopyPlane( float dest[4], const idPlane &p ) {
 	dest[3] = p[3];
 }
 
-static void VK_BuildLevelLights( const viewDef_t *view ) {
-	vkl.lights.clear();
-	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
+static const int VK_MAX_MIRRORED_LIGHTS = 64;	// Code Modification - Glass Reflections: every cache entry of a glass ray tests them all
 
+// Code Modification - Glass Reflections: also for the lights that only a mirror image sees (mirrored): they have no
+// place on screen
+static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights ) {
+// End of Code Modification - Glass Reflections
 	int noSpecVar = r_supportNoSpecular.GetInteger();
 	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
 
@@ -512,15 +515,14 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 	float sy = (float)vkl.renderHeight / Max( vpHeight, 1 );
 	const idVec3 &viewOrigin = view->renderView.vieworg;
 	const idVec3 &forward = view->renderView.viewaxis[0];
-	int maxLights = r_vkMaxLights.GetInteger();
 
-	for ( const viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
+	for ( const viewLight_t *vLight = first; vLight; vLight = vLight->next ) {
 		const idMaterial *lightShader = vLight->lightShader;
 		const float *regs = vLight->shaderRegisters;
 		if ( !lightShader || !regs || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
 			continue;	// fog and blend lights draw with the translucent passes (stage 6)
 		}
-		if ( vLight->scissorRect.IsEmpty() ) {
+		if ( vLight->scissorRect.IsEmpty() && !mirrored ) {
 			continue;
 		}
 
@@ -532,7 +534,7 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		base.rect[2] = Min( vkl.renderWidth - 1, (int)idMath::Ceil( ( sr.x2 + 1 ) * sx ) - 1 );
 		base.rect[1] = Max( 0, (int)idMath::Floor( ( vpHeight - 1 - sr.y2 ) * sy ) );
 		base.rect[3] = Min( vkl.renderHeight - 1, (int)idMath::Ceil( ( vpHeight - sr.y1 ) * sy ) - 1 );
-		if ( base.rect[0] > base.rect[2] || base.rect[1] > base.rect[3] ) {
+		if ( ( base.rect[0] > base.rect[2] || base.rect[1] > base.rect[3] ) && !mirrored ) {
 			continue;
 		}
 		// view distance range of the light volume (clip w = distance along the view axis)
@@ -549,7 +551,7 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 			}
 			base.depthRange[0] = Max( zMin, 0.0f );
 			base.depthRange[1] = zMax;
-			if ( zMax < 0.0f ) {
+			if ( zMax < 0.0f && !mirrored ) {
 				continue;	// behind the view
 			}
 		}
@@ -582,7 +584,7 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 			base.flags |= VK_LIGHT_AMBIENT | VK_LIGHT_NO_SHADOWS | VK_LIGHT_NO_SPECULAR;
 		}
 		// the front end leaves the caster lists empty when nothing may shadow (noshadows lights, r_shadows 0)
-		if ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) {
+		if ( mirrored ? vLight->castsNoShadows : ( !vLight->shadowMapCasters && !vLight->shadowMapLocalCasters ) ) {	// Code Modification - Glass Reflections
 			base.flags |= VK_LIGHT_NO_SHADOWS;
 		}
 		// Code Modification - Render Thread: render snapshot of the lightDef's parms (r_renderThread)
@@ -771,8 +773,17 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 }
 
 static void VK_BuildLightList( const viewDef_t *view ) {
-	VK_BuildLevelLights( view );
+	vkl.lights.clear();
+	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
+	VK_AddLevelLights( view, view->viewLights, false, r_vkMaxLights.GetInteger() );
 	VK_AddParticleLights( view );
+	// Code Modification - Glass Reflections: after the view's lights and not in their count, so neither the light tiles nor
+	// the light grid see them; only the radiance cache entries of glass rays go through them
+	vkl.numViewLights = (int)vkl.lights.size();
+	if ( view->reflectionLights ) {
+		VK_AddLevelLights( view, view->reflectionLights, true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS );
+	}
+	// End of Code Modification - Glass Reflections
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
@@ -889,7 +900,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.renderSize[1] = (float)vkl.renderHeight;
 	c.renderSize[2] = 1.0f / vkl.renderWidth;
 	c.renderSize[3] = 1.0f / vkl.renderHeight;
-	c.counts[0] = (uint32_t)vkl.lights.size();
+	c.counts[0] = (uint32_t)vkl.numViewLights;	// Code Modification - Glass Reflections
 	c.counts[1] = (uint32_t)( ( vkl.renderWidth + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
 	c.counts[2] = (uint32_t)( ( vkl.renderHeight + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE );
 	c.counts[3] = (uint32_t)lightsPerTile;
@@ -900,6 +911,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 		| ( r_pbr.GetBool() ? VK_LIGHTING_PBR : 0 )
 		| ( r_skipSpecular.GetBool() ? 0 : VK_LIGHTING_SPECULAR );
 	c.options[1] = (uint32_t)vkr.frameSerial;
+	c.options[3] = (uint32_t)vkl.lights.size() - (uint32_t)vkl.numViewLights;	// Code Modification - Glass Reflections
 	c.shadow[0] = r_vkShadowBias.GetFloat();
 	c.shadow[1] = r_vkShadowBiasScale.GetFloat();
 	c.shadow[2] = r_vkShadowSoftness.GetFloat();
@@ -914,7 +926,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.lightingConstants = vkl.constants;
 	gi.lights = vkl.lightBuffer;
 	gi.bounds = vkl.lightBounds.data();
-	gi.numLights = (int)vkl.lightBounds.size();
+	gi.numLights = vkl.numViewLights;	// Code Modification - Glass Reflections
 	gi.tlas = vkl.frameTlas;
 	gi.tlasReal = vkl.frameTlasReal;
 	gi.shadows = r_vkShadows.GetBool();
@@ -982,6 +994,21 @@ nvrhi::rt::IAccelStruct *VK_Lighting_FrameTlas( bool *real ) {
 	return vkl.haveView ? vkl.frameTlas : NULL;
 }
 // End of Code Modification - Vulkan Renderer Stage 6
+
+// Code Modification - Glass Reflections
+nvrhi::IBuffer *VK_Lighting_Constants( void ) {
+	return vkl.constants;
+}
+
+nvrhi::ITexture *VK_Lighting_LitImage( void ) {
+	return vkl.haveView ? vkl.litImage.Get() : NULL;
+}
+
+void VK_Lighting_RenderSize( int *width, int *height ) {
+	*width = vkl.renderWidth;
+	*height = vkl.renderHeight;
+}
+// End of Code Modification - Glass Reflections
 
 /*
 ================================================================================================

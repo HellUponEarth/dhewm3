@@ -230,6 +230,7 @@ public:
 
 	int						viewCount;				// if == tr.viewCount, the light is on the viewDef->viewLights list
 	struct viewLight_s *	viewLight;
+	int						reflectionViewCount;	// Code Modification - Glass Reflections: collected for this view already
 
 	areaReference_t *		references;				// each area the light is present in will have a lightRef
 	idInteraction *			firstInteraction;		// doubly linked list
@@ -295,6 +296,7 @@ public:
 													// but the entity may still be off screen
 	struct viewEntity_s *	viewEntity;				// in frame temporary memory
 
+	int						reflectionViewCount;	// Code Modification - Glass Reflections: collected for this view already
 	int						visibleCount;
 	// if tr.viewCount == visibleCount, at least one ambient
 	// surface has actually been added by R_AddAmbientDrawsurfs
@@ -380,6 +382,10 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*shadowMapLocalCasters;		// NOSELFSHADOW casters, don't shadow localInteractions
 	// End of Code Modification - Shadow Maps
 
+	// Code Modification - Glass Reflections: viewDef_t::reflectionLights only, their caster lists stay empty
+	bool					castsNoShadows;
+	// End of Code Modification - Glass Reflections
+
 	// Code Modification - Clustered Forward: set by the back end when the opaque interactions of this
 	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
 	bool					clusteredForward;
@@ -431,6 +437,7 @@ typedef struct viewEntity_s {
 	bool				q4SuppressLOD;			// keep full detail
 	// End of Code Modification - Quake 4 Vulkan
 	bool				noShadow;
+	bool				notMirrored;	// Code Modification - Glass Reflections: glass leaves it out
 	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
 	idVec3				origin;
 	idMat3				axis;
@@ -511,6 +518,13 @@ typedef struct viewDef_s {
 	// Subviews copy the parent viewDef, so only !isSubview views act on it.
 	bool				dynamicResolution;
 	// End of Code Modification - Dynamic Resolution
+
+	// Code Modification - Glass Reflections: reflective glass is on screen; the surfaces and lights around it that the
+	// view itself doesn't need, but its mirror image does (GlassReflections.cpp). Used by the glass rays only.
+	bool				glassReflections;
+	const struct drawSurf_s	*reflectionSurfs;	// chained by nextOnLight
+	struct viewLight_s	*reflectionLights;
+	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
 
@@ -1397,6 +1411,17 @@ void	R_BlendLayers_InitGL( void );
 void	R_BlendLayers_ShutdownGL( void );
 extern idCVar r_blendLayers;
 // End of Code Modification - Blend Layers
+
+// Code Modification - Glass Reflections (GlassReflections.cpp): results of R_GlassReflectStage besides a stage number
+const int GLASS_UNKNOWN		= -3;	// not looked at yet
+const int GLASS_NONE		= -2;	// not reflective glass
+const int GLASS_ADD_STAGE	= -1;	// glass without a reflection stage of its own
+int		R_GlassReflectStage( const idMaterial *material );
+bool	R_IsReflectiveGlass( const drawSurf_t *surf );
+bool R_IsWindowGlass( const drawSurf_t *surf );		// it also gets refraction, dirt and frosted edges
+extern idCVar r_vkGlassReflections;
+extern idCVar r_vkGlassReflectPlayer;
+// End of Code Modification - Glass Reflections
 
 // Code Modification - Liquid Ripples (LiquidRipples.cpp)
 void	R_LiquidRipplesImage( idImage *image );

@@ -441,6 +441,10 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;
 	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
+	// Code Modification - Glass Reflections: these can still be in the ray tracing world as shadow casters
+	vModel->notMirrored = def->parms.allowSurfaceInViewID != 0 || ( tr.viewDef && def->parms.suppressSurfaceInViewID
+		&& def->parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() );
+	// End of Code Modification - Glass Reflections
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
 	vModel->origin = def->parms.origin;
 	vModel->axis = def->parms.axis;

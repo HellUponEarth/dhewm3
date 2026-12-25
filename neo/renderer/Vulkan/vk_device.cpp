@@ -1267,6 +1267,7 @@ static void VK_Cleanup( void ) {
 	// End of Code Modification - Texture Streaming
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
+	VK_Glass_Shutdown();	// Code Modification - Glass Reflections
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Embers_Shutdown();	// Code Modification - Vulkan Renderer Particles
@@ -1420,6 +1421,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Lighting_Init();
 	// End of Code Modification - Vulkan Renderer Stage 5
 	VK_Forward_Init();	// Code Modification - Vulkan Renderer Stage 6: translucent interactions
+	VK_Glass_Init();	// Code Modification - Glass Reflections
 	VK_Post_Init();	// Code Modification - Vulkan Renderer Stage 9: resolve and post-processing
 	VK_SSS_Init();	// Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 

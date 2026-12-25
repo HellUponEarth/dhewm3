@@ -1348,7 +1348,17 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					// an id of its own (offset material key): the culling pass clears its visibility bit
 					inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
 					vkGpuSurface_t surface;
-					memset( &surface, 0, sizeof( surface ) );
+					// Code Modification - Glass Reflections: textures for the mirror image in glass
+					if ( surf->space->notMirrored ) {
+						inst.flags |= VK_INSTANCE_NOT_MIRRORED;
+					}
+					if ( view->glassReflections ) {
+						VK_BuildSurface( surf, surface );
+						surface.flags |= VK_SURFACE_RT_ONLY;
+					} else {
+						memset( &surface, 0, sizeof( surface ) );
+					}
+					// End of Code Modification - Glass Reflections
 					drawn[key] = (int)vks.instances.size();
 					vks.instances.push_back( inst );
 					vks.instanceSpaces.push_back( surf->space );
@@ -1357,6 +1367,46 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				}
 			}
 		}
+
+		// Code Modification - Glass Reflections: what else a window on screen mirrors (GlassReflections.cpp). In the ray
+		// tracing world only, and there only for the glass rays and the shadows of the mirrored room.
+		for ( const drawSurf_t *surf = view->reflectionSurfs; surf; surf = surf->nextOnLight ) {
+			if ( VK_IsGBufferDecal( surf ) || !VK_IsVisBufferSurface( surf ) ) {
+				continue;
+			}
+			const int geometry = VK_SceneGeometry( surf );
+			if ( geometry < 0 ) {
+				continue;
+			}
+			const uint32_t shadow = surf->material->SurfaceCastsShadow() && !surf->space->noShadow ? VK_INSTANCE_GLASS_SHADOW : 0;
+			const uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
+			std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
+			if ( it != drawn.end() ) {
+				vks.instances[it->second].flags |= shadow;
+				continue;
+			}
+			vkGpuInstance_t inst;
+			memset( &inst, 0, sizeof( inst ) );
+			VK_ModelRows( surf->space->modelMatrix, inst.model );
+			memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
+			inst.geometry = (uint32_t)geometry;
+			inst.material = (uint32_t)surf->material->Index();
+			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow;
+			inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
+			if ( inst.flags & VK_INSTANCE_PERFORATED ) {
+				VK_SetAlphaInfo( surf, inst );
+			}
+			inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
+			inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+			vkGpuSurface_t surface;
+			VK_BuildSurface( surf, surface );
+			surface.flags |= VK_SURFACE_RT_ONLY;
+			drawn[key] = (int)vks.instances.size();
+			vks.instances.push_back( inst );
+			vks.instanceSpaces.push_back( surf->space );
+			vks.surfaces.push_back( surface );
+		}
+		// End of Code Modification - Glass Reflections
 	}
 	// End of Code Modification - Vulkan Renderer Stage 5
 

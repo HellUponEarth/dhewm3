@@ -19,6 +19,8 @@ const uint RT_MASK_SHADOW = 1u;
 // Code Modification - Quake 4 Vulkan: world shadow casters (VK_RT_MASK_WORLD_SHADOW) and the light flag that
 // limits a light to them (VK_LIGHT_WORLD_SHADOWS, renderLight_t::q4.noDynamicShadows)
 const uint RT_MASK_WORLD_SHADOW = 8u;
+const uint RT_MASK_GLASS = 16u;			// Code Modification - Glass Reflections
+const uint RT_MASK_GLASS_SHADOW = 32u;	// Code Modification - Glass Reflections
 const uint LIGHT_FLAG_WORLD_SHADOWS = 32u;
 uint ShadowMaskOfLight( uint lightFlags ) {
 	return ( lightFlags & LIGHT_FLAG_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW;

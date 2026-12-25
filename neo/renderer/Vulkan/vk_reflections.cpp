@@ -139,6 +139,7 @@ static struct {
 	int								nextRefresh;
 	int								gridOrigin[3];		// of the main view: subviews read the same probes
 	bool							haveGrid;
+	bool							viewProbes;			// Code Modification - Glass Reflections: valid probes and constants for this view
 
 	// trace resolution targets (window size / scale)
 	nvrhi::TextureHandle			raw, guide, resolved, count, history, historyGuide, historyCount;
@@ -613,8 +614,10 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in ) {
 	if ( !vkrf.initialized || !r_vkReflections.GetBool() || !in.tlasReal || !in.litImage || !in.ssdo || !VK_GI_Active() ) {
 		vkrf.haveHistory = false;
+		vkrf.viewProbes = false;	// Code Modification - Glass Reflections
 		return -1;
 	}
+	vkrf.viewProbes = false;	// Code Modification - Glass Reflections
 	vkrf.in = in;
 	VK_Refl_EnsureProbes();
 	VK_Refl_EnsureTargets();
@@ -708,6 +711,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		VK_Graph_DependsOn( probePass, in.tlasPass );
 		VK_Graph_DependsOn( probePass, worldPass );
 	}
+	vkrf.viewProbes = probes;	// Code Modification - Glass Reflections
 	int pass = VK_Graph_AddPass( "reflections", VKQ_GRAPHICS, VK_Refl_ViewPass, NULL );
 	VK_Graph_DependsOn( pass, in.tlasPass );
 	VK_Graph_DependsOn( pass, worldPass );
@@ -720,4 +724,16 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	}
 	return pass;
 }
+
+// Code Modification - Glass Reflections: rays that leave the collected surroundings fall back to the probes
+bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &d ) {
+	if ( vkrf.initialized ) {
+		VK_Refl_EnsureProbes();
+	}
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkrf.constants ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkrf.probeCubes, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::TextureCubeArray ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 27, vkrf.probeInfos ) );
+	return vkrf.initialized && vkrf.viewProbes;
+}
+// End of Code Modification - Glass Reflections
 // End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////
