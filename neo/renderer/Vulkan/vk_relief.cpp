@@ -400,7 +400,7 @@ static struct reliefState_s {
 	std::vector<reliefRequest_t>	requests;
 } vkrl;
 
-const int RELIEF_CACHE_MAGIC = ( '1' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';
+const int RELIEF_CACHE_MAGIC = ( '2' << 24 ) | ( 'F' << 16 ) | ( 'L' << 8 ) | 'R';
 
 static int VK_Relief_TextureSize( void ) {
 	int size = 64;
