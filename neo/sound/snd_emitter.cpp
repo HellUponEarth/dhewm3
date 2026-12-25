@@ -387,6 +387,10 @@ void idSoundEmitterLocal::Clear( void ) {
 	amplitude = 0;
 	maxDistance = 10.0f;						// meters
 	spatializedOrigin.Zero();
+	// Code Modification - Ray Traced Sound
+	portalBlocked = false;
+	memset( (void *)&acoustics, 0, sizeof( acoustics ) );
+	// End of Code Modification - Ray Traced Sound
 
 	memset( &parms, 0, sizeof( parms ) );
 }
@@ -870,6 +874,11 @@ int idSoundEmitterLocal::StartSound( const idSoundShader *shader, const s_channe
 	// spatialize it immediately, so it will start the next mix block
 	// even if that happens before the next PlaceOrigin()
 	Spatialize( soundWorld->listenerPos, soundWorld->listenerArea, soundWorld->rw );
+	// Code Modification - Ray Traced Sound: an emitter that was silent knows nothing about its way to the listener
+	if ( soundWorld->tracer && !acoustics.valid && idSoundTracer::OcclusionEnabled() ) {
+		soundWorld->tracer->EmitterUpdate( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	// return length of sound in milliseconds
 	int length = chan->leadinSample->LengthIn44kHzSamples();

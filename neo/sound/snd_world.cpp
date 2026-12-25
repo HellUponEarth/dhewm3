@@ -142,6 +142,10 @@ idSoundWorldLocal::idSoundWorldLocal() {
 	listenerSlot                  = 0;
 	listenerAreFiltersInitialized = false;
 	listenerSlotReverbGain = 1.0f;
+	// Code Modification - Ray Traced Sound
+	tracer = NULL;
+	tracedReverb = tracedFilters = false;
+	// End of Code Modification - Ray Traced Sound
 }
 
 /*
@@ -197,6 +201,15 @@ void idSoundWorldLocal::Shutdown() {
 		listenerSlotReverbGain = 1.0f;
 	}
 
+	// Code Modification - Ray Traced Sound: after the emitters and the effect slot, which use its OpenAL objects
+	if ( tracer ) {
+		tracer->FreeAL();
+		delete tracer;
+		tracer = NULL;
+	}
+	tracedReverb = tracedFilters = false;
+	// End of Code Modification - Ray Traced Sound
+
 	localSound = NULL;
 }
 
@@ -207,6 +220,12 @@ idSoundWorldLocal::ClearAllSoundEmitters
 */
 void idSoundWorldLocal::ClearAllSoundEmitters() {
 	int i;
+
+	// Code Modification - Ray Traced Sound: a new level starts, this waits for the tracer thread
+	if ( tracer ) {
+		tracer->Reset();
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	Sys_EnterCriticalSection();
 
@@ -533,6 +552,28 @@ void idSoundWorldLocal::MixLoop( int current44kHz, int numSpeakers, float *final
 	alListenerfv( AL_POSITION, listenerPosition );
 	alListenerfv( AL_ORIENTATION, listenerOrientation );
 
+	// Code Modification - Ray Traced Sound: the traced room instead of the level's presets
+	const bool traceReverb = tracer && idSoundSystemLocal::useEFXReverb && listenerPrivateId > 0
+		&& idSoundTracer::ReverbEnabled() && tracer->HasRoom();
+	if ( traceReverb ) {
+		const float gain = soundSystemLocal.s_alReverbGain.GetFloat();
+		if ( listenerSlotReverbGain != gain ) {
+			listenerSlotReverbGain = gain;
+			soundSystemLocal.alAuxiliaryEffectSlotf( listenerSlot, AL_EFFECTSLOT_GAIN, gain );
+		}
+		tracer->UpdateReverb( listenerSlot, listenerAxis );
+		tracedReverb = true;
+	} else if ( tracedReverb ) {
+		// back to the original: no reverb until the code below sets a preset
+		soundSystemLocal.alAuxiliaryEffectSloti( listenerSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+		listenerEffect = 0;
+		tracer->DetachReverb();
+		tracedReverb = false;
+	}
+	if ( traceReverb ) {
+		// nothing left to do
+	} else
+	// End of Code Modification - Ray Traced Sound
 	if (idSoundSystemLocal::useEFXReverb && soundSystemLocal.efxloaded) {
 		ALuint effect = 0;
 		idStr s(listenerArea);
@@ -822,6 +863,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		if ( fullDist < def->distance ) {
 			def->distance = fullDist;
 			def->spatializedOrigin = soundOrigin;
+			def->portalBlocked = prevStack && prevStack->blocked;	// Code Modification - Ray Traced Sound
 		}
 		return;
 	}
@@ -847,6 +889,7 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 			// continue;
 			occlusionDistance = idSoundSystemLocal::s_doorDistanceAdd.GetFloat();
 		}
+		newStack.blocked = occlusionDistance > 0.0f || ( prevStack && prevStack->blocked );	// Code Modification - Ray Traced Sound
 
 		// what area are we about to go look at
 		int otherArea = re.areas[0];
@@ -1043,7 +1086,24 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 		return;
 	}
 
+	// Code Modification - Ray Traced Sound: menus have a sound world of their own, with no listener entity in it
+	const bool rayTraced = idSoundTracer::IsEnabled() && rw && listenerPrivateId > 0;
+	if ( rayTraced && !tracer ) {
+		// the mixer must never see one that is still being set up
+		idSoundTracer *newTracer = new idSoundTracer;
+		Sys_EnterCriticalSection();
+		tracer = newTracer;
+		Sys_LeaveCriticalSection();
+	}
+	// End of Code Modification - Ray Traced Sound
+
 	Sys_EnterCriticalSection();
+
+	// Code Modification - Ray Traced Sound
+	if ( rayTraced ) {
+		tracer->Collect( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	// if we are recording an AVI demo, don't use hardware time
 	if ( fpa[0] ) {
@@ -1067,11 +1127,19 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 		def->CheckForCompletion( current44kHzTime );
 
 		if ( !def->playing ) {
+			def->acoustics.valid = false;	// Code Modification - Ray Traced Sound: outdated when it plays again
 			continue;
 		}
 
 		// update virtual origin / distance, etc
 		def->Spatialize( listenerPos, listenerArea, rw );
+		// Code Modification - Ray Traced Sound
+		if ( rayTraced && idSoundTracer::OcclusionEnabled() ) {
+			tracer->EmitterUpdate( def );
+		} else {
+			def->acoustics.valid = false;
+		}
+		// End of Code Modification - Ray Traced Sound
 
 		// per-sound debug options
 		if ( idSoundSystemLocal::s_drawSounds.GetInteger() && rw ) {
@@ -1119,6 +1187,12 @@ void idSoundWorldLocal::ForegroundUpdate( int current44kHzTime ) {
 	}
 
 	Sys_LeaveCriticalSection();
+
+	// Code Modification - Ray Traced Sound: outside of the critical section, copying models would hold up the mixer
+	if ( rayTraced ) {
+		tracer->StartUpdate( this );
+	}
+	// End of Code Modification - Ray Traced Sound
 
 	//
 	// the sound meter
@@ -1763,6 +1837,10 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 	//
 	float	spatialize = 1;
 	idVec3 spatializedOriginInMeters;
+	// Code Modification - Ray Traced Sound
+	channelAcoustics_t acoustics;
+	acoustics.gain = acoustics.gainHF = 1.0f;
+	// End of Code Modification - Ray Traced Sound
 	if ( !global ) {
 		float	dlen;
 
@@ -1775,6 +1853,24 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			spatializedOriginInMeters = sound->spatializedOrigin * DOOM_TO_METERS;
 			dlen = sound->distance;
 		}
+
+		// Code Modification - Ray Traced Sound: walls, corners and the way through the rooms decide instead
+		if ( tracer && sound->acoustics.valid && !noOcclusion ) {
+			tracer->ChannelAcoustics( sound, mind, maxd, acoustics );
+			volume *= acoustics.volume;
+			if ( acoustics.useDir ) {
+				spatializedOriginInMeters = listenerPos + acoustics.dir * Max( 0.5f, sound->realDistance );
+			} else {
+				spatializedOriginInMeters = sound->origin * DOOM_TO_METERS;
+			}
+			if ( mind > 0.0f && sound->realDistance < mind ) {
+				spatialize = sound->realDistance / mind;
+			}
+			if ( idSoundSystemLocal::EFXAvailable <= 0 ) {
+				volume *= acoustics.gain;		// no filters, so at least quieter
+			}
+		} else
+		// End of Code Modification - Ray Traced Sound
 
 		// reduce volume based on distance
 		if ( dlen >= maxd ) {
@@ -1889,6 +1985,31 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
 			// End of Code Modification - Game Profiles
 
+			// Code Modification - Ray Traced Sound: the filters of this channel, on top of the environment suit's
+			const bool filtered = acoustics.gain < 1.0f || acoustics.gainHF < 1.0f;
+			if ( idSoundSystemLocal::EFXAvailable > 0 && ( tracedReverb || filtered ) ) {
+				tracedFilters = true;
+				const bool suit = idSoundSystemLocal::useEFXReverb && enviroSuitActive;
+				tracer->SetFilter( acoustics.gain * ( suit ? 0.718208f : 1.0f ), acoustics.gainHF * ( suit ? 0.266073f : 1.0f ) );
+				alSourcei( chan->openalSource, AL_DIRECT_FILTER, tracer->GetFilter() );
+				if ( idSoundSystemLocal::useEFXReverb ) {
+					// what the listener makes echoes from about where the ears are, music and voices from
+					// nowhere (radio, PDA) don't
+					float send = 1.0f;
+					if ( tracedReverb ) {
+						if ( sound->listenerId == listenerPrivateId ) {
+							send = tracer->ReverbSend( 0.7f );
+						} else {
+							send = global ? 0.0f : tracer->ReverbSend( sound->realDistance );
+						}
+					}
+					tracer->SetFilter( send * acoustics.gain * ( suit ? 0.370467f : 1.0f ), acoustics.gainHF * ( suit ? 0.137246f : 1.0f ) );
+					alSource3i( chan->openalSource, AL_AUXILIARY_SEND_FILTER, listenerSlot, 0, tracer->GetFilter() );
+				}
+			} else if ( tracedFilters && !idSoundSystemLocal::useEFXReverb && idSoundSystemLocal::EFXAvailable > 0 ) {
+				alSourcei( chan->openalSource, AL_DIRECT_FILTER, AL_FILTER_NULL );
+			} else
+			// End of Code Modification - Ray Traced Sound
 			if (idSoundSystemLocal::useEFXReverb) {
 				if (enviroSuitActive) {
 					alSourcei(chan->openalSource, AL_DIRECT_FILTER, listenerFilters[0]);

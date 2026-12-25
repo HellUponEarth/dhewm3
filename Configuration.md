@@ -333,6 +333,10 @@ This can be configured with the following CVars:
 - `s_scaleDownAndClamp` Clamp and reduce volume of all sounds to prevent clipping or temporary
   downscaling by OpenAL's output limiter (default `1`)
 
+- `s_rayTracing` Trace sounds through the level: walls and doors muffle, sound bends around corners and rooms echo by
+  their size and materials. `0`: Off (default), `1`: On. See [Ray Traced Sound](docs/RayTracedSound.md) for the details
+  and the other `s_rt*` CVars.
+
 - `imgui_scale` Factor to scale ImGui menus by (especially relevant for HighDPI displays).
   Should be a positive factor like `1.5` or `2`; or `-1` (the default) to let dhewm3 automatically
   detect an appropriate factor.
