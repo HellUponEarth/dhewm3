@@ -3,7 +3,9 @@
 `python3 build.py WORKDIR [scale] [prop...]` models, bakes and textures the props in `PROPS` and writes a mod tree in
 `WORKDIR/mod`. Needs the Python packages bpy, numpy, scipy and pillow. No game data is read.
 
-- `city_doors.py`, `storage.py`, `seating.py`, `machines.py`: the models, built from code with `../kit.py`.
+- `city_doors.py`, `lift.py`, `gates.py`: doors. `storage.py`, `seating.py`, `furniture.py`, `office.py`, `desk.py`,
+  `machines.py`, `consoles.py`, `vending.py`, `washroom.py`, `wallgear.py`, `supplies.py`, `weapons.py`: everything else.
+  All are built from code with `../kit.py`. `../ase.py` writes the props whose original path ends in `.ase`.
 - `../skin.py`: wear, rust, grime and lettering from the baked maps. `rusty` in `PROPS` sets how old a prop looks.
 - Every prop keeps the original's path, size, collision and gui screens, but has its own material `d3r_models/city/<name>`,
   because the new texture layout doesn't fit the original materials, which other models share.
