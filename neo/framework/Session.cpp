@@ -461,7 +461,10 @@ void idSessionLocal::Shutdown() {
 	Stop();
 
 	if ( rw ) {
-		delete rw;
+		// Code Modification - Flesh Tearing: a plain delete left the world in the renderer's list, where the torn
+		// models that are freed after this looked for it: quitting with a torn body around crashed
+		renderSystem->FreeRenderWorld( rw );
+		// End of Code Modification - Flesh Tearing
 		rw = NULL;
 	}
 
