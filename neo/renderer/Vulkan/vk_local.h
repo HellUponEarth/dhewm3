@@ -865,6 +865,10 @@ const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
 const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
+// Code Modification - Shadow Memory: bits 27 to 31 are the light's bit in the shadow masks of a tile
+const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
+const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
+// End of Code Modification - Shadow Memory
 
 void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );
