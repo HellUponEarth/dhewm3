@@ -1,0 +1,138 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: puts the meshes of the bricks (op 0, one work group each) and the balls of single
+// drops (op 1) in the order of their regions, as vertexes of the scene. op 2: where each region ended up.
+#include "fluid_common.glsl"
+#include "vertex_format.glsl"
+layout( local_size_x = 64 ) in;
+
+const int RINGS = 4;		// two tips and three rings: a drop is a few pixels
+const int SEGMENTS = 6;
+
+uvec2 MeshStart( uint place ) {
+	return place < MAX_REGIONS * REGION_SLOTS ? meshSums[place >> 8u] + meshCounts[place] : uvec2( counters[C_TOTAL], counters[C_TOTAL2] );
+}
+
+void WriteVertex( uint at, vec3 p, vec3 n ) {
+	if ( at >= fp.limits.x ) {
+		return;
+	}
+	uint o = at * SCENE_VERTEX_WORDS;
+	outVertexes[o] = p.x;
+	outVertexes[o + 1u] = p.y;
+	outVertexes[o + 2u] = p.z;
+	// the material has no texture that needs real coordinates; these keep one usable
+	outVertexes[o + 3u] = ( p.x + p.z ) * ( 1.0 / 32.0 );
+	outVertexes[o + 4u] = ( p.y - p.z ) * ( 1.0 / 32.0 );
+	vec3 t0 = normalize( abs( n.z ) < 0.9 ? vec3( n.y, -n.x, 0.0 ) : vec3( 0.0, n.z, -n.y ) );
+	vec3 t1 = cross( n, t0 );
+	if ( PACKED_SCENE ) {
+		outVertexes[o + 5u] = PackDirection( n );
+		outVertexes[o + 6u] = PackDirection( t0 );
+		outVertexes[o + 7u] = PackDirection( t1 );
+	} else {
+		for ( int i = 0; i < 3; i++ ) {
+			outVertexes[o + 5u + i] = n[i];
+			outVertexes[o + 8u + i] = t0[i];
+			outVertexes[o + 11u + i] = t1[i];
+		}
+	}
+	outVertexes[o + SCENE_COLOR_WORD] = uintBitsToFloat( 0xffffffffu );
+}
+
+void WriteIndex( uint at, uint index ) {
+	if ( at < fp.limits.y ) {
+		outIndexes[at] = index;
+	}
+}
+
+// Sim::AddDrop: the ball of a single drop, stretched along its flight
+void Ball( uint i ) {
+	uvec2 mesh = dropMeshes[i];
+	if ( i >= counters[C_DROPS] || mesh.x == NONE ) {
+		return;
+	}
+	uint r = mesh.x / REGION_SLOTS;
+	uvec2 start = MeshStart( mesh.x ) + mesh.y * uvec2( 20u, 108u );
+	uint base = start.x - MeshStart( r * REGION_SLOTS ).x;
+	vec3 axis;
+	float k, reach;
+	BlobShape( drops[i].vel.xyz, false, axis, k, reach );
+	float size = fp.surface.z;
+	vec3 p = drops[i].pos.xyz * size;
+	float ball = BLOB_RADIUS * sqrt( 1.0 - pow( BLOB_ISO, 1.0 / 3.0 ) ) * size;
+	float len = ball * reach / BLOB_RADIUS;
+	vec3 u = SafeNormal( abs( axis.z ) < 0.9 ? cross( axis, vec3( 0.0, 0.0, 1.0 ) ) : cross( axis, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 w = cross( axis, u );
+	float big = max( ball, len );
+	atomicAdd( regions[r].hash, HashVertex( p ) + floatBitsToUint( len ) );
+	for ( int a = 0; a < 3; a++ ) {
+		atomicMin( regions[r].mins[a], int( floor( ( p[a] - big ) * 16.0 ) ) );
+		atomicMax( regions[r].maxs[a], int( ceil( ( p[a] + big ) * 16.0 ) ) );
+	}
+	WriteVertex( start.x, p + axis * len, axis );
+	WriteVertex( start.x + 1u, p - axis * len, -axis );
+	for ( int ring = 1; ring < RINGS; ring++ ) {
+		float a = 3.14159265 * float( ring ) / float( RINGS ), ca = cos( a ), sa = sin( a );
+		for ( int j = 0; j < SEGMENTS; j++ ) {
+			float b = 6.2831853 * float( j ) / float( SEGMENTS );
+			vec3 side = u * cos( b ) + w * sin( b );
+			WriteVertex( start.x + 2u + uint( ( ring - 1 ) * SEGMENTS + j ), p + axis * ( ca * len ) + side * ( sa * ball ),
+				normalize( axis * ( ca / len ) + side * ( sa / ball ) ) );
+		}
+	}
+	uint o = start.y;
+	uint last = base + 2u + uint( ( RINGS - 2 ) * SEGMENTS );
+	for ( uint j = 0u; j < uint( SEGMENTS ); j++ ) {
+		uint j1 = ( j + 1u ) % uint( SEGMENTS );
+		WriteIndex( o++, base );
+		WriteIndex( o++, base + 2u + j1 );
+		WriteIndex( o++, base + 2u + j );
+		WriteIndex( o++, base + 1u );
+		WriteIndex( o++, last + j );
+		WriteIndex( o++, last + j1 );
+		for ( uint ring = 0u; ring < uint( RINGS - 2 ); ring++ ) {
+			uint a0 = base + 2u + ring * uint( SEGMENTS ), b0 = a0 + uint( SEGMENTS );
+			WriteIndex( o++, a0 + j );
+			WriteIndex( o++, a0 + j1 );
+			WriteIndex( o++, b0 + j1 );
+			WriteIndex( o++, a0 + j );
+			WriteIndex( o++, b0 + j1 );
+			WriteIndex( o++, b0 + j );
+		}
+	}
+}
+
+void main() {
+	if ( pc.op == 1u ) {
+		Ball( gl_GlobalInvocationID.x );
+		return;
+	}
+	if ( pc.op == 2u ) {
+		uint r = gl_GlobalInvocationID.x;
+		if ( r >= MAX_REGIONS || regions[r].key == 0u ) {
+			return;
+		}
+		uvec2 first = MeshStart( r * REGION_SLOTS ), end = MeshStart( ( r + 1u ) * REGION_SLOTS );
+		regions[r].first = first;
+		// one that didn't fit is left out as a whole
+		regions[r].count = end.x > fp.limits.x || end.y > fp.limits.y ? uvec2( 0u ) : end - first;
+		return;
+	}
+	uint slot = brickList[gl_WorkGroupID.x];
+	uvec4 mesh = bricks[slot].mesh;
+	if ( mesh.x == 0u ) {
+		return;
+	}
+	uint place = uint( bricks[slot].coord.w );
+	uvec2 start = MeshStart( place );
+	uint base = start.x - MeshStart( place / REGION_SLOTS * REGION_SLOTS ).x;
+	for ( uint i = gl_LocalInvocationID.x; i < mesh.x; i += 64u ) {
+		vec4 v = scratchVertexes[mesh.z + i];
+		WriteVertex( start.x + i, v.xyz, UnpackDirection( v.w ) );
+	}
+	for ( uint i = gl_LocalInvocationID.x; i < mesh.y; i += 64u ) {
+		WriteIndex( start.y + i, base + scratchIndexes[mesh.w + i] );
+	}
+}
+// End of Code Modification - GPU Blood Fluid

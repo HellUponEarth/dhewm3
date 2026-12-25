@@ -740,6 +740,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
 	renderer/Vulkan/vk_gas.cpp	# Code Modification - Volumetric Gas
+	renderer/Vulkan/vk_fluid.cpp	# Code Modification - GPU Blood Fluid
 	renderer/Vulkan/vk_gas_effects.cpp	# Code Modification - Volumetric Gas
 	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering

@@ -24,6 +24,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // Code Modification - Blood Fluid: see FluidSim.h
 #include "FluidSim.h"
+#include "FluidGpu.h"	// Code Modification - GPU Blood Fluid
 
 #include <math.h>
 #include <string.h>
@@ -382,7 +383,7 @@ int TriMesh::Gather( const Vec3 &p0, const Vec3 &p1, float radius, int *list, in
 }
 
 // ---- simulation ----
-Sim::Sim( int threads ) : pool( new Pool( std::max( 1, threads ) ) ), cols( NULL ), limitScale( 1.0f ), incomingRate( 0.0f ), freshVerts( 0.0f ), cellSizeUsed( 0.0f ), rng( 12345 ), clock( 0.0f ), numBricks( 0 ), numSlots( 0 ), meshCell( 0.0f ) {
+Sim::Sim( int threads ) : pool( new Pool( std::max( 1, threads ) ) ), cols( NULL ), limitScale( 1.0f ), incomingRate( 0.0f ), freshVerts( 0.0f ), cellSizeUsed( 0.0f ), elsewhere( 0 ), rng( 12345 ), clock( 0.0f ), numBricks( 0 ), numSlots( 0 ), meshCell( 0.0f ) {
 	memset( &stats, 0, sizeof( stats ) );
 	threadTouches.resize( pool->NumThreads() );
 }
@@ -404,6 +405,7 @@ void Sim::Reset() {
 	brickTable.clear();
 	freeSlots.clear();
 	numSlots = 0;
+	elsewhere = 0;
 	limitScale = 1.0f;
 	incomingRate = freshVerts = 0.0f;
 	gone.clear();
@@ -422,10 +424,10 @@ void Sim::Spawn( const std::vector<Emit> &emits, float dt ) {
 		const Emit &em = emits[e];
 		// Resting blood makes room in time (Recycle), so this only matters while nearly all blood is in motion.
 		// Then thin out instead of cutting off: every wound still bleeds a little.
-		float room = ( limit - (float)parts.size() ) / ( 0.12f * limit );
+		float room = ( limit - (float)( elsewhere + parts.size() ) ) / ( 0.12f * limit );
 		float want = em.count * ClampF( room, 0.0f, 1.0f );
 		int count = (int)want + ( Random() < want - (int)want ? 1 : 0 );
-		count = std::min( count, limit - (int)parts.size() );
+		count = std::min( count, limit - elsewhere - (int)parts.size() );
 		Vec3 dir = Normal( em.dir );
 		Vec3 side = Normal( fabsf( dir.z ) < 0.9f ? Cross( dir, Vec3( 0.0f, 0.0f, 1.0f ) ) : Cross( dir, Vec3( 1.0f, 0.0f, 0.0f ) ) );
 		Vec3 up = Cross( side, dir );
@@ -969,7 +971,7 @@ void Sim::Finish( Particle &p, const Contact &c, bool hit, float dt, std::vector
 	uint64_t key = Mix( PackCell( FloorI( place.x * inv ), FloorI( place.y * inv ), FloorI( place.z * inv ) ) ) ^ ( (uint64_t)( k ? k->id + 2 : 1 ) << 1 );
 	if ( key != p.stainKey ) {
 		p.stainKey = key;
-		TouchEvent t = { p.p - c.n * RADIUS, place, c.n, before - surface, c.collider, 1.0f };
+		TouchEvent t = { p.p - c.n * RADIUS, place, c.n, before - surface, k ? k->id : -1, k && !k->mesh, 1.0f };
 		touches.push_back( t );
 	}
 
@@ -1025,7 +1027,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 		Vec3 a( fabsf( t.normal.x ), fabsf( t.normal.y ), fabsf( t.normal.z ) );
 		uint64_t side = a.x > a.y && a.x > a.z ? ( t.normal.x > 0.0f ? 1 : 2 ) : ( a.y > a.z ? ( t.normal.y > 0.0f ? 3 : 4 ) : ( t.normal.z > 0.0f ? 5 : 6 ) );
 		// by the game's id: the index of a collider changes whenever another one comes into range
-		side |= (uint64_t)( t.collider < 0 ? 0 : ( *cols )[t.collider].id + 1 ) << 4;
+		side |= (uint64_t)( t.collider + 1 ) << 4;
 		StainCell *cell[2];
 		for ( int l = 0; l < 2; l++ ) {
 			const float inv = 1.0f / ( l ? STAIN_COARSE : STAIN_FINE );
@@ -1038,7 +1040,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 			}
 			cell[l] = &c;
 		}
-		const bool body = t.collider >= 0 && !( *cols )[t.collider].mesh;
+		const bool body = t.body;
 		cell[0]->amount += t.amount;
 		cell[1]->amount += t.amount;
 		float size = 0.0f;
@@ -1058,7 +1060,7 @@ void Sim::MakeStains( const std::vector<TouchEvent> &touches, std::vector<Stain>
 			s.normal = t.normal;
 			s.velocity = t.velocity;
 			s.size = size;
-			s.collider = t.collider < 0 ? -1 : ( *cols )[t.collider].id;
+			s.collider = t.collider;
 			stains.push_back( s );
 		}
 	}
@@ -1100,6 +1102,27 @@ void Sim::Recycle( int incoming, const Vec3 &viewOrigin ) {
 	for ( size_t i = 0; i < oldest.size(); i++ ) {
 		parts[oldest[i].second].recycled = true;
 	}
+}
+
+// a collider in sub step s
+Collider Sim::ColliderAt( const Collider &full, int s, int steps ) {
+	Collider c = full;
+	if ( !full.moved ) {
+		return c;
+	}
+	float f0 = (float)s / steps, f1 = (float)( s + 1 ) / steps;
+	c.prevOrigin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f0;
+	c.origin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f1;
+	for ( int side = 0; side < 2; side++ ) {
+		Vec3 *out = side ? c.axis : c.prevAxis;
+		float f = side ? f1 : f0;
+		// blended and made square again: good enough for the few degrees of one frame
+		out[0] = Normal( full.prevAxis[0] + ( full.axis[0] - full.prevAxis[0] ) * f );
+		Vec3 y = full.prevAxis[1] + ( full.axis[1] - full.prevAxis[1] ) * f;
+		out[1] = Normal( y - out[0] * Dot( y, out[0] ) );
+		out[2] = Cross( out[0], out[1] );
+	}
+	return c;
 }
 
 void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector<Collider> &colliders,
@@ -1149,23 +1172,7 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 	std::vector<Collider> sub = colliders;
 	for ( int s = 0; s < steps; s++ ) {
 		for ( size_t i = 0; i < sub.size(); i++ ) {
-			const Collider &full = colliders[i];
-			if ( !full.moved ) {
-				continue;
-			}
-			Collider &c = sub[i];
-			float f0 = (float)s / steps, f1 = (float)( s + 1 ) / steps;
-			c.prevOrigin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f0;
-			c.origin = full.prevOrigin + ( full.origin - full.prevOrigin ) * f1;
-			for ( int side = 0; side < 2; side++ ) {
-				Vec3 *out = side ? c.axis : c.prevAxis;
-				float f = side ? f1 : f0;
-				// blended and made square again: good enough for the few degrees of one frame
-				out[0] = Normal( full.prevAxis[0] + ( full.axis[0] - full.prevAxis[0] ) * f );
-				Vec3 y = full.prevAxis[1] + ( full.axis[1] - full.prevAxis[1] ) * f;
-				out[1] = Normal( y - out[0] * Dot( y, out[0] ) );
-				out[2] = Cross( out[0], out[1] );
-			}
+			sub[i] = ColliderAt( colliders[i], s, steps );
 		}
 		cols = &sub;
 		SubStep( dt );
@@ -1215,19 +1222,176 @@ void Sim::Step( float seconds, const std::vector<Emit> &emits, const std::vector
 	stats.msec += ( msec - stats.msec ) * 0.1f;
 	stats.particles = (int)parts.size();
 	stats.awake = awake;
-	// The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
-	// the graphics card gets them, and neither shows up in the time measured here.
-	// While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
-	// lowering it further would end with next to no blood.
+	AdjustLimit( (int)parts.size() );
+	cols = NULL;
+}
+
+// The machine decides how much blood it can afford. New vertices count too: the main thread copies them and
+// the graphics card gets them, and neither shows up in the time measured here.
+// While there is still more blood than the last limit allows, that limit has not shown yet what it saves:
+// lowering it further would end with next to no blood.
+void Sim::AdjustLimit( int particles ) {
 	if ( stats.msec > settings.maxMsec || freshVerts > MAX_FRESH_VERTS ) {
-		if ( (float)parts.size() < 1.02f * settings.maxParticles * limitScale ) {
+		if ( (float)particles < 1.02f * settings.maxParticles * limitScale ) {
 			limitScale = std::max( MIN_LIMIT_SCALE, limitScale * 0.99f );
 		}
 	} else if ( stats.msec < settings.maxMsec * 0.85f && freshVerts < MAX_FRESH_VERTS * 0.85f ) {
 		limitScale = std::min( 1.0f, limitScale * 1.006f );
 	}
-	cols = NULL;
 }
+
+// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////////
+// Step() in two halves around the graphics card, which does what lies between them. The random numbers, limits and stains are
+// made by the code above, so both ways bleed the same.
+
+static inline void Put( float out[4], const Vec3 &v, float w ) {
+	out[0] = v.x;
+	out[1] = v.y;
+	out[2] = v.z;
+	out[3] = w;
+}
+
+bool Sim::GpuTick( float seconds ) {
+	clock += seconds;
+	return FloorI( clock / DRY_TICK ) != FloorI( ( clock - seconds ) / DRY_TICK );
+}
+
+// present: drops that may be on the graphics card when the packet gets there
+void Sim::GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit> &emits, const std::vector<Collider> &colliders,
+		const std::vector<uint32_t> &colliderMeshes, int present, const GpuResult &last ) {
+	out.steps = (int)ClampF( ceilf( seconds / SUB_STEP - 0.01f ), 1.0f, (float)MAX_SUB_STEPS );
+	out.dt = std::min( seconds / out.steps, SUB_STEP * 1.25f );
+
+	parts.clear();
+	elsewhere = present;
+	Spawn( emits, seconds );	// also sets the limit
+	out.drops.resize( parts.size() );
+	for ( size_t i = 0; i < parts.size(); i++ ) {
+		const Particle &p = parts[i];
+		GpuDrop &d = out.drops[i];
+		Put( d.pos, p.p, 0.0f );
+		Put( d.vel, p.v, 0.0f );
+		Put( d.normal, p.n, p.hang );
+		Put( d.shownPos, p.shownPos, p.run );
+		Put( d.shape, p.shownShape, 1.0f );
+		Put( d.old, p.old, p.density );
+		d.bits[0] = p.seed;
+		d.bits[1] = d.bits[2] = d.bits[3] = 0;
+	}
+	int incoming = 0;
+	for ( size_t i = 0; i < emits.size(); i++ ) {
+		incoming += emits[i].count;
+	}
+
+	// Recycle() with the numbers of the last result: from which bucket on resting blood has to go
+	const int limit = std::max( 1, stats.limit );
+	incomingRate += ( incoming - incomingRate ) * 0.2f;
+	const int ahead = (int)std::min( incomingRate * RECYCLE_TIME * 60.0f, 0.35f * limit );
+	int excess = present + (int)parts.size() + ahead - (int)( 0.85f * limit ) - last.recycled;
+	out.recycleBucket = (float)GPU_HISTOGRAM;
+	out.recycleShare = 0.0f;
+	for ( int b = GPU_HISTOGRAM - 1; b >= 0 && excess > 0; b-- ) {
+		const int here = (int)last.histogram[b];
+		if ( here == 0 ) {
+			continue;
+		}
+		out.recycleBucket = (float)b;
+		out.recycleShare = std::min( 1.0f, (float)excess / here );
+		excess -= here;
+	}
+	parts.clear();
+	elsewhere = 0;
+
+	out.numColliders = (int)colliders.size();
+	out.colliders.resize( colliders.size() * out.steps );
+	for ( int s = 0; s < out.steps; s++ ) {
+		for ( size_t i = 0; i < colliders.size(); i++ ) {
+			const Collider c = ColliderAt( colliders[i], s, out.steps );
+			GpuCollider &g = out.colliders[s * colliders.size() + i];
+			Put( g.halfExtents, c.halfExtents, c.moved ? 1.0f : 0.0f );
+			Put( g.origin, c.origin, 0.0f );
+			Put( g.prevOrigin, c.prevOrigin, 0.0f );
+			for ( int a = 0; a < 3; a++ ) {
+				Put( g.axis[a], c.axis[a], 0.0f );
+				Put( g.prevAxis[a], c.prevAxis[a], 0.0f );
+			}
+			Put( g.mins, c.mins, 0.0f );
+			Put( g.maxs, c.maxs, 0.0f );
+			g.mesh[0] = colliderMeshes[i * 2];
+			g.mesh[1] = colliderMeshes[i * 2 + 1];
+			g.mesh[2] = c.mesh ? 1 : 0;
+			g.mesh[3] = (uint32_t)( c.id + 2 );
+		}
+	}
+}
+
+void Sim::GpuResultEnd( const GpuResult &r, std::vector<Stain> &stains ) {
+	std::vector<TouchEvent> touches( r.touches.size() );
+	for ( size_t i = 0; i < r.touches.size(); i++ ) {
+		const GpuTouch &g = r.touches[i];
+		TouchEvent &t = touches[i];
+		uint32_t id;
+		memcpy( &id, &g.pos[3], 4 );
+		t.pos = Vec3( g.pos );
+		t.place = Vec3( g.place );
+		t.normal = Vec3( g.normal );
+		t.velocity = Vec3( g.velocity );
+		t.collider = (int)id - 2;
+		t.body = g.place[3] != 0.0f;
+		t.amount = 1.0f;
+	}
+	MakeStains( touches, stains );
+	stats.particles = r.drops;
+	stats.awake = r.awake;
+	stats.verts = r.verts;
+	stats.surfaces = (int)r.regions.size();
+	stats.msec += ( r.msec - stats.msec ) * 0.1f;
+	freshVerts = 0.0f;		// they never leave the graphics card
+	AdjustLimit( r.drops );
+}
+
+// triangles, the hash of their cells and the lists of the cells, as fluid_collide.comp reads them
+void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
+	out.tris.resize( mesh.tris.size() );
+	for ( size_t i = 0; i < mesh.tris.size(); i++ ) {
+		const TriMesh::Tri &t = mesh.tris[i];
+		GpuTri &g = out.tris[i];
+		Put( g.a, t.a, t.n.x );
+		Put( g.b, t.b, t.n.y );
+		Put( g.c, t.c, t.n.z );
+		Put( g.d, Vec3( t.d, ( t.flags & TRI_KILLS ) ? 1.0f : 0.0f, 0.0f ), 0.0f );
+	}
+	out.refs.resize( mesh.refs.size() );
+	for ( size_t i = 0; i < mesh.refs.size(); i++ ) {
+		out.refs[i] = out.firstTri + (uint32_t)mesh.refs[i];
+	}
+	// the graphics card has no 64 bit numbers everywhere, so this table has a key and a hash of its own
+	out.mask = mesh.mask;
+	out.cells.assign( mesh.table.size() * 4, 0 );
+	for ( size_t i = 0; i < mesh.table.size(); i++ ) {
+		const TriMesh::Cell &c = mesh.table[i];
+		if ( c.count == 0 ) {
+			continue;
+		}
+		int x, y, z;
+		UnpackCell( c.key, x, y, z );
+		uint32_t h = ( (uint32_t)x * 73856093u ) ^ ( (uint32_t)y * 19349663u ) ^ ( (uint32_t)z * 83492791u );
+		h ^= h >> 16;
+		h *= 0x85ebca6bu;
+		h ^= h >> 13;
+		h *= 0xc2b2ae35u;
+		h ^= h >> 16;
+		h &= out.mask;
+		while ( out.cells[h * 4 + 3] ) {
+			h = ( h + 1 ) & out.mask;
+		}
+		out.cells[h * 4] = ( (uint32_t)x & 0xffff ) | ( (uint32_t)y << 16 );
+		out.cells[h * 4 + 1] = (uint32_t)z & 0xffff;
+		out.cells[h * 4 + 2] = out.firstRef + (uint32_t)c.first;
+		out.cells[h * 4 + 3] = (uint32_t)c.count;
+	}
+}
+// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////////
 
 // ---- surface ----
 // how far a particle's ball is squeezed or stretched, and along what

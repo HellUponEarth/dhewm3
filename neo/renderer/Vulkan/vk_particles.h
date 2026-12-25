@@ -65,6 +65,7 @@ void	VK_Gas_MoveStageSprite( int gasStage, int index, int cycle, idDrawVert *ver
 int		VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g );
 void	VK_Gas_MoveSmokeSprite( const idParticleStage *stage, const particleGen_t *g, idDrawVert *verts, int numVerts );
 void	VK_Gas_LevelChanged( void );
+void	VK_Fluid_FrontEnd( void );	// Code Modification - GPU Blood Fluid: which blood surface this frame shows
 // End of Code Modification - Volumetric Gas
 
 #else // !D3_VULKAN
@@ -80,6 +81,7 @@ inline int VK_Gas_TakeSmoke( const idParticleStage *, const particleGen_t * ) { 
 inline void VK_Gas_MoveSmokeSprite( const idParticleStage *, const particleGen_t *, idDrawVert *, int ) {}
 inline void VK_Gas_LevelChanged( void ) {}
 // End of Code Modification - Volumetric Gas
+inline void VK_Fluid_FrontEnd( void ) {}	// Code Modification - GPU Blood Fluid
 
 #endif // D3_VULKAN
 

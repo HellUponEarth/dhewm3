@@ -1044,7 +1044,8 @@ void idInteraction::AddActiveInteraction( void ) {
 				&& sint->shader->Coverage() != MC_TRANSLUCENT
 				// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
 				// draw the whole surface instead, their textures leave what is outside the light alone.
-				&& ( sint->ambientTris->pose || ( !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) ) ) {
+				&& ( sint->ambientTris->pose || sint->ambientTris->gpuMesh	// Code Modification - GPU Blood Fluid: + gpuMesh, there is nothing here to cut
+					|| ( !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) ) ) {
 				// End of Code Modification - GPU Skinning
 				const idMaterial *shader = sint->shader;
 				R_GlobalShaderOverride( &shader );

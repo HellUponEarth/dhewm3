@@ -1,0 +1,50 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: Sim::BuildNeighbours
+#include "fluid_common.glsl"
+layout( local_size_x = 64 ) in;
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if ( i >= counters[C_DROPS] ) {
+		return;
+	}
+	uint flags = drops[i].bits.y;
+	if ( ( flags & DROP_DEAD ) != 0u ) {
+		return;
+	}
+	vec3 p = drops[i].pos.xyz;
+	ivec3 cell = ivec3( floor( p * ( 1.0 / H ) ) );
+	bool takesPart = ( flags & DROP_ASLEEP ) == 0u;
+	if ( !takesPart ) {
+		// at rest it only takes part when something moves next to it, or was there and dried up
+		for ( int k = 0; k < 27 && !takesPart; k++ ) {
+			uint b = GridBucket( cell + ivec3( k % 3, ( k / 3 ) % 3, k / 9 ) - 1 );
+			takesPart = grid[G_AWAKE + b] + grid[G_GONE + b] != 0u;
+		}
+	}
+	if ( !takesPart ) {
+		drops[i].bits.y = flags & ~DROP_ACTIVE;
+		return;
+	}
+	float density = 0.0;
+	uint num = 0u;
+	for ( int k = 0; k < 27 && num < MAX_NEIGHBOURS; k++ ) {
+		uint b = GridBucket( cell + ivec3( k % 3, ( k / 3 ) % 3, k / 9 ) - 1 );
+		uint o = GridStart( b );
+		uint end = o + grid[G_CURSOR + b];
+		for ( ; o < end && num < MAX_NEIGHBOURS; o++ ) {
+			vec4 other = gridItems[o];
+			vec3 d = other.xyz - p;
+			float r2 = dot( d, d );
+			if ( r2 < H * H && floatBitsToUint( other.w ) != i ) {
+				float q = 1.0 - sqrt( r2 ) * ( 1.0 / H );
+				density += q * q;
+				num++;
+			}
+		}
+	}
+	drops[i].old.w = density;
+	drops[i].bits.y = ( flags & ~DROP_LONE ) | DROP_ACTIVE | ( num == 0u ? DROP_LONE : 0u );
+}
+// End of Code Modification - GPU Blood Fluid

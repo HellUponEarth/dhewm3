@@ -1194,6 +1194,7 @@ void R_RenderView( viewDef_t *parms ) {
 	R_AddLightSurfaces();
 
 	VK_Gas_FrontEnd( tr.viewDef );	// Code Modification - Volumetric Gas: before the particle models are made
+	VK_Fluid_FrontEnd();	// Code Modification - GPU Blood Fluid
 
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists

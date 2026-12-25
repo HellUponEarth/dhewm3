@@ -691,6 +691,14 @@ float VK_Graph_GasMs( void ) {
 }
 // End of Code Modification - Volumetric Gas
 
+// Code Modification - GPU Blood Fluid: the same for r_vkBloodFluidMs
+static float vkFluidPassMs;
+
+float VK_Graph_FluidMs( void ) {
+	return vkFluidPassMs;
+}
+// End of Code Modification - GPU Blood Fluid
+
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
 	if ( target <= 0.0f ) {
@@ -745,6 +753,14 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		}
 	}
 	// End of Code Modification - Volumetric Gas
+	// Code Modification - GPU Blood Fluid
+	vkFluidPassMs = 0.0f;
+	for ( int i = 0; i < used; i++ ) {
+		if ( vkg.spanNames[frameIndex][i] && !idStr::Cmpn( vkg.spanNames[frameIndex][i], "blood", 5 ) ) {
+			vkFluidPassMs += spanMs[i];
+		}
+	}
+	// End of Code Modification - GPU Blood Fluid
 	// Code Modification - Vulkan Renderer Pass Times: the average per pass name (a pass of several views
 	// adds up) over r_vkPassTimes frames, sorted by cost
 	{
