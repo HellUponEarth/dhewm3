@@ -6,7 +6,7 @@ Needs Python packages bpy, numpy, scipy and pillow. No game data is read. The fi
 """
 import importlib, os, subprocess, sys
 import numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.dirname(HERE)]
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), 'monster')]
 D = 'models/mapobjects/doors/'; GUI, GUI2, GLOW, LOCK = 'textures/common/entitygui', 'textures/common/entitygui2', D+'mcitydoorframeglow', D+'doorlocklightg'
 SLATE, SAND = (62, 70, 80), (122, 116, 100)
 
@@ -39,7 +39,27 @@ def label(z, at=0):
     """warning label on the jar's front: yellow blocks with print on top"""
     return [(BLK*4, '-y', at, z, 3.1, Y1), ('CAUTION', '-y', at-.5, z+.85, .62, K1), ('LABOR B', '-y', at-.4, z+.1, .5, K1), ('MARS CITY 04-1187', '-y', at, z-.55, .3, K1), ('KEEP CONTAINER CLOSED', '-y', at, z-.95, .24, K1)]
 
+INK, PALE, ORANGE = (24, 24, 24), (196, 196, 190), (206, 116, 44)
+def laptop_print():
+    """letters on the keys, in the places that office.laptop() gives them, and the name on the lid"""
+    for k, (n, row) in enumerate(((14, 'EFFFFFFFFFFFFF'), (14, '`1234567890-=<'), (13, '>QWERTYUIOP[]'), (12, '^ASDFGHJKL;#'), (11, '^ZXCVBNM,.^'))):
+        if k: yield from ((c, '+z', -8.0+(i+.5)*10.9/n-.16, 2.86-k*.92-.25, .3, PALE) for i, c in enumerate(row))
+    for k, row in enumerate(('789', '456', '123')): yield from ((c, '+z', 3.86+i*.82, 2.86-(k+2)*.92-.25, .3, PALE) for i, c in enumerate(row))
+    yield from (('UAC', '+y', 0, 19.9, 1.9, ORANGE), ('FIELD UNIT 023', '+y', 0, 11.4, .6, ORANGE), ('PROPERTY OF UNION AEROSPACE CORP', '+y', 0, 10.4, .3, PALE))
+def phone_print():
+    """digits and line names on the telephone's keys"""
+    for r, row in enumerate(('123', '456', '789', '*0#')): yield from ((c, '+z', -6.25+i*1.55, -.36-r*1.42, .62, INK) for i, c in enumerate(row))
+    yield from ((t, '+z', -.15, .06-r*1.27, .4, INK) for r, t in ((0, 'HOLD'), (4, 'MUTE')))
+    yield from (('MARS CITY', '+z', -6.0, -6.85, .4, PALE), ('EXT 4117', '+z', 5.9, -6.9, .42, PALE))
+# where the game's own animated versions of two things have their joints and lie: joints (name, parent, place, turn), turn, move, scale
+HELD_CHAIR = ('models/md5/props/soft_desk_chair2.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0))], [[1, 0, 0], [0, 0, 1], [0, -1, 0]], (-.1601, .8, -1.2411), 1.04134, None)
+HELD_PDA = [('models/md5/items/pda_world/worldpda.md5mesh', [('origin', -1, (0, 0, 0), (0, 0, 0)), ('body', 0, (.7002664208, -2.53317976, 3.1468992233), (0, 0, 0))], [[-.60832, .37545, .69928], [.72757, .61585, .30228], [-.31716, .69265, -.6478]], (2.5021, -1.7128, 6.8392), .61626, GUI2),
+            ('models/md5/chars/receptionist/marscity/receptioncin1_smallpda.md5mesh', [('origin', -1, (0, 0, 0), (-.7071067095, 0, 0)), ('pda', 0, (109.2047119141, -14.3112783432, -5.586607933), (.6606329679, .3466621935, -.4100313485))], [[.36367, .90552, .21859], [.88543, -.40893, .22088], [.2894, .11322, -.95049]], (109.2047, -14.3113, -5.5866), .8, GUI2)]
+
 # file: module, function, argument, texture size, how rusty, collision boxes, extra panels, materials {variant: original names}, colours
+COM = 'models/mapobjects/com/modconsole'
+CONSOLE = dict(rusty=1.15, solid=[((-32, -4, 0), (32, 24, 32)), ((-32, -24, 28), (32, -4, 32)), ([(-4, 32), (24, 32), (24, 56), (14, 56), (4, 36)], -32, 32)], skins={'': None}, old=None, paint={'': (66, 74, 82)}, frame=(98, 104, 108), lamp=(110, 160, 164), glow=(.09, .36, .40), look=dict(accent=(168, 72, 20)))
+WASH = 'models/mapobjects/washroom/'
 PROPS = {
     'mcitydoor': dict(path=D+'mcitydoor.lwo', make=('city_doors', 'leaf'), size=2048, rusty=1.15, turn=True, mirror=True, solid=[((-32, -1.9, 0), (32, 1.9, 112))],
         cuts=[(1, 18.6), (2, 33), (2, 97), (2, 60)], skins={'': None, '_hangar': 'skins/mcitydoor_hangar'}, old=D+'mcitydoortex', paint={'': SLATE, '_hangar': (120, 84, 36)}, frame={'': (140, 148, 134), '_hangar': (104, 104, 98)}),
@@ -85,11 +105,49 @@ PROPS = {
         panels=[], quads=[(GUI, (-13.1, -8.4, 5.5), (13.1, -8.4, 5.5), (13.1, -5.4, 24.1), (-13.1, -5.4, 24.1))]),
     'swinglight1b': dict(zoom=2, path='models/mapobjects/swinglights/swinglight1b.lwo', make=('desk', 'tube'), size=1024, rusty=1.3, solid=[((-2, -57, -77.5), (2, -4, -73.5))], skins={'': None}, old=None, paint={'': (120, 120, 116)}, frame=(118, 120, 118), glow=(1, .96, .86),
         quads=[('textures/sfx/flare', (-.3, -16, -78.1), (.3, -16, -78.1), (.3, -48, -78.1), (-.3, -48, -78.1))]),
+    'laptop': dict(zoom=3, path=FILL+'laptop.lwo', make=('office', 'laptop'), size=2048, rusty=.8, plastic=True, solid=[([(-9.6, 4), (6, 4), (8.8, 26.6), (-9.6, 5.8)], -12, 12)], skins={'': None}, old=None, paint={'': (104, 104, 100)}, frame=(86, 88, 90), lamp=(30, 150, 60), glow=(.05, .8, .2),
+        quads=[(GUI, (-10.6, 5.1, 6.8), (10.6, 5.1, 6.8), (10.6, 7.3, 24.4), (-10.6, 7.3, 24.4))], decals=list(laptop_print())),
+    'phone': dict(zoom=3, path=FILL+'phone.ase', make=('office', 'phone'), size=1024, rusty=.8, plastic=True, solid=[([(-7.8, .3), (7.8, .3), (7.8, 7), (5.2, 8.6), (-7.4, 2)], -8.9, 8.9)], skins={'': None}, old=None, paint={'': (92, 95, 98)}, frame=(84, 87, 91), lamp=(206, 204, 196), decals=list(phone_print())),
+    'chair2': dict(zoom=1.5, path='models/mapobjects/base/chairs/chair2.ase', make=('office', 'chair'), size=2048, rusty=.7, solid=[((-12.7, -13.9, 0), (12.7, 14.8, 19.2)), ((-9.6, 6, 19.2), (9.6, 14.8, 43.8))], skins={'': None}, old=None, paint={'': (44, 45, 47)}, frame=(112, 114, 116), lamp=(128, 142, 126), soft=True, held=[HELD_CHAIR]),
+    'pda_world': dict(zoom=5, path='models/items/pda/pda_world.lwo', make=('office', 'tablet'), size=1024, rusty=.8, plastic=True, solid=[((-4.9, -7.6, 0), (4.9, 6.8, 2.4))], skins={'': None}, old=None, paint={'': (112, 108, 92)}, frame=(62, 68, 80), lamp=(190, 188, 178),
+        quads=[(GUI, (-3.5, -2.7, 1.44), (3.5, -2.7, 1.44), (3.5, 5.1, 1.44), (-3.5, 5.1, 1.44))], decals=[('UAC', '+z', -3.0+.9, 5.75, .3, INK), ('PERSONAL DATA ASSISTANT', '+z', -.05, -3.63, .17, INK)], held=HELD_PDA),
+    'sodamachine': dict(path=FILL+'sodamachine.lwo', make=('vending', 'soda'), size=2048, rusty=1.1, solid=[((-19, -15, 0), (20, 15, 85))], skins={'': None, 'sq': 'skins/sodamachinesq'}, old=None, paint={'': (108, 20, 14), 'sq': (52, 100, 22)}, frame=(78, 80, 82), lamp=(214, 210, 200), glow=(.35, .32, .26), quads=('vending', 'soda_panels'),
+        decals=[('EXACT CHANGE', '-y', 13.7, 65.75, .5, PALE), ('PUSH', '-y', -5.8, 17.3, .7, PALE), ('NO STEP', '-y', -6, 9.7, .4, PALE)]),
+    'snackmachine': dict(path=FILL+'snackmachine.lwo', make=('vending', 'snacks'), size=2048, rusty=1.05, solid=[((-26.9, -13, 0), (26.9, 21.8, 98)), ((-18, -21.5, 12), (18, -13, 98)), ((-21, 21.8, 0), (21, 29, 95)), ((-7.7, -28, 30), (7.7, -21.5, 47))], skins={'': None}, old=None, paint={'': (44, 66, 90)}, frame=(96, 98, 98), lamp=(178, 180, 172), quads=('vending', 'snack_panels'),
+        decals=[('PUSH', '-y', 0, 19.4, 1.0, PALE), ('UAC', '+y', 0, 80, 5, (70, 72, 74)), ('MARS CITY CATERING', '+y', 0, 76, 1.2, (70, 72, 74)), ('5 CR', '-y', 14.5, 41, 1.6, PALE)]),
+    'infokiosk2': dict(path='models/mapobjects/kiosk/infokiosk2.lwo', make=('vending', 'terminal'), size=2048, rusty=1.1, solid=[((-19, -17, 0), (19, 13.5, 92)), ((-17, -25.5, 38), (17, -17, 53))], skins={'': None}, old=None, paint={'': (108, 104, 78)}, frame=(92, 98, 104), lamp=(160, 190, 200), glow=(.10, .45, .55), quads=('vending', 'terminal_panels'),
+        decals=[('UAC', '+x', -4, 57.5, 3, PALE), ('UAC', '-x', 4, 57.5, 3, PALE), ('CAUTION', '+x', -2, 36, 1.5, ORANGE), ('CAUTION', '-x', 2, 36, 1.5, ORANGE), ('INSERT ID', '-y', 11.4, 46.9, .5, INK)]),
+    'deltakiosk': dict(path='models/mapobjects/deltakiosk/deltakiosk.lwo', make=('vending', 'booth'), size=2048, rusty=1.0, solid=[([(-1, 0), (21.8, 0), (21.8, 102), (-1, 102)], -1, 21.8), ([(-21.8, 0), (-1, 0), (-1, 102), (-21.8, 102)], 9, 21.8), ([(9, 0), (21.8, 0), (21.8, 102), (9, 102)], -21.8, -1)], skins={'': None}, old=None, paint={'': (62, 84, 104)}, frame=(84, 88, 92), lamp=(120, 170, 200), glow=(.12, .42, .75), quads=('vending', 'booth_panels'),
+        decals=[('UAC PUBLIC INFORMATION', s, a, 36.2, 1.5, PALE) for s, a in (('+x', 0), ('+y', 0))]),
+    'toolchest': dict(path=FILL+'toolchest.lwo', make=('vending', 'toolchest'), size=2048, rusty=1.6, solid=[((-20.6, -10.2, 0), (20.6, 10.6, 69.6))], skins={'': None}, old=None, paint={'': (104, 25, 20)}, frame=(88, 90, 90), lamp=(196, 190, 170),
+        decals=[('MAINTENANCE', '+x', 1, 60, 3, PALE), ('MAINTENANCE', '-x', -1, 60, 3, PALE), ('07', '+x', 1, 53, 6, PALE), ('07', '-x', -1, 53, 6, PALE)]),
+    'bsink': dict(zoom=1.6, path=WASH+'bsink.ase', make=('washroom', 'sink'), size=2048, rusty=.9, plastic=True, solid=[((-12.3, -26.5, 17), (12.3, 0, 22.6)), ((-8, -20, 9.4), (8, -2, 17)), ((-4.7, -13.6, 0), (4.7, 0, 9.4))], skins={'': None}, old=None, paint={'': (186, 185, 178)}, frame=(96, 98, 98), lamp=(30, 70, 130),
+        look=dict(accent=(140, 24, 16), gloss=.16, stains=[((0, -9.5, 18), (2.6, 2.6, 5.5), (92, 66, 34), .75), ((0, -13, 12.9), (4.6, 4.0, 1.7), (74, 52, 28), .8), ((0, -4, 22.6), (6.5, 2.4, .8), (104, 82, 50), .5)])),
+    'toilet': dict(zoom=1.3, path=WASH+'toilet.ase', make=('washroom', 'toilet'), size=2048, rusty=1.0, plastic=True, solid=[((2, -11, 0), (36, 11, 13)), ((8, -14, 13), (41, 14, 27.2)), ((0, -9.6, 0), (9.7, 9.6, 26))], skins={'': None}, old=None, paint={'': (180, 179, 171)}, frame=(138, 138, 132), lamp=(44, 66, 58),
+        look=dict(accent=(34, 82, 116), gloss=.17, lamprough=.06, stains=[((23.5, 0, 15.5), (8.5, 6.6, 5.5), (88, 62, 32), .8), ((14, 0, 22), (3.4, 3, 6), (92, 70, 40), .6), ((19, 0, 0), (19, 13, 2.6), (62, 52, 38), .6)])),
+    'urinal2': dict(zoom=1.5, path=WASH+'urinal2.ase', make=('washroom', 'urinal'), size=2048, rusty=1.0, plastic=True, solid=[((-8.4, -11, 2), (8.4, 0, 37)), ((-7, -19, 9), (7, -11, 16))], skins={'': None}, old=None, paint={'': (182, 181, 174)}, frame=(98, 100, 100), lamp=(30, 74, 54),
+        look=dict(accent=(34, 82, 116), gloss=.17, lamprough=.5, cleanlamp=True, stains=[((0, -9.5, 10), (5.2, 6.5, 3.4), (96, 72, 30), .85), ((0, -3.2, 19), (2.4, 2.6, 10), (112, 88, 46), .6)])),
+    'soap': dict(zoom=4, path=WASH+'soap.ase', make=('washroom', 'soap'), size=1024, rusty=.9, plastic=True, solid=[((-2.9, -5.1, 0), (2.9, 0, 8.8))], skins={'': None}, old=None, paint={'': (44, 142, 132)}, frame=(98, 100, 98), lamp=(196, 200, 190), look=dict(gloss=.3), decals=[('SOAP', '-y', 0, 4.35, .5, (206, 222, 214))]),
+    'dryer': dict(zoom=2, path=WASH+'dryer.ase', make=('washroom', 'dryer'), size=1024, rusty=1.2, solid=[((-8.9, -9.1, 0), (9.1, 0, 11.1)), ((-7.7, -11.1, .5), (-3.5, -9.1, 4.6))], skins={'': None}, old=None, paint={'': (172, 168, 154)}, frame=(110, 112, 110), lamp=(60, 170, 80), glow=(.05, .6, .12), look=dict(accent=(168, 116, 24), stains=[((4, -8.8, 2.4), (4, 2, 3), (110, 64, 30), .5)]),
+        decals=[('PUSH', '-y', -4.8, 8.6, .55, (52, 60, 58)), ('AIR-VAC 9', '-y', 1.8, 9.1, .45, (52, 60, 58))]),
+    'tp': dict(zoom=3, path=WASH+'tp.ase', make=('washroom', 'paper'), size=1024, rusty=1.3, solid=[((-9.8, -7.9, 0), (9.8, 0, 9))], skins={'': None}, old=None, paint={'': (186, 182, 168)}, frame=(98, 104, 112), soft=True, look=dict(gloss=.9, stains=[((-5, -7.5, 2.5), (1.6, 2, 1.2), (120, 96, 62), .4)])),
+    'clamp': dict(zoom=2, path=WASH+'clamp.ase', make=('washroom', 'clamp'), size=512, rusty=1.5, solid=[((-4.1, -2.6, 0), (4.1, .1, 3)), ((-1.6, -7.9, 0), (1.6, -2.6, 3))], skins={'': None}, old=None, paint={'': (70, 72, 74)}, frame=(82, 86, 88)),
+    'trashcan01': dict(zoom=1.6, path=WASH+'trashcan01.ase', make=('washroom', 'bin'), size=2048, rusty=1.0, plastic=True, solid=[(8.4, 2.6, 0, 21.6)], skins={'': None}, old=None, paint={'': (50, 66, 68)}, frame=(80, 84, 84), lamp=(170, 164, 148),
+        look=dict(accent=(150, 38, 26), lamprough=.9, stains=[((3, -2, 19), (2.4, 3, 2.5), (104, 72, 38), .7), ((-4, 3, 18), (2, 2, 2), (88, 60, 34), .6)])),
+    'mop': dict(zoom=1.6, path=WASH+'mop.lwo', make=('washroom', 'mop'), size=2048, rusty=1.0, solid=[((-2.4, -2.4, 0), (3.2, 3.6, 71))], skins={'': None}, old=None, paint={'': (164, 158, 138)}, frame=(100, 102, 100), soft=True, look=dict(accent=(116, 16, 12), stains=[((0, 0, .5), (6, 6, 3.4), (84, 72, 50), .75)])),
+    'mopbucket': dict(zoom=1.3, path=WASH+'mopbucket.lwo', make=('washroom', 'bucket'), size=2048, rusty=1.0, plastic=True, solid=[((-7.6, -10.1, 0), (10.8, 11, 25.9))], skins={'': None}, old=None, paint={'': (168, 138, 72)}, frame=(98, 98, 94), lamp=(74, 68, 52),
+        look=dict(lamprough=.06, stains=[((1.6, 0, 3), (11, 12, 2.6), (70, 56, 36), .6), ((1.6, 0, 7), (7.4, 8.4, 4), (84, 70, 46), .7), ((7, 9, 20), (1.6, 3, 4), (96, 58, 32), .6)]), decals=[(t, s, 0, z, h, (34, 30, 24)) for s in ('+x', '-x') for t, z, h in (('\u26a0', 10.2, 4.6), ('WET FLOOR', 6.4, .9))]),
+    'modconsole1': dict(path=COM+'1.lwo', make=('consoles', 'console1'), size=2048, quads=('consoles', 'screens1'), **CONSOLE),
+    'modconsole2': dict(path=COM+'2.lwo', make=('consoles', 'console2'), size=2048, **CONSOLE),
+    'modconsole5': dict(path=COM+'5.lwo', make=('consoles', 'console5'), size=2048, **CONSOLE),
+    'modconsole4': dict(path=COM+'4.lwo', make=('consoles', 'console4'), size=4096, quads=('consoles', 'screens4'), **dict(CONSOLE, solid=[((-64, 18, 24), (-20, 64, 56)), ((-64, 36, 0), (-14, 64, 24)), ((-14, 24, 0), (12, 60, 56)), ((-20, 6, 24), (14, 30, 34)), ((12, 12, 0), (34, 34, 56)), ((25, -14, 0), (58, 12, 56)), ((36, -64, 0), (64, -12, 56)), ((14, -64, 24), (38, -14, 36))])),
+    'compcart': dict(path='models/mapobjects/lab/compcart/compcart.lwo', make=('consoles', 'cart'), size=2048, rusty=1.2, solid=[((-20.4, -10.6, -3.5), (20.2, 10, 38)), ([(-10.6, 38), (9.8, 38), (9.8, 51), (4.6, 51)], -20.4, 20.2)], quads=('consoles', 'screens_cart'),
+        skins={'': None}, old=None, paint={'': (112, 106, 80)}, frame=(98, 104, 108), lamp=(96, 150, 150), glow=(.08, .34, .36), look=dict(accent=(150, 44, 18)), decals=[('MIXOM 7', '-y', 6.6, 35.6, 1.3, (44, 42, 34)), ('UAC', '+x', 0, 25, 3.0, (44, 42, 34)), ('UAC', '-x', 0, 25, 3.0, (44, 42, 34))]),
 }
 
 def bake(name, scale):
     from kit import bpy, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
-    import lwo
+    import ase, lwo
     p = PROPS[name]; res = p['size']//scale; mod, fn, *arg = p['make']; mirror = p.get('mirror'); reset(); o = getattr(importlib.import_module(mod), fn)(*arg)
     dead = cull_hidden(o) if mirror else cull_hidden(o, mirrored=False); unwrap(o, res, 3, p.get('cuts', ())); finish_normals(o); S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.use_denoising = False
     print('INFO', name, tris(o)*(2 if mirror else 1), 'triangles, hidden ones removed', dead, flush=True); me = o.data; objs = [o]; os.makedirs('maps', exist_ok=True)
@@ -121,19 +179,29 @@ def bake(name, scale):
         if mat in (GUI, GUI2) and y > 0: w = [(1, 0), (0, 0), (0, 1), (1, 1)]
         if y > 0: c, w = c[::-1], w[::-1]
         out.append(lwo.quad(mat, *c, uv=w))
-    out += [lwo.quad(*q) for q in p.get('quads', ())]
-    f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES); lwo.write(f, out+[lwo.collision(p['solid'])])
+    q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1])() if len(q) == 2 and isinstance(q[0], str) else q   # (module, function) that lists them
+    out += [lwo.quad(*x) for x in q]
+    f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES); (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(p['solid'])])
+    for file, joints, R, t, k, gui in p.get('held', ()): held('mod/'+file, joints, np.array(R), np.array(t), k, gui, out)
+
+def held(path, joints, R, t, k, gui, parts):
+    """the same model as .md5mesh, for things that people hold or sit on: turned by R, scaled by k, moved by t, all of it on the last joint. joints and place are the game's own, its animations need them"""
+    import md5
+    m = md5.Mesh.__new__(md5.Mesh); m.names, m.parents, m.pos, q = [list(x) for x in zip(*joints)]; m.pos = np.array(m.pos, 'f8'); m.quat = md5.full_quat(np.array(q, 'f8')); surfs = []
+    for mat, P, N, U, T in parts:
+        W = np.zeros((len(P), len(joints))); W[:, -1] = 1; surfs.append((gui or mat if 'gui' in mat.lower() else mat, np.asarray(P)@R.T*k+t, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))   # this format wants clockwise triangles and v pointing down
+    os.makedirs(os.path.dirname(path), exist_ok=True); m.write(path, surfs, 'tools/models/props/build.py')
 
 def texture(name, scale):
     import dds, skin
     from PIL import Image
-    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4)); size = 0
+    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look')); size = 0
     for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 
 def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
-    game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')]}
+    game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')], 'skins/sodamachinesq': [(FILL+'sodamachine'+x, FILL+'sodamachinesq'+x) for x in ('', '_add', '_add2')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
     model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm') for s in PROPS[n]['skins'].values() if s}
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''
