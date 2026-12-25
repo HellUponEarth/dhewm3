@@ -51,7 +51,11 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "Tear.h"	// Code Modification - Flesh Tearing
+#include "Guts.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
+#include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 
 #ifndef GAME_DLL
@@ -996,6 +1000,8 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	idGutStrand::Precache();	// Code Modification - Guts
+	idTearManager::Precache();		// Code Modification - Flesh Tearing
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1513,6 +1519,8 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	bleeding.Clear();	// Code Modification - Bleed Damage
+	tearManager.Clear();	// Code Modification - Flesh Tearing
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -2408,8 +2416,10 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// service any pending events
 		idEvent::ServiceEvents();
 
-		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
+		// Code Modification - Gore: 3D blood (g_gore)
+		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
+		bleeding.Think();	// Code Modification - Bleed Damage
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
@@ -3352,6 +3362,8 @@ void idGameLocal::SpawnMapEntities( void ) {
 	}
 
 	Printf( "...%i entities spawned, %i inhibited\n\n", num, inhibit );
+
+	idRemasterExplore::MapSpawned();	// Code Modification - Remaster Exploration
 }
 
 /*
@@ -3752,6 +3764,7 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			}
 
 			ent->Damage( inflictor, attacker, dir, damageDefName, damageScale, INVALID_JOINT );
+			tearManager.Blast( ent, origin, *damageDef, damageScale );	// Code Modification - Flesh Tearing
 		}
 	}
 

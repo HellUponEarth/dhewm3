@@ -1,0 +1,75 @@
+// d3remaster gore particles (our own art: CC BY-NC-SA 4.0). Used when g_goreTextures is 1.
+// gravity here is half the acceleration (the particle falls gravity * t * t units). Without
+// "world" it pulls along the emitter's -z axis, not down.
+// Blood has no colour of its own (user 2026-12-24): the drop materials multiply what is behind them by
+// the blood's transmittance (gl_zero, gl_one_minus_src_color), so the colour fades to 0 (no tint) instead
+// of the alpha.
+
+// one drop of blood falling from a ceiling or a wound
+particle d3remaster/gore/drip {
+	{
+		count				1
+		material			d3remaster/gore/drop
+		time				1.2
+		cycles				1
+		bunching			1
+		distribution		rect 0.5 0.5 0
+		direction			cone 0
+		orientation			aimed 1 0.05
+		speed				"0"
+		size				"1.5" to "2.2"
+		aspect				"0.5"
+		angle				0
+		rotation			"0"
+		fadeIn				0.05
+		fadeOut				0.15
+		color				1 1 1 1
+		fadeColor			0 0 0 0
+		gravity				world 400
+	}
+}
+
+// arterial spurt from a wound: droplets thrown along the wound's direction, falling as they go,
+// with a short streak of spray at the start
+particle d3remaster/gore/spurt {
+	{
+		count				28
+		material			d3remaster/gore/drop
+		time				0.8
+		cycles				1
+		bunching			0.35
+		distribution		sphere 1 1 1
+		direction			cone 18
+		orientation			aimed 1 0.06
+		speed				"140" to "320"
+		size				"0.6" to "1.3"
+		aspect				"0.5"
+		angle				0
+		rotation			"0"
+		fadeIn				0
+		fadeOut				0.25
+		color				1 1 1 1
+		fadeColor			0 0 0 0
+		gravity				300
+	}
+	{
+		count				3
+		material			d3remaster/gore/spray
+		time				0.25
+		cycles				1
+		bunching			0.5
+		distribution		sphere 0.5 0.5 0.5
+		direction			cone 10
+		orientation			aimed 1 0.12
+		speed				"160" to "240"
+		size				"3" to "5"
+		aspect				"1"
+		angle				0
+		rotation			"0"
+		fadeIn				0
+		fadeOut				0.6
+		color				1 1 1 0.9
+		fadeColor			0 0 0 0
+		gravity				120
+	}
+}

@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
 /*
 ===================
@@ -678,6 +679,14 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 				continue;
 			}
 
+			// Code Modification - Gore Textures: Blood landing near the player stuck to the player's own
+			// weapon models (the view weapon and the world weapon hidden from the player's view), so
+			// splats showed up on the gun. Models drawn only in or hidden from one view belong to a player.
+			if ( def->parms.weaponDepthHack || def->parms.allowSurfaceInViewID || def->parms.suppressSurfaceInViewID ) {
+				continue;
+			}
+			// End of Code Modification - Gore Textures
+
 			idBounds bounds;
 			bounds.FromTransformedBounds( model->Bounds( &def->parms ), def->parms.origin, def->parms.axis );
 
@@ -891,6 +900,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();
 	tr.guiModel->Clear();
+
+	R_FreeCarvedModels();	// Code Modification - Flesh Tearing: the bodies' old meshes, see idModelCarverLocal::Free
 
 	int startTime = Sys_Milliseconds();
 

@@ -664,6 +664,8 @@ set(src_renderer
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/ModelCarve.cpp	# Code Modification - Carving
+	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/Model_prt.cpp
 	renderer/EffectSystem.cpp # Code Modification - Quake 4 Effects
 	renderer/Model_sprite.cpp
@@ -782,6 +784,8 @@ set(src_framework
 	framework/Common.cpp
 	framework/Compressor.cpp
 	framework/JobSystem.cpp # Code Modification - Job System
+	framework/FluidService.cpp # Code Modification - Blood Fluid
+	framework/fluid/FluidSim.cpp # Code Modification - Blood Fluid
 	framework/MemorySystem.cpp # Code Modification - Memory System
 	framework/EngineCore.cpp # Code Modification - Engine Core
 	framework/CrashReport.cpp # Code Modification - Crash Reports
@@ -799,6 +803,7 @@ set(src_framework
 	framework/Dhewm3SettingsMenu.cpp
 	framework/Launcher.cpp # Code Modification - Game Launcher
 	framework/GameProfile.cpp # Code Modification - Game Profiles
+	framework/OriginalDoom3.cpp # Code Modification - Original Doom 3
 	framework/DeclGuide.cpp # Code Modification - Quake 4 Support
 	framework/EngineModule.cpp # Code Modification - Engine Modules
 	framework/DeclEffect.cpp # Code Modification - Quake 4 Effects
@@ -1075,8 +1080,13 @@ set(src_game
 	game/Projectile.cpp
 	game/ProcAnim.cpp
 	game/Gore.cpp	# Code Modification - Gore
-	game/Dismember.cpp	# Code Modification - Dismemberment
+	game/BloodFluid.cpp	# Code Modification - Blood Fluid
+	game/Tear.cpp	# Code Modification - Flesh Tearing
+	game/Flesh.cpp	# Code Modification - Flesh Tearing
+	game/Guts.cpp	# Code Modification - Guts
+	game/Bleeding.cpp	# Code Modification - Bleed Damage
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
+	game/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	game/Pvs.cpp
 	game/SecurityCamera.cpp
 	game/SmokeParticles.cpp
@@ -1155,8 +1165,13 @@ set(src_d3xp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
-	d3xp/Dismember.cpp	# Code Modification - Dismemberment
+	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
+	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
+	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
+	d3xp/Guts.cpp	# Code Modification - Guts
+	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD
+	d3xp/RemasterExplore.cpp	# Code Modification - Remaster Exploration
 	d3xp/Pvs.cpp
 	d3xp/SecurityCamera.cpp
 	d3xp/SmokeParticles.cpp

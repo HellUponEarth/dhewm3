@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "SmokeParticles.h"
 
 #include "ai/AI.h"
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -940,6 +941,8 @@ void idAI::Spawn( void ) {
 	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+
+	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
 }
 
 /*
@@ -3340,6 +3343,15 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 		return;
 	}
 
+	// Code Modification - Glowing Eyes: shaderParm11 = 1 marks the body dead, so the remaster's eye
+	// glow (d3remaster/eyes/glow_*, "if ( parm11 == 0 )") goes out when the monster dies.
+	renderEntity.shaderParms[ 11 ] = 1.0f;
+	UpdateVisuals();
+	if ( head.GetEntity() ) {
+		head.GetEntity()->SetShaderParm( 11, 1.0f );
+	}
+	// End of Code Modification - Glowing Eyes
+
 	// stop all voice sounds
 	StopSound( SND_CHANNEL_VOICE, false );
 	if ( head.GetEntity() ) {
@@ -3405,6 +3417,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 		args.Set( "classname", kv->GetValue() );
 		args.Set( "origin", physicsObj.GetOrigin().ToString() );
+		args.SetBool( "d3r_drop", true );	// Code Modification - Remaster Exploration: g_enemyDropScale
 		gameLocal.SpawnEntityDef( args );
 		kv = spawnArgs.MatchPrefix( "def_drops", kv );
 	}

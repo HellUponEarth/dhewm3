@@ -51,6 +51,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/EngineCore.h" // Code Modification - Engine Core
 #include "framework/Launcher.h" // Code Modification - Game Launcher
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
@@ -58,10 +59,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Image.h"
 #include "renderer/Model.h"
 #include "renderer/ModelManager.h"
+#include "renderer/ModelCarve.h" // Code Modification - Carving
 #include "renderer/RenderSystem.h"
 #include "renderer/tr_local.h" // to get swapinterval and refreshrate
 #include "renderer/Vulkan/vk_public.h" // Code Modification - GPU Ray Queries
 #include "framework/PhysicsService.h" // Code Modification - Jolt Physics
+#include "framework/FluidService.h" // Code Modification - Blood Fluid
 #include "tools/compilers/compiler_public.h"
 #include "tools/compilers/aas/AASFileManager.h"
 #include "tools/edit_public.h"
@@ -1057,6 +1060,7 @@ bool idCommonLocal::CommandLineSelectsGame( void ) const {
 		if ( line.Argc() > 1 ) {
 			const char *cvar = line.Argv( 1 );
 			if ( !idStr::Icmp( cvar, "fs_game" ) || !idStr::Icmp( cvar, "fs_game_base" ) || !idStr::Icmp( cvar, "fs_addons" )
+				|| !idStr::Icmp( cvar, "com_originalDoom3" ) // Code Modification - Original Doom 3: lets a shortcut start it directly
 				|| !idStr::Icmp( cvar, "com_gameProfile" ) ) { // Code Modification - Game Profiles: an explicit game choice
 				return true;
 			}
@@ -3595,6 +3599,8 @@ void idCommonLocal::InitGame( void ) {
 	const bool launcherGraphics = Com_ApplyLauncherGraphics();
 	// End of Code Modification - Launcher Graphics
 
+	Com_ApplyOriginalDoom3(); // Code Modification - Original Doom 3: after the configs, before the command line
+
 	// re-override anything from the config files with command line args
 	StartupVariable( NULL, false );
 
@@ -3715,6 +3721,14 @@ void idCommonLocal::ShutdownGame( bool reloading ) {
 	// shut down the event loop
 	eventLoop->Shutdown();
 
+	// Code Modification - Blood Fluid: its models belong to the renderer's model manager, which frees them now
+	Fluid_ShutdownService();
+	// End of Code Modification - Blood Fluid
+
+	// Code Modification - Carving Thread: its unfinished meshes live in the renderer's allocators
+	R_ShutdownModelCarver();
+	// End of Code Modification - Carving Thread
+
 	// shut down the renderSystem
 	renderSystem->Shutdown();
 
@@ -3820,6 +3834,17 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			return false;
 #endif
 		// End of Code Modification - Jolt Physics
+
+		// Code Modification - Blood Fluid
+		case idCommon::FT_FluidService:
+			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetService;
+			return true;
+		// End of Code Modification - Blood Fluid
+		// Code Modification - Carving
+		case idCommon::FT_ModelCarver:
+			*out_fnptr = (idCommon::FunctionPointer)R_GetModelCarver;
+			return true;
+		// End of Code Modification - Carving
 
 		default:
 			*out_fnptr = NULL;

@@ -65,6 +65,7 @@ idMD5Mesh::idMD5Mesh() {
 	numTris			= 0;
 	deformInfo		= NULL;
 	surfaceNum		= 0;
+	shared			= NULL;		// Code Modification - Carving
 }
 
 /*
@@ -73,6 +74,12 @@ idMD5Mesh::~idMD5Mesh
 ====================
 */
 idMD5Mesh::~idMD5Mesh() {
+	// Code Modification - Carving: the last mesh that uses the data frees it
+	if ( shared && --( *shared ) > 0 ) {
+		return;
+	}
+	delete shared;
+	// End of Code Modification - Carving
 	Mem_Free16( scaledWeights );
 	Mem_Free16( weightIndex );
 	if ( deformInfo ) {
@@ -1152,7 +1159,10 @@ int idRenderModelMD5::NearestJoint( int surfaceNum, int a, int b, int c ) const 
 	const idMD5Mesh *mesh;
 
 	if ( surfaceNum > meshes.Num() ) {
-		common->Error( "idRenderModelMD5::NearestJoint: surfaceNum > meshes.Num()" );
+		// Code Modification - Carving: blood overlays come after the meshes, and a cut body has few meshes. No
+		// reason to end the level: such a surface belongs to the root like any other unknown one
+		return 0;
+		// End of Code Modification - Carving
 	}
 
 	for ( mesh = meshes.Ptr(), i = 0; i < meshes.Num(); i++, mesh++ ) {

@@ -43,7 +43,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "Mover.h"
 #include "WorldSpawn.h"
 #include "SmokeParticles.h"
+#include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Gore.h"	// Code Modification - Gore
+#include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
 #include "Entity.h"
 
@@ -1197,6 +1199,14 @@ idEntity::UpdateModelTransform
 void idEntity::UpdateModelTransform( void ) {
 	idVec3 origin;
 	idMat3 axis;
+
+	// Code Modification - Savegame Load: a savegame that fails to load deletes the entities it already
+	// made, and one that was constructed but not restored yet (the player's head) has no physics, so
+	// hiding it in the cleanup crashed instead of showing the load error.
+	if ( GetPhysics() == NULL ) {
+		return;
+	}
+	// End of Code Modification - Savegame Load
 
 	if ( GetPhysicsToVisualTransform( origin, axis ) ) {
 		renderEntity.axis = axis * GetPhysics()->GetAxis();
@@ -4913,6 +4923,7 @@ idAnimatedEntity::idAnimatedEntity
 idAnimatedEntity::idAnimatedEntity() {
 	animator.SetEntity( this );
 	damageEffects = NULL;
+	carvedModel = NULL;		// Code Modification - Flesh Tearing
 }
 
 /*
@@ -4927,6 +4938,14 @@ idAnimatedEntity::~idAnimatedEntity() {
 		damageEffects = de->next;
 		delete de;
 	}
+
+	// Code Modification - Flesh Tearing: the renderer lets go of the model first
+	if ( carvedModel ) {
+		FreeModelDef();
+		renderEntity.hModel = NULL;
+		tearManager.FreeModel( this );
+	}
+	// End of Code Modification - Flesh Tearing
 }
 
 /*
@@ -4962,6 +4981,7 @@ void idAnimatedEntity::Restore( idRestoreGame *savefile ) {
 		if ( modelDefHandle != -1 ) {
 			gameRenderWorld->UpdateEntityDef( modelDefHandle, &renderEntity );
 		}
+		tearManager.Restore( this );	// Code Modification - Flesh Tearing: cut the holes again
 	}
 }
 
@@ -5045,6 +5065,7 @@ idAnimatedEntity::SetModel
 */
 void idAnimatedEntity::SetModel( const char *modelname ) {
 	FreeModelDef();
+	tearManager.Forget( this );	// Code Modification - Flesh Tearing
 
 	renderEntity.hModel = animator.SetModel( modelname );
 	if ( !renderEntity.hModel ) {
@@ -5219,12 +5240,25 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 	if ( *splat == '\0' ) {
 		splat = def->dict.RandomPrefix( key, gameLocal.random );
 	}
-	if ( *splat != '\0' ) {
+	// Code Modification - Liquid Blood Only: a hit that bleeds only pours 3D blood. Flesh without a splat of its
+	// own, but with a wound mark or a blood particle, used to get just those; it bleeds like the rest.
+	const char *fluidSplat = splat;
+	if ( *splat == '\0' && type == SURFTYPE_FLESH ) {
+		const char *wound = va( "mtr_wound_%s", materialType );
+		const bool marked = spawnArgs.MatchPrefix( wound ) || def->dict.MatchPrefix( wound );
+		const char *smoke = va( "smoke_wound_%s", materialType );
+		if ( marked || spawnArgs.GetString( smoke )[0] != '\0' || def->dict.GetString( smoke )[0] != '\0' ) {
+			fluidSplat = "textures/decals/dsplat2";
+		}
+	}
+	const bool fluidOnly = idGoreManager::IsBlood( fluidSplat ) && bloodFluid.Replaces();
+	if ( *splat != '\0' && !fluidOnly ) {
 		gameLocal.BloodSplat( origin, dir, 64.0f, splat );
 	}
+	// End of Code Modification - Liquid Blood Only
 
 	// can't see wounds on the player model in single player mode
-	if ( !( IsType( idPlayer::Type ) && !gameLocal.isMultiplayer ) ) {
+	if ( !fluidOnly && !( IsType( idPlayer::Type ) && !gameLocal.isMultiplayer ) ) {	// Code Modification - Liquid Blood Only: fluidOnly
 		// place a wound overlay on the model
 		key = va( "mtr_wound_%s", materialType );
 		decal = spawnArgs.RandomPrefix( key, gameLocal.random );
@@ -5242,7 +5276,7 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 	if ( *bleed == '\0' ) {
 		bleed = def->dict.GetString( key );
 	}
-	if ( *bleed != '\0' ) {
+	if ( *bleed != '\0' && !fluidOnly ) {	// Code Modification - Liquid Blood Only: fluidOnly
 		de = new damageEffect_t;
 		de->next = this->damageEffects;
 		this->damageEffects = de;
@@ -5254,17 +5288,18 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		de->time = gameLocal.time;
 	}
 
-	// Code Modification - Gore: with g_gore the same blood the data defines for this surface
-	// sprays around, runs down walls and keeps dripping from the wound. Only surfaces that
-	// have a blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
-	if ( idGoreManager::Enabled() && *splat != '\0' ) {
-		const idDeclParticle *bleedParticle = NULL;
-		if ( *bleed != '\0' ) {
-			bleedParticle = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleed, false ) );
-		}
-		goreManager.WoundHit( this, jointNum, localOrigin, origin, dir, splat, bleedParticle );
+	// Code Modification - Gore: 3D blood pours out of the wound and sprays around. Only surfaces that have a
+	// blood splat (mtr_splat_<type>) take part, so metal and bots stay clean.
+	if ( fluidOnly ) {
+		goreManager.WoundHit( this, jointNum, origin, dir );
 	}
 	// End of Code Modification - Gore
+
+	// Code Modification - Flesh Tearing: and enough of them tear the flesh off
+	if ( *fluidSplat != '\0' ) {
+		tearManager.Hit( this, jointNum, localOrigin, localDir, def->dict );
+	}
+	// End of Code Modification - Flesh Tearing
 }
 
 /*

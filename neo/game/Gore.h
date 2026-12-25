@@ -25,23 +25,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_GORE_H__
 #define __GAME_GORE_H__
 
-// Code Modification - Gore: "Brutal" gore layer on top of the stock blood effects.
+// Code Modification - Gore: where 3D blood ( BloodFluid.h ) comes from, and the stains it leaves behind.
 //
-// The stock game throws one blood splat per hit and lets a wound particle bleed once. With
-// g_gore > 0 every hit on a bleeding surface additionally:
-//  * sprays ballistic blood drops that fly, fall with gravity and splat where they land,
-//  * leaves the wound dripping for a while (drops fall from the moving joint and pool below),
-//  * lets splats on walls run down the wall as a streak that drips off ledges,
-//  * lets splats on ceilings drip onto the floor a few times.
-// Gibbing throws a much larger burst and a pool under the body.
+// A hit on a bleeding surface pours and sprays out of the wound, some of it up to the ceiling; bodies that come apart
+// burst, and their pieces trail blood. Wherever the liquid flows it leaves decals, and streaks run down the bodies it
+// touches. There used to be drops, streaks and drips drawn as sprites and decals next to it; the liquid does all of
+// that by itself now.
 //
-// No new art is used: every decal and particle comes from the damaged entity's own entityDef
-// keys (mtr_splat_<surface type>, smoke_wound_<surface type>), so the effect looks like the
-// stock blood and only appears on things the game data already says bleed (no blood from bots).
+// Only what the game data already says bleeds ( mtr_splat_<surface type> with red blood ) takes part, so bots stay
+// clean. With g_gore 0, or without the gore pack, the stock blood effects show instead.
 //
-// Everything here is a client side visual: it uses its own random generator (never
-// gameLocal.random, which would change gameplay and network prediction), is not saved in
-// savegames and is cleared on map change. g_gore 0 (default) never calls into this file.
+// Everything here is a client side visual: it uses its own random generator (never gameLocal.random, which would
+// change gameplay and network prediction), is not saved in savegames and is cleared on map change.
 class idAnimatedEntity;
 
 class idGoreManager {
@@ -54,99 +49,44 @@ public:
 	// once per game frame
 	void				Think( void );
 
-	// a damage effect on a bleeding surface ( idAnimatedEntity::AddLocalDamageEffect )
-	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin,
-								const idVec3 &origin, const idVec3 &dir, const char *splatMaterial,
-								const idDeclParticle *bleed );
-
-	// an entity was gibbed ( idAFEntity_Gibbable::Gib )
+	// a damage effect on a surface with red blood ( idAnimatedEntity::AddLocalDamageEffect )
+	void				WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
+	// a body burst, or came apart in an explosion ( idAFEntity_Gibbable::Gib, idTearManager::TearApart )
 	void				GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef );
-
-	// Code Modification - Dismemberment: a limb came off at joint ( idDismember::Sever )
-	void				LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
-	// End of Code Modification - Dismemberment
+	// a piece of a body bleeds while it flies, bounces and slides
+	void				AddTrail( idEntity *ent, float seconds );
+	// guts came out of a wound ( idGutStrand::Spill )
+	void				GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir );
 
 	static bool			Enabled( void );
+	// is this mtr_splat_* material red blood (not oil, sparks)?
+	static bool			IsBlood( const char *splatName );
+	// 1, 2, 4, 8 or 16 times the standard amount of blood
+	float				Amount( void ) const;
+
+	// what the 3D blood leaves behind ( idBloodFluid )
+	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size );
+	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir );
 
 private:
-	enum { MAX_WOUNDS_PER_ENTITY = 6 };
-
-	// a blood drop in flight
+	// a streak that grows down the side of a body in a few steps, as an overlay on its model
 	typedef struct {
-		idVec3			pos;
-		idVec3			vel;
-		const idMaterial *splat;
-		const idDeclParticle *particle;	// passed on to ceiling drips started where it lands
-		float			size;		// size of the splat it makes on impact
-		int				dieTime;
-		bool			canRun;		// may start a wall run / ceiling drip where it lands
-	} goreDrop_t;
-
-	// a streak of blood running down a wall
-	typedef struct {
-		idVec3			pos;
-		idVec3			normal;
-		const idMaterial *splat;
-		float			remaining;	// world units left to run
-		float			size;
+		idEntityPtr<idEntity> ent;
+		idVec3			pos;		// top of the streak and the way into the body, in the space of the model
+		idVec3			dir;
+		float			width;
+		float			length;
+		int				step;
 		int				nextTime;
 	} goreRun_t;
 
-	// a point that drips: a wound on an entity joint or a splat on a ceiling
-	typedef struct {
-		idEntityPtr<idAnimatedEntity> ent;	// set for wounds
-		jointHandle_t	joint;
-		idVec3			localOrigin;
-		idVec3			pos;		// ceilings: fixed position
-		idVec3			normal;
-		const idMaterial *splat;
-		const idDeclParticle *particle;
-		int				dripsLeft;
-		int				nextTime;
-		int				endTime;
-		int				nextBleedTime;	// wounds: when the bleed particle is restarted
-	} goreDrip_t;
-
-	// a particle system that has to be emitted every frame until it finished
-	typedef struct {
-		const idDeclParticle *particle;
-		int				startTime;
-		float			diversity;
-		idVec3			origin;
-		idMat3			axis;
-	} goreEmitter_t;
-
 	idRandom			rnd;
-	int					lastThinkTime;
 	int					decalsThisFrame;
-
-	idList<goreDrop_t>	drops;
 	idList<goreRun_t>	runs;
-	idList<goreDrip_t>	drips;
-	idList<goreEmitter_t> emitters;
 
-	float				Level( void ) const;
-	idVec3				RandomCone( const idVec3 &dir, float spread );
-	const idDeclParticle *DripParticle( const idDeclParticle *fallback ) const;
-	const idMaterial *	SplatMaterial( const char *name ) const;
-
-	void				SpawnDrop( const idVec3 &pos, const idVec3 &vel, const idMaterial *splat, const idDeclParticle *particle, float size, bool canRun );
-	void				Spray( const idVec3 &origin, const idVec3 &dir, float spread, int count, float speed, const idMaterial *splat, const idDeclParticle *particle );
-	void				Emit( const idDeclParticle *particle, const idVec3 &origin, const idMat3 &axis );
-	bool				Splat( const idVec3 &pos, const idVec3 &intoSurface, float size, const idMaterial *splat );
-	void				Landed( const goreDrop_t &drop, const trace_t &tr );
-	// Code Modification - Gore Amount: blood that reaches the ceiling above a hit
-	bool				AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, const idMaterial *splat, const idDeclParticle *particle );
 	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
-	void				CeilingSplash( const idVec3 &origin, const idMaterial *splat, const idDeclParticle *particle, int count, float size );
-	// End of Code Modification - Gore Amount
-
-	void				ThinkDrops( float dt );
+	bool				BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length );
 	void				ThinkRuns( void );
-	void				ThinkDrips( void );
-	void				ThinkEmitters( void );
-
-	bool				WoundPosition( const goreDrip_t &drip, idVec3 &pos, idMat3 &axis ) const;
 };
 
 extern idGoreManager	goreManager;

@@ -35,9 +35,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "Player.h"
 #include "SmokeParticles.h"
 #include "Gore.h"	// Code Modification - Gore
+#include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
 #include "AFEntity.h"
+#include "Tear.h"	// Code Modification - Flesh Tearing
 
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses (ai/AI_events.cpp)
 /*
 ===============================================================================
 
@@ -394,7 +397,12 @@ void idAFAttachment::AddDamageEffect( const trace_t &collision, const idVec3 &ve
 	if ( body ) {
 		trace_t c = collision;
 		c.c.id = JOINT_HANDLE_TO_CLIPMODEL_ID( attachJoint );
+		// Code Modification - Flesh Tearing: the hole goes into this model, not into the neck of the body
+		tearManager.HitAttachment( this, body, collision, velocity, damageDefName );
+		tearManager.ignoreHits = true;
 		body->AddDamageEffect( c, velocity, damageDefName );
+		tearManager.ignoreHits = false;
+		// End of Code Modification - Flesh Tearing
 	}
 }
 
@@ -1122,6 +1130,11 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 	// spawn gib items
 	idMoveableItem::DropItems( this, "gib", &list );
 
+	// Code Modification - Liquid Blood Only: the pieces trail 3D blood instead of the blood particle
+	const char *trailSplat = spawnArgs.GetString( "mtr_splat_flesh", "textures/decals/dsplat2" );
+	const bool fluidOnly = idGoreManager::IsBlood( trailSplat ) && bloodFluid.Replaces();
+	// End of Code Modification - Liquid Blood Only
+
 	// blow out the gibs in the given direction away from the center of the entity
 	entityCenter = GetPhysics()->GetAbsBounds().GetCenter();
 	gibNonSolid = damageDef->GetBool( "gibNonSolid" );
@@ -1140,6 +1153,20 @@ void idAFEntity_Gibbable::SpawnGibs( const idVec3 &dir, const char *damageDefNam
 			list[i]->GetPhysics()->SetLinearVelocity( velocity * 75.0f );
 		}
 		list[i]->GetRenderEntity()->noShadow = true;
+		// Code Modification - Liquid Blood Only
+		if ( fluidOnly ) {
+			if ( list[i]->IsType( idMoveableItem::Type ) ) {
+				list[i]->BecomeInactive( TH_UPDATEPARTICLES );
+			}
+			goreManager.AddTrail( list[i], 3.0f );
+		}
+		// End of Code Modification - Liquid Blood Only
+		// Code Modification - Keep Corpses: the gibs stay too, without burning away (no parm 7: the
+		// materials' burn stages and the renderer's embers key off it)
+		if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer ) {
+			continue;
+		}
+		// End of Code Modification - Keep Corpses
 		list[i]->GetRenderEntity()->shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
 		list[i]->PostEventSec( &EV_Remove, 4.0f );
 	}
@@ -1155,6 +1182,14 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 	if ( gibbed ) {
 		return;
 	}
+	// Code Modification - Keep Corpses: the dead bodies placed in the maps vanished into gib models too;
+	// while bodies stay they come apart where they are
+	if ( g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && !IsType( idActor::Type ) ) {
+		gibbed = true;
+		tearManager.TearApart( this, dir, gameLocal.FindEntityDefDict( damageDefName, false ) );
+		return;
+	}
+	// End of Code Modification - Keep Corpses
 
 	const idDict *damageDef = gameLocal.FindEntityDefDict( damageDefName );
 	if ( !damageDef ) {
@@ -1181,7 +1216,11 @@ void idAFEntity_Gibbable::Gib( const idVec3 &dir, const char *damageDefName ) {
 			goreManager.GibBurst( this, dir, *damageDef );
 			// End of Code Modification - Gore
 			renderEntity.noShadow = true;
-			renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
+			// Code Modification - Keep Corpses: the gibbed body doesn't burn away
+			if ( !g_keepCorpses.GetBool() || gameLocal.isMultiplayer ) {
+				renderEntity.shaderParms[ SHADERPARM_TIME_OF_DEATH ] = gameLocal.time * 0.001f;
+			}
+			// End of Code Modification - Keep Corpses
 			StartSound( "snd_gibbed", SND_CHANNEL_ANY, 0, false, NULL );
 			gibbed = true;
 		}

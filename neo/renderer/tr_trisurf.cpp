@@ -26,9 +26,12 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-#include "sys/platform.h"
-#include "renderer/VertexCache.h"
+// Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
+#include <mutex>
 
+#include "sys/platform.h"
+#include "framework/JobSystem.h"
+#include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_public.h"	// Code Modification - Texture Relief
 
@@ -120,33 +123,48 @@ is highly uneven.
 const int MAX_SIL_EDGES			= 0x10000;
 const int SILEDGE_HASH_SIZE		= 1024;
 
-static int			numSilEdges;
-static silEdge_t *	silEdges;
-static idHashIndex	silEdgeHash( SILEDGE_HASH_SIZE, MAX_SIL_EDGES );
-static int			numPlanes;
+// Code Modification - Carving Thread: the scratch data of R_IdentifySilEdges is per thread and the allocators
+// below are locked, so that R_BuildDeformInfo can run on the thread that cuts holes into monsters
+// (ModelCarve.cpp) while the main thread makes its own surfaces.
+static thread_local int				numSilEdges;
+static thread_local silEdge_t *		silEdges;
+static thread_local idHashIndex *	silEdgeHash;
+static thread_local int				numPlanes;
+
+static std::mutex	triAllocatorLock;
+
+template< class allocator, class type >
+class idLockedTriAllocator : public allocator {
+public:
+	type *			Alloc( const int num ) { std::lock_guard<std::mutex> l( triAllocatorLock ); return allocator::Alloc( num ); }
+	type *			Resize( type *ptr, const int num ) { std::lock_guard<std::mutex> l( triAllocatorLock ); return allocator::Resize( ptr, num ); }
+	void			Free( type *ptr ) { std::lock_guard<std::mutex> l( triAllocatorLock ); allocator::Free( ptr ); }
+	void			FreeEmptyBaseBlocks( void ) { std::lock_guard<std::mutex> l( triAllocatorLock ); allocator::FreeEmptyBaseBlocks(); }
+};
+// End of Code Modification - Carving Thread
 
 static idBlockAlloc<srfTriangles_t, 1<<8>				srfTrianglesAllocator;
 
 #ifdef USE_TRI_DATA_ALLOCATOR
-static idDynamicBlockAlloc<idDrawVert, 1<<20, 1<<10>	triVertexAllocator;
-static idDynamicBlockAlloc<glIndex_t, 1<<18, 1<<10>		triIndexAllocator;
-static idDynamicBlockAlloc<shadowCache_t, 1<<18, 1<<10>	triShadowVertexAllocator;
-static idDynamicBlockAlloc<idPlane, 1<<17, 1<<10>		triPlaneAllocator;
-static idDynamicBlockAlloc<glIndex_t, 1<<17, 1<<10>		triSilIndexAllocator;
-static idDynamicBlockAlloc<silEdge_t, 1<<17, 1<<10>		triSilEdgeAllocator;
-static idDynamicBlockAlloc<dominantTri_t, 1<<16, 1<<10>	triDominantTrisAllocator;
-static idDynamicBlockAlloc<int, 1<<16, 1<<10>			triMirroredVertAllocator;
-static idDynamicBlockAlloc<int, 1<<16, 1<<10>			triDupVertAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<idDrawVert, 1<<20, 1<<10>, idDrawVert>	triVertexAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<glIndex_t, 1<<18, 1<<10>, glIndex_t>		triIndexAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<shadowCache_t, 1<<18, 1<<10>, shadowCache_t>	triShadowVertexAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<idPlane, 1<<17, 1<<10>, idPlane>		triPlaneAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<glIndex_t, 1<<17, 1<<10>, glIndex_t>		triSilIndexAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<silEdge_t, 1<<17, 1<<10>, silEdge_t>		triSilEdgeAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<dominantTri_t, 1<<16, 1<<10>, dominantTri_t>	triDominantTrisAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<int, 1<<16, 1<<10>, int>			triMirroredVertAllocator;
+static idLockedTriAllocator<idDynamicBlockAlloc<int, 1<<16, 1<<10>, int>			triDupVertAllocator;
 #else
-static idDynamicAlloc<idDrawVert, 1<<20, 1<<10>			triVertexAllocator;
-static idDynamicAlloc<glIndex_t, 1<<18, 1<<10>			triIndexAllocator;
-static idDynamicAlloc<shadowCache_t, 1<<18, 1<<10>		triShadowVertexAllocator;
-static idDynamicAlloc<idPlane, 1<<17, 1<<10>			triPlaneAllocator;
-static idDynamicAlloc<glIndex_t, 1<<17, 1<<10>			triSilIndexAllocator;
-static idDynamicAlloc<silEdge_t, 1<<17, 1<<10>			triSilEdgeAllocator;
-static idDynamicAlloc<dominantTri_t, 1<<16, 1<<10>		triDominantTrisAllocator;
-static idDynamicAlloc<int, 1<<16, 1<<10>				triMirroredVertAllocator;
-static idDynamicAlloc<int, 1<<16, 1<<10>				triDupVertAllocator;
+static idLockedTriAllocator<idDynamicAlloc<idDrawVert, 1<<20, 1<<10>, idDrawVert>			triVertexAllocator;
+static idLockedTriAllocator<idDynamicAlloc<glIndex_t, 1<<18, 1<<10>, glIndex_t>			triIndexAllocator;
+static idLockedTriAllocator<idDynamicAlloc<shadowCache_t, 1<<18, 1<<10>, shadowCache_t>		triShadowVertexAllocator;
+static idLockedTriAllocator<idDynamicAlloc<idPlane, 1<<17, 1<<10>, idPlane>			triPlaneAllocator;
+static idLockedTriAllocator<idDynamicAlloc<glIndex_t, 1<<17, 1<<10>, glIndex_t>			triSilIndexAllocator;
+static idLockedTriAllocator<idDynamicAlloc<silEdge_t, 1<<17, 1<<10>, silEdge_t>			triSilEdgeAllocator;
+static idLockedTriAllocator<idDynamicAlloc<dominantTri_t, 1<<16, 1<<10>, dominantTri_t>		triDominantTrisAllocator;
+static idLockedTriAllocator<idDynamicAlloc<int, 1<<16, 1<<10>, int>				triMirroredVertAllocator;
+static idLockedTriAllocator<idDynamicAlloc<int, 1<<16, 1<<10>, int>				triDupVertAllocator;
 #endif
 
 
@@ -156,8 +174,6 @@ R_InitTriSurfData
 ===============
 */
 void R_InitTriSurfData( void ) {
-	silEdges = (silEdge_t *)R_StaticAlloc( MAX_SIL_EDGES * sizeof( silEdges[0] ) );
-
 	// initialize allocators for triangle surfaces
 	triVertexAllocator.Init();
 	triIndexAllocator.Init();
@@ -181,14 +197,29 @@ void R_InitTriSurfData( void ) {
 	triDupVertAllocator.SetLockMemory( true );
 }
 
+// Code Modification - Carving Thread
+/*
+===============
+R_FreeTriSurfThreadData
+
+Called by every thread that builds surfaces before it ends.
+===============
+*/
+void R_FreeTriSurfThreadData( void ) {
+	Mem_Free( silEdges );
+	delete silEdgeHash;
+	silEdges = NULL;
+	silEdgeHash = NULL;
+}
+// End of Code Modification - Carving Thread
+
 /*
 ===============
 R_ShutdownTriSurfData
 ===============
 */
 void R_ShutdownTriSurfData( void ) {
-	R_StaticFree( silEdges );
-	silEdgeHash.Free();
+	R_FreeTriSurfThreadData();	// Code Modification - Carving Thread
 	srfTrianglesAllocator.Shutdown();
 	triVertexAllocator.Shutdown();
 	triIndexAllocator.Shutdown();
@@ -962,7 +993,7 @@ void R_CreateVertexNormals( srfTriangles_t *tri ) {
 R_DefineEdge
 ===============
 */
-static int c_duplicatedEdges, c_tripledEdges;
+static thread_local int c_duplicatedEdges, c_tripledEdges;	// Code Modification - Carving Thread: thread_local
 
 static void R_DefineEdge( int v1, int v2, int planeNum ) {
 	int		i, hashKey;
@@ -971,9 +1002,9 @@ static void R_DefineEdge( int v1, int v2, int planeNum ) {
 	if ( v1 == v2 ) {
 		return;
 	}
-	hashKey = silEdgeHash.GenerateKey( v1, v2 );
+	hashKey = silEdgeHash->GenerateKey( v1, v2 );
 	// search for a matching other side
-	for ( i = silEdgeHash.First( hashKey ); i >= 0 && i < MAX_SIL_EDGES; i = silEdgeHash.Next( i ) ) {
+	for ( i = silEdgeHash->First( hashKey ); i >= 0 && i < MAX_SIL_EDGES; i = silEdgeHash->Next( i ) ) {
 		if ( silEdges[i].v1 == v1 && silEdges[i].v2 == v2 ) {
 			c_duplicatedEdges++;
 			// allow it to still create a new edge
@@ -994,11 +1025,13 @@ static void R_DefineEdge( int v1, int v2, int planeNum ) {
 
 	// define the new edge
 	if ( numSilEdges == MAX_SIL_EDGES ) {
-		common->DWarning( "MAX_SIL_EDGES" );
+		if ( jobSystem->GetThreadIndex() == 0 ) {	// Code Modification - Carving Thread: only the main thread may print
+			common->DWarning( "MAX_SIL_EDGES" );
+		}
 		return;
 	}
 
-	silEdgeHash.Add( hashKey, numSilEdges );
+	silEdgeHash->Add( hashKey, numSilEdges );
 
 	silEdges[numSilEdges].p1 = planeNum;
 	silEdges[numSilEdges].p2 = numPlanes;
@@ -1049,8 +1082,15 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 
 	numTris = tri->numIndexes / 3;
 
+	// Code Modification - Carving Thread: made by the first surface of each thread
+	if ( !silEdges ) {
+		silEdges = (silEdge_t *)Mem_Alloc( MAX_SIL_EDGES * sizeof( silEdges[0] ) );
+		silEdgeHash = new idHashIndex( SILEDGE_HASH_SIZE, MAX_SIL_EDGES );
+	}
+	// End of Code Modification - Carving Thread
+
 	numSilEdges = 0;
-	silEdgeHash.Clear();
+	silEdgeHash->Clear();
 	numPlanes = numTris;
 
 	c_duplicatedEdges = 0;
@@ -1069,7 +1109,7 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 		R_DefineEdge( i3, i1, i );
 	}
 
-	if ( c_duplicatedEdges || c_tripledEdges ) {
+	if ( ( c_duplicatedEdges || c_tripledEdges ) && jobSystem->GetThreadIndex() == 0 ) {	// Code Modification - Carving Thread: only the main thread may print
 		common->DWarning( "%i duplicated edge directions, %i tripled edges", c_duplicatedEdges, c_tripledEdges );
 	}
 

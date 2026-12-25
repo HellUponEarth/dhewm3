@@ -1,0 +1,144 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+#ifndef __MODELCARVE_H__
+#define __MODELCARVE_H__
+
+#include "renderer/CarveMesh.h"
+
+// Code Modification - Carving: the engine side of holes in monsters, for the game DLL.
+//
+// A carved model is a private copy of the MD5 model with triangles cut away and flesh added. It has the same
+// name, joints and default pose as the original, so animations, ragdolls and savegames don't notice; meshes
+// that weren't touched share their data with the original. The game gets the interface through
+// idCommon::GetAdditionalFunction( FT_ModelCarver ).
+class idRenderModel;
+class idMaterial;
+
+const int MAX_CARVE_JOINTS = 256;
+
+typedef struct carveOp_s {
+	bool					split;			// false = remove hole, true = keep one side of cut
+	carveHole_t				hole;
+	carveCut_t				cut;
+	bool					keepFar;		// which side of the cut stays
+	int						fallback;		// joint that takes over the skin of joints that are not kept
+	byte					keepJoint[MAX_CARVE_JOINTS / 8];
+
+	bool					KeepsJoint( int j ) const { return ( keepJoint[j >> 3] & ( 1 << ( j & 7 ) ) ) != 0; }
+	void					SetKeepJoint( int j ) { keepJoint[j >> 3] |= 1 << ( j & 7 ); }
+} carveOp_t;
+
+// what the inside looks like
+typedef struct carveMaterials_s {
+	const idMaterial *		flesh;
+	const idMaterial *		stump;
+} carveMaterials_t;
+
+// Code Modification - Carving Thread: a hole takes several milliseconds of mesh work, which cost whole frames when
+// it ran inside the frame of the hit. A job copies the model once, on the calling thread, and does the rest on a
+// thread of its own; the game goes on with the old model and puts the new one in when it is ready, usually in the
+// next frame.
+//
+// The steps of a job, each of them optional:
+//   1. finds the cut: at the joint child, or where the hole of ops[0] goes through a bone ( findCut )
+//   2. makes one new model for each of the ops. Both start from the same model; two are the halves of a split
+//   3. boxJoints: bounds of the skin of each new model that follows these joints, in the space of boxJoint
+const int MAX_CARVE_OPENINGS = 16;
+
+typedef struct carveJob_s {
+	carveMaterials_t		materials;
+	int						child;			// > 0: see idCarveModel::CutAtJoint
+	int						childSeed;
+	bool					findCut;		// see idCarveModel::FindCut
+	float					boneScale;
+	byte					canCut[MAX_CARVE_JOINTS];	// false for children whose bone never separates
+	int						numOps;			// 0 to 2
+	carveOp_t				ops[2];
+	bool					boxes;
+	byte					boxJoints[MAX_CARVE_JOINTS];
+	int						boxJoint;
+	// Code Modification - Flesh Tearing: tears this out instead of ops[0], together with the piece that comes off.
+	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
+	bool					tear;
+	carveHole_t				tearHole;
+	// End of Code Modification - Flesh Tearing
+} carveJob_t;
+
+typedef struct carveHalf_s {
+	idRenderModel *			model;			// NULL = nothing changed or nothing is left; belongs to the caller
+	int						numOpenings;
+	carveOpening_t			openings[MAX_CARVE_OPENINGS];
+	int						boxVerts;
+	idBounds				box;
+} carveHalf_t;
+
+typedef struct carveResult_s {
+	bool					haveCut;		// both sides of it are big enough
+	carveCut_t				cut;
+	carveHalf_t				halves[2];
+	// Code Modification - Flesh Tearing
+	bool					tore;			// halves[1] is the piece
+	carveHole_t				tearHole;		// as it was cut
+	softBody_t				soft;
+	// End of Code Modification - Flesh Tearing
+	float					msec;			// work of the thread
+} carveResult_t;
+// End of Code Modification - Carving Thread
+
+class idModelCarver {
+public:
+	virtual					~idModelCarver() {}
+
+	virtual bool			CanCarve( const idRenderModel *model ) const = 0;
+
+	// Applies the operations in order, at once, for savegames. Returns a new model, or NULL when nothing changed
+	// or nothing is left.
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) = 0;
+	virtual void			Free( idRenderModel *model ) = 0;
+
+	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) = 0;
+
+	// Code Modification - Carving Thread: main thread only.
+	// threaded false = the work is done before Start returns. 0 = the model can't be carved.
+	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded ) = 0;
+	// false = not ready yet. model has to be the one the job was started with, because the meshes without a hole
+	// are shared with it; when it is gone, or carved in the meantime, call Cancel instead.
+	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result ) = 0;
+	virtual void			Cancel( int job ) = 0;
+
+	// Code Modification - Flesh Tearing: the piece that hole tears out after ops, for savegames
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) = 0;
+	// End of Code Modification - Flesh Tearing
+	// End of Code Modification - Carving Thread
+};
+
+typedef idModelCarver *		( *modelCarverFunc_t )( void );
+
+idModelCarver *				R_GetModelCarver( void );	// engine only
+void						R_ShutdownModelCarver( void );	// Code Modification - Carving Thread
+void						R_FreeCarvedModels( void );	// Code Modification - Flesh Tearing: once per scene, when no older frame is being drawn
+// End of Code Modification - Carving
+
+#endif /* !__MODELCARVE_H__ */

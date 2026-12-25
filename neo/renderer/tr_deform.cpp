@@ -33,6 +33,18 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 
+// Code Modification - Deform Safety: a surface that does not fit its deform is drawn as it is. Tubes and eyeballs
+// ended the level with an error, eyeballs printed a line every frame. Each material is named once.
+static void R_BadDeform( const drawSurf_t *surf, const char *why ) {
+	static idStrList warned;
+	const char *name = surf->material->GetName();
+	if ( warned.Find( name ) == NULL && warned.Num() < 256 ) {
+		warned.Append( name );
+		common->Warning( "deform of '%s' skipped: %s (%d vertexes, %d indexes)", name, why, surf->geo->numVerts, surf->geo->numIndexes );
+	}
+}
+// End of Code Modification - Deform Safety
+
 /*
 =================
 R_FinishDeform
@@ -86,11 +98,11 @@ static void R_AutospriteDeform( drawSurf_t *surf ) {
 	tri = surf->geo;
 
 	if ( tri->numVerts & 3 ) {
-		common->Warning( "R_AutospriteDeform: shader had odd vertex count" );
+		R_BadDeform( surf, "sprite with odd vertex count" );
 		return;
 	}
 	if ( tri->numIndexes != ( tri->numVerts >> 2 ) * 6 ) {
-		common->Warning( "R_AutospriteDeform: autosprite had odd index count" );
+		R_BadDeform( surf, "sprite with odd index count" );
 		return;
 	}
 
@@ -177,10 +189,12 @@ static int edgeVerts[6][2] = {
 	tri = surf->geo;
 
 	if ( tri->numVerts & 3 ) {
-		common->Error( "R_AutospriteDeform: shader had odd vertex count" );
+		R_BadDeform( surf, "tube with odd vertex count" );
+		return;
 	}
 	if ( tri->numIndexes != ( tri->numVerts >> 2 ) * 6 ) {
-		common->Error( "R_AutospriteDeform: autosprite had odd index count" );
+		R_BadDeform( surf, "tube with odd index count" );
+		return;
 	}
 
 	// we need the view direction to project the minor axis of the tube
@@ -823,14 +837,14 @@ typedef struct {
 	idVec3		mid;
 } eyeIsland_t;
 
-static void AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, bool *usedList, eyeIsland_t *island ) {
+static bool AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, bool *usedList, eyeIsland_t *island ) {
 	int		a, b, c;
 
 	usedList[triangleNum] = true;
 
 	// add to the current island
 	if ( island->numTris == MAX_EYEBALL_TRIS ) {
-		common->Error( "MAX_EYEBALL_TRIS" );
+		return false;	// Code Modification - Deform Safety
 	}
 	island->tris[island->numTris] = triangleNum;
 	island->numTris++;
@@ -858,9 +872,12 @@ static void AddTriangleToIsland_r( const srfTriangles_t *tri, int triangleNum, b
 			|| tri->indexes[i*3+0] == c
 			|| tri->indexes[i*3+1] == c
 			|| tri->indexes[i*3+2] == c ) {
-			AddTriangleToIsland_r( tri, i, usedList, island );
+			if ( !AddTriangleToIsland_r( tri, i, usedList, island ) ) {
+				return false;
+			}
 		}
 	}
+	return true;
 }
 
 /*
@@ -884,7 +901,7 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 	// separate all the triangles into islands
 	int		numTri = tri->numIndexes / 3;
 	if ( numTri > MAX_EYEBALL_ISLANDS*MAX_EYEBALL_TRIS ) {
-		common->Printf( "R_EyeballDeform: too many triangles in surface" );
+		R_BadDeform( surf, "too many triangles for an eyeball" );
 		return;
 	}
 	memset( triUsed, 0, sizeof( triUsed ) );
@@ -894,7 +911,12 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 		islands[numIslands].bounds.Clear();
 		for ( i = 0 ; i < numTri ; i++ ) {
 			if ( !triUsed[i] ) {
-				AddTriangleToIsland_r( tri, i, triUsed, &islands[numIslands] );
+				// Code Modification - Deform Safety
+				if ( !AddTriangleToIsland_r( tri, i, triUsed, &islands[numIslands] ) ) {
+					R_BadDeform( surf, "too many triangles in one part of an eyeball" );
+					return;
+				}
+				// End of Code Modification - Deform Safety
 				break;
 			}
 		}
@@ -905,7 +927,7 @@ static void R_EyeballDeform( drawSurf_t *surf ) {
 
 	// assume we always have two eyes, two origins, and two targets
 	if ( numIslands != 3 ) {
-		common->Printf( "R_EyeballDeform: %i triangle islands\n", numIslands );
+		R_BadDeform( surf, va( "eyeball of %d parts instead of 3", numIslands ) );
 		return;
 	}
 

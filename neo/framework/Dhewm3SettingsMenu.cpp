@@ -14,6 +14,7 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -2421,6 +2422,29 @@ static CVarOption gameOptions[] = {
 		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
+	// Code Modification - Blood Fluid
+	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
+	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
+	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
+	// End of Code Modification - Blood Fluid
+	// Code Modification - Flesh Tearing
+	CVarOption( "g_tear", "Tear Flesh And Limbs Off Monsters", OT_BOOL ),
+	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
+	CVarOption( "g_tearBone", "Bone Toughness (times the flesh, 0 = limbs stay on)", OT_FLOAT, 0.0f, 6.0f ),
+	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
+	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// End of Code Modification - Flesh Tearing
+	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
+	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
+	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
+	// Code Modification - Bleed Damage
+	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
+	// End of Code Modification - Bleed Damage
+	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),
@@ -2444,6 +2468,23 @@ static CVarOption gameOptions[] = {
 	CVarOption( "hud_safeArea", "HUD Safe Area (distance from the screen edges)", OT_FLOAT, 0.0f, 0.15f ),
 	CVarOption( "g_mapOpacity", "Map Screen Opacity (bind a key to toggleMap)", OT_FLOAT, 0.2f, 1.0f ),
 	// End of Code Modification - Remaster Options
+
+	// Code Modification - Remaster Exploration: the supply balance that makes searching the
+	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
+	CVarOption( "Survival and Exploration" ),
+	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
+	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_enemyDropScale", "Supplies Dropped by Enemies", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_lateGameSupplyScale", "Extra Factor for Late-Game Levels (path and drops)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_logMaxHealthBonus", "Max Health per PDA or Video Found", OT_INT, 0.0f, 10.0f ),
+	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
+	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
+	// End of Code Modification - Remaster Exploration
 };
 
 static char playerNameBuf[128] = {};
@@ -2625,6 +2666,12 @@ void Com_DrawDhewm3SettingsMenu()
 	ImGui::SetNextWindowPos( settingsMenuDefaultPos, ImGuiCond_Once );
 
 	ImGui::Begin("dhewm3 Settings", &showSettingsWindow);
+
+	// Code Modification - Original Doom 3
+	if ( Com_OriginalDoom3() ) {
+		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gameplay and gore options only last until you quit." );
+	}
+	// End of Code Modification - Original Doom 3
 
 	ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
 	if (ImGui::BeginTabBar("SettingsTabBar", tab_bar_flags))

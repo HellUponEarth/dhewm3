@@ -39,6 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "framework/Launcher.h"
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -393,6 +394,7 @@ struct launcherState_t {
 	// Editor button); this remembers the choice. Builds without them only have Studio.
 	bool					editorClassic;
 	// End of Code Modification - Studio Editor
+	bool					originalDoom3;	// Code Modification - Original Doom 3: ticked; only counts while a Doom 3 game is selected
 };
 
 static void NormalizePath( idStr &path ) {
@@ -785,6 +787,7 @@ static idStr SettingsFile() {
 
 static void LoadSettings( launcherState_t &st ) {
 	st.showAtStartup = true;
+	st.originalDoom3 = false; // Code Modification - Original Doom 3
 	// Code Modification - Studio Editor: Radiant stays the default where it exists (original path)
 #ifdef ID_ALLOW_TOOLS
 	st.editorClassic = true;
@@ -818,6 +821,10 @@ static void LoadSettings( launcherState_t &st ) {
 			st.editorClassic = atoi( value.c_str() ) != 0;
 #endif
 		// End of Code Modification - Studio Editor
+		// Code Modification - Original Doom 3
+		} else if ( key == "originalDoom3" ) {
+			st.originalDoom3 = atoi( value.c_str() ) != 0;
+		// End of Code Modification - Original Doom 3
 		} else if ( key == "gameDir" ) {
 			st.wantedGameDir = value;
 		} else if ( key == "gameRoot" ) {
@@ -864,6 +871,7 @@ static void SaveSettings( const launcherState_t &st ) {
 	fprintf( f, "// dhewm3 startup launcher settings, written by the launcher\n" );
 	fprintf( f, "showAtStartup %d\n", st.showAtStartup ? 1 : 0 );
 	fprintf( f, "editorClassic %d\n", st.editorClassic ? 1 : 0 ); // Code Modification - Studio Editor
+	fprintf( f, "originalDoom3 %d\n", st.originalDoom3 ? 1 : 0 ); // Code Modification - Original Doom 3
 	if ( st.selectedGame >= 0 && st.selectedGame < st.games.Num() ) {
 		fprintf( f, "gameRoot %s\n", st.games[ st.selectedGame ].root.c_str() );
 		fprintf( f, "gameDir %s\n", st.games[ st.selectedGame ].gameDir.c_str() );
@@ -992,6 +1000,16 @@ static bool SelectedIsRoE( const launcherState_t &st ) {
 	return st.selectedGame >= 0 && st.games[ st.selectedGame ].gameDir.Icmp( "d3xp" ) == 0;
 }
 
+// Code Modification - Original Doom 3: only offered for Doom 3 and Resurrection of Evil
+static bool OriginalAvailable( const launcherState_t &st ) {
+	return st.selectedGame >= 0 && st.games[ st.selectedGame ].profile == GAMEPROFILE_DOOM3;
+}
+
+static bool OriginalActive( const launcherState_t &st ) {
+	return st.originalDoom3 && OriginalAvailable( st );
+}
+// End of Code Modification - Original Doom 3
+
 // Mods that can't run on the selected game are hidden instead of shown disabled.
 static bool ModVisible( const launcherState_t &st, const launcherMod_t &mod ) {
 	// Code Modification - Game Profiles: A mod only shows up for the game it was found next to.
@@ -1024,9 +1042,13 @@ static void ApplySelection( launcherState_t &st ) {
 	// the (single) mod with its own game code becomes fs_game, everything else is layered via fs_addons
 	const launcherMod_t *gameMod = NULL;
 	idStr addons;
+	// Code Modification - Original Doom 3: no mods; they stay ticked for the next normal start
+	const bool original = OriginalActive( st );
+	cvarSystem->SetCVarBool( "com_originalDoom3", original );
+	// End of Code Modification - Original Doom 3
 	for ( int i = 0; i < st.mods.Num(); i++ ) {
 		const launcherMod_t &mod = st.mods[i];
-		if ( !mod.enabled || !ModVisible( st, mod ) ) {
+		if ( original || !mod.enabled || !ModVisible( st, mod ) ) { // Code Modification - Original Doom 3
 			continue;
 		}
 		if ( mod.hasGameCode && gameMod == NULL ) {
@@ -1514,6 +1536,17 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	}
 	// End of Code Modification - Game Profiles
 
+	// Code Modification - Original Doom 3
+	if ( OriginalAvailable( st ) ) {
+		ImGui::Checkbox( "Original Doom 3", &st.originalDoom3 );
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip( "Play the game as it shipped: no mods, and none of the added gameplay and gore\n"
+				"changes. Graphics stay as you set them. Your own settings and ticked mods are kept\n"
+				"and come back when you turn this off." );
+		}
+	}
+	if ( !OriginalActive( st ) ) { // the mods list has no effect in this mode, so it is hidden
+	// End of Code Modification - Original Doom 3
 	// --- mods ---
 	ImGui::SeparatorText( "Mods" );
 	int numVisible = 0;
@@ -1608,6 +1641,8 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 		}
 	}
 
+	} // Code Modification - Original Doom 3
+
 	// --- search folders ---
 	ImGui::Spacing();
 	if ( ImGui::CollapsingHeader( "Search folders", st.games.Num() == 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0 ) ) {
@@ -1649,6 +1684,10 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	ImGui::Separator();
 	if ( st.status.Length() ) {
 		ImGui::TextUnformatted( st.status.c_str() );
+	// Code Modification - Original Doom 3
+	} else if ( OriginalActive( st ) ) {
+		ImGui::Text( "%s, original", st.games[ st.selectedGame ].title.c_str() );
+	// End of Code Modification - Original Doom 3
 	} else if ( st.selectedGame >= 0 ) {
 		int numMods = 0;
 		for ( int i = 0; i < st.mods.Num(); i++ ) {
@@ -1669,7 +1708,7 @@ static launcherResult_t DrawLauncher( launcherState_t &st ) {
 	// right-click; Radiant stays their default so their original behaviour is unchanged.
 	const float editorWidth = ImGui::CalcTextSize( "Editor" ).x + ImGui::GetStyle().FramePadding.x * 4.0f;
 	ImGui::SameLine( ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttonWidth * 2.0f - editorWidth - ImGui::GetStyle().ItemSpacing.x * 2.0f );
-	if ( st.selectedGame >= 0 ) {
+	if ( st.selectedGame >= 0 && !OriginalActive( st ) ) { // Code Modification - Original Doom 3: the editor needs loose files, which this mode ignores
 		if ( ImGui::Button( "Editor", ImVec2( editorWidth, 0 ) ) ) {
 			result = LAUNCHER_EDITOR;
 		}
@@ -1916,6 +1955,8 @@ bool Com_RunStartupLauncher( bool commandLineSelectsGame ) {
 	GfxSetDefaults( *st ); // Code Modification - Launcher Graphics
 	LoadSettings( *st );
 	if ( !st->showAtStartup && mode != 2 ) {
+		// Code Modification - Original Doom 3: the choice also holds while the launcher is hidden
+		cvarSystem->SetCVarBool( "com_originalDoom3", st->originalDoom3 );
 		delete st;
 		return true;
 	}

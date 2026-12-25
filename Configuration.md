@@ -34,6 +34,11 @@ Mods that need Resurrection of Evil are only listed when RoE is selected.
 The launcher remembers your choice in `launcher.cfg` in the config folder. It does not show up when
 the command line already picks a game or runs a command (e.g. `+set fs_game d3xp` or `+map game/mars_city1`).
 
+**Original Doom 3** (below the list of games, for Doom 3 and Resurrection of Evil) plays the game as it
+shipped: only its own `pak*.pk4` / `game*.pk4` files are loaded, and the added gameplay and gore features
+are off. Graphics (ray tracing, lighting, anti-aliasing, 3D surfaces) and engine optimizations stay as you
+set them. Your own settings and ticked mods are kept and come back when you turn it off.
+
 The **Graphics** tab sets up the Vulkan renderer (see `docs/VulkanRenderer.md`): ray traced shadows
 (with a softness slider), contact shadows (SSDO), global illumination, path tracing, volumetric fog,
 reflections (screen space and ray traced), temporal anti-aliasing, bloom, eye adaptation, motion blur,
@@ -52,6 +57,8 @@ the config files (so they win over dhewm.cfg, and are saved into it), but the co
     - `0` Never show the launcher, start like the original game
     - `1` *(default)* Show it, unless "Show this launcher at startup" was unticked
     - `2` Always show it, even when unticked or when the command line picks a game
+- `com_originalDoom3` (command line only) `1` = Original Doom 3, as in the launcher. `+set com_originalDoom3 1`
+  in a shortcut starts it directly, without the launcher. `0` by default.
 - `fs_addons` `;`-separated list of absolute paths to mod folders or `.pk4` files that are mounted
   on top of `fs_game`, in order. Set by the launcher, but can also be set on the command line.
   Empty by default (original search paths).

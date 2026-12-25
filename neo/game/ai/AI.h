@@ -146,6 +146,7 @@ typedef struct predictedPath_s {
 //
 // events
 //
+extern idCVar g_keepCorpses;	// Code Modification - Keep Corpses
 extern const idEventDef AI_BeginAttack;
 extern const idEventDef AI_EndAttack;
 extern const idEventDef AI_MuzzleFlash;
@@ -623,6 +624,10 @@ protected:
 	void					Event_ClearBurn( void );
 	// Code Modification - Burn Away: every dead enemy burns away (g_burnAllEnemies)
 	void					StartBurnAway( void );
+	// Code Modification - Keep Corpses
+	bool					KeepCorpse( void ) const;
+	void					Event_SafeRemove( void );
+	// End of Code Modification - Keep Corpses
 	// End of Code Modification - Burn Away
 	void					Event_SetSmokeVisibility( int num, int on );
 	void					Event_NumSmokeEmitters( void );

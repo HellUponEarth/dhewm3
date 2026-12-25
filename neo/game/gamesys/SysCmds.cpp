@@ -42,6 +42,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Tear.h"	// Code Modification - Flesh Tearing
+#include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 #include "SysCmds.h"
 
@@ -847,6 +849,31 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 	gameLocal.SpawnEntityDef( dict );
 }
 
+// Code Modification - Flesh Tearing
+/*
+==================
+Cmd_TearTest_f
+
+tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
+taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks (see g_tearDebug).
+==================
+*/
+static void Cmd_TearTest_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idEntity *target = NULL;
+	if ( args.Argc() > 2 ) {
+		target = gameLocal.FindEntity( args.Argv( 2 ) );
+		if ( !target ) {
+			gameLocal.Printf( "entity '%s' not found\n", args.Argv( 2 ) );
+			return;
+		}
+	}
+	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
+}
+// End of Code Modification - Flesh Tearing
+
 /*
 ==================
 Cmd_Damage_f
@@ -854,6 +881,70 @@ Cmd_Damage_f
 Damages the specified entity
 ==================
 */
+// Code Modification - Gore Debug
+// Code Modification - Blood Fluid
+/*
+==================
+Cmd_BloodFluidTest_f
+
+bloodFluidTest [<flow> [<seconds>]]: a wound in the air in front of the player that bleeds 3D blood the way
+the player looks. Aim at a wall, a ceiling or down some stairs (see g_bloodFluidDebug).
+==================
+*/
+static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	const float flow = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 5.0f;
+	const float seconds = args.Argc() > 2 ? atof( args.Argv( 2 ) ) : 10.0f;
+	const idVec3 forward = player->viewAxis[0];
+	const idVec3 eye = player->GetEyePosition();
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, eye, eye + forward * 32.0f, MASK_SOLID, player );
+	bloodFluid.Test( eye + forward * ( 32.0f * tr.fraction * 0.8f ), forward, flow, seconds );
+}
+// End of Code Modification - Blood Fluid
+
+/*
+==================
+Cmd_GoreGibTest_f
+
+goreGibTest <entity> [<splash damage def>]: an explosion right next to the entity, through the
+same idGameLocal::RadiusDamage path barrels and rockets use (see g_tearDebug).
+==================
+*/
+static void Cmd_GoreGibTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	if ( args.Argc() < 2 ) {
+		gameLocal.Printf( "usage: goreGibTest <entity> [<splash damage def>]\n" );
+		return;
+	}
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( !ent ) {
+		gameLocal.Printf( "entity '%s' not found\n", args.Argv( 1 ) );
+		return;
+	}
+	const char *defName = args.Argc() > 2 ? args.Argv( 2 ) : NULL;
+	static const char *candidates[] = { "damage_explodingbarrel", "damage_rocketSplash", "damage_grenadeSplash" };
+	for ( int i = 0; !defName && i < 3; i++ ) {
+		if ( gameLocal.FindEntityDefDict( candidates[i], false ) ) {
+			defName = candidates[i];
+		}
+	}
+	if ( !defName || !gameLocal.FindEntityDefDict( defName, false ) ) {
+		gameLocal.Printf( "no splash damage def found\n" );
+		return;
+	}
+	const idVec3 origin = ent->GetPhysics()->GetAbsBounds().GetCenter() - idVec3( 0.0f, 0.0f, 8.0f );
+	gameLocal.Printf( "goreGibTest: %s (radius %s, damage %s) at %s\n", defName, gameLocal.FindEntityDefDict( defName )->GetString( "radius", "none" ), gameLocal.FindEntityDefDict( defName )->GetString( "damage", "?" ), origin.ToString( 0 ) );
+	gameLocal.RadiusDamage( origin, player, player, player, player, defName );
+}
+// End of Code Modification - Gore Debug
+
 void Cmd_Damage_f( const idCmdArgs &args ) {
 	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk( false ) ) {
 		return;
@@ -2386,6 +2477,9 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "teleport",				Cmd_Teleport_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleports the player to an entity location", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "trigger",				Cmd_Trigger_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"triggers an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
+	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
+	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
+	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );

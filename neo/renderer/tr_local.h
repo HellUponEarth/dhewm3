@@ -1625,6 +1625,7 @@ TRISURF
 
 void				R_InitTriSurfData( void );
 void				R_ShutdownTriSurfData( void );
+void				R_FreeTriSurfThreadData( void );	// Code Modification - Carving Thread
 void				R_PurgeTriSurfData( frameData_t *frame );
 void				R_ShowTriSurfMemory_f( const idCmdArgs &args );
 
