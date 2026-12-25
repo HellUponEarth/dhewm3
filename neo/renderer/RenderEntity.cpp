@@ -44,6 +44,7 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	jointsHash				= 0;	// Code Modification - Unchanged Pose
 	preparedViewCount		= -1;	// Code Modification - Parallel Monsters
 	keptPoseFrame			= -1000;	// Code Modification - Kept Pose Streaming
+	wallPanelArea			= -1;	// Code Modification - Wall Panels
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;
 	viewEntity				= NULL;

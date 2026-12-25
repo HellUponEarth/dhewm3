@@ -285,6 +285,7 @@ public:
 	uint64_t				jointsHash;
 	int						preparedViewCount;	// Code Modification - Parallel Monsters: skinned ahead for this view
 	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
+	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model

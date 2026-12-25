@@ -836,6 +836,8 @@ void R_ReCreateWorldReferences( void ) {
 			// area, instead of just pushing their bounds into the tree
 			if ( i < rw->numPortalAreas ) {
 				rw->AddEntityRefToArea( def, &rw->portalAreas[i] );
+			} else if ( def->wallPanelArea >= 0 ) {	// Code Modification - Wall Panels: they lie inside the walls
+				rw->AddEntityRefToArea( def, &rw->portalAreas[def->wallPanelArea] );
 			} else {
 				R_CreateEntityRefs( def );
 			}
