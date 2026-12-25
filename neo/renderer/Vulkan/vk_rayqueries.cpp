@@ -337,7 +337,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 static void VK_RayQueries_Poll( void ) {
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkRaySlot_t &s = vkrq.slots[i];
-		if ( s.busy && s.submitted && vkr.device->pollEventQuery( s.query ) ) {
+		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// Code Modification - Crash Reports: the wait for the frame reports a lost device
 			VK_RayQueries_Collect( s );
 		}
 	}

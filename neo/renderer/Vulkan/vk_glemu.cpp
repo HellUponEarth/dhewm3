@@ -128,6 +128,13 @@ static idList<vkTexObj_t *>	vkTextures;		// indexed by GL name, 0 is unused
 static idList<int>			vkFreeNames;
 static idList<int>			vkFreeSlots;
 static idList<vkPendingSlot_t> vkPendingSlots;
+// Code Modification - Texture Lifetime: textures that were replaced or deleted, until no frame reads them
+typedef struct {
+	nvrhi::TextureHandle	tex;
+	uint64_t				serial;			// let go once this frame finished
+} vkPendingTexture_t;
+static std::vector<vkPendingTexture_t>	vkPendingTextures;
+// End of Code Modification - Texture Lifetime
 static std::vector<nvrhi::ITexture *> vkSlotTextures;	// Code Modification - Opacity Micromaps: bindless slot -> what it shows
 static int					vkNextSlot;
 static int					vkTableCapacity;
@@ -204,7 +211,36 @@ static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 	vkPendingSlots.Append( p );
 }
 
+// Code Modification - Texture Lifetime: shaders reach these textures through the bindless table, and NVRHI does not know
+// which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in
+// flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with
+// the placeholder of "textures/dynamic/camera1", then the capture of that view gives the image its real size. The graphics
+// card then read unmapped memory and the device was lost. Costs the memory of a replaced texture for up to
+// VK_MAX_FRAMES frames more.
+static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial ) {
+	if ( tex && usedSerial > vkr.completedSerial ) {
+		vkPendingTexture_t p;
+		p.tex = tex;
+		p.serial = usedSerial;
+		vkPendingTextures.push_back( p );
+	}
+	tex = nullptr;
+}
+// End of Code Modification - Texture Lifetime
+
 void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
+	// Code Modification - Texture Lifetime
+	size_t kept = 0;
+	for ( size_t i = 0; i < vkPendingTextures.size(); i++ ) {
+		if ( vkPendingTextures[i].serial > completedSerial ) {
+			if ( kept != i ) {
+				vkPendingTextures[kept] = vkPendingTextures[i];
+			}
+			kept++;
+		}
+	}
+	vkPendingTextures.resize( kept );
+	// End of Code Modification - Texture Lifetime
 	for ( int i = 0; i < vkPendingSlots.Num(); i++ ) {
 		if ( vkPendingSlots[i].serial <= completedSerial ) {
 			vkFreeSlots.Append( vkPendingSlots[i].slot );
@@ -327,7 +363,8 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 		common->Warning( "Vulkan: couldn't create a %d x %d texture", w0, h0 );
 		return false;
 	}
-	obj->tex = tex;		// the old texture stays alive until the command lists that use it finished
+	VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+	obj->tex = tex;
 	obj->target = objTarget;
 	obj->format = fmt.format;
 	obj->mapping = fmt.mapping;
@@ -616,6 +653,7 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 		// frames in flight may still read the old descriptor: it goes back to the pool when they finish
 		if ( vkExternal[key].slot >= 0 ) {
 			VK_ReleaseSlot( vkExternal[key].slot, vkr.frameSerial );
+			VK_ReleaseTexture( vkExternal[key].texture, vkr.frameSerial );	// Code Modification - Texture Lifetime
 		}
 		vkExternal[key].slot = VK_AllocSlot();
 		vkExternal[key].texture = texture;
@@ -689,7 +727,8 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 		}
 		vkTexObj_t *obj = vkTextures[name];
 		VK_ReleaseSlot( obj->slot, obj->slotUsedSerial );
-		delete obj;		// NVRHI keeps the texture alive while command lists use it
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+		delete obj;
 		vkTextures[name] = NULL;
 		vkFreeNames.Append( name );
 		for ( int u = 0; u < 32; u++ ) {
@@ -1082,7 +1121,7 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 		fmt.mapping = obj->mapping;
 		fmt.blockBytes = 0;
 		int w = obj->width, h = obj->height;
-		obj->tex = nullptr;
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
 		if ( !VK_DefineTexture( obj, GL_TEXTURE_2D, fmt, w, h, 1, 0 ) ) {
 			return;
 		}
@@ -1355,6 +1394,7 @@ void VK_GLEmu_Init( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
 	vkNextSlot = 0;
 	vkTableCapacity = VK_INITIAL_BINDLESS_CAPACITY;
 	vkActiveUnit = 0;
@@ -1414,6 +1454,7 @@ void VK_GLEmu_Shutdown( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		vkSamplers[i] = nullptr;
 	}
