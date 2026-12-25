@@ -2,8 +2,9 @@
 from kit import *
 from office import rr, slab, frame_at, X, Y, Z
 from vending import front_slab, hole, vents
-from washroom import disc, screws
+from washroom import disc, screws, tube
 from furniture import bent, over, size, bezel, UV, GUI, lay, grille
+from office import key
 
 PANEL = (GUI, (-5.95, -1.54, -8.68), (8.12, -1.54, -8.68), (8.12, -1.54, 4.91), (-5.95, -1.54, 4.91), UV); GLOW = 'textures/base_door/doorlight'
 STRIP = [(-7.2, -.9, 0), (10.25, -.9, .76), (11.91, .83, .82), (11.91, 5.53, .94), (10.8, 8.0, 1)]
@@ -86,3 +87,91 @@ def comrack():
     a(-4.6, 85.6, readout(6.4, 5.4, 1, 6)); a(3.0, 85.6, readout(6.4, 5.4, 2, 6)); a(-4.6, 78.6, knobs(7, 5.4, 3, 2)); a(3.8, 79.6, toggles(7.4, 3, 6)); a(3.8, 75.4, keys(7.4, 3.6, 8, 3, 3, .2)); a(-4.6, 74.4, [base(7, 1.6)])
     a(-5.0, 68.7, readout(6.2, 4.6, 5, 5)); a(3.4, 68.7, grille(8.6, 4.6, 6)); a(-5.8, 61.1, gauge(2.3)); a(-.6, 61.1, gauge(2.3)); a(5.2, 61.1, knobs(5.8, 4.6, 3, 2)); a(-3.4, 51.6, keys(9.4, 8, 8, 6, 9, .25)); a(5.2, 53.6, gauge(2.0)); a(5.2, 48.8, toggles(5.4, 2.6, 4)); a(-4.4, 40.6, readout(7.4, 6.6, 7, 7)); a(4.6, 42.2, faders(7.2, 4.6, 6)); a(4.6, 37.6, keys(7.2, 2.6, 8, 2, 4, .3)); a(-4.4, 35.7, [base(7.4, 1.2)])
     P += [hose('lead', [(x, 9, 34), (x+1, 11, 27), (x-1, 10.6, 22), (x+.5, 8, 20.6)], .35, 'rubber', 10) for x in (-6, -4.6, 3)]; return join('comrack', P)
+
+def long_light():
+    """126 x 24 x 14 hood for two fluorescent tubes on a hanging conduit. z 0 is where the conduit ends; the tubes are models of the game that hang on it. The conduit is modelled 64 long at x 200, lamp_rig puts it in place"""
+    P = []; Yx = lambda q, x0, x1, m, e=.12, s=2, a=25: bevel(plate('p', q, x0, x1, m), e, s, a)
+    P += [Yx([(-6, -8), (6, -8), (12, -11.9), (12, -13), (11.5, -13), (11.3, -12.3), (5.7, -8.8), (-5.7, -8.8), (-11.3, -12.3), (-11.5, -13), (-12, -13), (-12, -11.9)], -58.8, 58.8, 'paint', .14)]
+    for s in (-1, 1):
+        cap = loft('cap', [[(s*x, y, z) for y, z in [(-6*k, -7.7), (6*k, -7.7), (12.2*k, -11.8), (12.2*k, -13.1), (-12.2*k, -13.1), (-12.2*k, -11.8)][::s]] for x, k in ((58.4, 1), (60.2, 1), (63, .52))], 'frame'); P.append(bevel(cap, .2, 2, 20)); P += [bolt((s*59.4, sy*8.6, -9.2), (0, sy*.55, .83), .5, .25) for sy in (-1, 1)]
+        # tube sockets, starter box, end of the tube
+        P += [bevel(loft('sock', [[(s*x, y, z) for y, z in rr(-3, -14, 3, -8.6, .8)[::s]] for x in (56.4, 58.6)], 'dark'), .15, 2), bevel(cyl('ring', (s*56.5, 0, -11.47), (-s, 0, 0), 2.35, .5, 40, 'steel'), .08, 1), bevel(cyl('ring', (s*3.7, 0, -11.47), (s, 0, 0), 2.35, .5, 40, 'steel'), .08, 1)]
+        P += [slab('hatch', rr(s*31-9, -3.6, s*31+9, 3.6, .6), -8.1, -7.7, 'frame', .12)]+[slab('v', rr(s*31-7.2+k*1.6, -2.4, s*31-6.4+k*1.6, 2.4, .35), -7.8, -7.55, 'dark', .05, 1) for k in range(10)]+[bolt((s*31+a, b, -7.7), Z, .35, .14, 'steel', 'socket') for a in (-8.4, 8.4) for b in (-3, 3)]
+        hook = ((12.25, -13.2), (12.25, -11.6), (9.4, -9.75), (9.2, -10.1), (11.85, -11.9), (11.85, -13.2)); P += [plate('clip', [(k*y, z) for y, z in hook], *sorted((s*a, s*(a+1.4))), 'steel') for a in (12, 48) for k in (-1, 1)]
+        P += [hose('wire', [(s*(5+i*8.6), y, z) for y, z in ((-10.9, -12.9), (-6, -13.6), (0, -13.9), (6, -13.6), (10.9, -12.9))], .17, 'steel', 8, 5) for i in range(6)]
+    P += [hose('rail', [(x, y, z) for x in (-57.5, 0, 57.5)], .17, 'steel', 8, 2) for y, z in ((-6, -13.6), (6, -13.6))]+[bevel(loft('mid', [[(x, y, z) for y, z in rr(-3, -14, 3, -8.6, .8)] for x in (-4, 4)], 'dark'), .2, 2), bevel(loft('plate', [[(x, y, z) for x, y in rr(-2.8, -1.8, 2.8, 1.8, .4)] for z in (-14.05, -13.9)], 'frame'), .04, 1)]
+    sq = lambda r, z, c: [(x, y, z) for x, y in rr(-r, -r, r, r, c, 5)]; P += [bevel(loft('neck', [sq(4.3, -8.1, .8), sq(4.0, -7.2, .8), sq(2.3, -1.2, .7), sq(2.1, -.2, .7)], 'frame'), .12, 2), disc((0, 0, -.6), Z, 1.75, .9, 'steel', .15, 32), slab('foot', rr(-5.2, -5.2, 5.2, 5.2, .9), -8.05, -7.6, 'dark', .1)]+[bolt((a, b, -7.6), Z, .45, .2) for a in (-4.5, 4.5) for b in (-4.5, 4.5)]
+    n = 24; ring = lambda r, z: [(200+r*math.cos(2*math.pi*i/n), r*math.sin(2*math.pi*i/n), z) for i in range(n)]
+    P.append(loft('conduit', [ring(r, z) for k in range(40) for r, z in ((.78, -k*1.6), (.98, -k*1.6-.4), (.98, -k*1.6-.9), (.78, -k*1.6-1.3))]+[ring(.78, -64)], 'rubber')); return join('long_light', P)
+
+LAMPS = {'': [16.2543888092, 32.4490623474, 48.3547172546, 63.9993934631], '_32': [17.9999980927], '_128': [32.3558883667, 65.756072998, 96.9153442383, 127.9324188232], '_192': [48.6943626404, 97.1487426758, 144.4315795898, 192.0052490234]}
+def lamp_rig(parts):
+    """one lamp for each length of the conduit in the game: it bends between the joints, the hood hangs on the last one"""
+    import numpy as np
+    for v, drop in LAMPS.items():
+        n = len(drop); up, side_ = (-.7071067095, 0, 0), (0, -.7071067095, .7071068287); J = [('origin', -1, (0, 0, 0), up), ('bone1', 0, (0, 0, 0), side_)]+[('bone%d' % (i+2), i+1, (0, 0, -d), up if i == n-1 else side_) for i, d in enumerate(drop)]; out = []
+        for mat, P, N, U, T in parts:
+            P = np.array(P, 'f8'); rope = P[:, 0] > 150; P[rope, 0] -= 200; P[rope, 2] *= drop[-1]/64; W = np.zeros((len(P), n+2)); W[~rope, n+1] = 1; P[~rope, 2] -= drop[-1]; z = [0]+drop; at = -P[rope, 2]
+            i = np.clip(np.searchsorted(z, at, 'right')-1, 0, n-1); f = np.clip((at-np.array(z)[i])/np.diff(z)[i], 0, 1); r = np.flatnonzero(rope); W[r, i+1] = 1-f; W[r, i+2] = f; out.append((mat, P, np.stack([U[:, 0], 1-U[:, 1]], 1), np.asarray(T)[:, ::-1], W))
+        yield 'models/md5/environments/swinglight_long_wbulbs%s.md5mesh' % v, J, out
+
+DESK = (GUI, (-8.09, -2.6, 10.09), (2.99, -2.6, 10.09), (2.99, -.75, 17.91), (-8.09, -.75, 17.91), UV)
+def desk_screen(): yield DESK
+def desk_picture(): yield ('models/mapobjects/filler/monitor1', (-2.99, -2.6, 10.09), (8.09, -2.6, 10.09), (8.09, -.75, 17.91), (-2.99, -.75, 17.91), ((.1574, .3165), (.4212, .3165), (.4182, .8208), (.1543, .8208)))   # the game's own lit picture
+def desk_monitor(flip=False):
+    """19 x 9 x 20 screen on a swivel arm: the arm stands on the left, flip: on the right"""
+    P = []; f = (Vector((2.55, -1.75, 14.0)), Vector((1, 0, 0)), Vector((0, .2302, .9731)), 14); a = lambda u, v, m: P.extend(lay(f, u, v, m)); w, h = 11.4, 8.3
+    case = slab('case', [(-7.2, -4.9), (-4.6, -5.6), (5.4, -5.7), (6.5, -4.6), (6.6, 3.9), (5.2, 5.4), (-6.4, 5.5), (-7.2, 4.6)], -1.9, .25, 'paint', .35, 4); cut(case, slab('c', rr(-w/2, -h/2, w/2, h/2, .9), -.55, 3, 'dark', .02, 1)); back = slab('back', [(-5.6, -3.8), (3.8, -3.8), (4.6, -2.6), (4.4, 3.2), (3.4, 3.9), (-5.6, 3.9)], -3.1, -1.7, 'paint', .4, 3)
+    a(0, 0, [case, back, slab('glass', rr(-w/2-.1, -h/2-.1, w/2+.1, h/2+.1, .9), -.7, -.35, 'dark', .02, 1)]); hood = [(-6.0, 3.2), (-5.9, 4.6), (-4.9, 5.2), (4.7, 5.2), (6.2, 4.0), (6.3, 1.2), (5.9, 1.2), (5.8, 3.7), (4.5, 4.55), (-4.7, 4.55), (-5.5, 3.9), (-5.55, 3.2)]
+    a(0, 0, [slab('hood', hood, .1, 1.35, 'frame', .12, 2)]); a(-6.45, -.6, [slab('strip', rr(-.42, -3.0, .42, 2.6, .2), .15, .4, 'dark', .06), key(0, 1.9, .55, .6, .38, .16, 'accent')]+[key(0, 1.0-k*.8, .5, .5, .38, .14, 'frame') for k in range(3)]+[key(0, -2.3, .55, .8, .38, .12, 'lamp')]); a(.2, -4.95, [slab('v', rr(-3.6+k*.62, -.42, -3.25+k*.62, .42, .15), .1, .32, 'dark', .04, 1) for k in range(12)])
+    a(0, 0, [bolt((x, y, .22), Z, .2, .1, 'steel', 'socket') for x, y in ((-6.6, 4.3), (6.0, -4.5), (-4.4, -5.1), (5.7, 4.6))]); a(-.7, .2, [slab('v', rr(-3.4, -2.6+k*.8, 3.4, -2.25+k*.8, .15), -3.22, -3.0, 'dark', .05, 1) for k in range(7)])
+    # swivel, arm, foot
+    P += [bevel(cyl('hub', (-7.6, .6, 13.6), X, 1.35, 4.4, 40, 'frame'), .2, 2), bevel(cyl('cap', (-9.15, .6, 13.6), X, 1.6, 1.0, 40, 'dark'), .25, 2), bolt((-9.15, .6, 13.6), (-1, 0, 0), .6, .15, 'steel', 'socket')]
+    arm = plate('arm', [(1.9, 14.8), (2.5, 14.2), (3.6, 4.9), (3.2, 2.6), (1.2, 2.5), (.8, 4.8), (-.7, 12.6), (-.6, 14.4), (.2, 15.1)], -8.5, -5.9, 'paint'); cut(arm, *[plate('c', [(1.2+k*.12, 11.4), (2.0, 11.4), (2.75, 6.2), (1.9-k*.12, 6.2)], *sorted((-7.2+k*x for x in (.95, 3))), 'dark') for k in (-1, 1)]); P.append(bevel(arm, .3, 3, 25))
+    P += [bevel(cyl('bar', (-8.9, 2.2, 3.9), X, 1.75, 15.5, 6, 'paint'), .3, 3), bevel(cyl('knob', (-9.3, 2.2, 3.9), X, 1.1, .8, 32, 'dark'), .15, 2), bevel(cyl('ring', (-4.9, 2.2, 3.9), X, 1.85, .7, 40, 'frame'), .12, 2), bevel(cyl('end', (6.3, 2.2, 3.9), X, 1.3, .5, 32, 'dark'), .15, 2)]
+    for s in (-1, 1): P.append(bevel(loft('leg', [[(1.2+s*x, y, z) for x, y in q][::s] for q, z in (([(2.0, -4.6), (5.3, -4.6), (5.3, 3.9), (2.6, 3.9)], 0), ([(2.0, -4.4), (5.2, -4.4), (5.2, 3.9), (2.5, 3.9)], .7), ([(1.4, .4), (4.6, .4), (4.6, 3.6), (1.4, 3.6)], 3.1))], 'frame'), .18, 2)); P.append(slab('pad', rr(1.2+s*3.7-1.2, -4.2, 1.2+s*3.7+1.2, 3.5, .3), 0, .25, 'rubber', .06))
+    P += [front_slab('label', rr(-3.6, 3.2, 1.6, 4.6, .2), .28, .5, 'frame', .05), hose('lead', [(-5, 1.6, 12.6), (-6.4, 3.4, 11.4), (-6.8, 3.9, 8.0), (-6.6, 3.8, 5.0), (-4.2, 3.7, 3.4)], .28, 'rubber', 12)]
+    o = join('desk_monitor', P)
+    if flip: o.data.transform(Matrix.Scale(-1, 4, (1, 0, 0))); o.data.flip_normals()
+    return o
+
+CLUSTER = [(GUI, (-34, -10.01, -46.51), (2, -10.01, -46.51), (2, -17.57, -19.99), (-34, -17.57, -19.99), UV), (GUI+'2', (14, -10.01, -46.51), (50, -10.01, -46.51), (50, -17.57, -19.99), (14, -17.57, -19.99), UV),
+    (GUI+'3', (75.48, -7.14, -42.54), (91.64, 9.22, -42.88), (97.52, 3.82, -23.46), (81.36, -12.55, -23.12), UV), (GUI+'3', (-98.49, -6.01, -28.57), (-76.3, -12.06, -28.62), (-78.51, -20.31, -9.43), (-100.7, -14.26, -9.38), UV)]
+def cluster_screens(): yield from CLUSTER
+def control_monitor():
+    """214 x 64 x 60 group of four screens under the ceiling: two in the middle that look down, one turned at each end"""
+    P = []; B = lambda q, x0, x1, m, e=.4, s=2: bevel(plate('b', q, x0, x1, m), e, s, 25)
+    body = [(-7.9, -53.1), (-7.5, -57), (-5, -59.6), (20.5, -59.6), (22.5, -57), (29.0, -47.5), (29.0, -7.9), (24, -1), (24, 0), (-22, 0), (-22, -9), (-18.2, -16.6)]; P.append(B(body, -37.6, 53.7, 'paint', .6, 3))
+    # canopy over the screens, with heavy ribs
+    roof = [(-28.7, 0), (-26.2, -9.6), (-18.2, -16.8), (-16, -16), (-16, 0)]; rib = [(-32.5, 0), (-29, -11.1), (-17.6, -19.6), (-15, -17), (-15, 0)]
+    P += [B(roof, x0, x1, 'frame', .4) for x0, x1 in ((-21, 10.4), (21.7, 64.5))]+[B(rib, x0, x1, 'paint', .6, 3) for x0, x1 in ((11.2, 20.9), (65.4, 75.7))]+[B([(-23.5, 0), (-20.5, -5.2), (-15, -6.2), (-15, 0)], -75, -20.8, 'frame', .35)]
+    P += [slab('vent', rr(x-6.2, -27.2, x+6.2, -24.6, .5), -9.9, -9.5, 'dark', .08, 1) for x in (-12, 1.5, 31, 43.5, 56)]
+    for x in (13, 19.1, 67.2, 73.9): P += [bolt((x, -30.9, -5.2), (0, -.955, -.3), .8, .4), bolt((x, -23.8, -15.1), (0, -.6, -.8), .8, .4)]
+    # middle screens in thick light frames, with a tray of controls below each
+    for k, q in enumerate(CLUSTER[:2]):
+        w, h = size(q); P += over(q, [slab('glass', rect(-w/2-.2, -h/2-.2, w/2+.2, h/2+.2), -.5, -.12, 'dark', .02, 1)]+bezel(w, h, 2.3, 1.5)+[slab('ear', rr(sx*(w/2+.5)-1.9, sy*(h/2+.4)-2.2, sx*(w/2+.5)+1.9, sy*(h/2+.4)+2.2, .8), -.4, 2.0, 'frame', .3, 3) for sx in (-1, 1) for sy in (-1, 1)]+[bolt((sx*(w/2+1.1), sy*(h/2+.9), 1.95), Z, .55, .3, 'steel', 'socket') for sx in (-1, 1) for sy in (-1, 1)]
+            +[slab('tray', rr(-13, -h/2-5.6, 13, -h/2-2.7, .5), -.5, .9, 'dark', .2), slab('label', rr(-5, -h/2-4.9, 5, -h/2-3.4, .2), .8, 1.0, 'frame', .05, 1)]+[key(-11.4+i*1.5, -h/2-4.15, 1.1, 1.5, .85, .35, 'accent' if i == k else 'lamp' if i == 3 else 'frame') for i in range(4)]+[bevel(cyl('knob', (6.6+i*2.2, -h/2-4.15, .8), Z, .8, .9, 24, 'steel'), .12, 2) for i in range(3)])
+    P += [B([(-9.3, -52.4), (-17.0, -20), (-15.5, -19.5), (-7.8, -52.4)], x0, x1, 'frame', .25) for x0, x1 in ((5.6, 7.3), (8.6, 10.3))]
+    P += [hose('lead', [(8, -17.4, -22), (7.8, -14.4, -32), (8.2, -12.6, -40), (8, -10.4, -47.6)], .42, 'rubber', 14)]
+    # belly: covers with latches, lower lip
+    lip = [(-9.2, -52.6), (-8.6, -57.2), (-5.6, -60.2), (-3.4, -60.2), (-3.4, -56)]; P += [B(lip, x0, x1, 'frame', .35) for x0, x1 in ((-36.4, 6.6), (9.4, 52.4))]
+    down = (Vector((8, 8.6, -59.6)), Vector((1, 0, 0)), Vector((0, -1, 0)), 20)
+    for u, w in ((-31, 25), (-3, 25), (27, 28)): P += lay(down, u, 0, [slab('cover', rr(-w/2, -10, w/2, 10, 1.6), -.1, .55, 'frame', .2)]+[slab('slot', rr(-w/2+2.5, -6+i*2.4, w/2-9, -5+i*2.4, .4), .4, .7, 'dark', .08, 1) for i in range(5)]+[slab('latch', rr(w/2-6.6, -2, w/2-3.4, 2, .5), .4, .95, 'steel', .15)]+[bolt((sx*(w/2-1.4), sy*8.6, .5), Z, .5, .25) for sx in (-1, 1) for sy in (-1, 1)])
+    # left part, set back: plain doors with the company's name, thick lower box
+    P += [B([(-2.5, -51), (-2.5, -37.2), (-15.4, -5.4), (-15.4, 0), (23, 0), (27.6, -7.9), (27.6, -50), (24, -51)], -82, -37, 'paint', .5, 3), B([(-4.4, -38.6), (-4.4, -50.6), (3.2, -58.9), (24.4, -58.9), (29.4, -53.2), (29.4, -38.6)], -80, -37.2, 'frame', .7, 3)]
+    slope = (Vector((-60, -8.95, -21.3)), Vector((1, 0, 0)), Vector((0, -12.9, 31.8)), 34)
+    P += lay(slope, 5.5, .6, [slab('door', rr(-13.5, -14.2, 13.5, 13.8, 1.0), -.2, .75, 'paint', .25, 3)]+[slab('h', rr(x-2, -13.4, x+2, -11.2, .4), .6, 1.4, 'dark', .2) for x in (-9, 9)]+[bolt((sx*12, sy*12.2, .7), Z, .5, .25) for sx in (-1, 1) for sy in (-1, 1)])+lay(slope, -13.5, .6, [slab('strip', rr(-3.6, -14, 3.6, 13.6, .7), -.2, .5, 'frame', .2)]+[slab('v', rr(-2.4, -11+i*2, 2.4, -10.1+i*2, .35), .4, .7, 'dark', .08, 1) for i in range(11)])
+    face = (Vector((-58.5, -4.4, -44.6)), Vector((1, 0, 0)), Vector((0, 0, 1)), 12); P += lay(face, 8, 0, [slab('plate', rr(-9.6, -3.6, 9.6, 3.6, .7), -.1, .5, 'paint', .15), slab('tag', rr(-4.6, -1.5, 4.6, 1.5, .2), .4, .62, 'lamp', .05, 1)]+[bolt((s*8.2, 0, .45), Z, .5, .25) for s in (-1, 1)])+lay(face, -12, 0, [slab('grille', rr(-6.4, -4.2, 6.4, 4.2, .8), -.1, .5, 'dark', .15)]+[slab('b', rr(-5.4, -3.2+i*1.3, 5.4, -2.5+i*1.3, .3), .4, .8, 'frame', .1, 1) for i in range(6)])
+    # screens at the ends: a deep case each
+    for q, deep, sh in ((CLUSTER[3], 25, 0), (CLUSTER[2], 23, 0)):
+        w, h = size(q); s = [(-w/2-3.6, -h/2-7.4), (w/2+3.6, -h/2-7.4), (w/2+3.6, h/2+3.2), (w/2+1.4, h/2+5.2), (-w/2-1.4, h/2+5.2), (-w/2-3.6, h/2+3.2)]
+        P += over(q, [bevel(loft('case', [[(x*k, y*k, z) for x, y in s] for z, k in ((-deep, .8), (-6, 1), (-.45, 1))], 'paint'), .6, 3, 25), slab('glass', rect(-w/2-.2, -h/2-.2, w/2+.2, h/2+.2), -.6, -.12, 'dark', .02, 1)]+bezel(w, h, 2.0, 1.4)+[slab('tray', rr(-w/2+2, -h/2-6.2, w/2-2, -h/2-2.7, .6), -.6, .7, 'dark', .2)]+[key(-w/2+4+i*1.9, -h/2-4.5, 1.4, 1.7, .65, .35, m) for i, m in enumerate(('accent', 'frame', 'frame', 'lamp'))]+[bevel(cyl('knob', (w/2-4, -h/2-4.5, .6), Z, 1.0, .9, 28, 'steel'), .14, 2)]+[slab('visor', rr(-w/2-1.5, h/2+2.4, w/2+1.5, h/2+4.2, .6), -.5, 2.8, 'frame', .3)]+[bolt((sx*(w/2+2.6), sy*(h/2-1), -.4), Z, .5, .25) for sx in (-1, 1) for sy in (-1, 1)])
+    P += [B([(-14, 0), (-12, -8), (18, -8), (21, 0)], -100, -80, 'frame', .5), B([(-8, 0), (-6, -20), (4, -50), (18, -52), (27, -46), (28, -9), (24, 0)], 53.2, 79.5, 'paint', .7, 3), B([(-19, 0), (-15.8, -9), (-6, -14), (22, -14), (27, 0)], 75, 99, 'frame', .6, 3)]
+    P += [tube('duct', [(56+i*5.4, -13-i*.4, -15), (56.4+i*5.2, -10.8, -27), (57.6+i*4.6, -6.4, -40), (58+i*4, 1.0, -50.5)], 1.7, 'rubber', .6, 20, .22, 1.3) for i in range(3)]+[B([(-14.8+t, z-1), (-14.8+t, z+1), (-4, z+1), (-4, z-1)], 53.9, 69.6, 'steel', .25) for z, t in ((-20, .1), (-36, 5.4))]
+    # back: two doors with handles, a lock plate, and the big marked cover
+    back = (Vector((8, 29.0, -27.7)), Vector((-1, 0, 0)), Vector((0, 0, 1)), 40)
+    P += lay(back, 0, 0, [cut(slab('rim', rr(-44.5, -19, 44.5, 19, 2), -.3, 1.0, 'frame', .3, 3), slab('c', rr(-42, -16.8, 42, 16.8, 1), -2, 3, 'dark', .02, 1))])
+    for u in (-27, 1.5): P += lay(back, u, 0, [slab('door', rr(-13.6, -16, 13.6, 16, 1.2), -.2, .7, 'paint', .25, 3), slab('sheet', rr(-4.4, -9.5, 4.4, .5, .4), .6, .85, 'lamp', .06, 1)]+[slab('line', rr(-3.4, -8.3+i*1.6, 3.4-(i % 3), -7.7+i*1.6, .2), .8, .95, 'rubber', .03, 1) for i in range(5)]+[slab('hinge', rr(x-3, 4.6, x+3, 7.2, .5), .5, 1.7, 'dark', .25) for x in (-8, 8)]+[bolt((sx*12, sy*14.2, .65), Z, .55, .28) for sx in (-1, 1) for sy in (-1, 1)])
+    P += lay(back, 29.4, 0, [slab('lock', rr(-11, -16, 11, 16, 1.2), -.2, .7, 'dark', .25, 3), slab('bar', rr(-2.4, -8, 2.4, 8, .9), .5, 1.9, 'steel', .4, 3)]+[slab('g', rr(-7.5, y-2.2, 7.5, y+2.2, .8), .5, 1.2, 'frame', .2) for y in (-12, 12)]+[bolt((sx*9.4, sy*14.4, .65), Z, .55, .28) for sx in (-1, 1) for sy in (-1, 1)])
+    far = (Vector((-59, 27.6, -24)), Vector((-1, 0, 0)), Vector((0, 0, 1)), 30); P += lay(far, 0, 0, [slab('cover', rr(-18.5, -13, 18.5, 13, 1.6), -.2, .8, 'paint', .3, 3)]+[bolt((sx*16.8, sy*11.3, .75), Z, .6, .3) for sx in (-1, 1) for sy in (-1, 1)])
+    return join('control_monitor', P)

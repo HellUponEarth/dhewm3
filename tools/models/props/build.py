@@ -185,6 +185,11 @@ PROPS = {
     'cone': dict(zoom=2, path=FILL+'cone.ase', make=('supplies', 'cone'), size=1024, rusty=.6, plastic=True, solid=[([(-7.9, -.1), (7.9, -.1), (7.9, 1.4), (2.4, 22.4), (-2.4, 22.4), (-7.9, 1.4)], -7.9, 7.9)], skins={'': None}, old=None, paint={'': (226, 104, 30)}, frame=(80, 80, 80), lamp=(206, 206, 200), look=dict(gloss=.6)),
     'marquee': dict(path='models/mapobjects/signs/marquee/marquee.lwo', make=('wallgear', 'marquee'), size=2048, rusty=1.2, solid=[((-64, -12, -13.5), (64, 0, 13))], skins={'': None}, old=None, paint={'': (54, 58, 64)}, frame=(88, 92, 96), look=dict(accent=(170, 90, 24)), quads=('wallgear', 'sign_screen')),
     'comrack': dict(zoom=1.2, path='models/mapobjects/cpu/comrack.lwo', make=('wallgear', 'comrack'), size=2048, rusty=1.0, solid=[((-11.8, -13.8, 0), (11.8, 14.2, 94))], skins={'': None}, old=None, paint={'': (148, 152, 148)}, frame=(158, 162, 158), lamp=(214, 140, 44), glow=(.9, .5, .12), look=dict(accent=(150, 44, 24))),
+    'swinglight_long': dict(path='', make=('wallgear', 'long_light'), rig=('wallgear', 'lamp_rig'), size=2048, rusty=1.3, skins={'': None}, old=None, paint={'': (128, 132, 126)}, frame=(108, 112, 108)),
+    'monitor': dict(zoom=2.5, path=FILL+'monitor.ase', make=('wallgear', 'desk_monitor'), size=1024, rusty=.5, plastic=True, solid=[((-9.3, -4.7, 0), (9.2, 4.3, 19.6))], skins={'': None}, old=None, paint={'': (44, 58, 82)}, frame=(128, 130, 130), lamp=(190, 194, 190), look=dict(accent=(170, 24, 18)), quads=('wallgear', 'desk_picture')),
+    'monitorflip': dict(zoom=2.5, path=FILL+'monitorflip.lwo', make=('wallgear', 'desk_monitor', True), size=1024, rusty=.5, plastic=True, solid=[((-9.2, -4.7, 0), (9.3, 4.3, 19.6))], skins={'': None}, old=None, paint={'': (44, 58, 82)}, frame=(128, 130, 130), lamp=(190, 194, 190), look=dict(accent=(170, 24, 18)), quads=('wallgear', 'desk_screen')),
+    'controlmonitor': dict(zoom=.8, path='models/mapobjects/monitors/controlmonitor.lwo', make=('wallgear', 'control_monitor'), size=4096, rusty=1.2, solid=[((-104, -20, -50), (-37, 29, 0)), ((-37.6, -28, -59.6), (76, 29.5, 0)), ((76, -16, -50), (102, 29, 0))], skins={'': None}, old=None, paint={'': (92, 96, 100)}, frame=(134, 136, 130), look=dict(accent=(190, 120, 26)),
+        quads=('wallgear', 'cluster_screens'), decals=[('UAC', '-y', -54.5, -20, 5.5, (196, 198, 194)), ('X', '+y', -59, -24, 20, (120, 124, 126))]),
 }
 
 def bake(name, scale):
@@ -224,8 +229,11 @@ def bake(name, scale):
         out.append(lwo.quad(mat, *c, uv=w))
     q = p.get('quads', ()); q = getattr(importlib.import_module(q[0]), q[1])() if len(q) == 2 and isinstance(q[0], str) else q   # (module, function) that lists them
     out += [lwo.quad(*x) for x in q]
+    if p.get('rig'):
+        r = getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out)
+        for path, J, surfs in [(p['path'],)+r] if isinstance(r, tuple) else r: os.makedirs(os.path.dirname('mod/'+path), exist_ok=True); rigged('mod/'+path, J, surfs)
+        return
     f = 'mod/'+p['path']; os.makedirs(os.path.dirname(f), exist_ok=True); lwo.COLOURS.update(FLARES)
-    if p.get('rig'): return rigged(f, *getattr(importlib.import_module(p['rig'][0]), p['rig'][1])(out))
     (ase if f.endswith('.ase') else lwo).write(f, out+[lwo.collision(p['solid'])])
     for file, joints, R, t, k, gui, *more in p.get('held', ()): held('mod/'+file, joints, np.array(R), np.array(t), k, gui, out, *more)
 

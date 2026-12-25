@@ -11,7 +11,7 @@ d3r_models/monsters, so the texture pack can keep improving its pictures without
 whose pictures are used first. Run it on a fresh rebuild: it refuses a folder it has already treated.
 Needs numpy, scipy and pillow.
 """
-import argparse, os, re, sys, time, zipfile, zlib
+import argparse, glob, os, re, sys, time, zipfile, zlib
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw
@@ -45,7 +45,7 @@ def scratches(rng, h, w, count, longest):
 
 def kind(name):
     n = name.lower()
-    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|sabaoth|cyberdemon', n): return 'armour'
+    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|weapons/hands/|berserk/fist|sshell|sabaoth|cyberdemon', n): return 'armour'
     if re.search('head|hsarge|poppy', n) and '/monsters/' not in n: return 'face'
     if '/characters/' in n or re.search('/zombie/|zsec', n): return 'cloth'
     return 'hide'
@@ -101,7 +101,7 @@ def job(a):
     if o is None: return col, 'no picture'
     f = lambda im: np.asarray(im).astype('f4')/255; maps = [os.path.join(files, dds.cache_name(b+'.tga')) for b, _ in bumps]; src = picture(roots, col[:-2]+'_n', d.size); ref = decode(src or Image.open(maps[0]))
     if ref.shape[:2] != (d.height, d.width): ref = np.stack([np.asarray(Image.fromarray(ref[..., i]).resize(d.size, Image.BICUBIC)) for i in range(3)], -1)
-    c, q, slope = treat(f(d), f(o), ref, col); im8 = lambda x: Image.fromarray((x*255+.5).clip(0, 255).astype('u1')); new = 'd3r_models/monsters/'+'_'.join(col.split('/')[-2:])
+    c, q, slope = treat(f(d), f(o), ref, col); im8 = lambda x: Image.fromarray((x*255+.5).clip(0, 255).astype('u1')); new = bumps[0][0].rsplit('/', 1)[0]+'/'+'_'.join(col.split('/')[-2:])
     dds.write(os.path.join(files, dds.cache_name(new+'.tga')), im8(c), dds.TD_DIFFUSE); dds.write(os.path.join(files, dds.cache_name(new[:-2]+'_orm.tga')), im8(q), dds.TD_SPECULAR)
     for (b, to), p in zip(bumps, maps):
         n = decode(Image.open(p)); sl = slope
@@ -111,13 +111,13 @@ def job(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('--files', required=True); ap.add_argument('--d3r', required=True); ap.add_argument('--newer'); ap.add_argument('--out')
-    ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); a = ap.parse_args(); mtr = os.path.join(a.files, 'materials', '00_d3r_monsters.mtr'); text = open(mtr).read()
+    ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); a = ap.parse_args(); mtr = glob.glob(os.path.join(a.files, 'materials', '00_d3r_*.mtr'))[0]; text = open(mtr).read()
     if 'detail.py' in text: sys.exit('this folder already has the detail')
     roots = [r for r in(a.newer, a.d3r) if r]; todo = {}; out = []; parts = re.split(r'(?m)^(?=models/\S+\n\{)', text)
     for b in parts:
-        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/monsters/\S+?)\.tga', b)
+        c = re.search(r'(?i)diffusemap\s+(d3r/\S+?_d)(?:\.tga)?\s', b) or re.search(r'(?i)blend\s+diffusemap\s+map\s+(d3r/\S+?_d)(?:\.tga)?\s', b); o = re.search(r'pbrMap\s+(\S+?_orm)(?:\.tga)?\s', b); n = re.search(r'(d3r_models/(?:monsters|weapons)/\S+?)\.tga', b)
         if c and o and n and (not a.only or any(x in b for x in a.only)):
-            new = 'd3r_models/monsters/'+'_'.join(c[1].split('/')[-2:]); to = '%s_%s' % (new[:-2], n[1].split('/')[-1]); e = todo.setdefault(c[1], (o[1], {})); e[1][n[1]] = to
+            new = n[1].rsplit('/', 1)[0]+'/'+'_'.join(c[1].split('/')[-2:]); to = '%s_%s' % (new[:-2], n[1].split('/')[-1]); e = todo.setdefault(c[1], (o[1], {})); e[1][n[1]] = to
             b = b.replace(c[1], new).replace(o[1], new[:-2]+'_orm').replace(n[1]+'.tga', to+'.tga')
         elif b.startswith('models/'): print('left as it is:', b.split('\n')[0])
         out.append(b)
