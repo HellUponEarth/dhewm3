@@ -64,7 +64,7 @@ vec4 BehindAt( vec2 pixel, float paneDepth ) {
 }
 
 // gloss: how much of the mirror image the dirt and the frost leave
-vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, out float gloss ) {
+vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bool share, out float gloss ) {
 	// axes in the pane, t up where the pane stands
 	vec3 localNormal = normalize( inLocalNormal );
 	vec3 localS = abs( localNormal.z ) < 0.9 ? normalize( cross( vec3( 0.0, 0.0, 1.0 ), localNormal ) ) : normalize( cross( vec3( 0.0, 1.0, 0.0 ), localNormal ) );
@@ -79,8 +79,23 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, ou
 	float width = glass.window.w;
 	float reach = width * 3.0;
 	vec3 inside = inPosition - normalize( inNormal ) * 0.5;
-	float left = FrameDistance( inside, -axisS, reach ), right = FrameDistance( inside, axisS, reach );
-	float down = FrameDistance( inside, -axisT, reach ), up = FrameDistance( inside, axisT, reach );
+	// Code Modification - Shared Glass Rays: one direction per pixel of a 2x2 block; a pixel to the side the frame is as
+	// far away, give or take the pixel
+	vec4 frameAt = vec4( 0.0 );
+	bool all4 = !share;
+	if ( share ) {
+		uint lane = ( QuadLane() + glass.options.w ) & 3u;
+		vec3 way = lane == 0u ? -axisS : ( lane == 1u ? axisS : ( lane == 2u ? -axisT : axisT ) );
+		frameAt[lane] = FrameDistance( inside, way, reach );
+		frameAt = QuadSum( frameAt );
+		all4 = min( min( frameAt.x, frameAt.y ), min( frameAt.z, frameAt.w ) ) <= 0.0;	// a pixel was missing
+	}
+	if ( all4 ) {
+		frameAt = vec4( FrameDistance( inside, -axisS, reach ), FrameDistance( inside, axisS, reach ),
+			FrameDistance( inside, -axisT, reach ), FrameDistance( inside, axisT, reach ) );
+	}
+	float left = frameAt.x, right = frameAt.y, down = frameAt.z, up = frameAt.w;
+	// End of Code Modification - Shared Glass Rays
 	// small panes keep a clear middle
 	float widthS = min( width, 0.3 * ( left + right ) ), widthT = min( width, 0.3 * ( down + up ) );
 	float ragged = 0.45 + 1.1 * Fbm( p, vec2( 0.16 ), 4, pixel, seed );

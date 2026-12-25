@@ -55,8 +55,11 @@ static idCVar com_benchmarkFrames( "com_benchmarkFrames", "60", CVAR_SYSTEM | CV
 static idCVar com_benchmarkMonster( "com_benchmarkMonster", "monster_zombie_maint", CVAR_SYSTEM,
 	"benchmark: which monster 'benchmark <map> <number>' fills the last view with" );
 
-// textures stream in and the history of the temporal passes builds up after a jump to another place
-static const int	BENCHMARK_SETTLE_FRAMES = 60;
+static idCVar com_benchmarkSettle( "com_benchmarkSettle", "60", CVAR_SYSTEM | CVAR_INTEGER,
+	"benchmark: frames to wait after the jump to a view, textures stream in and the temporal passes build up their history", 1, 10000 );
+static idCVar com_benchmarkShots( "com_benchmarkShots", "0", CVAR_SYSTEM | CVAR_BOOL,
+	"benchmark: also save a picture of every view" );
+
 static const int	BENCHMARK_LOAD_SECONDS = 600;
 static const int	BENCHMARK_CINEMATIC_SECONDS = 120;
 static const float	BENCHMARK_EYE_HEIGHT = 68.0f;
@@ -440,12 +443,12 @@ void Benchmark_Frame( void ) {
 			SetState( BENCHMARK_SETTLE );
 			break;
 		case BENCHMARK_SETTLE:
-			if ( bench.frames < BENCHMARK_SETTLE_FRAMES ) {
+			if ( bench.frames < com_benchmarkSettle.GetInteger() ) {
 				break;
 			}
 			if ( !ShowsView( view ) ) {
 				// a cutscene at the start of the level can be skipped like the player does it, or plays to its end
-				if ( bench.current == 0 && bench.tries * BENCHMARK_SETTLE_FRAMES < BENCHMARK_CINEMATIC_SECONDS * 60 ) {
+				if ( bench.current == 0 && bench.tries * com_benchmarkSettle.GetInteger() < BENCHMARK_CINEMATIC_SECONDS * 60 ) {
 					idUserInterface *gui = NULL;
 					game->HandleESC( &gui );
 					bench.tries++;
@@ -481,6 +484,11 @@ void Benchmark_Frame( void ) {
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );
+			if ( com_benchmarkShots.GetBool() ) {
+				idStr shot = bench.map;
+				shot.Replace( "/", "_" );
+				cmdSystem->BufferCommandText( CMD_EXEC_NOW, va( "screenshot benchmarks/pictures/%s_view%02d.tga\n", shot.c_str(), bench.current + 1 ) );
+			}
 			common->Printf( "benchmark %d/%d: %s %.2f ms\n", bench.current + 1, bench.views.Num(), result.name.c_str(), result.stats.gpuMs );
 			bench.tries = 0;
 			SetState( BENCHMARK_GO );

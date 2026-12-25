@@ -206,6 +206,7 @@ typedef struct {
 	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
 	// reused, so it lags VK_MAX_FRAMES frames behind
 	int							frameListSpan;	// timed span of the open frame list, -1 = none
+	bool						quadOperations;	// Code Modification - Shared Glass Rays: pixels of a 2x2 block can talk to each other
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
 
@@ -400,6 +401,14 @@ typedef void ( *vkPassFunc_t )( nvrhi::ICommandList *cmd, void *data );
 
 void					VK_Graph_Init( void );
 void					VK_Graph_Shutdown( void );
+// Code Modification - Half Resolution Particles (vk_halfres.cpp)
+void					VK_HalfRes_Shutdown( void );
+bool					VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view );
+void					VK_HalfRes_Clear( nvrhi::ICommandList *cmd );
+nvrhi::IFramebuffer *	VK_HalfRes_Framebuffer( void );
+nvrhi::ITexture *		VK_HalfRes_Depth( void );
+void					VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection );
+// End of Code Modification - Half Resolution Particles
 // starts collecting the passes of one graph execution (one per rendered view)
 void					VK_Graph_Begin( void );
 // adds a pass and returns its handle
@@ -791,6 +800,17 @@ void					VK_RT_Shutdown( void );
 void					VK_RT_FreeSlot( int slot );
 // adds the BLAS and TLAS build passes of this view; returns the TLAS pass (-1: no TLAS this frame)
 int						VK_RT_AddPasses( int scenePass );
+// Code Modification - Ray Tracing Memory: vk_blascompact.cpp shrinks the static BLASes after they are built
+bool					VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt::IAccelStruct *to );	// to NULL: only ask if from is still in use
+bool					VK_BlasCompact_Enabled( void );
+void					VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as );
+void					VK_BlasCompact_Free( int key );
+void					VK_BlasCompact_BeginView( void );
+bool					VK_BlasCompact_EndView( void );
+void					VK_BlasCompact_Record( nvrhi::ICommandList *cmd );
+void					VK_BlasCompact_Print( void );
+void					VK_BlasCompact_Shutdown( void );
+// End of Code Modification - Ray Tracing Memory
 nvrhi::rt::IAccelStruct *	VK_RT_TLAS( void );		// null until the first build
 
 /*

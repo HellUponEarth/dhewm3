@@ -775,6 +775,16 @@ static bool VK_CreateDevice( void ) {
 
 	vk::PhysicalDeviceProperties props = pd.getProperties();
 	idStr::Copynz( vkr.deviceName, props.deviceName.data(), sizeof( vkr.deviceName ) );
+	// Code Modification - Shared Glass Rays
+	{
+		vk::PhysicalDeviceVulkan11Properties props11;
+		vk::PhysicalDeviceProperties2 props2;
+		props2.pNext = &props11;
+		pd.getProperties2( &props2 );
+		vkr.quadOperations = ( props11.subgroupSupportedStages & vk::ShaderStageFlagBits::eFragment )
+			&& ( props11.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eQuad );
+	}
+	// End of Code Modification - Shared Glass Rays
 	idStr::snPrintf( vkr.apiVersion, sizeof( vkr.apiVersion ), "%u.%u.%u", VK_API_VERSION_MAJOR( props.apiVersion ),
 		VK_API_VERSION_MINOR( props.apiVersion ), VK_API_VERSION_PATCH( props.apiVersion ) );
 	idStr::snPrintf( vkr.driverVersion, sizeof( vkr.driverVersion ), "0x%08x", props.driverVersion );

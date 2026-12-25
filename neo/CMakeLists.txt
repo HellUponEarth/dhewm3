@@ -725,6 +725,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
+	renderer/Vulkan/vk_blascompact.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
@@ -734,6 +735,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_sparks.cpp	# Code Modification - Vulkan Renderer Particles
 	renderer/Vulkan/vk_reflections.cpp	# Code Modification - Vulkan Renderer Stage 8
 	renderer/Vulkan/vk_glass.cpp	# Code Modification - Glass Reflections
+	renderer/Vulkan/vk_halfres.cpp	# Code Modification - Half Resolution Particles
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
