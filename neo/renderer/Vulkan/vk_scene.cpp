@@ -66,7 +66,7 @@ idCVar r_vkSceneMeshletMB( "r_vkSceneMeshletMB", "160", CVAR_RENDERER | CVAR_INT
 // frame, so the game got slower the further the player went (user's log, 2026-12-25).
 idCVar r_vkSceneMaxMB( "r_vkSceneMaxMB", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: the memory for level and model meshes may grow to this many MB, then meshes unseen for long make room. 0 = a quarter of the card's memory, 1 = never grow", 0, 16384 );
-const int VK_EVICT_UNSEEN_FRAMES = 300;
+const int VK_EVICT_UNSEEN_FRAMES = 60;
 // End of Code Modification - Growing Model Memory
 // Code Modification - Animated Geometry: an animated model (md5 monsters and characters) gets a new vertex
 // cache block from the front end every frame it moves. Each was copied into the static pools, had meshlets built

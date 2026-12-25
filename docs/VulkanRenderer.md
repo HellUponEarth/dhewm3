@@ -953,7 +953,7 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkShadowMemory` | 1 | Pixels that are fully lit or fully in shadow for a light trace fewer shadow rays. |
 | `r_vkBlasCompact` | 1 | Static ray tracing data is compacted after it was built. Not archived. |
 | `r_vkOpacityMicromaps` | 0 | Rays through grates and fences skip most alpha tests on cards with `VK_EXT_opacity_micromap`. Needs a restart. Not tested on real hardware yet. |
-| `r_vkSceneMaxMB` | 0 | How far the memory for level and model meshes may grow. 0 = a quarter of the card's memory, 1 = it never grows. Once the limit is reached, meshes that no view has had for 300 frames make room. The console says when it grows (`grew from`) and when it is full. |
+| `r_vkSceneMaxMB` | 0 | How far the memory for level and model meshes may grow. 0 = a quarter of the card's memory, 1 = it never grows. Once the limit is reached, meshes that no view has had for 60 frames make room. The console says when it grows (`grew from`) and when it is full. |
 | `r_vkReuseStatic` | 1 | The depth and overlay passes draw walls and props from the static pools instead of copying them to the graphics card for every frame. Not archived. |
 | `r_vkDepthReuse` | 1 | The depth buffer of the view is taken from the visibility buffer instead of drawing the solid surfaces a second time. Surfaces that a later pass draws over with an equal depth test (fog, glow stages, overlay shaders, the weapon) are still drawn. Off in mirrors. Not archived. |
 | `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. |
