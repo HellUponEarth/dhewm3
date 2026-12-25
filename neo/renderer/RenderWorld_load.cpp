@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "renderer/Vulkan/vk_public.h"
+#include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
@@ -242,6 +243,7 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 
 	src->ExpectTokenString( "}" );
 
+	R_SmoothCurves( model );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 	model->FinishSurfaces();
 
 	return model;
