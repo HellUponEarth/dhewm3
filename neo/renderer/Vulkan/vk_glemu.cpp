@@ -39,6 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+#include <vector>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -126,6 +127,7 @@ static idList<vkTexObj_t *>	vkTextures;		// indexed by GL name, 0 is unused
 static idList<int>			vkFreeNames;
 static idList<int>			vkFreeSlots;
 static idList<vkPendingSlot_t> vkPendingSlots;
+static std::vector<nvrhi::ITexture *> vkSlotTextures;	// Code Modification - Opacity Micromaps: bindless slot -> what it shows
 static int					vkNextSlot;
 static int					vkTableCapacity;
 
@@ -502,7 +504,18 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 	vkr.device->writeDescriptorTable( vkBindlessTable, nvrhi::BindingSetItem::Texture_SRV( obj->slot, obj->tex,
 		nvrhi::Format::UNKNOWN, subs ) );
 	obj->descDirty = false;
+	// Code Modification - Opacity Micromaps
+	if ( obj->slot >= (int)vkSlotTextures.size() ) {
+		vkSlotTextures.resize( obj->slot + 1, NULL );
+	}
+	vkSlotTextures[obj->slot] = obj->tex;
 }
+
+// valid for a slot VK_GetTexture() returned in this frame
+nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot ) {
+	return slot >= 0 && slot < (int)vkSlotTextures.size() ? vkSlotTextures[slot] : NULL;
+}
+// End of Code Modification - Opacity Micromaps
 
 static int VK_SamplerIndex( const vkTexObj_t *obj ) {
 	int filter;

@@ -316,8 +316,8 @@ namespace nvrhi::vulkan
         auto create = vk::MicromapCreateInfoEXT()
             .setType(vk::MicromapTypeEXT::eOpacityMicromap)
             .setBuffer(buffer->buffer)
-            .setSize(buildSize.micromapSize)
-            .setDeviceAddress(getMutableBufferAddress(buffer, 0).deviceAddress);
+            .setSize(buildSize.micromapSize);
+        // Code Modification - dhewm3 Opacity Micromaps: a device address may only be given for capture and replay
 
         om->opacityMicromap = m_Context.device.createMicromapEXTUnique(create, m_Context.allocationCallbacks);
         return rt::OpacityMicromapHandle::Create(om);

@@ -726,6 +726,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
 	renderer/Vulkan/vk_blascompact.cpp
+	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
