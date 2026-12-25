@@ -54,7 +54,7 @@ It is not simulated while it is outside every player's PVS.
 
 | CVar | Default | Meaning |
 |---|---|---|
-| `g_livingMonsters` | `0` | procedural layer for monsters, `0` = original animations only |
+| `g_livingMonsters` | `1` | procedural layer for monsters, `0` = original animations only |
 | `g_procAnimFlinch` | `1` | scale of the hit flinch |
 | `g_procAnimBreath` | `1` | scale of the breathing sway |
 | `g_procAnimLean` | `1` | scale of leaning into turns |

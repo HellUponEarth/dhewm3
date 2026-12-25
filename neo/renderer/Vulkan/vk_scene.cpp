@@ -89,6 +89,7 @@ typedef struct {
 	uint32_t		lodTicket;		// names the mesh for the thread that makes its levels, 0 = none wanted
 	uint32_t		numFullMeshlets;	// > 0: the meshlets hold levels, the first ones are the full mesh
 	// End of Code Modification - Cluster LOD
+	float			texCoordArea;	// Code Modification - Opacity Micromaps: mean area of a triangle in the picture
 } vkStaticGeometry_t;
 
 typedef struct {
@@ -523,6 +524,16 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	geo.freedSerial = 0;
 	geo.lodTicket = 0;			// Code Modification - Cluster LOD
 	geo.numFullMeshlets = 0;	// Code Modification - Cluster LOD
+	// Code Modification - Opacity Micromaps: the vertexes aren't kept on this side
+	double area = 0.0;
+	const idDrawVert *dv = (const idDrawVert *)verts;
+	const uint32_t *ix = (const uint32_t *)indexes;
+	for ( uint32_t i = 0; i + 2 < numIndexes; i += 3 ) {
+		const idVec2 a = dv[ix[i + 1]].st - dv[ix[i]].st, b = dv[ix[i + 2]].st - dv[ix[i]].st;
+		area += idMath::Fabs( a.x * b.y - a.y * b.x ) * 0.5f;
+	}
+	geo.texCoordArea = numIndexes >= 3 ? (float)( area / ( numIndexes / 3 ) ) : 0.0f;
+	// End of Code Modification - Opacity Micromaps
 	return slot;
 }
 
@@ -1933,6 +1944,13 @@ int VK_Scene_GeometrySlot( int geometry ) {
 	}
 	return vks.geometrySlots[geometry];
 }
+
+// Code Modification - Opacity Micromaps
+float VK_Scene_SlotTexCoordArea( int slot ) {
+	slot &= ( 1 << VK_SLOT_LOD_SHIFT ) - 1;
+	return slot < vks.slots.Num() ? vks.slots[slot].texCoordArea : 0.0f;
+}
+// End of Code Modification - Opacity Micromaps
 
 // Code Modification - Animated Geometry: 0 = not a refittable geometry
 uint64_t VK_Scene_GeometryRefitKey( int geometry ) {

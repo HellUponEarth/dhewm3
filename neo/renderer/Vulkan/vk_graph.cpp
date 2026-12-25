@@ -711,6 +711,15 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 
 	float minScale = r_vkDynResMin.GetFloat();
 	float maxScale = Max( minScale, r_vkDynResMax.GetFloat() );
+	// Code Modification - FSR Upscaling: its setting is where the resolution starts, and it still looks right at half
+	const float fsrScale = VK_Fsr_Scale();
+	if ( fsrScale > 0.0f ) {
+		minScale = 0.5f;
+		maxScale = fsrScale;
+	}
+	// a new, lower limit counts at once
+	vkr.renderScale = Min( vkr.renderScale, maxScale );
+	// End of Code Modification - FSR Upscaling
 	if ( !r_vkDynamicResolution.GetBool() || vkHoldResolution ) {	// Code Modification - Benchmark
 		vkr.renderScale = maxScale;
 		return;

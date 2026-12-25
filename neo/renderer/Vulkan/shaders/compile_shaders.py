@@ -45,7 +45,8 @@ table = []
 with tempfile.TemporaryDirectory() as tmp:
 	for name in sources:
 		spv = os.path.join( tmp, name + '.spv' )
-		res = subprocess.run( [ glslang, '--target-env', 'vulkan1.3', '-V', name, '-o', spv ], cwd=here,
+		# Code Modification - FSR Upscaling: AMD's headers are in libs/fsr3upscaler
+		res = subprocess.run( [ glslang, '--target-env', 'vulkan1.3', '-I../../../libs/fsr3upscaler', '-V', name, '-o', spv ], cwd=here,
 							  capture_output=True, text=True )
 		if res.returncode != 0:
 			sys.stderr.write( res.stdout + res.stderr )

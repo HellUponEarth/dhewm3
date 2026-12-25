@@ -726,6 +726,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_visbuffer.cpp
 	renderer/Vulkan/vk_material.cpp
 	renderer/Vulkan/vk_blascompact.cpp
+	renderer/Vulkan/vk_micromap.cpp
 	renderer/Vulkan/vk_raytrace.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_lighting.cpp		# Code Modification - Vulkan Renderer Stage 5
 	renderer/Vulkan/vk_forward.cpp		# Code Modification - Vulkan Renderer Stage 6
@@ -739,6 +740,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_sss.cpp	# Code Modification - Vulkan Renderer Stage 12: skin subsurface scattering
 	renderer/Vulkan/vk_vt.cpp	# Code Modification - Vulkan Renderer Stage 12: virtual texturing
 	renderer/Vulkan/vk_stream.cpp	# Code Modification - Texture Streaming: MIP feedback
+	renderer/Vulkan/vk_fsr.cpp			# Code Modification - FSR Upscaling
 	renderer/Vulkan/vk_post.cpp			# Code Modification - Vulkan Renderer Stage 9
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation

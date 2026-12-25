@@ -433,6 +433,8 @@ static const char *vkRequiredDeviceExtensions[] = {
 	VK_EXT_MESH_SHADER_EXTENSION_NAME,
 };
 // extensions used when present
+extern idCVar r_vkOpacityMicromaps;	// Code Modification - Opacity Micromaps
+
 static const char *vkOptionalDeviceExtensions[] = {
 	VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,		// path tracing mode (later stage)
 	VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME,
@@ -767,6 +769,31 @@ static bool VK_CreateDevice( void ) {
 		}
 	}
 	// End of Code Modification - Crash Reports
+	// Code Modification - Opacity Micromaps: only asked for when wanted, a driver that has trouble with it is then left alone
+	vkr.maxMicromapLevel = 0;
+	vk::PhysicalDeviceOpacityMicromapFeaturesEXT micromaps;
+	if ( r_vkOpacityMicromaps.GetInteger() == 1 && VK_HasExtension( exts, VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME ) ) {
+		vk::PhysicalDeviceFeatures2 query;
+		query.pNext = &micromaps;
+		pd.getFeatures2( &query );
+		vk::PhysicalDeviceOpacityMicromapPropertiesEXT limits;
+		vk::PhysicalDeviceProperties2 props2;
+		props2.pNext = &limits;
+		pd.getProperties2( &props2 );
+		if ( micromaps.micromap && limits.maxOpacity4StateSubdivisionLevel ) {
+			vkr.maxMicromapLevel = limits.maxOpacity4StateSubdivisionLevel;
+			micromaps.micromapCaptureReplay = VK_FALSE;
+			micromaps.micromapHostCommands = VK_FALSE;
+			micromaps.pNext = const_cast<void *>( dinfo.pNext );
+			dinfo.pNext = &micromaps;
+			native.deviceExtensions.Append( VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME );
+			extNames.Clear();		// the list may have moved the strings
+			for ( int i = 0; i < native.deviceExtensions.Num(); i++ ) {
+				extNames.Append( native.deviceExtensions[i].c_str() );
+			}
+		}
+	}
+	// End of Code Modification - Opacity Micromaps
 	dinfo.queueCreateInfoCount = numQueueInfos;
 	dinfo.pQueueCreateInfos = qinfos;
 	dinfo.enabledExtensionCount = extNames.Num();
@@ -1582,6 +1609,7 @@ static void VK_Cleanup( void ) {
 	VK_Stream_Shutdown();
 	// End of Code Modification - Texture Streaming
 	VK_Post_Shutdown();	// Code Modification - Vulkan Renderer Stage 9
+	VK_Fsr_Shutdown();	// Code Modification - FSR Upscaling
 	VK_PT_Shutdown();	// Code Modification - Vulkan Renderer Stage 10
 	VK_Glass_Shutdown();	// Code Modification - Glass Reflections
 	VK_Forward_Shutdown();	// Code Modification - Vulkan Renderer Stage 6
@@ -1737,6 +1765,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Embers_Init();	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
 	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
 	VK_Deform_Init();	// Code Modification - GPU Deformation
+	VK_Micromap_Init();	// Code Modification - Opacity Micromaps
 	VK_Lod_Init();		// Code Modification - Mesh LOD
 	VK_ClusterLod_Init();	// Code Modification - Cluster LOD
 	VK_Relief_Init();	// Code Modification - Texture Relief

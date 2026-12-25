@@ -236,6 +236,12 @@ void VK_BlasCompact_Free( int key ) {
 	}
 }
 
+// Code Modification - Opacity Micromaps: a structure that is replaced while frames in flight still use it
+void VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as ) {
+	Retire( as, NULL );
+}
+// End of Code Modification - Opacity Micromaps
+
 void VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as ) {
 	compactItem_t item;
 	item.key = key;

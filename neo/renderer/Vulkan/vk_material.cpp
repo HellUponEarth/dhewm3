@@ -117,6 +117,7 @@ typedef struct {
 	// Code Modification - Texture Streaming: MIP feedback (VK_Stream_BeginView)
 	uint32_t	streamFlags;
 	// End of Code Modification - Texture Streaming
+	float		textureDetail;	// Code Modification - FSR Upscaling
 } vkMaterialParms_t;
 
 typedef struct {
@@ -803,6 +804,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
 	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;	// Code Modification - Material Shine
 	// End of Code Modification - Texture Streaming
+	vkm.materialParms.textureDetail = VK_Fsr_TextureDetail();	// Code Modification - FSR Upscaling
 	VK_EnsureMaterialSets();
 
 	VK_VisBuffer_RenderSize( &vkm.renderWidth, &vkm.renderHeight );

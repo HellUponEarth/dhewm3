@@ -207,6 +207,7 @@ typedef struct {
 	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
 	// reused, so it lags VK_MAX_FRAMES frames behind
 	int							frameListSpan;	// timed span of the open frame list, -1 = none
+	uint32_t					maxMicromapLevel;	// Code Modification - Opacity Micromaps: 0 = the device was made without them
 	bool						quadOperations;	// Code Modification - Shared Glass Rays: pixels of a 2x2 block can talk to each other
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
@@ -830,12 +831,27 @@ bool					VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi:
 bool					VK_BlasCompact_Enabled( void );
 void					VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as );
 void					VK_BlasCompact_Free( int key );
+void					VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as );	// Code Modification - Opacity Micromaps
 void					VK_BlasCompact_BeginView( void );
 bool					VK_BlasCompact_EndView( void );
 void					VK_BlasCompact_Record( nvrhi::ICommandList *cmd );
 void					VK_BlasCompact_Print( void );
 void					VK_BlasCompact_Shutdown( void );
 // End of Code Modification - Ray Tracing Memory
+// Code Modification - Opacity Micromaps: vk_micromap.cpp, slot is what VK_Scene_GeometrySlot() returns
+void					VK_Micromap_Init( void );
+void					VK_Micromap_Shutdown( void );
+void					VK_Micromap_Free( int slot );
+void					VK_Micromap_BeginView( void );
+enum vkMicromapUse_t { VK_MICROMAP_NONE, VK_MICROMAP_USE, VK_MICROMAP_IGNORE };	// IGNORE: the BLAS holds one for another picture
+vkMicromapUse_t			VK_Micromap_Instance( int slot, const vkGpuInstance_t &inst, const vkGpuGeometry_t &geo, bool &rebuild );
+bool					VK_Micromap_Attach( int slot, nvrhi::rt::GeometryDesc &geometry );
+bool					VK_Micromap_HasWork( void );
+void					VK_Micromap_Record( nvrhi::ICommandList *cmd );
+void					VK_Micromap_Print( void );
+float					VK_Scene_SlotTexCoordArea( int slot );		// mean of the slot's triangles, 1 = the whole picture
+nvrhi::ITexture *		VK_GLEmu_SlotTexture( int slot );			// what a bindless slot shows
+// End of Code Modification - Opacity Micromaps
 nvrhi::rt::IAccelStruct *	VK_RT_TLAS( void );		// null until the first build
 
 /*
@@ -1288,7 +1304,17 @@ bool					VK_Post_Active( void );
 nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// Code Modification - HDR Output: this frame's tone mapped 3D view, NULL = none
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
 // after all of the view's surfaces: temporal upscale and the post chain into the view's area
-void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
+void					VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit );
+// Code Modification - FSR Upscaling: AMD FSR 3.1's upscaler in place of our own (vk_fsr.cpp, r_vkFSR)
+void					VK_Fsr_Shutdown( void );
+float					VK_Fsr_Scale( void );		// largest render resolution per axis, 0 when off
+float					VK_Fsr_TextureDetail( void );	// size of an output pixel in render pixels, for the current view
+bool					VK_Fsr_BeginView( int renderWidth, int renderHeight, int outWidth );
+void					VK_Fsr_KeepSolidScene( nvrhi::ICommandList *cmd );
+void					VK_Fsr_MaskTranslucent( nvrhi::ICommandList *cmd );
+bool					VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITexture *output, int outWidth, int outHeight,
+							const float jitter[2], const float previousJitter[2], float frameTime, bool reset );
+// End of Code Modification - FSR Upscaling
 // End of Code Modification - Vulkan Renderer Stage 9 /////////////////////////////////////////////////
 
 /*

@@ -150,6 +150,7 @@ void VK_RT_Shutdown( void ) {
 	vkrt.builds.clear();
 	vkrt.instances.clear();
 	VK_BlasCompact_Shutdown();	// Code Modification - Ray Tracing Memory
+	VK_Micromap_Shutdown();	// Code Modification - Opacity Micromaps
 	vkrt.staticBlas.clear();
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkrt.tlas[i] = nullptr;
@@ -164,10 +165,12 @@ void VK_RT_FreeSlot( int slot ) {
 	// NVRHI keeps the structure alive until the command lists that use it have finished
 	vkrt.staticBlas.erase( slot );
 	VK_BlasCompact_Free( slot );	// Code Modification - Ray Tracing Memory
+	VK_Micromap_Free( slot );	// Code Modification - Opacity Micromaps
 	// Code Modification - Mesh LOD: and the BLASes of its simplified levels
 	for ( int lod = 1; lod <= VK_SLOT_MAX_LODS; lod++ ) {
 		vkrt.staticBlas.erase( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
 		VK_BlasCompact_Free( slot | ( lod << VK_SLOT_LOD_SHIFT ) );	// Code Modification - Ray Tracing Memory
+		VK_Micromap_Free( slot | ( lod << VK_SLOT_LOD_SHIFT ) );	// Code Modification - Opacity Micromaps
 	}
 	// End of Code Modification - Mesh LOD
 }
@@ -185,6 +188,18 @@ bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt:
 	return true;
 }
 // End of Code Modification - Ray Tracing Memory
+
+// Code Modification - Opacity Micromaps: the slot's BLAS is built anew at its next use. Views of this frame that were set
+// up already still point to the old one.
+static void VK_RT_DropStaticBlas( int key ) {
+	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( key );
+	if ( it != vkrt.staticBlas.end() ) {
+		VK_BlasCompact_Keep( it->second );
+		VK_BlasCompact_Free( key );
+		vkrt.staticBlas.erase( it );
+	}
+}
+// End of Code Modification - Opacity Micromaps
 
 nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
 	return vkrt.builtTlas;
@@ -272,6 +287,7 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 		return it->second;
 	}
 	nvrhi::rt::GeometryDesc geometry = VK_BlasGeometry( geo, opaque );
+	const bool micromap = VK_Micromap_Attach( slot, geometry );	// Code Modification - Opacity Micromaps
 	nvrhi::rt::AccelStructDesc desc;
 	desc.setDebugName( "static BLAS" );
 	desc.addBottomLevelGeometry( geometry );
@@ -280,6 +296,11 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 	desc.setBuildFlags( compact ? ( nvrhi::rt::AccelStructBuildFlags::PreferFastTrace | nvrhi::rt::AccelStructBuildFlags::AllowCompaction )
 		: nvrhi::rt::AccelStructBuildFlags::PreferFastTrace );
 	// End of Code Modification - Ray Tracing Memory
+	// Code Modification - Opacity Micromaps: another instance of the mesh may have a different picture
+	if ( micromap ) {
+		desc.setBuildFlags( desc.buildFlags | nvrhi::rt::AccelStructBuildFlags::AllowDisableOMMs );
+	}
+	// End of Code Modification - Opacity Micromaps
 	nvrhi::rt::AccelStructHandle as = vkr.device->createAccelStruct( desc );
 	if ( !as ) {
 		return NULL;
@@ -381,6 +402,7 @@ static void VK_EvictRefitBlas( void ) {
 // End of Code Modification - Animated Geometry
 
 static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
+	VK_Micromap_Record( cmd );	// Code Modification - Opacity Micromaps: the BLASes below read them
 	// Code Modification - Cheaper Monsters: all transitions first, then the builds with nothing between them.
 	// Safe because a BLAS is in the list at most once and every build gets scratch memory of its own.
 	const bool batch = r_vkBlasBatch.GetBool() && vkrt.builds.size() > 1;
@@ -438,6 +460,7 @@ int VK_RT_AddPasses( int scenePass ) {
 
 	VK_EvictRefitBlas();	// Code Modification - Animated Geometry
 	VK_BlasCompact_BeginView();	// Code Modification - Ray Tracing Memory: before the instances take their BLASes
+	VK_Micromap_BeginView();	// Code Modification - Opacity Micromaps
 
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
@@ -467,6 +490,7 @@ int VK_RT_AddPasses( int scenePass ) {
 		}
 		bool opaque = ( inst.flags & VK_INSTANCE_PERFORATED ) == 0;
 		nvrhi::rt::IAccelStruct *blas = NULL;
+		vkMicromapUse_t micromap = VK_MICROMAP_NONE;	// Code Modification - Opacity Micromaps
 		if ( geo.flags & VK_GEOMETRY_DYNAMIC ) {
 			std::unordered_map<uint32_t, nvrhi::rt::IAccelStruct *>::iterator it = frameDynamic.find( inst.geometry );
 			if ( it != frameDynamic.end() ) {
@@ -490,6 +514,15 @@ int VK_RT_AddPasses( int scenePass ) {
 			if ( slot < 0 ) {
 				continue;
 			}
+			// Code Modification - Opacity Micromaps: a new one is part of the BLAS, so that is built again
+			if ( !opaque ) {
+				bool rebuild;
+				micromap = VK_Micromap_Instance( slot, inst, geo, rebuild );
+				if ( rebuild ) {
+					VK_RT_DropStaticBlas( slot );
+				}
+			}
+			// End of Code Modification - Opacity Micromaps
 			// the geometry flag only matters for the any hit candidates; instance flags decide per instance
 			blas = VK_StaticBlas( slot, geo, false );
 		}
@@ -532,6 +565,14 @@ int VK_RT_AddPasses( int scenePass ) {
 		// the closest hit rays ask for (RT_CLOSEST_HIT_FLAGS in rt_shadow.glsl), shadow rays still see both sides
 		desc.flags = ( inst.flags & VK_INSTANCE_BACK_TWIN ) ? nvrhi::rt::InstanceFlags::None : nvrhi::rt::InstanceFlags::TriangleCullDisable;
 		desc.flags = desc.flags | ( opaque ? nvrhi::rt::InstanceFlags::ForceOpaque : nvrhi::rt::InstanceFlags::ForceNonOpaque );
+		// Code Modification - Opacity Micromaps: "non opaque" would send the solid parts to the shader too, the BLAS isn't
+		// marked opaque itself. An instance the states weren't made for must not use them.
+		if ( micromap == VK_MICROMAP_USE ) {
+			desc.flags = ( inst.flags & VK_INSTANCE_BACK_TWIN ) ? nvrhi::rt::InstanceFlags::None : nvrhi::rt::InstanceFlags::TriangleCullDisable;
+		} else if ( micromap == VK_MICROMAP_IGNORE ) {
+			desc.flags = desc.flags | nvrhi::rt::InstanceFlags::DisableOMMs;
+		}
+		// End of Code Modification - Opacity Micromaps
 		// End of Code Modification - Alpha Textures
 		desc.bottomLevelAS = blas;
 		vkrt.instances.push_back( desc );
@@ -594,6 +635,7 @@ int VK_RT_AddPasses( int scenePass ) {
 			VK_Backend_IsHistoryView() ? "main" : "sub", refits, animatedBuilds, (unsigned long long)refitTris,
 			(int)vkrt.refitBlas[vkr.frameIndex].size() );
 		VK_BlasCompact_Print();	// Code Modification - Ray Tracing Memory
+		VK_Micromap_Print();	// Code Modification - Opacity Micromaps
 		// End of Code Modification - Animated Geometry
 	}
 	// End of Code Modification - Ray Tracing Statistics
@@ -601,7 +643,7 @@ int VK_RT_AddPasses( int scenePass ) {
 	// BLAS builds read the scene pools the scene pass uploads; the TLAS reads the BLASes
 	int blasPass = -1;
 	const bool compacting = VK_BlasCompact_EndView();	// Code Modification - Ray Tracing Memory
-	if ( !vkrt.builds.empty() || compacting ) {
+	if ( !vkrt.builds.empty() || compacting || VK_Micromap_HasWork() ) {	// Code Modification - Opacity Micromaps: + HasWork
 		blasPass = VK_Graph_AddPass( "BLAS builds", VKQ_GRAPHICS, VK_BlasPass, NULL );
 		VK_Graph_DependsOn( blasPass, scenePass );
 	}

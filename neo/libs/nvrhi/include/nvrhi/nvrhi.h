@@ -1787,6 +1787,9 @@ namespace nvrhi
             MinimizeMemory = 0x10,
             PerformUpdate = 0x20,
 
+            // Code Modification - dhewm3 Opacity Micromaps: instances may use InstanceFlags::DisableOMMs
+            AllowDisableOMMs = 0x40,
+
             // Removes the errors or warnings that NVRHI validation layer issues when a TLAS
             // includes an instance that points at a NULL BLAS or has a zero instance mask.
             // Only affects the validation layer, doesn't translate to Vk/DX12 AS build flags.

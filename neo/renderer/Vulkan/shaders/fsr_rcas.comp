@@ -1,0 +1,22 @@
+#version 460
+// Code Modification - FSR Upscaling: the "rcas" pass of AMD FSR 3.1.4's upscaler (MIT, neo/libs/fsr3upscaler),
+// with the binding numbers of our layouts. The order of the passes and their resources are in vk_fsr.cpp.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_shader_image_load_formatted : require
+#define FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE  0
+#define FSR3UPSCALER_BIND_SRV_RCAS_INPUT      1
+#define FSR3UPSCALER_BIND_UAV_UPSCALED_OUTPUT 384
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER     256
+#define FSR3UPSCALER_BIND_CB_RCAS             258
+#include "fsr_options.glsl"
+#include "fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h"
+#include "fsr3upscaler/ffx_fsr3upscaler_common.h"
+#include "fsr3upscaler/ffx_fsr3upscaler_rcas.h"
+
+layout( local_size_x = 64, local_size_y = 1 ) in;
+
+void main() {
+	RCAS(gl_LocalInvocationID.xyz, gl_WorkGroupID.xyz, gl_GlobalInvocationID.xyz);
+}
+// End of Code Modification - FSR Upscaling

@@ -807,6 +807,31 @@ player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps w
 Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
 the Quake 4 and Prey game code.
 
+## Scarier, more realistic look
+
+Everything here can be switched off on its own; the F10 menu has a row for each. The gameplay parts are off in "Original Doom 3".
+
+| Cvar | Default | Effect |
+|---|---|---|
+| `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
+| `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
+| `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
+| `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
+| `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
+| `r_vkLevelTint` | 1 | colour of the shadows by level |
+| `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
+| `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
+| `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one |
+| `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |
+| `r_vkCinematicDOF` | 1 | depth of field in cutscenes only |
+| `g_livingMonsters`, `g_ownShadow` | 1, 1 | monsters breathe and flinch; the player casts a shadow |
+| `r_vkPTAuto`, `r_vkPTAutoMs` | 1, 16.6 | path tracing takes fewer samples, then hands over to the normal lighting, when a frame takes too long |
+| `r_vkHDROutput`, `r_vkHDRPaperWhite`, `r_vkHDRPeak` | 0, 200, 800 | HDR10 or scRGB output on a monitor in HDR mode |
+
+Wet blood (`SHADING_WET`) keeps its own way of adding light, so its approved look doesn't change.
+Screens are in the ray tracing world only. Screen space rays that end on one go on in the world (`ScreenGlowsAt()`), because the G-buffer holds the dark glass under the picture.
+Shaders that call `SampleIrradianceVolumes()` for a display value define `GI_VOLUMES_FOR_DISPLAY` before `gi_common.glsl`; otherwise it returns linear light.
+
 ## Texture relief: real geometry from textures
 
 Brushes and patches get real 3D geometry with the shape of their texture, made in game (`vk_relief.cpp`,
