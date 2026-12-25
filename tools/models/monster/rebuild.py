@@ -47,8 +47,9 @@ class Game:
 class Still:
     """a model without a skeleton, with the parts of md5.Mesh that main() uses"""
     names = ['origin']
-    def __init__(self, data):
-        P, F = lwo.read(data); self.surfs = []
+    def __init__(self, data, hull=False):
+        P, F = lwo.read(data); self.surfs = []; P = np.asarray(P, 'f8')
+        self.hull = [(P, np.array([(v[0], v[k], v[k+1]) for v, _, _ in F for k in range(1, len(v)-1)]))] if hull else []
         for mat in dict.fromkeys(f[1] for f in F):
             ix, T = {}, []
             for v, m, uv in F:
@@ -63,6 +64,7 @@ class Still:
             same = relief.weld(X)[1]; n = np.zeros((same.max()+1, 3)); f = np.cross(X[F[:, 2]]-X[F[:, 0]], X[F[:, 1]]-X[F[:, 0]])
             for k in range(3): np.add.at(n, same[F[:, k]], f)
             out.append((mat, X, relief.unit(n)[same], np.stack([U[:, 0], 1-U[:, 1]], 1), F[:, ::-1]))
+        for P, T in self.hull: out.append(('textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T[:, ::-1]))   # thousands of little triangles would make collision slow
         lwo.write(path, out)
 
 def bump_image(body):
@@ -72,13 +74,31 @@ def bump_image(body):
         w = norm(w)
         if '/' in w: return os.path.splitext(w)[0]
 
+def split(P, UV, T, W, fr, longest):
+    """halves edges until none is longer, for the few big triangles of level parts. It only looks at an edge's length, so seams stay closed"""
+    fr = fr.reshape(len(P), 9)
+    while True:
+        e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1); u, inv = np.unique(e, axis=0, return_inverse=True); long = np.round(np.linalg.norm(P[u[:, 0]]-P[u[:, 1]], axis=1), 3) > longest
+        if not long.any(): return P, UV, T, W, fr.reshape(-1, 3, 3)
+        mid = np.full(len(u), -1); mid[long] = len(P)+np.arange(long.sum()); a, b = u[long].T; mid = mid[inv.ravel()].reshape(3, -1).T   # middles of edges 01 12 20
+        P, UV, W, fr = (np.concatenate([x, (x[a]+x[b])/2]) for x in (P, UV, W, fr)); out = []
+        for t, m in zip(T.tolist(), mid.tolist()):
+            k = [i for i in range(3) if m[i] >= 0]
+            if len(k) == 3: out += [(t[0], m[0], m[2]), (m[0], t[1], m[1]), (m[2], m[1], t[2]), (m[0], m[1], m[2])]
+            elif len(k) == 0: out.append(tuple(t))
+            else:
+                r = k[0] if len(k) == 1 else next(i for i in range(3) if m[(i+2) % 3] < 0); a_, b_, c_ = (t[(r+i) % 3] for i in range(3)); ab, bc = m[r], m[(r+1) % 3]
+                out += [(a_, ab, c_), (ab, b_, c_)] if len(k) == 1 else [(ab, b_, bc), (a_, ab, bc), (a_, bc, c_)]
+        T = np.array(out)
+
 def geometry(job):
     """rebuilds one surface; returns the mesh, and writes its normal maps"""
-    key, P, UV, T, W, local, unsmoothed, count, fine, out, others, metal = job; t = time.time()
+    key, P, UV, T, W, local, unsmoothed, count, fine, out, others, metal, large = job; t = time.time(); T0 = len(T)
     n = relief.decode(np.asarray(Image.open(io.BytesIO(local)).convert('RGB'))); same = relief.weld(P)[1]
     fr = relief.dominant_frames(P, UV, T) if unsmoothed else relief.smooth_frames(P, UV, T, same)
+    if large: size = np.linalg.norm(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]), axis=1).sum()/2; fine_ = max(.35, np.sqrt(size/140000)); P, UV, T, W, fr = split(P, UV, T, W, fr, fine_*8)   # small triangles of about this size
     # a gun is held close to the eye and made of flat plates: its outline gets round and its details raised, but no plate may bend
-    X, tri, B, U, F, D = relief.rebuild(P, UV, T, n, fr, n=max(6, min(12, int(np.sqrt(3.5*count/len(T))))), reach=.7 if metal else 6, blur=.8 if metal else .6, passes=1); X0 = np.einsum('ij,ijk->ik', B, P[T[tri]]); X = relief.soften(X, X0, np.minimum(.15 if metal else max(.5, .012*np.ptp(P, 0).max()), np.einsum('ij,ij->i', B, relief.room(P, T)[T[tri]])))
+    X, tri, B, U, F, D = relief.rebuild(P, UV, T, n, fr, n=8 if large else max(6, min(12, int(np.sqrt(3.5*count/len(T))))), reach=4 if large else .7 if metal else 6, blur=.8 if metal else .6, passes=1); X0 = np.einsum('ij,ijk->ik', B, P[T[tri]]); X = relief.soften(X, X0, np.minimum(1.6 if large else .15 if metal else max(.5, .012*np.ptp(P, 0).max()), np.einsum('ij,ij->i', B, relief.room(P, T)[T[tri]])))
     if others: X = relief.keep_layers(X, X0, others)
     ids, F2 = relief.reduce(X, U, F, count); X2, U2 = X[ids], U[ids]; W2 = np.einsum('ij,ijk->ik', B[ids], W[T[tri[ids]]]); W2[W2 < .01] = 0; W2 /= W2.sum(1, keepdims=True); done = []
     for src, name in fine:
@@ -86,7 +106,7 @@ def geometry(job):
         res = max(im.size); nm, mask, _ = relief.rebake((P, UV, T), fr, relief.decode(np.asarray(im)), (X2, U2, F2), res)
         dds.write(os.path.join(out, dds.cache_name(name+'.tga')), Image.fromarray((nm*127.5+128).clip(0, 255).astype('u1')), dds.TD_BUMP); done.append(name)
     mv = np.linalg.norm(X-X0, axis=1)
-    return key, X2, U2, F2, W2, '%d -> %d triangles, moved %.2f mean %.1f max, %d normal maps, %.0f s' % (len(T), len(F2), mv.mean(), mv.max(), len(done), time.time()-t)
+    return key, X2, U2, F2, W2, '%d -> %d triangles, moved %.2f mean %.1f max, %d normal maps, %.0f s' % (T0, len(F2), mv.mean(), mv.max(), len(done), time.time()-t)
 
 def limit(model):
     """most triangles in one surface: monsters that come in crowds stay cheaper, because the game bends every vertex on the
@@ -94,6 +114,7 @@ def limit(model):
     m = model.lower()
     if '/weapons/' in m: return 36000
     if '/items/' in m: return 24000
+    if '/mapobjects/' in m: return 40000
     if re.search('/trite|/tick', m): return 16000
     if re.search('/monsters/z|/cherub|/lostsoul|/zheads/|/npcs/heads/', m): return 32000
     if re.search('/cyberdemon|/guardian|/sabaoth|/vagary|/maledict', m): return 90000
@@ -102,7 +123,7 @@ def limit(model):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--game', required=True); ap.add_argument('--d3r', required=True); ap.add_argument('--out', required=True); ap.add_argument('--only', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--weapons', action='store_true', help='the first person arms and weapons instead of the monsters')
-    ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
+    ap.add_argument('--props', action='append', default=[], metavar='FOLDER', help='models without a skeleton in this folder instead of the monsters, such as models/mapobjects/airlock/; their original triangles stay as invisible collision'); ap.add_argument('--detail', type=float, default=1., help='scales the triangle counts'); ap.add_argument('--max', type=int, default=90000, help='most triangles in one surface'); a = ap.parse_args(); kind, end, skip, models = ('weapons', '_vhd', SKIP_VIEW, r'md5/weapons/[^/]*_view/') if a.weapons else ('sets', '_shd', SKIP_VIEW, None) if a.props else ('monsters', '_hd', SKIP, r'md5/(monsters|chars|heads|characters)/')
     G = Game(a.game); stock = {}; pbr = {}; tables = {}
     for n in G.list('.mtr'):
         for k, b in blocks(strip(G.text(n))): stock.setdefault(norm(k), b)
@@ -114,12 +135,13 @@ def main():
         for k, b in blocks(strip(G.text(n))): skins.setdefault(re.sub(r'^skin\s+', '', k, flags=re.I).strip('"'), b)
     pairs = {s: [(norm(x), norm(y)) for x, y in re.findall(r'(?m)^[ \t]*"?([^\s"]+)"?[ \t]+"?([^\s"]+)"?', b) if x.lower() != 'model'] for s, b in skins.items()}
     # what to rebuild
+    still = {n for n in G.list('.lwo') if any(n.startswith(f) for f in a.props)} if a.props else set(STATIC) & set(G.f) if a.weapons else set(); hard = a.weapons or a.props
     meshes, keys, jobs, twin = {}, {}, {}, {}
-    for n in G.list('.md5mesh')+([n for n in STATIC if n in G.f] if a.weapons else []):
-        if n not in STATIC and not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
-        m = Still(G.read(n)) if n in STATIC else md5.Mesh(text=G.text(n)); plan = []
+    for n in ([] if a.props else G.list('.md5mesh'))+sorted(still):
+        if n not in still and not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
+        m = Still(G.read(n), bool(a.props)) if n in still else md5.Mesh(text=G.text(n)); plan = []
         for i, s in enumerate(m.surfs):
-            sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= (16 if a.weapons else 100) and local and fine and not skip.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
+            sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= (16 if hard else 100) and local and fine and not skip.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
             if not ok: plan.append(None); continue
             P, UV = m.skin(s), s['vert'][:, :2]; h = hashlib.sha1(local.encode()+np.round(P, 2).tobytes()+np.round(UV, 4).tobytes()+s['tri'].tobytes()).hexdigest()
             known = keys.setdefault(sh, []); known.append(h) if h not in known else None; k = known.index(h); twin[sh, k] = h; plan.append((h, sh+end+(str(k) if k else '')))
@@ -143,7 +165,7 @@ def main():
     tag = {h: 'g%02d' % i for i, h in enumerate(jobs)}; work = a.out+'_files'; todo = []
     for h, j in jobs.items():
         fine = sorted({bump_image(pbr[s]) for s in j['use']}); j['fine'] = {f: 'd3r_models/%s/%s_%s' % (kind, f.split('/')[-1], tag[h]) for f in fine}
-        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(1500 if a.weapons else 4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work, j.get('others'), a.weapons and not any(SKIN_VIEW.search(x) for x in j['use'] if 'invis' not in x)))
+        todo.append((h, j['P'], j['UV'], j['T'], j['W'], j['local'], j['un'], int(min(a.max, j['cap'], max(1500 if hard else 4000, 37*a.detail*len(j['T'])))), [(file(f), d) for f, d in j['fine'].items()], work, j.get('others'), hard and not any(SKIN_VIEW.search(x) for x in j['use'] if 'invis' not in x), bool(a.props)))
     print(len(meshes), 'models,', len(jobs), 'surfaces,', len(twin), 'materials', flush=True); made = {}; t0 = time.time()
     with ProcessPoolExecutor(a.jobs) as ex:
         for i, r in enumerate(ex.map(geometry, sorted(todo, key=lambda x: -x[7]))): made[r[0]] = r; print('%d/%d' % (i+1, len(todo)), ' '.join(sorted(jobs[r[0]]['use']))[:90], r[5], flush=True)
@@ -156,7 +178,7 @@ def main():
             if src != m.names: W2 = np.zeros((len(X), len(m.names))); W2[:, [m.names.index(x) for x in src if x in m.names]] = W[:, [i for i, x in enumerate(src) if x in m.names]]; W = W2/W2.sum(1, keepdims=True)
             out.append((p[1], X, U, F, W))
         d = os.path.join(work, *n.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); m.write(d, out, 'rebuilt from its normal map'); total[n] = sum(len(o[3]) for o in out)
-    text = '// High detail '+('weapons' if a.weapons else 'monsters and characters')+', written by tools/models/monster/rebuild.py\n\n'; images = set()
+    text = '// High detail '+('weapons' if a.weapons else 'parts of the levels' if a.props else 'monsters and characters')+', written by tools/models/monster/rebuild.py\n\n'; images = set()
     for (sh, k), h in twin.items():
         b = pbr[sh]; f = bump_image(b); b = re.sub(r'(?im)^\s*(unsmoothedtangents|renderbump\b[^\n]*)\s*$', '', b); b = re.sub(re.escape(f)+r'(\.tga)?', lambda _: jobs[h]['fine'][f]+'.tga', b, flags=re.I)
         text += name(sh, h)+'\n{\n\tnoDisplacement\n'+re.sub(r'\n\s*\n+', '\n', b).strip('\n')+'\n}\n\n'; images |= {norm(x)[:-4] for x in re.findall(r'd3r/[\w/\\.\-]+\.tga', b)}

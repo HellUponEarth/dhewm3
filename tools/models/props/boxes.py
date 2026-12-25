@@ -12,23 +12,23 @@ def rim(w, h, m, d):
     f = loft('rim', [[(x, y, z) for y, z in inset(rect(0, 0, w, h), i)] for x, i in ((-.6, 0), (0, 0), (d, .18), (d, m), (-.4, m+.1), (-.6, m+.1))][:3], 'frame')
     cut(f, F(rect(m, m, w-m, h-m, .5), d-.25, d+2, 'dark', 0, 0)); return bevel(f, .08, 2)
 
-def hinge(y, z, h=2.6):
+def hinge(y, z, h=2.6, o=0):
     """lift-off hinge with its two leaves"""
-    return [F(rect(y-.75, z-h/2, y+.75, z+h/2, .15), .3, .62, 'steel', .05, .05, 1), disc((.72, y, z-h/2-.15), Z, .3, h+.3, 'steel', .06, 16)]+screws([(.62, y+s*.5, z+k*h*.32) for s in (-1, 1) for k in (-1, 1)], X, .14)
+    return [F(rect(y-.75, z-h/2, y+.75, z+h/2, .15), .3-o, .62-o, 'steel', .05, .05, 1), disc((.72-o, y, z-h/2-.15), Z, .3, h+.3, 'steel', .06, 16)]+screws([(.62-o, y+s*.5, z+k*h*.32) for s in (-1, 1) for k in (-1, 1)], X, .14)
 
 def label(q, d, mat='lamp'): return F(q, d-.05, d+.06, mat, 0, .02, 1)
 
 def switch_box():
     """28 x 52 motor starter: two breakers, pilot lamp, main switch with a long lever, maker's plate"""
-    P = [rim(28, 52, .9, .35)]; d = 1.05
-    door = F(rect(1.15, 1.1, 26.85, 50.9, .5), -.1, d, 'paint', .12, .2, 3)
-    breakers = ((2.5, 37.4), (2.5, 29.4)); cut(door, *[F(rect(y-.1, z-.1, y+5.1, z+6.9, .2), .5, 2, 'dark', 0, 0) for y, z in breakers], F(rect(4, 11.8, 24, 12.0), .85, 2, 'dark', 0, 0), *[F(rr_(5, 14.2+k*1.5, 23, 14.9+k*1.5), .55, 2, 'dark', 0, 0) for k in range(6)])
+    P = [rim(28, 52, .9, .2)]; d = .45   # kept thin: the maps put a curved glow picture less than a unit in front of the pilot lamp
+    door = F(rect(1.15, 1.1, 26.85, 50.9, .5), -.3, d, 'paint', .12, .2, 3)
+    breakers = ((2.5, 37.4), (2.5, 29.4)); cut(door, *[F(rect(y-.1, z-.1, y+5.1, z+6.9, .2), .1, 2, 'dark', 0, 0) for y, z in breakers], F(rect(4, 11.8, 24, 12.0), .3, 2, 'dark', 0, 0), *[F(rr_(5, 14.2+k*1.5, 23, 14.9+k*1.5), .05, 2, 'dark', 0, 0) for k in range(6)])
     P.append(door)
     for y, z in breakers:
-        P += [F(rect(y, z, y+5, z+6.8, .25), .4, 1.75, 'dark', .1, .12, 2), F(rect(y+.5, z+2.0, y+4.5, z+5.0, .2), 1.6, 2.1, 'dark', .12, .08, 2), F(rect(y+1.5, z+2.5, y+3.5, z+4.5, .15), 2.0, 2.16, 'steel', .05, .04, 1)]
-        t = bevel(loft('toggle', [[(2.05, u, v) for u, v in rect(y+1.9, z+2.9, y+3.1, z+4.1, .15)], [(3.2, u, v+.7) for u, v in rect(y+2.0, z+3.1, y+3.0, z+3.9, .15)]], 'accent'), .08, 2); P.append(t)
-        P += [label(rect(y+.7, z+5.5, y+2.6, z+6.3), 1.75), label(rect(y+3.0, z+5.5, y+4.3, z+6.3), 1.75, 'accent'), label(rect(y+.7, z+.5, y+4.3, z+1.4), 1.75)]
-        P += screws([(1.76, y+a, z+b) for a, b in ((.3, 1.7), (4.7, 1.7))], X, .16)
+        P += [F(rect(y, z, y+5, z+6.8, .25), .0, 1.15, 'dark', .1, .12, 2), F(rect(y+.5, z+2.0, y+4.5, z+5.0, .2), 1.0, 1.5, 'dark', .12, .08, 2), F(rect(y+1.5, z+2.5, y+3.5, z+4.5, .15), 1.4, 1.56, 'steel', .05, .04, 1)]
+        t = bevel(loft('toggle', [[(1.45, u, v) for u, v in rect(y+1.9, z+2.9, y+3.1, z+4.1, .15)], [(2.5, u, v+.7) for u, v in rect(y+2.0, z+3.1, y+3.0, z+3.9, .15)]], 'accent'), .08, 2); P.append(t)
+        P += [label(rect(y+.7, z+5.5, y+2.6, z+6.3), 1.15), label(rect(y+3.0, z+5.5, y+4.3, z+6.3), 1.15, 'accent'), label(rect(y+.7, z+.5, y+4.3, z+1.4), 1.15)]
+        P += screws([(1.16, y+a, z+b) for a, b in ((.3, 1.7), (4.7, 1.7))], X, .16)
     P += [disc((d, 11.1, 40.7), X, 1.35, .35, 'steel', .1, 32), disc((d+.3, 11.1, 40.7), X, 1.0, .5, 'dark', .1, 32), bevel(cyl('pilot', (d+.6, 11.1, 40.7), X, .78, .75, 32, 'lamp', .45), .1, 3), label(rect(9.6, 42.6, 12.6, 43.5), d+.0, 'steel')]
     P += [label(rect(19.2, 41.5, 24.9, 43.9, .1), d, 'accent')]
     # main switch: quadrant plate with stops, hub and lever
@@ -38,7 +38,7 @@ def switch_box():
     P.append(hose('grip', g, .62, 'rubber', 18, 6)); P.append(disc((d+2.1, *e), (.1, math.cos(a), math.sin(a)), .74, .3, 'rubber', .1, 20))
     P += [bolt((d+.1, c[0]+7.6*math.cos(t), c[1]+7.6*math.sin(t)), X, .3, .4) for t in (math.radians(192), math.radians(255))]
     P += [F(rect(18.4, 1.9, 26.0, 5.6, .2), d-.05, d+.16, 'steel', .05, .05, 1), F(rect(18.8, 2.3, 25.6, 5.2, .1), d+.1, d+.2, 'dark', .02, .02, 1)]+screws([(d+.16, y, z) for y in (18.62, 25.78) for z in (2.15, 5.35)], X, .1)
-    P += keyhole(F, 12.4, 48.6, d); P += sum([hinge(y, z) for y in (.95, 27.05) for z in (47.0, 5.0)], []); P += [F(rect(y-.6, 41.2, y+.6, 44.2, .2), .3, 1.3, 'dark', .1, .1, 2) for y in (.9, 27.1)]
+    P += keyhole(F, 12.4, 48.6, d); P += sum([hinge(y, z, o=.35) for y in (.95, 27.05) for z in (47.0, 5.0)], []); P += [F(rect(y-.6, 41.2, y+.6, 44.2, .2), .0, .9, 'dark', .1, .1, 2) for y in (.9, 27.1)]
     return join('elec_box1', P)
 
 def rr_(y0, z0, y1, z1): return soft(rect(y0, z0, y1, z1), (z1-z0)*.45, 4)
