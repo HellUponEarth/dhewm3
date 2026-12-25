@@ -115,14 +115,14 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].diffuseMatrix[0], surfaces[instanceIndex].diffuseMatrix[1] };
-		hit.albedo = SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb;
+		hit.albedo = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );	// Code Modification - Linear Light
 	}
 	if ( ( flags & SURFACE_EMISSIVE ) != 0u ) {
 		uint code = surfaces[instanceIndex].emissiveTexture;
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].emissiveMatrix[0], surfaces[instanceIndex].emissiveMatrix[1] };
-		hit.emissive = SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb;
+		hit.emissive = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );	// Code Modification - Linear Light
 	}
 	return true;
 }
@@ -282,6 +282,7 @@ void main() {
 	} else if ( ( glass.options.y & GLASS_PROBES ) == 0u || !SampleProbes( inPosition, pane, toEye, dir, 0.0, radiance ) ) {
 		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
 	}
-	outColor.rgb = through + min( radiance, vec3( MAX_RADIANCE ) ) * tint;
+	// Code Modification - Linear Light: the pane is added to the finished picture, in display values
+	outColor.rgb = through + min( ToDisplay( radiance ), vec3( MAX_RADIANCE ) ) * tint;
 }
 // End of Code Modification - Glass Reflections

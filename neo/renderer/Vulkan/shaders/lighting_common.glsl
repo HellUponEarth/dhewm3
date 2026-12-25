@@ -11,7 +11,7 @@ struct Light {
 	vec4	projectT;
 	vec4	projectQ;
 	vec4	falloff;			// s of the falloff image (t = 0.5)
-	vec4	origin;				// xyz: globalLightOrigin
+	vec4	origin;				// xyz: globalLightOrigin, w: radius of the lamp for soft shadows (Code Modification - Lamp Sizes)
 	vec4	color;				// rgb: stage color * r_lightScale
 	uint	projectionTexture;	// bindless slot | sampler << 24
 	uint	falloffTexture;
@@ -38,6 +38,13 @@ bool LightContains( Light l, vec4 p4 ) {
 }
 // End of Code Modification - Light Volume Bounds
 
+// Code Modification - Lamp Sizes: the light's radius as a surface at p sees it. A lamp mostly hangs a few units off a
+// wall or ceiling: seen from close up its disc must not reach into them, or their backs would shadow it.
+float LampRadius( Light l, vec3 p ) {
+	return min( l.origin.w, 0.25 * length( l.origin.xyz - p ) );
+}
+// End of Code Modification - Lamp Sizes
+
 const uint LIGHT_AMBIENT		= 1u;	// no normal, no specular, no shadow
 const uint LIGHT_NO_SHADOWS		= 2u;
 const uint LIGHT_NO_SPECULAR	= 4u;
@@ -57,6 +64,7 @@ struct LightingConstants {
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: most shadow rays per pixel, 0 = one per light
 	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
 	vec4	ssao;				// Code Modification - Vulkan Renderer SSAO: x: radius, y: strength, z: multi bounce, w: most pixels
+	vec4	penumbra;			// Code Modification - Shadow Filter: x: render pixels per world unit at view distance 1, y: widest blur in pixels
 };
 
 const uint LIGHTING_SHADOWS		= 1u;
@@ -70,8 +78,28 @@ const uint LIGHTING_GI			= 32u;
 // Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion of the GI and ambient lights (r_vkSSAO)
 const uint LIGHTING_SSAO		= 64u;
 // End of Code Modification - Vulkan Renderer SSAO
+const uint LIGHTING_LINEAR		= 128u;	// Code Modification - Linear Light: r_vkLinearLight
+const uint LIGHTING_FILTER		= 256u;	// Code Modification - Shadow Filter: shadow_filter.comp finishes the lit image
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
+
+// Code Modification - Linear Light: Doom 3 multiplied and added the values of its textures and lights as they are stored,
+// which is the gamma encoded scale of a monitor. A product survives that, a sum doesn't: two lamps of 0.5 gave 1.0, four
+// times the light, so rooms with several lights burned out and surfaces fell off to black too early. The lighting
+// passes convert each texture and light color where they read it, add up amounts of light, and the lit image is
+// converted back when it is drawn (lighting_composite.frag). One light on a surface that faces it looks as it always
+// did, only the sums and the falloff around a shape change.
+// The curve is a square instead of the monitor's 2.2: exact both ways and nearly free, and no eye tells them apart here.
+vec3 ToLinear( vec3 c ) {
+	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
+}
+float ToLinear( float c ) {
+	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
+}
+vec3 ToDisplay( vec3 c ) {
+	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? sqrt( max( c, vec3( 0.0 ) ) ) : c;
+}
+// End of Code Modification - Linear Light
 
 vec2 PixelToNdc( ivec2 pixel ) {
 	return vec2( ( float( pixel.x ) + 0.5 ) * lc.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * lc.renderSize.w * 2.0 );

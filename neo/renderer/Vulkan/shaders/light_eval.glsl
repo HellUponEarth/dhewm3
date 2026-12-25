@@ -7,6 +7,7 @@ layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; 
 layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightGrid[]; };
 
 // the light's color at p from its projection and falloff images, 0 outside its volume
+// Code Modification - Linear Light: in display values, for the fog and the particles; the sums below are linear
 vec3 LightColorAt( Light l, vec3 p ) {
 	vec4 p4 = vec4( p, 1.0 );
 	// Code Modification - Light Volume Bounds
@@ -22,7 +23,7 @@ vec3 LightColorAt( Light l, vec3 p ) {
 // Code Modification - Glass Reflections: the body of the loop below, shared with MirroredLightingAt
 // light * N.L of one light (ambient lights: light); traced counts the shadow rays
 vec3 OneLightAt( Light l, vec3 p, vec3 n, uint maxShadowed, uint shadowMask, inout uint traced ) {
-	vec3 light = LightColorAt( l, p );
+	vec3 light = ToLinear( LightColorAt( l, p ) );	// Code Modification - Linear Light
 	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 		return vec3( 0.0 );
 	}
@@ -112,7 +113,7 @@ vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
 	for ( uint i = 0u; i < count; i++ ) {
 		uint li = i < viewCount ? lightGrid[base + 1u + i] : lightGrid[base + gc.gridParams.y - ( i - viewCount )];
 		Light l = lights[li];
-		vec3 light = LightColorAt( l, p );
+		vec3 light = ToLinear( LightColorAt( l, p ) );	// Code Modification - Linear Light
 		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 			continue;
 		}

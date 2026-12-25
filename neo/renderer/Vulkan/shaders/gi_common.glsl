@@ -199,6 +199,8 @@ vec2 ProbeAtlasUV( uint slot, vec3 dir, vec2 atlasSize ) {
 
 // irradiance (cosine weighted average radiance) arriving at p around the normal n; DDGI's weighting:
 // trilinear, a smooth backface term and a Chebyshev visibility test against the probe's distances
+// Code Modification - Linear Light: the fog and the particles add light in display values and define
+// GI_VOLUMES_FOR_DISPLAY; everybody else gets linear light
 vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 	vec2 atlasSize = vec2( textureSize( probeIrradiance, 0 ) );
 	for ( uint c = 0u; c < gc.probeParams.x; c++ ) {
@@ -245,7 +247,11 @@ vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 			weightSum += weight;
 		}
 		if ( weightSum > 1e-5 ) {
+#ifdef GI_VOLUMES_FOR_DISPLAY
+			return ToDisplay( sum / weightSum );	// Code Modification - Linear Light
+#else
 			return sum / weightSum;
+#endif
 		}
 	}
 	return vec3( 0.0 );

@@ -402,6 +402,10 @@ typedef struct viewLight_s {
 	bool					parallel;
 	bool					q4NoDynamicShadows;	// Code Modification - Quake 4 Vulkan: only the world casts shadows (renderLight_t::q4)
 	// End of Code Modification - Render Thread
+	// Code Modification - Lamp Sizes: size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
+	float					lampRadius;
+	bool					flashlight;
+	// End of Code Modification - Lamp Sizes
 } viewLight_t;
 
 

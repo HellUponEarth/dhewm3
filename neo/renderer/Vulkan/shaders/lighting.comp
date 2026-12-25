@@ -117,9 +117,21 @@ layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	// rgb HDR, a 1 where a surface is
+// Code Modification - Shadow Filter: with LIGHTING_FILTER the lit image leaves out the light of the shadowed lamps. It goes
+// here as if nothing blocked it, and what the shadow rays let through as a share of it: filtering the share smooths
+// the penumbras and leaves the textures alone.
+layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D unshadowed;
+layout( set = 0, binding = 386, rgba16f ) uniform writeonly image2D shadowShare;	// rgb share, a penumbra width in pixels
+
+struct Lit {
+	vec3	rest;		// everything, or everything but the shadowed lamps
+	vec3	open;		// the shadowed lamps without their shadows
+	vec4	share;		// what gets through, and the width of the penumbra in pixels
+};
+// End of Code Modification - Shadow Filter
 
 shared uint sharedIds[64];
-shared vec3 sharedLit[64];
+shared Lit sharedLit[64];
 
 // Code Modification - Vulkan Renderer Stage 6: the shadow rays and the specular table are shared with the
 // forward interaction pass (rt_shadow.glsl)
@@ -127,18 +139,27 @@ shared vec3 sharedLit[64];
 // End of Code Modification - Vulkan Renderer Stage 6
 
 // Code Modification - Fewer Shadow Rays: a shadow ray towards the light's disc, see LightPixel()
-float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise ) {
+// Code Modification - Lamp Sizes: every lamp has its own disc (l.origin.w), it was the same one for all
+// Code Modification - Shadow Filter: + penumbra: the width of the half shadow here in world units
+float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penumbra ) {
 	vec3 target = l.origin.xyz;
-	if ( lc.shadow.z > 0.0 ) {
+	float radius = LampRadius( l, p );
+	if ( radius > 0.0 ) {
 		// soft shadows: one point of a light sized disc facing the surface, per pixel and frame
 		vec3 ld = normalize( l.origin.xyz - p );
 		vec3 t = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
 		vec3 b = cross( ld, t );
 		float a = noise * 6.28318531;
-		float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * lc.shadow.z;
+		float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * radius;
 		target += ( t * cos( a ) + b * sin( a ) ) * r;
 	}
-	return TraceShadowMask( rayOrigin, target, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+	float blocker;
+	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// Code Modification - Quake 4 Vulkan: casters by light
+	if ( visible <= 0.0 ) {
+		// similar triangles: narrow where the caster touches the surface, wide where it stands closer to the lamp
+		penumbra = max( penumbra, 2.0 * radius * blocker / max( 1.0 - blocker, 0.05 ) );
+	}
+	return visible;
 }
 
 // The budget: with more shadowed lights on a pixel than lc.shadow.w rays, the brightest ones (all but one ray)
@@ -159,9 +180,13 @@ void ReservoirAdd( vec4 color, uint light, float sum, inout float pick, inout ve
 
 const uint MAX_SHADOW_RAYS = 8u;
 const float NEGLIGIBLE_LIGHT = 0.001;	// a quarter of an 8 bit step: the faint rim of a light's volume
+const float NEGLIGIBLE_LINEAR = 0.000004;	// Code Modification - Linear Light: half a step
 // End of Code Modification - Fewer Shadow Rays
 
-vec3 LightPixel( ivec2 pixel, uint numPixels ) {
+Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Filter: Lit
+	Lit result;
+	result.open = vec3( 0.0 );
+	result.share = vec4( 1.0, 1.0, 1.0, 0.0 );
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
 	vec4 albedoOcc = texelFetch( gAlbedo, pixel, 0 );
@@ -170,8 +195,19 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 	vec3 emissive = texelFetch( gEmissive, pixel, 0 ).rgb;
 	uint model = uint( params.g * 255.0 + 0.5 );
 	if ( model == SHADING_UNLIT ) {
-		return emissive;
+		result.rest = ToLinear( emissive );	// Code Modification - Linear Light
+		return result;
 	}
+	// Code Modification - Linear Light: the blood is added up in display values as before: its look was tuned in them
+	bool linear = ( lc.options.x & LIGHTING_LINEAR ) != 0u && model != SHADING_WET;
+	if ( linear ) {
+		albedoOcc.rgb = ToLinear( albedoOcc.rgb );
+	}
+	float negligible = linear ? NEGLIGIBLE_LINEAR : NEGLIGIBLE_LIGHT;
+	bool split = ( lc.options.x & LIGHTING_FILTER ) != 0u && model != SHADING_WET;	// Code Modification - Shadow Filter
+	vec3 open = vec3( 0.0 ), passed = vec3( 0.0 );
+	float penumbra = 0.0;
+	// End of Code Modification - Linear Light
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
 	vec3 v = normalize( lc.viewOrigin.xyz - p );
 	bool pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
@@ -191,6 +227,9 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 		ivec2 halfSize = ( ivec2( lc.renderSize.xy ) + 1 ) / 2;
 		float ao = mix( 1.0, texelFetch( ssaoTex, min( pixel / 2, halfSize - 1 ), 0 ).r, lc.ssao.y );
 		ambientOcclusion = lc.ssao.z > 0.0 ? AOMultiBounce( ao, albedoOcc.rgb ) : vec3( ao );
+		if ( linear ) {
+			ambientOcclusion = ToLinear( ambientOcclusion );	// Code Modification - Linear Light: creases stay as dark as they were
+		}
 	}
 	// End of Code Modification - Vulkan Renderer SSAO
 	// shadow ray origin: off the surface towards the viewer and along the normal, further away from the
@@ -234,6 +273,7 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 			continue;
 		}
+		light = linear ? ToLinear( light ) : light;	// Code Modification - Linear Light
 		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
 			// ambient light shaders: no direction, so no normal and no specular
 			total += albedoOcc.rgb * light * ambientOcclusion;	// Code Modification - Vulkan Renderer SSAO
@@ -258,22 +298,25 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 			vec3 h = normalize( ld + v );
 			// Code Modification - Vulkan Renderer Stage 6: the specular map counts twice, as in the stock
 			// interaction program ("modulate by the specular map * 2") and the old GLSL ports
-			color = ( albedoOcc.rgb + specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale ) ) * nl;
+			vec3 shine = specRough.rgb * ( 2.0 * SpecularTable( dot( n, h ) ) * specularScale );
+			color = ( albedoOcc.rgb + ( linear ? ToLinear( shine ) : shine ) ) * nl;	// Code Modification - Linear Light
 			// End of Code Modification - Vulkan Renderer Stage 6
 		}
 		color *= light;
 		if ( useSsdo ) {
 			// contact shadow: light from the closed side of the hemisphere is blocked nearby
 			float open = clamp( contact.w + dot( contact.xyz, ld ) * ( 1.0 - contact.w ), 0.0, 1.0 );
-			color *= mix( 1.0, open, lc.ssdo.y );
+			float contactShadow = mix( 1.0, open, lc.ssdo.y );
+			color *= linear ? ToLinear( contactShadow ) : contactShadow;	// Code Modification - Linear Light
 		}
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
 			// Code Modification - Fewer Shadow Rays
 			if ( rayBudget > 0u ) {
 				float brightness = max( color.r, max( color.g, color.b ) );
-				if ( brightness < NEGLIGIBLE_LIGHT ) {
+				if ( brightness < negligible ) {
 					continue;
 				}
+				open += color;	// Code Modification - Shadow Filter: the exact sum, whichever lights get the rays
 				uint light = tileLights[base + 1u + i];
 				if ( numKept < rayBudget ) {
 					keptLight[numKept] = light;
@@ -300,7 +343,11 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 				continue;
 			}
 			// End of Code Modification - Fewer Shadow Rays
-			color *= TraceLight( l, p, rayOrigin, noise );
+			// Code Modification - Shadow Filter
+			open += color;
+			passed += color * TraceLight( l, p, rayOrigin, noise, penumbra );
+			continue;
+			// End of Code Modification - Shadow Filter
 		}
 		total += color;
 	}
@@ -317,7 +364,7 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 		keptColor[weakest] = pickedColor * ( otherSum / pickedColor.w );
 	}
 	for ( uint k = 0u; k < numKept; k++ ) {
-		total += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise );
+		passed += keptColor[k].rgb * TraceLight( lights[keptLight[k]], p, rayOrigin, noise, penumbra );
 	}
 	// End of Code Modification - Fewer Shadow Rays
 	// Code Modification - Vulkan Renderer Stage 7: indirect diffuse. The gather's SH holds the irradiance E
@@ -328,12 +375,33 @@ vec3 LightPixel( ivec2 pixel, uint numPixels ) {
 		// Code Modification - Vulkan Renderer SSAO: the horizon based occlusion replaces SSDO's 8 sample
 		// visibility for the bounce light when it is on (both would darken the same creases twice)
 		vec3 visibility = useSsao ? ambientOcclusion : vec3( useSsdo ? mix( 1.0, contact.w, lc.ssdo.y ) : 1.0 );
-		total += albedoOcc.rgb * GIIrradiance( pixel, w, n ) * ( visibility * lc.ssdo.w );
+		// Code Modification - Linear Light: r_vkGIIntensity keeps its meaning, a scale of what the screen shows
+		vec3 bounce = GIIrradiance( pixel, w, n );
+		if ( linear ) {
+			visibility = useSsao ? visibility : ToLinear( visibility );
+			total += albedoOcc.rgb * bounce * ( visibility * ToLinear( lc.ssdo.w ) );
+		} else {
+			total += albedoOcc.rgb * ToDisplay( bounce ) * ( visibility * lc.ssdo.w );	// the blood; without r_vkLinearLight ToDisplay() does nothing
+		}
+		// End of Code Modification - Linear Light
 		// End of Code Modification - Vulkan Renderer SSAO
 	}
 	// End of Code Modification - Vulkan Renderer Stage 7
 	// the material's occlusion map darkens the light it receives (PBR ORM red channel, 1 otherwise)
-	return total * albedoOcc.a + emissive;
+	// Code Modification - Linear Light + Shadow Filter
+	float occlusion = linear ? ToLinear( albedoOcc.a ) : albedoOcc.a;
+	if ( split ) {
+		result.rest = total * occlusion + ToLinear( emissive );
+		result.open = open * occlusion;
+		// a channel no lamp shines in has no share: whatever, it is multiplied by 0
+		result.share.rgb = min( passed / max( open, vec3( 1e-7 ) ), vec3( 8.0 ) );
+		result.share.a = penumbra * lc.penumbra.x / max( w, 1.0 );
+		return result;
+	}
+	result.rest = ( total + passed ) * occlusion;
+	result.rest = linear ? result.rest + ToLinear( emissive ) : ToLinear( result.rest + emissive );
+	return result;
+	// End of Code Modification - Linear Light + Shadow Filter
 }
 
 void main() {
@@ -360,7 +428,7 @@ void main() {
 	if ( shade && leader != i && leaderId != VIS_EMPTY ) {
 		shade = ( leaderId >> VIS_TRI_BITS ) != ( id >> VIS_TRI_BITS );	// another cluster: an edge
 	}
-	vec3 lit = vec3( 0.0 );
+	Lit lit = Lit( vec3( 0.0 ), vec3( 0.0 ), vec4( 1.0, 1.0, 1.0, 0.0 ) );	// Code Modification - Shadow Filter
 	if ( shade ) {
 		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
@@ -369,13 +437,24 @@ void main() {
 	if ( !inside ) {
 		return;
 	}
+	bool filtered = ( lc.options.x & LIGHTING_FILTER ) != 0u;	// Code Modification - Shadow Filter
 	if ( id == VIS_EMPTY ) {
 		imageStore( litImage, pixel, vec4( 0.0 ) );
+		if ( filtered ) {
+			imageStore( unshadowed, pixel, vec4( 0.0 ) );
+			imageStore( shadowShare, pixel, vec4( 1.0, 1.0, 1.0, 0.0 ) );
+		}
 		return;
 	}
 	if ( !shade ) {
 		lit = sharedLit[leader];
 	}
-	imageStore( litImage, pixel, vec4( lit, 1.0 ) );
+	imageStore( litImage, pixel, vec4( lit.rest, 1.0 ) );
+	// Code Modification - Shadow Filter
+	if ( filtered ) {
+		imageStore( unshadowed, pixel, vec4( lit.open, 1.0 ) );
+		imageStore( shadowShare, pixel, lit.share );
+	}
+	// End of Code Modification - Shadow Filter
 }
 // End of Code Modification - Vulkan Renderer Stage 5

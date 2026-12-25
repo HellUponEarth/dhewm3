@@ -826,7 +826,7 @@ typedef struct {
 	float		projectT[4];
 	float		projectQ[4];
 	float		falloff[4];			// r of the falloff image
-	float		origin[4];			// xyz: globalLightOrigin, w: unused
+	float		origin[4];			// xyz: globalLightOrigin, w: radius of the lamp (Code Modification - Lamp Sizes)
 	float		color[4];			// rgb: stage color * light scale
 	uint32_t	projectionTexture;	// bindless slot | sampler << 24
 	uint32_t	falloffTexture;
@@ -845,6 +845,13 @@ const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
 const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
+
+const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// Code Modification - Flashlight Beam: the player's, for whoever has to pick lights
+
+// Code Modification - Lamp Sizes: the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
+float					VK_LampRadius( const viewLight_t *vLight );
+// Code Modification - Linear Light: r_vkLinearLight
+bool					VK_LinearLight( void );
 
 void					VK_Lighting_Init( void );
 void					VK_Lighting_Shutdown( void );

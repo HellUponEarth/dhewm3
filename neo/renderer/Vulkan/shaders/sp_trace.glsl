@@ -191,12 +191,12 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 	}
 	vec3 p = ReconstructPosition( PixelToNdc( px ), texelFetch( viewDepth, px, 0 ).r );
 	vec3 n = DecodeNormal( texelFetch( gNormal, px, 0 ).rg );
-	vec3 albedo = texelFetch( gAlbedo, px, 0 ).rgb;
+	vec3 albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );	// Code Modification - Linear Light
 	vec2 params = texelFetch( gParams, px, 0 ).rg;
 	if ( uint( params.g * 255.0 + 0.5 ) == SHADING_PBR ) {
 		albedo *= 1.0 - params.r;
 	}
-	result = vec4( HitRadiance( p, n, albedo, texelFetch( gEmissive, px, 0 ).rgb, dir, change ), t );
+	result = vec4( HitRadiance( p, n, albedo, ToLinear( texelFetch( gEmissive, px, 0 ).rgb ), dir, change ), t );
 	return true;
 }
 

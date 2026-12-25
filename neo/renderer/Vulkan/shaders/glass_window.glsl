@@ -152,7 +152,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, ou
 
 	// dirt and frost are what the light on the pane shows, from the eye's side and through it
 	if ( dirt + frost > 0.01 ) {
-		vec3 light = ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + 0.5 * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye );
+		vec3 light = ToDisplay( ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + ToLinear( 0.5 ) * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye ) );	// Code Modification - Linear Light
 		color += light * ( vec3( 0.105, 0.092, 0.075 ) * dirt + vec3( 0.27, 0.285, 0.29 ) * frost );
 	}
 	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );

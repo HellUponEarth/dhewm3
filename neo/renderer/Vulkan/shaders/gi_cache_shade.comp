@@ -37,7 +37,7 @@ void main() {
 	CacheEntry e = cacheEntries[index];
 	vec3 p = e.positionSize.xyz;
 	vec3 n = OctDecode( unpackSnorm2x16( e.normal ) );
-	vec3 albedo = unpackUnorm4x8( e.albedo ).rgb;
+	vec3 albedo = ToLinear( unpackUnorm4x8( e.albedo ).rgb );	// Code Modification - Linear Light
 	vec3 emissive = vec3( unpackHalf2x16( e.emissiveRG ), unpackHalf2x16( e.emissiveB ).x );
 
 	// off the surface: half a cell (at least a unit), so the shadow rays don't start inside it

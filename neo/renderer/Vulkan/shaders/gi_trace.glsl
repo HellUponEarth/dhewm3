@@ -22,7 +22,7 @@ uint giMoreMask					= 0u;
 struct SceneHit {
 	vec3	position;
 	vec3	normal;		// geometric, facing the ray
-	vec3	albedo;
+	vec3	albedo;		// Code Modification - Linear Light: linear, as the emissive
 	vec3	emissive;
 	float	t;
 	bool	backFace;	// the ray hit a one sided surface from behind
@@ -96,7 +96,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	if ( ( s.flags == 0u && s.diffuseTexture == 0u ) || ( ( s.flags & SURFACE_RT_ONLY ) != 0u
 		&& ( gc.cacheParams3.y & GIF_WORLD ) == 0u ) ) {	// Code Modification - Glass Reflections: + the flag; Lumen GI: + GIF_WORLD
 		// ray tracing only casters carry no surface record: a neutral grey
-		hit.albedo = vec3( 0.5 );
+		hit.albedo = ToLinear( vec3( 0.5 ) );	// Code Modification - Linear Light
 		hit.emissive = vec3( 0.0 );
 		return true;
 	}
@@ -113,21 +113,27 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	// End of Code Modification - Lumen GI
 	hit.albedo = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
-		hit.albedo = SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb;
+		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );	// Code Modification - Linear Light
 		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 ) {
 			hit.albedo *= 1.0 - s.metalness;	// metals reflect, they don't scatter diffusely
 		}
 	}
 	hit.emissive = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
-		hit.emissive = SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb;
+		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );	// Code Modification - Linear Light
 	}
 	return true;
 }
 
-uint PackRGBA8( vec3 c ) {
-	return packUnorm4x8( vec4( clamp( c, 0.0, 1.0 ), 1.0 ) );
+// Code Modification - Linear Light: stored in display values: 8 bits of a linear color would lose the dark ones
+uint PackAlbedo( vec3 c ) {
+	return packUnorm4x8( vec4( clamp( ToDisplay( c ), 0.0, 1.0 ), 1.0 ) );
 }
+
+vec3 UnpackAlbedo( uint c ) {
+	return ToLinear( unpackUnorm4x8( c ).rgb );
+}
+// End of Code Modification - Linear Light
 
 // the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
 // ~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
@@ -180,7 +186,7 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 	if ( inserted ) {
 		cacheEntries[index].positionSize = vec4( p, size );
 		cacheEntries[index].normal = packSnorm2x16( OctEncode( n ) );
-		cacheEntries[index].albedo = PackRGBA8( albedo );
+		cacheEntries[index].albedo = PackAlbedo( albedo );
 		cacheEntries[index].emissiveRG = packHalf2x16( emissive.rg );
 		cacheEntries[index].emissiveB = packHalf2x16( vec2( emissive.b, 0.0 ) );
 		cacheEntries[index].radiance = vec4( 0.0 );
@@ -203,7 +209,7 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 				// (half of it: single rays see single texels)
 				vec3 oldEmissive = vec3( unpackHalf2x16( cacheEntries[index].emissiveRG ), unpackHalf2x16( cacheEntries[index].emissiveB ).x );
 				vec3 newEmissive = ( emissive + oldEmissive ) * 0.5;
-				cacheEntries[index].albedo = PackRGBA8( ( albedo + unpackUnorm4x8( cacheEntries[index].albedo ).rgb ) * 0.5 );
+				cacheEntries[index].albedo = PackAlbedo( ( albedo + UnpackAlbedo( cacheEntries[index].albedo ) ) * 0.5 );
 				cacheEntries[index].emissiveRG = packHalf2x16( newEmissive.rg );
 				cacheEntries[index].emissiveB = packHalf2x16( vec2( newEmissive.b, 0.0 ) );
 			}
@@ -256,8 +262,8 @@ vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded ) {
 	vec3 radiance = CacheRadiance( index, shaded );
 	if ( shaded ) {
 		vec3 emissive = vec3( unpackHalf2x16( cacheEntries[index].emissiveRG ), unpackHalf2x16( cacheEntries[index].emissiveB ).x );
-		vec3 albedo = unpackUnorm4x8( cacheEntries[index].albedo ).rgb;
-		vec3 light = max( radiance - emissive, vec3( 0.0 ) ) / max( albedo, vec3( 0.04 ) );
+		vec3 albedo = UnpackAlbedo( cacheEntries[index].albedo );
+		vec3 light = max( radiance - emissive, vec3( 0.0 ) ) / max( albedo, ToLinear( vec3( 0.04 ) ) );
 		radiance = hit.emissive + hit.albedo * light;
 	}
 	return radiance;
