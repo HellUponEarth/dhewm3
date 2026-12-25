@@ -48,10 +48,10 @@ Pointers and indices into a pool are only good until the next `Add` or `Remove`.
 
 | | before | now |
 |---|---|---|
-| fighting the player, average of 3 places | 6.5 ms | 4.6 ms |
+| fighting the player, average of 3 places | 6.3 ms | 4.6 ms |
 | hunting the player without seeing them | 3.4 to 3.9 ms | 2.3 ms |
 
-The gain in the fight was between 8% and 39%, depending on where the player stood. At 4 places the monsters stayed as close
+The gain in the fight was between 22% and 35%, depending on where the player stood (8% to 39% in an earlier round). At 4 places the monsters stayed as close
 to the player and attacked as often as before.
 
 Not worth it so far: working out sight checks for all monsters on several cores. They are about 3% of the tick. The attack
