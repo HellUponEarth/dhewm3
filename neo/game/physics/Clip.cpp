@@ -913,8 +913,21 @@ int idClip::GetTraceClipModels( const idBounds &bounds, int contentMask, const i
 idClip::TraceRenderModel
 ============
 */
-void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch ) const {
+void idClip::TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch, float nearest ) const {
 	trace.fraction = 1.0f;
+
+	// Code Modification - Fast Model Traces: in a crowd the line often goes on through the bounds of monsters behind the
+	// one it already hit. Those can't win.
+	if ( nearest < 1.0f ) {
+		const idBounds bounds = touch->absBounds.Expand( radius + CM_CLIP_EPSILON );
+		for ( int i = 0; i < 3; i++ ) {
+			const float at = start[i] + ( end[i] - start[i] ) * nearest;
+			if ( ( start[i] < bounds[0][i] && at < bounds[0][i] ) || ( start[i] > bounds[1][i] && at > bounds[1][i] ) ) {
+				return;
+			}
+		}
+	}
+	// End of Code Modification - Fast Model Traces
 
 	// if the trace is passing through the bounds
 	if ( touch->absBounds.Expand( radius ).LineIntersection( start, end ) ) {
@@ -1037,7 +1050,7 @@ void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const i
 
 		if ( touch->renderModelHandle != -1 ) {
 			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+			TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
 		} else {
 			idClip::numTranslations++;
 			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
@@ -1109,7 +1122,7 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 
 		if ( touch->renderModelHandle != -1 ) {
 			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+			TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
 		} else {
 			idClip::numTranslations++;
 			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
@@ -1275,7 +1288,7 @@ bool idClip::Motion( trace_t &results, const idVec3 &start, const idVec3 &end, c
 
 			if ( touch->renderModelHandle != -1 ) {
 				idClip::numRenderModelTraces++;
-				TraceRenderModel( trace, start, end, radius, trmAxis, touch );
+				TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
 			} else {
 				idClip::numTranslations++;
 				collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,

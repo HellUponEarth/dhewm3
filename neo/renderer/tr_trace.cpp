@@ -243,6 +243,16 @@ bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &en
 			if ( ( ( triOr ^ ( triOr >> 4 ) ) & 3 ) || ( ( triOr ^ ( triOr >> 1 ) ) & 4 ) ) {
 				continue;
 			}
+			// half of them face away, and a wide trace finds most of the others behind the hit it already has: see that
+			// before the exact plane is made. The margin leaves every close call to the exact test.
+			const idVec3 &v0 = verts[c[0]].xyz;
+			const idVec3 normal = ( verts[c[2]].xyz - v0 ).Cross( verts[c[1]].xyz - v0 );
+			const float before = normal * ( start - v0 );
+			const float after = normal * ( end - v0 );
+			const float margin = 1e-3f * ( idMath::Fabs( before ) + idMath::Fabs( after ) );
+			if ( before < after - margin || before < -margin || after > margin || before > ( hit.fraction + 1e-3f ) * ( before - after ) + margin ) {
+				continue;
+			}
 			const int corners[3] = { c[0], c[1], c[2] };
 			idPlane plane;
 			SIMDProcessor->DeriveTriPlanes( &plane, verts, group.numVerts, corners, 3 );
