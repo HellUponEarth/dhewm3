@@ -79,7 +79,7 @@ static const matEdKeyword_t matKeywords[] = {
 	{ "qer_editorimage",	KW_IMAGE,	"Image the material browser shows (else the first stage's image)" },
 	{ "pbrMap",				KW_IMAGE,	"Packed PBR texture: red = ambient occlusion, green = roughness, blue = metalness (r_pbr 1)" },
 	{ "pbrParms",			KW_VALUE,	"Roughness and metalness used without a PBR map, for example: 0.5 0" },
-	{ "displacementMap",	KW_IMAGE,	"Height map that tessellated displacement pushes the surface out with" },
+	{ "displacementMap",	KW_IMAGE,	"Height map that map brushes and patches get real 3D geometry from" },
 	{ "displacementParms",	KW_VALUE,	"Displacement scale and bias, for example: 4 0.5" },
 	{ "twoSided",			KW_FLAG,	"Draw both sides of every face" },
 	{ "translucent",		KW_FLAG,	"Blended over what is behind it; casts no shadows" },

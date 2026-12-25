@@ -70,124 +70,6 @@ idImage *idMaterial::GetPBRImage( void ) const {
 }
 // End of Code Modification - PBR Materials
 
-// Code Modification - Displacement Tessellation ///////////////////////////////////////////////////////
-// Why an automatic lookup: most of Doom 3's lit materials build their normal map from a grey height map
-// ("heightmap( textures/x/y_h, 4 )" or "addnormals( y_local, heightmap( y_h, 3 ) )"). That height map is
-// exactly what displacement needs, so with r_vkTessAuto those materials get depth without new data.
-// Generated height maps (tools/remaster/d3remaster.py) come with an explicit displacementMap instead.
-idCVar r_vkTessAuto( "r_vkTessAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"displace materials without a displacementMap by the height map of their heightmap() bump map" );
-idCVar r_vkTessAutoScale( "r_vkTessAutoScale", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"world units of displacement per unit of heightmap() strength for automatic height maps" );
-
-// the first image argument of heightmap( ... ) in an image program, and its strength
-static bool R_FindHeightmapArgument( const char *program, idStr &image, float &strength ) {
-	const char *p = program;
-	for ( int at = idStr::FindText( p, "heightmap", false ); at >= 0; at = idStr::FindText( p, "heightmap", false ) ) {
-		p += at;
-		const char *s = p + 9;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		if ( *s != '(' ) {
-			p = s;
-			continue;
-		}
-		s++;
-		while ( *s == ' ' || *s == '\t' ) {
-			s++;
-		}
-		// the argument may itself be a program: keep its parentheses balanced
-		const char *start = s;
-		int depth = 0;
-		while ( *s && !( depth == 0 && ( *s == ',' || *s == ')' ) ) ) {
-			if ( *s == '(' ) {
-				depth++;
-			} else if ( *s == ')' ) {
-				depth--;
-			}
-			s++;
-		}
-		image.Clear();
-		image.Append( start, (int)( s - start ) );
-		image.StripTrailingWhitespace();
-		strength = 1.0f;
-		if ( *s == ',' ) {
-			strength = (float)atof( s + 1 );
-		}
-		return image.Length() > 0;
-	}
-	return false;
-}
-
-void idMaterial::ResolveDisplacement( void ) const {
-	int gen = r_vkTessAuto.GetBool() ? 1 : 0;	// the lookup is redone when the cvar flips
-	if ( displacementResolved && displacementAutoGen == gen ) {
-		return;
-	}
-	displacementResolved = true;
-	displacementAutoGen = gen;
-	displacementImage = NULL;
-	displacementIsAuto = false;
-	if ( noDisplacement ) {
-		return;
-	}
-	if ( displacementImageName.Length() ) {
-		// heights are linear data: no compression, which would band the surface into steps
-		displacementImage = globalImages->ImageFromFile( displacementImageName, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-		return;
-	}
-	if ( !r_vkTessAuto.GetBool() || Coverage() == MC_TRANSLUCENT || !ReceivesLighting() ) {
-		return;
-	}
-	for ( int i = 0; i < numStages; i++ ) {
-		const shaderStage_t *stage = &stages[i];
-		if ( stage->lighting != SL_BUMP || !stage->texture.image ) {
-			continue;
-		}
-		idStr image;
-		float strength;
-		if ( R_FindHeightmapArgument( stage->texture.image->imgName.c_str(), image, strength ) ) {
-			displacementImage = globalImages->ImageFromFile( image, TF_DEFAULT, true, TR_REPEAT, TD_HIGH_QUALITY );
-			if ( displacementImage ) {
-				displacementIsAuto = true;
-				displacementAutoScale = Max( 0.0f, strength ) * r_vkTessAutoScale.GetFloat();
-			}
-		}
-		return;	// the first bump stage only, the one the G-buffer uses
-	}
-}
-
-bool idMaterial::HasDisplacement( void ) const {
-	return GetDisplacementImage() != NULL && GetDisplacementScale() > 0.0f;
-}
-
-idImage *idMaterial::GetDisplacementImage( void ) const {
-	ResolveDisplacement();
-	if ( displacementImage && displacementImage->defaulted ) {
-		return NULL;	// a missing file: the default image would make a checker pattern of bumps
-	}
-	return displacementImage;
-}
-
-float idMaterial::GetDisplacementScale( void ) const {
-	if ( displacementScale >= 0.0f ) {
-		return displacementScale;
-	}
-	ResolveDisplacement();
-	return displacementIsAuto ? displacementAutoScale : 2.0f;
-}
-
-float idMaterial::GetDisplacementBias( void ) const {
-	if ( displacementBias >= 0.0f ) {
-		return displacementBias;
-	}
-	ResolveDisplacement();
-	// Doom 3's _h maps are black with white raised details: black stays on the surface
-	return displacementIsAuto ? 0.0f : 0.5f;
-}
-// End of Code Modification - Displacement Tessellation /////////////////////////////////////////////////
-
 // Code Modification - Liquid Overlay
 /*
 =================
@@ -417,17 +299,12 @@ void idMaterial::CommonInit() {
 	gpuDeform = GPUDEFORM_NONE;
 	gpuDeformParms[0] = gpuDeformParms[1] = gpuDeformParms[2] = 0.0f;
 	// End of Code Modification - GPU Deformation
-	// Code Modification - Displacement Tessellation
+	// Code Modification - Texture Relief
 	displacementImageName.Clear();
-	displacementScale = -1.0f;
-	displacementBias = -1.0f;
+	displacementScale = 2.0f;
+	displacementBias = 0.5f;
 	noDisplacement = false;
-	displacementResolved = false;
-	displacementAutoGen = -1;
-	displacementImage = NULL;
-	displacementAutoScale = 0.0f;
-	displacementIsAuto = false;
-	// End of Code Modification - Displacement Tessellation
+	// End of Code Modification - Texture Relief
 	subsurfaceImageName.Clear();
 	subsurfaceImage = NULL;
 	subsurfaceAutoGen = 0;
@@ -2488,10 +2365,10 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			continue;
 		}
 		// End of Code Modification - GPU Deformation
-		// Code Modification - Displacement Tessellation: displacementMap <imageprogram> /
+		// Code Modification - Texture Relief: displacementMap <imageprogram> /
 		// displacementParms <scale> <bias> / noDisplacement
 		else if ( !token.Icmp( "displacementMap" ) ) {
-			// loaded when the tessellation pass first needs it, so r_vkTessellation 0 costs no memory
+			// loaded at the end of a map load for the materials of its brushes (vk_relief.cpp)
 			displacementImageName = R_ParsePastImageProgram( src );
 			continue;
 		}
@@ -2504,7 +2381,7 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 			noDisplacement = true;
 			continue;
 		}
-		// End of Code Modification - Displacement Tessellation
+		// End of Code Modification - Texture Relief
 		// decalInfo <staySeconds> <fadeSeconds> ( <start rgb> ) ( <end rgb> )
 		else if ( !token.Icmp( "decalInfo" ) ) {
 			ParseDecalInfo( src );

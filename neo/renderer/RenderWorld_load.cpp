@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Vulkan/vk_public.h"
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
@@ -84,6 +85,8 @@ void idRenderWorldLocal::FreeWorld() {
 		R_StaticFree( areaNodes );
 		areaNodes = NULL;
 	}
+
+	VK_Relief_FreeWorld( localModels );	// Code Modification - Texture Relief: made from the surfaces of these
 
 	// free all the inline idRenderModels
 	for ( i = 0 ; i < localModels.Num() ; i++ ) {
@@ -147,6 +150,7 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		((idMaterial*)surf.shader)->AddReference();
 
 		tri = R_AllocStaticTriSurf();
+		tri->mapGeometry = true;	// Code Modification - Texture Relief
 		surf.geometry = tri;
 
 		tri->numVerts = src->ParseInt();
@@ -517,6 +521,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 			TouchWorldModels();
 			AddWorldModelEntities();
 			ClearPortalStates();
+			VK_Relief_LoadWorld( localModels );	// Code Modification - Texture Relief
 			return true;
 		}
 		common->Printf( "idRenderWorldLocal::InitFromMap: timestamp has changed, reloading.\n" );
@@ -599,6 +604,8 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 
 	AddWorldModelEntities();
 	ClearPortalStates();
+
+	VK_Relief_LoadWorld( localModels );	// Code Modification - Texture Relief: heights of the map's materials
 
 	// done!
 	return true;
