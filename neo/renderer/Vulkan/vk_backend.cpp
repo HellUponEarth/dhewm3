@@ -1980,6 +1980,9 @@ idCVar r_vkHalfResParticles( "r_vkHalfResParticles", "1", CVAR_RENDERER | CVAR_A
 	"draw large smoke, steam and fire particles with a quarter of the pixels, 0 = all particles at full resolution" );
 idCVar r_vkHalfResParticlesSize( "r_vkHalfResParticlesSize", "48", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
 	"r_vkHalfResParticles: smallest width of a particle on the screen in pixels, smaller ones stay at full resolution", 0.0f, 4096.0f );
+idCVar r_vkHalfResParticlesLayers( "r_vkHalfResParticlesLayers", "2", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"r_vkHalfResParticles: particles that cover their part of the screen fewer times than this stay at full resolution, "
+	"because putting the layer over the picture would cost more than it saves", 0.0f, 1000.0f );
 
 // a view that keeps switching between the layer and other surfaces would pay more for the switches than it saves
 static const int VK_HALFRES_MAX_COMPOSITES = 6;
@@ -2012,6 +2015,11 @@ static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	const float distance = Max( 1.0f, -( center.x * mv[2] + center.y * mv[6] + center.z * mv[10] + mv[14] ) );
 	const float width = surf->particle_radius * 2.5f * vkb.view->projectionMatrix[0] * 0.5f * viewWidth / distance;
 	if ( width < r_vkHalfResParticlesSize.GetFloat() ) {
+		return false;
+	}
+	// two triangles per particle. A layer that is in use already is put over the picture anyway.
+	const float layers = ( surf->geo->numIndexes / 6 ) * width * width / Max( 1.0f, (float)( rect.maxX - rect.minX ) * ( rect.maxY - rect.minY ) );
+	if ( !vkb.halfUsed && layers < r_vkHalfResParticlesLayers.GetFloat() ) {
 		return false;
 	}
 	const idMaterial *shader = surf->material;

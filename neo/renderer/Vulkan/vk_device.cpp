@@ -1554,6 +1554,7 @@ static void VK_Cleanup( void ) {
 	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
 	VK_Relief_Shutdown();	// Code Modification - Texture Relief
+	VK_ClusterLod_Shutdown();	// Code Modification - Cluster LOD
 	VK_Lod_Shutdown();		// Code Modification - Mesh LOD
 	VK_RayQueries_Shutdown();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Shutdown();	// Code Modification - Vulkan Renderer Stage 8
@@ -1701,6 +1702,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
 	VK_Deform_Init();	// Code Modification - GPU Deformation
 	VK_Lod_Init();		// Code Modification - Mesh LOD
+	VK_ClusterLod_Init();	// Code Modification - Cluster LOD
 	VK_Relief_Init();	// Code Modification - Texture Relief
 	VK_RayQueries_Init();	// Code Modification - GPU Ray Queries
 	VK_Reflections_Init();	// Code Modification - Vulkan Renderer Stage 8: reflections (after GI)

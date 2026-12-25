@@ -683,6 +683,8 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 		c.clipPlane[0] = c.clipPlane[1] = c.clipPlane[2] = 0.0f;
 		c.clipPlane[3] = 1.0f;
 	}
+	c.lodParms[0] = VK_ClusterLod_ViewScale( view, vkv.renderWidth );	// Code Modification - Cluster LOD
+	c.lodParms[1] = c.lodParms[2] = c.lodParms[3] = 0.0f;
 	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// the passes are recorded later (VK_Graph_Execute), so they get their own copy of the frame state

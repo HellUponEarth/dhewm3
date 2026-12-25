@@ -57,6 +57,8 @@ static idCVar com_benchmarkMonster( "com_benchmarkMonster", "monster_zombie_main
 
 static idCVar com_benchmarkSettle( "com_benchmarkSettle", "60", CVAR_SYSTEM | CVAR_INTEGER,
 	"benchmark: frames to wait after the jump to a view, textures stream in and the temporal passes build up their history", 1, 10000 );
+static idCVar com_benchmarkQuit( "com_benchmarkQuit", "0", CVAR_SYSTEM | CVAR_BOOL,
+	"benchmark: quit the game when it is done, for runs from a script" );
 static idCVar com_benchmarkShots( "com_benchmarkShots", "0", CVAR_SYSTEM | CVAR_BOOL,
 	"benchmark: also save a picture of every view" );
 
@@ -306,6 +308,9 @@ static void Finish( const char *why ) {
 	bench.results.Clear();
 	// back to the menu: the player has been moved around and can fly
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "disconnect\n" );
+	if ( com_benchmarkQuit.GetBool() ) {
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
+	}
 }
 
 /*
@@ -394,7 +399,12 @@ static void GoToView( const benchmarkView_t &view ) {
 static bool ShowsView( const benchmarkView_t &view ) {
 	idVec3 origin;
 	idMat3 axis;
-	return R_Stats_View( origin, axis ) && ( origin - view.origin ).LengthSqr() < Square( 32.0f );
+	if ( !R_Stats_View( origin, axis ) ) {
+		return false;
+	}
+	// the player may land or duck there, which moves the eyes down
+	const idVec3 off = origin - view.origin;
+	return off.ToVec2().LengthSqr() < Square( 32.0f ) && idMath::Fabs( off.z ) < 80.0f;
 }
 
 static void SpawnMonsters( const benchmarkView_t &view ) {
@@ -451,7 +461,12 @@ void Benchmark_Frame( void ) {
 				if ( bench.current == 0 && bench.tries * com_benchmarkSettle.GetInteger() < BENCHMARK_CINEMATIC_SECONDS * 60 ) {
 					idUserInterface *gui = NULL;
 					game->HandleESC( &gui );
-					bench.tries++;
+					if ( bench.tries++ % 10 == 0 ) {
+						idVec3 origin( vec3_origin );
+						idMat3 axis;
+						R_Stats_View( origin, axis );
+						common->Printf( "benchmark: waiting for the first view, the camera is at %s (a cutscene?)\n", origin.ToString( 0 ) );
+					}
 					SetState( BENCHMARK_GO );
 					break;
 				}
