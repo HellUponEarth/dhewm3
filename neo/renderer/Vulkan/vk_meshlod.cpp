@@ -34,13 +34,17 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Skinned meshes get a new static slot every frame, so what is learned about a mesh (its "shape": the simplified
 // levels) is cached by its index list, not by slot. The view weapon is never simplified. CPU: one meshoptimizer
-// run per mesh the first time it is far enough; memory: at most the original's index count again in the static
+// run per mesh the first time it is far enough, on a thread of its own; memory: at most the original's index count again in the static
 // index pool. With r_vkMeshLod 0 nothing of this runs.
 
 #include <nvrhi/nvrhi.h>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <meshoptimizer.h>
 
 #include "sys/platform.h"
@@ -65,7 +69,13 @@ idCVar r_vkLodPixels( "r_vkLodPixels", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_AR
 idCVar r_vkLodMinTriangles( "r_vkLodMinTriangles", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"meshes with fewer triangles are never simplified (r_vkMeshLod)", 16, 1000000 );
 idCVar r_vkLodBuildsPerFrame( "r_vkLodBuildsPerFrame", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
-	"most meshes simplified per frame (spreads the CPU work when many meshes first go far)", 1, 1000 );
+	"most meshes handed to the simplifier thread per frame (spreads the copying when many meshes first go far)", 1, 1000 );
+// Code Modification - Changing Meshes: a wound that tears open, a severed limb and the surface of the blood fluid are
+// dynamic models whose triangles change, up to every frame. Each change looked like a new mesh worth simplifying:
+// with one torn monster of 86,000 triangles this cost up to 88 ms inside a frame, for levels used only once.
+idCVar r_vkLodStableFrames( "r_vkLodStableFrames", "30", CVAR_RENDERER | CVAR_INTEGER,
+	"frames a dynamic model must keep the same triangles before it gets simplified levels", 0, 1000 );
+// End of Code Modification - Changing Meshes
 
 // what is learned about a mesh once, shared by every slot, entity and frame that draws the same index list over the
 // same vertex layout
@@ -77,11 +87,39 @@ typedef struct {
 	uint32_t				numTris;
 	uint64_t				lastUsed;		// frame serial
 	bool					lodsTried;
+	// Code Modification - Changing Meshes
+	bool					lodsPending;	// at the simplifier thread
+	int						framesSeen;
+	// End of Code Modification - Changing Meshes
 	int						numLods;
 	vkRange_t				lodRanges[VK_MAX_LODS];	// static index pool
 	float					lodError[VK_MAX_LODS];	// object space units
 	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];	// Code Modification - Cheaper Monsters: animated meshes only, for the streamed copies
 } vkShape_t;
+
+// Code Modification - Changing Meshes: the simplifier runs on its own thread, because one large mesh takes longer than
+// a whole frame may. A job owns copies of all it reads, so the mesh may go away meanwhile.
+struct vkLodJob_t {
+	uint64_t				key;
+	uint32_t				numVerts;
+	bool					keepIndexes;
+	std::vector<float>		vertexes;		// 8 per vertex: position, texture coordinate, normal
+	std::vector<uint32_t>	indexes;
+	int						numLods;
+	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];
+	float					lodError[VK_MAX_LODS];
+};
+
+struct vkLodThread_s {
+	std::mutex					lock;
+	std::condition_variable		wake;
+	std::thread					thread;
+	std::deque<vkLodJob_t *>	todo;
+	std::vector<vkLodJob_t *>	done;
+	bool						quit;
+};
+static vkLodThread_s vklThread;
+// End of Code Modification - Changing Meshes
 
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
@@ -102,7 +140,32 @@ static struct meshLodState_s {
 
 static void VK_Shape_FreeAll( void );
 
+// Code Modification - Changing Meshes
+static void VK_Lod_Thread( void );
+
+static void VK_Lod_StopThread( void ) {
+	{
+		std::lock_guard<std::mutex> guard( vklThread.lock );
+		vklThread.quit = true;
+	}
+	vklThread.wake.notify_all();
+	if ( vklThread.thread.joinable() ) {
+		vklThread.thread.join();
+	}
+	for ( size_t i = 0; i < vklThread.todo.size(); i++ ) {
+		delete vklThread.todo[i];
+	}
+	for ( size_t i = 0; i < vklThread.done.size(); i++ ) {
+		delete vklThread.done[i];
+	}
+	vklThread.todo.clear();
+	vklThread.done.clear();
+	vklThread.quit = false;
+}
+// End of Code Modification - Changing Meshes
+
 void VK_Lod_Init( void ) {
+	VK_Lod_StopThread();	// Code Modification - Changing Meshes
 	VK_Shape_FreeAll();
 	vkl.lastSweep = 0;
 	vkl.lastFrame = 0;
@@ -111,6 +174,7 @@ void VK_Lod_Init( void ) {
 }
 
 void VK_Lod_Shutdown( void ) {
+	VK_Lod_StopThread();	// Code Modification - Changing Meshes
 	// the scene's static index pool goes away after this (vk_device.cpp): the simplified levels with it
 	VK_Shape_FreeAll();
 	vkl.view = NULL;
@@ -141,7 +205,9 @@ static void VK_Shape_Sweep( void ) {
 	bool removed = false;
 	for ( std::unordered_map<uint64_t, vkShape_t *>::iterator it = vkl.shapes.begin(); it != vkl.shapes.end(); ) {
 		vkShape_t *shape = it->second;
-		if ( shape->lastUsed + 600 < vkr.frameSerial && shape->lastUsed <= vkr.completedSerial ) {
+		// Code Modification - Changing Meshes: one without levels is only a counter, and blood makes dozens per frame
+		const uint64_t keep = shape->lodsTried || shape->lodsPending ? 600 : 60;
+		if ( shape->lastUsed + keep < vkr.frameSerial && shape->lastUsed <= vkr.completedSerial ) {
 			VK_Shape_Free( shape );
 			it = vkl.shapes.erase( it );
 			removed = true;
@@ -231,66 +297,141 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 		shape->numVerts = (uint32_t)numVerts;
 		shape->numTris = (uint32_t)( numIndexes / 3 );
 		shape->lodsTried = false;
+		shape->lodsPending = false;	// Code Modification - Changing Meshes
+		shape->framesSeen = 0;
 		shape->numLods = 0;
 		vkl.shapes[key] = shape;
 	}
+	// Code Modification - Changing Meshes: frames in a row (with a small gap for a missed one)
+	if ( shape->lastUsed != vkr.frameSerial ) {
+		shape->framesSeen = shape->lastUsed + 4 >= vkr.frameSerial ? shape->framesSeen + 1 : 1;
+	}
+	// End of Code Modification - Changing Meshes
 	shape->lastUsed = vkr.frameSerial;
 	return shape;
 }
 
 // simplified levels: each about half the triangles of the one before, borders locked (another surface or material
 // continues there), position error plus a little texture coordinate and normal error
-static void VK_Shape_Lods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes ) {
-	if ( shape->lodsTried ) {
-		return;
-	}
-	if ( vkl.lodBuildsThisFrame >= r_vkLodBuildsPerFrame.GetInteger() ) {
-		return;		// next frame
-	}
-	vkl.lodBuildsThisFrame++;
-	shape->lodsTried = true;
-	shape->numLods = 0;
-	size_t count = (size_t)shape->numTris * 3;
-	for ( size_t i = 0; i < count; i++ ) {
-		if ( (uint32_t)indexes[i] >= shape->numVerts ) {
+// Code Modification - Changing Meshes: moved off the render thread. It must not use common, idStr or the frame memory.
+static void VK_Lod_Simplify( vkLodJob_t &job ) {
+	const size_t stride = 8 * sizeof( float );
+	const float *positions = job.vertexes.data();
+	const float *attributes = positions + 3;
+	const float weights[5] = { 0.25f, 0.25f, 0.1f, 0.1f, 0.1f };
+	job.numLods = 0;
+	for ( size_t i = 0; i < job.indexes.size(); i++ ) {
+		if ( job.indexes[i] >= job.numVerts ) {
 			return;
 		}
 	}
-	const float *positions = verts[0].xyz.ToFloatPtr();
-	const float *attributes = verts[0].st.ToFloatPtr();	// st and normal follow each other in idDrawVert
-	const float weights[5] = { 0.25f, 0.25f, 0.1f, 0.1f, 0.1f };
-	float scale = meshopt_simplifyScale( positions, shape->numVerts, sizeof( idDrawVert ) );
-	std::vector<unsigned int> source( (const unsigned int *)indexes, (const unsigned int *)indexes + count );	// glIndex_t is 32 bit
-	std::vector<unsigned int> result( count );
-	size_t current = count;
+	const float scale = meshopt_simplifyScale( positions, job.numVerts, stride );
+	std::vector<unsigned int> source( job.indexes.begin(), job.indexes.end() );
+	std::vector<unsigned int> result( source.size() );
+	size_t current = source.size();
 	for ( int level = 0; level < VK_MAX_LODS; level++ ) {
 		size_t target = ( current / 2 ) / 3 * 3;
 		if ( target < 3 * 8 ) {
 			break;
 		}
 		float error = 0.0f;
-		size_t made = meshopt_simplifyWithAttributes( result.data(), source.data(), source.size(), positions, shape->numVerts, sizeof( idDrawVert ),
-			attributes, sizeof( idDrawVert ), weights, 5, NULL, target, 1.0f, meshopt_SimplifyLockBorder, &error );
+		size_t made = meshopt_simplifyWithAttributes( result.data(), source.data(), source.size(), positions, job.numVerts, stride,
+			attributes, stride, weights, 5, NULL, target, 1.0f, meshopt_SimplifyLockBorder, &error );
 		if ( made == 0 || made > current * 85 / 100 ) {
 			break;		// no real gain any more
 		}
-		vkRange_t range;
-		if ( !VK_Scene_AllocIndexes( result.data(), (uint32_t)made, range ) ) {
-			break;
-		}
-		shape->lodRanges[shape->numLods] = range;
-		// Code Modification - Cheaper Monsters
-		if ( keepIndexes ) {
-			shape->lodIndexes[shape->numLods].assign( result.begin(), result.begin() + made );
-		}
-		// End of Code Modification - Cheaper Monsters
+		job.lodIndexes[level].assign( result.begin(), result.begin() + made );
 		// each level simplifies the one before: its error adds to theirs
-		shape->lodError[shape->numLods] = error * scale + ( shape->numLods ? shape->lodError[shape->numLods - 1] : 0.0f );
-		shape->numLods++;
+		job.lodError[level] = error * scale + ( level ? job.lodError[level - 1] : 0.0f );
+		job.numLods++;
 		source.assign( result.begin(), result.begin() + made );
 		current = made;
 	}
 }
+
+static void VK_Lod_Thread( void ) {
+	std::unique_lock<std::mutex> guard( vklThread.lock );
+	for ( ;; ) {
+		while ( !vklThread.quit && vklThread.todo.empty() ) {
+			vklThread.wake.wait( guard );
+		}
+		if ( vklThread.quit ) {
+			return;
+		}
+		vkLodJob_t *job = vklThread.todo.front();
+		vklThread.todo.pop_front();
+		guard.unlock();
+		VK_Lod_Simplify( *job );
+		guard.lock();
+		vklThread.done.push_back( job );
+	}
+}
+
+static void VK_Shape_RequestLods( vkShape_t *shape, const idDrawVert *verts, const glIndex_t *indexes, bool keepIndexes ) {
+	if ( shape->lodsPending || vkl.lodBuildsThisFrame >= r_vkLodBuildsPerFrame.GetInteger() ) {
+		return;
+	}
+	vkl.lodBuildsThisFrame++;
+	shape->lodsPending = true;
+	vkLodJob_t *job = new vkLodJob_t;
+	job->key = shape->key;
+	job->numVerts = shape->numVerts;
+	job->keepIndexes = keepIndexes;
+	job->numLods = 0;
+	job->indexes.assign( (const uint32_t *)indexes, (const uint32_t *)indexes + (size_t)shape->numTris * 3 );	// glIndex_t is 32 bit
+	job->vertexes.resize( (size_t)shape->numVerts * 8 );
+	float *out = job->vertexes.data();
+	for ( uint32_t i = 0; i < shape->numVerts; i++, out += 8 ) {
+		out[0] = verts[i].xyz[0];
+		out[1] = verts[i].xyz[1];
+		out[2] = verts[i].xyz[2];
+		out[3] = verts[i].st[0];
+		out[4] = verts[i].st[1];
+		out[5] = verts[i].normal[0];
+		out[6] = verts[i].normal[1];
+		out[7] = verts[i].normal[2];
+	}
+	{
+		std::lock_guard<std::mutex> guard( vklThread.lock );
+		vklThread.todo.push_back( job );
+	}
+	if ( !vklThread.thread.joinable() ) {
+		vklThread.thread = std::thread( VK_Lod_Thread );
+	}
+	vklThread.wake.notify_all();
+}
+
+// render thread, once per frame: finished levels go into the static index pool
+static void VK_Lod_Collect( void ) {
+	std::vector<vkLodJob_t *> done;
+	{
+		std::lock_guard<std::mutex> guard( vklThread.lock );
+		done.swap( vklThread.done );
+	}
+	for ( size_t i = 0; i < done.size(); i++ ) {
+		vkLodJob_t *job = done[i];
+		std::unordered_map<uint64_t, vkShape_t *>::iterator it = vkl.shapes.find( job->key );
+		if ( it != vkl.shapes.end() && it->second->lodsPending ) {
+			vkShape_t *shape = it->second;
+			shape->lodsPending = false;
+			shape->lodsTried = true;
+			for ( int level = 0; level < job->numLods; level++ ) {
+				vkRange_t range;
+				if ( !VK_Scene_AllocIndexes( job->lodIndexes[level].data(), (uint32_t)job->lodIndexes[level].size(), range ) ) {
+					break;
+				}
+				shape->lodRanges[level] = range;
+				shape->lodError[level] = job->lodError[level];
+				if ( job->keepIndexes ) {
+					shape->lodIndexes[level].swap( job->lodIndexes[level] );
+				}
+				shape->numLods++;
+			}
+		}
+		delete job;
+	}
+}
+// End of Code Modification - Changing Meshes
 
 // the vertex cache freed a static slot and no frame reads it any more
 void VK_Lod_FreeSlot( int slot ) {
@@ -310,6 +451,7 @@ void VK_Lod_BeginView( const viewDef_t *view ) {
 	if ( vkl.lastFrame != vkr.frameSerial ) {
 		vkl.lastFrame = vkr.frameSerial;
 		vkl.lodBuildsThisFrame = 0;
+		VK_Lod_Collect();	// Code Modification - Changing Meshes
 		VK_Shape_Sweep();
 	}
 }
@@ -351,7 +493,13 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 		if ( allowed < localBounds.GetRadius() * 0.002f ) {
 			return NULL;
 		}
-		VK_Shape_Lods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes, VK_Lod_IsAnimated( surf ) );
+		// Code Modification - Changing Meshes
+		const bool animated = VK_Lod_IsAnimated( surf );
+		if ( animated && shape->framesSeen < r_vkLodStableFrames.GetInteger() ) {
+			return NULL;
+		}
+		VK_Shape_RequestLods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes, animated );
+		// End of Code Modification - Changing Meshes
 	}
 	best = -1;
 	for ( int i = 0; i < shape->numLods; i++ ) {

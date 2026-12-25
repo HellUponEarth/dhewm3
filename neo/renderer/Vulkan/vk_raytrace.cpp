@@ -68,13 +68,24 @@ idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
 
+const int VK_REFIT_AFTER = 4;	// Code Modification - Changing Meshes: times per frame slot a mesh is seen before it gets a BLAS of its own
+const uint32_t VK_REFIT_FIRST_TRIS = 60000;	// Code Modification - Changing Meshes: most triangles per view in such first builds; a larger mesh goes alone
 const int VK_DRAWVERT_BYTES = 15 * sizeof( float );	// idDrawVert, as the scene pools store it
 
 typedef struct {
 	nvrhi::rt::AccelStructHandle	as;
 	uint32_t						maxTriangles;
 	uint32_t						maxVertexes;
+	uint64_t						lastSerial;		// Code Modification - Changing Meshes
 } vkDynamicBlas_t;
+
+// Code Modification - Changing Meshes: the BLASes of one size, see VK_DynamicBlas
+struct vkDynamicBlasPool_t {
+	std::vector<vkDynamicBlas_t>	entries;
+	size_t							used;			// by this view
+	vkDynamicBlasPool_t( void ) : used( 0 ) {}
+};
+// End of Code Modification - Changing Meshes
 
 typedef struct {
 	nvrhi::rt::IAccelStruct *		as;
@@ -90,6 +101,7 @@ typedef struct {
 	int								refits;			// since the last full build
 	uint64_t						lastSerial;		// frame that last built or refit it
 	uint64_t						version;		// Code Modification - Kept Pose Streaming: snapshot it was built from
+	int								seen;			// Code Modification - Changing Meshes: frames it was wanted before it got a BLAS
 } vkRefitBlas_t;
 // End of Code Modification - Animated Geometry
 
@@ -100,7 +112,7 @@ static struct {
 
 	nvrhi::rt::AccelStructHandle				tlas[VK_MAX_FRAMES];
 	uint32_t									tlasCapacity[VK_MAX_FRAMES];
-	std::vector<vkDynamicBlas_t>				dynamicBlas[VK_MAX_FRAMES];
+	std::unordered_map<uint32_t, vkDynamicBlasPool_t>	dynamicBlas[VK_MAX_FRAMES];	// Code Modification - Changing Meshes: by size
 	// Code Modification - Animated Geometry: per frame slot, so a refit never touches a BLAS a frame in flight
 	// traces against
 	std::unordered_map<uint64_t, vkRefitBlas_t>	refitBlas[VK_MAX_FRAMES];
@@ -110,6 +122,7 @@ static struct {
 	std::vector<vkBlasBuild_t>					builds;
 	std::vector<nvrhi::rt::InstanceDesc>		instances;
 	nvrhi::rt::IAccelStruct *					frameTlas;
+	uint32_t									firstBuildTris;	// Code Modification - Changing Meshes: this view, see VK_RefitBlas
 	nvrhi::rt::IAccelStruct *					builtTlas;		// what VK_RT_TLAS() returns
 } vkrt;
 
@@ -197,20 +210,28 @@ static uint32_t VK_RoundUpPow2( uint32_t v ) {
 }
 
 // a BLAS of the frame slot's pool big enough for this geometry (each one is used once per frame)
-static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo, size_t &used ) {
-	std::vector<vkDynamicBlas_t> &pool = vkrt.dynamicBlas[vkr.frameIndex];
-	uint32_t tris = geo.numIndexes / 3;
-	// pool entries are handed out in order; a smaller one is replaced by a larger one
-	if ( used < pool.size() && pool[used].maxTriangles >= tris && pool[used].maxVertexes >= geo.numVerts ) {
-		return pool[used++].as;
+// Code Modification - Changing Meshes: one pool per power of two size. With a single list, a large body moving through
+// the positions left a BLAS of its size at each of them, and every change of order made new ones.
+static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo ) {
+	const uint32_t maxTriangles = VK_RoundUpPow2( Max( geo.numIndexes / 3, 256u ) );
+	const uint32_t maxVertexes = VK_RoundUpPow2( Max( geo.numVerts, 256u ) );
+	uint32_t size = 0;
+	while ( ( 1u << size ) < maxTriangles ) {
+		size++;
+	}
+	size <<= 8;
+	while ( ( 1u << ( size & 255 ) ) < maxVertexes ) {
+		size++;
+	}
+	vkDynamicBlasPool_t &pool = vkrt.dynamicBlas[vkr.frameIndex][size];
+	if ( pool.used < pool.entries.size() ) {
+		pool.entries[pool.used].lastSerial = vkr.frameSerial;
+		return pool.entries[pool.used++].as;
 	}
 	vkDynamicBlas_t entry;
-	entry.maxTriangles = VK_RoundUpPow2( tris );
-	entry.maxVertexes = VK_RoundUpPow2( geo.numVerts );
-	if ( used < pool.size() ) {
-		entry.maxTriangles = Max( entry.maxTriangles, pool[used].maxTriangles );
-		entry.maxVertexes = Max( entry.maxVertexes, pool[used].maxVertexes );
-	}
+	entry.maxTriangles = maxTriangles;
+	entry.maxVertexes = maxVertexes;
+	entry.lastSerial = vkr.frameSerial;
 	nvrhi::rt::GeometryTriangles sizing;
 	sizing.setVertexCount( entry.maxVertexes ).setVertexStride( VK_DRAWVERT_BYTES ).setVertexFormat( nvrhi::Format::RGB32_FLOAT )
 		.setIndexCount( entry.maxTriangles * 3 ).setIndexFormat( nvrhi::Format::R32_UINT );
@@ -222,13 +243,11 @@ static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo, size
 	if ( !entry.as ) {
 		return NULL;
 	}
-	if ( used < pool.size() ) {
-		pool[used] = entry;
-	} else {
-		pool.push_back( entry );
-	}
-	return pool[used++].as;
+	pool.entries.push_back( entry );
+	pool.used++;
+	return entry.as;
 }
+// End of Code Modification - Changing Meshes
 
 static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &geo, bool opaque ) {
 	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( slot );
@@ -269,6 +288,21 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 		return entry.as;
 	}
 	// End of Code Modification - Kept Pose Streaming
+	// Code Modification - Changing Meshes: blood and torn flesh change their triangles all the time, and the key
+	// with them. Each change got a new BLAS here (20 to 40 per frame with one bleeding monster, each with memory of
+	// its own from the driver, dropped a few frames later). A mesh starts in the per frame pool, which allocates
+	// nothing once it is warm, and gets a BLAS to refit when it has kept its triangles for a while.
+	// The first builds are also spread over frames, because everything a blast tore settles at the same time.
+	const bool firstBuild = !entry.as;
+	if ( firstBuild ) {
+		const uint32_t tris = geo.numIndexes / 3;
+		if ( ++entry.seen < VK_REFIT_AFTER || ( vkrt.firstBuildTris > 0 && vkrt.firstBuildTris + tris > VK_REFIT_FIRST_TRIS ) ) {
+			entry.lastSerial = vkr.frameSerial;
+			return NULL;
+		}
+		vkrt.firstBuildTris += tris;
+	}
+	// End of Code Modification - Changing Meshes
 	nvrhi::rt::GeometryDesc geometry = VK_BlasGeometry( geo, true );
 	geometry.setFlags( nvrhi::rt::GeometryFlags::None );
 	const nvrhi::rt::AccelStructBuildFlags base = nvrhi::rt::AccelStructBuildFlags::AllowUpdate
@@ -292,7 +326,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	// r_vkBlasRefitRebuild in the same frame, a hitch every 30 frames; a start value from the key spreads them out
 	if ( update ) {
 		entry.refits++;
-	} else if ( entry.lastSerial == 0 ) {
+	} else if ( firstBuild ) {	// Code Modification - Changing Meshes: lastSerial is set before the first build now
 		entry.refits = (int)( ( key >> 32 ) % (uint64_t)r_vkBlasRefitRebuild.GetInteger() );
 	} else {
 		entry.refits = 0;
@@ -379,7 +413,17 @@ int VK_RT_AddPasses( int scenePass ) {
 
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
-	size_t dynamicUsed = 0;
+	// Code Modification - Changing Meshes
+	vkrt.firstBuildTris = 0;
+	std::unordered_map<uint32_t, vkDynamicBlasPool_t> &dynamicPools = vkrt.dynamicBlas[vkr.frameIndex];
+	for ( std::unordered_map<uint32_t, vkDynamicBlasPool_t>::iterator it = dynamicPools.begin(); it != dynamicPools.end(); ++it ) {
+		it->second.used = 0;
+		// entries are handed out from the front, so the ones no longer needed collect at the end
+		while ( !it->second.entries.empty() && it->second.entries.back().lastSerial + 300 < vkr.frameSerial ) {
+			it->second.entries.pop_back();
+		}
+	}
+	// End of Code Modification - Changing Meshes
 	std::unordered_map<uint32_t, nvrhi::rt::IAccelStruct *> frameDynamic;	// geometry index -> this frame's BLAS
 	for ( size_t i = 0; i < instances.size(); i++ ) {
 		const vkGpuInstance_t &inst = instances[i];
@@ -404,7 +448,7 @@ int VK_RT_AddPasses( int scenePass ) {
 				blas = VK_RefitBlas( VK_Scene_GeometryRefitKey( (int)inst.geometry ), VK_Scene_GeometryRefitVersion( (int)inst.geometry ), geo );	// Code Modification - Kept Pose Streaming: + version
 				if ( !blas ) {
 				// End of Code Modification - Animated Geometry
-				blas = VK_DynamicBlas( geo, dynamicUsed );
+				blas = VK_DynamicBlas( geo );
 				if ( blas ) {
 					vkBlasBuild_t build = { blas, VK_BlasGeometry( geo, true ), nvrhi::rt::AccelStructBuildFlags::PreferFastBuild };
 					build.geometry.setFlags( nvrhi::rt::GeometryFlags::None );
