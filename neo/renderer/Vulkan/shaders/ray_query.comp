@@ -49,7 +49,7 @@ void main() {
 	res.ids = uvec4( 0xffffffffu, 0xffffffffu, 0u, 0u );
 	if ( r.dir.w > 0.0 ) {
 		rayQueryEXT q;
-		rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, r.info.x, r.start.xyz, 0.0, r.dir.xyz, r.dir.w );
+		rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS, r.info.x, r.start.xyz, 0.0, r.dir.xyz, r.dir.w );
 		while ( rayQueryProceedEXT( q ) ) {
 			if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
 				rayQueryConfirmIntersectionEXT( q );

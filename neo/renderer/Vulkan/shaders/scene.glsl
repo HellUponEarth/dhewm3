@@ -45,6 +45,9 @@ struct Instance {
 	uint	alphaTexture;	// perforated: bindless slot | sampler << 24 of the alpha tested stage
 	float	alphaRef;		// perforated: alpha test reference
 	uint	pad;
+	// Code Modification - Alpha Textures: the alpha tested stage's texture matrix (scale, scroll, rotate)
+	vec4	alphaMatrix[2];	// s, t rows: dot( row.xy, st ) + row.w
+	// End of Code Modification - Alpha Textures
 };
 
 const uint INSTANCE_OPAQUE			= 1u;
@@ -64,6 +67,9 @@ const uint INSTANCE_CASTS_SHADOWS	= 2048u;	// in a light's caster list this fram
 // End of Code Modification - Vulkan Renderer Stage 5
 // Code Modification - Vulkan Renderer Polygon Offset Fix: polygonOffset materials win the depth test against coplanar surfaces
 const uint INSTANCE_POLYGON_OFFSET	= 4096u;
+// Code Modification - Alpha Textures: a twin instance draws the other side (vk_local.h)
+const uint INSTANCE_BACK_TWIN		= 32768u;
+// End of Code Modification - Alpha Textures
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated
@@ -151,6 +157,12 @@ struct ViewConstants {
 vec3 TransformPoint( const vec4 rows[3], vec3 p ) {
 	return vec3( dot( rows[0].xyz, p ) + rows[0].w, dot( rows[1].xyz, p ) + rows[1].w, dot( rows[2].xyz, p ) + rows[2].w );
 }
+
+// Code Modification - Alpha Textures: a stage's texture matrix applied to texture coordinates
+vec2 TransformAlphaST( const vec4 rows[2], vec2 st ) {
+	return vec2( dot( rows[0].xy, st ) + rows[0].w, dot( rows[1].xy, st ) + rows[1].w );
+}
+// End of Code Modification - Alpha Textures
 
 // world space box of an object space box (Arvo: center moves with the matrix, extents with |matrix|)
 void TransformBounds( const vec4 rows[3], vec3 bmin, vec3 bmax, out vec3 center, out vec3 extents ) {

@@ -884,8 +884,14 @@ static void VK_RecyclePersistentIds( void ) {
 	}
 }
 
-// the alpha tested stage of a perforated surface: texture and reference for the visibility buffer
+// defined in RenderCommon.cpp (texture matrix and clamped color of an interaction stage)
+void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
+						  idImage **image, idVec4 matrix[2], float color[4] );
+
+// the alpha tested stage of a perforated surface: texture, texture matrix and reference for the
+// visibility buffer and the rays
 static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
+	bool transparentStage = false;	// Code Modification - Alpha Textures
 	const idMaterial *material = surf->material;
 	const float *regs = surf->shaderRegisters;
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
@@ -897,12 +903,37 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 		if ( !image ) {
 			continue;
 		}
+		// Code Modification - Alpha Textures: like VK_FillDepth(), the stage's alpha scales the texture's (a fading
+		// surface gets thinner), and a stage that has faded out covers nothing
+		const float stageAlpha = regs[ stage->color.registers[3] ];
+		if ( stageAlpha <= 0.0f ) {
+			transparentStage = true;
+			continue;
+		}
+		// End of Code Modification - Alpha Textures
 		image->Bind();	// makes sure it is loaded (and in the bindless table)
 		vkTextureRef_t ref = VK_GetTexture( image->texnum );
 		inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
-		inst.alphaRef = regs[ stage->alphaTestRegister ];
+		// Code Modification - Alpha Textures: the holes were cut with the untransformed texture coordinates, so they
+		// didn't line up with the picture of materials that scale or scroll the stage (wire_fence2)
+		inst.alphaRef = regs[ stage->alphaTestRegister ] / stageAlpha;
+		idImage *matrixImage;
+		idVec4 matrix[2];
+		R_SetDrawInteraction( stage, regs, &matrixImage, matrix, NULL );
+		memcpy( inst.alphaMatrix[0], matrix[0].ToFloatPtr(), sizeof( inst.alphaMatrix[0] ) );
+		memcpy( inst.alphaMatrix[1], matrix[1].ToFloatPtr(), sizeof( inst.alphaMatrix[1] ) );
+		// End of Code Modification - Alpha Textures
 		return;
 	}
+	// Code Modification - Alpha Textures: only faded out stages, the reference can't be passed
+	if ( transparentStage ) {
+		globalImages->whiteImage->Bind();
+		vkTextureRef_t ref = VK_GetTexture( globalImages->whiteImage->texnum );
+		inst.alphaTexture = (uint32_t)ref.slot | ( (uint32_t)ref.sampler << 24 );
+		inst.alphaRef = 2.0f;
+		return;
+	}
+	// End of Code Modification - Alpha Textures
 	// no usable stage: draw it like an opaque surface
 	inst.flags = ( inst.flags & ~VK_INSTANCE_PERFORATED ) | VK_INSTANCE_OPAQUE;
 }
@@ -912,10 +943,6 @@ static void VK_SetAlphaInfo( const drawSurf_t *surf, vkGpuInstance_t &inst ) {
 // RB_CreateSingleDrawInteractions(): the first bump / diffuse / specular group is the surface (the
 // G-buffer has room for one; the extra groups of layered materials come with the blend layer support).
 // Only the light color is left out, which the lighting pass applies.
-
-// defined in tr_render.cpp (texture matrix and clamped color of an interaction stage)
-void R_SetDrawInteraction( const shaderStage_t *surfaceStage, const float *surfaceRegs,
-						  idImage **image, idVec4 matrix[2], float color[4] );
 
 static uint32_t VK_TextureCode( idImage *image, idImage *fallback ) {
 	if ( !image ) {
@@ -1260,6 +1287,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		} else if ( material->GetCullType() == CT_BACK_SIDED ) {
 			inst.flags |= VK_INSTANCE_BACK_SIDED;
 		}
+		// Code Modification - Alpha Textures: rays must not take the copy that faces away
+		if ( material->ShouldCreateBackSides() ) {
+			inst.flags |= VK_INSTANCE_BACK_TWIN;
+		}
+		// End of Code Modification - Alpha Textures
 		if ( inst.flags & VK_INSTANCE_PERFORATED ) {
 			VK_SetAlphaInfo( surf, inst );
 		}
@@ -1340,6 +1372,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					inst.material = (uint32_t)surf->material->Index();
 					inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_CASTS_SHADOWS;
 					inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
+					// Code Modification - Alpha Textures: rays must not take the copy that faces away
+					if ( surf->material->ShouldCreateBackSides() ) {
+						inst.flags |= VK_INSTANCE_BACK_TWIN;
+					}
+					// End of Code Modification - Alpha Textures
 					if ( inst.flags & VK_INSTANCE_PERFORATED ) {
 						VK_SetAlphaInfo( surf, inst );
 					}

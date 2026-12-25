@@ -452,8 +452,11 @@ int VK_RT_AddPasses( int scenePass ) {
 		// End of Code Modification - Quake 4 Vulkan
 		desc.instanceContributionToHitGroupIndex = 0;
 		// Doom 3 shadows don't depend on facing (shadow volumes cap both sides)
-		desc.flags = nvrhi::rt::InstanceFlags::TriangleCullDisable
-			| ( opaque ? nvrhi::rt::InstanceFlags::ForceOpaque : nvrhi::rt::InstanceFlags::ForceNonOpaque );
+		// Code Modification - Alpha Textures: surfaces with a reversed copy in the same plane keep triangle culling, which only
+		// the closest hit rays ask for (RT_CLOSEST_HIT_FLAGS in rt_shadow.glsl), shadow rays still see both sides
+		desc.flags = ( inst.flags & VK_INSTANCE_BACK_TWIN ) ? nvrhi::rt::InstanceFlags::None : nvrhi::rt::InstanceFlags::TriangleCullDisable;
+		desc.flags = desc.flags | ( opaque ? nvrhi::rt::InstanceFlags::ForceOpaque : nvrhi::rt::InstanceFlags::ForceNonOpaque );
+		// End of Code Modification - Alpha Textures
 		desc.bottomLevelAS = blas;
 		vkrt.instances.push_back( desc );
 	}

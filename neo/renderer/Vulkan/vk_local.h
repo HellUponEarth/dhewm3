@@ -492,6 +492,9 @@ typedef struct {
 	uint32_t	alphaTexture;	// perforated: bindless slot | sampler << 24
 	float		alphaRef;		// perforated: alpha test reference
 	uint32_t	pad;
+	// Code Modification - Alpha Textures: perforated: the alpha tested stage's texture matrix (s and t rows)
+	float		alphaMatrix[2][4];
+	// End of Code Modification - Alpha Textures
 } vkGpuInstance_t;
 
 const uint32_t VK_INSTANCE_OPAQUE		= 1;
@@ -520,6 +523,10 @@ const uint32_t VK_INSTANCE_GLASS_ONLY	= 262144;
 const uint32_t VK_INSTANCE_NOT_MIRRORED	= 131072;	// glass rays pass through it
 const uint32_t VK_INSTANCE_GLASS_SHADOW	= 524288;
 // End of Code Modification - Glass Reflections
+// Code Modification - Alpha Textures: a lit two sided material: a second instance draws the other side in the same plane
+// (idMaterial::ShouldCreateBackSides), rays skip the one that faces away
+const uint32_t VK_INSTANCE_BACK_TWIN	= 32768;
+// End of Code Modification - Alpha Textures
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // Code Modification - Vulkan Renderer Stage 6: subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
