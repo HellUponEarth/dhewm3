@@ -57,8 +57,12 @@ public:
 	virtual int				AnimationLength();
 	virtual void			Close();
 	virtual void			ResetTime(int time);
+	virtual cinData_t		LatestImage( int milliseconds );	// Code Modification - Cinematic Threading
 
 private:
+	cinData_t				latest;					// Code Modification - Cinematic Threading: see LatestImage()
+	cinData_t				DecodeForTime( int milliseconds );	// Code Modification - Cinematic Threading: the old ImageForTime()
+
 	size_t					mcomp[256];
 	byte **					qStatus[2];
 	idStr					fileName;
@@ -271,6 +275,7 @@ idCinematicLocal::idCinematicLocal() {
 	status = FMV_EOF;
 	buf = NULL;
 	iFile = NULL;
+	memset( &latest, 0, sizeof( latest ) );	// Code Modification - Cinematic Threading
 
 	qStatus[0] = (byte **)Mem_Alloc( 32768 * sizeof( byte *) );
 	qStatus[1] = (byte **)Mem_Alloc( 32768 * sizeof( byte *) );
@@ -358,6 +363,7 @@ void idCinematicLocal::Close() {
 		buf = NULL;
 		status = FMV_EOF;
 	}
+	memset( &latest, 0, sizeof( latest ) );	// Code Modification - Cinematic Threading: it pointed into image
 	RoQShutdown();
 }
 
@@ -376,16 +382,44 @@ idCinematicLocal::ResetTime
 ==============
 */
 void idCinematicLocal::ResetTime(int time) {
-	startTime = ( backEnd.viewDef ) ? 1000 * backEnd.viewDef->floatTime : -1;
+	// Code Modification - Cinematic Threading: backEnd belongs to the render thread while a frame is pipelined.
+	// -1 restarts the video at the next decoded frame, as when the back end is idle during the game tics.
+	if ( R_RenderThread_Pipelined() ) {
+		startTime = -1;
+	} else {
+		startTime = ( backEnd.viewDef ) ? 1000 * backEnd.viewDef->floatTime : -1;
+	}
+	// End of Code Modification - Cinematic Threading
 	status = FMV_PLAY;
 }
 
+// Code Modification - Cinematic Threading: keep the returned frame for the back end
 /*
 ==============
 idCinematicLocal::ImageForTime
 ==============
 */
 cinData_t idCinematicLocal::ImageForTime( int thisTime ) {
+	latest = DecodeForTime( thisTime );
+	return latest;
+}
+
+/*
+==============
+idCinematicLocal::LatestImage
+==============
+*/
+cinData_t idCinematicLocal::LatestImage( int milliseconds ) {
+	return latest;
+}
+// End of Code Modification - Cinematic Threading
+
+/*
+==============
+idCinematicLocal::DecodeForTime
+==============
+*/
+cinData_t idCinematicLocal::DecodeForTime( int thisTime ) {
 	cinData_t	cinData;
 
 	if ( thisTime < 0 ) {

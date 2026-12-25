@@ -715,7 +715,11 @@ static vkTextureRef_t VK_StageTexture( const textureStage_t *texture, const floa
 		if ( r_skipDynamicTextures.GetBool() ) {
 			image = globalImages->defaultImage;
 		} else {
-			cinData_t cin = texture->cinematic->ImageForTime( (int)( 1000 * ( vkb.view->floatTime + vkb.view->renderView.shaderParms[11] ) ) );
+			const int cinTime = (int)( 1000 * ( vkb.view->floatTime + vkb.view->renderView.shaderParms[11] ) );
+			// Code Modification - Cinematic Threading: a pipelined back end never decodes, the main thread did it
+			// in R_RenderThread_Prepass() (the decoder and the file system have no lock)
+			cinData_t cin = R_RenderThread_Pipelined() ? texture->cinematic->LatestImage( cinTime ) : texture->cinematic->ImageForTime( cinTime );
+			// End of Code Modification - Cinematic Threading
 			if ( cin.image ) {
 				globalImages->cinematicImage->UploadScratch( cin.image, cin.imageWidth, cin.imageHeight );
 				image = globalImages->cinematicImage;

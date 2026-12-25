@@ -130,6 +130,7 @@ idRenderWorldLocal::idRenderWorldLocal
 */
 idRenderWorldLocal::idRenderWorldLocal() {
 	pendingViewFlags = 0;	// Code Modification - Game Profiles
+	wallPanelsWanted = false;	// Code Modification - Wall Panels
 	mapName.Clear();
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 

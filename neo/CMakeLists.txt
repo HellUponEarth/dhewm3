@@ -687,6 +687,7 @@ set(src_renderer
 	renderer/tr_stencilshadow.cpp
 	renderer/VirtualTexture.cpp
 	renderer/tr_blendlayers.cpp # Code Modification - Blend Layers
+	renderer/WallPanels.cpp # Code Modification - Wall Panels
 	renderer/tr_subview.cpp
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp

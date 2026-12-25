@@ -159,6 +159,12 @@ bool R_RenderThread_Busy( void ) {
 	return rt.busy;
 }
 
+// Code Modification - Cinematic Threading
+bool R_RenderThread_Pipelined( void ) {
+	return rt.active;
+}
+// End of Code Modification - Cinematic Threading
+
 #if RT_HAVE_THREADS
 static int SDLCALL R_RenderThread_Main( void * ) {
 	rtIsRenderThread = true;
@@ -460,8 +466,8 @@ static void R_RenderThread_PreloadMaterial( const idMaterial *material, const vi
 		const shaderStage_t *stage = material->GetStage( i );
 		const textureStage_t &texture = stage->texture;
 		if ( texture.cinematic ) {
-			// the same time the back end asks for (VK_StageTexture): it then gets the decoded frame without
-			// reading the file again
+			// Code Modification - Cinematic Threading: the only place that decodes videos while frames are
+			// pipelined, the back end is idle here. VK_StageTexture draws this frame (LatestImage).
 			if ( !r_skipDynamicTextures.GetBool() ) {
 				texture.cinematic->ImageForTime( (int)( 1000 * ( viewDef->floatTime + viewDef->renderView.shaderParms[11] ) ) );
 			}
