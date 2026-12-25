@@ -1148,6 +1148,29 @@ float					VK_Graph_GasMs( void );		// GPU time of the "gas" passes of the last f
 nvrhi::IBuffer *		VK_Lighting_Lights( void );	// this view's vkGpuLight_t list
 // End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////
 
+// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	3D blood on the graphics card (vk_fluid.cpp). framework/fluid/FluidGpu.h has what the fluid's thread calls.
+
+================================================================================================
+*/
+
+namespace fluid { struct GpuRegion; }
+
+void					VK_Fluid_Init( void );
+void					VK_Fluid_Shutdown( void );
+// the main view, once per frame: simulates and makes the surface a later frame shows
+void					VK_Fluid_AddPasses( void );
+// the scene, per view: size of the surface this frame shows, its pieces, and the copy into the scene's buffers
+bool					VK_Fluid_BeginView( uint32_t *numVerts, uint32_t *numIndexes );
+const struct fluid::GpuRegion *VK_Fluid_FindRegion( uint32_t key );
+void					VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t firstVert,
+							nvrhi::IBuffer *indexes, uint32_t firstIndex );
+float					VK_Graph_FluidMs( void );	// GPU time of the "blood" passes of the last finished frame
+// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////
+
 // Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////
 /*
 ================================================================================================

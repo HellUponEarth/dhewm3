@@ -154,6 +154,11 @@ typedef struct srfTriangles_s {
 	// (renderer/ModelDecal.cpp). NULL on all others.
 	struct decalClusters_s *	decalClusters;
 	// End of Code Modification - Dense Mesh Decals
+	// Code Modification - GPU Blood Fluid: not 0 = the real mesh was made on the graphics card (renderer/Vulkan/vk_fluid.cpp)
+	// and this is its name there. verts and indexes are one empty triangle, so everything that reads them has something to
+	// read; bounds are the real ones.
+	unsigned int				gpuMesh;
+	// End of Code Modification - GPU Blood Fluid
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

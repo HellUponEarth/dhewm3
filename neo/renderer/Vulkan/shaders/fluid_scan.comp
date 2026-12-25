@@ -1,0 +1,83 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: running sums, in two passes. After them the number before entry i is
+// sums[i / 256] + list[i]. op 0 and 1: the grid, 2 and 3: the mesh sizes; the odd ones add up the sums of the groups.
+#include "fluid_common.glsl"
+layout( local_size_x = 256 ) in;
+
+shared uvec2 part[256];
+shared uvec2 whole;
+
+// part[] becomes the sums before each entry, whole all of it
+void Scan() {
+	uint me = gl_LocalInvocationID.x;
+	barrier();
+	for ( uint d = 1u; d < 256u; d <<= 1u ) {		// up
+		if ( ( me & ( 2u * d - 1u ) ) == 2u * d - 1u ) {
+			part[me] += part[me - d];
+		}
+		barrier();
+	}
+	if ( me == 255u ) {
+		whole = part[255];
+		part[255] = uvec2( 0u );
+	}
+	barrier();
+	for ( uint d = 128u; d > 0u; d >>= 1u ) {		// and down
+		if ( ( me & ( 2u * d - 1u ) ) == 2u * d - 1u ) {
+			uvec2 left = part[me - d];
+			part[me - d] = part[me];
+			part[me] += left;
+		}
+		barrier();
+	}
+}
+
+void main() {
+	uint me = gl_LocalInvocationID.x;
+	uint group = gl_WorkGroupID.x;
+	uint i = group * 256u + me;
+	if ( pc.op == 0u ) {
+		part[me] = uvec2( grid[G_START + i], 0u );
+	} else if ( pc.op == 1u ) {
+		part[me] = me < GRID / 256u ? uvec2( gridSums[me], 0u ) : uvec2( 0u );
+	} else if ( pc.op == 2u ) {
+		part[me] = meshCounts[i];
+	} else {
+		part[me] = uvec2( 0u );
+		for ( uint k = 0u; k < 4u; k++ ) {
+			part[me] += meshSums[me * 4u + k];
+		}
+	}
+	Scan();
+	if ( pc.op == 0u ) {
+		grid[G_START + i] = part[me].x;
+		if ( me == 0u ) {
+			gridSums[group] = whole.x;
+		}
+	} else if ( pc.op == 1u ) {
+		if ( me < GRID / 256u ) {
+			gridSums[me] = part[me].x;
+		}
+		if ( me == 0u ) {
+			counters[C_TOTAL] = whole.x;
+		}
+	} else if ( pc.op == 2u ) {
+		meshCounts[i] = part[me];
+		if ( me == 0u ) {
+			meshSums[group] = whole;
+		}
+	} else {
+		uvec2 sum = part[me];
+		for ( uint k = 0u; k < 4u; k++ ) {
+			uvec2 mine = meshSums[me * 4u + k];
+			meshSums[me * 4u + k] = sum;
+			sum += mine;
+		}
+		if ( me == 0u ) {
+			counters[C_TOTAL] = whole.x;
+			counters[C_TOTAL2] = whole.y;
+		}
+	}
+}
+// End of Code Modification - GPU Blood Fluid

@@ -48,6 +48,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <unordered_set>	// Code Modification - Depth Reuse
 #include <vector>
 #include <meshoptimizer.h>
+#include "framework/fluid/FluidGpu.h"	// Code Modification - GPU Blood Fluid
 
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
@@ -267,6 +268,11 @@ static struct {
 	std::vector<idDrawVert>			dynamicVertices;
 	std::vector<vkPosedGeometry_t>	posedGeometry;		// Code Modification - GPU Skinning
 	uint32_t						numPosedVertices;	// after the dynamicVertices in the buffer
+	// Code Modification - GPU Blood Fluid: behind those, all of the blood's surface
+	std::unordered_map<uint32_t, int> fluidGeometry;	// srfTriangles_t::gpuMesh -> index in geometries
+	uint32_t						fluidVertices, fluidIndexes;
+	uint32_t						fluidFirstVertex, fluidFirstIndex;
+	// End of Code Modification - GPU Blood Fluid
 	std::vector<uint32_t>			dynamicIndexes;
 	// Code Modification - Monster Crowds: the front of the two dynamic buffers keeps its contents from frame to frame
 	std::unordered_map<uint64_t, vkKeptPose_t>	keptPoses;		// ( entity, mesh, material ) -> posed vertexes
@@ -1339,8 +1345,63 @@ static void VK_KeptPoses_EndView( void ) {
 }
 // End of Code Modification - Monster Crowds /////////////////////////////////////////////////////////////
 
+// Code Modification - GPU Blood Fluid/////////////////////////////////////////////////////////////
+// A piece of the blood's surface. All pieces are copied as one block behind the view's other dynamic geometry.
+static int VK_FluidGeometry( const srfTriangles_t *tri ) {
+	const std::unordered_map<uint32_t, int>::const_iterator it = vks.fluidGeometry.find( tri->gpuMesh );
+	if ( it != vks.fluidGeometry.end() ) {
+		return it->second;
+	}
+	const fluid::GpuRegion *region = VK_Fluid_FindRegion( tri->gpuMesh );
+	if ( !region ) {
+		return -1;		// gone since, or the renderer was restarted
+	}
+	vkGpuGeometry_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.firstVertex = region->first[0];	// in the block, see VK_PlaceFluidGeometry
+	g.numVerts = region->count[0];
+	g.firstIndex = region->first[1];
+	g.numIndexes = region->count[1];
+	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
+	g.numMeshlets = ( g.numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
+	idBounds bounds;	// of this very mesh: the game may be told about it only now
+	for ( int i = 0; i < 3; i++ ) {
+		bounds[0][i] = region->mins[i] * ( 1.0f / 16.0f ) - 0.1f;
+		bounds[1][i] = region->maxs[i] * ( 1.0f / 16.0f ) + 0.1f;
+	}
+	VK_SetGeometryBounds( g, bounds );
+	const int index = (int)vks.geometries.size();
+	vks.geometries.push_back( g );
+	vks.geometrySlots.push_back( -1 );
+	// Blood at rest has the same mesh for seconds: its BLAS is kept as long as the hash stays. Another mesh gets another key,
+	// there is nothing to refit.
+	const uint64_t key = ( (uint64_t)region->key << 32 | region->hash ) * 0x9E3779B97F4A7C15ull;
+	vks.refitKeys[index] = key ? key : 1;
+	vks.refitVersions[index] = (uint64_t)region->hash + 1;
+	vks.fluidGeometry[tri->gpuMesh] = index;
+	return index;
+}
+
+static void VK_PlaceFluidGeometry( void ) {
+	vks.fluidFirstVertex = vks.keptVertices + (uint32_t)vks.dynamicVertices.size() + vks.numPosedVertices;
+	vks.fluidFirstIndex = vks.keptIndexRoom + (uint32_t)vks.dynamicIndexes.size();
+	if ( vks.fluidGeometry.empty() ) {
+		vks.fluidVertices = vks.fluidIndexes = 0;	// none in view, nothing to copy
+	}
+	for ( std::unordered_map<uint32_t, int>::const_iterator it = vks.fluidGeometry.begin(); it != vks.fluidGeometry.end(); ++it ) {
+		vks.geometries[it->second].firstVertex += vks.fluidFirstVertex;
+		vks.geometries[it->second].firstIndex += vks.fluidFirstIndex;
+	}
+}
+// End of Code Modification - GPU Blood Fluid//////////////////////////////////////////////////////
+
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
+	// Code Modification - GPU Blood Fluid
+	if ( tri && tri->gpuMesh ) {
+		return VK_FluidGeometry( tri );
+	}
+	// End of Code Modification - GPU Blood Fluid
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
 		return -1;
 	}
@@ -1544,6 +1605,19 @@ static void VK_PlacePosedGeometry( void ) {
 }
 
 bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes ) {
+	// Code Modification - GPU Blood Fluid
+	if ( surf->geo->gpuMesh ) {
+		const std::unordered_map<uint32_t, int>::const_iterator f = vks.fluidGeometry.find( surf->geo->gpuMesh );
+		if ( f == vks.fluidGeometry.end() ) {
+			return false;
+		}
+		const vkGpuGeometry_t &g = vks.geometries[f->second];
+		firstVertex = g.firstVertex;
+		firstIndex = g.firstIndex;
+		numIndexes = g.numIndexes;
+		return true;
+	}
+	// End of Code Modification - GPU Blood Fluid
 	if ( vks.posedGeometry.empty() || !surf->geo->pose ) {
 		return false;
 	}
@@ -1637,6 +1711,11 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
 	VK_Skin_Record( cmd );		// Code Modification - GPU Skinning: the same for animated models
 	VK_PoseClusters_Record( cmd );	// Code Modification - Posed Clusters
+	// Code Modification - GPU Blood Fluid
+	if ( vks.fluidIndexes > 0 ) {
+		VK_Fluid_CopySet( cmd, vks.dynamicVertexBuffer, vks.fluidFirstVertex, vks.dynamicIndexBuffer, vks.fluidFirstIndex );
+	}
+	// End of Code Modification - GPU Blood Fluid
 }
 
 /*
@@ -2373,6 +2452,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_ClusterLod_Collect();	// Code Modification - Cluster LOD
 	// End of Code Modification - Mesh LOD
 	VK_Relief_BeginView( view, historyView );	// Code Modification - Texture Relief
+	// Code Modification - GPU Blood Fluid
+	vks.fluidGeometry.clear();
+	VK_Fluid_BeginView( &vks.fluidVertices, &vks.fluidIndexes );
+	// End of Code Modification - GPU Blood Fluid
 	// Code Modification - Depth Reuse: the depth pass of a mirror's view cuts off what is behind the mirror, the visibility
 	// buffer doesn't
 	const bool depthReuse = r_vkDepthReuse.GetBool() && view->numClipPlanes == 0;
@@ -2664,6 +2747,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 
 	VK_Relief_EndView();	// Code Modification - Texture Relief
 	VK_PlacePosedGeometry();	// Code Modification - GPU Skinning
+	VK_PlaceFluidGeometry();	// Code Modification - GPU Blood Fluid: behind the posed vertexes
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	// Code Modification - Vulkan Renderer Stage 6: the history view only
@@ -2724,9 +2808,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.keptVertices + vks.dynamicVertices.size() + vks.numPosedVertices ) * VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, true );
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.fluidFirstVertex + vks.fluidVertices ) * (size_t)VK_SceneVertexBytes(), VK_SceneVertexBytes(), true, false, true );
 	// End of Code Modification - GPU Deformation
-	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.keptIndexRoom + vks.dynamicIndexes.size() ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
+	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.fluidFirstIndex + vks.fluidIndexes ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	VK_KeptPoses_EndView();		// Code Modification - Monster Crowds
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
 	VK_Skin_PrepareView( vks.dynamicVertexBuffer );	// Code Modification - GPU Skinning

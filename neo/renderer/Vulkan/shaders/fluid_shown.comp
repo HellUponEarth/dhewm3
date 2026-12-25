@@ -1,0 +1,120 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: the first half of Sim::BuildSurfaces: which bricks of the surface grid the drops
+// reach. op 0 finds the bricks and counts, op 1 writes the drops into the bricks' lists.
+#include "fluid_common.glsl"
+layout( local_size_x = 64 ) in;
+
+const uint BALL_VERTEXES = 20u;
+const uint BALL_INDEXES = 108u;
+
+uint FindBrick( uint key ) {
+	uint at = Mix( key ) & ( GRID - 1u );
+	for ( uint i = 0u; i < 64u; i++ ) {
+		uint there = brickKeys[at];
+		if ( there == key ) {
+			return at;
+		}
+		if ( there == 0u ) {
+			return NONE;
+		}
+		at = ( at + 1u ) & ( GRID - 1u );
+	}
+	return NONE;
+}
+
+uint AddBrick( uint key, ivec3 coord ) {
+	uint at = Mix( key ) & ( GRID - 1u );
+	for ( uint i = 0u; i < 64u; i++ ) {
+		uint there = brickKeys[at];
+		if ( there == 0u ) {
+			there = atomicCompSwap( brickKeys[at], 0u, key );
+			if ( there == 0u ) {
+				bricks[at].coord = ivec4( coord, 0 );
+				brickList[atomicAdd( counters[C_BRICKS], 1u )] = at;
+				return at;
+			}
+		}
+		if ( there == key ) {
+			return at;
+		}
+		at = ( at + 1u ) & ( GRID - 1u );
+	}
+	return NONE;
+}
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if ( i >= counters[C_DROPS] ) {
+		return;
+	}
+	Drop d = drops[i];
+	if ( pc.op == 0u ) {
+		dropMeshes[i] = uvec2( NONE, 0u );
+	}
+	if ( ( d.bits.y & DROP_DEAD ) != 0u ) {
+		return;
+	}
+	bool contact = ( d.bits.y & DROP_CONTACT ) != 0u;
+	// A drop on its own needs no field: it gets a ready made ball. Sprays are mostly such drops. They are in regions of
+	// their own: a drop that flies over a pool must not make the pool's mesh new.
+	bool ball = ( d.bits.y & ( DROP_LONE | DROP_CONTACT | DROP_ASLEEP ) ) == DROP_LONE;
+	if ( pc.op == 0u ) {
+		// What the surface is made from follows the drops only when the difference could be seen from where the player
+		// is: else creeping blood would make its mesh and ray tracing structure new in every frame.
+		vec3 way = d.pos.xyz - d.shownPos.xyz;
+		float slack = 0.08 + 0.0007 * length( d.pos.xyz - fp.view.xyz );
+		bool shown = ( d.bits.y & DROP_SHOWN_CONTACT ) != 0u;
+		if ( dot( way, way ) > slack * slack || contact != shown || ( contact && dot( d.normal.xyz, d.shape.xyz ) < 0.98 ) ) {
+			d.shownPos.xyz = d.pos.xyz;
+			d.shape.xyz = contact ? d.normal.xyz : d.vel.xyz;
+			d.bits.y = contact ? d.bits.y | DROP_SHOWN_CONTACT : d.bits.y & ~DROP_SHOWN_CONTACT;
+			drops[i].shownPos.xyz = d.shownPos.xyz;
+			drops[i].shape.xyz = d.shape.xyz;
+			drops[i].bits.y = d.bits.y;
+		}
+		if ( ball ) {
+			ivec3 region = ivec3( floor( d.pos.xyz * ( 1.0 / DROP_REGION ) ) );
+			if ( InView( region, DROP_REGION ) ) {
+				uint r = FindRegion( RegionKey( region, true ) );
+				if ( r != NONE ) {
+					uint number = atomicAdd( regions[r].drops, 1u );
+					uint place = r * REGION_SLOTS + ( number & ( REGION_SLOTS - 1u ) );
+					atomicAdd( meshCounts[place].x, BALL_VERTEXES );
+					atomicAdd( meshCounts[place].y, BALL_INDEXES );
+					dropMeshes[i] = uvec2( place, number / REGION_SLOTS );
+				}
+			}
+		}
+	}
+	if ( ball ) {
+		return;
+	}
+	ivec3 b0, b1;
+	BrickRange( d, b0, b1 );
+	b1 = min( b1, b0 + 3 );
+	for ( int x = b0.x; x <= b1.x; x++ ) {
+		for ( int y = b0.y; y <= b1.y; y++ ) {
+			for ( int z = b0.z; z <= b1.z; z++ ) {
+				ivec3 b = ivec3( x, y, z );
+				if ( pc.op == 0u ) {
+					if ( InView( BrickRegion( b ), fp.surface.x * float( BRICK * REGION ) ) ) {
+						uint at = AddBrick( BrickKey( b ), b );
+						if ( at != NONE ) {
+							atomicAdd( grid[G_START + at], 1u );
+						}
+					}
+				} else {
+					uint at = FindBrick( BrickKey( b ) );
+					if ( at != NONE ) {
+						uint ref = GridStart( at ) + atomicAdd( grid[G_CURSOR + at], 1u );
+						if ( ref < fp.limits.z ) {
+							brickRefs[ref] = i;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+// End of Code Modification - GPU Blood Fluid
