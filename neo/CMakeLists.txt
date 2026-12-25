@@ -749,6 +749,7 @@ set(src_vulkan
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
 	renderer/GpuSkinning.cpp			# Code Modification - GPU Skinning
 	renderer/Vulkan/vk_meshlod.cpp
+	renderer/Vulkan/vk_poseclusters.cpp	# Code Modification - Posed Clusters
 	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
 	renderer/Vulkan/vk_relief.cpp		# Code Modification - Texture Relief
 	renderer/ReliefMesh.cpp				# Code Modification - Texture Relief

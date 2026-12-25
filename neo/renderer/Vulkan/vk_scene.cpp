@@ -634,6 +634,22 @@ static void VK_UploadMeshlets( const vkMeshletData_t &data, vkRange_t &meshletRa
 }
 // End of Code Modification - Texture Relief
 
+// Code Modification - Posed Clusters
+bool VK_Scene_AddMeshlets( const vkMeshletData_t &data, vkMeshletRanges_t &ranges ) {
+	memset( &ranges, 0, sizeof( ranges ) );
+	VK_UploadMeshlets( data, ranges.meshlets, ranges.verts, ranges.tris );
+	return ranges.meshlets.count > 0;
+}
+
+void VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges ) {
+	if ( vks.initialized && ranges.meshlets.count > 0 ) {
+		vks.meshletAlloc.Free( ranges.meshlets );
+		vks.meshletVertAlloc.Free( ranges.verts );
+		vks.meshletTriAlloc.Free( ranges.tris );
+	}
+}
+// End of Code Modification - Posed Clusters
+
 // Code Modification - Texture Relief: the pool part of VK_RegisterStatic, also for meshes without a cache block
 static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *indexes, uint32_t numIndexes, const vkMeshletData_t &meshlets,
 		const idBounds &bounds ) {
@@ -979,6 +995,7 @@ const uint32_t VK_KEPT_MAX_INDEXES = 32 * 1024 * 1024;		// 128 MB
 const int VK_KEPT_FRAMES = 30;
 
 static void VK_KeptPoses_Clear( void ) {
+	VK_PoseClusters_Clear();	// Code Modification - Posed Clusters
 	vks.keptPoses.clear();
 	vks.keptAlloc.Init( 0 );
 	vks.keptVertices = vks.keptVerticesMissing = 0;
@@ -1023,6 +1040,7 @@ static void VK_KeptPoses_BeginView( void ) {
 			vks.keptIndexes.clear();		// lists of monsters from long ago, the ones in view come back at once
 			vks.keptIndexData.clear();
 			vks.keptIndexUploadEnd = 0;
+			VK_PoseClusters_Clear();	// Code Modification - Posed Clusters: made from those lists
 		}
 		vks.keptIndexRoom = Max( vks.keptIndexRoom, Min( (uint32_t)vks.keptIndexData.size() + vks.keptIndexMissing * 2, VK_KEPT_MAX_INDEXES ) );
 		vks.keptIndexMissing = 0;
@@ -1258,6 +1276,12 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// Code Modification - Monster Crowds
 	if ( gpuPose && VK_KeepIndexes( tri->pose->mesh->id, lod, lodIndexes ? (const void *)lodIndexes : indexes, numIndexes, g.firstIndex ) ) {
 		// all monsters of a kind share the list that is on the graphics card already
+		// Code Modification - Posed Clusters
+		const vkPosedGeometry_t &p = vks.posedGeometry.back();
+		if ( p.keptVertex >= 0 ) {
+			VK_PoseClusters_Use( tri, lod, lodIndexes ? lodIndexes : (const uint32_t *)indexes, numIndexes, p.key, p.version, (uint32_t)p.keptVertex, g );
+		}
+		// End of Code Modification - Posed Clusters
 	} else
 	// End of Code Modification - Monster Crowds
 	// Code Modification - Cheaper Monsters
@@ -1366,6 +1390,7 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	}
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
 	VK_Skin_Record( cmd );		// Code Modification - GPU Skinning: the same for animated models
+	VK_PoseClusters_Record( cmd );	// Code Modification - Posed Clusters
 }
 
 /*
@@ -2058,6 +2083,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.numPosedVertices = 0;
 	VK_Skin_BeginView();
 	VK_KeptPoses_BeginView();	// Code Modification - Monster Crowds
+	VK_PoseClusters_BeginView();	// Code Modification - Posed Clusters: after the kept poses, which may drop the index lists
 	// End of Code Modification - GPU Skinning
 	// End of Code Modification - GPU Deformation
 	// Code Modification - Mesh LOD
@@ -2408,6 +2434,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_KeptPoses_EndView();		// Code Modification - Monster Crowds
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
 	VK_Skin_PrepareView( vks.dynamicVertexBuffer );	// Code Modification - GPU Skinning
+	VK_PoseClusters_PrepareView( vks.dynamicVertexBuffer );	// Code Modification - Posed Clusters
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

@@ -12,13 +12,22 @@ struct Geometry {
 	uint	firstMeshlet;	// in the meshlet pool; GEOMETRY_LINEAR: none, clusters are runs of LINEAR_TRIS
 	uint	numMeshlets;	// clusters of the geometry (meshlets, or linear clusters)
 	uint	numFullMeshlets;	// Code Modification - Cluster LOD: the first ones are the full mesh, the rest coarser versions of its pieces
+	uint	firstBounds;	// Code Modification - Posed Clusters: GEOMETRY_POSED_CLUSTERS
 	uint	pad1;
-	uint	pad2;
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;
 const uint GEOMETRY_LINEAR			= 2u;	// no meshlets: cluster i is triangles [i * LINEAR_TRIS, ...)
 const uint GEOMETRY_CLUSTER_LOD		= 4u;	// Code Modification - Cluster LOD: the culling picks a level per piece
+
+// Code Modification - Posed Clusters: animated model; its meshlets say which triangles a cluster has, the bounds in the
+// meshlets are from another pose. Those of this one are in a buffer of their own (pose_clusters.comp).
+const uint GEOMETRY_POSED_CLUSTERS	= 8u;
+struct PosedBounds {
+	vec4	sphere;			// object space
+	vec4	cone;			// axis of the drawn sides, cutoff (2 = never faces away)
+};
+// End of Code Modification - Posed Clusters
 
 // meshlet limits (meshoptimizer's recommendation for mesh shaders) and linear cluster size
 const uint MESHLET_MAX_VERTS		= 64u;

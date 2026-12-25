@@ -498,11 +498,13 @@ typedef struct {
 	uint32_t	firstMeshlet;	// in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
 	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
 	uint32_t	numFullMeshlets;	// Code Modification - Cluster LOD
-	uint32_t	pad[2];
+	uint32_t	firstBounds;	// Code Modification - Posed Clusters: VK_GEOMETRY_POSED_CLUSTERS
+	uint32_t	pad;
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
 const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
+const uint32_t VK_GEOMETRY_POSED_CLUSTERS	= 8;	// Code Modification - Posed Clusters: the clusters' bounds follow the pose, vk_poseclusters.cpp
 const uint32_t VK_GEOMETRY_CLUSTER_LOD	= 4;	// Code Modification - Cluster LOD: holds coarser versions of its pieces too
 
 const int VK_MESHLET_MAX_VERTS			= 64;
@@ -1220,6 +1222,23 @@ void					VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts
 							const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out );
 
 // Code Modification - Cluster LOD (vk_clusterlod.cpp)
+// Code Modification - Posed Clusters
+typedef struct {
+	vkRange_t	meshlets, verts, tris;
+} vkMeshletRanges_t;
+bool					VK_Scene_AddMeshlets( const vkMeshletData_t &data, vkMeshletRanges_t &ranges );	// false = the pools are full
+void					VK_Scene_FreeMeshlets( const vkMeshletRanges_t &ranges );	// at once: no frame in flight may use them
+void					VK_PoseClusters_Init( void );
+void					VK_PoseClusters_Shutdown( void );
+void					VK_PoseClusters_Clear( void );
+void					VK_PoseClusters_BeginView( void );
+bool					VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t *indexes, uint32_t numIndexes, uint64_t poseKey, uint64_t version,
+							uint32_t firstVertex, vkGpuGeometry_t &g );
+void					VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices );
+void					VK_PoseClusters_Record( nvrhi::ICommandList *cmd );
+nvrhi::IBuffer *		VK_PoseClusters_Bounds( void );
+int						VK_PoseClusters_ViewJobs( void );
+// End of Code Modification - Posed Clusters
 void					VK_ClusterLod_Init( void );
 void					VK_ClusterLod_Shutdown( void );
 bool					VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes );
