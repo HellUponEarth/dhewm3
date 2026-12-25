@@ -49,8 +49,11 @@ public:
 	virtual void			Cancel( int job );
 	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft );	// Code Modification - Flesh Tearing
 	void					Shutdown( void );
+	void					FreeNow( void );	// Code Modification - Flesh Tearing
 
 private:
+	idList<idRenderModel *>	freed;				// Code Modification - Flesh Tearing: see Free()
+
 	// one new model without the parts only the main thread can make
 	typedef struct built_s {
 		bool				valid;
@@ -106,6 +109,14 @@ idModelCarver *R_GetModelCarver( void ) {
 	}
 	return modelCarver;
 }
+
+// Code Modification - Flesh Tearing
+void R_FreeCarvedModels( void ) {
+	if ( modelCarver ) {
+		modelCarver->FreeNow();
+	}
+}
+// End of Code Modification - Flesh Tearing
 
 void R_ShutdownModelCarver( void ) {
 	// the object stays, because the game DLL still frees models through it when it is unloaded
@@ -401,11 +412,24 @@ idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carv
 	return result;
 }
 
+// Code Modification - Flesh Tearing: with a render thread, freeing a model waits until the last frame is drawn. The
+// game does this in its tic for every tear, which cost it a good part of a frame each time. The next scene has to
+// wait for the same thing anyway, so the models go there.
 void idModelCarverLocal::Free( idRenderModel *model ) {
-	if ( model ) {
-		renderModelManager->FreeModel( model );
+	if ( model && quit ) {
+		renderModelManager->FreeModel( model );		// no more scenes: the game DLL is being unloaded
+	} else if ( model ) {
+		freed.Append( model );
 	}
 }
+
+void idModelCarverLocal::FreeNow( void ) {
+	for ( int i = 0; i < freed.Num(); i++ ) {
+		renderModelManager->FreeModel( freed[i] );
+	}
+	freed.SetNum( 0, false );
+}
+// End of Code Modification - Flesh Tearing
 
 /*
 ===============================================================================
@@ -674,6 +698,7 @@ void idModelCarverLocal::Shutdown( void ) {
 	if ( thread.joinable() ) {
 		thread.join();
 	}
+	FreeNow();	// Code Modification - Flesh Tearing
 	queue.clear();
 	for ( int i = 0; i < tasks.Num(); i++ ) {
 		FreeTask( tasks[i] );

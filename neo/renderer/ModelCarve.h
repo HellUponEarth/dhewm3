@@ -138,6 +138,7 @@ typedef idModelCarver *		( *modelCarverFunc_t )( void );
 
 idModelCarver *				R_GetModelCarver( void );	// engine only
 void						R_ShutdownModelCarver( void );	// Code Modification - Carving Thread
+void						R_FreeCarvedModels( void );	// Code Modification - Flesh Tearing: once per scene, when no older frame is being drawn
 // End of Code Modification - Carving
 
 #endif /* !__MODELCARVE_H__ */

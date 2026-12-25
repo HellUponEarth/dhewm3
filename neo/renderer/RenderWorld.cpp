@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
 /*
 ===================
@@ -711,6 +712,8 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();
 	tr.guiModel->Clear();
+
+	R_FreeCarvedModels();	// Code Modification - Flesh Tearing: the bodies' old meshes, see idModelCarverLocal::Free
 
 	int startTime = Sys_Milliseconds();
 
