@@ -32,7 +32,7 @@ layout( push_constant ) uniform DrawParms {
 	uint	list;			// 0 opaque, 1 alpha tested
 } parms;
 
-const uint DRAWVERT_FLOATS = 15u;	// idDrawVert: xyz, st, normal, 2 tangents, color (60 bytes)
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( location = 0 ) perprimitiveEXT flat out uint outId[];
 #ifdef ALPHA_TESTED
@@ -82,7 +82,7 @@ void main() {
 	bool weapon = ( inst.flags & INSTANCE_WEAPON ) != 0u;
 	for ( uint v = gl_LocalInvocationIndex; v < numVerts; v += 64u ) {
 		uint local = linear ? GeometryIndex( dynamicPool, geo.firstIndex + firstTri * 3u + v ) : meshletVertices[m.vertexOffset + v];
-		uint base = ( geo.firstVertex + local ) * DRAWVERT_FLOATS;
+		uint base = ( geo.firstVertex + local ) * SCENE_VERTEX_WORDS;
 		vec3 p = vec3( VertexFloat( dynamicPool, base ), VertexFloat( dynamicPool, base + 1u ), VertexFloat( dynamicPool, base + 2u ) );
 		// Code Modification - Vulkan Renderer Stage 6: world position kept for the mirror clip plane
 		vec3 world = TransformPoint( inst.model, p );

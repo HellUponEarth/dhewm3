@@ -76,7 +76,6 @@ idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 
 const int VK_REFIT_AFTER = 4 * VK_MAX_FRAMES;	// Code Modification - Changing Meshes: frames a mesh is seen before it gets a BLAS of its own
 const uint32_t VK_REFIT_FIRST_TRIS = 60000;	// Code Modification - Changing Meshes: most triangles per view in such first builds; a larger mesh goes alone
-const int VK_DRAWVERT_BYTES = 15 * sizeof( float );	// idDrawVert, as the scene pools store it
 
 typedef struct {
 	nvrhi::rt::AccelStructHandle	as;
@@ -238,9 +237,9 @@ static nvrhi::rt::GeometryDesc VK_BlasGeometry( const vkGpuGeometry_t &geo, bool
 	bool dynamic = ( geo.flags & VK_GEOMETRY_DYNAMIC ) != 0;
 	nvrhi::rt::GeometryTriangles tris;
 	tris.setVertexBuffer( dynamic ? VK_Scene_DynamicVertices() : VK_Scene_StaticVertices() )
-		.setVertexOffset( (uint64_t)geo.firstVertex * VK_DRAWVERT_BYTES )
+		.setVertexOffset( (uint64_t)geo.firstVertex * VK_SceneVertexBytes() )
 		.setVertexCount( geo.numVerts )
-		.setVertexStride( VK_DRAWVERT_BYTES )
+		.setVertexStride( VK_SceneVertexBytes() )
 		.setVertexFormat( nvrhi::Format::RGB32_FLOAT )
 		.setIndexBuffer( dynamic ? VK_Scene_DynamicIndexes() : VK_Scene_StaticIndexes() )
 		.setIndexOffset( (uint64_t)geo.firstIndex * sizeof( uint32_t ) )
@@ -286,7 +285,7 @@ static nvrhi::rt::IAccelStruct *VK_DynamicBlas( const vkGpuGeometry_t &geo ) {
 	entry.maxVertexes = maxVertexes;
 	entry.lastSerial = vkr.frameSerial;
 	nvrhi::rt::GeometryTriangles sizing;
-	sizing.setVertexCount( entry.maxVertexes ).setVertexStride( VK_DRAWVERT_BYTES ).setVertexFormat( nvrhi::Format::RGB32_FLOAT )
+	sizing.setVertexCount( entry.maxVertexes ).setVertexStride( VK_SceneVertexBytes() ).setVertexFormat( nvrhi::Format::RGB32_FLOAT )
 		.setIndexCount( entry.maxTriangles * 3 ).setIndexFormat( nvrhi::Format::R32_UINT );
 	nvrhi::rt::AccelStructDesc desc;
 	desc.setDebugName( "dynamic BLAS" );

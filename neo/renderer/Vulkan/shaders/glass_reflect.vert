@@ -2,6 +2,7 @@
 // Code Modification - Glass Reflections: a glass surface in world space for glass_reflect.frag.
 #extension GL_GOOGLE_include_directive : require
 #include "glass_common.glsl"
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( location = 0 ) in vec3 inPosition;
 layout( location = 1 ) in vec2 inTexCoord;
@@ -40,11 +41,11 @@ void main() {
 	gl_ClipDistance[0] = dot( position, glass.clipPlane );
 	outPosition = vec3( dot( glass.modelRows[0], position ), dot( glass.modelRows[1], position ), dot( glass.modelRows[2], position ) );
 	outLocal = inPosition;
-	outLocalNormal = inNormal;
+	outLocalNormal = InputDirection( inNormal );
 	outTexCoord = inTexCoord;
-	outNormal = ToWorld( inNormal );
-	outTangent = ToWorld( inTangent );
-	outBinormal = ToWorld( inBinormal );
+	outNormal = ToWorld( InputDirection( inNormal ) );
+	outTangent = ToWorld( InputDirection( inTangent ) );
+	outBinormal = ToWorld( InputDirection( inBinormal ) );
 	outColor = ( inColor * glass.vertexColorScale + glass.vertexColorAdd ) * glass.color;
 }
 // End of Code Modification - Glass Reflections

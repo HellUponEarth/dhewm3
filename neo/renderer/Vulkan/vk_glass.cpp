@@ -109,6 +109,7 @@ const uint32_t VK_GLASS_SHARED	= 128;	// Code Modification - Shared Glass Rays
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
+	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
@@ -195,8 +196,8 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
+static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->Warning( "Vulkan: shader %s is missing", name );
 		return nullptr;
@@ -214,6 +215,7 @@ void VK_Glass_Init( void ) {
 		return;
 	}
 	vkgl.vs = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
+	vkgl.packedVS = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
 	vkgl.ps = VK_Glass_Shader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkgl.vs || !vkgl.ps ) {
 		return;
@@ -238,6 +240,7 @@ void VK_Glass_Shutdown( void ) {
 	vkgl.layout = nullptr;
 	vkgl.ps = nullptr;
 	vkgl.vs = nullptr;
+	vkgl.packedVS = nullptr;	// Code Modification - Packed Vertexes
 }
 
 /*
@@ -250,16 +253,16 @@ void VK_Glass_Shutdown( void ) {
 
 // added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
 // reflection with the destination alpha that an earlier stage wrote
-static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window ) {
-	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 );
+static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// Code Modification - Packed Vertexes: + packed
+	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkgl.pipelines.find( key );
 	if ( it != vkgl.pipelines.end() ) {
 		return it->second;
 	}
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( VK_Backend_StageInput() );
-	desc.setVertexShader( vkgl.vs );
+	desc.setInputLayout( VK_Backend_StageInput( packed ) );
+	desc.setVertexShader( packed ? vkgl.packedVS : vkgl.vs );
 	desc.setPixelShader( vkgl.ps );
 	desc.addBindingLayout( vkgl.layout );
 	desc.addBindingLayout( VK_BindlessLayout() );
@@ -293,11 +296,12 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	if ( vkgl.pipelinesFor != vkr.backFramebuffer.Get() ) {
 		vkgl.pipelines.clear();
 		vkgl.pipelinesFor = vkr.backFramebuffer.Get();
+		const bool packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes: glass is mostly part of the level
 		for ( int window = 0; window < 2; window++ ) {
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::Front, 0, nvrhi::BlendFactor::One, window != 0 );
-			VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::One, window != 0 );
+			VK_Glass_Pipeline( nvrhi::RasterCullMode::Front, 0, nvrhi::BlendFactor::One, window != 0, packed );
+			VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::One, window != 0, packed );
 		}
-		VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::DstAlpha, false );
+		VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::DstAlpha, false, packed );
 	}
 	bool haveTlas;
 	nvrhi::rt::IAccelStruct *tlas = VK_Lighting_FrameTlas( &haveTlas );
@@ -482,7 +486,7 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		u.options[1] |= VK_GLASS_MASKED;	// the shader reads the mask from the copy
 	}
 	nvrhi::IGraphicsPipeline *pipeline = VK_Glass_Pipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window );
+		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window, VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
 	if ( !pipeline ) {
 		return false;
 	}

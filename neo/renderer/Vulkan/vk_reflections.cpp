@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Vulkan/vk_local.h"
 
+extern idCVar r_vkSwapHistory;	// Code Modification - Swapped Histories
 idCVar r_vkReflections( "r_vkReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)" );
 idCVar r_vkReflIntensity( "r_vkReflIntensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the reflections" );
@@ -131,6 +132,10 @@ typedef struct {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BindingSetHandle			sets[VK_REFL_MAX_MIPS];
 	nvrhi::BindingSetDesc			setDescs[VK_REFL_MAX_MIPS];
+	// Code Modification - Swapped Histories: the sets for the other role of the swapped textures
+	nvrhi::BindingSetHandle			otherSets[VK_REFL_MAX_MIPS];
+	nvrhi::BindingSetDesc			otherSetDescs[VK_REFL_MAX_MIPS];
+	// End of Code Modification - Swapped Histories
 } vkReflPass_t;
 
 static struct {
@@ -167,6 +172,7 @@ static struct {
 	uint64_t						lastHistorySerial;
 	int								historyWidth, historyHeight;
 	bool							haveHistory;
+	bool							swapPending;		// Code Modification - Swapped Histories: the last main view's results become the history
 } vkrf;
 
 /*
@@ -316,6 +322,10 @@ static void VK_Refl_ForgetSets( void ) {
 		for ( int i = 0; i < VK_REFL_MAX_MIPS; i++ ) {
 			vkrf.passes[p].sets[i] = nullptr;
 			vkrf.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
+			// Code Modification - Swapped Histories
+			vkrf.passes[p].otherSets[i] = nullptr;
+			vkrf.passes[p].otherSetDescs[i] = nvrhi::BindingSetDesc();
+			// End of Code Modification - Swapped Histories
 		}
 	}
 }
@@ -418,6 +428,7 @@ void VK_Reflections_Shutdown( void ) {
 	vkrf.raw = vkrf.guide = vkrf.resolved = vkrf.count = vkrf.history = vkrf.historyGuide = vkrf.historyCount = nullptr;
 	vkrf.probeSize = vkrf.probeMips = 0;
 	vkrf.targetScale = vkrf.targetWidth = vkrf.targetHeight = 0;
+	vkrf.swapPending = false;	// Code Modification - Swapped Histories
 	vkrf.haveHistory = false;
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
 }
@@ -620,7 +631,7 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Refl_Dispatch( cmd, RFP_TRACE, vkrfSets.sets[RFP_TRACE], tx, ty, 1 );
 	VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
 	VK_Refl_Dispatch( cmd, RFP_APPLY, vkrfSets.sets[RFP_APPLY], ( vkrf.in.renderWidth + 7 ) / 8, ( vkrf.in.renderHeight + 7 ) / 8, 1 );
-	if ( vkrf.historyView ) {
+	if ( vkrf.historyView && !vkrf.swapPending ) {	// Code Modification - Swapped Histories: + swapPending
 		cmd->copyTexture( vkrf.history, nvrhi::TextureSlice(), vkrf.resolved, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkrf.historyGuide, nvrhi::TextureSlice(), vkrf.guide, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkrf.historyCount, nvrhi::TextureSlice(), vkrf.count, nvrhi::TextureSlice() );
@@ -628,6 +639,18 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 }
 
 int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in ) {
+	// Code Modification - Swapped Histories: see VK_GI_SwapHistories()
+	if ( vkrf.swapPending ) {
+		vkrf.swapPending = false;
+		std::swap( vkrf.resolved, vkrf.history );
+		std::swap( vkrf.guide, vkrf.historyGuide );
+		std::swap( vkrf.count, vkrf.historyCount );
+		for ( int p = 0; p < RFP_COUNT; p++ ) {
+			std::swap( vkrf.passes[p].sets, vkrf.passes[p].otherSets );
+			std::swap( vkrf.passes[p].setDescs, vkrf.passes[p].otherSetDescs );
+		}
+	}
+	// End of Code Modification - Swapped Histories
 	if ( !vkrf.initialized || !r_vkReflections.GetBool() || !in.tlasReal || !in.litImage || !in.ssdo || !VK_GI_Active() ) {
 		vkrf.haveHistory = false;
 		vkrf.viewProbes = false;	// Code Modification - Glass Reflections
@@ -748,6 +771,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	VK_Graph_DependsOn( pass, worldPass );
 
 	if ( vkrf.historyView ) {
+		vkrf.swapPending = r_vkSwapHistory.GetBool();	// Code Modification - Swapped Histories
 		vkrf.lastHistorySerial = vkr.frameSerial;
 		vkrf.historyWidth = in.renderWidth;
 		vkrf.historyHeight = in.renderHeight;

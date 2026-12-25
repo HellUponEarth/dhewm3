@@ -40,7 +40,6 @@ layout( std430, set = 0, binding = 0 ) readonly buffer Records { SparkRecord rec
 layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
 
 #include "particle_trace.glsl"
-#define HAVE_DRAWVERT_FLOATS
 #include "glow_quad.glsl"
 
 // a direction within the cone of half angle cone around dir, uniform over the cone's cap

@@ -7,7 +7,7 @@
 
 layout( local_size_x = 64 ) in;
 
-const uint DRAWVERT_FLOATS = 15u;
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { uvec4 jobs[]; };		// first vertex, first meshlet, first bounds, clusters
 layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };	// job, first cluster
@@ -23,7 +23,7 @@ layout( push_constant ) uniform Push {
 } pc;
 
 vec3 Position( uint firstVertex, uint entry ) {
-	uint o = ( firstVertex + meshletVertices[entry] ) * DRAWVERT_FLOATS;
+	uint o = ( firstVertex + meshletVertices[entry] ) * SCENE_VERTEX_WORDS;
 	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
 }
 

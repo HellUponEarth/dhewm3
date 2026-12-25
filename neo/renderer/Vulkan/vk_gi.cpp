@@ -127,6 +127,10 @@ idCVar r_vkGIRelocate( "r_vkGIRelocate", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_A
 	"r_vkGIMode 1 and 2: irradiance volume probes in or right at a wall step aside" );
 idCVar r_vkGIRayShare( "r_vkGIRayShare", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"r_vkGIMode 1: a screen probe traces 1 = all, 2 = every other, 4 = every fourth direction per frame and keeps the others from the frames before", 1, 4 );
+// Code Modification - Swapped Histories
+idCVar r_vkSwapHistory( "r_vkSwapHistory", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: the bounce light, fog and reflections of the last frame change places with this frame's instead of being copied" );
+// End of Code Modification - Swapped Histories
 idCVar r_vkGICompact( "r_vkGICompact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_vkGIMode 1: collect the rays that the depth buffer couldn't answer and trace only those, instead of probe by probe (same picture, 16 MB at 1080p)" );
 idCVar r_vkGIVolumeShare( "r_vkGIVolumeShare", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -258,6 +262,10 @@ typedef struct {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BindingSetHandle			sets[VK_MAX_FRAMES + 2];
 	const void *					setTlas[VK_MAX_FRAMES + 2];
+	// Code Modification - Swapped Histories: the sets for the other role of the swapped textures
+	nvrhi::BindingSetHandle			otherSets[VK_MAX_FRAMES + 2];
+	const void *					otherSetTlas[VK_MAX_FRAMES + 2];
+	// End of Code Modification - Swapped Histories
 } vkGIPass_t;
 
 enum {
@@ -349,7 +357,12 @@ static struct {
 	std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights;
 	// End of Code Modification - Lumen GI
 
+	// Code Modification - Swapped Histories: [26], was [24]. The volumetric gas added an entry to the key without making room for
+	// it here, so it never compared equal and all binding sets were made again for every view.
 	const void *					setKey[26];
+	const void *					otherSetKey[26];
+	bool							swapPending;		// the last main view's results become the history
+	// End of Code Modification - Swapped Histories
 
 	// this view (main thread -> recording threads)
 	vkGIConstants_t					frameConstants;
@@ -874,6 +887,8 @@ void VK_GI_Init( void ) {
 	}
 }
 
+static void VK_GI_SwapHistories( void );	// Code Modification - Swapped Histories
+
 void VK_GI_Shutdown( void ) {
 	vkgi.initialized = false;
 	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
@@ -921,6 +936,12 @@ void VK_GI_Shutdown( void ) {
 	vkgi.fogSize[0] = vkgi.fogSize[1] = vkgi.fogSize[2] = 0;
 	vkgi.bounds.clear();
 	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
+	// Code Modification - Swapped Histories: the first call emptied the current sets only
+	VK_GI_SwapHistories();
+	VK_GI_ForgetSets();
+	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
+	vkgi.swapPending = false;
+	// End of Code Modification - Swapped Histories
 }
 
 /*
@@ -1202,7 +1223,7 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 
 // binding sets made for other resources are dropped
 static void VK_GI_CheckSetKey( void ) {
-	const void *key[26] = {
+	const void *key[sizeof( vkgi.setKey ) / sizeof( vkgi.setKey[0] )] = {	// Code Modification - Swapped Histories: was [25]
 		vkgi.lightingConstants, vkgi.lights, vkgi.lightBounds.Get(), vkgi.grid.Get(), vkgi.probeIrradiance.Get(),
 		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(),
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ),
@@ -1307,6 +1328,7 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 		VK_GI_Dispatch( cmd, GIP_FOG_INJECT, ( vkgi.fogSize[0] + 3 ) / 4, ( vkgi.fogSize[1] + 3 ) / 4, ( vkgi.fogSize[2] + 3 ) / 4 );
 		VK_GI_Dispatch( cmd, GIP_FOG_INTEGRATE, ( vkgi.fogSize[0] + 7 ) / 8, ( vkgi.fogSize[1] + 7 ) / 8, 1 );
 		if ( vkgi.historyView ) {
+			if ( !vkgi.swapPending )	// Code Modification - Swapped Histories
 			cmd->copyTexture( vkgi.froxelHistory, nvrhi::TextureSlice(), vkgi.froxels, nvrhi::TextureSlice() );
 		}
 	}
@@ -1359,7 +1381,7 @@ static void VK_GI_ProbePasses( nvrhi::ICommandList *cmd ) {
 	if ( !vkgi.referenceActive ) {	// the reference has written its result there
 		VK_GI_Dispatch( cmd, GIP_SP_INTEGRATE, ( vkgi.gatherWidth + 7 ) / 8, ( vkgi.gatherHeight + 7 ) / 8, 1 );
 	}
-	if ( vkgi.historyView ) {
+	if ( vkgi.historyView && !vkgi.swapPending ) {	// Code Modification - Swapped Histories: + swapPending
 		cmd->copyTexture( vkgi.spOldAtlas, nvrhi::TextureSlice(), vkgi.spAtlas, nvrhi::TextureSlice() );
 		cmd->copyBuffer( vkgi.spOldProbes, 0, vkgi.spProbes, 0, vkgi.spProbes->getDesc().byteSize );
 		cmd->copyBuffer( vkgi.spOldTiles, 0, vkgi.spTiles, 0, vkgi.spTiles->getDesc().byteSize );
@@ -1422,6 +1444,7 @@ static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * ) {
 		for ( int i = 0; i < 3; i++ ) {
 			cmd->copyTexture( vkgi.history[i], nvrhi::TextureSlice(), vkgi.irradiance[i], nvrhi::TextureSlice() );
 		}
+		if ( !vkgi.swapPending )	// Code Modification - Swapped Histories
 		cmd->copyTexture( vkgi.historyCount, nvrhi::TextureSlice(), vkgi.count, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkgi.historyGuide, nvrhi::TextureSlice(), vkgi.guide, nvrhi::TextureSlice() );
 	}
@@ -1555,7 +1578,30 @@ float VK_GI_ParticleLightMin( void ) {
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+// Code Modification - Swapped Histories: what the last main view made was copied into the textures the next one reads as its
+// history. Instead the two change places, and with them the binding sets, so none is made again. The resolved irradiance
+// and its guide are still copied: the lighting and the reflections hold on to those.
+static void VK_GI_SwapHistories( void ) {
+	std::swap( vkgi.froxels, vkgi.froxelHistory );
+	std::swap( vkgi.count, vkgi.historyCount );
+	std::swap( vkgi.spAtlas, vkgi.spOldAtlas );
+	std::swap( vkgi.spProbes, vkgi.spOldProbes );
+	std::swap( vkgi.spTiles, vkgi.spOldTiles );
+	std::swap( vkgi.setKey, vkgi.otherSetKey );
+	for ( int p = 0; p < GIP_COUNT; p++ ) {
+		std::swap( vkgi.passes[p].sets, vkgi.passes[p].otherSets );
+		std::swap( vkgi.passes[p].setTlas, vkgi.passes[p].otherSetTlas );
+	}
+}
+// End of Code Modification - Swapped Histories
+
 int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
+	// Code Modification - Swapped Histories: the passes of the view before have been recorded by now
+	if ( vkgi.swapPending ) {
+		vkgi.swapPending = false;
+		VK_GI_SwapHistories();
+	}
+	// End of Code Modification - Swapped Histories
 	vkgi.giActive = vkgi.fogActive = false;
 	// Code Modification - Vulkan Renderer Particles: no lit particles unless this view runs the world pass
 	vkgi.particlePlaces.clear();
@@ -1803,6 +1849,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 
 	if ( vkgi.historyView ) {
+		vkgi.swapPending = r_vkSwapHistory.GetBool();	// Code Modification - Swapped Histories
 		vkgi.lastHistorySerial = vkr.frameSerial;
 		vkgi.historyWidth = in.renderWidth;
 		vkgi.historyHeight = in.renderHeight;
