@@ -70,7 +70,8 @@ void main() {
 		}
 		radiance = mix( radiance, e.radiance.rgb, keep );
 	}
-	cacheEntries[index].radiance = vec4( radiance, change );
+	// Code Modification - Broken Values: black for once, and the next shading starts afresh
+	cacheEntries[index].radiance = Broken( vec4( radiance, change ) ) ? vec4( 0.0 ) : vec4( radiance, change );
 	// End of Code Modification - Lumen GI
 	cacheEntries[index].lastShaded = gc.cacheParams.z;
 }

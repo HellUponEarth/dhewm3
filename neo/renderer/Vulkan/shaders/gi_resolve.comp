@@ -44,6 +44,11 @@ void main() {
 	vec4 b = texelFetch( inB, g, 0 );
 	vec4 s = texelFetch( guide, g, 0 );
 	float count = 1.0;
+	// Code Modification - Broken Values
+	if ( Broken( r ) || Broken( gr ) || Broken( b ) ) {
+		r = gr = b = vec4( 0.0 );
+	}
+	// End of Code Modification - Broken Values
 	if ( s.z > 0.0 && ( gc.gatherParams.w & GI_GATHER_HISTORY ) != 0u ) {
 		// the pixel this gather pixel traced from this frame (gi_gather.comp)
 		int scale = int( gc.gatherParams.z );
@@ -106,6 +111,12 @@ void main() {
 					}	// Code Modification - Fast GI
 				}
 				// End of Code Modification - Lumen GI
+				// Code Modification - Broken Values
+				if ( Broken( oldR ) || Broken( oldG ) || Broken( oldB ) || Broken( vec3( count, 0.0, 0.0 ) ) ) {
+					oldR = oldG = oldB = vec4( 0.0 );
+					count = 1.0;
+				}
+				// End of Code Modification - Broken Values
 				float alpha = 1.0 / count;
 				r = mix( oldR, r, alpha );
 				gr = mix( oldG, gr, alpha );

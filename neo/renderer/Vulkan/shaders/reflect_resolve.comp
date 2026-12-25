@@ -77,6 +77,11 @@ void main() {
 		}
 	}
 	vec3 color = sum / weightSum;
+	// Code Modification - Broken Values
+	if ( Broken( color ) ) {
+		color = vec3( 0.0 );
+	}
+	// End of Code Modification - Broken Values
 
 	// Code Modification - Lumen GI: the range of colors around this pixel, for the history below
 	bool lumen = ( rc.traceParams.w & REFL_LUMEN ) != 0u;
@@ -159,6 +164,12 @@ void main() {
 				}
 				// End of Code Modification - Lumen GI
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, maxFrames );
+				// Code Modification - Broken Values: the clamp above passes them on
+				if ( Broken( old ) || Broken( vec3( count, 0.0, 0.0 ) ) ) {
+					old = color;
+					count = 1.0;
+				}
+				// End of Code Modification - Broken Values
 				color = mix( old, color, 1.0 / count );	// Code Modification - Lumen GI: was the unclamped history
 			}
 		}

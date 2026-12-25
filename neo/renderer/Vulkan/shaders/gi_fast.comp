@@ -83,8 +83,9 @@ void main() {
 		uint kind;
 		result = WorldRay( origin, dir, start, kind, change );
 	}
-	if ( any( isnan( result ) ) || any( isinf( result ) ) ) {
+	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );	// would stay in the history
+		change = 0.0;
 	}
 	// The exact weight of a cosine distributed ray in the harmonics is pi / cos, without limit towards the horizon: single
 	// bright pixels. This one makes GIIrradiance() (lighting.comp) return just the ray's radiance for the normal n, whose

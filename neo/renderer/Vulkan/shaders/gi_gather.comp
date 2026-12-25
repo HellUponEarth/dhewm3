@@ -95,6 +95,11 @@ void main() {
 			}
 		}
 	}
+	// Code Modification - Broken Values: the blur comes before the history
+	if ( Broken( radiance ) ) {
+		radiance = vec3( 0.0 );
+	}
+	// End of Code Modification - Broken Values
 	// estimator of the SH projection with a uniform hemisphere pdf of 1 / ( 2 pi )
 	vec4 basis = vec4( SH_Y0, SH_Y1 * dir ) * 6.28318531;
 	imageStore( shR, g, basis * radiance.r );

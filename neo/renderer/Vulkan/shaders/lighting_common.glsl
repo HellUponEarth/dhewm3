@@ -109,6 +109,16 @@ vec3 ToLinear( vec3 c ) {
 float ToLinear( float c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? c * c : c;
 }
+// Code Modification - Broken Values: infinite or not a number. Everything that averages over time has to ask: one such value stays
+// in an average for good, the blurs hand it to its neighbors, and walls turn white or black patch by patch. By
+// the bits, as compilers may assume that isnan() is never true.
+bool Broken( vec4 v ) {
+	return any( equal( floatBitsToUint( v ) & 0x7f800000u, uvec4( 0x7f800000u ) ) );
+}
+bool Broken( vec3 v ) {
+	return Broken( vec4( v, 0.0 ) );
+}
+// End of Code Modification - Broken Values
 vec3 ToDisplay( vec3 c ) {
 	return ( lc.options.x & LIGHTING_LINEAR ) != 0u ? sqrt( max( c, vec3( 0.0 ) ) ) : c;
 }

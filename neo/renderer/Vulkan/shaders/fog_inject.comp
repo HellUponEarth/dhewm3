@@ -106,6 +106,6 @@ void main() {
 			}
 		}
 	}
-	imageStore( froxels, ivec3( f ), result );
+	imageStore( froxels, ivec3( f ), Broken( result ) ? vec4( 0.0 ) : result );	// Code Modification - Broken Values
 }
 // End of Code Modification - Vulkan Renderer Stage 7

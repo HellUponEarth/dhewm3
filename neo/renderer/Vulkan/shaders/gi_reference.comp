@@ -78,7 +78,7 @@ void main() {
 				}
 				dir = CosineDirection( hit.normal, vec2( Random(), Random() ) );
 			}
-			if ( any( isnan( light ) ) || any( isinf( light ) ) ) {
+			if ( Broken( light ) ) {
 				light = vec3( 0.0 );	// one bad value would stay in the sums: black blocks on real levels
 			}
 			// pdf cosine / pi

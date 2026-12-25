@@ -140,6 +140,12 @@ void main() {
 		moments = mix( moments, imageLoad( probeVisibility, at ).rg, h );
 	}
 	// Code Modification - Lumen GI
+	// Code Modification - Broken Values
+	if ( Broken( irradiance ) || Broken( vec3( moments, 0.0 ) ) ) {
+		irradiance = vec3( 0.0 );
+		moments = vec2( maxVisible, maxVisible * maxVisible );
+	}
+	// End of Code Modification - Broken Values
 	texelIrradiance[shareAt] = irradiance;
 	texelMoments[shareAt] = moments;
 	imageStore( probeIrradiance, at, vec4( irradiance, 1.0 ) );
