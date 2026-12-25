@@ -165,6 +165,9 @@ extern const idEventDef AI_RandomPath;
 
 class idPathCorner;
 
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
+
 typedef struct particleEmitter_s {
 	particleEmitter_s() {
 		particle = NULL;
@@ -271,7 +274,15 @@ public:
 	static void				List_f( const idCmdArgs &args );
 
 							// Finds a path around dynamic obstacles.
-	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path );
+	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed = NULL );
+	// Code Modification - Entity Component System: see ecs/AISystems.h
+							// Fills in the way for steer.goal. Called from jobs: only reads the game.
+	void					WorkOutSteering( aiSteer_t &steer ) const;
+							// False if the original function gives another way than WorkOutSteering did.
+	bool					CheckSteering( const aiSteer_t &steer ) const;
+							// What sys.getFrameTime() has to tell the running script, in tics.
+	static int				ScriptFrameTics( void ) { return scriptFrameTics; }
+	// End of Code Modification - Entity Component System
 							// Frees any nodes used for the dynamic obstacle avoidance.
 	static void				FreeObstacleAvoidanceNodes( void );
 							// Predicts movement, returns true if a stop event was triggered.
@@ -451,6 +462,15 @@ protected:
 	virtual void			ApplyImpulse( idEntity *ent, int id, const idVec3 &point, const idVec3 &impulse );
 	void					GetMoveDelta( const idMat3 &oldaxis, const idMat3 &axis, idVec3 &delta );
 	void					CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos );
+	// Code Modification - Entity Component System
+	static int				scriptFrameTics;
+	bool					decides;					// this tic is one of its turns
+	void					AddComponents( void );
+	void					TakeTurn( void );
+	idActor *				HeardEntity( void ) const;	// who made a noise
+	bool					KeepMovePos( idVec3 &seekPos );
+	void					FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos );
+	// End of Code Modification - Entity Component System
 	void					DeadMove( void );
 	void					AnimMove( void );
 	void					SlideMove( void );

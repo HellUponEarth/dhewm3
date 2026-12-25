@@ -1095,6 +1095,8 @@ set(src_game
 	game/Projectile.cpp
 	game/ProcAnim.cpp
 	game/Horror.cpp
+	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
+	game/ecs/Ecs.cpp
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
 	game/Tear.cpp	# Code Modification - Flesh Tearing
@@ -1182,6 +1184,8 @@ set(src_d3xp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
 	d3xp/Horror.cpp
+	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
+	d3xp/ecs/Ecs.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
 	d3xp/Tear.cpp	# Code Modification - Flesh Tearing

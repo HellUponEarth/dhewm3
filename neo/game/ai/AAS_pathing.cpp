@@ -548,6 +548,10 @@ typedef struct wallEdge_s {
 	struct wallEdge_s *	next;
 } wallEdge_t;
 
+// Code Modification - Entity Component System: The original began again at the first sequence after every two it joined,
+// which made this the most costly part of finding a way around other monsters. Joining can't create a match for an earlier
+// sequence: a new first edge comes from a sequence that the earlier ones were already compared with. So it goes on where it
+// is, with the same result. The vertex numbers that are compared are kept together in two small arrays.
 /*
 ============
 idAASLocal::SortWallEdges
@@ -556,10 +560,17 @@ idAASLocal::SortWallEdges
 void idAASLocal::SortWallEdges( int *edges, int numEdges ) const {
 	int i, j, k, numSequences;
 	wallEdge_t **sequenceFirst, **sequenceLast, *wallEdges, *wallEdge;
+	int *firstVerts, *lastVerts;	// sequenceFirst[i]->verts[0], sequenceLast[i]->verts[1]
+
+	if ( numEdges <= 0 ) {
+		return;
+	}
 
 	wallEdges = (wallEdge_t *) _alloca16( numEdges * sizeof( wallEdge_t ) );
 	sequenceFirst = (wallEdge_t **)_alloca16( numEdges * sizeof( wallEdge_t * ) );
 	sequenceLast = (wallEdge_t **)_alloca16( numEdges * sizeof( wallEdge_t * ) );
+	firstVerts = (int *)_alloca16( numEdges * sizeof( int ) );
+	lastVerts = (int *)_alloca16( numEdges * sizeof( int ) );
 
 	for ( i = 0; i < numEdges; i++ ) {
 		wallEdges[i].edgeNum = edges[i];
@@ -567,29 +578,39 @@ void idAASLocal::SortWallEdges( int *edges, int numEdges ) const {
 		wallEdges[i].next = NULL;
 		sequenceFirst[i] = &wallEdges[i];
 		sequenceLast[i] = &wallEdges[i];
+		firstVerts[i] = wallEdges[i].verts[0];
+		lastVerts[i] = wallEdges[i].verts[1];
 	}
 	numSequences = numEdges;
 
-	for ( i = 0; i < numSequences; i++ ) {
+	for ( i = 0; i < numSequences; ) {
+		const int first = firstVerts[i];
+		const int last = lastVerts[i];
+
 		for ( j = i+1; j < numSequences; j++ ) {
-			if ( sequenceFirst[i]->verts[0] == sequenceLast[j]->verts[1] ) {
-				sequenceLast[j]->next = sequenceFirst[i];
-				sequenceFirst[i] = sequenceFirst[j];
-				break;
-			}
-			if ( sequenceLast[i]->verts[1] == sequenceFirst[j]->verts[0] ) {
-				sequenceLast[i]->next = sequenceFirst[j];
+			if ( first == lastVerts[j] || last == firstVerts[j] ) {
 				break;
 			}
 		}
-		if ( j < numSequences ) {
-			numSequences--;
-			for ( k = j; k < numSequences; k++ ) {
-				sequenceFirst[k] = sequenceFirst[k+1];
-				sequenceLast[k] = sequenceLast[k+1];
-			}
-			i = -1;
+		if ( j >= numSequences ) {
+			i++;
+			continue;
 		}
+
+		if ( first == lastVerts[j] ) {
+			sequenceLast[j]->next = sequenceFirst[i];
+			sequenceFirst[i] = sequenceFirst[j];
+			firstVerts[i] = firstVerts[j];
+		} else {
+			sequenceLast[i]->next = sequenceFirst[j];
+		}
+
+		numSequences--;
+		const int numMoved = numSequences - j;
+		memmove( &sequenceFirst[j], &sequenceFirst[j+1], numMoved * sizeof( sequenceFirst[0] ) );
+		memmove( &sequenceLast[j], &sequenceLast[j+1], numMoved * sizeof( sequenceLast[0] ) );
+		memmove( &firstVerts[j], &firstVerts[j+1], numMoved * sizeof( firstVerts[0] ) );
+		memmove( &lastVerts[j], &lastVerts[j+1], numMoved * sizeof( lastVerts[0] ) );
 	}
 
 	k = 0;
@@ -599,6 +620,7 @@ void idAASLocal::SortWallEdges( int *edges, int numEdges ) const {
 		}
 	}
 }
+// End of Code Modification - Entity Component System
 
 /*
 ============

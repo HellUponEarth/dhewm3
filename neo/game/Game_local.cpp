@@ -51,6 +51,8 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "Game_local.h"
 #include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
@@ -380,6 +382,7 @@ void idGameLocal::Init( void ) {
 	common->GetAdditionalFunction(idCommon::FT_UpdateDebugger,(idCommon::FunctionPointer*) &updateDebuggerFnPtr,NULL);
 
 	gameJolt.Init();	// Code Modification - Jolt Physics
+	AISystems_Init();	// Code Modification - Entity Component System
 }
 
 /*
@@ -1590,6 +1593,7 @@ void idGameLocal::MapShutdown( void ) {
 	}
 
 	MapClear( true );
+	ecs.Clear();	// Code Modification - Entity Component System
 
 	// reset the script to the state it was before the map was started
 	program.Restart();
@@ -2358,6 +2362,10 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// sort the active entity list
 		SortActiveEntityList();
 
+		// Code Modification - Entity Component System: work that is done for all entities of a kind together
+		ecs.RunFrame();
+		// End of Code Modification - Entity Component System
+
 		// Code Modification - Jolt Physics: step the rigid bodies before the entities read their new state
 		gameJolt.RunFrame();
 		// End of Code Modification - Jolt Physics
@@ -3098,6 +3106,7 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
 	}
 
 	if ( ( ent->entityNumber != ENTITYNUM_NONE ) && ( entities[ ent->entityNumber ] == ent ) ) {
+		ecs.RemoveEntity( ent->entityNumber );	// Code Modification - Entity Component System
 		ent->spawnNode.Remove();
 		entities[ ent->entityNumber ] = NULL;
 		spawnIds[ ent->entityNumber ] = -1;
