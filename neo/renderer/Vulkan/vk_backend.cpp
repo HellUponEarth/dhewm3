@@ -1018,7 +1018,10 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 	}
 	int biasIndex = VK_Backend_DepthBiasIndex( polygonOffset );
 	const idMaterial *material = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material->GetName() );	// Code Modification - Crash Reports
+	// Code Modification - Crash Reports: the back faces that close a fog volume (VK_FogLight) have no material,
+	// reading its name crashed as soon as a fog light was in view
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material ? material->GetName() : "_fogVolume" );
+	// End of Code Modification - Crash Reports
 	if ( cullType < 0 ) {
 		cullType = material ? material->GetCullType() : CT_FRONT_SIDED;
 	}
@@ -1307,7 +1310,7 @@ static const char *VK_DrawResultName( int result ) {
 // centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
 static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) {
 	const idMaterial *material = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material->GetName() );	// Code Modification - Crash Reports
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material ? material->GetName() : NULL );	// Code Modification - Crash Reports
 	const srfTriangles_t *tri = surf->geo;
 	const viewEntity_t *space = surf->space;
 	// Code Modification - Render Thread: the render snapshot, the entityDef may be gone (r_renderThread)
