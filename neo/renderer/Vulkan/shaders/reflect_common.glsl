@@ -26,6 +26,7 @@ const uint REFL_VOLUMES		= 16u;	// the irradiance volumes have data
 // Code Modification - Lumen GI: r_vkGIMode 1: rays sampled by what the eye sees of the surface (VNDF), textured hits, rough surfaces
 // read the screen probes' light, history follows the mirrored image and is kept within this frame's colors
 const uint REFL_LUMEN		= 32u;
+const uint REFL_FAST		= 64u;	// no rays for surfaces that hardly reflect
 // End of Code Modification - Lumen GI
 
 const uint PROBE_STATE_VALID	= 1u;

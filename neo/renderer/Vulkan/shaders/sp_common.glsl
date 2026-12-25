@@ -9,7 +9,8 @@
 //   sp_depth.comp      nearest depth pyramid for the screen traces
 //   sp_place.comp      the probe of every tile
 //   sp_adaptive.comp   the extra probes
-//   sp_trace.comp      aims and traces the rays, blends in last frame's probes
+//   sp_trace.comp      aims and traces the rays, blends in last frame's probes; sp_aim.comp, sp_world.comp and
+//                      sp_blend.comp do the same in three passes (r_vkGICompact)
 //   sp_filter.comp     blurs between neighboring probes (2 passes), the second one makes the SH
 //   sp_integrate.comp  probes to gather pixels
 //

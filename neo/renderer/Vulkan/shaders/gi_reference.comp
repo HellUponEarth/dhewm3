@@ -58,14 +58,14 @@ void main() {
 			n = normalize( n - v * dot( n, v ) * 1.01 );
 		}
 		float bias = lc.shadow.x + lc.shadow.y * w;
-		seed = PcgHash( at ^ PcgHash( gc.spParams3.y + 1u ) );
-		for ( uint s = 0u; s < gc.spParams3.x; s++ ) {
+		seed = PcgHash( at ^ PcgHash( gc.refParams.y + 1u ) );
+		for ( uint s = 0u; s < gc.refParams.x; s++ ) {
 			vec3 first = CosineDirection( n, vec2( Random(), Random() ) );
 			vec3 dir = first;
 			vec3 origin = p + ( n + v ) * bias;
 			vec3 through = vec3( 1.0 );
 			vec3 light = vec3( 0.0 );
-			for ( uint k = 0u; k < gc.spParams3.z; k++ ) {
+			for ( uint k = 0u; k < gc.refParams.z; k++ ) {
 				SceneHit hit;
 				if ( !TraceScene( origin, dir, gc.gatherParams2.x * 2.0, hit ) || hit.backFace ) {
 					break;
@@ -85,13 +85,13 @@ void main() {
 			b += basis * light.b;
 		}
 	}
-	if ( gc.spParams3.y > 0u ) {
+	if ( gc.refParams.y > 0u ) {
 		r += sums[at].r;
 		gr += sums[at].g;
 		b += sums[at].b;
 	}
 	sums[at] = Sums( r, gr, b );
-	float scale = 1.0 / float( gc.spParams3.x * ( gc.spParams3.y + 1u ) );
+	float scale = 1.0 / float( gc.refParams.x * ( gc.refParams.y + 1u ) );
 	imageStore( shR, g, r * scale );
 	imageStore( shG, g, gr * scale );
 	imageStore( shB, g, b * scale );

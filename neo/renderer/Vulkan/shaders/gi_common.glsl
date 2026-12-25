@@ -51,7 +51,9 @@ struct GIConstants {
 	uvec4	spGrid;				// probe tiles in x and y, pixels per tile side, most adaptive probes
 	uvec4	spParams;			// this frame's probe pixel within a tile (x, y), SPF_* flags, most frames of probe history
 	vec4	spParams2;			// screen trace: longest distance, steps, thickness; w: ray length
-	uvec4	spParams3;			// reference: samples per frame, frames accumulated, bounces; unused
+	uvec4	spParams3;			// directions of a screen probe per ray and frame (1, 2, 4), share of the volume probes that rest
+								// (1 none, 2 half, 4 three quarters), rounds of the volume cascades so far; unused
+	uvec4	refParams;			// reference: samples per frame, frames accumulated, bounces; unused
 	uvec4	changedCount;		// x: boxes below in use
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
@@ -160,6 +162,23 @@ vec3 ProbeOffset( uint cascade, int stateBits ) {
 		return vec3( 0.0 );
 	}
 	return unpackSnorm4x8( uint( stateBits ) ).yzw * ( 0.5 * gc.probeSpacing[cascade].x );
+}
+
+// a volume probe that knows its place well sits out this update (r_vkGIVolumeShare): neighbors take turns, those inside
+// walls come up four times less often. The trace and the update pass ask the same with the same state
+bool VolumeProbeRests( uint cascade, ivec3 coord, ivec4 state ) {
+	uint share = gc.spParams3.y;
+	uint bits = uint( state.w );
+	if ( share <= 1u || state.xyz != coord || ( bits & 1u ) == 0u || ( bits & GI_PROBE_MOVED ) != 0u
+		|| ( ( bits >> GI_PROBE_COUNT_SHIFT ) & GI_PROBE_COUNT_MAX ) < 4u ) {
+		return false;
+	}
+	if ( ( bits & 2u ) != 0u ) {	// GI_PROBE_INACTIVE
+		share *= 4u;
+	} else if ( NearChangedLight( ProbePosition( cascade, coord ) ) ) {
+		return false;
+	}
+	return ( ( uint( coord.x + coord.y + coord.z ) + gc.spParams3.z ) & ( share - 1u ) ) != 0u;
 }
 // End of Code Modification - Lumen GI
 

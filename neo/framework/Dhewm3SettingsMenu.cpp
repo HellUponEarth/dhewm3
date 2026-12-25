@@ -1717,6 +1717,7 @@ static CVarOption videoOptionsImmediately[] = {
 	// Code Modification - Lumen GI: both ways of gathering, so they can be compared while playing
 	CVarOption( "r_vkGIMode", "Screen Probe Global Illumination (off = the former one)", OT_BOOL ),
 	CVarOption( "r_vkGIQuality", "Screen Probe Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
+	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),

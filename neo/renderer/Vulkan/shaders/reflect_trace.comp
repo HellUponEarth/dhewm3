@@ -230,7 +230,11 @@ void main() {
 	if ( covered < 1.0 ) {
 		vec3 rest = vec3( 0.0 );
 		bool done = false;
-		if ( ( rc.traceParams.w & REFL_RT ) != 0u && roughness <= rc.traceParams2.x ) {
+		// Code Modification - Lumen GI: surfaces that reflect less than plain dielectrics (most of Doom 3's specular maps are
+		// that dark, and they count as smooth) take the blurred sources, the difference is lost in their own color
+		bool dim = ( rc.traceParams.w & REFL_FAST ) != 0u && max( f0.r, max( f0.g, f0.b ) ) < 0.038;
+		if ( ( rc.traceParams.w & REFL_RT ) != 0u && roughness <= rc.traceParams2.x && !dim ) {
+		// End of Code Modification - Lumen GI
 			SceneHit hit;
 			// Code Modification - Lumen GI: the ray's cone: a trace pixel's, widened by the roughness
 			bool sharp = ( rc.traceParams.w & REFL_LUMEN ) != 0u;

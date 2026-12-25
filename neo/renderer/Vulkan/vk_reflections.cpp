@@ -82,6 +82,8 @@ idCVar r_vkReflTemporal( "r_vkReflTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CV
 // more texture reads per ray and pixel; surfaces above the limit save their reflection probe reads
 idCVar r_vkReflLumen( "r_vkReflLumen", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"with r_vkGIMode 1: textured, steadier ray traced reflections; rough surfaces reflect the screen probes' light. Its roughness limit follows r_vkGIQuality" );
+idCVar r_vkReflFast( "r_vkReflFast", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with r_vkReflLumen: fewer reflection rays: a lower roughness limit, and none for surfaces that hardly reflect (most of Doom 3's specular maps)" );
 extern idCVar r_vkGIQuality;
 // End of Code Modification - Lumen GI
 
@@ -95,6 +97,7 @@ const uint32_t VK_REFL_PROBES	= 4;
 const uint32_t VK_REFL_HISTORY	= 8;
 const uint32_t VK_REFL_VOLUMES	= 16;
 const uint32_t VK_REFL_LUMEN	= 32;	// Code Modification - Lumen GI
+const uint32_t VK_REFL_FAST		= 64;	// Code Modification - Lumen GI
 
 // std140, mirrors ReflectConstants in reflect_common.glsl
 typedef struct {
@@ -688,7 +691,15 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	// Code Modification - Lumen GI
 	if ( c.traceParams[3] & VK_REFL_LUMEN ) {
 		static const float cutoffs[4] = { 0.2f, 0.3f, 0.4f, 0.5f };
-		c.traceParams2[0] = cutoffs[idMath::ClampInt( 0, 3, r_vkGIQuality.GetInteger() )];
+		static const float fastCutoffs[4] = { 0.15f, 0.25f, 0.3f, 0.4f };
+		const bool fast = r_vkReflFast.GetBool() || VK_GI_Load() > 0;
+		c.traceParams2[0] = ( fast ? fastCutoffs : cutoffs )[idMath::ClampInt( 0, 3, r_vkGIQuality.GetInteger() )];
+		if ( VK_GI_Load() >= 2 ) {
+			c.traceParams2[0] *= 0.5f;
+		}
+		if ( fast ) {
+			c.traceParams[3] |= VK_REFL_FAST;
+		}
 	}
 	// End of Code Modification - Lumen GI
 	c.traceParams2[1] = r_vkSSRRoughness.GetFloat();

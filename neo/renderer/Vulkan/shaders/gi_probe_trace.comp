@@ -46,6 +46,9 @@ void main() {
 	vec3 origin = ProbePosition( cascade, coord );
 	// Code Modification - Lumen GI
 	ivec4 state = probeStates[ProbeSlot( cascade, coord )];
+	if ( VolumeProbeRests( cascade, coord, state ) ) {
+		return;
+	}
 	if ( state.xyz == coord ) {
 		origin += ProbeOffset( cascade, state.w );
 	}
