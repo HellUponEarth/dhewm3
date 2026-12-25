@@ -56,6 +56,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
 #include "renderer/EffectSystem.h" // Code Modification - Quake 4 Effects
 #include "framework/Automation.h" // Code Modification - DarkRadiant Link
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Benchmark.h"	// Code Modification - Benchmark
 #include "renderer/Image.h"
 #include "renderer/Model.h"
@@ -2679,6 +2680,7 @@ void idCommonLocal::Frame( void ) {
 		// Code Modification - DarkRadiant Link: here, because console commands of the player run at this point too
 		Automation_Frame();
 		Benchmark_Frame();	// Code Modification - Benchmark
+		SlowLog_Frame();	// Code Modification - Slow Frame Log
 		// End of Code Modification - DarkRadiant Link
 
 		// Code Modification - Render Thread: with the render thread, the previous frame's ImGui draw data is
@@ -2751,6 +2753,7 @@ void idCommonLocal::Frame( void ) {
 #endif
 		{
 			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
+			const double limitStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 			// Code Modification - Uncapped Frame Rate: the next frame starts at once, whether or not a tic is due
 			if ( Com_UncappedFrames() ) {
 				Com_LimitFrameRate();
@@ -2769,6 +2772,7 @@ void idCommonLocal::Frame( void ) {
 				Com_WaitForNextTicStart();
 			}
 			// else the com_ticNumber has already been updated and it's past time to start the next frame
+			FrameTimes_Add( FRAMETIME_LIMIT, Sys_MillisecondsPrecise() - limitStart );	// Code Modification - Slow Frame Log
 		}
 
 		D3P_FRAMEMARK // tell profiler (tracy) that this is the end of a frame

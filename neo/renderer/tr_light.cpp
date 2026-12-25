@@ -1345,6 +1345,21 @@ static bool R_KeepsDistantPose( idRenderEntityLocal *def ) {
 }
 // End of Code Modification - Monster Crowds
 
+// Code Modification - Double Free Guard: the callbacks of glass, cloth and smoke throw the surfaces of their model away and
+// make new ones. What the lights had made for the old surfaces must go with them.
+static void R_ClearStaleInteractions( idRenderEntityLocal *def, const idRenderModel *model ) {
+	for ( idInteraction *inter = def->firstInteraction; inter != NULL && !inter->IsEmpty(); inter = inter->entityNext ) {
+		for ( int i = 0; i < inter->numSurfaces; i++ ) {
+			const srfTriangles_t *tri = inter->surfaces[i].ambientTris;
+			if ( tri && ( i >= model->NumSurfaces() || model->Surface( i )->geometry != tri ) ) {
+				inter->FreeSurfaces();
+				break;
+			}
+		}
+	}
+}
+// End of Code Modification - Double Free Guard
+
 static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning ) {	// Code Modification - Parallel Monsters
 	bool callbackUpdate;
 
@@ -1373,6 +1388,11 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 	}
 
 	if ( model->IsDynamicModel() == DM_STATIC ) {
+		// Code Modification - Double Free Guard
+		if ( def->parms.callback ) {
+			R_ClearStaleInteractions( def, model );
+		}
+		// End of Code Modification - Double Free Guard
 		def->dynamicModel = NULL;
 		def->dynamicModelFrameCount = 0;
 		return model;

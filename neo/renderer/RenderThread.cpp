@@ -58,6 +58,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CVarSystem.h"
 #include "framework/JobSystem.h"
 #include "framework/EngineCore.h"
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
 
@@ -329,6 +330,7 @@ void R_RenderThread_Sync( void ) {
 		}
 		CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 		rt.waitMsec += Sys_MillisecondsPrecise() - start;
+		FrameTimes_Add( FRAMETIME_SYNC, Sys_MillisecondsPrecise() - start );	// Code Modification - Slow Frame Log
 		rt.threadFrames++;
 	} else {
 		rt.threadFrames++;

@@ -21,3 +21,10 @@ Measures what each drawing step costs the graphics card in the heavy places of a
 - Every view is measured for `com_benchmarkFrames` frames (default 60) after `com_benchmarkSettle` frames (60) to settle. `com_benchmarkShots 1` saves a picture of each view. `com_benchmarkQuit 1` closes the game after the last view.
 
 `r_vkPassTimes <frames>` prints the same list to the console while playing.
+
+## Slow frame log
+
+While a game runs slower than `com_slowLogFps` (50), it writes a block that starts with `slow:` to the log every 8 seconds or so:
+game logic and tics per frame, building the view, recording, the waits for the graphics card and the display, and the most
+expensive passes on the graphics card. No command is needed. The extra timers on the graphics card only run during the 40 frames
+that are logged. `com_slowLog 0` turns it off.

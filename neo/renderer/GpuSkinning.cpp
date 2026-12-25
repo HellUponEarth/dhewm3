@@ -27,6 +27,9 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include <algorithm>
+#if defined( __SSE2__ ) || defined( _M_X64 )
+	#include <emmintrin.h>	// Code Modification - Fast Model Traces
+#endif
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -592,6 +595,26 @@ idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {
 	const uint32_t range = pose.mesh->vertexWeights[vertexNum];
 	const int first = (int)( range >> 8 ), count = (int)( range & 255 );
 	const float scale = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
+#if defined( __SSE2__ ) || defined( _M_X64 )
+	// Code Modification - Fast Model Traces: a trace poses thousands of vertexes. The additions are in the order of the
+	// code below, so the result is the same to the last bit.
+	__m128 total = _mm_setzero_ps();
+	const __m128 scales = _mm_set_ps( 1.0f, scale, scale, scale );
+	for ( int i = first; i < first + count; i++ ) {
+		const float *m = pose.joints.data()[pose.weightIndex[i * 2] / (int)sizeof( idJointMat )].ToFloatPtr();
+		const __m128 w = _mm_mul_ps( _mm_loadu_ps( pose.weights[i].ToFloatPtr() ), scales );
+		__m128 x = _mm_mul_ps( _mm_loadu_ps( m ), w );
+		__m128 y = _mm_mul_ps( _mm_loadu_ps( m + 4 ), w );
+		__m128 z = _mm_mul_ps( _mm_loadu_ps( m + 8 ), w );
+		__m128 none = _mm_setzero_ps();
+		_MM_TRANSPOSE4_PS( x, y, z, none );
+		total = _mm_add_ps( total, _mm_add_ps( _mm_add_ps( _mm_add_ps( x, y ), z ), none ) );
+	}
+	float out[4];
+	_mm_storeu_ps( out, total );
+	return idVec3( out[0], out[1], out[2] );
+	// End of Code Modification - Fast Model Traces
+#else
 	idVec3 sum = vec3_origin;
 	for ( int i = first; i < first + count; i++ ) {
 		idVec4 weight = pose.weights[i];
@@ -601,5 +624,6 @@ idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {
 		sum += pose.joints[pose.weightIndex[i * 2] / (int)sizeof( idJointMat )] * weight;
 	}
 	return sum;
+#endif
 }
 // End of Code Modification - GPU Skinning

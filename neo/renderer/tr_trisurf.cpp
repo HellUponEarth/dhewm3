@@ -138,7 +138,16 @@ class idLockedTriAllocator : public allocator {
 public:
 	type *			Alloc( const int num ) { std::lock_guard<std::mutex> l( triAllocatorLock ); return allocator::Alloc( num ); }
 	type *			Resize( type *ptr, const int num ) { std::lock_guard<std::mutex> l( triAllocatorLock ); return allocator::Resize( ptr, num ); }
-	void			Free( type *ptr ) { std::lock_guard<std::mutex> l( triAllocatorLock ); allocator::Free( ptr ); }
+	// Code Modification - Double Free Guard: false = the block was free already, and nothing was done
+	bool			Free( type *ptr ) {
+		std::lock_guard<std::mutex> l( triAllocatorLock );
+		if ( ptr != NULL && allocator::IsFreeBlock( ptr ) ) {
+			return false;
+		}
+		allocator::Free( ptr );
+		return true;
+	}
+	// End of Code Modification - Double Free Guard
 	void			FreeEmptyBaseBlocks( void ) { std::lock_guard<std::mutex> l( triAllocatorLock ); allocator::FreeEmptyBaseBlocks(); }
 };
 // End of Code Modification - Carving Thread
@@ -334,7 +343,7 @@ int R_TriSurfMemory( const srfTriangles_t *tri ) {
 	if ( tri->shadowVertexes != NULL ) {
 		total += tri->numVerts * sizeof( tri->shadowVertexes[0] );
 	} else if ( tri->verts != NULL ) {
-		if ( tri->ambientSurface == NULL || tri->verts != tri->ambientSurface->verts ) {
+		if ( !tri->borrowedVerts ) {
 			total += tri->numVerts * sizeof( tri->verts[0] );
 		}
 	}
@@ -342,7 +351,7 @@ int R_TriSurfMemory( const srfTriangles_t *tri ) {
 		total += tri->numIndexes / 3 * sizeof( tri->facePlanes[0] );
 	}
 	if ( tri->indexes != NULL ) {
-		if ( tri->ambientSurface == NULL || tri->indexes != tri->ambientSurface->indexes ) {
+		if ( !tri->borrowedIndexes ) {
 			total += tri->numIndexes * sizeof( tri->indexes[0] );
 		}
 	}
@@ -396,6 +405,18 @@ void R_FreeStaticTriSurfVertexCaches( srfTriangles_t *tri ) {
 	}
 }
 
+// Code Modification - Double Free Guard
+static void R_WarnDoubleFree( const srfTriangles_t *tri, const char *what ) {
+	static int numWarnings = 0;
+	if ( numWarnings < 20 ) {
+		numWarnings++;
+		common->Warning( "%s of a surface were freed twice (ignored): %d verts, %d indexes, bounds (%s) (%s)%s%s%s", what,
+			tri->numVerts, tri->numIndexes, tri->bounds[0].ToString( 0 ), tri->bounds[1].ToString( 0 ),
+			tri->ambientSurface ? ", light list" : "", tri->deformedSurface ? ", animated" : "", tri->mapGeometry ? ", map" : "" );
+	}
+}
+// End of Code Modification - Double Free Guard
+
 /*
 ==============
 R_ReallyFreeStaticTriSurf
@@ -418,18 +439,21 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 	R_MD5_FreePose( tri );	// Code Modification - GPU Skinning
 	R_FreeDecalClusters( tri );	// Code Modification - Dense Mesh Decals
 
+	// Code Modification - Double Free Guard: this looked into the ambient surface to see whose verts and indexes these are. When
+	// that surface was gone or had got new ones, the borrowed memory was freed a second time, and a later level load crashed.
 	if ( tri->verts != NULL ) {
 		// R_CreateLightTris points tri->verts at the verts of the ambient surface
-		if ( tri->ambientSurface == NULL || tri->verts != tri->ambientSurface->verts ) {
-			triVertexAllocator.Free( tri->verts );
+		if ( !tri->borrowedVerts && !triVertexAllocator.Free( tri->verts ) ) {
+			R_WarnDoubleFree( tri, "vertexes" );
 		}
 	}
+	// End of Code Modification - Double Free Guard
 
 	if ( !tri->deformedSurface ) {
 		if ( tri->indexes != NULL ) {
 			// if a surface is completely inside a light volume R_CreateLightTris points tri->indexes at the indexes of the ambient surface
-			if ( tri->ambientSurface == NULL || tri->indexes != tri->ambientSurface->indexes ) {
-				triIndexAllocator.Free( tri->indexes );
+			if ( !tri->borrowedIndexes && !triIndexAllocator.Free( tri->indexes ) ) {	// Code Modification - Double Free Guard
+				R_WarnDoubleFree( tri, "indexes" );
 			}
 		}
 		if ( tri->silIndexes != NULL ) {
@@ -476,7 +500,7 @@ void R_CheckStaticTriSurfMemory( const srfTriangles_t *tri ) {
 
 	if ( tri->verts != NULL ) {
 		// R_CreateLightTris points tri->verts at the verts of the ambient surface
-		if ( tri->ambientSurface == NULL || tri->verts != tri->ambientSurface->verts ) {
+		if ( !tri->borrowedVerts ) {
 			const char *error id_attribute((unused)) = triVertexAllocator.CheckMemory( tri->verts );
 			assert( error == NULL );
 		}
@@ -485,7 +509,7 @@ void R_CheckStaticTriSurfMemory( const srfTriangles_t *tri ) {
 	if ( !tri->deformedSurface ) {
 		if ( tri->indexes != NULL ) {
 			// if a surface is completely inside a light volume R_CreateLightTris points tri->indexes at the indexes of the ambient surface
-			if ( tri->ambientSurface == NULL || tri->indexes != tri->ambientSurface->indexes ) {
+			if ( !tri->borrowedIndexes ) {
 				const char *error id_attribute((unused)) = triIndexAllocator.CheckMemory( tri->indexes );
 				assert( error == NULL );
 			}
@@ -533,9 +557,13 @@ void R_FreeStaticTriSurf( srfTriangles_t *tri ) {
 		return;
 	}
 
-	if ( tri->nextDeferredFree ) {
-		common->Error( "R_FreeStaticTriSurf: freed a freed triangle" );
+	// Code Modification - Double Free Guard: this was an error, but only for a surface with another one behind it in the list
+	if ( tri->freed ) {
+		R_WarnDoubleFree( tri, "all parts" );
+		return;
 	}
+	tri->freed = true;
+	// End of Code Modification - Double Free Guard
 	frame = frameData;
 
 	if ( !frame ) {
@@ -676,6 +704,7 @@ R_ReferenceStaticTriSurfVerts
 */
 void R_ReferenceStaticTriSurfVerts( srfTriangles_t *tri, const srfTriangles_t *reference ) {
 	tri->verts = reference->verts;
+	tri->borrowedVerts = true;	// Code Modification - Double Free Guard
 }
 
 /*
@@ -685,6 +714,7 @@ R_ReferenceStaticTriSurfIndexes
 */
 void R_ReferenceStaticTriSurfIndexes( srfTriangles_t *tri, const srfTriangles_t *reference ) {
 	tri->indexes = reference->indexes;
+	tri->borrowedIndexes = true;	// Code Modification - Double Free Guard
 }
 
 /*

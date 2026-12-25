@@ -57,6 +57,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
 
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/Vulkan/vk_local.h"
 
 // the storage of Vulkan-Hpp's default dispatcher, shared with NVRHI (its static library doesn't define it)
@@ -1519,7 +1520,9 @@ static bool VK_AcquireImage( void ) {
 		}
 		vk::Semaphore sem = native.acquireSemaphores[native.acquireIndex];
 		uint32_t index = 0;
+		const double acquireStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 		vk::Result res = native.device.acquireNextImageKHR( native.swapchain, UINT64_MAX, sem, vk::Fence(), &index );
+		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - acquireStart );	// Code Modification - Slow Frame Log
 		if ( res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR ) {
 			if ( res == vk::Result::eSuboptimalKHR ) {
 				native.swapchainDirty = true;	// recreated next frame
@@ -1591,7 +1594,9 @@ void VK_EndFrame( void ) {
 		info.swapchainCount = 1;
 		info.pSwapchains = &native.swapchain;
 		info.pImageIndices = &index;
+		const double presentStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 		vk::Result res = native.queue.presentKHR( &info );
+		FrameTimes_Add( FRAMETIME_DISPLAY, Sys_MillisecondsPrecise() - presentStart );	// Code Modification - Slow Frame Log
 		if ( res == vk::Result::eErrorOutOfDateKHR || res == vk::Result::eSuboptimalKHR ) {
 			native.swapchainDirty = true;
 		// Code Modification - Crash Reports

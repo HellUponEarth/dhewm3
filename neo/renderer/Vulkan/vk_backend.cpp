@@ -57,6 +57,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <unordered_map>
 
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/Vulkan/vk_local.h"
 
 // Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
@@ -2607,6 +2608,7 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	// Code Modification - Benchmark
 	const double preciseStart = Sys_MillisecondsPrecise();
 	VK_TakeGpuWaitMs();
+	const double displayWait = FrameTimes_Ms( FRAMETIME_DISPLAY );	// Code Modification - Slow Frame Log
 	bool wholeFrame = false;
 	// End of Code Modification - Benchmark
 
@@ -2651,7 +2653,13 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	backEnd.pc.msec = Sys_Milliseconds() - startTime;
 	// Code Modification - Benchmark
 	if ( wholeFrame ) {
-		R_Stats_AddBackEnd( Sys_MillisecondsPrecise() - preciseStart - VK_TakeGpuWaitMs() );
+		// Code Modification - Slow Frame Log: vsync counted as recording before
+		const double gpuWait = VK_TakeGpuWaitMs();
+		const double recording = Sys_MillisecondsPrecise() - preciseStart - gpuWait - ( FrameTimes_Ms( FRAMETIME_DISPLAY ) - displayWait );
+		FrameTimes_Add( FRAMETIME_GPUWAIT, gpuWait );
+		FrameTimes_Add( FRAMETIME_BACKEND, recording );
+		R_Stats_AddBackEnd( recording );
+		// End of Code Modification - Slow Frame Log
 	}
 	// End of Code Modification - Benchmark
 	// Code Modification - Vulkan Renderer Validation Fix: print what the validation layer / NVRHI reported during the frame
