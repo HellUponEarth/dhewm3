@@ -596,6 +596,32 @@ def write_text_files(game, mod):
         f.write(lines.rstrip() + "\n" + NEEDED)
 
 
+RELIEF_SIZE = 512       # what the engine reads a normal map at (r_vkReliefTextureSize)
+NO_RELIEF = tuple(SET_DIR + "models/" + d for d in ("weapons/", "md5/", "monsters/", "gibs/", "particles/", "characters/"))
+
+
+def relief_normals(src, dst, droppable, jobs):
+    """The engine makes real geometry for walls and props from the heights in their normal maps, and reads those
+    from the picture itself: with nothing but the compressed copy in the pack every wall would be flat."""
+    def one(rel):
+        a, b = os.path.join(src, rel), os.path.join(dst, rel)
+        if os.path.exists(b) and os.path.getmtime(b) >= os.path.getmtime(a):
+            return
+        im = Image.open(a).convert("RGB")
+        k = max(1, min(im.size) // RELIEF_SIZE)
+        if k > 1:       # averaged and made unit length again, so slopes stay what they were
+            im = Image.fromarray((M.normalize(np.asarray(im.reduce(k)).astype(np.float32) / 127.5 - 1.0) * 127.5 + 128.0)
+                                 .clip(0, 255).astype(np.uint8))
+        os.makedirs(os.path.dirname(b), exist_ok=True)
+        im.save(b + ".part", format="TGA", compression="tga_rle")
+        os.replace(b + ".part", b)
+
+    rels = [r for r in droppable if r.startswith(SET_DIR) and r.endswith("_n.tga") and not r.startswith(NO_RELIEF)]
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(one, rels))
+    return [(r, os.path.join(dst, r)) for r in rels]
+
+
 def pack(fs, work, mod, jobs):
     cache = os.path.join(work, "_cache")
     src = os.path.join(work, "files")
@@ -615,6 +641,7 @@ def pack(fs, work, mod, jobs):
                 unused = sub == "" and rel.endswith("_orm.tga") and rel not in used
                 if not n.endswith(".part") and rel.lower() not in droppable and not unused:
                     entries.append((sub + rel, p))
+    entries += relief_normals(src, os.path.join(work, "_relief"), droppable, jobs)
     os.makedirs(mod, exist_ok=True)
     for n in os.listdir(mod):
         if re.match(r"d3r_\d+\.pk4$", n):
