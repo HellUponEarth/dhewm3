@@ -34,6 +34,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "ai/AI.h"
 #include "Dismember.h"
+#include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "Carve.h"	// Code Modification - Carving
 
 // Code Modification - Dismemberment
@@ -295,6 +296,7 @@ void idDismember::CollapseLimb( idActor *actor, jointHandle_t root, const idVec3
 	}
 	severed += animator->GetJointName( root );
 	actor->spawnArgs.Set( SEVERED_KEY, severed );
+	bleeding.LimbLost( actor );	// Code Modification - Bleed Damage
 
 	// Code Modification - Limb Damage: the cap of the stump, the head model of a zombie, and the
 	// limb itself flying off

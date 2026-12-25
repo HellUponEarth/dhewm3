@@ -56,6 +56,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Carve.h"	// Code Modification - Carving
 #include "Dismember.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
+#include "Bleeding.h"	// Code Modification - Bleed Damage
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -1676,6 +1677,7 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	bleeding.Clear();	// Code Modification - Bleed Damage
 	carveManager.Clear();	// Code Modification - Carving
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
@@ -2671,6 +2673,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
 		carveManager.Think();	// Code Modification - Carving: before the blood of its wounds
 		goreManager.Think();
+		bleeding.Think();	// Code Modification - Bleed Damage
 		// End of Code Modification - Gore
 
 #ifdef _D3XP

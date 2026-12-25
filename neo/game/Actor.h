@@ -213,6 +213,7 @@ protected:
 	friend class			idAnimState;
 	friend class			idCarveManager;	// Code Modification - Carving: heads and attachments go with the part that came off
 	friend class			idDismember;	// Code Modification - Limb Damage: hides a severed zombie's head model
+	friend class			idBleeding;	// Code Modification - Bleed Damage
 
 	float					fovDot;				// cos( fovDegrees )
 	idVec3					eyeOffset;			// offset of eye relative to physics origin

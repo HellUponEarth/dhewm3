@@ -38,6 +38,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
+#include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "Player.h"
 #include "ai/AI.h"
 #include "Carve.h"
@@ -1065,6 +1066,9 @@ bool idCarveManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const i
 		if ( farJoint[j] ) {
 			moved.Append( (jointHandle_t)j );
 		}
+	}
+	if ( ent->IsType( idActor::Type ) ) {
+		bleeding.LimbLost( static_cast<idActor *>( ent ) );	// Code Modification - Bleed Damage
 	}
 	bloodFluid.MoveWounds( ent, piece, moved );
 	bloodWound_t wound;
