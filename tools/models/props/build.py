@@ -106,7 +106,7 @@ PROPS = {
         paint={'': (138, 78, 30), '_red': (104, 34, 24), '_green': (52, 74, 52)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 25.6, 2.2), ('FRAGILE', 0, 9.2, 1.3))]),
     'diamondbox_sm': dict(zoom=1.4, path=DSM+'.lwo', make=('small', 'box_small'), size=1024, rusty=1.3, solid=[((-12, -17.8, 0), (12, 17.8, 24))], skins={'': None, '_red': 'skins/diamondbox_sm_red', '_grn': 'skins/diamondbox_sm_grn', '_dirt': 'skins/diamondbox_sm_dirt'}, old=DSM,
         paint={'': (112, 86, 28), '_red': (104, 34, 24), '_grn': (52, 74, 52), '_dirt': (92, 60, 26)}, frame=(84, 88, 92), decals=[(t, s, a, z, h, (206, 198, 178)) for s in ('+x', '-x') for t, a, z, h in (('UAC', 0, 17.7, 1.5), ('FRAGILE', 0, 6.4, .9))]),
-    'plasticjar2': dict(zoom=4, path=JAR+'.lwo', make=('small', 'jar'), size=1024, rusty=.6, plastic=True, solid=[(4, 1, 0, 9), (3.1, .9, 9, 12)], old=JAR, skins={'': None, 'b': 'skins/plasticjar2b', 'c': 'skins/plasticjar2c', 'o': 'skins/plasticjar2o', 'r': 'skins/plasticjar2r', 'w': 'skins/plasticjar2w'},
+    'plasticjar2': dict(zoom=4, path=JAR+'.lwo', make=('small', 'jar'), size=1024, rusty=.6, plastic=True, solid=[(4, 1, 0, 12)], old=JAR, skins={'': None, 'b': 'skins/plasticjar2b', 'c': 'skins/plasticjar2c', 'o': 'skins/plasticjar2o', 'r': 'skins/plasticjar2r', 'w': 'skins/plasticjar2w'},
         paint={'': (166, 166, 159), 'b': (81, 62, 35), 'c': (184, 104, 35), 'o': (168, 168, 160), 'r': (138, 143, 143), 'w': (42, 77, 138)}, frame={'': (190, 190, 190), 'b': (56, 56, 57), 'c': (58, 57, 57), 'o': (190, 96, 47), 'r': (190, 46, 47), 'w': (32, 34, 126)}, decals=label(4.2)),
     'mkeyboard': dict(zoom=3, path=FILL+'mkeyboard.lwo', make=('small', 'keyboard'), size=2048, rusty=.9, plastic=True, solid=[([(-7, 0), (5.8, 0), (5.4, 3.4), (-7, .7)], -12.9, 12.9)], old=FILL+'mkeyboard', skins={'': None, '2': 'skins/mkeyboard2'}, paint={'': (90, 88, 70), '2': (30, 30, 31)}, frame={'': (24, 78, 82), '2': (96, 98, 100)}, lamp=(70, 190, 80), decals=[]),
     'cola1': dict(zoom=5, path=FILL+'cola1.lwo', make=('small', 'can'), size=1024, rusty=.25, solid=[(1.88, .6, 0, 6.6)], skins={'': None}, old=None, paint={'': (150, 14, 12)}, frame=(150, 150, 150), decals=[(t, s, 0, z, h, c) for s in ('+x', '-x', '+y', '-y') for t, z, h, c in (('ROBO', 3.9, .6, (232, 228, 220)), ('diet', 4.75, .42, (232, 214, 170)), (BLK*6, 3.05, .16, (232, 228, 220)), ('10 OZ', 1.6, .3, (232, 228, 220)))]),
@@ -170,7 +170,7 @@ PROPS = {
     'flatmonitor': dict(zoom=1.2, path='models/mapobjects/guiobjects/flatmonitor/flatmonitor.lwo', make=('furniture', 'flat_monitor'), size=2048, rusty=1.1, solid=[((-32, -4.1, -24), (32, 4.1, 24))], skins={'': None}, old=None, paint={'': (74, 80, 84)}, frame=(100, 104, 106), lamp=(120, 190, 120), look=dict(accent=(176, 82, 24)), quads=('furniture', 'flat_screen')),
     'gunrackcomp': dict(path='models/mapobjects/storagecab/gunrack/gunrackcomp.lwo', make=('furniture', 'rack'), size=2048, rusty=1.5, solid=[((-31, -8, 0), (-27, 8, 74)), ((27, -8, 0), (31, 8, 74)), ((-27, -7.8, 0), (27, 2, 5.7)), ([(-1.5, 4.4), (0, 2), (7.6, 35.1), (5.7, 35.6)], -27, 27), ((-27, -7.8, 38), (27, 2, 41.7)), ([(-1.5, 40.4), (0, 38), (4, 55.5), (2.1, 56)], -27, 27), ((-27, -7.8, 56), (27, 2, 59.7)), ([(-1.5, 58.4), (0, 56), (4, 73.5), (2.1, 74)], -27, 27)], skins={'': None}, old=None, paint={'': (70, 76, 62)}, frame=(80, 84, 84), look=dict(accent=(186, 134, 40))),
     'kitchenchair': dict(zoom=1.6, path='models/mapobjects/chairs/kitchenchair/kitchenchair.lwo', make=('furniture', 'kitchen_chair'), size=2048, rusty=.8, solid=[((-12.1, -14.6, 0), (12.1, 14.8, 44))], skins={'': None}, old=None, paint={'': (158, 160, 154)}, frame=(112, 114, 116), soft=True, look=dict(gloss=.55)),
-    'ktable': dict(path=FILL+'ktable.lwo', make=('furniture', 'table'), size=2048, rusty=1.0, plastic=True, solid=[((-30, -29.6, 32.7), (30, 29.6, 35)), ((-3, -3, 5.7), (3, 3, 32.7)), ((-13, -13, 0), (13, 13, 5.7))], skins={'': None}, old=None, paint={'': (142, 138, 124)}, frame=(88, 90, 92), look=dict(gloss=.38, stains=[((-14, -12, 35), (3.2, 3.2, 1), (96, 66, 36), .35), ((12, 9, 35), (5, 3.6, 1), (88, 62, 36), .25)])),
+    'ktable': dict(path=FILL+'ktable.lwo', make=('furniture', 'table'), size=2048, rusty=1.0, plastic=True, solid=[('tapered', [(13, 13, 0), (30, 29.6, 32.7), (30, 29.6, 35)])], skins={'': None}, old=None, paint={'': (142, 138, 124)}, frame=(88, 90, 92), look=dict(gloss=.38, stains=[((-14, -12, 35), (3.2, 3.2, 1), (96, 66, 36), .35), ((12, 9, 35), (5, 3.6, 1), (88, 62, 36), .25)])),
     'ceilingturret1a': dict(path='models/mapobjects/turrets/ceilingturret1a.lwo', make=('furniture', 'turret_gun'), size=2048, rusty=1.2, solid=[((-30, -10, -32), (27.2, 10, 7.2)), ((-88, -5, -20), (-30, 5, -10))], skins={'': None}, old=None, paint={'': (84, 90, 96)}, frame=(66, 68, 72), lamp=(200, 206, 210), look=dict(accent=(196, 92, 18))),
     'ceilingturret1b': dict(zoom=1.6, path='models/mapobjects/turrets/ceilingturret1b.lwo', make=('furniture', 'turret_mount'), size=1024, rusty=1.2, solid=[((-19.7, -11.2, 3), (16.7, 11.2, 15.3))], skins={'': None}, old=None, paint={'': (84, 90, 96)}, frame=(66, 68, 72), look=dict(accent=(196, 92, 18))),
     'storagecabinet': dict(path='models/md5/environments/storagecabinet.md5mesh', make=('furniture', 'locker'), rig=('furniture', 'shutter'), size=2048, rusty=1.5, skins={'': None}, old=None, paint={'': (62, 68, 60)}, frame=(78, 82, 82), lamp=(210, 150, 40), look=dict(accent=(176, 118, 30)), decals=[('UAC', '-y', 34, 88.2, 1.6, PALE), ('ARMS LOCKER', '+y', 0, 70, 3.2, (96, 98, 88))]),
@@ -236,6 +236,17 @@ PROPS = {
         decals=[(t, '+x', 12.55+k*6.35, 57.2-r*4.75+o, .72, (34, 32, 30)) for r, row in enumerate(ALARMS) for k, tile in enumerate(row) for o, t in zip((.6, -.6), tile.split('/'))]+[('UAC', '+x', 51.8, 7.6, 4.2, (150, 146, 138)), ('POWER DISTRIBUTION', '+x', 51.8, 4.3, .8, (150, 146, 138)), ('MAINS', '+x', 31.6, 61.5, .8, (220, 216, 206))]+[('%d KV' % v, '+x', y, 32.3, .7, (28, 28, 28)) for v, y in zip((4, 4, 12, 12, 33, 33), (6.4, 16.0, 25.9, 37.4, 47.4, 57.1))]+[('BUS %s' % c, '+x', y, 16.15, .7, (28, 28, 28)) for c, y in zip('ABCD', (6.6, 16.6, 26.5, 37.8))]),
     'striplight2': dict(WALL, path=PANEL+'striplight2.lwo', make=('boxes', 'ceiling_light'), size=1024, panel=(STRIP, 64, 24), rusty=1.25, paint={'': (52, 62, 58)}, frame=(74, 80, 78), lamp=(214, 208, 188), glow=(.92, .90, .80), look=dict(broken=(1, 1, 1), hole=(31, 12.5, 11)), decals=[('TK 107', '+x', 25, 22.0, 1.1, (150, 152, 144)), ('NO.', '+x', 54, 22.0, 1.0, (150, 152, 144))]),
 }
+
+# props that some level or item of Doom 3 or Resurrection of Evil uses as a thing that falls and rolls (idMoveable, idBarrel, idMoveableItem ...)
+MOVEABLE = """medkit_large pda_world chair2 kitchenchair mcitydoor cola1 cone foamcup ktable laptop mkeyboard monitor monitorflip phone exp_barrel compcart diamondbox diamondbox_sm
+filecabinet1 plasticjar1 plasticjar2 tablecart2 deskcomp hangingmonitor mop mopbucket trashcan01 w_machinegun w_pistol w_shotgun2""".split()
+
+def check_moveables():
+    """stops the build when a moveable prop has a collision shape that the engine refuses, which keeps the whole level from loading"""
+    import lwo
+    paths = {os.path.splitext(os.path.basename(p['path']))[0]: p for p in PROPS.values()}; missing = [n for n in MOVEABLE if n not in paths]; assert not missing, missing
+    for n in MOVEABLE:
+        size = lwo.hull_size(paths[n]['solid']); assert all(a <= b for a, b in zip(size, (32, 32, 16))), '%s: collision shape has %d points, %d edges, %d faces; a moveable may have 32, 32 and 16' % ((n,)+size)
 
 def bake(name, scale):
     from kit import bpy, reset, cull_hidden, unwrap, finish_normals, tris, link, Matrix, MATS
@@ -329,6 +340,7 @@ def decls():
     open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s%s}\n\n' % (s, model.get(s, ''), ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
 
 def main():
+    check_moveables()
     if len(sys.argv) < 2: sys.exit(__doc__)
     if sys.argv[1] == '--step': return globals()[sys.argv[2]](sys.argv[3], int(sys.argv[4]))
     work = os.path.abspath(sys.argv[1]); scale = int(sys.argv[2]) if len(sys.argv) > 2 else 1

@@ -73,10 +73,31 @@ def column(poly, z0, z1):
     for i in range(n): j = (i+1) % n; T += [(i, j, j+n), (i, j+n, i+n)]
     return P, np.array(T)
 
+def tapered(rings):
+    """one convex collision block out of rectangles on top of each other: (half width along x, half width along y, z) from the bottom up"""
+    P = np.array([(x*u, y*v, z) for x, y, z in rings for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 'f8'); n = len(P); T = [(0, 2, 1), (0, 3, 2), (n-4, n-3, n-2), (n-4, n-2, n-1)]
+    for k in range(0, n-4, 4):
+        for i in range(4): j = (i+1) % 4; T += [(k+i, k+j, k+j+4), (k+i, k+j+4, k+i+4)]
+    return P, np.array(T)
+
+def hull_size(solids):
+    """points, edges and faces of a collision shape, triangles in one plane counted as one face like the engine does.
+    Things that fall and roll may have 32, 32 and 16 at most: idMoveable refuses more and the level does not load."""
+    _, P, _, _, T = collision(solids); key = {}; at = np.array([key.setdefault(tuple(p), len(key)) for p in np.round(P, 3).tolist()]); side = {}
+    n = np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]); n /= np.linalg.norm(n, axis=1, keepdims=True); group = list(range(len(T)))
+    def top(a):
+        while group[a] != a: a = group[a]
+        return a
+    for k, t in enumerate(at[T]):
+        for a, b in zip(t, np.roll(t, -1)): side.setdefault((min(a, b), max(a, b)), []).append(k)
+    flat = {e for e, f in side.items() if len(f) == 2 and n[f[0]] @ n[f[1]] > .9999}
+    for e in flat: group[top(side[e][0])] = top(side[e][1])
+    return len(key), len(side)-len(flat), len({top(k) for k in range(len(T))})
+
 def collision(solids):
-    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1) or ('column', floor plan, z0, z1)"""
+    """solids: boxes (lower, upper corner), prisms (w, c, z0, z1), wedges (side view, x0, x1), ('column', floor plan, z0, z1) or ('tapered', rings)"""
     P, T, k = [], [], 0
-    for s in solids: p, t = column(*s[1:]) if s[0] == 'column' else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
+    for s in solids: p, t = {'column': column, 'tapered': tapered}[s[0]](*s[1:]) if isinstance(s[0], str) else {2: box, 3: wedge, 4: prism}[len(s)](*s); P.append(p); T.append(t+k); k += len(p)
     P, T = np.concatenate(P), np.concatenate(T); return 'textures/common/collision', P, np.tile([0., 0, 1], (len(P), 1)), np.zeros((len(P), 2)), T
 
 def quad(material, a, b, c, d, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
