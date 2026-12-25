@@ -23,6 +23,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "sys/platform.h"
+#include <chrono>
 #include "cm/CollisionModel.h"
 #include "framework/DeclManager.h"
 #include "renderer/ModelManager.h"
@@ -71,6 +72,8 @@ static const float	FLUID_BURST_RATE		= 7000.0f;	// particles per second of one b
 static const float	FLUID_PARTICLE_VOLUME	= 3.8f;		// cubic units
 static const float	FLUID_MAX_FLOW			= 14.0f;
 static const float	FLUID_VIEW_DISTANCE		= 2048.0f;
+static const float	STAIN_TIME_SHARE		= 0.1f;		// Code Modification - Dense Mesh Decals: of the real time, for making stains
+static const float	STAIN_MAX_MSEC			= 1.5f;		// at once
 static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the blood down instead
 
 /*
@@ -88,6 +91,8 @@ idBloodFluid::idBloodFluid( void ) {
 	pendingTime = 0.0f;
 	nextBodyRun = 0;
 	nextReport = 0;
+	stainClock = 0.0;		// Code Modification - Dense Mesh Decals
+	stainMsec = 0.0f;
 }
 
 /*
@@ -630,6 +635,12 @@ void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfac
 	}
 }
 
+// Code Modification - Dense Mesh Decals: the game's own clocks stand still during a frame or only count whole milliseconds
+static double StainMsec( void ) {
+	return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now().time_since_epoch() ).count();
+}
+// End of Code Modification - Dense Mesh Decals
+
 /*
 ================
 idBloodFluid::ThinkStains
@@ -638,7 +649,19 @@ idBloodFluid::ThinkStains
 void idBloodFluid::ThinkStains( void ) {
 	int budget = g_bloodFluidDecals.GetInteger();
 	int done = 0;
-	for ( ; done < stains.Num() && budget > 0; done++ ) {
+	// Code Modification - Dense Mesh Decals: a slow frame runs up to ten game tics to catch up, and each of them made its
+	// stains, which made the next frame slower still until the game stood. So the time is limited too, as a share of
+	// the real time that went by, however many tics that was. What is left waits in the queue.
+	const double startTime = StainMsec();
+	if ( stains.Num() == 0 ) {
+		return;
+	}
+	const float passed = (float)( startTime - stainClock );
+	stainClock = startTime;
+	stainMsec = Min( stainMsec + passed * STAIN_TIME_SHARE, STAIN_MAX_MSEC );
+	float spent = 0.0f;
+	for ( ; done < stains.Num() && budget > 0 && spent < stainMsec; done++, spent = (float)( StainMsec() - startTime ) ) {
+	// End of Code Modification - Dense Mesh Decals
 		const fluidStain_t &s = stains[done];
 		const idVec3 pos( s.pos[0], s.pos[1], s.pos[2] );
 		const idVec3 normal( s.normal[0], s.normal[1], s.normal[2] );
@@ -655,6 +678,7 @@ void idBloodFluid::ThinkStains( void ) {
 		goreManager.FluidStain( pos, normal, s.size );
 		budget--;
 	}
+	stainMsec -= spent;		// Code Modification - Dense Mesh Decals: one that took longer is paid back by the next frames
 	if ( done >= stains.Num() ) {
 		stains.SetNum( 0, false );
 	} else if ( done > 0 ) {

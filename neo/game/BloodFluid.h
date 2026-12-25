@@ -135,6 +135,10 @@ private:
 	float				pendingTime;	// not simulated yet
 	int					nextBodyRun;
 	int					nextReport;
+	// Code Modification - Dense Mesh Decals: see ThinkStains()
+	double				stainClock;				// real time of the last call, in milliseconds
+	float				stainMsec;				// time that may be spent on stains now
+	// End of Code Modification - Dense Mesh Decals
 
 	idList<fluidWound_t> wounds;
 	idList<fluidBurst_t> bursts;
