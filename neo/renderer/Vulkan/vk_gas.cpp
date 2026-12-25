@@ -136,6 +136,8 @@ typedef std::array<uint8_t, 512> gasFaces_t;
 
 typedef struct {
 	nvrhi::BufferHandle	buffer;
+	nvrhi::BufferHandle	sprites;	// drift of the particles
+	bool				hasSprites;
 	uint64_t			serial;		// frame it was recorded in
 	uint64_t			step;
 	bool				busy;
@@ -166,7 +168,7 @@ typedef struct {
 
 enum {
 	GASP_PAGES, GASP_CLEAR, GASP_ADVECT, GASP_DIVERGENCE, GASP_PRESSURE, GASP_PROJECT, GASP_LIGHT, GASP_SHADE, GASP_MARCH,
-	GASP_SHADOW, GASP_EMBERS, GASP_COUNT
+	GASP_SHADOW, GASP_EMBERS, GASP_SPRITES, GASP_COUNT
 };
 
 static struct vkGasBack_s {
@@ -185,6 +187,7 @@ static struct vkGasBack_s {
 	nvrhi::TextureHandle			velocity[2], density[2], medium[2], pressure, divergence, light, shaded, heat;
 	nvrhi::BufferHandle				params, blockBuffer, pages, pageChanges, faces, puffs, puffIndexes, bodies, stats, tiles;
 	nvrhi::BufferHandle				embers, emberVertexes, emberIndexes;
+	nvrhi::BufferHandle				sprites, spriteOffsets;		// this frame's particles, and the drift per slot
 	int								current;		// velocity[current] etc. hold the newest state
 	nvrhi::TextureHandle			image, extra, shadow, sceneCopy;
 	int								imageWidth, imageHeight;
@@ -221,6 +224,7 @@ static struct vkGasBack_s {
 	std::vector<vkGasBody_t>		gpuBodies;
 	std::vector<float>				gpuTiles;
 	std::vector<vkGasEmber_t>		gpuEmbers;
+	std::vector<vkGasSprite_t>		gpuSprites;
 	int								emberFirst;		// where the new ones go
 	int								emberNext;
 	float							emberTime;		// the last ember is out at this time
@@ -392,6 +396,14 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 			d.addItem( Item::StructuredBuffer_UAV( 1, vkgas.emberVertexes ) );
 			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( gasEmberParms_t ) ) );
 			break;
+		case GASP_SPRITES:
+			Gas_SimItems( d );
+			d.addItem( Item::Sampler( 0, linear ) );
+			d.addItem( Item::Texture_SRV( 47, vkgas.velocity[next] ) );
+			d.addItem( Item::StructuredBuffer_SRV( 48, vkgas.sprites ) );
+			d.addItem( Item::StructuredBuffer_UAV( 0, vkgas.spriteOffsets ) );
+			d.addItem( Item::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
+			break;
 	}
 }
 
@@ -448,7 +460,8 @@ static nvrhi::ShaderHandle Gas_Shader( const char *name, nvrhi::ShaderType type 
 
 void VK_Gas_Init( void ) {
 	static const char *const shaders[GASP_COUNT] = { "gas_pages.comp", "gas_clear.comp", "gas_advect.comp", "gas_divergence.comp",
-		"gas_pressure.comp", "gas_project.comp", "gas_light.comp", "gas_shade.comp", "gas_march.comp", "gas_shadow.comp", "gas_embers.comp" };
+		"gas_pressure.comp", "gas_project.comp", "gas_light.comp", "gas_shade.comp", "gas_march.comp", "gas_shadow.comp", "gas_embers.comp",
+		"gas_sprites.comp" };
 	vkgas.initialized = false;
 	vkgas.maxBlocks = 0;
 	vkgas.averageMs = 0.0f;
@@ -510,10 +523,11 @@ static void Gas_FreeResources( void ) {
 	vkgas.params = vkgas.blockBuffer = vkgas.pages = vkgas.pageChanges = vkgas.faces = nullptr;
 	vkgas.puffs = vkgas.puffIndexes = vkgas.bodies = vkgas.stats = vkgas.tiles = nullptr;
 	vkgas.embers = vkgas.emberVertexes = vkgas.emberIndexes = nullptr;
+	vkgas.sprites = vkgas.spriteOffsets = nullptr;
 	vkgas.image = vkgas.extra = vkgas.shadow = vkgas.sceneCopy = nullptr;
 	vkgas.imageWidth = vkgas.imageHeight = 0;
 	for ( int i = 0; i < GAS_READBACKS; i++ ) {
-		vkgas.readbacks[i].buffer = nullptr;
+		vkgas.readbacks[i].buffer = vkgas.readbacks[i].sprites = nullptr;
 		vkgas.readbacks[i].busy = false;
 	}
 	for ( int i = 0; i < GASP_COUNT; i++ ) {
@@ -604,11 +618,16 @@ static bool Gas_EnsureResources( void ) {
 			desc.initialState = nvrhi::ResourceStates::CopyDest;
 			desc.keepInitialState = true;
 			vkgas.readbacks[i].buffer = vkr.device->createBuffer( desc );
-			ok = ok && vkgas.readbacks[i].buffer;
+			desc.byteSize = VK_GAS_MAX_SPRITES * 16;
+			desc.debugName = "gas drift readback";
+			vkgas.readbacks[i].sprites = vkr.device->createBuffer( desc );
+			ok = ok && vkgas.readbacks[i].buffer && vkgas.readbacks[i].sprites;
 		}
 		ok = ok && VK_GlowQuadBuffers( GAS_EMBERS, sizeof( vkGasEmber_t ), "fire ember", vkgas.embers, vkgas.emberVertexes, vkgas.emberIndexes );
 		vkgas.embers = Gas_Buffer( "fire embers", GAS_EMBERS * sizeof( vkGasEmber_t ), sizeof( vkGasEmber_t ) );	// the shader writes these
-		if ( !ok || !vkgas.embers ) {
+		vkgas.sprites = Gas_Buffer( "gas particles", VK_GAS_MAX_SPRITES * sizeof( vkGasSprite_t ), sizeof( vkGasSprite_t ) );
+		vkgas.spriteOffsets = Gas_Buffer( "gas drift", VK_GAS_MAX_SPRITES * 16, 16 );
+		if ( !ok || !vkgas.embers || !vkgas.sprites || !vkgas.spriteOffsets ) {
 			common->Warning( "Vulkan: no memory for the volumetric gas, smoke and fire stay sprites" );
 			Gas_FreeResources();
 			vkGasReady.store( false );		// until the next vid_restart
@@ -935,6 +954,13 @@ static void Gas_ReadReports( void ) {
 		}
 		vkr.device->unmapBuffer( r.buffer );
 	}
+	if ( r.hasSprites ) {
+		const float *offsets = (const float *)vkr.device->mapBuffer( r.sprites, nvrhi::CpuAccessMode::Read );
+		if ( offsets ) {
+			VK_Gas_SetSpriteOffsets( offsets );
+			vkr.device->unmapBuffer( r.sprites );
+		}
+	}
 	for ( int i = 0; i < GAS_READBACKS; i++ ) {
 		if ( vkgas.readbacks[i].busy && vkgas.readbacks[i].serial <= vkr.completedSerial ) {
 			vkgas.readbacks[i].busy = false;
@@ -1130,7 +1156,8 @@ static void Gas_BuildLists( const vkGasFrame_t &frame ) {
 			const vkGasBody_t &body = vkgas.gpuBodies[j];
 			bool touches = true;
 			for ( int a = 0; a < 3; a++ ) {
-				touches = touches && body.center[a] + body.extents[a] > bounds[0][a] && body.center[a] - body.extents[a] < bounds[1][a];
+				const float reach = body.extents[a] * VK_GAS_BODY_REACH;	// it stirs the gas around it too
+				touches = touches && body.center[a] + reach > bounds[0][a] && body.center[a] - reach < bounds[1][a];
 			}
 			g.colliders |= touches ? 1u << j : 0;
 		}
@@ -1163,6 +1190,7 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 		if ( vkgas.clearPages ) {
 			cmd->clearBufferUInt( vkgas.pages, 0 );
 			cmd->clearBufferUInt( vkgas.embers, 0 );
+			cmd->clearBufferUInt( vkgas.spriteOffsets, 0 );
 			vkgas.clearPages = false;
 		}
 		if ( !vkgas.gpuPages.empty() ) {
@@ -1210,6 +1238,16 @@ static void Gas_SimulationPass( nvrhi::ICommandList *cmd, void * ) {
 			}
 			Gas_State( cmd, GASP_SHADE );
 			cmd->dispatch( blocks, 1, 1 );
+			if ( !vkgas.gpuSprites.empty() ) {
+				uint32_t count[4] = { (uint32_t)vkgas.gpuSprites.size(), 0, 0, 0 };
+				cmd->writeBuffer( vkgas.sprites, vkgas.gpuSprites.data(), vkgas.gpuSprites.size() * sizeof( vkGasSprite_t ) );
+				Gas_State( cmd, GASP_SPRITES );
+				cmd->setPushConstants( count, sizeof( count ) );
+				cmd->dispatch( ( count[0] + 63 ) / 64, 1, 1 );
+				if ( vkgas.readback >= 0 ) {
+					cmd->copyBuffer( vkgas.readbacks[vkgas.readback].sprites, 0, vkgas.spriteOffsets, 0, VK_GAS_MAX_SPRITES * 16 );
+				}
+			}
 			if ( vkgas.readback >= 0 ) {
 				cmd->copyBuffer( vkgas.readbacks[vkgas.readback].buffer, 0, vkgas.stats, 0, (uint64_t)vkgas.maxBlocks * 4 );
 			}
@@ -1421,7 +1459,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	c.sim[2] = 0.45f;
 	c.sim[3] = 0.7f;
 	c.look[0] = r_vkGasDensity.GetFloat();
-	c.look[1] = r_vkGasFire.GetFloat();
+	// the original flame pictures bring the detail, the volume the body and the glow between them
+	c.look[1] = r_vkGasFire.GetFloat() * ( 1.0f - 0.6f * r_vkGasSprites.GetFloat() );
 	c.look[2] = r_vkGasHaze.GetFloat() * 0.35f;
 	c.look[3] = VK_GI_ParticleLightMin();
 	// from quality step 3 on the distant smoke is part of the fog grid, when there is one
@@ -1474,6 +1513,13 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 			}
 		}
 	}
+	vkgas.gpuSprites.clear();
+	if ( vkgas.simulate && !vkgas.gpuBlocks.empty() && !frame->sprites.empty() ) {
+		vkgas.sets[GASP_SPRITES] = Gas_Set( GASP_SPRITES, NULL );
+		if ( vkgas.sets[GASP_SPRITES] ) {
+			vkgas.gpuSprites = frame->sprites;
+		}
+	}
 	if ( embers ) {
 		vkgas.sets[GASP_EMBERS] = Gas_Set( GASP_EMBERS, NULL );
 	}
@@ -1494,6 +1540,7 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 				vkgas.readbacks[i].busy = true;
 				vkgas.readbacks[i].serial = vkr.frameSerial;
 				vkgas.readbacks[i].step = vkgas.step;
+				vkgas.readbacks[i].hasSprites = !vkgas.gpuSprites.empty();
 				break;
 			}
 		}

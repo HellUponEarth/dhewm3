@@ -446,6 +446,7 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	vModel->keptPose = sinceKept >= 0 && sinceKept <= vModel->animatedAge;
 	vModel->entityIndex = def->index;
 	vModel->xrayIndex = def->parms.xrayIndex;
+	vModel->worldArea = def->worldArea;	// Code Modification - Light Reach
 	// Code Modification - Quake 4 Vulkan: Doom 3 game code never fills renderEntity_t::q4
 	vModel->q4ShadowLODDistance = Com_IsQuake4() ? def->parms.q4.shadowLODDistance : 0.0f;
 	vModel->q4SuppressLOD = Com_IsQuake4() && def->parms.q4.suppressLOD != 0;
@@ -515,6 +516,12 @@ static bool R_PointInFrustum( idVec3 &p, idPlane *planes, int numPlanes ) {
 // Code Modification - Lamp Sizes: Doom 3's lights are points and the levels don't say how big the lamp is that a light
 // stands for, but its reach and its material tell: a light that fills a hall is a big fixture, a flashlight is a bulb of
 // a few millimeters. Small lamps give the hard, long shadows, wide ones the soft ones. World units (about 2.5 cm).
+// Code Modification - Light Reach
+float VK_LampRadius( const viewLight_t *vLight );
+idCVar r_vkLightAreas( "r_vkLightAreas", "1", CVAR_RENDERER | CVAR_BOOL,
+	"Vulkan renderer: no shadow rays from walls and floors to lights whose light can't get into their part of the level through its doorways; 0 = every light in range is traced" );
+// End of Code Modification - Light Reach
+
 static float R_LampRadius( const renderLight_t &parms, const idMaterial *shader, bool flashlight ) {
 	if ( parms.parallel ) {
 		return 500.0f;		// 100000 units away: about the half degree of the sun
@@ -600,6 +607,16 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
 	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
 	// End of Code Modification - Lamp Sizes
+	// Code Modification - Light Reach: once per light, and again when it moves or its lamp changes size
+	if ( r_vkLightAreas.GetBool() && light->world ) {
+		const float radius = VK_LampRadius( vLight );
+		if ( light->reachRadius != radius ) {
+			light->reachAreas = light->world->LightReachAreas( light, radius );
+			light->reachRadius = radius;
+		}
+		vLight->reachAreas = light->reachAreas;
+	}
+	// End of Code Modification - Light Reach
 
 	// link the view light
 	vLight->next = tr.viewDef->viewLights;

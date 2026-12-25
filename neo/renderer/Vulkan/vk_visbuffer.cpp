@@ -197,6 +197,7 @@ void VK_VisBuffer_Init( void ) {
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 2 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 3 ) );
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 5 ) );	// Code Modification - Posed Clusters
 	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
@@ -430,7 +431,8 @@ static void VK_EnsureSets( void ) {
 	const void *key[16] = {
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
-		vkv.clusters.Get(), vkv.visible[0].Get(), vkv.visible[1].Get(), vkv.ids.Get(), vkv.hzb.Get(), vkv.counters.Get(), NULL };
+		vkv.clusters.Get(), vkv.visible[0].Get(), vkv.visible[1].Get(), vkv.ids.Get(), vkv.hzb.Get(), vkv.counters.Get(),
+		VK_PoseClusters_Bounds() };	// Code Modification - Posed Clusters
 	if ( !memcmp( key, vkv.setKey, sizeof( key ) ) && vkv.meshSet ) {
 		return;
 	}
@@ -443,6 +445,7 @@ static void VK_EnsureSets( void ) {
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, VK_Scene_Geometries() ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 2, VK_Scene_Meshlets() ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, vkv.visible[prev] ) );
+		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 5, VK_PoseClusters_Bounds() ) );	// Code Modification - Posed Clusters
 		cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkv.hzb, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkv.clusters ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkv.counters ) );

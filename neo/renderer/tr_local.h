@@ -225,6 +225,10 @@ public:
 	idImage *				falloffImage;
 
 	idVec3					globalLightOrigin;		// accounting for lightCenter and parallel
+	// Code Modification - Light Reach: the result of LightReachAreas() and the lamp radius it is for, -1 = the light changed
+	uint64_t				reachAreas;
+	float					reachRadius;
+	// End of Code Modification - Light Reach
 
 
 	idPlane					frustum[6];				// in global space, positive side facing out, last two are front/back
@@ -301,6 +305,7 @@ public:
 	const idMaterial *		poseSliceShader;
 	const void *			poseSliceOverlay;
 	// End of Code Modification - Monster Crowds
+	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	// End of Code Modification - Unchanged Pose
 
@@ -410,6 +415,7 @@ typedef struct viewLight_s {
 	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
 	bool					noSpecular;
 	bool					parallel;
+	uint64_t				reachAreas;		// Code Modification - Light Reach: bit n: light can get to areas n, n + 64...; 0 = not known
 	bool					q4NoDynamicShadows;	// Code Modification - Quake 4 Vulkan: only the world casts shadows (renderLight_t::q4)
 	// End of Code Modification - Render Thread
 	// Code Modification - Lamp Sizes: size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
@@ -453,6 +459,7 @@ typedef struct viewEntity_s {
 	int					animatedAge;			// a skinned vertex block up to this many frames old is this entity's current one
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
+	int					worldArea;				// Code Modification - Light Reach
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
 	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
 	bool				q4SuppressLOD;			// keep full detail

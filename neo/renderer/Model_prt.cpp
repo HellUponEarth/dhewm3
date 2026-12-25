@@ -138,7 +138,8 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 		}
 		// End of Code Modification - Vulkan Renderer Particles
 		// Code Modification - Volumetric Gas: smoke and fire that the gas simulation shows instead
-		if ( VK_Gas_ReplaceStage( stageNum, renderEntity, viewDef ) ) {
+		const int gasStage = VK_Gas_Stage( stageNum, renderEntity, viewDef );
+		if ( gasStage == VK_GAS_STAGE_HIDDEN ) {
 			staticModel->DeleteSurfaceWithId( stageNum );
 			continue;
 		}
@@ -175,7 +176,8 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 		idDrawVert *verts = surf->geometry->verts;
 		// Code Modification - Vulkan Renderer Stage 7b: register the surface when its particles collide with
 		// the ray tracing world; the GPU moves each registered particle's quad to its collided position.
-		int collisionSurface = VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
+		// Code Modification - Volumetric Gas: particles that the gas carries don't need the collision pass, the gas goes round walls
+		int collisionSurface = gasStage >= 0 ? -1 : VK_Particles_BeginSurface( surf->geometry, stage, renderEntity );
 		// End of Code Modification - Vulkan Renderer Stage 7b
 
 		for ( int index = 0; index < stage->totalParticles; index++ ) {
@@ -232,6 +234,11 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			// if the particle doesn't get drawn because it is faded out or beyond a kill region, don't increment the verts
 			// Code Modification - Vulkan Renderer Stage 7b: the particle's trajectory for the collision pass.
 			int particleVerts = stage->CreateParticle( &g, verts + numVerts );
+			// Code Modification - Volumetric Gas: the picture drifts with the gas around it
+			if ( gasStage >= 0 && particleVerts > 0 ) {
+				VK_Gas_MoveStageSprite( gasStage, index, particleCycle, verts + numVerts, particleVerts );
+			}
+			// End of Code Modification - Volumetric Gas
 			if ( collisionSurface >= 0 && particleVerts > 0 ) {
 				VK_Particles_AddParticle( collisionSurface, stage, &g, numVerts, particleVerts );
 			}

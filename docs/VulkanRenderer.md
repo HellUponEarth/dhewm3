@@ -110,6 +110,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVolumetricParticles` | `1` | Smoke, steam, dust and fire as live gas (see "Volumetric smoke, gas and fire"). `0` = the original sprites; no pass runs and its memory is freed. |
 | `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
 | `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
+| `r_vkGasSprites` | `1` | How much of the original smoke and fire pictures is drawn in the gas, carried by it. `0` = gas alone, and the pass that carries them doesn't run. |
+| `r_vkGasPush` | `1` | How hard the player, monsters and moving things push the gas (0 to 4, `0` = not at all). |
 | `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
 | `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `9` | Embers that rise from fires, never from bodies: number and brightness. |
 | `r_vkQuake4Gas` | `0` | Use the volumetric gas in Quake 4 too (untested there). |
@@ -574,12 +576,20 @@ compute shader only has a compile check: it needs the GI world, which has no hea
   is gas. The GPU reports what each block holds and the CPU adds and frees blocks two or three frames later.
 * **Walls**: the collision world's triangles, and doors, lifts and props with solid surfaces, block the faces between
   cells, so a wall thinner than a cell holds the smoke. Models made only for looks (more than 60,000 triangles
-  without a collision surface) are left out. Monsters push the gas as ellipsoids. Grates let it through.
+  without a collision surface) are left out. Grates let it through.
+* **Movement**: the player, monsters and anything else that moves push the gas as ellipsoids: it parts in front, streams
+  round them and is drawn in and whirled behind them (up to three of their radii away). Gas inside a fast body
+  goes, or it would travel along in front of the player's eyes. The 32 nearest bodies count.
+* **Original pictures**: the effect's own quads are drawn as well, so fire and smoke keep their texture. `gas_sprites.comp`
+  carries every particle (the nearest 4,096) through the gas and round walls; the front end reads the drift back two or
+  three frames later and moves the quads by it. The gas then has 60% less glow and 45% less smoke, so both together are
+  about as bright and thick as the original. The quads cost their old overdraw on top of the gas budget.
 * **Step**: advection, forces, divergence with the expansion of explosions, warm started red-black pressure, once per frame;
   steps are at most 1/30 s. Paused time stops the gas.
 * **Light**: the light grid with up to 3 ray traced shadows per sample, the smoke's own shadow and the irradiance volumes,
   for a quarter of the blocks per frame. Needs GI or volumetric fog; without them smoke has a constant dim light.
-* **Picture**: a ray march per pixel, drawn before the translucent surfaces, which are dimmed where they are behind smoke.
+* **Picture**: a ray march per pixel, drawn before the translucent surfaces, which are dimmed by the share of the
+  smoke in front of them.
   Heat bends the scene behind it. Smoke throws a half resolution shadow on the level.
 * **Embers** rise from fires that have burned in one place since they appeared, for at least two seconds, with no
   monster or body near. A fire on something that moves never gives off embers.
@@ -591,7 +601,7 @@ compute shader only has a compile check: it needs the GI world, which has no hea
 
 Headless tests (lavapipe, a test room): steam against a wall 2 units thick spreads over it and nothing passes; steam splits
 at a pillar; a closed door holds steam and an opening one lets it through; fires, explosions, embers and a walking
-monster draw. Not run on a real GPU or in a real level yet, so its cost there is not measured.
+monster draw. A monster and the player drag smoke and flames along, compared with `r_vkGasPush 0`. Its cost on a real GPU is not measured.
 
 ## Stage 8 (reflections): what works
 
@@ -969,6 +979,11 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_monsterUpdateLod` | 1 | Monsters that are small on screen get a new pose 60, 30, 20 or 15 times a second, those off screen 30 or 15 times. They still move in every frame. 0 = every monster in every frame, higher = starts closer. |
 | `r_monsterFullRate` | 16 | In a crowd, this many monsters (the largest on screen) move in every frame, as many again 30 times a second and the others 20 times. 0 = no limit. |
 | `r_vkLodRays` | 4 | Monsters off screen, seen only as shadows or in reflections, may be this many times coarser. 1 = as on screen. |
+| `r_vkPoseClusters` | 1 | Animated monsters are split into clusters like walls and props, so parts that are off screen, turned away or hidden aren't drawn. Needs `r_vkKeepPoses 1`. Costs a small compute pass per new pose. Not archived. |
+| `r_movingLightLists` | 0 | 0 = a moving light (the flashlight) uses whole walls and props instead of cutting a list of the triangles it touches on the processor; the graphics card culls them anyway. 1 = cut the lists as before. |
+| `r_vkAsyncBlas` | 1 | Ray tracing structures are built on the compute queue while the graphics queue draws the visibility buffer and the materials. Without a separate compute queue nothing changes. Not archived. |
+| `r_vkLightVolumes` | 1 | A 16x16 pixel light tile leaves out lights whose volume none of its pixels is in. Same picture. Not archived. |
+| `r_vkLightAreas` | 1 | No shadow rays between surfaces of the level and lamps whose light can't get there through the doorways. Doors count as open. Not archived. |
 | `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. In the launcher (Graphics) and the F10 menu (Video Options); the launcher only sets it once it was changed there. |
 | `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
 

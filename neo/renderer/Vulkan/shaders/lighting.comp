@@ -381,7 +381,12 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 	uint knownDark = checks ? 0u : sharedKnownDark;
 	// End of Code Modification - Shadow Memory
 	for ( uint i = 0u; i < count; i++ ) {
-		Light l = lights[tileLights[base + 1u + i]];
+		// Code Modification - Light Reach
+		uint entry = tileLights[base + 1u + i];
+		bool dark = ( entry & TILE_LIGHT_DARK ) != 0u;
+		entry &= ~TILE_LIGHT_DARK;
+		Light l = lights[entry];
+		// End of Code Modification - Light Reach
 		if ( pixel.x < l.rect.x || pixel.x > l.rect.z || pixel.y < l.rect.y || pixel.y > l.rect.w ) {
 			continue;
 		}
@@ -442,6 +447,12 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 		}
 		shown += sqrt( LightLuma( color ) );	// Code Modification - Lamp Overlap
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
+			// Code Modification - Light Reach: counts like a light whose ray was blocked, so the sums are those of the pixels beside it
+			if ( dark ) {
+				open += color;
+				continue;
+			}
+			// End of Code Modification - Light Reach
 			// Code Modification - Shadow Memory: known answers cost no ray, which leaves the budget to the lights in question
 			if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
 				uint bit = 1u << ( l.flags >> LIGHT_SLOT_SHIFT );
@@ -466,7 +477,7 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 					continue;
 				}
 				open += color;	// Code Modification - Shadow Filter: the exact sum, whichever lights get the rays
-				uint light = tileLights[base + 1u + i];
+				uint light = entry;
 				if ( numKept < rayBudget ) {
 					keptLight[numKept] = light;
 					keptColor[numKept] = vec4( color, brightness );

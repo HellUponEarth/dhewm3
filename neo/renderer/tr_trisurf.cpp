@@ -416,6 +416,7 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 
 	R_FreeStaticTriSurfVertexCaches( tri );
 	R_MD5_FreePose( tri );	// Code Modification - GPU Skinning
+	R_FreeDecalClusters( tri );	// Code Modification - Dense Mesh Decals
 
 	if ( tri->verts != NULL ) {
 		// R_CreateLightTris points tri->verts at the verts of the ambient surface

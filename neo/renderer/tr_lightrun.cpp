@@ -417,6 +417,8 @@ void R_DeriveLightData( idRenderLightLocal *light ) {
 		R_LocalPlaneToGlobal( light->modelMatrix, temp, light->lightProject[i] );
 	}
 
+	light->reachRadius = -1.0f;	// Code Modification - Light Reach: the flags below are for another place
+
 	// adjust global light origin for off center projections and parallel projections
 	// we are just faking parallel by making it a very far off center for now
 	if ( light->parms.parallel ) {

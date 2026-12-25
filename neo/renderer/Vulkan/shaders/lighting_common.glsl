@@ -18,7 +18,8 @@ struct Light {
 	uint	flags;				// LIGHT_*
 	uint	pad;
 	ivec4	rect;				// render pixels x1, y1, x2, y2 (inclusive, top down)
-	vec4	depthRange;			// min, max view distance of the light volume
+	vec2	depthRange;			// min, max view distance of the light volume
+	uvec2	areas;				// Code Modification - Light Reach: bit n: its light can get to areas n, n + 64...; 0 = not known
 	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix
 	vec4	volumeS;
 	vec4	volumeT;
@@ -58,6 +59,9 @@ const uint LIGHT_SLOT_SHIFT		= 27u;
 // End of Code Modification - Shadow Memory
 
 const uint LIGHT_TILE			= 16u;	// pixels per light tile side
+// Code Modification - Light Reach: in an entry of the tile lists: a shadowed light that gets to none of the tile's pixels
+const uint TILE_LIGHT_DARK		= 0x80000000u;
+// End of Code Modification - Light Reach
 
 // per view constants of the lighting passes, std140. Mirrors vkLightingConstants_t in vk_lighting.cpp.
 struct LightingConstants {
@@ -92,6 +96,10 @@ const uint LIGHTING_GI			= 32u;
 const uint LIGHTING_SSAO		= 64u;
 // End of Code Modification - Vulkan Renderer SSAO
 const uint LIGHTING_LINEAR		= 128u;	// Code Modification - Linear Light: r_vkLinearLight
+// Code Modification - Light Reach
+const uint LIGHTING_TIGHT		= 512u;	// r_vkLightVolumes
+const uint LIGHTING_AREAS		= 1024u;	// r_vkLightAreas
+// End of Code Modification - Light Reach
 const uint LIGHTING_FILTER		= 256u;	// Code Modification - Shadow Filter: shadow_filter.comp finishes the lit image
 
 layout( set = 0, binding = 256, std140 ) uniform LightingBlock { LightingConstants lc; };
