@@ -28,19 +28,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 /*
 	Code Modification - Smooth Curves: round pipes and railings
 
-	The level compiler turned the curves of the maps into very few flat facets: most pipes have eight sides. Their
-	vertexes still have the normals of the true curve, so the missing points in between can be worked out when a level
-	loads. Every edge is split by a rule that only looks at the two ends of that edge, so triangles that share an edge
-	still fit together. Drawing only: collision keeps the original facets.
+	The level compiler turned the curves of the maps into very few flat facets: most pipes have eight sides, most railings
+	four. Their vertexes still have the normals of the true curve, so the missing points in between can be worked out when
+	a level loads. An edge that several triangles share, also of different surfaces, gets one new point for all of them, so
+	nothing opens up between them. Drawing only: collision keeps the original facets.
 
 	r_smoothCurves 0 = the level's own facets (takes effect when a level loads).
 */
 
-class idMaterial;
-struct srfTriangles_s;
+class idRenderModel;
 
-// replaces the triangles by finer ones if they are part of a curve
-void	R_SmoothCurves( const idMaterial *material, srfTriangles_s *tri );
+// replaces the triangles of the model's curved surfaces by finer ones, before FinishSurfaces
+void	R_SmoothCurves( idRenderModel *model );
 // End of Code Modification - Smooth Curves
 
 #endif /* !__SMOOTHCURVES_H__ */

@@ -173,7 +173,6 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		for ( j = 0 ; j < tri->numIndexes ; j++ ) {
 			tri->indexes[j] = src->ParseInt();
 		}
-		R_SmoothCurves( surf.shader, tri );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 		src->ExpectTokenString( "}" );
 
 		// add the completed surface to the model
@@ -182,6 +181,7 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 
 	src->ExpectTokenString( "}" );
 
+	R_SmoothCurves( model );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 	model->FinishSurfaces();
 
 	return model;
