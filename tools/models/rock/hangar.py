@@ -37,27 +37,33 @@ class Paks:
 def weld(V, eps=.02):
     q = np.round(V.reshape(-1, 3)/eps).astype(np.int64); _, first, inv = np.unique(q, axis=0, return_index=True, return_inverse=True); return V.reshape(-1, 3)[first], inv.reshape(-1, 3)
 
-def walkable(paks):
-    """points where somebody could stand, from the navigation file"""
-    t = paks('maps/game/mars_city1.aas48').decode('latin1'); sec = lambda k: t[t.index('{', t.index('\n'+k+' '))+1:]
+def walkable(paks, name='mars_city1', floors=False):
+    """points where somebody could stand, from the navigation file: the edges of its areas, and with floors also their insides"""
+    t = paks('maps/game/%s.aas48' % name).decode('latin1'); sec = lambda k: t[t.index('{', t.index('\n'+k+' '))+1:]
     def rows(k):
         s = sec(k); n = int(t[t.index('\n'+k+' ')+len(k)+2:].split()[0]); out = []
         for l in s.split('\n'):
             if '(' in l: out.append([float(x) for x in l.replace('(', ' ').replace(')', ' ').split()[1:]])
             if len(out) == n: break
         return np.array(out)
-    v, e = rows('vertices'), rows('edges').astype(int); a, b = v[e[:, 0]], v[e[:, 1]]; n = np.ceil(np.linalg.norm(a-b, axis=1)/40).astype(int)+1
-    return np.concatenate([a+(b-a)*(np.arange(k)/k)[:, None] for a, b, k in zip(a, b, n)])
+    v, e = rows('vertices'), rows('edges').astype(int); a, b = v[e[:, 0]], v[e[:, 1]]; n = np.ceil(np.linalg.norm(a-b, axis=1)/40).astype(int)+1; out = [a+(b-a)*(np.arange(k)/k)[:, None] for a, b, k in zip(a, b, n)]
+    if floors:
+        f, i = rows('faces').astype(int), rows('edgeIndex').astype(int)[:, 0]; r = np.random.default_rng(2)
+        for _, flags, _, _, first, num in f:
+            if not flags & 4: continue                                   # only what one can stand on
+            k = i[first:first+num]; q = np.where(k < 0, e[np.abs(k), 1], e[np.abs(k), 0]); q = v[q]; t = np.stack([np.broadcast_to(q[0], (num-2, 3)), q[1:-1], q[2:]], 1); area = np.linalg.norm(np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]), axis=1)/2
+            j = np.repeat(np.arange(num-2), np.ceil(area/900).astype(int)); out.append(np.einsum('nk,nkj->nj', r.dirichlet([1, 1, 1], len(j)), t[j]))
+    return np.concatenate(out)
 
-def level(paks):
+def level(paks, name='mars_city1', low=(120, -2560, -2200), high=(1640, -880, 1000)):
     """dense points on the level's own walls"""
     import re
-    t = paks('maps/game/mars_city1.proc').decode('latin1'); P = []
+    t = paks('maps/game/%s.proc' % name).decode('latin1'); P = []
     for m in t.split('model { /* name = */ ')[1:]:
         if not m.startswith('"_area'): continue
         for s in re.finditer(r'/\* numVerts = \*/ (\d+) /\* numIndexes = \*/ (\d+)([^{}]*)', m.split('interAreaPortals')[0]):
             nv = int(s[1]); x = np.array(s[3].replace('(', ' ').replace(')', ' ').split(), 'f8'); P.append(x[:nv*8].reshape(nv, 8)[:, :3][x[nv*8:].astype(int).reshape(-1, 3)])
-    P = np.concatenate(P); lo, hi = P.min(1), P.max(1); P = P[np.all((hi > [120, -2560, -2200]) & (lo < [1640, -880, 1000]), 1)]; out = [P.reshape(-1, 3)]
+    P = np.concatenate(P); lo, hi = P.min(1), P.max(1); P = P[np.all((hi > low) & (lo < high), 1)]; out = [P.reshape(-1, 3)]
     a = np.linalg.norm(np.cross(P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]), axis=1)/2; n = np.ceil(a/60).astype(int); r = np.random.default_rng(1); k = np.repeat(np.arange(len(P)), n); u = r.random((len(k), 2)); u[u.sum(1) > 1] = 1-u[u.sum(1) > 1]
     out.append(P[k, 0]+(P[k, 1]-P[k, 0])*u[:, :1]+(P[k, 2]-P[k, 0])*u[:, 1:]); return np.concatenate(out)
 

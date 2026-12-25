@@ -227,8 +227,9 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		src->ExpectTokenString( "}" );
 
 		// Code Modification - Wall Panels: modelled panels take the place of flat pictures
-		if ( wallPanelsWanted && !idStr::Cmpn( model->Name(), "_area", 5 ) ) {
-			R_WallPanels_Replace( surf.shader, surf.geometry, atoi( model->Name() + 5 ), wallPanels, localModels );
+		if ( wallPanelsWanted ) {
+			const bool isArea = !idStr::Cmpn( model->Name(), "_area", 5 );
+			R_WallPanels_Replace( surf.shader, surf.geometry, isArea ? atoi( model->Name() + 5 ) : -1, wallPanels, localModels, isArea ? NULL : model );
 			if ( !surf.geometry ) {
 				continue;	// nothing of the flat wall is left
 			}

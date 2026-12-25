@@ -25,8 +25,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __WALLPANELS_H__
 #define __WALLPANELS_H__
 
-// Code Modification - Wall Panels: levels are flat walls with pictures of machinery on them. Where one whole copy of a
-// picture covers a wall, a modelled version of that picture can take its place. Only what is drawn changes: the level
+// Code Modification - Wall Panels: levels are flat walls with pictures of machinery on them. A modelled version of a
+// picture can take its place, cut to shape where a wall shows only a part of the picture. Only what is drawn changes: the level
 // files, collision, visibility and the AI's paths are not touched.
 //
 // wallpanels/*.txt in the game folder or a mod:
@@ -35,10 +35,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //		model	models/mapobjects/d3r/enwall13.lwo
 //		skin	skins/d3r/enwall13b		// optional, other colours of the same model
 //		size	40 160					// optional, width and height the model was made for
+//		entities	1					// optional, also on lights, doors and other entities made of brushes
 //	}
 //
 // The model's x axis points out of the wall (0 = the wall's surface), y runs along the picture's width from its left
-// edge at 0 and z is its height, 0 at the bottom. Its rim has to lie at x = 0, or there would be gaps to the
+// edge at 0 and z is its height, 0 at the bottom. The rim of a recessed panel has to lie at x = 0, or there would be gaps to the
 // walls next to it.
 
 #include "idlib/containers/List.h"
@@ -60,8 +61,8 @@ typedef struct wallPanel_s {
 // true if panels are wanted, call before a level's models are parsed
 bool	R_WallPanels_BeginMap( void );
 // Cuts the covered parts out of tri and appends their panels. tri is NULL afterwards if nothing of it is left. New
-// models are appended to models, which owns them.
-void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models );
+// models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
+void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel = NULL );
 void	R_WallPanels_EndMap( const idList<wallPanel_t> &panels );
 // End of Code Modification - Wall Panels
 
