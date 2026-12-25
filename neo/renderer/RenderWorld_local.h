@@ -31,6 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/geometry/Winding.h"
 #include "renderer/RenderWorld.h"
+#include "renderer/WallPanels.h"	// Code Modification - Wall Panels
 #include "renderer/tr_local.h"
 
 class idRenderLightLocal;
@@ -165,6 +166,8 @@ public:
 	int						numInterAreaPortals;
 
 	idList<idRenderModel *>	localModels;
+	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
+	bool					wallPanelsWanted;	// Code Modification - Wall Panels: r_wallPanels when the level was loaded
 
 	idList<idRenderEntityLocal*>	entityDefs;
 	idList<idRenderLightLocal*>		lightDefs;

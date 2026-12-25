@@ -95,6 +95,7 @@ void idRenderWorldLocal::FreeWorld() {
 		delete localModels[i];
 	}
 	localModels.Clear();
+	wallPanels.Clear();		// Code Modification - Wall Panels
 	skyAreas.Clear();		// Code Modification - Quake 4 Portal Sky
 
 	areaReferenceAllocator.Shutdown();
@@ -224,6 +225,15 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 			// End of Code Modification - Quake 4 Support
 		}
 		src->ExpectTokenString( "}" );
+
+		// Code Modification - Wall Panels: modelled panels take the place of flat pictures
+		if ( wallPanelsWanted && !idStr::Cmpn( model->Name(), "_area", 5 ) ) {
+			R_WallPanels_Replace( surf.shader, surf.geometry, atoi( model->Name() + 5 ), wallPanels, localModels );
+			if ( !surf.geometry ) {
+				continue;	// nothing of the flat wall is left
+			}
+		}
+		// End of Code Modification - Wall Panels
 
 		// add the completed surface to the model
 		model->AddSurface( surf );
@@ -572,7 +582,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	ID_TIME_T currentTimeStamp;
 	fileSystem->ReadFile( filename, NULL, &currentTimeStamp );
 
-	if ( name == mapName ) {
+	if ( name == mapName && wallPanelsWanted == cvarSystem->GetCVarBool( "r_wallPanels" ) ) {	// Code Modification - Wall Panels: switched since
 		if ( currentTimeStamp != FILE_NOT_FOUND_TIMESTAMP && currentTimeStamp == mapTimeStamp ) {
 			common->Printf( "idRenderWorldLocal::InitFromMap: retaining existing map\n" );
 			FreeDefs();
@@ -620,6 +630,11 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 	// End of Code Modification - Quake 4 Support
 
+	// Code Modification - Wall Panels
+	wallPanelsWanted = cvarSystem->GetCVarBool( "r_wallPanels" );
+	R_WallPanels_BeginMap();
+	// End of Code Modification - Wall Panels
+
 	// parse the file
 	while ( 1 ) {
 		if ( !src->ReadToken( &token ) ) {
@@ -662,6 +677,7 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 	}
 
 	delete src;
+	R_WallPanels_EndMap( wallPanels );	// Code Modification - Wall Panels
 
 	// if it was a trivial map without any areas, create a single area
 	if ( !numPortalAreas ) {
@@ -762,6 +778,37 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 
 		AddEntityRefToArea( def, &portalAreas[i] );
 	}
+
+	// Code Modification - Wall Panels: after the areas, whose entities are found by their number. Like the areas they are
+	// put into their area directly, because their bounds lie inside the solid wall.
+	for ( i = 0 ; i < wallPanels.Num() ; i++ ) {
+		const wallPanel_t &panel = wallPanels[i];
+		if ( panel.area < 0 || panel.area >= numPortalAreas ) {
+			continue;
+		}
+		idRenderEntityLocal *def = new idRenderEntityLocal;
+		int index = entityDefs.FindNull();
+		if ( index == -1 ) {
+			index = entityDefs.Append( def );
+		} else {
+			entityDefs[index] = def;
+		}
+		def->index = index;
+		def->world = this;
+		def->wallPanelArea = panel.area;
+		def->parms.hModel = panel.model;
+		def->parms.customSkin = panel.skin;
+		def->parms.origin = panel.origin;
+		def->parms.axis = panel.axis;
+		def->parms.bounds = panel.model->Bounds();
+		def->referenceBounds = def->parms.bounds;
+		R_AxisToModelMatrix( def->parms.axis, def->parms.origin, def->modelMatrix );
+		for ( int j = 0 ; j < 4 ; j++ ) {
+			def->parms.shaderParms[j] = 1;
+		}
+		AddEntityRefToArea( def, &portalAreas[panel.area] );
+	}
+	// End of Code Modification - Wall Panels
 }
 
 /*
