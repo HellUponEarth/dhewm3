@@ -61,6 +61,10 @@ idCVar r_vkShadowRays( "r_vkShadowRays", "3", CVAR_RENDERER | CVAR_INTEGER | CVA
 	"most shadow rays per pixel: where more lights than this overlap, the brightest keep their own ray and the others "
 	"take turns, which adds a little noise there. 0 = one ray for every light", 0, 8, idCmdSystem::ArgCompletion_Integer<0,8> );
 // End of Code Modification - Fewer Shadow Rays
+// Code Modification - Shadow Memory: see lighting.comp. Costs nine buffer reads per 8x8 pixels and 1 MB at 1080p.
+idCVar r_vkShadowMemory( "r_vkShadowMemory", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"where the last frame found a light fully visible or fully blocked, only some pixels trace its shadow again; 0 = every pixel does" );
+// End of Code Modification - Shadow Memory
 idCVar r_vkShadowBias( "r_vkShadowBias", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: world units a shadow ray starts off its surface", 0.0f, 16.0f );
 idCVar r_vkShadowBiasScale( "r_vkShadowBiasScale", "0.001", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -80,6 +84,9 @@ idCVar r_vkLinearLight( "r_vkLinearLight", "1", CVAR_RENDERER | CVAR_BOOL,
 idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"soft shadows after the size of the lamp: hard ones from the flashlight, soft ones from big fixtures "
 	"(r_vkShadowSoftness 4 = as measured, 8 = twice as soft); 0 = r_vkShadowSoftness is the radius of every light" );
+// Code Modification - Flashlight Beam: a picture instead of the game's, same cost
+idCVar r_vkFlashlightBeam( "r_vkFlashlightBeam", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"the flashlight's beam looks like a real one: hot center, dim spill, the rings of its reflector; 0 = the game's own picture" );
 // Code Modification - Shadow Filter: about 0.4 ms at 1080p (an estimate, from the number of texture reads); 0 records
 // no pass, and the lighting pass writes the finished image as before
 idCVar r_vkShadowFilter( "r_vkShadowFilter", "24", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -127,6 +134,11 @@ typedef struct {
 	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity (stage 7)
 	float		ssao[4];		// Code Modification - Vulkan Renderer SSAO: radius, strength, multi bounce, most pixels
 	float		penumbra[4];	// Code Modification - Shadow Filter: pixels per unit at distance 1, widest blur in pixels
+	// Code Modification - Shadow Memory
+	float		prevViewProj[16];
+	uint32_t	shadowMemory[4];	// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
+	float		prevRenderSize[4];	// width, height, 1 = last frame's half holds something
+	// End of Code Modification - Shadow Memory
 } vkLightingConstants_t;
 
 const uint32_t VK_LIGHTING_SHADOWS		= 1;
@@ -168,6 +180,17 @@ static struct vkLightingState_t {	// Code Modification - Static Struct Names: a 
 	nvrhi::BufferHandle				tileLights;
 	uint64_t						tileLightsBytes;
 	nvrhi::rt::AccelStructHandle	emptyTlas;		// bound when there is no ray tracing world
+	// Code Modification - Shadow Memory: two halves, last frame's and this frame's
+	nvrhi::BufferHandle				shadowMemory;
+	uint32_t						shadowMemoryTiles;	// per half
+	uint64_t						shadowMemorySerial;	// frame that filled a half last
+	uint32_t						shadowMemoryHalf;
+	float							shadowPrevViewProj[16];
+	int								shadowPrevSize[2];
+	const void *					slotLight[32];		// which light has which bit (compared only, it may be gone)
+	int								slotStage[32];
+	uint64_t						slotSerial[32];		// frame it was last seen
+	// End of Code Modification - Shadow Memory
 
 	// window sized targets
 	nvrhi::TextureHandle			litImage;
@@ -289,8 +312,8 @@ void VK_Lighting_Init( void ) {
 	light.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	// Code Modification - Shadow Filter
-	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 1 ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 2 ) );
+	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );
 	vkl.filterCS = VK_LightingShader( "shadow_filter.comp", nvrhi::ShaderType::Compute );
 	nvrhi::BindingLayoutDesc filter = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
 	filter.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
@@ -309,6 +332,7 @@ void VK_Lighting_Init( void ) {
 		common->Warning( "Vulkan: the shadow filter couldn't be created, r_vkShadowFilter does nothing" );
 	}
 	// End of Code Modification - Shadow Filter
+	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );	// Code Modification - Shadow Memory
 	vkl.lightLayout = vkr.device->createBindingLayout( light );
 
 	nvrhi::BindingLayoutDesc composite = VK_LightingLayoutDesc( nvrhi::ShaderType::All );
@@ -403,6 +427,7 @@ void VK_Lighting_Shutdown( void ) {
 	vkl.constants = vkl.lightBuffer = vkl.tileLights = nullptr;
 	vkl.emptyTlas = nullptr;
 	vkl.litImage = vkl.ssdoRaw = vkl.ssdoBlurred = nullptr;
+	vkl.shadowMemory = nullptr;	// Code Modification - Shadow Memory
 	vkl.lightCapacity = 0;
 	vkl.tileLightsBytes = 0;
 	vkl.targetWidth = vkl.targetHeight = 0;
@@ -467,6 +492,11 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 		vkl.ssaoRaw = VK_LightingTarget( "SSAO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
 		vkl.ssaoBlurred = VK_LightingTarget( "SSAO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
 		// End of Code Modification - Vulkan Renderer SSAO
+		// Code Modification - Shadow Memory: made with the lit image, whose change also makes new binding sets
+		vkl.shadowMemoryTiles = (uint32_t)( ( ( vkr.width + 7 ) / 8 ) * ( ( vkr.height + 7 ) / 8 ) );
+		vkl.shadowMemory = VK_LightingBuffer( "shadow memory", (uint64_t)vkl.shadowMemoryTiles * 2 * 16, 16, true );
+		vkl.shadowMemorySerial = 0;
+		// End of Code Modification - Shadow Memory
 	}
 	if ( !vkl.lightBuffer || vkl.lightCapacity < (uint32_t)numLights ) {
 		vkl.lightCapacity = Max( 64u, (uint32_t)numLights * 2 );
@@ -615,9 +645,10 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 	}
 	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.litImage ) );
 	// Code Modification - Shadow Filter
-	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 1, vkl.unshadowed ) );
-	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkl.share[0] ) );
+	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkl.unshadowed ) );
+	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkl.share[0] ) );
 	// End of Code Modification - Shadow Filter
+	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkl.shadowMemory ) );	// Code Modification - Shadow Memory
 	vkl.lightSets[freeSlot] = vkr.device->createBindingSet( light, vkl.lightLayout );
 	vkl.lightSetTlas[freeSlot] = tlas;
 	return vkl.lightSets[freeSlot];
@@ -668,6 +699,72 @@ bool VK_LinearLight( void ) {
 	return r_vkLinearLight.GetBool();
 }
 // End of Code Modification - Linear Light
+// Code Modification - Shadow Memory: a light keeps its bit while it is in view. A bit is given to another light
+// only after eight frames, when nothing of the old one is left in the tiles. Without a free bit (more than 32
+// lights at once) the light is traced by every pixel, as before.
+static uint32_t VK_ShadowSlot( const void *light, int stage ) {
+	if ( !light || !r_vkShadowMemory.GetBool() || !VK_Backend_IsHistoryView() ) {
+		return 0;
+	}
+	int unused = -1;
+	for ( int i = 0; i < 32; i++ ) {
+		if ( vkl.slotLight[i] == light && vkl.slotStage[i] == stage && vkl.slotSerial[i] + 8 >= vkr.frameSerial ) {
+			vkl.slotSerial[i] = vkr.frameSerial;
+			return VK_LIGHT_HAS_SLOT | ( (uint32_t)i << VK_LIGHT_SLOT_SHIFT );
+		}
+		if ( unused < 0 && ( !vkl.slotLight[i] || vkl.slotSerial[i] + 8 < vkr.frameSerial ) ) {
+			unused = i;
+		}
+	}
+	if ( unused < 0 ) {
+		return 0;
+	}
+	vkl.slotLight[unused] = light;
+	vkl.slotStage[unused] = stage;
+	vkl.slotSerial[unused] = vkr.frameSerial;
+	return VK_LIGHT_HAS_SLOT | ( (uint32_t)unused << VK_LIGHT_SLOT_SHIFT );
+}
+// End of Code Modification - Shadow Memory
+
+// Code Modification - Flashlight Beam: what a cheap bulb and a dented reflector throw on a wall. Black at the rim, as the
+// light's volume ends there. The brightness of the middle is that of the game's picture, so monsters stay as visible.
+static void VK_FlashlightImage( idImage *image ) {
+	const int size = 256;
+	static byte data[size][size][4];
+	for ( int y = 0; y < size; y++ ) {
+		for ( int x = 0; x < size; x++ ) {
+			const float dx = ( x + 0.5f ) / size * 2.0f - 1.0f, dy = ( y + 0.5f ) / size * 2.0f - 1.0f;
+			const float angle = atan2f( dy, dx );
+			// the bulb sits a little off its axis: nothing is quite round
+			const float r = sqrtf( ( dx - 0.02f ) * ( dx - 0.02f ) + ( dy + 0.015f ) * ( dy + 0.015f ) ) * ( 1.0f + 0.018f * sinf( angle * 3.0f + 0.7f ) );
+			const float hot = expf( -r * r * 11.0f );
+			const float ring = expf( -Square( ( r - 0.47f ) / 0.055f ) ) * ( 0.8f + 0.2f * sinf( angle * 5.0f + 1.0f ) );
+			const float dark = expf( -Square( ( r - 0.34f ) / 0.06f ) );
+			const float facets = 0.008f * sinf( angle * 24.0f ) * idMath::ClampFloat( 0.0f, 1.0f, r * 3.0f );
+			float v = 0.46f + 0.54f * hot + 0.12f * ring - 0.04f * dark + facets;
+			const float rim = idMath::ClampFloat( 0.0f, 1.0f, ( 0.94f - r ) / 0.14f );
+			v = idMath::ClampFloat( 0.0f, 1.0f, v * rim * rim * ( 3.0f - 2.0f * rim ) );
+			// warm in the middle, colder in the spill
+			data[y][x][0] = (byte)idMath::FtoiFast( 255.0f * v );
+			data[y][x][1] = (byte)idMath::FtoiFast( 255.0f * v * ( 0.955f + 0.02f * ( 1.0f - hot ) ) );
+			data[y][x][2] = (byte)idMath::FtoiFast( 255.0f * v * ( 0.86f + 0.12f * ( 1.0f - hot ) ) );
+			data[y][x][3] = 255;
+		}
+	}
+	image->GenerateImage( (byte *)data, size, size, TF_LINEAR, false, TR_CLAMP_TO_ZERO, TD_HIGH_QUALITY );
+}
+
+idImage *VK_LightStageImage( const viewLight_t *vLight, idImage *image ) {
+	if ( !vLight->flashlight || !r_vkFlashlightBeam.GetBool() ) {
+		return image;
+	}
+	static idImage *beam = NULL;
+	if ( !beam ) {
+		beam = globalImages->ImageFromFunction( "_vkFlashlight", VK_FlashlightImage );
+	}
+	return beam;
+}
+// End of Code Modification - Flashlight Beam
 
 static const int VK_MAX_MIRRORED_LIGHTS = 64;	// Code Modification - Glass Reflections: every cache entry of a glass ray tests them all
 
@@ -764,6 +861,11 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			base.flags |= VK_LIGHT_FLASHLIGHT;
 		}
 		// End of Code Modification - Flashlight Beam
+		// Code Modification - Own Shadow
+		if ( vLight->held ) {
+			base.flags |= VK_LIGHT_HELD;
+		}
+		// End of Code Modification - Own Shadow
 		VK_CopyPlane( base.falloff, vLight->lightProject[3] );
 		// Code Modification - Light Volume Bounds: a scrolling or scaled light image must not move the volume
 		VK_CopyPlane( base.volumeS, vLight->lightProject[0] );
@@ -799,6 +901,12 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			vkGpuLight_t l = base;
 			for ( int c = 0; c < 3; c++ ) {
 				l.color[c] = r_lightScale.GetFloat() * regs[ stage->color.registers[c] ];
+				// Code Modification - Flashlight Beam: on a wall that other lamps light too, adding up linear light leaves
+				// less of the beam than the player is used to
+				if ( vLight->flashlight && VK_LinearLight() ) {
+					l.color[c] *= 1.3f;
+				}
+				// End of Code Modification - Flashlight Beam
 			}
 			if ( l.color[0] <= 0.0f && l.color[1] <= 0.0f && l.color[2] <= 0.0f ) {
 				continue;
@@ -813,10 +921,15 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			VK_CopyPlane( l.projectS, project[0] );
 			VK_CopyPlane( l.projectT, project[1] );
 			VK_CopyPlane( l.projectQ, project[2] );
-			l.projectionTexture = VK_LightTextureCode( stage->texture.image );
+			l.projectionTexture = VK_LightTextureCode( VK_LightStageImage( vLight, stage->texture.image ) );	// Code Modification - Flashlight Beam
 			// Code Modification - Lumen GI: the address stands for the light, nothing is read through it (render thread)
 			l.pad = ( (uint32_t)( (uintptr_t)vLight->lightDef >> 4 ) * 16u + (uint32_t)( s & 15 ) ) | 0x80000000u;
 			// End of Code Modification - Lumen GI
+			// Code Modification - Shadow Memory
+			if ( !mirrored && !( l.flags & VK_LIGHT_NO_SHADOWS ) ) {
+				l.flags |= VK_ShadowSlot( vLight->lightDef, s );
+			}
+			// End of Code Modification - Shadow Memory
 			vkl.lights.push_back( l );
 			vkl.lightBounds.push_back( bounds );	// Code Modification - Vulkan Renderer Stage 7
 			if ( (int)vkl.lights.size() >= maxLights ) {
@@ -1147,6 +1260,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	}
 	// the lit image is written by the row: pixels per unit from the vertical field of view
 	c.penumbra[0] = 0.5f * vkl.renderHeight * view->projectionMatrix[5];
+	c.penumbra[2] = cvarSystem->GetCVarBool( "g_ownShadow" ) ? 26.0f : 0.0f;	// Code Modification - Own Shadow
 	c.penumbra[1] = r_vkShadowFilter.GetFloat() * vkl.renderHeight / 1080.0f;
 	// End of Code Modification - Shadow Filter
 	c.options[1] = (uint32_t)vkr.frameSerial;
@@ -1168,6 +1282,25 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	c.ssao[2] = r_vkSSAOMultiBounce.GetBool() ? 1.0f : 0.0f;
 	c.ssao[3] = (float)r_vkSSAOMaxPixels.GetInteger();
 	// End of Code Modification - Vulkan Renderer SSAO
+
+	// Code Modification - Shadow Memory: only the main view, and only while it writes a half every frame
+	if ( r_vkShadowMemory.GetBool() && ( c.options[0] & VK_LIGHTING_SHADOWS ) && VK_Backend_IsHistoryView() ) {
+		const bool filled = vkl.shadowMemorySerial != 0 && vkl.shadowMemorySerial + 1 == vkr.frameSerial;
+		c.shadowMemory[0] = vkl.shadowMemoryHalf * vkl.shadowMemoryTiles;
+		vkl.shadowMemoryHalf ^= 1;
+		c.shadowMemory[1] = vkl.shadowMemoryHalf * vkl.shadowMemoryTiles;
+		c.shadowMemory[2] = (uint32_t)( ( vkr.width + 7 ) / 8 );
+		c.shadowMemory[3] = 1;
+		memcpy( c.prevViewProj, filled ? vkl.shadowPrevViewProj : c.viewProj, sizeof( c.prevViewProj ) );
+		c.prevRenderSize[0] = (float)( filled ? vkl.shadowPrevSize[0] : vkl.renderWidth );
+		c.prevRenderSize[1] = (float)( filled ? vkl.shadowPrevSize[1] : vkl.renderHeight );
+		c.prevRenderSize[2] = filled ? 1.0f : 0.0f;
+		memcpy( vkl.shadowPrevViewProj, c.viewProj, sizeof( vkl.shadowPrevViewProj ) );
+		vkl.shadowPrevSize[0] = vkl.renderWidth;
+		vkl.shadowPrevSize[1] = vkl.renderHeight;
+		vkl.shadowMemorySerial = vkr.frameSerial;
+	}
+	// End of Code Modification - Shadow Memory
 
 	int tilePass = VK_Graph_AddPass( "light tiles", VKQ_GRAPHICS, VK_LightTilePass, NULL );
 	// Code Modification - Vulkan Renderer Stage 7: GI and fog passes (world passes on the async queue)

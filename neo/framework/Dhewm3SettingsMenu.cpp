@@ -1722,6 +1722,13 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
+	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
+	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
+	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
 	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
 
@@ -1734,6 +1741,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),
 	CVarOption( "r_vkReliefAutoScale", "Relief Depth from Normal Maps", OT_FLOAT, 0.0f, 4.0f ),
 	// End of Code Modification - Texture Relief
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkMaterialShine", "Fitting Shine for Original Materials", OT_BOOL ),
+	CVarOption( "r_vkWetness", "Wet Floors and Damp Walls (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
 
 	CVarOption( "Renderer: Post-Processing" ),
@@ -1750,6 +1761,15 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkDOFFocusDistance", "Depth of Field Focus Distance (0 = auto focus)", OT_FLOAT, 0.0f, 2048.0f ),
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkSharpen", "Sharpen (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
+	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
+	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_vkVignette", "Vignette (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkFilmGrain", "Film Grain (0 = off)", OT_FLOAT, 0.0f, 0.2f ),
 	CVarOption( "r_vkChromaticAberration", "Chromatic Aberration (0 = off)", OT_FLOAT, 0.0f, 1.0f ),

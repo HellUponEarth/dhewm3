@@ -50,6 +50,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Licensee.h" // DG: for ID__DATE__
 
 #include "Game_local.h"
+#include "Horror.h"	// Code Modification - Horror Director
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
@@ -1066,6 +1067,8 @@ void idGameLocal::LocalMapRestart( ) {
 		}
 	}
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_ACTIVE;
 }
 
@@ -1258,6 +1261,8 @@ void idGameLocal::InitFromNewMap( const char *mapName, idRenderWorld *renderWorl
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_ACTIVE;
 }
@@ -1506,6 +1511,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_ACTIVE;
 
 	return true;
@@ -1565,6 +1572,8 @@ idGameLocal::MapShutdown
 */
 void idGameLocal::MapShutdown( void ) {
 	Printf( "----- Game Map Shutdown -----\n" );
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_SHUTDOWN;
 
@@ -2423,6 +2432,8 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 		// End of Code Modification - Gore
 
 		timer_events.Stop();
+
+		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
 		// free the player pvs
 		FreePlayerPVS();

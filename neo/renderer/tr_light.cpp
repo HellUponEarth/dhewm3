@@ -588,6 +588,7 @@ viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *light ) {
 	// End of Code Modification - Render Thread
 	// Code Modification - Lamp Sizes
 	vLight->flashlight = light->lightShader && idStr::FindText( light->lightShader->GetName(), "flashlight", false ) >= 0;
+	vLight->held = light->parms.lightId >= 100 && light->parms.lightId < 100 + 32;	// LIGHTID_VIEW_MUZZLE_FLASH + client number
 	vLight->lampRadius = R_LampRadius( light->parms, light->lightShader, vLight->flashlight );
 	// End of Code Modification - Lamp Sizes
 

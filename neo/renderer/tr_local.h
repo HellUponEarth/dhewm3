@@ -114,6 +114,7 @@ static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
 // Code Modification - Lumen GI: viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
 static const int	DSF_FOR_GLASS			= 8;
 static const int	DSF_FOR_GI				= 16;
+static const int	DSF_SCREEN				= 32;	// Code Modification - Glowing Screens: shaderRegisters is the mean colour (3 floats)
 // End of Code Modification - Lumen GI
 static const int	DSF_PROJECTED_DECAL		= 4; // Code Modification - Decal Order: decals made during play (ModelDecal.cpp)
 
@@ -405,6 +406,7 @@ typedef struct viewLight_s {
 	// Code Modification - Lamp Sizes: size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
 	float					lampRadius;
 	bool					flashlight;
+	bool					held;				// fixed to the player: his own hands and gun stand right in front of it
 	// End of Code Modification - Lamp Sizes
 } viewLight_t;
 
@@ -1825,6 +1827,7 @@ TR_GUISURF
 
 void R_SurfaceToTextureAxis( const srfTriangles_t *tri, idVec3 &origin, idVec3 axis[3] );
 void R_RenderGuiSurf( idUserInterface *gui, drawSurf_t *drawSurf );
+void R_NoteScreenGlow( const idUserInterface *gui );	// Code Modification - Glowing Screens
 
 /*
 =============================================================

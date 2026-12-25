@@ -425,7 +425,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 			continue;
 		}
 		memset( &din, 0, sizeof( din ) );
-		din.lightImage = lightStage->texture.image;
+		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );	// Code Modification - Flashlight Beam
 		for ( int i = 0; i < 4; i++ ) {
 			din.lightProjection[i] = idVec4( lightProject[i][0], lightProject[i][1], lightProject[i][2], lightProject[i][3] );
 		}

@@ -613,7 +613,8 @@ typedef struct {
 	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
 	uint32_t	vtBase;
 	uint32_t	vtInfo;
-	uint32_t	vtPad[2];
+	uint32_t	wetness;			// Code Modification - Wet Rooms: unorm16 water on floors | unorm16 on walls << 16
+	uint32_t	sheen;				// Code Modification - Living Flesh: unorm16 wet film on flesh and eyes
 	// End of Code Modification - Vulkan Renderer Stage 12
 } vkGpuSurface_t;
 typedef char vkGpuSurfaceSizeCheck_t[sizeof( vkGpuSurface_t ) == 288 ? 1 : -1];	// Code Modification - Vulkan Renderer Stage 12: std430 size of Surface
@@ -875,11 +876,18 @@ const uint32_t VK_LIGHT_NO_SHADOWS		= 2;
 const uint32_t VK_LIGHT_NO_SPECULAR		= 4;
 const uint32_t VK_LIGHT_PARALLEL		= 8;
 const uint32_t VK_LIGHT_WORLD_SHADOWS	= 32;	// Code Modification - Quake 4 Vulkan: only world geometry casts shadows
+// Code Modification - Shadow Memory: bits 27 to 31 are the light's bit in the shadow masks of a tile
+const uint32_t VK_LIGHT_HAS_SLOT		= 1u << 26;
+const uint32_t VK_LIGHT_SLOT_SHIFT		= 27;
+// End of Code Modification - Shadow Memory
 
+const uint32_t VK_LIGHT_HELD			= 128;	// Code Modification - Own Shadow: carried by the player
 const uint32_t VK_LIGHT_FLASHLIGHT		= 64;	// Code Modification - Flashlight Beam: the player's, for whoever has to pick lights
 
 // Code Modification - Lamp Sizes: the radius that soft shadows of this light use (r_vkLampSizes, r_vkShadowSoftness)
 float					VK_LampRadius( const viewLight_t *vLight );
+// Code Modification - Flashlight Beam: the picture a light stage throws (r_vkFlashlightBeam)
+idImage *				VK_LightStageImage( const viewLight_t *vLight, idImage *image );
 // Code Modification - Linear Light: r_vkLinearLight
 bool					VK_LinearLight( void );
 

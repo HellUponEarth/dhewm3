@@ -50,6 +50,13 @@ const uint LIGHT_NO_SHADOWS		= 2u;
 const uint LIGHT_NO_SPECULAR	= 4u;
 const uint LIGHT_PARALLEL		= 8u;
 
+// Code Modification - Shadow Memory: the light's bit in the masks of a tile, when it has one
+const uint LIGHT_FLASHLIGHT		= 64u;	// Code Modification - Flashlight Beam
+const uint LIGHT_HELD			= 128u;	// Code Modification - Own Shadow: carried by the player
+const uint LIGHT_HAS_SLOT		= 1u << 26u;
+const uint LIGHT_SLOT_SHIFT		= 27u;
+// End of Code Modification - Shadow Memory
+
 const uint LIGHT_TILE			= 16u;	// pixels per light tile side
 
 // per view constants of the lighting passes, std140. Mirrors vkLightingConstants_t in vk_lighting.cpp.
@@ -64,7 +71,13 @@ struct LightingConstants {
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: most shadow rays per pixel, 0 = one per light
 	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
 	vec4	ssao;				// Code Modification - Vulkan Renderer SSAO: x: radius, y: strength, z: multi bounce, w: most pixels
-	vec4	penumbra;			// Code Modification - Shadow Filter: x: render pixels per world unit at view distance 1, y: widest blur in pixels
+	vec4	penumbra;			// Code Modification - Shadow Filter: x: render pixels per world unit at view distance 1, y: widest blur in pixels,
+								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow
+	// Code Modification - Shadow Memory
+	mat4	prevViewProj;		// last frame's viewProj, without jitter differences that matter at tile size
+	uvec4	shadowMemory;		// first tile of last frame's half, of this frame's half, tiles per row, 1 = in use
+	vec4	prevRenderSize;		// width, height of last frame, 1 = last frame's half holds something
+	// End of Code Modification - Shadow Memory
 };
 
 const uint LIGHTING_SHADOWS		= 1u;

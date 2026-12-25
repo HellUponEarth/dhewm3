@@ -115,6 +115,7 @@ typedef struct {
 
 	GLint					minFilter, magFilter, wrapS, wrapT;
 	float					anisotropy;
+	float	average[4];		// Code Modification - Glowing Screens: mean colour of the picture, all 0 = not known
 } vkTexObj_t;
 
 typedef struct {
@@ -346,6 +347,16 @@ int VK_GLEmu_TextureSlot( unsigned int texnum ) {
 	}
 	return vkTextures[texnum]->slot;
 }
+
+// Code Modification - Glowing Screens
+void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
+	const vkTexObj_t *obj = texnum > 0 && texnum < (unsigned int)vkTextures.Num() ? vkTextures[texnum] : NULL;
+	const bool known = obj && ( obj->average[0] != 0.0f || obj->average[1] != 0.0f || obj->average[2] != 0.0f || obj->average[3] != 0.0f );
+	for ( int c = 0; c < 4; c++ ) {
+		color[c] = known ? obj->average[c] : ( c == 3 ? 1.0f : 0.5f );
+	}
+}
+// End of Code Modification - Glowing Screens
 // End of Code Modification - Texture Streaming
 
 static float VK_HalfToFloat( unsigned short h ) {
@@ -844,6 +855,50 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 }
 // End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
 
+// Code Modification - Glowing Screens: what a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
+// hundred samples of the largest level, so it costs nothing worth measuring.
+static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, int height ) {
+	const int stepX = Max( 1, width / 16 ), stepY = Max( 1, height / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < height; y += stepY ) {
+		for ( int x = stepX / 2; x < width; x += stepX, count++ ) {
+			const byte *p = rgba + ( y * width + x ) * 4;
+			for ( int c = 0; c < 4; c++ ) {
+				sum[c] += p[c];
+			}
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / ( 255.0f * count );
+	}
+}
+
+// BC1 and BC3: the middle of each block's end colours. BC7 keeps the grey it started with.
+static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes ) {
+	const int bw = ( width + 3 ) / 4, bh = ( height + 3 ) / 4;
+	const int stepX = Max( 1, bw / 16 ), stepY = Max( 1, bh / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < bh; y += stepY ) {
+		for ( int x = stepX / 2; x < bw; x += stepX, count++ ) {
+			const byte *block = data + ( y * bw + x ) * blockBytes;
+			const byte *colors = blockBytes == 16 ? block + 8 : block;
+			for ( int e = 0; e < 2; e++ ) {
+				const int c = colors[e * 2] | ( colors[e * 2 + 1] << 8 );
+				sum[0] += ( c >> 11 ) * ( 0.5f / 31.0f );
+				sum[1] += ( ( c >> 5 ) & 63 ) * ( 0.5f / 63.0f );
+				sum[2] += ( c & 31 ) * ( 0.5f / 31.0f );
+			}
+			sum[3] += blockBytes == 16 ? ( block[0] + block[1] ) * ( 0.5f / 255.0f ) : 1.0f;
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / count;
+	}
+}
+// End of Code Modification - Glowing Screens
+
 // Code Modification - Image Load Profiling: times every upload for imageLoadStats
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels );
@@ -878,6 +933,11 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 	if ( pixels ) {
 		byte *rgba = (byte *)Mem_Alloc( width * height * depth * 4 );
 		VK_ConvertPixels( rgba, pixels, width, height, depth, format, type );
+		// Code Modification - Glowing Screens
+		if ( level == 0 ) {
+			VK_AverageOfPixels( obj, rgba, width, height );
+		}
+		// End of Code Modification - Glowing Screens
 		// Code Modification - Vulkan Texture Compression
 		if ( encode ) {
 			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
@@ -919,6 +979,11 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 	}
 	int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
 	if ( data && imageSize >= needed ) {
+		// Code Modification - Glowing Screens
+		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
+			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes );
+		}
+		// End of Code Modification - Glowing Screens
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, 1, (const byte *)data, fmt.blockBytes );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {

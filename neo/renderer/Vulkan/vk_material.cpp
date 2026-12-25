@@ -42,6 +42,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
+// Code Modification - Material Shine: a few instructions per pixel, and fewer reflection rays: matte surfaces trace none
+idCVar r_vkMaterialShine( "r_vkMaterialShine", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"materials without a roughness map get their roughness from the specular map, and distant bumps stop glittering; "
+	"0 = every original material reflects like a mirror" );
+// End of Code Modification - Material Shine
 idCVar r_vkVRCS( "r_vkVRCS", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark "
 	"or fast moving tiles); 0 shades every pixel" );
@@ -796,6 +801,7 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	// End of Code Modification - Vulkan Renderer Stage 12
 	// Code Modification - Texture Streaming: the history view reports which texture sizes it sampled
 	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
+	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;	// Code Modification - Material Shine
 	// End of Code Modification - Texture Streaming
 	VK_EnsureMaterialSets();
 

@@ -81,6 +81,11 @@ static const originalValue_t originalValues[] = {
 	{ "g_aimAssist", "0" },
 	{ "g_physicsJolt", "0" },
 	{ "g_hitmarker", "0" },
+	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
+	{ "g_lampFailures", "0" },
+	{ "g_livingMonsters", "0" },
+	{ "g_flashlightLag", "0" },
+	// End of Code Modification - Scarier Visuals
 };
 
 bool Com_OriginalDoom3( void ) {

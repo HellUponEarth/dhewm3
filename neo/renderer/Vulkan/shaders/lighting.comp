@@ -120,8 +120,8 @@ layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D litImage;	//
 // Code Modification - Shadow Filter: with LIGHTING_FILTER the lit image leaves out the light of the shadowed lamps. It goes
 // here as if nothing blocked it, and what the shadow rays let through as a share of it: filtering the share smooths
 // the penumbras and leaves the textures alone.
-layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D unshadowed;
-layout( set = 0, binding = 386, rgba16f ) uniform writeonly image2D shadowShare;	// rgb share, a penumbra width in pixels
+layout( set = 0, binding = 386, rgba16f ) uniform writeonly image2D unshadowed;
+layout( set = 0, binding = 387, rgba16f ) uniform writeonly image2D shadowShare;	// rgb share, a penumbra width in pixels
 
 struct Lit {
 	vec3	rest;		// everything, or everything but the shadowed lamps
@@ -132,6 +132,83 @@ struct Lit {
 
 shared uint sharedIds[64];
 shared Lit sharedLit[64];
+
+// Code Modification - Shadow Memory ////////////////////////////////////////////////////////////////
+// Most of the screen is far from any shadow's edge, yet every pixel there asked every frame whether each light reaches it.
+// Each 8x8 tile remembers what its rays found: which lights some ray reached, for which some ray was blocked. Where last
+// frame's tile and its neighbours all agree about a light, two of its eight rows check it (four with coarse shading) and
+// the others take the known answer. As soon as one check disagrees, or the edge comes within a tile, every pixel traces again,
+// and goes on for three frames after the last disagreement, so that shadows too thin for the checks to hit every time are not lost.
+struct ShadowTile {
+	uint	lit;
+	uint	blocked;
+	uint	mixedLow;	// 2 bit countdown per light since its last disagreement
+	uint	mixedHigh;
+};
+layout( std430, set = 0, binding = 385 ) buffer ShadowMemory { ShadowTile shadowTiles[]; };
+
+shared uint sharedReached;		// what this frame's rays found
+shared uint sharedBlocked;
+shared uint sharedKnownLit;		// what last frame's tiles agree on
+shared uint sharedKnownDark;
+shared uint sharedMixedLow;
+shared uint sharedMixedHigh;
+uint reachedBits = 0u;
+uint blockedBits = 0u;
+
+// where the tile was last frame. Its own movement is unknown; the neighbours and the checks cover that.
+void ReadShadowMemory( ivec2 center ) {
+	sharedKnownLit = 0u;
+	sharedKnownDark = 0u;
+	sharedMixedLow = 0u;
+	sharedMixedHigh = 0u;
+	if ( lc.shadowMemory.w == 0u || lc.prevRenderSize.z == 0.0 ) {
+		return;
+	}
+	center = min( center, ivec2( lc.renderSize.xy ) - 1 );
+	float w = texelFetch( viewDepth, center, 0 ).r;
+	if ( w <= 0.0 ) {
+		return;
+	}
+	vec4 clip = lc.prevViewProj * vec4( ReconstructPosition( PixelToNdc( center ), w ), 1.0 );
+	if ( clip.w <= 0.0 ) {
+		return;
+	}
+	vec2 pixel = vec2( clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5 ) * lc.prevRenderSize.xy;
+	ivec2 tiles = ( ivec2( lc.prevRenderSize.xy ) + 7 ) / 8;
+	ivec2 tile = ivec2( floor( pixel / 8.0 ) );
+	if ( any( lessThan( tile, ivec2( 0 ) ) ) || any( greaterThanEqual( tile, tiles ) ) ) {
+		return;
+	}
+	uint lit = 0u, blocked = 0u, mixed = 0u, seen = 0u;
+	for ( int y = -1; y <= 1; y++ ) {
+		for ( int x = -1; x <= 1; x++ ) {
+			ivec2 t = clamp( tile + ivec2( x, y ), ivec2( 0 ), tiles - 1 );
+			uint at = lc.shadowMemory.x + uint( t.y ) * lc.shadowMemory.z + uint( t.x );
+			uint tl = shadowTiles[at].lit, tb = shadowTiles[at].blocked, m0 = shadowTiles[at].mixedLow, m1 = shadowTiles[at].mixedHigh;
+			lit |= tl;
+			blocked |= tb;
+			mixed |= m0 | m1;
+			if ( x == 0 && y == 0 ) {
+				seen = tl | tb;
+				sharedMixedLow = m0;
+				sharedMixedHigh = m1;
+			}
+		}
+	}
+	sharedKnownLit = seen & lit & ~blocked & ~mixed;
+	sharedKnownDark = seen & blocked & ~lit & ~mixed;
+}
+
+void WriteShadowMemory() {
+	uint at = lc.shadowMemory.y + gl_WorkGroupID.y * lc.shadowMemory.z + gl_WorkGroupID.x;
+	uint disagree = sharedReached & sharedBlocked;
+	// countdown 3, 2, 1, 0
+	uint low = ( sharedMixedHigh & ~sharedMixedLow ) | disagree;
+	uint high = ( sharedMixedHigh & sharedMixedLow ) | disagree;
+	shadowTiles[at] = ShadowTile( sharedReached, sharedBlocked, low, high );
+}
+// End of Code Modification - Shadow Memory //////////////////////////////////////////////////////////
 
 // Code Modification - Vulkan Renderer Stage 6: the shadow rays and the specular table are shared with the
 // forward interaction pass (rt_shadow.glsl)
@@ -153,12 +230,33 @@ float TraceLight( Light l, vec3 p, vec3 rayOrigin, float noise, inout float penu
 		float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * radius;
 		target += ( t * cos( a ) + b * sin( a ) ) * r;
 	}
+	// Code Modification - Own Shadow: the player's body is a shadow caster (g_showPlayerShadow). His own lamp is not
+	// blocked by the hand and gun around it, and the gun in view, which hangs in front of the body, not by the body
+	float bodySize = lc.penumbra.z;
+	if ( bodySize > 0.0 ) {
+		vec3 toLamp = target - rayOrigin;
+		float reach = length( toLamp );
+		if ( ( l.flags & LIGHT_HELD ) != 0u ) {
+			target -= toLamp * min( bodySize / max( reach, 1.0 ), 0.9 );
+		}
+		if ( distance( p, lc.viewOrigin.xyz ) < bodySize ) {
+			rayOrigin += toLamp * min( 2.5 * bodySize / max( reach, 1.0 ), 0.9 );
+		}
+	}
+	// End of Code Modification - Own Shadow
 	float blocker;
 	float visible = TraceShadowBlocker( rayOrigin, target, ShadowMaskOfLight( l.flags ), blocker );	// Code Modification - Quake 4 Vulkan: casters by light
 	if ( visible <= 0.0 ) {
 		// similar triangles: narrow where the caster touches the surface, wide where it stands closer to the lamp
 		penumbra = max( penumbra, 2.0 * radius * blocker / max( 1.0 - blocker, 0.05 ) );
 	}
+	// Code Modification - Shadow Memory
+	if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
+		uint bit = 1u << ( l.flags >> LIGHT_SLOT_SHIFT );
+		reachedBits |= visible > 0.0 ? bit : 0u;
+		blockedBits |= visible > 0.0 ? 0u : bit;
+	}
+	// End of Code Modification - Shadow Memory
 	return visible;
 }
 
@@ -256,6 +354,13 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 	vec4 pickedColor = vec4( 0.0 );
 	uint pickedLight = 0u;
 	// End of Code Modification - Fewer Shadow Rays
+	// Code Modification - Shadow Memory: the pixels that check take turns, so each one does within four frames. They are two
+	// neighbouring rows, which the graphics card runs together: spread out, every group of pixels would wait for some ray.
+	uint row = ( uint( pixel.y ) >> 1u ) & 3u;
+	bool checks = numPixels > 1u ? ( ( row + lc.options.y ) & 1u ) == 0u : row == ( ( lc.options.y * 2u + ( ( lc.options.y >> 1u ) & 1u ) ) & 3u );
+	uint knownLit = checks ? 0u : sharedKnownLit;
+	uint knownDark = checks ? 0u : sharedKnownDark;
+	// End of Code Modification - Shadow Memory
 	for ( uint i = 0u; i < count; i++ ) {
 		Light l = lights[tileLights[base + 1u + i]];
 		if ( pixel.x < l.rect.x || pixel.x > l.rect.z || pixel.y < l.rect.y || pixel.y > l.rect.w ) {
@@ -310,6 +415,23 @@ Lit LightPixel( ivec2 pixel, uint numPixels ) {	// Code Modification - Shadow Fi
 			color *= linear ? ToLinear( contactShadow ) : contactShadow;	// Code Modification - Linear Light
 		}
 		if ( ( lc.options.x & LIGHTING_SHADOWS ) != 0u && ( l.flags & LIGHT_NO_SHADOWS ) == 0u ) {
+			// Code Modification - Shadow Memory: known answers cost no ray, which leaves the budget to the lights in question
+			if ( ( l.flags & LIGHT_HAS_SLOT ) != 0u ) {
+				uint bit = 1u << ( l.flags >> LIGHT_SLOT_SHIFT );
+				// Code Modification - Shadow Filter: into the same sums as the traced ones, or the share would jump where
+				// a tile that knows a light meets one that traces it
+				if ( ( knownLit & bit ) != 0u ) {
+					open += color;
+					passed += color;
+					continue;
+				}
+				if ( ( knownDark & bit ) != 0u ) {
+					open += color;
+					// End of Code Modification - Shadow Filter
+					continue;
+				}
+			}
+			// End of Code Modification - Shadow Memory
 			// Code Modification - Fewer Shadow Rays
 			if ( rayBudget > 0u ) {
 				float brightness = max( color.r, max( color.g, color.b ) );
@@ -418,6 +540,14 @@ void main() {
 	if ( ( lc.options.x & LIGHTING_VRCS ) != 0u ) {
 		rate = uvec2( texelFetch( tileRates, ivec2( gl_WorkGroupID.xy ), 0 ).rg + 0.5 ) + 1u;
 	}
+	// Code Modification - Shadow Memory
+	if ( i == 0u ) {
+		sharedReached = 0u;
+		sharedBlocked = 0u;
+		ReadShadowMemory( ivec2( gl_WorkGroupID.xy * 8u ) + 4 );
+	}
+	memoryBarrierShared();
+	// End of Code Modification - Shadow Memory
 	barrier();
 
 	uvec2 leaderLocal = local & ~( rate - 1u );
@@ -432,8 +562,22 @@ void main() {
 	if ( shade ) {
 		lit = LightPixel( pixel, leader == i ? rate.x * rate.y : 1u );
 		sharedLit[i] = lit;
+		// Code Modification - Shadow Memory
+		if ( reachedBits != 0u ) {
+			atomicOr( sharedReached, reachedBits );
+		}
+		if ( blockedBits != 0u ) {
+			atomicOr( sharedBlocked, blockedBits );
+		}
+		// End of Code Modification - Shadow Memory
 	}
+	memoryBarrierShared();
 	barrier();
+	// Code Modification - Shadow Memory
+	if ( i == 0u && lc.shadowMemory.w != 0u ) {
+		WriteShadowMemory();
+	}
+	// End of Code Modification - Shadow Memory
 	if ( !inside ) {
 		return;
 	}

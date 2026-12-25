@@ -300,7 +300,8 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	{ "vkBloom", "Bloom", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.25f, true,
 		"Bright lights bleed a soft glow into their surroundings. GPU cost: low." },
-	{ "vkAutoExposure", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, false,
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "vkEyes", "Eye adaptation", NULL, GFX_SLIDER_STRENGTH, "Speed", 0.4f, true,
 		"The exposure adapts to the scene brightness, like eyes getting used to the dark.\n"
 		"Speed sets how fast it adapts. GPU cost: very low." },
 	{ "vkMotionBlur", "Motion blur", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.29f, true,
@@ -316,7 +317,8 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"Vignette, film grain and a little chromatic aberration. GPU cost: very low." },
 	// End of Code Modification - Launcher Vulkan Renderer
 	// Code Modification - Subsurface Scattering
-	{ "subsurface", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f, false,
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "skinLight", "Skin subsurface scattering", NULL, GFX_SLIDER_STRENGTH, "Strength", 0.5f, true,
 		"Light bleeds softly into skin (faces, hands, flesh), with red reaching furthest, instead of\n"
 		"the hard plastic look. Clothes and armor stay sharp. Strength sets how much light scatters.\n"
 		"GPU cost: low (only skin pixels do work)." },
@@ -333,8 +335,9 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 		"CPU cost: low, only where a map has simulated liquids." },
 	{ "cloth", "Cloth", NULL, GFX_SLIDER_NONE, NULL, 0, false,
 		"Simulated cloth (banners, flags) where a map or mod places it. CPU cost: low." },
-	{ "procAnim", "Procedural animation", NULL, GFX_SLIDER_NONE, NULL, 0, false,
-		"Monsters flinch from hits and turn their head and upper body towards their target,\n"
+	// Code Modification - Scarier Visuals: on by default now. New key, so a choice saved while it was off by default is ignored once
+	{ "livingMonsters", "Living monsters", NULL, GFX_SLIDER_NONE, NULL, 0, true,
+		"Monsters breathe, flinch from hits and turn their head and upper body towards their target,\n"
 		"on top of their normal animations. Single player only. CPU cost: very low." },
 	// Code Modification - CPU Cores Default: on by default. The key was "jobs"; under the new one a choice saved while it was off by
 	// default is ignored once.
@@ -1324,7 +1327,7 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );
 	GFX_SET( "g_cloth", g[ GFX_CLOTH ].on ? "1" : "0" );
-	GFX_SET( "g_proceduralAnim", g[ GFX_PROCANIM ].on ? "1" : "0" );
+	GFX_SET( "g_livingMonsters", g[ GFX_PROCANIM ].on ? "1" : "0" );
 
 	// --- performance ---
 	GFX_SET( "com_jobs", g[ GFX_JOBS ].on ? "1" : "0" );

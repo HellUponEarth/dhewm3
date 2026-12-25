@@ -61,7 +61,9 @@ If you have questions concerning this license or the applicable additional terms
 #include <nvrhi/nvrhi.h>
 
 #include "sys/platform.h"
+#include "framework/GameProfile.h"	// Code Modification - Mood
 #include "renderer/tr_local.h"
+#include "renderer/RenderWorld_local.h"	// Code Modification - Mood: mapName
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -99,9 +101,20 @@ idCVar r_vkToneMapKnee( "r_vkToneMapKnee", "0.8", CVAR_RENDERER | CVAR_FLOAT | C
 	"r_vkToneMap 2: brightness where the highlight roll off starts", 0.5f, 1.0f );
 // Configs archive every cvar, so a changed default would never reach an existing config: this version moves
 // the look cvars of older configs to the new defaults once.
+// Code Modification - Mood: a few instructions in the tone map pass
+idCVar r_vkLevelTint( "r_vkLevelTint", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"colour of the shadows by level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off", 0.0f, 3.0f );
+idCVar r_vkFearEffects( "r_vkFearEffects", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"colours drain and the edges close in when you are badly hurt or something is right on you: 0 = off, 1 = strong", 0.0f, 1.0f );
+// set by the game every frame, 0..1 (Horror.cpp)
+idCVar r_vkFear( "r_vkFear", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_NOCHEAT, "internal: how afraid the player is right now", 0.0f, 1.0f );
+idCVar r_vkCinematicDOF( "r_vkCinematicDOF", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"depth of field in cutscenes only (about 0.4 ms there, nothing during play); r_vkDOF turns it on everywhere" );
+// End of Code Modification - Mood
 static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
 	"internal: version of the default look settings this config was moved to" );
 extern idCVar r_vkGIIntensity;
+extern idCVar r_sss;	// Code Modification - Mood
 extern idCVar r_vkShadowSoftness;
 extern idCVar r_vkDynResMin;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
 // End of Code Modification - Vulkan Renderer Doom Look
@@ -183,6 +196,8 @@ typedef struct {
 	float		shaftColor[4][4];	// tint
 	float		edgeAA[4];			// on, threshold, smallest contrast, sub pixel
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	float		mood[4];			// Code Modification - Mood: tint, on
+	float		fear[4];			// Code Modification - Mood: fear, heart beat, time
 } vkPostConstants_t;
 
 // Code Modification - Vulkan Renderer DOF God Rays Edge AA: push constants of the half resolution passes
@@ -257,6 +272,10 @@ static struct {
 	nvrhi::BufferHandle				focus;
 	bool							clearFocus;
 	bool							useDof, useShafts, useEdgeAA;
+	// Code Modification - Mood
+	bool							cinematicDof;
+	float							mood[4], fear[4];
+	// End of Code Modification - Mood
 	int								numShaftSources;
 	float							shaftSource[VK_POST_MAX_SHAFT_SOURCES][4];
 	float							shaftColor[VK_POST_MAX_SHAFT_SOURCES][4];
@@ -501,6 +520,20 @@ void VK_Post_Init( void ) {
 	}
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	// End of Code Modification - Vulkan Renderer Doom Look
+	// Code Modification - Mood: version 3 turns on what was built but off: skin that lets light through, eye adaptation
+	// (darkens only: r_vkExposureMax stays 1) and a little grain
+	if ( r_vkLookVersion.GetInteger() < 3 ) {
+		r_vkAutoExposure.SetBool( true );
+		r_vkExposureMin.SetFloat( Max( r_vkExposureMin.GetFloat(), 0.7f ) );
+		r_vkExposureMax.SetFloat( Min( r_vkExposureMax.GetFloat(), 1.0f ) );
+		if ( r_vkFilmGrain.GetFloat() == 0.0f ) {
+			r_vkFilmGrain.SetFloat( 0.15f );
+		}
+		r_sss.SetBool( true );
+		r_vkLookVersion.SetInteger( 3 );
+		common->Printf( "Vulkan: look settings version 3 (r_sss 1, r_vkAutoExposure 1, r_vkFilmGrain 0.15)\n" );
+	}
+	// End of Code Modification - Mood
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -768,6 +801,38 @@ void VK_Post_SceneRect( int rect[4] ) {
 	memcpy( rect, vkpp.sceneRect, sizeof( vkpp.sceneRect ) );
 }
 
+// Code Modification - Mood: brightness neutral: it moves the hue of the shadows, not how dark they are
+static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
+	static const struct levelTint_t { const char *part; float r, g, b; } tints[] = {
+		{ "hell", 1.16f, 0.95f, 0.88f },	// also hell1 and hellhole
+		{ "alphalabs", 0.94f, 1.03f, 0.99f },
+		{ "enpro", 1.05f, 1.01f, 0.88f },
+		{ "recycling", 0.99f, 1.04f, 0.86f },
+		{ "comm", 0.92f, 1.01f, 1.10f },
+		{ "delta", 0.90f, 1.02f, 1.10f },
+		{ "monorail", 0.96f, 1.01f, 1.06f },
+		{ "site3", 1.07f, 0.99f, 0.90f },
+		{ "caverns", 1.07f, 0.99f, 0.90f },
+		{ "cpu", 0.93f, 1.02f, 1.07f },
+		{ "mars_city2", 0.97f, 1.01f, 1.02f },
+	};
+	tint[0] = tint[1] = tint[2] = 1.0f;
+	for ( int i = 0; i < (int)( sizeof( tints ) / sizeof( tints[0] ) ); i++ ) {
+		if ( map.Find( tints[i].part, false ) >= 0 ) {
+			const float amount = 0.5f * r_vkLevelTint.GetFloat();	// 1 = a hint, the table holds the full colour
+			tint[0] = Max( 0.0f, 1.0f + ( tints[i].r - 1.0f ) * amount );
+			tint[1] = Max( 0.0f, 1.0f + ( tints[i].g - 1.0f ) * amount );
+			tint[2] = Max( 0.0f, 1.0f + ( tints[i].b - 1.0f ) * amount );
+			const float lum = 0.2126f * tint[0] + 0.7152f * tint[1] + 0.0722f * tint[2];
+			for ( int c = 0; c < 3; c++ ) {
+				tint[c] /= Max( lum, 0.1f );
+			}
+			return;
+		}
+	}
+}
+// End of Code Modification - Mood
+
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.active = false;
 	if ( !vkpp.initialized || !historyView || !r_vkPost.GetBool() || r_vkShowVisBuffer.GetInteger() != 0
@@ -829,7 +894,19 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 
 	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	VK_Post_FindShaftSources( view );
-	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool(), r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool() );
+	// Code Modification - Mood: cameras of cutscenes have the view id 0, players theirs. The render thread reads the copies.
+	// While nothing is tinted and nobody is afraid the shader skips all of it.
+	vkpp.cinematicDof = !r_vkDOF.GetBool() && r_vkCinematicDOF.GetBool() && view->renderView.viewID == 0 && Com_IsDoom3Profile()
+		&& cvarSystem->GetCVarBool( "g_inCutscene" );
+	VK_Post_LevelTint( view->renderWorld->mapName, vkpp.mood );
+	vkpp.fear[0] = idMath::ClampFloat( 0.0f, 1.0f, r_vkFear.GetFloat() ) * r_vkFearEffects.GetFloat();
+	vkpp.fear[2] = view->renderView.time * 0.001f;
+	// two beats close together, then a pause; faster the worse it is
+	const float beat = fmodf( vkpp.fear[2] * ( 1.0f + 0.7f * vkpp.fear[0] ), 1.0f );
+	vkpp.fear[1] = Max( expf( -Square( ( beat - 0.15f ) / 0.07f ) ), 0.7f * expf( -Square( ( beat - 0.4f ) / 0.08f ) ) );
+	vkpp.mood[3] = r_vkLevelTint.GetFloat() > 0.0f || vkpp.fear[0] > 0.0f ? 1.0f : 0.0f;
+	// End of Code Modification - Mood
+	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool() );
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	vkpp.active = true;
@@ -922,7 +999,9 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit ) {
 	c.sizes[2] = (float)vkr.width;
 	c.sizes[3] = (float)vkr.height;
 	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
-	vkpp.useDof = lit && r_vkDOF.GetBool() && r_vkDOFStrength.GetFloat() > 0.0f;
+	memcpy( c.mood, vkpp.mood, sizeof( c.mood ) );	// Code Modification - Mood
+	memcpy( c.fear, vkpp.fear, sizeof( c.fear ) );
+	vkpp.useDof = lit && ( r_vkDOF.GetBool() || vkpp.cinematicDof ) && r_vkDOFStrength.GetFloat() > 0.0f;
 	vkpp.useShafts = lit && r_vkGodRays.GetFloat() > 0.0f && vkpp.numShaftSources > 0;
 	vkpp.useEdgeAA = r_vkEdgeAA.GetBool();
 	// the targets were made in VK_Post_BeginView (on the thread that makes resources)

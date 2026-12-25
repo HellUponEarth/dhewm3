@@ -26,6 +26,8 @@ struct PostConstants {
 	vec4	shaftColor[4];	// rgb: tint (brightest channel 1)
 	vec4	edgeAA;			// x: on, y: contrast threshold, z: smallest contrast, w: sub pixel blend
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	vec4	mood;			// Code Modification - Mood: rgb: tint of the shadows, w: 1 = tint or fear on
+	vec4	fear;			// Code Modification - Mood: x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
 };
 
 layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };

@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __GAME_WEAPON_H__
 #define __GAME_WEAPON_H__
 
+#include "idlib/math/Quat.h"	// Code Modification - Flashlight Beam
 #include "script/Script_Thread.h"
 #include "Entity.h"
 #include "Light.h"
@@ -313,6 +314,8 @@ private:
 	void					MuzzleFlashLight( void );
 	void					MuzzleRise( idVec3 &origin, idMat3 &axis );
 	void					UpdateNozzleFx( void );
+	idQuat					flashLagQuat;	// Code Modification - Flashlight Beam: not saved
+	int						flashLagTime;
 	void					UpdateFlashPosition( void );
 
 	// script events

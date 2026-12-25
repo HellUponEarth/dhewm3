@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Game.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/VertexCache.h"
+#include "renderer/GuiModel.h"	// Code Modification - Glowing Screens
 #include "renderer/tr_local.h"
 
 idCVar r_vkGlassReflections( "r_vkGlassReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -223,6 +224,59 @@ idImage *R_GlassDirtImage( void ) {
 ================================================================================================
 */
 
+// Code Modification - Glowing Screens
+/*
+==================
+R_NoteScreenGlow
+
+Monitors and panels are drawn over the finished picture, so the room never knew that they shine. Their surfaces join
+the bounce light's world with the mean colour of what they show. A screen behind the player keeps the colour it had
+when it was last drawn; one that was never seen stays dark.
+Cost: one small sum per drawn screen, one ray tracing instance per screen around the view.
+==================
+*/
+static idCVar r_vkScreenGlow( "r_vkScreenGlow", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1)", 0.0f, 8.0f );
+
+static const int SCREEN_GLOWS = 256;	// a level has a few dozen; when two share a slot the last one drawn wins
+static struct screenGlow_t {
+	const idUserInterface *	gui;
+	idVec3					color;
+} r_screenGlows[SCREEN_GLOWS];
+
+static screenGlow_t &R_ScreenGlowSlot( const idUserInterface *gui ) {
+	const uintptr_t key = (uintptr_t)gui;
+	return r_screenGlows[ ( ( key >> 4 ) ^ ( key >> 12 ) ) & ( SCREEN_GLOWS - 1 ) ];
+}
+
+void R_NoteScreenGlow( const idUserInterface *gui ) {
+	if ( r_vkScreenGlow.GetFloat() <= 0.0f || !r_vkGI.GetBool() || r_vkGIMode.GetInteger() <= 0 ) {
+		return;
+	}
+	screenGlow_t &glow = R_ScreenGlowSlot( gui );
+	glow.gui = gui;
+	tr.guiModel->AverageColor( glow.color );
+}
+
+// the colour of an entity's gui surface; false = dark or not known
+static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader, idVec3 &color ) {
+	if ( r_vkScreenGlow.GetFloat() <= 0.0f ) {
+		return false;
+	}
+	const int guiNum = shader->GetEntityGui() - 1;
+	const idUserInterface *gui = guiNum >= 0 && guiNum < MAX_RENDERENTITY_GUI ? parms.gui[ guiNum ] : NULL;
+	if ( !gui ) {
+		gui = shader->GlobalGui();
+	}
+	const screenGlow_t &glow = R_ScreenGlowSlot( gui );
+	if ( !gui || glow.gui != gui || glow.color.LengthSqr() < 0.0004f ) {
+		return false;
+	}
+	color = glow.color * r_vkScreenGlow.GetFloat();
+	return true;
+}
+// End of Code Modification - Glowing Screens
+
 static bool R_ViewHasGlass( const viewDef_t *view ) {
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
 		if ( R_IsReflectiveGlass( view->drawSurfs[i] ) ) {
@@ -280,7 +334,34 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	for ( int i = 0; i < numSurfaces; i++ ) {
 		const modelSurface_t *modelSurf = model->Surface( i );
 		srfTriangles_t *tri = modelSurf->geometry;
-		if ( !tri || !tri->numIndexes || !modelSurf->shader || tri->ambientViewCount == tr.viewCount ) {
+		if ( !tri || !tri->numIndexes || !modelSurf->shader ) {
+			continue;
+		}
+		// Code Modification - Glowing Screens: also the ones on screen, the rays don't find what the view draws of them
+		idVec3 glow;
+		const idMaterial *screen = modelSurf->shader->HasGui() || parms.customSkin ? R_RemapShaderBySkin( modelSurf->shader, parms.customSkin, parms.customShader ) : NULL;
+		if ( screen && screen->HasGui() ) {
+			if ( forGI && R_ScreenGlow( parms, screen, glow ) && ( tri->ambientCache || R_CreateAmbientCache( tri, false ) ) ) {
+				vertexCache.Touch( tri->ambientCache );
+				if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
+					vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
+				}
+				if ( tri->indexCache ) {
+					vertexCache.Touch( tri->indexCache );
+				}
+				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, screen, space->scissorRect, false );
+				drawSurf_t *surf = const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs );
+				float *color = (float *)R_FrameAlloc( 3 * sizeof( float ) );
+				color[0] = glow[0];
+				color[1] = glow[1];
+				color[2] = glow[2];
+				surf->shaderRegisters = color;
+				surf->dsFlags |= DSF_SCREEN | DSF_FOR_GI | ( forGlass ? DSF_FOR_GLASS : 0 );
+			}
+			continue;
+		}
+		// End of Code Modification - Glowing Screens
+		if ( tri->ambientViewCount == tr.viewCount ) {
 			continue;	// ambientViewCount: the view draws it, the rays find it anyway
 		}
 		const idMaterial *shader = R_RemapShaderBySkin( modelSurf->shader, parms.customSkin, parms.customShader );

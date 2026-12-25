@@ -112,8 +112,8 @@ struct Surface {
 	// virtual texturing: page table region and texture index | max level << 4 | layers << 8 | log2( pages ) << 12
 	uint	vtBase;
 	uint	vtInfo;
-	uint	vtPad0;
-	uint	vtPad1;
+	uint	wetness;			// Code Modification - Wet Rooms: unorm16 water on floors | unorm16 on walls << 16
+	uint	sheen;				// Code Modification - Living Flesh: unorm16 wet film on flesh and eyes
 	// End of Code Modification - Vulkan Renderer Stage 12
 };
 
