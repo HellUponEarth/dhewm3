@@ -2794,9 +2794,9 @@ bool Com_UncappedFrames() {
 	return GLimp_GetSwapInterval() == 0 || fabsf( 60.0f - GLimp_GetDisplayRefresh() ) >= 1.0f;
 }
 
-bool idSessionLocal::IsPlayingSinglePlayer() const {
+bool idSessionLocal::IsPlayingSinglePlayer( bool allowFixedTic ) const {
 	return mapSpawned && !guiActive && !insideExecuteMapChange && !readDemo && !writeDemo && !cmdDemoFile && !aviCaptureMode
-		&& com_fixedTic.GetInteger() == 0 && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0
+		&& ( allowFixedTic || com_fixedTic.GetInteger() == 0 ) && com_minTics.GetInteger() <= 1 && !com_editorActive && com_editors == 0
 		&& !Studio_IsEditing() && !idAsyncNetwork::IsActive();
 }
 // End of Code Modification - Uncapped Frame Rate

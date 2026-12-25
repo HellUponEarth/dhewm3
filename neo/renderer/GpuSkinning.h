@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 // what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
 struct md5GpuMesh_t {
 	int							numVerts;		// output vertexes, mirrored ones included
+	uint32_t					id;				// Code Modification - Monster Crowds: never used again for another mesh
 	bool						dominant;		// unsmoothed tangents: one triangle per vertex
 	bool						usable;			// false = the weights can't be packed, stays on the CPU
 	std::vector<uint32_t>		vertexWeights;	// first weight << 8 | count, per output vertex; kept for single vertexes

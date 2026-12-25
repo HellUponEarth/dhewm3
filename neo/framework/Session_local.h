@@ -186,7 +186,7 @@ public:
 	static idCVar		com_showTics;
 	static idCVar		com_minTics;
 	static idCVar		com_fixedTic;
-	bool				IsPlayingSinglePlayer() const;	// Code Modification - Uncapped Frame Rate
+	bool				IsPlayingSinglePlayer( bool allowFixedTic = false ) const;	// Code Modification - Uncapped Frame Rate
 	bool				IsLoadingMap() const { return insideExecuteMapChange; }	// Code Modification - Benchmark
 	static idCVar		com_showDemo;
 	static idCVar		com_skipGameDraw;

@@ -76,6 +76,10 @@ idCVar r_vkLodBuildsPerFrame( "r_vkLodBuildsPerFrame", "4", CVAR_RENDERER | CVAR
 idCVar r_vkLodStableFrames( "r_vkLodStableFrames", "30", CVAR_RENDERER | CVAR_INTEGER,
 	"frames a dynamic model must keep the same triangles before it gets simplified levels", 0, 1000 );
 // End of Code Modification - Changing Meshes
+// Code Modification - Monster Crowds
+idCVar r_vkLodRays( "r_vkLodRays", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"Vulkan renderer: monsters off screen, seen only as shadows and in reflections, may be this many times coarser; 1 = as on screen", 1.0f, 16.0f );
+// End of Code Modification - Monster Crowds
 
 // what is learned about a mesh once, shared by every slot, entity and frame that draws the same index list over the
 // same vertex layout
@@ -487,6 +491,12 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 	// world units one pixel covers there, times the allowed pixels
 	const float pixels = VK_Lod_IsAnimated( surf ) ? r_vkLodPixelsAnimated.GetFloat() : r_vkLodPixels.GetFloat();	// Code Modification - Cheaper Monsters
 	float allowed = pixels * Max( dist, 1.0f ) / Max( vkl.pixelsPerUnit, 1e-3f );
+	// Code Modification - Monster Crowds: off screen it is only seen as a shadow or in a reflection. On screen the rays
+	// need the mesh that is drawn, another one would throw shadows on its own skin.
+	if ( surf->space->scissorRect.IsEmpty() && VK_Lod_IsAnimated( surf ) ) {
+		allowed *= r_vkLodRays.GetFloat();
+	}
+	// End of Code Modification - Monster Crowds
 	vkShape_t *shape = VK_Shape_Get( surf, slot, verts, numVerts, indexes, numIndexes );
 	if ( !shape->lodsTried ) {
 		// not worth the work while even a lossless level would barely change anything on screen

@@ -292,6 +292,15 @@ public:
 	uint64_t				jointsHash;
 	int						preparedViewCount;	// Code Modification - Parallel Monsters: skinned ahead for this view
 	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
+	// Code Modification - Monster Crowds: what the snapshot was made for, see R_KeepsDistantPose()
+	int						poseSlice;
+	int						poseInterval;
+	bool					poseKept;			// the snapshot is older than the joints
+	const idRenderModel *	poseSliceModel;
+	const idDeclSkin *		poseSliceSkin;
+	const idMaterial *		poseSliceShader;
+	const void *			poseSliceOverlay;
+	// End of Code Modification - Monster Crowds
 	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	// End of Code Modification - Unchanged Pose
 
