@@ -221,6 +221,14 @@ static struct {
 	nvrhi::TextureHandle			sceneDepthCopy;
 	int								sceneDepthSlot;		// bindless slot of the copy, -1 none this view
 	bool							sceneDepthCopied;	// tried this view
+	// Code Modification - Half Resolution Particles
+	int								halfState;			// this view: 0 = not tried yet, 1 = ready, -1 = full resolution only
+	int								halfDepthSlot;		// bindless slot of the layer's depth
+	bool							halfDrawing;		// stage draws go into the layer
+	bool							halfUsed;			// the layer holds something that isn't in the picture yet
+	nvrhi::Rect						halfRect;			// where, in window pixels
+	int								halfComposites;		// of this view
+	// End of Code Modification - Half Resolution Particles
 	// End of Code Modification - Vulkan Renderer Particles
 } vkb;
 
@@ -355,6 +363,7 @@ void VK_Backend_Shutdown( void ) {
 	vkb.blitSetsFor = NULL;
 	vkb.blitLayout = nullptr;
 	vkb.stagePipelines.clear();
+	VK_HalfRes_Shutdown();	// Code Modification - Half Resolution Particles
 	vkb.stageSet = nullptr;
 	vkb.stageCB = nullptr;
 	vkb.stageLayout = nullptr;
@@ -442,8 +451,9 @@ static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror ) {
 // Code Modification - Vulkan Renderer Stage 6: program selects the fragment shader (VK_PROGRAM_*)
 static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE ) {
 	stateBits &= VK_PIPELINE_STATE_BITS;
+	const bool halfRes = vkb.halfDrawing;	// Code Modification - Half Resolution Particles
 	uint64_t key = (uint64_t)(uint32_t)stateBits | ( (uint64_t)cull << 32 ) | ( (uint64_t)depthTest << 34 ) | ( (uint64_t)biasIndex << 35 )
-		| ( (uint64_t)program << 43 );
+		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 );	// Code Modification - Half Resolution Particles
 	if ( program < 0 || program >= VK_NUM_PROGRAMS || !vkb.programFS[program] ) {
 		return NULL;
 	}
@@ -470,6 +480,13 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 	if ( src != nvrhi::BlendFactor::One || dst != nvrhi::BlendFactor::Zero ) {
 		rt.enableBlend().setSrcBlend( src ).setDestBlend( dst ).setSrcBlendAlpha( src ).setDestBlendAlpha( dst );
 	}
+	// Code Modification - Half Resolution Particles: the layer's alpha is the share of the picture that shows through,
+	// so covering stages (1 - source alpha) scale it and adding stages leave it alone
+	if ( halfRes ) {
+		rt.enableBlend().setSrcBlend( src ).setDestBlend( dst ).setSrcBlendAlpha( nvrhi::BlendFactor::Zero )
+			.setDestBlendAlpha( dst == nvrhi::BlendFactor::One ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::InvSrcAlpha );
+	}
+	// End of Code Modification - Half Resolution Particles
 	int mask = 0;
 	if ( !( stateBits & GLS_REDMASK ) ) {
 		mask |= (int)nvrhi::ColorMask::Red;
@@ -510,7 +527,13 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 		raster.setDepthBias( (int)vkb.depthBiases[biasIndex].y );
 	}
 
-	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+	// Code Modification - Half Resolution Particles: the layer has no depth buffer
+	if ( halfRes ) {
+		ds.setDepthTestEnable( false ).setDepthWriteEnable( false );
+	}
+	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc,
+		( halfRes ? VK_HalfRes_Framebuffer() : vkr.backFramebuffer.Get() )->getFramebufferInfo() );
+	// End of Code Modification - Half Resolution Particles
 	if ( !pipeline ) {
 		common->Warning( "Vulkan: creating a stage pipeline failed (state 0x%x)", stateBits );
 	}
@@ -879,6 +902,16 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	nvrhi::GraphicsState state;
 	state.setPipeline( pipeline );
 	state.setFramebuffer( vkr.backFramebuffer );
+	// Code Modification - Half Resolution Particles
+	if ( vkb.halfDrawing ) {
+		state.setFramebuffer( VK_HalfRes_Framebuffer() );
+		viewport.minX *= 0.5f;
+		viewport.maxX *= 0.5f;
+		viewport.minY *= 0.5f;
+		viewport.maxY *= 0.5f;
+		scissor = nvrhi::Rect( scissor.minX / 2, ( scissor.maxX + 1 ) / 2, scissor.minY / 2, ( scissor.maxY + 1 ) / 2 );
+	}
+	// End of Code Modification - Half Resolution Particles
 	state.viewport.addViewport( viewport );
 	state.viewport.addScissorRect( scissor );
 	state.bindings.push_back( set0 );
@@ -1900,7 +1933,7 @@ static void VK_SetSoftParticle( const drawSurf_t *surf, const shaderStage_t *pSt
 	} else {
 		return;		// modulating and other blends have no neutral value to fade to
 	}
-	int slot = VK_SceneDepthSlot();
+	int slot = vkb.halfDrawing ? vkb.halfDepthSlot : VK_SceneDepthSlot();	// Code Modification - Half Resolution Particles
 	if ( slot < 0 ) {
 		return;
 	}
@@ -1940,6 +1973,109 @@ static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t
 	return idStr::FindText( surf->material->GetName(), "spark", false ) >= 0;
 }
 // End of Code Modification - Vulkan Renderer Spark Glow
+
+// Code Modification - Half Resolution Particles ///////////////////////////////////////////////////////
+// see vk_halfres.cpp
+idCVar r_vkHalfResParticles( "r_vkHalfResParticles", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
+	"draw large smoke, steam and fire particles with a quarter of the pixels, 0 = all particles at full resolution" );
+idCVar r_vkHalfResParticlesSize( "r_vkHalfResParticlesSize", "48", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"r_vkHalfResParticles: smallest width of a particle on the screen in pixels, smaller ones stay at full resolution", 0.0f, 4096.0f );
+idCVar r_vkHalfResParticlesLayers( "r_vkHalfResParticlesLayers", "2", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT,
+	"r_vkHalfResParticles: particles that cover their part of the screen fewer times than this stay at full resolution, "
+	"because putting the layer over the picture would cost more than it saves", 0.0f, 1000.0f );
+
+// a view that keeps switching between the layer and other surfaces would pay more for the switches than it saves
+static const int VK_HALFRES_MAX_COMPOSITES = 6;
+
+// the layer goes over the picture
+static void VK_HalfResFlush( void ) {
+	if ( !vkb.halfUsed ) {
+		return;
+	}
+	vkb.halfUsed = false;
+	vkb.halfComposites++;
+	VK_HalfRes_Composite( VK_FrameList(), vkb.halfRect, vkb.view->projectionMatrix );
+}
+
+// Whether a surface can go into the layer: soft particles (the layer has no depth test, their shader does it), large
+// enough on screen that the picture on them is magnified, with stages that add or cover.
+static bool VK_HalfResSurface( const drawSurf_t *surf, nvrhi::Rect &rect ) {
+	if ( !vkb.is3D || !vkb.lit || vkb.halfState < 0 || !r_vkHalfResParticles.GetBool() || !r_vkSoftParticles.GetBool()
+		|| !( surf->dsFlags & DSF_SOFT_PARTICLE ) || surf->particle_radius <= 0.0f || surf->space->weaponDepthHack
+		|| vkb.halfComposites >= VK_HALFRES_MAX_COMPOSITES || !surf->geo || !VK_ScissorRect( surf->scissorRect, rect ) ) {
+		return false;
+	}
+	const float viewWidth = vkb.viewport.maxX - vkb.viewport.minX, viewHeight = vkb.viewport.maxY - vkb.viewport.minY;
+	if ( (float)( rect.maxX - rect.minX ) * ( rect.maxY - rect.minY ) < 0.01f * viewWidth * viewHeight ) {
+		return false;
+	}
+	// the softening radius is 0.8 of half a particle's width (Model_prt.cpp)
+	const idVec3 center = surf->geo->bounds.GetCenter();
+	const float *mv = surf->space->modelViewMatrix;
+	const float distance = Max( 1.0f, -( center.x * mv[2] + center.y * mv[6] + center.z * mv[10] + mv[14] ) );
+	const float width = surf->particle_radius * 2.5f * vkb.view->projectionMatrix[0] * 0.5f * viewWidth / distance;
+	if ( width < r_vkHalfResParticlesSize.GetFloat() ) {
+		return false;
+	}
+	// two triangles per particle. A layer that is in use already is put over the picture anyway.
+	const float layers = ( surf->geo->numIndexes / 6 ) * width * width / Max( 1.0f, (float)( rect.maxX - rect.minX ) * ( rect.maxY - rect.minY ) );
+	if ( !vkb.halfUsed && layers < r_vkHalfResParticlesLayers.GetFloat() ) {
+		return false;
+	}
+	const idMaterial *shader = surf->material;
+	if ( shader->TestMaterialFlag( MF_POLYGONOFFSET ) || shader->GetSort() >= SS_POST_PROCESS ) {
+		return false;
+	}
+	for ( int i = 0; i < shader->GetNumStages(); i++ ) {
+		const shaderStage_t *stage = shader->GetStage( i );
+		if ( surf->shaderRegisters[ stage->conditionRegister ] == 0 || stage->lighting != SL_AMBIENT ) {
+			continue;
+		}
+		const int bits = stage->drawStateBits;
+		const int src = bits & GLS_SRCBLEND_BITS, dst = bits & GLS_DSTBLEND_BITS;
+		// VK_SetSoftParticle fades just these three, and only a faded stage hides behind the scene
+		if ( stage->newStage || stage->privatePolygonOffset != 0.0f || ( bits & ( GLS_REDMASK | GLS_GREENMASK | GLS_BLUEMASK ) )
+			|| !( ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA )
+				|| ( src == GLS_SRCBLEND_ONE && dst == GLS_DSTBLEND_ONE ) || ( src == GLS_SRCBLEND_SRC_ALPHA && dst == GLS_DSTBLEND_ONE ) ) ) {
+			return false;
+		}
+	}
+	// the first one of the view makes the layer's depth
+	if ( vkb.halfState == 0 ) {
+		vkb.halfState = -1;
+		const nvrhi::Rect view( (int)vkb.viewport.minX, (int)vkb.viewport.maxX, (int)vkb.viewport.minY, (int)vkb.viewport.maxY );
+		if ( VK_SceneDepthSlot() >= 0 && VK_HalfRes_BeginView( VK_FrameList(), vkb.sceneDepthCopy, view ) ) {
+			vkb.halfDepthSlot = VK_GLEmu_ExternalSlot( 2, VK_HalfRes_Depth() );
+			vkb.halfState = vkb.halfDepthSlot >= 0 ? 1 : -1;
+		}
+	}
+	return vkb.halfState == 1;
+}
+
+// decides where the surface is drawn; keeps the order of everything that overlaps
+static void VK_HalfResChoose( const drawSurf_t *surf ) {
+	vkb.halfDrawing = false;
+	nvrhi::Rect rect;
+	if ( VK_HalfResSurface( surf, rect ) ) {
+		if ( !vkb.halfUsed ) {
+			VK_HalfRes_Clear( VK_FrameList() );
+			vkb.halfRect = rect;
+			vkb.halfUsed = true;
+		} else {
+			vkb.halfRect.minX = Min( vkb.halfRect.minX, rect.minX );
+			vkb.halfRect.minY = Min( vkb.halfRect.minY, rect.minY );
+			vkb.halfRect.maxX = Max( vkb.halfRect.maxX, rect.maxX );
+			vkb.halfRect.maxY = Max( vkb.halfRect.maxY, rect.maxY );
+		}
+		vkb.halfDrawing = true;
+		return;
+	}
+	if ( vkb.halfUsed && ( surf->material->HasAmbient() || surf->material->Coverage() == MC_TRANSLUCENT ) && VK_ScissorRect( surf->scissorRect, rect )
+		&& rect.minX < vkb.halfRect.maxX && rect.maxX > vkb.halfRect.minX && rect.minY < vkb.halfRect.maxY && rect.maxY > vkb.halfRect.minY ) {
+		VK_HalfResFlush();
+	}
+}
+// End of Code Modification - Half Resolution Particles ////////////////////////////////////////////////
 
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
@@ -2101,8 +2237,17 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 			continue;
 		}
 		// End of Code Modification - Quake 4 Vulkan
+		// Code Modification - Half Resolution Particles
+		if ( vkb.is3D ) {
+			VK_HalfResChoose( surf );
+		}
 		VK_RenderShaderPasses( surf );
+		vkb.halfDrawing = false;
 	}
+	if ( vkb.is3D ) {
+		VK_HalfResFlush();
+	}
+	// End of Code Modification - Half Resolution Particles
 	return i;
 }
 
@@ -2114,6 +2259,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 	vkb.is3D = ( view->viewEntitys != NULL );
 	vkb.lit = false;	// Code Modification - Vulkan Renderer Stage 5
 	vkb.sceneDepthCopied = false;	// Code Modification - Vulkan Renderer Particles
+	// Code Modification - Half Resolution Particles
+	vkb.halfState = 0;
+	vkb.halfDrawing = false;
+	vkb.halfUsed = false;
+	vkb.halfComposites = 0;
+	// End of Code Modification - Half Resolution Particles
 	// Code Modification - Vulkan Renderer Stage 6: the first main 3D view of the frame keeps the history the
 	// next frame reads (last frame's visibility, transforms, VRCS image); subviews (mirrors, cameras, drawn
 	// before it) and GUI 3D views (drawn after it) render through the same passes without touching it

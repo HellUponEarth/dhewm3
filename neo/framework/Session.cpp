@@ -2551,6 +2551,7 @@ void idSessionLocal::DrawCmdGraph() {
 
 // Code Modification - Render Thread: true while a scene or a cropped render is being built (RenderWorld.cpp)
 bool R_FrontEndBusy( void );
+bool R_RenderThread_Syncing( void );
 // End of Code Modification - Render Thread
 
 /*
@@ -2583,7 +2584,8 @@ void idSessionLocal::PacifierUpdate() {
 	// Code Modification - Render Thread: the wipe and game tics that take a camera shot draw outside UpdateScreen().
 	// A print from there must not start a whole frame in the middle: it would release the memory of the view that is
 	// being built, and its commands would then be drawn from memory that belongs to something else.
-	if ( R_FrontEndBusy() ) {
+	// The same goes for a print (a warning, a pass time) of the back end itself when a level load waits for it.
+	if ( R_FrontEndBusy() || R_RenderThread_Syncing() ) {
 		return;
 	}
 	// End of Code Modification - Render Thread

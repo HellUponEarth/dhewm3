@@ -206,6 +206,7 @@ typedef struct {
 	// frame's timed spans, vk_graph.cpp), for the dynamic resolution scaler; read when the frame slot is
 	// reused, so it lags VK_MAX_FRAMES frames behind
 	int							frameListSpan;	// timed span of the open frame list, -1 = none
+	bool						quadOperations;	// Code Modification - Shared Glass Rays: pixels of a 2x2 block can talk to each other
 	float						gpuFrameMs;		// last measured frame, 0 = none yet
 	float						renderScale;	// dynamic resolution: fraction of the output size rendered (0..1]
 
@@ -400,6 +401,14 @@ typedef void ( *vkPassFunc_t )( nvrhi::ICommandList *cmd, void *data );
 
 void					VK_Graph_Init( void );
 void					VK_Graph_Shutdown( void );
+// Code Modification - Half Resolution Particles (vk_halfres.cpp)
+void					VK_HalfRes_Shutdown( void );
+bool					VK_HalfRes_BeginView( nvrhi::ICommandList *cmd, nvrhi::ITexture *sceneDepth, const nvrhi::Rect &view );
+void					VK_HalfRes_Clear( nvrhi::ICommandList *cmd );
+nvrhi::IFramebuffer *	VK_HalfRes_Framebuffer( void );
+nvrhi::ITexture *		VK_HalfRes_Depth( void );
+void					VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, const float *projection );
+// End of Code Modification - Half Resolution Particles
 // starts collecting the passes of one graph execution (one per rendered view)
 void					VK_Graph_Begin( void );
 // adds a pass and returns its handle
@@ -464,11 +473,13 @@ typedef struct {
 	float		boundsMax[3];
 	uint32_t	firstMeshlet;	// in the meshlet pool (VK_GEOMETRY_LINEAR: unused)
 	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
-	uint32_t	pad[3];
+	uint32_t	numFullMeshlets;	// Code Modification - Cluster LOD
+	uint32_t	pad[2];
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
 const uint32_t VK_GEOMETRY_LINEAR		= 2;	// no meshlets (dynamic geometry, full meshlet pool)
+const uint32_t VK_GEOMETRY_CLUSTER_LOD	= 4;	// Code Modification - Cluster LOD: holds coarser versions of its pieces too
 
 const int VK_MESHLET_MAX_VERTS			= 64;
 const int VK_MESHLET_MAX_TRIS			= 124;
@@ -482,6 +493,13 @@ typedef struct {
 	float		sphere[4];		// object space center, radius
 	float		coneApex[4];
 	float		coneAxisCutoff[4];
+	// Code Modification - Cluster LOD: the piece this cluster is a version of, and the coarser one that replaces it
+	float		lodSphere[4];
+	float		parentSphere[4];
+	float		lodError;		// object space units; negative = full detail
+	float		parentError;	// huge = nothing coarser exists
+	uint32_t	lodPad[2];
+	// End of Code Modification - Cluster LOD
 } vkGpuMeshlet_t;
 
 typedef struct {
@@ -501,6 +519,7 @@ typedef struct {
 	float		hzbSize[4];			// mip 0 width, height, mips, weapon FOV clip scale (Code Modification - Weapon FOV)
 	uint32_t	counts[4];			// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
 	float		clipPlane[4];		// Code Modification - Vulkan Renderer Stage 6: world space mirror plane, (0,0,0,1) when unused
+	float		lodParms[4];		// Code Modification - Cluster LOD: pixels per unit at distance 1 / allowed pixels
 } vkViewConstants_t;
 
 typedef struct {
@@ -801,6 +820,17 @@ void					VK_RT_Shutdown( void );
 void					VK_RT_FreeSlot( int slot );
 // adds the BLAS and TLAS build passes of this view; returns the TLAS pass (-1: no TLAS this frame)
 int						VK_RT_AddPasses( int scenePass );
+// Code Modification - Ray Tracing Memory: vk_blascompact.cpp shrinks the static BLASes after they are built
+bool					VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt::IAccelStruct *to );	// to NULL: only ask if from is still in use
+bool					VK_BlasCompact_Enabled( void );
+void					VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as );
+void					VK_BlasCompact_Free( int key );
+void					VK_BlasCompact_BeginView( void );
+bool					VK_BlasCompact_EndView( void );
+void					VK_BlasCompact_Record( nvrhi::ICommandList *cmd );
+void					VK_BlasCompact_Print( void );
+void					VK_BlasCompact_Shutdown( void );
+// End of Code Modification - Ray Tracing Memory
 nvrhi::rt::IAccelStruct *	VK_RT_TLAS( void );		// null until the first build
 
 /*
@@ -1076,6 +1106,23 @@ typedef struct {
 	std::vector<uint32_t>		tris;		// 3 packed 8 bit local indexes
 } vkMeshletData_t;
 void					VK_ComputeMeshlets( const void *drawVerts, size_t numVerts, const uint32_t *indexes, size_t numIndexes, vkMeshletData_t &out );
+// one cluster of a mesh with all it needs for culling, appended to out; any thread
+void					VK_AppendMeshlet( const void *drawVerts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts,
+							const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out );
+
+// Code Modification - Cluster LOD (vk_clusterlod.cpp)
+void					VK_ClusterLod_Init( void );
+void					VK_ClusterLod_Shutdown( void );
+bool					VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes );
+// queues the work; ticket names the slot's current mesh (slots are reused)
+void					VK_ClusterLod_Request( int slot, uint32_t ticket, const idDrawVert *verts, int numVerts, const uint32_t *indexes, int numIndexes );
+void					VK_ClusterLod_Cancel( uint32_t ticket );
+// render thread, once per frame: hands finished ones to VK_Scene_SetClusterLod
+void					VK_ClusterLod_Collect( void );
+float					VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth );
+bool					VK_ClusterLod_Enabled( void );
+void					VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets );
+// End of Code Modification - Cluster LOD
 // a mesh of its own in the static pools, not tied to a vertex cache block; -1 = no room
 int						VK_Scene_AddStaticMesh( const void *drawVerts, uint32_t numVerts, const uint32_t *indexes, uint32_t numIndexes,
 							const vkMeshletData_t &meshlets, const idBounds &bounds );

@@ -41,8 +41,11 @@ If you have questions concerning this license or the applicable additional terms
 //  - Residency: each streamed image gets a target level from that feedback (held for image_streamHoldFrames,
 //    because a texture is only sampled in some frames). Reads of the levels it lacks go to the streaming I/O
 //    thread, largest gap first; finished reads are uploaded here as a new texture with more levels (the old
-//    one stays until the frames that use it finished). The total stays under image_streamBudgetMB: images not
+//    one stays until the frames that use it finished). The total stays under image_streamLimitMB: images not
 //    drawn for image_streamKeepFrames frames go back to their small levels first, then the least wanted.
+//  - By default (image_streamMode 2) only cards where the textures are likely not to fit start small. Others
+//    load everything as before and give levels back only when video memory runs out, which is what keeps a
+//    full card from moving textures over PCI Express in the middle of a frame.
 //  - Missing data is never an error: until its levels arrive an image draws with the ones it has (blurrier).
 //    Images that are drawn but get no feedback (drawn by the forward pass, GUIs, translucent surfaces) stream
 //    to full size, with the lowest priority.
@@ -64,16 +67,24 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/StreamingIO.h"
 #include "renderer/tr_local.h"
 #include "renderer/Image.h"
+#include "renderer/RenderStats.h"
 #include "renderer/Vulkan/vk_public.h"
 
-idCVar image_streaming( "image_streaming", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
-	"texture streaming: 1 = images from the image cache load their small levels and stream the larger ones in as the "
-	"material pass's MIP feedback asks for them, within image_streamBudgetMB. 0 = every level is loaded (original). "
-	"Takes effect for images loaded after the change (vid_restart or a level load)." );
+// a new name: configs have the old image_streaming 0 archived
+idCVar image_streamMode( "image_streamMode", "2", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"texture streaming: 0 = every level is loaded and stays (original). 1 = images from the image cache load their "
+	"small levels and stream the larger ones in as they are seen up close. 2 = like 1 on graphics cards with less than "
+	"image_streamSmallCardMB; other cards load everything and only give levels back when video memory runs out. "
+	"Takes effect for images loaded after the change (vid_restart or a level load).", 0, 2 );
+idCVar image_streamSmallCardMB( "image_streamSmallCardMB", "9000", CVAR_RENDERER | CVAR_INTEGER,
+	"texture streaming: graphics memory below which image_streamMode 2 starts images small" );
 idCVar image_streamMinSize( "image_streamMinSize", "256", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
 	"texture streaming: levels at or below this size (pixels, larger side) are always resident", 16, 4096 );
-idCVar image_streamBudgetMB( "image_streamBudgetMB", "4096", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
-	"texture streaming: video memory for streamed images (megabytes); their small levels always stay" );
+idCVar image_streamLimitMB( "image_streamLimitMB", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"texture streaming: video memory for streamed images (megabytes); their small levels always stay. 0 = what the "
+	"graphics card has left after everything else, less image_streamReserveMB" );
+idCVar image_streamReserveMB( "image_streamReserveMB", "512", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
+	"texture streaming: video memory kept free when image_streamLimitMB is 0", 0, 8192 );
 idCVar image_streamUploadMB( "image_streamUploadMB", "48", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
 	"texture streaming: megabytes of levels read and uploaded per frame at most", 1, 4096 );
 idCVar image_streamBias( "image_streamBias", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -118,6 +129,9 @@ static struct {
 	long long				inflightBytes;	// read buffers
 	uint64_t				feedbackSequence;
 	int						lastReport;
+	long long				budget;			// bytes, see UpdateBudget()
+	int						budgetTime;
+	bool					tight;			// the budget was reached: levels follow the feedback from here on
 
 	// statistics since the last report
 	int						upgrades, downgrades;
@@ -172,9 +186,23 @@ int R_ImageStreaming_FloorLevel( int w, int h, int levels ) {
 	return level;
 }
 
+// true when images start with their small levels
+bool R_ImageStreaming_StartSmall( void ) {
+	const int mode = image_streamMode.GetInteger();
+	if ( mode != 2 ) {
+		return mode == 1;
+	}
+	static int card;	// asked for every image of a level: one call is enough
+	if ( !card ) {
+		int used, budget;
+		R_Stats_VideoMemory( &used, &budget, &card );
+	}
+	return card > 0 && card < image_streamSmallCardMB.GetInteger();
+}
+
 bool R_ImageStreaming_Wanted( const idImage *image ) {
 	// images that must stay sharp (GUIs, "nopicmip" and highquality materials) are never streamed
-	return image_streaming.GetBool() && image->allowDownSize && !image->generatorFunction && image->cubeFiles == CF_2D
+	return image_streamMode.GetInteger() != 0 && image->allowDownSize && !image->generatorFunction && image->cubeFiles == CF_2D
 		&& VK_IsActive();
 }
 
@@ -240,7 +268,7 @@ void R_ImageStreaming_Register( idImage *image, const char *cacheFile, int w, in
 	s->blockBytes = blockBytes;
 	s->internalFormat = internalFormat;
 	s->sizeLog2 = CeilLog2( Max( w, h ) );
-	s->floorLevel = Min( residentLevel, levels - 1 );
+	s->floorLevel = R_ImageStreaming_FloorLevel( w, h, levels );
 	s->residentLevel = residentLevel;
 	s->residentBytes = BytesFrom( *s, residentLevel );
 	s->wantLevel = -1;
@@ -324,8 +352,11 @@ static int TargetLevel( const imageStream_t &s ) {
 	if ( s.failed ) {
 		return s.residentLevel;
 	}
-	if ( !image_streaming.GetBool() ) {
+	if ( image_streamMode.GetInteger() == 0 ) {
 		return 0;	// streaming turned off: everything goes back to full size
+	}
+	if ( !streaming.tight ) {
+		return 0;	// everything fits
 	}
 	if ( backEnd.frameCount - s.image->frameUsed > image_streamKeepFrames.GetInteger() ) {
 		return s.floorLevel;
@@ -408,13 +439,48 @@ static void FinishReads( long long &uploadBudget ) {
 	}
 }
 
+/*
+====================
+UpdateBudget
+
+Two times a second: the driver call is not free. Windows lowers what a game may use when other programs want
+memory, so the limit follows it at once on the way down; on the way up only in steps, or a texture would be
+dropped and read again over and over.
+====================
+*/
+static void UpdateBudget( void ) {
+	if ( image_streamLimitMB.GetInteger() > 0 ) {
+		streaming.budget = (long long)image_streamLimitMB.GetInteger() * 1024 * 1024;
+		return;
+	}
+	const int now = Sys_Milliseconds();
+	if ( streaming.budget && now - streaming.budgetTime < 500 ) {
+		return;
+	}
+	streaming.budgetTime = now;
+	int used, allowed, card;
+	const bool known = R_Stats_VideoMemory( &used, &allowed, &card );
+	long long budget;
+	if ( known ) {
+		const long long others = (long long)used * 1024 * 1024 - streaming.residentBytes;
+		budget = (long long)( allowed - image_streamReserveMB.GetInteger() ) * 1024 * 1024 - Max( others, 0LL );
+	} else {
+		budget = (long long)card * 1024 * 1024 / 2;		// no word from the driver: half of the card
+	}
+	budget = Max( budget, 256LL * 1024 * 1024 );
+	if ( !streaming.budget || budget < streaming.budget || budget > streaming.budget + 256LL * 1024 * 1024 ) {
+		streaming.budget = budget;
+	}
+}
+
 static int SortByOrder( imageStream_t * const *a, imageStream_t * const *b ) {
 	return ( *b )->order - ( *a )->order;
 }
 
 void R_ImageStreaming_Update( void ) {
 	// the material passes write MIP feedback only while there is something to stream
-	VK_Stream_Enable( streaming.initialized && streaming.images.Num() > 0 && image_streaming.GetBool() );
+	const bool enabled = image_streamMode.GetInteger() != 0;
+	VK_Stream_Enable( streaming.initialized && streaming.images.Num() > 0 && enabled && streaming.tight );
 	if ( !streaming.initialized || !streaming.images.Num() ) {
 		return;
 	}
@@ -422,8 +488,21 @@ void R_ImageStreaming_Update( void ) {
 	FinishReads( uploadBudget );
 	ApplyFeedback();
 
-	const bool enabled = image_streaming.GetBool();
-	const long long budget = enabled ? (long long)Max( 0, image_streamBudgetMB.GetInteger() ) * 1024 * 1024 : LLONG_MAX / 4;
+	UpdateBudget();
+	const long long budget = enabled ? streaming.budget : LLONG_MAX / 4;
+	if ( enabled && !streaming.tight ) {
+		// a small card starts with the feedback; others when the textures don't fit any more
+		streaming.tight = streaming.residentBytes > budget || R_ImageStreaming_StartSmall();
+		if ( !streaming.tight ) {
+			bool complete = true;
+			for ( int i = 0; i < streaming.images.Num() && complete; i++ ) {
+				complete = streaming.images[i]->residentLevel == 0 || streaming.images[i]->failed;
+			}
+			if ( complete ) {
+				return;		// everything is there and fits
+			}
+		}
+	}
 	// reads in flight count as resident at their new size, so their memory is planned already
 	long long planned = streaming.residentBytes;
 	idList<imageStream_t *> upgrades, downgrades;
@@ -499,7 +578,7 @@ void R_ImageStreaming_Update( void ) {
 	if ( image_showStreaming.GetBool() && Sys_Milliseconds() - streaming.lastReport >= 1000 ) {
 		streaming.lastReport = Sys_Milliseconds();
 		common->Printf( "texture streaming: %d images, %.0f MB resident (budget %d MB), %.1f MB reading, %d up / %d down, %.1f MB uploaded\n",
-			streaming.images.Num(), streaming.residentBytes / ( 1024.0 * 1024.0 ), image_streamBudgetMB.GetInteger(),
+			streaming.images.Num(), streaming.residentBytes / ( 1024.0 * 1024.0 ), (int)( streaming.budget >> 20 ),
 			streaming.inflightBytes / ( 1024.0 * 1024.0 ), streaming.upgrades, streaming.downgrades, streaming.uploadedMB );
 		streaming.upgrades = streaming.downgrades = 0;
 		streaming.uploadedMB = 0.0;
@@ -533,9 +612,9 @@ static void ImageStreamingInfo_f( const idCmdArgs &args ) {
 	double readMB = 0.0, readMsec = 0.0;
 	StreamIO_GetStats( reads, readMB, readMsec );
 	common->Printf( "texture streaming %s: %d images (%d full size, %d with fewer levels, %d reading, %d failed, %d without feedback)\n",
-		image_streaming.GetBool() ? "on" : "off", streaming.images.Num(), full, levelsShort, reading, failed, noFeedback );
+		image_streamMode.GetInteger() != 0 ? "on" : "off", streaming.images.Num(), full, levelsShort, reading, failed, noFeedback );
 	common->Printf( "  resident %.1f MB of %.1f MB at full size, budget %d MB, %.1f MB reading\n",
-		streaming.residentBytes / ( 1024.0 * 1024.0 ), fullBytes / ( 1024.0 * 1024.0 ), image_streamBudgetMB.GetInteger(),
+		streaming.residentBytes / ( 1024.0 * 1024.0 ), fullBytes / ( 1024.0 * 1024.0 ), (int)( streaming.budget >> 20 ),
 		streaming.inflightBytes / ( 1024.0 * 1024.0 ) );
 	common->Printf( "  I/O thread: %d reads, %.1f MB, %.0f ms reading\n", reads, readMB, readMsec );
 	if ( args.Argc() > 1 ) {
@@ -560,6 +639,9 @@ void R_ImageStreaming_Init( void ) {
 	streaming.uploadedMB = 0.0;
 	cmdSystem->AddCommand( "imageStreamingInfo", ImageStreamingInfo_f, CMD_FL_RENDERER,
 		"prints the texture streaming state; any argument lists every streamed image" );
+	streaming.budget = 0;
+	streaming.budgetTime = 0;
+	streaming.tight = false;
 	streaming.initialized = true;
 }
 

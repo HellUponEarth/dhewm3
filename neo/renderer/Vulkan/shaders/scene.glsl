@@ -11,13 +11,14 @@ struct Geometry {
 	vec3	boundsMax;
 	uint	firstMeshlet;	// in the meshlet pool; GEOMETRY_LINEAR: none, clusters are runs of LINEAR_TRIS
 	uint	numMeshlets;	// clusters of the geometry (meshlets, or linear clusters)
-	uint	pad0;
+	uint	numFullMeshlets;	// Code Modification - Cluster LOD: the first ones are the full mesh, the rest coarser versions of its pieces
 	uint	pad1;
 	uint	pad2;
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;
 const uint GEOMETRY_LINEAR			= 2u;	// no meshlets: cluster i is triangles [i * LINEAR_TRIS, ...)
+const uint GEOMETRY_CLUSTER_LOD		= 4u;	// Code Modification - Cluster LOD: the culling picks a level per piece
 
 // meshlet limits (meshoptimizer's recommendation for mesh shaders) and linear cluster size
 const uint MESHLET_MAX_VERTS		= 64u;
@@ -32,6 +33,14 @@ struct Meshlet {
 	vec4	sphere;			// object space bounding sphere
 	vec4	coneApex;		// normal cone for backface culling (meshoptimizer's cluster bounds)
 	vec4	coneAxisCutoff;
+	// Code Modification - Cluster LOD: the piece this cluster is a version of, and the coarser one that replaces it
+	vec4	lodSphere;
+	vec4	parentSphere;
+	float	lodError;		// object space units; negative = full detail
+	float	parentError;	// huge = nothing coarser exists
+	uint	lodPad0;
+	uint	lodPad1;
+	// End of Code Modification - Cluster LOD
 };
 
 struct Instance {
@@ -157,6 +166,7 @@ struct ViewConstants {
 	vec4	hzbSize;			// mip 0 width, height, number of mips, weapon FOV clip scale (Code Modification - Weapon FOV)
 	uvec4	counts;				// instances, cluster capacity per list, frame number, VIS_FLAG_* bits
 	vec4	clipPlane;			// Code Modification - Vulkan Renderer Stage 6: world space, visible side positive, (0,0,0,1) when unused
+	vec4	lodParms;			// Code Modification - Cluster LOD: pixels per unit at distance 1 / allowed pixels, 0, 0, 0
 };
 
 vec3 TransformPoint( const vec4 rows[3], vec3 p ) {

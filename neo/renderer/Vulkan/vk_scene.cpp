@@ -84,7 +84,16 @@ typedef struct {
 	int				numIndexes;
 	idBounds		bounds;
 	uint64_t		freedSerial;	// frame that freed it; ranges return once that frame finished
+	// Code Modification - Cluster LOD
+	uint32_t		lodTicket;		// names the mesh for the thread that makes its levels, 0 = none wanted
+	uint32_t		numFullMeshlets;	// > 0: the meshlets hold levels, the first ones are the full mesh
+	// End of Code Modification - Cluster LOD
 } vkStaticGeometry_t;
+
+typedef struct {
+	vkRange_t		meshlets, verts, tris;
+	uint64_t		freedSerial;
+} vkOldMeshlets_t;	// Code Modification - Cluster LOD
 
 typedef struct {
 	float			rows[12];
@@ -121,6 +130,10 @@ static struct {
 	idList<vkStaticGeometry_t>		slots;
 	idList<int>						freeSlots;
 	idList<int>						pendingFree;	// slots freed by the vertex cache, waiting for the GPU
+	// Code Modification - Cluster LOD: the plain meshlets a slot had before its levels were ready
+	std::vector<vkOldMeshlets_t>	oldMeshlets;
+	uint32_t						nextLodTicket;
+	// End of Code Modification - Cluster LOD
 	bool							poolFullWarned;
 
 	// per view data, built on the main thread, uploaded by the upload pass
@@ -232,7 +245,7 @@ void VK_Scene_Init( void ) {
 	// the meshlet budget is split: about 1 meshlet per 100 triangles, 0.75 vertex entries and 1 triangle
 	// entry per triangle; sized from the MB budget with those ratios
 	uint64_t meshletBytes = (uint64_t)r_vkSceneMeshletMB.GetInteger() * 1024 * 1024;
-	uint64_t perTri = sizeof( vkGpuMeshlet_t ) / 100 + 3 + sizeof( uint32_t );	// ~ bytes per triangle
+	uint64_t perTri = sizeof( vkGpuMeshlet_t ) / 100 + 3 + sizeof( uint32_t );	// ~ bytes per triangle (coarser versions count too)
 	uint32_t numTris = (uint32_t)( meshletBytes / perTri ) + reliefTris;	// Code Modification - Texture Relief
 	uint32_t numMeshlets = numTris / 100 + 1024;
 	uint32_t numMeshletVerts = numTris;		// generous: a meshlet's vertexes <= its triangles + 2
@@ -249,6 +262,7 @@ void VK_Scene_Init( void ) {
 	vks.slots.Clear();
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
+	vks.oldMeshlets.clear();	// Code Modification - Cluster LOD
 	vks.poolFullWarned = false;
 	vks.prevTransforms.clear();
 	vks.lastViewSerial = 0;
@@ -274,6 +288,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.slots.Clear();
 	vks.freeSlots.Clear();
 	vks.pendingFree.Clear();
+	vks.oldMeshlets.clear();	// Code Modification - Cluster LOD
 	vks.prevTransforms.clear();
 	vks.instances.clear();
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
@@ -323,12 +338,26 @@ void VK_Scene_FreeCacheBlock( int blockValue ) {
 		return;
 	}
 	vks.slots[geometrySlot].inUse = false;
+	VK_ClusterLod_Cancel( vks.slots[geometrySlot].lodTicket );	// Code Modification - Cluster LOD
 	vks.slots[geometrySlot].freedSerial = vkr.frameSerial;
 	vks.pendingFree.Append( geometrySlot );
 }
 
 // returns ranges of freed slots whose last possible reader finished
 static void VK_ReclaimSlots( void ) {
+	// Code Modification - Cluster LOD
+	for ( size_t i = 0; i < vks.oldMeshlets.size(); ) {
+		if ( vks.oldMeshlets[i].freedSerial > vkr.completedSerial ) {
+			i++;
+			continue;
+		}
+		vks.meshletAlloc.Free( vks.oldMeshlets[i].meshlets );
+		vks.meshletVertAlloc.Free( vks.oldMeshlets[i].verts );
+		vks.meshletTriAlloc.Free( vks.oldMeshlets[i].tris );
+		vks.oldMeshlets[i] = vks.oldMeshlets.back();
+		vks.oldMeshlets.pop_back();
+	}
+	// End of Code Modification - Cluster LOD
 	for ( int i = 0; i < vks.pendingFree.Num(); ) {
 		int slot = vks.pendingFree[i];
 		vkStaticGeometry_t &geo = vks.slots[slot];
@@ -349,6 +378,40 @@ static void VK_ReclaimSlots( void ) {
 	}
 }
 
+// Code Modification - Cluster LOD: split out of VK_ComputeMeshlets, shared with vk_clusterlod.cpp
+void VK_AppendMeshlet( const void *verts, size_t stride, size_t numVerts, const unsigned int *clusterVerts, unsigned int numClusterVerts,
+		const unsigned char *clusterTris, unsigned int numTris, vkMeshletData_t &out ) {
+	// meshoptimizer's normal cone is for counter clockwise front faces; Doom 3 draws the clockwise side
+	// of front sided materials, so the cone is computed with the winding reversed
+	unsigned char reversed[VK_MESHLET_MAX_TRIS * 3];
+	for ( unsigned int t = 0; t < numTris; t++ ) {
+		reversed[t * 3 + 0] = clusterTris[t * 3 + 0];
+		reversed[t * 3 + 1] = clusterTris[t * 3 + 2];
+		reversed[t * 3 + 2] = clusterTris[t * 3 + 1];
+	}
+	const meshopt_Bounds b = meshopt_computeMeshletBounds( clusterVerts, reversed, numTris, (const float *)verts, numVerts, stride );	// the position is first
+	vkGpuMeshlet_t g;
+	memset( &g, 0, sizeof( g ) );
+	g.vertexOffset = (uint32_t)out.verts.size();
+	g.triangleOffset = (uint32_t)out.tris.size();
+	g.vertexCount = numClusterVerts;
+	g.triangleCount = numTris;
+	for ( int k = 0; k < 3; k++ ) {
+		g.sphere[k] = b.center[k];
+		g.coneApex[k] = b.cone_apex[k];
+		g.coneAxisCutoff[k] = b.cone_axis[k];
+	}
+	g.sphere[3] = b.radius;
+	g.coneAxisCutoff[3] = b.cone_cutoff;
+	out.meshlets.push_back( g );
+	out.verts.insert( out.verts.end(), clusterVerts, clusterVerts + numClusterVerts );
+	for ( unsigned int t = 0; t < numTris; t++ ) {
+		const unsigned char *c = clusterTris + t * 3;
+		out.tris.push_back( (uint32_t)c[0] | ( (uint32_t)c[1] << 8 ) | ( (uint32_t)c[2] << 16 ) );
+	}
+}
+// End of Code Modification - Cluster LOD
+
 // Splits static geometry into meshlets (meshoptimizer): per meshlet the bounding sphere and normal cone for
 // culling, its vertex list and its triangles as packed 8 bit local indexes.
 // Code Modification - Texture Relief: apart from the upload, so that the relief's threads can do this part
@@ -366,44 +429,12 @@ void VK_ComputeMeshlets( const void *verts, size_t numVerts, const uint32_t *ind
 	if ( count == 0 ) {
 		return;
 	}
-	const meshopt_Meshlet &last = meshlets[count - 1];
-	const size_t totalVerts = last.vertex_offset + last.vertex_count;
-	const size_t totalTris = last.triangle_offset / 3 + last.triangle_count;
-	out.meshlets.resize( count );
-	out.tris.resize( totalTris );
 	for ( size_t i = 0; i < count; i++ ) {
 		const meshopt_Meshlet &m = meshlets[i];
 		meshopt_optimizeMeshlet( &meshletVertices[m.vertex_offset], &meshletTriangles[m.triangle_offset], m.triangle_count, m.vertex_count );
-		// meshoptimizer's normal cone is for counter clockwise front faces; Doom 3 draws the clockwise side
-		// of front sided materials, so the cone is computed with the winding reversed
-		unsigned char reversed[VK_MESHLET_MAX_TRIS * 3];
-		for ( unsigned int t = 0; t < m.triangle_count; t++ ) {
-			const unsigned char *c = &meshletTriangles[m.triangle_offset + t * 3];
-			reversed[t * 3 + 0] = c[0];
-			reversed[t * 3 + 1] = c[2];
-			reversed[t * 3 + 2] = c[1];
-		}
-		meshopt_Bounds b = meshopt_computeMeshletBounds( &meshletVertices[m.vertex_offset], reversed,
-			m.triangle_count, positions, numVerts, sizeof( idDrawVert ) );
-		vkGpuMeshlet_t &g = out.meshlets[i];
-		g.vertexOffset = m.vertex_offset;
-		g.triangleOffset = m.triangle_offset / 3;
-		g.vertexCount = m.vertex_count;
-		g.triangleCount = m.triangle_count;
-		for ( int k = 0; k < 3; k++ ) {
-			g.sphere[k] = b.center[k];
-			g.coneApex[k] = b.cone_apex[k];
-			g.coneAxisCutoff[k] = b.cone_axis[k];
-		}
-		g.sphere[3] = b.radius;
-		g.coneApex[3] = 0.0f;
-		g.coneAxisCutoff[3] = b.cone_cutoff;
-		for ( unsigned int t = 0; t < m.triangle_count; t++ ) {
-			const unsigned char *c = &meshletTriangles[m.triangle_offset + t * 3];
-			out.tris[m.triangle_offset / 3 + t] = (uint32_t)c[0] | ( (uint32_t)c[1] << 8 ) | ( (uint32_t)c[2] << 16 );
-		}
+		VK_AppendMeshlet( verts, sizeof( idDrawVert ), numVerts, &meshletVertices[m.vertex_offset], m.vertex_count,
+			&meshletTriangles[m.triangle_offset], m.triangle_count, out );
 	}
-	out.verts.assign( meshletVertices.begin(), meshletVertices.begin() + totalVerts );
 }
 
 // uploads meshlets; when the pools are full the ranges stay empty and the geometry is drawn as linear clusters
@@ -489,8 +520,33 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 	geo.numIndexes = (int)numIndexes;
 	geo.bounds = bounds;
 	geo.freedSerial = 0;
+	geo.lodTicket = 0;			// Code Modification - Cluster LOD
+	geo.numFullMeshlets = 0;	// Code Modification - Cluster LOD
 	return slot;
 }
+
+// Code Modification - Cluster LOD: the levels of a slot's mesh are ready: they replace its plain meshlets. Without room
+// for them the slot keeps what it has.
+void VK_Scene_SetClusterLod( int slot, uint32_t ticket, const vkMeshletData_t &data, uint32_t numFullMeshlets ) {
+	if ( !vks.initialized || slot >= vks.slots.Num() || !vks.slots[slot].inUse || vks.slots[slot].lodTicket != ticket ) {
+		return;
+	}
+	vkStaticGeometry_t &geo = vks.slots[slot];
+	vkRange_t mr = { 0, 0 }, mvr = { 0, 0 }, mtr = { 0, 0 };
+	VK_UploadMeshlets( data, mr, mvr, mtr );
+	if ( mr.count == 0 ) {
+		return;
+	}
+	if ( geo.meshlets.count ) {
+		vkOldMeshlets_t old = { geo.meshlets, geo.meshletVerts, geo.meshletTris, vkr.frameSerial };
+		vks.oldMeshlets.push_back( old );
+	}
+	geo.meshlets = mr;
+	geo.meshletVerts = mvr;
+	geo.meshletTris = mtr;
+	geo.numFullMeshlets = numFullMeshlets;
+}
+// End of Code Modification - Cluster LOD
 
 // copies a static block into the pools; -1 when they are full (the caller streams it instead)
 static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes, bool withMeshlets ) {
@@ -639,6 +695,7 @@ void VK_Scene_FreeIndexes( const vkRange_t &range ) {
 // index of the surface's geometry in this view's table, -1 = nothing to draw
 // the geometry table entry of a static slot, added once per view
 static int VK_StaticGeometryIndex( int slot ) {
+	const bool lod = VK_ClusterLod_Enabled();	// Code Modification - Cluster LOD
 	std::unordered_map<int, int>::iterator it = vks.slotToGeometry.find( slot );
 	if ( it != vks.slotToGeometry.end() ) {
 		return it->second;
@@ -653,6 +710,16 @@ static int VK_StaticGeometryIndex( int slot ) {
 	if ( geo.meshlets.count ) {
 		g.firstMeshlet = geo.meshlets.first;
 		g.numMeshlets = geo.meshlets.count;
+		// Code Modification - Cluster LOD: with the levels off, the full mesh at the start of the list is all there is
+		if ( geo.numFullMeshlets ) {
+			g.numFullMeshlets = geo.numFullMeshlets;
+			if ( lod ) {
+				g.flags |= VK_GEOMETRY_CLUSTER_LOD;
+			} else {
+				g.numMeshlets = geo.numFullMeshlets;
+			}
+		}
+		// End of Code Modification - Cluster LOD
 	} else {
 		g.flags |= VK_GEOMETRY_LINEAR;
 		g.numMeshlets = ( geo.indexes.count / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
@@ -736,6 +803,15 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
 			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
 			slot = VK_RegisterStatic( block, tri, verts, indexes, !dynamicModel );
+			// Code Modification - Cluster LOD: drawn as it is until a thread has made the coarser versions of its pieces
+			if ( slot >= 0 && !dynamicModel && !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes ) ) {
+				if ( ++vks.nextLodTicket == 0 ) {
+					vks.nextLodTicket = 1;
+				}
+				vks.slots[slot].lodTicket = vks.nextLodTicket;
+				VK_ClusterLod_Request( slot, vks.nextLodTicket, (const idDrawVert *)verts, tri->numVerts, (const uint32_t *)indexes, tri->numIndexes );
+			}
+			// End of Code Modification - Cluster LOD
 			// End of Code Modification - Changing Meshes
 		}
 		if ( slot >= 0 && vks.slots[slot].indexSource == indexes && vks.slots[slot].numIndexes == tri->numIndexes ) {
@@ -751,6 +827,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 				return VK_StaticGeometryIndex( relief );
 			}
 			// End of Code Modification - Texture Relief
+			// Code Modification - Cluster LOD: takes the place of the whole mesh levels
+			if ( vks.slots[slot].lodTicket && VK_ClusterLod_Enabled() ) {
+				return VK_StaticGeometryIndex( slot );
+			}
+			// End of Code Modification - Cluster LOD
 			// Code Modification - Mesh LOD: far away, a simplified level with fewer triangles
 			int lodGeometry = VK_LodGeometry( surf, slot, verts, indexes );
 			if ( lodGeometry >= 0 ) {
@@ -1337,6 +1418,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// Code Modification - Mesh LOD
 	vks.lodGeometry.clear();
 	VK_Lod_BeginView( view );
+	VK_ClusterLod_Collect();	// Code Modification - Cluster LOD
 	// End of Code Modification - Mesh LOD
 	VK_Relief_BeginView( view, historyView );	// Code Modification - Texture Relief
 

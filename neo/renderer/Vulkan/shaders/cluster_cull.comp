@@ -26,6 +26,15 @@ layout( push_constant ) uniform CullParms {
 
 shared bool sharedDraw;
 
+// Code Modification - Cluster LOD: true while a version of a piece is off by no more than the allowed pixels. The error
+// is seen from the nearest point of the sphere, and the sphere and error of a coarser version always contain those of the finer
+// ones, so every cluster of a piece comes to the same answer and exactly one version is drawn, without cracks.
+bool FineEnough( vec4 sphere, float error, const vec4 rows[3], float scale ) {
+	float dist = distance( TransformPoint( rows, sphere.xyz ), view.viewOrigin.xyz ) - sphere.w * scale;
+	return error * scale * view.lodParms.x <= max( dist, 1.0 );
+}
+// End of Code Modification - Cluster LOD
+
 void Append( uint instanceIndex, uint cluster, bool alpha ) {
 	uint list = alpha ? 1u : 0u;
 	uint slot = atomicAdd( counters[COUNTER_TOTAL + list], 1u );
@@ -78,12 +87,22 @@ void main() {
 	bool linear = ( geo.flags & GEOMETRY_LINEAR ) != 0u;
 	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
 	float scale = InstanceScale( inst.model );
-	for ( uint c = gl_LocalInvocationIndex; c < geo.numMeshlets; c += 64u ) {
+	// Code Modification - Cluster LOD: the full mesh comes first in the list
+	bool clusterLod = ( geo.flags & GEOMETRY_CLUSTER_LOD ) != 0u;
+	uint numClusters = clusterLod && always ? geo.numFullMeshlets : geo.numMeshlets;
+	for ( uint c = gl_LocalInvocationIndex; c < numClusters; c += 64u ) {
+	// End of Code Modification - Cluster LOD
 		if ( linear || always ) {
 			Append( instanceIndex, c, alpha );	// no per cluster bounds (or depth hacked): draw it
 			continue;
 		}
 		Meshlet m = meshlets[geo.firstMeshlet + c];
+		// Code Modification - Cluster LOD: draw the coarsest version that is still fine enough
+		if ( clusterLod && ( ( m.lodError >= 0.0 && !FineEnough( m.lodSphere, m.lodError, inst.model, scale ) ) ||
+				FineEnough( m.parentSphere, m.parentError, inst.model, scale ) ) ) {
+			continue;
+		}
+		// End of Code Modification - Cluster LOD
 		vec3 center = TransformPoint( inst.model, m.sphere.xyz );
 		float radius = m.sphere.w * scale;
 		if ( !BoxInFrustum( center, vec3( radius ) ) ) {

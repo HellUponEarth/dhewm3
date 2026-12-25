@@ -149,6 +149,7 @@ void VK_RT_Shutdown( void ) {
 	vkrt.initialized = false;
 	vkrt.builds.clear();
 	vkrt.instances.clear();
+	VK_BlasCompact_Shutdown();	// Code Modification - Ray Tracing Memory
 	vkrt.staticBlas.clear();
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
 		vkrt.tlas[i] = nullptr;
@@ -162,12 +163,28 @@ void VK_RT_Shutdown( void ) {
 void VK_RT_FreeSlot( int slot ) {
 	// NVRHI keeps the structure alive until the command lists that use it have finished
 	vkrt.staticBlas.erase( slot );
+	VK_BlasCompact_Free( slot );	// Code Modification - Ray Tracing Memory
 	// Code Modification - Mesh LOD: and the BLASes of its simplified levels
 	for ( int lod = 1; lod <= VK_SLOT_MAX_LODS; lod++ ) {
 		vkrt.staticBlas.erase( slot | ( lod << VK_SLOT_LOD_SHIFT ) );
+		VK_BlasCompact_Free( slot | ( lod << VK_SLOT_LOD_SHIFT ) );	// Code Modification - Ray Tracing Memory
 	}
 	// End of Code Modification - Mesh LOD
 }
+
+// Code Modification - Ray Tracing Memory: the compacted copy takes the place of the structure it was made from,
+// unless the slot was freed (or freed and used again) while the size was on its way back from the GPU
+bool VK_RT_ReplaceStaticBlas( int key, nvrhi::rt::IAccelStruct *from, nvrhi::rt::IAccelStruct *to ) {
+	std::unordered_map<int, nvrhi::rt::AccelStructHandle>::iterator it = vkrt.staticBlas.find( key );
+	if ( it == vkrt.staticBlas.end() || it->second.Get() != from ) {
+		return false;
+	}
+	if ( to ) {
+		it->second = to;
+	}
+	return true;
+}
+// End of Code Modification - Ray Tracing Memory
 
 nvrhi::rt::IAccelStruct *VK_RT_TLAS( void ) {
 	return vkrt.builtTlas;
@@ -258,7 +275,11 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 	nvrhi::rt::AccelStructDesc desc;
 	desc.setDebugName( "static BLAS" );
 	desc.addBottomLevelGeometry( geometry );
-	desc.setBuildFlags( nvrhi::rt::AccelStructBuildFlags::PreferFastTrace );
+	// Code Modification - Ray Tracing Memory: + AllowCompaction
+	const bool compact = VK_BlasCompact_Enabled();
+	desc.setBuildFlags( compact ? ( nvrhi::rt::AccelStructBuildFlags::PreferFastTrace | nvrhi::rt::AccelStructBuildFlags::AllowCompaction )
+		: nvrhi::rt::AccelStructBuildFlags::PreferFastTrace );
+	// End of Code Modification - Ray Tracing Memory
 	nvrhi::rt::AccelStructHandle as = vkr.device->createAccelStruct( desc );
 	if ( !as ) {
 		return NULL;
@@ -266,6 +287,11 @@ static nvrhi::rt::IAccelStruct *VK_StaticBlas( int slot, const vkGpuGeometry_t &
 	vkrt.staticBlas[slot] = as;
 	vkBlasBuild_t build = { as, geometry, desc.buildFlags };
 	vkrt.builds.push_back( build );
+	// Code Modification - Ray Tracing Memory
+	if ( compact ) {
+		VK_BlasCompact_Add( slot, as );
+	}
+	// End of Code Modification - Ray Tracing Memory
 	return as;
 }
 
@@ -386,6 +412,7 @@ static void VK_BlasPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->setEnableAutomaticBarriers( true );
 	}
 	// End of Code Modification - Cheaper Monsters
+	VK_BlasCompact_Record( cmd );	// Code Modification - Ray Tracing Memory
 }
 
 static void VK_TlasPass( nvrhi::ICommandList *cmd, void * ) {
@@ -410,6 +437,7 @@ int VK_RT_AddPasses( int scenePass ) {
 	}
 
 	VK_EvictRefitBlas();	// Code Modification - Animated Geometry
+	VK_BlasCompact_BeginView();	// Code Modification - Ray Tracing Memory: before the instances take their BLASes
 
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
@@ -565,13 +593,15 @@ int VK_RT_AddPasses( int scenePass ) {
 		common->Printf( "BLAS %s view: animated %d refits + %d full builds (%llu tris), %d animated BLASes kept\n",
 			VK_Backend_IsHistoryView() ? "main" : "sub", refits, animatedBuilds, (unsigned long long)refitTris,
 			(int)vkrt.refitBlas[vkr.frameIndex].size() );
+		VK_BlasCompact_Print();	// Code Modification - Ray Tracing Memory
 		// End of Code Modification - Animated Geometry
 	}
 	// End of Code Modification - Ray Tracing Statistics
 
 	// BLAS builds read the scene pools the scene pass uploads; the TLAS reads the BLASes
 	int blasPass = -1;
-	if ( !vkrt.builds.empty() ) {
+	const bool compacting = VK_BlasCompact_EndView();	// Code Modification - Ray Tracing Memory
+	if ( !vkrt.builds.empty() || compacting ) {
 		blasPass = VK_Graph_AddPass( "BLAS builds", VKQ_GRAPHICS, VK_BlasPass, NULL );
 		VK_Graph_DependsOn( blasPass, scenePass );
 	}
