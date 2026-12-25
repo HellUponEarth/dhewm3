@@ -609,6 +609,14 @@ void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 }
 // End of Code Modification - Benchmark ////////////////////////////////////////////////////////////////
 
+// Code Modification - Volumetric Gas: what the gas passes took, for their own limit (r_vkGasBudgetMs)
+static float vkGasPassMs;
+
+float VK_Graph_GasMs( void ) {
+	return vkGasPassMs;
+}
+// End of Code Modification - Volumetric Gas
+
 static float VK_DynResTargetMs( void ) {
 	float target = r_vkDynResTargetMs.GetFloat();
 	if ( target <= 0.0f ) {
@@ -649,6 +657,14 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
 	VK_Stats_AddFrame( frameIndex, used, spanMs, ms );	// Code Modification - Benchmark
+	// Code Modification - Volumetric Gas
+	vkGasPassMs = 0.0f;
+	for ( int i = 0; i < used; i++ ) {
+		if ( vkg.spanNames[frameIndex][i] && !idStr::Cmpn( vkg.spanNames[frameIndex][i], "gas", 3 ) ) {
+			vkGasPassMs += spanMs[i];
+		}
+	}
+	// End of Code Modification - Volumetric Gas
 	// Code Modification - Vulkan Renderer Pass Times: the average per pass name (a pass of several views
 	// adds up) over r_vkPassTimes frames, sorted by cost
 	{

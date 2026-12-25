@@ -1084,6 +1084,30 @@ void					VK_Sparks_Draw( void );
 void					VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &out );
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
+/*
+================================================================================================
+
+	Smoke, steam, dust and fire as live gas (vk_gas.cpp, vk_gas_effects.cpp)
+
+================================================================================================
+*/
+
+void					VK_Gas_Init( void );
+void					VK_Gas_InitCommands( void );
+void					VK_Gas_Shutdown( void );
+// the main view, after the lighting passes: the simulation step, the ray march and the smoke's shadows
+void					VK_Gas_AddPasses( const viewDef_t *view );
+// lays the gas over the lit scene (frame list, before the translucent surfaces)
+void					VK_Gas_Composite( nvrhi::ICommandList *cmd );
+bool					VK_Gas_SpriteParms( float parms[4] );	// dims what is behind the smoke (stage.frag)
+void					VK_Gas_DrawEmbers( void );
+void					VK_Gas_FogItems( nvrhi::BindingSetDesc &desc );	// what fog_inject.comp reads of it
+const void *			VK_Gas_FogKey( void );		// changes when those do
+float					VK_Graph_GasMs( void );		// GPU time of the "gas" passes of the last finished frame
+nvrhi::IBuffer *		VK_Lighting_Lights( void );	// this view's vkGpuLight_t list
+// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////
+
 // Code Modification - GPU Deformation ////////////////////////////////////////////////////////////////
 /*
 ================================================================================================

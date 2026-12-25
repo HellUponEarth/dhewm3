@@ -1748,6 +1748,13 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkWetness", "Wet Floors and Damp Walls (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
+	// Code Modification - Volumetric Gas
+	CVarOption( "r_vkVolumetricParticles", "Volumetric Smoke and Fire (off = the original sprites)", OT_BOOL ),
+	CVarOption( "r_vkGasBudgetMs", "Smoke and Fire: Most GPU Time per Frame (ms, 0 = no limit)", OT_FLOAT, 0.0f, 10.0f ),
+	CVarOption( "r_vkGasDensity", "Smoke Thickness", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkFireEmbers", "Embers from Fires (0 = none)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkGasHaze", "Heat Distortion over Fires (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Volumetric Gas
 
 	CVarOption( "Renderer: Post-Processing" ),
 	CVarOption( "r_vkTAA", "Temporal Anti-Aliasing", OT_BOOL ),

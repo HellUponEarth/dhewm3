@@ -1,0 +1,65 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas: embers that rise from fires. Born by the CPU inside a flame, then carried by the gas
+// itself, so they swirl with the fire and go round what the smoke goes round.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 64 ) in;
+struct Ember {
+	vec4	place;		// xyz, age
+	vec4	velocity;	// xyz, life; 0 = unused
+};
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 47 ) uniform texture3D velocityIn;
+layout( std430, set = 0, binding = 384 ) buffer Embers { Ember embers[]; };
+layout( std430, set = 0, binding = 385 ) writeonly buffer Vertexes { float vertexes[]; };
+layout( push_constant ) uniform Parms { vec4 right; vec4 up; vec4 camera; vec4 parms; } pc;	// parms: dt, half width, streak seconds
+#include "glow_quad.glsl"
+
+void main() {
+	uint i = gl_GlobalInvocationID.x;
+	if ( i >= uint( embers.length() ) ) {
+		return;
+	}
+	Ember e = embers[i];
+	float dt = pc.parms.x;
+	if ( e.velocity.w <= 0.0 || e.place.w >= e.velocity.w ) {
+		embers[i].velocity.w = 0.0;
+		for ( uint v = 0u; v < 4u; v++ ) {
+			WriteVertex( i * 4u + v, vec3( 0.0 ), vec2( 0.0 ), 0u );
+		}
+		return;
+	}
+	if ( dt > 0.0 ) {
+		uint seed = Hash( i * 7919u );
+		float phase = Random( seed ) * 6.283;
+		vec3 air = vec3( 0.0, 0.0, 12.0 );
+		for ( int l = 0; l < 2; l++ ) {
+			vec3 cells = e.place.xyz / gas.cell[l];
+			if ( GasPage( l, ivec3( floor( cells / 8.0 ) ) ) != GAS_NONE ) {
+				air = vec3( GasSample( velocityIn, linearClamp, l, cells + vec3( 0.5, 0.0, 0.0 ) ).x,
+					GasSample( velocityIn, linearClamp, l, cells + vec3( 0.0, 0.5, 0.0 ) ).y,
+					GasSample( velocityIn, linearClamp, l, cells + vec3( 0.0, 0.0, 0.5 ) ).z );
+			}
+		}
+		air += GasSwirl( e.place.xyz * 0.12 + phase, gas.cell.w * 2.0 ) * 22.0 + vec3( 0.0, 0.0, 14.0 );
+		e.velocity.xyz = mix( e.velocity.xyz, air, 1.0 - exp( -dt * 5.0 ) );
+		vec3 to = e.place.xyz + e.velocity.xyz * dt;
+		uint bits = 0u;
+		for ( int l = 0; l < 2; l++ ) {
+			bits |= GasBitsAt( l, ivec3( floor( to / gas.cell[l] ) ) );
+		}
+		if ( ( bits & GAS_SOLID ) != 0u ) {
+			e.velocity.w = 0.0;		// reached a wall: it is out
+		}
+		e.place = vec4( to, e.place.w + dt );
+		embers[i] = e;
+	}
+	float f = e.place.w / max( e.velocity.w, 1e-3 );
+	float glow = min( f * 12.0, 1.0 ) * ( 1.0 - f ) * ( e.velocity.w > 0.0 ? 1.0 : 0.0 );
+	vec3 color = mix( vec3( 1.0, 0.62, 0.22 ), vec3( 0.9, 0.16, 0.02 ), f ) * glow;
+	float width = max( pc.parms.y, distance( pc.camera.xyz, e.place.xyz ) * pc.camera.w );	// never thinner than a pixel
+	WriteCapsule( i * 4u, e.place.xyz, e.place.xyz - e.velocity.xyz * pc.parms.z, width, pc.camera.xyz, pc.right.xyz, pc.up.xyz,
+		vec4( color * min( pc.parms.y / width, 1.0 ), 1.0 ) );
+}
+// End of Code Modification - Volumetric Gas

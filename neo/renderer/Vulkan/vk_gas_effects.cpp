@@ -1,0 +1,915 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
+//
+// Front end of the volumetric gas (see vk_gas.cpp): which particle effects become gas, and what they emit.
+//
+// The game's particle files stay as they are. A stage whose material is smoke, steam, dust or fire is taken over while it
+// is near enough; its quads are left out and each newborn particle injects a puff instead: at the place, with
+// the speed and size that the particle would have had. Mass comes from the sprite's opacity, so the smoke is
+// about as thick as the original; how long it stays comes from the particle's life. From then on the
+// simulation moves it, so it goes round corners where the sprite went through the wall.
+//
+// Sparks, blood, gore, insects, water, glass and energy effects stay sprites. Mirrors and the view weapon too.
+//
+// Embers rise from fires that burn in place. Never from anything on or near a body, alive or dead, nor from
+// the game's smoke emitters (gibs use those): the user doesn't want killed enemies to give off embers.
+
+#include <nvrhi/nvrhi.h>
+#include <algorithm>
+
+#include "sys/platform.h"
+#include "cm/CollisionModel.h"
+#include "framework/GameProfile.h"
+#include "renderer/tr_local.h"
+#include "renderer/Model_local.h"
+#include "renderer/RenderWorld_local.h"
+
+#include "renderer/Vulkan/vk_local.h"
+#include "renderer/Vulkan/vk_particles.h"
+#include "renderer/Vulkan/vk_gas.h"
+
+idCVar r_vkVolumetricParticles( "r_vkVolumetricParticles", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"smoke, steam, dust and fire as live gas that flows around the level (0 = the original sprites, no cost)" );
+static idCVar r_vkQuake4Gas( "r_vkQuake4Gas", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"allow r_vkVolumetricParticles in Quake 4 too" );
+idCVar r_vkFireEmbers( "r_vkFireEmbers", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"embers that rise from burning fires (never from bodies): scale of their number, 0 = none", 0.0f, 8.0f );
+static idCVar r_vkGasDistance( "r_vkGasDistance", "1600", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"particle effects further away than this stay sprites (units)", 128.0f, 2000.0f );
+
+std::atomic<int> vkGasQuality( 0 );
+std::atomic<bool> vkGasReady( false );
+
+typedef enum {
+	GAS_CLASS_NONE,
+	GAS_CLASS_SMOKE,
+	GAS_CLASS_FIRE
+} gasClass_t;
+
+// an effect stage of the level that was looked at
+typedef struct {
+	const idRenderModel *	model;
+	idVec3					origin;
+	int						stillSince;		// msec
+	int						lastSeen;		// msec, when it was last in view
+	int						lastFrame;
+	bool					owned;
+	bool					wasOwned;		// in the frame before
+	bool					filled;			// its living particles were put in when it was taken over
+	bool					moved;			// it is on something loose: a thrown barrel, a piece of a body
+	float					emberDebt;
+} gasStage_t;
+
+typedef struct {
+	const renderEntity_t *	ent;
+	const idParticleStage *	stage;
+	int						stageNum;
+	gasClass_t				type;
+	int						level;
+	float					distance;
+	int						blocks;
+	gasStage_t *			state;
+} gasCandidate_t;
+
+typedef struct {
+	std::shared_ptr<const vkGasMesh>	mesh;	// null: nothing solid in it
+	int						signature;		// surfaces and indexes: a freed model's address can come back as another one
+	int						changes;
+} gasModel_t;
+
+typedef struct {
+	idVec3		origin;
+	int			time;
+	idVec3		velocity;
+} gasBodyState_t;
+
+static struct vkGasFront_s {
+	vkGasFrame_t			frames[4];
+	vkGasFrame_t *			open;			// takes the game's smoke until the next frame
+	int						level;
+	int						builtLevel;
+	int						lastTime;		// msec
+	int						stepMsec;
+	std::shared_ptr<const vkGasMesh> world;
+	std::unordered_map<const idRenderModel *, gasModel_t> models;
+	std::unordered_map<uint64_t, gasStage_t> stages;
+	std::unordered_map<int, gasBodyState_t> bodies;
+	std::unordered_map<const idParticleStage *, gasClass_t> classes;
+	std::vector<gasCandidate_t> candidates;
+	std::vector<idBounds>	bodyBounds;
+	idRandom2				random;
+} gasf;
+
+/*
+================================================================================================
+
+	Which stages are gas
+
+================================================================================================
+*/
+
+static bool Gas_HasWord( const char *name, const char *const *words ) {
+	for ( int i = 0; words[i]; i++ ) {
+		if ( idStr::FindText( name, words[i], false ) >= 0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static gasClass_t Gas_Classify( const idParticleStage *stage ) {
+	static const char *const never[] = { "spark", "blood", "gore", "ember", "bug", "moth", "fly", "water", "drop", "splash",
+		"glass", "plasma", "bfg", "laser", "electric", "lightning", "beam", "blue", "green", "soul", "teleport", "shell", "maggot",
+		"debris", "chunk", "ring", "shock", "heat", "flare", "glow", "decal", "scorch", "tracer", "bubble", NULL };
+	static const char *const smoke[] = { "smoke", "steam", "dust", "vapor", "vapour", "mist", "fog", "cloud", "barrelpoof",
+		"puff", NULL };
+	static const char *const fire[] = { "fire", "flame", "boomboom", "explo", "burn", NULL };
+	if ( !stage->material || stage->material->TestMaterialFlag( MF_DEFAULTED ) || stage->particleLife <= 0.0f || stage->totalParticles <= 0 ) {
+		return GAS_CLASS_NONE;
+	}
+	idStr name = stage->material->GetName();
+	name.StripPath();	// "textures/particles/..." says nothing
+	if ( Gas_HasWord( name, never ) ) {
+		return GAS_CLASS_NONE;
+	}
+	gasClass_t type = Gas_HasWord( name, smoke ) ? GAS_CLASS_SMOKE : Gas_HasWord( name, fire ) ? GAS_CLASS_FIRE : GAS_CLASS_NONE;
+	if ( type == GAS_CLASS_FIRE && stage->orientation != POR_VIEW && stage->orientation != POR_AIMED ) {
+		return GAS_CLASS_NONE;		// a flat picture on the floor
+	}
+	return type;
+}
+
+static gasClass_t Gas_Class( const idParticleStage *stage ) {
+	auto it = gasf.classes.find( stage );
+	if ( it != gasf.classes.end() ) {
+		return it->second;
+	}
+	const gasClass_t type = Gas_Classify( stage );
+	gasf.classes[stage] = type;
+	return type;
+}
+
+static bool Gas_IsAdditive( const idMaterial *material ) {
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		const shaderStage_t *s = material->GetStage( i );
+		if ( s->lighting == SL_AMBIENT ) {
+			return ( s->drawStateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_ONE;
+		}
+	}
+	return false;
+}
+
+// lists every particle stage with what becomes of it, for judging the word lists above
+static void Gas_ListStages_f( const idCmdArgs &args ) {
+	static const char *const names[] = { "sprite", "smoke", "fire" };
+	int counts[3] = { 0, 0, 0 };
+	for ( int i = 0; i < declManager->GetNumDecls( DECL_PARTICLE ); i++ ) {
+		const idDeclParticle *decl = static_cast<const idDeclParticle *>( declManager->DeclByIndex( DECL_PARTICLE, i, true ) );
+		for ( int j = 0; j < decl->stages.Num(); j++ ) {
+			const gasClass_t type = Gas_Classify( decl->stages[j] );
+			counts[type]++;
+			common->Printf( "%-7s %s %d  %s\n", names[type], decl->GetName(), j, decl->stages[j]->material ? decl->stages[j]->material->GetName() : "-" );
+		}
+	}
+	common->Printf( "%d smoke, %d fire, %d stay sprites\n", counts[GAS_CLASS_SMOKE], counts[GAS_CLASS_FIRE], counts[GAS_CLASS_NONE] );
+}
+
+void VK_Gas_InitCommands( void ) {
+	cmdSystem->AddCommand( "vkGasListStages", Gas_ListStages_f, CMD_FL_RENDERER, "lists which particle stages become volumetric gas" );
+}
+
+bool VK_Gas_Wanted( void ) {
+	return r_vkVolumetricParticles.GetBool() && !r_skipParticles.GetBool() && ( !Com_IsQuake4() || r_vkQuake4Gas.GetBool() );
+}
+
+/*
+================================================================================================
+
+	What the gas collides with
+
+================================================================================================
+*/
+
+void vkGasMesh::Finish( void ) {
+	bounds.Clear();
+	std::vector<std::pair<uint64_t, uint32_t>> all;
+	const uint32_t count = (uint32_t)( verts.size() / 3 );
+	all.reserve( count * 2 );
+	for ( uint32_t t = 0; t < count; t++ ) {
+		const idVec3 *v = &verts[t * 3];
+		idBounds b;
+		b.Clear();
+		for ( int i = 0; i < 3; i++ ) {
+			b.AddPoint( v[i] );
+		}
+		bounds.AddBounds( b );
+		b.ExpandSelf( 4.0f );	// a face of a cell in here may belong to a cell center next door
+		idVec3 n = ( v[2] - v[0] ).Cross( v[1] - v[0] );
+		const bool flat = n.Normalize() > 0.0f;
+		const float reach = 4.0f + 0.5f * CELL * ( idMath::Fabs( n.x ) + idMath::Fabs( n.y ) + idMath::Fabs( n.z ) );
+		int lo[3], hi[3];
+		for ( int a = 0; a < 3; a++ ) {
+			lo[a] = (int)idMath::Floor( b[0][a] / CELL );
+			hi[a] = (int)idMath::Floor( b[1][a] / CELL );
+		}
+		for ( int z = lo[2]; z <= hi[2]; z++ ) {
+			for ( int y = lo[1]; y <= hi[1]; y++ ) {
+				for ( int x = lo[0]; x <= hi[0]; x++ ) {
+					const idVec3 center( ( x + 0.5f ) * CELL, ( y + 0.5f ) * CELL, ( z + 0.5f ) * CELL );
+					if ( flat && idMath::Fabs( ( center - v[0] ) * n ) > reach ) {
+						continue;
+					}
+					all.push_back( std::make_pair( Key( x, y, z ), t ) );
+				}
+			}
+		}
+	}
+	std::sort( all.begin(), all.end() );
+	lists.resize( all.size() );
+	for ( size_t i = 0; i < all.size(); ) {
+		size_t j = i;
+		while ( j < all.size() && all[j].first == all[i].first ) {
+			lists[j] = all[j].second;
+			j++;
+		}
+		cells[all[i].first] = std::make_pair( (uint32_t)i, (uint32_t)( j - i ) );
+		i = j;
+	}
+}
+
+bool vkGasMesh::Blocks( const idVec3 &from, const idVec3 &to ) const {
+	const idVec3 d = to - from;
+	const float length = d.Length();
+	const int steps = (int)( length / ( CELL * 0.25f ) ) + 1;
+	uint64_t last = ~0ull;
+	for ( int i = 0; i <= steps; i++ ) {
+		const idVec3 p = from + d * ( (float)i / steps );
+		const uint64_t key = Key( (int)idMath::Floor( p.x / CELL ), (int)idMath::Floor( p.y / CELL ), (int)idMath::Floor( p.z / CELL ) );
+		if ( key == last ) {
+			continue;
+		}
+		last = key;
+		auto it = cells.find( key );
+		if ( it == cells.end() ) {
+			continue;
+		}
+		for ( uint32_t k = 0; k < it->second.second; k++ ) {
+			const idVec3 *v = &verts[lists[it->second.first + k] * 3];
+			const idVec3 e1 = v[1] - v[0], e2 = v[2] - v[0];
+			const idVec3 h = d.Cross( e2 );
+			const float det = e1 * h;
+			if ( idMath::Fabs( det ) < 1e-6f ) {
+				continue;
+			}
+			const idVec3 s = from - v[0];
+			const float u = ( s * h ) / det;
+			const idVec3 q = s.Cross( e1 );
+			const float w = ( d * q ) / det;
+			const float t = ( e2 * q ) / det;
+			// effects often start a little inside the wall or floor they sit on
+			if ( u >= 0.0f && w >= 0.0f && u + w <= 1.0f && t <= 1.0f && t * length > 6.0f ) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// gas goes through grates and fences, and through what the player goes through
+static bool Gas_IsWall( const idMaterial *material ) {
+	return material && ( material->GetContentFlags() & CONTENTS_SOLID ) && material->Coverage() != MC_PERFORATED;
+}
+
+// adds the solid triangles of a render model. Like the collision models, a model with an invisible collision surface is
+// only as solid as that surface, which also keeps models of half a million triangles out of this
+static void Gas_AddRenderModel( const idRenderModel *model, std::vector<idVec3> &verts ) {
+	const int MAX_TRIANGLES = 60000;
+	bool collision = false;
+	int triangles = 0;
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		if ( s->geometry && Gas_IsWall( s->shader ) ) {
+			collision |= !s->shader->IsDrawn();
+			triangles += s->geometry->numIndexes / 3;
+		}
+	}
+	if ( !collision && triangles > MAX_TRIANGLES ) {
+		return;
+	}
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const modelSurface_t *s = model->Surface( i );
+		const srfTriangles_t *tri = s->geometry;
+		if ( !tri || !tri->verts || !tri->indexes || !Gas_IsWall( s->shader ) || ( collision && s->shader->IsDrawn() ) ) {
+			continue;
+		}
+		for ( int j = 0; j < tri->numIndexes; j++ ) {
+			verts.push_back( tri->verts[tri->indexes[j]].xyz );
+		}
+	}
+}
+
+static std::shared_ptr<const vkGasMesh> Gas_WorldMesh( const idRenderWorldLocal *world ) {
+	std::shared_ptr<vkGasMesh> mesh = std::make_shared<vkGasMesh>();
+	// the collision world: simple, and the same whatever the walls are dressed up with
+	int numPoints = 0;
+	const int count = collisionModelManager->GetModelTriangles( 0, CONTENTS_SOLID, numPoints, NULL, 0, NULL, NULL, 0 );
+	if ( count > 0 && numPoints > 0 ) {
+		std::vector<float> points( numPoints * 3 );
+		std::vector<int> indexes( count * 3 );
+		std::vector<const idMaterial *> materials( count );
+		const int maxPoints = numPoints;
+		const int got = Min( count, collisionModelManager->GetModelTriangles( 0, CONTENTS_SOLID, numPoints, points.data(), maxPoints,
+			indexes.data(), materials.data(), count ) );
+		mesh->verts.reserve( got * 3 );
+		for ( int i = 0; i < got; i++ ) {
+			if ( materials[i] && materials[i]->Coverage() == MC_PERFORATED ) {
+				continue;
+			}
+			for ( int j = 0; j < 3; j++ ) {
+				const float *p = &points[indexes[i * 3 + j] * 3];
+				mesh->verts.push_back( idVec3( p[0], p[1], p[2] ) );
+			}
+		}
+	} else {
+		for ( int i = 0; i < world->localModels.Num(); i++ ) {
+			if ( !idStr::Icmpn( world->localModels[i]->Name(), "_area", 5 ) ) {
+				Gas_AddRenderModel( world->localModels[i], mesh->verts );
+			}
+		}
+	}
+	mesh->Finish();
+	return mesh;
+}
+
+static const std::shared_ptr<const vkGasMesh> &Gas_ModelMesh( const idRenderModel *model ) {
+	gasModel_t &m = gasf.models[model];
+	int signature = model->NumSurfaces() + 1;
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const srfTriangles_t *tri = model->Surface( i )->geometry;
+		signature = signature * 31 + ( tri ? tri->numIndexes : 0 );
+	}
+	if ( m.signature != signature && m.changes < 4 ) {
+		m.signature = signature;
+		m.changes++;
+		m.mesh.reset();
+		std::vector<idVec3> verts;
+		// one that keeps changing (fluid, torn flesh) is nothing for smoke to lean on, and would cost time every frame
+		if ( m.changes < 4 ) {
+			Gas_AddRenderModel( model, verts );
+		}
+		if ( !verts.empty() ) {
+			std::shared_ptr<vkGasMesh> mesh = std::make_shared<vkGasMesh>();
+			mesh->verts.swap( verts );
+			mesh->Finish();
+			m.mesh = mesh;
+		}
+	}
+	return m.mesh;
+}
+
+/*
+================================================================================================
+
+	Puffs
+
+================================================================================================
+*/
+
+static float Gas_BirthTime( const idParticleStage *stage ) {
+	return idMath::ClampFloat( 0.03f, 0.2f, stage->particleLife * 0.25f );
+}
+
+// the puff of one particle for this frame. g is at the particle's current age; all: the effect was just taken over, so
+// the particle is put in whole, where it is now
+static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, const renderEntity_t *ent, bool gameSmoke, gasClass_t type,
+	int level, float dt, bool all ) {
+	vkGasFrame_t &f = *gasf.open;
+	if ( (int)f.puffs.size() >= VK_GAS_MAX_PUFFS ) {
+		return;
+	}
+	const float life = stage->particleLife;
+	const float birth = Gas_BirthTime( stage );
+	float at, share;
+	if ( all ) {
+		at = g.age;
+		share = idMath::Exp( -2.3f * at / life );
+	} else {
+		const float t0 = Max( 0.0f, g.age - dt ), t1 = Min( birth, g.age );
+		if ( t1 <= t0 ) {
+			return;
+		}
+		at = 0.5f * ( t0 + t1 );
+		share = ( t1 - t0 ) / birth;
+	}
+	// the path the sprite would have taken, at two moments
+	const float h = 0.02f;
+	idVec3 p[2];
+	for ( int i = 0; i < 2; i++ ) {
+		particleGen_t c = g;
+		c.random = g.originalRandom;
+		c.age = Min( at + i * h, life * 0.999f );
+		c.frac = c.age / life;
+		stage->ParticleOrigin( &c, p[i] );
+		if ( !gameSmoke ) {
+			p[i] = ent->origin + p[i] * ent->axis;
+		}
+	}
+	const idVec3 velocity = ( p[1] - p[0] ) * ( 1.0f / h );
+	// the sprites went through walls: what is behind one stays out
+	if ( !gameSmoke && gasf.world->Blocks( ent->origin, p[0] ) ) {
+		return;
+	}
+	if ( all ) {
+		for ( const vkGasMover_t &m : f.movers ) {
+			const idMat3 inverse = m.axis.Transpose();
+			if ( m.bounds.LineIntersection( ent->origin, p[0] )
+				&& m.mesh->Blocks( ( ent->origin - m.origin ) * inverse, ( p[0] - m.origin ) * inverse ) ) {
+				return;
+			}
+		}
+	}
+
+	idRandom unused( 0 );
+	const float cell = VK_Gas_CellSize( level );
+	const float middle = Max( 0.5f, idMath::Fabs( stage->size.Eval( 0.5f, unused ) ) );
+	float radius = idMath::ClampFloat( cell * 1.5f, 96.0f, idMath::Fabs( stage->size.Eval( Min( at / life, 1.0f ), unused ) ) );
+
+	idVec4 color = stage->color;
+	if ( stage->entityColor ) {
+		color.Set( ent->shaderParms[0], ent->shaderParms[1], ent->shaderParms[2], ent->shaderParms[3] );
+	}
+	const float bright = Max( color.x, Max( color.y, color.z ) );
+
+	vkGasPuff_t puff;
+	memset( &puff, 0, sizeof( puff ) );
+	for ( int i = 0; i < 3; i++ ) {
+		puff.place[i] = p[0][i];
+		puff.velocity[i] = idMath::ClampFloat( -1500.0f, 1500.0f, velocity[i] );
+	}
+	puff.place[3] = radius;
+	puff.velocity[3] = all ? 1.0f : 1.0f - idMath::Exp( -dt * 25.0f );
+	puff.heat[1] = 2.3f / life;		// a tenth is left at the end of the sprite's life
+	// ParticleOrigin() adds gravity * age^2; negative gravity floats up
+	puff.heat[2] = idMath::ClampFloat( -200.0f, 200.0f, -2.0f * stage->gravity );
+	if ( type == GAS_CLASS_FIRE ) {
+		const float fill = Min( 1.0f, middle * middle * middle / ( radius * radius * radius ) );
+		puff.heat[0] = share * 2.5f * Max( fill, 0.6f ) * Min( 1.0f, bright );
+		// a burning fire is fed all the time and has to reach as high as its sprites did; a fireball is hot all through and
+		// has to be gone when they were
+		puff.heat[1] = ( stage->cycles == 0.0f ? 0.8f : 2.0f ) / life;
+		puff.heat[2] = 0.0f;		// its heat lifts it
+	} else {
+		const bool additive = Gas_IsAdditive( stage->material );
+		// optical depth of the sprite: the pictures cover about half of what the color says
+		const float opacity = idMath::ClampFloat( 0.0f, 0.95f, ( additive ? bright : color.w ) * 0.5f );
+		const float mass = -idMath::Log( 1.0f - opacity ) * idMath::PI * middle * middle * 0.6f;
+		// the sprites start small and grow; all of their smoke in the starting size would be a black lump at the nozzle
+		radius = Min( 96.0f, Max( radius, idMath::Pow( mass / ( 0.957f * 0.1f ), 1.0f / 3.0f ) ) );
+		puff.place[3] = radius;
+		const float extinction = mass * share / ( 0.957f * radius * radius * radius );
+		const bool dark = idStr::FindText( stage->material->GetName(), "black", false ) >= 0;
+		for ( int i = 0; i < 3; i++ ) {
+			const float tint = additive ? color[i] / Max( bright, 0.01f ) : color[i];
+			puff.density[i] = extinction * idMath::ClampFloat( 0.03f, 0.9f, tint * ( dark ? 0.12f : 0.75f ) );
+		}
+		puff.density[3] = extinction;
+		if ( extinction <= 0.0f ) {
+			return;
+		}
+	}
+	f.puffs.push_back( puff );
+	f.puffLevels.push_back( (uint8_t)level );
+}
+
+// the live particles of a stage, as idRenderModelPrt::InstantiateDynamicModel goes through them
+template<typename F>
+static void Gas_ForParticles( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, F func ) {
+	const int stageAge = (int)( view->time + ent->shaderParms[SHADERPARM_TIMEOFFSET] * 1000 - stage->timeOffset * 1000 );
+	const int stageCycle = stageAge / stage->cycleMsec;
+	idRandom random, random2;
+	const int diversity = (int)( ent->shaderParms[SHADERPARM_DIVERSITY] * idRandom::MAX_RAND );
+	random.SetSeed( ( ( stageCycle << 10 ) & idRandom::MAX_RAND ) ^ diversity );
+	random2.SetSeed( ( ( ( stageCycle - 1 ) << 10 ) & idRandom::MAX_RAND ) ^ diversity );
+	particleGen_t g;
+	g.renderEnt = ent;
+	g.renderView = view;
+	g.origin.Zero();
+	g.axis.Identity();
+	g.animationFrameFrac = 0.0f;
+	for ( int index = 0; index < stage->totalParticles; index++ ) {
+		g.index = index;
+		random.RandomInt();
+		random2.RandomInt();
+		const int particleAge = stageAge - (int)( stage->particleLife * 1000 * stage->spawnBunching * index / stage->totalParticles );
+		const int cycle = particleAge / stage->cycleMsec;
+		if ( particleAge < 0 || ( stage->cycles && cycle >= stage->cycles ) ) {
+			continue;
+		}
+		const int inCycle = particleAge - cycle * stage->cycleMsec;
+		if ( ent->shaderParms[SHADERPARM_PARTICLE_STOPTIME] && view->time - inCycle >= ent->shaderParms[SHADERPARM_PARTICLE_STOPTIME] * 1000 ) {
+			continue;
+		}
+		g.frac = (float)inCycle / ( stage->particleLife * 1000 );
+		if ( g.frac > 1.0f ) {
+			continue;
+		}
+		g.random = cycle == stageCycle ? random : random2;
+		g.originalRandom = g.random;
+		g.age = g.frac * stage->particleLife;
+		func( g );
+	}
+}
+
+// the pressure wave of an explosion, in its first tenth of a second
+static void Gas_Blast( const idParticleStage *stage, const renderEntity_t *ent, const renderView_t *view, int level ) {
+	idRandom unused( 0 );
+	const float size = Max( idMath::Fabs( stage->size.from ), idMath::Fabs( stage->size.to ) );
+	if ( stage->cycles <= 0.0f || stage->cycles > 1.01f || size < 20.0f ) {
+		return;
+	}
+	const float age = view->time * 0.001f + ent->shaderParms[SHADERPARM_TIMEOFFSET] - stage->timeOffset;
+	if ( age < 0.0f || age > 0.1f ) {
+		return;
+	}
+	vkGasPuff_t puff;
+	memset( &puff, 0, sizeof( puff ) );
+	const idVec3 at = ent->origin + stage->offset * ent->axis;
+	for ( int i = 0; i < 3; i++ ) {
+		puff.place[i] = at[i];
+	}
+	puff.place[3] = idMath::ClampFloat( 12.0f, 48.0f, size * 0.6f );
+	puff.heat[3] = 90.0f * ( 1.0f - age * 10.0f );
+	gasf.open->puffs.push_back( puff );
+	gasf.open->puffLevels.push_back( (uint8_t)level );
+	if ( level == 1 ) {
+		// the smoke around it is in the other grid
+		puff.place[3] = Max( puff.place[3], 16.0f );
+		gasf.open->puffs.push_back( puff );
+		gasf.open->puffLevels.push_back( 0 );
+	}
+}
+
+static bool Gas_NearBody( const idVec3 &p ) {
+	for ( const idBounds &b : gasf.bodyBounds ) {
+		if ( b.ContainsPoint( p ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float dt ) {
+	const bool all = !c.state->wasOwned || !c.state->filled;
+	c.state->filled = dt > 0.0f;	// a frame without a step (paused, first frame) loses its puffs
+	const int births = (int)gasf.open->puffs.size();
+	Gas_ForParticles( c.stage, c.ent, view, [&]( const particleGen_t &g ) {
+		Gas_Puff( c.stage, g, c.ent, false, c.type, c.level, dt, all );
+	} );
+	if ( c.type != GAS_CLASS_FIRE ) {
+		return;
+	}
+	if ( c.level == 1 ) {
+		// the fire's draft carries the smoke above it, which lives in the coarse grid
+		const size_t end = gasf.open->puffs.size();
+		if ( (int)end > births && (int)end < VK_GAS_MAX_PUFFS ) {
+			vkGasPuff_t draft = gasf.open->puffs[births];
+			memset( draft.density, 0, sizeof( draft.density ) );
+			draft.place[3] = Max( draft.place[3], VK_Gas_CellSize( 0 ) * 1.5f );
+			draft.velocity[2] += 60.0f;
+			draft.velocity[3] *= 0.5f;
+			memset( draft.heat, 0, sizeof( draft.heat ) );
+			gasf.open->puffs.push_back( draft );
+			gasf.open->puffLevels.push_back( 0 );
+		}
+	}
+	Gas_Blast( c.stage, c.ent, view, c.level );
+
+	// embers: only from a fire that has burned in one place from the start, for two seconds, and away from every body.
+	// Killed enemies and their pieces never give off embers (the user's rule), and those are never still from the start
+	const float amount = r_vkFireEmbers.GetFloat();
+	if ( amount <= 0.0f || dt <= 0.0f || c.stage->cycles != 0.0f || c.distance > 900.0f || c.state->moved || view->time - c.state->stillSince < 2000
+		|| Gas_NearBody( c.ent->origin ) || (int)gasf.open->puffs.size() <= births || (int)gasf.open->embers.size() >= 64 ) {
+		return;
+	}
+	const vkGasPuff_t &source = gasf.open->puffs[births];
+	const float size = source.place[3];
+	c.state->emberDebt = Min( 4.0f, c.state->emberDebt + dt * amount * idMath::ClampFloat( 3.0f, 36.0f, size * 1.0f ) );
+	while ( c.state->emberDebt >= 1.0f ) {
+		c.state->emberDebt -= 1.0f;
+		vkGasEmber_t e;
+		for ( int i = 0; i < 3; i++ ) {
+			e.place[i] = source.place[i] + gasf.random.CRandomFloat() * size * 0.6f;
+			e.velocity[i] = source.velocity[i] * 0.5f + gasf.random.CRandomFloat() * 20.0f;
+		}
+		e.place[2] += size * 0.5f;
+		e.velocity[2] += 40.0f;
+		e.place[3] = 0.0f;
+		e.velocity[3] = 1.2f + 2.4f * gasf.random.RandomFloat();
+		gasf.open->embers.push_back( e );
+	}
+}
+
+/*
+================================================================================================
+
+	The frame
+
+================================================================================================
+*/
+
+const vkGasFrame_t *VK_Gas_Frame( int frameCount ) {
+	const vkGasFrame_t &f = gasf.frames[frameCount & 3];
+	return f.active && f.frameCount == frameCount ? &f : NULL;
+}
+
+// a map is about to be loaded: models may go away
+void VK_Gas_LevelChanged( void ) {
+	gasf.level++;
+	gasf.world.reset();
+	gasf.models.clear();
+	gasf.stages.clear();
+	gasf.bodies.clear();
+	gasf.classes.clear();
+	gasf.open = NULL;
+}
+
+// Doors, lifts and props the gas goes round; bodies that push it
+static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &eye, int time ) {
+	const float REACH = 2100.0f;
+	vkGasFrame_t &f = *gasf.open;
+	typedef struct { vkGasBody_t body; float distance; } nearBody_t;
+	std::vector<nearBody_t> bodies;
+	gasf.bodyBounds.clear();
+	for ( int i = 0; i < world->entityDefs.Num(); i++ ) {
+		const idRenderEntityLocal *def = world->entityDefs[i];
+		if ( !def || !def->parms.hModel || def->parms.weaponDepthHack || def->wallPanelArea >= 0 ) {
+			continue;
+		}
+		const renderEntity_t &ent = def->parms;
+		if ( ( ent.origin - eye ).LengthSqr() > Square( REACH + 1024.0f ) ) {
+			continue;
+		}
+		if ( ent.joints && ent.numJoints > 0 ) {
+			idBounds b;
+			b.FromTransformedBounds( def->referenceBounds, ent.origin, ent.axis );
+			const idVec3 center = b.GetCenter();
+			gasBodyState_t &s = gasf.bodies[i];
+			if ( time > s.time ) {
+				const float dt = ( time - s.time ) * 0.001f;
+				s.velocity = dt < 0.2f ? ( ent.origin - s.origin ) * ( 1.0f / dt ) : vec3_origin;
+				s.velocity.Truncate( 600.0f );
+				s.origin = ent.origin;
+				s.time = time;
+			}
+			gasf.bodyBounds.push_back( b.Expand( 48.0f ) );
+			nearBody_t n;
+			memset( &n.body, 0, sizeof( n.body ) );
+			// the animation bounds are generous: about two thirds of them are the body
+			const idVec3 extents = ( b[1] - b[0] ) * 0.5f;
+			for ( int a = 0; a < 3; a++ ) {
+				n.body.center[a] = center[a];
+				n.body.extents[a] = idMath::ClampFloat( 4.0f, 96.0f, extents[a] * ( a == 2 ? 0.95f : 0.65f ) );
+				n.body.velocity[a] = s.velocity[a];
+			}
+			n.distance = ( center - eye ).LengthSqr();
+			bodies.push_back( n );
+			continue;
+		}
+		if ( ent.hModel->IsDynamicModel() != DM_STATIC || !idStr::Icmpn( ent.hModel->Name(), "_", 1 ) ) {
+			continue;	// particles, and the level itself (_area)
+		}
+		if ( def->referenceBounds.GetRadius() < 10.0f ) {
+			continue;	// a bottle doesn't stop smoke
+		}
+		const std::shared_ptr<const vkGasMesh> &mesh = Gas_ModelMesh( ent.hModel );
+		if ( !mesh ) {
+			continue;
+		}
+		vkGasMover_t m;
+		m.id = i;
+		m.mesh = mesh;
+		m.origin = ent.origin;
+		m.axis = ent.axis;
+		m.bounds.FromTransformedBounds( mesh->bounds, ent.origin, ent.axis );
+		f.movers.push_back( m );
+	}
+	std::sort( bodies.begin(), bodies.end(), []( const nearBody_t &a, const nearBody_t &b ) { return a.distance < b.distance; } );
+	for ( size_t i = 0; i < bodies.size() && i < VK_GAS_MAX_BODIES; i++ ) {
+		f.bodies.push_back( bodies[i].body );
+	}
+}
+
+// takes over the nearest smoke and fire effects, as many as fit in the grid
+static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t *view, int quality ) {
+	static const float reach[VK_GAS_QUALITIES] = { 1.0f, 1.0f, 1.0f, 0.85f, 0.75f, 0.6f, 0.4f };
+	const float maxDistance = r_vkGasDistance.GetFloat() * reach[quality];
+	const idVec3 &eye = view->renderView.vieworg;
+	const int time = view->renderView.time;
+	gasf.candidates.clear();
+	for ( int i = 0; i < world->entityDefs.Num(); i++ ) {
+		const idRenderEntityLocal *def = world->entityDefs[i];
+		if ( !def || !def->parms.hModel || def->parms.hModel->IsDynamicModel() != DM_CONTINUOUS || def->parms.weaponDepthHack ) {
+			continue;
+		}
+		const idRenderModelPrt *prt = dynamic_cast<const idRenderModelPrt *>( def->parms.hModel );
+		if ( !prt || !prt->ParticleSystem() ) {
+			continue;
+		}
+		const renderEntity_t &ent = def->parms;
+		if ( ent.suppressSurfaceInViewID && ent.suppressSurfaceInViewID == view->renderView.viewID ) {
+			continue;
+		}
+		const float distance = ( ent.origin - eye ).Length();
+		if ( distance > maxDistance * 1.2f ) {
+			continue;
+		}
+		const idList<idParticleStage *> &stages = prt->ParticleSystem()->stages;
+		for ( int j = 0; j < stages.Num(); j++ ) {
+			const idParticleStage *stage = stages[j];
+			if ( !stage->cycleMsec || stage->hidden ) {
+				continue;
+			}
+			const gasClass_t type = Gas_Class( stage );
+			if ( type == GAS_CLASS_NONE ) {
+				continue;
+			}
+			gasStage_t &s = gasf.stages[( (uint64_t)i << 8 ) | (uint64_t)( j & 255 )];
+			if ( s.model != ent.hModel || s.lastFrame < tr.frameCount - 60 || ( s.origin - ent.origin ).LengthSqr() > 1.0f ) {
+				if ( s.model != ent.hModel ) {
+					s.owned = false;	// the slot has another effect now
+					s.lastSeen = -100000;
+					s.emberDebt = 0.0f;
+					s.moved = false;
+				} else {
+					s.moved |= ( s.origin - ent.origin ).LengthSqr() > 1.0f;
+				}
+				s.model = ent.hModel;
+				s.origin = ent.origin;
+				s.stillSince = time;
+			}
+			s.wasOwned = s.owned && s.lastFrame == tr.frameCount - 1;
+			s.owned = false;
+			s.lastFrame = tr.frameCount;
+			if ( def->viewCount == tr.viewCount ) {
+				s.lastSeen = time;
+			}
+			// what is out of sight keeps going for a moment, so it doesn't start over when the player looks back
+			if ( distance > 400.0f && time - s.lastSeen > 4000 ) {
+				continue;
+			}
+			gasCandidate_t c;
+			c.ent = &ent;
+			c.stage = stage;
+			c.stageNum = j;
+			c.type = type;
+			c.level = 0;
+			const float size = Max( idMath::Fabs( stage->size.from ), idMath::Fabs( stage->size.to ) );
+			if ( distance < 900.0f && idMath::Fabs( ent.origin.z - eye.z ) < 200.0f && quality < 5 && ( type == GAS_CLASS_FIRE || size < 5.0f ) ) {
+				c.level = 1;
+			}
+			c.distance = distance * ( s.wasOwned ? 0.8f : 1.0f );
+			const float block = VK_Gas_CellSize( c.level ) * VK_GAS_BLOCK;
+			float blocks = 0.12f;	// of the box around the stage; with the constant below about what test effects used
+			for ( int a = 0; a < 3; a++ ) {
+				blocks *= idMath::ClampFloat( 8.0f, 512.0f, stage->bounds[1][a] - stage->bounds[0][a] ) / block + 1.0f;
+			}
+			c.blocks = 40 + (int)blocks;
+			c.state = &s;
+			gasf.candidates.push_back( c );
+		}
+	}
+	std::sort( gasf.candidates.begin(), gasf.candidates.end(), []( const gasCandidate_t &a, const gasCandidate_t &b ) { return a.distance < b.distance; } );
+	int budget = VK_Gas_MaxBlocks() * 3 / 4;
+	size_t kept = 0;
+	for ( const gasCandidate_t &c : gasf.candidates ) {
+		if ( c.distance > maxDistance ) {
+			break;
+		}
+		if ( c.blocks > budget ) {
+			continue;
+		}
+		budget -= c.blocks;
+		c.state->owned = true;
+		gasf.candidates[kept++] = c;
+	}
+	gasf.candidates.resize( kept );
+}
+
+// the main view, before its models are made: what is gas this frame is decided here
+void VK_Gas_FrontEnd( const viewDef_t *view ) {
+	if ( view->isSubview || !view->viewEntitys || ( gasf.open && gasf.open->frameCount == tr.frameCount ) ) {
+		return;
+	}
+	const idRenderWorldLocal *world = static_cast<const idRenderWorldLocal *>( view->renderWorld );
+	if ( world->mapName.Length() == 0 || ( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY ) ) {
+		return;		// a model in a menu
+	}
+	gasf.open = NULL;
+	vkGasFrame_t &f = gasf.frames[tr.frameCount & 3];
+	f.active = false;
+	f.puffs.clear();
+	f.puffLevels.clear();
+	f.movers.clear();
+	f.bodies.clear();
+	f.embers.clear();
+	if ( !VK_Gas_Wanted() || !VK_IsActive() || !vkGasReady.load() ) {
+		gasf.stages.clear();
+		return;
+	}
+	const int time = view->renderView.time;
+	if ( gasf.builtLevel != gasf.level || !gasf.world ) {
+		const int start = Sys_Milliseconds();
+		gasf.builtLevel = gasf.level;
+		gasf.world = Gas_WorldMesh( world );
+		gasf.lastTime = time;
+		common->DPrintf( "volumetric gas: %d wall triangles in %d ms\n", (int)( gasf.world->verts.size() / 3 ), Sys_Milliseconds() - start );
+	}
+	int step = time - gasf.lastTime;
+	if ( step < 0 || step > 1000 ) {
+		step = 0;		// a new game, or a long stop
+	}
+	gasf.lastTime = time;
+	gasf.stepMsec = step;
+	f.frameCount = tr.frameCount;
+	f.level = gasf.level;
+	f.time = time * 0.001f;
+	f.dt = step * 0.001f;
+	f.viewOrigin = view->renderView.vieworg;
+	f.world = gasf.world;
+	gasf.open = &f;
+	Gas_CollectSolids( world, f.viewOrigin, time );
+	Gas_ChooseEffects( world, view, idMath::ClampInt( 0, VK_GAS_QUALITIES - 1, vkGasQuality.load() ) );
+	for ( const gasCandidate_t &c : gasf.candidates ) {
+		Gas_Emit( c, &view->renderView, f.dt );
+	}
+	if ( gasf.stages.size() > 8192 ) {
+		for ( auto it = gasf.stages.begin(); it != gasf.stages.end(); ) {
+			it = it->second.lastFrame < tr.frameCount - 300 ? gasf.stages.erase( it ) : std::next( it );
+		}
+	}
+	f.active = true;
+}
+
+// idRenderModelPrt: true when the stage is gas in this view, so its quads are left out
+bool VK_Gas_ReplaceStage( int stageNum, const renderEntity_t *ent, const viewDef_t *view ) {
+	if ( !gasf.open || gasf.open->frameCount != tr.frameCount || !view || view->isSubview ) {
+		return false;
+	}
+	for ( const gasCandidate_t &c : gasf.candidates ) {
+		if ( c.ent == ent && c.stageNum == stageNum ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// idParticleStage::CreateParticle: smoke of the game's own emitters (guns, gibs, projectiles, idSmokeParticles). True
+// when it became gas; the caller then makes no quad
+bool VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g ) {
+	if ( !gasf.open || gasf.open->frameCount != tr.frameCount || !tr.viewDef || tr.viewDef->isSubview || !g->renderEnt || !g->renderEnt->hModel ) {
+		return false;
+	}
+	if ( idStr::Cmp( g->renderEnt->hModel->Name(), "_SmokeParticle_Snapshot_" ) ) {
+		return false;
+	}
+	const gasClass_t type = Gas_Class( stage );
+	if ( type == GAS_CLASS_NONE ) {
+		return false;
+	}
+	const float distance = ( g->origin - gasf.open->viewOrigin ).LengthFast();
+	if ( distance > r_vkGasDistance.GetFloat() * 0.75f ) {
+		return false;
+	}
+	const float size = Max( idMath::Fabs( stage->size.from ), idMath::Fabs( stage->size.to ) );
+	const int level = distance < 700.0f && vkGasQuality.load() < 5 && ( type == GAS_CLASS_FIRE || size < 5.0f ) ? 1 : 0;
+	Gas_Puff( stage, *g, g->renderEnt, true, type, level, gasf.stepMsec * 0.001f, false );
+	return true;
+}
+// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

@@ -216,6 +216,7 @@ enum gfxEffect_t {
 	GFX_SSS,
 	GFX_VIRTUALTEXTURE,
 	GFX_PARTICLECOLLISIONS,
+	GFX_GAS,	// Code Modification - Volumetric Gas
 	GFX_WATER,
 	GFX_CLOTH,
 	GFX_PROCANIM,
@@ -329,6 +330,13 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	// Code Modification - Launcher Vulkan Renderer
 	{ "vkParticleCollisions", "Particle collisions", NULL, GFX_SLIDER_NONE, NULL, 0, true,
 		"Sparks, debris and smoke bounce off walls and floors (against the ray tracing world). GPU cost: low." },
+	// Code Modification - Volumetric Gas
+	{ "vkVolumetricParticles", "Volumetric smoke and fire", NULL, GFX_SLIDER_QUALITY, "Quality", 3, true,
+		"Smoke, steam, dust and fire are simulated as live gas that flows around walls, doors and monsters, lit by\n"
+		"the level's lights, with embers and heat distortion over fires. Off = Doom 3's flat sprites.\n"
+		"Quality sets the most GPU time it may take per frame (1.5, 2.5, 4 or 6 ms): over that it loses detail\n"
+		"by itself. It also needs up to 140 MB of video memory (200 MB at Ultra)." },
+	// End of Code Modification - Volumetric Gas
 	// End of Code Modification - Launcher Vulkan Renderer
 	{ "water", "Interactive water", "Simulation", GFX_SLIDER_NONE, NULL, 0, false,
 		"Shallow water simulation for liquid surfaces: ripples and waves from the player and objects.\n"
@@ -1323,6 +1331,16 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	// --- surfaces and particles ---
 	GFX_SET( "r_virtualTexture", g[ GFX_VIRTUALTEXTURE ].on ? "1" : "0" );
 	GFX_SET( "r_vkParticleCollisions", g[ GFX_PARTICLECOLLISIONS ].on ? "1" : "0" ); // Code Modification - Launcher Vulkan Renderer
+	// Code Modification - Volumetric Gas
+	GFX_SET( "r_vkVolumetricParticles", g[ GFX_GAS ].on ? "1" : "0" );
+	if ( g[ GFX_GAS ].on ) {
+		static const char *gasMs[4] = { "1.5", "2.5", "4", "6" };
+		static const char *gasBlocks[4] = { "1536", "2560", "3840", "5632" };
+		const int l = GfxLevel( g[ GFX_GAS ] ) - 1;
+		GFX_SET( "r_vkGasBudgetMs", gasMs[l] );
+		GFX_SET( "r_vkGasBlocks", gasBlocks[l] );
+	}
+	// End of Code Modification - Volumetric Gas
 
 	// --- simulation ---
 	GFX_SET( "r_liquidSim", g[ GFX_WATER ].on ? "1" : "0" );

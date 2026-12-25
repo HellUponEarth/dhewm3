@@ -1983,6 +1983,27 @@ static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pS
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+// Code Modification - Volumetric Gas: prog[0] = ( slot + 1 of the smoke's transmittance, corner of the scene in rays, rays
+// per pixel ), prog[1] = channels kept (1) or dimmed (0). The smoke is drawn before the translucent surfaces, so those
+// behind it have to be dimmed by it here. Cost: a texel fetch per translucent pixel, only while smoke is in view.
+static void VK_SetBehindGas( int blendBits, vkStageUniforms_t &u ) {
+	float parms[4];
+	if ( !vkb.is3D || !vkb.lit || !VK_Gas_SpriteParms( parms ) ) {
+		return;
+	}
+	const int dst = blendBits & GLS_DSTBLEND_BITS;
+	if ( ( blendBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_SRC_ALPHA ) {
+		VK_SetVec4( u.prog[1], 1, 1, 1, 0 );
+	} else if ( dst == GLS_DSTBLEND_ONE ) {
+		VK_SetVec4( u.prog[1], 0, 0, 0, 1 );
+	} else {
+		return;
+	}
+	const float perPixel = ( vkb.halfDrawing ? 2.0f : 1.0f ) / parms[3];	// the half resolution particle layer
+	VK_SetVec4( u.prog[0], parms[0], parms[1] / parms[3], parms[2] / parms[3], perPixel );
+}
+// End of Code Modification - Volumetric Gas
+
 // Code Modification - Vulkan Renderer Spark Glow: the game's own spark particles (bullet impacts, the sparks of
 // effects that the GPU sparks don't replace) are drawn as plain additive stages at brightness 1 or less, so they
 // never reach the bloom. The user wants them as bright as the embers (2026-12-21) with their shape unchanged:
@@ -2203,6 +2224,7 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		// Code Modification - Vulkan Renderer Particles: soft edges and the light of the particle's place
 		VK_SetSoftParticle( surf, pStage, u );
 		VK_SetParticleLight( surf, pStage, u );
+		VK_SetBehindGas( blendBits, u );	// Code Modification - Volumetric Gas
 		// End of Code Modification - Vulkan Renderer Particles
 
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
@@ -2357,6 +2379,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_RayQueries_AddPasses( tlasPass );	// Code Modification - GPU Ray Queries: the frame's batch
 		VK_Embers_AddPasses( view );	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
 		VK_Sparks_AddPasses( view, tlasPass );	// Code Modification - Vulkan Renderer Particles: GPU sparks
+		VK_Gas_AddPasses( view );	// Code Modification - Volumetric Gas
 		VK_Graph_Execute();
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
@@ -2399,6 +2422,9 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_DrawSubviewCopies( drawSurfs, numDrawSurfs );
 		// End of Code Modification - Vulkan Renderer Mirror Fix
 		VK_DrawPortalSky( drawSurfs, numDrawSurfs );	// Code Modification - Quake 4 Vulkan
+		if ( vkb.lit ) {
+			VK_Gas_Composite( VK_FrameList() );	// Code Modification - Volumetric Gas
+		}
 		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 3
@@ -2427,6 +2453,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		vkDetailTimer timer( "embers and sparks" );	// Code Modification - Benchmark
 		VK_Embers_Draw();
 		VK_Sparks_Draw();
+		VK_Gas_DrawEmbers();	// Code Modification - Volumetric Gas
 	}
 	// End of Code Modification - Vulkan Renderer Particles
 	// Code Modification - Vulkan Renderer Stage 6: fog and blend lights over everything but the post

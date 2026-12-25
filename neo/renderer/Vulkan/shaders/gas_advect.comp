@@ -1,0 +1,206 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas, step 1: the gas moves with its own velocity (semi-Lagrangian), takes in this
+// step's puffs, and gets its forces: hot gas rises, light gas lifts, a swirl breaks up smooth plumes, bodies push it.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 47 ) uniform texture3D velocityIn;	// xyz, a: heat
+layout( set = 0, binding = 48 ) uniform texture3D densityIn;	// rgb: albedo * extinction, a: extinction
+layout( set = 0, binding = 49 ) uniform texture3D mediumIn;		// fade and lift, times ( extinction + heat )
+layout( set = 0, binding = 404, rgba16f ) uniform writeonly image3D velocityOut;
+layout( set = 0, binding = 405, rgba16f ) uniform writeonly image3D densityOut;
+layout( set = 0, binding = 406, rg16f ) uniform writeonly image3D mediumOut;
+
+int level;
+
+vec3 VelocityAt( vec3 p ) {
+	return vec3( GasSample( velocityIn, linearClamp, level, p + vec3( 0.5, 0.0, 0.0 ) ).x,
+		GasSample( velocityIn, linearClamp, level, p + vec3( 0.0, 0.5, 0.0 ) ).y,
+		GasSample( velocityIn, linearClamp, level, p + vec3( 0.0, 0.0, 0.5 ) ).z );
+}
+
+// where the gas at p was one step ago, in cells; never further than a block, so it stays among the blocks around
+vec3 Backtrace( vec3 p, vec3 v, float scale ) {
+	vec3 d = v * scale;
+	float len = length( d );
+	return p - ( len > 7.0 ? d * ( 7.0 / len ) : d );
+}
+
+// the walk from the cell center p to target, stopped in front of the first blocked face
+vec3 StopAtWalls( vec3 p, vec3 target ) {
+	vec3 d = target - p;
+	ivec3 cell = ivec3( floor( p ) );
+	vec3 next, delta;
+	ivec3 dir;
+	for ( int a = 0; a < 3; a++ ) {
+		dir[a] = d[a] >= 0.0 ? 1 : -1;
+		float inv = abs( d[a] ) > 1e-6 ? 1.0 / abs( d[a] ) : 1e9;
+		next[a] = ( d[a] >= 0.0 ? float( cell[a] + 1 ) - p[a] : p[a] - float( cell[a] ) ) * inv;
+		delta[a] = inv;
+	}
+	for ( int i = 0; i < 24; i++ ) {
+		int a = next.x < next.y ? ( next.x < next.z ? 0 : 2 ) : ( next.y < next.z ? 1 : 2 );
+		if ( next[a] >= 1.0 ) {
+			return target;
+		}
+		uint bits = GasBitsAt( level, cell );
+		if ( ( bits & ( ( dir[a] > 0 ? GAS_UPPER : GAS_LOWER ) << a ) ) != 0u ) {
+			vec3 stop = p + d * max( next[a] - 1e-3, 0.0 );
+			return clamp( stop, vec3( cell ) + 0.01, vec3( cell ) + 0.99 );
+		}
+		cell[a] += dir[a];
+		next[a] += delta[a];
+	}
+	return target;
+}
+
+struct Medium { vec4 density; float heat; vec2 medium; };
+
+Medium FetchMedium( ivec3 cell ) {
+	uint slot = GasPage( level, cell >> 3 );
+	if ( slot == GAS_NONE ) {
+		return Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
+	}
+	ivec3 t = GasBrick( slot ) * 8 + ( cell & 7 );
+	return Medium( texelFetch( densityIn, t, 0 ), texelFetch( velocityIn, t, 0 ).a, texelFetch( mediumIn, t, 0 ).rg );
+}
+
+// trilinear, but only from cells that p's own cell can reach: no smoke through a thin wall
+Medium SampleOpen( vec3 p ) {
+	ivec3 base = ivec3( floor( p ) );
+	vec3 f = p - vec3( base ) - 0.5;
+	ivec3 s = ivec3( f.x >= 0.0 ? 1 : -1, f.y >= 0.0 ? 1 : -1, f.z >= 0.0 ? 1 : -1 );
+	f = abs( f );
+	uint face[3];
+	for ( int a = 0; a < 3; a++ ) {
+		face[a] = ( s[a] > 0 ? GAS_UPPER : GAS_LOWER ) << a;
+	}
+	Medium sum = Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
+	float weights = 0.0;
+	bool openX = ( GasBitsAt( level, base ) & face[0] ) == 0u;
+	for ( int x = 0; x < 2; x++ ) {
+		if ( x == 1 && !openX ) {
+			continue;
+		}
+		ivec3 cx = base + ivec3( x * s.x, 0, 0 );
+		bool openY = ( GasBitsAt( level, cx ) & face[1] ) == 0u;
+		for ( int y = 0; y < 2; y++ ) {
+			if ( y == 1 && !openY ) {
+				continue;
+			}
+			ivec3 cy = cx + ivec3( 0, y * s.y, 0 );
+			bool openZ = ( GasBitsAt( level, cy ) & face[2] ) == 0u;
+			for ( int z = 0; z < 2; z++ ) {
+				if ( z == 1 && !openZ ) {
+					continue;
+				}
+				float w = ( x == 1 ? f.x : 1.0 - f.x ) * ( y == 1 ? f.y : 1.0 - f.y ) * ( z == 1 ? f.z : 1.0 - f.z );
+				Medium m = FetchMedium( cy + ivec3( 0, 0, z * s.z ) );
+				sum.density += m.density * w;
+				sum.heat += m.heat * w;
+				sum.medium += m.medium * w;
+				weights += w;
+			}
+		}
+	}
+	float inv = 1.0 / max( weights, 1e-4 );
+	return Medium( sum.density * inv, sum.heat * inv, sum.medium * inv );
+}
+
+void main() {
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	ivec3 local = ivec3( gl_LocalInvocationID );
+	ivec3 texel = GasBrick( b.slot ) * 8 + local;
+	level = b.coord.w;
+	uint bits = GasCellBits( b.slot, local );
+	if ( ( bits & GAS_SOLID ) != 0u ) {
+		imageStore( velocityOut, texel, vec4( 0.0 ) );
+		imageStore( densityOut, texel, vec4( 0.0 ) );
+		imageStore( mediumOut, texel, vec4( 0.0 ) );
+		return;
+	}
+	float h = gas.cell[level];
+	float dt = gas.cell.z;
+	float scale = dt / h;
+	vec3 p = vec3( b.coord.xyz * 8 + local ) + 0.5;
+	vec3 world = p * h;
+
+	// velocity, one face at a time
+	vec3 v;
+	for ( int a = 0; a < 3; a++ ) {
+		vec3 e = vec3( GAS_AXIS[a] );
+		vec3 at = p - 0.5 * e;
+		v[a] = GasSample( velocityIn, linearClamp, level, Backtrace( at, VelocityAt( at ), scale ) + 0.5 * e )[a];
+	}
+
+	// what the gas is made of
+	vec3 from = Backtrace( p, VelocityAt( p ), scale );
+	Medium m;
+	if ( ( b.flags & GAS_BLOCK_WALLS ) != 0u ) {
+		m = SampleOpen( StopAtWalls( p, from ) );
+	} else {
+		m.density = GasSample( densityIn, linearClamp, level, from );
+		m.heat = GasSample( velocityIn, linearClamp, level, from ).a;
+		m.medium = GasSample( mediumIn, linearClamp, level, from ).rg;
+	}
+	float amount = m.density.a + m.heat;
+	float fade = exp( -dt * m.medium.r / max( amount, 1e-6 ) );
+	m.density *= fade;
+	m.heat *= fade * exp( -dt * gas.sim.w );
+	m.medium *= fade;
+
+	// this step's puffs
+	for ( uint i = 0u; i < b.puffCount; i++ ) {
+		GasPuff puff = puffs[puffIndexes[b.puffFirst + i]];
+		float w = GasPuffWeight( puff, world );
+		if ( w <= 0.0 ) {
+			continue;
+		}
+		if ( ( b.flags & GAS_BLOCK_WALLS ) != 0u ) {
+			// a puff in front of a wall must not come out behind it. One whose center is inside the wall, as effects are
+			// that sit on it, may leave it
+			vec3 center = puff.place.xyz / h;
+			bool buried = ( GasBitsAt( level, ivec3( floor( center ) ) ) & GAS_SOLID ) != 0u;
+			if ( distance( StopAtWalls( p, center ), center ) > ( buried ? 1.8 : 0.05 ) ) {
+				continue;
+			}
+		}
+		m.density += puff.density * w;
+		float heat = min( puff.heat.x * w, max( 1.25 - m.heat, 0.0 ) );
+		m.heat += heat;
+		m.medium += puff.heat.yz * ( puff.density.a * w + heat );
+		v = mix( v, puff.velocity.xyz, min( puff.velocity.w * w, 1.0 ) );
+	}
+	amount = m.density.a + m.heat;
+	if ( amount < 2e-5 ) {
+		m = Medium( vec4( 0.0 ), 0.0, vec2( 0.0 ) );
+		amount = 0.0;
+	}
+
+	// forces; the thinnest wisps don't drag the air along
+	float grip = clamp( m.density.a * 200.0 + m.heat * 4.0, 0.0, 1.0 );
+	float lift = m.medium.y / max( amount, 1e-6 );
+	v.z += dt * ( m.heat * gas.sim.x + lift * grip );
+	v += GasSwirl( world * ( level == 0 ? 0.045 : 0.09 ), gas.cell.w * 1.5 ) * ( dt * gas.sim.y * ( grip * 0.35 + m.heat ) );
+	v *= exp( -dt * gas.sim.z );
+
+	for ( uint i = 0u; i < gas.counts.y; i++ ) {
+		if ( ( b.colliders & ( 1u << i ) ) != 0u ) {
+			vec3 d = ( world - bodies[i].center.xyz ) / bodies[i].extents.xyz;
+			if ( dot( d, d ) < 1.0 ) {
+				v = bodies[i].velocity.xyz;
+			}
+		}
+	}
+	for ( int a = 0; a < 3; a++ ) {
+		if ( ( bits & ( GAS_LOWER << a ) ) != 0u ) {
+			v[a] = 0.0;
+		}
+	}
+	imageStore( velocityOut, texel, vec4( clamp( v, vec3( -2000.0 ), vec3( 2000.0 ) ), m.heat ) );
+	imageStore( densityOut, texel, m.density );
+	imageStore( mediumOut, texel, vec4( m.medium, 0.0, 0.0 ) );
+}
+// End of Code Modification - Volumetric Gas

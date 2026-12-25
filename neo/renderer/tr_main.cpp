@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 
 //====================================================================
 
@@ -1191,6 +1192,8 @@ void R_RenderView( viewDef_t *parms ) {
 	// that are visible
 	// add any pre-generated light shadows, and calculate the light shader values
 	R_AddLightSurfaces();
+
+	VK_Gas_FrontEnd( tr.viewDef );	// Code Modification - Volumetric Gas: before the particle models are made
 
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists

@@ -1,0 +1,43 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas, step 2: how much more gas leaves each cell than enters it. Explosions add
+// expansion here, which the pressure turns into a blast that spreads along floors and round corners.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+layout( set = 0, binding = 47 ) uniform texture3D velocityIn;
+layout( set = 0, binding = 408, r32f ) uniform writeonly image3D divergence;
+void main() {
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	ivec3 local = ivec3( gl_LocalInvocationID );
+	ivec3 brick = GasBrick( b.slot ) * 8;
+	uint bits = GasCellBits( b.slot, local );
+	float d = 0.0;
+	if ( ( bits & GAS_SOLID ) == 0u ) {
+		vec3 v = texelFetch( velocityIn, brick + local, 0 ).xyz;
+		for ( int a = 0; a < 3; a++ ) {
+			float upper = 0.0;
+			if ( ( bits & ( GAS_UPPER << a ) ) == 0u ) {
+				if ( local[a] < 7 ) {
+					upper = texelFetch( velocityIn, brick + local + GAS_AXIS[a], 0 )[a];
+				} else {
+					uint n = b.neighbors[a * 2 + 1];
+					ivec3 l = local;
+					l[a] = 0;
+					upper = n == GAS_NONE ? v[a] : texelFetch( velocityIn, GasBrick( n ) * 8 + l, 0 )[a];	// open air: it just flows out
+				}
+			}
+			d += upper - v[a];
+		}
+		float h = gas.cell[b.coord.w];
+		vec3 world = ( vec3( b.coord.xyz * 8 + local ) + 0.5 ) * h;
+		for ( uint i = 0u; i < b.puffCount; i++ ) {
+			GasPuff puff = puffs[puffIndexes[b.puffFirst + i]];
+			if ( puff.heat.w > 0.0 ) {
+				d -= puff.heat.w * h * GasPuffWeight( puff, world );
+			}
+		}
+	}
+	imageStore( divergence, brick + local, vec4( d ) );
+}
+// End of Code Modification - Volumetric Gas

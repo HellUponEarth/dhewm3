@@ -106,6 +106,13 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
 | `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
+| `r_vkVolumetricParticles` | `1` | Smoke, steam, dust and fire as live gas (see "Volumetric smoke, gas and fire"). `0` = the original sprites; no pass runs and its memory is freed. |
+| `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
+| `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
+| `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
+| `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `9` | Embers that rise from fires, never from bodies: number and brightness. |
+| `r_vkQuake4Gas` | `0` | Use the volumetric gas in Quake 4 too (untested there). |
+| `r_vkGasQuality` / `r_vkShowGas` | `-1` / `0` | Testing: fix the quality step (0 best to 6), print the state of the gas every N frames. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
 | `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
 | `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkIntensity` / `r_vkSparkSteps` | `0.22` / `0.025` / `9` / `8` | Half width, streak length in seconds of flight, brightness (as bright as the embers), ray segments per flight. |
@@ -545,6 +552,37 @@ degenerate); the spark pass against a floor and a wall (young sparks within the 
 none behind the floor or the wall, sparks aimed at the wall bounce back, sparks aimed at the floor land,
 the streak runs along the motion, sparks fade out at the end of their life). The particle light
 compute shader only has a compile check: it needs the GI world, which has no headless harness yet.
+
+## Volumetric smoke, gas and fire
+
+`vk_gas_effects.cpp` (front end) and `vk_gas.cpp` (back end), shaders `gas_*.comp`.
+
+* **What becomes gas**: particle stages whose material name says smoke, steam, dust, fire, flame or explosion, both
+  level effects and the game's own smoke (guns, impacts). Sparks, blood, insects, energy effects and the first
+  person weapon's effects stay as they are. The console command `vkGasListStages` lists the choice for every stage.
+  Every particle that would have been born becomes a puff with the sprite's path, size, color and opacity.
+* **Grid**: blocks of 8x8x8 cells, 4 units for smoke and 2 for fire and small puffs near the camera, only where there
+  is gas. The GPU reports what each block holds and the CPU adds and frees blocks two or three frames later.
+* **Walls**: the collision world's triangles, and doors, lifts and props with solid surfaces, block the faces between
+  cells, so a wall thinner than a cell holds the smoke. Models made only for looks (more than 60,000 triangles
+  without a collision surface) are left out. Monsters push the gas as ellipsoids. Grates let it through.
+* **Step**: advection, forces, divergence with the expansion of explosions, warm started red-black pressure, once per frame;
+  steps are at most 1/30 s. Paused time stops the gas.
+* **Light**: the light grid with up to 3 ray traced shadows per sample, the smoke's own shadow and the irradiance volumes,
+  for a quarter of the blocks per frame. Needs GI or volumetric fog; without them smoke has a constant dim light.
+* **Picture**: a ray march per pixel, drawn before the translucent surfaces, which are dimmed where they are behind smoke.
+  Heat bends the scene behind it. Smoke throws a half resolution shadow on the level.
+* **Embers** rise from fires that have burned in one place since they appeared, for at least two seconds, with no
+  monster or body near. A fire on something that moves never gives off embers.
+* **Budget**: above `r_vkGasBudgetMs` the quality drops a step: light every 8 frames; fewer pressure sweeps and no smoke
+  shadows; longer ray steps, with distant smoke moved into the fog; half resolution; smaller reach; fire in the coarse
+  grid. It climbs back after three seconds well below the limit. A benchmark holds the best step.
+* The fog now always traces the shadow ray of a light at the eye (the flashlight), which could lose its beam where many
+  lights overlap: one more ray per fog cell in its beam.
+
+Headless tests (lavapipe, a test room): steam against a wall 2 units thick spreads over it and nothing passes; steam splits
+at a pillar; a closed door holds steam and an opening one lets it through; fires, explosions, embers and a walking
+monster draw. Not run on a real GPU or in a real level yet, so its cost there is not measured.
 
 ## Stage 8 (reflections): what works
 
@@ -1014,6 +1052,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
 * `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b), aimed trails.
 * `vk_embers.cpp`, `shaders/ember_sim.comp`: embers of burning bodies. `shaders/particle_light.comp` (pass in `vk_gi.cpp`): the light of lit particles.
+* `vk_gas_effects.cpp`, `vk_gas.cpp`, `vk_gas.h`, `shaders/gas_*`: volumetric smoke, gas and fire.
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).

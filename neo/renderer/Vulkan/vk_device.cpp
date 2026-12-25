@@ -1616,6 +1616,7 @@ static void VK_Cleanup( void ) {
 	VK_Particles_Shutdown();	// Code Modification - Vulkan Renderer Stage 7b
 	VK_Embers_Shutdown();	// Code Modification - Vulkan Renderer Particles
 	VK_Sparks_Shutdown();	// Code Modification - Vulkan Renderer Particles
+	VK_Gas_Shutdown();	// Code Modification - Volumetric Gas
 	VK_Deform_Shutdown();	// Code Modification - GPU Deformation
 	VK_Skin_Shutdown();		// Code Modification - GPU Skinning
 	VK_Relief_Shutdown();	// Code Modification - Texture Relief
@@ -1765,6 +1766,7 @@ bool VK_Init( void *sdlWindow ) {
 	VK_Particles_Init();
 	VK_Embers_Init();	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
 	VK_Sparks_Init();	// Code Modification - Vulkan Renderer Particles: GPU sparks
+	VK_Gas_Init();	// Code Modification - Volumetric Gas
 	VK_Deform_Init();	// Code Modification - GPU Deformation
 	VK_Skin_Init();		// Code Modification - GPU Skinning
 	VK_Micromap_Init();	// Code Modification - Opacity Micromaps

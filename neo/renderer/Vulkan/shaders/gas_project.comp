@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas, step 4: the pressure pushes the gas.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+layout( set = 0, binding = 51 ) uniform texture3D pressure;
+layout( set = 0, binding = 404, rgba16f ) uniform image3D velocity;
+void main() {
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	ivec3 local = ivec3( gl_LocalInvocationID );
+	ivec3 brick = GasBrick( b.slot ) * 8;
+	uint bits = GasCellBits( b.slot, local );
+	if ( ( bits & GAS_SOLID ) != 0u ) {
+		return;
+	}
+	vec4 v = imageLoad( velocity, brick + local );
+	float p = texelFetch( pressure, brick + local, 0 ).r;
+	for ( int a = 0; a < 3; a++ ) {
+		if ( ( bits & ( GAS_LOWER << a ) ) != 0u ) {
+			v[a] = 0.0;
+			continue;
+		}
+		float q;
+		if ( local[a] > 0 ) {
+			q = texelFetch( pressure, brick + local - GAS_AXIS[a], 0 ).r;
+		} else {
+			uint n = b.neighbors[a * 2];
+			ivec3 l = local;
+			l[a] = 7;
+			q = n == GAS_NONE ? 0.0 : texelFetch( pressure, GasBrick( n ) * 8 + l, 0 ).r;
+		}
+		v[a] -= p - q;
+	}
+	imageStore( velocity, brick + local, v );
+}
+// End of Code Modification - Volumetric Gas

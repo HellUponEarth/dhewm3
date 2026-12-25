@@ -372,6 +372,7 @@ public:
 	virtual int					Memory() const;
 
 	float						SofteningRadius( const int stage ) const;	// #3878 soft particles
+	const idDeclParticle *		ParticleSystem( void ) const { return particleSystem; }	// Code Modification - Volumetric Gas
 
 private:
 	void						SetSofteningRadii(); // #3878 soft particles

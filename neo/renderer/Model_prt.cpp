@@ -137,6 +137,12 @@ idRenderModel *idRenderModelPrt::InstantiateDynamicModel( const struct renderEnt
 			continue;
 		}
 		// End of Code Modification - Vulkan Renderer Particles
+		// Code Modification - Volumetric Gas: smoke and fire that the gas simulation shows instead
+		if ( VK_Gas_ReplaceStage( stageNum, renderEntity, viewDef ) ) {
+			staticModel->DeleteSurfaceWithId( stageNum );
+			continue;
+		}
+		// End of Code Modification - Volumetric Gas
 
 		idRandom steppingRandom, steppingRandom2;
 

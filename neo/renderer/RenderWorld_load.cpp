@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
 #include "renderer/Vulkan/vk_public.h"
+#include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 #include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
@@ -567,6 +568,8 @@ bool idRenderWorldLocal::InitFromMap( const char *name ) {
 		ClearWorld();
 		return true;
 	}
+
+	VK_Gas_LevelChanged();	// Code Modification - Volumetric Gas
 
 	// DG: this must be set to false somewhere as a default, here feels safe
 	//     (it will be properly set in idRenderSystemLocal::EndLevelLoad())

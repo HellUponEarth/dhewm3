@@ -23,6 +23,10 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "rt_shadow.glsl"
 #include "light_eval.glsl"
 #include "fog_common.glsl"
+// Code Modification - Volumetric Gas: distant smoke of the gas simulation
+#include "gas_common.glsl"
+#include "gas_view.glsl"
+// End of Code Modification - Volumetric Gas
 
 layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
 
@@ -62,10 +66,14 @@ void main() {
 			vec3 ld = normalize( l.origin.xyz - p );
 			light *= PhaseHG4Pi( dot( -ld, -toEye ), gc.fogParams.y );
 			if ( ( l.flags & LIGHT_NO_SHADOWS ) == 0u && ( lc.options.x & LIGHTING_SHADOWS ) != 0u ) {
-				if ( traced >= maxShadowed ) {
+				// Code Modification - Volumetric Gas: a light at the eye (the flashlight) always gets its ray. It had to
+				// queue with the others, so its beam vanished wherever enough lights overlapped
+				bool atEye = distance( l.origin.xyz, lc.viewOrigin.xyz ) < 64.0 && maxShadowed > 0u;
+				if ( traced >= maxShadowed && !atEye ) {
 					continue;	// an unshadowed shaft would shine through walls: leave it out
 				}
-				traced++;
+				traced += atEye ? 0u : 1u;
+				// End of Code Modification - Volumetric Gas
 				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
 			}
 			inScatter += light;
@@ -77,6 +85,15 @@ void main() {
 		inScatter += 0.5 * ( SampleIrradianceVolumes( p, up, toEye ) + SampleIrradianceVolumes( p, -up, toEye ) ) * gc.fogParams2.x;
 	}
 	vec4 result = vec4( inScatter * density, density );
+	// Code Modification - Volumetric Gas: beyond gas.march.y the ray march leaves the smoke to the fog
+	if ( gas.counts.x > 0u && w > gas.march.y ) {
+		ivec3 block = ivec3( floor( p / ( gas.cell.x * 8.0 ) ) );
+		uint slot = GasPage( 0, block );
+		if ( slot != GAS_NONE ) {
+			result += textureLod( sampler3D( gasShaded, samplers[GI_LINEAR_SAMPLER] ), GasShadedUV( slot, block, p / gas.cell.x ), 0.0 );
+		}
+	}
+	// End of Code Modification - Volumetric Gas
 
 	if ( ( gc.fogGrid.w & FOG_HISTORY ) != 0u ) {
 		vec4 clip = gc.prevViewProj * vec4( p, 1.0 );
