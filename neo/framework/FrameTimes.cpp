@@ -1,0 +1,174 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+Copyright (C) 1999-2011 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+// Code Modification - Slow Frame Log: see FrameTimes.h
+
+#include <atomic>
+
+#include "sys/platform.h"
+#include "idlib/containers/List.h"
+#include "framework/Benchmark.h"
+#include "framework/Common.h"
+#include "framework/CVarSystem.h"
+#include "framework/Session_local.h"
+#include "renderer/RenderStats.h"
+#include "framework/FrameTimes.h"
+
+static idCVar com_slowLog( "com_slowLog", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
+	"while the game is slower than com_slowLogFps, write to the log every few seconds where the time goes" );
+static idCVar com_slowLogFps( "com_slowLogFps", "50", CVAR_SYSTEM | CVAR_INTEGER | CVAR_ARCHIVE,
+	"com_slowLog: frames per second below which the game counts as slow", 1, 1000 );
+
+static const double	SLOWLOG_WINDOW_MS = 1000.0;		// this long under the limit starts a measurement
+static const int	SLOWLOG_FRAMES = 40;			// frames to measure
+static const double	SLOWLOG_LONGEST_MS = 4000.0;	// ... or this long
+static const double	SLOWLOG_PAUSE_MS = 8000.0;		// a long fight must not fill the log
+static const int	SLOWLOG_PASSES = 8;
+
+static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
+static std::atomic<int>			ticSum;
+
+void FrameTimes_Add( frameTime_t what, double ms ) {
+	timeSums[what].fetch_add( (long long)( ms * 1000.0 ), std::memory_order_relaxed );
+}
+
+void FrameTimes_AddTic( void ) {
+	ticSum.fetch_add( 1, std::memory_order_relaxed );
+}
+
+double FrameTimes_Ms( frameTime_t what ) {
+	return timeSums[what].load( std::memory_order_relaxed ) * 0.001;
+}
+
+int FrameTimes_Tics( void ) {
+	return ticSum.load( std::memory_order_relaxed );
+}
+
+typedef struct {
+	double		start;
+	double		last;			// the frame before
+	double		worst;
+	int			frames;
+	int			tics;
+	double		sums[FRAMETIME_COUNT];
+} slowWindow_t;
+
+static void StartWindow( slowWindow_t &w, double now ) {
+	w.start = w.last = now;
+	w.worst = 0.0;
+	w.frames = 0;
+	w.tics = FrameTimes_Tics();
+	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+		w.sums[i] = FrameTimes_Ms( (frameTime_t)i );
+	}
+}
+
+static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes ) {
+	const double frames = Max( 1, w.frames );
+	double ms[FRAMETIME_COUNT];
+	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+		ms[i] = ( FrameTimes_Ms( (frameTime_t)i ) - w.sums[i] ) / frames;
+	}
+	const double frameMs = ( now - w.start ) / frames;
+	idVec3 origin( vec3_origin );
+	idMat3 axis( mat3_identity );
+	R_Stats_View( origin, axis );
+	common->Printf( "slow: %.0f FPS, %.1f ms per frame (worst %.1f) in %s at %.0f %.0f %.0f %.0f\n", 1000.0 / Max( frameMs, 0.001 ), frameMs, w.worst,
+		sessLocal.GetCurrentMapName(), origin.x, origin.y, origin.z, axis.ToAngles().yaw );
+	common->Printf( "  main thread: game logic %.1f ms in %.1f tics, building the view %.1f, waiting for the render thread %.1f, frame limit %.1f\n",
+		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
+	common->Printf( "  render thread: recording %.1f ms, waiting for the graphics card %.1f, for the display %.1f\n",
+		ms[FRAMETIME_BACKEND], ms[FRAMETIME_GPUWAIT], ms[FRAMETIME_DISPLAY] );
+	if ( stats.frames > 0 ) {
+		common->Printf( "  graphics card: %.1f ms (worst %.1f) at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs,
+			stats.renderWidth, stats.renderHeight, stats.visibleInstances, stats.memoryUsedMB, stats.memoryBudgetMB );
+		int shown = 0;
+		for ( int i = 0; i < passes.Num() && shown < SLOWLOG_PASSES; i++ ) {
+			if ( passes[i].counted ) {
+				common->Printf( "    %5.2f ms  %s\n", passes[i].avgMs, passes[i].name );
+				shown++;
+			}
+		}
+	}
+}
+
+/*
+=================
+SlowLog_Frame
+
+The pass times need a few extra timers on the graphics card, so they are only taken for the frames that get logged.
+=================
+*/
+void SlowLog_Frame( void ) {
+	static slowWindow_t	window;
+	static bool			measuring;
+	static bool			fresh = true;
+	static double		quietUntil;
+
+	// the benchmark collects for itself and starts over whatever was collected here
+	const bool benchmark = Benchmark_Active();
+	if ( !com_slowLog.GetBool() || benchmark || !sessLocal.IsPlayingSinglePlayer( true ) ) {
+		if ( measuring && !benchmark ) {
+			renderStats_t stats;
+			idList<renderPassTime_t> passes;
+			R_Stats_End( stats, passes );
+		}
+		measuring = false;
+		fresh = true;
+		return;
+	}
+	const double now = Sys_MillisecondsPrecise();
+	if ( fresh ) {
+		fresh = false;
+		StartWindow( window, now );
+		quietUntil = Max( quietUntil, now + 3000.0 );		// a level that just started is always slow
+		return;
+	}
+	window.worst = Max( window.worst, now - window.last );
+	window.last = now;
+	window.frames++;
+
+	if ( measuring ) {
+		if ( window.frames >= SLOWLOG_FRAMES || now - window.start >= SLOWLOG_LONGEST_MS ) {
+			renderStats_t stats;
+			idList<renderPassTime_t> passes;
+			R_Stats_End( stats, passes );
+			WriteSlowLog( window, now, stats, passes );
+			measuring = false;
+			quietUntil = now + SLOWLOG_PAUSE_MS;
+			StartWindow( window, now );
+		}
+		return;
+	}
+	if ( now - window.start < SLOWLOG_WINDOW_MS ) {
+		return;
+	}
+	const bool slow = window.frames * 1000.0 / ( now - window.start ) < com_slowLogFps.GetInteger();
+	StartWindow( window, now );
+	if ( slow && now >= quietUntil ) {
+		R_Stats_Begin();
+		measuring = true;
+	}
+}
+// End of Code Modification - Slow Frame Log

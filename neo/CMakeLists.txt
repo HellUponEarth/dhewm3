@@ -823,6 +823,7 @@ set(src_framework
 	framework/DeclQ4Types.cpp # Code Modification - Quake 4 Support
 	framework/Automation.cpp # Code Modification - DarkRadiant Link
 	framework/Benchmark.cpp # Code Modification - Benchmark
+	framework/FrameTimes.cpp # Code Modification - Slow Frame Log
 	# Code Modification - Studio Editor: the in-engine level editor
 	framework/studio/Studio.cpp
 	framework/studio/StudioDoc.cpp

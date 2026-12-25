@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "framework/EngineCore.h" // Code Modification - Render Thread
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Loading Screen
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "framework/Session_local.h"
 #include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 #include "framework/EngineModule.h" // Code Modification - Engine Modules
@@ -3085,7 +3086,12 @@ void idSessionLocal::RunGameTic() {
 	// run the game logic every player move
 	int	start = Sys_Milliseconds();
 	const char *oldPhase = CrashReport_Phase( "game logic" );	// Code Modification - Crash Reports
+	const double ticStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
 	gameReturn_t	ret = game->RunFrame( &cmd );
+	// Code Modification - Slow Frame Log
+	FrameTimes_Add( FRAMETIME_GAME, Sys_MillisecondsPrecise() - ticStart );
+	FrameTimes_AddTic();
+	// End of Code Modification - Slow Frame Log
 	CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
 
 	int end = Sys_Milliseconds();

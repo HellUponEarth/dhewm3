@@ -45,6 +45,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/Benchmark.h"
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 
 bool GLimp_SetSwapInterval( int swapInterval );	// sys/glimp.cpp
 
@@ -88,6 +89,8 @@ typedef struct {
 	renderStats_t				stats;
 	idList<renderPassTime_t>	passes;
 	float						frameMs;	// real time from frame to frame
+	float						times[FRAMETIME_COUNT];	// per frame	// Code Modification - Slow Frame Log
+	float						tics;		// per frame	// Code Modification - Slow Frame Log
 	bool						valid;
 } benchmarkResult_t;
 
@@ -101,6 +104,8 @@ typedef struct {
 	int							frames;			// in the current state
 	int							stateTime;		// Sys_Milliseconds() when it began
 	double						measureStart;
+	double						startTimes[FRAMETIME_COUNT];	// Code Modification - Slow Frame Log
+	int							startTics;		// Code Modification - Slow Frame Log
 	int							measuredFrames;
 	int							tries;
 } benchmark_t;
@@ -274,6 +279,10 @@ static void WriteResults( void ) {
 			file->Printf( "  at setviewpos %.0f %.0f %.0f %.0f %.0f 0\n", view.origin.x, view.origin.y, view.origin.z, view.angles.pitch, view.angles.yaw );
 			file->Printf( "  processor per frame: building the view %.2f ms, recording it %.2f ms; frame to frame %.2f ms\n",
 				r.stats.frontEndMs, r.stats.backEndMs, r.frameMs );
+			// Code Modification - Slow Frame Log
+			file->Printf( "  game logic per frame: %.2f ms in %.2f tics; waiting for the render thread %.2f ms, for the graphics card %.2f ms, for the display %.2f ms\n",
+				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
+			// End of Code Modification - Slow Frame Log
 			file->Printf( "  video memory used %d MB of %d MB allowed; %d surfaces, %d clusters drawn, %.1f MB of meshes copied per frame\n", r.stats.memoryUsedMB, r.stats.memoryBudgetMB,
 				r.stats.visibleInstances, r.stats.clusters, r.stats.copiedMB );
 			for ( int j = 0; j < r.passes.Num(); j++ ) {
@@ -493,6 +502,12 @@ void Benchmark_Frame( void ) {
 			} else {
 				R_Stats_Begin();
 				bench.measureStart = Sys_MillisecondsPrecise();
+				// Code Modification - Slow Frame Log
+				for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+					bench.startTimes[i] = FrameTimes_Ms( (frameTime_t)i );
+				}
+				bench.startTics = FrameTimes_Tics();
+				// End of Code Modification - Slow Frame Log
 				SetState( BENCHMARK_MEASURE );
 				break;
 			}
@@ -510,6 +525,12 @@ void Benchmark_Frame( void ) {
 			benchmarkResult_t result;
 			result.name = view.name;
 			result.frameMs = (float)( ( Sys_MillisecondsPrecise() - bench.measureStart ) / Max( 1, bench.frames ) );
+			// Code Modification - Slow Frame Log
+			for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
+				result.times[i] = (float)( ( FrameTimes_Ms( (frameTime_t)i ) - bench.startTimes[i] ) / Max( 1, bench.frames ) );
+			}
+			result.tics = (float)( FrameTimes_Tics() - bench.startTics ) / Max( 1, bench.frames );
+			// End of Code Modification - Slow Frame Log
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );

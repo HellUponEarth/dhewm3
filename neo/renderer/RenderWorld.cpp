@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
 #include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
 
 /*
@@ -1017,6 +1018,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 
 	tr.pc.frontEndMsec += endTime - startTime;
 	R_Stats_AddFrontEnd( Sys_MillisecondsPrecise() - preciseStart );	// Code Modification - Benchmark
+	FrameTimes_Add( FRAMETIME_FRONTEND, Sys_MillisecondsPrecise() - preciseStart );	// Code Modification - Slow Frame Log
 
 	// prepare for any 2D drawing after this
 	tr.guiModel->Clear();
