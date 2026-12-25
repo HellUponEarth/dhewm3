@@ -1127,7 +1127,44 @@ bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3
 		collisionSurface = shader && ( shader->IsDrawn() || shader->SurfaceCastsShadow() ) && ( shader->GetSurfaceFlags() & SURF_COLLISION );
 	}
 
-	static thread_local srfTriangles_t tri;		// its pose keeps the memory for the joints
+	// The poses of the monsters traced last. One that didn't move since needs no work but the triangles around the line.
+	// Costs memory only for the groups that were hit, 12 bytes per vertex.
+	struct tracedMesh_t {
+		srfTriangles_t				tri;		// just the counts, indexes and pose
+		std::weak_ptr<md5GpuMesh_t>	mesh;
+	};
+	struct tracedModel_t {
+		const idJointMat *			joints;
+		int							used;
+		std::vector<tracedMesh_t>	meshes;
+	};
+	const size_t maxTraced = 96;
+	static thread_local std::vector<tracedModel_t> tracedModels;
+	static thread_local int traceCount;
+	traceCount++;
+	size_t slot = 0;
+	while ( slot < tracedModels.size() && tracedModels[slot].joints != ent->joints ) {
+		slot++;
+	}
+	if ( slot == tracedModels.size() ) {
+		if ( slot < maxTraced ) {
+			tracedModels.push_back( tracedModel_t() );
+		} else {
+			slot = 0;
+			for ( size_t i = 1; i < maxTraced; i++ ) {
+				if ( tracedModels[i].used - tracedModels[slot].used < 0 ) {
+					slot = i;
+				}
+			}
+		}
+		tracedModels[slot].joints = ent->joints;
+	}
+	tracedModel_t &cached = tracedModels[slot];
+	cached.used = traceCount;
+	while ( cached.meshes.size() < (size_t)meshes.Num() ) {
+		cached.meshes.push_back( tracedMesh_t() );
+		memset( (void *)&cached.meshes.back().tri, 0, sizeof( srfTriangles_t ) );
+	}
 	bool traced = true;
 	for ( int i = 0; i < meshes.Num() && traced; i++ ) {
 		const idMD5Mesh &mesh = meshes[i];
@@ -1148,22 +1185,51 @@ bool idRenderModelMD5::TracePose( const struct renderEntity_s *ent, const idVec3
 			traced = false;		// used too seldom to be packed, or it can't be
 			break;
 		}
+		srfTriangles_t &tri = cached.meshes[i].tri;
+		const float skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
 		tri.numIndexes = mesh.deformInfo->numIndexes;
 		tri.indexes = mesh.deformInfo->indexes;
 		tri.numVerts = mesh.deformInfo->numOutputVerts;
-		R_MD5_PoseOnGpu( &tri, traceMesh, mesh.deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
-			mesh.scaledWeights, mesh.weightIndex, mesh.numWeights );
+		if ( tri.pose && cached.meshes[i].mesh.lock() == traceMesh && tri.pose->skinScale == skinScale
+				&& tri.pose->joints.size() == (size_t)ent->numJoints
+				&& memcmp( (const void *)tri.pose->joints.data(), (const void *)ent->joints, ent->numJoints * sizeof( idJointMat ) ) == 0 ) {
+			tri.pose->mesh = traceMesh;
+			tri.pose->weights = mesh.scaledWeights;		// another model may share the mesh
+			tri.pose->weightIndex = mesh.weightIndex;
+		} else {
+			R_MD5_PoseOnGpu( &tri, traceMesh, mesh.deformInfo, ent->joints, ent->numJoints, skinScale,
+				mesh.scaledWeights, mesh.weightIndex, mesh.numWeights );
+			cached.meshes[i].mesh = traceMesh;
+			if ( !tri.pose->trace ) {
+				tri.pose->trace.reset( new md5TraceCache_t );
+			}
+		}
 		localTrace_t local;
 		local.fraction = 1.0f;
 		R_LocalTracePosed( local, start, end, radius, &tri );
+		tri.pose->mesh.reset();		// a mesh goes with the last pose that uses it
 		if ( local.fraction < hit.fraction ) {
 			hit = local;
 			hitShader = shader;
-			hitJoint = mesh.NearestJoint( local.indexes[0], local.indexes[1], local.indexes[2] );
+			// NearestJoint() counts through the weights of all vertexes before this one, tens of thousands
+			hitJoint = 0;
+			for ( int k = 0; k < 3; k++ ) {
+				const int v = local.indexes[k];
+				if ( v < 0 || v >= mesh.texCoords.Num() ) {
+					continue;	// duplicated vertexes might not have weights
+				}
+				const uint32_t range = traceMesh->vertexWeights[v];
+				int best = (int)( range >> 8 );
+				// it never looks at the last weight, and damage zones have always gone by that
+				for ( int j = best + 1; j < (int)( range >> 8 ) + (int)( range & 255 ) - 1; j++ ) {
+					if ( mesh.scaledWeights[j].w > mesh.scaledWeights[best].w ) {
+						best = j;
+					}
+				}
+				hitJoint = mesh.weightIndex[best * 2] / (int)sizeof( idJointMat );
+				break;
+			}
 		}
-	}
-	if ( tri.pose ) {
-		tri.pose->mesh.reset();		// a mesh goes with the last pose that uses it
 	}
 	return traced;
 }

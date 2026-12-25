@@ -299,6 +299,46 @@ static inline void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox
 	bounds.AddPoint( c + e );
 }
 
+// all boxes of a group. The callers leave room for rounding
+static void R_JointBoxBounds( idBounds &bounds, const md5GpuMesh_t::jointBox_t *boxes, uint32_t numBoxes, const idJointMat *joints, const float scale ) {
+#if defined( __SSE2__ ) || defined( _M_X64 )
+	__m128 mins = _mm_set1_ps( idMath::INFINITY ), maxs = _mm_set1_ps( -idMath::INFINITY );
+	const __m128 absMask = _mm_castsi128_ps( _mm_set1_epi32( 0x7fffffff ) );
+	const __m128 half = _mm_set1_ps( 0.5f * scale );
+	for ( uint32_t b = 0; b < numBoxes; b++ ) {
+		const idBounds &box = boxes[b].bounds;
+		const __m128 lo = _mm_set_ps( 0.0f, box[0][2], box[0][1], box[0][0] );
+		const __m128 hi = _mm_set_ps( 0.0f, box[1][2], box[1][1], box[1][0] );
+		const __m128 center = _mm_mul_ps( _mm_add_ps( hi, lo ), half );
+		const __m128 extents = _mm_and_ps( _mm_mul_ps( _mm_sub_ps( hi, lo ), half ), absMask );
+		const float *m = joints[boxes[b].joint].ToFloatPtr();
+		__m128 x = _mm_loadu_ps( m ), y = _mm_loadu_ps( m + 4 ), z = _mm_loadu_ps( m + 8 ), t = _mm_setzero_ps();
+		_MM_TRANSPOSE4_PS( x, y, z, t );	// the columns, t = the translation
+		const __m128 cx = _mm_shuffle_ps( center, center, _MM_SHUFFLE( 0, 0, 0, 0 ) );
+		const __m128 cy = _mm_shuffle_ps( center, center, _MM_SHUFFLE( 1, 1, 1, 1 ) );
+		const __m128 cz = _mm_shuffle_ps( center, center, _MM_SHUFFLE( 2, 2, 2, 2 ) );
+		const __m128 ex = _mm_shuffle_ps( extents, extents, _MM_SHUFFLE( 0, 0, 0, 0 ) );
+		const __m128 ey = _mm_shuffle_ps( extents, extents, _MM_SHUFFLE( 1, 1, 1, 1 ) );
+		const __m128 ez = _mm_shuffle_ps( extents, extents, _MM_SHUFFLE( 2, 2, 2, 2 ) );
+		const __m128 c = _mm_add_ps( _mm_add_ps( _mm_mul_ps( x, cx ), _mm_mul_ps( y, cy ) ), _mm_add_ps( _mm_mul_ps( z, cz ), t ) );
+		const __m128 e = _mm_add_ps( _mm_add_ps( _mm_mul_ps( _mm_and_ps( x, absMask ), ex ), _mm_mul_ps( _mm_and_ps( y, absMask ), ey ) ),
+			_mm_mul_ps( _mm_and_ps( z, absMask ), ez ) );
+		mins = _mm_min_ps( mins, _mm_sub_ps( c, e ) );
+		maxs = _mm_max_ps( maxs, _mm_add_ps( c, e ) );
+	}
+	float out[2][4];
+	_mm_storeu_ps( out[0], mins );
+	_mm_storeu_ps( out[1], maxs );
+	bounds[0].Set( out[0][0], out[0][1], out[0][2] );
+	bounds[1].Set( out[1][0], out[1][1], out[1][2] );
+#else
+	bounds.Clear();
+	for ( uint32_t b = 0; b < numBoxes; b++ ) {
+		R_AddJointBox( bounds, boxes[b], joints, scale );
+	}
+#endif
+}
+
 /*
 ====================
 R_BuildTraceGroups
@@ -424,21 +464,26 @@ static void R_BuildTraceGroups( const srfTriangles_t *tri ) {
 	}
 }
 
+void md5TraceCache_t::Reset( const md5GpuMesh_t &mesh ) {
+	idBounds none;
+	none.Clear();
+	bounds.assign( mesh.traceParents.size() + mesh.traceGroups.size(), none );
+	firstVert.assign( mesh.traceGroups.size(), -1 );
+	verts.clear();
+}
+
 /*
 ====================
-R_MD5_TraceGroups
+R_TraceGroupHit
 ====================
 */
-static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, const idJointMat *joints, float scale,
-		float margin, const idVec3 &start, const idVec3 &end, float &fraction ) {
-	idBounds bounds;
-	bounds.Clear();
-	const md5GpuMesh_t::jointBox_t *boxes = mesh.traceBoxes.data() + group.firstBox;
-	for ( uint32_t b = 0; b < group.numBoxes; b++ ) {
-		R_AddJointBox( bounds, boxes[b], joints, scale );
+static inline bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::traceGroup_t &group, idBounds &bounds, const idJointMat *joints,
+		float scale, float margin, const idVec3 &start, const idVec3 &end, float &fraction ) {
+	if ( bounds[0][0] > bounds[1][0] ) {
+		R_JointBoxBounds( bounds, mesh.traceBoxes.data() + group.firstBox, group.numBoxes, joints, scale );
 	}
-	bounds.ExpandSelf( margin );
-	if ( !bounds.LineIntersection( start, end ) ) {
+	const idBounds wide = bounds.Expand( margin );
+	if ( !wide.LineIntersection( start, end ) ) {
 		return false;
 	}
 	// where the line enters the box
@@ -446,13 +491,43 @@ static bool R_TraceGroupHit( const md5GpuMesh_t &mesh, const md5GpuMesh_t::trace
 	for ( int i = 0; i < 3; i++ ) {
 		const float dir = end[i] - start[i];
 		if ( idMath::Fabs( dir ) > 1e-3f ) {
-			fraction = Max( fraction, ( ( dir > 0.0f ? bounds[0][i] : bounds[1][i] ) - start[i] ) / dir );
+			fraction = Max( fraction, ( ( dir > 0.0f ? wide[0][i] : wide[1][i] ) - start[i] ) / dir );
 		}
 	}
 	return true;
 }
 
-bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius, std::vector<std::pair<float, int>> &groups ) {
+/*
+====================
+R_MD5_TraceVerts
+====================
+*/
+const float *R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int groupNum ) {
+	int &first = cache.firstVert[groupNum];
+	if ( first < 0 ) {
+		const md5GpuMesh_t &mesh = *tri->pose->mesh;
+		const md5GpuMesh_t::traceGroup_t &group = mesh.traceGroups[groupNum];
+		const uint32_t row = ( group.numVerts + 3 ) & ~3u;
+		first = (int)cache.verts.size();
+		cache.verts.resize( first + row * 3 );
+		float *out = cache.verts.data() + first;
+		for ( uint32_t i = 0; i < row; i++ ) {
+			const idVec3 v = R_MD5_PosedVertex( tri, mesh.traceVerts[group.firstVert + Min( i, group.numVerts - 1 )] );
+			out[i] = v.x;
+			out[row + i] = v.y;
+			out[row * 2 + i] = v.z;
+		}
+	}
+	return cache.verts.data() + first;
+}
+
+/*
+====================
+R_MD5_TraceGroups
+====================
+*/
+bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius, md5TraceCache_t &cache,
+		std::vector<std::pair<float, int>> &groups ) {
 	groups.clear();
 	if ( !tri->pose ) {
 		return false;
@@ -471,16 +546,20 @@ bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const id
 	if ( !mesh.traceReady ) {
 		R_BuildTraceGroups( tri );
 	}
+	if ( cache.firstVert.size() != mesh.traceGroups.size() || &cache != pose.trace.get() ) {
+		cache.Reset( mesh );
+	}
 	const float scale = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
 	const idJointMat *joints = pose.joints.data();
+	idBounds *groupBounds = cache.bounds.data() + mesh.traceParents.size();
 	float fraction;
 	for ( size_t p = 0; p < mesh.traceParents.size(); p++ ) {
 		const md5GpuMesh_t::traceGroup_t &parent = mesh.traceParents[p];
-		if ( !R_TraceGroupHit( mesh, parent, joints, scale, margin, start, end, fraction ) ) {
+		if ( !R_TraceGroupHit( mesh, parent, cache.bounds[p], joints, scale, margin, start, end, fraction ) ) {
 			continue;
 		}
 		for ( uint32_t g = parent.firstTri; g < parent.firstTri + parent.numTris; g++ ) {
-			if ( R_TraceGroupHit( mesh, mesh.traceGroups[g], joints, scale, margin, start, end, fraction ) ) {
+			if ( R_TraceGroupHit( mesh, mesh.traceGroups[g], groupBounds[g], joints, scale, margin, start, end, fraction ) ) {
 				groups.push_back( std::make_pair( fraction, (int)g ) );
 			}
 		}
@@ -520,6 +599,11 @@ void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &
 	pose.weightIndex = weightIndex;
 	pose.numWeights = numWeights;
 	pose.numSourceVerts = deform->numSourceVerts;
+	// Code Modification - Fast Model Traces: made for the pose before
+	if ( pose.trace ) {
+		pose.trace->firstVert.clear();
+	}
+	// End of Code Modification - Fast Model Traces
 
 	// A vertex is a weighted average of points that each lie in the box of a joint, so the boxes contain it.
 	// Somewhat larger than the exact bounds, and a hundred boxes instead of all vertexes.

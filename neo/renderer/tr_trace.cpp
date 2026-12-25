@@ -26,6 +26,9 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#if defined( __SSE2__ ) || defined( _M_X64 )
+	#include <emmintrin.h>	// Code Modification - Fast Model Traces
+#endif
 #include <atomic>
 #include <memory>
 #include <utility>
@@ -193,6 +196,51 @@ idCVar r_fastModelTrace( "r_fastModelTrace", "1", CVAR_RENDERER | CVAR_INTEGER,
 
 /*
 =================
+R_TraceRowsCull
+
+idSIMD::TracePointCull() for vertexes in rows, the same bits. num is a multiple of 4.
+=================
+*/
+static byte R_TraceRowsCull( byte *cullBits, const float radius, const idPlane *planes, const float *x, const float *y, const float *z, const uint32_t num ) {
+	byte totalOr = 0;
+#if defined( __SSE2__ ) || defined( _M_X64 )
+	const __m128 r = _mm_set1_ps( radius );
+	for ( uint32_t i = 0; i < num; i += 4 ) {
+		const __m128 vx = _mm_loadu_ps( x + i ), vy = _mm_loadu_ps( y + i ), vz = _mm_loadu_ps( z + i );
+		int inside[4], beyond[4];
+		for ( int p = 0; p < 4; p++ ) {
+			const __m128 d = _mm_add_ps( _mm_add_ps( _mm_add_ps( _mm_mul_ps( _mm_set1_ps( planes[p][0] ), vx ), _mm_mul_ps( _mm_set1_ps( planes[p][1] ), vy ) ),
+				_mm_mul_ps( _mm_set1_ps( planes[p][2] ), vz ) ), _mm_set1_ps( planes[p][3] ) );
+			inside[p] = _mm_movemask_ps( _mm_add_ps( d, r ) ) ^ 15;
+			beyond[p] = _mm_movemask_ps( _mm_sub_ps( d, r ) );
+		}
+		for ( int k = 0; k < 4; k++ ) {
+			byte bits = 0;
+			for ( int p = 0; p < 4; p++ ) {
+				bits |= ( ( inside[p] >> k ) & 1 ) << p;
+				bits |= ( ( beyond[p] >> k ) & 1 ) << ( p + 4 );
+			}
+			cullBits[i + k] = bits;
+			totalOr |= bits;
+		}
+	}
+#else
+	for ( uint32_t i = 0; i < num; i++ ) {
+		byte bits = 0;
+		for ( int p = 0; p < 4; p++ ) {
+			const float d = planes[p].Distance( idVec3( x[i], y[i], z[i] ) );
+			bits |= ( d + radius < 0.0f ? 0 : 1 ) << p;
+			bits |= ( d - radius < 0.0f ? 1 : 0 ) << ( p + 4 );
+		}
+		cullBits[i] = bits;
+		totalOr |= bits;
+	}
+#endif
+	return totalOr;
+}
+
+/*
+=================
 R_LocalTracePosed
 
 A monster posed by the graphics card has no vertexes on the CPU. Posing all of them for one line made every sight
@@ -201,7 +249,10 @@ check of a monster past a detailed one cost milliseconds, for the few triangles 
 */
 bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri ) {
 	static thread_local std::vector<std::pair<float, int>> groups;
-	if ( !R_MD5_TraceGroups( tri, start, end, radius, groups ) ) {
+	// a snapshot may be traced by several threads, so only a pose that is made for traces keeps its results
+	static thread_local md5TraceCache_t scratch;
+	md5TraceCache_t &cache = tri->pose && tri->pose->trace ? *tri->pose->trace : scratch;
+	if ( !R_MD5_TraceGroups( tri, start, end, radius, cache, groups ) ) {
 		return false;
 	}
 	hit.fraction = 1.0f;
@@ -221,19 +272,18 @@ bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &en
 	planes[3][3] = - end * planes[3].Normal();
 	startDir = end - start;
 	const float radiusSqr = Square( radius );
-	idDrawVert verts[MD5_TRACE_GROUP * 3];
-	byte cullBits[MD5_TRACE_GROUP * 3];
+	idDrawVert triVerts[3];
+	byte cullBits[MD5_TRACE_GROUP * 3 + 3];
 	const md5GpuMesh_t &mesh = *tri->pose->mesh;
 	for ( size_t g = 0; g < groups.size(); g++ ) {
 		if ( groups[g].first > hit.fraction ) {
 			break;		// everything else is behind the hit
 		}
 		const md5GpuMesh_t::traceGroup_t &group = mesh.traceGroups[groups[g].second];
-		for ( uint32_t i = 0; i < group.numVerts; i++ ) {
-			verts[i].xyz = R_MD5_PosedVertex( tri, mesh.traceVerts[group.firstVert + i] );
-		}
-		byte totalOr;
-		SIMDProcessor->TracePointCull( cullBits, totalOr, radius, planes, verts, group.numVerts );
+		const float *x = R_MD5_TraceVerts( tri, cache, groups[g].second );
+		const uint32_t row = ( group.numVerts + 3 ) & ~3u;
+		const float *y = x + row, *z = y + row;
+		const byte totalOr = R_TraceRowsCull( cullBits, radius, planes, x, y, z, row );
 		if ( ( ( totalOr ^ ( totalOr >> 4 ) ) & 3 ) || ( ( totalOr ^ ( totalOr >> 1 ) ) & 4 ) ) {
 			continue;
 		}
@@ -245,18 +295,21 @@ bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &en
 			}
 			// half of them face away, and a wide trace finds most of the others behind the hit it already has: see that
 			// before the exact plane is made. The margin leaves every close call to the exact test.
-			const idVec3 &v0 = verts[c[0]].xyz;
-			const idVec3 normal = ( verts[c[2]].xyz - v0 ).Cross( verts[c[1]].xyz - v0 );
+			const idVec3 v0( x[c[0]], y[c[0]], z[c[0]] ), v1( x[c[1]], y[c[1]], z[c[1]] ), v2( x[c[2]], y[c[2]], z[c[2]] );
+			const idVec3 normal = ( v2 - v0 ).Cross( v1 - v0 );
 			const float before = normal * ( start - v0 );
 			const float after = normal * ( end - v0 );
 			const float margin = 1e-3f * ( idMath::Fabs( before ) + idMath::Fabs( after ) );
 			if ( before < after - margin || before < -margin || after > margin || before > ( hit.fraction + 1e-3f ) * ( before - after ) + margin ) {
 				continue;
 			}
-			const int corners[3] = { c[0], c[1], c[2] };
+			const int corners[3] = { 0, 1, 2 };
 			idPlane plane;
-			SIMDProcessor->DeriveTriPlanes( &plane, verts, group.numVerts, corners, 3 );
-			R_TraceTriangle( hit, start, end, startDir, radiusSqr, plane, verts[c[0]].xyz, verts[c[1]].xyz, verts[c[2]].xyz,
+			triVerts[0].xyz = v0;
+			triVerts[1].xyz = v1;
+			triVerts[2].xyz = v2;
+			SIMDProcessor->DeriveTriPlanes( &plane, triVerts, 3, corners, 3 );
+			R_TraceTriangle( hit, start, end, startDir, radiusSqr, plane, v0, v1, v2,
 				tri->indexes + mesh.traceTris[t] );
 		}
 	}

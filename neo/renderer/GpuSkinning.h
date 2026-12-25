@@ -89,6 +89,17 @@ private:
 	void						operator=( const md5GpuMesh_t & );
 };
 
+// Code Modification - Fast Model Traces: what traces worked out for one pose. In a crowd many monsters look past the same one
+// in the same tic, so most traces find everything here.
+struct md5TraceCache_t {
+	std::vector<idBounds>		bounds;			// the parents, then the groups. Cleared = not made yet
+	std::vector<int>			firstVert;		// of each group in verts, -1 = not posed yet
+	std::vector<float>			verts;			// x, y and z of a group each in one row, rows filled up to a multiple of 4
+
+	void						Reset( const md5GpuMesh_t &mesh );
+};
+// End of Code Modification - Fast Model Traces
+
 struct md5Pose_t {
 	std::shared_ptr<md5GpuMesh_t>	mesh;
 	std::vector<idJointMat>		joints;
@@ -99,6 +110,7 @@ struct md5Pose_t {
 	const int *					weightIndex;
 	int							numWeights;
 	int							numSourceVerts;
+	std::unique_ptr<md5TraceCache_t>	trace;	// Code Modification - Fast Model Traces: NULL = traces keep nothing
 };
 
 // for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
@@ -111,10 +123,12 @@ void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> 
 // Code Modification - Fast Model Traces: the packed mesh for a trace, whatever its material is
 std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
 				const idVec2 *texCoords );
+// the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
+const float *	R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int group );
 // the groups of triangles a line of this radius can touch (tri->pose->mesh->traceGroups)
 // with the fraction of the line at which it reaches them, nearest first. False = has none, look at all triangles
 bool		R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const idVec3 &end, float radius,
-				std::vector<std::pair<float, int>> &groups );
+				md5TraceCache_t &cache, std::vector<std::pair<float, int>> &groups );
 
 // vk_skin.cpp: 0 = the GPU can't pose, otherwise changes when the pool was made anew
 uint32_t	VK_Skin_Generation( void );
