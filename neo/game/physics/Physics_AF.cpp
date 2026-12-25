@@ -7244,6 +7244,28 @@ idAFConstraint *idPhysics_AF::GetConstraint( const int id ) const {
 	return constraints[id];
 }
 
+// Code Modification - Ragdoll Constraint Lists
+/*
+================
+idPhysics_AF::UnlinkConstraint
+
+Every body has a list of the constraints it is attached to, which only BuildTrees() filled again after a change. That
+is part of Evaluate(), which a ragdoll at rest leaves early. A lift or door that pushes the ragdoll before then goes
+through these lists (SetupCollisionForBody), read the constraints that were deleted, and disabled the clip model of
+whatever was in that memory by now. Tearing a body apart deletes constraints all the time. So a constraint leaves the
+lists at once when it is deleted.
+================
+*/
+void idPhysics_AF::UnlinkConstraint( idAFConstraint *constraint ) {
+	for ( int i = 0; i < bodies.Num(); i++ ) {
+		bodies[i]->constraints.Remove( constraint );
+		if ( bodies[i]->primaryConstraint == constraint ) {
+			bodies[i]->primaryConstraint = NULL;
+		}
+	}
+}
+// End of Code Modification - Ragdoll Constraint Lists
+
 /*
 ================
 idPhysics_AF::DeleteBody
@@ -7284,6 +7306,7 @@ void idPhysics_AF::DeleteBody( const int id ) {
 	// remove any constraints attached to this body
 	for ( j = 0; j < constraints.Num(); j++ ) {
 		if ( constraints[j]->body1 == bodies[id] || constraints[j]->body2 == bodies[id] ) {
+			UnlinkConstraint( constraints[j] );	// Code Modification - Ragdoll Constraint Lists
 			delete constraints[j];
 			constraints.RemoveIndex( j );
 			j--;
@@ -7339,6 +7362,7 @@ void idPhysics_AF::DeleteConstraint( const int id ) {
 	}
 
 	// remove the constraint
+	UnlinkConstraint( constraints[id] );	// Code Modification - Ragdoll Constraint Lists
 	delete constraints[id];
 	constraints.RemoveIndex( id );
 
