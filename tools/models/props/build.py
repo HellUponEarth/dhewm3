@@ -37,6 +37,12 @@ DBOX, DSM, JAR, FILL = 'models/mapobjects/lab/diamondbox/diamondbox', 'models/ma
 DRUM, ITEM = 'models/mapobjects/fuel_barrel/exp_barrel', 'models/items/'
 JAR1 = 'models/mapobjects/lab/plasticjar1/plasticjar1'; DELSOLID = [((-2, -40, 0), (2, 48, 128)), ([(-48, 32), (-40, 16), (-40, 104), (-48, 96)], -2, 2)]
 Y1, K1, BLK = (214, 196, 40), (22, 22, 22), '\u2588'
+PANEL = 'models/mapobjects/d3r/'
+WALL = dict(rusty=1.1, solid=[((-1, 1, 1), (0, 2, 2))], skins={'': None}, old=None)
+STRIP = ['textures/base_light/striplight2'+x for x in ('_ed', '_ed_noshadow', '_break', '_dirty', '_dirty_break')]
+ALARMS = (('BUS A/UNDERVOLT', 'BUS B/UNDERVOLT', 'XFMR 1/TEMP HIGH', 'XFMR 2/TEMP HIGH', 'BKR 52-1/TRIP', 'BKR 52-2/TRIP', 'GROUND/FAULT'), ('BUS C/UNDERVOLT', 'BUS D/UNDERVOLT', 'BATTERY/LOW', 'CHARGER/FAIL', 'FAN 1/STOPPED', 'FAN 2/STOPPED', 'SPARE/-'), ('PUMP/PRESSURE', 'COOLANT/LOW', 'FEEDER 3/OVERLOAD', 'FEEDER 4/OVERLOAD', 'DOOR/OPEN', 'TEST/LAMPS', '/'))
+SKM = 'models/mapobjects/skmachines/'
+DR2 = dict(size=2048, rusty=1.35, mirror=True, old=D+'techdoor2/techdr2lft', skins={'': None, **{'_'+k: 'skins/techdr2lft_'+k for k in ('red', 'reddirt', 'mcu', 'cop')}, '_so': 'skins/sotechdr2lft'}, paint={'': (48, 64, 78), '_red': (112, 32, 24), '_reddirt': (88, 40, 28), '_mcu': (72, 82, 56), '_cop': (104, 74, 46), '_so': (92, 88, 66)}, frame=(98, 98, 96), lamp=(186, 184, 172), look=dict(accent=(178, 128, 26)))
 def label(z, at=0):
     """warning label on the jar's front: yellow blocks with print on top"""
     return [(BLK*4, '-y', at, z, 3.1, Y1), ('CAUTION', '-y', at-.5, z+.85, .62, K1), ('LABOR B', '-y', at-.4, z+.1, .5, K1), ('MARS CITY 04-1187', '-y', at, z-.55, .3, K1), ('KEEP CONTAINER CLOSED', '-y', at, z-.95, .24, K1)]
@@ -201,6 +207,20 @@ PROPS = {
     'rocket_small': dict(zoom=3, path=ITEM+'rocket_ammo/rocket_small.lwo', make=('pickups', 'rockets_small'), size=1024, rusty=.7, solid=[((-3.1, -10.4, 0), (3.1, 10.2, 16.4))], skins={'': None}, old=None, paint={'': (92, 90, 66)}, frame=(116, 116, 108), lamp=(146, 134, 100), look=dict(accent=(150, 26, 18))),
     'cells_small': dict(zoom=3, path=ITEM+'cell_ammo/cells_small.lwo', make=('pickups', 'cell'), size=1024, rusty=.5, solid=[((-8.8, -4.6, 0), (8.4, 4.6, 9.9))], skins={'': None}, old=None, paint={'': (72, 74, 76)}, frame=(92, 88, 80), lamp=(60, 130, 160), glow=(.10, .52, .68), look=dict(accent=(172, 74, 22))),
     'cells_large': dict(zoom=1.5, path=ITEM+'cell_ammo/cells_large.lwo', make=('pickups', 'cells'), size=1024, rusty=.9, solid=[((-13.6, -6.5, 0), (13, 6.5, 12)), ((13, -6.5, 10.6), (21.2, 6.5, 36.8))], skins={'': None}, old=None, paint={'': (118, 58, 32)}, frame=(98, 94, 86), lamp=(60, 130, 160), glow=(.10, .52, .68), look=dict(accent=(172, 74, 22))),
+    # Mars City Underground
+    'skcube': dict(path=SKM+'skcube.lwo', make=('underground', 'air_plant'), size=4096, rusty=1.35, solid=[((-25.8, -24.3, -2.4), (25.8, 25.8, 121.2))], old=SKM+'skcube', skins={'': None, **{'_'+k: 'skins/'+k for k in ('skcubered', 'skcubeyellow', 'skcubegreen', 'skcubeblue', 'skcubedirtred', 'skcubedirtgreen', 'a_skcube_03', 'a_skcube_04', 'a_skcube_05')}},
+        paint={'': (120, 130, 124), '_skcubered': (124, 34, 24), '_skcubeyellow': (168, 122, 30), '_skcubegreen': (62, 82, 48), '_skcubeblue': (44, 66, 92), '_skcubedirtred': (92, 46, 30), '_skcubedirtgreen': (66, 72, 44), '_a_skcube_03': (104, 100, 82), '_a_skcube_04': (84, 78, 66), '_a_skcube_05': (74, 80, 84)}, frame=(76, 80, 82), lamp=(186, 188, 178), look=dict(accent=(186, 92, 22)),
+        decals=[('UAC', '-y', -8.6, 112.1, 3.6, (222, 128, 36)), ('6836', '-y', -15.7, 68.7, 5.0, (222, 128, 36)), ('UPTAKE', '+y', 1.0, 61.0, 2.6, (206, 120, 34)), ('PULL', '-y', 0, 75.6, .9, (30, 30, 30))]+[('SERVICE', s, 0, 104.9, 1.5, (34, 36, 36)) for s in ('+x', '-x')]),
+    'techdr2lft': dict(DR2, path=D+'techdoor2/techdr2lft.lwo', make=('underground', 'left_leaf'), solid=[([(-64, 0), (-10, 0), (-10, 39), (10, 69), (10, 119.9), (-64, 119.9)], -2, 2)]),
+    'techdr2rt': dict(DR2, path=D+'techdoor2/techdr2rt.lwo', make=('underground', 'right_leaf'), solid=[([(-10, 0), (64, 0), (64, 119.9), (10, 119.9), (10, 69), (-10, 39)], -2, 2)]),
+    'techdr2frame': dict(path=D+'techdoor2/techdr2frame.lwo', make=('underground', 'kink_frame'), size=2048, rusty=1.3, mirror=True, old=D+'techdoor2/techdr2frame', skins={'': None, **{'_'+k: 'skins/techdr2frame_'+k for k in ('red', 'mcu', 'grease', 'cop')}, '_so': 'skins/sotechdr2frame'}, solid=[((-16, -64, 0), (16, -56, 128)), ((-16, 56, 0), (16, 64, 128)), ((-16, -56, 120), (16, 56, 128))], paint={v: (70, 72, 74) for v in ('', '_red', '_mcu', '_grease', '_cop', '_so')}, frame={'': (96, 98, 100), '_red': (104, 52, 40), '_mcu': (112, 116, 116), '_grease': (78, 74, 66), '_cop': (108, 84, 60), '_so': (100, 98, 88)}, lamp=(232, 222, 190)),
+    # flat pictures on level walls that become models, see neo/renderer/WallPanels.h; panel = the picture's names and the size of the model
+    'elec_box1': dict(WALL, zoom=1.6, path=PANEL+'elec_box1.lwo', make=('boxes', 'switch_box'), size=1024, panel=(['textures/object/elec_box1'], 28, 52), paint={'': (112, 116, 118)}, frame=(108, 112, 114), lamp=(196, 194, 182), glow=(0, 0, 0), look=dict(accent=(176, 62, 14), print=1, lamps=[((0, 9, 38), (9, 13, 43), (190, 84, 24), (.95, .34, .06))]),
+        decals=[('DANGER 480 V', '+x', 22.05, 42.7, .85, (24, 22, 20)), ('CHROMALEC', '+x', 22.2, 4.2, 1.0, (206, 206, 200)), ('MOTOR STARTER  TYPE 7', '+x', 22.2, 3.0, .5, (170, 170, 164)), ('ON', '+x', 21.6, 29.9, .9, (30, 30, 30)), ('OFF', '+x', 14.6, 36.8, .8, (30, 30, 30)), ('CB 1', '+x', 5.0, 38.4, .7, (30, 30, 30)), ('CB 2', '+x', 5.0, 30.4, .7, (30, 30, 30))]),
+    'elec_box3': dict(WALL, zoom=1.3, path=PANEL+'elec_box3.lwo', make=('boxes', 'alarm_box'), size=2048, panel=(['textures/object/elec_box3'], 64, 64), paint={'': (132, 122, 112)}, frame=(116, 110, 104), lamp=(202, 198, 182), glow=(.10, .095, .08),
+        look=dict(accent=(140, 22, 14), print=1, lamps=[((0, 0, 33), (9, 64, 43), (190, 24, 12), (.95, .08, .03)), ((0, 0, 24), (9, 64, 31), (30, 150, 80), (.05, .75, .30)), ((0, 22, 44.5), (9, 34.8, 49.6), (214, 140, 80), (.62, .30, .10))]),
+        decals=[(t, '+x', 12.55+k*6.35, 57.2-r*4.75+o, .72, (34, 32, 30)) for r, row in enumerate(ALARMS) for k, tile in enumerate(row) for o, t in zip((.6, -.6), tile.split('/'))]+[('UAC', '+x', 51.8, 7.6, 4.2, (150, 146, 138)), ('POWER DISTRIBUTION', '+x', 51.8, 4.3, .8, (150, 146, 138)), ('MAINS', '+x', 31.6, 61.5, .8, (220, 216, 206))]+[('%d KV' % v, '+x', y, 32.3, .7, (28, 28, 28)) for v, y in zip((4, 4, 12, 12, 33, 33), (6.4, 16.0, 25.9, 37.4, 47.4, 57.1))]+[('BUS %s' % c, '+x', y, 16.15, .7, (28, 28, 28)) for c, y in zip('ABCD', (6.6, 16.6, 26.5, 37.8))]),
+    'striplight2': dict(WALL, path=PANEL+'striplight2.lwo', make=('boxes', 'ceiling_light'), size=1024, panel=(STRIP, 64, 24), rusty=1.25, paint={'': (52, 62, 58)}, frame=(74, 80, 78), lamp=(214, 208, 188), glow=(.92, .90, .80), look=dict(broken=(1, 1, 1), hole=(31, 12.5, 11)), decals=[('TK 107', '+x', 25, 22.0, 1.1, (150, 152, 144)), ('NO.', '+x', 54, 22.0, 1.0, (150, 152, 144))]),
 }
 
 def bake(name, scale):
@@ -268,7 +288,7 @@ def texture(name, scale):
     import dds, skin
     from PIL import Image
     p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones')); size = 0
-    for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
+    for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_broken_d', dds.TD_DIFFUSE)] if (p.get('look') or {}).get('broken') else [])+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 
 def decls():
@@ -276,12 +296,18 @@ def decls():
     game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')], 'skins/sodamachinesq': [(FILL+'sodamachine'+x, FILL+'sodamachinesq'+x) for x in ('', '_add', '_add2')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard', 'plasticjar1', 'heater', 'heater2'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
     game.update({'skins/exp_barrel'+c: [(DRUM+k, DRUM+k+c) for k in ('', '2', '2a')] for c in ('_red', '_blue', '_white')})
+    game.update({'skins/'+k: [(SKM+'skcube', SKM+k), (SKM+'skcube2', SKM+(k+'2' if 'dirt' in k else 'skcube2'))] for k in (s[6:] for s in PROPS['skcube']['skins'].values() if s)})
+    for n in ('techdr2lft', 'techdr2frame'): game.update({s: [(D+'techdoor2/'+n, D+'techdoor2/'+s[6:])] for s in PROPS[n]['skins'].values() if s})
     model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm', 'exp_barrel') for s in PROPS[n]['skins'].values() if s}
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''
     for n, p in PROPS.items():
         for v, s in p['skins'].items():
             t += 'd3r_models/city/%s%s\n{\n\tnoDisplacement\n\tbumpmap\td3r_models/city/%s_n.tga\n\tdiffusemap\td3r_models/city/%s%s_d.tga\n\tpbrMap\td3r_models/city/%s_orm.tga\n%s}\n\n' % (n, v, n, n, v, n, '\t{\n\t\tblend\tadd\n\t\tmap\td3r_models/city/%s_glow.tga\n\t\tcolored\n\t}\n' % n if p.get('glow') else '')
             if s: game.setdefault(s, []).append(('d3r_models/city/'+n, 'd3r_models/city/'+n+v))
+    # Lights that can be shot: shader parameter 7 is set once they are broken
+    for n in [n for n, p in PROPS.items() if (p.get('look') or {}).get('broken')]:
+        a = 'd3r_models/city/'+n; t = t.replace('\tdiffusemap\t%s_d.tga\n' % a, '\t{\n\t\tif ( parm7 == 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_d.tga\n\t}\n\t{\n\t\tif ( parm7 != 0 )\n\t\tblend\tdiffusemap\n\t\tmap\t%s_broken_d.tga\n\t}\n' % (a, a)).replace('\t\tblend\tadd\n\t\tmap\t%s_glow' % a, '\t\tif ( parm7 == 0 )\n\t\tblend\tadd\n\t\tmap\t%s_glow' % a)
+    os.makedirs('mod/wallpanels', exist_ok=True); open('mod/wallpanels/d3r_props.txt', 'w', newline='\n').write('// D3R models: models in place of flat wall pictures, written by tools/models/props/build.py\n'+''.join('%s {\n\tmodel\t%s\n\tsize\t%g %g\n}\n' % (m, p['path'], *p['panel'][1:]) for p in PROPS.values() if p.get('panel') for m in p['panel'][0]))
     open('mod/materials/00_d3r_props.mtr', 'w', newline='\n').write('// D3R models: Mars City props, written by tools/models/props/build.py\n\n'+t)
     open('mod/skins/00_d3r_props.skin', 'w', newline='\n').write(''.join('skin %s\n{\n%s%s}\n\n' % (s, model.get(s, ''), ''.join('\t%s\t%s\n' % x for x in l)) for s, l in game.items()))
 

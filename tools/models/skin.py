@@ -59,6 +59,8 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
     if plastic: metal[~is_['steel']] = 0
     look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
+    lampglow = np.broadcast_to(np.array(glow, 'f4'), base.shape).copy()
+    for lo, hi, col, gl in look.get('lamps', ()): k = is_['lamp'] & (real > lo).all(1) & (real < hi).all(1); base[k] = lin(*col); lampglow[k] = gl   # lamps of several colours: lower and upper corner of the box they are in, colour, light
     if 'accent' in look: base[is_['accent']] = lin(*look['accent'])
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)
     if 'lamprough' in look: rough[is_['lamp']] = look['lamprough']
@@ -96,7 +98,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     P = real; x, y, z = P.T; H = spread(full(h/zoom, 0)); px = np.median(np.linalg.norm(np.diff(L('pos'), axis=1)[ok[:, 1:] & ok[:, :-1]], axis=1)); print('INFO', name, 'units per texel %.4f' % px)
     dc = np.zeros_like(H); dr = np.zeros_like(H); dc[:, 1:-1] = (H[:, 2:]-H[:, :-2])/2/px; dr[1:-1] = (H[2:]-H[:-2])/2/px
     n = np.stack([-dc, -dr, np.ones_like(H)], -1); n[..., :2] = np.clip(n[..., :2]*.8, -.9, .9); n /= np.linalg.norm(n, axis=-1, keepdims=True); save(n*.5+.5, name+'_n.png')   # green points down the image, as the engine reads it
-    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*np.array(glow, 'f4')+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
+    save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*lampglow+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
         k = 'xyz'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
@@ -112,4 +114,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
         for m_, colour in stain: c = mix(c, np.broadcast_to(colour, c.shape)*(.7+.6*fine[:, None]), m_)
         dust = ss(.55, 1, N[:, 2])*.25+low*.10; c = mix(c, lin(72, 62, 50), dust*ss(.35, .65, mid_n))
         save(srgb(spread(full(c, 0))), name+v+'_d.png')
+        if look.get('broken'):   # the same lamp shot to pieces: a few grey splinters round a dark hole, for materials that change with a shader parameter
+            q = real*np.array(look['broken'], 'f4'); w = (fbm(q, .22, 3, 201)-.5)*7; rad = np.hypot(q[:, 1]-look['hole'][0]*look['broken'][1]+w, q[:, 2]-look['hole'][1]*look['broken'][2]+w*.6); ang = np.arctan2(q[:, 2]-look['hole'][1]*look['broken'][2], q[:, 1]-look['hole'][0]*look['broken'][1]); teeth = np.abs(np.modf(np.abs(ang*2.7+np.sin(ang*5)*.6)+9)[0]-.5)*2
+            left = ss(-.3, .3, rad-look['hole'][2]*(.55+.9*teeth)); crack = ss(.05, .0, np.abs(teeth-.06))*left; glass = mix(lin(52, 52, 48)*(.6+.6*mid_n[:, None]), lin(150, 150, 142)[None, :], crack*.7); b = np.where(is_['lamp'][:, None], mix(np.broadcast_to(lin(14, 13, 12), c.shape).copy(), glass, left), c); save(srgb(spread(full(b, 0))), name+v+'_broken_d.png')
 if __name__ == '__main__': make(sys.argv[1], int(sys.argv[2]), variants=sys.argv[3].split(',') if len(sys.argv) > 3 else ('',))

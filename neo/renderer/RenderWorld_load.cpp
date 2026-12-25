@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
 
 /*
@@ -172,6 +173,7 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 		for ( j = 0 ; j < tri->numIndexes ; j++ ) {
 			tri->indexes[j] = src->ParseInt();
 		}
+		R_SmoothCurves( surf.shader, tri );	// Code Modification - Smooth Curves: rounds the facets of pipes and railings
 		src->ExpectTokenString( "}" );
 
 		// add the completed surface to the model
