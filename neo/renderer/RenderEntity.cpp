@@ -44,6 +44,15 @@ idRenderEntityLocal::idRenderEntityLocal() {
 	jointsHash				= 0;	// Code Modification - Unchanged Pose
 	preparedViewCount		= -1;	// Code Modification - Parallel Monsters
 	keptPoseFrame			= -1000;	// Code Modification - Kept Pose Streaming
+	// Code Modification - Monster Crowds
+	poseSlice				= 0;
+	poseInterval			= 0;
+	poseKept				= false;
+	poseSliceModel			= NULL;
+	poseSliceSkin			= NULL;
+	poseSliceShader			= NULL;
+	poseSliceOverlay		= NULL;
+	// End of Code Modification - Monster Crowds
 	wallPanelArea			= -1;	// Code Modification - Wall Panels
 	referenceBounds			= bounds_zero;
 	viewCount				= 0;

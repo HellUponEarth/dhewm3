@@ -3891,5 +3891,17 @@ bool idCollisionModelManagerLocal::TrmFromModel( const char *modelName, idTraceM
 		return false;
 	}
 
-	return TrmFromModel( models[ handle ], trm );
+	// Code Modification - Remade Props: a remade model without a simple collision surface of its own doesn't fit into a trace
+	// model, and the game then refused to load the whole level (kitchen table, Alpha Labs 3, 2026-12-25). Its box is good
+	// enough to push the thing around.
+	if ( !TrmFromModel( models[ handle ], trm ) ) {
+		const idBounds &bounds = models[ handle ]->bounds;
+		if ( bounds.IsCleared() || bounds.GetVolume() <= 0.0f ) {
+			return false;
+		}
+		common->Warning( "'%s' is too detailed for a moving object's collision shape, using its box", modelName );
+		trm.SetupBox( bounds );
+	}
+	return true;
+	// End of Code Modification - Remade Props
 }

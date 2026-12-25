@@ -222,6 +222,8 @@ enum gfxEffect_t {
 	GFX_PROCANIM,
 	GFX_JOBS,
 	GFX_DYNRES,
+	GFX_FSR,			// Code Modification - Launcher FSR
+	GFX_FSRSHARPNESS,	// Code Modification - Launcher FSR
 	GFX_VRCS,
 	GFX_ASYNCCOMPUTE,
 	GFX_PARALLELRECORDING,
@@ -236,7 +238,8 @@ enum gfxSlider_t {
 	GFX_SLIDER_THREADS,		// 0 = automatic, else worker thread count
 	// Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 	GFX_SLIDER_FPS,			// target frame rate
-	GFX_SLIDER_SAMPLES		// 1..4: 4x, 8x, 16x, 32x
+	GFX_SLIDER_SAMPLES,		// 1..4: 4x, 8x, 16x, 32x
+	GFX_SLIDER_FSR			// Code Modification - Launcher FSR: 1..4, the values of r_vkFSR
 	// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 };
 
@@ -357,6 +360,14 @@ static const gfxEffectDef_t gfxDefs[ GFX_COUNT ] = {
 	{ "vkDynamicResolution", "Dynamic resolution", NULL, GFX_SLIDER_FPS, "Target FPS", 60, true,
 		"When the graphics card can't keep the target frame rate, the 3D view is rendered at a lower\n"
 		"resolution (down to half per axis) and upscaled; the HUD and menus stay sharp. GPU cost: none." },
+	// Code Modification - Launcher FSR
+	{ "vkFSR", "FSR 3.1 upscaling", NULL, GFX_SLIDER_FSR, "Mode", 2, false,
+		"Draws the 3D view at a lower resolution and lets AMD FSR 3.1 scale it up; works on every card.\n"
+		"Quality: 67% per axis, the one to start with. Balanced: 59%. Performance: 50%, fastest and softest.\n"
+		"Native: full resolution, only smoother edges, no FPS gain." },
+	{ "vkFSRSharpness", "FSR sharpness", NULL, GFX_SLIDER_STRENGTH, "Sharpness", 0.3f, true,
+		"Only shown with FSR on: sharpens the upscaled picture." },
+	// End of Code Modification - Launcher FSR
 	{ "vkVRCS", "Variable rate shading", NULL, GFX_SLIDER_NONE, NULL, 0, true,
 		"Shades flat, dark or fast moving areas at a lower rate. Saves GPU time with little visible change." },
 	{ "vkAsyncCompute", "Async compute", NULL, GFX_SLIDER_NONE, NULL, 0, true,
@@ -400,6 +411,7 @@ struct launcherState_t {
 	// Code Modification - Launcher Graphics
 	bool					gfxApply;				// false = leave the graphics cvars alone (original behaviour)
 	launcherGfx_t			gfx[ GFX_COUNT ];
+	bool					fsrChosen;				// Code Modification - Launcher FSR: false = leave what the F10 menu has set
 	// End of Code Modification - Launcher Graphics
 	// Code Modification - Studio Editor: builds with the id tools can still open Radiant (their original
 	// Editor button); this remembers the choice. Builds without them only have Studio.
@@ -857,6 +869,7 @@ static void LoadSettings( launcherState_t &st ) {
 					if ( idStr::Icmp( name, gfxDefs[i].key ) == 0 ) {
 						st.gfx[i].on = on != 0;
 						st.gfx[i].value = v;
+						st.fsrChosen = st.fsrChosen || i == GFX_FSR;	// Code Modification - Launcher FSR
 					}
 				}
 			}
@@ -898,6 +911,11 @@ static void SaveSettings( const launcherState_t &st ) {
 	// Code Modification - Launcher Graphics
 	fprintf( f, "gfxApply %d\n", st.gfxApply ? 1 : 0 );
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
+		// Code Modification - Launcher FSR
+		if ( !st.fsrChosen && ( i == GFX_FSR || i == GFX_FSRSHARPNESS ) ) {
+			continue;
+		}
+		// End of Code Modification - Launcher FSR
 		fprintf( f, "gfx %s %d %g\n", gfxDefs[i].key, st.gfx[i].on ? 1 : 0, st.gfx[i].value );
 	}
 	// End of Code Modification - Launcher Graphics
@@ -1143,6 +1161,7 @@ static void AddSearchPath( launcherState_t &st, const char *path ) {
 // Code Modification - Launcher Graphics
 static void GfxSetDefaults( launcherState_t &st ) {
 	st.gfxApply = false;
+	st.fsrChosen = false;	// Code Modification - Launcher FSR
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		st.gfx[i].on = gfxDefs[i].defaultOn; // Code Modification - Launcher Vulkan Renderer
 		st.gfx[i].value = gfxDefs[i].defaultValue;
@@ -1153,6 +1172,7 @@ static void GfxSetDefaults( launcherState_t &st ) {
 // Presets are a starting point. "Defaults" is the renderer without a config. Motion blur and the
 // cinematic look are a matter of taste and stay off in Low..Ultra; path tracing is never in a preset.
 static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
+	const launcherGfx_t fsr = st.gfx[ GFX_FSR ], fsrSharpness = st.gfx[ GFX_FSRSHARPNESS ];	// Code Modification - Launcher FSR
 	for ( int i = 0; i < GFX_COUNT; i++ ) {
 		st.gfx[i].on = gfxDefs[i].defaultOn;
 		st.gfx[i].value = gfxDefs[i].defaultValue;
@@ -1160,6 +1180,11 @@ static void GfxApplyPreset( launcherState_t &st, gfxPreset_t preset ) {
 	if ( preset == GFX_PRESET_ORIGINAL ) {
 		return;
 	}
+	// Code Modification - Launcher FSR
+	// the quality of the effects says nothing about the resolution
+	st.gfx[ GFX_FSR ] = fsr;
+	st.gfx[ GFX_FSRSHARPNESS ] = fsrSharpness;
+	// End of Code Modification - Launcher FSR
 	const int q = (int)preset; // Low = 1 ... Ultra = 4
 
 	st.gfx[ GFX_MOTIONBLUR ].on = false;
@@ -1361,6 +1386,14 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 	if ( g[ GFX_DYNRES ].on ) {
 		GFX_SET( "r_vkDynResTargetMs", va( "%.2f", 1000.0f / GfxFps( g[ GFX_DYNRES ] ) ) );
 	}
+	// Code Modification - Launcher FSR
+	if ( st.fsrChosen ) {
+		GFX_SET( "r_vkFSR", g[ GFX_FSR ].on ? va( "%d", GfxLevel( g[ GFX_FSR ] ) ) : "0" );
+		if ( g[ GFX_FSR ].on ) {
+			GFX_SET( "r_vkFSRSharpness", g[ GFX_FSRSHARPNESS ].on ? va( "%.2f", g[ GFX_FSRSHARPNESS ].value ) : "0" );
+		}
+	}
+	// End of Code Modification - Launcher FSR
 	GFX_SET( "r_vkVRCS", g[ GFX_VRCS ].on ? "1" : "0" );
 	GFX_SET( "r_vkAsyncCompute", g[ GFX_ASYNCCOMPUTE ].on ? "1" : "0" );
 	// recording on worker threads needs the job system
@@ -1428,6 +1461,12 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			continue;
 		}
 		// End of Code Modification - Launcher Vulkan Renderer
+		// Code Modification - Launcher FSR
+		if ( i == GFX_FSRSHARPNESS && !st.gfx[ GFX_FSR ].on ) {
+			continue;
+		}
+		const launcherGfx_t before = g;
+		// End of Code Modification - Launcher FSR
 		ImGui::PushID( i );
 		ImGui::Checkbox( def.label, &g.on );
 		if ( ImGui::IsItemHovered() ) {
@@ -1468,6 +1507,14 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 				if ( ImGui::SliderInt( def.sliderLabel, &step, 0, GFX_FPS_STEPS - 1, va( "%d fps", gfxFpsSteps[step] ), ImGuiSliderFlags_NoInput ) ) {
 					g.value = gfxFpsSteps[step];
 				}
+			// Code Modification - Launcher FSR
+			} else if ( def.slider == GFX_SLIDER_FSR ) {
+				static const char *modeNames[4] = { "Native", "Quality", "Balanced", "Performance" };
+				int mode = GfxLevel( g );
+				if ( ImGui::SliderInt( def.sliderLabel, &mode, 1, 4, modeNames[ mode - 1 ], ImGuiSliderFlags_NoInput ) ) {
+					g.value = mode;
+				}
+			// End of Code Modification - Launcher FSR
 			} else if ( def.slider == GFX_SLIDER_SAMPLES ) {
 				static const char *sampleNames[4] = { "4x", "8x", "16x", "32x" };
 				int level = GfxLevel( g );
@@ -1477,6 +1524,11 @@ static void DrawGraphicsTab( launcherState_t &st ) {
 			// End of Code Modification - Launcher Dynamic Resolution / Motion Blur Quality
 			}
 		}
+		// Code Modification - Launcher FSR
+		if ( i == GFX_FSR && ( before.on != g.on || before.value != g.value ) ) {
+			st.fsrChosen = true;
+		}
+		// End of Code Modification - Launcher FSR
 		ImGui::PopID();
 	}
 }

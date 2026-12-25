@@ -40,6 +40,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
 #include <algorithm>	// Code Modification - Decal Order: std::sort
+#include <atomic>	// Code Modification - Monster Crowds: GpuSkinning.h needs it and <memory>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>	// Code Modification - Depth Reuse
 #include <vector>
@@ -50,6 +52,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderWorld_local.h"	// Code Modification - Mood: mapName
 #include "renderer/BlendLayers.h"
+#include "renderer/GpuSkinning.h"	// Code Modification - Monster Crowds
 #include "renderer/RenderStats.h"	// Code Modification - Growing Model Memory: R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"	// Code Modification - Vulkan Renderer Stage 12
 
@@ -130,7 +133,24 @@ const int VK_SLOT_MASK = ( 1 << VK_SLOT_GENERATION_SHIFT ) - 1;
 struct vkPosedGeometry_t {
 	int							geometry;	// index in the view's table
 	const srfTriangles_t *		tri;
+	// Code Modification - Monster Crowds
+	int							keptVertex;	// where its vertexes stay in the dynamic pool, -1 = only for this view
+	bool						pose;		// they are not up to date there
+	uint64_t					key, version;
+	// End of Code Modification - Monster Crowds
 };
+
+// Code Modification - Monster Crowds
+struct vkKeptPose_t {
+	vkRange_t					range;
+	uint64_t					version;	// the snapshot that was posed there, 0 = none
+	uint64_t					lastSerial;
+};
+struct vkKeptIndexes_t {
+	uint32_t					first, count;
+	const void *				source;
+};
+// End of Code Modification - Monster Crowds
 // End of Code Modification - GPU Skinning
 
 static struct {
@@ -174,6 +194,19 @@ static struct {
 	std::vector<vkPosedGeometry_t>	posedGeometry;		// Code Modification - GPU Skinning
 	uint32_t						numPosedVertices;	// after the dynamicVertices in the buffer
 	std::vector<uint32_t>			dynamicIndexes;
+	// Code Modification - Monster Crowds: the front of the two dynamic buffers keeps its contents from frame to frame
+	std::unordered_map<uint64_t, vkKeptPose_t>	keptPoses;		// ( entity, mesh, material ) -> posed vertexes
+	vkRangeAllocator				keptAlloc;
+	uint32_t						keptVertices;				// size of the front part
+	uint32_t						keptVerticesMissing;		// what didn't fit in the last view
+	nvrhi::IBuffer *				keptVertexBuffer;			// the buffer that holds them
+	std::unordered_map<uint64_t, vkKeptIndexes_t>	keptIndexes;	// ( mesh, level ) -> index list
+	std::vector<uint32_t>			keptIndexData;
+	uint32_t						keptIndexRoom, keptIndexMissing;
+	uint32_t						keptIndexUpload, keptIndexUploadEnd;	// what this view's upload pass sends
+	nvrhi::IBuffer *				keptIndexBuffer;
+	uint64_t						keptSweepSerial;
+	// End of Code Modification - Monster Crowds
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
 	std::unordered_map<uint64_t, int>	deformedGeometry;	// Code Modification - GPU Deformation: ( static slot, space ) -> index in geometries
@@ -247,6 +280,8 @@ static void VK_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint
 }
 
 // Code Modification - Growing Model Memory ////////////////////////////////////////////////////////////
+static void VK_KeptPoses_Clear( void );	// Code Modification - Monster Crowds
+
 static uint64_t VK_PoolBytes( void ) {
 	nvrhi::IBuffer *pools[5] = { vks.staticVertices, vks.staticIndexes, vks.meshlets, vks.meshletVertices, vks.meshletTriangles };
 	uint64_t bytes = 0;
@@ -387,6 +422,7 @@ void VK_Scene_Init( void ) {
 	vks.oldMeshlets.clear();	// Code Modification - Cluster LOD
 	vks.poolFullWarned = false;
 	vks.evictSerial = 0;	// Code Modification - Growing Model Memory
+	VK_KeptPoses_Clear();	// Code Modification - Monster Crowds
 	vks.prevTransforms.clear();
 	vks.lastViewSerial = 0;
 	memset( &vks.stats, 0, sizeof( vks.stats ) );
@@ -395,6 +431,7 @@ void VK_Scene_Init( void ) {
 
 void VK_Scene_Shutdown( void ) {
 	vks.initialized = false;
+	VK_KeptPoses_Clear();	// Code Modification - Monster Crowds
 	vks.instanceBuffer = nullptr;
 	vks.surfaceBuffer = nullptr;	// Code Modification - Vulkan Renderer Stage 4
 	vks.geometryBuffer = nullptr;
@@ -768,9 +805,9 @@ static int VK_DeformedGeometry( const drawSurf_t *surf, int slot, const void *in
 	const vkStaticGeometry_t &geo = vks.slots[slot];
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
-	g.firstVertex = (uint32_t)vks.dynamicVertices.size();
+	g.firstVertex = vks.keptVertices + (uint32_t)vks.dynamicVertices.size();	// Code Modification - Monster Crowds: + the kept part
 	g.numVerts = geo.vertexes.count;
-	g.firstIndex = (uint32_t)vks.dynamicIndexes.size();
+	g.firstIndex = vks.keptIndexRoom + (uint32_t)vks.dynamicIndexes.size();	// Code Modification - Monster Crowds
 	g.numIndexes = (uint32_t)tri->numIndexes;
 	// linear clusters: the meshlets' bounding spheres and normal cones don't follow the motion
 	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
@@ -930,6 +967,165 @@ static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *
 }
 // End of Code Modification - Animated Geometry
 
+// Code Modification - Monster Crowds ////////////////////////////////////////////////////////////////////
+// Every monster was posed again in every view, and its index list (600 KB for 50,000 triangles) copied and sent again in
+// every frame. Now the vertexes stay where they were posed until the snapshot changes, which bodies at rest and distant
+// monsters (r_monsterUpdateLod) make use of, and one copy of each index list serves all monsters of a kind.
+// Memory: what the monsters took in the dynamic buffers before, plus the ones that left the view within half a second.
+idCVar r_vkKeepPoses( "r_vkKeepPoses", "1", CVAR_RENDERER | CVAR_BOOL,
+	"keep posed monsters and their index lists on the graphics card until the pose changes; 0 = send and pose them in every frame" );
+const uint32_t VK_KEPT_MAX_VERTICES = 4 * 1024 * 1024;		// 240 MB, the rest is posed per view as before
+const uint32_t VK_KEPT_MAX_INDEXES = 32 * 1024 * 1024;		// 128 MB
+const int VK_KEPT_FRAMES = 30;
+
+static void VK_KeptPoses_Clear( void ) {
+	vks.keptPoses.clear();
+	vks.keptAlloc.Init( 0 );
+	vks.keptVertices = vks.keptVerticesMissing = 0;
+	vks.keptVertexBuffer = NULL;
+	vks.keptIndexes.clear();
+	vks.keptIndexData.clear();
+	vks.keptIndexRoom = vks.keptIndexMissing = 0;
+	vks.keptIndexUpload = vks.keptIndexUploadEnd = 0;
+	vks.keptIndexBuffer = NULL;
+	vks.keptSweepSerial = 0;
+}
+
+// the size of the kept parts only changes here, the offsets of a view's own data start behind them
+static void VK_KeptPoses_BeginView( void ) {
+	if ( !r_vkKeepPoses.GetBool() ) {
+		if ( vks.keptVertices || vks.keptIndexRoom || vks.keptVerticesMissing || vks.keptIndexMissing ) {
+			VK_KeptPoses_Clear();
+		}
+		return;
+	}
+	if ( vks.keptSweepSerial != vkr.frameSerial ) {
+		vks.keptSweepSerial = vkr.frameSerial;
+		for ( std::unordered_map<uint64_t, vkKeptPose_t>::iterator it = vks.keptPoses.begin(); it != vks.keptPoses.end(); ) {
+			if ( it->second.lastSerial + VK_KEPT_FRAMES < vkr.frameSerial ) {
+				vks.keptAlloc.Free( it->second.range );
+				it = vks.keptPoses.erase( it );
+			} else {
+				++it;
+			}
+		}
+	}
+	if ( vks.keptVerticesMissing > 0 && vks.keptVertices < VK_KEPT_MAX_VERTICES ) {
+		vkRange_t added;
+		added.first = vks.keptVertices;
+		added.count = Min( Max( vks.keptVerticesMissing, vks.keptVertices / 2 ), VK_KEPT_MAX_VERTICES - vks.keptVertices );
+		vks.keptAlloc.Grow( added );
+		vks.keptVertices += added.count;
+	}
+	vks.keptVerticesMissing = 0;
+	if ( vks.keptIndexMissing > 0 ) {
+		if ( (uint64_t)vks.keptIndexData.size() + vks.keptIndexMissing > VK_KEPT_MAX_INDEXES ) {
+			vks.keptIndexes.clear();		// lists of monsters from long ago, the ones in view come back at once
+			vks.keptIndexData.clear();
+			vks.keptIndexUploadEnd = 0;
+		}
+		vks.keptIndexRoom = Max( vks.keptIndexRoom, Min( (uint32_t)vks.keptIndexData.size() + vks.keptIndexMissing * 2, VK_KEPT_MAX_INDEXES ) );
+		vks.keptIndexMissing = 0;
+	}
+}
+
+static void VK_KeepPose( const drawSurf_t *surf, vkPosedGeometry_t &p ) {
+	p.keptVertex = -1;
+	p.pose = true;
+	p.key = p.version = 0;
+	if ( !r_vkKeepPoses.GetBool() || !surf->space->entityDef ) {
+		return;
+	}
+	const srfTriangles_t *tri = surf->geo;
+	p.key = (uint64_t)(uintptr_t)surf->space->entityDef * 0x9E3779B97F4A7C15ull;
+	p.key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
+	p.key ^= (uint64_t)tri->pose->mesh->id << 32;
+	p.version = ( (uint64_t)(uintptr_t)tri->ambientCache * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)tri->ambientCache->allocFrame ) | 1;
+	std::unordered_map<uint64_t, vkKeptPose_t>::iterator it = vks.keptPoses.find( p.key );
+	if ( it == vks.keptPoses.end() || it->second.range.count != (uint32_t)tri->numVerts ) {
+		if ( it != vks.keptPoses.end() ) {
+			vks.keptAlloc.Free( it->second.range );
+			vks.keptPoses.erase( it );
+		}
+		vkKeptPose_t entry;
+		entry.version = 0;
+		if ( !vks.keptAlloc.Alloc( (uint32_t)tri->numVerts, entry.range ) ) {
+			vks.keptVerticesMissing += (uint32_t)tri->numVerts;
+			return;
+		}
+		it = vks.keptPoses.insert( std::make_pair( p.key, entry ) ).first;
+	}
+	it->second.lastSerial = vkr.frameSerial;
+	p.keptVertex = (int)it->second.range.first;
+	p.pose = it->second.version != p.version;
+}
+
+static bool VK_KeepIndexes( uint32_t mesh, int lod, const void *indexes, uint32_t count, uint32_t &firstIndex ) {
+	if ( !r_vkKeepPoses.GetBool() ) {
+		return false;
+	}
+	const uint64_t key = ( (uint64_t)mesh << 32 ) | (uint32_t)lod;
+	std::unordered_map<uint64_t, vkKeptIndexes_t>::iterator it = vks.keptIndexes.find( key );
+	if ( it != vks.keptIndexes.end() && it->second.count == count ) {
+		if ( it->second.source != indexes ) {
+			// a list made again for the same level, or one that something cut holes into
+			if ( memcmp( &vks.keptIndexData[it->second.first], indexes, count * sizeof( uint32_t ) ) != 0 ) {
+				return false;
+			}
+			it->second.source = indexes;
+		}
+		firstIndex = it->second.first;
+		return true;
+	}
+	if ( it != vks.keptIndexes.end() ) {
+		return false;
+	}
+	if ( vks.keptIndexData.size() + count > vks.keptIndexRoom ) {
+		vks.keptIndexMissing += count;
+		return false;
+	}
+	vkKeptIndexes_t entry;
+	entry.first = (uint32_t)vks.keptIndexData.size();
+	entry.count = count;
+	entry.source = indexes;
+	const uint32_t *list = (const uint32_t *)indexes;	// glIndex_t is a 32 bit int, the same bits
+	vks.keptIndexData.insert( vks.keptIndexData.end(), list, list + count );
+	vks.keptIndexes[key] = entry;
+	firstIndex = entry.first;
+	return true;
+}
+
+// the buffers of the view exist and it will be drawn
+static void VK_KeptPoses_EndView( void ) {
+	if ( vks.keptVertexBuffer != vks.dynamicVertexBuffer.Get() ) {
+		// a larger buffer without the old contents
+		vks.keptVertexBuffer = vks.dynamicVertexBuffer.Get();
+		for ( std::unordered_map<uint64_t, vkKeptPose_t>::iterator it = vks.keptPoses.begin(); it != vks.keptPoses.end(); ++it ) {
+			it->second.version = 0;
+		}
+		for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
+			vkPosedGeometry_t &p = vks.posedGeometry[i];
+			if ( p.keptVertex >= 0 && !p.pose ) {
+				p.pose = true;
+				VK_Skin_AddJob( p.tri, (uint32_t)p.keptVertex );
+			}
+		}
+	}
+	for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
+		const vkPosedGeometry_t &p = vks.posedGeometry[i];
+		if ( p.keptVertex >= 0 && p.pose ) {
+			vks.keptPoses[p.key].version = p.version;
+		}
+	}
+	vks.keptIndexUpload = vks.keptIndexUploadEnd;
+	if ( vks.keptIndexBuffer != vks.dynamicIndexBuffer.Get() ) {
+		vks.keptIndexBuffer = vks.dynamicIndexBuffer.Get();
+		vks.keptIndexUpload = 0;
+	}
+	vks.keptIndexUploadEnd = (uint32_t)vks.keptIndexData.size();
+}
+// End of Code Modification - Monster Crowds /////////////////////////////////////////////////////////////
+
 static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( !tri || !tri->ambientCache || tri->numVerts <= 0 || tri->numIndexes <= 0 ) {
@@ -1025,8 +1221,8 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// one: fewer triangles to rasterize, to trace and to refit the BLAS with. The vertexes stay complete.
 	uint32_t numIndexes = (uint32_t)tri->numIndexes;
 	const uint32_t *lodIndexes = NULL;
+	int lod = 0;	// Code Modification - Monster Crowds: used below
 	if ( freshAnimated && !surf->space->q4SuppressLOD && !VK_IsGBufferDecal( surf ) ) {
-		int lod;
 		uint32_t count;
 		if ( VK_Lod_SelectStreamed( surf, tri->bounds, verts, tri->numVerts, indexes, tri->numIndexes, lod, lodIndexes, count ) ) {
 			numIndexes = count;
@@ -1037,9 +1233,9 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// dynamic: copied into this frame's dynamic pool
 	vkGpuGeometry_t g;
 	memset( &g, 0, sizeof( g ) );
-	g.firstVertex = (uint32_t)vks.dynamicVertices.size();
+	g.firstVertex = vks.keptVertices + (uint32_t)vks.dynamicVertices.size();	// Code Modification - Monster Crowds: + the kept part
 	g.numVerts = (uint32_t)tri->numVerts;
-	g.firstIndex = (uint32_t)vks.dynamicIndexes.size();
+	g.firstIndex = vks.keptIndexRoom + (uint32_t)vks.dynamicIndexes.size();	// Code Modification - Monster Crowds
 	g.numIndexes = numIndexes;	// Code Modification - Cheaper Monsters
 	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
 	g.numMeshlets = ( numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
@@ -1051,6 +1247,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		vkPosedGeometry_t p;
 		p.geometry = (int)vks.geometries.size();
 		p.tri = tri;
+		VK_KeepPose( surf, p );	// Code Modification - Monster Crowds
 		vks.posedGeometry.push_back( p );
 	} else {
 	R_MD5_PoseOnCpu( tri );
@@ -1058,6 +1255,11 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	const idDrawVert *v = (const idDrawVert *)verts;
 	vks.dynamicVertices.insert( vks.dynamicVertices.end(), v, v + tri->numVerts );
 	}	// Code Modification - GPU Skinning
+	// Code Modification - Monster Crowds
+	if ( gpuPose && VK_KeepIndexes( tri->pose->mesh->id, lod, lodIndexes ? (const void *)lodIndexes : indexes, numIndexes, g.firstIndex ) ) {
+		// all monsters of a kind share the list that is on the graphics card already
+	} else
+	// End of Code Modification - Monster Crowds
 	// Code Modification - Cheaper Monsters
 	if ( lodIndexes ) {
 		vks.dynamicIndexes.insert( vks.dynamicIndexes.end(), lodIndexes, lodIndexes + numIndexes );
@@ -1103,10 +1305,19 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 
 // Code Modification - GPU Skinning
 static void VK_PlacePosedGeometry( void ) {
-	const uint32_t base = (uint32_t)vks.dynamicVertices.size();
+	const uint32_t base = vks.keptVertices + (uint32_t)vks.dynamicVertices.size();	// Code Modification - Monster Crowds: + keptVertices
 	vks.numPosedVertices = 0;
 	for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
 		vkGpuGeometry_t &g = vks.geometries[vks.posedGeometry[i].geometry];
+		// Code Modification - Monster Crowds
+		if ( vks.posedGeometry[i].keptVertex >= 0 ) {
+			g.firstVertex = (uint32_t)vks.posedGeometry[i].keptVertex;
+			if ( vks.posedGeometry[i].pose ) {
+				VK_Skin_AddJob( vks.posedGeometry[i].tri, g.firstVertex );
+			}
+			continue;
+		}
+		// End of Code Modification - Monster Crowds
 		g.firstVertex = base + vks.numPosedVertices;
 		vks.numPosedVertices += g.numVerts;
 		VK_Skin_AddJob( vks.posedGeometry[i].tri, g.firstVertex );
@@ -1140,10 +1351,18 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vks.surfaceBuffer, vks.surfaces.data(), vks.surfaces.size() * sizeof( vkGpuSurface_t ) );	// Code Modification - Vulkan Renderer Stage 4
 	cmd->writeBuffer( vks.geometryBuffer, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
 	if ( !vks.dynamicVertices.empty() ) {
-		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ) );
+		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ),
+			(uint64_t)vks.keptVertices * sizeof( idDrawVert ) );	// Code Modification - Monster Crowds: behind the kept part
 	}
+	// Code Modification - Monster Crowds
+	if ( vks.keptIndexUploadEnd > vks.keptIndexUpload ) {
+		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.keptIndexData.data() + vks.keptIndexUpload,
+			(size_t)( vks.keptIndexUploadEnd - vks.keptIndexUpload ) * sizeof( uint32_t ), (uint64_t)vks.keptIndexUpload * sizeof( uint32_t ) );
+	}
+	// End of Code Modification - Monster Crowds
 	if ( !vks.dynamicIndexes.empty() ) {	// Code Modification - GPU Skinning: there may be indexes only
-		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ) );
+		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ),
+			(uint64_t)vks.keptIndexRoom * sizeof( uint32_t ) );	// Code Modification - Monster Crowds: behind the kept part
 	}
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
 	VK_Skin_Record( cmd );		// Code Modification - GPU Skinning: the same for animated models
@@ -1838,6 +2057,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.posedGeometry.clear();
 	vks.numPosedVertices = 0;
 	VK_Skin_BeginView();
+	VK_KeptPoses_BeginView();	// Code Modification - Monster Crowds
 	// End of Code Modification - GPU Skinning
 	// End of Code Modification - GPU Deformation
 	// Code Modification - Mesh LOD
@@ -2156,8 +2376,15 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	// Code Modification - GPU Skinning
 	if ( r_vkShowScene.GetBool() && VK_Skin_ViewSurfaces() > 0 ) {
+		// Code Modification - Monster Crowds: the kept ones too
+		uint32_t posed = vks.numPosedVertices;
+		for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
+			const vkPosedGeometry_t &p = vks.posedGeometry[i];
+			posed += p.keptVertex >= 0 && p.pose ? (uint32_t)p.tri->numVerts : 0;
+		}
+		// End of Code Modification - Monster Crowds
 		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f MB\n",
-			VK_Skin_ViewSurfaces(), vks.numPosedVertices, VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
+			VK_Skin_ViewSurfaces(), posed, VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
 	}
 	// End of Code Modification - GPU Skinning
 	if ( r_vkShowScene.GetBool() ) {
@@ -2175,9 +2402,10 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.dynamicVertices.size() + vks.numPosedVertices ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.keptVertices + vks.dynamicVertices.size() + vks.numPosedVertices ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
 	// End of Code Modification - GPU Deformation
-	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
+	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", ( vks.keptIndexRoom + vks.dynamicIndexes.size() ) * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
+	VK_KeptPoses_EndView();		// Code Modification - Monster Crowds
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
 	VK_Skin_PrepareView( vks.dynamicVertexBuffer );	// Code Modification - GPU Skinning
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );

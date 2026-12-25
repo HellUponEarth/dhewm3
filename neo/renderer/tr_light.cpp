@@ -30,6 +30,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/math/Interpolate.h"
 #include "framework/Game.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/Session.h"	// Code Modification - Monster Crowds
 #include "renderer/VertexCache.h"
 #include "renderer/RenderWorld_local.h"
 #include "ui/Window.h"
@@ -1232,8 +1233,109 @@ Returns the cached dynamic model if present, otherwise creates
 it and any necessary overlays
 ===================
 */
+// Code Modification - Monster Crowds: a monster that is small on screen, or only casts a shadow into the view, gets a new
+// pose 60, 30, 20 or 15 times a second instead of in every frame. In between it moves with its old pose, which saves
+// blending its animations, posing its vertexes and refitting its ray tracing data. The turns are spread by entity number.
+// Heads and guns are entities of their own that follow the joints in every frame, so the steps start at sizes where the
+// body lags behind them by about a pixel at 1080p.
+idCVar r_monsterUpdateLod( "r_monsterUpdateLod", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"distant monsters get a new pose less often: 0 = every monster in every frame, 1 = default, higher = starts closer to the player", 0.0f, 4.0f );
+
+// In a crowd the size alone doesn't help, most of them stand close by. The largest ones on screen keep every frame, the
+// next ones share the time of the rest, so that 60 monsters cost about as many poses and refits as 30.
+idCVar r_monsterFullRate( "r_monsterFullRate", "16", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"with r_monsterUpdateLod: this many monsters, the largest on screen, move in every frame, as many again 30 times a second and the others 20 times; 0 = no limit", 0, 200 );
+
+static float R_PoseSize( const idRenderEntityLocal *def ) {
+	const float distance = Max( 1.0f, ( def->parms.origin - tr.viewDef->renderView.vieworg ).Length() );
+	return def->referenceBounds.GetRadius() * tr.viewDef->projectionMatrix[5] / ( distance * r_monsterUpdateLod.GetFloat() );
+}
+
+static int R_ComparePoseSizes( const float *a, const float *b ) {
+	return *a > *b ? -1 : ( *a < *b ? 1 : 0 );
+}
+
+// how large a monster of this view must be for the full and the half rate
+static void R_CrowdSizes( float &fullRate, float &halfRate ) {
+	static int viewCount = -1;
+	static float full = 0.0f, half = 0.0f;
+	static idList<float> sizes;
+	if ( viewCount != tr.viewCount ) {
+		viewCount = tr.viewCount;
+		full = half = 0.0f;
+		const int limit = r_monsterFullRate.GetInteger();
+		sizes.SetNum( 0, false );
+		for ( const viewEntity_t *vEntity = tr.viewDef->viewEntitys; limit > 0 && vEntity; vEntity = vEntity->next ) {
+			const idRenderEntityLocal *def = vEntity->entityDef;
+			if ( def && def->parms.joints && !def->parms.weaponDepthHack && !vEntity->scissorRect.IsEmpty() ) {
+				sizes.Append( R_PoseSize( def ) );
+			}
+		}
+		if ( sizes.Num() > limit ) {
+			sizes.Sort( R_ComparePoseSizes );
+			full = sizes[limit - 1];
+			half = sizes[Min( limit * 2, sizes.Num() ) - 1];
+		}
+	}
+	fullRate = full;
+	halfRate = half;
+}
+
+// ms between two poses, 0 = every frame
+static int R_PoseInterval( const idRenderEntityLocal *def ) {
+	const renderEntity_t &parms = def->parms;
+	if ( r_monsterUpdateLod.GetFloat() <= 0.0f || !tr.viewDef || !parms.joints || !parms.hModel || parms.hModel->IsDynamicModel() != DM_CACHED
+		|| parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.timeGroup || parms.xrayIndex || parms.forceUpdate
+		|| parms.allowSurfaceInViewID || def->viewCount != tr.viewCount || !def->viewEntity || session->readDemo || session->writeDemo ) {
+		return 0;
+	}
+	// height on screen, 1 = all of it
+	const float size = R_PoseSize( def );
+	if ( def->viewEntity->scissorRect.IsEmpty() ) {
+		return size > 0.4f ? 33 : 66;
+	}
+	const int interval = size > 0.3f ? 0 : ( size > 0.1f ? 16 : ( size > 0.06f ? 33 : ( size > 0.03f ? 50 : 66 ) ) );
+	float fullRate, halfRate;
+	R_CrowdSizes( fullRate, halfRate );
+	return Max( interval, size >= fullRate ? 0 : ( size >= halfRate ? 33 : 50 ) );
+}
+
+static bool R_KeepsDistantPose( idRenderEntityLocal *def ) {
+	const int interval = R_PoseInterval( def );
+	const int slice = interval > 0 ? ( tr.viewDef->renderView.time + def->index * 7 ) / interval : 0;
+	const renderEntity_t &parms = def->parms;
+	if ( interval > 0 && def->cachedDynamicModel && def->poseSlice == slice && def->poseInterval == interval && def->poseSliceModel == parms.hModel
+		&& def->poseSliceSkin == parms.customSkin && def->poseSliceShader == parms.customShader && def->poseSliceOverlay == def->overlay ) {
+		def->dynamicModel = def->cachedDynamicModel;
+		def->keptPoseFrame = tr.frameCount;
+		def->poseKept = true;
+		def->viewEntity->keptPose = true;	// its vertex blocks are older than those of the others
+		return true;
+	}
+	// the game may have blended the joints for this tic already, then its callback has nothing new to tell
+	if ( def->poseKept ) {
+		def->poseKept = false;
+		R_RenderThread_Sync();		// the back end may still draw it
+		R_ClearEntityDefDynamicModel( def );
+	}
+	def->poseSlice = slice;
+	def->poseInterval = interval;
+	def->poseSliceModel = parms.hModel;
+	def->poseSliceSkin = parms.customSkin;
+	def->poseSliceShader = parms.customShader;
+	def->poseSliceOverlay = def->overlay;
+	return false;
+}
+// End of Code Modification - Monster Crowds
+
 static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferSkinning ) {	// Code Modification - Parallel Monsters
 	bool callbackUpdate;
+
+	// Code Modification - Monster Crowds
+	if ( R_KeepsDistantPose( def ) ) {
+		return def->dynamicModel;
+	}
+	// End of Code Modification - Monster Crowds
 
 	// allow deferred entities to construct themselves
 	if ( def->parms.callback ) {

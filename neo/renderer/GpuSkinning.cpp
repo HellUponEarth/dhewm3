@@ -60,7 +60,10 @@ static bool				gpuPosesAllowed;
 static int				packFrame = -1;
 static int				packedVerts;
 
+static std::atomic<uint32_t>	gpuMeshIds( 0 );	// Code Modification - Monster Crowds
+
 md5GpuMesh_t::md5GpuMesh_t() {
+	id = ++gpuMeshIds;	// Code Modification - Monster Crowds
 	numVerts = 0;
 	dominant = false;
 	usable = false;

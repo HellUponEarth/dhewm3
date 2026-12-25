@@ -68,7 +68,7 @@ idCVar r_vkRayTracing( "r_vkRayTracing", "1", CVAR_RENDERER | CVAR_BOOL,
 	"Vulkan renderer: build the ray tracing world (needed by the ray traced shadows); 0 turns every ray traced "
 	"effect off" );
 
-const int VK_REFIT_AFTER = 4;	// Code Modification - Changing Meshes: times per frame slot a mesh is seen before it gets a BLAS of its own
+const int VK_REFIT_AFTER = 4 * VK_MAX_FRAMES;	// Code Modification - Changing Meshes: frames a mesh is seen before it gets a BLAS of its own
 const uint32_t VK_REFIT_FIRST_TRIS = 60000;	// Code Modification - Changing Meshes: most triangles per view in such first builds; a larger mesh goes alone
 const int VK_DRAWVERT_BYTES = 15 * sizeof( float );	// idDrawVert, as the scene pools store it
 
@@ -99,10 +99,26 @@ typedef struct {
 	uint32_t						numVerts;
 	uint32_t						numIndexes;
 	int								refits;			// since the last full build
-	uint64_t						lastSerial;		// frame that last built or refit it
+	uint64_t						lastSerial;		// frame that last built, refit or used it
 	uint64_t						version;		// Code Modification - Kept Pose Streaming: snapshot it was built from
-	int								seen;			// Code Modification - Changing Meshes: frames it was wanted before it got a BLAS
 } vkRefitBlas_t;
+// Code Modification - Monster Crowds: there was one BLAS per frame slot, so a pose that lasts two frames (distant monsters,
+// a crowd) was refit twice all the same. Now a frame may use the one of an earlier frame while the pose is the same, and
+// refits one that no frame in flight uses.
+struct vkRefitGroup_t {
+	vkRefitBlas_t					entries[VK_MAX_FRAMES + 1];
+	int								current;		// of the last frame that wanted it, -1 = none
+	uint64_t						lastSerial;
+	int								seen;			// Code Modification - Changing Meshes: frames it was wanted before it got a BLAS
+	vkRefitGroup_t( void ) : current( -1 ), lastSerial( 0 ), seen( 0 ) {
+		for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+			entries[i].numVerts = entries[i].numIndexes = 0;
+			entries[i].refits = 0;
+			entries[i].lastSerial = entries[i].version = 0;
+		}
+	}
+};
+// End of Code Modification - Monster Crowds
 // End of Code Modification - Animated Geometry
 
 static struct {
@@ -113,9 +129,8 @@ static struct {
 	nvrhi::rt::AccelStructHandle				tlas[VK_MAX_FRAMES];
 	uint32_t									tlasCapacity[VK_MAX_FRAMES];
 	std::unordered_map<uint32_t, vkDynamicBlasPool_t>	dynamicBlas[VK_MAX_FRAMES];	// Code Modification - Changing Meshes: by size
-	// Code Modification - Animated Geometry: per frame slot, so a refit never touches a BLAS a frame in flight
-	// traces against
-	std::unordered_map<uint64_t, vkRefitBlas_t>	refitBlas[VK_MAX_FRAMES];
+	// Code Modification - Animated Geometry
+	std::unordered_map<uint64_t, vkRefitGroup_t>	refitBlas;	// Code Modification - Monster Crowds: was one per frame slot
 	// End of Code Modification - Animated Geometry
 
 	// this frame, captured on the main thread for the recording threads
@@ -156,8 +171,8 @@ void VK_RT_Shutdown( void ) {
 		vkrt.tlas[i] = nullptr;
 		vkrt.tlasCapacity[i] = 0;
 		vkrt.dynamicBlas[i].clear();
-		vkrt.refitBlas[i].clear();	// Code Modification - Animated Geometry
 	}
+	vkrt.refitBlas.clear();	// Code Modification - Animated Geometry
 	vkrt.frameTlas = vkrt.builtTlas = NULL;
 }
 
@@ -323,15 +338,38 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	if ( !key || !r_vkBlasRefit.GetBool() ) {
 		return NULL;
 	}
-	std::unordered_map<uint64_t, vkRefitBlas_t> &pool = vkrt.refitBlas[vkr.frameIndex];
-	vkRefitBlas_t &entry = pool[key];
-	if ( entry.as && entry.lastSerial == vkr.frameSerial ) {
-		return entry.as;
+	// Code Modification - Monster Crowds
+	vkRefitGroup_t &group = vkrt.refitBlas[key];
+	if ( group.current >= 0 && group.lastSerial == vkr.frameSerial ) {
+		return group.entries[group.current].as;
 	}
+	group.lastSerial = vkr.frameSerial;
+	// the one with this pose, else one that no frame in flight uses; one more than those frames always has a free one
+	int pick = -1;
+	for ( int i = 0; i <= VK_MAX_FRAMES; i++ ) {
+		const vkRefitBlas_t &e = group.entries[i];
+		if ( e.as && version != 0 && e.version == version && e.numVerts == geo.numVerts && e.numIndexes == geo.numIndexes ) {
+			pick = i;
+			break;
+		}
+		if ( e.as && e.lastSerial + VK_MAX_FRAMES > vkr.frameSerial ) {
+			continue;
+		}
+		if ( pick < 0 || ( e.as && !group.entries[pick].as ) ) {
+			pick = i;
+		}
+	}
+	group.current = -1;
+	if ( pick < 0 ) {
+		return NULL;
+	}
+	vkRefitBlas_t &entry = group.entries[pick];
+	// End of Code Modification - Monster Crowds
 	// Code Modification - Kept Pose Streaming: the snapshot this slot's BLAS was built from is unchanged (a
 	// corpse at rest), so it is used as it is, without a refit
 	if ( entry.as && version != 0 && entry.version == version && entry.numVerts == geo.numVerts && entry.numIndexes == geo.numIndexes ) {
 		entry.lastSerial = vkr.frameSerial;
+		group.current = pick;
 		return entry.as;
 	}
 	// End of Code Modification - Kept Pose Streaming
@@ -343,8 +381,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	const bool firstBuild = !entry.as;
 	if ( firstBuild ) {
 		const uint32_t tris = geo.numIndexes / 3;
-		if ( ++entry.seen < VK_REFIT_AFTER || ( vkrt.firstBuildTris > 0 && vkrt.firstBuildTris + tris > VK_REFIT_FIRST_TRIS ) ) {
-			entry.lastSerial = vkr.frameSerial;
+		if ( ++group.seen < VK_REFIT_AFTER || ( vkrt.firstBuildTris > 0 && vkrt.firstBuildTris + tris > VK_REFIT_FIRST_TRIS ) ) {
 			return NULL;
 		}
 		vkrt.firstBuildTris += tris;
@@ -365,7 +402,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 		entry.numVerts = geo.numVerts;
 		entry.numIndexes = geo.numIndexes;
 		if ( !entry.as ) {
-			pool.erase( key );
+			entry.version = 0;
 			return NULL;
 		}
 	}
@@ -381,6 +418,7 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 	// End of Code Modification - Cheaper Monsters
 	entry.lastSerial = vkr.frameSerial;
 	entry.version = version;	// Code Modification - Kept Pose Streaming
+	group.current = pick;
 	vkBlasBuild_t build = { entry.as, geometry, update ? ( base | nvrhi::rt::AccelStructBuildFlags::PerformUpdate ) : base };
 	vkrt.builds.push_back( build );
 	return entry.as;
@@ -389,9 +427,9 @@ static nvrhi::rt::IAccelStruct *VK_RefitBlas( uint64_t key, uint64_t version, co
 // the BLASes of entities that left the view (or died and settled) for a few frames are dropped; NVRHI keeps
 // each alive until the command lists that use it have finished
 static void VK_EvictRefitBlas( void ) {
-	std::unordered_map<uint64_t, vkRefitBlas_t> &pool = vkrt.refitBlas[vkr.frameIndex];
+	std::unordered_map<uint64_t, vkRefitGroup_t> &pool = vkrt.refitBlas;
 	const uint64_t keepFrames = 8 * VK_MAX_FRAMES;
-	for ( std::unordered_map<uint64_t, vkRefitBlas_t>::iterator it = pool.begin(); it != pool.end(); ) {
+	for ( std::unordered_map<uint64_t, vkRefitGroup_t>::iterator it = pool.begin(); it != pool.end(); ) {
 		if ( it->second.lastSerial + keepFrames < vkr.frameSerial ) {
 			it = pool.erase( it );
 		} else {
@@ -633,7 +671,7 @@ int VK_RT_AddPasses( int scenePass ) {
 		// Code Modification - Animated Geometry
 		common->Printf( "BLAS %s view: animated %d refits + %d full builds (%llu tris), %d animated BLASes kept\n",
 			VK_Backend_IsHistoryView() ? "main" : "sub", refits, animatedBuilds, (unsigned long long)refitTris,
-			(int)vkrt.refitBlas[vkr.frameIndex].size() );
+			(int)vkrt.refitBlas.size() );
 		VK_BlasCompact_Print();	// Code Modification - Ray Tracing Memory
 		VK_Micromap_Print();	// Code Modification - Opacity Micromaps
 		// End of Code Modification - Animated Geometry

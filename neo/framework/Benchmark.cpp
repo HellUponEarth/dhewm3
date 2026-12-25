@@ -435,7 +435,9 @@ void Benchmark_Frame( void ) {
 	bench.frames++;
 	const int seconds = ( Sys_Milliseconds() - bench.stateTime ) / 1000;
 
-	if ( !sessLocal.IsPlayingSinglePlayer() ) {
+	// Code Modification - Monster Crowds: com_fixedTic 1 gives every frame one step of the game, so a slow test machine
+	// animates and updates the monsters like a game at 60 FPS
+	if ( !sessLocal.IsPlayingSinglePlayer( true ) ) {
 		// the level is loading, or the player left it
 		if ( bench.state != BENCHMARK_LOADING ) {
 			Finish( "the level was left" );

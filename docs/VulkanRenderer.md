@@ -956,7 +956,11 @@ Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the defa
 | `r_vkSceneMaxMB` | 0 | How far the memory for level and model meshes may grow. 0 = a quarter of the card's memory, 1 = it never grows. Once the limit is reached, meshes that no view has had for 60 frames make room. The console says when it grows (`grew from`) and when it is full. |
 | `r_vkReuseStatic` | 1 | The depth and overlay passes draw walls and props from the static pools instead of copying them to the graphics card for every frame. Not archived. |
 | `r_vkDepthReuse` | 1 | The depth buffer of the view is taken from the visibility buffer instead of drawing the solid surfaces a second time. Surfaces that a later pass draws over with an equal depth test (fog, glow stages, overlay shaders, the weapon) are still drawn. Off in mirrors. Not archived. |
-| `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. |
+| `r_vkKeepPoses` | 1 | A posed monster stays on the graphics card until its pose changes (bodies at rest, distant monsters), and all monsters of a kind share one index list. 0 = pose and send them in every frame. |
+| `r_monsterUpdateLod` | 1 | Monsters that are small on screen get a new pose 60, 30, 20 or 15 times a second, those off screen 30 or 15 times. They still move in every frame. 0 = every monster in every frame, higher = starts closer. |
+| `r_monsterFullRate` | 16 | In a crowd, this many monsters (the largest on screen) move in every frame, as many again 30 times a second and the others 20 times. 0 = no limit. |
+| `r_vkLodRays` | 4 | Monsters off screen, seen only as shadows or in reflections, may be this many times coarser. 1 = as on screen. |
+| `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. In the launcher (Graphics) and the F10 menu (Video Options); the launcher only sets it once it was changed there. |
 | `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
 
 ## Stage 12 (cutover): what changed
