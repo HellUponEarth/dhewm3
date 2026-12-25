@@ -1811,6 +1811,12 @@ namespace nvrhi
             bool trackLiveness = true;
             bool isTopLevel = false;
             bool isVirtual = false;
+            // Code Modification - dhewm3 Ray Tracing Memory: a structure that is only ever the target of a
+            // compacting copy has a size of its own and lives inside a buffer it shares with others
+            IBuffer* storageBuffer = nullptr;
+            uint64_t storageOffset = 0;	// multiple of 256
+            uint64_t storageSize = 0;
+            // End of Code Modification - dhewm3 Ray Tracing Memory
 
             AccelStructDesc& setTopLevelMaxInstances(size_t value) { topLevelMaxInstances = value; isTopLevel = true; return *this; }
             AccelStructDesc& addBottomLevelGeometry(const GeometryDesc& value) { bottomLevelGeometries.push_back(value); isTopLevel = false; return *this; }

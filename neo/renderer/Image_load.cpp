@@ -1778,7 +1778,7 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 	}
 
 	// Code Modification - Texture Streaming: read only the header and the small levels; the rest streams in
-	if ( R_ImageStreaming_Wanted( this ) ) {
+	if ( R_ImageStreaming_Wanted( this ) && R_ImageStreaming_StartSmall() ) {
 		const int streamed = LoadCachedImageStreamed( fileName, sourceTime, cacheTime, requestedDepth );
 		if ( streamed >= 0 ) {
 			return streamed == 1;
@@ -1870,6 +1870,11 @@ bool idImage::LoadCachedImage( textureDepth_t requestedDepth ) {
 		lh = Max( lh >> 1, 1 );
 	}
 	SetImageFilterAndRepeat();
+	// Code Modification - Texture Streaming: loaded whole, but it can give levels back when memory runs out
+	if ( !rgba8 && skip == 0 && R_ImageStreaming_Wanted( this ) && R_ImageStreaming_FloorLevel( w, h, levels ) > 0 ) {
+		R_ImageStreaming_Register( this, fileName, w, h, levels, blockBytes, internalFormat, 0 );
+	}
+	// End of Code Modification - Texture Streaming
 	imageLoadStats.cacheMB += len / ( 1024.0 * 1024.0 );
 	fileSystem->FreeFile( buffer );
 	return true;
@@ -1895,6 +1900,15 @@ int idImage::LoadCachedImageStreamed( const char *fileName, ID_TIME_T sourceTime
 	const unsigned int magic = LittleInt( *(const unsigned int *)headerData );
 	const unsigned int fourCC = LittleInt( header.ddspf.dwFourCC );
 	const int w = LittleInt( header.dwWidth ), h = LittleInt( header.dwHeight );
+	// uncompressed images, and tool files that a downsize limit applies to, are loaded whole
+	int limitW = w, limitH = h;
+	if ( (unsigned int)LittleInt( header.dwReserved1[6] ) == IMAGE_CACHE_TOOL ) {
+		GetDownsize( limitW, limitH );
+	}
+	if ( fourCC == 0 || limitW < w || limitH < h ) {
+		fileSystem->CloseFile( f );
+		return -1;
+	}
 	bool valid = magic == DDS_MAKEFOURCC( 'D', 'D', 'S', ' ' ) && LittleInt( header.dwReserved1[0] ) == IMAGE_CACHE_MAGIC
 		&& ( fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '1' ) || fourCC == DDS_MAKEFOURCC( 'D', 'X', 'T', '5' ) )
 		&& w > 0 && h > 0 && w <= 16384 && h <= 16384;
