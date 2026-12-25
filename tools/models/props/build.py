@@ -34,6 +34,7 @@ FLARES = {'textures/sfx/flare': (.93, .82, .38), 'textures/sfx/flare2': (.45, .5
 FEET = lambda x, y: [([(y+s*a, z) for a, z in ((2, 4), (12, 0), (12, 1), (2, 5))][::s], x-2, x+2) for s in (1, -1)]
 
 DBOX, DSM, JAR, FILL = 'models/mapobjects/lab/diamondbox/diamondbox', 'models/mapobjects/lab/diamondbox/diamondbox_sm', 'models/mapobjects/lab/plasticjar2/plasticjar2', 'models/mapobjects/filler/'
+DRUM, ITEM = 'models/mapobjects/fuel_barrel/exp_barrel', 'models/items/'
 JAR1 = 'models/mapobjects/lab/plasticjar1/plasticjar1'; DELSOLID = [((-2, -40, 0), (2, 48, 128)), ([(-48, 32), (-40, 16), (-40, 104), (-48, 96)], -2, 2)]
 Y1, K1, BLK = (214, 196, 40), (22, 22, 22), '\u2588'
 def label(z, at=0):
@@ -187,6 +188,19 @@ PROPS = {
     'monitorflip': dict(zoom=2.5, path=FILL+'monitorflip.lwo', make=('wallgear', 'desk_monitor', True), size=1024, rusty=.5, plastic=True, solid=[((-9.2, -4.7, 0), (9.3, 4.3, 19.6))], skins={'': None}, old=None, paint={'': (44, 58, 82)}, frame=(104, 106, 106), lamp=(190, 194, 190), look=dict(accent=(170, 24, 18)), quads=('wallgear', 'desk_screen')),
     'controlmonitor': dict(zoom=.8, path='models/mapobjects/monitors/controlmonitor.lwo', make=('wallgear', 'control_monitor'), size=4096, rusty=.75, solid=[((-104, -20, -50), (-37, 29, 0)), ((-37.6, -28, -59.6), (76, 29.5, 0)), ((76, -16, -50), (102, 29, 0))], skins={'': None}, old=None, paint={'': (126, 131, 134)}, frame=(178, 177, 164), look=dict(accent=(190, 120, 26)),
         quads=('wallgear', 'cluster_screens'), decals=[('UAC', '-y', -54.5, -20, 5.5, (196, 198, 194)), ('X', '+y', -59, -24, 20, (120, 124, 126))]),
+    # ammunition, armour and barrels
+    'exp_barrel': dict(path=DRUM+'.lwo', make=('pickups', 'barrel'), size=2048, rusty=1.2, solid=[(17.6, 10.3, 0, 48)], old=DRUM, skins={'': None, '_red': 'skins/exp_barrel_red', '_blue': 'skins/exp_barrel_blue', '_white': 'skins/exp_barrel_white'}, paint={'': (176, 122, 26), '_red': (128, 30, 20), '_blue': (44, 72, 112), '_white': (168, 166, 156)}, frame=(92, 94, 96), lamp=(196, 192, 180), look=dict(accent=(204, 72, 20), print=1), decals=[('DANGER', '-x', 0, 32.05, 2.3, (236, 232, 220)), ('FLAMMABLE', '-x', 0, 28.1, 1.9, (24, 24, 24)), ('FLAMMABLE', '+x', 0, 7.9, 1.5, (150, 24, 14)), ('KEEP FIRE AWAY', '+x', 0, 6.0, .9, (24, 24, 24))]),
+    'armor_shard': dict(zoom=4, path=ITEM+'armor/armor_shard.lwo', make=('pickups', 'shard'), size=1024, rusty=.4, solid=[((-1.2, -4, 0), (1.2, 2.8, 12.5))], skins={'': None}, old=None, paint={'': (52, 92, 112)}, frame=(132, 134, 136), lamp=(190, 26, 12), glow=(.95, .10, .04)),
+    'clip_large': dict(zoom=3, path=ITEM+'clip_ammo/clip_large.lwo', make=('pickups', 'clips'), size=1024, rusty=.6, solid=[((-4.9, -11, 0), (4.9, 11, 4.4))], skins={'': None}, old=None, paint={'': (62, 66, 40)}, frame=(88, 90, 90), lamp=(112, 104, 48), look=dict(accent=(176, 124, 52), lamprough=.75)),
+    'shells_small': dict(zoom=3, path=ITEM+'shells_ammo/shells_small.lwo', make=('pickups', 'shells_small'), size=1024, rusty=.6, solid=[((-3.7, -6.8, 0), (3.7, 7.7, 10))], skins={'': None}, old=None, paint={'': (72, 76, 52)}, frame=(110, 112, 116), lamp=(176, 132, 62), look=dict(accent=(150, 26, 18)), decals=[('12 GAUGE', '-y', 0, 4.5, 1.0, (200, 196, 180)), ('SHELLS', '+x', 4.9, 6.4, .9, (200, 196, 180)), ('SHELLS', '-x', -4.9, 6.4, .9, (200, 196, 180))]),
+    'shells_large': dict(zoom=2.5, path=ITEM+'shells_ammo/shells_large.lwo', make=('pickups', 'shells_large'), size=1024, rusty=.8, solid=[((-7.8, -10, 0), (7.8, 10, 12.8))], skins={'': None}, old=None, paint={'': (70, 78, 46)}, frame=(168, 158, 140), lamp=(176, 132, 62), look=dict(accent=(150, 26, 18)), decals=[('12 GAUGE', s, a, 10.3, 1.5, K1) for s, a in (('+x', -4.6), ('-x', 4.6))]),
+    'belt': dict(zoom=2, path=ITEM+'belt_ammo/belt.lwo', make=('pickups', 'belt'), size=1024, rusty=.8, solid=[((-7.6, -12.9, 0), (7.6, 10.6, 21.8))], skins={'': None}, old=None, paint={'': (70, 76, 48)}, frame=(110, 114, 96), lamp=(158, 116, 58), look=dict(accent=(190, 104, 24))),
+    'bullet_small': dict(zoom=4, path=ITEM+'bullet_ammo/bullet_small.lwo', make=('pickups', 'bullets_small'), size=512, rusty=.5, solid=[((-4, -2.4, 0), (3.3, 2.4, 14.6))], skins={'': None}, old=None, paint={'': (62, 64, 66)}, frame=(70, 72, 74), lamp=(184, 126, 52), look=dict(lamprough=.32)),
+    'bullet_large': dict(zoom=2.5, path=ITEM+'bullet_ammo/bullet_large.lwo', make=('pickups', 'bullets_large'), size=1024, rusty=.9, solid=[((-4.6, -12.5, 0), (4.6, 10.7, 17.7))], skins={'': None}, old=None, paint={'': (98, 98, 58)}, frame=(120, 122, 116), lamp=(176, 170, 146), decals=[('9MM', '+y', 0, 5.4, 1.5, K1), ('BALL', '+y', 0, 3.4, 1.0, K1)]+[('200 RDS', s, a, 11.5, 1.1, (196, 190, 168)) for s, a in (('+x', 4.6), ('-x', -4.6))]),
+    'rocket_large': dict(zoom=2.5, path=ITEM+'rocket_ammo/rocket_large.lwo', make=('pickups', 'rockets_large'), size=1024, rusty=.7, solid=[((-11.3, -5.8, 0), (11.3, 5.8, 16.4))], skins={'': None}, old=None, paint={'': (92, 90, 66)}, frame=(116, 116, 108), lamp=(146, 134, 100), look=dict(accent=(150, 26, 18))),
+    'rocket_small': dict(zoom=3, path=ITEM+'rocket_ammo/rocket_small.lwo', make=('pickups', 'rockets_small'), size=1024, rusty=.7, solid=[((-3.1, -10.4, 0), (3.1, 10.2, 16.4))], skins={'': None}, old=None, paint={'': (92, 90, 66)}, frame=(116, 116, 108), lamp=(146, 134, 100), look=dict(accent=(150, 26, 18))),
+    'cells_small': dict(zoom=3, path=ITEM+'cell_ammo/cells_small.lwo', make=('pickups', 'cell'), size=1024, rusty=.5, solid=[((-8.8, -4.6, 0), (8.4, 4.6, 9.9))], skins={'': None}, old=None, paint={'': (72, 74, 76)}, frame=(92, 88, 80), lamp=(60, 130, 160), glow=(.10, .52, .68), look=dict(accent=(172, 74, 22))),
+    'cells_large': dict(zoom=1.5, path=ITEM+'cell_ammo/cells_large.lwo', make=('pickups', 'cells'), size=1024, rusty=.9, solid=[((-13.6, -6.5, 0), (13, 6.5, 12)), ((13, -6.5, 10.6), (21.2, 6.5, 36.8))], skins={'': None}, old=None, paint={'': (118, 58, 32)}, frame=(98, 94, 86), lamp=(60, 130, 160), glow=(.10, .52, .68), look=dict(accent=(172, 74, 22))),
 }
 
 def bake(name, scale):
@@ -253,7 +267,7 @@ def held(path, joints, R, t, k, gui, parts, own=None, sprites=()):
 def texture(name, scale):
     import dds, skin
     from PIL import Image
-    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look')); size = 0
+    p = PROPS[name]; v = tuple(p['skins']); skin.make(name, p['size']//scale, 'maps', v, 'tex', p['paint'], p['frame'], p['rusty'], p.get('decals', ()), p.get('plastic', False), p.get('lamp', (236, 222, 190)), p.get('zoom', 1), p.get('glow') or (.8, .64, .4), p.get('soft', False), p.get('look'), p.get('zones')); size = 0
     for k, depth in [('_n', dds.TD_BUMP), ('_orm', dds.TD_SPECULAR)]+[(x+'_d', dds.TD_DIFFUSE) for x in v]+([('_glow', dds.TD_DIFFUSE)] if p.get('glow') else []): size += dds.write('mod/'+dds.cache_name('d3r_models/city/%s%s.tga' % (name, k)), Image.open('tex/%s%s.png' % (name, k)), depth)
     print('INFO', name, '%.0f MB of video memory' % (size/2**20))
 
@@ -261,7 +275,8 @@ def decls():
     """materials and skins of all props. The first definition of a skin wins, so the game's pairs are repeated."""
     game = {'skins/mcitydoor_hangar': [(D+'mcitydoortex', D+'mcitydoortex_hangar')], 'skins/mcitydoorframe_hangar': [(D+'mcitydoorframetex_white', D+'mcitydoorframetex_hangar'), (D+'mcitydoorframetex', D+'mcitydoorframetex_hangar')], 'skins/mcitydoor2_hangar': [(D+'mcitydoor2tex', D+'mcitydoor2tex_hangar')], 'skins/filecabinet1whi': [(FILE, FILE+'whi')], 'skins/sodamachinesq': [(FILL+'sodamachine'+x, FILL+'sodamachinesq'+x) for x in ('', '_add', '_add2')]}
     for n in ('diamondbox', 'diamondbox_sm', 'plasticjar2', 'mkeyboard', 'plasticjar1', 'heater', 'heater2'): game.update({s: [(PROPS[n]['old'], (PROPS[n]['old'] if n != 'diamondbox' else DBOX+'tex')+v)] for v, s in PROPS[n]['skins'].items() if s})
-    model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm') for s in PROPS[n]['skins'].values() if s}
+    game.update({'skins/exp_barrel'+c: [(DRUM+k, DRUM+k+c) for k in ('', '2', '2a')] for c in ('_red', '_blue', '_white')})
+    model = {s: '\tmodel\t%s\n' % PROPS[n]['path'] for n in ('diamondbox', 'diamondbox_sm', 'exp_barrel') for s in PROPS[n]['skins'].values() if s}
     os.makedirs('mod/materials', exist_ok=True); os.makedirs('mod/skins', exist_ok=True); t = ''
     for n, p in PROPS.items():
         for v, s in p['skins'].items():

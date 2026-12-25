@@ -23,7 +23,7 @@ def lin(*c): c = np.array(c, 'f4')/255; return np.where(c <= .04045, c/12.92, ((
 
 PAINT = {'': (142, 106, 46), '_blu': (72, 90, 104), '_red': (108, 28, 22), '_grn': (58, 82, 48), '_mcu': (68, 72, 38), '_cop': (64, 66, 68), 'so': (118, 112, 100)}
 
-def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4), soft=False, look=None):
+def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122, 124, 128), rusty=None, decals=(), plastic=False, lamp=(236, 222, 190), zoom=1, glow=(.8, .64, .4), soft=False, look=None, zones=None):
     """paint: colour per variant; frame: colour of the structure, one for all or per variant; decals: (text, side, across, z, height, colour) printed on the paint, side = +x -x +y -y, or +z with z = the place along y; rusty: amount of rust and dirt, 1 = the tech door's leaf; plastic: no rust and no bare metal; zoom: above 1 for small things, makes the wear finer; soft: the paint slot is woven cloth, the lamp slot moulded plastic"""
     d = src or 'maps%d' % res; L = lambda k: np.load('%s/%s_%s.npy' % (d, name, k))
     ID = L('id'); ok = ID > .5; idx = np.flatnonzero(ok.ravel()); g = lambda a: a.reshape(-1, *a.shape[2:])[idx]
@@ -58,7 +58,7 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     put('frame', lin(*(frame if not isinstance(frame, dict) else frame[variants[0]])), .40, .8); put('dark', lin(80, 82, 86), .44, .65); put('steel', lin(168, 168, 166), .34, 1); put('rubber', lin(27, 27, 28), .72, 0)
     put('lamp', lin(*lamp), .35, 0); put('accent', lin(150, 40, 16), .42, 0); put('screen', lin(8, 16, 17), .12, 0)
     if plastic: metal[~is_['steel']] = 0
-    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; stains: (centre, radii, colour, strength) on paint and lamp parts
+    look = look or {}   # accent: colour of the small coloured parts; gloss: roughness of the paint, for porcelain; print: the lettering also goes on light and coloured plates; stains: (centre, radii, colour, strength) on paint and lamp parts
     if 'accent' in look: base[is_['accent']] = lin(*look['accent'])
     if 'gloss' in look: rough[is_['paint']] = look['gloss']; grime = grime*np.where(is_['paint'], .6, 1)
     if 'lamprough' in look: rough[is_['lamp']] = look['lamprough']
@@ -99,10 +99,10 @@ def make(name, res, src=None, variants=('',), out='tex', paint=PAINT, frame=(122
     save(spread(full(np.where(is_['lamp'], 1., 0)[:, None]*np.array(glow, 'f4')+scrl[:, None]*np.array([.12, .62, .55], 'f4'), 0)), name+'_glow.png')
     prints = []
     for text, side, at, zc, high, colour in decals:   # screen printed lettering, read from the outside
-        k = 'xyz'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; on = painted | is_['lamp']*(k == 2); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
-        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (N[:, k]*s > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & ~is_['accent']; m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
+        k = 'xyz'.index(side[1]); s = 1 if side[0] == '+' else -1; run = (y if k == 0 else -x if k == 1 else x)*s; up = y if k == 2 else z; on = painted | is_['lamp']*(k == 2 or 'print' in look); f = ImageFont.truetype(FONT, 160); b = f.getbbox(text); im = Image.new('L', (b[2]-b[0]+8, b[3]-b[1]+8)); ImageDraw.Draw(im).text((4-b[0], 4-b[1]), text, font=f, fill=255)
+        a = np.asarray(im).astype('f4')/255; px_ = high/im.height; u = (run-at)/px_*1.12+im.width/2; w = (zc-up)/px_+im.height/2; inb = (N[:, k]*s > .8) & (u > 0) & (u < im.width-1) & (w > 0) & (w < im.height-1) & on & (~is_['accent'] | ('print' in look)); m_ = np.zeros_like(x); m_[inb] = a[w[inb].astype(int), u[inb].astype(int)]; prints.append((m_, lin(*colour)))
     for v in variants:
-        c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc
+        c = base.copy(); pc = lin(*paint[v]); k = is_['paint']; c[k] = pc if zones is None else zones(v, real[k], pc)   # zones(variant, points, paint colour): several paint areas on one part, linear colours
         if isinstance(frame, dict): c[is_['frame']] = lin(*frame[v])
         lite = pc*.35+lin(150, 150, 146)*.4 if v else pc*.38
         c = np.where(band[:, None], mix(np.broadcast_to(pc*.42, c.shape).copy(), pc*1.05 if not v else lite, np.where(y > 9.5, stripes, arrow)), c)

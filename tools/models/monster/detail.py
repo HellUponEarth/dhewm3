@@ -45,7 +45,7 @@ def scratches(rng, h, w, count, longest):
 
 def kind(name):
     n = name.lower()
-    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|/weapons/|sabaoth|cyberdemon', n): return 'armour'
+    if re.search('sentry|helmet|goggles|_metal|security/|marine/|player/body|player/arm|/weapons/|/armor/|sabaoth|cyberdemon', n): return 'armour'
     if re.search('head|hsarge|poppy', n) and '/monsters/' not in n: return 'face'
     if '/characters/' in n or re.search('/zombie/|zsec', n): return 'cloth'
     return 'hide'

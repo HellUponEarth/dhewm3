@@ -4,7 +4,7 @@
 `WORKDIR/mod`. Needs the Python packages bpy, numpy, scipy and pillow. No game data is read.
 
 - `city_doors.py`, `lift.py`, `gates.py`: doors. `storage.py`, `seating.py`, `furniture.py`, `office.py`, `desk.py`,
-  `machines.py`, `consoles.py`, `vending.py`, `washroom.py`, `wallgear.py`, `supplies.py`, `weapons.py`: everything else.
+  `machines.py`, `consoles.py`, `vending.py`, `washroom.py`, `wallgear.py`, `supplies.py`, `weapons.py`, `pickups.py`: everything else.
   All are built from code with `../kit.py`. `../ase.py` writes the props whose original path ends in `.ase`.
 - `../skin.py`: wear, rust, grime and lettering from the baked maps. `rusty` in `PROPS` sets how old a prop looks.
 - Every prop keeps the original's path, size, collision and gui screens, but has its own material `d3r_models/city/<name>`,

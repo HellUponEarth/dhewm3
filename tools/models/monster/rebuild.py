@@ -16,11 +16,12 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-import dds, detail, md5, relief
+import dds, detail, lwo, md5, relief
 
 SKIP = re.compile(r'(^|/)(w_[^/]*|[^/]*(bfg_world|skeleton01|tongue|teeth|mpipe|chain|monkeywrench|machinegun|dufflebag|pda|sharprock|frame|shadow)[^/]*)$')   # weapons share materials with the world models; teeth and tongues are fine
 SKIP_VIEW = re.compile(r'(fx\d*|flash\w*|_mflash\w*|screen|gui|flare\d*|blast\d*|glow|soulring|soulknife\d)$')   # --weapons: what the player holds, all but the flashes and screens
-SKIN_VIEW = re.compile(r'(/arm2|/hand|/fist)$')   # the rest of --weapons is hard metal
+STATIC = 'models/items/armor/armor.lwo',   # --weapons: things to pick up whose shape is a sculpt too
+SKIN_VIEW = re.compile(r'(/arm2|/hand|/fist|/armor)$')   # the rest of --weapons is hard metal
 norm = lambda s: s.lower().replace('\\', '/').strip('"')
 
 def strip(t): return re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', t, flags=re.S))
@@ -42,6 +43,27 @@ class Game:
     def read(self, n): z, o = self.f[n]; return z.read(o)
     def text(self, n): return self.read(n).decode('latin-1')
     def list(self, ext): return sorted(n for n in self.f if n.endswith(ext))
+
+class Still:
+    """a model without a skeleton, with the parts of md5.Mesh that main() uses"""
+    names = ['origin']
+    def __init__(self, data):
+        P, F = lwo.read(data); self.surfs = []
+        for mat in dict.fromkeys(f[1] for f in F):
+            ix, T = {}, []
+            for v, m, uv in F:
+                if m != mat: continue
+                c = [ix.setdefault((i, round(a, 5), round(b, 5)), len(ix)) for i, (a, b) in zip(v, uv)]; T += [(c[0], c[k], c[k+1]) for k in range(1, len(c)-1)]
+            self.surfs.append(dict(shader=norm(mat).removesuffix('.tga'), tri=np.array(T), pos=np.array([P[i] for i, _, _ in ix], 'f8'), vert=np.array([(a, 1-b) for _, a, b in ix], 'f8')))
+    def skin(self, s): return s['pos']
+    def dense_weights(self, s): return np.ones((len(s['pos']), 1))
+    def write(self, path, surfs, _):
+        out = []
+        for mat, X, U, F, _ in surfs:
+            same = relief.weld(X)[1]; n = np.zeros((same.max()+1, 3)); f = np.cross(X[F[:, 2]]-X[F[:, 0]], X[F[:, 1]]-X[F[:, 0]])
+            for k in range(3): np.add.at(n, same[F[:, k]], f)
+            out.append((mat, X, relief.unit(n)[same], np.stack([U[:, 0], 1-U[:, 1]], 1), F[:, ::-1]))
+        lwo.write(path, out)
 
 def bump_image(body):
     """normal map of a material: the first picture of its bump expression"""
@@ -71,6 +93,7 @@ def limit(model):
     processor each frame (0.34 ms for a body of 50,000 triangles) and the ray traced shadows follow it"""
     m = model.lower()
     if '/weapons/' in m: return 36000
+    if '/items/' in m: return 24000
     if re.search('/trite|/tick', m): return 16000
     if re.search('/monsters/z|/cherub|/lostsoul|/zheads/|/npcs/heads/', m): return 32000
     if re.search('/cyberdemon|/guardian|/sabaoth|/vagary|/maledict', m): return 90000
@@ -92,9 +115,9 @@ def main():
     pairs = {s: [(norm(x), norm(y)) for x, y in re.findall(r'(?m)^[ \t]*"?([^\s"]+)"?[ \t]+"?([^\s"]+)"?', b) if x.lower() != 'model'] for s, b in skins.items()}
     # what to rebuild
     meshes, keys, jobs, twin = {}, {}, {}, {}
-    for n in G.list('.md5mesh'):
-        if not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
-        m = md5.Mesh(text=G.text(n)); plan = []
+    for n in G.list('.md5mesh')+([n for n in STATIC if n in G.f] if a.weapons else []):
+        if n not in STATIC and not re.search(models, n) or a.only and not any(o in n for o in a.only): continue
+        m = Still(G.read(n)) if n in STATIC else md5.Mesh(text=G.text(n)); plan = []
         for i, s in enumerate(m.surfs):
             sh = norm(s['shader']); body = stock.get(sh, ''); local = bump_image(body); new = pbr.get(sh, ''); fine = bump_image(new); ok = len(s['tri']) >= (16 if a.weapons else 100) and local and fine and not skip.search(sh) and not re.search(r'\b(twosided|translucent)\b', body, re.I) and local+'.tga' in G.f and os.path.exists(file(fine))
             if not ok: plan.append(None); continue

@@ -21,6 +21,34 @@ def write(path, surfaces):
     for m in tags: body += chunk(b'SURF', s0(m)+s0('')+sub(b'COLR', struct.pack('>3fH', *COLOURS.get(m, (1, 1, 1)), 0))+sub(b'SMAN', struct.pack('>f', 0 if 'collision' in m else .7)))
     open(path, 'wb').write(chunk(b'FORM', body))
 
+def read(b):
+    """points and faces (point indexes, material, uv with v pointing up) of a LightWave file, in the game's axes"""
+    def vx(j): return (struct.unpack_from('>I', b, j)[0] & 0xffffff, j+4) if b[j] == 255 else (struct.unpack_from('>H', b, j)[0], j+2)
+    def s0(j): e = b.index(0, j); n = e+1-j; return b[j:e].decode('latin-1'), j+n+(n & 1)
+    i = 12; tags, pts, pols, ptag, uv, cut = [], [], [], {}, {}, {}
+    while i+8 <= len(b):
+        t = b[i:i+4]; j = i+8; e = j+struct.unpack_from('>I', b, i+4)[0]; i = e+(e-j & 1)
+        if t == b'TAGS':
+            while j < e: s, j = s0(j); tags.append(s)
+        elif t == b'PNTS': pts = [struct.unpack_from('>3f', b, k) for k in range(j, e, 12)]
+        elif t == b'POLS':
+            j += 4
+            while j < e:
+                c = struct.unpack_from('>H', b, j)[0] & 1023; j += 2; v = []
+                for _ in range(c): x, j = vx(j); v.append(x)
+                pols.append(v)
+        elif t == b'PTAG' and b[j:j+4] == b'SURF':
+            j += 4
+            while j < e: p, j = vx(j); ptag[p] = struct.unpack_from('>H', b, j)[0]; j += 2
+        elif t in (b'VMAP', b'VMAD'):
+            kind, dim = b[j:j+4], struct.unpack_from('>H', b, j+4)[0]; _, j = s0(j+6)
+            while j < e:
+                v, j = vx(j); p = None
+                if t == b'VMAD': p, j = vx(j)
+                x = struct.unpack_from('>%df' % dim, b, j); j += 4*dim
+                if kind == b'TXUV': (uv if p is None else cut)[v if p is None else (p, v)] = x
+    return [(p[0], p[2], p[1]) for p in pts], [(f, tags[ptag.get(n, 0)], [cut.get((n, v), uv.get(v, (0., 0.))) for v in f]) for n, f in enumerate(pols)]
+
 def box(lo, hi):
     """collision box"""
     c = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])], 'f8')
