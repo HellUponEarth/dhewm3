@@ -84,8 +84,12 @@ void main() {
 	if ( parms.prog[0].x != 0.0 ) {
 		ivec2 at = ivec2( max( gl_FragCoord.xy * parms.prog[0].w - parms.prog[0].yz, vec2( 0.0 ) ) );
 		vec4 gas = texelFetch( textures2D[int( parms.prog[0].x ) - 1], at, 0 );	// z: mean distance, w: transmittance
-		if ( gas.z > 0.0 && 1.0 / gl_FragCoord.w > gas.z ) {
-			color *= clamp( vec4( gas.w ) + parms.prog[1], 0.0, 1.0 );
+		if ( gas.z > 0.0 ) {
+			// smoke is deep, and smoke pictures hang inside it: the share in front of a picture grows gradually. A hard test
+			// cut the pictures in two along the cloud's middle
+			float spread = 32.0 + gas.z * 0.1;
+			float before = smoothstep( gas.z - spread, gas.z + spread, 1.0 / gl_FragCoord.w );
+			color *= clamp( vec4( pow( max( gas.w, 1e-4 ), before ) ) + parms.prog[1], 0.0, 1.0 );
 		}
 	}
 	// End of Code Modification - Volumetric Gas

@@ -54,6 +54,8 @@ idRenderModelDecal::idRenderModelDecal( void ) {
 	nextDecal = NULL;
 	oldestStartTime = 0;		// Code Modification - Decal Batching
 	lastFadeCheckTime = -1;		// Code Modification - Decal Batching
+	minDecalId = 0x7fffffff;	// Code Modification - Dense Mesh Decals
+	maxDecalId = 0;
 }
 
 /*
@@ -248,79 +250,154 @@ static void R_DecalVertexFrame( idDrawVert &v, const decalBaseTri_t &base ) {
 }
 // End of Code Modification - Decal Normals
 
+// Code Modification - Dense Mesh Decals: remade models have 100 times the triangles of the originals, and one blood stain
+// covers thousands of them. Every one of those walked the whole chain of links again to find a free place, every
+// decal looked at all vertexes of the model, and every triangle got three vertexes of its own. Blood on a detailed
+// crate took over 400 ms per frame and filled gigabytes. Now the chain is walked once per decal, only the triangles
+// near the decal are looked at, and triangles inside a decal share their vertexes. The picture is the same.
+static const int DECAL_CLUSTER_INDEXES = 128 * 3;
+static const int DECAL_CLUSTER_MIN_INDEXES = 1024 * 3;	// smaller surfaces are quicker to test as a whole
+
+typedef struct decalClusters_s {
+	int							numIndexes;		// of the surface when this was made
+	int							num;
+	idBounds *					bounds;
+} decalClusters_t;
+
+// where the triangles of one decal go
+typedef struct decalWriter_s {
+	enum { NUM_SHARED = 512 };
+	idRenderModelDecal *		target;
+	idRenderModelDecal *		last;
+	int							source[NUM_SHARED];	// vertexes of the surface that are in target already
+	int							place[NUM_SHARED];
+	void						ForgetShared( void ) { memset( source, -1, sizeof( source ) ); }
+} decalWriter_t;
+
+/*
+=================
+R_FreeDecalClusters
+=================
+*/
+void R_FreeDecalClusters( srfTriangles_t *tri ) {
+	if ( tri->decalClusters ) {
+		delete[] tri->decalClusters->bounds;
+		delete tri->decalClusters;
+		tri->decalClusters = NULL;
+	}
+}
+
+static const decalClusters_t *R_DecalClusters( srfTriangles_t *tri ) {
+	if ( tri->numIndexes < DECAL_CLUSTER_MIN_INDEXES ) {
+		return NULL;
+	}
+	if ( tri->decalClusters && tri->decalClusters->numIndexes != tri->numIndexes ) {
+		R_FreeDecalClusters( tri );
+	}
+	if ( !tri->decalClusters ) {
+		decalClusters_t *clusters = new decalClusters_t;
+		clusters->numIndexes = tri->numIndexes;
+		clusters->num = ( tri->numIndexes + DECAL_CLUSTER_INDEXES - 1 ) / DECAL_CLUSTER_INDEXES;
+		clusters->bounds = new idBounds[clusters->num];
+		for ( int c = 0; c < clusters->num; c++ ) {
+			clusters->bounds[c].Clear();
+			const int end = Min( ( c + 1 ) * DECAL_CLUSTER_INDEXES, tri->numIndexes );
+			for ( int i = c * DECAL_CLUSTER_INDEXES; i < end; i++ ) {
+				clusters->bounds[c].AddPoint( tri->verts[tri->indexes[i]].xyz );
+			}
+		}
+		tri->decalClusters = clusters;
+	}
+	return tri->decalClusters;
+}
+
+/*
+=================
+idRenderModelDecal::Reserve
+=================
+*/
+bool idRenderModelDecal::Reserve( const decalProjectionInfo_t &localInfo, int numVerts, int numIndexes, decalWriter_t &writer ) {
+	if ( numVerts >= MAX_DECAL_VERTS || numIndexes >= MAX_DECAL_INDEXES ) {
+		return false;
+	}
+	idRenderModelDecal *target = writer.target;
+	if ( !target || target->tri.numVerts + numVerts >= MAX_DECAL_VERTS || target->tri.numIndexes + numIndexes >= MAX_DECAL_INDEXES ) {
+		if ( !target ) {
+			// The last link of the chain with this material and room, so links fill in time order and stay few
+			for ( idRenderModelDecal *d = writer.last; d; d = d->nextDecal ) {
+				if ( ( d->material == NULL || d->material == localInfo.material ) &&
+						d->tri.numVerts + numVerts < MAX_DECAL_VERTS && d->tri.numIndexes + numIndexes < MAX_DECAL_INDEXES ) {
+					target = d;
+				}
+				writer.last = d;
+			}
+		} else {
+			target = NULL;
+		}
+		if ( !target ) {
+			// at the end of the list: a new link
+			target = writer.last->nextDecal = idRenderModelDecal::Alloc();
+			writer.last = target;
+		}
+		writer.target = target;
+		writer.ForgetShared();
+	}
+
+	if ( target->tri.numIndexes == 0 || localInfo.startTime < target->oldestStartTime ) {
+		target->oldestStartTime = localInfo.startTime;
+	}
+	target->material = localInfo.material;
+	target->minDecalId = Min( target->minDecalId, localInfo.decalId );
+	target->maxDecalId = Max( target->maxDecalId, localInfo.decalId );
+	return true;
+}
+
+/*
+=================
+idRenderModelDecal::SetVertex
+=================
+*/
+void idRenderModelDecal::SetVertex( int index, const idVec3 &xyz, float s, float t, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base ) {
+	const decalInfo_t decalInfo = localInfo.material->GetDecalInfo();
+	const float invFadeDepth = -1.0f / localInfo.fadeDepth;
+
+	float fade = localInfo.fadePlanes[0].Distance( xyz ) * invFadeDepth;
+	if ( fade < 0.0f ) {
+		fade = localInfo.fadePlanes[1].Distance( xyz ) * invFadeDepth;
+	}
+	if ( fade < 0.0f ) {
+		fade = 0.0f;
+	} else if ( fade > 0.99f ) {
+		fade = 1.0f;
+	}
+	fade = 1.0f - fade;
+	vertDepthFade[index] = fade;
+	idDrawVert &v = verts[index];
+	v.xyz = xyz;
+	v.st[0] = s;
+	v.st[1] = t;
+	R_DecalVertexFrame( v, base );	// Code Modification - Decal Normals
+	for ( int k = 0 ; k < 4 ; k++ ) {
+		v.color[k] = idMath::ClampInt( 0, 255, idMath::FtoiFast( decalInfo.start[k] * fade * 255.0f ) );
+	}
+}
+
 /*
 =================
 idRenderModelDecal::AddWinding
 =================
 */
-// Code Modification - Decal Batching: iterative (the original recursed once per chain link, for every
-// winding of every decal), and the winding goes into the last link of the chain with the same material
-// and room for it, so links fill in time order and stay few.
-void idRenderModelDecal::AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base ) {
-	const idMaterial *decalMaterial = localInfo.material;
-	const idPlane *fadePlanes = localInfo.fadePlanes;
-	const float fadeDepth = localInfo.fadeDepth;
-	const int startTime = localInfo.startTime;
-	int i;
-	float invFadeDepth, fade;
-	decalInfo_t	decalInfo;
-
+void idRenderModelDecal::AddWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, decalWriter_t &writer ) {
 	const int numPoints = w.GetNumPoints();
-	if ( numPoints < 3 || numPoints > MAX_DECAL_VERTS || ( numPoints - 2 ) * 3 > MAX_DECAL_INDEXES ) {
+	if ( numPoints < 3 || !Reserve( localInfo, numPoints, ( numPoints - 2 ) * 3, writer ) ) {
 		return;
 	}
-
-	idRenderModelDecal *target = NULL;
-	idRenderModelDecal *last = this;
-	for ( idRenderModelDecal *d = this; d; d = d->nextDecal ) {
-		if ( ( d->material == NULL || d->material == decalMaterial ) &&
-				d->tri.numVerts + numPoints < MAX_DECAL_VERTS &&
-					d->tri.numIndexes + ( numPoints - 2 ) * 3 < MAX_DECAL_INDEXES ) {
-			target = d;
-		}
-		last = d;
-	}
-	if ( !target ) {
-		// at the end of the list: a new link
-		last->nextDecal = idRenderModelDecal::Alloc();
-		target = last->nextDecal;
-	}
-
-	if ( target->tri.numIndexes == 0 || startTime < target->oldestStartTime ) {
-		target->oldestStartTime = startTime;
-	}
-	target->material = decalMaterial;
+	idRenderModelDecal *target = writer.target;
 	srfTriangles_t &t = target->tri;
-
-	// add to this decal
-	decalInfo = decalMaterial->GetDecalInfo();
-	invFadeDepth = -1.0f / fadeDepth;
+	int i;
 
 	for ( i = 0; i < numPoints; i++ ) {
-		fade = fadePlanes[0].Distance( w[i].ToVec3() ) * invFadeDepth;
-		if ( fade < 0.0f ) {
-			fade = fadePlanes[1].Distance( w[i].ToVec3() ) * invFadeDepth;
-		}
-		if ( fade < 0.0f ) {
-			fade = 0.0f;
-		} else if ( fade > 0.99f ) {
-			fade = 1.0f;
-		}
-		fade = 1.0f - fade;
-		target->vertDepthFade[t.numVerts + i] = fade;
-		t.verts[t.numVerts + i].xyz = w[i].ToVec3();
-		t.verts[t.numVerts + i].st[0] = w[i].s;
-		t.verts[t.numVerts + i].st[1] = w[i].t;
-		R_DecalVertexFrame( t.verts[t.numVerts + i], base );	// Code Modification - Decal Normals
-		for ( int k = 0 ; k < 4 ; k++ ) {
-			int icolor = idMath::FtoiFast( decalInfo.start[k] * fade * 255.0f );
-			if ( icolor < 0 ) {
-				icolor = 0;
-			} else if ( icolor > 255 ) {
-				icolor = 255;
-			}
-			t.verts[t.numVerts + i].color[k] = icolor;
-		}
+		target->SetVertex( t.numVerts + i, w[i].ToVec3(), w[i].s, w[i].t, localInfo, base );
 	}
 	for ( i = 2; i < numPoints; i++ ) {
 		t.indexes[t.numIndexes + 0] = t.numVerts;
@@ -328,32 +405,169 @@ void idRenderModelDecal::AddWinding( const idWinding &w, const decalProjectionIn
 		t.indexes[t.numIndexes + 2] = t.numVerts + i;
 		target->indexStartTime[t.numIndexes] =
 		target->indexStartTime[t.numIndexes + 1] =
-		target->indexStartTime[t.numIndexes + 2] = startTime;
+		target->indexStartTime[t.numIndexes + 2] = localInfo.startTime;
 		target->triDecalId[t.numIndexes / 3] = localInfo.decalId;	// Code Modification - Joined Decals
 		t.numIndexes += 3;
 	}
 	t.numVerts += numPoints;
 }
-// End of Code Modification - Decal Batching
+
+/*
+=================
+idRenderModelDecal::AddWholeTriangle
+=================
+*/
+void idRenderModelDecal::AddWholeTriangle( const srfTriangles_t *stri, int triNum, const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, decalWriter_t &writer ) {
+	if ( !Reserve( localInfo, 3, 3, writer ) ) {
+		return;
+	}
+	idRenderModelDecal *target = writer.target;
+	srfTriangles_t &t = target->tri;
+	for ( int i = 0; i < 3; i++ ) {
+		const int source = stri->indexes[triNum * 3 + i];
+		const int slot = source & ( decalWriter_t::NUM_SHARED - 1 );
+		if ( writer.source[slot] != source ) {
+			writer.source[slot] = source;
+			writer.place[slot] = t.numVerts;
+			target->SetVertex( t.numVerts, w[i].ToVec3(), w[i].s, w[i].t, localInfo, base );
+			t.numVerts++;
+		}
+		t.indexes[t.numIndexes + i] = writer.place[slot];
+		target->indexStartTime[t.numIndexes + i] = localInfo.startTime;
+	}
+	target->triDecalId[t.numIndexes / 3] = localInfo.decalId;	// Code Modification - Joined Decals
+	t.numIndexes += 3;
+}
 
 /*
 =================
 idRenderModelDecal::AddDepthFadedWinding
 =================
 */
-void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base ) {
+void idRenderModelDecal::AddDepthFadedWinding( const idWinding &w, const decalProjectionInfo_t &localInfo, const decalBaseTri_t &base, decalWriter_t &writer ) {
 	idFixedWinding front, back;
 
 	front = w;
 	if ( front.Split( &back, localInfo.fadePlanes[0], 0.1f ) == SIDE_CROSS ) {
-		AddWinding( back, localInfo, base );
+		AddWinding( back, localInfo, base, writer );
 	}
 
 	if ( front.Split( &back, localInfo.fadePlanes[1], 0.1f ) == SIDE_CROSS ) {
-		AddWinding( back, localInfo, base );
+		AddWinding( back, localInfo, base, writer );
 	}
 
-	AddWinding( front, localInfo, base );
+	AddWinding( front, localInfo, base, writer );
+}
+
+// a fade plane goes through the triangle, as idFixedWinding::Split() sees it
+static bool R_DecalFadeSplits( const idWinding &w, const idPlane &plane ) {
+	bool front = false, back = false;
+	for ( int i = 0; i < 3; i++ ) {
+		const float d = plane.Distance( w[i].ToVec3() );
+		front |= d > 0.1f;
+		back |= d < -0.1f;
+	}
+	return front && back;
+}
+
+/*
+=================
+idRenderModelDecal::ProjectTriangles
+
+cullBits can be NULL
+=================
+*/
+void idRenderModelDecal::ProjectTriangles( const srfTriangles_t *stri, int firstIndex, int endIndex, const byte *cullBits, const decalProjectionInfo_t &localInfo, decalWriter_t &writer ) {
+	for ( int triNum = firstIndex / 3, index = firstIndex; index < endIndex; index += 3, triNum++ ) {
+		const int v1 = stri->indexes[index+0];
+		const int v2 = stri->indexes[index+1];
+		const int v3 = stri->indexes[index+2];
+		byte bits[3];
+		if ( cullBits ) {
+			bits[0] = cullBits[v1];
+			bits[1] = cullBits[v2];
+			bits[2] = cullBits[v3];
+		} else {
+			// the same as idSIMDProcessor::DecalPointCull()
+			for ( int j = 0; j < 3; j++ ) {
+				const idVec3 &p = stri->verts[stri->indexes[index+j]].xyz;
+				bits[j] = 0;
+				for ( int k = 0; k < NUM_DECAL_BOUNDING_PLANES; k++ ) {
+					const float d = localInfo.boundingPlanes[k].Distance( p );
+					bits[j] |= ( FLOATSIGNBITSET( d ) ^ 1 ) << k;
+				}
+			}
+		}
+
+		// skip triangles completely off one side
+		if ( bits[0] & bits[1] & bits[2] ) {
+			continue;
+		}
+
+		// skip back facing triangles
+		if ( stri->facePlanes && stri->facePlanesCalculated &&
+				stri->facePlanes[triNum].Normal() * localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 2].Normal() < -0.1f ) {
+			continue;
+		}
+
+		// create a winding with texture coordinates for the triangle
+		idFixedWinding fw;
+		fw.SetNumPoints( 3 );
+		if ( localInfo.parallel ) {
+			for ( int j = 0; j < 3; j++ ) {
+				fw[j] = stri->verts[stri->indexes[index+j]].xyz;
+				fw[j].s = localInfo.textureAxis[0].Distance( fw[j].ToVec3() );
+				fw[j].t = localInfo.textureAxis[1].Distance( fw[j].ToVec3() );
+			}
+		} else {
+			for ( int j = 0; j < 3; j++ ) {
+				idVec3 dir;
+				float scale;
+
+				fw[j] = stri->verts[stri->indexes[index+j]].xyz;
+				dir = fw[j].ToVec3() - localInfo.projectionOrigin;
+				if (!localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].RayIntersection( fw[j].ToVec3(), dir, scale ))
+					scale = 0.0f;
+				dir = fw[j].ToVec3() + scale * dir;
+				fw[j].s = localInfo.textureAxis[0].Distance( dir );
+				fw[j].t = localInfo.textureAxis[1].Distance( dir );
+			}
+		}
+
+		const int orBits = bits[0] | bits[1] | bits[2];
+
+		// clip the exact surface triangle to the projection volume
+		for ( int j = 0; j < NUM_DECAL_BOUNDING_PLANES; j++ ) {
+			if ( orBits & ( 1 << j ) ) {
+				if ( !fw.ClipInPlace( -localInfo.boundingPlanes[j] ) ) {
+					break;
+				}
+			}
+		}
+
+		if ( fw.GetNumPoints() == 0 ) {
+			continue;
+		}
+
+		// Code Modification - Decal Normals
+		decalBaseTri_t base;
+		base.verts[0] = &stri->verts[v1];
+		base.verts[1] = &stri->verts[v2];
+		base.verts[2] = &stri->verts[v3];
+		// front faces are clockwise, as in R_DeriveFacePlanes()
+		base.faceNormal = ( base.verts[2]->xyz - base.verts[0]->xyz ).Cross( base.verts[1]->xyz - base.verts[0]->xyz );
+		if ( base.faceNormal.Normalize() < 1e-6f ) {
+			continue;	// no area, nothing to draw
+		}
+		base.textureDir[0] = localInfo.textureAxis[0].Normal();
+		base.textureDir[1] = localInfo.textureAxis[1].Normal();
+		// End of Code Modification - Decal Normals
+		if ( orBits == 0 && !R_DecalFadeSplits( fw, localInfo.fadePlanes[0] ) && !R_DecalFadeSplits( fw, localInfo.fadePlanes[1] ) ) {
+			AddWholeTriangle( stri, triNum, fw, localInfo, base, writer );
+		} else {
+			AddDepthFadedWinding( fw, localInfo, base, writer );
+		}
+	}
 }
 
 /*
@@ -362,6 +576,9 @@ idRenderModelDecal::CreateDecal
 =================
 */
 void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalProjectionInfo_t &localInfo ) {
+	decalWriter_t writer;
+	writer.target = NULL;
+	writer.last = this;
 
 	// check all model surfaces
 	for ( int surfNum = 0; surfNum < model->NumSurfaces(); surfNum++ ) {
@@ -384,86 +601,31 @@ void idRenderModelDecal::CreateDecal( const idRenderModel *model, const decalPro
 			continue;
 		}
 
+		writer.ForgetShared();	// they were vertexes of another surface
+		const decalClusters_t *clusters = R_DecalClusters( stri );
+		if ( !clusters ) {
+			// allocate memory for the cull bits
+			byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
 
-		// allocate memory for the cull bits
-		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
+			// catagorize all points by the planes
+			SIMDProcessor->DecalPointCull( cullBits, localInfo.boundingPlanes, stri->verts, stri->numVerts );
 
-		// catagorize all points by the planes
-		SIMDProcessor->DecalPointCull( cullBits, localInfo.boundingPlanes, stri->verts, stri->numVerts );
-
-		// find triangles inside the projection volume
-		for ( int triNum = 0, index = 0; index < stri->numIndexes; index += 3, triNum++ ) {
-			int v1 = stri->indexes[index+0];
-			int v2 = stri->indexes[index+1];
-			int v3 = stri->indexes[index+2];
-
-			// skip triangles completely off one side
-			if ( cullBits[v1] & cullBits[v2] & cullBits[v3] ) {
-				continue;
+			// find triangles inside the projection volume
+			ProjectTriangles( stri, 0, stri->numIndexes, cullBits, localInfo, writer );
+			continue;
+		}
+		for ( int c = 0; c < clusters->num; c++ ) {
+			bool outside = false;
+			for ( int k = 0; k < NUM_DECAL_BOUNDING_PLANES && !outside; k++ ) {
+				outside = clusters->bounds[c].PlaneDistance( localInfo.boundingPlanes[k] ) > 0.0f;
 			}
-
-			// skip back facing triangles
-			if ( stri->facePlanes && stri->facePlanesCalculated &&
-					stri->facePlanes[triNum].Normal() * localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 2].Normal() < -0.1f ) {
-				continue;
+			if ( !outside ) {
+				ProjectTriangles( stri, c * DECAL_CLUSTER_INDEXES, Min( ( c + 1 ) * DECAL_CLUSTER_INDEXES, stri->numIndexes ), NULL, localInfo, writer );
 			}
-
-			// create a winding with texture coordinates for the triangle
-			idFixedWinding fw;
-			fw.SetNumPoints( 3 );
-			if ( localInfo.parallel ) {
-				for ( int j = 0; j < 3; j++ ) {
-					fw[j] = stri->verts[stri->indexes[index+j]].xyz;
-					fw[j].s = localInfo.textureAxis[0].Distance( fw[j].ToVec3() );
-					fw[j].t = localInfo.textureAxis[1].Distance( fw[j].ToVec3() );
-				}
-			} else {
-				for ( int j = 0; j < 3; j++ ) {
-					idVec3 dir;
-					float scale;
-
-					fw[j] = stri->verts[stri->indexes[index+j]].xyz;
-					dir = fw[j].ToVec3() - localInfo.projectionOrigin;
-					if (!localInfo.boundingPlanes[NUM_DECAL_BOUNDING_PLANES - 1].RayIntersection( fw[j].ToVec3(), dir, scale ))
-						scale = 0.0f;
-					dir = fw[j].ToVec3() + scale * dir;
-					fw[j].s = localInfo.textureAxis[0].Distance( dir );
-					fw[j].t = localInfo.textureAxis[1].Distance( dir );
-				}
-			}
-
-			int orBits = cullBits[v1] | cullBits[v2] | cullBits[v3];
-
-			// clip the exact surface triangle to the projection volume
-			for ( int j = 0; j < NUM_DECAL_BOUNDING_PLANES; j++ ) {
-				if ( orBits & ( 1 << j ) ) {
-					if ( !fw.ClipInPlace( -localInfo.boundingPlanes[j] ) ) {
-						break;
-					}
-				}
-			}
-
-			if ( fw.GetNumPoints() == 0 ) {
-				continue;
-			}
-
-			// Code Modification - Decal Normals
-			decalBaseTri_t base;
-			base.verts[0] = &stri->verts[v1];
-			base.verts[1] = &stri->verts[v2];
-			base.verts[2] = &stri->verts[v3];
-			// front faces are clockwise, as in R_DeriveFacePlanes()
-			base.faceNormal = ( base.verts[2]->xyz - base.verts[0]->xyz ).Cross( base.verts[1]->xyz - base.verts[0]->xyz );
-			if ( base.faceNormal.Normalize() < 1e-6f ) {
-				continue;	// no area, nothing to draw
-			}
-			base.textureDir[0] = localInfo.textureAxis[0].Normal();
-			base.textureDir[1] = localInfo.textureAxis[1].Normal();
-			AddDepthFadedWinding( fw, localInfo, base );
-			// End of Code Modification - Decal Normals
 		}
 	}
 }
+// End of Code Modification - Dense Mesh Decals
 
 // Code Modification - Joined Decals
 /*
@@ -474,6 +636,11 @@ idRenderModelDecal::ExpireDecal
 void idRenderModelDecal::ExpireDecal( idRenderModelDecal *decals, int decalId ) {
 	const int longAgo = -0x40000000;	// far enough back for any stay time, without overflowing time - startTime
 	for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		// Code Modification - Dense Mesh Decals
+		if ( decalId < d->minDecalId || decalId > d->maxDecalId ) {
+			continue;
+		}
+		// End of Code Modification - Dense Mesh Decals
 		for ( int i = 0; i < d->tri.numIndexes; i += 3 ) {
 			if ( d->triDecalId[i / 3] == decalId ) {
 				d->indexStartTime[i] = d->indexStartTime[i + 1] = d->indexStartTime[i + 2] = longAgo;

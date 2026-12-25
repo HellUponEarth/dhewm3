@@ -150,6 +150,10 @@ typedef struct srfTriangles_s {
 	// until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
 	struct md5Pose_t *			pose;
 	// End of Code Modification - GPU Skinning
+	// Code Modification - Dense Mesh Decals: bounds of every few triangles, made by the first decal on a detailed surface
+	// (renderer/ModelDecal.cpp). NULL on all others.
+	struct decalClusters_s *	decalClusters;
+	// End of Code Modification - Dense Mesh Decals
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

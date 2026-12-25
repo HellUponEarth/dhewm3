@@ -1,0 +1,70 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas: carries the original smoke and flame pictures with the gas. Each particle follows its
+// script until the gas around it goes another way; what adds up is its drift, which the front end reads back and moves
+// the quad by. Walls stop a particle as they stop the gas.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 64 ) in;
+struct Sprite {				// vkGasSprite_t
+	vec3	place;
+	uint	id;
+	vec3	velocity;
+	uint	slot;
+};
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 47 ) uniform texture3D velocityIn;
+layout( std430, set = 0, binding = 48 ) readonly buffer Sprites { Sprite sprites[]; };
+layout( std430, set = 0, binding = 384 ) buffer Offsets { vec4 offsets[]; };		// drift, id
+layout( push_constant ) uniform Parms { uvec4 count; } pc;
+
+// goes from one point to another one axis at a time, and leaves out the axes that a wall is across
+vec3 Slide( int level, vec3 from, vec3 to ) {
+	float h = gas.cell[level];
+	ivec3 cell = ivec3( floor( from / h ) );
+	if ( ( GasBitsAt( level, cell ) & GAS_SOLID ) != 0u ) {
+		return to;		// effects often start inside the wall they sit on
+	}
+	for ( int a = 0; a < 3; a++ ) {
+		int goal = int( floor( to[a] / h ) );
+		int way = goal > cell[a] ? 1 : -1;
+		for ( int i = 0; i < 8 && cell[a] != goal; i++ ) {
+			if ( ( GasBitsAt( level, cell ) & ( ( way > 0 ? GAS_UPPER : GAS_LOWER ) << a ) ) != 0u ) {
+				to[a] = from[a];
+				break;
+			}
+			cell[a] += way;
+		}
+	}
+	return to;
+}
+
+void main() {
+	if ( gl_GlobalInvocationID.x >= pc.count.x ) {
+		return;
+	}
+	Sprite s = sprites[gl_GlobalInvocationID.x];
+	vec4 state = offsets[s.slot];
+	vec3 drift = floatBitsToUint( state.w ) == s.id ? state.xyz : vec3( 0.0 );
+	float dt = gas.cell.z;
+	vec3 from = s.place - s.velocity * dt + drift;
+	int level = -1;
+	for ( int l = 0; l < 2; l++ ) {
+		if ( GasPage( l, ivec3( floor( from / ( gas.cell[l] * 8.0 ) ) ) ) != GAS_NONE ) {
+			level = l;
+		}
+	}
+	if ( level >= 0 ) {
+		vec3 cells = from / gas.cell[level];
+		vec3 air = vec3( GasSample( velocityIn, linearClamp, level, cells + vec3( 0.5, 0.0, 0.0 ) ).x,
+			GasSample( velocityIn, linearClamp, level, cells + vec3( 0.0, 0.5, 0.0 ) ).y,
+			GasSample( velocityIn, linearClamp, level, cells + vec3( 0.0, 0.0, 0.5 ) ).z );
+		// a part of the script stays, so a flame keeps the shape its artist gave it
+		vec3 to = Slide( level, from, from + mix( s.velocity, air, 0.8 ) * dt );
+		drift = to - s.place;
+		float far = length( drift );
+		drift *= min( 1.0, 160.0 / max( far, 1.0 ) );
+	}
+	offsets[s.slot] = vec4( drift, uintBitsToFloat( s.id ) );
+}
+// End of Code Modification - Volumetric Gas
