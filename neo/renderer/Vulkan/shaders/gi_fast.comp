@@ -1,0 +1,99 @@
+#version 460
+// Code Modification - Fast GI: the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
+// Sousa, SIGGRAPH 2025; the idea, none of its code). Like gi_gather.comp it traces one ray per gather pixel and shades
+// nothing, but
+//   - gather pixels are 4 pixels apart, so there are a quarter of the rays (r_vkGIQuality 3: 2 pixels)
+//   - directions follow the cosine: most rays go where most of the light a surface can use comes from
+//   - a ray asks the depth buffer first, then the ray tracing world, and the irradiance volumes past its end
+// The blur and the average over the frames that follow are those of mode 0.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "sp_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 4 ) uniform texture2D gEmissive;
+layout( set = 0, binding = 5 ) uniform texture2D gAlbedo;
+layout( set = 0, binding = 6 ) uniform texture2D pyramid;	// sp_depth.comp
+layout( set = 0, binding = 7 ) uniform texture2D gParams;
+layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D shR;
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D shG;
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D shB;
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;	// normal (octahedral), view depth, how far the history is to be trusted
+
+const uint RAY_WORLD = 1u;
+const uint RAY_MISS = 2u;
+
+#include "sp_geometry.glsl"
+#include "sp_rays.glsl"
+
+void main() {
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( uvec2( g ), gc.gatherParams.xy ) ) ) {
+		return;
+	}
+	// the same pixel of the block as in gi_gather.comp: gi_resolve.comp looks up its motion
+	int scale = int( gc.gatherParams.z );
+	uint frame = lc.options.y;
+	uint cell = frame % uint( scale * scale );
+	ivec2 pixel = min( g * scale + ivec2( int( cell ) % scale, int( cell ) / scale ), ivec2( lc.renderSize.xy ) - 1 );
+	// The surface's own normal, not the bumped one: one pixel in 16 has a bump of its own, which would make the blur and the
+	// history take its neighbors for other surfaces. The lighting pass evaluates the harmonics for every pixel's bump.
+	vec3 p, n;
+	float w;
+	if ( !SP_Surface( pixel, p, n, w ) ) {
+		imageStore( shR, g, vec4( 0.0 ) );
+		imageStore( shG, g, vec4( 0.0 ) );
+		imageStore( shB, g, vec4( 0.0 ) );
+		imageStore( guide, g, vec4( 0.0 ) );
+		return;
+	}
+	vec3 v = normalize( lc.viewOrigin.xyz - p );
+
+	float u1 = fract( InterleavedGradientNoise( vec2( g ), frame ) + float( frame ) * 0.7548777 );
+	float u2 = fract( InterleavedGradientNoise( vec2( g ) + vec2( 37.0, 11.0 ), frame ) + float( frame ) * 0.5698403 );
+	float z = sqrt( 1.0 - u1 );
+	float r = sqrt( u1 );
+	float phi = 6.28318531 * u2;
+	vec3 t = normalize( abs( n.z ) < 0.9 ? cross( n, vec3( 0.0, 0.0, 1.0 ) ) : cross( n, vec3( 1.0, 0.0, 0.0 ) ) );
+	vec3 b = cross( n, t );
+	vec3 dir = normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * z );
+	vec3 origin = p + ( n + v ) * ( lc.shadow.x + lc.shadow.y * w );
+	vec4 result;
+	float change, start;
+	if ( !ScreenRay( origin, dir, result, change, start ) ) {
+		uint kind;
+		result = WorldRay( origin, dir, start, kind, change );
+	}
+	if ( any( isnan( result ) ) || any( isinf( result ) ) ) {
+		result = vec4( 0.0 );	// would stay in the history
+	}
+	// The exact weight of a cosine distributed ray in the harmonics is pi / cos, without limit towards the horizon: single
+	// bright pixels. This one makes GIIrradiance() (lighting.comp) return just the ray's radiance for the normal n, whose
+	// average over cosine distributed rays is what is wanted there; it never exceeds 4 pi.
+	float weight = 12.5663706 / ( 1.0 + 2.0 * clamp( dot( dir, n ), 0.0, 1.0 ) );
+	vec4 basis = vec4( 0.282095, 0.488603 * dir ) * weight;
+	imageStore( shR, g, basis * result.r );
+	imageStore( shG, g, basis * result.g );
+	imageStore( shB, g, basis * result.b );
+	imageStore( guide, g, vec4( OctEncode( n ), w, 1.0 - clamp( change, 0.0, 1.0 ) ) );
+}
+// End of Code Modification - Fast GI

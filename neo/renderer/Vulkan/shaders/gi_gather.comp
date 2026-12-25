@@ -80,10 +80,11 @@ void main() {
 	vec3 radiance = vec3( 0.0 );
 	float hitDistance = rayLength;
 	SceneHit hit;
-	if ( TraceScene( origin, dir, rayLength, hit ) ) {
+	SceneHitSource source;	// Code Modification - Late Textures
+	if ( TraceSceneSurface( origin, dir, rayLength, hit, source ) ) {
 		hitDistance = hit.t;
 		if ( !hit.backFace ) {
-			uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+			uint index = CacheForHit( source, dir, hit );
 			bool shaded;
 			radiance = CacheRadiance( index, shaded );
 			if ( !shaded ) {

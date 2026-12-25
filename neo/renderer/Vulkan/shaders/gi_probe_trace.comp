@@ -58,7 +58,8 @@ void main() {
 
 	uint record = ProbeSlot( cascade, coord ) * 64u + ray;
 	SceneHit hit;
-	if ( !TraceScene( origin, dir, maxDist, hit ) ) {
+	SceneHitSource source;	// Code Modification - Late Textures
+	if ( !TraceSceneSurface( origin, dir, maxDist, hit, source ) ) {
 		probeRays[record] = uvec4( ~0u, floatBitsToUint( maxDist ), 0u, 0u );
 		return;
 	}
@@ -66,7 +67,7 @@ void main() {
 		probeRays[record] = uvec4( ~0u, floatBitsToUint( -hit.t * 0.2 ), 0u, 0u );
 		return;
 	}
-	uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+	uint index = CacheForHit( source, dir, hit );
 	probeRays[record] = uvec4( index, floatBitsToUint( hit.t ), packHalf2x16( hit.emissive.rg ), packHalf2x16( vec2( hit.emissive.b, 0.0 ) ) );
 }
 // End of Code Modification - Vulkan Renderer Stage 7

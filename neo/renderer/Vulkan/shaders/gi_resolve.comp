@@ -29,7 +29,7 @@ layout( set = 0, binding = 401, r16f ) uniform writeonly image2D outCount;
 // Code Modification - Alpha Textures
 bool SameSurface( vec4 ps, vec4 s ) {
 	return ps.z > 0.0 && abs( ps.z - s.z ) < gc.gatherParams2.w * 2.0 * s.z
-		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > 0.8;
+		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > ( ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u ? 0.5 : 0.8 );	// Code Modification - Fast GI: + 0.5, see gi_denoise.comp
 }
 // End of Code Modification - Alpha Textures
 
@@ -77,6 +77,11 @@ void main() {
 				// brightness of the old result has to be one that this frame's neighbors show
 				if ( ( gc.cacheParams3.y & GIF_CLAMP ) != 0u ) {
 					count = min( count, max( s.w * gc.gatherParams2.z, 2.0 ) );
+					// Code Modification - Fast GI: one ray per pixel is noise: neighbors that agree by chance would throw good
+					// history away frame after frame, and coloured blotches crawl over the walls. Lights that change
+					// still shorten it above.
+					if ( ( gc.cacheParams3.y & GIF_ONE_RAY ) == 0u ) {
+					// End of Code Modification - Fast GI
 					vec3 sum = vec3( 0.0 ), squares = vec3( 0.0 );
 					float n = 0.0;
 					for ( int i = 0; i < 9; i++ ) {
@@ -98,6 +103,7 @@ void main() {
 						oldG *= scaled.g;
 						oldB *= scaled.b;
 					}
+					}	// Code Modification - Fast GI
 				}
 				// End of Code Modification - Lumen GI
 				float alpha = 1.0 / count;

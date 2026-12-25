@@ -1715,8 +1715,8 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
 	// Code Modification - Lumen GI: both ways of gathering, so they can be compared while playing
-	CVarOption( "r_vkGIMode", "Screen Probe Global Illumination (off = the former one)", OT_BOOL ),
-	CVarOption( "r_vkGIQuality", "Screen Probe Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
+	CVarOption( "r_vkGIMode", "Bounce Light Method (0 former, 1 screen probes, 2 fast)", OT_INT, 0, 2 ),
+	CVarOption( "r_vkGIQuality", "Bounce Light Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
 	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),

@@ -686,7 +686,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		| ( probes ? VK_REFL_PROBES : 0 )
 		| ( history ? VK_REFL_HISTORY : 0 )
 		| ( VK_GI_VolumesValid() ? VK_REFL_VOLUMES : 0 )
-		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() == 1 ? VK_REFL_LUMEN : 0 );	// Code Modification - Lumen GI
+		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() >= 1 ? VK_REFL_LUMEN : 0 );	// Code Modification - Lumen GI
 	c.traceParams2[0] = r_vkReflRTRoughness.GetFloat();
 	// Code Modification - Lumen GI
 	if ( c.traceParams[3] & VK_REFL_LUMEN ) {

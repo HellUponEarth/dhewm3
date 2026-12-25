@@ -29,6 +29,16 @@ struct SceneHit {
 	bool	backFace;	// the ray hit a one sided surface from behind
 };
 
+// Code Modification - Late Textures: what SceneHitTextures() needs of a hit to look up its color afterwards
+struct SceneHitSource {
+	uvec3	vertices;
+	vec2	bary;
+	uint	instance;
+	float	area;			// twice the triangle's
+	bool	dynamicPool;
+};
+// End of Code Modification - Late Textures
+
 vec4 SampleLod( uint code, vec2 uv, float lod ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
@@ -50,7 +60,9 @@ vec2 SceneVertexST( bool dynamicPool, uint v ) {
 	return dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 }
 
-bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
+// Code Modification - Late Textures: TraceScene in two halves. This one finds the place and the normal of the hit, all that the
+// radiance cache needs to find its light; SceneHitTextures() adds albedo and emissive.
+bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out SceneHitSource source ) {
 	rayQueryEXT q;
 	// Code Modification - Lumen GI: the mask is a constant (RT_MASK_GI with r_vkGIMode 0)
 	rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS, gc.cacheParams3.z | giMoreMask, origin, 0.0, dir, tMax );
@@ -67,6 +79,8 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	vec2 bary = rayQueryGetIntersectionBarycentricsEXT( q, true );
 	hit.t = rayQueryGetIntersectionTEXT( q, true );
 	hit.mirror = 1.0;
+	hit.albedo = vec3( 0.0 );
+	hit.emissive = vec3( 0.0 );
 	hit.position = origin + dir * hit.t;
 
 	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
@@ -91,7 +105,21 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	bool backSided = ( instances[instanceIndex].flags & INSTANCE_BACK_SIDED ) != 0u;
 	hit.backFace = !twoSided && ( backSided ? facing : !facing );
 	hit.normal = facing ? gn : -gn;
+	source.vertices = vi;
+	source.bary = bary;
+	source.instance = instanceIndex;
+	source.area = len;
+	source.dynamicPool = dynamicPool;
+	return true;
+}
 
+void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
+	uint instanceIndex = source.instance;
+	uvec3 vi = source.vertices;
+	vec2 bary = source.bary;
+	float len = source.area;
+	bool dynamicPool = source.dynamicPool;
+// End of Code Modification - Late Textures
 	vec3 w = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
 	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
 	Surface s = surfaces[instanceIndex];
@@ -100,7 +128,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 		// ray tracing only casters carry no surface record: a neutral grey
 		hit.albedo = ToLinear( vec3( 0.5 ) );	// Code Modification - Linear Light
 		hit.emissive = vec3( 0.0 );
-		return true;
+		return;
 	}
 	// Code Modification - Lumen GI
 	float lod = GI_ALBEDO_LOD;
@@ -108,7 +136,7 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 		vec2 a = SceneVertexST( dynamicPool, vi.x ), b = SceneVertexST( dynamicPool, vi.y ), c = SceneVertexST( dynamicPool, vi.z );
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( s.diffuseTexture & 0xffffffu )], 0 ) );
 		float texels = abs( ( b.x - a.x ) * ( c.y - a.y ) - ( c.x - a.x ) * ( b.y - a.y ) ) * size.x * size.y;
-		float width = giRayCone * hit.t / max( abs( dot( gn, dir ) ), 0.1 );
+		float width = giRayCone * hit.t / max( abs( dot( hit.normal, dir ) ), 0.1 );
 		lod = 0.5 * log2( max( texels, 1e-6 ) / max( len, 1e-6 ) ) + log2( max( width, 1e-3 ) );
 		lod = clamp( lod, 0.0, 12.0 );
 	}
@@ -125,8 +153,18 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
 		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );	// Code Modification - Linear Light
 	}
+}
+
+// Code Modification - Late Textures
+bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
+	SceneHitSource source;
+	if ( !TraceSceneSurface( origin, dir, tMax, hit, source ) ) {
+		return false;
+	}
+	SceneHitTextures( source, dir, hit );
 	return true;
 }
+// End of Code Modification - Late Textures
 
 // Code Modification - Glowing Screens: is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
 // image hold the dark glass under it, the picture is drawn at the end of the frame: such a ray has to go on in the world.
@@ -249,6 +287,49 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );
 }
 // End of Code Modification - Glass Reflections
+
+// Code Modification - Late Textures: the entry of a surface sample if it has light that isn't due for a refresh, ~0u otherwise.
+// CacheFindOrInsert() would return the same one and not look at the colors it was given, so with r_vkGILateTextures
+// nobody has to fetch them. In a due cell the first ray of the frame brings them, the others find it requested.
+uint CacheFindReady( vec3 p, vec3 n ) {
+	if ( ( gc.cacheParams3.y & GIF_LATE_TEXTURES ) == 0u ) {
+		return ~0u;
+	}
+	uint key, bucket;
+	float size;
+	CacheCell( p, n, key, bucket, size );
+	uint frame = gc.cacheParams.z;
+	for ( uint i = 0u; i < GI_CACHE_BUCKET; i++ ) {
+		uint slot = bucket + i;
+		if ( cacheKeys[slot] != key ) {
+			continue;
+		}
+		uint shaded = cacheEntries[slot].lastShaded;
+		if ( shaded == GI_NEVER ) {
+			return ~0u;
+		}
+		uint age = frame - shaded;
+		bool due = age >= gc.cacheParams.w
+			|| ( ( gc.cacheParams3.y & GIF_REFRESH ) != 0u && age >= 2u && NearChangedLight( p ) );
+		if ( due && cacheEntries[slot].requested != frame ) {
+			return ~0u;
+		}
+		cacheEntries[slot].lastUsed = frame;
+		return slot;
+	}
+	return ~0u;
+}
+
+// the cache entry of a ray's hit; its textures are read only when the entry needs them
+uint CacheForHit( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
+	uint index = CacheFindReady( hit.position, hit.normal );
+	if ( index == ~0u ) {
+		SceneHitTextures( source, dir, hit );
+		index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+	}
+	return index;
+}
+// End of Code Modification - Late Textures
 
 // radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
 vec3 CacheRadiance( uint index, out bool shaded ) {

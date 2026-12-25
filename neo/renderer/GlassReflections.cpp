@@ -68,7 +68,7 @@ extern idCVar r_vkRayTracing;
 // out, and the indirect light of the room changed with the direction the player looked in.
 // Cost: CPU time per collected surface and light, and their share of the TLAS. Static models only.
 idCVar r_vkGIWorld( "r_vkGIWorld", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1); 0 = only what the view and its lights reach" );
+	"bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1 or 2); 0 = only what the view and its lights reach" );
 idCVar r_vkGIWorldDistance( "r_vkGIWorldDistance", "1024", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how far from the view things outside the screen are still collected for the bounce light (world units)", 0.0f, 16384.0f );
 extern idCVar r_vkGI;
@@ -240,7 +240,7 @@ Cost: one small sum per drawn screen, one ray tracing instance per screen around
 static const float SCREEN_LIGHT = 160.0f;
 
 static idCVar r_vkScreenGlow( "r_vkScreenGlow", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
-	"monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1)", 0.0f, 8.0f );
+	"monitors and panels light the room and show in reflections: brightness, 0 = off (needs r_vkGIMode 1 or 2)", 0.0f, 8.0f );
 
 static const int SCREEN_GLOWS = 256;	// a level has a few dozen; when two share a slot the last one drawn wins
 static struct screenGlow_t {

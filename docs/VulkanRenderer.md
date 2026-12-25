@@ -66,7 +66,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
-| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before. Can be switched while playing. |
+| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
+| `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
 | `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
 | `r_vkGIScreenTrace` / `r_vkGIImportance` / `r_vkGIProbeFilter` / `r_vkGIProbeFrames` | `1` / `1` / `1` / `8` | Mode 1: depth buffer before the ray tracing world, more rays towards last frame's light, neighboring probes share rays, most frames a probe averages. |
@@ -451,6 +452,14 @@ The irradiance volumes, the radiance cache and the light grid stay; the final ga
 Relative cost on the software rasterizer (640x360, 24 lights, not a GPU), GI gather + GI world + reflections: 58 ms
 with the defaults, 85 ms before the ray sharing, 61 ms for mode 0 at that time. `r_vkPassTimes` lists the steps inside the
 two GI passes in brackets; they are part of their pass.
+
+### Fast gather (`r_vkGIMode 2`)
+
+Mode 0's gather with a sixteenth of the pixels traced (`r_vkGIQuality 3`: a quarter) and what the screen probes taught:
+the ray walks the depth pyramid before the ray tracing world, its direction is cosine distributed (no bright outliers), the
+blur runs twice, the second time wider, and compares distances to the surface's plane instead of depths, and the
+history isn't clamped to its neighbors, which single rays would do by chance. The surroundings, the monitors, changed lights
+and the reflections work as in mode 1. Idea from id's talk on idTech 8's bounce light (SIGGRAPH 2025), the code is our own.
 
 Not done: Lumen's surface cache cards (the hash cache serves instead), a far field, front layer translucency,
 traversal step counts (ray queries don't expose them), and monsters out of the camera's sight.

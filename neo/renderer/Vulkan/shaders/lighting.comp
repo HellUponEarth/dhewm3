@@ -54,6 +54,15 @@ vec3 GIOctDecode( vec2 e ) {
 	return normalize( n );
 }
 
+// Code Modification - Fast GI: how far a point is from the plane of a gather sample. gi_fast.comp traced from another pixel
+// of the block every frame.
+float GIPlaneDistance( ivec2 q, vec4 s, vec3 p, int scale ) {
+	int cell = int( lc.options.y % uint( scale * scale ) );
+	ivec2 px = min( q * scale + ivec2( cell % scale, cell / scale ), ivec2( lc.renderSize.xy ) - 1 );
+	return abs( dot( p - ReconstructPosition( PixelToNdc( px ), s.z ), GIOctDecode( s.xy ) ) );
+}
+// End of Code Modification - Fast GI
+
 // cosine weighted average of the incoming radiance (E / pi) at a pixel: a joint bilateral upsample of the
 // four nearest gather pixels (bilinear weights times view distance and normal similarity), then the SH for
 // the normal. The coefficients already carry Y0 and Y1 (gi_gather.comp): E / pi = Y0 * c0 + 2 / 3 * Y1 * c1 . n
@@ -65,7 +74,14 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	vec2 f = fp - vec2( base );
 	vec4 r = vec4( 0.0 ), g = vec4( 0.0 ), b = vec4( 0.0 );
 	float weightSum = 0.0;
-	float tolerance = max( 0.05 * w, 1e-3 );
+	// Code Modification - Fast GI: with samples 4 pixels apart, the pixels along an edge often have none of their own surface among
+	// the four, and took the light of what is behind it: steps along every edge. Tell surfaces apart by the distance
+	// to the sample's plane then, which is exact on floors seen at a flat angle too, and look further sooner.
+	bool sparse = scale >= 4;
+	float tolerance = max( ( sparse ? 0.01 : 0.05 ) * w, 1e-3 );
+	vec3 position = ReconstructPosition( PixelToNdc( pixel ), w );
+	float enough = sparse ? 0.3 : 0.02;
+	// End of Code Modification - Fast GI
 	for ( int i = 0; i < 4; i++ ) {
 		ivec2 o = ivec2( i & 1, i >> 1 );
 		ivec2 q = clamp( base + o, ivec2( 0 ), size - 1 );
@@ -74,7 +90,7 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 			continue;
 		}
 		float wb = ( o.x == 1 ? f.x : 1.0 - f.x ) * ( o.y == 1 ? f.y : 1.0 - f.y ) + 1e-3;
-		wb *= exp( -abs( s.z - w ) / tolerance );
+		wb *= exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance );
 		wb *= pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4;
 		r += texelFetch( giR, q, 0 ) * wb;
 		g += texelFetch( giG, q, 0 ) * wb;
@@ -83,7 +99,7 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 	}
 	// Code Modification - Alpha Textures: thin wires and bars are often missed by all four gather pixels, and took the light
 	// of whatever is behind them, a different one every frame. Look one gather pixel further then.
-	if ( weightSum < 0.02 ) {
+	if ( weightSum < enough ) {
 		for ( int i = 0; i < 16; i++ ) {
 			ivec2 o = ivec2( i & 3, i >> 2 ) - 1;
 			if ( all( greaterThanEqual( o, ivec2( 0 ) ) ) && all( lessThan( o, ivec2( 2 ) ) ) ) {
@@ -94,7 +110,7 @@ vec3 GIIrradiance( ivec2 pixel, float w, vec3 n ) {
 			if ( s.z <= 0.0 ) {
 				continue;
 			}
-			float wb = exp( -abs( s.z - w ) / tolerance ) * ( pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
+			float wb = exp( -( sparse ? GIPlaneDistance( q, s, position, scale ) : abs( s.z - w ) ) / tolerance ) * ( pow( max( dot( GIOctDecode( s.xy ), n ), 0.0 ), 8.0 ) + 1e-4 );
 			r += texelFetch( giR, q, 0 ) * wb;
 			g += texelFetch( giG, q, 0 ) * wb;
 			b += texelFetch( giB, q, 0 ) * wb;
