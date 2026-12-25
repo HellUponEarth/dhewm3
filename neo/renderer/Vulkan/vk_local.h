@@ -762,6 +762,10 @@ typedef struct {
 	uint32_t	pad;
 	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
 	float		depthRange[4];		// min, max view distance of the light volume
+	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix (LightContains)
+	float		volumeS[4];
+	float		volumeT[4];
+	// End of Code Modification - Light Volume Bounds
 } vkGpuLight_t;
 
 const uint32_t VK_LIGHT_AMBIENT			= 1;	// ambient light shader: no normal, no specular, no shadow

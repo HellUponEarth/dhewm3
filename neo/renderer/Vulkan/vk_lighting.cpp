@@ -573,6 +573,10 @@ static void VK_BuildLevelLights( const viewDef_t *view ) {
 		base.origin[1] = vLight->globalLightOrigin[1];
 		base.origin[2] = vLight->globalLightOrigin[2];
 		VK_CopyPlane( base.falloff, vLight->lightProject[3] );
+		// Code Modification - Light Volume Bounds: a scrolling or scaled light image must not move the volume
+		VK_CopyPlane( base.volumeS, vLight->lightProject[0] );
+		VK_CopyPlane( base.volumeT, vLight->lightProject[1] );
+		// End of Code Modification - Light Volume Bounds
 		base.falloffTexture = VK_LightTextureCode( vLight->falloffImage );
 		if ( lightShader->IsAmbientLight() ) {
 			base.flags |= VK_LIGHT_AMBIENT | VK_LIGHT_NO_SHADOWS | VK_LIGHT_NO_SPECULAR;
@@ -739,6 +743,10 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 		l.projectT[1] = inv;
 		l.projectT[3] = 0.5f - p.origin.y * inv;
 		l.projectQ[3] = 1.0f;
+		// Code Modification - Light Volume Bounds
+		memcpy( l.volumeS, l.projectS, sizeof( l.volumeS ) );
+		memcpy( l.volumeT, l.projectT, sizeof( l.volumeT ) );
+		// End of Code Modification - Light Volume Bounds
 		l.falloff[2] = inv;
 		l.falloff[3] = 0.5f - p.origin.z * inv;
 		l.origin[0] = p.origin.x;

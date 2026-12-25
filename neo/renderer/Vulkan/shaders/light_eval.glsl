@@ -9,10 +9,12 @@ layout( std430, set = 0, binding = 21 ) readonly buffer GridLights { uint lightG
 // the light's color at p from its projection and falloff images, 0 outside its volume
 vec3 LightColorAt( Light l, vec3 p ) {
 	vec4 p4 = vec4( p, 1.0 );
-	float q = dot( l.projectQ, p4 );
-	if ( q <= 0.0 ) {
+	// Code Modification - Light Volume Bounds
+	if ( !LightContains( l, p4 ) ) {
 		return vec3( 0.0 );
 	}
+	// End of Code Modification - Light Volume Bounds
+	float q = dot( l.projectQ, p4 );
 	vec2 st = vec2( dot( l.projectS, p4 ), dot( l.projectT, p4 ) ) / q;
 	return SampleLod0( l.projectionTexture, st ).rgb * SampleLod0( l.falloffTexture, vec2( dot( l.falloff, p4 ), 0.5 ) ).rgb * l.color.rgb;
 }

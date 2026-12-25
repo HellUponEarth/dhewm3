@@ -19,7 +19,24 @@ struct Light {
 	uint	pad;
 	ivec4	rect;				// render pixels x1, y1, x2, y2 (inclusive, top down)
 	vec4	depthRange;			// min, max view distance of the light volume
+	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix
+	vec4	volumeS;
+	vec4	volumeT;
+	// End of Code Modification - Light Volume Bounds
 };
+
+// Code Modification - Light Volume Bounds: the light images are clamped, so a light whose images aren't black at
+// their edges has a color at any distance. The light tiles and the light grid only list a light near its volume:
+// without this test, whatever shares a tile or cell with the volume gets that light and its neighbors don't, which
+// showed as bright 16 pixel steps on the far wall around everything standing in front of it.
+bool LightContains( Light l, vec4 p4 ) {
+	float q = dot( l.projectQ, p4 );
+	float s = dot( l.volumeS, p4 );
+	float t = dot( l.volumeT, p4 );
+	float f = dot( l.falloff, p4 );
+	return q > 0.0 && s >= 0.0 && s <= q && t >= 0.0 && t <= q && f >= 0.0 && f <= 1.0;
+}
+// End of Code Modification - Light Volume Bounds
 
 const uint LIGHT_AMBIENT		= 1u;	// no normal, no specular, no shadow
 const uint LIGHT_NO_SHADOWS		= 2u;
