@@ -577,6 +577,20 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	}
 	// End of Code Modification - Texture Relief
 
+	// Code Modification - GPU Skinning: the vertexes and indexes the visibility buffer drew, for the same depths
+	uint32_t posedVertex, posedIndex, posedCount;
+	if ( !needSkyCoords && VK_Scene_PosedMesh( surf, posedVertex, posedIndex, posedCount ) ) {
+		out.vertexBuffer = VK_Scene_DynamicVertices();
+		out.vertexOffset = (uint64_t)posedVertex * sizeof( idDrawVert );
+		out.indexBuffer = VK_Scene_DynamicIndexes();
+		out.indexOffset = (uint64_t)posedIndex * sizeof( uint32_t );
+		out.texCoordBuffer = out.vertexBuffer;
+		out.texCoordOffset = out.vertexOffset;
+		out.numIndexes = posedCount;
+		return true;
+	}
+	// End of Code Modification - GPU Skinning
+
 	vkStreamBuffer &stream = VK_CurrentFrame().stream;
 	// Code Modification - Vulkan Renderer Stage 6: vertexes and indexes together (interaction surfaces)
 	vkGeometryKey_t key;
@@ -586,7 +600,7 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	auto it = vkb.geometry.find( key );
 	if ( it == vkb.geometry.end() ) {
 		vkGeometry_t geo = {};
-		const void *verts = vertexCache.Position( tri->ambientCache );
+		const void *verts = VK_SurfaceVertexes( tri );	// Code Modification - GPU Skinning
 		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
 		if ( !verts || !indexes ) {
 			return false;
@@ -1380,7 +1394,7 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 	const char *tag = "-";
 	if ( tri && tri->ambientCache ) {
 		tag = tri->ambientCache->tag == TAG_TEMP ? "temp" : "static";
-		const idDrawVert *v = (const idDrawVert *)vertexCache.Position( tri->ambientCache );
+		const idDrawVert *v = (const idDrawVert *)VK_SurfaceVertexes( tri );	// Code Modification - GPU Skinning
 		if ( v && tri->numVerts > 0 ) {
 			vert = v[0].xyz;
 		}

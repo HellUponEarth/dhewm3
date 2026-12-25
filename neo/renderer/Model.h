@@ -146,6 +146,10 @@ typedef struct srfTriangles_s {
 	bool						mapGeometry;
 	bool						propGeometry;			// the same for a surface of a static model in the level (vk_relief.cpp sets it)
 	// End of Code Modification - Texture Relief
+	// Code Modification - GPU Skinning: not NULL = the vertexes are posed on the graphics card. verts is out of date
+	// until R_MD5_PoseOnCpu() was called (renderer/GpuSkinning.h).
+	struct md5Pose_t *			pose;
+	// End of Code Modification - GPU Skinning
 } srfTriangles_t;
 
 typedef idList<srfTriangles_t *> idTriList;

@@ -73,6 +73,7 @@ public:
 	void		Init( uint32_t capacity );
 	bool		Alloc( uint32_t count, vkRange_t &out );
 	void		Free( const vkRange_t &range );
+	void		Grow( const vkRange_t &added );	// Code Modification - GPU Skinning: room right after the old capacity
 	uint32_t	Used() const { return used; }
 	uint32_t	Capacity() const { return capacity; }
 
@@ -110,6 +111,14 @@ inline bool vkRangeAllocator::Alloc( uint32_t count, vkRange_t &out ) {
 	}
 	return false;
 }
+
+// Code Modification - GPU Skinning
+inline void vkRangeAllocator::Grow( const vkRange_t &added ) {
+	capacity += added.count;
+	used += added.count;	// Free() takes it off again
+	Free( added );
+}
+// End of Code Modification - GPU Skinning
 
 inline void vkRangeAllocator::Free( const vkRange_t &range ) {
 	if ( range.count == 0 ) {
@@ -1062,6 +1071,23 @@ void					VK_Deform_AddJob( const idMaterial *material, const float modelMatrix[1
 void					VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertices, nvrhi::IBuffer *dynamicVertices );
 void					VK_Deform_Record( nvrhi::ICommandList *cmd );
 // End of Code Modification - GPU Deformation /////////////////////////////////////////////////////////
+
+// Code Modification - GPU Skinning (vk_skin.cpp) ////////////////////////////////////////////////////
+void					VK_Skin_Init( void );
+void					VK_Skin_Shutdown( void );
+// the GPU scene, per view, like the wind deformation above
+void					VK_Skin_BeginView( void );
+bool					VK_Skin_Accept( const srfTriangles_t *tri );
+void					VK_Skin_AddJob( const srfTriangles_t *tri, uint32_t dynamicFirst );
+void					VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices );
+void					VK_Skin_Record( nvrhi::ICommandList *cmd );
+int						VK_Skin_ViewSurfaces( void );
+uint64_t				VK_Skin_PoolBytes( void );
+// vk_scene.cpp: where this view has the posed vertexes and the drawn indexes of a surface, false = it has none
+bool					VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes );
+// the vertexes of a surface for the CPU, posed now when the graphics card was going to do it
+const void *			VK_SurfaceVertexes( const srfTriangles_t *tri );
+// End of Code Modification - GPU Skinning ///////////////////////////////////////////////////////////
 
 // Code Modification - Mesh LOD //////////////////////////////////////////////////////////////////////
 /*

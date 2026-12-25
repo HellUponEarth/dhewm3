@@ -1,0 +1,130 @@
+#version 460
+// Code Modification - GPU Skinning: poses the vertexes of animated models, what TransformVerts() and
+// R_DeriveTangents() do on the CPU. Pass 0 writes the positions and texture coordinates into the view's dynamic
+// vertex pool, pass 1 the normals and tangents from the posed triangles around each vertex. One workgroup
+// poses 64 vertexes of one mesh (a chunk), so meshes of any size share one dispatch.
+layout( local_size_x = 64 ) in;
+
+const uint DRAWVERT_FLOATS = 15u;
+const uint NONE = 0xffffffffu;
+
+struct SkinJob {
+	uvec4	range;		// first vertex in the dynamic pool, vertex count, first joint, 1 = unsmoothed tangents
+	uvec4	offsets;	// in words of the mesh pool: vertexes, weights, triangles of the vertexes, indexes
+	vec4	parms;		// scale of the weights' offsets
+};
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { SkinJob jobs[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };		// job, first vertex
+layout( std430, set = 0, binding = 2 ) readonly buffer Joints { vec4 joints[]; };		// 3 rows each
+layout( std430, set = 0, binding = 3 ) readonly buffer Meshes { uint meshes[]; };
+layout( std430, set = 0, binding = 384 ) buffer DynamicVertices { float dynamicVertices[]; };
+
+layout( push_constant ) uniform Push {
+	uint	numChunks;
+	uint	groupsPerRow;
+	uint	pass;
+	uint	unused;
+} pc;
+
+vec3 Position( SkinJob job, uint v ) {
+	uint o = ( job.range.x + v ) * DRAWVERT_FLOATS;
+	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
+}
+
+vec2 TexCoord( SkinJob job, uint v ) {
+	uint o = ( job.range.x + v ) * DRAWVERT_FLOATS;
+	return vec2( dynamicVertices[o + 3u], dynamicVertices[o + 4u] );
+}
+
+vec3 SafeNormalize( vec3 v ) {
+	float d = dot( v, v );
+	return d > 1e-30 ? v * inversesqrt( d ) : vec3( 0.0 );
+}
+
+// the triangles around vertex v; tangents only when asked for
+void SumTriangles( SkinJob job, uint v, inout vec3 n, inout vec3 t0, inout vec3 t1 ) {
+	uint record = job.offsets.x + v * 6u;
+	uint first = meshes[record + 3u];
+	uint count = meshes[record + 4u];
+	for ( uint i = 0u; i < count; i++ ) {
+		uint index = job.offsets.w + meshes[job.offsets.z + first + i] * 3u;
+		uint ia = meshes[index], ib = meshes[index + 1u], ic = meshes[index + 2u];
+		vec3 a = Position( job, ia );
+		vec3 d0 = Position( job, ib ) - a;
+		vec3 d1 = Position( job, ic ) - a;
+		vec2 sa = TexCoord( job, ia );
+		vec2 s0 = TexCoord( job, ib ) - sa;
+		vec2 s1 = TexCoord( job, ic ) - sa;
+		n += SafeNormalize( cross( d1, d0 ) );
+		float side = s0.x * s1.y - s0.y * s1.x < 0.0 ? -1.0 : 1.0;
+		t0 += SafeNormalize( d0 * s1.y - d1 * s0.y ) * side;
+		t1 += SafeNormalize( d1 * s0.x - d0 * s1.x ) * side;
+	}
+}
+
+void main() {
+	uint chunkIndex = gl_WorkGroupID.y * pc.groupsPerRow + gl_WorkGroupID.x;
+	if ( chunkIndex >= pc.numChunks ) {
+		return;
+	}
+	uvec2 chunk = chunks[chunkIndex];
+	SkinJob job = jobs[chunk.x];
+	uint v = chunk.y + gl_LocalInvocationID.x;
+	if ( v >= job.range.y ) {
+		return;
+	}
+	bool dominant = job.range.w != 0u;
+	uint record = job.offsets.x + v * ( dominant ? 8u : 6u );
+	uint dst = ( job.range.x + v ) * DRAWVERT_FLOATS;
+
+	if ( pc.pass == 0u ) {
+		uint weights = meshes[record + 2u];
+		uint w = job.offsets.y + ( weights >> 8u ) * 5u;
+		vec3 p = vec3( 0.0 );
+		for ( uint i = 0u; i < ( weights & 255u ); i++, w += 5u ) {
+			vec4 offset = vec4( uintBitsToFloat( meshes[w] ), uintBitsToFloat( meshes[w + 1u] ), uintBitsToFloat( meshes[w + 2u] ), uintBitsToFloat( meshes[w + 3u] ) );
+			offset.xyz *= job.parms.x;
+			uint joint = ( job.range.z + meshes[w + 4u] ) * 3u;
+			p += vec3( dot( joints[joint], offset ), dot( joints[joint + 1u], offset ), dot( joints[joint + 2u], offset ) );
+		}
+		dynamicVertices[dst] = p.x;
+		dynamicVertices[dst + 1u] = p.y;
+		dynamicVertices[dst + 2u] = p.z;
+		dynamicVertices[dst + 3u] = uintBitsToFloat( meshes[record] );
+		dynamicVertices[dst + 4u] = uintBitsToFloat( meshes[record + 1u] );
+		dynamicVertices[dst + 14u] = 0.0;	// the vertex color of an MD5 mesh
+		return;
+	}
+
+	vec3 n = vec3( 0.0 ), t0 = vec3( 0.0 ), t1 = vec3( 0.0 );
+	if ( dominant ) {
+		uint ib = meshes[record + 3u], ic = meshes[record + 4u];
+		vec3 scale = vec3( uintBitsToFloat( meshes[record + 5u] ), uintBitsToFloat( meshes[record + 6u] ), uintBitsToFloat( meshes[record + 7u] ) );
+		vec3 a = Position( job, v );
+		vec3 d0 = Position( job, ib ) - a;
+		vec3 d1 = Position( job, ic ) - a;
+		vec2 sa = TexCoord( job, v );
+		float s0 = TexCoord( job, ib ).y - sa.y;
+		float s1 = TexCoord( job, ic ).y - sa.y;
+		n = scale.z * cross( d1, d0 );
+		t0 = scale.x * ( d0 * s1 - d1 * s0 );
+		t1 = scale.y * cross( t0, n );
+	} else {
+		SumTriangles( job, v, n, t0, t1 );
+		uint partner = meshes[record + 5u];
+		if ( partner != NONE ) {
+			vec3 u0 = vec3( 0.0 ), u1 = vec3( 0.0 );
+			SumTriangles( job, partner, n, u0, u1 );
+		}
+		n = SafeNormalize( n );
+		t0 = SafeNormalize( t0 - dot( t0, n ) * n );
+		t1 = SafeNormalize( t1 - dot( t1, n ) * n );
+	}
+	for ( uint i = 0u; i < 3u; i++ ) {
+		dynamicVertices[dst + 5u + i] = n[i];
+		dynamicVertices[dst + 8u + i] = t0[i];
+		dynamicVertices[dst + 11u + i] = t1[i];
+	}
+}
+// End of Code Modification - GPU Skinning

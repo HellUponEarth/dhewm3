@@ -498,6 +498,11 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 		if ( animated && shape->framesSeen < r_vkLodStableFrames.GetInteger() ) {
 			return NULL;
 		}
+		// Code Modification - GPU Skinning: once per mesh, the simplifier wants the vertexes
+		if ( surf->geo->pose ) {
+			verts = VK_SurfaceVertexes( surf->geo );
+		}
+		// End of Code Modification - GPU Skinning
 		VK_Shape_RequestLods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes, animated );
 		// End of Code Modification - Changing Meshes
 	}

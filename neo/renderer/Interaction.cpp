@@ -293,6 +293,8 @@ static srfTriangles_t *R_CreateLightTris( const idRenderEntityLocal *ent,
 	bool		includeBackFaces;
 	int			faceNum;
 
+	R_MD5_PoseOnCpu( tri );	// Code Modification - GPU Skinning
+
 	tr.pc.c_createLightTris++;
 	c_backfaced = 0;
 	c_distance = 0;
@@ -1013,7 +1015,11 @@ void idInteraction::AddActiveInteraction( void ) {
 			// fog and blend lights. The deferred renderer asks no more than whether an opaque surface is lit at all, and
 			// for a monster that list was cut out again for every light in every frame. It gets the whole surface.
 			if ( entityDef->dynamicModel && sint->lightTris == LIGHT_TRIS_DEFERRED && sint->ambientTris->ambientCache
-				&& sint->shader->Coverage() != MC_TRANSLUCENT && !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) {
+				&& sint->shader->Coverage() != MC_TRANSLUCENT
+				// Code Modification - GPU Skinning: cutting the list out needs the vertexes on the CPU. Fog and blend lights
+				// draw the whole surface instead, their textures leave what is outside the light alone.
+				&& ( sint->ambientTris->pose || ( !vLight->lightShader->IsFogLight() && !vLight->lightShader->IsBlendLight() ) ) ) {
+				// End of Code Modification - GPU Skinning
 				const idMaterial *shader = sint->shader;
 				R_GlobalShaderOverride( &shader );
 				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );

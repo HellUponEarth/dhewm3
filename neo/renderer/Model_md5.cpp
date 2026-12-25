@@ -26,6 +26,10 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include <atomic>	// Code Modification - GPU Skinning: for GpuSkinning.h
+#include <memory>
+#include <vector>
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
@@ -33,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Render Options
 #include "renderer/Model_local.h"
 #include "framework/JobSystem.h" // Code Modification - Job System
+#include "renderer/GpuSkinning.h" // Code Modification - GPU Skinning
 
 static const char *MD5_SnapshotName = "_MD5_Snapshot_";
 
@@ -297,6 +302,10 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 	int i, base;
 	srfTriangles_t *tri;
 
+	if ( surf->geometry ) {
+		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
+	}
+
 	tr.pc.c_deformedSurfaces++;
 	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
 	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
@@ -426,6 +435,7 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 	surf->shader = shader;
 
 	if ( surf->geometry ) {
+		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
 		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
 			R_FreeStaticTriSurfVertexCaches( surf->geometry );
 		} else {
@@ -1032,6 +1042,19 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 			surf->id = i;
 		}
 
+
+		// Code Modification - GPU Skinning: allocate only, the graphics card poses the vertexes
+		std::shared_ptr<md5GpuMesh_t> gpuMesh = R_MD5_GpuMesh( mesh->deformInfo, shader, mesh->scaledWeights, mesh->weightIndex,
+			mesh->numWeights, mesh->texCoords.Ptr() );
+		if ( gpuMesh ) {
+			srfTriangles_t *tri = mesh->PrepareSurfaceForJob( ent, surf, false );
+			R_MD5_PoseOnGpu( tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
+				mesh->scaledWeights, mesh->weightIndex, mesh->numWeights );
+			staticModel->bounds.AddPoint( tri->bounds[0] );
+			staticModel->bounds.AddPoint( tri->bounds[1] );
+			continue;
+		}
+		// End of Code Modification - GPU Skinning
 
 		// Code Modification - Parallel Monsters: allocate now, skinned with all other monsters by R_MD5_EndSkinBatch().
 		// The tangents were left for the main thread, one surface at a time, when the surface was drawn first: the

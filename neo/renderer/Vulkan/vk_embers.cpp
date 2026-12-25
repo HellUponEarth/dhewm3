@@ -517,6 +517,7 @@ void VK_Embers_AddPasses( const viewDef_t *view ) {
 			if ( first + 2 >= geo->numIndexes ) {
 				continue;
 			}
+			R_MD5_PoseOnCpu( geo );	// Code Modification - GPU Skinning
 			const idVec3 &a = geo->verts[geo->indexes[first]].xyz;
 			const idVec3 &b = geo->verts[geo->indexes[first + 1]].xyz;
 			const idVec3 &c = geo->verts[geo->indexes[first + 2]].xyz;

@@ -112,6 +112,13 @@ const int VK_SLOT_GENERATION_SHIFT = 24;
 const int VK_SLOT_GENERATION_MASK = 0x3f;
 const int VK_SLOT_MASK = ( 1 << VK_SLOT_GENERATION_SHIFT ) - 1;
 
+// Code Modification - GPU Skinning
+struct vkPosedGeometry_t {
+	int							geometry;	// index in the view's table
+	const srfTriangles_t *		tri;
+};
+// End of Code Modification - GPU Skinning
+
 static struct {
 	bool							initialized;
 	int								generation;		// of the pools, changes with every shutdown
@@ -149,6 +156,8 @@ static struct {
 	// End of Code Modification - Decal Order
 	std::vector<vkGpuGeometry_t>	geometries;
 	std::vector<idDrawVert>			dynamicVertices;
+	std::vector<vkPosedGeometry_t>	posedGeometry;		// Code Modification - GPU Skinning
+	uint32_t						numPosedVertices;	// after the dynamicVertices in the buffer
 	std::vector<uint32_t>			dynamicIndexes;
 	std::unordered_map<int, int>	slotToGeometry;		// static slot -> index in geometries
 	std::vector<int>				geometrySlots;		// Code Modification - Vulkan Renderer Stage 5: geometries -> static slot, -1 dynamic
@@ -790,7 +799,10 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		return -1;
 	}
 	vertCache_t *block = tri->ambientCache;
-	const void *verts = vertexCache.Position( block );
+	// Code Modification - GPU Skinning: such a surface has no vertexes here. The ways below that need them ask for them.
+	const bool posed = tri->pose != NULL;
+	const void *verts = posed ? (const void *)tri->verts : vertexCache.Position( block );
+	// End of Code Modification - GPU Skinning
 	const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
 	if ( !verts || !indexes ) {
 		return -1;
@@ -809,6 +821,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
 		if ( slot < 0 ) {
+			R_MD5_PoseOnCpu( tri );	// Code Modification - GPU Skinning
 			// Code Modification - Changing Meshes: a dynamic model that came to rest, such as a severed limb, keeps the
 			// plain clusters it had while it moved. Working out meshlets took 46 ms inside the frame for a monster of
 			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
@@ -889,8 +902,20 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	g.flags = VK_GEOMETRY_DYNAMIC | VK_GEOMETRY_LINEAR;
 	g.numMeshlets = ( numIndexes / 3 + VK_LINEAR_TRIS - 1 ) / VK_LINEAR_TRIS;
 	VK_SetGeometryBounds( g, tri->bounds );
+	// Code Modification - GPU Skinning: the posed vertexes come after all others, so nothing is uploaded for them;
+	// VK_PlacePosedGeometry() sets the first vertex when the number of the others is known
+	const bool gpuPose = posed && freshAnimated && VK_Skin_Accept( tri );
+	if ( gpuPose ) {
+		vkPosedGeometry_t p;
+		p.geometry = (int)vks.geometries.size();
+		p.tri = tri;
+		vks.posedGeometry.push_back( p );
+	} else {
+	R_MD5_PoseOnCpu( tri );
+	// End of Code Modification - GPU Skinning
 	const idDrawVert *v = (const idDrawVert *)verts;
 	vks.dynamicVertices.insert( vks.dynamicVertices.end(), v, v + tri->numVerts );
+	}	// Code Modification - GPU Skinning
 	// Code Modification - Cheaper Monsters
 	if ( lodIndexes ) {
 		vks.dynamicIndexes.insert( vks.dynamicIndexes.end(), lodIndexes, lodIndexes + numIndexes );
@@ -934,6 +959,39 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 ================================================================================================
 */
 
+// Code Modification - GPU Skinning
+static void VK_PlacePosedGeometry( void ) {
+	const uint32_t base = (uint32_t)vks.dynamicVertices.size();
+	vks.numPosedVertices = 0;
+	for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
+		vkGpuGeometry_t &g = vks.geometries[vks.posedGeometry[i].geometry];
+		g.firstVertex = base + vks.numPosedVertices;
+		vks.numPosedVertices += g.numVerts;
+		VK_Skin_AddJob( vks.posedGeometry[i].tri, g.firstVertex );
+	}
+}
+
+bool VK_Scene_PosedMesh( const drawSurf_t *surf, uint32_t &firstVertex, uint32_t &firstIndex, uint32_t &numIndexes ) {
+	if ( vks.posedGeometry.empty() || !surf->geo->pose ) {
+		return false;
+	}
+	std::unordered_map<const vertCache_t *, int>::const_iterator it = vks.freshAnimated.find( surf->geo->ambientCache );
+	if ( it == vks.freshAnimated.end() ) {
+		return false;
+	}
+	for ( size_t i = 0; i < vks.posedGeometry.size(); i++ ) {
+		if ( vks.posedGeometry[i].geometry == it->second ) {
+			const vkGpuGeometry_t &g = vks.geometries[it->second];
+			firstVertex = g.firstVertex;
+			firstIndex = g.firstIndex;
+			numIndexes = g.numIndexes;
+			return true;
+		}
+	}
+	return false;		// it came from the CPU after all
+}
+// End of Code Modification - GPU Skinning
+
 // graphics queue: copies this view's tables and dynamic geometry into GPU buffers
 static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vks.instanceBuffer, vks.instances.data(), vks.instances.size() * sizeof( vkGpuInstance_t ) );
@@ -941,9 +999,12 @@ static void VK_SceneUploadPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vks.geometryBuffer, vks.geometries.data(), vks.geometries.size() * sizeof( vkGpuGeometry_t ) );
 	if ( !vks.dynamicVertices.empty() ) {
 		cmd->writeBuffer( vks.dynamicVertexBuffer, vks.dynamicVertices.data(), vks.dynamicVertices.size() * sizeof( idDrawVert ) );
+	}
+	if ( !vks.dynamicIndexes.empty() ) {	// Code Modification - GPU Skinning: there may be indexes only
 		cmd->writeBuffer( vks.dynamicIndexBuffer, vks.dynamicIndexes.data(), vks.dynamicIndexes.size() * sizeof( uint32_t ) );
 	}
 	VK_Deform_Record( cmd );	// Code Modification - GPU Deformation: fills the deformed copies' vertexes
+	VK_Skin_Record( cmd );		// Code Modification - GPU Skinning: the same for animated models
 }
 
 /*
@@ -1425,6 +1486,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// Code Modification - GPU Deformation
 	vks.deformedGeometry.clear();
 	VK_Deform_BeginView();
+	// Code Modification - GPU Skinning
+	vks.posedGeometry.clear();
+	vks.numPosedVertices = 0;
+	VK_Skin_BeginView();
+	// End of Code Modification - GPU Skinning
 	// End of Code Modification - GPU Deformation
 	// Code Modification - Mesh LOD
 	vks.lodGeometry.clear();
@@ -1667,6 +1733,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// End of Code Modification - Vulkan Renderer Stage 5
 
 	VK_Relief_EndView();	// Code Modification - Texture Relief
+	VK_PlacePosedGeometry();	// Code Modification - GPU Skinning
 
 	// remember this frame's transforms; entities gone for a while are dropped
 	// Code Modification - Vulkan Renderer Stage 6: the history view only
@@ -1699,6 +1766,12 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	if ( r_vkShowScene.GetBool() && VK_Lod_Surfaces() > 0 ) {	// Code Modification - Cheaper Monsters: streamed levels are not in lodGeometry
 		common->Printf( "GPU scene: %d simplified surfaces\n", VK_Lod_Surfaces() );
 	}
+	// Code Modification - GPU Skinning
+	if ( r_vkShowScene.GetBool() && VK_Skin_ViewSurfaces() > 0 ) {
+		common->Printf( "GPU scene: %d surfaces, %u vertexes posed on the graphics card, mesh pool %.1f MB\n",
+			VK_Skin_ViewSurfaces(), vks.numPosedVertices, VK_Skin_PoolBytes() / ( 1024.0f * 1024.0f ) );
+	}
+	// End of Code Modification - GPU Skinning
 	if ( r_vkShowScene.GetBool() ) {
 		common->Printf( "GPU scene: %d instances, %d geometries, %d meshlets, %d visible, static pools %.1f MB, dynamic %.1f MB\n",
 			vks.stats.numInstances, vks.stats.numGeometries, vks.stats.numMeshlets, vks.stats.visibleInstances,
@@ -1714,10 +1787,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	VK_EnsureBuffer( vks.surfaceBuffer, "scene surfaces", numInstances * sizeof( vkGpuSurface_t ), sizeof( vkGpuSurface_t ), false, false, false );	// Code Modification - Vulkan Renderer Stage 4
 	VK_EnsureBuffer( vks.geometryBuffer, "scene geometries", vks.geometries.size() * sizeof( vkGpuGeometry_t ), sizeof( vkGpuGeometry_t ), false, false, false );
 	// Code Modification - GPU Deformation: deform.comp writes the dynamic pool (UAV)
-	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", vks.dynamicVertices.size() * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
+	VK_EnsureBuffer( vks.dynamicVertexBuffer, "scene dynamic vertices", ( vks.dynamicVertices.size() + vks.numPosedVertices ) * sizeof( idDrawVert ), sizeof( idDrawVert ), true, false, true );
 	// End of Code Modification - GPU Deformation
 	VK_EnsureBuffer( vks.dynamicIndexBuffer, "scene dynamic indexes", vks.dynamicIndexes.size() * sizeof( uint32_t ), sizeof( uint32_t ), false, true, false );
 	VK_Deform_PrepareView( view, vks.staticVertices, vks.dynamicVertexBuffer );	// Code Modification - GPU Deformation
+	VK_Skin_PrepareView( vks.dynamicVertexBuffer );	// Code Modification - GPU Skinning
 	return VK_Graph_AddPass( "scene upload", VKQ_GRAPHICS, VK_SceneUploadPass, NULL );
 }
 

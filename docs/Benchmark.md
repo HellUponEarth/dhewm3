@@ -17,6 +17,6 @@ Measures what each drawing step costs the graphics card in the heavy places of a
   numbers show the full cost. The settings are not changed, nothing has to be put back.
 - **Lines in brackets** are a part of another line, or work that runs beside the rest (async compute). They are not in
   the total. Taking them splits the last drawing step into pieces, which can add a little time to it.
-- Every view is measured for `com_benchmarkFrames` frames (default 60) after `com_benchmarkSettle` frames (60) to settle. `com_benchmarkShots 1` saves a picture of each view.
+- Every view is measured for `com_benchmarkFrames` frames (default 60) after `com_benchmarkSettle` frames (60) to settle. `com_benchmarkShots 1` saves a picture of each view. `com_benchmarkQuit 1` closes the game after the last view.
 
 `r_vkPassTimes <frames>` prints the same list to the console while playing.

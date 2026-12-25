@@ -835,6 +835,29 @@ point. Static and skinned meshes alike (the levels are index lists over the same
 uses the same level, so shadows match. The view weapon is never simplified. Levels cost static index pool memory, at
 most the original's index count again. `r_vkShowScene 1` prints the simplified surfaces.
 
+## GPU skinning
+
+Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the default; `0` = the original skinning on the CPU).
+
+- The front end keeps the joints with the surface (`srfTriangles_t::pose`) and sets its bounds from the joints. `skin.comp` writes the posed vertexes into the view's dynamic vertex pool, where rasterization and the BLAS refits read them.
+- The normals and tangents come from the posed triangles, with the same formulas as `R_DeriveTangents()`, so the shading stays the same.
+- `tri->verts` of such a surface is out of date. Code that reads it calls `R_MD5_PoseOnCpu()` first, which skins once per pose. Bullet traces and new wounds do; overlays ask for single vertexes (`R_MD5_PosedVertex()`).
+- Translucent surfaces, GUIs and materials with a deform stay on the CPU, as do models the game instantiates for itself.
+- A mesh is packed after a few uses. The pool for the meshes starts at 4 MB and needs about 3 MB for a mesh of 50,000 triangles. `r_vkShowScene 1` prints how much was posed.
+
+## Performance options
+
+| Cvar | Default | What it does |
+|---|---|---|
+| `r_vkClusterLod` | 1 | Distant level geometry and large props are drawn from coarser clusters of triangles. `r_vkClusterLodPixels` is the allowed error in pixels, `r_vkShowClusterLod 1` shows the levels. |
+| `r_vkHalfResParticles` | 1 | Smoke, particles and other translucent layers that cover much of the screen are drawn at half resolution. |
+| `r_vkGlassSharedRays` | 1 | Neighbouring pixels of glass share their reflection rays. |
+| `r_vkShadowMemory` | 1 | Pixels that are fully lit or fully in shadow for a light trace fewer shadow rays. |
+| `r_vkBlasCompact` | 1 | Static ray tracing data is compacted after it was built. Not archived. |
+| `r_vkOpacityMicromaps` | 0 | Rays through grates and fences skip most alpha tests on cards with `VK_EXT_opacity_micromap`. Needs a restart. Not tested on real hardware yet. |
+| `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. |
+| `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
+
 ## Stage 12 (cutover): what changed
 
 The Vulkan renderer is now the only renderer. Before the OpenGL renderer was deleted, the features that
@@ -936,6 +959,9 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
+* `vk_skin.cpp`, `neo/renderer/GpuSkinning.cpp`: skinning of animated models in a compute shader.
+* `vk_fsr.cpp`, `neo/libs/fsr3upscaler`: FSR 3.1 upscaling (AMD FidelityFX SDK shader headers, MIT, `LICENSE.txt`).
+* `vk_clusterlod.cpp`, `vk_halfres.cpp`, `vk_blascompact.cpp`, `vk_micromap.cpp`: cluster LOD, half resolution translucency, BLAS compaction, opacity micromaps.
 * `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).

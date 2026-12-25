@@ -415,6 +415,7 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 	// End of Code Modification - Texture Relief
 
 	R_FreeStaticTriSurfVertexCaches( tri );
+	R_MD5_FreePose( tri );	// Code Modification - GPU Skinning
 
 	if ( tri->verts != NULL ) {
 		// R_CreateLightTris points tri->verts at the verts of the ambient surface
@@ -574,6 +575,7 @@ This only duplicates the indexes and verts, not any of the derived data.
 srfTriangles_t *R_CopyStaticTriSurf( const srfTriangles_t *tri ) {
 	srfTriangles_t	*newTri;
 
+	R_MD5_PoseOnCpu( tri );	// Code Modification - GPU Skinning
 	newTri = R_AllocStaticTriSurf();
 	R_AllocStaticTriSurfVerts( newTri, tri->numVerts );
 	R_AllocStaticTriSurfIndexes( newTri, tri->numIndexes );
@@ -2327,6 +2329,7 @@ R_FreeDeformInfo
 ===================
 */
 void R_FreeDeformInfo( deformInfo_t *deformInfo ) {
+	R_MD5_ForgetDeformInfo( deformInfo );	// Code Modification - GPU Skinning
 	if ( deformInfo->indexes != NULL ) {
 		triIndexAllocator.Free( deformInfo->indexes );
 	}

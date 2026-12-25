@@ -1284,6 +1284,13 @@ void R_MD5_BeginSkinBatch( void );
 void R_MD5_QueueSkinning( bool queue );
 void R_MD5_EndSkinBatch( void );
 // End of Code Modification - Parallel Monsters
+// Code Modification - GPU Skinning (GpuSkinning.cpp)
+void R_MD5_AllowGpuPoses( bool allow );
+void R_MD5_PoseOnCpu( const srfTriangles_t *tri );		// before anything reads tri->verts of an animated model
+idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum );
+void R_MD5_FreePose( srfTriangles_t *tri );
+void R_MD5_ForgetDeformInfo( const struct deformInfo_s *deform );
+// End of Code Modification - GPU Skinning
 
 viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def );
 viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def );

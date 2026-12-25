@@ -157,6 +157,8 @@ void idRenderModelOverlay::CreateOverlay( const idRenderModel *model, const idPl
 		}
 
 
+		R_MD5_PoseOnCpu( stri );	// Code Modification - GPU Skinning
+
 		byte *cullBits = (byte *)_alloca16( stri->numVerts * sizeof( cullBits[0] ) );
 		idVec2 *texCoords = (idVec2 *)_alloca16( stri->numVerts * sizeof( texCoords[0] ) );
 
@@ -356,7 +358,7 @@ void idRenderModelOverlay::AddOverlaySurfacesToModel( idRenderModel *baseModel )
 					staticModel->DeleteSurfaceWithId( newSurf->id );
 					return;
 				}
-				newTri->verts[numVerts].xyz = baseSurf->geometry->verts[overlayVert->vertexNum].xyz;
+				newTri->verts[numVerts].xyz = R_MD5_PosedVertex( baseSurf->geometry, overlayVert->vertexNum );	// Code Modification - GPU Skinning
 				numVerts++;
 			}
 		}

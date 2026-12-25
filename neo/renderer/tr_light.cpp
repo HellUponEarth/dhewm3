@@ -81,6 +81,14 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 	if ( tri->ambientCache ) {
 		return true;
 	}
+	// Code Modification - GPU Skinning: the vertexes are made on the graphics card. The block only stands for the pose,
+	// so it is as small as possible; the back end asks R_MD5_PoseOnCpu() in the cases where it needs the vertexes.
+	if ( tri->pose ) {
+		static byte token[16];
+		vertexCache.Alloc( token, sizeof( token ), &tri->ambientCache );
+		return tri->ambientCache != NULL;
+	}
+	// End of Code Modification - GPU Skinning
 	// we are going to use it for drawing, so make sure we have the tangents and normals
 	if ( needsLighting && !tri->tangentsCalculated ) {
 		R_DeriveTangents( tri );
@@ -1237,7 +1245,9 @@ static idRenderModel *R_BuildDynamicModel( idRenderEntityLocal *def, bool deferS
 
 		// instantiate the snapshot of the dynamic model, possibly reusing memory from the cached snapshot
 		R_MD5_QueueSkinning( deferSkinning );		// Code Modification - Parallel Monsters
+		R_MD5_AllowGpuPoses( true );				// Code Modification - GPU Skinning
 		def->cachedDynamicModel = model->InstantiateDynamicModel( poseParms, tr.viewDef, def->cachedDynamicModel );	// Code Modification - Uncapped Frame Rate
+		R_MD5_AllowGpuPoses( false );				// Code Modification - GPU Skinning
 		R_MD5_QueueSkinning( false );				// Code Modification - Parallel Monsters
 
 		if ( def->cachedDynamicModel ) {
