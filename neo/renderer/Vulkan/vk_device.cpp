@@ -64,6 +64,12 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 vkState_t vkr;
 
+// Code Modification - HDR Output
+idCVar r_vkHDROutput( "r_vkHDROutput", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"send HDR to the monitor when it is in HDR mode: lamps, fire and sparks shine brighter than white, the rest of the picture stays as dark as it is" );
+idCVar r_vkHDRPaperWhite( "r_vkHDRPaperWhite", "200", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits", 80, 500 );
+idCVar r_vkHDRPeak( "r_vkHDRPeak", "800", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: the brightest the monitor can show, in nits", 200, 4000 );
+// End of Code Modification - HDR Output
 idCVar r_vkValidation( "r_vkValidation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)" );
 idCVar r_vkAsyncCompute( "r_vkAsyncCompute", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -344,6 +350,12 @@ static bool VK_CreateInstance( void ) {
 	if ( debugUtils ) {
 		native.instanceExtensions.Append( VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
 	}
+
+	// Code Modification - HDR Output: without it the driver doesn't list the HDR formats
+	if ( VK_HasExtension( available, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME ) ) {
+		native.instanceExtensions.Append( VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME );
+	}
+	// End of Code Modification - HDR Output
 
 	idList<const char *> layers;
 	if ( r_vkValidation.GetBool() ) {
@@ -912,6 +924,25 @@ static bool VK_CreateSwapchain( void ) {
 		}
 	}
 
+	// Code Modification - HDR Output: only offered while the monitor is in HDR mode (Windows display settings)
+	vkr.hdrOutput = 0;
+	if ( r_vkHDROutput.GetBool() ) {
+		for ( size_t i = 0; i < formats.size(); i++ ) {
+			if ( formats[i].format == vk::Format::eA2B10G10R10UnormPack32 && formats[i].colorSpace == vk::ColorSpaceKHR::eHdr10St2084EXT ) {
+				format = formats[i];
+				vkr.hdrOutput = 1;
+				break;
+			}
+			if ( !vkr.hdrOutput && formats[i].format == vk::Format::eR16G16B16A16Sfloat && formats[i].colorSpace == vk::ColorSpaceKHR::eExtendedSrgbLinearEXT ) {
+				format = formats[i];
+				vkr.hdrOutput = 2;
+			}
+		}
+		common->Printf( vkr.hdrOutput ? "HDR output: %s\n" : "HDR output: the monitor isn't in HDR mode%s\n", vkr.hdrOutput == 1 ? "HDR10" : ( vkr.hdrOutput ? "scRGB" : "" ) );
+	}
+	r_vkHDROutput.ClearModified();
+	// End of Code Modification - HDR Output
+
 	std::vector<vk::PresentModeKHR> modes = native.physicalDevice.getSurfacePresentModesKHR( native.surface );
 	vk::PresentModeKHR mode = vk::PresentModeKHR::eFifo;
 	for ( size_t i = 0; i < modes.size(); i++ ) {
@@ -962,6 +993,11 @@ static bool VK_CreateSwapchain( void ) {
 	std::vector<vk::Image> images = native.device.getSwapchainImagesKHR( native.swapchain );
 	vkr.numSwapImages = Min( (int)images.size(), VK_MAX_SWAPCHAIN_IMAGES );
 	vkr.swapFormat = format.format == vk::Format::eB8G8R8A8Unorm ? nvrhi::Format::BGRA8_UNORM : nvrhi::Format::RGBA8_UNORM;
+	// Code Modification - HDR Output
+	if ( vkr.hdrOutput ) {
+		vkr.swapFormat = vkr.hdrOutput == 1 ? nvrhi::Format::R10G10B10A2_UNORM : nvrhi::Format::RGBA16_FLOAT;
+	}
+	// End of Code Modification - HDR Output
 	vkr.swapWidth = extent.width;
 	vkr.swapHeight = extent.height;
 	for ( int i = 0; i < vkr.numSwapImages; i++ ) {
@@ -1401,7 +1437,7 @@ void VK_FlushFrameList( void ) {
 }
 
 static bool VK_AcquireImage( void ) {
-	if ( native.swapInterval != native.createdSwapInterval ) {
+	if ( native.swapInterval != native.createdSwapInterval || r_vkHDROutput.IsModified() ) {	// Code Modification - HDR Output
 		native.swapchainDirty = true;
 	}
 	int w = 0, h = 0;

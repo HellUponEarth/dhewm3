@@ -1720,6 +1720,7 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
 	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
+	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	// Code Modification - Scarier Visuals
@@ -1762,6 +1763,9 @@ static CVarOption videoOptionsImmediately[] = {
 	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkSharpen", "Sharpen (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkHDROutput", "HDR Monitor Output (Windows HDR must be on)", OT_BOOL ),
+	CVarOption( "r_vkHDRPaperWhite", "HDR: Brightness of White (nits)", OT_INT, 80, 500 ),
+	CVarOption( "r_vkHDRPeak", "HDR: Brightest the Monitor Can Show (nits)", OT_INT, 200, 2000 ),
 	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),

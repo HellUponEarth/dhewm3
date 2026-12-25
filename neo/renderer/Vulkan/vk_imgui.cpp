@@ -196,8 +196,8 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 
 			pc.texInfo[0] = tex.slot;
 			pc.texInfo[1] = tex.sampler;
-			pc.texInfo[2] = 0;
-			pc.texInfo[3] = 0;
+			pc.texInfo[2] = vkr.hdrOutput;	// Code Modification - HDR Output
+			pc.texInfo[3] = r_vkHDRPaperWhite.GetInteger();
 			cmd->setPushConstants( &pc, sizeof( pc ) );
 
 			nvrhi::DrawArguments args;

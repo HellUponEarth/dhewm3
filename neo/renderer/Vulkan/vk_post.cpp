@@ -285,6 +285,8 @@ static struct {
 	bool							active;
 	int								sceneRect[4];		// top down
 	int								outRect[4];			// top down
+	uint64_t						tonedSerial;		// Code Modification - HDR Output: the frame that toned belongs to
+	int								tonedRect[4];
 	float							jitter[2];			// render uv, top down
 	int								current;			// history[current] is written this frame
 	bool							useBlur;			// motion blur runs: later passes read its output
@@ -797,6 +799,16 @@ bool VK_Post_Active( void ) {
 	return vkpp.active;
 }
 
+// Code Modification - HDR Output
+nvrhi::ITexture *VK_Post_TonedView( int rect[4] ) {
+	if ( vkpp.tonedSerial != vkr.frameSerial || r_vkToneMap.GetInteger() != 2 ) {
+		return NULL;	// other tone curves can't be undone
+	}
+	memcpy( rect, vkpp.tonedRect, sizeof( vkpp.tonedRect ) );
+	return vkpp.toned;
+}
+// End of Code Modification - HDR Output
+
 void VK_Post_SceneRect( int rect[4] ) {
 	memcpy( rect, vkpp.sceneRect, sizeof( vkpp.sceneRect ) );
 }
@@ -943,6 +955,10 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit ) {
 	}
 
 	int outW = vkpp.outRect[2], outH = vkpp.outRect[3];
+	// Code Modification - HDR Output
+	vkpp.tonedSerial = vkr.frameSerial;
+	memcpy( vkpp.tonedRect, vkpp.outRect, sizeof( vkpp.tonedRect ) );
+	// End of Code Modification - HDR Output
 	// bloom levels while the smallest stays at least 2 pixels
 	int bloomLevels = 0;
 	if ( r_vkBloom.GetFloat() > 0.0f ) {

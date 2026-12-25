@@ -186,6 +186,7 @@ typedef struct {
 	nvrhi::TextureHandle		swapTextures[VK_MAX_SWAPCHAIN_IMAGES];
 	nvrhi::FramebufferHandle	swapFramebuffers[VK_MAX_SWAPCHAIN_IMAGES];
 	nvrhi::Format				swapFormat;
+	int							hdrOutput;		// Code Modification - HDR Output: 0 = normal monitor, 1 = HDR10, 2 = scRGB
 	int							swapWidth, swapHeight;
 	int							swapIndex;		// acquired image, -1 = none
 
@@ -1281,6 +1282,7 @@ void					VK_Post_Shutdown( void );
 // resolution into VK_Post_SceneRect() and its projection matrix carries this frame's jitter.
 bool					VK_Post_BeginView( const viewDef_t *view, bool historyView );
 bool					VK_Post_Active( void );
+nvrhi::ITexture *		VK_Post_TonedView( int rect[4] );	// Code Modification - HDR Output: this frame's tone mapped 3D view, NULL = none
 void					VK_Post_SceneRect( int rect[4] );	// top down, in the window framebuffer
 // after all of the view's surfaces: temporal upscale and the post chain into the view's area
 void					VK_Post_Resolve( nvrhi::ICommandList *cmd, bool lit );
@@ -1323,6 +1325,12 @@ void					VK_GI_LightGridItems( nvrhi::BindingSetDesc &desc );	// the world light
 */
 
 void					VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width, int height );
+
+// Code Modification - HDR Output
+extern idCVar r_vkHDROutput;
+extern idCVar r_vkHDRPaperWhite;
+extern idCVar r_vkHDRPeak;
+// End of Code Modification - HDR Output
 
 #endif // __VK_LOCAL_H__
 // End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////
