@@ -1757,6 +1757,10 @@ void	R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( vo
 void	R_RenderThread_Sync( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
+// Code Modification - Cinematic Threading: true while frames are handed to the render thread (r_renderThread as
+// applied at the last EndFrame), also when the main thread ends up running one of these back ends itself
+bool	R_RenderThread_Pipelined( void );
+// End of Code Modification - Cinematic Threading
 bool	R_RenderThread_IsCurrent( void );
 // true on every thread but the main one, once the renderer is initialized
 bool	R_RenderThread_IsForeign( void );

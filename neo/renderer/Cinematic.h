@@ -87,6 +87,13 @@ public:
 
 	// closes the file and frees all allocated memory
 	virtual void		ResetTime(int time);
+
+	// Code Modification - Cinematic Threading: the frame the last ImageForTime() call returned, without decoding.
+	// The decoder has no lock (all videos share its file and codebook buffers), so with r_renderThread 1 the
+	// back end only reads what the main thread decoded for it. Keep this last: the game DLL calls ResetTime()
+	// through the vtable. Classes with a thread safe ImageForTime() don't need their own version.
+	virtual cinData_t	LatestImage( int milliseconds ) { return ImageForTime( milliseconds ); }
+	// End of Code Modification - Cinematic Threading
 };
 
 /*

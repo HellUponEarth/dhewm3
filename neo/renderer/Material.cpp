@@ -3067,6 +3067,14 @@ idMaterial::UpdateCinematic
 =============
 */
 void idMaterial::UpdateCinematic( int time ) const {
+	// Code Modification - Cinematic Threading: guis call this from the game tics, while the render thread draws the
+	// last frame. Both decoded videos into the same buffers and crashed (Mars City reception). With r_renderThread 0
+	// the back end is idle by then, backEnd.viewDef is NULL and nothing is decoded here either: every video on
+	// screen gets its frame in R_RenderThread_Prepass().
+	if ( R_RenderThread_Pipelined() ) {
+		return;
+	}
+	// End of Code Modification - Cinematic Threading
 	if ( !stages || !stages[0].texture.cinematic || !backEnd.viewDef ) {
 		return;
 	}
