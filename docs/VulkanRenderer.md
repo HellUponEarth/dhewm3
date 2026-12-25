@@ -66,6 +66,15 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
 | `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
+| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before. Can be switched while playing. |
+| `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
+| `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
+| `r_vkGIScreenTrace` / `r_vkGIImportance` / `r_vkGIProbeFilter` / `r_vkGIProbeFrames` | `1` / `1` / `1` / `8` | Mode 1: depth buffer before the ray tracing world, more rays towards last frame's light, neighboring probes share rays, most frames a probe averages. |
+| `r_vkGIReact` / `r_vkGIRelocate` | `1` / `1` | Mode 1: update bounce light at once near lights that change; volume probes in or at a wall step aside. |
+| `r_vkGIWorld` / `r_vkGIWorldDistance` | `1` / `1024` | Mode 1: keep surroundings the camera doesn't see in the ray tracing world, so bounce light doesn't change when you turn, and how far. |
+| `r_vkGIReference` | `0` | Brute force bounce light that converges while the camera stands still (ground truth, very slow, not saved). |
+| `r_vkShowGI` | `0` | `1` bounce light alone, `2` screen probes, `3` what they see, `4` cache cells, `5` ray lengths, `6` ray ends (red screen, green world), `7` averaged frames. |
+| `r_vkReflLumen` | `1` | With mode 1: sharper, steadier ray traced reflections; rough surfaces reflect the probes' light. |
 | `r_vkGIAsync` | `1` | Run the GI world passes and the fog on the async compute queue (with `r_vkAsyncCompute`). |
 | `r_vkGIResolution` | `2` | Pixels per final gather ray in x and y (`1` full resolution, `2` a quarter of the rays, `4` a sixteenth). |
 | `r_vkGIRayLength` | `2048` | Length of the final gather rays (world units). |
@@ -413,6 +422,26 @@ froxel's injected light and the integrated fog.
 Not yet: the gather has no screen space step and the ray tracing world only holds what the view and its
 lights see (portal culled), so far rooms are missing from the GI; translucent surfaces and particles get
 no GI or fog; the sky is not fogged.
+
+### Screen probes (`r_vkGIMode 1`)
+
+The irradiance volumes, the radiance cache and the light grid stay; the final gather and the reflections change:
+
+* A min/max depth pyramid, then a probe per 16x16 pixel tile plus extra ones where the tile's probe doesn't fit
+  (edges, thin things). Each traces 8x8 octahedral rays, more of them towards last frame's light.
+* A ray tries the depth pyramid, then the ray tracing world, then the volumes. Hits read the radiance cache.
+* Probes share rays with neighbors on the same surface, keep a history, and each pixel blends the probes around
+  it into the same spherical harmonics as mode 0, so the lighting pass doesn't change.
+* Changed lights shorten the histories around them. The surroundings the camera doesn't see are in the ray
+  tracing world with their own instance masks (64 and 128: **all 8 mask bits are used now**).
+* Reflections sample the visible GGX normals, read textures at the hit, reproject by the reflected image's depth
+  and fall back to the probes' light on rough surfaces.
+
+Relative cost on the software rasterizer (960x540, 24 lights, not a GPU): GI gather 99 ms against 48 ms in mode 0,
+GI world passes 49 against 44, reflections 17 against 12. Compare with `r_vkPassTimes` on real hardware.
+
+Not done: Lumen's surface cache cards (the hash cache serves instead), a far field, front layer translucency,
+traversal step counts (ray queries don't expose them), and monsters out of the camera's sight.
 
 ## Stage 7b (particle collisions): what works
 

@@ -85,4 +85,97 @@ vec3 MirroredLightingAt( vec3 p, vec3 n, uint maxShadowed ) {
 	return total;
 }
 // End of Code Modification - Glass Reflections
+
+// Code Modification - Lumen GI: the same with a better use of the shadow rays. The loops above trace the first lights of
+// the list and drop the rest, so in a room with five lamps the one next to the wall could be the one that is missing.
+// Here the brightest maxShadowed - 1 get their rays; the last ray goes to one of the others, picked at random by
+// brightness and weighted by how unlikely the pick was, which on average is the light of all of them. Reads the
+// lights of the surroundings too. pick: a random number.
+const uint GI_BEST_LIGHTS = 8u;
+
+vec3 BestLightingAt( vec3 p, vec3 n, uint maxShadowed, float pick ) {
+	int cell = LightGridCell( p );
+	if ( cell < 0 ) {
+		return vec3( 0.0 );
+	}
+	uint base = uint( cell ) * ( gc.gridParams.y + 1u );
+	uint viewCount = lightGrid[base];
+	uint count = viewCount + ( gc.gridParams.w > 0u ? lightGrid[GridWorldCount( uint( cell ) )] : 0u );
+	uint budget = clamp( maxShadowed, 1u, GI_BEST_LIGHTS );
+	vec4 kept[GI_BEST_LIGHTS];		// a: brightness
+	uint keptLight[GI_BEST_LIGHTS];
+	uint numKept = 0u;
+	vec3 total = vec3( 0.0 );
+	float otherSum = 0.0;
+	vec4 picked = vec4( 0.0 );
+	uint pickedLight = 0u;
+	for ( uint i = 0u; i < count; i++ ) {
+		uint li = i < viewCount ? lightGrid[base + 1u + i] : lightGrid[base + gc.gridParams.y - ( i - viewCount )];
+		Light l = lights[li];
+		vec3 light = LightColorAt( l, p );
+		if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+			continue;
+		}
+		if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
+			total += light;
+			continue;
+		}
+		float nl = dot( n, normalize( l.origin.xyz - p ) );
+		if ( nl <= 0.0 ) {
+			continue;
+		}
+		light *= nl;
+		if ( ( l.flags & LIGHT_NO_SHADOWS ) != 0u || ( lc.options.x & LIGHTING_SHADOWS ) == 0u ) {
+			total += light;
+			continue;
+		}
+		vec4 candidate = vec4( light, max( light.r, max( light.g, light.b ) ) );
+		if ( numKept < budget ) {
+			kept[numKept] = candidate;
+			keptLight[numKept] = li;
+			numKept++;
+			continue;
+		}
+		uint weakest = 0u;
+		for ( uint k = 1u; k < numKept; k++ ) {
+			weakest = kept[k].w < kept[weakest].w ? k : weakest;
+		}
+		if ( candidate.w > kept[weakest].w ) {
+			vec4 swapColor = kept[weakest];
+			uint swapLight = keptLight[weakest];
+			kept[weakest] = candidate;
+			keptLight[weakest] = li;
+			candidate = swapColor;
+			li = swapLight;
+		}
+		otherSum += candidate.w;
+		float chance = candidate.w / otherSum;
+		if ( pick < chance ) {
+			picked = candidate;
+			pickedLight = li;
+			pick /= chance;
+		} else {
+			pick = ( pick - chance ) / max( 1.0 - chance, 1e-6 );
+		}
+	}
+	if ( otherSum > 0.0 ) {
+		// one light more than rays: the weakest kept one shares the last ray with the others
+		uint weakest = 0u;
+		for ( uint k = 1u; k < numKept; k++ ) {
+			weakest = kept[k].w < kept[weakest].w ? k : weakest;
+		}
+		otherSum += kept[weakest].w;
+		if ( pick >= kept[weakest].w / otherSum ) {
+			kept[weakest] = picked;
+			keptLight[weakest] = pickedLight;
+		}
+		kept[weakest].rgb *= otherSum / max( kept[weakest].w, 1e-6 );
+	}
+	for ( uint k = 0u; k < numKept; k++ ) {
+		uint mask = ShadowMaskOfLight( lights[keptLight[k]].flags );
+		total += kept[k].rgb * TraceShadowMask( p, lights[keptLight[k]].origin.xyz, mask == RT_MASK_SHADOW ? gc.cacheParams3.w : mask );
+	}
+	return total;
+}
+// End of Code Modification - Lumen GI
 // End of Code Modification - Vulkan Renderer Stage 7

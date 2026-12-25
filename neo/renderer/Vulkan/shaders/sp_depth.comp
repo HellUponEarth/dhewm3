@@ -1,0 +1,49 @@
+#version 460
+// Code Modification - Lumen GI: the pyramid the screen traces walk through: the nearest surface of 2x2, 4x4, 8x8 and 16x16
+// pixels as 1 / view distance, which is linear on screen (0 = nothing there). The culling pass has a pyramid of
+// the farthest depth; a ray needs the nearest one to know that a block is empty.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 384, r32f ) uniform writeonly image2D level0;
+layout( set = 0, binding = 385, r32f ) uniform writeonly image2D level1;
+layout( set = 0, binding = 386, r32f ) uniform writeonly image2D level2;
+layout( set = 0, binding = 387, r32f ) uniform writeonly image2D level3;
+
+shared float nearest[8][8];
+
+void main() {
+	uvec2 l = gl_LocalInvocationID.xy;
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = ivec2( lc.renderSize.xy );
+	float k = 0.0;
+	for ( int i = 0; i < 4; i++ ) {
+		ivec2 px = g * 2 + ivec2( i & 1, i >> 1 );
+		if ( all( lessThan( px, size ) ) && texelFetch( ids, px, 0 ).r != VIS_EMPTY ) {
+			k = max( k, 1.0 / max( texelFetch( viewDepth, px, 0 ).r, 0.1 ) );
+		}
+	}
+	nearest[l.y][l.x] = k;
+	imageStore( level0, g, vec4( k ) );
+	for ( uint s = 1u; s < 8u; s *= 2u ) {
+		barrier();
+		if ( all( equal( l % ( s * 2u ), uvec2( 0u ) ) ) ) {
+			k = max( max( nearest[l.y][l.x], nearest[l.y][l.x + s] ), max( nearest[l.y + s][l.x], nearest[l.y + s][l.x + s] ) );
+			nearest[l.y][l.x] = k;
+			ivec2 at = g / int( s * 2u );
+			if ( s == 1u ) {
+				imageStore( level1, at, vec4( k ) );
+			} else if ( s == 2u ) {
+				imageStore( level2, at, vec4( k ) );
+			} else {
+				imageStore( level3, at, vec4( k ) );
+			}
+		}
+	}
+}
+// End of Code Modification - Lumen GI

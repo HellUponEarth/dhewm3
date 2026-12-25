@@ -43,17 +43,35 @@ void main() {
 	// off the surface: half a cell (at least a unit), so the shadow rays don't start inside it
 	vec3 origin = p + n * max( 0.5 * e.positionSize.w, 1.0 );
 	// Code Modification - Glass Reflections: + the entries of glass rays
-	vec3 direct = e.mirrored != 0u ? MirroredLightingAt( origin, n, gc.cacheParams3.x ) : DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	vec3 direct;
+	// Code Modification - Lumen GI
+	if ( e.mirrored == 0u && ( gc.cacheParams3.y & GIF_BEST_LIGHTS ) != 0u ) {
+		direct = BestLightingAt( origin, n, gc.cacheParams3.x, float( PcgHash( index ^ PcgHash( gc.cacheParams.z ) ) >> 8u ) / 16777216.0 );
+	} else {
+		direct = e.mirrored != 0u ? MirroredLightingAt( origin, n, gc.cacheParams3.x ) : DiffuseLightingAt( origin, n, gc.cacheParams3.x );
+	}
 	// End of Code Modification - Glass Reflections
+	// End of Code Modification - Lumen GI
 	vec3 bounce = vec3( 0.0 );
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
 		bounce = SampleIrradianceVolumes( p, n, n ) * gc.cacheParams2.w;
 	}
 	vec3 radiance = albedo * ( direct + bounce ) + emissive;
+	// Code Modification - Lumen GI: next to a changing light the new value counts at once, and the entry says how much it
+	// changed: the passes that average over time drop their history by as much
+	float change = 0.0;
 	if ( e.lastShaded != GI_NEVER ) {
-		radiance = mix( radiance, e.radiance.rgb, gc.cacheParams2.z );
+		float keep = gc.cacheParams2.z;
+		if ( ( gc.cacheParams3.y & GIF_REFRESH ) != 0u && NearChangedLight( p ) ) {
+			keep = 0.0;
+			float a = dot( radiance, vec3( 1.0 ) ), b = dot( e.radiance.rgb, vec3( 1.0 ) );
+			// the random pick among the weaker lights alone moves it a little
+			change = clamp( abs( a - b ) / max( max( a, b ), 1e-3 ) * 1.25 - 0.25, 0.0, 1.0 );
+		}
+		radiance = mix( radiance, e.radiance.rgb, keep );
 	}
-	cacheEntries[index].radiance = vec4( radiance, 0.0 );
+	cacheEntries[index].radiance = vec4( radiance, change );
+	// End of Code Modification - Lumen GI
 	cacheEntries[index].lastShaded = gc.cacheParams.z;
 }
 // End of Code Modification - Vulkan Renderer Stage 7

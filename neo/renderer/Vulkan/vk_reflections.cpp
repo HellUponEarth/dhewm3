@@ -78,6 +78,13 @@ idCVar r_vkReflProbeSize( "r_vkReflProbeSize", "64", CVAR_RENDERER | CVAR_INTEGE
 idCVar r_vkReflDenoise( "r_vkReflDenoise", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "bilateral filter of the reflections" );
 idCVar r_vkReflTemporal( "r_vkReflTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "temporal accumulation of the reflections" );
 
+// Code Modification - Lumen GI: cost: more pixels trace a ray (roughness up to 0.4 instead of 0.3 at r_vkGIQuality 2), and a few
+// more texture reads per ray and pixel; surfaces above the limit save their reflection probe reads
+idCVar r_vkReflLumen( "r_vkReflLumen", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"with r_vkGIMode 1: textured, steadier ray traced reflections; rough surfaces reflect the screen probes' light. Its roughness limit follows r_vkGIQuality" );
+extern idCVar r_vkGIQuality;
+// End of Code Modification - Lumen GI
+
 static const int VK_REFL_DIMS[3] = { 4, 4, 2 };
 static const int VK_REFL_SLOTS = 4 * 4 * 2;
 static const int VK_REFL_MAX_MIPS = 6;
@@ -87,6 +94,7 @@ const uint32_t VK_REFL_SSR		= 2;
 const uint32_t VK_REFL_PROBES	= 4;
 const uint32_t VK_REFL_HISTORY	= 8;
 const uint32_t VK_REFL_VOLUMES	= 16;
+const uint32_t VK_REFL_LUMEN	= 32;	// Code Modification - Lumen GI
 
 // std140, mirrors ReflectConstants in reflect_common.glsl
 typedef struct {
@@ -228,6 +236,11 @@ static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 24, vkrf.in.litImage ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkrf.probeCubes, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::TextureCubeArray ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 27, vkrf.probeInfos ) );
+	// Code Modification - Lumen GI
+	for ( int i = 0; i < 3; i++ ) {
+		d.addItem( nvrhi::BindingSetItem::Texture_SRV( 28 + i, VK_GI_Irradiance( i ) ) );
+	}
+	// End of Code Modification - Lumen GI
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkrf.raw ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkrf.guide ) );
 }
@@ -669,8 +682,15 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		| ( r_vkSSR.GetBool() ? VK_REFL_SSR : 0 )
 		| ( probes ? VK_REFL_PROBES : 0 )
 		| ( history ? VK_REFL_HISTORY : 0 )
-		| ( VK_GI_VolumesValid() ? VK_REFL_VOLUMES : 0 );
+		| ( VK_GI_VolumesValid() ? VK_REFL_VOLUMES : 0 )
+		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() == 1 ? VK_REFL_LUMEN : 0 );	// Code Modification - Lumen GI
 	c.traceParams2[0] = r_vkReflRTRoughness.GetFloat();
+	// Code Modification - Lumen GI
+	if ( c.traceParams[3] & VK_REFL_LUMEN ) {
+		static const float cutoffs[4] = { 0.2f, 0.3f, 0.4f, 0.5f };
+		c.traceParams2[0] = cutoffs[idMath::ClampInt( 0, 3, r_vkGIQuality.GetInteger() )];
+	}
+	// End of Code Modification - Lumen GI
 	c.traceParams2[1] = r_vkSSRRoughness.GetFloat();
 	c.traceParams2[2] = Max( r_vkReflRayLength.GetFloat(), 64.0f );
 	c.traceParams2[3] = r_vkReflIntensity.GetFloat();

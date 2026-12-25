@@ -1714,6 +1714,10 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
 	// End of Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
+	// Code Modification - Lumen GI: both ways of gathering, so they can be compared while playing
+	CVarOption( "r_vkGIMode", "Screen Probe Global Illumination (off = the former one)", OT_BOOL ),
+	CVarOption( "r_vkGIQuality", "Screen Probe Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
+	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
 	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA

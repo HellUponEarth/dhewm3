@@ -522,6 +522,10 @@ const uint32_t VK_INSTANCE_POLYGON_OFFSET	= 4096;
 const uint32_t VK_INSTANCE_GLASS_ONLY	= 262144;
 const uint32_t VK_INSTANCE_NOT_MIRRORED	= 131072;	// glass rays pass through it
 const uint32_t VK_INSTANCE_GLASS_SHADOW	= 524288;
+// Code Modification - Lumen GI: seen by the bounce light's rays although it is off screen; shadows the bounce light's lights
+const uint32_t VK_INSTANCE_GI_WORLD		= 1048576;
+const uint32_t VK_INSTANCE_GI_SHADOW	= 2097152;
+// End of Code Modification - Lumen GI
 // End of Code Modification - Glass Reflections
 // Code Modification - Alpha Textures: a lit two sided material: a second instance draws the other side in the same plane
 // (idMaterial::ShouldCreateBackSides), rays skip the one that faces away
@@ -761,6 +765,12 @@ const uint32_t VK_RT_MASK_WORLD_SHADOW	= 8;
 // the lights inside the mirror image
 const uint32_t VK_RT_MASK_GLASS			= 16;
 const uint32_t VK_RT_MASK_GLASS_SHADOW	= 32;
+// Code Modification - Lumen GI: r_vkGIMode 1: what the bounce light is made of (solid surfaces on screen and the
+// collected surroundings; not the view weapon, not translucent surfaces and particles, which VK_RT_MASK_VISIBLE has),
+// and what shadows the lights around the view
+const uint32_t VK_RT_MASK_GI_WORLD		= 64;
+const uint32_t VK_RT_MASK_GI_SHADOW		= 128;
+// End of Code Modification - Lumen GI
 // End of Code Modification - Glass Reflections
 
 void					VK_RT_Init( void );
@@ -799,7 +809,7 @@ typedef struct {
 	uint32_t	projectionTexture;	// bindless slot | sampler << 24
 	uint32_t	falloffTexture;
 	uint32_t	flags;				// VK_LIGHT_*
-	uint32_t	pad;
+	uint32_t	pad;				// Code Modification - Lumen GI: which light and stage this is, the same every frame (CPU only)
 	int32_t		rect[4];			// render pixels: x1, y1, x2, y2 (inclusive, top down)
 	float		depthRange[4];		// min, max view distance of the light volume
 	// Code Modification - Light Volume Bounds: the projection planes before the stage's texture matrix (LightContains)
@@ -870,6 +880,11 @@ typedef struct {
 	nvrhi::IBuffer *			lights;				// vkGpuLight_t list
 	const vkLightBounds_t *		bounds;
 	int							numLights;
+	// Code Modification - Lumen GI
+	int							numWorldLights;		// lights after numLights that don't reach into the view
+	const vkGpuLight_t *		lightList;			// the CPU's copy of lights, numLights + numWorldLights
+	nvrhi::ITexture *			litImage;			// r_vkShowGI draws over it
+	// End of Code Modification - Lumen GI
 	nvrhi::rt::IAccelStruct *	tlas;				// the frame's TLAS or an empty one
 	bool						tlasReal;
 	bool						shadows;			// r_vkShadows
@@ -885,6 +900,8 @@ void					VK_GI_EnsureTargets( void );
 // adds the GI world, fog and gather passes; returns the pass the deferred lighting waits for, -1 for none
 int						VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in );
 bool					VK_GI_Active( void );				// this view has a GI result
+void					VK_GI_AddDebugPass( void );			// Code Modification - Lumen GI: r_vkShowGI, after the lit image is complete
+int						VK_GI_Mode( void );					// Code Modification - Lumen GI: r_vkGIMode of this view
 nvrhi::ITexture *		VK_GI_Irradiance( int channel );	// 0..2: SH of red, green, blue; 3: gather guide
 int						VK_GI_GatherScale( void );
 // fog of this view: params = near, far, slices, enabled

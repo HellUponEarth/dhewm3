@@ -24,10 +24,14 @@ const uint GI_PROBE_TILE		= 10u;		// with the border
 const uint GI_CACHE_BUCKET		= 8u;		// entries probed per hash bucket
 const uint GI_NEVER				= 0u;		// lastShaded of an entry that has no radiance yet
 
+// Code Modification - Lumen GI
+const uint GI_MAX_CHANGED		= 8u;
+// End of Code Modification - Lumen GI
+
 // per view constants of the GI and fog passes (std140). Mirrors vkGIConstants_t in vk_gi.cpp.
 struct GIConstants {
 	vec4	gridCascades[GI_MAX_GRID_CASCADES];		// xyz: min corner, w: cell size
-	uvec4	gridParams;			// cascades, max lights per cell, lights, unused
+	uvec4	gridParams;			// cascades, max lights per cell, lights, lights of the surroundings after them (Lumen GI)
 	ivec4	probeOrigin[GI_MAX_PROBE_CASCADES];		// xyz: probe coordinate of the volume's min corner
 	vec4	probeSpacing[GI_MAX_PROBE_CASCADES];	// x: spacing in world units
 	uvec4	probeParams;		// cascades, rays per probe, cascade updated this frame (~0u none), frame
@@ -35,21 +39,49 @@ struct GIConstants {
 	vec4	rayRotation[3];		// rows of this frame's random rotation of the probe ray directions
 	uvec4	cacheParams;		// capacity (power of 2), request capacity, frame, frames before an entry is shaded again
 	vec4	cacheParams2;		// cell size, distance where cells start to grow, radiance hysteresis, multiple bounce scale
-	uvec4	cacheParams3;		// lights shaded per entry, unused, unused, unused
+	uvec4	cacheParams3;		// lights shaded per entry; Code Modification - Lumen GI: GIF_* flags, instance mask of the
+								// bounce rays, instance mask of the shadow rays at their hits
 	uvec4	gatherParams;		// gather width, height, pixels per gather pixel, GI_GATHER_* flags
 	vec4	gatherParams2;		// ray length, intensity, most frames of temporal accumulation, depth tolerance
 	mat4	prevViewProj;		// last frame's view projection (history reprojection)
 	vec4	fogParams;			// density per world unit, phase anisotropy, near, far
 	uvec4	fogGrid;			// froxels x, y, z, FOG_* flags
 	vec4	fogParams2;			// ambient scale, history weight, depth jitter, lights with shadow rays
+	// Code Modification - Lumen GI: screen probes (sp_*.comp) and the reaction to changing lights
+	uvec4	spGrid;				// probe tiles in x and y, pixels per tile side, most adaptive probes
+	uvec4	spParams;			// this frame's probe pixel within a tile (x, y), SPF_* flags, most frames of probe history
+	vec4	spParams2;			// screen trace: longest distance, steps, thickness; w: ray length
+	uvec4	spParams3;			// reference: samples per frame, frames accumulated, bounces; unused
+	uvec4	changedCount;		// x: boxes below in use
+	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
+	vec4	changedMaxs[GI_MAX_CHANGED];
+	// End of Code Modification - Lumen GI
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)
 const uint GI_GATHER_VOLUMES	= 2u;	// the irradiance volumes have data
+// Code Modification - Lumen GI: gc.cacheParams3.y, all 0 with r_vkGIMode 0
+const uint GIF_WORLD			= 1u;	// off screen surroundings have their own materials and lights
+const uint GIF_BEST_LIGHTS		= 2u;	// the brightest lights of a place get its shadow rays, not the first of the list
+const uint GIF_REFRESH			= 4u;	// cache entries follow changing lights and materials
+const uint GIF_CLAMP			= 8u;	// the pixel history is kept within what its neighbors see now
+const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
+// End of Code Modification - Lumen GI
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
+
+// Code Modification - Lumen GI: a light near p was switched, flickers or moves
+bool NearChangedLight( vec3 p ) {
+	for ( uint i = 0u; i < gc.changedCount.x; i++ ) {
+		if ( all( greaterThanEqual( p, gc.changedMins[i].xyz ) ) && all( lessThanEqual( p, gc.changedMaxs[i].xyz ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Lumen GI
 
 /*
 	world light grid
@@ -66,6 +98,12 @@ int LightGridCell( vec3 p ) {
 	}
 	return -1;
 }
+
+// Code Modification - Lumen GI: where the light grid keeps a cell's number of lights of the surroundings
+uint GridWorldCount( uint cell ) {
+	return gc.gridParams.x * GI_GRID_SIZE * GI_GRID_SIZE * GI_GRID_SIZE * ( gc.gridParams.y + 1u ) + cell;
+}
+// End of Code Modification - Lumen GI
 
 /*
 	octahedral directions
@@ -111,6 +149,20 @@ vec3 ProbePosition( uint cascade, ivec3 coord ) {
 	return vec3( coord ) * gc.probeSpacing[cascade].x;
 }
 
+// Code Modification - Lumen GI: a probe that lands in or right at a wall steps aside (gi_probe_update.comp). The step is
+// in the upper 24 bits of its state, in half probe spacings.
+const uint GI_PROBE_MOVED		= 4u;	// since its rays were traced: its data is of the old place
+const uint GI_PROBE_COUNT_SHIFT	= 3u;	// updates in its average
+const uint GI_PROBE_COUNT_MAX	= 31u;
+
+vec3 ProbeOffset( uint cascade, int stateBits ) {
+	if ( ( gc.cacheParams3.y & GIF_RELOCATE ) == 0u ) {
+		return vec3( 0.0 );
+	}
+	return unpackSnorm4x8( uint( stateBits ) ).yzw * ( 0.5 * gc.probeSpacing[cascade].x );
+}
+// End of Code Modification - Lumen GI
+
 // the shared sampler array's linear (no mipmaps), clamp to edge sampler: VKR_FILTER_LINEAR * 9 +
 // VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP (vk_local.h)
 const uint GI_LINEAR_SAMPLER	= 13u;
@@ -150,7 +202,7 @@ vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 			if ( state.xyz != coord || ( uint( state.w ) & GI_PROBE_VALID ) == 0u || ( uint( state.w ) & GI_PROBE_INACTIVE ) != 0u ) {
 				continue;
 			}
-			vec3 probePos = ProbePosition( c, coord );
+			vec3 probePos = ProbePosition( c, coord ) + ProbeOffset( c, state.w );	// Code Modification - Lumen GI: + the offset
 			vec3 toProbe = probePos - p;
 			float toProbeLen = length( toProbe );
 			vec3 dirToProbe = toProbeLen > 1e-4 ? toProbe / toProbeLen : n;
@@ -191,7 +243,7 @@ struct CacheEntry {
 	uint	albedo;			// rgba8
 	uint	emissiveRG;		// 2 x half
 	uint	emissiveB;		// half
-	vec4	radiance;		// rgb: outgoing radiance (Doom 3 light units), a: unused
+	vec4	radiance;		// rgb: outgoing radiance (Doom 3 light units), a: how much the last shading changed it, 0..1 (Lumen GI)
 	uint	lastUsed;		// frame
 	uint	lastShaded;		// frame, GI_NEVER before the first shading
 	uint	requested;		// frame the entry was put on the shading list

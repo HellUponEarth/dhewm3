@@ -75,5 +75,20 @@ void main() {
 		first = false;
 	}
 	lightGrid[base] = count;
+
+	// Code Modification - Lumen GI: the lights of the surroundings (r_vkGIWorld) go from the cell's last slot down, their
+	// number into a table behind the cells. Fog, particles and the path tracer keep reading only the view's lights.
+	if ( gc.gridParams.w > 0u ) {
+		uint worldCount = 0u;
+		for ( uint i = 0u; i < gc.gridParams.w && count + worldCount < gc.gridParams.y; i++ ) {
+			uint l = numLights + i;
+			if ( Overlaps( cellMin, cellMax, lightBounds[l].mins.xyz, lightBounds[l].maxs.xyz ) ) {
+				lightGrid[base + gc.gridParams.y - worldCount] = l;
+				worldCount++;
+			}
+		}
+		lightGrid[GridWorldCount( cellIndex )] = worldCount;
+	}
+	// End of Code Modification - Lumen GI
 }
 // End of Code Modification - Vulkan Renderer Stage 7

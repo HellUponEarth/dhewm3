@@ -105,8 +105,19 @@ void main() {
 	ivec4 state = probeStates[slot];
 	bool keep = state.xyz == coord && ( uint( state.w ) & GI_PROBE_VALID ) != 0u;
 	ivec2 at = ProbeTileOrigin( slot ) + texel;
+	keep = keep && ( uint( state.w ) & GI_PROBE_MOVED ) == 0u;	// Code Modification - Lumen GI: data of another place
 	if ( keep ) {
 		float h = gc.probeParams2.x;
+		// Code Modification - Lumen GI: a new probe averages its first updates evenly, instead of growing from its first
+		// value for hundreds of frames, and one next to a changing light forgets faster
+		if ( ( gc.cacheParams3.y & GIF_BEST_LIGHTS ) != 0u ) {
+			float n = float( ( uint( state.w ) >> GI_PROBE_COUNT_SHIFT ) & GI_PROBE_COUNT_MAX );
+			h = min( h, n / ( n + 1.0 ) );
+			if ( ( gc.cacheParams3.y & GIF_REFRESH ) != 0u && NearChangedLight( ProbePosition( cascade, coord ) ) ) {
+				h = min( h, 0.7 );
+			}
+		}
+		// End of Code Modification - Lumen GI
 		irradiance = mix( irradiance, imageLoad( probeIrradiance, at ).rgb, h );
 		moments = mix( moments, imageLoad( probeVisibility, at ).rg, h );
 	}
@@ -118,6 +129,49 @@ void main() {
 		if ( float( backFaces ) > gc.probeParams2.w * float( numRays ) ) {
 			flags |= GI_PROBE_INACTIVE;
 		}
+		// Code Modification - Lumen GI: the updates in the average
+		flags |= ( keep ? min( ( ( uint( state.w ) >> GI_PROBE_COUNT_SHIFT ) & GI_PROBE_COUNT_MAX ) + 1u, GI_PROBE_COUNT_MAX ) : 1u ) << GI_PROBE_COUNT_SHIFT;
+		// End of Code Modification - Lumen GI
+		// Code Modification - Lumen GI: out through the nearest wall when inside one, away from a wall that is closer than a
+		// fifth of the spacing. It stays within its half of the way to the next probe, or doesn't move.
+		if ( ( gc.cacheParams3.y & GIF_RELOCATE ) != 0u ) {
+			float spacing = gc.probeSpacing[cascade].x;
+			vec3 offset = state.xyz == coord ? ProbeOffset( cascade, state.w ) : vec3( 0.0 );
+			float nearBack = 1e9, nearFront = 1e9, farFront = 0.0;
+			uint back = 0u, front = 0u, away = 0u;
+			for ( uint i = 0u; i < numRays; i++ ) {
+				float d = rayDistance[i];
+				if ( d < 0.0 ) {
+					if ( -d * 5.0 < nearBack ) {	// stored as a fifth (gi_probe_trace.comp)
+						nearBack = -d * 5.0;
+						back = i;
+					}
+				} else {
+					if ( d < nearFront ) {
+						nearFront = d;
+						front = i;
+					}
+					if ( d > farFront ) {
+						farFront = d;
+						away = i;
+					}
+				}
+			}
+			vec3 moved = offset;
+			if ( ( flags & GI_PROBE_INACTIVE ) != 0u ) {
+				moved += rayDir[back] * ( nearBack + spacing * 0.1 );
+			} else if ( nearFront < spacing * 0.1 && dot( rayDir[front], rayDir[away] ) < 0.5 ) {
+				moved += rayDir[away] * min( farFront * 0.5, spacing * 0.2 );
+			}
+			vec3 packable = moved / ( 0.5 * spacing );
+			if ( moved != offset && all( lessThan( abs( packable ), vec3( 0.9 ) ) ) ) {
+				flags |= GI_PROBE_MOVED;
+			} else {
+				packable = offset / ( 0.5 * spacing );
+			}
+			flags |= packSnorm4x8( vec4( 0.0, packable ) );
+		}
+		// End of Code Modification - Lumen GI
 		probeStates[slot] = ivec4( coord, int( flags ) );
 	}
 }

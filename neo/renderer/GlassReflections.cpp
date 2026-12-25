@@ -62,6 +62,18 @@ idCVar r_vkGlassDirtTexture( "r_vkGlassDirtTexture", "textures/glass/window_dirt
 
 extern idCVar r_vkRayTracing;
 
+// Code Modification - Lumen GI: the bounce light needs the same collection. The ray tracing world held only what the view
+// draws and what shadows into it, so a wall that left the screen turned into a grey caster or a hole, its lamps went
+// out, and the indirect light of the room changed with the direction the player looked in.
+// Cost: CPU time per collected surface and light, and their share of the TLAS. Static models only.
+idCVar r_vkGIWorld( "r_vkGIWorld", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"bounce light also comes from the surroundings outside the screen (needs r_vkGIMode 1); 0 = only what the view and its lights reach" );
+idCVar r_vkGIWorldDistance( "r_vkGIWorldDistance", "1024", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"how far from the view things outside the screen are still collected for the bounce light (world units)", 0.0f, 16384.0f );
+extern idCVar r_vkGI;
+extern idCVar r_vkGIMode;
+// End of Code Modification - Lumen GI
+
 /*
 ================================================================================================
 
@@ -221,7 +233,9 @@ static bool R_ViewHasGlass( const viewDef_t *view ) {
 }
 
 // off screen, or on screen with some of its surfaces culled
-static void R_AddReflectionEntity( idRenderEntityLocal *def ) {
+// Code Modification - Lumen GI: + for whom the entity is collected
+static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool forGI ) {
+// End of Code Modification - Lumen GI
 	const renderEntity_t &parms = def->parms;
 	if ( !parms.hModel || parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.xrayIndex == 2 ) {
 		return;
@@ -235,6 +249,15 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def ) {
 	if ( parms.allowSurfaceInViewID ) {
 		return;
 	}
+	// Code Modification - Lumen GI: animating a monster behind the camera for the light it reflects isn't worth its CPU
+	// time, and the player's own body around the camera would darken every probe on the floor below
+	if ( parms.hModel->IsDynamicModel() != DM_STATIC || parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID ) {
+		forGI = false;
+	}
+	if ( !forGlass && !forGI ) {
+		return;
+	}
+	// End of Code Modification - Lumen GI
 	if ( parms.suppressSurfaceInViewID && parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() ) {
 		return;
 	}
@@ -276,6 +299,9 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def ) {
 			vertexCache.Touch( tri->indexCache );
 		}
 		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, shader, space->scissorRect, false );
+		// Code Modification - Lumen GI
+		const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs )->dsFlags |= ( forGlass ? DSF_FOR_GLASS : 0 ) | ( forGI ? DSF_FOR_GI : 0 );
+		// End of Code Modification - Lumen GI
 	}
 
 	if ( parms.timeGroup ) {
@@ -325,11 +351,26 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 	view->glassReflections = false;
 	view->reflectionSurfs = NULL;
 	view->reflectionLights = NULL;
-	if ( !r_vkGlassReflections.GetBool() || !r_vkRayTracing.GetBool() || view->isSubview || !view->viewEntitys
-		|| view->areaNum < 0 || !R_ViewHasGlass( view ) ) {
+	// Code Modification - Lumen GI: glass on screen or bounce light (was: glass only)
+	view->giSurroundings = false;
+	if ( !r_vkRayTracing.GetBool() || view->isSubview || !view->viewEntitys || view->areaNum < 0 ) {
 		return;
 	}
-	view->glassReflections = true;
+	const bool glass = r_vkGlassReflections.GetBool() && R_ViewHasGlass( view );
+	const bool gi = r_vkGI.GetBool() && r_vkGIMode.GetInteger() > 0 && r_vkGIWorld.GetBool();
+	if ( !glass && !gi ) {
+		return;
+	}
+	view->glassReflections = glass;
+	view->giSurroundings = gi;
+	if ( gi ) {
+		// the back end may take a light of the view that ends up with nothing to light on screen as one of the surroundings
+		for ( viewLight_t *vLight = view->viewLights; vLight; vLight = vLight->next ) {
+			vLight->castsNoShadows = vLight->lightDef->parms.noShadows || !vLight->lightShader->LightCastsShadows();
+			vLight->lightDef->reflectionViewCount = tr.viewCount;
+		}
+	}
+	// End of Code Modification - Lumen GI
 
 	// the areas in view and the ones behind their open portals
 	bool *areas = (bool *)_alloca( numPortalAreas * sizeof( bool ) );
@@ -347,8 +388,10 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 		}
 	}
 
-	const float distance = r_vkGlassReflectDistance.GetFloat();
-	const idBounds nearby = idBounds( view->renderView.vieworg ).Expand( distance );
+	// Code Modification - Lumen GI: a distance for each user (was: the glass distance)
+	const idBounds nearGlass = idBounds( view->renderView.vieworg ).Expand( glass ? r_vkGlassReflectDistance.GetFloat() : 0.0f );
+	const idBounds nearGI = idBounds( view->renderView.vieworg ).Expand( gi ? r_vkGIWorldDistance.GetFloat() : 0.0f );
+	// End of Code Modification - Lumen GI
 	for ( int i = 0; i < numPortalAreas; i++ ) {
 		if ( !areas[i] ) {
 			continue;
@@ -356,11 +399,15 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 		const portalArea_t &area = portalAreas[i];
 		for ( const areaReference_t *ref = area.lightRefs.areaNext; ref != &area.lightRefs; ref = ref->areaNext ) {
 			idRenderLightLocal *light = ref->light;
-			if ( light->reflectionViewCount == tr.viewCount || light->viewCount == tr.viewCount ) {
+			// Code Modification - Lumen GI: with gi the loop above marked the view's lights. The ones that the front end took
+			// off its list again (nothing of them on screen) still light what is behind the camera.
+			if ( light->reflectionViewCount == tr.viewCount || ( !gi && light->viewCount == tr.viewCount ) ) {
+			// End of Code Modification - Lumen GI
 				continue;	// collected through another area, or one of the view's own lights
 			}
 			light->reflectionViewCount = tr.viewCount;
-			if ( light->frustumTris && nearby.IntersectsBounds( light->frustumTris->bounds ) ) {
+			if ( light->frustumTris && ( ( glass && nearGlass.IntersectsBounds( light->frustumTris->bounds ) )
+				|| ( gi && nearGI.IntersectsBounds( light->frustumTris->bounds ) ) ) ) {	// Code Modification - Lumen GI
 				R_AddReflectionLight( light );
 			}
 		}
@@ -372,9 +419,13 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 			def->reflectionViewCount = tr.viewCount;
 			idBounds bounds;
 			bounds.FromTransformedBounds( def->referenceBounds, def->parms.origin, def->parms.axis );
-			if ( nearby.IntersectsBounds( bounds ) ) {
-				R_AddReflectionEntity( def );
+			// Code Modification - Lumen GI
+			const bool forGlass = glass && nearGlass.IntersectsBounds( bounds );
+			const bool forGI = gi && nearGI.IntersectsBounds( bounds );
+			if ( forGlass || forGI ) {
+				R_AddReflectionEntity( def, forGlass, forGI );
 			}
+			// End of Code Modification - Lumen GI
 		}
 	}
 }

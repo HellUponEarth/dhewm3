@@ -111,6 +111,10 @@ SURFACES
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
 static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
+// Code Modification - Lumen GI: viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
+static const int	DSF_FOR_GLASS			= 8;
+static const int	DSF_FOR_GI				= 16;
+// End of Code Modification - Lumen GI
 static const int	DSF_PROJECTED_DECAL		= 4; // Code Modification - Decal Order: decals made during play (ModelDecal.cpp)
 
 typedef struct drawSurf_s {
@@ -526,6 +530,7 @@ typedef struct viewDef_s {
 	bool				glassReflections;
 	const struct drawSurf_s	*reflectionSurfs;	// chained by nextOnLight
 	struct viewLight_s	*reflectionLights;
+	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;

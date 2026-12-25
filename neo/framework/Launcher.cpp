@@ -1237,6 +1237,8 @@ static void GfxBuildCvars( const launcherState_t &st, idStrList &names, idStrLis
 		GFX_SET( "r_vkGIResolution", giRes[l] );
 		GFX_SET( "r_vkGIProbeCascades", giCascades[l] );
 		GFX_SET( "r_vkGIProbeRays", giRays[l] );
+		// Code Modification - Lumen GI: the quality slider sets the screen probes' level too
+		GFX_SET( "r_vkGIQuality", va( "%d", l ) );
 	}
 	const bool pathTracing = g[ GFX_PATHTRACING ].on && gi;
 	GFX_SET( "r_vkPathTracing", pathTracing ? "1" : "0" );

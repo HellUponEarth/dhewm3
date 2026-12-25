@@ -1425,6 +1425,14 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			// End of Code Modification - Decal Order
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
+			// Code Modification - Lumen GI: what is on screen is part of the bounce light's world
+			if ( view->giSurroundings && !( inst.flags & ( VK_INSTANCE_TRANSLUCENT | VK_INSTANCE_WEAPON | VK_INSTANCE_MODEL_HACK ) ) ) {
+				inst.flags |= VK_INSTANCE_GI_WORLD;
+				if ( material->SurfaceCastsShadow() && !space->noShadow ) {
+					inst.flags |= VK_INSTANCE_GI_SHADOW;
+				}
+			}
+			// End of Code Modification - Lumen GI
 		}
 		vkGpuSurface_t surface;
 		VK_BuildSurface( surf, surface );
@@ -1494,7 +1502,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( surf->space->notMirrored ) {
 						inst.flags |= VK_INSTANCE_NOT_MIRRORED;
 					}
-					if ( view->glassReflections ) {
+					if ( view->glassReflections || view->giSurroundings ) {	// Code Modification - Lumen GI: + giSurroundings
 						VK_BuildSurface( surf, surface );
 						surface.flags |= VK_SURFACE_RT_ONLY;
 					} else {
@@ -1520,7 +1528,13 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			if ( geometry < 0 ) {
 				continue;
 			}
-			const uint32_t shadow = surf->material->SurfaceCastsShadow() && !surf->space->noShadow ? VK_INSTANCE_GLASS_SHADOW : 0;
+			// Code Modification - Lumen GI: the flags of each user of the list (was: glass only)
+			const bool forGlass = ( surf->dsFlags & DSF_FOR_GLASS ) != 0;
+			const bool forGI = ( surf->dsFlags & DSF_FOR_GI ) != 0;
+			const bool casts = surf->material->SurfaceCastsShadow() && !surf->space->noShadow;
+			const uint32_t shadow = ( forGlass && casts ? VK_INSTANCE_GLASS_SHADOW : 0 ) | ( forGI ? VK_INSTANCE_GI_WORLD : 0 )
+				| ( forGI && casts ? VK_INSTANCE_GI_SHADOW : 0 );
+			// End of Code Modification - Lumen GI
 			const uint64_t key = ( (uint64_t)geometry << 40 ) ^ (uint64_t)(uintptr_t)surf->space;
 			std::unordered_map<uint64_t, int>::iterator it = drawn.find( key );
 			if ( it != drawn.end() ) {
@@ -1533,7 +1547,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
 			inst.geometry = (uint32_t)geometry;
 			inst.material = (uint32_t)surf->material->Index();
-			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow;
+			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow
+				| ( forGlass ? 0 : VK_INSTANCE_NOT_MIRRORED );	// Code Modification - Lumen GI
 			inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
 			if ( inst.flags & VK_INSTANCE_PERFORATED ) {
 				VK_SetAlphaInfo( surf, inst );

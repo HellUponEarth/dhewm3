@@ -1,0 +1,100 @@
+#version 460
+// Code Modification - Lumen GI: the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
+// paths with the same ray tracing world, materials and lights as the real time passes, but no cache, no
+// probes and no filter, averaged for as long as the camera stands still. Too slow to play with.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#define GI_SAMPLE_VOLUMES
+layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
+layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
+
+#define NUM_SAMPLERS 36
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "gi_common.glsl"
+#include "rt_shadow.glsl"
+#include "gi_trace.glsl"
+#include "light_eval.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D shR;
+layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D shG;
+layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D shB;
+layout( set = 0, binding = 397, rgba16f ) uniform writeonly image2D guide;
+struct Sums { vec4 r; vec4 g; vec4 b; };
+layout( std430, set = 0, binding = 409 ) buffer Reference { Sums sums[]; };
+
+uint seed;
+float Random() {
+	seed = PcgHash( seed );
+	return float( seed >> 8u ) / 16777216.0;
+}
+
+void main() {
+	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( uvec2( g ), gc.gatherParams.xy ) ) ) {
+		return;
+	}
+	ivec2 pixel = min( g * int( gc.gatherParams.z ), ivec2( lc.renderSize.xy ) - 1 );
+	uint at = uint( g.x ) + uint( g.y ) * gc.gatherParams.x;
+	vec4 r = vec4( 0.0 ), gr = vec4( 0.0 ), b = vec4( 0.0 );
+	vec4 where = vec4( 0.0 );
+	if ( texelFetch( ids, pixel, 0 ).r != VIS_EMPTY ) {
+		float w = texelFetch( viewDepth, pixel, 0 ).r;
+		vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
+		vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
+		vec3 v = normalize( lc.viewOrigin.xyz - p );
+		where = vec4( OctEncode( n ), w, 1.0 );
+		if ( dot( n, v ) < 0.0 ) {
+			n = normalize( n - v * dot( n, v ) * 1.01 );
+		}
+		float bias = lc.shadow.x + lc.shadow.y * w;
+		seed = PcgHash( at ^ PcgHash( gc.spParams3.y + 1u ) );
+		for ( uint s = 0u; s < gc.spParams3.x; s++ ) {
+			vec3 first = CosineDirection( n, vec2( Random(), Random() ) );
+			vec3 dir = first;
+			vec3 origin = p + ( n + v ) * bias;
+			vec3 through = vec3( 1.0 );
+			vec3 light = vec3( 0.0 );
+			for ( uint k = 0u; k < gc.spParams3.z; k++ ) {
+				SceneHit hit;
+				if ( !TraceScene( origin, dir, gc.gatherParams2.x * 2.0, hit ) || hit.backFace ) {
+					break;
+				}
+				origin = hit.position + hit.normal * max( lc.shadow.x, 0.25 );
+				light += through * ( hit.emissive + hit.albedo * BestLightingAt( origin, hit.normal, GI_BEST_LIGHTS, Random() ) );
+				through *= hit.albedo * gc.cacheParams2.w;
+				if ( max( through.r, max( through.g, through.b ) ) < 0.005 ) {
+					break;
+				}
+				dir = CosineDirection( hit.normal, vec2( Random(), Random() ) );
+			}
+			// pdf cosine / pi
+			vec4 basis = vec4( 0.282095, 0.488603 * first ) * ( 3.14159265 / max( dot( first, n ), 0.02 ) );
+			r += basis * light.r;
+			gr += basis * light.g;
+			b += basis * light.b;
+		}
+	}
+	if ( gc.spParams3.y > 0u ) {
+		r += sums[at].r;
+		gr += sums[at].g;
+		b += sums[at].b;
+	}
+	sums[at] = Sums( r, gr, b );
+	float scale = 1.0 / float( gc.spParams3.x * ( gc.spParams3.y + 1u ) );
+	imageStore( shR, g, r * scale );
+	imageStore( shG, g, gr * scale );
+	imageStore( shB, g, b * scale );
+	imageStore( guide, g, where );
+}
+// End of Code Modification - Lumen GI

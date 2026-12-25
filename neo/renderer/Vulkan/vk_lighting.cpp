@@ -570,7 +570,11 @@ static const int VK_MAX_MIRRORED_LIGHTS = 64;	// Code Modification - Glass Refle
 
 // Code Modification - Glass Reflections: also for the lights that only a mirror image sees (mirrored): they have no
 // place on screen
-static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights ) {
+// Code Modification - Lumen GI: + single: only this light, not the chain behind it; lights of the view that have nothing to
+// light on screen are remembered, they still light the surroundings
+static std::vector<const viewLight_t *> vk_offScreenLights;
+static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, bool mirrored, int maxLights, bool single = false ) {
+// End of Code Modification - Lumen GI
 // End of Code Modification - Glass Reflections
 	int noSpecVar = r_supportNoSpecular.GetInteger();
 	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
@@ -583,7 +587,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 	const idVec3 &viewOrigin = view->renderView.vieworg;
 	const idVec3 &forward = view->renderView.viewaxis[0];
 
-	for ( const viewLight_t *vLight = first; vLight; vLight = vLight->next ) {
+	for ( const viewLight_t *vLight = first; vLight; vLight = single ? NULL : vLight->next ) {	// Code Modification - Lumen GI
 		const idMaterial *lightShader = vLight->lightShader;
 		const float *regs = vLight->shaderRegisters;
 		if ( !lightShader || !regs || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
@@ -597,6 +601,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		}
 		// End of Code Modification - Spectrum Lights
 		if ( vLight->scissorRect.IsEmpty() && !mirrored ) {
+			vk_offScreenLights.push_back( vLight );	// Code Modification - Lumen GI
 			continue;
 		}
 
@@ -609,6 +614,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		base.rect[1] = Max( 0, (int)idMath::Floor( ( vpHeight - 1 - sr.y2 ) * sy ) );
 		base.rect[3] = Min( vkl.renderHeight - 1, (int)idMath::Ceil( ( vpHeight - sr.y1 ) * sy ) - 1 );
 		if ( ( base.rect[0] > base.rect[2] || base.rect[1] > base.rect[3] ) && !mirrored ) {
+			vk_offScreenLights.push_back( vLight );	// Code Modification - Lumen GI
 			continue;
 		}
 		// view distance range of the light volume (clip w = distance along the view axis)
@@ -626,6 +632,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			base.depthRange[0] = Max( zMin, 0.0f );
 			base.depthRange[1] = zMax;
 			if ( zMax < 0.0f && !mirrored ) {
+				vk_offScreenLights.push_back( vLight );	// Code Modification - Lumen GI
 				continue;	// behind the view
 			}
 		}
@@ -698,6 +705,9 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 			VK_CopyPlane( l.projectT, project[1] );
 			VK_CopyPlane( l.projectQ, project[2] );
 			l.projectionTexture = VK_LightTextureCode( stage->texture.image );
+			// Code Modification - Lumen GI: the address stands for the light, nothing is read through it (render thread)
+			l.pad = ( (uint32_t)( (uintptr_t)vLight->lightDef >> 4 ) * 16u + (uint32_t)( s & 15 ) ) | 0x80000000u;
+			// End of Code Modification - Lumen GI
 			vkl.lights.push_back( l );
 			vkl.lightBounds.push_back( bounds );	// Code Modification - Vulkan Renderer Stage 7
 			if ( (int)vkl.lights.size() >= maxLights ) {
@@ -849,6 +859,7 @@ static void VK_AddParticleLights( const viewDef_t *view ) {
 static void VK_BuildLightList( const viewDef_t *view ) {
 	vkl.lights.clear();
 	vkl.lightBounds.clear();	// Code Modification - Vulkan Renderer Stage 7
+	vk_offScreenLights.clear();	// Code Modification - Lumen GI
 	VK_AddLevelLights( view, view->viewLights, false, r_vkMaxLights.GetInteger() );
 	VK_AddParticleLights( view );
 	// Code Modification - Glass Reflections: after the view's lights and not in their count, so neither the light tiles nor
@@ -857,6 +868,11 @@ static void VK_BuildLightList( const viewDef_t *view ) {
 	if ( view->reflectionLights ) {
 		VK_AddLevelLights( view, view->reflectionLights, true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS );
 	}
+	// Code Modification - Lumen GI
+	for ( size_t i = 0; view->giSurroundings && i < vk_offScreenLights.size() && (int)vkl.lights.size() < vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS; i++ ) {
+		VK_AddLevelLights( view, vk_offScreenLights[i], true, vkl.numViewLights + VK_MAX_MIRRORED_LIGHTS, true );
+	}
+	// End of Code Modification - Lumen GI
 	// End of Code Modification - Glass Reflections
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
@@ -1027,6 +1043,11 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	gi.lights = vkl.lightBuffer;
 	gi.bounds = vkl.lightBounds.data();
 	gi.numLights = vkl.numViewLights;	// Code Modification - Glass Reflections
+	// Code Modification - Lumen GI
+	gi.numWorldLights = view->giSurroundings ? (int)vkl.lights.size() - vkl.numViewLights : 0;
+	gi.lightList = vkl.lights.data();
+	gi.litImage = vkl.litImage;
+	// End of Code Modification - Lumen GI
 	gi.tlas = vkl.frameTlas;
 	gi.tlasReal = vkl.frameTlasReal;
 	gi.shadows = r_vkShadows.GetBool();
@@ -1089,6 +1110,7 @@ void VK_Lighting_AddPasses( const viewDef_t *view, int tlasPass ) {
 	refl.renderWidth = vkl.renderWidth;
 	refl.renderHeight = vkl.renderHeight;
 	VK_Reflections_AddPasses( view, refl );
+	VK_GI_AddDebugPass();	// Code Modification - Lumen GI
 	// End of Code Modification - Vulkan Renderer Stage 8
 	vkl.haveView = true;
 }
