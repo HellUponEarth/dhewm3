@@ -493,10 +493,12 @@ static int VK_AddStaticSlot( const void *verts, uint32_t numVerts, const void *i
 }
 
 // copies a static block into the pools; -1 when they are full (the caller streams it instead)
-static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes ) {
+static int VK_RegisterStatic( vertCache_t *block, const srfTriangles_t *tri, const void *verts, const void *indexes, bool withMeshlets ) {
 	vkMeshletData_t meshlets;
+	if ( withMeshlets ) {	// Code Modification - Changing Meshes
 	// glIndex_t is a 32 bit int, the same bits as unsigned
 	VK_ComputeMeshlets( verts, (size_t)tri->numVerts, (const uint32_t *)indexes, (size_t)tri->numIndexes, meshlets );
+	}
 	const int slot = VK_AddStaticSlot( verts, (uint32_t)tri->numVerts, indexes, (uint32_t)tri->numIndexes, meshlets, tri->bounds );
 	if ( slot >= 0 ) {
 		vks.slots[slot].indexSource = indexes;
@@ -678,6 +680,15 @@ static bool VK_IsKeptPoseBlock( const drawSurf_t *surf ) {
 }
 // End of Code Modification - Kept Pose Streaming
 
+// Code Modification - Changing Meshes: dynamic models without joints, like the pieces of the blood's surface, get a whole
+// new mesh when they change. Drops keep moving in most pieces, so one that looks settled usually changes again: it is
+// streamed for some frames more before it is worth meshlets, static memory and a static BLAS.
+static bool VK_IsRemadeModel( const drawSurf_t *surf ) {
+	return surf->space->hModel->NumJoints() == 0;
+}
+const int VK_REMADE_SETTLE_FRAMES = 10;
+// End of Code Modification - Changing Meshes
+
 static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *block ) {
 	if ( !r_vkStreamAnimated.GetBool() || !surf->space || !surf->space->hModel ) {
 		return false;
@@ -686,6 +697,11 @@ static bool VK_IsFreshAnimatedBlock( const drawSurf_t *surf, const vertCache_t *
 		return false;
 	}
 	const int age = tr.frameCount - block->allocFrame;
+	// Code Modification - Changing Meshes
+	if ( age >= 0 && age <= VK_REMADE_SETTLE_FRAMES && VK_IsRemadeModel( surf ) ) {
+		return true;
+	}
+	// End of Code Modification - Changing Meshes
 	return ( age >= 0 && age <= surf->space->animatedAge ) || VK_IsKeptPoseBlock( surf );	// Code Modification - Kept Pose Streaming
 }
 // End of Code Modification - Animated Geometry
@@ -715,7 +731,12 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// End of Code Modification - Decal Batching
 		int slot = VK_SlotOfBlock( block->vkSceneGeometry );
 		if ( slot < 0 ) {
-			slot = VK_RegisterStatic( block, tri, verts, indexes );
+			// Code Modification - Changing Meshes: a dynamic model that came to rest, such as a severed limb, keeps the
+			// plain clusters it had while it moved. Working out meshlets took 46 ms inside the frame for a monster of
+			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
+			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
+			slot = VK_RegisterStatic( block, tri, verts, indexes, !dynamicModel );
+			// End of Code Modification - Changing Meshes
 		}
 		if ( slot >= 0 && vks.slots[slot].indexSource == indexes && vks.slots[slot].numIndexes == tri->numIndexes ) {
 			// Code Modification - GPU Deformation: sway / flutter materials draw a moved copy
@@ -804,7 +825,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		uint64_t key = (uint64_t)(uintptr_t)def * 0x9E3779B97F4A7C15ull;
 		key ^= (uint64_t)(uintptr_t)surf->material * 0xC2B2AE3D27D4EB4Full;
 		key ^= ( (uint64_t)numIndexes << 32 ) | (uint32_t)tri->numVerts;	// Code Modification - Cheaper Monsters: each level has its own BLAS
-		vks.refitKeys[index] = key ? key : 1;
+		vks.refitKeys[index] = VK_IsRemadeModel( surf ) ? 0 : ( key ? key : 1 );	// Code Modification - Changing Meshes: 0 = nothing to refit, the per frame pool
 		// Code Modification - Kept Pose Streaming: which skinned snapshot the copy came from
 		vks.refitVersions[index] = (uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)block->allocFrame;
 		// End of Code Modification - Kept Pose Streaming
