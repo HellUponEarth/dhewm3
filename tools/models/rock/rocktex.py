@@ -12,7 +12,7 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import dds
 # name, units one repeat covers, colour of the finished picture (the first line of main draws grey-brown rock)
-LOOKS = {'hangar': ('hangarrock', 240., (.40, .335, .315)), 'mars': ('marsrock', 300., (.84, .62, .50))}
+LOOKS = {'hangar': ('hangarrock', 240., (.40, .335, .315)), 'mars': ('marsrock', 300., (.94, .90, .93))}
 
 def field(n, slope, lo, hi, seed, stretch=1.):
     """seamless noise with waves between lo and hi per repeat, about -1..1"""
@@ -40,7 +40,7 @@ def main():
     col = np.broadcast_to(np.array([92, 80, 70], 'f4'), (n, n, 3)); col = lerp(col, [70, 67, 66], np.clip(A[2]*1.1-.2+.5*big, 0, 1)*.8); col = lerp(col, [112, 88, 66], np.clip(B[2]*1.4-.75+.4*mid, 0, 1)*.7); col = col*(1+.16*(C[2]-.5)+.13*mid+.10*grit)[..., None]
     col = lerp(col, [124, 78, 48], dust*.55); col = lerp(col, [150, 140, 128], ridge*.38); col = lerp(col, [150, 138, 122], vein*np.clip(field(n, 1.5, 1, 20, 33)+.1, 0, 1)*.6); fleck = np.clip((field(n, .1, 500, 1500, 35)-1.15)*3, 0, 1); col = lerp(col, [182, 176, 166], fleck*.5); col = col*(.72+.28*ao)[..., None]
     wet = np.clip(field(n, 1.7, 1, 40, 37, .3)*1.2-.55, 0, 1)*(1-dust); rough = np.clip(.88+.06*dust-.08*ridge+.05*mid-.26*wet-.2*fleck, .5, .97); col = col*(1-.30*wet)[..., None]
-    if o.look == 'mars': col = lerp(col, [168, 104, 66], np.clip(.3+.8*N[..., 1]+.35*mid, 0, 1)*.45)      # red dust lies on what faces up
+    if o.look == 'mars': col = lerp(col, [150, 104, 76], np.clip(.3+.8*N[..., 1]+.35*mid, 0, 1)*.4)      # red dust lies on what faces up
     finish(o.out, NAME, H, N, col*np.array(tint, 'f4'), ao, rough)
 
 def finish(out, name, H, N, col, ao, rough):

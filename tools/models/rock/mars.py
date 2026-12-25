@@ -15,7 +15,7 @@ from hangar import Paks, walkable, level, flatten, refine, weld, unit, fbm, nois
 MAP = 'mc_underground'; MODELS = ['models/mapobjects/mc_underground/outside/mc_ug_out%s.lwo' % k for k in ('', '2', '3')]; ORIGIN = np.array([-864, -2056, -192.])
 ROCK, SAND, FADE = 'textures/rock/sharprock', 'textures/rock/skysandnew', 'textures/rock/skysandnew_sharprock'
 NAME, SANDNAME = 'd3r_models/city/marsrock', 'd3r_models/city/marssand'; UNITS, SANDUNITS = 300., 160.
-NEAR, FAR, PATCHES = 7., 60., (6, 9, 1)
+NEAR, FAR, PATCHES = 7., 46., (6, 9, 1)
 
 def smooth(x): x = np.clip(x, 0, 1); return x*x*(3-2*x)
 
@@ -40,7 +40,8 @@ def main():
     for _ in range(60): N = unit(N+A @ N/deg)
     d = wall.query(P, workers=-1)[0]; edge = cKDTree(P[rim]).query(P, workers=-1)[0]; hold = smooth(np.minimum(d/34, edge/60)); far = tree.query(P, workers=-1)[0]
     foot = smooth((far-26)/60)                                           # stays put right beside the walkways; nobody can stand on it
-    away = np.clip((far-150)/700, 0, 1); cutin = np.clip(carve(P)*o.depth*(1+2.2*away)-2, -2, None)*(1-.6*s); flat = 1.2*(carve(P*1.7)-.5); t = P @ np.array([[1, .25, 0], [-.25, 1, 0], [0, 0, 1]]).T
+    away = np.clip((far-150)/700, 0, 1); broken = carve(P)*(1-.75*away)+carve(P/2.6)*(.35+.65*away)      # far off only broad blocks: the triangles there are too big for small ones
+    cutin = np.clip(broken*o.depth*(.8+2.0*away)-2, -2, None)*(1-.6*s); flat = 1.2*(carve(P*1.7)-.5); t = P @ np.array([[1, .25, 0], [-.25, 1, 0], [0, 0, 1]]).T
     fade = np.clip(s+(noise(P/46, 61)*.35+noise(P/17, 62)*.2)*4*s*(1-s), 0, 1)
     rock = (cutin*foot+flat*(1-foot))+9*fade**2
     ripple = 1.1*np.sin(t[:, 0]/3.4+2.2*noise(P/40, 63)+1.2*noise(P/13, 64))*np.clip(N0[:, 2]*2-1, 0, 1)*np.clip((24-size(P))/8, 0, 1); drift = (4+10*away)*foot*(fbm(P/90, 65, 3)+.4); sand = fade*(drift-ripple*.45)+(1-fade)*(np.maximum(rock, 0)+7)
