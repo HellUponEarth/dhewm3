@@ -866,6 +866,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 	std::vector<nearBody_t> bodies;
 	gasf.bodyBounds.clear();
 	bool player = false;
+	f.playerSpeed = -1.0f;
 	// velocity comes from the origin's way since the last step. slowest: below this speed it isn't one
 	auto addBody = [&]( int id, const idVec3 &origin, const idVec3 &center, const idVec3 &extents, float slowest ) {
 		gasBodyState_t &s = gasf.bodies[id];
@@ -941,6 +942,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		// wider than the player's own box: from inside, the smoke has to part before it reaches the eye. The place comes from
 		// the camera, the model of the player can be a frame behind it
 		addBody( -1, eye, eye - idVec3( 0.0f, 0.0f, 26.0f ), idVec3( 26.0f, 26.0f, 44.0f ), 0.0f );
+		f.playerSpeed = gasf.bodies[-1].velocity.Length();
 	}
 	std::sort( bodies.begin(), bodies.end(), []( const nearBody_t &a, const nearBody_t &b ) { return a.distance < b.distance; } );
 	for ( size_t i = 0; i < bodies.size() && i < VK_GAS_MAX_BODIES && r_vkGasPush.GetFloat() > 0.0f; i++ ) {
