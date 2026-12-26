@@ -2663,15 +2663,6 @@ void idMaterial::ParseMaterial( idLexer &src ) {
 
 /*
 =========================
-idMaterial::SetGui
-=========================
-*/
-void idMaterial::SetGui( const char *_gui ) const {
-	gui = uiManager->FindGui( _gui, true, false, true );
-}
-
-/*
-=========================
 idMaterial::Parse
 
 Parses the current material definition and finds all necessary images.
@@ -3134,21 +3125,6 @@ void idMaterial::UpdateCinematic( int time ) const {
 
 /*
 =============
-idMaterial::CloseCinematic
-=============
-*/
-void idMaterial::CloseCinematic( void ) const {
-	for( int i = 0; i < numStages; i++ ) {
-		if ( stages[i].texture.cinematic ) {
-			stages[i].texture.cinematic->Close();
-			delete stages[i].texture.cinematic;
-			stages[i].texture.cinematic = NULL;
-		}
-	}
-}
-
-/*
-=============
 idMaterial::ResetCinematicTime
 =============
 */
@@ -3279,20 +3255,6 @@ const char *idMaterial::DefaultDefinition() const {
 		"}";
 }
 
-
-/*
-===================
-idMaterial::GetBumpStage
-===================
-*/
-const shaderStage_t *idMaterial::GetBumpStage( void ) const {
-	for ( int i = 0 ; i < numStages ; i++ ) {
-		if ( stages[i].lighting == SL_BUMP ) {
-			return &stages[i];
-		}
-	}
-	return NULL;
-}
 
 /*
 ===================

@@ -384,7 +384,6 @@ public:
 	virtual void		OnHit(int key);
 	virtual void		OnStrikePlayer();
 
-	void	OnOpenPowerup();
 	void	OnActivatePowerup();
 
 

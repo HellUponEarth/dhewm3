@@ -218,7 +218,6 @@ public:
 					~idWaveFile( void );
 
 	int				Open( const char* strFileName, waveformatex_t* pwfx = NULL );
-	int				OpenFromMemory( short* pbData, int ulDataSize, waveformatextensible_t* pwfx );
 	int				Read( byte* pBuffer, int dwSizeToRead, int *pdwSizeRead );
 	int				Seek( int offset );
 	int				Close( void );
@@ -392,7 +391,6 @@ class idSlowChannel {
 	// functions
 	void					GenerateSlowChannel( FracTime& playPos, int sampleCount44k, float* finalBuffer );
 
-	float					GetSlowmoSpeed();
 
 public:
 

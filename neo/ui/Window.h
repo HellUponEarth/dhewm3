@@ -232,13 +232,11 @@ public:
 	void SetupFromState();
 	void SetupBackground();
 	drawWin_t *FindChildByName(const char *name);
-	idSimpleWindow *FindSimpleWinByName(const char *_name);
 	idWindow *GetParent() { return parent; }
 	idUserInterfaceLocal *GetGui() {return gui;};
 	bool Contains(float x, float y);
 	size_t Size();
 	virtual size_t Allocated();
-	idStr* GetStrPtrByName(const char *_name);
 
 	virtual idWinVar *GetWinVarByName	(const char *_name, bool winLookup = false, drawWin_t** owner = NULL);
 
@@ -337,13 +335,11 @@ public:
 	int			GetChildIndex		( idWindow* window );
 	int			GetChildCount		( void );
 	idWindow*	GetChild			( int index );
-	void		RemoveChild			( idWindow *win );
 	bool		InsertChild			( idWindow *win, idWindow* before );
 
 	void		ScreenToClient		( idRectangle* rect );
 	void		ClientToScreen		( idRectangle* rect );
 
-	bool		UpdateFromDictionary ( idDict& dict );
 
 protected:
 	idWindow*	FindChildByPoint	( float x, float y, idWindow** below );
@@ -370,7 +366,6 @@ protected:
 	void EvaluateRegisters(float *registers);
 	void SaveExpressionParseState();
 	void RestoreExpressionParseState();
-	void ParseBracedExpression(idParser *src);
 	bool ParseScriptEntry(const char *name, idParser *src);
 	bool ParseRegEntry(const char *name, idParser *src);
 	virtual bool ParseInternalVar(const char *name, idParser *src);

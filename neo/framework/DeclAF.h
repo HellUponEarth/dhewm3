@@ -160,12 +160,8 @@ public:
 
 	bool					Save( void );
 
-	void					NewBody( const char *name );
-	void					RenameBody( const char *oldName, const char *newName );
 	void					DeleteBody( const char *name );
 
-	void					NewConstraint( const char *name );
-	void					RenameConstraint( const char *oldName, const char *newName );
 	void					DeleteConstraint( const char *name );
 
 	static int				ContentsFromString( const char *str );

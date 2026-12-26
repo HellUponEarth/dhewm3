@@ -1098,41 +1098,6 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 
 /*
 ==============
-idSessionLocal::HandleChatMenuCommands
-
-Executes any commands returned by the gui
-==============
-*/
-void idSessionLocal::HandleChatMenuCommands( const char *menuCommand ) {
-	// execute the command from the menu
-	int i;
-	idCmdArgs args;
-
-	args.TokenizeString( menuCommand, false );
-
-	for ( i = 0; i < args.Argc(); ) {
-		const char *cmd = args.Argv( i++ );
-
-		if ( idStr::Icmp( cmd, "chatactive" ) == 0 ) {
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "chatabort" ) == 0 ) {
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "netready" ) == 0 ) {
-			bool b = cvarSystem->GetCVarBool( "ui_ready" );
-			cvarSystem->SetCVarBool( "ui_ready", !b );
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "netstart" ) == 0 ) {
-			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "netcommand start\n" );
-			continue;
-		}
-	}
-}
-
-/*
-==============
 idSessionLocal::HandleInGameCommands
 
 Executes any commands returned by the gui

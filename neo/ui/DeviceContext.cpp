@@ -566,20 +566,6 @@ void idDeviceContext::DrawRect( float x, float y, float w, float h, float size, 
 	DrawStretchPic(x, y + h - size, w, size, 0, 0, 0, 0, whiteImage, true);
 }
 
-void idDeviceContext::DrawMaterialRect( float x, float y, float w, float h, float size, const idMaterial *mat, const idVec4 &color) {
-
-	if ( color.w == 0.0f ) {
-		return;
-	}
-
-	renderSystem->SetColor(color);
-	DrawMaterial( x, y, size, h, mat, color );
-	DrawMaterial( x + w - size, y, size, h, mat, color );
-	DrawMaterial( x, y, w, size, mat, color );
-	DrawMaterial( x, y + h - size, w, size, mat, color );
-}
-
-
 void idDeviceContext::SetCursor(int n) {
 	cursor = (n < CURSOR_ARROW || n >= CURSOR_COUNT) ? CURSOR_ARROW : n;
 }
@@ -982,44 +968,6 @@ int idDeviceContext::TextWidth( const char *text, float scale, int limit ) {
 	return idMath::FtoiFast( scale * useFont->glyphScale * width );
 }
 
-int idDeviceContext::TextHeight(const char *text, float scale, int limit) {
-	int			len, count;
-	float		max;
-	glyphInfo_t *glyph;
-	float		useScale;
-	const char	*s = text;
-	SetFontByScale(scale);
-	fontInfo_t	*font = useFont;
-
-	useScale = scale * font->glyphScale;
-	max = 0;
-	if (text) {
-		len = strlen(text);
-		if (limit > 0 && len > limit) {
-			len = limit;
-		}
-
-		count = 0;
-		while (s && *s && count < len) {
-			if ( idStr::IsColor(s) ) {
-				s += 2;
-				continue;
-			}
-			else {
-				glyph = &font->glyphs[*(const unsigned char*)s];
-				if (max < glyph->height) {
-					max = glyph->height;
-				}
-
-				s++;
-				count++;
-			}
-		}
-	}
-
-	return idMath::FtoiFast( max * useScale );
-}
-
 int idDeviceContext::MaxCharWidth(float scale) {
 	SetFontByScale(scale);
 	float useScale = scale * useFont->glyphScale;
@@ -1030,72 +978,6 @@ int idDeviceContext::MaxCharHeight(float scale) {
 	SetFontByScale(scale);
 	float useScale = scale * useFont->glyphScale;
 	return idMath::FtoiFast( activeFont->maxHeight * useScale );
-}
-
-const idMaterial *idDeviceContext::GetScrollBarImage(int index) {
-	if (index >= SCROLLBAR_HBACK && index < SCROLLBAR_COUNT) {
-		return scrollBarImages[index];
-	}
-	return scrollBarImages[SCROLLBAR_HBACK];
-}
-
-// this only supports left aligned text
-idRegion *idDeviceContext::GetTextRegion(const char *text, float textScale, idRectangle rectDraw, float xStart, float yStart) {
-	return NULL;
-/*
-	if (text == NULL) {
-		return;
-	}
-
-	textPtr = text;
-	if (*textPtr == '\0') {
-		return;
-	}
-
-	y = lineSkip + rectDraw.y + yStart;
-	len = 0;
-	buff[0] = '\0';
-	newLine = 0;
-	newLineWidth = 0;
-	p = textPtr;
-
-	textWidth = 0;
-	while (p) {
-		if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\0') {
-			newLine = len;
-			newLinePtr = p + 1;
-			newLineWidth = textWidth;
-		}
-
-		if ((newLine && textWidth > rectDraw.w) || *p == '\n' || *p == '\0') {
-			if (len) {
-
-				float x = rectDraw.x ;
-
-				buff[newLine] = '\0';
-				DrawText(x, y, textScale, color, buff, 0, 0, 0);
-				if (!wrap) {
-					return;
-				}
-			}
-
-			if (*p == '\0') {
-				break;
-			}
-
-			y += lineSkip + 5;
-			p = newLinePtr;
-			len = 0;
-			newLine = 0;
-			newLineWidth = 0;
-			continue;
-		}
-
-		buff[len++] = *p++;
-		buff[len] = '\0';
-		textWidth = TextWidth( buff, textScale, -1 );
-	}
-*/
 }
 
 void idDeviceContext::DrawEditCursor( float x, float y, float scale ) {

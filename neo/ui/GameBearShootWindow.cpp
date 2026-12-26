@@ -545,34 +545,6 @@ void idGameBearShootWindow::Draw(int time, float x, float y) {
 
 /*
 =============================
-idGameBearShootWindow::UpdateTurret
-=============================
-*/
-void idGameBearShootWindow::UpdateTurret() {
-	idVec2	pt;
-	idVec2	turretOrig;
-	idVec2	right;
-	float	dot, angle;
-
-	pt.x = gui->CursorX();
-	pt.y = gui->CursorY();
-	turretOrig.Set( 80.f, 348.f );
-
-	pt = pt - turretOrig;
-	pt.NormalizeFast();
-
-	right.x = 1.f;
-	right.y = 0.f;
-
-	dot = pt * right;
-
-	angle = RAD2DEG( acosf( dot ) );
-
-	turretAngle = idMath::ClampFloat( 0.f, 90.f, angle );
-}
-
-/*
-=============================
 idGameBearShootWindow::UpdateBear
 =============================
 */

@@ -1014,18 +1014,6 @@ Lifetime
 
 /*
 ==================
-R_VirtualTexture_InitGL
-==================
-*/
-void R_VirtualTexture_InitGL( void ) {
-	// entry points are looked up on first use, so r_virtualTexture 0 never touches GL here
-	vt.entryPointsLoaded = false;
-	vt.supported = false;
-	vt.failed = false;
-}
-
-/*
-==================
 R_VirtualTexture_ShutdownGL
 ==================
 */

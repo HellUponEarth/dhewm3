@@ -1296,15 +1296,6 @@ float idAnimBlend::GetWeight( int currentTime ) const {
 
 /*
 =====================
-idAnimBlend::GetFinalWeight
-=====================
-*/
-float idAnimBlend::GetFinalWeight( void ) const {
-	return blendEndValue;
-}
-
-/*
-=====================
 idAnimBlend::SetWeight
 =====================
 */
@@ -1556,40 +1547,6 @@ void idAnimBlend::SetCycleCount( int count ) {
 
 /*
 =====================
-idAnimBlend::SetPlaybackRate
-=====================
-*/
-void idAnimBlend::SetPlaybackRate( int currentTime, float newRate ) {
-	int animTime;
-
-	if ( rate == newRate ) {
-		return;
-	}
-
-	animTime = AnimTime( currentTime );
-	if ( newRate == 1.0f ) {
-		timeOffset = animTime - ( currentTime - starttime );
-	} else {
-		timeOffset = animTime - ( currentTime - starttime ) * newRate;
-	}
-
-	rate = newRate;
-
-	// update the anim endtime
-	SetCycleCount( cycle );
-}
-
-/*
-=====================
-idAnimBlend::GetPlaybackRate
-=====================
-*/
-float idAnimBlend::GetPlaybackRate( void ) const {
-	return rate;
-}
-
-/*
-=====================
 idAnimBlend::SetStartTime
 =====================
 */
@@ -1641,15 +1598,6 @@ int idAnimBlend::PlayLength( void ) const {
 	}
 
 	return endtime - starttime + timeOffset;
-}
-
-/*
-=====================
-idAnimBlend::AllowMovement
-=====================
-*/
-void idAnimBlend::AllowMovement( bool allow ) {
-	allowMove = allow;
 }
 
 /*

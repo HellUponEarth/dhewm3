@@ -2497,24 +2497,6 @@ idCompressor * idCompressor::AllocNoCompression( void ) {
 
 /*
 ================
-idCompressor::AllocBitStream
-================
-*/
-idCompressor * idCompressor::AllocBitStream( void ) {
-	return new idCompressor_BitStream();
-}
-
-/*
-================
-idCompressor::AllocRunLength
-================
-*/
-idCompressor * idCompressor::AllocRunLength( void ) {
-	return new idCompressor_RunLength();
-}
-
-/*
-================
 idCompressor::AllocRunLength_ZeroBased
 ================
 */
@@ -2547,15 +2529,6 @@ idCompressor::AllocLZSS
 */
 idCompressor * idCompressor::AllocLZSS( void ) {
 	return new idCompressor_LZSS();
-}
-
-/*
-================
-idCompressor::AllocLZSS_WordAligned
-================
-*/
-idCompressor * idCompressor::AllocLZSS_WordAligned( void ) {
-	return new idCompressor_LZSS_WordAligned();
 }
 
 /*

@@ -404,15 +404,6 @@ void idMoveable::Killed( idEntity *inflictor, idEntity *attacker, int damage, co
 
 /*
 ================
-idMoveable::AllowStep
-================
-*/
-bool idMoveable::AllowStep( void ) const {
-	return allowStep;
-}
-
-/*
-================
 idMoveable::BecomeNonSolid
 ================
 */

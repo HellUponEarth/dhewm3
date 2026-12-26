@@ -402,10 +402,6 @@ typedef struct {
 void				Sys_CreateThread( xthread_t function, void *parms, xthreadInfo &info, const char *name );
 void				Sys_DestroyThread( xthreadInfo& info ); // sets threadHandle back to 0
 
-// find the name of the calling thread
-// if index != NULL, set the index in threads array (use -1 for "main" thread)
-const char *		Sys_GetThreadName( int *index = 0 );
-
 extern void Sys_InitThreads();
 extern void Sys_ShutdownThreads();
 

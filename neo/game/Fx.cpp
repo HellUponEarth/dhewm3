@@ -202,15 +202,6 @@ void idEntityFx::Setup( const char *fx ) {
 
 /*
 ================
-idEntityFx::EffectName
-================
-*/
-const char *idEntityFx::EffectName( void ) {
-	return fxEffect ? fxEffect->GetName() : NULL;
-}
-
-/*
-================
 idEntityFx::Joint
 ================
 */

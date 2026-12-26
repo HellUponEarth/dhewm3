@@ -53,7 +53,6 @@ public:
 	int					pixelsHigh( void );
 	byte *				bitmapData( void );
 	bool				hasAlpha( void );
-	bool				isPlanar( void );
 
 private:
 
@@ -74,7 +73,6 @@ public:
 	void				InitRoQFile( const char *roqFilename );
 	void				InitRoQPatterns( void );
 	void				EncodeStream( const char *paramInputFile );
-	void				EncodeQuietly( bool which );
 	bool				IsQuiet( void );
 	bool				IsLastFrame( void );
 	NSBitmapImageRep *	CurrentImage( void );
@@ -83,8 +81,6 @@ public:
 	void				WriteFrame( quadcel *pquad );
 	void				WriteCodeBook( byte *codebook );
 	void				WwriteCodeBookToStream( byte *codes, int csize, word cflags );
-	int					PreviousFrameSize( void );
-	bool				MakingVideo( void );
 	bool				ParamNoAlpha( void );
 	bool				SearchType( void );
 	bool				HasSound( void );
@@ -97,7 +93,6 @@ public:
 private:
 	void				Write16Word( word *aWord, idFile *stream );
 	void				Write32Word( unsigned int *aWord, idFile *stream );
-	int					SizeFile( idFile *ftosize );
 	void				CloseRoQFile( void );
 	void				WriteCodeBookToStream( byte *codebook, int csize, word cflags );
 

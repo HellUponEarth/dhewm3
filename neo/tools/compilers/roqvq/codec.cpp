@@ -369,29 +369,6 @@ int	codec::BestCodeword( unsigned char *tempvector, int dimension, VQDATA **code
 	return bestIndex;
 }
 
-void codec::SetPreviousImage( const char*filename, NSBitmapImageRep *timage )
-{
-	if (previousImage[0]) {
-		delete previousImage[0];
-	}
-	if (previousImage[1]) {
-		delete previousImage[1];
-	}
-	common->Printf("setPreviousImage:%s\n", filename);
-
-	previousImage[0] = new NSBitmapImageRep( );
-	previousImage[1] = new NSBitmapImageRep( );
-	whichFrame=1;
-
-	*previousImage[0] = *timage;
-	*previousImage[1] = *timage;
-
-	pixelsHigh = previousImage[0]->pixelsHigh();
-	pixelsWide = previousImage[0]->pixelsWide();
-
-	common->Printf("setPreviousImage: %dx%d\n", pixelsWide, pixelsHigh );
-}
-
 void codec::MakePreviousImage( quadcel *pquad )
 {
 int i, dy, dx, pluck, size, ind, xx, yy, pWide;
@@ -745,11 +722,6 @@ int		i, j, best,x,y,xx,yy;
 	}
 
 	pquad->snr[CCC] = Snr( cel, tempOut, 4 );
-}
-
-void codec::IRGBtab(void)
-{
-	initRGBtab++;
 }
 
 float codec::Snr( byte *old, byte *bnew, int size ) {
@@ -1321,111 +1293,6 @@ byte *idataA, *idataB;
 		common->Printf("sparseEncode: for 04x04 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
 
 		common->Printf("sparseEncode: average RMSE = %f, numActiveQuadCels = %d, estSize = %d, slop = %d \n", GetCurrentRMSE(qStatus), j, GetCurrentQuadOutputSize(qStatus), slop);
-	}
-
-	theRoQ->WriteFrame( qStatus );
-	MakePreviousImage( qStatus );
-
-	Mem_Free(idataA);
-	Mem_Free(idataB);
-	Mem_Free(flist);
-	Mem_Free(ilist);
-	if (newImage) delete newImage;
-
-	whichFrame++;
-}
-
-void codec::EncodeNothing( void )
-{
-int i, j, osize, fsize, num[DEAD+1], *ilist, wtype;
-float *flist, sRMSE;
-byte *idataA, *idataB;
-
-	osize = 8;
-
-	image = theRoQ->CurrentImage();
-	newImage = 0;
-
-	pixelsHigh = image->pixelsHigh();
-	pixelsWide = image->pixelsWide();
-
-	dimension2 = 12; dimension4 = 48;
-	if (image->hasAlpha()&&(theRoQ->ParamNoAlpha() == false)) { dimension2 = 16; dimension4 = 64; }
-
-	idataA = (byte *)Mem_Alloc( 16*16*4 );
-	idataB = (byte *)Mem_Alloc( 16*16*4 );
-
-	if (!previousImage[0]) common->Printf("sparseEncode: sparsely encoding a %d,%d image\n", pixelsWide, pixelsHigh);
-	InitImages();
-
-	flist = (float *)Mem_ClearedAlloc( (numQuadCels+1) * sizeof(float) );
-	ilist = (int *)Mem_ClearedAlloc( (numQuadCels+1) * sizeof(int  ) );
-
-
-	fsize = 56*1024;
-	if (theRoQ->NumberOfFrames()>2) {
-		if (previousImage[0]) fsize = theRoQ->NormalFrameSize(); else fsize = theRoQ->FirstFrameSize();
-		if (theRoQ->HasSound() && fsize > 6000 && previousImage[0]) fsize = 6000;
-	}
-
-	dxMean = dyMean = 0;
-	if (previousImage[0]) wtype = 1; else wtype = 0;
-
-	for( i=0; i<numQuadCels; i++ ) {
-		for(j=0;j<DEAD;j++) qStatus[i].snr[j] = 9999;
-		qStatus[i].mark = false;
-		if ( qStatus[i].size == osize ) {
-			if (previousImage[0]) {
-				GetData( idataA, qStatus[i].size, qStatus[i].xat, qStatus[i].yat, image );
-				GetData( idataB, qStatus[i].size, qStatus[i].xat, qStatus[i].yat, previousImage[whichFrame&1] );
-				qStatus[i].snr[MOT] = Snr( idataA, idataB, qStatus[i].size );
-			}
-			LowestQuad( &qStatus[i], &qStatus[i].status, &qStatus[i].rsnr, wtype );
-			if (qStatus[i].rsnr < 9999)
-				theRoQ->MarkQuadx( qStatus[i].xat, qStatus[i].yat, qStatus[i].size, qStatus[i].rsnr, qStatus[i].status );
-		} else {
-			if ( qStatus[i].size < osize ) {
-				qStatus[i].status = 0;
-				qStatus[i].size   = 0;
-			} else {
-				qStatus[i].status = DEP;
-				qStatus[i].rsnr   = 0;
-			}
-		}
-	}
-//
-// the quad is complete, so status can now be used for quad decomposition
-// the first thing to do is to set it up for all the 4x4 cels to get output
-// and then recurse from there to see what's what
-//
-	sRMSE = GetCurrentRMSE( qStatus );
-
-	common->Printf("sparseEncode: rmse of frame %d is %f, size is %d\n", whichFrame, sRMSE, GetCurrentQuadOutputSize( qStatus ) );
-
-
-	if (theRoQ->IsQuiet() == false) {
-		for(i=0;i<DEAD;i++) num[i] = 0;
-		j = 0;
-		for( i=0; i<numQuadCels; i++ ) {
-			if (qStatus[i].size == 8 && qStatus[i].status) {
-				if (qStatus[i].status < DEAD)
-					num[qStatus[i].status]++;
-				j++;
-			}
-		}
-		common->Printf("sparseEncode: for 08x08 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
-
-		for(i=0;i<DEAD;i++) num[i] = 0;
-		for( i=0; i<numQuadCels; i++ ) {
-			if (qStatus[i].size == 4 && qStatus[i].status) {
-				if (qStatus[i].status < DEAD)
-					num[qStatus[i].status]++;
-				j++;
-			}
-		}
-		common->Printf("sparseEncode: for 04x04 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
-
-		common->Printf("sparseEncode: average RMSE = %f, numActiveQuadCels = %d, estSize = %d \n", GetCurrentRMSE(qStatus), j, GetCurrentQuadOutputSize(qStatus));
 	}
 
 	theRoQ->WriteFrame( qStatus );

@@ -448,41 +448,8 @@ const char* roqParam::GetNextImageFilename( void ) {
 	return currentFile.c_str();
 }
 
-const char* roqParam::RoqFilename( void ) {
-	return outputFilename.c_str();
-}
-
-const char* roqParam::SoundFilename( void ) {
-	return soundfile.c_str();
-}
-
-const char* roqParam::RoqTempFilename( void ) {
-	int i, j, len;
-
-	j = 0;
-	len = outputFilename.Length();
-	for(i=0; i<len; i++ )
-		if ( outputFilename[i] == '/' ) j = i;
-
-	sprintf(tempFilename, "/%s.temp", &outputFilename[j+1] );
-
-	return tempFilename.c_str();
-}
-
-bool roqParam::Timecode( void ) {
-	return useTimecodeForRange;
-}
-
-bool roqParam::OutputVectors( void ) {
-	return makeVectors;
-}
-
 bool roqParam::HasSound( void ) {
 	return hasSound;
-}
-
-bool roqParam::DeltaFrames( void ) {
-	return justDelta;
 }
 
 bool roqParam::NoAlpha( void ) {
@@ -519,10 +486,6 @@ int roqParam::NormalFrameSize( void ) {
 
 bool roqParam::IsScaleable( void ) {
 	return isScaleable;
-}
-
-int roqParam::JpegQuality( void ) {
-	return	jpegDefault;
 }
 
 /*

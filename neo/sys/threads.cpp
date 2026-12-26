@@ -329,41 +329,6 @@ void Sys_DestroyThread(xthreadInfo& info) {
 
 /*
 ==================
-Sys_GetThreadName
-find the name of the calling thread
-==================
-*/
-const char *Sys_GetThreadName(int *index) {
-	const char *name;
-
-	Sys_EnterCriticalSection();
-
-	SDL_threadID id = SDL_GetCurrentThreadID();
-
-	for (int i = 0; i < thread_count; i++) {
-		if (id == thread[i]->threadId) {
-			if (index)
-				*index = i;
-
-			name = thread[i]->name;
-
-			Sys_LeaveCriticalSection();
-
-			return name;
-		}
-	}
-
-	if (index)
-		*index = -1;
-
-	Sys_LeaveCriticalSection();
-
-	return "main";
-}
-
-
-/*
-==================
 Sys_IsMainThread
 returns true if the current thread is the main thread
 ==================

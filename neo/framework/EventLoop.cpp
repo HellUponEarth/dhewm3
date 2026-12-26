@@ -111,37 +111,6 @@ sysEvent_t	idEventLoop::GetRealEvent( void ) {
 
 /*
 =================
-idEventLoop::PushEvent
-=================
-*/
-void idEventLoop::PushEvent( sysEvent_t *event ) {
-	sysEvent_t		*ev;
-	static			bool printedWarning;
-
-	ev = &com_pushedEvents[ com_pushedEventsHead & (MAX_PUSHED_EVENTS-1) ];
-
-	if ( com_pushedEventsHead - com_pushedEventsTail >= MAX_PUSHED_EVENTS ) {
-
-		// don't print the warning constantly, or it can give time for more...
-		if ( !printedWarning ) {
-			printedWarning = true;
-			common->Printf( "WARNING: Com_PushEvent overflow\n" );
-		}
-
-		if ( ev->evPtr ) {
-			Mem_Free( ev->evPtr );
-		}
-		com_pushedEventsTail++;
-	} else {
-		printedWarning = false;
-	}
-
-	*ev = *event;
-	com_pushedEventsHead++;
-}
-
-/*
-=================
 idEventLoop::GetEvent
 =================
 */

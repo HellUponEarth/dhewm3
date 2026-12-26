@@ -367,28 +367,6 @@ int idMD5Anim::NumRefs( void ) const {
 
 /*
 ====================
-idMD5Anim::GetFrameBlend
-====================
-*/
-void idMD5Anim::GetFrameBlend( int framenum, frameBlend_t &frame ) const {
-	frame.cycleCount	= 0;
-	frame.backlerp		= 0.0f;
-	frame.frontlerp		= 1.0f;
-
-	// frame 1 is first frame
-	framenum--;
-	if ( framenum < 0 ) {
-		framenum = 0;
-	} else if ( framenum >= numFrames ) {
-		framenum = numFrames - 1;
-	}
-
-	frame.frame1 = framenum;
-	frame.frame2 = framenum;
-}
-
-/*
-====================
 idMD5Anim::ConvertTimeToFrame
 ====================
 */

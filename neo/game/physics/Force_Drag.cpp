@@ -99,24 +99,6 @@ void idForce_Drag::SetDragPosition( const idVec3 &pos ) {
 
 /*
 ================
-idForce_Drag::GetDragPosition
-================
-*/
-const idVec3 &idForce_Drag::GetDragPosition( void ) const {
-	return this->dragPosition;
-}
-
-/*
-================
-idForce_Drag::GetDraggedPosition
-================
-*/
-const idVec3 idForce_Drag::GetDraggedPosition( void ) const {
-	return ( physics->GetOrigin( id ) + p * physics->GetAxis( id ) );
-}
-
-/*
-================
 idForce_Drag::Evaluate
 ================
 */

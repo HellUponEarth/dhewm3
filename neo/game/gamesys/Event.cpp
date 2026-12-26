@@ -183,15 +183,6 @@ int	idEventDef::NumEventCommands( void ) {
 
 /*
 ================
-idEventDef::GetEventCommand
-================
-*/
-const idEventDef *idEventDef::GetEventCommand( int eventnum ) {
-	return eventDefList[ eventnum ];
-}
-
-/*
-================
 idEventDef::FindEvent
 ================
 */

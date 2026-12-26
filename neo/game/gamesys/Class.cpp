@@ -591,20 +591,6 @@ const char *idClass::GetClassname( void ) const {
 
 /*
 ================
-idClass::GetSuperclass
-
-Returns the text classname of the superclass.
-================
-*/
-const char *idClass::GetSuperclass( void ) const {
-	idTypeInfo *cls;
-
-	cls = GetType();
-	return cls->superclass;
-}
-
-/*
-================
 idClass::CancelEvents
 ================
 */

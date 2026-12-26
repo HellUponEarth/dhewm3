@@ -52,7 +52,6 @@ If you have questions concerning this license or the applicable additional terms
 struct drawSurf_s;
 
 // GL lifetime (called from the renderer init / shutdown code)
-void	R_VirtualTexture_InitGL( void );
 void	R_VirtualTexture_ShutdownGL( void );
 void	R_VirtualTexture_RegisterCommands( void );
 

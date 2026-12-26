@@ -99,10 +99,6 @@ static bool launcherStartsEditor = false;
 // which editor the button opens (Studio in builds without the MFC tools)
 static bool launcherEditorIsStudio = false;
 
-bool Com_LauncherStartsEditor( void ) {
-	return launcherStartsEditor;
-}
-
 bool Com_LauncherStartsStudio( void ) {
 	return launcherStartsEditor && launcherEditorIsStudio;
 }

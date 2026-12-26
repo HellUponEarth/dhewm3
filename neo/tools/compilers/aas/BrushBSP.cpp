@@ -291,44 +291,6 @@ idBounds idBrushBSPNode::GetPortalBounds( void ) {
 
 /*
 ============
-idBrushBSPNode::TestLeafNode
-============
-*/
-bool idBrushBSPNode::TestLeafNode( void ) {
-	int s, n;
-	float d;
-	idBrushBSPPortal *p;
-	idVec3 center;
-	idPlane plane;
-
-	n = 0;
-	center = vec3_origin;
-	for ( p = portals; p; p = p->next[s] ) {
-		s = (p->nodes[1] == this);
-		center += p->winding->GetCenter();
-		n++;
-	}
-
-	center /= n;
-
-	for ( p = portals; p; p = p->next[s] ) {
-		s = (p->nodes[1] == this);
-		if ( s ) {
-			plane = -p->GetPlane();
-		}
-		else {
-			plane = p->GetPlane();
-		}
-		d = plane.Distance( center );
-		if ( d < 0.0f ) {
-			return false;
-		}
-	}
-	return true;
-}
-
-/*
-============
 idBrushBSPNode::Split
 ============
 */
@@ -1066,18 +1028,6 @@ void idBrushBSP::PruneTree_r( idBrushBSPNode *node, int contents ) {
 
 		numPrunedSplits++;
 	}
-}
-
-/*
-============
-idBrushBSP::PruneTree
-============
-*/
-void idBrushBSP::PruneTree( int contents ) {
-	numPrunedSplits = 0;
-	common->Printf( "[Prune BSP]\n" );
-	PruneTree_r( root, contents );
-	common->Printf( "%6d splits pruned\n", numPrunedSplits );
 }
 
 /*

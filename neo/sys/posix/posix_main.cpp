@@ -134,15 +134,6 @@ void Posix_Exit(int ret) {
 }
 
 /*
-================
-Posix_SetExit
-================
-*/
-void Posix_SetExit(int ret) {
-	set_exit = 0;
-}
-
-/*
 ===============
 Posix_SetExitSpawn
 set the process to be spawned when we quit
@@ -252,22 +243,6 @@ int Sys_ListFiles( const char *directory, const char *extension, idStrList &list
 	}
 
 	return list.Num();
-}
-
-/*
-================
-Posix_Cwd
-================
-*/
-const char *Posix_Cwd( void ) {
-	static char cwd[MAX_OSPATH];
-
-	if (getcwd( cwd, sizeof( cwd ) - 1 ))
-		cwd[MAX_OSPATH-1] = 0;
-	else
-		cwd[0] = 0;
-
-	return cwd;
 }
 
 /*

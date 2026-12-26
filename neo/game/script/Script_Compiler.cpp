@@ -827,38 +827,6 @@ void idCompiler::ParseName( idStr &name ) {
 
 /*
 ============
-idCompiler::SkipOutOfFunction
-
-For error recovery, pops out of nested braces
-============
-*/
-void idCompiler::SkipOutOfFunction( void ) {
-	while( braceDepth ) {
-		parserPtr->SkipBracedSection( false );
-		braceDepth--;
-	}
-	NextToken();
-}
-
-/*
-============
-idCompiler::SkipToSemicolon
-
-For error recovery
-============
-*/
-void idCompiler::SkipToSemicolon( void ) {
-	do {
-		if ( CheckToken( ";" ) ) {
-			return;
-		}
-
-		NextToken();
-	} while( !eof );
-}
-
-/*
-============
 idCompiler::CheckType
 
 Parses a variable type, including functions types

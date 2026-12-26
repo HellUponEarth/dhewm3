@@ -57,9 +57,6 @@ bool	Com_RunStartupLauncher( bool commandLineSelectsGame );
 // Returns true if anything was set. Does nothing after the first call.
 bool	Com_ApplyLauncherGraphics( void );
 
-// True when the player chose "Editor" in the launcher: start the chosen game in the level editor,
-// like "+editor" on the command line (Radiant), or in Studio (see Com_LauncherStartsStudio).
-bool	Com_LauncherStartsEditor( void );
 // True when the editor to start is Studio (the in-engine editor, all builds) rather than Radiant.
 bool	Com_LauncherStartsStudio( void );
 

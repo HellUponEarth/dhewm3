@@ -43,9 +43,6 @@ void Draw_ClearWindow( void ) {
 void DrawWinding( const idWinding *w) {
 }
 
-void DrawAuxWinding ( const idWinding *w) {
-}
-
 void GLS_Winding( const idWinding *w, int code ) {
 }
 

@@ -1773,31 +1773,6 @@ void idCollisionModelManagerLocal::FindInternalPolygonEdges( cm_model_t *model, 
 
 /*
 =============
-idCollisionModelManagerLocal::FindContainedEdges
-=============
-*/
-void idCollisionModelManagerLocal::FindContainedEdges( cm_model_t *model, cm_polygon_t *p ) {
-	int i, edgeNum;
-	cm_edge_t *edge;
-	idFixedWinding w;
-
-	for ( i = 0; i < p->numEdges; i++ ) {
-		edgeNum = p->edges[i];
-		edge = model->edges + abs(edgeNum);
-		if ( edge->internal ) {
-			continue;
-		}
-		w.Clear();
-		w += model->vertices[edge->vertexNum[INTSIGNBITSET(edgeNum)]].p;
-		w += model->vertices[edge->vertexNum[INTSIGNBITNOTSET(edgeNum)]].p;
-		if ( ChoppedAwayByProcBSP( w, p->plane, p->contents ) ) {
-			edge->internal = true;
-		}
-	}
-}
-
-/*
-=============
 idCollisionModelManagerLocal::FindInternalEdges
 =============
 */

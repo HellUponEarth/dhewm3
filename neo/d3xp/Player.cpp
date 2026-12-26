@@ -6601,15 +6601,6 @@ void idPlayer::TogglePDA( void ) {
 
 /*
 ==============
-idPlayer::ToggleScoreboard
-==============
-*/
-void idPlayer::ToggleScoreboard( void ) {
-	scoreBoardOpen ^= 1;
-}
-
-/*
-==============
 idPlayer::Spectate
 ==============
 */
@@ -7689,17 +7680,6 @@ void idPlayer::Think( void ) {
 }
 
 #ifdef _D3XP
-/*
-=================
-idPlayer::StartHealthRecharge
-=================
-*/
-void idPlayer::StartHealthRecharge(int speed) {
-	lastHealthRechargeTime = gameLocal.time;
-	healthRecharge = true;
-	rechargeSpeed = speed;
-}
-
 /*
 =================
 idPlayer::StopHealthRecharge
@@ -9097,16 +9077,6 @@ idPlayer::Event_StopFxFov
 */
 void idPlayer::Event_StopFxFov( void ) {
 	fxFov = false;
-}
-
-/*
-==================
-idPlayer::StartFxFov
-==================
-*/
-void idPlayer::StartFxFov( float duration ) {
-	fxFov = true;
-	PostEventSec( &EV_Player_StopFxFov, duration );
 }
 
 /*

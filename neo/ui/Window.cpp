@@ -2568,24 +2568,6 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 
 /*
 ================
-idWindow::FindSimpleWinByName
-================
-*/
-idSimpleWindow *idWindow::FindSimpleWinByName(const char *_name) {
-	int c = drawWindows.Num();
-	for (int i = 0; i < c; i++) {
-		if (drawWindows[i].simp == NULL) {
-			continue;
-		}
-		if ( idStr::Icmp(drawWindows[i].simp->name, _name) == 0 ) {
-			return drawWindows[i].simp;
-		}
-	}
-	return NULL;
-}
-
-/*
-================
 idWindow::FindChildByName
 ================
 */
@@ -2612,15 +2594,6 @@ drawWin_t *idWindow::FindChildByName(const char *_name) {
 			}
 		}
 	}
-	return NULL;
-}
-
-/*
-================
-idWindow::GetStrPtrByName
-================
-*/
-idStr* idWindow::GetStrPtrByName(const char *_name) {
 	return NULL;
 }
 
@@ -3020,17 +2993,6 @@ Returns a register index
 */
 intptr_t idWindow::ParseExpression(idParser *src, idWinVar *var, intptr_t component) {
 	return ParseExpressionPriority( src, TOP_PRIORITY, var );
-}
-
-/*
-================
-idWindow::ParseBracedExpression
-================
-*/
-void idWindow::ParseBracedExpression(idParser *src) {
-	src->ExpectTokenString("{");
-	ParseExpression(src);
-	src->ExpectTokenString("}");
 }
 
 /*
@@ -4102,30 +4064,6 @@ int idWindow::GetChildIndex ( idWindow* window ) {
 
 /*
 ================
-idWindow::RemoveChild
-
-Removes the child from the list of children.   Note that the child window being
-removed must still be deallocated by the caller
-================
-*/
-void idWindow::RemoveChild ( idWindow *win ) {
-	int find;
-
-	// Remove the child window
-	children.Remove ( win );
-
-	for ( find = 0; find < drawWindows.Num(); find ++ )
-	{
-		if ( drawWindows[find].win == win )
-		{
-			drawWindows.RemoveIndex ( find );
-			break;
-		}
-	}
-}
-
-/*
-================
 idWindow::InitScroller
 
 The scroll bar of a list or a text field. Returns how much of the window it takes up.
@@ -4262,49 +4200,3 @@ void idWindow::SetDefaults( void ) {
 	text = "";
 }
 
-/*
-================
-idWindow::UpdateFromDictionary
-
-The editor only has a dictionary to work with so the easiest way to push the
-values of the dictionary onto the window is for the window to interpret the
-dictionary as if were a file being parsed.
-================
-*/
-bool idWindow::UpdateFromDictionary ( idDict& dict ) {
-	const idKeyValue*	kv;
-	int					i;
-
-	SetDefaults ( );
-
-	// Clear all registers since they will get recreated
-	regList.Reset ( );
-	expressionRegisters.Clear ( );
-	ops.Clear ( );
-
-	for ( i = 0; i < dict.GetNumKeyVals(); i ++ ) {
-		kv = dict.GetKeyVal ( i );
-
-		// Special case name
-		if ( !kv->GetKey().Icmp ( "name" ) ) {
-			name = kv->GetValue();
-			continue;
-		}
-
-		idParser src( kv->GetValue().c_str(), kv->GetValue().Length(), "",
-					  LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
-		if ( !ParseInternalVar ( kv->GetKey(), &src ) ) {
-			// Kill the old register since the parse reg entry will add a new one
-			if ( !ParseRegEntry ( kv->GetKey(), &src ) ) {
-				continue;
-			}
-		}
-	}
-
-	EvalRegs(-1, true);
-
-	SetupFromState();
-	PostParse();
-
-	return true;
-}

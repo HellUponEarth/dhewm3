@@ -99,17 +99,6 @@ const int PREVIEW_Y = 31;
 const int PREVIEW_WIDTH = 398;
 const int PREVIEW_HEIGHT = 298;
 
-void RandomizeStack( void ) {
-	// attempt to force uninitialized stack memory bugs
-	int		bytes = 4000000;
-	byte	*buf = (byte *)_alloca( bytes );
-
-	int	fill = rand()&255;
-	for ( int i = 0 ; i < bytes ; i++ ) {
-		buf[i] = fill;
-	}
-}
-
 /*
 =================
 Session_RescanSI_f
@@ -1367,14 +1356,6 @@ void idSessionLocal::WriteCmdDemo( const char *demoName, bool save ) {
 	}
 
 	fileSystem->CloseFile( cmdDemoFile );
-}
-
-/*
-===============
-idSessionLocal::FinishCmdLoad
-===============
-*/
-void idSessionLocal::FinishCmdLoad() {
 }
 
 /*

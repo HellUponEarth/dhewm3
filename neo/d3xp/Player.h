@@ -538,7 +538,6 @@ public:
 	void					PerformImpulse( int impulse );
 	void					Spectate( bool spectate );
 	void					TogglePDA( void );
-	void					ToggleScoreboard( void );
 	void					RouteGuiMouse( idUserInterface *gui );
 	void					UpdateHud( void );
 	const idDeclPDA *		GetPDA( void ) const;
@@ -549,7 +548,6 @@ public:
 	int						GetInfluenceLevel( void ) { return influenceActive; };
 	void					SetPrivateCameraView( idCamera *camView );
 	idCamera *				GetPrivateCameraView( void ) const { return privateCameraView; }
-	void					StartFxFov( float duration  );
 	void					UpdateHudWeapon( bool flashWeapon = true );
 	void					UpdateHudStats( idUserInterface *hud );
 	void					UpdateHudAmmo( idUserInterface *hud );
@@ -600,7 +598,6 @@ public:
 	bool					NeedsIcon( void );
 
 #ifdef _D3XP
-	void					StartHealthRecharge(int speed);
 	void					StopHealthRecharge();
 
 	idStr					GetCurrentWeapon();

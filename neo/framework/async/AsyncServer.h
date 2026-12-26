@@ -139,7 +139,6 @@ public:
 	void				ExecuteMapChange( void );
 
 	int					GetPort( void ) const;
-	netadr_t			GetBoundAdr( void ) const;
 	bool				IsActive( void ) const { return active; }
 	int					GetDelay( void ) const { return gameTimeResidual; }
 	int					GetOutgoingRate( void ) const;
@@ -224,8 +223,6 @@ private:
 	void				BeginLocalClient( void );
 	void				LocalClientInput( void );
 	void				CheckClientTimeouts( void );
-	void				SendPrintBroadcast( const char *string );
-	void				SendPrintToClient( int clientNum, const char *string );
 	void				SendUserInfoBroadcast( int userInfoNum, const idDict &info, bool sendToAll = false );
 	void				SendUserInfoToClient( int clientNum, int userInfoNum, const idDict &info );
 	void				SendSyncedCvarsBroadcast( const idDict &cvars );

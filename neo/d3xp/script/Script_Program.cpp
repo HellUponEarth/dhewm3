@@ -1876,27 +1876,6 @@ bool idProgram::CompileText( const char *source, const char *text, bool console 
 
 /*
 ================
-idProgram::CompileFunction
-================
-*/
-const function_t *idProgram::CompileFunction( const char *functionName, const char *text ) {
-	bool result;
-
-	result = CompileText( functionName, text, false );
-
-	if ( g_disasm.GetBool() ) {
-		Disassemble();
-	}
-
-	if ( !result ) {
-		gameLocal.Error( "Compile failed." );
-	}
-
-	return FindFunction( functionName );
-}
-
-/*
-================
 idProgram::CompileFile
 ================
 */

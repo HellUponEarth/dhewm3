@@ -317,11 +317,9 @@ public:
 	virtual idThread *		ConstructScriptObject( void );
 	virtual void			DeconstructScriptObject( void );
 	void					SetSignal( signalNum_t signalnum, idThread *thread, const function_t *function );
-	void					ClearSignal( idThread *thread, signalNum_t signalnum );
 	void					ClearSignalThread( signalNum_t signalnum, idThread *thread );
 	bool					HasSignal( signalNum_t signalnum ) const;
 	void					Signal( signalNum_t signalnum );
-	void					SignalEvent( idThread *thread, signalNum_t signalnum );
 
 	// gui
 	void					TriggerGuis( void );

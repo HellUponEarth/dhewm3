@@ -1610,46 +1610,6 @@ void idDeclAF::Finish( const getJointTransform_t GetJointTransform, const idJoin
 
 /*
 ================
-idDeclAF::NewBody
-================
-*/
-void idDeclAF::NewBody( const char *name ) {
-	idDeclAF_Body *body;
-
-	body = new idDeclAF_Body();
-	body->SetDefault( this );
-	body->name = name;
-	bodies.Append( body );
-}
-
-/*
-================
-idDeclAF::RenameBody
-
-  rename the body with the given name and rename
-  all constraint body references
-================
-*/
-void idDeclAF::RenameBody( const char *oldName, const char *newName ) {
-	int i;
-
-	for ( i = 0; i < bodies.Num(); i++ ) {
-		if ( bodies[i]->name.Icmp( oldName ) == 0 ) {
-			bodies[i]->name = newName;
-			break;
-		}
-	}
-	for ( i = 0; i < constraints.Num(); i++ ) {
-		if ( constraints[i]->body1.Icmp( oldName ) == 0 ) {
-			constraints[i]->body1 = newName;
-		} else if ( constraints[i]->body2.Icmp( oldName ) == 0 ) {
-			constraints[i]->body2 = newName;
-		}
-	}
-}
-
-/*
-================
 idDeclAF::DeleteBody
 
   delete the body with the given name and delete
@@ -1672,36 +1632,6 @@ void idDeclAF::DeleteBody( const char *name ) {
 			delete constraints[i];
 			constraints.RemoveIndex( i );
 			i--;
-		}
-	}
-}
-
-/*
-================
-idDeclAF::NewConstraint
-================
-*/
-void idDeclAF::NewConstraint( const char *name ) {
-	idDeclAF_Constraint *constraint;
-
-	constraint = new idDeclAF_Constraint;
-	constraint->SetDefault( this );
-	constraint->name = name;
-	constraints.Append( constraint );
-}
-
-/*
-================
-idDeclAF::RenameConstraint
-================
-*/
-void idDeclAF::RenameConstraint( const char *oldName, const char *newName ) {
-	int i;
-
-	for ( i = 0; i < constraints.Num(); i++ ) {
-		if ( constraints[i]->name.Icmp( oldName ) == 0 ) {
-			constraints[i]->name = newName;
-			return;
 		}
 	}
 }

@@ -272,7 +272,6 @@ public:
 public:
 								idAASSettings( void );
 
-	bool						FromFile( const idStr &fileName );
 	bool						FromParser( idLexer &src );
 	bool						FromDict( const char *name, const idDict *dict );
 	bool						WriteToFile( idFile *fp ) const;

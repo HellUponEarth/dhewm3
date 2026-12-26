@@ -1392,29 +1392,6 @@ void idMultiplayerGame::PlayerStats( int clientNum, char *data, const int len ) 
 
 /*
 ================
-idMultiplayerGame::PlayerVote
-================
-*/
-void idMultiplayerGame::PlayerVote( int clientNum, playerVote_t vote ) {
-	playerState[ clientNum ].vote = vote;
-}
-
-/*
-================
-idMultiplayerGame::DumpTourneyLine
-================
-*/
-void idMultiplayerGame::DumpTourneyLine( void ) {
-	int i;
-	for ( i = 0; i < gameLocal.numClients; i++ ) {
-		if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( idPlayer::Type ) ) {
-			common->Printf( "client %d: rank %d\n", i, static_cast< idPlayer * >( gameLocal.entities[ i ] )->tourneyRank );
-		}
-	}
-}
-
-/*
-================
 idMultiplayerGame::NewState
 ================
 */
@@ -3202,22 +3179,6 @@ void idMultiplayerGame::MessageMode( const idCmdArgs &args ) {
 
 /*
 ================
-idMultiplayerGame::Vote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::Vote_f( const idCmdArgs &args ) { }
-
-/*
-================
-idMultiplayerGame::CallVote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) { }
-
-/*
-================
 idMultiplayerGame::ServerStartVote
 ================
 */
@@ -4331,38 +4292,6 @@ bool idMultiplayerGame::IsFlagMsgOn( void ) {
 	return ( GetGameState() == WARMUP || GetGameState() == GAMEON || GetGameState() == SUDDENDEATH ) && flagMsgOn;
 }
 
-
-/*
-================
-idMultiplayerGame::SetBestGametype
-================
-*/
-void idMultiplayerGame::SetBestGametype( const char * map ) {
-	const char *gametype = gameLocal.serverInfo.GetString( "si_gameType" );
-	int num = declManager->GetNumDecls( DECL_MAPDEF );
-	int i, j;
-
-	for ( i = 0; i < num; i++ ) {
-		const idDeclEntityDef *mapDef = static_cast<const idDeclEntityDef *>( declManager->DeclByIndex( DECL_MAPDEF, i ) );
-
-		if ( mapDef && idStr::Icmp( mapDef->GetName(), map ) == 0 ) {
-			if ( mapDef->dict.GetBool( gametype ) ) {
-				// dont change gametype
-				return;
-			}
-
-			for ( j = 1; si_gameTypeArgs[ j ]; j++ ) {
-				if ( mapDef->dict.GetBool( si_gameTypeArgs[ j ] ) ) {
-					si_gameType.SetString( si_gameTypeArgs[ j ] );
-					return;
-				}
-			}
-
-			// error out, no valid gametype
-			return;
-		}
-	}
-}
 
 /*
 ================

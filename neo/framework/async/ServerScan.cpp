@@ -361,26 +361,6 @@ void idServerScan::RunFrame( ) {
 }
 
 /*
-===============
-idServerScan::GetBestPing
-===============
-*/
-bool idServerScan::GetBestPing( networkServer_t &serv ) {
-	int i, ic;
-	ic = Num();
-	if ( !ic ) {
-		return false;
-	}
-	serv = (*this)[ 0 ];
-	for ( i = 0 ; i < ic ; i++ ) {
-		if ( (*this)[ i ].ping < serv.ping ) {
-			serv = (*this)[ i ];
-		}
-	}
-	return true;
-}
-
-/*
 ================
 idServerScan::GUIConfig
 ================

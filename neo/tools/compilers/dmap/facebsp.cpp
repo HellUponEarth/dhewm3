@@ -45,24 +45,6 @@ extern	int	c_nodes;
 
 void RemovePortalFromNode( uPortal_t *portal, node_t *l );
 
-node_t *NodeForPoint( node_t *node, idVec3 origin ) {
-	float	d;
-
-	while( node->planenum != PLANENUM_LEAF ) {
-		idPlane &plane = dmapGlobals.mapPlanes[node->planenum];
-		d = plane.Distance( origin );
-		if ( d >= 0 ) {
-			node = node->children[0];
-		} else {
-			node = node->children[1];
-		}
-	}
-
-	return node;
-}
-
-
-
 /*
 =============
 FreeTreePortals_r
@@ -463,43 +445,3 @@ bspface_t	*MakeStructuralBspFaceList( primitive_t *list ) {
 	return flist;
 }
 
-/*
-=================
-MakeVisibleBspFaceList
-=================
-*/
-bspface_t	*MakeVisibleBspFaceList( primitive_t *list ) {
-	uBrush_t	*b;
-	int			i;
-	side_t		*s;
-	idWinding	*w;
-	bspface_t	*f, *flist;
-
-	flist = NULL;
-	for ( ; list ; list = list->next ) {
-		b = list->brush;
-		if ( !b ) {
-			continue;
-		}
-		if ( !b->opaque && !( b->contents & CONTENTS_AREAPORTAL ) ) {
-			continue;
-		}
-		for ( i = 0 ; i < b->numsides ; i++ ) {
-			s = &b->sides[i];
-			w = s->visibleHull;
-			if ( !w ) {
-				continue;
-			}
-			f = AllocBspFace();
-			if ( s->material->GetContentFlags() & CONTENTS_AREAPORTAL ) {
-				f->portal = true;
-			}
-			f->w = w->Copy();
-			f->planenum = s->planenum & ~1;
-			f->next = flist;
-			flist = f;
-		}
-	}
-
-	return flist;
-}

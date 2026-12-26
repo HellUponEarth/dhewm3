@@ -467,7 +467,6 @@ private:
 							// searches all the paks, no pure check
 	pack_t *				GetPackForChecksum( int checksum, bool searchAddons = false );
 							// searches all the paks, no pure check
-	pack_t *				FindPakForFileChecksum( const char *relativePath, int fileChecksum, bool bReference );
 	idFile_InZip *			ReadFileFromZip( pack_t *pak, fileInPack_t *pakFile, const char *relativePath );
 	int						GetFileChecksum( idFile *file );
 	pureStatus_t			GetPackStatus( pack_t *pak );
@@ -3692,48 +3691,6 @@ idFileSystemLocal::PerformingCopyFiles
 */
 bool idFileSystemLocal::PerformingCopyFiles( void ) const {
 	return fs_copyfiles.GetInteger() > 0;
-}
-
-/*
-=================
-idFileSystemLocal::FindPakForFileChecksum
-=================
-*/
-pack_t *idFileSystemLocal::FindPakForFileChecksum( const char *relativePath, int findChecksum, bool bReference ) {
-	searchpath_t	*search;
-	pack_t			*pak;
-	fileInPack_t	*pakFile;
-	int				hash;
-	assert( !serverPaks.Num() );
-	hash = HashFileName( relativePath );
-	for ( search = searchPaths; search; search = search->next ) {
-		if ( search->pack && search->pack->hashTable[ hash ] ) {
-			pak = search->pack;
-			for ( pakFile = pak->hashTable[ hash ]; pakFile; pakFile = pakFile->next ) {
-				if ( !FilenameCompare( pakFile->name, relativePath ) ) {
-					idFile_InZip *file = ReadFileFromZip( pak, pakFile, relativePath );
-					if ( findChecksum == GetFileChecksum( file ) ) {
-						if ( fs_debug.GetBool() ) {
-							common->Printf( "found '%s' with checksum 0x%x in pak '%s'\n", relativePath, findChecksum, pak->pakFilename.c_str() );
-						}
-						if ( bReference ) {
-							pak->referenced = true;
-							// FIXME: use dependencies for pak references
-						}
-						CloseFile( file );
-						return pak;
-					} else if ( fs_debug.GetBool() ) {
-						common->Printf( "'%s' in pak '%s' has != checksum %x\n", relativePath, pak->pakFilename.c_str(), GetFileChecksum( file ) );
-					}
-					CloseFile( file );
-				}
-			}
-		}
-	}
-	if ( fs_debug.GetBool() ) {
-		common->Printf( "no pak file found for '%s' checksumed %x\n", relativePath, findChecksum );
-	}
-	return NULL;
 }
 
 /*

@@ -200,27 +200,6 @@ idBrush::~idBrush( void ) {
 
 /*
 ============
-idBrush::RemoveSidesWithoutWinding
-============
-*/
-bool idBrush::RemoveSidesWithoutWinding( void ) {
-	int i;
-
-	for ( i = 0; i < sides.Num(); i++ ) {
-
-		if ( sides[i]->winding ) {
-			continue;
-		}
-
-		sides.RemoveIndex( i );
-		i--;
-	}
-
-	return ( sides.Num() >= 4 );
-}
-
-/*
-============
 idBrush::CreateWindings
 ============
 */

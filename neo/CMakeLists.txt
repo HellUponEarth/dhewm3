@@ -877,7 +877,6 @@ set(src_dmap
 	tools/compilers/dmap/dmap.cpp
 	tools/compilers/dmap/facebsp.cpp
 	tools/compilers/dmap/gldraw.cpp
-	tools/compilers/dmap/glfile.cpp
 	tools/compilers/dmap/leakfile.cpp
 	tools/compilers/dmap/map.cpp
 	tools/compilers/dmap/optimize.cpp
@@ -1119,7 +1118,6 @@ set(src_game
 	game/ai/AI_events.cpp
 	game/ai/AI_pathing.cpp
 	game/ai/AI_Vagary.cpp
-	game/gamesys/DebugGraph.cpp
 	game/gamesys/Class.cpp
 	game/gamesys/Event.cpp
 	game/gamesys/SaveGame.cpp
@@ -1208,7 +1206,6 @@ set(src_d3xp
 	d3xp/ai/AI_events.cpp
 	d3xp/ai/AI_pathing.cpp
 	d3xp/ai/AI_Vagary.cpp
-	d3xp/gamesys/DebugGraph.cpp
 	d3xp/gamesys/Class.cpp
 	d3xp/gamesys/Event.cpp
 	d3xp/gamesys/SaveGame.cpp
@@ -1252,8 +1249,6 @@ set(src_debuggerServer
 	tools/debugger/DebuggerBreakpoint.cpp
 	tools/debugger/DebuggerServer.h
 	tools/debugger/DebuggerServer.cpp
-	tools/debugger/DebuggerScript.h
-	tools/debugger/DebuggerScript.cpp
 	tools/debugger/DebuggerMessages.h
 	tools/debugger/debugger.cpp
 )
@@ -1274,8 +1269,8 @@ set(src_stub_openal		sys/stub/openal_stub.cpp)
 set(src_stub_gl			sys/stub/stub_gl.cpp)
 
 
-# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the engine only has the stubs
-set(src_editor_tools "tools/edit_stub.cpp" "tools/edit_public.h" "tools/debugger/debugger_common.h")
+# Code Modification - Vulkan Renderer Stage 12: the MFC editors were removed, the server side of the script debugger stays
+set(src_editor_tools "tools/edit_public.h" "tools/debugger/debugger_common.h")
 list(APPEND src_editor_tools
 	${src_debuggerServer}
 )

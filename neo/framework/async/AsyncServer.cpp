@@ -386,15 +386,6 @@ int idAsyncServer::GetPort( void ) const {
 }
 
 /*
-===============
-idAsyncServer::GetBoundAdr
-===============
-*/
-netadr_t idAsyncServer::GetBoundAdr( void ) const {
-	return serverPort.GetAdr();
-}
-
-/*
 ==================
 idAsyncServer::GetOutgoingRate
 ==================
@@ -843,49 +834,6 @@ void idAsyncServer::CheckClientTimeouts( void ) {
 			continue;
 		}
 	}
-}
-
-/*
-==================
-idAsyncServer::SendPrintBroadcast
-==================
-*/
-void idAsyncServer::SendPrintBroadcast( const char *string ) {
-	int			i;
-	idBitMsg	msg;
-	byte		msgBuf[MAX_MESSAGE_SIZE];
-
-	msg.Init( msgBuf, sizeof( msgBuf ) );
-	msg.WriteByte( SERVER_RELIABLE_MESSAGE_PRINT );
-	msg.WriteString( string );
-
-	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
-		if ( clients[i].clientState >= SCS_CONNECTED ) {
-			SendReliableMessage( i, msg );
-		}
-	}
-}
-
-/*
-==================
-idAsyncServer::SendPrintToClient
-==================
-*/
-void idAsyncServer::SendPrintToClient( int clientNum, const char *string ) {
-	idBitMsg	msg;
-	byte		msgBuf[MAX_MESSAGE_SIZE];
-
-	serverClient_t &client = clients[clientNum];
-
-	if ( client.clientState < SCS_CONNECTED ) {
-		return;
-	}
-
-	msg.Init( msgBuf, sizeof( msgBuf ) );
-	msg.WriteByte( SERVER_RELIABLE_MESSAGE_PRINT );
-	msg.WriteString( string );
-
-	SendReliableMessage( clientNum, msg );
 }
 
 /*

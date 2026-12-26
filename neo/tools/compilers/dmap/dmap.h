@@ -296,18 +296,13 @@ int FindFloatPlane( const idPlane &plane, bool *fixedDegeneracies = NULL );
 #define	PSIDE_BOTH			(PSIDE_FRONT|PSIDE_BACK)
 #define	PSIDE_FACING		4
 
-int	CountBrushList (uBrush_t *brushes);
 uBrush_t *AllocBrush (int numsides);
 void FreeBrush (uBrush_t *brushes);
 void FreeBrushList (uBrush_t *brushes);
 uBrush_t *CopyBrush (uBrush_t *brush);
-void DrawBrushList (uBrush_t *brush);
-void PrintBrush (uBrush_t *brush);
 bool BoundBrush (uBrush_t *brush);
 bool CreateBrushWindings (uBrush_t *brush);
-uBrush_t	*BrushFromBounds( const idBounds &bounds );
 float BrushVolume (uBrush_t *brush);
-void WriteBspBrushMap( const char *name, uBrush_t *list );
 
 void FilterBrushesIntoTree( uEntity_t *e );
 
@@ -329,7 +324,6 @@ void		FreeDMapFile( void );
 
 void Draw_ClearWindow( void );
 void DrawWinding( const idWinding *w );
-void DrawAuxWinding( const idWinding *w );
 
 void DrawLine( idVec3 v1, idVec3 v2, int color );
 
@@ -362,13 +356,6 @@ void FreePortal( uPortal_t *p );
 
 //=============================================================================
 
-// glfile.cpp -- write a debug file to be viewd with glview.exe
-
-void OutputWinding( idWinding *w, idFile *glview );
-void WriteGLView( tree_t *tree, char *source );
-
-//=============================================================================
-
 // leakfile.cpp
 
 void LeakFile( tree_t *tree );
@@ -386,7 +373,6 @@ void FreeTreePortals_r( node_t *node );
 
 
 bspface_t	*MakeStructuralBspFaceList( primitive_t *list );
-bspface_t	*MakeVisibleBspFaceList( primitive_t *list );
 tree_t		*FaceBSP( bspface_t *list );
 
 //=============================================================================
@@ -469,15 +455,10 @@ mapTri_t	*CopyTriList( const mapTri_t *a );
 void		FreeTriList( mapTri_t *a );
 mapTri_t	*CopyMapTri( const mapTri_t *tri );
 float		MapTriArea( const mapTri_t *tri );
-mapTri_t	*RemoveBadTris( const mapTri_t *tri );
-void		BoundTriList( const mapTri_t *list, idBounds &b );
-void		DrawTri( const mapTri_t *tri );
-void		FlipTriList( mapTri_t *tris );
 void		TriVertsFromOriginal( mapTri_t *tri, const mapTri_t *original );
 void		PlaneForTri( const mapTri_t *tri, idPlane &plane );
 idWinding	*WindingForTri( const mapTri_t *tri );
 mapTri_t	*WindingToTriList( const idWinding *w, const mapTri_t *originalTri );
-void		ClipTriList( const mapTri_t *list, const idPlane &plane, float epsilon, mapTri_t **front, mapTri_t **back );
 
 //=============================================================================
 

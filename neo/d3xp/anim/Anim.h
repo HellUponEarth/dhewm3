@@ -278,7 +278,6 @@ public:
 	const idVec3			&TotalMovementDelta( void ) const;
 	const char				*Name( void ) const;
 
-	void					GetFrameBlend( int framenum, frameBlend_t &frame ) const;	// frame 1 is first frame
 	void					ConvertTimeToFrame( int time, int cyclecount, frameBlend_t &frame ) const;
 
 	void					GetOrigin( idVec3 &offset, int currentTime, int cyclecount ) const;
@@ -439,7 +438,6 @@ public:
 	const char					*AnimName( void ) const;
 	const char					*AnimFullName( void ) const;
 	float						GetWeight( int currenttime ) const;
-	float						GetFinalWeight( void ) const;
 	void						SetWeight( float newweight, int currenttime, int blendtime );
 	int							NumSyncedAnims( void ) const;
 	bool						SetSyncedAnimWeight( int num, float weight );
@@ -448,8 +446,6 @@ public:
 	bool						FrameHasChanged( int currentTime ) const;
 	int							GetCycleCount( void ) const;
 	void						SetCycleCount( int count );
-	void						SetPlaybackRate( int currentTime, float newRate );
-	float						GetPlaybackRate( void ) const;
 	void						SetStartTime( int startTime );
 	int							GetStartTime( void ) const;
 	int							GetEndTime( void ) const;
@@ -458,7 +454,6 @@ public:
 	int							NumFrames( void ) const;
 	int							Length( void ) const;
 	int							PlayLength( void ) const;
-	void						AllowMovement( bool allow );
 	void						AllowFrameCommands( bool allow );
 	const idAnim				*Anim( void ) const;
 	int							AnimNum( void ) const;

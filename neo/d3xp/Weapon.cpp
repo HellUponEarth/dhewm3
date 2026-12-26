@@ -1711,21 +1711,6 @@ void idWeapon::HideWeapon( void ) {
 
 /*
 ================
-idWeapon::ShowWeapon
-================
-*/
-void idWeapon::ShowWeapon( void ) {
-	Show();
-	if ( worldModel.GetEntity() ) {
-		worldModel.GetEntity()->Show();
-	}
-	if ( lightOn ) {
-		MuzzleFlashLight();
-	}
-}
-
-/*
-================
 idWeapon::HideWorldModel
 ================
 */
@@ -2722,15 +2707,6 @@ idWeapon::LowAmmo
 */
 int	idWeapon::LowAmmo() const {
 	return lowAmmo;
-}
-
-/*
-================
-idWeapon::AmmoRequired
-================
-*/
-int	idWeapon::AmmoRequired( void ) const {
-	return ammoRequired;
 }
 
 #ifdef _D3XP

@@ -165,16 +165,6 @@ void RemovePortalFromNode (uPortal_t  *portal, node_t *l)
 
 //============================================================================
 
-void PrintPortal (uPortal_t *p)
-{
-	int			i;
-	idWinding	*w;
-
-	w = p->winding;
-	for ( i = 0; i < w->GetNumPoints(); i++ )
-		common->Printf("(%5.0f,%5.0f,%5.0f)\n",(*w)[i][0], (*w)[i][1], (*w)[i][2]);
-}
-
 /*
 ================
 MakeHeadnodePortals

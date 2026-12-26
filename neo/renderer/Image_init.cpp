@@ -439,65 +439,6 @@ static void R_AmbientNormalImage( idImage *image ) {
 }
 
 
-/*
-===============
-CreatePitFogImage
-===============
-*/
-void CreatePitFogImage( void ) {
-	byte	data[16][16][4];
-	int		i, j;
-
-	memset( data, 0, sizeof( data ) );
-	for ( i = 0 ; i < 16 ; i++ ) {
-		int		a;
-
-		{
-			a = i * 255 / 15;
-			if ( a > 255 ) {
-				a = 255;
-			}
-		}
-
-		for ( j = 0 ; j < 16 ; j++ ) {
-			data[j][i][0] =
-			data[j][i][1] =
-			data[j][i][2] = 255;
-			data[j][i][3] = a;
-		}
-	}
-
-	R_WriteTGA( "shapes/pitFalloff.tga", data[0][0], 16, 16 );
-}
-
-/*
-===============
-CreatealphaSquareImage
-===============
-*/
-void CreatealphaSquareImage( void ) {
-	byte	data[16][16][4];
-	int		i, j;
-
-	for ( i = 0 ; i < 16 ; i++ ) {
-		int		a;
-
-		for ( j = 0 ; j < 16 ; j++ ) {
-			if ( i == 0 || i == 15 || j == 0 || j == 15 ) {
-				a = 0;
-			} else {
-				a = 255;
-			}
-			data[j][i][0] =
-			data[j][i][1] =
-			data[j][i][2] = 255;
-			data[j][i][3] = a;
-		}
-	}
-
-	R_WriteTGA( "shapes/alphaSquare.tga", data[0][0], 16, 16 );
-}
-
 #define	NORMAL_MAP_SIZE		32
 
 /*** NORMALIZATION CUBE MAP CONSTRUCTION ***/
@@ -1915,26 +1856,6 @@ int idImageManager::SumOfUsedImages() {
 	}
 
 	return total;
-}
-
-/*
-===============
-BindNull
-===============
-*/
-void idImageManager::BindNull() {
-	tmu_t			*tmu;
-
-	tmu = &backEnd.glState.tmu[backEnd.glState.currenttmu];
-
-	if ( tmu->textureType == TT_CUBIC ) {
-		qglDisable( GL_TEXTURE_CUBE_MAP_EXT );
-	} else if ( tmu->textureType == TT_3D ) {
-		qglDisable( GL_TEXTURE_3D );
-	} else if ( tmu->textureType == TT_2D ) {
-		qglDisable( GL_TEXTURE_2D );
-	}
-	tmu->textureType = TT_DISABLED;
 }
 
 /*

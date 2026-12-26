@@ -117,7 +117,6 @@ public:
 	int						GetFlags( void ) const { return flags; }
 	void					SetFlag( int flag ) { flags |= flag; }
 	void					RemoveFlag( int flag ) { flags &= ~flag; }
-	bool					TestLeafNode( void );
 							// remove the flag from nodes found by flooding through portals to nodes with the flag set
 	void					RemoveFlagFlood( int flag );
 							// recurse down the tree and remove the flag from all visited nodes
@@ -159,8 +158,6 @@ public:
 	void					Build( idBrushList brushList, int skipContents,
 											bool (*ChopAllowed)( idBrush *b1, idBrush *b2 ),
 														bool (*MergeAllowed)( idBrush *b1, idBrush *b2 ) );
-							// remove splits in subspaces with the given contents
-	void					PruneTree( int contents );
 							// portalize the bsp tree
 	void					Portalize( void );
 							// remove subspaces outside the map not reachable by entities

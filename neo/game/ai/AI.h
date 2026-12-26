@@ -462,7 +462,6 @@ protected:
 	void					PlayChatter( void );
 	virtual void			Hide( void );
 	virtual void			Show( void );
-	idVec3					FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const;
 	void					CalculateAttackOffsets( void );
 	void					PlayCinematic( void );
 

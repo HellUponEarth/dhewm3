@@ -168,33 +168,6 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 
 /*
 ===========
-TestGameAPI
-============
-*/
-void TestGameAPI( void ) {
-	gameImport_t testImport;
-	gameExport_t testExport;
-
-	testImport.sys						= ::sys;
-	testImport.common					= ::common;
-	testImport.cmdSystem				= ::cmdSystem;
-	testImport.cvarSystem				= ::cvarSystem;
-	testImport.fileSystem				= ::fileSystem;
-	testImport.networkSystem			= ::networkSystem;
-	testImport.renderSystem				= ::renderSystem;
-	testImport.soundSystem				= ::soundSystem;
-	testImport.renderModelManager		= ::renderModelManager;
-	testImport.uiManager				= ::uiManager;
-	testImport.declManager				= ::declManager;
-	testImport.AASFileManager			= ::AASFileManager;
-	testImport.collisionModelManager	= ::collisionModelManager;
-	testImport.jobSystem				= ::jobSystem; // Code Modification - Job System
-
-	testExport = *GetGameAPI( &testImport );
-}
-
-/*
-===========
 idGameLocal::idGameLocal
 ============
 */
@@ -2995,55 +2968,6 @@ void idGameLocal::SetAASAreaState( const idBounds &bounds, const int areaContent
 
 	for( i = 0; i < aasList.Num(); i++ ) {
 		aasList[ i ]->SetAreaState( bounds, areaContents, closed );
-	}
-}
-
-/*
-==================
-idGameLocal::AddAASObstacle
-==================
-*/
-aasHandle_t idGameLocal::AddAASObstacle( const idBounds &bounds ) {
-	int i;
-	aasHandle_t obstacle;
-	aasHandle_t check id_attribute((unused));
-
-	if ( !aasList.Num() ) {
-		return -1;
-	}
-
-	obstacle = aasList[ 0 ]->AddObstacle( bounds );
-	for( i = 1; i < aasList.Num(); i++ ) {
-		check = aasList[ i ]->AddObstacle( bounds );
-		assert( check == obstacle );
-	}
-
-	return obstacle;
-}
-
-/*
-==================
-idGameLocal::RemoveAASObstacle
-==================
-*/
-void idGameLocal::RemoveAASObstacle( const aasHandle_t handle ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveObstacle( handle );
-	}
-}
-
-/*
-==================
-idGameLocal::RemoveAllAASObstacles
-==================
-*/
-void idGameLocal::RemoveAllAASObstacles( void ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveAllObstacles();
 	}
 }
 

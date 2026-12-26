@@ -1077,9 +1077,6 @@ void SSDPowerup::OnStrikePlayer() {
 	destroyed = true;
 }
 
-void SSDPowerup::OnOpenPowerup() {
-}
-
 void SSDPowerup::OnActivatePowerup() {
 	switch(powerupType) {
 		case POWERUP_TYPE_HEALTH:

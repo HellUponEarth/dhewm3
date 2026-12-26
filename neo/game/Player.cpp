@@ -5562,15 +5562,6 @@ void idPlayer::TogglePDA( void ) {
 
 /*
 ==============
-idPlayer::ToggleScoreboard
-==============
-*/
-void idPlayer::ToggleScoreboard( void ) {
-	scoreBoardOpen ^= 1;
-}
-
-/*
-==============
 idPlayer::Spectate
 ==============
 */
@@ -7727,16 +7718,6 @@ idPlayer::Event_StopFxFov
 */
 void idPlayer::Event_StopFxFov( void ) {
 	fxFov = false;
-}
-
-/*
-==================
-idPlayer::StartFxFov
-==================
-*/
-void idPlayer::StartFxFov( float duration ) {
-	fxFov = true;
-	PostEventSec( &EV_Player_StopFxFov, duration );
 }
 
 /*

@@ -340,10 +340,6 @@ void StreamIO_Release( int handle ) {
 	}
 }
 
-int StreamIO_Pending( void ) {
-	return sio.pending;
-}
-
 void StreamIO_GetStats( int &reads, double &megabytes, double &readMsec ) {
 	StreamIO_Lock();
 	reads = sio.reads;

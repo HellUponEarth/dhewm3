@@ -151,7 +151,6 @@ private:
 	bool					CreateWindings( void );
 	void					BoundBrush( const idBrush *original = NULL );
 	void					AddBevelsForAxialBox( void );
-	bool					RemoveSidesWithoutWinding( void );
 };
 
 

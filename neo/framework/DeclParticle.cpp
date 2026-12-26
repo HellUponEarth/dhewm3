@@ -1375,51 +1375,6 @@ int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const
 
 /*
 ==================
-idParticleStage::GetCustomPathName
-==================
-*/
-const char* idParticleStage::GetCustomPathName() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].name;
-}
-
-/*
-==================
-idParticleStage::GetCustomPathDesc
-==================
-*/
-const char* idParticleStage::GetCustomPathDesc() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].desc;
-}
-
-/*
-==================
-idParticleStage::NumCustomPathParms
-==================
-*/
-int idParticleStage::NumCustomPathParms() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].count;
-}
-
-/*
-==================
-idParticleStage::SetCustomPathType
-==================
-*/
-void idParticleStage::SetCustomPathType( const char *p ) {
-	customPathType = PPATH_STANDARD;
-	for ( int i = 0; i < CustomParticleCount; i ++ ) {
-		if ( idStr::Icmp( p, ParticleCustomDesc[i].name ) == 0 ) {
-			customPathType = static_cast<prtCustomPth_t>( i );
-			break;
-		}
-	}
-}
-
-/*
-==================
 idParticleStage::operator=
 ==================
 */

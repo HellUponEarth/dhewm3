@@ -205,7 +205,6 @@ public:
 	void						CallSpawn( void );
 	bool						IsType( const idTypeInfo &c ) const;
 	const char *				GetClassname( void ) const;
-	const char *				GetSuperclass( void ) const;
 	void						FindUninitializedMemory( void );
 
 	void						Save( idSaveGame *savefile ) const {};

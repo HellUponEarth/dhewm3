@@ -964,29 +964,6 @@ void idMultiplayerGame::PlayerStats( int clientNum, char *data, const int len ) 
 
 /*
 ================
-idMultiplayerGame::PlayerVote
-================
-*/
-void idMultiplayerGame::PlayerVote( int clientNum, playerVote_t vote ) {
-	playerState[ clientNum ].vote = vote;
-}
-
-/*
-================
-idMultiplayerGame::DumpTourneyLine
-================
-*/
-void idMultiplayerGame::DumpTourneyLine( void ) {
-	int i;
-	for ( i = 0; i < gameLocal.numClients; i++ ) {
-		if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( idPlayer::Type ) ) {
-			common->Printf( "client %d: rank %d\n", i, static_cast< idPlayer * >( gameLocal.entities[ i ] )->tourneyRank );
-		}
-	}
-}
-
-/*
-================
 idMultiplayerGame::NewState
 ================
 */
@@ -2509,22 +2486,6 @@ void idMultiplayerGame::MessageMode( const idCmdArgs &args ) {
 	// let the session know that we want our ingame main menu opened
 	gameLocal.sessionCommand = "game_startmenu";
 }
-
-/*
-================
-idMultiplayerGame::Vote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::Vote_f( const idCmdArgs &args ) { }
-
-/*
-================
-idMultiplayerGame::CallVote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) { }
 
 /*
 ================

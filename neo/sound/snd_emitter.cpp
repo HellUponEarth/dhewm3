@@ -140,24 +140,6 @@ void GeneratePermutedList( int *list, int listLength, int permute ) {
 	PermuteList_r( list, listLength, permute, maxPermute );
 }
 
-void TestPermutations( void ) {
-	int	list[SOUND_MAX_LIST_WAVS];
-
-	for ( int len = 1 ; len < 5 ; len++ ) {
-		common->Printf( "list length: %i\n", len );
-
-		int	max = Factorial( len );
-		for ( int j = 0 ; j < max * 2 ; j++ ) {
-			GeneratePermutedList( list, len, j );
-			common->Printf( "%4i : ", j );
-			for ( int k = 0 ; k < len ; k++ ) {
-				common->Printf( "%i", list[k] );
-			}
-			common->Printf( "\n" );
-		}
-	}
-}
-
 //=====================================================================================
 
 /*
@@ -1213,21 +1195,6 @@ idSlowChannel::AttachSoundChannel
 */
 void idSlowChannel::AttachSoundChannel( const idSoundChannel *chan ) {
 	this->chan = chan;
-}
-
-/*
-===================
-idSlowChannel::GetSlowmoSpeed
-===================
-*/
-float idSlowChannel::GetSlowmoSpeed() {
-	idSoundWorldLocal *sw = static_cast<idSoundWorldLocal*>( soundSystemLocal.GetPlayingSoundWorld() );
-
-	if ( sw ) {
-		return sw->slowmoSpeed;
-	} else {
-		return 0;
-	}
 }
 
 /*

@@ -394,10 +394,6 @@ public:
 						// get a specific stage
 	const shaderStage_t *GetStage( const int index ) const { assert(index >= 0 && index < numStages); return &stages[index]; }
 
-						// get the first bump map stage, or NULL if not present.
-						// used for bumpy-specular
-	const shaderStage_t *GetBumpStage( void ) const;
-
 						// returns true if the material will draw anything at all.  Triggers, portals,
 						// etc, will not have anything to draw.  A not drawn surface can still castShadow,
 						// which can be used to make a simplified shadow hull for a complex object set
@@ -670,7 +666,6 @@ public:
 						// or zero if it doesn't have one
 	int					CinematicLength( void ) const;
 
-	void				CloseCinematic( void ) const;
 
 	void				ResetCinematicTime( int time ) const;
 
@@ -683,7 +678,6 @@ public:
 	int					GetImageWidth( void ) const;
 	int					GetImageHeight( void ) const;
 
-	void				SetGui( const char *_gui ) const;
 
 						// just for resource tracking
 	void				SetImageClassifications( int tag ) const;

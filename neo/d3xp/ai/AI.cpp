@@ -4215,55 +4215,6 @@ void idAI::SetEnemy( idActor *newEnemy ) {
 }
 
 /*
-============
-idAI::FirstVisiblePointOnPath
-============
-*/
-idVec3 idAI::FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const {
-	int i, areaNum, targetAreaNum, curAreaNum, travelTime;
-	idVec3 curOrigin;
-	idReachability *reach;
-
-	if ( !aas ) {
-		return origin;
-	}
-
-	areaNum = PointReachableAreaNum( origin );
-	targetAreaNum = PointReachableAreaNum( target );
-
-	if ( !areaNum || !targetAreaNum ) {
-		return origin;
-	}
-
-	if ( ( areaNum == targetAreaNum ) || PointVisible( origin ) ) {
-		return origin;
-	}
-
-	curAreaNum = areaNum;
-	curOrigin = origin;
-
-	for( i = 0; i < 10; i++ ) {
-
-		if ( !aas->RouteToGoalArea( curAreaNum, curOrigin, targetAreaNum, travelFlags, travelTime, &reach ) ) {
-			break;
-		}
-
-		if ( !reach ) {
-			return target;
-		}
-
-		curAreaNum = reach->toAreaNum;
-		curOrigin = reach->end;
-
-		if ( PointVisible( curOrigin ) ) {
-			return curOrigin;
-		}
-	}
-
-	return origin;
-}
-
-/*
 ===================
 idAI::CalculateAttackOffsets
 

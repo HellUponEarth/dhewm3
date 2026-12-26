@@ -436,7 +436,6 @@ private:			// CollisionMap_load.cpp
 	void			FindInternalEdgesOnPolygon( cm_model_t *model, cm_polygon_t *p1, cm_polygon_t *p2 );
 	void			FindInternalPolygonEdges( cm_model_t *model, cm_node_t *node, cm_polygon_t *polygon );
 	void			FindInternalEdges( cm_model_t *model, cm_node_t *node );
-	void			FindContainedEdges( cm_model_t *model, cm_polygon_t *p );
 					// loading of proc BSP tree
 	void			ParseProcNodes( idLexer *src );
 	void			LoadProcBSP( const char *name );

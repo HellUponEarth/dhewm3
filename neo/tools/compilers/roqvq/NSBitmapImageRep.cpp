@@ -88,10 +88,6 @@ bool NSBitmapImageRep::hasAlpha( void ) {
 	return false;
 }
 
-bool NSBitmapImageRep::isPlanar( void ) {
-	return false;
-}
-
 NSBitmapImageRep &NSBitmapImageRep::operator=( const NSBitmapImageRep &a ) {
 
 	// check for assignment to self

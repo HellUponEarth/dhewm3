@@ -3231,24 +3231,6 @@ void idEntity::SetSignal( signalNum_t signalnum, idThread *thread, const functio
 
 /*
 ================
-idEntity::ClearSignal
-================
-*/
-void idEntity::ClearSignal( idThread *thread, signalNum_t signalnum ) {
-	assert( thread );
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	signals->signal[ signalnum ].Clear();
-}
-
-/*
-================
 idEntity::ClearSignalThread
 ================
 */
@@ -3314,23 +3296,6 @@ void idEntity::Signal( signalNum_t signalnum ) {
 			thread->Execute();
 		}
 	}
-}
-
-/*
-================
-idEntity::SignalEvent
-================
-*/
-void idEntity::SignalEvent( idThread *thread, signalNum_t signalnum ) {
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	Signal( signalnum );
 }
 
 /***********************************************************************

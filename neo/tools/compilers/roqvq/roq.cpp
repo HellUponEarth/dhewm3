@@ -60,11 +60,6 @@ roq::~roq( void )
 	return;
 }
 
-void roq::EncodeQuietly( bool which )
-{
-	quietMode = which;
-}
-
 bool roq::IsQuiet( void )
 {
 	return quietMode;
@@ -85,11 +80,6 @@ bool roq::ParamNoAlpha( void )
 	return paramFile->NoAlpha();
 }
 
-bool roq::MakingVideo( void )
-{
-	return true;	//paramFile->timecode];
-}
-
 bool roq::SearchType( void )
 {
 	return	paramFile->SearchType();
@@ -98,11 +88,6 @@ bool roq::SearchType( void )
 bool roq::HasSound( void )
 {
 	return	paramFile->HasSound();
-}
-
-int roq::PreviousFrameSize( void )
-{
-	return	previousSize;
 }
 
 int roq::FirstFrameSize( void )
@@ -201,11 +186,6 @@ void roq::Write32Word( unsigned int *aWord, idFile *stream )
 	stream->Write( &b, 1 );
 	stream->Write( &c, 1 );
 	stream->Write( &d, 1 );
-}
-
-int roq::SizeFile( idFile *ftosize )
-{
-	return ftosize->Length();
 }
 
 void roq::InitRoQFile( const char *RoQFilename )
