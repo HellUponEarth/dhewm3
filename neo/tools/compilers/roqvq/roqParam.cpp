@@ -511,7 +511,7 @@ A plain number, or hours, minutes, seconds and frames in two digits each at 30 f
 ================
 */
 static int FrameNumber( const char *number, bool timecode ) {
-	int hrs, mins, secs, frs;
+	int hrs = 0, mins = 0, secs = 0, frs = 0;
 
 	if ( !timecode ) {
 		return atoi( number );
