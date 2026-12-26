@@ -242,8 +242,6 @@ public:
 	// localization
 	void						InitLanguageDict( void );
 	void						LocalizeGui( const char *fileName, idLangDict &langDict );
-	void						LocalizeMapData( const char *fileName, idLangDict &langDict );
-	void						LocalizeSpecificMapData( const char *fileName, idLangDict &langDict, const idLangDict &replaceArgs );
 
 	void						SetMachineSpec( void );
 
@@ -1712,76 +1710,24 @@ void idCommonLocal::InitLanguageDict( void ) {
 }
 
 /*
-===============
-idCommonLocal::LocalizeSpecificMapData
-===============
+================
+AppendQuoted
+
+Tabs and line ends are written as \t and \n again.
+================
 */
-void idCommonLocal::LocalizeSpecificMapData( const char *fileName, idLangDict &langDict, const idLangDict &replaceArgs ) {
-	idStr out, ws, work;
-
-	idMapFile map;
-	if ( map.Parse( fileName, false, false ) ) {
-		int count = map.GetNumEntities();
-		for ( int i = 0; i < count; i++ ) {
-			idMapEntity *ent = map.GetEntity( i );
-			if ( ent ) {
-				for ( int j = 0; j < replaceArgs.GetNumKeyVals(); j++ ) {
-					const idLangKeyValue *kv = replaceArgs.GetKeyVal( j );
-					const char *temp = ent->epairs.GetString( kv->key );
-					if ( temp && *temp ) {
-						idStr val = kv->value;
-						if ( val == temp ) {
-							ent->epairs.Set( kv->key, langDict.AddString( temp ) );
-						}
-					}
-				}
-			}
+static void AppendQuoted( idStr &out, const idStr &text ) {
+	out += "\"";
+	for ( int i = 0; i < text.Length(); i++ ) {
+		if ( text[i] == '\t' ) {
+			out += "\\t";
+		} else if ( text[i] == '\n' || text[i] == '\r' ) {
+			out += "\\n";
+		} else {
+			out += text[i];
 		}
-	map.Write( fileName, ".map" );
 	}
-}
-
-/*
-===============
-idCommonLocal::LocalizeMapData
-===============
-*/
-void idCommonLocal::LocalizeMapData( const char *fileName, idLangDict &langDict ) {
-	const char *buffer = NULL;
-	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
-
-	common->SetRefreshOnPrint( true );
-
-	if ( fileSystem->ReadFile( fileName, (void**)&buffer ) > 0 ) {
-		src.LoadMemory( buffer, strlen(buffer), fileName );
-		if ( src.IsLoaded() ) {
-			common->Printf( "Processing %s\n", fileName );
-			idStr mapFileName;
-			idToken token, token2;
-			idLangDict replaceArgs;
-			while ( src.ReadToken( &token ) ) {
-				mapFileName = token;
-				replaceArgs.Clear();
-				src.ExpectTokenString( "{" );
-				while ( src.ReadToken( &token) ) {
-					if ( token == "}" ) {
-						break;
-					}
-					if ( src.ReadToken( &token2 ) ) {
-						if ( token2 == "}" ) {
-							break;
-						}
-						replaceArgs.AddKeyVal( token, token2 );
-					}
-				}
-				common->Printf( "  localizing map %s...\n", mapFileName.c_str() );
-				LocalizeSpecificMapData( mapFileName, langDict, replaceArgs );
-			}
-		}
-		fileSystem->FreeFile( (void*)buffer );
-	}
-
-	common->SetRefreshOnPrint( false );
+	out += "\"";
 }
 
 /*
@@ -1792,12 +1738,6 @@ idCommonLocal::LocalizeGui
 void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 	idStr out, ws, work;
 	const char *buffer = NULL;
-	out.Empty();
-	int k;
-	char ch;
-	char slash = '\\';
-	char tab = 't';
-	char nl = 'n';
 	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
 	if ( fileSystem->ReadFile( fileName, (void**)&buffer ) > 0 ) {
 		src.LoadMemory( buffer, strlen(buffer), fileName );
@@ -1826,20 +1766,7 @@ void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 						src.GetLastWhiteSpace( ws );
 						out += ws;
 						token = langDict.AddString( token );
-						out += "\"";
-						for ( k = 0; k < token.Length(); k++ ) {
-							ch = token[k];
-							if ( ch == '\t' ) {
-								out += slash;
-								out += tab;
-							} else if ( ch == '\n' || ch == '\r' ) {
-								out += slash;
-								out += nl;
-							} else {
-								out += ch;
-							}
-						}
-						out += "\"";
+						AppendQuoted( out, token );
 					}
 				} else if ( token.Icmp( "comment" ) == 0 ) {
 					if ( src.ReadToken( &token ) ) {
@@ -1848,20 +1775,7 @@ void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 						// otherwise add this to the list and save the id to this position in this file
 						src.GetLastWhiteSpace( ws );
 						out += ws;
-						out += "\"";
-						for ( k = 0; k < token.Length(); k++ ) {
-							ch = token[k];
-							if ( ch == '\t' ) {
-								out += slash;
-								out += tab;
-							} else if ( ch == '\n' || ch == '\r' ) {
-								out += slash;
-								out += nl;
-							} else {
-								out += ch;
-							}
-						}
-						out += "\"";
+						AppendQuoted( out, token );
 					}
 				}
 			}
@@ -2200,136 +2114,6 @@ void Com_LocalizeGuis_f( const idCmdArgs &args ) {
 	strTable.Save( filename );
 }
 
-void Com_LocalizeGuiParmsTest_f( const idCmdArgs &args ) {
-
-	common->SetRefreshOnPrint( true );
-
-	idFile *localizeFile = fileSystem->OpenFileWrite( "gui_parm_localize.csv" );
-	idFile *noLocalizeFile = fileSystem->OpenFileWrite( "gui_parm_nolocalize.csv" );
-
-	idStrList excludeList;
-	LoadGuiParmExcludeList(excludeList);
-
-	idStrList files;
-	GetFileList("z:/d3xp/d3xp/maps/game", "*.map", files);
-
-	for ( int i = 0; i < files.Num(); i++ ) {
-
-		common->Printf("Testing Map '%s'\n", files[i].c_str());
-		idMapFile map;
-
-		idStr file =  fileSystem->OSPathToRelativePath(files[i]);
-		if ( map.Parse(file, false, false ) ) {
-			int count = map.GetNumEntities();
-			for ( int j = 0; j < count; j++ ) {
-				idMapEntity *ent = map.GetEntity( j );
-				if ( ent ) {
-					const idKeyValue* kv = ent->epairs.MatchPrefix("gui_parm");
-					while( kv ) {
-						if(TestGuiParm(kv->GetKey(), kv->GetValue(), excludeList)) {
-							idStr out = va("%s,%s,%s\r\n", kv->GetValue().c_str(), kv->GetKey().c_str(), file.c_str());
-							localizeFile->Write( out.c_str(), out.Length() );
-						} else {
-							idStr out = va("%s,%s,%s\r\n", kv->GetValue().c_str(), kv->GetKey().c_str(), file.c_str());
-							noLocalizeFile->Write( out.c_str(), out.Length() );
-						}
-						kv = ent->epairs.MatchPrefix( "gui_parm", kv );
-					}
-				}
-			}
-		}
-	}
-
-	fileSystem->CloseFile( localizeFile );
-	fileSystem->CloseFile( noLocalizeFile );
-
-	common->SetRefreshOnPrint( false );
-}
-
-
-void Com_LocalizeMapsTest_f( const idCmdArgs &args ) {
-
-	ListHash listHash;
-	LoadMapLocalizeData(listHash);
-
-
-	common->SetRefreshOnPrint( true );
-
-	idFile *localizeFile = fileSystem->OpenFileWrite( "map_localize.csv" );
-
-	idStrList files;
-	GetFileList("z:/d3xp/d3xp/maps/game", "*.map", files);
-
-	for ( int i = 0; i < files.Num(); i++ ) {
-
-		common->Printf("Testing Map '%s'\n", files[i].c_str());
-		idMapFile map;
-
-		idStr file =  fileSystem->OSPathToRelativePath(files[i]);
-		if ( map.Parse(file, false, false ) ) {
-			int count = map.GetNumEntities();
-			for ( int j = 0; j < count; j++ ) {
-				idMapEntity *ent = map.GetEntity( j );
-				if ( ent ) {
-
-					//Temp code to get a list of all entity key value pairs
-					/*idStr classname = ent->epairs.GetString("classname");
-					if(classname == "worldspawn" || classname == "func_static" || classname == "light" || classname == "speaker" || classname.Left(8) == "trigger_") {
-						continue;
-					}
-					for( int i = 0; i < ent->epairs.GetNumKeyVals(); i++) {
-						const idKeyValue* kv = ent->epairs.GetKeyVal(i);
-						idStr out = va("%s,%s,%s,%s\r\n", classname.c_str(), kv->GetKey().c_str(), kv->GetValue().c_str(), file.c_str());
-						localizeFile->Write( out.c_str(), out.Length() );
-					}*/
-
-					idStr classname = ent->epairs.GetString("classname");
-
-					//Hack: for info_location
-					bool hasLocation = false;
-
-					idStrList* list;
-					listHash.Get(classname, &list);
-					if(list) {
-
-						for(int k = 0; k < list->Num(); k++) {
-
-							idStr val = ent->epairs.GetString((*list)[k], "");
-
-							if(classname == "info_location" && (*list)[k] == "location") {
-								hasLocation = true;
-							}
-
-							if(val.Length() && TestMapVal(val)) {
-
-								if(!hasLocation || (*list)[k] == "location") {
-									idStr out = va("%s,%s,%s\r\n", val.c_str(), (*list)[k].c_str(), file.c_str());
-									localizeFile->Write( out.c_str(), out.Length() );
-								}
-							}
-						}
-					}
-
-					listHash.Get("all", &list);
-					if(list) {
-						for(int k = 0; k < list->Num(); k++) {
-							idStr val = ent->epairs.GetString((*list)[k], "");
-							if(val.Length() && TestMapVal(val)) {
-								idStr out = va("%s,%s,%s\r\n", val.c_str(), (*list)[k].c_str(), file.c_str());
-								localizeFile->Write( out.c_str(), out.Length() );
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	fileSystem->CloseFile( localizeFile );
-
-	common->SetRefreshOnPrint( false );
-}
-
 /*
 =================
 Com_StartBuild_f
@@ -2426,8 +2210,6 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "reloadLanguage", Com_ReloadLanguage_f, CMD_FL_SYSTEM, "reload language dict" );
 
 	//D3XP Localization
-	cmdSystem->AddCommand( "localizeGuiParmsTest", Com_LocalizeGuiParmsTest_f, CMD_FL_SYSTEM, "Create test files that show gui parms localized and ignored." );
-	cmdSystem->AddCommand( "localizeMapsTest", Com_LocalizeMapsTest_f, CMD_FL_SYSTEM, "Create test files that shows which strings will be localized." );
 
 	// build helpers
 	Benchmark_Init();	// Code Modification - Benchmark

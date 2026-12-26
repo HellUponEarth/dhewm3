@@ -1913,45 +1913,41 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 
 /*
 ================
-idFileSystemLocal::Dir_f
+ListDir
 ================
 */
-void idFileSystemLocal::Dir_f( const idCmdArgs &args ) {
-	idStr		relativePath;
-	idStr		extension;
-	idFileList *fileList;
-	int			i;
-
+static void ListDir( const idCmdArgs &args, bool tree ) {
 	if ( args.Argc() < 2 || args.Argc() > 3 ) {
-		common->Printf( "usage: dir <directory> [extension]\n" );
+		common->Printf( "usage: %s <directory> [extension]\n", tree ? "dirtree" : "dir" );
 		return;
 	}
 
-	if ( args.Argc() == 2 ) {
-		relativePath = args.Argv( 1 );
-		extension = "";
-	}
-	else {
-		relativePath = args.Argv( 1 );
-		extension = args.Argv( 2 );
-		if ( extension[0] != '.' ) {
-			common->Warning( "extension should have a leading dot" );
-		}
+	idStr relativePath = args.Argv( 1 );
+	idStr extension = args.Argv( 2 );
+	if ( args.Argc() == 3 && extension[0] != '.' ) {
+		common->Warning( "extension should have a leading dot" );
 	}
 	relativePath.BackSlashesToSlashes();
 	relativePath.StripTrailing( '/' );
 
-	common->Printf( "Listing of %s/*%s\n", relativePath.c_str(), extension.c_str() );
+	common->Printf( "Listing of %s/*%s%s\n", relativePath.c_str(), extension.c_str(), tree ? " /s" : "" );
 	common->Printf( "---------------\n" );
 
-	fileList = fileSystemLocal.ListFiles( relativePath, extension );
-
-	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
+	idFileList *fileList = tree ? fileSystem->ListFilesTree( relativePath, extension ) : fileSystem->ListFiles( relativePath, extension );
+	for ( int i = 0; i < fileList->GetNumFiles(); i++ ) {
 		common->Printf( "%s\n", fileList->GetFile( i ) );
 	}
-	common->Printf( "%d files\n", fileList->list.Num() );
+	common->Printf( "%d files\n", fileList->GetNumFiles() );
+	fileSystem->FreeFileList( fileList );
+}
 
-	fileSystemLocal.FreeFileList( fileList );
+/*
+================
+idFileSystemLocal::Dir_f
+================
+*/
+void idFileSystemLocal::Dir_f( const idCmdArgs &args ) {
+	ListDir( args, false );
 }
 
 /*
@@ -1960,41 +1956,7 @@ idFileSystemLocal::DirTree_f
 ================
 */
 void idFileSystemLocal::DirTree_f( const idCmdArgs &args ) {
-	idStr		relativePath;
-	idStr		extension;
-	idFileList *fileList;
-	int			i;
-
-	if ( args.Argc() < 2 || args.Argc() > 3 ) {
-		common->Printf( "usage: dirtree <directory> [extension]\n" );
-		return;
-	}
-
-	if ( args.Argc() == 2 ) {
-		relativePath = args.Argv( 1 );
-		extension = "";
-	}
-	else {
-		relativePath = args.Argv( 1 );
-		extension = args.Argv( 2 );
-		if ( extension[0] != '.' ) {
-			common->Warning( "extension should have a leading dot" );
-		}
-	}
-	relativePath.BackSlashesToSlashes();
-	relativePath.StripTrailing( '/' );
-
-	common->Printf( "Listing of %s/*%s /s\n", relativePath.c_str(), extension.c_str() );
-	common->Printf( "---------------\n" );
-
-	fileList = fileSystemLocal.ListFilesTree( relativePath, extension );
-
-	for ( i = 0; i < fileList->GetNumFiles(); i++ ) {
-		common->Printf( "%s\n", fileList->GetFile( i ) );
-	}
-	common->Printf( "%d files\n", fileList->list.Num() );
-
-	fileSystemLocal.FreeFileList( fileList );
+	ListDir( args, true );
 }
 
 /*
