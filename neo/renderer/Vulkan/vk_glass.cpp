@@ -236,27 +236,8 @@ static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, 
 	if ( it != vkgl.pipelines.end() ) {
 		return it->second;
 	}
-	nvrhi::GraphicsPipelineDesc desc;
-	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	desc.setInputLayout( VK_Backend_StageInput( packed ) );
-	desc.setVertexShader( packed ? vkgl.packedVS : vkgl.vs );
-	desc.setPixelShader( vkgl.ps );
-	desc.addBindingLayout( vkgl.layout );
-	desc.addBindingLayout( VK_BindlessLayout() );
-
-	nvrhi::RenderState &rs = desc.renderState;
-	rs.blendState.targets[0].enableBlend().setSrcBlend( src ).setDestBlend( window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One )
-		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
-	rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( false ).setDepthFunc( nvrhi::ComparisonFunc::LessOrEqual )
-		.setStencilEnable( false );
-	rs.rasterState.setCullMode( cull ).setFrontCounterClockwise( true ).setDepthClipEnable( true ).setScissorEnable( true );
-	if ( biasIndex > 0 ) {
-		float factor, units;
-		VK_Backend_GetDepthBias( biasIndex, &factor, &units );
-		rs.rasterState.setSlopeScaleDepthBias( factor );
-		rs.rasterState.setDepthBias( (int)units );
-	}
-	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
+	nvrhi::GraphicsPipelineHandle pipeline = VK_Backend_CreateSurfacePipeline( packed ? vkgl.packedVS : vkgl.vs, vkgl.ps, vkgl.layout, packed, cull, biasIndex,
+		nvrhi::ComparisonFunc::LessOrEqual, src, window ? nvrhi::BlendFactor::Zero : nvrhi::BlendFactor::One );
 	if ( !pipeline ) {
 		common->Warning( "Vulkan: creating a glass pipeline failed" );
 	}

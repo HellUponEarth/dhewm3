@@ -49,7 +49,7 @@ If you have questions concerning this license or the applicable additional terms
 // When nothing opens the overlap window (menus, loading screens, multiplayer), the main thread runs the
 // pending back end itself at the next sync, in the original order. r_renderThread 0 is the original path.
 
-#include "sys/sys_sdl.h"
+#include "sys/sdl_threads.h"
 
 #include "sys/platform.h"
 #include "framework/CrashReport.h"
@@ -67,29 +67,13 @@ idCVar r_renderThread( "r_renderThread", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_A
 idCVar r_showRenderThread( "r_showRenderThread", "0", CVAR_RENDERER | CVAR_BOOL,
 	"prints once a second how many back ends ran on the render thread and how long the main thread waited for them" );
 
-// threads need SDL 2.0.9+ for the stack size (the back end ran on the 8 MB main thread stack), like the jobs
-#if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
+#if !defined( ID_DEDICATED ) && ID_SDL_THREADS
 	#define RT_HAVE_THREADS 1
 #else
 	#define RT_HAVE_THREADS 0
 #endif
 
 #if RT_HAVE_THREADS
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-typedef SDL_Mutex		rtMutex_t;
-typedef SDL_Condition	rtCond_t;
-#define RtCondCreate		SDL_CreateCondition
-#define RtCondDestroy		SDL_DestroyCondition
-#define RtCondWait			SDL_WaitCondition
-#define RtCondBroadcast		SDL_BroadcastCondition
-#else
-typedef SDL_mutex		rtMutex_t;
-typedef SDL_cond		rtCond_t;
-#define RtCondCreate		SDL_CreateCond
-#define RtCondDestroy		SDL_DestroyCond
-#define RtCondWait			SDL_CondWait
-#define RtCondBroadcast		SDL_CondBroadcast
-#endif
 
 // the size of the main thread's stack (see the linker flags in CMakeLists.txt), the back end used to run there
 static const size_t RT_STACK_SIZE = 8 * 1024 * 1024;
@@ -106,9 +90,9 @@ static const size_t RT_STACK_SIZE = 8 * 1024 * 1024;
 typedef struct {
 #if RT_HAVE_THREADS
 	SDL_Thread *			thread;
-	rtMutex_t *				lock;
-	rtCond_t *				wake;			// the render thread waits here for handed commands or quit
-	rtCond_t *				done;			// the main thread waits here for the back end to finish
+	sdlMutex_t *				lock;
+	sdlCond_t *				wake;			// the render thread waits here for handed commands or quit
+	sdlCond_t *				done;			// the main thread waits here for the back end to finish
 #endif
 	bool					active;			// r_renderThread as applied at the last EndFrame (main thread)
 	bool					busy;			// a kicked back end has not been synced yet (main thread only)
@@ -177,7 +161,7 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 	SDL_LockMutex( rt.lock );
 	for ( ;; ) {
 		while ( !rt.quit && !( rt.pending && rt.handed ) ) {
-			RtCondWait( rt.wake, rt.lock );
+			SdlCondWait( rt.wake, rt.lock );
 		}
 		if ( rt.quit ) {
 			break;
@@ -196,25 +180,10 @@ static int SDLCALL R_RenderThread_Main( void * ) {
 
 		SDL_LockMutex( rt.lock );
 		rt.running = false;
-		RtCondBroadcast( rt.done );
+		SdlCondBroadcast( rt.done );
 	}
 	SDL_UnlockMutex( rt.lock );
 	return 0;
-}
-
-static SDL_Thread *R_RenderThread_Create( void ) {
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty( props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)R_RenderThread_Main );
-	SDL_SetStringProperty( props, SDL_PROP_THREAD_CREATE_NAME_STRING, "render" );
-	SDL_SetPointerProperty( props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, NULL );
-	SDL_SetNumberProperty( props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, (Sint64)RT_STACK_SIZE );
-	SDL_Thread *t = SDL_CreateThreadWithProperties( props );
-	SDL_DestroyProperties( props );
-	return t;
-#else
-	return SDL_CreateThreadWithStackSize( R_RenderThread_Main, "render", RT_STACK_SIZE, NULL );
-#endif
 }
 
 // the thread is made the first time r_renderThread is on and lives until the renderer shuts down (it owns
@@ -224,8 +193,8 @@ static bool R_RenderThread_Start( void ) {
 		return true;
 	}
 	rt.lock = SDL_CreateMutex();
-	rt.wake = RtCondCreate();
-	rt.done = RtCondCreate();
+	rt.wake = SdlCondCreate();
+	rt.done = SdlCondCreate();
 	if ( !rt.lock || !rt.wake || !rt.done ) {
 		common->Warning( "r_renderThread: can't create the render thread's lock" );
 		return false;
@@ -235,7 +204,7 @@ static bool R_RenderThread_Start( void ) {
 	rt.handed = rt.running = false;
 	// the queue's lock exists before the thread marks itself as a queued printer
 	EngineCore_InitPrintQueue();
-	rt.thread = R_RenderThread_Create();
+	rt.thread = Sdl_CreateThread( R_RenderThread_Main, "render", NULL, RT_STACK_SIZE );
 	if ( !rt.thread ) {
 		common->Warning( "r_renderThread: can't create the render thread, the back end stays on the main thread" );
 		return false;
@@ -322,7 +291,7 @@ void R_RenderThread_Sync( void ) {
 		const double start = Sys_MillisecondsPrecise();
 		const char *oldPhase = CrashReport_Phase( "waiting for the render thread or the graphics card" );
 		while ( rt.running ) {
-			RtCondWait( rt.done, rt.lock );
+			SdlCondWait( rt.done, rt.lock );
 		}
 		CrashReport_Phase( oldPhase );
 		rt.waitMsec += Sys_MillisecondsPrecise() - start;
@@ -399,7 +368,7 @@ static void R_RenderThread_OpenWindow( void ) {
 	SDL_LockMutex( rt.lock );
 	if ( rt.pending && !rt.handed ) {
 		rt.handed = true;
-		RtCondBroadcast( rt.wake );
+		SdlCondBroadcast( rt.wake );
 	}
 	SDL_UnlockMutex( rt.lock );
 #endif
@@ -545,17 +514,17 @@ void R_RenderThread_Shutdown( void ) {
 	if ( rt.thread ) {
 		SDL_LockMutex( rt.lock );
 		rt.quit = true;
-		RtCondBroadcast( rt.wake );
+		SdlCondBroadcast( rt.wake );
 		SDL_UnlockMutex( rt.lock );
 		SDL_WaitThread( rt.thread, NULL );
 		rt.thread = NULL;
 	}
 	if ( rt.wake ) {
-		RtCondDestroy( rt.wake );
+		SdlCondDestroy( rt.wake );
 		rt.wake = NULL;
 	}
 	if ( rt.done ) {
-		RtCondDestroy( rt.done );
+		SdlCondDestroy( rt.done );
 		rt.done = NULL;
 	}
 	if ( rt.lock ) {

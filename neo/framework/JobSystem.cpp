@@ -29,7 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 // Worker thread pool implementation behind
 // the idJobSystem interface declared in framework/JobSystem.h. See that header for the rules jobs must follow.
 
-#include "sys/sys_sdl.h"
+#include "sys/sdl_threads.h"
 
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
@@ -64,31 +64,11 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
-#if SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 )
-	#define ID_JOBS_HAVE_THREADS 1
-#else
-	#define ID_JOBS_HAVE_THREADS 0
-#endif
-
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 
 #if SDL_VERSION_ATLEAST( 3, 0, 0 )
-typedef SDL_Mutex		jobMutex_t;
-typedef SDL_Condition	jobCond_t;
-#define JobCondCreate		SDL_CreateCondition
-#define JobCondDestroy		SDL_DestroyCondition
-#define JobCondWait			SDL_WaitCondition
-#define JobCondBroadcast	SDL_BroadcastCondition
-#define JobCondSignal		SDL_SignalCondition
 #define JobGetCPUCount		SDL_GetNumLogicalCPUCores
 #else
-typedef SDL_mutex		jobMutex_t;
-typedef SDL_cond		jobCond_t;
-#define JobCondCreate		SDL_CreateCond
-#define JobCondDestroy		SDL_DestroyCond
-#define JobCondWait			SDL_CondWait
-#define JobCondBroadcast	SDL_CondBroadcast
-#define JobCondSignal		SDL_CondSignal
 #define JobGetCPUCount		SDL_GetCPUCount
 #endif
 
@@ -103,22 +83,7 @@ typedef idAtomicPtr_t	jobAtomicPtr_t;
 
 static const size_t JOB_WORKER_STACK_SIZE = 4 * 1024 * 1024;
 
-static SDL_Thread *JobCreateThread( int ( SDLCALL *func )( void * ), const char *name, void *data ) {
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty( props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)func );
-	SDL_SetStringProperty( props, SDL_PROP_THREAD_CREATE_NAME_STRING, name );
-	SDL_SetPointerProperty( props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, data );
-	SDL_SetNumberProperty( props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, (Sint64)JOB_WORKER_STACK_SIZE );
-	SDL_Thread *t = SDL_CreateThreadWithProperties( props );
-	SDL_DestroyProperties( props );
-	return t;
-#else
-	return SDL_CreateThreadWithStackSize( func, name, JOB_WORKER_STACK_SIZE, data );
-#endif
-}
-
-#endif // ID_JOBS_HAVE_THREADS
+#endif // ID_SDL_THREADS
 
 // spin hint while a worker briefly polls for new work before it sleeps
 #define JobPause()	idAtomic_Pause()
@@ -233,7 +198,7 @@ public:
 	int						numJobs;		// jobs.Num() at Submit()
 	bool					running;		// submitted and not waited for yet (owning thread only)
 
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	jobAtomic_t				nextJob;		// next job index a thread may reserve
 	jobAtomic_t				numDone;		// finished jobs
 	jobAtomic_t				busyMicroSec;	// CPU time spent in this list's jobs, for jobs_info
@@ -307,7 +272,7 @@ private:
 	void					StopWorkers( void );
 	int						WantedWorkers( void ) const;
 
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	static int SDLCALL		WorkerThread( void *parm );
 
 	typedef struct {
@@ -321,9 +286,9 @@ private:
 		jobAtomicPtr_t		list;			// idJobListLocal *, NULL when free
 	} listSlot_t;
 
-	jobMutex_t *			mutex;
-	jobCond_t *				workCond;		// broadcast when lists were published or the workers must quit
-	jobCond_t *				doneCond;		// broadcast when a job list finished
+	sdlMutex_t *			mutex;
+	sdlCond_t *				workCond;		// broadcast when lists were published or the workers must quit
+	sdlCond_t *				doneCond;		// broadcast when a job list finished
 	worker_t				workers[MAX_JOB_THREADS];
 	listSlot_t				slots[MAX_ACTIVE_JOB_LISTS];
 	jobAtomic_t				slotHighWater;	// slots [0, slotHighWater) may be in use
@@ -357,7 +322,7 @@ private:
 static idJobSystemLocal		jobSystemLocal;
 idJobSystem *				jobSystem = &jobSystemLocal;
 
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	#define LIST_GET( a )		JobAtomicGet( const_cast<jobAtomic_t *>( &(a) ) )
 	#define LIST_SET( a, v )	JobAtomicSet( &(a), v )
 	#define LIST_ADD( a, v )	JobAtomicAdd( &(a), v )
@@ -476,7 +441,7 @@ idJobSystemLocal
 */
 idJobSystemLocal::idJobSystemLocal( void ) {
 	// no SDL or engine calls here: this runs during static initialization
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	mutex = NULL;
 	workCond = NULL;
 	doneCond = NULL;
@@ -494,7 +459,7 @@ idJobSystemLocal::idJobSystemLocal( void ) {
 }
 
 void idJobSystemLocal::Lock( void ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	if ( mutex ) {
 		SDL_LockMutex( mutex );
 	}
@@ -502,7 +467,7 @@ void idJobSystemLocal::Lock( void ) {
 }
 
 void idJobSystemLocal::Unlock( void ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	if ( mutex ) {
 		SDL_UnlockMutex( mutex );
 	}
@@ -510,7 +475,7 @@ void idJobSystemLocal::Unlock( void ) {
 }
 
 int idJobSystemLocal::RegisterThread( const char *name ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	const int index = MAX_JOB_THREADS + 1 + JobAtomicAdd( &nextThreadSlot, 1 );
 	if ( index < MAX_JOB_THREAD_SLOTS ) {
 		jobThreadIndex = index;
@@ -576,7 +541,7 @@ Returns false when no work was found.
 ========================
 */
 bool idJobSystemLocal::RunAnyJob( int scanStart, int domain ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	const int highWater = JobAtomicGet( &slotHighWater );
 	if ( highWater <= 0 ) {
 		return false;
@@ -617,7 +582,7 @@ void idJobSystemLocal::PublishLocked( idJobListLocal *list, idList<idJobListLoca
 		runInline.Append( list );
 		return;
 	}
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	int freeSlot = -1;
 	for ( int i = 0; i < MAX_ACTIVE_JOB_LISTS; i++ ) {
 		if ( JobAtomicGetPtr( &slots[i].list ) == NULL && JobAtomicGet( &slots[i].users ) == 0 ) {
@@ -636,7 +601,7 @@ void idJobSystemLocal::PublishLocked( idJobListLocal *list, idList<idJobListLoca
 		JobAtomicSet( &slotHighWater, freeSlot + 1 );
 	}
 	JobAtomicAdd( &workEpoch, 1 );
-	JobCondBroadcast( workCond );
+	SdlCondBroadcast( workCond );
 #endif
 }
 
@@ -648,7 +613,7 @@ Takes a list out of its slot and waits until no thread can still read it there.
 ========================
 */
 void idJobSystemLocal::RetireList( idJobListLocal *list ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	Lock();
 	const int s = list->slot;
 	if ( s >= 0 && JobAtomicGetPtr( &slots[s].list ) == list ) {
@@ -678,7 +643,7 @@ void idJobSystemLocal::FinishList( idJobListLocal *list ) {
 	Lock();
 	LIST_SET( list->state, JOBLIST_FINISHED );
 	AddListStatsLocked( list );
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	// the owner may have run every job of a list that still waited in the overflow queue
 	overflow.Remove( list );
 	// free the slot right away so other lists can use it; Wait()/RetireList() still waits for slot readers
@@ -700,9 +665,9 @@ void idJobSystemLocal::FinishList( idJobListLocal *list ) {
 		}
 	}
 	list->dependents.SetNum( 0, false );
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	if ( doneCond ) {
-		JobCondBroadcast( doneCond );
+		SdlCondBroadcast( doneCond );
 	}
 #endif
 	Unlock();
@@ -831,10 +796,10 @@ void idJobSystemLocal::WaitList( idJobListLocal *list ) {
 		if ( RunAnyJob( scanStart++, isWorker ? -1 : jobDomain ) ) {
 			continue;
 		}
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 		Lock();
 		if ( LIST_GET( list->numDone ) < list->numJobs || LIST_GET( list->state ) != JOBLIST_FINISHED ) {
-			JobCondWait( doneCond, mutex );
+			SdlCondWait( doneCond, mutex );
 		}
 		Unlock();
 #endif
@@ -851,7 +816,7 @@ bool idJobSystemLocal::IsListDone( const idJobListLocal *list ) {
 	return done;
 }
 
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 	worker_t *self = (worker_t *)parm;
 	idJobSystemLocal *sys = self->system;
@@ -883,7 +848,7 @@ int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 		sys->Lock();
 		// publishing bumps the epoch under the mutex, so no wake-up can be lost between the check and the wait
 		if ( !sys->quit && JobAtomicGet( &sys->workEpoch ) == epoch ) {
-			JobCondWait( sys->workCond, sys->mutex );
+			SdlCondWait( sys->workCond, sys->mutex );
 		}
 		sys->Unlock();
 	}
@@ -892,7 +857,7 @@ int SDLCALL idJobSystemLocal::WorkerThread( void *parm ) {
 #endif
 
 int idJobSystemLocal::WantedWorkers( void ) const {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	if ( !com_jobs.GetBool() ) {
 		return 0;
 	}
@@ -908,14 +873,14 @@ int idJobSystemLocal::WantedWorkers( void ) const {
 }
 
 void idJobSystemLocal::StartWorkers( int count ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	assert( numWorkers == 0 );
 	quit = false;
 	for ( int i = 0; i < count; i++ ) {
 		worker_t &w = workers[i];
 		w.system = this;
 		w.index = i;
-		w.thread = JobCreateThread( WorkerThread, "JobWorker", &w );
+		w.thread = Sdl_CreateThread( WorkerThread, "JobWorker", &w, JOB_WORKER_STACK_SIZE );
 		if ( w.thread == NULL ) {
 			common->Warning( "Job system: could not create worker thread %d: %s", i, SDL_GetError() );
 			break;
@@ -932,7 +897,7 @@ void idJobSystemLocal::StartWorkers( int count ) {
 }
 
 void idJobSystemLocal::StopWorkers( void ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	if ( numWorkers == 0 ) {
 		return;
 	}
@@ -940,7 +905,7 @@ void idJobSystemLocal::StopWorkers( void ) {
 	Lock();
 	quit = true;
 	JobAtomicAdd( &workEpoch, 1 );
-	JobCondBroadcast( workCond );
+	SdlCondBroadcast( workCond );
 	Unlock();
 
 	for ( int i = 0; i < numWorkers; i++ ) {
@@ -1080,14 +1045,14 @@ void idJobSystemLocal::Init( void ) {
 	}
 	jobThreadIndex = 0;	// Init() runs on the main thread
 	jobDomain = 0;
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	mutex = SDL_CreateMutex();
-	workCond = JobCondCreate();
-	doneCond = JobCondCreate();
+	workCond = SdlCondCreate();
+	doneCond = SdlCondCreate();
 	if ( !mutex || !workCond || !doneCond ) {
 		common->Warning( "Job system: could not create sync primitives (%s), staying single-threaded", SDL_GetError() );
-		if ( doneCond ) { JobCondDestroy( doneCond ); doneCond = NULL; }
-		if ( workCond ) { JobCondDestroy( workCond ); workCond = NULL; }
+		if ( doneCond ) { SdlCondDestroy( doneCond ); doneCond = NULL; }
+		if ( workCond ) { SdlCondDestroy( workCond ); workCond = NULL; }
 		if ( mutex ) { SDL_DestroyMutex( mutex ); mutex = NULL; }
 	}
 #endif
@@ -1106,9 +1071,9 @@ void idJobSystemLocal::Shutdown( void ) {
 	StopWorkers();
 	cmdSystem->RemoveCommand( "jobs_info" );
 	cmdSystem->RemoveCommand( "jobs_test" );
-#if ID_JOBS_HAVE_THREADS
-	if ( doneCond ) { JobCondDestroy( doneCond ); doneCond = NULL; }
-	if ( workCond ) { JobCondDestroy( workCond ); workCond = NULL; }
+#if ID_SDL_THREADS
+	if ( doneCond ) { SdlCondDestroy( doneCond ); doneCond = NULL; }
+	if ( workCond ) { SdlCondDestroy( workCond ); workCond = NULL; }
 	if ( mutex ) { SDL_DestroyMutex( mutex ); mutex = NULL; }
 #endif
 	initialized = false;
@@ -1131,7 +1096,7 @@ void idJobSystemLocal::BeginFrame( void ) {
 	if ( com_jobs.IsModified() || com_jobThreads.IsModified() ) {
 		com_jobs.ClearModified();
 		com_jobThreads.ClearModified();
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 		const int wanted = mutex ? WantedWorkers() : 0;
 #else
 		const int wanted = 0;
@@ -1179,7 +1144,7 @@ void idJobSystemLocal::ParallelFor( const char *name, jobFunc_t func, void *data
 }
 
 void idJobSystemLocal::PrintInfo( void ) {
-#if ID_JOBS_HAVE_THREADS
+#if ID_SDL_THREADS
 	const int cpus = JobGetCPUCount();
 #else
 	const int cpus = 1;
@@ -1197,7 +1162,7 @@ void idJobSystemLocal::PrintInfo( void ) {
 		}
 	}
 	Unlock();
-#if !ID_JOBS_HAVE_THREADS
+#if !ID_SDL_THREADS
 	common->Printf( "  this build's SDL version can't create worker threads with a large stack (needs SDL 2.0.9+)\n" );
 #endif
 }

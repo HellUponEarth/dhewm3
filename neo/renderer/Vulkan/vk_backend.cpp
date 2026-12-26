@@ -1054,17 +1054,36 @@ int VK_Backend_DepthBiasIndex( float polygonOffset ) {
 	return VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset );
 }
 
-void VK_Backend_GetDepthBias( int index, float *factor, float *units ) {
-	*factor = vkb.depthBiases[index].x;
-	*units = vkb.depthBiases[index].y;
-}
-
 nvrhi::RasterCullMode VK_Backend_CullMode( int cullType ) {
 	return VK_CullMode( cullType, vkb.view && vkb.view->isMirror );
 }
 
 nvrhi::IInputLayout *VK_Backend_StageInput( bool packed ) {
 	return packed ? vkb.packedInput : vkb.stageInput;
+}
+
+// For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
+nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
+		nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst ) {
+	nvrhi::GraphicsPipelineDesc desc;
+	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
+	desc.setInputLayout( VK_Backend_StageInput( packed ) );
+	desc.setVertexShader( vs );
+	desc.setPixelShader( ps );
+	desc.addBindingLayout( layout );
+	desc.addBindingLayout( VK_BindlessLayout() );
+
+	nvrhi::RenderState &rs = desc.renderState;
+	rs.blendState.targets[0].enableBlend().setSrcBlend( src ).setDestBlend( dst )
+		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
+	rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( false ).setDepthFunc( depthFunc )
+		.setStencilEnable( false );
+	rs.rasterState.setCullMode( cull ).setFrontCounterClockwise( true ).setDepthClipEnable( true ).setScissorEnable( true );
+	if ( biasIndex > 0 ) {
+		rs.rasterState.setSlopeScaleDepthBias( vkb.depthBiases[biasIndex].x );
+		rs.rasterState.setDepthBias( (int)vkb.depthBiases[biasIndex].y );
+	}
+	return vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
 }
 
 bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords ) {
@@ -1717,6 +1736,25 @@ static void VK_FogAllLights( void ) {
 // port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock
 // programs. Other ARB program stages stay undrawn.
 static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name );
+// For shaders that read what is behind the surface: extra[2] = viewport origin and reciprocal size,
+// extra[3] = the part of _currentRender that holds the view
+static void VK_ScreenMapping( vkStageUniforms_t &u, const idImage *current ) {
+	const idScreenRect &vp = vkb.view->viewport;
+	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	// the scene's size when it is drawn at render resolution
+	if ( VK_Post_Active() ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		w = scene[2];
+		h = scene[3];
+	}
+	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
+	// _currentRender holds the view in its lower left corner, inside a power of two texture
+	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
+	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
+	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+}
+
 static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage ) {
 	const newShaderStage_t *newStage = pStage->newStage;
 	if ( !vkb.is3D || !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
@@ -1764,22 +1802,9 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 	VK_SetVec4( u.vertexColorScale, 1, 1, 1, 1 );
 	VK_SetVec4( u.vertexColorAdd, 0, 0, 0, 0 );
 
-	const idScreenRect &vp = vkb.view->viewport;
-	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
-	// the scene's size when it is drawn at render resolution
-	if ( VK_Post_Active() ) {
-		int scene[4];
-		VK_Post_SceneRect( scene );
-		w = scene[2];
-		h = scene[3];
-	}
 	VK_SetVec4( u.extra[0], scroll[0], scroll[1], magnitude[0], magnitude[1] );
 	VK_SetVec4( u.extra[1], vkb.view->projectionMatrix[0], useMask ? 1.0f : 0.0f, useVertexColor ? 1.0f : 0.0f, (float)vkr.height );
-	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
-	// _currentRender holds the view in its lower left corner, inside a power of two texture
-	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
-	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
-	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+	VK_ScreenMapping( u, current );
 
 	float polygonOffset = surf->material->TestMaterialFlag( MF_POLYGONOFFSET ) ? surf->material->GetPolygonOffset() : 0.0f;
 	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, VK_PROGRAM_HEAT_HAZE );
@@ -1792,19 +1817,8 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 // the screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
 // time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
 static void VK_RemasterScreenUniforms( vkStageUniforms_t &u, idImage *current ) {
-	const idScreenRect &vp = vkb.view->viewport;
-	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
-	if ( VK_Post_Active() ) {
-		int scene[4];
-		VK_Post_SceneRect( scene );
-		w = scene[2];
-		h = scene[3];
-	}
 	VK_SetVec4( u.extra[0], vkb.view->projectionMatrix[0], (float)vkr.height, vkb.view->floatTime, 0 );
-	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
-	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
-	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
-	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+	VK_ScreenMapping( u, current );
 }
 
 static void VK_RemasterImage( int info[4], const newShaderStage_t *newStage, int unit ) {

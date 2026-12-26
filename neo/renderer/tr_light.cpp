@@ -670,6 +670,26 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 
 /*
 ======================
+R_AddClipPointToRect
+
+Adds a point in clip space to a rectangle on the screen, moved to the edge of the scissor if it is outside.
+======================
+*/
+static void R_AddClipPointToRect( const idPlane &clip, idScreenRect &r ) {
+	const viewDef_t *view = tr.viewDef;
+	idVec3			ndc;
+
+	R_TransformClipToDevice( clip, view, ndc );
+
+	const float windowX = 0.5f * ( 1.0f + ndc[0] ) * ( view->viewport.x2 - view->viewport.x1 );
+	const float windowY = 0.5f * ( 1.0f + ndc[1] ) * ( view->viewport.y2 - view->viewport.y1 );
+
+	r.AddPoint( idMath::ClampFloat( view->scissor.x1, view->scissor.x2, windowX ),
+				idMath::ClampFloat( view->scissor.y1, view->scissor.y2, windowY ) );
+}
+
+/*
+======================
 R_ClippedLightScissorRectangle
 ======================
 */
@@ -709,7 +729,6 @@ idScreenRect R_ClippedLightScissorRectangle( viewLight_t *vLight ) {
 		// project these points to the screen and add to bounds
 		for ( j = 0; j < w.GetNumPoints(); j++ ) {
 			idPlane		eye, clip;
-			idVec3		ndc;
 
 			R_TransformModelToClip( w[j].ToVec3(), tr.viewDef->worldSpace.modelViewMatrix, tr.viewDef->projectionMatrix, eye, clip );
 
@@ -717,23 +736,7 @@ idScreenRect R_ClippedLightScissorRectangle( viewLight_t *vLight ) {
 				clip[3] = 0.01f;
 			}
 
-			R_TransformClipToDevice( clip, tr.viewDef, ndc );
-
-			float windowX = 0.5f * ( 1.0f + ndc[0] ) * ( tr.viewDef->viewport.x2 - tr.viewDef->viewport.x1 );
-			float windowY = 0.5f * ( 1.0f + ndc[1] ) * ( tr.viewDef->viewport.y2 - tr.viewDef->viewport.y1 );
-
-			if ( windowX > tr.viewDef->scissor.x2 ) {
-				windowX = tr.viewDef->scissor.x2;
-			} else if ( windowX < tr.viewDef->scissor.x1 ) {
-				windowX = tr.viewDef->scissor.x1;
-			}
-			if ( windowY > tr.viewDef->scissor.y2 ) {
-				windowY = tr.viewDef->scissor.y2;
-			} else if ( windowY < tr.viewDef->scissor.y1 ) {
-				windowY = tr.viewDef->scissor.y1;
-			}
-
-			r.AddPoint( windowX, windowY );
+			R_AddClipPointToRect( clip, r );
 		}
 	}
 
@@ -757,7 +760,6 @@ idScreenRect	R_CalcLightScissorRectangle( viewLight_t *vLight ) {
 	idScreenRect	r;
 	srfTriangles_t *tri;
 	idPlane			eye, clip;
-	idVec3			ndc;
 
 	if ( vLight->lightDef->parms.pointLight ) {
 		idBounds bounds;
@@ -790,23 +792,7 @@ idScreenRect	R_CalcLightScissorRectangle( viewLight_t *vLight ) {
 			}
 		}
 
-		R_TransformClipToDevice( clip, tr.viewDef, ndc );
-
-		float windowX = 0.5f * ( 1.0f + ndc[0] ) * ( tr.viewDef->viewport.x2 - tr.viewDef->viewport.x1 );
-		float windowY = 0.5f * ( 1.0f + ndc[1] ) * ( tr.viewDef->viewport.y2 - tr.viewDef->viewport.y1 );
-
-		if ( windowX > tr.viewDef->scissor.x2 ) {
-			windowX = tr.viewDef->scissor.x2;
-		} else if ( windowX < tr.viewDef->scissor.x1 ) {
-			windowX = tr.viewDef->scissor.x1;
-		}
-		if ( windowY > tr.viewDef->scissor.y2 ) {
-			windowY = tr.viewDef->scissor.y2;
-		} else if ( windowY < tr.viewDef->scissor.y1 ) {
-			windowY = tr.viewDef->scissor.y1;
-		}
-
-		r.AddPoint( windowX, windowY );
+		R_AddClipPointToRect( clip, r );
 	}
 
 	// add the fudge boundary

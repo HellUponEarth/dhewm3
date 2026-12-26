@@ -167,6 +167,66 @@ bool idRenderWorldLocal::PortalIsFoggedOut( const portal_t *p ) {
 
 /*
 ===================
+R_PortalInStack
+
+True if the flood came through this portal already. It must not enter it again.
+===================
+*/
+static bool R_PortalInStack( const portal_t *p, const portalStack_t *ps ) {
+	for ( ; ps; ps = ps->next ) {
+		if ( ps->p == p ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+R_ClipToPortalPlanes
+
+False if nothing of the winding is left
+===================
+*/
+static bool R_ClipToPortalPlanes( idFixedWinding &w, const portalStack_t *ps ) {
+	for ( int i = 0; i < ps->numPortalPlanes; i++ ) {
+		if ( !w.ClipInPlace( -ps->portalPlanes[i], 0 ) ) {
+			break;
+		}
+	}
+	return w.GetNumPoints() != 0;
+}
+
+/*
+===================
+R_SetPortalPlanes
+
+Makes a plane through the origin and each edge of the winding, facing in
+===================
+*/
+static void R_SetPortalPlanes( portalStack_t &stack, const idFixedWinding &w, const idVec3 &origin ) {
+	const int numPoints = w.GetNumPoints();
+	const int addPlanes = Min( numPoints, MAX_PORTAL_PLANES );
+
+	stack.numPortalPlanes = 0;
+	for ( int i = 0; i < addPlanes; i++ ) {
+		const idVec3 v1 = origin - w[i].ToVec3();
+		const idVec3 v2 = origin - w[( i + 1 ) % numPoints].ToVec3();
+		idPlane &plane = stack.portalPlanes[stack.numPortalPlanes];
+
+		plane.Normal().Cross( v2, v1 );
+
+		// if it is degenerate, skip the plane
+		if ( plane.Normalize() < 0.01f ) {
+			continue;
+		}
+		plane.FitThroughPoint( origin );
+		stack.numPortalPlanes++;
+	}
+}
+
+/*
+===================
 FloodViewThroughArea_r
 ===================
 */
@@ -175,11 +235,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 	portal_t*		p;
 	float			d;
 	portalArea_t *	area;
-	const portalStack_t	*check;
 	portalStack_t	newStack;
-	int				i, j;
-	idVec3			v1, v2;
-	int				addPlanes;
 	idFixedWinding	w;		// we won't overflow because MAX_PORTAL_PLANES = 20
 
 	area = &portalAreas[ areaNum ];
@@ -208,12 +264,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// make sure the portal isn't in our stack trace,
 		// which would cause an infinite loop
-		for ( check = ps; check; check = check->next ) {
-			if ( check->p == p ) {
-				break;		// don't recursively enter a stack
-			}
-		}
-		if ( check ) {
+		if ( R_PortalInStack( p, ps ) ) {
 			continue;	// already in stack
 		}
 
@@ -231,12 +282,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// clip the portal winding to all of the planes
 		w = *p->w;
-		for ( j = 0; j < ps->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -ps->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, ps ) ) {
 			continue;	// portal not visible
 		}
 
@@ -258,32 +304,7 @@ void idRenderWorldLocal::FloodViewThroughArea_r( const idVec3 origin, int areaNu
 
 		// generate a set of clipping planes that will further restrict
 		// the visible view beyond just the scissor rect
-
-		addPlanes = w.GetNumPoints();
-		if ( addPlanes > MAX_PORTAL_PLANES ) {
-			addPlanes = MAX_PORTAL_PLANES;
-		}
-
-		newStack.numPortalPlanes = 0;
-		for ( i = 0; i < addPlanes; i++ ) {
-			j = i+1;
-			if ( j == w.GetNumPoints() ) {
-				j = 0;
-			}
-
-			v1 = origin - w[i].ToVec3();
-			v2 = origin - w[j].ToVec3();
-
-			newStack.portalPlanes[newStack.numPortalPlanes].Normal().Cross( v2, v1 );
-
-			// if it is degenerate, skip the plane
-			if ( newStack.portalPlanes[newStack.numPortalPlanes].Normalize() < 0.01f ) {
-				continue;
-			}
-			newStack.portalPlanes[newStack.numPortalPlanes].FitThroughPoint( origin );
-
-			newStack.numPortalPlanes++;
-		}
+		R_SetPortalPlanes( newStack, w, origin );
 
 		// the last stack plane is the portal plane
 		newStack.portalPlanes[newStack.numPortalPlanes] = p->plane;
@@ -351,17 +372,18 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 	portal_t*		p;
 	float			d;
 	portalArea_t *	area;
-	const portalStack_t	*check, *firstPortalStack = NULL;
+	const portalStack_t	*firstPortalStack;
 	portalStack_t	newStack;
-	int				i, j;
-	idVec3			v1, v2;
-	int				addPlanes;
 	idFixedWinding	w;		// we won't overflow because MAX_PORTAL_PLANES = 20
 
 	area = &portalAreas[ areaNum ];
 
 	// add an areaRef
 	AddLightRefToArea( light, area );
+
+	// the first one has the planes of the light itself
+	for ( firstPortalStack = ps; firstPortalStack->next; firstPortalStack = firstPortalStack->next ) {
+	}
 
 	// go through all the portals
 	for ( p = area->portals; p; p = p->next ) {
@@ -373,13 +395,7 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// make sure the portal isn't in our stack trace,
 		// which would cause an infinite loop
-		for ( check = ps; check; check = check->next ) {
-			firstPortalStack = check;
-			if ( check->p == p ) {
-				break;		// don't recursively enter a stack
-			}
-		}
-		if ( check ) {
+		if ( R_PortalInStack( p, ps ) ) {
 			continue;	// already in stack
 		}
 
@@ -396,22 +412,12 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// clip the portal winding to all of the planes
 		w = *p->w;
-		for ( j = 0; j < ps->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -ps->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, ps ) ) {
 			continue;	// portal not visible
 		}
 		// also always clip to the original light planes, because they aren't
 		// necessarily extending to infinitiy like a view frustum
-		for ( j = 0; j < firstPortalStack->numPortalPlanes; j++ ) {
-			if ( !w.ClipInPlace( -firstPortalStack->portalPlanes[j], 0 ) ) {
-				break;
-			}
-		}
-		if ( !w.GetNumPoints() ) {
+		if ( !R_ClipToPortalPlanes( w, firstPortalStack ) ) {
 			continue;	// portal not visible
 		}
 
@@ -421,32 +427,7 @@ void idRenderWorldLocal::FloodLightThroughArea_r( idRenderLightLocal *light, int
 
 		// generate a set of clipping planes that will further restrict
 		// the visible view beyond just the scissor rect
-
-		addPlanes = w.GetNumPoints();
-		if ( addPlanes > MAX_PORTAL_PLANES ) {
-			addPlanes = MAX_PORTAL_PLANES;
-		}
-
-		newStack.numPortalPlanes = 0;
-		for ( i = 0; i < addPlanes; i++ ) {
-			j = i+1;
-			if ( j == w.GetNumPoints() ) {
-				j = 0;
-			}
-
-			v1 = light->globalLightOrigin - w[i].ToVec3();
-			v2 = light->globalLightOrigin - w[j].ToVec3();
-
-			newStack.portalPlanes[newStack.numPortalPlanes].Normal().Cross( v2, v1 );
-
-			// if it is degenerate, skip the plane
-			if ( newStack.portalPlanes[newStack.numPortalPlanes].Normalize() < 0.01f ) {
-				continue;
-			}
-			newStack.portalPlanes[newStack.numPortalPlanes].FitThroughPoint( light->globalLightOrigin );
-
-			newStack.numPortalPlanes++;
-		}
+		R_SetPortalPlanes( newStack, w, light->globalLightOrigin );
 
 		FloodLightThroughArea_r( light, p->intoArea, &newStack );
 	}

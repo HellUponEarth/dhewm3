@@ -367,132 +367,40 @@ void idRenderSystemLocal::GetGLSettings( int& width, int& height ) {
 
 /*
 =====================
-idRenderSystemLocal::DrawSmallChar
+idRenderSystemLocal::DrawConsoleChar
 
-small chars are drawn at native screen resolution
+One character of the 16 by 16 table that a font material holds
 =====================
 */
-void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial *material ) {
-	int row, col;
-	float frow, fcol;
-	float size;
+void idRenderSystemLocal::DrawConsoleChar( int x, int y, int width, int height, int ch, const idMaterial *material ) {
+	const float size = 0.0625f;
 
 	ch &= 255;
 
-	if ( ch == ' ' ) {
+	if ( ch == ' ' || y < -height ) {
 		return;
 	}
 
-	if ( y < -SMALLCHAR_HEIGHT ) {
-		return;
-	}
+	const float frow = ( ch >> 4 ) * size;
+	const float fcol = ( ch & 15 ) * size;
 
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625f;
-	fcol = col * 0.0625f;
-	size = 0.0625f;
-
-	DrawStretchPic( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT,
-					   fcol, frow,
-					   fcol + size, frow + size,
-					   material );
+	DrawStretchPic( x, y, width, height, fcol, frow, fcol + size, frow + size, material );
 }
 
 /*
 ==================
-idRenderSystemLocal::DrawSmallString[Color]
+idRenderSystemLocal::DrawConsoleString
 
-Draws a multi-colored string with a drop shadow, optionally forcing
-to a fixed color.
+Draws a multi-colored string, optionally forcing to a fixed color.
 
 Coordinates are at 640 by 480 virtual resolution
 ==================
 */
-void idRenderSystemLocal::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+void idRenderSystemLocal::DrawConsoleString( int x, int y, int width, int height, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
 	idVec4		color;
-	const unsigned char	*s;
-	int			xx;
 
-	// draw the colored text
-	s = (const unsigned char*)string;
-	xx = x;
 	SetColor( setColor );
-	while ( *s ) {
-		if ( idStr::IsColor( (const char*)s ) ) {
-			if ( !forceColor ) {
-				if ( *(s+1) == C_COLOR_DEFAULT ) {
-					SetColor( setColor );
-				} else {
-					color = idStr::ColorForIndex( *(s+1) );
-					color[3] = setColor[3];
-					SetColor( color );
-				}
-			}
-			s += 2;
-			continue;
-		}
-		DrawSmallChar( xx, y, *s, material );
-		xx += SMALLCHAR_WIDTH;
-		s++;
-	}
-	SetColor( colorWhite );
-}
-
-/*
-=====================
-idRenderSystemLocal::DrawBigChar
-=====================
-*/
-void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *material ) {
-	int row, col;
-	float frow, fcol;
-	float size;
-
-	ch &= 255;
-
-	if ( ch == ' ' ) {
-		return;
-	}
-
-	if ( y < -BIGCHAR_HEIGHT ) {
-		return;
-	}
-
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625f;
-	fcol = col * 0.0625f;
-	size = 0.0625f;
-
-	DrawStretchPic( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT,
-					   fcol, frow,
-					   fcol + size, frow + size,
-					   material );
-}
-
-/*
-==================
-idRenderSystemLocal::DrawBigString[Color]
-
-Draws a multi-colored string with a drop shadow, optionally forcing
-to a fixed color.
-
-Coordinates are at 640 by 480 virtual resolution
-==================
-*/
-void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
-	idVec4		color;
-	const char	*s;
-	int			xx;
-
-	// draw the colored text
-	s = string;
-	xx = x;
-	SetColor( setColor );
-	while ( *s ) {
+	for ( const char *s = string; *s; ) {
 		if ( idStr::IsColor( s ) ) {
 			if ( !forceColor ) {
 				if ( *(s+1) == C_COLOR_DEFAULT ) {
@@ -506,11 +414,28 @@ void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, co
 			s += 2;
 			continue;
 		}
-		DrawBigChar( xx, y, *s, material );
-		xx += BIGCHAR_WIDTH;
+		DrawConsoleChar( x, y, width, height, *s, material );
+		x += width;
 		s++;
 	}
 	SetColor( colorWhite );
+}
+
+// small chars are drawn at native screen resolution
+void idRenderSystemLocal::DrawSmallChar( int x, int y, int ch, const idMaterial *material ) {
+	DrawConsoleChar( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, ch, material );
+}
+
+void idRenderSystemLocal::DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+	DrawConsoleString( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, string, setColor, forceColor, material );
+}
+
+void idRenderSystemLocal::DrawBigChar( int x, int y, int ch, const idMaterial *material ) {
+	DrawConsoleChar( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, ch, material );
+}
+
+void idRenderSystemLocal::DrawBigStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material ) {
+	DrawConsoleString( x, y, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, string, setColor, forceColor, material );
 }
 
 //======================================================================================

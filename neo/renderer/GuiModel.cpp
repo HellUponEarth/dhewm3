@@ -445,6 +445,28 @@ void idGuiModel::SetColor( float r, float g, float b, float a ) {
 
 /*
 =============
+AppendToSurf
+=============
+*/
+void idGuiModel::AppendToSurf( const idDrawVert *newVerts, const glIndex_t *newIndexes, int vertCount, int indexCount ) {
+	const int numVerts = verts.Num();
+	const int numIndexes = indexes.Num();
+
+	verts.AssureSize( numVerts + vertCount );
+	indexes.AssureSize( numIndexes + indexCount );
+
+	surf->numVerts += vertCount;
+	surf->numIndexes += indexCount;
+
+	for ( int i = 0; i < indexCount; i++ ) {
+		indexes[numIndexes + i] = numVerts + newIndexes[i] - surf->firstVert;
+	}
+
+	memcpy( &verts[numVerts], newVerts, vertCount * sizeof( verts[0] ) );
+}
+
+/*
+=============
 DrawStretchPic
 =============
 */
@@ -527,21 +549,7 @@ void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dind
 		}
 
 	} else {
-
-		int numVerts = verts.Num();
-		int numIndexes = indexes.Num();
-
-		verts.AssureSize( numVerts + vertCount );
-		indexes.AssureSize( numIndexes + indexCount );
-
-		surf->numVerts += vertCount;
-		surf->numIndexes += indexCount;
-
-		for ( int i = 0; i < indexCount; i++ ) {
-			indexes[numIndexes + i] = numVerts + dindexes[i] - surf->firstVert;
-		}
-
-		memcpy( &verts[numVerts], dverts, vertCount * sizeof( verts[0] ) );
+		AppendToSurf( dverts, dindexes, vertCount, indexCount );
 	}
 }
 
@@ -644,19 +652,5 @@ void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idV
 		surf->material = material;
 	}
 
-
-	int numVerts = verts.Num();
-	int numIndexes = indexes.Num();
-
-	verts.AssureSize( numVerts + vertCount );
-	indexes.AssureSize( numIndexes + indexCount );
-
-	surf->numVerts += vertCount;
-	surf->numIndexes += indexCount;
-
-	for ( int i = 0; i < indexCount; i++ ) {
-		indexes[numIndexes + i] = numVerts + tempIndexes[i] - surf->firstVert;
-	}
-
-	memcpy( &verts[numVerts], tempVerts, vertCount * sizeof( verts[0] ) );
+	AppendToSurf( tempVerts, tempIndexes, vertCount, indexCount );
 }

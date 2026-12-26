@@ -356,15 +356,8 @@ static void VT_MarkDirty( idVTFile *vtf, int level, int x1, int y1, int x2, int 
 	}
 }
 
-// page (level, x, y) became resident in slot: every texel in its footprint that currently points to
-// a coarser page (or nothing) now points to it
-static void VT_TableInsert( idVTFile *vtf, int level, int x, int y, int slot ) {
-	vtEntry_t e;
-	e.slotX = (unsigned short)( slot % vt.cachePagesPerSide );
-	e.slotY = (unsigned short)( slot / vt.cachePagesPerSide );
-	e.pageX = (unsigned short)x;
-	e.pageYLevel = (unsigned short)( y | ( level << 12 ) );
-
+// writes the entry to every texel in the footprint of page (level, x, y) that points to a coarser page, or to this one
+static void VT_TableReplace( idVTFile *vtf, int level, int x, int y, bool coarser, const vtEntry_t &e ) {
 	for ( int l = level; l >= 0; l-- ) {
 		const int s = level - l;
 		const int x1 = x << s, y1 = y << s;
@@ -374,13 +367,25 @@ static void VT_TableInsert( idVTFile *vtf, int level, int x, int y, int slot ) {
 		for ( int yy = y1; yy <= y2; yy++ ) {
 			for ( int xx = x1; xx <= x2; xx++ ) {
 				vtEntry_t &t = row[yy * w + xx];
-				if ( VT_EntryLevel( t ) > level ) {
+				if ( coarser ? VT_EntryLevel( t ) > level : VT_EntryLevel( t ) == level ) {
 					t = e;
 				}
 			}
 		}
 		VT_MarkDirty( vtf, l, x1, y1, x2, y2 );
 	}
+}
+
+// page (level, x, y) became resident in slot: every texel in its footprint that currently points to
+// a coarser page (or nothing) now points to it
+static void VT_TableInsert( idVTFile *vtf, int level, int x, int y, int slot ) {
+	vtEntry_t e;
+	e.slotX = (unsigned short)( slot % vt.cachePagesPerSide );
+	e.slotY = (unsigned short)( slot / vt.cachePagesPerSide );
+	e.pageX = (unsigned short)x;
+	e.pageYLevel = (unsigned short)( y | ( level << 12 ) );
+
+	VT_TableReplace( vtf, level, x, y, true, e );
 }
 
 // page (level, x, y) left the cache: texels that pointed to it fall back to whatever covers the parent
@@ -393,22 +398,7 @@ static void VT_TableRemove( idVTFile *vtf, int level, int x, int y ) {
 		fallback.pageYLevel = (unsigned short)( VT_LEVEL_NONE << 12 );
 	}
 
-	for ( int l = level; l >= 0; l-- ) {
-		const int s = level - l;
-		const int x1 = x << s, y1 = y << s;
-		const int x2 = ( ( x + 1 ) << s ) - 1, y2 = ( ( y + 1 ) << s ) - 1;
-		const int w = vtf->levelPages[l];
-		vtEntry_t *row = vtf->table + vtf->levelFirst[l];
-		for ( int yy = y1; yy <= y2; yy++ ) {
-			for ( int xx = x1; xx <= x2; xx++ ) {
-				vtEntry_t &t = row[yy * w + xx];
-				if ( VT_EntryLevel( t ) == level ) {
-					t = fallback;
-				}
-			}
-		}
-		VT_MarkDirty( vtf, l, x1, y1, x2, y2 );
-	}
+	VT_TableReplace( vtf, level, x, y, false, fallback );
 }
 
 static void VT_UploadTable( idVTFile *vtf, bool all ) {

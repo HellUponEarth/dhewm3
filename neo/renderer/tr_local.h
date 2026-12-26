@@ -791,6 +791,8 @@ public:
 	virtual void			GetGLSettings( int& width, int& height );
 	virtual void			PrintMemInfo( MemInfo_t *mi );
 
+	void					DrawConsoleChar( int x, int y, int width, int height, int ch, const idMaterial *material );
+	void					DrawConsoleString( int x, int y, int width, int height, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material );
 	virtual void			DrawSmallChar( int x, int y, int ch, const idMaterial *material );
 	virtual void			DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material );
 	virtual void			DrawBigChar( int x, int y, int ch, const idMaterial *material );

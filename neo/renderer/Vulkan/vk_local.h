@@ -411,12 +411,13 @@ bool					VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPip
 													const void *uniforms, size_t uniformBytes, bool needSkyCoords );
 // depth bias of a material's polygon offset: an index for pipeline keys, and its values
 int						VK_Backend_DepthBiasIndex( float polygonOffset );
-void					VK_Backend_GetDepthBias( int index, float *factor, float *units );
 // a material cull type in the current view (mirrors swap the culled side)
 nvrhi::RasterCullMode	VK_Backend_CullMode( int cullType );
 // idDrawVert input layout: position, st, normal, color, sky coordinates (stream 1), tangents (5, 6)
 // does the surface draw from the scene pools, with packed vertexes? Then the pipeline must, too
 nvrhi::IInputLayout *	VK_Backend_StageInput( bool packed );
+nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
+							nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst );
 bool					VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords );
 const viewDef_t *		VK_Backend_View( void );
 // top left corner of the scene in the framebuffer; the pixels a surface may touch

@@ -490,6 +490,23 @@ void VK_Scene_Init( void ) {
 	vks.initialized = true;
 }
 
+// what is collected anew for every view
+static void VK_ClearViewLists( void ) {
+	vks.instances.clear();
+	vks.instanceSpaces.clear();
+	vks.surfaces.clear();
+	vks.decals.clear();
+	vks.geometries.clear();
+	vks.geometrySlots.clear();
+	vks.freshAnimated.clear();
+	vks.freshIndexCounts.clear();
+	vks.refitKeys.clear();
+	vks.refitVersions.clear();
+	vks.dynamicVertices.clear();
+	vks.dynamicIndexes.clear();
+	vks.slotToGeometry.Clear();
+}
+
 void VK_Scene_Shutdown( void ) {
 	vks.initialized = false;
 	VK_KeptPoses_Clear();
@@ -512,19 +529,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.pendingFree.Clear();
 	vks.oldMeshlets.clear();
 	vks.prevTransforms.clear();
-	vks.instances.clear();
-	vks.instanceSpaces.clear();
-	vks.surfaces.clear();
-	vks.decals.clear();
-	vks.geometries.clear();
-	vks.geometrySlots.clear();
-	vks.freshAnimated.clear();
-	vks.freshIndexCounts.clear();
-	vks.refitKeys.clear();
-	vks.refitVersions.clear();
-	vks.dynamicVertices.clear();
-	vks.dynamicIndexes.clear();
-	vks.slotToGeometry.Clear();
+	VK_ClearViewLists();
 
 	// a vid_restart keeps the vertex cache, whose blocks still name slots of the old pools: a new
 	// generation makes those names invalid (see VK_SlotOfBlock)
@@ -2272,6 +2277,26 @@ bool VK_Scene_DepthInVisBuffer( int index ) {
 	return (size_t)index < vks.depthInVisBuffer.size() && vks.depthInVisBuffer[index] != 0;
 }
 
+// an instance that only rays see: something off screen that casts a shadow or is mirrored
+static vkGpuInstance_t VK_RayOnlyInstance( const drawSurf_t *surf, int geometry, uint32_t flags ) {
+	vkGpuInstance_t inst;
+	memset( &inst, 0, sizeof( inst ) );
+	VK_ModelRows( surf->space->modelMatrix, inst.model );
+	memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
+	inst.geometry = (uint32_t)geometry;
+	inst.material = (uint32_t)surf->material->Index();
+	inst.flags = VK_INSTANCE_RT_ONLY | flags;
+	inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
+	if ( inst.flags & VK_INSTANCE_PERFORATED ) {
+		VK_SetAlphaInfo( surf, inst );
+	}
+	// render snapshot, the entityDef may be gone (r_renderThread)
+	inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
+	// an id of its own (offset material key): the culling pass clears its visibility bit
+	inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+	return inst;
+}
+
 int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.depthInVisBuffer.clear();
 	if ( !vks.initialized || !view || view->numDrawSurfs <= 0 ) {
@@ -2298,19 +2323,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.numJoinedDecals = 0;
 	vks.numTransmittingDecals = 0;
 
-	vks.instances.clear();
-	vks.instanceSpaces.clear();
-	vks.surfaces.clear();
-	vks.decals.clear();
-	vks.geometries.clear();
-	vks.geometrySlots.clear();
-	vks.freshAnimated.clear();
-	vks.freshIndexCounts.clear();
-	vks.refitKeys.clear();
-	vks.refitVersions.clear();
-	vks.dynamicVertices.clear();
-	vks.dynamicIndexes.clear();
-	vks.slotToGeometry.Clear();
+	VK_ClearViewLists();
 	vks.drawn.Clear();
 	vks.casters.Clear();
 	if ( ++vks.keptSurfaceView == 0 ) {
@@ -2504,25 +2517,11 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 						vks.instances[known].flags |= VK_INSTANCE_CASTS_SHADOWS;
 						continue;
 					}
-					vkGpuInstance_t inst;
-					memset( &inst, 0, sizeof( inst ) );
-					VK_ModelRows( surf->space->modelMatrix, inst.model );
-					memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
-					inst.geometry = (uint32_t)geometry;
-					inst.material = (uint32_t)surf->material->Index();
-					inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_CASTS_SHADOWS;
-					inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
+					vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_CASTS_SHADOWS );
 					// rays must not take the copy that faces away
 					if ( surf->material->ShouldCreateBackSides() ) {
 						inst.flags |= VK_INSTANCE_BACK_TWIN;
 					}
-					if ( inst.flags & VK_INSTANCE_PERFORATED ) {
-						VK_SetAlphaInfo( surf, inst );
-					}
-					// render snapshot, the entityDef may be gone (r_renderThread)
-					inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
-					// an id of its own (offset material key): the culling pass clears its visibility bit
-					inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
 					vkGpuSurface_t surface;
 					// textures for the mirror image in glass
 					if ( surf->space->notMirrored ) {
@@ -2566,20 +2565,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				vks.instances[known].flags |= shadow;
 				continue;
 			}
-			vkGpuInstance_t inst;
-			memset( &inst, 0, sizeof( inst ) );
-			VK_ModelRows( surf->space->modelMatrix, inst.model );
-			memcpy( inst.prevModel, inst.model, sizeof( inst.model ) );
-			inst.geometry = (uint32_t)geometry;
-			inst.material = (uint32_t)surf->material->Index();
-			inst.flags = VK_INSTANCE_RT_ONLY | VK_INSTANCE_GLASS_ONLY | shadow
-				| ( forGlass ? 0 : VK_INSTANCE_NOT_MIRRORED );
-			inst.flags |= surf->material->Coverage() == MC_PERFORATED ? VK_INSTANCE_PERFORATED : VK_INSTANCE_OPAQUE;
-			if ( inst.flags & VK_INSTANCE_PERFORATED ) {
-				VK_SetAlphaInfo( surf, inst );
-			}
-			inst.entity = surf->space->entityDef ? (uint32_t)surf->space->entityIndex + 1 : 0;
-			inst.persistentId = VK_PersistentId( inst.entity, inst.material | 0x800000u );
+			const vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_GLASS_ONLY | shadow
+				| ( forGlass ? 0 : VK_INSTANCE_NOT_MIRRORED ) );
 			vkGpuSurface_t surface;
 			// a black sheet that shines in one colour
 			if ( screen ) {

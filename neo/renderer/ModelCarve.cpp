@@ -96,6 +96,7 @@ private:
 	static void				Read( const idRenderModelMD5 &model, const carveMaterials_t *materials, idCarveModel &out );
 	static bool				Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings );
 	static bool				WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out );
+	static const idRenderModelMD5 *Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials, built_t &built, bool &changed );
 	static void				WriteMeshes( built_t &built );
 	static void				ShareMesh( const idMD5Mesh &in, idMD5Mesh &out );
 	static void				MoveMesh( idMD5Mesh &in, idMD5Mesh &out );
@@ -417,22 +418,38 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 
 /*
 ====================
-idModelCarverLocal::Carve
+idModelCarverLocal::Cut
+
+Applies the cuts to a copy of the model. Returns the model, NULL if it can't be carved.
 ====================
 */
-idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) {
+const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials, built_t &built, bool &changed ) {
 	const idRenderModelMD5 *md5 = MD5( model );
 	if ( !md5 || !materials.flesh || !materials.stump ) {
 		return NULL;
 	}
-	built_t built;
 	built.meshes = NULL;
 	Read( *md5, &materials, built.carve );
-	bool changed = false;
+	changed = false;
 	for ( int i = 0; i < numOps; i++ ) {
 		if ( !Apply( built.carve, ops[i], changed, built.openings ) ) {
 			return NULL;
 		}
+	}
+	return md5;
+}
+
+/*
+====================
+idModelCarverLocal::Carve
+====================
+*/
+idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) {
+	built_t built;
+	bool changed;
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, materials, built, changed );
+	if ( !md5 ) {
+		return NULL;
 	}
 	if ( !changed ) {
 		return NULL;
@@ -721,18 +738,11 @@ void idModelCarverLocal::Cancel( int job ) {
 }
 
 idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) {
-	const idRenderModelMD5 *md5 = MD5( model );
-	if ( !md5 || !materials.flesh || !materials.stump ) {
-		return NULL;
-	}
 	built_t built;
-	built.meshes = NULL;
-	Read( *md5, &materials, built.carve );
-	bool changed = false;
-	for ( int i = 0; i < numOps; i++ ) {
-		if ( !Apply( built.carve, ops[i], changed, built.openings ) ) {
-			return NULL;
-		}
+	bool changed;
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, materials, built, changed );
+	if ( !md5 ) {
+		return NULL;
 	}
 	if ( !built.carve.Chunk( hole, soft ) ) {
 		return NULL;

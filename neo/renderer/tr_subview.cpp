@@ -389,6 +389,40 @@ static bool R_CameraPictureIsFresh( const cameraPicture_t &picture, const textur
 
 /*
 ===============
+R_RenderSubviewToImage
+
+Draws the view at the cropped size and copies it to the image of the stage.
+===============
+*/
+static void R_RenderSubviewToImage( viewDef_t *parms, drawSurf_t *surf, textureStage_t *stage, idImage *image ) {
+	parms->renderView.x = 0;
+	parms->renderView.y = 0;
+	parms->renderView.width = SCREEN_WIDTH;
+	parms->renderView.height = SCREEN_HEIGHT;
+
+	tr.RenderViewToViewport( &parms->renderView, &parms->viewport );
+
+	parms->scissor.x1 = 0;
+	parms->scissor.y1 = 0;
+	parms->scissor.x2 = parms->viewport.x2 - parms->viewport.x1;
+	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
+
+	parms->superView = tr.viewDef;
+	parms->subviewSurface = surf;
+
+	// generate render commands for it
+	R_RenderView( parms );
+
+	// copy this rendering to the image
+	stage->dynamicFrameCount = tr.frameCount;
+	stage->image = image;
+
+	tr.CaptureRenderToImage( stage->image->imgName );
+	tr.UnCrop();
+}
+
+/*
+===============
 R_RemoteRender
 ===============
 */
@@ -455,132 +489,56 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage, const idBou
 	tr.CropRenderSize( Max( stage->width >> level, 1 ), Max( stage->height >> level, 1 ), true );
 	// End of Code Modification - Cheaper Camera Views
 
-	parms->renderView.x = 0;
-	parms->renderView.y = 0;
-	parms->renderView.width = SCREEN_WIDTH;
-	parms->renderView.height = SCREEN_HEIGHT;
-
-	tr.RenderViewToViewport( &parms->renderView, &parms->viewport );
-
-	parms->scissor.x1 = 0;
-	parms->scissor.y1 = 0;
-	parms->scissor.x2 = parms->viewport.x2 - parms->viewport.x1;
-	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
-
-	parms->superView = tr.viewDef;
-	parms->subviewSurface = surf;
-
-	// generate render commands for it
-	R_RenderView(parms);
-
-	// copy this rendering to the image
-	stage->dynamicFrameCount = tr.frameCount;
-	if (!stage->image) {
-		stage->image = globalImages->scratchImage;
-	}
-
-	tr.CaptureRenderToImage( stage->image->imgName );
-	tr.UnCrop();
+	R_RenderSubviewToImage( parms, surf, stage, stage->image ? stage->image : globalImages->scratchImage );
 }
 
 /*
 =================
 R_MirrorRender
+
+For mirrors that aren't drawn straight into the view, and for x-ray goggles
 =================
 */
-void R_MirrorRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect scissor ) {
-	viewDef_t		*parms;
-
+static void R_MirrorRender( drawSurf_t *surf, textureStage_t *stage, bool xray ) {
 	// remote views can be reused in a single frame
 	if ( stage->dynamicFrameCount == tr.frameCount ) {
 		return;
 	}
 
 	// issue a new view command
-	parms = R_MirrorViewBySurface( surf );
+	viewDef_t *parms = xray ? R_XrayViewBySurface( surf ) : R_MirrorViewBySurface( surf );
 	if ( !parms ) {
 		return;
 	}
 
-	tr.CropRenderSize( stage->width, stage->height, true );
-
-	parms->renderView.x = 0;
-	parms->renderView.y = 0;
-	parms->renderView.width = SCREEN_WIDTH;
-	parms->renderView.height = SCREEN_HEIGHT;
-
-	tr.RenderViewToViewport( &parms->renderView, &parms->viewport );
-
-	parms->scissor.x1 = 0;
-	parms->scissor.y1 = 0;
-	parms->scissor.x2 = parms->viewport.x2 - parms->viewport.x1;
-	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
-
-	parms->superView = tr.viewDef;
-	parms->subviewSurface = surf;
-
 	// triangle culling order changes with mirroring
-	parms->isMirror = ( ( (int)parms->isMirror ^ (int)tr.viewDef->isMirror ) != 0 );
+	parms->isMirror = ( parms->isMirror != tr.viewDef->isMirror );
 
-	// generate render commands for it
-	R_RenderView( parms );
-
-	// copy this rendering to the image
-	stage->dynamicFrameCount = tr.frameCount;
-	stage->image = globalImages->scratchImage;
-
-	tr.CaptureRenderToImage( stage->image->imgName );
-	tr.UnCrop();
+	tr.CropRenderSize( stage->width, stage->height, true );
+	R_RenderSubviewToImage( parms, surf, stage, xray ? globalImages->scratchImage2 : globalImages->scratchImage );
 }
 
 /*
-=================
-R_XrayRender
-=================
+==================
+R_SubviewScissor
+
+The part of the current view that the bounds of a surface cover
+==================
 */
-void R_XrayRender( drawSurf_t *surf, textureStage_t *stage, idScreenRect scissor ) {
-	viewDef_t		*parms;
+static idScreenRect R_SubviewScissor( const idBounds &ndcBounds ) {
+	const idScreenRect	*v = &tr.viewDef->viewport;
+	idScreenRect		scissor;
 
-	// remote views can be reused in a single frame
-	if ( stage->dynamicFrameCount == tr.frameCount ) {
-		return;
-	}
+	scissor.x1 = v->x1 + (int)( (v->x2 - v->x1 + 1 ) * 0.5f * ( ndcBounds[0][0] + 1.0f ));
+	scissor.y1 = v->y1 + (int)( (v->y2 - v->y1 + 1 ) * 0.5f * ( ndcBounds[0][1] + 1.0f ));
+	scissor.x2 = v->x1 + (int)( (v->x2 - v->x1 + 1 ) * 0.5f * ( ndcBounds[1][0] + 1.0f ));
+	scissor.y2 = v->y1 + (int)( (v->y2 - v->y1 + 1 ) * 0.5f * ( ndcBounds[1][1] + 1.0f ));
 
-	// issue a new view command
-	parms = R_XrayViewBySurface( surf );
-	if ( !parms ) {
-		return;
-	}
+	// nudge a bit for safety
+	scissor.Expand();
 
-	tr.CropRenderSize( stage->width, stage->height, true );
-
-	parms->renderView.x = 0;
-	parms->renderView.y = 0;
-	parms->renderView.width = SCREEN_WIDTH;
-	parms->renderView.height = SCREEN_HEIGHT;
-
-	tr.RenderViewToViewport( &parms->renderView, &parms->viewport );
-
-	parms->scissor.x1 = 0;
-	parms->scissor.y1 = 0;
-	parms->scissor.x2 = parms->viewport.x2 - parms->viewport.x1;
-	parms->scissor.y2 = parms->viewport.y2 - parms->viewport.y1;
-
-	parms->superView = tr.viewDef;
-	parms->subviewSurface = surf;
-
-	// triangle culling order changes with mirroring
-	parms->isMirror = ( ( (int)parms->isMirror ^ (int)tr.viewDef->isMirror ) != 0 );
-
-	// generate render commands for it
-	R_RenderView( parms );
-
-	// copy this rendering to the image
-	stage->dynamicFrameCount = tr.frameCount;
-	stage->image = globalImages->scratchImage2;
-
-	tr.CaptureRenderToImage( stage->image->imgName );
-	tr.UnCrop();
+	scissor.Intersect( tr.viewDef->scissor );
+	return scissor;
 }
 
 /*
@@ -618,19 +576,7 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 	}
 
 	// crop the scissor bounds based on the precise cull
-	idScreenRect	scissor;
-
-	idScreenRect	*v = &tr.viewDef->viewport;
-	scissor.x1 = v->x1 + (int)( (v->x2 - v->x1 + 1 ) * 0.5f * ( ndcBounds[0][0] + 1.0f ));
-	scissor.y1 = v->y1 + (int)( (v->y2 - v->y1 + 1 ) * 0.5f * ( ndcBounds[0][1] + 1.0f ));
-	scissor.x2 = v->x1 + (int)( (v->x2 - v->x1 + 1 ) * 0.5f * ( ndcBounds[1][0] + 1.0f ));
-	scissor.y2 = v->y1 + (int)( (v->y2 - v->y1 + 1 ) * 0.5f * ( ndcBounds[1][1] + 1.0f ));
-
-	// nudge a bit for safety
-	scissor.Expand();
-
-	scissor.Intersect( tr.viewDef->scissor );
-
+	idScreenRect	scissor = R_SubviewScissor( ndcBounds );
 	if ( scissor.IsEmpty() ) {
 		// cropped out
 		return false;
@@ -649,16 +595,7 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 
 		idScreenRect origScissor = scissor;
 
-		idScreenRect	*v2 = &tr.viewDef->viewport;
-		scissor.x1 = v2->x1 + (int)( (v2->x2 - v2->x1 + 1 ) * 0.5f * ( ndcBounds[0][0] + 1.0f ));
-		scissor.y1 = v2->y1 + (int)( (v2->y2 - v2->y1 + 1 ) * 0.5f * ( ndcBounds[0][1] + 1.0f ));
-		scissor.x2 = v2->x1 + (int)( (v2->x2 - v2->x1 + 1 ) * 0.5f * ( ndcBounds[1][0] + 1.0f ));
-		scissor.y2 = v2->y1 + (int)( (v2->y2 - v2->y1 + 1 ) * 0.5f * ( ndcBounds[1][1] + 1.0f ));
-
-		// nudge a bit for safety
-		scissor.Expand();
-
-		scissor.Intersect( tr.viewDef->scissor );
+		scissor = R_SubviewScissor( ndcBounds );
 
 		// TBH I'm not 100% happy with how this is handled - you won't get reliable information
 		// on what's rendered in a mirror this way. Intersecting with the orig. scissor looks "best".
@@ -678,10 +615,10 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 				R_RemoteRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), ndcBounds );	// Code Modification - Cheaper Camera Views: + ndcBounds
 				break;
 			case DI_MIRROR_RENDER:
-				R_MirrorRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), scissor );
+				R_MirrorRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), false );
 				break;
 			case DI_XRAY_RENDER:
-				R_XrayRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), scissor );
+				R_MirrorRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), true );
 				break;
 			}
 		}
@@ -699,7 +636,7 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 	parms->subviewSurface = drawSurf;
 
 	// triangle culling order changes with mirroring
-	parms->isMirror = ( ( (int)parms->isMirror ^ (int)tr.viewDef->isMirror ) != 0 );
+	parms->isMirror = ( parms->isMirror != tr.viewDef->isMirror );
 
 	// generate render commands for it
 	R_RenderView( parms );

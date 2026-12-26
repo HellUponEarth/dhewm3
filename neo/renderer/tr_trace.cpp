@@ -250,6 +250,28 @@ static byte R_TraceRowsCull( byte *cullBits, const float radius, const idPlane *
 
 /*
 =================
+R_TracePlanes
+
+Two planes orthogonal to each other that intersect along the trace, then a front
+and an end plane so the trace is on the positive sides of both.
+=================
+*/
+static void R_TracePlanes( idPlane planes[4], const idVec3 &start, const idVec3 &end ) {
+	idVec3 dir = end - start;
+	dir.Normalize();
+
+	dir.NormalVectors( planes[0].Normal(), planes[1].Normal() );
+	planes[0][3] = - start * planes[0].Normal();
+	planes[1][3] = - start * planes[1].Normal();
+
+	planes[2] = dir;
+	planes[2][3] = - start * planes[2].Normal();
+	planes[3] = -dir;
+	planes[3][3] = - end * planes[3].Normal();
+}
+
+/*
+=================
 R_LocalTracePosed
 
 A monster posed by the graphics card has no vertexes on the CPU. Posing all of them for one line made every sight
@@ -268,18 +290,9 @@ bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &en
 	if ( groups.empty() ) {
 		return true;
 	}
-	// the planes of R_LocalTraceAll()
 	idPlane planes[4];
-	idVec3 startDir = end - start;
-	startDir.Normalize();
-	startDir.NormalVectors( planes[0].Normal(), planes[1].Normal() );
-	planes[0][3] = - start * planes[0].Normal();
-	planes[1][3] = - start * planes[1].Normal();
-	planes[2] = startDir;
-	planes[2][3] = - start * planes[2].Normal();
-	planes[3] = -startDir;
-	planes[3][3] = - end * planes[3].Normal();
-	startDir = end - start;
+	R_TracePlanes( planes, start, end );
+	const idVec3 startDir = end - start;
 	const float radiusSqr = Square( radius );
 	idDrawVert triVerts[3];
 	byte cullBits[MD5_TRACE_GROUP * 3 + 3];
@@ -349,19 +362,7 @@ static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, con
 
 	hit.fraction = 1.0f;
 
-
-	// create two planes orthogonal to each other that intersect along the trace
-	startDir = end - start;
-	startDir.Normalize();
-	startDir.NormalVectors( planes[0].Normal(), planes[1].Normal() );
-	planes[0][3] = - start * planes[0].Normal();
-	planes[1][3] = - start * planes[1].Normal();
-
-	// create front and end planes so the trace is on the positive sides of both
-	planes[2] = startDir;
-	planes[2][3] = - start * planes[2].Normal();
-	planes[3] = -startDir;
-	planes[3][3] = - end * planes[3].Normal();
+	R_TracePlanes( planes, start, end );
 
 	R_MD5_PoseOnCpu( tri );	// Code Modification - GPU Skinning
 
