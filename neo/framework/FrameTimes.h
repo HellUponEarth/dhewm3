@@ -47,6 +47,42 @@ void		FrameTimes_AddTic( void );
 double		FrameTimes_Ms( frameTime_t what );		// since the program started: take the difference
 int			FrameTimes_Tics( void );
 
+// what FRAMETIME_BACKEND is made of. Its sum alone left open which part of the
+// renderer was slow on a player's machine, where nobody can attach a profiler.
+typedef enum {
+	RENDERSTEP_RELIEF,		// 3D wall meshes: taking finished ones over, asking for new ones
+	RENDERSTEP_SCENE,		// the view's list of meshes, instances and materials, new meshes included
+	RENDERSTEP_RAYTRACING,	// choosing and making acceleration structures
+	RENDERSTEP_LIGHTING,	// setting up the lighting, reflection and bounce light passes
+	RENDERSTEP_EFFECTS,		// setting up smoke, blood, particles
+	RENDERSTEP_RECORD,		// recording the passes, on several threads
+	RENDERSTEP_SUBMIT,		// handing them to the driver
+	RENDERSTEP_SURFACES,	// what is drawn one by one: glass, particles, decals, HUD
+	RENDERSTEP_POST,		// post processing
+	RENDERSTEP_FINISH,		// end of the frame: last submit, cleaning up
+	RENDERSTEP_COUNT
+} renderStep_t;
+
+void		RenderStep_Add( renderStep_t step, double ms );
+double		RenderStep_Ms( renderStep_t step );			// since the program started
+const char *RenderStep_Name( renderStep_t step );
+
+// adds the time since the last call (or since it was made) to a step
+class idStepWatch {
+public:
+				idStepWatch( void );
+	void		Step( renderStep_t step );
+private:
+	double		last;
+};
+
+// memory the renderer asked the driver for; every request goes to the operating system, which can take long
+#ifdef D3_VULKAN
+void		VK_MemoryRequests( int &requests, double &ms, int &live );
+#else
+inline void	VK_MemoryRequests( int &requests, double &ms, int &live ) { requests = live = 0; ms = 0.0; }
+#endif
+
 void		SlowLog_Frame( void );					// once per frame, on the main thread
 
 #endif /* !__FRAMETIMES_H__ */

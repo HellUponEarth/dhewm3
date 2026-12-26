@@ -159,6 +159,8 @@ typedef struct {
 	reliefParms_t						parms;
 	std::shared_ptr<std::vector<float> >	solid;	// parms.solid
 	std::vector<float>					others;		// parms.others (Relief Contact Fix)
+	std::shared_ptr<const std::vector<idVec3> >	worldTris;	// that others is picked from, null = none
+	float								modelMatrix[16];
 	// output
 	reliefResult_t						result;
 	reliefMesh_t						mesh;
@@ -201,8 +203,13 @@ static void VK_Relief_RunField( reliefSource_t &src ) {
 	src.state.store( ok ? RSRC_READY : RSRC_NONE, std::memory_order_release );
 }
 
+static void VK_Relief_CollectOthers( reliefJob_t &job );
+
 static void VK_Relief_RunMesh( reliefJob_t &job ) {
 	try {
+		if ( job.worldTris ) {
+			VK_Relief_CollectOthers( job );
+		}
 		job.result = Relief_BuildMesh( job.source->field, job.verts.data(), (int)job.verts.size(), job.indexes.data(), (int)job.indexes.size(),
 			job.parms, job.mesh );
 		if ( job.result == RELIEF_OK ) {
@@ -218,6 +225,8 @@ static void VK_Relief_RunMesh( reliefJob_t &job ) {
 	}
 	std::vector<reliefVert_t>().swap( job.verts );
 	std::vector<int>().swap( job.indexes );
+	std::vector<float>().swap( job.others );
+	job.worldTris.reset();
 }
 
 static void VK_Relief_Thread( int number ) {
@@ -383,7 +392,8 @@ static struct reliefState_s {
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			materials;
 	std::unordered_map<const idMaterial *, reliefMaterial_t>			propMaterials[2];	// [1]: heights for an atlas
 	std::unordered_map<const srfTriangles_t *, reliefProp_t>			props;
-	std::vector<idVec3>		worldTris;	// Code Modification - Relief Contact Fix: opaque triangles of the areas, 3 corners each
+	// opaque triangles of the areas, 3 corners each. The threads read it: never changed while a job holds it.
+	std::shared_ptr<std::vector<idVec3> >	worldTris;
 	int				loadMsec;		// what the level load spent here
 
 	reliefEntries_t	entries;
@@ -781,6 +791,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 	}
 	R_RenderThread_Sync();
 	const int start = Sys_Milliseconds();
+	vkrl.worldTris = vkrl.worldTris ? std::make_shared<std::vector<idVec3> >( *vkrl.worldTris ) : std::make_shared<std::vector<idVec3> >();
 	for ( int i = 0; i < models.Num(); i++ ) {
 		for ( int j = 0; j < models[i]->NumSurfaces(); j++ ) {
 			const modelSurface_t *surf = models[i]->Surface( j );
@@ -791,7 +802,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 				if ( !idStr::Icmpn( models[i]->Name(), "_area", 5 ) && tri->verts && tri->indexes && surf->shader->IsDrawn()
 					&& surf->shader->Coverage() != MC_TRANSLUCENT && !R_MeshDecals_IsDecalMaterial( surf->shader ) ) {
 					for ( int k = 0; k < tri->numIndexes - tri->numIndexes % 3; k++ ) {
-						vkrl.worldTris.push_back( tri->verts[tri->indexes[k]].xyz );
+						vkrl.worldTris->push_back( tri->verts[tri->indexes[k]].xyz );
 					}
 				}
 				// End of Code Modification - Relief Contact Fix
@@ -821,7 +832,7 @@ void VK_Relief_FreeWorld( const idList<idRenderModel *> &models ) {
 	}
 	vkrl.drawn.clear();
 	// the next map looks its materials up again (they may have been reloaded); jobs keep what they work on
-	vkrl.worldTris.clear();		// Code Modification - Relief Contact Fix
+	vkrl.worldTris.reset();
 	vkrl.materials.clear();
 	vkrl.propMaterials[0].clear();
 	vkrl.propMaterials[1].clear();
@@ -869,7 +880,7 @@ void VK_Relief_EndLevelLoad( void ) {
 static void VK_ReloadRelief_f( const idCmdArgs &args ) {
 	R_RenderThread_Sync();
 	VK_Relief_ClearEntries();
-	vkrl.worldTris.clear();		// Code Modification - Relief Contact Fix
+	vkrl.worldTris.reset();
 	vkrl.materials.clear();
 	vkrl.propMaterials[0].clear();
 	vkrl.propMaterials[1].clear();
@@ -1185,20 +1196,20 @@ float VK_Relief_DecalTolerance( void ) {
 	return vkrl.decalTolerance;
 }
 
-// Code Modification - Relief Contact Fix
-// the world triangles near a surface, in its space. Cost: one pass over the bounds of the level's triangles (50,000 in
-// mars_city1, some 0.1 ms) per new mesh; the thread that builds the mesh does the rest.
-static void VK_Relief_CollectOthers( const reliefRequest_t &r, reliefJob_t &job ) {
+// The world triangles near a surface, in its space: one pass over all triangles of the level. On the thread that builds
+// the mesh, because with a dozen new meshes in a frame of a moving camera these passes held up the render thread.
+static void VK_Relief_CollectOthers( reliefJob_t &job ) {
+	const std::vector<idVec3> &tris = *job.worldTris;
 	idBounds bounds;
 	bounds.Clear();
 	for ( size_t i = 0; i < job.verts.size(); i++ ) {
 		idVec3 global;
-		R_LocalPointToGlobal( r.modelMatrix, idVec3( job.verts[i].xyz[0], job.verts[i].xyz[1], job.verts[i].xyz[2] ), global );
+		R_LocalPointToGlobal( job.modelMatrix, idVec3( job.verts[i].xyz[0], job.verts[i].xyz[1], job.verts[i].xyz[2] ), global );
 		bounds.AddPoint( global );
 	}
 	bounds.ExpandSelf( Max( job.parms.maxDepth, job.parms.fade ) );
-	for ( size_t i = 0; i + 2 < vkrl.worldTris.size(); i += 3 ) {
-		const idVec3 *p = &vkrl.worldTris[i];
+	for ( size_t i = 0; i + 2 < tris.size(); i += 3 ) {
+		const idVec3 *p = &tris[i];
 		bool outside = false;
 		for ( int k = 0; k < 3 && !outside; k++ ) {
 			outside = Min3( p[0][k], p[1][k], p[2][k] ) > bounds[1][k] || Max3( p[0][k], p[1][k], p[2][k] ) < bounds[0][k];
@@ -1208,7 +1219,7 @@ static void VK_Relief_CollectOthers( const reliefRequest_t &r, reliefJob_t &job 
 		}
 		for ( int c = 0; c < 3; c++ ) {
 			idVec3 local;
-			R_GlobalPointToLocal( r.modelMatrix, p[c], local );
+			R_GlobalPointToLocal( job.modelMatrix, p[c], local );
 			job.others.push_back( local.x );
 			job.others.push_back( local.y );
 			job.others.push_back( local.z );
@@ -1273,7 +1284,8 @@ void VK_Relief_EndView( void ) {
 		}
 		// Code Modification - Relief Contact Fix
 		if ( !prop ) {
-			VK_Relief_CollectOthers( r, *job );
+			job->worldTris = vkrl.worldTris;
+			memcpy( job->modelMatrix, r.modelMatrix, sizeof( job->modelMatrix ) );
 		}
 		// End of Code Modification - Relief Contact Fix
 		e.pending = true;

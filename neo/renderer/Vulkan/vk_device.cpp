@@ -71,6 +71,9 @@ idCVar r_vkHDROutput( "r_vkHDROutput", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARC
 idCVar r_vkHDRPaperWhite( "r_vkHDRPaperWhite", "200", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: brightness of plain white, the menus and the HUD, in nits", 80, 500 );
 idCVar r_vkHDRPeak( "r_vkHDRPeak", "800", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "r_vkHDROutput: the brightest the monitor can show, in nits", 200, 4000 );
 // End of Code Modification - HDR Output
+idCVar r_vkMemoryBlocks( "r_vkMemoryBlocks", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_INIT,
+	"Vulkan renderer: ray tracing structures share large blocks of video memory; 0 = each asks the driver for memory of its own, "
+	"which can take milliseconds in a frame with many new ones" );
 idCVar r_vkValidation( "r_vkValidation", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: enable the Khronos validation layer and NVRHI's validation (slow, needs vid_restart)" );
 idCVar r_vkAsyncCompute( "r_vkAsyncCompute", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -870,6 +873,7 @@ static bool VK_CreateDevice( void ) {
 	ndesc.deviceExtensions = extNames.Ptr();
 	ndesc.numDeviceExtensions = extNames.Num();
 	ndesc.bufferDeviceAddressSupported = true;
+	nvrhi::vulkan::setMemoryBlocksEnabled( r_vkMemoryBlocks.GetBool() );
 	native.nvrhiDevice = nvrhi::vulkan::createDevice( ndesc );
 	if ( !native.nvrhiDevice ) {
 		common->Warning( "Vulkan: creating the NVRHI device failed" );
@@ -1393,8 +1397,19 @@ static void VK_FetchCrashShot( int frameIndex ) {
 }
 // End of Code Modification - Crash Reports ////////////////////////////////////////////////////////////////
 
+void VK_MemoryRequests( int &requests, double &ms, int &live ) {
+	const nvrhi::vulkan::MemoryStatistics s = nvrhi::vulkan::getMemoryStatistics();
+	requests = (int)s.requests;
+	ms = s.microseconds * 0.001;
+	live = (int)( s.requests - s.releases );
+}
+
 // Code Modification - Benchmark: CPU time the back end spent waiting for the GPU since it was last asked
 static double vkGpuWaitMs;
+
+double VK_GpuWaitMs( void ) {
+	return vkGpuWaitMs;
+}
 
 double VK_TakeGpuWaitMs( void ) {
 	const double ms = vkGpuWaitMs;
@@ -1557,9 +1572,7 @@ void VK_EndFrame( void ) {
 	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
 	nvrhi::ICommandList *cmd = VK_FrameList();
 
-	const double acquireStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
-	bool present = VK_AcquireImage();
-	vkGpuWaitMs += Sys_MillisecondsPrecise() - acquireStart;	// Code Modification - Benchmark
+	bool present = VK_AcquireImage();	// its wait counts as FRAMETIME_DISPLAY
 	if ( present ) {
 		VK_Backend_Present( cmd, vkr.swapIndex );
 	}

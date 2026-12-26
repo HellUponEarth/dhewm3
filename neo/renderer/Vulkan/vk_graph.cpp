@@ -47,6 +47,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/RenderStats.h"	// Code Modification - Benchmark
 
+#include "framework/FrameTimes.h"
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_vkParallelRecording( "r_vkParallelRecording", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -279,6 +280,7 @@ void VK_Graph_Execute( void ) {
 		return;
 	}
 
+	idStepWatch steps;
 	// command lists are created on the main thread (device calls), recording may be spread over workers
 	nvrhi::ICommandList *lists[VK_MAX_PASSES];
 	// Code Modification - Async BLAS Builds: from the pass it waits for up to the first graphics pass that waits for async work
@@ -335,6 +337,7 @@ void VK_Graph_Execute( void ) {
 		VK_RecordPassesJob( lists, 0, vkg.numPasses );
 	}
 
+	steps.Step( RENDERSTEP_RECORD );
 	// everything the frame list recorded so far (2D, uploads) runs first
 	VK_FlushFrameList();
 
@@ -410,6 +413,7 @@ void VK_Graph_Execute( void ) {
 	if ( lastAsync ) {
 		vkr.device->queueWaitForCommandList( nvrhi::CommandQueue::Graphics, nvrhi::CommandQueue::Compute, lastAsync );
 	}
+	steps.Step( RENDERSTEP_SUBMIT );
 
 	if ( r_vkShowGraph.GetBool() ) {
 		common->Printf( "frame graph: %d passes, async compute %s, render scale %.2f, GPU frame %.2f ms\n",

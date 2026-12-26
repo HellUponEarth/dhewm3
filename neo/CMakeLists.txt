@@ -667,6 +667,7 @@ set(src_renderer
 	renderer/Model_ma.cpp
 	renderer/Model_md3.cpp
 	renderer/Model_md5.cpp
+	renderer/GpuSkinning.cpp	# Code Modification - GPU Skinning: with the traces, which a server needs too
 	renderer/ModelCarve.cpp	# Code Modification - Carving
 	renderer/CarveMesh.cpp	# Code Modification - Carving
 	renderer/Model_prt.cpp
@@ -751,7 +752,6 @@ set(src_vulkan
 	renderer/Vulkan/vk_pathtracer.cpp	# Code Modification - Vulkan Renderer Stage 10
 	renderer/Vulkan/vk_deform.cpp		# Code Modification - GPU Deformation
 	renderer/Vulkan/vk_skin.cpp			# Code Modification - GPU Skinning
-	renderer/GpuSkinning.cpp			# Code Modification - GPU Skinning
 	renderer/Vulkan/vk_meshlod.cpp
 	renderer/Vulkan/vk_poseclusters.cpp	# Code Modification - Posed Clusters
 	renderer/Vulkan/vk_clusterlod.cpp	# Code Modification - Cluster LOD
@@ -1276,7 +1276,7 @@ set(src_core
 )
 
 set(src_stub_openal		sys/stub/openal_stub.cpp)
-set(src_stub_gl			sys/stub/stub_gl.cpp)
+set(src_stub_gl			sys/stub/stub_gl.cpp sys/stub/stub_render.cpp)
 
 
 set(src_tools

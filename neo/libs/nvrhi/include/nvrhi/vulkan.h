@@ -92,6 +92,18 @@ namespace nvrhi::vulkan
     };
 
     NVRHI_API DeviceHandle createDevice(const DeviceDesc& desc);
+
+    // Code Modification - dhewm3 Shared Memory Blocks: see MemoryBlocks in vulkan-allocator.cpp
+    struct MemoryStatistics
+    {
+        uint64_t requests = 0;      // vkAllocateMemory calls so far
+        uint64_t releases = 0;      // vkFreeMemory calls so far
+        uint64_t microseconds = 0;  // time spent in both
+        uint64_t shared = 0;        // buffers that got a part of a block instead, so far
+    };
+    NVRHI_API MemoryStatistics getMemoryStatistics();
+    NVRHI_API void setMemoryBlocksEnabled(bool enabled);
+    // End of Code Modification - dhewm3 Shared Memory Blocks
    
     NVRHI_API VkFormat convertFormat(nvrhi::Format format);
 
