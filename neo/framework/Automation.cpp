@@ -1,3 +1,17 @@
+
+
+/*
+===============================================================================
+
+	Remote control for tools: another program connects over TCP, sends console commands and reads what they print.
+
+	Once per frame:			Automation_Frame
+	New message:			HandleMessage. The answer goes out through SendReply
+	Text of the console:	Automation_CapturePrint, called by idCommonLocal::VPrintf
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #ifdef _WIN32

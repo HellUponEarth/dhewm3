@@ -1,0 +1,151 @@
+# Finding your way around the code
+
+Start here if you want to change something and don't know which file to open. Every file begins with a few
+lines that say what it does and which function to look at first, so this page only has to get you to the file.
+
+All paths are inside `neo/`.
+
+## Where things live
+
+| Folder | What is in it |
+| --- | --- |
+| `framework/` | Everything that is not drawing, sound or gameplay: startup, the main loop, files, console, cvars, commands, decls, savegames, jobs |
+| `game/` | Doom 3's gameplay, built as its own library (`base`) |
+| `d3xp/` | The same for Resurrection of Evil. Most files are twins of `game/`: **a change in one belongs in the other** |
+| `renderer/` | The front end: what is visible, materials, models, images |
+| `renderer/Vulkan/` | The back end: everything that talks to the graphics card. The shaders are in `shaders/` |
+| `sound/` | Sound shaders, mixing, streaming, echo |
+| `ui/` | The language of `.gui` files: menus, HUD and the screens in the levels |
+| `cm/` | Collision models: what a moving box or line hits |
+| `idlib/` | Strings, lists, vectors, matrices, the lexer and parser. Used by all of the above |
+| `sys/` | Window, input, network, threads and crash reports, one folder for each operating system |
+| `tools/compilers/` | `dmap` (map compiler), `aas` (paths for monsters), `renderbump` (normal maps), `roqvq` (videos) |
+| `framework/studio/` | Studio, the level editor in the engine |
+| `libs/` | Other people's code. Leave it as it ships |
+
+The engine is one program, the game is a library it loads. They only see each other through the classes in
+`framework/Game.h`. If you change one of those, raise `GAME_API_VERSION` and build everything again.
+
+## One frame
+
+```
+idCommonLocal::Frame                    framework/Common.cpp
+    Sys_GenerateEvents                  sys/events.cpp              mouse and keyboard
+    idSessionLocal::Frame               framework/Session.cpp       how many tics are due
+        idGameLocal::RunFrame           game/Game_local.cpp         one tic of the world, 60 a second
+            idPlayer::Think             game/Player.cpp
+            idAI::Think                 game/ai/AI.cpp
+    idSessionLocal::UpdateScreen        framework/Session.cpp
+        idPlayerView::RenderPlayerView  game/PlayerView.cpp         camera, HUD, screen effects
+        R_RenderView                    renderer/tr_main.cpp        what is visible, list of surfaces
+    idRenderSystemLocal::EndFrame       renderer/RenderSystem.cpp   hands the list to renderer/Vulkan/
+```
+
+## I want to change...
+
+### Gameplay
+
+Look at the def and script files in the pk4s first. Damage, ammo, health, speed and most of what a monster or
+weapon does is text you can edit without building anything.
+
+| What | Where |
+| --- | --- |
+| Player: walking, damage, inventory, PDA | `game/Player.cpp`; how the body moves: `game/physics/Physics_Player.cpp` |
+| Weapons | `game/Weapon.cpp`; what flies out of them: `game/Projectile.cpp` |
+| Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
+| How often monsters think | `game/ecs/AISystems.cpp` |
+| Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
+| Doors, lifts, trains | `game/Mover.cpp` |
+| Pickups | `game/Item.cpp` |
+| Triggers and what they set off | `game/Trigger.cpp`, `game/Target.cpp` |
+| Crates, barrels | `game/Moveable.cpp` |
+| Lights, small entities | `game/Light.cpp`, `game/Misc.cpp` |
+| Physics of ragdolls, boxes | `game/physics/Physics_AF.cpp`, `game/physics/Physics_RigidBody.cpp` |
+| Script language | `game/script/Script_Compiler.cpp`, `game/script/Script_Interpreter.cpp`; the calls: `game/script/Script_Thread.cpp` |
+| Cheats and test commands | `game/gamesys/SysCmds.cpp` |
+| Multiplayer | `game/MultiplayerGame.cpp`, `game/Game_network.cpp` |
+
+A gameplay change to stock Doom 3 also needs a row in `framework/OriginalDoom3.cpp`, which switches ours off
+for people who want the original game.
+
+### Gore
+
+| What | Where |
+| --- | --- |
+| How much blood, where it lands | `game/Gore.cpp` |
+| Liquid blood | `game/BloodFluid.cpp`, simulated by `framework/fluid/FluidSim.cpp` or on the card by `renderer/Vulkan/vk_fluid.cpp` |
+| Holes and cuts in bodies | `game/Tear.cpp`, `game/Slash.cpp`; the mesh: `renderer/CarveMesh.cpp` |
+| Bleeding to death | `game/Bleeding.cpp` |
+| Guts | `game/Guts.cpp` |
+
+### Graphics
+
+| What | Where |
+| --- | --- |
+| New word in a material | `renderer/Material.cpp` |
+| Loading and compressing textures | `renderer/Image_load.cpp`, `renderer/Image_files.cpp` |
+| What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
+| Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
+| Lights and shadows | `renderer/Vulkan/vk_lighting.cpp`, `renderer/Vulkan/shaders/lighting.comp` |
+| Ray tracing | `renderer/Vulkan/vk_raytrace.cpp`; path tracer: `renderer/Vulkan/vk_pathtracer.cpp` |
+| Bounce light, reflections | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/vk_reflections.cpp` |
+| Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
+| Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
+| Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp` |
+
+After changing a shader run `renderer/Vulkan/shaders/compile_shaders.py`. It writes `vk_shaders.cpp`; never
+edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).
+
+### Menus, sound, input
+
+| What | Where |
+| --- | --- |
+| Main menu commands | `framework/Session_menu.cpp`; the menu itself is a `.gui` in the pk4s |
+| F10 settings menu | `framework/Dhewm3SettingsMenu.cpp` |
+| Launcher | `framework/Launcher.cpp` |
+| New kind of GUI window | `ui/Window.cpp`, `AllocWindow` |
+| How GUIs are drawn | `ui/DeviceContext.cpp` |
+| Sound volume, echo, streaming | `sound/snd_world.cpp`, `sound/snd_system.cpp` |
+| Ray traced sound | `sound/snd_raytrace.cpp` |
+| Keys and gamepad | `sys/events.cpp`, `framework/KeyInput.cpp`, `framework/UsercmdGen.cpp` |
+
+### Engine
+
+| What | Where |
+| --- | --- |
+| Startup, shutdown, errors | `framework/Common.cpp` |
+| Which folder or pk4 a file comes from | `framework/FileSystem.cpp` |
+| Loading a level, savegames | `framework/Session.cpp` |
+| Work on several processor cores | `framework/JobSystem.h`, [EngineCore.md](EngineCore.md) |
+| Quake 4 and Prey | `framework/GameProfile.cpp`, `framework/EngineModule.h` |
+| Crash reports | `sys/crash_public.h`, [CrashReports.md](CrashReports.md) |
+
+## How to add...
+
+**A cvar.** One static line next to the code that reads it. It registers itself.
+
+```cpp
+static idCVar g_example( "g_example", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL, "what it does; 0 = off" );
+```
+
+**A console command.** `cmdSystem->AddCommand` in the `Init()` of your system, or in
+`idGameLocal::InitConsoleCommands` for the game.
+
+**An entity.** Derive from `idEntity`, add `CLASS_PROTOTYPE` to the class and `CLASS_DECLARATION` to the `.cpp`,
+write `Spawn`, `Save` and `Restore`, and an entityDef whose `spawnclass` names the class. `game/Target.cpp` is
+full of small ones to copy. Anything `Save` writes, `Restore` must read in the same order.
+
+**A script call.** An `idEventDef` and an `EVENT` line in the entity's `CLASS_DECLARATION`, then the line in
+`script/doom_events.script` in the pk4.
+
+**A source file.** Its line in `neo/CMakeLists.txt`, in both the `src_game` and the `src_d3xp` list if it is
+game code. Then run CMake again.
+
+## Style
+
+It is id's: tabs, spaces inside parentheses, `idClassName`, `someType_t`, `functionName( void )`, and the
+name of a function in a box above it. Say in comments why something is the way it is, not what the next line
+does. If you must be clever, leave the simple version in the comment.
+
+Changes in files that came from id are marked `Code Modification - Topic`, so they can be told from the
+original. Files that are ours have no marks.

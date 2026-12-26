@@ -22,6 +22,21 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Studio, the level editor in the engine: its state, tools, views and panels. The map itself, undo and .map files are
+	in StudioDoc.cpp.
+
+	Everything on screen:	Studio_DrawUI. The 3D view: Studio_DrawScene
+	Mouse in a brush tool:	BrushToolUpdate, PaintToolUpdate, FxToolPress
+	Moving and turning:		StartGizmoDrag, UpdateGizmoDrag, EndDrag
+	Making things:			CreateEntityAt, CreateBoxBrush, InsertPrefab
+	Playing the map:		StudioPlayBuilt_f, Studio_PlaytestKey
+
+===============================================================================
+*/
+
 // Studio editor: editor mode state, ImGui panels, 3D and grid views, gizmos and play-testing.
 
 #include "framework/studio/Studio.h"
