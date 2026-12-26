@@ -118,8 +118,8 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVolumetricParticles` | `1` | Smoke, steam, dust and fire as live gas (see "Volumetric smoke, gas and fire"). `0` = the original sprites; no pass runs and its memory is freed. |
 | `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
 | `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
-| `r_vkGasSprites` | `1` | How much of the original smoke and fire pictures is drawn in the gas, carried by it. `0` = gas alone, and the pass that carries them doesn't run. |
-| `r_vkGasPush` | `1` | How hard the player, monsters and moving things push the gas (0 to 4, `0` = not at all). |
+| `r_vkGasSprites` | `1` | How much of the original smoke and fire pictures is drawn in the gas, carried by it. Smoke gets half of it, and pictures that lie flat along walls and ceilings are never drawn: the gas is there instead. `0` = gas alone, and the pass that carries them doesn't run. |
+| `r_vkGasPush` | `1` | How hard the player, monsters and moving things push the gas (0 to 4, `0` = not at all). A fire or steam jet they pass leans over for about a second. |
 | `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
 | `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `9` | Embers that rise from fires, never from bodies: number and brightness. |
 | `r_vkQuake4Gas` | `0` | Use the volumetric gas in Quake 4 too (untested there). |
