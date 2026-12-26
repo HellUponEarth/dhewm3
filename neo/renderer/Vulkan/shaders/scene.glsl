@@ -134,6 +134,8 @@ const uint SURFACE_VT					= 512u;	// virtual textured (vtBase / vtInfo)
 // off screen instance with a record for glass, a neutral grey for everything else
 const uint SURFACE_RT_ONLY				= 2048u;
 const uint SURFACE_SCREEN				= 4096u;	// a monitor's light, known to rays only
+const uint SURFACE_ADDS					= 8192u;	// a decal that lightens what is below and never covers it
+const uint SURFACE_ADDS_LINEAR			= 16384u;	// ... in amounts of light (r_vkLinearLight)
 const uint SURFACE_WET					= 1024u;	// a clear liquid (decalTransmittance)
 
 // G-buffer shading models (params.g * 255)

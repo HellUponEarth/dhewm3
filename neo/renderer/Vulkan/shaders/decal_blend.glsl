@@ -10,7 +10,7 @@ struct DecalLayer {
 	vec4	albedo;		// premultiplied rgb (2: optical depths), coverage
 	vec4	normal;		// world normal * weight, weight
 	vec4	specular;	// premultiplied rgb, coverage (1 and 2: roughness * weight)
-	vec4	rough;		// roughness and metalness * coverage, 0, coverage (1 and 2: how much lies here / 8)
+	vec4	rough;		// roughness and metalness * coverage, 1 = has colors to add as light, coverage (1 and 2: how much lies here / 8)
 };
 
 struct DecalSurface {
@@ -30,6 +30,8 @@ struct DecalTexels {
 	vec3	thickness;		// 2: diffuse map without fading
 	vec3	liquidSpecular;	// 2: a fading decal loses coverage only, its reflectance stays the liquid's
 	vec3	opticalDepth;	// 2: of a full layer
+	bool	adds;			// 0: SURFACE_ADDS
+	bool	addsLight;		// 0: SURFACE_ADDS_LINEAR
 };
 
 DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
@@ -60,12 +62,20 @@ DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 		layer.rough = vec4( coverage * 0.125 );	// how much blood lies here, up to 8 full layers
 		return layer;
 	}
+	// Letters and logos on a black background: colors without coverage, so the blending only adds them
+	if ( d.adds ) {
+		layer.albedo = vec4( clamp( d.diffuse.rgb, 0.0, 1.0 ), 0.0 );
+		layer.specular = vec4( clamp( d.specular, 0.0, 1.0 ), 0.0 );
+		layer.normal = vec4( 0.0 );
+		layer.rough = vec4( 0.0, 0.0, d.addsLight ? 1.0 : 0.0, 0.0 );
+		return layer;
+	}
 	layer.albedo = vec4( clamp( d.diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
 	layer.normal = vec4( d.normal * coverage, coverage );
 	layer.specular = vec4( clamp( d.specular, 0.0, 1.0 ) * coverage, coverage );
 	// Wet Decals: only materials with a pbrParms roughness replace the surface's roughness.
 	// Decal Metalness: these materials bring their metalness too (a negative one means "from the
-	// ORM map", which decals don't read). Blood on a metal floor kept the floor's and shone like red chrome.
+	// ORM map", of which decals only read the roughness). Blood on a metal floor kept the floor's and shone like red chrome.
 	float roughCoverage = d.roughness >= 0.0 ? coverage : 0.0;
 	layer.rough = vec4( clamp( d.roughness, 0.0, 1.0 ), clamp( d.metalness, 0.0, 1.0 ), 0.0, 1.0 ) * roughCoverage;
 	return layer;
@@ -82,13 +92,20 @@ vec3 ReorientNormal( vec3 below, vec3 detail ) {
 // Blood Body: the red of the liquid itself, relative to its brightness. The 3D blood gets the
 // same one in VK_BuildSurface, keep them equal.
 const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );
+const vec3 BODY_GREEN = vec3( 0.12, 0.6, 0.03 );	// of spiders
 const float BODY_DEEP = 0.65;		// how much of the brightness is left where the blood is thick
+
+// two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
+// sum of a letter and a wall of the same brightness would show four times the light of either, a glowing sign.
+vec3 AddLight( vec3 a, vec3 b ) {
+	return sqrt( a * a + b * b );
+}
 
 // deepen: 1: most that piled-up decals darken; 2: largest optical depth; 0 = off
 // body: 2: brightness of thin blood's own red, 0 = clear liquid
 void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, inout DecalSurface surface ) {
 	vec4 a = layer.albedo, n = layer.normal, s = layer.specular, r = layer.rough;
-	if ( a.a <= 0.0 ) {
+	if ( join != 0u ? a.a <= 0.0 : a == vec4( 0.0 ) && s == vec4( 0.0 ) ) {
 		return;
 	}
 	vec3 tint = vec3( 1.0 );	// light left by clear liquids
@@ -113,7 +130,11 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 			// the order of the splats still doesn't matter.
 			if ( body > 0.0 ) {
 				float solid = 1.0 - exp2( -3.0 * least );
-				own = BODY_COLOR * ( body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
+				// Red and green blood in one pixel: what more of lies here wins, with a narrow seam. The optical depths
+				// tell which it is; red blood lets red through, so at least half of its depth is green's at any
+				// coverage: it keeps exactly its own color.
+				vec3 color = mix( BODY_GREEN, BODY_COLOR, smoothstep( 0.43, 0.5, a.g / max( a.r + a.g, 1e-6 ) ) );
+				own = color * ( body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
 				tint *= 1.0 - solid;
 			}
 			a.rgb = vec3( 0.0 );
@@ -136,13 +157,22 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 		n = vec4( dot( n.xyz, n.xyz ) > 1e-12 ? normalize( n.xyz ) * coverage : vec3( 0.0 ), coverage );
 		a = vec4( a.rgb * scale * grow * shade, coverage );
 	}
+	// what no other decal covers of the letters and logos
+	float light = join == 0u ? r.b * ( 1.0 - a.a ) : 0.0;
+	vec3 litAlbedo = AddLight( surface.albedo.rgb, a.rgb ), litSpecular = AddLight( surface.specular.rgb, s.rgb );
 	// a clear liquid multiplies the surface's color
 	surface.albedo.rgb = join == 2u ? surface.albedo.rgb * tint + own : surface.albedo.rgb * ( 1.0 - a.a ) + a.rgb;
+	// A liquid fills the grooves of the floor, whose shadows would show as stripes in what it mirrors
+	if ( join == 2u ) {
+		surface.albedo.a = mix( surface.albedo.a, 1.0, a.a );
+	}
+	surface.albedo.rgb = mix( surface.albedo.rgb, litAlbedo, light );
 	vec3 normal = surface.normal * ( 1.0 - n.a ) + n.xyz;
 	if ( dot( normal, normal ) > 1e-12 ) {
 		surface.normal = normalize( normal );
 	}
 	surface.specular = vec4( surface.specular.rgb * ( 1.0 - s.a ) + s.rgb, surface.specular.a * ( 1.0 - r.a ) + r.r );
+	surface.specular.rgb = mix( surface.specular.rgb, litSpecular, light );
 	// The shading model and the scattering mask stay the surface's, except under a liquid that covers enough of the pixel
 	// (SHADING_WET = 3)
 	if ( r.a > 0.0 ) {

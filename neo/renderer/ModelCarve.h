@@ -36,8 +36,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 class idRenderModel;
 class idMaterial;
 
-const int MAX_CARVE_JOINTS = 256;
-
 typedef struct carveOp_s {
 	bool					split;			// false = remove hole, true = keep one side of cut
 	bool					slash;			// the hole is a slit with flaps; without a hole when extents.x is 0
@@ -52,35 +50,30 @@ typedef struct carveOp_s {
 	void					SetKeepJoint( int j ) { keepJoint[j >> 3] |= 1 << ( j & 7 ); }
 } carveOp_t;
 
-// what the inside looks like
-typedef struct carveMaterials_s {
-	const idMaterial *		flesh;
-	const idMaterial *		stump;
-} carveMaterials_t;
-
 // a hole takes several milliseconds of mesh work, which cost whole frames when
 // it ran inside the frame of the hit. A job copies the model once, on the calling thread, and does the rest on a
 // thread of its own; the game goes on with the old model and puts the new one in when it is ready, usually in the
 // next frame.
 //
 // The steps of a job, each of them optional:
-//   1. finds the cut: at the joint child, or where the hole of ops[0] goes through a bone ( findCut )
+//   1. finds the cut: where a limb bursts, or where the hole of ops[0] goes through a bone ( findCut )
 //   2. makes one new model for each of the ops. Both start from the same model; two are the halves of a split
-//   3. boxJoints: bounds of the skin of each new model that follows these joints, in the space of boxJoint
+//   3. boxOf: bounds of the skin of each new model that follows the joints of a box, in the space of its boxJoint
 const int MAX_CARVE_OPENINGS = 16;
+const int MAX_CARVE_BOXES = 12;
 
 typedef struct carveJob_s {
-	carveMaterials_t		materials;
-	int						child;			// > 0: see idCarveModel::CutAtJoint
-	int						childSeed;
+	const idMaterial *		flesh;			// what the inside looks like
+	int						burst;			// > 0: tearHole takes a piece out of the limb from this joint, see idCarveModel::FitBurst
+	bool					burstAnywhere;
 	bool					findCut;		// see idCarveModel::FindCut
 	float					boneScale;
 	byte					canCut[MAX_CARVE_JOINTS];	// false for children whose bone never separates
 	int						numOps;			// 0 to 2
 	carveOp_t				ops[2];
-	bool					boxes;
-	byte					boxJoints[MAX_CARVE_JOINTS];
-	int						boxJoint;
+	int						numBoxes;
+	byte					boxOf[MAX_CARVE_JOINTS];	// number of the box + 1, 0 = none
+	int						boxJoint[MAX_CARVE_BOXES];
 	// tears this out instead of ops[0], together with the piece that comes off.
 	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
 	bool					tear;
@@ -94,8 +87,8 @@ typedef struct carveHalf_s {
 	idRenderModel *			model;			// NULL = nothing changed or nothing is left; belongs to the caller
 	int						numOpenings;
 	carveOpening_t			openings[MAX_CARVE_OPENINGS];
-	int						boxVerts;
-	idBounds				box;
+	int						boxVerts[MAX_CARVE_BOXES];
+	idBounds				box[MAX_CARVE_BOXES];
 } carveHalf_t;
 
 typedef struct carveResult_s {
@@ -119,7 +112,7 @@ public:
 
 	// Applies the operations in order, at once, for savegames. Returns a new model, or NULL when nothing changed
 	// or nothing is left.
-	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) = 0;
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh ) = 0;
 	virtual void			Free( idRenderModel *model ) = 0;
 
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) = 0;
@@ -133,7 +126,7 @@ public:
 	virtual void			Cancel( int job ) = 0;
 
 	// the piece that hole tears out after ops, for savegames
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) = 0;
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft ) = 0;
 
 	// a cut model has more joints than the one it was made from, these come last. The
 	// lists live as long as the model.

@@ -58,6 +58,9 @@ void main() {
 	texels.specular = specular;
 	texels.normal = n;
 	texels.roughness = surf.roughness;
+	if ( surf.roughness < 0.0 && ( surf.flags & SURFACE_PBR ) != 0u ) {
+		texels.roughness = SampleStage( surf.pbrTexture, surf.diffuseMatrix, inST ).g;	// ORM map
+	}
 	texels.metalness = surf.metalness;
 	if ( parms.join == 2u ) {
 		texels.thickness = SampleStage( surf.diffuseTexture, surf.diffuseMatrix, inST ).rgb * surf.diffuseColor.rgb;
@@ -66,6 +69,8 @@ void main() {
 	} else {
 		texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );
 	}
+	texels.adds = ( surf.flags & SURFACE_ADDS ) != 0u;
+	texels.addsLight = ( surf.flags & SURFACE_ADDS_LINEAR ) != 0u;
 	DecalLayer layer = MakeDecalLayer( texels, parms.join );
 	outAlbedo = layer.albedo;
 	outNormal = layer.normal;

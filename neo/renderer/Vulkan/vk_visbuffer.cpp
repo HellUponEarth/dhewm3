@@ -795,6 +795,12 @@ nvrhi::ITexture *VK_VisBuffer_HZB( void ) {
 	return vkv.hzb;
 }
 
+void VK_VisBuffer_HzbSize( int size[3] ) {
+	size[0] = vkv.hzbWidth;
+	size[1] = vkv.hzbHeight;
+	size[2] = vkv.hzbLevels;
+}
+
 nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 	return vkv.clusters;
 }

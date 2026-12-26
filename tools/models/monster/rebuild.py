@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-import dds, detail, lwo, md5, relief
+import dds, detail, lwo, md5, relief, screens
 
 SKIP = re.compile(r'(^|/)(w_[^/]*|[^/]*(bfg_world|skeleton01|tongue|teeth|mpipe|chain|monkeywrench|machinegun|dufflebag|pda|sharprock|frame|shadow)[^/]*)$')   # weapons share materials with the world models; teeth and tongues are fine
 SKIP_VIEW = re.compile(r'(fx\d*|flash\w*|_mflash\w*|screen|gui|flare\d*|blast\d*|glow|soulring|soulknife\d)$')   # --weapons: what the player holds, all but the flashes and screens
@@ -177,7 +177,11 @@ def main():
             _, X, U, F, W, _ = made[p[0]]; src = jobs[p[0]]['joints']
             if src != m.names: W2 = np.zeros((len(X), len(m.names))); W2[:, [m.names.index(x) for x in src if x in m.names]] = W[:, [i for i, x in enumerate(src) if x in m.names]]; W = W2/W2.sum(1, keepdims=True)
             out.append((p[1], X, U, F, W))
-        d = os.path.join(work, *n.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); m.write(d, out, 'rebuilt from its normal map'); total[n] = sum(len(o[3]) for o in out)
+        d = os.path.join(work, *n.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); m.write(d, out, 'rebuilt from its normal map')
+        if a.weapons and d.endswith('.md5mesh'):   # the ammo counters must not sink into the new shape
+            new, note, changed = screens.gun(open(d, encoding='latin-1').read()); print(n, *note) if note else None
+            if changed: open(d, 'w', encoding='latin-1', newline='\n').write(new)
+        total[n] = sum(len(o[3]) for o in out)
     text = '// High detail '+('weapons' if a.weapons else 'parts of the levels' if a.props else 'monsters and characters')+', written by tools/models/monster/rebuild.py\n\n'; images = set()
     for (sh, k), h in twin.items():
         b = pbr[sh]; f = bump_image(b); b = re.sub(r'(?im)^\s*(unsmoothedtangents|renderbump\b[^\n]*)\s*$', '', b); b = re.sub(re.escape(f)+r'(\.tga)?', lambda _: jobs[h]['fine'][f]+'.tga', b, flags=re.I)

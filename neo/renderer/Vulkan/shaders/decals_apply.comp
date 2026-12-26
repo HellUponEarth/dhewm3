@@ -175,6 +175,9 @@ void main() {
 		texels.diffuse = diffuse;
 		texels.specular = ( specularMap * vertexScale ).rgb;
 		texels.roughness = decalMaterials[m].surface.roughness;
+		if ( texels.roughness < 0.0 && ( flags & SURFACE_PBR ) != 0u ) {	// ORM map
+			texels.roughness = SampleDecal( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
+		}
 		texels.metalness = decalMaterials[m].surface.metalness;
 		texels.thickness = diffuseMap.rgb;
 		texels.liquidSpecular = specularMap.rgb;
@@ -191,6 +194,8 @@ void main() {
 		vec3 bumped = tangents[0] * local.x + tangents[1] * local.y + worldNormal * local.z;
 		texels.normal = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : worldNormal;
 
+		texels.adds = ( flags & SURFACE_ADDS ) != 0u;
+		texels.addsLight = ( flags & SURFACE_ADDS_LINEAR ) != 0u;
 		DecalLayer layer = MakeDecalLayer( texels, mode );
 		if ( mode == DECALMODE_STACKED ) {
 			layers[0].albedo = layers[0].albedo * ( 1.0 - layer.albedo.a ) + layer.albedo;

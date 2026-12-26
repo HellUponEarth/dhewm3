@@ -120,6 +120,8 @@ void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> 
 // the packed mesh for a trace, whatever its material is
 std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
 				const idVec2 *texCoords );
+// any thread: does the work of the first uses of a new mesh ahead of them. Not for a mesh that is in use already
+void		R_MD5_PrepareMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights, const idVec2 *texCoords );
 // the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
 const float *	R_MD5_TraceVerts( const srfTriangles_t *tri, md5TraceCache_t &cache, int group );
 // the groups of triangles a line of this radius can touch (tri->pose->mesh->traceGroups)

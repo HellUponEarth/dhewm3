@@ -30,16 +30,77 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 layout( local_size_x = 4, local_size_y = 4, local_size_z = 4 ) in;
 
 layout( set = 0, binding = 23 ) uniform texture3D history;
+layout( set = 0, binding = 60 ) uniform texture2D hzb;	// the farthest depth of every block of pixels
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image3D froxels;	// rgb: in-scattered light, a: extinction
+
+// Is the froxel behind everything the view shows around it? Indoors most of the grid is: it reaches 4096 units
+// far, and the next wall is a few hundred away. Lighting them all, with their shadow rays, was the most expensive
+// step of the frame in the halls of Recycling.
+bool FroxelHidden( uvec3 f ) {
+	// the player's weapon is drawn with a depth range of its own, so what the HZB says about it is too close
+	const float ALWAYS_LIT = 64.0;
+	if ( gc.fogHzb.w == 0 || FroxelSliceDistance( float( f.z ) ) < ALWAYS_LIT ) {
+		return false;
+	}
+	// a pixel reads the froxels next to its own, and those read their neighbors in the history
+	ivec2 first = ivec2( max( vec2( f.xy ) - 2.0, 0.0 ) * gc.fogHidden.xy ) >> gc.fogHzb.x;
+	ivec2 last = ivec2( ( vec2( f.xy ) + 3.0 ) * gc.fogHidden.xy ) >> gc.fogHzb.x;
+	first = min( first, gc.fogHzb.yz );
+	last = min( last, gc.fogHzb.yz );
+	float depth = 0.0;
+	for ( int y = first.y; y <= last.y; y++ ) {
+		for ( int x = first.x; x <= last.x; x++ ) {
+			depth = max( depth, texelFetch( hzb, ivec2( x, y ), gc.fogHzb.x ).r );
+		}
+	}
+	float d = depth + gc.fogHidden.w;
+	if ( d >= -1e-6 ) {
+		return false;	// the sky, or farther than the depth buffer can tell
+	}
+	float farthest = FroxelSliceCoord( gc.fogHidden.z / d ) * float( gc.fogGrid.z );
+	// in depth: half a slice for the filter of the lit image, and one each for the filter and the jitter of the history
+	return float( f.z ) > farthest + 2.5;
+}
+
+// last frame's froxel at a world position, less than 0 in a: there is none
+vec4 FroxelHistory( vec3 p ) {
+	if ( ( gc.fogGrid.w & FOG_HISTORY ) != 0u ) {
+		vec4 clip = gc.prevViewProj * vec4( p, 1.0 );
+		if ( clip.w > 0.0 ) {
+			vec2 prevNdc = clip.xy / clip.w;
+			vec3 uvw = vec3( prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5, FroxelSliceCoord( clip.w ) );
+			if ( all( greaterThanEqual( uvw, vec3( 0.0 ) ) ) && all( lessThanEqual( uvw, vec3( 1.0 ) ) ) ) {
+				// also less than 0 if one of the eight texels was hidden
+				return textureLod( sampler3D( history, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 );
+			}
+		}
+	}
+	return vec4( 0.0, 0.0, 0.0, FROXEL_HIDDEN );
+}
 
 void main() {
 	uvec3 f = gl_GlobalInvocationID;
 	if ( any( greaterThanEqual( f, gc.fogGrid.xyz ) ) ) {
 		return;
 	}
+	if ( FroxelHidden( f ) ) {
+		imageStore( froxels, ivec3( f ), vec4( 0.0, 0.0, 0.0, FROXEL_HIDDEN ) );
+		return;
+	}
 	vec3 grid = vec3( gc.fogGrid.xyz );
 	float jitter = gc.fogParams2.z;
 	vec2 ndc = vec2( ( float( f.x ) + 0.5 ) / grid.x * 2.0 - 1.0, 1.0 - ( float( f.y ) + 0.5 ) / grid.y * 2.0 );
+	// The history makes up nine tenths of the result anyway, so the shadow rays of every other frame are enough. The halves
+	// are 4x4x2 froxels large and lie like a chess board: the card runs 32 froxels at once, and those should do the same.
+	uint part = ( ( f.x >> 2 ) + ( f.y >> 2 ) + ( f.z >> 1 ) ) & 1u;
+	if ( ( gc.fogGrid.w & FOG_HALF ) != 0u && part != ( ( gc.fogGrid.w & FOG_OTHER_HALF ) != 0u ? 1u : 0u ) ) {
+		// the middle of the slice, where a view that stands still reads the very same froxel
+		vec4 kept = FroxelHistory( ReconstructPosition( ndc, FroxelSliceDistance( float( f.z ) + 0.5 ) ) );
+		if ( kept.a >= 0.0 ) {
+			imageStore( froxels, ivec3( f ), kept );
+			return;
+		}
+	}
 	float w = FroxelSliceDistance( float( f.z ) + jitter );
 	vec3 p = ReconstructPosition( ndc, w );
 	vec3 toEye = normalize( lc.viewOrigin.xyz - p );
@@ -55,7 +116,9 @@ void main() {
 		for ( uint i = 0u; i < count; i++ ) {
 			Light l = lights[lightGrid[base + 1u + i]];
 			vec3 light = LightColorAt( l, p );
-			if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
+			// Even 1000 units of fog in this light would add less than a quarter of what a display can show: no shadow ray
+			// for that. Thin fog has many such lights, at the edges of their volumes.
+			if ( max( light.r, max( light.g, light.b ) ) * density * 1000.0 <= 0.001 ) {
 				continue;
 			}
 			if ( ( l.flags & LIGHT_AMBIENT ) != 0u ) {
@@ -92,16 +155,9 @@ void main() {
 		}
 	}
 
-	if ( ( gc.fogGrid.w & FOG_HISTORY ) != 0u ) {
-		vec4 clip = gc.prevViewProj * vec4( p, 1.0 );
-		if ( clip.w > 0.0 ) {
-			vec2 prevNdc = clip.xy / clip.w;
-			vec3 uvw = vec3( prevNdc.x * 0.5 + 0.5, 0.5 - prevNdc.y * 0.5, FroxelSliceCoord( clip.w ) );
-			if ( all( greaterThanEqual( uvw, vec3( 0.0 ) ) ) && all( lessThanEqual( uvw, vec3( 1.0 ) ) ) ) {
-				vec4 prev = textureLod( sampler3D( history, samplers[GI_LINEAR_SAMPLER] ), uvw, 0.0 );
-				result = mix( result, prev, gc.fogParams2.y );
-			}
-		}
+	vec4 prev = FroxelHistory( p );
+	if ( prev.a >= 0.0 ) {
+		result = mix( result, prev, gc.fogParams2.y );
 	}
 	imageStore( froxels, ivec3( f ), Broken( result ) ? vec4( 0.0 ) : result );
 }

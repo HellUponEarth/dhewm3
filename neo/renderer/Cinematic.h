@@ -94,6 +94,11 @@ public:
 	// through the vtable. Classes with a thread safe ImageForTime() don't need their own version.
 	virtual cinData_t	LatestImage( int milliseconds ) { return ImageForTime( milliseconds ); }
 	// End of Code Modification - Cinematic Threading
+
+	// Code Modification - HD Videos: a texture that already holds LatestImage(), or NULL when the back end has to
+	// upload the picture. After LatestImage() for the same reason.
+	virtual class idImage *	LatestTexture( void ) { return NULL; }
+	// End of Code Modification - HD Videos
 };
 
 /*

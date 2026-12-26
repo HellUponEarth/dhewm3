@@ -56,6 +56,8 @@ struct GIConstants {
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
 	uvec4	decals;				// xy: address of the RayDecals, 0 = no blood or bullet holes in the ray hits (decals_rays.glsl)
+	vec4	fogHidden;			// texels of the HZB's first level per froxel in x and y; view distance = z / ( depth + w )
+	ivec4	fogHzb;				// level of the HZB to read, its last texel in x and y; w: 0 = light every froxel
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)
@@ -71,6 +73,8 @@ const uint GIF_ONE_RAY			= 128u;	// the gather pixels hold single rays, not blen
 const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
+const uint FOG_HALF				= 4u;	// half of the froxels are lit, the others keep what the history has
+const uint FOG_OTHER_HALF		= 8u;	// which half, changes every frame
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
 

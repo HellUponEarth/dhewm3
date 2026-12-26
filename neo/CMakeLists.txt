@@ -641,6 +641,7 @@ endif()
 
 set(src_renderer
 	renderer/Cinematic.cpp
+	renderer/CinematicHD.cpp		# Code Modification - HD Videos
 	renderer/GuiModel.cpp
 	renderer/Image_files.cpp
 	renderer/Image_init.cpp

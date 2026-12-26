@@ -64,7 +64,8 @@ idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
 // Doom 3's levels were lit for direct light only; a full bounce
 // fills the dark corners the art relies on, so the default keeps the bounce faint
-idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// 0.4 -> 0.1, see the defaults in vk_post.cpp
+idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)" );
 idCVar r_vkGIAsync( "r_vkGIAsync", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"run the GI world passes and the fog on the async compute queue (needs r_vkAsyncCompute)" );
@@ -148,7 +149,8 @@ idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | 
 // switch, because an existing Quake 4 config already has r_vkVolumetricFog 1 archived.
 static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"allow r_vkVolumetricFog in Quake 4 too" );
-idCVar r_vkFogDensity( "r_vkFogDensity", "0.0002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit" );
+// 0.0002 -> 0.00002. Every lamp lights the air, which laid a grey veil over all that should be black
+idCVar r_vkFogDensity( "r_vkFogDensity", "0.00002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit (0.0002 = thick, greys out the dark)" );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
 idCVar r_vkFogDistance( "r_vkFogDistance", "4096", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "far end of the fog volume (world units)" );
@@ -160,6 +162,10 @@ idCVar r_vkFogShadowedLights( "r_vkFogShadowedLights", "4", CVAR_RENDERER | CVAR
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
+static idCVar r_vkFogInterleave( "r_vkFogInterleave", "1", CVAR_RENDERER | CVAR_BOOL,
+	"light half of the fog in every frame, the halves take turns (0 = all of it, slower; needs r_vkFogTemporal)" );
+static idCVar r_vkFogSkipHidden( "r_vkFogSkipHidden", "1", CVAR_RENDERER | CVAR_BOOL,
+	"don't light the fog behind walls (0 = light all of it, slower; for comparisons)" );
 // steam, smoke and dust take the light of their place instead of
 // glowing with their full texture color in dark rooms. Cost: one compute thread per lit particle system per
 // view (a light grid cell walk and up to r_vkParticleShadowedLights shadow rays), a few microseconds.
@@ -200,6 +206,8 @@ const int VK_SP_PROBE				= 32;	// bytes, ScreenProbe
 const int VK_SP_SH					= 48;	// bytes, ScreenProbeSH
 const uint32_t VK_FOG_HISTORY		= 1;
 const uint32_t VK_FOG_SHADOWS		= 2;
+const uint32_t VK_FOG_HALF			= 4;
+const uint32_t VK_FOG_OTHER_HALF	= 8;
 
 // mirrors GIConstants in shaders/gi_common.glsl (std140)
 typedef struct {
@@ -228,6 +236,8 @@ typedef struct {
 	float		changedMins[VK_GI_MAX_CHANGED][4];
 	float		changedMaxs[VK_GI_MAX_CHANGED][4];
 	uint32_t	decals[4];
+	float		fogHidden[4];
+	int32_t		fogHzb[4];
 } vkGIConstants_t;
 
 // what a light looked like when it last counted as changed
@@ -340,10 +350,10 @@ static struct {
 	nvrhi::ITexture *				litImage;
 	std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights;
 
-	// [26], was [24]. The volumetric gas added an entry to the key without making room for
+	// [27], was [24]. The volumetric gas added an entry to the key without making room for
 	// it here, so it never compared equal and all binding sets were made again for every view.
-	const void *					setKey[26];
-	const void *					otherSetKey[26];
+	const void *					setKey[27];
+	const void *					otherSetKey[27];
 	bool							swapPending;		// the last main view's results become the history
 
 	// this view (main thread -> recording threads)
@@ -500,6 +510,7 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	VK_GI_LightItems( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkgi.froxelHistory ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 60, VK_VisBuffer_HZB(), nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
 	VK_Gas_FogItems( d );	// distant smoke
 }
 
@@ -1106,7 +1117,7 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 static void VK_GI_CheckSetKey( void ) {
 	const void *key[sizeof( vkgi.setKey ) / sizeof( vkgi.setKey[0] )] = {	// was [25]
 		vkgi.lightingConstants, vkgi.lights, vkgi.lightBounds.Get(), vkgi.grid.Get(), vkgi.probeIrradiance.Get(),
-		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(),
+		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(), VK_VisBuffer_HZB(),
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ),
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
@@ -1677,8 +1688,34 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 );
 	c.fogParams2[0] = r_vkFogAmbient.GetFloat();
 	c.fogParams2[1] = fogHistory;
-	c.fogParams2[2] = ( c.fogGrid[3] & VK_FOG_HISTORY ) ? VK_GI_Halton2( (uint32_t)( vkr.frameSerial & 15 ) + 1 ) : 0.5f;
+	uint32_t jitterIndex = (uint32_t)( vkr.frameSerial & 15 );
+	if ( ( c.fogGrid[3] & VK_FOG_HISTORY ) && r_vkFogInterleave.GetBool() ) {
+		c.fogGrid[3] |= VK_FOG_HALF | ( ( vkr.frameSerial & 1 ) ? VK_FOG_OTHER_HALF : 0 );
+		c.fogParams2[1] = fogHistory * fogHistory;	// a froxel gets new light half as often: twice the share, so it follows as fast
+		jitterIndex = (uint32_t)( ( vkr.frameSerial >> 1 ) & 15 );	// or each half would only ever see half of the offsets
+	}
+	c.fogParams2[2] = ( c.fogGrid[3] & VK_FOG_HISTORY ) ? VK_GI_Halton2( jitterIndex + 1 ) : 0.5f;
 	c.fogParams2[3] = (float)Max( 0, r_vkFogShadowedLights.GetInteger() );
+	// the HZB is only built for the history view
+	int hzb[3];
+	VK_VisBuffer_HzbSize( hzb );
+	if ( r_vkFogSkipHidden.GetBool() && VK_Backend_IsHistoryView() && VK_VisBuffer_HasView() ) {
+		c.fogHidden[0] = (float)hzb[0] / vkgi.fogSize[0];
+		c.fogHidden[1] = (float)hzb[1] / vkgi.fogSize[1];
+		// VK_ViewProjection: depth = ( 0.5 * p14 - 0.5 * p10 * w + 0.5 * w ) / w
+		c.fogHidden[2] = 0.5f * view->projectionMatrix[14];
+		c.fogHidden[3] = 0.5f * view->projectionMatrix[10] - 0.5f;
+		// the five froxels a test looks at span about two texels of this level, so it reads nine at most
+		const float texels = 5.0f * Max( c.fogHidden[0], c.fogHidden[1] );
+		int level = 0;
+		while ( level < hzb[2] - 1 && texels > (float)( 2 << level ) ) {
+			level++;
+		}
+		c.fogHzb[0] = level;
+		c.fogHzb[1] = Max( 1, hzb[0] >> level ) - 1;
+		c.fogHzb[2] = Max( 1, hzb[1] >> level ) - 1;
+		c.fogHzb[3] = 1;
+	}
 
 	vkgi.giActive = gi;
 	vkgi.fogActive = fog;

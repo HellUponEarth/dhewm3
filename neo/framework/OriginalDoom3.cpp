@@ -54,6 +54,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_bloodFluid", "0" },
 	{ "g_tear", "0" },
 	{ "g_guts", "0" },
+	{ "g_bloodKinds", "0" },	// spiders with green blood, lost souls without
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },
 
@@ -65,7 +66,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_pistolDamageScale", "1" },
 	{ "g_shotgunDamageScale", "1" },
 	{ "g_shotgunSpreadScale", "1" },
-	{ "g_clipSizeScale", "1" },
+	{ "g_magazineScale", "1" },
 	{ "g_flashlightConeScale", "1" },
 	{ "g_bossHealthScale", "1" },
 	{ "g_ammoPickupScale", "1" },

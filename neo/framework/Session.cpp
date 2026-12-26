@@ -3169,7 +3169,14 @@ void idSessionLocal::Init() {
 	menuSoundWorld = soundSystem->AllocSoundWorld( rw );
 
 	// we have a single instance of the main menu
-	guiMainMenu = uiManager->FindGui( "guis/mainmenu.gui", true, false, true );
+	// Code Modification - Widescreen Menus: an addon folder such as D3R serves Doom 3 and Resurrection of Evil,
+	// but its pk4s win over both games' own files. A menu for the expansion needs a name of its own there.
+	const bool expansion = !idStr::Icmp( cvarSystem->GetCVarString( "fs_game" ), "d3xp" )
+		|| !idStr::Icmp( cvarSystem->GetCVarString( "fs_game_base" ), "d3xp" );
+	const char *mainMenu = expansion && uiManager->CheckGui( "guis/d3xp/mainmenu.gui" )
+		? "guis/d3xp/mainmenu.gui" : "guis/mainmenu.gui";
+	guiMainMenu = uiManager->FindGui( mainMenu, true, false, true );
+	// End of Code Modification - Widescreen Menus
 	if (!guiMainMenu) {
 		guiMainMenu = uiManager->FindGui( "guis/demo_mainmenu.gui", true, false, true );
 		demoversion = (guiMainMenu != NULL);

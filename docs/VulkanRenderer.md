@@ -45,7 +45,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
 | `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
 | `r_vkLiquidBody` | `0.45` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
-| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). |
+| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). A material whose specular stage is `_white` with an `rgb` asks for more with that value (the level blood: 0.35). |
 | `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_decalVolumes` | `1` | Bullet holes and blood as boxes that the card sorts into blocks of the view, see [Decal volumes](#decal-volumes-r_decalvolumes-1). `0` = pieces cut from the meshes, as before; then none of the new passes run. |
@@ -55,6 +55,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_decalVolumesAngleFade` | `0.25` | Decals fade out on surfaces that turn away from them by more than this cosine. |
 | `r_decalVolumesRays` | `1` | Decals show in reflections and tint the bounce light. |
 | `r_decalLevelIds` | `1` | With `r_decalVolumes`: the level's own decals go through one byte per pixel and layer; `0` = blended meshes. |
+| `r_decalShapes` | `1` | Level decals that the mapper stretched use the version of their picture with the right proportions (see "The level's own decals"). Read when a level is loaded. `0` = always the original. |
 | `r_vkShowDecalBlocks` | `0` | Debug view: `1` decals per block, `2` the level's decals by number. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
@@ -73,7 +74,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
-| `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
+| `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
 | `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
 | `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
 | `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
@@ -99,9 +100,10 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGIBounce` | `1` | Scale of the further bounces (`0` = one bounce). |
 | `r_vkGIGridCell` / `r_vkGIGridCascades` / `r_vkGIGridLights` | `128` / `6` / `32` | World light grid: cell size of the finest cascade, cascades of 16x16x16 cells, most lights per cell. |
 | `r_vkVolumetricFog` | `1` | Froxel volumetric fog lit by the Doom 3 lights (ray traced shadows) and the irradiance volumes. |
-| `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.0002` / `0.3` / `4096` | Fog extinction per world unit, Henyey-Greenstein g, far end of the fog volume. |
+| `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
 | `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
+| `r_vkFogSkipHidden` / `r_vkFogInterleave` | `1` / `1` | Don't light fog behind walls; light half of the fog in every frame, the halves take turns. `0` = all of it in every frame, slower, same picture. |
 | `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
@@ -141,14 +143,14 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPost` | `1` | Temporal upscaling and post-processing of the main 3D view. `0` draws the view at output resolution, clamped, as before stage 9. |
 | `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
-| `r_vkExposure` / `r_vkAutoExposure` | `1` / `0` | Manual exposure; eye adaptation to the scene's average luminance. |
+| `r_vkExposure` / `r_vkAutoExposure` | `0.8` / `0` | Manual exposure, lower = darker (menus keep 1); eye adaptation to the scene's average luminance. |
 | `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `1` / `1.5` | Auto exposure target, limits and adaptation speed (per second). The largest exposure stays 1 so dark rooms stay as dark as the level was lit. |
 | `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
 | `r_vkToneMap` | `2` | `2` Doom 3 (unchanged below `r_vkToneMapKnee`, highlights rolled off), `1` ACES filmic (brighter mid tones), `0` clamp. |
 | `r_vkToneMapKnee` | `0.8` | Where `r_vkToneMap 2` starts rolling highlights off. |
 | `r_vkLookVersion` | `0` | Internal: moves older configs to the current look defaults once. |
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
-| `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
+| `r_vkSaturation` / `r_vkContrast` | `1` / `1.35` | Grade after tone mapping. The contrast drops dark grey to black (menus keep 1). |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
 | `r_vkDOF` | `0` | Bokeh depth of field: auto focus on what the crosshair is on (the weapon never blurs). |
 | `r_vkDOFFocusDistance` / `r_vkDOFFocusRange` | `0` / `96` | Manual focus distance in world units (`0` = auto focus); range around the focus that stays sharp. |
@@ -302,6 +304,10 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     of the targets, plus a second G-buffer update when there are other lit decals too.
   * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker
     towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
+  * Lit `translucent` decals without `pbrParms`, `meshDecal` or `decalTransmittance` (id's wall letters, logos, frost) add
+    their colors to the surface's instead of covering it, as Doom 3 adds their light. Their textures have a black background
+    and no alpha (`R_DecalAdds`). With `r_vkLinearLight` they add amounts of light like the lamps do, otherwise a letter as
+    bright as its wall would glow.
   * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
     coloured chrome.
   * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
@@ -344,6 +350,14 @@ nothing older is copied again (`DecalVolumes.cpp`).
 get a number, which goes into one of four bytes per pixel (one per layer where they overlap), and `decals_level.comp` reads
 each piece's material and texture plane from a table by that number. Curved ones, ones with vertex colors and what lies on
 top of these stay meshes.
+
+**Stretched level decals** (`R_AddDecalShapes` in `LevelDecals.cpp`, `r_decalShapes`). Two out of five blood stains in id's maps are pulled
+at least 1.5 times longer in one direction. When a decal material `NAME` has versions called `NAME_1x8`, `_1x4`, `_1x2`, `_1x1`,
+`_2x1`, `_4x1` or `_8x1` (width x height of the picture on the wall), each decal gets the closest one at load time. The texture
+coordinates stay, so the new picture fills the same place without being stretched. Materials without versions are not touched.
+`tools/d3r/blood.py` makes such versions of all blood decals from the player's own copy of the game, with normal, roughness and occlusion
+maps, as `D3R/zz_d3r_blood.pk4`. Decal materials must not be `twoSided`: a lit two-sided surface is drawn once per side,
+and the two opposite normals ruin the reflections.
 
 `decalVolumes_info` prints how many there are. Switching `r_decalVolumes` during play projects existing stains anew, so
 one on an object that has moved since may land elsewhere.
@@ -920,7 +934,7 @@ Everything here can be switched off on its own; the F10 menu has a row for each.
 | Cvar | Default | Effect |
 |---|---|---|
 | `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
-| `r_vkLampOverlap` | 0.8 | keeps most of the brightness the levels had where lamps overlap; 0 = the plain linear sum, darker rooms |
+| `r_vkLampOverlap` | 0 | the plain linear sum; 0.8 keeps most of the brightness the levels had where lamps overlap, brighter rooms |
 | `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
 | `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
 | `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |

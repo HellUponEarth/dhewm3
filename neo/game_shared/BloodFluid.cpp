@@ -51,7 +51,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 
 // See BloodFluid.h for the description.
-idBloodFluid	bloodFluid;
+idBloodFluid	bloodFluid( BLOOD_RED );
+static idBloodFluid greenFluid( BLOOD_GREEN );
 
 static idCVar g_bloodFluid( "g_bloodFluid", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)" );
@@ -77,6 +78,8 @@ static idCVar g_bloodFluidDebug( "g_bloodFluidDebug", "0", CVAR_GAME | CVAR_BOOL
 	"3D blood: prints particles, vertices and time once per second" );
 
 static const char *	FLUID_MATERIAL			= "d3remaster/gore/fluid";
+static const char *	FLUID_MATERIAL_GREEN	= "d3remaster/gore/green/fluid";
+static const int	FLUID_GREEN_DROPS		= 2048;		// the processor moves them: enough for a nest of spiders
 static const float	FLUID_PARTICLES_PER_FLOW = 75.0f;	// of the pour, per second; see ThinkWounds
 static const float	FLUID_JET_PARTICLES		= 260.0f;	// of a jet at its peak, per second
 static const float	FLUID_BURST_PARTICLES	= 40.0f;	// per unit of amount
@@ -93,7 +96,8 @@ static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the bl
 idBloodFluid::idBloodFluid
 ================
 */
-idBloodFluid::idBloodFluid( void ) {
+idBloodFluid::idBloodFluid( bloodKind_t _kind ) : kind( _kind ) {
+	levelChecked = false;
 	service = NULL;
 	serviceChecked = false;
 	running = false;
@@ -116,6 +120,10 @@ bool idBloodFluid::Enabled( void ) {
 	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidPour.GetFloat() > 0.0f;
 }
 
+int idBloodFluid::MaxDrops( void ) const {
+	return kind == BLOOD_GREEN ? Min( g_bloodFluidMaxDrops.GetInteger(), FLUID_GREEN_DROPS ) : g_bloodFluidMaxDrops.GetInteger();
+}
+
 /*
 ================
 idBloodFluid::Replaces
@@ -132,6 +140,10 @@ idBloodFluid::Clear
 ================
 */
 void idBloodFluid::Clear( void ) {
+	if ( kind == BLOOD_RED ) {
+		greenFluid.Clear();
+	}
+	levelChecked = false;
 	// the render entities point at the service's models: they go first
 	for ( int i = 0; i < surfaceDefs.Num(); i++ ) {
 		if ( surfaceDefs[i] >= 0 && gameRenderWorld ) {
@@ -192,15 +204,16 @@ bool idBloodFluid::Start( void ) {
 		serviceChecked = true;
 		if ( !cvarSystem->GetCVarInteger( "net_serverDedicated" ) ) {
 			idFluidService *( *getService )( void ) = NULL;
-			if ( common->GetAdditionalFunction( idCommon::FT_FluidService, (idCommon::FunctionPointer *)&getService, NULL ) && getService ) {
+			if ( common->GetAdditionalFunction( kind == BLOOD_GREEN ? idCommon::FT_SecondFluidService : idCommon::FT_FluidService, (idCommon::FunctionPointer *)&getService, NULL ) && getService ) {
 				service = getService();
 				if ( service && service->Version() != FLUID_SERVICE_VERSION ) {
 					service = NULL;
 				}
 			}
-			material = declManager->FindMaterial( FLUID_MATERIAL, false );
+			const char *materialName = kind == BLOOD_GREEN ? FLUID_MATERIAL_GREEN : FLUID_MATERIAL;
+			material = declManager->FindMaterial( materialName, false );
 			if ( service && ( !material || material->TestMaterialFlag( MF_DEFAULTED ) ) ) {
-				gameLocal.Printf( "blood fluid is off: material %s is missing (gore pack zz_d3remaster_gore.pk4 not installed or too old)\n", FLUID_MATERIAL );
+				gameLocal.Printf( "blood fluid is off: material %s is missing (gore pack zz_d3remaster_gore.pk4 not installed or too old)\n", materialName );
 				service = NULL;
 			}
 		}
@@ -225,6 +238,24 @@ bool idBloodFluid::Start( void ) {
 	}
 	running = true;
 	return true;
+}
+
+/*
+================
+idBloodFluid::FluidOf
+
+The fluid for the blood of ent, NULL when it has none. With an old gore pack all blood is red.
+================
+*/
+idBloodFluid *idBloodFluid::FluidOf( const idEntity *ent ) {
+	switch ( kind == BLOOD_RED ? idGoreManager::BloodOf( ent ) : kind ) {
+		case BLOOD_NONE:
+			return NULL;
+		case BLOOD_GREEN:
+			return Enabled() && greenFluid.Start() ? &greenFluid : this;
+		default:
+			return this;
+	}
 }
 
 /*
@@ -265,6 +296,13 @@ idBloodFluid::AddWound
 ================
 */
 void idBloodFluid::AddWound( const bloodWound_t &in ) {
+	idBloodFluid *fluid = FluidOf( in.ent );
+	if ( fluid != this ) {
+		if ( fluid ) {
+			fluid->AddWound( in );
+		}
+		return;
+	}
 	if ( !Enabled() || in.flow <= 0.0f || in.seconds <= 0.0f || !Start() ) {
 		return;
 	}
@@ -381,7 +419,14 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 idBloodFluid::Burst
 ================
 */
-void idBloodFluid::Burst( const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount ) {
+void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount ) {
+	idBloodFluid *fluid = FluidOf( ent );
+	if ( fluid != this ) {
+		if ( fluid ) {
+			fluid->Burst( ent, origin, dir, spread, speed, amount );
+		}
+		return;
+	}
 	if ( !Enabled() || amount <= 0.0f || !Start() ) {
 		return;
 	}
@@ -396,7 +441,7 @@ void idBloodFluid::Burst( const idVec3 &origin, const idVec3 &dir, float spread,
 	b.radius = 1.0f + idMath::Sqrt( Min( amount, 60.0f ) );
 	b.spread = spread;
 	b.speed = speed;
-	b.count = idMath::ClampInt( 1, g_bloodFluidMaxDrops.GetInteger() / 4, count );
+	b.count = idMath::ClampInt( 1, MaxDrops() / 4, count );
 }
 
 /*
@@ -429,9 +474,28 @@ void idBloodFluid::MoveWounds( idEntity *from, idEntity *to, const idList<jointH
 	if ( !from || !to ) {
 		return;
 	}
+	if ( kind == BLOOD_RED ) {
+		greenFluid.MoveWounds( from, to, joints );
+	}
 	for ( int i = 0; i < wounds.Num(); i++ ) {
 		if ( wounds[i].attached && wounds[i].ent.GetEntity() == from && joints.FindIndex( wounds[i].joint ) >= 0 ) {
 			wounds[i].ent = to;
+		}
+	}
+}
+
+/*
+================
+idBloodFluid::RemoveWounds
+================
+*/
+void idBloodFluid::RemoveWounds( idEntity *ent, jointHandle_t joint ) {
+	if ( kind == BLOOD_RED ) {
+		greenFluid.RemoveWounds( ent, joint );
+	}
+	for ( int i = wounds.Num() - 1; ent && i >= 0; i-- ) {
+		if ( wounds[i].attached && wounds[i].ent.GetEntity() == ent && wounds[i].joint == joint ) {
+			wounds.RemoveIndex( i );
 		}
 	}
 }
@@ -499,7 +563,7 @@ void idBloodFluid::ThinkWounds( float dt ) {
 	if ( wounds.Num() ) {
 		fluidStats_t stats;
 		service->GetStats( stats );
-		const float limit = stats.limit > 0 ? stats.limit : g_bloodFluidMaxDrops.GetInteger();
+		const float limit = stats.limit > 0 ? stats.limit : MaxDrops();
 		float demand = 1.0f;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
 			const float fade = idMath::Sqrt( idMath::ClampFloat( 0.0f, 1.0f, wounds[i].left / wounds[i].total ) );
@@ -659,12 +723,12 @@ void idBloodFluid::ThinkStains( void ) {
 			// a body: a run over its skin now and then, moving with it
 			if ( gameLocal.time >= nextBodyRun ) {
 				nextBodyRun = gameLocal.time + 200;
-				goreManager.FluidBodyStain( ent, pos, -normal );
+				goreManager.FluidBodyStain( ent, pos, -normal, kind );
 				budget--;
 			}
 			continue;
 		}
-		goreManager.FluidStain( pos, normal, s.size );
+		goreManager.FluidStain( pos, normal, s.size, kind );
 		budget--;
 	}
 	stainMsec -= spent;		// one that took longer is paid back by the next frames
@@ -804,13 +868,35 @@ idBloodFluid::Think
 ================
 */
 void idBloodFluid::Think( void ) {
+	if ( kind == BLOOD_RED ) {
+		greenFluid.Think();
+	}
 	if ( !Enabled() ) {
 		if ( running ) {
 			Clear();
 		}
 		return;
 	}
-	if ( !gameLocal.isNewFrame || !Start() ) {
+	if ( !gameLocal.isNewFrame ) {
+		return;
+	}
+	if ( kind != BLOOD_RED && !running ) {
+		// Only a level with spiders pays for the second fluid, and in its first frame, not in a fight. One that is spawned
+		// later starts it with its first wound.
+		if ( !levelChecked ) {
+			levelChecked = true;
+			for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+				if ( idGoreManager::BloodOf( ent ) == kind ) {
+					Start();
+					break;
+				}
+			}
+		}
+		if ( !running ) {
+			return;
+		}
+	}
+	if ( !Start() ) {
 		return;
 	}
 	if ( lastTime < 0 || gameLocal.time < lastTime ) {
@@ -855,7 +941,7 @@ void idBloodFluid::Think( void ) {
 	for ( int i = 0; i < 3; i++ ) {
 		settings.gravity[i] = gravity[i];
 	}
-	settings.maxParticles = g_bloodFluidMaxDrops.GetInteger();
+	settings.maxParticles = MaxDrops();
 	settings.maxSurfaces = 192;
 	settings.maxMsec = g_bloodFluidStepTime.GetFloat();
 	settings.drySeconds = g_bloodFluidStayTime.GetFloat();
@@ -870,7 +956,7 @@ void idBloodFluid::Think( void ) {
 		nextReport = gameLocal.time + 1000;
 		fluidStats_t st;
 		service->GetStats( st );
-		gameLocal.Printf( "blood fluid: %d particles (%d moving, limit %d), %d verts in %d meshes, %.2f ms on its threads, %d wounds, %d colliders, %d stains waiting\n",
-			st.particles, st.awake, st.limit, st.verts, st.surfaces, st.msec, wounds.Num(), colliders.Num(), stains.Num() );
+		gameLocal.Printf( "%s fluid: %d particles (%d moving, limit %d), %d verts in %d meshes, %.2f ms on its threads, %d wounds, %d colliders, %d stains waiting\n",
+			kind == BLOOD_GREEN ? "green" : "blood", st.particles, st.awake, st.limit, st.verts, st.surfaces, st.msec, wounds.Num(), colliders.Num(), stains.Num() );
 	}
 }

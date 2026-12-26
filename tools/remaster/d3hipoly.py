@@ -19,7 +19,7 @@
 # fixed in place and undisplaced, so nothing tears between surfaces or at a separate head.
 #
 # The meshes are id Software's data from the player's own copy: the output is for their own use and
-# never stored in the repository. Run it before d3stumps.py (feed this tool's output to it).
+# never stored in the repository.
 #
 # usage: d3hipoly.py --game "D:/GOG Games/DOOM 3" --meshes <extracted dir with models/ and PNG maps>
 #                    --out <dir> [--only <substring>] [--levels 1] [--smooth 0.75] [--depth 0.6]
@@ -40,7 +40,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import d3stumps as md5  # md5mesh reader/writer and vector helpers
+import d3md5 as md5  # md5mesh reader/writer and vector helpers
 
 TOOL_VERSION = "1.0"
 

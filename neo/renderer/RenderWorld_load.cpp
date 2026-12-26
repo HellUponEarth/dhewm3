@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 #include "renderer/SmoothCurves.h"	// Code Modification - Smooth Curves
 #include "renderer/BlendLayers.h"	// Code Modification - Blend Layers
+#include "renderer/LevelDecals.h"	// Code Modification - Decal Shapes
 
 /*
 ================
@@ -248,6 +249,12 @@ idRenderModel *idRenderWorldLocal::ParseModel( idLexer *src ) {
 			}
 		}
 		// End of Code Modification - Wall Panels
+
+		// Code Modification - Decal Shapes: a decal that the mapper stretched gets a picture made for its proportions
+		if ( R_AddDecalShapes( surf, model ) ) {
+			continue;
+		}
+		// End of Code Modification - Decal Shapes
 
 		// add the completed surface to the model
 		model->AddSurface( surf );

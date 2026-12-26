@@ -310,6 +310,10 @@ public:
 		// idModelCarver *fn(void)
 		FT_ModelCarver,
 		// End of Code Modification - Carving
+		// Code Modification - Blood Kinds: a second fluid that never mixes with the first, always on the processor.
+		// idFluidService *fn(void)
+		FT_SecondFluidService,
+		// End of Code Modification - Blood Kinds
 	};
 
 	// returns true if that function is available in this version of dhewm3

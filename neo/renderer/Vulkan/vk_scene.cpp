@@ -2079,6 +2079,9 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	if ( emissive ) {
 		out.flags |= VK_SURFACE_EMISSIVE;
 	}
+	if ( R_DecalAdds( material ) ) {
+		out.flags |= VK_LinearLight() ? VK_SURFACE_ADDS | VK_SURFACE_ADDS_LINEAR : VK_SURFACE_ADDS;
+	}
 	out.diffuseTexture = VK_TextureCode( diffuse, globalImages->blackImage );
 	out.bumpTexture = VK_TextureCode( bump, globalImages->flatNormalMap );
 	out.specularTexture = VK_TextureCode( specular, globalImages->blackImage );
@@ -2122,21 +2125,24 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// the decals, and opaque materials with the keyword (the 3D blood)
 	if ( material->HasDecalTransmittance() ) {
 		out.flags |= VK_SURFACE_WET;
-		if ( out.roughness < 0.0f ) {
-			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
+		if ( out.roughness < 0.0f && ( !R_DecalTransmits( material ) || !material->HasPBR() || material->GetPBRImage() == globalImages->whiteImage ) ) {
+			out.roughness = 0.05f;	// without pbrParms or an ORM map: a fresh liquid
 		}
 		// the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
 		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
-			out.diffuseColor[0] = deep;
-			out.diffuseColor[1] = deep * 0.03f;
-			out.diffuseColor[2] = deep * 0.04f;
+			const idVec3 depth = material->GetDecalOpticalDepth();
+			const bool green = depth[1] < depth[0];		// it lets green through: BODY_GREEN
+			out.diffuseColor[0] = deep * ( green ? 0.12f : 1.0f );
+			out.diffuseColor[1] = deep * ( green ? 0.6f : 0.03f );
+			out.diffuseColor[2] = deep * ( green ? 0.03f : 0.04f );
 		}
 		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {
 			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			// a material without a specular picture can ask for more, like the blood pools of the levels
 			for ( int i = 0; i < 3; i++ ) {
-				out.specularColor[i] = r_vkLiquidGloss.GetFloat();
+				out.specularColor[i] = Max( specular == globalImages->whiteImage ? out.specularColor[i] : 0.0f, r_vkLiquidGloss.GetFloat() );
 			}
 			out.specularColor[3] = 1.0f;
 		}

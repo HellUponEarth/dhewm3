@@ -33,9 +33,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Damage is added up for each area of a body, about as big as the piece that comes off there. An area that took
 // about half of what it can stand comes loose, one that took all of it is torn off as a soft body ( Flesh.h ) and
-// leaves a hole with flesh inside. When the area goes on taking damage the bone in it breaks: the mesh and the
-// articulated figure are cut there, and the arm, leg, head or half of the body on the far side becomes an
-// idCarvedPiece, a ragdoll that can be shot to pieces the same way. That goes for the living as well; without a head, a
+// leaves a hole with flesh inside. When the area goes on taking damage it bursts: the whole thickness of the arm, leg,
+// neck or body is blown out there as soft chunks, bone and all. Nothing ever comes off at a joint, and there is no
+// clean cut. The articulated figure is parted at the gap, and what is left on the far side becomes an idCarvedPiece, a
+// ragdoll that can be shot to pieces the same way; a strong hit goes on into it, so that it doesn't land whole either. That goes for the living as well; without a head, a
 // leg or half of the body they die. A single hit much stronger than the flesh, like a close shotgun blast, goes right
 // through the body and out of its back. Explosions shred the dead and whoever they kill, away from their center.
 // 3D blood ( BloodFluid.h ) comes out of all of it.
@@ -50,6 +51,7 @@ class idAnimatedEntity;
 class idAFEntity_Base;
 class idActor;
 class idTornFlesh;
+class idCarvedPiece;
 
 class idTearManager {
 public:
@@ -114,7 +116,9 @@ private:
 		jointHandle_t	exitJoint;	// a hole right through, from localOrigin to here
 		idVec3			exitOrigin;
 		bool			forced;		// this area is torn whatever it took before ( TearApart )
-		jointHandle_t	limb;		// not a hit, the body is cut above this joint; localDir is in world space then
+		jointHandle_t	limb;		// not a hit, the limb from this joint on bursts; localDir is in world space then
+		bool			anywhere;	// at a random place of it, not at localOrigin
+		int				more;		// bursts in the part that comes off
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -146,6 +150,7 @@ private:
 		idVec3			lastPos;	// world space
 		idVec3			lastVel;
 		int				still;		// frames
+		bool			closing;	// the body came apart there, it straightens up
 	} flapState_t;
 	typedef struct tearBlade_s {
 		bool			active;
@@ -167,6 +172,14 @@ private:
 		int				prev;
 		carveSlash_t	last;
 	} tearBlade_t;
+	// where the mouse went while the last slit was still being cut
+	typedef struct bladeStep_s {
+		tearHit_t		hit;
+		idVec3			through;	// world space
+		idVec3			way;
+		bool			moved;
+		bool			outside;	// beyond the skin
+	} bladeStep_t;
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
 		idEntityPtr<idEntity> attacker;
@@ -174,6 +187,10 @@ private:
 		int				shredTime;	// the last explosion
 		idList<flapState_t> flaps;
 		tearBlade_t		blade;
+		bool			opened;		// too far to live, dies when the blade is done
+		idVec3			openDir;
+		jointHandle_t	openJoint;
+		idList<bladeStep_t> path;
 	} tearBody_t;
 
 	enum {
@@ -184,7 +201,6 @@ private:
 	};
 	enum {
 		STEP_TEAR,					// a piece of flesh
-		STEP_LIMB,					// finds the place where a limb comes off
 		STEP_SPLIT,
 		STEP_SLASH,
 		STEP_LINK					// a separate head follows
@@ -198,21 +214,25 @@ private:
 		float			radius;
 		bool			off;		// torn off, not only loose
 		float			force;
-		jointHandle_t	limb;		// STEP_TEAR: comes off when the piece itself doesn't break a bone
 		carveCut_t		cut;		// STEP_SPLIT
 		idVec3			dir;		// where the part flies to
 		float			push;
+		int				slit;		// STEP_SPLIT: the last one of the cut, -1 = a bone broke
 	} tearTask_t;
 
 	typedef struct splitPlan_s {
 		byte			farJoint[MAX_CARVE_JOINTS];		// comes off
-		byte			cutBodyJoint[MAX_CARVE_JOINTS];	// moves with the ragdoll body that is cut
-		int				cutBodyMod;
-		idStr			cutName;
-		idStrList		nearBodies;
-		idStrList		farBodies;
+		idStrList		nearDrop;		// ragdoll bodies the near half loses
+		idStrList		farDrop;
+		idStr			nearBase;		// empty = the one it has
 		idStr			farBase;
-		bool			farKeepsCutBody;
+		// A body that is cut stays with both halves, each with a box around what is left of it.
+		int				numBoxes;
+		byte			boxOf[MAX_CARVE_JOINTS];	// see carveJob_t
+		int				boxJoint[MAX_CARVE_BOXES];
+		idStr			boxName[MAX_CARVE_BOXES];
+		int				vital;			// joint of the far half nobody lives without, -1 = none
+		bool			torso;
 		carveOp_t		nearOp;
 		carveOp_t		farOp;
 	} splitPlan_t;
@@ -243,7 +263,7 @@ private:
 	static float		BoneStrength( idAnimatedEntity *ent );
 	static bool			TraceHit( idAnimatedEntity *ent, const idVec3 &start, const idVec3 &end, tearHit_t &hit );
 	static bool			JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis );
-	bool				Materials( const char *modelName, const idDict &args, carveMaterials_t &materials );
+	const idMaterial *	FleshMaterial( const idDict &args );
 	tearBody_t &		Body( idEntity *ent );
 	tearArea_t &		Area( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
@@ -255,6 +275,8 @@ private:
 	tearBody_t *		FindBody( const idEntity *ent );
 	bool				Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, float energy, bool mouse, const idVec3 *way );
 	void				ThinkBlades( void );
+	void				MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, const idVec3 *way );
+	void				FollowPath( idAnimatedEntity *ent );
 	bool				StartSlash( idAnimatedEntity *ent );
 	void				FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
 	void				LinkHead( idAnimatedEntity *ent, const carveSlash_t &slash, int ordinal, bool cutToo );
@@ -262,6 +284,9 @@ private:
 	void				SetFlaps( idAnimatedEntity *ent );
 	void				SaveFlaps( idAnimatedEntity *ent );
 	void				SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, const carveOp_t &farOp, int child, idList<afJointFrame_t> &frames );
+	void				CloseFlaps( idAnimatedEntity *ent, const idDict &args, int slit );
+	static int			Limbs( idAnimatedEntity *ent, int *limb, int *mode, int &head );
+	void				KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MoveFlaps( void );
 	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
@@ -273,21 +298,25 @@ private:
 	void				SetModel( idAnimatedEntity *ent, idRenderModel *model );
 	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings );
 
+	static bool			MaySplit( idAnimatedEntity *ent );
 	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
 	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );
 	static jointHandle_t LimbAbove( idAnimatedEntity *ent, jointHandle_t joint );
-	void				CutLimb( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw );
+	void				Burst( idAnimatedEntity *ent, jointHandle_t limb, const idVec3 &dir, float raw, float radius, const tearHit_t *at, int more );
+	void				BurstLimbs( idAnimatedEntity *ent, const idVec3 &origin, int num, float damage, float radius );
+	void				TearFlesh( idAnimatedEntity *ent, const idVec3 &origin, int num, float amount );
 	static float		ThrowSpeed( float raw );
 	static bool			IsLiving( const idAnimatedEntity *ent );
 	static int			Zone( idAnimatedEntity *ent, jointHandle_t joint );
-	static jointHandle_t WholeLimb( idAnimatedEntity *ent, jointHandle_t limb );
 	void				Shred( idAnimatedEntity *ent, const idVec3 &origin, float damage );
 	bool				GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, float radius );
 	void				ProcessThrough( const tearHit_t &hit );
-	void				ProcessLimb( const tearHit_t &hit );
+	void				ProcessBurst( const tearHit_t &hit );
+	void				LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir );
 	static bool			PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
+	static bool			PlanLineSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	bool				StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut );
-	bool				Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, const carveResult_t &result );
+	idCarvedPiece *		Split( idAFEntity_Base *ent, const carveCut_t &cut, const idVec3 &dir, float push, int slit, const carveResult_t &result );
 
 	static void			AddOp( idDict &args, const carveOp_t &op );
 	static bool			ReadOp( const char *text, carveOp_t &op );

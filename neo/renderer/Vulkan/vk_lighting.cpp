@@ -75,7 +75,8 @@ idCVar r_vkSSDOStrength( "r_vkSSDOStrength", "0.7", CVAR_RENDERER | CVAR_FLOAT |
 idCVar r_vkLinearLight( "r_vkLinearLight", "1", CVAR_RENDERER | CVAR_BOOL,
 	"light is added up as light: overlapping lamps don't burn out and shapes are rounder; 0 = Doom 3's way, which adds "
 	"the values that the monitor shows" );
-idCVar r_vkLampOverlap( "r_vkLampOverlap", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// 0.8 -> 0
+idCVar r_vkLampOverlap( "r_vkLampOverlap", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"with r_vkLinearLight, how much of the brightness that Doom 3's levels had where lamps overlap is kept: 1 = all, 0 = none (darker rooms)", 0.0f, 1.0f );
 // no cost, the same rays
 idCVar r_vkLampSizes( "r_vkLampSizes", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,

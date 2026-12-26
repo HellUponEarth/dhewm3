@@ -124,7 +124,7 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 */
 class idFluidServiceLocal : public idFluidService {
 public:
-							idFluidServiceLocal( void );
+							idFluidServiceLocal( bool second );
 	virtual					~idFluidServiceLocal( void );
 	virtual int				Version( void ) const { return FLUID_SERVICE_VERSION; }
 	virtual void			Reset( void );
@@ -168,6 +168,7 @@ private:
 	void					SwitchTo( bool gpu );
 	static void				GpuListener( void );
 
+	const bool				second;				// see Fluid_GetSecondService(): never touches the graphics card's fluid
 	bool					useGpu;				// changed by the game thread while the other one has nothing to do
 	bool					gpuResultWaiting;	// under the lock
 	// the fluid thread's
@@ -224,6 +225,7 @@ private:
 };
 
 static idFluidServiceLocal *fluidService = NULL;
+static idFluidServiceLocal *secondFluidService = NULL;
 
 static int Fluid_NumThreads( void ) {
 	// leave the main and the render thread their cores
@@ -250,18 +252,22 @@ static void FromFluid( const fluid::Vec3 &v, float *out ) {
 	out[2] = v.z;
 }
 
-idFluidServiceLocal::idFluidServiceLocal( void ) : sim( Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
+idFluidServiceLocal::idFluidServiceLocal( bool _second ) : second( _second ), sim( _second ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
 	useGpu = gpuResultWaiting = false;
 	gpuEpoch = gpuNumber = 0;
 	gpuNumSlots = 0;
 	GpuForget();
-	VK_Fluid_SetListener( GpuListener );
+	if ( !second ) {
+		VK_Fluid_SetListener( GpuListener );
+	}
 	thread = std::thread( &idFluidServiceLocal::Run, this );
 }
 
 idFluidServiceLocal::~idFluidServiceLocal( void ) {
-	VK_Fluid_SetListener( NULL );
+	if ( !second ) {
+		VK_Fluid_SetListener( NULL );
+	}
 	{
 		std::lock_guard<std::mutex> l( lock );
 		quit = true;
@@ -517,7 +523,9 @@ void idFluidServiceLocal::GpuResult( const fluid::GpuResult &r ) {
 
 // Everything about the blood of the graphics card. The slots stay: the game may still show them.
 void idFluidServiceLocal::GpuForget( void ) {
-	VK_Fluid_DropQueues();
+	if ( !second ) {
+		VK_Fluid_DropQueues();
+	}
 	gpuEpoch++;
 	gpuNumber = 0;
 	gpuLast = fluid::GpuResult();
@@ -649,7 +657,7 @@ idRenderModelFluid *idFluidServiceLocal::SlotModel( int slot ) {
 		// Kept by the model manager under a name, so a demo that recorded the entity finds an (empty) model
 		// on playback instead of drawing a default box.
 		idRenderModelFluid *model = new idRenderModelFluid;
-		model->InitEmpty( va( "_fluid%i", (int)models.size() ) );
+		model->InitEmpty( va( second ? "_fluidSecond%i" : "_fluid%i", (int)models.size() ) );
 		model->SetLevelLoadReferenced( true );
 		renderModelManager->AddModel( model );
 		models.push_back( model );
@@ -770,7 +778,7 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 	if ( !collected || sec <= 0.0f ) {
 		return false;
 	}
-	if ( useGpu != VK_Fluid_Wanted() ) {
+	if ( useGpu != ( !second && VK_Fluid_Wanted() ) ) {
 		SwitchTo( !useGpu );
 		if ( !models.empty() ) {
 			return false;		// Collect has to take the old pieces away first
@@ -881,12 +889,21 @@ Created on first use, so a game without this gore has no extra threads.
 */
 idFluidService *Fluid_GetService( void ) {
 	if ( !fluidService ) {
-		fluidService = new idFluidServiceLocal;
+		fluidService = new idFluidServiceLocal( false );
 	}
 	return fluidService;
+}
+
+idFluidService *Fluid_GetSecondService( void ) {
+	if ( !secondFluidService ) {
+		secondFluidService = new idFluidServiceLocal( true );
+	}
+	return secondFluidService;
 }
 
 void Fluid_ShutdownService( void ) {
 	delete fluidService;
 	fluidService = NULL;
+	delete secondFluidService;
+	secondFluidService = NULL;
 }

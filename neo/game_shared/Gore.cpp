@@ -48,6 +48,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"amount of 3D blood: 0 = original blood effects, 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
 
+static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)" );
+
 static const float	SPRAY_SPEED		= 360.0f;	// units per second
 static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
 static const float	CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
@@ -57,7 +60,10 @@ static const int	RUN_STEPS		= 3;
 idGoreManager	goreManager;
 
 // lit and wet; older gore packs only have the unlit ones
-static const idMaterial *GoreDecalMaterial( const char *name ) {
+static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind ) {
+	if ( kind == BLOOD_GREEN ) {
+		return declManager->FindMaterial( va( "d3remaster/gore/green/%s", name ), false );
+	}
 	const idMaterial *wet = declManager->FindMaterial( va( "d3remaster/gore/wet/%s", name ), false );
 	return wet ? wet : declManager->FindMaterial( va( "d3remaster/gore/%s", name ), false );
 }
@@ -97,6 +103,46 @@ float idGoreManager::Amount( void ) const {
 bool idGoreManager::IsBlood( const char *splatName ) {
 	return idStr::FindText( splatName, "d3remaster/gore/", false ) == 0 || idStr::FindText( splatName, "splat", false ) >= 0 ||
 		idStr::FindText( splatName, "blood", false ) >= 0;
+}
+
+bloodKind_t idGoreManager::BloodOf( const idDict &args ) {
+	// Levels have their own versions of the monsters (caverns_vagary1) with the same script object.
+	static const struct {
+		const char *	name;
+		bloodKind_t		kind;
+	} monsters[] = {
+		{ "trite", BLOOD_GREEN }, { "tick", BLOOD_GREEN }, { "vagary", BLOOD_GREEN },
+		{ "lostsoul", BLOOD_NONE }, { "forgotten", BLOOD_NONE }
+	};
+	if ( !g_bloodKinds.GetBool() || gameLocal.isMultiplayer ) {
+		return BLOOD_RED;
+	}
+	const char *kind = args.GetString( "blood_kind" );
+	if ( kind[0] != '\0' ) {
+		return idStr::Icmp( kind, "green" ) == 0 ? BLOOD_GREEN : ( idStr::Icmp( kind, "none" ) == 0 ? BLOOD_NONE : BLOOD_RED );
+	}
+	const char *script = args.GetString( "scriptobject" );
+	if ( idStr::Icmpn( script, "monster_", 8 ) == 0 ) {
+		for ( int i = 0; i < (int)( sizeof( monsters ) / sizeof( monsters[0] ) ); i++ ) {
+			if ( idStr::FindText( script, monsters[i].name, false ) >= 0 ) {
+				return monsters[i].kind;
+			}
+		}
+	}
+	return BLOOD_RED;
+}
+
+bloodKind_t idGoreManager::BloodOf( const idEntity *ent ) {
+	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<const idAFAttachment *>( ent )->GetBody() ) {
+		ent = static_cast<const idAFAttachment *>( ent )->GetBody();	// a head bleeds like its body
+	}
+	return ent ? BloodOf( ent->spawnArgs ) : BLOOD_RED;
+}
+
+void idGoreManager::SetBlood( idDict &args, bloodKind_t kind ) {
+	if ( kind != BLOOD_RED ) {
+		args.Set( "blood_kind", kind == BLOOD_GREEN ? "green" : "none" );
+	}
 }
 
 /*
@@ -149,9 +195,9 @@ void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const 
 		bloodFluid.AddWound( wound );
 	}
 	// narrow: wide bursts are lone drops, which make many stains and little liquid
-	bloodFluid.Burst( origin, d, 0.18f, SPRAY_SPEED * 0.8f, own ? 0.3f : 1.0f );
+	bloodFluid.Burst( ent, origin, d, 0.18f, SPRAY_SPEED * 0.8f, own ? 0.3f : 1.0f );
 	if ( !own && rnd.RandomFloat() < 0.5f ) {
-		bloodFluid.Burst( origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, SPRAY_SPEED * 0.8f ), 0.6f );
+		bloodFluid.Burst( ent, origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, SPRAY_SPEED * 0.8f ), 0.6f );
 	}
 }
 
@@ -181,9 +227,9 @@ void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &da
 	if ( d.Normalize() < 0.001f ) {
 		d = up;
 	}
-	bloodFluid.Burst( center, up, 1.0f, speed * 0.8f, 12.0f );
-	bloodFluid.Burst( center, d, 0.6f, speed, 10.0f );
-	bloodFluid.Burst( center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f );
+	bloodFluid.Burst( ent, center, up, 1.0f, speed * 0.8f, 12.0f );
+	bloodFluid.Burst( ent, center, d, 0.6f, speed, 10.0f );
+	bloodFluid.Burst( ent, center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f );
 }
 
 void idGoreManager::AddTrail( idEntity *ent, float seconds ) {
@@ -231,7 +277,7 @@ A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, 
 where they overlap.
 ================
 */
-void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size ) {
+void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind ) {
 	if ( !g_decals.GetBool() || decalsThisFrame >= MaxDecals() ) {
 		return;
 	}
@@ -244,7 +290,7 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 	} else {
 		name = va( "splat_drop%d", 1 + rnd.RandomInt( 4 ) );
 	}
-	const idMaterial *splat = GoreDecalMaterial( name );
+	const idMaterial *splat = GoreDecalMaterial( name, kind );
 	if ( splat ) {
 		decalsThisFrame++;
 		gameLocal.ProjectDecal( pos, -normal, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
@@ -259,7 +305,7 @@ Blood running down the side of a body, as overlays on its animated model, so the
 model's space so it can still grow once the body has moved.
 ================
 */
-void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir ) {
+void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind ) {
 	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
 	if ( !re || runs.Num() >= MAX_RUNS || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
 		return;		// overlays only go on animated md5 models
@@ -270,6 +316,7 @@ void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVe
 	re->axis.ProjectVector( dir, run.dir );
 	run.width = 3.0f + rnd.RandomFloat() * 3.0f;
 	run.length = ( 14.0f + rnd.RandomFloat() * 22.0f ) * idMath::Sqrt( Amount() );
+	run.kind = kind;
 	run.step = 0;
 	run.nextTime = gameLocal.time + 150 + rnd.RandomInt( 250 );
 }
@@ -282,8 +329,8 @@ The picture of a streak projected onto the model: s across the streak, t from it
 (1), along the world's down direction as seen from the shot.
 ================
 */
-bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length ) {
-	const idMaterial *material = GoreDecalMaterial( "wallrun" );
+bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind ) {
+	const idMaterial *material = GoreDecalMaterial( "wallrun", kind );
 	const renderEntity_t *re = ent->GetRenderEntity();
 	if ( !material || !re || ent->GetModelDefHandle() < 0 || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
 		return false;
@@ -321,7 +368,7 @@ void idGoreManager::ThinkRuns( void ) {
 		}
 		run.step++;
 		idEntity *ent = run.ent.GetEntity();
-		if ( !ent || ent->IsHidden() || !BodyRunOverlay( ent, run.pos, run.dir, run.width, run.length * run.step / RUN_STEPS ) || run.step >= RUN_STEPS ) {
+		if ( !ent || ent->IsHidden() || !BodyRunOverlay( ent, run.pos, run.dir, run.width, run.length * run.step / RUN_STEPS, run.kind ) || run.step >= RUN_STEPS ) {
 			runs.RemoveIndex( i );
 			continue;
 		}

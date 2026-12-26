@@ -39,6 +39,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // change gameplay and network prediction), is not saved in savegames and is cleared on map change.
 class idAnimatedEntity;
 
+typedef enum {
+	BLOOD_RED,
+	BLOOD_GREEN,		// spiders: trites, ticks and the vagary
+	BLOOD_NONE			// flying heads: they only explode, without blood, wounds or pieces
+} bloodKind_t;
+
 class idGoreManager {
 public:
 						idGoreManager( void );
@@ -61,12 +67,18 @@ public:
 	static bool			Enabled( void );
 	// is this mtr_splat_* material red blood (not oil, sparks)?
 	static bool			IsBlood( const char *splatName );
+	// What an entity bleeds. A def can say it with "blood_kind" "red", "green" or "none"; torn off pieces and guts carry
+	// the key of their monster. Everything that comes out of a body has to ask here.
+	static bloodKind_t	BloodOf( const idEntity *ent );
+	static bloodKind_t	BloodOf( const idDict &args );
+	// hands the kind on to something that came off a body
+	static void			SetBlood( idDict &args, bloodKind_t kind );
 	// 1, 2, 4, 8 or 16 times the standard amount of blood
 	float				Amount( void ) const;
 
 	// what the 3D blood leaves behind ( idBloodFluid )
-	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size );
-	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir );
+	void				FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind );
+	void				FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind );
 
 private:
 	// a streak that grows down the side of a body in a few steps, as an overlay on its model
@@ -76,6 +88,7 @@ private:
 		idVec3			dir;
 		float			width;
 		float			length;
+		bloodKind_t		kind;
 		int				step;
 		int				nextTime;
 	} goreRun_t;
@@ -85,7 +98,7 @@ private:
 	idList<goreRun_t>	runs;
 
 	float				CeilingReachSpeed( const idVec3 &origin, float minSpeed );
-	bool				BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length );
+	bool				BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind );
 	void				ThinkRuns( void );
 };
 

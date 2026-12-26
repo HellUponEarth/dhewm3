@@ -22,8 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-/*
-===============================================================================
 
 	idModelCarverLocal: the thread that cuts models for the game (idTearManager), see ModelCarve.h.
 
@@ -34,16 +32,22 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // before idlib's headers, which redefine names the standard library uses
+=======
+// before idlib's headers, which redefine names the standard library uses
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 #include "renderer/tr_local.h"
 #include "renderer/Model_local.h"
+#include "renderer/GpuSkinning.h"
 #include "renderer/ModelCarve.h"
 
 // converts between the renderer's MD5 meshes and CarveMesh, see ModelCarve.h
@@ -52,13 +56,13 @@ public:
 							idModelCarverLocal( void );
 
 	virtual bool			CanCarve( const idRenderModel *model ) const;
-	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials );
+	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh );
 	virtual void			Free( idRenderModel *model );
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis );
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded );
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
-	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft );
+	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft );
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
 	void					Shutdown( void );
@@ -73,8 +77,8 @@ private:
 		idCarveModel		carve;
 		idMD5Mesh *			meshes;			// one per mesh of carve; empty where the source's is shared
 		idList<carveOpening_t> openings;
-		int					boxVerts;
-		idBounds			box;
+		int					boxVerts[MAX_CARVE_BOXES];
+		idBounds			box[MAX_CARVE_BOXES];
 	} built_t;
 
 	typedef struct task_s {
@@ -93,10 +97,10 @@ private:
 
 	static const idRenderModelMD5 *MD5( const idRenderModel *model );
 	static void				BindJoints( const idRenderModelMD5 &model, idList<idJointMat> &joints );
-	static void				Read( const idRenderModelMD5 &model, const carveMaterials_t *materials, idCarveModel &out );
+	static void				Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out );
 	static bool				Apply( idCarveModel &carve, const carveOp_t &op, bool &changed, idList<carveOpening_t> &openings );
 	static bool				WriteMesh( const idCarveMesh &in, const idCarveModel &model, idMD5Mesh &out );
-	static const idRenderModelMD5 *Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials, built_t &built, bool &changed );
+	static const idRenderModelMD5 *Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed );
 	static void				WriteMeshes( built_t &built );
 	static void				ShareMesh( const idMD5Mesh &in, idMD5Mesh &out );
 	static void				MoveMesh( idMD5Mesh &in, idMD5Mesh &out );
@@ -173,16 +177,13 @@ void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJoi
 	}
 }
 
-void idModelCarverLocal::Read( const idRenderModelMD5 &model, const carveMaterials_t *materials, idCarveModel &out ) {
+void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *flesh, idCarveModel &out ) {
 	idList<idJointMat> joints;
 	BindJoints( model, joints );
 	const int numJoints = joints.Num();
-	const idMaterial *flesh = materials ? materials->flesh : NULL;
-	const idMaterial *stump = materials ? materials->stump : NULL;
 	out.extras = model.carveExtras;
 	out.flaps = model.carveFlaps;
 	out.fleshShader = flesh;
-	out.stumpShader = stump;
 	out.jointAxis.SetNum( numJoints );
 	out.jointOrigin.SetNum( numJoints );
 	out.jointParent.SetNum( numJoints );
@@ -199,8 +200,6 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const carveMateria
 		mesh->sourceMesh = m;
 		if ( flesh && in.shader == flesh ) {
 			mesh->kind = CARVE_FLESH;
-		} else if ( stump && in.shader == stump ) {
-			mesh->kind = CARVE_STUMP;
 		}
 		// eyes behind glass, glows and hair have no inside; nor do the caps of the limb stubs in some monster
 		// meshes, which are never shown
@@ -295,6 +294,7 @@ bool idModelCarverLocal::WriteMesh( const idCarveMesh &in, const idCarveModel &m
 	}
 	out.deformInfo = R_BuildDeformInfo( numVerts, verts, in.tris.Num(), in.tris.Ptr(), in.shader->UseUnsmoothedTangents() );
 	Mem_Free16( verts );
+	R_MD5_PrepareMesh( out.deformInfo, out.scaledWeights, out.weightIndex, out.numWeights, out.texCoords.Ptr() );
 	return true;
 }
 
@@ -312,7 +312,7 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 		}
 		return true;
 	}
-	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child <= 0 || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
+	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child < ( op.cut.numLine ? 0 : 1 ) || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
 		return true;		// a savegame made with another version of the model
 	}
 	byte keep[MAX_CARVE_JOINTS];
@@ -423,13 +423,13 @@ idModelCarverLocal::Cut
 Applies the cuts to a copy of the model. Returns the model, NULL if it can't be carved.
 ====================
 */
-const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials, built_t &built, bool &changed ) {
+const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh, built_t &built, bool &changed ) {
 	const idRenderModelMD5 *md5 = MD5( model );
-	if ( !md5 || !materials.flesh || !materials.stump ) {
+	if ( !md5 || !flesh ) {
 		return NULL;
 	}
 	built.meshes = NULL;
-	Read( *md5, &materials, built.carve );
+	Read( *md5, flesh, built.carve );
 	changed = false;
 	for ( int i = 0; i < numOps; i++ ) {
 		if ( !Apply( built.carve, ops[i], changed, built.openings ) ) {
@@ -444,10 +444,10 @@ const idRenderModelMD5 *idModelCarverLocal::Cut( const idRenderModel *model, con
 idModelCarverLocal::Carve
 ====================
 */
-idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveMaterials_t &materials ) {
+idRenderModel *idModelCarverLocal::Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh ) {
 	built_t built;
 	bool changed;
-	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, materials, built, changed );
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, flesh, built, changed );
 	if ( !md5 ) {
 		return NULL;
 	}
@@ -499,7 +499,6 @@ void idModelCarverLocal::Copy( const idCarveModel &in, idCarveModel &out ) {
 	out.extras = in.extras;
 	out.flaps = in.flaps;
 	out.fleshShader = in.fleshShader;
-	out.stumpShader = in.stumpShader;
 	for ( int m = 0; m < in.meshes.Num(); m++ ) {
 		out.meshes.Append( new idCarveMesh( *in.meshes[m] ) );
 	}
@@ -517,13 +516,18 @@ void idModelCarverLocal::Work( task_t &task ) {
 		}
 		job.ops[0].split = false;
 		job.ops[0].slash = true;
-		job.findCut = task.sliced.sever;
-		for ( int i = 0; i < MAX_CARVE_JOINTS; i++ ) {
-			job.canCut[i] = i == job.ops[0].flaps.child;
+		job.findCut = false;
+		if ( task.sliced.sever && source.CutAtLine( job.blade, job.ops[0].hole, job.ops[0].flaps, task.sliced.left, task.cut ) ) {
+			// it falls apart in a moment, there is nothing left to hang from
+			task.haveCut = true;
+			job.ops[0].flaps.sides = 0;
+			job.ops[0].flaps.child = 0;
 		}
 	}
-	if ( job.child > 0 ) {
-		task.haveCut = job.child < source.NumBase() && source.CutAtJoint( job.child, job.childSeed, task.cut );
+	bool burst = false;
+	if ( job.burst > 0 ) {
+		task.haveCut = burst = source.FitBurst( job.burst, job.burstAnywhere, job.tearHole, task.cut );
+		job.ops[0].hole = job.tearHole;
 	} else if ( job.findCut && job.numOps > 0 ) {
 		// which bone is in the way has to be known before the chunk is gone
 		idList<int> skip;
@@ -533,16 +537,15 @@ void idModelCarverLocal::Work( task_t &task ) {
 			}
 		}
 		task.haveCut = source.FindCut( job.ops[0].hole, job.boneScale, skip, task.cut );
-		if ( job.slice && !task.haveCut ) {
-			// the last slit only cut the flesh behind the bone
-			task.haveCut = source.CutAtSlit( job.ops[0].hole, job.ops[0].flaps, task.cut );
-		}
 	}
 	if ( job.numOps > 1 ) {
 		// both halves start from the same body
 		Copy( source, task.built[1].carve );
 	}
-	if ( job.tear && job.numOps == 1 && source.FitTear( job.tearHole ) ) {
+	if ( job.burst > 0 && !burst ) {
+		job.numOps = 0;		// no limb there
+	}
+	if ( job.tear && job.numOps == 1 && ( burst || source.FitTear( job.tearHole ) ) ) {
 		built_t &piece = task.built[1];
 		Copy( source, piece.carve );
 		if ( piece.carve.Chunk( job.tearHole, task.soft ) ) {
@@ -560,11 +563,15 @@ void idModelCarverLocal::Work( task_t &task ) {
 			continue;
 		}
 		WriteMeshes( built );
-		if ( job.boxes ) {
-			built.boxVerts = built.carve.JointBounds( job.boxJoints, job.boxJoint, built.box );
+		for ( int b = 0; b < job.numBoxes; b++ ) {
+			byte joints[MAX_CARVE_JOINTS];
+			for ( int j = 0; j < MAX_CARVE_JOINTS; j++ ) {
+				joints[j] = job.boxOf[j] == b + 1;
+			}
+			built.boxVerts[b] = built.carve.JointBounds( joints, job.boxJoint[b], built.box[b] );
 		}
 	}
-	if ( task.haveCut && job.child <= 0 ) {
+	if ( task.haveCut ) {
 		task.haveCut = source.CheckCut( task.cut );		// source has the hole by now
 	}
 	task.msec = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - start ).count();
@@ -592,7 +599,7 @@ void idModelCarverLocal::Run( void ) {
 
 int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job, bool threaded ) {
 	const idRenderModelMD5 *md5 = MD5( model );
-	if ( !md5 || !job.materials.flesh || !job.materials.stump || quit ) {
+	if ( !md5 || !job.flesh || quit ) {
 		return 0;
 	}
 	task_t *task = new task_t;
@@ -608,10 +615,12 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	for ( int i = 0; i < 2; i++ ) {
 		task->built[i].valid = false;
 		task->built[i].meshes = NULL;
-		task->built[i].boxVerts = 0;
-		task->built[i].box.Clear();
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			task->built[i].boxVerts[b] = 0;
+			task->built[i].box[b].Clear();
+		}
 	}
-	Read( *md5, &job.materials, task->built[0].carve );
+	Read( *md5, job.flesh, task->built[0].carve );
 	tasks.Append( task );
 	if ( !threaded ) {
 		Work( *task );
@@ -647,8 +656,10 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	for ( int i = 0; i < 2; i++ ) {
 		result.halves[i].model = NULL;
 		result.halves[i].numOpenings = 0;
-		result.halves[i].boxVerts = 0;
-		result.halves[i].box.Clear();
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			result.halves[i].boxVerts[b] = 0;
+			result.halves[i].box[b].Clear();
+		}
 	}
 	int found = -1;
 	for ( int i = tasks.Num() - 1; i >= 0; i-- ) {
@@ -697,8 +708,10 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 		for ( int o = 0; o < half.numOpenings; o++ ) {
 			half.openings[o] = task->built[i].openings[o];
 		}
-		half.boxVerts = task->built[i].boxVerts;
-		half.box = task->built[i].box;
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			half.boxVerts[b] = task->built[i].boxVerts[b];
+			half.box[b] = task->built[i].box[b];
+		}
 	}
 	if ( task->tore && result.halves[0].model ) {
 		result.halves[1].model = Assemble( *md5, task->built[1], true );
@@ -737,10 +750,10 @@ void idModelCarverLocal::Cancel( int job ) {
 	}
 }
 
-idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const carveMaterials_t &materials, softBody_t &soft ) {
+idRenderModel *idModelCarverLocal::Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft ) {
 	built_t built;
 	bool changed;
-	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, materials, built, changed );
+	const idRenderModelMD5 *md5 = Cut( model, ops, numOps, flesh, built, changed );
 	if ( !md5 ) {
 		return NULL;
 	}

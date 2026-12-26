@@ -43,6 +43,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/FrameTimes.h"
+#include "sys/crash_public.h"
 
 static idCVar com_slowLog( "com_slowLog", "1", CVAR_SYSTEM | CVAR_BOOL | CVAR_ARCHIVE,
 	"while the game is slower than com_slowLogFps, write to the log every few seconds where the time goes" );
@@ -54,6 +55,7 @@ static const int	SLOWLOG_FRAMES = 40;			// frames to measure
 static const double	SLOWLOG_LONGEST_MS = 4000.0;	// ... or this long
 static const double	SLOWLOG_PAUSE_MS = 8000.0;		// a long fight must not fill the log
 static const int	SLOWLOG_PASSES = 8;
+static const float	SLOWLOG_PART_MS = 0.3f;			// parts of a pass that take less aren't worth a line
 
 static std::atomic<long long>	timeSums[FRAMETIME_COUNT];		// microseconds
 static std::atomic<int>			ticSum;
@@ -154,7 +156,7 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 	common->Printf( "%s; %.1f memory requests taking %.1f, %d held\n", line.c_str(), ( requests - w.memoryRequests ) / frames, ( memoryMs - w.memoryMs ) / frames, live );
 
 	if ( stats.frames > 0 ) {
-		common->Printf( "  graphics card: %.1f ms (worst %.1f) at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs,
+		common->Printf( "  graphics card: %.1f ms (worst %.1f) spread over %.1f, at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs, stats.gpuWholeMs,
 			stats.renderWidth, stats.renderHeight, stats.visibleInstances, stats.memoryUsedMB, stats.memoryBudgetMB );
 		int shown = 0;
 		for ( int i = 0; i < passes.Num() && shown < SLOWLOG_PASSES; i++ ) {
@@ -163,6 +165,23 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 				shown++;
 			}
 		}
+		// Not in the sum: what the largest passes are made of (the frame list draws everything from the smoke to the
+		// HUD), and the async compute passes, which the graphics queue may have to wait for (GI world, fog)
+		idStr parts;
+		for ( int i = 0; i < passes.Num(); i++ ) {
+			if ( !passes[i].counted && passes[i].avgMs >= SLOWLOG_PART_MS ) {
+				parts += va( "%s%s %.2f", parts.Length() ? ", " : "", passes[i].name, passes[i].avgMs );
+			}
+		}
+		if ( parts.Length() ) {
+			common->Printf( "    parts of these and async compute: %s\n", parts.c_str() );
+		}
+	}
+	// The card works for all programs in turn: an editor or a recorder in the background makes every frame longer
+	// without showing up in the game's own pass times
+	const crashShared_t *watcher = Sys_CrashShared();
+	if ( watcher && watcher->otherGpuUse[0] ) {
+		common->Printf( "  other apps on the graphics card: %s\n", watcher->otherGpuUse );
 	}
 }
 

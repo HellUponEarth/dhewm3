@@ -77,7 +77,10 @@ idCVar r_vkMotionBlurMax( "r_vkMotionBlurMax", "32", CVAR_RENDERER | CVAR_FLOAT 
 	"longest motion blur streak in output pixels", 1.0f, 128.0f );
 idCVar r_vkMotionBlurSamples( "r_vkMotionBlurSamples", "12", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"motion blur samples per pixel", 4, 32 );
-idCVar r_vkExposure( "r_vkExposure", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping)" );
+// r_vkExposure 1 -> 0.8 and r_vkContrast 1 -> 1.35. With the thin fog and the faint bounce light
+// this is the look the levels are meant to have: black where no lamp shines, so that the flashlight is needed. Both are left
+// out in pictures without a level (menus, vkpp.level), and VK_Post_Init moves older configs over.
+idCVar r_vkExposure( "r_vkExposure", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping): lower = darker" );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
@@ -111,12 +114,13 @@ static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTE
 	"internal: version of the default look settings this config was moved to" );
 extern idCVar r_vkGIIntensity;
 extern idCVar r_sss;
+extern idCVar r_vkFogDensity, r_vkLampOverlap;
 extern idCVar r_vkShadowSoftness;
 extern idCVar r_vkDynResMin;
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
 idCVar r_vkVignette( "r_vkVignette", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "vignette strength", 0.0f, 2.0f );
 idCVar r_vkSaturation( "r_vkSaturation", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "color saturation after tone mapping", 0.0f, 2.0f );
-idCVar r_vkContrast( "r_vkContrast", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "contrast after tone mapping", 0.5f, 2.0f );
+idCVar r_vkContrast( "r_vkContrast", "1.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "contrast after tone mapping: above 1, dark grey falls to black", 0.5f, 2.0f );
 idCVar r_vkFilmGrain( "r_vkFilmGrain", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "film grain strength", 0.0f, 1.0f );
 idCVar r_vkSharpen( "r_vkSharpen", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "contrast adaptive sharpening (0 = off)", 0.0f, 1.0f );
 
@@ -262,6 +266,7 @@ static struct {
 	bool							useDof, useShafts, useEdgeAA;
 	bool							cinematicDof;
 	float							mood[4], fear[4];
+	bool							level;			// the view shows a level, not a menu's model
 	int								numShaftSources;
 	float							shaftSource[VK_POST_MAX_SHAFT_SOURCES][4];
 	float							shaftColor[VK_POST_MAX_SHAFT_SOURCES][4];
@@ -476,6 +481,18 @@ void VK_Post_Init( void ) {
 		r_sss.SetBool( true );
 		r_vkLookVersion.SetInteger( 3 );
 		common->Printf( "Vulkan: look settings version 3 (r_sss 1, r_vkAutoExposure 1, r_vkFilmGrain 0.15)\n" );
+	}
+	// version 4. Other games keep the picture they had, their levels were lit for it
+	if ( r_vkLookVersion.GetInteger() < 4 ) {
+		const bool dark = Com_IsDoom3Profile();
+		r_vkExposure.SetFloat( dark ? 0.8f : 1.0f );
+		r_vkContrast.SetFloat( dark ? 1.35f : 1.0f );
+		r_vkFogDensity.SetFloat( dark ? 0.00002f : 0.0002f );
+		r_vkLampOverlap.SetFloat( dark ? 0.0f : 0.8f );
+		r_vkGIIntensity.SetFloat( dark ? 0.1f : 0.4f );
+		r_vkLookVersion.SetInteger( 4 );
+		common->Printf( "Vulkan: look settings version 4 (r_vkExposure %g, r_vkContrast %g, r_vkFogDensity %g, r_vkLampOverlap %g, r_vkGIIntensity %g)\n",
+			r_vkExposure.GetFloat(), r_vkContrast.GetFloat(), r_vkFogDensity.GetFloat(), r_vkLampOverlap.GetFloat(), r_vkGIIntensity.GetFloat() );
 	}
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
@@ -830,6 +847,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.cinematicDof = !r_vkDOF.GetBool() && r_vkCinematicDOF.GetBool() && view->renderView.viewID == 0 && Com_IsDoom3Profile()
 		&& cvarSystem->GetCVarBool( "g_inCutscene" );
 	VK_Post_LevelTint( view->renderWorld->mapName, vkpp.mood );
+	vkpp.level = !view->renderWorld->mapName.IsEmpty();
 	vkpp.fear[0] = idMath::ClampFloat( 0.0f, 1.0f, r_vkFear.GetFloat() ) * r_vkFearEffects.GetFloat();
 	vkpp.fear[2] = view->renderView.time * 0.001f;
 	// two beats close together, then a pause; faster the worse it is
@@ -904,7 +922,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
 	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
-	c.exposure[0] = r_vkExposure.GetFloat();
+	c.exposure[0] = vkpp.level ? r_vkExposure.GetFloat() : 1.0f;
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
 	c.exposure[3] = 1.0f - expf( -frameTime * r_vkExposureSpeed.GetFloat() );
@@ -919,7 +937,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.lens[0] = r_vkChromaticAberration.GetFloat();
 	c.lens[1] = r_vkVignette.GetFloat();
 	c.lens[2] = r_vkSaturation.GetFloat();
-	c.lens[3] = r_vkContrast.GetFloat();
+	c.lens[3] = vkpp.level ? r_vkContrast.GetFloat() : 1.0f;
 	c.film[0] = r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );

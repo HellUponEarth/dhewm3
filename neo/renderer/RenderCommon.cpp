@@ -396,6 +396,21 @@ bool R_MeshDecals_IsDecalMaterial( const idMaterial *material ) {
 	return material->TestMaterialFlag( MF_POLYGONOFFSET ) && material->GetSort() == SS_DECAL;
 }
 
+/*
+====================
+R_DecalAdds
+
+Doom 3 only ever adds the light of translucent surfaces to the picture, whatever their alpha. Wall letters and logos count on
+it: their textures have no alpha, only a black background, which covered the wall when it was blended like other decals. So
+these add their colors to those of the surface. Materials written for this renderer (meshDecal, pbrParms,
+decalTransmittance) have an alpha and are blended with it.
+====================
+*/
+bool R_DecalAdds( const idMaterial *material ) {
+	return R_MeshDecals_IsDecalMaterial( material ) && material->Coverage() == MC_TRANSLUCENT && material->GetMeshDecalMode() == 0
+		&& !material->HasPBR() && !material->HasDecalTransmittance();
+}
+
 idCVar r_vkDecalJoin( "r_vkDecalJoin", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"overlapping wet decals (lit decal materials with a pbrParms roughness up to 0.35, like blood) merge into one layer instead of being stacked" );
 

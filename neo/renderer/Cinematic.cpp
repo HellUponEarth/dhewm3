@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "sound/sound.h"
 
 #include "renderer/Cinematic.h"
+#include "renderer/CinematicHD.h"	// Code Modification - HD Videos
 
 // DG: get rid of libjpeg; as far as I can tell no roqs that actually use it exist
 //#define ID_USE_LIBJPEG 1
@@ -68,8 +69,10 @@ public:
 	virtual void			Close();
 	virtual void			ResetTime(int time);
 	virtual cinData_t		LatestImage( int milliseconds );	// Code Modification - Cinematic Threading
+	virtual idImage *		LatestTexture( void ) { return hd ? hd->LatestTexture() : NULL; }	// Code Modification - HD Videos
 
 private:
+	idCinematic *			hd;						// Code Modification - HD Videos: plays instead of the RoQ file when set
 	cinData_t				latest;					// Code Modification - Cinematic Threading: see LatestImage()
 	cinData_t				DecodeForTime( int milliseconds );	// Code Modification - Cinematic Threading: the old ImageForTime()
 
@@ -200,6 +203,7 @@ idCinematicLocal::ShutdownCinematic
 ==============
 */
 void idCinematic::ShutdownCinematic( void ) {
+	R_ShutdownHDCinematics();	// Code Modification - HD Videos
 	Mem_Free( file );
 	file = NULL;
 	Mem_Free( vq2 );
@@ -285,6 +289,7 @@ idCinematicLocal::idCinematicLocal() {
 	status = FMV_EOF;
 	buf = NULL;
 	iFile = NULL;
+	hd = NULL;	// Code Modification - HD Videos
 	memset( &latest, 0, sizeof( latest ) );	// Code Modification - Cinematic Threading
 
 	qStatus[0] = (byte **)Mem_Alloc( 32768 * sizeof( byte *) );
@@ -349,6 +354,16 @@ bool idCinematicLocal::InitFromFile( const char *qpath, bool amilooping ) {
 		frameRate = 1000.0f / 32.0f;
 	}
 
+	// Code Modification - HD Videos: the RoQ file only says how fast the remastered version plays
+	hd = R_OpenHDCinematic( fileName, looping, frameRate );
+	if ( hd ) {
+		status = FMV_IDLE;
+		fileSystem->CloseFile( iFile );
+		iFile = NULL;
+		return true;
+	}
+	// End of Code Modification - HD Videos
+
 	if ( RoQID == ROQ_FILE ) {
 		RoQ_init();
 		status = FMV_PLAY;
@@ -367,6 +382,10 @@ idCinematicLocal::Close
 ==============
 */
 void idCinematicLocal::Close() {
+	// Code Modification - HD Videos
+	delete hd;
+	hd = NULL;
+	// End of Code Modification - HD Videos
 	if ( image ) {
 		Mem_Free( (void *)image );
 		image = NULL;
@@ -392,6 +411,12 @@ idCinematicLocal::ResetTime
 ==============
 */
 void idCinematicLocal::ResetTime(int time) {
+	// Code Modification - HD Videos
+	if ( hd ) {
+		hd->ResetTime( time );
+		return;
+	}
+	// End of Code Modification - HD Videos
 	// Code Modification - Cinematic Threading: backEnd belongs to the render thread while a frame is pipelined.
 	// -1 restarts the video at the next decoded frame, as when the back end is idle during the game tics.
 	if ( R_RenderThread_Pipelined() ) {
@@ -410,7 +435,7 @@ idCinematicLocal::ImageForTime
 ==============
 */
 cinData_t idCinematicLocal::ImageForTime( int thisTime ) {
-	latest = DecodeForTime( thisTime );
+	latest = hd ? hd->ImageForTime( thisTime ) : DecodeForTime( thisTime );	// Code Modification - HD Videos
 	return latest;
 }
 

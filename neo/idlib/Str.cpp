@@ -428,8 +428,9 @@ idStr::FloatArrayToString
 =============
 */
 const char *idStr::FloatArrayToString( const float *array, const int length, const int precision ) {
-	static int index = 0;
-	static char str[4][16384];	// in case called by nested functions
+	// Code Modification - Thread Safe Strings: every thread has its own buffers, see va()
+	static thread_local int index = 0;
+	static thread_local char str[4][16384];	// in case called by nested functions
 	int i, n;
 	char format[16], *s;
 
@@ -1537,13 +1538,18 @@ int vsprintf( idStr &string, const char *fmt, va_list argptr ) {
 va
 
 does a varargs printf into a temp buffer
-NOTE: not thread safe
+Code Modification - Thread Safe Strings: the buffers belong to the calling thread, so the text is gone when that
+thread ends or calls va() four more times
 ============
 */
 char *va( const char *fmt, ... ) {
 	va_list argptr;
-	static int index = 0;
-	static char string[4][16384];	// in case called by nested functions
+	// Code Modification - Thread Safe Strings: the render thread names things while the game runs. With shared buffers
+	// its text landed in a number the game was just storing in an idDict, whose string pool could then not find that
+	// string again and deleted one that isn't there.
+	static thread_local int index = 0;
+	static thread_local char string[4][16384];	// in case called by nested functions
+	// End of Code Modification - Thread Safe Strings
 	char *buf;
 
 	buf = string[index];

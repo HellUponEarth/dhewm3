@@ -690,6 +690,8 @@ const uint32_t VK_SURFACE_VT				= 512;	// virtual textured (vtBase / vtInfo)
 // a filled record of an off screen instance; GI still takes it as a neutral grey
 const uint32_t VK_SURFACE_RT_ONLY			= 2048;
 const uint32_t VK_SURFACE_SCREEN			= 4096;
+const uint32_t VK_SURFACE_ADDS				= 8192;	// a decal that lightens what is below and never covers it (R_DecalAdds)
+const uint32_t VK_SURFACE_ADDS_LINEAR		= 16384;	// ... in amounts of light (r_vkLinearLight)
 const uint32_t VK_SURFACE_WET				= 1024;	// a clear liquid (decalTransmittance)
 
 typedef struct {
@@ -797,6 +799,7 @@ bool					VK_Lighting_CanComposite( void );	// VK_Lighting_Composite will draw th
 nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
 nvrhi::ITexture *		VK_VisBuffer_HZB( void );		// of the history view only
+void					VK_VisBuffer_HzbSize( int size[3] );	// used part of the first level, levels
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
 nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 bool					VK_VisBuffer_HasView( void );	// this frame's passes were added

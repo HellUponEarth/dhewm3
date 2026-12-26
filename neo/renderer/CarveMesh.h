@@ -45,8 +45,7 @@ typedef struct carveWeight_s {
 
 enum {
 	CARVE_SKIN = 0,				// original surface of the model
-	CARVE_FLESH,				// inside of a hole
-	CARVE_STUMP					// cross section where a body was cut in two
+	CARVE_FLESH					// inside of a hole, and where a body came apart
 };
 
 // Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
@@ -79,30 +78,78 @@ public:
 	int						AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights );
 };
 
+const float BURST_NOISE = 0.4f;
+
 // a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
 typedef struct carveHole_s {
 	idVec3					center;
 	idMat3					axis;			// [0] = the direction of the shot, into the body
 	idVec3					extents;		// half size along each axis
-	float					noise;			// 0 = smooth, 0.15 = torn
+	float					noise;			// 0 = smooth, 0.15 = torn, BURST_NOISE = ragged
 	int						seed;
 } carveHole_t;
 
-// a cut through the bone from joint to child
+const int MAX_CARVE_JOINTS = 256;
+const int MAX_CUT_LINE = 26;
+
+// Where a body comes apart: either across the bone from joint to child, or, when numLine is set, along the way a blade
+// went. Such a cut knows nothing of bones. It is the line of the blade, as deep as the body, and whatever it goes
+// through ends there; the skeleton is parted to match ( idTearManager::PlanSplit ).
 typedef struct carveCut_s {
-	int						joint;
+	int						joint;			// for a line only the nearest one
 	int						child;			// everything from here down comes off
-	idVec3					point;			// on the bone, bind pose
-	idVec3					normal;			// along the bone, towards the child
-	idVec3					gapStart;		// the bone is missing between these two points
-	idVec3					gapEnd;
-	bool					boneAtStart;	// the broken ends are still there
-	bool					boneAtEnd;
-	float					boneRadius;		// 0 = no broken bone in the wound
+	idVec3					point;			// on the bone, bind pose; the middle of a line
+	idVec3					normal;			// along the bone, towards the child; out of the near side of a line
+	int						numLine;
+	idVec3					through;		// the direction the blade pointed
+	idVec3					line[MAX_CUT_LINE];
+	// An arm that the blade didn't touch goes with its shoulder, even if the line would meet it farther on.
+	signed char				side[MAX_CARVE_JOINTS];	// 0 = the line decides, 1 = far, -1 = near
+	unsigned int			nearSkin[2];	// one bit for each body of the ragdoll that has skin on this side
+	unsigned int			farSkin[2];
 	int						seed;
 	int						farOwnVerts;	// vertexes of joint itself that go with the part that comes off
 	int						farVerts;
 	int						nearVerts;
+
+	// distance from the cut, positive on the far side. The line goes on straight at both ends.
+	float					Height( const idVec3 &p ) const {
+		if ( numLine < 2 ) {
+			return ( p - point ) * normal;
+		}
+		float best = idMath::INFINITY, height = 0.0f;
+		for ( int i = 0; i < numLine - 1; i++ ) {
+			idVec3 way = line[i + 1] - line[i], d = p - line[i];
+			way -= through * ( way * through );
+			d -= through * ( d * through );
+			const float length = way.Normalize();
+			const float at = d * way;
+			idVec3 out = through.Cross( way );
+			int corner = 0;
+			if ( at < 0.0f && i > 0 ) {
+				corner = -1;
+			} else if ( at > length && i < numLine - 2 ) {
+				corner = 1;
+				d -= way * length;
+			} else {
+				d -= way * at;
+			}
+			const float dist = d.LengthSqr();
+			if ( dist >= best ) {
+				continue;
+			}
+			best = dist;
+			if ( corner != 0 ) {
+				// nearest to a corner: both of its sides have a say
+				idVec3 other = line[i + 1 + corner] - line[i + corner];
+				other -= through * ( other * through );
+				other.Normalize();
+				out += through.Cross( other );
+			}
+			height = d * out < 0.0f ? -idMath::Sqrt( dist ) : idMath::Sqrt( dist );
+		}
+		return height;
+	}
 } carveCut_t;
 
 // a chunk that is torn out keeps the skin and flesh the hole takes away. It is
@@ -207,12 +254,20 @@ typedef struct carveSlice_s {
 	int						numLimbs;
 	int						limb[MAX_SLASH_LIMBS];
 	int						limbMode[MAX_SLASH_LIMBS];
+	bool					hold;			// must not come out on the other side yet
+	bool					canSever;		// the body can come apart
+	int						headLimb;		// index in limb, -1 = none
+	int						numLine;		// the cut so far: where it began, then the end of every slit
+	idVec3					line[MAX_CUT_LINE];
+	byte					body[MAX_CARVE_JOINTS];	// of the ragdoll, for every joint
 } carveSlice_t;
 
 typedef struct sliceResult_s {
 	bool					cut;			// false = no flesh there
 	bool					opens;			// not only a gash in the skin
-	bool					sever;			// so little holds the part below the bone that it comes off
+	bool					sever;			// the body comes apart along the cut
+	bool					torso;			// not only an arm, a leg or the head
+	float					left;			// flesh between the end of the cut and the far side
 	bool					through;		// came out on the other side
 	float					coverage;		// share of the body's width that is cut
 } sliceResult_t;
@@ -234,7 +289,6 @@ public:
 	idList<int>				jointParent;	// -1 for the root
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
-	const idMaterial *		stumpShader;
 	// the extra joints are the last ones in the lists above
 	idList<carveExtra_t>	extras;
 	idList<carveFlap_t>		flaps;			// two for every slit
@@ -244,8 +298,9 @@ public:
 	// Decides where the slit goes: from the edge of the body, or the end of the last slit, along the way of the blade.
 	// canCut: see FindCut.
 	bool					PlanSlash( const carveSlice_t &in, const byte *canCut, carveHole_t &slit, carveSlash_t &slash, sliceResult_t &out ) const;
-	// the cut that takes the part below the bone off for good, in the plane of the slit
-	bool					CutAtSlit( const carveHole_t &slit, const carveSlash_t &slash, carveCut_t &cut ) const;
+	// Makes one cut of all the slits, right through the body, and finds out what is on which side of it. The near side has
+	// the head, or is the bigger one. false = one of them would be next to nothing.
+	bool					CutAtLine( const carveSlice_t &in, const carveHole_t &slit, const carveSlash_t &slash, float left, carveCut_t &cut ) const;
 	// ties what is on both sides of a slit to flaps; the slit itself is a Hole
 	void					Slash( const carveSlash_t &slash );
 
@@ -257,8 +312,9 @@ public:
 	// the bone the chunk goes through, if any. boneScale: how far past the bone the chunk has to reach, as a
 	// share of the limb's thickness there. false = no bone was cut.
 	bool					FindCut( const carveHole_t &hole, float boneScale, const idList<int> &skipChildren, carveCut_t &cut ) const;
-	// a cut right at the start of the limb below child, for limbs that come off without a hole
-	bool					CutAtJoint( int child, int seed, carveCut_t &cut ) const;
+	// Makes the shape take a whole piece out of the limb that starts at this joint, near the center it has, or anywhere
+	// along the bone, and finds the cut that parts what is on both sides of it.
+	bool					FitBurst( int limb, bool anywhere, carveHole_t &hole, carveCut_t &cut ) const;
 	// fills in the vertex counts of a cut; false when one of the sides would be next to nothing
 	bool					CheckCut( carveCut_t &cut ) const;
 	// keeps one side of the cut. Weights on joints that are not in keepJoint (numJoints bytes) move to the
@@ -287,21 +343,22 @@ private:
 	bool					CutWhole( idCarveMesh &mesh, const idList<idVec3> &pos, const idList<float> &wFar, const idList<float> &wOther, const idField &field ) const;
 	void					Subdivide( idCarveMesh &mesh, idList<idVec3> &pos, idList<float> &wFar, idList<float> &wOther, const idField &field );
 	void					JointMask( int joint, idList<byte> &mask ) const;
-	void					CutWeights( const idCarveMesh &mesh, const carveCut_t &cut, const idList<byte> &farMask, idList<float> &wFar, idList<float> &wOther ) const;
+	void					CutMask( const carveCut_t &cut, idList<byte> &mask ) const;
+	void					CutWeights( const idCarveMesh &mesh, const idList<byte> &mask, idList<float> &wFar, idList<float> &wOther ) const;
 	void					Loops( const idList<capPoint_t> &points, const idList<int> &segments, idList<int> &loopStart, idList<int> &loopPoints ) const;
 	idCarveMesh *			FleshMesh( int kind );
 	void					Compact( idCarveMesh &mesh ) const;
 	void					CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
 	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
-	void					AddBone( const carveCut_t &cut, bool keepFar );
 	bool					Soften( const carveHole_t &hole, softBody_t &soft );
 	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
 	void					AddStrands( const softBody_t &soft );
 	int						FindExtra( int base, const int *chain, int num );
 	int						NearestJoint( const idVec3 &p ) const;
 	void					LimitWeights( idList<carveWeight_t> &list, int first ) const;
-	float					LimbRadius( const carveCut_t &cut ) const;
+	float					LimbRadius( const carveCut_t &cut, float reach, float *widest ) const;
+	void					KeepOffOthers( const carveCut_t &cut, float narrowest, carveHole_t &hole ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };
 

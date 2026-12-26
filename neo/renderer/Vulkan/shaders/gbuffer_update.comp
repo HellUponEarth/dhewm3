@@ -51,7 +51,7 @@ void main() {
 	}
 	DecalLayer layer;
 	layer.albedo = texelFetch( decalAlbedo, p, 0 );
-	if ( layer.albedo.a <= 0.0 ) {
+	if ( layer.albedo == vec4( 0.0 ) ) {		// not only the coverage: letters that add their color have none
 		return;
 	}
 	layer.normal = texelFetch( decalNormal, p, 0 );

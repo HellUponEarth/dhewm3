@@ -3457,6 +3457,11 @@ bool idCommonLocal::GetAdditionalFunction(idCommon::FunctionType ft, idCommon::F
 			*out_fnptr = (idCommon::FunctionPointer)R_GetModelCarver;
 			return true;
 		// End of Code Modification - Carving
+		// Code Modification - Blood Kinds
+		case idCommon::FT_SecondFluidService:
+			*out_fnptr = (idCommon::FunctionPointer)Fluid_GetSecondService;
+			return true;
+		// End of Code Modification - Blood Kinds
 
 		default:
 			*out_fnptr = NULL;

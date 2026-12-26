@@ -131,6 +131,9 @@ public:
 
 // engine side
 idFluidService *			Fluid_GetService( void );
+// Blood of another color. It has its own drops, so the two colors never mix, and always runs on the processor: the graphics
+// card's fluid is one global simulation. Few monsters need it.
+idFluidService *			Fluid_GetSecondService( void );
 void						Fluid_ShutdownService( void );
 
 #endif /* !__FLUIDSERVICE_H__ */
