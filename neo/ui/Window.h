@@ -348,6 +348,7 @@ public:
 protected:
 	idWindow*	FindChildByPoint	( float x, float y, idWindow** below );
 	void		SetDefaults			( void );
+	float		InitScroller		( class idSliderWindow *scroller, bool horizontal );
 
 	friend class idSimpleWindow;
 	friend class idUserInterfaceLocal;

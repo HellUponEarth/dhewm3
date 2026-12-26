@@ -4146,6 +4146,32 @@ void idWindow::RemoveChild ( idWindow *win ) {
 
 /*
 ================
+idWindow::InitScroller
+
+The scroll bar of a list or a text field. Returns how much of the window it takes up.
+================
+*/
+float idWindow::InitScroller( idSliderWindow *scroller, bool horizontal ) {
+	const idMaterial *bar = declManager->FindMaterial( GUI_AssetName( horizontal ? "guis/assets/scrollbarh.tga" : "guis/assets/scrollbarv.tga" ) );
+	bar->SetSort( SS_GUI );
+	const float size = horizontal ? bar->GetImageHeight() : bar->GetImageWidth();
+
+	idRectangle rect;
+	if ( horizontal ) {
+		rect = idRectangle( 0, clientRect.h - size, clientRect.w, size );
+	} else {
+		rect = idRectangle( clientRect.w - size, 0, size, clientRect.h );
+	}
+
+	scroller->InitWithDefaults( horizontal ? "_scrollerWinH" : "_scrollerWinV", rect, foreColor, matColor, bar->GetName(),
+		GUI_AssetName( "guis/assets/scrollbar_thumb.tga" ), !horizontal, true );
+	InsertChild( scroller, NULL );
+	scroller->SetBuddy( this );
+	return size;
+}
+
+/*
+================
 idWindow::InsertChild
 
 Inserts the given window as a child into the given location in the zorder.

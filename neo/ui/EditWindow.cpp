@@ -450,53 +450,13 @@ void idEditWindow::PostParse() {
 	}
 
 	InitCvar();
-	InitScroller(false);
+	sizeBias = InitScroller( scroller, false );
 
 	EnsureCursorVisible();
 
 	flags |= WIN_CANFOCUS;
 }
 
-/*
-================
-idEditWindow::InitScroller
-
-This is the same as in idListWindow
-================
-*/
-void idEditWindow::InitScroller( bool horizontal )
-{
-	const char *thumbImage = GUI_AssetName( "guis/assets/scrollbar_thumb.tga" ); // Code Modification - Quake 4 GUI Assets
-	const char *barImage = GUI_AssetName( "guis/assets/scrollbarv.tga" ); // Code Modification - Quake 4 GUI Assets
-	const char *scrollerName = "_scrollerWinV";
-
-	if (horizontal) {
-		barImage = GUI_AssetName( "guis/assets/scrollbarh.tga" ); // Code Modification - Quake 4 GUI Assets
-		scrollerName = "_scrollerWinH";
-	}
-
-	const idMaterial *mat = declManager->FindMaterial( barImage );
-	mat->SetSort( SS_GUI );
-	sizeBias = mat->GetImageWidth();
-
-	idRectangle scrollRect;
-	if (horizontal) {
-		sizeBias = mat->GetImageHeight();
-		scrollRect.x = 0;
-		scrollRect.y = (clientRect.h - sizeBias);
-		scrollRect.w = clientRect.w;
-		scrollRect.h = sizeBias;
-	} else {
-		scrollRect.x = (clientRect.w - sizeBias);
-		scrollRect.y = 0;
-		scrollRect.w = sizeBias;
-		scrollRect.h = clientRect.h;
-	}
-
-	scroller->InitWithDefaults(scrollerName, scrollRect, foreColor, matColor, mat->GetName(), thumbImage, !horizontal, true);
-	InsertChild(scroller, NULL);
-	scroller->SetBuddy(this);
-}
 
 void idEditWindow::HandleBuddyUpdate( idWindow *buddy ) {
 }
