@@ -53,6 +53,8 @@ idRenderWorldLocal::FreeWorld
 */
 void idRenderWorldLocal::FreeWorld() {
 	joinedDecals.Clear();	// Code Modification - Joined Decals
+	decalVolumes.Clear();	// Code Modification - Decal Volumes
+	levelDecals.Clear();	// Code Modification - Decal Volumes
 	int i;
 
 	// this will free all the lightDefs and entityDefs
@@ -542,6 +544,8 @@ void idRenderWorldLocal::FreeDefs() {
 		}
 	}
 
+	decalVolumes.Clear();	// Code Modification - Decal Volumes: a restarted map keeps the level
+
 	// free all entityDefs
 	for ( i = 0 ; i < entityDefs.Num() ; i++ ) {
 		idRenderEntityLocal	*mod;
@@ -793,6 +797,14 @@ void idRenderWorldLocal::AddWorldModelEntities() {
 
 		AddEntityRefToArea( def, &portalAreas[i] );
 	}
+
+	// Code Modification - Decal Volumes: the grime on the walls, which a byte per pixel can point to
+	idList<const idRenderModel *> areaModels;
+	for ( i = 0 ; i < numPortalAreas ; i++ ) {
+		areaModels.Append( renderModelManager->FindModel( va( "_area%i", i ) ) );
+	}
+	levelDecals.Build( areaModels );
+	// End of Code Modification - Decal Volumes
 
 	// Code Modification - Wall Panels: after the areas, whose entities are found by their number. Like the areas they are
 	// put into their area directly, because their bounds lie inside the solid wall.

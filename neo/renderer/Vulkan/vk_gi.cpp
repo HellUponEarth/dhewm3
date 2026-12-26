@@ -227,6 +227,7 @@ typedef struct {
 	uint32_t	changedCount[4];
 	float		changedMins[VK_GI_MAX_CHANGED][4];
 	float		changedMaxs[VK_GI_MAX_CHANGED][4];
+	uint32_t	decals[4];
 } vkGIConstants_t;
 
 // what a light looked like when it last counted as changed
@@ -1540,6 +1541,9 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 
 	vkGIConstants_t &c = vkgi.frameConstants;
 	memset( &c, 0, sizeof( c ) );
+	const uint64_t decals = VK_Decals_RayAddress();
+	c.decals[0] = (uint32_t)decals;
+	c.decals[1] = (uint32_t)( decals >> 32 );
 	// light grid
 	float cell = r_vkGIGridCell.GetFloat();
 	for ( int i = 0; i < vkgi.gridCascades; i++ ) {

@@ -94,6 +94,9 @@ for people who want the original game.
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
 | Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp` |
+| Blood stains and bullet holes | `renderer/DecalVolumes.cpp` makes them, `renderer/Vulkan/vk_decals.cpp` draws them. How blood looks on a surface: `renderer/Vulkan/shaders/decal_blend.glsl` |
+| Grime and signs of the level | `renderer/LevelDecals.cpp`, `renderer/Vulkan/vk_level_decals.cpp` |
+| Stains cut from triangles (on glass, and everywhere with `r_decalVolumes 0`) | `renderer/ModelDecal.cpp`, `renderer/Vulkan/shaders/decal.frag` |
 
 After changing a shader run `renderer/Vulkan/shaders/compile_shaders.py`. It writes `vk_shaders.cpp`; never
 edit that file by hand. More in [VulkanRenderer.md](VulkanRenderer.md).

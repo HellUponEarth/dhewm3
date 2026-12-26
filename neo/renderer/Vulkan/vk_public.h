@@ -83,6 +83,7 @@ void	VK_Stream_Enable( bool enable );
 void	VK_Relief_LoadWorld( const idList<idRenderModel *> &models );
 void	VK_Relief_FreeWorld( const idList<idRenderModel *> &models );
 void	VK_Relief_FreeSurface( const srfTriangles_t *tri );	// a surface of a static model (propGeometry) goes away
+bool	VK_Decals_Available( void );	// the decal volumes can be drawn (vk_decals.cpp)
 
 #else // !D3_VULKAN
 
@@ -106,6 +107,7 @@ inline void VK_Stream_Enable( bool ) {}
 inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = color[1] = color[2] = 0.5f; color[3] = 1.0f; }
 inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}
 inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}
+inline bool VK_Decals_Available( void ) { return false; }
 inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}
 
 #endif // D3_VULKAN

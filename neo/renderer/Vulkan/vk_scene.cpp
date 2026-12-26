@@ -245,7 +245,8 @@ static struct {
 	std::vector<vkGpuSurface_t>		surfaces;		// per instance
 	std::vector<const viewEntity_t *>	instanceSpaces;	// per instance
 	std::vector<uint32_t>			decals;			// decal instances
-	std::vector<std::pair<uint64_t, uint32_t>>	decalOrder;	// sort key, instance
+	std::vector<std::pair<uint64_t, std::pair<uint32_t, const srfTriangles_t *>>>	decalOrder;	// sort key, instance, its mesh
+	std::vector<const srfTriangles_t *>	decalMeshes;	// of decals
 	int								numJoinedDecals;
 	int								numTransmittingDecals;
 	std::vector<vkGpuGeometry_t>	geometries;
@@ -496,6 +497,7 @@ static void VK_ClearViewLists( void ) {
 	vks.instanceSpaces.clear();
 	vks.surfaces.clear();
 	vks.decals.clear();
+	vks.decalMeshes.clear();
 	vks.geometries.clear();
 	vks.geometrySlots.clear();
 	vks.freshAnimated.clear();
@@ -1345,7 +1347,7 @@ static void VK_PlaceFluidGeometry( void ) {
 	}
 }
 
-static int VK_SceneGeometry( const drawSurf_t *surf ) {
+static int VK_FindSceneGeometry( const drawSurf_t *surf ) {
 	const srfTriangles_t *tri = surf->geo;
 	if ( tri && tri->gpuMesh ) {
 		return VK_FluidGeometry( tri );
@@ -1499,6 +1501,19 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 		vks.refitVersions[index] = (uint64_t)(uintptr_t)block * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uint32_t)block->allocFrame;
 	}
 	return index;
+}
+
+static int VK_SceneGeometry( const drawSurf_t *surf ) {
+	const int geometry = VK_FindSceneGeometry( surf );
+	if ( geometry >= 0 && surf->geo->deformedSurface ) {
+		vks.geometries[geometry].restVertex = VK_Decals_RestVertex( surf->geo );
+	}
+	return geometry;
+}
+
+// what the decal volumes need to know
+static uint32_t VK_DecalFlags( const drawSurf_t *surf ) {
+	return ( surf->material->AllowOverlays() ? 0 : VK_INSTANCE_NO_DECALS ) | ( surf->space->worldArea >= 0 ? VK_INSTANCE_LEVEL : 0 );
 }
 
 /*
@@ -2110,7 +2125,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		if ( out.roughness < 0.0f ) {
 			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
 		}
-		// the 3D blood is always deep: BODY_COLOR * BODY_DEEP of gbuffer_update.comp
+		// the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
 		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
@@ -2126,6 +2141,42 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 			out.specularColor[3] = 1.0f;
 		}
 	}
+}
+
+bool VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out ) {
+	viewEntity_t space;
+	memset( &space, 0, sizeof( space ) );
+	space.modelMatrix[0] = space.modelMatrix[5] = space.modelMatrix[10] = space.modelMatrix[15] = 1.0f;
+	drawSurf_t surf;
+	memset( &surf, 0, sizeof( surf ) );
+	surf.material = material;
+	surf.shaderRegisters = registers;
+	surf.space = &space;
+	VK_WorkOutSurface( &surf, out );
+	if ( !filter ) {
+		return false;
+	}
+	const shaderStage_t *stage = material->GetStage( 0 );
+	idImage *image;
+	idVec4 matrix[2];
+	R_SetDrawInteraction( stage, registers, &image, matrix, out.diffuseColor );
+	VK_SetMatrix( out.diffuseMatrix, matrix );
+	out.diffuseTexture = VK_TextureCode( image, globalImages->whiteImage );
+	out.flags &= ~( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR );
+	if ( stage->vertexColor == SVC_MODULATE ) {
+		out.flags |= VK_SURFACE_VERTEX_COLOR;
+	} else if ( stage->vertexColor == SVC_INVERSE_MODULATE ) {
+		out.flags |= VK_SURFACE_INVERSE_VERTEX_COLOR;
+	}
+	const bool inverse = ( stage->drawStateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_ONE_MINUS_SRC_COLOR;
+	if ( !registers[stage->conditionRegister] ) {	// switched off: changes nothing
+		out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+		for ( int i = 0; i < 4; i++ ) {
+			out.diffuseColor[i] = inverse ? 0.0f : 1.0f;
+		}
+		out.flags &= ~( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR );
+	}
+	return inverse;
 }
 
 static void VK_BuildScreen( const float *color, vkGpuSurface_t &out ) {
@@ -2304,6 +2355,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		return -1;
 	}
 	VK_BeginMaterialLooks( view );
+	VK_Decals_BeginView( view );
 	// every 3D view of a frame (mirrors, cameras and portal skies
 	// before the main view, GUI 3D views after it) builds its own GPU scene; its passes are submitted before
 	// the next view builds. Slot reclaiming and id recycling are per frame, and only the history view (the
@@ -2438,6 +2490,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			}
 		}
 		inst.persistentId = VK_PersistentId( inst.entity, inst.material );
+		inst.flags |= VK_DecalFlags( surf );
 		// pass flags and the material inputs
 		if ( isDecal ) {
 			inst.flags |= VK_INSTANCE_DECAL;
@@ -2451,7 +2504,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			const uint64_t key = ( (uint64_t)( transmits ? 2 : ( joins ? 1 : 0 ) ) << 62 )
 				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 61 )
 				| ( (uint64_t)( inst.material & 0xffffffu ) << 32 ) | (uint64_t)inst.entity;
-			vks.decalOrder.push_back( std::make_pair( key, (uint32_t)vks.instances.size() ) );
+			vks.decalOrder.push_back( std::make_pair( key, std::make_pair( (uint32_t)vks.instances.size(), (const srfTriangles_t *)surf->geo ) ) );
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
 			// what is on screen is part of the bounce light's world
@@ -2483,7 +2536,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// wet decals, which merge; each by material and entity.
 	std::sort( vks.decalOrder.begin(), vks.decalOrder.end() );
 	for ( size_t i = 0; i < vks.decalOrder.size(); i++ ) {
-		vks.decals.push_back( vks.decalOrder[i].second );
+		vks.decals.push_back( vks.decalOrder[i].second.first );
+		vks.decalMeshes.push_back( vks.decalOrder[i].second.second );
 	}
 
 	// shadow casters for the ray tracing world. Every surface
@@ -2527,6 +2581,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 					if ( surf->material->ShouldCreateBackSides() ) {
 						inst.flags |= VK_INSTANCE_BACK_TWIN;
 					}
+					inst.flags |= VK_DecalFlags( surf );
 					vkGpuSurface_t surface;
 					// textures for the mirror image in glass
 					if ( surf->space->notMirrored ) {
@@ -2570,8 +2625,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				vks.instances[known].flags |= shadow;
 				continue;
 			}
-			const vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_GLASS_ONLY | shadow
+			vkGpuInstance_t inst = VK_RayOnlyInstance( surf, geometry, VK_INSTANCE_GLASS_ONLY | shadow
 				| ( forGlass ? 0 : VK_INSTANCE_NOT_MIRRORED ) );
+			inst.flags |= screen ? VK_INSTANCE_NO_DECALS : VK_DecalFlags( surf );
 			vkGpuSurface_t surface;
 			// a black sheet that shines in one colour
 			if ( screen ) {
@@ -2665,6 +2721,10 @@ nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
 
 const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 	return vks.decals;
+}
+
+const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void ) {
+	return vks.decalMeshes;
 }
 
 int VK_Scene_NumJoinedDecals( void ) {

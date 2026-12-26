@@ -55,6 +55,7 @@ struct GIConstants {
 	uvec4	changedCount;		// x: boxes below in use
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
+	uvec4	decals;				// xy: address of the RayDecals, 0 = no blood or bullet holes in the ray hits (decals_rays.glsl)
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)

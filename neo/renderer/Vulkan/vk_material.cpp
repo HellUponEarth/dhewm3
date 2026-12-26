@@ -120,16 +120,6 @@ typedef struct {
 } vkMaterialArgsParms_t;
 
 typedef struct {
-	uint32_t	instance;
-	float		depthAlpha;
-	float		depthBeta;
-	float		depthTolerance;
-	float		depthScale;
-	uint32_t	join;
-	float		pad[2];
-} vkDecalParms_t;
-
-typedef struct {
 	int32_t		size[2];
 	int32_t		join;
 	float		deepen;		// largest optical depth, 0 = no limit
@@ -198,8 +188,8 @@ static struct {
 	int								viewportRect[4];
 	vkClassifyParms_t				classifyParms;
 	float							depthAlpha, depthBeta;
-	std::vector<uint32_t>			decals;			// instance indexes, copied for the recording thread
-	std::vector<uint32_t>			decalIndexes;	// their index counts
+	std::vector<vkDecalDraw_t>		decals;			// copied for the recording thread
+	vkDecalParms_t					decalParms;		// what all of them have in common
 	bool							haveView;
 	// the painted blend layer volume (BlendLayers.h) as an
 	// RGBA8 3D texture; 1x1x1 black when there is none, so the binding set never changes shape
@@ -628,21 +618,15 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 	state.bindings = { vkm.materialSet, VK_BindlessTable() };
 	cmd->setGraphicsState( state );
 	for ( size_t i = first; i < first + count; i++ ) {
-		vkDecalParms_t parms;
-		memset( &parms, 0, sizeof( parms ) );
-		parms.instance = vkm.decals[i];
-		parms.depthAlpha = vkm.depthAlpha;
-		parms.depthBeta = vkm.depthBeta;
-		// walls under decals may be this much deeper than the flat decal
-		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Relief_DecalTolerance();
-		parms.depthScale = r_vkDecalDepthScale.GetFloat();
+		vkDecalParms_t parms = vkm.decalParms;
+		parms.instance = vkm.decals[i].instance;
 		parms.join = (uint32_t)join;
 		// the pipeline's layout is shared with the material passes: its whole push constant block has to be set
 		// (NVRHI's validation layer drops the draw otherwise, so there were no decals with r_vkValidation)
 		byte block[sizeof( vkDecalParms_t ) > sizeof( vkMaterialParms_t ) ? sizeof( vkDecalParms_t ) : sizeof( vkMaterialParms_t )] = {};
 		memcpy( block, &parms, sizeof( parms ) );
 		cmd->setPushConstants( block, sizeof( block ) );
-		cmd->draw( nvrhi::DrawArguments().setVertexCount( vkm.decalIndexes[i] ) );
+		cmd->draw( nvrhi::DrawArguments().setStartVertexLocation( vkm.decals[i].firstIndex ).setVertexCount( vkm.decals[i].numIndexes ) );
 	}
 
 	// the deferred G-buffer update
@@ -748,18 +732,29 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	VK_Graph_AddPass( "materials", VKQ_GRAPHICS, VK_MaterialPass, NULL );
 
 	const std::vector<uint32_t> &decals = VK_Scene_DecalInstances();
-	vkm.decals = decals;
 	vkm.numJoinedDecals = VK_Scene_NumJoinedDecals();
 	vkm.numTransmittingDecals = VK_Scene_NumTransmittingDecals();
-	vkm.decalIndexes.resize( decals.size() );
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
+	vkm.decals.resize( decals.size() );
 	for ( size_t i = 0; i < decals.size(); i++ ) {
-		vkm.decalIndexes[i] = geometries[instances[decals[i]].geometry].numIndexes;
+		vkm.decals[i].instance = decals[i];
+		vkm.decals[i].firstIndex = 0;
+		vkm.decals[i].numIndexes = geometries[instances[decals[i]].geometry].numIndexes;
 	}
+	vkDecalParms_t &dp = vkm.decalParms;
+	memset( &dp, 0, sizeof( dp ) );
+	dp.depthAlpha = vkm.depthAlpha;
+	dp.depthBeta = vkm.depthBeta;
+	// walls under decals may be this much deeper than the flat decal
+	dp.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Relief_DecalTolerance();
+	dp.depthScale = r_vkDecalDepthScale.GetFloat();
+	// most of the level's decals need no blending with others, and leave the list
+	VK_LevelDecals_AddPass( view, dp, vkm.decals, vkm.decals.size() - Min( (size_t)vkm.numJoinedDecals, vkm.decals.size() ) );
 	if ( !vkm.decals.empty() && vkm.decalPipeline ) {
 		VK_Graph_AddPass( "decals + G-buffer update", VKQ_GRAPHICS, VK_DecalPass, NULL );
 	}
+	VK_Decals_AddPasses( view );
 	if ( historyView && r_vkVRCS.GetBool() ) {
 		VK_Graph_AddPass( "VRCS history", VKQ_GRAPHICS, VK_VrcsHistoryPass, NULL );
 	} else if ( historyView ) {
@@ -827,6 +822,18 @@ nvrhi::ITexture *VK_Material_ViewDepth( void ) {
 
 bool VK_Material_HasView( void ) {
 	return vkm.haveView;
+}
+
+nvrhi::IBindingLayout *VK_Material_Layout( void ) {
+	return vkm.materialLayout;
+}
+
+nvrhi::IBindingSet *VK_Material_Set( void ) {
+	return vkm.materialSet;
+}
+
+size_t VK_Material_PushBytes( void ) {
+	return Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) );
 }
 
 nvrhi::ITexture *VK_Material_TileRates( void ) {

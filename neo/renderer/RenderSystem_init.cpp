@@ -52,6 +52,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 // Code Modification - Post Processing: HDR / post-processing framework hooks.
 // Code Modification - Vulkan Renderer
+#include "renderer/DecalVolumes.h"	// Code Modification - Decal Volumes
 #include "renderer/Vulkan/vk_public.h"
 // End of Code Modification - Vulkan Renderer
 // Code Modification - Virtual Texturing: GL lifetime and console commands.
@@ -1840,6 +1841,9 @@ void R_InitCommands( void ) {
 	cmdSystem->AddCommand( "modulateLights", R_ModulateLights_f, CMD_FL_RENDERER | CMD_FL_CHEAT, "modifies shader parms on all lights" );
 	cmdSystem->AddCommand( "testImage", R_TestImage_f, CMD_FL_RENDERER | CMD_FL_CHEAT, "displays the given image centered on screen", idCmdSystem::ArgCompletion_ImageName );
 	cmdSystem->AddCommand( "testVideo", R_TestVideo_f, CMD_FL_RENDERER | CMD_FL_CHEAT, "displays the given cinematic", idCmdSystem::ArgCompletion_VideoName );
+	// Code Modification - Decal Volumes
+	cmdSystem->AddCommand( "decalVolumes_info", R_DecalVolumesInfo_f, CMD_FL_RENDERER, "how many bullet holes and blood stains there are" );
+	// End of Code Modification - Decal Volumes
 	cmdSystem->AddCommand( "reportSurfaceAreas", R_ReportSurfaceAreas_f, CMD_FL_RENDERER, "lists all used materials sorted by surface area" );
 	cmdSystem->AddCommand( "reportImageDuplication", R_ReportImageDuplication_f, CMD_FL_RENDERER, "checks all referenced images for duplications" );
 	cmdSystem->AddCommand( "regenerateWorld", R_RegenerateWorld_f, CMD_FL_RENDERER, "regenerates all interactions" );

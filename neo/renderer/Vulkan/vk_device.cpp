@@ -1637,7 +1637,9 @@ static void VK_Cleanup( void ) {
 	// lighting reads the G-buffer and the ray tracing world.
 	VK_Lighting_Shutdown();
 	VK_RT_Shutdown();
-	// the material passes use the visibility buffer's targets.
+	// the decals use the material passes' sets, and those the visibility buffer's targets.
+	VK_Decals_Shutdown();
+	VK_LevelDecals_Shutdown();
 	VK_Material_Shutdown();
 	// the visibility buffer uses the scene's buffers.
 	VK_VisBuffer_Shutdown();
@@ -1764,6 +1766,8 @@ bool VK_Init( void *sdlWindow ) {
 	// MIP feedback buffer
 	VK_Stream_Init();
 	VK_Material_Init();
+	VK_Decals_Init();
+	VK_LevelDecals_Init();
 	// acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();
 	// GI before lighting, which binds its targets

@@ -110,6 +110,8 @@ bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out
 	return true;
 }
 
+#include "decals_rays.glsl"
+
 void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	uint instanceIndex = source.instance;
 	uvec3 vi = source.vertices;
@@ -146,6 +148,10 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	hit.emissive = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
 		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
+	}
+	if ( ( gc.decals.x | gc.decals.y ) != 0u ) {
+		DecalsAtHit( instanceIndex, vi, SceneVertexPosition( dynamicPool, vi.x ), SceneVertexPosition( dynamicPool, vi.y ),
+			SceneVertexPosition( dynamicPool, vi.z ), w, hit.position, giRayCone >= 0.0 ? giRayCone * hit.t : -1.0, hit.albedo, hit.emissive );
 	}
 }
 

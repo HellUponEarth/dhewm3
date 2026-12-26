@@ -23,10 +23,7 @@ layout( push_constant ) uniform UpdateParms {
 	float	body;		// brightness of thin blood's own red, 0 = clear liquid
 } parms;
 
-// the red of the liquid itself, relative to its brightness. The 3D blood gets the
-// same one in VK_BuildSurface, keep them equal.
-const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );
-const float BODY_DEEP = 0.65;		// how much of the brightness is left where the blood is thick
+#include "decal_blend.glsl"
 
 vec2 OctWrap( vec2 v ) {
 	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
@@ -52,79 +49,22 @@ void main() {
 	if ( any( greaterThanEqual( p, parms.size ) ) ) {
 		return;
 	}
-	vec4 a = texelFetch( decalAlbedo, p, 0 );
-	if ( a.a <= 0.0 ) {
+	DecalLayer layer;
+	layer.albedo = texelFetch( decalAlbedo, p, 0 );
+	if ( layer.albedo.a <= 0.0 ) {
 		return;
 	}
-	vec4 n = texelFetch( decalNormal, p, 0 );
-	vec4 s = texelFetch( decalSpecular, p, 0 );
-	vec4 r = texelFetch( decalRoughness, p, 0 );
-	// weighted averages with the largest coverage, premultiplied like
-	// the stacked decals below
-	vec3 tint = vec3( 1.0 );	// light left by clear liquids
-	vec3 body = vec3( 0.0 );
-	if ( parms.join != 0 ) {
-		if ( n.a <= 0.0 ) {
-			return;
-		}
-		if ( parms.join == 2 ) {
-			// the depth of the brightest channel approaches a limit, thin blood hardly
-			// changes. The other channels shrink by the same factor, so blood stays red instead of getting pale.
-			float least = min( a.r, min( a.g, a.b ) );
-			if ( parms.deepen > 0.0 && least > 1e-4 ) {
-				a.rgb *= parms.deepen * ( 1.0 - exp( -least / parms.deepen ) ) / least;
-			}
-			tint = exp2( -a.rgb );
-			// a clear liquid can only take light away from the floor, and Doom 3's floors
-			// are nearly black: no red was left, only the colorless reflection, so stains looked like clear gel (user,
-			// 2026-12-24). Real blood is full of cells that scatter red light back, so it has a color of its own that
-			// hides the floor within a fraction of a layer. The rims stay thin. Depends only on the summed depth, so
-			// the order of the splats still doesn't matter.
-			if ( parms.body > 0.0 ) {
-				float solid = 1.0 - exp2( -3.0 * least );
-				body = BODY_COLOR * ( parms.body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
-				tint *= 1.0 - solid;
-			}
-			a.rgb = vec3( 0.0 );
-		}
-		float scale = a.a / n.a;
-		// the layers beyond the thickest one (the target holds the sum of the
-		// coverages / 8; the margin is its rounding). They close thin spots and darken the
-		// color, approaching a limit so a deep pool stays red. The darkening builds up slowly: large
-		// steps would show the outline of every splat inside the pool again.
-		float extra = max( r.r * 8.0 - a.a - 0.03, 0.0 );
-		float deepen = parms.join == 1 ? parms.deepen : 0.0;	// clear liquids darken by their depth above
-		float fill = deepen > 0.0 ? 1.0 - exp( -0.7 * extra ) : 0.0;
-		float coverage = a.a + ( 1.0 - a.a ) * fill;
-		float shade = 1.0 - deepen * ( 1.0 - exp( -0.35 * extra ) );
-		// g = 0, since only materials without metalness join (R_DecalJoins)
-		r = vec4( s.a * scale, 0.0, 0.0, a.a );
-		a.rgb *= scale;
-		s = vec4( s.rgb * scale, a.a );
-		n = vec4( dot( n.xyz, n.xyz ) > 1e-12 ? normalize( n.xyz ) * a.a : vec3( 0.0 ), a.a );
-		// the roughness stays the material's own. Smoother than that, blood
-		// turned into a mirror.
-		float grow = coverage / a.a;
-		r = vec4( r.rgb * grow, coverage );
-		s = vec4( s.rgb * grow, coverage );
-		n *= grow;
-		a = vec4( a.rgb * grow * shade, coverage );
-	}
-	vec4 albedo = imageLoad( gAlbedo, p );
-	// a clear liquid multiplies the surface's color
-	vec3 blended = parms.join == 2 ? albedo.rgb * tint + body : albedo.rgb * ( 1.0 - a.a ) + a.rgb;
-	imageStore( gAlbedo, p, vec4( blended, albedo.a ) );
-	vec3 normal = DecodeNormal( imageLoad( gNormal, p ).xy ) * ( 1.0 - n.a ) + n.xyz;
-	if ( dot( normal, normal ) > 1e-12 ) {
-		imageStore( gNormal, p, vec4( EncodeNormal( normalize( normal ) ), 0.0, 0.0 ) );
-	}
-	vec4 specular = imageLoad( gSpecular, p );
-	// blend the decals' roughness over the surface's (was specular.a)
-	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
-	// the shading model and the scattering mask stay the surface's.
-	// except under a liquid that covers enough of the pixel (SHADING_WET = 3)
-	if ( r.a > 0.0 ) {
-		vec4 params = imageLoad( gParams, p );
-		imageStore( gParams, p, vec4( params.r * ( 1.0 - r.a ) + r.g, parms.join == 2 && r.a > 0.3 ? 3.0 / 255.0 : params.g, params.ba ) );
-	}
+	layer.normal = texelFetch( decalNormal, p, 0 );
+	layer.specular = texelFetch( decalSpecular, p, 0 );
+	layer.rough = texelFetch( decalRoughness, p, 0 );
+	DecalSurface surface;
+	surface.albedo = imageLoad( gAlbedo, p );
+	surface.normal = DecodeNormal( imageLoad( gNormal, p ).xy );
+	surface.specular = imageLoad( gSpecular, p );
+	surface.params = imageLoad( gParams, p );
+	ApplyDecalLayer( layer, uint( parms.join ), parms.deepen, parms.body, surface );
+	imageStore( gAlbedo, p, surface.albedo );
+	imageStore( gNormal, p, vec4( EncodeNormal( surface.normal ), 0.0, 0.0 ) );
+	imageStore( gSpecular, p, surface.specular );
+	imageStore( gParams, p, surface.params );
 }

@@ -13,7 +13,7 @@ struct Geometry {
 	uint	numMeshlets;	// clusters of the geometry (meshlets, or linear clusters)
 	uint	numFullMeshlets;	// the first ones are the full mesh, the rest coarser versions of its pieces
 	uint	firstBounds;	// GEOMETRY_POSED_CLUSTERS
-	uint	pad1;
+	uint	restVertex;		// decal volumes: the first vertex in the rest pose + 1, 0 = no blood on this body
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;
@@ -85,6 +85,9 @@ const uint INSTANCE_OWN_DEPTH		= 8192u;	// rasterized again for the view's depth
 // a twin instance draws the other side (vk_local.h)
 const uint INSTANCE_BACK_TWIN		= 32768u;
 const uint INSTANCE_ANIMATED		= 65536u;
+// what the decal volumes need to know (vk_local.h)
+const uint INSTANCE_NO_DECALS		= 4194304u;
+const uint INSTANCE_LEVEL			= 8388608u;
 
 // material inputs of an instance (vkGpuSurface_t), registers already evaluated
 struct Surface {

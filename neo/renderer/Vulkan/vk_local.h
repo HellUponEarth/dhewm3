@@ -537,7 +537,7 @@ typedef struct {
 	uint32_t	numMeshlets;	// clusters: meshlets, or linear runs of VK_LINEAR_TRIS triangles
 	uint32_t	numFullMeshlets;
 	uint32_t	firstBounds;	// VK_GEOMETRY_POSED_CLUSTERS
-	uint32_t	pad;
+	uint32_t	restVertex;		// VK_Decals_RestVertex()
 } vkGpuGeometry_t;
 
 const uint32_t VK_GEOMETRY_DYNAMIC		= 1;	// in this frame's dynamic pool, not the static pool
@@ -634,6 +634,9 @@ const uint32_t VK_INSTANCE_BACK_TWIN	= 32768;
 // an animated mesh; only decals of its own entity (blood overlays) may paint
 // it, not the level's (decal.frag).
 const uint32_t VK_INSTANCE_ANIMATED		= 65536;
+// what the decal volumes need to know about the surface (vk_decals.cpp)
+const uint32_t VK_INSTANCE_NO_DECALS	= 4194304;	// noOverlays
+const uint32_t VK_INSTANCE_LEVEL		= 8388608;	// geometry of the level itself, not of an entity
 const uint32_t VIS_FLAG_NO_OCCLUSION	= 1;	// ViewConstants counts[3]: r_vkOcclusionCulling 0
 // subviews and GUI 3D views (shaders/scene.glsl)
 const uint32_t VIS_FLAG_MIRROR			= 2;	// the view matrix mirrors: screen winding flips
@@ -719,10 +722,27 @@ nvrhi::IBuffer *		VK_Scene_StaticVertices( void );
 nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
 nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
 nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
-// material inputs (one vkGpuSurface_t per instance) and
-// the lit decal instances, in draw order
+// the push constants of decal.glsl
+typedef struct {
+	uint32_t	instance;
+	float		depthAlpha;
+	float		depthBeta;
+	float		depthTolerance;
+	float		depthScale;
+	uint32_t	join;		// decal_id.frag: the decal's number
+	float		pad[2];
+} vkDecalParms_t;
+typedef struct {
+	uint32_t	instance;
+	uint32_t	firstIndex;	// within the geometry
+	uint32_t	numIndexes;
+} vkDecalDraw_t;
+// material inputs (one vkGpuSurface_t per instance) and the lit decal instances, in draw order
 nvrhi::IBuffer *		VK_Scene_Surfaces( void );
+// the surface of a decal volume. filter: its only stage is an unlit one that multiplies; true = by one minus the texture
+bool					VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+const std::vector<const srfTriangles_t *> &	VK_Scene_DecalMeshes( void );	// of the same
 // this many at the end of the list are wet decals that merge (R_DecalJoins)
 int								VK_Scene_NumJoinedDecals( void );
 int								VK_Scene_NumTransmittingDecals( void );	// the last ones of those
@@ -776,6 +796,7 @@ bool					VK_Scene_DepthInVisBuffer( int index );
 bool					VK_Lighting_CanComposite( void );	// VK_Lighting_Composite will draw this view
 nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
+nvrhi::ITexture *		VK_VisBuffer_HZB( void );		// of the history view only
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
 nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 bool					VK_VisBuffer_HasView( void );	// this frame's passes were added
@@ -815,6 +836,24 @@ nvrhi::ITexture *		VK_Material_GBuffer( int index );	// VK_GBUFFER_*
 nvrhi::ITexture *		VK_Material_ViewDepth( void );
 bool					VK_Material_HasView( void );
 nvrhi::ITexture *		VK_Material_TileRates( void );
+// set 0 of the material passes, for others that change the G-buffer. Its whole push constant block has to be set
+nvrhi::IBindingLayout *	VK_Material_Layout( void );
+nvrhi::IBindingSet *	VK_Material_Set( void );
+size_t					VK_Material_PushBytes( void );
+
+// Decal volumes (vk_decals.cpp)
+void					VK_Decals_Init( void );
+void					VK_Decals_Shutdown( void );
+void					VK_Decals_BeginView( const viewDef_t *view );
+uint32_t				VK_Decals_RestVertex( const srfTriangles_t *tri );
+void					VK_Decals_AddPasses( const viewDef_t *view );
+uint64_t				VK_Decals_RayAddress( void );
+void					VK_DecalUnproject( const float viewProj[16], float rows[3][4] );	// DecalPosition() in decals_common.glsl
+
+// The level's own decals by number (vk_level_decals.cpp)
+void					VK_LevelDecals_Init( void );
+void					VK_LevelDecals_Shutdown( void );
+void					VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked );
 
 enum {
 	VK_GBUFFER_ALBEDO,

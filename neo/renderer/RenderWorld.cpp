@@ -335,7 +335,9 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 		if ( def->parms.hModel == re->hModel ) {
 			R_FreeEntityDefDerivedData( def, true, true );
 		} else {
+			decalVolumes.ChangeModel( def, re->hModel );	// Code Modification - Decal Volumes: a body that is carved keeps its blood
 			R_FreeEntityDefDerivedData( def, false, false );
+			decalVolumes.ChangeModel( NULL, NULL );	// Code Modification - Decal Volumes
 		}
 	} else {
 		// creating a new one
@@ -654,6 +656,18 @@ int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const id
 }
 // End of Code Modification - Joined Decals
 
+// Code Modification - Decal Volumes
+static bool R_HasTranslucentSurface( const idRenderModel *model ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const idMaterial *shader = model->Surface( i )->shader;
+		if ( shader && shader->Coverage() == MC_TRANSLUCENT && shader->IsDrawn() ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Decal Volumes
+
 /*
 ================
 idRenderWorldLocal::ProjectDecalOntoWorld
@@ -675,6 +689,22 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 	int replacedId;
 	info.decalId = NoteJoinedDecal( winding, projectionOrigin, material, startTime, replacedId );
 	// End of Code Modification - Joined Decals
+
+	// Code Modification - Decal Volumes: one record for the level and one for each door or prop it touches, instead of
+	// triangles cut from all of them. Glass still gets those, it isn't in the G-buffer.
+	if ( replacedId ) {
+		decalVolumes.Expire( replacedId );
+	}
+	const decalInfo_t times = material->GetDecalInfo();
+	const decalRequest_t request = { -1, idFixedWinding( winding ), projectionOrigin, parallel, fadeDepth, material, startTime,
+		startTime + times.stayTime + times.fadeTime, info.decalId };
+	decalVolumes.Note( request );
+	const bool volume = idDecalVolumes::Enabled()
+		&& decalVolumes.BeginDecal( winding, projectionOrigin, parallel, fadeDepth, material, startTime, info.decalId );
+	info.translucentOnly = volume;
+	bool onLevel = false;
+	idList<const idRenderEntityLocal *> receivers;	// an entity can be in several areas
+	// End of Code Modification - Decal Volumes
 
 	// get the world areas touched by the projection volume
 	numAreas = BoundsInAreas( info.projectionBounds, areas, 10 );
@@ -718,6 +748,20 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 			idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
 			localInfo.force = ( def->parms.customShader != NULL );
 
+			// Code Modification - Decal Volumes
+			if ( volume ) {
+				if ( def->worldArea >= 0 ) {
+					onLevel = true;
+				} else if ( receivers.FindIndex( def ) < 0 ) {
+					receivers.Append( def );
+					decalVolumes.AddToEntity( def );
+				}
+				if ( !R_HasTranslucentSurface( model ) ) {
+					continue;
+				}
+			}
+			// End of Code Modification - Decal Volumes
+
 			if ( !def->decals ) {
 				def->decals = idRenderModelDecal::Alloc();
 			}
@@ -729,6 +773,11 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 			def->decals->CreateDecal( model, localInfo );
 		}
 	}
+	// Code Modification - Decal Volumes
+	if ( onLevel ) {
+		decalVolumes.AddToLevel( this );
+	}
+	// End of Code Modification - Decal Volumes
 }
 
 /*
@@ -766,6 +815,24 @@ void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWind
 	if ( !info.projectionBounds.IntersectsBounds( bounds ) ) {
 		return;
 	}
+
+	// Code Modification - Decal Volumes
+	const decalInfo_t times = material->GetDecalInfo();
+	const decalRequest_t request = { entityHandle, idFixedWinding( winding ), projectionOrigin, parallel, fadeDepth, material, startTime,
+		startTime + times.stayTime + times.fadeTime, 0 };
+	decalVolumes.Note( request );
+	if ( idDecalVolumes::Enabled() && decalVolumes.BeginDecal( winding, projectionOrigin, parallel, fadeDepth, material, startTime, 0 ) ) {
+		if ( def->worldArea >= 0 ) {
+			decalVolumes.AddToLevel( this );
+		} else {
+			decalVolumes.AddToEntity( def );
+		}
+		if ( !R_HasTranslucentSurface( model ) ) {
+			return;
+		}
+		info.translucentOnly = true;
+	}
+	// End of Code Modification - Decal Volumes
 
 	// transform the bounding planes, fade planes and texture axis into local space
 	idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
@@ -833,6 +900,11 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 	if ( model->IsDynamicModel() != DM_CACHED ) {	// FIXME: probably should be MD5 only
 		return;
 	}
+	// Code Modification - Decal Volumes
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material ) ) {
+		return;
+	}
+	// End of Code Modification - Decal Volumes
 	// Code Modification - Render Thread
 	if ( R_RenderThread_Busy() ) {
 		pendingOverlay_t o;
@@ -967,6 +1039,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	tr.guiModel->EmitFullScreen();
 	tr.guiModel->Clear();
 
+	decalVolumes.FollowSwitch( this );	// Code Modification - Decal Volumes
 	R_FreeCarvedModels();	// Code Modification - Flesh Tearing: the bodies' old meshes, see idModelCarverLocal::Free
 
 	int startTime = Sys_Milliseconds();

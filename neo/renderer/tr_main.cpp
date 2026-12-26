@@ -1146,6 +1146,10 @@ void R_RenderView( viewDef_t *parms ) {
 	// lists
 	R_AddModelSurfaces();
 
+	// Code Modification - Decal Volumes: after the animated models got their joints
+	tr.viewDef->decalVolumes = static_cast<idRenderWorldLocal *>( parms->renderWorld )->decalVolumes.AddView( tr.viewDef );
+	// End of Code Modification - Decal Volumes
+
 	// Code Modification - Liquid Ripples: entities moving through the liquid surfaces just added
 	R_LiquidRipples_Update( tr.viewDef );
 	// End of Code Modification - Liquid Ripples

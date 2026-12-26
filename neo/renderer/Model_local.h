@@ -228,6 +228,11 @@ public:
 	bool						TracePose( const struct renderEntity_s *ent, const idVec3 &start, const idVec3 &end, const float radius,
 									struct localTrace_s &hit, const idMaterial *&hitShader, int &hitJoint ) const;
 
+	// Code Modification - Decal Volumes: blood on a body is stored on the rest pose, see DecalVolumes.h
+	void						RestJoint( int joint, float rows[12] ) const;		// in the space of the model
+	void						RestMeshes( idList<struct decalRestMesh_s> &list ) const;	// adds those of all meshes
+	// End of Code Modification - Decal Volumes
+
 private:
 	idList<idMD5Joint>			joints;
 	idList<idJointQuat>			defaultPose;
