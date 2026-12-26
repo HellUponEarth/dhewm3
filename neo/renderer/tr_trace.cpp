@@ -416,8 +416,7 @@ static localTrace_t R_LocalTraceAll( const idVec3 &start, const idVec3 &end, con
 
 #ifdef TEST_TRACE
 	trace_timer.Stop();
-	common->Printf( "testVerts:%i msec:%u
-", tri->numVerts, trace_timer.Milliseconds() );
+	common->Printf( "testVerts:%i msec:%u\n", tri->numVerts, trace_timer.Milliseconds() );
 #endif
 
 	return hit;

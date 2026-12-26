@@ -105,12 +105,12 @@ Flat field: no slope, rest height.
 ====================
 */
 void R_LiquidRipplesImage( idImage *image ) {
-	byte data[2][2][4];
+	byte data[2 * 2][4];
 	for ( int i = 0; i < 4; i++ ) {
-		data[0][i][0] = 128;
-		data[0][i][1] = 128;
-		data[0][i][2] = 128;
-		data[0][i][3] = 255;
+		data[i][0] = 128;
+		data[i][1] = 128;
+		data[i][2] = 128;
+		data[i][3] = 255;
 	}
 	image->GenerateImage( (byte *)data, 2, 2, TF_LINEAR, false, TR_CLAMP, TD_HIGH_QUALITY );
 }

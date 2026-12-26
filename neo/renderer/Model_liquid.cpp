@@ -70,15 +70,15 @@ Uses the same red/alpha layout as the engine's normal maps (see R_FlatNormalImag
 ====================
 */
 static void R_LiquidHeightFieldImage( idImage *image ) {
-	byte	data[2][2][4];
+	byte	data[2 * 2][4];
 	int		red = ( globalImages->image_useNormalCompression.GetInteger() == 1 ) ? 0 : 3;
 	int		alpha = ( red == 0 ) ? 3 : 0;
 
 	for ( int i = 0; i < 4; i++ ) {
-		data[0][i][red] = 128;
-		data[0][i][1] = 128;
-		data[0][i][2] = 255;
-		data[0][i][alpha] = ( red == 0 ) ? 255 : 128;	// rest height when the free channel holds the height
+		data[i][red] = 128;
+		data[i][1] = 128;
+		data[i][2] = 255;
+		data[i][alpha] = ( red == 0 ) ? 255 : 128;	// rest height when the free channel holds the height
 	}
 	image->GenerateImage( (byte *)data, 2, 2, TF_LINEAR, false, TR_REPEAT, TD_HIGH_QUALITY );
 }
