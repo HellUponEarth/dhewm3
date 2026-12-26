@@ -20,6 +20,7 @@ nothing made by id Software is shipped with the engine.
   source code is always available from this repository.
 * Third-party libraries keep their own licenses. Examples are SDL2, OpenAL Soft, Dear ImGui and
   Vulkan headers, and the Real-ESRGAN weights (BSD-3-Clause), which the tool downloads.
+* The MPEG-1 decoder in `neo/libs/pl_mpeg` is Dominic Szablewski's, under the MIT license (stated in the file).
 * The FSR 3.1 shader headers in `neo/libs/fsr3upscaler` are AMD's, under the MIT license (`LICENSE.txt` there).
 * The README's LICENSE section lists the id Software additional terms, the code excluded from
   the GPL and the bundled third-party code.

@@ -441,6 +441,13 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 	int rowBytes = VK_AlignUp( rowPixels * comps * compBytes, vkUnpackAlignment );
 
 	const byte *src = (const byte *)pixels;
+	if ( format == GL_RGBA && compBytes == 1 ) {
+		// most pictures, and every frame of a video, are in the right order already
+		for ( int y = 0; y < h * d; y++ ) {
+			memcpy( out + (size_t)y * w * 4, src + (size_t)y * rowBytes, (size_t)w * 4 );
+		}
+		return;
+	}
 	for ( int z = 0; z < d; z++ ) {
 		for ( int y = 0; y < h; y++ ) {
 			const byte *row = src + ( z * h + y ) * rowBytes;
