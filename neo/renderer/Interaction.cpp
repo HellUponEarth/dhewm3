@@ -976,6 +976,15 @@ void idInteraction::AddActiveInteraction( void ) {
 		// use the light scissor rectangle
 		shadowScissor = vLight->scissorRect;
 
+	// Code Modification - Visible Shadow Casters: the frustum tests below find out whether the shadow of something out of
+	// view reaches the view. What is in view is in the ray tracing scene anyway and its shadow starts in view, so
+	// a crowd paid for them once per monster and light without any effect.
+	} else if ( !vEntity->scissorRect.IsEmpty() && r_useInteractionScissors.GetInteger() > 0 && !r_showInteractionScissors.GetInteger()
+		&& !r_showInteractionFrustums.GetInteger() ) {
+
+		shadowScissor = vLight->scissorRect;
+
+	// End of Code Modification - Visible Shadow Casters
 	} else {
 
 		// try to cull the interaction

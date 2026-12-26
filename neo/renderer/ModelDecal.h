@@ -137,6 +137,16 @@ private:
 	int							maxDecalId;
 	// End of Code Modification - Dense Mesh Decals
 
+	// Code Modification - Kept Decals: see AddDecalDrawSurfs()
+	struct keptDecals_s *		kept;			// only the head of a chain has them
+	int							revision;		// of everything that is drawn: never used twice, so a new link can't pass for a freed one
+
+	void						Changed( void );
+	bool						IsFading( int time ) const;
+	static bool					AddKeptDrawSurfs( idRenderModelDecal *decals, struct viewEntity_s *space );
+	static void					KeepBatch( idRenderModelDecal *decals, const idMaterial *material, const srfTriangles_t *batch );
+	// End of Code Modification - Kept Decals
+
 								// Fades the vertex colors of the triangles past their stay time.
 	void						UpdateFade( int time );
 	// End of Code Modification - Decal Batching

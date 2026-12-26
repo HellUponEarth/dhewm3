@@ -41,6 +41,29 @@ If you have questions concerning this license or the applicable additional terms
 // clamp
 // }
 
+// Code Modification - Kept Decals
+static idCVar r_keepDecals( "r_keepDecals", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"blood stains and bullet holes that no longer change stay on the graphics card. 0 = copy all of them again in every frame" );
+
+const int KEEP_DECALS_AFTER = 30;	// frames without a change: while blood still lands, every change would be a new upload
+const int MAX_KEPT_DECALS = 16;		// materials, as many as a batch has
+
+struct keptDecals_s {
+	uint64_t			stamp;			// of the chain the batches were made from
+	int					sinceFrame;		// tr.frameCount when the chain got this stamp
+	int					num;
+	const idMaterial *	materials[MAX_KEPT_DECALS];
+	srfTriangles_t *	tris[MAX_KEPT_DECALS];
+
+	void				FreeBatches( void ) {
+							for ( int i = 0; i < num; i++ ) {
+								R_FreeStaticTriSurf( tris[i] );		// once no frame draws it any more
+							}
+							num = 0;
+						}
+};
+// End of Code Modification - Kept Decals
+
 /*
 ==================
 idRenderModelDecal::idRenderModelDecal
@@ -56,6 +79,10 @@ idRenderModelDecal::idRenderModelDecal( void ) {
 	lastFadeCheckTime = -1;		// Code Modification - Decal Batching
 	minDecalId = 0x7fffffff;	// Code Modification - Dense Mesh Decals
 	maxDecalId = 0;
+	// Code Modification - Kept Decals
+	kept = NULL;
+	Changed();
+	// End of Code Modification - Kept Decals
 }
 
 /*
@@ -64,6 +91,12 @@ idRenderModelDecal::~idRenderModelDecal
 ==================
 */
 idRenderModelDecal::~idRenderModelDecal( void ) {
+	// Code Modification - Kept Decals
+	if ( kept ) {
+		kept->FreeBatches();
+		delete kept;
+	}
+	// End of Code Modification - Kept Decals
 }
 
 /*
@@ -347,6 +380,7 @@ bool idRenderModelDecal::Reserve( const decalProjectionInfo_t &localInfo, int nu
 		target->oldestStartTime = localInfo.startTime;
 	}
 	target->material = localInfo.material;
+	target->Changed();	// Code Modification - Kept Decals
 	target->minDecalId = Min( target->minDecalId, localInfo.decalId );
 	target->maxDecalId = Max( target->maxDecalId, localInfo.decalId );
 	return true;
@@ -713,6 +747,7 @@ idRenderModelDecal *idRenderModelDecal::RemoveFadedDecals( idRenderModelDecal *d
 
 			d->tri.numIndexes = newNumIndexes;
 			d->oldestStartTime = oldest;
+			d->Changed();	// Code Modification - Kept Decals
 
 			memset( inUse, 0, sizeof( inUse ) );
 			for ( i = 0; i < d->tri.numIndexes; i++ ) {
@@ -767,6 +802,8 @@ void idRenderModelDecal::UpdateFade( int time ) {
 	if ( time - oldestStartTime <= decalInfo.stayTime ) {
 		return;
 	}
+
+	Changed();	// Code Modification - Kept Decals
 
 	// set vertex colors and remove faded triangles
 	for ( i = 0 ; i < tri.numIndexes ; i += 3 ) {
@@ -835,6 +872,83 @@ void idRenderModelDecal::AddDecalDrawSurf( viewEntity_t *space ) {
 	R_MarkProjectedDecal( newTri );	// Code Modification - Decal Order
 }
 
+// Code Modification - Kept Decals: a room after a fight has thousands of stains, and each frame copied the vertexes of all of
+// them four times on the way to the graphics card. A chain that didn't change for half a second gets a surface of its own
+// per material, which is uploaded once like the level itself. Costs the memory of one more copy of the vertexes.
+void idRenderModelDecal::Changed( void ) {
+	static int lastRevision = 0;	// decals are only made and drawn on the main thread
+	revision = ++lastRevision;
+}
+
+bool idRenderModelDecal::IsFading( int time ) const {
+	return material != NULL && time - oldestStartTime > material->GetDecalInfo().stayTime;
+}
+
+// true = drawn. Otherwise the batches made in this frame may be kept if decals->kept is there and has none
+bool idRenderModelDecal::AddKeptDrawSurfs( idRenderModelDecal *decals, viewEntity_t *space ) {
+	if ( !r_keepDecals.GetBool() ) {
+		if ( decals->kept ) {
+			decals->kept->FreeBatches();
+			decals->kept->stamp = 0;
+		}
+		return false;
+	}
+	uint64_t stamp = 14695981039346656037ull;
+	const int time = tr.viewDef->renderView.time;
+	for ( const idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
+		if ( d->tri.numIndexes == 0 || d->material == NULL ) {
+			continue;
+		}
+		if ( d->IsFading( time ) ) {
+			stamp = 0;
+			break;
+		}
+		stamp = ( stamp ^ (uint32_t)d->revision ) * 1099511628211ull;
+	}
+	if ( !decals->kept ) {
+		decals->kept = new keptDecals_s;
+		memset( (void *)decals->kept, 0, sizeof( keptDecals_s ) );
+	}
+	keptDecals_s &kept = *decals->kept;
+	if ( stamp == 0 || kept.stamp != stamp ) {
+		kept.FreeBatches();
+		kept.stamp = stamp;
+		kept.sinceFrame = tr.frameCount;
+		return false;
+	}
+	if ( kept.num == 0 ) {
+		return false;
+	}
+	for ( int i = 0; i < kept.num; i++ ) {
+		srfTriangles_t *tri = kept.tris[i];
+		if ( !tri->ambientCache ) {		// purged
+			vertexCache.Alloc( tri->verts, tri->numVerts * sizeof( idDrawVert ), &tri->ambientCache );
+			if ( !tri->ambientCache ) {
+				continue;
+			}
+		}
+		vertexCache.Touch( tri->ambientCache );
+		R_AddDrawSurf( tri, space, &space->entityDef->parms, kept.materials[i], space->scissorRect );
+		R_MarkProjectedDecal( tri );
+	}
+	return true;
+}
+
+void idRenderModelDecal::KeepBatch( idRenderModelDecal *decals, const idMaterial *material, const srfTriangles_t *batch ) {
+	keptDecals_s &kept = *decals->kept;
+	srfTriangles_t *tri = R_AllocStaticTriSurf();
+	tri->numVerts = batch->numVerts;
+	tri->numIndexes = batch->numIndexes;
+	tri->bounds = batch->bounds;
+	R_AllocStaticTriSurfVerts( tri, tri->numVerts );
+	R_AllocStaticTriSurfIndexes( tri, tri->numIndexes );
+	memcpy( (void *)tri->verts, (const void *)batch->verts, tri->numVerts * sizeof( idDrawVert ) );
+	memcpy( tri->indexes, batch->indexes, tri->numIndexes * sizeof( glIndex_t ) );
+	kept.materials[kept.num] = material;
+	kept.tris[kept.num++] = tri;
+}
+// End of Code Modification - Kept Decals
+
 /*
 =====================
 idRenderModelDecal::AddDecalDrawSurfs
@@ -851,6 +965,13 @@ void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEnti
 	int numIndexes[MAX_BATCH_MATERIALS];
 	int numMaterials = 0;
 	const int time = tr.viewDef->renderView.time;
+
+	// Code Modification - Kept Decals
+	if ( !decals || AddKeptDrawSurfs( decals, space ) ) {
+		return;
+	}
+	bool keep = r_keepDecals.GetBool() && decals->kept->stamp != 0 && tr.frameCount - decals->kept->sinceFrame >= KEEP_DECALS_AFTER;
+	// End of Code Modification - Kept Decals
 
 	// fade, and count each material's vertexes and indexes
 	for ( idRenderModelDecal *d = decals; d; d = d->nextDecal ) {
@@ -872,6 +993,8 @@ void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEnti
 		numVerts[m] += d->tri.numVerts;
 		numIndexes[m] += d->tri.numIndexes;
 	}
+
+	keep = keep && numMaterials < MAX_BATCH_MATERIALS;	// Code Modification - Kept Decals: a full table may have left some out
 
 	// Code Modification - Decal Order: materials in a fixed order. They were drawn in the order they first
 	// appear in the chain, which changes when the oldest link fades away, so overlapping decals of
@@ -909,6 +1032,11 @@ void idRenderModelDecal::AddDecalDrawSurfs( idRenderModelDecal *decals, viewEnti
 		}
 		newTri->verts = verts;
 		newTri->indexes = indexes;
+		// Code Modification - Kept Decals: drawn from the next frame on
+		if ( keep ) {
+			KeepBatch( decals, materials[m], newTri );
+		}
+		// End of Code Modification - Kept Decals
 		newTri->ambientCache = vertexCache.AllocFrameTemp( verts, numVerts[m] * sizeof( idDrawVert ) );
 		R_AddDrawSurf( newTri, space, &space->entityDef->parms, materials[m], space->scissorRect );
 		R_MarkProjectedDecal( newTri );	// Code Modification - Decal Order
