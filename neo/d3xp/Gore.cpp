@@ -30,6 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
+#include "BloodTracks.h"
 
 // Code Modification - Gore: see Gore.h
 
@@ -83,6 +84,7 @@ bool idGoreManager::Enabled( void ) {
 void idGoreManager::Clear( void ) {
 	runs.Clear();
 	bloodFluid.Clear();
+	bloodTracks.Clear();
 }
 
 float idGoreManager::Amount( void ) const {
@@ -283,6 +285,9 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 	if ( splat ) {
 		decalsThisFrame++;
 		gameLocal.ProjectDecal( pos, -normal, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
+		if ( down > 0.7f ) {
+			bloodTracks.AddBlood( pos, size * 0.3f, idMath::ClampFloat( 0.2f, 1.0f, size / 24.0f ), kind );	// feet get wet here
+		}
 	}
 }
 
@@ -383,5 +388,6 @@ void idGoreManager::Think( void ) {
 	decalsThisFrame = 0;
 	ThinkRuns();
 	bloodFluid.Think();
+	bloodTracks.Think();
 }
 // End of Code Modification - Gore
