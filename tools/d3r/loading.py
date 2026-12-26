@@ -6,7 +6,7 @@ whatever remade textures and models are installed, and makes the loading screens
   shots      starts the game, loads every level once, puts the camera where id's picture was taken and saves a
              screenshot. The game closes itself. About half a minute a level; don't touch mouse or keyboard
   pack       pictures and guis into <game>/D3R/zz_d3r_loading.pk4. The screens that show a painting instead of
-             a level (hell, the UAC logo) get id's painting x4 (Real-ESRGAN)
+             a level (hell) get id's painting x4 (Real-ESRGAN)
 
     py -3 -m pip install numpy "pillow>=11.2" onnx onnxruntime-directml
     py -3 loading.py shots --game "D:/GOGGames/DOOM 3" --work F:/d3r_work/loading
@@ -46,7 +46,7 @@ CAMERAS = {
     "alphalabs2": (-2025, 1815.6, -459.4, -1.06, -55.24, 89.9),
     "alphalabs3": (1449.4, -1579.9, -241.4, 4.81, 117.24, 64.9),
     "alphalabs4": (-626.5, -1071.4, -138.2, 3.45, -94.66, 65.2),
-    "caverns1": (900, 1090, 305, 6, -97, 80.2),
+    "caverns1": (943, 966, 318, 6.6, -101, 89.6),
     "caverns2": (162.1, -440, -1385.3, 2.09, 25.85, 60, "trigger light_165", "trigger light_221", "trigger light_223", "trigger light_166", "trigger light_168"),
     "comm1": (-106.5, 2517.2, 1022.8, -43.29, 40.49, 74.4),
     "commoutside": (-7574.8, 391.4, 349.8, 16.2, -145.22, 65.1),
@@ -126,7 +126,7 @@ s_constantAmplitude 1
 SETTLE = 600        # --settle: frames between arriving at a spot and the shot: textures stream in, bounce light and smoke build up
 SERIES = 3          # shots of each spot at each exposure, a second apart: many lamps flicker, the brightest one counts
 EXPOSURES = (None, 1.2, 1.8, 2.7, 4)    # r_vkExposure: the player's own look first, then brighter. See picture()
-ARTWORK = {"hell1": 4 / 3, "pdtempa": 16 / 9}      # paintings; pdtempa runs to the edges, so it is shown zoomed in
+PAINTING = 4 / 3    # shape of hell1, a painting instead of a shot (the game never shows the one of generic.gui)
 FAR = 1400          # how far bars reach past the right edge of the 4:3 area, enough for a 32:9 screen
 
 
@@ -303,12 +303,10 @@ def build(a, base, both):
         for name in ROE_CAMERAS:
             level(both, name)
     net = esrgan.Upscaler4x(esrgan.prepare("x4plus", a.work), tile=128, device=a.device)
-    for name, gui in (("hell1", "hell1"), ("pdtempa", "generic")):
-        big = upscale(net, base.image("guis/assets/splash/%s.tga" % name))
-        files["guis/assets/splash/%s.tga" % name] = tga(fade_sides(big) if ARTWORK[name] < 1.5 else big)
-        files["guis/map/%s.gui" % gui] = wide_loading(base.read("guis/map/%s.gui" % gui), ARTWORK[name])
+    files["guis/assets/splash/hell1.tga"] = tga(fade_sides(upscale(net, base.image("guis/assets/splash/hell1.tga"))))
+    files["guis/map/hell1.gui"] = wide_loading(base.read("guis/map/hell1.gui"), PAINTING)
     if both and "guis/map/hell.gui" in both.files:
-        files["guis/map/hell.gui"] = wide_loading(both.read("guis/map/hell.gui"), ARTWORK["hell1"])
+        files["guis/map/hell.gui"] = wide_loading(both.read("guis/map/hell.gui"), PAINTING)
     return files
 
 
