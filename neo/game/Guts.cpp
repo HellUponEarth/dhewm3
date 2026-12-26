@@ -34,6 +34,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Tear.h"
 #include "Guts.h"
 #include "GoreSounds.h"
+#include "BloodTracks.h"
 
 // Code Modification - Guts: rope physics for the intestines, see Guts.h
 
@@ -546,6 +547,10 @@ void idGutStrand::Think( void ) {
 		if ( stillFrames < GUT_STILL_FRAMES ) {
 			Simulate( pinned, wound );
 			Pose();
+			// a few spots of the strand leave smears where they drag over the floor
+			for ( int i = 6; i < NUM_NODES; i += 6 ) {
+				bloodTracks.Drag( this, i, nodes[i], 5.0f, true );
+			}
 		} else if ( !pinned ) {
 			BecomeInactive( TH_THINK );
 		}

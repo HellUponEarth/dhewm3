@@ -31,6 +31,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Tear.h"
 #include "WoundReact.h"
 #include "GoreSounds.h"
+#include "BloodTracks.h"
 
 static idCVar g_woundReact( "g_woundReact", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"monsters hold their wounds, limp, and crawl without legs; 0 = original animations only, and losing a leg kills" );
@@ -880,6 +881,11 @@ void idWoundReact::PoseCrawl( float dt ) {
 
 	for ( int i = 0; i < SIDES; i++ ) {
 		PoseLeg( i, weight );
+	}
+
+	if ( fall >= 1.0f ) {
+		// what is left of the legs bleeds along the floor
+		bloodTracks.Drag( owner, 0, modelOrigin + idVec3( CRAWL_HIP_X, 0.0f, floorBack ) * modelAxis, 15.0f, true );
 	}
 
 	for ( int i = 0; i < SIDES; i++ ) {

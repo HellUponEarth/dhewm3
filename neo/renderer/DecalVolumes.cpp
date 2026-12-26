@@ -445,7 +445,7 @@ skin, in the rest pose of the model. The skin under it stretches and bends with 
 the traces work from the joints, so this never waits for the render thread.
 ====================
 */
-bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material ) {
+bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2], const idMaterial *material, int startTime ) {
 	if ( R_DecalVolumeMode( material ) == DECALMODE_NONE || !def->parms.joints ) {
 		return false;
 	}
@@ -467,6 +467,9 @@ bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2],
 	const float reach = bounds.GetRadius() + ( bounds.GetCenter() ).Length() + 64.0f;
 	const float halfDepth = idMath::ClampFloat( 1.0f, 32.0f, 0.5f / Max( lengthS, lengthT ) );
 	const uint32_t order = ++lastOrder;
+	const uint32_t flags = ( startTime > 0 ? DECAL_DRIES : 0 ) | ( def->parms.weaponDepthHack ? DECAL_WEAPON : 0 );
+	const decalInfo_t times = material->GetDecalInfo();
+	const int endTime = startTime > 0 ? startTime + times.stayTime + times.fadeTime : NEVER_ENDS;
 	// the middle may go past the body, or through a hole in it, while the stain does not
 	static const float places[5][2] = { { 0.5f, 0.5f }, { 0.3f, 0.5f }, { 0.7f, 0.5f }, { 0.5f, 0.3f }, { 0.5f, 0.7f } };
 	const idVec3 gradientS = axis[0].Normal() * ( 1.0f / ( lengthS * lengthS ) ), gradientT = axis[1].Normal() * ( 1.0f / ( lengthT * lengthT ) );
@@ -505,8 +508,8 @@ bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2],
 					to[i][c] = rows[i][0] * restToPose[c] + rows[i][1] * restToPose[4 + c] + rows[i][2] * restToPose[8 + c] + ( c == 3 ? rows[i][3] : 0.0f );
 				}
 			}
-			volume.info = (uint32_t)slot | DECAL_NO_TIME | ( 16384u << 16 );
-			volume.startTime = 0;
+			volume.info = (uint32_t)slot | DECAL_BODY | flags | ( 16384u << 16 );
+			volume.startTime = startTime;
 			volume.order = order;
 			volume.receiver = (uint32_t)def->index + 1;
 
@@ -521,7 +524,7 @@ bool idDecalVolumes::AddToBody( idRenderEntityLocal *def, const idPlane axis[2],
 				}
 			}
 			box.space = (uint32_t)space;
-			slots[Add( volume, box, def->index, NEVER_ENDS, 0 )].body = true;
+			slots[Add( volume, box, def->index, endTime, 0 )].body = true;
 		}
 	}
 
