@@ -554,9 +554,19 @@ bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const 
 idTearManager::Test
 ================
 */
-void idTearManager::Test( idEntity *target, float amount ) {
+void idTearManager::Test( idEntity *target, float amount, const char *jointName ) {
 	idVec3 start, end;
-	if ( target ) {
+	idAnimatedEntity *body = target && target->IsType( idAnimatedEntity::Type ) ? static_cast<idAnimatedEntity *>( target ) : NULL;
+	const jointHandle_t joint = body ? body->GetAnimator()->GetJointHandle( jointName ) : INVALID_JOINT;
+	idVec3 far;
+	idMat3 axis;
+	if ( joint != INVALID_JOINT && body->GetJointWorldTransform( joint, gameLocal.time, end, axis ) &&
+		body->GetJointWorldTransform( body->GetAnimator()->GetFirstChild( joint ), gameLocal.time, far, axis ) ) {
+		// the middle of that bone, from the front
+		end = ( end + far ) * 0.5f;
+		start = end + target->GetRenderEntity()->axis[0] * 64.0f;
+		end += end - start;
+	} else if ( target ) {
 		// from a random side at a random height
 		const idBounds &bounds = target->GetPhysics()->GetAbsBounds();
 		const float angle = gameLocal.random.RandomFloat() * idMath::TWO_PI;
@@ -1430,6 +1440,20 @@ void idTearManager::LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir
 		bleeding.LimbLost( static_cast<idActor *>( ent ) );
 	}
 	KillBy( ent, dir, (jointHandle_t)child );
+	PartLost( ent, (jointHandle_t)child, dir );
+}
+
+/*
+================
+idTearManager::PartLost
+
+A living monster reacts to it, see WoundReact.h.
+================
+*/
+void idTearManager::PartLost( idAFEntity_Base *ent, jointHandle_t joint, const idVec3 &dir ) {
+	if ( ent->IsType( idAI::Type ) && ent->health > 0 ) {
+		static_cast<idAI *>( ent )->WoundReact().PartLost( BaseJoint( ent, joint ), dir );
+	}
 }
 
 // "|a|b|" lists of body names; names can contain spaces
@@ -1809,6 +1833,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	bloodFluid.AddWound( wound );
 	bloodFluid.Burst( cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
 	goreManager.AddTrail( piece, 8.0f );
+	PartLost( ent, (jointHandle_t)cut.child, dir );
 	ent->UpdateVisuals();
 	if ( g_tearDebug.GetBool() ) {
 		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),

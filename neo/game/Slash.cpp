@@ -427,6 +427,10 @@ bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle
 	if ( !ent->IsType( idActor::Type ) || ent->health <= 0 || Zone( ent, joint ) == ZONE_ARM ) {
 		return true;
 	}
+	// on the ground without a leg it can still crawl
+	if ( ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesLoss( BaseJoint( ent, joint ) ) ) {
+		return true;
+	}
 	idActor *actor = static_cast<idActor *>( ent );
 	const idRenderModel *model = ent->GetRenderEntity()->hModel;
 	idEntity *attacker = Body( ent ).attacker.GetEntity();

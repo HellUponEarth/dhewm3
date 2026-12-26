@@ -2494,6 +2494,15 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
 	// End of Code Modification - Bleed Damage
+	// Code Modification - Wound Reactions
+	CVarOption( "g_woundReact", "Monsters Hold Their Wounds and Limp", OT_BOOL ),
+	CVarOption( "g_crawl", "Monsters Crawl On Without Legs (off = losing a leg kills)", OT_BOOL ),
+	CVarOption( "g_crawlHalf", "Monsters Cut in Two That Crawl On (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
+	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),

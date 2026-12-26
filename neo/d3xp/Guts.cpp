@@ -233,6 +233,9 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		oldest->PostEventMS( &EV_Remove, 0 );
 	}
 	goreManager.GutSpill( actor, joint, origin, dir );
+	if ( actor->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( actor )->WoundReact().GutsOut( joint );
+	}
 }
 
 /*
