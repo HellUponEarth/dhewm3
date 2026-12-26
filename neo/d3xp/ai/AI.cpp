@@ -1730,6 +1730,19 @@ void idAI::StopMove( moveStatus_t status ) {
 
 /*
 =====================
+idAI::NoWayToGoal
+
+Gives up a move that can't be made. Always returns false, for the functions that start one.
+=====================
+*/
+bool idAI::NoWayToGoal( void ) {
+	StopMove( MOVE_STATUS_DEST_UNREACHABLE );
+	AI_DEST_UNREACHABLE = true;
+	return false;
+}
+
+/*
+=====================
 idAI::FaceEnemy
 
 Continually face the enemy's last known position.  MoveDone is always true in this case.
@@ -1858,9 +1871,7 @@ bool idAI::MoveToEnemy( void ) {
 
 	if ( ReachedPos( lastVisibleReachableEnemyPos, MOVE_TO_ENEMY ) ) {
 		if ( !ReachedPos( lastVisibleEnemyPos, MOVE_TO_ENEMY ) || !AI_ENEMY_VISIBLE ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 		StopMove( MOVE_STATUS_DONE );
 		return true;
@@ -1891,9 +1902,7 @@ bool idAI::MoveToEnemy( void ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1961,9 +1970,7 @@ bool idAI::MoveToEntity( idEntity *ent ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1997,9 +2004,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -2016,9 +2021,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 
 	idAASFindAreaOutOfRange findGoal( pos, range );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( goal.origin, move.moveCommand ) ) {
@@ -2054,9 +2057,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -2073,9 +2074,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 
 	idAASFindAttackPosition findGoal( this, physicsObj.GetGravityAxis(), ent, pos, missileLaunchOffset[ attack_anim ] );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= goal.origin;
@@ -2116,16 +2115,12 @@ bool idAI::MoveToPosition( const idVec3 &pos ) {
 
 		areaNum	= PointReachableAreaNum( physicsObj.GetOrigin() );
 		if ( !PathToGoal( path, areaNum, physicsObj.GetOrigin(), move.toAreaNum, org ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
 	if ( !move.toAreaNum && !NewWanderDir( org ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= org;
@@ -2153,9 +2148,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 	idBounds		bounds;
 
 	if ( !aas || !entity ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -2166,9 +2159,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 
 	idAASFindCover findCover( hideFromPos );
 	if ( !aas->FindNearestGoal( hideGoal, areaNum, org, hideFromPos, travelFlags, &obstacle, 1, findCover ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( hideGoal.origin, move.moveCommand ) ) {
@@ -2229,9 +2220,7 @@ bool idAI::WanderAround( void ) {
 
 	move.moveDest = physicsObj.GetOrigin() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 256.0f;
 	if ( !NewWanderDir( move.moveDest ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveCommand	= MOVE_WANDER;
@@ -2973,6 +2962,44 @@ void idAI::DeadMove( void ) {
 
 /*
 =====================
+idAI::FinishGroundMove
+
+What walking and sliding do once the physics have run: hit or kick what is in the way, touch triggers.
+=====================
+*/
+void idAI::FinishGroundMove( const idVec3 &oldorigin ) {
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
+	}
+
+	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
+		DirectDamage( attack, enemy.GetEntity() );
+	} else {
+		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
+		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
+			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
+		}
+	}
+
+	BlockedFailSafe();
+
+	AI_ONGROUND = physicsObj.OnGround();
+
+	idVec3 org = physicsObj.GetOrigin();
+	if ( oldorigin != org ) {
+		TouchTriggers();
+	}
+
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
+		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
+		DrawRoute();
+	}
+}
+
+/*
+=====================
 idAI::AnimMove
 =====================
 */
@@ -3043,34 +3070,7 @@ void idAI::AnimMove( void ) {
 
 	RunPhysics();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
-	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	FinishGroundMove( oldorigin );
 }
 
 /*
@@ -3169,34 +3169,7 @@ void idAI::SlideMove( void ) {
 	}
 	Turn();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
-	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	FinishGroundMove( oldorigin );
 }
 
 /*

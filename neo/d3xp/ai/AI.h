@@ -508,6 +508,7 @@ protected:
 	void					FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos );
 	// End of Code Modification - Entity Component System
 	void					DeadMove( void );
+	void					FinishGroundMove( const idVec3 &oldorigin );
 	void					AnimMove( void );
 	void					SlideMove( void );
 	void					AdjustFlyingAngles( void );
@@ -537,6 +538,7 @@ protected:
 
 	// movement control
 	void					StopMove( moveStatus_t status );
+	bool					NoWayToGoal( void );
 	bool					FaceEnemy( void );
 	bool					FaceEntity( idEntity *ent );
 	bool					DirectMoveToPosition( const idVec3 &pos );

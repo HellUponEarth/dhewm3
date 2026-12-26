@@ -7448,13 +7448,33 @@ void idPlayer::StartFxOnBone( const char *fx, const char *bone ) {
 
 /*
 ==============
+idPlayer::UpdateHeadAndShadows
+
+The player's own view shows neither the shadow of the body nor shadows from the muzzle flash.
+==============
+*/
+void idPlayer::UpdateHeadAndShadows( void ) {
+	const int hideShadowIn = ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) ? 0 : entityNumber + 1;
+
+	renderEntity.suppressShadowInViewID = hideShadowIn;
+	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+
+	if ( head.GetEntity() ) {
+		renderEntity_t *headRenderEnt = head.GetEntity()->GetRenderEntity();
+		headRenderEnt->customSkin = influenceSkin;
+		headRenderEnt->suppressShadowInViewID = hideShadowIn;
+		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
+	}
+}
+
+/*
+==============
 idPlayer::Think
 
 Called every tic for each player
 ==============
 */
 void idPlayer::Think( void ) {
-	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
 
@@ -7655,36 +7675,7 @@ void idPlayer::Think( void ) {
 #endif
 	}
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !g_stopTime.GetBool() ) {
 		UpdateAnimation();
@@ -9449,7 +9440,6 @@ idPlayer::ClientPredictionThink
 ================
 */
 void idPlayer::ClientPredictionThink( void ) {
-	renderEntity_t *headRenderEnt;
 
 	oldFlags = usercmd.flags;
 	oldButtons = usercmd.buttons;
@@ -9547,36 +9537,7 @@ void idPlayer::ClientPredictionThink( void ) {
 
 	UpdateDeathSkin( false );
 
-	if ( head.GetEntity() ) {
-		headRenderEnt = head.GetEntity()->GetRenderEntity();
-	} else {
-		headRenderEnt = NULL;
-	}
-
-	if ( headRenderEnt ) {
-		if ( influenceSkin ) {
-			headRenderEnt->customSkin = influenceSkin;
-		} else {
-			headRenderEnt->customSkin = NULL;
-		}
-	}
-
-	if ( gameLocal.isMultiplayer || g_showPlayerShadow.GetBool() ) {
-		renderEntity.suppressShadowInViewID	= 0;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = 0;
-		}
-	} else {
-		renderEntity.suppressShadowInViewID	= entityNumber+1;
-		if ( headRenderEnt ) {
-			headRenderEnt->suppressShadowInViewID = entityNumber+1;
-		}
-	}
-	// never cast shadows from our first-person muzzle flashes
-	renderEntity.suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	if ( headRenderEnt ) {
-		headRenderEnt->suppressShadowInLightID = LIGHTID_VIEW_MUZZLE_FLASH + entityNumber;
-	}
+	UpdateHeadAndShadows();
 
 	if ( !gameLocal.inCinematic ) {
 		UpdateAnimation();

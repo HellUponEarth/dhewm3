@@ -770,6 +770,7 @@ private:
 	void					Move( void );
 	void					UpdatePowerUps( void );
 	void					UpdateDeathSkin( bool state_hitch );
+	void					UpdateHeadAndShadows( void );
 	void					ClearPowerup( int i );
 	void					SetSpectateOrigin( void );
 
