@@ -335,9 +335,11 @@ void idWoundReact::Hold( jointHandle_t joint, const idVec3 &localOrigin, int wha
 		Joint( arms[i].lower, elbow, axis );
 		Joint( arms[i].end, hand, axis );
 		const float dist = ( spot - origin ).Length();
+		// what is left of the other arm is raised to meet the hand, see PoseHands()
+		const float far = Below( joint, arms[!i].upper ) ? 2.0f : 1.2f;
 		// nobody reaches the middle of the own back
 		const bool behind = spot.x < origin.x - 5.0f && !Below( joint, arms[!i].upper );
-		if ( dist < bestDist && !behind && dist < ( ( elbow - origin ).Length() + ( hand - elbow ).Length() ) * 1.2f ) {
+		if ( dist < bestDist && !behind && dist < ( ( elbow - origin ).Length() + ( hand - elbow ).Length() ) * far ) {
 			best = i;
 			bestDist = dist;
 		}
@@ -630,6 +632,22 @@ void idWoundReact::SetTurns( void ) {
 
 /*
 ================
+Elbow
+
+Where the middle joint of a limb goes when its end is at this place, bent towards the pole.
+================
+*/
+static idVec3 Elbow( const idVec3 &shoulder, const idVec3 &end, const idVec3 &pole, float len0, float len1 ) {
+	idVec3 way = end - shoulder;
+	const float reach = idMath::ClampFloat( idMath::Fabs( len0 - len1 ) + 0.5f, ( len0 + len1 ) * 0.985f, way.Normalize() );
+	idVec3 bend = pole - way * ( pole * way );
+	bend.Normalize();
+	const float along = ( reach * reach + len0 * len0 - len1 * len1 ) / ( 2.0f * reach );
+	return shoulder + way * along + bend * idMath::Sqrt( Max( len0 * len0 - along * along, 0.0f ) );
+}
+
+/*
+================
 idWoundReact::Reach
 
 Two bones, one bend: puts the end of the limb at target. pole: where the elbow points. Only turns the two joints from
@@ -662,8 +680,7 @@ void idWoundReact::Reach( const limb_t &limb, const idVec3 &wanted, const idVec3
 	if ( bend.Normalize() < 0.01f ) {
 		bend = goal;
 	}
-	const float along = ( reach * reach + len0 * len0 - len1 * len1 ) / ( 2.0f * reach );
-	const idVec3 newElbow = shoulder + way * along + bend * idMath::Sqrt( Max( len0 * len0 - along * along, 0.0f ) );
+	const idVec3 newElbow = Elbow( shoulder, shoulder + way * reach, bend, len0, len1 );
 	const idVec3 newHand = shoulder + way * reach;
 
 	const idMat3 turnUpper = Between( elbow - shoulder, newElbow - shoulder );
@@ -691,23 +708,47 @@ void idWoundReact::PoseHands( float dt ) {
 		if ( h.weight <= 0.0f || h.joint == INVALID_JOINT ) {
 			continue;
 		}
-		idVec3 shoulder, spot;
+		idVec3 shoulder, other, spot;
 		idMat3 axis;
+		Joint( arms[i].upper, shoulder, axis );
+		Joint( arms[!i].upper, other, axis );
+		const float side = shoulder.y > other.y ? 1.0f : -1.0f;
+		const float width = idMath::Fabs( shoulder.y - other.y );
+		if ( h.holds == HOLD_STUMP && Below( h.joint, arms[!i].upper ) ) {
+			// hanging down it is out of reach: the rest of that arm comes up in front of the belly
+			idVec3 elbow, end;
+			Joint( arms[!i].lower, elbow, axis );
+			Joint( arms[!i].end, end, axis );
+			const float length = ( elbow - other ).Length() + ( end - elbow ).Length();
+			Reach( arms[!i], other + idVec3( length * 0.6f, side * width * 0.3f, length * -0.45f ), idVec3( -0.3f, -side * 0.8f, -0.6f ), Smooth( h.weight ) );
+			SetTurns();
+			hands[!i].posed = true;
+		}
 		Joint( h.joint, spot, axis );
 		spot += h.localOrigin * axis;
-		Joint( arms[i].upper, shoulder, axis );
-		// the joint is the wrist: the palm is on the wound when the wrist stops short of it
-		idVec3 way = spot - shoulder;
-		way.Normalize();
-		spot += idVec3( 2.0f, 0.0f, 0.0f ) - way * 5.0f;
+		// elbows out and down
+		poles[i].Set( -0.3f, side * 0.8f, -0.6f );
+		spot.x += 2.0f;
+		if ( ( spot.y - ( shoulder.y + other.y ) * 0.5f ) * side < 0.0f ) {
+			// to the other side: around the chest, not through it
+			spot.x = Max( spot.x, Max( shoulder.x, other.x ) + Min( width * 0.45f, 6.0f ) );
+			poles[i].Set( 0.6f, side * 0.4f, -0.7f );
+		}
+		// The joint is the wrist, the palm is what has to be on the wound: the wrist stops short of it by the length of
+		// a hand, in the direction the forearm will have. Claws are longer, like the arms they are on.
+		idVec3 elbow, wrist;
+		Joint( arms[i].lower, elbow, axis );
+		Joint( arms[i].end, wrist, axis );
+		const float forearm = ( wrist - elbow ).Length();
+		idVec3 along = spot - Elbow( shoulder, spot, poles[i], ( elbow - shoulder ).Length(), forearm );
+		along.Normalize();
+		spot -= along * ( forearm * 0.4f );
 		spot.z += 0.3f * idMath::Sin( gameLocal.time * 0.031f + i );		// shaking
 		h.target = h.weight < 0.05f ? spot : Mix( h.target, spot, Min( dt * 15.0f, 1.0f ) );
 		targets[i] = h.target;
-		// elbows out and down
-		poles[i].Set( -0.3f, shoulder.y > 0.0f ? 0.8f : -0.8f, -0.6f );
 		const float w = Smooth( h.weight );
 		posture.pitch = Max( posture.pitch, w * ( h.holds == HOLD_GUTS ? 22.0f : h.holds == HOLD_STUMP ? 10.0f : 7.0f ) );
-		posture.roll += w * ( h.holds == HOLD_STUMP ? ( shoulder.y > 0.0f ? 8.0f : -8.0f ) : 0.0f );
+		posture.roll += w * ( h.holds == HOLD_STUMP ? side * 8.0f : 0.0f );
 	}
 	// bent over the wound; idProceduralAnim turns the chest from the next tic on
 	owner->procAnim.SetPosture( posture );
