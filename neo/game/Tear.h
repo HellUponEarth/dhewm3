@@ -254,6 +254,7 @@ private:
 	bool				mouseEnters;	// this swing was off the body before: it comes in from the edge
 	idVec3				mouseDir;
 	float				mouseDist;
+	jointHandle_t		mouseJoint;	// where it touched mouseEnt last
 	idEntityPtr<idEntity> mouseEnt;
 	idEntityPtr<idEntity> pulled;
 	jointHandle_t		pullJoint;

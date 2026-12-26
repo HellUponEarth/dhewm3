@@ -860,6 +860,9 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 		body.blade.prev = ordinal;
 		body.blade.last = result.flaps;
 		body.blade.coverage = cut.opens ? cut.coverage : 0.0f;
+		if ( body.blade.mouse ) {
+			body.blade.time = gameLocal.time;	// a slow machine still finishes the cut of a swing that is over
+		}
 		body.blade.dir = result.flaps.dir;
 		head = body.blade.head;
 		mouse = body.blade.mouse;
@@ -1107,6 +1110,7 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 		if ( target && target->IsType( idAnimatedEntity::Type ) && CanTear( static_cast<idAnimatedEntity *>( target ) ) &&
 			TraceHit( static_cast<idAnimatedEntity *>( target ), eye, eye + dir * 1024.0f, hit ) ) {
 			mouseEnt = target;
+			mouseJoint = hit.joint;
 			mouseDist = tr.fraction * 1024.0f;
 			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, way.LengthSqr() > 1e-8f ? &way : NULL );
 			continue;
@@ -1117,8 +1121,9 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 		const tearBody_t *body = target ? FindBody( target ) : NULL;
 		idVec3 origin;
 		idMat3 axis;
-		if ( body && ( body->blade.active || body->path.Num() ) && JointFrame( static_cast<idAnimatedEntity *>( target ), body->blade.joint, origin, axis ) ) {
-			hit.Init( target, body->blade.joint );
+		if ( body && ( body->blade.active || body->path.Num() ) && JointFrame( static_cast<idAnimatedEntity *>( target ), mouseJoint, origin, axis ) ) {
+			// on the part it left: the blade can still be busy with the one before
+			hit.Init( target, mouseJoint );
 			hit.localOrigin = ( eye + dir * mouseDist - origin ) * axis.Transpose();
 			hit.localDir = dir * axis.Transpose();
 			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, NULL );

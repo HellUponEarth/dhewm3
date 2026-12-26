@@ -115,6 +115,7 @@ idTearManager::idTearManager( void ) {
 	mouseCuts = false;
 	mouseEnters = false;
 	mouseDist = 0.0f;
+	mouseJoint = INVALID_JOINT;
 	pullJoint = INVALID_JOINT;
 	pullDist = 0.0f;
 	pullTime = 0;
