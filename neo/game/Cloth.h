@@ -27,7 +27,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Entity.h"
 
-// Code Modification - Cloth Simulation: New entity class, see Cloth.cpp for the description.
+// New entity class, see Cloth.cpp for the description.
 
 /*
 ===============================================================================
@@ -115,6 +115,5 @@ private:
 	int						Index( int x, int y ) const { return y * numX + x; }
 };
 
-// End of Code Modification - Cloth Simulation
 
 #endif /* !__GAME_CLOTH_H__ */

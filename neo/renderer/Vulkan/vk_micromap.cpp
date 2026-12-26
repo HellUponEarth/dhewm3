@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Opacity Micromaps ///////////////////////////////////////////////////////////////
 //
 // A ray that meets a grate or a fence stops at every triangle and lets the shader look up the picture, to see if it
 // went through a hole. That is the slowest thing a ray can do, and most of it is needless: the middle of a hole and
@@ -465,4 +464,3 @@ void VK_Micromap_Print( void ) {
 		common->Printf( "opacity micromaps: %d of %d alpha tested surfaces, %.1f MB\n", num, (int)vkMicro.slots.size(), bytes / 1048576.0 );
 	}
 }
-// End of Code Modification - Opacity Micromaps ////////////////////////////////////////////////////////

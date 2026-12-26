@@ -1,6 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: the whole of a probe's rays in one pass. See sp_trace.glsl.
+// the whole of a probe's rays in one pass. See sp_trace.glsl.
 #extension GL_GOOGLE_include_directive : require
 #define SP_STAGE 0
 #include "sp_trace.glsl"
-// End of Code Modification - Lumen GI

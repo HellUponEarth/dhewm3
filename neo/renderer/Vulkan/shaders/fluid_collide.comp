@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: Sim::Collide, CollideMesh and Finish: moves the drops, keeps them in front of the
+// Sim::Collide, CollideMesh and Finish: moves the drops, keeps them in front of the
 // level, doors and bodies, and lets them cling, run, drip and come to rest there. New places they touch go to the
 // processor, which makes the stains.
 #include "fluid_common.glsl"
@@ -420,4 +420,3 @@ void main() {
 	drops[i].shownPos.w = run;
 	drops[i].bits.yzw = uvec3( flags, id, key );
 }
-// End of Code Modification - GPU Blood Fluid

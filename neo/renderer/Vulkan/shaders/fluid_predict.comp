@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: counts the drops of every grid cell. op 1: moves them by their speed before
+// counts the drops of every grid cell. op 1: moves them by their speed before
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
@@ -33,4 +33,3 @@ void main() {
 		atomicAdd( grid[G_AWAKE + bucket], 1u );
 	}
 }
-// End of Code Modification - GPU Blood Fluid

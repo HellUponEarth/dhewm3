@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 6: replacement of the stock heatHaze, heatHazeWithMask and
+// replacement of the stock heatHaze, heatHazeWithMask and
 // heatHazeWithMaskAndVertex ARB programs. A scrolled normal map shifts the _currentRender lookup; the
 // shift shrinks with distance and is clamped near the eye (the old renderer's distortion map port).
 //   texture 0: normal map (scroll in the texture matrix), texture 1: _currentRender, texture 2: mask
@@ -34,4 +34,3 @@ void main() {
 	vec2 uv = clamp( pixel * parms.extra[2].zw + n * k, 0.0, 1.0 ) * parms.extra[3].xy;
 	outColor = vec4( texture( sampler2D( textures2D[parms.tex1Info.x], samplers[parms.tex1Info.y] ), uv ).rgb, 1.0 );
 }
-// End of Code Modification - Vulkan Renderer Stage 6

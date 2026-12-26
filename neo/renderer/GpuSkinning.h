@@ -29,7 +29,6 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __GPUSKINNING_H__
 #define __GPUSKINNING_H__
 
-// Code Modification - GPU Skinning ///////////////////////////////////////////////////////////////////
 //
 // Animated MD5 surfaces posed by a compute shader (r_vkGpuSkinning). The front end no longer transforms the
 // vertexes of a monster's snapshot: it keeps the joints next to the surface (srfTriangles_t::pose), and the
@@ -42,12 +41,12 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Needs <atomic>, <memory> and <vector>, which have to come before the idlib headers.
 
-const int MD5_TRACE_GROUP = 32;		// Code Modification - Fast Model Traces: triangles
+const int MD5_TRACE_GROUP = 32;		// triangles
 
 // what the GPU needs of a mesh, packed once. Shared by the poses, freed with the last one.
 struct md5GpuMesh_t {
 	int							numVerts;		// output vertexes, mirrored ones included
-	uint32_t					id;				// Code Modification - Monster Crowds: never used again for another mesh
+	uint32_t					id;				// never used again for another mesh
 	bool						dominant;		// unsmoothed tangents: one triangle per vertex
 	bool						usable;			// false = the weights can't be packed, stays on the CPU
 	std::vector<uint32_t>		vertexWeights;	// first weight << 8 | count, per output vertex; kept for single vertexes
@@ -62,7 +61,7 @@ struct md5GpuMesh_t {
 	std::vector<jointBox_t>		jointBoxes;
 	float						weightError;	// how far the weights of a vertex are from a sum of 1
 
-	// Code Modification - Fast Model Traces: made at the first trace. The triangles in groups that lie close together, each
+	// made at the first trace. The triangles in groups that lie close together, each
 	// with the boxes of its own weights: a trace skips a group without posing any of its vertexes.
 	struct traceGroup_t {
 		uint32_t				firstBox, numBoxes;		// traceBoxes
@@ -76,7 +75,6 @@ struct md5GpuMesh_t {
 	std::vector<int>			traceVerts;
 	std::vector<uint8_t>		traceCorners;	// of the group's vertexes
 	std::vector<int>			traceTris;		// index of the first corner in tri->indexes
-	// End of Code Modification - Fast Model Traces
 
 	// owned by vk_skin.cpp (back end)
 	uint32_t					poolFirst, poolCount;
@@ -89,7 +87,7 @@ private:
 	void						operator=( const md5GpuMesh_t & );
 };
 
-// Code Modification - Fast Model Traces: what traces worked out for one pose. In a crowd many monsters look past the same one
+// what traces worked out for one pose. In a crowd many monsters look past the same one
 // in the same tic, so most traces find everything here.
 struct md5TraceCache_t {
 	std::vector<idBounds>		bounds;			// the parents, then the groups. Cleared = not made yet
@@ -98,7 +96,6 @@ struct md5TraceCache_t {
 
 	void						Reset( const md5GpuMesh_t &mesh );
 };
-// End of Code Modification - Fast Model Traces
 
 struct md5Pose_t {
 	std::shared_ptr<md5GpuMesh_t>	mesh;
@@ -110,7 +107,7 @@ struct md5Pose_t {
 	const int *					weightIndex;
 	int							numWeights;
 	int							numSourceVerts;
-	std::unique_ptr<md5TraceCache_t>	trace;	// Code Modification - Fast Model Traces: NULL = traces keep nothing
+	std::unique_ptr<md5TraceCache_t>	trace;	// NULL = traces keep nothing
 };
 
 // for Model_md5.cpp. The packed mesh, NULL = pose this one on the CPU
@@ -120,7 +117,7 @@ std::shared_ptr<md5GpuMesh_t>	R_MD5_GpuMesh( const deformInfo_t *deform, const i
 void		R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &mesh, const deformInfo_t *deform,
 				const idJointMat *joints, int numJoints, float skinScale, const idVec4 *weights, const int *weightIndex, int numWeights );
 
-// Code Modification - Fast Model Traces: the packed mesh for a trace, whatever its material is
+// the packed mesh for a trace, whatever its material is
 std::shared_ptr<md5GpuMesh_t>	R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
 				const idVec2 *texCoords );
 // the vertexes of a group in this pose, in rows of ( numVerts + 3 ) & ~3
@@ -138,6 +135,5 @@ void		VK_Skin_FreeMesh( md5GpuMesh_t *mesh );
 inline uint32_t VK_Skin_Generation( void ) { return 0; }
 inline void VK_Skin_FreeMesh( md5GpuMesh_t * ) {}
 #endif
-// End of Code Modification - GPU Skinning ////////////////////////////////////////////////////////////
 
 #endif /* !__GPUSKINNING_H__ */

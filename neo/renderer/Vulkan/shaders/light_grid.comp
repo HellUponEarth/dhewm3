@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: the world light grid. One workgroup takes 4x4x4 cells of a
+// the world light grid. One workgroup takes 4x4x4 cells of a
 // cascade: it first keeps the lights whose bounds touch the group's box (shared memory list), then every
 // cell tests that short list against its own box. A cell lists at most gridParams.y lights; the rest are
 // dropped (counted, not stored).
@@ -76,7 +76,7 @@ void main() {
 	}
 	lightGrid[base] = count;
 
-	// Code Modification - Lumen GI: the lights of the surroundings (r_vkGIWorld) go from the cell's last slot down, their
+	// the lights of the surroundings (r_vkGIWorld) go from the cell's last slot down, their
 	// number into a table behind the cells. Fog, particles and the path tracer keep reading only the view's lights.
 	if ( gc.gridParams.w > 0u ) {
 		uint worldCount = 0u;
@@ -89,6 +89,4 @@ void main() {
 		}
 		lightGrid[GridWorldCount( cellIndex )] = worldCount;
 	}
-	// End of Code Modification - Lumen GI
 }
-// End of Code Modification - Vulkan Renderer Stage 7

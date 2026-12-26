@@ -30,7 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "ai/AI.h"
 #include "Bleeding.h"
 
-// Code Modification - Bleed Damage: whole file is new, see Bleeding.h
+// see Bleeding.h
 
 static idCVar g_bleedDamage( "g_bleedDamage", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"blood an enemy loses after a hit, as a share of the hit's damage: enemies bleed to death (0 = original, no bleeding)", 0.0f, 5.0f );
@@ -257,4 +257,3 @@ void idBleeding::Restore( idActor *actor ) {
 	b.lost = lost;
 	b.location = location;
 }
-// End of Code Modification - Bleed Damage

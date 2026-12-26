@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 10 ///////////////////////////////////////////////////////
 //
 // The path tracer of the Vulkan renderer (r_vkPathTracing, off by default): it replaces the deferred
 // lighting, the GI final gather's use and the reflections of the main 3D view with one path per pixel and
@@ -73,7 +72,6 @@ idCVar r_vkPTSpecularAlpha( "r_vkPTSpecularAlpha", "0.1", CVAR_RENDERER | CVAR_F
 idCVar r_vkPTPhiLuminance( "r_vkPTPhiLuminance", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser luminance edge stopping (standard deviations)" );
 idCVar r_vkPTPhiNormal( "r_vkPTPhiNormal", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser normal edge stopping (power of N.N)" );
 
-// Code Modification - Path Tracing Step Down
 idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough" );
 idCVar r_vkPTAutoMs( "r_vkPTAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkPTAuto aims for", 4.0f, 100.0f );
@@ -119,7 +117,6 @@ static int VK_PT_UpdateLoad( void ) {
 	}
 	return l.load;
 }
-// End of Code Modification - Path Tracing Step Down
 
 static const int VK_PT_MAX_ITERATIONS = 5;
 
@@ -408,11 +405,10 @@ void VK_PT_Init( void ) {
 
 void VK_PT_Shutdown( void ) {
 	vkpt.initialized = false;
-	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// the last view's inputs are raw pointers to resources of other modules,
 	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
 	// asks the buffer for its description), so a stale pointer crashed the second Init().
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
-	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	VK_PT_ForgetSets();
 	for ( int p = 0; p < PTP_COUNT; p++ ) {
 		vkpt.passes[p].pipeline = nullptr;
@@ -550,13 +546,11 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		vkpt.historySerial = 0;
 		return false;
 	}
-	// Code Modification - Path Tracing Step Down
 	const int load = VK_PT_UpdateLoad();
 	if ( load == VK_PT_LOAD_OFF ) {
 		vkpt.historySerial = 0;
 		return false;
 	}
-	// End of Code Modification - Path Tracing Step Down
 	VK_PT_EnsureTargets();
 	vkpt.in = in;
 	vkpt.width = Min( in.renderWidth, vkpt.targetWidth );
@@ -607,4 +601,3 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	vkpt.historyDenoised = vkpt.denoise;
 	return true;
 }
-// End of Code Modification - Vulkan Renderer Stage 10 ////////////////////////////////////////////////

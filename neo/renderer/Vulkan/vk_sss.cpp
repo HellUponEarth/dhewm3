@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 12 ///////////////////////////////////////////////////////
 //
 // Skin subsurface scattering on the Vulkan renderer (r_sss and the other r_sss* cvars of the OpenGL
 // version, same meaning). The material pass writes the scattering mask of skin surfaces (subsurface
@@ -311,4 +310,3 @@ int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int rend
 	VK_Graph_AddPass( "subsurface x", VKQ_GRAPHICS, VK_SSSPass, NULL );
 	return VK_Graph_AddPass( "subsurface y", VKQ_GRAPHICS, VK_SSSPass, (void *)&vksss );
 }
-// End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////

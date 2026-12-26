@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
 //
 // Smoke, steam, dust and fire as live gas (r_vkVolumetricParticles). vk_gas_effects.cpp turns the game's particle
 // effects into puffs; this file simulates them in a sparse grid and draws the result.
@@ -1714,4 +1713,3 @@ void VK_Gas_FogItems( nvrhi::BindingSetDesc &d ) {
 const void *VK_Gas_FogKey( void ) {
 	return vkgas.maxBlocks > 0 ? vkgas.shaded.Get() : vkgas.noShaded.Get();
 }
-// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

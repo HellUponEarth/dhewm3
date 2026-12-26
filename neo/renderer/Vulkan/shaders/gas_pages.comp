@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Volumetric Gas: writes the page table entries that changed. The table is 4 MB, so only the changes
+// writes the page table entries that changed. The table is 4 MB, so only the changes
 // are uploaded.
 layout( local_size_x = 64 ) in;
 layout( std430, set = 0, binding = 0 ) readonly buffer Changes { uvec2 changes[]; };	// entry, value
@@ -11,4 +11,3 @@ void main() {
 		pages[c.x] = c.y;
 	}
 }
-// End of Code Modification - Volumetric Gas

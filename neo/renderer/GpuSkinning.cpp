@@ -28,7 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include <algorithm>
 #if defined( __SSE2__ ) || defined( _M_X64 )
-	#include <emmintrin.h>	// Code Modification - Fast Model Traces
+	#include <emmintrin.h>
 #endif
 #include <atomic>
 #include <memory>
@@ -41,7 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/GpuSkinning.h"
 
-// Code Modification - GPU Skinning: the front end's half, see GpuSkinning.h
+// the front end's half, see GpuSkinning.h
 
 idCVar r_vkGpuSkinning( "r_vkGpuSkinning", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"pose animated models in a compute shader (Vulkan). 0 = the original skinning on the CPU" );
@@ -64,16 +64,16 @@ static bool				gpuPosesAllowed;
 static int				packFrame = -1;
 static int				packedVerts;
 
-static std::atomic<uint32_t>	gpuMeshIds( 0 );	// Code Modification - Monster Crowds
+static std::atomic<uint32_t>	gpuMeshIds( 0 );
 
 md5GpuMesh_t::md5GpuMesh_t() {
-	id = ++gpuMeshIds;	// Code Modification - Monster Crowds
+	id = ++gpuMeshIds;
 	numVerts = 0;
 	dominant = false;
 	usable = false;
 	vertexOffset = weightOffset = triangleOffset = indexOffset = 0;
 	weightError = 0.0f;
-	traceReady = false;	// Code Modification - Fast Model Traces
+	traceReady = false;
 	poolFirst = poolCount = 0;
 	generation = 0;
 }
@@ -285,7 +285,7 @@ std::shared_ptr<md5GpuMesh_t> R_MD5_GpuMesh( const deformInfo_t *deform, const i
 	return R_FindGpuMesh( deform, generation, weights, weightIndex, numWeights, texCoords );
 }
 
-// Code Modification - Fast Model Traces: the box of a joint's weights in the space of the model
+// the box of a joint's weights in the space of the model
 static inline void R_AddJointBox( idBounds &bounds, const md5GpuMesh_t::jointBox_t &box, const idJointMat *joints, const float scale ) {
 	const idVec3 center = box.bounds.GetCenter() * scale;
 	const idVec3 extents = ( box.bounds[1] - box.bounds[0] ) * ( 0.5f * idMath::Fabs( scale ) );
@@ -567,9 +567,7 @@ bool R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const id
 	std::sort( groups.begin(), groups.end() );
 	return true;
 }
-// End of Code Modification - Fast Model Traces
 
-// Code Modification - Fast Model Traces
 std::shared_ptr<md5GpuMesh_t> R_MD5_TraceMesh( const deformInfo_t *deform, const idVec4 *weights, const int *weightIndex, int numWeights,
 		const idVec2 *texCoords ) {
 	const uint32_t generation = VK_Skin_Generation();
@@ -578,7 +576,6 @@ std::shared_ptr<md5GpuMesh_t> R_MD5_TraceMesh( const deformInfo_t *deform, const
 	}
 	return R_FindGpuMesh( deform, generation, weights, weightIndex, numWeights, texCoords );
 }
-// End of Code Modification - Fast Model Traces
 
 /*
 ====================
@@ -599,18 +596,17 @@ void R_MD5_PoseOnGpu( srfTriangles_t *tri, const std::shared_ptr<md5GpuMesh_t> &
 	pose.weightIndex = weightIndex;
 	pose.numWeights = numWeights;
 	pose.numSourceVerts = deform->numSourceVerts;
-	// Code Modification - Fast Model Traces: made for the pose before
+	// made for the pose before
 	if ( pose.trace ) {
 		pose.trace->firstVert.clear();
 	}
-	// End of Code Modification - Fast Model Traces
 
 	// A vertex is a weighted average of points that each lie in the box of a joint, so the boxes contain it.
 	// Somewhat larger than the exact bounds, and a hundred boxes instead of all vertexes.
 	const float scale = skinScale != 0.0f ? skinScale : 1.0f;
 	tri->bounds.Clear();
 	for ( size_t i = 0; i < mesh->jointBoxes.size(); i++ ) {
-		R_AddJointBox( tri->bounds, mesh->jointBoxes[i], joints, scale );	// Code Modification - Fast Model Traces: shared
+		R_AddJointBox( tri->bounds, mesh->jointBoxes[i], joints, scale );	// shared
 	}
 	if ( mesh->weightError > 1e-4f ) {
 		float reach = 0.0f;
@@ -680,7 +676,7 @@ idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {
 	const int first = (int)( range >> 8 ), count = (int)( range & 255 );
 	const float scale = pose.skinScale != 0.0f ? pose.skinScale : 1.0f;
 #if defined( __SSE2__ ) || defined( _M_X64 )
-	// Code Modification - Fast Model Traces: a trace poses thousands of vertexes. The additions are in the order of the
+	// a trace poses thousands of vertexes. The additions are in the order of the
 	// code below, so the result is the same to the last bit.
 	__m128 total = _mm_setzero_ps();
 	const __m128 scales = _mm_set_ps( 1.0f, scale, scale, scale );
@@ -697,7 +693,6 @@ idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {
 	float out[4];
 	_mm_storeu_ps( out, total );
 	return idVec3( out[0], out[1], out[2] );
-	// End of Code Modification - Fast Model Traces
 #else
 	idVec3 sum = vec3_origin;
 	for ( int i = first; i < first + count; i++ ) {
@@ -710,4 +705,3 @@ idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum ) {
 	return sum;
 #endif
 }
-// End of Code Modification - GPU Skinning

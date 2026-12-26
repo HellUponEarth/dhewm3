@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: the path traced lit image: the denoised diffuse
+// the path traced lit image: the denoised diffuse
 // illumination times the diffuse albedo, plus the denoised specular radiance, darkened by the material's
 // occlusion map, plus the emissive. It takes the place of the deferred lighting pass's output, so the
 // composite (fog), the forward passes and the post chain work as without path tracing.
@@ -28,7 +28,7 @@ void main() {
 		return;
 	}
 	PTSurface s = LoadSurface( pixel );
-	vec3 emissive = ToLinear( texelFetch( gEmissive, pixel, 0 ).rgb );	// Code Modification - Linear Light
+	vec3 emissive = ToLinear( texelFetch( gEmissive, pixel, 0 ).rgb );
 	if ( s.unlit ) {
 		imageStore( litImage, pixel, vec4( emissive, 1.0 ) );
 		return;
@@ -37,4 +37,3 @@ void main() {
 	vec3 lit = texelFetch( denoisedDiffuse, pixel, 0 ).rgb * albedoD + texelFetch( denoisedSpecular, pixel, 0 ).rgb;
 	imageStore( litImage, pixel, vec4( max( lit, vec3( 0.0 ) ) * ToLinear( s.occlusion ) + emissive, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 10

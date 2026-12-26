@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 4 ////////////////////////////////////////////////////////
 // Compute material evaluation (deferred texturing), variable rate compute shading, decals and the
 // deferred G-buffer update. See "Materials" in vk_local.h for the pass order.
 //
@@ -38,15 +37,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
-#include "renderer/BlendLayers.h"	// Code Modification - Vulkan Renderer Stage 12
+#include "renderer/BlendLayers.h"
 
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Material Shine: a few instructions per pixel, and fewer reflection rays: matte surfaces trace none
+// a few instructions per pixel, and fewer reflection rays: matte surfaces trace none
 idCVar r_vkMaterialShine( "r_vkMaterialShine", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"materials without a roughness map get their roughness from the specular map, and distant bumps stop glittering; "
 	"0 = every original material reflects like a mirror" );
-// End of Code Modification - Material Shine
 idCVar r_vkVRCS( "r_vkVRCS", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: variable rate compute shading of the material pass (coarse rates on low contrast, dark "
 	"or fast moving tiles); 0 shades every pixel" );
@@ -67,26 +65,23 @@ idCVar r_vkDecalDepthScale( "r_vkDecalDepthScale", "0.002", CVAR_RENDERER | CVAR
 const int VK_NUM_MATERIAL_TYPES = 2;	// MATERIAL_TYPE_LIT, MATERIAL_TYPE_UNLIT (material_tiles.glsl)
 const int VK_MATERIAL_TILE = 8;
 
-// Code Modification - Wet Decals: decal accumulation targets. The fourth holds the roughness of decal materials
+// decal accumulation targets. The fourth holds the roughness of decal materials
 // that give one ("pbrParms <roughness> <metalness>"), so blood and other wet decals can make the surface below
 // them glossy for the reflection passes (user, 2026-12-21: blood "less rough and more reflective"). Decals
 // without pbrParms write zero coverage there and keep the surface's roughness, as before. Cost: one more
 // RGBA8 render target (8 MB at 1080p), cleared each frame and written where decals are.
 static const int VK_DECAL_TARGETS = 4;
-// End of Code Modification - Wet Decals
-// Code Modification - Deep Blood: joined decals lost the look of blood piling up, because the pool only takes the
+// joined decals lost the look of blood piling up, because the pool only takes the
 // largest coverage. The sum of the coverages goes into the roughness target (joined decals keep their
 // roughness in the specular target's alpha), so it costs no memory, only the writes to that target.
 idCVar r_vkDecalJoinDeepen( "r_vkDecalJoinDeepen", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"how much darker joined wet decals get at most where many overlap; thin spots fill up too (0 = off). Not for decalTransmittance materials (blood), which darken by their thickness", 0.0f, 0.8f );
-// End of Code Modification - Deep Blood
-// Code Modification - Visible Blood: with the measured values, deep or piled-up blood took nearly all the light of
+// with the measured values, deep or piled-up blood took nearly all the light of
 // Doom 3's dark floors and turned black (user, 2026-12-24: raise it a little so it is visible; later that day: a very dark red, so 0.22, was 0.35). The cost is a few
 // instructions per pixel under blood.
 idCVar r_vkLiquidMinLight( "r_vkLiquidMinLight", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"decalTransmittance materials (blood): part of the surface's color that the deepest pool still lets through in its brightest channel; higher = brighter red, 0 = the material's exact values, which get nearly black", 0.0f, 0.9f );
-// End of Code Modification - Visible Blood
-extern idCVar r_vkLiquidBody;	// Code Modification - Blood Body: vk_scene.cpp
+extern idCVar r_vkLiquidBody;	// vk_scene.cpp
 
 typedef struct {
 	uint32_t	tileCapacity;
@@ -101,7 +96,7 @@ typedef struct {
 typedef struct {
 	uint32_t	tileCapacity;
 	uint32_t	vrcs;
-	// Code Modification - Vulkan Renderer Stage 12: blend layers (material_eval.glsl)
+	// blend layers (material_eval.glsl)
 	uint32_t	blendVolume;
 	uint32_t	blendDebug;
 	float		volumeScale[4];
@@ -113,11 +108,9 @@ typedef struct {
 	uint32_t	vtFeedbackScale;
 	float		vtLodBias;
 	uint32_t	vtFlags;
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming: MIP feedback (VK_Stream_BeginView)
+	// MIP feedback (VK_Stream_BeginView)
 	uint32_t	streamFlags;
-	// End of Code Modification - Texture Streaming
-	float		textureDetail;	// Code Modification - FSR Upscaling
+	float		textureDetail;
 } vkMaterialParms_t;
 
 typedef struct {
@@ -132,15 +125,15 @@ typedef struct {
 	float		depthBeta;
 	float		depthTolerance;
 	float		depthScale;
-	uint32_t	join;		// Code Modification - Joined Decals (was pad)
+	uint32_t	join;
 	float		pad[2];
 } vkDecalParms_t;
 
 typedef struct {
 	int32_t		size[2];
-	int32_t		join;		// Code Modification - Joined Decals (was pad)
-	float		deepen;		// Code Modification - Deep Blood (was pad); join 2: largest optical depth, 0 = no limit
-	float	body;		// Code Modification - Blood Body: see r_vkLiquidBody
+	int32_t		join;
+	float		deepen;		// largest optical depth, 0 = no limit
+	float	body;		// see r_vkLiquidBody
 } vkUpdateParms_t;
 
 typedef struct {
@@ -175,22 +168,18 @@ static struct {
 
 	// window sized targets
 	nvrhi::TextureHandle			gbuffer[VK_GBUFFER_COUNT];
-	// Code Modification - Wet Decals: a fourth target carries the decal's own roughness (was decalTargets[3])
+	// a fourth target carries the decal's own roughness (was decalTargets[3])
 	nvrhi::TextureHandle			decalTargets[VK_DECAL_TARGETS];	// premultiplied albedo, normal, specular, roughness
-	// End of Code Modification - Wet Decals
 	nvrhi::FramebufferHandle		decalFramebuffer;
-	// Code Modification - Joined Decals
 	nvrhi::GraphicsPipelineHandle	joinedDecalPipeline;
 	int								numJoinedDecals;	// at the end of decals
-	int								numTransmittingDecals;	// Code Modification - Decal Transmittance: the last ones of those
-	// End of Code Modification - Joined Decals
+	int								numTransmittingDecals;	// the last ones of those
 	nvrhi::TextureHandle			tileRates;
-	nvrhi::TextureHandle			viewDepth;		// Code Modification - Vulkan Renderer Stage 5: R32F clip w
-	// Code Modification - Vulkan Renderer Stage 6: the history view's albedo and motion, the VRCS rate
+	nvrhi::TextureHandle			viewDepth;		// R32F clip w
+	// the history view's albedo and motion, the VRCS rate
 	// source of the next frame (subviews drawn before the main view overwrite the G-buffer itself)
 	nvrhi::TextureHandle			historyAlbedo;
 	nvrhi::TextureHandle			historyMotion;
-	// End of Code Modification - Vulkan Renderer Stage 6
 	int								targetWidth, targetHeight;
 	uint32_t						tileCapacity;		// per material type
 
@@ -199,9 +188,9 @@ static struct {
 	nvrhi::BufferHandle				args;
 
 	nvrhi::BindingSetHandle			classifySet, argsSet, materialSet, updateSet, debugSet;
-	// Code Modification - Texture Streaming: 23 with the MIP feedback buffer
-	const void *					setKey[23];	// Code Modification - Vulkan Renderer Stage 12: + virtual texturing buffers
-	int								vtSlot;		// Code Modification - Vulkan Renderer Stage 12: feedback readback, -1 = none
+	// 23 with the MIP feedback buffer
+	const void *					setKey[23];	// + virtual texturing buffers
+	int								vtSlot;		// feedback readback, -1 = none
 
 	// this view
 	int								renderWidth, renderHeight;
@@ -212,13 +201,12 @@ static struct {
 	std::vector<uint32_t>			decals;			// instance indexes, copied for the recording thread
 	std::vector<uint32_t>			decalIndexes;	// their index counts
 	bool							haveView;
-	// Code Modification - Vulkan Renderer Stage 12: the painted blend layer volume (BlendLayers.h) as an
+	// the painted blend layer volume (BlendLayers.h) as an
 	// RGBA8 3D texture; 1x1x1 black when there is none, so the binding set never changes shape
 	nvrhi::TextureHandle			paintVolume;
 	int								paintSize[3];
 	int								paintGeneration;
 	vkMaterialParms_t				materialParms;
-	// End of Code Modification - Vulkan Renderer Stage 12
 } vkm;
 
 /*
@@ -285,18 +273,17 @@ void VK_Material_Init( void ) {
 	}
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 13 ) );
 	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 14 ) );
-	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 15 ) );	// Code Modification - Vulkan Renderer Stage 12: paint volume
-	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 16 ) );	// Code Modification - Vulkan Renderer Stage 12: page tables
+	material.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 15 ) );	// paint volume
+	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 16 ) );	// page tables
 	material.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
-	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// Code Modification - Vulkan Renderer Stage 5: view depth
-	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1 ) );	// Code Modification - Vulkan Renderer Stage 12: VT feedback
-	// Code Modification - Texture Streaming: MIP feedback (binding 392 in material_common.glsl)
+	material.addItem( nvrhi::BindingLayoutItem::Texture_UAV( VK_GBUFFER_COUNT ) );	// view depth
+	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1 ) );	// VT feedback
+	// MIP feedback (binding 392 in material_common.glsl)
 	material.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 2 ) );
-	// End of Code Modification - Texture Streaming
-	// Code Modification - Vulkan Renderer Stage 12: the material and decal passes share the push constants
+	// the material and decal passes share the push constants
 	material.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
 	vkm.materialLayout = vkr.device->createBindingLayout( material );
 
@@ -305,8 +292,8 @@ void VK_Material_Init( void ) {
 		update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
 		update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( i ) );
 	}
-	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );	// Code Modification - Wet Decals: decal roughness
-	update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );	// Code Modification - Decal Metalness: G-buffer params
+	update.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );	// decal roughness
+	update.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );	// G-buffer params
 	update.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateLayout = vkr.device->createBindingLayout( update );
 
@@ -371,7 +358,7 @@ void VK_Material_Shutdown( void ) {
 	vkm.haveView = false;
 	vkm.classifySet = vkm.argsSet = vkm.materialSet = vkm.updateSet = vkm.debugSet = nullptr;
 	vkm.decalPipeline = vkm.debugPipeline = nullptr;
-	vkm.joinedDecalPipeline = nullptr;	// Code Modification - Joined Decals
+	vkm.joinedDecalPipeline = nullptr;
 	vkm.classifyPipeline = vkm.argsPipeline = vkm.updatePipeline = nullptr;
 	for ( int i = 0; i < VK_NUM_MATERIAL_TYPES; i++ ) {
 		vkm.typePipelines[i] = nullptr;
@@ -382,17 +369,15 @@ void VK_Material_Shutdown( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		vkm.gbuffer[i] = nullptr;
 	}
-	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {	// Code Modification - Wet Decals (was 3)
+	for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 		vkm.decalTargets[i] = nullptr;
 	}
 	vkm.decalFramebuffer = nullptr;
 	vkm.tileRates = nullptr;
-	vkm.viewDepth = nullptr;	// Code Modification - Vulkan Renderer Stage 5
-	vkm.historyAlbedo = vkm.historyMotion = nullptr;	// Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Vulkan Renderer Stage 12
+	vkm.viewDepth = nullptr;
+	vkm.historyAlbedo = vkm.historyMotion = nullptr;
 	vkm.paintVolume = nullptr;
 	vkm.paintSize[0] = vkm.paintSize[1] = vkm.paintSize[2] = 0;
-	// End of Code Modification - Vulkan Renderer Stage 12
 	vkm.tiles = vkm.tileCounts = vkm.args = nullptr;
 	vkm.targetWidth = vkm.targetHeight = 0;
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
@@ -431,23 +416,20 @@ static void VK_EnsureMaterialTargets( void ) {
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		vkm.gbuffer[i] = VK_MaterialTarget( vkGBufferNames[i], vkr.width, vkr.height, vkGBufferFormats[i], true, false );
 	}
-	vkm.viewDepth = VK_MaterialTarget( "G-buffer view depth", vkr.width, vkr.height, nvrhi::Format::R32_FLOAT, true, false );	// Code Modification - Vulkan Renderer Stage 5
-	// Code Modification - Vulkan Renderer Stage 6: VRCS history copies (same formats: copied, not converted)
+	vkm.viewDepth = VK_MaterialTarget( "G-buffer view depth", vkr.width, vkr.height, nvrhi::Format::R32_FLOAT, true, false );
+	// VRCS history copies (same formats: copied, not converted)
 	vkm.historyAlbedo = VK_MaterialTarget( "VRCS history albedo", vkr.width, vkr.height, vkGBufferFormats[VK_GBUFFER_ALBEDO], false, false );
 	vkm.historyMotion = VK_MaterialTarget( "VRCS history motion", vkr.width, vkr.height, vkGBufferFormats[VK_GBUFFER_MOTION], false, false );
 	vkm.prevRenderWidth = vkm.prevRenderHeight = 0;	// no history at the new size
-	// End of Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Joined Decals: albedo and specular hold weighted sums there, so half floats (were
+	// albedo and specular hold weighted sums there, so half floats (were
 	// RGBA8). 16 MB more at 1080p.
 	vkm.decalTargets[0] = VK_MaterialTarget( "decal albedo", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[1] = VK_MaterialTarget( "decal normal", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
 	vkm.decalTargets[2] = VK_MaterialTarget( "decal specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT, false, true );
-	// End of Code Modification - Joined Decals
-	// Code Modification - Wet Decals: roughness target (r roughness, g metalness, both * coverage, a coverage)
+	// roughness target (r roughness, g metalness, both * coverage, a coverage)
 	vkm.decalTargets[3] = VK_MaterialTarget( "decal roughness", vkr.width, vkr.height, nvrhi::Format::RGBA8_UNORM, false, true );
 	vkm.decalFramebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkm.decalTargets[0] )
 		.addColorAttachment( vkm.decalTargets[1] ).addColorAttachment( vkm.decalTargets[2] ).addColorAttachment( vkm.decalTargets[3] ) );
-	// End of Code Modification - Wet Decals
 
 	int tilesX = ( vkr.width + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
 	int tilesY = ( vkr.height + VK_MATERIAL_TILE - 1 ) / VK_MATERIAL_TILE;
@@ -470,7 +452,7 @@ static void VK_EnsureMaterialTargets( void ) {
 		pd.primType = nvrhi::PrimitiveType::TriangleList;
 		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 		pd.renderState.rasterState.setCullNone();
-		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {	// Code Modification - Wet Decals (was 3)
+		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
 			rt.setBlendEnable( true ).setSrcBlend( nvrhi::BlendFactor::One ).setDestBlend( nvrhi::BlendFactor::InvSrcAlpha )
 				.setSrcBlendAlpha( nvrhi::BlendFactor::One ).setDestBlendAlpha( nvrhi::BlendFactor::InvSrcAlpha );
@@ -481,7 +463,7 @@ static void VK_EnsureMaterialTargets( void ) {
 			common->Warning( "Vulkan: creating the decal pipeline failed" );
 			vkm.initialized = false;
 		}
-		// Code Modification - Joined Decals: everything adds up, except the coverage (alpha of the first
+		// everything adds up, except the coverage (alpha of the first
 		// target), which keeps the largest
 		for ( int i = 0; i < VK_DECAL_TARGETS; i++ ) {
 			nvrhi::BlendState::RenderTarget &rt = pd.renderState.blendState.targets[i];
@@ -495,12 +477,10 @@ static void VK_EnsureMaterialTargets( void ) {
 			common->Warning( "Vulkan: creating the joined decal pipeline failed" );
 			vkm.initialized = false;
 		}
-		// End of Code Modification - Joined Decals
 	}
 	memset( vkm.setKey, 0, sizeof( vkm.setKey ) );
 }
 
-// Code Modification - Vulkan Renderer Stage 12 ///////////////////////////////////////////////////////
 // Blend layers: uploads the painted volume when it changed (map load, editor strokes; at most 8 MB, once
 // per change) and fills in the volume parameters of the material passes.
 extern idCVar r_showBlendLayers;	// tr_blendlayers.cpp
@@ -548,16 +528,15 @@ static void VK_UpdatePaintVolume( void ) {
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////
 
 static void VK_EnsureMaterialSets( void ) {
-	// Code Modification - Texture Streaming: 23 with the MIP feedback buffer
-	const void *key[23] = {	// Code Modification - Vulkan Renderer Stage 12: 22
+	// 23 with the MIP feedback buffer
+	const void *key[23] = {	// 22
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		VK_VisBuffer_Clusters(), VK_Scene_Surfaces(), vkm.tiles.Get(), VK_VisBuffer_IDs(), VK_VisBuffer_Depth(),
 		vkm.gbuffer[0].Get(), vkm.decalTargets[0].Get(), vkm.tileRates.Get(), VK_VisBuffer_ViewConstants(),
-		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(), NULL };	// Code Modification - Vulkan Renderer Stage 12
+		vkm.paintVolume.Get(), VK_VT_TableBuffer(), VK_VT_FeedbackBuffer(), VK_Stream_FeedbackBuffer(), NULL };
 	if ( !memcmp( key, vkm.setKey, sizeof( key ) ) && vkm.materialSet ) {
 		return;
 	}
@@ -568,10 +547,9 @@ static void VK_EnsureMaterialSets( void ) {
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, VK_VisBuffer_Clusters() ) );
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 10, VK_Scene_Surfaces() ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
-	// Code Modification - Vulkan Renderer Stage 6: last frame's history view, not whatever view drew last
+	// last frame's history view, not whatever view drew last
 	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.historyAlbedo ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_SRV( 16, vkm.historyMotion ) );
-	// End of Code Modification - Vulkan Renderer Stage 6
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkm.tiles ) );
 	classify.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkm.tileCounts ) );
 	classify.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkm.tileRates ) );
@@ -595,20 +573,18 @@ static void VK_EnsureMaterialSets( void ) {
 	}
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 13, VK_VisBuffer_IDs() ) );
 	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 14, VK_VisBuffer_Depth() ) );
-	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.paintVolume ) );	// Code Modification - Vulkan Renderer Stage 12
-	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 16, VK_VT_TableBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
+	material.addItem( nvrhi::BindingSetItem::Texture_SRV( 15, vkm.paintVolume ) );
+	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 16, VK_VT_TableBuffer() ) );
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		material.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
 	}
 	for ( int i = 0; i < VK_GBUFFER_COUNT; i++ ) {
 		material.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i] ) );
 	}
-	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );	// Code Modification - Vulkan Renderer Stage 5
-	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1, VK_VT_FeedbackBuffer() ) );	// Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming
+	material.addItem( nvrhi::BindingSetItem::Texture_UAV( VK_GBUFFER_COUNT, vkm.viewDepth ) );
+	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 1, VK_VT_FeedbackBuffer() ) );
 	material.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( VK_GBUFFER_COUNT + 2, VK_Stream_FeedbackBuffer() ) );
-	// End of Code Modification - Texture Streaming
-	material.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );	// Code Modification - Vulkan Renderer Stage 12
+	material.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, Max( sizeof( vkDecalParms_t ), sizeof( vkMaterialParms_t ) ) ) );
 	vkm.materialSet = vkr.device->createBindingSet( material, vkm.materialLayout );
 
 	nvrhi::BindingSetDesc update;
@@ -616,8 +592,8 @@ static void VK_EnsureMaterialSets( void ) {
 		update.addItem( nvrhi::BindingSetItem::Texture_SRV( i, vkm.decalTargets[i] ) );
 		update.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkm.gbuffer[i == 0 ? VK_GBUFFER_ALBEDO : ( i == 1 ? VK_GBUFFER_NORMAL : VK_GBUFFER_SPECULAR )] ) );
 	}
-	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkm.decalTargets[3] ) );	// Code Modification - Wet Decals
-	update.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkm.gbuffer[VK_GBUFFER_PARAMS] ) );	// Code Modification - Decal Metalness
+	update.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkm.decalTargets[3] ) );
+	update.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkm.gbuffer[VK_GBUFFER_PARAMS] ) );
 	update.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkUpdateParms_t ) ) );
 	vkm.updateSet = vkr.device->createBindingSet( update, vkm.updateLayout );
 
@@ -657,19 +633,16 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->dispatch( 1 );
 
 	// one indirect dispatch per material type
-	// Code Modification - Vulkan Renderer Stage 12: with the blend layer volume parameters
+	// with the blend layer volume parameters
 	vkMaterialParms_t parms = vkm.materialParms;
 	parms.tileCapacity = vkm.tileCapacity;
 	parms.vrcs = vkm.classifyParms.vrcs;
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Vulkan Renderer Stage 12: virtual texture page requests, "none" where nothing writes
+	// virtual texture page requests, "none" where nothing writes
 	if ( vkm.vtSlot >= 0 ) {
 		VK_VT_ClearFeedback( cmd );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming: "not sampled" for every slot, then the passes write their requests
+	// "not sampled" for every slot, then the passes write their requests
 	VK_Stream_ClearFeedback( cmd );
-	// End of Code Modification - Texture Streaming
 	for ( int type = 0; type < VK_NUM_MATERIAL_TYPES; type++ ) {
 		nvrhi::ComputeState typeState;
 		typeState.pipeline = vkm.typePipelines[type];
@@ -679,23 +652,20 @@ static void VK_MaterialPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->setPushConstants( &parms, sizeof( parms ) );
 		cmd->dispatchIndirect( type * 3 * sizeof( uint32_t ) );
 	}
-	// Code Modification - Vulkan Renderer Stage 12: to the CPU, read when the GPU finished this frame
+	// to the CPU, read when the GPU finished this frame
 	if ( vkm.vtSlot >= 0 ) {
 		VK_VT_CopyFeedback( cmd, vkm.vtSlot );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming
 	VK_Stream_CopyFeedback( cmd );
-	// End of Code Modification - Texture Streaming
 }
 
-// Code Modification - Joined Decals: the decal pass runs in up to two rounds (it was one). First the decals
+// the decal pass runs in up to two rounds (it was one). First the decals
 // that are stacked in order (bullet holes, scorch marks, the level's decals), then the wet ones, whose blending
 // gives the same result in any order: sums of color, normal, specular and roughness weighted by coverage, and
 // the largest coverage. The G-buffer update divides by the weights, so a pool made of many splats is one
 // layer: no edges of one splat on top of another, and nothing that could swap places. A round without decals is
 // skipped. Cost of the second round: clearing the targets and one more G-buffer update over the view.
-// Code Modification - Decal Transmittance: join 2 = transmitting decals (blood): a third round, as its color target
+// join 2 = transmitting decals (blood): a third round, as its color target
 // holds sums of optical depths. They multiply the albedo below, stacked and joined decals included.
 static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count, int join ) {
 	if ( count == 0 ) {
@@ -716,7 +686,7 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 		parms.instance = vkm.decals[i];
 		parms.depthAlpha = vkm.depthAlpha;
 		parms.depthBeta = vkm.depthBeta;
-		// Code Modification - Texture Relief: walls under decals may be this much deeper than the flat decal
+		// walls under decals may be this much deeper than the flat decal
 		parms.depthTolerance = r_vkDecalDepthTolerance.GetFloat() + VK_Relief_DecalTolerance();
 		parms.depthScale = r_vkDecalDepthScale.GetFloat();
 		parms.join = (uint32_t)join;
@@ -730,12 +700,10 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 
 	// the deferred G-buffer update
 	vkUpdateParms_t update = { { vkm.renderWidth, vkm.renderHeight }, join, join == 1 ? r_vkDecalJoinDeepen.GetFloat() : 0.0f };
-	// Code Modification - Visible Blood
 	if ( join == 2 && r_vkLiquidMinLight.GetFloat() > 0.0f ) {
 		update.deepen = -idMath::Log( Max( r_vkLiquidMinLight.GetFloat(), 0.001f ) ) / idMath::Log( 2.0f );
 	}
-	// End of Code Modification - Visible Blood
-	update.body = join == 2 ? r_vkLiquidBody.GetFloat() : 0.0f;	// Code Modification - Blood Body
+	update.body = join == 2 ? r_vkLiquidBody.GetFloat() : 0.0f;
 	nvrhi::ComputeState cs;
 	cs.pipeline = vkm.updatePipeline;
 	cs.bindings = { vkm.updateSet };
@@ -747,21 +715,19 @@ static void VK_DecalRound( nvrhi::ICommandList *cmd, size_t first, size_t count,
 static void VK_DecalPass( nvrhi::ICommandList *cmd, void * ) {
 	const size_t numJoined = Min( (size_t)vkm.numJoinedDecals, vkm.decals.size() );
 	const size_t numStacked = vkm.decals.size() - numJoined;
-	const size_t numTransmitting = Min( (size_t)vkm.numTransmittingDecals, numJoined );	// Code Modification - Decal Transmittance
+	const size_t numTransmitting = Min( (size_t)vkm.numTransmittingDecals, numJoined );
 	VK_DecalRound( cmd, 0, numStacked, 0 );
 	VK_DecalRound( cmd, numStacked, numJoined - numTransmitting, 1 );
-	VK_DecalRound( cmd, vkm.decals.size() - numTransmitting, numTransmitting, 2 );	// Code Modification - Decal Transmittance
+	VK_DecalRound( cmd, vkm.decals.size() - numTransmitting, numTransmitting, 2 );
 }
-// End of Code Modification - Joined Decals
 
-// Code Modification - Vulkan Renderer Stage 6: keeps the history view's final albedo and motion (after decals)
+// keeps the history view's final albedo and motion (after decals)
 // for the next frame's VRCS classification. Two copies of the rendered area: about 8 bytes per pixel.
 static void VK_VrcsHistoryPass( nvrhi::ICommandList *cmd, void * ) {
 	nvrhi::TextureSlice slice = nvrhi::TextureSlice().setOrigin( 0, 0, 0 ).setWidth( (uint32_t)vkm.renderWidth ).setHeight( (uint32_t)vkm.renderHeight ).setDepth( 1 );
 	cmd->copyTexture( vkm.historyAlbedo, slice, vkm.gbuffer[VK_GBUFFER_ALBEDO], slice );
 	cmd->copyTexture( vkm.historyMotion, slice, vkm.gbuffer[VK_GBUFFER_MOTION], slice );
 }
-// End of Code Modification - Vulkan Renderer Stage 6
 
 /*
 ================================================================================================
@@ -773,7 +739,7 @@ static void VK_VrcsHistoryPass( nvrhi::ICommandList *cmd, void * ) {
 
 void VK_Material_AddPasses( const viewDef_t *view ) {
 	vkm.haveView = false;
-	vkm.vtSlot = -1;	// Code Modification - Vulkan Renderer Stage 12
+	vkm.vtSlot = -1;
 	if ( !vkm.initialized || !VK_VisBuffer_HasView() ) {
 		return;
 	}
@@ -781,8 +747,8 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	if ( !vkm.initialized ) {
 		return;
 	}
-	VK_UpdatePaintVolume();	// Code Modification - Vulkan Renderer Stage 12: before the sets, it may recreate the texture
-	// Code Modification - Vulkan Renderer Stage 12: virtual texturing streams in last frames' requests and
+	VK_UpdatePaintVolume();	// before the sets, it may recreate the texture
+	// virtual texturing streams in last frames' requests and
 	// may grow its buffers, so before the sets too. Nothing below returns early: a started feedback is
 	// always written and copied.
 	{
@@ -799,12 +765,10 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 		p.vtFlags = vt.flags;
 		vkm.vtSlot = VK_VT_RecordSlot();
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming: the history view reports which texture sizes it sampled
+	// the history view reports which texture sizes it sampled
 	vkm.materialParms.streamFlags = VK_Stream_BeginView( VK_Backend_IsHistoryView() );
-	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;	// Code Modification - Material Shine
-	// End of Code Modification - Texture Streaming
-	vkm.materialParms.textureDetail = VK_Fsr_TextureDetail();	// Code Modification - FSR Upscaling
+	vkm.materialParms.streamFlags |= r_vkMaterialShine.GetBool() ? 2 : 0;
+	vkm.materialParms.textureDetail = VK_Fsr_TextureDetail();
 	VK_EnsureMaterialSets();
 
 	VK_VisBuffer_RenderSize( &vkm.renderWidth, &vkm.renderHeight );
@@ -814,22 +778,20 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	memset( &c, 0, sizeof( c ) );
 	c.tileCapacity = vkm.tileCapacity;
 	// last frame's image is the rate source; there is none in the first frame (or after a resize)
-	// Code Modification - Vulkan Renderer Stage 6: and none for subviews and GUI 3D views, which shade
+	// and none for subviews and GUI 3D views, which shade
 	// every pixel and keep the history view's size
 	const bool historyView = VK_Backend_IsHistoryView();
 	c.vrcs = r_vkVRCS.GetBool() && historyView && vkm.prevRenderWidth > 0 ? 1 : 0;
-	// End of Code Modification - Vulkan Renderer Stage 6
 	c.contrastLimit = r_vkVRCSContrast.GetFloat();
 	c.motionLimit = r_vkVRCSMotion.GetFloat();
 	c.darkLimit = r_vkVRCSDark.GetFloat();
 	c.previousScale[0] = vkm.prevRenderWidth > 0 ? (float)vkm.prevRenderWidth / vkm.renderWidth : 1.0f;
 	c.previousScale[1] = vkm.prevRenderHeight > 0 ? (float)vkm.prevRenderHeight / vkm.renderHeight : 1.0f;
-	// Code Modification - Vulkan Renderer Stage 6: the history view only
+	// the history view only
 	if ( historyView ) {
 		vkm.prevRenderWidth = vkm.renderWidth;
 		vkm.prevRenderHeight = vkm.renderHeight;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// Vulkan depth of the view's projection as depth = alpha + beta / w (VK_ViewProjection moves the
 	// OpenGL depth range to [0, 1]): the decal pass's distance test
@@ -840,8 +802,8 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 
 	const std::vector<uint32_t> &decals = VK_Scene_DecalInstances();
 	vkm.decals = decals;
-	vkm.numJoinedDecals = VK_Scene_NumJoinedDecals();	// Code Modification - Joined Decals
-	vkm.numTransmittingDecals = VK_Scene_NumTransmittingDecals();	// Code Modification - Decal Transmittance
+	vkm.numJoinedDecals = VK_Scene_NumJoinedDecals();
+	vkm.numTransmittingDecals = VK_Scene_NumTransmittingDecals();
 	vkm.decalIndexes.resize( decals.size() );
 	const std::vector<vkGpuInstance_t> &instances = VK_Scene_InstanceTable();
 	const std::vector<vkGpuGeometry_t> &geometries = VK_Scene_GeometryTable();
@@ -851,13 +813,11 @@ void VK_Material_AddPasses( const viewDef_t *view ) {
 	if ( !vkm.decals.empty() && vkm.decalPipeline ) {
 		VK_Graph_AddPass( "decals + G-buffer update", VKQ_GRAPHICS, VK_DecalPass, NULL );
 	}
-	// Code Modification - Vulkan Renderer Stage 6
 	if ( historyView && r_vkVRCS.GetBool() ) {
 		VK_Graph_AddPass( "VRCS history", VKQ_GRAPHICS, VK_VrcsHistoryPass, NULL );
 	} else if ( historyView ) {
 		vkm.prevRenderWidth = vkm.prevRenderHeight = 0;	// VRCS off: no history is kept
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	vkm.haveView = true;
 }
 
@@ -913,7 +873,7 @@ nvrhi::ITexture *VK_Material_GBuffer( int index ) {
 	return vkm.gbuffer[index];
 }
 
-// Code Modification - Vulkan Renderer Stage 5: inputs of the lighting passes
+// inputs of the lighting passes
 nvrhi::ITexture *VK_Material_ViewDepth( void ) {
 	return vkm.viewDepth;
 }
@@ -925,6 +885,4 @@ bool VK_Material_HasView( void ) {
 nvrhi::ITexture *VK_Material_TileRates( void ) {
 	return vkm.tileRates;
 }
-// End of Code Modification - Vulkan Renderer Stage 5
 
-// End of Code Modification - Vulkan Renderer Stage 4 /////////////////////////////////////////////////

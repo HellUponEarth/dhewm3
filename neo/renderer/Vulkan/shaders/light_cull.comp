@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 5: light tiles. Each 16x16 pixel tile finds the view distance
+// light tiles. Each 16x16 pixel tile finds the view distance
 // range of its pixels, then keeps the lights whose screen rectangle and distance range touch it. Tile t
 // of the list: tileLights[t * ( perTile + 1 )] = count, followed by the light indexes.
 #extension GL_GOOGLE_include_directive : require
@@ -10,16 +10,15 @@ layout( local_size_x = 16, local_size_y = 16 ) in;
 layout( std430, set = 0, binding = 0 ) readonly buffer Lights { Light lights[]; };
 layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
 layout( set = 0, binding = 2 ) uniform utexture2D ids;
-// Code Modification - Light Reach: which instance a pixel shows
+// which instance a pixel shows
 layout( std430, set = 0, binding = 3 ) readonly buffer Instances { Instance instances[]; };
 layout( std430, set = 0, binding = 4 ) readonly buffer Clusters { Cluster clusters[]; };
-// End of Code Modification - Light Reach
 layout( std430, set = 0, binding = 384 ) writeonly buffer TileLights { uint tileLights[]; };
 
 shared uint minDepthBits;
 shared uint maxDepthBits;
 shared uint tileCount;
-// Code Modification - Light Reach: a tile at the edge of a pillar has pixels near and far and nothing between them, where most of
+// a tile at the edge of a pillar has pixels near and far and nothing between them, where most of
 // the lights hang that its depth range let through
 const float DEPTH_SLICES = 32.0;
 shared uint depthMask;		// bit n: a pixel in slice n of the tile's depth range
@@ -44,7 +43,6 @@ bool TileOutside( Light l, ivec2 tileMin, float z0, float z1 ) {
 	}
 	return o0 != 0u;
 }
-// End of Code Modification - Light Reach
 
 void main() {
 	uint local = gl_LocalInvocationIndex;
@@ -52,23 +50,18 @@ void main() {
 		minDepthBits = 0x7f7fffffu;		// FLT_MAX: positive floats order like their bits
 		maxDepthBits = 0u;
 		tileCount = 0u;
-		// Code Modification - Light Reach
 		depthMask = 0u;
 		areaBits[0] = areaBits[1] = 0u;
-		// End of Code Modification - Light Reach
 	}
 	barrier();
 
 	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
-	// Code Modification - Light Reach
 	uint id = all( lessThan( pixel, ivec2( lc.renderSize.xy ) ) ) ? texelFetch( ids, pixel, 0 ).r : VIS_EMPTY;
 	float pixelDepth = 0.0;
 	if ( id != VIS_EMPTY ) {
-	// End of Code Modification - Light Reach
 		uint bits = floatBitsToUint( max( texelFetch( viewDepth, pixel, 0 ).r, 0.0 ) );
 		atomicMin( minDepthBits, bits );
 		atomicMax( maxDepthBits, bits );
-		// Code Modification - Light Reach
 		pixelDepth = uintBitsToFloat( bits );
 		if ( ( lc.options.x & LIGHTING_AREAS ) != 0u ) {
 			uint area = instances[clusters[id >> VIS_TRI_BITS].instance].area;
@@ -81,17 +74,14 @@ void main() {
 				atomicOr( areaBits[area >> 5u], 1u << ( area & 31u ) );
 			}
 		}
-		// End of Code Modification - Light Reach
 	}
 	barrier();
 
-	// Code Modification - Light Reach
 	bool tight = ( lc.options.x & LIGHTING_TIGHT ) != 0u;
 	if ( tight && id != VIS_EMPTY ) {
 		atomicOr( depthMask, 1u << DepthSlice( pixelDepth, uintBitsToFloat( minDepthBits ), uintBitsToFloat( maxDepthBits ) ) );
 	}
 	barrier();
-	// End of Code Modification - Light Reach
 
 	uint tile = gl_WorkGroupID.x + gl_WorkGroupID.y * lc.counts.y;
 	uint base = tile * ( lc.counts.w + 1u );
@@ -109,7 +99,6 @@ void main() {
 			if ( l.depthRange.x > zMax || l.depthRange.y < zMin ) {
 				continue;
 			}
-			// Code Modification - Light Reach
 			if ( tight ) {
 				float z0 = max( zMin, l.depthRange.x ), z1 = min( zMax, l.depthRange.y );
 				uint first = DepthSlice( z0, zMin, zMax ), last = DepthSlice( z1, zMin, zMax );
@@ -123,7 +112,6 @@ void main() {
 				&& ( ( l.areas.x & areaBits[0] ) | ( l.areas.y & areaBits[1] ) ) == 0u ) {
 				entry |= TILE_LIGHT_DARK;
 			}
-			// End of Code Modification - Light Reach
 			uint slot = atomicAdd( tileCount, 1u );
 			if ( slot < lc.counts.w ) {
 				tileLights[base + 1u + slot] = entry;
@@ -135,4 +123,3 @@ void main() {
 		tileLights[base] = min( tileCount, lc.counts.w );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 5

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 5: screen space directional occlusion (Ritschel et al. 2009),
+// screen space directional occlusion (Ritschel et al. 2009),
 // at half resolution. A few points in the hemisphere above each pixel are projected into the view; the
 // ones behind the visible surface are occluded. What's left gives the visibility (fraction open) and the
 // bent normal (average open direction), which the lighting pass turns into contact shadows per light:
@@ -67,4 +67,3 @@ void main() {
 	bent = open > 0.0 ? normalize( bent ) : n;
 	imageStore( ssdoOut, half_, vec4( bent * 0.5 + 0.5, visibility ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 5

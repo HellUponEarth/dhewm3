@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __PHYSICSSERVICE_H__
 #define __PHYSICSSERVICE_H__
 
-// Code Modification - Jolt Physics: an engine-side rigid body world (Jolt Physics, MIT, libs/JoltPhysics)
+// an engine-side rigid body world (Jolt Physics, MIT, libs/JoltPhysics)
 // that game DLLs use for props, debris, gore pieces and, later, ragdolls. The physics of the game stays in
 // the game DLL (entities, idClip, damage); this service only simulates bodies the game hands it and tells it
 // what they hit. Game DLLs get it through
@@ -204,6 +204,5 @@ idPhysicsService *			Physics_GetService( void );
 void						Physics_ShutdownService( void );
 #endif
 
-// End of Code Modification - Jolt Physics
 
 #endif /* !__PHYSICSSERVICE_H__ */

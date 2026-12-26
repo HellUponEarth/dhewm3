@@ -1,9 +1,9 @@
 #version 460
-// Code Modification - Vulkan Renderer: one material stage, the fixed function pipeline of the old
+// one material stage, the fixed function pipeline of the old
 // renderer's shader passes (texgens, texture matrix, vertex color modes) as a shader.
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 layout( location = 0 ) in vec3 inPosition;
 layout( location = 1 ) in vec2 inTexCoord;
@@ -20,10 +20,9 @@ out gl_PerVertex {
 	vec4 gl_Position;
 	float gl_ClipDistance[1];
 };
-// Code Modification - Vulkan Renderer Stage 6: fog and blend lights draw with depth func equal over the
+// fog and blend lights draw with depth func equal over the
 // depth pass; every pipeline with this shader must compute the same positions
 invariant gl_Position;
-// End of Code Modification - Vulkan Renderer Stage 6
 
 void main() {
 	vec4 position = vec4( inPosition, 1.0 );
@@ -50,4 +49,3 @@ void main() {
 	outNormal = InputDirection( inNormal );
 	outToEye = parms.localViewOrigin.xyz - inPosition;
 }
-// End of Code Modification - Vulkan Renderer

@@ -34,7 +34,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Tear.h"
 #include "Guts.h"
 
-// Code Modification - Guts: rope physics for the intestines, see Guts.h
+// rope physics for the intestines, see Guts.h
 
 static const float	GUT_LINK = 3.2f;			// distance of two joints in the model
 static const float	GUT_THICK = 1.4f;			// the model is thin next to a monster: fatter reads better from afar
@@ -533,4 +533,3 @@ void idGutStrand::Think( void ) {
 	}
 	Present();
 }
-// End of Code Modification - Guts

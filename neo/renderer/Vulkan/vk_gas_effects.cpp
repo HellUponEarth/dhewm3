@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
 //
 // Front end of the volumetric gas (see vk_gas.cpp): which particle effects become gas, and what they emit.
 //
@@ -1119,4 +1118,3 @@ int VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g ) {
 void VK_Gas_MoveSmokeSprite( const idParticleStage *stage, const particleGen_t *g, idDrawVert *verts, int numVerts ) {
 	Gas_MoveSprite( Gas_SmokeKey( stage, g ), stage, NULL, verts, numVerts );
 }
-// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

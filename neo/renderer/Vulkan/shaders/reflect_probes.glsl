@@ -1,4 +1,4 @@
-// Code Modification - Glass Reflections: the lookup in the reflection probes, moved here unchanged from
+// the lookup in the reflection probes, moved here unchanged from
 // reflect_trace.comp. Needs gi_common.glsl with the volumes, reflect_common.glsl, probeCubes (binding 26),
 // probeInfos (27), samplers and TRILINEAR_CLAMP.
 
@@ -49,4 +49,3 @@ bool SampleProbes( vec3 p, vec3 n, vec3 v, vec3 dir, float roughness, out vec3 c
 	}
 	return true;
 }
-// End of Code Modification - Glass Reflections

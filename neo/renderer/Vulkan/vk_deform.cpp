@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - GPU Deformation /////////////////////////////////////////////////////////////////
 //
 // Wind motion of foliage and cloth on the GPU (r_vkDeform): materials with "sway" or "flutter" (see
 // idMaterial::GetGpuDeform()). The GPU scene keeps every static model once in its static pool; for a
@@ -254,4 +253,3 @@ void VK_Deform_Record( nvrhi::ICommandList *cmd ) {
 	cmd->setComputeState( state );
 	cmd->dispatch( ( vkd.maxCount + 63 ) / 64, (uint32_t)vkd.viewJobs.size(), 1 );
 }
-// End of Code Modification - GPU Deformation //////////////////////////////////////////////////////////

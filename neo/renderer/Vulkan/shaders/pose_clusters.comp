@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Posed Clusters: the bounding sphere and normal cone of each cluster of an animated model, from the
+// the bounding sphere and normal cone of each cluster of an animated model, from the
 // vertexes that skin.comp just posed. cluster_cull.comp needs them to skip the parts of a monster that face away, are
 // off screen or hidden. One thread per cluster, one workgroup per 64 clusters of a model.
 #extension GL_GOOGLE_include_directive : require
@@ -7,7 +7,7 @@
 
 layout( local_size_x = 64 ) in;
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { uvec4 jobs[]; };		// first vertex, first meshlet, first bounds, clusters
 layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };	// job, first cluster
@@ -87,4 +87,3 @@ void main() {
 	bounds[job.z + c].sphere = vec4( center, sqrt( r2 ) * 1.0001 + 0.001 );
 	bounds[job.z + c].cone = cone;
 }
-// End of Code Modification - Posed Clusters

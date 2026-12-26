@@ -29,7 +29,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "AFEntity.h"
 #include "BloodFluid.h"
 
-// Code Modification - Flesh Tearing: the gore of every monster and body comes from this one system.
+// the gore of every monster and body comes from this one system.
 //
 // Damage is added up for each area of a body, about as big as the piece that comes off there. An area that took
 // about half of what it can stand comes loose, one that took all of it is torn off as a soft body ( Flesh.h ) and
@@ -85,14 +85,13 @@ public:
 	// for idTornFlesh
 	static idModelCarver *Carver( void );
 	static void			WriteTear( idDict &args, const carveHole_t &hole, const idList<carveOp_t> &ops, const char *modelName );
-	// Code Modification - Deep Cuts: the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
+	// the joints of a body whose model has extra ones ( carveExtra_t ), see Slash.cpp
 	static jointHandle_t BaseJoint( const idAnimatedEntity *ent, jointHandle_t joint );
 	void				PoseFlaps( idEntity *ent, idJointMat *joints, int numJoints );
 	// g_tearMouse: the left button cuts, the right one pulls
 	void				Mouse( idPlayer *player );
 	// tearCut, tearPull: the same for a line on the screen, in degrees from the middle, over some frames
 	void				Stroke( const idVec4 &line, int frames, bool pull );
-	// End of Code Modification - Deep Cuts
 	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
 	void				AddFlesh( idTornFlesh *piece );
 
@@ -130,7 +129,6 @@ private:
 		bool			bone;		// broken
 		bool			through;	// has a hole that goes through
 	} tearArea_t;
-	// Code Modification - Deep Cuts
 	typedef struct flapState_s {
 		bool			used;
 		bool			locked;		// went with the other half of the body
@@ -169,13 +167,12 @@ private:
 		int				prev;
 		carveSlash_t	last;
 	} tearBlade_t;
-	// End of Code Modification - Deep Cuts
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
 		idEntityPtr<idEntity> attacker;
 		idList<tearArea_t> areas;
 		int				shredTime;	// the last explosion
-		idList<flapState_t> flaps;	// Code Modification - Deep Cuts
+		idList<flapState_t> flaps;
 		tearBlade_t		blade;
 	} tearBody_t;
 
@@ -189,7 +186,7 @@ private:
 		STEP_TEAR,					// a piece of flesh
 		STEP_LIMB,					// finds the place where a limb comes off
 		STEP_SPLIT,
-		STEP_SLASH,					// Code Modification - Deep Cuts
+		STEP_SLASH,
 		STEP_LINK					// a separate head follows
 	};
 	typedef struct tearTask_s {
@@ -225,7 +222,6 @@ private:
 	idList<tearBody_t>	bodies;
 	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
 	bool				warned;
-	// Code Modification - Deep Cuts
 	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
 	idList<carveOp_t>	linkOps;
 	bool				mouseCuts;	// last frame
@@ -240,7 +236,6 @@ private:
 	idVec4				stroke;
 	int					strokeFrame, strokeFrames;
 	bool				strokePull;
-	// End of Code Modification - Deep Cuts
 
 	static bool			CanTear( idAnimatedEntity *ent );
 	static float		FullHealth( idAnimatedEntity *ent );
@@ -257,7 +252,6 @@ private:
 
 	int					FindTask( const idEntity *ent ) const;
 	void				CancelTasks( const idEntity *ent );
-	// Code Modification - Deep Cuts
 	tearBody_t *		FindBody( const idEntity *ent );
 	bool				Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, float energy, bool mouse, const idVec3 *way );
 	void				ThinkBlades( void );
@@ -272,7 +266,6 @@ private:
 	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
-	// End of Code Modification - Deep Cuts
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
@@ -319,6 +312,5 @@ public:
 
 	virtual void		Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
 };
-// End of Code Modification - Flesh Tearing
 
 #endif /* !__GAME_TEAR_H__ */

@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // The parts of the new Vulkan renderer that the rest of the engine calls. Nothing in here exposes Vulkan
 // or NVRHI types, so glimp.cpp, sys_imgui.cpp and the old renderer files only need this header.
 //
@@ -66,27 +65,24 @@ void	VK_ImGui_Shutdown( void );
 void	VK_Scene_FreeCacheBlock( int geometrySlot );
 // end of a level load: creates the pipelines the level needs and saves the pipeline cache
 void	VK_EndLevelLoad( void );
-// Code Modification - GPU Ray Queries: rays against the main view's ray tracing world, answered a frame or
+// rays against the main view's ray tracing world, answered a frame or
 // two later (vk_rayqueries.cpp, idCommon::FT_GpuRayQuery). Any thread.
 int		VK_RayQuery_Submit( const float start[3], const float end[3], int flags );
 int		VK_RayQuery_Result( int ticket, gpuRayResult_t *result );
-// End of Code Modification - GPU Ray Queries
-// Code Modification - Texture Streaming: the material pass's MIP feedback (vk_stream.cpp), per bindless texture
+// the material pass's MIP feedback (vk_stream.cpp), per bindless texture
 // slot 1 + log2 of the texture size the samples wanted (0 = not sampled); the newest finished readback.
 // sequence changes with each new readback. Main thread while the back end is idle.
 const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence );
 // bindless slot of a GL texture name, -1 = none (vk_glemu.cpp); no side effects
 int		VK_GLEmu_TextureSlot( unsigned int texnum );
-// Code Modification - Glowing Screens: mean colour of a GL texture, grey while unknown
+// mean colour of a GL texture, grey while unknown
 void	VK_GLEmu_AverageColor( unsigned int texnum, float color[4] );
 // the material passes write the feedback only while something is streamed
 void	VK_Stream_Enable( bool enable );
-// End of Code Modification - Texture Streaming
-// Code Modification - Texture Relief: the map models of a render world were loaded / are about to be freed
+// the map models of a render world were loaded / are about to be freed
 void	VK_Relief_LoadWorld( const idList<idRenderModel *> &models );
 void	VK_Relief_FreeWorld( const idList<idRenderModel *> &models );
 void	VK_Relief_FreeSurface( const srfTriangles_t *tri );	// a surface of a static model (propGeometry) goes away
-// End of Code Modification - Texture Relief
 
 #else // !D3_VULKAN
 
@@ -102,19 +98,16 @@ inline void VK_ImGui_RenderDrawData( ImDrawData * ) {}
 inline void VK_ImGui_Shutdown( void ) {}
 inline void VK_Scene_FreeCacheBlock( int ) {}
 inline void VK_EndLevelLoad( void ) {}
-inline int VK_RayQuery_Submit( const float *, const float *, int ) { return -1; }	// Code Modification - GPU Ray Queries
-inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; }	// Code Modification - GPU Ray Queries
-// Code Modification - Texture Streaming
+inline int VK_RayQuery_Submit( const float *, const float *, int ) { return -1; }
+inline int VK_RayQuery_Result( int, gpuRayResult_t * ) { return GPURAY_UNKNOWN; }
 inline const uint32_t *VK_Stream_Feedback( int *count, uint64_t *sequence ) { *count = 0; *sequence = 0; return NULL; }
 inline int VK_GLEmu_TextureSlot( unsigned int ) { return -1; }
 inline void VK_Stream_Enable( bool ) {}
-inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = color[1] = color[2] = 0.5f; color[3] = 1.0f; }	// Code Modification - Glowing Screens
-inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
-inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}	// Code Modification - Texture Relief
-inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}			// Code Modification - Texture Relief
-// End of Code Modification - Texture Streaming
+inline void VK_GLEmu_AverageColor( unsigned int, float color[4] ) { color[0] = color[1] = color[2] = 0.5f; color[3] = 1.0f; }
+inline void VK_Relief_LoadWorld( const idList<idRenderModel *> & ) {}
+inline void VK_Relief_FreeWorld( const idList<idRenderModel *> & ) {}
+inline void VK_Relief_FreeSurface( const srfTriangles_t * ) {}
 
 #endif // D3_VULKAN
 
 #endif // __VK_PUBLIC_H__
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

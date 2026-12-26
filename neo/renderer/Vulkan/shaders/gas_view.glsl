@@ -1,4 +1,4 @@
-// Code Modification - Volumetric Gas: reading the shaded bricks from a world position (the ray march, the fog grid, the
+// reading the shaded bricks from a world position (the ray march, the fog grid, the
 // smoke's shadow on the level). Needs gas_common.glsl.
 layout( set = 0, binding = 53 ) uniform texture3D gasShaded;	// rgb: scattered light, a: extinction, per world unit
 layout( set = 0, binding = 54 ) uniform texture3D gasHeat;
@@ -14,4 +14,3 @@ float GasBlockExit( vec3 p, vec3 invDir, ivec3 block, float blockSize ) {
 	vec3 t = max( lo, hi );
 	return min( t.x, min( t.y, t.z ) );
 }
-// End of Code Modification - Volumetric Gas

@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Blend Layers (whole file)
 //
 // Painted material layers, Doom Eternal style
 // --------------------------------------------
@@ -41,7 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 //   R, G, B = weight of blend layer 1, 2, 3 (each one is painted over the layers before it)
 //   A       = wetness (darker diffuse, brighter and smoother specular, flatter normal)
 // The level editor (Studio) paints it; this file loads it with the map and keeps the CPU copy.
-// Code Modification - Vulkan Renderer Stage 12: the Vulkan material pass uploads the volume as a 3D
+// the Vulkan material pass uploads the volume as a 3D
 // texture (R_BlendLayers_ActiveVolume) and mixes the layers' bump / diffuse / specular maps there;
 // the GL drawing that used to live here is gone with the GL renderer.
 //
@@ -100,7 +99,7 @@ typedef struct {
 	bool		dirty;
 	bool		uploadAll;
 
-	int			generation;		// Code Modification - Vulkan Renderer Stage 12: bumped on every volume change
+	int			generation;		// bumped on every volume change
 } blState_t;
 
 static blState_t bl;
@@ -255,7 +254,7 @@ void R_BlendLayers_SetVolume( const blendPaintVolume_t *vol ) {
 	bl.volume = *vol;
 	bl.hasVolume = true;
 	BL_MarkAll();
-	bl.generation++;	// Code Modification - Vulkan Renderer Stage 12
+	bl.generation++;
 }
 
 /*
@@ -287,7 +286,7 @@ void R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int mins[3
 			memcpy( bl.volume.texels.Ptr() + offset, vol.texels.Ptr() + offset, rowBytes );
 		}
 	}
-	bl.generation++;	// Code Modification - Vulkan Renderer Stage 12
+	bl.generation++;
 	if ( !bl.dirty ) {
 		for ( int i = 0; i < 3; i++ ) {
 			bl.dirtyMins[i] = lo[i];
@@ -311,7 +310,7 @@ retained, so a volume saved by the editor since is picked up.
 ==================
 */
 void R_BlendLayers_LoadMapVolume( const char *mapName ) {
-	bl.generation++;	// Code Modification - Vulkan Renderer Stage 12
+	bl.generation++;
 	bl.hasVolume = false;
 	bl.volume.texels.Clear();
 	bl.volumeMap.Clear();
@@ -331,7 +330,7 @@ void R_BlendLayers_LoadMapVolume( const char *mapName ) {
 	}
 }
 
-// Code Modification - Vulkan Renderer Stage 12: what the Vulkan material pass needs, without GL
+// what the Vulkan material pass needs, without GL
 /*
 ==================
 R_BlendLayers_ActiveVolume
@@ -375,13 +374,12 @@ bool R_BlendLayers_SurfaceInVolume( const drawSurf_t *surf ) {
 	world.FromTransformedBounds( surf->geo->bounds, idVec3( m[12], m[13], m[14] ), axis );
 	return world.IntersectsBounds( bl.volume.bounds );
 }
-// End of Code Modification - Vulkan Renderer Stage 12
 
 /*
 ==================
 R_BlendLayers_InitGL / R_BlendLayers_ShutdownGL
 
-Code Modification - Vulkan Renderer Stage 12: the volume (CPU side) survives vid_restart and
+The volume (CPU side) survives vid_restart and
 there are no GL objects any more; the Vulkan renderer uploads the volume again when it restarts.
 ==================
 */
@@ -393,4 +391,3 @@ void R_BlendLayers_InitGL( void ) {
 void R_BlendLayers_ShutdownGL( void ) {
 	R_BlendLayers_InitGL();
 }
-// End of Code Modification - Blend Layers

@@ -1,6 +1,6 @@
 #ifndef VERTEX_FORMAT_GLSL
 #define VERTEX_FORMAT_GLSL
-// Code Modification - Packed Vertexes: the vertexes in the scene's static and dynamic pools. idDrawVert has 15 floats: xyz, st,
+// the vertexes in the scene's static and dynamic pools. idDrawVert has 15 floats: xyz, st,
 // normal, 2 tangents, color (60 bytes). Packed ones have 9 words (36 bytes): xyz and st as they are, then the normal and the
 // tangents as points on an octahedron in two 16 bit numbers each (0.002 degrees off at most), and the color.
 // The switches are set when the renderer starts (VK_FindShaderBinary), so the driver compiles one of the two ways only.
@@ -45,5 +45,4 @@ float PackDirection( vec3 v ) {
 vec3 InputDirection( vec3 v ) {
 	return PACKED_INPUT ? UnpackDirection( v.xy ) : v;
 }
-// End of Code Modification - Packed Vertexes
 #endif

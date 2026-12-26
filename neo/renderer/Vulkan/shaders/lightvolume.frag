@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 6: fog and blend lights (RB_FogPass, RB_BlendLight of the old
+// fog and blend lights (RB_FogPass, RB_BlendLight of the old
 // renderer). Two textures with object space texgen planes, evaluated per pixel:
 //   texture 0: s, t, q = texGenS / T / Q, then the texture matrix rows, then s / q, t / q
 //   texture 1: s = extra[0], t = extra[1]
@@ -17,7 +17,7 @@ layout( location = 0 ) out vec4 outColor;
 void main() {
 	// the object space position: stage.vert passes localViewOrigin - position
 	vec4 p = vec4( parms.localViewOrigin.xyz - inToEye, 1.0 );
-	// Code Modification - Texture Relief: a relief mesh is drawn whole, not just the triangles the light touches, so
+	// a relief mesh is drawn whole, not just the triangles the light touches, so
 	// the light's volume is cut here (tex2Info.y; prog = the light's projection planes)
 	if ( parms.tex2Info.y != 0 ) {
 		vec4 l = vec4( dot( parms.prog[0], p ), dot( parms.prog[1], p ), dot( parms.prog[2], p ), dot( parms.prog[3], p ) );
@@ -25,7 +25,6 @@ void main() {
 			discard;
 		}
 	}
-	// End of Code Modification - Texture Relief
 	vec4 tc = vec4( dot( parms.texGenS, p ), dot( parms.texGenT, p ), 0.0, dot( parms.texGenQ, p ) );
 	vec2 st = vec2( dot( parms.texMatrixS, tc ), dot( parms.texMatrixT, tc ) );
 	float q = abs( tc.w ) > 1e-6 ? tc.w : 1e-6;
@@ -37,4 +36,3 @@ void main() {
 	}
 	outColor = parms.color * t0 * t1;
 }
-// End of Code Modification - Vulkan Renderer Stage 6

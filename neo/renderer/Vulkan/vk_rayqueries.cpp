@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - GPU Ray Queries /////////////////////////////////////////////////////////////////
 //
 // Rays against the GPU's ray tracing world for gameplay and engine code (r_vkRayQueries): impact
 // materials (which sound or decal to spawn), line of sight, placement and tool picking. Callers queue a
@@ -89,10 +88,9 @@ typedef struct {
 typedef struct {
 	gpuRayResult_t	result;
 	uint64_t		serial;		// frame it was answered in
-	// Code Modification - Render Thread: answers are collected by the back end, which may run on the render
+	// answers are collected by the back end, which may run on the render
 	// thread while the game parses decls; the material is looked up by the caller of VK_RayQuery_Result()
 	int				materialIndex;	// -1 none
-	// End of Code Modification - Render Thread
 } vkRayAnswer_t;
 
 typedef struct {
@@ -108,7 +106,7 @@ typedef struct {
 	const void *			setKey[8];
 } vkRaySlot_t;
 
-static struct vkRayQueryState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
+static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
 	bool							initialized;
 	nvrhi::ShaderHandle				shader;
 	nvrhi::BindingLayoutHandle		layout;
@@ -253,10 +251,9 @@ int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 	if ( it != vkrq.answers.end() ) {
 		if ( result ) {
 			*result = it->second.result;
-			// Code Modification - Render Thread: the material on the caller's (game) thread, see vkRayAnswer_t
+			// the material on the caller's (game) thread, see vkRayAnswer_t
 			const int m = it->second.materialIndex;
 			result->material = m >= 0 && m < declManager->GetNumDecls( DECL_MATERIAL ) ? declManager->MaterialByIndex( m, false ) : NULL;
-			// End of Code Modification - Render Thread
 		}
 		return it->second.result.status;
 	}
@@ -287,7 +284,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.inFlight.erase( ray.ticket );
 		vkRayAnswer_t answer;
 		memset( &answer, 0, sizeof( answer ) );
-		answer.materialIndex = -1;	// Code Modification - Render Thread
+		answer.materialIndex = -1;
 		gpuRayResult_t &r = answer.result;
 		r.status = GPURAY_MISS;
 		r.fraction = 1.0f;
@@ -301,10 +298,9 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 				r.normal[k] = g.normal[k];
 			}
 			r.frontFace = g.normal[3] > 0.5f;
-			// Code Modification - Render Thread: resolved in VK_RayQuery_Result(), see vkRayAnswer_t
+			// resolved in VK_RayQuery_Result(), see vkRayAnswer_t
 			r.material = NULL;
 			answer.materialIndex = g.ids[1] < 0x7fffffffu ? (int)g.ids[1] : -1;
-			// End of Code Modification - Render Thread
 			r.entity = g.ids[2] > 0 ? (int)g.ids[2] - 1 : -1;
 		} else {
 			for ( int k = 0; k < 3; k++ ) {
@@ -315,12 +311,11 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.answers[ray.ticket] = answer;
 		if ( vkrq.testTickets.Remove( ray.ticket ) ) {
 			if ( r.status == GPURAY_HIT ) {
-				// Code Modification - Render Thread: the material's decl index, its name would need the decl manager
+				// the material's decl index, its name would need the decl manager
 				// on the render thread
 				common->Printf( "testGpuRay %d: hit at ( %.1f %.1f %.1f ), fraction %.4f, normal ( %.2f %.2f %.2f )%s, material #%d, entity %d\n",
 					ray.ticket, r.point[0], r.point[1], r.point[2], r.fraction, r.normal[0], r.normal[1], r.normal[2],
 					r.frontFace ? "" : " (back face)", answer.materialIndex, r.entity );
-				// End of Code Modification - Render Thread
 			} else {
 				common->Printf( "testGpuRay %d: no hit\n", ray.ticket );
 			}
@@ -337,7 +332,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 static void VK_RayQueries_Poll( void ) {
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkRaySlot_t &s = vkrq.slots[i];
-		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// Code Modification - Crash Reports: the wait for the frame reports a lost device
+		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// the wait for the frame reports a lost device
 			VK_RayQueries_Collect( s );
 		}
 	}
@@ -496,4 +491,3 @@ static void VK_RayQueries_Test_f( const idCmdArgs &args ) {
 	vkrq.testTickets.Append( ticket );
 	common->Printf( "testGpuRay %d queued from ( %.1f %.1f %.1f )\n", ticket, view.vieworg.x, view.vieworg.y, view.vieworg.z );
 }
-// End of Code Modification - GPU Ray Queries //////////////////////////////////////////////////////////

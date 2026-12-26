@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 3. Each output pixel
+// depth of field, step 3. Each output pixel
 // mixes its sharp color with the upsampled bokeh by its own full resolution circle of confusion (a pixel
 // sharp edge between a sharp and a blurred surface), or by how much a blurred surface in front covers it.
 #extension GL_GOOGLE_include_directive : require
@@ -34,4 +34,3 @@ void main() {
 	float f = max( smoothstep( 0.5, 2.0, coc ), bokeh.a );
 	imageStore( outImage, o, vec4( mix( sharp, bokeh.rgb, f ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

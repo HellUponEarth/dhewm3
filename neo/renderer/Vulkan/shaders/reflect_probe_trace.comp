@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: captures mip 0 of one reflection probe (rc.captureCell)
+// captures mip 0 of one reflection probe (rc.captureCell)
 // with rays: one per texel of its six faces. A front facing hit reads the world radiance cache (and
 // registers its cell for shading when it has none yet), else the hit's albedo times the irradiance volumes
 // plus its emissive, like the GI final gather. Back face hits are counted: a probe inside geometry is
@@ -66,4 +66,3 @@ void main() {
 		atomicAdd( captureCounters[0], groupBackFaces );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 8

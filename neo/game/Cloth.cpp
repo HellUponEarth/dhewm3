@@ -28,7 +28,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Cloth.h"
 
-// Code Modification - Cloth Simulation: Verlet cloth entity (spawn class "idCloth").
+// Verlet cloth entity (spawn class "idCloth").
 //
 // Each particle stores its current and previous position; the difference is its velocity
 // (position based Verlet integration). After integrating gravity and wind, structural,
@@ -648,4 +648,3 @@ bool idCloth::ModelCallback( renderEntity_s *renderEntity, const renderView_t *r
 	return ent->UpdateRenderEntity( renderEntity, renderView );
 }
 
-// End of Code Modification - Cloth Simulation

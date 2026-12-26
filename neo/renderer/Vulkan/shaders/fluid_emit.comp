@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: puts the meshes of the bricks (op 0, one work group each) and the balls of single
+// puts the meshes of the bricks (op 0, one work group each) and the balls of single
 // drops (op 1) in the order of their regions, as vertexes of the scene. op 2: where each region ended up.
 #include "fluid_common.glsl"
 #include "vertex_format.glsl"
@@ -135,4 +135,3 @@ void main() {
 		WriteIndex( start.y + i, base + scratchIndexes[mesh.w + i] );
 	}
 }
-// End of Code Modification - GPU Blood Fluid

@@ -39,7 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Flesh.h"
 #include "Tear.h"
 
-// Code Modification - Deep Cuts: the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag
+// the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag
 // and hang by their flesh until it gives way. It is a part of idTearManager.
 //
 // Every hit of the blade adds its damage to what the blade has left ( tearBlade_t ). As soon as that is enough for the next
@@ -1066,4 +1066,3 @@ void idTearManager::Pull( const idVec3 &eye, const idMat3 &view, bool pulls ) {
 	pulled = NULL;
 	pullTime = -Max( gameLocal.time, 1 );
 }
-// End of Code Modification - Deep Cuts

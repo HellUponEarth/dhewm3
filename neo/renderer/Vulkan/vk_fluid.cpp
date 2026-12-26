@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////
 //
 // The blood of framework/fluid/FluidSim.cpp on the graphics card (r_vkBloodFluid 1): moving the drops, their pressure on
 // each other, collisions with the level, doors and bodies, and the surface mesh. framework/fluid/FluidGpu.h explains how
@@ -821,4 +820,3 @@ void VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t
 	cmd->copyBuffer( verts, firstVert * bytes, set.verts, 0, set.numVerts * bytes );
 	cmd->copyBuffer( indexes, (uint64_t)firstIndex * 4, set.indexes, 0, (uint64_t)set.numIndexes * 4 );
 }
-// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////

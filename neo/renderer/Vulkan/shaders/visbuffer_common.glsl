@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer: bindings shared by the GPU-driven culling and visibility buffer
+// bindings shared by the GPU-driven culling and visibility buffer
 // shaders. NVRHI's Vulkan binding offsets: SRV 0+, samplers 128+, constant buffers 256+, UAV 384+.
 #include "scene.glsl"
 
@@ -31,4 +31,3 @@ bool BoxInFrustum( vec3 center, vec3 extents ) {
 	}
 	return true;
 }
-// End of Code Modification - Vulkan Renderer

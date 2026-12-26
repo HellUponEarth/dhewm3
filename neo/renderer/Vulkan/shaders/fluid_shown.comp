@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: the first half of Sim::BuildSurfaces: which bricks of the surface grid the drops
+// the first half of Sim::BuildSurfaces: which bricks of the surface grid the drops
 // reach. op 0 finds the bricks and counts, op 1 writes the drops into the bricks' lists.
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
@@ -117,4 +117,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - GPU Blood Fluid

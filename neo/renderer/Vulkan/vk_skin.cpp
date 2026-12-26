@@ -41,7 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - GPU Skinning: the back end's half, see renderer/GpuSkinning.h
+// the back end's half, see renderer/GpuSkinning.h
 //
 // Cost: GPU two short dispatches in the scene upload pass; video memory about 3 MB for a mesh of 50,000 triangles,
 // in a pool that starts at 4 MB and doubles. CPU a copy of the joints per surface, instead of transforming every
@@ -356,4 +356,3 @@ int VK_Skin_ViewSurfaces( void ) {
 uint64_t VK_Skin_PoolBytes( void ) {
 	return (uint64_t)vksk.poolWords * sizeof( uint32_t );
 }
-// End of Code Modification - GPU Skinning

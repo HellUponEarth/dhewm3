@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Slow Frame Log
 // Where the time of a frame goes, on the processor and on the graphics card. While the game runs slower than
 // com_slowLogFps it writes that to the log by itself, so nobody has to type a command in the middle of a fight.
 // The benchmark reads the same sums.
@@ -86,4 +85,3 @@ inline void	VK_MemoryRequests( int &requests, double &ms, int &live ) { requests
 void		SlowLog_Frame( void );					// once per frame, on the main thread
 
 #endif /* !__FRAMETIMES_H__ */
-// End of Code Modification - Slow Frame Log

@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Benchmark: this whole file is new.
 // Frame rate problems were found by playing until something felt slow and then guessing at the cause. This runs the
 // same views of a level the same way every time and writes down what each drawing step costs, so that the most
 // expensive one gets fixed first and a change can be compared with the build before it.
@@ -45,7 +44,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "framework/Session_local.h"
 #include "renderer/RenderStats.h"
 #include "framework/Benchmark.h"
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 
 bool GLimp_SetSwapInterval( int swapInterval );	// sys/glimp.cpp
 
@@ -92,8 +91,8 @@ typedef struct {
 	renderStats_t				stats;
 	idList<renderPassTime_t>	passes;
 	float						frameMs;	// real time from frame to frame
-	float						times[FRAMETIME_COUNT];	// per frame	// Code Modification - Slow Frame Log
-	float						tics;		// per frame	// Code Modification - Slow Frame Log
+	float						times[FRAMETIME_COUNT];	// per frame
+	float						tics;		// per frame
 	float						steps[RENDERSTEP_COUNT];	// per frame, of the recording
 	float						memoryRequests, memoryMs;	// per frame
 	int							memoryHeld;
@@ -110,8 +109,8 @@ typedef struct {
 	int							frames;			// in the current state
 	int							stateTime;		// Sys_Milliseconds() when it began
 	double						measureStart;
-	double						startTimes[FRAMETIME_COUNT];	// Code Modification - Slow Frame Log
-	int							startTics;		// Code Modification - Slow Frame Log
+	double						startTimes[FRAMETIME_COUNT];
+	int							startTics;
 	double						startSteps[RENDERSTEP_COUNT];
 	int							startRequests;
 	double						startMemoryMs;
@@ -288,10 +287,8 @@ static void WriteResults( void ) {
 			file->Printf( "  at setviewpos %.0f %.0f %.0f %.0f %.0f 0\n", view.origin.x, view.origin.y, view.origin.z, view.angles.pitch, view.angles.yaw );
 			file->Printf( "  processor per frame: building the view %.2f ms, recording it %.2f ms; frame to frame %.2f ms\n",
 				r.stats.frontEndMs, r.stats.backEndMs, r.frameMs );
-			// Code Modification - Slow Frame Log
 			file->Printf( "  game logic per frame: %.2f ms in %.2f tics; waiting for the render thread %.2f ms, for the graphics card %.2f ms, for the display %.2f ms\n",
 				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
-			// End of Code Modification - Slow Frame Log
 			file->Printf( "  recording:" );
 			for ( int j = 0; j < RENDERSTEP_COUNT; j++ ) {
 				file->Printf( "%s %s %.2f", j ? "," : "", RenderStep_Name( (renderStep_t)j ), r.steps[j] );
@@ -458,7 +455,7 @@ void Benchmark_Frame( void ) {
 	bench.frames++;
 	const int seconds = ( Sys_Milliseconds() - bench.stateTime ) / 1000;
 
-	// Code Modification - Monster Crowds: com_fixedTic 1 gives every frame one step of the game, so a slow test machine
+	// com_fixedTic 1 gives every frame one step of the game, so a slow test machine
 	// animates and updates the monsters like a game at 60 FPS
 	if ( !sessLocal.IsPlayingSinglePlayer( true ) ) {
 		// the level is loading, or the player left it
@@ -516,7 +513,6 @@ void Benchmark_Frame( void ) {
 			} else {
 				R_Stats_Begin();
 				bench.measureStart = Sys_MillisecondsPrecise();
-				// Code Modification - Slow Frame Log
 				for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 					bench.startTimes[i] = FrameTimes_Ms( (frameTime_t)i );
 				}
@@ -526,7 +522,6 @@ void Benchmark_Frame( void ) {
 				}
 				int held;
 				VK_MemoryRequests( bench.startRequests, bench.startMemoryMs, held );
-				// End of Code Modification - Slow Frame Log
 				SetState( BENCHMARK_MEASURE );
 				break;
 			}
@@ -552,7 +547,6 @@ void Benchmark_Frame( void ) {
 			benchmarkResult_t result;
 			result.name = view.name;
 			result.frameMs = (float)( ( Sys_MillisecondsPrecise() - bench.measureStart ) / Max( 1, bench.frames ) );
-			// Code Modification - Slow Frame Log
 			for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 				result.times[i] = (float)( ( FrameTimes_Ms( (frameTime_t)i ) - bench.startTimes[i] ) / Max( 1, bench.frames ) );
 			}
@@ -565,7 +559,6 @@ void Benchmark_Frame( void ) {
 			VK_MemoryRequests( requests, memoryMs, result.memoryHeld );
 			result.memoryRequests = (float)( requests - bench.startRequests ) / Max( 1, bench.frames );
 			result.memoryMs = (float)( memoryMs - bench.startMemoryMs ) / Max( 1, bench.frames );
-			// End of Code Modification - Slow Frame Log
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;
 			bench.results.Append( result );
@@ -586,4 +579,3 @@ void Benchmark_Frame( void ) {
 			break;
 	}
 }
-// End of Code Modification - Benchmark

@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Jolt Physics: see JoltWorld.h
+// see JoltWorld.h
 
 #include "sys/platform.h"
 
@@ -425,4 +425,3 @@ void idJoltWorld::PrintStats( void ) const {
 		service ? service->GetNumBodies() : 0, service ? service->GetNumActiveBodies() : 0, bodies.Num(), numProxies );
 }
 
-// End of Code Modification - Jolt Physics

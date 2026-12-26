@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: extra probes where the regular ones don't fit. Every tile tries four of its pixels; one that
+// extra probes where the regular ones don't fit. Every tile tries four of its pixels; one that
 // finds no probe of its own surface around it (tiles' probes and the extra ones already placed in this tile)
 // gets a probe.
 #extension GL_GOOGLE_include_directive : require
@@ -69,4 +69,3 @@ void main() {
 	}
 	tiles[SP_Index( tile )] = extra;
 }
-// End of Code Modification - Lumen GI

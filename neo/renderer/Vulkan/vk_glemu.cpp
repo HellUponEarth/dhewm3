@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // OpenGL texture objects on top of NVRHI, so the image loading code (idImage, fonts, cinematics, ImGui)
 // works unchanged while the new renderer is built beside the old one. Every texture gets a slot in the
 // bindless texture table that all shaders index.
@@ -44,7 +43,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Vulkan/vk_local.h"
-#include "renderer/Vulkan/vk_bcencode.h"	// Code Modification - Vulkan Texture Compression
+#include "renderer/Vulkan/vk_bcencode.h"
 
 #ifndef GL_BGRA_EXT
 #define GL_BGRA_EXT							0x80E1
@@ -116,7 +115,7 @@ typedef struct {
 
 	GLint					minFilter, magFilter, wrapS, wrapT;
 	float					anisotropy;
-	float	average[4];		// Code Modification - Glowing Screens: mean colour of the picture, all 0 = not known
+	float	average[4];		// mean colour of the picture, all 0 = not known
 } vkTexObj_t;
 
 typedef struct {
@@ -128,14 +127,13 @@ static idList<vkTexObj_t *>	vkTextures;		// indexed by GL name, 0 is unused
 static idList<int>			vkFreeNames;
 static idList<int>			vkFreeSlots;
 static idList<vkPendingSlot_t> vkPendingSlots;
-// Code Modification - Texture Lifetime: textures that were replaced or deleted, until no frame reads them
+// textures that were replaced or deleted, until no frame reads them
 typedef struct {
 	nvrhi::TextureHandle	tex;
 	uint64_t				serial;			// let go once this frame finished
 } vkPendingTexture_t;
 static std::vector<vkPendingTexture_t>	vkPendingTextures;
-// End of Code Modification - Texture Lifetime
-static std::vector<nvrhi::ITexture *> vkSlotTextures;	// Code Modification - Opacity Micromaps: bindless slot -> what it shows
+static std::vector<nvrhi::ITexture *> vkSlotTextures;	// bindless slot -> what it shows
 static int					vkNextSlot;
 static int					vkTableCapacity;
 
@@ -185,12 +183,11 @@ static int VK_AllocSlot( void ) {
 	}
 	int slot = vkNextSlot++;
 	if ( slot >= vkTableCapacity ) {
-		// Code Modification - Vulkan Renderer Validation Fix: the table can't grow past the layout's capacity
+		// the table can't grow past the layout's capacity
 		if ( vkTableCapacity >= vkr.maxBindlessTextures ) {
 			common->FatalError( "Vulkan renderer: more than %i textures loaded", vkr.maxBindlessTextures );
 		}
 		vkTableCapacity = Min( vkTableCapacity * 2, vkr.maxBindlessTextures );
-		// End of Code Modification - Vulkan Renderer Validation Fix
 		vkr.device->resizeDescriptorTable( vkBindlessTable, vkTableCapacity, true );
 	}
 	return slot;
@@ -211,7 +208,7 @@ static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 	vkPendingSlots.Append( p );
 }
 
-// Code Modification - Texture Lifetime: shaders reach these textures through the bindless table, and NVRHI does not know
+// shaders reach these textures through the bindless table, and NVRHI does not know
 // which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in
 // flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with
 // the placeholder of "textures/dynamic/camera1", then the capture of that view gives the image its real size. The graphics
@@ -226,10 +223,8 @@ static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial ) 
 	}
 	tex = nullptr;
 }
-// End of Code Modification - Texture Lifetime
 
 void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
-	// Code Modification - Texture Lifetime
 	size_t kept = 0;
 	for ( size_t i = 0; i < vkPendingTextures.size(); i++ ) {
 		if ( vkPendingTextures[i].serial > completedSerial ) {
@@ -240,7 +235,6 @@ void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
 		}
 	}
 	vkPendingTextures.resize( kept );
-	// End of Code Modification - Texture Lifetime
 	for ( int i = 0; i < vkPendingSlots.Num(); i++ ) {
 		if ( vkPendingSlots[i].serial <= completedSerial ) {
 			vkFreeSlots.Append( vkPendingSlots[i].slot );
@@ -363,7 +357,7 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 		common->Warning( "Vulkan: couldn't create a %d x %d texture", w0, h0 );
 		return false;
 	}
-	VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+	VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
 	obj->tex = tex;
 	obj->target = objTarget;
 	obj->format = fmt.format;
@@ -378,7 +372,7 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 	return true;
 }
 
-// Code Modification - Texture Streaming: the slot the material pass's MIP feedback is indexed by
+// the slot the material pass's MIP feedback is indexed by
 // (ImageStreaming.cpp). Unlike VK_GetTexture() it doesn't write the descriptor or mark the slot used.
 int VK_GLEmu_TextureSlot( unsigned int texnum ) {
 	if ( texnum == 0 || texnum >= (unsigned int)vkTextures.Num() || !vkTextures[texnum] ) {
@@ -387,7 +381,6 @@ int VK_GLEmu_TextureSlot( unsigned int texnum ) {
 	return vkTextures[texnum]->slot;
 }
 
-// Code Modification - Glowing Screens
 void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
 	const vkTexObj_t *obj = texnum > 0 && texnum < (unsigned int)vkTextures.Num() ? vkTextures[texnum] : NULL;
 	const bool known = obj && ( obj->average[0] != 0.0f || obj->average[1] != 0.0f || obj->average[2] != 0.0f || obj->average[3] != 0.0f );
@@ -395,8 +388,6 @@ void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
 		color[c] = known ? obj->average[c] : ( c == 3 ? 1.0f : 0.5f );
 	}
 }
-// End of Code Modification - Glowing Screens
-// End of Code Modification - Texture Streaming
 
 static float VK_HalfToFloat( unsigned short h ) {
 	int sign = ( h >> 15 ) & 1, exponent = ( h >> 10 ) & 31, mantissa = h & 1023;
@@ -552,7 +543,6 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 	vkr.device->writeDescriptorTable( vkBindlessTable, nvrhi::BindingSetItem::Texture_SRV( obj->slot, obj->tex,
 		nvrhi::Format::UNKNOWN, subs ) );
 	obj->descDirty = false;
-	// Code Modification - Opacity Micromaps
 	if ( obj->slot >= (int)vkSlotTextures.size() ) {
 		vkSlotTextures.resize( obj->slot + 1, NULL );
 	}
@@ -563,7 +553,6 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot ) {
 	return slot >= 0 && slot < (int)vkSlotTextures.size() ? vkSlotTextures[slot] : NULL;
 }
-// End of Code Modification - Opacity Micromaps
 
 static int VK_SamplerIndex( const vkTexObj_t *obj ) {
 	int filter;
@@ -631,7 +620,6 @@ vkTextureRef_t VK_WhiteTexture( bool cube ) {
 	return ref;
 }
 
-// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
 // the handle keeps the texture alive, so a new texture can never reuse its address while the slot names it
 static struct {
 	nvrhi::TextureHandle	texture;
@@ -653,7 +641,7 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 		// frames in flight may still read the old descriptor: it goes back to the pool when they finish
 		if ( vkExternal[key].slot >= 0 ) {
 			VK_ReleaseSlot( vkExternal[key].slot, vkr.frameSerial );
-			VK_ReleaseTexture( vkExternal[key].texture, vkr.frameSerial );	// Code Modification - Texture Lifetime
+			VK_ReleaseTexture( vkExternal[key].texture, vkr.frameSerial );
 		}
 		vkExternal[key].slot = VK_AllocSlot();
 		vkExternal[key].texture = texture;
@@ -661,7 +649,6 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 	}
 	return vkExternal[key].slot;
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 nvrhi::IBindingLayout *VK_BindlessLayout( void ) {
 	return vkBindlessLayout;
@@ -710,10 +697,9 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->magFilter = GL_LINEAR;
 		obj->wrapS = obj->wrapT = GL_REPEAT;
 		obj->anisotropy = 1.0f;
-		// Code Modification - Glowing Screens: "not known" until the pixels arrive. BC7 and copied pictures never set it: what
+		// "not known" until the pixels arrive. BC7 and copied pictures never set it: what
 		// was in the memory (even NaN) became the light of a monitor, and whole rooms turned green, blue or white
 		memset( obj->average, 0, sizeof( obj->average ) );
-		// End of Code Modification - Glowing Screens
 		vkTextures[name] = obj;
 		textures[i] = name;
 	}
@@ -727,7 +713,7 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 		}
 		vkTexObj_t *obj = vkTextures[name];
 		VK_ReleaseSlot( obj->slot, obj->slotUsedSerial );
-		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
 		delete obj;
 		vkTextures[name] = NULL;
 		vkFreeNames.Append( name );
@@ -763,7 +749,6 @@ static void APIENTRY vkGL_PixelStorei( GLenum pname, GLint param ) {
 	}
 }
 
-// Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////////////
 // OpenGL drivers block compressed an uncompressed glTexImage2D when the engine asked for a DXT internal
 // format (image_useCompression 1, the default); this emulation used to store those images as RGBA8, four to
 // eight times their size: with the remaster's upscaled textures that filled 11.5 GB of video memory. Now
@@ -909,9 +894,8 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 	VK_NoteUpload( (size_t)w * h * 4 );
 	return true;
 }
-// End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
 
-// Code Modification - Glowing Screens: what a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
+// what a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
 // hundred samples of the largest level, so it costs nothing worth measuring.
 static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, int height ) {
 	const int stepX = Max( 1, width / 16 ), stepY = Max( 1, height / 16 );
@@ -954,9 +938,8 @@ static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, in
 		obj->average[c] = sum[c] / count;
 	}
 }
-// End of Code Modification - Glowing Screens
 
-// Code Modification - Image Load Profiling: times every upload for imageLoadStats
+// times every upload for imageLoadStats
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels );
 static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
@@ -965,7 +948,6 @@ static void VK_TexImage( GLenum target, GLint level, GLint internalformat, GLsiz
 	VK_TexImageTimed( target, level, internalformat, width, height, depth, format, type, pixels );
 	imageLoadStats.uploadMs += Sys_MillisecondsPrecise() - start;
 }
-// End of Code Modification - Image Load Profiling
 
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels ) {
@@ -974,7 +956,7 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 		return;
 	}
 	vkFormatInfo_t fmt = VK_FormatForInternal( internalformat );
-	// Code Modification - Vulkan Texture Compression: uncompressed data for a compressed format is encoded on
+	// uncompressed data for a compressed format is encoded on
 	// the GPU (2D and cube images that aren't render targets), else stored as RGBA8 as before
 	bool encode = false;
 	if ( fmt.blockBytes ) {
@@ -983,25 +965,20 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 			fmt = VK_FormatForInternal( GL_RGBA8 );	// uncompressed data for a compressed format: let it be RGBA8
 		}
 	}
-	// End of Code Modification - Vulkan Texture Compression
 	if ( !VK_DefineTexture( obj, target, fmt, width, height, depth, level ) || level >= obj->levels ) {
 		return;
 	}
 	if ( pixels ) {
 		byte *rgba = (byte *)Mem_Alloc( width * height * depth * 4 );
 		VK_ConvertPixels( rgba, pixels, width, height, depth, format, type );
-		// Code Modification - Glowing Screens
 		if ( level == 0 ) {
 			VK_AverageOfPixels( obj, rgba, width, height );
 		}
-		// End of Code Modification - Glowing Screens
-		// Code Modification - Vulkan Texture Compression
 		if ( encode ) {
 			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
 				common->Warning( "Vulkan: couldn't compress a %d x %d texture level", width, height );
 			}
 		} else
-		// End of Code Modification - Vulkan Texture Compression
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, depth, rgba, 0 );
 		Mem_Free( rgba );
 	}
@@ -1036,11 +1013,9 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 	}
 	int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
 	if ( data && imageSize >= needed ) {
-		// Code Modification - Glowing Screens
 		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC2_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
 			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes, fmt.format == nvrhi::Format::BC3_UNORM );
 		}
-		// End of Code Modification - Glowing Screens
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, 1, (const byte *)data, fmt.blockBytes );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
@@ -1121,7 +1096,7 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 		fmt.mapping = obj->mapping;
 		fmt.blockBytes = 0;
 		int w = obj->width, h = obj->height;
-		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );
 		if ( !VK_DefineTexture( obj, GL_TEXTURE_2D, fmt, w, h, 1, 0 ) ) {
 			return;
 		}
@@ -1193,10 +1168,9 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 	nvrhi::TextureDesc desc;
 	desc.width = cw;
 	desc.height = ch;
-	// Code Modification - Vulkan Renderer Stage 9: the window framebuffer is RGBA16F (HDR post chain), a copy
+	// the window framebuffer is RGBA16F (HDR post chain), a copy
 	// needs a staging texture of the same format; the halves become clamped bytes below
 	desc.format = nvrhi::Format::RGBA16_FLOAT;
-	// End of Code Modification - Vulkan Renderer Stage 9
 	desc.debugName = "glReadPixels";
 	nvrhi::StagingTextureHandle staging = vkr.device->createStagingTexture( desc, nvrhi::CpuAccessMode::Read );
 	if ( !staging ) {
@@ -1224,7 +1198,7 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 		const byte *srow = mapped + ( ch - 1 - j ) * pitch;
 		byte *drow = (byte *)pixels + ( y0 - y + j ) * rowBytes + ( x0 - x ) * comps;
 		for ( int i = 0; i < cw; i++ ) {
-			// Code Modification - Vulkan Renderer Stage 9: four halves per pixel to four bytes
+			// four halves per pixel to four bytes
 			const unsigned short *h = (const unsigned short *)( srow + i * 8 );
 			byte s[4];
 			for ( int c = 0; c < 4; c++ ) {
@@ -1232,7 +1206,6 @@ static void APIENTRY vkGL_ReadPixels( GLint x, GLint y, GLsizei width, GLsizei h
 				f = f > 0.0f ? ( f < 1.0f ? f : 1.0f ) : 0.0f;
 				s[c] = (byte)( f * 255.0f + 0.5f );
 			}
-			// End of Code Modification - Vulkan Renderer Stage 9
 			byte *d = drow + i * comps;
 			switch ( format ) {
 			case GL_RGBA: d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3]; break;
@@ -1389,12 +1362,12 @@ static GLuint VK_MakeWhite( GLenum target ) {
 }
 
 void VK_GLEmu_Init( void ) {
-	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
+	VK_GLEmu_ResetExternal();
 	vkTextures.Clear();
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
-	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
+	vkPendingTextures.clear();
 	vkNextSlot = 0;
 	vkTableCapacity = VK_INITIAL_BINDLESS_CAPACITY;
 	vkActiveUnit = 0;
@@ -1405,10 +1378,9 @@ void VK_GLEmu_Init( void ) {
 	nvrhi::BindlessLayoutDesc bdesc;
 	bdesc.visibility = nvrhi::ShaderType::All;
 	bdesc.firstSlot = 0;
-	// Code Modification - Vulkan Renderer Validation Fix: upper bound of the variable size array (below the device limits), the
+	// upper bound of the variable size array (below the device limits), the
 	// table grows on demand
 	bdesc.maxCapacity = (uint32_t)vkr.maxBindlessTextures;
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	bdesc.registerSpaces.push_back( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	vkBindlessLayout = vkr.device->createBindlessLayout( bdesc );
 	vkBindlessTable = vkr.device->createDescriptorTable( vkBindlessLayout );
@@ -1441,12 +1413,12 @@ void VK_GLEmu_Init( void ) {
 
 	vkWhite2D = VK_MakeWhite( GL_TEXTURE_2D );
 	vkWhiteCube = VK_MakeWhite( GL_TEXTURE_CUBE_MAP_EXT );
-	VK_Compress_Init();	// Code Modification - Vulkan Texture Compression
+	VK_Compress_Init();
 }
 
 void VK_GLEmu_Shutdown( void ) {
-	VK_GLEmu_ResetExternal();	// Code Modification - Vulkan Renderer Particles
-	VK_Compress_Shutdown();	// Code Modification - Vulkan Texture Compression
+	VK_GLEmu_ResetExternal();
+	VK_Compress_Shutdown();
 	for ( int i = 0; i < vkTextures.Num(); i++ ) {
 		delete vkTextures[i];
 	}
@@ -1454,7 +1426,7 @@ void VK_GLEmu_Shutdown( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
-	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
+	vkPendingTextures.clear();
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		vkSamplers[i] = nullptr;
 	}
@@ -1462,4 +1434,3 @@ void VK_GLEmu_Shutdown( void ) {
 	vkBindlessLayout = nullptr;
 }
 
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

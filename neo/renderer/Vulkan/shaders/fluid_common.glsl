@@ -1,6 +1,6 @@
 #ifndef FLUID_COMMON_GLSL
 #define FLUID_COMMON_GLSL
-// Code Modification - GPU Blood Fluid: what the fluid_*.comp shaders share. They do on the graphics card what
+// what the fluid_*.comp shaders share. They do on the graphics card what
 // framework/fluid/FluidSim.cpp does on the processor, with the same constants and in the same order, so the blood moves and
 // looks the same with r_vkBloodFluid 0 and 1. Change both together.
 //
@@ -247,5 +247,4 @@ uint FindRegion( uint key ) {
 uint HashVertex( vec3 p ) {
 	return Mix( floatBitsToUint( p.x ) + Mix( floatBitsToUint( p.y ) + Mix( floatBitsToUint( p.z ) ) ) );
 }
-// End of Code Modification - GPU Blood Fluid
 #endif

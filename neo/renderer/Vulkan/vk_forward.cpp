@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
 // Forward lighting of translucent surfaces.
 //
 // Translucent surfaces (glass, energy fields, liquids) are not in the visibility buffer, so the deferred
@@ -84,8 +83,8 @@ typedef struct {
 const uint32_t VK_FORWARD_AMBIENT	= 1;
 const uint32_t VK_FORWARD_SHADOWS	= 2;
 const uint32_t VK_FORWARD_SPECULAR	= 4;
-const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;	// Code Modification - Quake 4 Vulkan
-const uint32_t VK_FORWARD_LINEAR			= 16;	// Code Modification - Linear Light
+const uint32_t VK_FORWARD_WORLD_SHADOWS	= 8;
+const uint32_t VK_FORWARD_LINEAR			= 16;
 
 enum {
 	VK_FORWARD_VERTEX_COLOR_IGNORE,
@@ -111,7 +110,7 @@ typedef struct {
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
-	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
+	nvrhi::ShaderHandle				packedVS;
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
@@ -142,7 +141,7 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// + packedInput
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->Warning( "Vulkan: shader %s is missing", name );
@@ -161,7 +160,7 @@ void VK_Forward_Init( void ) {
 		return;
 	}
 	vkf.vs = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
-	vkf.packedVS = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
+	vkf.packedVS = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );
 	vkf.ps = VK_ForwardShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkf.vs || !vkf.ps ) {
 		return;
@@ -195,7 +194,7 @@ void VK_Forward_Shutdown( void ) {
 	vkf.layout = nullptr;
 	vkf.ps = nullptr;
 	vkf.vs = nullptr;
-	vkf.packedVS = nullptr;	// Code Modification - Packed Vertexes
+	vkf.packedVS = nullptr;
 }
 
 /*
@@ -207,7 +206,7 @@ void VK_Forward_Shutdown( void ) {
 */
 
 // additive, depth tested (less) without depth writes: the old renderer's translucent interaction state
-static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// Code Modification - Packed Vertexes: + packed
+static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull, int biasIndex, bool packed ) {	// + packed
 	if ( vkf.pipelinesFor != vkr.backFramebuffer.Get() ) {
 		vkf.pipelines.clear();
 		vkf.pipelinesFor = vkr.backFramebuffer.Get();
@@ -355,7 +354,7 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	u.textures1[1] = ( vkf.ambient ? VK_FORWARD_AMBIENT : 0 ) | ( vkf.shadows ? VK_FORWARD_SHADOWS : 0 )
 		| ( vkf.allowSpecular && din.specularImage != globalImages->blackImage ? VK_FORWARD_SPECULAR : 0 )
 		| ( vkf.vLight && vkf.vLight->q4NoDynamicShadows ? VK_FORWARD_WORLD_SHADOWS : 0 )
-		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );	// Code Modification - Quake 4 Vulkan
+		| ( VK_LinearLight() ? VK_FORWARD_LINEAR : 0 );
 	switch ( din.vertexColor ) {
 		case SVC_MODULATE:			u.textures1[2] = VK_FORWARD_VERTEX_COLOR_MODULATE; break;
 		case SVC_INVERSE_MODULATE:	u.textures1[2] = VK_FORWARD_VERTEX_COLOR_INVERSE; break;
@@ -363,12 +362,12 @@ static void VK_DrawForwardInteraction( const vkInteraction_t &din, nvrhi::IBindi
 	}
 	u.shadow[0] = r_vkShadowBias.GetFloat();
 	u.shadow[1] = r_vkShadowBiasScale.GetFloat();
-	u.shadow[2] = VK_LampRadius( vkf.vLight );	// Code Modification - Lamp Sizes
+	u.shadow[2] = VK_LampRadius( vkf.vLight );
 
 	const idMaterial *material = surf->material;
 	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	nvrhi::IGraphicsPipeline *pipeline = VK_ForwardPipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
+		VK_Backend_DepthBiasIndex( polygonOffset ), VK_Backend_PackedSurface( surf, false ) );
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, set, vkf.cb, &u, sizeof( u ), false ) ) {
 		vkf.draws++;
 	}
@@ -418,7 +417,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 
 	int noSpecVar = r_supportNoSpecular.GetInteger();
 	bool allowNoSpecular = noSpecVar == 1 || ( noSpecVar == -1 && tr.allowNoSpecular );
-	// Code Modification - Render Thread: render snapshot, the lightDef may be gone (r_renderThread)
+	// render snapshot, the lightDef may be gone (r_renderThread)
 	bool lightNoSpecular = allowNoSpecular && vLight->noSpecular;
 
 	vkInteraction_t din;
@@ -428,7 +427,7 @@ static void VK_SurfaceInteractions( const drawSurf_t *surf, nvrhi::IBindingSet *
 			continue;
 		}
 		memset( &din, 0, sizeof( din ) );
-		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );	// Code Modification - Flashlight Beam
+		din.lightImage = VK_LightStageImage( vLight, lightStage->texture.image );
 		for ( int i = 0; i < 4; i++ ) {
 			din.lightProjection[i] = idVec4( lightProject[i][0], lightProject[i][1], lightProject[i][2], lightProject[i][3] );
 		}
@@ -533,4 +532,3 @@ void VK_Forward_DrawTranslucentInteractions( const viewDef_t *view ) {
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////

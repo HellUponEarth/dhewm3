@@ -27,7 +27,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/ModelCarve.h"
 #include "Entity.h"
 
-// Code Modification - Flesh Tearing: a piece of flesh that is torn from a body, a soft body of its own.
+// a piece of flesh that is torn from a body, a soft body of its own.
 //
 // idTearManager ( Tear.h ) adds up the damage each area of a monster takes. When it is about half of what the area can
 // take, the flesh there comes loose: it is cut out of the monster ( idCarveModel::Chunk ) but still hangs on one side
@@ -126,6 +126,5 @@ private:
 	void					Simulate( const idVec3 &out );
 	void					Pose( const idVec3 &out );
 };
-// End of Code Modification - Flesh Tearing
 
 #endif /* !__GAME_FLESH_H__ */

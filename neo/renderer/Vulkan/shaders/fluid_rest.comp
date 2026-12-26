@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: the end of Sim::Step: blood at rest gets older and dries. The histogram tells the
+// the end of Sim::Step: blood at rest gets older and dries. The histogram tells the
 // processor how much lies how long, so it can say which has to make room for fresh blood (Sim::Recycle).
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
@@ -44,4 +44,3 @@ void main() {
 	drops[i].shape.w = dry;
 	drops[i].bits.y = flags;
 }
-// End of Code Modification - GPU Blood Fluid

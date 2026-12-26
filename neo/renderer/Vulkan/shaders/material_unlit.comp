@@ -1,6 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: material pass of unlit surfaces (see material_eval.glsl).
+// material pass of unlit surfaces (see material_eval.glsl).
 #extension GL_GOOGLE_include_directive : require
 #define MATERIAL_TYPE 1
 #include "material_eval.glsl"
-// End of Code Modification - Vulkan Renderer Stage 4

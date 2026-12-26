@@ -1,6 +1,6 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
-// Code Modification - Vulkan Renderer: glCopyTexSubImage2D. The source is a top-down render target, the
+// glCopyTexSubImage2D. The source is a top-down render target, the
 // destination keeps OpenGL's row order (row 0 = bottom of the copied rectangle), see vk_local.h.
 layout( set = 0, binding = 0 ) uniform texture2D source;
 
@@ -18,4 +18,3 @@ void main() {
 	s = clamp( s, ivec2( 0 ), pc.sourceSize.xy - 1 );
 	outColor = texelFetch( source, s, 0 );
 }
-// End of Code Modification - Vulkan Renderer

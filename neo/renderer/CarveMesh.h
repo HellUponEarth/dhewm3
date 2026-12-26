@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __CARVEMESH_H__
 #define __CARVEMESH_H__
 
-// Code Modification - Carving: cuts chunks out of a skinned mesh and closes the hole with flesh.
+// cuts chunks out of a skinned mesh and closes the hole with flesh.
 //
 // Everything happens in the model's bind pose, on the CPU, once per hit. The result is an ordinary skinned
 // mesh, so rasterisation, shadows, ray tracing, path tracing and hit detection see the same hole without
@@ -105,7 +105,7 @@ typedef struct carveCut_s {
 	int						nearVerts;
 } carveCut_t;
 
-// Code Modification - Flesh Tearing: a chunk that is torn out keeps the skin and flesh the hole takes away. It is
+// a chunk that is torn out keeps the skin and flesh the hole takes away. It is
 // divided into a grid of up to 3 x 3 cells, one layer deep, each a closed piece of its own. The game moves the
 // eight corners of every cell like soft flesh ( Flesh.h ) and holds neighbours together until they are pulled too
 // far apart; then the chunk splits there. The idea is from Tim McGraw, "Mesh Mortal Kombat: Real-time voxelized
@@ -141,9 +141,8 @@ typedef struct softBody_s {
 	int						Corner( int c, int i ) const { return ( i & 1 ) + 2 * ( c % num[0] + ( ( i >> 1 ) & 1 ) + ( num[0] + 1 ) * ( c / num[0] + ( i >> 2 ) ) ); }
 	static float			CornerWeight( int i, const idVec3 &at ) { return ( i & 1 ? at.x : 1.0f - at.x ) * ( i & 2 ? at.y : 1.0f - at.y ) * ( i & 4 ? at.z : 1.0f - at.z ); }
 } softBody_t;
-// End of Code Modification - Flesh Tearing
 
-// Code Modification - Deep Cuts: a cut goes through a body along the path of a blade. It is a chain of slits, each a very
+// a cut goes through a body along the path of a blade. It is a chain of slits, each a very
 // thin hole ( carveHole_t ) with flesh on both sides, so the inside is solid. What opens it is a flap on each side:
 // the skin and flesh there follow extra joints, copies of the body's own that the game turns around the end of the slit.
 // The next slit goes deeper and has flaps of its own that carry the ones before along, which bends the halves instead of
@@ -217,7 +216,6 @@ typedef struct sliceResult_s {
 	bool					through;		// came out on the other side
 	float					coverage;		// share of the body's width that is cut
 } sliceResult_t;
-// End of Code Modification - Deep Cuts
 
 // where a hole breaks through the skin: blood comes out here
 typedef struct carveOpening_s {
@@ -237,7 +235,7 @@ public:
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
 	const idMaterial *		stumpShader;
-	// Code Modification - Deep Cuts: the extra joints are the last ones in the lists above
+	// the extra joints are the last ones in the lists above
 	idList<carveExtra_t>	extras;
 	idList<carveFlap_t>		flaps;			// two for every slit
 
@@ -250,7 +248,6 @@ public:
 	bool					CutAtSlit( const carveHole_t &slit, const carveSlash_t &slash, carveCut_t &cut ) const;
 	// ties what is on both sides of a slit to flaps; the slit itself is a Hole
 	void					Slash( const carveSlash_t &slash );
-	// End of Code Modification - Deep Cuts
 
 	idVec3					VertPos( const idCarveMesh &mesh, int vert ) const;
 
@@ -271,14 +268,12 @@ public:
 	// bounds, in the space of joint, of the skin that mostly follows the joints in the mask
 	int						JointBounds( const byte *joints, int joint, idBounds &bounds ) const;
 
-	// Code Modification - Flesh Tearing
 	// Makes the shape no wider and no deeper than the part of the body it is in, so that it tears flesh off and
 	// not the whole limb. false = there is not enough flesh here.
 	bool					FitTear( carveHole_t &hole ) const;
 	// The opposite of Hole: keeps only the chunk, closed on its inside, and makes it soft. The joints of the model
 	// are those of softBody_t afterwards. false = nothing usable.
 	bool					Chunk( const carveHole_t &hole, softBody_t &soft );
-	// End of Code Modification - Flesh Tearing
 
 private:
 	class idField;
@@ -300,17 +295,14 @@ private:
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
 	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					AddBone( const carveCut_t &cut, bool keepFar );
-	// Code Modification - Flesh Tearing
 	bool					Soften( const carveHole_t &hole, softBody_t &soft );
 	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
 	void					AddStrands( const softBody_t &soft );
-	// End of Code Modification - Flesh Tearing
-	int						FindExtra( int base, const int *chain, int num );	// Code Modification - Deep Cuts
+	int						FindExtra( int base, const int *chain, int num );
 	int						NearestJoint( const idVec3 &p ) const;
 	void					LimitWeights( idList<carveWeight_t> &list, int first ) const;
 	float					LimbRadius( const carveCut_t &cut ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };
-// End of Code Modification - Carving
 
 #endif /* !__CARVEMESH_H__ */

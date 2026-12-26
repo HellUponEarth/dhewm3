@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Fast GI: the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
+// the gather of r_vkGIMode 2, after the talk "Fast as Hell: idTech 8 Global Illumination" (Tiago
 // Sousa, SIGGRAPH 2025; the idea, none of its code). Like gi_gather.comp it traces one ray per gather pixel and shades
 // nothing, but
 //   - gather pixels are 4 pixels apart, so there are a quarter of the rays (r_vkGIQuality 3: 2 pixels)
@@ -97,4 +97,3 @@ void main() {
 	imageStore( shB, g, basis * result.b );
 	imageStore( guide, g, vec4( OctEncode( n ), w, 1.0 - clamp( change, 0.0, 1.0 ) ) );
 }
-// End of Code Modification - Fast GI

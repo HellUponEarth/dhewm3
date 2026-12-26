@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 7: what the global illumination and volumetric fog passes share.
+// what the global illumination and volumetric fog passes share.
 //
 //  - the world light grid: camera centered cascades of 16^3 cells, each listing the lights that touch it,
 //    for lighting anywhere in the world (radiance cache, fog, off screen hits)
@@ -24,9 +24,7 @@ const uint GI_PROBE_TILE		= 10u;		// with the border
 const uint GI_CACHE_BUCKET		= 8u;		// entries probed per hash bucket
 const uint GI_NEVER				= 0u;		// lastShaded of an entry that has no radiance yet
 
-// Code Modification - Lumen GI
 const uint GI_MAX_CHANGED		= 8u;
-// End of Code Modification - Lumen GI
 
 // per view constants of the GI and fog passes (std140). Mirrors vkGIConstants_t in vk_gi.cpp.
 struct GIConstants {
@@ -39,7 +37,7 @@ struct GIConstants {
 	vec4	rayRotation[3];		// rows of this frame's random rotation of the probe ray directions
 	uvec4	cacheParams;		// capacity (power of 2), request capacity, frame, frames before an entry is shaded again
 	vec4	cacheParams2;		// cell size, distance where cells start to grow, radiance hysteresis, multiple bounce scale
-	uvec4	cacheParams3;		// lights shaded per entry; Code Modification - Lumen GI: GIF_* flags, instance mask of the
+	uvec4	cacheParams3;		// lights shaded per entry; GIF_* flags, instance mask of the
 								// bounce rays, instance mask of the shadow rays at their hits
 	uvec4	gatherParams;		// gather width, height, pixels per gather pixel, GI_GATHER_* flags
 	vec4	gatherParams2;		// ray length, intensity, most frames of temporal accumulation, depth tolerance
@@ -47,7 +45,7 @@ struct GIConstants {
 	vec4	fogParams;			// density per world unit, phase anisotropy, near, far
 	uvec4	fogGrid;			// froxels x, y, z, FOG_* flags
 	vec4	fogParams2;			// ambient scale, history weight, depth jitter, lights with shadow rays
-	// Code Modification - Lumen GI: screen probes (sp_*.comp) and the reaction to changing lights
+	// screen probes (sp_*.comp) and the reaction to changing lights
 	uvec4	spGrid;				// probe tiles in x and y, pixels per tile side, most adaptive probes
 	uvec4	spParams;			// this frame's probe pixel within a tile (x, y), SPF_* flags, most frames of probe history
 	vec4	spParams2;			// screen trace: longest distance, steps, thickness; w: ray length
@@ -57,27 +55,25 @@ struct GIConstants {
 	uvec4	changedCount;		// x: boxes below in use
 	vec4	changedMins[GI_MAX_CHANGED];	// world boxes of the lights whose color or place changed in the last frames
 	vec4	changedMaxs[GI_MAX_CHANGED];
-	// End of Code Modification - Lumen GI
 };
 
 const uint GI_GATHER_HISTORY	= 1u;	// temporal accumulation (the history view with valid history)
 const uint GI_GATHER_VOLUMES	= 2u;	// the irradiance volumes have data
-// Code Modification - Lumen GI: gc.cacheParams3.y, all 0 with r_vkGIMode 0
+// gc.cacheParams3.y, all 0 with r_vkGIMode 0
 const uint GIF_WORLD			= 1u;	// off screen surroundings have their own materials and lights
 const uint GIF_BEST_LIGHTS		= 2u;	// the brightest lights of a place get its shadow rays, not the first of the list
 const uint GIF_REFRESH			= 4u;	// cache entries follow changing lights and materials
 const uint GIF_CLAMP			= 8u;	// the pixel history is kept within what its neighbors see now
-const uint GIF_SCREENS			= 32u;	// Code Modification - Glowing Screens: there are monitors around
-const uint GIF_LATE_TEXTURES	= 64u;	// Code Modification - Late Textures
-const uint GIF_ONE_RAY			= 128u;	// Code Modification - Fast GI: the gather pixels hold single rays, not blended probes
+const uint GIF_SCREENS			= 32u;	// there are monitors around
+const uint GIF_LATE_TEXTURES	= 64u;
+const uint GIF_ONE_RAY			= 128u;	// the gather pixels hold single rays, not blended probes
 const uint GIF_RELOCATE			= 16u;	// irradiance volume probes move out of walls
-// End of Code Modification - Lumen GI
 const uint FOG_HISTORY			= 1u;	// temporal reprojection of the froxels
 const uint FOG_SHADOWS			= 2u;	// shadow rays for the first lights of a froxel's cell
 
 layout( set = 0, binding = 257, std140 ) uniform GIBlock { GIConstants gc; };
 
-// Code Modification - Lumen GI: a light near p was switched, flickers or moves
+// a light near p was switched, flickers or moves
 bool NearChangedLight( vec3 p ) {
 	for ( uint i = 0u; i < gc.changedCount.x; i++ ) {
 		if ( all( greaterThanEqual( p, gc.changedMins[i].xyz ) ) && all( lessThanEqual( p, gc.changedMaxs[i].xyz ) ) ) {
@@ -86,7 +82,6 @@ bool NearChangedLight( vec3 p ) {
 	}
 	return false;
 }
-// End of Code Modification - Lumen GI
 
 /*
 	world light grid
@@ -104,11 +99,10 @@ int LightGridCell( vec3 p ) {
 	return -1;
 }
 
-// Code Modification - Lumen GI: where the light grid keeps a cell's number of lights of the surroundings
+// where the light grid keeps a cell's number of lights of the surroundings
 uint GridWorldCount( uint cell ) {
 	return gc.gridParams.x * GI_GRID_SIZE * GI_GRID_SIZE * GI_GRID_SIZE * ( gc.gridParams.y + 1u ) + cell;
 }
-// End of Code Modification - Lumen GI
 
 /*
 	octahedral directions
@@ -154,7 +148,7 @@ vec3 ProbePosition( uint cascade, ivec3 coord ) {
 	return vec3( coord ) * gc.probeSpacing[cascade].x;
 }
 
-// Code Modification - Lumen GI: a probe that lands in or right at a wall steps aside (gi_probe_update.comp). The step is
+// a probe that lands in or right at a wall steps aside (gi_probe_update.comp). The step is
 // in the upper 24 bits of its state, in half probe spacings.
 const uint GI_PROBE_MOVED		= 4u;	// since its rays were traced: its data is of the old place
 const uint GI_PROBE_COUNT_SHIFT	= 3u;	// updates in its average
@@ -183,7 +177,6 @@ bool VolumeProbeRests( uint cascade, ivec3 coord, ivec4 state ) {
 	}
 	return ( ( uint( coord.x + coord.y + coord.z ) + gc.spParams3.z ) & ( share - 1u ) ) != 0u;
 }
-// End of Code Modification - Lumen GI
 
 // the shared sampler array's linear (no mipmaps), clamp to edge sampler: VKR_FILTER_LINEAR * 9 +
 // VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP (vk_local.h)
@@ -202,7 +195,7 @@ vec2 ProbeAtlasUV( uint slot, vec3 dir, vec2 atlasSize ) {
 
 // irradiance (cosine weighted average radiance) arriving at p around the normal n; DDGI's weighting:
 // trilinear, a smooth backface term and a Chebyshev visibility test against the probe's distances
-// Code Modification - Linear Light: the fog and the particles add light in display values and define
+// the fog and the particles add light in display values and define
 // GI_VOLUMES_FOR_DISPLAY; everybody else gets linear light
 vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 	vec2 atlasSize = vec2( textureSize( probeIrradiance, 0 ) );
@@ -226,7 +219,7 @@ vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 			if ( state.xyz != coord || ( uint( state.w ) & GI_PROBE_VALID ) == 0u || ( uint( state.w ) & GI_PROBE_INACTIVE ) != 0u ) {
 				continue;
 			}
-			vec3 probePos = ProbePosition( c, coord ) + ProbeOffset( c, state.w );	// Code Modification - Lumen GI: + the offset
+			vec3 probePos = ProbePosition( c, coord ) + ProbeOffset( c, state.w );	// + the offset
 			vec3 toProbe = probePos - p;
 			float toProbeLen = length( toProbe );
 			vec3 dirToProbe = toProbeLen > 1e-4 ? toProbe / toProbeLen : n;
@@ -251,7 +244,7 @@ vec3 SampleIrradianceVolumes( vec3 p, vec3 n, vec3 viewDir ) {
 		}
 		if ( weightSum > 1e-5 ) {
 #ifdef GI_VOLUMES_FOR_DISPLAY
-			return ToDisplay( sum / weightSum );	// Code Modification - Linear Light
+			return ToDisplay( sum / weightSum );
 #else
 			return sum / weightSum;
 #endif
@@ -275,7 +268,7 @@ struct CacheEntry {
 	uint	lastUsed;		// frame
 	uint	lastShaded;		// frame, GI_NEVER before the first shading
 	uint	requested;		// frame the entry was put on the shading list
-	uint	mirrored;		// Code Modification - Glass Reflections: 1 = holds the light arriving for glass rays, lit with the mirrored lights too
+	uint	mirrored;		// 1 = holds the light arriving for glass rays, lit with the mirrored lights too
 };
 
 uint PcgHash( uint v ) {
@@ -298,4 +291,3 @@ void CacheCell( vec3 p, vec3 n, out uint key, out uint bucket, out float size ) 
 	key = h | 1u;	// 0 marks a free slot
 	bucket = ( PcgHash( h ^ 0x9e3779b9u ) & ( gc.cacheParams.x - 1u ) ) & ~( GI_CACHE_BUCKET - 1u );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

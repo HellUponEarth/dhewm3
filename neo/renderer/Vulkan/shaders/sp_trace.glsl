@@ -1,4 +1,4 @@
-// Code Modification - Lumen GI: the rays of the screen probes, 64 texels of a map and one ray for each (or a share of them,
+// the rays of the screen probes, 64 texels of a map and one ray for each (or a share of them,
 // see below). SP_STAGE says which part of the work a shader does:
 //   0  all of it, one workgroup per probe (sp_trace.comp, r_vkGICompact 0)
 //   1  aims the rays and walks the depth buffer; rays it can't answer go on a list (sp_aim.comp)
@@ -95,13 +95,12 @@ vec3 RayOrigin( ScreenProbe probe ) {
 // a finished ray between the stages: radiance and change as halves, distance, how it ended | its place in rayOf << 8.
 // A pending one: direction, start, nothing, RAY_PENDING | its place << 8
 uvec4 PackRay( vec4 result, float change, uint kind, uint place ) {
-	// Code Modification - Broken Values: min() below made 65000 of a value that is not a number: a light brighter than any lamp, that
+	// min() below made 65000 of a value that is not a number: a light brighter than any lamp, that
 	// the averages and the blur then spread over whole walls
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );
 		change = 0.0;
 	}
-	// End of Code Modification - Broken Values
 	return uvec4( packHalf2x16( min( result.rg, vec2( 65000.0 ) ) ), packHalf2x16( vec2( min( result.b, 65000.0 ), change ) ), floatBitsToUint( result.a ), kind | place << 8u );
 }
 
@@ -160,12 +159,11 @@ void FindOldProbes( ScreenProbe probe, vec3 n ) {
 		oldWeight[i] /= sum;
 	}
 	oldFrames = sum > 0.0 ? oldFrames / sum : 0.0;
-	// Code Modification - Broken Values: a broken number of frames would break all 64 directions of this probe and its followers
+	// a broken number of frames would break all 64 directions of this probe and its followers
 	if ( Broken( vec3( oldFrames, sum, 0.0 ) ) ) {
 		numOld = 0u;
 		oldFrames = 0.0;
 	}
-	// End of Code Modification - Broken Values
 }
 
 #if SP_STAGE == 2
@@ -209,7 +207,7 @@ void main() {
 	for ( uint i = 0u; i < numOld; i++ ) {
 		old += texelFetch( oldAtlas, ivec2( oldAt[i] ) + texel, 0 ) * oldWeight[i];
 	}
-	if ( Broken( old ) ) {	// Code Modification - Broken Values: was isnan(), isinf()
+	if ( Broken( old ) ) {	// was isnan(), isinf()
 		old = vec4( 0.0 );	// one bad value would stay in the history, and break the ranking below
 	}
 	// the directions of this frame. A probe that is new, or whose light just changed, traces them all
@@ -308,12 +306,10 @@ void main() {
 	float change = kind < RAY_NONE ? blueChange.y : 0.0;
 #endif
 #if SP_STAGE != 1
-	// Code Modification - Broken Values
 	if ( Broken( result ) || Broken( vec3( change, 0.0, 0.0 ) ) ) {
 		result = vec4( 0.0 );
 		change = 0.0;
 	}
-	// End of Code Modification - Broken Values
 	rayResult[self] = result;
 	for ( uint i = 0u; i < 4u; i++ ) {
 		rayOf[self * 4u + i] = SP_NONE;
@@ -365,4 +361,3 @@ void main() {
 #endif
 }
 #endif
-// End of Code Modification - Lumen GI

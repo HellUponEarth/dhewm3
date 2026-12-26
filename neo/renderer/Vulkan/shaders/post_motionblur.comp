@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: camera and per object motion blur at output resolution.
+// camera and per object motion blur at output resolution.
 // Each pixel averages the image along its own motion (the motion vectors of the G-buffer, the jitter taken
 // out, times r_vkMotionBlur's shutter). A sample closer to the camera than the pixel only counts when its
 // own motion reaches the pixel, so a still foreground (the view weapon) doesn't smear into a moving
@@ -72,4 +72,3 @@ void main() {
 	}
 	imageStore( outImage, o, vec4( sum / weightSum, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

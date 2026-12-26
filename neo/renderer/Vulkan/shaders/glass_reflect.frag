@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Glass Reflections: the mirror image in a pane of glass, one ray per pixel, in place of the static
+// the mirror image in a pane of glass, one ray per pixel, in place of the static
 // cube map of the original material stage. The ray's closest hit is shaded by the first source that has it:
 //   1. the point is on screen: the lit image
 //   2. its texture times the light that arrives there, from entries of the world radiance cache that belong to the
@@ -12,7 +12,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
-#extension GL_KHR_shader_subgroup_quad : require	// Code Modification - Shared Glass Rays
+#extension GL_KHR_shader_subgroup_quad : require
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
@@ -116,14 +116,14 @@ bool TraceGlass( vec3 origin, vec3 dir, float tMax, float viewDistance, out Glas
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].diffuseMatrix[0], surfaces[instanceIndex].diffuseMatrix[1] };
-		hit.albedo = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );	// Code Modification - Linear Light
+		hit.albedo = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].diffuseColor.rgb );
 	}
 	if ( ( flags & SURFACE_EMISSIVE ) != 0u ) {
 		uint code = surfaces[instanceIndex].emissiveTexture;
 		vec2 size = vec2( textureSize( textures2D[nonuniformEXT( code & 0xffffffu )], 0 ) );
 		float lod = max( footprint + 0.5 * log2( size.x * size.y ), 0.0 );
 		vec4 rows[2] = { surfaces[instanceIndex].emissiveMatrix[0], surfaces[instanceIndex].emissiveMatrix[1] };
-		hit.emissive = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );	// Code Modification - Linear Light
+		hit.emissive = ToLinear( SampleLod( code, TransformSTRows( rows, st ), lod ).rgb * surfaces[instanceIndex].emissiveColor.rgb );
 	}
 	return true;
 }
@@ -186,7 +186,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	ivec3 q = ivec3( floor( ( p + n * ( 0.25 * size ) ) / size ) );
 	uint key, bucket;
 	GlassCacheKey( q, uint( level ), face, key, bucket );
-	if ( !gl_HelperInvocation ) {	// Code Modification - Shared Glass Rays: a helper can't write, and reads nonsense back
+	if ( !gl_HelperInvocation ) {	// a helper can't write, and reads nonsense back
 		CacheFindOrInsertKey( key, bucket, size, p, n, vec3( 1.0 ), vec3( 0.0 ), 1u );
 	}
 
@@ -216,7 +216,7 @@ vec3 ArrivingLight( vec3 p, vec3 n, vec3 toEye ) {
 	return ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( p, n, toEye ) : vec3( 0.0 );
 }
 
-// Code Modification - Shared Glass Rays: with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
+// with GLASS_SHARED the four pixels of a 2x2 block split the rays between them and
 // tell each other what they found, so a pane needs a quarter of the rays. Dirt, refraction and the picture behind the
 // glass stay at full resolution. Helper pixels at the pane's border trace their share too, or a block would miss it.
 // Quad operations only work where all four pixels go: these calls belong to the top level of the functions, and nothing
@@ -230,7 +230,6 @@ vec4 QuadSum( vec4 v ) {
 	v += subgroupQuadSwapHorizontal( v );
 	return v + subgroupQuadSwapVertical( v );
 }
-// End of Code Modification - Shared Glass Rays
 
 #include "glass_window.glsl"
 
@@ -262,7 +261,7 @@ vec3 MirrorImage( vec3 pane, vec3 n, vec3 toEye, float viewDistance ) {
 	} else if ( ( glass.options.y & GLASS_PROBES ) == 0u || !SampleProbes( inPosition, pane, toEye, dir, 0.0, radiance ) ) {
 		radiance = ( glass.options.y & GLASS_VOLUMES ) != 0u ? SampleIrradianceVolumes( inPosition, dir, toEye ) : vec3( 0.0 );
 	}
-	// Code Modification - Linear Light: the pane is added to the finished picture, in display values
+	// the pane is added to the finished picture, in display values
 	return min( ToDisplay( radiance ), vec3( MAX_RADIANCE ) );
 }
 
@@ -305,7 +304,7 @@ void main() {
 	}
 	outColor = vec4( through, inColor.a );
 	bool dim = max( tint.r, max( tint.g, tint.b ) ) < 1.0 / 512.0;
-	// Code Modification - Shared Glass Rays: another pixel of the block mirrors each frame, the temporal filter evens
+	// another pixel of the block mirrors each frame, the temporal filter evens
 	// out what is left of the blocks
 	if ( share ) {
 		vec4 mirrored = vec4( 0.0 );
@@ -322,10 +321,8 @@ void main() {
 		outColor.rgb = through + mirrored.rgb / mirrored.w * tint;
 		return;
 	}
-	// End of Code Modification - Shared Glass Rays
 	if ( gl_HelperInvocation || dim ) {
 		return;
 	}
 	outColor.rgb = through + MirrorImage( pane, n, toEye, viewDistance ) * tint;
 }
-// End of Code Modification - Glass Reflections

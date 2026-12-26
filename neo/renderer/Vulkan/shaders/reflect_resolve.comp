@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: denoise and temporal accumulation of the traced reflections,
+// denoise and temporal accumulation of the traced reflections,
 // at trace resolution. A small joint bilateral filter (normal, view depth and roughness weights; wider on
 // rough surfaces, none on mirrors) averages the one ray per pixel, then last frame's result is blended in
 // through the motion vector of the pixel that was traced, like the GI resolve. Reflections move with the
@@ -34,12 +34,10 @@ float GuideWeight( vec4 center, vec4 other ) {
 	return wn * wd * wr;
 }
 
-// Code Modification - Alpha Textures
 bool SameSurface( vec4 ps, vec4 s ) {
 	return ps.z > 0.0 && abs( ps.z - s.z ) < DEPTH_TOLERANCE * 2.0 * s.z
 		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > 0.8 && abs( ps.w - s.w ) < 0.1;
 }
-// End of Code Modification - Alpha Textures
 
 void main() {
 	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
@@ -57,7 +55,7 @@ void main() {
 	float roughness = s.w;
 
 	// spatial: radius 1 on glossy surfaces, 2 on rough ones, nothing on mirrors
-	// Code Modification - Wet Surfaces: 0.06 (was 0.05): fresh blood's 0.05 is stored as 13 / 255 = 0.051, so its
+	// 0.06 (was 0.05): fresh blood's 0.05 is stored as 13 / 255 = 0.051, so its
 	// mirror image got blurred
 	int radius = rc.resolveParams.y > 0.0 ? ( roughness < 0.06 ? 0 : ( roughness < 0.4 ? 1 : 2 ) ) : 0;
 	vec3 sum = c.rgb;
@@ -77,13 +75,11 @@ void main() {
 		}
 	}
 	vec3 color = sum / weightSum;
-	// Code Modification - Broken Values
 	if ( Broken( color ) ) {
 		color = vec3( 0.0 );
 	}
-	// End of Code Modification - Broken Values
 
-	// Code Modification - Lumen GI: the range of colors around this pixel, for the history below
+	// the range of colors around this pixel, for the history below
 	bool lumen = ( rc.traceParams.w & REFL_LUMEN ) != 0u;
 	vec3 lo = vec3( 0.0 ), hi = vec3( 0.0 );
 	float distance = c.a;
@@ -109,7 +105,6 @@ void main() {
 			lo = hi = color;
 		}
 	}
-	// End of Code Modification - Lumen GI
 
 	// temporal
 	float count = 1.0;
@@ -119,7 +114,7 @@ void main() {
 		ivec2 pixel = min( g * scale + ivec2( int( cell ) % scale, int( cell ) / scale ), ivec2( lc.renderSize.xy ) - 1 );
 		vec2 uv = ( vec2( pixel ) + 0.5 ) * lc.renderSize.zw;
 		vec2 prevUV = uv - texelFetch( motion, pixel, 0 ).rg;
-		// Code Modification - Lumen GI: a mirrored thing sits as far behind the mirror as the ray went; that point, not the mirror's
+		// a mirrored thing sits as far behind the mirror as the ray went; that point, not the mirror's
 		// surface, is what moves on screen with the camera. The rougher, the more it is the surface.
 		bool mirrored = false;
 		if ( lumen && distance > 0.0 && roughness < 0.4 && dot( texelFetch( motion, pixel, 0 ).rg, texelFetch( motion, pixel, 0 ).rg ) > 1e-9 ) {
@@ -136,12 +131,11 @@ void main() {
 				}
 			}
 		}
-		// End of Code Modification - Lumen GI
 		if ( all( greaterThanEqual( prevUV, vec2( 0.0 ) ) ) && all( lessThan( prevUV, vec2( 1.0 ) ) ) ) {
 			ivec2 prev = min( ivec2( prevUV * lc.renderSize.xy ) / scale, size - 1 );
 			vec4 ps = texelFetch( historyGuide, prev, 0 );
 			bool sameSurface = SameSurface( ps, s );
-			// Code Modification - Alpha Textures: next to a fence or a grate the traced pixel alternates between it and the
+			// next to a fence or a grate the traced pixel alternates between it and the
 			// wall behind it, which threw the history away again and again (noise). The surface's
 			// last result is then in a neighbor. Only pixels that lost their surface pay for the search.
 			ivec2 center = prev;
@@ -153,28 +147,24 @@ void main() {
 					sameSurface = true;
 				}
 			}
-			// End of Code Modification - Alpha Textures
 			if ( sameSurface ) {
 				float maxFrames = mix( 4.0, rc.resolveParams.x, clamp( roughness * 2.0, 0.0, 1.0 ) );
-				// Code Modification - Lumen GI: safe to average longer when the history is the right one and can't smear
+				// safe to average longer when the history is the right one and can't smear
 				vec3 old = texelFetch( history, prev, 0 ).rgb;
 				if ( lumen ) {
 					maxFrames = mirrored ? max( maxFrames, 8.0 ) : maxFrames;
 					old = clamp( old, lo, hi );
 				}
-				// End of Code Modification - Lumen GI
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, maxFrames );
-				// Code Modification - Broken Values: the clamp above passes them on
+				// the clamp above passes them on
 				if ( Broken( old ) || Broken( vec3( count, 0.0, 0.0 ) ) ) {
 					old = color;
 					count = 1.0;
 				}
-				// End of Code Modification - Broken Values
-				color = mix( old, color, 1.0 / count );	// Code Modification - Lumen GI: was the unclamped history
+				color = mix( old, color, 1.0 / count );	// was the unclamped history
 			}
 		}
 	}
 	imageStore( resolved, g, vec4( color, c.a ) );
 	imageStore( outCount, g, vec4( count ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 8

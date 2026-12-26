@@ -1,6 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: a probe's rays to its map. See sp_trace.glsl.
+// a probe's rays to its map. See sp_trace.glsl.
 #extension GL_GOOGLE_include_directive : require
 #define SP_STAGE 3
 #include "sp_trace.glsl"
-// End of Code Modification - Lumen GI

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Particles: the light at the place of each lit particle system (steam,
+// the light at the place of each lit particle system (steam,
 // smoke, dust): the Doom 3 lights of its light grid cell with ray traced shadows for the first few of them,
 // plus the irradiance volumes as the ambient term. Particles are thin media, so there is no N.L: a light
 // counts with its full color, as in the volumetric fog. One sample per particle surface (its bounds center),
@@ -10,7 +10,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #define GI_SAMPLE_VOLUMES
-#define GI_VOLUMES_FOR_DISPLAY	// Code Modification - Linear Light
+#define GI_VOLUMES_FOR_DISPLAY
 layout( set = 0, binding = 19 ) uniform texture2D probeIrradiance;
 layout( set = 0, binding = 20 ) uniform texture2D probeVisibility;
 layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
@@ -56,7 +56,7 @@ void main() {
 					continue;	// an unshadowed light would light steam behind walls: leave it out
 				}
 				traced++;
-				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// Code Modification - Quake 4 Vulkan: casters by light
+				light *= TraceShadowMask( p, l.origin.xyz, ShadowMaskOfLight( l.flags ) );	// casters by light
 			}
 			total += light;
 		}
@@ -69,4 +69,3 @@ void main() {
 	}
 	imageStore( particleLight, ivec2( index, 0 ), vec4( min( total, vec3( 16.0 ) ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Particles

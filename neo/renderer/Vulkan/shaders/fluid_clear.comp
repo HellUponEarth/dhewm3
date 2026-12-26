@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: op 0 empties the grid, 1 also the marks of dried drops, 2 what the surface needs
+// op 0 empties the grid, 1 also the marks of dried drops, 2 what the surface needs
 #include "fluid_common.glsl"
 layout( local_size_x = 256 ) in;
 
@@ -33,4 +33,3 @@ void main() {
 		grid[G_GONE + i] = 0u;
 	}
 }
-// End of Code Modification - GPU Blood Fluid

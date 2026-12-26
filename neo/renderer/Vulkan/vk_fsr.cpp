@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - FSR Upscaling //////////////////////////////////////////////////////////////////////
 // AMD FSR 3.1.4's temporal upscaler as an option in place of post_taa.comp. It rebuilds the picture from about half as many
 // pixels, where our own upscaler gets soft below three quarters of the resolution per axis.
 //
@@ -613,4 +612,3 @@ bool VK_Fsr_Upscale( nvrhi::ICommandList *cmd, const viewDef_t *view, nvrhi::ITe
 	}
 	return ok;
 }
-// End of Code Modification - FSR Upscaling ///////////////////////////////////////////////////////////////

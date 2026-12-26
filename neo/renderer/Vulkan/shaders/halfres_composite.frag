@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Half Resolution Particles: the half resolution layer over the picture. rgb is the light the layer
+// the half resolution layer over the picture. rgb is the light the layer
 // adds, a the share of the picture that still shows through. Each pixel mixes the four layer pixels around it; those
 // drawn against another depth (the other side of an edge) don't count, so smoke doesn't bleed over what stands in it.
 #extension GL_EXT_samplerless_texture_functions : require
@@ -40,4 +40,3 @@ void main() {
 	}
 	outColor = sum / weights;
 }
-// End of Code Modification - Half Resolution Particles

@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // Dear ImGui (settings menu, Studio editor windows) on the new renderer.
 //
 // sys_imgui.cpp keeps using ImGui's OpenGL2 backend for texture management: its GL calls go through the
@@ -30,7 +29,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // textures are ordinary emulated GL textures in the bindless table and an ImTextureID is a GL texture
 // name. Only the drawing is done here, directly into the swapchain image after the game picture
 // (so the UI is never scaled with the game resolution and gamma isn't applied to it twice).
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
@@ -42,7 +40,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 
 #ifdef IMGUI_DISABLE
 
@@ -196,7 +193,7 @@ void VK_ImGui_Draw( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb, int width
 
 			pc.texInfo[0] = tex.slot;
 			pc.texInfo[1] = tex.sampler;
-			pc.texInfo[2] = vkr.hdrOutput;	// Code Modification - HDR Output
+			pc.texInfo[2] = vkr.hdrOutput;
 			pc.texInfo[3] = r_vkHDRPaperWhite.GetInteger();
 			cmd->setPushConstants( &pc, sizeof( pc ) );
 
@@ -219,4 +216,3 @@ void VK_ImGui_Shutdown( void ) {
 
 #endif // !IMGUI_DISABLE
 
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////

@@ -1,6 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: visibility buffer, alpha tested clusters (see visbuffer_mesh.glsl).
+// visibility buffer, alpha tested clusters (see visbuffer_mesh.glsl).
 #extension GL_GOOGLE_include_directive : require
 #define ALPHA_TESTED
 #include "visbuffer_mesh.glsl"
-// End of Code Modification - Vulkan Renderer

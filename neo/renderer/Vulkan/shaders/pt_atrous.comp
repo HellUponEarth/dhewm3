@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: denoiser, edge avoiding a-trous wavelet filter (SVGF). One
+// denoiser, edge avoiding a-trous wavelet filter (SVGF). One
 // iteration of a 5x5 B3 spline kernel with holes (step 1, 2, 4, ...), on the diffuse and the specular
 // signal at once. Weights stop at edges in view distance, normal and luminance, the luminance tolerance
 // scaled by the standard deviation (3x3 Gaussian of the variance), so noisy regions blur more than clean
@@ -110,4 +110,3 @@ void main() {
 		imageStore( histSpecular, pixel, rs );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 10

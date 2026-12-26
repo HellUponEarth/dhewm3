@@ -27,7 +27,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "framework/FluidService.h"
 
-// Code Modification - Blood Fluid: 3D blood that pours out of wounds.
+// 3D blood that pours out of wounds.
 //
 // Wounds bleed particles of a real fluid simulation: the blood flies, falls, spreads into pools, runs down
 // walls and stairs, hangs from ceilings and drips off them. Wherever it touches the level it leaves the gore
@@ -70,10 +70,9 @@ public:
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
 
 	static bool			Enabled( void );
-	// Code Modification - Liquid Blood Only: true = the fluid works and is the only blood; false = the stock
+	// true = the fluid works and is the only blood; false = the stock
 	// blood effects show
 	bool				Replaces( void );
-	// End of Code Modification - Liquid Blood Only
 
 	// bloodFluidTest: puts a bleeding wound where the player looks
 	void				Test( const idVec3 &origin, const idVec3 &dir, float flow, float seconds );
@@ -82,7 +81,7 @@ private:
 	enum {
 		MAX_WOUNDS				= 64,
 		MAX_WOUNDS_PER_ENTITY	= 10,
-		MAX_JETS				= 12,	// Code Modification - Arterial Spray
+		MAX_JETS				= 12,
 		MAX_JETS_PER_ENTITY		= 4,
 		MAX_EMITS				= 256,
 		MAX_BURSTS				= 96,
@@ -102,12 +101,10 @@ private:
 		float			left;
 		float			phase;			// of the pulse
 		float			fraction;		// of a particle not emitted yet
-		// Code Modification - Arterial Spray
 		bool			jet;			// sprays in pulses, besides pouring
 		idVec3			localJetDir;
 		float			jetFraction;
 		float			strayFraction;
-		// End of Code Modification - Arterial Spray
 	} fluidWound_t;
 
 	// blood thrown out at once, on its way out
@@ -135,10 +132,9 @@ private:
 	float				pendingTime;	// not simulated yet
 	int					nextBodyRun;
 	int					nextReport;
-	// Code Modification - Dense Mesh Decals: see ThinkStains()
+	// see ThinkStains()
 	double				stainClock;				// real time of the last call, in milliseconds
 	float				stainMsec;				// time that may be spent on stains now
-	// End of Code Modification - Dense Mesh Decals
 
 	idList<fluidWound_t> wounds;
 	idList<fluidBurst_t> bursts;
@@ -161,6 +157,5 @@ private:
 };
 
 extern idBloodFluid		bloodFluid;
-// End of Code Modification - Blood Fluid
 
 #endif /* !__GAME_BLOODFLUID_H__ */

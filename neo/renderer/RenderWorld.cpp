@@ -1048,19 +1048,6 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		WriteRenderView( renderView );
 	}
 
-#if 0
-	for ( int i = 0 ; i < entityDefs.Num() ; i++ ) {
-		idRenderEntityLocal	*def = entityDefs[i];
-		if ( !def ) {
-			continue;
-		}
-		if ( def->parms.callback ) {
-			continue;
-		}
-		if ( def->parms.hModel->IsDynamicModel() == DM_CONTINUOUS ) {
-		}
-	}
-#endif
 
 	R_Interp_RestoreWorld( this );	// Code Modification - Uncapped Frame Rate
 
@@ -1560,7 +1547,6 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1	/* _D3XP addition. could use a cleaner approach */
 				if ( skipPlayer ) {
 					idStr name = model->Name();
 					const char *exclude;
@@ -1577,7 +1563,6 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 						continue;
 					}
 				}
-#endif
 
 				model = R_EntityDefDynamicModel( def );
 				if ( !model ) {
@@ -1603,7 +1588,6 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-#if 1 /* _D3XP addition. could use a cleaner approach */
 				if ( skipPlayer ) {
 					idStr name = shader->GetName();
 					const char *exclude;
@@ -1620,7 +1604,6 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 						continue;
 					}
 				}
-#endif
 
 				tri = surf->geometry;
 

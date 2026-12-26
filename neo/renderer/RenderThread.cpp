@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Render Thread: Whole file is new.
 //
 // Frame pipelining: the back end of frame n (the Vulkan command recording and submission) runs on its own
 // thread while the game logic of frame n+1 runs on the main thread.
@@ -53,12 +52,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "framework/Common.h"
 #include "framework/CVarSystem.h"
 #include "framework/JobSystem.h"
 #include "framework/EngineCore.h"
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
 
@@ -161,18 +160,16 @@ bool R_RenderThread_Busy( void ) {
 	return rt.busy;
 }
 
-// Code Modification - Cinematic Threading
 bool R_RenderThread_Pipelined( void ) {
 	return rt.active;
 }
-// End of Code Modification - Cinematic Threading
 
 #if RT_HAVE_THREADS
 static int SDLCALL R_RenderThread_Main( void * ) {
 	rtIsRenderThread = true;
 	// prints are queued for the main thread; per-thread job and memory slots of its own
 	EngineCore_SetPrintQueueThread( true );
-	CrashReport_InitThread( "render" );	// Code Modification - Crash Reports
+	CrashReport_InitThread( "render" );
 	if ( jobSystem ) {
 		jobSystem->RegisterThread( "render" );
 	}
@@ -299,11 +296,10 @@ static void R_RenderThread_Report( void ) {
 	rt.lastReport = now;
 }
 
-// Code Modification - Render Thread: true while the main thread runs the back end inside a sync
+// true while the main thread runs the back end inside a sync
 bool R_RenderThread_Syncing( void ) {
 	return rtIsMainThread && rt.syncing;
 }
-// End of Code Modification - Render Thread
 
 void R_RenderThread_Sync( void ) {
 	// only the main thread waits: a worker running a back end job, or the render thread itself, would wait
@@ -324,23 +320,23 @@ void R_RenderThread_Sync( void ) {
 		rt.handed = false;
 	} else if ( rt.running ) {
 		const double start = Sys_MillisecondsPrecise();
-		const char *oldPhase = CrashReport_Phase( "waiting for the render thread or the graphics card" );	// Code Modification - Crash Reports
+		const char *oldPhase = CrashReport_Phase( "waiting for the render thread or the graphics card" );
 		while ( rt.running ) {
 			RtCondWait( rt.done, rt.lock );
 		}
-		CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
+		CrashReport_Phase( oldPhase );
 		rt.waitMsec += Sys_MillisecondsPrecise() - start;
-		FrameTimes_Add( FRAMETIME_SYNC, Sys_MillisecondsPrecise() - start );	// Code Modification - Slow Frame Log
+		FrameTimes_Add( FRAMETIME_SYNC, Sys_MillisecondsPrecise() - start );
 		rt.threadFrames++;
 	} else {
 		rt.threadFrames++;
 	}
 	SDL_UnlockMutex( rt.lock );
 	if ( runHere ) {
-		const char *oldPhase = CrashReport_Phase( "drawing, or waiting for the graphics card" );	// Code Modification - Crash Reports
+		const char *oldPhase = CrashReport_Phase( "drawing, or waiting for the graphics card" );
 		try {
 			RB_ExecuteBackEndCommands( runHere );
-			CrashReport_Phase( oldPhase );	// Code Modification - Crash Reports
+			CrashReport_Phase( oldPhase );
 		} catch ( ... ) {
 			// common->Error() in the back end: with busy and syncing left set, no later sync would wait for the
 			// render thread again and both threads would share the frame memory
@@ -481,7 +477,7 @@ static void R_RenderThread_PreloadMaterial( const idMaterial *material, const vi
 		const shaderStage_t *stage = material->GetStage( i );
 		const textureStage_t &texture = stage->texture;
 		if ( texture.cinematic ) {
-			// Code Modification - Cinematic Threading: the only place that decodes videos while frames are
+			// the only place that decodes videos while frames are
 			// pipelined, the back end is idle here. VK_StageTexture draws this frame (LatestImage).
 			if ( !r_skipDynamicTextures.GetBool() ) {
 				texture.cinematic->ImageForTime( (int)( 1000 * ( viewDef->floatTime + viewDef->renderView.shaderParms[11] ) ) );
@@ -572,4 +568,3 @@ void R_RenderThread_Shutdown( void ) {
 	EngineCore_SetRenderThreadHooks( NULL );
 }
 
-// End of Code Modification - Render Thread

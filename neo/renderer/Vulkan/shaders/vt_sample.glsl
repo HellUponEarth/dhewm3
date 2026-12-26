@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 12: virtual texture sampling and feedback for the material
+// virtual texture sampling and feedback for the material
 // pass (material_eval.glsl). The includer declares textures2D / samplers (material_common.glsl) and a
 // push constant block "parms" with vtCache, vtLayers, vtFeedbackWidth, vtFeedbackScale, vtLodBias, vtFlags.
 // The addressing is the OpenGL path's (VirtualTexture.cpp). The page tables of all virtual textures share one buffer: per texture every level,
@@ -86,4 +86,3 @@ void ApplyVirtualTexture( uint vtBase, uint vtInfo, vec4 diffuseColor, vec4 spec
 		vtFeedback[cell.y * parms.vtFeedbackWidth + cell.x] = packed;
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 12

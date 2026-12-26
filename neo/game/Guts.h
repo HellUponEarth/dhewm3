@@ -27,7 +27,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Entity.h"
 
-// Code Modification - Guts: one strand of intestines with its own rope physics.
+// one strand of intestines with its own rope physics.
 //
 // The ragdoll code cannot hold a limp chain of 18 light bodies: hanging from a wound, the first links stretched
 // to ten times their length, and a moving strand took 0.2-0.7 ms per frame. Here the strand is a row of points
@@ -77,6 +77,5 @@ private:
 	void					Collide( const idVec3 &from, idVec3 &to );
 	void					Pose( void );
 };
-// End of Code Modification - Guts
 
 #endif /* !__GAME_GUTS_H__ */

@@ -1,4 +1,4 @@
-// Code Modification - Glass Reflections: the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
+// the body of a window (r_vkGlassDetail): what is behind the pane, bent by the
 // glass and blurred where it is frosted, and the dirt on it, lit by the light that reaches the pane from both sides.
 // Everything is laid out in object space units (about 2.5 cm), so it sticks to a moving door.
 // For glass_reflect.frag, after ArrivingLight().
@@ -79,7 +79,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	float width = glass.window.w;
 	float reach = width * 3.0;
 	vec3 inside = inPosition - normalize( inNormal ) * 0.5;
-	// Code Modification - Shared Glass Rays: one direction per pixel of a 2x2 block; a pixel to the side the frame is as
+	// one direction per pixel of a 2x2 block; a pixel to the side the frame is as
 	// far away, give or take the pixel
 	vec4 frameAt = vec4( 0.0 );
 	bool all4 = !share;
@@ -95,7 +95,6 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 			FrameDistance( inside, -axisT, reach ), FrameDistance( inside, axisT, reach ) );
 	}
 	float left = frameAt.x, right = frameAt.y, down = frameAt.z, up = frameAt.w;
-	// End of Code Modification - Shared Glass Rays
 	// small panes keep a clear middle
 	float widthS = min( width, 0.3 * ( left + right ) ), widthT = min( width, 0.3 * ( down + up ) );
 	float ragged = 0.45 + 1.1 * Fbm( p, vec2( 0.16 ), 4, pixel, seed );
@@ -167,7 +166,7 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 
 	// dirt and frost are what the light on the pane shows, from the eye's side and through it
 	if ( dirt + frost > 0.01 ) {
-		vec3 light = ToDisplay( ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + ToLinear( 0.5 ) * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye ) );	// Code Modification - Linear Light
+		vec3 light = ToDisplay( ArrivingLight( inPosition + pane * 0.5, pane, toEye ) + ToLinear( 0.5 ) * ArrivingLight( inPosition - pane * 0.5, -pane, -toEye ) );
 		color += light * ( vec3( 0.105, 0.092, 0.075 ) * dirt + vec3( 0.27, 0.285, 0.29 ) * frost );
 	}
 	gloss = ( 1.0 - 0.85 * dirt ) * ( 1.0 - 0.7 * haze ) * ( 1.0 - 0.8 * frost );
@@ -176,4 +175,3 @@ vec3 WindowBody( vec3 pane, vec3 n, vec3 toEye, float viewDistance, float nv, bo
 	}
 	return color;
 }
-// End of Code Modification - Glass Reflections

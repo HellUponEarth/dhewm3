@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Particles: ray traced particle motion shared by particle_collide.comp
+// ray traced particle motion shared by particle_collide.comp
 // (the Doom 3 particles that bounce) and spark_sim.comp (the GPU sparks). Needs scene.glsl, the samplers,
 // the bindless table and rt_shadow.glsl (CandidateBlocks) before it.
 
@@ -104,4 +104,3 @@ vec3 FlyWith( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 a
 	}
 	return position;
 }
-// End of Code Modification - Vulkan Renderer Particles

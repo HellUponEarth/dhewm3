@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Remaster Glass (Vulkan): GLSL version of mods/d3remaster/glprogs/d3remaster_glass.vfp,
+// GLSL version of mods/d3remaster/glprogs/d3remaster_glass.vfp,
 // which the Vulkan renderer can't run (ARB programs are gone). Same look: refraction through the normal
 // map, a blurred and lightened frosted border on each texture tile broken up by the frost pattern, the
 // colour map as a tint, the additive map as grime, and a Schlick Fresnel reflection of the cube map.
@@ -124,4 +124,3 @@ void main() {
 	}
 	outColor = vec4( col, 1.0 );
 }
-// End of Code Modification - Remaster Glass (Vulkan)

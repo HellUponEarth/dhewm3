@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __FLUIDGPU_H__
 #define __FLUIDGPU_H__
 
-// Code Modification - GPU Blood Fluid: what the fluid's thread (framework/FluidService.cpp) and the renderer
+// what the fluid's thread (framework/FluidService.cpp) and the renderer
 // (renderer/Vulkan/vk_fluid.cpp) hand to each other when the blood is simulated on the graphics card.
 //
 // Why there still is a thread: throwing new drops, choosing the places of stains and telling the game which meshes changed
@@ -127,6 +127,5 @@ inline void		VK_Fluid_DropQueues( void ) {}
 inline void		VK_Fluid_SetListener( void (*)( void ) ) {}
 inline void		VK_Fluid_Collected( uint64_t ) {}
 #endif
-// End of Code Modification - GPU Blood Fluid
 
 #endif /* !__FLUIDGPU_H__ */

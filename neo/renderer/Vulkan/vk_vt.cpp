@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 12: virtual texturing (MegaTexture) on the Vulkan renderer.
+// virtual texturing (MegaTexture) on the Vulkan renderer.
 // VirtualTexture.cpp keeps doing the streaming: page residency, file reads, decompression on the job
 // system and the CPU copy of every page table. Its cache layers are GL textures, which the GL texture
 // emulation turns into bindless textures. This file holds what the OpenGL path did with GL objects:
@@ -357,4 +357,3 @@ void VK_VT_CopyFeedback( nvrhi::ICommandList *cmd, int slot ) {
 int VK_VT_RecordSlot( void ) {
 	return vkvt.recordSlot;
 }
-// End of Code Modification - Vulkan Renderer Stage 12

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays, step 2 (screen space light
+// crepuscular rays, step 2 (screen space light
 // scattering, the radial blur of GPU Gems 3 chapter 13). For each of up to four light sources on screen
 // (the brightest lights whose origin is in view, chosen on the CPU) every pixel walks toward the source
 // and sums the glow mask with a decay per step, so the glow of the lamp streams out between the occluders.
@@ -57,4 +57,3 @@ void main() {
 	}
 	imageStore( shaftsOut, h, vec4( total * pc.shafts.x, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

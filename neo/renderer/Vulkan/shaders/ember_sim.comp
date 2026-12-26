@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Particles: the embers of burning bodies (vk_embers.cpp). One invocation
+// the embers of burning bodies (vk_embers.cpp). One invocation
 // per ember: from its birth place and age it works out where the ember has risen to (a slowing rise, a drift
 // and a swirl that grow with its age), how hot it still is (yellow to dark red, flickering) and its capsule
 // shaped streak from where it was a moment ago to where it is (glow_quad.glsl), written as four idDrawVerts in
@@ -31,7 +31,7 @@ struct Motion {
 	float	rise;
 	vec2	drift;
 	float	swirlRate, swirlPhase, swirlSize;
-	float	turn;		// Code Modification - Ember Swirl: radians per second the drift bends by
+	float	turn;		// radians per second the drift bends by
 };
 
 // where an ember of this motion is at an age: a rise that slows as it cools, a drift that carries it away
@@ -40,7 +40,7 @@ vec3 EmberPosition( vec3 spawn, Motion m, float age, float life ) {
 	float t = clamp( age / life, 0.0, 1.0 );
 	vec3 p = spawn;
 	p.z += m.rise * age * ( 1.0 - 0.35 * t );
-	// Code Modification - Ember Swirl: the drift bends round at m.turn radians per second, so each ember rides
+	// the drift bends round at m.turn radians per second, so each ember rides
 	// a curling arc instead of a straight line (user, 2026-12-21: embers should bend and swirl in the air).
 	// Was p.xy += m.drift * age.
 	if ( abs( m.turn ) > 1e-4 ) {
@@ -50,7 +50,6 @@ vec3 EmberPosition( vec3 spawn, Motion m, float age, float life ) {
 	} else {
 		p.xy += m.drift * age;
 	}
-	// End of Code Modification - Ember Swirl
 	p.xy += vec2( cos( m.swirlPhase + age * m.swirlRate ), sin( m.swirlPhase + age * m.swirlRate ) ) * m.swirlSize * t;
 	return p;
 }
@@ -73,36 +72,32 @@ void main() {
 	m.swirlRate = 3.0 + 5.0 * Random( state );
 	m.swirlPhase = Random( state ) * 6.2831853;
 	m.swirlSize = 2.0 + 6.0 * Random( state );
-	// Code Modification - Ember Swirl: r_vkEmberSwirl scales the bend and the curl (0 = the straight paths
+	// r_vkEmberSwirl scales the bend and the curl (0 = the straight paths
 	// before). Each ember bends its own way, some left, some right.
 	float swirl = uintBitsToFloat( ec.counts.z );
 	m.turn = ( Random( state ) < 0.5 ? -1.0 : 1.0 ) * ( 0.4 + 0.9 * Random( state ) ) * swirl;
 	m.swirlSize *= 1.0 + swirl;
-	// End of Code Modification - Ember Swirl
 	vec3 head = EmberPosition( r.spawn.xyz, m, age, life );
 	vec3 tail = EmberPosition( r.spawn.xyz, m, max( age - ec.params.z, 0.0 ), life );
 
 	// hot yellow to dying dark red; a quick fade in and a slow fade out; a flicker
 	float heat = 1.0 - t;
-	// Code Modification - Vulkan Renderer Embers Visibility: heat falls linearly (was squared) so most of an
+	// heat falls linearly (was squared) so most of an
 	// ember's life reads as orange-yellow, not as a dark red that disappears against the walls.
-	// Code Modification - Vulkan Renderer Ember Look: red-orange like the user's reference (2026-12-21): a hot
+	// red-orange like the user's reference (2026-12-21): a hot
 	// orange core cooling to a deep red, with each ember's own shade so the cloud isn't one flat colour.
 	// Was mix( vec3( 0.7, 0.12, 0.0 ), vec3( 1.0, 0.62, 0.2 ), heat ).
-	// Code Modification - Vulkan Renderer Ember Glow: in game the cores still read orange (about 255, 105, 30
+	// in game the cores still read orange (about 255, 105, 30
 	// after the tone map); the glow reference has yellow-white cores. A hot ember starts yellow-white, cools
 	// through orange to deep red; the halo of the glow image is redder still (VK_EmberGlowImage).
 	vec3 hot = mix( vec3( 1.0, 0.72, 0.38 ), vec3( 1.0, 0.86, 0.6 ), Random( state ) );
 	vec3 warm = vec3( 1.0, 0.36, 0.04 );
 	vec3 color = heat > 0.5 ? mix( warm, hot, ( heat - 0.5 ) * 2.0 ) : mix( vec3( 0.85, 0.07, 0.0 ), warm, heat * 2.0 );
-	// End of Code Modification - Vulkan Renderer Ember Glow
-	// End of Code Modification - Vulkan Renderer Ember Look
-	// End of Code Modification - Vulkan Renderer Embers Visibility
 	float flicker = 0.7 + 0.3 * sin( ec.params.y * ( 14.0 + 10.0 * Random( state ) ) + m.swirlPhase * 3.0 );
 	float fade = smoothstep( 0.0, 0.08, t ) * ( 1.0 - smoothstep( 0.6, 1.0, t ) );
 	color *= flicker * fade;
 	float width = ec.params.x * ( 0.6 + 0.8 * Random( state ) ) * ( 0.45 + 0.55 * heat );
-	// Code Modification - Vulkan Renderer Embers Visibility: at a few metres most embers were thinner than a
+	// at a few metres most embers were thinner than a
 	// pixel, flickered in and out of the raster and only the largest few dozen were seen. Each ember is at
 	// least about one pixel wide; the extra width dims it by the square root of the widening, so a far ember
 	// stays a small spark instead of growing into a blob, but is still seen.
@@ -111,12 +106,11 @@ void main() {
 		color *= sqrt( width / minWidth );
 		width = minWidth;
 	}
-	// End of Code Modification - Vulkan Renderer Embers Visibility
 	if ( fade <= 0.0 ) {
 		width = 0.0;		// a dead ember: a degenerate quad
 		tail = head;
 	}
-	// Code Modification - Vulkan Renderer Ember Glow: a short trail at most, never longer than one and a half
+	// a short trail at most, never longer than one and a half
 	// core widths, so a fast ember close to the camera is still a glowing dot and not a long line (in game the
 	// trail of r_vkEmberTrail seconds still reached 15-60 pixels)
 	{
@@ -127,11 +121,8 @@ void main() {
 			tail = head - trail * ( maxLen / len );
 		}
 	}
-	// End of Code Modification - Vulkan Renderer Ember Glow
-	// Code Modification - Vulkan Renderer Ember Glow: the quad reaches past the core for its halo
+	// the quad reaches past the core for its halo
 	// (VK_EmberGlowImage); the core keeps the width worked out above
 	width *= uintBitsToFloat( ec.counts.y );
-	// End of Code Modification - Vulkan Renderer Ember Glow
 	WriteCapsule( index * 4u, head, tail, width, ec.camera.xyz, ec.right.xyz, ec.up.xyz, vec4( color, fade ) );
 }
-// End of Code Modification - Vulkan Renderer Particles

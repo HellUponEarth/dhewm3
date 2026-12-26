@@ -1,7 +1,7 @@
-// Code Modification - Vulkan Renderer Particles: the glowing streaks of the GPU embers and sparks. Needs a
+// the glowing streaks of the GPU embers and sparks. Needs a
 // float buffer named vertexes (the quads' idDrawVerts) before it.
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 uint Hash( uint x ) {
 	// lowbias32 (Chris Wellons), the same as VK_Embers_Hash
@@ -62,4 +62,3 @@ void WriteCapsule( uint firstVertex, vec3 head, vec3 tail, float halfWidth, vec3
 	WriteVertex( firstVertex + 2u, center - a - b, vec2( 0.0, 1.0 ), packed );
 	WriteVertex( firstVertex + 3u, center - a + b, vec2( 1.0, 1.0 ), packed );
 }
-// End of Code Modification - Vulkan Renderer Particles

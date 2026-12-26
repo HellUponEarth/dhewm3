@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_GORE_H__
 #define __GAME_GORE_H__
 
-// Code Modification - Gore: where 3D blood ( BloodFluid.h ) comes from, and the stains it leaves behind.
+// where 3D blood ( BloodFluid.h ) comes from, and the stains it leaves behind.
 //
 // A hit on a bleeding surface pours and sprays out of the wound, some of it up to the ceiling; bodies that come apart
 // burst, and their pieces trail blood. Wherever the liquid flows it leaves decals, and streaks run down the bodies it
@@ -90,6 +90,5 @@ private:
 };
 
 extern idGoreManager	goreManager;
-// End of Code Modification - Gore
 
 #endif /* !__GAME_GORE_H__ */

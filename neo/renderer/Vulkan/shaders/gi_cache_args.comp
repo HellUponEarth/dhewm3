@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: the indirect dispatch of the radiance cache shading pass from
+// the indirect dispatch of the radiance cache shading pass from
 // the number of shading requests (capped at the request list's capacity).
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -19,4 +19,3 @@ void main() {
 	args[2] = 1u;
 	args[3] = count;
 }
-// End of Code Modification - Vulkan Renderer Stage 7

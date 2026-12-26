@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: carries the original smoke and flame pictures with the gas. Each particle follows its
+// carries the original smoke and flame pictures with the gas. Each particle follows its
 // script until the gas around it goes another way; what adds up is its drift, which the front end reads back and moves
 // the quad by. Walls stop a particle as they stop the gas.
 #define GAS_SIM
@@ -67,4 +67,3 @@ void main() {
 	}
 	offsets[s.slot] = vec4( drift, uintBitsToFloat( s.id ) );
 }
-// End of Code Modification - Volumetric Gas

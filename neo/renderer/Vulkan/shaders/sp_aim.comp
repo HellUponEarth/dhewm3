@@ -1,6 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: aims the rays, answers those that end on screen. See sp_trace.glsl.
+// aims the rays, answers those that end on screen. See sp_trace.glsl.
 #extension GL_GOOGLE_include_directive : require
 #define SP_STAGE 1
 #include "sp_trace.glsl"
-// End of Code Modification - Lumen GI

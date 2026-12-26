@@ -1,4 +1,4 @@
-// Code Modification - Alpha Textures: the alpha test of perforated surfaces (grates, fences, foliage), shared by the
+// the alpha test of perforated surfaces (grates, fences, foliage), shared by the
 // visibility buffer (visbuffer_alpha.frag) and the forward depth fill (stage.frag), which must agree about
 // which pixels a surface covers.
 //
@@ -34,4 +34,3 @@ bool AlphaTestPasses( float alpha, float reference, float lod, vec2 uv, vec2 dx,
 	float spread = h < 0.5 ? 2.0 * h * reference : reference + ( 2.0 * h - 1.0 ) * ( 1.0 - reference );
 	return alpha > mix( reference, spread, minified );
 }
-// End of Code Modification - Alpha Textures

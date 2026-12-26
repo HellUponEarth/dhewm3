@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Shadow Filter: smooths the soft shadows. The lighting pass sends one ray per lamp and pixel to a random
+// smooths the soft shadows. The lighting pass sends one ray per lamp and pixel to a random
 // point of the lamp, so the half shadow of a wide lamp is noise that the temporal upscaler alone doesn't settle while
 // anything moves. This filters the share of light that got through ("ratio estimator", Heitz et al. 2018), not the lit
 // color, so texture and normal map detail stay sharp.
@@ -40,12 +40,10 @@ void Finish( ivec2 pixel, vec4 share ) {
 		return;
 	}
 	vec4 lit = imageLoad( litImage, pixel );
-	// Code Modification - Lamp Overlap
 	vec4 open = texelFetch( unshadowed, pixel, 0 );
 	vec3 arrived = lit.rgb + open.rgb * share.rgb;
 	arrived *= open.a > 1.0 ? OverlapGain( open.a, LightLuma( arrived ), LightLuma( lit.rgb + open.rgb ) ) : 1.0;
 	imageStore( litImage, pixel, vec4( arrived, lit.a ) );
-	// End of Code Modification - Lamp Overlap
 }
 
 void main() {
@@ -101,4 +99,3 @@ void main() {
 	}
 	Finish( pixel, vec4( sum / weights, width ) );
 }
-// End of Code Modification - Shadow Filter

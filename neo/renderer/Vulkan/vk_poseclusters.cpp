@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Posed Clusters /////////////////////////////////////////////////////////////////
 //
 // Walls and props are cut into clusters that the culling shader skips when they face away, are off screen or hidden.
 // Animated models had no such clusters, because their bounds change with the pose: a monster of 50,000 triangles went
@@ -474,4 +473,3 @@ void VK_PoseClusters_Record( nvrhi::ICommandList *cmd ) {
 int VK_PoseClusters_ViewJobs( void ) {
 	return (int)vkpc.viewJobs.size();
 }
-// End of Code Modification - Posed Clusters /////////////////////////////////////////////////////////

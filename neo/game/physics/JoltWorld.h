@@ -29,7 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __JOLTWORLD_H__
 #define __JOLTWORLD_H__
 
-// Code Modification - Jolt Physics: the game side of the engine's physics service (framework/PhysicsService.h).
+// the game side of the engine's physics service (framework/PhysicsService.h).
 // With g_physicsJolt 1 (read at map start; single player and multiplayer servers) every idPhysics_RigidBody
 // (moveables, barrels, debris, gibs, dropped items) is simulated by Jolt instead of the built-in impulse solver.
 // Everything else keeps the game's own physics and is mirrored into the Jolt world so rigid bodies hit it:
@@ -126,6 +126,5 @@ private:
 
 extern idJoltWorld			gameJolt;
 
-// End of Code Modification - Jolt Physics
 
 #endif /* !__JOLTWORLD_H__ */

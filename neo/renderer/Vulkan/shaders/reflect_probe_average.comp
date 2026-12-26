@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: closes a probe capture. Averages the probe's smallest mip
+// closes a probe capture. Averages the probe's smallest mip
 // (the roughest lobe, close to the average radiance over the sphere) and writes the slot's info: the cell
 // it now holds and, unless too many of its rays hit back faces (inside a wall), PROBE_STATE_VALID.
 #extension GL_GOOGLE_include_directive : require
@@ -45,4 +45,3 @@ void main() {
 		probeInfos[slot].average = vec4( average, Luminance( average ) );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 8

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 1. Halves the image (a
+// depth of field, step 1. Halves the image (a
 // brightness weighted 2x2 average, so one hot pixel doesn't turn into a big bokeh disc that flickers) and
 // stores each half resolution pixel's circle of confusion in alpha.
 #extension GL_GOOGLE_include_directive : require
@@ -37,4 +37,3 @@ void main() {
 	vec2 uv = ( vec2( h ) + 0.5 ) / vec2( hp.halfSize );
 	imageStore( halfOut, h, vec4( sum / weights, CircleOfConfusion( SceneRenderPixel( uv ) ) ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

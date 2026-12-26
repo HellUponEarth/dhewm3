@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: temporal anti-aliasing and upscaling (TAAU). Every output
+// temporal anti-aliasing and upscaling (TAAU). Every output
 // pixel takes the render resolution samples around it (each rendered with this frame's sub pixel jitter,
 // weighted by its distance to the pixel), and the history reprojected with the motion vectors (the
 // closest surface of the 3x3 neighborhood, the jitter difference taken out), read with a Catmull-Rom
@@ -126,4 +126,3 @@ void main() {
 	}
 	imageStore( outHistory, o, vec4( result, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

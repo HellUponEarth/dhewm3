@@ -36,12 +36,12 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "BloodFluid.h"
 
 
-// Code Modification - Blood Fluid: See BloodFluid.h for the description.
+// See BloodFluid.h for the description.
 idBloodFluid	bloodFluid;
 
 static idCVar g_bloodFluid( "g_bloodFluid", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"wounds pour 3D blood that flows over the level and leaves decals where it touches (needs g_gore and the gore pack)" );
-// Code Modification - Liquid Blood Only: these four have new names because their old ones are saved in every config
+// these four have new names because their old ones are saved in every config
 // that ran a build with other defaults, and a saved value wins over a new default. g_bloodFluidPour was Volume 1 and
 // MaxDrops was Limit 16384: the user wanted less, about as much blood as in Killing Floor 2 (2026-12-24).
 static idCVar g_bloodFluidPour( "g_bloodFluidPour", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -50,11 +50,9 @@ static idCVar g_bloodFluidMaxDrops( "g_bloodFluidMaxDrops", "8192", CVAR_GAME | 
 	"3D blood: most particles at a time; when it gets full, the oldest resting blood dries up at once", 256, 65536 );
 static idCVar g_bloodFluidStepTime( "g_bloodFluidStepTime", "10", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: when a step takes its threads longer than this, the particle limit goes down by itself", 1.0f, 50.0f );
-// End of Code Modification - Liquid Blood Only
-// Code Modification - Arterial Spray: g_bloodFluidStayTime was g_bloodFluidDryTime 8; new name for the same reason as above
+// g_bloodFluidStayTime was g_bloodFluidDryTime 8; new name for the same reason as above
 static idCVar g_bloodFluidJets( "g_bloodFluidJets", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: strength of the pulsing sprays out of wounds, 0 = wounds only pour", 0.0f, 3.0f );
-// End of Code Modification - Arterial Spray
 static idCVar g_bloodFluidStayTime( "g_bloodFluidStayTime", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"3D blood: seconds blood that lies still stays 3D before only its decal is left", 0.5f, 120.0f );
 static idCVar g_bloodFluidDetail( "g_bloodFluidDetail", "0.8", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -72,7 +70,7 @@ static const float	FLUID_BURST_RATE		= 7000.0f;	// particles per second of one b
 static const float	FLUID_PARTICLE_VOLUME	= 3.8f;		// cubic units
 static const float	FLUID_MAX_FLOW			= 14.0f;
 static const float	FLUID_VIEW_DISTANCE		= 2048.0f;
-static const float	STAIN_TIME_SHARE		= 0.1f;		// Code Modification - Dense Mesh Decals: of the real time, for making stains
+static const float	STAIN_TIME_SHARE		= 0.1f;		// of the real time, for making stains
 static const float	STAIN_MAX_MSEC			= 1.5f;		// at once
 static const float	FLUID_MAX_STEP			= 1.0f / 30.0f;	// longer frames slow the blood down instead
 
@@ -91,7 +89,7 @@ idBloodFluid::idBloodFluid( void ) {
 	pendingTime = 0.0f;
 	nextBodyRun = 0;
 	nextReport = 0;
-	stainClock = 0.0;		// Code Modification - Dense Mesh Decals
+	stainClock = 0.0;
 	stainMsec = 0.0f;
 }
 
@@ -104,7 +102,6 @@ bool idBloodFluid::Enabled( void ) {
 	return idGoreManager::Enabled() && g_bloodFluid.GetBool() && g_bloodFluidPour.GetFloat() > 0.0f;
 }
 
-// Code Modification - Liquid Blood Only
 /*
 ================
 idBloodFluid::Replaces
@@ -114,7 +111,6 @@ bool idBloodFluid::Replaces( void ) {
 	// Start() fails without the engine's service or the gore pack: then the stock blood is better than none
 	return Enabled() && Start();
 }
-// End of Code Modification - Liquid Blood Only
 
 /*
 ================
@@ -234,7 +230,7 @@ bool idBloodFluid::WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &o
 		return false;
 	}
 	idAnimator *animator = joint != INVALID_JOINT ? ent->GetAnimator() : NULL;
-	if ( animator && joint < animator->NumJoints() + animator->NumExtraJoints() ) {	// Code Modification - Deep Cuts
+	if ( animator && joint < animator->NumJoints() + animator->NumExtraJoints() ) {
 		// same transform as idAnimatedEntity::UpdateDamageEffects()
 		const renderEntity_t *re = ent->GetRenderEntity();
 		if ( !animator->GetJointTransform( joint, gameLocal.time, origin, axis ) ) {
@@ -276,7 +272,7 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	axis.ProjectVector( in.origin - origin, localOrigin );
 	axis.ProjectVector( dir, localDir );
 
-	// Code Modification - Arterial Spray: the spray goes past the shooter, not at them. From the front a jet is only a dot, and
+	// the spray goes past the shooter, not at them. From the front a jet is only a dot, and
 	// it would cover the view; from the side it is an arc.
 	idVec3 jetDir = dir;
 	bool jet = in.ent == NULL;
@@ -294,7 +290,6 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	}
 	idVec3 localJetDir;
 	axis.ProjectVector( jetDir, localJetDir );
-	// End of Code Modification - Arterial Spray
 
 	int onEntity = 0;
 	int weakest = -1, weakestOnEntity = -1;
@@ -325,7 +320,7 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 		wounds.RemoveIndex( weakest );
 	}
 
-	// Code Modification - Arterial Spray: a new wound always sprays; when there are too many, the one closest to its end stops
+	// a new wound always sprays; when there are too many, the one closest to its end stops
 	if ( jet ) {
 		int num = 0, numOnEntity = 0, last = -1, lastOnEntity = -1;
 		for ( int i = 0; i < wounds.Num(); i++ ) {
@@ -349,7 +344,6 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 			wounds[last].jet = false;
 		}
 	}
-	// End of Code Modification - Arterial Spray
 
 	fluidWound_t &w = wounds.Alloc();
 	w.ent = in.ent;
@@ -361,7 +355,7 @@ void idBloodFluid::AddWound( const bloodWound_t &in ) {
 	w.radius = idMath::ClampFloat( 0.3f, 12.0f, in.radius );
 	w.flow = Min( in.flow, FLUID_MAX_FLOW );
 	w.total = w.left = in.seconds;
-	w.phase = jet ? 0.08f : rnd.RandomFloat();	// Code Modification - Arterial Spray: it sprays right when it is hit
+	w.phase = jet ? 0.08f : rnd.RandomFloat();	// it sprays right when it is hit
 	w.fraction = 0.0f;
 	w.jet = jet;
 	w.localJetDir = localJetDir;
@@ -481,7 +475,6 @@ void idBloodFluid::AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec
 	e.count = count;
 }
 
-// Code Modification - Arterial Spray
 // Particles per second at the standard amount. Not in proportion to the flow, or one big hole would take all
 // the blood there is.
 static float PourRate( float flow ) {
@@ -490,7 +483,6 @@ static float PourRate( float flow ) {
 static float JetRate( float flow ) {
 	return FLUID_JET_PARTICLES * idMath::ClampFloat( 0.7f, 1.7f, idMath::Sqrt( flow ) );
 }
-// End of Code Modification - Arterial Spray
 
 /*
 ================
@@ -499,7 +491,7 @@ idBloodFluid::ThinkWounds
 */
 void idBloodFluid::ThinkWounds( float dt ) {
 	const float amount = g_bloodFluidPour.GetFloat() * idMath::Sqrt( goreManager.Amount() );
-	// Code Modification - Arterial Spray: all wounds together get what the fluid can hold for a few seconds. Beyond that every
+	// all wounds together get what the fluid can hold for a few seconds. Beyond that every
 	// stream gets thinner by the same share, which still looks like a stream; without it the fluid would drop
 	// particles at random and tear them all into drops.
 	float share = 1.0f;
@@ -514,7 +506,6 @@ void idBloodFluid::ThinkWounds( float dt ) {
 		}
 		share = Min( 1.0f, limit / ( 4.0f * demand * amount ) );
 	}
-	// End of Code Modification - Arterial Spray
 	for ( int i = wounds.Num() - 1; i >= 0; i-- ) {
 		fluidWound_t &w = wounds[i];
 		idEntity *ent = w.ent.GetEntity();
@@ -560,7 +551,7 @@ void idBloodFluid::ThinkWounds( float dt ) {
 			AddEmit( pos + dir * 0.5f, dir, velocity, Min( Max( w.radius * 0.6f, need ), 6.0f ), 0.16f, speed, count );
 		}
 
-		// Code Modification - Arterial Spray: every heartbeat drives a hard jet out of the wound that dies down again before the next
+		// every heartbeat drives a hard jet out of the wound that dies down again before the next
 		// one. A dead body does it too, a bit slower, until it has run dry: most monsters die from the shot that
 		// opened the wound, and would never spray otherwise.
 		if ( !w.jet || g_bloodFluidJets.GetFloat() <= 0.0f || w.phase > 0.62f ) {
@@ -589,7 +580,6 @@ void idBloodFluid::ThinkWounds( float dt ) {
 			w.strayFraction -= stray;
 			AddEmit( pos + aim * 0.5f, aim, velocity, 1.0f, 0.16f, speed, stray );
 		}
-		// End of Code Modification - Arterial Spray
 	}
 }
 
@@ -635,11 +625,10 @@ void idBloodFluid::UpdateSurfaces( const fluidSurface_t *surfaces, int numSurfac
 	}
 }
 
-// Code Modification - Dense Mesh Decals: the game's own clocks stand still during a frame or only count whole milliseconds
+// the game's own clocks stand still during a frame or only count whole milliseconds
 static double StainMsec( void ) {
 	return std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now().time_since_epoch() ).count();
 }
-// End of Code Modification - Dense Mesh Decals
 
 /*
 ================
@@ -649,7 +638,7 @@ idBloodFluid::ThinkStains
 void idBloodFluid::ThinkStains( void ) {
 	int budget = g_bloodFluidDecals.GetInteger();
 	int done = 0;
-	// Code Modification - Dense Mesh Decals: a slow frame runs up to ten game tics to catch up, and each of them made its
+	// a slow frame runs up to ten game tics to catch up, and each of them made its
 	// stains, which made the next frame slower still until the game stood. So the time is limited too, as a share of
 	// the real time that went by, however many tics that was. What is left waits in the queue.
 	const double startTime = StainMsec();
@@ -661,7 +650,6 @@ void idBloodFluid::ThinkStains( void ) {
 	stainMsec = Min( stainMsec + passed * STAIN_TIME_SHARE, STAIN_MAX_MSEC );
 	float spent = 0.0f;
 	for ( ; done < stains.Num() && budget > 0 && spent < stainMsec; done++, spent = (float)( StainMsec() - startTime ) ) {
-	// End of Code Modification - Dense Mesh Decals
 		const fluidStain_t &s = stains[done];
 		const idVec3 pos( s.pos[0], s.pos[1], s.pos[2] );
 		const idVec3 normal( s.normal[0], s.normal[1], s.normal[2] );
@@ -678,7 +666,7 @@ void idBloodFluid::ThinkStains( void ) {
 		goreManager.FluidStain( pos, normal, s.size );
 		budget--;
 	}
-	stainMsec -= spent;		// Code Modification - Dense Mesh Decals: one that took longer is paid back by the next frames
+	stainMsec -= spent;		// one that took longer is paid back by the next frames
 	if ( done >= stains.Num() ) {
 		stains.SetNum( 0, false );
 	} else if ( done > 0 ) {
@@ -885,4 +873,3 @@ void idBloodFluid::Think( void ) {
 			st.particles, st.awake, st.limit, st.verts, st.surfaces, st.msec, wounds.Num(), colliders.Num(), stains.Num() );
 	}
 }
-// End of Code Modification - Blood Fluid

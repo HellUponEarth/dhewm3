@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: temporal accumulation of the denoised gather, at gather
+// temporal accumulation of the denoised gather, at gather
 // resolution (the deferred lighting pass upsamples it, so the full resolution never holds GI data). A
 // gather pixel finds its surface in last frame's gather through the motion vector of the pixel it traced
 // from; if the view distance there agrees, last frame's SH blends with 1 / frames (a per pixel count of
@@ -26,12 +26,10 @@ layout( set = 0, binding = 399, rgba16f ) uniform writeonly image2D outG;
 layout( set = 0, binding = 400, rgba16f ) uniform writeonly image2D outB;
 layout( set = 0, binding = 401, r16f ) uniform writeonly image2D outCount;
 
-// Code Modification - Alpha Textures
 bool SameSurface( vec4 ps, vec4 s ) {
 	return ps.z > 0.0 && abs( ps.z - s.z ) < gc.gatherParams2.w * 2.0 * s.z
-		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > ( ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u ? 0.5 : 0.8 );	// Code Modification - Fast GI: + 0.5, see gi_denoise.comp
+		&& dot( OctDecode( ps.xy ), OctDecode( s.xy ) ) > ( ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u ? 0.5 : 0.8 );	// + 0.5, see gi_denoise.comp
 }
-// End of Code Modification - Alpha Textures
 
 void main() {
 	ivec2 g = ivec2( gl_GlobalInvocationID.xy );
@@ -44,11 +42,9 @@ void main() {
 	vec4 b = texelFetch( inB, g, 0 );
 	vec4 s = texelFetch( guide, g, 0 );
 	float count = 1.0;
-	// Code Modification - Broken Values
 	if ( Broken( r ) || Broken( gr ) || Broken( b ) ) {
 		r = gr = b = vec4( 0.0 );
 	}
-	// End of Code Modification - Broken Values
 	if ( s.z > 0.0 && ( gc.gatherParams.w & GI_GATHER_HISTORY ) != 0u ) {
 		// the pixel this gather pixel traced from this frame (gi_gather.comp)
 		int scale = int( gc.gatherParams.z );
@@ -60,7 +56,7 @@ void main() {
 			ivec2 prev = min( ivec2( prevUV * lc.renderSize.xy ) / scale, size - 1 );
 			vec4 ps = texelFetch( historyGuide, prev, 0 );
 			bool sameSurface = SameSurface( ps, s );
-			// Code Modification - Alpha Textures: next to a fence or a grate the traced pixel alternates between it and the
+			// next to a fence or a grate the traced pixel alternates between it and the
 			// wall behind it, which threw the history away again and again (noise). The surface's
 			// last result is then in a neighbor. Only pixels that lost their surface pay for the search.
 			ivec2 center = prev;
@@ -72,21 +68,19 @@ void main() {
 					sameSurface = true;
 				}
 			}
-			// End of Code Modification - Alpha Textures
 			if ( sameSurface ) {
 				count = min( texelFetch( historyCount, prev, 0 ).r + 1.0, gc.gatherParams2.z );
 				vec4 oldR = texelFetch( historyR, prev, 0 );
 				vec4 oldG = texelFetch( historyG, prev, 0 );
 				vec4 oldB = texelFetch( historyB, prev, 0 );
-				// Code Modification - Lumen GI: the screen probes tell how many frames they still trust (guide.a), and the
+				// the screen probes tell how many frames they still trust (guide.a), and the
 				// brightness of the old result has to be one that this frame's neighbors show
 				if ( ( gc.cacheParams3.y & GIF_CLAMP ) != 0u ) {
 					count = min( count, max( s.w * gc.gatherParams2.z, 2.0 ) );
-					// Code Modification - Fast GI: one ray per pixel is noise: neighbors that agree by chance would throw good
+					// one ray per pixel is noise: neighbors that agree by chance would throw good
 					// history away frame after frame, and coloured blotches crawl over the walls. Lights that change
 					// still shorten it above.
 					if ( ( gc.cacheParams3.y & GIF_ONE_RAY ) == 0u ) {
-					// End of Code Modification - Fast GI
 					vec3 sum = vec3( 0.0 ), squares = vec3( 0.0 );
 					float n = 0.0;
 					for ( int i = 0; i < 9; i++ ) {
@@ -108,15 +102,12 @@ void main() {
 						oldG *= scaled.g;
 						oldB *= scaled.b;
 					}
-					}	// Code Modification - Fast GI
+					}
 				}
-				// End of Code Modification - Lumen GI
-				// Code Modification - Broken Values
 				if ( Broken( oldR ) || Broken( oldG ) || Broken( oldB ) || Broken( vec3( count, 0.0, 0.0 ) ) ) {
 					oldR = oldG = oldB = vec4( 0.0 );
 					count = 1.0;
 				}
-				// End of Code Modification - Broken Values
 				float alpha = 1.0 / count;
 				r = mix( oldR, r, alpha );
 				gr = mix( oldG, gr, alpha );
@@ -129,4 +120,3 @@ void main() {
 	imageStore( outB, g, b );
 	imageStore( outCount, g, vec4( count ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

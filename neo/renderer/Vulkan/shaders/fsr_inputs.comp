@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - FSR Upscaling: the view as AMD's upscaler wants it: color from texel 0 on, depth as 1 at the near plane
+// the view as AMD's upscaler wants it: color from texel 0 on, depth as 1 at the near plane
 // and 0 infinitely far away, and motion vectors from this frame to the last one without the jitter.
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -40,4 +40,3 @@ void main() {
 	imageStore( outDepth, p, vec4( depth > 0.0 ? min( pc.jitter.z / depth, 1.0 ) : 0.0 ) );
 	imageStore( outMotion, p, vec4( toLast, 0.0, 0.0 ) );
 }
-// End of Code Modification - FSR Upscaling

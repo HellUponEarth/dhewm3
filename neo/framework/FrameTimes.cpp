@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Slow Frame Log: see FrameTimes.h
+// see FrameTimes.h
 
 #include <atomic>
 
@@ -215,4 +215,3 @@ void SlowLog_Frame( void ) {
 		measuring = true;
 	}
 }
-// End of Code Modification - Slow Frame Log

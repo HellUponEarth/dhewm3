@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 7: the froxel grid of the volumetric fog (Wronski 2014). Froxels
+// the froxel grid of the volumetric fog (Wronski 2014). Froxels
 // follow the view's pixels in x and y and are spaced exponentially in view distance between fogParams.z
 // (near) and fogParams.w (far), so close fog gets the most slices. Needs gi_common.glsl and
 // lighting_common.glsl.
@@ -19,4 +19,3 @@ float PhaseHG4Pi( float cosTheta, float g ) {
 	float g2 = g * g;
 	return ( 1.0 - g2 ) / pow( max( 1.0 + g2 - 2.0 * g * cosTheta, 1e-4 ), 1.5 );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

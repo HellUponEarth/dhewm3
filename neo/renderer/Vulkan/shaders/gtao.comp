@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer SSAO: ground truth ambient occlusion (horizon based, after Jimenez et
+// ground truth ambient occlusion (horizon based, after Jimenez et
 // al. 2016, "Practical Real-Time Strategies for Accurate Indirect Occlusion") at half resolution. Two
 // slices per pixel, rotated per pixel and frame, each searched for its highest horizon on both sides within
 // r_vkSSAORadius world units; the visible arc between the horizons, weighted by the projected normal, is
@@ -129,4 +129,3 @@ void main() {
 	visibility = clamp( visibility / float( GTAO_SLICES ), 0.0, 1.0 );
 	imageStore( aoOut, half_, vec4( visibility ) );
 }
-// End of Code Modification - Vulkan Renderer SSAO

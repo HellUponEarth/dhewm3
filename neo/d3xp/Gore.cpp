@@ -31,7 +31,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "BloodFluid.h"
 
-// Code Modification - Gore: see Gore.h
+// see Gore.h
 
 // 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood
 static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
@@ -337,4 +337,3 @@ void idGoreManager::Think( void ) {
 	ThinkRuns();
 	bloodFluid.Think();
 }
-// End of Code Modification - Gore

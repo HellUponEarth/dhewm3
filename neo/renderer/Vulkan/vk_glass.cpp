@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Glass Reflections //////////////////////////////////////////////////////////////
 // Real-time reflections on glass (r_vkGlassReflections).
 //
 // Glass is translucent, so the deferred reflections (vk_reflections.cpp) never see it: windows, booths and
@@ -67,7 +66,7 @@ idCVar r_vkGlassDirtSize( "r_vkGlassDirtSize", "20", CVAR_RENDERER | CVAR_FLOAT 
 idCVar r_vkGlassFrost( "r_vkGlassFrost", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "strength of the frosted edges of windows", 0.0f, 1.0f );
 idCVar r_vkGlassFrostWidth( "r_vkGlassFrostWidth", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "width of the frosted edges of windows (world units)", 0.5f, 32.0f );
 
-// Code Modification - Shared Glass Rays: a mirror ray and four frame rays per pixel make a window that fills the screen
+// a mirror ray and four frame rays per pixel make a window that fills the screen
 // one of the most expensive things to look at
 idCVar r_vkGlassSharedRays( "r_vkGlassSharedRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"glass: every 2x2 pixels share the rays of one (mirror image at half resolution, everything else stays sharp), 0 = rays for every pixel" );
@@ -104,12 +103,12 @@ const uint32_t VK_GLASS_SCREEN	= 8;
 const uint32_t VK_GLASS_WINDOW	= 16;
 const uint32_t VK_GLASS_MASKED	= 32;
 const uint32_t VK_GLASS_DIRTMAP	= 64;
-const uint32_t VK_GLASS_SHARED	= 128;	// Code Modification - Shared Glass Rays
+const uint32_t VK_GLASS_SHARED	= 128;
 
 static struct {
 	bool							initialized;
 	nvrhi::ShaderHandle				vs;
-	nvrhi::ShaderHandle				packedVS;	// Code Modification - Packed Vertexes
+	nvrhi::ShaderHandle				packedVS;
 	nvrhi::ShaderHandle				ps;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::BufferHandle				cb;
@@ -196,7 +195,7 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// + packedInput
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->Warning( "Vulkan: shader %s is missing", name );
@@ -215,7 +214,7 @@ void VK_Glass_Init( void ) {
 		return;
 	}
 	vkgl.vs = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
-	vkgl.packedVS = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );	// Code Modification - Packed Vertexes
+	vkgl.packedVS = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );
 	vkgl.ps = VK_Glass_Shader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkgl.vs || !vkgl.ps ) {
 		return;
@@ -240,7 +239,7 @@ void VK_Glass_Shutdown( void ) {
 	vkgl.layout = nullptr;
 	vkgl.ps = nullptr;
 	vkgl.vs = nullptr;
-	vkgl.packedVS = nullptr;	// Code Modification - Packed Vertexes
+	vkgl.packedVS = nullptr;
 }
 
 /*
@@ -253,7 +252,7 @@ void VK_Glass_Shutdown( void ) {
 
 // added to what is behind the glass, scaled by the source blend of the material's stage: textures/glass masks the
 // reflection with the destination alpha that an earlier stage wrote
-static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// Code Modification - Packed Vertexes: + packed
+static nvrhi::IGraphicsPipeline *VK_Glass_Pipeline( nvrhi::RasterCullMode cull, int biasIndex, nvrhi::BlendFactor src, bool window, bool packed ) {	// + packed
 	const uint32_t key = (uint32_t)cull | ( window ? 8 : 0 ) | ( (uint32_t)biasIndex << 4 ) | ( (uint32_t)src << 16 ) | ( packed ? 0x80000000u : 0u );
 	std::unordered_map<uint32_t, nvrhi::GraphicsPipelineHandle>::iterator it = vkgl.pipelines.find( key );
 	if ( it != vkgl.pipelines.end() ) {
@@ -296,7 +295,7 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	if ( vkgl.pipelinesFor != vkr.backFramebuffer.Get() ) {
 		vkgl.pipelines.clear();
 		vkgl.pipelinesFor = vkr.backFramebuffer.Get();
-		const bool packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes: glass is mostly part of the level
+		const bool packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// glass is mostly part of the level
 		for ( int window = 0; window < 2; window++ ) {
 			VK_Glass_Pipeline( nvrhi::RasterCullMode::Front, 0, nvrhi::BlendFactor::One, window != 0, packed );
 			VK_Glass_Pipeline( nvrhi::RasterCullMode::None, 0, nvrhi::BlendFactor::One, window != 0, packed );
@@ -455,12 +454,10 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	u.params[2] = Max( r_vkReflRayLength.GetFloat(), 64.0f );
 	u.params[3] = vkgl.pixelAngle;
 	u.options[1] = vkgl.viewFlags;
-	// Code Modification - Shared Glass Rays
 	if ( r_vkGlassSharedRays.GetBool() && vkr.quadOperations ) {
 		u.options[1] |= VK_GLASS_SHARED;
 		u.options[3] = (uint32_t)( vkr.frameSerial & 3 );
 	}
-	// End of Code Modification - Shared Glass Rays
 	for ( int i = 0; i < material->GetNumStages(); i++ ) {
 		const shaderStage_t *bumpStage = material->GetStage( i );
 		if ( bumpStage->lighting != SL_BUMP || !regs[ bumpStage->conditionRegister ] || r_skipBump.GetBool() ) {
@@ -486,7 +483,7 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 		u.options[1] |= VK_GLASS_MASKED;	// the shader reads the mask from the copy
 	}
 	nvrhi::IGraphicsPipeline *pipeline = VK_Glass_Pipeline( VK_Backend_CullMode( material->GetCullType() ),
-		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window, VK_Backend_PackedSurface( surf, false ) );	// Code Modification - Packed Vertexes
+		VK_Backend_DepthBiasIndex( polygonOffset ), window ? nvrhi::BlendFactor::One : src, window, VK_Backend_PackedSurface( surf, false ) );
 	if ( !pipeline ) {
 		return false;
 	}
@@ -527,4 +524,3 @@ bool VK_Glass_Draw( const drawSurf_t *surf, const shaderStage_t *stage, float po
 	}
 	return true;
 }
-// End of Code Modification - Glass Reflections ///////////////////////////////////////////////////////

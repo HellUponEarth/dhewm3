@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Half Resolution Particles ///////////////////////////////////////////////////////
 // Smoke, steam and fire up close cover the screen many times over, and every layer is blended at full resolution although
 // the pictures on the particles are soft and magnified. Surfaces that qualify (VK_HalfResSurface in vk_backend.cpp) are
 // drawn into a layer of a quarter of the pixels instead, which goes over the picture when something else has to be drawn on
@@ -221,4 +220,3 @@ void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, co
 	parms.projection[2] = parms.projection[3] = 0.0f;
 	VK_HalfRes_Fullscreen( cmd, vkhr.compositePipeline, vkr.backFramebuffer, vkhr.compositeSet, rect, parms );
 }
-// End of Code Modification - Half Resolution Particles ////////////////////////////////////////////////

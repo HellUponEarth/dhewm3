@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: empties the bricks of new blocks, before their neighbors read them.
+// empties the bricks of new blocks, before their neighbors read them.
 #define GAS_SIM
 #include "gas_common.glsl"
 layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
@@ -23,4 +23,3 @@ void main() {
 		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( gas.look.w ) );
 	}
 }
-// End of Code Modification - Volumetric Gas

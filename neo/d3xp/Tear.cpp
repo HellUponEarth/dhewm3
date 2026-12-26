@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Flesh Tearing: before idlib's headers, which redefine names the standard library uses
+// before idlib's headers, which redefine names the standard library uses
 #include <chrono>
 
 #include "sys/platform.h"
@@ -45,7 +45,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Flesh.h"
 #include "Tear.h"
 
-// Code Modification - Flesh Tearing: see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
+// see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
 // is to tune.
 idCVar g_tear( "g_tear", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"flesh, limbs and heads tear off monsters where they take damage (0 = original). Costs CPU time on a thread of its own when something tears" );
@@ -57,21 +57,18 @@ idCVar g_tearSize( "g_tearSize", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"size of the pieces that tear off", 0.4f, 2.5f );
 idCVar g_tearMax( "g_tearMax", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
 	"torn pieces of flesh that can lie around; the oldest one goes when there are more. Bodies and limbs always stay", 1, 256 );
-// Code Modification - Shotgun Tearing: a pellet does little and only 13 of them together are a blast, so the blast
+// a pellet does little and only 13 of them together are a blast, so the blast
 // tears harder than its damage says. The health it takes is not changed.
 idCVar g_tearShotgun( "g_tearShotgun", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how much harder a close shotgun blast tears than its damage (1 = like any other weapon). A single pellet, from far away, gets nothing extra", 1.0f, 10.0f );
-// End of Code Modification - Shotgun Tearing
 idCVar g_tearThrow( "g_tearThrow", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how fast torn off limbs fly along with the shot or away from the explosion", 0.0f, 4.0f );
-// Code Modification - Deep Cuts
 idCVar g_tearCut( "g_tearCut", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"the chainsaw cuts bodies open along its path, and the halves sag and hang by their flesh (0 = it tears like other weapons). Costs CPU time on a thread of its own for every cut" );
 idCVar g_tearSag( "g_tearSag", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how far cut halves bend open and hang down", 0.2f, 3.0f );
 idCVar g_tearMouse( "g_tearMouse", "0", CVAR_GAME | CVAR_BOOL,
 	"test mode: hold the left mouse button and move it across a body to cut, hold the right one to grab and pull" );
-// End of Code Modification - Deep Cuts
 static idCVar g_tearThread( "g_tearThread", "1", CVAR_GAME | CVAR_BOOL,
 	"cut the meshes on a thread of their own (0 = in the frame of the hit, for debugging)" );
 idCVar g_tearDebug( "g_tearDebug", "0", CVAR_GAME | CVAR_BOOL, "prints every tear and every cut" );
@@ -111,7 +108,6 @@ idModelCarver *idTearManager::Carver( void ) {
 idTearManager::idTearManager( void ) {
 	ignoreHits = false;
 	warned = false;
-	// Code Modification - Deep Cuts
 	mouseCuts = false;
 	mouseDist = 0.0f;
 	pullJoint = INVALID_JOINT;
@@ -119,7 +115,6 @@ idTearManager::idTearManager( void ) {
 	pullTime = 0;
 	strokeFrame = strokeFrames = 0;
 	strokePull = false;
-	// End of Code Modification - Deep Cuts
 }
 
 void idTearManager::Clear( void ) {
@@ -128,14 +123,12 @@ void idTearManager::Clear( void ) {
 	bodies.Clear();
 	flesh.Clear();
 	ignoreHits = false;
-	// Code Modification - Deep Cuts
 	links.Clear();
 	linkOps.Clear();
 	mouseCuts = false;
 	mouseEnt = NULL;
 	pulled = NULL;
 	strokeFrame = strokeFrames = 0;
-	// End of Code Modification - Deep Cuts
 }
 
 /*
@@ -202,7 +195,7 @@ int idTearManager::Zone( idAnimatedEntity *ent, jointHandle_t joint ) {
 		return ZONE_BODY;
 	}
 	idActor *actor = static_cast<idActor *>( ent );
-	joint = BaseJoint( ent, joint );	// Code Modification - Deep Cuts
+	joint = BaseJoint( ent, joint );
 	const char *name = actor->GetDamageGroup( joint );
 	if ( idStr::Icmp( name, "left_arm" ) == 0 || idStr::Icmp( name, "right_arm" ) == 0 ) {
 		return ZONE_ARM;
@@ -288,7 +281,7 @@ static bool IsShotgun( const idDict &damageDef ) {
 	return idStr::FindText( damageDef.GetString( "classname" ), "shotgun", false ) >= 0;
 }
 
-// Code Modification - Deep Cuts: the chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
+// the chainsaw, or whatever weapon has "tear_cut" "1" in its damage def
 static bool IsBlade( const idDict &damageDef ) {
 	return g_tearCut.GetBool() && ( damageDef.GetBool( "tear_cut" ) || idStr::FindText( damageDef.GetString( "classname" ), "chainsaw", false ) >= 0 );
 }
@@ -304,7 +297,6 @@ void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec
 	hit.damage = damageDef.GetFloat( "damage", "20" );
 	hit.raw = hit.damage;
 	hit.pellets = IsShotgun( damageDef );
-	// Code Modification - Deep Cuts
 	if ( ent->GetRenderEntity()->numJoints > ent->animator.NumJoints() ) {
 		// the trace only knows the joints of the skeleton: find the flap again that was hit
 		idVec3 origin;
@@ -325,7 +317,6 @@ void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec
 			return;
 		}
 	}
-	// End of Code Modification - Deep Cuts
 	if ( hit.damage > 0.0f ) {
 		Add( ent, hit );
 	}
@@ -512,7 +503,7 @@ void idTearManager::Damaged( idActor *actor, idEntity *attacker, const idVec3 &d
 }
 
 void idTearManager::Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir ) {
-	joint = BaseJoint( ent, joint );	// Code Modification - Deep Cuts
+	joint = BaseJoint( ent, joint );
 	if ( ent->IsType( idAI::Type ) && idGutStrand::IsBelly( static_cast<idActor *>( ent ), joint ) ) {
 		idGutStrand::Spill( static_cast<idActor *>( ent ), joint, dir );
 	}
@@ -581,12 +572,10 @@ void idTearManager::Test( idEntity *target, float amount ) {
 		return;
 	}
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
-	// Code Modification - Deep Cuts
 	if ( amount == -2.0f ) {
 		Saw( ent, hit, gameLocal.GetLocalPlayer()->firstPersonViewAxis[0], 20.0f, false, NULL );
 		return;
 	}
-	// End of Code Modification - Deep Cuts
 	if ( amount < 0.0f ) {
 		// the 13 pellets of the shotgun, without what they do to the health
 		const idMat3 view = ( end - start ).ToAngles().ToMat3();
@@ -672,7 +661,7 @@ idTearManager::tearBody_t &idTearManager::Body( idEntity *ent ) {
 	body.attacker = NULL;
 	body.shredTime = -1;
 	body.areas.Clear();
-	body.flaps.Clear();	// Code Modification - Deep Cuts
+	body.flaps.Clear();
 	memset( &body.blade, 0, sizeof( body.blade ) );
 	return body;
 }
@@ -726,11 +715,9 @@ model the one before it made.
 ================
 */
 void idTearManager::Think( void ) {
-	// Code Modification - Deep Cuts
 	if ( bodies.Num() > 0 || strokeFrames > 0 ) {
 		ThinkBlades();
 	}
-	// End of Code Modification - Deep Cuts
 	if ( hits.Num() == 0 && tasks.Num() == 0 && links.Num() == 0 ) {
 		return;
 	}
@@ -744,7 +731,7 @@ void idTearManager::Think( void ) {
 		}
 	}
 	bool started = std::chrono::duration<float, std::milli>( std::chrono::steady_clock::now() - startTime ).count() > THINK_MSEC;
-	StartLinks();	// Code Modification - Deep Cuts
+	StartLinks();
 	for ( int i = 0; i < hits.Num() && !started && tasks.Num() < MAX_TASKS; ) {
 		const idEntity *ent = hits[i].ent.GetEntity();
 		// a blast is complete when its last pellets are there
@@ -832,12 +819,10 @@ bool idTearManager::FinishTask( int index ) {
 		FinishTear( ent, task, result );
 		return true;
 	}
-	// Code Modification - Deep Cuts
 	if ( task.step == STEP_SLASH || task.step == STEP_LINK ) {
 		FinishSlash( ent, task, result );
 		return true;
 	}
-	// End of Code Modification - Deep Cuts
 	const bool limb = task.step == STEP_LIMB;
 	bool ok;
 	if ( limb ) {
@@ -1015,7 +1000,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 		for ( int i = 0; hollow && i < areas.Num(); i++ ) {
 			areas[i].bone |= Zone( ent, areas[i].joint ) == ZONE_BODY;		// used up by this break
 		}
-		jointHandle_t joint = BaseJoint( ent, hit.joint );	// Code Modification - Deep Cuts
+		jointHandle_t joint = BaseJoint( ent, hit.joint );
 		if ( ent->IsType( idAFAttachment::Type ) ) {
 			idAFAttachment *head = static_cast<idAFAttachment *>( ent );
 			if ( head->GetBody() && head->GetBody()->IsType( idAnimatedEntity::Type ) ) {
@@ -1072,7 +1057,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	task.limb = INVALID_JOINT;
 	carveOp_t &op = task.op;
 	op.split = false;
-	op.slash = false;	// Code Modification - Deep Cuts
+	op.slash = false;
 	op.keepFar = false;
 	op.fallback = 0;
 	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
@@ -1208,7 +1193,7 @@ void idTearManager::ProcessThrough( const tearHit_t &hit ) {
 	task.limb = INVALID_JOINT;
 	carveOp_t &op = task.op;
 	op.split = false;
-	op.slash = false;	// Code Modification - Deep Cuts
+	op.slash = false;
 	op.keepFar = false;
 	op.fallback = 0;
 	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
@@ -1519,7 +1504,7 @@ bool idTearManager::PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, spli
 	carveOp_t &op = plan.nearOp;
 	memset( &op.hole, 0, sizeof( op.hole ) );
 	op.split = true;
-	op.slash = false;	// Code Modification - Deep Cuts
+	op.slash = false;
 	op.cut = cut;
 	op.keepFar = false;
 	op.fallback = cut.joint;
@@ -1583,7 +1568,7 @@ bool idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const id
 		return false;
 	}
 	// nobody lives without a head, a leg or half of the body
-	if ( !KillBy( ent, dir, (jointHandle_t)cut.child ) ) {	// Code Modification - Deep Cuts: a function of its own
+	if ( !KillBy( ent, dir, (jointHandle_t)cut.child ) ) {	// a function of its own
 		carver->Free( nearModel );
 		carver->Free( farModel );
 		return false;
@@ -1665,11 +1650,9 @@ bool idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const id
 	}
 	SetModel( piece, farModel );
 	piece->af.Start();
-	// Code Modification - Deep Cuts
 	idList<afJointFrame_t> farFrames = frames;
 	SplitFlaps( ent, piece, plan.farOp, cut.child, farFrames );
 	piece->af.SetJointFrames( farFrames );
-	// End of Code Modification - Deep Cuts
 	piece->spawnOrigin = re->origin;
 	piece->spawnAxis = re->axis;
 
@@ -1767,13 +1750,11 @@ bool idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const id
 			moved.Append( (jointHandle_t)j );
 		}
 	}
-	// Code Modification - Deep Cuts
 	for ( int j = numJoints; j < ent->GetRenderEntity()->numJoints; j++ ) {
 		if ( farJoint[ BaseJoint( ent, (jointHandle_t)j ) ] ) {
 			moved.Append( (jointHandle_t)j );
 		}
 	}
-	// End of Code Modification - Deep Cuts
 	if ( ent->IsType( idActor::Type ) ) {
 		bleeding.LimbLost( static_cast<idActor *>( ent ) );
 	}
@@ -1803,7 +1784,7 @@ bool idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut, const id
 
 bool idTearManager::IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const {
 	const idDeclModelDef *modelDef = ent->animator.ModelDef();
-	joint = BaseJoint( ent, joint );	// Code Modification - Deep Cuts
+	joint = BaseJoint( ent, joint );
 	if ( !modelDef || joint < 0 || joint >= modelDef->NumJoints() ) {
 		return false;
 	}
@@ -1827,7 +1808,7 @@ void idTearManager::SetModel( idAnimatedEntity *ent, idRenderModel *model ) {
 	idRenderModel *old = ent->carvedModel;
 	ent->carvedModel = model;
 	ent->GetRenderEntity()->hModel = model;
-	SetFlaps( ent );	// Code Modification - Deep Cuts: the new model can have more joints
+	SetFlaps( ent );	// the new model can have more joints
 	// the renderer has to let go of the old model before it is freed
 	if ( ent->GetModelDefHandle() != -1 ) {
 		gameRenderWorld->UpdateEntityDef( ent->GetModelDefHandle(), ent->GetRenderEntity() );
@@ -1857,11 +1838,9 @@ void idTearManager::Forget( idAnimatedEntity *ent ) {
 	}
 	ent->spawnArgs.Delete( "carve_num" );
 	Body( ent ).areas.Clear();
-	// Code Modification - Deep Cuts
 	Body( ent ).flaps.Clear();
 	Body( ent ).blade.active = false;
 	ent->spawnArgs.Delete( "carve_flaps" );
-	// End of Code Modification - Deep Cuts
 }
 
 void idTearManager::Restore( idAnimatedEntity *ent ) {
@@ -1908,7 +1887,7 @@ void idTearManager::WriteTear( idDict &args, const carveHole_t &hole, const idLi
 	idDict last;
 	carveOp_t op;
 	op.split = false;
-	op.slash = false;	// Code Modification - Deep Cuts
+	op.slash = false;
 	op.hole = hole;
 	AddOp( last, op );
 	args.Set( "tear_hole", last.GetString( va( "%s0", OP_KEY ) ) );
@@ -1946,7 +1925,6 @@ void idTearManager::AddOp( idDict &args, const carveOp_t &op ) {
 		text = va( "hole 0 %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d", h.center.x, h.center.y, h.center.z,
 			h.axis[0].x, h.axis[0].y, h.axis[0].z, h.axis[1].x, h.axis[1].y, h.axis[1].z, h.axis[2].x, h.axis[2].y, h.axis[2].z,
 			h.extents.x, h.extents.y, h.extents.z, h.noise, h.seed );
-		// Code Modification - Deep Cuts
 		if ( op.slash ) {
 			const carveSlash_t &s = op.flaps;
 			text += va( " slash %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %d %d %d %d %d", s.tip.x, s.tip.y, s.tip.z, s.dir.x, s.dir.y, s.dir.z,
@@ -1955,7 +1933,6 @@ void idTearManager::AddOp( idDict &args, const carveOp_t &op ) {
 				text += va( " %d %d", s.limb[i], s.limbMode[i] );
 			}
 		}
-		// End of Code Modification - Deep Cuts
 	} else {
 		const carveCut_t &c = op.cut;
 		text = va( "cut %d %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %d %.9g %d %d %d ", c.joint, c.child,
@@ -1977,13 +1954,12 @@ bool idTearManager::ReadOp( const char *text, carveOp_t &op ) {
 	op.fallback = 0;
 	carveHole_t &h = op.hole;
 	op.split = false;
-	op.slash = false;	// Code Modification - Deep Cuts
+	op.slash = false;
 	// the first number was the shape (sphere or box), and older savegames have more numbers after these
 	int shape;
 	if ( sscanf( text, "hole %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d", &shape, &h.center.x, &h.center.y, &h.center.z,
 			&h.axis[0].x, &h.axis[0].y, &h.axis[0].z, &h.axis[1].x, &h.axis[1].y, &h.axis[1].z, &h.axis[2].x, &h.axis[2].y, &h.axis[2].z,
 			&h.extents.x, &h.extents.y, &h.extents.z, &h.noise, &h.seed ) == 18 ) {
-		// Code Modification - Deep Cuts
 		const char *more = strstr( text, " slash " );
 		carveSlash_t &s = op.flaps;
 		memset( &s, 0, sizeof( s ) );
@@ -2006,7 +1982,6 @@ bool idTearManager::ReadOp( const char *text, carveOp_t &op ) {
 			op.slash = true;
 			return s.ramp > 0.0f;
 		}
-		// End of Code Modification - Deep Cuts
 		return h.extents.x > 0.0f && h.extents.y > 0.0f && h.extents.z > 0.0f;
 	}
 	carveCut_t &c = op.cut;
@@ -2059,4 +2034,3 @@ void idCarvedPiece::Restore( idRestoreGame *savefile ) {
 // It has no health to lose. Hits still push it, bleed and tear it, which the callers of Damage do on their own.
 void idCarvedPiece::Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location ) {
 }
-// End of Code Modification - Flesh Tearing

@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
 //
 // What the two halves of the volumetric gas share: vk_gas_effects.cpp (main thread) turns the game's smoke and
 // fire effects into puffs of gas and collects what the gas collides with; vk_gas.cpp (back end, maybe on
@@ -136,4 +135,3 @@ extern idCVar r_vkFireEmbers;
 extern idCVar r_vkGasSprites;
 
 #endif // !__VK_GAS_H__
-// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: the last post pass, drawn over the view's area of the window
+// the last post pass, drawn over the view's area of the window
 // framebuffer at output resolution. A contrast adaptive sharpen (after AMD's CAS idea: less sharpening
 // where the neighborhood already has strong contrast), film grain, and a small dither against banding.
 #extension GL_GOOGLE_include_directive : require
@@ -44,4 +44,3 @@ void main() {
 	c += ( noise - 0.5 ) / 255.0;
 	outColor = vec4( clamp( c, 0.0, 1.0 ), 1.0 );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

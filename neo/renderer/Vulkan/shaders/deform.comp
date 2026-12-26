@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - GPU Deformation: wind motion of foliage ("sway") and cloth ("flutter") materials,
+// wind motion of foliage ("sway") and cloth ("flutter") materials,
 // one invocation per vertex (x: vertex blocks, y: job). A job copies a static geometry's vertexes from the
 // static pool into this view's dynamic pool and moves their positions; the visibility buffer, the
 // materials and the ray tracing BLAS of the view then read the moved copy.
@@ -13,7 +13,7 @@
 
 layout( local_size_x = 64 ) in;
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 const uint DEFORM_SWAY = 1u;
 const uint DEFORM_FLUTTER = 2u;
 
@@ -42,11 +42,10 @@ void main() {
 	}
 	uint src = ( job.range.x + v ) * SCENE_VERTEX_WORDS;
 	uint dst = ( job.range.y + v ) * SCENE_VERTEX_WORDS;
-	// Code Modification - Packed Vertexes: was a copy of the 15 floats
+	// was a copy of the 15 floats
 	vec3 p = vec3( staticVertices[src], staticVertices[src + 1u], staticVertices[src + 2u] );
 	vec3 n = PACKED_SCENE ? UnpackDirection( staticVertices[src + 5u] )
 		: vec3( staticVertices[src + 5u], staticVertices[src + 6u], staticVertices[src + 7u] );
-	// End of Code Modification - Packed Vertexes
 	vec3 world = vec3( dot( job.model[0].xyz, p ) + job.model[0].w, dot( job.model[1].xyz, p ) + job.model[1].w, dot( job.model[2].xyz, p ) + job.model[2].w );
 	float t = dc.time.x;
 	float amplitude = job.parms.x * job.wind.w;
@@ -67,13 +66,10 @@ void main() {
 		float wave = sin( TWO_PI * along - t * w ) + 0.35 * sin( TWO_PI * along * 2.7 - t * w * 1.9 + 1.3 );
 		offset = n * ( amplitude * hold * wave );
 	}
-	// Code Modification - Packed Vertexes
 	dynamicVertices[dst] = p.x + offset.x;
 	dynamicVertices[dst + 1u] = p.y + offset.y;
 	dynamicVertices[dst + 2u] = p.z + offset.z;
 	for ( uint i = 3u; i < SCENE_VERTEX_WORDS; i++ ) {
 		dynamicVertices[dst + i] = staticVertices[src + i];
 	}
-	// End of Code Modification - Packed Vertexes
 }
-// End of Code Modification - GPU Deformation

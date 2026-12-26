@@ -24,7 +24,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_BLEEDING_H__
 #define __GAME_BLEEDING_H__
 
-// Code Modification - Bleed Damage: enemies that lose too much blood die.
+// enemies that lose too much blood die.
 //
 // Every wound costs an enemy blood after the hit: g_bleedDamage of the hit's damage, most of it at once and
 // the rest over g_bleedTime seconds, the way the 3D blood pours out of the wound (BloodFluid.h). A limb that
@@ -74,6 +74,5 @@ private:
 };
 
 extern idBleeding		bleeding;
-// End of Code Modification - Bleed Damage
 
 #endif /* !__GAME_BLEEDING_H__ */

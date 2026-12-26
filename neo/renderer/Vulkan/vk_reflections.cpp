@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 8 ////////////////////////////////////////////////////////
 //
 // Reflections of the Vulkan renderer (r_vkReflections): indirect specular light.
 //
@@ -55,7 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "renderer/Vulkan/vk_local.h"
 
-extern idCVar r_vkSwapHistory;	// Code Modification - Swapped Histories
+extern idCVar r_vkSwapHistory;
 idCVar r_vkReflections( "r_vkReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"reflections: screen space, ray traced on smooth surfaces, reflection probes (Vulkan, needs r_vkGI)" );
 idCVar r_vkReflIntensity( "r_vkReflIntensity", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the reflections" );
@@ -79,14 +78,13 @@ idCVar r_vkReflProbeSize( "r_vkReflProbeSize", "64", CVAR_RENDERER | CVAR_INTEGE
 idCVar r_vkReflDenoise( "r_vkReflDenoise", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "bilateral filter of the reflections" );
 idCVar r_vkReflTemporal( "r_vkReflTemporal", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "temporal accumulation of the reflections" );
 
-// Code Modification - Lumen GI: cost: more pixels trace a ray (roughness up to 0.4 instead of 0.3 at r_vkGIQuality 2), and a few
+// cost: more pixels trace a ray (roughness up to 0.4 instead of 0.3 at r_vkGIQuality 2), and a few
 // more texture reads per ray and pixel; surfaces above the limit save their reflection probe reads
 idCVar r_vkReflLumen( "r_vkReflLumen", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"with r_vkGIMode 1: textured, steadier ray traced reflections; rough surfaces reflect the screen probes' light. Its roughness limit follows r_vkGIQuality" );
 idCVar r_vkReflFast( "r_vkReflFast", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"with r_vkReflLumen: fewer reflection rays: a lower roughness limit, and none for surfaces that hardly reflect (most of Doom 3's specular maps)" );
 extern idCVar r_vkGIQuality;
-// End of Code Modification - Lumen GI
 
 static const int VK_REFL_DIMS[3] = { 4, 4, 2 };
 static const int VK_REFL_SLOTS = 4 * 4 * 2;
@@ -97,8 +95,8 @@ const uint32_t VK_REFL_SSR		= 2;
 const uint32_t VK_REFL_PROBES	= 4;
 const uint32_t VK_REFL_HISTORY	= 8;
 const uint32_t VK_REFL_VOLUMES	= 16;
-const uint32_t VK_REFL_LUMEN	= 32;	// Code Modification - Lumen GI
-const uint32_t VK_REFL_FAST		= 64;	// Code Modification - Lumen GI
+const uint32_t VK_REFL_LUMEN	= 32;
+const uint32_t VK_REFL_FAST		= 64;
 
 // std140, mirrors ReflectConstants in reflect_common.glsl
 typedef struct {
@@ -132,10 +130,9 @@ typedef struct {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BindingSetHandle			sets[VK_REFL_MAX_MIPS];
 	nvrhi::BindingSetDesc			setDescs[VK_REFL_MAX_MIPS];
-	// Code Modification - Swapped Histories: the sets for the other role of the swapped textures
+	// the sets for the other role of the swapped textures
 	nvrhi::BindingSetHandle			otherSets[VK_REFL_MAX_MIPS];
 	nvrhi::BindingSetDesc			otherSetDescs[VK_REFL_MAX_MIPS];
-	// End of Code Modification - Swapped Histories
 } vkReflPass_t;
 
 static struct {
@@ -155,7 +152,7 @@ static struct {
 	int								nextRefresh;
 	int								gridOrigin[3];		// of the main view: subviews read the same probes
 	bool							haveGrid;
-	bool							viewProbes;			// Code Modification - Glass Reflections: valid probes and constants for this view
+	bool							viewProbes;			// valid probes and constants for this view
 
 	// trace resolution targets (window size / scale)
 	nvrhi::TextureHandle			raw, guide, resolved, count, history, historyGuide, historyCount;
@@ -172,7 +169,7 @@ static struct {
 	uint64_t						lastHistorySerial;
 	int								historyWidth, historyHeight;
 	bool							haveHistory;
-	bool							swapPending;		// Code Modification - Swapped Histories: the last main view's results become the history
+	bool							swapPending;		// the last main view's results become the history
 } vkrf;
 
 /*
@@ -245,11 +242,9 @@ static void VK_Refl_FillTrace( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 24, vkrf.in.litImage ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkrf.probeCubes, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources, nvrhi::TextureDimension::TextureCubeArray ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 27, vkrf.probeInfos ) );
-	// Code Modification - Lumen GI
 	for ( int i = 0; i < 3; i++ ) {
 		d.addItem( nvrhi::BindingSetItem::Texture_SRV( 28 + i, VK_GI_Irradiance( i ) ) );
 	}
-	// End of Code Modification - Lumen GI
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 12, vkrf.raw ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkrf.guide ) );
 }
@@ -322,10 +317,8 @@ static void VK_Refl_ForgetSets( void ) {
 		for ( int i = 0; i < VK_REFL_MAX_MIPS; i++ ) {
 			vkrf.passes[p].sets[i] = nullptr;
 			vkrf.passes[p].setDescs[i] = nvrhi::BindingSetDesc();
-			// Code Modification - Swapped Histories
 			vkrf.passes[p].otherSets[i] = nullptr;
 			vkrf.passes[p].otherSetDescs[i] = nvrhi::BindingSetDesc();
-			// End of Code Modification - Swapped Histories
 		}
 	}
 }
@@ -409,11 +402,10 @@ void VK_Reflections_Init( void ) {
 
 void VK_Reflections_Shutdown( void ) {
 	vkrf.initialized = false;
-	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
+	// the last view's inputs are raw pointers to resources of other modules,
 	// which vid_restart destroys. The probe sets that Init() builds read them (BindingSetItem::ConstantBuffer
 	// asks the buffer for its description), so a stale pointer crashed the second Init().
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
-	// End of Code Modification - Vulkan Renderer vid_restart Fix
 	VK_Refl_ForgetSets();
 	for ( int p = 0; p < RFP_COUNT; p++ ) {
 		vkrf.passes[p].pipeline = nullptr;
@@ -428,7 +420,7 @@ void VK_Reflections_Shutdown( void ) {
 	vkrf.raw = vkrf.guide = vkrf.resolved = vkrf.count = vkrf.history = vkrf.historyGuide = vkrf.historyCount = nullptr;
 	vkrf.probeSize = vkrf.probeMips = 0;
 	vkrf.targetScale = vkrf.targetWidth = vkrf.targetHeight = 0;
-	vkrf.swapPending = false;	// Code Modification - Swapped Histories
+	vkrf.swapPending = false;
 	vkrf.haveHistory = false;
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
 }
@@ -631,7 +623,7 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 	VK_Refl_Dispatch( cmd, RFP_TRACE, vkrfSets.sets[RFP_TRACE], tx, ty, 1 );
 	VK_Refl_Dispatch( cmd, RFP_RESOLVE, vkrfSets.sets[RFP_RESOLVE], tx, ty, 1 );
 	VK_Refl_Dispatch( cmd, RFP_APPLY, vkrfSets.sets[RFP_APPLY], ( vkrf.in.renderWidth + 7 ) / 8, ( vkrf.in.renderHeight + 7 ) / 8, 1 );
-	if ( vkrf.historyView && !vkrf.swapPending ) {	// Code Modification - Swapped Histories: + swapPending
+	if ( vkrf.historyView && !vkrf.swapPending ) {	// + swapPending
 		cmd->copyTexture( vkrf.history, nvrhi::TextureSlice(), vkrf.resolved, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkrf.historyGuide, nvrhi::TextureSlice(), vkrf.guide, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkrf.historyCount, nvrhi::TextureSlice(), vkrf.count, nvrhi::TextureSlice() );
@@ -639,7 +631,7 @@ static void VK_Refl_ViewPass( nvrhi::ICommandList *cmd, void * ) {
 }
 
 int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t &in ) {
-	// Code Modification - Swapped Histories: see VK_GI_SwapHistories()
+	// see VK_GI_SwapHistories()
 	if ( vkrf.swapPending ) {
 		vkrf.swapPending = false;
 		std::swap( vkrf.resolved, vkrf.history );
@@ -650,13 +642,12 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 			std::swap( vkrf.passes[p].setDescs, vkrf.passes[p].otherSetDescs );
 		}
 	}
-	// End of Code Modification - Swapped Histories
 	if ( !vkrf.initialized || !r_vkReflections.GetBool() || !in.tlasReal || !in.litImage || !in.ssdo || !VK_GI_Active() ) {
 		vkrf.haveHistory = false;
-		vkrf.viewProbes = false;	// Code Modification - Glass Reflections
+		vkrf.viewProbes = false;
 		return -1;
 	}
-	vkrf.viewProbes = false;	// Code Modification - Glass Reflections
+	vkrf.viewProbes = false;
 	vkrf.in = in;
 	VK_Refl_EnsureProbes();
 	VK_Refl_EnsureTargets();
@@ -709,9 +700,8 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		| ( probes ? VK_REFL_PROBES : 0 )
 		| ( history ? VK_REFL_HISTORY : 0 )
 		| ( VK_GI_VolumesValid() ? VK_REFL_VOLUMES : 0 )
-		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() >= 1 ? VK_REFL_LUMEN : 0 );	// Code Modification - Lumen GI
+		| ( r_vkReflLumen.GetBool() && VK_GI_Mode() >= 1 ? VK_REFL_LUMEN : 0 );
 	c.traceParams2[0] = r_vkReflRTRoughness.GetFloat();
-	// Code Modification - Lumen GI
 	if ( c.traceParams[3] & VK_REFL_LUMEN ) {
 		static const float cutoffs[4] = { 0.2f, 0.3f, 0.4f, 0.5f };
 		static const float fastCutoffs[4] = { 0.15f, 0.25f, 0.3f, 0.4f };
@@ -724,7 +714,6 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 			c.traceParams[3] |= VK_REFL_FAST;
 		}
 	}
-	// End of Code Modification - Lumen GI
 	c.traceParams2[1] = r_vkSSRRoughness.GetFloat();
 	c.traceParams2[2] = Max( r_vkReflRayLength.GetFloat(), 64.0f );
 	c.traceParams2[3] = r_vkReflIntensity.GetFloat();
@@ -765,13 +754,13 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 		VK_Graph_DependsOn( probePass, in.tlasPass );
 		VK_Graph_DependsOn( probePass, worldPass );
 	}
-	vkrf.viewProbes = probes;	// Code Modification - Glass Reflections
+	vkrf.viewProbes = probes;
 	int pass = VK_Graph_AddPass( "reflections", VKQ_GRAPHICS, VK_Refl_ViewPass, NULL );
 	VK_Graph_DependsOn( pass, in.tlasPass );
 	VK_Graph_DependsOn( pass, worldPass );
 
 	if ( vkrf.historyView ) {
-		vkrf.swapPending = r_vkSwapHistory.GetBool();	// Code Modification - Swapped Histories
+		vkrf.swapPending = r_vkSwapHistory.GetBool();
 		vkrf.lastHistorySerial = vkr.frameSerial;
 		vkrf.historyWidth = in.renderWidth;
 		vkrf.historyHeight = in.renderHeight;
@@ -780,7 +769,7 @@ int VK_Reflections_AddPasses( const viewDef_t *view, const vkReflectionInputs_t 
 	return pass;
 }
 
-// Code Modification - Glass Reflections: rays that leave the collected surroundings fall back to the probes
+// rays that leave the collected surroundings fall back to the probes
 bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &d ) {
 	if ( vkrf.initialized ) {
 		VK_Refl_EnsureProbes();
@@ -790,5 +779,3 @@ bool VK_Reflections_ProbeItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 27, vkrf.probeInfos ) );
 	return vkrf.initialized && vkrf.viewProbes;
 }
-// End of Code Modification - Glass Reflections
-// End of Code Modification - Vulkan Renderer Stage 8 /////////////////////////////////////////////////

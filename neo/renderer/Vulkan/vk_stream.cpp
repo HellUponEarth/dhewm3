@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Texture Streaming: Whole file is new.
 //
 // The GPU side of the texture streaming's MIP feedback (renderer/ImageStreaming.cpp). The material passes
 // (material_eval.glsl) write, for one pixel in 64 per frame, the texture size each sampled bindless texture
