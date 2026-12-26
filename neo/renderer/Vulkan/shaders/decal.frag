@@ -68,6 +68,7 @@ void main() {
 		texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );
 	}
 	texels.adds = ( surf.flags & SURFACE_ADDS ) != 0u;
+	texels.addsLight = ( surf.flags & SURFACE_ADDS_LINEAR ) != 0u;
 	DecalLayer layer = MakeDecalLayer( texels, parms.join );
 	outAlbedo = layer.albedo;
 	outNormal = layer.normal;

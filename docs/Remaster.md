@@ -146,7 +146,7 @@ the d3remaster mod's `remaster.cfg` sets damage 2.5x and spread 0.65x. They appl
 
 | cvar | default | d3remaster | meaning |
 |---|---|---|---|
-| `g_clipSizeScale` | 1 | 0.6667 | clip (and low ammo warning) sizes; clips stay at least 1 (pistol 12 -> 8, shotgun 8 -> 5, machinegun 60 -> 40) |
+| `g_magazineScale` | 0.6667 | 0.6667 | (was `g_clipSizeScale`, whose saved 1 would hide the new default) magazine and low ammo warning sizes in single player (pistol 12 -> 8, shotgun 8 -> 5, machinegun 60 -> 40); the double barrel keeps its 2 shells; 1 = original. Slider "Magazine Size" in F10, Game Options |
 | `g_flashlightConeScale` | 1 | 0.7 | width of the flashlight beam; range and brightness unchanged |
 | `g_ambientLightScale` | 1 | 0.65 | brightness of ambient (fill) lights, so shadows are darker |
 

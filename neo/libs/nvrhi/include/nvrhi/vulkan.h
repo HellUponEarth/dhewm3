@@ -104,6 +104,11 @@ namespace nvrhi::vulkan
     NVRHI_API MemoryStatistics getMemoryStatistics();
     NVRHI_API void setMemoryBlocksEnabled(bool enabled);
     // End of Code Modification - dhewm3 Shared Memory Blocks
+
+    // Code Modification - dhewm3 Pass Times: when a finished timer query began and ended, in ticks of the graphics
+    // card's clock (they wrap around). The times alone don't show how long the card did something else in between.
+    NVRHI_API void getTimerQueryTicks(ITimerQuery* query, uint32_t& begin, uint32_t& end);
+    // End of Code Modification - dhewm3 Pass Times
    
     NVRHI_API VkFormat convertFormat(nvrhi::Format format);
 
