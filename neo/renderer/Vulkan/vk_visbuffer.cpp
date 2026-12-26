@@ -872,6 +872,10 @@ nvrhi::ITexture *VK_VisBuffer_Depth( void ) {
 	return vkv.depth;
 }
 
+nvrhi::ITexture *VK_VisBuffer_HZB( void ) {
+	return vkv.hzb;
+}
+
 nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 	return vkv.clusters;
 }

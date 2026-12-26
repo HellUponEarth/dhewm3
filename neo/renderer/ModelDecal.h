@@ -61,6 +61,7 @@ typedef struct decalProjectionInfo_s {
 	int							startTime;
 	bool						force;
 	int							decalId;	// Code Modification - Joined Decals: 0 = none, see ExpireDecal()
+	bool						translucentOnly;	// Code Modification - Decal Volumes: glass has no place in the G-buffer
 } decalProjectionInfo_t;
 
 // Code Modification - Decal Normals: the surface triangle a decal winding was clipped from

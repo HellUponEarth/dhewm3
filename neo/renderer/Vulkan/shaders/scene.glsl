@@ -13,7 +13,7 @@ struct Geometry {
 	uint	numMeshlets;	// clusters of the geometry (meshlets, or linear clusters)
 	uint	numFullMeshlets;	// Code Modification - Cluster LOD: the first ones are the full mesh, the rest coarser versions of its pieces
 	uint	firstBounds;	// Code Modification - Posed Clusters: GEOMETRY_POSED_CLUSTERS
-	uint	pad1;
+	uint	restVertex;		// Decal Volumes: the first vertex in the rest pose + 1, 0 = no blood on this body
 };
 
 const uint GEOMETRY_DYNAMIC			= 1u;
@@ -91,6 +91,9 @@ const uint INSTANCE_BACK_TWIN		= 32768u;
 // End of Code Modification - Alpha Textures
 // Code Modification - Decals On Characters (vk_local.h)
 const uint INSTANCE_ANIMATED		= 65536u;
+// Decal Volumes (vk_local.h)
+const uint INSTANCE_NO_DECALS		= 4194304u;
+const uint INSTANCE_LEVEL			= 8388608u;
 // End of Code Modification - Decals On Characters
 // End of Code Modification - Vulkan Renderer Polygon Offset Fix
 

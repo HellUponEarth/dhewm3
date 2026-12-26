@@ -48,6 +48,14 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). |
 | `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
+| `r_decalVolumes` | `1` | Bullet holes and blood as boxes that the card sorts into blocks of the view, see [Decal volumes](#decal-volumes-r_decalvolumes-1). `0` = pieces cut from the meshes, as before; then none of the new passes run. |
+| `r_decalVolumesMax` | `16384` | Decals kept at once, 128 bytes each. When it is full, far away ones that are out of sight go first. |
+| `r_decalVolumesPerBody` | `256` | Stains one body can have; the oldest go first. |
+| `r_decalVolumesPerBlock` | `64` | Decals per block of the view, the newest are kept. Lower bounds the cost of the worst pixel, higher leaves no gaps in piles of blood. |
+| `r_decalVolumesAngleFade` | `0.25` | Decals fade out on surfaces that turn away from them by more than this cosine. |
+| `r_decalVolumesRays` | `1` | Decals show in reflections and tint the bounce light. |
+| `r_decalLevelIds` | `1` | With `r_decalVolumes`: the level's own decals go through one byte per pixel and layer; `0` = blended meshes. |
+| `r_vkShowDecalBlocks` | `0` | Debug view: `1` decals per block, `2` the level's decals by number. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
@@ -308,7 +316,7 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color. An opaque material with the
     `decalTransmittance` keyword (the 3D blood) gets it too, with the same red as deep stains instead of its diffuse map. No extra rays: these pixels
     were already traced, their reflection was just too weak to see.
-  * Ray traced bounces (GI, reflections of things off screen, path tracing after the first hit) don't see decals.
+  * Ray traced bounces don't see the level's own decals. They see blood and bullet holes with `r_decalVolumesRays 1`.
   * Overlays on models have a vertex color of 1 (it was 0, so `vertexColor` materials were invisible on bodies).
   * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
     every splat that landed on them.
@@ -316,8 +324,33 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
 texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final
-image takes over with the post chain, stage 9). Projected (box) decals come with the world light grid
-(stage 7).
+image takes over with the post chain, stage 9).
+
+### Decal volumes (`r_decalVolumes 1`)
+
+**Bullet holes and blood** are boxes instead of meshes cut from the surface, so a new one is one record of 128 bytes and
+nothing older is copied again (`DecalVolumes.cpp`).
+
+* Each frame `decals_cull.comp` to `decals_sort.comp` sort the boxes into blocks of the view, 32 x 32 pixels and 24
+  slices deep. The lights have no such blocks (theirs are flat tiles, plus a grid in the world), so decals have their own.
+* `decals_apply.comp` goes through the boxes of a pixel's block after the G-buffer is written and before the lighting:
+  outside the box is skipped, surfaces that turn away fade out, normals are reoriented onto the surface's. Wet ones join
+  as before; the formulas (`decal_blend.glsl`) are shared with the mesh path.
+* Stains on bodies are kept in the pose they were made in, so they follow animations and ragdolls.
+* A second, coarse grid in the world lets rays find them (`decal_rays.glsl`): 48 x 48 x 48 cubes of 64 units around the
+  camera, 16 decals each.
+
+**The level's own decals** (`LevelDecals.cpp`, `vk_level_decals.cpp`) are cut into flat pieces at load. The first 254 in view
+get a number, which goes into one of four bytes per pixel (one per layer where they overlap), and `decals_level.comp` reads
+each piece's material and texture plane from a table by that number. Curved ones, ones with vertex colors and what lies on
+top of these stay meshes.
+
+`decalVolumes_info` prints how many there are. Switching `r_decalVolumes` during play projects existing stains anew, so
+one on an object that has moved since may land elsewhere.
+
+Measured on a software renderer (lavapipe) with 4000 decals and new ones each tic, 480 x 270: building the view 5.0 to
+0.1 ms, the decal pass 83 to 38 ms. The level's decals (960 x 540): 6.5 to 5.5 ms without overlaps, 8.5 to 8.0 ms when many overlap.
+Not measured on a real card yet.
 
 ## Stage 5 (ray tracing, shadows, direct lighting): what works
 
@@ -1102,6 +1135,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_scene.cpp`: GPU scene (geometry pools, meshlets, instances, persistent IDs).
 * `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
 * `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
+* `vk_decals.cpp`, `vk_level_decals.cpp`: decal volumes and the level's decals by number.
 * `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).

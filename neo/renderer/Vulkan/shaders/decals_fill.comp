@@ -1,0 +1,18 @@
+#version 460
+// Puts the pairs into the index list, each block's decals next to each other.
+#extension GL_GOOGLE_include_directive : require
+#include "decals_bins.glsl"
+
+layout( local_size_x = 64 ) in;
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if ( index >= min( numPairs, dc.counts.y ) ) {
+		return;
+	}
+	uint block = pairs[index].x;
+	uint first = blocks[block].x;
+	if ( first != NO_ROOM ) {
+		indexes[first + atomicAdd( blocks[block].y, 1u )] = pairs[index].y;
+	}
+}

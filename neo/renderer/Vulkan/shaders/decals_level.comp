@@ -1,0 +1,117 @@
+#version 460
+// Puts the level's own decals into the G-buffer, before any light is added: each pixel with a number (decal_id.frag) looks up its
+// decal. Without a number, which is most of them, it costs one read of four bytes.
+#extension GL_GOOGLE_include_directive : require
+#include "material_common.glsl"
+#include "decal_blend.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+// set 0 is the one of the material passes (vk_material.cpp)
+layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
+layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
+layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;
+layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform image2D gEmissive;
+
+// vkLevelDecal_t in vk_level_decals.cpp. The atlas region, gloss, metalness and tint of the decal are those of its surface.
+struct LevelDecal {
+	vec4	s;			// texture coordinates: dot( row, vec4( position, 1 ) )
+	vec4	t;
+	vec4	plane;		// normal out of the wall
+	uint	instance;
+	uint	pad0, pad1, pad2;
+};
+
+layout( set = 2, binding = 40 ) uniform utexture2D decalNumbers;
+layout( std430, set = 2, binding = 41 ) readonly buffer Table {
+	vec4		invRows[3];		// DecalPosition() in decals_common.glsl
+	LevelDecal	decals[];
+};
+
+layout( push_constant ) uniform Parms {
+	uint	show;		// r_vkShowDecalBlocks 2
+} parms;
+
+vec3 PositionAt( vec2 ndc, float w ) {
+	vec3 r = vec3( ndc * w, w ) - vec3( invRows[0].w, invRows[1].w, invRows[2].w );
+	return vec3( dot( invRows[0].xyz, r ), dot( invRows[1].xyz, r ), dot( invRows[2].xyz, r ) );
+}
+
+// texture coordinates where the line of sight through a pixel meets the decal
+vec2 TexCoordAt( vec2 pixel, vec3 eye, LevelDecal d ) {
+	vec2 ndc = vec2( pixel.x * view.renderSize.z * 2.0 - 1.0, 1.0 - pixel.y * view.renderSize.w * 2.0 );
+	vec3 dir = PositionAt( ndc, 1.0 ) - eye;
+	float toPlane = dot( d.plane.xyz, dir );
+	float along = -dot( d.plane, vec4( eye, 1.0 ) ) / ( abs( toPlane ) > 1e-6 ? toPlane : 1e-6 );
+	vec4 p = vec4( eye + dir * along, 1.0 );
+	return vec2( dot( d.s, p ), dot( d.t, p ) );
+}
+
+vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
+	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
+}
+
+// one decal on top of what is there
+void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface ) {
+	LevelDecal d = decals[number];
+	vec2 st = TexCoordAt( center, eye, d );
+	vec2 dx = TexCoordAt( center + vec2( 1.0, 0.0 ), eye, d ) - st;
+	vec2 dy = TexCoordAt( center + vec2( 0.0, 1.0 ), eye, d ) - st;
+
+	Surface surf = surfaces[d.instance];
+	vec4 diffuse = SampleDecal( surf.diffuseTexture, surf.diffuseMatrix, st, dx, dy ) * surf.diffuseColor;
+	if ( diffuse.a <= 0.0 ) {
+		return;
+	}
+	vec3 local = DecodeNormalMap( SampleDecal( surf.bumpTexture, surf.bumpMatrix, st, dx, dy ) );
+
+	// the directions in which one texture coordinate grows and the other stays, as the tangents of a mesh are
+	vec3 n = d.plane.xyz;
+	vec3 tangent = cross( d.t.xyz, n ), bitangent = cross( n, d.s.xyz );
+	tangent = SafeNormalize( dot( tangent, d.s.xyz ) < 0.0 ? -tangent : tangent );
+	bitangent = SafeNormalize( dot( bitangent, d.t.xyz ) < 0.0 ? -bitangent : bitangent );
+	vec3 below = vec3( dot( surface.normal, tangent ), dot( surface.normal, bitangent ), dot( surface.normal, n ) );
+	local = ReorientNormal( below, dot( local, local ) > 1e-6 ? normalize( local ) : vec3( 0.0, 0.0, 1.0 ) );
+	vec3 bumped = tangent * local.x + bitangent * local.y + n * local.z;
+
+	DecalTexels texels;
+	texels.diffuse = diffuse;
+	texels.specular = ( SampleDecal( surf.specularTexture, surf.specularMatrix, st, dx, dy ) * surf.specularColor ).rgb;
+	texels.normal = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
+	texels.roughness = surf.roughness;
+	texels.metalness = surf.metalness;
+	texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );
+	ApplyDecalLayer( MakeDecalLayer( texels, 0u ), 0u, 0.0, 0.0, surface );
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( vec2( pixel ), view.renderSize.xy ) ) ) {
+		return;
+	}
+	uvec4 numbers = texelFetch( decalNumbers, pixel, 0 );
+	if ( numbers == uvec4( 0u ) ) {
+		return;
+	}
+	if ( parms.show != 0u ) {
+		vec3 color = fract( vec3( 0.618, 0.414, 0.732 ) * float( numbers.x + numbers.y + numbers.z + numbers.w ) );
+		imageStore( gEmissive, pixel, vec4( color, 0.0 ) );
+	}
+	DecalSurface surface;
+	surface.albedo = imageLoad( gAlbedo, pixel );
+	surface.normal = DecodeNormal( imageLoad( gNormal, pixel ).xy );
+	surface.specular = imageLoad( gSpecular, pixel );
+	surface.params = imageLoad( gParams, pixel );
+
+	vec3 eye = PositionAt( vec2( 0.0 ), 0.0 );
+	for ( int i = 0; i < 4; i++ ) {		// the lowest first
+		if ( numbers[i] != 0u ) {
+			AddDecal( numbers[i], vec2( pixel ) + 0.5, eye, surface );
+		}
+	}
+	imageStore( gAlbedo, pixel, surface.albedo );
+	imageStore( gNormal, pixel, vec4( EncodeNormal( surface.normal ), 0.0, 0.0 ) );
+	imageStore( gSpecular, pixel, surface.specular );
+	imageStore( gParams, pixel, surface.params );
+}
