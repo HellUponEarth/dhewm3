@@ -91,6 +91,7 @@ public:
 	bool			IsScripted( void ) const { return scripted; }		// a script or trigger has changed it
 	bool			IsBurning( void ) const;							// gives light that the player can see things by
 	bool			MayFail( void ) const;
+	float			BrightnessAt( const idVec3 &point ) const;			// about 0..1, walls are not looked at
 	void			SetFailure( float brightness );						// 1 = burns normally. Not saved
 	void			SetFailureSound( idSoundEmitter *emitter );			// takes it over, ends with the failure
 	// End of Code Modification - Horror Director

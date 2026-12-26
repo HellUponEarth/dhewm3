@@ -1052,6 +1052,12 @@ static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
 		horrorDirector.TestLamp();
 	}
 }
+
+static void Cmd_Scare_f( const idCmdArgs &args ) {
+	if ( gameLocal.GetLocalPlayer() && gameLocal.CheatsOk() ) {
+		horrorDirector.TestScare( args.Argv( 1 ), args.Argv( 2 ) );
+	}
+}
 // End of Code Modification - Horror Director
 
 /*
@@ -2564,6 +2570,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "testFx",				Cmd_TestFx_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testBoneFx",			Cmd_TestBoneFx_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system bound to a joint", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testLampFailure",		Cmd_TestLampFailure_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"makes a lamp nearby fail (g_lampFailures)" );	// Code Modification - Horror Director
+	cmdSystem->AddCommand( "scare",					Cmd_Scare_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"scare <name> [ending]: starts a scare as soon as it can happen here (g_scares), without a name lists them" );	// Code Modification - Horror Director
 	cmdSystem->AddCommand( "testLight",				Cmd_TestLight_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests a light" );
 	cmdSystem->AddCommand( "testPointLight",		Cmd_TestPointLight_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"tests a point light" );
 	cmdSystem->AddCommand( "popLight",				Cmd_PopLight_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes the last created light" );

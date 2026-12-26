@@ -453,7 +453,7 @@ viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def ) {
 	// End of Code Modification - Quake 4 Vulkan
 	vModel->noShadow = def->parms.noShadow;
 	// Code Modification - Glass Reflections: these can still be in the ray tracing world as shadow casters
-	vModel->notMirrored = def->parms.allowSurfaceInViewID != 0 || ( tr.viewDef && def->parms.suppressSurfaceInViewID
+	vModel->notMirrored = ( def->parms.allowSurfaceInViewID != 0 && def->parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) || ( tr.viewDef && def->parms.suppressSurfaceInViewID
 		&& def->parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() );
 	// End of Code Modification - Glass Reflections
 	memcpy( vModel->shaderParms, def->parms.shaderParms, sizeof( vModel->shaderParms ) );
@@ -1054,7 +1054,8 @@ void R_AddLightSurfaces( void ) {
 				continue;
 			}
 			if ( light->parms.allowLightInViewID
-			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+			&& light->parms.allowLightInViewID != tr.viewDef->renderView.viewID
+			&& !( light->parms.allowLightInViewID == ONLY_IN_MIRRORS && tr.viewDef->isMirror ) ) {	// Code Modification - Horror Director
 				*ptr = vLight->next;
 				light->viewCount = -1;
 				continue;

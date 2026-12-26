@@ -298,6 +298,7 @@ public:
 
 	void				Clear();
 	float				FadeDbAt44kHz( int current44kHz );
+	void				FadeTo( float to, int start44kHz, int length44kHz );	// Code Modification - Horror Director
 };
 
 class SoundFX {
@@ -476,6 +477,8 @@ public:
 	// used for save games
 	virtual	int			Index( void ) const;
 
+	virtual void		Hush( const s_channelType channel, float to, float over );	// Code Modification - Horror Director
+
 	//----------------------------------------------
 
 	void				Clear( void );
@@ -528,6 +531,12 @@ public:
 	// last generated value
 	int					ampTime;
 	float				amplitude;
+
+	// Code Modification - Horror Director
+	bool				hushed;						// has a setting of its own, otherwise the world's counts
+	s_channelType		hushChannel;
+	idSoundFade			hush;
+	// End of Code Modification - Horror Director
 };
 
 
@@ -619,6 +628,12 @@ public:
 	virtual void			SetSlowmo( bool active );
 	virtual void			SetSlowmoSpeed( float speed );
 	virtual void			SetEnviroSuit( bool active );
+	// Code Modification - Horror Director
+	virtual void			Hush( float to, float over );
+	virtual void			EndHush( float over );
+	int						HushStart( void ) const;
+	float					HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz );
+	// End of Code Modification - Horror Director
 
 	//=======================================
 
@@ -681,6 +696,8 @@ public:
 	bool					slowmoActive;
 	float					slowmoSpeed;
 	bool					enviroSuitActive;
+
+	idSoundFade				hush;				// Code Modification - Horror Director
 };
 
 /*

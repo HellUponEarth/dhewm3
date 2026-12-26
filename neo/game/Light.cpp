@@ -805,6 +805,43 @@ bool idLight::IsBurning( void ) const {
 
 /*
 ================
+idLight::BrightnessAt
+================
+*/
+float idLight::BrightnessAt( const idVec3 &point ) const {
+	if ( !IsBurning() ) {
+		return 0.0f;
+	}
+	const idVec3 to = point - renderLight.origin;
+	const idVec3 local( to * renderLight.axis[0], to * renderLight.axis[1], to * renderLight.axis[2] );
+	float reach;
+	if ( renderLight.pointLight ) {
+		idVec3 part;
+		for ( int i = 0; i < 3; i++ ) {
+			part[i] = local[i] / Max( renderLight.lightRadius[i], 1.0f );
+		}
+		reach = part.Length();
+	} else {
+		// inside the cone, darker towards its end
+		const float range = renderLight.target.LengthSqr();
+		reach = range > 0.0f ? ( local * renderLight.target ) / range : 0.0f;
+		if ( reach <= 0.0f ) {
+			return 0.0f;
+		}
+		const idVec3 off = local / reach;
+		if ( idMath::Fabs( off * renderLight.right ) > renderLight.right.LengthSqr() || idMath::Fabs( off * renderLight.up ) > renderLight.up.LengthSqr() ) {
+			return 0.0f;
+		}
+	}
+	if ( reach >= 1.0f ) {
+		return 0.0f;
+	}
+	const float *parms = renderLight.shaderParms;
+	return ( 1.0f - reach ) * failure * Max( parms[ SHADERPARM_RED ], Max( parms[ SHADERPARM_GREEN ], parms[ SHADERPARM_BLUE ] ) );
+}
+
+/*
+================
 idLight::MayFail
 
 Not what a script or trigger controls, not a lamp that moves, not a tiny glow or a whole hall's light. "nofail" "1"

@@ -548,6 +548,11 @@ public:
 	int						GetInfluenceLevel( void ) { return influenceActive; };
 	void					SetPrivateCameraView( idCamera *camView );
 	idCamera *				GetPrivateCameraView( void ) const { return privateCameraView; }
+	// Code Modification - Horror Director: alive, and not at a screen, in the PDA, talking to someone or in a vision
+	bool					IsUndisturbed( void ) const {
+		return health > 0 && !focusUI && !focusCharacter && !objectiveSystemOpen && !influenceActive && !privateCameraView && !spectating;
+	}
+	// End of Code Modification - Horror Director
 	void					StartFxFov( float duration  );
 	void					UpdateHudWeapon( bool flashWeapon = true );
 	void					UpdateHudStats( idUserInterface *hud );

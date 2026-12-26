@@ -57,7 +57,7 @@ public:
 	float				LurchHours( void ) const;
 	// it is in its throes right now
 	bool				IsMoving( const idEntity *ent ) const;
-	// true: the calls above are the only ones that make bodies move, g_corpseScare and g_corpseTwitch don't
+	// true: the calls above decide when a body jerks up at the player (idHorrorDirector). The small spasms go on
 	void				SetDirected( bool on ) { directed = on; }
 	// for tests: "die", "twitch" or "scare", on the closest body that can do it. False if there is none.
 	bool				Test( const char *what );

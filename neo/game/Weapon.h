@@ -73,6 +73,10 @@ public:
 	void					Spawn( void );
 	void					SetOwner( idPlayer *owner );
 	idPlayer*				GetOwner( void );
+	// Code Modification - Horror Director
+	bool					IsLightOn( void ) const { return lightOn && !IsHidden(); }
+	void					SetLightFailure( float brightness ) { lightFailure = brightness; }	// 1 = burns normally. Not saved
+	// End of Code Modification - Horror Director
 	virtual bool			ShouldConstructScriptObjectAtSpawn( void ) const;
 
 	static void				CacheWeapon( const char *weaponName );
@@ -236,6 +240,10 @@ private:
 	int						muzzleFlashEnd;
 	int						flashTime;
 	bool					lightOn;
+	// Code Modification - Horror Director
+	float					lightFailure;
+	void					UpdateFlashLights( void );
+	// End of Code Modification - Horror Director
 	bool					silent_fire;
 	bool					allowDrop;
 

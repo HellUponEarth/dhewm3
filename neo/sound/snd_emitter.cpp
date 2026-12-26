@@ -69,6 +69,113 @@ float idSoundFade::FadeDbAt44kHz( int current44kHz ) {
 	return fadeDb;
 }
 
+// Code Modification - Horror Director: turning sounds down for as long as something happens in the game
+/*
+===================
+idSoundFade::FadeTo
+===================
+*/
+void idSoundFade::FadeTo( float to, int start44kHz, int length44kHz ) {
+	if ( fadeEndVolume == to ) {
+		return;		// there or on its way
+	}
+	fadeStartVolume = FadeDbAt44kHz( start44kHz );
+	fadeStart44kHz = start44kHz;
+	fadeEnd44kHz = start44kHz + length44kHz;
+	fadeEndVolume = to;
+}
+
+/*
+===================
+idSoundEmitterLocal::Hush
+===================
+*/
+void idSoundEmitterLocal::Hush( const s_channelType channel, float to, float over ) {
+	if ( !soundWorld ) {
+		return;
+	}
+	Sys_EnterCriticalSection();
+	if ( !hushed || hushChannel != channel ) {
+		// goes on from what can be heard now
+		hush = soundWorld->hush;
+		hushed = true;
+		hushChannel = channel;
+	}
+	hush.FadeTo( to, soundWorld->HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushStart
+===================
+*/
+int idSoundWorldLocal::HushStart( void ) const {
+	// if we are recording an AVI demo, don't use hardware time
+	return ( fpa[0] ? lastAVI44kHz : soundSystemLocal.GetCurrent44kHzTime() ) + MIXBUFFER_SAMPLES;
+}
+
+/*
+===================
+idSoundWorldLocal::Hush
+===================
+*/
+void idSoundWorldLocal::Hush( float to, float over ) {
+	Sys_EnterCriticalSection();
+	hush.FadeTo( to, HushStart(), soundSystemLocal.MillisecondsToSamples( over * 1000 ) );
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::EndHush
+
+An emitter keeps its setting at 0 dB until the emitter itself ends, so that each one comes back from where it is.
+===================
+*/
+void idSoundWorldLocal::EndHush( float over ) {
+	Sys_EnterCriticalSection();
+	const int start = HushStart();
+	const int length = soundSystemLocal.MillisecondsToSamples( over * 1000 );
+	hush.FadeTo( 0.0f, start, length );
+	for ( int i = 0; i < emitters.Num(); i++ ) {
+		if ( emitters[i] && emitters[i]->hushed ) {
+			emitters[i]->hush.FadeTo( 0.0f, start, length );
+		}
+	}
+	Sys_LeaveCriticalSection();
+}
+
+/*
+===================
+idSoundWorldLocal::HushDb
+
+What people say, radio messages and the sound of videos tell the story, they are never turned down.
+===================
+*/
+float idSoundWorldLocal::HushDb( idSoundEmitterLocal *sound, const idSoundChannel *chan, int current44kHz ) {
+	float db;
+	if ( sound->hushed ) {
+		if ( sound->hushChannel != SCHANNEL_ANY && sound->hushChannel != chan->triggerChannel ) {
+			return 0.0f;
+		}
+		db = sound->hush.FadeDbAt44kHz( current44kHz );
+	} else {
+		db = hush.FadeDbAt44kHz( current44kHz );
+	}
+	if ( db == 0.0f || !chan->leadinSample ) {
+		return 0.0f;
+	}
+	static const char * const speech[] = { "/vo/", "/voc/", "/voices/", "/video/", "/cinematics/" };
+	for ( int i = 0; i < (int)( sizeof( speech ) / sizeof( speech[0] ) ); i++ ) {
+		if ( chan->leadinSample->name.Find( speech[i], false ) >= 0 ) {
+			return 0.0f;
+		}
+	}
+	return db;
+}
+// End of Code Modification - Horror Director
+
 //========================================================================
 
 
@@ -393,6 +500,12 @@ void idSoundEmitterLocal::Clear( void ) {
 	// End of Code Modification - Ray Traced Sound
 
 	memset( &parms, 0, sizeof( parms ) );
+
+	// Code Modification - Horror Director
+	hushed = false;
+	hushChannel = SCHANNEL_ANY;
+	hush.Clear();
+	// End of Code Modification - Horror Director
 }
 
 /*
