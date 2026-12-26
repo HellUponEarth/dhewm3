@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "ai/AI.h"
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
@@ -3742,6 +3743,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	if ( StartRagdoll() ) {
 		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+		deathThroes.Killed( this, location );	// Code Modification - Slow Deaths
 	}
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {

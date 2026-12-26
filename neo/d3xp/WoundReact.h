@@ -61,6 +61,8 @@ public:
 	// and an arm can live on, for as long as its blood lasts. Asked again it says the same.
 	bool				SurvivesCut( const byte *lost );
 	bool				IsCrawling( void ) const { return crawling; }
+	// names: "uparm shoulder", the first one the skeleton has; side "L", "R" or ""
+	static jointHandle_t	FindJoint( const idAnimator &animator, const char *side, const char *names );
 	// the joint an attack animation throws its missile from is gone
 	bool				CantThrow( const idAnim *anim ) const;
 

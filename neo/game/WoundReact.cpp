@@ -115,7 +115,7 @@ idWoundReact::idWoundReact( void ) {
 }
 
 // the names id's animators used for the same joint
-static jointHandle_t FindJoint( const idAnimator &animator, const char *side, const char *names ) {
+jointHandle_t idWoundReact::FindJoint( const idAnimator &animator, const char *side, const char *names ) {
 	idLexer src( names, strlen( names ), "joints", LEXFL_NOERRORS | LEXFL_ALLOWPATHNAMES );
 	idToken token;
 	while ( src.ReadToken( &token ) ) {
