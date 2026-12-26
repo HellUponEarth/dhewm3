@@ -322,8 +322,9 @@ def write_decls(out):
         defs += 'model d3remaster_organ_%s {\n\tmesh\t\t\t\t%s%s.md5mesh\n\tanim af_pose\t\t%s%s_rest.md5anim\n}\n\n' % (name, GAME, name, GAME, name)
         defs += 'entityDef d3remaster_organ_%s {\n\t"model"\t\t\t"d3remaster_organ_%s"\n\t"skin_green"\t"d3remaster/organs/green_%s"\n\t"points"\t\t"%s"\n}\n\n' % (name, name, name, shape)
         for look in ('', '_green'):
-            mats += 'd3remaster/organs/%s%s\n{\n\tnoDisplacement\n\tflesh\n\tbumpmap\t\t%s%s_n.tga\n\tdiffusemap\t%s%s%s_d.tga\n\tpbrMap\t\t%s%s_orm.tga\n}\n\n' % (name, look, TEX, name, TEX, name, look, TEX, name)
+            mats += 'd3remaster/organs/%s%s\n{\n\tnoDisplacement\n\tflesh\n\tbumpmap\t\t%s%s_n.tga\n\tdiffusemap\t%s%s%s_d.tga\n\tdecalTransmittance 0.644 0.003 0.005 1.0\n\tpbrMap\t\t%s%s_orm.tga\n}\n\n' % (name, look, TEX, name, TEX, name, look, TEX, name)
         skins += 'skin d3remaster/organs/green_%s {\n\td3remaster/organs/%s\t\td3remaster/organs/%s_green\n}\n' % (name, name, name)
+    # decalTransmittance: here it only gives the blood on them the reflection of the 3D blood ( vk_scene.cpp )
     for path, text in (('def/zz_d3remaster_organs.def', defs), ('materials/zz_d3remaster_organs.mtr', mats), ('skins/zz_d3remaster_organs.skin', skins)):
         os.makedirs(os.path.dirname(os.path.join(out, path)), exist_ok=True)
         with open(os.path.join(out, path), 'w', newline='\n') as fh:

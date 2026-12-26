@@ -6,6 +6,7 @@ d3remaster/organs/heart
 	flesh
 	bumpmap		textures/d3remaster/organs/heart_n.tga
 	diffusemap	textures/d3remaster/organs/heart_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/heart_orm.tga
 }
 
@@ -15,6 +16,7 @@ d3remaster/organs/heart_green
 	flesh
 	bumpmap		textures/d3remaster/organs/heart_n.tga
 	diffusemap	textures/d3remaster/organs/heart_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/heart_orm.tga
 }
 
@@ -24,6 +26,7 @@ d3remaster/organs/lung_left
 	flesh
 	bumpmap		textures/d3remaster/organs/lung_left_n.tga
 	diffusemap	textures/d3remaster/organs/lung_left_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/lung_left_orm.tga
 }
 
@@ -33,6 +36,7 @@ d3remaster/organs/lung_left_green
 	flesh
 	bumpmap		textures/d3remaster/organs/lung_left_n.tga
 	diffusemap	textures/d3remaster/organs/lung_left_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/lung_left_orm.tga
 }
 
@@ -42,6 +46,7 @@ d3remaster/organs/lung_right
 	flesh
 	bumpmap		textures/d3remaster/organs/lung_right_n.tga
 	diffusemap	textures/d3remaster/organs/lung_right_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/lung_right_orm.tga
 }
 
@@ -51,6 +56,7 @@ d3remaster/organs/lung_right_green
 	flesh
 	bumpmap		textures/d3remaster/organs/lung_right_n.tga
 	diffusemap	textures/d3remaster/organs/lung_right_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/lung_right_orm.tga
 }
 
@@ -60,6 +66,7 @@ d3remaster/organs/stomach
 	flesh
 	bumpmap		textures/d3remaster/organs/stomach_n.tga
 	diffusemap	textures/d3remaster/organs/stomach_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/stomach_orm.tga
 }
 
@@ -69,6 +76,7 @@ d3remaster/organs/stomach_green
 	flesh
 	bumpmap		textures/d3remaster/organs/stomach_n.tga
 	diffusemap	textures/d3remaster/organs/stomach_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/stomach_orm.tga
 }
 
@@ -78,6 +86,7 @@ d3remaster/organs/liver
 	flesh
 	bumpmap		textures/d3remaster/organs/liver_n.tga
 	diffusemap	textures/d3remaster/organs/liver_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/liver_orm.tga
 }
 
@@ -87,6 +96,7 @@ d3remaster/organs/liver_green
 	flesh
 	bumpmap		textures/d3remaster/organs/liver_n.tga
 	diffusemap	textures/d3remaster/organs/liver_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/liver_orm.tga
 }
 
@@ -96,6 +106,7 @@ d3remaster/organs/kidney
 	flesh
 	bumpmap		textures/d3remaster/organs/kidney_n.tga
 	diffusemap	textures/d3remaster/organs/kidney_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/kidney_orm.tga
 }
 
@@ -105,6 +116,7 @@ d3remaster/organs/kidney_green
 	flesh
 	bumpmap		textures/d3remaster/organs/kidney_n.tga
 	diffusemap	textures/d3remaster/organs/kidney_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/kidney_orm.tga
 }
 
@@ -114,6 +126,7 @@ d3remaster/organs/spleen
 	flesh
 	bumpmap		textures/d3remaster/organs/spleen_n.tga
 	diffusemap	textures/d3remaster/organs/spleen_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/spleen_orm.tga
 }
 
@@ -123,6 +136,7 @@ d3remaster/organs/spleen_green
 	flesh
 	bumpmap		textures/d3remaster/organs/spleen_n.tga
 	diffusemap	textures/d3remaster/organs/spleen_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/spleen_orm.tga
 }
 
@@ -132,6 +146,7 @@ d3remaster/organs/brain
 	flesh
 	bumpmap		textures/d3remaster/organs/brain_n.tga
 	diffusemap	textures/d3remaster/organs/brain_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/brain_orm.tga
 }
 
@@ -141,6 +156,7 @@ d3remaster/organs/brain_green
 	flesh
 	bumpmap		textures/d3remaster/organs/brain_n.tga
 	diffusemap	textures/d3remaster/organs/brain_green_d.tga
+	decalTransmittance 0.644 0.003 0.005 1.0
 	pbrMap		textures/d3remaster/organs/brain_orm.tga
 }
 
