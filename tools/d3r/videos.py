@@ -29,9 +29,11 @@ The colours are full range BT.601 (Y 0 to 255), unlike other MPEG-1 files: the d
 import argparse
 import io
 import os
+import queue
 import re
 import struct
 import sys
+import threading
 import time
 import zipfile
 from fractions import Fraction
@@ -111,12 +113,52 @@ def calmed(frames, w, h, *settings):
 
 
 def source_frames(data, first, last):
+    done, total = 0, frame_count(data)
     with av.open(io.BytesIO(data), format="roq") as c:
-        for i, f in enumerate(c.decode(video=0)):
-            if i >= last:
-                break
-            if i >= first:
-                yield f.to_ndarray(format="rgb24")
+        try:
+            for f in c.decode(video=0):
+                if done >= last:
+                    break
+                if done >= first:
+                    yield f.to_ndarray(format="rgb24")
+                done += 1
+        except av.error.InvalidDataError:
+            if done < total:        # most files end in a few stray bytes after the last frame
+                raise
+
+
+def ahead(frames, n=4):
+    """makes the frames on a thread of its own, up to n of them early: the GPU never waits for the CPU"""
+    q, stop = queue.Queue(n), threading.Event()
+
+    def put(item):
+        while not stop.is_set():
+            try:
+                return q.put(item, timeout=0.5)
+            except queue.Full:
+                pass
+
+    def work():
+        try:
+            for f in frames:
+                put((f, None))
+                if stop.is_set():
+                    return
+            put((None, StopIteration()))
+        except Exception as e:
+            put((None, e))
+
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        while True:
+            f, e = q.get()
+            if isinstance(e, StopIteration):
+                return
+            if e is not None:
+                raise e
+            yield f
+    finally:
+        stop.set()
 
 
 def blur(a, r):
@@ -136,18 +178,41 @@ def resize(a, w, h, how=Image.LANCZOS):
     return np.stack([np.asarray(Image.fromarray(a[..., i]).resize((w, h), how)) for i in range(3)], -1)
 
 
+def half_precision(path):
+    """a copy of the network that calculates with 16 bit numbers: faster on the GPU, same picture"""
+    half = path[:-5] + "_16.onnx"
+    if not os.path.isfile(half):
+        import onnx
+        from onnx import TensorProto, numpy_helper
+        m = onnx.load(path)
+        sizes = {n.input[2] for n in m.graph.node if n.op_type == "Resize"}     # these stay 32 bit by definition
+        for t in m.graph.initializer:
+            if t.data_type == TensorProto.FLOAT and t.name not in sizes:
+                t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(t).astype(np.float16), t.name))
+        for v in list(m.graph.input) + list(m.graph.output):
+            v.type.tensor_type.elem_type = TensorProto.FLOAT16
+        onnx.save(m, half + ".part")
+        os.replace(half + ".part", half)
+    return half
+
+
+class HalfUpscaler(esrgan.Upscaler4x):
+    def run(self, x):
+        return super().run(x.astype(np.float16)).astype(np.float32)
+
+
 class Network:
     """one x4 network; starts again with smaller tiles when the graphics driver gives up"""
 
     def __init__(self, model, cache, device, tile, gentle):
-        self.args = (esrgan.prepare(model, cache), tile, device)
+        self.args = (half_precision(esrgan.prepare(model, cache)), tile, device)
         self.model, self.rest, self.net = model, 4.0 if gentle else 0.0, None
 
     def __call__(self, rgb):
         for attempt in range(4):
             try:
                 if self.net is None:
-                    self.net = esrgan.Upscaler4x(*self.args)
+                    self.net = HalfUpscaler(*self.args)
                     self.net.rest = self.rest
                     print("AI upscaler %s: %s, %d pixel tiles" % (self.model, self.net.provider, self.args[1]), flush=True)
                 return np.clip(self.net.upscale(rgb, wrap=False), 0.0, 1.0)
@@ -165,12 +230,15 @@ class Upscaler:
         self.second = Network("general", *args)
         self.first = self.second if fast else Network("x4plus", *args)
 
-    def frame(self, rgb8, w, h):
+    def draw(self, rgb8, w):
+        """the GPU's part"""
         src = rgb8.astype(np.float32) / 255.0
-        sh, sw = src.shape[:2]
         up = self.first(src)
-        if w > up.shape[1]:
-            up = self.second(up)
+        return src, self.second(up) if w > up.shape[1] else up
+
+    @staticmethod
+    def finish(src, up, w, h):
+        sh, sw = src.shape[:2]
         # the broad colours come from the original; the difference is blurred, or its blocks would return
         shift = blur(src - resize(up, sw, sh, Image.BOX), max(1, sw // 64))
         out = resize(up, w, h) + resize(shift, w, h, Image.BILINEAR)
@@ -249,9 +317,11 @@ def make(name, data, up, out, quality, first=0, last=1 << 30):
         w, h = next(c.decode(video=0)).to_ndarray(format="rgb24").shape[1::-1]
     tw, th = target_size(w, h)
     total = min(frame_count(data), last) - first
-    f = calmed(source_frames(data, first, last), w, h, 0.02, 0.04, 5)
-    f = (up.frame(x, tw, th) for x in f)
-    f = calmed(counted(f, total, name), tw, th, 0.02, 0.04, 5)
+    # every ahead() is a stage that works at the same time as the others
+    f = ahead(calmed(source_frames(data, first, last), w, h, 0.02, 0.04, 5))
+    f = ahead(up.draw(x, tw) for x in f)
+    f = ahead(up.finish(src, x, tw, th) for src, x in f)
+    f = ahead(calmed(counted(f, total, name), tw, th, 0.02, 0.04, 5))
     made = encode(f, tw, th, quality, out)
     if made != total:
         os.remove(out)
@@ -331,6 +401,7 @@ def main():
     print("%d videos, %.0f minutes, %d still to make" % (len(videos), seconds / 60, len(todo)))
     if a.list:
         return
+    todo.sort(key=lambda t: t[0].startswith("sound/"))      # the cutscenes first, the long PDA discs last
     failed, up = [], None
     for n, pak, inside, out in todo:
         up = up or Upscaler(os.path.join(a.work, "_ai"), a.device, a.tile, a.gentle, fast=a.fast)
