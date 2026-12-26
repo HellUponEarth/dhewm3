@@ -153,7 +153,8 @@ void idWoundReact::Init( idAI *ai ) {
 	}
 	root = animator.GetJointHandle( owner->spawnArgs.GetString( "ik_waist", "Body" ) );
 	spine = FindJoint( animator, "", "Chest Spine2 Spine1 Spine" );
-	head = FindJoint( animator, "", "Neck Loneck Head" );
+	// most zombies wear their head as an entity of its own, and their body ends at a joint that moves it
+	head = FindJoint( animator, "", "Neck Loneck Head neckcontrol" );
 	// on all fours the "arms" are front legs
 	toughness = gameLocal.random.RandomFloat();
 	enabled = owner->spawnArgs.GetInt( "ik_numLegs" ) <= 2 && ( arms[LEFT].Found() || arms[RIGHT].Found() );
