@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __WALLPANELS_H__
 #define __WALLPANELS_H__
 
-// Code Modification - Wall Panels: levels are flat walls with pictures of machinery on them. A modelled version of a
+// levels are flat walls with pictures of machinery on them. A modelled version of a
 // picture can take its place, cut to shape where a wall shows only a part of the picture. Only what is drawn changes: the level
 // files, collision, visibility and the AI's paths are not touched.
 //
@@ -64,6 +64,5 @@ bool	R_WallPanels_BeginMap( void );
 // models are appended to models, which owns them. With entityModel the panels become surfaces of that model instead.
 void	R_WallPanels_Replace( const idMaterial *material, srfTriangles_s *&tri, int area, idList<wallPanel_t> &panels, idList<idRenderModel *> &models, idRenderModel *entityModel = NULL );
 void	R_WallPanels_EndMap( const idList<wallPanel_t> &panels );
-// End of Code Modification - Wall Panels
 
 #endif /* !__WALLPANELS_H__ */

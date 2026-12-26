@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
 // Studio stage 3: patch (bezier mesh) tools. Doom 3 patches are grids of quadratic bezier
 // sections: odd width and height, every second control point an "on curve" point.
 // Shapes, texture mapping, caps, thickening and adding/removing sections, all on plain
@@ -522,4 +521,3 @@ bool Studio_PatchRemove( studioPatch_t &p, bool columns ) {
 	return true;
 }
 
-// End of Code Modification - Studio Editor

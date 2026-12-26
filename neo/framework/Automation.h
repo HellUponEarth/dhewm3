@@ -1,4 +1,3 @@
-// Code Modification - DarkRadiant Link: this whole file is new.
 #ifndef __AUTOMATION_H__
 #define __AUTOMATION_H__
 
@@ -22,4 +21,3 @@ void		Automation_CapturePrint( const char *msg );
 void		Automation_Shutdown( void );
 
 #endif /* !__AUTOMATION_H__ */
-// End of Code Modification - DarkRadiant Link

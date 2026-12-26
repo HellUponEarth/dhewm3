@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Entity Component System: Whole file is new. See ecs/Ecs.h.
+// See ecs/Ecs.h.
 
 #include <chrono>
 

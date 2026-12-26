@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
 // Studio's map document: brush geometry helpers, .map load/save and undo/redo.
 
 #include "framework/studio/StudioLocal.h"
@@ -194,12 +193,10 @@ studioEntity::studioEntity( void ) {
 	ownModel = NULL;
 	memset( &rent, 0, sizeof( rent ) );
 	memset( &rlight, 0, sizeof( rlight ) );
-	// Code Modification - Studio Light Budget
 	lightWanted = false;
 	lightCulled = false;
 	lightShadowsCut = false;
 	lightSpawnNoShadows = false;
-	// End of Code Modification - Studio Light Budget
 	geometryDirty = true;
 	renderDirty = true;
 	shown = true;
@@ -343,7 +340,7 @@ static void ConvertPatch( idMapPatch *mp, studioPatch_t &p ) {
 	}
 }
 
-// Code Modification - Studio Editor: the editor was called Forge before; maps and prefabs saved
+// the editor was called Forge before; maps and prefabs saved
 // then carry its layer and group keys under the old names
 static void RenameLegacyKeys( idDict &dict ) {
 	static const char *keys[2][2] = { { "forge_layer", "studio_layer" }, { "forge_group", "studio_group" } };
@@ -357,19 +354,18 @@ static void RenameLegacyKeys( idDict &dict ) {
 		}
 	}
 }
-// End of Code Modification - Studio Editor
 
 // one map entity (key/values, brushes, patches) into document data; the uid is left alone
 void Studio_ReadMapEntity( idMapEntity *me, studioEntityData_t &d ) {
 	d.args = me->epairs;
-	RenameLegacyKeys( d.args );	// Code Modification - Studio Editor
+	RenameLegacyKeys( d.args );
 	d.brushes.Clear();
 	d.patches.Clear();
 	for ( int j = 0; j < me->GetNumPrimitives(); j++ ) {
 		idMapPrimitive *prim = me->GetPrimitive( j );
 		if ( prim->GetType() == idMapPrimitive::TYPE_BRUSH ) {
 			ConvertBrush( static_cast<idMapBrush *>( prim ), d.brushes.Alloc() );
-			RenameLegacyKeys( d.brushes[ d.brushes.Num() - 1 ].epairs );	// Code Modification - Studio Editor
+			RenameLegacyKeys( d.brushes[ d.brushes.Num() - 1 ].epairs );
 		} else if ( prim->GetType() == idMapPrimitive::TYPE_PATCH ) {
 			ConvertPatch( static_cast<idMapPatch *>( prim ), d.patches.Alloc() );
 		}
@@ -759,4 +755,3 @@ void studioDoc::Redo( void ) {
 	undoSteps.Append( step );
 }
 
-// End of Code Modification - Studio Editor

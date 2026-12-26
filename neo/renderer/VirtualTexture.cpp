@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Virtual Texturing: whole file is new.
 //
 // Sparse virtual texturing for lit surfaces, see VirtualTexture.h for the overview.
 // Written for this engine from the general technique as described in public talks and papers
@@ -41,7 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/tr_local.h"
 
 #include "renderer/VirtualTexture.h"
-#include "renderer/Vulkan/vk_public.h"	// Code Modification - Vulkan Renderer Stage 12: VK_IsActive()
+#include "renderer/Vulkan/vk_public.h"	// VK_IsActive()
 
 /*
 =================================================================================
@@ -58,7 +57,7 @@ static const int	VT_PAGE_BYTES = VT_PADDED * VT_PADDED * 4;
 static const int	VT_MAX_PAGES = 1024;	// pages per side at mip 0 (128k x 128k texels)
 static const int	VT_MAX_LEVELS = 11;		// log2( VT_MAX_PAGES ) + 1
 static const int	VT_MAX_TEXTURES = 15;	// feedback encodes the texture index in 4 bits, 15 = nothing
-// Code Modification - Virtual Texturing PBR: fourth layer, a packed ORM map (one texture, glTF channel order)
+// fourth layer, a packed ORM map (one texture, glTF channel order)
 static const int	VT_NUM_LAYERS = 4;
 static const int	VT_LEVEL_NONE = 15;		// page table level for "nothing resident" (never sampled once pinned)
 static const int	VT_PIN_MAX_PAGES = 16;	// levels with at most this many pages stay resident
@@ -68,14 +67,14 @@ enum {
 	VT_LAYER_DIFFUSE,
 	VT_LAYER_NORMAL,
 	VT_LAYER_SPECULAR,
-	VT_LAYER_ORM		// Code Modification - Virtual Texturing PBR: R = ambient occlusion, G = roughness, B = metalness
+	VT_LAYER_ORM		// R = ambient occlusion, G = roughness, B = metalness
 };
 static const char *vtLayerNames[VT_NUM_LAYERS] = { "diffuse", "normal", "specular", "orm" };
 
 // .vt file: header, page directory, zlib compressed RGBA8 pages of VT_PADDED x VT_PADDED texels.
 // The directory has, for every page of every level (level 0 first, rows top to bottom),
 // an (offset, size) pair per present layer. All integers are little endian.
-// Code Modification - Virtual Texturing PBR: version 2 files may have the ORM layer (bit 3 of layerMask);
+// version 2 files may have the ORM layer (bit 3 of layerMask);
 // files without it are still written as version 1, so older builds keep reading them.
 static const int	VT_FILE_VERSION = 1;
 static const int	VT_FILE_VERSION_ORM = 2;
@@ -183,14 +182,13 @@ typedef struct {
 	bool			ok;
 } vtLoad_t;
 
-// Code Modification - Vulkan Renderer Stage 12: the GL programs, feedback target and readback buffers
+// the GL programs, feedback target and readback buffers
 // are gone; the Vulkan renderer samples the cache and writes the feedback in its material pass
 static struct vtState_t {
 	bool		entryPointsLoaded;		// initialised since the last vid_restart
 	bool		supported;
 	bool		failed;					// resources could not be created; retried after vid_restart
 	bool		allocated;
-// End of Code Modification - Vulkan Renderer Stage 12
 
 	// physical cache
 	GLuint		cacheTex[VT_NUM_LAYERS];
@@ -225,10 +223,9 @@ static struct vtState_t {
 } vt;
 
 
-// Code Modification - Vulkan Renderer Stage 12: the cache layers still go through the GL texture emulation
+// the cache layers still go through the GL texture emulation
 #define VT_GL_TEXTURE_MAX_LEVEL			0x813D
 #define VT_GL_UNPACK_ALIGNMENT			0x0CF5
-// End of Code Modification - Vulkan Renderer Stage 12
 
 // binds a raw GL texture and invalidates the engine's binding cache for that unit
 static void VT_BindTexture( int unit, GLuint tex ) {
@@ -284,14 +281,13 @@ static void VT_FreeAll( void ) {
 }
 
 static bool VT_Allocate( void ) {
-	// Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer samples the cache in its material
+	// the Vulkan renderer samples the cache in its material
 	// pass; every GPU it runs on supports 16384 texels per side
 	const int maxTextureSize = 16384;
-	// End of Code Modification - Vulkan Renderer Stage 12
 
 	// the cache size is limited by the maximum texture size and the 8 bit slot coordinates
 	int pagesPerSide = vt_cachePages.GetInteger();
-	pagesPerSide = Min( pagesPerSide, maxTextureSize / VT_PADDED );	// Code Modification - Vulkan Renderer Stage 12
+	pagesPerSide = Min( pagesPerSide, maxTextureSize / VT_PADDED );
 	pagesPerSide = Min( pagesPerSide, 255 );
 	pagesPerSide = Max( pagesPerSide, 2 );
 	vt.cachePagesPerSide = pagesPerSide;
@@ -425,7 +421,7 @@ static void VT_TableRemove( idVTFile *vtf, int level, int x, int y ) {
 }
 
 static void VT_UploadTable( idVTFile *vtf, bool all ) {
-	// Code Modification - Vulkan Renderer Stage 12: the changed rows go into the Vulkan page table buffer
+	// the changed rows go into the Vulkan page table buffer
 	for ( int l = 0; l < vtf->header.numLevels; l++ ) {
 		int *d = vtf->dirty[l];
 		const int w = vtf->levelPages[l];
@@ -439,7 +435,6 @@ static void VT_UploadTable( idVTFile *vtf, bool all ) {
 		VK_VT_WriteTable( vtf->index, first, ( d[3] - d[1] + 1 ) * w, vtf->table + first );
 		d[0] = 1; d[2] = 0;	// clean
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
 }
 
 /*
@@ -633,7 +628,7 @@ static void VT_FreeTexture( int i ) {
 			}
 		}
 	}
-	VK_VT_FreeTable( i );	// Code Modification - Vulkan Renderer Stage 12
+	VK_VT_FreeTable( i );
 	delete vtf;
 	vt.textures[i] = NULL;
 }
@@ -656,7 +651,7 @@ static bool VT_ReadHeader( idFile *f, vtFileHeader_t &h, const char *fileName ) 
 	h.pagesWide = LittleInt( h.pagesWide );
 	h.numLevels = LittleInt( h.numLevels );
 	h.layerMask = LittleInt( h.layerMask );
-	// Code Modification - Virtual Texturing PBR: version 1 (no ORM layer) and version 2
+	// version 1 (no ORM layer) and version 2
 	if ( ( h.version != VT_FILE_VERSION && h.version != VT_FILE_VERSION_ORM ) || h.pageSize != VT_PAGE_SIZE || h.border != VT_BORDER
 		|| ( h.version == VT_FILE_VERSION && ( h.layerMask & ( 1 << VT_LAYER_ORM ) ) ) ) {
 		common->Warning( "Virtual texturing: '%s' has an unsupported version / page layout", fileName );
@@ -743,14 +738,13 @@ static idVTFile *VT_LoadTexture( const char *name ) {
 		}
 	}
 
-	// Code Modification - Vulkan Renderer Stage 12: a region of the Vulkan page table buffer
+	// a region of the Vulkan page table buffer
 	if ( !VK_VT_CreateTable( index, vtf->totalPages ) ) {
 		common->Warning( "Virtual texturing: could not create the page table of '%s'", fileName.c_str() );
 		delete vtf;
 		vt.failedNames.AddUnique( name );
 		return NULL;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
 
 	vt.textures[index] = vtf;
 
@@ -817,11 +811,10 @@ bool RB_VirtualTexture_Active( void ) {
 		return false;
 	}
 	if ( !vt.entryPointsLoaded ) {
-		// Code Modification - Vulkan Renderer Stage 12: no entry points to load (the cache layers go
+		// no entry points to load (the cache layers go
 		// through the GL texture emulation, the page tables and feedback are the Vulkan renderer's own)
 		vt.entryPointsLoaded = true;
 		vt.supported = VK_IsActive();
-		// End of Code Modification - Vulkan Renderer Stage 12
 	}
 	if ( !vt.supported || vt.failed ) {
 		return false;
@@ -848,9 +841,9 @@ Vulkan renderer interface
 =================================================================================
 */
 
-static void VT_AnalyzeFeedback( const byte *pixels, int w, int h );	// Code Modification - Vulkan Renderer Stage 12
+static void VT_AnalyzeFeedback( const byte *pixels, int w, int h );
 
-// Code Modification - Vulkan Renderer Stage 12: virtual texturing for the Vulkan renderer (see VirtualTexture.h)
+// virtual texturing for the Vulkan renderer (see VirtualTexture.h)
 bool R_VirtualTexture_VkSurface( const idMaterial *material, vtVkSurface_t *out ) {
 	if ( !material || !material->GetVirtualTexture() || !RB_VirtualTexture_Active() ) {
 		return false;
@@ -899,7 +892,6 @@ void R_VirtualTexture_VkFeedback( const unsigned char *pixels, int w, int h ) {
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 12
 
 static void VT_Touch( int slot ) {
 	if ( slot >= 0 && slot < vt.numSlots ) {
@@ -1166,7 +1158,7 @@ static bool VT_BuildBegin( vtBuilder_t &b, const char *name, int pagesWide, int 
 	vtFileHeader_t h;
 	memset( &h, 0, sizeof( h ) );
 	memcpy( h.magic, "DVT1", 4 );
-	h.version = LittleInt( ( layerMask & ( 1 << VT_LAYER_ORM ) ) ? VT_FILE_VERSION_ORM : VT_FILE_VERSION );	// Code Modification - Virtual Texturing PBR
+	h.version = LittleInt( ( layerMask & ( 1 << VT_LAYER_ORM ) ) ? VT_FILE_VERSION_ORM : VT_FILE_VERSION );
 	h.pageSize = LittleInt( VT_PAGE_SIZE );
 	h.border = LittleInt( VT_BORDER );
 	h.pagesWide = LittleInt( pagesWide );
@@ -1326,7 +1318,7 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 	}
 
 	vtBuilder_t b;
-	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 15 ) ) {	// Code Modification - Virtual Texturing PBR: all four layers
+	if ( !VT_BuildBegin( b, args.Argv( 1 ), pagesWide, 15 ) ) {	// all four layers
 		VT_BuildEnd( b );
 		return;
 	}
@@ -1377,7 +1369,7 @@ static void VT_BuildTest_f( const idCmdArgs &args ) {
 								out[0] = out[1] = out[2] = s;
 								out[3] = 255;
 							} else {
-								// Code Modification - Virtual Texturing PBR: glossy metal on the darker checker
+								// glossy metal on the darker checker
 								// squares, rough dielectric on the others, occlusion in the page edge lines
 								out[0] = pageEdge ? 96 : 255;
 								out[1] = checker ? 40 : 200;
@@ -1414,7 +1406,7 @@ static void VT_Info_f( const idCmdArgs &args ) {
 		}
 	}
 	common->Printf( "page cache: %d / %d pages used (%d pinned), %d x %d texels per layer\n", used, vt.numSlots, pinned, vt.cacheSize, vt.cacheSize );
-	common->Printf( "feedback: 1/%d of the view, written by the material pass\n", vt_feedbackScale.GetInteger() );	// Code Modification - Vulkan Renderer Stage 12
+	common->Printf( "feedback: 1/%d of the view, written by the material pass\n", vt_feedbackScale.GetInteger() );
 	common->Printf( "totals: %d pages requested, %d loaded, %d evicted, %d times the cache was full\n",
 		vt.statRequested, vt.statLoaded, vt.statEvicted, vt.statCacheFull );
 	for ( int i = 0; i < VT_MAX_TEXTURES; i++ ) {
@@ -1458,4 +1450,3 @@ void R_VirtualTexture_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "vt_info", VT_Info_f, CMD_FL_RENDERER, "prints virtual texture cache statistics" );
 	cmdSystem->AddCommand( "vt_purge", VT_Purge_f, CMD_FL_RENDERER, "unloads all virtual textures and frees the page cache" );
 }
-// End of Code Modification - Virtual Texturing

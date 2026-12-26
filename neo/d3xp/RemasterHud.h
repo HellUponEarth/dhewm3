@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_REMASTERHUD_H__
 #define __GAME_REMASTERHUD_H__
 
-// Code Modification - Remaster HUD: modern conveniences drawn over the stock HUD and PDA.
+// modern conveniences drawn over the stock HUD and PDA.
 //
 //  * subtitles for PDA audio logs and video discs (g_subtitles), read from subtitles/*.subs
 //    (the d3remaster tool writes them from the player's own game data);
@@ -55,9 +55,8 @@ public:
 	static void			Hit( bool kill );
 
 	// level map
-	// Code Modification - PDA Map: the map is shown inside the open PDA only (inPda); it closes with the PDA
+	// the map is shown inside the open PDA only (inPda); it closes with the PDA
 	static void			ToggleMap( bool inPda = false );
-	// End of Code Modification - PDA Map
 	static bool			MapOpen( void );
 	static void			ZoomMap( float factor );
 
@@ -74,6 +73,5 @@ public:
 	static void			WeaponRumble( const char *weaponDefName, int numProjectiles );
 };
 
-// End of Code Modification - Remaster HUD
 
 #endif /* !__GAME_REMASTERHUD_H__ */

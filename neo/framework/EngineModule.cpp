@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Engine Modules: Whole file is new. See framework/EngineModule.h.
+// See framework/EngineModule.h.
 
 #include "sys/platform.h"
 #include "framework/Common.h"
@@ -76,4 +76,3 @@ void EngineModules_List( void ) {
 	}
 }
 
-// End of Code Modification - Engine Modules

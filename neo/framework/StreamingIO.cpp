@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Streaming I/O: Whole file is new.
 //
 // One I/O thread serves every streaming system. A single thread is enough: the reads are large and
 // sequential (a texture's mip levels are contiguous in its cache file), so one queue keeps the disk
@@ -38,7 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "sys/sys_public.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "framework/Common.h"
 #include "framework/FileSystem.h"
 #include "framework/File.h"
@@ -171,7 +170,7 @@ static void StreamIO_Finish( streamIORequest_t &r, bool ok, double msec ) {
 
 #if SIO_HAVE_THREADS
 static int SDLCALL StreamIO_Thread( void * ) {
-	CrashReport_InitThread( "file streaming" );	// Code Modification - Crash Reports
+	CrashReport_InitThread( "file streaming" );
 	SDL_LockMutex( sio.lock );
 	while ( 1 ) {
 		int slot = -1;

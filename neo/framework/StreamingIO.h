@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Streaming I/O: Whole file is new. See framework/StreamingIO.cpp.
+// See framework/StreamingIO.cpp.
 
 #ifndef __FRAMEWORK_STREAMINGIO_H__
 #define __FRAMEWORK_STREAMINGIO_H__
@@ -76,4 +76,3 @@ void				StreamIO_GetStats( int &reads, double &megabytes, double &readMsec );
 
 #endif /* !__FRAMEWORK_STREAMINGIO_H__ */
 
-// End of Code Modification - Streaming I/O

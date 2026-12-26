@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __LIQUIDINTERACTION_H__
 #define __LIQUIDINTERACTION_H__
 
-// Code Modification - Shallow Water Simulation: Shared game <-> renderer encoding for liquid disturbers.
+// Shared game <-> renderer encoding for liquid disturbers.
 //
 // The game code can only reach a liquid render model through the generic idRenderModel
 // interface, and that interface must stay binary compatible with existing game DLLs (mods).
@@ -80,6 +80,5 @@ ID_INLINE void Liquid_UnpackShape( float packed, float &radius, float &depth ) {
 	radius = (float)( p % ( LIQUID_PACK_RADIUS_STEPS + 1 ) ) / LIQUID_PACK_RADIUS_STEPS;
 	depth = (float)( p / ( LIQUID_PACK_RADIUS_STEPS + 1 ) );
 }
-// End of Code Modification - Shallow Water Simulation
 
 #endif /* !__LIQUIDINTERACTION_H__ */

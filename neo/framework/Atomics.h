@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Engine Core Atomics: Whole file is new. Small lock-free primitives shared by the job
+// Small lock-free primitives shared by the job
 // system and the memory system. The engine still builds as C++98 against SDL 1.2/2/3, so std::atomic can't be
 // used; compiler intrinsics are used where available (inlined, and visible to thread sanitizers), SDL's
 // atomics otherwise. Every operation is sequentially consistent: these guard rare hand-offs, not hot loops.
@@ -118,6 +118,5 @@ static inline long long idAtomic_Add64( idAtomicInt64_t *a, long long v ) { cons
 	#define idAtomic_Pause()
 #endif
 
-// End of Code Modification - Engine Core Atomics
 
 #endif /* !__FRAMEWORK_ATOMICS_H__ */

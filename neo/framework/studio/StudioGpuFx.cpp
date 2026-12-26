@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Studio GPU Effects //////////////////////////////////////////////////////////////////
 //
 // The "GPU Embers & Sparks" page of Studio's FX editor. The Vulkan renderer's embers (burning bodies) and
 // sparks (continuous spark emitters) aren't particle decls: they are tuned with r_vkEmber* / r_vkSpark* cvars
@@ -39,11 +38,10 @@ If you have questions concerning this license or the applicable additional terms
 // the values the page had when it was opened (or last kept), Defaults to the renderer's defaults, Export
 // writes the values as "seta" lines to a .cfg file, for example for a mod's default.cfg.
 //
-// Code Modification - Studio GPU Effects Keep: the cvars are archived, so the game writes every change to
+// the cvars are archived, so the game writes every change to
 // its config at once. Edits on this page are therefore a trial: leaving Studio, or quitting the program,
 // puts back the values from when the page was opened unless the user chose "Keep in game settings" and
 // confirmed it. Opening the page or placing a test effect never changes a value.
-// End of Code Modification - Studio GPU Effects Keep
 //
 // Cost: nothing while the page is closed and no test effect is placed. A burning test monster costs what a
 // burning monster in the game costs (its embers and its light); it is re-lit every few seconds.
@@ -93,8 +91,8 @@ static const gpuFxCvar_t gpuFxEmbers[] = {
 	{ "r_vkEmberLifetime",			"Ember life (s)",			GPUFX_FLOAT,	0.1f, 20.0f,	0.02f },
 	{ "r_vkEmberRise",				"Rise speed",				GPUFX_FLOAT,	0.0f, 400.0f,	0.5f },
 	{ "r_vkEmberScatter",			"Scatter speed",				GPUFX_FLOAT,	0.0f, 200.0f,	0.25f },
-	{ "r_vkEmberSwirl",				"Swirl",					GPUFX_FLOAT,	0.0f, 4.0f,		0.01f },	// Code Modification - Studio GPU Effects: renderer PR 90
-	{ "r_vkEmberSmoulder",			"Smoulder on kept corpses",	GPUFX_BOOL,		0.0f, 1.0f,		0.0f },	// Code Modification - Studio GPU Effects: renderer PR 90 (shaderParm 9)
+	{ "r_vkEmberSwirl",				"Swirl",					GPUFX_FLOAT,	0.0f, 4.0f,		0.01f },	// renderer PR 90
+	{ "r_vkEmberSmoulder",			"Smoulder on kept corpses",	GPUFX_BOOL,		0.0f, 1.0f,		0.0f },	// renderer PR 90 (shaderParm 9)
 	{ "r_vkEmberWidth",				"Core half width",			GPUFX_FLOAT,	0.01f, 4.0f,	0.005f },
 	{ "r_vkEmberTrail",				"Trail (s of travel)",		GPUFX_FLOAT,	0.0f, 0.5f,		0.001f },
 	{ "r_vkEmberIntensity",			"Brightness",				GPUFX_FLOAT,	0.0f, 50.0f,	0.05f },
@@ -196,7 +194,7 @@ static void TakeSnapshot( void ) {
 	gfx->snapshotTaken = true;
 }
 
-// Code Modification - Studio GPU Effects Keep: only cvars that differ are set, so a revert with nothing to
+// only cvars that differ are set, so a revert with nothing to
 // undo doesn't mark the config as modified
 static int RevertToSnapshot( bool report ) {
 	int changed = 0;
@@ -236,7 +234,6 @@ static int DiscardUnkept( void ) {
 	}
 	return changed;
 }
-// End of Code Modification - Studio GPU Effects Keep
 
 static void ResetToDefaults( void ) {
 	// "reset" is the cvar system's own command: it knows each cvar's default
@@ -591,7 +588,7 @@ void StudioGpuFx_DrawPage( void ) {
 	}
 	ImGui::SetItemTooltip( "Back to the values from when this page was opened, or last kept" );
 	ImGui::SameLine();
-	// Code Modification - Studio GPU Effects Keep: keeping is an explicit, confirmed choice
+	// keeping is an explicit, confirmed choice
 	const int unkept = UnkeptChanges();
 	ImGui::BeginDisabled( unkept == 0 );
 	if ( ImGui::Button( "Keep in game settings..." ) ) {
@@ -613,7 +610,6 @@ void StudioGpuFx_DrawPage( void ) {
 		}
 		ImGui::EndPopup();
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	ImGui::SameLine();
 	if ( ImGui::Button( "Defaults" ) ) {
 		ResetToDefaults();
@@ -623,11 +619,9 @@ void StudioGpuFx_DrawPage( void ) {
 		ExportCfg();
 	}
 	ImGui::SetItemTooltip( "Writes the values as seta lines to %s", studio_gpuFxFile.GetString() );
-	// Code Modification - Studio GPU Effects Keep
 	if ( unkept ) {
 		ImGui::TextColored( ImVec4( 1.0f, 0.75f, 0.35f, 1.0f ), "%d trial change(s): undone when you leave Studio unless kept.", unkept );
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	ImGui::Separator();
 
 	DrawTests();
@@ -654,21 +648,19 @@ void StudioGpuFx_Frame( void ) {
 
 void StudioGpuFx_Release( void ) {
 	FreeTests();
-	DiscardUnkept();	// Code Modification - Studio GPU Effects Keep: the next frame writes the config back
+	DiscardUnkept();	// the next frame writes the config back
 }
 
 void StudioGpuFx_Shutdown( void ) {
 	FreeTests();
-	// Code Modification - Studio GPU Effects Keep: when the program quits, the last frame has already written
+	// when the program quits, the last frame has already written
 	// the config with the trial values, so it is written once more after putting the kept ones back
 	if ( DiscardUnkept() ) {
 		cmdSystem->BufferCommandText( CMD_EXEC_NOW, "writeConfig " CONFIG_FILE "\n" );
 	}
-	// End of Code Modification - Studio GPU Effects Keep
 	delete gfx;
 	gfx = NULL;
 }
 
 #endif // ImGui available
 
-// End of Code Modification - Studio GPU Effects ///////////////////////////////////////////////////////////

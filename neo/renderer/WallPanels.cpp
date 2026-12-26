@@ -39,7 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/tr_local.h"
 #include "renderer/WallPanels.h"
 
-// Code Modification - Wall Panels: see WallPanels.h
+// see WallPanels.h
 
 idCVar r_wallPanels( "r_wallPanels", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "put modelled panels in place of flat wall pictures that a mod has panels for (wallpanels/*.txt), used when a level loads" );
 
@@ -692,4 +692,3 @@ void R_WallPanels_EndMap( const idList<wallPanel_t> &panels ) {
 	panelDefs.clear();
 	panelModels.clear();
 }
-// End of Code Modification - Wall Panels

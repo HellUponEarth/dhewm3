@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 // See snd_acoustics.h. This code runs on the sound tracer's thread and, for sounds that just started, on the
 // main thread, so it only touches the data it is given: no engine calls, no idHeap.
 //
@@ -930,4 +929,3 @@ void idAcousticListener::TracePath( const idAcousticScene &scene, const idVec3 &
 	}
 }
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

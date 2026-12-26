@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. What the engine notes down for a crash report,
+// What the engine notes down for a crash report,
 // see sys/crash_public.h. All of these are cheap, return at once where crash reports aren't supported or
 // com_crashReport is 0, and may be called from any thread unless noted.
 
@@ -73,6 +73,5 @@ bool	CrashReport_WantsShot( void );
 // top row first, RGBA, at most CRASH_SHOT_WIDTH x CRASH_SHOT_HEIGHT
 void	CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int height );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__FRAMEWORK_CRASHREPORT_H__ */

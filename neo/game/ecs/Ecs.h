@@ -25,7 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_ECS_H__
 #define __GAME_ECS_H__
 
-// Code Modification - Entity Component System: Whole file is new.
 
 /*
 ===============================================================================
@@ -180,6 +179,5 @@ private:
 
 extern idEcs				ecs;
 
-// End of Code Modification - Entity Component System
 
 #endif /* !__GAME_ECS_H__ */

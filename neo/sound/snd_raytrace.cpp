@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 // See snd_raytrace.h.
 
 #include "sys/platform.h"
@@ -930,4 +929,3 @@ void idSoundTracer::FreeAL( void ) {
 	effectSet = false;
 }
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

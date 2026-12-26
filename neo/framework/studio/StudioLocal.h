@@ -25,7 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __STUDIO_LOCAL_H__
 #define __STUDIO_LOCAL_H__
 
-// Code Modification - Studio Editor
 // Internal types shared by the Studio editor's source files (document, scene and UI).
 // Nothing outside framework/studio/ includes this; the engine only uses Studio.h.
 
@@ -40,7 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/math/Plane.h"
 #include "idlib/math/Matrix.h"
 #include "renderer/RenderWorld.h"
-#include "renderer/BlendLayers.h"	// Code Modification - Studio Editor: paint volume (stage 4)
+#include "renderer/BlendLayers.h"	// paint volume (stage 4)
 
 class idRenderModel;
 
@@ -190,12 +189,11 @@ public:
 	idRenderModel *			ownModel;		// brush/patch model or posed md5 mesh built for this entity
 	renderEntity_t			rent;
 	renderLight_t			rlight;
-	// Code Modification - Studio Light Budget: only the lights nearest the camera are in the render world
+	// only the lights nearest the camera are in the render world
 	bool					lightWanted;	// a visible light entity whose rlight is valid
 	bool					lightCulled;	// beyond studio_maxLights: its lightDef is freed
 	bool					lightShadowsCut;	// beyond studio_maxShadowLights: drawn without shadows
 	bool					lightSpawnNoShadows;	// the light's own noShadows
-	// End of Code Modification - Studio Light Budget
 	bool					geometryDirty;	// brushes/patches changed: rebuild the model
 	bool					renderDirty;	// keys changed: update the render entity / light
 	bool					shown;			// false while its layer is hidden
@@ -323,31 +321,28 @@ public:
 
 	void					Init( void );
 	void					Shutdown( void );
-	// Code Modification - Studio Map Loading: a time limit spreads a map's first build over frames
+	// a time limit spreads a map's first build over frames
 	// creates/updates dirty entities until deadlineMs (Sys_Milliseconds, 0 = no limit); returns how many are left
 	int						Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs = 0 );
-	// Code Modification - Studio Light Budget: keeps the maxLights lights nearest viewOrg in the render
+	// keeps the maxLights lights nearest viewOrg in the render
 	// world, the nearest maxShadowLights of them with shadows (0 = no limit)
 	// lights whose volume is outside the view (viewAxis, fovX/fovY in degrees) or farther than maxRange (0 = any)
 	// are left out as well: the editor world's single area makes every light cost a test against every entity
 	void					ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const idMat3 &viewAxis, float fovX, float fovY,
 								float maxRange, int maxLights, int maxShadowLights );
-	// End of Code Modification - Studio Light Budget
-	// End of Code Modification - Studio Map Loading
 	void					FreeEntity( studioEntity *ent );
 	void					FreeAll( studioDoc &doc );
 	void					UpdateEntityDisplay( studioEntity *ent );	// bounds/color/light flags without rendering
 	studioEntity *			TraceModels( studioDoc &doc, const idVec3 &start, const idVec3 &end, float &fraction ) const;
 
-	// Code Modification - Studio Error Recovery: models whose loading raised an error (the game's
+	// models whose loading raised an error (the game's
 	// "different # of joints" checks, broken decls) are shown as editor boxes instead of stopping
 	// the editor; errors collects the messages for the editor's Messages tab
 	idStrList				failedModels;
 	idStrList				errors;
-	// End of Code Modification - Studio Error Recovery
 
 private:
-	void					BuildEntity( studioEntity *ent, bool visible, bool allowModel = true );	// Code Modification - Studio Error Recovery: allowModel
+	void					BuildEntity( studioEntity *ent, bool visible, bool allowModel = true );	// allowModel
 	idRenderModel *			BuildBrushModel( studioEntity *ent );
 };
 
@@ -476,7 +471,7 @@ void		Studio_ApplyMaterialToSelection( const char *material );
 void		Studio_MaterialsChanged( void );		// the material browser lists a new material
 void		Studio_PlaceParticle( const char *name );
 void		Studio_ParticleChanged( const char *name );	// rebuilds the map's emitters that show it
-// Code Modification - Studio GPU Effects: the FX editor's ember and spark tests go into the 3D view's world
+// the FX editor's ember and spark tests go into the 3D view's world
 idRenderWorld *Studio_SceneWorld( void );			// NULL while Studio isn't editing
 idVec3		Studio_CameraOrigin( void );
 idVec3		Studio_TestEffectPoint( bool onFloor );	// in front of the camera, dropped to the floor below if asked
@@ -486,11 +481,9 @@ void		StudioGpuFx_DrawPage( void );
 void		StudioGpuFx_Frame( void );		// every editor frame: keeps the test monster burning
 void		StudioGpuFx_Release( void );		// leaving Studio: the test effects go
 void		StudioGpuFx_Shutdown( void );
-// End of Code Modification - Studio GPU Effects
 
 // an ImGui text field, or a text box when multiline, that edits an idStr of any length (StudioPreview.cpp)
 bool		Studio_InputString( const char *label, idStr &value, bool multiline = false, float height = 0.0f, int imguiInputTextFlags = 0 );
 
-// End of Code Modification - Studio Editor
 
 #endif /* !__STUDIO_LOCAL_H__ */

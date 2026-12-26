@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor (whole file)
 // Studio's material editor: create new materials and change existing ones, with a live preview
 // rendered by the engine. The material's source text is what gets edited: the Form view turns it into
 // fields (keywords, flags, stages with their images and options), the Text view shows it as written.

@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The game's half of the crash reports, see
+// The game's half of the crash reports, see
 // sys/crash_public.h for the design and sys/win32/win_crash.cpp for the watcher that writes them.
 
 #include "sys/platform.h"
@@ -341,4 +341,3 @@ void CrashReport_Shot( const unsigned char *rgba, int rowPitch, int width, int h
 	crs->shotCount = crs->shotCount + 1;
 }
 
-// End of Code Modification - Crash Reports

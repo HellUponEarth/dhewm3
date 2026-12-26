@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
 // Studio editor: editor mode state, ImGui panels, 3D and grid views, gizmos and play-testing.
 
 #include "framework/studio/Studio.h"
@@ -75,14 +74,13 @@ bool Studio_PlaytestKey( bool isF8 ) { return false; }
 static idCVar studio_fov( "studio_fov", "90", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: horizontal field of view of the 3D view", 40.0f, 140.0f );
 static idCVar studio_cameraSpeed( "studio_cameraSpeed", "400", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT, "Studio editor: fly speed of the 3D camera in units per second", 10.0f, 10000.0f );
 static idCVar studio_unlitMaterial( "studio_unlitMaterial", "lights/ambientLight", CVAR_SYSTEM | CVAR_ARCHIVE, "Studio editor: light material used to light the scene evenly in Unlit mode" );
-// Code Modification - Studio Map Loading: building a big map in one frame blocked the window for as long as
+// building a big map in one frame blocked the window for as long as
 // its textures took to load (about a minute with the remaster's upscaled textures), so Windows showed it as not
 // responding and nothing told the user what was happening. 0 = the original single-frame build.
 static idCVar studio_loadFrameTime( "studio_loadFrameTime", "100", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: an opened map loads its textures as one batch, then builds its entities this many milliseconds "
 	"per frame, with a progress window; 0 = the original build of the whole map in one frame", 0, 1000 );
-// End of Code Modification - Studio Map Loading
-// Code Modification - Studio Light Budget: the editor's world has no portals, so without a limit every light
+// the editor's world has no portals, so without a limit every light
 // of a level (hundreds) was drawn with its shadows every frame, which stalled the GPU for seconds per frame
 static idCVar studio_lightRange( "studio_lightRange", "4096", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_FLOAT,
 	"Studio editor: lights whose volume is farther from the camera than this aren't drawn; 0 = no limit. "
@@ -91,11 +89,9 @@ static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARC
 	"Studio editor: how many lights nearest the camera the 3D view draws; 0 = all of them (the original behavior)", 0, 4096 );
 static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
-// End of Code Modification - Studio Light Budget
-// Code Modification - Studio Exit: the user wants Exit to close the program, not to fall back to the game's menu
+// the user wants Exit to close the program, not to fall back to the game's menu
 static idCVar studio_exitQuits( "studio_exitQuits", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
 	"Studio editor: Exit quits the program (1) or goes back to the game's main menu (0, the original behavior)" );
-// End of Code Modification - Studio Exit
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -237,7 +233,7 @@ struct studioDrag_t {
 	idList<studioCompMove_t> compItems;
 	idList<idVec3>		faceNormals;	// entity-space normal of each selected face at the start
 	idVec3				lastDelta;
-	idVec3				startSize;		// Code Modification - Studio Editor: selection size along the gizmo axes, for grid-snapped scaling
+	idVec3				startSize;		// selection size along the gizmo axes, for grid-snapped scaling
 };
 
 struct studioMessage_t {
@@ -366,14 +362,13 @@ public:
 	bool				liquidPreview;
 	idRandom			fxRandom;
 
-	// Code Modification - Studio Map Loading: an opened map is built over several frames
+	// an opened map is built over several frames
 	bool				loading;
 	int					loadStartTime;
 	idStrList			loadMaterials;	// the materials the map's brushes and patches use
 	int					loadMaterialIndex;
 	bool				loadImagesShown;
 	int					loadEntitiesLeft;
-	// End of Code Modification - Studio Map Loading
 
 						studioEditor( void );
 
@@ -430,14 +425,12 @@ studioEditor::studioEditor( void ) {
 	localSpace = false;
 	gridPower = 3;
 	snap = true;
-	rotateSnap = 0.0f;	// Code Modification - Studio Editor: 0 = the grid size in degrees
-	// Code Modification - Studio Map Loading
+	rotateSnap = 0.0f;	// 0 = the grid size in degrees
 	loading = false;
 	loadStartTime = 0;
 	loadMaterialIndex = 0;
 	loadImagesShown = false;
 	loadEntitiesLeft = 0;
-	// End of Code Modification - Studio Map Loading
 	lit = true;
 	fourViews = false;
 	leftWidth = 260.0f;
@@ -541,7 +534,7 @@ void studioEditor::Message( bool error, const char *fmt, ... ) {
 	}
 }
 
-// Code Modification - Studio Material and FX Editors: what the editors use from the main editor
+// what the editors use from the main editor
 static void ApplyMaterial( const char *material );
 static void PlaceAsset( int kind, const char *name );
 
@@ -557,7 +550,6 @@ void Studio_Message( bool error, const char *fmt, ... ) {
 		common->Printf( "Studio: %s\n", text );
 	}
 }
-// End of Code Modification - Studio Material and FX Editors
 
 /*
 ===============================================================================
@@ -1537,7 +1529,7 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 	d.pivot = pivot;
 	d.gizmoAxis = axis;
 	d.startMouse = mouse;
-	// Code Modification - Studio Editor: the selection's size along each gizmo axis (its world box
+	// the selection's size along each gizmo axis (its world box
 	// measured along the axis), so scaling can snap the new size to whole grid steps
 	{
 		const idBounds sb = SelectionBounds();
@@ -1549,7 +1541,6 @@ static void StartGizmoDrag( studioHandle_t handle, const ImVec2 &mouse ) {
 			}
 		}
 	}
-	// End of Code Modification - Studio Editor
 	if ( handle >= HANDLE_X && handle <= HANDLE_Z ) {
 		d.axisDir = axis[ handle - HANDLE_X ];
 	} else if ( handle >= HANDLE_YZ && handle <= HANDLE_XY ) {
@@ -1612,12 +1603,11 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			return;
 		}
 		float angle = RAD2DEG( idMath::ATan( ( a.Cross( b ) ) * d.axisDir, a * b ) );
-		// Code Modification - Studio Editor: rotateSnap 0 = snap to the grid size in degrees, like moves
+		// rotateSnap 0 = snap to the grid size in degrees, like moves
 		if ( fe->snap ) {
 			const float step = ( fe->rotateSnap > 0.0f ) ? fe->rotateSnap : grid;
 			angle = SnapValue( angle, step );
 		}
-		// End of Code Modification - Studio Editor
 		x.rotation = idRotation( vec3_origin, d.axisDir, angle ).ToMat3();
 	} else if ( d.tool == TOOL_SCALE ) {
 		x.type = XFORM_SCALE;
@@ -1628,25 +1618,23 @@ static void UpdateGizmoDrag( const ImVec2 &mouse ) {
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
-			// Code Modification - Studio Editor: with snap on, the size along the axis changes in
+			// with snap on, the size along the axis changes in
 			// whole grid steps (never below one step)
 			const float size = d.startSize[ d.handle - HANDLE_X ];
 			if ( fe->snap && size > 0.5f ) {
 				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
 			}
-			// End of Code Modification - Studio Editor
 			x.scale[ d.handle - HANDLE_X ] = factor;
 		} else {
 			float factor = 1.0f + ( d.startMouse.y - mouse.y ) * 0.01f;
 			if ( factor < 0.01f ) {
 				factor = 0.01f;
 			}
-			// Code Modification - Studio Editor: uniform scaling snaps the largest side to grid steps
+			// uniform scaling snaps the largest side to grid steps
 			const float size = Max( d.startSize.x, Max( d.startSize.y, d.startSize.z ) );
 			if ( fe->snap && size > 0.5f ) {
 				factor = Max( SnapValue( size * factor, grid ), grid ) / size;
 			}
-			// End of Code Modification - Studio Editor
 			x.scale.Set( factor, factor, factor );
 		}
 	} else {
@@ -2042,7 +2030,7 @@ static void ResetViewsToStart( void ) {
 	UpdateCameraAxis();
 }
 
-// Code Modification - Studio Map Loading: lists the materials of the map's brushes and patches, which
+// lists the materials of the map's brushes and patches, which
 // the loading frames then load (with their images) a few at a time before the scene is built
 static void BeginMapLoading( void ) {
 	fe->loadMaterials.Clear();
@@ -2175,7 +2163,6 @@ static void DrawMapLoading( void ) {
 	ImGui::TextDisabled( "%.0f s", ( Sys_Milliseconds() - fe->loadStartTime ) * 0.001f );
 	ImGui::End();
 }
-// End of Code Modification - Studio Map Loading
 
 static void AfterDocumentReplaced( void ) {
 	ClearSelection();
@@ -2190,7 +2177,7 @@ static void AfterDocumentReplaced( void ) {
 		}
 	}
 	ResetViewsToStart();
-	BeginMapLoading();	// Code Modification - Studio Map Loading
+	BeginMapLoading();
 }
 
 static bool LoadMap( const char *name ) {
@@ -2198,12 +2185,11 @@ static bool LoadMap( const char *name ) {
 		fe->Message( true, "couldn't open maps/%s.map", name );
 		return false;
 	}
-	// Code Modification - Studio Editor: the map's painting (stage 4)
+	// the map's painting (stage 4)
 	if ( !fe->paint.Load( fe->doc.mapName ) ) {
 		fe->Message( true, "couldn't read the painting of maps/%s (maps/%s.blendpaint)", fe->doc.mapName.c_str(), fe->doc.mapName.c_str() );
 	}
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "opened maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
@@ -2211,12 +2197,11 @@ static bool LoadMap( const char *name ) {
 
 static void NewMap( void ) {
 	fe->doc.New();
-	// Code Modification - Studio Editor: a new map starts unpainted (stage 4)
+	// a new map starts unpainted (stage 4)
 	fe->paint.Clear();
 	fe->paint.ClearUndo();
 	fe->paint.modified = false;
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
 	AfterDocumentReplaced();
 	fe->Message( false, "new map" );
 }
@@ -2226,12 +2211,11 @@ static bool SaveMap( const char *name ) {
 		fe->Message( true, "couldn't save maps/%s.map", name );
 		return false;
 	}
-	// Code Modification - Studio Editor: the painting goes next to the map (stage 4)
+	// the painting goes next to the map (stage 4)
 	if ( !fe->paint.Save( fe->doc.mapName ) ) {
 		fe->Message( true, "couldn't save the painting as maps/%s.blendpaint", fe->doc.mapName.c_str() );
 		return false;
 	}
-	// End of Code Modification - Studio Editor
 	fe->Message( false, "saved maps/%s.map", fe->doc.mapName.c_str() );
 	return true;
 }
@@ -2250,11 +2234,10 @@ static void EnterEditor( const char *mapToOpen ) {
 	// the editor owns the screen: no game, no menu
 	sessLocal.Stop();
 	fe->state = FS_EDITING;
-	// Code Modification - Studio Error Recovery: while editing, entityDefs are parsed without
+	// while editing, entityDefs are parsed without
 	// precaching their media (as for Radiant and the AAS compiler): loading a map's 2800 entities
 	// otherwise precached every model, anim and sound they name, and raised errors from that data
 	com_editors |= EDITOR_AAS;
-	// End of Code Modification - Studio Error Recovery
 	fe->scene.Init();
 	FreeAssetPreview();	// a level load may have purged its model
 	// level loads purge models and images the editor's render world pointed at: rebuild everything
@@ -2277,14 +2260,12 @@ static void EnterEditor( const char *mapToOpen ) {
 	} else if ( fromPlaytest ) {
 		fe->Message( false, "back from the play-test" );
 	}
-	// Code Modification - Studio Editor: a level load replaced the renderer's painting; splats were
+	// a level load replaced the renderer's painting; splats were
 	// on render entities that are gone now
 	PushPaintAll();
-	// End of Code Modification - Studio Editor
-	// Code Modification - Studio Map Loading: back from a play-test the whole map is rebuilt (the level load
+	// back from a play-test the whole map is rebuilt (the level load
 	// purged its models and images), which goes through the loading frames like an opened map
 	BeginMapLoading();
-	// End of Code Modification - Studio Map Loading
 	D3::ImGuiHooks::OpenWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 }
 
@@ -2294,7 +2275,7 @@ static void ExitEditor( void ) {
 	}
 	EndDrag();
 	fe->state = FS_CLOSED;
-	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery
+	com_editors &= ~EDITOR_AAS;
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	if ( fe->unlitLight >= 0 && fe->scene.world ) {
@@ -2302,16 +2283,14 @@ static void ExitEditor( void ) {
 	}
 	fe->unlitLight = -1;
 	FreeAssetPreview();
-	// Code Modification - Studio Material and FX Editors: their render worlds go, their edits stay
+	// their render worlds go, their edits stay
 	StudioMaterialEditor_ReleasePreview();
 	StudioFxEditor_ReleasePreview();
-	// End of Code Modification - Studio Material and FX Editors
-	StudioGpuFx_Release();	// Code Modification - Studio GPU Effects
-	// Code Modification - Studio Editor: the game draws without the editor's painting and ripples
+	StudioGpuFx_Release();
+	// the game draws without the editor's painting and ripples
 	R_LiquidRipples_SetPreviewWorld( NULL );
 	R_BlendLayers_SetVolume( NULL );
 	fe->painting = false;
-	// End of Code Modification - Studio Editor
 	fe->scene.Shutdown();
 	sessLocal.StartMenu();
 }
@@ -2362,7 +2341,7 @@ static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 	fe->playMap.Clear();
 
 	fe->state = FS_PLAYTEST;
-	com_editors &= ~EDITOR_AAS;	// Code Modification - Studio Error Recovery: the game precaches as usual
+	com_editors &= ~EDITOR_AAS;	// the game precaches as usual
 	D3::ImGuiHooks::CloseWindow( D3::ImGuiHooks::D3_ImGuiWin_Studio );
 	fe->scene.FreeAll( fe->doc );
 	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, va( "map \"%s\"\n", map.c_str() ) );
@@ -2374,7 +2353,7 @@ static void StudioPlayBuilt_f( const idCmdArgs &args ) {
 
 static void RequestAction( int action, const char *map = NULL ) {
 	fe->pendingMap = map ? map : "";
-	if ( fe->doc.modified || fe->paint.modified ) {	// Code Modification - Studio Editor: unsaved painting counts too
+	if ( fe->doc.modified || fe->paint.modified ) {	// unsaved painting counts too
 		fe->pendingAction = action;
 		fe->openPopupRequest[ POPUP_DISCARD ] = true;
 		return;
@@ -2389,10 +2368,9 @@ static void RequestAction( int action, const char *map = NULL ) {
 				fe->openPopupRequest[ POPUP_OPEN ] = true;
 			}
 			break;
-		// Code Modification - Studio Exit: the user's Exit (after the unsaved-changes question) runs from the
+		// the user's Exit (after the unsaved-changes question) runs from the
 		// command buffer, outside the editor's ImGui frame, and quits the game unless studio_exitQuits is 0
 		case ACTION_EXIT:	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio_leave\n" ); break;
-		// End of Code Modification - Studio Exit
 	}
 }
 
@@ -3733,7 +3711,6 @@ static void DrawMaterials( void ) {
 	if ( ImGui::Button( "Apply to selection" ) ) {
 		ApplyMaterial( studio_defaultMaterial.GetString() );
 	}
-	// Code Modification - Studio Material and FX Editors
 	ImGui::SameLine();
 	if ( ImGui::Button( "Edit" ) ) {
 		StudioMaterialEditor_Open( studio_defaultMaterial.GetString() );
@@ -3745,7 +3722,6 @@ static void DrawMaterials( void ) {
 	if ( ImGui::Button( "Material Editor" ) ) {
 		StudioMaterialEditor_Open( NULL );
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	ImGui::SameLine();
 	ImGui::TextDisabled( "%s", studio_defaultMaterial.GetString() );
 
@@ -3783,7 +3759,7 @@ static void DrawMaterials( void ) {
 				if ( hovered ) {
 					ImGui::SetTooltip( "%s\nClick to pick, double-click to apply to the selection", name );
 				}
-				// Code Modification - Studio Material and FX Editors: right-click opens the material in the editor
+				// right-click opens the material in the editor
 				if ( ImGui::BeginPopupContextItem( "##matmenu" ) ) {
 					if ( ImGui::MenuItem( "Edit in Material Editor" ) ) {
 						StudioMaterialEditor_Open( name );
@@ -3793,7 +3769,6 @@ static void DrawMaterials( void ) {
 					}
 					ImGui::EndPopup();
 				}
-				// End of Code Modification - Studio Material and FX Editors
 				ImDrawList *dl = ImGui::GetWindowDrawList();
 				const ImVec2 end = pos + ImVec2( fe->thumbSize, fe->thumbSize );
 				if ( ImGui::IsItemVisible() ) {
@@ -3840,7 +3815,7 @@ static void DrawMaterials( void ) {
 */
 
 static void DrawBrushToolOverlay( int view, const studioRect_t &r, ImDrawList *dl ) {
-	DrawPaintOverlay( view, dl );	// Code Modification - Studio Editor: stage 4 brush circle
+	DrawPaintOverlay( view, dl );	// stage 4 brush circle
 	// selected faces: tinted and outlined
 	if ( fe->editMode == MODE_FACE ) {
 		const ImDrawListFlags oldFlags = dl->Flags;
@@ -4556,14 +4531,13 @@ static void DrawPaintToolbar( void ) {
 
 // a left press with the draw or clip tool; returns true when the tool took it
 static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse ) {
-	// Code Modification - Studio Editor: stage 4 tools work on surfaces in the 3D view
+	// stage 4 tools work on surfaces in the 3D view
 	if ( fe->tool == TOOL_PAINT ) {
 		return PaintToolPress( view, mouse );
 	}
 	if ( fe->tool == TOOL_FX ) {
 		return FxToolPress( view, mouse );
 	}
-	// End of Code Modification - Studio Editor
 	if ( fe->tool == TOOL_DRAW ) {
 		DrawToolPress( view, r, mouse );
 		return true;
@@ -4578,13 +4552,12 @@ static bool BrushToolPress( int view, const studioRect_t &r, const ImVec2 &mouse
 // follows a draw or clip-point drag in its view; a press that didn't move selects like a click
 static void BrushToolUpdate( int view, const studioRect_t &r, const ImVec2 &mouse ) {
 	ImGuiIO &io = ImGui::GetIO();
-	// Code Modification - Studio Editor: stage 4 brush circle and paint strokes
+	// stage 4 brush circle and paint strokes
 	if ( fe->tool == TOOL_PAINT || fe->tool == TOOL_FX ) {
 		PaintToolUpdate( view, r, mouse );
 		return;
 	}
 	fe->paintHoverValid = false;
-	// End of Code Modification - Studio Editor
 	if ( fe->drawing && fe->drawView == view ) {
 		if ( ImGui::IsMouseDown( ImGuiMouseButton_Left ) ) {
 			DrawToolUpdate( r, mouse );
@@ -5269,7 +5242,6 @@ static void PlaceAsset( int kind, const char *name ) {
 	fe->doc.EndChange();
 }
 
-// Code Modification - Studio Material and FX Editors
 const char *Studio_PickedMaterial( void ) {
 	return studio_defaultMaterial.GetString();
 }
@@ -5296,7 +5268,6 @@ void Studio_PlaceParticle( const char *name ) {
 	}
 }
 
-// Code Modification - Studio GPU Effects
 idRenderWorld *Studio_SceneWorld( void ) {
 	return ( fe && Studio_IsEditing() ) ? fe->scene.world : NULL;
 }
@@ -5320,7 +5291,6 @@ idVec3 Studio_TestEffectPoint( bool onFloor ) {
 	}
 	return p;
 }
-// End of Code Modification - Studio GPU Effects
 
 // particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
 void Studio_ParticleChanged( const char *name ) {
@@ -5341,7 +5311,6 @@ void Studio_ParticleChanged( const char *name ) {
 		fe->previewModel.Clear();
 	}
 }
-// End of Code Modification - Studio Material and FX Editors
 
 static void PlayAssetSound( const char *name ) {
 	if ( !sessLocal.menuSoundWorld ) {
@@ -5399,14 +5368,12 @@ static void DrawAssetPreview( void ) {
 		if ( ImGui::Button( fe->assetKind == ASSET_PREFAB ? "Insert" : "Place" ) ) {
 			PlaceAsset( fe->assetKind, name );
 		}
-		// Code Modification - Studio Material and FX Editors
 		if ( fe->assetKind == ASSET_PARTICLE ) {
 			ImGui::SameLine();
 			if ( ImGui::Button( "Edit in FX Editor" ) ) {
 				StudioFxEditor_Open( name );
 			}
 		}
-		// End of Code Modification - Studio Material and FX Editors
 	}
 	ImGui::EndGroup();
 }
@@ -5917,7 +5884,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::SetTooltip( "%s", modeTips[i] );
 		}
 	}
-	DrawPaintToolbar();	// Code Modification - Studio Editor: stage 4 tool options
+	DrawPaintToolbar();	// stage 4 tool options
 	if ( fe->tool == TOOL_DRAW ) {
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth( 90 );
@@ -5962,15 +5929,13 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 			ImGui::TextDisabled( "2 points in a grid view or 3 on surfaces" );
 		}
 	}
-	// Code Modification - Studio Editor: the toolbar has two rows (tools and their options, then
+	// the toolbar has two rows (tools and their options, then
 	// snapping, view and play), so tool options never push other controls under the Play buttons.
-	// Code Modification - Studio Toolbar Rows: the second row is placed directly. ImGui::NewLine() here
+	// the second row is placed directly. ImGui::NewLine() here
 	// added an empty text line, because the last option already ended the first row, and pushed the
 	// second row below the toolbar's height, under the panels.
 	ImGui::GetCurrentWindow()->DC.IsSameLine = false;	// a dangling SameLine() would keep the row
 	ImGui::SetCursorPosY( ImGui::GetStyle().WindowPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y );
-	// End of Code Modification - Studio Toolbar Rows
-	// End of Code Modification - Studio Editor
 	if ( ImGui::Button( fe->localSpace ? "Local" : "World" ) ) {
 		fe->localSpace = !fe->localSpace;
 	}
@@ -5994,7 +5959,7 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth( 60 );
-	// Code Modification - Studio Editor: "Grid" (0) snaps rotations to the grid size in degrees
+	// "Grid" (0) snaps rotations to the grid size in degrees
 	if ( ImGui::BeginCombo( "Angle", fe->rotateSnap > 0.0f ? va( "%g", fe->rotateSnap ) : "Grid" ) ) {
 		static const float angles[] = { 0, 1, 5, 15, 45, 90 };
 		for ( int i = 0; i < 6; i++ ) {
@@ -6007,7 +5972,6 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip( "Rotation snap in degrees while Snap is on. Grid uses the grid size, like moves and scaling" );
 	}
-	// End of Code Modification - Studio Editor
 	ImGui::SameLine();
 	bool texLock = studio_textureLock.GetBool();
 	if ( ImGui::Checkbox( "Texture lock", &texLock ) ) {
@@ -6024,11 +5988,10 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 
 	// play buttons on the right
 	const float playWidth = ImGui::CalcTextSize( "Play from camera" ).x + ImGui::CalcTextSize( "Play" ).x + ImGui::GetStyle().FramePadding.x * 4 + ImGui::GetStyle().ItemSpacing.x * 2;
-	// Code Modification - Studio Editor: right aligned, but never over the last control of the row
+	// right aligned, but never over the last control of the row
 	// (the cursor is already on the next line here, so measure from the last item instead)
 	const float rowEnd = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
 	ImGui::SameLine( Max( rowEnd, ImGui::GetWindowWidth() - playWidth - ImGui::GetStyle().WindowPadding.x ) );
-	// End of Code Modification - Studio Editor
 	ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.20f, 0.45f, 0.22f, 1.0f ) );
 	ImGui::PushStyleColor( ImGuiCol_ButtonHovered, ImVec4( 0.26f, 0.58f, 0.28f, 1.0f ) );
 	if ( ImGui::Button( "Play" ) ) {
@@ -6388,7 +6351,7 @@ static void DrawInspector( void ) {
 }
 
 static void CollectEntityClasses( void ) {
-	// Code Modification - Studio Error Recovery: collected once, even when some defs fail to parse
+	// collected once, even when some defs fail to parse
 	// (an empty list used to start the whole parse again every frame)
 	static int collectedCount = -1;
 	const int num = declManager->GetNumDecls( DECL_ENTITYDEF );
@@ -6396,9 +6359,8 @@ static void CollectEntityClasses( void ) {
 		return;
 	}
 	collectedCount = num;
-	// End of Code Modification - Studio Error Recovery
 	for ( int i = 0; i < num; i++ ) {
-		// Code Modification - Studio Error Recovery: a def that raises an error is left out of the palette
+		// a def that raises an error is left out of the palette
 		const idDeclEntityDef *def = NULL;
 		try {
 			def = static_cast<const idDeclEntityDef *>( declManager->DeclByIndex( DECL_ENTITYDEF, i, true ) );
@@ -6406,7 +6368,6 @@ static void CollectEntityClasses( void ) {
 			fe->Message( true, "entity class %d left out of the palette: %s", i, ex.error );
 			def = NULL;
 		}
-		// End of Code Modification - Studio Error Recovery
 		if ( !def ) {
 			continue;
 		}
@@ -6517,7 +6478,7 @@ static void DrawMenuBar( void ) {
 			fe->openPopupRequest[ POPUP_SAVEAS ] = true;
 		}
 		ImGui::Separator();
-		if ( ImGui::MenuItem( studio_exitQuits.GetBool() ? "Exit" : "Exit editor" ) ) {	// Code Modification - Studio Exit
+		if ( ImGui::MenuItem( studio_exitQuits.GetBool() ? "Exit" : "Exit editor" ) ) {
 			RequestAction( ACTION_EXIT );
 		}
 		ImGui::EndMenu();
@@ -6673,7 +6634,7 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// Code Modification - Studio Editor: stage 4
+	// stage 4
 	if ( ImGui::BeginMenu( "Paint" ) ) {
 		if ( ImGui::MenuItem( "Paint tool", "P", fe->tool == TOOL_PAINT ) ) {
 			fe->tool = TOOL_PAINT;
@@ -6705,7 +6666,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// End of Code Modification - Studio Editor
 	if ( ImGui::BeginMenu( "Build" ) ) {
 		if ( ImGui::MenuItem( "Play", "Ctrl+P" ) ) {
 			StartPlaytest( false );
@@ -6721,7 +6681,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// Code Modification - Studio Material and FX Editors
 	if ( ImGui::BeginMenu( "Tools" ) ) {
 		if ( ImGui::MenuItem( "Material Editor", NULL, StudioMaterialEditor_IsOpen() ) ) {
 			StudioMaterialEditor_Open( NULL );
@@ -6735,7 +6694,6 @@ static void DrawMenuBar( void ) {
 		}
 		ImGui::EndMenu();
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	if ( ImGui::BeginMenu( "Help" ) ) {
 		if ( ImGui::MenuItem( "Controls" ) ) {
 			fe->openPopupRequest[ POPUP_HELP ] = true;
@@ -6853,7 +6811,7 @@ static void DrawPopups( void ) {
 		ImGui::SameLine();
 		if ( ImGui::Button( "Discard changes" ) ) {
 			fe->doc.modified = false;
-			fe->paint.modified = false;	// Code Modification - Studio Editor
+			fe->paint.modified = false;
 			go = true;
 			ImGui::CloseCurrentPopup();
 		}
@@ -6928,20 +6886,18 @@ static void HandleShortcuts( void ) {
 	if ( io.WantTextInput || fe->flying || console->Active() || ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) ) {
 		return;
 	}
-	// Code Modification - Studio Material and FX Editors: their own Ctrl+Z / Ctrl+S work on what they edit
+	// their own Ctrl+Z / Ctrl+S work on what they edit
 	if ( StudioMaterialEditor_HasFocus() || StudioFxEditor_HasFocus() ) {
 		return;
 	}
-	// End of Code Modification - Studio Material and FX Editors
 	const bool ctrl = io.KeyCtrl;
 	if ( ctrl ) {
-		// Code Modification - Studio Editor: with the paint tool, undo / redo take back paint strokes
+		// with the paint tool, undo / redo take back paint strokes
 		if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
 			PaintUndo( io.KeyShift );
 		} else if ( fe->tool == TOOL_PAINT && ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
 			PaintUndo( true );
 		} else
-		// End of Code Modification - Studio Editor
 		if ( ImGui::IsKeyPressed( ImGuiKey_Z, false ) ) {
 			DoUndo( io.KeyShift );
 		} else if ( ImGui::IsKeyPressed( ImGuiKey_Y, false ) ) {
@@ -6991,12 +6947,11 @@ static void HandleShortcuts( void ) {
 		fe->tool = TOOL_DRAW;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_X, false ) ) {
 		fe->tool = TOOL_CLIP;
-	// Code Modification - Studio Editor: stage 4 tools
+	// stage 4 tools
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_P, false ) ) {
 		fe->tool = TOOL_PAINT;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_G, false ) ) {
 		fe->tool = TOOL_FX;
-	// End of Code Modification - Studio Editor
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_1, false ) ) {
 		fe->editMode = MODE_OBJECT;
 	} else if ( ImGui::IsKeyPressed( ImGuiKey_2, false ) ) {
@@ -7093,30 +7048,26 @@ bool Studio_PlaytestKey( bool isF8 ) {
 	return true;
 }
 
-// Code Modification - Studio Error Recovery: the frame's UI, wrapped by Studio_DrawUI
+// the frame's UI, wrapped by Studio_DrawUI
 static void DrawUIFrame( void ) {
 	PushStudioStyle();
 
 	// bring the render world up to date first, so the overlays use fresh bounds
-	// Code Modification - Studio Map Loading: an opened map loads over several frames
+	// an opened map loads over several frames
 	if ( fe->loading ) {
 		StepMapLoading();
 	} else {
 		fe->scene.Sync( fe->doc, fe->hiddenLayers );
 	}
-	// End of Code Modification - Studio Map Loading
-	StudioGpuFx_Frame();	// Code Modification - Studio GPU Effects
-	// Code Modification - Studio Light Budget
+	StudioGpuFx_Frame();
 	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
 		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
-	// End of Code Modification - Studio Light Budget
 	for ( int i = 0; i < fe->scene.errors.Num(); i++ ) {
 		fe->Message( true, "%s", fe->scene.errors[i].c_str() );
 	}
 	fe->scene.errors.Clear();
-	// Code Modification - Studio Editor: the ripple field runs in the editor's world only while previewed
+	// the ripple field runs in the editor's world only while previewed
 	R_LiquidRipples_SetPreviewWorld( fe->liquidPreview ? fe->scene.world : NULL );
-	// End of Code Modification - Studio Editor
 
 	DrawMenuBar();
 	HandleShortcuts();
@@ -7124,9 +7075,8 @@ static void DrawUIFrame( void ) {
 	const ImGuiViewport *vp = ImGui::GetMainViewport();
 	const ImVec2 work = vp->WorkPos;
 	const ImVec2 workSize = vp->WorkSize;
-	// Code Modification - Studio Editor: two toolbar rows
+	// two toolbar rows
 	const float toolbarH = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y * 2.0f;
-	// End of Code Modification - Studio Editor
 	DrawToolbar( work, ImVec2( workSize.x, toolbarH ) );
 
 	const float top = work.y + toolbarH;
@@ -7182,12 +7132,11 @@ static void DrawUIFrame( void ) {
 				DrawAssets();
 				ImGui::EndTabItem();
 			}
-			// Code Modification - Studio Editor: stage 4
+			// stage 4
 			if ( ImGui::BeginTabItem( "Paint" ) ) {
 				DrawPaintPanel();
 				ImGui::EndTabItem();
 			}
-			// End of Code Modification - Studio Editor
 			if ( ImGui::BeginTabItem( "Messages" ) ) {
 				DrawMessages();
 				ImGui::EndTabItem();
@@ -7271,16 +7220,13 @@ static void DrawUIFrame( void ) {
 	}
 	ImGui::End();
 
-	// Code Modification - Studio Material and FX Editors: floating windows over the panels
+	// floating windows over the panels
 	StudioMaterialEditor_Draw();
 	StudioFxEditor_Draw();
-	// End of Code Modification - Studio Material and FX Editors
 
-	// Code Modification - Studio Map Loading
 	if ( fe->loading ) {
 		DrawMapLoading();
 	}
-	// End of Code Modification - Studio Map Loading
 	DrawPopups();
 	PopStudioStyle();
 }
@@ -7302,11 +7248,10 @@ void Studio_DrawUI( void ) {
 	ImGuiErrorRecoveryState recovery;
 	ImGui::ErrorRecoveryStoreState( &recovery );
 	const int savedEditors = com_editors;
-	// Code Modification - Studio Error Recovery: EDITOR_AAS as well, so entityDefs the editor parses
+	// EDITOR_AAS as well, so entityDefs the editor parses
 	// (the class palette parses all of them) don't precache every model, anim and sound they name
 	// through game->CacheDictionaryMedia: that took minutes and raised errors from unrelated data
 	com_editors |= EDITOR_GUI | EDITOR_AAS;
-	// End of Code Modification - Studio Error Recovery
 	static int failedFrames = 0;
 	try {
 		DrawUIFrame();
@@ -7329,15 +7274,13 @@ void Studio_DrawUI( void ) {
 		}
 	}
 	com_editors = savedEditors;
-	// Code Modification - Studio Exit: leaving the editor in this frame cleared EDITOR_AAS, and restoring the
+	// leaving the editor in this frame cleared EDITOR_AAS, and restoring the
 	// flags saved at the frame's start put it back. On Windows a com_editors flag outside the editor stops
 	// idSessionLocal::UpdateScreen from drawing, so the game window froze after Exit.
 	if ( !Studio_IsEditing() ) {
 		com_editors &= ~EDITOR_AAS;
 	}
-	// End of Code Modification - Studio Exit
 }
-// End of Code Modification - Studio Error Recovery
 
 /*
 ================
@@ -7354,19 +7297,17 @@ void Studio_DrawScene( void ) {
 	}
 	// the asset preview renders into a corner first; the editor's own frame then covers it
 	RenderAssetPreview();
-	// Code Modification - Studio Material and FX Editors: their previews are captured the same way
+	// their previews are captured the same way
 	StudioMaterialEditor_RenderPreview();
 	StudioFxEditor_RenderPreview();
-	// End of Code Modification - Studio Material and FX Editors
 	renderSystem->SetColor4( 0.07f, 0.075f, 0.085f, 1.0f );
 	renderSystem->DrawStretchPic( 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, declManager->FindMaterial( "_white" ) );
 	renderSystem->SetColor4( 1.0f, 1.0f, 1.0f, 1.0f );
 
-	// Code Modification - Studio Map Loading: a half built map isn't worth the time its frames would take
+	// a half built map isn't worth the time its frames would take
 	if ( fe->loading ) {
 		return;
 	}
-	// End of Code Modification - Studio Map Loading
 	const studioRect_t &r = fe->cam.rect;
 	const ImVec2 display = ImGui::GetIO().DisplaySize;
 	if ( !fe->scene.world || r.Width() < 8.0f || r.Height() < 8.0f || display.x < 1.0f || display.y < 1.0f ) {
@@ -7422,11 +7363,9 @@ void Studio_Shutdown( void ) {
 	}
 	fe->state = FS_CLOSED;
 	FreeAssetPreview();
-	// Code Modification - Studio Material and FX Editors
 	StudioMaterialEditor_Shutdown();
 	StudioFxEditor_Shutdown();
-	// End of Code Modification - Studio Material and FX Editors
-	StudioGpuFx_Shutdown();	// Code Modification - Studio GPU Effects
+	StudioGpuFx_Shutdown();
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;
@@ -7453,7 +7392,6 @@ static void Studio_f( const idCmdArgs &args ) {
 	EnterEditor( map );
 }
 
-// Code Modification - Studio Exit
 static void StudioLeave_f( const idCmdArgs &args ) {
 	if ( !fe || fe->state != FS_EDITING ) {
 		return;
@@ -7465,7 +7403,6 @@ static void StudioLeave_f( const idCmdArgs &args ) {
 		ExitEditor();
 	}
 }
-// End of Code Modification - Studio Exit
 
 static void StudioExit_f( const idCmdArgs &args ) {
 	if ( fe && fe->state == FS_EDITING ) {
@@ -7479,9 +7416,8 @@ void Studio_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "studio", Studio_f, CMD_FL_TOOL, "opens the Studio level editor (optionally with a map: studio <name>), or returns to it from a play-test", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "studio_exit", StudioExit_f, CMD_FL_TOOL, "leaves the Studio level editor" );
 	cmdSystem->AddCommand( "studio_playBuilt", StudioPlayBuilt_f, CMD_FL_TOOL, "used by Studio's Play button after dmap: starts the compiled map" );
-	cmdSystem->AddCommand( "studio_leave", StudioLeave_f, CMD_FL_TOOL, "used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)" );	// Code Modification - Studio Exit
+	cmdSystem->AddCommand( "studio_leave", StudioLeave_f, CMD_FL_TOOL, "used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)" );
 }
 
 #endif // ImGui available
 
-// End of Code Modification - Studio Editor

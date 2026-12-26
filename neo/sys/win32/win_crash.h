@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The Windows only parts of sys/crash_public.h.
+// The Windows only parts of sys/crash_public.h.
 
 #ifndef __WIN_CRASH_H__
 #define __WIN_CRASH_H__
@@ -36,6 +36,5 @@ bool	Sys_CrashWatcherMain( void );
 // the game ends on purpose, no report about that
 void	Sys_CrashCleanExit( void );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__WIN_CRASH_H__ */

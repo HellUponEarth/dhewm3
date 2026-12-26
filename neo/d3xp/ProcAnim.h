@@ -27,7 +27,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "anim/Anim.h"
 
-// Code Modification - Procedural Animation: Layer of procedural motion on top of the authored animations.
+// Layer of procedural motion on top of the authored animations.
 
 /*
 ===============================================================================
@@ -94,6 +94,5 @@ private:
 	idAngles				JointAngles( float flinchFrac, float breathFrac, float leanFrac ) const;
 };
 
-// End of Code Modification - Procedural Animation
 
 #endif /* !__GAME_PROCANIM_H__ */

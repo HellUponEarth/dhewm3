@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Texture Relief /////////////////////////////////////////////////////////////////
 /*
 ================================================================================================
 
@@ -93,11 +92,10 @@ typedef struct {
 	float		uniformDistance;	// props: the whole mesh is made for this distance, camera and reuseRadius don't matter
 	const float *	solid;			// props: triangles of the whole model (9 floats each), to find how thick its parts are
 	int			numSolidTris;
-	// Code Modification - Relief Contact Fix: the opaque world triangles around the surface (9 floats each, in its space). Without
+	// the opaque world triangles around the surface (9 floats each, in its space). Without
 	// them a poster 0.25 units in front of a wall sank through the wall, and the wall sank away under picture frames.
 	const float *	others;
 	int			numOthers;
-	// End of Code Modification - Relief Contact Fix
 } reliefParms_t;
 
 typedef struct {
@@ -127,4 +125,3 @@ reliefResult_t	Relief_BuildMesh( const reliefField_t &field, const reliefVert_t 
 					const reliefParms_t &parms, reliefMesh_t &out );
 
 #endif /* !__RELIEFMESH_H__ */
-// End of Code Modification - Texture Relief //////////////////////////////////////////////////////////

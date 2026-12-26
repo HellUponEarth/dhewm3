@@ -27,9 +27,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "ProcAnim.h"
 
-// Code Modification - Procedural Animation: See ProcAnim.h for the description.
+// See ProcAnim.h for the description.
 
-// Code Modification - Living Monsters: a new name (was g_proceduralAnim, off, which is saved in players' configs)
+// a new name (was g_proceduralAnim, off, which is saved in players' configs)
 static idCVar g_livingMonsters( "g_livingMonsters", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"procedural animation layer for monsters (hit flinch, breathing, leaning into turns); 0 = original animations only" );
 static idCVar g_procAnimFlinch( "g_procAnimFlinch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -258,4 +258,3 @@ void idProceduralAnim::Clear( idAnimator *animator, const idList<jointHandle_t> 
 	lean = 0.0f;
 }
 
-// End of Code Modification - Procedural Animation

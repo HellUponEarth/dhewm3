@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Original Doom 3: Whole file is new. See framework/OriginalDoom3.h.
+// See framework/OriginalDoom3.h.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
@@ -51,15 +51,15 @@ struct originalValue_t {
 static const originalValue_t originalValues[] = {
 	// --- gore ---
 	{ "g_gore", "0" },
-	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
-	{ "g_tear", "0" },	// Code Modification - Flesh Tearing
+	{ "g_bloodFluid", "0" },
+	{ "g_tear", "0" },
 	{ "g_guts", "0" },
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },
 
 	// --- gameplay ---
 	{ "g_oneHeadshotKill", "0" },
-	{ "g_bleedDamage", "0" },	// Code Modification - Bleed Damage
+	{ "g_bleedDamage", "0" },
 	{ "g_headshotScale", "1" },
 	{ "g_enemyDamageScale", "1" },
 	{ "g_pistolDamageScale", "1" },
@@ -81,12 +81,11 @@ static const originalValue_t originalValues[] = {
 	{ "g_aimAssist", "0" },
 	{ "g_physicsJolt", "0" },
 	{ "g_hitmarker", "0" },
-	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
+	// failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
 	{ "g_livingMonsters", "0" },
-	{ "g_aiThinkRate", "0" },	// Code Modification - Entity Component System: monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
+	{ "g_aiThinkRate", "0" },	// monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
-	// End of Code Modification - Scarier Visuals
 };
 
 bool Com_OriginalDoom3( void ) {

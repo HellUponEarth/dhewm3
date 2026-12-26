@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - PBR Direct Lighting: the shading model of PBR materials (pbrMap / pbrParms)
+// the shading model of PBR materials (pbrMap / pbrParms)
 // under lamps and the flashlight, shared by every interaction shader.
 
 #ifndef __PBRSHADING_H__
@@ -113,4 +113,3 @@ Engine 4"; the Khronos glTF 2.0 specification, Appendix B).
 	"}\n"
 
 #endif /* !__PBRSHADING_H__ */
-// End of Code Modification - PBR Direct Lighting

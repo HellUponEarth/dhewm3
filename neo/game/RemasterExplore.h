@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_REMASTEREXPLORE_H__
 #define __GAME_REMASTEREXPLORE_H__
 
-// Code Modification - Remaster Exploration: make searching the levels pay off, without editing
+// make searching the levels pay off, without editing
 // any level. Players who skip the lockers, cabinets and PDAs should be short on supplies.
 //
 //  * open pickups on the main path give g_pathSupplyScale of their ammo, health and armour; items
@@ -51,7 +51,7 @@ class idItem;
 class idPlayer;
 class idAI;
 
-extern idCVar g_defaultResources;	// Code Modification - Default Resources
+extern idCVar g_defaultResources;
 
 class idRemasterExplore {
 public:
@@ -76,6 +76,5 @@ public:
 
 	static void		ScaleBossHealth( idAI *ai );
 };
-// End of Code Modification - Remaster Exploration
 
 #endif /* !__GAME_REMASTEREXPLORE_H__ */

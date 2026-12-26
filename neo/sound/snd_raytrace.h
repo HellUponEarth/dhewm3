@@ -27,7 +27,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sound/snd_acoustics.h"
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 /*
 ===============================================================================
 
@@ -185,6 +184,5 @@ private:
 	float					lastEffect[16];
 };
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////
 
 #endif /* !__SND_RAYTRACE_H__ */

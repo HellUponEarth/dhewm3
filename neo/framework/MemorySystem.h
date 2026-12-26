@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Memory System: Whole file is new. Tagged allocations with per-system budgets, per-thread
+// Tagged allocations with per-system budgets, per-thread
 // frame (linear) allocators, per-thread small object pools and fixed capacity arrays sized at startup.
 
 #ifndef __FRAMEWORK_MEMORYSYSTEM_H__
@@ -213,6 +213,5 @@ private:
 	memTag_t		tag;
 };
 
-// End of Code Modification - Memory System
 
 #endif /* !__FRAMEWORK_MEMORYSYSTEM_H__ */

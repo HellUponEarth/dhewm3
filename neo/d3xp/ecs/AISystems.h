@@ -25,7 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_AISYSTEMS_H__
 #define __GAME_AISYSTEMS_H__
 
-// Code Modification - Entity Component System: Whole file is new.
 
 /*
 ===============================================================================
@@ -100,6 +99,5 @@ float						AISystems_FullRateDistance( void );	// g_aiThinkFullDistance
 void						AISystems_CountTurn( aiTurnReason_t reason );
 bool						AISystems_BatchSteering( void );
 
-// End of Code Modification - Entity Component System
 
 #endif /* !__GAME_AISYSTEMS_H__ */

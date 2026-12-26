@@ -32,7 +32,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Horror.h"
 
-// Code Modification - Horror Director: Whole file is new. See Horror.h for the description.
+// See Horror.h for the description.
 // Cost: one walk over the active entities every 0.1 s, one over all entities when a lamp is picked.
 
 static idCVar g_lampFailures( "g_lampFailures", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -319,4 +319,3 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	}
 }
 
-// End of Code Modification - Horror Director

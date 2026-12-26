@@ -25,7 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_HORROR_H__
 #define __GAME_HORROR_H__
 
-// Code Modification - Horror Director: Whole file is new.
 
 /*
 ===============================================================================
@@ -84,6 +83,5 @@ private:
 
 extern idHorrorDirector		horrorDirector;
 
-// End of Code Modification - Horror Director
 
 #endif /* !__GAME_HORROR_H__ */

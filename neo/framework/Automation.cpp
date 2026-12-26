@@ -1,4 +1,3 @@
-// Code Modification - DarkRadiant Link: this whole file is new.
 #include "sys/platform.h"
 
 #ifdef _WIN32
@@ -433,4 +432,3 @@ void Automation_Shutdown( void ) {
 		listenSocket = INVALID_SOCKET;
 	}
 }
-// End of Code Modification - DarkRadiant Link

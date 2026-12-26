@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
 // Studio stage 2: brush geometry tools (convex hull rebuild for vertex/edge/face edits, clipping,
 // CSG subtract/hollow/merge, primitive shapes) and brush face texture alignment.
 // Everything here works on one convex brush in its entity's space and knows nothing about the UI.
@@ -561,4 +560,3 @@ bool Studio_MoveBrushPoints( const studioBrush &in, const idList<idVec3> &points
 	return Studio_BrushFromPoints( pts, &in, NULL, out );
 }
 
-// End of Code Modification - Studio Editor

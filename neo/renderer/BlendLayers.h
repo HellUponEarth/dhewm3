@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __BLENDLAYERS_H__
 #define __BLENDLAYERS_H__
 
-// Code Modification - Blend Layers: the painted weight volume of blend materials (tr_blendlayers.cpp),
+// the painted weight volume of blend materials (tr_blendlayers.cpp),
 // shared by the renderer and the level editor's paint tool.
 
 #include "idlib/bv/Bounds.h"
@@ -53,12 +53,10 @@ bool	R_BlendLayers_WriteFile( const char *fileName, const blendPaintVolume_t &vo
 void	R_BlendLayers_SetVolume( const blendPaintVolume_t *vol );	// NULL = no painting
 void	R_BlendLayers_UpdateVolume( const blendPaintVolume_t &vol, const int mins[3], const int maxs[3] );
 void	R_BlendLayers_LoadMapVolume( const char *mapName );
-// End of Code Modification - Blend Layers
 
-// Code Modification - Vulkan Renderer Stage 12: blend layers in the Vulkan material pass
+// blend layers in the Vulkan material pass
 struct drawSurf_s;
 const blendPaintVolume_t *	R_BlendLayers_ActiveVolume( int *generation );	// NULL: r_blendLayers off or no painting
 bool	R_BlendLayers_SurfaceInVolume( const struct drawSurf_s *surf );
-// End of Code Modification - Vulkan Renderer Stage 12
 
 #endif /* !__BLENDLAYERS_H__ */

@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. Structure-of-arrays math kernels that process 4 (SSE4.1)
+// Structure-of-arrays math kernels that process 4 (SSE4.1)
 // or 8 (AVX2 + FMA) items per instruction, picked at runtime from what the CPU supports.
 
 #ifndef __MATH_SIMDSOA_H__
@@ -114,6 +114,5 @@ public:
 	static bool		Test( void ( *print )( const char *line ) );
 };
 
-// End of Code Modification - SIMD SoA Math
 
 #endif /* !__MATH_SIMDSOA_H__ */

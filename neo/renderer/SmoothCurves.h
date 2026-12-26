@@ -26,7 +26,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #define __SMOOTHCURVES_H__
 
 /*
-	Code Modification - Smooth Curves: round pipes and railings
+	Smooth curves: round pipes and railings
 
 	The level compiler turned the curves of the maps into very few flat facets: most pipes have eight sides, most railings
 	four. Their vertexes still have the normals of the true curve, so the missing points in between can be worked out when
@@ -40,6 +40,5 @@ class idRenderModel;
 
 // replaces the triangles of the model's curved surfaces by finer ones, before FinishSurfaces
 void	R_SmoothCurves( idRenderModel *model );
-// End of Code Modification - Smooth Curves
 
 #endif /* !__SMOOTHCURVES_H__ */

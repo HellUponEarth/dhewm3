@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: parser for the .fx effect format (see DeclEffect.h). The
+// parser for the .fx effect format (see DeclEffect.h). The
 // grammar was mapped from the shipped effect files: an effect holds named segments, a segment holds
 // timing keys and one particle block, and a particle block holds start / motion / end parameter
 // blocks whose values are picked from domains (point, line, box, sphere, cylinder, spiral).
@@ -763,4 +763,3 @@ void DeclEffect_Register( idDeclManager *manager ) {
 	}
 }
 
-// End of Code Modification - Quake 4 Effects

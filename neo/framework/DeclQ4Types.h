@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: the two small Quake 4 decl types the engine itself needs,
+// the two small Quake 4 decl types the engine itself needs,
 // written from the retail files (materials/types/*.mtt, lipsync/*.lipsync):
 //   materialType <name> { description "<text>" rgb r,g,b }
 //   lipSync <name> { description "<text>" text "#str_..." visemes "<language>" "<viseme string>" ... }
@@ -144,4 +144,3 @@ typedef struct {
 
 #endif // !__DECLQ4TYPES_H__
 
-// End of Code Modification - Quake 4 Support

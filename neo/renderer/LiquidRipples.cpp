@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Liquid Ripples (whole file) ////////////////////////////////////////////////
 //
 // The interactive water of r_liquidSim 1 only moves func_liquid models, and Doom 3's lava, slime
 // and water are ordinary world brushes. This adds one world space ripple field around the viewer
@@ -94,7 +93,7 @@ static struct {
 	int						numRects;
 	int						rectsView;			// tr.viewCount the rects belong to
 	idList<liquidTrack_t>	tracks;				// by entityDef index
-	const idRenderWorld *	previewWorld;		// Code Modification - Studio Editor: editor world that may run the field
+	const idRenderWorld *	previewWorld;		// editor world that may run the field
 	float					env[4];				// world xy -> texture uv: scale x, scale y, offset x, offset y
 } lr;
 
@@ -383,7 +382,7 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 		return;
 	}
 	const idRenderWorldLocal *world = static_cast<const idRenderWorldLocal *>( viewDef->renderWorld );
-	// Code Modification - Studio Editor: the editor's liquid preview runs the field in its own world
+	// the editor's liquid preview runs the field in its own world
 	// (no map name) and without the interactive water switch.
 	const bool preview = ( lr.previewWorld != NULL && viewDef->renderWorld == lr.previewWorld );
 	if ( ( world->mapName.Length() == 0 && !preview ) || lr.frameCount == tr.frameCount ) {
@@ -392,7 +391,6 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 	lr.frameCount = tr.frameCount;
 
 	if ( ( !preview && cvarSystem->GetCVarInteger( "r_liquidSim" ) != 1 ) || !r_liquidRipples.GetBool() ) {
-	// End of Code Modification - Studio Editor
 		LR_UploadFlat();
 		return;
 	}
@@ -440,7 +438,6 @@ void R_LiquidRipples_Update( viewDef_t *viewDef ) {
 	LR_Upload();
 }
 
-// Code Modification - Studio Editor
 /*
 ====================
 R_LiquidRipples_SetPreviewWorld / R_LiquidRipples_Splash
@@ -460,12 +457,11 @@ void R_LiquidRipples_Splash( const idVec3 &pos, float radius, float amount ) {
 	LR_Disturb( pos.x, pos.y, idMath::ClampFloat( 4.0f, 128.0f, radius ), idMath::ClampFloat( 0.0f, 400.0f, amount ) );
 	lr.active = true;
 }
-// End of Code Modification - Studio Editor
 
-// Code Modification - Vulkan Renderer Stage 12: RB_LiquidRipples_SetProgramEnv set the ARB program
+// RB_LiquidRipples_SetProgramEnv set the ARB program
 // environment of the deleted GL back end; the world to texture mapping stays in lr.env
 
-// Code Modification - Remaster Glass (Vulkan): the mapping for remaster_liquid.frag
+// the mapping for remaster_liquid.frag
 void R_LiquidRipples_GetMapping( float out[4] ) {
 	if ( lr.env[0] == 0.0f && lr.env[2] == 0.0f ) {
 		// never updated: any point reads the middle of the flat image
@@ -477,5 +473,3 @@ void R_LiquidRipples_GetMapping( float out[4] ) {
 		out[i] = lr.env[i];
 	}
 }
-// End of Code Modification - Remaster Glass (Vulkan)
-// End of Code Modification - Liquid Ripples /////////////////////////////////////////////////////

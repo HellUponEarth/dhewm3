@@ -29,7 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #ifndef __VIRTUALTEXTURE_H__
 #define __VIRTUALTEXTURE_H__
 
-// Code Modification - Virtual Texturing: sparse virtual texturing ("MegaTexture") for lit surfaces.
+// sparse virtual texturing ("MegaTexture") for lit surfaces.
 //
 // A material that names a virtual texture with the "virtualTexture <name>" keyword keeps its
 // normal diffuse / bump / specular stages as low resolution fallbacks. With r_virtualTexture 0
@@ -74,7 +74,7 @@ void	RB_VirtualTexture_Feedback( struct drawSurf_s **drawSurfs, int numDrawSurfs
 // vt_showCache overlay
 void	RB_VirtualTexture_DebugOverlay( void );
 
-// Code Modification - Virtual Texturing PBR: the layers of a virtual textured surface for other passes.
+// the layers of a virtual textured surface for other passes.
 // A virtual texture can have a fourth, packed ORM layer (R = ambient occlusion, G = roughness,
 // B = metalness, as the pbrMap material keyword), used by the reflection passes with r_pbr 1.
 //
@@ -102,9 +102,8 @@ void	RB_VirtualTexture_UnbindUnits( const int units[VT_BIND_UNITS] );
 // draws a virtual textured surface into the post-processing reflectivity mask (SSR and reflection
 // probes) from its diffuse / specular / ORM layers; false = not virtual textured, draw it as usual
 bool	RB_VirtualTexture_DrawReflectivityMask( const struct drawSurf_s *surf );
-// End of Code Modification - Virtual Texturing PBR
 
-// Code Modification - Vulkan Renderer Stage 12: virtual texturing on the Vulkan renderer. The streaming,
+// virtual texturing on the Vulkan renderer. The streaming,
 // residency and page table code is shared; the Vulkan renderer keeps the page tables in one storage
 // buffer (vk_vt.cpp), samples the cache in the material pass and writes the feedback from there.
 typedef struct {
@@ -136,7 +135,5 @@ inline bool	VK_VT_CreateTable( int, int ) { return false; }
 inline void	VK_VT_WriteTable( int, int, int, const void * ) {}
 inline void	VK_VT_FreeTable( int ) {}
 #endif
-// End of Code Modification - Vulkan Renderer Stage 12
-// End of Code Modification - Virtual Texturing
 
 #endif /* !__VIRTUALTEXTURE_H__ */
