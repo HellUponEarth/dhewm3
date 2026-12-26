@@ -346,8 +346,6 @@ public:
 	bool		UpdateFromDictionary ( idDict& dict );
 
 protected:
-
-	friend		
 	idWindow*	FindChildByPoint	( float x, float y, idWindow** below );
 	void		SetDefaults			( void );
 
