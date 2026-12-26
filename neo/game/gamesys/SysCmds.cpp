@@ -42,6 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Organs.h"	// Code Modification - Organs
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 
@@ -850,6 +851,23 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 
 	gameLocal.SpawnEntityDef( dict );
 }
+
+// Code Modification - Organs
+/*
+==================
+Cmd_OrganTest_f
+
+organTest [<name>]: throws an organ, or one of each, in front of the player
+==================
+*/
+static void Cmd_OrganTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idOrgan::Test( player->GetEyePosition(), player->viewAngles.ToMat3(), args.Argc() > 1 ? args.Argv( 1 ) : "" );
+}
+// End of Code Modification - Organs
 
 // Code Modification - Flesh Tearing
 /*
@@ -2510,6 +2528,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
+	cmdSystem->AddCommand( "organTest",				Cmd_OrganTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"throws an organ in front of you, or one of each: organTest [heart, lung_left, lung_right, stomach, liver, kidney, spleen, brain]" );	// Code Modification - Organs
 	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
 	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
 	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );

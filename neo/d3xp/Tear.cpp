@@ -42,6 +42,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Player.h"
 #include "ai/AI.h"
 #include "Guts.h"
+#include "Organs.h"
 #include "Flesh.h"
 #include "Tear.h"
 
@@ -526,6 +527,45 @@ void idTearManager::Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVe
 	}
 }
 
+// Which organs are behind the skin there. A piece of a body has no damage zones any more, so it goes by its joints.
+int idTearManager::OrganPlace( idAnimatedEntity *ent, jointHandle_t joint ) {
+	joint = BaseJoint( ent, joint );
+	const char *name = joint >= 0 ? ent->GetAnimator()->GetJointName( joint ) : "";
+	// a spider's legs have no zone of their own
+	static const char *limbs[] = { "arm", "leg", "hand", "foot", "claw", "finger", "wing", "tail", "elbow", "knee", "wrist", "ankle" };
+	for ( int i = 0; i < (int)( sizeof( limbs ) / sizeof( limbs[0] ) ); i++ ) {
+		if ( idStr::FindText( name, limbs[i], false ) >= 0 ) {
+			return idOrgan::NOWHERE;
+		}
+	}
+	// the damage zone of a whole trite is called "head"
+	if ( idGoreManager::BloodOf( ent ) == BLOOD_GREEN ) {
+		return idStr::FindText( name, "body", false ) >= 0 ? idOrgan::BELLY : idOrgan::CHEST;
+	}
+	if ( ent->IsType( idActor::Type ) || ent->IsType( idAFAttachment::Type ) ) {
+		const int zone = Zone( ent, joint );
+		if ( zone == ZONE_BODY ) {
+			return idGutStrand::IsBelly( static_cast<idActor *>( ent ), joint ) ? idOrgan::BELLY : idOrgan::CHEST;
+		}
+		return zone == ZONE_HEAD ? idOrgan::HEAD : idOrgan::NOWHERE;
+	}
+	if ( idStr::FindText( name, "head", false ) >= 0 ) {
+		return idOrgan::HEAD;
+	}
+	static const char *chest[] = { "chest", "spine", "torso", "ribs", "rib_", "body" };
+	for ( int i = 0; i < (int)( sizeof( chest ) / sizeof( chest[0] ) ); i++ ) {
+		if ( idStr::FindText( name, chest[i], false ) >= 0 ) {
+			return idOrgan::CHEST;
+		}
+	}
+	return idOrgan::NOWHERE;
+}
+
+// what lies behind the flesh that is gone now
+void idTearManager::Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius ) {
+	idOrgan::TornOpen( ent, BaseJoint( ent, joint ), (idOrgan::place_t)OrganPlace( ent, joint ), point, dir, radius );
+}
+
 bool idTearManager::JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis ) {
 	const renderEntity_t *re = ent->GetRenderEntity();
 	if ( !re->joints || joint < 0 || joint >= re->numJoints ) {
@@ -882,6 +922,11 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 		}
 		SetModel( ent, hole.model );
 		Bleed( ent, hole.openings, hole.numOpenings );
+		idVec3 origin;
+		idMat3 axis;
+		if ( task.off && JointFrame( ent, task.hit.joint, origin, axis ) ) {
+			Organs( ent, task.hit.joint, origin + task.hit.localOrigin * axis, task.dir, task.radius );
+		}
 		if ( result.tore && piece ) {
 			idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, task.hit.limb != INVALID_JOINT );
 			piece = NULL;
@@ -972,6 +1017,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	}
 	if ( ripped ) {
 		Guts( ent, hit.joint, worldDir );
+		Organs( ent, hit.joint, point, worldDir, radius );
 	}
 
 	// the bone. A separate head comes off the neck of its body.
@@ -1750,6 +1796,14 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	piece->SetCombatModel();
 	piece->LinkCombat();
 	piece->BecomeActive( TH_THINK );
+
+	// what is left inside stays in one of them, and both ends of a torso that is torn in two are open
+	const int place = OrganPlace( ent, (jointHandle_t)cut.child );
+	idOrgan::Divide( ent, piece, (idOrgan::place_t)place );
+	if ( place == idOrgan::CHEST || place == idOrgan::BELLY ) {
+		Organs( ent, (jointHandle_t)cut.joint, cutOrigin, -cutDir, 8.0f );
+		Organs( piece, (jointHandle_t)cut.child, cutOrigin, cutDir, 12.0f );
+	}
 
 	// weapons, heads and whatever else hangs on the part that came off goes with it
 	idEntity *next;

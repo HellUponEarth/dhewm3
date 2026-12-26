@@ -55,6 +55,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "Guts.h"	// Code Modification - Guts
+#include "Organs.h"	// Code Modification - Organs
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
 #include "Horror.h"	// Code Modification - Horror Director
@@ -1091,6 +1092,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
 	idGutStrand::Precache();	// Code Modification - Guts
+	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 
 	if ( !sameMap ) {
