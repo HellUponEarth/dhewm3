@@ -471,6 +471,14 @@ bool idBloodTracks::Walk( walker_t &walker ) {
 		const float height = pos.z - origin.z;
 		foot.lowest = Min( foot.lowest + 0.02f, height );
 		foot.lifted |= height > foot.lowest + 2.5f;
+		if ( height < foot.lowest + 2.5f ) {
+			// feet slide: one that comes down next to a puddle still gets wet in it
+			const float found = BloodAt( idVec3( pos.x, pos.y, origin.z ), walker.length * 0.3f, kind );
+			if ( found > foot.wet ) {
+				foot.wet = found;
+				foot.kind = kind;
+			}
+		}
 		const bool down = foot.lifted && height < foot.lowest + 1.0f;
 		if ( down || ( walker.travelled > STRIDE_RUN && i == walker.nextFoot ) ) {
 			foot.lifted = false;
