@@ -916,7 +916,6 @@ void idTearManager::InitTearTask( tearTask_t &task, const tearHit_t &hit, float 
 	task.radius = radius;
 	task.off = off;
 	task.force = force;
-	task.limb = INVALID_JOINT;
 	carveOp_t &op = task.op;
 	op.split = false;
 	op.slash = false;
