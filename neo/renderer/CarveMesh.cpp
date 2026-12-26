@@ -1081,31 +1081,41 @@ private:
 		return a2 * ( bx * cy - by * cx ) - b2 * ( ax * cy - ay * cx ) + c2 * ( ax * by - ay * bx ) > 1e-7;
 	}
 
-	// halves the long edges inside; the rim stays as it is, because the skin has the same points
+	// Halves the long edges inside; the rim stays as it is, because the skin has the same points. Slivers have no say:
+	// where an outline crosses itself Flip can't get rid of them, and one with three long edges and no width would become
+	// hundreds of others. They are only split along with a neighbour.
 	bool Refine( float maxEdge ) {
 		idEdgeVerts mids;
+		const int rim = loopStart[ loopStart.Num() - 1 ];
+		for ( int t = 0; t < tris.Num(); t += 3 ) {
+			const int *v = &tris[t];
+			float longest = 0.0f;
+			for ( int e = 0; e < 3; e++ ) {
+				longest = Max( longest, ( p[ v[e] ] - p[ v[( e + 1 ) % 3] ] ).LengthSqr() );
+			}
+			// twice the area is the longest edge times the height over it
+			if ( longest < maxEdge * maxEdge || Square( Area2( p[ v[0] ], p[ v[1] ], p[ v[2] ] ) ) < longest * Square( maxEdge * 0.2f ) ) {
+				continue;
+			}
+			for ( int e = 0; e < 3; e++ ) {
+				const int a = v[e], b = v[( e + 1 ) % 3];
+				if ( ( p[a] - p[b] ).LengthSqr() < maxEdge * maxEdge || ( a < rim && b < rim && IsRim( a, b ) ) || mids.Find( a, b ) >= 0 ) {
+					continue;
+				}
+				const idVec2 mid = ( p[a] + p[b] ) * 0.5f;
+				mids.Add( a, b, p.Append( mid ) );
+			}
+		}
 		idList<int> out;
 		out.SetGranularity( 4096 );
-		const int rim = loopStart[ loopStart.Num() - 1 ];
 		for ( int t = 0; t < tris.Num(); t += 3 ) {
 			int m[3];
 			int num = 0;
-			const int *v = &tris[t];
 			for ( int e = 0; e < 3; e++ ) {
-				const int a = v[e], b = v[( e + 1 ) % 3];
-				m[e] = -1;
-				if ( ( p[a] - p[b] ).LengthSqr() < maxEdge * maxEdge || ( a < rim && b < rim && IsRim( a, b ) ) ) {
-					continue;
-				}
-				m[e] = mids.Find( a, b );
-				if ( m[e] < 0 ) {
-					const idVec2 mid = ( p[a] + p[b] ) * 0.5f;
-					m[e] = p.Append( mid );
-					mids.Add( a, b, m[e] );
-				}
-				num++;
+				m[e] = mids.Find( tris[t + e], tris[t + ( e + 1 ) % 3] );
+				num += m[e] >= 0;
 			}
-			SplitTri( v, m, num, out );
+			SplitTri( &tris[t], m, num, out );
 		}
 		const bool changed = out.Num() != tris.Num();
 		tris = out;

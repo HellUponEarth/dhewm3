@@ -120,6 +120,10 @@ public:
 	virtual void			Free( idRenderModel *model ) = 0;
 
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) = 0;
+	// Holes are cut and blood is painted in the pose the mesh was made in. The mesh of the maintenance zombie is stored
+	// with its arms, neck and waist in one spot, so a hole in one arm went through all of them. The game offers a pose of
+	// its own ( relative to the parents ), and only a mesh that is folded up like that takes it.
+	virtual void			SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) = 0;
 
 	// Code Modification - Carving Thread: main thread only.
 	// threaded false = the work is done before Start returns. 0 = the model can't be carved.

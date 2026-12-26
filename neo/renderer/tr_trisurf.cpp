@@ -817,7 +817,13 @@ static int *R_CreateSilRemap( const srfTriangles_t *tri ) {
 		return remap;
 	}
 
-	idHashIndex		hash( 1024, tri->numVerts );
+	// Code Modification - Dense Meshes: idHashIndex::GenerateKey adds up whole units, so a monster has about as many keys
+	// as it is tall. With tens of thousands of vertexes each one searched through hundreds. This takes all bits.
+	int hashSize = 1024;
+	while ( hashSize < tri->numVerts ) {
+		hashSize <<= 1;
+	}
+	idHashIndex		hash( hashSize, tri->numVerts );
 
 	c_removed = 0;
 	c_unique = 0;
@@ -825,7 +831,16 @@ static int *R_CreateSilRemap( const srfTriangles_t *tri ) {
 		v1 = &tri->verts[i];
 
 		// see if there is an earlier vert that it can map to
-		hashKey = hash.GenerateKey( v1->xyz );
+		unsigned int bits = 0;
+		for ( int k = 0; k < 3; k++ ) {
+			const float f = v1->xyz[k] + 0.0f;		// -0 equals 0
+			unsigned int u;
+			memcpy( &u, &f, sizeof( u ) );
+			bits = ( bits ^ u ) * 0x9E3779B1u;
+			bits ^= bits >> 15;
+		}
+		hashKey = bits & ( hashSize - 1 );
+		// End of Code Modification - Dense Meshes
 		for ( j = hash.First( hashKey ); j >= 0; j = hash.Next( j ) ) {
 			v2 = &tri->verts[j];
 			if ( v2->xyz[0] == v1->xyz[0]

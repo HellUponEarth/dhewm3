@@ -1247,8 +1247,8 @@ void idRenderModelMD5::RestJoint( int joint, float rows[12] ) const {
 	idMat3 axis = mat3_identity;
 	idVec3 origin = vec3_origin;
 	for ( int i = joint; i >= 0; i = joints[i].parent ? (int)( joints[i].parent - joints.Ptr() ) : -1 ) {
-		const idMat3 parent = defaultPose[i].q.ToMat3();
-		origin = origin * parent + defaultPose[i].t;
+		const idMat3 parent = RestPose( i ).q.ToMat3();
+		origin = origin * parent + RestPose( i ).t;
 		axis *= parent;
 	}
 	for ( int r = 0; r < 3; r++ ) {
