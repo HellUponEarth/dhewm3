@@ -226,6 +226,7 @@ private:
 	int				EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue, int integer );
 	int				Evaluate( int *intvalue, double *floatvalue, int integer );
 	int				DollarEvaluate( int *intvalue, double *floatvalue, int integer);
+	int				EvaluateExpression( idToken &token, bool dollar, int *intvalue, double *floatvalue, int integer );
 	int				Directive_define( void );
 	int				Directive_elif( void );
 	int				Directive_if( void );

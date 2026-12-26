@@ -1275,62 +1275,7 @@ idStr::IcmpPath
 ================
 */
 int idStr::IcmpPath( const char *s1, const char *s2 ) {
-	int c1, c2, d;
-
-	do {
-		c1 = *s1++;
-		c2 = *s2++;
-
-		d = c1 - c2;
-		while( d ) {
-			if ( c1 <= 'Z' && c1 >= 'A' ) {
-				d += ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c1 == '\\' ) {
-				d += ('/' - '\\');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c2 <= 'Z' && c2 >= 'A' ) {
-				d -= ('a' - 'A');
-				if ( !d ) {
-					break;
-				}
-			}
-			if ( c2 == '\\' ) {
-				d -= ('/' - '\\');
-				if ( !d ) {
-					break;
-				}
-			}
-			// make sure folders come first
-			while( c1 ) {
-				if ( c1 == '/' || c1 == '\\' ) {
-					break;
-				}
-				c1 = *s1++;
-			}
-			while( c2 ) {
-				if ( c2 == '/' || c2 == '\\' ) {
-					break;
-				}
-				c2 = *s2++;
-			}
-			if ( c1 && !c2 ) {
-				return -1;
-			} else if ( !c1 && c2 ) {
-				return 1;
-			}
-			// same folder depth so use the regular compare
-			return ( INTSIGNBITNOTSET( d ) << 1 ) - 1;
-		}
-	} while( c1 );
-
-	return 0;
+	return IcmpnPath( s1, s2, INT_MAX );
 }
 
 /*
