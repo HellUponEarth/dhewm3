@@ -89,7 +89,7 @@ typedef struct {
 	idVec3					origin;
 	int						stillSince;		// msec
 	int						lastSeen;		// msec, when it was last in view
-	int						lastFrame;
+	int						lastFrame;		// gasf.turn
 	bool					owned;
 	bool					wasOwned;		// in the frame before
 	bool					filled;			// its living particles were put in when it was taken over
@@ -141,6 +141,7 @@ static struct vkGasFront_s {
 	int						builtLevel;
 	int						lastTime;		// msec
 	int						stepMsec;
+	int						turn;			// counts these frames: without a 3D view (a menu, loading) the gas stands still
 	std::shared_ptr<const vkGasMesh> world;
 	std::unordered_map<const idRenderModel *, gasModel_t> models;
 	std::unordered_map<uint64_t, gasStage_t> stages;
@@ -152,6 +153,7 @@ static struct vkGasFront_s {
 	std::vector<int>		freeSprites;
 	uint32_t				nextSprite;
 	std::vector<float>		offsets;
+	std::unordered_set<uint64_t> fillBlocks;	// that this frame's newly seen effects need
 	idRandom2				random;
 } gasf;
 
@@ -729,9 +731,46 @@ static bool Gas_NearBody( const idVec3 &p ) {
 	return false;
 }
 
+// a newly seen effect puts all its living smoke in at once. Only a limited number of blocks is made per frame, and what
+// lies in a refused block is lost: the smoke would end at a flat, straight edge until it has flowed on. So the
+// effects that come into view together take turns, nearest first. false: this one waits for the next frame
+static bool Gas_FillFits( size_t firstPuff ) {
+	const vkGasFrame_t &f = *gasf.open;
+	const size_t before = gasf.fillBlocks.size();
+	std::vector<uint64_t> added;
+	for ( size_t i = firstPuff; i < f.puffs.size(); i++ ) {
+		const vkGasPuff_t &p = f.puffs[i];
+		const float size = VK_Gas_CellSize( f.puffLevels[i] ) * VK_GAS_BLOCK;
+		int lo[3], hi[3];
+		for ( int a = 0; a < 3; a++ ) {
+			lo[a] = (int)idMath::Floor( ( p.place[a] - p.place[3] ) / size );
+			hi[a] = (int)idMath::Floor( ( p.place[a] + p.place[3] ) / size );
+		}
+		for ( int z = lo[2]; z <= hi[2]; z++ ) {
+			for ( int y = lo[1]; y <= hi[1]; y++ ) {
+				for ( int x = lo[0]; x <= hi[0]; x++ ) {
+					const uint64_t key = ( (uint64_t)f.puffLevels[i] << 63 ) | vkGasMesh::Key( x, y, z );
+					if ( gasf.fillBlocks.insert( key ).second ) {
+						added.push_back( key );
+					}
+				}
+			}
+		}
+	}
+	if ( before > 0 && gasf.fillBlocks.size() > (size_t)VK_GAS_FILL_PER_FRAME ) {
+		for ( uint64_t key : added ) {
+			gasf.fillBlocks.erase( key );
+		}
+		return false;
+	}
+	return true;
+}
+
 static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float dt ) {
 	const bool all = !c.state->wasOwned || !c.state->filled;
-	c.state->filled = dt > 0.0f;	// a frame without a step (paused, first frame) loses its puffs
+	// a frame without a step (paused, first frame, more frames than game steps) loses its puffs. What is filled stays
+	// filled: its gas only stands still, and filling it again would double the smoke
+	c.state->filled = !all || dt > 0.0f;
 	const int births = (int)gasf.open->puffs.size();
 	Gas_ForParticles( c.stage, c.ent, view, [&]( const particleGen_t &g, int cycle ) {
 		Gas_Puff( c.stage, g, c.ent, false, c.type, c.level, dt, all );
@@ -741,6 +780,12 @@ static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float d
 			Gas_TrackSprite( Gas_SpriteKey( c.key, g.index, cycle ), origin, velocity );
 		}
 	} );
+	if ( all && dt > 0.0f && !Gas_FillFits( births ) ) {
+		gasf.open->puffs.resize( births );
+		gasf.open->puffLevels.resize( births );
+		c.state->filled = false;
+		return;
+	}
 	if ( c.type != GAS_CLASS_FIRE ) {
 		return;
 	}
@@ -938,7 +983,7 @@ static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t 
 				continue;
 			}
 			gasStage_t &s = gasf.stages[( (uint64_t)i << 8 ) | (uint64_t)( j & 255 )];
-			if ( s.model != ent.hModel || s.lastFrame < tr.frameCount - 60 || ( s.origin - ent.origin ).LengthSqr() > 1.0f ) {
+			if ( s.model != ent.hModel || s.lastFrame < gasf.turn - 60 || ( s.origin - ent.origin ).LengthSqr() > 1.0f ) {
 				if ( s.model != ent.hModel ) {
 					s.owned = false;	// the slot has another effect now
 					s.lastSeen = -100000;
@@ -951,9 +996,9 @@ static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t 
 				s.origin = ent.origin;
 				s.stillSince = time;
 			}
-			s.wasOwned = s.owned && s.lastFrame == tr.frameCount - 1;
+			s.wasOwned = s.owned && s.lastFrame == gasf.turn - 1;
 			s.owned = false;
-			s.lastFrame = tr.frameCount;
+			s.lastFrame = gasf.turn;
 			if ( def->viewCount == tr.viewCount ) {
 				s.lastSeen = time;
 			}
@@ -1043,15 +1088,17 @@ void VK_Gas_FrontEnd( const viewDef_t *view ) {
 	f.viewOrigin = view->renderView.vieworg;
 	f.world = gasf.world;
 	gasf.open = &f;
+	gasf.turn++;
 	Gas_BeginSprites();
 	Gas_CollectSolids( world, f.viewOrigin, view->renderView.viewID, time );
 	Gas_ChooseEffects( world, view, idMath::ClampInt( 0, VK_GAS_QUALITIES - 1, vkGasQuality.load() ) );
+	gasf.fillBlocks.clear();
 	for ( const gasCandidate_t &c : gasf.candidates ) {
 		Gas_Emit( c, &view->renderView, f.dt );
 	}
 	if ( gasf.stages.size() > 8192 ) {
 		for ( auto it = gasf.stages.begin(); it != gasf.stages.end(); ) {
-			it = it->second.lastFrame < tr.frameCount - 300 ? gasf.stages.erase( it ) : std::next( it );
+			it = it->second.lastFrame < gasf.turn - 300 ? gasf.stages.erase( it ) : std::next( it );
 		}
 	}
 	f.active = true;
