@@ -42,16 +42,22 @@ from menu import PAD, Game, Gui, tga, upscale
 # commands. id cut the bottom off most pictures to make room for the text; the pitch already makes up for that.
 CAMERAS = {
     "admin": (-61, -656.2, 119.7, 6.86, 89.5, 90.3),
-    "alphalabs1": (-522.6, 3473.1, 75.3, 9.12, 147.6, 87.1),
+    "alphalabs1": (-522.6, 3473.1, 75.3, 9.12, 147.6, 87.1, "trigger tbbeam", "trigger tbbeamlight", "trigger ep_endEmitter"),
     "alphalabs2": (-2025, 1815.6, -459.4, -1.06, -55.24, 89.9),
+    "alphalabs3": (1449.4, -1579.9, -241.4, 4.81, 117.24, 64.9),
     "alphalabs4": (-626.5, -1071.4, -138.2, 3.45, -94.66, 65.2),
+    "caverns2": (162.1, -440, -1385.3, 2.09, 25.85, 60, "trigger trigger_relay_44"),
+    "commoutside": (-7574.8, 391.4, 349.8, 16.2, -145.22, 65.1),
     "cpu": (52.7, 168, 66.8, 5.24, -114.41, 90),
     "cpuboss": (-27.5, -2142, 469.6, 10.23, 89.34, 84.5),
+    "delta1": (-1197.2, -2719.5, 71, 3.66, 1.62, 57.5),
     "delta2a": (-109, -991, -131, 2.3, 97.7, 88.4),
+    "delta2b": (-88.1, 1427.8, 75.2, 1.03, -49.9, 74.4),
     "delta3": (4993.6, 1411.6, -195.5, 10.09, 92.62, 90.3),
     "delta4": (1669.9, 1624.3, -612.8, 2, -54.38, 60, "remove d4_tele_fx_engulf", "remove d4_tele_fx", "remove d4_cinematic_fx"),
     "delta5": (1140.7, -689.4, -60.1, 4.83, -118.96, 65.3),
     "mars_city2": (-1783.9, -1348.9, 240.4, 0.68, 88.19, 90.3),
+    "monorail": (4619.6, 2920.2, 573.7, 16.74, 25.58, 60.1),
     "site3": (1272, -1503.5, -690.2, 3.42, 64.28, 69.7),
 }
 ROE_CAMERAS = {
