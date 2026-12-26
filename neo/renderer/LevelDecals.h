@@ -79,4 +79,10 @@ private:
 	idList<levelDecalPiece_t>	pieces;
 };
 
+// Many decals are far from the proportions of their picture, which turns round drops of blood into stripes. A material can
+// have versions of its picture for other proportions, named after them: textures/decals/splat6_1x2, _1x1, _2x1 and so on
+// (width x height on the wall, 1x8 to 8x1; tools/d3r/blood.py makes them). Adds the surface to the model with the version that
+// fits each of its decals best, and frees its geometry. False = there are none, and the surface is left alone.
+bool R_AddDecalShapes( const modelSurface_t &surf, idRenderModel *model );
+
 #endif /* !__LEVELDECALS_H__ */
