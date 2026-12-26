@@ -302,6 +302,9 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     of the targets, plus a second G-buffer update when there are other lit decals too.
   * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker
     towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
+  * Lit `translucent` decals without `pbrParms`, `meshDecal` or `decalTransmittance` (id's wall letters, logos, frost) add
+    their colors to the surface's instead of covering it, as Doom 3 adds their light. Their textures have a black background
+    and no alpha (`R_DecalAdds`).
   * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
     coloured chrome.
   * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear

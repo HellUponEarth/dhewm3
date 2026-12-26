@@ -30,6 +30,7 @@ struct DecalTexels {
 	vec3	thickness;		// 2: diffuse map without fading
 	vec3	liquidSpecular;	// 2: a fading decal loses coverage only, its reflectance stays the liquid's
 	vec3	opticalDepth;	// 2: of a full layer
+	bool	adds;			// 0: SURFACE_ADDS
 };
 
 DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
@@ -60,6 +61,13 @@ DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 		layer.rough = vec4( coverage * 0.125 );	// how much blood lies here, up to 8 full layers
 		return layer;
 	}
+	// Letters and logos on a black background: colors without coverage, so the blending only adds them
+	if ( d.adds ) {
+		layer.albedo = vec4( clamp( d.diffuse.rgb, 0.0, 1.0 ), 0.0 );
+		layer.specular = vec4( clamp( d.specular, 0.0, 1.0 ), 0.0 );
+		layer.normal = layer.rough = vec4( 0.0 );
+		return layer;
+	}
 	layer.albedo = vec4( clamp( d.diffuse.rgb, 0.0, 1.0 ) * coverage, coverage );
 	layer.normal = vec4( d.normal * coverage, coverage );
 	layer.specular = vec4( clamp( d.specular, 0.0, 1.0 ) * coverage, coverage );
@@ -88,7 +96,7 @@ const float BODY_DEEP = 0.65;		// how much of the brightness is left where the b
 // body: 2: brightness of thin blood's own red, 0 = clear liquid
 void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, inout DecalSurface surface ) {
 	vec4 a = layer.albedo, n = layer.normal, s = layer.specular, r = layer.rough;
-	if ( a.a <= 0.0 ) {
+	if ( join != 0u ? a.a <= 0.0 : a == vec4( 0.0 ) && s == vec4( 0.0 ) ) {
 		return;
 	}
 	vec3 tint = vec3( 1.0 );	// light left by clear liquids
