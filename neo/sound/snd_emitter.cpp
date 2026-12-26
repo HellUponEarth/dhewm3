@@ -123,23 +123,6 @@ int	Factorial( int val ) {
 	return fact;
 }
 
-void GeneratePermutedList( int *list, int listLength, int permute ) {
-	for ( int i = 0 ; i < listLength ; i++ ) {
-		list[i] = i;
-	}
-
-	// we can't calculate > 12 factorial, so we can't easily build a permuted list
-	if ( listLength > 12 ) {
-		return;
-	}
-
-	// calculate listLength factorial
-	int		maxPermute = Factorial( listLength );
-
-	// recursively permute
-	PermuteList_r( list, listLength, permute, maxPermute );
-}
-
 //=====================================================================================
 
 /*

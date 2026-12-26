@@ -257,7 +257,6 @@ typedef struct {
 
 	bool	verbose;
 
-	bool	glview;
 	bool	noOptimize;
 	bool	verboseentities;
 	bool	noCurves;
@@ -272,7 +271,6 @@ typedef struct {
 	bool	noShadow;			// don't create optimized shadow volumes
 
 	idBounds	drawBounds;
-	bool	drawflag;
 
 	int		totalShadowTriangles;
 	int		totalShadowVerts;
@@ -317,22 +315,6 @@ node_t *AllocNode( void );
 bool		LoadDMapFile( const char *filename );
 void		FreeOptimizeGroupList( optimizeGroup_t *groups );
 void		FreeDMapFile( void );
-
-//=============================================================================
-
-// draw.cpp -- draw debug views either directly, or through glserv.exe
-
-void Draw_ClearWindow( void );
-void DrawWinding( const idWinding *w );
-
-void DrawLine( idVec3 v1, idVec3 v2, int color );
-
-void GLS_BeginScene( void );
-void GLS_Winding( const idWinding *w, int code );
-void GLS_Triangle( const mapTri_t *tri, int code );
-void GLS_EndScene( void );
-
-
 
 //=============================================================================
 

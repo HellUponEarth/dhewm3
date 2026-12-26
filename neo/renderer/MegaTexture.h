@@ -57,8 +57,6 @@ public:
 
 	float			parms[4];
 
-	void			UpdateForCenter( float center[2] );
-	void			UpdateTile( int localX, int localY, int globalX, int globalY );
 	void			Invalidate();
 };
 
@@ -93,11 +91,6 @@ friend class idTextureLevel;
 	idTextureLevel	levels[MAX_LEVELS];				// 0 is the highest resolution
 	megaTextureHeader_t	header;
 
-	static idCVar	r_megaTextureLevel;
-	static idCVar	r_showMegaTexture;
-	static idCVar	r_showMegaTextureLabels;
-	static idCVar	r_skipMegaTexture;
-	static idCVar	r_terrainScale;
 };
 
 #endif
