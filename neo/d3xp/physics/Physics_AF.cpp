@@ -179,6 +179,29 @@ void idAFConstraint::Evaluate( float invTimeStep ) {
 
 /*
 ================
+idAFConstraint::ApplyImpulseFriction
+
+  slows down the turning of the bodies against each other directly, instead of with a friction constraint
+================
+*/
+void idAFConstraint::ApplyImpulseFriction( float friction ) {
+	idVec3 angular = body1->GetAngularVelocity();
+	float invMass = body1->GetInverseMass();
+	if ( body2 ) {
+		angular -= body2->GetAngularVelocity();
+		invMass += body2->GetInverseMass();
+	}
+
+	angular *= friction / invMass;
+
+	body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
+	if ( body2 ) {
+		body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
+	}
+}
+
+/*
+================
 idAFConstraint::ApplyFriction
 ================
 */
@@ -683,30 +706,14 @@ idAFConstraint_BallAndSocketJoint::ApplyFriction
 ================
 */
 void idAFConstraint_BallAndSocketJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1217,30 +1224,14 @@ idAFConstraint_UniversalJoint::ApplyFriction
 ================
 */
 void idAFConstraint_UniversalJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1860,30 +1851,14 @@ idAFConstraint_Hinge::ApplyFriction
 ================
 */
 void idAFConstraint_Hinge::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {

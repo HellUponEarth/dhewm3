@@ -905,6 +905,30 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 
 /*
 ================
+idTearManager::InitTearTask
+
+  a tear with one round cut, the caller shapes the hole
+================
+*/
+void idTearManager::InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force ) {
+	task.step = STEP_TEAR;
+	task.hit = hit;
+	task.radius = radius;
+	task.off = off;
+	task.force = force;
+	task.limb = INVALID_JOINT;
+	carveOp_t &op = task.op;
+	op.split = false;
+	op.slash = false;
+	op.keepFar = false;
+	op.fallback = 0;
+	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
+	op.cut = carveCut_t();
+	op.hole.seed = gameLocal.random.RandomInt( 30000 );
+}
+
+/*
+================
 idTearManager::Process
 ================
 */
@@ -1062,20 +1086,8 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 		return;
 	}
 	tearTask_t task;
-	task.step = STEP_TEAR;
-	task.hit = hit;
-	task.radius = radius;
-	task.off = off;
-	task.force = force;
-	task.limb = INVALID_JOINT;
+	InitTearTask( task, hit, radius, off, force );
 	carveOp_t &op = task.op;
-	op.split = false;
-	op.slash = false;
-	op.keepFar = false;
-	op.fallback = 0;
-	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
-	op.cut = carveCut_t();
-	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = 0.2f;
 	// flat and wide, the way skin and muscle come off
 	op.hole.extents.Set( radius * 0.65f, radius * 1.1f, radius );
@@ -1198,20 +1210,8 @@ void idTearManager::ProcessThrough( const tearHit_t &hit ) {
 		return;
 	}
 	tearTask_t task;
-	task.step = STEP_TEAR;
-	task.hit = hit;
-	task.radius = hit.spread;
-	task.off = true;
-	task.force = 1.0f;
-	task.limb = INVALID_JOINT;
+	InitTearTask( task, hit, hit.spread, true, 1.0f );
 	carveOp_t &op = task.op;
-	op.split = false;
-	op.slash = false;
-	op.keepFar = false;
-	op.fallback = 0;
-	memset( op.keepJoint, 0, sizeof( op.keepJoint ) );
-	op.cut = carveCut_t();
-	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = 0.15f;
 	// Its widest place is behind the middle, and both ends are well outside: about half as wide at the way in.
 	op.hole.extents.Set( thick * 0.85f, hit.spread, hit.spread );

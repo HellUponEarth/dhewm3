@@ -1090,99 +1090,18 @@ ID_INLINE bool TestHugeTranslation( trace_t &results, const idClipModel *mdl, co
 
 /*
 ============
-idClip::TranslationEntities
+idClip::TranslateThroughClipModels
+
+results holds what blocked the way so far
 ============
 */
-void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
-						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+void idClip::TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
 	idClipModel *touch, *clipModelList[MAX_GENTITIES];
 	idBounds traceBounds;
 	float radius;
 	trace_t trace;
-	const idTraceModel *trm;
-
-	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
-		return;
-	}
-
-	trm = TraceModelForClipModel( mdl );
-
-	results.fraction = 1.0f;
-	results.endpos = end;
-	results.endAxis = trmAxis;
-
-	if ( !trm ) {
-		traceBounds.FromPointTranslation( start, end - start );
-		radius = 0.0f;
-	} else {
-		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, end - start );
-		radius = trm->bounds.GetRadius();
-	}
-
-	num = GetTraceClipModels( traceBounds, contentMask, passEntity, clipModelList );
-
-	for ( i = 0; i < num; i++ ) {
-		touch = clipModelList[i];
-
-		if ( !touch ) {
-			continue;
-		}
-
-		if ( touch->renderModelHandle != -1 ) {
-			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
-		} else {
-			idClip::numTranslations++;
-			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
-									touch->Handle(), touch->origin, touch->axis );
-		}
-
-		if ( trace.fraction < results.fraction ) {
-			results = trace;
-			results.c.entityNum = touch->entity->entityNumber;
-			results.c.id = touch->id;
-			if ( results.fraction == 0.0f ) {
-				break;
-			}
-		}
-	}
-}
-
-/*
-============
-idClip::Translation
-============
-*/
-bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
-						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
-	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
-	idBounds traceBounds;
-	float radius;
-	trace_t trace;
-	const idTraceModel *trm;
-
-	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
-		return true;
-	}
-
-	trm = TraceModelForClipModel( mdl );
-
-	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
-		// test world
-		idClip::numTranslations++;
-		collisionModelManager->Translation( &results, start, end, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
-		results.c.entityNum = results.fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-		if ( results.fraction == 0.0f ) {
-			return true;		// blocked immediately by the world
-		}
-	} else {
-		memset( &results, 0, sizeof( results ) );
-		results.fraction = 1.0f;
-		results.endpos = end;
-		results.endAxis = trmAxis;
-	}
 
 	if ( !trm ) {
 		traceBounds.FromPointTranslation( start, results.endpos - start );
@@ -1219,6 +1138,61 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 			}
 		}
 	}
+}
+
+/*
+============
+idClip::TranslationEntities
+============
+*/
+void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	const idTraceModel *trm;
+
+	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
+		return;
+	}
+
+	trm = TraceModelForClipModel( mdl );
+
+	results.fraction = 1.0f;
+	results.endpos = end;
+	results.endAxis = trmAxis;
+
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
+}
+
+/*
+============
+idClip::Translation
+============
+*/
+bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	const idTraceModel *trm;
+
+	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
+		return true;
+	}
+
+	trm = TraceModelForClipModel( mdl );
+
+	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
+		// test world
+		idClip::numTranslations++;
+		collisionModelManager->Translation( &results, start, end, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
+		results.c.entityNum = results.fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+		if ( results.fraction == 0.0f ) {
+			return true;		// blocked immediately by the world
+		}
+	} else {
+		memset( &results, 0, sizeof( results ) );
+		results.fraction = 1.0f;
+		results.endpos = end;
+		results.endAxis = trmAxis;
+	}
+
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
 
 	return ( results.fraction < 1.0f );
 }

@@ -340,6 +340,8 @@ private:
 	void					ClipModelsTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const;
 	void					ObstaclesTouchingBounds_r( const struct clipSector_s *node, struct listParms_s &parms ) const;	// Code Modification - Entity Component System
 	const idTraceModel *	TraceModelForClipModel( const idClipModel *mdl ) const;
+	void					TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end,
+								const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity );
 	int						GetTraceClipModels( const idBounds &bounds, int contentMask, const idEntity *passEntity, idClipModel **clipModelList ) const;
 	void					TraceRenderModel( trace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, const idMat3 &axis, idClipModel *touch, float nearest = 1.0f ) const;	// Code Modification - Fast Model Traces: nearest = the fraction to beat
 };

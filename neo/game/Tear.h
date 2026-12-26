@@ -266,6 +266,7 @@ private:
 	bool				KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle_t joint );
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
+	static void			InitTearTask( tearTask_t &task, const tearHit_t &hit, float radius, bool off, float force );
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );

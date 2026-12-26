@@ -150,6 +150,7 @@ protected:
 protected:
 	virtual void			Evaluate( float invTimeStep );
 	virtual void			ApplyFriction( float invTimeStep );
+	void					ApplyImpulseFriction( float friction );
 	void					InitSize( int size );
 };
 

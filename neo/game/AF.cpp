@@ -236,65 +236,13 @@ idBounds idAF::GetBounds( void ) const {
 
 /*
 ================
-idAF::SetupPose
+idAF::MatchPose
 
-  Transforms the articulated figure to match the current animation pose of the given entity.
+  Transforms the articulated figure to match the animation pose of the given entity,
+  if wanted with the velocity relative to the previous pose.
 ================
 */
-void idAF::SetupPose( idEntity *ent, int time ) {
-	int i;
-	idAFBody *body;
-	idVec3 origin;
-	idMat3 axis;
-	idAnimator *animatorPtr;
-	renderEntity_t *renderEntity;
-
-	if ( !IsLoaded() || !ent ) {
-		return;
-	}
-
-	animatorPtr = ent->GetAnimator();
-	if ( !animatorPtr ) {
-		return;
-	}
-
-	renderEntity = ent->GetRenderEntity();
-	if ( !renderEntity ) {
-		return;
-	}
-
-	// if the animation is driven by the physics
-	if ( self->GetPhysics() == &physicsObj ) {
-		return;
-	}
-
-	// if the pose was already updated this frame
-	if ( poseTime == time ) {
-		return;
-	}
-	poseTime = time;
-
-	for ( i = 0; i < jointMods.Num(); i++ ) {
-		body = physicsObj.GetBody( jointMods[i].bodyId );
-		animatorPtr->GetJointTransform( jointMods[i].jointHandle, time, origin, axis );
-		body->SetWorldOrigin( renderEntity->origin + ( origin + jointMods[i].jointBodyOrigin * axis ) * renderEntity->axis );
-		body->SetWorldAxis( jointMods[i].jointBodyAxis * axis * renderEntity->axis );
-	}
-
-	if ( isActive ) {
-		physicsObj.UpdateClipModels();
-	}
-}
-
-/*
-================
-idAF::ChangePose
-
-   Change the articulated figure to match the current animation pose of the given entity
-   and set the velocity relative to the previous pose.
-================
-*/
-void idAF::ChangePose( idEntity *ent, int time ) {
+void idAF::MatchPose( idEntity *ent, int time, bool setVelocity ) {
 	int i;
 	float invDelta;
 	idAFBody *body;
@@ -335,10 +283,37 @@ void idAF::ChangePose( idEntity *ent, int time ) {
 		lastOrigin = body->GetWorldOrigin();
 		body->SetWorldOrigin( renderEntity->origin + ( origin + jointMods[i].jointBodyOrigin * axis ) * renderEntity->axis );
 		body->SetWorldAxis( jointMods[i].jointBodyAxis * axis * renderEntity->axis );
-		body->SetLinearVelocity( ( body->GetWorldOrigin() - lastOrigin ) * invDelta );
+		if ( setVelocity ) {
+			body->SetLinearVelocity( ( body->GetWorldOrigin() - lastOrigin ) * invDelta );
+		}
 	}
 
-	physicsObj.UpdateClipModels();
+	if ( isActive || setVelocity ) {
+		physicsObj.UpdateClipModels();
+	}
+}
+
+/*
+================
+idAF::SetupPose
+
+  Transforms the articulated figure to match the current animation pose of the given entity.
+================
+*/
+void idAF::SetupPose( idEntity *ent, int time ) {
+	MatchPose( ent, time, false );
+}
+
+/*
+================
+idAF::ChangePose
+
+   Change the articulated figure to match the current animation pose of the given entity
+   and set the velocity relative to the previous pose.
+================
+*/
+void idAF::ChangePose( idEntity *ent, int time ) {
+	MatchPose( ent, time, true );
 }
 
 /*
