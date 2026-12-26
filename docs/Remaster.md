@@ -108,6 +108,7 @@ a crowd costs nothing extra.
 | cvar | default | |
 |---|---|---|
 | `g_tear` | 1 | tearing on; 0 = the original bodies |
+| `g_woundReact` | 1 | monsters hold their wounds, limp, and crawl without legs, see [Procedural animation](WaterClothProceduralAnimation.md) |
 | `g_tearDamage` | 0.25 | damage an area takes before its flesh tears off, as a share of the monster's full health; lower = more gore |
 | `g_tearBone` | 2 | how many times more than the flesh it takes until that part of the body bursts; 0 = never |
 | `g_tearShotgun` | 3 | how much more a close shotgun blast tears than the same damage from other weapons; 1 = the same |

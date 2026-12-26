@@ -58,9 +58,36 @@ It is not simulated while it is outside every player's PVS.
 | `g_procAnimFlinch` | `1` | scale of the hit flinch |
 | `g_procAnimBreath` | `1` | scale of the breathing sway |
 | `g_procAnimLean` | `1` | scale of leaning into turns |
+| `g_procAnimStagger` | `1` | scale of the step a monster is knocked away from a shot |
+| `g_strideWarp` | `1` | walking feet keep up with how fast the monster really moves, instead of sliding |
+| `g_ragdollTension` | `1` | a dying body holds itself for a moment and its joints give way softly; `0` = limp at once, hard limits |
 
 Adds a damped spring flinch along the direction of each hit, a slow breathing sway and
 a lean into turns to the chest/spine and neck joints, on top of the authored animation.
 Joints are found by common names; `proc_spine_joint` / `proc_head_joint` in an entityDef
 override them. It only applies to monsters (idAI), never to players, so multiplayer is not
 affected. Nothing is written to savegames.
+
+### Wounds (`neo/game/WoundReact.h`)
+
+| CVar | Default | Meaning |
+|---|---|---|
+| `g_woundReact` | `1` | monsters hold wounds, stumps and spilling guts, limp, and crawl; `0` = original animations, losing a leg kills |
+| `g_crawl` | `1` | losing a leg leaves a monster crawling until it is shot or bleeds to death; `0` = it dies at once |
+| `g_crawlHalf` | `0.5` | how many monsters cut in two crawl on with the half that has the head (`0` none, `1` all) |
+| `g_crawlSpeed` | `45` | units per second with both arms |
+| `g_woundLimp` | `1` | how much a hurt leg gives way |
+
+`idWoundReact` poses the arms with two bone inverse kinematics on top of the running animation. A hand lets go of the
+wound to attack and goes back afterwards; a hand that carries a gun never lets go. Crawling is a pose too: scripts,
+animations and savegames are the original ones, and a loaded monster finds out from its missing parts that it has to
+crawl. How long a crawler lives is up to `g_bleedTime`.
+
+A def opts out with `"wound_react" "0"` or `"crawl" "0"`, and changes its ragdoll with `ragdoll_tension` and
+`ragdoll_tensionTime` (seconds). Monsters on more than two legs and the final bosses don't react.
+
+`tearTest <amount> <entity> <joint>` tries it out: from 5 on it is real damage, `2` blows that limb off, e.g.
+`tearTest 2 monster_zombie_maint_1 Lupleg`.
+
+Cost: nothing measurable for a monster nobody hurt, about 0.015 ms per tic for a crawler and 0.03 ms for one that holds
+a wound.
