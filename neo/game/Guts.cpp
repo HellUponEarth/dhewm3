@@ -22,6 +22,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGutStrand: intestines as a rope, see Guts.h.
+
+	When they come out:		Spill, IsBelly
+	A frame:				Think: Simulate, Collide, Pose
+	Switch:					g_guts
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "renderer/ModelManager.h"

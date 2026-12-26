@@ -22,14 +22,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// The parts of the new Vulkan renderer that the rest of the engine calls. Nothing in here exposes Vulkan
-// or NVRHI types, so glimp.cpp, sys_imgui.cpp and the old renderer files only need this header.
+// The parts of the Vulkan renderer that the rest of the engine calls. Nothing in here exposes Vulkan
+// or NVRHI types, so glimp.cpp, sys_imgui.cpp and the front end only need this header.
 //
-// The Vulkan renderer is the engine's only renderer (the OpenGL renderer was removed in stage 12):
+// The Vulkan renderer is the engine's only renderer. How it is tied to the code id wrote for OpenGL:
 //  - glimp creates the window with SDL_WINDOW_VULKAN and calls VK_Init(); there is no GL context
 //  - the qgl function pointers point at a small emulation (vk_glemu.cpp): GL texture objects become
 //    NVRHI textures in the bindless table so idImage keeps loading images unchanged, every other GL
-//    entry point does nothing. The vertex cache runs from system memory (no GL buffer objects).
+//    entry point does nothing. The vertex cache is in ordinary memory.
 //  - RB_ExecuteBackEndCommands() hands the command list to RB_VK_ExecuteBackEndCommands()
 // If Vulkan can't be initialized (or the GPU lacks hardware ray tracing / mesh shaders) the engine
 // stops with an error. The dedicated server is built without D3_VULKAN and gets the stubs below.

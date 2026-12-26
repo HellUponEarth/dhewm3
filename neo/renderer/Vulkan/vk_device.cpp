@@ -26,8 +26,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The engine requires hardware ray tracing (VK_KHR_ray_query + VK_KHR_acceleration_structure), mesh
 // shaders (VK_EXT_mesh_shader) and bindless descriptors on Vulkan 1.3: NVIDIA RTX 20, AMD RX 6000,
-// Intel Arc or newer. Devices without them are rejected with a message, the engine then falls back to
-// the old OpenGL renderer while it still exists.
+// Intel Arc or newer. Devices without them are rejected with a message.
 //
 // Vulkan entry points come from Vulkan-Hpp's dynamic dispatcher (the one NVRHI uses too), loaded
 // through SDL so both use the same Vulkan loader. Nothing links against the Vulkan SDK.

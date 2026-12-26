@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Screens in the world: R_RenderGuiSurf draws a GUI flat onto the surface that shows it, R_SurfaceToTextureAxis finds out
+	how the picture lies on the surface.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/GuiModel.h"
 #include "ui/UserInterface.h"

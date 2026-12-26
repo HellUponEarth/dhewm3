@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Writes what the game tells the render world into a demo file, and reads it back.
+
+	A new field in renderEntity_t or renderLight_t that demos need goes into the Write and the Read function, in the same
+	order, and old demos stop working.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/DeclSkin.h"

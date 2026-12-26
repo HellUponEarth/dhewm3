@@ -22,20 +22,23 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Back end of the new renderer, stage 1 (foundation).
+// The back end: takes the frame's command list from the front end (RB_VK_ExecuteBackEndCommands) and draws
+// every view in it (VK_DrawView).
 //
-// It executes the same render command list as the old back end (RB_ExecuteBackEndCommands), so the
-// front end, the GUIs, the console, cinematics and the in-world screens work unchanged:
-//  - 2D views (menus, HUD, console, GUI surfaces) are drawn exactly like the old renderer's shader
-//    passes: every material stage with its blend, alpha test, texgen and texture matrix.
-//  - 3D views get a preview until the lighting stages of the new pipeline replace this file's
-//    view drawing: a depth pass, the diffuse map of lit materials with a headlight term, then the
-//    ambient stages (lights, glows, skies, decals, translucent and _currentRender stages) as before.
-//    Interaction lighting, stencil shadows, fog lights and ARB program stages are not drawn yet.
+// A 3D view runs in this order; each line is a file of its own:
+//   vk_scene.cpp		VK_Scene_BuildView		what is in the view, as buffers for the graphics card
+//   vk_visbuffer.cpp	VK_VisBuffer_AddPasses	which triangle is in which pixel
+//   vk_material.cpp	VK_Material_AddPasses	colour, normal and roughness of each pixel, decals
+//   vk_raytrace.cpp	VK_RT_AddPasses			the world the shadow and reflection rays go through
+//   vk_lighting.cpp	VK_Lighting_AddPasses	lights, shadows, bounce light, reflections
+//   vk_particles.cpp, vk_gas.cpp, vk_fluid.cpp	smoke, fire and blood that are simulated
+//   vk_graph.cpp		VK_Graph_Execute		records all of it, on several threads
+//   here:				glass, particles, screens and fog on top, one surface after the other
+//   vk_post.cpp		VK_Post_Resolve			upscaling, bloom, tone mapping
 //
-// Geometry still comes from the CPU vertex cache: each frame the vertexes and indexes of the drawn
-// surfaces are copied into the frame's stream buffer (once per surface and frame). The GPU scene of
-// stage 2 replaces this.
+// Menus, the HUD, the console and everything translucent go through VK_RenderShaderPasses: every stage of a
+// material with its blend, alpha test, texgen and texture matrix. New stage keyword: there, and in Material.cpp.
+// Their vertexes come from the vertex cache and are copied into the frame's stream buffer once per frame.
 //
 // The window framebuffer (vkr.backColor / backDepth) is drawn into at the old renderer's resolution
 // and blitted into the swapchain image with r_brightness / r_gamma applied (VK_Backend_Present).
@@ -1520,7 +1523,7 @@ static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 /*
 ================================================================================================
 
-	Fog lights, blend lights and heat haze (stage 6)
+	Fog lights, blend lights and heat haze
 
 	Ports of the old back end's RB_FogPass, RB_BlendLight and the heat haze distortion: the same
 	texgen planes, images and blend states, drawn with the stage vertex shader so their depths equal the
@@ -1530,7 +1533,7 @@ static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 ================================================================================================
 */
 
-// draw_arb2.cpp: the file name of a program the material parser registered (also without OpenGL)
+// the file name of a program the material parser registered
 const char *R_ARBProgramName( unsigned int target, int ident );
 
 static void VK_SetPlane( float dst[4], const idPlane &p ) {
@@ -2148,7 +2151,7 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( blendBits == ( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE ) ) {
 			continue;
 		}
-		// ARB program stages: the stock heat haze programs have a replacement (Stage 6), the others are
+		// ARB program stages: the stock heat haze programs have a replacement, the others are
 		// left out (the material evaluation of the new pipeline draws the lit surfaces)
 		// the window's own refraction takes the place of the heat haze
 		if ( window && pStage->newStage ) {
@@ -2324,8 +2327,8 @@ static void VK_DrawView( const viewDef_t *view ) {
 	}
 
 	if ( vkb.is3D ) {
-		// the GPU-driven passes: scene upload (stage 2), the visibility buffer (stage 3), materials (stage 4)
-		// and lighting (stage 5); the lit image is composited from the frame list below.
+		// everything up to VK_Graph_Execute runs on the graphics card without a draw call per surface;
+		// the lit image is composited from the frame list below
 		idStepWatch steps;
 		const double relief = RenderStep_Ms( RENDERSTEP_RELIEF );
 		VK_Graph_Begin();

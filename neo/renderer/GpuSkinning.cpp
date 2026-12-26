@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Poses animated models on the graphics card, see GpuSkinning.h.
+
+	Can this model be posed there:		R_MD5_GpuMaterial, R_MD5_AllowGpuPoses
+	Handing a pose over:				R_MD5_PoseOnGpu, then Vulkan/vk_skin.cpp
+	Somebody needs the vertexes here:	R_MD5_PoseOnCpu
+	Hits:								R_MD5_TraceMesh tests groups of triangles by their joints' boxes first
+
+===============================================================================
+*/
+
 #include <algorithm>
 #if defined( __SSE2__ ) || defined( _M_X64 )
 	#include <emmintrin.h>

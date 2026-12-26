@@ -1,6 +1,6 @@
 #version 460
 // depth aware 5x5 blur of the half resolution SSDO, which
-// takes out most of the noise of its few rotated samples (the temporal filter comes with stage 9).
+// takes out most of the noise of its few rotated samples.
 #extension GL_GOOGLE_include_directive : require
 #include "lighting_common.glsl"
 

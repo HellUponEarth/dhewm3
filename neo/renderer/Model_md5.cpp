@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelMD5: animated models. The file holds joints and, for every vertex, weights to joints; the game hands in the
+	joints of the frame and the vertexes follow from them.
+
+	Reading a file:			LoadModel, idMD5Mesh::ParseMesh
+	Posing a model:			InstantiateDynamicModel, idMD5Mesh::UpdateSurface. Usually only the pose is noted here and the
+							graphics card does the work, see GpuSkinning.h
+	On the processor:		SkinSurfacesJob, for all monsters of a view at once
+	Hits on a posed model:	ModelTrace
+
+===============================================================================
+*/
+
 #include <atomic>	// Code Modification - GPU Skinning: for GpuSkinning.h
 #include <memory>
 #include <vector>

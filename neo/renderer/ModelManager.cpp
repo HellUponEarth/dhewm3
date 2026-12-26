@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelManagerLocal: finds or loads a model by name, and frees the ones a new level doesn't use.
+
+	New model format:		GetModel picks the class from the file's extension
+	Level load:				BeginLevelLoad marks every model as not used, EndLevelLoad frees those nobody asked for
+	Console:				listModels, printModel, reloadModels, touchModel
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CVarSystem.h"
 #include "framework/Session.h"

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_RigidBody: one solid object that falls, bounces, slides and comes to rest.
+
+	A frame:				Evaluate: Integrate, then CheckForCollisions, CollisionImpulse, ContactFriction
+	Coming to rest:			TestIfAtRest
+	With g_physicsJolt 1:	Jolt Physics moves it instead, see JoltWorld.h and JoltEnsureBody
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 

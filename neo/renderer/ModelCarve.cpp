@@ -22,6 +22,17 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idModelCarverLocal: the thread that cuts models for the game (idTearManager), see ModelCarve.h.
+
+	The game starts a task with Start and asks Finish every frame until it is done. Work does the cutting on the thread,
+	with a copy of the mesh, so the game never waits. New kind of cut: Run.
+
+===============================================================================
+*/
+
 // before idlib's headers, which redefine names the standard library uses
 #include <chrono>
 #include <condition_variable>

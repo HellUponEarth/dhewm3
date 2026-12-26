@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClipModel: the shape something collides with. idClip: finds the ones near a movement and traces against them.
+
+	Test a movement:		gameLocal.clip.Translation, Rotation, Motion, or Contents for "is something here"
+	Contents flags:			CONTENTS_ in renderer/Material.h, the usual sets are MASK_ in GameBase.h
+
+===============================================================================
+*/
+
 #ifndef __CLIP_H__
 #define __CLIP_H__
 

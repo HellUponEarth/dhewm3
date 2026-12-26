@@ -25,10 +25,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // Visibility buffer: two phase GPU-driven occlusion culling and the mesh shader raster. See
 // "Visibility buffer" in vk_local.h for the pass order.
 //
-// Why a visibility buffer: the old renderer shades every surface once per light (and the clustered
-// forward path once per pixel per surface drawn). Here geometry is rasterized once into depth and a
-// 32 bit ID; materials and lighting later run once per pixel in compute, so their cost no longer grows
-// with overdraw or triangle count.
+// Why a visibility buffer: drawing every surface with every light costs more with each surface that
+// covers another, and with each triangle. Here geometry is rasterized once into depth and a
+// 32 bit ID; materials and lighting later run once per pixel in compute, so their cost only depends
+// on the resolution.
 //
 // Why two phases: the occlusion test needs a depth buffer of this frame. What was visible last frame is
 // almost always still visible, so it is drawn first without testing; its depth (as an HZB) then culls

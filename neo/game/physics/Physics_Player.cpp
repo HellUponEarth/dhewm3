@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Player: how the player walks, jumps, swims, climbs and falls. Runs the same on client and server, so a change
+	here has to give the same result for the same input.
+
+	Order of a frame:		MovePlayer
+	Speed and feel:			Accelerate, Friction, WalkMove, AirMove; the numbers are the PM_ constants
+	Walls and steps:		SlideMove
+	Jump, crouch, ladder:	CheckJump, CheckDuck, CheckLadder
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "Entity.h"

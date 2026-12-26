@@ -22,6 +22,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cuts holes into a skinned mesh, see CarveMesh.h for how it can work without a loss.
+
+	A hole:						idCarveModel::Hole. SplitTri cuts triangles at its edge, Loops finds the rim, CapHole fills it
+	A body cut in two:			Split, CutAtJoint
+	A long cut:					Slash
+	A piece that hangs loose:	Chunk
+	Its look:					Soften, AddStrands
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 #include "idlib/math/Vector.h"
@@ -31,8 +45,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/containers/HashIndex.h"
 
 #include "renderer/CarveMesh.h"
-
-// see CarveMesh.h
 
 static const int	MAX_CAP_JOINTS		= 8;		// joints a cap vertex follows at most
 static const int	MAX_SUBDIVISIONS	= 6;

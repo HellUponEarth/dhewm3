@@ -128,9 +128,9 @@ typedef struct {
 	float		viewOrigin[4];
 	float		renderSize[4];
 	uint32_t	counts[4];		// lights, tiles x, tiles y, lights per tile
-	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale (stage 7)
+	uint32_t	options[4];		// VK_LIGHTING_* bits, frame number, GI gather scale
 	float		shadow[4];		// bias, bias per view distance, light radius
-	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity (stage 7)
+	float		ssdo[4];		// radius, strength, depth tolerance, GI intensity
 	float		ssao[4];		// radius, strength, multi bounce, most pixels
 	float		penumbra[4];	// pixels per unit at distance 1, widest blur in pixels
 	float		prevViewProj[16];
@@ -762,7 +762,7 @@ static void VK_AddLevelLights( const viewDef_t *view, const viewLight_t *first, 
 		const idMaterial *lightShader = vLight->lightShader;
 		const float *regs = vLight->shaderRegisters;
 		if ( !lightShader || !regs || lightShader->IsFogLight() || lightShader->IsBlendLight() ) {
-			continue;	// fog and blend lights draw with the translucent passes (stage 6)
+			continue;	// fog and blend lights draw with the translucent passes
 		}
 		// a light with a spectrum only reveals surfaces of the same spectrum
 		// (idInteraction::CreateInteraction). Those are translucent decals, lit by the forward interactions; in

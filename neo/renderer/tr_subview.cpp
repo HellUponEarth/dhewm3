@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Views inside a view: mirrors, security cameras, x-ray screens.
+
+	R_GenerateSurfaceSubview decides what a surface needs. A mirror is drawn before its room; a camera's picture goes into an
+	image that the surface shows, which is made anew only r_cameraViewRate times a second.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"

@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderWorldLocal: the functions the game calls, see RenderWorld.h for what each one does.
+
+	An entity or light changes:	UpdateEntityDef, UpdateLightDef
+	A frame:					RenderScene. It ends in R_RenderView (tr_main.cpp)
+	Bullets and use:			Trace, ModelTrace, GuiTrace
+	Blood and bullet holes:		ProjectDecalOntoWorld, ProjectDecal, ProjectOverlay
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Session.h"

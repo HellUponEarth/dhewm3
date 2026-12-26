@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What has to be worked out when a light or entity is added or moved: which areas it touches, the light's projection and
+	frustum. The opposite functions, R_FreeLightDefDerivedData and R_FreeEntityDefDerivedData, throw it away again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"

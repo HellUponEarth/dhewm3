@@ -26,7 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// see JoltWorld.h
+/*
+===============================================================================
+
+	idJoltWorld: connects idPhysics_RigidBody to Jolt Physics, see JoltWorld.h.
+
+	A frame:				RunFrame: SyncProxies tells Jolt about doors, monsters and players, then it steps, then
+							DistributeContacts makes hits and sounds of what touched
+	New shape:				DescribeClipModel
+
+===============================================================================
+*/
 
 #include "sys/platform.h"
 

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Shadow volumes. The game draws ray traced shadows; the volumes are still made by dmap, which writes them for the lights
+	of a level (tools/compilers/dmap/shadowopt3.cpp).
+
+	One volume:				R_CreateShadowVolume, for each side of the light R_CreateShadowVolumeInFrustum
+	Used by every light:	R_MakeShadowFrustums, the sides of the light
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"

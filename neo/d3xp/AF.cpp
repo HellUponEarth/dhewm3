@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAF: connects an articulated figure (idPhysics_AF) to an animated model.
+
+	Making it:				Load reads the .af file: LoadBody, LoadConstraint
+	Death:					StartFromCurrentPose, the ragdoll starts in the pose of the animation
+	Every frame after:		UpdateAnimation, the joints follow the bodies
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 

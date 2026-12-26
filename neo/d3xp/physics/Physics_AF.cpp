@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_AF: articulated figures, bodies held together by constraints: ragdolls, vehicles, chains, swinging lamps.
+
+	A frame:				idPhysics_AF::Evaluate: contacts and constraints are set up, PrimaryForces and
+							AuxiliaryForces solve them, Evolve moves the bodies
+	Constraints:			the classes made from idAFConstraint fill in their equations in Evaluate. New kind: also a value in
+							constraintType_t, and a case in idAF::LoadConstraint and DeclAF.cpp
+	Solving them:			joints that form no loop belong to an idAFTree and are solved exactly
+	Coming to rest:			TestIfAtRest
+	Which body is where:	the .af files, framework/DeclAF.cpp, and game/AF.cpp which loads them
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 #include "idlib/Timer.h"

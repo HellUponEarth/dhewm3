@@ -22,6 +22,19 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idTearManager: tears monsters and bodies apart, see Tear.h.
+
+	From hit to hole:		Hit, Blast > Add adds up the damage > Process > StartTask, the engine cuts > FinishTear
+	Losing a limb:			ProcessLimb > CutLimb > PlanSplit, StartSplit, Split
+	How much it takes:		Strength, BoneStrength, and the g_tear cvars below
+	Loading a savegame:		Restore
+
+===============================================================================
+*/
+
 // before idlib's headers, which redefine names the standard library uses
 #include <chrono>
 

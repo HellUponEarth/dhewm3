@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClip: collision between things in the level, see Clip.h. The level itself is entity 0; the collision detection between
+	two shapes is the engine's (cm/CollisionModel.h).
+
+	Things near a box:		ClipModelsTouchingBounds. The level is divided into sectors, idClipModel::Link puts a model in them
+	A trace:				Translation, Rotation, Motion: first the level, then each thing GetTraceClipModels found
+	Exact hits:				TraceRenderModel, bullets against the triangles that are drawn
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SaveGame.h"
 #include "Entity.h"

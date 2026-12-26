@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelPrt: draws a particle system (idDeclParticle). Where each particle is follows from the time alone, so nothing
+	is stored between frames.
+
+	What a particle does:	idParticleStage, framework/DeclParticle.cpp
+	Its triangles:			InstantiateDynamicModel
+	Soft edges at walls:	SetSofteningRadii
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 

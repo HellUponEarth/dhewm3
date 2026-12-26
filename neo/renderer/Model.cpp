@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelStatic: a model that doesn't move, made of surfaces (srfTriangles_t). It is also the base of every other
+	model format.
+
+	Reading a file:			InitFromFile; LoadASE, LoadLWO, LoadMA; each file then goes through its Convert function
+	New file format:		an extension in InitFromFile here or in idRenderModelManagerLocal::GetModel
+	After loading:			FinishSurfaces merges surfaces with the same material and derives tangents, planes and edges
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/VectorSet.h"
 #include "framework/DemoFile.h"

@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The entities made of articulated figures: chains, ragdolls, vehicles, steam pipes, claws.
+
+	idAFEntity_Base			anything with an idAF; Think, Collide, damage
+	idAFEntity_Gibbable		can burst into pieces: Gib, SpawnGibs. The parent of idActor
+	idAFAttachment			heads, which are entities of their own
+	idAFEntity_Vehicle		vehicles, a class for each kind of wheels
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "renderer/ModelManager.h"

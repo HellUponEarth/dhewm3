@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A level is divided into areas, connected by portals (doors and other narrow places). Only what can be seen through the
+	portals from the area the viewer is in gets drawn.
+
+	What the viewer sees:		FlowViewThroughPortals, FindViewLightsAndEntities
+	Where a light reaches:		FlowLightThroughPortals
+	Closed doors:				SetPortalState, BuildConnectedAreas
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DemoFile.h"
 #include "framework/Session.h"

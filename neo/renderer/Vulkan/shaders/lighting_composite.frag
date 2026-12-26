@@ -1,7 +1,7 @@
 #version 460
 // the lit image into the view's area of the window
 // framebuffer (nearest texel, or one texel per pixel into the render resolution corner with the post
-// chain of stage 9). Pixels with no visibility buffer
+// chain). Pixels with no visibility buffer
 // surface are left alone for the forward passes (sky, translucent and GUI surfaces). Mode 1
 // (r_vkShowLighting 1) shows the SSDO visibility instead.
 #extension GL_EXT_samplerless_texture_functions : require

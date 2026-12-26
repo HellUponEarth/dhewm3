@@ -21,6 +21,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	idBleeding: blood loss as damage over time, see Bleeding.h.
+
+	How deadly:		g_bleedDamage, g_bleedTime, g_bleedLimb
+	Who bleeds:		CanBleed
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 
@@ -29,8 +41,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Player.h"
 #include "ai/AI.h"
 #include "Bleeding.h"
-
-// see Bleeding.h
 
 static idCVar g_bleedDamage( "g_bleedDamage", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"blood an enemy loses after a hit, as a share of the hit's damage: enemies bleed to death (0 = original, no bleeding)", 0.0f, 5.0f );

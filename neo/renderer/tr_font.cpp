@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads the fonts the original tools made (fontImage_<size>.dat with one or more pictures of letters) in three sizes.
+
+	Load a font:			idRenderSystemLocal::RegisterFont
+	Draw text:				ui/DeviceContext.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"

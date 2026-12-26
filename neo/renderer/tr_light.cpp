@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Second part of a view: for the lights and entities RenderWorld_portals.cpp found, make what will be drawn.
+
+	A light in the view:		R_SetLightDefViewLight, R_AddLightSurfaces
+	An entity in the view:		R_SetEntityDefViewEntity, R_AddModelSurfaces, R_AddAmbientDrawsurfs
+	Posing models:				R_EntityDefDynamicModel, R_PrepareAnimatedModels
+	Distant monsters:			R_PoseInterval, how often they are posed (r_monsterUpdateLod)
+	One surface:				R_AddDrawSurf, R_LinkLightSurf for the ones lights need
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "framework/Game.h"
@@ -943,9 +957,9 @@ void R_AddLightSurfaces( void ) {
 			vertexCache.Touch( light->frustumTris->ambientCache );
 		}
 
-		// Code Modification - Vulkan Renderer Stage 12: the prelight (optimized) shadow volumes of the static
+		// Code Modification - Vulkan Renderer: the prelight (optimized) shadow volumes of the static
 		// world are no longer drawn; shadows are ray traced against the original surfaces.
-		// End of Code Modification - Vulkan Renderer Stage 12
+		// End of Code Modification - Vulkan Renderer
 	}
 }
 

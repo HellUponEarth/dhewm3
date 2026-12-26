@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads LightWave objects (.lwo). Based on the sample of LightWave's own SDK: every chunk of the file has a struct here
+	and a function that reads it. Start at lwGetObject.
+
+===============================================================================
+*/
+
 #ifndef __LWO2_H__
 #define __LWO2_H__
 

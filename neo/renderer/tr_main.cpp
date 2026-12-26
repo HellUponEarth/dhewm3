@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	R_RenderView: the steps that turn a view into a list of drawing commands. Also frame memory, the matrixes, culling
+	against the view, and sorting.
+
+	New step in a view:			R_RenderView
+	Memory for one frame:		R_FrameAlloc, it is all freed at once by R_ToggleSmpFrame
+	Is a box in view:			R_CullLocalBox
+	Drawing order:				R_QsortSurfaces, by the material's sort value
+
+===============================================================================
+*/
+
 #if defined(__ppc__) && defined(__APPLE__)
 #include <vecLib/vecLib.h>
 #endif

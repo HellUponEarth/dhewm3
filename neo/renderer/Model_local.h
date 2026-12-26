@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The model classes. Each one makes the triangles for a frame in InstantiateDynamicModel, unless it is static.
+
+	idRenderModelStatic		Model.cpp			walls, props (.lwo .ase .ma), and the base of the others
+	idRenderModelMD5			Model_md5.cpp		monsters, players, weapons (.md5mesh)
+	idRenderModelMD3			Model_md3.cpp		animated vertexes (.md3), used by a few props
+	idRenderModelLiquid		Model_liquid.cpp	water surfaces (.liquid)
+	idRenderModelPrt			Model_prt.cpp		particle systems (.prt)
+	idRenderModelBeam			Model_beam.cpp		lightning and laser beams
+	idRenderModelSprite		Model_sprite.cpp	a picture that faces the viewer
+
+===============================================================================
+*/
+
 #ifndef __MODEL_LOCAL_H__
 #define __MODEL_LOCAL_H__
 

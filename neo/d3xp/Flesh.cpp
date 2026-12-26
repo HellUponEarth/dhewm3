@@ -21,6 +21,19 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	idTornFlesh: a soft piece of flesh, see Flesh.h.
+
+	A frame:				Think: Simulate, Collide, Pose
+	Coming off:				Holding, Snap, Rip
+	Softness:				g_tearStretch, g_tearWobble
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/DeclManager.h"
@@ -33,8 +46,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "BloodFluid.h"
 #include "Tear.h"
 #include "Flesh.h"
-
-// see Flesh.h
 
 static idCVar g_tearStretch( "g_tearStretch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how far flesh stretches before it splits: lower = small lumps, higher = long strips and big flaps", 0.1f, 5.0f );

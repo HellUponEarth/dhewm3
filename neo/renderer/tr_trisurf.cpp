@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	srfTriangles_t: memory for triangles, and what is derived from them.
+
+	Memory:					R_AllocStaticTriSurf and the R_AllocStaticTriSurf... functions, R_FreeStaticTriSurf
+	A new model:			R_CleanupTriangles does all steps in the right order
+	Normals and tangents:	R_DeriveTangents
+	Edges for shadows:		R_IdentifySilEdges
+	A model that is posed:	R_BuildDeformInfo, what stays the same for every pose
+
+===============================================================================
+*/
+
 // Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
 #include <mutex>
 

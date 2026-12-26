@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelLiquid: a water surface as a grid of heights, with waves that spread and die out.
+
+	The .liquid file:		InitFromFile
+	Original waves:			Update, WaterDrop
+	r_liquidSim 1:			UpdateShallowWater; things in the water push it, see ReadDisturbers and ApplyDisturbers
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 

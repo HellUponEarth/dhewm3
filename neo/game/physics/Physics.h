@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What every kind of movement has in common. An entity owns one of these and asks it where to be each frame (Evaluate).
+
+	idPhysics_Static					doesn't move, or only with what it is bound to
+	idPhysics_Parametric				doors, lifts, trains: follows a path in time
+	idPhysics_RigidBody				boxes, barrels, debris
+	idPhysics_AF						ragdolls, vehicles, chains: bodies held together by constraints
+	idPhysics_Player, idPhysics_Monster	walking
+
+	New kind:		derive from idPhysics_Base
+
+===============================================================================
+*/
+
 #ifndef __PHYSICS_H__
 #define __PHYSICS_H__
 

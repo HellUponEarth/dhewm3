@@ -22,7 +22,19 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// see FluidSim.h
+/*
+===============================================================================
+
+	The blood simulation, see FluidSim.h: particles that keep their distance, held at walls and bodies, and a mesh around them.
+
+	A step:					Sim::SubStep: BuildGrid, BuildNeighbours, then Collide
+	On the graphics card:	the Gpu functions pack the same step for Vulkan/vk_fluid.cpp
+	The mesh:				BuildSurfaces, MeshBrick
+	Stains:					MakeStains
+
+===============================================================================
+*/
+
 #include "FluidSim.h"
 #include "FluidGpu.h"
 

@@ -22,6 +22,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A flag, banner or curtain that moves in the wind. How it works is described in Cloth.cpp.
+
+===============================================================================
+*/
+
 #ifndef __GAME_CLOTH_H__
 #define __GAME_CLOTH_H__
 

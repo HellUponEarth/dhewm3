@@ -2,7 +2,7 @@
 // (lighting.comp) and the forward interaction pass (forward_interaction.frag): the scene buffers an alpha
 // tested candidate hit reads, the TLAS, and Doom 3's specular table. The including shader declares
 // samplers[NUM_SAMPLERS] (binding 128) and textures2D[] (set 1) first; scene.glsl must be included.
-// Moved here unchanged from lighting.comp (stage 5).
+// Moved here unchanged from lighting.comp.
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
 

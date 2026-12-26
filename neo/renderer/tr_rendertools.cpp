@@ -30,10 +30,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/simplex.h"	// line font definition
 #include "renderer/tr_local.h"
 
-// Code Modification - Vulkan Renderer Stage 12: the OpenGL debug drawing (debug lines / text / polygons of the game and the tools, ...) was removed with the OpenGL renderer.
+// Code Modification - Vulkan Renderer: the OpenGL debug drawing (debug lines / text / polygons of the game and the tools, ...) was removed with the OpenGL renderer.
 // What the game and the tools hand to the render world is still collected here, so the Vulkan back end
 // can draw it.
-// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer
 
 #define MAX_DEBUG_LINES			16384
 

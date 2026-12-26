@@ -22,6 +22,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idBloodFluid: the game's side of the 3D blood, see BloodFluid.h. The simulation is framework/fluid/FluidSim.h.
+
+	A new wound:			AddWound, or Burst for all at once
+	How much comes out:		PourRate, JetRate, and the g_bloodFluid cvars below
+	What blood can hit:		FindColliders
+	Stains it leaves:		ThinkStains
+	Its look:				the cvars r_vkLiquidBody, r_vkLiquidReflect, r_vkLiquidDepth
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include <chrono>
 #include "cm/CollisionModel.h"

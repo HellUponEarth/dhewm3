@@ -67,12 +67,12 @@ static bool vkWindow = false;
 // End of Code Modification - Vulkan Renderer
 
 
-// Code Modification - Vulkan Renderer Stage 12: the Vulkan renderer needs SDL2 or SDL3
+// Code Modification - Vulkan Renderer: the Vulkan renderer needs SDL2 or SDL3
 #if ! SDL_VERSION_ATLEAST(2, 0, 0)
   #error "the Vulkan renderer needs SDL2 or SDL3"
 #endif
 static SDL_Window *window = NULL;
-// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 
@@ -131,7 +131,7 @@ static void SetSDLIcon()
 GLimp_Init
 ===================
 */
-// Code Modification - Vulkan Renderer Stage 12: the OpenGL renderer was removed, so the window is always
+// Code Modification - Vulkan Renderer: the OpenGL renderer was removed, so the window is always
 // created for Vulkan (SDL2 or SDL3) and has no GL context. A system that can't run the Vulkan renderer
 // (no driver, or a GPU without hardware ray tracing / mesh shaders) can't start the game.
 bool GLimp_Init(glimpParms_t parms) {
@@ -246,7 +246,7 @@ bool GLimp_Init(glimpParms_t parms) {
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, parms.height);
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags);
 
-		// Code Modification - Vulkan Renderer Stage 12: r_fillWindowAlphaChan (the GL Wayland alpha channel
+		// Code Modification - Vulkan Renderer: r_fillWindowAlphaChan (the GL Wayland alpha channel
 		// workaround) went with the GL back end; the Vulkan swapchain is created opaque
 
 		window = SDL_CreateWindowWithProperties(props);
@@ -409,7 +409,7 @@ bool GLimp_Init(glimpParms_t parms) {
 
 	return true;
 }
-// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer
 
 /*
 ===================
@@ -621,7 +621,7 @@ glimpParms_t GLimp_GetCurState()
 #if SDL_VERSION_ATLEAST(2, 0, 0)
 	My_SDL_WindowFlags winFlags = SDL_GetWindowFlags( window );
 	ret.fullScreen = (winFlags & SDL_WINDOW_FULLSCREEN) != 0;
-	int curMultiSamples = 0;	// Code Modification - Vulkan Renderer Stage 12: the swapchain is never multisampled
+	int curMultiSamples = 0;	// Code Modification - Vulkan Renderer: the swapchain is never multisampled
 
   #if SDL_VERSION_ATLEAST(3, 0, 0)
 	if (ret.fullScreen) {
@@ -681,7 +681,7 @@ void GLimp_Shutdown() {
 
 	common->Printf("Shutting down the Vulkan window\n");
 
-	// Code Modification - Vulkan Renderer Stage 12: the device and swapchain go before their window
+	// Code Modification - Vulkan Renderer: the device and swapchain go before their window
 	VK_Shutdown();
 	vkWindow = false;
 
@@ -689,7 +689,7 @@ void GLimp_Shutdown() {
 		SDL_DestroyWindow(window);
 		window = NULL;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 /*
@@ -698,9 +698,9 @@ GLimp_SwapBuffers
 ===================
 */
 void GLimp_SwapBuffers() {
-	// Code Modification - Vulkan Renderer Stage 12: the renderer presents in RC_SWAP_BUFFERS itself
+	// Code Modification - Vulkan Renderer: the renderer presents in RC_SWAP_BUFFERS itself
 	D3P_NAMED_FRAMEMARK("Render Frame");
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 /*
@@ -709,9 +709,9 @@ GLimp_SetGamma
 =================
 */
 void GLimp_SetGamma(unsigned short red[256], unsigned short green[256], unsigned short blue[256]) {
-	// Code Modification - Vulkan Renderer Stage 12: gamma and brightness are applied when presenting,
+	// Code Modification - Vulkan Renderer: gamma and brightness are applied when presenting,
 	// the hardware gamma ramp is never changed
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 /*
@@ -747,9 +747,9 @@ GLimp_ExtensionPointer
 ===================
 */
 GLExtension_t GLimp_ExtensionPointer(const char *name) {
-	// Code Modification - Vulkan Renderer Stage 12: there is no GL context and no GL entry point
+	// Code Modification - Vulkan Renderer: there is no GL context and no GL entry point
 	return NULL;
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 void GLimp_GrabInput(int flags) {
@@ -796,11 +796,11 @@ void GLimp_GrabInput(int flags) {
 static int cur_swapInterval = 0;
 bool GLimp_SetSwapInterval( int swapInterval )
 {
-	// Code Modification - Vulkan Renderer Stage 12: the swapchain's present mode follows r_swapInterval
+	// Code Modification - Vulkan Renderer: the swapchain's present mode follows r_swapInterval
 	VK_SetSwapInterval( swapInterval );
 	cur_swapInterval = swapInterval;
 	return true;
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 int GLimp_GetSwapInterval()
@@ -836,7 +836,7 @@ void GLimp_UpdateWindowSize()
 		glConfig.winHeight = fullscreenMode->h;
 	}
   #else // SDL2
-	SDL_Vulkan_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );	// Code Modification - Vulkan Renderer Stage 12: no GL drawable
+	SDL_Vulkan_GetDrawableSize( window, &glConfig.vidWidth, &glConfig.vidHeight );	// Code Modification - Vulkan Renderer: no GL drawable
 	if ( (winFlags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN ) {
 		// real fullscreen mode => must use SDL_GetWindowDisplayMode()
 		// TODO: well, theoretically SDL_GetWindowSize() should work for fullscreen mode as well,

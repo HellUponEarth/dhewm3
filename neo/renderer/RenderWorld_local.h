@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderWorldLocal: everything that can be drawn in one level: entities, lights, areas and the portals between them.
+
+	RenderWorld.cpp			adding, changing and removing entities and lights; traces; decals; RenderScene
+	RenderWorld_load.cpp		reads the .proc file dmap made
+	RenderWorld_portals.cpp	which areas and entities can be seen or lit through the doors
+	RenderWorld_demo.cpp		records and plays demos
+
+===============================================================================
+*/
+
 #ifndef __RENDERWORLDLOCAL_H__
 #define __RENDERWORLDLOCAL_H__
 

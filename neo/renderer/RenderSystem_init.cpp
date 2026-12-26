@@ -497,7 +497,7 @@ void R_InitOpenGL( void ) {
 		r_multiSamples.SetInteger( 0 );
 	}
 
-	// Code Modification - Vulkan Renderer Stage 12: GLimp_Init() created the Vulkan device (there is no GL
+	// Code Modification - Vulkan Renderer: GLimp_Init() created the Vulkan device (there is no GL
 	// context). The qgl pointers go to the texture emulation and no-op functions (vk_glemu.cpp) and
 	// glConfig describes what the renderer supports.
 	VK_InitGLEmulation();
@@ -514,7 +514,7 @@ void R_InitOpenGL( void ) {
 	vertexCache.Init();
 	R_InitFrameData();
 	r_gammaInShader.ClearModified();
-	// End of Code Modification - Vulkan Renderer Stage 12
+	// End of Code Modification - Vulkan Renderer
 }
 
 /*

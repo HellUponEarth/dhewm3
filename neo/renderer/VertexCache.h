@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idVertexCache: vertexes that are ready to be drawn. A block is either static (Alloc: kept until it hasn't been drawn for a
+	while, or its owner frees it) or for one frame (AllocFrameTemp). The blocks are in ordinary memory; the back end copies
+	them to the graphics card, static ones once.
+
+===============================================================================
+*/
+
 #include "framework/CVarSystem.h"
 
 // vertex cache calls should only be made by the front end

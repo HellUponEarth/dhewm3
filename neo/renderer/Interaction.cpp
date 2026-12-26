@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idInteraction: one light on one entity, see Interaction.h.
+
+	Is a surface lit:			CreateInteraction makes the list, once
+	Every frame:				AddActiveInteraction hands lit surfaces and shadow casters to the view's light
+	Cutting out lit triangles:	R_CreateLightTris. Only fog, blend lights and translucent surfaces still need it,
+								R_WholeSurfaceIsEnough decides
+	How much is there:			the command showInteractionMemory
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
@@ -915,13 +929,13 @@ void idInteraction::CreateInteraction( const idRenderModel *model ) {
 			interactionGenerated = true;
 		}
 
-		// Code Modification - Vulkan Renderer Stage 12: the renderer traces shadow rays against the original
+		// Code Modification - Vulkan Renderer: the renderer traces shadow rays against the original
 		// surfaces (R_ShadowMap_AddCaster), so no stencil shadow volume is built. A surface that only casts a
 		// shadow (no light surface) must still keep the interaction from being made empty.
 		if ( HasShadows() && shader->SurfaceCastsShadow() && tri->silEdges != NULL ) {
 			interactionGenerated = true;
 		}
-		// End of Code Modification - Vulkan Renderer Stage 12
+		// End of Code Modification - Vulkan Renderer
 
 		// free the cull information when it's no longer needed
 		if ( sint->lightTris != LIGHT_TRIS_DEFERRED ) {
@@ -1108,7 +1122,7 @@ void idInteraction::AddActiveInteraction( void ) {
 			}	// Code Modification - Parallel Monsters
 		}
 
-		// Code Modification - Vulkan Renderer Stage 12: collect the original surfaces as shadow casters; the
+		// Code Modification - Vulkan Renderer: collect the original surfaces as shadow casters; the
 		// renderer traces its shadow rays against them. Uses the same "does this surface cast a shadow" test
 		// as CreateInteraction(). Stencil shadow volumes are no longer built or drawn.
 		if ( HasShadows() && sint->ambientTris && sint->shader && sint->shader->SurfaceCastsShadow()
@@ -1116,7 +1130,7 @@ void idInteraction::AddActiveInteraction( void ) {
 			R_ShadowMap_AddCaster( vLight, vEntity, lightDef, sint->shader, sint->ambientTris,
 				sint->shader->TestMaterialFlag( MF_NOSELFSHADOW ), shadowScissor );
 		}
-		// End of Code Modification - Vulkan Renderer Stage 12
+		// End of Code Modification - Vulkan Renderer
 	}
 }
 

@@ -26,6 +26,25 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What the files of the renderer share. The game sees only RenderSystem.h, RenderWorld.h and Model.h.
+
+	A frame:	idRenderWorldLocal::RenderScene > R_RenderView (tr_main.cpp) > R_SetViewMatrix, FindViewLightsAndEntities,
+				R_AddLightSurfaces, R_AddModelSurfaces, R_SortDrawSurfs, R_GenerateSubViews > R_AddDrawViewCmd
+				The commands collect until EndFrame, then the back end (Vulkan/vk_backend.cpp) draws them.
+
+	drawSurf_t				one surface to draw: triangles, material, place
+	viewDef_t				one view, with its lights and drawSurfs. Lives for one frame (R_FrameAlloc)
+	idRenderEntityLocal		what the renderer keeps about an entity between frames; idRenderLightLocal about a light
+	idRenderSystemLocal tr	everything global of the front end
+	backEndState_t backEnd	everything global of the back end
+	r_ cvars				declared here, defined in RenderSystem_init.cpp
+
+===============================================================================
+*/
+
 #ifndef __TR_LOCAL_H__
 #define __TR_LOCAL_H__
 
@@ -40,11 +59,6 @@ class idScreenRect; // yay for include recursion
 #include "renderer/RenderWorld.h"
 
 class idRenderWorldLocal;
-
-// everything that is needed by the backend needs
-// to be double buffered to allow it to run in
-// parallel on a dual cpu machine
-const int SMP_FRAMES = 1;
 
 const int FALLOFF_TEXTURE_SIZE =	64;
 
@@ -630,9 +644,8 @@ typedef struct frameMemoryBlock_s {
 } frameMemoryBlock_t;
 
 // all of the information needed by the back end must be
-// contained in a frameData_t.  This entire structure is
-// duplicated so the front and back end can run in parallel
-// on an SMP machine (OBSOLETE: this capability has been removed)
+// contained in a frameData_t. The back end can run on its own thread
+// (RenderThread.cpp) while the game already prepares the next frame.
 typedef struct {
 	// one or more blocks of memory for all frame
 	// temporary allocations
@@ -1286,7 +1299,7 @@ DRAW_*
 */
 
 
-// Code Modification - Vulkan Renderer Stage 12: what is left of the declarations of the deleted GL
+// Code Modification - Vulkan Renderer: what is left of the declarations of the deleted GL
 // modules (shadow maps, clustered forward, mesh decals, PBR, ray tracing, GPU skinning / culling /
 // deforms / shadow volumes, bindless, draw merging, GPU particles) is what the front end and the
 // Vulkan renderer still use; the helpers live in RenderCommon.cpp now.
@@ -1312,7 +1325,7 @@ extern idCVar r_pbr;
 extern idCVar r_sssAutoMaterials;
 
 int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
-// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer
 
 // Code Modification - Blend Layers (tr_blendlayers.cpp)
 void	R_BlendLayers_InitGL( void );

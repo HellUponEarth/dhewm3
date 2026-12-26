@@ -66,9 +66,9 @@ struct LightingConstants {
 	vec4	viewOrigin;
 	vec4	renderSize;			// width, height, 1 / width, 1 / height
 	uvec4	counts;				// lights, tiles in x, tiles in y, lights per tile
-	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale (stage 7), lights after counts.x that only mirror images see
+	uvec4	options;			// LIGHTING_* bits, frame number, GI gather scale, lights after counts.x that only mirror images see
 	vec4	shadow;				// x: bias, y: bias per view distance, z: light radius (soft shadows), w: most shadow rays per pixel, 0 = one per light
-	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity (stage 7)
+	vec4	ssdo;				// x: radius, y: strength, z: depth tolerance, w: GI intensity
 	vec4	ssao;				// x: radius, y: strength, z: multi bounce, w: most pixels
 	vec4	penumbra;			// x: render pixels per world unit at view distance 1, y: widest blur in pixels,
 								// z: Own Shadow: distance around the eye where the player's body is, 0 = it casts no shadow, w: Lamp Overlap: r_vkLampOverlap

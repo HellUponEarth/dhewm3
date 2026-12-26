@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	R_LocalTrace: does a line hit a triangle surface, and where. Bullets on monsters and the crosshair end up here.
+	r_fastModelTrace skips the parts of a posed model the line can't touch, see R_LocalTracePosed.
+
+===============================================================================
+*/
+
 #if defined( __SSE2__ ) || defined( _M_X64 )
 	#include <emmintrin.h>	// Code Modification - Fast Model Traces
 #endif

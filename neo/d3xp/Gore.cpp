@@ -22,6 +22,19 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGoreManager: where blood starts and what it stains, see Gore.h.
+
+	A hit:					WoundHit
+	A body bursts:			GibBurst
+	Stains:					FluidStain on the level, FluidBodyStain on bodies
+	How much of it all:		g_gore, Amount
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "gamesys/SysCvar.h"
@@ -30,8 +43,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
-
-// see Gore.h
 
 // 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood
 static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,

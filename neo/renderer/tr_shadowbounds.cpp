@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	R_CalcIntersectionScissor: the part of the screen that a light on an entity, or the shadow it throws, can touch.
+	Drawing nothing outside of it saves time.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderWorld_local.h"
 

@@ -1,4 +1,4 @@
-// shared declarations of the stage 1 shaders.
+// shared declarations of the shaders.
 // Binding numbers follow NVRHI's Vulkan binding offsets: textures (SRV) 0+, samplers 128+,
 // constant buffers 256+. Set 0 is the per draw layout, set 1 the bindless texture table.
 

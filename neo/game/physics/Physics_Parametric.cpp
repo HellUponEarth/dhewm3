@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Parametric: movement as a function of time: doors, lifts, trains. Nothing stops it by force; it pushes what is
+	in the way (idPush), or is blocked.
+
+	Ways to move:			SetLinearExtrapolation, SetLinearInterpolation, SetSpline and the angular ones
+	A frame:				Evaluate
+	Blocked:				GetBlockingInfo, GetBlockingEntity
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Entity.h"
 
