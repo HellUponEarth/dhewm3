@@ -45,7 +45,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
 | `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
 | `r_vkLiquidBody` | `0.45` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
-| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). |
+| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). A material whose specular stage is `_white` with an `rgb` asks for more with that value (the level blood: 0.35). |
 | `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
 | `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
 | `r_decalVolumes` | `1` | Bullet holes and blood as boxes that the card sorts into blocks of the view, see [Decal volumes](#decal-volumes-r_decalvolumes-1). `0` = pieces cut from the meshes, as before; then none of the new passes run. |
@@ -55,6 +55,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_decalVolumesAngleFade` | `0.25` | Decals fade out on surfaces that turn away from them by more than this cosine. |
 | `r_decalVolumesRays` | `1` | Decals show in reflections and tint the bounce light. |
 | `r_decalLevelIds` | `1` | With `r_decalVolumes`: the level's own decals go through one byte per pixel and layer; `0` = blended meshes. |
+| `r_decalShapes` | `1` | Level decals that the mapper stretched use the version of their picture with the right proportions (see "The level's own decals"). Read when a level is loaded. `0` = always the original. |
 | `r_vkShowDecalBlocks` | `0` | Debug view: `1` decals per block, `2` the level's decals by number. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
@@ -347,6 +348,14 @@ nothing older is copied again (`DecalVolumes.cpp`).
 get a number, which goes into one of four bytes per pixel (one per layer where they overlap), and `decals_level.comp` reads
 each piece's material and texture plane from a table by that number. Curved ones, ones with vertex colors and what lies on
 top of these stay meshes.
+
+**Stretched level decals** (`R_AddDecalShapes` in `LevelDecals.cpp`, `r_decalShapes`). Two out of five blood stains in id's maps are pulled
+at least 1.5 times longer in one direction. When a decal material `NAME` has versions called `NAME_1x8`, `_1x4`, `_1x2`, `_1x1`,
+`_2x1`, `_4x1` or `_8x1` (width x height of the picture on the wall), each decal gets the closest one at load time. The texture
+coordinates stay, so the new picture fills the same place without being stretched. Materials without versions are not touched.
+`tools/d3r/blood.py` makes such versions of all blood decals from the player's own copy of the game, with normal, roughness and occlusion
+maps, as `D3R/zz_d3r_blood.pk4`. Decal materials must not be `twoSided`: a lit two-sided surface is drawn once per side,
+and the two opposite normals ruin the reflections.
 
 `decalVolumes_info` prints how many there are. Switching `r_decalVolumes` during play projects existing stains anew, so
 one on an object that has moved since may land elsewhere.

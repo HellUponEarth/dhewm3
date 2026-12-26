@@ -175,6 +175,9 @@ void main() {
 		texels.diffuse = diffuse;
 		texels.specular = ( specularMap * vertexScale ).rgb;
 		texels.roughness = decalMaterials[m].surface.roughness;
+		if ( texels.roughness < 0.0 && ( flags & SURFACE_PBR ) != 0u ) {	// ORM map
+			texels.roughness = SampleDecal( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
+		}
 		texels.metalness = decalMaterials[m].surface.metalness;
 		texels.thickness = diffuseMap.rgb;
 		texels.liquidSpecular = specularMap.rgb;

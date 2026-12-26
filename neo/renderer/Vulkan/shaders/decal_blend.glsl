@@ -73,7 +73,7 @@ DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 	layer.specular = vec4( clamp( d.specular, 0.0, 1.0 ) * coverage, coverage );
 	// Wet Decals: only materials with a pbrParms roughness replace the surface's roughness.
 	// Decal Metalness: these materials bring their metalness too (a negative one means "from the
-	// ORM map", which decals don't read). Blood on a metal floor kept the floor's and shone like red chrome.
+	// ORM map", of which decals only read the roughness). Blood on a metal floor kept the floor's and shone like red chrome.
 	float roughCoverage = d.roughness >= 0.0 ? coverage : 0.0;
 	layer.rough = vec4( clamp( d.roughness, 0.0, 1.0 ), clamp( d.metalness, 0.0, 1.0 ), 0.0, 1.0 ) * roughCoverage;
 	return layer;
@@ -146,6 +146,10 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 	}
 	// a clear liquid multiplies the surface's color
 	surface.albedo.rgb = join == 2u ? surface.albedo.rgb * tint + own : surface.albedo.rgb * ( 1.0 - a.a ) + a.rgb;
+	// A liquid fills the grooves of the floor, whose shadows would show as stripes in what it mirrors
+	if ( join == 2u ) {
+		surface.albedo.a = mix( surface.albedo.a, 1.0, a.a );
+	}
 	vec3 normal = surface.normal * ( 1.0 - n.a ) + n.xyz;
 	if ( dot( normal, normal ) > 1e-12 ) {
 		surface.normal = normalize( normal );
