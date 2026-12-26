@@ -553,6 +553,7 @@ typedef struct viewDef_s {
 	const struct drawSurf_s	*reflectionSurfs;	// chained by nextOnLight
 	struct viewLight_s	*reflectionLights;
 	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
+	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
 	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
@@ -1732,6 +1733,11 @@ typedef struct deformInfo_s {
 	silEdge_t *		silEdges;
 
 	dominantTri_t *	dominantTris;
+
+	// Code Modification - Decal Volumes: the output vertexes in the rest pose, NULL until a body gets blood on it
+	idVec3 *		restXyz;
+	uint32_t		restId;
+	// End of Code Modification - Decal Volumes
 } deformInfo_t;
 
 

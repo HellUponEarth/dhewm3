@@ -1,0 +1,155 @@
+#version 460
+// Finds the blocks each decal's box touches. One invocation per decal: a bullet hole touches a handful.
+#extension GL_GOOGLE_include_directive : require
+#include "decals_bins.glsl"
+#include "hzb.glsl"
+
+layout( local_size_x = 16 ) in;
+
+vec3 center;
+vec3 axes[3];		// half the sides of the box
+vec3 toSide[3];		// dot( p - center, toSide ) is 1 at the side
+
+void AddPair( uint block, uint decal ) {
+	uint index = atomicAdd( numPairs, 1u );
+	if ( index < dc.counts.y ) {
+		pairs[index] = uvec2( block, decal );
+		atomicAdd( blocks[block].y, 1u );
+	}
+}
+
+// Is one of the box's sides between it and all of the corners?
+bool Separates( vec3 corners[8] ) {
+	for ( int i = 0; i < 3; i++ ) {
+		float least = 1e30, most = -1e30;
+		for ( int c = 0; c < 8; c++ ) {
+			float d = dot( corners[c] - center, toSide[i] );
+			least = min( least, d );
+			most = max( most, d );
+		}
+		if ( least > 1.0 || most < -1.0 ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void CullToView( uint decal, vec3 extents ) {
+	for ( int i = 0; i < 5; i++ ) {
+		vec4 p = view.frustum[i];
+		if ( dot( p.xyz, center ) + p.w - dot( abs( p.xyz ), extents ) > 0.0 ) {
+			return;
+		}
+	}
+	if ( ( dc.counts.w & DECALS_HZB ) != 0u && OccludedByHZB( center, extents ) ) {
+		return;
+	}
+	// the box in clip space without z: center and half sides
+	vec3 clip = ( view.viewProj * vec4( center, 1.0 ) ).xyw;
+	vec3 clipAxes[3];
+	vec3 reach = vec3( 0.0 );
+	for ( int i = 0; i < 3; i++ ) {
+		clipAxes[i] = ( view.viewProj * vec4( axes[i], 0.0 ) ).xyw;
+		reach += abs( clipAxes[i] );
+	}
+	float wMin = clip.z - reach.z, wMax = clip.z + reach.z;
+	if ( wMax <= 0.0 ) {
+		return;
+	}
+	ivec2 last = ivec2( dc.grid.xy ) - 1;
+	ivec2 tileMin = ivec2( 0 ), tileMax = last;
+	if ( wMin > 1.0 ) {
+		vec2 ndcMin = vec2( 1e30 ), ndcMax = vec2( -1e30 );
+		for ( int c = 0; c < 8; c++ ) {
+			vec3 corner = clip + clipAxes[0] * ( ( c & 1 ) != 0 ? 1.0 : -1.0 ) + clipAxes[1] * ( ( c & 2 ) != 0 ? 1.0 : -1.0 )
+				+ clipAxes[2] * ( ( c & 4 ) != 0 ? 1.0 : -1.0 );
+			ndcMin = min( ndcMin, corner.xy / corner.z );
+			ndcMax = max( ndcMax, corner.xy / corner.z );
+		}
+		vec2 pixelMin = vec2( ndcMin.x * 0.5 + 0.5, 0.5 - ndcMax.y * 0.5 ) * view.renderSize.xy - 0.5;
+		vec2 pixelMax = vec2( ndcMax.x * 0.5 + 0.5, 0.5 - ndcMin.y * 0.5 ) * view.renderSize.xy + 0.5;
+		tileMin = clamp( ivec2( floor( pixelMin / float( DECAL_TILE ) ) ), ivec2( 0 ), last + 1 );
+		tileMax = clamp( ivec2( floor( pixelMax / float( DECAL_TILE ) ) ), ivec2( -1 ), last );
+	}
+	uint sliceMin = DecalSlice( wMin * 0.999, dc ), sliceMax = DecalSlice( wMax * 1.001, dc );
+	vec2 tileNdc = vec2( 2.0, -2.0 ) * float( DECAL_TILE ) * view.renderSize.zw;
+	for ( uint slice = sliceMin; slice <= sliceMax; slice++ ) {
+		// a little more than the block, for the rounding; no farther than the box, as the last slice has no end
+		float w0 = max( DecalSliceStart( slice, dc ) * 0.999, min( wMin, 1e6 ) );
+		float w1 = slice + 1u == dc.grid.z ? wMax : min( DecalSliceStart( slice + 1u, dc ) * 1.001, wMax );
+		w0 = max( w0, 0.0 );
+		for ( int y = tileMin.y; y <= tileMax.y; y++ ) {
+			for ( int x = tileMin.x; x <= tileMax.x; x++ ) {
+				vec2 a = vec2( -1.0, 1.0 ) + vec2( x, y ) * tileNdc;
+				vec2 b = a + tileNdc;
+				// the four sides of the tile against the box: x - a * w and so on are linear, their largest value over the box
+				// has to reach the inside
+				float left = clip.x - a.x * clip.z, right = b.x * clip.z - clip.x;
+				float top = a.y * clip.z - clip.y, bottom = clip.y - b.y * clip.z;
+				for ( int i = 0; i < 3; i++ ) {
+					vec3 e = clipAxes[i];
+					left += abs( e.x - a.x * e.z );
+					right += abs( b.x * e.z - e.x );
+					top += abs( a.y * e.z - e.y );
+					bottom += abs( e.y - b.y * e.z );
+				}
+				if ( min( min( left, right ), min( top, bottom ) ) < 0.0 ) {
+					continue;
+				}
+				vec3 corners[8] = vec3[8]( DecalPosition( a, w0, dc ), DecalPosition( b, w0, dc ),
+					DecalPosition( vec2( a.x, b.y ), w0, dc ), DecalPosition( vec2( b.x, a.y ), w0, dc ),
+					DecalPosition( a, w1, dc ), DecalPosition( b, w1, dc ),
+					DecalPosition( vec2( a.x, b.y ), w1, dc ), DecalPosition( vec2( b.x, a.y ), w1, dc ) );
+				if ( !Separates( corners ) ) {
+					AddPair( ( slice * dc.grid.y + uint( y ) ) * dc.grid.x + uint( x ), decal );
+				}
+			}
+		}
+	}
+}
+
+void CullToWorld( uint decal, vec3 extents ) {
+	int side = int( dc.worldSize.x );
+	float size = dc.worldGrid.w;
+	ivec3 cubeMin = max( ivec3( floor( ( center - extents - dc.worldGrid.xyz ) / size ) ), ivec3( 0 ) );
+	ivec3 cubeMax = min( ivec3( floor( ( center + extents - dc.worldGrid.xyz ) / size ) ), ivec3( side - 1 ) );
+	for ( int z = cubeMin.z; z <= cubeMax.z; z++ ) {
+		for ( int y = cubeMin.y; y <= cubeMax.y; y++ ) {
+			for ( int x = cubeMin.x; x <= cubeMax.x; x++ ) {
+				vec3 a = dc.worldGrid.xyz + vec3( x, y, z ) * size;
+				vec3 b = a + size;
+				vec3 corners[8] = vec3[8]( a, vec3( b.x, a.yz ), vec3( a.x, b.y, a.z ), vec3( b.xy, a.z ),
+					vec3( a.xy, b.z ), vec3( b.x, a.y, b.z ), vec3( a.x, b.yz ), b );
+				if ( !Separates( corners ) ) {
+					AddPair( uint( ( z * side + y ) * side + x ), decal );
+				}
+			}
+		}
+	}
+}
+
+void main() {
+	uint decal = gl_GlobalInvocationID.x;
+	if ( decal >= dc.counts.x || volumes[decal].info == DECAL_FREE ) {
+		return;
+	}
+	uint space = boxes[decal].space * 3u;
+	vec4 rows[3] = vec4[3]( spaces[space], spaces[space + 1u], spaces[space + 2u] );
+	center = TransformPoint( rows, boxes[decal].center );
+	vec3 extents = vec3( 0.0 );
+	for ( int i = 0; i < 3; i++ ) {
+		vec3 axis = boxes[decal].axis[i].xyz;
+		axes[i] = vec3( dot( rows[0].xyz, axis ), dot( rows[1].xyz, axis ), dot( rows[2].xyz, axis ) );
+		float len = dot( axes[i], axes[i] );
+		if ( len < 1e-12 ) {
+			return;		// the receiver isn't there
+		}
+		toSide[i] = axes[i] / len;
+		extents += abs( axes[i] );
+	}
+	if ( parms.worldGrid != 0u ) {
+		CullToWorld( decal, extents );
+	} else {
+		CullToView( decal, extents );
+	}
+}

@@ -1,0 +1,11 @@
+#version 460
+// How many groups decals_fill.comp and decals_sort.comp need.
+#extension GL_GOOGLE_include_directive : require
+#include "decals_bins.glsl"
+
+layout( local_size_x = 1 ) in;
+
+void main() {
+	fillArgs = uvec4( ( min( numPairs, dc.counts.y ) + 63u ) / 64u, 1u, 1u, 0u );
+	sortArgs = uvec4( ( numActive + 7u ) / 8u, 1u, 1u, 0u );
+}
