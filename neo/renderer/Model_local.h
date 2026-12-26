@@ -288,7 +288,6 @@ public:
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
 
 	virtual void				Reset();
-	void						IntersectBounds( const idBounds &bounds, float displacement );
 
 private:
 	modelSurface_t				GenerateSurface( float lerp );

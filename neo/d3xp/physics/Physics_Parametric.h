@@ -84,7 +84,6 @@ public:
 	extrapolation_t			GetAngularExtrapolationType( void ) const;
 
 	void					SetLinearInterpolation( int time, int accelTime, int decelTime, int duration, const idVec3 &startPos, const idVec3 &endPos );
-	void					SetAngularInterpolation( int time, int accelTime, int decelTime, int duration, const idAngles &startAng, const idAngles &endAng );
 
 	void					SetSpline( idCurve_Spline<idVec3> *spline, int accelTime, int decelTime, bool useSplineAngles );
 	idCurve_Spline<idVec3> *GetSpline( void ) const;

@@ -495,28 +495,6 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 	}
 }
 
-/*
-===============
-R_RenderLightFrustum
-
-Called by the editor and dmap to operate on light volumes
-===============
-*/
-void R_RenderLightFrustum( const renderLight_t &renderLight, idPlane lightFrustum[6] ) {
-	idRenderLightLocal	fakeLight;
-
-	fakeLight.parms = renderLight;
-
-	R_DeriveLightData( &fakeLight );
-
-	R_FreeStaticTriSurf( fakeLight.frustumTris );
-
-	for ( int i = 0 ; i < 6 ; i++ ) {
-		lightFrustum[i] = fakeLight.frustum[i];
-	}
-}
-
-
 //=================================================================================
 
 /*

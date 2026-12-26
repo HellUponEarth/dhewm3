@@ -67,7 +67,6 @@ public:
 	void				Burst( const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount );
 	// a body was split: wounds of from on these joints go on bleeding on to, which has the same skeleton
 	void				MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints );
-	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
 
 	static bool			Enabled( void );
 	// true = the fluid works and is the only blood; false = the stock

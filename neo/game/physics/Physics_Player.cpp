@@ -1419,15 +1419,6 @@ waterLevel_t idPhysics_Player::GetWaterLevel( void ) const {
 
 /*
 ================
-idPhysics_Player::GetWaterType
-================
-*/
-int idPhysics_Player::GetWaterType( void ) const {
-	return waterType;
-}
-
-/*
-================
 idPhysics_Player::HasJumped
 ================
 */

@@ -90,15 +90,6 @@ void idClipModel::ClearTraceModelCache( void ) {
 
 /*
 ===============
-idClipModel::TraceModelCacheSize
-===============
-*/
-int idClipModel::TraceModelCacheSize( void ) {
-	return traceModelCache.Num() * sizeof( idTraceModel );
-}
-
-/*
-===============
 idClipModel::AllocTraceModel
 ===============
 */
@@ -1606,19 +1597,6 @@ void idClip::RotationModel( trace_t &results, const idVec3 &start, const idRotat
 
 /*
 ============
-idClip::ContactsModel
-============
-*/
-int idClip::ContactsModel( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth,
-					const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
-					cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis ) {
-	const idTraceModel *trm = TraceModelForClipModel( mdl );
-	idClip::numContacts++;
-	return collisionModelManager->Contacts( contacts, maxContacts, start, dir, depth, trm, trmAxis, contentMask, model, modelOrigin, modelAxis );
-}
-
-/*
-============
 idClip::ContentsModel
 ============
 */
@@ -1730,35 +1708,3 @@ void idClip::DrawClipModels( const idVec3 &eye, const float radius, const idEnti
 	}
 }
 
-/*
-============
-idClip::DrawModelContactFeature
-============
-*/
-bool idClip::DrawModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, int lifetime ) const {
-	int i;
-	idMat3 axis;
-	idFixedWinding winding;
-
-	if ( !GetModelContactFeature( contact, clipModel, winding ) ) {
-		return false;
-	}
-
-	axis = contact.normal.ToMat3();
-
-	if ( winding.GetNumPoints() == 1 ) {
-		gameRenderWorld->DebugLine( colorCyan, winding[0].ToVec3(), winding[0].ToVec3() + 2.0f * axis[0], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[1], winding[0].ToVec3() + 1.0f * axis[1], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[2], winding[0].ToVec3() + 1.0f * axis[2], lifetime );
-	} else {
-		for ( i = 0; i < winding.GetNumPoints(); i++ ) {
-			gameRenderWorld->DebugLine( colorCyan, winding[i].ToVec3(), winding[(i+1)%winding.GetNumPoints()].ToVec3(), lifetime );
-		}
-	}
-
-	axis[0] = -axis[0];
-	axis[2] = -axis[2];
-	gameRenderWorld->DrawText( contact.material->GetName(), winding.GetCenter() - 4.0f * axis[2], 0.1f, colorWhite, axis, 1, 5000 );
-
-	return true;
-}

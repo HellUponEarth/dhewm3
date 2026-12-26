@@ -257,7 +257,6 @@ public:
 	bool					AreasAreConnected( int areaNum1, int areaNum2, portalConnection_t connection );
 	void					FloodConnectedAreas( portalArea_t *area, int portalAttributeIndex );
 	idScreenRect &			GetAreaScreenRect( int areaNum ) const { return areaScreenRect[areaNum]; }
-	void					ShowPortals();
 
 	//--------------------------
 	// RenderWorld_demo.cpp
@@ -305,7 +304,6 @@ public:
 
 	void					BoundsInAreas_r( int nodeNum, const idBounds &bounds, int *areas, int *numAreas, int maxAreas ) const;
 
-	float					DrawTextLength( const char *text, float scale, int len = 0 );
 
 	void					FreeInteractions();
 

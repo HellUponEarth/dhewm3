@@ -2787,7 +2787,3 @@ nvrhi::IBuffer *VK_Scene_DynamicIndexes( void ) {
 	return vks.dynamicIndexBuffer;
 }
 
-const vkSceneStats_t &VK_Scene_Stats( void ) {
-	return vks.stats;
-}
-

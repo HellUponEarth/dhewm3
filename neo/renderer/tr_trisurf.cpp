@@ -473,40 +473,6 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 }
 
 /*
-==============
-R_CheckStaticTriSurfMemory
-==============
-*/
-void R_CheckStaticTriSurfMemory( const srfTriangles_t *tri ) {
-	if ( !tri ) {
-		return;
-	}
-
-	if ( tri->verts != NULL ) {
-		// R_CreateLightTris points tri->verts at the verts of the ambient surface
-		if ( !tri->borrowedVerts ) {
-			const char *error id_attribute((unused)) = triVertexAllocator.CheckMemory( tri->verts );
-			assert( error == NULL );
-		}
-	}
-
-	if ( !tri->deformedSurface ) {
-		if ( tri->indexes != NULL ) {
-			// if a surface is completely inside a light volume R_CreateLightTris points tri->indexes at the indexes of the ambient surface
-			if ( !tri->borrowedIndexes ) {
-				const char *error id_attribute((unused)) = triIndexAllocator.CheckMemory( tri->indexes );
-				assert( error == NULL );
-			}
-		}
-	}
-
-	if ( tri->shadowVertexes != NULL ) {
-		const char *error id_attribute((unused)) = triShadowVertexAllocator.CheckMemory( tri->shadowVertexes );
-		assert( error == NULL );
-	}
-}
-
-/*
 ==================
 R_FreeDeferredTriSurfs
 ==================
@@ -919,43 +885,6 @@ void R_DeriveFacePlanes( srfTriangles_t *tri ) {
 
 
 	tri->facePlanesCalculated = true;
-}
-
-/*
-=====================
-R_CreateVertexNormals
-
-Averages together the contributions of all faces that are
-used by a vertex, creating drawVert->normal
-=====================
-*/
-void R_CreateVertexNormals( srfTriangles_t *tri ) {
-	int		i, j;
-	const idPlane *planes;
-
-	for ( i = 0 ; i < tri->numVerts ; i++ ) {
-		tri->verts[i].normal.Zero();
-	}
-
-	if ( !tri->facePlanes || !tri->facePlanesCalculated ) {
-		R_DeriveFacePlanes( tri );
-	}
-	if ( !tri->silIndexes ) {
-		R_CreateSilIndexes( tri );
-	}
-	planes = tri->facePlanes;
-	for ( i = 0 ; i < tri->numIndexes ; i += 3, planes++ ) {
-		for ( j = 0 ; j < 3 ; j++ ) {
-			int index = tri->silIndexes[i+j];
-			tri->verts[index].normal += planes->Normal();
-		}
-	}
-
-	// normalize and replicate from silIndexes to all indexes
-	for ( i = 0 ; i < tri->numIndexes ; i++ ) {
-		tri->verts[tri->indexes[i]].normal = tri->verts[tri->silIndexes[i]].normal;
-		tri->verts[tri->indexes[i]].normal.Normalize();
-	}
 }
 
 /*
@@ -1694,49 +1623,6 @@ void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStat
 	tri->facePlanesCalculated = true;
 
 	Mem_FreeA( planes, planesOnStack );
-}
-
-/*
-=================
-R_RemoveDuplicatedTriangles
-
-silIndexes must have already been calculated
-
-silIndexes are used instead of indexes, because duplicated
-triangles could have different texture coordinates.
-=================
-*/
-void R_RemoveDuplicatedTriangles( srfTriangles_t *tri ) {
-	int		c_removed;
-	int		i, j, r;
-	int		a, b, c;
-
-	c_removed = 0;
-
-	// check for completely duplicated triangles
-	// any rotation of the triangle is still the same, but a mirroring
-	// is considered different
-	for ( i = 0 ; i < tri->numIndexes ; i+=3 ) {
-		for ( r = 0 ; r < 3 ; r++ ) {
-			a = tri->silIndexes[i+r];
-			b = tri->silIndexes[i+(r+1)%3];
-			c = tri->silIndexes[i+(r+2)%3];
-			for ( j = i + 3 ; j < tri->numIndexes ; j+=3 ) {
-				if ( tri->silIndexes[j] == a && tri->silIndexes[j+1] == b && tri->silIndexes[j+2] == c ) {
-					c_removed++;
-					memmove( tri->indexes + j, tri->indexes + j + 3, ( tri->numIndexes - j - 3 ) * sizeof( tri->indexes[0] ) );
-					memmove( tri->silIndexes + j, tri->silIndexes + j + 3, ( tri->numIndexes - j - 3 ) * sizeof( tri->silIndexes[0] ) );
-					tri->numIndexes -= 3;
-					j -= 3;
-				}
-			}
-		}
-	}
-
-	if ( c_removed ) {
-		common->Printf( "removed %i duplicated triangles\n", c_removed );
-	}
-
 }
 
 /*

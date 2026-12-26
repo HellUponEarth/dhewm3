@@ -685,7 +685,6 @@ const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
 bool					VK_Scene_HasScreens( void );
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );
-const vkSceneStats_t &	VK_Scene_Stats( void );
 vkSceneStats_t &			VK_Scene_MutableStats( void );	// the visibility buffer fills in the visible count
 // the ambient stage of a surface that the material pass took
 // as its emissive (-1: none); the forward ambient passes skip it so it isn't added twice
@@ -1188,7 +1187,6 @@ bool					VK_PoseClusters_Use( const srfTriangles_t *tri, int lod, const uint32_t
 void					VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices );
 void					VK_PoseClusters_Record( nvrhi::ICommandList *cmd );
 nvrhi::IBuffer *		VK_PoseClusters_Bounds( void );
-int						VK_PoseClusters_ViewJobs( void );
 void					VK_ClusterLod_Init( void );
 void					VK_ClusterLod_Shutdown( void );
 bool					VK_ClusterLod_Wanted( const drawSurf_t *surf, int numIndexes );

@@ -470,6 +470,3 @@ void VK_PoseClusters_Record( nvrhi::ICommandList *cmd ) {
 	cmd->dispatch( rows > 1 ? VKPC_GROUPS_PER_ROW : push.numChunks, rows, 1 );
 }
 
-int VK_PoseClusters_ViewJobs( void ) {
-	return (int)vkpc.viewJobs.size();
-}

@@ -223,51 +223,6 @@ void idRenderModelLiquid::WaterDrop( int x, int y, float *page ) {
 
 /*
 ====================
-idRenderModelLiquid::IntersectBounds
-====================
-*/
-void idRenderModelLiquid::IntersectBounds( const idBounds &bounds, float displacement ) {
-	int		cx, cy;
-	int		left,top,right,bottom;
-	float	down;
-	float	*pos;
-
-	left	= ( int )( bounds[ 0 ].x / scale_x );
-	right	= ( int )( bounds[ 1 ].x / scale_x );
-	top		= ( int )( bounds[ 0 ].y / scale_y );
-	bottom	= ( int )( bounds[ 1 ].y / scale_y );
-	down	= bounds[ 0 ].z;
-
-	if ( ( right < 1 ) || ( left >= verts_x ) || ( bottom < 1 ) || ( top >= verts_x ) ) {
-		return;
-	}
-
-	// Perform edge clipping...
-	if ( left < 1 ) {
-		left = 1;
-	}
-	if ( right >= verts_x ) {
-		right = verts_x - 1;
-	}
-	if ( top < 1 ) {
-		top = 1;
-	}
-	if ( bottom >= verts_y ) {
-		bottom = verts_y - 1;
-	}
-
-	for ( cy = top; cy < bottom; cy++ ) {
-		for ( cx = left; cx < right; cx++ ) {
-			pos = &page1[ verts_x * cy + cx ];
-			if ( *pos > down ) {//&& ( *pos < up ) ) {
-				*pos = down;
-			}
-		}
-	}
-}
-
-/*
-====================
 idRenderModelLiquid::Update
 ====================
 */

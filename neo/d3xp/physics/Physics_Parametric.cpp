@@ -382,18 +382,6 @@ void idPhysics_Parametric::SetLinearInterpolation( int time, int accelTime, int 
 
 /*
 ================
-idPhysics_Parametric::SetAngularInterpolation
-================
-*/
-void idPhysics_Parametric::SetAngularInterpolation( int time, int accelTime, int decelTime, int duration, const idAngles &startAng, const idAngles &endAng ) {
-	current.time = gameLocal.time;
-	current.angularInterpolation.Init( time, accelTime, decelTime, duration, startAng, endAng );
-	current.localAngles = startAng;
-	Activate();
-}
-
-/*
-================
 idPhysics_Parametric::SetSpline
 ================
 */

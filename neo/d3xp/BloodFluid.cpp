@@ -424,19 +424,6 @@ void idBloodFluid::MoveWounds( idEntity *from, idEntity *to, const idList<jointH
 
 /*
 ================
-idBloodFluid::RemoveWounds
-================
-*/
-void idBloodFluid::RemoveWounds( idEntity *ent, jointHandle_t joint ) {
-	for ( int i = wounds.Num() - 1; ent && i >= 0; i-- ) {
-		if ( wounds[i].attached && wounds[i].ent.GetEntity() == ent && wounds[i].joint == joint ) {
-			wounds.RemoveIndex( i );
-		}
-	}
-}
-
-/*
-================
 idBloodFluid::Test
 ================
 */

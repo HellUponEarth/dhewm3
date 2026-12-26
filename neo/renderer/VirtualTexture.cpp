@@ -181,11 +181,7 @@ typedef struct {
 	bool			ok;
 } vtLoad_t;
 
-// the GL programs, feedback target and readback buffers
-// are gone; the Vulkan renderer samples the cache and writes the feedback in its material pass
 static struct vtState_t {
-	bool		entryPointsLoaded;		// initialised since the last vid_restart
-	bool		supported;
 	bool		failed;					// resources could not be created; retried after vid_restart
 	bool		allocated;
 
@@ -252,10 +248,6 @@ static void VT_FreeAll( void ) {
 		VT_FreeTexture( i );
 	}
 	vt.failedNames.Clear();
-
-	if ( !vt.entryPointsLoaded || !vt.supported ) {
-		return;
-	}
 
 	for ( int i = 0; i < VT_NUM_LAYERS; i++ ) {
 		if ( vt.cacheTex[i] ) {
@@ -798,10 +790,10 @@ Activation
 
 /*
 ==================
-RB_VirtualTexture_Active
+VT_Active
 ==================
 */
-bool RB_VirtualTexture_Active( void ) {
+static bool VT_Active( void ) {
 	if ( !r_virtualTexture.GetBool() ) {
 		if ( vt.allocated ) {
 			// switching off releases everything, the original path costs nothing again
@@ -809,13 +801,7 @@ bool RB_VirtualTexture_Active( void ) {
 		}
 		return false;
 	}
-	if ( !vt.entryPointsLoaded ) {
-		// no entry points to load (the cache layers go
-		// through the GL texture emulation, the page tables and feedback are the Vulkan renderer's own)
-		vt.entryPointsLoaded = true;
-		vt.supported = VK_IsActive();
-	}
-	if ( !vt.supported || vt.failed ) {
+	if ( !VK_IsActive() || vt.failed ) {
 		return false;
 	}
 	if ( vt.allocated && vt_cachePages.IsModified() ) {
@@ -844,7 +830,7 @@ static void VT_AnalyzeFeedback( const byte *pixels, int w, int h );
 
 // virtual texturing for the Vulkan renderer (see VirtualTexture.h)
 bool R_VirtualTexture_VkSurface( const idMaterial *material, vtVkSurface_t *out ) {
-	if ( !material || !material->GetVirtualTexture() || !RB_VirtualTexture_Active() ) {
+	if ( !material || !material->GetVirtualTexture() || !VT_Active() ) {
 		return false;
 	}
 	const idVTFile *vtf = VT_ForMaterial( material );
@@ -1017,11 +1003,7 @@ R_VirtualTexture_ShutdownGL
 ==================
 */
 void R_VirtualTexture_ShutdownGL( void ) {
-	if ( vt.allocated || vt.entryPointsLoaded ) {
-		VT_FreeAll();
-	}
-	vt.entryPointsLoaded = false;
-	vt.supported = false;
+	VT_FreeAll();
 	vt.failed = false;
 }
 

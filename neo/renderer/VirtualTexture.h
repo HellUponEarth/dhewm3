@@ -44,67 +44,24 @@ If you have questions concerning this license or the applicable additional terms
 //   - A mip mapped page table per virtual texture maps every virtual page to the resident page
 //     that currently covers it (itself or its nearest resident ancestor), so a surface is never
 //     drawn without texture while pages stream in.
-//   - A small feedback pass renders the page IDs the view needs into an offscreen target, which is
-//     read back asynchronously (pixel buffer objects) and drives page loading two frames later.
+//   - The material pass writes the page IDs the view needs into a small buffer, which is read back
+//     asynchronously and drives page loading a few frames later (Vulkan/vk_vt.cpp).
 // The texture coordinates of the virtual texture are the surface texture coordinates transformed
 // by the first diffusemap stage's texture matrix, so "scale" / "translate" in that stage work.
 
-struct drawSurf_s;
-
-// GL lifetime (called from the renderer init / shutdown code)
+// lifetime (called from the renderer init / shutdown code)
 void	R_VirtualTexture_ShutdownGL( void );
-void	R_VirtualTexture_RegisterCommands( void );
+void	R_VirtualTexture_RegisterCommands( void );		// vt_build, vt_buildTest, vt_info, vt_purge
 
-// true while r_virtualTexture is on and the GL resources could be created
-bool	RB_VirtualTexture_Active( void );
-
-// true if this surface will be drawn by RB_VirtualTexture_CreateDrawInteractions() instead of the
-// ARB2 interaction path (only ever true while RB_VirtualTexture_Active())
-bool	RB_VirtualTexture_IsVirtualSurface( const struct drawSurf_s *surf );
-
-// draws the interactions of the virtual textured surfaces in a light's surface chain
-// (the others are skipped, they were drawn by the ARB2 path); blend state must already be set
-void	RB_VirtualTexture_CreateDrawInteractions( const struct drawSurf_s *surfList );
-
-// once per frame for the main view, after the depth fill: streams in the pages requested by the
-// previous feedback and renders the feedback for this view
-void	RB_VirtualTexture_Feedback( struct drawSurf_s **drawSurfs, int numDrawSurfs );
-
-// vt_showCache overlay
-void	RB_VirtualTexture_DebugOverlay( void );
-
-// the layers of a virtual textured surface for other passes.
-// A virtual texture can have a fourth, packed ORM layer (R = ambient occlusion, G = roughness,
-// B = metalness, as the pbrMap material keyword), used by the reflection passes with r_pbr 1.
-//
-// GLSL source that declares u_vtPageTable / u_vtDiffuse / u_vtNormal / u_vtSpecular / u_vtOrm,
-// u_vtPages / u_vtCache / u_vtLayers and the functions
-//   void vtAddress( vec2 uv, out vec2 p0, out vec2 p1, out float blend );	// fragment shaders only
-//   vec4 vtFetch( sampler2D layer, vec2 p0, vec2 p1, float blend );
-// to insert after the #version line (coreProfile: texture() instead of texture2D()).
-const char *	R_VirtualTexture_GlslHelpers( bool coreProfile );
-
-// texture units: page table, diffuse, normal, specular, orm
-static const int VT_BIND_UNITS = 5;
-
-// for a virtual textured surface (and r_virtualTexture 1): sets the helper uniforms of the current
-// GLSL program and binds the page table and caches to units. Returns the layers present as bits
-// (VT_LAYER_BIT_*); 0 = not virtual textured, nothing set (the caller then sets u_vtLayers to 0).
-// The virtual texture coordinates are the diffuse stage's.
+// the layers a virtual texture can have; ORM: R = ambient occlusion, G = roughness, B = metalness,
+// as the pbrMap material keyword
 static const int VT_LAYER_BIT_DIFFUSE = 1;
 static const int VT_LAYER_BIT_NORMAL = 2;
 static const int VT_LAYER_BIT_SPECULAR = 4;
 static const int VT_LAYER_BIT_ORM = 8;
-int		RB_VirtualTexture_BindSurface( const struct drawSurf_s *surf, unsigned int program, const int units[VT_BIND_UNITS] );
-void	RB_VirtualTexture_UnbindUnits( const int units[VT_BIND_UNITS] );
 
-// draws a virtual textured surface into the post-processing reflectivity mask (SSR and reflection
-// probes) from its diffuse / specular / ORM layers; false = not virtual textured, draw it as usual
-bool	RB_VirtualTexture_DrawReflectivityMask( const struct drawSurf_s *surf );
-
-// virtual texturing on the Vulkan renderer. The streaming,
-// residency and page table code is shared; the Vulkan renderer keeps the page tables in one storage
-// buffer (vk_vt.cpp), samples the cache in the material pass and writes the feedback from there.
+// what the back end (Vulkan/vk_vt.cpp) asks for: it keeps the page tables in one storage buffer,
+// samples the cache in the material pass and writes the feedback from there
 typedef struct {
 	int		index;			// texture index (feedback and page table region)
 	int		pagesWide;		// pages per side at mip 0

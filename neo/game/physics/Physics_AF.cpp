@@ -6359,27 +6359,6 @@ int idPhysics_AF::GetTime( void ) const {
 
 /*
 ================
-DrawTraceModelSilhouette
-================
-*/
-void DrawTraceModelSilhouette( const idVec3 &projectionOrigin, const idClipModel *clipModel ) {
-	int i, numSilEdges;
-	int silEdges[MAX_TRACEMODEL_EDGES];
-	idVec3 v1, v2;
-	const idTraceModel *trm = clipModel->GetTraceModel();
-	const idVec3 &origin = clipModel->GetOrigin();
-	const idMat3 &axis = clipModel->GetAxis();
-
-	numSilEdges = trm->GetProjectionSilhouetteEdges( ( projectionOrigin - origin ) * axis.Transpose(), silEdges );
-	for ( i = 0; i < numSilEdges; i++ ) {
-		v1 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITSET( silEdges[i] ) ] ];
-		v2 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITNOTSET( silEdges[i] ) ] ];
-		gameRenderWorld->DebugArrow( colorRed, origin + v1 * axis, origin + v2 * axis, 1 );
-	}
-}
-
-/*
-================
 idPhysics_AF::DebugDraw
 ================
 */

@@ -2399,17 +2399,6 @@ void idRenderWorldLocal::DebugScreenRect( const idVec4 &color, const idScreenRec
 
 /*
 ================
-idRenderWorldLocal::DrawTextLength
-
-  returns the length of the given text
-================
-*/
-float idRenderWorldLocal::DrawTextLength( const char *text, float scale, int len ) {
-	return RB_DrawTextLength( text, scale, len );
-}
-
-/*
-================
 idRenderWorldLocal::DrawText
 
   oriented on the viewaxis
