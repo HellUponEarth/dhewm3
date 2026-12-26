@@ -95,6 +95,7 @@ typedef struct {
 	bool					filled;			// its living particles were put in when it was taken over
 	bool					moved;			// it is on something loose: a thrown barrel, a piece of a body
 	float					emberDebt;
+	idVec3					gust;			// wind of what moved past, dies down in about a second
 } gasStage_t;
 
 typedef struct {
@@ -204,6 +205,17 @@ static gasClass_t Gas_Class( const idParticleStage *stage ) {
 	const gasClass_t type = Gas_Classify( stage );
 	gasf.classes[stage] = type;
 	return type;
+}
+
+// smoke pictures that lie flat along a wall, floor or ceiling were the artists' way to have smoke crawl over it. The gas
+// does that for real, and the pictures would only show as a sliding texture
+static bool Gas_IsFlat( const idParticleStage *stage ) {
+	return stage->orientation != POR_VIEW && stage->orientation != POR_AIMED;
+}
+
+// how much of a stage's original pictures is drawn. Smoke is mostly the gas itself; fire needs their detail
+static float Gas_PictureShare( const idParticleStage *stage, gasClass_t type ) {
+	return Gas_IsFlat( stage ) ? 0.0f : r_vkGasSprites.GetFloat() * ( type == GAS_CLASS_SMOKE ? 0.5f : 1.0f );
 }
 
 static bool Gas_IsAdditive( const idMaterial *material ) {
@@ -520,7 +532,7 @@ static void Gas_Puff( const idParticleStage *stage, const particleGen_t &g, cons
 		// optical depth of the sprite: the pictures cover about half of what the color says
 		const float opacity = idMath::ClampFloat( 0.0f, 0.95f, ( additive ? bright : color.w ) * 0.5f );
 		// the original pictures carry a part of the smoke when they are drawn too
-		const float mass = -idMath::Log( 1.0f - opacity ) * idMath::PI * middle * middle * 0.6f * ( 1.0f - 0.45f * r_vkGasSprites.GetFloat() );
+		const float mass = -idMath::Log( 1.0f - opacity ) * idMath::PI * middle * middle * 0.6f * ( 1.0f - 0.5f * Gas_PictureShare( stage, type ) );
 		// the sprites start small and grow; all of their smoke in the starting size would be a black lump at the nozzle
 		radius = Min( 96.0f, Max( radius, idMath::Pow( mass / ( 0.957f * 0.1f ), 1.0f / 3.0f ) ) );
 		puff.place[3] = radius;
@@ -625,7 +637,7 @@ static void Gas_MoveSprite( uint64_t key, const idParticleStage *stage, const id
 		}
 	}
 	// towards the faded out color, which is right for every way of blending
-	const float share = r_vkGasSprites.GetFloat() * ( Gas_Class( stage ) == GAS_CLASS_SMOKE ? 0.85f : 1.0f );
+	const float share = Gas_PictureShare( stage, Gas_Class( stage ) );
 	if ( share < 1.0f ) {
 		for ( int i = 0; i < numVerts; i++ ) {
 			for ( int j = 0; j < 4; j++ ) {
@@ -766,7 +778,31 @@ static bool Gas_FillFits( size_t firstPuff ) {
 	return true;
 }
 
+// The wind that a passing body leaves at an effect. A fire or a steam pipe makes new gas all the time, which would cover up
+// at once what the body did to the old: the new gas starts with this wind, so the flame leans over and recovers slowly
+static void Gas_UpdateGust( const gasCandidate_t &c, float dt ) {
+	idVec3 &gust = c.state->gust;
+	gust *= idMath::Exp( -dt * 1.6f );
+	const idVec3 at = c.ent->origin + c.stage->offset * c.ent->axis;
+	const float half = 0.5f * idMath::ClampFloat( 8.0f, 160.0f, c.stage->bounds[1][2] - c.stage->bounds[0][2] );
+	for ( const vkGasBody_t &b : gasf.open->bodies ) {
+		const idVec3 velocity( b.velocity[0], b.velocity[1], b.velocity[2] );
+		const float speed = velocity.LengthFast();
+		// a fire that is carried by the body itself goes with it as it is
+		if ( speed < 20.0f || ( c.state->moved && b.extents[3] == 0.0f ) ) {
+			continue;
+		}
+		const float x = ( at.x - b.center[0] ) / b.extents[0], y = ( at.y - b.center[1] ) / b.extents[1];
+		const float z = Max( 0.0f, idMath::Fabs( at.z + half - b.center[2] ) - half ) / b.extents[2];
+		const float near = idMath::ClampFloat( 0.0f, 1.0f, ( 3.5f - idMath::Sqrt( x * x + y * y + z * z ) ) / 2.0f );
+		if ( near * speed > gust.LengthFast() ) {
+			gust += ( velocity * near - gust ) * ( 1.0f - idMath::Exp( -dt * 14.0f ) );
+		}
+	}
+}
+
 static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float dt ) {
+	Gas_UpdateGust( c, dt );
 	const bool all = !c.state->wasOwned || !c.state->filled;
 	// a frame without a step (paused, first frame, more frames than game steps) loses its puffs. What is filled stays
 	// filled: its gas only stands still, and filling it again would double the smoke
@@ -774,12 +810,17 @@ static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float d
 	const int births = (int)gasf.open->puffs.size();
 	Gas_ForParticles( c.stage, c.ent, view, [&]( const particleGen_t &g, int cycle ) {
 		Gas_Puff( c.stage, g, c.ent, false, c.type, c.level, dt, all );
-		if ( r_vkGasSprites.GetFloat() > 0.0f ) {
+		if ( Gas_PictureShare( c.stage, c.type ) > 0.0f ) {
 			idVec3 origin, velocity;
 			Gas_ScriptedPath( c.stage, g, g.age, c.ent, origin, velocity );
 			Gas_TrackSprite( Gas_SpriteKey( c.key, g.index, cycle ), origin, velocity );
 		}
 	} );
+	for ( size_t i = births; i < gasf.open->puffs.size(); i++ ) {
+		for ( int a = 0; a < 3; a++ ) {
+			gasf.open->puffs[i].velocity[a] += c.state->gust[a];
+		}
+	}
 	if ( all && dt > 0.0f && !Gas_FillFits( births ) ) {
 		gasf.open->puffs.resize( births );
 		gasf.open->puffLevels.resize( births );
@@ -814,18 +855,18 @@ static void Gas_Emit( const gasCandidate_t &c, const renderView_t *view, float d
 	}
 	const vkGasPuff_t &source = gasf.open->puffs[births];
 	const float size = source.place[3];
-	c.state->emberDebt = Min( 4.0f, c.state->emberDebt + dt * amount * idMath::ClampFloat( 3.0f, 36.0f, size * 1.0f ) );
+	c.state->emberDebt = Min( 4.0f, c.state->emberDebt + dt * amount * idMath::ClampFloat( 4.0f, 24.0f, size * 0.8f ) );
 	while ( c.state->emberDebt >= 1.0f ) {
 		c.state->emberDebt -= 1.0f;
 		vkGasEmber_t e;
 		for ( int i = 0; i < 3; i++ ) {
 			e.place[i] = source.place[i] + gasf.random.CRandomFloat() * size * 0.6f;
-			e.velocity[i] = source.velocity[i] * 0.5f + gasf.random.CRandomFloat() * 20.0f;
+			e.velocity[i] = source.velocity[i] * 0.5f + gasf.random.CRandomFloat() * 45.0f;	// some leave the flame, or its light hides them
 		}
 		e.place[2] += size * 0.5f;
-		e.velocity[2] += 40.0f;
+		e.velocity[2] += 60.0f;
 		e.place[3] = 0.0f;
-		e.velocity[3] = 1.2f + 2.4f * gasf.random.RandomFloat();
+		e.velocity[3] = 1.6f + 2.4f * gasf.random.RandomFloat();
 		gasf.open->embers.push_back( e );
 	}
 }
@@ -889,6 +930,7 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 			n.body.extents[a] = idMath::ClampFloat( 5.0f, 96.0f, extents[a] );
 			n.body.velocity[a] = s.velocity[a] * r_vkGasPush.GetFloat();
 		}
+		n.body.extents[3] = id < 0 ? 1.0f : 0.0f;	// the player: pictures of smoke and fire give way too, see gas_sprites.comp
 		n.distance = ( center - eye ).LengthSqr();
 		bodies.push_back( n );
 	};
@@ -904,11 +946,11 @@ static void Gas_CollectSolids( const idRenderWorldLocal *world, const idVec3 &ey
 		if ( ent.joints && ent.numJoints > 0 ) {
 			idBounds b;
 			b.FromTransformedBounds( def->referenceBounds, ent.origin, ent.axis );
-			gasf.bodyBounds.push_back( b.Expand( 48.0f ) );
 			if ( ent.suppressSurfaceInViewID && ent.suppressSurfaceInViewID == viewID && ( b.GetCenter() - eye ).LengthSqr() < Square( 96.0f ) ) {
 				player = true;		// the head is a second one: one body for both, below
 				continue;
 			}
+			gasf.bodyBounds.push_back( b.Expand( 48.0f ) );
 			// the animation bounds are generous
 			const idVec3 half = ( b[1] - b[0] ) * 0.5f;
 			addBody( i, ent.origin, b.GetCenter(), idVec3( half.x * 0.9f, half.y * 0.9f, half.z * 0.95f ), 0.0f );
@@ -987,6 +1029,7 @@ static void Gas_ChooseEffects( const idRenderWorldLocal *world, const viewDef_t 
 			gasStage_t &s = gasf.stages[( (uint64_t)i << 8 ) | (uint64_t)( j & 255 )];
 			if ( s.model != ent.hModel || s.lastFrame < gasf.turn - 60 || ( s.origin - ent.origin ).LengthSqr() > 1.0f ) {
 				if ( s.model != ent.hModel ) {
+					s.gust.Zero();
 					s.owned = false;	// the slot has another effect now
 					s.lastSeen = -100000;
 					s.emberDebt = 0.0f;
@@ -1114,7 +1157,7 @@ int VK_Gas_Stage( int stageNum, const renderEntity_t *ent, const viewDef_t *view
 	}
 	for ( size_t i = 0; i < gasf.candidates.size(); i++ ) {
 		if ( gasf.candidates[i].ent == ent && gasf.candidates[i].stageNum == stageNum ) {
-			return r_vkGasSprites.GetFloat() > 0.0f ? (int)i : VK_GAS_STAGE_HIDDEN;
+			return Gas_PictureShare( gasf.candidates[i].stage, gasf.candidates[i].type ) > 0.0f ? (int)i : VK_GAS_STAGE_HIDDEN;
 		}
 	}
 	return VK_GAS_STAGE_SPRITES;
@@ -1156,7 +1199,7 @@ int VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g ) {
 	const float size = Max( idMath::Fabs( stage->size.from ), idMath::Fabs( stage->size.to ) );
 	const int level = distance < 700.0f && vkGasQuality.load() < 5 && ( type == GAS_CLASS_FIRE || size < 5.0f ) ? 1 : 0;
 	Gas_Puff( stage, *g, g->renderEnt, true, type, level, gasf.stepMsec * 0.001f, false );
-	if ( r_vkGasSprites.GetFloat() <= 0.0f ) {
+	if ( Gas_PictureShare( stage, type ) <= 0.0f ) {
 		return VK_GAS_STAGE_HIDDEN;
 	}
 	idVec3 origin, velocity;

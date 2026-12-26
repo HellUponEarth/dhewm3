@@ -61,6 +61,18 @@ void main() {
 			GasSample( velocityIn, linearClamp, level, cells + vec3( 0.0, 0.0, 0.5 ) ).z );
 		// a part of the script stays, so a flame keeps the shape its artist gave it
 		vec3 to = Slide( level, from, from + mix( s.velocity, air, 0.8 ) * dt );
+		// the player's body parts the pictures as it moves, or one would hang in front of the eyes while the gas gives way
+		for ( uint i = 0u; i < gas.counts.y; i++ ) {
+			vec3 extents = bodies[i].extents.xyz;
+			vec3 d = ( to - bodies[i].center.xyz ) / extents;
+			float r = length( d );
+			if ( bodies[i].extents.w > 0.0 && r < 1.7 ) {
+				vec2 side = d.xy * extents.xy;
+				side = dot( side, side ) > 1.0 ? normalize( side ) : vec2( 1.0, 0.0 );
+				float moving = min( length( bodies[i].velocity.xyz ) / 60.0, 1.0 );
+				to = Slide( level, to, to + vec3( side * extents.xy, 0.0 ) * ( ( 1.7 - r ) * moving * ( 1.0 - exp( -dt * 14.0 ) ) ) );
+			}
+		}
 		drift = to - s.place;
 		float far = length( drift );
 		drift *= min( 1.0, 160.0 / max( far, 1.0 ) );

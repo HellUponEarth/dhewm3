@@ -1499,8 +1499,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	}
 	e.camera[3] = 1.0f / Max( view->projectionMatrix[0] * width, 1.0f );	// half a pixel at distance 1
 	e.parms[0] = Min( frame->dt, 0.05f );
-	e.parms[1] = 0.22f;
-	e.parms[2] = 0.02f;
+	e.parms[1] = 0.4f;		// the glow around it included
+	e.parms[2] = 0.03f;
 
 	for ( int p = 0; p < GASP_COUNT; p++ ) {
 		vkgas.sets[p] = nullptr;
