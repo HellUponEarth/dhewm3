@@ -46,11 +46,13 @@ CAMERAS = {
     "alphalabs2": (-2025, 1815.6, -459.4, -1.06, -55.24, 89.9),
     "alphalabs3": (1449.4, -1579.9, -241.4, 4.81, 117.24, 64.9),
     "alphalabs4": (-626.5, -1071.4, -138.2, 3.45, -94.66, 65.2),
+    "caverns1": (900, 1090, 305, 6, -97, 80.2),
     "caverns2": (162.1, -440, -1385.3, 2.09, 25.85, 60, "trigger light_165", "trigger light_221", "trigger light_223", "trigger light_166", "trigger light_168"),
     "comm1": (-106.5, 2517.2, 1022.8, -43.29, 40.49, 74.4),
     "commoutside": (-7574.8, 391.4, 349.8, 16.2, -145.22, 65.1),
     "cpu": (52.7, 168, 66.8, 5.24, -114.41, 90),
     "cpuboss": (-27.5, -2142, 469.6, 10.23, 89.34, 84.5),
+    "d3dm1": (417, 84, 594, 56.4, -139.5, 89.8),
     "d3dm2": (230, -291, 261.8, 0.36, 132.76, 89.2),
     "d3dm3": (-254.9, 179.1, 438.2, 25.74, 24.76, 89.9),
     "d3dm4": (-361.6, -400.2, 113.2, 0.18, 127.75, 90),
@@ -71,15 +73,19 @@ CAMERAS = {
 ROE_CAMERAS = {
     "d3ctf1": (851.2, 770.3, 156.6, -30.05, -142.67, 89.3),
     "d3ctf2": (-230.4, -868.3, 97.2, -15.6, 52.46, 90.2),
+    "d3ctf3": (1399.3, 686.2, 69.5, -5.52, -49.78, 89.7),
+    "d3ctf4": (3074.6, -2649.3, 828.6, 13.05, -89.84, 90),
     "d3xpdm1": (2907.5, -4369.2, -379.6, -0.57, -110.78, 90),
     "d3xpdm2": (-1101.3, -219.1, 216.5, 18.31, 47.38, 90),
     "d3xpdm3": (-58.5, -482.7, 65.9, -6.45, -129.6, 88.8),
-    "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6),
+    "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6, "trigger bj_del3_sl2", "script sys.setShaderParm( 0, 1 )"),
     "erebus2": (-5393.1, 451.1, -265, 22.36, -145.37, 93.5),
     "erebus4": (-124.4, 765.5, 11.9, 13.23, -136.88, 90.1),
     "erebus5": (-7143.3, -3491.4, -44.3, 22.46, -138.71, 90.2),
     "erebus6": (50.2, 4837.5, 248.3, 3.85, -120.91, 89.5),
+    "phobos1": (1712, 737, -934, 21.2, -52.3, 90),
     "phobos2": (449.5, -233, -1011.6, 1.4, -132.77, 90),
+    "phobos3": (3442.1, -1542.7, -1096.6, 0.58, 116.68, 89.7),
 }
 
 # Best quality instead of best speed: a picture has all the time in the world. The rest of the look (bloom, colour
@@ -214,8 +220,8 @@ def picture(paths, size, former):
         im = Image.open(p).convert("RGB")
         steps.setdefault(p[-6], []).append((brightness(im), im))
     best = [max(steps[k], key=lambda s: s[0]) for k in sorted(steps)]
-    wanted = brightness(former) * 0.9
-    step = next((i for i, s in enumerate(best) if s[0] >= wanted), len(best) - 1)
+    wanted = max(brightness(former), 1)
+    step = 0 if best[0][0] >= wanted else min(range(len(best)), key=lambda i: abs(np.log(max(best[i][0], 0.1) / wanted)))
     im = best[step][1]
     print("  brightness %.0f of 255 at exposure step %d, id's picture has %.0f" % (best[step][0], step, brightness(former)))
     w, h = im.size
