@@ -168,6 +168,33 @@ extern "C" ID_GAME_API gameExport_t *GetGameAPI( gameImport_t *import ) {
 
 /*
 ===========
+TestGameAPI
+============
+*/
+void TestGameAPI( void ) {
+	gameImport_t testImport;
+	gameExport_t testExport;
+
+	testImport.sys						= ::sys;
+	testImport.common					= ::common;
+	testImport.cmdSystem				= ::cmdSystem;
+	testImport.cvarSystem				= ::cvarSystem;
+	testImport.fileSystem				= ::fileSystem;
+	testImport.networkSystem			= ::networkSystem;
+	testImport.renderSystem				= ::renderSystem;
+	testImport.soundSystem				= ::soundSystem;
+	testImport.renderModelManager		= ::renderModelManager;
+	testImport.uiManager				= ::uiManager;
+	testImport.declManager				= ::declManager;
+	testImport.AASFileManager			= ::AASFileManager;
+	testImport.collisionModelManager	= ::collisionModelManager;
+	testImport.jobSystem				= ::jobSystem; // Code Modification - Job System
+
+	testExport = *GetGameAPI( &testImport );
+}
+
+/*
+===========
 idGameLocal::idGameLocal
 ============
 */

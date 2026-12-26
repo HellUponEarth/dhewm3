@@ -337,6 +337,19 @@ static int maxHuffmanBits = 0;
 
 /*
 ================
+ClearHuffmanFrequencies
+================
+*/
+void ClearHuffmanFrequencies( void ) {
+	int i;
+
+	for( i = 0; i < MAX_HUFFMAN_SYMBOLS; i++ ) {
+		huffmanFrequencies[i] = 1;
+	}
+}
+
+/*
+================
 InsertHuffmanNode
 ================
 */

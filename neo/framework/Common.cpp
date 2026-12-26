@@ -2136,6 +2136,33 @@ void Com_FinishBuild_f( const idCmdArgs &args ) {
 }
 
 /*
+==============
+Com_Help_f
+==============
+*/
+void Com_Help_f( const idCmdArgs &args ) {
+	common->Printf( "\nCommonly used commands:\n" );
+	common->Printf( "  spawnServer      - start the server.\n" );
+	common->Printf( "  disconnect       - shut down the server.\n" );
+	common->Printf( "  listCmds         - list all console commands.\n" );
+	common->Printf( "  listCVars        - list all console variables.\n" );
+	common->Printf( "  kick             - kick a client by number.\n" );
+	common->Printf( "  gameKick         - kick a client by name.\n" );
+	common->Printf( "  serverNextMap    - immediately load next map.\n" );
+	common->Printf( "  serverMapRestart - restart the current map.\n" );
+	common->Printf( "  serverForceReady - force all players to ready status.\n" );
+	common->Printf( "\nCommonly used variables:\n" );
+	common->Printf( "  si_name          - server name (change requires a restart to see)\n" );
+	common->Printf( "  si_gametype      - type of game.\n" );
+	common->Printf( "  si_fragLimit     - max kills to win (or lives in Last Man Standing).\n" );
+	common->Printf( "  si_timeLimit     - maximum time a game will last.\n" );
+	common->Printf( "  si_warmup        - do pre-game warmup.\n" );
+	common->Printf( "  si_pure          - pure server.\n" );
+	common->Printf( "  g_mapCycle       - name of .scriptcfg file for cycling maps.\n" );
+	common->Printf( "See mapcycle.scriptcfg for an example of a mapcyle script.\n\n" );
+}
+
+/*
 =================
 idCommonLocal::InitCommands
 =================
