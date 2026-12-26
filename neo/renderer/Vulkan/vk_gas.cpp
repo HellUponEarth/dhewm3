@@ -135,6 +135,12 @@ typedef struct {
 
 typedef std::array<uint8_t, 512> gasFaces_t;
 
+// what one door, lift or prop adds to the walls of a block
+typedef struct {
+	vkGasMover_t						mover;		// where it stood then
+	std::shared_ptr<const gasFaces_t>	faces;		// null: nothing
+} gasMoverFaces_t;
+
 typedef struct {
 	nvrhi::BufferHandle	buffer;
 	nvrhi::BufferHandle	sprites;	// drift of the particles
@@ -196,6 +202,7 @@ static struct vkGasBack_s {
 
 	// blocks
 	std::vector<gasBlock_t>			slots;
+	std::vector<std::vector<gasMoverFaces_t>> moverFaces;	// per slot
 	std::vector<int>				freeSlots;
 	std::vector<uint32_t>			pageTable;		// both levels: slot + 1, 0 = none
 	std::vector<uint32_t>			changedPages;
@@ -535,6 +542,7 @@ static void Gas_FreeResources( void ) {
 		vkgas.sets[i] = nullptr;
 	}
 	vkgas.slots.clear();
+	vkgas.moverFaces.clear();
 	vkgas.freeSlots.clear();
 	std::vector<uint32_t>().swap( vkgas.pageTable );
 	std::vector<uint8_t>().swap( vkgas.pageChanged );
@@ -566,6 +574,7 @@ static void Gas_Reset( void ) {
 	gasBlock_t none;
 	memset( &none, 0, sizeof( none ) );
 	vkgas.slots.assign( n, none );
+	vkgas.moverFaces.assign( n, std::vector<gasMoverFaces_t>() );
 	vkgas.freeSlots.clear();
 	for ( int i = n - 1; i >= 0; i-- ) {
 		vkgas.freeSlots.push_back( i );
@@ -675,6 +684,19 @@ typedef struct {
 // marks the faces of a block that a triangle (in cells, relative to the block) lies across: those where the line between
 // the centers of the two cells goes through it
 static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
+	// the rows of cell centers it can cover. Detailed models are made of triangles that lie between two of them, or in
+	// the block next door: most stop here
+	int first[3], last[3];
+	int misses = 0;
+	for ( int a = 0; a < 3; a++ ) {
+		const double lo = Min( p[0][a], Min( p[1][a], p[2][a] ) ), hi = Max( p[0][a], Max( p[1][a], p[2][a] ) );
+		first[a] = (int)Max( 0.0, ceil( lo - 0.501 ) );
+		last[a] = (int)Min( 7.0, floor( hi - 0.499 ) );
+		misses += first[a] > last[a];
+	}
+	if ( misses > 1 ) {
+		return;		// a face takes a row along two of the axes
+	}
 	double e0[3], e1[3], n[3];
 	for ( int i = 0; i < 3; i++ ) {
 		e0[i] = p[2][i] - p[0][i];
@@ -688,12 +710,8 @@ static void Gas_RasterTriangle( const double p[3][3], gasRaster_t &r ) {
 		if ( fabs( n[a] ) < 1e-9 ) {
 			continue;
 		}
-		const double au = Min( p[0][u], Min( p[1][u], p[2][u] ) ), bu = Max( p[0][u], Max( p[1][u], p[2][u] ) );
-		const double av = Min( p[0][v], Min( p[1][v], p[2][v] ) ), bv = Max( p[0][v], Max( p[1][v], p[2][v] ) );
-		const int u0 = (int)Max( 0.0, ceil( au - 0.501 ) ), u1 = (int)Min( 7.0, floor( bu - 0.499 ) );
-		const int v0 = (int)Max( 0.0, ceil( av - 0.501 ) ), v1 = (int)Min( 7.0, floor( bv - 0.499 ) );
-		for ( int iv = v0; iv <= v1; iv++ ) {
-			for ( int iu = u0; iu <= u1; iu++ ) {
+		for ( int iv = first[v]; iv <= last[v]; iv++ ) {
+			for ( int iu = first[u]; iu <= last[u]; iu++ ) {
 				const double U = iu + 0.5, V = iv + 0.5;
 				bool pos = true, neg = true;
 				for ( int k = 0; k < 3; k++ ) {
@@ -811,6 +829,10 @@ static bool Gas_AddWalls( const vkGasMesh &mesh, const idVec3 *origin, const idM
 	return true;
 }
 
+static bool Gas_SameMover( const vkGasMover_t &a, const vkGasMover_t &b ) {
+	return a.mesh == b.mesh && a.origin.Compare( b.origin, 0.05f ) && a.axis.Compare( b.axis, 0.001f );
+}
+
 static uint64_t Gas_BlockKey( int level, const int coord[3] ) {
 	return ( (uint64_t)level << 63 ) | vkGasMesh::Key( coord[0], coord[1], coord[2] );
 }
@@ -821,7 +843,8 @@ static idBounds Gas_BlockBounds( int level, const int coord[3] ) {
 	return idBounds( lo, lo + idVec3( size, size, size ) );
 }
 
-// works out a block's walls and queues them for the GPU
+// Works out a block's walls and queues them for the GPU. One part that turns, a fan or a wheel, brings its blocks back in
+// here in every step, so what the things that stand still add to them is kept: with detailed models that is most of the work
 static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame ) {
 	gasBlock_t &b = vkgas.slots[slot];
 	const uint64_t key = Gas_BlockKey( b.level, b.coord );
@@ -841,6 +864,9 @@ static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame ) {
 		vkgas.wallCache[key] = world;
 	}
 	std::shared_ptr<gasFaces_t> mixed;
+	std::vector<gasMoverFaces_t> &known = vkgas.moverFaces[slot];
+	static std::vector<gasMoverFaces_t> now;
+	now.clear();
 	const idBounds bounds = Gas_BlockBounds( b.level, b.coord ).Expand( 4.0f );
 	for ( const vkGasMover_t &m : frame.movers ) {
 		if ( !m.bounds.IntersectsBounds( bounds ) ) {
@@ -854,8 +880,32 @@ static void Gas_BuildWalls( int slot, const vkGasFrame_t &frame ) {
 				mixed->fill( 0 );
 			}
 		}
-		Gas_AddWalls( *m.mesh, &m.origin, &m.axis, b.level, b.coord, *mixed );
+		gasMoverFaces_t part;
+		bool have = false;
+		for ( gasMoverFaces_t &old : known ) {
+			if ( old.mover.id == m.id && Gas_SameMover( old.mover, m ) ) {
+				part = std::move( old );
+				have = true;
+				break;
+			}
+		}
+		if ( !have ) {
+			std::shared_ptr<gasFaces_t> faces = std::make_shared<gasFaces_t>();
+			faces->fill( 0 );
+			part.mover = m;
+			if ( Gas_AddWalls( *m.mesh, &m.origin, &m.axis, b.level, b.coord, *faces ) ) {
+				part.faces = faces;
+			}
+		}
+		if ( part.faces ) {
+			for ( size_t i = 0; i < mixed->size(); i++ ) {
+				( *mixed )[i] |= ( *part.faces )[i];
+			}
+		}
+		now.push_back( std::move( part ) );
 	}
+	known.swap( now );
+	now.clear();
 	static const std::shared_ptr<const gasFaces_t> open = std::make_shared<const gasFaces_t>( gasFaces_t{} );
 	std::shared_ptr<const gasFaces_t> result = mixed ? std::shared_ptr<const gasFaces_t>( mixed ) : world ? world : open;
 	b.hasWalls = result != open;
@@ -917,6 +967,7 @@ static int Gas_WantBlock( int level, const int c[3], int &created, const vkGasFr
 		vkgas.freeSlots.pop_back();
 		gasBlock_t &b = vkgas.slots[slot];
 		b.used = true;
+		vkgas.moverFaces[slot].clear();	// of the block that was here before
 		b.level = level;
 		b.coord[0] = c[0];
 		b.coord[1] = c[1];
@@ -971,10 +1022,6 @@ static void Gas_ReadReports( void ) {
 
 static bool Gas_HoldsGas( const gasBlock_t &b ) {
 	return ( ( b.stats >> 6 ) & 4095 ) > 10 || ( b.stats >> 18 ) > 6;
-}
-
-static bool Gas_SameMover( const vkGasMover_t &a, const vkGasMover_t &b ) {
-	return a.mesh == b.mesh && a.origin.Compare( b.origin, 0.05f ) && a.axis.Compare( b.axis, 0.001f );
 }
 
 // this step's blocks: around the puffs, and where gas flows to
