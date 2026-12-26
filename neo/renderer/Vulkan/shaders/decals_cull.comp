@@ -41,7 +41,8 @@ void CullToView( uint decal, vec3 extents ) {
 			return;
 		}
 	}
-	if ( ( dc.counts.w & DECALS_HZB ) != 0u && OccludedByHZB( center, extents ) ) {
+	// the gun is drawn in front of everything, so in the pyramid it would hide what is on itself
+	if ( ( dc.counts.w & DECALS_HZB ) != 0u && ( volumes[decal].info & DECAL_WEAPON ) == 0u && OccludedByHZB( center, extents ) ) {
 		return;
 	}
 	// the box in clip space without z: center and half sides

@@ -1105,6 +1105,7 @@ set(src_game
 	game/ecs/Ecs.cpp
 	game/Gore.cpp	# Code Modification - Gore
 	game/BloodFluid.cpp	# Code Modification - Blood Fluid
+	game/BloodTracks.cpp	# Code Modification - Blood Tracks
 	game/Tear.cpp	# Code Modification - Flesh Tearing
 	game/Slash.cpp	# Code Modification - Deep Cuts
 	game/Flesh.cpp	# Code Modification - Flesh Tearing
@@ -1194,6 +1195,7 @@ set(src_d3xp
 	d3xp/ecs/Ecs.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore
 	d3xp/BloodFluid.cpp	# Code Modification - Blood Fluid
+	d3xp/BloodTracks.cpp	# Code Modification - Blood Tracks
 	d3xp/Tear.cpp	# Code Modification - Flesh Tearing
 	d3xp/Slash.cpp	# Code Modification - Deep Cuts
 	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing

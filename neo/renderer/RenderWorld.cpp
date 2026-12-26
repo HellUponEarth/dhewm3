@@ -869,7 +869,8 @@ void R_ProjectPendingOverlays( void ) {
 idRenderWorldLocal::ProjectOverlay
 ====================
 */
-void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material ) {
+// Code Modification - Blood Tracks: startTime, for overlays that dry
+void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane localTextureAxis[2], const idMaterial *material, const int startTime ) {
 
 	if ( entityHandle < 0 || entityHandle >= entityDefs.Num() ) {
 		common->Error( "idRenderWorld::ProjectOverlay: index = %i", entityHandle );
@@ -888,7 +889,7 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 		return;
 	}
 	// Code Modification - Decal Volumes
-	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material ) ) {
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material, startTime ) ) {
 		return;
 	}
 	// End of Code Modification - Decal Volumes
