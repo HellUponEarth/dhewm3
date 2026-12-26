@@ -46,22 +46,40 @@ CAMERAS = {
     "alphalabs2": (-2025, 1815.6, -459.4, -1.06, -55.24, 89.9),
     "alphalabs3": (1449.4, -1579.9, -241.4, 4.81, 117.24, 64.9),
     "alphalabs4": (-626.5, -1071.4, -138.2, 3.45, -94.66, 65.2),
-    "caverns2": (162.1, -440, -1385.3, 2.09, 25.85, 60, "trigger trigger_relay_44"),
+    "caverns2": (162.1, -440, -1385.3, 2.09, 25.85, 60, "trigger light_165", "trigger light_221", "trigger light_223", "trigger light_166", "trigger light_168"),
+    "comm1": (-106.5, 2517.2, 1022.8, -43.29, 40.49, 74.4),
     "commoutside": (-7574.8, 391.4, 349.8, 16.2, -145.22, 65.1),
     "cpu": (52.7, 168, 66.8, 5.24, -114.41, 90),
     "cpuboss": (-27.5, -2142, 469.6, 10.23, 89.34, 84.5),
+    "d3dm2": (230, -291, 261.8, 0.36, 132.76, 89.2),
+    "d3dm3": (-254.9, 179.1, 438.2, 25.74, 24.76, 89.9),
+    "d3dm4": (-361.6, -400.2, 113.2, 0.18, 127.75, 90),
+    "d3dm5": (-1225.4, -157.7, 73.9, 0.13, -140.22, 89.6),
     "delta1": (-1197.2, -2719.5, 71, 3.66, 1.62, 57.5),
     "delta2a": (-109, -991, -131, 2.3, 97.7, 88.4),
     "delta2b": (-88.1, 1427.8, 75.2, 1.03, -49.9, 74.4),
     "delta3": (4993.6, 1411.6, -195.5, 10.09, 92.62, 90.3),
     "delta4": (1669.9, 1624.3, -612.8, 2, -54.38, 60, "remove d4_tele_fx_engulf", "remove d4_tele_fx", "remove d4_cinematic_fx"),
     "delta5": (1140.7, -689.4, -60.1, 4.83, -118.96, 65.3),
+    "enpro": (182.9, -1707.1, -3855.3, -57.08, 159.92, 75.1, "remove zombie1"),
+    "hellhole": (-35.5, 370.5, 1730.1, 5.48, -73.88, 56, "wait 600"),
     "mars_city2": (-1783.9, -1348.9, 240.4, 0.68, 88.19, 90.3),
+    "mc_underground": (103.9, -690.7, 93.1, 5.31, 61.9, 60.1),
     "monorail": (4619.6, 2920.2, 573.7, 16.74, 25.58, 60.1),
     "site3": (1272, -1503.5, -690.2, 3.42, 64.28, 69.7),
 }
 ROE_CAMERAS = {
-
+    "d3ctf1": (851.2, 770.3, 156.6, -30.05, -142.67, 89.3),
+    "d3ctf2": (-230.4, -868.3, 97.2, -15.6, 52.46, 90.2),
+    "d3xpdm1": (2907.5, -4369.2, -379.6, -0.57, -110.78, 90),
+    "d3xpdm2": (-1101.3, -219.1, 216.5, 18.31, 47.38, 90),
+    "d3xpdm3": (-58.5, -482.7, 65.9, -6.45, -129.6, 88.8),
+    "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6),
+    "erebus2": (-5393.1, 451.1, -265, 22.36, -145.37, 93.5),
+    "erebus4": (-124.4, 765.5, 11.9, 13.23, -136.88, 90.1),
+    "erebus5": (-7143.3, -3491.4, -44.3, 22.46, -138.71, 90.2),
+    "erebus6": (50.2, 4837.5, 248.3, 3.85, -120.91, 89.5),
+    "phobos2": (449.5, -233, -1011.6, 1.4, -132.77, 90),
 }
 
 # Best quality instead of best speed: a picture has all the time in the world. The rest of the look (bloom, colour
@@ -95,24 +113,40 @@ s_constantAmplitude 1
 """
 
 SETTLE = 600        # --settle: frames between arriving at a spot and the shot: textures stream in, bounce light and smoke build up
-SERIES = 8          # shots of each spot, a second apart: many lamps flicker, the pack takes the brightest picture
+SERIES = 3          # shots of each spot at each exposure, a second apart: many lamps flicker, the brightest one counts
+EXPOSURES = (None, 1.2, 1.8, 2.7, 4)    # r_vkExposure: the player's own look first, then brighter. See picture()
 ARTWORK = {"hell1": 4 / 3, "pdtempa": 16 / 9}      # paintings; pdtempa runs to the edges, so it is shown zoomed in
 FAR = 1400          # how far bars reach past the right edge of the 4:3 area, enough for a 32:9 screen
 
 
 # --- taking the pictures -----------------------------------------------------------------------------------
 
-def level_config(level, camera, after, settle):
+def own_exposure(a, config):
+    """console line that brings the player's r_vkExposure back"""
+    if "r_vkExposure" in a.extra:
+        return "r_vkExposure " + a.extra[a.extra.index("r_vkExposure") + 1]
+    if os.path.isfile(config):
+        with open(config, encoding="latin-1") as f:
+            found = re.search(r'^seta?\s+r_vkExposure\s+"([^"]*)"', f.read(), re.I | re.M)
+        if found:
+            return "r_vkExposure " + found[1]
+    return "reset r_vkExposure"
+
+
+def level_config(level, camera, after, settle, exposure):
     x, y, z, pitch, yaw, fov = camera[:6]
     place = "setviewpos %g %g %g %g %g 0" % (x, y, z, pitch, yaw)
     lines = ["devmap game/%s%s" % ("mp/" if level.startswith(("d3dm", "d3xpdm", "d3ctf")) else "", level), "wait 60"]
-    lines += LOOK.splitlines() + ["g_fov %g" % fov]
+    lines += LOOK.splitlines() + ["g_fov %g" % fov, exposure]
     # noclip, or the marine is pushed out of walls and falls; monsters are removed without leaving a corpse
     lines += ["god", "notarget", "noclip", "killMonsters", place, "wait 60"]
     lines += list(camera[6:])
     lines += [place, "wait %d" % settle]
-    for i in range(SERIES):
-        lines += ["screenshot d3r_loading/%s_%d.png" % (level, i), "wait %d" % max(1, settle // 10)]
+    for step, value in enumerate(EXPOSURES):
+        if value:
+            lines += ["r_vkExposure %g" % value, "wait %d" % max(5, settle // 10)]
+        for i in range(SERIES):
+            lines += ["screenshot d3r_loading/%s_%d%d.png" % (level, step, i), "wait %d" % max(1, settle // 10)]
     lines.append(after)
     return "\n".join(lines) + "\n"
 
@@ -133,7 +167,7 @@ def take_shots(a, cameras, mod):
     for i, level in enumerate(levels):
         after = "exec d3r_loading_%d.cfg" % (i + 1) if i + 1 < len(levels) else "quit"
         with open(os.path.join(folder, "d3r_loading_%d.cfg" % i), "w") as f:
-            f.write(level_config(level, cameras[level], after, a.settle))
+            f.write(level_config(level, cameras[level], after, a.settle, own_exposure(a, own)))
     out = os.path.join(a.save, mod or "base", "d3r_loading")
     if os.path.isdir(out):
         shutil.rmtree(out)
@@ -162,12 +196,28 @@ def take_shots(a, cameras, mod):
 # --- the loading screens -------------------------------------------------------------------------------------
 
 def shots(a, name):
-    return sorted(glob.glob(os.path.join(a.work, "shots", name + "_[0-9].png")))
+    return sorted(glob.glob(os.path.join(a.work, "shots", name + "_[0-9][0-9].png")))
 
 
-def picture(paths, size):
-    """the brightest of a series of shots, cut to 16:9 in case the window did not get the size it asked for"""
-    im = max((Image.open(p).convert("RGB") for p in paths), key=lambda im: np.asarray(im.reduce(4)).mean())
+def brightness(im):
+    a = np.asarray(im.convert("RGB").reduce(4)).astype(np.float32)
+    lit = a.max((1, 2)) > 4         # id's pictures end in a black strip
+    return a[lit].mean() if lit.any() else 0
+
+
+def picture(paths, size, former):
+    """The shot that shows the place as clearly as id's picture does, cut to 16:9 in case the window did not get the
+    size it asked for. The game may be darker than that: good for playing, but a small, still picture without a
+    flashlight can end up black. So a picture in the player's own look wins if it is bright enough, then the next exposure"""
+    steps = {}
+    for p in paths:
+        im = Image.open(p).convert("RGB")
+        steps.setdefault(p[-6], []).append((brightness(im), im))
+    best = [max(steps[k], key=lambda s: s[0]) for k in sorted(steps)]
+    wanted = brightness(former) * 0.9
+    step = next((i for i, s in enumerate(best) if s[0] >= wanted), len(best) - 1)
+    im = best[step][1]
+    print("  brightness %.0f of 255 at exposure step %d, id's picture has %.0f" % (best[step][0], step, brightness(former)))
     w, h = im.size
     if w * 9 > h * 16:
         cut = (w - h * 16 / 9) / 2
@@ -231,7 +281,7 @@ def build(a, base, both):
         found = shots(a, name)
         gui = "guis/map/%s.gui" % name
         if found and gui in game.files:
-            files["guis/assets/splash/%s.tga" % name] = tga(picture(found, size))
+            files["guis/assets/splash/%s.tga" % name] = tga(picture(found, size, Image.fromarray((game.image("guis/assets/splash/%s.tga" % name) * 255).astype(np.uint8))))
             files[gui] = wide_loading(game.read(gui), 16 / 9)
             print("loading screen", name, flush=True)
         else:
