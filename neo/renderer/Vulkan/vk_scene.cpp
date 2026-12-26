@@ -1434,7 +1434,8 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 			// plain clusters it had while it moved. Working out meshlets took 46 ms inside the frame for a monster of
 			// 86,000 triangles, again for each piece torn off it. The picture is the same either way.
 			const bool dynamicModel = surf->space && surf->space->hModel && surf->space->hModel->IsDynamicModel() != DM_STATIC;
-			slot = VK_RegisterStatic( block, tri, verts, indexes, !dynamicModel );
+			// Stains of blood get no meshlets either: they are made in the middle of a fight, and lie flat on what is drawn anyway.
+			slot = VK_RegisterStatic( block, tri, verts, indexes, !dynamicModel && !( surf->dsFlags & DSF_PROJECTED_DECAL ) );
 			// Code Modification - Cluster LOD: drawn as it is until a thread has made the coarser versions of its pieces
 			if ( slot >= 0 && !dynamicModel && !VK_IsGBufferDecal( surf ) && VK_ClusterLod_Wanted( surf, tri->numIndexes ) ) {
 				if ( ++vks.nextLodTicket == 0 ) {
@@ -2482,15 +2483,19 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 			continue;
 		}
 		// End of Code Modification - Vulkan Renderer Stage 6
+		// surfaces that neither the visibility buffer nor the decal pass draw don't need an instance: the forward passes draw
+		// them from the drawSurfs. Those with vertexes for one frame only (smoke, sparks, text) don't need a copy here either.
+		const bool isDecal = VK_IsGBufferDecal( surf );
+		const bool isVisBuffer = !isDecal && VK_IsVisBufferSurface( surf );
+		const srfTriangles_t *tri = surf->geo;
+		if ( !isDecal && !isVisBuffer && tri && !tri->gpuMesh && !tri->pose && tri->ambientCache && tri->ambientCache->tag == TAG_TEMP ) {
+			continue;
+		}
 		int geometry = VK_SceneGeometry( surf );
 		if ( geometry < 0 ) {
 			continue;
 		}
 		const viewEntity_t *space = surf->space;
-		// Code Modification - Vulkan Renderer Stage 4: surfaces that neither the visibility buffer nor the
-		// decal pass draw don't need an instance (the forward passes draw them from the drawSurfs)
-		bool isDecal = VK_IsGBufferDecal( surf );
-		bool isVisBuffer = !isDecal && VK_IsVisBufferSurface( surf );
 		if ( !isDecal && !isVisBuffer ) {
 			continue;
 		}
