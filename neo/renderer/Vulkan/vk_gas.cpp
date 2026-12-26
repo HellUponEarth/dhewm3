@@ -1499,8 +1499,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 	}
 	e.camera[3] = 1.0f / Max( view->projectionMatrix[0] * width, 1.0f );	// half a pixel at distance 1
 	e.parms[0] = Min( frame->dt, 0.05f );
-	e.parms[1] = 0.22f;
-	e.parms[2] = 0.02f;
+	e.parms[1] = 0.4f;		// the glow around it included
+	e.parms[2] = 0.03f;
 
 	for ( int p = 0; p < GASP_COUNT; p++ ) {
 		vkgas.sets[p] = nullptr;
@@ -1579,8 +1579,8 @@ void VK_Gas_AddPasses( const viewDef_t *view ) {
 				maxHeat = Max( maxHeat, ( b.stats >> 6 ) & 4095 );
 			}
 		}
-		common->Printf( "gas: %d blocks (%d fine, %d with gas), %d refused, %d puffs, %d movers, %d bodies, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
-			vkgas.usedBlocks, fine, holding, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(),
+		common->Printf( "gas: %d blocks (%d fine, %d with gas), %d refused, %d puffs, %d movers, %d bodies, player at %.0f, %d new embers, quality %d, %.2f ms, thickest %.4f, hottest %.2f, in (%s)\n",
+			vkgas.usedBlocks, fine, holding, vkgas.refused, (int)frame->puffs.size(), (int)frame->movers.size(), (int)frame->bodies.size(), frame->playerSpeed,
 			(int)frame->embers.size(), vkgas.quality, vkgas.averageMs, maxDensity / 65536.0f, maxHeat / 1024.0f, box.IsCleared() ? "-" : va( "%s) - (%s", box[0].ToString( 0 ), box[1].ToString( 0 ) ) );
 	}
 }
