@@ -177,6 +177,7 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 	for ( const idKeyValue *kv = body->spawnArgs.MatchPrefix( "mtr_carve" ); kv; kv = body->spawnArgs.MatchPrefix( "mtr_carve", kv ) ) {
 		args.Set( kv->GetKey(), kv->GetValue() );
 	}
+	idGoreManager::SetBlood( args, idGoreManager::BloodOf( body ) );
 	args.SetVector( "origin", re->origin );
 	idTearManager::WriteTear( args, hole, ops, body->GetAnimator()->ModelHandle()->Name() );
 	idEntity *ent = gameLocal.SpawnEntityType( idTornFlesh::Type, &args );
@@ -438,7 +439,7 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 		}
 	}
 
-	bloodFluid.Burst( center, out, 0.6f, 160.0f, 4.0f + soft.size * 0.5f );
+	bloodFluid.Burst( this, center, out, 0.6f, 160.0f, 4.0f + soft.size * 0.5f );
 	bloodWound_t wound;
 	wound.ent = this;
 	wound.joint = INVALID_JOINT;

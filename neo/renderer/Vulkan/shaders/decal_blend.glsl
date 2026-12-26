@@ -92,6 +92,7 @@ vec3 ReorientNormal( vec3 below, vec3 detail ) {
 // Blood Body: the red of the liquid itself, relative to its brightness. The 3D blood gets the
 // same one in VK_BuildSurface, keep them equal.
 const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );
+const vec3 BODY_GREEN = vec3( 0.12, 0.6, 0.03 );	// of spiders
 const float BODY_DEEP = 0.65;		// how much of the brightness is left where the blood is thick
 
 // two colors of the G-buffer that are lit together. The lighting adds up squares (ToLinear() of lighting_common.glsl): the plain
@@ -129,7 +130,11 @@ void ApplyDecalLayer( DecalLayer layer, uint join, float deepen, float body, ino
 			// the order of the splats still doesn't matter.
 			if ( body > 0.0 ) {
 				float solid = 1.0 - exp2( -3.0 * least );
-				own = BODY_COLOR * ( body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
+				// Red and green blood in one pixel: what more of lies here wins, with a narrow seam. The optical depths
+				// tell which it is; red blood lets red through, so at least half of its depth is green's at any
+				// coverage: it keeps exactly its own color.
+				vec3 color = mix( BODY_GREEN, BODY_COLOR, smoothstep( 0.43, 0.5, a.g / max( a.r + a.g, 1e-6 ) ) );
+				own = color * ( body * mix( BODY_DEEP, 1.0, exp2( -least ) ) * solid );
 				tint *= 1.0 - solid;
 			}
 			a.rgb = vec3( 0.0 );
