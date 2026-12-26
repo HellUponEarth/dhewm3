@@ -530,6 +530,7 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 	blade.energy += energy;
 	blade.spent += energy;
 	blade.worldDir = blade.dir * toBind.Transpose();
+	SprayBlade( ent, origin + hit.localOrigin * axis, through, blade.worldDir );
 	return true;
 }
 

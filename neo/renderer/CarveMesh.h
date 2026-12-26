@@ -45,7 +45,8 @@ typedef struct carveWeight_s {
 
 enum {
 	CARVE_SKIN = 0,				// original surface of the model
-	CARVE_FLESH					// inside of a hole, and where a body came apart
+	CARVE_FLESH,				// inside of a hole, and where a body came apart
+	CARVE_RIM					// the skin around a hole once more, with what the weapon did to it
 };
 
 // Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
@@ -87,7 +88,18 @@ typedef struct carveHole_s {
 	idVec3					extents;		// half size along each axis
 	float					noise;			// 0 = smooth, 0.15 = torn, BURST_NOISE = ragged
 	int						seed;
+	int						look;			// index in idCarveModel::looks, 0 = plain flesh
 } carveHole_t;
+
+// Weapon wounds: what a hole looks like depends on what made it. The skin around it is drawn a second time with a decal
+// on top, as a mesh of the model: it moves, splits, saves and loads with the body like everything else that is carved.
+const int MAX_CARVE_LOOKS = 8;
+
+typedef struct carveLook_s {
+	const idMaterial *		inside;			// NULL = the flesh of the body
+	const idMaterial *		rim;			// a decal whose middle is the hole, NULL = none
+	float					rimSize;		// how far out it goes, 1 = the edge of the hole
+} carveLook_t;
 
 // a cut through the bone from joint to child
 typedef struct carveCut_s {
@@ -232,6 +244,7 @@ public:
 	idList<int>				jointParent;	// -1 for the root
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
+	static carveLook_t		looks[MAX_CARVE_LOOKS];	// set once by the game, before anything is carved
 	// Code Modification - Deep Cuts: the extra joints are the last ones in the lists above
 	idList<carveExtra_t>	extras;
 	idList<carveFlap_t>		flaps;			// two for every slit
@@ -290,7 +303,8 @@ private:
 	void					JointMask( int joint, idList<byte> &mask ) const;
 	void					CutWeights( const idCarveMesh &mesh, const carveCut_t &cut, const idList<byte> &farMask, idList<float> &wFar, idList<float> &wOther ) const;
 	void					Loops( const idList<capPoint_t> &points, const idList<int> &segments, idList<int> &loopStart, idList<int> &loopPoints ) const;
-	idCarveMesh *			FleshMesh( int kind );
+	idCarveMesh *			FleshMesh( int kind, int look = 0 );
+	void					AddRim( const carveHole_t &hole );
 	void					Compact( idCarveMesh &mesh ) const;
 	void					CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );

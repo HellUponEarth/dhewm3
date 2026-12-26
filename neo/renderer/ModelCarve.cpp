@@ -54,6 +54,8 @@ public:
 	virtual idRenderModel *	Tear( const idRenderModel *model, const carveOp_t *ops, int numOps, const carveHole_t &hole, const idMaterial *flesh, softBody_t &soft );	// Code Modification - Flesh Tearing
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list );	// Code Modification - Deep Cuts
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list );
+	virtual void			SetLooks( const carveLook_t *looks, int num );
+	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center );
 	void					Shutdown( void );
 	void					FreeNow( void );	// Code Modification - Flesh Tearing
 
@@ -192,9 +194,16 @@ void idModelCarverLocal::Read( const idRenderModelMD5 &model, const idMaterial *
 		if ( flesh && in.shader == flesh ) {
 			mesh->kind = CARVE_FLESH;
 		}
+		for ( int l = 1; l < MAX_CARVE_LOOKS && in.shader; l++ ) {
+			if ( in.shader == idCarveModel::looks[l].inside ) {
+				mesh->kind = CARVE_FLESH;
+			} else if ( in.shader == idCarveModel::looks[l].rim ) {
+				mesh->kind = CARVE_RIM;
+			}
+		}
 		// eyes behind glass, glows and hair have no inside; nor do the caps of the limb stubs in some monster
 		// meshes, which are never shown
-		mesh->capped = in.shader && in.shader->Coverage() != MC_TRANSLUCENT && in.shader->GetCullType() != CT_TWO_SIDED &&
+		mesh->capped = in.shader && mesh->kind != CARVE_RIM && in.shader->Coverage() != MC_TRANSLUCENT && in.shader->GetCullType() != CT_TWO_SIDED &&
 			( mesh->kind != CARVE_SKIN || idStr::FindText( in.shader->GetName(), "stump", false ) < 0 );
 
 		if ( in.shader ) {
@@ -787,6 +796,43 @@ int idModelCarverLocal::Flaps( const idRenderModel *model, const carveFlap_t **l
 	return md5 ? md5->carveFlaps.Num() : 0;
 }
 // End of Code Modification - Deep Cuts
+
+void idModelCarverLocal::SetLooks( const carveLook_t *looks, int num ) {
+	for ( int i = 0; i < num && i < MAX_CARVE_LOOKS; i++ ) {
+		idCarveModel::looks[i] = looks[i];
+	}
+}
+
+int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) {
+	center.Zero();
+	const idRenderModelMD5 *md5 = MD5( model );
+	if ( !md5 || joint < 0 || joint >= md5->joints.Num() ) {
+		return 0;
+	}
+	idCarveModel carve;
+	Read( *md5, NULL, carve );
+	idList<byte> below;
+	below.SetNum( carve.jointParent.Num() );
+	for ( int j = 0; j < below.Num(); j++ ) {
+		below[j] = j == joint || ( carve.jointParent[j] >= 0 && below[ carve.jointParent[j] ] );
+	}
+	int num = 0;
+	for ( int m = 0; m < carve.meshes.Num(); m++ ) {
+		const idCarveMesh &mesh = *carve.meshes[m];
+		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
+			float weight = 0.0f;
+			for ( int w = mesh.firstWeight[v]; w < mesh.firstWeight[v + 1]; w++ ) {
+				weight += below[ mesh.weights[w].joint ] ? mesh.weights[w].sw.w : 0.0f;
+			}
+			if ( weight > 0.5f ) {
+				center += carve.VertPos( mesh, v );
+				num++;
+			}
+		}
+	}
+	center *= 1.0f / Max( num, 1 );
+	return num;
+}
 
 void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) {
 	origin.Zero();

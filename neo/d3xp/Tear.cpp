@@ -44,6 +44,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Guts.h"
 #include "Flesh.h"
 #include "Tear.h"
+#include "Watchers.h"
 
 // Code Modification - Flesh Tearing: see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
 // is to tune.
@@ -103,6 +104,9 @@ idModelCarver *idTearManager::Carver( void ) {
 		modelCarverFunc_t getCarver = NULL;
 		if ( common->GetAdditionalFunction( idCommon::FT_ModelCarver, (idCommon::FunctionPointer *)&getCarver, NULL ) && getCarver ) {
 			carver = getCarver();
+			if ( carver ) {
+				SetLooks( carver );
+			}
 		}
 	}
 	return carver;
@@ -111,6 +115,7 @@ idModelCarver *idTearManager::Carver( void ) {
 idTearManager::idTearManager( void ) {
 	ignoreHits = false;
 	warned = false;
+	kind = testKind = WOUND_BULLET;
 	// Code Modification - Deep Cuts
 	mouseCuts = false;
 	mouseDist = 0.0f;
@@ -127,6 +132,9 @@ void idTearManager::Clear( void ) {
 	hits.Clear();
 	bodies.Clear();
 	flesh.Clear();
+	jaws.Clear();
+	watchers.Clear();
+	kind = WOUND_BULLET;
 	ignoreHits = false;
 	// Code Modification - Deep Cuts
 	links.Clear();
@@ -188,6 +196,7 @@ void idTearManager::tearHit_s::Init( idEntity *owner, jointHandle_t hitJoint ) {
 	limb = INVALID_JOINT;
 	anywhere = false;
 	more = 0;
+	kind = tearManager.kind;
 }
 
 // a separate head lives as long as its body
@@ -272,6 +281,7 @@ void idTearManager::Precache( void ) {
 	if ( g_tear.GetBool() && !gameLocal.isMultiplayer && Carver() ) {
 		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/carve_flesh", false );
 		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/green/carve_flesh", false );
+		// these belong to the looks of the carver, which stay with the engine
 	}
 }
 
@@ -298,6 +308,7 @@ void idTearManager::Hit( idAnimatedEntity *ent, jointHandle_t joint, const idVec
 		return;
 	}
 	tearHit_t hit;
+	kind = KindOf( damageDef );
 	hit.Init( ent, joint );
 	hit.localOrigin = localOrigin;
 	hit.localDir = localDir;
@@ -371,6 +382,7 @@ void idTearManager::Blast( idEntity *target, const idVec3 &origin, const idDict 
 	if ( !CanTear( ent ) || !ent->spawnArgs.GetBool( "bleed" ) ) {
 		return;
 	}
+	kind = KindOf( damageDef, WOUND_EXPLOSION );
 	if ( !IsLiving( ent ) && damage >= 20.0f ) {
 		Shred( ent, origin, damage );
 		return;
@@ -496,6 +508,7 @@ void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const id
 	}
 	idDict none;
 	goreManager.GibBurst( ent, blast, damageDef ? *damageDef : none );
+	kind = KindOf( damageDef ? *damageDef : none, WOUND_EXPLOSION );
 	if ( CanTear( ent ) ) {
 		Shred( ent, ent->GetPhysics()->GetAbsBounds().GetCenter() - blast * 40.0f, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f );
 	}
@@ -565,6 +578,7 @@ idTearManager::Test
 ================
 */
 void idTearManager::Test( idEntity *target, float amount ) {
+	kind = amount == -1.0f ? WOUND_SHOTGUN : testKind;
 	idVec3 start, end;
 	if ( target ) {
 		// from a random side at a random height
@@ -739,6 +753,8 @@ void idTearManager::Think( void ) {
 		ThinkBlades();
 	}
 	// End of Code Modification - Deep Cuts
+	MoveJaws();
+	watchers.Think();
 	if ( hits.Num() == 0 && tasks.Num() == 0 && links.Num() == 0 ) {
 		return;
 	}
@@ -762,6 +778,7 @@ void idTearManager::Think( void ) {
 		}
 		const tearHit_t hit = hits[i];
 		hits.RemoveIndex( i );
+		kind = hit.kind;
 		if ( hit.limb != INVALID_JOINT ) {
 			ProcessBurst( hit );
 		} else if ( hit.exitJoint != INVALID_JOINT ) {
@@ -835,6 +852,7 @@ bool idTearManager::FinishTask( int index ) {
 		return false;
 	}
 	tasks.RemoveIndex( index );
+	kind = task.hit.kind;
 
 	if ( task.step == STEP_TEAR ) {
 		FinishTear( ent, task, result );
@@ -881,10 +899,13 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 			Guts( ent, task.hit.joint, task.dir );
 		}
 		SetModel( ent, hole.model );
-		Bleed( ent, hole.openings, hole.numOpenings );
+		Bleed( ent, hole.openings, hole.numOpenings, FlowOf( task.op.hole.look ) );
 		if ( result.tore && piece ) {
-			idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, task.hit.limb != INVALID_JOINT );
+			idTornFlesh *torn = idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, task.hit.limb != INVALID_JOINT, task.hit.kind );
 			piece = NULL;
+			if ( torn && task.off ) {
+				Dangle( ent, torn, task, result );
+			}
 		}
 	}
 	if ( piece ) {
@@ -951,6 +972,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	}
 	const float level = area.damage / strength;
 	const bool off = level >= 1.0f;
+	HurtJaw( ent, hit, level );
 
 	idVec3 origin;
 	idMat3 axis;
@@ -1091,6 +1113,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	const float roll = gameLocal.random.RandomFloat() * idMath::TWO_PI;
 	op.hole.axis[1] = left * idMath::Cos( roll ) + down * idMath::Sin( roll );
 	op.hole.axis[2] = op.hole.axis[1].Cross( dir );
+	ShapeWound( op.hole, hit.kind );
 
 	carveJob_t job;
 	memset( &job, 0, sizeof( job ) );
@@ -1199,6 +1222,7 @@ void idTearManager::ProcessThrough( const tearHit_t &hit ) {
 	op.cut = carveCut_t();
 	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = 0.15f;
+	op.hole.look = LookOf( hit.kind );
 	// Its widest place is behind the middle, and both ends are well outside: about half as wide at the way in.
 	op.hole.extents.Set( thick * 0.85f, hit.spread, hit.spread );
 	op.hole.center = start + dir * ( thick * 0.7f );
@@ -1215,7 +1239,7 @@ void idTearManager::ProcessThrough( const tearHit_t &hit ) {
 idTearManager::Bleed
 ================
 */
-void idTearManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings ) {
+void idTearManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings, float flow ) {
 	const renderEntity_t *re = ent->GetRenderEntity();
 	for ( int i = 0; i < numOpenings; i++ ) {
 		const carveOpening_t &o = openings[i];
@@ -1232,7 +1256,7 @@ void idTearManager::Bleed( idAnimatedEntity *ent, const carveOpening_t *openings
 		wound.origin = re->origin + re->joints[o.joint].ToVec3() * re->axis + ( o.center - bindOrigin ) * axis;
 		wound.dir = o.normal * axis;
 		wound.radius = o.radius;
-		wound.flow = idMath::ClampFloat( 1.0f, 10.0f, o.radius * o.radius * 0.2f );
+		wound.flow = idMath::ClampFloat( 1.0f, 10.0f, o.radius * o.radius * 0.2f ) * flow;
 		wound.seconds = 4.0f + o.radius * 1.5f;
 		bloodFluid.AddWound( wound );
 	}
@@ -1405,6 +1429,7 @@ void idTearManager::ProcessBurst( const tearHit_t &hit ) {
 	op.cut = carveCut_t();
 	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = BURST_NOISE;
+	op.hole.look = LookOf( hit.kind );
 	op.hole.extents.Set( hit.spread, hit.spread, hit.spread );		// fitted to the limb by the job
 	op.hole.center = bindOrigin + hit.localOrigin * bindAxis;
 	op.hole.axis = mat3_identity;
@@ -1691,6 +1716,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 		return NULL;
 	}
 	SetModel( piece, farModel );
+	LooseJaw( piece, 0.0f );
 	piece->af.Start();
 	// Code Modification - Deep Cuts
 	idList<afJointFrame_t> farFrames = frames;
@@ -1895,6 +1921,7 @@ void idTearManager::Restore( idAnimatedEntity *ent ) {
 	idList<carveOp_t> ops;
 	ReadOps( ent->spawnArgs, ops );
 	const idMaterial *material = FleshMaterial( ent->spawnArgs );
+	LooseJaw( ent, 0.0f );
 	if ( ops.Num() == 0 || !Carver() || !ent->animator.ModelHandle() || !material ) {
 		return;
 	}
@@ -1973,6 +2000,9 @@ void idTearManager::AddOp( idDict &args, const carveOp_t &op ) {
 		text = va( "hole 0 %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d", h.center.x, h.center.y, h.center.z,
 			h.axis[0].x, h.axis[0].y, h.axis[0].z, h.axis[1].x, h.axis[1].y, h.axis[1].z, h.axis[2].x, h.axis[2].y, h.axis[2].z,
 			h.extents.x, h.extents.y, h.extents.z, h.noise, h.seed );
+		if ( h.look ) {
+			text += va( " look %d", h.look );
+		}
 		// Code Modification - Deep Cuts
 		if ( op.slash ) {
 			const carveSlash_t &s = op.flaps;
@@ -2009,6 +2039,8 @@ bool idTearManager::ReadOp( const char *text, carveOp_t &op ) {
 	if ( sscanf( text, "hole %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d", &shape, &h.center.x, &h.center.y, &h.center.z,
 			&h.axis[0].x, &h.axis[0].y, &h.axis[0].z, &h.axis[1].x, &h.axis[1].y, &h.axis[1].z, &h.axis[2].x, &h.axis[2].y, &h.axis[2].z,
 			&h.extents.x, &h.extents.y, &h.extents.z, &h.noise, &h.seed ) == 18 ) {
+		const char *look = strstr( text, " look " );
+		h.look = look ? atoi( look + 6 ) : 0;
 		// Code Modification - Deep Cuts
 		const char *more = strstr( text, " slash " );
 		carveSlash_t &s = op.flaps;

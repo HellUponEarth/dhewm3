@@ -512,6 +512,109 @@ d3remaster/gore/fluid
 }
 // End of Code Modification - Blood Fluid
 
+// Code Modification - Weapon Wounds: what plasma, the shotgun, explosions and fists leave ( g_tearWounds, neo/game/Wounds.cpp ),
+// made by tools/gore/make_wounds.py. The rims are decals on a copy of the skin around the hole, which is a mesh of the monster:
+// no vertexColor, the game's models have none.
+d3remaster/gore/wound_char
+{
+	qer_editorimage textures/d3remaster/gore/wound_char_d.tga
+	flesh
+	twoSided
+	pbrParms 0.7 0
+	diffusemap textures/d3remaster/gore/wound_char_d.tga
+	bumpmap textures/d3remaster/gore/wound_char_n.tga
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+d3remaster/gore/rim_char
+{
+	qer_editorimage textures/d3remaster/gore/rim_char_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	noOverlays
+	pbrParms 0.45 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/rim_char_d.tga clamp
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/rim_char_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/rim_shot
+{
+	qer_editorimage textures/d3remaster/gore/rim_shot_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	noOverlays
+	pbrParms 0.35 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/rim_shot_d.tga clamp
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/rim_shot_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/rim_scorch
+{
+	qer_editorimage textures/d3remaster/gore/rim_scorch_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	noOverlays
+	pbrParms 0.7 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/rim_scorch_d.tga clamp
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/rim_scorch_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/rim_bruise
+{
+	qer_editorimage textures/d3remaster/gore/rim_bruise_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	noOverlays
+	pbrParms 0.45 0
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/rim_bruise_d.tga clamp
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/rim_bruise_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+// End of Code Modification - Weapon Wounds
+
 // Code Modification - Blood Kinds: the green blood of spiders (g_bloodKinds, idGoreManager::BloodOf). The same stains and the
 // same liquid as the red blood, only that the light left by it is green; the renderer sees that and gives it a green body.
 d3remaster/gore/green/splat_floor1

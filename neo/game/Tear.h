@@ -53,6 +53,17 @@ class idActor;
 class idTornFlesh;
 class idCarvedPiece;
 
+// What a wound looks like, how it bleeds and what hangs from it depends on the weapon ( Wounds.cpp ).
+typedef enum {
+	WOUND_BULLET,			// and everything else that has no kind of its own: small and deep
+	WOUND_SHOTGUN,			// peppered and shredded, hangs in strips
+	WOUND_PLASMA,			// charred and blistered; the heat closes it, so it hardly bleeds
+	WOUND_EXPLOSION,		// scorched and ragged
+	WOUND_BLADE,			// the chainsaw throws blood out along its blade
+	WOUND_BLUNT,			// bruised, and breaks the jaw
+	WOUND_KINDS
+} woundKind_t;
+
 class idTearManager {
 public:
 						idTearManager( void );
@@ -98,6 +109,18 @@ public:
 	idRenderModel *		TearAgain( const idRenderModel *model, const idDict &args, softBody_t &soft );
 	void				AddFlesh( idTornFlesh *piece );
 
+	// weapon wounds, all in Wounds.cpp. A key "wound" in a damage def names the kind.
+	static int			KindOf( const idDict &damageDef, int other = WOUND_BULLET );
+	// tearWeapon: the kind for the tests that follow
+	bool				TestKind( const char *name );
+	// jawTest: the jaw of target comes loose
+	void				JawTest( idEntity *target );
+	// false when the skin of this joint went with another part of the body
+	static bool			HasJoint( const idAnimatedEntity *ent, jointHandle_t joint );
+	// the same for every frame: only looks again when the body was carved since. ops starts as -1.
+	static bool			StillHasJoint( const idAnimatedEntity *ent, jointHandle_t joint, int &ops );
+	int					NumDangling( const idEntity *ent ) const;
+
 	// a hit on a separate head model is passed on to the body, which must not get a second hole
 	bool				ignoreHits;
 
@@ -120,6 +143,7 @@ private:
 		jointHandle_t	limb;		// not a hit, the limb from this joint on bursts; localDir is in world space then
 		bool			anywhere;	// at a random place of it, not at localOrigin
 		int				more;		// bursts in the part that comes off
+		int				kind;		// woundKind_t
 
 		void			Init( idEntity *owner, jointHandle_t hitJoint );
 	} tearHit_t;
@@ -226,6 +250,27 @@ private:
 	idList<tearTask_t>	tasks;
 	idList<tearBody_t>	bodies;
 	idList< idEntityPtr<idTornFlesh> > flesh;	// oldest first
+	int					kind;		// of the weapon at work now: every new hit gets it
+	int					testKind;
+
+	// a jaw that is out of its joint. That it is loose is saved in the spawnArgs, how it swings is not.
+	typedef struct looseJaw_s {
+		idEntityPtr<idEntity> ent;
+		jointHandle_t	joint;
+		idVec3			chin;		// from the joint to the middle of the jaw, all in the space of the joint
+		idVec3			hinge;		// turning around it to the right opens the mouth
+		idVec3			front;
+		jointHandle_t	parent;		// the head, and the jaw in it when the mouth is closed
+		idMat3			toParent;
+		int				ops;
+		float			tilt;		// one side hangs lower
+		float			angle;
+		float			speed;
+		idVec3			lastPos;	// world space
+		idVec3			lastVel;
+		int				still;		// frames
+	} looseJaw_t;
+	idList<looseJaw_t>	jaws;
 	bool				warned;
 	// Code Modification - Deep Cuts
 	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
@@ -275,11 +320,20 @@ private:
 	void				MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts, bool pulls );
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
 	// End of Code Modification - Deep Cuts
+	static void			SetLooks( idModelCarver *carver );
+	static int			LookOf( int kind );
+	static float		FlowOf( int look );
+	static void			ShapeWound( carveHole_t &hole, int kind );
+	void				SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, const idVec3 &through, const idVec3 &way );
+	void				Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result );
+	void				HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float level );
+	bool				LooseJaw( idAnimatedEntity *ent, float tilt );
+	void				MoveJaws( void );
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );
 	void				SetModel( idAnimatedEntity *ent, idRenderModel *model );
-	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings );
+	void				Bleed( idAnimatedEntity *ent, const carveOpening_t *openings, int numOpenings, float flow = 1.0f );
 
 	static bool			MayCut( idAnimatedEntity *ent, byte *canCut );
 	static bool			SpineOnly( idAnimatedEntity *ent, byte *canCut );

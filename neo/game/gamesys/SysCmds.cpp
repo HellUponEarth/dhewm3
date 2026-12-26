@@ -876,6 +876,27 @@ static void Cmd_TearTest_f( const idCmdArgs &args ) {
 	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
 }
 
+// Code Modification - Weapon Wounds
+/*
+==================
+Cmd_TearWeapon_f
+
+tearWeapon <bullet|shotgun|plasma|explosion|blade|blunt>: what the wounds of the tearTest commands after it look like.
+jawTest <entity>: its jaw comes loose.
+==================
+*/
+static void Cmd_TearWeapon_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() || args.Argc() < 2 ) {
+		return;
+	}
+	if ( idStr::Icmp( args.Argv( 0 ), "jawTest" ) == 0 ) {
+		tearManager.JawTest( gameLocal.FindEntity( args.Argv( 1 ) ) );
+	} else if ( !tearManager.TestKind( args.Argv( 1 ) ) ) {
+		gameLocal.Printf( "bullet, shotgun, plasma, explosion, blade or blunt\n" );
+	}
+}
+// End of Code Modification - Weapon Wounds
+
 // Code Modification - Deep Cuts
 /*
 ==================
@@ -2511,6 +2532,8 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
 	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "tearWeapon",			Cmd_TearWeapon_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the kind of weapon tearTest stands for: bullet, shotgun, plasma, explosion, blade, blunt" );	// Code Modification - Weapon Wounds
+	cmdSystem->AddCommand( "jawTest",				Cmd_TearWeapon_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the jaw of an entity comes loose: jawTest <entity>" );	// Code Modification - Weapon Wounds
 	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
 	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );

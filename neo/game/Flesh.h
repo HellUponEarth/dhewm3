@@ -44,6 +44,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // The renderer sees an ordinary skinned model with the corners as joints, so shadows and ray tracing work and the
 // mesh is never rebuilt. A piece that lies still costs no simulation. Only the level stops it: it goes through
 // monsters and players, and shots don't hit it.
+const int MAX_DANGLING = 5;		// on one body
+
 class idTornFlesh : public idEntity {
 public:
 	CLASS_PROTOTYPE( idTornFlesh );
@@ -58,10 +60,14 @@ public:
 	// Owns the model. ops are the holes the body had before this one.
 	// dir = the shot, in the world; off = torn off at once instead of hanging loose
 	static idTornFlesh *	Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
-								const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst );
+								const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst, int kind );
 
+	// Lets go of the wound with all strands but one, which stays on the body: it dangles from there for good, or until
+	// that part of the body is torn off too. at = world space; skin = it hangs in front of the skin, not from a stump
+	void					Dangle( idAnimatedEntity *from, jointHandle_t joint, const idVec3 &at, const idVec3 &out, bool skin );
+	bool					Dangles( const idEntity *ent ) const { return state == FLESH_DANGLING && body.GetEntity() == ent; }
 	// true while it still hangs in the wound of ent
-	bool					HangsOn( const idEntity *ent ) const { return state == FLESH_LOOSE && body.GetEntity() == ent; }
+	bool					HangsOn( const idEntity *ent ) const { return ( state == FLESH_LOOSE || state == FLESH_DANGLING ) && body.GetEntity() == ent; }
 	bool					IsNear( const idVec3 &point ) const;
 	void					Shake( const idVec3 &dir );
 	void					Rip( const idVec3 &dir, float force, bool burst = false );
@@ -74,7 +80,8 @@ private:
 	enum {
 		FLESH_LOOSE,			// hangs in the wound
 		FLESH_RIPPING,			// on its way out, some strands still hold
-		FLESH_FREE
+		FLESH_FREE,
+		FLESH_DANGLING			// by one strand
 	};
 	typedef struct face_s {
 		int					cell[2];
@@ -107,6 +114,16 @@ private:
 	idEntityPtr<idEntity>	ground;			// something that can move away
 	idVec3					groundOrigin;
 
+	// dangling. In the spawnArgs as well, so that a savegame has it.
+	int						hangCell;
+	jointHandle_t			hangJoint;
+	idVec3					hangAt;			// in the space of that joint
+	idVec3					hangOut;
+	bool					hangSkin;
+	int						hangOps;
+	idVec3					hook;			// where that is now
+	int						hookTime;		// when it moved the last time
+
 	idJointMat *			joints;			// not saved
 	idVec3					homes[MAX_SOFT_CORNERS];	// where the corners would be if nothing had happened
 	int						cluster[MAX_PARTICLES];		// the first particle each one is held together with
@@ -121,6 +138,8 @@ private:
 	void					Clusters( void );
 	void					Weld( idVec3 *values ) const;
 	void					Snap( int strand );
+	bool					Hook( idVec3 &out );
+	void					LetGo( void );
 	void					Collide( const idVec3 &from, idVec3 &to );
 	void					CellAxes( int cell, idVec3 axes[3] ) const;
 	void					Simulate( const idVec3 &out );

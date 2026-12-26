@@ -139,6 +139,11 @@ public:
 	// lists live as long as the model.
 	virtual int				Extras( const idRenderModel *model, const carveExtra_t **list ) = 0;
 	virtual int				Flaps( const idRenderModel *model, const carveFlap_t **list ) = 0;
+
+	// Weapon wounds: what carveHole_t::look stands for. Call it before the first job, the threads read it.
+	virtual void			SetLooks( const carveLook_t *looks, int num ) = 0;
+	// the middle of the skin that mostly follows this joint and those below it, bind pose. Returns how many vertexes.
+	virtual int				SkinCenter( const idRenderModel *model, int joint, idVec3 &center ) = 0;
 };
 
 typedef idModelCarver *		( *modelCarverFunc_t )( void );

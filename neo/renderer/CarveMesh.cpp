@@ -757,16 +757,19 @@ void idCarveModel::Loops( const idList<capPoint_t> &points, const idList<int> &s
 	loopStart.Append( loopPoints.Num() );
 }
 
-idCarveMesh *idCarveModel::FleshMesh( int kind ) {
+idCarveMesh *idCarveModel::FleshMesh( int kind, int look ) {
+	const carveLook_t &wound = looks[ look > 0 && look < MAX_CARVE_LOOKS ? look : 0 ];
+	const idMaterial *shader = kind == CARVE_RIM ? wound.rim : wound.inside ? wound.inside : fleshShader;
 	for ( int i = 0; i < meshes.Num(); i++ ) {
-		if ( meshes[i]->kind == kind ) {
+		if ( meshes[i]->kind == kind && meshes[i]->shader == shader ) {
 			meshes[i]->touched = true;
 			return meshes[i];
 		}
 	}
 	idCarveMesh *mesh = new idCarveMesh;
 	mesh->kind = kind;
-	mesh->shader = fleshShader;
+	mesh->shader = shader;
+	mesh->capped = kind != CARVE_RIM;
 	mesh->touched = true;
 	mesh->firstWeight.Append( 0 );
 	meshes.Append( mesh );
@@ -1249,7 +1252,7 @@ void idCarveModel::CapHole( const carveHole_t &hole, const idList<capPoint_t> &p
 				u.Normalize();
 				pos[i] = field.FromUnit( u * field.Radius( u ) );
 			}
-			BuildCap( *FleshMesh( CARVE_FLESH ), points, rim, pos, st, patch.tris );
+			BuildCap( *FleshMesh( CARVE_FLESH, hole.look ), points, rim, pos, st, patch.tris );
 		}
 		idList<rimLoop_t> rest;
 		for ( int l = 0; l < left.Num(); l++ ) {
@@ -1443,6 +1446,7 @@ bool idCarveModel::Hole( const carveHole_t &hole, idList<carveOpening_t> *openin
 		return false;
 	}
 	CapHole( hole, points, segments, openings );
+	AddRim( hole );
 	for ( int i = 0; i < meshes.Num(); i++ ) {
 		if ( meshes[i]->touched ) {
 			Compact( *meshes[i] );
@@ -1879,7 +1883,7 @@ bool idCarveModel::Chunk( const carveHole_t &hole, softBody_t &soft ) {
 	for ( int i = 0; i < segments.Num(); i += 2 ) {
 		idSwap( segments[i], segments[i + 1] );
 	}
-	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH );
+	idCarveMesh &flesh = *FleshMesh( CARVE_FLESH, hole.look );
 	const int first = flesh.tris.Num();
 	CapHole( hole, points, segments, NULL );
 	if ( flesh.tris.Num() == first ) {
@@ -2394,6 +2398,7 @@ bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveH
 	// through the body as well. A gash that can't open is wider, or nobody would see it.
 	slit.extents.Set( thick * 0.95f + 1.0f, half * 1.35f + 0.8f, out.opens ? 0.4f : 0.9f );
 	slit.noise = 0.12f;
+	slit.look = 0;
 	slit.seed = in.prev + 2 + (int)( idMath::Fabs( in.point.x * 31.0f + in.point.z * 17.0f ) );
 
 	slash.tip = tip;
