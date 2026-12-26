@@ -376,6 +376,7 @@ public:
 
 	void					ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent, int excludeClient ) const;
 	void					ClientSendEvent( int eventId, const idBitMsg *msg ) const;
+	void					WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const;
 
 protected:
 	renderEntity_t			renderEntity;						// used to present a model to the renderer

@@ -1268,31 +1268,51 @@ bool idAnimBlend::SetSyncedAnimWeight( int num, float weight ) {
 
 /*
 =====================
-idAnimBlend::SetFrame
+idAnimBlend::StartBlend
+
+What SetFrame, CycleAnim and PlayAnim have in common. Returns NULL if the model can't play the anim.
 =====================
 */
-void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _frame, int currentTime, int blendTime ) {
+const idAnim *idAnimBlend::StartBlend( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
 	Reset( modelDef );
 	if ( !modelDef ) {
-		return;
+		return NULL;
 	}
 
 	const idAnim *_anim = modelDef->GetAnim( _animNum );
 	if ( !_anim ) {
-		return;
+		return NULL;
 	}
 
 	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
 	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
 		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
+		return NULL;
 	}
 
 	animNum				= _animNum;
+	animWeights[ 0 ]	= 1.0f;
+	blendStartValue		= 0.0f;
+	blendEndValue		= 1.0f;
+	blendStartTime		= currentTime - 1;
+	blendDuration		= blendTime;
+	return _anim;
+}
+
+/*
+=====================
+idAnimBlend::SetFrame
+=====================
+*/
+void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _frame, int currentTime, int blendTime ) {
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
+	if ( !_anim ) {
+		return;
+	}
+
 	starttime			= currentTime;
 	endtime				= -1;
 	cycle				= -1;
-	animWeights[ 0 ]	= 1.0f;
 	frame				= _frame;
 
 	// a frame of 0 means it's not a single frame blend, so we set it to frame + 1
@@ -1301,12 +1321,6 @@ void idAnimBlend::SetFrame( const idDeclModelDef *modelDef, int _animNum, int _f
 	} else if ( frame > _anim->NumFrames() ) {
 		frame = _anim->NumFrames();
 	}
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -1315,24 +1329,11 @@ idAnimBlend::CycleAnim
 =====================
 */
 void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
-	Reset( modelDef );
-	if ( !modelDef ) {
-		return;
-	}
-
-	const idAnim *_anim = modelDef->GetAnim( _animNum );
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
 	if ( !_anim ) {
 		return;
 	}
 
-	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
-	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
-		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
-	}
-
-	animNum				= _animNum;
-	animWeights[ 0 ]	= 1.0f;
 	endtime				= -1;
 	cycle				= -1;
 	if ( _anim->GetAnimFlags().random_cycle_start ) {
@@ -1341,12 +1342,6 @@ void idAnimBlend::CycleAnim( const idDeclModelDef *modelDef, int _animNum, int c
 	} else {
 		starttime = currentTime;
 	}
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -1355,33 +1350,14 @@ idAnimBlend::PlayAnim
 =====================
 */
 void idAnimBlend::PlayAnim( const idDeclModelDef *modelDef, int _animNum, int currentTime, int blendTime ) {
-	Reset( modelDef );
-	if ( !modelDef ) {
-		return;
-	}
-
-	const idAnim *_anim = modelDef->GetAnim( _animNum );
+	const idAnim *_anim = StartBlend( modelDef, _animNum, currentTime, blendTime );
 	if ( !_anim ) {
 		return;
 	}
 
-	const idMD5Anim *md5anim = _anim->MD5Anim( 0 );
-	if ( modelDef->Joints().Num() != md5anim->NumJoints() ) {
-		gameLocal.Warning( "Model '%s' has different # of joints than anim '%s'", modelDef->GetModelName(), md5anim->Name() );
-		return;
-	}
-
-	animNum				= _animNum;
 	starttime			= currentTime;
 	endtime				= starttime + _anim->Length();
 	cycle				= 1;
-	animWeights[ 0 ]	= 1.0f;
-
-	// set up blend
-	blendEndValue		= 1.0f;
-	blendStartTime		= currentTime - 1;
-	blendDuration		= blendTime;
-	blendStartValue		= 0.0f;
 }
 
 /*
@@ -3583,35 +3559,41 @@ void idAnimator::SyncAnimChannels( int channelNum, int fromChannelNum, int curre
 
 /*
 =====================
+idAnimator::FindOrAddJointMod
+
+The list is sorted by joint. A new entry changes nothing yet.
+=====================
+*/
+jointMod_t *idAnimator::FindOrAddJointMod( jointHandle_t jointnum ) {
+	int i;
+
+	for( i = 0; i < jointMods.Num() && jointMods[ i ]->jointnum <= jointnum; i++ ) {
+		if ( jointMods[ i ]->jointnum == jointnum ) {
+			return jointMods[ i ];
+		}
+	}
+
+	jointMod_t *jointMod = new jointMod_t;
+	jointMod->jointnum = jointnum;
+	jointMod->mat.Identity();
+	jointMod->pos.Zero();
+	jointMod->transform_pos = JOINTMOD_NONE;
+	jointMod->transform_axis = JOINTMOD_NONE;
+	jointMods.Insert( jointMod, i );
+	return jointMod;
+}
+
+/*
+=====================
 idAnimator::SetJointPos
 =====================
 */
 void idAnimator::SetJointPos( jointHandle_t jointnum, jointModTransform_t transform_type, const idVec3 &pos ) {
-	int i;
-	jointMod_t *jointMod;
-
 	if ( !modelDef || !modelDef->ModelHandle() || ( jointnum < 0 ) || ( jointnum >= numJoints ) ) {
 		return;
 	}
 
-	jointMod = NULL;
-	for( i = 0; i < jointMods.Num(); i++ ) {
-		if ( jointMods[ i ]->jointnum == jointnum ) {
-			jointMod = jointMods[ i ];
-			break;
-		} else if ( jointMods[ i ]->jointnum > jointnum ) {
-			break;
-		}
-	}
-
-	if ( !jointMod ) {
-		jointMod = new jointMod_t;
-		jointMod->jointnum = jointnum;
-		jointMod->mat.Identity();
-		jointMod->transform_axis = JOINTMOD_NONE;
-		jointMods.Insert( jointMod, i );
-	}
-
+	jointMod_t *jointMod = FindOrAddJointMod( jointnum );
 	jointMod->pos = pos;
 	jointMod->transform_pos = transform_type;
 
@@ -3627,31 +3609,11 @@ idAnimator::SetJointAxis
 =====================
 */
 void idAnimator::SetJointAxis( jointHandle_t jointnum, jointModTransform_t transform_type, const idMat3 &mat ) {
-	int i;
-	jointMod_t *jointMod;
-
 	if ( !modelDef || !modelDef->ModelHandle() || ( jointnum < 0 ) || ( jointnum >= numJoints ) ) {
 		return;
 	}
 
-	jointMod = NULL;
-	for( i = 0; i < jointMods.Num(); i++ ) {
-		if ( jointMods[ i ]->jointnum == jointnum ) {
-			jointMod = jointMods[ i ];
-			break;
-		} else if ( jointMods[ i ]->jointnum > jointnum ) {
-			break;
-		}
-	}
-
-	if ( !jointMod ) {
-		jointMod = new jointMod_t;
-		jointMod->jointnum = jointnum;
-		jointMod->pos.Zero();
-		jointMod->transform_pos = JOINTMOD_NONE;
-		jointMods.Insert( jointMod, i );
-	}
-
+	jointMod_t *jointMod = FindOrAddJointMod( jointnum );
 	jointMod->mat = mat;
 	jointMod->transform_axis = transform_type;
 

@@ -4511,10 +4511,12 @@ void idPlayer::NextBestWeapon( void ) {
 
 /*
 ===============
-idPlayer::NextWeapon
+idPlayer::CycleWeapon
+
+To the next (1) or previous (-1) weapon that has ammo.
 ===============
 */
-void idPlayer::NextWeapon( void ) {
+void idPlayer::CycleWeapon( int step ) {
 
 	const char *weap;
 	int w;
@@ -4534,9 +4536,11 @@ void idPlayer::NextWeapon( void ) {
 
 	w = idealWeapon;
 	while( 1 ) {
-		w++;
+		w += step;
 		if ( w >= MAX_WEAPONS ) {
 			w = 0;
+		} else if ( w < 0 ) {
+			w = MAX_WEAPONS - 1;
 		}
 		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
 		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
@@ -4567,57 +4571,20 @@ void idPlayer::NextWeapon( void ) {
 
 /*
 ===============
+idPlayer::NextWeapon
+===============
+*/
+void idPlayer::NextWeapon( void ) {
+	CycleWeapon( 1 );
+}
+
+/*
+===============
 idPlayer::PrevWeapon
 ===============
 */
 void idPlayer::PrevWeapon( void ) {
-
-	const char *weap;
-	int w;
-
-	if ( !weaponEnabled || spectating || hiddenWeapon || gameLocal.inCinematic || gameLocal.world->spawnArgs.GetBool( "no_Weapons" ) || health < 0 ) {
-		return;
-	}
-
-	if ( gameLocal.isClient ) {
-		return;
-	}
-
-	// check if we have any weapons
-	if ( !inventory.weapons ) {
-		return;
-	}
-
-	w = idealWeapon;
-	while( 1 ) {
-		w--;
-		if ( w < 0 ) {
-			w = MAX_WEAPONS - 1;
-		}
-		weap = spawnArgs.GetString( va( "def_weapon%d", w ) );
-		if ( !spawnArgs.GetBool( va( "weapon%d_cycle", w ) ) ) {
-			continue;
-		}
-		if ( !weap[ 0 ] ) {
-			continue;
-		}
-		if ( ( inventory.weapons & ( 1 << w ) ) == 0 ) {
-			continue;
-		}
-#ifdef _D3XP
-		if ( inventory.HasAmmo( weap, true, this ) || w == weapon_bloodstone ) {
-#else
-		if ( inventory.HasAmmo( weap ) ) {
-#endif
-			break;
-		}
-	}
-
-	if ( ( w != currentWeapon ) && ( w != idealWeapon ) ) {
-		idealWeapon = w;
-		weaponSwitchTime = gameLocal.time + WEAPON_SWITCH_DELAY;
-		UpdateHudWeapon();
-	}
+	CycleWeapon( -1 );
 }
 
 /*

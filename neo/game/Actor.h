@@ -276,6 +276,8 @@ protected:
 
 private:
 	void					SyncAnimChannels( int channel, int syncToChannel, int blendFrames );
+	void					BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel );
+	void					BlendIdleChannelsWith( int channel );
 	void					FinishSetup( void );
 	void					SetupHead( void );
 	void					PlayFootStepSound( void );

@@ -477,25 +477,7 @@ void * idClass::operator new( size_t s ) {
 }
 
 void * idClass::operator new( size_t s, int, int, char *, int ) {
-	intptr_t *p;
-
-	s += sizeof( intptr_t );
-	p = (intptr_t *)Mem_Alloc( s );
-	*p = s;
-	memused += s;
-	numobjects++;
-
-#ifdef ID_DEBUG_UNINITIALIZED_MEMORY
-	unsigned int *ptr = (unsigned int *)p;
-	int size = s;
-	assert( ( size & (sizeof(intptr_t) - 1) ) == 0 );
-	size >>= 3;
-	for ( int i = 1; i < size; i++ ) {
-		ptr[i] = 0xcdcdcdcd;
-	}
-#endif
-
-	return p + 1;
+	return operator new( s );
 }
 
 #ifdef ID_DEBUG_MEMORY

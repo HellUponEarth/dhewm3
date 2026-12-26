@@ -132,7 +132,6 @@ protected:
 
 	void					MoveToPos( const idVec3 &pos);
 	void					UpdateMoveSound( moveStage_t stage );
-	void					UpdateRotationSound( moveStage_t stage );
 	void					SetGuiStates( const char *state );
 	void					FindGuiTargets( void );
 	void					SetGuiState( const char *key, const char *val ) const;

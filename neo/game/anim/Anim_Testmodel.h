@@ -64,6 +64,7 @@ public:
 	virtual bool			ShouldConstructScriptObjectAtSpawn( void ) const;
 
 	void					NextAnim( const idCmdArgs &args );
+	void					StartAnim( void );
 	void					PrevAnim( const idCmdArgs &args );
 	void					NextFrame( const idCmdArgs &args );
 	void					PrevFrame( const idCmdArgs &args );

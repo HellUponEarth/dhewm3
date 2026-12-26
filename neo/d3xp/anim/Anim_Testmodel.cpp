@@ -398,20 +398,12 @@ void idTestModel::Think( void ) {
 
 /*
 ================
-idTestModel::NextAnim
+idTestModel::StartAnim
+
+Shows "anim", on the head too if that has it.
 ================
 */
-void idTestModel::NextAnim( const idCmdArgs &args ) {
-	if ( !animator.NumAnims() ) {
-		return;
-	}
-
-	anim++;
-	if ( anim >= animator.NumAnims() ) {
-		// anim 0 is no anim
-		anim = 1;
-	}
-
+void idTestModel::StartAnim( void ) {
 	starttime = gameLocal.time;
 	animtime = animator.AnimLength( anim );
 	animname = animator.AnimFullName( anim );
@@ -440,6 +432,24 @@ void idTestModel::NextAnim( const idCmdArgs &args ) {
 
 /*
 ================
+idTestModel::NextAnim
+================
+*/
+void idTestModel::NextAnim( const idCmdArgs &args ) {
+	if ( !animator.NumAnims() ) {
+		return;
+	}
+
+	anim++;
+	if ( anim >= animator.NumAnims() ) {
+		// anim 0 is no anim
+		anim = 1;
+	}
+	StartAnim();
+}
+
+/*
+================
 idTestModel::PrevAnim
 ================
 */
@@ -448,36 +458,11 @@ void idTestModel::PrevAnim( const idCmdArgs &args ) {
 		return;
 	}
 
-	headAnim = 0;
 	anim--;
 	if ( anim < 0 ) {
 		anim = animator.NumAnims() - 1;
 	}
-
-	starttime = gameLocal.time;
-	animtime = animator.AnimLength( anim );
-	animname = animator.AnimFullName( anim );
-	headAnim = 0;
-	if ( headAnimator ) {
-		headAnimator->ClearAllAnims( gameLocal.time, 0 );
-		headAnim = headAnimator->GetAnim( animname );
-		if ( !headAnim ) {
-			headAnim = headAnimator->GetAnim( "idle" );
-		}
-
-		if ( headAnim && ( headAnimator->AnimLength( headAnim ) > animtime ) ) {
-			animtime = headAnimator->AnimLength( headAnim );
-		}
-	}
-
-	gameLocal.Printf( "anim '%s', %d.%03d seconds, %d frames\n", animname.c_str(), animator.AnimLength( anim ) / 1000, animator.AnimLength( anim ) % 1000, animator.NumFrames( anim ) );
-	if ( headAnim ) {
-		gameLocal.Printf( "head '%s', %d.%03d seconds, %d frames\n", headAnimator->AnimFullName( headAnim ), headAnimator->AnimLength( headAnim ) / 1000, headAnimator->AnimLength( headAnim ) % 1000, headAnimator->NumFrames( headAnim ) );
-	}
-
-	// reset the anim
-	mode = -1;
-	frame = 1;
+	StartAnim();
 }
 
 /*

@@ -4318,6 +4318,27 @@ void idAI::RemoveProjectile( void ) {
 
 /*
 =====================
+idAI::ProjectileStart
+
+A place inside the monster's bounds. A projectile is first moved from here to the muzzle, so that a gun that sticks
+through a wall doesn't shoot through it.
+=====================
+*/
+idVec3 idAI::ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const {
+	const idBounds &	ownerBounds = physicsObj.GetAbsBounds();
+	const idVec3		ownerSize = ownerBounds[1] - ownerBounds[0];
+	const idVec3		projSize = projBounds[1] - projBounds[0];
+	float				distance;
+
+	if ( ownerSize[0] > projSize[0] && ownerSize[1] > projSize[1] && ownerSize[2] > projSize[2] &&
+		( ownerBounds - projBounds ).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
+		return muzzle + distance * viewAxis[ 0 ];
+	}
+	return ownerBounds.GetCenter();
+}
+
+/*
+=====================
 idAI::LaunchProjectile
 =====================
 */
@@ -4327,7 +4348,6 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	idVec3				start;
 	trace_t				tr;
 	idBounds			projBounds;
-	float				distance;
 	const idClipModel	*projClip;
 	float				attack_accuracy;
 	float				attack_cone;
@@ -4374,23 +4394,10 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	axis[0] = -tmp;
 
 	// make sure the projectile starts inside the monster bounding box
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
 	projClip = lastProjectile->GetPhysics()->GetClipModel();
 	projBounds = projClip->GetBounds().Rotate( axis );
 
-	// check if the owner bounds is bigger than the projectile bounds
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
-			start = muzzle + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( muzzle, projBounds );
 
 	gameLocal.clip.Translation( tr, start, muzzle, projClip, axis, MASK_SHOT_RENDERMODEL, this );
 	muzzle = tr.endpos;

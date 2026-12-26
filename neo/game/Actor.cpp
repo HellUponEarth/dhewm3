@@ -2649,6 +2649,42 @@ void idActor::Event_StopAnim( int channel, int frames ) {
 
 /*
 ===============
+idActor::BlendWith
+===============
+*/
+void idActor::BlendWith( idAnimState &state, int channel, const idAnimState &from, int fromChannel ) {
+	state.animBlendFrames = from.lastAnimBlendFrames;
+	SyncAnimChannels( channel, fromChannel, from.lastAnimBlendFrames );
+}
+
+/*
+===============
+idActor::BlendIdleChannelsWith
+
+The torso or the legs have started an anim: the parts of the body that only idle follow it.
+===============
+*/
+void idActor::BlendIdleChannelsWith( int channel ) {
+	if ( channel == ANIMCHANNEL_TORSO ) {
+		if ( torsoAnim.GetAnimFlags().prevent_idle_override ) {
+			return;
+		}
+		if ( headAnim.IsIdle() ) {
+			BlendWith( headAnim, ANIMCHANNEL_HEAD, torsoAnim, ANIMCHANNEL_TORSO );
+		}
+		if ( legsAnim.IsIdle() ) {
+			BlendWith( legsAnim, ANIMCHANNEL_LEGS, torsoAnim, ANIMCHANNEL_TORSO );
+		}
+	} else if ( !legsAnim.GetAnimFlags().prevent_idle_override && torsoAnim.IsIdle() ) {
+		BlendWith( torsoAnim, ANIMCHANNEL_TORSO, legsAnim, ANIMCHANNEL_LEGS );
+		if ( headAnim.IsIdle() ) {
+			BlendWith( headAnim, ANIMCHANNEL_HEAD, legsAnim, ANIMCHANNEL_LEGS );
+		}
+	}
+}
+
+/*
+===============
 idActor::Event_PlayAnim
 ===============
 */
@@ -2677,11 +2713,9 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 			flags = headAnim.GetAnimFlags();
 			if ( !flags.prevent_idle_override ) {
 				if ( torsoAnim.IsIdle() ) {
-					torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+					BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
 					if ( legsAnim.IsIdle() ) {
-						legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-						SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+						BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 					}
 				}
 			}
@@ -2691,33 +2725,13 @@ void idActor::Event_PlayAnim( int channel, const char *animname ) {
 	case ANIMCHANNEL_TORSO :
 		torsoAnim.idleAnim = false;
 		torsoAnim.PlayAnim( anim );
-		flags = torsoAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( headAnim.IsIdle() ) {
-				headAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-			if ( legsAnim.IsIdle() ) {
-				legsAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_TORSO );
 		break;
 
 	case ANIMCHANNEL_LEGS :
 		legsAnim.idleAnim = false;
 		legsAnim.PlayAnim( anim );
-		flags = legsAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( torsoAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				if ( headAnim.IsIdle() ) {
-					headAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				}
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_LEGS );
 		break;
 
 	default :
@@ -2754,10 +2768,8 @@ void idActor::Event_PlayCycle( int channel, const char *animname ) {
 		flags = headAnim.GetAnimFlags();
 		if ( !flags.prevent_idle_override ) {
 			if ( torsoAnim.IsIdle() && legsAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
-				legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+				BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
+				BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 			}
 		}
 		break;
@@ -2765,33 +2777,13 @@ void idActor::Event_PlayCycle( int channel, const char *animname ) {
 	case ANIMCHANNEL_TORSO :
 		torsoAnim.idleAnim = false;
 		torsoAnim.CycleAnim( anim );
-		flags = torsoAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( headAnim.IsIdle() ) {
-				headAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-			if ( legsAnim.IsIdle() ) {
-				legsAnim.animBlendFrames = torsoAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_TORSO, torsoAnim.lastAnimBlendFrames );
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_TORSO );
 		break;
 
 	case ANIMCHANNEL_LEGS :
 		legsAnim.idleAnim = false;
 		legsAnim.CycleAnim( anim );
-		flags = legsAnim.GetAnimFlags();
-		if ( !flags.prevent_idle_override ) {
-			if ( torsoAnim.IsIdle() ) {
-				torsoAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-				SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				if ( headAnim.IsIdle() ) {
-					headAnim.animBlendFrames = legsAnim.lastAnimBlendFrames;
-					SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, legsAnim.lastAnimBlendFrames );
-				}
-			}
-		}
+		BlendIdleChannelsWith( ANIMCHANNEL_LEGS );
 		break;
 
 	default:
@@ -2847,10 +2839,8 @@ void idActor::Event_IdleAnim( int channel, const char *animname ) {
 		} else if ( torsoAnim.IsIdle() && legsAnim.IsIdle() ) {
 			// everything is idle, so play the anim on the head and copy it to the torso and legs
 			headAnim.CycleAnim( anim );
-			torsoAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-			SyncAnimChannels( ANIMCHANNEL_TORSO, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
-			legsAnim.animBlendFrames = headAnim.lastAnimBlendFrames;
-			SyncAnimChannels( ANIMCHANNEL_LEGS, ANIMCHANNEL_HEAD, headAnim.lastAnimBlendFrames );
+			BlendWith( torsoAnim, ANIMCHANNEL_TORSO, headAnim, ANIMCHANNEL_HEAD );
+			BlendWith( legsAnim, ANIMCHANNEL_LEGS, headAnim, ANIMCHANNEL_HEAD );
 		} else if ( torsoAnim.IsIdle() ) {
 			// sync the head and torso to the legs
 			SyncAnimChannels( ANIMCHANNEL_HEAD, ANIMCHANNEL_LEGS, headAnim.animBlendFrames );

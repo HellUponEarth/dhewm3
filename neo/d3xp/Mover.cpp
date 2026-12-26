@@ -813,34 +813,6 @@ void idMover::DoneRotating( void ) {
 
 /*
 ================
-idMover::UpdateRotationSound
-================
-*/
-void idMover::UpdateRotationSound( moveStage_t stage ) {
-	switch( stage ) {
-		case ACCELERATION_STAGE: {
-			StartSound( "snd_accel", SND_CHANNEL_BODY2, 0, false, NULL );
-			StartSound( "snd_move", SND_CHANNEL_BODY, 0, false, NULL );
-			break;
-		}
-		case LINEAR_STAGE: {
-			StartSound( "snd_move", SND_CHANNEL_BODY, 0, false, NULL );
-			break;
-		}
-		case DECELERATION_STAGE: {
-			StopSound( SND_CHANNEL_BODY, false );
-			StartSound( "snd_decel", SND_CHANNEL_BODY2, 0, false, NULL );
-			break;
-		}
-		case FINISHED_STAGE: {
-			StopSound( SND_CHANNEL_BODY, false );
-			break;
-		}
-	}
-}
-
-/*
-================
 idMover::Event_UpdateRotation
 ================
 */
@@ -849,7 +821,7 @@ void idMover::Event_UpdateRotation( void ) {
 
 	physicsObj.GetLocalAngles( ang );
 
-	UpdateRotationSound( rot.stage );
+	UpdateMoveSound( rot.stage );
 
 	switch( rot.stage ) {
 		case ACCELERATION_STAGE: {
@@ -1518,7 +1490,7 @@ void idMover::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 			UpdateMoveSound( oldMoveStage );
 		}
 		if ( rot.stage != oldRotStage ) {
-			UpdateRotationSound( oldRotStage );
+			UpdateMoveSound( oldRotStage );
 		}
 		UpdateVisuals();
 	}

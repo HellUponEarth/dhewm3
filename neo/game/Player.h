@@ -431,6 +431,7 @@ public:
 	int						SlotForWeapon( const char *weaponName );
 	void					Reload( void );
 	void					NextWeapon( void );
+	void					CycleWeapon( int step );
 	void					NextBestWeapon( void );
 	void					PrevWeapon( void );
 	void					SelectWeapon( int num, bool force );

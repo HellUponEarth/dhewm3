@@ -497,6 +497,27 @@ void idTarget_FadeEntity::Think( void ) {
 }
 
 /*
+================
+FadeTargetLights
+================
+*/
+static void FadeTargetLights( idEntity *self, void ( idLight::*fade )( float time ) ) {
+	const float time = self->spawnArgs.GetFloat( "fadetime" );
+
+	for( int i = 0; i < self->targets.Num(); i++ ) {
+		idEntity *ent = self->targets[ i ].GetEntity();
+		if ( !ent ) {
+			continue;
+		}
+		if ( ent->IsType( idLight::Type ) ) {
+			( static_cast<idLight *>( ent )->*fade )( time );
+		} else {
+			gameLocal.Printf( "'%s' targets non-light '%s'", self->name.c_str(), ent->GetName() );
+		}
+	}
+}
+
+/*
 ===============================================================================
 
 idTarget_LightFadeIn
@@ -514,29 +535,7 @@ idTarget_LightFadeIn::Event_Activate
 ================
 */
 void idTarget_LightFadeIn::Event_Activate( idEntity *activator ) {
-	idEntity *ent;
-	idLight *light;
-	int i;
-	float time;
-
-	if ( !targets.Num() ) {
-		return;
-	}
-
-	time = spawnArgs.GetFloat( "fadetime" );
-	ent = this;
-	for( i = 0; i < targets.Num(); i++ ) {
-		ent = targets[ i ].GetEntity();
-		if ( !ent ) {
-			continue;
-		}
-		if ( ent->IsType( idLight::Type ) ) {
-			light = static_cast<idLight *>( ent );
-			light->FadeIn( time );
-		} else {
-			gameLocal.Printf( "'%s' targets non-light '%s'", name.c_str(), ent->GetName() );
-		}
-	}
+	FadeTargetLights( this, &idLight::FadeIn );
 }
 
 /*
@@ -557,29 +556,7 @@ idTarget_LightFadeOut::Event_Activate
 ================
 */
 void idTarget_LightFadeOut::Event_Activate( idEntity *activator ) {
-	idEntity *ent;
-	idLight *light;
-	int i;
-	float time;
-
-	if ( !targets.Num() ) {
-		return;
-	}
-
-	time = spawnArgs.GetFloat( "fadetime" );
-	ent = this;
-	for( i = 0; i < targets.Num(); i++ ) {
-		ent = targets[ i ].GetEntity();
-		if ( !ent ) {
-			continue;
-		}
-		if ( ent->IsType( idLight::Type ) ) {
-			light = static_cast<idLight *>( ent );
-			light->FadeOut( time );
-		} else {
-			gameLocal.Printf( "'%s' targets non-light '%s'", name.c_str(), ent->GetName() );
-		}
-	}
+	FadeTargetLights( this, &idLight::FadeOut );
 }
 
 /*
