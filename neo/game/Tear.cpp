@@ -1798,8 +1798,14 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 		carver->Free( farModel );
 		return NULL;
 	}
+	// The half with the head may crawl on, see idWoundReact
+	byte lost[MAX_CARVE_JOINTS];
+	for ( int j = Min( ent->animator.ModelDef()->NumJoints(), (int)MAX_CARVE_JOINTS ) - 1; j >= 0; j-- ) {
+		lost[j] = !plan.nearOp.KeepsJoint( j );
+	}
+	const bool crawlsOn = plan.vital >= 0 && ent->health > 0 && ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesCut( lost );
 	// nobody lives without a head, a leg or half of the body
-	if ( plan.vital >= 0 && !KillBy( ent, dir, (jointHandle_t)plan.vital ) ) {	// Code Modification - Deep Cuts: a function of its own
+	if ( plan.vital >= 0 && !crawlsOn && !KillBy( ent, dir, (jointHandle_t)plan.vital ) ) {	// Code Modification - Deep Cuts: a function of its own
 		carver->Free( nearModel );
 		carver->Free( farModel );
 		return NULL;
