@@ -102,6 +102,7 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
 | `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
+| `r_vkFogSkipHidden` / `r_vkFogInterleave` | `1` / `1` | Don't light fog behind walls; light half of the fog in every frame, the halves take turns. `0` = all of it in every frame, slower, same picture. |
 | `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
