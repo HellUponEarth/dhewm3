@@ -529,6 +529,32 @@ TARGA LOADING
 
 /*
 =============
+ReadTGAPixel
+
+One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
+=============
+*/
+static void ReadTGAPixel( const char *name, byte *&in, int pixelSize, byte rgba[4] ) {
+	rgba[2] = *in++;
+	switch ( pixelSize ) {
+		case 8:
+			rgba[0] = rgba[1] = rgba[2];
+			rgba[3] = 255;
+			break;
+		case 24:
+		case 32:
+			rgba[1] = *in++;
+			rgba[0] = *in++;
+			rgba[3] = ( pixelSize == 32 ) ? *in++ : 255;
+			break;
+		default:
+			common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, pixelSize );
+			break;
+	}
+}
+
+/*
+=============
 LoadTGA
 =============
 */
@@ -615,141 +641,38 @@ static void LoadTGA( const char *name, byte **pic, int *width, int *height, ID_T
 		buf_p += targa_header.id_length;  // skip TARGA image comment
 	}
 
-	if ( targa_header.image_type == 2 || targa_header.image_type == 3 )
-	{
+	if ( targa_header.image_type == 2 || targa_header.image_type == 3 ) {
 		// Uncompressed RGB or gray scale image
-		for( row = rows - 1; row >= 0; row-- )
-		{
+		for( row = rows - 1; row >= 0; row-- ) {
 			pixbuf = targa_rgba + row*columns*4;
-			for( column = 0; column < columns; column++)
-			{
-				unsigned char red,green,blue,alphabyte;
-				switch( targa_header.pixel_size )
-				{
-
-				case 8:
-					blue = *buf_p++;
-					green = blue;
-					red = blue;
-					*pixbuf++ = red;
-					*pixbuf++ = green;
-					*pixbuf++ = blue;
-					*pixbuf++ = 255;
-					break;
-
-				case 24:
-					blue = *buf_p++;
-					green = *buf_p++;
-					red = *buf_p++;
-					*pixbuf++ = red;
-					*pixbuf++ = green;
-					*pixbuf++ = blue;
-					*pixbuf++ = 255;
-					break;
-				case 32:
-					blue = *buf_p++;
-					green = *buf_p++;
-					red = *buf_p++;
-					alphabyte = *buf_p++;
-					*pixbuf++ = red;
-					*pixbuf++ = green;
-					*pixbuf++ = blue;
-					*pixbuf++ = alphabyte;
-					break;
-				default:
-					common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-					break;
-				}
+			for( column = 0; column < columns; column++, pixbuf += 4 ) {
+				ReadTGAPixel( name, buf_p, targa_header.pixel_size, pixbuf );
 			}
 		}
-	}
-	else if ( targa_header.image_type == 10 ) {   // Runlength encoded RGB images
-		unsigned char red,green,blue,alphabyte,packetHeader,packetSize,j;
-
-		red = 0;
-		green = 0;
-		blue = 0;
-		alphabyte = 0xff;
-
+	} else if ( targa_header.image_type == 10 ) {
+		// Runlength encoded RGB images
 		for( row = rows - 1; row >= 0; row-- ) {
 			pixbuf = targa_rgba + row*columns*4;
 			for( column = 0; column < columns; ) {
-				packetHeader= *buf_p++;
-				packetSize = 1 + (packetHeader & 0x7f);
-				if ( packetHeader & 0x80 ) {        // run-length packet
-					switch( targa_header.pixel_size ) {
-						case 24:
-								blue = *buf_p++;
-								green = *buf_p++;
-								red = *buf_p++;
-								alphabyte = 255;
-								break;
-						case 32:
-								blue = *buf_p++;
-								green = *buf_p++;
-								red = *buf_p++;
-								alphabyte = *buf_p++;
-								break;
-						default:
-							common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-							break;
-					}
+				const byte packetHeader = *buf_p++;
+				const int packetSize = 1 + ( packetHeader & 0x7f );
+				const bool run = ( packetHeader & 0x80 ) != 0;	// one pixel for the whole packet
+				byte rgba[4];
 
-					for( j = 0; j < packetSize; j++ ) {
-						*pixbuf++=red;
-						*pixbuf++=green;
-						*pixbuf++=blue;
-						*pixbuf++=alphabyte;
-						column++;
-						if ( column == columns ) { // run spans across rows
-							column = 0;
-							if ( row > 0) {
-								row--;
-							}
-							else {
-								goto breakOut;
-							}
-							pixbuf = targa_rgba + row*columns*4;
-						}
+				for( int j = 0; j < packetSize; j++ ) {
+					if ( !run || j == 0 ) {
+						ReadTGAPixel( name, buf_p, targa_header.pixel_size, rgba );
 					}
-				}
-				else {                            // non run-length packet
-					for( j = 0; j < packetSize; j++ ) {
-						switch( targa_header.pixel_size ) {
-							case 24:
-									blue = *buf_p++;
-									green = *buf_p++;
-									red = *buf_p++;
-									*pixbuf++ = red;
-									*pixbuf++ = green;
-									*pixbuf++ = blue;
-									*pixbuf++ = 255;
-									break;
-							case 32:
-									blue = *buf_p++;
-									green = *buf_p++;
-									red = *buf_p++;
-									alphabyte = *buf_p++;
-									*pixbuf++ = red;
-									*pixbuf++ = green;
-									*pixbuf++ = blue;
-									*pixbuf++ = alphabyte;
-									break;
-							default:
-								common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-								break;
+					memcpy( pixbuf, rgba, 4 );
+					pixbuf += 4;
+					column++;
+					if ( column == columns ) {	// packet spans across rows
+						column = 0;
+						if ( row == 0 ) {
+							goto breakOut;
 						}
-						column++;
-						if ( column == columns ) { // pixel packet run spans across rows
-							column = 0;
-							if ( row > 0 ) {
-								row--;
-							}
-							else {
-								goto breakOut;
-							}
-							pixbuf = targa_rgba + row*columns*4;
-						}
+						row--;
+						pixbuf = targa_rgba + row*columns*4;
 					}
 				}
 			}

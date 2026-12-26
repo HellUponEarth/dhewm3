@@ -1225,6 +1225,41 @@ void idMaterial::ParseVertexParm( idLexer &src, newShaderStage_t *newStage ) {
 
 /*
 ================
+ParseImageKeyword
+
+How an image is filtered, repeated and compressed: the words that map and fragmentMap share.
+Returns false if the token is none of them.
+================
+*/
+static bool ParseImageKeyword( const idToken &token, textureFilter_t &tf, textureRepeat_t &trp, textureDepth_t &td, bool &allowPicmip ) {
+	if ( !token.Icmp( "nearest" ) ) {
+		tf = TF_NEAREST;
+	} else if ( !token.Icmp( "linear" ) ) {
+		tf = TF_LINEAR;
+	} else if ( !token.Icmp( "clamp" ) ) {
+		trp = TR_CLAMP;
+	} else if ( !token.Icmp( "noclamp" ) ) {
+		trp = TR_REPEAT;
+	} else if ( !token.Icmp( "zeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO;
+	} else if ( !token.Icmp( "alphazeroclamp" ) ) {
+		trp = TR_CLAMP_TO_ZERO_ALPHA;
+	} else if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
+		if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
+			td = TD_HIGH_QUALITY;
+		}
+	} else if ( !token.Icmp( "forceHighQuality" ) ) {
+		td = TD_HIGH_QUALITY;
+	} else if ( !token.Icmp( "nopicmip" ) ) {
+		allowPicmip = false;
+	} else {
+		return false;
+	}
+	return true;
+}
+
+/*
+================
 idMaterial::ParseFragmentMap
 ================
 */
@@ -1271,43 +1306,8 @@ void idMaterial::ParseFragmentMap( idLexer &src, newShaderStage_t *newStage ) {
 			cubeMap = CF_CAMERA;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
 
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 
@@ -1533,42 +1533,7 @@ void idMaterial::ParseStage( idLexer &src, const textureRepeat_t trpDefault ) {
 			ss->ignoreAlphaTest = true;
 			continue;
 		}
-		if ( !token.Icmp( "nearest" ) ) {
-			tf = TF_NEAREST;
-			continue;
-		}
-		if ( !token.Icmp( "linear" ) ) {
-			tf = TF_LINEAR;
-			continue;
-		}
-		if ( !token.Icmp( "clamp" ) ) {
-			trp = TR_CLAMP;
-			continue;
-		}
-		if ( !token.Icmp( "noclamp" ) ) {
-			trp = TR_REPEAT;
-			continue;
-		}
-		if ( !token.Icmp( "zeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO;
-			continue;
-		}
-		if ( !token.Icmp( "alphazeroclamp" ) ) {
-			trp = TR_CLAMP_TO_ZERO_ALPHA;
-			continue;
-		}
-		if ( !token.Icmp( "uncompressed" ) || !token.Icmp( "highquality" ) ) {
-			if ( !globalImages->image_ignoreHighQuality.GetInteger() ) {
-				td = TD_HIGH_QUALITY;
-			}
-			continue;
-		}
-		if ( !token.Icmp( "forceHighQuality" ) ) {
-			td = TD_HIGH_QUALITY;
-			continue;
-		}
-		if ( !token.Icmp( "nopicmip" ) ) {
-			allowPicmip = false;
+		if ( ParseImageKeyword( token, tf, trp, td, allowPicmip ) ) {
 			continue;
 		}
 		if ( !token.Icmp( "vertexColor" ) ) {

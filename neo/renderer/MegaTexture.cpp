@@ -587,6 +587,32 @@ void	idMegaTexture::GenerateMegaPreview( const char *fileName ) {
 
 
 /*
+=============
+ReadTGAPixel
+
+One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
+=============
+*/
+static void ReadTGAPixel( const char *name, idFile *file, int pixelSize, byte rgba[4] ) {
+	rgba[2] = ReadByte( file );
+	switch ( pixelSize ) {
+		case 8:
+			rgba[0] = rgba[1] = rgba[2];
+			rgba[3] = 255;
+			break;
+		case 24:
+		case 32:
+			rgba[1] = ReadByte( file );
+			rgba[0] = ReadByte( file );
+			rgba[3] = ( pixelSize == 32 ) ? ReadByte( file ) : 255;
+			break;
+		default:
+			common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, pixelSize );
+			break;
+	}
+}
+
+/*
 ====================
 MakeMegaTexture_f
 
@@ -691,135 +717,41 @@ void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args ) {
 		common->Printf( "%i blockRowsRemaining\n", blockRowsRemaining );
 		session->UpdateScreen();
 
-		if ( targa_header.image_type == 2 || targa_header.image_type == 3 )	{
+		if ( targa_header.image_type == 2 || targa_header.image_type == 3 ) {
 			// Uncompressed RGB or gray scale image
-			for( row = 0 ; row < TILE_SIZE ; row++ ) {
+			for( row = 0; row < TILE_SIZE; row++ ) {
 				pixbuf = targa_rgba + row*columns*4;
-				for( column = 0; column < columns; column++) {
-					unsigned char red,green,blue,alphabyte;
-					switch( targa_header.pixel_size ) {
-					case 8:
-						blue = ReadByte( file );
-						green = blue;
-						red = blue;
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = 255;
-						break;
-
-					case 24:
-						blue = ReadByte( file );
-						green = ReadByte( file );
-						red = ReadByte( file );
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = 255;
-						break;
-					case 32:
-						blue = ReadByte( file );
-						green = ReadByte( file );
-						red = ReadByte( file );
-						alphabyte = ReadByte( file );
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = alphabyte;
-						break;
-					default:
-						common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-						break;
-					}
+				for( column = 0; column < columns; column++, pixbuf += 4 ) {
+					ReadTGAPixel( name, file, targa_header.pixel_size, pixbuf );
 				}
 			}
-		} else if ( targa_header.image_type == 10 ) {   // Runlength encoded RGB images
-			unsigned char red,green,blue,alphabyte,packetHeader,packetSize,j;
-
-			red = 0;
-			green = 0;
-			blue = 0;
-			alphabyte = 0xff;
-
-			for( row = 0 ; row < TILE_SIZE ; row++ ) {
+		} else if ( targa_header.image_type == 10 ) {
+			// Runlength encoded RGB images
+			for( row = 0; row < TILE_SIZE; row++ ) {
 				pixbuf = targa_rgba + row*columns*4;
 				for( column = 0; column < columns; ) {
-					packetHeader= ReadByte( file );
-					packetSize = 1 + (packetHeader & 0x7f);
-					if ( packetHeader & 0x80 ) {        // run-length packet
-						switch( targa_header.pixel_size ) {
-							case 24:
-									blue = ReadByte( file );
-									green = ReadByte( file );
-									red = ReadByte( file );
-									alphabyte = 255;
-									break;
-							case 32:
-									blue = ReadByte( file );
-									green = ReadByte( file );
-									red = ReadByte( file );
-									alphabyte = ReadByte( file );
-									break;
-							default:
-								common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-								break;
-						}
+					const byte packetHeader = ReadByte( file );
+					const int packetSize = 1 + ( packetHeader & 0x7f );
+					const bool run = ( packetHeader & 0x80 ) != 0;	// one pixel for the whole packet
+					byte rgba[4];
 
-						for( j = 0; j < packetSize; j++ ) {
-							*pixbuf++=red;
-							*pixbuf++=green;
-							*pixbuf++=blue;
-							*pixbuf++=alphabyte;
-							column++;
-							if ( column == columns ) { // run spans across rows
-								common->Error( "TGA had RLE across columns, probably breaks block" );
-								column = 0;
-								if ( row > 0) {
-									row--;
-								}
-								else {
-									goto breakOut;
-								}
-								pixbuf = targa_rgba + row*columns*4;
-							}
+					for( int j = 0; j < packetSize; j++ ) {
+						if ( !run || j == 0 ) {
+							ReadTGAPixel( name, file, targa_header.pixel_size, rgba );
 						}
-					} else {                            // non run-length packet
-						for( j = 0; j < packetSize; j++ ) {
-							switch( targa_header.pixel_size ) {
-								case 24:
-										blue = ReadByte( file );
-										green = ReadByte( file );
-										red = ReadByte( file );
-										*pixbuf++ = red;
-										*pixbuf++ = green;
-										*pixbuf++ = blue;
-										*pixbuf++ = 255;
-										break;
-								case 32:
-										blue = ReadByte( file );
-										green = ReadByte( file );
-										red = ReadByte( file );
-										alphabyte = ReadByte( file );
-										*pixbuf++ = red;
-										*pixbuf++ = green;
-										*pixbuf++ = blue;
-										*pixbuf++ = alphabyte;
-										break;
-								default:
-									common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-									break;
+						memcpy( pixbuf, rgba, 4 );
+						pixbuf += 4;
+						column++;
+						if ( column == columns ) {	// packet spans across rows
+							if ( run ) {
+								common->Error( "TGA had RLE across columns, probably breaks block" );
 							}
-							column++;
-							if ( column == columns ) { // pixel packet run spans across rows
-								column = 0;
-								if ( row > 0 ) {
-									row--;
-								}
-								else {
-									goto breakOut;
-								}
-								pixbuf = targa_rgba + row*columns*4;
+							column = 0;
+							if ( row == 0 ) {
+								goto breakOut;
 							}
+							row--;
+							pixbuf = targa_rgba + row*columns*4;
 						}
 					}
 				}
