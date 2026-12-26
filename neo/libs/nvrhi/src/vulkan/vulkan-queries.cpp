@@ -177,9 +177,22 @@ namespace nvrhi::vulkan
         const float scale = 1e-9f * timestampPeriod;
 
         query->time = float(timestamps[1] - timestamps[0]) * scale;
+        // Code Modification - dhewm3 Pass Times
+        query->ticks[0] = timestamps[0];
+        query->ticks[1] = timestamps[1];
+        // End of Code Modification - dhewm3 Pass Times
         query->resolved = true;
         return true;
     }
+
+    // Code Modification - dhewm3 Pass Times
+    void getTimerQueryTicks(ITimerQuery* _query, uint32_t& begin, uint32_t& end)
+    {
+        const TimerQuery* query = checked_cast<TimerQuery*>(_query);
+        begin = query->ticks[0];
+        end = query->ticks[1];
+    }
+    // End of Code Modification - dhewm3 Pass Times
 
     float Device::getTimerQueryTime(ITimerQuery* _query)
     {

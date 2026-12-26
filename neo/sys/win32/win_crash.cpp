@@ -618,6 +618,11 @@ static unsigned long long FileTime64( const FILETIME &t ) {
 	return ( (unsigned long long)t.dwHighDateTime << 32 ) | t.dwLowDateTime;
 }
 
+typedef std::pair< double, std::string > ranked_t;
+static std::vector< ranked_t > Apps_Rank( const apps_t &apps, double (*key)( const appUse_t & ), double least, size_t most );
+static std::string Apps_List( const std::vector< ranked_t > &list, const char *format );
+static double App_Gpu( const appUse_t &a );
+
 static void Watch_Sample( void ) {
 	typedef struct { unsigned long long cpu, disk; } last_t;
 	static std::map< DWORD, last_t > lastUse;
@@ -757,6 +762,11 @@ static void Watch_Sample( void ) {
 	if ( samples.size() > MAX_SAMPLES ) {
 		samples.erase( samples.begin() );
 	}
+
+	const std::string others = Apps_List( Apps_Rank( s.apps, App_Gpu, 1.0, 4 ), "%.0f%%" );
+	const size_t length = std::min( others.size(), sizeof( game->otherGpuUse ) - 2 );
+	memcpy( game->otherGpuUse, others.c_str(), length );
+	game->otherGpuUse[length] = 0;
 }
 
 /*
@@ -1267,8 +1277,6 @@ static apps_t Apps_Average( unsigned int seconds ) {
 	}
 	return sum;
 }
-
-typedef std::pair< double, std::string > ranked_t;
 
 static std::vector< ranked_t > Apps_Rank( const apps_t &apps, double (*key)( const appUse_t & ), double least, size_t most ) {
 	std::vector< ranked_t > list;

@@ -2180,7 +2180,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		out.flags |= VK_SURFACE_EMISSIVE;
 	}
 	if ( R_DecalAdds( material ) ) {
-		out.flags |= VK_SURFACE_ADDS;
+		out.flags |= VK_LinearLight() ? VK_SURFACE_ADDS | VK_SURFACE_ADDS_LINEAR : VK_SURFACE_ADDS;
 	}
 	out.diffuseTexture = VK_TextureCode( diffuse, globalImages->blackImage );
 	out.bumpTexture = VK_TextureCode( bump, globalImages->flatNormalMap );

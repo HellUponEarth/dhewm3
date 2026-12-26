@@ -86,6 +86,7 @@ void AddDecal( uint number, vec2 center, vec3 eye, inout DecalSurface surface ) 
 	texels.metalness = surf.metalness;
 	texels.thickness = texels.liquidSpecular = texels.opticalDepth = vec3( 0.0 );
 	texels.adds = ( surf.flags & SURFACE_ADDS ) != 0u;
+	texels.addsLight = ( surf.flags & SURFACE_ADDS_LINEAR ) != 0u;
 	ApplyDecalLayer( MakeDecalLayer( texels, 0u ), 0u, 0.0, 0.0, surface );
 }
 

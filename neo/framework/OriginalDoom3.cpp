@@ -65,7 +65,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_pistolDamageScale", "1" },
 	{ "g_shotgunDamageScale", "1" },
 	{ "g_shotgunSpreadScale", "1" },
-	{ "g_clipSizeScale", "1" },
+	{ "g_magazineScale", "1" },
 	{ "g_flashlightConeScale", "1" },
 	{ "g_bossHealthScale", "1" },
 	{ "g_ammoPickupScale", "1" },

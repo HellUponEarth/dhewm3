@@ -749,6 +749,7 @@ namespace nvrhi::vulkan
         bool started = false;
         bool resolved = false;
         float time = 0.f;
+        uint32_t ticks[2] = { 0, 0 };   // Code Modification - dhewm3 Pass Times
 
         explicit TimerQuery(utils::BitSetAllocator& allocator)
             : m_QueryAllocator(allocator)

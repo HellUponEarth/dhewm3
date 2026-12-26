@@ -41,6 +41,7 @@ typedef struct {
 	char		driver[64];
 	int			frames;			// frames the GPU times come from
 	float		gpuMs;			// average GPU time of a frame
+	float		gpuWholeMs;		// average time from the start of its first pass to the end of its last one
 	float		gpuWorstMs;
 	float		frontEndMs;		// average CPU time per frame of building the views
 	float		backEndMs;		// average CPU time per frame of recording and submitting them, waits for the GPU not included
