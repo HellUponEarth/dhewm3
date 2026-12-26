@@ -87,8 +87,8 @@ bool idDeathThroes::FindLimbs( idAI *body, limbs_t &limbs ) const {
 		int *			num;
 	} parts[9] = {
 		{ idWoundReact::FindJoint( animator, "", "Hips Waist Body" ), &limbs.hips },
-		{ idWoundReact::FindJoint( animator, "", "Chest Spine2 Spine1 Spine" ), &limbs.chest },
-		{ idWoundReact::FindJoint( animator, "", "Head Neck Loneck" ), &limbs.head },
+		{ idWoundReact::FindJoint( animator, "", "Chest Spine2 Spine1 Spine spine_1" ), &limbs.chest },
+		{ idWoundReact::FindJoint( animator, "", "Head Neck Loneck neckcontrol head_FK" ), &limbs.head },
 		{ idWoundReact::FindJoint( animator, "L", "uparm" ), &limbs.upperArm[LEFT] },
 		{ idWoundReact::FindJoint( animator, "R", "uparm" ), &limbs.upperArm[RIGHT] },
 		{ idWoundReact::FindJoint( animator, "L", "hand wrist" ), &limbs.hand[LEFT] },
