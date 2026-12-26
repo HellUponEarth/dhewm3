@@ -31,6 +31,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Actor.h"
 #include "BloodFluid.h"
+#include "GoreSounds.h"
 #include "Tear.h"
 #include "Flesh.h"
 
@@ -45,6 +46,8 @@ static const float	FLESH_RADIUS = 0.5f;		// of a corner against the level
 static const int	FLESH_ITERATIONS = 4;
 static const float	FLESH_PULL = 700.0f;		// of a strand while the piece is torn off, 1/s^2
 static const int	FLESH_STILL_FRAMES = 40;
+static const float	SPLAT_SPEED = 90.0f;		// units/s that the level has to take off a piece for it to be heard
+static const int	MAX_SPLATS = 2;				// per piece: the landing, and where it slaps down after that
 static const int	STRAND_SHRINK = 250;		// ms
 static const int	LOOSE_TIME = 7000;			// ms until loose flesh falls off by its own weight
 
@@ -74,6 +77,8 @@ idTornFlesh::idTornFlesh( void ) {
 	state = FLESH_FREE;
 	startTime = 0;
 	stillFrames = 0;
+	splats = 0;
+	nextSplat = 0;
 	body = NULL;
 	joint = INVALID_JOINT;
 	localOut.Zero();
@@ -450,7 +455,7 @@ void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	wound.seconds = 5.0f;
 	bloodFluid.AddWound( wound );
 	const char *sound = body.GetEntity()->spawnArgs.GetString( "snd_gibbed" );
-	if ( sound[0] ) {
+	if ( !goreSounds.Play( burst ? GORE_BURST : GORE_TEAR, center ) && sound[0] ) {
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_ANY, 0, false, NULL );
 	}
 }
@@ -650,6 +655,7 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 	}
 
 	float fastest = 0.0f;
+	bool landed = false;
 	for ( i = 0; i < num; i++ ) {
 		if ( !Used( i ) ) {
 			continue;
@@ -665,13 +671,20 @@ void idTornFlesh::Simulate( const idVec3 &out ) {
 			if ( ( points[i] - center ).LengthSqr() > Square( ( soft.cell.x + soft.cell.y + soft.cell.z ) * 1.5f ) ) {
 				old[i] = points[i] = center;
 			} else {
+				const idVec3 wanted = points[i];
 				Collide( old[i], points[i] );
+				landed |= ( points[i] - wanted ).LengthSqr() > Square( SPLAT_SPEED * dt );
 			}
 		}
 		const idVec3 move = points[i] - old[i];
 		fastest = Max( fastest, move.LengthSqr() );
 		velocities[i] = move / dt;
 		velocities[i].Truncate( 700.0f );
+	}
+	if ( landed && splats < MAX_SPLATS && gameLocal.time >= nextSplat ) {
+		goreSounds.Play( GORE_SPLAT, Center() );
+		splats++;
+		nextSplat = gameLocal.time + 350;
 	}
 	stillFrames = state == FLESH_FREE && age > 500 && fastest < Square( 0.1f ) ? stillFrames + 1 : 0;
 }

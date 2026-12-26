@@ -30,6 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
+#include "GoreSounds.h"
 
 // Code Modification - Gore: see Gore.h
 
@@ -271,6 +272,9 @@ void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float s
 		return;
 	}
 	const float down = -( normal * GoreGravityDir() );
+	if ( down > 0.7f ) {
+		goreSounds.Drip( pos, normal );
+	}
 	const char *name;
 	if ( down > 0.7f && size >= SPLAT_SIZE * 1.2f ) {
 		name = va( "splat_floor%d", 1 + rnd.RandomInt( 4 ) );

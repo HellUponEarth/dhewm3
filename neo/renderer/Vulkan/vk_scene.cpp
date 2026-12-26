@@ -2228,11 +2228,14 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// Code Modification - Wet Surfaces: the decals, and opaque materials with the keyword (the 3D blood)
 	if ( material->HasDecalTransmittance() ) {
 		out.flags |= VK_SURFACE_WET;
-		if ( out.roughness < 0.0f ) {
+		// Code Modification - Organs: something solid with blood on it keeps its own maps. White is what blood itself has: only pbrParms
+		const idImage *maps = material->GetPBRImage();
+		const bool coated = maps != NULL && maps != globalImages->whiteImage;
+		if ( out.roughness < 0.0f && !coated ) {
 			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
 		}
 		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
-		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
+		if ( r_vkLiquidBody.GetFloat() > 0.0f && !coated && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
 			const idVec3 depth = material->GetDecalOpticalDepth();

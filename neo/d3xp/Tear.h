@@ -274,6 +274,8 @@ private:
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
 	void				Process( const tearHit_t &hit );
 	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
+	static int			OrganPlace( idAnimatedEntity *ent, jointHandle_t joint );	// idOrgan::place_t
+	void				Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius );
 
 	int					FindTask( const idEntity *ent ) const;
 	void				CancelTasks( const idEntity *ent );

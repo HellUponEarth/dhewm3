@@ -56,8 +56,10 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "Guts.h"	// Code Modification - Guts
+#include "Organs.h"	// Code Modification - Organs
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
 #include "Horror.h"	// Code Modification - Horror Director
 #include "ecs/Ecs.h"	// Code Modification - Entity Component System
 #include "ecs/AISystems.h"
@@ -1092,6 +1094,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
 	idGutStrand::Precache();	// Code Modification - Guts
+	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing
 
 	if ( !sameMap ) {
@@ -1689,6 +1692,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
 	bleeding.Clear();	// Code Modification - Bleed Damage
+	goreSounds.Clear();	// Code Modification - Gore Sounds
 	tearManager.Clear();	// Code Modification - Flesh Tearing
 	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
@@ -2693,6 +2697,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
 		bleeding.Think();	// Code Modification - Bleed Damage
+		goreSounds.Think();	// Code Modification - Gore Sounds: dying breaths
 		deathThroes.Think();	// Code Modification - Slow Deaths
 		// End of Code Modification - Gore
 

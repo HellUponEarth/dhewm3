@@ -1,0 +1,91 @@
+// The organs of the monsters, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 ), used by neo/game/Organs.cpp.
+// "points": how many soft points the lump and its vessel have, then the radius of each
+
+model d3remaster_organ_heart {
+	mesh				models/d3remaster/organs/heart.md5mesh
+	anim af_pose		models/d3remaster/organs/heart_rest.md5anim
+}
+
+entityDef d3remaster_organ_heart {
+	"model"			"d3remaster_organ_heart"
+	"skin_green"	"d3remaster/organs/green_heart"
+	"points"		"7 5 1.45 1.29 1.37 1.43 1.66 1.29 1.24 0.83 0.75 0.65 0.60 0.58"
+}
+
+model d3remaster_organ_lung_left {
+	mesh				models/d3remaster/organs/lung_left.md5mesh
+	anim af_pose		models/d3remaster/organs/lung_left_rest.md5anim
+}
+
+entityDef d3remaster_organ_lung_left {
+	"model"			"d3remaster_organ_lung_left"
+	"skin_green"	"d3remaster/organs/green_lung_left"
+	"points"		"10 5 1.75 1.19 1.49 1.51 1.37 1.67 1.40 1.55 1.54 1.58 0.74 0.71 0.66 0.63 0.60"
+}
+
+model d3remaster_organ_lung_right {
+	mesh				models/d3remaster/organs/lung_right.md5mesh
+	anim af_pose		models/d3remaster/organs/lung_right_rest.md5anim
+}
+
+entityDef d3remaster_organ_lung_right {
+	"model"			"d3remaster_organ_lung_right"
+	"skin_green"	"d3remaster/organs/green_lung_right"
+	"points"		"10 5 1.73 1.17 1.53 1.60 1.69 1.24 1.71 1.36 1.57 1.67 0.74 0.71 0.66 0.63 0.60"
+}
+
+model d3remaster_organ_stomach {
+	mesh				models/d3remaster/organs/stomach.md5mesh
+	anim af_pose		models/d3remaster/organs/stomach_rest.md5anim
+}
+
+entityDef d3remaster_organ_stomach {
+	"model"			"d3remaster_organ_stomach"
+	"skin_green"	"d3remaster/organs/green_stomach"
+	"points"		"9 5 1.57 1.53 1.61 1.54 1.52 1.64 1.68 1.49 1.28 0.66 0.58 0.54 0.52 0.50"
+}
+
+model d3remaster_organ_liver {
+	mesh				models/d3remaster/organs/liver.md5mesh
+	anim af_pose		models/d3remaster/organs/liver_rest.md5anim
+}
+
+entityDef d3remaster_organ_liver {
+	"model"			"d3remaster_organ_liver"
+	"skin_green"	"d3remaster/organs/green_liver"
+	"points"		"10 5 1.69 1.48 1.65 1.73 1.59 1.90 1.38 1.52 1.63 1.61 0.66 0.60 0.57 0.54 0.52"
+}
+
+model d3remaster_organ_kidney {
+	mesh				models/d3remaster/organs/kidney.md5mesh
+	anim af_pose		models/d3remaster/organs/kidney_rest.md5anim
+}
+
+entityDef d3remaster_organ_kidney {
+	"model"			"d3remaster_organ_kidney"
+	"skin_green"	"d3remaster/organs/green_kidney"
+	"points"		"5 5 1.11 1.22 1.02 1.11 1.17 0.41 0.38 0.34 0.32 0.30"
+}
+
+model d3remaster_organ_spleen {
+	mesh				models/d3remaster/organs/spleen.md5mesh
+	anim af_pose		models/d3remaster/organs/spleen_rest.md5anim
+}
+
+entityDef d3remaster_organ_spleen {
+	"model"			"d3remaster_organ_spleen"
+	"skin_green"	"d3remaster/organs/green_spleen"
+	"points"		"5 5 1.03 1.15 1.01 1.08 1.17 0.37 0.35 0.32 0.30 0.28"
+}
+
+model d3remaster_organ_brain {
+	mesh				models/d3remaster/organs/brain.md5mesh
+	anim af_pose		models/d3remaster/organs/brain_rest.md5anim
+}
+
+entityDef d3remaster_organ_brain {
+	"model"			"d3remaster_organ_brain"
+	"skin_green"	"d3remaster/organs/green_brain"
+	"points"		"8 4 1.62 1.61 1.60 1.50 1.66 1.61 1.40 1.55 0.69 0.53 0.41 0.36"
+}
+
