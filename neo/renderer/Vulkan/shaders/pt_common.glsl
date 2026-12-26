@@ -63,13 +63,14 @@ struct PTSurface {
 	vec3	n;
 	vec3	v;
 	float	w;			// view distance
-	vec3	albedo;		// diffuse albedo (PBR: base color)
-	vec3	specular;	// Doom 3 specular color (PBR: unused)
+	vec3	albedo;		// diffuse albedo (PBR: base color); Code Modification - Linear Light: linear
+	vec3	specular;	// Doom 3 specular color (PBR: unused), in display values
 	float	roughness;
 	float	metalness;
 	float	occlusion;
 	bool	pbr;
 	bool	unlit;
+	bool	wet;		// Code Modification - Wet Surfaces: specular is the reflectance at normal incidence
 };
 
 // the share of light the surface scatters diffusely: what the diffuse signal is divided by for denoising
@@ -79,7 +80,10 @@ vec3 DiffuseAlbedo( PTSurface s ) {
 
 // the specular reflectance at normal incidence (indirect specular, GGX)
 vec3 SpecularF0( PTSurface s ) {
-	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : clamp( s.specular * 2.0, 0.0, 1.0 );
+	if ( s.wet ) {
+		return ToLinear( s.specular );	// Code Modification - Wet Surfaces
+	}
+	return s.pbr ? mix( vec3( 0.04 ), s.albedo, s.metalness ) : ToLinear( clamp( s.specular * 2.0, 0.0, 1.0 ) );	// Code Modification - Linear Light
 }
 
 #ifndef PT_NO_LIGHTS
@@ -87,7 +91,8 @@ vec3 SpecularF0( PTSurface s ) {
 bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 	total = vec3( 0.0 );
 	diffuse = vec3( 0.0 );
-	vec3 light = LightColorAt( l, s.p );
+	vec3 shown = LightColorAt( l, s.p );
+	vec3 light = ToLinear( shown );	// Code Modification - Linear Light
 	if ( max( light.r, max( light.g, light.b ) ) <= 0.0 ) {
 		return false;
 	}
@@ -102,13 +107,22 @@ bool EvalLight( Light l, PTSurface s, out vec3 total, out vec3 diffuse ) {
 		return false;
 	}
 	float specularScale = ( ( l.flags & LIGHT_NO_SPECULAR ) == 0u && ( lc.options.x & LIGHTING_SPECULAR ) != 0u ) ? 1.0 : 0.0;
+	// Code Modification - Wet Surfaces
+	if ( s.wet ) {
+		// Code Modification - Linear Light: the look of the blood was tuned in display values and stays
+		vec3 shownAlbedo = ToDisplay( s.albedo );
+		total = ToLinear( WET_DirectLight( s.n, ld, s.v, shownAlbedo, s.specular, s.roughness, specularScale ) * shown );
+		diffuse = min( ToLinear( shownAlbedo * nl * shown ), total );
+		// End of Code Modification - Linear Light
+	} else
+	// End of Code Modification - Wet Surfaces
 	if ( s.pbr ) {
 		total = PBR_DirectLight( s.n, ld, s.v, s.albedo, s.roughness, s.metalness, specularScale ) * light;
 		diffuse = min( DiffuseAlbedo( s ) * nl * light, total );
 	} else {
 		vec3 h = normalize( ld + s.v );
 		diffuse = s.albedo * nl * light;
-		total = diffuse + s.specular * ( 2.0 * SpecularTable( dot( s.n, h ) ) * specularScale * nl ) * light;
+		total = diffuse + ToLinear( s.specular * ( 2.0 * SpecularTable( dot( s.n, h ) ) * specularScale ) ) * nl * light;	// Code Modification - Linear Light
 	}
 	return true;
 }

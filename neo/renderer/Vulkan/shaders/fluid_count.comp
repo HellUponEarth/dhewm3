@@ -1,0 +1,44 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: the single numbers between the passes
+#include "fluid_common.glsl"
+layout( local_size_x = 1 ) in;
+
+void main() {
+	switch ( pc.op ) {
+		case 0u:	// another level
+			for ( uint i = 0u; i < C_HISTOGRAM + HISTOGRAM; i++ ) {
+				counters[i] = 0u;
+			}
+			break;
+		case 1u:	// a frame begins
+			counters[C_TOUCHES] = 0u;
+			break;
+		case 2u:	// drops were added
+			counters[C_DROPS] = min( counters[C_DROPS] + fp.counts.x, fp.counts.y );
+			break;
+		case 3u:	// drops were sorted, the dead ones are gone
+			counters[C_DROPS] = counters[C_TOTAL];
+			break;
+		case 4u:	// before the drops at rest are counted
+			counters[C_AWAKE] = 0u;
+			counters[C_RECYCLED] = 0u;
+			for ( uint i = 0u; i < HISTOGRAM; i++ ) {
+				counters[C_HISTOGRAM + i] = 0u;
+			}
+			break;
+		case 5u:	// before the surface
+			counters[C_BRICKS] = 0u;
+			counters[C_VERTEXES] = 0u;
+			counters[C_INDEXES] = 0u;
+			counters[C_REGIONS_FULL] = 0u;
+			break;
+		case 6u:
+			args[0] = min( counters[C_BRICKS], GRID );
+			args[1] = 1u;
+			args[2] = 1u;
+			counters[C_REFS] = counters[C_TOTAL];
+			break;
+	}
+}
+// End of Code Modification - GPU Blood Fluid

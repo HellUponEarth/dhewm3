@@ -31,7 +31,10 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "idlib/geometry/Winding.h"
 #include "renderer/RenderWorld.h"
+#include "renderer/WallPanels.h"	// Code Modification - Wall Panels
 #include "renderer/tr_local.h"
+#include "renderer/DecalVolumes.h"
+#include "renderer/LevelDecals.h"
 
 class idRenderLightLocal;
 
@@ -79,6 +82,8 @@ typedef struct {
 										// this is the area number, else CHILDREN_HAVE_MULTIPLE_AREAS
 } areaNode_t;
 
+
+#include "renderer/FrameInterpolation.h"	// Code Modification - Uncapped Frame Rate
 
 class idRenderWorldLocal : public idRenderWorld {
 public:
@@ -163,9 +168,31 @@ public:
 	int						numInterAreaPortals;
 
 	idList<idRenderModel *>	localModels;
+	idList<wallPanel_t>		wallPanels;			// Code Modification - Wall Panels: drawn in place of flat walls
+	bool					wallPanelsWanted;	// Code Modification - Wall Panels: r_wallPanels when the level was loaded
 
 	idList<idRenderEntityLocal*>	entityDefs;
 	idList<idRenderLightLocal*>		lightDefs;
+
+	// Code Modification - Uncapped Frame Rate: see FrameInterpolation.cpp
+	typedef struct {
+		renderView_t		prev, cur;			// the camera the game asked for in the last two tics it drew
+		int					prevTic, tic;
+		int					drawnTime;
+	} interpView_t;
+	typedef struct {
+		bool				active;
+		bool				applied;			// the moving definitions hold in-between transforms
+		int					tic;
+		float				fraction;
+		int					pass;
+		int					numViews;			// scenes drawn this frame
+		interpView_t		views[INTERP_MAX_VIEWS];
+		idList<int>			entities;			// definitions that moved in this tic or the one before
+		idList<int>			lights;
+	} frameInterp_t;
+	frameInterp_t			interp;
+	// End of Code Modification - Uncapped Frame Rate
 
 	idBlockAlloc<areaReference_t, 1024> areaReferenceAllocator;
 	idBlockAlloc<idInteraction, 256>	interactionAllocator;
@@ -209,6 +236,10 @@ public:
 	void					FlowViewThroughPortals( const idVec3 origin, int numPlanes, const idPlane *planes );
 	void					FloodLightThroughArea_r( idRenderLightLocal *light, int areaNum, const struct portalStack_s *ps );
 	void					FlowLightThroughPortals( idRenderLightLocal *light );
+	// Code Modification - Light Reach
+	bool					FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const struct portalStack_s *ps, int &steps, uint64_t &areas ) const;
+	uint64_t				LightReachAreas( const idRenderLightLocal *light, float radius ) const;
+	// End of Code Modification - Light Reach
 	areaNumRef_t *			FloodFrustumAreas_r( const idFrustum &frustum, const int areaNum, const idBounds &bounds, areaNumRef_t *areas );
 	areaNumRef_t *			FloodFrustumAreas( const idFrustum &frustum, areaNumRef_t *areas );
 	bool					CullEntityByPortals( const idRenderEntityLocal *entity, const struct portalStack_s *ps );
@@ -219,6 +250,7 @@ public:
 	void					BuildConnectedAreas_r( int areaNum );
 	void					BuildConnectedAreas( void );
 	void					FindViewLightsAndEntities( void );
+	void					AddGlassReflections( void );	// Code Modification - Glass Reflections
 
 	int						NumPortals( void ) const;
 	qhandle_t				FindPortal( const idBounds &b ) const;
@@ -251,6 +283,24 @@ public:
 	// RenderWorld.cpp
 
 	void					ResizeInteractionTable();
+
+	// Code Modification - Joined Decals: the wet decals on the world, so a spot that is hit again and again
+	// doesn't collect an unlimited stack of them (r_decalMaxOverlap)
+	typedef struct {
+		int						id;
+		int						startTime;
+		int						endTime;
+		idVec3					origin;
+		idVec3					normal;
+		float					radius;
+	} joinedDecal_t;
+	idList<joinedDecal_t>	joinedDecals;
+	int						lastDecalId;
+
+	idDecalVolumes			decalVolumes;	// Code Modification - Decal Volumes
+	idLevelDecals			levelDecals;	// Code Modification - Decal Volumes
+	int						NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId );
+	// End of Code Modification - Joined Decals
 
 	void					AddEntityRefToArea( idRenderEntityLocal *def, portalArea_t *area );
 	void					AddLightRefToArea( idRenderLightLocal *light, portalArea_t *area );

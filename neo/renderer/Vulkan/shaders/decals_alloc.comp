@@ -1,0 +1,21 @@
+#version 460
+// Gives each block with decals its part of the index list.
+#extension GL_GOOGLE_include_directive : require
+#include "decals_bins.glsl"
+
+layout( local_size_x = 64 ) in;
+
+void main() {
+	uint block = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+	if ( block >= parms.numBlocks ) {
+		return;
+	}
+	uint count = blocks[block].y;
+	if ( count == 0u ) {
+		return;
+	}
+	uint first = atomicAdd( numIndexes, count );
+	// decals_fill.comp counts them again
+	blocks[block] = uvec2( first + count <= dc.counts.z ? first : NO_ROOM, 0u );
+	activeBlocks[atomicAdd( numActive, 1u )] = block;
+}

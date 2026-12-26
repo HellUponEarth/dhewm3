@@ -58,6 +58,10 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/sys_sdl.h"
 
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "sys/crash_public.h"	// Code Modification - Crash Reports
+#include "sys/win32/win_crash.h"	// Code Modification - Crash Reports
+
 #ifdef D3_SDL3
   #define SDL_MAIN_HANDLED // dhewm3 implements WinMain() itself
   #include <SDL3/SDL_main.h>
@@ -145,6 +149,10 @@ void Sys_Error( const char *error, ... ) {
 		vsprintf(errorText, error, argptr);
 		va_end(argptr);
 
+		// Code Modification - Crash Reports: here is the thread that failed, the main thread only ends the game
+		CrashReport_Fatal( errorText );
+		// End of Code Modification - Crash Reports
+
 		printf("%s", errorText);
 		OutputDebugString( errorText );
 
@@ -164,6 +172,18 @@ void Sys_Error( const char *error, ... ) {
 
 	Conbuf_AppendText( text );
 	Conbuf_AppendText( "\n" );
+
+	// Code Modification - Crash Reports: errors that came straight here; the others have their report already.
+	// "." only keeps the console open after --help
+	if ( strcmp( text, "." ) ) {
+		CrashReport_Fatal( text );
+		crashShared_t *crash = Sys_CrashShared();
+		if ( crash && crash->reportDir[0] ) {
+			Conbuf_AppendText( va( "\nA full report was saved to:\n%s\n", crash->reportDir ) );
+		}
+	}
+	CrashReport_StopWatching();		// this window waits for the user, that is no freeze
+	// End of Code Modification - Crash Reports
 
 	Win_SetErrorText( text );
 	Sys_ShowConsole( 1, true );
@@ -205,6 +225,7 @@ void Sys_Quit( void ) {
 	timeEndPeriod( 1 );
 	Sys_ShutdownInput();
 	Sys_DestroyConsole();
+	Sys_CrashCleanExit();	// Code Modification - Crash Reports
 	ExitProcess( 0 );
 }
 
@@ -234,6 +255,7 @@ void Sys_Printf( const char *fmt, ... ) {
 	msg[sizeof(msg)-1] = '\0';
 
 	printf("%s", msg);
+	CrashReport_Log( msg );	// Code Modification - Crash Reports
 
 	if ( win32.win_outputDebugString.GetBool() ) {
 		OutputDebugString( msg );
@@ -1311,6 +1333,10 @@ NOTE: Currently argv[] are ANSI strings, not UTF-8 strings as usual in SDL2 and 
 ==================
 */
 int SDL_main(int argc, char *argv[]) {
+	// Code Modification - Crash Reports: before anything that can crash
+	Sys_CrashInit();
+	// End of Code Modification - Crash Reports
+
 	// as the very first thing, redirect stdout to dhewm3log.txt (and stderr to stderr.txt)
 	// so we can log
 	redirect_output();
@@ -1536,6 +1562,12 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR szCmdLine, int sw)
 	LPWSTR *argvw;
 	char **argv;
 	int i, argc, result;
+
+	// Code Modification - Crash Reports: this process may be the watcher of another one, not a game
+	if ( Sys_CrashWatcherMain() ) {
+		return 0;
+	}
+	// End of Code Modification - Crash Reports
 
 	argvw = CommandLineToArgvW(GetCommandLineW(), &argc);
 	if (!argvw) {

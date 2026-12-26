@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "ai/AI.h"
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -303,6 +304,7 @@ idAI::idAI() {
 	anim_turn_amount	= 0.0f;
 	anim_turn_angles	= 0.0f;
 	fly_offset			= 0;
+	decides				= true;	// Code Modification - Entity Component System
 	fly_seek_scale		= 1.0f;
 	fly_roll_scale		= 0.0f;
 	fly_roll_max		= 0.0f;
@@ -764,6 +766,8 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	// Code Modification - Procedural Animation: The layer's state isn't saved, so savegames keep their format.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+
+	AddComponents();	// Code Modification - Entity Component System
 }
 
 /*
@@ -1007,6 +1011,10 @@ void idAI::Spawn( void ) {
 	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+
+	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
+
+	AddComponents();	// Code Modification - Entity Component System
 }
 
 
@@ -1149,6 +1157,8 @@ void idAI::Think( void ) {
 			}
 		}
 
+		TakeTurn();	// Code Modification - Entity Component System
+
 		current_yaw += deltaViewAngles.yaw;
 		ideal_yaw = idMath::AngleNormalize180( ideal_yaw + deltaViewAngles.yaw );
 		deltaViewAngles.Zero();
@@ -1212,9 +1222,11 @@ void idAI::Think( void ) {
 		}
 
 		// clear pain flag so that we recieve any damage between now and the next time we run the script
+		if ( decides ) {	// Code Modification - Entity Component System: otherwise the script hasn't seen them yet
 		AI_PAIN = false;
 		AI_SPECIAL_DAMAGE = 0;
 		AI_PUSHED = false;
+		}
 	} else if ( thinkFlags & TH_PHYSICS ) {
 		RunPhysics();
 	}
@@ -1247,6 +1259,93 @@ void idAI::Think( void ) {
 	}
 #endif
 }
+
+// Code Modification - Entity Component System
+/***********************************************************************
+
+	turns, see ecs/AISystems.h
+
+***********************************************************************/
+
+int idAI::scriptFrameTics = 1;
+
+/*
+=====================
+idAI::AddComponents
+=====================
+*/
+void idAI::AddComponents( void ) {
+	aiTurn_t &turn = aiTurns.Add( entityNumber );
+	turn.always = !idStr::Icmpn( spawnArgs.GetString( "classname" ), "monster_boss_", 13 );
+	turn.lastFrame = gameLocal.framenum;
+	turn.everyFrameUntil = gameLocal.time + 500;	// its script has just begun
+	aiSteers.Add( entityNumber );
+	decides = true;
+}
+
+/*
+=====================
+idAI::HeardEntity
+=====================
+*/
+idActor *idAI::HeardEntity( void ) const {
+	const aiTurn_t *turn = aiTurns.Get( entityNumber );
+	if ( turn != NULL && turn->heard.GetEntity() != NULL ) {
+		return turn->heard.GetEntity();
+	}
+	return gameLocal.GetAlertEntity();
+}
+
+/*
+=====================
+idAI::TakeTurn
+
+Sets decides: whether the monster looks around and runs its script in this tic.
+=====================
+*/
+void idAI::TakeTurn( void ) {
+	const int	ACTION_GRACE = 100;		// ms, its script starts the next thing right after an attack
+	const int	PAIN_GRACE = 500;
+	aiTurn_t *	turn = aiTurns.Get( entityNumber );
+	const int	period = AISystems_TurnPeriod();
+
+	decides = true;
+	if ( turn == NULL ) {
+		return;
+	}
+
+	aiTurnReason_t	reason = AITURN_SCHEDULED;
+	const bool		moveDone = ( AI_MOVE_DONE != 0 );
+	idActor *		enemyEnt = enemy.GetEntity();
+
+	if ( period <= 1 || turn->always || AI_DEAD || num_cinematics || gameLocal.inCinematic || move.moveType == MOVETYPE_DEAD ) {
+		reason = AITURN_ALWAYS;
+	} else if ( AI_PAIN || AI_SPECIAL_DAMAGE != 0.0f || AI_PUSHED ) {
+		reason = AITURN_EVENT;
+		turn->everyFrameUntil = gameLocal.time + PAIN_GRACE;
+	} else if ( idealState != state || AI_ACTIVATED || moveDone != turn->hadMoveDone ||
+			( enemyEnt == NULL && turn->heard.GetEntity() != NULL &&
+			( turn->heard.GetEntity()->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() < Square( AI_HEARING_RANGE ) ) ) {
+		reason = AITURN_EVENT;
+	} else if ( waitState.Length() || attack.Length() ) {
+		reason = AITURN_ACTION;
+		turn->everyFrameUntil = gameLocal.time + ACTION_GRACE;
+	} else if ( gameLocal.time < turn->everyFrameUntil ) {
+		reason = AITURN_ACTION;
+	} else if ( enemyEnt != NULL && ( enemyEnt->GetPhysics()->GetOrigin() - physicsObj.GetOrigin() ).LengthSqr() < Square( AISystems_FullRateDistance() ) ) {
+		reason = AITURN_CLOSE;
+	} else {
+		// the place in the array spreads them evenly; it changes when another monster is removed, so the time counts as well
+		const int slot = static_cast<int>( turn - &aiTurns[ 0 ] );
+		decides = ( gameLocal.framenum + slot ) % period == 0 || gameLocal.framenum - turn->lastFrame >= period;
+	}
+
+	if ( decides ) {
+		turn->lastFrame = gameLocal.framenum;
+		AISystems_CountTurn( reason );
+	}
+}
+// End of Code Modification - Entity Component System
 
 /***********************************************************************
 
@@ -1286,10 +1385,21 @@ idAI::UpdateAIScript
 =====================
 */
 void idAI::UpdateAIScript( void ) {
+	// Code Modification - Entity Component System: the main script decides in turns, the scripts that play the
+	// animations (UpdateAnimState) run in every tic
+	if ( decides ) {
+	scriptFrameTics = aiTurns.Get( entityNumber ) != NULL && !aiTurns.Get( entityNumber )->always ? AISystems_TurnPeriod() : 1;
 	UpdateScript();
+	scriptFrameTics = 1;
+	if ( aiTurn_t *turn = aiTurns.Get( entityNumber ) ) {
+		turn->hadMoveDone = ( AI_MOVE_DONE != 0 );		// if the move ends after this, the script hears of it in the next tic
+		turn->heard = NULL;
+	}
 
 	// clear the hit enemy flag so we catch the next time we hit someone
 	AI_HIT_ENEMY = false;
+	}
+	// End of Code Modification - Entity Component System
 
 	if ( allowHiddenMovement || !IsHidden() ) {
 		// update the animstate if we're not hidden
@@ -2324,6 +2434,12 @@ bool idAI::GetMovePos( idVec3 &seekPos ) {
 		break;
 	}
 
+	// Code Modification - Entity Component System: between its turns it goes on to the same place
+	if ( !decides && KeepMovePos( seekPos ) ) {
+		return ( move.moveCommand != MOVE_NONE );
+	}
+	// End of Code Modification - Entity Component System
+
 	if ( move.moveCommand == MOVE_TO_ENTITY ) {
 		MoveToEntity( move.goalEntity.GetEntity() );
 	}
@@ -2375,12 +2491,48 @@ bool idAI::GetMovePos( idVec3 &seekPos ) {
 		AI_DEST_UNREACHABLE = false;
 	}
 
+	// Code Modification - Entity Component System: for the tics until its next turn
+	if ( aiSteer_t *steer = aiSteers.Get( entityNumber ) ) {
+		steer->hasGoal = result;
+		steer->goalCommand = move.moveCommand;
+		steer->goal = seekPos;
+	}
+	// End of Code Modification - Entity Component System
+
 	if ( result && ( ai_debugMove.GetBool() ) ) {
 		gameRenderWorld->DebugLine( colorCyan, physicsObj.GetOrigin(), seekPos );
 	}
 
 	return result;
 }
+
+// Code Modification - Entity Component System
+/*
+=====================
+idAI::KeepMovePos
+
+The part of GetMovePos that runs in the tics between two turns of a monster. False if it needs a new place to go.
+=====================
+*/
+bool idAI::KeepMovePos( idVec3 &seekPos ) {
+	const aiSteer_t *steer = aiSteers.Get( entityNumber );
+	if ( steer == NULL || !steer->hasGoal || steer->goalCommand != move.moveCommand ) {
+		return false;
+	}
+	const idVec3 &org = physicsObj.GetOrigin();
+	if ( move.moveCommand != MOVE_WANDER && gameLocal.time > move.blockTime && ReachedPos( move.moveDest, move.moveCommand ) ) {
+		StopMove( MOVE_STATUS_DONE );
+		seekPos = org;
+		return true;
+	}
+	if ( ( steer->goal - org ).ToVec2().LengthSqr() < Square( 24.0f ) ) {
+		return false;	// about to pass this corner
+	}
+	seekPos = steer->goal;
+	move.moveStatus = MOVE_STATUS_MOVING;
+	return true;
+}
+// End of Code Modification - Entity Component System
 
 /*
 =====================
@@ -2630,10 +2782,7 @@ idAI::CheckObstacleAvoidance
 =====================
 */
 void idAI::CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos ) {
-	idEntity		*obstacle;
 	obstaclePath_t	path;
-	idVec3			dir;
-	float			dist;
 	bool			foundPath;
 
 	if ( ignore_obstacles ) {
@@ -2644,9 +2793,66 @@ void idAI::CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos ) {
 
 	const idVec3 &origin = physicsObj.GetOrigin();
 
-	obstacle = NULL;
-	AI_OBSTACLE_IN_PATH = false;
+	// Code Modification - Entity Component System: ask for a way that is worked out together with those of the other
+	// monsters before the next tic, and use the one that was asked for the last time. Between turns it stays the same
+	const bool batch = AISystems_BatchSteering();
+	if ( batch || !decides ) {
+		aiSteer_t *steer = aiSteers.Get( entityNumber );
+		if ( steer != NULL ) {
+			// a way to somewhere else is no use, the monster would turn to the wrong side
+			const bool usable = steer->hasPath && steer->pathCommand == move.moveCommand && ( steer->pathGoal - goalPos ).LengthSqr() < Square( 64.0f );
+			const bool atCorner = usable && ( steer->seekPos - origin ).ToVec2().LengthSqr() < Square( 24.0f );
+
+			steer->wanted = batch && ( decides || !usable || atCorner );
+			steer->wantedCommand = move.moveCommand;
+			steer->wantedGoal = goalPos;
+
+			if ( usable && ( batch || !atCorner ) ) {
+				path.seekPos = steer->seekPos;
+				path.firstObstacle = steer->firstObstacle.GetEntity();
+				path.startPosObstacle = steer->startPosObstacle.GetEntity();
+				path.seekPosObstacle = steer->seekPosObstacle.GetEntity();
+				FollowObstaclePath( path, steer->found, goalPos, newPos );
+				return;
+			}
+			if ( batch ) {
+				newPos = goalPos;		// a new goal: straight to it for this one tic
+				move.obstacle = NULL;
+				AI_OBSTACLE_IN_PATH = false;
+				return;
+			}
+		}
+	}
+	// End of Code Modification - Entity Component System
+
 	foundPath = FindPathAroundObstacles( &physicsObj, aas, enemy.GetEntity(), origin, goalPos, path );
+	// Code Modification - Entity Component System: the rest is a function of its own, ways from the batch use it too
+	if ( aiSteer_t *steer = aiSteers.Get( entityNumber ) ) {
+		steer->hasPath = true;
+		steer->found = foundPath;
+		steer->pathCommand = move.moveCommand;
+		steer->pathGoal = goalPos;
+		steer->seekPos = path.seekPos;
+		steer->firstObstacle = path.firstObstacle;
+		steer->startPosObstacle = path.startPosObstacle;
+		steer->seekPosObstacle = path.seekPosObstacle;
+	}
+	FollowObstaclePath( path, foundPath, goalPos, newPos );
+}
+
+/*
+=====================
+idAI::FollowObstaclePath
+=====================
+*/
+void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos ) {
+	idEntity		*obstacle = NULL;
+	idVec3			dir;
+	float			dist;
+	const idVec3	&origin = physicsObj.GetOrigin();
+
+	AI_OBSTACLE_IN_PATH = false;
+	// End of Code Modification - Entity Component System
 	if ( ai_showObstacleAvoidance.GetBool() ) {
 		gameRenderWorld->DebugLine( colorBlue, goalPos + idVec3( 1.0f, 1.0f, 0.0f ), goalPos + idVec3( 1.0f, 1.0f, 64.0f ), gameLocal.msec );
 		gameRenderWorld->DebugLine( foundPath ? colorYellow : colorRed, path.seekPos, path.seekPos + idVec3( 0.0f, 0.0f, 64.0f ), gameLocal.msec );
@@ -2714,6 +2920,40 @@ void idAI::CheckObstacleAvoidance( const idVec3 &goalPos, idVec3 &newPos ) {
 		move.obstacle = NULL;
 	}
 }
+
+// Code Modification - Entity Component System
+/*
+=====================
+idAI::WorkOutSteering
+=====================
+*/
+void idAI::WorkOutSteering( aiSteer_t &steer ) const {
+	obstaclePath_t path;
+
+	steer.failed = false;
+	steer.found = FindPathAroundObstacles( &physicsObj, aas, enemy.GetEntity(), physicsObj.GetOrigin(), steer.wantedGoal, path, &steer.failed );
+	steer.hasPath = true;
+	steer.pathCommand = steer.wantedCommand;
+	steer.pathGoal = steer.wantedGoal;
+	steer.seekPos = path.seekPos;
+	steer.firstObstacle = path.firstObstacle;
+	steer.startPosObstacle = path.startPosObstacle;
+	steer.seekPosObstacle = path.seekPosObstacle;
+}
+
+/*
+=====================
+idAI::CheckSteering
+=====================
+*/
+bool idAI::CheckSteering( const aiSteer_t &steer ) const {
+	obstaclePath_t path;
+	const bool found = FindPathAroundObstacles( &physicsObj, aas, enemy.GetEntity(), physicsObj.GetOrigin(), steer.wantedGoal, path );
+
+	return found == steer.found && path.seekPos == steer.seekPos && path.firstObstacle == steer.firstObstacle.GetEntity() &&
+			path.startPosObstacle == steer.startPosObstacle.GetEntity() && path.seekPosObstacle == steer.seekPosObstacle.GetEntity();
+}
+// End of Code Modification - Entity Component System
 
 /*
 =====================
@@ -3428,6 +3668,15 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 		return;
 	}
 
+	// Code Modification - Glowing Eyes: shaderParm11 = 1 marks the body dead, so the remaster's eye
+	// glow (d3remaster/eyes/glow_*, "if ( parm11 == 0 )") goes out when the monster dies.
+	renderEntity.shaderParms[ 11 ] = 1.0f;
+	UpdateVisuals();
+	if ( head.GetEntity() ) {
+		head.GetEntity()->SetShaderParm( 11, 1.0f );
+	}
+	// End of Code Modification - Glowing Eyes
+
 	// stop all voice sounds
 	StopSound( SND_CHANNEL_VOICE, false );
 	if ( head.GetEntity() ) {
@@ -3497,6 +3746,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 		args.Set( "classname", kv->GetValue() );
 		args.Set( "origin", physicsObj.GetOrigin().ToString() );
+		args.SetBool( "d3r_drop", true );	// Code Modification - Remaster Exploration: g_enemyDropScale
 		gameLocal.SpawnEntityDef( args );
 		kv = spawnArgs.MatchPrefix( "def_drops", kv );
 	}
@@ -3881,6 +4131,12 @@ idAI::UpdateEnemyPosition
 =====================
 */
 void idAI::UpdateEnemyPosition( void ) {
+	// Code Modification - Entity Component System
+	if ( !decides ) {
+		return;
+	}
+	// End of Code Modification - Entity Component System
+
 	idActor *enemyEnt = enemy.GetEntity();
 	int				enemyAreaNum;
 	int				areaNum;
@@ -3933,7 +4189,7 @@ void idAI::UpdateEnemyPosition( void ) {
 		SetEnemyPosition();
 	} else {
 		// check if we heard any sounds in the last frame
-		if ( enemyEnt == gameLocal.GetAlertEntity() ) {
+		if ( enemyEnt == HeardEntity() ) {	// Code Modification - Entity Component System: since its last turn
 			float dist = ( enemyEnt->GetPhysics()->GetOrigin() - org ).LengthSqr();
 			if ( dist < Square( AI_HEARING_RANGE ) ) {
 				SetEnemyPosition();

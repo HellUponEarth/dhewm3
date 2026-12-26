@@ -11,12 +11,17 @@ layout( local_size_x = 8, local_size_y = 8 ) in;
 layout( set = 0, binding = 0 ) uniform texture2D image;		// scene linear HDR, output resolution
 layout( set = 0, binding = 1 ) uniform texture2D bloomTex;	// level 0 of the bloom upsample chain (half resolution)
 layout( std430, set = 0, binding = 2 ) readonly buffer Exposure { vec4 exposureState; };
+layout( set = 0, binding = 3 ) uniform texture2D shaftsTex;	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: half resolution
 layout( set = 0, binding = 128 ) uniform sampler linearClamp;
 layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
 
 layout( push_constant ) uniform TonemapParms {
 	vec2	bloomScale;		// output uv to bloom texture uv (its used area)
 	vec2	bloomTexel;		// 1 / bloom texture size
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	vec2	shaftScale;		// output uv to god ray texture uv
+	vec2	shaftTexel;
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 } tp;
 
 vec3 ACESFilm( vec3 x ) {
@@ -61,6 +66,13 @@ void main() {
 	} else {
 		c = texelFetch( image, p, 0 ).rgb;
 	}
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays are light in the scene: they
+	// go through the exposure, the bloom threshold doesn't see them (it ran before), the tone curve does
+	if ( pc.shafts.x > 0.0 && pc.shafts.y > 0.0 ) {
+		vec2 suv = clamp( uv * tp.shaftScale, tp.shaftTexel * 0.5, tp.shaftScale - tp.shaftTexel * 0.5 );
+		c += textureLod( sampler2D( shaftsTex, linearClamp ), suv, 0.0 ).rgb;
+	}
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	c = max( c, vec3( 0.0 ) ) * exposureState.x;
 
 	if ( pc.bloom.x > 0.0 ) {
@@ -88,6 +100,22 @@ void main() {
 	float l = Luminance( c );
 	c = mix( vec3( l ), c, pc.lens.z );
 	c = clamp( ( c - 0.5 ) * pc.lens.w + 0.5, 0.0, 1.0 );
+
+	// Code Modification - Mood: a tint per level that sits in the shadows and leaves lamps and highlights alone, and fear:
+	// colours drain, the edges close in with the heart beat. Display values, after the grade, so black stays black. The
+	// blood keeps its red: strong reds don't drain.
+	if ( pc.mood.w > 0.0 ) {
+		float lum = Luminance( c );
+		c *= mix( pc.mood.rgb, vec3( 1.0 ), smoothstep( 0.25, 0.8, lum ) );
+		float fear = pc.fear.x;
+		if ( fear > 0.0 ) {
+			float red = clamp( ( c.r - max( c.g, c.b ) * 1.6 ) * 4.0, 0.0, 1.0 );
+			c = mix( vec3( Luminance( c ) ), c, 1.0 - 0.55 * fear * ( 1.0 - red ) );
+			float edge = dot( fromCenter, fromCenter ) * 2.0;
+			c *= 1.0 - fear * smoothstep( 0.55 - 0.12 * pc.fear.y, 1.15, edge + 0.25 ) * ( 0.5 + 0.2 * pc.fear.y );
+		}
+	}
+	// End of Code Modification - Mood
 
 	imageStore( outImage, p, vec4( c, 1.0 ) );
 }

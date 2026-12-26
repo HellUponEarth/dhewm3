@@ -1,0 +1,324 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - GPU Blood Fluid: Sim::MeshBrick, one work group per brick of 8 x 8 x 8 cells. Surface nets: one
+// vertex per cell the surface passes through, one quad per crossed edge.
+#include "fluid_common.glsl"
+#include "vertex_format.glsl"
+layout( local_size_x = 128 ) in;
+
+const int N = BRICK + 2;				// nodes -1 .. 8
+const int C = BRICK + 1;				// cells -1 .. 7
+const uint NODES = uint( N * N * N );
+const uint CELLS = uint( C * C * C );
+const uint QUADS = uint( BRICK * BRICK * BRICK * 3 );
+const uint CELL_WORDS = ( CELLS + 31u ) / 32u;
+const uint QUAD_WORDS = ( QUADS + 31u ) / 32u;
+const float FIELD = 1048576.0;
+const uint ISO = uint( BLOB_ISO * FIELD );
+
+// The field is summed in whole numbers: the order the drops come in does not matter then, so both bricks at a border get
+// the same numbers for their shared nodes and there are no cracks.
+shared uint field[NODES];
+shared uint cellPos[CELLS];			// of the vertex in its cell, 10 bits per axis
+shared uint buried[CELL_WORDS];
+shared uint used[CELL_WORDS];		// cells whose vertex a quad of this brick needs
+shared uint usedBefore[CELL_WORDS];
+shared uint quads[QUAD_WORDS];
+shared uint quadsBefore[QUAD_WORDS];
+shared int lying[3];
+shared int mins[3];
+shared int maxs[3];
+shared uint hash;
+shared uint firstVertex, firstIndex, numVertexes, numIndexes, region;
+
+uint NodeAt( ivec3 n ) {
+	return uint( ( n.z * N + n.y ) * N + n.x );
+}
+
+uint CellAt( ivec3 c ) {
+	return uint( ( c.z * C + c.y ) * C + c.x );
+}
+
+vec3 CellVertex( uint cell ) {		// in cells, from the brick's first node
+	uint q = cellPos[cell];
+	int i = int( cell );
+	return vec3( i % C, ( i / C ) % C, i / ( C * C ) ) + vec3( q & 1023u, ( q >> 10u ) & 1023u, q >> 20u ) * ( 1.0 / 1023.0 );
+}
+
+void CellFields( ivec3 c, out float f[8] ) {
+	for ( int k = 0; k < 8; k++ ) {
+		f[k] = float( field[NodeAt( c + ivec3( k & 1, ( k >> 1 ) & 1, k >> 2 ) )] ) * ( 1.0 / FIELD );
+	}
+}
+
+// slope of the field at a point of a cell, from the cell's corners
+vec3 CellNormal( float f[8], vec3 pos ) {
+	vec3 slope;
+	for ( int a = 0; a < 3; a++ ) {
+		int b = ( a + 1 ) % 3, c = ( a + 2 ) % 3;
+		float tb = pos[b], tc = pos[c];
+		int o = 1 << a, B = 1 << b, D = 1 << c;
+		slope[a] = ( f[o] - f[0] ) * ( 1.0 - tb ) * ( 1.0 - tc ) + ( f[o | B] - f[B] ) * tb * ( 1.0 - tc )
+			+ ( f[o | D] - f[D] ) * ( 1.0 - tb ) * tc + ( f[o | B | D] - f[B | D] ) * tb * tc;
+	}
+	return SafeNormal( -slope );
+}
+
+bool IsBuried( uint cell ) {
+	return ( buried[cell >> 5u] & ( 1u << ( cell & 31u ) ) ) != 0u;
+}
+
+uint VertexNumber( uint cell ) {
+	return usedBefore[cell >> 5u] + bitCount( used[cell >> 5u] & ( ( 1u << ( cell & 31u ) ) - 1u ) );
+}
+
+// the four cells around the edge that begins at a node; counter clockwise around the axis
+void QuadCells( uint quad, out uint q[4], out bool flip, out bool crossed ) {
+	int axis = int( quad % 3u );
+	int n = int( quad / 3u );
+	ivec3 node = ivec3( n % BRICK, ( n / BRICK ) % BRICK, n / ( BRICK * BRICK ) ) + 1;
+	ivec3 next = node;
+	next[axis]++;
+	flip = field[NodeAt( node )] > ISO;
+	crossed = flip != ( field[NodeAt( next )] > ISO );
+	uvec3 cellStep = uvec3( 1u, uint( C ), uint( C * C ) );
+	uint at = CellAt( node ), u = cellStep[( axis + 1 ) % 3], w = cellStep[( axis + 2 ) % 3];
+	q[0] = at - u - w;
+	q[1] = at - w;
+	q[2] = at;
+	q[3] = at - u;
+	if ( flip ) {
+		q[1] = at - u;
+		q[3] = at - w;
+	}
+}
+
+void main() {
+	uint me = gl_LocalInvocationID.x;
+	uint slot = brickList[gl_WorkGroupID.x];
+	ivec3 coord = bricks[slot].coord.xyz;
+	ivec3 base = coord * BRICK - 1;
+	float cell = fp.surface.x, inv = fp.surface.y;
+	uint firstRef = GridStart( slot );
+	uint numRefs = min( grid[G_CURSOR + slot], fp.limits.z - min( firstRef, fp.limits.z ) );
+
+	for ( uint i = me; i < NODES; i += 128u ) {
+		field[i] = 0u;
+	}
+	for ( uint i = me; i < CELL_WORDS; i += 128u ) {
+		buried[i] = used[i] = 0u;
+	}
+	for ( uint i = me; i < QUAD_WORDS; i += 128u ) {
+		quads[i] = 0u;
+	}
+	if ( me < 3u ) {
+		lying[me] = 0;
+		mins[me] = 0x7fffffff;
+		maxs[me] = -0x7fffffff;
+	}
+	if ( me == 0u ) {
+		hash = 0u;
+		numVertexes = numIndexes = 0u;
+		region = NONE;
+	}
+	barrier();
+
+	// 1. the field of all drops
+	for ( uint l = me; l < numRefs; l += 128u ) {
+		Drop d = drops[brickRefs[firstRef + l]];
+		bool contact = ( d.bits.y & DROP_SHOWN_CONTACT ) != 0u;
+		vec3 axis;
+		float k, reach;
+		BlobShape( d.shape.xyz, contact, axis, k, reach );
+		if ( contact ) {
+			ivec3 n = ivec3( round( d.shape.xyz * 1024.0 ) );
+			for ( int a = 0; a < 3; a++ ) {
+				atomicAdd( lying[a], n[a] );
+			}
+		}
+		ivec3 lo = max( ivec3( ceil( ( d.shownPos.xyz - reach ) * inv ) ) - base, ivec3( 0 ) );
+		ivec3 hi = min( ivec3( floor( ( d.shownPos.xyz + reach ) * inv ) ) - base, ivec3( N - 1 ) );
+		for ( int z = lo.z; z <= hi.z; z++ ) {
+			for ( int y = lo.y; y <= hi.y; y++ ) {
+				for ( int x = lo.x; x <= hi.x; x++ ) {
+					precise vec3 to = vec3( base + ivec3( x, y, z ) ) * cell - d.shownPos.xyz;
+					precise float along = dot( to, axis );
+					precise float u = 1.0 - ( dot( to, to ) + along * along * k ) * ( 1.0 / ( BLOB_RADIUS * BLOB_RADIUS ) );
+					if ( u > 0.0 ) {
+						atomicAdd( field[NodeAt( ivec3( x, y, z ) )], uint( d.shape.w * u * u * u * FIELD ) );
+					}
+				}
+			}
+		}
+	}
+	barrier();
+
+	// 2. a vertex in every cell the surface passes through
+	vec3 down = vec3( lying[0], lying[1], lying[2] ) * ( 1.0 / 1024.0 );
+	bool lies = dot( down, down ) > 0.25;
+	down = SafeNormal( down );
+	for ( uint i = me; i < CELLS; i += 128u ) {
+		int n = int( i );
+		ivec3 c = ivec3( n % C, ( n / C ) % C, n / ( C * C ) );
+		int inside = 0;
+		for ( int k = 0; k < 8; k++ ) {
+			inside |= field[NodeAt( c + ivec3( k & 1, ( k >> 1 ) & 1, k >> 2 ) )] > ISO ? 1 << k : 0;
+		}
+		cellPos[i] = 0u;
+		if ( inside == 0 || inside == 255 ) {
+			continue;
+		}
+		float f[8];
+		CellFields( c, f );
+		vec3 pos = vec3( 0.0 );
+		int crossings = 0;
+		for ( int a = 0; a < 3; a++ ) {
+			for ( int k = 0; k < 8; k++ ) {
+				int k2 = k | ( 1 << a );
+				if ( k == k2 || ( ( inside >> k ) & 1 ) == ( ( inside >> k2 ) & 1 ) ) {
+					continue;
+				}
+				vec3 e = vec3( k & 1, ( k >> 1 ) & 1, k >> 2 );
+				e[a] = clamp( ( BLOB_ISO - f[k] ) / ( f[k2] - f[k] ), 0.0, 1.0 );
+				pos += e;
+				crossings++;
+			}
+		}
+		pos /= float( crossings );
+		uvec3 q = uvec3( round( clamp( pos, 0.0, 1.0 ) * 1023.0 ) );
+		cellPos[i] = q.x | ( q.y << 10u ) | ( q.z << 20u );
+
+		// The underside of lying blood is inside the floor. It would never be seen, but be stored, drawn and put into the
+		// ray tracing structures; it is almost half of a pool.
+		if ( lies && dot( CellNormal( f, pos ), down ) <= 0.0 ) {
+			vec3 world = ( vec3( base ) + CellVertex( i ) ) * cell;
+			for ( uint l = 0u; l < numRefs; l++ ) {
+				uint ref = brickRefs[firstRef + l];
+				if ( ( drops[ref].bits.y & DROP_SHOWN_CONTACT ) == 0u ) {
+					continue;
+				}
+				vec3 d = world - drops[ref].shownPos.xyz;
+				float h = dot( d, drops[ref].shape.xyz );
+				if ( h < -RADIUS - 0.03 && h > -RADIUS - 2.0 && dot( d, d ) - h * h < 1.6 * 1.6 ) {
+					atomicOr( buried[i >> 5u], 1u << ( i & 31u ) );
+					break;
+				}
+			}
+		}
+	}
+	barrier();
+
+	// 3. which quads there are
+	for ( uint i = me; i < QUADS; i += 128u ) {
+		uint q[4];
+		bool flip, crossed;
+		QuadCells( i, q, flip, crossed );
+		if ( !crossed || ( IsBuried( q[0] ) && IsBuried( q[1] ) && IsBuried( q[2] ) && IsBuried( q[3] ) ) ) {
+			continue;
+		}
+		atomicOr( quads[i >> 5u], 1u << ( i & 31u ) );
+		for ( int k = 0; k < 4; k++ ) {
+			atomicOr( used[q[k] >> 5u], 1u << ( q[k] & 31u ) );
+		}
+	}
+	barrier();
+	if ( me < CELL_WORDS ) {
+		uint sum = 0u;
+		for ( uint i = 0u; i < me; i++ ) {
+			sum += bitCount( used[i] );
+		}
+		usedBefore[me] = sum;
+		if ( me == CELL_WORDS - 1u ) {
+			numVertexes = sum + bitCount( used[me] );
+		}
+	}
+	if ( me < QUAD_WORDS ) {
+		uint sum = 0u;
+		for ( uint i = 0u; i < me; i++ ) {
+			sum += bitCount( quads[i] );
+		}
+		quadsBefore[me] = sum;
+		if ( me == QUAD_WORDS - 1u ) {
+			numIndexes = ( sum + bitCount( quads[me] ) ) * 6u;
+		}
+	}
+	barrier();
+
+	// 4. room for them
+	if ( me == 0u ) {
+		uint nv = numVertexes, ni = numIndexes;
+		firstVertex = nv > 0u ? atomicAdd( counters[C_VERTEXES], nv ) : 0u;
+		firstIndex = ni > 0u ? atomicAdd( counters[C_INDEXES], ni ) : 0u;
+		if ( firstVertex + nv > fp.limits.x || firstIndex + ni > fp.limits.y ) {
+			numVertexes = numIndexes = nv = ni = 0u;		// the processor makes the buffers larger for the next frames
+		}
+		if ( nv > 0u ) {
+			ivec3 r = BrickRegion( coord );
+			region = FindRegion( RegionKey( r, false ) );
+			if ( region == NONE ) {
+				numVertexes = numIndexes = nv = ni = 0u;
+			} else {
+				// The place in the region depends on nothing but where the brick is: blood at rest keeps the very same mesh,
+				// so its ray tracing structure stays right.
+				ivec3 l = coord - r * REGION;
+				uint place = region * REGION_SLOTS + uint( ( l.z * REGION + l.y ) * REGION + l.x );
+				bricks[slot].coord.w = int( place );
+				meshCounts[place] = uvec2( nv, ni );
+			}
+		}
+		bricks[slot].mesh = uvec4( nv, ni, firstVertex, firstIndex );
+	}
+	barrier();
+	if ( numVertexes == 0u ) {
+		return;
+	}
+
+	// 5. the mesh
+	for ( uint i = me; i < CELLS; i += 128u ) {
+		if ( ( used[i >> 5u] & ( 1u << ( i & 31u ) ) ) == 0u ) {
+			continue;
+		}
+		int n = int( i );
+		float f[8];
+		CellFields( ivec3( n % C, ( n / C ) % C, n / ( C * C ) ), f );
+		vec3 at = CellVertex( i );
+		uint q = cellPos[i];
+		vec3 normal = CellNormal( f, vec3( q & 1023u, ( q >> 10u ) & 1023u, q >> 20u ) * ( 1.0 / 1023.0 ) );
+		vec3 p = ( vec3( base ) + at ) * cell * fp.surface.z;
+		scratchVertexes[firstVertex + VertexNumber( i )] = vec4( p, PackDirection( normal ) );
+		atomicAdd( hash, HashVertex( p ) );
+		ivec3 lo = ivec3( floor( p * 16.0 ) ), hi = ivec3( ceil( p * 16.0 ) );
+		for ( int a = 0; a < 3; a++ ) {
+			atomicMin( mins[a], lo[a] );
+			atomicMax( maxs[a], hi[a] );
+		}
+	}
+	for ( uint i = me; i < QUADS; i += 128u ) {
+		if ( ( quads[i >> 5u] & ( 1u << ( i & 31u ) ) ) == 0u ) {
+			continue;
+		}
+		uint q[4];
+		bool flip, crossed;
+		QuadCells( i, q, flip, crossed );
+		uint at = firstIndex + ( quadsBefore[i >> 5u] + bitCount( quads[i >> 5u] & ( ( 1u << ( i & 31u ) ) - 1u ) ) ) * 6u;
+		// split along the shorter diagonal
+		vec3 d0 = CellVertex( q[0] ) - CellVertex( q[2] ), d1 = CellVertex( q[1] ) - CellVertex( q[3] );
+		uint s = dot( d0, d0 ) <= dot( d1, d1 ) ? 0u : 1u;
+		uint v0 = VertexNumber( q[s] ), v1 = VertexNumber( q[s + 1u] ), v2 = VertexNumber( q[s + 2u] ), v3 = VertexNumber( q[( s + 3u ) & 3u] );
+		scratchIndexes[at] = v0;
+		scratchIndexes[at + 1u] = v1;
+		scratchIndexes[at + 2u] = v2;
+		scratchIndexes[at + 3u] = v0;
+		scratchIndexes[at + 4u] = v2;
+		scratchIndexes[at + 5u] = v3;
+	}
+	barrier();
+	if ( me == 0u ) {
+		atomicAdd( regions[region].hash, Mix( hash + numIndexes ) );
+		for ( int a = 0; a < 3; a++ ) {
+			atomicMin( regions[region].mins[a], mins[a] );
+			atomicMax( regions[region].maxs[a], maxs[a] );
+		}
+	}
+}
+// End of Code Modification - GPU Blood Fluid

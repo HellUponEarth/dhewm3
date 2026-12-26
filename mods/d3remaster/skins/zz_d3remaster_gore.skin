@@ -1,0 +1,4 @@
+// the guts of spiders (neo/game/Guts.cpp, g_bloodKinds)
+skin d3remaster/gore/green_guts {
+	d3remaster/gore/intestines		d3remaster/gore/green/intestines
+}

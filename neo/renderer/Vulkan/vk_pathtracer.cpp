@@ -73,6 +73,54 @@ idCVar r_vkPTSpecularAlpha( "r_vkPTSpecularAlpha", "0.1", CVAR_RENDERER | CVAR_F
 idCVar r_vkPTPhiLuminance( "r_vkPTPhiLuminance", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser luminance edge stopping (standard deviations)" );
 idCVar r_vkPTPhiNormal( "r_vkPTPhiNormal", "128", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "denoiser normal edge stopping (power of N.N)" );
 
+// Code Modification - Path Tracing Step Down
+idCVar r_vkPTAuto( "r_vkPTAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"path tracing uses fewer samples while the GPU needs more than 90% of r_vkPTAutoMs per frame, and hands over to the normal lighting when that isn't enough" );
+idCVar r_vkPTAutoMs( "r_vkPTAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkPTAuto aims for", 4.0f, 100.0f );
+
+static const int VK_PT_LOAD_OFF = 3;	// 0 = as set, 1 and 2 = fewer samples, 3 = the normal lighting
+
+static struct vkPTLoad_t {
+	int		load;
+	int		frames;			// since the last step
+	int		wait;			// frames of normal lighting before the next try
+	float	ms;
+} vkptLoad;
+
+// Slower to come back each time: a room that is too much for the card must not flip between two kinds of lighting.
+static int VK_PT_UpdateLoad( void ) {
+	vkPTLoad_t &l = vkptLoad;
+	if ( !r_vkPTAuto.GetBool() || VK_Graph_ResolutionHeld() ) {
+		l = vkPTLoad_t();	// a benchmark compares equal work
+		return 0;
+	}
+	if ( vkr.gpuFrameMs <= 0.0f ) {
+		return l.load;
+	}
+	l.ms = l.ms > 0.0f ? l.ms + ( vkr.gpuFrameMs - l.ms ) * 0.15f : vkr.gpuFrameMs;
+	l.frames++;
+	const float target = r_vkPTAutoMs.GetFloat();
+	if ( l.load == VK_PT_LOAD_OFF ) {
+		if ( l.ms < target * 0.6f && l.frames > l.wait ) {
+			l.load--;
+			l.frames = 0;
+		}
+	} else if ( l.ms > target * 0.9f ) {
+		if ( l.frames > 20 ) {
+			l.load++;
+			l.frames = 0;
+			if ( l.load == VK_PT_LOAD_OFF ) {
+				l.wait = idMath::ClampInt( 600, 7200, l.wait * 2 );
+			}
+		}
+	} else if ( l.ms < target * 0.65f && l.load > 0 && l.frames > 180 ) {
+		l.load--;
+		l.frames = 0;
+	}
+	return l.load;
+}
+// End of Code Modification - Path Tracing Step Down
+
 static const int VK_PT_MAX_ITERATIONS = 5;
 
 // std140, mirrors PTConstants in pt_common.glsl
@@ -502,6 +550,13 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 		vkpt.historySerial = 0;
 		return false;
 	}
+	// Code Modification - Path Tracing Step Down
+	const int load = VK_PT_UpdateLoad();
+	if ( load == VK_PT_LOAD_OFF ) {
+		vkpt.historySerial = 0;
+		return false;
+	}
+	// End of Code Modification - Path Tracing Step Down
 	VK_PT_EnsureTargets();
 	vkpt.in = in;
 	vkpt.width = Min( in.renderWidth, vkpt.targetWidth );
@@ -518,17 +573,17 @@ bool VK_PT_AddPasses( const viewDef_t *view, const vkPathTracerInputs_t &in ) {
 	vkPTConstants_t &c = vkpt.frameConstants;
 	memset( &c, 0, sizeof( c ) );
 	c.params[0] = (uint32_t)vkr.frameSerial;
-	c.params[1] = (uint32_t)idMath::ClampInt( 1, 2, r_vkPTBounces.GetInteger() );
+	c.params[1] = (uint32_t)idMath::ClampInt( 1, load ? 1 : 2, r_vkPTBounces.GetInteger() );
 	c.params[2] = ( history ? VK_PT_HISTORY : 0 )
 		| ( r_vkPTCache.GetBool() ? VK_PT_CACHE : 0 )
 		| ( r_vkPTSpatial.GetBool() ? VK_PT_SPATIAL : 0 )
 		| ( r_vkPTTemporal.GetBool() ? VK_PT_TEMPORAL : 0 )
 		| ( VK_GI_VolumesValid() ? VK_PT_VOLUMES : 0 );
-	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() );
+	c.params[3] = (uint32_t)idMath::ClampInt( 1, 32, r_vkPTCandidates.GetInteger() >> load );
 	c.params2[0] = r_vkPTRayLength.GetFloat();
 	c.params2[1] = r_vkPTHistory.GetFloat();
 	c.params2[2] = r_vkPTSpatialRadius.GetFloat();
-	c.params2[3] = (float)idMath::ClampInt( 1, 16, r_vkPTSpatialSamples.GetInteger() );
+	c.params2[3] = (float)idMath::ClampInt( 1, 16, r_vkPTSpatialSamples.GetInteger() >> load );
 	c.denoise[0] = r_vkPTDiffuseAlpha.GetFloat();
 	c.denoise[1] = r_vkPTSpecularAlpha.GetFloat();
 	c.denoise[2] = r_vkPTPhiLuminance.GetFloat();

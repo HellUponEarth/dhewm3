@@ -111,6 +111,12 @@ SURFACES
 static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
 static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
+// Code Modification - Lumen GI: viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
+static const int	DSF_FOR_GLASS			= 8;
+static const int	DSF_FOR_GI				= 16;
+static const int	DSF_SCREEN				= 32;	// Code Modification - Glowing Screens: shaderRegisters is the mean colour (3 floats)
+// End of Code Modification - Lumen GI
+static const int	DSF_PROJECTED_DECAL		= 4; // Code Modification - Decal Order: decals made during play (ModelDecal.cpp)
 
 typedef struct drawSurf_s {
 	const srfTriangles_t	*geo;
@@ -219,6 +225,10 @@ public:
 	idImage *				falloffImage;
 
 	idVec3					globalLightOrigin;		// accounting for lightCenter and parallel
+	// Code Modification - Light Reach: the result of LightReachAreas() and the lamp radius it is for, -1 = the light changed
+	uint64_t				reachAreas;
+	float					reachRadius;
+	// End of Code Modification - Light Reach
 
 
 	idPlane					frustum[6];				// in global space, positive side facing out, last two are front/back
@@ -230,12 +240,24 @@ public:
 
 	int						viewCount;				// if == tr.viewCount, the light is on the viewDef->viewLights list
 	struct viewLight_s *	viewLight;
+	int						reflectionViewCount;	// Code Modification - Glass Reflections: collected for this view already
 
 	areaReference_t *		references;				// each area the light is present in will have a lightRef
 	idInteraction *			firstInteraction;		// doubly linked list
 	idInteraction *			lastInteraction;
 
 	struct doublePortal_s *	foggedPortals;
+
+	// Code Modification - Uncapped Frame Rate: the state one tic back, see FrameInterpolation.cpp
+	int						interpTic;
+	bool					interpListed;
+	bool					interpApplied;
+	int						interpPass;
+	idVec3					interpOrigin;
+	idMat3					interpAxis;
+	idVec3					interpSavedOrigin;
+	idMat3					interpSavedAxis;
+	// End of Code Modification - Uncapped Frame Rate
 };
 
 
@@ -272,7 +294,19 @@ public:
 	// Code Modification - Unchanged Pose: hash of parms.joints when the entity was last updated, so an update
 	// with the same pose (a corpse at rest) keeps the skinned snapshot (r_skipUnchangedPose)
 	uint64_t				jointsHash;
+	int						preparedViewCount;	// Code Modification - Parallel Monsters: skinned ahead for this view
 	int						keptPoseFrame;	// Code Modification - Kept Pose Streaming: last frame an update kept the snapshot
+	// Code Modification - Monster Crowds: what the snapshot was made for, see R_KeepsDistantPose()
+	int						poseSlice;
+	int						poseInterval;
+	bool					poseKept;			// the snapshot is older than the joints
+	const idRenderModel *	poseSliceModel;
+	const idDeclSkin *		poseSliceSkin;
+	const idMaterial *		poseSliceShader;
+	const void *			poseSliceOverlay;
+	// End of Code Modification - Monster Crowds
+	int						worldArea;		// Code Modification - Light Reach: the area this is the geometry of, -1 for everything but the level itself
+	int						wallPanelArea;	// Code Modification - Wall Panels: the area of a panel of the level, -1 for everything else
 	// End of Code Modification - Unchanged Pose
 
 	idBounds				referenceBounds;		// the local bounds used to place entityRefs, either from parms or a model
@@ -283,6 +317,7 @@ public:
 													// but the entity may still be off screen
 	struct viewEntity_s *	viewEntity;				// in frame temporary memory
 
+	int						reflectionViewCount;	// Code Modification - Glass Reflections: collected for this view already
 	int						visibleCount;
 	// if tr.viewCount == visibleCount, at least one ambient
 	// surface has actually been added by R_AddAmbientDrawsurfs
@@ -297,6 +332,25 @@ public:
 	idInteraction *			lastInteraction;
 
 	bool					needsPortalSky;
+
+	// Code Modification - Uncapped Frame Rate: the state one tic back, see FrameInterpolation.cpp
+	int						interpTic;				// the tic that changed the entity last
+	bool					interpListed;			// in the world's list of moving entities
+	bool					interpApplied;			// parms hold an in-between transform, the game's is saved
+	int						interpPass;
+	idVec3					interpOrigin;			// before interpTic
+	idMat3					interpAxis;
+	idVec3					interpSavedOrigin;
+	idMat3					interpSavedAxis;
+	idJointMat *			poseJoints[2];			// the poses of the last two tics it was drawn in
+	int						poseTic[2];
+	int						poseCur;
+	int						poseNumJoints;
+	const idRenderModel *	poseModel;
+	bool					poseMoved;				// the two poses differ
+	bool					poseBlended;			// dynamicModel shows an in-between pose
+	int						poseBlendFrame;
+	// End of Code Modification - Uncapped Frame Rate
 };
 
 
@@ -349,6 +403,10 @@ typedef struct viewLight_s {
 	const struct drawSurf_s	*shadowMapLocalCasters;		// NOSELFSHADOW casters, don't shadow localInteractions
 	// End of Code Modification - Shadow Maps
 
+	// Code Modification - Glass Reflections: viewDef_t::reflectionLights only, their caster lists stay empty
+	bool					castsNoShadows;
+	// End of Code Modification - Glass Reflections
+
 	// Code Modification - Clustered Forward: set by the back end when the opaque interactions of this
 	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
 	bool					clusteredForward;
@@ -357,8 +415,14 @@ typedef struct viewLight_s {
 	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
 	bool					noSpecular;
 	bool					parallel;
+	uint64_t				reachAreas;		// Code Modification - Light Reach: bit n: light can get to areas n, n + 64...; 0 = not known
 	bool					q4NoDynamicShadows;	// Code Modification - Quake 4 Vulkan: only the world casts shadows (renderLight_t::q4)
 	// End of Code Modification - Render Thread
+	// Code Modification - Lamp Sizes: size of the lamp for soft shadows (R_LampRadius), and whether it is a hand held one
+	float					lampRadius;
+	bool					flashlight;
+	bool					held;				// fixed to the player: his own hands and gun stand right in front of it
+	// End of Code Modification - Lamp Sizes
 } viewLight_t;
 
 
@@ -391,13 +455,17 @@ typedef struct viewEntity_s {
 	// logic of the next frame updates or frees entityDefs, so the back end reads these copies (made when the
 	// viewEntity is created) and uses entityDef only as an identity, never dereferences it.
 	const idRenderModel *	hModel;					// entityDef->parms.hModel (the model manager's base model)
+	bool				keptPose;				// the game still updates the entity, but its pose did not change (keptPoseFrame)
+	int					animatedAge;			// a skinned vertex block up to this many frames old is this entity's current one
 	int					entityIndex;			// entityDef->index, -1 without an entityDef
 	int					xrayIndex;
+	int					worldArea;				// Code Modification - Light Reach
 	// Code Modification - Quake 4 Vulkan: snapshot of renderEntity_t::q4 (0 / false outside the Quake 4 profile)
 	float				q4ShadowLODDistance;	// > 0: casts no shadows when farther than this from the view
 	bool				q4SuppressLOD;			// keep full detail
 	// End of Code Modification - Quake 4 Vulkan
 	bool				noShadow;
+	bool				notMirrored;	// Code Modification - Glass Reflections: glass leaves it out
 	float				shaderParms[MAX_ENTITY_SHADER_PARMS];
 	idVec3				origin;
 	idMat3				axis;
@@ -478,6 +546,15 @@ typedef struct viewDef_s {
 	// Subviews copy the parent viewDef, so only !isSubview views act on it.
 	bool				dynamicResolution;
 	// End of Code Modification - Dynamic Resolution
+
+	// Code Modification - Glass Reflections: reflective glass is on screen; the surfaces and lights around it that the
+	// view itself doesn't need, but its mirror image does (GlassReflections.cpp). Used by the glass rays only.
+	bool				glassReflections;
+	const struct drawSurf_s	*reflectionSurfs;	// chained by nextOnLight
+	struct viewLight_s	*reflectionLights;
+	bool				giSurroundings;		// Code Modification - Lumen GI: the lists hold the surroundings for the bounce light too
+	struct decalVolumesView_s *	decalVolumes;	// Code Modification - Decal Volumes: NULL = none
+	// End of Code Modification - Glass Reflections
 
 } viewDef_t;
 
@@ -1230,6 +1307,18 @@ void R_ListRenderEntityDefs_f( const idCmdArgs &args );
 
 bool R_IssueEntityDefCallback( idRenderEntityLocal *def );
 idRenderModel *R_EntityDefDynamicModel( idRenderEntityLocal *def );
+// Code Modification - Parallel Monsters (Model_md5.cpp)
+void R_MD5_BeginSkinBatch( void );
+void R_MD5_QueueSkinning( bool queue );
+void R_MD5_EndSkinBatch( void );
+// End of Code Modification - Parallel Monsters
+// Code Modification - GPU Skinning (GpuSkinning.cpp)
+void R_MD5_AllowGpuPoses( bool allow );
+void R_MD5_PoseOnCpu( const srfTriangles_t *tri );		// before anything reads tri->verts of an animated model
+idVec3 R_MD5_PosedVertex( const srfTriangles_t *tri, int vertexNum );
+void R_MD5_FreePose( srfTriangles_t *tri );
+void R_MD5_ForgetDeformInfo( const struct deformInfo_s *deform );
+// End of Code Modification - GPU Skinning
 
 viewEntity_t *R_SetEntityDefViewEntity( idRenderEntityLocal *def );
 viewLight_t *R_SetLightDefViewLight( idRenderLightLocal *def );
@@ -1342,6 +1431,12 @@ void	R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 
 // lit decal materials that the material pass blends into the surface below
 bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
+void	R_ListLoadedModels( idList<idRenderModel *> &list );	// Code Modification - Texture Relief (ModelManager.cpp)
+// Code Modification - Joined Decals: wet decals (blood) that merge into one layer where they overlap
+bool	R_DecalJoins( const idMaterial *material );
+bool	R_DecalAdds( const idMaterial *material );	// Code Modification - Additive Decals: lightens the surface below
+bool	R_DecalTransmits( const idMaterial *material );	// Code Modification - Decal Transmittance: tints the surface below
+// End of Code Modification - Joined Decals
 
 // pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;
@@ -1358,6 +1453,19 @@ void	R_BlendLayers_InitGL( void );
 void	R_BlendLayers_ShutdownGL( void );
 extern idCVar r_blendLayers;
 // End of Code Modification - Blend Layers
+
+// Code Modification - Glass Reflections (GlassReflections.cpp): results of R_GlassReflectStage besides a stage number
+const int GLASS_UNKNOWN		= -3;	// not looked at yet
+const int GLASS_NONE		= -2;	// not reflective glass
+const int GLASS_ADD_STAGE	= -1;	// glass without a reflection stage of its own
+int		R_GlassReflectStage( const idMaterial *material );
+bool	R_IsReflectiveGlass( const drawSurf_t *surf );
+bool R_IsWindowGlass( const drawSurf_t *surf );		// it also gets refraction, dirt and frosted edges
+void R_LoadGlassDirt( void );						// before the image manager ends the level load
+idImage *R_GlassDirtImage( void );					// NULL: there is none
+extern idCVar r_vkGlassReflections;
+extern idCVar r_vkGlassReflectPlayer;
+// End of Code Modification - Glass Reflections
 
 // Code Modification - Liquid Ripples (LiquidRipples.cpp)
 void	R_LiquidRipplesImage( idImage *image );
@@ -1553,6 +1661,7 @@ TRISURF
 
 void				R_InitTriSurfData( void );
 void				R_ShutdownTriSurfData( void );
+void				R_FreeTriSurfThreadData( void );	// Code Modification - Carving Thread
 void				R_PurgeTriSurfData( frameData_t *frame );
 void				R_ShowTriSurfMemory_f( const idCmdArgs &args );
 
@@ -1625,6 +1734,11 @@ typedef struct deformInfo_s {
 	silEdge_t *		silEdges;
 
 	dominantTri_t *	dominantTris;
+
+	// Code Modification - Decal Volumes: the output vertexes in the rest pose, NULL until a body gets blood on it
+	idVec3 *		restXyz;
+	uint32_t		restId;
+	// End of Code Modification - Decal Volumes
 } deformInfo_t;
 
 
@@ -1716,9 +1830,17 @@ void	R_RenderThread_Prepass( const emptyCommand_t *cmds );
 void	R_RenderThread_Kick( const emptyCommand_t *cmds, void ( *afterBackEnd )( void ) );
 // main thread: the back end is idle when this returns (runs a pending one here); no-op on the render thread
 void	R_RenderThread_Sync( void );
+bool	R_RenderThread_Syncing( void );
 // true while a kicked back end has not finished, main thread only
 bool	R_RenderThread_Busy( void );
+void	R_ProjectPendingOverlays( void );	// after the last game tic of a frame, see idRenderWorldLocal::ProjectOverlay()
+// Code Modification - Cinematic Threading: true while frames are handed to the render thread (r_renderThread as
+// applied at the last EndFrame), also when the main thread ends up running one of these back ends itself
+bool	R_RenderThread_Pipelined( void );
+// End of Code Modification - Cinematic Threading
 bool	R_RenderThread_IsCurrent( void );
+// true on every thread but the main one, once the renderer is initialized
+bool	R_RenderThread_IsForeign( void );
 // true where the back end may run off the main thread (render thread, job workers while it is on): no file loads
 bool	R_RenderThread_MustDeferLoads( void );
 // render thread: an image the back end found unloaded, loaded by the main thread at the next sync
@@ -1736,6 +1858,7 @@ TR_GUISURF
 
 void R_SurfaceToTextureAxis( const srfTriangles_t *tri, idVec3 &origin, idVec3 axis[3] );
 void R_RenderGuiSurf( idUserInterface *gui, drawSurf_t *drawSurf );
+void R_NoteScreenGlow( const idUserInterface *gui );	// Code Modification - Glowing Screens
 
 /*
 =============================================================
@@ -1765,7 +1888,7 @@ TR_TRACE
 =============================================================
 */
 
-typedef struct {
+typedef struct localTrace_s {
 	float		fraction;
 	// only valid if fraction < 1.0
 	idVec3		point;
@@ -1774,6 +1897,7 @@ typedef struct {
 } localTrace_t;
 
 localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );
+bool R_LocalTracePosed( localTrace_t &hit, const idVec3 &start, const idVec3 &end, const float radius, const srfTriangles_t *tri );	// Code Modification - Fast Model Traces
 
 /*
 =============================================================

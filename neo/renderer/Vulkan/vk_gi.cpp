@@ -65,7 +65,8 @@ idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
 // Code Modification - Vulkan Renderer Doom Look: Doom 3's levels were lit for direct light only; a full bounce
 // fills the dark corners the art relies on, so the default keeps the bounce faint
-idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Dark Look: 0.4 -> 0.1, see the defaults in vk_post.cpp
+idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)" );
 // End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkGIAsync( "r_vkGIAsync", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -100,6 +101,54 @@ idCVar r_vkGIGridCell( "r_vkGIGridCell", "128", CVAR_RENDERER | CVAR_FLOAT | CVA
 idCVar r_vkGIGridCascades( "r_vkGIGridCascades", "6", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "light grid cascades", 1, 8 );
 idCVar r_vkGIGridLights( "r_vkGIGridLights", "32", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "most lights per light grid cell", 4, 64 );
 
+// Code Modification - Lumen GI //////////////////////////////////////////////////////////////////////////
+// A second way to gather the bounce light, after Unreal Engine's Lumen, next to the one ray per pixel of
+// r_vkGIMode 0: few probes on the screen with many rays each, aimed at where the light comes from, blended
+// into the pixels (shaders/sp_common.glsl lists the passes). At 1080p both trace about 520000 rays a frame. With it come:
+// surroundings off screen with their own materials and lights (GlassReflections.cpp), the strongest lights
+// first, a cache that follows switched and flickering lights within a few frames, and probes that step out
+// of walls. r_vkGIMode 0 is the former code path, none of this runs or takes memory then.
+idCVar r_vkGIMode( "r_vkGIMode", "1", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"how the bounce light is gathered: 1 = screen probes (Lumen style), 0 = one ray per pixel (the former way), 2 = fast: one ray per 4x4 pixels, better aimed, the depth buffer first", 0, 2 );
+idCVar r_vkGIQuality( "r_vkGIQuality", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_vkGIMode 1: 0 = low (a probe per 24 pixels, 0.4x the rays), 1 = medium (16 pixels, fewer extra probes), 2 = high (16 pixels), 3 = ultra (10 pixels, 2.5x the rays); r_vkGIMode 2: 3 = four times the rays", 0, 3 );
+idCVar r_vkGIProbeReach( "r_vkGIProbeReach", "768", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+	"r_vkGIMode 1: length of the screen probes' rays; what is further away comes from the irradiance volumes (world units)", 64.0f, 4096.0f );
+idCVar r_vkGIScreenTrace( "r_vkGIScreenTrace", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1 and 2: rays look at the depth buffer first, which has details the ray tracing world lacks" );
+idCVar r_vkGIImportance( "r_vkGIImportance", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1: more rays towards where last frame's light came from" );
+idCVar r_vkGIProbeFilter( "r_vkGIProbeFilter", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1: neighboring screen probes share their rays" );
+idCVar r_vkGIProbeFrames( "r_vkGIProbeFrames", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_vkGIMode 1: most frames a screen probe averages (more: smoother, slower to react)", 1, 64 );
+idCVar r_vkGIReact( "r_vkGIReact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1 and 2: the bounce light of lights that switch, flicker or move is updated at once" );
+idCVar r_vkGIRelocate( "r_vkGIRelocate", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1 and 2: irradiance volume probes in or right at a wall step aside" );
+idCVar r_vkGIRayShare( "r_vkGIRayShare", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_vkGIMode 1: a screen probe traces 1 = all, 2 = every other, 4 = every fourth direction per frame and keeps the others from the frames before", 1, 4 );
+// Code Modification - Swapped Histories
+idCVar r_vkSwapHistory( "r_vkSwapHistory", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"Vulkan renderer: the bounce light, fog and reflections of the last frame change places with this frame's instead of being copied" );
+// End of Code Modification - Swapped Histories
+idCVar r_vkGICompact( "r_vkGICompact", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1: collect the rays that the depth buffer couldn't answer and trace only those, instead of probe by probe (same picture, 16 MB at 1080p)" );
+idCVar r_vkGIVolumeShare( "r_vkGIVolumeShare", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"r_vkGIMode 1 and 2: 1 = all irradiance volume probes of a cascade are updated at its turn, 2 = half, 4 = a quarter; always all near changing lights", 1, 4 );
+idCVar r_vkGIAuto( "r_vkGIAuto", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"r_vkGIMode 1 and 2: fewer bounce light and reflection rays while the GPU needs more than 90% of r_vkGIAutoMs per frame" );
+idCVar r_vkGIAutoMs( "r_vkGIAutoMs", "16.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "GPU time per frame that r_vkGIAuto aims for", 4.0f, 100.0f );
+// Code Modification - Late Textures: no cost of its own but a second look into the cache's bucket for rays that do need them
+idCVar r_vkGILateTextures( "r_vkGILateTextures", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"bounce light rays read the textures of what they hit only where the radiance cache has no fresh light yet (same picture); 0 = always" );
+// End of Code Modification - Late Textures
+idCVar r_vkGIReference( "r_vkGIReference", "0", CVAR_RENDERER | CVAR_BOOL,
+	"brute force bounce light that converges while the camera stands still, to compare the real time ones with (very slow)" );
+idCVar r_vkShowGI( "r_vkShowGI", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"1 = bounce light alone, 2 = screen probes, 3 = what they see, 4 = radiance cache cells, 5 = ray lengths, 6 = ray ends (red screen, green world, blue none), 7 = averaged frames (2, 3, 5, 6 need r_vkGIMode 1)", 0, 7 );
+// End of Code Modification - Lumen GI ///////////////////////////////////////////////////////////////////
+
 idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"froxel volumetric fog lit by the Doom 3 lights and the irradiance volumes" );
 // Code Modification - Quake 4 Vulkan: this fog is tuned for Doom 3's small dark rooms. Quake 4 has space
@@ -108,7 +157,8 @@ idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | 
 static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"allow r_vkVolumetricFog in Quake 4 too" );
 // End of Code Modification - Quake 4 Vulkan
-idCVar r_vkFogDensity( "r_vkFogDensity", "0.0002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit" );
+// Code Modification - Dark Look: 0.0002 -> 0.00002. Every lamp lights the air, which laid a grey veil over all that should be black
+idCVar r_vkFogDensity( "r_vkFogDensity", "0.00002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit (0.0002 = thick, greys out the dark)" );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
 idCVar r_vkFogDistance( "r_vkFogDistance", "4096", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "far end of the fog volume (world units)" );
@@ -120,6 +170,10 @@ idCVar r_vkFogShadowedLights( "r_vkFogShadowedLights", "4", CVAR_RENDERER | CVAR
 idCVar r_vkFogAmbient( "r_vkFogAmbient", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "scale of the irradiance volumes' light in the fog" );
 idCVar r_vkFogTemporal( "r_vkFogTemporal", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of last frame's froxels kept (0 = no temporal filter)", 0.0f, 0.98f );
+static idCVar r_vkFogInterleave( "r_vkFogInterleave", "1", CVAR_RENDERER | CVAR_BOOL,
+	"light half of the fog in every frame, the halves take turns (0 = all of it, slower; needs r_vkFogTemporal)" );
+static idCVar r_vkFogSkipHidden( "r_vkFogSkipHidden", "1", CVAR_RENDERER | CVAR_BOOL,
+	"don't light the fog behind walls (0 = light all of it, slower; for comparisons)" );
 // Code Modification - Vulkan Renderer Particles: steam, smoke and dust take the light of their place instead of
 // glowing with their full texture color in dark rooms. Cost: one compute thread per lit particle system per
 // view (a light grid cell walk and up to r_vkParticleShadowedLights shadow rays), a few microseconds.
@@ -142,8 +196,28 @@ const float VK_FOG_NEAR			= 8.0f;
 
 const uint32_t VK_GI_GATHER_HISTORY	= 1;
 const uint32_t VK_GI_GATHER_VOLUMES	= 2;
+// Code Modification - Lumen GI: GIF_* in gi_common.glsl, SPF_* in sp_common.glsl
+const int VK_GI_MAX_CHANGED			= 8;
+const uint32_t VK_GIF_WORLD			= 1;
+const uint32_t VK_GIF_BEST_LIGHTS	= 2;
+const uint32_t VK_GIF_REFRESH		= 4;
+const uint32_t VK_GIF_CLAMP			= 8;
+const uint32_t VK_GIF_RELOCATE		= 16;
+const uint32_t VK_GIF_SCREENS		= 32;	// Code Modification - Glowing Screens
+const uint32_t VK_GIF_LATE_TEXTURES	= 64;	// Code Modification - Late Textures
+const uint32_t VK_GIF_ONE_RAY		= 128;	// Code Modification - Fast GI
+const uint32_t VK_SPF_HISTORY		= 1;
+const uint32_t VK_SPF_SCREEN_TRACE	= 2;
+const uint32_t VK_SPF_FILTER		= 4;
+const uint32_t VK_SPF_IMPORTANCE	= 8;
+const int VK_SP_SIDE				= 8;	// texels per side of a screen probe's map
+const int VK_SP_PROBE				= 32;	// bytes, ScreenProbe
+const int VK_SP_SH					= 48;	// bytes, ScreenProbeSH
+// End of Code Modification - Lumen GI
 const uint32_t VK_FOG_HISTORY		= 1;
 const uint32_t VK_FOG_SHADOWS		= 2;
+const uint32_t VK_FOG_HALF			= 4;
+const uint32_t VK_FOG_OTHER_HALF	= 8;
 
 // mirrors GIConstants in shaders/gi_common.glsl (std140)
 typedef struct {
@@ -163,7 +237,30 @@ typedef struct {
 	float		fogParams[4];
 	uint32_t	fogGrid[4];
 	float		fogParams2[4];
+	// Code Modification - Lumen GI
+	uint32_t	spGrid[4];
+	uint32_t	spParams[4];
+	float		spParams2[4];
+	uint32_t	spParams3[4];
+	uint32_t	refParams[4];
+	uint32_t	changedCount[4];
+	float		changedMins[VK_GI_MAX_CHANGED][4];
+	float		changedMaxs[VK_GI_MAX_CHANGED][4];
+	// End of Code Modification - Lumen GI
+	uint32_t	decals[4];
+	float		fogHidden[4];
+	int32_t		fogHzb[4];
 } vkGIConstants_t;
+
+// Code Modification - Lumen GI: what a light looked like when it last counted as changed
+typedef struct {
+	idVec3			color;
+	idVec3			origin;
+	vkLightBounds_t	bounds;
+	uint64_t		seen;			// frame
+	uint64_t		changed;		// frame
+} vkGITrackedLight_t;
+// End of Code Modification - Lumen GI
 
 // a pass's shader, its binding layout (derived from its binding set description) and its sets per TLAS
 typedef void ( *vkGIFill_t )( nvrhi::BindingSetDesc &desc, nvrhi::rt::IAccelStruct *tlas );
@@ -176,6 +273,10 @@ typedef struct {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BindingSetHandle			sets[VK_MAX_FRAMES + 2];
 	const void *					setTlas[VK_MAX_FRAMES + 2];
+	// Code Modification - Swapped Histories: the sets for the other role of the swapped textures
+	nvrhi::BindingSetHandle			otherSets[VK_MAX_FRAMES + 2];
+	const void *					otherSetTlas[VK_MAX_FRAMES + 2];
+	// End of Code Modification - Swapped Histories
 } vkGIPass_t;
 
 enum {
@@ -191,6 +292,21 @@ enum {
 	GIP_FOG_INJECT,
 	GIP_FOG_INTEGRATE,
 	GIP_PARTICLE_LIGHT,		// Code Modification - Vulkan Renderer Particles
+	// Code Modification - Lumen GI
+	GIP_SP_DEPTH,
+	GIP_SP_PLACE,
+	GIP_SP_ADAPTIVE,
+	GIP_SP_TRACE,
+	GIP_SP_FILTER1,
+	GIP_SP_FILTER2,
+	GIP_SP_INTEGRATE,
+	GIP_REFERENCE,
+	GIP_DEBUG,
+	GIP_SP_AIM,				// these three do the work of GIP_SP_TRACE with r_vkGICompact 1
+	GIP_SP_WORLD,
+	GIP_SP_BLEND,
+	GIP_FAST_GATHER,		// Code Modification - Fast GI: the place of GIP_GATHER in r_vkGIMode 2
+	// End of Code Modification - Lumen GI
 	GIP_COUNT
 };
 
@@ -227,7 +343,37 @@ static struct {
 	const viewDef_t *				particleView;
 	// End of Code Modification - Vulkan Renderer Particles
 
-	const void *					setKey[24];
+	// Code Modification - Lumen GI: screen probes, made when r_vkGIMode 1 first runs
+	nvrhi::TextureHandle			spDepth;			// nearest depth, 4 mips
+	nvrhi::TextureHandle			spAtlas, spOldAtlas, spFiltered[2];
+	nvrhi::BufferHandle				spProbes, spOldProbes, spTiles, spOldTiles, spCounter, spSH;
+	nvrhi::BufferHandle				spRays, spWorldList, spWorldArgs;	// r_vkGICompact
+	nvrhi::BufferHandle				reference;			// r_vkGIReference's sums
+	int								spWidth, spHeight, spSide, spRows;	// what they were made for
+	int								spGrid[2], spGridRows;	// this view's tiles, and rows of the atlas with the extra probes
+	int								mode;				// this view's r_vkGIMode
+	bool							compact;			// and r_vkGICompact
+	int								load;				// r_vkGIAuto: 0 full, 1 and 2 cheaper
+	int								loadFrames;			// since it changed or was last needed
+	float							loadMs;				// average GPU time of the frames
+	bool							referenceActive;
+	uint32_t						referenceFrames;
+	idVec3							referenceOrigin;	// it starts over when the camera moves
+	idMat3							referenceAxis;
+	float							referenceFov;
+	bool							haveProbeHistory;
+	int								historyGrid[3];		// tiles and pixels per tile of the probes in spOldProbes
+	int								showMode;
+	nvrhi::ITexture *				litImage;
+	std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights;
+	// End of Code Modification - Lumen GI
+
+	// Code Modification - Swapped Histories: [27], was [24]. The volumetric gas added an entry to the key without making room for
+	// it here, so it never compared equal and all binding sets were made again for every view.
+	const void *					setKey[27];
+	const void *					otherSetKey[27];
+	bool							swapPending;		// the last main view's results become the history
+	// End of Code Modification - Swapped Histories
 
 	// this view (main thread -> recording threads)
 	vkGIConstants_t					frameConstants;
@@ -310,6 +456,7 @@ static void VK_GI_FillTrace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *
 	VK_GI_SceneItems( d, tlas, true );
 	VK_GI_CacheItems( d );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 5, vkgi.probeRays ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 22, vkgi.probeStates ) );	// Code Modification - Lumen GI
 }
 
 static void VK_GI_FillArgs( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
@@ -390,6 +537,8 @@ static void VK_GI_FillFogInject( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStru
 	VK_GI_LightItems( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 23, vkgi.froxelHistory ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.froxels ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 60, VK_VisBuffer_HZB(), nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
+	VK_Gas_FogItems( d );	// Code Modification - Volumetric Gas: distant smoke
 }
 
 // Code Modification - Vulkan Renderer Particles
@@ -408,6 +557,166 @@ static void VK_GI_FillFogIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelS
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkgi.froxels ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.fogVolume ) );
 }
+
+// Code Modification - Lumen GI //////////////////////////////////////////////////////////////////////////
+static void VK_GI_SurfaceItems( nvrhi::BindingSetDesc &d ) {
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, VK_Material_GBuffer( VK_GBUFFER_NORMAL ) ) );
+}
+
+static void VK_GI_GatherOutputs( nvrhi::BindingSetDesc &d ) {
+	for ( int i = 0; i < 3; i++ ) {
+		d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10 + i, vkgi.gatherA[i] ) );
+	}
+	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 13, vkgi.guide ) );
+}
+
+static void VK_GI_FillSpDepth( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_Constants( d );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 2, VK_VisBuffer_IDs() ) );
+	for ( int i = 0; i < 4; i++ ) {
+		d.addItem( nvrhi::BindingSetItem::Texture_UAV( i, vkgi.spDepth, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet( i, 1, 0, 1 ) ) );
+	}
+}
+
+static void VK_GI_FillSpPlace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_Constants( d );
+	VK_GI_SurfaceItems( d );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 21, vkgi.spTiles ) );
+}
+
+static void VK_GI_FillSpAdaptive( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_FillSpPlace( d, tlas );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 24, vkgi.spCounter ) );
+}
+
+static void VK_GI_FillSpTrace( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, true );
+	VK_GI_VolumeItems( d );
+	VK_GI_CacheItems( d );
+	VK_GI_SurfaceItems( d );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, VK_Material_GBuffer( VK_GBUFFER_ALBEDO ) ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, vkgi.spDepth ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 18, VK_Material_GBuffer( VK_GBUFFER_MOTION ) ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spOldProbes ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.spOldTiles ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 25, vkgi.spOldAtlas ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 20, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 22, vkgi.spAtlas ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 24, vkgi.spCounter ) );
+}
+
+// Code Modification - Fast GI
+static void VK_GI_FillFastGather( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, true );
+	VK_GI_VolumeItems( d );
+	VK_GI_CacheItems( d );
+	VK_GI_SurfaceItems( d );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 5, VK_Material_GBuffer( VK_GBUFFER_ALBEDO ) ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, vkgi.spDepth ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
+	VK_GI_GatherOutputs( d );
+}
+// End of Code Modification - Fast GI
+
+// the three passes that share the work of VK_GI_FillSpTrace's
+static void VK_GI_FillSpWorld( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_FillSpTrace( d, tlas );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 26, vkgi.spRays ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 27, vkgi.spWorldList ) );
+}
+
+static void VK_GI_FillSpAim( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_FillSpWorld( d, tlas );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 28, vkgi.spWorldArgs ) );
+}
+
+static void VK_GI_FillSpFilter( nvrhi::BindingSetDesc &d, nvrhi::ITexture *in, nvrhi::ITexture *out ) {
+	VK_GI_Constants( d );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 24, in ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 25, vkgi.spCounter ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 22, out ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 23, vkgi.spSH ) );
+	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
+}
+
+static void VK_GI_FillSpFilter1( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_FillSpFilter( d, vkgi.spAtlas, vkgi.spFiltered[0] );
+}
+
+static void VK_GI_FillSpFilter2( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_FillSpFilter( d, vkgi.spFiltered[0], vkgi.spFiltered[1] );
+}
+
+static void VK_GI_FillSpIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_Constants( d );
+	VK_GI_SurfaceItems( d );
+	VK_GI_VolumeItems( d );
+	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
+		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
+	}
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.spTiles ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 25, vkgi.spSH ) );
+	VK_GI_GatherOutputs( d );
+}
+
+static void VK_GI_FillReference( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
+	VK_GI_Constants( d );
+	VK_GI_SceneItems( d, tlas, true );
+	VK_GI_SurfaceItems( d );
+	VK_GI_LightItems( d );
+	VK_GI_CacheItems( d );
+	VK_GI_VolumeItems( d );
+	VK_GI_GatherOutputs( d );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 25, vkgi.reference ) );
+}
+
+static void VK_GI_FillDebug( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct * ) {
+	VK_GI_Constants( d );
+	VK_GI_SurfaceItems( d );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spProbes ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.spTiles ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 25, vkgi.spFiltered[1] ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkgi.count ) );
+	for ( int i = 0; i < 3; i++ ) {
+		d.addItem( nvrhi::BindingSetItem::Texture_SRV( 27 + i, vkgi.irradiance[i] ) );
+	}
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 30, vkgi.cacheKeys ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 31, vkgi.cacheEntries ) );
+	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkgi.litImage ) );
+	d.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 16 ) );
+}
+
+// the passes of the way that isn't used have no resources
+static bool VK_GI_PassNeeded( int pass ) {
+	switch ( pass ) {
+		case GIP_SP_DEPTH:
+			return vkgi.mode >= 1;	// Code Modification - Fast GI
+		case GIP_FAST_GATHER:
+			return vkgi.mode == 2;
+		case GIP_SP_PLACE: case GIP_SP_ADAPTIVE: case GIP_SP_TRACE: case GIP_SP_FILTER1: case GIP_SP_FILTER2: case GIP_SP_INTEGRATE:
+			return vkgi.mode == 1 && !( pass == GIP_SP_TRACE && vkgi.compact );
+		case GIP_SP_AIM: case GIP_SP_WORLD: case GIP_SP_BLEND:
+			return vkgi.mode == 1 && vkgi.compact;
+		case GIP_REFERENCE:
+			return vkgi.referenceActive;
+		case GIP_DEBUG:
+			return vkgi.showMode > 0;
+		default:
+			return true;
+	}
+}
+// End of Code Modification - Lumen GI ///////////////////////////////////////////////////////////////////
 
 // the layout that matches a binding set description: one item per slot and type, arrays sized by the
 // highest array element
@@ -529,6 +838,28 @@ void VK_GI_Init( void ) {
 	VK_GI_SetupPass( GIP_FOG_INTEGRATE, "fog_integrate.comp", VK_GI_FillFogIntegrate, false );
 	VK_GI_SetupPass( GIP_PARTICLE_LIGHT, "particle_light.comp", VK_GI_FillParticleLight, true );	// Code Modification - Vulkan Renderer Particles
 
+	// Code Modification - Lumen GI
+	VK_GI_SetupPass( GIP_SP_DEPTH, "sp_depth.comp", VK_GI_FillSpDepth, false );
+	VK_GI_SetupPass( GIP_SP_PLACE, "sp_place.comp", VK_GI_FillSpPlace, false );
+	VK_GI_SetupPass( GIP_SP_ADAPTIVE, "sp_adaptive.comp", VK_GI_FillSpAdaptive, false );
+	VK_GI_SetupPass( GIP_SP_TRACE, "sp_trace.comp", VK_GI_FillSpTrace, true );
+	VK_GI_SetupPass( GIP_SP_FILTER1, "sp_filter.comp", VK_GI_FillSpFilter1, false );
+	VK_GI_SetupPass( GIP_SP_FILTER2, "sp_filter.comp", VK_GI_FillSpFilter2, false );
+	VK_GI_SetupPass( GIP_SP_INTEGRATE, "sp_integrate.comp", VK_GI_FillSpIntegrate, false );
+	VK_GI_SetupPass( GIP_REFERENCE, "gi_reference.comp", VK_GI_FillReference, true );
+	VK_GI_SetupPass( GIP_DEBUG, "gi_debug.comp", VK_GI_FillDebug, false );
+	VK_GI_SetupPass( GIP_SP_AIM, "sp_aim.comp", VK_GI_FillSpAim, true );
+	VK_GI_SetupPass( GIP_SP_WORLD, "sp_world.comp", VK_GI_FillSpWorld, true );
+	VK_GI_SetupPass( GIP_SP_BLEND, "sp_blend.comp", VK_GI_FillSpWorld, true );
+	VK_GI_SetupPass( GIP_FAST_GATHER, "gi_fast.comp", VK_GI_FillFastGather, true );	// Code Modification - Fast GI
+	vkgi.load = vkgi.loadFrames = 0;
+	vkgi.loadMs = 0.0f;
+	vkgi.spWidth = vkgi.spHeight = 0;
+	vkgi.haveProbeHistory = false;
+	vkgi.referenceFrames = 0;
+	vkgi.trackedLights.clear();
+	// End of Code Modification - Lumen GI
+
 	nvrhi::BufferDesc desc;
 	desc.byteSize = sizeof( vkGIConstants_t );
 	desc.isConstantBuffer = true;
@@ -568,6 +899,8 @@ void VK_GI_Init( void ) {
 	}
 }
 
+static void VK_GI_SwapHistories( void );	// Code Modification - Swapped Histories
+
 void VK_GI_Shutdown( void ) {
 	vkgi.initialized = false;
 	// Code Modification - Vulkan Renderer vid_restart Fix: the last view's inputs are raw pointers to resources of other modules,
@@ -591,6 +924,15 @@ void VK_GI_Shutdown( void ) {
 		vkgi.gatherA[i] = vkgi.gatherB[i] = vkgi.irradiance[i] = vkgi.history[i] = nullptr;
 	}
 	vkgi.guide = vkgi.count = vkgi.historyCount = vkgi.historyGuide = nullptr;
+	// Code Modification - Lumen GI
+	vkgi.spDepth = vkgi.spAtlas = vkgi.spOldAtlas = vkgi.spFiltered[0] = vkgi.spFiltered[1] = nullptr;
+	vkgi.spProbes = vkgi.spOldProbes = vkgi.spTiles = vkgi.spOldTiles = vkgi.spCounter = vkgi.spSH = vkgi.reference = nullptr;
+	vkgi.spRays = vkgi.spWorldList = vkgi.spWorldArgs = nullptr;
+	vkgi.litImage = nullptr;
+	vkgi.spWidth = vkgi.spHeight = 0;
+	vkgi.haveProbeHistory = false;
+	vkgi.trackedLights.clear();
+	// End of Code Modification - Lumen GI
 	vkgi.froxels = vkgi.froxelHistory = vkgi.fogVolume = nullptr;
 	// Code Modification - Vulkan Renderer Particles
 	vkgi.particlePoints = nullptr;
@@ -606,6 +948,12 @@ void VK_GI_Shutdown( void ) {
 	vkgi.fogSize[0] = vkgi.fogSize[1] = vkgi.fogSize[2] = 0;
 	vkgi.bounds.clear();
 	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
+	// Code Modification - Swapped Histories: the first call emptied the current sets only
+	VK_GI_SwapHistories();
+	VK_GI_ForgetSets();
+	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
+	vkgi.swapPending = false;
+	// End of Code Modification - Swapped Histories
 }
 
 /*
@@ -656,7 +1004,8 @@ void VK_GI_EnsureTargets( void ) {
 	if ( !vkgi.initialized ) {
 		return;
 	}
-	int scale = r_vkGIResolution.GetInteger();
+	// Code Modification - Fast GI: its rays are spread wider, and all that follows them (blur, history) shrinks along
+	int scale = r_vkGIMode.GetInteger() == 2 ? ( r_vkGIQuality.GetInteger() >= 3 ? 2 : 4 ) : r_vkGIResolution.GetInteger();
 	if ( !vkgi.guide || vkgi.targetWidth != vkr.width || vkgi.targetHeight != vkr.height || vkgi.gatherScale != scale ) {
 		vkgi.targetWidth = vkr.width;
 		vkgi.targetHeight = vkr.height;
@@ -700,7 +1049,8 @@ static void VK_GI_EnsureWorld( int numLights ) {
 		vkgi.gridCascades = gridCascades;
 		vkgi.gridLights = gridLights;
 		uint64_t cells = (uint64_t)gridCascades * VK_GI_GRID * VK_GI_GRID * VK_GI_GRID;
-		vkgi.grid = VK_GI_Buffer( "light grid", cells * ( gridLights + 1 ) * sizeof( uint32_t ), sizeof( uint32_t ) );
+		// Code Modification - Lumen GI: + a number per cell, the lights of the surroundings (light_grid.comp)
+		vkgi.grid = VK_GI_Buffer( "light grid", cells * ( gridLights + 2 ) * sizeof( uint32_t ), sizeof( uint32_t ) );
 	}
 	int cascades = r_vkGIProbeCascades.GetInteger();
 	if ( !vkgi.probeIrradiance || vkgi.probeCascades != cascades ) {
@@ -730,15 +1080,169 @@ static void VK_GI_EnsureWorld( int numLights ) {
 	}
 }
 
+// Code Modification - Lumen GI //////////////////////////////////////////////////////////////////////////
+// the screen probes' resources, for the window's size like the other targets
+static const int	vk_spSides[4] = { 24, 16, 16, 10 };			// pixels per probe by r_vkGIQuality
+static const float	vk_spExtra[4] = { 0.25f, 0.25f, 0.5f, 0.5f };	// extra probes, as a share of the regular ones
+
+// Code Modification - Fast GI: moved out of VK_GI_EnsureProbes, the fast gather walks it too
+static void VK_GI_EnsurePyramid( void ) {
+	const uint32_t width = ( ( vkr.width + 15 ) / 16 ) * 8, height = ( ( vkr.height + 15 ) / 16 ) * 8;
+	if ( vkgi.spDepth && vkgi.spDepth->getDesc().width == width && vkgi.spDepth->getDesc().height == height ) {
+		return;
+	}
+	// 4 mips: 2x2 to 16x16 pixels, whole 16x16 blocks at the right and bottom edge
+	nvrhi::TextureDesc desc;
+	desc.width = width;
+	desc.height = height;
+	desc.mipLevels = 4;
+	desc.format = nvrhi::Format::R32_FLOAT;
+	desc.isUAV = true;
+	desc.debugName = "nearest depth pyramid";
+	desc.initialState = nvrhi::ResourceStates::ShaderResource;
+	desc.keepInitialState = true;
+	vkgi.spDepth = vkr.device->createTexture( desc );
+}
+// End of Code Modification - Fast GI
+
+static void VK_GI_EnsureProbes( void ) {
+	const int quality = r_vkGIQuality.GetInteger();
+	const int side = vk_spSides[quality];
+	const int tilesX = ( vkr.width + side - 1 ) / side, tilesY = ( vkr.height + side - 1 ) / side;
+	const int rows = tilesY + (int)idMath::Ceil( tilesY * vk_spExtra[quality] );
+	if ( !vkgi.compact ) {
+		vkgi.spRays = vkgi.spWorldList = vkgi.spWorldArgs = nullptr;
+	} else if ( !vkgi.spRays || vkgi.spRays->getDesc().byteSize != (uint64_t)tilesX * rows * 64 * 16 ) {
+		// 12 + 3 MB at 1080p
+		vkgi.spRays = VK_GI_Buffer( "screen probe rays", (uint64_t)tilesX * rows * 64 * 16, 16 );
+		vkgi.spWorldList = VK_GI_Buffer( "screen probe rays in the world", (uint64_t)tilesX * rows * 64 * 4, 4 );
+		vkgi.spWorldArgs = VK_GI_Buffer( "screen probe ray arguments", 16, 4, true );
+	}
+	if ( vkgi.spAtlas && vkgi.spWidth == vkr.width && vkgi.spHeight == vkr.height && vkgi.spSide == side && vkgi.spRows == rows ) {
+		return;
+	}
+	vkgi.spWidth = vkr.width;
+	vkgi.spHeight = vkr.height;
+	vkgi.spSide = side;
+	vkgi.spRows = rows;
+	const int atlasW = tilesX * VK_SP_SIDE, atlasH = rows * VK_SP_SIDE;
+	vkgi.spAtlas = VK_GI_Texture( "screen probe radiance", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spOldAtlas = VK_GI_Texture( "screen probe history", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spFiltered[0] = VK_GI_Texture( "screen probe filtered", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spFiltered[1] = VK_GI_Texture( "screen probe filtered twice", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
+	const uint64_t probes = (uint64_t)tilesX * rows, tiles = (uint64_t)tilesX * tilesY;
+	vkgi.spProbes = VK_GI_Buffer( "screen probes", probes * VK_SP_PROBE, VK_SP_PROBE );
+	vkgi.spOldProbes = VK_GI_Buffer( "screen probes history", probes * VK_SP_PROBE, VK_SP_PROBE );
+	vkgi.spTiles = VK_GI_Buffer( "extra screen probes", tiles * 16, 16 );
+	vkgi.spOldTiles = VK_GI_Buffer( "extra screen probes history", tiles * 16, 16 );
+	vkgi.spSH = VK_GI_Buffer( "screen probe SH", probes * VK_SP_SH, VK_SP_SH );
+	vkgi.spCounter = VK_GI_Buffer( "screen probe counter", 16, 4 );
+	vkgi.haveProbeHistory = false;
+}
+
+// r_vkGIAuto: a step cheaper when the frames get long, back when they have been short for two seconds. It acts before
+// dynamic resolution does (that starts at the full time), because fewer rays are harder to see than fewer pixels
+static void VK_GI_UpdateLoad( void ) {
+	if ( vkgi.mode < 1 || !r_vkGIAuto.GetBool() || VK_Graph_ResolutionHeld() ) {
+		vkgi.load = vkgi.loadFrames = 0;	// a benchmark compares equal work
+		vkgi.loadMs = 0.0f;
+		return;
+	}
+	if ( vkr.gpuFrameMs <= 0.0f ) {
+		return;
+	}
+	vkgi.loadMs = vkgi.loadMs > 0.0f ? vkgi.loadMs + ( vkr.gpuFrameMs - vkgi.loadMs ) * 0.15f : vkr.gpuFrameMs;
+	vkgi.loadFrames++;
+	const float target = r_vkGIAutoMs.GetFloat();
+	if ( vkgi.loadMs > target * 0.9f ) {
+		if ( vkgi.load < 2 && vkgi.loadFrames > 15 ) {
+			vkgi.load++;
+			vkgi.loadFrames = 0;
+		} else if ( vkgi.load == 2 ) {
+			vkgi.loadFrames = 0;
+		}
+	} else if ( vkgi.loadMs > target * 0.7f ) {
+		vkgi.loadFrames = Min( vkgi.loadFrames, 16 );	// in between nothing changes, so it doesn't swing
+	} else if ( vkgi.load > 0 && vkgi.loadFrames > 120 ) {
+		vkgi.load--;
+		vkgi.loadFrames = 0;
+	}
+}
+
+// the world boxes of lights that were switched, changed their brightness or moved within the last frames
+static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
+	const uint64_t frame = vkr.frameSerial;
+	const uint64_t settle = 40;		// frames a change keeps its surroundings in the fast lane: ten rounds of the 4 probe cascades
+	for ( int i = 0; i < in.numLights + in.numWorldLights; i++ ) {
+		const vkGpuLight_t &l = in.lightList[i];
+		if ( !l.pad ) {
+			continue;	// sparks and embers: too many, too short
+		}
+		const idVec3 color( l.color[0], l.color[1], l.color[2] );
+		const idVec3 origin( l.origin[0], l.origin[1], l.origin[2] );
+		std::unordered_map<uint32_t, vkGITrackedLight_t>::iterator it = vkgi.trackedLights.find( l.pad );
+		if ( it == vkgi.trackedLights.end() ) {
+			vkGITrackedLight_t t;
+			t.color = color;
+			t.origin = origin;
+			t.bounds = in.bounds[i];
+			t.seen = t.changed = frame;
+			vkgi.trackedLights[l.pad] = t;
+			continue;
+		}
+		vkGITrackedLight_t &t = it->second;
+		t.seen = frame;
+		const float largest = Max( Max( Max( color.x, t.color.x ), Max( color.y, t.color.y ) ), Max( color.z, t.color.z ) );
+		const idVec3 apart = color - t.color;
+		const float difference = Max( idMath::Fabs( apart.x ), Max( idMath::Fabs( apart.y ), idMath::Fabs( apart.z ) ) );
+		if ( difference > largest * 0.1f || ( origin - t.origin ).LengthSqr() > 4.0f ) {
+			t.color = color;
+			t.origin = origin;
+			t.changed = frame;
+		}
+		t.bounds = in.bounds[i];
+	}
+	uint32_t count = 0;
+	for ( std::unordered_map<uint32_t, vkGITrackedLight_t>::iterator it = vkgi.trackedLights.begin(); it != vkgi.trackedLights.end(); ) {
+		vkGITrackedLight_t &t = it->second;
+		if ( t.seen + 1 == frame ) {
+			t.changed = frame;		// it just went out
+		}
+		if ( t.changed + settle < frame ) {
+			if ( t.seen != frame ) {
+				it = vkgi.trackedLights.erase( it );
+			} else {
+				++it;
+			}
+			continue;
+		}
+		if ( count < (uint32_t)VK_GI_MAX_CHANGED ) {
+			memcpy( c.changedMins[count], t.bounds.mins, sizeof( c.changedMins[count] ) );
+			memcpy( c.changedMaxs[count], t.bounds.maxs, sizeof( c.changedMaxs[count] ) );
+			count++;
+		} else {
+			// no box left: the last one grows
+			for ( int a = 0; a < 3; a++ ) {
+				c.changedMins[count - 1][a] = Min( c.changedMins[count - 1][a], t.bounds.mins[a] );
+				c.changedMaxs[count - 1][a] = Max( c.changedMaxs[count - 1][a], t.bounds.maxs[a] );
+			}
+		}
+		++it;
+	}
+	c.changedCount[0] = count;
+}
+// End of Code Modification - Lumen GI ///////////////////////////////////////////////////////////////////
+
 // binding sets made for other resources are dropped
 static void VK_GI_CheckSetKey( void ) {
-	const void *key[24] = {
+	const void *key[sizeof( vkgi.setKey ) / sizeof( vkgi.setKey[0] )] = {	// Code Modification - Swapped Histories: was [25]
 		vkgi.lightingConstants, vkgi.lights, vkgi.lightBounds.Get(), vkgi.grid.Get(), vkgi.probeIrradiance.Get(),
-		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(),
+		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(), VK_VisBuffer_HZB(),
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ),
 		VK_Material_GBuffer( VK_GBUFFER_MOTION ), VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
 		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), VK_Scene_Surfaces(),
-		NULL, NULL, NULL, NULL };
+		vkgi.spAtlas.Get(), vkgi.reference.Get(), vkgi.litImage, vkgi.spRays.Get(), vkgi.spDepth.Get(),	// Code Modification - Lumen GI: + these four
+		VK_Gas_FogKey() };	// Code Modification - Volumetric Gas
 	if ( memcmp( key, vkgi.setKey, sizeof( key ) ) ) {
 		memcpy( vkgi.setKey, key, sizeof( key ) );
 		VK_GI_ForgetSets();
@@ -759,7 +1263,31 @@ typedef struct {
 
 static vkGIFrameSets_t vkgiSets;
 
+// Code Modification - Lumen GI: r_vkPassTimes and the benchmark show the steps inside the two GI passes. The timers are
+// taken on the main thread (VK_GI_AddPasses) because the passes are recorded on workers; none while nobody measures
+static const char *const vk_giStepNames[GIP_COUNT] = {
+	"  GI light grid", "  GI volume rays", NULL, "  GI cache shading", "  GI volume update",
+	"  GI gather rays", NULL, NULL, "  GI pixel history", "  fog lighting", NULL, NULL,
+	"  GI depth pyramid", "  GI probe placement", "  GI extra probes", "  GI probe rays",
+	"  GI probe filter 1", "  GI probe filter 2", "  GI probes to pixels", NULL, NULL, "  GI probe rays, screen", "  GI probe rays, world", "  GI probe blend", "  GI fast gather rays" };
+static int vkgiSpans[GIP_COUNT];
+
+class vkGIStepTimer {
+public:
+	vkGIStepTimer( nvrhi::ICommandList *cmd, int pass ) : list( cmd ), span( vkgiSpans[pass] ) {
+		VK_Graph_BeginSpan( list, span );
+	}
+	~vkGIStepTimer() {
+		VK_Graph_EndSpan( list, span );
+	}
+private:
+	nvrhi::ICommandList *	list;
+	int						span;
+};
+// End of Code Modification - Lumen GI
+
 static void VK_GI_Dispatch( nvrhi::ICommandList *cmd, int pass, uint32_t x, uint32_t y, uint32_t z ) {
+	vkGIStepTimer timer( cmd, pass );	// Code Modification - Lumen GI
 	nvrhi::ComputeState state;
 	state.pipeline = vkgi.passes[pass].pipeline;
 	state.bindings = { vkgiSets.sets[pass] };
@@ -793,12 +1321,15 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 		// the shading list holds this frame's probe hits and the gather requests of the views since the
 		// last shading
 		VK_GI_Dispatch( cmd, GIP_ARGS, 1, 1, 1 );
-		nvrhi::ComputeState state;
-		state.pipeline = vkgi.passes[GIP_SHADE].pipeline;
-		state.bindings = { vkgiSets.sets[GIP_SHADE], VK_BindlessTable() };
-		state.indirectParams = vkgi.cacheArgs;
-		cmd->setComputeState( state );
-		cmd->dispatchIndirect( 0 );
+		{
+			vkGIStepTimer timer( cmd, GIP_SHADE );	// Code Modification - Lumen GI
+			nvrhi::ComputeState state;
+			state.pipeline = vkgi.passes[GIP_SHADE].pipeline;
+			state.bindings = { vkgiSets.sets[GIP_SHADE], VK_BindlessTable() };
+			state.indirectParams = vkgi.cacheArgs;
+			cmd->setComputeState( state );
+			cmd->dispatchIndirect( 0 );
+		}
 		cmd->clearBufferUInt( vkgi.cacheCounter, 0 );
 		if ( vkgi.updatedCascade >= 0 ) {
 			VK_GI_Dispatch( cmd, GIP_UPDATE, probes, 1, 1 );
@@ -809,6 +1340,7 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 		VK_GI_Dispatch( cmd, GIP_FOG_INJECT, ( vkgi.fogSize[0] + 3 ) / 4, ( vkgi.fogSize[1] + 3 ) / 4, ( vkgi.fogSize[2] + 3 ) / 4 );
 		VK_GI_Dispatch( cmd, GIP_FOG_INTEGRATE, ( vkgi.fogSize[0] + 7 ) / 8, ( vkgi.fogSize[1] + 7 ) / 8, 1 );
 		if ( vkgi.historyView ) {
+			if ( !vkgi.swapPending )	// Code Modification - Swapped Histories
 			cmd->copyTexture( vkgi.froxelHistory, nvrhi::TextureSlice(), vkgi.froxels, nvrhi::TextureSlice() );
 		}
 	}
@@ -821,13 +1353,90 @@ static void VK_GI_WorldPass( nvrhi::ICommandList *cmd, void * ) {
 	// End of Code Modification - Vulkan Renderer Particles
 }
 
+// Code Modification - Lumen GI
+static void VK_GI_ProbePasses( nvrhi::ICommandList *cmd ) {
+	const uint32_t tilesX = (uint32_t)vkgi.spGrid[0], tilesY = (uint32_t)vkgi.spGrid[1], rows = (uint32_t)vkgi.spGridRows;
+	cmd->clearBufferUInt( vkgi.spCounter, 0 );
+	if ( vkgi.frameConstants.spParams[2] & VK_SPF_SCREEN_TRACE ) {
+		VK_GI_Dispatch( cmd, GIP_SP_DEPTH, ( vkgi.renderWidth + 15 ) / 16, ( vkgi.renderHeight + 15 ) / 16, 1 );
+	}
+	VK_GI_Dispatch( cmd, GIP_SP_PLACE, ( tilesX + 7 ) / 8, ( tilesY + 7 ) / 8, 1 );
+	VK_GI_Dispatch( cmd, GIP_SP_ADAPTIVE, ( tilesX + 7 ) / 8, ( tilesY + 7 ) / 8, 1 );
+	if ( vkgi.compact ) {
+		const uint32_t none[4] = { 0, 1, 1, 0 };
+		cmd->writeBuffer( vkgi.spWorldArgs, none, sizeof( none ) );
+		VK_GI_Dispatch( cmd, GIP_SP_AIM, tilesX, rows, 1 );
+		{
+			vkGIStepTimer timer( cmd, GIP_SP_WORLD );
+			nvrhi::ComputeState state;
+			state.pipeline = vkgi.passes[GIP_SP_WORLD].pipeline;
+			state.bindings = { vkgiSets.sets[GIP_SP_WORLD], VK_BindlessTable() };
+			state.indirectParams = vkgi.spWorldArgs;
+			cmd->setComputeState( state );
+			cmd->dispatchIndirect( 0 );
+		}
+		VK_GI_Dispatch( cmd, GIP_SP_BLEND, tilesX, rows, 1 );
+	} else {
+		VK_GI_Dispatch( cmd, GIP_SP_TRACE, tilesX, rows, 1 );
+	}
+	for ( uint32_t i = 0; i < 2; i++ ) {
+		const int pass = i == 0 ? GIP_SP_FILTER1 : GIP_SP_FILTER2;
+		const uint32_t push[4] = { i, 0, 0, 0 };
+		vkGIStepTimer timer( cmd, pass );
+		nvrhi::ComputeState state;
+		state.pipeline = vkgi.passes[pass].pipeline;
+		state.bindings = { vkgiSets.sets[pass] };
+		cmd->setComputeState( state );
+		cmd->setPushConstants( push, sizeof( push ) );
+		cmd->dispatch( tilesX, rows );
+	}
+	if ( !vkgi.referenceActive ) {	// the reference has written its result there
+		VK_GI_Dispatch( cmd, GIP_SP_INTEGRATE, ( vkgi.gatherWidth + 7 ) / 8, ( vkgi.gatherHeight + 7 ) / 8, 1 );
+	}
+	if ( vkgi.historyView && !vkgi.swapPending ) {	// Code Modification - Swapped Histories: + swapPending
+		cmd->copyTexture( vkgi.spOldAtlas, nvrhi::TextureSlice(), vkgi.spAtlas, nvrhi::TextureSlice() );
+		cmd->copyBuffer( vkgi.spOldProbes, 0, vkgi.spProbes, 0, vkgi.spProbes->getDesc().byteSize );
+		cmd->copyBuffer( vkgi.spOldTiles, 0, vkgi.spTiles, 0, vkgi.spTiles->getDesc().byteSize );
+	}
+}
+
+static void VK_GI_DebugPass( nvrhi::ICommandList *cmd, void * ) {
+	const uint32_t push[4] = { (uint32_t)vkgi.showMode, 0, 0, 0 };
+	nvrhi::ComputeState state;
+	state.pipeline = vkgi.passes[GIP_DEBUG].pipeline;
+	state.bindings = { vkgiSets.sets[GIP_DEBUG] };
+	cmd->setComputeState( state );
+	cmd->setPushConstants( push, sizeof( push ) );
+	cmd->dispatch( ( vkgi.renderWidth + 7 ) / 8, ( vkgi.renderHeight + 7 ) / 8 );
+}
+// End of Code Modification - Lumen GI
+
 // the view passes: final gather, denoise, resolve
 static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * ) {
 	uint32_t gx = ( vkgi.gatherWidth + 7 ) / 8, gy = ( vkgi.gatherHeight + 7 ) / 8;
-	VK_GI_Dispatch( cmd, GIP_GATHER, gx, gy, 1 );
-	if ( r_vkGIDenoise.GetBool() ) {
-		int32_t horizontal[4] = { 1, 0, 0, 0 };
-		int32_t vertical[4] = { 0, 1, 0, 0 };
+	// Code Modification - Lumen GI: the screen probes or the reference take the place of the gather and its blur
+	if ( vkgi.referenceActive ) {
+		VK_GI_Dispatch( cmd, GIP_REFERENCE, gx, gy, 1 );
+	}
+	if ( vkgi.mode == 1 ) {
+		VK_GI_ProbePasses( cmd );
+	// Code Modification - Fast GI
+	} else if ( vkgi.mode == 2 && !vkgi.referenceActive ) {
+		if ( vkgi.frameConstants.spParams[2] & VK_SPF_SCREEN_TRACE ) {
+			VK_GI_Dispatch( cmd, GIP_SP_DEPTH, ( vkgi.renderWidth + 15 ) / 16, ( vkgi.renderHeight + 15 ) / 16, 1 );
+		}
+		VK_GI_Dispatch( cmd, GIP_FAST_GATHER, gx, gy, 1 );
+	// End of Code Modification - Fast GI
+	} else if ( !vkgi.referenceActive ) {
+		VK_GI_Dispatch( cmd, GIP_GATHER, gx, gy, 1 );
+	}
+	if ( r_vkGIDenoise.GetBool() && vkgi.mode != 1 && !vkgi.referenceActive ) {
+	// End of Code Modification - Lumen GI
+		// Code Modification - Fast GI: twice, the second time with wider steps: few rays need more neighbors, and at a 16th
+		// of the pixels both rounds together cost less than one of mode 0
+		for ( int32_t step = 1; step <= ( vkgi.mode == 2 ? 2 : 1 ); step++ ) {
+		int32_t horizontal[4] = { step, 0, 0, 0 };
+		int32_t vertical[4] = { 0, step, 0, 0 };
 		nvrhi::ComputeState state;
 		state.pipeline = vkgi.passes[GIP_DENOISE_H].pipeline;
 		state.bindings = { vkgiSets.sets[GIP_DENOISE_H] };
@@ -839,12 +1448,15 @@ static void VK_GI_GatherPass( nvrhi::ICommandList *cmd, void * ) {
 		cmd->setComputeState( state );
 		cmd->setPushConstants( vertical, sizeof( vertical ) );
 		cmd->dispatch( gx, gy );
+		}
+		// End of Code Modification - Fast GI
 	}
 	VK_GI_Dispatch( cmd, GIP_RESOLVE, gx, gy, 1 );
 	if ( vkgi.historyView ) {
 		for ( int i = 0; i < 3; i++ ) {
 			cmd->copyTexture( vkgi.history[i], nvrhi::TextureSlice(), vkgi.irradiance[i], nvrhi::TextureSlice() );
 		}
+		if ( !vkgi.swapPending )	// Code Modification - Swapped Histories
 		cmd->copyTexture( vkgi.historyCount, nvrhi::TextureSlice(), vkgi.count, nvrhi::TextureSlice() );
 		cmd->copyTexture( vkgi.historyGuide, nvrhi::TextureSlice(), vkgi.guide, nvrhi::TextureSlice() );
 	}
@@ -978,7 +1590,30 @@ float VK_GI_ParticleLightMin( void ) {
 }
 // End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
+// Code Modification - Swapped Histories: what the last main view made was copied into the textures the next one reads as its
+// history. Instead the two change places, and with them the binding sets, so none is made again. The resolved irradiance
+// and its guide are still copied: the lighting and the reflections hold on to those.
+static void VK_GI_SwapHistories( void ) {
+	std::swap( vkgi.froxels, vkgi.froxelHistory );
+	std::swap( vkgi.count, vkgi.historyCount );
+	std::swap( vkgi.spAtlas, vkgi.spOldAtlas );
+	std::swap( vkgi.spProbes, vkgi.spOldProbes );
+	std::swap( vkgi.spTiles, vkgi.spOldTiles );
+	std::swap( vkgi.setKey, vkgi.otherSetKey );
+	for ( int p = 0; p < GIP_COUNT; p++ ) {
+		std::swap( vkgi.passes[p].sets, vkgi.passes[p].otherSets );
+		std::swap( vkgi.passes[p].setTlas, vkgi.passes[p].otherSetTlas );
+	}
+}
+// End of Code Modification - Swapped Histories
+
 int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
+	// Code Modification - Swapped Histories: the passes of the view before have been recorded by now
+	if ( vkgi.swapPending ) {
+		vkgi.swapPending = false;
+		VK_GI_SwapHistories();
+	}
+	// End of Code Modification - Swapped Histories
 	vkgi.giActive = vkgi.fogActive = false;
 	// Code Modification - Vulkan Renderer Particles: no lit particles unless this view runs the world pass
 	vkgi.particlePlaces.clear();
@@ -999,12 +1634,38 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		return -1;
 	}
 	VK_GI_EnsureTargets();
-	VK_GI_EnsureWorld( in.numLights );
+	// Code Modification - Lumen GI
+	VK_GI_EnsureWorld( in.numLights + in.numWorldLights );
+	vkgi.mode = gi ? r_vkGIMode.GetInteger() : 0;
+	vkgi.referenceActive = gi && r_vkGIReference.GetBool() && VK_Backend_IsHistoryView();
+	vkgi.showMode = gi && VK_Backend_IsHistoryView() ? r_vkShowGI.GetInteger() : 0;
+	vkgi.litImage = in.litImage;
+	vkgi.compact = vkgi.mode == 1 && r_vkGICompact.GetBool();
+	if ( VK_Backend_IsHistoryView() ) {
+		VK_GI_UpdateLoad();
+	}
+	if ( vkgi.mode >= 1 ) {
+		VK_GI_EnsurePyramid();	// Code Modification - Fast GI
+	}
+	if ( vkgi.mode == 1 || vkgi.showMode > 0 ) {
+		VK_GI_EnsureProbes();
+	}
+	if ( vkgi.referenceActive ) {
+		const uint64_t bytes = (uint64_t)vkgi.guide->getDesc().width * vkgi.guide->getDesc().height * VK_SP_SH;
+		if ( !vkgi.reference || vkgi.reference->getDesc().byteSize != bytes ) {
+			vkgi.reference = VK_GI_Buffer( "GI reference", bytes, VK_SP_SH );
+			vkgi.referenceFrames = 0;
+		}
+	} else {
+		vkgi.reference = nullptr;	// 25 MB at 1080p
+		vkgi.referenceFrames = 0;
+	}
+	// End of Code Modification - Lumen GI
 
 	vkgi.lightingConstants = in.lightingConstants;
 	vkgi.lights = in.lights;
 	vkgi.tlas = in.tlas;
-	vkgi.bounds.assign( in.bounds, in.bounds + in.numLights );
+	vkgi.bounds.assign( in.bounds, in.bounds + in.numLights + in.numWorldLights );	// Code Modification - Lumen GI: + numWorldLights
 	vkgi.renderWidth = in.renderWidth;
 	vkgi.renderHeight = in.renderHeight;
 	int scale = vkgi.gatherScale;
@@ -1026,6 +1687,9 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 
 	vkGIConstants_t &c = vkgi.frameConstants;
 	memset( &c, 0, sizeof( c ) );
+	const uint64_t decals = VK_Decals_RayAddress();
+	c.decals[0] = (uint32_t)decals;
+	c.decals[1] = (uint32_t)( decals >> 32 );
 	// light grid
 	float cell = r_vkGIGridCell.GetFloat();
 	for ( int i = 0; i < vkgi.gridCascades; i++ ) {
@@ -1070,15 +1734,83 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	c.cacheParams2[2] = 0.5f;	// share of an entry's old radiance kept when it is shaded again
 	c.cacheParams2[3] = r_vkGIBounce.GetFloat();
 	c.cacheParams3[0] = (uint32_t)Max( 0, r_vkGICacheLights.GetInteger() );
+	// Code Modification - Lumen GI
+	c.cacheParams3[2] = VK_RT_MASK_SHADOW | VK_RT_MASK_VISIBLE;	// RT_MASK_GI
+	c.cacheParams3[3] = VK_RT_MASK_SHADOW;
+	if ( vkgi.mode >= 1 ) {
+		c.cacheParams3[1] = VK_GIF_BEST_LIGHTS | ( vkgi.referenceActive ? 0 : VK_GIF_CLAMP )
+			| ( r_vkGIReact.GetBool() ? VK_GIF_REFRESH : 0 ) | ( r_vkGIRelocate.GetBool() ? VK_GIF_RELOCATE : 0 );
+		if ( r_vkGIReact.GetBool() && vkgi.historyView ) {
+			VK_GI_TrackLights( in, c );
+		}
+		if ( r_vkGIQuality.GetInteger() == 0 || vkgi.load >= 2 ) {
+			c.cacheParams[1] = Min( c.cacheParams[1], 16384u );
+		}
+		// what a frame leaves to the next ones
+		const uint32_t rays = r_vkGIRayShare.GetInteger() >= 4 ? 4 : ( r_vkGIRayShare.GetInteger() >= 2 ? 2 : 1 );
+		const uint32_t volumes = r_vkGIVolumeShare.GetInteger() >= 4 ? 4 : ( r_vkGIVolumeShare.GetInteger() >= 2 ? 2 : 1 );
+		c.spParams3[0] = vkgi.load > 0 ? 4 : rays;
+		c.spParams3[1] = vkgi.load > 0 ? 4 : volumes;
+		c.spParams3[2] = (uint32_t)( vkr.frameSerial / (uint64_t)vkgi.probeCascades );
+	}
+	c.cacheParams3[1] |= r_vkGILateTextures.GetBool() ? VK_GIF_LATE_TEXTURES : 0;	// Code Modification - Late Textures
+	c.cacheParams3[1] |= vkgi.mode == 2 ? VK_GIF_ONE_RAY : 0;	// Code Modification - Fast GI
+	if ( view->giSurroundings ) {
+		c.gridParams[3] = (uint32_t)in.numWorldLights;
+		c.cacheParams3[1] |= VK_GIF_WORLD | ( VK_Scene_HasScreens() ? VK_GIF_SCREENS : 0 );	// Code Modification - Glowing Screens: + GIF_SCREENS
+		c.cacheParams3[2] = VK_RT_MASK_GI_WORLD;
+		c.cacheParams3[3] = VK_RT_MASK_SHADOW | VK_RT_MASK_GI_SHADOW;
+	}
+	if ( vkgi.mode == 1 || vkgi.showMode > 0 ) {
+		const int side = vkgi.spSide;
+		vkgi.spGrid[0] = ( in.renderWidth + side - 1 ) / side;
+		vkgi.spGrid[1] = ( in.renderHeight + side - 1 ) / side;
+		vkgi.spGridRows = Min( vkgi.spRows, vkgi.spGrid[1] + (int)idMath::Ceil( vkgi.spGrid[1] * vk_spExtra[r_vkGIQuality.GetInteger()] ) );
+		c.spGrid[0] = (uint32_t)vkgi.spGrid[0];
+		c.spGrid[1] = (uint32_t)vkgi.spGrid[1];
+		c.spGrid[2] = (uint32_t)side;
+		c.spGrid[3] = (uint32_t)( vkgi.spGrid[0] * ( vkgi.spGridRows - vkgi.spGrid[1] ) );
+		// the R2 sequence covers the tile evenly in any number of frames
+		const double turn = (double)( vkr.frameSerial & 4095 );
+		c.spParams[0] = (uint32_t)( ( turn * 0.7548776662 - floor( turn * 0.7548776662 ) ) * side );
+		c.spParams[1] = (uint32_t)( ( turn * 0.5698402910 - floor( turn * 0.5698402910 ) ) * side );
+		c.spParams[2] = ( history && vkgi.haveProbeHistory && vkgi.historyGrid[0] == vkgi.spGrid[0] && vkgi.historyGrid[1] == vkgi.spGrid[1]
+				&& vkgi.historyGrid[2] == side && r_vkGITemporal.GetBool() ? VK_SPF_HISTORY : 0 )
+			| ( r_vkGIProbeFilter.GetBool() ? VK_SPF_FILTER : 0 )
+			| ( r_vkGIImportance.GetBool() ? VK_SPF_IMPORTANCE : 0 );
+		c.spParams[3] = (uint32_t)r_vkGIProbeFrames.GetInteger();
+	}
+	// Code Modification - Fast GI: + mode 2
+	if ( vkgi.mode >= 1 ) {
+		c.spParams[2] |= r_vkGIScreenTrace.GetBool() ? VK_SPF_SCREEN_TRACE : 0;
+		c.spParams2[0] = 256.0f;	// screen trace: distance, steps, thickness (like r_vkSSRThickness)
+		c.spParams2[1] = 32.0f;
+		c.spParams2[2] = 8.0f;
+		c.spParams2[3] = Min( r_vkGIProbeReach.GetFloat(), r_vkGIRayLength.GetFloat() );
+	}
+	// End of Code Modification - Fast GI
+	if ( vkgi.referenceActive ) {
+		// not the view projection: temporal antialiasing moves that every frame
+		if ( !history || vkgi.referenceOrigin != origin || vkgi.referenceAxis != view->renderView.viewaxis || vkgi.referenceFov != view->renderView.fov_x ) {
+			vkgi.referenceFrames = 0;
+		}
+		vkgi.referenceOrigin = origin;
+		vkgi.referenceAxis = view->renderView.viewaxis;
+		vkgi.referenceFov = view->renderView.fov_x;
+		c.refParams[0] = 4;
+		c.refParams[1] = vkgi.referenceFrames++;
+		c.refParams[2] = 5;
+	}
+	// End of Code Modification - Lumen GI
 	// gather
 	c.gatherParams[0] = (uint32_t)vkgi.gatherWidth;
 	c.gatherParams[1] = (uint32_t)vkgi.gatherHeight;
 	c.gatherParams[2] = (uint32_t)scale;
-	c.gatherParams[3] = ( history && vkgi.haveHistory && r_vkGITemporal.GetBool() ? VK_GI_GATHER_HISTORY : 0 )
+	c.gatherParams[3] = ( history && vkgi.haveHistory && r_vkGITemporal.GetBool() && !vkgi.referenceActive ? VK_GI_GATHER_HISTORY : 0 )	// Code Modification - Lumen GI: + referenceActive
 		| ( vkgi.cascadeUpdates >= vkgi.probeCascades ? VK_GI_GATHER_VOLUMES : 0 );
 	c.gatherParams2[0] = r_vkGIRayLength.GetFloat();
 	c.gatherParams2[1] = r_vkGIIntensity.GetFloat();
-	c.gatherParams2[2] = (float)r_vkGIMaxFrames.GetInteger();
+	c.gatherParams2[2] = (float)r_vkGIMaxFrames.GetInteger() * ( vkgi.mode == 2 ? 2.0f : 1.0f );	// Code Modification - Fast GI: * 2, for its fewer rays
 	c.gatherParams2[3] = 0.05f;	// depth difference, relative to the view distance, that separates surfaces
 	memcpy( c.prevViewProj, history && vkgi.havePrevViewProj ? vkgi.prevViewProj : viewProj, sizeof( c.prevViewProj ) );
 	// fog
@@ -1094,13 +1826,47 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 		| ( in.tlasReal && in.shadows ? VK_FOG_SHADOWS : 0 );
 	c.fogParams2[0] = r_vkFogAmbient.GetFloat();
 	c.fogParams2[1] = fogHistory;
-	c.fogParams2[2] = ( c.fogGrid[3] & VK_FOG_HISTORY ) ? VK_GI_Halton2( (uint32_t)( vkr.frameSerial & 15 ) + 1 ) : 0.5f;
+	uint32_t jitterIndex = (uint32_t)( vkr.frameSerial & 15 );
+	if ( ( c.fogGrid[3] & VK_FOG_HISTORY ) && r_vkFogInterleave.GetBool() ) {
+		c.fogGrid[3] |= VK_FOG_HALF | ( ( vkr.frameSerial & 1 ) ? VK_FOG_OTHER_HALF : 0 );
+		c.fogParams2[1] = fogHistory * fogHistory;	// a froxel gets new light half as often: twice the share, so it follows as fast
+		jitterIndex = (uint32_t)( ( vkr.frameSerial >> 1 ) & 15 );	// or each half would only ever see half of the offsets
+	}
+	c.fogParams2[2] = ( c.fogGrid[3] & VK_FOG_HISTORY ) ? VK_GI_Halton2( jitterIndex + 1 ) : 0.5f;
 	c.fogParams2[3] = (float)Max( 0, r_vkFogShadowedLights.GetInteger() );
+	// the HZB is only built for the history view
+	int hzb[3];
+	VK_VisBuffer_HzbSize( hzb );
+	if ( r_vkFogSkipHidden.GetBool() && VK_Backend_IsHistoryView() && VK_VisBuffer_HasView() ) {
+		c.fogHidden[0] = (float)hzb[0] / vkgi.fogSize[0];
+		c.fogHidden[1] = (float)hzb[1] / vkgi.fogSize[1];
+		// VK_ViewProjection: depth = ( 0.5 * p14 - 0.5 * p10 * w + 0.5 * w ) / w
+		c.fogHidden[2] = 0.5f * view->projectionMatrix[14];
+		c.fogHidden[3] = 0.5f * view->projectionMatrix[10] - 0.5f;
+		// the five froxels a test looks at span about two texels of this level, so it reads nine at most
+		const float texels = 5.0f * Max( c.fogHidden[0], c.fogHidden[1] );
+		int level = 0;
+		while ( level < hzb[2] - 1 && texels > (float)( 2 << level ) ) {
+			level++;
+		}
+		c.fogHzb[0] = level;
+		c.fogHzb[1] = Max( 1, hzb[0] >> level ) - 1;
+		c.fogHzb[2] = Max( 1, hzb[1] >> level ) - 1;
+		c.fogHzb[3] = 1;
+	}
 
 	vkgi.giActive = gi;
 	vkgi.fogActive = fog;
 	VK_GI_CollectParticles( view );	// Code Modification - Vulkan Renderer Particles
 	for ( int p = 0; p < GIP_COUNT; p++ ) {
+		// Code Modification - Lumen GI
+		const bool runs = VK_GI_PassNeeded( p ) && !( p == GIP_GATHER && vkgi.mode != 0 ) && !( p == GIP_FOG_INJECT && !fog );
+		vkgiSpans[p] = runs && vkgi.historyView && vk_giStepNames[p] ? VK_Graph_TakeDetailSpan( vk_giStepNames[p] ) : -1;
+		if ( !VK_GI_PassNeeded( p ) ) {
+			vkgiSets.sets[p] = NULL;
+			continue;
+		}
+		// End of Code Modification - Lumen GI
 		vkgiSets.sets[p] = VK_GI_Set( p, in.tlas );
 		if ( !vkgiSets.sets[p] ) {
 			vkgi.giActive = vkgi.fogActive = false;
@@ -1124,12 +1890,19 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	}
 
 	if ( vkgi.historyView ) {
+		vkgi.swapPending = r_vkSwapHistory.GetBool();	// Code Modification - Swapped Histories
 		vkgi.lastHistorySerial = vkr.frameSerial;
 		vkgi.historyWidth = in.renderWidth;
 		vkgi.historyHeight = in.renderHeight;
 		memcpy( vkgi.prevViewProj, viewProj, sizeof( vkgi.prevViewProj ) );
 		vkgi.havePrevViewProj = true;
 		vkgi.haveHistory = gi;
+		// Code Modification - Lumen GI
+		vkgi.haveProbeHistory = vkgi.mode == 1;
+		vkgi.historyGrid[0] = vkgi.spGrid[0];
+		vkgi.historyGrid[1] = vkgi.spGrid[1];
+		vkgi.historyGrid[2] = vkgi.spSide;
+		// End of Code Modification - Lumen GI
 		vkgi.haveFogHistory = fog;
 		if ( vkgi.updatedCascade >= 0 ) {
 			vkgi.cascadeUpdates++;
@@ -1141,6 +1914,22 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 bool VK_GI_Active( void ) {
 	return vkgi.giActive;
 }
+
+// Code Modification - Lumen GI
+void VK_GI_AddDebugPass( void ) {
+	if ( vkgi.giActive && vkgi.showMode > 0 ) {
+		VK_Graph_AddPass( "show GI", VKQ_GRAPHICS, VK_GI_DebugPass, NULL );
+	}
+}
+
+int VK_GI_Load( void ) {
+	return vkgi.load;
+}
+
+int VK_GI_Mode( void ) {
+	return vkgi.giActive ? vkgi.mode : 0;
+}
+// End of Code Modification - Lumen GI
 
 // 0..2: the resolved SH of red, green, blue, 3: the gather guide
 nvrhi::ITexture *VK_GI_Irradiance( int channel ) {

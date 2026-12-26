@@ -965,6 +965,26 @@ void StudioFxEditor_Draw( void ) {
 		}
 	}
 
+	// Code Modification - Studio GPU Effects: the Vulkan renderer's embers and sparks get their own page
+	bool gpuPage = false;
+	if ( ImGui::BeginTabBar( "##fxpages" ) ) {
+		if ( ImGui::BeginTabItem( "Particles" ) ) {
+			ImGui::EndTabItem();
+		}
+		if ( ImGui::BeginTabItem( "GPU Embers & Sparks" ) ) {
+			gpuPage = true;
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+	if ( gpuPage ) {
+		StudioGpuFx_DrawPage();
+		DrawPopups( decl );
+		ImGui::End();
+		return;
+	}
+	// End of Code Modification - Studio GPU Effects
+
 	DrawToolbarRow( decl );
 	ImGui::Separator();
 

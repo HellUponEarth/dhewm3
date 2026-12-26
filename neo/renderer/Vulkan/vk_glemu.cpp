@@ -39,6 +39,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
+#include <vector>
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -115,6 +116,7 @@ typedef struct {
 
 	GLint					minFilter, magFilter, wrapS, wrapT;
 	float					anisotropy;
+	float	average[4];		// Code Modification - Glowing Screens: mean colour of the picture, all 0 = not known
 } vkTexObj_t;
 
 typedef struct {
@@ -126,6 +128,14 @@ static idList<vkTexObj_t *>	vkTextures;		// indexed by GL name, 0 is unused
 static idList<int>			vkFreeNames;
 static idList<int>			vkFreeSlots;
 static idList<vkPendingSlot_t> vkPendingSlots;
+// Code Modification - Texture Lifetime: textures that were replaced or deleted, until no frame reads them
+typedef struct {
+	nvrhi::TextureHandle	tex;
+	uint64_t				serial;			// let go once this frame finished
+} vkPendingTexture_t;
+static std::vector<vkPendingTexture_t>	vkPendingTextures;
+// End of Code Modification - Texture Lifetime
+static std::vector<nvrhi::ITexture *> vkSlotTextures;	// Code Modification - Opacity Micromaps: bindless slot -> what it shows
 static int					vkNextSlot;
 static int					vkTableCapacity;
 
@@ -201,7 +211,36 @@ static void VK_ReleaseSlot( int slot, uint64_t usedSerial ) {
 	vkPendingSlots.Append( p );
 }
 
+// Code Modification - Texture Lifetime: shaders reach these textures through the bindless table, and NVRHI does not know
+// which entries of a table a command list reads. It freed the memory of a replaced texture at once, although frames in
+// flight still sampled it, or even the frame being recorded: a security camera that sees its own monitor draws it with
+// the placeholder of "textures/dynamic/camera1", then the capture of that view gives the image its real size. The graphics
+// card then read unmapped memory and the device was lost. Costs the memory of a replaced texture for up to
+// VK_MAX_FRAMES frames more.
+static void VK_ReleaseTexture( nvrhi::TextureHandle &tex, uint64_t usedSerial ) {
+	if ( tex && usedSerial > vkr.completedSerial ) {
+		vkPendingTexture_t p;
+		p.tex = tex;
+		p.serial = usedSerial;
+		vkPendingTextures.push_back( p );
+	}
+	tex = nullptr;
+}
+// End of Code Modification - Texture Lifetime
+
 void VK_GLEmu_FrameFinished( uint64_t completedSerial ) {
+	// Code Modification - Texture Lifetime
+	size_t kept = 0;
+	for ( size_t i = 0; i < vkPendingTextures.size(); i++ ) {
+		if ( vkPendingTextures[i].serial > completedSerial ) {
+			if ( kept != i ) {
+				vkPendingTextures[kept] = vkPendingTextures[i];
+			}
+			kept++;
+		}
+	}
+	vkPendingTextures.resize( kept );
+	// End of Code Modification - Texture Lifetime
 	for ( int i = 0; i < vkPendingSlots.Num(); i++ ) {
 		if ( vkPendingSlots[i].serial <= completedSerial ) {
 			vkFreeSlots.Append( vkPendingSlots[i].slot );
@@ -324,7 +363,8 @@ static bool VK_DefineTexture( vkTexObj_t *obj, GLenum target, const vkFormatInfo
 		common->Warning( "Vulkan: couldn't create a %d x %d texture", w0, h0 );
 		return false;
 	}
-	obj->tex = tex;		// the old texture stays alive until the command lists that use it finished
+	VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+	obj->tex = tex;
 	obj->target = objTarget;
 	obj->format = fmt.format;
 	obj->mapping = fmt.mapping;
@@ -346,6 +386,16 @@ int VK_GLEmu_TextureSlot( unsigned int texnum ) {
 	}
 	return vkTextures[texnum]->slot;
 }
+
+// Code Modification - Glowing Screens
+void VK_GLEmu_AverageColor( unsigned int texnum, float color[4] ) {
+	const vkTexObj_t *obj = texnum > 0 && texnum < (unsigned int)vkTextures.Num() ? vkTextures[texnum] : NULL;
+	const bool known = obj && ( obj->average[0] != 0.0f || obj->average[1] != 0.0f || obj->average[2] != 0.0f || obj->average[3] != 0.0f );
+	for ( int c = 0; c < 4; c++ ) {
+		color[c] = known ? obj->average[c] : ( c == 3 ? 1.0f : 0.5f );
+	}
+}
+// End of Code Modification - Glowing Screens
 // End of Code Modification - Texture Streaming
 
 static float VK_HalfToFloat( unsigned short h ) {
@@ -391,6 +441,13 @@ static void VK_ConvertPixels( byte *out, const void *pixels, int w, int h, int d
 	int rowBytes = VK_AlignUp( rowPixels * comps * compBytes, vkUnpackAlignment );
 
 	const byte *src = (const byte *)pixels;
+	if ( format == GL_RGBA && compBytes == 1 ) {
+		// most pictures, and every frame of a video, are in the right order already
+		for ( int y = 0; y < h * d; y++ ) {
+			memcpy( out + (size_t)y * w * 4, src + (size_t)y * rowBytes, (size_t)w * 4 );
+		}
+		return;
+	}
 	for ( int z = 0; z < d; z++ ) {
 		for ( int y = 0; y < h; y++ ) {
 			const byte *row = src + ( z * h + y ) * rowBytes;
@@ -502,7 +559,18 @@ static void VK_UpdateDescriptor( vkTexObj_t *obj ) {
 	vkr.device->writeDescriptorTable( vkBindlessTable, nvrhi::BindingSetItem::Texture_SRV( obj->slot, obj->tex,
 		nvrhi::Format::UNKNOWN, subs ) );
 	obj->descDirty = false;
+	// Code Modification - Opacity Micromaps
+	if ( obj->slot >= (int)vkSlotTextures.size() ) {
+		vkSlotTextures.resize( obj->slot + 1, NULL );
+	}
+	vkSlotTextures[obj->slot] = obj->tex;
 }
+
+// valid for a slot VK_GetTexture() returned in this frame
+nvrhi::ITexture *VK_GLEmu_SlotTexture( int slot ) {
+	return slot >= 0 && slot < (int)vkSlotTextures.size() ? vkSlotTextures[slot] : NULL;
+}
+// End of Code Modification - Opacity Micromaps
 
 static int VK_SamplerIndex( const vkTexObj_t *obj ) {
 	int filter;
@@ -592,6 +660,7 @@ int VK_GLEmu_ExternalSlot( int key, nvrhi::ITexture *texture ) {
 		// frames in flight may still read the old descriptor: it goes back to the pool when they finish
 		if ( vkExternal[key].slot >= 0 ) {
 			VK_ReleaseSlot( vkExternal[key].slot, vkr.frameSerial );
+			VK_ReleaseTexture( vkExternal[key].texture, vkr.frameSerial );	// Code Modification - Texture Lifetime
 		}
 		vkExternal[key].slot = VK_AllocSlot();
 		vkExternal[key].texture = texture;
@@ -648,6 +717,10 @@ static void APIENTRY vkGL_GenTextures( GLsizei n, GLuint *textures ) {
 		obj->magFilter = GL_LINEAR;
 		obj->wrapS = obj->wrapT = GL_REPEAT;
 		obj->anisotropy = 1.0f;
+		// Code Modification - Glowing Screens: "not known" until the pixels arrive. BC7 and copied pictures never set it: what
+		// was in the memory (even NaN) became the light of a monitor, and whole rooms turned green, blue or white
+		memset( obj->average, 0, sizeof( obj->average ) );
+		// End of Code Modification - Glowing Screens
 		vkTextures[name] = obj;
 		textures[i] = name;
 	}
@@ -661,7 +734,8 @@ static void APIENTRY vkGL_DeleteTextures( GLsizei n, const GLuint *textures ) {
 		}
 		vkTexObj_t *obj = vkTextures[name];
 		VK_ReleaseSlot( obj->slot, obj->slotUsedSerial );
-		delete obj;		// NVRHI keeps the texture alive while command lists use it
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
+		delete obj;
 		vkTextures[name] = NULL;
 		vkFreeNames.Append( name );
 		for ( int u = 0; u < 32; u++ ) {
@@ -844,6 +918,51 @@ static bool VK_Compress_Write( vkTexObj_t *obj, int face, int level, int w, int 
 }
 // End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////
 
+// Code Modification - Glowing Screens: what a picture looks like from afar, for the light a screen gives (GlassReflections.cpp). A few
+// hundred samples of the largest level, so it costs nothing worth measuring.
+static void VK_AverageOfPixels( vkTexObj_t *obj, const byte *rgba, int width, int height ) {
+	const int stepX = Max( 1, width / 16 ), stepY = Max( 1, height / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < height; y += stepY ) {
+		for ( int x = stepX / 2; x < width; x += stepX, count++ ) {
+			const byte *p = rgba + ( y * width + x ) * 4;
+			for ( int c = 0; c < 4; c++ ) {
+				sum[c] += p[c];
+			}
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / ( 255.0f * count );
+	}
+}
+
+// BC1, BC2 and BC3: the middle of each block's end colours. BC7 stays "not known". BC2 (half of id's precompressed files) counts
+// its alpha as solid: its 16 values per block aren't worth reading for this.
+static void VK_AverageOfBlocks( vkTexObj_t *obj, const byte *data, int width, int height, int blockBytes, bool endAlpha ) {
+	const int bw = ( width + 3 ) / 4, bh = ( height + 3 ) / 4;
+	const int stepX = Max( 1, bw / 16 ), stepY = Max( 1, bh / 16 );
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0;
+	for ( int y = stepY / 2; y < bh; y += stepY ) {
+		for ( int x = stepX / 2; x < bw; x += stepX, count++ ) {
+			const byte *block = data + ( y * bw + x ) * blockBytes;
+			const byte *colors = blockBytes == 16 ? block + 8 : block;
+			for ( int e = 0; e < 2; e++ ) {
+				const int c = colors[e * 2] | ( colors[e * 2 + 1] << 8 );
+				sum[0] += ( c >> 11 ) * ( 0.5f / 31.0f );
+				sum[1] += ( ( c >> 5 ) & 63 ) * ( 0.5f / 63.0f );
+				sum[2] += ( c & 31 ) * ( 0.5f / 31.0f );
+			}
+			sum[3] += endAlpha ? ( block[0] + block[1] ) * ( 0.5f / 255.0f ) : 1.0f;
+		}
+	}
+	for ( int c = 0; c < 4 && count > 0; c++ ) {
+		obj->average[c] = sum[c] / count;
+	}
+}
+// End of Code Modification - Glowing Screens
+
 // Code Modification - Image Load Profiling: times every upload for imageLoadStats
 static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth,
 							  GLenum format, GLenum type, const GLvoid *pixels );
@@ -878,6 +997,11 @@ static void VK_TexImageTimed( GLenum target, GLint level, GLint internalformat, 
 	if ( pixels ) {
 		byte *rgba = (byte *)Mem_Alloc( width * height * depth * 4 );
 		VK_ConvertPixels( rgba, pixels, width, height, depth, format, type );
+		// Code Modification - Glowing Screens
+		if ( level == 0 ) {
+			VK_AverageOfPixels( obj, rgba, width, height );
+		}
+		// End of Code Modification - Glowing Screens
 		// Code Modification - Vulkan Texture Compression
 		if ( encode ) {
 			if ( !VK_Compress_Write( obj, VK_CubeFace( target ), level, width, height, rgba ) ) {
@@ -919,6 +1043,11 @@ static void APIENTRY vkGL_CompressedTexImage2D( GLenum target, GLint level, GLen
 	}
 	int needed = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * fmt.blockBytes;
 	if ( data && imageSize >= needed ) {
+		// Code Modification - Glowing Screens
+		if ( level == 0 && ( fmt.format == nvrhi::Format::BC1_UNORM || fmt.format == nvrhi::Format::BC2_UNORM || fmt.format == nvrhi::Format::BC3_UNORM ) ) {
+			VK_AverageOfBlocks( obj, (const byte *)data, width, height, fmt.blockBytes, fmt.format == nvrhi::Format::BC3_UNORM );
+		}
+		// End of Code Modification - Glowing Screens
 		VK_WriteRegion( obj, VK_CubeFace( target ), level, 0, 0, 0, width, height, 1, (const byte *)data, fmt.blockBytes );
 	}
 	if ( !( obj->definedLevels & ( 1u << level ) ) ) {
@@ -999,7 +1128,7 @@ static void APIENTRY vkGL_CopyTexSubImage2D( GLenum target, GLint level, GLint x
 		fmt.mapping = obj->mapping;
 		fmt.blockBytes = 0;
 		int w = obj->width, h = obj->height;
-		obj->tex = nullptr;
+		VK_ReleaseTexture( obj->tex, obj->slotUsedSerial );	// Code Modification - Texture Lifetime
 		if ( !VK_DefineTexture( obj, GL_TEXTURE_2D, fmt, w, h, 1, 0 ) ) {
 			return;
 		}
@@ -1272,6 +1401,7 @@ void VK_GLEmu_Init( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
 	vkNextSlot = 0;
 	vkTableCapacity = VK_INITIAL_BINDLESS_CAPACITY;
 	vkActiveUnit = 0;
@@ -1331,6 +1461,7 @@ void VK_GLEmu_Shutdown( void ) {
 	vkFreeNames.Clear();
 	vkFreeSlots.Clear();
 	vkPendingSlots.Clear();
+	vkPendingTextures.clear();	// Code Modification - Texture Lifetime
 	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
 		vkSamplers[i] = nullptr;
 	}

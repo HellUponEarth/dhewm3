@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/platform.h"
 #include "idlib/containers/StrList.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Common.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclManager.h"
@@ -477,6 +478,16 @@ void idCmdSystemLocal::ExecuteTokenizedString( const idCmdArgs &args ) {
 	if ( !args.Argc() ) {
 		return;		// no tokens
 	}
+	// Code Modification - Crash Reports: not args.Args(), a caller may still use its static buffer
+	{
+		char text[128] = "";
+		for ( int i = 0; i < args.Argc(); i++ ) {
+			idStr::Append( text, sizeof( text ), args.Argv( i ) );
+			idStr::Append( text, sizeof( text ), " " );
+		}
+		CrashReport_Command( text );
+	}
+	// End of Code Modification - Crash Reports
 
 	// check registered command functions
 	for ( prev = &commands; *prev; prev = &cmd->next ) {

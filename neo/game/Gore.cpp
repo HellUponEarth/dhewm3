@@ -26,73 +26,40 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "gamesys/SysCvar.h"
 #include "Entity.h"
+#include "Player.h"
 #include "Game_local.h"
-#include "SmokeParticles.h"
 #include "Gore.h"
+#include "BloodFluid.h"
 
-// Code Modification - Gore: See Gore.h for the description.
+// Code Modification - Gore: see Gore.h
 
-// Code Modification - Gore Slider: the player picks the amount in the Game options:
-// 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood.
-static idCVar g_gore( "g_gore", "0", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"extra gore: 0 = original blood effects, 1 = standard (blood sprays, dripping wounds, blood running down walls and dripping from ceilings), 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
-// End of Code Modification - Gore Slider
-// Code Modification - Gore Amount: defaults raised to about three times the blood of the first
-// version (user request: closer to Brutal Doom), with the budgets raised to match.
-static idCVar g_goreSprayCount( "g_goreSprayCount", "30", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"gore: blood drops thrown per hit (multiplied by g_gore)", 0, 64 );
-static idCVar g_goreSpraySpeed( "g_goreSpraySpeed", "360", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: launch speed of sprayed blood drops in units per second" );
-static idCVar g_goreSplatSize( "g_goreSplatSize", "20", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: average size of the splat a sprayed drop leaves" );
-static idCVar g_goreWoundBleedTime( "g_goreWoundBleedTime", "12", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: seconds a wound keeps dripping (0 = wounds don't drip)" );
-static idCVar g_goreWallRuns( "g_goreWallRuns", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: chance that blood landing on a wall runs down it (0 = never)", 0.0f, 1.0f );
-static idCVar g_goreCeilingDrips( "g_goreCeilingDrips", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: chance that blood landing on a ceiling drips from it (0 = never)", 0.0f, 1.0f );
-static idCVar g_goreGibScale( "g_goreGibScale", "4", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: how much more blood a gibbing throws than a hit" );
-static idCVar g_goreMaxDrops( "g_goreMaxDrops", "1536", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"gore: blood drops in flight at most", 16, 4096 );
-static idCVar g_goreMaxDecalsPerFrame( "g_goreMaxDecalsPerFrame", "64", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
-	"gore: blood decals projected per frame at most (decal projection costs CPU)", 1, 256 );
-static idCVar g_goreCeilingSplash( "g_goreCeilingSplash", "0.6", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: chance that a hit throws blood up onto the ceiling above it, which then drips (gibbing always does; 0 = never)", 0.0f, 1.0f );
-static idCVar g_goreWoundDripRate( "g_goreWoundDripRate", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"gore: how many times faster than the first version a wound drips (1 = first version)", 0.25f, 8.0f );
-// End of Code Modification - Gore Amount
-static idCVar g_goreDripParticle( "g_goreDripParticle", "", CVAR_GAME | CVAR_ARCHIVE,
-	"gore: particle shown where blood drips from (empty = the wound particle of the bleeding monster)" );
+// 0 = off (original blood effects), 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood
+static idCVar g_gore( "g_gore", "3", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER,
+	"amount of 3D blood: 0 = original blood effects, 1 = standard, 2 = 2x, 3 = 4x, 4 = 8x, 5 = 16x the blood", 0, 5 );
+
+static idCVar g_bloodKinds( "g_bloodKinds", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"spiders bleed green, and lost souls just explode, without blood, wounds or pieces (0 = all monsters bleed red)" );
+
+static const float	SPRAY_SPEED		= 360.0f;	// units per second
+static const float	SPLAT_SIZE		= 20.0f;	// stains bigger than this are pools
+static const float	CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
+static const int	MAX_RUNS		= 256;
+static const int	RUN_STEPS		= 3;
 
 idGoreManager	goreManager;
 
-// Code Modification - Gore Amount: room for three times the blood
-// Code Modification - Gore Slider: the budgets grow with the gore amount, but only up to 4x:
-// every drop in flight is traced each frame, so 8x and 16x throw more blood per hit while the
-// total on screen stays bounded (raise g_goreMaxDrops for more, at a CPU cost).
-static int GoreBudgetScale( void ) {
-	return 1 << ( idMath::ClampInt( 1, 3, g_gore.GetInteger() ) - 1 );
-}
-#define GORE_MAX_RUNS		( 384 * GoreBudgetScale() )
-#define GORE_MAX_DRIPS		( 512 * GoreBudgetScale() )
-#define GORE_MAX_EMITTERS	( 256 * GoreBudgetScale() )
-#define GORE_MAX_DROPS		( g_goreMaxDrops.GetInteger() * GoreBudgetScale() )
-#define GORE_MAX_DECALS		( g_goreMaxDecalsPerFrame.GetInteger() * GoreBudgetScale() )
-// End of Code Modification - Gore Slider
-static const float GORE_CEILING_RANGE	= 512.0f;	// highest ceiling blood is thrown up to
-// End of Code Modification - Gore Amount
-static const int GORE_DROP_LIFE		= 4000;		// a drop that never hits anything is removed after this
-
-// removes by moving the last element into the hole; the think loops walk backwards, so the
-// moved element has already been processed this frame
-template< class type >
-static void GoreRemoveFast( idList<type> &list, int index ) {
-	const int last = list.Num() - 1;
-	if ( index != last ) {
-		list[index] = list[last];
+// lit and wet; older gore packs only have the unlit ones
+static const idMaterial *GoreDecalMaterial( const char *name, bloodKind_t kind ) {
+	if ( kind == BLOOD_GREEN ) {
+		return declManager->FindMaterial( va( "d3remaster/gore/green/%s", name ), false );
 	}
-	list.RemoveIndex( last );
+	const idMaterial *wet = declManager->FindMaterial( va( "d3remaster/gore/wet/%s", name ), false );
+	return wet ? wet : declManager->FindMaterial( va( "d3remaster/gore/%s", name ), false );
+}
+
+// decals projected per frame: each one costs CPU time
+static int MaxDecals( void ) {
+	return 64 << ( idMath::ClampInt( 1, 3, g_gore.GetInteger() ) - 1 );
 }
 
 // direction of gravity (maps can change it)
@@ -104,223 +71,67 @@ static idVec3 GoreGravityDir( void ) {
 	return g;
 }
 
-/*
-================
-idGoreManager::idGoreManager
-================
-*/
 idGoreManager::idGoreManager( void ) {
 	rnd.SetSeed( 0x60e5eed );
-	lastThinkTime = -1;
 	decalsThisFrame = 0;
 }
 
-/*
-================
-idGoreManager::Enabled
-================
-*/
 bool idGoreManager::Enabled( void ) {
 	return g_gore.GetInteger() > 0 && g_bloodEffects.GetBool();
 }
 
-/*
-================
-idGoreManager::Clear
-================
-*/
 void idGoreManager::Clear( void ) {
-	drops.Clear();
 	runs.Clear();
-	drips.Clear();
-	emitters.Clear();
-	lastThinkTime = -1;
+	bloodFluid.Clear();
 }
 
-/*
-================
-idGoreManager::Level
-================
-*/
-float idGoreManager::Level( void ) const {
-	// Code Modification - Gore Slider: 1, 2, 4, 8 or 16 times the standard amount
+float idGoreManager::Amount( void ) const {
 	return (float)( 1 << ( idMath::ClampInt( 1, 5, g_gore.GetInteger() ) - 1 ) );
-	// End of Code Modification - Gore Slider
 }
 
-/*
-================
-idGoreManager::RandomCone
-
-Random direction around dir; spread is the sine of the half angle (0 = dir, 1 = hemisphere)
-================
-*/
-idVec3 idGoreManager::RandomCone( const idVec3 &dir, float spread ) {
-	idVec3 right, up;
-	dir.NormalVectors( right, up );
-	const float a = rnd.RandomFloat() * idMath::TWO_PI;
-	const float r = spread * idMath::Sqrt( rnd.RandomFloat() );
-	idVec3 v = dir + ( right * idMath::Cos( a ) + up * idMath::Sin( a ) ) * r;
-	v.Normalize();
-	return v;
+bool idGoreManager::IsBlood( const char *splatName ) {
+	return idStr::FindText( splatName, "d3remaster/gore/", false ) == 0 || idStr::FindText( splatName, "splat", false ) >= 0 ||
+		idStr::FindText( splatName, "blood", false ) >= 0;
 }
 
-/*
-================
-idGoreManager::DripParticle
-================
-*/
-const idDeclParticle *idGoreManager::DripParticle( const idDeclParticle *fallback ) const {
-	const char *name = g_goreDripParticle.GetString();
-	if ( name[0] != '\0' ) {
-		const idDeclParticle *p = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, name, false ) );
-		if ( p ) {
-			return p;
+bloodKind_t idGoreManager::BloodOf( const idDict &args ) {
+	// Levels have their own versions of the monsters (caverns_vagary1) with the same script object.
+	static const struct {
+		const char *	name;
+		bloodKind_t		kind;
+	} monsters[] = {
+		{ "trite", BLOOD_GREEN }, { "tick", BLOOD_GREEN }, { "vagary", BLOOD_GREEN },
+		{ "lostsoul", BLOOD_NONE }, { "forgotten", BLOOD_NONE }
+	};
+	if ( !g_bloodKinds.GetBool() || gameLocal.isMultiplayer ) {
+		return BLOOD_RED;
+	}
+	const char *kind = args.GetString( "blood_kind" );
+	if ( kind[0] != '\0' ) {
+		return idStr::Icmp( kind, "green" ) == 0 ? BLOOD_GREEN : ( idStr::Icmp( kind, "none" ) == 0 ? BLOOD_NONE : BLOOD_RED );
+	}
+	const char *script = args.GetString( "scriptobject" );
+	if ( idStr::Icmpn( script, "monster_", 8 ) == 0 ) {
+		for ( int i = 0; i < (int)( sizeof( monsters ) / sizeof( monsters[0] ) ); i++ ) {
+			if ( idStr::FindText( script, monsters[i].name, false ) >= 0 ) {
+				return monsters[i].kind;
+			}
 		}
 	}
-	return fallback;
+	return BLOOD_RED;
 }
 
-/*
-================
-idGoreManager::SplatMaterial
-================
-*/
-const idMaterial *idGoreManager::SplatMaterial( const char *name ) const {
-	if ( !name || name[0] == '\0' ) {
-		return NULL;
+bloodKind_t idGoreManager::BloodOf( const idEntity *ent ) {
+	if ( ent && ent->IsType( idAFAttachment::Type ) && static_cast<const idAFAttachment *>( ent )->GetBody() ) {
+		ent = static_cast<const idAFAttachment *>( ent )->GetBody();	// a head bleeds like its body
 	}
-	const idMaterial *m = declManager->FindMaterial( name, false );
-	return m;	// NULL when the material does not exist (makeDefault false)
+	return ent ? BloodOf( ent->spawnArgs ) : BLOOD_RED;
 }
 
-/*
-================
-idGoreManager::Emit
-================
-*/
-void idGoreManager::Emit( const idDeclParticle *particle, const idVec3 &origin, const idMat3 &axis ) {
-	if ( !particle || emitters.Num() >= GORE_MAX_EMITTERS ) {
-		return;
+void idGoreManager::SetBlood( idDict &args, bloodKind_t kind ) {
+	if ( kind != BLOOD_RED ) {
+		args.Set( "blood_kind", kind == BLOOD_GREEN ? "green" : "none" );
 	}
-	goreEmitter_t &e = emitters.Alloc();
-	e.particle = particle;
-	e.startTime = gameLocal.time;
-	e.diversity = rnd.CRandomFloat();
-	e.origin = origin;
-	e.axis = axis;
-}
-
-/*
-================
-idGoreManager::SpawnDrop
-================
-*/
-void idGoreManager::SpawnDrop( const idVec3 &pos, const idVec3 &vel, const idMaterial *splat, const idDeclParticle *particle, float size, bool canRun ) {
-	if ( !splat || drops.Num() >= GORE_MAX_DROPS ) {
-		return;
-	}
-	goreDrop_t &d = drops.Alloc();
-	d.pos = pos;
-	d.vel = vel;
-	d.splat = splat;
-	d.particle = particle;
-	d.size = size;
-	d.dieTime = gameLocal.time + GORE_DROP_LIFE;
-	d.canRun = canRun;
-}
-
-/*
-================
-idGoreManager::Spray
-================
-*/
-void idGoreManager::Spray( const idVec3 &origin, const idVec3 &dir, float spread, int count, float speed, const idMaterial *splat, const idDeclParticle *particle ) {
-	const float baseSize = Max( g_goreSplatSize.GetFloat(), 1.0f );
-	for ( int i = 0; i < count; i++ ) {
-		const idVec3 v = RandomCone( dir, spread ) * ( speed * ( 0.35f + 0.65f * rnd.RandomFloat() ) );
-		// bigger drops fly slower and leave bigger splats
-		const float size = baseSize * ( 0.4f + 1.2f * rnd.RandomFloat() );
-		SpawnDrop( origin, v, splat, particle, size, true );
-	}
-}
-
-/*
-================
-idGoreManager::Splat
-================
-*/
-bool idGoreManager::Splat( const idVec3 &pos, const idVec3 &intoSurface, float size, const idMaterial *splat ) {
-	if ( !splat || decalsThisFrame >= GORE_MAX_DECALS ) {
-		return false;
-	}
-	decalsThisFrame++;
-	gameLocal.ProjectDecal( pos, intoSurface, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
-	return true;
-}
-
-/*
-================
-idGoreManager::Landed
-================
-*/
-void idGoreManager::Landed( const goreDrop_t &drop, const trace_t &tr ) {
-	const idVec3 &n = tr.c.normal;
-	Splat( tr.endpos, -n, drop.size, drop.splat );
-	if ( !drop.canRun ) {
-		return;
-	}
-
-	const float level = Level();
-	if ( n.z < -0.7f ) {
-		// ceiling: drips onto whatever is below a few times
-		// Code Modification - Gore Amount: shared with CeilingSplash()
-		if ( rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
-			AddCeilingDrip( tr.endpos, n, drop.splat, drop.particle );
-		}
-		// End of Code Modification - Gore Amount
-	} else if ( idMath::Fabs( n.z ) < 0.6f ) {
-		// wall: runs down
-		if ( runs.Num() < GORE_MAX_RUNS && rnd.RandomFloat() < g_goreWallRuns.GetFloat() ) {
-			goreRun_t &r = runs.Alloc();
-			r.pos = tr.endpos;
-			r.normal = n;
-			r.splat = drop.splat;
-			r.remaining = 12.0f + rnd.RandomFloat() * 56.0f * idMath::Sqrt( level );	// Code Modification - Gore Slider: lengths grow slower than amounts
-			r.size = idMath::ClampFloat( 3.0f, 9.0f, drop.size * 0.35f );
-			r.nextTime = gameLocal.time + 120 + rnd.RandomInt( 400 );
-		}
-	}
-}
-
-// Code Modification - Gore Amount: Blood on the ceiling. The sprayed drops of the first version
-// rarely got there: thrown at g_goreSpraySpeed they rise only about 60 units, less than most Doom 3
-// ceilings, so ceiling drips almost never started.
-/*
-================
-idGoreManager::AddCeilingDrip
-
-A ceiling splat that drips onto whatever is below a few times.
-================
-*/
-bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, const idMaterial *splat, const idDeclParticle *particle ) {
-	if ( drips.Num() >= GORE_MAX_DRIPS || !splat ) {
-		return false;
-	}
-	const float level = Level();
-	goreDrip_t &d = drips.Alloc();
-	d.ent = NULL;
-	d.joint = INVALID_JOINT;
-	d.localOrigin.Zero();
-	d.pos = pos + normal * 0.5f;
-	d.normal = normal;
-	d.splat = splat;
-	d.particle = DripParticle( particle );
-	d.dripsLeft = 4 + rnd.RandomInt( 8.0f * idMath::Sqrt( level ) );	// Code Modification - Gore Slider
-	d.nextTime = gameLocal.time + 200 + rnd.RandomInt( 900 );
-	d.endTime = gameLocal.time + 90000;
-	d.nextBleedTime = 0;
-	return true;
 }
 
 /*
@@ -328,13 +139,13 @@ bool idGoreManager::AddCeilingDrip( const idVec3 &pos, const idVec3 &normal, con
 idGoreManager::CeilingReachSpeed
 
 Launch speed that carries a drop from origin up to the ceiling above it (minSpeed when there is
-no ceiling within GORE_CEILING_RANGE).
+no ceiling within CEILING_RANGE).
 ================
 */
 float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 	const idVec3 up = -GoreGravityDir();
 	trace_t tr;
-	if ( !gameLocal.clip.TracePoint( tr, origin, origin + up * GORE_CEILING_RANGE, CONTENTS_SOLID, NULL ) ) {
+	if ( !gameLocal.clip.TracePoint( tr, origin, origin + up * CEILING_RANGE, CONTENTS_SOLID, NULL ) ) {
 		return minSpeed;
 	}
 	const float height = ( tr.endpos - origin ) * up;
@@ -345,415 +156,213 @@ float idGoreManager::CeilingReachSpeed( const idVec3 &origin, float minSpeed ) {
 
 /*
 ================
-idGoreManager::CeilingSplash
-
-Blood thrown straight up from a hit: splats on the ceiling above it that then drip. The splats are
-placed directly (one trace each) instead of being flown there, so they appear even when the
-drop budget is full.
-================
-*/
-void idGoreManager::CeilingSplash( const idVec3 &origin, const idMaterial *splat, const idDeclParticle *particle, int count, float size ) {
-	if ( !splat || count <= 0 ) {
-		return;
-	}
-	const idVec3 up = -GoreGravityDir();
-	idVec3 right, fwd;
-	up.NormalVectors( right, fwd );
-	for ( int i = 0; i < count; i++ ) {
-		// spread out over the ceiling, wider the higher it is
-		const idVec3 dir = RandomCone( up, 0.45f );
-		trace_t tr;
-		if ( !gameLocal.clip.TracePoint( tr, origin, origin + dir * GORE_CEILING_RANGE, CONTENTS_SOLID, NULL ) ) {
-			continue;
-		}
-		if ( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) {
-			continue;	// sky
-		}
-		const idVec3 &n = tr.c.normal;
-		if ( n * up > -0.7f ) {
-			continue;	// hit a wall on the way up; the sprays cover walls
-		}
-		if ( !Splat( tr.endpos, -n, size * ( 0.6f + 0.8f * rnd.RandomFloat() ), splat ) ) {
-			return;	// decal budget used up this frame
-		}
-		if ( rnd.RandomFloat() < g_goreCeilingDrips.GetFloat() ) {
-			AddCeilingDrip( tr.endpos, n, splat, particle );
-		}
-	}
-}
-// End of Code Modification - Gore Amount
-
-/*
-================
-idGoreManager::WoundPosition
-================
-*/
-bool idGoreManager::WoundPosition( const goreDrip_t &drip, idVec3 &pos, idMat3 &axis ) const {
-	idAnimatedEntity *ent = drip.ent.GetEntity();
-	if ( !ent || ent->IsHidden() || drip.joint == INVALID_JOINT ) {
-		return false;
-	}
-	idAnimator *animator = ent->GetAnimator();
-	if ( !animator ) {
-		return false;
-	}
-	const renderEntity_t *re = ent->GetRenderEntity();
-	idVec3 origin;
-	// same transform as idAnimatedEntity::UpdateDamageEffects()
-	animator->GetJointTransform( drip.joint, gameLocal.time, origin, axis );
-	axis *= re->axis;
-	origin = re->origin + origin * re->axis;
-	pos = origin + drip.localOrigin * axis;
-	return true;
-}
-
-/*
-================
 idGoreManager::WoundHit
+
+It comes out where the shot went in, back at the shooter and down, because that is the side the player sees; the
+burst goes with the shot, and some of it up to the ceiling.
 ================
 */
-void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &localOrigin,
-							const idVec3 &origin, const idVec3 &dir, const char *splatMaterial,
-							const idDeclParticle *bleed ) {
+void idGoreManager::WoundHit( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
 	if ( !Enabled() || !ent ) {
 		return;
 	}
-	const idMaterial *splat = SplatMaterial( splatMaterial );
-	if ( !splat ) {
-		return;
-	}
-
-	const float level = Level();
-	const int count = idMath::FtoiFast( g_goreSprayCount.GetFloat() * level );
-	const float speed = g_goreSpraySpeed.GetFloat();
 	idVec3 d = dir;
 	if ( d.Normalize() < 0.001f ) {
 		d.Set( 0.0f, 0.0f, 1.0f );
 	}
-
-	// exit spray along the shot, a smaller one back at the shooter, and a little upwards so
-	// ceilings get some too
-	Spray( origin, d, 0.6f, count, speed, splat, bleed );
-	Spray( origin, -d, 0.9f, count / 3, speed * 0.6f, splat, bleed );
-	// Code Modification - Gore Amount: the upward spray is thrown hard enough to reach the ceiling,
-	// and some hits paint the ceiling above them right away
-	Spray( origin, -GoreGravityDir(), 0.5f, count / 4, CeilingReachSpeed( origin, speed * 0.8f ), splat, bleed );
-	if ( rnd.RandomFloat() < g_goreCeilingSplash.GetFloat() ) {
-		CeilingSplash( origin, splat, bleed, 1 + rnd.RandomInt( 2.0f * level ), Max( g_goreSplatSize.GetFloat(), 1.0f ) );
+	// the player's own wounds stay small: that blood is right in front of the eyes
+	const bool own = ent->IsType( idPlayer::Type ) && ent->entityNumber == gameLocal.localClientNum;
+	if ( joint != INVALID_JOINT ) {
+		bloodWound_t wound;
+		wound.ent = ent;
+		wound.joint = joint;
+		wound.origin = origin;
+		wound.dir = GoreGravityDir() * 0.25f - d;
+		wound.radius = 1.2f;
+		wound.flow = own ? 0.6f : 2.0f;
+		wound.seconds = own ? 2.0f : 14.0f;
+		bloodFluid.AddWound( wound );
 	}
-	// End of Code Modification - Gore Amount
-
-	// an extra burst of the stock wound particle, so the spray is visible while it flies
-	if ( bleed ) {
-		Emit( bleed, origin, d.ToMat3() );
-	}
-
-	// the wound keeps dripping; one drip source per wound, oldest replaced per entity
-	if ( g_goreWoundBleedTime.GetFloat() > 0.0f && joint != INVALID_JOINT ) {
-		int woundCount = 0, oldest = -1;
-		for ( int i = 0; i < drips.Num(); i++ ) {
-			if ( drips[i].ent.GetEntity() == ent ) {
-				if ( oldest < 0 || drips[i].endTime < drips[oldest].endTime ) {
-					oldest = i;
-				}
-				woundCount++;
-			}
-		}
-		if ( woundCount >= MAX_WOUNDS_PER_ENTITY && oldest >= 0 ) {
-			drips.RemoveIndex( oldest );
-		}
-		if ( drips.Num() < GORE_MAX_DRIPS ) {
-			goreDrip_t &w = drips.Alloc();
-			w.ent = ent;
-			w.joint = joint;
-			w.localOrigin = localOrigin;
-			w.pos = origin;
-			w.normal = -d;
-			w.splat = splat;
-			w.particle = DripParticle( bleed );
-			w.dripsLeft = -1;	// until endTime
-			w.nextTime = gameLocal.time + 150 + rnd.RandomInt( 300 );
-			w.endTime = gameLocal.time + SEC2MS( g_goreWoundBleedTime.GetFloat() * idMath::Sqrt( level ) );	// Code Modification - Gore Slider
-			w.nextBleedTime = gameLocal.time + 2000 + rnd.RandomInt( 1500 );
-		}
+	// narrow: wide bursts are lone drops, which make many stains and little liquid
+	bloodFluid.Burst( ent, origin, d, 0.18f, SPRAY_SPEED * 0.8f, own ? 0.3f : 1.0f );
+	if ( !own && rnd.RandomFloat() < 0.5f ) {
+		bloodFluid.Burst( ent, origin, -GoreGravityDir(), 0.15f, CeilingReachSpeed( origin, SPRAY_SPEED * 0.8f ), 0.6f );
 	}
 }
 
 /*
 ================
 idGoreManager::GibBurst
+
+The body's blood goes in all directions at once, biased up and along the blow.
 ================
 */
-// Code Modification - Dismemberment
-/*
-================
-idGoreManager::LimbBurst
-
-Two wound hits at the cut: one along the blow, one out of the stump. The first one stays on the
-joint the limb was cut at, so the stump keeps dripping while the body lies there.
-================
-*/
-void idGoreManager::LimbBurst( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
-	if ( !Enabled() || !ent ) {
-		return;
-	}
-	const char *splatName = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
-	const char *bleedName = ent->spawnArgs.GetString( "smoke_wound_flesh" );
-	const idDeclParticle *bleed = NULL;
-	if ( bleedName[0] != '\0' ) {
-		bleed = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleedName, false ) );
-	}
-	idVec3 outOfStump = dir;
-	if ( outOfStump.Normalize() < 0.001f ) {
-		outOfStump = -GoreGravityDir();
-	}
-	WoundHit( ent, joint, vec3_zero, origin, outOfStump, splatName, bleed );
-	WoundHit( ent, INVALID_JOINT, vec3_zero, origin, RandomCone( -GoreGravityDir(), 0.6f ), splatName, bleed );
-}
-// End of Code Modification - Dismemberment
-
 void idGoreManager::GibBurst( idEntity *ent, const idVec3 &dir, const idDict &damageDef ) {
 	if ( !Enabled() || !ent ) {
 		return;
 	}
-
-	// the bleeding monster's own blood, else the damage def's
-	const char *splatName = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
-	if ( splatName[0] == '\0' ) {
-		splatName = damageDef.RandomPrefix( "mtr_splat_flesh", rnd );
+	// the monster's own blood, else the damage def's. A body that bursts always bleeds, also if neither names one.
+	const char *splat = ent->spawnArgs.RandomPrefix( "mtr_splat_flesh", rnd );
+	if ( splat[0] == '\0' ) {
+		splat = damageDef.RandomPrefix( "mtr_splat_flesh", rnd );
 	}
-	const idMaterial *splat = SplatMaterial( splatName );
-	if ( !splat ) {
+	if ( splat[0] != '\0' && !IsBlood( splat ) ) {
 		return;
 	}
-	const char *bleedName = ent->spawnArgs.GetString( "smoke_wound_flesh" );
-	if ( bleedName[0] == '\0' ) {
-		bleedName = damageDef.GetString( "smoke_wound_flesh" );
-	}
-	const idDeclParticle *bleed = NULL;
-	if ( bleedName[0] != '\0' ) {
-		bleed = static_cast<const idDeclParticle *>( declManager->FindType( DECL_PARTICLE, bleedName, false ) );
-	}
-
-	const idBounds &bounds = ent->GetPhysics()->GetAbsBounds();
-	const idVec3 center = bounds.GetCenter();
-	const float level = Level();
-	const float scale = Max( g_goreGibScale.GetFloat(), 1.0f ) * level;
-	const int count = idMath::FtoiFast( g_goreSprayCount.GetFloat() * scale );
-	const float speed = g_goreSpraySpeed.GetFloat() * 1.3f;
+	const idVec3 center = ent->GetPhysics()->GetAbsBounds().GetCenter();
+	const float speed = SPRAY_SPEED * 1.3f;
 	const idVec3 up = -GoreGravityDir();
-
-	// everywhere, biased up and along the killing blow
 	idVec3 d = dir;
 	if ( d.Normalize() < 0.001f ) {
 		d = up;
 	}
-	// Code Modification - Gore Amount: part of the burst reaches the ceiling, which drips afterwards
-	Spray( center, up, 1.0f, count / 3, speed, splat, bleed );
-	Spray( center, up, 0.4f, count / 6, CeilingReachSpeed( center, speed ), splat, bleed );
-	Spray( center, d, 0.8f, count / 2, speed, splat, bleed );
-	CeilingSplash( center, splat, bleed, idMath::FtoiFast( 4.0f * level ), Max( g_goreSplatSize.GetFloat(), 1.0f ) * 1.5f );
-	// End of Code Modification - Gore Amount
+	bloodFluid.Burst( ent, center, up, 1.0f, speed * 0.8f, 12.0f );
+	bloodFluid.Burst( ent, center, d, 0.6f, speed, 10.0f );
+	bloodFluid.Burst( ent, center, up, 0.3f, CeilingReachSpeed( center, speed ), 8.0f );
+}
 
-	// bursts of the wound particle scattered over the body
-	if ( bleed ) {
-		const int bursts = idMath::FtoiFast( 3.0f * level );
-		for ( int i = 0; i < bursts; i++ ) {
-			idVec3 p;
-			p.x = bounds[0].x + rnd.RandomFloat() * ( bounds[1].x - bounds[0].x );
-			p.y = bounds[0].y + rnd.RandomFloat() * ( bounds[1].y - bounds[0].y );
-			p.z = bounds[0].z + rnd.RandomFloat() * ( bounds[1].z - bounds[0].z );
-			Emit( bleed, p, RandomCone( up, 1.0f ).ToMat3() );
-		}
+void idGoreManager::AddTrail( idEntity *ent, float seconds ) {
+	if ( !Enabled() || !ent ) {
+		return;
 	}
+	bloodWound_t wound;
+	wound.ent = ent;
+	wound.joint = INVALID_JOINT;
+	wound.origin = ent->GetPhysics()->GetAbsBounds().GetCenter();
+	wound.dir = -GoreGravityDir();
+	wound.radius = 1.8f;
+	wound.flow = 3.0f;
+	wound.seconds = Min( seconds, 6.0f );
+	bloodFluid.AddWound( wound );
+}
 
-	// a pool on the floor under the body
-	trace_t tr;
-	if ( gameLocal.clip.TracePoint( tr, center, center - up * 256.0f, CONTENTS_SOLID, ent ) ) {
-		if ( !( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
-			const float poolSize = Max( g_goreSplatSize.GetFloat(), 1.0f ) * 4.0f * idMath::Sqrt( level );	// Code Modification - Gore Slider: area grows with the amount
-			// a pool is worth going over the per frame budget for
-			decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
-			Splat( tr.endpos, -tr.c.normal, poolSize, splat );
-			// Code Modification - Gore Amount: a wider, uneven pool made of a few overlapping splats
-			idVec3 right, fwd;
-			up.NormalVectors( right, fwd );
-			for ( int i = 0; i < 3; i++ ) {
-				const idVec3 offset = ( right * rnd.CRandomFloat() + fwd * rnd.CRandomFloat() ) * poolSize * 0.6f;
-				decalsThisFrame = Min( decalsThisFrame, GORE_MAX_DECALS - 1 );
-				Splat( tr.endpos + offset, -tr.c.normal, poolSize * ( 0.5f + 0.4f * rnd.RandomFloat() ), splat );
-			}
-			// End of Code Modification - Gore Amount
-		}
+void idGoreManager::GutSpill( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &origin, const idVec3 &dir ) {
+	if ( !Enabled() || !ent ) {
+		return;
+	}
+	idVec3 out = dir;
+	if ( out.Normalize() < 0.001f ) {
+		out.Zero();
+	}
+	idVec3 pour = out * 0.4f + GoreGravityDir();
+	pour.Normalize();
+	WoundHit( ent, joint, origin, pour );
+	bloodWound_t wound;
+	wound.ent = ent;
+	wound.joint = joint;
+	wound.origin = origin;
+	wound.dir = pour;
+	wound.radius = 4.0f;
+	wound.flow = 10.0f;
+	wound.seconds = 16.0f;
+	bloodFluid.AddWound( wound );
+}
+
+/*
+================
+idGoreManager::FluidStain
+
+A place 3D blood flowed over: pools on the floor, soaked stains on the ceiling, drops everywhere else. They join
+where they overlap.
+================
+*/
+void idGoreManager::FluidStain( const idVec3 &pos, const idVec3 &normal, float size, bloodKind_t kind ) {
+	if ( !g_decals.GetBool() || decalsThisFrame >= MaxDecals() ) {
+		return;
+	}
+	const float down = -( normal * GoreGravityDir() );
+	const char *name;
+	if ( down > 0.7f && size >= SPLAT_SIZE * 1.2f ) {
+		name = va( "splat_floor%d", 1 + rnd.RandomInt( 4 ) );
+	} else if ( down < -0.7f && size >= SPLAT_SIZE * 0.8f ) {
+		name = "ceiling";
+	} else {
+		name = va( "splat_drop%d", 1 + rnd.RandomInt( 4 ) );
+	}
+	const idMaterial *splat = GoreDecalMaterial( name, kind );
+	if ( splat ) {
+		decalsThisFrame++;
+		gameLocal.ProjectDecal( pos, -normal, Max( 2.0f * size, 8.0f ), true, size, splat->GetName(), rnd.RandomFloat() * 360.0f );
 	}
 }
 
 /*
 ================
-idGoreManager::ThinkEmitters
+idGoreManager::FluidBodyStain
+
+Blood running down the side of a body, as overlays on its animated model, so the streak moves with it. Kept in the
+model's space so it can still grow once the body has moved.
 ================
 */
-void idGoreManager::ThinkEmitters( void ) {
-	for ( int i = emitters.Num() - 1; i >= 0; i-- ) {
-		const goreEmitter_t &e = emitters[i];
-		const bool more = gameLocal.smokeParticles->EmitSmoke( e.particle, e.startTime, e.diversity, e.origin, e.axis
-#ifdef _D3XP
-			, TIME_GROUP1
-#endif
-			);
-		if ( !more ) {
-			GoreRemoveFast( emitters, i );
-		}
+void idGoreManager::FluidBodyStain( idEntity *ent, const idVec3 &pos, const idVec3 &dir, bloodKind_t kind ) {
+	const renderEntity_t *re = ent ? ent->GetRenderEntity() : NULL;
+	if ( !re || runs.Num() >= MAX_RUNS || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return;		// overlays only go on animated md5 models
 	}
+	goreRun_t &run = runs.Alloc();
+	run.ent = ent;
+	re->axis.ProjectVector( pos - re->origin, run.pos );
+	re->axis.ProjectVector( dir, run.dir );
+	run.width = 3.0f + rnd.RandomFloat() * 3.0f;
+	run.length = ( 14.0f + rnd.RandomFloat() * 22.0f ) * idMath::Sqrt( Amount() );
+	run.kind = kind;
+	run.step = 0;
+	run.nextTime = gameLocal.time + 150 + rnd.RandomInt( 250 );
 }
 
 /*
 ================
-idGoreManager::ThinkDrips
+idGoreManager::BodyRunOverlay
+
+The picture of a streak projected onto the model: s across the streak, t from its top (0) down the body
+(1), along the world's down direction as seen from the shot.
 ================
 */
-void idGoreManager::ThinkDrips( void ) {
-	const idVec3 down = GoreGravityDir();
-	for ( int i = drips.Num() - 1; i >= 0; i-- ) {
-		goreDrip_t &d = drips[i];
-		const bool wound = d.joint != INVALID_JOINT;
-
-		idVec3 pos;
-		idMat3 axis;
-		if ( wound ) {
-			if ( gameLocal.time > d.endTime || !WoundPosition( d, pos, axis ) ) {
-				GoreRemoveFast( drips, i );
-				continue;
-			}
-			// restart the stock bleed particle every few seconds so the wound keeps pumping
-			if ( d.particle && gameLocal.time >= d.nextBleedTime ) {
-				Emit( d.particle, pos, axis );
-				d.nextBleedTime = gameLocal.time + 2000 + rnd.RandomInt( 2000 );
-			}
-		} else {
-			pos = d.pos;
-			axis = d.normal.ToMat3();
-		}
-
-		if ( gameLocal.time < d.nextTime ) {
-			continue;
-		}
-
-		// a drop falls from here, with a slight drift so the drops don't stack on one pixel
-		idVec3 right, up;
-		down.NormalVectors( right, up );
-		const idVec3 drift = ( right * rnd.CRandomFloat() + up * rnd.CRandomFloat() ) * 6.0f;
-		const float size = Max( g_goreSplatSize.GetFloat(), 1.0f ) * ( 0.25f + 0.25f * rnd.RandomFloat() );
-		SpawnDrop( pos + down * 1.0f, drift, d.splat, NULL, size, false );
-		if ( !wound && d.particle ) {
-			Emit( d.particle, pos, down.ToMat3() );
-		}
-
-		if ( wound ) {
-			// drips slow down as the wound runs dry
-			const float left = idMath::ClampFloat( 0.0f, 1.0f, (float)( d.endTime - gameLocal.time ) / SEC2MS( Max( g_goreWoundBleedTime.GetFloat(), 0.1f ) ) );
-			// Code Modification - Gore Amount: g_goreWoundDripRate times as often as the first version
-			const float rate = Max( g_goreWoundDripRate.GetFloat(), 0.25f );
-			d.nextTime = gameLocal.time + idMath::FtoiFast( ( 200 + rnd.RandomInt( 400 ) + ( 1.0f - left ) * 900.0f ) / rate );
-			// End of Code Modification - Gore Amount
-		} else {
-			if ( --d.dripsLeft <= 0 || gameLocal.time > d.endTime ) {
-				GoreRemoveFast( drips, i );
-				continue;
-			}
-			d.nextTime = gameLocal.time + 600 + rnd.RandomInt( 1800 );
-		}
+bool idGoreManager::BodyRunOverlay( idEntity *ent, const idVec3 &localPos, const idVec3 &localDir, float width, float length, bloodKind_t kind ) {
+	const idMaterial *material = GoreDecalMaterial( "wallrun", kind );
+	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( !material || !re || ent->GetModelDefHandle() < 0 || !re->hModel || re->hModel->IsDynamicModel() != DM_CACHED ) {
+		return false;
 	}
+	// down in model space, across the shot direction
+	idVec3 down;
+	re->axis.ProjectVector( GoreGravityDir(), down );
+	idVec3 into = localDir;
+	if ( into.Normalize() < 0.001f ) {
+		return false;
+	}
+	down -= into * ( down * into );
+	if ( down.Normalize() < 0.3f ) {
+		return false;	// shot from straight above or below: nothing runs across the view
+	}
+	const idVec3 side = down.Cross( into );
+
+	idPlane planes[2];
+	idVec3 sAxis = side * ( 1.0f / width );
+	idVec3 tAxis = down * ( 1.0f / length );
+	planes[0] = sAxis;
+	planes[0][3] = -( localPos * sAxis ) + 0.5f;
+	planes[1] = tAxis;
+	planes[1][3] = -( localPos * tAxis ) + 0.05f;	// the top of the image a little above the wound
+	gameRenderWorld->ProjectOverlay( ent->GetModelDefHandle(), planes, material );
+	ent->UpdateVisuals();
+	return true;
 }
 
-/*
-================
-idGoreManager::ThinkRuns
-================
-*/
 void idGoreManager::ThinkRuns( void ) {
-	const idVec3 gravity = GoreGravityDir();
 	for ( int i = runs.Num() - 1; i >= 0; i-- ) {
-		goreRun_t &r = runs[i];
-		if ( gameLocal.time < r.nextTime ) {
+		goreRun_t &run = runs[i];
+		if ( gameLocal.time < run.nextTime ) {
 			continue;
 		}
-
-		// downhill direction on the wall
-		idVec3 down = gravity - r.normal * ( gravity * r.normal );
-		if ( down.Normalize() < 0.3f ) {
-			GoreRemoveFast( runs, i );	// not steep enough to run
+		run.step++;
+		idEntity *ent = run.ent.GetEntity();
+		if ( !ent || ent->IsHidden() || !BodyRunOverlay( ent, run.pos, run.dir, run.width, run.length * run.step / RUN_STEPS, run.kind ) || run.step >= RUN_STEPS ) {
+			runs.RemoveIndex( i );
 			continue;
 		}
-		const idVec3 side = r.normal.Cross( down );
-		const float step = 2.0f + rnd.RandomFloat() * 2.0f;
-		const idVec3 next = r.pos + down * step + side * ( rnd.CRandomFloat() * 0.6f );
-
-		// stay on the surface
-		trace_t tr;
-		gameLocal.clip.TracePoint( tr, next + r.normal * 4.0f, next - r.normal * 8.0f, CONTENTS_SOLID, NULL );
-		if ( tr.fraction >= 1.0f || ( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
-			// ran off an edge: the blood drips off it
-			SpawnDrop( r.pos + down * 1.0f + r.normal * 1.0f, vec3_origin, r.splat, NULL, r.size * 1.5f, false );
-			GoreRemoveFast( runs, i );
-			continue;
-		}
-		if ( tr.c.normal * gravity < -0.7f ) {
-			// reached the floor: a small pool at the bottom
-			Splat( tr.endpos, -tr.c.normal, r.size * 2.5f, r.splat );
-			GoreRemoveFast( runs, i );
-			continue;
-		}
-		if ( !Splat( tr.endpos, -tr.c.normal, r.size, r.splat ) ) {
-			continue;	// out of decal budget this frame, try again next frame
-		}
-
-		r.pos = tr.endpos;
-		r.normal = tr.c.normal;
-		r.size = Max( r.size * 0.97f, 2.0f );
-		r.remaining -= step;
-		if ( r.remaining <= 0.0f ) {
-			// the end of the streak sometimes lets one more drop go
-			if ( rnd.RandomFloat() < 0.3f ) {
-				SpawnDrop( r.pos + r.normal * 1.0f, vec3_origin, r.splat, NULL, r.size * 1.5f, false );
-			}
-			GoreRemoveFast( runs, i );
-			continue;
-		}
-		r.nextTime = gameLocal.time + 40 + rnd.RandomInt( 90 );
-	}
-}
-
-/*
-================
-idGoreManager::ThinkDrops
-================
-*/
-void idGoreManager::ThinkDrops( float dt ) {
-	const idVec3 gravity = gameLocal.GetGravity();
-	for ( int i = drops.Num() - 1; i >= 0; i-- ) {
-		goreDrop_t &d = drops[i];
-		if ( gameLocal.time > d.dieTime ) {
-			GoreRemoveFast( drops, i );
-			continue;
-		}
-		d.vel += gravity * dt;
-		const idVec3 end = d.pos + d.vel * dt;
-		trace_t tr;
-		if ( gameLocal.clip.TracePoint( tr, d.pos, end, CONTENTS_SOLID, NULL ) ) {
-			if ( !( tr.c.material && ( tr.c.material->GetSurfaceFlags() & SURF_NOIMPACT ) ) ) {
-				if ( decalsThisFrame >= GORE_MAX_DECALS ) {
-					continue;	// keep the drop where it is and land it next frame
-				}
-				const goreDrop_t drop = d;
-				GoreRemoveFast( drops, i );
-				Landed( drop, tr );
-			} else {
-				GoreRemoveFast( drops, i );	// sky
-			}
-			continue;
-		}
-		d.pos = end;
+		// slower as it goes, like blood running out of momentum
+		run.nextTime = gameLocal.time + 500 + run.step * 350 + rnd.RandomInt( 400 );
 	}
 }
 
@@ -764,27 +373,15 @@ idGoreManager::Think
 */
 void idGoreManager::Think( void ) {
 	if ( !Enabled() ) {
-		if ( drops.Num() || runs.Num() || drips.Num() || emitters.Num() ) {
-			Clear();
-		}
+		bloodFluid.Think();	// lets it clean up
+		runs.Clear();
 		return;
 	}
 	if ( !gameLocal.isNewFrame ) {
 		return;	// client prediction re-runs: effects advance once per real frame
 	}
-
-	if ( lastThinkTime < 0 || gameLocal.time < lastThinkTime ) {
-		lastThinkTime = gameLocal.time;
-	}
-	const float dt = Min( MS2SEC( gameLocal.time - lastThinkTime ), 0.1f );
-	lastThinkTime = gameLocal.time;
 	decalsThisFrame = 0;
-
-	ThinkEmitters();
-	ThinkDrips();
 	ThinkRuns();
-	if ( dt > 0.0f ) {
-		ThinkDrops( dt );
-	}
+	bloodFluid.Think();
 }
 // End of Code Modification - Gore

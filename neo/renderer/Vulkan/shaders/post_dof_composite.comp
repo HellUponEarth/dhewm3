@@ -1,0 +1,37 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 3. Each output pixel
+// mixes its sharp color with the upsampled bokeh by its own full resolution circle of confusion (a pixel
+// sharp edge between a sharp and a blurred surface), or by how much a blurred surface in front covers it.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+#include "post_dof_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D image;		// output resolution, sharp
+layout( set = 0, binding = 6 ) uniform texture2D blurred;		// half resolution bokeh, a = near cover
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D outImage;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;
+	vec2	halfScale;
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+void main() {
+	ivec2 o = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( o, pc.outRect.zw ) ) ) {
+		return;
+	}
+	vec2 uv = ( vec2( o ) + 0.5 ) / vec2( pc.outRect.zw );
+	vec3 sharp = texelFetch( image, o, 0 ).rgb;
+	float coc = abs( CircleOfConfusion( SceneRenderPixel( uv ) ) );
+	vec2 buv = clamp( uv * hp.halfScale, hp.halfTexel * 0.5, hp.halfScale - hp.halfTexel * 0.5 );
+	vec4 bokeh = textureLod( sampler2D( blurred, linearClamp ), buv, 0.0 );
+	float f = max( smoothstep( 0.5, 2.0, coc ), bokeh.a );
+	imageStore( outImage, o, vec4( mix( sharp, bokeh.rgb, f ), 1.0 ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

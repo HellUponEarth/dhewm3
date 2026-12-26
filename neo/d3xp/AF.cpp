@@ -503,6 +503,20 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 	bounds[0] = fb->v1.ToVec3();
 	bounds[1] = fb->v2.ToVec3();
 
+	// Code Modification - Carving: what is left of a bone that was cut has its own box, in the space of the joint
+	idBounds carveBox;
+	const char *carveBoxText = self->spawnArgs.GetString( va( "carve_box_%s", fb->name.c_str() ) );
+	const bool carved = carveBoxText[0] && sscanf( carveBoxText, "%f %f %f %f %f %f", &carveBox[0].x, &carveBox[0].y, &carveBox[0].z,
+		&carveBox[1].x, &carveBox[1].y, &carveBox[1].z ) == 6;
+	if ( carved ) {
+		const jointHandle_t joint = fb->jointName == "origin" ? animator->GetFirstChild( "origin" ) : animator->GetJointHandle( fb->jointName );
+		if ( joint != INVALID_JOINT ) {
+			origin = joints[joint].ToVec3();
+			axis = joints[joint].ToMat3();
+		}
+		trm.SetupBox( carveBox );
+	} else
+	// End of Code Modification - Carving
 	switch( fb->modelType ) {
 		case TRM_BOX: {
 			trm.SetupBox( bounds );
@@ -552,7 +566,7 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 		if ( !clip->IsEqual( trm ) ) {
 			clip = new idClipModel( trm );
 			clip->SetContents( fb->contents );
-			clip->Link( gameLocal.clip, self, 0, origin, axis );
+			clip->Link( gameLocal.clip, self, physicsObj.GetBodyId( body ), origin, axis );	// Code Modification - Carving: was id 0, contacts then hit the wrong body
 			body->SetClipModel( clip );
 		}
 		clip->SetContents( fb->contents );
@@ -577,6 +591,16 @@ bool idAF::LoadBody( const idDeclAF_Body *fb, const idJointMat *joints ) {
 	body->SetClipMask( fb->clipMask );
 	body->SetSelfCollision( fb->selfCollision );
 
+	// Code Modification - Carving: a part that came off hangs on another body than the whole figure did
+	const char *carveBase = self->spawnArgs.GetString( "carve_base" );
+	if ( carveBase[0] && fb->name.Icmp( carveBase ) == 0 && fb->jointName != "origin" ) {
+		physicsObj.ForceBodyId( body, 0 );
+		id = 0;
+		baseOrigin = body->GetWorldOrigin();
+		baseAxis = body->GetWorldAxis();
+		AddBody( body, joints, fb->jointName, AF_JOINTMOD_AXIS );
+	} else
+	// End of Code Modification - Carving
 	if ( fb->jointName == "origin" ) {
 		SetBase( body, joints );
 	} else {
@@ -882,7 +906,7 @@ bool idAF::Load( idEntity *ent, const char *fileName ) {
 				break;
 			}
 		}
-		if ( j >= file->bodies.Num() ) {
+		if ( j >= file->bodies.Num() || IsDropped( body->GetName() ) ) {	// Code Modification - Carving
 			physicsObj.DeleteBody( i );
 			i--;
 		}
@@ -908,15 +932,42 @@ bool idAF::Load( idEntity *ent, const char *fileName ) {
 		}
 	}
 
+	// Code Modification - Carving: leave out the bodies that were cut off. The base body has to come first,
+	// because body 0 moves the entity.
+	const char *carveBase = ent->spawnArgs.GetString( "carve_base" );
+	const bool carved = carveBase[0] || ent->spawnArgs.FindKey( "carve_drop" ) != NULL;
+	if ( carveBase[0] ) {
+		for ( i = 0; i < file->bodies.Num(); i++ ) {
+			if ( file->bodies[i]->name.Icmp( carveBase ) == 0 ) {
+				LoadBody( file->bodies[i], joints );
+			}
+		}
+	}
+
 	// load bodies from the file
 	for ( i = 0; i < file->bodies.Num(); i++ ) {
+		if ( carved && ( IsDropped( file->bodies[i]->name ) || ( carveBase[0] && file->bodies[i]->name.Icmp( carveBase ) == 0 ) ) ) {
+			continue;
+		}
 		LoadBody( file->bodies[i], joints );
 	}
 
 	// load constraints from the file
 	for ( i = 0; i < file->constraints.Num(); i++ ) {
+		if ( carved && ( IsDropped( file->constraints[i]->body1 ) || IsDropped( file->constraints[i]->body2 ) ) ) {
+			continue;
+		}
 		LoadConstraint( file->constraints[i] );
 	}
+
+	if ( carved ) {
+		for ( i = 0; i < jointBody.Num(); i++ ) {
+			if ( jointBody[i] == -1 ) {
+				jointBody[i] = 0;
+			}
+		}
+	}
+	// End of Code Modification - Carving
 
 	physicsObj.UpdateClipModels();
 
@@ -928,7 +979,9 @@ bool idAF::Load( idEntity *ent, const char *fileName ) {
 		}
 	}
 
-	physicsObj.SetMass( file->totalMass );
+	// Code Modification - Carving: a part of the body weighs a part of its mass
+	physicsObj.SetMass( file->totalMass > 0.0f ? file->totalMass * physicsObj.GetNumBodies() / file->bodies.Num() : file->totalMass );
+	// End of Code Modification - Carving
 	physicsObj.SetChanged();
 
 	// disable the articulated figure for collision detection until activated
@@ -938,6 +991,91 @@ bool idAF::Load( idEntity *ent, const char *fileName ) {
 
 	return true;
 }
+
+// Code Modification - Carving
+/*
+================
+idAF::IsDropped
+================
+*/
+bool idAF::IsDropped( const char *bodyName ) const {
+	const char *list = self->spawnArgs.GetString( "carve_drop" );
+	return list[0] && idStr::FindText( list, va( "|%s|", bodyName ), false ) >= 0;
+}
+
+/*
+================
+idAF::Reload
+================
+*/
+void idAF::Reload( void ) {
+	const bool wasActive = isActive;
+	const bool wasBound = hasBindConstraints;
+	const idStr fileName = name;
+	if ( !IsLoaded() || !Load( self, fileName ) ) {
+		return;
+	}
+	hasBindConstraints = false;
+	poseTime = -1;			// the bodies are in the pose of the file now
+	if ( wasActive ) {
+		physicsObj.EnableClip();
+	}
+	if ( wasBound ) {
+		// Load removes the constraints that hold the figure to the world, such as a corpse on a hook
+		AddBindConstraints();
+	}
+}
+
+/*
+================
+idAF::GetJointFrames
+================
+*/
+void idAF::GetJointFrames( idList<afJointFrame_t> &frames ) {
+	frames.Clear();
+	if ( !IsLoaded() ) {
+		return;
+	}
+	// does nothing while the ragdoll moves the entity
+	SetupPose( self, gameLocal.time );
+	for ( int i = 0; i < jointMods.Num(); i++ ) {
+		const idAFBody *body = physicsObj.GetBody( jointMods[i].bodyId );
+		afJointFrame_t &f = frames.Alloc();
+		f.body = body->GetName();
+		f.axis = jointMods[i].jointBodyAxis.Transpose() * body->GetWorldAxis();
+		f.origin = body->GetWorldOrigin() - jointMods[i].jointBodyOrigin * f.axis;
+		f.linearVelocity = isActive ? body->GetLinearVelocity() : self->GetPhysics()->GetLinearVelocity();
+		f.angularVelocity = isActive ? body->GetAngularVelocity() : vec3_origin;
+		f.contents = body->GetClipModel()->GetContents();
+		f.clipMask = body->GetClipMask();
+	}
+}
+
+/*
+================
+idAF::SetJointFrames
+================
+*/
+void idAF::SetJointFrames( const idList<afJointFrame_t> &frames ) {
+	for ( int i = 0; i < jointMods.Num(); i++ ) {
+		idAFBody *body = physicsObj.GetBody( jointMods[i].bodyId );
+		for ( int j = 0; j < frames.Num(); j++ ) {
+			const afJointFrame_t &f = frames[j];
+			if ( f.body.Icmp( body->GetName() ) == 0 ) {
+				body->SetWorldOrigin( f.origin + jointMods[i].jointBodyOrigin * f.axis );
+				body->SetWorldAxis( jointMods[i].jointBodyAxis * f.axis );
+				body->SetLinearVelocity( f.linearVelocity );
+				body->SetAngularVelocity( f.angularVelocity );
+				body->GetClipModel()->SetContents( f.contents );
+				body->SetClipMask( f.clipMask );
+				break;
+			}
+		}
+	}
+	physicsObj.UpdateClipModels();
+	physicsObj.Activate();
+}
+// End of Code Modification - Carving
 
 /*
 ================

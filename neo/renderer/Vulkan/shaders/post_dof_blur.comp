@@ -1,0 +1,72 @@
+#version 460
+// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field, step 2: the bokeh. A scatter as
+// gather over a golden angle spiral (the single pass idea Dennis Gustafsson described in 2018): every sample
+// whose own circle of confusion reaches this pixel adds to it, so a blurred foreground spills over what is
+// behind it while a sharp foreground stays sharp. A sample behind the pixel may not spread further than the
+// pixel's own blur (the background doesn't bleed over a nearer edge). Bright samples count more (the
+// highlight boost), which turns lamps and sparks into round discs: the bokeh. Alpha keeps how much a
+// blurred surface in front covers the pixel, for the composite.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "post_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 0 ) uniform texture2D halfImage;		// rgb, a = circle of confusion (output pixels)
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D blurOut;
+
+layout( push_constant ) uniform HalfParms {
+	ivec2	halfSize;
+	vec2	halfScale;
+	vec2	halfTexel;
+	vec2	pad;
+} hp;
+
+const float GOLDEN_ANGLE = 2.39996323;
+const float RADIUS_STEP = 0.75;		// half resolution pixels; smaller = more samples
+
+float HighlightWeight( vec3 c ) {
+	return 1.0 + pc.dof2.y * max( Luminance( c ) - pc.dof2.z, 0.0 );
+}
+
+void main() {
+	ivec2 h = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( h, hp.halfSize ) ) ) {
+		return;
+	}
+	vec4 center = texelFetch( halfImage, h, 0 );
+	float centerCoc = center.a * 0.5;			// half resolution pixels
+	float centerSize = abs( centerCoc );
+	float maxRadius = pc.dof2.x * 0.5;
+	float centerWeight = HighlightWeight( center.rgb );
+	vec3 sum = center.rgb * centerWeight;
+	float weights = centerWeight;
+	float nearCover = 0.0;
+
+	float angle = PostNoise( vec2( h ), pc.film.z ) * 6.28318531;
+	float radius = RADIUS_STEP;
+	ivec2 maxH = hp.halfSize - 1;
+	// the spiral needs at most ( maxRadius / step )^2 / 2 samples; the cap keeps a wrong cvar from hanging
+	for ( int i = 0; i < 512 && radius < maxRadius; i++ ) {
+		vec2 offset = vec2( cos( angle ), sin( angle ) ) * radius;
+		ivec2 sp = clamp( ivec2( vec2( h ) + 0.5 + offset ), ivec2( 0 ), maxH );
+		vec4 s = texelFetch( halfImage, sp, 0 );
+		float sampleCoc = s.a * 0.5;
+		float size = abs( sampleCoc );
+		bool behind = sampleCoc > centerCoc;
+		if ( behind ) {
+			size = min( size, centerSize * 2.0 );
+		}
+		float m = smoothstep( radius - 0.5, radius + 0.5, size );
+		float wgt = m * HighlightWeight( s.rgb );
+		sum += s.rgb * wgt;
+		weights += wgt;
+		if ( !behind && sampleCoc < 0.0 ) {
+			nearCover = max( nearCover, m );
+		}
+		angle += GOLDEN_ANGLE;
+		radius += RADIUS_STEP / radius;
+	}
+	imageStore( blurOut, h, vec4( sum / weights, nearCover ) );
+}
+// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

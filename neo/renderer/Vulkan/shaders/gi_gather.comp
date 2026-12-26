@@ -80,10 +80,11 @@ void main() {
 	vec3 radiance = vec3( 0.0 );
 	float hitDistance = rayLength;
 	SceneHit hit;
-	if ( TraceScene( origin, dir, rayLength, hit ) ) {
+	SceneHitSource source;	// Code Modification - Late Textures
+	if ( TraceSceneSurface( origin, dir, rayLength, hit, source ) ) {
 		hitDistance = hit.t;
 		if ( !hit.backFace ) {
-			uint index = CacheFindOrInsert( hit.position, hit.normal, hit.albedo, hit.emissive );
+			uint index = CacheForHit( source, dir, hit );
 			bool shaded;
 			radiance = CacheRadiance( index, shaded );
 			if ( !shaded ) {
@@ -94,6 +95,11 @@ void main() {
 			}
 		}
 	}
+	// Code Modification - Broken Values: the blur comes before the history
+	if ( Broken( radiance ) ) {
+		radiance = vec3( 0.0 );
+	}
+	// End of Code Modification - Broken Values
 	// estimator of the SH projection with a uniform hemisphere pdf of 1 / ( 2 pi )
 	vec4 basis = vec4( SH_Y0, SH_Y1 * dir ) * 6.28318531;
 	imageStore( shR, g, basis * radiance.r );

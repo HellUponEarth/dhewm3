@@ -26,9 +26,10 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkDynamicResolution` | `1` | Lower the 3D render resolution when the GPU misses `r_vkDynResTargetMs`. |
 | `r_vkDynResTargetMs` | `0` | GPU frame time to hold; `0` = the display refresh (`r_displayRefresh`, 60 Hz when unset). |
 | `r_vkDynResMin` / `r_vkDynResMax` | `0.75` / `1` | Range of the dynamic resolution scale per axis. The scaler waits for frames at a new scale before it changes again and has a dead band (down above the target, up below 80% of it). |
-| `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Size of the GPU scene's static geometry pools (`vid_restart`). |
+| `r_vkSceneVertexMB` / `r_vkSceneIndexMB` | `256` / `96` | Starting size of the GPU scene's static geometry pools (`vid_restart`). They grow when needed, see `r_vkSceneMaxMB`. |
 | `r_vkStreamAnimated` | `1` | Geometry of animated models (md5 monsters) that changed in the last two frames is streamed (one copy per block and view, no meshlets) instead of being copied into the static pools with a new trace-optimised BLAS every frame. Its BLAS is refit (see `r_vkBlasRefit`). 0 = the old path (33 animated zombies: 174 static BLAS builds a frame, 26.5 ms GPU). |
 | `r_vkBlasRefit` / `r_vkBlasRefitRebuild` | `1` / `30` | Each animated entity surface keeps one BLAS per frame slot and refits it to the new pose; a full rebuild after 30 refits or when the topology changes. `r_vkShowBlas` prints the refit counts. 0 = a fast build per surface every frame. |
+| `r_vkBlasBatch` | `1` | One barrier for all BLAS builds and refits of a view, so the GPU runs them side by side. 0 = a barrier in front of every build, which makes the GPU run them one after another. The first full rebuild of each animated BLAS is also spread over `r_vkBlasRefitRebuild` frames, so a crowd does not rebuild in one frame. |
 | `r_skipUnchangedPose` | `1` | An update of an animated entity with the same joints and parms as the last one keeps its skinned snapshot, so a corpse at rest stops being skinned (and its BLAS refit) every frame. A new overlay (blood on the body) forces the next update through. A kept snapshot of an entity the game still updates stays on the streamed animated path (not the static pools, LOD or meshlet culling) and reuses its BLAS without a refit; resting corpses vanished on the static path in build 1224b. 0 = skin again on every update, as before. |
 | `r_vkParticleStopAtHit` | `1` | With particle collisions on, a particle of a stage whose material has the `particleStopAtHit` keyword (the remaster's blood drops and spray) vanishes at its first hit instead of bouncing back up head first. Not `noImpact`: stock sparks, blood sprays and debris use that and keep bouncing. 0 = it bounces like other particles. |
 | `r_vkSceneMeshletMB` | `160` | Size of the meshlet pools of static geometry (`vid_restart`). |
@@ -40,20 +41,54 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkVRCSMotion` / `r_vkVRCSDark` | `12` / `0.02` | Pixels of motion per frame above which, and average luminance below which, a tile shades 2x2. |
 | `r_vkShowGBuffer` | `0` | Show the G-buffer: `1` albedo, `2` normal, `3` specular, `4` roughness / metalness / occlusion, `5` emissive, `6` motion, `7` VRCS rates. |
 | `r_vkDecalDepthTolerance` / `r_vkDecalDepthScale` | `0.5` / `0.002` | How far (world units, plus a fraction of the distance) a decal may be off the surface below it. |
+| `r_vkDecalJoin` | `1` | Overlapping wet decals (lit decal materials with a `pbrParms` roughness up to 0.35, like blood) merge into one layer; `0` stacks them like other decals. |
+| `r_vkDecalJoinDeepen` | `0.3` | How much darker joined blood gets at most where many splats overlap; thin spots fill up too. `0` = off. Not for `decalTransmittance` materials. |
+| `r_vkLiquidMinLight` | `0.22` | Part of the surface's color that the deepest `decalTransmittance` pool (blood) still lets through in its brightest channel; higher is a brighter red, `0` gets black where splats pile up. |
+| `r_vkLiquidBody` | `0.45` | Brightness of blood's own dark red, on stains and on the 3D blood. Higher is a brighter red; `0` = a clear liquid that only tints the surface below, which looks colorless on dark floors. |
+| `r_vkLiquidGloss` | `0.12` | Share of the light such liquids (stains and the 3D blood) reflect when looked at straight on. `0` = the material's specular map (real blood: 0.022, hardly visible). A material whose specular stage is `_white` with an `rgb` asks for more with that value (the level blood: 0.35). |
+| `r_vkLiquidDepth` | `1.6` | How strongly the thickness of such liquids darkens the surface below; `1` = as measured. |
+| `r_decalMaxOverlap` | `8` | Wet decals that may lie on one spot of the world: a new one removes the oldest one it covers past this many. `0` = no limit. Needs `r_vkDecalJoin`, except for `decalTransmittance` materials. |
+| `r_decalVolumes` | `1` | Bullet holes and blood as boxes that the card sorts into blocks of the view, see [Decal volumes](#decal-volumes-r_decalvolumes-1). `0` = pieces cut from the meshes, as before; then none of the new passes run. |
+| `r_decalVolumesMax` | `16384` | Decals kept at once, 128 bytes each. When it is full, far away ones that are out of sight go first. |
+| `r_decalVolumesPerBody` | `256` | Stains one body can have; the oldest go first. |
+| `r_decalVolumesPerBlock` | `64` | Decals per block of the view, the newest are kept. Lower bounds the cost of the worst pixel, higher leaves no gaps in piles of blood. |
+| `r_decalVolumesAngleFade` | `0.25` | Decals fade out on surfaces that turn away from them by more than this cosine. |
+| `r_decalVolumesRays` | `1` | Decals show in reflections and tint the bounce light. |
+| `r_decalLevelIds` | `1` | With `r_decalVolumes`: the level's own decals go through one byte per pixel and layer; `0` = blended meshes. |
+| `r_decalShapes` | `1` | Level decals that the mapper stretched use the version of their picture with the right proportions (see "The level's own decals"). Read when a level is loaded. `0` = always the original. |
+| `r_vkShowDecalBlocks` | `0` | Debug view: `1` decals per block, `2` the level's decals by number. |
 | `r_vkRayTracing` | `1` | Build the ray tracing world (BLASes, per frame TLAS); `0` turns every ray traced effect off. |
 | `r_vkLighting` | `1` | Deferred lighting; `0` shows the unlit preview of stages 1 to 4. |
 | `r_vkShadows` | `1` | Ray traced shadows of every shadow casting light. |
 | `r_vkShadowSoftness` | `4` | Light radius in world units for soft shadows (one ray per pixel and light, smoothed by the temporal upscaler); `0` = Doom 3's hard shadows. |
+| `r_vkShadowRays` | `3` | Most shadow rays per pixel in the deferred light pass. Where more shadowed lights overlap, the brightest keep their ray and the others take turns at random (a little noise, averaged by TAA). `0` traces one ray for every light. |
 | `r_vkShadowBias` / `r_vkShadowBiasScale` | `0.25` / `0.001` | How far (world units, plus a fraction of the view distance) a shadow ray starts off its surface. |
 | `r_vkSSDO` | `1` | Screen space directional occlusion: contact shadows of every light (half resolution). |
 | `r_vkSSDORadius` / `r_vkSSDOStrength` | `12` / `0.7` | SSDO sample radius in world units, and how much it darkens light from occluded directions. |
+| `r_vkSSAO` | `1` | Ground truth ambient occlusion (horizon based, half resolution) of the GI bounce and Doom 3's ambient lights. Replaces SSDO's visibility for the bounce light while on. |
+| `r_vkSSAORadius` / `r_vkSSAOStrength` | `32` / `1` | SSAO search radius in world units; strength (0 none, 1 full). |
+| `r_vkSSAOMultiBounce` / `r_vkSSAOMaxPixels` | `1` / `96` | Albedo based multi bounce fit (bright surfaces lose less light); longest search on screen in render pixels. |
 | `r_vkMaxLights` / `r_vkLightsPerTile` | `1024` / `128` | Most light stages per view, and per 16x16 pixel tile. |
 | `r_vkVRCSLighting` | `1` | The lighting pass uses the material pass's VRCS rates (with `r_vkVRCS`). |
 | `r_vkShowLighting` | `0` | `1` shows the SSDO visibility instead of the lit image. |
 | `r_vkTranslucentLighting` | `1` | Light translucent surfaces (glass, liquids) with forward interaction passes. |
 | `r_vkTranslucentShadows` | `1` | Ray traced shadows on lit translucent surfaces; `0` leaves them unshadowed like the old renderer. |
 | `r_vkGI` | `1` | Ray traced global illumination: irradiance volumes, world radiance cache, per pixel final gather. |
-| `r_vkGIIntensity` | `0.4` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
+| `r_vkGIIntensity` | `0.1` | Scale of the indirect diffuse light (`1` = full physical bounce, brighter than Doom 3's levels were lit for). |
+| `r_vkGIMode` | `1` | How the bounce light is gathered: `1` screen probes (Lumen style), `0` one ray per gather pixel as before, `2` fast: one ray per 4x4 pixels, better aimed, the depth buffer first. Can be switched while playing. |
+| `r_vkGILateTextures` | `1` | Bounce light rays read the textures of what they hit only where the radiance cache has no fresh light (same picture). `0` = at every hit. |
+| `r_vkGIQuality` | `2` | Mode 1: `0` a probe per 24 pixels, `1` 16 pixels with fewer extra probes, `2` 16 pixels, `3` 10 pixels. Also the roughness limit of ray traced reflections (0.2 / 0.3 / 0.4 / 0.5) and, at `0`, half the cache updates. The launcher's GI slider sets it. |
+| `r_vkGIProbeReach` | `768` | Mode 1: length of the probes' rays; the irradiance volumes answer for what is further away. |
+| `r_vkGIScreenTrace` / `r_vkGIImportance` / `r_vkGIProbeFilter` / `r_vkGIProbeFrames` | `1` / `1` / `1` / `8` | Mode 1: depth buffer before the ray tracing world, more rays towards last frame's light, neighboring probes share rays, most frames a probe averages. |
+| `r_vkGIReact` / `r_vkGIRelocate` | `1` / `1` | Mode 1: update bounce light at once near lights that change; volume probes in or at a wall step aside. |
+| `r_vkGIWorld` / `r_vkGIWorldDistance` | `1` / `1024` | Mode 1: keep surroundings the camera doesn't see in the ray tracing world, so bounce light doesn't change when you turn, and how far. |
+| `r_vkGIRayShare` / `r_vkGIVolumeShare` | `2` / `2` | Mode 1: a screen probe traces every 2nd direction per frame, half of a cascade's volume probes update at its turn; the rest is kept from the frames before. `1` = all, `4` = a quarter. New probes and places near changing lights always trace fully. |
+| `r_vkGICompact` | `1` | Mode 1: rays the depth buffer couldn't answer go on a list and only those are traced (16 MB at 1080p). |
+| `r_vkReflFast` | `1` | With `r_vkReflLumen`: roughness limit 0.15 / 0.25 / 0.3 / 0.4 by quality, no world rays for surfaces reflecting less than 3.8%. |
+| `r_vkGIAuto` / `r_vkGIAutoMs` | `1` / `16.6` | Mode 1: a quarter of the rays, then lower limits too, while the GPU frame takes over 90% of the target; back below 70%. Off during benchmark captures, which need equal work. |
+| `r_vkGIReference` | `0` | Brute force bounce light that converges while the camera stands still (ground truth, very slow, not saved). |
+| `r_vkShowGI` | `0` | `1` bounce light alone, `2` screen probes, `3` what they see, `4` cache cells, `5` ray lengths, `6` ray ends (red screen, green world), `7` averaged frames. |
+| `r_vkReflLumen` | `1` | With mode 1: sharper, steadier ray traced reflections; rough surfaces reflect the probes' light. |
 | `r_vkGIAsync` | `1` | Run the GI world passes and the fog on the async compute queue (with `r_vkAsyncCompute`). |
 | `r_vkGIResolution` | `2` | Pixels per final gather ray in x and y (`1` full resolution, `2` a quarter of the rays, `4` a sixteenth). |
 | `r_vkGIRayLength` | `2048` | Length of the final gather rays (world units). |
@@ -65,9 +100,10 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkGIBounce` | `1` | Scale of the further bounces (`0` = one bounce). |
 | `r_vkGIGridCell` / `r_vkGIGridCascades` / `r_vkGIGridLights` | `128` / `6` / `32` | World light grid: cell size of the finest cascade, cascades of 16x16x16 cells, most lights per cell. |
 | `r_vkVolumetricFog` | `1` | Froxel volumetric fog lit by the Doom 3 lights (ray traced shadows) and the irradiance volumes. |
-| `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.0002` / `0.3` / `4096` | Fog extinction per world unit, Henyey-Greenstein g, far end of the fog volume. |
+| `r_vkFogDensity` / `r_vkFogAnisotropy` / `r_vkFogDistance` | `0.00002` / `0.3` / `4096` | Fog extinction per world unit (0.0002 greys out the dark), Henyey-Greenstein g, far end of the fog volume. |
 | `r_vkFogGridWidth` / `r_vkFogGridHeight` / `r_vkFogSlices` | `160` / `90` / `64` | Froxel grid (depth slices are exponential from 8 units to `r_vkFogDistance`). |
 | `r_vkFogShadowedLights` / `r_vkFogAmbient` / `r_vkFogTemporal` | `4` / `1` / `0.9` | Lights with shadow rays per froxel, scale of the volumes' light in the fog, share of last frame's froxels kept. |
+| `r_vkFogSkipHidden` / `r_vkFogInterleave` | `1` / `1` | Don't light fog behind walls; light half of the fog in every frame, the halves take turns. `0` = all of it in every frame, slower, same picture. |
 | `r_vkParticleCollisions` | `1` | Particles bounce off the ray tracing world (opaque and alpha tested surfaces, also off screen). |
 | `r_vkParticleBounce` / `r_vkParticleFriction` / `r_vkParticleMaxBounces` | `0.35` / `0.3` / `3` | Share of the speed into the surface kept (reversed), share of the speed along it lost per bounce, bounces before a particle stops where it hits. |
 | `r_vkParticleSteps` / `r_vkParticleLift` / `r_vkParticleMax` | `8` / `0.5` / `65536` | Ray segments along a particle's path, how far (share of its size) a collided particle stays off the surface, most colliding particles per frame. |
@@ -81,6 +117,15 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkCompressTextures` | `1` | Block compress (BC1 / BC3, on the GPU at load) the images the engine asks to have compressed (`image_useCompression 1`) but loads uncompressed (TGA, PNG, JPG); before this they stayed RGBA8 under Vulkan, 4 to 8 times larger. Images loaded afterwards only (`vid_restart`). |
 | `image_cacheCompressed` | `1` | Image cache: the first load of each compressed image encodes it on the CPU (all cores, a better BC1 / BC3 encoder) and writes it with its mipmaps to `imagecache/<image>.dds` under the save path; later loads read that file instead of decoding the source. 0 = off, 2 = read only. The console command `buildImageCache` writes it for every image the materials and GUIs use. See *Image cache* below. |
 | `image_compressORM` | `1` | Block compress the packed PBR (ORM) maps as BC1, like specular maps. The remaster mod's ~500 ORM maps took 1.9 GB of video memory uncompressed. 0 = keep them RGBA8. |
+| `r_vkVolumetricParticles` | `1` | Smoke, steam, dust and fire as live gas (see "Volumetric smoke, gas and fire"). `0` = the original sprites; no pass runs and its memory is freed. |
+| `r_vkGasBudgetMs` / `r_vkGasBlocks` / `r_vkGasDistance` | `4` / `3840` / `1600` | The gas: most GPU milliseconds per frame before it lowers its own quality (0 = no limit), most blocks of 8x8x8 cells (about 34 KB of video memory each), and how far away effects become gas. |
+| `r_vkGasDensity` / `r_vkGasFire` / `r_vkGasHaze` / `r_vkGasShadows` | `1` / `0.05` / `1` / `1` | Thickness of the smoke, brightness of the fire, heat distortion, smoke shadows on the level. |
+| `r_vkGasSprites` | `1` | How much of the original smoke and fire pictures is drawn in the gas, carried by it. Smoke gets half of it, and pictures that lie flat along walls and ceilings are never drawn: the gas is there instead. `0` = gas alone, and the pass that carries them doesn't run. |
+| `r_vkGasPush` | `1` | How hard the player, monsters and moving things push the gas (0 to 4, `0` = not at all). A fire or steam jet they pass leans over for about a second. |
+| `r_vkGasTurbulence` / `r_vkGasBuoyancy` | `220` / `260` | How hard the gas swirls and how fast hot gas rises (units / s^2). |
+| `r_vkFireEmbers` / `r_vkFireEmberBrightness` | `1` / `9` | Embers that rise from fires, never from bodies: number and brightness. |
+| `r_vkQuake4Gas` | `0` | Use the volumetric gas in Quake 4 too (untested there). |
+| `r_vkGasQuality` / `r_vkShowGas` | `-1` / `0` | Testing: fix the quality step (0 best to 6), print the state of the gas every N frames. |
 | `r_vkSparks` | `1` | GPU sparks replace the level's continuous spark emitters (needs ray tracing). |
 | `r_vkSparkInterval` / `r_vkSparkCount` / `r_vkSparkCone` / `r_vkSparkSpeed` / `r_vkSparkLife` | `3` / `40` / `14` / `1` / `1.2` | Average seconds between an emitter's bursts (each emitter varies it by up to 15%), sparks per burst, half angle of their cone, launch speed scale, longest life. |
 | `r_vkSparkSize` / `r_vkSparkStreak` / `r_vkSparkIntensity` / `r_vkSparkSteps` | `0.22` / `0.025` / `9` / `8` | Half width, streak length in seconds of flight, brightness (as bright as the embers), ray segments per flight. |
@@ -98,15 +143,25 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPost` | `1` | Temporal upscaling and post-processing of the main 3D view. `0` draws the view at output resolution, clamped, as before stage 9. |
 | `r_vkTAA` / `r_vkTAAFeedback` | `1` / `0.1` | Temporal anti-aliasing and upscaling (jittered frames); share of the new frame in the accumulation. `r_vkTAA 0` keeps a spatial upscale. |
 | `r_vkMotionBlur` / `r_vkMotionBlurMax` / `r_vkMotionBlurSamples` | `0.5` / `32` / `12` | Motion blur shutter (share of a frame's motion, `0` = off), longest streak in pixels, samples. |
-| `r_vkExposure` / `r_vkAutoExposure` | `1` / `0` | Manual exposure; eye adaptation to the scene's average luminance. |
+| `r_vkExposure` / `r_vkAutoExposure` | `0.8` / `0` | Manual exposure, lower = darker (menus keep 1); eye adaptation to the scene's average luminance. |
 | `r_vkExposureKey` / `r_vkExposureMin` / `r_vkExposureMax` / `r_vkExposureSpeed` | `0.25` / `0.5` / `1` / `1.5` | Auto exposure target, limits and adaptation speed (per second). The largest exposure stays 1 so dark rooms stay as dark as the level was lit. |
 | `r_vkBloom` / `r_vkBloomThreshold` / `r_vkBloomKnee` | `0.15` / `0.8` / `0.3` | Bloom intensity (`0` = off), where it starts, softness of the threshold. |
 | `r_vkToneMap` | `2` | `2` Doom 3 (unchanged below `r_vkToneMapKnee`, highlights rolled off), `1` ACES filmic (brighter mid tones), `0` clamp. |
 | `r_vkToneMapKnee` | `0.8` | Where `r_vkToneMap 2` starts rolling highlights off. |
 | `r_vkLookVersion` | `0` | Internal: moves older configs to the current look defaults once. |
 | `r_vkChromaticAberration` / `r_vkVignette` | `0` / `0` | Lens effects. |
-| `r_vkSaturation` / `r_vkContrast` | `1` / `1` | Grade after tone mapping. |
+| `r_vkSaturation` / `r_vkContrast` | `1` / `1.35` | Grade after tone mapping. The contrast drops dark grey to black (menus keep 1). |
 | `r_vkFilmGrain` / `r_vkSharpen` | `0` / `0.2` | Film grain; contrast adaptive sharpening. |
+| `r_vkDOF` | `0` | Bokeh depth of field: auto focus on what the crosshair is on (the weapon never blurs). |
+| `r_vkDOFFocusDistance` / `r_vkDOFFocusRange` | `0` / `96` | Manual focus distance in world units (`0` = auto focus); range around the focus that stays sharp. |
+| `r_vkDOFStrength` / `r_vkDOFMaxBlur` | `0.5` / `16` | Aperture (how fast blur grows away from the focus); largest blur radius in pixels at 1080p. |
+| `r_vkDOFBokeh` / `r_vkDOFBokehThreshold` | `4` / `0.8` | How much highlights above the threshold stand out as bokeh discs. |
+| `r_vkDOFFocusSpeed` | `4` | Auto focus speed per second. |
+| `r_vkGodRays` | `0.4` | Screen space crepuscular rays from the brightest lights on screen (`0` = off). The volumetric fog adds 3D shafts of a few shadowed lights on top. |
+| `r_vkGodRaysThreshold` / `r_vkGodRaysDecay` / `r_vkGodRaysLength` | `0.6` / `0.96` / `0.8` | Glow brightness that throws rays; fade per sample; share of the way to the light searched. |
+| `r_vkGodRaysSamples` / `r_vkGodRaysSources` | `48` / `4` | Samples per ray; most lights at once. |
+| `r_vkEdgeAA` | `0` | Post-process edge anti-aliasing after the tone map (on top of, or instead of, TAA). |
+| `r_vkEdgeAAThreshold` / `r_vkEdgeAAMinContrast` / `r_vkEdgeAASubpixel` | `0.125` / `0.04` / `0.75` | Relative and absolute contrast that counts as an edge; softening of single pixel details. |
 | `r_vkPathTracing` | `0` | Path trace the main view instead of the deferred lighting and reflections (needs `r_vkGI 1`). |
 | `r_vkPTBounces` | `1` | Indirect bounces per path, 1 or 2. |
 | `r_vkPTCandidates` | `8` | Light candidates per pixel for ReSTIR. |
@@ -119,17 +174,18 @@ passes plus an async compute branch) is in the project's "New renderer: staged p
 | `r_vkPTPhiLuminance` / `r_vkPTPhiNormal` | `4` / `128` | Denoiser edge stopping: luminance tolerance in standard deviations, normal power. |
 | `r_vkDeform` | `1` | GPU deformation of surfaces whose material has `sway` or `flutter`. |
 | `r_vkWindStrength` / `r_vkWindYaw` / `r_vkWindGust` | `1` / `30` / `0.5` | Wind for `sway` and `flutter`: strength (scales the material amplitude), direction in degrees, share of gusts. |
-| `r_vkTessellation` | `1` | Compute tessellation with height map displacement of materials with a `displacementMap` (or, with `r_vkTessAuto`, a `heightmap()` bump map). |
-| `r_vkTessRayTrace` | `0` | Ray trace tessellated surfaces as displaced. Off: shadows, GI, reflections and particle collisions use their base meshes (static BLASes, built once), so the displacement casts no small self shadows. On: their BLASes are rebuilt every frame, which took 20-31 ms of GPU time at 1080p with the remaster mod (about 1M tessellated triangles, RTX 4060 Ti). |
-| `r_vkTessPixels` / `r_vkTessMaxLevel` | `8` / `255` | Largest length of a tessellated edge in pixels (each edge at its own distance; edges come out between half this and this, so 4 to 8 pixels, never below 2), most subdivisions of a base edge (a brush face is often two triangles across a wall). |
-| `r_vkTessCull` | `1` | Only base triangles inside the view frustum (padded by the largest displacement) and, on one sided materials, facing the camera are cut; the rest stay coarse and generate no extra vertexes. |
-| `r_vkTessMaxVertices` / `r_vkTessMaxTriangles` | `15000000` / `30000000` | Most tessellated vertexes and triangles per view (user: about 15 million vertexes per frame); over either, edges get longer for the next frames until it fits. They also size the fixed tessellation pool, reserved once at the first tessellated view: 60 bytes a vertex and 12 a triangle (about 1.26 GB at the defaults; 6000000 / 12000000 is about 500 MB). |
-| `r_vkTessDistance` / `r_vkTessScale` / `r_vkTessFadeUnits` | `1536` / `1` / `2` | Distance beyond which nothing is displaced (the last quarter fades), scale of every material's depth, world units over which the depth fades in next to borders and hard edges. |
-| `r_vkTessAuto` / `r_vkTessAutoScale` | `1` / `1` | Displace materials without a `displacementMap` by the height map of their `heightmap( image, n )` bump map; world units per unit of `n`. |
-| `r_vkTessTopologyMB` | `64` | Pool of the edge data of tessellated meshes, 32 bytes per base triangle and 16 per vertex (`vid_restart`). |
-| `r_vkTessHighPass` / `r_vkTessHighPassMips` | `1` / `4` | Displace by the height map's fine detail only (height minus a mip that many levels coarser, centred on the surface): `0` never, `1` animated models, `2` everything. |
+| `r_vkRelief` | `1` | Texture relief: real 3D meshes from the height or normal maps of map brushes and patches, seen by path tracing and ray tracing too (turning it on needs `vid_restart` and a map load). |
+| `r_vkReliefProps` | `1` | Static models of the level (crates, pipes, machinery) get real geometry too (turning it on needs `reloadRelief` or a map load). |
+| `r_vkReliefAuto` / `r_vkReliefAutoScale` | `1` / `1` | Materials without a `displacementMap` get their heights from the normal map; scale of that depth (1 = as deep as its slopes say). |
+| `r_vkReliefScale` / `r_vkReliefMaxDepth` / `r_vkReliefOutward` | `1` / `4` / `0` | Scale of every relief's depth, deepest relief in world units, let heights above the bias stand out of the original surface. |
+| `r_vkReliefPixels` / `r_vkReliefMinError` / `r_vkReliefDistance` | `1` / `0.05` / `2048` | Allowed error of a mesh in pixels, finest error in world units, distance beyond which surfaces stay flat. |
+| `r_vkReliefPropPixels` / `r_vkReliefPropTriangles` | `2` / `1000000` | Allowed error of props' meshes in pixels, and their own triangle budget on top of `r_vkReliefMaxTriangles` (needs `vid_restart`). |
+| `r_vkReliefFade` | `1` | World units over which the relief fades in next to the edges of a surface. |
+| `r_vkReliefMaxTriangles` / `r_vkReliefUploadTriangles` | `4000000` / `150000` | Most relief triangles together (sizes the pools, needs `vid_restart`; over it everything gets coarser), most new ones per frame. |
+| `r_vkReliefTextureSize` / `r_vkReliefThreads` / `r_vkReliefCache` | `512` / `0` / `1` | Resolution of a texture's height data, background threads (0 = by CPU cores), keep the height data in `reliefcache/`. |
+| `r_vkShowRelief` | `0` | Print the state of the relief meshes every frame. `reloadRelief` reads the height data again. |
 | `r_vkMeshLod` / `r_vkLodPixels` / `r_vkLodMinTriangles` / `r_vkLodBuildsPerFrame` | `1` / `1` / `128` / `4` | Far meshes draw simplified levels (fewer triangles than the original) whose error stays under that many pixels; smaller meshes are never simplified; most meshes simplified per frame. |
-| `r_vkTessOutward` / `r_vkTessMaxRelative` | `0` / `0.25` | `0`: the highest point of the height map stays on the surface and the rest goes into it (`1`: as `displacementParms` says, out of the surface too); most displacement at a vertex as a share of its shortest edge (`0` = no limit). |
+| `r_vkMeshLodAnimated` / `r_vkLodPixelsAnimated` | `1` / `0.5` | Moving monsters and characters use the simplified levels too (their streamed copy gets the level's index list). The second is their own, stricter pixel limit. 0 = always their full mesh. |
 | `r_vkRayQueries` / `r_vkRayQueryMax` | `1` / `8192` | Batched GPU ray queries for the game and the engine; most rays per frame. |
 | `r_vkShowGraph` | `0` | Print the next frame graph (passes, queues, waits) and the dynamic resolution state. |
 | `r_vkPassTimes` | `0` | Every this many frames, print each graphics pass's average GPU time in ms per frame, sorted by cost, with the render resolution. A pass that runs in several views adds up. The forward passes, post chain and 2D share the "frame list" entry. Async compute passes aren't timed. |
@@ -229,11 +285,86 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     copy and a meshlet build) every frame.
   * What remains per new decal is Doom 3's CPU clip of the decal against the triangles below it, when the
     decal is made (gore caps it at `g_goreMaxDecalsPerFrame` per frame).
+* **Decals and characters** (`decal.frag`): the coplanar test also accepts a character that passes close to a
+  decal, so level decals in a doorway were painted onto it. Animated meshes (`VK_INSTANCE_ANIMATED`) now only
+  take decals of their own entity, which are the blood overlays projected onto them.
+* **Spectrum lights** ("invisible ink", `spectrum` materials): hidden hell symbols are not G-buffer decals and
+  their lights are not in the deferred light list. The forward interactions draw the symbols, only under lights
+  of their spectrum, as Doom 3 did. Only translucent surfaces can have a spectrum; the game has no others.
+* **Joined decals** (`ModelDecal.cpp`, `decal.frag`, `gbuffer_update.comp`): overlapping decals used to
+  flicker in patches that looked like Z-fighting. The decals write no depth; the causes and fixes are:
+  * Decals made during play had no normals or tangents (Doom 3's are unlit), so lit blood read uninitialized
+    memory for its lighting and its coplanar test. They now get the smooth normal of the surface and
+    tangents along the decal's texture. Overlays on animated bodies derive theirs again for each pose.
+  * Decals were drawn in the order the view reaches their entities, which changes with the camera. The order
+    is now fixed: the level's decals, decals made during play, then wet decals, each by material and entity.
+  * Wet decals merge with blending that doesn't depend on the order: sums weighted by a high power of the
+    coverage, and the largest coverage. The thickest splat decides a pixel, so splats run together into one
+    pool without inner rims. Cost: 16 MB more render targets at 1080p, and in views with wet decals a clear
+    of the targets, plus a second G-buffer update when there are other lit decals too.
+  * The sum of the coverages is kept too, so piled-up blood closes its thin spots and gets darker
+    towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
+  * Lit `translucent` decals without `pbrParms`, `meshDecal` or `decalTransmittance` (id's wall letters, logos, frost) add
+    their colors to the surface's instead of covering it, as Doom 3 adds their light. Their textures have a black background
+    and no alpha (`R_DecalAdds`). With `r_vkLinearLight` they add amounts of light like the lamps do, otherwise a letter as
+    bright as its wall would glow.
+  * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
+    coloured chrome.
+  * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
+    liquid: the diffuse map's rgb is its thickness (white = maxMM), its alpha times the vertex color the coverage.
+    It multiplies the albedo of the surface below by `transmittance ^ (2 * thickness / depthMM)`, per channel
+    (converted from linear light, times `r_vkLiquidDepth`; limited by `r_vkLiquidMinLight`), and covers it with a dark red of its own (`r_vkLiquidBody`; the color is
+    blood's, so another liquid with the keyword would need its own);
+    overlaps multiply again, in any order, whatever `r_vkDecalJoin` is. Specular, `pbrParms` roughness (0.05
+    without) and metalness 0 replace the surface's by coverage. Cost: a further decal round (clear and G-buffer
+    update) in views that show such decals together with other lit ones.
+  * Such liquids use their own shading model (`SHADING_WET`, `wet_surface.glsl`): a tight lamp highlight and a neutral
+    reflectance (`r_vkLiquidGloss`) for the reflection passes, over the diffuse color. An opaque material with the
+    `decalTransmittance` keyword (the 3D blood) gets it too, with the same red as deep stains instead of its diffuse map. No extra rays: these pixels
+    were already traced, their reflection was just too weak to see.
+  * Ray traced bounces don't see the level's own decals. They see blood and bullet holes with `r_decalVolumesRays 1`.
+  * Overlays on models have a vertex color of 1 (it was 0, so `vertexColor` materials were invisible on bodies).
+  * Lit decals of the level no longer receive decals themselves (the wall behind them does), which doubled
+    every splat that landed on them.
+  * `r_decalMaxOverlap` bounds how many wet decals pile up on one spot.
 
 Not yet: only the first interaction group of a surface goes into the G-buffer; unlit filter decals,
 texgen and cinematic stages stay on the forward path (stage 6). VRCS reads last frame's albedo (the final
-image takes over with the post chain, stage 9). Projected (box) decals come with the world light grid
-(stage 7).
+image takes over with the post chain, stage 9).
+
+### Decal volumes (`r_decalVolumes 1`)
+
+**Bullet holes and blood** are boxes instead of meshes cut from the surface, so a new one is one record of 128 bytes and
+nothing older is copied again (`DecalVolumes.cpp`).
+
+* Each frame `decals_cull.comp` to `decals_sort.comp` sort the boxes into blocks of the view, 32 x 32 pixels and 24
+  slices deep. The lights have no such blocks (theirs are flat tiles, plus a grid in the world), so decals have their own.
+* `decals_apply.comp` goes through the boxes of a pixel's block after the G-buffer is written and before the lighting:
+  outside the box is skipped, surfaces that turn away fade out, normals are reoriented onto the surface's. Wet ones join
+  as before; the formulas (`decal_blend.glsl`) are shared with the mesh path.
+* Stains on bodies are kept in the pose they were made in, so they follow animations and ragdolls.
+* A second, coarse grid in the world lets rays find them (`decal_rays.glsl`): 48 x 48 x 48 cubes of 64 units around the
+  camera, 16 decals each.
+
+**The level's own decals** (`LevelDecals.cpp`, `vk_level_decals.cpp`) are cut into flat pieces at load. The first 254 in view
+get a number, which goes into one of four bytes per pixel (one per layer where they overlap), and `decals_level.comp` reads
+each piece's material and texture plane from a table by that number. Curved ones, ones with vertex colors and what lies on
+top of these stay meshes.
+
+**Stretched level decals** (`R_AddDecalShapes` in `LevelDecals.cpp`, `r_decalShapes`). Two out of five blood stains in id's maps are pulled
+at least 1.5 times longer in one direction. When a decal material `NAME` has versions called `NAME_1x8`, `_1x4`, `_1x2`, `_1x1`,
+`_2x1`, `_4x1` or `_8x1` (width x height of the picture on the wall), each decal gets the closest one at load time. The texture
+coordinates stay, so the new picture fills the same place without being stretched. Materials without versions are not touched.
+`tools/d3r/blood.py` makes such versions of all blood decals from the player's own copy of the game, with normal, roughness and occlusion
+maps, as `D3R/zz_d3r_blood.pk4`. Decal materials must not be `twoSided`: a lit two-sided surface is drawn once per side,
+and the two opposite normals ruin the reflections.
+
+`decalVolumes_info` prints how many there are. Switching `r_decalVolumes` during play projects existing stains anew, so
+one on an object that has moved since may land elsewhere.
+
+Measured on a software renderer (lavapipe) with 4000 decals and new ones each tic, 480 x 270: building the view 5.0 to
+0.1 ms, the decal pass 83 to 38 ms. The level's decals (960 x 540): 6.5 to 5.5 ms without overlaps, 8.5 to 8.0 ms when many overlap.
+Not measured on a real card yet.
 
 ## Stage 5 (ray tracing, shadows, direct lighting): what works
 
@@ -353,6 +484,35 @@ Not yet: the gather has no screen space step and the ray tracing world only hold
 lights see (portal culled), so far rooms are missing from the GI; translucent surfaces and particles get
 no GI or fog; the sky is not fogged.
 
+### Screen probes (`r_vkGIMode 1`)
+
+The irradiance volumes, the radiance cache and the light grid stay; the final gather and the reflections change:
+
+* A min/max depth pyramid, then a probe per 16x16 pixel tile plus extra ones where the tile's probe doesn't fit
+  (edges, thin things). Each traces 8x8 octahedral rays, more of them towards last frame's light.
+* A ray tries the depth pyramid, then the ray tracing world, then the volumes. Hits read the radiance cache.
+* Probes share rays with neighbors on the same surface, keep a history, and each pixel blends the probes around
+  it into the same spherical harmonics as mode 0, so the lighting pass doesn't change.
+* Changed lights shorten the histories around them. The surroundings the camera doesn't see are in the ray
+  tracing world with their own instance masks (64 and 128: **all 8 mask bits are used now**).
+* Reflections sample the visible GGX normals, read textures at the hit, reproject by the reflected image's depth
+  and fall back to the probes' light on rough surfaces.
+
+Relative cost on the software rasterizer (640x360, 24 lights, not a GPU), GI gather + GI world + reflections: 58 ms
+with the defaults, 85 ms before the ray sharing, 61 ms for mode 0 at that time. `r_vkPassTimes` lists the steps inside the
+two GI passes in brackets; they are part of their pass.
+
+### Fast gather (`r_vkGIMode 2`)
+
+Mode 0's gather with a sixteenth of the pixels traced (`r_vkGIQuality 3`: a quarter) and what the screen probes taught:
+the ray walks the depth pyramid before the ray tracing world, its direction is cosine distributed (no bright outliers), the
+blur runs twice, the second time wider, and compares distances to the surface's plane instead of depths, and the
+history isn't clamped to its neighbors, which single rays would do by chance. The surroundings, the monitors, changed lights
+and the reflections work as in mode 1. Idea from id's talk on idTech 8's bounce light (SIGGRAPH 2025), the code is our own.
+
+Not done: Lumen's surface cache cards (the hash cache serves instead), a far field, front layer translucency,
+traversal step counts (ray queries don't expose them), and monsters out of the camera's sight.
+
 ## Stage 7b (particle collisions): what works
 
 * Doom 3 particles keep their analytic motion (`idParticleStage::ParticleOrigin`, built on the CPU as
@@ -451,6 +611,61 @@ none behind the floor or the wall, sparks aimed at the wall bounce back, sparks 
 the streak runs along the motion, sparks fade out at the end of their life). The particle light
 compute shader only has a compile check: it needs the GI world, which has no headless harness yet.
 
+## Volumetric smoke, gas and fire
+
+`vk_gas_effects.cpp` (front end) and `vk_gas.cpp` (back end), shaders `gas_*.comp`.
+
+* **What becomes gas**: particle stages whose material name says smoke, steam, dust, fire, flame or explosion, both
+  level effects and the game's own smoke (guns, impacts). Sparks, blood, insects, energy effects and the first
+  person weapon's effects stay as they are. The console command `vkGasListStages` lists the choice for every stage.
+  Every particle that would have been born becomes a puff with the sprite's path, size, color and opacity.
+* **Grid**: blocks of 8x8x8 cells, 4 units for smoke and 2 for fire and small puffs near the camera, only where there
+  is gas. The GPU reports what each block holds and the CPU adds and frees blocks two or three frames later.
+* **Walls**: the collision world's triangles, and doors, lifts and props with solid surfaces, block the faces between
+  cells, so a wall thinner than a cell holds the smoke. Models made only for looks (more than 60,000 triangles
+  without a collision surface) are left out. Grates let it through.
+* **Movement**: the player, monsters and anything else that moves push the gas as ellipsoids: it parts in front, streams
+  round them and is drawn in and whirled behind them (up to three of their radii away). Gas inside a fast body
+  goes, or it would travel along in front of the player's eyes. The 32 nearest bodies count.
+* **Original pictures**: the effect's own quads are drawn as well, so fire and smoke keep their texture. `gas_sprites.comp`
+  carries every particle (the nearest 4,096) through the gas and round walls; the front end reads the drift back two or
+  three frames later and moves the quads by it. The gas then has 60% less glow and 45% less smoke, so both together are
+  about as bright and thick as the original. The quads cost their old overdraw on top of the gas budget.
+* **Step**: advection, forces, divergence with the expansion of explosions, warm started red-black pressure, once per frame;
+  steps are at most 1/30 s. Paused time stops the gas.
+* **Light**: the light grid with up to 3 ray traced shadows per sample, the smoke's own shadow and the irradiance volumes,
+  for a quarter of the blocks per frame. Needs GI or volumetric fog; without them smoke has a constant dim light.
+* **Picture**: a ray march per pixel, drawn before the translucent surfaces, which are dimmed by the share of the
+  smoke in front of them.
+  Heat bends the scene behind it. Smoke throws a half resolution shadow on the level.
+* **Embers** rise from fires that have burned in one place since they appeared, for at least two seconds, with no
+  monster or body near. A fire on something that moves never gives off embers.
+* **Budget**: above `r_vkGasBudgetMs` the quality drops a step: light every 8 frames; fewer pressure sweeps and no smoke
+  shadows; longer ray steps, with distant smoke moved into the fog; half resolution; smaller reach; fire in the coarse
+  grid. It climbs back after three seconds well below the limit. A benchmark holds the best step.
+* The fog now always traces the shadow ray of a light at the eye (the flashlight), which could lose its beam where many
+  lights overlap: one more ray per fog cell in its beam.
+
+Headless tests (lavapipe, a test room): steam against a wall 2 units thick spreads over it and nothing passes; steam splits
+at a pillar; a closed door holds steam and an opening one lets it through; fires, explosions, embers and a walking
+monster draw. A monster and the player drag smoke and flames along, compared with `r_vkGasPush 0`. Its cost on a real GPU is not measured.
+
+## 3D blood on the graphics card (`r_vkBloodFluid 1`)
+
+`shaders/fluid_*.comp` do what `framework/fluid/FluidSim.cpp` does on the processor, with the same constants: change both
+together. `vk_fluid.cpp` runs them once per frame in the main view, as the pass `blood on the graphics card`.
+
+1. **Input.** The fluid's thread throws the new drops and sends them with the colliders of each sub step
+   (`framework/fluid/FluidGpu.h`). The triangles of the level and of doors go to the card once.
+2. **Simulation.** Drops are sorted into a repeating grid of 32 x 32 x 16 cells, push each other, collide and come to rest.
+3. **Surface.** Bricks of 8 x 8 x 8 cells near drops are meshed in parallel (surface nets), then put together per region of
+   the level. Single drops become ready made balls.
+4. **Result.** Two or three frames later the processor reads which regions exist, a hash of each mesh, the places that got
+   wet (for the stains) and how much blood lies how long. No vertex ever comes back. The game shows each region as a render
+   entity whose surface only carries the region's name (`srfTriangles_t::gpuMesh`); the scene copies the meshes.
+
+So the blood is a few frames behind the wound. When the hash of a region stays, its ray tracing structure is kept.
+
 ## Stage 8 (reflections): what works
 
 * **Order of sources**, per reflection ray: screen space first (this frame's lit image), then a ray into
@@ -538,10 +753,38 @@ partially weighted samples); exposure (log average, target, clamp, adaptation ha
 0 and 1 (exposure, threshold, used area of the mips) and up; the tone map with every effect on; the final
 pass (sharpening, grain, dither, and nothing outside the view). All within half float precision.
 
-Not yet: depth of field (cutscenes, weapon zoom), HDR10 output, FSR 3.1 as an alternative upscaler, color
+Depth of field, god rays, edge AA and SSAO came later (see "Depth of field, god rays, edge AA, SSAO" below).
+Not yet: HDR10 output, FSR 3.1 as an alternative upscaler, color
 grading LUT files, our own frame generation. The GI and reflection temporal filters reproject with motion
 vectors that include the jitter change (under half a render pixel). Heat haze and other `_currentRender`
 surfaces at dynamic resolution below 100 percent need a check in game.
+
+## Depth of field, god rays, edge AA, SSAO
+
+Sikkmod style effects on the Vulkan post chain, each behind its own cvar; nothing of an effect is recorded
+or allocated while it is off.
+
+* **SSAO** (`gtao.comp`, `gtao_blur.comp`, in the lighting passes): GTAO (Jimenez et al. 2016) at half
+  resolution, 2 slices x 6 steps per side, rotated per pixel and frame, then a depth aware 5x5 blur; the
+  temporal upscaler averages the rest. The lighting pass multiplies the GI bounce and the ambient light
+  shaders by it, with the albedo multi bounce fit. Direct lights keep SSDO's contact shadows. About 0.3 ms
+  at 1080p, 1 MB. Not used by the path tracer.
+* **Depth of field** (`post_dof_*.comp`, after motion blur, before the exposure): auto focus averages
+  1 / distance over the middle of the view (not the weapon) and adapts over time; the circle of confusion
+  grows with |d - F| / d outside the in focus range; the bokeh is a half resolution scatter as gather over a
+  golden angle spiral with a highlight weight; the composite mixes by the full resolution circle of
+  confusion or by how much a blurred foreground covers the pixel. About 0.4 ms at 1080p, 16 MB.
+* **God rays** (`post_shafts*.comp`, added in the tone map before the exposure): the glow mask is the
+  emissive G-buffer and the void above a threshold (lit surfaces are the occluders, the weapon is left
+  out); up to four lights whose origin is in the view frustum (parallel lights: their origin is 100000
+  units along the light) are chosen by brightness and distance on the CPU; each pixel walks toward each
+  source with a decay, only counting glow near that source on screen. About 0.3 ms at 1080p, 4 MB.
+* **Edge AA** (`post_edgeaa.comp`, after the tone map): luma edge detection, edge end search and
+  sub pixel blend in the style of FXAA, our own code. About 0.15 ms at 1080p, 16 MB.
+
+Weapon detection reads the visibility buffer's cluster list and instances (`post_scene.glsl`).
+Checked: glslang compiles, the C++ compiles warning free, and a CPU port of the GTAO math gives about 1 on
+open floors and 0.5 in a wall/floor crease. Not yet run in game.
 
 ## Stage 10 (path tracer): what works
 
@@ -684,94 +927,137 @@ player pushing props, lifts carrying props, and d3xp's slow motion (Jolt steps w
 Not yet: ragdolls (articulated figures) on Jolt, using the constraints the service already has; GPU cloth;
 the Quake 4 and Prey game code.
 
-## Displacement tessellation: what works
+## Scarier, more realistic look
 
-Materials can have real geometric depth from a height map. The renderer has no hardware tessellation stage
-(the visibility buffer is drawn by mesh shaders), so the subdivision runs in two compute passes, the same way
-GPU deformation does (`vk_tessellation.cpp`, `shaders/tess_*.comp`). On by default; `r_vkTessellation 0` turns it off.
+Everything here can be switched off on its own; the F10 menu has a row for each. The gameplay parts are off in "Original Doom 3".
 
-* **Material keywords**: `displacementMap <image>` is a height map (red channel, white = high) in the bump
-  map's texture space; `displacementParms <depth> <bias>` moves a vertex `( height - bias ) * depth` world
-  units along its normal (defaults 2 and 0.5, so mid grey stays on the surface); `noDisplacement` turns it off.
-  With `r_vkTessAuto 1`, materials without a `displacementMap` whose bump map is built with
-  `heightmap( textures/.../x_h, n )` (most of Doom 3's) use that `_h` image, `n * r_vkTessAutoScale` units
-  deep.
-* **Height maps for every texture**: `tools/remaster/d3remaster.py` (1.6) writes a `_disp.tga` next to the
-  upscaled colour map of every opaque lit material, made after upscaling from the material's own `_h` map,
-  a height field integrated out of the upscaled normal map, or the colour map's detail; the material copies
-  get `displacementMap` / `displacementParms` (depth by material class, `--disp-scale`), and `remaster.cfg`
-  turns `r_vkTessellation` on. `--no-displacement` skips it. See `docs/Remaster.md`.
-* **Which surfaces**: opaque surfaces within `r_vkTessDistance`, static or animated: world, `func_static`,
-  static models and skinned characters. Their view gets a tessellated copy in the dynamic pool, which every later
-  pass draws: culling, the visibility buffer, materials, ray traced shadows, GI, reflections and the path tracer,
-  so silhouettes and shadows show the depth. The bump map still shades the detail (the shading frame is the
-  interpolated one).
-* **Level of detail per edge** (user, 2026-12-19: faces follow the distance, fewer than the original far away,
-  every small depth visible up close, characters included): each edge of a base triangle gets its own level from
-  its own length on screen (about `r_vkTessPixels` pixels per small edge), never finer than the height map's
-  texels, at most `r_vkTessMaxLevel` (255: a brush face is often two triangles across a whole wall, and bolts
-  and grates need edges well under a unit); a triangle is cut into `n * n` with `n` the largest of its edges, and
-  triangles that need nothing are copied as they are. One floor is fine at the feet and coarse at the far wall.
-  Over `r_vkTessMaxVertices` (15 million, the user's budget) or `r_vkTessMaxTriangles` the target edge grows for the next frames until it fits, and shrinks back with room.
-* **Screen size, culling and the pool** (user, 2026-12-20): small edges are 4 to 8 pixels (`r_vkTessPixels 8`,
-  never below 2 pixels, where the 2x2 pixel quads of the material pass would redo work with no silhouette gain).
-  The front end already drops surfaces in areas the portals hide and outside the frustum; `r_vkTessCull` goes
-  down to base triangles: one is cut only when it is inside the frustum padded by the largest displacement and,
-  on one sided materials, the eye is not behind it. A triangle out of view next to one in view keeps the shared
-  edge's level, so no crack opens at the screen border. Shadows are ray traced from the base mesh (no shadow maps,
-  tessellated copies are made once per view and stay out of the ray tracing world while `r_vkTessRayTrace` is 0), so
-  lights add no tessellation cost. The tessellation area at the end of the dynamic pool is reserved at the full
-  budget the first time a view tessellates and is never regrown mid game.
-  The height map is read from the mip whose texels are about one small edge long at that point's distance, so a
-  vertex that appears when the level rises lands on the surface the coarser level showed: the shape changes
-  smoothly instead of popping. The depth fades out over the last quarter of `r_vkTessDistance`.
-* **Fewer faces than the original far away** (`r_vkMeshLod`): meshes of at least `r_vkLodMinTriangles` get
-  simplified levels (meshoptimizer, borders locked so neighbouring surfaces stay closed, each about half the
-  triangles of the one before) the first time they are far enough to use one; a surface draws the coarsest whose
-  geometric error stays under `r_vkLodPixels` pixels at its nearest point. Static and skinned meshes alike (the
-  levels are index lists over the same vertexes); the ray traced world uses the same level, so shadows match.
-* **No cracks**: vertexes with the same position are welded (UV seams are displaced like the rest; a point on a
-  seam reads the height of one fixed side for both). Each edge has one level and two canonical end vertexes that
-  both its triangles use, and a grid point snaps onto the edge's own steps, so both copies of every point on a
-  shared edge are bit identical whatever level each triangle has (the extra small triangles collapse to nothing).
-  Open borders and hard edges (normals more than about 45 degrees apart) stay in place, and the depth fades in
-  next to them over `r_vkTessFadeUnits` world units (a share of the triangle flattened a fifth of a big brush
-  triangle, often where a panel's bolts are).
-* **Characters** (`r_vkTessHighPass 1`): skinned meshes get a new static slot every frame, so what is learned
-  about a mesh (welded topology, edge list, simplified levels) is cached per mesh, not per slot. Animated models
-  are displaced by the height map's fine detail only, centred on the surface: integrating a normal map over a
-  texture atlas leaves low frequency lumps (the lumpy zombie head), and those cancel.
-* **Into the surface only** (`r_vkTessOutward 0`, the default): the highest point of the height map stays
-  where the surface was. Pushing walls outwards covered grilles, trims and signs modelled flat on them
-  (found in Mars City); surfaces with `polygonOffset` (such overlays) are never displaced either.
-* **Thin models keep their shape**: a vertex moves at most `r_vkTessMaxRelative` of the shortest edge at that
-  point (hanging cables swelled to twice their width without it). The limit is a per vertex value
-  interpolated like the other attributes, so it opens no cracks.
-* Decals: the decal pass's depth tolerance grows by the view's largest displacement, so blood and scorch
-  marks stay on displaced walls.
+| Cvar | Default | Effect |
+|---|---|---|
+| `r_vkLinearLight` | 1 | light is added up as light (linear) in direct light, bounce light, reflections and path tracing; 0 = the display values of 2004 |
+| `r_vkLampOverlap` | 0 | the plain linear sum; 0.8 keeps most of the brightness the levels had where lamps overlap, brighter rooms |
+| `r_vkLampSizes`, `r_vkShadowFilter` | 1, 24 | soft shadows after the size of the lamp, and the filter for their noise |
+| `r_vkMaterialShine` | 1 | materials without a roughness map get one from their specular map |
+| `r_vkWetness` | 1 | puddles and dripping walls in sewers, caves and machine rooms |
+| `r_vkFlesh` | 1 | wet film on monsters, flesh and eyes |
+| `r_vkLevelTint` | 1 | colour of the shadows by level |
+| `r_vkFlashlightBeam`, `g_flashlightLag` | 1, 1 | beam with a hot center and spill, trailing the view a little |
+| `r_vkScreenGlow` | 1 | monitors light the room with the mean colour of their picture (`r_vkGIMode 1`) |
+| `g_lampFailures` | 1 | lamps buzz and die for a few seconds near unseen monsters. `nofail 1` on a light keeps it out; lights that scripts use are never touched. `testLampFailure` tries one |
+| `g_fear`, `r_vkFearEffects` | 1, 0.6 | colours drain and the edges close in when hurt or threatened |
+| `r_vkCinematicDOF` | 1 | depth of field in cutscenes only |
+| `g_livingMonsters`, `g_ownShadow` | 1, 1 | monsters breathe and flinch; the player casts a shadow |
+| `r_vkPTAuto`, `r_vkPTAutoMs` | 1, 16.6 | path tracing takes fewer samples, then hands over to the normal lighting, when a frame takes too long |
+| `r_vkHDROutput`, `r_vkHDRPaperWhite`, `r_vkHDRPeak` | 0, 200, 800 | HDR10 or scRGB output on a monitor in HDR mode |
 
-Cost: GPU one invocation per output vertex (one height map fetch, two for high pass; 60 bytes written) and per
-output triangle, plus the per frame BLAS build of the displaced copies like other dynamic geometry. Memory about
-60 bytes per tessellated vertex and 12 per triangle per view in the dynamic pool, only what is drawn (up to
-about 1.26 GB at the default budgets of 15 million vertexes and 30 million triangles). CPU: a mesh's shape once (weld, edge map; a meshoptimizer simplification when it
-first goes far, at most `r_vkLodBuildsPerFrame` per frame), then a few dozen instructions per edge and 32 bytes
-uploaded per subdivided triangle per view. Simplified levels cost static index pool memory (at most the
-original's index count again) and draw fewer triangles. With `r_vkTessellation 0` and `r_vkMeshLod 0` nothing
-runs. `r_vkShowScene 1` prints the tessellated and simplified surfaces.
+Wet blood (`SHADING_WET`) keeps its own way of adding light, so its approved look doesn't change.
+Screens are in the ray tracing world only. Screen space rays that end on one go on in the world (`ScreenGlowsAt()`), because the G-buffer holds the dark glass under the picture.
+Shaders that call `SampleIrradianceVolumes()` for a display value define `GI_VOLUMES_FOR_DISPLAY` before `gi_common.glsl`; otherwise it returns linear light.
 
-Limits: alpha tested and translucent surfaces, wind deformed materials and decals are not displaced (simplified
-levels apply to them); the view weapon is never simplified; the displaced copies have no per-vertex motion
-vectors when their level changes.
+## Texture relief: real geometry from textures
 
-Headless test (lavapipe, `tess_*.comp` with a copy of the CPU planner): seven meshes in one flattened 2D dispatch
-(a floor seen from one corner, one reaching past `r_vkTessDistance`, a hard and a smooth cube, a tube with a UV
-seam, a thin cable, a high pass blob, a two triangle brush face 256 units wide seen from close) with triangle
-levels from 1 to 255 mixed (4.8 million triangles). The output is watertight
-(welded by bits, no open edge except on the mesh borders, no edge with three triangles), every shared point is
-bit identical (57132 checks), both sides of every shared edge make the same points, inner points match a CPU
-reference (largest error 8e-5), the seam is displaced, the cable keeps its radius (0.366 to 0.5), the high pass
-goes both ways around the surface, and nothing outside the reserved ranges is written. The simplification loop
-on a curved grid halves the triangles per level with every border vertex kept.
+Brushes and patches get real 3D geometry with the shape of their texture, made in game (`vk_relief.cpp`,
+`renderer/ReliefMesh.cpp`). It replaced the compute tessellation (user, 2026-12-23), whose vertexes were new
+every frame: tracing them meant rebuilding acceleration structures every frame (20-31 ms at 1080p), so the path
+tracer only ever saw flat walls. A relief mesh is built once, by background threads, and is ordinary static
+geometry afterwards: the visibility buffer, ray traced shadows, GI, reflections and the path tracer use the same
+triangles and a BLAS that is built once.
+
+* **Heights**: `displacementMap <image>` (white = high, in the bump map's texture space) with
+  `displacementParms <depth> <bias>` (depth in world units, defaults 2 and 0.5; the bias only matters with
+  `r_vkReliefOutward 1`). Without one, `r_vkReliefAuto 1` integrates the normal map's slopes back into heights.
+  `noDisplacement` keeps a material flat. They are worked out once per texture at level load and cached in
+  `reliefcache/` under the save path; a newer image replaces its cache file. A real height map is better: a normal
+  map has no steps in it, only slopes. Normal maps must be in the engine's convention, green towards
+  the bottom of the image ("DirectX"); a green up ("OpenGL") map is lit upside down and gives wrong depth here.
+  Painted normal maps don't add up to a surface (a bevel is often missing on one side), so the solver minimizes
+  absolute instead of squared errors: the mismatch stays at that bevel and flat plates stay flat. The heights use
+  two cells per texel where `r_vkReliefTextureSize` allows it, with contours smoothed by their curvature, so that
+  slanted and round edges of small pictures don't come out as stairs.
+* **Triangles where the shape is**: the height field is a right triangulated irregular network over one texture
+  tile. Flat panels need a handful of triangles, bevels and bolts many. The error allowed is `r_vkReliefPixels`
+  pixels at each point's distance from the camera.
+* **Moving**: a mesh stays good while the camera is within a radius of where it was built for (a third of the
+  distance, at least 64 units). Past that a new one is built in the background and the old one stays until it is
+  there. Only the player's view asks for meshes; mirrors and cameras use what exists.
+* **Into the surface only** by default: pushing walls outwards covered grilles, trims and signs modelled flat on
+  them. Collision stays with the original brushes.
+* **No cracks between surfaces**: outlines stay where they were and the relief fades in next to them over
+  `r_vkReliefFade` units, since the neighbour knows nothing about this surface.
+* **Budget**: over 90% of `r_vkReliefMaxTriangles` unseen surfaces go first, then every mesh is made coarser.
+* Decals keep sticking: their depth tolerance grows by the view's deepest relief. Fog and blend lights test each
+  pixel against the light volume on relief surfaces.
+
+* **Props** (`r_vkReliefProps`): static models loaded with the level get the same, with every skin that was asked for.
+  Instances share meshes, so a prop's mesh is made for a range of distances (up to 64 units, then doubling) instead
+  of a camera position, and moving around builds nothing once the ranges in use exist. The depth is at most 0.3 of
+  the thinnest place of a part, found by tracing rays through the model; sheets stay flat. Parts that use pieces of
+  an atlas count their depth from the highest point of their own piece, and only shapes up to about a third of the
+  image come out of an atlas' normal map. Without a height map, a curved part's depth stays within 5% of its
+  radius, because such a normal map repeats roundness that the model already has. At most 60000 triangles per mesh, fewer when it covers
+  few pixels. Props have a budget of their own (`r_vkReliefPropTriangles`), so they never make the walls coarser. `reloadModels` drops the props' relief
+  until `reloadRelief`.
+
+Cost: no work per frame for a still camera beyond drawing and tracing more triangles. About 45 bytes per triangle
+in the pools (reserved for both budgets plus a quarter at start) plus the BLASes, 1 MB of system memory
+per material, one BLAS build per new mesh.
+
+Left out: animated models (monsters, characters), weapons, gibs, models over 50000 triangles per surface, models
+that are first loaded in the middle of a level, decals, translucent, two sided, wind deformed and `polygonOffset` surfaces, bump maps with a texture matrix, and alpha tested ones unless
+they have their own `displacementMap`.
+
+## Mesh LOD
+
+Fewer faces than the original far away (`r_vkMeshLod`, `vk_meshlod.cpp`): meshes of at least `r_vkLodMinTriangles`
+get simplified levels (meshoptimizer, borders locked so neighbouring surfaces stay closed, each about half the
+triangles of the one before) the first time they are far enough to use one, at most `r_vkLodBuildsPerFrame` per
+frame. A surface draws the coarsest level whose geometric error stays under `r_vkLodPixels` pixels at its nearest
+point. Static and skinned meshes alike (the levels are index lists over the same vertexes); the ray traced world
+uses the same level, so shadows match. The view weapon is never simplified. Levels cost static index pool memory, at
+most the original's index count again. `r_vkShowScene 1` prints the simplified surfaces.
+
+## GPU skinning
+
+Animated MD5 models are posed by a compute shader (`r_vkGpuSkinning 1`, the default; `0` = the original skinning on the CPU).
+
+- The front end keeps the joints with the surface (`srfTriangles_t::pose`) and sets its bounds from the joints. `skin.comp` writes the posed vertexes into the view's dynamic vertex pool, where rasterization and the BLAS refits read them.
+- The normals and tangents come from the posed triangles, with the same formulas as `R_DeriveTangents()`, so the shading stays the same.
+- `tri->verts` of such a surface is out of date. Code that reads it calls `R_MD5_PoseOnCpu()` first, which skins once per pose. Bullet traces and new wounds do; overlays ask for single vertexes (`R_MD5_PosedVertex()`).
+- Translucent surfaces, GUIs and materials with a deform stay on the CPU, as do models the game instantiates for itself.
+- A mesh is packed after a few uses. The pool for the meshes starts at 4 MB and needs about 3 MB for a mesh of 50,000 triangles. `r_vkShowScene 1` prints how much was posed.
+
+## Performance options
+
+| Cvar | Default | What it does |
+|---|---|---|
+| `r_vkClusterLod` | 1 | Distant level geometry and large props are drawn from coarser clusters of triangles. `r_vkClusterLodPixels` is the allowed error in pixels, `r_vkShowClusterLod 1` shows the levels. |
+| `r_vkHalfResParticles` | 1 | Smoke, particles and other translucent layers that cover much of the screen are drawn at half resolution. |
+| `r_vkGlassSharedRays` | 1 | Neighbouring pixels of glass share their reflection rays. |
+| `r_vkShadowMemory` | 1 | Pixels that are fully lit or fully in shadow for a light trace fewer shadow rays. |
+| `r_vkBlasCompact` | 1 | Static ray tracing data is compacted after it was built. Not archived. |
+| `r_vkOpacityMicromaps` | 0 | Rays through grates and fences skip most alpha tests on cards with `VK_EXT_opacity_micromap`. Needs a restart. Not tested on real hardware yet. |
+| `r_vkSceneMaxMB` | 0 | How far the memory for level and model meshes may grow. 0 = a quarter of the card's memory, 1 = it never grows. Once the limit is reached, meshes that no view has had for 60 frames make room. The console says when it grows (`grew from`) and when it is full. |
+| `r_vkReuseStatic` | 1 | The depth and overlay passes draw walls and props from the static pools instead of copying them to the graphics card for every frame. Not archived. |
+| `r_vkDepthReuse` | 1 | The depth buffer of the view is taken from the visibility buffer instead of drawing the solid surfaces a second time. Surfaces that a later pass draws over with an equal depth test (fog, glow stages, overlay shaders, the weapon) are still drawn. Off in mirrors. Not archived. |
+| `r_vkKeepPoses` | 1 | A posed monster stays on the graphics card until its pose changes (bodies at rest, distant monsters), and all monsters of a kind share one index list. 0 = pose and send them in every frame. |
+| `r_monsterUpdateLod` | 1 | Monsters that are small on screen get a new pose 60, 30, 20 or 15 times a second, those off screen 30 or 15 times. They still move in every frame. 0 = every monster in every frame, higher = starts closer. |
+| `r_fastModelTrace` | 1 | Traces against animated models (sight and attack checks, bullets) pose and test only the groups of triangles near the line, straight from the joints of this tic, and don't wait for the render thread. 0 = pose the whole drawn model and wait. 2 = do both and print every difference. The poses of the last 96 traced models are remembered, because in a crowd many monsters look past the same one in one tic. |
+| `r_keepDecals` | 1 | Blood stains and bullet holes that didn't change for 30 frames get a surface of their own per entity and material, uploaded once. Before, every frame copied all of them again. Costs one more copy of their vertexes in memory. 0 = copy them in every frame. |
+| `r_monsterFullRate` | 16 | In a crowd, this many monsters (the largest on screen) move in every frame, as many again 30 times a second and the others 20 times. 0 = no limit. |
+| `r_vkLodRays` | 4 | Monsters off screen, seen only as shadows or in reflections, may be this many times coarser. 1 = as on screen. |
+| `r_vkPoseClusters` | 1 | Animated monsters are split into clusters like walls and props, so parts that are off screen, turned away or hidden aren't drawn. Needs `r_vkKeepPoses 1`. Costs a small compute pass per new pose. Not archived. |
+| `r_movingLightLists` | 0 | 0 = a moving light (the flashlight) uses whole walls and props instead of cutting a list of the triangles it touches on the processor; the graphics card culls them anyway. 1 = cut the lists as before. |
+| `r_vkAsyncBlas` | 1 | Ray tracing structures are built on the compute queue while the graphics queue draws the visibility buffer and the materials. Without a separate compute queue nothing changes. Not archived. |
+| `r_vkLightVolumes` | 1 | A 16x16 pixel light tile leaves out lights whose volume none of its pixels is in. Same picture. Not archived. |
+| `r_vkLightAreas` | 1 | No shadow rays between surfaces of the level and lamps whose light can't get there through the doorways. Doors count as open. Not archived. |
+| `r_vkPackedVertexes` | 1 | Vertexes of walls, props and monsters take 36 instead of 60 bytes on the graphics card. Needs `vid_restart`. |
+| `r_vkKeepScene` | 1 | Of the instance, surface and geometry tables only the 4 KB blocks that changed since the last view are sent. Materials and static shadow casters are worked out once per view. Same picture. |
+| `r_useConstantMaterials` | 1 | Materials without time, sound or entity values are evaluated once when they are loaded. The setting is Doom 3's own, but never had an effect: the parser didn't set its flag. Not archived. |
+| `r_vkSubviewScissor` | 1 | A mirror's view is drawn and lit only where the mirror shows it, not at the size of the screen. |
+| `r_cameraViewRate` | 30 | How many times a second a security camera's picture is drawn again. 0 = in every frame. |
+| `r_cameraViewFit` | 1 | A camera's picture gets half or a quarter of its size when its monitor is small on the screen. |
+| `r_vkSwapHistory` | 1 | Fog, screen probes and reflections of the last frame change places with this frame's instead of being copied. Same picture. |
+| `r_vkFSR` | 0 | AMD FSR 3.1 upscaling: 1 native, 2 quality (67%), 3 balanced (59%), 4 performance (50%). `r_vkFSRSharpness` sharpens. In the launcher (Graphics) and the F10 menu (Video Options); the launcher only sets it once it was changed there. |
+| `image_streamMode` | 2 | Texture streaming: 0 off, 1 always, 2 only on cards with less than `image_streamSmallCardMB` of video memory. Where images start small, they are compressed even if the Ultra preset turned compression off; `image_showStreaming 1` prints the state. |
 
 ## Stage 12 (cutover): what changed
 
@@ -863,18 +1149,23 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_scene.cpp`: GPU scene (geometry pools, meshlets, instances, persistent IDs).
 * `vk_visbuffer.cpp`: two phase culling, visibility buffer raster, HZB, debug view.
 * `vk_material.cpp`: material classification and VRCS, compute material evaluation, decals, G-buffer update.
+* `vk_decals.cpp`, `vk_level_decals.cpp`: decal volumes and the level's decals by number.
 * `vk_raytrace.cpp`: BLAS cache and per frame builds, per frame TLAS.
 * `vk_lighting.cpp`: light list, light tiles, SSDO, deferred lighting, composite.
 * `vk_forward.cpp`: forward interactions of translucent surfaces (stage 6).
 * `vk_gi.cpp`: light grid, irradiance volumes, radiance cache, final gather, volumetric fog (stage 7).
 * `vk_particles.cpp`, `vk_particles.h`: particle collisions with the ray tracing world (stage 7b), aimed trails.
 * `vk_embers.cpp`, `shaders/ember_sim.comp`: embers of burning bodies. `shaders/particle_light.comp` (pass in `vk_gi.cpp`): the light of lit particles.
+* `vk_gas_effects.cpp`, `vk_gas.cpp`, `vk_gas.h`, `shaders/gas_*`: volumetric smoke, gas and fire.
 * `vk_reflections.cpp`: reflection probes, screen space and ray traced reflections, resolve (stage 8).
 * `vk_post.cpp`: jitter, temporal upscale, motion blur, exposure, bloom, tone map, final pass (stage 9).
 * `vk_pathtracer.cpp`: ReSTIR direct light, path tracing, denoiser, compose (stage 10).
 * `vk_rayqueries.cpp`: batched GPU ray queries for game and engine (stage 11).
 * `vk_deform.cpp`: GPU sway and flutter deformation (stage 11).
-* `vk_tessellation.cpp`: compute tessellation with height map displacement, per edge levels, simplified mesh levels.
+* `vk_skin.cpp`, `neo/renderer/GpuSkinning.cpp`: skinning of animated models in a compute shader.
+* `vk_fsr.cpp`, `neo/libs/fsr3upscaler`: FSR 3.1 upscaling (AMD FidelityFX SDK shader headers, MIT, `LICENSE.txt`).
+* `vk_clusterlod.cpp`, `vk_halfres.cpp`, `vk_blascompact.cpp`, `vk_micromap.cpp`: cluster LOD, half resolution translucency, BLAS compaction, opacity micromaps.
+* `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
 * `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).

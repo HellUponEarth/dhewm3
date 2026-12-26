@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/RenderWorld_local.h"
 
 #include "renderer/tr_local.h"
+#include "renderer/Vulkan/vk_particles.h"	// Code Modification - Volumetric Gas
 
 //====================================================================
 
@@ -183,8 +184,11 @@ void R_ShowColoredScreenRect( const idScreenRect &rect, int colorIndex ) {
 R_ToggleSmpFrame
 ====================
 */
+static void R_FreeForeignFrameBlocks( void );	// Code Modification - Render Thread
+
 void R_ToggleSmpFrame( void ) {
 	R_FreeDeferredTriSurfs( frameData );
+	R_FreeForeignFrameBlocks();		// Code Modification - Render Thread
 
 	// clear frame-temporary data
 	frameData_t		*frame;
@@ -209,7 +213,13 @@ void R_ToggleSmpFrame( void ) {
 
 //=====================================================
 
-#define	MEMORY_BLOCK_SIZE	0x100000
+// Code Modification - Frame Memory: was 1 MB (0x100000), sized for 2004. A single large particle system, a
+// gore-heavy scene or a dense decal batch asks for more than that in one allocation, which was a fatal error
+// ("R_FrameAlloc of ... exceeded MEMORY_BLOCK_SIZE"). Blocks are 16 MB now, and R_FrameAlloc adds a block as
+// large as any single request needs, so no frame allocation size is fatal. The blocks are kept and reused
+// every frame, so this costs memory only (a few tens of MB at most), no per-frame allocation once warmed up.
+#define	MEMORY_BLOCK_SIZE	0x1000000
+// End of Code Modification - Frame Memory
 
 /*
 =====================
@@ -336,6 +346,49 @@ void R_StaticFree( void *data ) {
 	Mem_Free( data );
 }
 
+// Code Modification - Render Thread: frame memory has no lock and is reset when a frame's back end has finished, so a
+// call from another thread, or before the kicked frame was synced, would hand out memory that is overwritten while
+// it is still linked into a view. The second happens in game tics that draw (idObjective::Event_CamShot) and in level
+// loads (GenerateAllInteractions), so R_FrameAlloc() syncs first. The first should not happen: a foreign thread gets
+// a block of its own instead of corrupting the frame, and the main thread reports it.
+static frameMemoryBlock_t *	foreignFrameBlocks = NULL;		// under CRITICAL_SECTION_THREE
+static int					foreignFrameBytes = 0;
+
+static void *R_FrameAllocForeign( int bytes ) {
+	assert( !"R_FrameAlloc() called off the main thread" );
+	const int header = ( sizeof( frameMemoryBlock_t ) + 15 ) & ~15;
+	frameMemoryBlock_t *block = (frameMemoryBlock_t *)Mem_Alloc16( header + bytes );
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	block->next = foreignFrameBlocks;
+	foreignFrameBlocks = block;
+	foreignFrameBytes += bytes;
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	return (byte *)block + header;
+}
+
+static void R_FreeForeignFrameBlocks( void ) {
+	Sys_EnterCriticalSection( CRITICAL_SECTION_THREE );
+	frameMemoryBlock_t *block = foreignFrameBlocks;
+	const int bytes = foreignFrameBytes;
+	foreignFrameBlocks = NULL;
+	foreignFrameBytes = 0;
+	Sys_LeaveCriticalSection( CRITICAL_SECTION_THREE );
+	if ( !block ) {
+		return;
+	}
+	while ( block ) {
+		frameMemoryBlock_t *next = block->next;
+		Mem_Free16( block );
+		block = next;
+	}
+	static bool warned = false;
+	if ( !warned ) {
+		warned = true;
+		common->Warning( "R_FrameAlloc: %i bytes were requested off the main thread", bytes );
+	}
+}
+// End of Code Modification - Render Thread
+
 /*
 ================
 R_FrameAlloc
@@ -367,6 +420,16 @@ void *R_FrameAlloc( int bytes ) {
 	void			*buf;
 
 	bytes = (bytes+16)&~15;
+	// Code Modification - Render Thread
+	if ( R_RenderThread_IsForeign() ) {
+		return R_FrameAllocForeign( bytes );
+	}
+	if ( R_RenderThread_Busy() ) {
+		// the sync resets the frame memory, so it has to come before the allocation. A back end that the sync itself
+		// runs on this thread gets through: a nested sync does nothing.
+		R_RenderThread_Sync();
+	}
+	// End of Code Modification - Render Thread
 	// see if it can be satisfied in the current block
 	frame = frameData;
 	block = frame->alloc;
@@ -379,27 +442,26 @@ void *R_FrameAlloc( int bytes ) {
 
 	// advance to the next memory block if available
 	block = block->next;
-	// create a new block if we are at the end of
-	// the chain
-	if ( !block ) {
-		int		size;
-
-		size = MEMORY_BLOCK_SIZE;
-		block = (frameMemoryBlock_t *)Mem_Alloc( size + sizeof( *block ) );
-		if ( !block ) {
-			common->FatalError( "R_FrameAlloc: Mem_Alloc() failed" );
+	// Code Modification - Frame Memory: create a new block at the end of the chain, or in front of the next
+	// block when that one is too small for this request. The new block is at least as large as the request
+	// (rounded up to whole megabytes), so a large allocation never fails; the smaller blocks after it are still
+	// used by later, smaller allocations of the frame.
+	if ( !block || bytes > block->size ) {
+		const int size = Max( MEMORY_BLOCK_SIZE, ( bytes + 0xfffff ) & ~0xfffff );
+		frameMemoryBlock_t *newBlock = (frameMemoryBlock_t *)Mem_Alloc( size + sizeof( *newBlock ) );
+		if ( !newBlock ) {
+			common->FatalError( "R_FrameAlloc: Mem_Alloc() of %i bytes failed", size );
 		}
-		block->size = size;
-		block->used = 0;
-		block->next = NULL;
-		frame->alloc->next = block;
+		newBlock->size = size;
+		newBlock->used = 0;
+		newBlock->next = block;
+		frame->alloc->next = newBlock;
+		block = newBlock;
+		if ( size > MEMORY_BLOCK_SIZE ) {
+			common->DPrintf( "R_FrameAlloc: added a %i KB frame memory block for a %i KB allocation\n", size / 1024, bytes / 1024 );
+		}
 	}
-
-	// we could fix this if we needed to...
-	if ( bytes > block->size ) {
-		common->FatalError( "R_FrameAlloc of %i exceeded MEMORY_BLOCK_SIZE",
-			bytes );
-	}
+	// End of Code Modification - Frame Memory
 
 	frame->alloc = block;
 
@@ -1131,9 +1193,16 @@ void R_RenderView( viewDef_t *parms ) {
 	// add any pre-generated light shadows, and calculate the light shader values
 	R_AddLightSurfaces();
 
+	VK_Gas_FrontEnd( tr.viewDef );	// Code Modification - Volumetric Gas: before the particle models are made
+	VK_Fluid_FrontEnd();	// Code Modification - GPU Blood Fluid
+
 	// adds ambient surfaces and create any necessary interaction surfaces to add to the light
 	// lists
 	R_AddModelSurfaces();
+
+	// Code Modification - Decal Volumes: after the animated models got their joints
+	tr.viewDef->decalVolumes = static_cast<idRenderWorldLocal *>( parms->renderWorld )->decalVolumes.AddView( tr.viewDef );
+	// End of Code Modification - Decal Volumes
 
 	// Code Modification - Liquid Ripples: entities moving through the liquid surfaces just added
 	R_LiquidRipples_Update( tr.viewDef );
@@ -1141,6 +1210,10 @@ void R_RenderView( viewDef_t *parms ) {
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
 	R_RemoveUnecessaryViewLights();
+
+	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
+	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();
+	// End of Code Modification - Glass Reflections
 
 	// sort all the ambient surfaces for translucency ordering
 	R_SortDrawSurfs();

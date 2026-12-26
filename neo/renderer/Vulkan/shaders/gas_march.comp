@@ -1,0 +1,135 @@
+#version 460
+// Code Modification - Volumetric Gas: the picture of the gas: a ray per pixel through the blocks, up to the surface behind
+// them. Empty space is skipped a block at a time, and the CPU gives each 16x16 tile the range where blocks are.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gas_common.glsl"
+#include "gas_view.glsl"
+layout( local_size_x = 8, local_size_y = 8 ) in;
+layout( set = 0, binding = 128 ) uniform sampler linearClamp;
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( std430, set = 0, binding = 55 ) readonly buffer Tiles { vec2 tiles[]; };	// nearest and farthest view distance
+layout( set = 0, binding = 384, rgba16f ) uniform writeonly image2D gasImage;	// light, transmittance
+layout( set = 0, binding = 385, rgba16f ) uniform writeonly image2D gasExtra;	// haze offset, mean distance, transmittance
+
+vec3 FireColor( float heat ) {
+	// dark red at the edge, orange, then yellow in the hottest part, like id's fire pictures
+	float body = smoothstep( 0.1, 0.55, heat );
+	float core = smoothstep( 0.4, 1.1, heat );
+	return mix( vec3( 1.0, 0.17, 0.02 ), vec3( 1.0, 0.62, 0.2 ), core ) * ( body * ( 0.35 + 1.4 * core ) );
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( pixel, ivec2( gas.size.zw ) ) ) ) {
+		return;
+	}
+	int scale = int( gas.march.w );
+	ivec2 full = min( pixel * scale, ivec2( gas.size.xy ) - 1 );
+	uint tilesX = ( gas.size.x + 15u ) / 16u;
+	vec2 range = tiles[uint( full.y / 16 ) * tilesX + uint( full.x / 16 )];
+	vec4 result = vec4( 0.0, 0.0, 0.0, 1.0 );
+	vec4 extra = vec4( 0.0, 0.0, 0.0, 1.0 );
+	float depth = texelFetch( viewDepth, full, 0 ).r;
+	float end = min( depth > 0.0 ? depth : 1e6, min( range.y, gas.march.y ) );
+	if ( range.x < end ) {
+		vec2 ndc = PixelToNdc( full );
+		vec3 origin = lc.viewOrigin.xyz;
+		vec3 ray = ReconstructPosition( ndc, 1.0 ) - origin;	// per unit of view distance
+		float len = length( ray );
+		vec3 dir = ray / len;
+		vec3 invDir = 1.0 / mix( dir, vec3( 1e-6 ), lessThan( abs( dir ), vec3( 1e-6 ) ) );
+		float t = max( range.x, 1.0 ) * len;
+		float tEnd = end * len;
+		float jitter = InterleavedGradientNoise( vec2( pixel ), gas.counts.z );
+		bool inside = false;
+		float distanceSum = 0.0;
+		float weightSum = 0.0;
+		int steps = int( gas.march.z );
+		for ( int i = 0; i < steps && t < tEnd && result.a > 0.01; i++ ) {
+			vec3 p = origin + dir * t;
+			uint slot[2];
+			ivec3 block[2];
+			float skip = 1e9;
+			for ( int l = 0; l < 2; l++ ) {
+				float size = gas.cell[l] * 8.0;
+				block[l] = ivec3( floor( p / size ) );
+				slot[l] = GasPage( l, block[l] );
+				if ( slot[l] == GAS_NONE ) {
+					skip = min( skip, GasBlockExit( p, invDir, block[l], size ) );
+				}
+			}
+			if ( slot[0] == GAS_NONE && slot[1] == GAS_NONE ) {
+				t += max( skip, 0.0 ) + 0.02;
+				inside = false;
+				continue;
+			}
+			// steps grow with the distance, where a cell covers less than a pixel
+			float stepLen = gas.cell[slot[1] != GAS_NONE ? 1 : 0] * gas.march.x * ( 1.0 + t * 0.0012 );
+			if ( slot[1] == GAS_NONE ) {
+				stepLen = min( stepLen, max( skip, 0.0 ) + 0.02 );	// don't jump over the start of a fine block
+			}
+			if ( !inside ) {
+				t += stepLen * jitter;		// the noise that temporal antialiasing smooths out
+				inside = true;
+				if ( t >= tEnd ) {
+					break;
+				}
+				p = origin + dir * t;
+			}
+			float d = min( stepLen, tEnd - t );
+			vec4 medium = vec4( 0.0 );
+			float heat = 0.0;
+			for ( int l = 0; l < 2; l++ ) {
+				if ( slot[l] == GAS_NONE ) {
+					continue;
+				}
+				vec3 cells = clamp( p / gas.cell[l], vec3( block[l] * 8 ) - 0.5, vec3( block[l] * 8 + 8 ) + 0.5 );
+				medium += textureLod( sampler3D( gasShaded, linearClamp ), GasShadedUV( slot[l], block[l], cells ), 0.0 );
+				float h = textureLod( sampler3D( gasHeat, linearClamp ), GasShadedUV( slot[l], block[l], cells ), 0.0 ).r;
+				if ( h > 0.02 ) {
+					// flames have edges finer than a cell: rising noise bends the place that is read
+					vec3 bend = GasSwirl( vec3( p.xy * 0.22, p.z * 0.16 - gas.cell.w * 9.0 ), gas.cell.w * 3.0 );
+					vec3 q = clamp( cells + bend * 0.9, vec3( block[l] * 8 ) - 0.5, vec3( block[l] * 8 + 8 ) + 0.5 );
+					h = textureLod( sampler3D( gasHeat, linearClamp ), GasShadedUV( slot[l], block[l], q ), 0.0 ).r;
+					// larger tongues and holes, rising with the flame, or a fireball is a smooth ball
+					float tongues = GasSwirl( vec3( p.xy * 0.13, p.z * 0.09 - gas.cell.w * 6.0 ), gas.cell.w * 2.0 ).x
+						+ 0.6 * GasSwirl( vec3( p.yx * 0.31, p.z * 0.21 - gas.cell.w * 11.0 ), gas.cell.w * 3.5 ).y;
+					h = max( h * ( 1.0 + 0.5 * tongues ) - 0.06, 0.0 );
+					heat += h;
+				}
+			}
+			if ( medium.a > 1e-5 && gas.march.x < 1.5 ) {
+				// billows finer than the cells, slowly rising and rolling over: without them smoke is an even haze
+				vec3 roll = vec3( p.xy, p.z - gas.cell.w * 14.0 );
+				vec3 bend = GasSwirl( roll * 0.02, gas.cell.w * 0.35 );
+				float billows = GasSwirl( roll * 0.035 + bend * 1.2, gas.cell.w * 0.5 ).x + 0.7 * GasSwirl( roll.yzx * 0.1 - bend * 1.9, gas.cell.w * 0.8 ).y;
+				// a long ray averages the noise away, so it has to go from almost clear to thick
+				medium *= mix( 0.05, 2.1, smoothstep( -0.7, 0.8, billows ) );
+			}
+			vec3 emission = vec3( 0.0 );
+			if ( heat > 0.02 ) {
+				emission = FireColor( heat ) * gas.look.y;
+				medium.a += smoothstep( 0.2, 0.9, heat ) * 0.02;		// a flame hides a little of what is behind it
+				vec2 shimmer = GasSwirl( vec3( p.xy * 0.35, p.z * 0.3 - gas.cell.w * 12.0 ), gas.cell.w * 4.0 ).xy;
+				extra.xy += shimmer * ( min( heat, 0.35 ) * d * gas.look.z * result.a / max( t, 32.0 ) );
+			}
+			float e = max( medium.a, 1e-7 );
+			float through = exp( -e * d );
+			vec3 light = ( medium.rgb + emission ) * ( ( 1.0 - through ) / e );
+			result.rgb += result.a * light;
+			float w = result.a * ( 1.0 - through );
+			distanceSum += w * t;
+			weightSum += w;
+			result.a *= through;
+			t += stepLen;
+		}
+		extra.z = weightSum > 1e-5 ? distanceSum / ( weightSum * len ) : 0.0;
+		extra.w = result.a;
+		extra.xy = clamp( extra.xy, vec2( -0.02 ), vec2( 0.02 ) );
+	}
+	imageStore( gasImage, pixel, result );
+	imageStore( gasExtra, pixel, extra );
+}
+// End of Code Modification - Volumetric Gas

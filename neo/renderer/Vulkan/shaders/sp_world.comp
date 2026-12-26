@@ -1,0 +1,6 @@
+#version 460
+// Code Modification - Lumen GI: the rays that go on through the ray tracing world. See sp_trace.glsl.
+#extension GL_GOOGLE_include_directive : require
+#define SP_STAGE 2
+#include "sp_trace.glsl"
+// End of Code Modification - Lumen GI

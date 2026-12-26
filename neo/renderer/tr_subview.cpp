@@ -278,13 +278,112 @@ static viewDef_t *R_XrayViewBySurface( drawSurf_t *drawSurf ) {
 	return parms;
 }
 
+// Code Modification - Cheaper Camera Views: a security camera on a monitor goes through the whole renderer, up to 1024 x 1024
+// pixels at 1080p even for a small screen across the room, and it did so in every frame.
+idCVar r_cameraViewRate( "r_cameraViewRate", "30", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"how many times a second the picture of a security camera is drawn again, 0 = in every frame", 0, 1000 );
+idCVar r_cameraViewFit( "r_cameraViewFit", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
+	"draw the picture of a security camera with fewer pixels when its monitor is small on the screen" );
+
+typedef struct {
+	const textureStage_t *	stage;
+	const renderView_t *	camera;
+	idVec3					origin;
+	int						time;			// of the game, when it was drawn last
+	int						level;			// how often its size is halved
+	int						seenFrame;
+	idVec2					seen, seenBefore;	// largest size of its monitors on the screen, this frame and the one before
+} cameraPicture_t;
+static const int			MAX_CAMERA_PICTURES = 16;
+static const int			MAX_CAMERA_LEVEL = 2;
+static cameraPicture_t		cameraPictures[MAX_CAMERA_PICTURES];
+static int					cameraDrawFrame, cameraDraws;	// pictures drawn in this frame
+
+/*
+===============
+R_CameraPicture
+
+The record of a camera's picture. Every surface that shows it adds its size, because the first one in the
+frame may be the smallest.
+===============
+*/
+static cameraPicture_t &R_CameraPicture( const drawSurf_t *surf, const textureStage_t *stage, const idBounds &ndcBounds ) {
+	int slot = 0;
+	for ( int i = 0; i < MAX_CAMERA_PICTURES; i++ ) {
+		if ( cameraPictures[i].stage == stage ) {
+			slot = i;
+			break;
+		}
+		if ( cameraPictures[i].seenFrame < cameraPictures[slot].seenFrame ) {
+			slot = i;
+		}
+	}
+	cameraPicture_t &picture = cameraPictures[slot];
+	if ( picture.stage != stage ) {
+		memset( (void *)&picture, 0, sizeof( picture ) );
+		picture.stage = stage;
+	}
+	if ( picture.seenFrame != tr.frameCount ) {
+		if ( picture.seenFrame + 1 == tr.frameCount ) {
+			picture.seenBefore = picture.seen;
+		} else {
+			picture.seenBefore.Zero();
+			picture.camera = NULL;		// out of sight for a while: draw it now
+		}
+		picture.seen.Zero();
+		picture.seenFrame = tr.frameCount;
+	}
+
+	// the pixels the whole picture would take: a monitor may show a part of it only
+	const srfTriangles_t *tri = surf->geo;
+	idVec2 stMin( idMath::INFINITY, idMath::INFINITY ), stMax( -idMath::INFINITY, -idMath::INFINITY );
+	for ( int i = 0; i < tri->numVerts; i++ ) {
+		for ( int j = 0; j < 2; j++ ) {
+			stMin[j] = Min( stMin[j], tri->verts[i].st[j] );
+			stMax[j] = Max( stMax[j], tri->verts[i].st[j] );
+		}
+	}
+	const float viewSize[2] = { (float)( tr.viewDef->viewport.x2 + 1 - tr.viewDef->viewport.x1 ), (float)( tr.viewDef->viewport.y2 + 1 - tr.viewDef->viewport.y1 ) };
+	for ( int j = 0; j < 2; j++ ) {
+		float pixels = ( ndcBounds[1][j] - ndcBounds[0][j] ) * 0.5f * viewSize[j] / idMath::ClampFloat( 0.01f, 1.0f, stMax[j] - stMin[j] );
+		if ( ndcBounds[0][j] < -0.98f || ndcBounds[1][j] > 0.98f ) {
+			pixels = idMath::INFINITY;		// cut off by the edge of the screen, its real size isn't known
+		}
+		picture.seen[j] = Max( picture.seen[j], pixels );
+	}
+	return picture;
+}
+
+/*
+===============
+R_CameraPictureIsFresh
+===============
+*/
+static bool R_CameraPictureIsFresh( const cameraPicture_t &picture, const textureStage_t *stage, const renderView_t *camera ) {
+	const int rate = r_cameraViewRate.GetInteger();
+	// the scratch image is shared, something else may have been drawn into it
+	if ( rate <= 0 || !stage->image || stage->image == globalImages->scratchImage || stage->image->texnum == idImage::TEXTURE_NOT_LOADED ) {
+		return false;
+	}
+	// another camera on the same monitor, or one that was moved
+	if ( picture.camera != camera || ( picture.origin - camera->vieworg ).LengthSqr() > 4.0f ) {
+		return false;
+	}
+	const int elapsed = tr.viewDef->renderView.time - picture.time;
+	// half a game tic of slack; with several cameras in view each takes a frame of its own
+	const int due = 1000 / rate - 8 + ( cameraDrawFrame == tr.frameCount ? cameraDraws * 16 : 0 );
+	return elapsed >= 0 && elapsed < due;
+}
+// End of Code Modification - Cheaper Camera Views
+
 /*
 ===============
 R_RemoteRender
 ===============
 */
-static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage ) {
+static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage, const idBounds &ndcBounds ) {	// Code Modification - Cheaper Camera Views: + ndcBounds
 	viewDef_t		*parms;
+	cameraPicture_t &picture = R_CameraPicture( surf, stage, ndcBounds );	// Code Modification - Cheaper Camera Views
 
 	// remote views can be reused in a single frame
 	if ( stage->dynamicFrameCount == tr.frameCount ) {
@@ -295,6 +394,22 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage ) {
 	if ( !surf->space->entityDef->parms.remoteRenderView ) {
 		return;
 	}
+
+	// Code Modification - Cheaper Camera Views
+	const renderView_t *camera = surf->space->entityDef->parms.remoteRenderView;
+	if ( R_CameraPictureIsFresh( picture, stage, camera ) ) {
+		stage->dynamicFrameCount = tr.frameCount;
+		return;
+	}
+	if ( cameraDrawFrame != tr.frameCount ) {
+		cameraDrawFrame = tr.frameCount;
+		cameraDraws = 0;
+	}
+	cameraDraws++;
+	picture.camera = camera;
+	picture.origin = camera->vieworg;
+	picture.time = tr.viewDef->renderView.time;
+	// End of Code Modification - Cheaper Camera Views
 
 	// copy the viewport size from the original
 	parms = (viewDef_t *)R_FrameAlloc( sizeof( *parms ) );
@@ -307,7 +422,27 @@ static void R_RemoteRender( drawSurf_t *surf, textureStage_t *stage ) {
 	parms->renderView.viewID = 0;	// clear to allow player bodies to show up, and suppress view weapons
 	parms->initialViewAreaOrigin = parms->renderView.vieworg;
 
-	tr.CropRenderSize( stage->width, stage->height, true );
+	// Code Modification - Cheaper Camera Views: was the full size
+	int level = 0;
+	if ( r_cameraViewFit.GetBool() ) {
+		int size[2] = { stage->width, stage->height };
+		tr.CropRenderSize( size[0], size[1], true );
+		size[0] = tr.renderCrops[tr.currentRenderCrop].width;
+		size[1] = tr.renderCrops[tr.currentRenderCrop].height;
+		tr.UnCrop();
+		const float wanted[2] = { Max( picture.seen[0], picture.seenBefore[0] ), Max( picture.seen[1], picture.seenBefore[1] ) };
+		while ( level < MAX_CAMERA_LEVEL && Min( size[0], size[1] ) >> ( level + 1 ) >= 64 ) {
+			// the size it has stays a little longer, or it would change back and forth
+			const float margin = level + 1 <= picture.level ? 1.1f : 1.35f;
+			if ( ( size[0] >> ( level + 1 ) ) < wanted[0] * margin || ( size[1] >> ( level + 1 ) ) < wanted[1] * margin ) {
+				break;
+			}
+			level++;
+		}
+	}
+	picture.level = level;
+	tr.CropRenderSize( Max( stage->width >> level, 1 ), Max( stage->height >> level, 1 ), true );
+	// End of Code Modification - Cheaper Camera Views
 
 	parms->renderView.x = 0;
 	parms->renderView.y = 0;
@@ -529,7 +664,7 @@ bool	R_GenerateSurfaceSubview( drawSurf_t *drawSurf ) {
 			const shaderStage_t	*stage = shader->GetStage( i );
 			switch ( stage->texture.dynamic ) {
 			case DI_REMOTE_RENDER:
-				R_RemoteRender( drawSurf, const_cast<textureStage_t *>(&stage->texture) );
+				R_RemoteRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), ndcBounds );	// Code Modification - Cheaper Camera Views: + ndcBounds
 				break;
 			case DI_MIRROR_RENDER:
 				R_MirrorRender( drawSurf, const_cast<textureStage_t *>(&stage->texture), scissor );

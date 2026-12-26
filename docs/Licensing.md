@@ -20,6 +20,8 @@ nothing made by id Software is shipped with the engine.
   source code is always available from this repository.
 * Third-party libraries keep their own licenses. Examples are SDL2, OpenAL Soft, Dear ImGui and
   Vulkan headers, and the Real-ESRGAN weights (BSD-3-Clause), which the tool downloads.
+* The MPEG-1 decoder in `neo/libs/pl_mpeg` is Dominic Szablewski's, under the MIT license (stated in the file).
+* The FSR 3.1 shader headers in `neo/libs/fsr3upscaler` are AMD's, under the MIT license (`LICENSE.txt` there).
 * The README's LICENSE section lists the id Software additional terms, the code excluded from
   the GPL and the bundled third-party code.
 * The engine contains no id Software game data and runs nothing until a player points it at
@@ -52,7 +54,8 @@ The mod has three kinds of files, and each one is handled differently.
    * `d3remaster_tool/`: the tool, `COPYING.txt` and our own mod source.
    * `README.txt`, which states both licenses.
 2. The player extracts the zip into their own Doom 3 folder and double-clicks
-   `d3remaster_tool\install_d3remaster.bat`. That runs the tool with `--install`, which keeps
+   `d3remaster_tool\install_d3remaster.bat`. A release carries `d3remaster_tool\release.txt`, so the
+   installer runs the tool with `--install`, which keeps
    the shipped textures, skips the AI upscaler, and builds the remaining files from the player's
    own game data.
 

@@ -11,8 +11,8 @@ the game runs one frame ahead of the renderer, and data streams in and out under
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Job graph, memory system, SoA math | Done (PR 83) |
-| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, off by default until tested in game) |
-| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streaming`, off by default until tested in game) |
+| 2 | Frame pipelining: render thread, render snapshot, job domains | PR 87 (`r_renderThread`, on by default) |
+| 3 | Streaming I/O thread and texture streaming from MIP feedback under a VRAM budget | This change (`image_streamMode`) |
 | 4 | Geometry and BLAS streaming | Later: Doom 3 levels fit in memory, so it only pays off for large mod levels |
 
 Renderer internals of the same spec (frame graph resource declarations with automatic barriers, transient
@@ -41,7 +41,10 @@ the thread-safety rules jobs must follow).
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `com_jobs` | `0` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `com_jobs` | `1` | `1` runs jobs on worker threads (the Vulkan renderer's parallel recording needs it). |
+| `r_jobsMonsters` | `1` | With `com_jobs 1`: skins every animated model in view, tangents included, in one parallel batch. `0` skins them one after the other. |
+| `com_uncapFPS` | `1` | Single player draws frames between the 60 game tics a second, see below. `0` is one frame per tic. |
+| `com_maxFPS` | `0` | With `com_uncapFPS`: most frames per second, `0` = no limit (vsync still applies). |
 | `com_jobThreads` | `0` | Worker threads; `0` = logical cores - 1. |
 | `com_jobSpin` | `2000` | Pause loops an idle worker polls for new work before it sleeps. Waking a thread costs several microseconds, more than many small jobs take. `0` sleeps at once. |
 
@@ -130,7 +133,7 @@ tics when the render thread is on, because the previous frame's ImGui draw data 
 
 | Cvar | Default | Meaning |
 | --- | --- | --- |
-| `r_renderThread` | `0` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
+| `r_renderThread` | `1` | `1` runs the back end on the render thread while the next frame's game logic runs. `0` is the original order. |
 | `r_showRenderThread` | `0` | Prints once a second how many back ends ran on the render thread, how many on the main thread, and how long the main thread waited. |
 
 Cost: one thread (8 MB stack) once enabled, a few microseconds per frame for the hand-off and the image /
@@ -169,7 +172,7 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
   sample normalized coordinates, so a texture with fewer levels is the same image at a lower resolution.
   `uploadWidth`/`uploadHeight` keep the full size (GUIs and materials take sizes from them). An upgrade
   creates a new texture with a new bindless slot; the old one lives until the frames that used it finished.
-* **Budget.** `image_streamBudgetMB` covers all streamed images. Upgrades go in order of the largest gap;
+* **Budget.** `image_streamLimitMB` covers all streamed images; 0 takes what the graphics card has left after everything else, less `image_streamReserveMB`, asked from the driver twice a second. Upgrades go in order of the largest gap;
   when they don't fit, images not drawn for `image_streamKeepFrames` frames go back to their small levels
   first. If the total is over budget (the budget was lowered), the least needed images give levels back.
 * **Missing data.** An image draws with what it has until its levels arrive. Images drawn but never in the
@@ -179,9 +182,10 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
 
 | Cvar | Default | |
 | --- | --- | --- |
-| `image_streaming` | `0` | `1` streams cached images (for images loaded after the change). Turning it off streams everything back to full size. |
+| `image_streamMode` | `2` | `0` loads every level (original). `1` streams cached images. `2` does so on cards with less than `image_streamSmallCardMB` (9000); other cards load everything and give levels back only when video memory runs out. |
 | `image_streamMinSize` | `256` | Levels at or below this size are always resident. |
-| `image_streamBudgetMB` | `4096` | Video memory for streamed images. |
+| `image_streamLimitMB` | `0` | Video memory for streamed images; 0 = what is free. |
+| `image_streamReserveMB` | `512` | Kept free when the limit is 0. |
 | `image_streamUploadMB` | `48` | Read and upload limit per frame (reads in flight: twice this). |
 | `image_streamBias` | `0` | Levels sharper (+) or blurrier (-) than the feedback asks for. |
 | `image_streamHoldFrames` / `image_streamKeepFrames` | `120` / `600` | How long a request is held; frames unused before an image may shrink. |
@@ -192,9 +196,25 @@ I/O thread:  reads the missing levels    main thread (BeginFrame): uploads them 
 **Cost.** GPU: clearing and copying the feedback buffer (4 bytes per bindless slot, at most 1 MB) and one
 atomic per texture sample in 1 of 64 pixels, well under 0.1 ms at 1080p. CPU: one pass over the streamed
 images per frame, plus the uploads of the levels that arrive (at most `image_streamUploadMB` per frame). With
-`image_streaming 0` and no streamed images, the material pass writes no feedback (a flag in its push
+`image_streamMode 0` and no streamed images, the material pass writes no feedback (a flag in its push
 constants) and the update returns at once.
 
 **Known limits.** Levels are re-read from the file for an upgrade or a downgrade (no GPU copy between the
-old and new texture yet). `listImages` shows the full size of streamed images. The tessellation's height
-maps can be streamed too, which lowers displacement detail until their levels arrive.
+old and new texture yet). `listImages` shows the full size of streamed images.
+
+## Multi-core defaults
+
+`com_jobs` and `r_renderThread` are on by default. Configs archive every cvar, so `com_coresVersion` moves an older config
+to them once; turning them off after that sticks. The launcher's Multithreading switch sets both.
+
+## Frames between the game tics (`com_uncapFPS`)
+
+The game logic stays at 60 tics a second. Every frame shows the camera, the moving entities and lights and the joints of
+animated models part of the way from the previous tic to the current one (`renderer/FrameInterpolation.cpp`). The game never
+sees these values: they are in place only while `RenderScene` runs.
+
+- The picture is up to one tic (16.7 ms) behind the original pacing.
+- Every extra frame skins the visible monsters again, on the job threads.
+- Teleports and camera cuts are not blended (128 units or 60 degrees in one tic).
+- Models the game rebuilds itself (cloth, breaking glass, liquids) still move 60 times a second.
+- Off in menus, multiplayer, demos, AVI captures and editors, and on a 60 Hz display with vsync, where it could show nothing more.

@@ -1,0 +1,99 @@
+#version 460
+// Code Modification - Opacity Micromaps: for every small part of a grate's or fence's triangles, whether the picture is
+// solid there, a hole, or has an edge running through it (vk_micromap.cpp). The answer must never be wrong for the
+// first two, because rays don't look at the picture again: a part only counts as solid or as a hole when the filtered
+// picture is on the same side of the alpha test everywhere in it.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+layout( local_size_x = 64 ) in;
+
+const int NUM_SAMPLERS = 36;
+
+layout( push_constant ) uniform Job {
+	uint	firstVertex;	// in the static pool
+	uint	firstIndex;
+	uint	numWords;		// of the whole mesh, 16 parts each
+	uint	level;			// a triangle has 4^level parts
+	uint	alphaTexture;	// bindless slot | sampler << 24
+	float	alphaRef;
+	uint	firstWord;		// a dispatch can only have so many groups
+	uint	pad;
+	vec4	alphaMatrix[2];
+} job;
+
+layout( std430, set = 0, binding = 0 ) readonly buffer StaticVertices { float staticVertices[]; };
+layout( std430, set = 0, binding = 1 ) readonly buffer StaticIndexes { uint staticIndexes[]; };
+layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
+layout( std430, set = 0, binding = 384 ) writeonly buffer States { uint states[]; };
+layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
+
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+const uint STATE_HOLE = 0u, STATE_SOLID = 1u, STATE_UNKNOWN = 3u;	// VkOpacityMicromapSpecialIndexEXT's order
+const int MAX_SAMPLES = 24;		// a larger part has an edge in it anyway
+const float MARGIN = 1.0 / 64.0;	// the hardware's filter weights have few bits
+
+vec2 TexCoord( uint index ) {
+	uint f = ( staticIndexes[index] + job.firstVertex ) * SCENE_VERTEX_WORDS + 3u;
+	vec2 st = vec2( staticVertices[f], staticVertices[f + 1u] );
+	return vec2( dot( job.alphaMatrix[0].xy, st ) + job.alphaMatrix[0].w, dot( job.alphaMatrix[1].xy, st ) + job.alphaMatrix[1].w );
+}
+
+void main() {
+	uint word = job.firstWord + gl_GlobalInvocationID.x;
+	if ( word >= job.numWords ) {
+		return;
+	}
+	uint wordsPerTriangle = 1u << ( 2u * ( job.level - 2u ) );
+	uint first = job.firstIndex + word / wordsPerTriangle * 3u;
+	uint firstPart = ( word % wordsPerTriangle ) * 16u;
+	vec2 c0 = TexCoord( first ), c1 = TexCoord( first + 1u ), c2 = TexCoord( first + 2u );
+
+	uint slot = job.alphaTexture & 0xffffffu;
+	uint samplerIndex = min( job.alphaTexture >> 24u, uint( NUM_SAMPLERS - 1 ) );
+	vec2 size = vec2( textureSize( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), 0 ) );
+
+	uint result = 0u;
+	for ( uint p = 0u; p < 16u; p++ ) {
+		// the order of the parts is the curve the extension prescribes, two bits per halving of the triangle
+		vec2 a = c0, b = c1, c = c2;
+		uint part = firstPart + p;
+		for ( int l = int( job.level ) - 1; l >= 0; l-- ) {
+			vec2 ab = ( a + b ) * 0.5, bc = ( b + c ) * 0.5, ca = ( c + a ) * 0.5;
+			switch ( ( part >> uint( 2 * l ) ) & 3u ) {
+			case 0u: b = ab; c = ca; break;
+			case 1u: a = ca; b = bc; c = ab; break;
+			case 2u: a = ab; c = bc; break;
+			default: a = bc; b = ca; break;
+			}
+		}
+		// Between four texel centers the filtered value is lowest and highest at corners, for a box as for the whole cell.
+		// So the box's own corners, the texel centers in it and the places where the lines through the centers leave
+		// it give the exact range of the box, also for parts smaller than a texel (many fences are 64 x 64).
+		vec2 low = min( a, min( b, c ) ) * size - 0.5;
+		vec2 high = max( a, max( b, c ) ) * size - 0.5;
+		ivec2 from = ivec2( floor( low ) ) + 1, count = max( ivec2( ceil( high ) ) - from, ivec2( 0 ) ) + 2;
+		uint state = STATE_UNKNOWN;
+		if ( all( lessThan( count, ivec2( MAX_SAMPLES ) ) ) ) {
+			float lowest = 1.0, highest = 0.0;
+			for ( int y = 0; y < count.y; y++ ) {
+				float v = y == 0 ? low.y : ( y == count.y - 1 ? high.y : float( from.y + y - 1 ) );
+				for ( int x = 0; x < count.x; x++ ) {
+					float u = x == 0 ? low.x : ( x == count.x - 1 ? high.x : float( from.x + x - 1 ) );
+					float alpha = textureLod( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ),
+						( vec2( u, v ) + 0.5 ) / size, 0.0 ).a;
+					lowest = min( lowest, alpha );
+					highest = max( highest, alpha );
+				}
+			}
+			if ( lowest > job.alphaRef + MARGIN ) {
+				state = STATE_SOLID;
+			} else if ( highest <= job.alphaRef - MARGIN || highest <= 0.0 ) {
+				state = STATE_HOLE;
+			}
+		}
+		result |= state << ( p * 2u );
+	}
+	states[word] = result;
+}
+// End of Code Modification - Opacity Micromaps

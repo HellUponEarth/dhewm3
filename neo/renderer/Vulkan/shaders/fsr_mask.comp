@@ -1,0 +1,31 @@
+#version 460
+// Code Modification - FSR Upscaling: where smoke, particles and glass were drawn over the solid scene. They have no motion
+// vectors of their own, so the upscaler has to trust its history less there or they leave trails. The mask is how much the
+// picture changed since the copy of it that was taken before they were drawn, on tone mapped colors.
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( push_constant ) uniform Parms {
+	ivec4	sceneRect;		// the view at render resolution in the window framebuffer, top down
+} pc;
+
+layout( set = 0, binding = 0 ) uniform texture2D scene;
+layout( set = 0, binding = 1 ) uniform texture2D solid;
+layout( set = 0, binding = 384, r8 ) uniform writeonly image2D outMask;
+
+vec3 Tone( vec3 c ) {
+	c = max( c, vec3( 0.0 ) );
+	return c / ( 1.0 + max( c.r, max( c.g, c.b ) ) );
+}
+
+void main() {
+	ivec2 p = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( p, pc.sceneRect.zw ) ) ) {
+		return;
+	}
+	vec3 d = abs( Tone( texelFetch( scene, pc.sceneRect.xy + p, 0 ).rgb ) - Tone( texelFetch( solid, p, 0 ).rgb ) );
+	// AMD advises against 1.0: some history is needed or the area flickers with the jitter
+	imageStore( outMask, p, vec4( min( max( d.r, max( d.g, d.b ) ), 0.9 ) ) );
+}
+// End of Code Modification - FSR Upscaling

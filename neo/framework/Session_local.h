@@ -63,6 +63,10 @@ else
 // DG: functions used for improved frame timing - I put them here so they don't end up in the SDK
 extern void Com_UpdateFrameTime();
 extern void Com_WaitForNextTicStart();
+// Code Modification - Uncapped Frame Rate
+extern float Com_TicFraction( int tic );
+extern bool Com_UncappedFrames();	// frames are drawn between the tics right now (Session.cpp)
+// End of Code Modification - Uncapped Frame Rate
 
 
 typedef struct {
@@ -182,6 +186,8 @@ public:
 	static idCVar		com_showTics;
 	static idCVar		com_minTics;
 	static idCVar		com_fixedTic;
+	bool				IsPlayingSinglePlayer( bool allowFixedTic = false ) const;	// Code Modification - Uncapped Frame Rate
+	bool				IsLoadingMap() const { return insideExecuteMapChange; }	// Code Modification - Benchmark
 	static idCVar		com_showDemo;
 	static idCVar		com_skipGameDraw;
 	static idCVar		com_aviDemoWidth;

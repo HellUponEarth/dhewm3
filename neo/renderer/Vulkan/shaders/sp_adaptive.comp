@@ -1,0 +1,72 @@
+#version 460
+// Code Modification - Lumen GI: extra probes where the regular ones don't fit. Every tile tries four of its pixels; one that
+// finds no probe of its own surface around it (tiles' probes and the extra ones already placed in this tile)
+// gets a probe.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#include "sp_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( std430, set = 0, binding = 404 ) buffer Probes { ScreenProbe probes[]; };
+layout( std430, set = 0, binding = 405 ) buffer Tiles { uvec4 tiles[]; };
+layout( std430, set = 0, binding = 408 ) buffer Counter { uint probeCounter[]; };
+
+#include "sp_geometry.glsl"
+
+const float ENOUGH = 0.15;	// weight of the probes around a pixel that makes another one unnecessary
+
+void main() {
+	ivec2 tile = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 grid = ivec2( gc.spGrid.xy );
+	if ( any( greaterThanEqual( tile, grid ) ) ) {
+		return;
+	}
+	int side = int( gc.spGrid.z );
+	uvec4 extra = uvec4( SP_NONE );
+	uint numExtra = 0u;
+	vec3 extraPos[SP_TILE_EXTRA];
+	vec3 extraNormal[SP_TILE_EXTRA];
+	for ( int i = 0; i < 4; i++ ) {
+		// the middle of each quarter of the tile, moved with the frame like the regular probes
+		ivec2 px = tile * side + ( ivec2( i & 1, i >> 1 ) * side + ivec2( gc.spParams.xy ) ) / 2;
+		vec3 p, n;
+		float w;
+		if ( !SP_Surface( px, p, n, w ) ) {
+			continue;
+		}
+		float footprint = SP_PixelSize( w ) * float( side ) * 0.5 + 0.5;
+		ivec2 base = ivec2( floor( vec2( px - ivec2( gc.spParams.xy ) ) / float( side ) ) );
+		float weight = 0.0;
+		for ( int k = 0; k < 4; k++ ) {
+			ivec2 t = clamp( base + ivec2( k & 1, k >> 1 ), ivec2( 0 ), grid - 1 );
+			ScreenProbe s = probes[SP_Index( t )];
+			if ( s.depth > 0.0 ) {
+				weight += SP_Weight( s.position, SP_Normal( s.normal ), p, n, footprint );
+			}
+		}
+		for ( uint k = 0u; k < numExtra; k++ ) {
+			weight += SP_Weight( extraPos[k], extraNormal[k], p, n, footprint );
+		}
+		if ( weight >= ENOUGH ) {
+			continue;
+		}
+		uint at = atomicAdd( probeCounter[0], 1u );
+		if ( at >= gc.spGrid.w ) {
+			break;
+		}
+		uint probe = gc.spGrid.x * gc.spGrid.y + at;
+		probes[probe] = ScreenProbe( p, w, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0.0, 0u );
+		extraPos[numExtra] = p;
+		extraNormal[numExtra] = n;
+		extra[numExtra] = probe;
+		numExtra++;
+	}
+	tiles[SP_Index( tile )] = extra;
+}
+// End of Code Modification - Lumen GI

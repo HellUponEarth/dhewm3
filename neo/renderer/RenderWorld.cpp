@@ -27,13 +27,20 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "sys/platform.h"
+#include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/Session.h"
 #include "framework/DeclSkin.h"
 #include "idlib/geometry/JointTransform.h"	// Code Modification - Unchanged Pose: sizeof( idJointMat )
 #include "renderer/GuiModel.h"
 #include "renderer/RenderWorld_local.h"
 
+#include "renderer/Model_local.h"	// Code Modification - Fast Model Traces
 #include "renderer/tr_local.h"
+#include "renderer/RenderStats.h"	// Code Modification - Benchmark
+#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "renderer/ModelCarve.h"	// Code Modification - Flesh Tearing
+
+static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity );	// Code Modification - Render Thread
 
 /*
 ===================
@@ -130,6 +137,7 @@ idRenderWorldLocal::idRenderWorldLocal
 */
 idRenderWorldLocal::idRenderWorldLocal() {
 	pendingViewFlags = 0;	// Code Modification - Game Profiles
+	wallPanelsWanted = false;	// Code Modification - Wall Panels
 	mapName.Clear();
 	mapTimeStamp = FILE_NOT_FOUND_TIMESTAMP;
 
@@ -147,6 +155,19 @@ idRenderWorldLocal::idRenderWorldLocal() {
 	interactionTable = 0;
 	interactionTableWidth = 0;
 	interactionTableHeight = 0;
+
+	// Code Modification - Uncapped Frame Rate
+	interp.active = interp.applied = false;
+	interp.tic = 0;
+	interp.fraction = 1.0f;
+	interp.pass = 0;
+	interp.numViews = 0;
+	for ( int i = 0; i < INTERP_MAX_VIEWS; i++ ) {
+		interp.views[i].prevTic = interp.views[i].tic = -1;
+		interp.views[i].drawnTime = -1;
+	}
+	// End of Code Modification - Uncapped Frame Rate
+	lastDecalId = 0;	// Code Modification - Joined Decals
 }
 
 /*
@@ -295,11 +316,15 @@ void idRenderWorldLocal::UpdateEntityDef( qhandle_t entityHandle, const renderEn
 			}
 		}
 
+		R_Interp_EntityUpdate( this, def, re );	// Code Modification - Uncapped Frame Rate
+
 		// save any decals if the model is the same, allowing marks to move with entities
 		if ( def->parms.hModel == re->hModel ) {
 			R_FreeEntityDefDerivedData( def, true, true );
 		} else {
+			decalVolumes.ChangeModel( def, re->hModel );	// Code Modification - Decal Volumes: a body that is carved keeps its blood
 			R_FreeEntityDefDerivedData( def, false, false );
+			decalVolumes.ChangeModel( NULL, NULL );	// Code Modification - Decal Volumes
 		}
 	} else {
 		// creating a new one
@@ -353,7 +378,9 @@ void idRenderWorldLocal::FreeEntityDef( qhandle_t entityHandle ) {
 		return;
 	}
 
+	R_DropPendingOverlays( this, entityHandle );	// Code Modification - Render Thread
 	R_FreeEntityDefDerivedData( def, false, false );
+	R_Interp_FreePose( def );	// Code Modification - Uncapped Frame Rate
 
 	if ( session->writeDemo && def->archived ) {
 		WriteFreeEntity( entityHandle );
@@ -454,6 +481,7 @@ void idRenderWorldLocal::UpdateLightDef( qhandle_t lightHandle, const renderLigh
 		} else {
 			// if we are updating shadows, the prelight model is no longer valid
 			light->lightHasMoved = true;
+			R_Interp_LightUpdate( this, light, rlight );	// Code Modification - Uncapped Frame Rate
 			R_FreeLightDefDerivedData( light );
 		}
 	} else {
@@ -537,6 +565,96 @@ const renderLight_t *idRenderWorldLocal::GetRenderLight( qhandle_t lightHandle )
 	return &def->parms;
 }
 
+// Code Modification - Joined Decals: overlapping wet decals are drawn as one layer, so past a few of them a new
+// splat on the same spot changes nothing visible but still costs its pixels. The oldest one it covers is
+// dropped instead, which bounds the overdraw of a floor that keeps getting bled on. CPU cost: a scan of at
+// most MAX_JOINED_DECALS entries per new wet decal.
+idCVar r_decalMaxOverlap( "r_decalMaxOverlap", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
+	"wet decals (blood) that may lie on one spot; the oldest one covered by a new decal is removed (0 = no limit)", 0, 256 );
+
+static const int MAX_JOINED_DECALS = 4096;
+
+/*
+================
+idRenderWorldLocal::NoteJoinedDecal
+
+Returns the id for a new decal (0 = it isn't tracked) and the id of the decal it replaces (0 = none).
+================
+*/
+int idRenderWorldLocal::NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId ) {
+	replacedId = 0;
+	const int maxOverlap = r_decalMaxOverlap.GetInteger();
+	if ( maxOverlap <= 0 || !R_DecalJoins( material ) ) {
+		return 0;
+	}
+
+	joinedDecal_t decal;
+	idPlane plane;
+	winding.GetPlane( plane );
+	const decalInfo_t info = material->GetDecalInfo();
+	decal.startTime = startTime;
+	decal.endTime = startTime + info.stayTime + info.fadeTime;
+	decal.normal = plane.Normal();
+	decal.origin = ( winding.GetCenter() + projectionOrigin ) * 0.5f;	// the winding is as far behind the surface
+	// the short side: a long streak is not taken for something that covers a circle
+	decal.radius = 0.5f * Min( ( winding[1].ToVec3() - winding[0].ToVec3() ).Length(), ( winding[2].ToVec3() - winding[1].ToVec3() ).Length() );
+
+	int overlaps = 0;
+	int replace = -1;
+	int oldest = -1;
+	for ( int i = 0; i < joinedDecals.Num(); i++ ) {
+		const joinedDecal_t &d = joinedDecals[i];
+		// faded, or from before the map was restarted
+		if ( d.endTime <= startTime || d.startTime > startTime ) {
+			joinedDecals[i] = joinedDecals[joinedDecals.Num() - 1];
+			joinedDecals.SetNum( joinedDecals.Num() - 1, false );
+			i--;
+			continue;
+		}
+		if ( oldest < 0 || d.id < joinedDecals[oldest].id ) {
+			oldest = i;
+		}
+		if ( d.normal * decal.normal < 0.9f ) {
+			continue;
+		}
+		const float distSqr = ( d.origin - decal.origin ).LengthSqr();
+		const float reach = Max( d.radius, decal.radius );
+		if ( distSqr >= reach * reach ) {
+			continue;	// neither lies on the other's center
+		}
+		overlaps++;
+		// covered: the blood of a splat ends before the corners of its image
+		const float inside = decal.radius - 0.6f * d.radius;
+		if ( inside > 0.0f && distSqr < inside * inside && ( replace < 0 || d.id < joinedDecals[replace].id ) ) {
+			replace = i;
+		}
+	}
+
+	decal.id = ++lastDecalId;
+	if ( overlaps >= maxOverlap && replace >= 0 ) {
+		replacedId = joinedDecals[replace].id;
+		joinedDecals[replace] = decal;
+	} else if ( joinedDecals.Num() >= MAX_JOINED_DECALS ) {
+		joinedDecals[oldest] = decal;	// stays on the world until it fades, it just isn't tracked anymore
+	} else {
+		joinedDecals.Append( decal );
+	}
+	return decal.id;
+}
+// End of Code Modification - Joined Decals
+
+// Code Modification - Decal Volumes
+static bool R_HasTranslucentSurface( const idRenderModel *model ) {
+	for ( int i = 0; i < model->NumSurfaces(); i++ ) {
+		const idMaterial *shader = model->Surface( i )->shader;
+		if ( shader && shader->Coverage() == MC_TRANSLUCENT && shader->IsDrawn() ) {
+			return true;
+		}
+	}
+	return false;
+}
+// End of Code Modification - Decal Volumes
+
 /*
 ================
 idRenderWorldLocal::ProjectDecalOntoWorld
@@ -553,6 +671,27 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 	if ( !idRenderModelDecal::CreateProjectionInfo( info, winding, projectionOrigin, parallel, fadeDepth, material, startTime ) ) {
 		return;
 	}
+
+	// Code Modification - Joined Decals
+	int replacedId;
+	info.decalId = NoteJoinedDecal( winding, projectionOrigin, material, startTime, replacedId );
+	// End of Code Modification - Joined Decals
+
+	// Code Modification - Decal Volumes: one record for the level and one for each door or prop it touches, instead of
+	// triangles cut from all of them. Glass still gets those, it isn't in the G-buffer.
+	if ( replacedId ) {
+		decalVolumes.Expire( replacedId );
+	}
+	const decalInfo_t times = material->GetDecalInfo();
+	const decalRequest_t request = { -1, idFixedWinding( winding ), projectionOrigin, parallel, fadeDepth, material, startTime,
+		startTime + times.stayTime + times.fadeTime, info.decalId };
+	decalVolumes.Note( request );
+	const bool volume = idDecalVolumes::Enabled()
+		&& decalVolumes.BeginDecal( winding, projectionOrigin, parallel, fadeDepth, material, startTime, info.decalId );
+	info.translucentOnly = volume;
+	bool onLevel = false;
+	idList<const idRenderEntityLocal *> receivers;	// an entity can be in several areas
+	// End of Code Modification - Decal Volumes
 
 	// get the world areas touched by the projection volume
 	numAreas = BoundsInAreas( info.projectionBounds, areas, 10 );
@@ -576,6 +715,14 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 				continue;
 			}
 
+			// Code Modification - Gore Textures: Blood landing near the player stuck to the player's own
+			// weapon models (the view weapon and the world weapon hidden from the player's view), so
+			// splats showed up on the gun. Models drawn only in or hidden from one view belong to a player.
+			if ( def->parms.weaponDepthHack || def->parms.allowSurfaceInViewID || def->parms.suppressSurfaceInViewID ) {
+				continue;
+			}
+			// End of Code Modification - Gore Textures
+
 			idBounds bounds;
 			bounds.FromTransformedBounds( model->Bounds( &def->parms ), def->parms.origin, def->parms.axis );
 
@@ -588,12 +735,36 @@ void idRenderWorldLocal::ProjectDecalOntoWorld( const idFixedWinding &winding, c
 			idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
 			localInfo.force = ( def->parms.customShader != NULL );
 
+			// Code Modification - Decal Volumes
+			if ( volume ) {
+				if ( def->worldArea >= 0 ) {
+					onLevel = true;
+				} else if ( receivers.FindIndex( def ) < 0 ) {
+					receivers.Append( def );
+					decalVolumes.AddToEntity( def );
+				}
+				if ( !R_HasTranslucentSurface( model ) ) {
+					continue;
+				}
+			}
+			// End of Code Modification - Decal Volumes
+
 			if ( !def->decals ) {
 				def->decals = idRenderModelDecal::Alloc();
 			}
+			// Code Modification - Joined Decals
+			if ( replacedId ) {
+				idRenderModelDecal::ExpireDecal( def->decals, replacedId );
+			}
+			// End of Code Modification - Joined Decals
 			def->decals->CreateDecal( model, localInfo );
 		}
 	}
+	// Code Modification - Decal Volumes
+	if ( onLevel ) {
+		decalVolumes.AddToLevel( this );
+	}
+	// End of Code Modification - Decal Volumes
 }
 
 /*
@@ -632,6 +803,24 @@ void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWind
 		return;
 	}
 
+	// Code Modification - Decal Volumes
+	const decalInfo_t times = material->GetDecalInfo();
+	const decalRequest_t request = { entityHandle, idFixedWinding( winding ), projectionOrigin, parallel, fadeDepth, material, startTime,
+		startTime + times.stayTime + times.fadeTime, 0 };
+	decalVolumes.Note( request );
+	if ( idDecalVolumes::Enabled() && decalVolumes.BeginDecal( winding, projectionOrigin, parallel, fadeDepth, material, startTime, 0 ) ) {
+		if ( def->worldArea >= 0 ) {
+			decalVolumes.AddToLevel( this );
+		} else {
+			decalVolumes.AddToEntity( def );
+		}
+		if ( !R_HasTranslucentSurface( model ) ) {
+			return;
+		}
+		info.translucentOnly = true;
+	}
+	// End of Code Modification - Decal Volumes
+
 	// transform the bounding planes, fade planes and texture axis into local space
 	idRenderModelDecal::GlobalProjectionInfoToLocal( localInfo, info, def->parms.origin, def->parms.axis );
 	localInfo.force = ( def->parms.customShader != NULL );
@@ -641,6 +830,39 @@ void idRenderWorldLocal::ProjectDecal( qhandle_t entityHandle, const idFixedWind
 	}
 	def->decals->CreateDecal( model, localInfo );
 }
+
+// Code Modification - Render Thread: blood that runs down a body needs its posed vertexes, and posing them again in the middle
+// of a game tic waited for the render thread and the graphics card. Such an overlay is put on after the last tic of the
+// frame instead, before anything is drawn, so nobody sees a difference.
+typedef struct {
+	idRenderWorldLocal *	world;
+	qhandle_t				entity;
+	const idRenderModel *	model;
+	idPlane					axis[2];
+	const idMaterial *		material;
+} pendingOverlay_t;
+
+static idList<pendingOverlay_t>	pendingOverlays;
+
+static void R_DropPendingOverlays( const idRenderWorldLocal *world, qhandle_t entity ) {
+	for ( int i = pendingOverlays.Num() - 1; i >= 0; i-- ) {
+		if ( pendingOverlays[i].world == world && ( entity < 0 || pendingOverlays[i].entity == entity ) ) {
+			pendingOverlays.RemoveIndex( i );
+		}
+	}
+}
+
+void R_ProjectPendingOverlays( void ) {
+	for ( int i = 0; i < pendingOverlays.Num(); i++ ) {
+		const pendingOverlay_t o = pendingOverlays[i];
+		const idRenderEntityLocal *def = o.world->entityDefs[o.entity];
+		if ( def && def->parms.hModel == o.model ) {
+			o.world->ProjectOverlay( o.entity, o.axis, o.material );
+		}
+	}
+	pendingOverlays.SetNum( 0, false );
+}
+// End of Code Modification - Render Thread
 
 /*
 ====================
@@ -665,6 +887,24 @@ void idRenderWorldLocal::ProjectOverlay( qhandle_t entityHandle, const idPlane l
 	if ( model->IsDynamicModel() != DM_CACHED ) {	// FIXME: probably should be MD5 only
 		return;
 	}
+	// Code Modification - Decal Volumes
+	if ( idDecalVolumes::Enabled() && decalVolumes.AddToBody( def, localTextureAxis, material ) ) {
+		return;
+	}
+	// End of Code Modification - Decal Volumes
+	// Code Modification - Render Thread
+	if ( R_RenderThread_Busy() ) {
+		pendingOverlay_t o;
+		o.world = this;
+		o.entity = entityHandle;
+		o.model = model;
+		o.axis[0] = localTextureAxis[0];
+		o.axis[1] = localTextureAxis[1];
+		o.material = material;
+		pendingOverlays.Append( o );
+		return;
+	}
+	// End of Code Modification - Render Thread
 	model = R_EntityDefDynamicModel( def );
 
 	if ( def->overlay == NULL ) {
@@ -692,6 +932,7 @@ void idRenderWorldLocal::RemoveDecals( qhandle_t entityHandle ) {
 	if ( !def ) {
 		return;
 	}
+	R_DropPendingOverlays( this, entityHandle );	// Code Modification - Render Thread
 
 	R_FreeEntityDefDecals( def );
 	R_FreeEntityDefOverlay( def );
@@ -736,7 +977,20 @@ to handle mirrors,
 */
 extern void R_SetupViewFrustum( viewDef_t* viewDef );
 extern void R_SetupProjection( viewDef_t * viewDef );
+// Code Modification - Render Thread: see R_FrontEndBusy(). A destructor also counts down when an error leaves the scene.
+static int sceneDepth = 0;
+struct sceneScope_t {
+	sceneScope_t( void ) { sceneDepth++; }
+	~sceneScope_t( void ) { sceneDepth--; }
+};
+
+bool R_FrontEndBusy( void ) {
+	return sceneDepth > 0 || tr.currentRenderCrop > 0;
+}
+// End of Code Modification - Render Thread
+
 void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
+	const sceneScope_t scope;	// Code Modification - Render Thread
 	// Code Modification - Render Thread: the back end is idle before this touches renderer state
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
@@ -748,6 +1002,13 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 
 	copy = *renderView;
+	// Code Modification - Uncapped Frame Rate: the camera and everything that moved are drawn part of the way from the previous tic to
+	// this one. The game's own values are back in place before this returns.
+	if ( interp.active ) {
+		R_Interp_View( this, copy );
+		renderView = &copy;
+	}
+	// End of Code Modification - Uncapped Frame Rate
 
 	// skip front end rendering work, which will result
 	// in only gui drawing
@@ -759,11 +1020,17 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 		common->Error( "idRenderWorld::RenderScene: bad FOVs: %f, %f", renderView->fov_x, renderView->fov_y );
 	}
 
+	R_Interp_ApplyWorld( this );	// Code Modification - Uncapped Frame Rate
+
 	// close any gui drawing
 	tr.guiModel->EmitFullScreen();
 	tr.guiModel->Clear();
 
+	decalVolumes.FollowSwitch( this );	// Code Modification - Decal Volumes
+	R_FreeCarvedModels();	// Code Modification - Flesh Tearing: the bodies' old meshes, see idModelCarverLocal::Free
+
 	int startTime = Sys_Milliseconds();
+	const double preciseStart = Sys_MillisecondsPrecise();	// Code Modification - Benchmark
 
 	// setup view parms for the initial view
 	//
@@ -840,6 +1107,7 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	tr.primaryWorld = this;
 	tr.primaryRenderView = *renderView;
 	tr.primaryView = parms;
+	CrashReport_View( renderView->vieworg.ToFloatPtr(), renderView->viewaxis[0].ToFloatPtr() );	// Code Modification - Crash Reports
 
 	// rendering this view may cause other views to be rendered
 	// for mirrors / portals / shadows / environment maps
@@ -867,9 +1135,13 @@ void idRenderWorldLocal::RenderScene( const renderView_t *renderView ) {
 	}
 #endif
 
+	R_Interp_RestoreWorld( this );	// Code Modification - Uncapped Frame Rate
+
 	int endTime = Sys_Milliseconds();
 
 	tr.pc.frontEndMsec += endTime - startTime;
+	R_Stats_AddFrontEnd( Sys_MillisecondsPrecise() - preciseStart );	// Code Modification - Benchmark
+	FrameTimes_Add( FRAMETIME_FRONTEND, Sys_MillisecondsPrecise() - preciseStart );	// Code Modification - Slow Frame Log
 
 	// prepare for any 2D drawing after this
 	tr.guiModel->Clear();
@@ -1140,6 +1412,50 @@ guiPoint_t	idRenderWorldLocal::GuiTrace( qhandle_t entityHandle, const idVec3 st
 	return pt;
 }
 
+// Code Modification - Fast Model Traces: 0 = not possible, trace the snapshot, 1 = traced, 2 = traced, but compare with the snapshot
+extern idCVar r_fastModelTrace;
+
+static int R_ModelTracePose( idRenderEntityLocal *def, const idVec3 &start, const idVec3 &end, const float radius, modelTrace_t &trace ) {
+	// inside a view the snapshot is there already
+	if ( r_fastModelTrace.GetInteger() == 0 || tr.viewDef || !def->parms.joints || !def->parms.hModel ) {
+		return 0;
+	}
+	if ( def->parms.callback && R_IssueEntityDefCallback( def ) ) {
+		def->poseKept = true;		// the callback won't say it again, so the next view has to know
+	}
+	// The game may have blended this tic's joints before (a joint's position is enough), then its callback has nothing new to
+	// tell either and the snapshot still shows the tic before. The traces used to miss that. A fair comparison needs both alike.
+	if ( r_fastModelTrace.GetInteger() == 2 ) {
+		def->poseKept = true;
+	}
+	const idRenderModelMD5 *model = dynamic_cast<const idRenderModelMD5 *>( def->parms.hModel );
+	if ( !model ) {
+		return 0;
+	}
+	float modelMatrix[16];
+	idVec3 localStart, localEnd;
+	R_AxisToModelMatrix( def->parms.axis, def->parms.origin, modelMatrix );
+	R_GlobalPointToLocal( modelMatrix, start, localStart );
+	R_GlobalPointToLocal( modelMatrix, end, localEnd );
+	localTrace_t hit;
+	const idMaterial *shader = NULL;
+	int joint = 0;
+	if ( !model->TracePose( &def->parms, localStart, localEnd, radius, hit, shader, joint ) ) {
+		return 0;
+	}
+	trace.fraction = 1.0f;
+	if ( hit.fraction < 1.0f ) {
+		trace.fraction = hit.fraction;
+		R_LocalPointToGlobal( modelMatrix, hit.point, trace.point );
+		trace.normal = hit.normal * def->parms.axis;
+		trace.material = shader;
+		trace.entity = &def->parms;
+		trace.jointNumber = joint;
+	}
+	return r_fastModelTrace.GetInteger();
+}
+// End of Code Modification - Fast Model Traces
+
 /*
 ===================
 idRenderWorldLocal::ModelTrace
@@ -1168,6 +1484,15 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	}
 
 	renderEntity_t *refEnt = &def->parms;
+
+	// Code Modification - Fast Model Traces
+	modelTrace_t poseTrace;
+	const int fastTrace = R_ModelTracePose( def, start, end, radius, poseTrace );
+	if ( fastTrace == 1 ) {
+		trace = poseTrace;
+		return ( trace.fraction < 1.0f );
+	}
+	// End of Code Modification - Fast Model Traces
 
 	model = R_EntityDefDynamicModel( def );
 	if ( !model ) {
@@ -1226,6 +1551,21 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 			trace.jointNumber = refEnt->hModel->NearestJoint( i, localTrace.indexes[0], localTrace.indexes[1], localTrace.indexes[2] );
 		}
 	}
+
+	// Code Modification - Fast Model Traces
+	if ( fastTrace == 2 ) {
+		static int count, different;
+		if ( idMath::Fabs( trace.fraction - poseTrace.fraction ) > 1e-4f || ( trace.fraction < 1.0f
+			&& ( trace.jointNumber != poseTrace.jointNumber || trace.material != poseTrace.material || !trace.normal.Compare( poseTrace.normal, 0.01f ) ) ) ) {
+			different++;
+			common->Printf( "r_fastModelTrace: pose trace %f joint %d instead of %f joint %d\n", poseTrace.fraction, poseTrace.jointNumber,
+				trace.fraction, trace.jointNumber );
+		}
+		if ( ++count % 100 == 0 ) {
+			common->Printf( "r_fastModelTrace: %d pose traces, %d different\n", count, different );
+		}
+	}
+	// End of Code Modification - Fast Model Traces
 
 	return ( trace.fraction < 1.0f );
 }

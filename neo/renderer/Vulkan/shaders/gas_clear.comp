@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Code Modification - Volumetric Gas: empties the bricks of new blocks, before their neighbors read them.
+#define GAS_SIM
+#include "gas_common.glsl"
+layout( local_size_x = 8, local_size_y = 8, local_size_z = 8 ) in;
+layout( set = 0, binding = 404, rgba16f ) uniform writeonly image3D velocityOut;
+layout( set = 0, binding = 405, rgba16f ) uniform writeonly image3D densityOut;
+layout( set = 0, binding = 406, rg16f ) uniform writeonly image3D mediumOut;
+layout( set = 0, binding = 407, r32f ) uniform writeonly image3D pressure;
+layout( set = 0, binding = 411, rgba16f ) uniform writeonly image3D lightOut;
+void main() {
+	GasBlock b = blocks[gl_WorkGroupID.x];
+	if ( ( b.flags & GAS_BLOCK_NEW ) == 0u ) {
+		return;
+	}
+	ivec3 t = GasBrick( b.slot ) * 8 + ivec3( gl_LocalInvocationID );
+	imageStore( velocityOut, t, vec4( 0.0 ) );
+	imageStore( densityOut, t, vec4( 0.0 ) );
+	imageStore( mediumOut, t, vec4( 0.0 ) );
+	imageStore( pressure, t, vec4( 0.0 ) );
+	if ( all( lessThan( gl_LocalInvocationID, uvec3( 4 ) ) ) ) {
+		imageStore( lightOut, GasBrick( b.slot ) * 4 + ivec3( gl_LocalInvocationID ), vec4( gas.look.w ) );
+	}
+}
+// End of Code Modification - Volumetric Gas

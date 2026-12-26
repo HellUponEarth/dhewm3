@@ -78,18 +78,27 @@ static bool IsPistolDef( const idDeclEntityDef *def ) {
 // End of Code Modification - Pistol Buff
 
 // Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
-// survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
-static idCVar g_clipSizeScale( "g_clipSizeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"multiplier for weapon clip sizes (1 = original, 0.667 = 1.5 times smaller); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+// survival horror balance. 1 = original.
+// g_magazineScale was g_clipSizeScale: configs saved the old default of 1, which would hide the new one.
+static idCVar g_magazineScale( "g_magazineScale", "0.6667", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"single player magazine size (1 = original, 0.6667 = shotgun 5 instead of 8); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+static idCVar g_flashlightLag( "g_flashlightLag", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how far the flashlight's beam lags behind the view (0 = glued to it, as in the original)", 0.0f, 3.0f );	// Code Modification - Flashlight Beam
 static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
 
-// clip sizes stay at least 1 so a weapon with a clip never becomes clipless
+// at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
+// the clip count is sent in a few bits, and server and clients have to agree on it.
 static int ScaledClipValue( int value ) {
-	if ( value <= 0 || g_clipSizeScale.GetFloat() == 1.0f ) {
+	if ( value <= 0 || gameLocal.isMultiplayer || g_magazineScale.GetFloat() == 1.0f ) {
 		return value;
 	}
-	return Max( 1, idMath::FtoiFast( value * g_clipSizeScale.GetFloat() + 0.5f ) );
+	return Max( 1, idMath::FtoiFast( value * g_magazineScale.GetFloat() + 0.5f ) );
+}
+
+// two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+static int ScaledClipSize( int value ) {
+	return value <= 2 ? value : ScaledClipValue( value );
 }
 // End of Code Modification - Survival Tuning
 
@@ -175,6 +184,8 @@ idWeapon::idWeapon()
 ================
 */
 idWeapon::idWeapon() {
+	flashLagQuat.Set( 0.0f, 0.0f, 0.0f, 1.0f );	// Code Modification - Flashlight Beam
+	flashLagTime = -10000;
 	owner					= NULL;
 	worldModel				= NULL;
 	weaponDef				= NULL;
@@ -843,8 +854,8 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	// Code Modification - Survival Tuning: g_clipSizeScale
-	clipSize			= ScaledClipValue( weaponDef->dict.GetInt( "clipSize" ) );
+	// Code Modification - Survival Tuning: g_magazineScale
+	clipSize			= ScaledClipSize( weaponDef->dict.GetInt( "clipSize" ) );
 	lowAmmo				= ScaledClipValue( weaponDef->dict.GetInt( "lowAmmo" ) );
 	// End of Code Modification - Survival Tuning
 
@@ -1173,6 +1184,30 @@ void idWeapon::UpdateFlashPosition( void ) {
 	gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL, owner );
 	// be at least 8 units away from a solid
 	muzzleFlash.origin = tr.endpos - playerViewAxis[0] * 8;
+
+	// Code Modification - Flashlight Beam: the hand follows the eyes a moment later, so the beam sweeps across a room instead of
+	// being painted on the screen. Never far off: whatever the player aims at stays lit.
+	if ( lightOn && !gameLocal.isMultiplayer && g_flashlightLag.GetFloat() > 0.0f ) {
+		const idQuat target = muzzleFlash.axis.ToQuat();
+		const int elapsed = gameLocal.time - flashLagTime;
+		if ( elapsed < 0 || elapsed > 200 ) {
+			flashLagQuat = target;
+		} else if ( elapsed > 0 ) {
+			// the angle left after a second is e^-14; at most 7 degrees behind
+			float follow = 1.0f - idMath::Exp( -14.0f * MS2SEC( elapsed ) / g_flashlightLag.GetFloat() );
+			const float off = 2.0f * idMath::ACos( Min( 1.0f, idMath::Fabs( flashLagQuat.x * target.x + flashLagQuat.y * target.y + flashLagQuat.z * target.z + flashLagQuat.w * target.w ) ) );
+			const float most = DEG2RAD( 7.0f );
+			if ( off * ( 1.0f - follow ) > most ) {
+				follow = 1.0f - most / off;
+			}
+			idQuat next;
+			next.Slerp( flashLagQuat, target, follow );
+			flashLagQuat = next;
+		}
+		flashLagTime = gameLocal.time;
+		muzzleFlash.axis = flashLagQuat.ToMat3();
+	}
+	// End of Code Modification - Flashlight Beam
 
 	// put the world muzzle flash on the end of the joint, no matter what
 	GetGlobalJointTransform( false, flashJointWorld, worldMuzzleFlash.origin, worldMuzzleFlash.axis );

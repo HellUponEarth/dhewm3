@@ -1,0 +1,33 @@
+#version 460
+// Code Modification - Lumen GI: one probe per screen tile, at a pixel that changes from frame to frame so that over a few
+// frames the whole tile gets sampled.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "lighting_common.glsl"
+#include "gi_common.glsl"
+#include "sp_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+layout( set = 0, binding = 1 ) uniform texture2D viewDepth;
+layout( set = 0, binding = 2 ) uniform utexture2D ids;
+layout( set = 0, binding = 3 ) uniform texture2D gNormal;
+layout( std430, set = 0, binding = 404 ) writeonly buffer Probes { ScreenProbe probes[]; };
+layout( std430, set = 0, binding = 405 ) writeonly buffer Tiles { uvec4 tiles[]; };
+
+#include "sp_geometry.glsl"
+
+void main() {
+	ivec2 tile = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( tile, ivec2( gc.spGrid.xy ) ) ) ) {
+		return;
+	}
+	// tiles cut off by the screen's edge take the edge
+	ivec2 px = min( tile * int( gc.spGrid.z ) + ivec2( gc.spParams.xy ), ivec2( lc.renderSize.xy ) - 1 );
+	vec3 p, n;
+	float w;
+	bool valid = SP_Surface( px, p, n, w );
+	probes[SP_Index( tile )] = ScreenProbe( p, valid ? w : 0.0, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0.0, 0u );
+	tiles[SP_Index( tile )] = uvec4( SP_NONE );
+}
+// End of Code Modification - Lumen GI

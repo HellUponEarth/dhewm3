@@ -14,6 +14,7 @@
 #include "UsercmdGen.h" // key bindings
 #include "DeclEntityDef.h"
 #include "Session_local.h" // sessLocal.GetActiveMenu()
+#include "OriginalDoom3.h" // Code Modification - Original Doom 3
 
 #include "sys/sys_imgui.h"
 #include "../libs/imgui/imgui_internal.h"
@@ -1707,9 +1708,29 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkShadowSoftness", "Shadow Softness (0 = hard Doom 3 shadows)", OT_FLOAT, 0.0f, 16.0f ),
 	CVarOption( "r_vkSSDO", "Contact Shadows (SSDO)", OT_BOOL ),
 	CVarOption( "r_vkSSDOStrength", "Contact Shadow Strength", OT_FLOAT, 0.0f, 1.0f ),
+	// Code Modification - Vulkan Renderer SSAO
+	CVarOption( "r_vkSSAO", "Ambient Occlusion (SSAO)", OT_BOOL ),
+	CVarOption( "r_vkSSAOStrength", "Ambient Occlusion Strength", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkSSAORadius", "Ambient Occlusion Radius", OT_FLOAT, 8.0f, 128.0f ),
+	// End of Code Modification - Vulkan Renderer SSAO
 	CVarOption( "r_vkGI", "Global Illumination (bounce light)", OT_BOOL ),
+	// Code Modification - Lumen GI: both ways of gathering, so they can be compared while playing
+	CVarOption( "r_vkGIMode", "Bounce Light Method (0 former, 1 screen probes, 2 fast)", OT_INT, 0, 2 ),
+	CVarOption( "r_vkGIQuality", "Bounce Light Quality (0 low to 3 ultra)", OT_INT, 0, 3 ),
+	CVarOption( "r_vkGIAuto", "Lower Bounce Light Quality to Hold 60 FPS", OT_BOOL ),
+	// End of Code Modification - Lumen GI
 	CVarOption( "r_vkPathTracing", "Path Tracing (needs Global Illumination, very expensive)", OT_BOOL ),
+	CVarOption( "r_vkPTAuto", "Path Tracing Steps Down to Hold 60 FPS", OT_BOOL ),	// Code Modification - Path Tracing Step Down
 	CVarOption( "r_vkVolumetricFog", "Volumetric Fog", OT_BOOL ),
+	CVarOption( "r_vkGodRays", "God Rays Strength (0 = off)", OT_FLOAT, 0.0f, 2.0f ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkScreenGlow", "Screens Light the Room (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkLampOverlap", "Brightness Where Lamps Overlap (1 = as in 2004)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "r_vkLampSizes", "Shadows Shaped by Their Lamp", OT_BOOL ),
+	CVarOption( "r_vkShadowFilter", "Shadow Noise Filter Size (0 = off)", OT_FLOAT, 0.0f, 48.0f ),
+	CVarOption( "r_vkFlashlightBeam", "Realistic Flashlight Beam", OT_BOOL ),
+	CVarOption( "r_vkFlesh", "Wet Flesh and Eyes (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_sss", "Skin Subsurface Scattering", OT_BOOL ),
 	CVarOption( "r_sssStrength", "Subsurface Scattering Strength", OT_FLOAT, 0.0f, 2.0f ),
 
@@ -1718,23 +1739,63 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkSSR", "Screen Space Reflections", OT_BOOL ),
 	CVarOption( "r_vkReflRT", "Ray Traced Reflections", OT_BOOL ),
 	CVarOption( "r_pbr", "PBR Materials (applies on the next map load)", OT_BOOL ),
-	CVarOption( "r_vkTessellation", "Tessellation and Displacement", OT_BOOL ),
+	// Code Modification - Texture Relief
+	CVarOption( "r_vkRelief", "3D Relief Geometry from Textures (applies on the next map load)", OT_BOOL ),
+	CVarOption( "r_vkReliefAutoScale", "Relief Depth from Normal Maps", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Texture Relief
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkMaterialShine", "Fitting Shine for Original Materials", OT_BOOL ),
+	CVarOption( "r_vkWetness", "Wet Floors and Damp Walls (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_vkParticleCollisions", "Particle Collisions", OT_BOOL ),
+	// Code Modification - Volumetric Gas
+	CVarOption( "r_vkVolumetricParticles", "Volumetric Smoke and Fire (off = the original sprites)", OT_BOOL ),
+	CVarOption( "r_vkGasBudgetMs", "Smoke and Fire: Most GPU Time per Frame (ms, 0 = no limit)", OT_FLOAT, 0.0f, 10.0f ),
+	CVarOption( "r_vkGasDensity", "Smoke Thickness", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkFireEmbers", "Embers from Fires (0 = none)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "r_vkGasHaze", "Heat Distortion over Fires (0 = off)", OT_FLOAT, 0.0f, 4.0f ),
+	// End of Code Modification - Volumetric Gas
 
 	CVarOption( "Renderer: Post-Processing" ),
 	CVarOption( "r_vkTAA", "Temporal Anti-Aliasing", OT_BOOL ),
 	CVarOption( "r_vkTAAFeedback", "TAA History Blend (lower = smoother, more ghosting)", OT_FLOAT, 0.04f, 0.5f ),
+	CVarOption( "r_vkEdgeAA", "Edge Anti-Aliasing (post-process)", OT_BOOL ),	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkBloom", "Bloom Strength (0 = off)", OT_FLOAT, 0.0f, 0.6f ),
+	// Code Modification - Dark Look
+	CVarOption( "r_vkExposure", "Brightness of the Levels (lower = darker)", OT_FLOAT, 0.4f, 1.5f ),
+	CVarOption( "r_vkContrast", "Contrast (higher = blacker shadows)", OT_FLOAT, 0.8f, 1.8f ),
+	// End of Code Modification - Dark Look
 	CVarOption( "r_vkAutoExposure", "Eye Adaptation", OT_BOOL ),
 	CVarOption( "r_vkExposureSpeed", "Eye Adaptation Speed", OT_FLOAT, 0.5f, 3.0f ),
 	CVarOption( "r_vkMotionBlur", "Motion Blur Strength (0 = off)", OT_FLOAT, 0.0f, 1.5f ),
+	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	CVarOption( "r_vkDOF", "Depth of Field (bokeh)", OT_BOOL ),
+	CVarOption( "r_vkDOFStrength", "Depth of Field Strength", OT_FLOAT, 0.1f, 2.0f ),
+	CVarOption( "r_vkDOFFocusDistance", "Depth of Field Focus Distance (0 = auto focus)", OT_FLOAT, 0.0f, 2048.0f ),
+	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	CVarOption( "r_vkSharpen", "Sharpen (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	// Code Modification - Scarier Visuals
+	CVarOption( "r_vkHDROutput", "HDR Monitor Output (Windows HDR must be on)", OT_BOOL ),
+	CVarOption( "r_vkHDRPaperWhite", "HDR: Brightness of White (nits)", OT_INT, 80, 500 ),
+	CVarOption( "r_vkHDRPeak", "HDR: Brightest the Monitor Can Show (nits)", OT_INT, 200, 2000 ),
+	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
+	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),
+	CVarOption( "r_vkCinematicDOF", "Camera Focus in Cutscenes", OT_BOOL ),
+	// End of Code Modification - Scarier Visuals
 	CVarOption( "r_vkVignette", "Vignette (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "r_vkFilmGrain", "Film Grain (0 = off)", OT_FLOAT, 0.0f, 0.2f ),
 	CVarOption( "r_vkChromaticAberration", "Chromatic Aberration (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 
 	CVarOption( "Renderer: Performance" ),
 	CVarOption( "r_vkDynamicResolution", "Dynamic Resolution", OT_BOOL ),
+	// Code Modification - FSR Upscaling
+	CVarOption( "r_vkFSR", "FSR 3.1 Upscaling (0 = off, 1 = native, 2 = quality, 3 = balanced, 4 = performance)", OT_INT, 0, 4 ),
+	CVarOption( "r_vkFSRSharpness", "FSR Sharpness", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - FSR Upscaling
 	CVarOption( "r_vkVRCS", "Variable Rate Shading", OT_BOOL ),
 	CVarOption( "r_vkAsyncCompute", "Async Compute", OT_BOOL ),
 	// End of Code Modification - Vulkan Renderer Options
@@ -2241,6 +2302,15 @@ static void DrawAudioOptionsMenu()
 		ImGui::EndDisabled();
 	}
 
+	// Code Modification - Ray Traced Sound
+	bool rayTracedSound = cvarSystem->GetCVarBool( "s_rayTracing" );
+	if ( ImGui::Checkbox( "Ray traced sound", &rayTracedSound ) ) {
+		cvarSystem->SetCVarBool( "s_rayTracing", rayTracedSound );
+	}
+	AddTooltip( "s_rayTracing" );
+	AddDescrTooltip( "Walls and doors muffle the sounds behind them, sound bends around corners, and every room echoes by its size and materials.\nNeeds EAX/EFX reverb effects for the echoes." );
+	// End of Code Modification - Ray Traced Sound
+
 	if ( idSoundSystemLocal::useEFXReverb ) {
 		float reverbGain = idSoundSystemLocal::s_alReverbGain.GetFloat();
 		if ( ImGui::SliderFloat( "Strength of EFX Reverb Effects", &reverbGain, 0, 1,
@@ -2397,6 +2467,35 @@ static CVarOption gameOptions[] = {
 		AddCVarOptionTooltips( cvar, "Off keeps the original blood. 8X and 16X cost noticeable CPU in big fights." );
 	} ),
 	// End of Code Modification - Gore Slider
+	// Code Modification - Blood Fluid
+	CVarOption( "g_bloodFluid", "3D Blood (pours out of wounds, runs down stairs and walls)", OT_BOOL ),
+	CVarOption( "g_bloodFluidPour", "3D Blood Amount", OT_FLOAT, 0.25f, 4.0f ),
+	CVarOption( "g_bloodFluidMaxDrops", "3D Blood Limit (particles)", OT_INT, 1024, 32768 ),
+	CVarOption( "g_bloodFluidJets", "3D Blood Spray From Wounds (0 = only pours)", OT_FLOAT, 0.0f, 3.0f ),	// Code Modification - Arterial Spray
+	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
+	// End of Code Modification - Blood Fluid
+	// Code Modification - Flesh Tearing
+	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),
+	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
+	CVarOption( "g_tearBone", "Body Part Toughness (times the flesh, 0 = never bursts)", OT_FLOAT, 0.0f, 6.0f ),
+	CVarOption( "g_tearShotgun", "Shotgun Tearing Strength (close blasts)", OT_FLOAT, 1.0f, 10.0f ),
+	CVarOption( "g_tearThrow", "How Far Torn Off Parts Fly", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearCut", "Chainsaw Cuts Bodies Open", OT_BOOL ),	// Code Modification - Deep Cuts
+	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
+	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),
+	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
+	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
+	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// End of Code Modification - Flesh Tearing
+	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
+	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds
+	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
+	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
+	// Code Modification - Bleed Damage
+	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
+	// End of Code Modification - Bleed Damage
+	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),
 	CVarOption( "con_noPrint", "Print console output only to console, don't show when it's closed", OT_BOOL ),
@@ -2420,6 +2519,24 @@ static CVarOption gameOptions[] = {
 	CVarOption( "hud_safeArea", "HUD Safe Area (distance from the screen edges)", OT_FLOAT, 0.0f, 0.15f ),
 	CVarOption( "g_mapOpacity", "Map Screen Opacity (bind a key to toggleMap)", OT_FLOAT, 0.2f, 1.0f ),
 	// End of Code Modification - Remaster Options
+
+	// Code Modification - Remaster Exploration: the supply balance that makes searching the
+	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
+	CVarOption( "Survival and Exploration" ),
+	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
+	CVarOption( "g_magazineScale", "Magazine Size (1 = original, from the next weapon switch)", OT_FLOAT, 0.25f, 2.0f ),
+	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_enemyDropScale", "Supplies Dropped by Enemies", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_lateGameSupplyScale", "Extra Factor for Late-Game Levels (path and drops)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_logMaxHealthBonus", "Max Health per PDA or Video Found", OT_INT, 0.0f, 10.0f ),
+	CVarOption( "g_logHealBonus", "Health Restored per PDA or Video Found", OT_INT, 0.0f, 50.0f ),
+	CVarOption( "g_healthStationScale", "Health Station Charge (from the next level start)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_healthStationNeedsPDA", "Health Stations Need the Level's PDA", OT_BOOL ),
+	CVarOption( "g_enemyDamageScale", "Enemy Damage", OT_FLOAT, 0.5f, 4.0f ),
+	CVarOption( "g_bossHealthScale", "Boss Health", OT_FLOAT, 0.5f, 4.0f ),
+	// End of Code Modification - Remaster Exploration
 };
 
 static char playerNameBuf[128] = {};
@@ -2601,6 +2718,12 @@ void Com_DrawDhewm3SettingsMenu()
 	ImGui::SetNextWindowPos( settingsMenuDefaultPos, ImGuiCond_Once );
 
 	ImGui::Begin("dhewm3 Settings", &showSettingsWindow);
+
+	// Code Modification - Original Doom 3
+	if ( Com_OriginalDoom3() ) {
+		ImGui::TextWrapped( "Original Doom 3 is on. Changes to the added gameplay and gore options only last until you quit." );
+	}
+	// End of Code Modification - Original Doom 3
 
 	ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
 	if (ImGui::BeginTabBar("SettingsTabBar", tab_bar_flags))

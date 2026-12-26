@@ -22,13 +22,14 @@ PTSurface LoadSurface( ivec2 pixel ) {
 	vec4 specRough = texelFetch( gSpecular, pixel, 0 );
 	vec2 params = texelFetch( gParams, pixel, 0 ).rg;
 	uint model = uint( params.g * 255.0 + 0.5 );
-	s.albedo = albedoOcc.rgb;
+	s.albedo = ToLinear( albedoOcc.rgb );	// Code Modification - Linear Light
 	s.occlusion = albedoOcc.a;
 	s.specular = specRough.rgb;
 	s.roughness = specRough.a;
 	s.metalness = params.r;
 	s.pbr = model == SHADING_PBR && ( lc.options.x & LIGHTING_PBR ) != 0u;
 	s.unlit = model == SHADING_UNLIT;
+	s.wet = model == SHADING_WET;	// Code Modification - Wet Surfaces
 	return s;
 }
 // End of Code Modification - Vulkan Renderer Stage 10

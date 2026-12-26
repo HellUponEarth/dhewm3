@@ -17,6 +17,15 @@ layout( set = 0, binding = 394, rgba16f ) uniform writeonly image2D outR;
 layout( set = 0, binding = 395, rgba16f ) uniform writeonly image2D outG;
 layout( set = 0, binding = 396, rgba16f ) uniform writeonly image2D outB;
 
+// Code Modification - Fast GI: where a gather sample is (the pixel gi_fast.comp traced from this frame)
+vec3 SamplePosition( ivec2 g, float w ) {
+	int scale = int( gc.gatherParams.z );
+	int cell = int( lc.options.y % uint( scale * scale ) );
+	ivec2 px = min( g * scale + ivec2( cell % scale, cell / scale ), ivec2( lc.renderSize.xy ) - 1 );
+	return ReconstructPosition( PixelToNdc( px ), w );
+}
+// End of Code Modification - Fast GI
+
 layout( push_constant ) uniform DenoiseParms {
 	ivec2	direction;
 	ivec2	pad;
@@ -37,6 +46,14 @@ void main() {
 	}
 	vec3 n0 = OctDecode( center.xy );
 	float tolerance = gc.gatherParams2.w * center.z;
+	// Code Modification - Fast GI: the blur reaches 32 pixels, over whatever is behind an edge; the distance to the surface's plane
+	// keeps that out, and lets it follow floors seen at a flat angle
+	bool oneRay = ( gc.cacheParams3.y & GIF_ONE_RAY ) != 0u;
+	vec3 p0 = oneRay ? SamplePosition( g, center.z ) : vec3( 0.0 );
+	if ( oneRay ) {
+		tolerance = 0.01 * center.z;
+	}
+	// End of Code Modification - Fast GI
 	vec4 r = vec4( 0.0 ), gg = vec4( 0.0 ), b = vec4( 0.0 );
 	float weightSum = 0.0;
 	for ( int i = -4; i <= 4; i++ ) {
@@ -49,8 +66,10 @@ void main() {
 			continue;
 		}
 		float w = exp( -float( i * i ) / 8.0 );
-		w *= exp( -abs( s.z - center.z ) / max( tolerance, 1e-3 ) );
-		w *= pow( max( dot( OctDecode( s.xy ), n0 ), 0.0 ), 16.0 );
+		w *= exp( -( oneRay ? abs( dot( SamplePosition( q, s.z ) - p0, n0 ) ) : abs( s.z - center.z ) ) / max( tolerance, 1e-3 ) );
+		// Code Modification - Fast GI: 4 pixels apart, a body or a pipe has hardly two samples with the same normal, and none would
+		// be left to average. The harmonics know where their light comes from, so a slightly turned neighbor is fine.
+		w *= pow( max( dot( OctDecode( s.xy ), n0 ), 0.0 ), oneRay ? 3.0 : 16.0 );
 		r += texelFetch( inR, q, 0 ) * w;
 		gg += texelFetch( inG, q, 0 ) * w;
 		b += texelFetch( inB, q, 0 ) * w;

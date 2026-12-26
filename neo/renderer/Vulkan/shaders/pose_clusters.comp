@@ -1,0 +1,90 @@
+#version 460
+// Code Modification - Posed Clusters: the bounding sphere and normal cone of each cluster of an animated model, from the
+// vertexes that skin.comp just posed. cluster_cull.comp needs them to skip the parts of a monster that face away, are
+// off screen or hidden. One thread per cluster, one workgroup per 64 clusters of a model.
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+
+layout( local_size_x = 64 ) in;
+
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+
+layout( std430, set = 0, binding = 0 ) readonly buffer Jobs { uvec4 jobs[]; };		// first vertex, first meshlet, first bounds, clusters
+layout( std430, set = 0, binding = 1 ) readonly buffer Chunks { uvec2 chunks[]; };	// job, first cluster
+layout( std430, set = 0, binding = 2 ) readonly buffer Meshlets { Meshlet meshlets[]; };
+layout( std430, set = 0, binding = 3 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
+layout( std430, set = 0, binding = 4 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
+layout( std430, set = 0, binding = 5 ) readonly buffer DynamicVertices { float dynamicVertices[]; };
+layout( std430, set = 0, binding = 384 ) writeonly buffer Bounds { PosedBounds bounds[]; };
+
+layout( push_constant ) uniform Push {
+	uint	numChunks;
+	uint	groupsPerRow;
+} pc;
+
+vec3 Position( uint firstVertex, uint entry ) {
+	uint o = ( firstVertex + meshletVertices[entry] ) * SCENE_VERTEX_WORDS;
+	return vec3( dynamicVertices[o], dynamicVertices[o + 1u], dynamicVertices[o + 2u] );
+}
+
+// of the side that is drawn (clockwise); zero for a triangle without area
+vec3 TriangleNormal( uint firstVertex, Meshlet m, uint t ) {
+	uint packed = meshletTriangles[m.triangleOffset + t];
+	vec3 a = Position( firstVertex, m.vertexOffset + ( packed & 0xffu ) );
+	vec3 b = Position( firstVertex, m.vertexOffset + ( ( packed >> 8u ) & 0xffu ) );
+	vec3 c = Position( firstVertex, m.vertexOffset + ( ( packed >> 16u ) & 0xffu ) );
+	vec3 n = cross( c - a, b - a );
+	float d = dot( n, n );
+	return d > 1e-20 ? n * inversesqrt( d ) : vec3( 0.0 );
+}
+
+void main() {
+	uint chunkIndex = gl_WorkGroupID.y * pc.groupsPerRow + gl_WorkGroupID.x;
+	if ( chunkIndex >= pc.numChunks ) {
+		return;
+	}
+	uvec2 chunk = chunks[chunkIndex];
+	uvec4 job = jobs[chunk.x];
+	uint c = chunk.y + gl_LocalInvocationID.x;
+	if ( c >= job.w ) {
+		return;
+	}
+	Meshlet m = meshlets[job.y + c];
+
+	vec3 lo = vec3( 1e30 ), hi = vec3( -1e30 );
+	for ( uint v = 0u; v < m.vertexCount; v++ ) {
+		vec3 p = Position( job.x, m.vertexOffset + v );
+		lo = min( lo, p );
+		hi = max( hi, p );
+	}
+	vec3 center = ( lo + hi ) * 0.5;
+	float r2 = 0.0;
+	for ( uint v = 0u; v < m.vertexCount; v++ ) {
+		vec3 d = Position( job.x, m.vertexOffset + v ) - center;
+		r2 = max( r2, dot( d, d ) );
+	}
+
+	vec3 sum = vec3( 0.0 );
+	for ( uint t = 0u; t < m.triangleCount; t++ ) {
+		sum += TriangleNormal( job.x, m, t );
+	}
+	// cutoff 2: the triangles point in too many directions, never culled as facing away
+	vec4 cone = vec4( 0.0, 0.0, 1.0, 2.0 );
+	float len = length( sum );
+	if ( len > 1e-6 ) {
+		vec3 axis = sum / len;
+		float least = 1.0;
+		for ( uint t = 0u; t < m.triangleCount; t++ ) {
+			vec3 n = TriangleNormal( job.x, m, t );
+			if ( dot( n, n ) > 0.0 ) {
+				least = min( least, dot( n, axis ) );
+			}
+		}
+		if ( least > 0.1 ) {
+			cone = vec4( axis, sqrt( max( 1.0 - least * least, 0.0 ) ) + 0.001 );	// + rounding
+		}
+	}
+	bounds[job.z + c].sphere = vec4( center, sqrt( r2 ) * 1.0001 + 0.001 );
+	bounds[job.z + c].cone = cone;
+}
+// End of Code Modification - Posed Clusters

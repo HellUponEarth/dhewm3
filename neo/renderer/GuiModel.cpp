@@ -32,6 +32,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 
 #include "renderer/GuiModel.h"
+#include "renderer/Vulkan/vk_public.h"	// Code Modification - Glowing Screens
 
 /*
 ================
@@ -222,6 +223,75 @@ void idGuiModel::EmitToCurrentView( float modelMatrix[16], bool depthHack ) {
 		EmitSurface( &surfaces[i], modelMatrix, modelViewMatrix, depthHack );
 	}
 }
+
+// Code Modification - Glowing Screens
+/*
+================
+idGuiModel::AverageColor
+
+What the panel looks like from across the room: every rectangle covers its share of the 640x480 page with its
+picture's mean colour.
+================
+*/
+void idGuiModel::AverageColor( idVec3 &color ) const {
+	color.Zero();
+	for ( int i = 0; i < surfaces.Num(); i++ ) {
+		const guiModelSurface_t &surf = surfaces[i];
+		if ( surf.numVerts == 0 || !surf.material ) {
+			continue;
+		}
+		float area = 0.0f;
+		for ( int j = 0; j + 2 < surf.numIndexes; j += 3 ) {
+			// DrawStretchPic's indexes count from the surface's first vertex
+			const idVec3 &a = verts[ surf.firstVert + indexes[ surf.firstIndex + j ] ].xyz;
+			const idVec3 &b = verts[ surf.firstVert + indexes[ surf.firstIndex + j + 1 ] ].xyz;
+			const idVec3 &c = verts[ surf.firstVert + indexes[ surf.firstIndex + j + 2 ] ].xyz;
+			area += 0.5f * idMath::Fabs( ( b.x - a.x ) * ( c.y - a.y ) - ( c.x - a.x ) * ( b.y - a.y ) );
+		}
+		const float share = Min( 1.0f, area / ( 640.0f * 480.0f ) );
+		if ( share < 0.002f ) {
+			continue;
+		}
+		const float *stageRegs = surf.material->ConstantRegisters();
+		if ( !stageRegs ) {
+			float parms[MAX_ENTITY_SHADER_PARMS];
+			memset( parms, 0, sizeof( parms ) );
+			memcpy( parms, surf.color, sizeof( surf.color ) );
+			float *regs = (float *)R_FrameAlloc( surf.material->GetNumRegisters() * sizeof( float ) );
+			surf.material->EvaluateRegisters( regs, parms, tr.viewDef, NULL );
+			stageRegs = regs;
+		}
+		for ( int j = 0; j < surf.material->GetNumStages(); j++ ) {
+			const shaderStage_t *stage = surf.material->GetStage( j );
+			if ( stage->lighting != SL_AMBIENT || stage->newStage || !stageRegs[ stage->conditionRegister ] || ( stage->drawStateBits & GLS_COLORMASK ) == GLS_COLORMASK ) {
+				continue;
+			}
+			float image[4] = { 0.35f, 0.35f, 0.35f, 1.0f };	// a film or a camera's view
+			if ( !stage->texture.cinematic && stage->texture.dynamic == DI_STATIC && stage->texture.image && stage->texture.image->texnum != idImage::TEXTURE_NOT_LOADED ) {
+				VK_GLEmu_AverageColor( stage->texture.image->texnum, image );
+			}
+			for ( int c = 0; c < 4; c++ ) {
+				image[c] *= idMath::ClampFloat( 0.0f, 1.0f, stageRegs[ stage->color.registers[c] ] );
+			}
+			const int src = stage->drawStateBits & GLS_SRCBLEND_BITS;
+			const int dst = stage->drawStateBits & GLS_DSTBLEND_BITS;
+			// the mean of colour times alpha isn't known, only each one's mean: a picture that is mostly transparent
+			// has most of its colour where it isn't, so this is a little too dark, never too bright
+			const float weight = share * ( src == GLS_SRCBLEND_SRC_ALPHA ? image[3] : 1.0f );
+			const float keep = dst == GLS_DSTBLEND_ONE ? 1.0f : 1.0f - weight;
+			if ( dst == GLS_DSTBLEND_SRC_COLOR || src == GLS_SRCBLEND_DST_COLOR ) {
+				continue;	// filters
+			}
+			for ( int c = 0; c < 3; c++ ) {
+				color[c] = color[c] * keep + image[c] * weight;
+			}
+		}
+	}
+	for ( int c = 0; c < 3; c++ ) {
+		color[c] = idMath::ClampFloat( 0.0f, 1.0f, color[c] );
+	}
+}
+// End of Code Modification - Glowing Screens
 
 /*
 ================

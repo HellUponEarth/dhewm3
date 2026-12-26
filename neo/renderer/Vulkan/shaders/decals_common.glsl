@@ -1,0 +1,101 @@
+// Decals as boxes: what the passes share. The records are made by renderer/DecalVolumes.cpp, the passes are run by
+// ../vk_decals.cpp, which has the C++ copies of these structures.
+//
+//  1. decals_cull.comp		each decal finds the blocks its box touches, and writes down (block, decal) pairs
+//  2. decals_alloc.comp	each block with decals gets a place in the index list
+//  3. decals_args.comp		how much work the next two have
+//  4. decals_fill.comp		the pairs go into the list
+//  5. decals_sort.comp		each block's part of the list by age, cut off at the limit
+//  6. decals_apply.comp	each pixel looks through the list of its block and changes the G-buffer
+//
+// There are two grids of blocks. The one of the view has tiles of the screen, cut into slices that get thicker with the
+// distance. The one of the world has cubes around the camera and serves the rays of the bounce light and the reflections.
+
+struct DecalVolume {
+	vec4	s;			// dot( row, vec4( p, 1 ) ) in the space of the receiver: inside when all three are in 0..1
+	vec4	t;
+	vec4	z;			// grows into the surface
+	uint	info;		// material | DECAL_* | fade depth as unorm16 << 16
+	int		startTime;
+	uint	order;		// newer = larger
+	uint	receiver;	// entity index + 1, 0 = the level
+};
+
+const uint DECAL_MATERIAL_MASK	= 255u;
+const uint DECAL_PERSPECTIVE	= 256u;		// s and t are divided by z
+const uint DECAL_BODY			= 512u;		// on the rest pose of an animated model, never fades with time
+const uint DECAL_FREE			= 0xffffffffu;
+
+struct DecalBox {
+	vec3	center;
+	uint	space;
+	vec4	axis[3];	// from the center to the middle of three sides
+};
+
+struct DecalMaterial {
+	Surface	surface;
+	vec4	start;		// colors at first and after the fade time
+	vec4	end;
+	int		stayTime;	// milliseconds
+	int		fadeTime;
+	uint	mode;		// DECALMODE_*
+	uint	filterSource;	// DECALMODE_FILTER: 1 = the light that is left is one minus the texture
+};
+
+const uint DECALMODE_STACKED	= 0u;
+const uint DECALMODE_JOINED		= 1u;
+const uint DECALMODE_LIQUID		= 2u;
+const uint DECALMODE_FILTER		= 3u;
+
+struct DecalConstants {
+	vec4	invRows[3];		// clip x, y and w to world space, see DecalPosition(); w: the matrix's own offsets
+	uvec4	grid;			// tiles x, y, slices, most decals per block
+	vec4	slices;			// distance where the second slice begins, slices per doubling, angle fade, unused
+	uvec4	counts;			// slots, room for pairs, room in the index list, DECALS_* flags
+	vec4	worldGrid;		// min corner, side of a cube
+	uvec4	worldSize;		// cubes per side, most decals per cube, 0, 0
+	int		time;
+	float	joinDeepen;		// ApplyDecalLayer()
+	float	liquidDeepen;
+	float	liquidBody;
+};
+
+const uint DECALS_HZB			= 1u;		// the view has a depth pyramid
+const uint DECAL_TILE			= 32u;		// pixels
+
+uint DecalSlice( float w, DecalConstants dc ) {
+	return uint( clamp( 1.0 + log2( max( w, 1e-3 ) / dc.slices.x ) * dc.slices.y, 0.0, float( dc.grid.z - 1u ) ) );
+}
+
+// where a slice begins
+float DecalSliceStart( uint slice, DecalConstants dc ) {
+	return slice == 0u ? 0.0 : dc.slices.x * exp2( ( float( slice ) - 1.0 ) / dc.slices.y );
+}
+
+vec3 DecalPosition( vec2 ndc, float w, DecalConstants dc ) {
+	vec3 r = vec3( ndc * w, w ) - vec3( dc.invRows[0].w, dc.invRows[1].w, dc.invRows[2].w );
+	return vec3( dot( dc.invRows[0].xyz, r ), dot( dc.invRows[1].xyz, r ), dot( dc.invRows[2].xyz, r ) );
+}
+
+// How much of a decal is left at p: near the ends of its box, with time and on surfaces that turn away from it.
+// facing: the surface's normal and the direction the decal came from, 1 = head on. st is outside of 0..1 where there is none.
+vec4 DecalColor( DecalVolume v, vec4 start, vec4 end, int stayTime, int fadeTime, vec3 p, float facing, float angleFade, int time, out vec2 st ) {
+	float z = dot( v.z, vec4( p, 1.0 ) );
+	st = vec2( dot( v.s, vec4( p, 1.0 ) ), dot( v.t, vec4( p, 1.0 ) ) );
+	if ( ( v.info & DECAL_PERSPECTIVE ) != 0u ) {
+		st /= max( z, 1e-4 );
+	}
+	if ( z < 0.0 || z > 1.0 || any( lessThan( st, vec2( 0.0 ) ) ) || any( greaterThan( st, vec2( 1.0 ) ) ) ) {
+		st = vec2( -1.0 );
+		return vec4( 0.0 );
+	}
+	float depth = max( float( v.info >> 16u ) / 65535.0, 1e-4 );
+	float fade = clamp( max( 1.0 - ( 1.0 - z ) / depth, 1.0 - z / depth ), 0.0, 1.0 );
+	float left = fade > 0.99 ? 0.0 : 1.0 - fade;
+	left *= angleFade > 0.0 ? smoothstep( 0.0, angleFade, facing ) : ( facing > -0.1 ? 1.0 : 0.0 );
+	if ( ( v.info & DECAL_BODY ) != 0u ) {
+		return vec4( left );
+	}
+	float gone = clamp( float( time - v.startTime - stayTime ) / float( max( fadeTime, 1 ) ), 0.0, 1.0 );
+	return mix( start, end, gone ) * left;
+}

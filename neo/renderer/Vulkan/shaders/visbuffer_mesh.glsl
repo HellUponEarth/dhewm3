@@ -32,7 +32,7 @@ layout( push_constant ) uniform DrawParms {
 	uint	list;			// 0 opaque, 1 alpha tested
 } parms;
 
-const uint DRAWVERT_FLOATS = 15u;	// idDrawVert: xyz, st, normal, 2 tangents, color (60 bytes)
+#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
 
 layout( location = 0 ) perprimitiveEXT flat out uint outId[];
 #ifdef ALPHA_TESTED
@@ -82,7 +82,7 @@ void main() {
 	bool weapon = ( inst.flags & INSTANCE_WEAPON ) != 0u;
 	for ( uint v = gl_LocalInvocationIndex; v < numVerts; v += 64u ) {
 		uint local = linear ? GeometryIndex( dynamicPool, geo.firstIndex + firstTri * 3u + v ) : meshletVertices[m.vertexOffset + v];
-		uint base = ( geo.firstVertex + local ) * DRAWVERT_FLOATS;
+		uint base = ( geo.firstVertex + local ) * SCENE_VERTEX_WORDS;
 		vec3 p = vec3( VertexFloat( dynamicPool, base ), VertexFloat( dynamicPool, base + 1u ), VertexFloat( dynamicPool, base + 2u ) );
 		// Code Modification - Vulkan Renderer Stage 6: world position kept for the mirror clip plane
 		vec3 world = TransformPoint( inst.model, p );
@@ -102,7 +102,10 @@ void main() {
 		gl_MeshVerticesEXT[v].gl_Position = clip;
 		clipPositions[v] = clip;
 #ifdef ALPHA_TESTED
-		outTexCoord[v] = vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) );
+		// Code Modification - Alpha Textures: through the stage's texture matrix, like the material pass samples the diffuse
+		// map. Without it a "scale 2, 2" fence was cut out with holes that didn't line up with its wires.
+		outTexCoord[v] = TransformAlphaST( inst.alphaMatrix, vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) ) );
+		// End of Code Modification - Alpha Textures
 #endif
 	}
 	barrier();
@@ -148,7 +151,13 @@ void main() {
 			if ( any( equal( round( lo ), round( hi ) ) ) ) {
 				cull = true;
 			}
+		// Code Modification - Depth Reuse: the back of a wall that reaches behind the camera was drawn. The sign of the
+		// determinant is that of the area above and needs no division by w.
+		} else if ( !cull && !twoSided ) {
+			float side = dot( cross( c0.xyw, c1.xyw ), c2.xyw );
+			cull = backSided ? ( side < 0.0 ) : ( side > 0.0 );
 		}
+		// End of Code Modification - Depth Reuse
 		// written as constants in a branch: Mesa's llvmpipe (LLVM 20) fails to compile the direct
 		// assignment of the computed bool ("Cannot emit physreg copy instruction"); same result elsewhere
 		if ( cull ) {

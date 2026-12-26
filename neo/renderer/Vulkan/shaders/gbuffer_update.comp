@@ -14,10 +14,16 @@ layout( set = 0, binding = 3 ) uniform texture2D decalRoughness;	// Code Modific
 layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
 layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
 layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// Code Modification - Decal Metalness: r = metalness
 
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
+	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums; 2 = optical depths in decalAlbedo
+	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off; join 2: largest optical depth
+	float	body;		// Code Modification - Blood Body: brightness of thin blood's own red, 0 = clear liquid
 } parms;
+
+#include "decal_blend.glsl"
 
 vec2 OctWrap( vec2 v ) {
 	return ( 1.0 - abs( v.yx ) ) * vec2( v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0 );
@@ -43,22 +49,23 @@ void main() {
 	if ( any( greaterThanEqual( p, parms.size ) ) ) {
 		return;
 	}
-	vec4 a = texelFetch( decalAlbedo, p, 0 );
-	if ( a.a <= 0.0 ) {
+	DecalLayer layer;
+	layer.albedo = texelFetch( decalAlbedo, p, 0 );
+	if ( layer.albedo == vec4( 0.0 ) ) {		// not only the coverage: letters that add their color have none
 		return;
 	}
-	vec4 n = texelFetch( decalNormal, p, 0 );
-	vec4 s = texelFetch( decalSpecular, p, 0 );
-	vec4 albedo = imageLoad( gAlbedo, p );
-	imageStore( gAlbedo, p, vec4( albedo.rgb * ( 1.0 - a.a ) + a.rgb, albedo.a ) );
-	vec3 normal = DecodeNormal( imageLoad( gNormal, p ).xy ) * ( 1.0 - n.a ) + n.xyz;
-	if ( dot( normal, normal ) > 1e-12 ) {
-		imageStore( gNormal, p, vec4( EncodeNormal( normalize( normal ) ), 0.0, 0.0 ) );
-	}
-	vec4 specular = imageLoad( gSpecular, p );
-	// Code Modification - Wet Decals: blend the decals' roughness over the surface's (was specular.a)
-	vec4 r = texelFetch( decalRoughness, p, 0 );
-	imageStore( gSpecular, p, vec4( specular.rgb * ( 1.0 - s.a ) + s.rgb, specular.a * ( 1.0 - r.a ) + r.r ) );
-	// End of Code Modification - Wet Decals
+	layer.normal = texelFetch( decalNormal, p, 0 );
+	layer.specular = texelFetch( decalSpecular, p, 0 );
+	layer.rough = texelFetch( decalRoughness, p, 0 );
+	DecalSurface surface;
+	surface.albedo = imageLoad( gAlbedo, p );
+	surface.normal = DecodeNormal( imageLoad( gNormal, p ).xy );
+	surface.specular = imageLoad( gSpecular, p );
+	surface.params = imageLoad( gParams, p );
+	ApplyDecalLayer( layer, uint( parms.join ), parms.deepen, parms.body, surface );
+	imageStore( gAlbedo, p, surface.albedo );
+	imageStore( gNormal, p, vec4( EncodeNormal( surface.normal ), 0.0, 0.0 ) );
+	imageStore( gSpecular, p, surface.specular );
+	imageStore( gParams, p, surface.params );
 }
 // End of Code Modification - Vulkan Renderer Stage 4

@@ -15,7 +15,7 @@ bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 nor
 	float start = 0.0;
 	for ( uint attempt = 0u; attempt <= MAX_BACK_FACE_SKIPS; attempt++ ) {
 		rayQueryEXT q;
-		rayQueryInitializeEXT( q, tlas, gl_RayFlagsNoneEXT, RT_MASK_SOLID, origin, start, dir, tMax );
+		rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS, RT_MASK_SOLID, origin, start, dir, tMax );
 		while ( rayQueryProceedEXT( q ) ) {
 			if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
 				rayQueryConfirmIntersectionEXT( q );
@@ -34,7 +34,7 @@ bool TraceSolid( vec3 origin, vec3 dir, float tMax, out float tHit, out vec3 nor
 		vec3 p[3];
 		for ( uint c = 0u; c < 3u; c++ ) {
 			uint v = ( dynamicPool ? dynamicIndexes[first + c] : staticIndexes[first + c] ) + geo.firstVertex;
-			uint f = v * DRAWVERT_FLOATS;
+			uint f = v * SCENE_VERTEX_WORDS;
 			vec3 local = dynamicPool ? vec3( dynamicVertices[f], dynamicVertices[f + 1u], dynamicVertices[f + 2u] )
 				: vec3( staticVertices[f], staticVertices[f + 1u], staticVertices[f + 2u] );
 			p[c] = TransformPoint( inst.model, local );

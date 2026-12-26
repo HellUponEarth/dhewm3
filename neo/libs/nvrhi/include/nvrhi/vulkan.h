@@ -92,6 +92,23 @@ namespace nvrhi::vulkan
     };
 
     NVRHI_API DeviceHandle createDevice(const DeviceDesc& desc);
+
+    // Code Modification - dhewm3 Shared Memory Blocks: see MemoryBlocks in vulkan-allocator.cpp
+    struct MemoryStatistics
+    {
+        uint64_t requests = 0;      // vkAllocateMemory calls so far
+        uint64_t releases = 0;      // vkFreeMemory calls so far
+        uint64_t microseconds = 0;  // time spent in both
+        uint64_t shared = 0;        // buffers that got a part of a block instead, so far
+    };
+    NVRHI_API MemoryStatistics getMemoryStatistics();
+    NVRHI_API void setMemoryBlocksEnabled(bool enabled);
+    // End of Code Modification - dhewm3 Shared Memory Blocks
+
+    // Code Modification - dhewm3 Pass Times: when a finished timer query began and ended, in ticks of the graphics
+    // card's clock (they wrap around). The times alone don't show how long the card did something else in between.
+    NVRHI_API void getTimerQueryTicks(ITimerQuery* query, uint32_t& begin, uint32_t& end);
+    // End of Code Modification - dhewm3 Pass Times
    
     NVRHI_API VkFormat convertFormat(nvrhi::Format format);
 

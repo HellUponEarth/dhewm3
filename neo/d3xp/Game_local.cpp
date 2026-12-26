@@ -52,7 +52,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 #include "physics/JoltWorld.h"	// Code Modification - Jolt Physics
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "Tear.h"	// Code Modification - Flesh Tearing
+#include "Guts.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
+#include "Bleeding.h"	// Code Modification - Bleed Damage
+#include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
+#include "ecs/AISystems.h"
 
 const int NUM_RENDER_PORTAL_BITS	= idMath::BitsForInteger( PS_BLOCK_ALL );
 
@@ -431,6 +438,7 @@ void idGameLocal::Init( void ) {
 	common->GetAdditionalFunction( idCommon::FT_UpdateDebugger,( idCommon::FunctionPointer * ) &updateDebuggerFnPtr,NULL);
 
 	gameJolt.Init();	// Code Modification - Jolt Physics
+	AISystems_Init();	// Code Modification - Entity Component System
 
 }
 
@@ -1082,6 +1090,8 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	idGutStrand::Precache();	// Code Modification - Guts
+	idTearManager::Precache();		// Code Modification - Flesh Tearing
 
 	if ( !sameMap ) {
 		mapFile->RemovePrimitiveData();
@@ -1152,6 +1162,8 @@ void idGameLocal::LocalMapRestart( ) {
 			static_cast< idPlayer * >( entities[ i ] )->Restart();
 		}
 	}
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_ACTIVE;
 }
@@ -1371,6 +1383,8 @@ void idGameLocal::InitFromNewMap(const char* mapName, idRenderWorld* renderWorld
 
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
+
+	horrorDirector.Clear();	// Code Modification - Horror Director
 
 	gamestate = GAMESTATE_ACTIVE;
 }
@@ -1658,6 +1672,8 @@ bool idGameLocal::InitFromSaveGame( const char *mapName, idRenderWorld *renderWo
 	// free up any unused animations
 	animationLib.FlushUnusedAnims();
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_ACTIVE;
 
 	return true;
@@ -1671,6 +1687,8 @@ idGameLocal::MapClear
 void idGameLocal::MapClear( bool clearClients ) {
 	// Code Modification - Gore: running blood effects belong to the old map
 	goreManager.Clear();
+	bleeding.Clear();	// Code Modification - Bleed Damage
+	tearManager.Clear();	// Code Modification - Flesh Tearing
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -1716,6 +1734,8 @@ idGameLocal::MapShutdown
 void idGameLocal::MapShutdown( void ) {
 	Printf( "----- Game Map Shutdown -----\n" );
 
+	horrorDirector.Clear();	// Code Modification - Horror Director
+
 	gamestate = GAMESTATE_SHUTDOWN;
 
 	if ( gameRenderWorld ) {
@@ -1731,6 +1751,7 @@ void idGameLocal::MapShutdown( void ) {
 	}
 
 	MapClear( true );
+	ecs.Clear();	// Code Modification - Entity Component System
 
 	// reset the script to the state it was before the map was started
 	program.Restart();
@@ -2586,6 +2607,10 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		// sort the active entity list
 		SortActiveEntityList();
 
+		// Code Modification - Entity Component System: work that is done for all entities of a kind together
+		ecs.RunFrame();
+		// End of Code Modification - Entity Component System
+
 		// Code Modification - Jolt Physics: step the rigid bodies before the entities read their new state
 		gameJolt.RunFrame();
 		// End of Code Modification - Jolt Physics
@@ -2662,8 +2687,10 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		// service any pending events
 		idEvent::ServiceEvents();
 
-		// Code Modification - Gore: blood drops, wall runs and drips (g_gore)
+		// Code Modification - Gore: 3D blood (g_gore)
+		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
+		bleeding.Think();	// Code Modification - Bleed Damage
 		// End of Code Modification - Gore
 
 #ifdef _D3XP
@@ -2674,6 +2701,8 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 #endif
 
 		timer_events.Stop();
+
+		horrorDirector.RunFrame( player );	// Code Modification - Horror Director: needs the player pvs
 
 		// free the player pvs
 		FreePlayerPVS();
@@ -3338,6 +3367,7 @@ void idGameLocal::UnregisterEntity( idEntity *ent ) {
 	}
 
 	if ( ( ent->entityNumber != ENTITYNUM_NONE ) && ( entities[ ent->entityNumber ] == ent ) ) {
+		ecs.RemoveEntity( ent->entityNumber );	// Code Modification - Entity Component System
 		ent->spawnNode.Remove();
 		entities[ ent->entityNumber ] = NULL;
 		spawnIds[ ent->entityNumber ] = -1;
@@ -3639,6 +3669,8 @@ void idGameLocal::SpawnMapEntities( void ) {
 	}
 
 	Printf( "...%i entities spawned, %i inhibited\n\n", num, inhibit );
+
+	idRemasterExplore::MapSpawned();	// Code Modification - Remaster Exploration
 }
 
 /*
@@ -4047,8 +4079,15 @@ void idGameLocal::RadiusDamage( const idVec3 &origin, idEntity *inflictor, idEnt
 			}
 
 			ent->Damage( inflictor, attacker, dir, damageDefName, damageScale, INVALID_JOINT );
+			tearManager.Blast( ent, origin, *damageDef, damageScale );	// Code Modification - Flesh Tearing
 		}
 	}
+	// Code Modification - Flesh Tearing: what a rocket hits directly took its damage already and is left out above,
+	// but nothing is closer to the explosion
+	if ( ignoreDamage && ignoreDamage->fl.takedamage ) {
+		tearManager.Blast( ignoreDamage, origin, *damageDef, dmgPower );
+	}
+	// End of Code Modification - Flesh Tearing
 
 	// push physics objects
 	if ( push ) {

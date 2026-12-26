@@ -38,9 +38,11 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Player.h"
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
+#include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Camera.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Tear.h"	// Code Modification - Deep Cuts: the mouse test mode
 
 const int ASYNC_PLAYER_INV_AMMO_BITS = idMath::BitsForInteger( 999 );	// 9 bits to cover the range [0, 999]
 const int ASYNC_PLAYER_INV_CLIP_BITS = -7;								// -7 bits to cover the range [-1, 60]
@@ -89,6 +91,8 @@ static idCVar g_ammoPickupScale( "g_ammoPickupScale", "1", CVAR_GAME | CVAR_ARCH
 static idCVar g_enemyDamageScale( "g_enemyDamageScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"multiplier for the damage enemies do to the player in single player, on top of the skill level (1 = original)", 0.1f, 10.0f );
 static bool scaleAmmoPickup = false;	// set while idPlayer::GiveItem hands out an item's contents
+// Code Modification - Remaster Exploration: path, stash or drop factor of the item being picked up
+static float itemSupplyScale = 1.0f;
 // End of Code Modification - Survival Balance
 
 const idEventDef EV_Player_GetButtons( "getButtons", NULL, 'd' );
@@ -769,10 +773,15 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 		}
 		amount = atoi( value );
 		// Code Modification - Survival Balance: pickups give g_ammoPickupScale of their ammo (at least 1)
-		if ( amount > 0 && scaleAmmoPickup && g_ammoPickupScale.GetFloat() != 1.0f ) {
+		if ( amount > 0 && scaleAmmoPickup && g_ammoPickupScale.GetFloat() != 1.0f && !g_defaultResources.GetBool() ) {	// Code Modification - Default Resources
 			amount = Max( 1, idMath::FtoiFast( amount * g_ammoPickupScale.GetFloat() + 0.5f ) );
 		}
 		// End of Code Modification - Survival Balance
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			ammo[ i ] += amount;
 			if ( ( max > 0 ) && ( ammo[ i ] > max ) ) {
@@ -790,6 +799,11 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 			return false;	// can't hold any more, so leave the item
 		}
 		amount = atoi( value );
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			armor += amount;
 			if ( armor > maxarmor ) {
@@ -2903,6 +2917,11 @@ bool idPlayer::Give( const char *statname, const char *value ) {
 			return false;
 		}
 		amount = atoi( value );
+		// Code Modification - Remaster Exploration: fewer supplies on the main path, more in lockers
+		if ( scaleAmmoPickup ) {
+			amount = idRemasterExplore::ScaleAmount( amount, itemSupplyScale );
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( amount ) {
 			health += amount;
 			if ( health > inventory.maxHealth ) {
@@ -2988,6 +3007,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 	gave = false;
 	numPickup = inventory.pickupItemNames.Num();
 	scaleAmmoPickup = !gameLocal.isMultiplayer;	// Code Modification - Survival Balance
+	itemSupplyScale = idRemasterExplore::SupplyScale( item );	// Code Modification - Remaster Exploration
 	for( i = 0; i < attr.GetNumKeyVals(); i++ ) {
 		arg = attr.GetKeyVal( i );
 		if ( Give( arg->GetKey(), arg->GetValue() ) ) {
@@ -2995,6 +3015,7 @@ bool idPlayer::GiveItem( idItem *item ) {
 		}
 	}
 	scaleAmmoPickup = false;	// Code Modification - Survival Balance
+	itemSupplyScale = 1.0f;	// Code Modification - Remaster Exploration
 
 	arg = item->spawnArgs.MatchPrefix( "inv_weapon", NULL );
 	if ( arg && hud ) {
@@ -3345,7 +3366,13 @@ void idPlayer::GiveVideo( const char *videoName, idDict *item ) {
 		return;
 	}
 
+	// Code Modification - Remaster Exploration: every new video disc is rewarded
+	const bool newVideo = inventory.videos.FindIndex( videoName ) < 0;
 	inventory.videos.AddUnique( videoName );
+	if ( newVideo ) {
+		idRemasterExplore::LogFound( this );
+	}
+	// End of Code Modification - Remaster Exploration
 
 	if ( item ) {
 		idItemInfo info;
@@ -3411,6 +3438,9 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 
 	const idDeclPDA *pda = static_cast< const idDeclPDA* >( declManager->FindType( DECL_PDA, pdaName ) );
 
+	// Code Modification - Remaster Exploration: every new PDA is rewarded (after its videos are added)
+	const bool newPDA = inventory.pdas.FindIndex( pdaName ) < 0;
+	// End of Code Modification - Remaster Exploration
 	inventory.pdas.AddUnique( pdaName );
 
 	// Copy any videos over
@@ -3447,6 +3477,11 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 			hud->HandleNamedEvent( "videoPickup" );
 		}
 	}
+	// Code Modification - Remaster Exploration
+	if ( newPDA ) {
+		idRemasterExplore::LogFound( this );
+	}
+	// End of Code Modification - Remaster Exploration
 }
 
 /*
@@ -4102,6 +4137,12 @@ void idPlayer::UpdateWeapon( void ) {
 		StopFiring();
 		weapon.GetEntity()->LowerWeapon();
 		dragEntity.Update( this );
+	// Code Modification - Deep Cuts
+	} else if ( g_tearMouse.GetBool() ) {
+		StopFiring();
+		weapon.GetEntity()->LowerWeapon();
+		tearManager.Mouse( this );
+	// End of Code Modification - Deep Cuts
 	} else if ( ActiveGui() ) {
 		// gui handling overrides weapon use
 		Weapon_GUI();
@@ -4225,6 +4266,11 @@ bool idPlayer::HandleSingleGuiCommand( idEntity *entityGui, idLexer *src ) {
 	}
 
 	if ( token.Icmp( "addhealth" ) == 0 ) {
+		// Code Modification - Remaster Exploration: stations can stay offline until the level's PDA is found
+		if ( entityGui && health < 100 && !idRemasterExplore::HealthStationPowered( this ) ) {
+			return true;
+		}
+		// End of Code Modification - Remaster Exploration
 		if ( entityGui && health < 100 ) {
 			int _health = entityGui->spawnArgs.GetInt( "gui_parm1" );
 			int amt = ( _health >= HEALTH_PER_DOSE ) ? HEALTH_PER_DOSE : _health;
@@ -6293,6 +6339,8 @@ void idPlayer::Think( void ) {
 	renderEntity_t *headRenderEnt;
 
 	UpdatePlayerIcons();
+
+	idRemasterExplore::UpdateMaxHealth( this );	// Code Modification - Remaster Exploration: PDA and video bonus
 
 	// latch button actions
 	oldButtons = usercmd.buttons;

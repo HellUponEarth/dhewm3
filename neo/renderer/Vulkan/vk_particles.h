@@ -39,6 +39,11 @@ If you have questions concerning this license or the applicable additional terms
 struct srfTriangles_s;
 struct renderEntity_s;
 struct renderView_s;
+struct viewDef_s;	// Code Modification - Volumetric Gas
+
+// Code Modification - Volumetric Gas: answers of VK_Gas_Stage() and VK_Gas_TakeSmoke(); 0 and up: the gas moves the quads
+const int VK_GAS_STAGE_SPRITES = -1;	// nothing happens to them
+const int VK_GAS_STAGE_HIDDEN = -2;		// left out, the gas shows it instead
 
 #ifdef D3_VULKAN
 
@@ -51,12 +56,32 @@ void	VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 // spark emitter of the world): the particle model then skips its quads
 bool	VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const struct renderEntity_s *ent, const struct renderView_s *view );
 // End of Code Modification - Vulkan Renderer Particles
+// Code Modification - Volumetric Gas (vk_gas_effects.cpp): the main view before its models are made;
+// what becomes of a stage of a particle model in this view, and its finished quads; the same for a particle of the game's
+// smoke; a level is loaded
+void	VK_Gas_FrontEnd( const struct viewDef_s *view );
+int		VK_Gas_Stage( int stageNum, const struct renderEntity_s *ent, const struct viewDef_s *view );
+void	VK_Gas_MoveStageSprite( int gasStage, int index, int cycle, idDrawVert *verts, int numVerts );
+int		VK_Gas_TakeSmoke( const idParticleStage *stage, const particleGen_t *g );
+void	VK_Gas_MoveSmokeSprite( const idParticleStage *stage, const particleGen_t *g, idDrawVert *verts, int numVerts );
+void	VK_Gas_LevelChanged( void );
+void	VK_Fluid_FrontEnd( void );	// Code Modification - GPU Blood Fluid: which blood surface this frame shows
+// End of Code Modification - Volumetric Gas
 
 #else // !D3_VULKAN
 
 inline int VK_Particles_BeginSurface( const struct srfTriangles_s *, const idParticleStage *, const struct renderEntity_s * ) { return -1; }
 inline void VK_Particles_AddParticle( int, const idParticleStage *, const particleGen_t *, int, int ) {}
 inline bool VK_Sparks_ReplaceStage( const idParticleStage *, int, const struct renderEntity_s *, const struct renderView_s * ) { return false; }	// Code Modification - Vulkan Renderer Particles
+// Code Modification - Volumetric Gas
+inline void VK_Gas_FrontEnd( const struct viewDef_s * ) {}
+inline int VK_Gas_Stage( int, const struct renderEntity_s *, const struct viewDef_s * ) { return VK_GAS_STAGE_SPRITES; }
+inline void VK_Gas_MoveStageSprite( int, int, int, idDrawVert *, int ) {}
+inline int VK_Gas_TakeSmoke( const idParticleStage *, const particleGen_t * ) { return VK_GAS_STAGE_SPRITES; }
+inline void VK_Gas_MoveSmokeSprite( const idParticleStage *, const particleGen_t *, idDrawVert *, int ) {}
+inline void VK_Gas_LevelChanged( void ) {}
+// End of Code Modification - Volumetric Gas
+inline void VK_Fluid_FrontEnd( void ) {}	// Code Modification - GPU Blood Fluid
 
 #endif // D3_VULKAN
 

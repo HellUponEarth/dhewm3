@@ -39,6 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "anim/Anim.h"
+#include "Tear.h"	// Code Modification - Deep Cuts
 
 static const char *channelNames[ ANIM_NumAnimChannels ] = {
 	"all", "torso", "legs", "head", "eyelids"
@@ -3098,6 +3099,7 @@ idAnimator::idAnimator() {
 	modelDef				= NULL;
 	entity					= NULL;
 	numJoints				= 0;
+	numExtraJoints			= 0;	// Code Modification - Deep Cuts
 	joints					= NULL;
 	lastTransformTime		= -1;
 	stoppedAnimatingUpdate	= false;
@@ -3312,11 +3314,11 @@ void idAnimator::FreeData( void ) {
 	}
 
 	jointMods.DeleteContents( true );
-	collapsedJoints.Clear();	// Code Modification - Dismemberment: joint handles belong to the old model
 
 	Mem_Free16( joints );
 	joints = NULL;
 	numJoints = 0;
+	numExtraJoints = 0;	// Code Modification - Deep Cuts
 
 	modelDef = NULL;
 
@@ -3923,6 +3925,11 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	if ( !count ) {
 		if ( !frameBounds.IsCleared() ) {
 			bounds = frameBounds;
+			// Code Modification - Deep Cuts
+			if ( numExtraJoints > 0 ) {
+				bounds.ExpandSelf( 20.0f );
+			}
+			// End of Code Modification - Deep Cuts
 			return true;
 		} else {
 			bounds.Zero();
@@ -3943,6 +3950,12 @@ bool idAnimator::GetBounds( int currentTime, idBounds &bounds ) {
 	}
 
 	frameBounds = bounds;
+
+	// Code Modification - Deep Cuts: halves that hang open reach farther than the animation
+	if ( numExtraJoints > 0 ) {
+		bounds.ExpandSelf( 20.0f );
+	}
+	// End of Code Modification - Deep Cuts
 
 	return true;
 }
@@ -4383,9 +4396,7 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 		hasAnim = true;
 	}
 
-	// Code Modification - Dismemberment: collapsed joints must be re-applied to every new frame
-	if ( !hasAnim && !jointMods.Num() && !collapsedJoints.Num() ) {
-	// End of Code Modification - Dismemberment
+	if ( !hasAnim && !jointMods.Num() ) {
 		// no animations were updated
 		return false;
 	}
@@ -4500,75 +4511,14 @@ bool idAnimator::CreateFrame( int currentTime, bool force ) {
 	// transform the rest of the hierarchy
 	SIMDProcessor->TransformJoints( joints, jointParent, i, numJoints - 1 );
 
-	// Code Modification - Dismemberment: shrink severed limbs into the joint they were cut at.
-	// Parents always come before their children, so one forward pass finds every joint below a
-	// collapsed joint. A tiny scale instead of zero keeps the skinned triangles valid.
-	if ( collapsedJoints.Num() ) {
-		const float shrink = 0.01f;
-		int *anchor = ( int * )_alloca( numJoints * sizeof( anchor[0] ) );
-		for ( j = 0; j < numJoints; j++ ) {
-			anchor[j] = -1;
-		}
-		for ( j = 0; j < collapsedJoints.Num(); j++ ) {
-			if ( collapsedJoints[j] > 0 && collapsedJoints[j] < numJoints ) {
-				anchor[ collapsedJoints[j] ] = collapsedJoints[j];
-			}
-		}
-		for ( j = 1; j < numJoints; j++ ) {
-			if ( anchor[j] < 0 && jointParent[j] >= 0 && anchor[ jointParent[j] ] >= 0 ) {
-				anchor[j] = anchor[ jointParent[j] ];
-			}
-		}
-		for ( j = 1; j < numJoints; j++ ) {
-			if ( anchor[j] < 0 ) {
-				continue;
-			}
-			// the anchor itself keeps its position, so reading it for its children stays valid
-			const idVec3 anchorPos = joints[ anchor[j] ].ToVec3();
-			joints[j].SetRotation( joints[j].ToMat3() * shrink );
-			joints[j].SetTranslation( anchorPos + ( joints[j].ToVec3() - anchorPos ) * shrink );
-		}
+	// Code Modification - Deep Cuts
+	if ( numExtraJoints > 0 ) {
+		tearManager.PoseFlaps( entity, joints, numJoints );
 	}
-	// End of Code Modification - Dismemberment
+	// End of Code Modification - Deep Cuts
 
 	return true;
 }
-
-// Code Modification - Dismemberment
-/*
-=====================
-idAnimator::CollapseJoint
-=====================
-*/
-void idAnimator::CollapseJoint( jointHandle_t jointnum ) {
-	if ( jointnum <= 0 || jointnum >= numJoints || IsJointCollapsed( jointnum ) ) {
-		return;
-	}
-	collapsedJoints.Append( jointnum );
-	ForceUpdate();
-}
-
-/*
-=====================
-idAnimator::ClearCollapsedJoints
-=====================
-*/
-void idAnimator::ClearCollapsedJoints( void ) {
-	if ( collapsedJoints.Num() ) {
-		collapsedJoints.Clear();
-		ForceUpdate();
-	}
-}
-
-/*
-=====================
-idAnimator::IsJointCollapsed
-=====================
-*/
-bool idAnimator::IsJointCollapsed( jointHandle_t jointnum ) const {
-	return collapsedJoints.FindIndex( jointnum ) >= 0;
-}
-// End of Code Modification - Dismemberment
 
 /*
 =====================
@@ -4596,7 +4546,7 @@ idAnimator::GetJointTransform>	gamex86.dll!idAnimator::ForceUpdate()  Line 4268	
 =====================
 */
 bool idAnimator::GetJointTransform( jointHandle_t jointHandle, int currentTime, idVec3 &offset, idMat3 &axis ) {
-	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() ) ) {
+	if ( !modelDef || ( jointHandle < 0 ) || ( jointHandle >= modelDef->NumJoints() + numExtraJoints ) ) {	// Code Modification - Deep Cuts
 		return false;
 	}
 
@@ -4727,9 +4677,32 @@ idAnimator::GetJoints
 =====================
 */
 void idAnimator::GetJoints( int *numJoints, idJointMat **jointsPtr ) {
-	*numJoints	= this->numJoints;
+	*numJoints	= this->numJoints + numExtraJoints;	// Code Modification - Deep Cuts
 	*jointsPtr	= this->joints;
 }
+
+// Code Modification - Deep Cuts
+/*
+=====================
+idAnimator::SetExtraJoints
+
+The renderer has the address of the joints: call GetJoints and update the entity afterwards.
+=====================
+*/
+void idAnimator::SetExtraJoints( int num ) {
+	if ( num == numExtraJoints || !joints ) {
+		return;
+	}
+	idJointMat *list = (idJointMat *) Mem_Alloc16( ( numJoints + num ) * sizeof( list[0] ) );
+	memcpy( list, joints, numJoints * sizeof( list[0] ) );
+	for ( int i = numJoints; i < numJoints + num; i++ ) {
+		list[i] = joints[0];
+	}
+	Mem_Free16( joints );
+	joints = list;
+	numExtraJoints = num;
+}
+// End of Code Modification - Deep Cuts
 
 /*
 =====================

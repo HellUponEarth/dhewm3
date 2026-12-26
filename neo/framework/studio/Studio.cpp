@@ -92,6 +92,10 @@ static idCVar studio_maxLights( "studio_maxLights", "24", CVAR_SYSTEM | CVAR_ARC
 static idCVar studio_maxShadowLights( "studio_maxShadowLights", "8", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: how many of the drawn lights nearest the camera cast shadows; 0 = all of them (the original behavior)", 0, 4096 );
 // End of Code Modification - Studio Light Budget
+// Code Modification - Studio Exit: the user wants Exit to close the program, not to fall back to the game's menu
+static idCVar studio_exitQuits( "studio_exitQuits", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL,
+	"Studio editor: Exit quits the program (1) or goes back to the game's main menu (0, the original behavior)" );
+// End of Code Modification - Studio Exit
 static idCVar studio_textureLock( "studio_textureLock", "1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_BOOL, "Studio editor: keep brush textures in place when brushes or brush entities move" );
 static idCVar studio_maxGridLines( "studio_maxGridLines", "12000", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEGER,
 	"Studio editor: most outline lines one grid view draws per frame (ImGui's OpenGL 2 backend needs each view below 64k vertices)", 1000, 15000 );
@@ -2101,7 +2105,6 @@ static void KeepMaterialImages( const idMaterial *mat ) {
 	}
 	KeepMaterialImage( mat->GetPBRImage() );
 	KeepMaterialImage( mat->GetSubsurfaceImage() );
-	KeepMaterialImage( mat->GetDisplacementImage() );
 }
 
 // one frame of loading. The first frame only shows the progress window. The second loads the materials
@@ -2303,6 +2306,7 @@ static void ExitEditor( void ) {
 	StudioMaterialEditor_ReleasePreview();
 	StudioFxEditor_ReleasePreview();
 	// End of Code Modification - Studio Material and FX Editors
+	StudioGpuFx_Release();	// Code Modification - Studio GPU Effects
 	// Code Modification - Studio Editor: the game draws without the editor's painting and ripples
 	R_LiquidRipples_SetPreviewWorld( NULL );
 	R_BlendLayers_SetVolume( NULL );
@@ -2385,7 +2389,10 @@ static void RequestAction( int action, const char *map = NULL ) {
 				fe->openPopupRequest[ POPUP_OPEN ] = true;
 			}
 			break;
-		case ACTION_EXIT:	ExitEditor(); break;
+		// Code Modification - Studio Exit: the user's Exit (after the unsaved-changes question) runs from the
+		// command buffer, outside the editor's ImGui frame, and quits the game unless studio_exitQuits is 0
+		case ACTION_EXIT:	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio_leave\n" ); break;
+		// End of Code Modification - Studio Exit
 	}
 }
 
@@ -5289,6 +5296,32 @@ void Studio_PlaceParticle( const char *name ) {
 	}
 }
 
+// Code Modification - Studio GPU Effects
+idRenderWorld *Studio_SceneWorld( void ) {
+	return ( fe && Studio_IsEditing() ) ? fe->scene.world : NULL;
+}
+
+idVec3 Studio_CameraOrigin( void ) {
+	return fe ? fe->cam.origin : vec3_origin;
+}
+
+idVec3 Studio_TestEffectPoint( bool onFloor ) {
+	if ( !fe ) {
+		return vec3_origin;
+	}
+	idVec3 p = PlacementPoint();
+	if ( onFloor ) {
+		// stand it on what is below, if there is anything within reach
+		studioSel_t hit;
+		float dist;
+		if ( PickRay( p + idVec3( 0.0f, 0.0f, 8.0f ), idVec3( 0.0f, 0.0f, -1.0f ), hit, dist ) && dist < 1024.0f ) {
+			p.z += 8.0f - dist;
+		}
+	}
+	return p;
+}
+// End of Code Modification - Studio GPU Effects
+
 // particle models cache surfaces sized for each stage's count: emitters that show the effect are rebuilt
 void Studio_ParticleChanged( const char *name ) {
 	if ( !fe || !fe->scene.world ) {
@@ -5930,8 +5963,13 @@ static void DrawToolbar( const ImVec2 &pos, const ImVec2 &size ) {
 		}
 	}
 	// Code Modification - Studio Editor: the toolbar has two rows (tools and their options, then
-	// snapping, view and play), so tool options never push other controls under the Play buttons
-	ImGui::NewLine();
+	// snapping, view and play), so tool options never push other controls under the Play buttons.
+	// Code Modification - Studio Toolbar Rows: the second row is placed directly. ImGui::NewLine() here
+	// added an empty text line, because the last option already ended the first row, and pushed the
+	// second row below the toolbar's height, under the panels.
+	ImGui::GetCurrentWindow()->DC.IsSameLine = false;	// a dangling SameLine() would keep the row
+	ImGui::SetCursorPosY( ImGui::GetStyle().WindowPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y );
+	// End of Code Modification - Studio Toolbar Rows
 	// End of Code Modification - Studio Editor
 	if ( ImGui::Button( fe->localSpace ? "Local" : "World" ) ) {
 		fe->localSpace = !fe->localSpace;
@@ -6479,7 +6517,7 @@ static void DrawMenuBar( void ) {
 			fe->openPopupRequest[ POPUP_SAVEAS ] = true;
 		}
 		ImGui::Separator();
-		if ( ImGui::MenuItem( "Exit editor" ) ) {
+		if ( ImGui::MenuItem( studio_exitQuits.GetBool() ? "Exit" : "Exit editor" ) ) {	// Code Modification - Studio Exit
 			RequestAction( ACTION_EXIT );
 		}
 		ImGui::EndMenu();
@@ -7067,6 +7105,7 @@ static void DrawUIFrame( void ) {
 		fe->scene.Sync( fe->doc, fe->hiddenLayers );
 	}
 	// End of Code Modification - Studio Map Loading
+	StudioGpuFx_Frame();	// Code Modification - Studio GPU Effects
 	// Code Modification - Studio Light Budget
 	fe->scene.ApplyLightBudget( fe->doc, fe->cam.origin, fe->cam.axis, fe->cam.fovX, fe->cam.fovY,
 		studio_lightRange.GetFloat(), studio_maxLights.GetInteger(), studio_maxShadowLights.GetInteger() );
@@ -7290,6 +7329,13 @@ void Studio_DrawUI( void ) {
 		}
 	}
 	com_editors = savedEditors;
+	// Code Modification - Studio Exit: leaving the editor in this frame cleared EDITOR_AAS, and restoring the
+	// flags saved at the frame's start put it back. On Windows a com_editors flag outside the editor stops
+	// idSessionLocal::UpdateScreen from drawing, so the game window froze after Exit.
+	if ( !Studio_IsEditing() ) {
+		com_editors &= ~EDITOR_AAS;
+	}
+	// End of Code Modification - Studio Exit
 }
 // End of Code Modification - Studio Error Recovery
 
@@ -7380,6 +7426,7 @@ void Studio_Shutdown( void ) {
 	StudioMaterialEditor_Shutdown();
 	StudioFxEditor_Shutdown();
 	// End of Code Modification - Studio Material and FX Editors
+	StudioGpuFx_Shutdown();	// Code Modification - Studio GPU Effects
 	fe->scene.FreeAll( fe->doc );
 	fe->scene.Shutdown();
 	fe->doc.onEntityRemoved = NULL;
@@ -7406,6 +7453,20 @@ static void Studio_f( const idCmdArgs &args ) {
 	EnterEditor( map );
 }
 
+// Code Modification - Studio Exit
+static void StudioLeave_f( const idCmdArgs &args ) {
+	if ( !fe || fe->state != FS_EDITING ) {
+		return;
+	}
+	if ( studio_exitQuits.GetBool() ) {
+		// the normal shutdown frees the editor (Studio_Shutdown) while the renderer is still up
+		cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "quit\n" );
+	} else {
+		ExitEditor();
+	}
+}
+// End of Code Modification - Studio Exit
+
 static void StudioExit_f( const idCmdArgs &args ) {
 	if ( fe && fe->state == FS_EDITING ) {
 		RequestAction( ACTION_EXIT );
@@ -7418,6 +7479,7 @@ void Studio_RegisterCommands( void ) {
 	cmdSystem->AddCommand( "studio", Studio_f, CMD_FL_TOOL, "opens the Studio level editor (optionally with a map: studio <name>), or returns to it from a play-test", idCmdSystem::ArgCompletion_MapName );
 	cmdSystem->AddCommand( "studio_exit", StudioExit_f, CMD_FL_TOOL, "leaves the Studio level editor" );
 	cmdSystem->AddCommand( "studio_playBuilt", StudioPlayBuilt_f, CMD_FL_TOOL, "used by Studio's Play button after dmap: starts the compiled map" );
+	cmdSystem->AddCommand( "studio_leave", StudioLeave_f, CMD_FL_TOOL, "used by Studio's Exit once unsaved changes are settled: quits, or leaves the editor (studio_exitQuits)" );	// Code Modification - Studio Exit
 }
 
 #endif // ImGui available

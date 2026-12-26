@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Console.h"
 #include "framework/Game.h"
 #include "framework/Launcher.h" // Code Modification - Game Launcher: Com_ModNeedsD3XP()
+#include "framework/OriginalDoom3.h" // Code Modification - Original Doom 3
 #include "sound/sound.h"
 #include "ui/UserInterface.h"
 
@@ -567,6 +568,12 @@ static void loadMod ( const idStr& modName ) {
 	// so the main menu and the startup launcher can't disagree about it.
 	const char* baseMod = Com_ModNeedsD3XP( modName.c_str() ) ? "d3xp" : "";
 	// End of Code Modification - Game Launcher
+
+	// Code Modification - Original Doom 3: a mod picked in the menu runs with the player's own settings
+	if ( modName.Length() && modName.Icmp( BASE_GAMEDIR ) != 0 && modName.Icmp( "d3xp" ) != 0 ) {
+		Com_EndOriginalDoom3();
+	}
+	// End of Code Modification - Original Doom 3
 
 	cvarSystem->SetCVarString( "fs_game", modName );
 	cvarSystem->SetCVarString( "fs_game_base", baseMod );

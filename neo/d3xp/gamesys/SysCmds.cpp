@@ -42,8 +42,12 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 #include "Fx.h"
 #include "Misc.h"
+#include "Tear.h"	// Code Modification - Flesh Tearing
+#include "BloodFluid.h"	// Code Modification - Blood Fluid
 
 #include "SysCmds.h"
+#include "Horror.h"	// Code Modification - Horror Director
+#include "ecs/Ecs.h"	// Code Modification - Entity Component System
 
 /*
 ==================
@@ -737,6 +741,15 @@ void Cmd_GetViewpos_f( const idCmdArgs &args ) {
 		return;
 	}
 
+	// Code Modification - DarkRadiant Link: "getviewpos full" prints all numbers of the camera, for the editor
+	if ( args.Argc() == 2 && !idStr::Icmp( args.Argv( 1 ), "full" ) ) {
+		player->GetViewPos( origin, axis );
+		const idAngles viewAngles = axis.ToAngles();
+		gameLocal.Printf( "%.3f %.3f %.3f %.3f %.3f %.3f\n", origin.x, origin.y, origin.z, viewAngles.pitch, viewAngles.yaw, viewAngles.roll );
+		return;
+	}
+	// End of Code Modification - DarkRadiant Link
+
 	const renderView_t *view = player->GetRenderView();
 	if ( view ) {
 		gameLocal.Printf( "(%s) %.1f\n", view->vieworg.ToString(), view->viewaxis[0].ToYaw() );
@@ -761,6 +774,24 @@ void Cmd_SetViewpos_f( const idCmdArgs &args ) {
 	if ( !player || !gameLocal.CheatsOk() ) {
 		return;
 	}
+
+	// Code Modification - DarkRadiant Link: with <pitch> <yaw> <roll> the view follows the camera of the editor. This
+	// happens many times per second, so unlike Teleport it doesn't lower the weapon or snap to the floor.
+	if ( args.Argc() == 7 ) {
+		for ( i = 0 ; i < 3 ; i++ ) {
+			origin[i] = atof( args.Argv( i + 1 ) );
+			angles[i] = atof( args.Argv( i + 4 ) );
+		}
+		origin -= player->EyeOffset();
+		angles.roll = 0.0f;
+
+		player->SetOrigin( origin );
+		player->GetPhysics()->SetLinearVelocity( vec3_origin );
+		player->SetViewAngles( angles );
+		player->UpdateVisuals();
+		return;
+	}
+	// End of Code Modification - DarkRadiant Link
 
 	if ( ( args.Argc() != 4 ) && ( args.Argc() != 5 ) ) {
 		gameLocal.Printf( "usage: setviewpos <x> <y> <z> <yaw>\n" );
@@ -889,6 +920,50 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 	gameLocal.SpawnEntityDef( dict );
 }
 
+// Code Modification - Flesh Tearing
+/*
+==================
+Cmd_TearTest_f
+
+tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
+taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick
+of the chainsaw (see g_tearDebug).
+==================
+*/
+static void Cmd_TearTest_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	idEntity *target = NULL;
+	if ( args.Argc() > 2 ) {
+		target = gameLocal.FindEntity( args.Argv( 2 ) );
+		if ( !target ) {
+			gameLocal.Printf( "entity '%s' not found\n", args.Argv( 2 ) );
+			return;
+		}
+	}
+	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
+}
+
+// Code Modification - Deep Cuts
+/*
+==================
+Cmd_TearStroke_f
+
+tearCut <x1> <y1> <x2> <y2> [<frames>]: what the left mouse button does with g_tearMouse, along a line in degrees from the
+middle of the view, right and down. tearPull is the right button.
+==================
+*/
+static void Cmd_TearStroke_f( const idCmdArgs &args ) {
+	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk() || args.Argc() < 5 ) {
+		return;
+	}
+	const idVec4 line( atof( args.Argv( 1 ) ), atof( args.Argv( 2 ) ), atof( args.Argv( 3 ) ), atof( args.Argv( 4 ) ) );
+	tearManager.Stroke( line, args.Argc() > 5 ? atoi( args.Argv( 5 ) ) : 20, idStr::Icmp( args.Argv( 0 ), "tearPull" ) == 0 );
+}
+// End of Code Modification - Deep Cuts
+// End of Code Modification - Flesh Tearing
+
 /*
 ==================
 Cmd_Damage_f
@@ -896,6 +971,70 @@ Cmd_Damage_f
 Damages the specified entity
 ==================
 */
+// Code Modification - Gore Debug
+// Code Modification - Blood Fluid
+/*
+==================
+Cmd_BloodFluidTest_f
+
+bloodFluidTest [<flow> [<seconds>]]: a wound in the air in front of the player that bleeds 3D blood the way
+the player looks. Aim at a wall, a ceiling or down some stairs (see g_bloodFluidDebug).
+==================
+*/
+static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	const float flow = args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 5.0f;
+	const float seconds = args.Argc() > 2 ? atof( args.Argv( 2 ) ) : 10.0f;
+	const idVec3 forward = player->viewAxis[0];
+	const idVec3 eye = player->GetEyePosition();
+	trace_t tr;
+	gameLocal.clip.TracePoint( tr, eye, eye + forward * 32.0f, MASK_SOLID, player );
+	bloodFluid.Test( eye + forward * ( 32.0f * tr.fraction * 0.8f ), forward, flow, seconds );
+}
+// End of Code Modification - Blood Fluid
+
+/*
+==================
+Cmd_GoreGibTest_f
+
+goreGibTest <entity> [<splash damage def>]: an explosion right next to the entity, through the
+same idGameLocal::RadiusDamage path barrels and rockets use (see g_tearDebug).
+==================
+*/
+static void Cmd_GoreGibTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	if ( args.Argc() < 2 ) {
+		gameLocal.Printf( "usage: goreGibTest <entity> [<splash damage def>]\n" );
+		return;
+	}
+	idEntity *ent = gameLocal.FindEntity( args.Argv( 1 ) );
+	if ( !ent ) {
+		gameLocal.Printf( "entity '%s' not found\n", args.Argv( 1 ) );
+		return;
+	}
+	const char *defName = args.Argc() > 2 ? args.Argv( 2 ) : NULL;
+	static const char *candidates[] = { "damage_explodingbarrel", "damage_rocketSplash", "damage_grenadeSplash" };
+	for ( int i = 0; !defName && i < 3; i++ ) {
+		if ( gameLocal.FindEntityDefDict( candidates[i], false ) ) {
+			defName = candidates[i];
+		}
+	}
+	if ( !defName || !gameLocal.FindEntityDefDict( defName, false ) ) {
+		gameLocal.Printf( "no splash damage def found\n" );
+		return;
+	}
+	const idVec3 origin = ent->GetPhysics()->GetAbsBounds().GetCenter() - idVec3( 0.0f, 0.0f, 8.0f );
+	gameLocal.Printf( "goreGibTest: %s (radius %s, damage %s) at %s\n", defName, gameLocal.FindEntityDefDict( defName )->GetString( "radius", "none" ), gameLocal.FindEntityDefDict( defName )->GetString( "damage", "?" ), origin.ToString( 0 ) );
+	gameLocal.RadiusDamage( origin, player, player, player, player, defName );
+}
+// End of Code Modification - Gore Debug
+
 void Cmd_Damage_f( const idCmdArgs &args ) {
 	if ( !gameLocal.GetLocalPlayer() || !gameLocal.CheatsOk( false ) ) {
 		return;
@@ -939,6 +1078,15 @@ void Cmd_Remove_f( const idCmdArgs &args ) {
 
 	delete ent;
 }
+
+// Code Modification - Horror Director
+static void Cmd_TestLampFailure_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player && gameLocal.CheatsOk() ) {
+		horrorDirector.TestLamp();
+	}
+}
+// End of Code Modification - Horror Director
 
 /*
 ===================
@@ -2458,8 +2606,14 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "getviewpos",			Cmd_GetViewpos_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"prints the current view position" );
 	cmdSystem->AddCommand( "setviewpos",			Cmd_SetViewpos_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"sets the current view position" );
 	cmdSystem->AddCommand( "teleport",				Cmd_Teleport_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"teleports the player to an entity location", idGameLocal::ArgCompletion_EntityName );
+	cmdSystem->AddCommand( "ecs_info",				idEcs::Info_f,				CMD_FL_GAME,				"lists the entity components and what their systems cost per game tic" );	// Code Modification - Entity Component System
 	cmdSystem->AddCommand( "trigger",				Cmd_Trigger_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"triggers an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
+	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
+	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
+	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
+	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "remove",				Cmd_Remove_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes an entity", idGameLocal::ArgCompletion_EntityName );
 	cmdSystem->AddCommand( "killMonsters",			Cmd_KillMonsters_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"removes all monsters" );
@@ -2473,6 +2627,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "playerModel",			Cmd_PlayerModel_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"sets the given model on the player", idCmdSystem::ArgCompletion_Decl<DECL_MODELDEF> );
 	cmdSystem->AddCommand( "testFx",				Cmd_TestFx_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
 	cmdSystem->AddCommand( "testBoneFx",			Cmd_TestBoneFx_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests an FX system bound to a joint", idCmdSystem::ArgCompletion_Decl<DECL_FX> );
+	cmdSystem->AddCommand( "testLampFailure",		Cmd_TestLampFailure_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"makes a lamp nearby fail (g_lampFailures)" );	// Code Modification - Horror Director
 	cmdSystem->AddCommand( "testLight",				Cmd_TestLight_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"tests a light" );
 	cmdSystem->AddCommand( "testPointLight",		Cmd_TestPointLight_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"tests a point light" );
 	cmdSystem->AddCommand( "popLight",				Cmd_PopLight_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"removes the last created light" );

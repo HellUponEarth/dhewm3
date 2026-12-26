@@ -469,6 +469,107 @@ void idRenderWorldLocal::FlowLightThroughPortals( idRenderLightLocal *light ) {
 	FloodLightThroughArea_r( light, light->areaNum, &ps );
 }
 
+// Code Modification - Light Reach /////////////////////////////////////////////////////////////////////////////////////
+// Areas are sealed off from each other by walls, with portals (doorways, hall corners) between them. A surface of the level
+// in an area that no straight line from the lamp through the portals gets to is dark, so no shadow ray has to find that out.
+// FloodLightThroughArea_r() answers this for a point. Lamps here are spheres (soft shadows): every plane is tilted
+// outwards until it touches the far side of the sphere. Doors are left out, open and closed ones count as open.
+
+const int MAX_REACH_STEPS = 512;	// levels with rings of areas have very many paths
+
+// false: gave up
+bool idRenderWorldLocal::FloodLightReach_r( const idRenderLightLocal *light, float radius, int areaNum, const portalStack_t *ps, int &steps, uint64_t &areas ) const {
+	if ( ++steps > MAX_REACH_STEPS ) {
+		return false;
+	}
+	areas |= (uint64_t)1 << ( areaNum & 63 );
+	for ( const portal_t *p = portalAreas[areaNum].portals; p; p = p->next ) {
+		const float d = p->plane.Distance( light->globalLightOrigin );
+		if ( d < -radius ) {
+			continue;	// all of the lamp is on the other side
+		}
+		const portalStack_t *check, *first = ps;
+		for ( check = ps; check; check = check->next ) {
+			first = check;
+			if ( check->p == p ) {
+				break;
+			}
+		}
+		if ( check ) {
+			continue;	// already in stack
+		}
+		portalStack_t newStack;
+		newStack.p = const_cast<portal_t *>( p );
+		newStack.next = ps;
+		newStack.numPortalPlanes = 0;
+		idFixedWinding w;
+		w = *p->w;
+		// the light's volume, then the portals on the way
+		for ( int pass = 0; pass < 2 && w.GetNumPoints(); pass++ ) {
+			const portalStack_t *planes = pass ? ps : first;
+			for ( int j = 0; j < planes->numPortalPlanes; j++ ) {
+				if ( !w.ClipInPlace( -planes->portalPlanes[j], 0.1f ) ) {
+					break;
+				}
+			}
+		}
+		if ( !w.GetNumPoints() ) {
+			continue;
+		}
+		// too close for planes: the lamp may shine in any direction behind the portal
+		if ( d > radius + 1.0f ) {
+			for ( int i = 0; i < w.GetNumPoints() && newStack.numPortalPlanes < MAX_PORTAL_PLANES; i++ ) {
+				const idVec3 a = w[i].ToVec3();
+				const idVec3 b = w[( i + 1 ) % w.GetNumPoints()].ToVec3();
+				idVec3 edge = b - a;
+				if ( edge.Normalize() < 0.1f ) {
+					continue;
+				}
+				// from the lamp straight to the line of the edge
+				idVec3 out = a - light->globalLightOrigin;
+				out -= edge * ( out * edge );
+				const float dist = out.Normalize();
+				if ( dist <= radius * 1.05f + 0.1f ) {
+					continue;
+				}
+				idVec3 normal = out.Cross( edge );
+				if ( normal * ( w.GetCenter() - a ) > 0.0f ) {
+					normal = -normal;	// the positive side is outside
+				}
+				const float s = radius / dist;
+				idPlane &plane = newStack.portalPlanes[newStack.numPortalPlanes++];
+				plane.SetNormal( normal * idMath::Sqrt( 1.0f - s * s ) - out * s );
+				plane.FitThroughPoint( a );
+			}
+		}
+		if ( !FloodLightReach_r( light, radius, p->intoArea, &newStack, steps, areas ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// bit n: light can get to areas n, n + 64, n + 128...; 0 = not known, it may get anywhere
+uint64_t idRenderWorldLocal::LightReachAreas( const idRenderLightLocal *light, float radius ) const {
+	if ( light->parms.parallel || numPortalAreas < 2 ) {
+		return 0;
+	}
+	const int areaNum = PointInArea( light->globalLightOrigin );
+	if ( areaNum < 0 ) {
+		return 0;	// inside a wall
+	}
+	portalStack_t ps;
+	memset( &ps, 0, sizeof( ps ) );
+	ps.numPortalPlanes = 6;
+	for ( int i = 0; i < 6; i++ ) {
+		ps.portalPlanes[i] = light->frustum[i];
+	}
+	int steps = 0;
+	uint64_t areas = 0;
+	return FloodLightReach_r( light, radius + 0.5f, areaNum, &ps, steps, areas ) ? areas : 0;
+}
+// End of Code Modification - Light Reach //////////////////////////////////////////////////////////////////////////////
+
 //======================================================================================================
 
 /*

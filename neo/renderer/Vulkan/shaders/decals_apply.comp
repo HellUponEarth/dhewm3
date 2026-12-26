@@ -1,0 +1,230 @@
+#version 460
+// Puts the decals into the G-buffer, before any light is added. Each pixel looks through the decals of its block. Pixels in
+// blocks without decals, which are most, cost one read of the distance and one of the block.
+//
+// A decal is evaluated in the space of what it lies on, at the point of the visible triangle: world space for the level, the
+// entity's space for doors and crates, the rest pose for bodies. So it is glued to the surface, whatever that does.
+#extension GL_GOOGLE_include_directive : require
+#include "material_common.glsl"
+#include "decal_blend.glsl"
+#include "decals_common.glsl"
+
+layout( local_size_x = 8, local_size_y = 8 ) in;
+
+// set 0 is the one of the material passes (vk_material.cpp)
+layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;
+layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
+layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
+layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;
+layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform image2D gEmissive;
+layout( set = 0, binding = 390, r32f ) readonly uniform image2D gViewDepth;
+
+// numbers of their own: NVRHI wants no number twice, whatever the set
+layout( set = 2, binding = 264, std140 ) uniform DecalBlock { DecalConstants dc; };
+layout( std430, set = 2, binding = 32 ) readonly buffer Volumes { DecalVolume volumes[]; };
+layout( std430, set = 2, binding = 33 ) readonly buffer Materials { DecalMaterial decalMaterials[]; };
+layout( std430, set = 2, binding = 34 ) readonly buffer Blocks { uvec2 blocks[]; };
+layout( std430, set = 2, binding = 35 ) readonly buffer Indexes { uint indexes[]; };
+layout( std430, set = 2, binding = 36 ) readonly buffer RestVertices { float restVertices[]; };
+
+layout( push_constant ) uniform Parms {
+	uint	show;		// r_vkShowDecalBlocks
+} parms;
+
+vec3 RestVertex( uint index ) {
+	return vec3( restVertices[index * 3u], restVertices[index * 3u + 1u], restVertices[index * 3u + 2u] );
+}
+
+vec4 SampleDecal( uint code, const vec4 rows[2], vec2 st, vec2 dx, vec2 dy ) {
+	return SampleTexture( code, TransformST( rows, st ), TransformGradient( rows, dx ), TransformGradient( rows, dy ) );
+}
+
+void main() {
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	if ( any( greaterThanEqual( vec2( pixel ), view.renderSize.xy ) ) ) {
+		return;
+	}
+	uint id = texelFetch( visibilityIds, pixel, 0 ).r;
+	if ( id == VIS_EMPTY ) {
+		return;
+	}
+	float w = imageLoad( gViewDepth, pixel ).r;
+	uvec2 tile = uvec2( pixel ) / DECAL_TILE;
+	uvec2 block = blocks[( DecalSlice( w, dc ) * dc.grid.y + tile.y ) * dc.grid.x + tile.x];
+	if ( parms.show != 0u ) {
+		float full = float( block.y ) / float( dc.grid.w );
+		vec3 heat = block.y == 0u ? vec3( 0.0 ) : vec3( full, 1.0 - abs( full * 2.0 - 1.0 ), 1.0 - full );
+		imageStore( gEmissive, pixel, vec4( heat, 0.0 ) );
+	}
+	if ( block.y == 0u ) {
+		return;
+	}
+	Cluster cluster = clusters[id >> VIS_TRI_BITS];
+	Instance inst = instances[cluster.instance];
+	if ( ( inst.flags & INSTANCE_NO_DECALS ) != 0u ) {
+		return;
+	}
+	uint receiver = ( inst.flags & INSTANCE_LEVEL ) != 0u ? 0u : inst.entity;
+	bool found = false;
+	for ( uint i = 0u; i < block.y && !found; i++ ) {
+		found = volumes[indexes[block.x + i]].receiver == receiver;
+	}
+	if ( !found || ( receiver == 0u && ( inst.flags & INSTANCE_LEVEL ) == 0u ) ) {
+		return;
+	}
+
+	// the point on the triangle
+	Geometry geo = geometries[inst.geometry];
+	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
+	uvec3 vi = TriangleVertexes( cluster, geo, id & ( ( 1u << VIS_TRI_BITS ) - 1u ) );
+	Vertex v0 = LoadVertex( dynamicPool, vi.x ), v1 = LoadVertex( dynamicPool, vi.y ), v2 = LoadVertex( dynamicPool, vi.z );
+	vec2 ndc = vec2( ( float( pixel.x ) + 0.5 ) * view.renderSize.z * 2.0 - 1.0, 1.0 - ( float( pixel.y ) + 0.5 ) * view.renderSize.w * 2.0 );
+	Barycentrics bary = ComputeBarycentrics( view.viewProj * vec4( TransformPoint( inst.model, v0.position ), 1.0 ),
+		view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 ), view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 ),
+		ndc, vec2( 2.0, -2.0 ) * view.renderSize.zw );
+	// Doom 3's front side is clockwise
+	vec3 face = SafeNormalize( cross( v2.position - v0.position, v1.position - v0.position ) );
+	mat3 toObject = mat3( 1.0 );	// directions from the space of the decal to the one of the entity
+	vec3 p0 = v0.position, p1 = v1.position, p2 = v2.position;
+	bool rest = geo.restVertex != 0u;
+	vec3 decalFace = face;
+	if ( rest ) {
+		uvec3 r = vi - geo.firstVertex + ( geo.restVertex - 1u );
+		p0 = RestVertex( r.x );
+		p1 = RestVertex( r.y );
+		p2 = RestVertex( r.z );
+		decalFace = SafeNormalize( cross( p2 - p0, p1 - p0 ) );
+		vec3 a = SafeNormalize( p1 - p0 ), b = SafeNormalize( v1.position - v0.position );
+		toObject = mat3( b, cross( face, b ), face ) * transpose( mat3( a, cross( decalFace, a ), decalFace ) );
+	}
+	mat3 corners = mat3( p0, p1, p2 );
+	vec3 p = corners * bary.lambda, px = corners * bary.ddx, py = corners * bary.ddy;
+	vec3 smoothNormal = v0.normal * bary.lambda.x + v1.normal * bary.lambda.y + v2.normal * bary.lambda.z;
+	// surfaces that never needed lighting may not have normals
+	smoothNormal = dot( smoothNormal, smoothNormal ) > 0.01 && dot( normalize( smoothNormal ), face ) > 0.1 ? normalize( smoothNormal ) : face;
+	vec3 worldNormal = SafeNormalize( TransformVector( inst.model, smoothNormal ) );
+
+	DecalSurface surface;
+	surface.albedo = imageLoad( gAlbedo, pixel );
+	surface.normal = DecodeNormal( imageLoad( gNormal, pixel ).xy );
+	surface.specular = imageLoad( gSpecular, pixel );
+	surface.params = imageLoad( gParams, pixel );
+
+	DecalLayer layers[3];
+	for ( int i = 0; i < 3; i++ ) {
+		layers[i].albedo = layers[i].normal = layers[i].specular = layers[i].rough = vec4( 0.0 );
+	}
+	vec3 stackedNormal = surface.normal;
+	vec3 left = vec3( 1.0 );	// light that the filters let through
+	bool changed = false;
+	// the list has the newest first, and stacked decals have to go on in the order they were made
+	for ( uint i = block.y; i > 0u; i-- ) {
+		DecalVolume v = volumes[indexes[block.x + i - 1u]];
+		if ( v.receiver != receiver || ( ( v.info & DECAL_BODY ) != 0u ) != rest ) {
+			continue;
+		}
+		uint m = v.info & DECAL_MATERIAL_MASK;
+		vec2 st;
+		vec4 color = DecalColor( v, decalMaterials[m].start, decalMaterials[m].end, decalMaterials[m].stayTime, decalMaterials[m].fadeTime,
+			p, -dot( decalFace, SafeNormalize( v.z.xyz ) ), dc.slices.z, dc.time, st );
+		if ( st.x < 0.0 ) {
+			continue;
+		}
+		vec2 dx = vec2( dot( v.s.xyz, px ), dot( v.t.xyz, px ) ), dy = vec2( dot( v.s.xyz, py ), dot( v.t.xyz, py ) );
+		if ( ( v.info & DECAL_PERSPECTIVE ) != 0u ) {
+			float z = max( dot( v.z, vec4( p, 1.0 ) ), 1e-4 );
+			dx = ( dx - st * dot( v.z.xyz, px ) ) / z;
+			dy = ( dy - st * dot( v.z.xyz, py ) ) / z;
+		}
+		uint flags = decalMaterials[m].surface.flags;
+		uint mode = decalMaterials[m].mode;
+		vec4 vertexScale = ( flags & SURFACE_VERTEX_COLOR ) != 0u ? color
+			: ( ( flags & SURFACE_INVERSE_VERTEX_COLOR ) != 0u ? 1.0 - color : vec4( 1.0 ) );
+		if ( ( v.info & DECAL_BODY ) != 0u ) {
+			vertexScale = color;	// overlays have no colors, but they do end somewhere
+		}
+		vec4 diffuseMap = SampleDecal( decalMaterials[m].surface.diffuseTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy )
+			* decalMaterials[m].surface.diffuseColor;
+		vec4 diffuse = diffuseMap * vertexScale;
+		if ( mode == DECALMODE_FILTER ) {
+			vec3 texel = clamp( diffuse.rgb, 0.0, 1.0 );
+			if ( decalMaterials[m].filterSource != 0u ) {
+				left *= 1.0 - texel;
+			} else {
+				// these fade to white
+				left *= ( v.info & DECAL_BODY ) != 0u ? mix( vec3( 1.0 ), clamp( diffuseMap.rgb, 0.0, 1.0 ), color.a ) : texel;
+			}
+			changed = true;
+			continue;
+		}
+		if ( diffuse.a <= 0.0 ) {
+			continue;
+		}
+		vec4 specularMap = SampleDecal( decalMaterials[m].surface.specularTexture, decalMaterials[m].surface.specularMatrix, st, dx, dy )
+			* decalMaterials[m].surface.specularColor;
+		vec3 local = DecodeNormalMap( SampleDecal( decalMaterials[m].surface.bumpTexture, decalMaterials[m].surface.bumpMatrix, st, dx, dy ) );
+		// the directions in which the texture grows, along the surface
+		vec3 along[2] = vec3[2]( toObject * v.s.xyz, toObject * v.t.xyz );
+		vec3 tangents[2];
+		for ( int k = 0; k < 2; k++ ) {
+			vec3 dir = TransformVector( inst.model, along[k] );
+			tangents[k] = SafeNormalize( dir - worldNormal * dot( dir, worldNormal ) );
+		}
+		DecalTexels texels;
+		texels.diffuse = diffuse;
+		texels.specular = ( specularMap * vertexScale ).rgb;
+		texels.roughness = decalMaterials[m].surface.roughness;
+		if ( texels.roughness < 0.0 && ( flags & SURFACE_PBR ) != 0u ) {	// ORM map
+			texels.roughness = SampleDecal( decalMaterials[m].surface.pbrTexture, decalMaterials[m].surface.diffuseMatrix, st, dx, dy ).g;
+		}
+		texels.metalness = decalMaterials[m].surface.metalness;
+		texels.thickness = diffuseMap.rgb;
+		texels.liquidSpecular = specularMap.rgb;
+		texels.opticalDepth = decalMaterials[m].surface.layerScale.rgb;
+		// a liquid levels itself; at full strength the slopes at a pool's rim tear the mirrored room apart
+		if ( mode == DECALMODE_LIQUID ) {
+			local.xy *= 0.5;
+		}
+		if ( mode == DECALMODE_STACKED ) {
+			// t runs against the bitangent as often as not, which the reorientation doesn't mind as both use the same axes
+			vec3 below = vec3( dot( stackedNormal, tangents[0] ), dot( stackedNormal, tangents[1] ), dot( stackedNormal, worldNormal ) );
+			local = ReorientNormal( below, dot( local, local ) > 1e-6 ? normalize( local ) : vec3( 0.0, 0.0, 1.0 ) );
+		}
+		vec3 bumped = tangents[0] * local.x + tangents[1] * local.y + worldNormal * local.z;
+		texels.normal = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : worldNormal;
+
+		texels.adds = ( flags & SURFACE_ADDS ) != 0u;
+		texels.addsLight = ( flags & SURFACE_ADDS_LINEAR ) != 0u;
+		DecalLayer layer = MakeDecalLayer( texels, mode );
+		if ( mode == DECALMODE_STACKED ) {
+			layers[0].albedo = layers[0].albedo * ( 1.0 - layer.albedo.a ) + layer.albedo;
+			layers[0].normal = layers[0].normal * ( 1.0 - layer.normal.a ) + layer.normal;
+			layers[0].specular = layers[0].specular * ( 1.0 - layer.specular.a ) + layer.specular;
+			layers[0].rough = layers[0].rough * ( 1.0 - layer.rough.a ) + layer.rough;
+			vec3 n = mix( stackedNormal, texels.normal, layer.normal.a );
+			stackedNormal = dot( n, n ) > 1e-12 ? normalize( n ) : stackedNormal;
+		} else {
+			layers[mode].albedo = vec4( layers[mode].albedo.rgb + layer.albedo.rgb, max( layers[mode].albedo.a, layer.albedo.a ) );
+			layers[mode].normal += layer.normal;
+			layers[mode].specular += layer.specular;
+			layers[mode].rough = min( layers[mode].rough + layer.rough, vec4( 1.0 ) );
+		}
+		changed = true;
+	}
+	if ( !changed ) {
+		return;
+	}
+	ApplyDecalLayer( layers[0], 0u, 0.0, 0.0, surface );
+	ApplyDecalLayer( layers[1], 1u, dc.joinDeepen, 0.0, surface );
+	ApplyDecalLayer( layers[2], 2u, dc.liquidDeepen, dc.liquidBody, surface );
+	if ( any( lessThan( left, vec3( 1.0 ) ) ) ) {
+		surface.albedo.rgb *= left;
+		surface.specular.rgb *= left;
+		imageStore( gEmissive, pixel, vec4( imageLoad( gEmissive, pixel ).rgb * left, 0.0 ) );
+	}
+	imageStore( gAlbedo, pixel, surface.albedo );
+	imageStore( gNormal, pixel, vec4( EncodeNormal( surface.normal ), 0.0, 0.0 ) );
+	imageStore( gSpecular, pixel, surface.specular );
+	imageStore( gParams, pixel, surface.params );
+}

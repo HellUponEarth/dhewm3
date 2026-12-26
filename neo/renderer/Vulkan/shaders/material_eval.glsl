@@ -48,7 +48,13 @@ layout( push_constant ) uniform MaterialParms {
 	// (mod 8) that samples this frame
 	uint	streamFlags;
 	// End of Code Modification - Texture Streaming
+	// Code Modification - Material Shine: streamFlags bit 1: r_vkMaterialShine
+	// Code Modification - FSR Upscaling: size of an output pixel in render pixels (1 with our own upscaler). The upscaler can
+	// only bring back the detail of the full resolution when the textures are read as sharp as they would be there.
+	float	textureDetail;
+	// End of Code Modification - FSR Upscaling
 } parms;
+const uint MATERIAL_SHINE = 2u;
 
 // Code Modification - Vulkan Renderer Stage 12: blend layers, the math of the OpenGL blend layer program
 // (tr_blendlayers.cpp). RGBA8 weights of layer 1-3 and wetness, sampled with linear filtering.
@@ -107,6 +113,41 @@ vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 }
 // End of Code Modification - Vulkan Renderer Stage 12
 
+// Code Modification - Wet Rooms: standing water and drips. World space, so they run across the tiles of a floor and stay
+// where they are. The material decides how much (VK_MaterialLook, or its "wetness" keyword)
+float WetHash( vec2 p ) {
+	p = fract( p * vec2( 0.1031, 0.1030 ) );
+	p += dot( p, p.yx + 33.33 );
+	return fract( ( p.x + p.y ) * p.x );
+}
+
+float WetNoise( vec2 p ) {
+	vec2 i = floor( p ), f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( WetHash( i ), WetHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+		mix( WetHash( i + vec2( 0.0, 1.0 ) ), WetHash( i + 1.0 ), f.x ), f.y );
+}
+
+// x: standing water, y: damp
+vec2 WetMask( vec3 world, vec3 face, float floorAmount, float wallAmount, float grooves ) {
+	if ( face.z > 0.8 && floorAmount > 0.0 ) {
+		float f = 0.6 * WetNoise( world.xy * ( 1.0 / 110.0 ) ) + 0.27 * WetNoise( world.yx * ( 1.0 / 37.0 ) + 7.3 ) + 0.13 * WetNoise( world.xy * ( 1.0 / 11.0 ) );
+		f += 0.08 * grooves;	// the seams between the tiles fill first
+		float level = mix( 0.86, 0.46, floorAmount );
+		return vec2( smoothstep( level, level + 0.035, f ), smoothstep( level - 0.12, level, f ) );
+	}
+	if ( abs( face.z ) < 0.4 && wallAmount > 0.0 ) {
+		float along = dot( world.xy, normalize( vec2( -face.y, face.x ) ) );
+		along += 1.5 * WetNoise( vec2( along * 0.1, world.z * 0.05 ) );
+		float column = WetNoise( vec2( along * 0.14, 3.7 ) ) * 0.6 + WetNoise( vec2( along * 0.6, world.z * 0.012 ) ) * 0.4;
+		float patches = WetNoise( vec2( along * 0.012, world.z * 0.02 + 5.0 ) );
+		float level = mix( 0.95, 0.55, wallAmount );
+		return vec2( 0.0, smoothstep( level, level + 0.12, column * 0.65 + patches * 0.45 ) );
+	}
+	return vec2( 0.0 );
+}
+// End of Code Modification - Wet Rooms
+
 shared uint sharedIds[64];
 shared vec4 sharedAlbedo[64];
 shared vec4 sharedSpecular[64];
@@ -158,7 +199,8 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c0 = view.viewProj * vec4( TransformPoint( inst.model, v0.position ), 1.0 );
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
-	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ), vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
+	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ),
+		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );	// Code Modification - FSR Upscaling
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;
 	b.ddy *= rate.y;
@@ -218,6 +260,22 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	diffuse *= vertexScale;
 	specular *= vertexScale;
 	// End of Code Modification - Vulkan Renderer Stage 12
+	// Code Modification - Wet Rooms
+	vec2 wet = vec2( 0.0 );
+	if ( surf.wetness != 0u ) {
+		vec2 amount = unpackUnorm2x16( surf.wetness );
+		vec3 at = TransformPoint( inst.model, v0.position * b.lambda.x + v1.position * b.lambda.y + v2.position * b.lambda.z );
+		wet = WetMask( at, n, amount.x, amount.y, 1.0 - clamp( 3.0 * dot( diffuse.rgb, vec3( 0.333 ) ), 0.0, 1.0 ) );
+		// far away a puddle's edge is narrower than a pixel and that is fine: it is anti-aliased over time
+		diffuse.rgb *= 1.0 - 0.35 * wet.y - 0.2 * wet.x;
+		specular.rgb = max( specular.rgb, vec3( 0.1 * wet.y + 0.1 * wet.x ) );	// water reflects 2 % (0.14 on screen) head on
+		local = normalize( mix( local, vec3( 0.0, 0.0, 1.0 ), 0.25 * wet.y + 0.72 * wet.x ) );
+	}
+	// End of Code Modification - Wet Rooms
+	// Code Modification - Living Flesh: a thin wet film: skin and gums glisten where a lamp hits them
+	float sheen = unpackUnorm2x16( surf.sheen ).x;
+	specular.rgb += sheen * ( 0.25 + 0.75 * dot( diffuse.rgb, vec3( 0.333 ) ) ) * 0.35;
+	// End of Code Modification - Living Flesh
 	// unit tangents: a scaled model matrix must not tilt the normal map
 	vec3 t = SafeNormalize( TransformVector( inst.model, v0.tangent0 * b.lambda.x + v1.tangent0 * b.lambda.y + v2.tangent0 * b.lambda.z ) );
 	vec3 bt = SafeNormalize( TransformVector( inst.model, v0.tangent1 * b.lambda.x + v1.tangent1 * b.lambda.y + v2.tangent1 * b.lambda.z ) );
@@ -236,6 +294,21 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		metalness = surf.metalness >= 0.0 ? surf.metalness : orm.b;
 		model = SHADING_PBR;
 	}
+	// Code Modification - Material Shine: the only thing the original materials say about their shine is how bright the
+	// specular map is: bright metal and plastic is smooth, black concrete is not. 0 made all of them mirrors.
+	if ( model == SHADING_DOOM && ( parms.streamFlags & MATERIAL_SHINE ) != 0u ) {
+		float shine = max( specular.r, max( specular.g, specular.b ) );
+		roughness = mix( 0.72, 0.18, sqrt( clamp( shine, 0.0, 1.0 ) ) );
+		roughness = mix( roughness, 0.3, sheen );	// Code Modification - Living Flesh
+	}
+	// End of Code Modification - Material Shine
+	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );	// Code Modification - Wet Rooms
+	// Code Modification - Wet Surfaces: the 3D blood; its reflectance is in the specular color
+	if ( ( surf.flags & SURFACE_WET ) != 0u ) {
+		model = SHADING_WET;
+		metalness = 0.0;
+	}
+	// End of Code Modification - Wet Surfaces
 	g.albedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ), occlusion );
 	g.specular = vec4( clamp( specular.rgb, 0.0, 1.0 ), roughness );
 	g.params = vec4( metalness, float( model ) / 255.0, sss );	// Code Modification - Vulkan Renderer Stage 12: + scattering mask
@@ -337,10 +410,33 @@ void main() {
 		sharedSss[i] = g.params.zw;	// Code Modification - Vulkan Renderer Stage 12
 		sharedEmissive[i] = g.emissive;
 	}
+	// Code Modification - Material Shine: no normal here (coarse shading), see below
+	else {
+		sharedNormalParams[i] = vec4( 9.0 );
+	}
 	barrier();
 	if ( id == VIS_EMPTY ) {
 		return;
 	}
+	// Code Modification - Material Shine: bumps smaller than a pixel turn the shine of a distant or slanted surface into
+	// glitter. What the normals of the 2x2 quad differ by is roughness the pixel can't show otherwise (Kaplanyan 2016).
+	if ( shade && ( parms.streamFlags & MATERIAL_SHINE ) != 0u ) {
+		uint shading = uint( g.params.y * 255.0 + 0.5 );
+		if ( shading == SHADING_DOOM || shading == SHADING_PBR ) {
+			vec3 mine = DecodeNormal( g.normal );
+			float spread = 0.0;
+			for ( uint k = 1u; k < 4u; k++ ) {
+				uint other = i ^ k;
+				if ( sharedIds[other] != VIS_EMPTY && sharedNormalParams[other].x < 2.0 && clusters[sharedIds[other] >> VIS_TRI_BITS].instance == clusters[id >> VIS_TRI_BITS].instance ) {
+					vec3 d = DecodeNormal( sharedNormalParams[other].xy ) - mine;
+					spread += dot( d, d );
+				}
+			}
+			float alpha = g.specular.a * g.specular.a;
+			g.specular.a = sqrt( sqrt( min( alpha * alpha + min( spread * 0.25, 0.18 ), 1.0 ) ) );
+		}
+	}
+	// End of Code Modification - Material Shine
 	if ( !shade ) {
 		g.albedo = sharedAlbedo[leader];
 		g.specular = sharedSpecular[leader];
