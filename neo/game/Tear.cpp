@@ -626,12 +626,12 @@ void idTearManager::Test( idEntity *target, float amount, const char *jointName 
 	idVec3 start, end;
 	idAnimatedEntity *body = target && target->IsType( idAnimatedEntity::Type ) ? static_cast<idAnimatedEntity *>( target ) : NULL;
 	const jointHandle_t joint = body ? body->GetAnimator()->GetJointHandle( jointName ) : INVALID_JOINT;
-	idVec3 far;
+	idVec3 farEnd;
 	idMat3 axis;
 	if ( joint != INVALID_JOINT && body->GetJointWorldTransform( joint, gameLocal.time, end, axis ) &&
-		body->GetJointWorldTransform( body->GetAnimator()->GetFirstChild( joint ), gameLocal.time, far, axis ) ) {
+		body->GetJointWorldTransform( body->GetAnimator()->GetFirstChild( joint ), gameLocal.time, farEnd, axis ) ) {
 		// the middle of that bone, from the front
-		end = ( end + far ) * 0.5f;
+		end = ( end + farEnd ) * 0.5f;
 		start = end + target->GetRenderEntity()->axis[0] * 64.0f;
 		end += end - start;
 	} else if ( target ) {

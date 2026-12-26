@@ -1213,7 +1213,7 @@ bool idScareMirror::Run( idPlayer *player ) {
 
 class idScareFlashlight : public idScare {
 public:
-							idScareFlashlight( void ) { start = nextFlicker = 0; level = 1.0f; near.Zero(); hasNear = false; }
+							idScareFlashlight( void ) { start = nextFlicker = 0; level = 1.0f; nearSpot.Zero(); hasNear = false; }
 
 	virtual const char *	Name( void ) const { return "flashlight"; }
 	virtual float			Weight( void ) const { return g_scareFlashlight.GetBool() ? 1.0f : 0.0f; }
@@ -1226,7 +1226,7 @@ public:
 private:
 	idEntityPtr<idWeapon>	weapon;
 	idFigure				figure;
-	idVec3					near;
+	idVec3					nearSpot;
 	bool					hasNear;
 	int						start;
 	int						nextFlicker;
@@ -1282,8 +1282,8 @@ bool idScareFlashlight::Start( idPlayer *player ) {
 	if ( idFigure::Available() && gameLocal.random.RandomFloat() < 0.7f ) {
 		const idVec3 origin = player->GetPhysics()->GetOrigin();
 		const idVec3 forward = Flat( player->viewAngles.ToForward() );
-		near = origin + forward * 95.0f;
-		hasNear = Dark( near, player );
+		nearSpot = origin + forward * 95.0f;
+		hasNear = Dark( nearSpot, player );
 		for ( float dist = 300.0f; hasNear && dist >= 200.0f; dist -= 50.0f ) {
 			idVec3 spot = origin + forward * dist;
 			if ( Dark( spot, player ) ) {
@@ -1292,7 +1292,7 @@ bool idScareFlashlight::Start( idPlayer *player ) {
 			}
 		}
 		if ( hasNear && !figure.Get() ) {
-			figure.Appear( near, ( -forward ).ToYaw(), idFigure::GHOST );
+			figure.Appear( nearSpot, ( -forward ).ToYaw(), idFigure::GHOST );
 		}
 	}
 	PlayAt( ScareSound( "horror_light_dies", "breakable_light_flicker_off" ), eye + player->viewAngles.ToForward() * 20.0f, 0.0f, 12.0f );

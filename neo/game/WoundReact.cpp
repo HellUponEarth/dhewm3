@@ -340,10 +340,10 @@ void idWoundReact::Hold( jointHandle_t joint, const idVec3 &localOrigin, int wha
 		Joint( arms[i].end, hand, axis );
 		const float dist = ( spot - origin ).Length();
 		// what is left of the other arm is raised to meet the hand, see PoseHands()
-		const float far = Below( joint, arms[!i].upper ) ? 2.0f : 1.2f;
+		const float armStretch = Below( joint, arms[!i].upper ) ? 2.0f : 1.2f;
 		// nobody reaches the middle of the own back
 		const bool behind = spot.x < origin.x - 5.0f && !Below( joint, arms[!i].upper );
-		if ( dist < bestDist && !behind && dist < ( ( elbow - origin ).Length() + ( hand - elbow ).Length() ) * far ) {
+		if ( dist < bestDist && !behind && dist < ( ( elbow - origin ).Length() + ( hand - elbow ).Length() ) * armStretch ) {
 			best = i;
 			bestDist = dist;
 		}
