@@ -184,6 +184,7 @@ private:
 		bool			open;		// comes out of the head
 		bool			head;		// the head is cut in two as well
 		bool			started;	// has a first slit
+		bool			enters;		// from the edge of the body, however far that is from the first contact
 		int				time;		// of the last contact
 		int				steps;		// without moving
 		float			energy;		// damage that has not cut anything yet
@@ -206,6 +207,7 @@ private:
 		idVec3			way;
 		bool			moved;
 		bool			outside;	// beyond the skin
+		bool			enters;		// see mouseEnters
 	} bladeStep_t;
 	typedef struct tearBody_s {
 		idEntityPtr<idEntity> ent;
@@ -294,8 +296,10 @@ private:
 	idList<tearHit_t>	links;		// heads that have to follow a cut of their body; ent = the head
 	idList<carveOp_t>	linkOps;
 	bool				mouseCuts;	// last frame
+	bool				mouseEnters;	// this swing was off the body before: it comes in from the edge
 	idVec3				mouseDir;
 	float				mouseDist;
+	jointHandle_t		mouseJoint;	// where it touched mouseEnt last
 	idEntityPtr<idEntity> mouseEnt;
 	idEntityPtr<idEntity> pulled;
 	jointHandle_t		pullJoint;

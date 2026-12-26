@@ -2416,8 +2416,9 @@ bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveH
 	}
 	const idVec3 through = in.through;
 	float thick = ExitDistance( corners, in.point - through, through, 1.3f ) - 1.0f;
-	if ( thick > FAR_AWAY || thick < 0.8f ) {
-		if ( in.prev < 0 ) {
+	const bool onSkin = thick <= FAR_AWAY && thick >= 0.8f;
+	if ( !onSkin ) {
+		if ( in.prev < 0 && in.maxEntry < 50.0f ) {
 			return false;
 		}
 		thick = 6.0f;
@@ -2455,6 +2456,18 @@ bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveH
 				}
 			}
 		}
+		if ( entry > FAR_AWAY && in.maxEntry > 50.0f ) {
+			// Nothing but the opening of an older cut up there, where the head was: from the last skin that is in the way.
+			const idVec3 side = through.Cross( dir );
+			entry = 0.0f;
+			for ( int i = 0; i < corners.Num(); i++ ) {
+				const idVec3 d = corners[i] - middle;
+				if ( idMath::Fabs( d * side ) < 3.0f && idMath::Fabs( d * through ) < thick * 0.5f + 4.0f ) {
+					entry = Max( entry, -( d * dir ) );
+				}
+			}
+			entry += 0.5f;
+		}
 		out.opens = entry <= in.maxEntry;
 		start = out.opens ? middle - dir * entry : middle - dir;
 	}
@@ -2477,6 +2490,9 @@ bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveH
 		if ( !out.through ) {
 			tip += through * ( ( back - front ) * 0.5f );
 		}
+	} else if ( in.prev >= 0 && !out.through && onSkin ) {
+		// it left the body between two bent parts of it: on from below the skin the blade is on now
+		tip += through * ( ( middle - tip ) * through );
 	}
 	idVec3 way = tip - start;
 	const float full = way.Normalize();
@@ -2507,7 +2523,11 @@ bool idCarveModel::PlanSlash( const carveSlice_t &in, const byte *canCut, carveH
 	slash.prev = in.prev;
 	slash.sides = out.opens ? 3 : 0;
 	slash.link = -1;
-	const float left = out.through ? 0.0f : ExitDistance( corners, tip, way, 0.05f );
+	float left = out.through ? 0.0f : ExitDistance( corners, tip, way, 0.05f );
+	if ( in.prev >= 0 && out.opens && left > FAR_AWAY && ( front >= 60.0f || back >= 60.0f ) ) {
+		out.through = true;		// no flesh around the blade and none ahead: it has left the body
+		left = 0.0f;
+	}
 	out.left = left < 60.0f ? left : 0.0f;
 	out.coverage = left < 60.0f ? slash.depth / ( slash.depth + left ) : 0.0f;
 
@@ -2580,7 +2600,10 @@ idCarveModel::CutAtLine
 bool idCarveModel::CutAtLine( const carveSlice_t &in, const carveHole_t &slit, const carveSlash_t &slash, float left, carveCut_t &cut ) const {
 	const int numBase = NumBase();
 	cut = carveCut_t();
-	cut.through = in.through;
+	cut.through = in.lineThrough;
+	if ( cut.through.Normalize() < 0.1f ) {
+		cut.through = in.through;
+	}
 	cut.seed = slit.seed;
 	for ( int i = 0; i < in.numLine && i < MAX_CUT_LINE - 1; i++ ) {
 		cut.line[cut.numLine++] = in.line[i];

@@ -531,6 +531,23 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 		}
 	}
 	tearBlade_t &blade = Body( ent ).blade;
+	// The way of the blade is kept in the bind pose. In a crouched body the same line points elsewhere for the chest than for
+	// the hips, and a cut that keeps the direction of the chest runs out of the belly instead of down into the legs.
+	const jointHandle_t before = blade.active ? BaseJoint( ent, blade.joint ) : INVALID_JOINT, now = BaseJoint( ent, hit.joint );
+	if ( blade.active && before != now ) {
+		idVec3 unused;
+		idMat3 oldAxis, newAxis, oldBind, newBind;
+		if ( JointFrame( ent, before, unused, oldAxis ) && JointFrame( ent, now, unused, newAxis ) ) {
+			Carver()->BindPose( ent->GetRenderEntity()->hModel, before, unused, oldBind );
+			Carver()->BindPose( ent->GetRenderEntity()->hModel, now, unused, newBind );
+			const idMat3 turn = oldBind.Transpose() * oldAxis * newAxis.Transpose() * newBind;
+			blade.through *= turn;
+			blade.dir *= turn;
+			blade.through.Normalize();
+			blade.dir -= blade.through * ( blade.dir * blade.through );
+			blade.dir.Normalize();
+		}
+	}
 	idVec3 step = contact - blade.contact;
 	step -= blade.through * ( step * blade.through );
 	if ( !blade.active || blade.mouse != mouse || gameLocal.time - blade.time > BLADE_TIME || step.LengthSqr() > Square( mouse ? 30.0f : 16.0f ) ) {
@@ -582,6 +599,14 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 				blade.dir = old.dir;
 			}
 			ordinal++;
+		}
+	}
+	if ( mouse && way ) {
+		// where the skin was hit jumps from one part of a bent body to the next, the way of the mouse doesn't
+		idVec3 dir = *way * toBind;
+		dir -= blade.through * ( dir * blade.through );
+		if ( dir.Normalize() > 1e-5f && ( !blade.started || dir * blade.dir > -0.3f ) ) {
+			blade.dir = dir;
 		}
 	}
 	blade.contact = contact;
@@ -697,7 +722,8 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	in.through = blade.through;
 	in.dir = blade.dir;
 	in.length = SLIT_LENGTH;
-	in.maxEntry = 15.0f;
+	// The first point in sight can be far from the edge: a lowered head hides the chest that the blade goes through as well.
+	in.maxEntry = blade.enters ? 100.0f : 15.0f;
 	in.prev = -1;
 	in.headLimb = -1;
 	in.point = blade.contact;
@@ -724,8 +750,9 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 		idVec3 way = blade.contact - blade.from;
 		way -= blade.through * ( way * blade.through );
 		const float dist = way.Normalize();
-		if ( dist > 2.5f ) {
-			in.dir = way;
+		if ( dist > 2.5f && ( !blade.mouse || way * blade.dir > 0.1f ) ) {
+			in.dir = blade.mouse ? blade.dir * 0.6f + way : way;
+			in.dir.Normalize();
 			in.point = blade.from;
 			in.length = Min( dist + 1.0f, SLIT_MAX );
 		} else if ( blade.mouse ) {
@@ -757,8 +784,10 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 			}
 		}
 		idList<idVec3> way;
+		in.lineThrough = in.through * in.length;
 		for ( int s = in.prev; s >= 0 && s < slits.Num() && way.Num() < MAX_CUT_LINE - 2; ) {
 			const carveOp_t &op = ops[ slits[s] ];
+			in.lineThrough += op.hole.axis[0] * op.hole.extents[1];
 			way.Append( op.flaps.tip );
 			if ( op.flaps.prev < 0 || op.flaps.prev >= s ) {
 				way.Append( op.hole.center * 2.0f - op.flaps.tip );
@@ -813,7 +842,12 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 		if ( half.model ) {
 			Carver()->Free( half.model );
 		}
-		Body( ent ).blade.active = false;
+		tearBlade_t &blade = Body( ent ).blade;
+		if ( blade.mouse && !blade.started && blade.active ) {
+			blade.from = blade.contact;		// a bad place to start, the next one can be better
+		} else {
+			blade.active = false;
+		}
 		return;
 	}
 	task.op.split = false;
@@ -837,11 +871,21 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 		body.blade.prev = ordinal;
 		body.blade.last = result.flaps;
 		body.blade.coverage = cut.opens ? cut.coverage : 0.0f;
+		if ( body.blade.mouse ) {
+			body.blade.time = gameLocal.time;	// a slow machine still finishes the cut of a swing that is over
+		}
 		body.blade.dir = result.flaps.dir;
 		head = body.blade.head;
 		mouse = body.blade.mouse;
 		if ( cut.through ) {
 			body.blade.active = false;
+		}
+		if ( mouse && ( cut.through || result.haveCut ) ) {
+			// one part is cut through, the next one of a crouched body is behind it: the blade is in that already
+			for ( int i = 0; i < body.path.Num(); i++ ) {
+				body.path[i].enters = true;
+			}
+			mouseEnters |= mouseEnt.GetEntity() == ent;
 		}
 	}
 	if ( result.flaps.sides != 0 ) {
@@ -1060,6 +1104,7 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 	}
 	if ( !mouseCuts ) {
 		mouseCuts = true;
+		mouseEnters = false;
 		mouseDir = view[0];
 		mouseEnt = NULL;
 	}
@@ -1079,17 +1124,20 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 		if ( target && target->IsType( idAnimatedEntity::Type ) && CanTear( static_cast<idAnimatedEntity *>( target ) ) &&
 			TraceHit( static_cast<idAnimatedEntity *>( target ), eye, eye + dir * 1024.0f, hit ) ) {
 			mouseEnt = target;
+			mouseJoint = hit.joint;
 			mouseDist = tr.fraction * 1024.0f;
 			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, way.LengthSqr() > 1e-8f ? &way : NULL );
 			continue;
 		}
 		// out of the body: the last bit of skin has to be cut as well
+		mouseEnters = true;
 		target = mouseEnt.GetEntity();
 		const tearBody_t *body = target ? FindBody( target ) : NULL;
 		idVec3 origin;
 		idMat3 axis;
-		if ( body && ( body->blade.active || body->path.Num() ) && JointFrame( static_cast<idAnimatedEntity *>( target ), body->blade.joint, origin, axis ) ) {
-			hit.Init( target, body->blade.joint );
+		if ( body && ( body->blade.active || body->path.Num() ) && JointFrame( static_cast<idAnimatedEntity *>( target ), mouseJoint, origin, axis ) ) {
+			// on the part it left: the blade can still be busy with the one before
+			hit.Init( target, mouseJoint );
 			hit.localOrigin = ( eye + dir * mouseDist - origin ) * axis.Transpose();
 			hit.localDir = dir * axis.Transpose();
 			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, NULL );
@@ -1107,7 +1155,9 @@ A fast swing is over before its first slit is cut. All of it counts: it can go t
 void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, const idVec3 *way ) {
 	tearBody_t *body = FindBody( ent );
 	if ( !body || ( FindTask( ent ) < 0 && body->path.Num() == 0 ) ) {
-		Saw( ent, hit, through, 1.0f, true, way );
+		if ( Saw( ent, hit, through, 1.0f, true, way ) ) {
+			Body( ent ).blade.enters |= mouseEnters;
+		}
 		return;
 	}
 	if ( body->path.Num() >= 64 ) {
@@ -1119,6 +1169,7 @@ void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const
 	step.way = way ? *way : vec3_origin;
 	step.moved = way != NULL;
 	step.outside = way == NULL;
+	step.enters = mouseEnters;
 	body->path.Append( step );
 }
 
@@ -1147,7 +1198,11 @@ void idTearManager::FollowPath( idAnimatedEntity *ent ) {
 		if ( step.outside && !body->blade.active ) {
 			continue;
 		}
-		if ( Saw( ent, step.hit, step.through, 1.0f, true, step.moved ? &step.way : NULL ) && !StartSlash( ent ) ) {
+		if ( !Saw( ent, step.hit, step.through, 1.0f, true, step.moved ? &step.way : NULL ) ) {
+			continue;
+		}
+		Body( ent ).blade.enters |= step.enters;
+		if ( !StartSlash( ent ) ) {
 			body = FindBody( ent );
 			if ( body ) {
 				body->blade.active = false;

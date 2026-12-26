@@ -120,7 +120,9 @@ idTearManager::idTearManager( void ) {
 	kind = testKind = WOUND_BULLET;
 	// Code Modification - Deep Cuts
 	mouseCuts = false;
+	mouseEnters = false;
 	mouseDist = 0.0f;
+	mouseJoint = INVALID_JOINT;
 	pullJoint = INVALID_JOINT;
 	pullDist = 0.0f;
 	pullTime = 0;
