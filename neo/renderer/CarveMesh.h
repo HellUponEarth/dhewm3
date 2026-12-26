@@ -263,6 +263,7 @@ typedef struct carveSlice_s {
 	int						headLimb;		// index in limb, -1 = none
 	int						numLine;		// the cut so far: where it began, then the end of every slit
 	idVec3					line[MAX_CUT_LINE];
+	idVec3					lineThrough;	// into the body, for all of it: every slit of a bent body has its own
 	byte					body[MAX_CARVE_JOINTS];	// of the ragdoll, for every joint
 } carveSlice_t;
 

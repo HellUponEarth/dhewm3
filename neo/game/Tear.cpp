@@ -113,6 +113,7 @@ idTearManager::idTearManager( void ) {
 	warned = false;
 	// Code Modification - Deep Cuts
 	mouseCuts = false;
+	mouseEnters = false;
 	mouseDist = 0.0f;
 	pullJoint = INVALID_JOINT;
 	pullDist = 0.0f;
