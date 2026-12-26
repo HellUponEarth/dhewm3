@@ -799,6 +799,7 @@ bool					VK_Lighting_CanComposite( void );	// VK_Lighting_Composite will draw th
 nvrhi::ITexture *		VK_VisBuffer_IDs( void );
 nvrhi::ITexture *		VK_VisBuffer_Depth( void );
 nvrhi::ITexture *		VK_VisBuffer_HZB( void );		// of the history view only
+void					VK_VisBuffer_HzbSize( int size[3] );	// used part of the first level, levels
 nvrhi::IBuffer *		VK_VisBuffer_Clusters( void );
 nvrhi::IBuffer *		VK_VisBuffer_ViewConstants( void );
 // Code Modification - Vulkan Renderer Stage 4

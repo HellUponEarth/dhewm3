@@ -143,6 +143,9 @@ typedef struct crashShared_s {
 	float					renderScale;
 	int						gpuMemoryUsedMB;	// by the game
 	int						gpuMemoryBudgetMB;	// what Windows lets the game use right now
+	// written by the watcher every 2 seconds, so the log can say why the game waits for the graphics card longer
+	// than its own drawing takes. The last byte is never written, so a half written text still ends
+	char					otherGpuUse[256];
 
 	crashThread_t			threads[CRASH_NUM_THREADS];
 	volatile int			logPos;				// bytes ever written, the ring holds the last ones

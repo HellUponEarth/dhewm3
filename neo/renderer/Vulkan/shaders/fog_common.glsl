@@ -13,6 +13,9 @@ float FroxelSliceCoord( float w ) {
 	return log( max( w, gc.fogParams.z ) / gc.fogParams.z ) / log( gc.fogParams.w / gc.fogParams.z );
 }
 
+// A froxel nobody can see isn't lit; this extinction marks it, so the history doesn't take it for clear air.
+const float FROXEL_HIDDEN = -1.0;
+
 // Henyey-Greenstein phase function times 4 pi: 1 for isotropic fog, so a fog of density d lit by a light of
 // color c scatters d * c, the same units as a surface lit by that light
 float PhaseHG4Pi( float cosTheta, float g ) {

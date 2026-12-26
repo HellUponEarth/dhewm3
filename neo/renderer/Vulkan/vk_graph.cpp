@@ -32,7 +32,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // keeps results identical to serial recording.
 
 // NVRHI and the C++ standard headers must come before idlib's string macros (strcmp etc.) or MSVC fails.
-#include <nvrhi/nvrhi.h>
+#include <nvrhi/vulkan.h>
 // Code Modification - Vulkan Renderer Pass Times
 #include <algorithm>
 #include <mutex>	// Code Modification - Benchmark
@@ -521,6 +521,7 @@ static struct {
 	int											skipFrames;		// recorded before the capture started
 	int											frames;
 	double										gpuMs;
+	double										gpuWholeMs;
 	float										gpuWorstMs;
 	std::unordered_map<std::string, vkPassSum_t> passes;
 	double										frontEndMs;
@@ -565,6 +566,7 @@ void R_Stats_Begin( void ) {
 	vkStats.skipFrames = VK_MAX_FRAMES + 1;
 	vkStats.frames = 0;
 	vkStats.gpuMs = 0.0;
+	vkStats.gpuWholeMs = 0.0;
 	vkStats.gpuWorstMs = 0.0f;
 	vkStats.passes.clear();
 	vkStats.frontEndMs = 0.0;
@@ -623,7 +625,7 @@ void VK_Graph_AddCopiedBytes( uint64_t bytes ) {
 	vkStats.copiedFrames++;
 }
 
-static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms ) {
+static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms, float wholeMs ) {
 	if ( !vkStats.collecting ) {
 		return;
 	}
@@ -647,6 +649,7 @@ static void VK_Stats_AddFrame( int slot, int used, const float *spanMs, float ms
 	}
 	vkStats.frames++;
 	vkStats.gpuMs += ms;
+	vkStats.gpuWholeMs += wholeMs;
 	vkStats.gpuWorstMs = Max( vkStats.gpuWorstMs, ms );
 	VK_Graph_RenderSize( vkr.width, vkr.height, &vkStats.renderWidth, &vkStats.renderHeight );
 }
@@ -661,6 +664,7 @@ void R_Stats_End( renderStats_t &stats, idList<renderPassTime_t> &passes ) {
 	stats.frames = vkStats.frames;
 	const double frames = Max( 1, vkStats.frames );
 	stats.gpuMs = (float)( vkStats.gpuMs / frames );
+	stats.gpuWholeMs = (float)( vkStats.gpuWholeMs / frames );
 	stats.gpuWorstMs = vkStats.gpuWorstMs;
 	stats.frontEndMs = (float)( vkStats.frontEndMs / Max( 1, vkStats.backEndFrames ) );	// several views can make one frame
 	stats.backEndMs = (float)( vkStats.backEndMs / Max( 1, vkStats.backEndFrames ) );
@@ -725,11 +729,30 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	bool complete = !lost;
 	float asyncMs = 0.0f, besideMs = 0.0f;	// Code Modification - Async BLAS Builds
 	float spanMs[VK_MAX_TIMED_SPANS];	// Code Modification - Vulkan Renderer Pass Times
+	// From the start of the frame's first pass to the end of its last one. What this is longer than the sum, the
+	// graphics queue waited for async compute, or the card worked for another program. Ticks wrap around, hence
+	// the differences to the first one
+	bool anyTicks = false;
+	uint32_t firstTick = 0, longestTicks = 0;
+	int32_t startTick = 0, endTick = 0;
+	float msPerTick = 0.0f;
 	for ( int i = 0; i < used; i++ ) {
 		nvrhi::ITimerQuery *timer = vkg.spanTimers[frameIndex][i];
 		spanMs[i] = 0.0f;
 		if ( vkr.device->pollTimerQuery( timer ) ) {
 			spanMs[i] = vkr.device->getTimerQueryTime( timer ) * 1000.0f;
+			uint32_t begin, end;
+			nvrhi::vulkan::getTimerQueryTicks( timer, begin, end );
+			if ( !anyTicks ) {
+				anyTicks = true;
+				firstTick = begin;
+			}
+			startTick = Min( startTick, (int32_t)( begin - firstTick ) );
+			endTick = Max( endTick, (int32_t)( end - firstTick ) );
+			if ( end - begin > longestTicks ) {
+				longestTicks = end - begin;	// the most exact one to get the length of a tick from
+				msPerTick = spanMs[i] / (float)longestTicks;
+			}
 			// Code Modification - Async BLAS Builds
 			asyncMs += vkg.spanBeside[frameIndex][i] == 1 ? spanMs[i] : 0.0f;
 			besideMs += vkg.spanBeside[frameIndex][i] == 2 ? spanMs[i] : 0.0f;
@@ -748,7 +771,7 @@ void VK_Graph_FrameSlotReused( int frameIndex ) {
 	if ( !complete || ms <= 0.0f || ms > 1000.0f ) {
 		return;		// not a whole frame, or a hitch (level load): not a sample
 	}
-	VK_Stats_AddFrame( frameIndex, used, spanMs, ms );	// Code Modification - Benchmark
+	VK_Stats_AddFrame( frameIndex, used, spanMs, ms, ( (float)endTick - (float)startTick ) * msPerTick );	// Code Modification - Benchmark
 	// Code Modification - Volumetric Gas
 	vkGasPassMs = 0.0f;
 	for ( int i = 0; i < used; i++ ) {
