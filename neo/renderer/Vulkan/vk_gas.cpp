@@ -89,7 +89,8 @@ static idCVar r_vkShowGas( "r_vkShowGas", "0", CVAR_RENDERER | CVAR_INTEGER,
 const uint32_t GAS_NONE = 0xffffffffu;
 const int GAS_PAGES = VK_GAS_WINDOW_XY * VK_GAS_WINDOW_XY * VK_GAS_WINDOW_Z;	// per level
 const int GAS_ROW = 16;				// bricks along x and y of an atlas
-const int GAS_NEW_PER_FRAME = 256;
+// room for one large effect on top of a full turn of new ones (VK_GAS_FILL_PER_FRAME), and for gas that spreads
+const int GAS_NEW_PER_FRAME = 512;
 const int GAS_MAX_INDEXES = 65536;
 const int GAS_EMBERS = 2048;
 const int GAS_READBACKS = VK_MAX_FRAMES + 2;
