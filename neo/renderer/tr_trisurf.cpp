@@ -1027,6 +1027,9 @@ R_DefineEdge
 ===============
 */
 static thread_local int c_duplicatedEdges, c_tripledEdges;	// Code Modification - Carving Thread: thread_local
+// Code Modification - Detailed Models: a warning per edge that found no room was hundreds of thousands of console
+// lines for the monsters of one level
+static thread_local int c_droppedEdges;
 
 static void R_DefineEdge( int v1, int v2, int planeNum ) {
 	int		i, hashKey;
@@ -1058,9 +1061,7 @@ static void R_DefineEdge( int v1, int v2, int planeNum ) {
 
 	// define the new edge
 	if ( numSilEdges == MAX_SIL_EDGES ) {
-		if ( jobSystem->GetThreadIndex() == 0 ) {	// Code Modification - Carving Thread: only the main thread may print
-			common->DWarning( "MAX_SIL_EDGES" );
-		}
+		c_droppedEdges++;	// Code Modification - Detailed Models
 		return;
 	}
 
@@ -1127,6 +1128,7 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	numPlanes = numTris;
 
 	c_duplicatedEdges = 0;
+	c_droppedEdges = 0;	// Code Modification - Detailed Models
 	c_tripledEdges = 0;
 
 	for ( i = 0 ; i < numTris ; i++ ) {
@@ -1142,6 +1144,11 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 		R_DefineEdge( i3, i1, i );
 	}
 
+	// Code Modification - Detailed Models
+	if ( c_droppedEdges && jobSystem->GetThreadIndex() == 0 ) {
+		common->DWarning( "MAX_SIL_EDGES: %i edges have no room", c_droppedEdges );
+	}
+	// End of Code Modification - Detailed Models
 	if ( ( c_duplicatedEdges || c_tripledEdges ) && jobSystem->GetThreadIndex() == 0 ) {	// Code Modification - Carving Thread: only the main thread may print
 		common->DWarning( "%i duplicated edge directions, %i tripled edges", c_duplicatedEdges, c_tripledEdges );
 	}
