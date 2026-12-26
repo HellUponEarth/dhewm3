@@ -118,9 +118,13 @@ void			Mem_FreeTagged( void *ptr );
 // frame memory: any thread, no locks, no free; valid until the second Mem_FrameBegin() after the call.
 // Returns NULL only when the arena and the fallback are both exhausted.
 void *			Mem_FrameAlloc( size_t size, size_t alignment = 16 );
+// index (0 or 1) of the current frame arena, so double buffered data can follow it
+int				Mem_FrameIndex( void );
 
 // small object pools: any thread, no locks; sizes above MEM_POOL_MAX_SIZE go to Mem_AllocTagged
 const size_t	MEM_POOL_MAX_SIZE = 1024;
+void *			Mem_PoolAlloc( size_t size );
+void			Mem_PoolFree( void *ptr, size_t size );		// the same size that was allocated
 
 /*
 ===============================================================================

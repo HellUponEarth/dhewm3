@@ -300,6 +300,10 @@ void *Mem_FrameAlloc( size_t size, size_t alignment ) {
 	return p;
 }
 
+int Mem_FrameIndex( void ) {
+	return frameCurrent;
+}
+
 static void Mem_FrameReset( frameArena_t &a ) {
 	idAtomic_Set64( &a.used, 0 );
 	for ( int i = 0; i < MEM_NUM_SLOTS; i++ ) {
@@ -361,6 +365,79 @@ static int Mem_PoolClass( size_t size ) {
 		}
 	}
 	return -1;
+}
+
+void *Mem_PoolAlloc( size_t size ) {
+	const int cls = Mem_PoolClass( size ? size : 1 );
+	if ( cls < 0 ) {
+		return Mem_AllocTagged( size, MEMTAG_POOL, 16 );
+	}
+	const int slot = Mem_EnterSlot();
+	poolSlot_t &ps = poolSlots[slot];
+	poolBlock_t *b = ps.freeList[cls];
+	if ( b == NULL ) {
+		// take over everything other threads gave back
+		b = (poolBlock_t *)idAtomic_ExchangePtr( &ps.remote[cls], NULL );
+	}
+	if ( b != NULL ) {
+		ps.freeList[cls] = b->next;
+		Mem_LeaveSlot( slot );
+		return b;
+	}
+	const size_t blockSize = poolClassSizes[cls];
+	if ( ps.cur[cls] == NULL || ps.cur[cls] + blockSize > ps.end[cls] ) {
+		byte *page = (byte *)Mem_AllocTagged( POOL_PAGE_SIZE, MEMTAG_POOL, POOL_PAGE_SIZE );
+		if ( page == NULL ) {
+			Mem_LeaveSlot( slot );
+			return NULL;
+		}
+		poolPage_t *header = (poolPage_t *)page;
+		header->slot = slot;
+		header->sizeClass = cls;
+		void *head;
+		do {
+			head = idAtomic_GetPtr( &poolPages );
+			header->nextPage = (poolPage_t *)head;
+		} while ( !idAtomic_CASPtr( &poolPages, head, header ) );
+		ps.cur[cls] = page + POOL_PAGE_HEADER;
+		ps.end[cls] = page + POOL_PAGE_SIZE;
+	}
+	void *p = ps.cur[cls];
+	ps.cur[cls] += blockSize;
+	Mem_LeaveSlot( slot );
+	return p;
+}
+
+void Mem_PoolFree( void *ptr, size_t size ) {
+	if ( ptr == NULL ) {
+		return;
+	}
+	const int cls = Mem_PoolClass( size ? size : 1 );
+	if ( cls < 0 ) {
+		Mem_FreeTagged( ptr );
+		return;
+	}
+	poolPage_t *page = (poolPage_t *)( (uintptr_t)ptr & ~(uintptr_t)( POOL_PAGE_SIZE - 1 ) );
+	assert( page->sizeClass == cls );
+	poolBlock_t *b = (poolBlock_t *)ptr;
+
+	const int slot = Mem_EnterSlot();
+	if ( page->slot == slot ) {
+		poolSlot_t &ps = poolSlots[slot];
+		b->next = ps.freeList[page->sizeClass];
+		ps.freeList[page->sizeClass] = b;
+		Mem_LeaveSlot( slot );
+		return;
+	}
+	Mem_LeaveSlot( slot );
+
+	// another thread's page: hand the block back to its owner
+	idAtomicPtr_t &remote = poolSlots[page->slot].remote[page->sizeClass];
+	void *head;
+	do {
+		head = idAtomic_GetPtr( &remote );
+		b->next = (poolBlock_t *)head;
+	} while ( !idAtomic_CASPtr( &remote, head, b ) );
 }
 
 /*
