@@ -65,7 +65,8 @@ idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
 // Code Modification - Vulkan Renderer Doom Look: Doom 3's levels were lit for direct light only; a full bounce
 // fills the dark corners the art relies on, so the default keeps the bounce faint
-idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
+// Code Modification - Dark Look: 0.4 -> 0.1, see the defaults in vk_post.cpp
+idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)" );
 // End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkGIAsync( "r_vkGIAsync", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -156,7 +157,8 @@ idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | 
 static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"allow r_vkVolumetricFog in Quake 4 too" );
 // End of Code Modification - Quake 4 Vulkan
-idCVar r_vkFogDensity( "r_vkFogDensity", "0.0002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit" );
+// Code Modification - Dark Look: 0.0002 -> 0.00002. Every lamp lights the air, which laid a grey veil over all that should be black
+idCVar r_vkFogDensity( "r_vkFogDensity", "0.00002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit (0.0002 = thick, greys out the dark)" );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
 idCVar r_vkFogDistance( "r_vkFogDistance", "4096", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "far end of the fog volume (world units)" );
