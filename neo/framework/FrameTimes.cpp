@@ -65,6 +65,32 @@ int FrameTimes_Tics( void ) {
 	return ticSum.load( std::memory_order_relaxed );
 }
 
+static std::atomic<long long>	stepSums[RENDERSTEP_COUNT];		// microseconds
+
+void RenderStep_Add( renderStep_t step, double ms ) {
+	stepSums[step].fetch_add( (long long)( ms * 1000.0 ), std::memory_order_relaxed );
+}
+
+double RenderStep_Ms( renderStep_t step ) {
+	return stepSums[step].load( std::memory_order_relaxed ) * 0.001;
+}
+
+const char *RenderStep_Name( renderStep_t step ) {
+	static const char *names[RENDERSTEP_COUNT] = { "3D walls", "scene", "ray tracing structures", "lighting setup", "effects setup",
+		"recording passes", "submitting", "single surfaces", "post", "end of frame" };
+	return names[step];
+}
+
+idStepWatch::idStepWatch( void ) {
+	last = Sys_MillisecondsPrecise();
+}
+
+void idStepWatch::Step( renderStep_t step ) {
+	const double now = Sys_MillisecondsPrecise();
+	RenderStep_Add( step, now - last );
+	last = now;
+}
+
 typedef struct {
 	double		start;
 	double		last;			// the frame before
@@ -72,6 +98,9 @@ typedef struct {
 	int			frames;
 	int			tics;
 	double		sums[FRAMETIME_COUNT];
+	double		steps[RENDERSTEP_COUNT];
+	int			memoryRequests;
+	double		memoryMs;
 } slowWindow_t;
 
 static void StartWindow( slowWindow_t &w, double now ) {
@@ -82,6 +111,11 @@ static void StartWindow( slowWindow_t &w, double now ) {
 	for ( int i = 0; i < FRAMETIME_COUNT; i++ ) {
 		w.sums[i] = FrameTimes_Ms( (frameTime_t)i );
 	}
+	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+		w.steps[i] = RenderStep_Ms( (renderStep_t)i );
+	}
+	int live;
+	VK_MemoryRequests( w.memoryRequests, w.memoryMs, live );
 }
 
 static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t &stats, const idList<renderPassTime_t> &passes ) {
@@ -100,6 +134,16 @@ static void WriteSlowLog( const slowWindow_t &w, double now, const renderStats_t
 		ms[FRAMETIME_GAME], ( FrameTimes_Tics() - w.tics ) / frames, ms[FRAMETIME_FRONTEND], ms[FRAMETIME_SYNC], ms[FRAMETIME_LIMIT] );
 	common->Printf( "  render thread: recording %.1f ms, waiting for the graphics card %.1f, for the display %.1f\n",
 		ms[FRAMETIME_BACKEND], ms[FRAMETIME_GPUWAIT], ms[FRAMETIME_DISPLAY] );
+
+	idStr line = "    ";
+	for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+		line += va( "%s%s %.1f", i ? ", " : "", RenderStep_Name( (renderStep_t)i ), ( RenderStep_Ms( (renderStep_t)i ) - w.steps[i] ) / frames );
+	}
+	int requests, live;
+	double memoryMs;
+	VK_MemoryRequests( requests, memoryMs, live );
+	common->Printf( "%s; %.1f memory requests taking %.1f, %d held\n", line.c_str(), ( requests - w.memoryRequests ) / frames, ( memoryMs - w.memoryMs ) / frames, live );
+
 	if ( stats.frames > 0 ) {
 		common->Printf( "  graphics card: %.1f ms (worst %.1f) at %dx%d, %d surfaces, memory %d of %d MB\n", stats.gpuMs, stats.gpuWorstMs,
 			stats.renderWidth, stats.renderHeight, stats.visibleInstances, stats.memoryUsedMB, stats.memoryBudgetMB );

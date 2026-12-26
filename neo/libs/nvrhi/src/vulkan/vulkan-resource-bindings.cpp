@@ -292,6 +292,10 @@ namespace nvrhi::vulkan
 
     BindingLayout::~BindingLayout()
     {
+        // Code Modification - dhewm3 Descriptor Reuse
+        for (const FreeSet& free : freeSets)
+            m_Context.device.destroyDescriptorPool(free.pool, m_Context.allocationCallbacks);
+        // End of Code Modification - dhewm3 Descriptor Reuse
         if (descriptorSetLayout)
         {
             m_Context.device.destroyDescriptorSetLayout(descriptorSetLayout, m_Context.allocationCallbacks);
@@ -324,13 +328,27 @@ namespace nvrhi::vulkan
         const auto& descriptorSetLayout = layout->descriptorSetLayout;
         const auto& poolSizes = layout->descriptorPoolSizeInfo;
 
+        vk::Result res = vk::Result::eSuccess;
+        // Code Modification - dhewm3 Descriptor Reuse
+        {
+            std::lock_guard<std::mutex> guard(layout->freeSetsMutex);
+            if (!layout->freeSets.empty())
+            {
+                ret->descriptorPool = layout->freeSets.back().pool;
+                ret->descriptorSet = layout->freeSets.back().set;
+                layout->freeSets.pop_back();
+            }
+        }
+        if (!ret->descriptorPool)
+        {
+        // End of Code Modification - dhewm3 Descriptor Reuse
         // create descriptor pool to allocate a descriptor from
         auto poolInfo = vk::DescriptorPoolCreateInfo()
             .setPoolSizeCount(uint32_t(poolSizes.size()))
             .setPPoolSizes(poolSizes.data())
             .setMaxSets(1);
 
-        vk::Result res = m_Context.device.createDescriptorPool(&poolInfo,
+        res = m_Context.device.createDescriptorPool(&poolInfo,
                                                              m_Context.allocationCallbacks,
                                                              &ret->descriptorPool);
         CHECK_VK_FAIL(res)
@@ -344,7 +362,8 @@ namespace nvrhi::vulkan
         res = m_Context.device.allocateDescriptorSets(&descriptorSetAllocInfo,
             &ret->descriptorSet);
         CHECK_VK_FAIL(res)
-        
+        } // Code Modification - dhewm3 Descriptor Reuse
+
         // collect all of the descriptor write data
         std::vector<vk::DescriptorImageInfo> descriptorImageInfo;
         std::vector<vk::DescriptorBufferInfo> descriptorBufferInfo;
@@ -650,6 +669,18 @@ namespace nvrhi::vulkan
     {
         if (descriptorPool)
         {
+            // Code Modification - dhewm3 Descriptor Reuse: the command lists hold on to a set until the GPU is done
+            BindingLayout* owner = checked_cast<BindingLayout*>(layout.Get());
+            bool kept = false;
+            if (descriptorSet && owner)
+            {
+                std::lock_guard<std::mutex> guard(owner->freeSetsMutex);
+                kept = owner->freeSets.size() < 64;
+                if (kept)
+                    owner->freeSets.push_back({ descriptorPool, descriptorSet });
+            }
+            if (!kept)
+            // End of Code Modification - dhewm3 Descriptor Reuse
             m_Context.device.destroyDescriptorPool(descriptorPool, m_Context.allocationCallbacks);
             descriptorPool = vk::DescriptorPool();
             descriptorSet = vk::DescriptorSet();

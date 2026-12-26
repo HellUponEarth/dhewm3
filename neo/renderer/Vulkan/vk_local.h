@@ -255,6 +255,7 @@ extern idCVar r_vkAsyncCompute;
 vkFrame_t &				VK_CurrentFrame( void );
 // the frame list, opened on first use in a frame
 nvrhi::ICommandList *	VK_FrameList( void );
+double					VK_GpuWaitMs( void );		// so far, since it was taken
 double					VK_TakeGpuWaitMs( void );	// Code Modification - Benchmark
 // where texture uploads go right now: the frame list while a frame is recorded, else the upload list
 nvrhi::ICommandList *	VK_UploadList( void );

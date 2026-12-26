@@ -29,6 +29,7 @@
 #include "../common/versioning.h"
 #include <mutex>
 #include <list>
+#include <map> // Code Modification - dhewm3 Shared Memory Blocks
 
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
 #include <vulkan/vulkan.hpp>
@@ -315,7 +316,23 @@ namespace nvrhi::vulkan
     public:
         bool managed = true;
         vk::DeviceMemory memory;
+        // Code Modification - dhewm3 Shared Memory Blocks
+        struct MemoryBlock* block = nullptr;    // the memory belongs to this one
+        uint64_t blockOffset = 0;
+        uint64_t blockSize = 0;
+        // End of Code Modification - dhewm3 Shared Memory Blocks
     };
+
+    // Code Modification - dhewm3 Shared Memory Blocks
+    struct MemoryBlock
+    {
+        vk::DeviceMemory memory;
+        uint64_t size = 0;
+        uint32_t memoryTypeIndex = 0;
+        bool forTextures = false;               // never mixed with buffers, whose neighbours need more distance
+        std::map<uint64_t, uint64_t> holes;     // offset -> size
+    };
+    // End of Code Modification - dhewm3 Shared Memory Blocks
 
     class VulkanAllocator
     {
@@ -323,6 +340,7 @@ namespace nvrhi::vulkan
         explicit VulkanAllocator(const VulkanContext& context)
             : m_Context(context)
         { }
+        ~VulkanAllocator(); // Code Modification - dhewm3 Shared Memory Blocks
 
         vk::Result allocateBufferMemory(Buffer* buffer, bool enableBufferAddress = false) const;
         void freeBufferMemory(Buffer* buffer) const;
@@ -341,6 +359,13 @@ namespace nvrhi::vulkan
 
     private:
         const VulkanContext& m_Context;
+        // Code Modification - dhewm3 Shared Memory Blocks
+        bool allocateFromBlock(MemoryResource* resource, const vk::MemoryRequirements& memRequirements, bool forTextures) const;
+        void freeToBlock(MemoryResource* res) const;
+        uint32_t findMemoryType(uint32_t typeBits, vk::MemoryPropertyFlags flags) const;
+        mutable std::mutex m_BlockMutex;
+        mutable std::vector<std::unique_ptr<MemoryBlock>> m_Blocks;
+        // End of Code Modification - dhewm3 Shared Memory Blocks
     };
 
     class Heap : public MemoryResource, public RefCounter<IHeap>
@@ -777,6 +802,13 @@ namespace nvrhi::vulkan
 
         // generate the descriptor set layout
         vk::Result bake();
+
+        // Code Modification - dhewm3 Descriptor Reuse: sets of this layout whose binding set is gone. Views, monsters
+        // and gas make some 20 binding sets per frame, and each cost three calls to the driver and a pool of its own.
+        struct FreeSet { vk::DescriptorPool pool; vk::DescriptorSet set; };
+        std::mutex freeSetsMutex;
+        std::vector<FreeSet> freeSets;
+        // End of Code Modification - dhewm3 Descriptor Reuse
 
     private:
         const VulkanContext& m_Context;

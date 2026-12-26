@@ -58,6 +58,9 @@ static idCVar com_benchmarkMonster( "com_benchmarkMonster", "monster_zombie_main
 
 static idCVar com_benchmarkSettle( "com_benchmarkSettle", "60", CVAR_SYSTEM | CVAR_INTEGER,
 	"benchmark: frames to wait after the jump to a view, textures stream in and the temporal passes build up their history", 1, 10000 );
+static idCVar com_benchmarkWalk( "com_benchmarkWalk", "0", CVAR_SYSTEM | CVAR_FLOAT,
+	"walk back and forth along the view by this many units per frame while measuring: 3D walls and ray tracing structures are made as "
+	"the camera moves, which a benchmark that stands still doesn't show" );
 static idCVar com_benchmarkQuit( "com_benchmarkQuit", "0", CVAR_SYSTEM | CVAR_BOOL,
 	"benchmark: quit the game when it is done, for runs from a script" );
 static idCVar com_benchmarkShots( "com_benchmarkShots", "0", CVAR_SYSTEM | CVAR_BOOL,
@@ -91,6 +94,9 @@ typedef struct {
 	float						frameMs;	// real time from frame to frame
 	float						times[FRAMETIME_COUNT];	// per frame	// Code Modification - Slow Frame Log
 	float						tics;		// per frame	// Code Modification - Slow Frame Log
+	float						steps[RENDERSTEP_COUNT];	// per frame, of the recording
+	float						memoryRequests, memoryMs;	// per frame
+	int							memoryHeld;
 	bool						valid;
 } benchmarkResult_t;
 
@@ -106,6 +112,9 @@ typedef struct {
 	double						measureStart;
 	double						startTimes[FRAMETIME_COUNT];	// Code Modification - Slow Frame Log
 	int							startTics;		// Code Modification - Slow Frame Log
+	double						startSteps[RENDERSTEP_COUNT];
+	int							startRequests;
+	double						startMemoryMs;
 	int							measuredFrames;
 	int							tries;
 } benchmark_t;
@@ -283,6 +292,11 @@ static void WriteResults( void ) {
 			file->Printf( "  game logic per frame: %.2f ms in %.2f tics; waiting for the render thread %.2f ms, for the graphics card %.2f ms, for the display %.2f ms\n",
 				r.times[FRAMETIME_GAME], r.tics, r.times[FRAMETIME_SYNC], r.times[FRAMETIME_GPUWAIT], r.times[FRAMETIME_DISPLAY] );
 			// End of Code Modification - Slow Frame Log
+			file->Printf( "  recording:" );
+			for ( int j = 0; j < RENDERSTEP_COUNT; j++ ) {
+				file->Printf( "%s %s %.2f", j ? "," : "", RenderStep_Name( (renderStep_t)j ), r.steps[j] );
+			}
+			file->Printf( " ms; %.2f memory requests taking %.2f ms, %d held\n", r.memoryRequests, r.memoryMs, r.memoryHeld );
 			file->Printf( "  video memory used %d MB of %d MB allowed; %d surfaces, %d clusters drawn, %.1f MB of meshes copied per frame\n", r.stats.memoryUsedMB, r.stats.memoryBudgetMB,
 				r.stats.visibleInstances, r.stats.clusters, r.stats.copiedMB );
 			for ( int j = 0; j < r.passes.Num(); j++ ) {
@@ -507,6 +521,11 @@ void Benchmark_Frame( void ) {
 					bench.startTimes[i] = FrameTimes_Ms( (frameTime_t)i );
 				}
 				bench.startTics = FrameTimes_Tics();
+				for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+					bench.startSteps[i] = RenderStep_Ms( (renderStep_t)i );
+				}
+				int held;
+				VK_MemoryRequests( bench.startRequests, bench.startMemoryMs, held );
 				// End of Code Modification - Slow Frame Log
 				SetState( BENCHMARK_MEASURE );
 				break;
@@ -519,7 +538,15 @@ void Benchmark_Frame( void ) {
 			}
 			break;
 		case BENCHMARK_MEASURE: {
-			if ( R_Stats_Frames() < com_benchmarkFrames.GetInteger() && seconds < 60 ) {
+			// at least a few frames, however long a slow machine takes for them
+			if ( R_Stats_Frames() < com_benchmarkFrames.GetInteger() && ( seconds < 60 || ( R_Stats_Frames() < 3 && seconds < 600 ) ) ) {
+				if ( com_benchmarkWalk.GetFloat() != 0.0f ) {
+					// 60 frames forward, 60 back
+					const int step = bench.frames % 120;
+					benchmarkView_t at = view;
+					at.origin += idAngles( 0.0f, view.angles.yaw, 0.0f ).ToForward() * ( com_benchmarkWalk.GetFloat() * ( step < 60 ? step : 120 - step ) );
+					GoToView( at );
+				}
 				break;
 			}
 			benchmarkResult_t result;
@@ -530,6 +557,14 @@ void Benchmark_Frame( void ) {
 				result.times[i] = (float)( ( FrameTimes_Ms( (frameTime_t)i ) - bench.startTimes[i] ) / Max( 1, bench.frames ) );
 			}
 			result.tics = (float)( FrameTimes_Tics() - bench.startTics ) / Max( 1, bench.frames );
+			for ( int i = 0; i < RENDERSTEP_COUNT; i++ ) {
+				result.steps[i] = (float)( ( RenderStep_Ms( (renderStep_t)i ) - bench.startSteps[i] ) / Max( 1, bench.frames ) );
+			}
+			int requests;
+			double memoryMs;
+			VK_MemoryRequests( requests, memoryMs, result.memoryHeld );
+			result.memoryRequests = (float)( requests - bench.startRequests ) / Max( 1, bench.frames );
+			result.memoryMs = (float)( memoryMs - bench.startMemoryMs ) / Max( 1, bench.frames );
 			// End of Code Modification - Slow Frame Log
 			R_Stats_End( result.stats, result.passes );
 			result.valid = result.stats.frames > 0;

@@ -131,8 +131,13 @@ bool		R_MD5_TraceGroups( const srfTriangles_t *tri, const idVec3 &start, const i
 				md5TraceCache_t &cache, std::vector<std::pair<float, int>> &groups );
 
 // vk_skin.cpp: 0 = the GPU can't pose, otherwise changes when the pool was made anew
+#ifdef D3_VULKAN
 uint32_t	VK_Skin_Generation( void );
 void		VK_Skin_FreeMesh( md5GpuMesh_t *mesh );
+#else	// dedicated server
+inline uint32_t VK_Skin_Generation( void ) { return 0; }
+inline void VK_Skin_FreeMesh( md5GpuMesh_t * ) {}
+#endif
 // End of Code Modification - GPU Skinning ////////////////////////////////////////////////////////////
 
 #endif /* !__GPUSKINNING_H__ */

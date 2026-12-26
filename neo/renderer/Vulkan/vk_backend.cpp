@@ -2438,8 +2438,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 	if ( vkb.is3D ) {
 		// the GPU-driven passes: scene upload (stage 2), the visibility buffer (stage 3), materials (stage 4)
 		// and lighting (stage 5); the lit image is composited from the frame list below.
+		idStepWatch steps;
+		const double relief = RenderStep_Ms( RENDERSTEP_RELIEF );
 		VK_Graph_Begin();
 		int scenePass = VK_Scene_BuildView( view );
+		steps.Step( RENDERSTEP_SCENE );
+		RenderStep_Add( RENDERSTEP_SCENE, relief - RenderStep_Ms( RENDERSTEP_RELIEF ) );	// timed in there
 		// Code Modification - Vulkan Renderer Stage 3: two phase culling and the visibility buffer raster.
 		VK_VisBuffer_AddPasses( view, scenePass );
 		// End of Code Modification - Vulkan Renderer Stage 3
@@ -2448,11 +2452,14 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// End of Code Modification - Vulkan Renderer Stage 4
 		// Code Modification - Vulkan Renderer Stage 5: the ray tracing world (BLAS builds, TLAS on async
 		// compute), then light tiles, SSDO and deferred lighting with ray traced shadows.
+		steps.Step( RENDERSTEP_LIGHTING );
 		int tlasPass = VK_RT_AddPasses( scenePass );
+		steps.Step( RENDERSTEP_RAYTRACING );
 		VK_Lighting_AddPasses( view, tlasPass );
 		// End of Code Modification - Vulkan Renderer Stage 5
 		// Code Modification - Vulkan Renderer Stage 7b: particles bounce off the ray tracing world (once per
 		// frame, before any view draws them)
+		steps.Step( RENDERSTEP_LIGHTING );
 		VK_Particles_AddPasses( tlasPass );
 		// End of Code Modification - Vulkan Renderer Stage 7b
 		VK_RayQueries_AddPasses( tlasPass );	// Code Modification - GPU Ray Queries: the frame's batch
@@ -2464,10 +2471,12 @@ static void VK_DrawView( const viewDef_t *view ) {
 			VK_Fluid_AddPasses();
 		}
 		// End of Code Modification - GPU Blood Fluid
-		VK_Graph_Execute();
+		steps.Step( RENDERSTEP_EFFECTS );
+		VK_Graph_Execute();		// has steps of its own
 		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
 
 		{
+		idStepWatch composeSteps;
 		vkDetailTimer composeTimer( "depth copy and lit image into the view" );	// Code Modification - Benchmark
 		// Code Modification - Vulkan Renderer Surface Dump: vkDumpSurfaces prints the main view's surfaces
 		const bool dumpSurfaces = vkDumpSurfacesNextView && vkb.historyView;
@@ -2525,6 +2534,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// Code Modification - Vulkan Renderer Stage 4: r_vkShowGBuffer draws the G-buffer over it.
 		VK_Material_DrawDebug( VK_FrameList() );
 		// End of Code Modification - Vulkan Renderer Stage 4
+		composeSteps.Step( RENDERSTEP_SURFACES );
 		}	// Code Modification - Benchmark: composeTimer
 		VK_Fsr_KeepSolidScene( VK_FrameList() );	// Code Modification - FSR Upscaling
 		// Code Modification - Vulkan Renderer Stage 6: lit translucent surfaces get their light interactions
@@ -2536,6 +2546,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		// End of Code Modification - Vulkan Renderer Stage 6
 	}
 
+	idStepWatch surfaceSteps;
 	VK_Glass_BeginView( view, vkb.lit );	// Code Modification - Glass Reflections
 	int processed;
 	{
@@ -2563,6 +2574,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		vkDetailTimer timer( "heat haze and other screen effects" );	// Code Modification - Benchmark
 		VK_DrawShaderPasses( drawSurfs + processed, numDrawSurfs - processed );
 	}
+	surfaceSteps.Step( RENDERSTEP_SURFACES );
 	// Code Modification - Vulkan Renderer Stage 9: temporal upscale, motion blur, exposure, bloom, tone map,
 	// sharpening into the view's area (nothing when the view is not in the post chain)
 	if ( vkb.is3D ) {
@@ -2575,6 +2587,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_SaveSubview( view );
 		VK_SavePortalSky( view );	// Code Modification - Quake 4 Vulkan
 	}
+	surfaceSteps.Step( RENDERSTEP_POST );
 	// End of Code Modification - Vulkan Renderer Mirror Fix
 }
 
@@ -2638,7 +2651,13 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 			case RC_SWAP_BUFFERS:
 				// ImGui's draw data is drawn into the swapchain image by VK_Backend_Present()
 				D3::ImGuiHooks::EndFrame();
-				VK_EndFrame();
+				{	// the waits in it have lines of their own
+					idStepWatch finish;
+					const double waited = VK_GpuWaitMs() + FrameTimes_Ms( FRAMETIME_DISPLAY );
+					VK_EndFrame();
+					finish.Step( RENDERSTEP_FINISH );
+					RenderStep_Add( RENDERSTEP_FINISH, waited - VK_GpuWaitMs() - FrameTimes_Ms( FRAMETIME_DISPLAY ) );
+				}
 				wholeFrame = true;	// Code Modification - Benchmark
 				vkb.draws = 0;
 				break;

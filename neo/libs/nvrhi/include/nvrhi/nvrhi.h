@@ -769,6 +769,7 @@ namespace nvrhi
         bool isDrawIndirectArgs = false;
         bool isAccelStructBuildInput = false;
         bool isAccelStructStorage = false;
+        bool isScratchMemory = false; // Code Modification - dhewm3 Shared Memory Blocks: for building those
         bool isShaderBindingTable = false;
 
         // A dynamic/upload buffer whose contents only live in the current command list

@@ -59,6 +59,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/RenderStats.h"	// Code Modification - Growing Model Memory: R_Stats_VideoMemory
 #include "renderer/VirtualTexture.h"	// Code Modification - Vulkan Renderer Stage 12
 
+#include "framework/FrameTimes.h"
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_vkSceneVertexMB( "r_vkSceneVertexMB", "256", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -2404,7 +2405,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 		vks.lastViewSerial = vkr.frameSerial;
 		VK_ReclaimSlots();
 		VK_RecyclePersistentIds();
+		const double reliefStart = Sys_MillisecondsPrecise();
 		VK_Relief_BeginFrame();	// Code Modification - Texture Relief
+		RenderStep_Add( RENDERSTEP_RELIEF, Sys_MillisecondsPrecise() - reliefStart );
 	}
 	// End of Code Modification - Vulkan Renderer Stage 6
 	vks.occurrences.Clear();
@@ -2745,7 +2748,9 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	}
 	// End of Code Modification - Vulkan Renderer Stage 5
 
+	const double reliefStart = Sys_MillisecondsPrecise();
 	VK_Relief_EndView();	// Code Modification - Texture Relief
+	RenderStep_Add( RENDERSTEP_RELIEF, Sys_MillisecondsPrecise() - reliefStart );
 	VK_PlacePosedGeometry();	// Code Modification - GPU Skinning
 	VK_PlaceFluidGeometry();	// Code Modification - GPU Blood Fluid: behind the posed vertexes
 
