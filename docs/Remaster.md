@@ -93,12 +93,15 @@ places and is thrown away from the blast. The cutting is spread over several fra
 
 The chainsaw cuts instead of tearing (`g_tearCut`). The cut follows the way the blade is moved, or goes on down by itself
 when it is held still, all the way through the body, with solid flesh inside. The two halves bend apart, sag and hang by
-the flesh that still holds them; a body can go on standing like that. A bone that is cut lets the arm, the leg or the
-upper body hang down, and it comes off when the rest is cut. A head or chest cut nearly in two kills. Any damage def
+the flesh that still holds them; a body can go on standing like that. Once the cut is through the bone, or out on the far
+side, the body is severed exactly along the line of the cut, wherever that runs: lengthwise, through the hips, across
+two legs at once. Both sides become bodies of their own with the ragdoll parts they have skin of. The side with the head
+stays the monster itself. Losing the head, a leg or half of the body kills, and so does a deep cut that doesn't go all the
+way. Any damage def
 with `tear_cut 1` cuts the same way.
 
 `g_tearMouse 1` is a test mode: the left mouse button cuts along the crosshair, the right one grabs a body and pulls it
-apart. Monsters stay on their feet there until something comes off. `notarget` keeps them from attacking meanwhile.
+apart. Monsters stay on their feet there until something comes off or a deep cut kills them. `notarget` keeps them from attacking meanwhile.
 
 The idea of small soft blocks with breakable joins follows Tim McGraw's "Mesh Mortal Kombat" (SIGGRAPH Real-Time
 Live 2024); the code is our own. That demo makes the whole character of voxels on the GPU. Here only the torn piece
