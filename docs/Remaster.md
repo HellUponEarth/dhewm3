@@ -236,6 +236,22 @@ guts. `g_guts 0` turns them off.
 The strands are ropes with physics of their own (`Guts.cpp`): only the level stops them, not bodies, and shots pass
 through. Cost: about 0.04 ms of CPU time per moving strand and frame (software test machine), next to nothing at rest.
 
+### Organs (`g_organs`, default 1)
+
+Eight organs, each modelled in 3D: heart, left and right lung, stomach, liver, kidney (a body has two), spleen and
+brain. They come out of the flesh that `g_tear` tears open: heart and lungs out of the chest, the brain out of the head,
+the others out of the belly. A bigger hole lets more out, three at a time at most, and every body has each of them only
+once, also when it is torn in two. Heart and brain only come out of the dead.
+
+An organ squeezes out of the hole, swings on its blood vessel or windpipe, and slips off sooner or later, or when
+something pulls. It is soft, leaks blood for a few seconds and lies there as long as the body does. A lung loses its air,
+a heart beats on for nine seconds and squirts. Size follows the monster. Organs of bodies with green blood are green, and
+what has no blood (Lost Souls) has no organs. `g_organsMax` (40) is how many can lie in a level, then the oldest goes.
+
+`"organs" "0"` in a monster's def turns them off for it. `organTest [name]` (cheat) throws one of each, or the one named.
+Code: `neo/game/Organs.cpp`, the same file in `neo/d3xp`. Models, materials and textures are our own work, made by
+`tools/models/organs/build.py` from the shapes in `shapes.py`; without the pack nothing comes out.
+
 With `g_burnAllEnemies 1` every dead enemy whose def does not already burn away (zombies, soldiers)
 runs the demons' preBurn / burn / remove sequence after `g_burnAwayDelay` (2.5) seconds, with the
 imp's burn particles. The tool gives their materials (and the zombie heads') the imp's two `parm7`

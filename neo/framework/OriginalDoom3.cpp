@@ -55,6 +55,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_tear", "0" },	// Code Modification - Flesh Tearing
 	{ "g_guts", "0" },
 	{ "g_goreSounds", "0" },	// Code Modification - Gore Sounds
+	{ "g_organs", "0" },
 	{ "g_bloodKinds", "0" },	// spiders with green blood, lost souls without
 	{ "g_keepCorpses", "0" },
 	{ "g_burnAllEnemies", "0" },

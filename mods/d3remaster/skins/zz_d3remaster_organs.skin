@@ -1,0 +1,26 @@
+// The organs of monsters with green blood, written by tools/models/organs/build.py ( CC BY-NC-SA 4.0 )
+
+skin d3remaster/organs/green_heart {
+	d3remaster/organs/heart		d3remaster/organs/heart_green
+}
+skin d3remaster/organs/green_lung_left {
+	d3remaster/organs/lung_left		d3remaster/organs/lung_left_green
+}
+skin d3remaster/organs/green_lung_right {
+	d3remaster/organs/lung_right		d3remaster/organs/lung_right_green
+}
+skin d3remaster/organs/green_stomach {
+	d3remaster/organs/stomach		d3remaster/organs/stomach_green
+}
+skin d3remaster/organs/green_liver {
+	d3remaster/organs/liver		d3remaster/organs/liver_green
+}
+skin d3remaster/organs/green_kidney {
+	d3remaster/organs/kidney		d3remaster/organs/kidney_green
+}
+skin d3remaster/organs/green_spleen {
+	d3remaster/organs/spleen		d3remaster/organs/spleen_green
+}
+skin d3remaster/organs/green_brain {
+	d3remaster/organs/brain		d3remaster/organs/brain_green
+}

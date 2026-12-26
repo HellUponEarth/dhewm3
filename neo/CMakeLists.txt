@@ -1111,6 +1111,7 @@ set(src_game
 	game/Slash.cpp	# Code Modification - Deep Cuts
 	game/Flesh.cpp	# Code Modification - Flesh Tearing
 	game/Guts.cpp	# Code Modification - Guts
+	game/Organs.cpp	# Code Modification - Organs
 	game/Bleeding.cpp	# Code Modification - Bleed Damage
 	game/GoreSounds.cpp	# Code Modification - Gore Sounds
 	game/RemasterHud.cpp	# Code Modification - Remaster HUD
@@ -1203,6 +1204,7 @@ set(src_d3xp
 	d3xp/Slash.cpp	# Code Modification - Deep Cuts
 	d3xp/Flesh.cpp	# Code Modification - Flesh Tearing
 	d3xp/Guts.cpp	# Code Modification - Guts
+	d3xp/Organs.cpp	# Code Modification - Organs
 	d3xp/Bleeding.cpp	# Code Modification - Bleed Damage
 	d3xp/GoreSounds.cpp	# Code Modification - Gore Sounds
 	d3xp/RemasterHud.cpp	# Code Modification - Remaster HUD

@@ -2493,6 +2493,8 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_goreSoundVolume", "Gore Sound Volume (decibels, 0 = normal)", OT_FLOAT, -30.0f, 12.0f ),
 	CVarOption( "g_gurgleChance", "How Many Dying Monsters Gurgle (0 = none, 1 = all)", OT_FLOAT, 0.0f, 1.0f ),
 	// End of Code Modification - Gore Sounds
+	CVarOption( "g_organs", "Organs Slip Out of Torn Bodies", OT_BOOL ),	// Code Modification - Organs
+	CVarOption( "g_organsMax", "Most Organs Lying Around", OT_INT, 0, 200 ),	// Code Modification - Organs
 	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
