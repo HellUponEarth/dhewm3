@@ -80,22 +80,6 @@ static struct {
 	uint64_t				surfaceSerial;	// last frame a virtual textured surface was in the scene
 } vkvt;
 
-static nvrhi::BufferHandle VK_VT_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool uav, bool readback ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = readback ? 0 : stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = uav;
-	if ( readback ) {
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-	} else {
-		desc.initialState = uav ? nvrhi::ResourceStates::UnorderedAccess : nvrhi::ResourceStates::ShaderResource;
-	}
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 void VK_VT_Init( void ) {
 	memset( vkvt.base, 0, sizeof( vkvt.base ) );
 	memset( vkvt.count, 0, sizeof( vkvt.count ) );
@@ -104,9 +88,9 @@ void VK_VT_Init( void ) {
 	vkvt.dirtyFirst = 0;
 	vkvt.dirtyEnd = 1;
 	// placeholders so the material pass always has something bound
-	vkvt.table = VK_VT_CreateBuffer( "virtual texture page tables", 8, 8, false, false );
+	vkvt.table = VK_CreateBuffer( "virtual texture page tables", 8, 8, false );
 	vkvt.feedbackCapacity = 1;
-	vkvt.feedback = VK_VT_CreateBuffer( "virtual texture feedback", 4, 4, true, false );
+	vkvt.feedback = VK_CreateBuffer( "virtual texture feedback", 4, 4, true, nvrhi::ResourceStates::UnorderedAccess );
 	for ( int i = 0; i < VK_VT_SLOTS; i++ ) {
 		vkvt.slots[i].readback = nullptr;
 		vkvt.slots[i].capacity = 0;
@@ -176,7 +160,7 @@ bool VK_VT_CreateTable( int index, int numEntries ) {
 		while ( capacity < end ) {
 			capacity *= 2;
 		}
-		nvrhi::BufferHandle table = VK_VT_CreateBuffer( "virtual texture page tables", (uint64_t)capacity * 8, 8, false, false );
+		nvrhi::BufferHandle table = VK_CreateBuffer( "virtual texture page tables", (uint64_t)capacity * 8, 8, false );
 		if ( !table ) {
 			return false;
 		}
@@ -316,7 +300,7 @@ void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTV
 	const int fh = Max( 1, ( renderHeight + scale - 1 ) / scale );
 	const uint32_t texels = (uint32_t)( fw * fh );
 	if ( vkvt.feedbackCapacity < texels ) {
-		nvrhi::BufferHandle feedback = VK_VT_CreateBuffer( "virtual texture feedback", (uint64_t)texels * 4, 4, true, false );
+		nvrhi::BufferHandle feedback = VK_CreateBuffer( "virtual texture feedback", (uint64_t)texels * 4, 4, true, nvrhi::ResourceStates::UnorderedAccess );
 		if ( !feedback ) {
 			return;
 		}
@@ -325,7 +309,7 @@ void VK_VT_BeginView( bool historyView, int renderWidth, int renderHeight, vkVTV
 	}
 	vkVTSlot_t &s = vkvt.slots[slot];
 	if ( s.capacity < texels ) {
-		s.readback = VK_VT_CreateBuffer( "virtual texture feedback readback", (uint64_t)texels * 4, 0, false, true );
+		s.readback = VK_CreateReadback( "virtual texture feedback readback", (uint64_t)texels * 4 );
 		s.capacity = s.readback ? texels : 0;
 		if ( !s.capacity ) {
 			return;

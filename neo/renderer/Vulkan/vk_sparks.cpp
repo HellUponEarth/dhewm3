@@ -133,7 +133,7 @@ static struct {
 	nvrhi::BufferHandle				records, vertexes, indexes;
 	uint32_t						capacity;
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 
 	// front end
 	std::mutex						lock;
@@ -291,52 +291,35 @@ void VK_Sparks_Init( void ) {
 	vksp.initialized = false;
 	vksp.capacity = 0;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.drawSerial = 0;
 	vksp.drawCount = 0;
 	vksp.frontFrame = -1;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "spark_sim.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader spark_sim.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "spark_sim.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vksp.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vksp.layout ).addBindingLayout( VK_BindlessLayout() );
-	vksp.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vksp.pipeline = VK_CreateComputePipeline( cs, vksp.layout, true );
 	if ( !vksp.pipeline ) {
 		common->Warning( "Vulkan: the spark pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkSparkConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "spark constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vksp.constants = vkr.device->createBuffer( cb );
+	vksp.constants = VK_CreateConstants( "spark constants", sizeof( vkSparkConstants_t ) );
 	vksp.initialized = vksp.constants != nullptr;
 }
 
 void VK_Sparks_Shutdown( void ) {
 	vksp.initialized = false;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.pipeline = nullptr;
 	vksp.layout = nullptr;
 	vksp.constants = vksp.records = vksp.vertexes = vksp.indexes = nullptr;
@@ -372,27 +355,13 @@ static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 		vksp.capacity = capacity;
 		vksp.set = nullptr;
 	}
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), vksp.records.Get() };
-	if ( !vksp.set || memcmp( key, vksp.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc d;
-		nvrhi::IBuffer *scene[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
-		vksp.set = vkr.device->createBindingSet( d, vksp.layout );
-		memcpy( vksp.setKey, key, sizeof( key ) );
-	}
-	return vksp.set != nullptr;
+	nvrhi::BindingSetDesc d;
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
+	return VK_KeepSet( vksp.set, vksp.setDesc, d, vksp.layout ) != NULL;
 }
 
 static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {

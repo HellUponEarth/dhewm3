@@ -337,9 +337,7 @@ void VK_Backend_Init( void ) {
 
 	nvrhi::BindingSetDesc stageSet;
 	stageSet.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkb.stageCB ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		stageSet.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( stageSet );
 	vkb.stageSet = device->createBindingSet( stageSet, vkb.stageLayout );
 
 	nvrhi::BindingLayoutDesc blitLayout;

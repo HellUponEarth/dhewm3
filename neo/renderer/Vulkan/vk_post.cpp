@@ -408,39 +408,11 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
-// the binding layout from a set description: only the slots and types matter (as in vk_reflections.cpp)
-static nvrhi::BindingLayoutDesc VK_Post_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		nvrhi::BindingLayoutItem li = {};
-		li.slot = item.slot;
-		li.type = item.type;
-		li.size = 1;
-		desc.addItem( li );
-	}
-	return desc;
-}
-
 static nvrhi::IBindingSet *VK_Post_Set( int pass, int level ) {
 	vkPostPass_t &p = vkpp.passes[pass];
 	nvrhi::BindingSetDesc desc;
 	VK_Post_Fill( pass, level, desc );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
-			return NULL;
-		}
-	}
-	if ( !p.sets[level] || p.setDescs[level] != desc ) {
-		p.sets[level] = vkr.device->createBindingSet( desc, p.layout );
-		p.setDescs[level] = desc;
-	}
-	return p.sets[level];
+	return VK_KeepSet( p.sets[level], p.setDescs[level], desc, p.layout );
 }
 
 static void VK_Post_ForgetSets( void ) {
@@ -462,25 +434,16 @@ static void VK_Post_ForgetSets( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Post_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
 static void VK_Post_SetupPass( int index, const char *shader, int pushBytes ) {
 	vkPostPass_t &pass = vkpp.passes[index];
 	pass.shader = shader;
 	pass.pushBytes = pushBytes;
-	nvrhi::ShaderHandle cs = VK_Post_Shader( shader, nvrhi::ShaderType::Compute );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
 	// the layout comes from a description of the set (resources may not exist yet: only slots and types count)
 	nvrhi::BindingSetDesc probe;
 	VK_Post_Fill( index, 1, probe );
-	pass.layout = vkr.device->createBindingLayout( VK_Post_LayoutFromSet( probe, nvrhi::ShaderType::Compute ) );
-	pass.pipeline = cs ? vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( cs ).addBindingLayout( pass.layout ) ) : nullptr;
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout );
 }
 
 void VK_Post_Init( void ) {
@@ -558,12 +521,12 @@ void VK_Post_Init( void ) {
 		}
 	}
 
-	vkpp.finalVS = VK_Post_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	vkpp.finalPS = VK_Post_Shader( "post_final.frag", nvrhi::ShaderType::Pixel );
+	vkpp.finalVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkpp.finalPS = VK_LoadShader( "post_final.frag", nvrhi::ShaderType::Pixel );
 	nvrhi::BindingSetDesc probe;
 	probe.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	probe.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, NULL ) );
-	vkpp.finalLayout = vkr.device->createBindingLayout( VK_Post_LayoutFromSet( probe, nvrhi::ShaderType::Pixel ) );
+	vkpp.finalLayout = VK_LayoutFromSet( probe, nvrhi::ShaderType::Pixel );
 	if ( !vkpp.finalVS || !vkpp.finalPS || !vkpp.finalLayout ) {
 		common->Warning( "Vulkan: post_final.frag failed, post-processing is off" );
 		return;
@@ -599,29 +562,16 @@ void VK_Post_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_Post_Texture( const char *name, int width, int height, int mips ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.mipLevels = mips;
-	desc.format = nvrhi::Format::RGBA16_FLOAT;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
 static void VK_Post_EnsureTargets( void ) {
 	if ( vkpp.history[0] && vkpp.targetWidth == vkr.width && vkpp.targetHeight == vkr.height ) {
 		return;
 	}
-	vkpp.history[0] = VK_Post_Texture( "post history 0", vkr.width, vkr.height, 1 );
-	vkpp.history[1] = VK_Post_Texture( "post history 1", vkr.width, vkr.height, 1 );
-	vkpp.blurred = VK_Post_Texture( "motion blur", vkr.width, vkr.height, 1 );
-	vkpp.toned = VK_Post_Texture( "tone mapped", vkr.width, vkr.height, 1 );
-	vkpp.bloomDown = VK_Post_Texture( "bloom down", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, VK_POST_BLOOM_MIPS );
-	vkpp.bloomUp = VK_Post_Texture( "bloom up", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, VK_POST_BLOOM_MIPS );
+	vkpp.history[0] = VK_CreateImage( "post history 0", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.history[1] = VK_CreateImage( "post history 1", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.blurred = VK_CreateImage( "motion blur", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.toned = VK_CreateImage( "tone mapped", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.bloomDown = VK_CreateImage( "bloom down", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA16_FLOAT, VK_POST_BLOOM_MIPS );
+	vkpp.bloomUp = VK_CreateImage( "bloom up", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA16_FLOAT, VK_POST_BLOOM_MIPS );
 	vkpp.targetWidth = vkr.width;
 	vkpp.targetHeight = vkr.height;
 	vkpp.haveHistory = false;
@@ -633,16 +583,16 @@ static void VK_Post_EnsureTargets( void ) {
 static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
-		vkpp.dofHalf = VK_Post_Texture( "dof half", halfW, halfH, 1 );
-		vkpp.dofBlur = VK_Post_Texture( "dof bokeh", halfW, halfH, 1 );
-		vkpp.dofOut = VK_Post_Texture( "dof", vkr.width, vkr.height, 1 );
+		vkpp.dofHalf = VK_CreateImage( "dof half", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.dofBlur = VK_CreateImage( "dof bokeh", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.dofOut = VK_CreateImage( "dof", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	}
 	if ( shafts && !vkpp.shafts ) {
-		vkpp.shaftMask = VK_Post_Texture( "god ray mask", halfW, halfH, 1 );
-		vkpp.shafts = VK_Post_Texture( "god rays", halfW, halfH, 1 );
+		vkpp.shaftMask = VK_CreateImage( "god ray mask", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.shafts = VK_CreateImage( "god rays", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
 	}
 	if ( edgeAA && !vkpp.edgeOut ) {
-		vkpp.edgeOut = VK_Post_Texture( "edge aa", vkr.width, vkr.height, 1 );
+		vkpp.edgeOut = VK_CreateImage( "edge aa", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	}
 }
 

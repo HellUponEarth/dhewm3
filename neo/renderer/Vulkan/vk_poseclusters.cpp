@@ -127,7 +127,7 @@ static struct {
 	nvrhi::ComputePipelineHandle	pipeline;
 	nvrhi::BufferHandle				bounds, jobs, chunks;
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[7];
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 
 	std::unordered_map<uint64_t, vkPoseMesh_t>	meshes;		// ( mesh id, level )
 	std::unordered_map<uint64_t, vkPoseKept_t>	kept;		// the key of the kept pose
@@ -184,22 +184,18 @@ static void VK_PoseClusters_StopThread( void ) {
 
 void VK_PoseClusters_Init( void ) {
 	vkpc.initialized = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "pose_clusters.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader pose_clusters.comp is missing" );
+	vkpc.shader = VK_LoadShader( "pose_clusters.comp" );
+	if ( !vkpc.shader ) {
 		return;
 	}
-	vkpc.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	for ( int i = 0; i < 6; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
 	}
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPosePush_t ) ) );
 	vkpc.layout = vkr.device->createBindingLayout( layout );
-	vkpc.pipeline = vkpc.shader ? vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkpc.shader ).addBindingLayout( vkpc.layout ) ) : nullptr;
+	vkpc.pipeline = VK_CreateComputePipeline( vkpc.shader, vkpc.layout );
 	if ( !vkpc.pipeline ) {
 		common->Warning( "Vulkan: the posed cluster pipeline failed" );
 		return;
@@ -306,14 +302,7 @@ void VK_PoseClusters_BeginView( void ) {
 	// a larger buffer starts empty, before any surface of the view has asked for its bounds
 	if ( vkpc.missing > 0 && vkpc.capacity < VKPC_MAX_BOUNDS ) {
 		const uint32_t capacity = Min( Max( vkpc.capacity * 2, vkpc.capacity + vkpc.missing + 4096 ), VKPC_MAX_BOUNDS );
-		nvrhi::BufferDesc desc;
-		desc.byteSize = (uint64_t)capacity * sizeof( vkPoseBounds_t );
-		desc.structStride = sizeof( vkPoseBounds_t );
-		desc.debugName = "posed cluster bounds";
-		desc.canHaveUAVs = true;
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-		nvrhi::BufferHandle bounds = vkr.device->createBuffer( desc );
+		nvrhi::BufferHandle bounds = VK_CreateBuffer( "posed cluster bounds", (uint64_t)capacity * sizeof( vkPoseBounds_t ), sizeof( vkPoseBounds_t ), true );
 		if ( bounds ) {
 			vkpc.bounds = bounds;
 			vkpc.capacity = capacity;
@@ -409,13 +398,7 @@ static void VK_PoseClusters_EnsureBuffer( nvrhi::BufferHandle &buffer, const cha
 	if ( buffer && buffer->getDesc().byteSize >= bytes ) {
 		return;
 	}
-	nvrhi::BufferDesc desc;
-	desc.byteSize = Max( bytes + bytes / 2, (uint64_t)16384 ) / stride * stride;
-	desc.structStride = stride;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	buffer = vkr.device->createBuffer( desc );
+	buffer = VK_CreateBuffer( name, Max( bytes + bytes / 2, (uint64_t)16384 ) / stride * stride, stride, false );
 }
 
 // the culling shader binds it in every frame, so there is one even if nothing animated was ever in view
@@ -434,16 +417,14 @@ void VK_PoseClusters_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	VK_PoseClusters_EnsureBuffer( vkpc.jobs, "posed cluster jobs", vkpc.viewJobs.size() * sizeof( vkPoseJob_t ), sizeof( vkPoseJob_t ) );
 	VK_PoseClusters_EnsureBuffer( vkpc.chunks, "posed cluster chunks", vkpc.viewChunks.size() * sizeof( vkPoseChunk_t ), sizeof( vkPoseChunk_t ) );
 	nvrhi::IBuffer *buffers[6] = { vkpc.jobs, vkpc.chunks, VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(), dynamicVertices };
-	const void *key[7] = { buffers[0], buffers[1], buffers[2], buffers[3], buffers[4], buffers[5], vkpc.bounds.Get() };
-	if ( !vkpc.set || memcmp( key, vkpc.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		for ( int i = 0; i < 6; i++ ) {
-			desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, buffers[i] ) );
-		}
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkpc.bounds ) );
-		desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPosePush_t ) ) );
-		vkpc.set = vkr.device->createBindingSet( desc, vkpc.layout );
-		memcpy( vkpc.setKey, key, sizeof( key ) );
+	nvrhi::BindingSetDesc desc;
+	for ( int i = 0; i < 6; i++ ) {
+		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, buffers[i] ) );
+	}
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkpc.bounds ) );
+	desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPosePush_t ) ) );
+	if ( !VK_KeepSet( vkpc.set, vkpc.setDesc, desc, vkpc.layout ) ) {
+		return;
 	}
 	vkpc.ready = true;
 	for ( size_t i = 0; i < vkpc.viewCommits.size(); i++ ) {

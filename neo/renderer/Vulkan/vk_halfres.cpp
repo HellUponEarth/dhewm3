@@ -72,16 +72,6 @@ void VK_HalfRes_Shutdown( void ) {
 	vkhr.failed = false;
 }
 
-static nvrhi::ShaderHandle VK_HalfRes_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		return nullptr;
-	}
-	nvrhi::ShaderDesc desc;
-	desc.setShaderType( type ).setDebugName( name ).setEntryName( "main" );
-	return vkr.device->createShader( desc, bin->code, bin->size );
-}
-
 static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char *name, const nvrhi::Color &clear ) {
 	nvrhi::TextureDesc desc;
 	desc.width = ( vkr.width + 1 ) / 2;
@@ -97,8 +87,8 @@ static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char
 
 static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &info ) {
 	nvrhi::GraphicsPipelineDesc desc;
-	desc.VS = VK_HalfRes_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	desc.PS = VK_HalfRes_Shader( fragment, nvrhi::ShaderType::Pixel );
+	desc.VS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	desc.PS = VK_LoadShader( fragment, nvrhi::ShaderType::Pixel );
 	desc.primType = nvrhi::PrimitiveType::TriangleList;
 	desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 	desc.renderState.rasterState.setCullNone().setScissorEnable( true );

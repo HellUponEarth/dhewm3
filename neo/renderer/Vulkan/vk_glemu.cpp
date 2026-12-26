@@ -774,23 +774,17 @@ static struct {
 
 static void VK_Compress_Init( void ) {
 	vkCompress.ready = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "bc_compress.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader bc_compress.comp is missing, textures stay uncompressed" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "bc_compress.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompressPush_t ) ) );
 	vkCompress.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vkCompress.layout );
-	vkCompress.pipeline = cs && vkCompress.layout ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkCompress.pipeline = VK_CreateComputePipeline( cs, vkCompress.layout );
 	nvrhi::TextureDesc d;
 	d.width = d.height = 1;
 	d.isUAV = true;

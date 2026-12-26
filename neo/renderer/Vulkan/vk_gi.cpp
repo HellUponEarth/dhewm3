@@ -382,19 +382,11 @@ static void VK_GI_Constants( nvrhi::BindingSetDesc &d ) {
 
 // the ray tracing world (instances, geometry, TLAS), the samplers and optionally the surface records
 static void VK_GI_SceneItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas, bool surfaces ) {
-	nvrhi::IBuffer *scene[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
+	VK_AddSceneItems( d, tlas );
 	if ( surfaces ) {
 		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, VK_Scene_Surfaces() ) );
 	}
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( d );
 }
 
 static void VK_GI_VolumeItems( nvrhi::BindingSetDesc &d ) {
@@ -625,9 +617,7 @@ static void VK_GI_FillSpIntegrate( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelSt
 	VK_GI_Constants( d );
 	VK_GI_SurfaceItems( d );
 	VK_GI_VolumeItems( d );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( d );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 23, vkgi.spProbes ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 24, vkgi.spTiles ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 25, vkgi.spSH ) );
@@ -681,36 +671,6 @@ static bool VK_GI_PassNeeded( int pass ) {
 	}
 }
 
-// the layout that matches a binding set description: one item per slot and type, arrays sized by the
-// highest array element
-static nvrhi::BindingLayoutDesc VK_GI_LayoutFromSet( const nvrhi::BindingSetDesc &set ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		bool found = false;
-		for ( nvrhi::BindingLayoutItem &existing : desc.bindings ) {
-			if ( existing.slot == item.slot && existing.type == item.type ) {
-				existing.setSize( Max( (uint32_t)existing.size, item.arrayElement + 1 ) );
-				found = true;
-				break;
-			}
-		}
-		if ( !found ) {
-			nvrhi::BindingLayoutItem li = {};
-			li.slot = item.slot;
-			li.type = item.type;
-			li.size = (uint16_t)( item.arrayElement + 1 );
-			desc.addItem( li );
-		}
-	}
-	return desc;
-}
-
 // the binding set of a pass for a TLAS, made once per resource change
 static nvrhi::IBindingSet *VK_GI_Set( int index, nvrhi::rt::IAccelStruct *tlas ) {
 	vkGIPass_t &pass = vkgi.passes[index];
@@ -759,27 +719,18 @@ static void VK_GI_SetupPass( int index, const char *shader, vkGIFill_t fill, boo
 	pass.shader = shader;
 	pass.fill = fill;
 	pass.bindless = bindless;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", shader );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 	// the layout comes from the set description with no resources yet: only the slots and types matter
 	nvrhi::BindingSetDesc probe;
 	fill( probe, NULL );
-	pass.layout = vkr.device->createBindingLayout( VK_GI_LayoutFromSet( probe ) );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( pass.layout );
-	if ( bindless ) {
-		desc.addBindingLayout( VK_BindlessLayout() );
-	}
-	pass.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
 // defined with the other resources below
-static nvrhi::TextureHandle VK_GI_Texture( const char *name, int width, int height, int depth, nvrhi::Format format );
-static nvrhi::BufferHandle VK_GI_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool indirectArgs );
 
 void VK_GI_Init( void ) {
 	memset( vkgi.setKey, 0, sizeof( vkgi.setKey ) );
@@ -820,15 +771,9 @@ void VK_GI_Init( void ) {
 	vkgi.referenceFrames = 0;
 	vkgi.trackedLights.clear();
 
-	nvrhi::BufferDesc desc;
-	desc.byteSize = sizeof( vkGIConstants_t );
-	desc.isConstantBuffer = true;
-	desc.debugName = "GI constants";
-	desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	desc.keepInitialState = true;
-	vkgi.constants = vkr.device->createBuffer( desc );
-	vkgi.particlePoints = VK_GI_Buffer( "particle light places", VK_GI_MAX_PARTICLE_LIGHTS * sizeof( idVec4 ), sizeof( idVec4 ), false );
-	vkgi.particleLight = VK_GI_Texture( "particle light", VK_GI_MAX_PARTICLE_LIGHTS, 1, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.constants = VK_CreateConstants( "GI constants", sizeof( vkGIConstants_t ) );
+	vkgi.particlePoints = VK_CreateBuffer( "particle light places", VK_GI_MAX_PARTICLE_LIGHTS * sizeof( idVec4 ), sizeof( idVec4 ), true );
+	vkgi.particleLight = VK_CreateImage( "particle light", VK_GI_MAX_PARTICLE_LIGHTS, 1, nvrhi::Format::RGBA16_FLOAT );
 	vkgi.particlePlaces.clear();
 	vkgi.particleIndex.clear();
 	vkgi.particleView = NULL;
@@ -916,32 +861,6 @@ void VK_GI_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_GI_Texture( const char *name, int width, int height, int depth, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.depth = Max( depth, 1 );
-	desc.dimension = depth > 1 ? nvrhi::TextureDimension::Texture3D : nvrhi::TextureDimension::Texture2D;
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
-static nvrhi::BufferHandle VK_GI_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool indirectArgs = false ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = Max( bytes, (uint64_t)stride );
-	desc.structStride = stride;
-	desc.canHaveUAVs = true;
-	desc.isDrawIndirectArgs = indirectArgs;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 static uint32_t VK_GI_PowerOfTwo( int value, uint32_t minimum ) {
 	uint32_t v = minimum;
 	while ( v < (uint32_t)value && v < ( 1u << 24 ) ) {
@@ -967,15 +886,15 @@ void VK_GI_EnsureTargets( void ) {
 		static const char *names[3] = { "GI SH red", "GI SH green", "GI SH blue" };
 		static const char *historyNames[3] = { "GI history red", "GI history green", "GI history blue" };
 		for ( int i = 0; i < 3; i++ ) {
-			vkgi.gatherA[i] = VK_GI_Texture( "GI gather", gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
-			vkgi.gatherB[i] = VK_GI_Texture( "GI gather blurred", gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
-			vkgi.irradiance[i] = VK_GI_Texture( names[i], gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
-			vkgi.history[i] = VK_GI_Texture( historyNames[i], gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
+			vkgi.gatherA[i] = VK_CreateImage( "GI gather", gw, gh, nvrhi::Format::RGBA16_FLOAT );
+			vkgi.gatherB[i] = VK_CreateImage( "GI gather blurred", gw, gh, nvrhi::Format::RGBA16_FLOAT );
+			vkgi.irradiance[i] = VK_CreateImage( names[i], gw, gh, nvrhi::Format::RGBA16_FLOAT );
+			vkgi.history[i] = VK_CreateImage( historyNames[i], gw, gh, nvrhi::Format::RGBA16_FLOAT );
 		}
-		vkgi.guide = VK_GI_Texture( "GI gather guide", gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
-		vkgi.historyGuide = VK_GI_Texture( "GI history guide", gw, gh, 1, nvrhi::Format::RGBA16_FLOAT );
-		vkgi.count = VK_GI_Texture( "GI frames", gw, gh, 1, nvrhi::Format::R16_FLOAT );
-		vkgi.historyCount = VK_GI_Texture( "GI history frames", gw, gh, 1, nvrhi::Format::R16_FLOAT );
+		vkgi.guide = VK_CreateImage( "GI gather guide", gw, gh, nvrhi::Format::RGBA16_FLOAT );
+		vkgi.historyGuide = VK_CreateImage( "GI history guide", gw, gh, nvrhi::Format::RGBA16_FLOAT );
+		vkgi.count = VK_CreateImage( "GI frames", gw, gh, nvrhi::Format::R16_FLOAT );
+		vkgi.historyCount = VK_CreateImage( "GI history frames", gw, gh, nvrhi::Format::R16_FLOAT );
 		vkgi.haveHistory = false;
 	}
 	int fx = r_vkFogGridWidth.GetInteger(), fy = r_vkFogGridHeight.GetInteger(), fz = r_vkFogSlices.GetInteger();
@@ -983,9 +902,9 @@ void VK_GI_EnsureTargets( void ) {
 		vkgi.fogSize[0] = fx;
 		vkgi.fogSize[1] = fy;
 		vkgi.fogSize[2] = fz;
-		vkgi.froxels = VK_GI_Texture( "fog froxels", fx, fy, fz, nvrhi::Format::RGBA16_FLOAT );
-		vkgi.froxelHistory = VK_GI_Texture( "fog froxel history", fx, fy, fz, nvrhi::Format::RGBA16_FLOAT );
-		vkgi.fogVolume = VK_GI_Texture( "fog integrated", fx, fy, fz, nvrhi::Format::RGBA16_FLOAT );
+		vkgi.froxels = VK_CreateImage( "fog froxels", fx, fy, nvrhi::Format::RGBA16_FLOAT, 1, fz );
+		vkgi.froxelHistory = VK_CreateImage( "fog froxel history", fx, fy, nvrhi::Format::RGBA16_FLOAT, 1, fz );
+		vkgi.fogVolume = VK_CreateImage( "fog integrated", fx, fy, nvrhi::Format::RGBA16_FLOAT, 1, fz );
 		vkgi.haveFogHistory = false;
 	}
 }
@@ -993,7 +912,7 @@ void VK_GI_EnsureTargets( void ) {
 static void VK_GI_EnsureWorld( int numLights ) {
 	if ( !vkgi.lightBounds || vkgi.boundsCapacity < (uint32_t)numLights ) {
 		vkgi.boundsCapacity = Max( 64u, (uint32_t)numLights * 2 );
-		vkgi.lightBounds = VK_GI_Buffer( "light bounds", (uint64_t)vkgi.boundsCapacity * sizeof( vkLightBounds_t ), sizeof( vkLightBounds_t ) );
+		vkgi.lightBounds = VK_CreateBuffer( "light bounds", (uint64_t)vkgi.boundsCapacity * sizeof( vkLightBounds_t ), sizeof( vkLightBounds_t ), true );
 	}
 	int gridCascades = r_vkGIGridCascades.GetInteger();
 	int gridLights = r_vkGIGridLights.GetInteger();
@@ -1002,18 +921,18 @@ static void VK_GI_EnsureWorld( int numLights ) {
 		vkgi.gridLights = gridLights;
 		uint64_t cells = (uint64_t)gridCascades * VK_GI_GRID * VK_GI_GRID * VK_GI_GRID;
 		// + a number per cell, the lights of the surroundings (light_grid.comp)
-		vkgi.grid = VK_GI_Buffer( "light grid", cells * ( gridLights + 2 ) * sizeof( uint32_t ), sizeof( uint32_t ) );
+		vkgi.grid = VK_CreateBuffer( "light grid", cells * ( gridLights + 2 ) * sizeof( uint32_t ), sizeof( uint32_t ), true );
 	}
 	int cascades = r_vkGIProbeCascades.GetInteger();
 	if ( !vkgi.probeIrradiance || vkgi.probeCascades != cascades ) {
 		vkgi.probeCascades = cascades;
 		int atlasW = VK_GI_PROBES * VK_GI_PROBES * VK_GI_PROBE_TILE;
 		int atlasH = VK_GI_PROBES * cascades * VK_GI_PROBE_TILE;
-		vkgi.probeIrradiance = VK_GI_Texture( "GI probe irradiance", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
-		vkgi.probeVisibility = VK_GI_Texture( "GI probe visibility", atlasW, atlasH, 1, nvrhi::Format::RG16_FLOAT );
+		vkgi.probeIrradiance = VK_CreateImage( "GI probe irradiance", atlasW, atlasH, nvrhi::Format::RGBA16_FLOAT );
+		vkgi.probeVisibility = VK_CreateImage( "GI probe visibility", atlasW, atlasH, nvrhi::Format::RG16_FLOAT );
 		uint64_t probes = (uint64_t)cascades * VK_GI_PROBES * VK_GI_PROBES * VK_GI_PROBES;
-		vkgi.probeStates = VK_GI_Buffer( "GI probe states", probes * 16, 16 );
-		vkgi.probeRays = VK_GI_Buffer( "GI probe rays", probes * 64 * 16, 16 );
+		vkgi.probeStates = VK_CreateBuffer( "GI probe states", probes * 16, 16, true );
+		vkgi.probeRays = VK_CreateBuffer( "GI probe rays", probes * 64 * 16, 16, true );
 		vkgi.nextCascade = 0;
 		vkgi.cascadeUpdates = 0;
 		vkgi.clearWorld = true;
@@ -1023,11 +942,11 @@ static void VK_GI_EnsureWorld( int numLights ) {
 	if ( !vkgi.cacheKeys || vkgi.cacheCapacity != capacity || vkgi.requestCapacity != requests ) {
 		vkgi.cacheCapacity = capacity;
 		vkgi.requestCapacity = requests;
-		vkgi.cacheKeys = VK_GI_Buffer( "GI cache keys", (uint64_t)capacity * 4, 4 );
-		vkgi.cacheEntries = VK_GI_Buffer( "GI cache entries", (uint64_t)capacity * VK_GI_CACHE_ENTRY, VK_GI_CACHE_ENTRY );
-		vkgi.cacheRequests = VK_GI_Buffer( "GI cache requests", (uint64_t)requests * 4, 4 );
-		vkgi.cacheCounter = VK_GI_Buffer( "GI cache counter", 16, 4 );
-		vkgi.cacheArgs = VK_GI_Buffer( "GI cache shading arguments", 16, 4, true );
+		vkgi.cacheKeys = VK_CreateBuffer( "GI cache keys", (uint64_t)capacity * 4, 4, true );
+		vkgi.cacheEntries = VK_CreateBuffer( "GI cache entries", (uint64_t)capacity * VK_GI_CACHE_ENTRY, VK_GI_CACHE_ENTRY, true );
+		vkgi.cacheRequests = VK_CreateBuffer( "GI cache requests", (uint64_t)requests * 4, 4, true );
+		vkgi.cacheCounter = VK_CreateBuffer( "GI cache counter", 16, 4, true );
+		vkgi.cacheArgs = VK_CreateIndirectArgs( "GI cache shading arguments", 16, nvrhi::ResourceStates::ShaderResource );
 		vkgi.clearWorld = true;
 	}
 }
@@ -1064,9 +983,9 @@ static void VK_GI_EnsureProbes( void ) {
 		vkgi.spRays = vkgi.spWorldList = vkgi.spWorldArgs = nullptr;
 	} else if ( !vkgi.spRays || vkgi.spRays->getDesc().byteSize != (uint64_t)tilesX * rows * 64 * 16 ) {
 		// 12 + 3 MB at 1080p
-		vkgi.spRays = VK_GI_Buffer( "screen probe rays", (uint64_t)tilesX * rows * 64 * 16, 16 );
-		vkgi.spWorldList = VK_GI_Buffer( "screen probe rays in the world", (uint64_t)tilesX * rows * 64 * 4, 4 );
-		vkgi.spWorldArgs = VK_GI_Buffer( "screen probe ray arguments", 16, 4, true );
+		vkgi.spRays = VK_CreateBuffer( "screen probe rays", (uint64_t)tilesX * rows * 64 * 16, 16, true );
+		vkgi.spWorldList = VK_CreateBuffer( "screen probe rays in the world", (uint64_t)tilesX * rows * 64 * 4, 4, true );
+		vkgi.spWorldArgs = VK_CreateIndirectArgs( "screen probe ray arguments", 16, nvrhi::ResourceStates::ShaderResource );
 	}
 	if ( vkgi.spAtlas && vkgi.spWidth == vkr.width && vkgi.spHeight == vkr.height && vkgi.spSide == side && vkgi.spRows == rows ) {
 		return;
@@ -1076,17 +995,17 @@ static void VK_GI_EnsureProbes( void ) {
 	vkgi.spSide = side;
 	vkgi.spRows = rows;
 	const int atlasW = tilesX * VK_SP_SIDE, atlasH = rows * VK_SP_SIDE;
-	vkgi.spAtlas = VK_GI_Texture( "screen probe radiance", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
-	vkgi.spOldAtlas = VK_GI_Texture( "screen probe history", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
-	vkgi.spFiltered[0] = VK_GI_Texture( "screen probe filtered", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
-	vkgi.spFiltered[1] = VK_GI_Texture( "screen probe filtered twice", atlasW, atlasH, 1, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spAtlas = VK_CreateImage( "screen probe radiance", atlasW, atlasH, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spOldAtlas = VK_CreateImage( "screen probe history", atlasW, atlasH, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spFiltered[0] = VK_CreateImage( "screen probe filtered", atlasW, atlasH, nvrhi::Format::RGBA16_FLOAT );
+	vkgi.spFiltered[1] = VK_CreateImage( "screen probe filtered twice", atlasW, atlasH, nvrhi::Format::RGBA16_FLOAT );
 	const uint64_t probes = (uint64_t)tilesX * rows, tiles = (uint64_t)tilesX * tilesY;
-	vkgi.spProbes = VK_GI_Buffer( "screen probes", probes * VK_SP_PROBE, VK_SP_PROBE );
-	vkgi.spOldProbes = VK_GI_Buffer( "screen probes history", probes * VK_SP_PROBE, VK_SP_PROBE );
-	vkgi.spTiles = VK_GI_Buffer( "extra screen probes", tiles * 16, 16 );
-	vkgi.spOldTiles = VK_GI_Buffer( "extra screen probes history", tiles * 16, 16 );
-	vkgi.spSH = VK_GI_Buffer( "screen probe SH", probes * VK_SP_SH, VK_SP_SH );
-	vkgi.spCounter = VK_GI_Buffer( "screen probe counter", 16, 4 );
+	vkgi.spProbes = VK_CreateBuffer( "screen probes", probes * VK_SP_PROBE, VK_SP_PROBE, true );
+	vkgi.spOldProbes = VK_CreateBuffer( "screen probes history", probes * VK_SP_PROBE, VK_SP_PROBE, true );
+	vkgi.spTiles = VK_CreateBuffer( "extra screen probes", tiles * 16, 16, true );
+	vkgi.spOldTiles = VK_CreateBuffer( "extra screen probes history", tiles * 16, 16, true );
+	vkgi.spSH = VK_CreateBuffer( "screen probe SH", probes * VK_SP_SH, VK_SP_SH, true );
+	vkgi.spCounter = VK_CreateBuffer( "screen probe counter", 16, 4, true );
 	vkgi.haveProbeHistory = false;
 }
 
@@ -1588,7 +1507,7 @@ int VK_GI_AddPasses( const viewDef_t *view, const vkGIInputs_t &in ) {
 	if ( vkgi.referenceActive ) {
 		const uint64_t bytes = (uint64_t)vkgi.guide->getDesc().width * vkgi.guide->getDesc().height * VK_SP_SH;
 		if ( !vkgi.reference || vkgi.reference->getDesc().byteSize != bytes ) {
-			vkgi.reference = VK_GI_Buffer( "GI reference", bytes, VK_SP_SH );
+			vkgi.reference = VK_CreateBuffer( "GI reference", bytes, VK_SP_SH, true );
 			vkgi.referenceFrames = 0;
 		}
 	} else {

@@ -355,6 +355,50 @@ const vkShaderBinary_t *VK_FindShaderBinary( const char *name, bool packedInput 
 void					VK_LatchVertexFormat( void );	// when the device starts, before any shader is made
 uint32_t				VK_SceneVertexBytes( void );	// one vertex in the scene's pools
 
+/*
+================================================================================================
+
+	What every pass uses (vk_common.cpp, which also tells how to add one)
+
+================================================================================================
+*/
+
+// NULL (with a warning) when the shader isn't in vk_shaders.cpp; packedInput as in VK_FindShaderBinary
+nvrhi::ShaderHandle		VK_LoadShader( const char *name, nvrhi::ShaderType type = nvrhi::ShaderType::Compute, bool packedInput = false );
+// an empty layout with the binding numbers our shaders use
+nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility = nvrhi::ShaderType::Compute );
+// the layout a set fits into: only its slots and types count, the resources may still be NULL
+nvrhi::BindingLayoutHandle VK_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility = nvrhi::ShaderType::Compute );
+// makes the set again only when desc differs from what it was made from; NULL while a resource is missing
+nvrhi::IBindingSet *	VK_KeepSet( nvrhi::BindingSetHandle &set, nvrhi::BindingSetDesc &madeFrom,
+									const nvrhi::BindingSetDesc &desc, nvrhi::IBindingLayout *layout );
+// NULL without shader or layout; bindless = the shader also reads the texture table (set 1)
+nvrhi::ComputePipelineHandle VK_CreateComputePipeline( nvrhi::IShader *shader, nvrhi::IBindingLayout *layout, bool bindless = false );
+
+// written = shaders write it
+nvrhi::BufferHandle		VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool written,
+										 nvrhi::ResourceStates state = nvrhi::ResourceStates::ShaderResource );
+nvrhi::BufferHandle		VK_CreateIndirectArgs( const char *name, uint64_t bytes, nvrhi::ResourceStates state );
+nvrhi::BufferHandle		VK_CreateConstants( const char *name, uint64_t bytes );
+nvrhi::BufferHandle		VK_CreateReadback( const char *name, uint64_t bytes );
+// an image that shaders write; depth 0 = 2D
+nvrhi::TextureHandle	VK_CreateImage( const char *name, int width, int height, nvrhi::Format format, int mips = 1, int depth = 0 );
+
+// the tables a ray tracing shader finds the scene in
+const int				VK_NUM_SCENE_BUFFERS = 6;
+void					VK_SceneBuffers( nvrhi::IBuffer *buffers[VK_NUM_SCENE_BUFFERS] );
+void					VK_AddSceneItems( nvrhi::BindingSetDesc &set, nvrhi::rt::IAccelStruct *tlas );
+void					VK_AddSceneItems( nvrhi::BindingLayoutDesc &layout );
+void					VK_AddSamplers( nvrhi::BindingSetDesc &set );
+
+/*
+================================================================================================
+
+	Drawing a surface (vk_backend.cpp)
+
+================================================================================================
+*/
+
 // creates the stage pipelines the given material can need, so they don't compile mid game
 void					VK_Backend_PrecompileMaterial( const idMaterial *material );
 // what the forward interaction pass shares with the stage draws

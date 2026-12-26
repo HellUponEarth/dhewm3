@@ -88,9 +88,7 @@ static bool VK_ImGui_CreateObjects( nvrhi::IFramebuffer *fb ) {
 		vki.layout = device->createBindingLayout( layout );
 
 		nvrhi::BindingSetDesc set;
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
+		VK_AddSamplers( set );
 		set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, 32 ) );
 		vki.set = device->createBindingSet( set, vki.layout );
 	}

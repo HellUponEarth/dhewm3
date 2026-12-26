@@ -147,39 +147,11 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
-static nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	return desc;
-}
-
-static nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool uav, nvrhi::ResourceStates state ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = uav;
-	desc.canHaveRawViews = true;
-	desc.initialState = state;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 void VK_VisBuffer_Init( void ) {
 	memset( vkv.setKey, 0, sizeof( vkv.setKey ) );
-	vkv.cullCS = VK_LoadShader( "cluster_cull.comp", nvrhi::ShaderType::Compute );
-	vkv.argsCS = VK_LoadShader( "vis_args.comp", nvrhi::ShaderType::Compute );
-	vkv.hzbCS = VK_LoadShader( "hzb_build.comp", nvrhi::ShaderType::Compute );
+	vkv.cullCS = VK_LoadShader( "cluster_cull.comp" );
+	vkv.argsCS = VK_LoadShader( "vis_args.comp" );
+	vkv.hzbCS = VK_LoadShader( "hzb_build.comp" );
 	vkv.meshMS = VK_LoadShader( "visbuffer.mesh", nvrhi::ShaderType::Mesh );
 	vkv.meshPS = VK_LoadShader( "visbuffer.frag", nvrhi::ShaderType::Pixel );
 	vkv.alphaMS = VK_LoadShader( "visbuffer_alpha.mesh", nvrhi::ShaderType::Mesh );
@@ -189,7 +161,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.depthPS = VK_LoadShader( "depth_from_visbuffer.frag", nvrhi::ShaderType::Pixel );
 
 	// culling: view, scene tables, last frame visibility, HZB; cluster lists, counters, next visibility
-	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc();
 	cull.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
@@ -203,7 +175,7 @@ void VK_VisBuffer_Init( void ) {
 	cull.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.cullLayout = vkr.device->createBindingLayout( cull );
 
-	nvrhi::BindingLayoutDesc args = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc args = VK_LayoutDesc();
 	args.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
@@ -220,7 +192,7 @@ void VK_VisBuffer_Init( void ) {
 	mesh.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshLayout = vkr.device->createBindingLayout( mesh );
 
-	nvrhi::BindingLayoutDesc hzb = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc hzb = VK_LayoutDesc();
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	hzb.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkHzbParms_t ) ) );
@@ -241,45 +213,15 @@ void VK_VisBuffer_Init( void ) {
 	depthCopy.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDepthParms_t ) ) );
 	vkv.depthLayout = vkr.device->createBindingLayout( depthCopy );
 
-	if ( vkv.cullCS ) {
-		vkv.cullPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.cullCS ).addBindingLayout( vkv.cullLayout ) );
-	}
-	if ( vkv.argsCS ) {
-		vkv.argsPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.argsCS ).addBindingLayout( vkv.argsLayout ) );
-	}
-	if ( vkv.hzbCS ) {
-		vkv.hzbPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.hzbCS ).addBindingLayout( vkv.hzbLayout ) );
-	}
+	vkv.cullPipeline = VK_CreateComputePipeline( vkv.cullCS, vkv.cullLayout );
+	vkv.argsPipeline = VK_CreateComputePipeline( vkv.argsCS, vkv.argsLayout );
+	vkv.hzbPipeline = VK_CreateComputePipeline( vkv.hzbCS, vkv.hzbLayout );
 
-	{
-		nvrhi::BufferDesc desc;
-		desc.byteSize = sizeof( vkViewConstants_t );
-		desc.isConstantBuffer = true;
-		desc.debugName = "vis view constants";
-		desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-		desc.keepInitialState = true;
-		vkv.viewConstants = vkr.device->createBuffer( desc );
-	}
-	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true, nvrhi::ResourceStates::ShaderResource );
-	{
-		nvrhi::BufferDesc desc;
-		desc.byteSize = 4 * 3 * sizeof( uint32_t );
-		desc.structStride = sizeof( uint32_t );
-		desc.canHaveUAVs = true;
-		desc.isDrawIndirectArgs = true;
-		desc.debugName = "vis mesh dispatch args";
-		desc.initialState = nvrhi::ResourceStates::IndirectArgument;
-		desc.keepInitialState = true;
-		vkv.args = vkr.device->createBuffer( desc );
-	}
+	vkv.viewConstants = VK_CreateConstants( "vis view constants", sizeof( vkViewConstants_t ) );
+	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true );
+	vkv.args = VK_CreateIndirectArgs( "vis mesh dispatch args", 4 * 3 * sizeof( uint32_t ), nvrhi::ResourceStates::IndirectArgument );
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = VK_NUM_COUNTERS * sizeof( uint32_t );
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.debugName = "vis counters readback";
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-		desc.keepInitialState = true;
-		vkv.readback[i] = vkr.device->createBuffer( desc );
+		vkv.readback[i] = VK_CreateReadback( "vis counters readback", VK_NUM_COUNTERS * sizeof( uint32_t ) );
 		vkv.readbackPending[i] = false;
 	}
 	vkv.clusterCapacity = 0;
@@ -408,13 +350,13 @@ static void VK_EnsureBuffers( void ) {
 	uint32_t capacity = (uint32_t)r_vkMaxClusters.GetInteger();
 	if ( !vkv.clusters || vkv.clusterCapacity != capacity ) {
 		vkv.clusterCapacity = capacity;
-		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * 2 * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true, nvrhi::ResourceStates::ShaderResource );
+		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * 2 * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true );
 	}
 	uint32_t ids = (uint32_t)Max( 1024, VK_Scene_PersistentIdCapacity() );
 	if ( !vkv.visible[0] || ids > vkv.visibleCapacity ) {
 		vkv.visibleCapacity = ids + ids / 2;
 		for ( int i = 0; i < 2; i++ ) {
-			vkv.visible[i] = VK_CreateBuffer( "vis instance visibility", (uint64_t)vkv.visibleCapacity * sizeof( uint32_t ), sizeof( uint32_t ), true, nvrhi::ResourceStates::ShaderResource );
+			vkv.visible[i] = VK_CreateBuffer( "vis instance visibility", (uint64_t)vkv.visibleCapacity * sizeof( uint32_t ), sizeof( uint32_t ), true );
 		}
 		vkv.clearVisible = true;	// new buffers: nothing was visible
 	}
@@ -464,9 +406,7 @@ static void VK_EnsureSets( void ) {
 	for ( int i = 0; i <= 10; i++ ) {
 		mesh.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, meshBuffers[i] ) );
 	}
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		mesh.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( mesh );
 	mesh.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshSet = vkr.device->createBindingSet( mesh, vkv.meshLayout );
 

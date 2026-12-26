@@ -185,17 +185,9 @@ static void VK_Refl_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkrf.constants ) );
 	VK_GI_WorldItems( d );
 	if ( scene ) {
-		nvrhi::IBuffer *buffers[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, vkrf.in.tlas ) );
+		VK_AddSceneItems( d, vkrf.in.tlas );
 	}
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( d );
 }
 
 static nvrhi::TextureSubresourceSet VK_Refl_Mip( int mip ) {
@@ -212,9 +204,7 @@ static void VK_Refl_FillProbeFilter( nvrhi::BindingSetDesc &d, int mip ) {
 	// the constants of this mip replace the shared ones
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrf.in.lightingConstants ) );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 2, vkrf.filterConstants[mip] ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( d );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 26, vkrf.probeCubes, nvrhi::Format::UNKNOWN, VK_Refl_Mip( mip - 1 ), nvrhi::TextureDimension::TextureCubeArray ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 10, vkrf.probeCubes, nvrhi::Format::UNKNOWN, VK_Refl_Mip( mip ), nvrhi::TextureDimension::Texture2DArray ) );
 }
@@ -270,46 +260,12 @@ static void VK_Refl_FillApply( nvrhi::BindingSetDesc &d, int ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkrf.in.litImage ) );
 }
 
-// the binding layout from a set description: only the slots and types matter (as in vk_gi.cpp)
-static nvrhi::BindingLayoutDesc VK_Refl_LayoutFromSet( const nvrhi::BindingSetDesc &set ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		bool found = false;
-		for ( nvrhi::BindingLayoutItem &existing : desc.bindings ) {
-			if ( existing.slot == item.slot && existing.type == item.type ) {
-				existing.setSize( Max( (uint32_t)existing.size, item.arrayElement + 1 ) );
-				found = true;
-				break;
-			}
-		}
-		if ( !found ) {
-			nvrhi::BindingLayoutItem li = {};
-			li.slot = item.slot;
-			li.type = item.type;
-			li.size = (uint16_t)( item.arrayElement + 1 );
-			desc.addItem( li );
-		}
-	}
-	return desc;
-}
-
 // a pass's set for this frame's resources, made again only when one of them changed
 static nvrhi::IBindingSet *VK_Refl_Set( int index, int variant ) {
 	vkReflPass_t &pass = vkrf.passes[index];
 	nvrhi::BindingSetDesc desc;
 	pass.fill( desc, variant );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( !item.resourceHandle ) {
-			return NULL;
-		}
-	}
-	if ( !pass.sets[variant] || pass.setDescs[variant] != desc ) {
-		pass.sets[variant] = vkr.device->createBindingSet( desc, pass.layout );
-		pass.setDescs[variant] = desc;
-	}
-	return pass.sets[variant];
+	return VK_KeepSet( pass.sets[variant], pass.setDescs[variant], desc, pass.layout );
 }
 
 static void VK_Refl_ForgetSets( void ) {
@@ -336,35 +292,18 @@ static void VK_Refl_SetupPass( int index, const char *shader, vkReflFill_t fill,
 	pass.shader = shader;
 	pass.fill = fill;
 	pass.bindless = bindless;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", shader );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 	// the layout comes from a description with no resources yet (variant 1: a filter mip)
 	vkReflectionInputs_t saved = vkrf.in;
 	memset( &vkrf.in, 0, sizeof( vkrf.in ) );
 	nvrhi::BindingSetDesc probe;
 	fill( probe, 1 );
 	vkrf.in = saved;
-	pass.layout = vkr.device->createBindingLayout( VK_Refl_LayoutFromSet( probe ) );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( pass.layout );
-	if ( bindless ) {
-		desc.addBindingLayout( VK_BindlessLayout() );
-	}
-	pass.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
-}
-
-static nvrhi::BufferHandle VK_Refl_ConstantBuffer( const char *name ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = sizeof( vkReflectConstants_t );
-	desc.isConstantBuffer = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
 void VK_Reflections_Init( void ) {
@@ -393,9 +332,9 @@ void VK_Reflections_Init( void ) {
 			return;
 		}
 	}
-	vkrf.constants = VK_Refl_ConstantBuffer( "reflection constants" );
+	vkrf.constants = VK_CreateConstants( "reflection constants", sizeof( vkReflectConstants_t ) );
 	for ( int i = 0; i < VK_REFL_MAX_MIPS; i++ ) {
-		vkrf.filterConstants[i] = VK_Refl_ConstantBuffer( "reflection probe filter constants" );
+		vkrf.filterConstants[i] = VK_CreateConstants( "reflection probe filter constants", sizeof( vkReflectConstants_t ) );
 	}
 	vkrf.initialized = true;
 }
@@ -433,29 +372,6 @@ void VK_Reflections_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_Refl_Texture( const char *name, int width, int height, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
-static nvrhi::BufferHandle VK_Refl_Buffer( const char *name, uint64_t bytes, uint32_t stride ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.canHaveUAVs = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 static void VK_Refl_EnsureProbes( void ) {
 	int size = r_vkReflProbeSize.GetInteger();
 	size = size >= 128 ? 128 : size >= 64 ? 64 : size >= 32 ? 32 : 16;
@@ -478,8 +394,8 @@ static void VK_Refl_EnsureProbes( void ) {
 	desc.initialState = nvrhi::ResourceStates::ShaderResource;
 	desc.keepInitialState = true;
 	vkrf.probeCubes = vkr.device->createTexture( desc );
-	vkrf.probeInfos = VK_Refl_Buffer( "reflection probe infos", VK_REFL_SLOTS * 32, 32 );
-	vkrf.captureCounter = VK_Refl_Buffer( "reflection probe counter", 16, 4 );
+	vkrf.probeInfos = VK_CreateBuffer( "reflection probe infos", VK_REFL_SLOTS * 32, 32, true );
+	vkrf.captureCounter = VK_CreateBuffer( "reflection probe counter", 16, 4, true );
 	vkrf.probeSize = size;
 	vkrf.probeMips = mips;
 	vkrf.clearProbes = true;
@@ -495,13 +411,13 @@ static void VK_Refl_EnsureTargets( void ) {
 	if ( vkrf.raw && vkrf.targetScale == scale && vkrf.targetWidth == width && vkrf.targetHeight == height ) {
 		return;
 	}
-	vkrf.raw = VK_Refl_Texture( "reflections traced", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.guide = VK_Refl_Texture( "reflection guide", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.resolved = VK_Refl_Texture( "reflections resolved", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.count = VK_Refl_Texture( "reflection frames", width, height, nvrhi::Format::R16_FLOAT );
-	vkrf.history = VK_Refl_Texture( "reflection history", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.historyGuide = VK_Refl_Texture( "reflection history guide", width, height, nvrhi::Format::RGBA16_FLOAT );
-	vkrf.historyCount = VK_Refl_Texture( "reflection history frames", width, height, nvrhi::Format::R16_FLOAT );
+	vkrf.raw = VK_CreateImage( "reflections traced", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.guide = VK_CreateImage( "reflection guide", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.resolved = VK_CreateImage( "reflections resolved", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.count = VK_CreateImage( "reflection frames", width, height, nvrhi::Format::R16_FLOAT );
+	vkrf.history = VK_CreateImage( "reflection history", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.historyGuide = VK_CreateImage( "reflection history guide", width, height, nvrhi::Format::RGBA16_FLOAT );
+	vkrf.historyCount = VK_CreateImage( "reflection history frames", width, height, nvrhi::Format::R16_FLOAT );
 	vkrf.targetScale = scale;
 	vkrf.targetWidth = width;
 	vkrf.targetHeight = height;

@@ -200,18 +200,10 @@ static void VK_PT_Common( nvrhi::BindingSetDesc &d, bool scene ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 6, VK_Material_GBuffer( VK_GBUFFER_SPECULAR ) ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 7, VK_Material_GBuffer( VK_GBUFFER_PARAMS ) ) );
 	if ( scene ) {
-		nvrhi::IBuffer *buffers[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, vkpt.in.tlas ) );
+		VK_AddSceneItems( d, vkpt.in.tlas );
 		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkpt.in.lights ) );
 		VK_GI_LightGridItems( d );	// slot 21
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
+		VK_AddSamplers( d );
 	}
 }
 
@@ -282,49 +274,11 @@ static void VK_PT_Fill( int pass, int variant, nvrhi::BindingSetDesc &d ) {
 	}
 }
 
-// the binding layout from a set description: only the slots and types matter (as in vk_reflections.cpp)
-static nvrhi::BindingLayoutDesc VK_PT_LayoutFromSet( const nvrhi::BindingSetDesc &set ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		bool found = false;
-		for ( nvrhi::BindingLayoutItem &existing : desc.bindings ) {
-			if ( existing.slot == item.slot && existing.type == item.type ) {
-				existing.setSize( Max( (uint32_t)existing.size, item.arrayElement + 1 ) );
-				found = true;
-				break;
-			}
-		}
-		if ( !found ) {
-			nvrhi::BindingLayoutItem li = {};
-			li.slot = item.slot;
-			li.type = item.type;
-			li.size = (uint16_t)( item.arrayElement + 1 );
-			desc.addItem( li );
-		}
-	}
-	return desc;
-}
-
 static nvrhi::IBindingSet *VK_PT_Set( int pass, int variant ) {
 	vkPTPass_t &p = vkpt.passes[pass];
 	nvrhi::BindingSetDesc desc;
 	VK_PT_Fill( pass, variant, desc );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
-			return NULL;
-		}
-	}
-	if ( !p.sets[variant] || p.setDescs[variant] != desc ) {
-		p.sets[variant] = vkr.device->createBindingSet( desc, p.layout );
-		p.setDescs[variant] = desc;
-	}
-	return p.sets[variant];
+	return VK_KeepSet( p.sets[variant], p.setDescs[variant], desc, p.layout );
 }
 
 static void VK_PT_ForgetSets( void ) {
@@ -349,25 +303,18 @@ static void VK_PT_SetupPass( int index, const char *shader, bool bindless, int p
 	pass.shader = shader;
 	pass.bindless = bindless;
 	pass.pushBytes = pushBytes;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( shader );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", shader );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 	// the layout comes from a description of the set (only slots and types count, resources may be missing)
 	vkPathTracerInputs_t saved = vkpt.in;
 	memset( &vkpt.in, 0, sizeof( vkpt.in ) );
 	nvrhi::BindingSetDesc probe;
 	VK_PT_Fill( index, 2, probe );
 	vkpt.in = saved;
-	pass.layout = vkr.device->createBindingLayout( VK_PT_LayoutFromSet( probe ) );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( pass.layout );
-	if ( bindless ) {
-		desc.addBindingLayout( VK_BindlessLayout() );
-	}
-	pass.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout, bindless );
 }
 
 void VK_PT_Init( void ) {
@@ -393,13 +340,7 @@ void VK_PT_Init( void ) {
 			return;
 		}
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkPTConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "path tracing constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkpt.constants = vkr.device->createBuffer( cb );
+	vkpt.constants = VK_CreateConstants( "path tracing constants", sizeof( vkPTConstants_t ) );
 	vkpt.initialized = true;
 }
 
@@ -432,18 +373,6 @@ void VK_PT_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_PT_Texture( const char *name, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( vkr.width, 1 );
-	desc.height = Max( vkr.height, 1 );
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
 static nvrhi::BufferHandle VK_PT_Reservoirs( const char *name ) {
 	nvrhi::BufferDesc desc;
 	desc.byteSize = (uint64_t)Max( vkr.width, 1 ) * Max( vkr.height, 1 ) * 16;
@@ -462,18 +391,18 @@ static void VK_PT_EnsureTargets( void ) {
 	vkpt.resInitial = VK_PT_Reservoirs( "light reservoirs" );
 	vkpt.resFinal[0] = VK_PT_Reservoirs( "light reservoirs 0" );
 	vkpt.resFinal[1] = VK_PT_Reservoirs( "light reservoirs 1" );
-	vkpt.noisyD = VK_PT_Texture( "path traced diffuse", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.noisyS = VK_PT_Texture( "path traced specular", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.accD = VK_PT_Texture( "accumulated diffuse", nvrhi::Format::RGBA16_FLOAT );
-	vkpt.accS = VK_PT_Texture( "accumulated specular", nvrhi::Format::RGBA16_FLOAT );
+	vkpt.noisyD = VK_CreateImage( "path traced diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.noisyS = VK_CreateImage( "path traced specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.accD = VK_CreateImage( "accumulated diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpt.accS = VK_CreateImage( "accumulated specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	for ( int i = 0; i < 2; i++ ) {
-		vkpt.guide[i] = VK_PT_Texture( "path tracing guide", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.pingD[i] = VK_PT_Texture( "filtered diffuse", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.pingS[i] = VK_PT_Texture( "filtered specular", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.histD[i] = VK_PT_Texture( "diffuse history", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.histS[i] = VK_PT_Texture( "specular history", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.moments[i] = VK_PT_Texture( "denoiser moments", nvrhi::Format::RGBA16_FLOAT );
-		vkpt.length[i] = VK_PT_Texture( "denoiser history length", nvrhi::Format::R16_FLOAT );
+		vkpt.guide[i] = VK_CreateImage( "path tracing guide", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.pingD[i] = VK_CreateImage( "filtered diffuse", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.pingS[i] = VK_CreateImage( "filtered specular", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.histD[i] = VK_CreateImage( "diffuse history", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.histS[i] = VK_CreateImage( "specular history", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.moments[i] = VK_CreateImage( "denoiser moments", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkpt.length[i] = VK_CreateImage( "denoiser history length", vkr.width, vkr.height, nvrhi::Format::R16_FLOAT );
 	}
 	vkpt.targetWidth = vkr.width;
 	vkpt.targetHeight = vkr.height;

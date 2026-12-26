@@ -719,6 +719,7 @@ add_globbed_headers(src_renderer "renderer")
 # Code Modification - Vulkan Renderer: compiled into the engine executable only (not the dedicated server)
 set(src_vulkan
 	renderer/Vulkan/vk_backend.cpp
+	renderer/Vulkan/vk_common.cpp
 	renderer/Vulkan/vk_graph.cpp
 	renderer/Vulkan/vk_scene.cpp
 	renderer/Vulkan/vk_visbuffer.cpp

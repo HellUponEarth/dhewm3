@@ -233,33 +233,21 @@ void VK_Embers_Init( void ) {
 	vke.image = NULL;
 	vke.drawSerial = 0;
 	vke.drawCount = 0;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "ember_sim.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader ember_sim.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "ember_sim.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vke.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vke.layout );
-	vke.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vke.pipeline = VK_CreateComputePipeline( cs, vke.layout );
 	if ( !vke.pipeline ) {
 		common->Warning( "Vulkan: the ember pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkEmberConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "ember constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vke.constants = vkr.device->createBuffer( cb );
+	vke.constants = VK_CreateConstants( "ember constants", sizeof( vkEmberConstants_t ) );
 	vke.initialized = vke.constants != nullptr;
 }
 
@@ -280,13 +268,7 @@ void VK_Embers_Shutdown( void ) {
 // writes and their index buffer, which never changes (shared by the embers and the sparks)
 bool VK_GlowQuadBuffers( uint32_t count, uint32_t recordStride, const char *name,
 	nvrhi::BufferHandle &records, nvrhi::BufferHandle &vertexes, nvrhi::BufferHandle &indexes ) {
-	nvrhi::BufferDesc rd;
-	rd.byteSize = (uint64_t)count * recordStride;
-	rd.structStride = recordStride;
-	rd.debugName = va( "%s records", name );
-	rd.initialState = nvrhi::ResourceStates::ShaderResource;
-	rd.keepInitialState = true;
-	records = vkr.device->createBuffer( rd );
+	records = VK_CreateBuffer( va( "%s records", name ), (uint64_t)count * recordStride, recordStride, false );
 
 	nvrhi::BufferDesc vd;
 	vd.byteSize = (uint64_t)count * 4 * sizeof( idDrawVert );

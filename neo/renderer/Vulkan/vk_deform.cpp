@@ -80,7 +80,7 @@ static struct {
 	nvrhi::BufferHandle			jobs;
 	uint64_t					jobCapacity;
 	nvrhi::BindingSetHandle		set;
-	const void *				setKey[3];
+	nvrhi::BindingSetDesc		setDesc;		// what the set was made from
 
 	// this view's jobs, recorded by the scene upload pass
 	std::vector<vkDeformJob_t>	viewJobs;
@@ -93,39 +93,26 @@ void VK_Deform_Init( void ) {
 	vkd.initialized = false;
 	vkd.jobCapacity = 0;
 	vkd.set = nullptr;
-	memset( vkd.setKey, 0, sizeof( vkd.setKey ) );
 	vkd.viewJobs.clear();
 	vkd.ready = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "deform.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader deform.comp is missing" );
+	vkd.shader = VK_LoadShader( "deform.comp" );
+	if ( !vkd.shader ) {
 		return;
 	}
-	vkd.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkd.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkd.shader ).addBindingLayout( vkd.layout );
-	vkd.pipeline = vkd.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkd.pipeline = VK_CreateComputePipeline( vkd.shader, vkd.layout );
 	if ( !vkd.pipeline ) {
 		common->Warning( "Vulkan: the GPU deformation pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkDeformConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "deform constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkd.constants = vkr.device->createBuffer( cb );
+	vkd.constants = VK_CreateConstants( "deform constants", sizeof( vkDeformConstants_t ) );
 	vkd.initialized = vkd.constants != nullptr;
 }
 
@@ -133,7 +120,6 @@ void VK_Deform_Shutdown( void ) {
 	vkd.initialized = false;
 	vkd.ready = false;
 	vkd.set = nullptr;
-	memset( vkd.setKey, 0, sizeof( vkd.setKey ) );
 	vkd.jobs = nullptr;
 	vkd.jobCapacity = 0;
 	vkd.constants = nullptr;
@@ -208,29 +194,18 @@ void VK_Deform_PrepareView( const viewDef_t *view, nvrhi::IBuffer *staticVertice
 		while ( capacity < vkd.viewJobs.size() ) {
 			capacity *= 2;
 		}
-		nvrhi::BufferDesc desc;
-		desc.byteSize = capacity * sizeof( vkDeformJob_t );
-		desc.structStride = sizeof( vkDeformJob_t );
-		desc.debugName = "deform jobs";
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-		vkd.jobs = vkr.device->createBuffer( desc );
+		vkd.jobs = VK_CreateBuffer( "deform jobs", capacity * sizeof( vkDeformJob_t ), sizeof( vkDeformJob_t ), false );
 		vkd.jobCapacity = vkd.jobs ? capacity : 0;
 		if ( !vkd.jobs ) {
 			return;
 		}
 	}
-	const void *key[3] = { vkd.jobs.Get(), staticVertices, dynamicVertices };
-	if ( !vkd.set || memcmp( key, vkd.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkd.constants ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkd.jobs ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, staticVertices ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
-		vkd.set = vkr.device->createBindingSet( desc, vkd.layout );
-		memcpy( vkd.setKey, key, sizeof( key ) );
-	}
-	if ( !vkd.set ) {
+	nvrhi::BindingSetDesc desc;
+	desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkd.constants ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkd.jobs ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, staticVertices ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
+	if ( !VK_KeepSet( vkd.set, vkd.setDesc, desc, vkd.layout ) ) {
 		return;
 	}
 	vkd.viewConstants.time[0] = view ? view->floatTime : 0.0f;

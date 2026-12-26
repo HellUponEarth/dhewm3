@@ -132,7 +132,7 @@ static struct {
 	nvrhi::BufferHandle				vertexes, records, samples, surfaces;
 	uint64_t						vertexCapacity, recordCapacity, sampleCapacity, surfaceCapacity;	// elements
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];		// TLAS and scene buffers the set was made with
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 	uint64_t						passSerial;		// frame that decided about collisions
 	bool							active;			// this frame's collision pass is recorded
 	std::unordered_map<const void *, uint32_t>	vertexBase;	// tri -> first vertex in vertexes
@@ -313,16 +313,8 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 */
 
 static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
-	nvrhi::IBuffer *scene[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkp.constants ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkp.records ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vkp.samples ) );
@@ -336,25 +328,17 @@ void VK_Particles_Init( void ) {
 	vkp.passSerial = 0;
 	vkp.active = false;
 	vkp.set = nullptr;
-	memset( vkp.setKey, 0, sizeof( vkp.setKey ) );
 	vkp.vertexCapacity = vkp.recordCapacity = vkp.sampleCapacity = vkp.surfaceCapacity = 0;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "particle_collide.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader particle_collide.comp is missing" );
+	vkp.shader = VK_LoadShader( "particle_collide.comp" );
+	if ( !vkp.shader ) {
 		return;
 	}
-	vkp.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
@@ -363,21 +347,13 @@ void VK_Particles_Init( void ) {
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkp.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkp.shader ).addBindingLayout( vkp.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkp.pipeline = vkp.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkp.pipeline = VK_CreateComputePipeline( vkp.shader, vkp.layout, true );
 	if ( !vkp.pipeline ) {
 		common->Warning( "Vulkan: the particle collision pipeline failed" );
 		return;
 	}
 
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkParticleConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "particle constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkp.constants = vkr.device->createBuffer( cb );
+	vkp.constants = VK_CreateConstants( "particle constants", sizeof( vkParticleConstants_t ) );
 	vkp.initialized = true;
 }
 
@@ -385,7 +361,6 @@ void VK_Particles_Shutdown( void ) {
 	vkp.initialized = false;
 	vkp.active = false;
 	vkp.set = nullptr;
-	memset( vkp.setKey, 0, sizeof( vkp.setKey ) );
 	vkp.pipeline = nullptr;
 	vkp.layout = nullptr;
 	vkp.shader = nullptr;
@@ -512,15 +487,9 @@ void VK_Particles_AddPasses( int tlasPass ) {
 		return;
 	}
 	// the TLAS alternates between frame slots and the scene buffers are replaced when they grow
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), NULL };
-	if ( !vkp.set || memcmp( key, vkp.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		VK_Particles_FillSet( desc, tlas );
-		vkp.set = vkr.device->createBindingSet( desc, vkp.layout );
-		memcpy( vkp.setKey, key, sizeof( key ) );
-	}
-	if ( !vkp.set ) {
+	nvrhi::BindingSetDesc desc;
+	VK_Particles_FillSet( desc, tlas );
+	if ( !VK_KeepSet( vkp.set, vkp.setDesc, desc, vkp.layout ) ) {
 		vkp.vertexBase.clear();
 		return;
 	}

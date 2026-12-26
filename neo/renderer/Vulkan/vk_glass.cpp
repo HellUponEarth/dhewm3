@@ -146,33 +146,20 @@ static bool VK_Glass_FillSet( nvrhi::BindingSetDesc &d, nvrhi::IBuffer *lighting
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, viewDepth ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 24, litImage ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 25, vkgl.behind ) );
-	nvrhi::IBuffer *buffers[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
 	return probes;
 }
 
 static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::All;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	for ( int i = 0; i <= 2; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( i ) );	// lighting, GI, reflections
 	}
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 3 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
-	for ( int i = 11; i <= 16; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 19 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 20 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 22 ) );
@@ -195,15 +182,6 @@ static nvrhi::BindingLayoutHandle VK_Glass_Layout( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Glass_Shader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// + packedInput
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
 void VK_Glass_Init( void ) {
 	vkgl.initialized = false;
 	vkgl.pipelinesFor = NULL;
@@ -213,9 +191,9 @@ void VK_Glass_Init( void ) {
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	vkgl.vs = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
-	vkgl.packedVS = VK_Glass_Shader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );
-	vkgl.ps = VK_Glass_Shader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
+	vkgl.vs = VK_LoadShader( "glass_reflect.vert", nvrhi::ShaderType::Vertex );
+	vkgl.packedVS = VK_LoadShader( "glass_reflect.vert", nvrhi::ShaderType::Vertex, true );
+	vkgl.ps = VK_LoadShader( "glass_reflect.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkgl.vs || !vkgl.ps ) {
 		return;
 	}
@@ -320,16 +298,7 @@ void VK_Glass_BeginView( const viewDef_t *view, bool lit ) {
 	}
 	nvrhi::BindingSetDesc desc;
 	const bool probes = VK_Glass_FillSet( desc, VK_Lighting_Constants(), VK_Lighting_LitImage(), VK_Material_ViewDepth(), tlas );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( !item.resourceHandle ) {
-			return;
-		}
-	}
-	if ( !vkgl.set || vkgl.setDesc != desc ) {
-		vkgl.set = vkr.device->createBindingSet( desc, vkgl.layout );
-		vkgl.setDesc = desc;
-	}
-	if ( !vkgl.set ) {
+	if ( !VK_KeepSet( vkgl.set, vkgl.setDesc, desc, vkgl.layout ) ) {
 		return;
 	}
 	if ( vkgl.drawsSerial != vkr.frameSerial ) {

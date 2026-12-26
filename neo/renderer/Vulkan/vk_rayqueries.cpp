@@ -103,7 +103,7 @@ typedef struct {
 	bool					submitted;	// the event query is set
 	std::vector<vkQueuedRay_t>	rays;
 	nvrhi::BindingSetHandle	set;
-	const void *			setKey[8];
+	nvrhi::BindingSetDesc	setDesc;		// what the set was made from
 } vkRaySlot_t;
 
 static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
@@ -140,40 +140,25 @@ void VK_RayQueries_Init( void ) {
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "ray_query.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader ray_query.comp is missing" );
+	vkrq.shader = VK_LoadShader( "ray_query.comp" );
+	if ( !vkrq.shader ) {
 		return;
 	}
-	vkrq.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkrq.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkrq.shader ).addBindingLayout( vkrq.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkrq.pipeline = vkrq.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkrq.pipeline = VK_CreateComputePipeline( vkrq.shader, vkrq.layout, true );
 	if ( !vkrq.pipeline ) {
 		common->Warning( "Vulkan: the ray query pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = 16;
-	cb.isConstantBuffer = true;
-	cb.debugName = "ray query constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkrq.constants = vkr.device->createBuffer( cb );
+	vkrq.constants = VK_CreateConstants( "ray query constants", 16 );
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkrq.slots[i].query = vkr.device->createEventQuery();
 	}
@@ -370,22 +355,6 @@ static void VK_RayQueries_Pass( nvrhi::ICommandList *cmd, void *data ) {
 	cmd->copyBuffer( s.readback, 0, s.results, 0, s.rays.size() * sizeof( vkRayResult_t ) );
 }
 
-static nvrhi::BufferHandle VK_RayQueries_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool uav, bool readback ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = readback ? 0 : stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = uav;
-	if ( readback ) {
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-	} else {
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	}
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 void VK_RayQueries_AddPasses( int tlasPass ) {
 	if ( !vkrq.initialized || vkrq.passSerial == vkr.frameSerial ) {
 		return;		// once per frame, in the first view with a TLAS
@@ -416,36 +385,22 @@ void VK_RayQueries_AddPasses( int tlasPass ) {
 		while ( capacity < count ) {
 			capacity *= 2;
 		}
-		s.requests = VK_RayQueries_Buffer( "ray query requests", (uint64_t)capacity * sizeof( vkRayRequest_t ), sizeof( vkRayRequest_t ), false, false );
-		s.results = VK_RayQueries_Buffer( "ray query results", (uint64_t)capacity * sizeof( vkRayResult_t ), sizeof( vkRayResult_t ), true, false );
-		s.readback = VK_RayQueries_Buffer( "ray query readback", (uint64_t)capacity * sizeof( vkRayResult_t ), 0, false, true );
+		s.requests = VK_CreateBuffer( "ray query requests", (uint64_t)capacity * sizeof( vkRayRequest_t ), sizeof( vkRayRequest_t ), false );
+		s.results = VK_CreateBuffer( "ray query results", (uint64_t)capacity * sizeof( vkRayResult_t ), sizeof( vkRayResult_t ), true );
+		s.readback = VK_CreateReadback( "ray query readback", (uint64_t)capacity * sizeof( vkRayResult_t ) );
 		s.capacity = ( s.requests && s.results && s.readback ) ? capacity : 0;
 		s.set = nullptr;
 		if ( !s.capacity ) {
 			return;
 		}
 	}
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), s.requests.Get() };
-	if ( !s.set || memcmp( key, s.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc d;
-		nvrhi::IBuffer *scene[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrq.constants ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, s.requests ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, s.results ) );
-		s.set = vkr.device->createBindingSet( d, vkrq.layout );
-		memcpy( s.setKey, key, sizeof( key ) );
-	}
-	if ( !s.set ) {
+	nvrhi::BindingSetDesc d;
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrq.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, s.requests ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, s.results ) );
+	if ( !VK_KeepSet( s.set, s.setDesc, d, vkrq.layout ) ) {
 		return;
 	}
 	s.rays.assign( vkrq.queued.begin(), vkrq.queued.begin() + count );

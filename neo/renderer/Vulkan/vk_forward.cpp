@@ -119,7 +119,7 @@ static struct {
 
 	// binding set of the scene buffers and TLAS it was made for
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];
+	nvrhi::BindingSetDesc			setDesc;
 
 	// the light and surface being drawn
 	const viewLight_t *				vLight;
@@ -141,17 +141,8 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_ForwardShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// + packedInput
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
 void VK_Forward_Init( void ) {
-	memset( vkf.setKey, 0, sizeof( vkf.setKey ) );
+	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.pipelinesFor = NULL;
 	vkf.draws = 0;
 	vkf.drawsSerial = 0;
@@ -159,21 +150,16 @@ void VK_Forward_Init( void ) {
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	vkf.vs = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
-	vkf.packedVS = VK_ForwardShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );
-	vkf.ps = VK_ForwardShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
+	vkf.vs = VK_LoadShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex );
+	vkf.packedVS = VK_LoadShader( "forward_interaction.vert", nvrhi::ShaderType::Vertex, true );
+	vkf.ps = VK_LoadShader( "forward_interaction.frag", nvrhi::ShaderType::Pixel );
 	if ( !vkf.vs || !vkf.ps ) {
 		return;
 	}
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::All;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc( nvrhi::ShaderType::All );
 	layout.addItem( nvrhi::BindingLayoutItem::VolatileConstantBuffer( 0 ) );
-	for ( int i = 11; i <= 16; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	vkf.layout = vkr.device->createBindingLayout( layout );
 
@@ -187,7 +173,7 @@ void VK_Forward_Init( void ) {
 void VK_Forward_Shutdown( void ) {
 	vkf.initialized = false;
 	vkf.set = nullptr;
-	memset( vkf.setKey, 0, sizeof( vkf.setKey ) );
+	vkf.setDesc = nvrhi::BindingSetDesc();
 	vkf.pipelines.clear();
 	vkf.pipelinesFor = NULL;
 	vkf.cb = nullptr;
@@ -245,30 +231,11 @@ static nvrhi::IGraphicsPipeline *VK_ForwardPipeline( nvrhi::RasterCullMode cull,
 }
 
 static nvrhi::IBindingSet *VK_ForwardSet( nvrhi::rt::IAccelStruct *tlas ) {
-	nvrhi::IBuffer *buffers[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	const void *key[8] = { buffers[0], buffers[1], buffers[2], buffers[3], buffers[4], buffers[5], tlas, vkf.cb.Get() };
-	for ( int i = 0; i < 6; i++ ) {
-		if ( !buffers[i] ) {
-			return NULL;
-		}
-	}
-	if ( vkf.set && !memcmp( key, vkf.setKey, sizeof( key ) ) ) {
-		return vkf.set;
-	}
 	nvrhi::BindingSetDesc desc;
 	desc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkf.cb ) );
-	for ( int i = 0; i < 6; i++ ) {
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, buffers[i] ) );
-	}
-	desc.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		desc.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
-	vkf.set = vkr.device->createBindingSet( desc, vkf.layout );
-	memcpy( vkf.setKey, key, sizeof( key ) );
-	return vkf.set;
+	VK_AddSceneItems( desc, tlas );
+	VK_AddSamplers( desc );
+	return VK_KeepSet( vkf.set, vkf.setDesc, desc, vkf.layout );
 }
 
 /*

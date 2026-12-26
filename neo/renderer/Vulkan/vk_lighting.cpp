@@ -230,36 +230,20 @@ static struct vkLightingState_t {	// a named type (was anonymous): MSVC gives an
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_LightingShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
-static nvrhi::BindingLayoutDesc VK_LightingLayoutDesc( nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	return desc;
-}
-
 void VK_Lighting_Init( void ) {
 	memset( vkl.setKey, 0, sizeof( vkl.setKey ) );
 	memset( vkl.lightSetTlas, 0, sizeof( vkl.lightSetTlas ) );
-	vkl.cullCS = VK_LightingShader( "light_cull.comp", nvrhi::ShaderType::Compute );
-	vkl.ssdoCS = VK_LightingShader( "ssdo.comp", nvrhi::ShaderType::Compute );
-	vkl.blurCS = VK_LightingShader( "ssdo_blur.comp", nvrhi::ShaderType::Compute );
-	vkl.ssaoCS = VK_LightingShader( "gtao.comp", nvrhi::ShaderType::Compute );
-	vkl.ssaoBlurCS = VK_LightingShader( "gtao_blur.comp", nvrhi::ShaderType::Compute );
-	vkl.lightCS = vkr.rayQuery ? VK_LightingShader( "lighting.comp", nvrhi::ShaderType::Compute ) : nullptr;
-	vkl.compositeVS = VK_LightingShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	vkl.compositePS = VK_LightingShader( "lighting_composite.frag", nvrhi::ShaderType::Pixel );
+	vkl.cullCS = VK_LoadShader( "light_cull.comp" );
+	vkl.ssdoCS = VK_LoadShader( "ssdo.comp" );
+	vkl.blurCS = VK_LoadShader( "ssdo_blur.comp" );
+	vkl.ssaoCS = VK_LoadShader( "gtao.comp" );
+	vkl.ssaoBlurCS = VK_LoadShader( "gtao_blur.comp" );
+	vkl.lightCS = vkr.rayQuery ? VK_LoadShader( "lighting.comp" ) : nullptr;
+	vkl.compositeVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkl.compositePS = VK_LoadShader( "lighting_composite.frag", nvrhi::ShaderType::Pixel );
 
 	// light tiles: constants, lights, view depth, IDs -> tile lists
-	nvrhi::BindingLayoutDesc cull = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc();
 	cull.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
@@ -271,7 +255,7 @@ void VK_Lighting_Init( void ) {
 	vkl.cullLayout = vkr.device->createBindingLayout( cull );
 
 	// SSDO: constants, view depth, IDs, normals -> half resolution occlusion
-	nvrhi::BindingLayoutDesc ssdo = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc ssdo = VK_LayoutDesc();
 	ssdo.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 2 ) );
@@ -279,7 +263,7 @@ void VK_Lighting_Init( void ) {
 	ssdo.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	vkl.ssdoLayout = vkr.device->createBindingLayout( ssdo );
 
-	nvrhi::BindingLayoutDesc blur = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc blur = VK_LayoutDesc();
 	blur.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	blur.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	blur.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );
@@ -287,7 +271,7 @@ void VK_Lighting_Init( void ) {
 	vkl.blurLayout = vkr.device->createBindingLayout( blur );
 
 	// lighting: G-buffer, light tiles, SSDO, the scene (alpha tested shadow casters), the TLAS
-	nvrhi::BindingLayoutDesc light = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc light = VK_LayoutDesc();
 	light.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	for ( int i = 1; i <= 8; i++ ) {
@@ -295,10 +279,7 @@ void VK_Lighting_Init( void ) {
 	}
 	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 10 ) );
-	for ( int i = 11; i <= 16; i++ ) {
-		light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
-	}
-	light.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	VK_AddSceneItems( light );
 	// the GI result (SH red, green, blue, gather guide)
 	for ( int i = 18; i <= 21; i++ ) {
 		light.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
@@ -308,8 +289,8 @@ void VK_Lighting_Init( void ) {
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 2 ) );
 	light.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 3 ) );
-	vkl.filterCS = VK_LightingShader( "shadow_filter.comp", nvrhi::ShaderType::Compute );
-	nvrhi::BindingLayoutDesc filter = VK_LightingLayoutDesc( nvrhi::ShaderType::Compute );
+	vkl.filterCS = VK_LoadShader( "shadow_filter.comp" );
+	nvrhi::BindingLayoutDesc filter = VK_LayoutDesc();
 	filter.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	filter.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	filter.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 3 ) );
@@ -319,16 +300,14 @@ void VK_Lighting_Init( void ) {
 	filter.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 1 ) );
 	filter.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( uint32_t ) ) );
 	vkl.filterLayout = vkr.device->createBindingLayout( filter );
-	if ( vkl.filterCS ) {
-		vkl.filterPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.filterCS ).addBindingLayout( vkl.filterLayout ) );
-	}
+	vkl.filterPipeline = VK_CreateComputePipeline( vkl.filterCS, vkl.filterLayout );
 	if ( !vkl.filterPipeline ) {
 		common->Warning( "Vulkan: the shadow filter couldn't be created, r_vkShadowFilter does nothing" );
 	}
 	light.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
 	vkl.lightLayout = vkr.device->createBindingLayout( light );
 
-	nvrhi::BindingLayoutDesc composite = VK_LightingLayoutDesc( nvrhi::ShaderType::All );
+	nvrhi::BindingLayoutDesc composite = VK_LayoutDesc( nvrhi::ShaderType::All );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	composite.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 1 ) );
 	// the fog (view distance, integrated froxels, sampler)
@@ -338,39 +317,18 @@ void VK_Lighting_Init( void ) {
 	composite.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkCompositeParms_t ) ) );
 	vkl.compositeLayout = vkr.device->createBindingLayout( composite );
 
-	if ( vkl.cullCS ) {
-		vkl.cullPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.cullCS ).addBindingLayout( vkl.cullLayout ) );
-	}
-	if ( vkl.ssdoCS ) {
-		vkl.ssdoPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssdoCS ).addBindingLayout( vkl.ssdoLayout ) );
-	}
-	if ( vkl.blurCS ) {
-		vkl.blurPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.blurCS ).addBindingLayout( vkl.blurLayout ) );
-	}
+	vkl.cullPipeline = VK_CreateComputePipeline( vkl.cullCS, vkl.cullLayout );
+	vkl.ssdoPipeline = VK_CreateComputePipeline( vkl.ssdoCS, vkl.ssdoLayout );
+	vkl.blurPipeline = VK_CreateComputePipeline( vkl.blurCS, vkl.blurLayout );
 	// same bindings as SSDO (gtao.comp) and its blur
-	if ( vkl.ssaoCS ) {
-		vkl.ssaoPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssaoCS ).addBindingLayout( vkl.ssdoLayout ) );
-	}
-	if ( vkl.ssaoBlurCS ) {
-		vkl.ssaoBlurPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.ssaoBlurCS ).addBindingLayout( vkl.blurLayout ) );
-	}
+	vkl.ssaoPipeline = VK_CreateComputePipeline( vkl.ssaoCS, vkl.ssdoLayout );
+	vkl.ssaoBlurPipeline = VK_CreateComputePipeline( vkl.ssaoBlurCS, vkl.blurLayout );
 	if ( !vkl.ssaoPipeline || !vkl.ssaoBlurPipeline ) {
 		common->Warning( "Vulkan: the SSAO pipelines couldn't be created, r_vkSSAO does nothing" );
 	}
-	if ( vkl.lightCS ) {
-		vkl.lightPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkl.lightCS )
-			.addBindingLayout( vkl.lightLayout ).addBindingLayout( VK_BindlessLayout() ) );
-	}
+	vkl.lightPipeline = VK_CreateComputePipeline( vkl.lightCS, vkl.lightLayout, true );
 
-	{
-		nvrhi::BufferDesc desc;
-		desc.byteSize = sizeof( vkLightingConstants_t );
-		desc.isConstantBuffer = true;
-		desc.debugName = "lighting constants";
-		desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-		desc.keepInitialState = true;
-		vkl.constants = vkr.device->createBuffer( desc );
-	}
+	vkl.constants = VK_CreateConstants( "lighting constants", sizeof( vkLightingConstants_t ) );
 	if ( vkr.rayQuery ) {
 		nvrhi::rt::AccelStructDesc desc;
 		desc.setDebugName( "empty TLAS" );
@@ -431,29 +389,6 @@ void VK_Lighting_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_LightingTarget( const char *name, int width, int height, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
-static nvrhi::BufferHandle VK_LightingBuffer( const char *name, uint64_t bytes, uint32_t stride, bool uav ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.canHaveUAVs = uav;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 static bool VK_ShadowFilterOn( void ) {
 	return r_vkShadowFilter.GetFloat() > 0.0f && r_vkShadowSoftness.GetFloat() > 0.0f && r_vkShadows.GetBool() && vkl.filterPipeline;
 }
@@ -463,34 +398,34 @@ static void VK_EnsureLightingResources( int numLights, int lightsPerTile ) {
 	if ( !vkl.unshadowed || vkl.filterTargets != filter || vkl.targetWidth != vkr.width || vkl.targetHeight != vkr.height ) {
 		vkl.filterTargets = filter;
 		const int w = filter ? vkr.width : 1, h = filter ? vkr.height : 1;
-		vkl.unshadowed = VK_LightingTarget( "unshadowed light", w, h, nvrhi::Format::RGBA16_FLOAT );
-		vkl.share[0] = VK_LightingTarget( "shadow share", w, h, nvrhi::Format::RGBA16_FLOAT );
-		vkl.share[1] = VK_LightingTarget( "shadow share filtered", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkl.unshadowed = VK_CreateImage( "unshadowed light", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkl.share[0] = VK_CreateImage( "shadow share", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkl.share[1] = VK_CreateImage( "shadow share filtered", w, h, nvrhi::Format::RGBA16_FLOAT );
 	}
 	if ( !vkl.litImage || vkl.targetWidth != vkr.width || vkl.targetHeight != vkr.height ) {
 		vkl.targetWidth = vkr.width;
 		vkl.targetHeight = vkr.height;
-		vkl.litImage = VK_LightingTarget( "lit image", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
-		vkl.ssdoRaw = VK_LightingTarget( "SSDO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
-		vkl.ssdoBlurred = VK_LightingTarget( "SSDO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
+		vkl.litImage = VK_CreateImage( "lit image", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+		vkl.ssdoRaw = VK_CreateImage( "SSDO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
+		vkl.ssdoBlurred = VK_CreateImage( "SSDO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA8_UNORM );
 		// 2 x 0.5 MB at 1080p
-		vkl.ssaoRaw = VK_LightingTarget( "SSAO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
-		vkl.ssaoBlurred = VK_LightingTarget( "SSAO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
+		vkl.ssaoRaw = VK_CreateImage( "SSAO", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
+		vkl.ssaoBlurred = VK_CreateImage( "SSAO blurred", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::R8_UNORM );
 		// made with the lit image, whose change also makes new binding sets
 		vkl.shadowMemoryTiles = (uint32_t)( ( ( vkr.width + 7 ) / 8 ) * ( ( vkr.height + 7 ) / 8 ) );
-		vkl.shadowMemory = VK_LightingBuffer( "shadow memory", (uint64_t)vkl.shadowMemoryTiles * 2 * 16, 16, true );
+		vkl.shadowMemory = VK_CreateBuffer( "shadow memory", (uint64_t)vkl.shadowMemoryTiles * 2 * 16, 16, true );
 		vkl.shadowMemorySerial = 0;
 	}
 	if ( !vkl.lightBuffer || vkl.lightCapacity < (uint32_t)numLights ) {
 		vkl.lightCapacity = Max( 64u, (uint32_t)numLights * 2 );
-		vkl.lightBuffer = VK_LightingBuffer( "lights", (uint64_t)vkl.lightCapacity * sizeof( vkGpuLight_t ), sizeof( vkGpuLight_t ), false );
+		vkl.lightBuffer = VK_CreateBuffer( "lights", (uint64_t)vkl.lightCapacity * sizeof( vkGpuLight_t ), sizeof( vkGpuLight_t ), false );
 	}
 	int tilesX = ( vkr.width + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
 	int tilesY = ( vkr.height + VK_LIGHT_TILE - 1 ) / VK_LIGHT_TILE;
 	uint64_t bytes = (uint64_t)tilesX * tilesY * ( lightsPerTile + 1 ) * sizeof( uint32_t );
 	if ( !vkl.tileLights || vkl.tileLightsBytes < bytes ) {
 		vkl.tileLightsBytes = bytes;
-		vkl.tileLights = VK_LightingBuffer( "light tiles", bytes, sizeof( uint32_t ), true );
+		vkl.tileLights = VK_CreateBuffer( "light tiles", bytes, sizeof( uint32_t ), true );
 	}
 	VK_GI_EnsureTargets();	// bound by the lighting and composite sets
 }
@@ -601,9 +536,6 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ), vkl.ssdoBlurred,
 		VK_Material_GBuffer( VK_GBUFFER_ALBEDO ), VK_Material_GBuffer( VK_GBUFFER_SPECULAR ), VK_Material_GBuffer( VK_GBUFFER_PARAMS ),
 		VK_Material_GBuffer( VK_GBUFFER_EMISSIVE ) };
-	nvrhi::IBuffer *sceneBuffers[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
 	nvrhi::BindingSetDesc light;
 	light.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkl.constants ) );
 	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkl.lightBuffer ) );
@@ -612,17 +544,12 @@ static nvrhi::IBindingSet *VK_LightingSet( nvrhi::rt::IAccelStruct *tlas ) {
 	}
 	light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, vkl.tileLights ) );
 	light.addItem( nvrhi::BindingSetItem::Texture_SRV( 10, VK_Material_TileRates() ) );
-	for ( int i = 0; i < 6; i++ ) {
-		light.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, sceneBuffers[i] ) );
-	}
-	light.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
+	VK_AddSceneItems( light, tlas );
 	for ( int i = 0; i < 4; i++ ) {
 		light.addItem( nvrhi::BindingSetItem::Texture_SRV( 18 + i, VK_GI_Irradiance( i ) ) );
 	}
 	light.addItem( nvrhi::BindingSetItem::Texture_SRV( 22, vkl.ssaoBlurred ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		light.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( light );
 	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkl.litImage ) );
 	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 2, vkl.unshadowed ) );
 	light.addItem( nvrhi::BindingSetItem::Texture_UAV( 3, vkl.share[0] ) );

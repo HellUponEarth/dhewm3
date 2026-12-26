@@ -132,24 +132,18 @@ void VK_Micromap_Init( void ) {
 		common->Printf( "Vulkan: no opacity micromaps, the driver doesn't have them\n" );
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "micromap_bake.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader micromap_bake.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "micromap_bake.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( micromapPush_t ) ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkMicro.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vkMicro.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkMicro.pipeline = cs && vkMicro.layout ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkMicro.pipeline = VK_CreateComputePipeline( cs, vkMicro.layout, true );
 	vkMicro.ready = vkMicro.pipeline != nullptr;
 	if ( !vkMicro.ready ) {
 		common->Warning( "Vulkan: the opacity micromap pipeline failed" );
@@ -267,9 +261,7 @@ static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGe
 	set.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( micromapPush_t ) ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, VK_Scene_StaticVertices() ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, VK_Scene_StaticIndexes() ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		set.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( set );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, data->states ) );
 	data->set = vkr.device->createBindingSet( set, vkMicro.layout );
 	if ( !data->set ) {
@@ -277,13 +269,7 @@ static micromapRef_t MakeData( int slot, const micromapKey_t &key, const vkGpuGe
 	}
 
 	if ( r_vkOpacityMicromaps.GetInteger() == 2 ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = (uint64_t)numWords * 4;
-		desc.debugName = "micromap readback";
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-		desc.keepInitialState = true;
-		data->readback = vkr.device->createBuffer( desc );
+		data->readback = VK_CreateReadback( "micromap readback", (uint64_t)numWords * 4 );
 		return data->readback ? data : micromapRef_t();
 	}
 
