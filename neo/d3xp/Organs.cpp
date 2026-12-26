@@ -364,6 +364,7 @@ idOrgan *idOrgan::Throw( int type, idAnimatedEntity *body, jointHandle_t joint, 
 	}
 	idDict args;
 	args.Set( "model", def->GetString( "model" ) );
+	args.SetBool( "noclipmodel", true );	// otherwise every spawn searches the disk for a collision model it does not have
 	const bloodKind_t kind = idGoreManager::BloodOf( body );
 	if ( kind == BLOOD_GREEN ) {
 		args.Set( "skin", def->GetString( "skin_green" ) );

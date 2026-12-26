@@ -272,6 +272,7 @@ idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandl
 	}
 	idDict args;
 	args.Set( "model", def->GetString( "model" ) );
+	args.SetBool( "noclipmodel", true );	// otherwise every spawn searches the disk for a collision model it does not have
 	args.Set( "skin", def->GetString( "skin" ) );
 	const bloodKind_t kind = idGoreManager::BloodOf( body );
 	if ( kind == BLOOD_GREEN && !args.GetString( "skin" )[0] && declManager->FindType( DECL_SKIN, GUTS_GREEN_SKIN, false ) ) {
