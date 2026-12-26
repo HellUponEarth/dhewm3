@@ -68,8 +68,8 @@ private:
 		idCarveModel		carve;
 		idMD5Mesh *			meshes;			// one per mesh of carve; empty where the source's is shared
 		idList<carveOpening_t> openings;
-		int					boxVerts;
-		idBounds			box;
+		int					boxVerts[MAX_CARVE_BOXES];
+		idBounds			box[MAX_CARVE_BOXES];
 	} built_t;
 
 	typedef struct task_s {
@@ -315,7 +315,7 @@ bool idModelCarverLocal::Apply( idCarveModel &carve, const carveOp_t &op, bool &
 		// End of Code Modification - Deep Cuts
 		return true;
 	}
-	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child <= 0 || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
+	if ( op.cut.joint < 0 || op.cut.joint >= numJoints || op.cut.child < ( op.cut.numLine ? 0 : 1 ) || op.cut.child >= numJoints || op.fallback < 0 || op.fallback >= numJoints ) {
 		return true;		// a savegame made with another version of the model
 	}
 	byte keep[MAX_CARVE_JOINTS];
@@ -507,9 +507,12 @@ void idModelCarverLocal::Work( task_t &task ) {
 		}
 		job.ops[0].split = false;
 		job.ops[0].slash = true;
-		job.findCut = task.sliced.sever;
-		for ( int i = 0; i < MAX_CARVE_JOINTS; i++ ) {
-			job.canCut[i] = i == job.ops[0].flaps.child;
+		job.findCut = false;
+		if ( task.sliced.sever && source.CutAtLine( job.blade, job.ops[0].hole, job.ops[0].flaps, task.sliced.left, task.cut ) ) {
+			// it falls apart in a moment, there is nothing left to hang from
+			task.haveCut = true;
+			job.ops[0].flaps.sides = 0;
+			job.ops[0].flaps.child = 0;
 		}
 	}
 	// End of Code Modification - Deep Cuts
@@ -526,10 +529,6 @@ void idModelCarverLocal::Work( task_t &task ) {
 			}
 		}
 		task.haveCut = source.FindCut( job.ops[0].hole, job.boneScale, skip, task.cut );
-		if ( job.slice && !task.haveCut ) {
-			// the last slit only cut the flesh behind the bone
-			task.haveCut = source.CutAtSlit( job.ops[0].hole, job.ops[0].flaps, task.cut );
-		}
 	}
 	if ( job.numOps > 1 ) {
 		// both halves start from the same body
@@ -558,8 +557,12 @@ void idModelCarverLocal::Work( task_t &task ) {
 			continue;
 		}
 		WriteMeshes( built );
-		if ( job.boxes ) {
-			built.boxVerts = built.carve.JointBounds( job.boxJoints, job.boxJoint, built.box );
+		for ( int b = 0; b < job.numBoxes; b++ ) {
+			byte joints[MAX_CARVE_JOINTS];
+			for ( int j = 0; j < MAX_CARVE_JOINTS; j++ ) {
+				joints[j] = job.boxOf[j] == b + 1;
+			}
+			built.boxVerts[b] = built.carve.JointBounds( joints, job.boxJoint[b], built.box[b] );
 		}
 	}
 	if ( task.haveCut ) {
@@ -606,8 +609,10 @@ int idModelCarverLocal::Start( const idRenderModel *model, const carveJob_t &job
 	for ( int i = 0; i < 2; i++ ) {
 		task->built[i].valid = false;
 		task->built[i].meshes = NULL;
-		task->built[i].boxVerts = 0;
-		task->built[i].box.Clear();
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			task->built[i].boxVerts[b] = 0;
+			task->built[i].box[b].Clear();
+		}
 	}
 	Read( *md5, job.flesh, task->built[0].carve );
 	tasks.Append( task );
@@ -645,8 +650,10 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 	for ( int i = 0; i < 2; i++ ) {
 		result.halves[i].model = NULL;
 		result.halves[i].numOpenings = 0;
-		result.halves[i].boxVerts = 0;
-		result.halves[i].box.Clear();
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			result.halves[i].boxVerts[b] = 0;
+			result.halves[i].box[b].Clear();
+		}
 	}
 	int found = -1;
 	for ( int i = tasks.Num() - 1; i >= 0; i-- ) {
@@ -697,8 +704,10 @@ bool idModelCarverLocal::Finish( int job, const idRenderModel *model, carveResul
 		for ( int o = 0; o < half.numOpenings; o++ ) {
 			half.openings[o] = task->built[i].openings[o];
 		}
-		half.boxVerts = task->built[i].boxVerts;
-		half.box = task->built[i].box;
+		for ( int b = 0; b < MAX_CARVE_BOXES; b++ ) {
+			half.boxVerts[b] = task->built[i].boxVerts[b];
+			half.box[b] = task->built[i].box[b];
+		}
 	}
 	// Code Modification - Flesh Tearing
 	if ( task->tore && result.halves[0].model ) {
