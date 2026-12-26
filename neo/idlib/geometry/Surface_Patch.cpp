@@ -376,7 +376,6 @@ void idSurface_Patch::GenerateNormals( void ) {
 				count++;
 			}
 			if ( count == 0 ) {
-				//idLib::common->Printf("bad normal\n");
 				count = 1;
 			}
 			verts[j * width + i].normal = sum;

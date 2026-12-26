@@ -679,7 +679,6 @@ ImGuiStyle GetImGuiStyle( Style d3style )
 		style.WindowRounding = 2.0f;
 		style.FrameRounding = 3.0f;
 		style.FramePadding = ImVec2( 6.0f, 3.0f );
-		//style.ChildRounding = 6.0f;
 		style.ScrollbarRounding = 8.0f;
 		style.GrabRounding = 3.0f;
 		style.PopupRounding = 2.0f;
@@ -704,12 +703,8 @@ void SetDhewm3StyleColors( ImGuiStyle* dst )
 		dst = &ImGui::GetStyle();
 	ImGui::StyleColorsDark( dst );
 	ImVec4* colors = dst->Colors;
-	//colors[ImGuiCol_TitleBg]       = ImVec4(0.28f, 0.36f, 0.48f, 0.88f);
-	//colors[ImGuiCol_TitleBg]       = ImVec4(0.09f, 0.23f, 0.22f, 0.90f);
-	//colors[ImGuiCol_TitleBgActive] = ImVec4(0.02f, 0.52f, 0.53f, 1.00f);
 	colors[ImGuiCol_TitleBg]       = ImVec4(0.09f, 0.13f, 0.12f, 0.90f);
 	colors[ImGuiCol_TitleBgActive] = ImVec4(0.03f, 0.33f, 0.33f, 1.00f);
-	//colors[ImGuiCol_TitleBg]       = ImVec4(0.12f, 0.17f, 0.16f, 0.90f);
 	colors[ImGuiCol_TabHovered]    = ImVec4(0.42f, 0.69f, 1.00f, 0.80f);
 	colors[ImGuiCol_TabSelected]     = ImVec4(0.24f, 0.51f, 0.83f, 1.00f);
 }

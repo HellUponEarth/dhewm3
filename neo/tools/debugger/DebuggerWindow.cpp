@@ -998,11 +998,6 @@ int rvDebuggerWindow::HandleCreate ( WPARAM wparam, LPARAM lparam )
 	col.cx = 20;
 	col.pszText = "";
 	ListView_InsertColumn( mWndBreakList, 0, &col );
-#if 0 // TODO: figure out how to get the function name in UpdateBreakpointList()
-	col.cx = 150;
-	col.pszText = "Function";
-	ListView_InsertColumn( mWndBreakList, 1, &col );
-#endif
 	col.cx = 350;
 	col.pszText = "Filename";
 	ListView_InsertColumn( mWndBreakList, 1, &col );
@@ -2127,16 +2122,6 @@ bool rvDebuggerWindow::OpenScript ( const char* filename, int lineNumber, idProg
 	}
 
 	// Test code that will place a breakpoint on all valid lines of code
-#if 0
-
-	for ( i = 0; i < mScripts[mActiveScript]->GetProgram().NumStatements(); i ++ )
-	{
-		dstatement_t* st = &mScripts[mActiveScript]->GetProgram().GetStatement ( i );
-		rvDebuggerBreakpoint* bp = new rvDebuggerBreakpoint ( filename, st->linenumber );
-		mBreakpoints.Append ( bp );
-	}
-
-#endif
 
 	UpdateScript ( );
 	UpdateWindowMenu ( );

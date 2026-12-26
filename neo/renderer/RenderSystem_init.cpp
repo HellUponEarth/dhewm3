@@ -1333,7 +1333,6 @@ void R_StencilShot( void ) {
 	for ( i = 0 ; i < pix ; i++ ) {
 		buffer[18+i*3] =
 		buffer[18+i*3+1] =
-			//		buffer[18+i*3+2] = ( byteBuffer[i] & 15 ) * 16;
 		buffer[18+i*3+2] = byteBuffer[i];
 	}
 
@@ -1579,7 +1578,6 @@ void R_MakeAmbientMap_f( const idCmdArgs &args ) {
 					dir = cubeAxis[i][0] + -( -1 + 2.0*x/(outSize-1) ) * cubeAxis[i][1] + -( -1 + 2.0*y/(outSize-1) ) * cubeAxis[i][2];
 					dir.Normalize();
 					total[0] = total[1] = total[2] = 0;
-	//samples = 1;
 					float	limit = map ? 0.95 : 0.25;		// small for specular, almost hemisphere for ambient
 
 					for ( int s = 0 ; s < samples ; s++ ) {
@@ -1599,7 +1597,6 @@ void R_MakeAmbientMap_f( const idCmdArgs &args ) {
 							}
 						}
 						byte	result[4];
-	//test = dir;
 						R_SampleCubeMap( test, width, buffers, result );
 						total[0] += result[0];
 						total[1] += result[1];

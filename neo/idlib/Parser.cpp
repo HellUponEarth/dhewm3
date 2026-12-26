@@ -1442,7 +1442,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					error = 1;
 					break;
 				}
-				//v = (value_t *) GetClearedMemory(sizeof(value_t));
 				AllocValue(v);
 				if (FindHashedDefine(idParser::definehash, t->c_str())) {
 					v->intvalue = 1;
@@ -1478,7 +1477,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					error = 1;
 					break;
 				}
-				//v = (value_t *) GetClearedMemory(sizeof(value_t));
 				AllocValue(v);
 				if (negativevalue) {
 					v->intvalue = - t->GetIntValue();
@@ -1595,7 +1593,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					}
 				}
 				if (!error && !negativevalue) {
-					//o = (operator_t *) GetClearedMemory(sizeof(operator_t));
 					AllocOperator(o);
 					o->op = t->subtype;
 					o->priority = PC_OperatorPriority(t->subtype);
@@ -1777,7 +1774,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 			else firstvalue = v->next;
 			if (v->next) v->next->prev = v->prev;
 			else lastvalue = v->prev;
-			//FreeMemory(v);
 			FreeValue(v);
 		}
 		//remove the operator
@@ -1785,7 +1781,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 		else firstoperator = o->next;
 		if (o->next) o->next->prev = o->prev;
 		else lastoperator = o->prev;
-		//FreeMemory(o);
 		FreeOperator(o);
 	}
 	if (firstvalue) {
@@ -1794,12 +1789,10 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 	}
 	for (o = firstoperator; o; o = lastoperator) {
 		lastoperator = o->next;
-		//FreeMemory(o);
 		FreeOperator(o);
 	}
 	for (v = firstvalue; v; v = lastvalue) {
 		lastvalue = v->next;
-		//FreeMemory(v);
 		FreeValue(v);
 	}
 	if (!error) {

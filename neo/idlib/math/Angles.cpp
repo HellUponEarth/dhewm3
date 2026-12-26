@@ -186,7 +186,6 @@ idRotation idAngles::ToRotation( void ) const {
 	if ( angle == 0.0f ) {
 		vec.Set( 0.0f, 0.0f, 1.0f );
 	} else {
-		//vec *= (1.0f / sin( angle ));
 		vec.Normalize();
 		vec.FixDegenerateNormal();
 		angle *= 2.0f * idMath::M_RAD2DEG;

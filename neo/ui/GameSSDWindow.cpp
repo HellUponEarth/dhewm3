@@ -813,7 +813,6 @@ void SSDPoints::Init(idGameSSDWindow* _game, SSDEntity* _ent, int _points, int _
 	endPosition = beginPosition;
 	endPosition.y += _distance;
 
-	//beginColor.Set(0,1,0,1);
 	endColor.Set(1,1,1,0);
 
 	beginColor = color;
@@ -935,7 +934,6 @@ void SSDProjectile::Init(idGameSSDWindow* _game, const idVec3& _beginPosition, c
 	dir = _endPosition - position;
 	dir.Normalize();
 
-	//speed.Zero();
 	speed.x = speed.y = speed.z = _speed;
 
 	noHit = true;
@@ -1130,7 +1128,6 @@ void SSDPowerup::Init(idGameSSDWindow* _game, float _speed, float _rotation) {
 	startPosition.z = ENTITY_START_DIST;
 
 	position = startPosition;
-	//SetPosition(startPosition);
 
 	powerupState = POWERUP_STATE_CLOSED;
 	powerupType = game->random.RandomInt(POWERUP_TYPE_MAX+1);
@@ -1398,7 +1395,6 @@ void idGameSSDWindow::Draw(int time, float x, float y) {
 
 		//The last thing to draw is the crosshair
 		idVec2 cursor;
-		//GetCursor(cursor);
 		cursor.x = gui->CursorX();
 		cursor.y = gui->CursorY();
 
@@ -1784,7 +1780,6 @@ void idGameSSDWindow::UpdateGame() {
 
 		//Find if we are targeting and enemy
 		idVec2 cursor;
-		//GetCursor(cursor);
 		cursor.x = gui->CursorX();
 		cursor.y = gui->CursorY();
 		gameStats.levelStats.targetEnt = EntityHitTest(cursor);
@@ -1902,7 +1897,6 @@ void idGameSSDWindow::FireWeapon(int key) {
 
 	idVec2 cursorWorld = GetCursorWorld();
 	idVec2 cursor;
-	//GetCursor(cursor);
 	cursor.x = gui->CursorX();
 	cursor.y = gui->CursorY();
 
@@ -1915,8 +1909,6 @@ void idGameSSDWindow::FireWeapon(int key) {
 			//SSDProjectile* newProj = new SSDProjectile(this, idVec3(320,0,0), gameStats.levelStats.targetEnt->position, weaponData[gameStats.currentWeapon].speed, weaponData[gameStats.currentWeapon].size);
 			SSDProjectile* newProj = SSDProjectile::GetNewProjectile(this, idVec3(0,-180,0), gameStats.levelStats.targetEnt->position, weaponData[gameStats.currentWeapon].speed, weaponData[gameStats.currentWeapon].size);
 			entities.Append(newProj);
-			//newProj = SSDProjectile::GetNewProjectile(this, idVec3(-320,-0,0), gameStats.levelStats.targetEnt->position, weaponData[gameStats.currentWeapon].speed, weaponData[gameStats.currentWeapon].size);
-			//entities.Append(newProj);
 
 			//We hit something
 			gameStats.levelStats.hitCount++;
@@ -1986,9 +1978,6 @@ void idGameSSDWindow::HitAsteroid(SSDAsteroid* asteroid, int key) {
 		asteroid->noHit = true;
 
 		gameStats.levelStats.destroyedAsteroids++;
-		//if(gameStats.levelStats.destroyedAsteroids >= levelData[gameStats.currentLevel].needToWin) {
-		//	LevelComplete();
-		//}
 
 	} else {
 		//This was a damage hit so create a real small quick explosion
@@ -2143,7 +2132,6 @@ void idGameSSDWindow::RefreshGuiData() {
 idVec2 idGameSSDWindow::GetCursorWorld() {
 
 	idVec2 cursor;
-	//GetCursor(cursor);
 	cursor.x = gui->CursorX();
 	cursor.y = gui->CursorY();
 	cursor.x = cursor.x - 0.5f * V_WIDTH;

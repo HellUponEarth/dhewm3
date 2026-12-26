@@ -167,8 +167,6 @@ void idSliderWindow::PostParse() {
 	thumbMat->SetSort( SS_GUI );
 	thumbWidth = thumbMat->GetImageWidth();
 	thumbHeight = thumbMat->GetImageHeight();
-	//vertical = state.GetBool("vertical");
-	//scrollbar = state.GetBool("scrollbar");
 	flags |= (WIN_HOLDCAPTURE | WIN_CANFOCUS);
 	InitCvar();
 }

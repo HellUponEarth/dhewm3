@@ -696,7 +696,6 @@ void idUsercmdGenLocal::MouseMove( void ) {
 			Sys_DebugPrintf( "idUsercmdGenLocal::MouseMove: Detected ridiculous mouse delta (expected with High DPI mice, though!).\n" );
 		}
 
-		//mx = my = 0;
 	}
 
 	mx *= sensitivity.GetFloat();
@@ -839,12 +838,6 @@ void idUsercmdGenLocal::HandleJoystickAxis( int keyNum, float unclampedValue, fl
 		lookValue = idMath::Pow( value, joy_powerScale.GetFloat() );
 	}
 
-#if 0 // TODO: aim assist maybe.
-	idGame * game = common->Game();
-	if ( game != NULL ) {
-		lookValue *= game->GetAimAssistSensitivity();
-	}
-#endif
 	// Code Modification - Gamepad Aim Assist: friction near a target (the game sets the factor)
 	if ( action == UB_LOOKUP || action == UB_LOOKDOWN || action == UB_LEFT || action == UB_RIGHT ) {
 		lookValue *= idMath::ClampFloat( 0.1f, 1.0f, in_aimAssistScale.GetFloat() );
@@ -1363,7 +1356,6 @@ void idUsercmdGenLocal::Joystick( void ) {
 			} else if ( ( action >= J_AXIS_MIN ) && ( action <= J_AXIS_MAX ) ) {
 				joystickAxis[ action - J_AXIS_MIN ] = static_cast<float>( value ) / 32767.0f;
 			} else {
-				//assert( !"Unknown joystick event" );
 			}
 		}
 	}

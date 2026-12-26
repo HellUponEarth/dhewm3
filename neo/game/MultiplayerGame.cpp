@@ -1857,20 +1857,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 	viewPlayer->playerView.RenderPlayerView( player->hud );
 
 	if ( currentMenu ) {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( !bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 1, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = true;
-		}
-#endif
 		if ( player->wantSpectate ) {
 			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04249" ) );
 		} else {
@@ -1884,20 +1870,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			msgmodeGui->Redraw( gameLocal.time );
 		}
 	} else {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 0, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = false;
-		}
-#endif
 		if ( player->spectating ) {
 			idStr spectatetext[ 2 ];
 			int ispecline = 0;

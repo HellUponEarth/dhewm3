@@ -547,13 +547,6 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 	} else {
 		Sys_Printf( "%s", msg );
 	}
-#if 0	// !@#
-#if defined(_DEBUG) && defined(WIN32)
-	if ( strlen( msg ) < 512 ) {
-		TRACE( msg );
-	}
-#endif
-#endif
 
 	// don't trigger any updates if we are in the process of doing a fatal error
 	if ( com_errorEntered != ERP_FATAL ) {
@@ -1834,7 +1827,6 @@ void idCommonLocal::InitLanguageDict( void ) {
 	}
 
 	for( int i = 0; i < currentLangList.Num(); i++ ) {
-		//common->Printf("%s\n", currentLangList[i].c_str());
 		languageDict.Load( currentLangList[i], false );
 	}
 

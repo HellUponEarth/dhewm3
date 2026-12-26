@@ -2422,7 +2422,6 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 					c++;
 				}
 			}
-			//assert( numEntitiesToDeactivate == c );
 			numEntitiesToDeactivate = 0;
 		}
 

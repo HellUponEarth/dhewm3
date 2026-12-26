@@ -461,8 +461,6 @@ bool GLimp_SetScreenParms(glimpParms_t parms) {
 
 			if ( ! SDL_SyncWindow( window ) ) {
 				common->Warning( "SDL_SyncWindow() failed: %s\n", SDL_GetError() );
-				//TODO: probably not SDL_DestroyWindow( window );
-				//window = NULL;
 				return false;
 			}
 		} else { // want real fullscreen
@@ -473,22 +471,16 @@ bool GLimp_SetScreenParms(glimpParms_t parms) {
 			{
 				if ( ! SDL_SetWindowFullscreenMode( window, &mode ) ) {
 					common->Warning( "Can't set window fullscreen mode: %s\n", SDL_GetError() );
-					//TODO: probably not SDL_DestroyWindow( window );
-					//window = NULL;
 					return false;
 				}
 
 				if ( ! SDL_SetWindowFullscreen( window, true ) ) {
 					common->Warning( "Can't switch window to fullscreen mode: %s\n", SDL_GetError() );
-					//TODO: probably not SDL_DestroyWindow( window );
-					//window = NULL;
 					return false;
 				}
 
 				if ( ! SDL_SyncWindow( window ) ) {
 					common->Warning( "SDL_SyncWindow() failed: %s\n", SDL_GetError() );
-					//TODO: probably not SDL_DestroyWindow( window );
-					//window = NULL;
 					return false;
 				}
 
@@ -500,8 +492,6 @@ bool GLimp_SetScreenParms(glimpParms_t parms) {
 					common->Warning( "Can't get display mode for %d x %d: %s\n", parms.width,
 					                 parms.height, SDL_GetError() );
 				}
-				//TODO: probably not SDL_DestroyWindow( window );
-				//window = NULL;
 				return false;
 			}
 		}

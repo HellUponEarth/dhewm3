@@ -1313,7 +1313,6 @@ idVarDef *idCompiler::ParseValue( void ) {
 				Error( "Unknown value \"%s::%s\"", namespaceDef->GlobalName(), name.c_str() );
 			}
 		}
-		//def = LookupDef( name, basetype );
 	}
 
 	return def;
@@ -1468,14 +1467,6 @@ bool idCompiler::TypeMatches( etype_t type1, etype_t type2 ) const {
 	if ( type1 == type2 ) {
 		return true;
 	}
-
-	//if ( ( type1 == ev_entity ) && ( type2 == ev_object ) ) {
-	//	return true;
-	//}
-
-	//if ( ( type2 == ev_entity ) && ( type1 == ev_object ) ) {
-	//	return true;
-	//}
 
 	return false;
 }
@@ -2282,16 +2273,8 @@ void idCompiler::ParseFunctionDef( idTypeDef *returnType, const char *name ) {
 	}
 
 // Disabled code since it caused a function to fall through to the next function when last statement is in the form "if ( x ) { return; }"
-#if 0
-	// don't bother adding a return opcode if the "return" statement was used.
-	if ( ( func->firstStatement == gameLocal.program.NumStatements() ) || ( gameLocal.program.GetStatement( gameLocal.program.NumStatements() - 1 ).op != OP_RETURN ) ) {
-		// emit an end of statements opcode
-		EmitOpcode( OP_RETURN, 0, 0 );
-	}
-#else
 	// always emit the return opcode
 	EmitOpcode( OP_RETURN, 0, 0 );
-#endif
 
 	// record the number of statements in the function
 	func->numStatements = gameLocal.program.NumStatements() - func->firstStatement;

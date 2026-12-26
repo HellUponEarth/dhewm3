@@ -909,7 +909,6 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 		}
 
 		// pick a point on the portal to serve as our virtual sound origin
-#if 1
 		idVec3	source;
 
 		idPlane	pl;
@@ -942,58 +941,6 @@ void idSoundWorldLocal::ResolveOrigin( const int stackDepth, const soundPortalTr
 				}
 			}
 		}
-#else
-		// clip the ray from the listener to the center of the portal by
-		// all the portal edge planes, then project that point (or the original if not clipped)
-		// onto the portal plane to get the spatialized origin
-
-		idVec3	start = listenerQU;
-		idVec3	mid = re.w->GetCenter();
-		bool	wasClipped = false;
-
-		for ( int i = 0 ; i < re.w->GetNumPoints() ; i++ ) {
-			int j = ( i + 1 ) % re.w->GetNumPoints();
-			idVec3	v1 = (*(re.w))[j].ToVec3() - soundOrigin;
-			idVec3	v2 = (*(re.w))[i].ToVec3() - soundOrigin;
-
-			v1.Normalize();
-			v2.Normalize();
-
-			idVec3	edgeNormal;
-
-			edgeNormal.Cross( v1, v2 );
-
-			idVec3	fromVert = start - soundOrigin;
-			float	d1 = edgeNormal * fromVert;
-
-			if ( d1 > 0.0f ) {
-				fromVert = mid - (*(re.w))[j].ToVec3();
-				float d2 = edgeNormal * fromVert;
-
-				// move it in
-				float	f = d1 / ( d1 - d2 );
-
-				idVec3	clipped = start * ( 1.0f - f ) + mid * f;
-				start = clipped;
-				wasClipped = true;
-			}
-		}
-
-		idVec3	source;
-		if ( wasClipped ) {
-			// now project it onto the portal plane
-			idPlane	pl;
-			re.w->GetPlane( pl );
-
-			float	f1 = pl.Distance( start );
-			float	f2 = pl.Distance( soundOrigin );
-
-			float	f = f1 / ( f1 - f2 );
-			source = start * ( 1.0f - f ) + soundOrigin * f;
-		} else {
-			source = soundOrigin;
-		}
-#endif
 
 		idVec3 tlen = source - soundOrigin;
 		float tlenLength = tlen.LengthFast();
@@ -1977,10 +1924,8 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			//     because we need to switch from leadin to the looped sound.. see https://github.com/dhewm/dhewm3/issues/291
 			bool haveLeadin = chan->soundShader->numLeadins > 0;
 			alSourcei( chan->openalSource, AL_LOOPING, ( looping && chan->soundShader->entries[0]->hardwareBuffer && !haveLeadin ) ? AL_TRUE : AL_FALSE );
-#if 1
 			alSourcef( chan->openalSource, AL_REFERENCE_DISTANCE, mind );
 			alSourcef( chan->openalSource, AL_MAX_DISTANCE, maxd );
-#endif
 			// Code Modification - Game Profiles: Quake 4 pitch shift (q4Pitch is 1 for Doom 3)
 			alSourcef( chan->openalSource, AL_PITCH, ( ( slowmoActive && !chan->disallowSlow ) ? ( slowmoSpeed ) : ( 1.0f ) ) * chan->q4Pitch );
 			// End of Code Modification - Game Profiles
@@ -2079,7 +2024,6 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 			}
 		}
 	}
-#if 1 // DG: I /think/ this was only relevant for the old sound backends?
 	// FIXME: completely remove else branch, but for testing leave it in under com_asyncSound 2
 	//        (which also does the old 92-100ms updates)
 	else if( com_asyncSound.GetInteger() == 2 ) {
@@ -2177,7 +2121,6 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 		}
 
 	}
-#endif // 1/0
 
 	soundSystemLocal.soundStats.activeSounds++;
 

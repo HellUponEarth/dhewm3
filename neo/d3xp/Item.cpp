@@ -812,14 +812,12 @@ void idItemTeam::Think( void ) {
 		gameRenderWorld->UpdateLightDef( itemGlowHandle, &itemGlow );
 	}*/
 
-#if 1
 	// should only the server do this?
 	if ( gameLocal.isServer && nuggetName && carried && ( !lastNuggetDrop || (gameLocal.time - lastNuggetDrop) >  spawnArgs.GetInt("nugget_frequency") ) ) {
 
 		SpawnNugget( GetPhysics()->GetOrigin() );
 		lastNuggetDrop = gameLocal.time;
 	}
-#endif
 
 	// return dropped flag after si_flagDropTimeLimit seconds
 	if ( dropped && !carried && lastDrop != 0 && (gameLocal.time - lastDrop) > ( si_flagDropTimeLimit.GetInteger()*1000 )  ) {
@@ -940,7 +938,6 @@ void idItemTeam::Return( idPlayer * player )
 	if ( team != 0 && team != 1 )
 		return;
 
-//	PostEventMS( &EV_FlagReturn, 0 );
 	Event_FlagReturn();
 }
 
@@ -1101,8 +1098,6 @@ void idItemTeam::Event_DropFlag( bool death ) {
 
 	GetPhysics()->SetAngularVelocity( idVec3(0, 0, 0) );
 
-//	GetPhysics()->SetLinearVelocity( ( GetPhysics()->GetLinearVelocity() * GetBindMaster()->GetPhysics()->GetAxis() ) + GetBindMaster()->GetPhysics()->GetLinearVelocity() );
-
 	if ( GetBindMaster() ) {
 		const idBounds bounds = GetPhysics()->GetBounds();
 		idVec3 origin = GetBindMaster()->GetPhysics()->GetOrigin() + idVec3(0, 0, ( bounds[1].z-bounds[0].z )*0.6f );
@@ -1177,7 +1172,6 @@ void idItemTeam::Event_FlagReturn( idPlayer * player ) {
 
 	UpdateVisuals();
 	UpdateGuis();
-//	Present();
 
 	if ( gameLocal.isServer ) {
 		if ( team == 0 )
@@ -1485,8 +1479,6 @@ idObjective::Event_Trigger
 void idObjective::Event_Trigger( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
-
-		//Pickup( player );
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
 			if ( player && player->hud ) {

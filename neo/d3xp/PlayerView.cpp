@@ -1060,9 +1060,6 @@ int FullscreenFX_Multiplayer::DetermineLevel() {
 	if ( player->PowerUpActive( INVULNERABILITY ) ) {
 		return 2;
 	}
-	//else if ( player->PowerUpActive( HASTE ) ) {
-	//	return 1;
-	//}
 	else if ( player->PowerUpActive( BERSERK ) ) {
 		return 0;
 	}
@@ -1495,8 +1492,6 @@ void FullscreenFX_InfluenceVision::HighQuality() {
 	} else if ( player->GetInfluenceEntity() == NULL ) {
 		return;
 	} else {
-//		int offset =  25 + sinf( gameLocal.slow.time );
-//		DoubleVision( hud, view, pct * offset );
 	}
 }
 

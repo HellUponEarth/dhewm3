@@ -323,7 +323,6 @@ void idCollisionModelManagerLocal::TranslateTrmEdgeThroughPolygon( cm_traceWork_
 			// DG: d1 - d2 was 0 in some weird case, which caused f1 to be INF,
 			//     which caused NaN mayhem all over the place
 			f1 = ( fabsf(d1d2diff) > idMath::FLT_EPSILON ) ? d1 / d1d2diff : 0.0f;
-			//assert( f1 >= 0.0f && f1 <= 1.0f );
 			tw->trace.c.point = start + f1 * ( end - start );
 			// if retrieving contacts
 			if ( tw->getContacts ) {
@@ -338,31 +337,6 @@ void idCollisionModelManagerLocal::TranslateTrmEdgeThroughPolygon( cm_traceWork_
 CM_TranslationPlaneFraction
 ================
 */
-
-#if 0
-
-float CM_TranslationPlaneFraction( idPlane &plane, idVec3 &start, idVec3 &end ) {
-	float d1, d2;
-
-	d2 = plane.Distance( end );
-	// if the end point is closer to the plane than an epsilon we still take it for a collision
-	if ( d2 >= CM_CLIP_EPSILON ) {
-		return 1.0f;
-	}
-	d1 = plane.Distance( start );
-
-	// if completely behind the polygon
-	if ( d1 <= 0.0f ) {
-		return 1.0f;
-	}
-	// leaves polygon
-	if ( d1 <= d2 ) {
-		return 1.0f;
-	}
-	return (d1-CM_CLIP_EPSILON) / (d1-d2);
-}
-
-#else
 
 float CM_TranslationPlaneFraction( idPlane &plane, idVec3 &start, idVec3 &end ) {
 	float d1, d2, d2eps;
@@ -389,8 +363,6 @@ float CM_TranslationPlaneFraction( idPlane &plane, idVec3 &start, idVec3 &end ) 
 	}
 	return (d1-CM_CLIP_EPSILON) / d2;
 }
-
-#endif
 
 /*
 ================

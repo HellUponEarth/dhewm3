@@ -1121,7 +1121,6 @@ SSE_SinZeroHalfPI
 ============
 */
 float SSE_SinZeroHalfPI( float a ) {
-#if 1
 
 	float t;
 
@@ -1148,29 +1147,6 @@ float SSE_SinZeroHalfPI( float a ) {
 
 	return t;
 
-#else
-
-	float s, t;
-
-	assert( a >= 0.0f && a <= idMath::HALF_PI );
-
-	s = a * a;
-	t = -2.39e-08f;
-	t *= s;
-	t += 2.7526e-06f;
-	t *= s;
-	t += -1.98409e-04f;
-	t *= s;
-	t += 8.3333315e-03f;
-	t *= s;
-	t += -1.666666664e-01f;
-	t *= s;
-	t += 1.0f;
-	t *= a;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -1209,7 +1185,6 @@ SSE_Sin
 ============
 */
 float SSE_Sin( float a ) {
-#if 1
 
 	float t;
 
@@ -1259,36 +1234,6 @@ float SSE_Sin( float a ) {
 
 	return t;
 
-#else
-
-	float s, t;
-
-	if ( ( a < 0.0f ) || ( a >= idMath::TWO_PI ) ) {
-		a -= floorf( a / idMath::TWO_PI ) * idMath::TWO_PI;
-	}
-
-	a = idMath::PI - a;
-	if ( fabs( a ) >= idMath::HALF_PI ) {
-		a = ( ( a < 0.0f ) ? -idMath::PI : idMath::PI ) - a;
-	}
-
-	s = a * a;
-	t = -2.39e-08f;
-	t *= s;
-	t += 2.7526e-06f;
-	t *= s;
-	t += -1.98409e-04f;
-	t *= s;
-	t += 8.3333315e-03f;
-	t *= s;
-	t += -1.666666664e-01f;
-	t *= s;
-	t += 1.0f;
-	t *= a;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -1362,7 +1307,6 @@ SSE_CosZeroHalfPI
 ============
 */
 float SSE_CosZeroHalfPI( float a ) {
-#if 1
 
 	float t;
 
@@ -1387,28 +1331,6 @@ float SSE_CosZeroHalfPI( float a ) {
 
 	return t;
 
-#else
-
-	float s, t;
-
-	assert( a >= 0.0f && a <= idMath::HALF_PI );
-
-	s = a * a;
-	t = -2.605e-07f;
-	t *= s;
-	t += 2.47609e-05f;
-	t *= s;
-	t += -1.3888397e-03f;
-	t *= s;
-	t += 4.16666418e-02f;
-	t *= s;
-	t += -4.999999963e-01f;
-	t *= s;
-	t += 1.0f;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -1445,7 +1367,6 @@ SSE_Cos
 ============
 */
 float SSE_Cos( float a ) {
-#if 1
 
 	float t;
 
@@ -1495,39 +1416,6 @@ float SSE_Cos( float a ) {
 
 	return t;
 
-#else
-
-	float s, t;
-
-	if ( ( a < 0.0f ) || ( a >= idMath::TWO_PI ) ) {
-		a -= floorf( a / idMath::TWO_PI ) * idMath::TWO_PI;
-	}
-
-	a = idMath::PI - a;
-	if ( fabs( a ) >= idMath::HALF_PI ) {
-		a = ( ( a < 0.0f ) ? -idMath::PI : idMath::PI ) - a;
-		d = 1.0f;
-	} else {
-		d = -1.0f;
-	}
-
-	s = a * a;
-	t = -2.605e-07f;
-	t *= s;
-	t += 2.47609e-05f;
-	t *= s;
-	t += -1.3888397e-03f;
-	t *= s;
-	t += 4.16666418e-02f;
-	t *= s;
-	t += -4.999999963e-01f;
-	t *= s;
-	t += 1.0f;
-	t *= d;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -1747,7 +1635,6 @@ SSE_ATanPositive
 ============
 */
 float SSE_ATanPositive( float y, float x ) {
-#if 1
 
 	float t;
 
@@ -1796,43 +1683,6 @@ float SSE_ATanPositive( float y, float x ) {
 
 	return t;
 
-#else
-
-	float a, d, s, t;
-
-	assert( y >= 0.0f && x >= 0.0f );
-
-	if ( y > x ) {
-		a = -x / y;
-		d = idMath::HALF_PI;
-	} else {
-		a = y / x;
-		d = 0.0f;
-	}
-	s = a * a;
-	t = 0.0028662257f;
-	t *= s;
-	t += -0.0161657367f;
-	t *= s;
-	t += 0.0429096138f;
-	t *= s;
-	t += -0.0752896400f;
-	t *= s;
-	t += 0.1065626393f;
-	t *= s;
-	t += -0.1420889944f;
-	t *= s;
-	t += 0.1999355085f;
-	t *= s;
-	t += -0.3333314528f;
-	t *= s;
-	t += 1.0f;
-	t *= a;
-	t += d;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -1894,7 +1744,6 @@ SSE_ATan
 ============
 */
 float SSE_ATan( float y, float x ) {
-#if 1
 
 	float t;
 
@@ -1948,43 +1797,6 @@ float SSE_ATan( float y, float x ) {
 
 	return t;
 
-#else
-
-	float a, d, s, t;
-
-	if ( fabs( y ) > fabs( x ) ) {
-		a = -x / y;
-		d = idMath::HALF_PI;
-		*((unsigned int *)&d) ^= ( *((unsigned int *)&x) ^ *((unsigned int *)&y) ) & (1<<31);
-	} else {
-		a = y / x;
-		d = 0.0f;
-	}
-
-	s = a * a;
-	t = 0.0028662257f;
-	t *= s;
-	t += -0.0161657367f;
-	t *= s;
-	t += 0.0429096138f;
-	t *= s;
-	t += -0.0752896400f;
-	t *= s;
-	t += 0.1065626393f;
-	t *= s;
-	t += -0.1420889944f;
-	t *= s;
-	t += 0.1999355085f;
-	t *= s;
-	t += -0.3333314528f;
-	t *= s;
-	t += 1.0f;
-	t *= a;
-	t += d;
-
-	return t;
-
-#endif
 }
 
 /*
@@ -2181,7 +1993,6 @@ idSIMD_SSE::Div
 void VPCALL idSIMD_SSE::Div( float *dst, const float constant, const float *src, const int count ) {
 	int pre, post;
 
-	//	1 / x = 2 * rcpps(x) - (x * rcpps(x) * rcpps(x));
 	__asm
 	{
 		movss	xmm1,constant
@@ -2252,7 +2063,6 @@ idSIMD_SSE::Div
 void VPCALL idSIMD_SSE::Div( float *dst, const float *src0, const float *src1, const int count ) {
 	int		pre,post;
 
-	//	1 / x = 2 * rcpps(x) - (x * rcpps(x) * rcpps(x));
 	__asm
 	{
 		KFLOATINITDSS( dst, src0, src1, count, pre, post )
@@ -10436,8 +10246,6 @@ void VPCALL idSIMD_SSE::MatX_LowerTriangularSolveTranspose( const idMatX &L, flo
 		return;
 	}
 
-#if 1
-
 	int i, j, m;
 	float *xptr;
 	double s0;
@@ -10657,161 +10465,6 @@ void VPCALL idSIMD_SSE::MatX_LowerTriangularSolveTranspose( const idMatX &L, flo
 		x[i] = s0;
 	}
 
-#else
-
-	int i, j, m;
-	double s0, s1, s2, s3, t;
-	const float *lptr2;
-	float *xptr, *xptr2;
-
-	m = n;
-	if ( m & 1 ) {
-
-		m--;
-		x[m] = b[m];
-
-		lptr = L.ToFloatPtr() + m * nc + m - 4;
-		xptr = x + m;
-		// process 4 rows at a time
-		for ( i = m; i >= 4; i -= 4 ) {
-			s0 = b[i-4];
-			s1 = b[i-3];
-			s2 = b[i-2];
-			s3 = b[i-1];
-			// process 4x4 blocks
-			xptr2 = xptr;	// x + i;
-			lptr2 = lptr;	// ptr = L[i] + i - 4;
-			for ( j = 0; j < m-i; j += 4 ) {
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-			}
-			t = xptr2[0];
-			s0 -= lptr2[0] * t;
-			s1 -= lptr2[1] * t;
-			s2 -= lptr2[2] * t;
-			s3 -= lptr2[3] * t;
-			// process left over of the 4 rows
-			lptr -= nc;
-			s0 -= lptr[0] * s3;
-			s1 -= lptr[1] * s3;
-			s2 -= lptr[2] * s3;
-			lptr -= nc;
-			s0 -= lptr[0] * s2;
-			s1 -= lptr[1] * s2;
-			lptr -= nc;
-			s0 -= lptr[0] * s1;
-			lptr -= nc;
-			// store result
-			xptr[-4] = s0;
-			xptr[-3] = s1;
-			xptr[-2] = s2;
-			xptr[-1] = s3;
-			// update pointers for next four rows
-			lptr -= 4;
-			xptr -= 4;
-		}
-
-	} else {
-
-		lptr = L.ToFloatPtr() + m * nc + m - 4;
-		xptr = x + m;
-		// process 4 rows at a time
-		for ( i = m; i >= 4; i -= 4 ) {
-			s0 = b[i-4];
-			s1 = b[i-3];
-			s2 = b[i-2];
-			s3 = b[i-1];
-			// process 4x4 blocks
-			xptr2 = xptr;	// x + i;
-			lptr2 = lptr;	// ptr = L[i] + i - 4;
-			for ( j = 0; j < m-i; j += 4 ) {
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-				t = xptr2[0];
-				s0 -= lptr2[0] * t;
-				s1 -= lptr2[1] * t;
-				s2 -= lptr2[2] * t;
-				s3 -= lptr2[3] * t;
-				lptr2 += nc;
-				xptr2++;
-			}
-			// process left over of the 4 rows
-			lptr -= nc;
-			s0 -= lptr[0] * s3;
-			s1 -= lptr[1] * s3;
-			s2 -= lptr[2] * s3;
-			lptr -= nc;
-			s0 -= lptr[0] * s2;
-			s1 -= lptr[1] * s2;
-			lptr -= nc;
-			s0 -= lptr[0] * s1;
-			lptr -= nc;
-			// store result
-			xptr[-4] = s0;
-			xptr[-3] = s1;
-			xptr[-2] = s2;
-			xptr[-1] = s3;
-			// update pointers for next four rows
-			lptr -= 4;
-			xptr -= 4;
-		}
-	}
-	// process left over rows
-	for ( i--; i >= 0; i-- ) {
-		s0 = b[i];
-		lptr = L[0] + i;
-		for ( j = i + 1; j < m; j++ ) {
-			s0 -= lptr[j*nc] * x[j];
-		}
-		x[i] = s0;
-	}
-
-#endif
 }
 
 /*
@@ -10824,7 +10477,6 @@ idSIMD_SSE::MatX_LDLTFactor
 ============
 */
 bool VPCALL idSIMD_SSE::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const int n ) {
-#if 1
 
 	int j, nc;
 	float *v, *diag, *invDiagPtr, *mptr;
@@ -11099,184 +10751,6 @@ bool VPCALL idSIMD_SSE::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const int
 
 	return true;
 
-#else
-
-	int i, j, k, nc;
-	float *v, *diag, *mptr;
-	double s0, s1, s2, s3, sum, d;
-
-	v = (float *) _alloca16( n * sizeof( float ) );
-	diag = (float *) _alloca16( n * sizeof( float ) );
-
-	nc = mat.GetNumColumns();
-
-	if ( n <= 0 ) {
-		return true;
-	}
-
-	mptr = mat[0];
-
-	sum = mptr[0];
-
-	if ( sum == 0.0f ) {
-		return false;
-	}
-
-	diag[0] = sum;
-	invDiag[0] = d = 1.0f / sum;
-
-	if ( n <= 1 ) {
-		return true;
-	}
-
-	mptr = mat[0];
-	for ( j = 1; j < n; j++ ) {
-		mptr[j*nc+0] = ( mptr[j*nc+0] ) * d;
-	}
-
-	mptr = mat[1];
-
-	v[0] = diag[0] * mptr[0]; s0 = v[0] * mptr[0];
-	sum = mptr[1] - s0;
-
-	if ( sum == 0.0f ) {
-		return false;
-	}
-
-	mat[1][1] = sum;
-	diag[1] = sum;
-	invDiag[1] = d = 1.0f / sum;
-
-	if ( n <= 2 ) {
-		return true;
-	}
-
-	mptr = mat[0];
-	for ( j = 2; j < n; j++ ) {
-		mptr[j*nc+1] = ( mptr[j*nc+1] - v[0] * mptr[j*nc+0] ) * d;
-	}
-
-	mptr = mat[2];
-
-	v[0] = diag[0] * mptr[0]; s0 = v[0] * mptr[0];
-	v[1] = diag[1] * mptr[1]; s1 = v[1] * mptr[1];
-	sum = mptr[2] - s0 - s1;
-
-	if ( sum == 0.0f ) {
-		return false;
-	}
-
-	mat[2][2] = sum;
-	diag[2] = sum;
-	invDiag[2] = d = 1.0f / sum;
-
-	if ( n <= 3 ) {
-		return true;
-	}
-
-	mptr = mat[0];
-	for ( j = 3; j < n; j++ ) {
-		mptr[j*nc+2] = ( mptr[j*nc+2] - v[0] * mptr[j*nc+0] - v[1] * mptr[j*nc+1] ) * d;
-	}
-
-	mptr = mat[3];
-
-	v[0] = diag[0] * mptr[0]; s0 = v[0] * mptr[0];
-	v[1] = diag[1] * mptr[1]; s1 = v[1] * mptr[1];
-	v[2] = diag[2] * mptr[2]; s2 = v[2] * mptr[2];
-	sum = mptr[3] - s0 - s1 - s2;
-
-	if ( sum == 0.0f ) {
-		return false;
-	}
-
-	mat[3][3] = sum;
-	diag[3] = sum;
-	invDiag[3] = d = 1.0f / sum;
-
-	if ( n <= 4 ) {
-		return true;
-	}
-
-	mptr = mat[0];
-	for ( j = 4; j < n; j++ ) {
-		mptr[j*nc+3] = ( mptr[j*nc+3] - v[0] * mptr[j*nc+0] - v[1] * mptr[j*nc+1] - v[2] * mptr[j*nc+2] ) * d;
-	}
-
-	for ( i = 4; i < n; i++ ) {
-
-		mptr = mat[i];
-
-		v[0] = diag[0] * mptr[0]; s0 = v[0] * mptr[0];
-		v[1] = diag[1] * mptr[1]; s1 = v[1] * mptr[1];
-		v[2] = diag[2] * mptr[2]; s2 = v[2] * mptr[2];
-		v[3] = diag[3] * mptr[3]; s3 = v[3] * mptr[3];
-		for ( k = 4; k < i-3; k += 4 ) {
-			v[k+0] = diag[k+0] * mptr[k+0]; s0 += v[k+0] * mptr[k+0];
-			v[k+1] = diag[k+1] * mptr[k+1]; s1 += v[k+1] * mptr[k+1];
-			v[k+2] = diag[k+2] * mptr[k+2]; s2 += v[k+2] * mptr[k+2];
-			v[k+3] = diag[k+3] * mptr[k+3]; s3 += v[k+3] * mptr[k+3];
-		}
-		switch( i - k ) {
-			case 3: v[k+2] = diag[k+2] * mptr[k+2]; s0 += v[k+2] * mptr[k+2];
-			case 2: v[k+1] = diag[k+1] * mptr[k+1]; s1 += v[k+1] * mptr[k+1];
-			case 1: v[k+0] = diag[k+0] * mptr[k+0]; s2 += v[k+0] * mptr[k+0];
-		}
-		sum = s3;
-		sum += s2;
-		sum += s1;
-		sum += s0;
-		sum = mptr[i] - sum;
-
-		if ( sum == 0.0f ) {
-			return false;
-		}
-
-		mat[i][i] = sum;
-		diag[i] = sum;
-		invDiag[i] = d = 1.0f / sum;
-
-		if ( i + 1 >= n ) {
-			return true;
-		}
-
-		mptr = mat[i+1];
-		for ( j = i+1; j < n; j++ ) {
-			s0 = mptr[0] * v[0];
-			s1 = mptr[1] * v[1];
-			s2 = mptr[2] * v[2];
-			s3 = mptr[3] * v[3];
-			for ( k = 4; k < i-7; k += 8 ) {
-				s0 += mptr[k+0] * v[k+0];
-				s1 += mptr[k+1] * v[k+1];
-				s2 += mptr[k+2] * v[k+2];
-				s3 += mptr[k+3] * v[k+3];
-				s0 += mptr[k+4] * v[k+4];
-				s1 += mptr[k+5] * v[k+5];
-				s2 += mptr[k+6] * v[k+6];
-				s3 += mptr[k+7] * v[k+7];
-			}
-			switch( i - k ) {
-				case 7: s0 += mptr[k+6] * v[k+6];
-				case 6: s1 += mptr[k+5] * v[k+5];
-				case 5: s2 += mptr[k+4] * v[k+4];
-				case 4: s3 += mptr[k+3] * v[k+3];
-				case 3: s0 += mptr[k+2] * v[k+2];
-				case 2: s1 += mptr[k+1] * v[k+1];
-				case 1: s2 += mptr[k+0] * v[k+0];
-			}
-			sum = s3;
-			sum += s2;
-			sum += s1;
-			sum += s0;
-			mptr[i] = ( mptr[i] - sum ) * d;
-			mptr += nc;
-		}
-	}
-
-	return true;
-
-#endif
 }
 
 /*
@@ -11337,7 +10811,6 @@ void VPCALL idSIMD_SSE::BlendJoints( idJointQuat *joints, const idJointQuat *ble
 			blendQuat3[j] = blendJoints[n].q[3];
 		}
 
-#if 1
 		__asm {
 			// lerp translation
 			movss		xmm7, lerp
@@ -11509,133 +10982,6 @@ void VPCALL idSIMD_SSE::BlendJoints( idJointQuat *joints, const idJointQuat *ble
 			movaps		jointQuat3, xmm3
 		}
 
-#else
-
-		jointVert0[0] += lerp * ( blendVert0[0] - jointVert0[0] );
-		jointVert0[1] += lerp * ( blendVert0[1] - jointVert0[1] );
-		jointVert0[2] += lerp * ( blendVert0[2] - jointVert0[2] );
-		jointVert0[3] += lerp * ( blendVert0[3] - jointVert0[3] );
-
-		jointVert1[0] += lerp * ( blendVert1[0] - jointVert1[0] );
-		jointVert1[1] += lerp * ( blendVert1[1] - jointVert1[1] );
-		jointVert1[2] += lerp * ( blendVert1[2] - jointVert1[2] );
-		jointVert1[3] += lerp * ( blendVert1[3] - jointVert1[3] );
-
-		jointVert2[0] += lerp * ( blendVert2[0] - jointVert2[0] );
-		jointVert2[1] += lerp * ( blendVert2[1] - jointVert2[1] );
-		jointVert2[2] += lerp * ( blendVert2[2] - jointVert2[2] );
-		jointVert2[3] += lerp * ( blendVert2[3] - jointVert2[3] );
-
-		ALIGN16( float cosom[4] );
-		ALIGN16( float sinom[4] );
-		ALIGN16( float omega0[4] );
-		ALIGN16( float omega1[4] );
-		ALIGN16( float scale0[4] );
-		ALIGN16( float scale1[4] );
-		ALIGN16( unsigned int signBit[4] );
-
-		cosom[0] = jointQuat0[0] * blendQuat0[0];
-		cosom[1] = jointQuat0[1] * blendQuat0[1];
-		cosom[2] = jointQuat0[2] * blendQuat0[2];
-		cosom[3] = jointQuat0[3] * blendQuat0[3];
-
-		cosom[0] += jointQuat1[0] * blendQuat1[0];
-		cosom[1] += jointQuat1[1] * blendQuat1[1];
-		cosom[2] += jointQuat1[2] * blendQuat1[2];
-		cosom[3] += jointQuat1[3] * blendQuat1[3];
-
-		cosom[0] += jointQuat2[0] * blendQuat2[0];
-		cosom[1] += jointQuat2[1] * blendQuat2[1];
-		cosom[2] += jointQuat2[2] * blendQuat2[2];
-		cosom[3] += jointQuat2[3] * blendQuat2[3];
-
-		cosom[0] += jointQuat3[0] * blendQuat3[0];
-		cosom[1] += jointQuat3[1] * blendQuat3[1];
-		cosom[2] += jointQuat3[2] * blendQuat3[2];
-		cosom[3] += jointQuat3[3] * blendQuat3[3];
-
-		signBit[0] = (*(unsigned int *)&cosom[0]) & ( 1 << 31 );
-		signBit[1] = (*(unsigned int *)&cosom[1]) & ( 1 << 31 );
-		signBit[2] = (*(unsigned int *)&cosom[2]) & ( 1 << 31 );
-		signBit[3] = (*(unsigned int *)&cosom[3]) & ( 1 << 31 );
-
-		(*(unsigned int *)&cosom[0]) ^= signBit[0];
-		(*(unsigned int *)&cosom[1]) ^= signBit[1];
-		(*(unsigned int *)&cosom[2]) ^= signBit[2];
-		(*(unsigned int *)&cosom[3]) ^= signBit[3];
-
-		scale0[0] = 1.0f - cosom[0] * cosom[0];
-		scale0[1] = 1.0f - cosom[1] * cosom[1];
-		scale0[2] = 1.0f - cosom[2] * cosom[2];
-		scale0[3] = 1.0f - cosom[3] * cosom[3];
-
-		scale0[0] = ( scale0[0] <= 0.0f ) ? SIMD_SP_tiny[0] : scale0[0];
-		scale0[1] = ( scale0[1] <= 0.0f ) ? SIMD_SP_tiny[1] : scale0[1];
-		scale0[2] = ( scale0[2] <= 0.0f ) ? SIMD_SP_tiny[2] : scale0[2];
-		scale0[3] = ( scale0[3] <= 0.0f ) ? SIMD_SP_tiny[3] : scale0[3];
-
-		sinom[0] = idMath::RSqrt( scale0[0] );
-		sinom[1] = idMath::RSqrt( scale0[1] );
-		sinom[2] = idMath::RSqrt( scale0[2] );
-		sinom[3] = idMath::RSqrt( scale0[3] );
-
-		scale0[0] *= sinom[0];
-		scale0[1] *= sinom[1];
-		scale0[2] *= sinom[2];
-		scale0[3] *= sinom[3];
-
-		omega0[0] = SSE_ATanPositive( scale0[0], cosom[0] );
-		omega0[1] = SSE_ATanPositive( scale0[1], cosom[1] );
-		omega0[2] = SSE_ATanPositive( scale0[2], cosom[2] );
-		omega0[3] = SSE_ATanPositive( scale0[3], cosom[3] );
-
-		omega1[0] = lerp * omega0[0];
-		omega1[1] = lerp * omega0[1];
-		omega1[2] = lerp * omega0[2];
-		omega1[3] = lerp * omega0[3];
-
-		omega0[0] -= omega1[0];
-		omega0[1] -= omega1[1];
-		omega0[2] -= omega1[2];
-		omega0[3] -= omega1[3];
-
-		scale0[0] = SSE_SinZeroHalfPI( omega0[0] ) * sinom[0];
-		scale0[1] = SSE_SinZeroHalfPI( omega0[1] ) * sinom[1];
-		scale0[2] = SSE_SinZeroHalfPI( omega0[2] ) * sinom[2];
-		scale0[3] = SSE_SinZeroHalfPI( omega0[3] ) * sinom[3];
-
-		scale1[0] = SSE_SinZeroHalfPI( omega1[0] ) * sinom[0];
-		scale1[1] = SSE_SinZeroHalfPI( omega1[1] ) * sinom[1];
-		scale1[2] = SSE_SinZeroHalfPI( omega1[2] ) * sinom[2];
-		scale1[3] = SSE_SinZeroHalfPI( omega1[3] ) * sinom[3];
-
-		(*(unsigned int *)&scale1[0]) ^= signBit[0];
-		(*(unsigned int *)&scale1[1]) ^= signBit[1];
-		(*(unsigned int *)&scale1[2]) ^= signBit[2];
-		(*(unsigned int *)&scale1[3]) ^= signBit[3];
-
-		jointQuat0[0] = scale0[0] * jointQuat0[0] + scale1[0] * blendQuat0[0];
-		jointQuat0[1] = scale0[1] * jointQuat0[1] + scale1[1] * blendQuat0[1];
-		jointQuat0[2] = scale0[2] * jointQuat0[2] + scale1[2] * blendQuat0[2];
-		jointQuat0[3] = scale0[3] * jointQuat0[3] + scale1[3] * blendQuat0[3];
-
-		jointQuat1[0] = scale0[0] * jointQuat1[0] + scale1[0] * blendQuat1[0];
-		jointQuat1[1] = scale0[1] * jointQuat1[1] + scale1[1] * blendQuat1[1];
-		jointQuat1[2] = scale0[2] * jointQuat1[2] + scale1[2] * blendQuat1[2];
-		jointQuat1[3] = scale0[3] * jointQuat1[3] + scale1[3] * blendQuat1[3];
-
-		jointQuat2[0] = scale0[0] * jointQuat2[0] + scale1[0] * blendQuat2[0];
-		jointQuat2[1] = scale0[1] * jointQuat2[1] + scale1[1] * blendQuat2[1];
-		jointQuat2[2] = scale0[2] * jointQuat2[2] + scale1[2] * blendQuat2[2];
-		jointQuat2[3] = scale0[3] * jointQuat2[3] + scale1[3] * blendQuat2[3];
-
-		jointQuat3[0] = scale0[0] * jointQuat3[0] + scale1[0] * blendQuat3[0];
-		jointQuat3[1] = scale0[1] * jointQuat3[1] + scale1[1] * blendQuat3[1];
-		jointQuat3[2] = scale0[2] * jointQuat3[2] + scale1[2] * blendQuat3[2];
-		jointQuat3[3] = scale0[3] * jointQuat3[3] + scale1[3] * blendQuat3[3];
-
-#endif
-
 		for ( int j = 0; j < 4; j++ ) {
 			int n = index[i+j];
 
@@ -11762,8 +11108,6 @@ void VPCALL idSIMD_SSE::ConvertJointMatsToJointQuats( idJointQuat *jointQuats, c
 	assert( sizeof( idJointQuat ) == JOINTQUAT_SIZE );
 	assert( sizeof( idJointMat ) == JOINTMAT_SIZE );
 	assert( (int)(&((idJointQuat *)0)->t) == (int)(&((idJointQuat *)0)->q) + (int)sizeof( ((idJointQuat *)0)->q ) );
-
-#if 1
 
 	ALIGN16( byte shuffle[16] );
 
@@ -12148,125 +11492,6 @@ void VPCALL idSIMD_SSE::ConvertJointMatsToJointQuats( idJointQuat *jointQuats, c
 	done1:
 	}
 
-#elif 0
-
-	for ( int i = 0; i < numJoints; i++ ) {
-		float s0, s1, s2;
-		int k0, k1, k2, k3;
-
-		float *q = jointQuats[i].q.ToFloatPtr();
-		const float *m = jointMats[i].ToFloatPtr();
-
-		if ( m[0 * 4 + 0] + m[1 * 4 + 1] + m[2 * 4 + 2] > 0.0f ) {
-
-			k0 = 3;
-			k1 = 2;
-			k2 = 1;
-			k3 = 0;
-			s0 = 1.0f;
-			s1 = 1.0f;
-			s2 = 1.0f;
-
-		} else if ( m[0 * 4 + 0] > m[1 * 4 + 1] && m[0 * 4 + 0] > m[2 * 4 + 2] ) {
-
-			k0 = 0;
-			k1 = 1;
-			k2 = 2;
-			k3 = 3;
-			s0 = 1.0f;
-			s1 = -1.0f;
-			s2 = -1.0f;
-
-		} else if ( m[1 * 4 + 1] > m[2 * 4 + 2] ) {
-
-			k0 = 1;
-			k1 = 0;
-			k2 = 3;
-			k3 = 2;
-			s0 = -1.0f;
-			s1 = 1.0f;
-			s2 = -1.0f;
-
-		} else {
-
-			k0 = 2;
-			k1 = 3;
-			k2 = 0;
-			k3 = 1;
-			s0 = -1.0f;
-			s1 = -1.0f;
-			s2 = 1.0f;
-
-		}
-
-		float t = s0 * m[0 * 4 + 0] + s1 * m[1 * 4 + 1] + s2 * m[2 * 4 + 2] + 1.0f;
-		float s = idMath::InvSqrt( t ) * 0.5f;
-
-		q[k0] = s * t;
-		q[k1] = ( m[0 * 4 + 1] - s2 * m[1 * 4 + 0] ) * s;
-		q[k2] = ( m[2 * 4 + 0] - s1 * m[0 * 4 + 2] ) * s;
-		q[k3] = ( m[1 * 4 + 2] - s0 * m[2 * 4 + 1] ) * s;
-
-		q[4] = m[0 * 4 + 3];
-		q[5] = m[1 * 4 + 3];
-		q[6] = m[2 * 4 + 3];
-	}
-
-#elif 1
-
-	for ( int i = 0; i < numJoints; i++ ) {
-
-		float *q = jointQuats[i].q.ToFloatPtr();
-		const float *m = jointMats[i].ToFloatPtr();
-
-		if ( m[0 * 4 + 0] + m[1 * 4 + 1] + m[2 * 4 + 2] > 0.0f ) {
-
-			float t = + m[0 * 4 + 0] + m[1 * 4 + 1] + m[2 * 4 + 2] + 1.0f;
-			float s = idMath::InvSqrt( t ) * 0.5f;
-
-			q[3] = s * t;
-			q[2] = ( m[0 * 4 + 1] - m[1 * 4 + 0] ) * s;
-			q[1] = ( m[2 * 4 + 0] - m[0 * 4 + 2] ) * s;
-			q[0] = ( m[1 * 4 + 2] - m[2 * 4 + 1] ) * s;
-
-		} else if ( m[0 * 4 + 0] > m[1 * 4 + 1] && m[0 * 4 + 0] > m[2 * 4 + 2] ) {
-
-			float t = + m[0 * 4 + 0] - m[1 * 4 + 1] - m[2 * 4 + 2] + 1.0f;
-			float s = idMath::InvSqrt( t ) * 0.5f;
-
-			q[0] = s * t;
-			q[1] = ( m[0 * 4 + 1] + m[1 * 4 + 0] ) * s;
-			q[2] = ( m[2 * 4 + 0] + m[0 * 4 + 2] ) * s;
-			q[3] = ( m[1 * 4 + 2] - m[2 * 4 + 1] ) * s;
-
-		} else if ( m[1 * 4 + 1] > m[2 * 4 + 2] ) {
-
-			float t = - m[0 * 4 + 0] + m[1 * 4 + 1] - m[2 * 4 + 2] + 1.0f;
-			float s = idMath::InvSqrt( t ) * 0.5f;
-
-			q[1] = s * t;
-			q[0] = ( m[0 * 4 + 1] + m[1 * 4 + 0] ) * s;
-			q[3] = ( m[2 * 4 + 0] - m[0 * 4 + 2] ) * s;
-			q[2] = ( m[1 * 4 + 2] + m[2 * 4 + 1] ) * s;
-
-		} else {
-
-			float t = - m[0 * 4 + 0] - m[1 * 4 + 1] + m[2 * 4 + 2] + 1.0f;
-			float s = idMath::InvSqrt( t ) * 0.5f;
-
-			q[2] = s * t;
-			q[3] = ( m[0 * 4 + 1] - m[1 * 4 + 0] ) * s;
-			q[0] = ( m[2 * 4 + 0] + m[0 * 4 + 2] ) * s;
-			q[1] = ( m[1 * 4 + 2] + m[2 * 4 + 1] ) * s;
-
-		}
-
-		q[4] = m[0 * 4 + 3];
-		q[5] = m[1 * 4 + 3];
-		q[6] = m[2 * 4 + 3];
-	}
-
-#endif
 }
 
 /*
@@ -12275,7 +11500,6 @@ idSIMD_SSE::TransformJoints
 ============
 */
 void VPCALL idSIMD_SSE::TransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint ) {
-#if 1
 
 	assert( sizeof( idJointMat ) == JOINTMAT_SIZE );
 
@@ -12365,16 +11589,6 @@ void VPCALL idSIMD_SSE::TransformJoints( idJointMat *jointMats, const int *paren
 	done:
 	}
 
-#else
-
-	int i;
-
-	for( i = firstJoint; i <= lastJoint; i++ ) {
-		assert( parents[i] < i );
-		jointMats[i] *= jointMats[parents[i]];
-	}
-
-#endif
 }
 
 /*
@@ -12383,7 +11597,6 @@ idSIMD_SSE::UntransformJoints
 ============
 */
 void VPCALL idSIMD_SSE::UntransformJoints( idJointMat *jointMats, const int *parents, const int firstJoint, const int lastJoint ) {
-#if 1
 
 	assert( sizeof( idJointMat ) == JOINTMAT_SIZE );
 
@@ -12467,16 +11680,6 @@ void VPCALL idSIMD_SSE::UntransformJoints( idJointMat *jointMats, const int *par
 	done:
 	}
 
-#else
-
-	int i;
-
-	for( i = lastJoint; i >= firstJoint; i-- ) {
-		assert( parents[i] < i );
-		jointMats[i] /= jointMats[parents[i]];
-	}
-
-#endif
 }
 
 /*
@@ -12485,7 +11688,6 @@ idSIMD_SSE::TransformVerts
 ============
 */
 void VPCALL idSIMD_SSE::TransformVerts( idDrawVert *verts, const int numVerts, const idJointMat *joints, const idVec4 *weights, const int *index, const int numWeights ) {
-#if 1
 
 	assert( sizeof( idDrawVert ) == DRAWVERT_SIZE );
 	assert( (int)&((idDrawVert *)0)->xyz == DRAWVERT_XYZ_OFFSET );
@@ -12568,25 +11770,6 @@ void VPCALL idSIMD_SSE::TransformVerts( idDrawVert *verts, const int numVerts, c
 	done:
 	}
 
-#else
-
-	int i, j;
-	const byte *jointsPtr = (byte *)joints;
-
-	for( j = i = 0; i < numVerts; i++ ) {
-		idVec3 v;
-
-		v = ( *(idJointMat *) ( jointsPtr + index[j*2+0] ) ) * weights[j];
-		while( index[j*2+1] == 0 ) {
-			j++;
-			v += ( *(idJointMat *) ( jointsPtr + index[j*2+0] ) ) * weights[j];
-		}
-		j++;
-
-		verts[i].xyz = v;
-	}
-
-#endif
 }
 
 /*
@@ -12595,7 +11778,6 @@ idSIMD_SSE::TracePointCull
 ============
 */
 void VPCALL idSIMD_SSE::TracePointCull( byte *cullBits, byte &totalOr, const float radius, const idPlane *planes, const idDrawVert *verts, const int numVerts ) {
-#if 1
 
 	assert( sizeof( idDrawVert ) == DRAWVERT_SIZE );
 	assert( (int)&((idDrawVert *)0)->xyz == DRAWVERT_XYZ_OFFSET );
@@ -12664,50 +11846,6 @@ void VPCALL idSIMD_SSE::TracePointCull( byte *cullBits, byte &totalOr, const flo
 		pop			ebx
 	}
 
-#else
-
-	int i;
-	byte tOr;
-
-	tOr = 0;
-
-	for ( i = 0; i < numVerts; i++ ) {
-		byte bits;
-		float d0, d1, d2, d3, t;
-		const idVec3 &v = verts[i].xyz;
-
-		d0 = planes[0][0] * v[0] + planes[0][1] * v[1] + planes[0][2] * v[2] + planes[0][3];
-		d1 = planes[1][0] * v[0] + planes[1][1] * v[1] + planes[1][2] * v[2] + planes[1][3];
-		d2 = planes[2][0] * v[0] + planes[2][1] * v[1] + planes[2][2] * v[2] + planes[2][3];
-		d3 = planes[3][0] * v[0] + planes[3][1] * v[1] + planes[3][2] * v[2] + planes[3][3];
-
-		t = d0 + radius;
-		bits  = FLOATSIGNBITSET( t ) << 0;
-		t = d1 + radius;
-		bits |= FLOATSIGNBITSET( t ) << 1;
-		t = d2 + radius;
-		bits |= FLOATSIGNBITSET( t ) << 2;
-		t = d3 + radius;
-		bits |= FLOATSIGNBITSET( t ) << 3;
-
-		t = d0 - radius;
-		bits |= FLOATSIGNBITSET( t ) << 4;
-		t = d1 - radius;
-		bits |= FLOATSIGNBITSET( t ) << 5;
-		t = d2 - radius;
-		bits |= FLOATSIGNBITSET( t ) << 6;
-		t = d3 - radius;
-		bits |= FLOATSIGNBITSET( t ) << 7;
-
-		bits ^= 0x0F;		// flip lower four bits
-
-		tOr |= bits;
-		cullBits[i] = bits;
-	}
-
-	totalOr = tOr;
-
-#endif
 }
 
 /*
@@ -12716,7 +11854,6 @@ idSIMD_SSE::DecalPointCull
 ============
 */
 void VPCALL idSIMD_SSE::DecalPointCull( byte *cullBits, const idPlane *planes, const idDrawVert *verts, const int numVerts ) {
-#if 1
 
 	ALIGN16( float p0[4] );
 	ALIGN16( float p1[4] );
@@ -12887,73 +12024,6 @@ void VPCALL idSIMD_SSE::DecalPointCull( byte *cullBits, const idPlane *planes, c
 	}
 
 
-#else
-
-	int i;
-
-	for ( i = 0; i < numVerts; i += 2 ) {
-		unsigned short bits0, bits1;
-		float d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11;
-		const idVec3 &v0 = verts[i+0].xyz;
-		const idVec3 &v1 = verts[i+1].xyz;
-
-		d0  = planes[0][0] * v0[0] + planes[0][1] * v0[1] + planes[0][2] * v0[2] + planes[0][3];
-		d1  = planes[1][0] * v0[0] + planes[1][1] * v0[1] + planes[1][2] * v0[2] + planes[1][3];
-		d2  = planes[2][0] * v0[0] + planes[2][1] * v0[1] + planes[2][2] * v0[2] + planes[2][3];
-		d3  = planes[3][0] * v0[0] + planes[3][1] * v0[1] + planes[3][2] * v0[2] + planes[3][3];
-
-		d4  = planes[4][0] * v0[0] + planes[4][1] * v0[1] + planes[4][2] * v0[2] + planes[4][3];
-		d5  = planes[5][0] * v0[0] + planes[5][1] * v0[1] + planes[5][2] * v0[2] + planes[5][3];
-		d10 = planes[4][0] * v1[0] + planes[4][1] * v1[1] + planes[4][2] * v1[2] + planes[4][3];
-		d11 = planes[5][0] * v1[0] + planes[5][1] * v1[1] + planes[5][2] * v1[2] + planes[5][3];
-
-		d6  = planes[0][0] * v1[0] + planes[0][1] * v1[1] + planes[0][2] * v1[2] + planes[0][3];
-		d7  = planes[1][0] * v1[0] + planes[1][1] * v1[1] + planes[1][2] * v1[2] + planes[1][3];
-		d8  = planes[2][0] * v1[0] + planes[2][1] * v1[1] + planes[2][2] * v1[2] + planes[2][3];
-		d9  = planes[3][0] * v1[0] + planes[3][1] * v1[1] + planes[3][2] * v1[2] + planes[3][3];
-
-		bits0  = FLOATSIGNBITSET( d0  ) << (0+0);
-		bits0 |= FLOATSIGNBITSET( d1  ) << (0+1);
-		bits0 |= FLOATSIGNBITSET( d2  ) << (0+2);
-		bits0 |= FLOATSIGNBITSET( d3  ) << (0+3);
-		bits0 |= FLOATSIGNBITSET( d4  ) << (0+4);
-		bits0 |= FLOATSIGNBITSET( d5  ) << (0+5);
-
-		bits1  = FLOATSIGNBITSET( d6  ) << (8+0);
-		bits1 |= FLOATSIGNBITSET( d7  ) << (8+1);
-		bits1 |= FLOATSIGNBITSET( d8  ) << (8+2);
-		bits1 |= FLOATSIGNBITSET( d9  ) << (8+3);
-		bits1 |= FLOATSIGNBITSET( d10 ) << (8+4);
-		bits1 |= FLOATSIGNBITSET( d11 ) << (8+5);
-
-		*(unsigned short *)(cullBits + i) = ( bits0 | bits1 ) ^ 0x3F3F;
-	}
-
-	if ( numVerts & 1 ) {
-		byte bits;
-		float d0, d1, d2, d3, d4, d5;
-		const idVec3 &v = verts[numVerts - 1].xyz;
-
-		d0 = planes[0][0] * v[0] + planes[0][1] * v[1] + planes[0][2] * v[2] + planes[0][3];
-		d1 = planes[1][0] * v[0] + planes[1][1] * v[1] + planes[1][2] * v[2] + planes[1][3];
-		d2 = planes[2][0] * v[0] + planes[2][1] * v[1] + planes[2][2] * v[2] + planes[2][3];
-		d3 = planes[3][0] * v[0] + planes[3][1] * v[1] + planes[3][2] * v[2] + planes[3][3];
-
-		d4 = planes[4][0] * v[0] + planes[4][1] * v[1] + planes[4][2] * v[2] + planes[4][3];
-		d5 = planes[5][0] * v[0] + planes[5][1] * v[1] + planes[5][2] * v[2] + planes[5][3];
-
-		bits  = FLOATSIGNBITSET( d0 ) << 0;
-		bits |= FLOATSIGNBITSET( d1 ) << 1;
-		bits |= FLOATSIGNBITSET( d2 ) << 2;
-		bits |= FLOATSIGNBITSET( d3 ) << 3;
-
-		bits |= FLOATSIGNBITSET( d4 ) << 4;
-		bits |= FLOATSIGNBITSET( d5 ) << 5;
-
-		cullBits[numVerts - 1] = bits ^ 0x3F;		// flip lower 6 bits
-	}
-
-#endif
 }
 
 /*
@@ -12962,7 +12032,6 @@ idSIMD_SSE::OverlayPointCull
 ============
 */
 void VPCALL idSIMD_SSE::OverlayPointCull( byte *cullBits, idVec2 *texCoords, const idPlane *planes, const idDrawVert *verts, const int numVerts ) {
-#if 1
 
 	assert( sizeof( idDrawVert ) == DRAWVERT_SIZE );
 	assert( (int)&((idDrawVert *)0)->xyz == DRAWVERT_XYZ_OFFSET );
@@ -13055,73 +12124,6 @@ void VPCALL idSIMD_SSE::OverlayPointCull( byte *cullBits, idVec2 *texCoords, con
 	done:
 	}
 
-#else
-
-	const idPlane &p0 = planes[0];
-	const idPlane &p1 = planes[1];
-
-	for ( int i = 0; i < numVerts - 1; i += 2 ) {
-		unsigned short bits;
-		float d0, d1, d2, d3;
-
-		const idVec3 &v0 = verts[i+0].xyz;
-		const idVec3 &v1 = verts[i+1].xyz;
-
-		d0 = p0[0] * v0[0] + p0[1] * v0[1] + p0[2] * v0[2] + p0[3];
-		d1 = p1[0] * v0[0] + p1[1] * v0[1] + p1[2] * v0[2] + p1[3];
-		d2 = p0[0] * v1[0] + p0[1] * v1[1] + p0[2] * v1[2] + p0[3];
-		d3 = p1[0] * v1[0] + p1[1] * v1[1] + p1[2] * v1[2] + p1[3];
-
-		texCoords[i+0][0] = d0;
-		texCoords[i+0][1] = d1;
-		texCoords[i+1][0] = d2;
-		texCoords[i+1][1] = d3;
-
-		bits  = FLOATSIGNBITSET( d0 ) << 0;
-		bits |= FLOATSIGNBITSET( d1 ) << 1;
-		bits |= FLOATSIGNBITSET( d2 ) << 8;
-		bits |= FLOATSIGNBITSET( d3 ) << 9;
-
-		d0 = 1.0f - d0;
-		d1 = 1.0f - d1;
-		d2 = 1.0f - d2;
-		d3 = 1.0f - d3;
-
-		bits |= FLOATSIGNBITSET( d0 ) << 2;
-		bits |= FLOATSIGNBITSET( d1 ) << 3;
-		bits |= FLOATSIGNBITSET( d2 ) << 10;
-		bits |= FLOATSIGNBITSET( d3 ) << 11;
-
-		*(unsigned short *)(cullBits + i) = bits;
-	}
-
-	if ( numVerts & 1 ) {
-		byte bits;
-		float d0, d1;
-
-		const idPlane &p0 = planes[0];
-		const idPlane &p1 = planes[1];
-		const idVec3 &v0 = verts[numVerts - 1].xyz;
-
-		d0 = p0[0] * v0[0] + p0[1] * v0[1] + p0[2] * v0[2] + p0[3];
-		d1 = p1[0] * v0[0] + p1[1] * v0[1] + p1[2] * v0[2] + p1[3];
-
-		texCoords[i][0] = d0;
-		texCoords[i][1] = d1;
-
-		bits  = FLOATSIGNBITSET( d0 ) << 0;
-		bits |= FLOATSIGNBITSET( d1 ) << 1;
-
-		d0 = 1.0f - d0;
-		d1 = 1.0f - d1;
-
-		bits |= FLOATSIGNBITSET( d0 ) << 2;
-		bits |= FLOATSIGNBITSET( d1 ) << 3;
-
-		cullBits[numVerts - 1] = bits;
-	}
-
-#endif
 }
 
 /*
@@ -13130,7 +12132,6 @@ idSIMD_SSE::DeriveTriPlanes
 ============
 */
 void VPCALL idSIMD_SSE::DeriveTriPlanes( idPlane *planes, const idDrawVert *verts, const int numVerts, const int *indexes, const int numIndexes ) {
-#if 1
 
 	assert( sizeof( idDrawVert ) == DRAWVERT_SIZE );
 	assert( (int)&((idDrawVert *)0)->xyz == DRAWVERT_XYZ_OFFSET );
@@ -13486,155 +12487,6 @@ void VPCALL idSIMD_SSE::DeriveTriPlanes( idPlane *planes, const idDrawVert *vert
 	done:
 	}
 
-#else
-
-	int i, j;
-
-	for ( i = 0; i <= numIndexes - 12; i += 12 ) {
-		ALIGN16( float d0[4] );
-		ALIGN16( float d1[4] );
-		ALIGN16( float d2[4] );
-		ALIGN16( float d3[4] );
-		ALIGN16( float d4[4] );
-		ALIGN16( float d5[4] );
-		ALIGN16( float n0[4] );
-		ALIGN16( float n1[4] );
-		ALIGN16( float n2[4] );
-
-		for ( j = 0; j < 4; j++ ) {
-			const idDrawVert *a, *b, *c;
-
-			a = verts + indexes[i + j * 3 + 0];
-			b = verts + indexes[i + j * 3 + 1];
-			c = verts + indexes[i + j * 3 + 2];
-
-			d0[j] = b->xyz[0] - a->xyz[0];
-			d1[j] = b->xyz[1] - a->xyz[1];
-			d2[j] = b->xyz[2] - a->xyz[2];
-
-			d3[j] = c->xyz[0] - a->xyz[0];
-			d4[j] = c->xyz[1] - a->xyz[1];
-			d5[j] = c->xyz[2] - a->xyz[2];
-		}
-
-		ALIGN16( float tmp[4] );
-
-		n0[0] = d4[0] * d2[0];
-		n0[1] = d4[1] * d2[1];
-		n0[2] = d4[2] * d2[2];
-		n0[3] = d4[3] * d2[3];
-
-		n0[0] -= d5[0] * d1[0];
-		n0[1] -= d5[1] * d1[1];
-		n0[2] -= d5[2] * d1[2];
-		n0[3] -= d5[3] * d1[3];
-
-		n1[0] = d5[0] * d0[0];
-		n1[1] = d5[1] * d0[1];
-		n1[2] = d5[2] * d0[2];
-		n1[3] = d5[3] * d0[3];
-
-		n1[0] -= d3[0] * d2[0];
-		n1[1] -= d3[1] * d2[1];
-		n1[2] -= d3[2] * d2[2];
-		n1[3] -= d3[3] * d2[3];
-
-		n2[0] = d3[0] * d1[0];
-		n2[1] = d3[1] * d1[1];
-		n2[2] = d3[2] * d1[2];
-		n2[3] = d3[3] * d1[3];
-
-		n2[0] -= d4[0] * d0[0];
-		n2[1] -= d4[1] * d0[1];
-		n2[2] -= d4[2] * d0[2];
-		n2[3] -= d4[3] * d0[3];
-
-		tmp[0] = n0[0] * n0[0];
-		tmp[1] = n0[1] * n0[1];
-		tmp[2] = n0[2] * n0[2];
-		tmp[3] = n0[3] * n0[3];
-
-		tmp[0] += n1[0] * n1[0];
-		tmp[1] += n1[1] * n1[1];
-		tmp[2] += n1[2] * n1[2];
-		tmp[3] += n1[3] * n1[3];
-
-		tmp[0] += n2[0] * n2[0];
-		tmp[1] += n2[1] * n2[1];
-		tmp[2] += n2[2] * n2[2];
-		tmp[3] += n2[3] * n2[3];
-
-		tmp[0] = idMath::RSqrt( tmp[0] );
-		tmp[1] = idMath::RSqrt( tmp[1] );
-		tmp[2] = idMath::RSqrt( tmp[2] );
-		tmp[3] = idMath::RSqrt( tmp[3] );
-
-		n0[0] *= tmp[0];
-		n0[1] *= tmp[1];
-		n0[2] *= tmp[2];
-		n0[3] *= tmp[3];
-
-		n1[0] *= tmp[0];
-		n1[1] *= tmp[1];
-		n1[2] *= tmp[2];
-		n1[3] *= tmp[3];
-
-		n2[0] *= tmp[0];
-		n2[1] *= tmp[1];
-		n2[2] *= tmp[2];
-		n2[3] *= tmp[3];
-
-
-		for ( j = 0; j < 4; j++ ) {
-			const idDrawVert *a;
-
-			a = verts + indexes[i + j * 3];
-
-			planes->Normal()[0] = n0[j];
-			planes->Normal()[1] = n1[j];
-			planes->Normal()[2] = n2[j];
-			planes->FitThroughPoint( a->xyz );
-			planes++;
-		}
-	}
-
-	for ( ; i < numIndexes; i += 3 ) {
-		const idDrawVert *a, *b, *c;
-		float d0, d1, d2, d3, d4, d5;
-		float n0, n1, n2;
-
-		a = verts + indexes[i + 0];
-		b = verts + indexes[i + 1];
-		c = verts + indexes[i + 2];
-
-		d0 = b->xyz[0] - a->xyz[0];
-		d1 = b->xyz[1] - a->xyz[1];
-		d2 = b->xyz[2] - a->xyz[2];
-
-		d3 = c->xyz[0] - a->xyz[0];
-		d4 = c->xyz[1] - a->xyz[1];
-		d5 = c->xyz[2] - a->xyz[2];
-
-		float tmp;
-
-		n0 = d4 * d2 - d5 * d1;
-		n1 = d5 * d0 - d3 * d2;
-		n2 = d3 * d1 - d4 * d0;
-
-		tmp = idMath::RSqrt( n0 * n0 + n1 * n1 + n2 * n2 );
-
-		n0 *= tmp;
-		n1 *= tmp;
-		n2 *= tmp;
-
-		planes->Normal()[0] = n0;
-		planes->Normal()[1] = n1;
-		planes->Normal()[2] = n2;
-		planes->FitThroughPoint( a->xyz );
-		planes++;
-	}
-
-#endif
 }
 
 /*
@@ -13708,8 +12560,6 @@ void VPCALL idSIMD_SSE::DeriveTangents( idPlane *planes, idDrawVert *verts, cons
 			d8[j] = c->st[0] - a->st[0];
 			d9[j] = c->st[1] - a->st[1];
 		}
-
-#if 1
 
 		__asm {
 			// normal
@@ -13891,236 +12741,6 @@ void VPCALL idSIMD_SSE::DeriveTangents( idPlane *planes, idDrawVert *verts, cons
 			movaps		t5, xmm2
 		}
 
-#else
-
-		ALIGN16( float tmp[4] );
-
-		// normal
-		n0[0] = d6[0] * d2[0];
-		n0[1] = d6[1] * d2[1];
-		n0[2] = d6[2] * d2[2];
-		n0[3] = d6[3] * d2[3];
-
-		n0[0] -= d7[0] * d1[0];
-		n0[1] -= d7[1] * d1[1];
-		n0[2] -= d7[2] * d1[2];
-		n0[3] -= d7[3] * d1[3];
-
-		n1[0] = d7[0] * d0[0];
-		n1[1] = d7[1] * d0[1];
-		n1[2] = d7[2] * d0[2];
-		n1[3] = d7[3] * d0[3];
-
-		n1[0] -= d5[0] * d2[0];
-		n1[1] -= d5[1] * d2[1];
-		n1[2] -= d5[2] * d2[2];
-		n1[3] -= d5[3] * d2[3];
-
-		n2[0] = d5[0] * d1[0];
-		n2[1] = d5[1] * d1[1];
-		n2[2] = d5[2] * d1[2];
-		n2[3] = d5[3] * d1[3];
-
-		n2[0] -= d6[0] * d0[0];
-		n2[1] -= d6[1] * d0[1];
-		n2[2] -= d6[2] * d0[2];
-		n2[3] -= d6[3] * d0[3];
-
-		tmp[0] = n0[0] * n0[0];
-		tmp[1] = n0[1] * n0[1];
-		tmp[2] = n0[2] * n0[2];
-		tmp[3] = n0[3] * n0[3];
-
-		tmp[0] += n1[0] * n1[0];
-		tmp[1] += n1[1] * n1[1];
-		tmp[2] += n1[2] * n1[2];
-		tmp[3] += n1[3] * n1[3];
-
-		tmp[0] += n2[0] * n2[0];
-		tmp[1] += n2[1] * n2[1];
-		tmp[2] += n2[2] * n2[2];
-		tmp[3] += n2[3] * n2[3];
-
-		tmp[0] = idMath::RSqrt( tmp[0] );
-		tmp[1] = idMath::RSqrt( tmp[1] );
-		tmp[2] = idMath::RSqrt( tmp[2] );
-		tmp[3] = idMath::RSqrt( tmp[3] );
-
-		n0[0] *= tmp[0];
-		n0[1] *= tmp[1];
-		n0[2] *= tmp[2];
-		n0[3] *= tmp[3];
-
-		n1[0] *= tmp[0];
-		n1[1] *= tmp[1];
-		n1[2] *= tmp[2];
-		n1[3] *= tmp[3];
-
-		n2[0] *= tmp[0];
-		n2[1] *= tmp[1];
-		n2[2] *= tmp[2];
-		n2[3] *= tmp[3];
-
-		// area sign bit
-		tmp[0] = d3[0] * d9[0];
-		tmp[1] = d3[1] * d9[1];
-		tmp[2] = d3[2] * d9[2];
-		tmp[3] = d3[3] * d9[3];
-
-		tmp[0] -= d4[0] * d8[0];
-		tmp[1] -= d4[1] * d8[1];
-		tmp[2] -= d4[2] * d8[2];
-		tmp[3] -= d4[3] * d8[3];
-
-		signBit[0] = ( *(unsigned int *)&tmp[0] ) & ( 1 << 31 );
-		signBit[1] = ( *(unsigned int *)&tmp[1] ) & ( 1 << 31 );
-		signBit[2] = ( *(unsigned int *)&tmp[2] ) & ( 1 << 31 );
-		signBit[3] = ( *(unsigned int *)&tmp[3] ) & ( 1 << 31 );
-
-		// first tangent
-		t0[0] = d0[0] * d9[0];
-		t0[1] = d0[1] * d9[1];
-		t0[2] = d0[2] * d9[2];
-		t0[3] = d0[3] * d9[3];
-
-		t0[0] -= d4[0] * d5[0];
-		t0[1] -= d4[1] * d5[1];
-		t0[2] -= d4[2] * d5[2];
-		t0[3] -= d4[3] * d5[3];
-
-		t1[0] = d1[0] * d9[0];
-		t1[1] = d1[1] * d9[1];
-		t1[2] = d1[2] * d9[2];
-		t1[3] = d1[3] * d9[3];
-
-		t1[0] -= d4[0] * d6[0];
-		t1[1] -= d4[1] * d6[1];
-		t1[2] -= d4[2] * d6[2];
-		t1[3] -= d4[3] * d6[3];
-
-		t2[0] = d2[0] * d9[0];
-		t2[1] = d2[1] * d9[1];
-		t2[2] = d2[2] * d9[2];
-		t2[3] = d2[3] * d9[3];
-
-		t2[0] -= d4[0] * d7[0];
-		t2[1] -= d4[1] * d7[1];
-		t2[2] -= d4[2] * d7[2];
-		t2[3] -= d4[3] * d7[3];
-
-		tmp[0] = t0[0] * t0[0];
-		tmp[1] = t0[1] * t0[1];
-		tmp[2] = t0[2] * t0[2];
-		tmp[3] = t0[3] * t0[3];
-
-		tmp[0] += t1[0] * t1[0];
-		tmp[1] += t1[1] * t1[1];
-		tmp[2] += t1[2] * t1[2];
-		tmp[3] += t1[3] * t1[3];
-
-		tmp[0] += t2[0] * t2[0];
-		tmp[1] += t2[1] * t2[1];
-		tmp[2] += t2[2] * t2[2];
-		tmp[3] += t2[3] * t2[3];
-
-		tmp[0] = idMath::RSqrt( tmp[0] );
-		tmp[1] = idMath::RSqrt( tmp[1] );
-		tmp[2] = idMath::RSqrt( tmp[2] );
-		tmp[3] = idMath::RSqrt( tmp[3] );
-
-		*(unsigned int *)&tmp[0] ^= signBit[0];
-		*(unsigned int *)&tmp[1] ^= signBit[1];
-		*(unsigned int *)&tmp[2] ^= signBit[2];
-		*(unsigned int *)&tmp[3] ^= signBit[3];
-
-		t0[0] *= tmp[0];
-		t0[1] *= tmp[1];
-		t0[2] *= tmp[2];
-		t0[3] *= tmp[3];
-
-		t1[0] *= tmp[0];
-		t1[1] *= tmp[1];
-		t1[2] *= tmp[2];
-		t1[3] *= tmp[3];
-
-		t2[0] *= tmp[0];
-		t2[1] *= tmp[1];
-		t2[2] *= tmp[2];
-		t2[3] *= tmp[3];
-
-		// second tangent
-		t3[0] = d3[0] * d5[0];
-		t3[1] = d3[1] * d5[1];
-		t3[2] = d3[2] * d5[2];
-		t3[3] = d3[3] * d5[3];
-
-		t3[0] -= d0[0] * d8[0];
-		t3[1] -= d0[1] * d8[1];
-		t3[2] -= d0[2] * d8[2];
-		t3[3] -= d0[3] * d8[3];
-
-		t4[0] = d3[0] * d6[0];
-		t4[1] = d3[1] * d6[1];
-		t4[2] = d3[2] * d6[2];
-		t4[3] = d3[3] * d6[3];
-
-		t4[0] -= d1[0] * d8[0];
-		t4[1] -= d1[1] * d8[1];
-		t4[2] -= d1[2] * d8[2];
-		t4[3] -= d1[3] * d8[3];
-
-		t5[0] = d3[0] * d7[0];
-		t5[1] = d3[1] * d7[1];
-		t5[2] = d3[2] * d7[2];
-		t5[3] = d3[3] * d7[3];
-
-		t5[0] -= d2[0] * d8[0];
-		t5[1] -= d2[1] * d8[1];
-		t5[2] -= d2[2] * d8[2];
-		t5[3] -= d2[3] * d8[3];
-
-		tmp[0] = t3[0] * t3[0];
-		tmp[1] = t3[1] * t3[1];
-		tmp[2] = t3[2] * t3[2];
-		tmp[3] = t3[3] * t3[3];
-
-		tmp[0] += t4[0] * t4[0];
-		tmp[1] += t4[1] * t4[1];
-		tmp[2] += t4[2] * t4[2];
-		tmp[3] += t4[3] * t4[3];
-
-		tmp[0] += t5[0] * t5[0];
-		tmp[1] += t5[1] * t5[1];
-		tmp[2] += t5[2] * t5[2];
-		tmp[3] += t5[3] * t5[3];
-
-		tmp[0] = idMath::RSqrt( tmp[0] );
-		tmp[1] = idMath::RSqrt( tmp[1] );
-		tmp[2] = idMath::RSqrt( tmp[2] );
-		tmp[3] = idMath::RSqrt( tmp[3] );
-
-		*(unsigned int *)&tmp[0] ^= signBit[0];
-		*(unsigned int *)&tmp[1] ^= signBit[1];
-		*(unsigned int *)&tmp[2] ^= signBit[2];
-		*(unsigned int *)&tmp[3] ^= signBit[3];
-
-		t3[0] *= tmp[0];
-		t3[1] *= tmp[1];
-		t3[2] *= tmp[2];
-		t3[3] *= tmp[3];
-
-		t4[0] *= tmp[0];
-		t4[1] *= tmp[1];
-		t4[2] *= tmp[2];
-		t4[3] *= tmp[3];
-
-		t5[0] *= tmp[0];
-		t5[1] *= tmp[1];
-		t5[2] *= tmp[2];
-		t5[3] *= tmp[3];
-
-#endif
-
 		for ( int j = 0; j < 4; j++ ) {
 
 			const int v0 = indexes[i + j * 3 + 0];
@@ -14251,8 +12871,6 @@ void VPCALL idSIMD_SSE::DeriveTangents( idPlane *planes, idDrawVert *verts, cons
 		d7 = c->xyz[2] - a->xyz[2];
 		d8 = c->st[0] - a->st[0];
 		d9 = c->st[1] - a->st[1];
-
-#if 1
 
 		__asm {
 			// normal
@@ -14434,51 +13052,6 @@ void VPCALL idSIMD_SSE::DeriveTangents( idPlane *planes, idDrawVert *verts, cons
 			movss		t5, xmm2
 		}
 
-#else
-
-		float tmp;
-
-		// normal
-		n0 = d6 * d2 - d7 * d1;
-		n1 = d7 * d0 - d5 * d2;
-		n2 = d5 * d1 - d6 * d0;
-
-		tmp = idMath::RSqrt( n0 * n0 + n1 * n1 + n2 * n2 );
-
-		n0 *= tmp;
-		n1 *= tmp;
-		n2 *= tmp;
-
-		// area sign bit
-		tmp = d3 * d9 - d4 * d8;
-		signBit[0] = ( *(unsigned int *)&tmp ) & ( 1 << 31 );
-
-		// first tangent
-		t0 = d0 * d9 - d4 * d5;
-		t1 = d1 * d9 - d4 * d6;
-		t2 = d2 * d9 - d4 * d7;
-
-		tmp = idMath::RSqrt( t0 * t0 + t1 * t1 + t2 * t2 );
-		*(unsigned int *)&tmp ^= signBit[0];
-
-		t0 *= tmp;
-		t1 *= tmp;
-		t2 *= tmp;
-
-		// second tangent
-		t3 = d3 * d5 - d0 * d8;
-		t4 = d3 * d6 - d1 * d8;
-		t5 = d3 * d7 - d2 * d8;
-
-		tmp = idMath::RSqrt( t3 * t3 + t4 * t4 + t5 * t5 );
-		*(unsigned int *)&tmp ^= signBit[0];
-
-		t3 *= tmp;
-		t4 *= tmp;
-		t5 *= tmp;
-
-#endif
-
 		planes->Normal()[0] = n0;
 		planes->Normal()[1] = n1;
 		planes->Normal()[2] = n2;
@@ -14631,8 +13204,6 @@ void VPCALL idSIMD_SSE::DeriveUnsmoothedTangents( idDrawVert *verts, const domin
 			d9[j] = c->st[1] - a->st[1];
 		}
 
-#if 1
-
 		__asm {
 
 			movaps		xmm0, d6
@@ -14733,176 +13304,6 @@ void VPCALL idSIMD_SSE::DeriveUnsmoothedTangents( idDrawVert *verts, const domin
 			movaps		t5, xmm4
 		}
 
-#else
-
-		n0[0] = d6[0] * d2[0];
-		n0[1] = d6[1] * d2[1];
-		n0[2] = d6[2] * d2[2];
-		n0[3] = d6[3] * d2[3];
-
-		n1[0] = d7[0] * d0[0];
-		n1[1] = d7[1] * d0[1];
-		n1[2] = d7[2] * d0[2];
-		n1[3] = d7[3] * d0[3];
-
-		n2[0] = d5[0] * d1[0];
-		n2[1] = d5[1] * d1[1];
-		n2[2] = d5[2] * d1[2];
-		n2[3] = d5[3] * d1[3];
-
-		n0[0] -= d7[0] * d1[0];
-		n0[1] -= d7[1] * d1[1];
-		n0[2] -= d7[2] * d1[2];
-		n0[3] -= d7[3] * d1[3];
-
-		n1[0] -= d5[0] * d2[0];
-		n1[1] -= d5[1] * d2[1];
-		n1[2] -= d5[2] * d2[2];
-		n1[3] -= d5[3] * d2[3];
-
-		n2[0] -= d6[0] * d0[0];
-		n2[1] -= d6[1] * d0[1];
-		n2[2] -= d6[2] * d0[2];
-		n2[3] -= d6[3] * d0[3];
-
-		n0[0] *= s2[0];
-		n0[1] *= s2[1];
-		n0[2] *= s2[2];
-		n0[3] *= s2[3];
-
-		n1[0] *= s2[0];
-		n1[1] *= s2[1];
-		n1[2] *= s2[2];
-		n1[3] *= s2[3];
-
-		n2[0] *= s2[0];
-		n2[1] *= s2[1];
-		n2[2] *= s2[2];
-		n2[3] *= s2[3];
-
-		t0[0] = d0[0] * d9[0];
-		t0[1] = d0[1] * d9[1];
-		t0[2] = d0[2] * d9[2];
-		t0[3] = d0[3] * d9[3];
-
-		t1[0] = d1[0] * d9[0];
-		t1[1] = d1[1] * d9[1];
-		t1[2] = d1[2] * d9[2];
-		t1[3] = d1[3] * d9[3];
-
-		t2[0] = d2[0] * d9[0];
-		t2[1] = d2[1] * d9[1];
-		t2[2] = d2[2] * d9[2];
-		t2[3] = d2[3] * d9[3];
-
-		t0[0] -= d4[0] * d5[0];
-		t0[1] -= d4[1] * d5[1];
-		t0[2] -= d4[2] * d5[2];
-		t0[3] -= d4[3] * d5[3];
-
-		t1[0] -= d4[0] * d6[0];
-		t1[1] -= d4[1] * d6[1];
-		t1[2] -= d4[2] * d6[2];
-		t1[3] -= d4[3] * d6[3];
-
-		t2[0] -= d4[0] * d7[0];
-		t2[1] -= d4[1] * d7[1];
-		t2[2] -= d4[2] * d7[2];
-		t2[3] -= d4[3] * d7[3];
-
-		t0[0] *= s0[0];
-		t0[1] *= s0[1];
-		t0[2] *= s0[2];
-		t0[3] *= s0[3];
-
-		t1[0] *= s0[0];
-		t1[1] *= s0[1];
-		t1[2] *= s0[2];
-		t1[3] *= s0[3];
-
-		t2[0] *= s0[0];
-		t2[1] *= s0[1];
-		t2[2] *= s0[2];
-		t2[3] *= s0[3];
-
-#ifndef DERIVE_UNSMOOTHED_BITANGENT
-		t3[0] = d3[0] * d5[0];
-		t3[1] = d3[1] * d5[1];
-		t3[2] = d3[2] * d5[2];
-		t3[3] = d3[3] * d5[3];
-
-		t4[0] = d3[0] * d6[0];
-		t4[1] = d3[1] * d6[1];
-		t4[2] = d3[2] * d6[2];
-		t4[3] = d3[3] * d6[3];
-
-		t5[0] = d3[0] * d7[0];
-		t5[1] = d3[1] * d7[1];
-		t5[2] = d3[2] * d7[2];
-		t5[3] = d3[3] * d7[3];
-
-		t3[0] -= d0[0] * d8[0];
-		t3[1] -= d0[1] * d8[1];
-		t3[2] -= d0[2] * d8[2];
-		t3[3] -= d0[3] * d8[3];
-
-		t4[0] -= d1[0] * d8[0];
-		t4[1] -= d1[1] * d8[1];
-		t4[2] -= d1[2] * d8[2];
-		t4[3] -= d1[3] * d8[3];
-
-		t5[0] -= d2[0] * d8[0];
-		t5[1] -= d2[1] * d8[1];
-		t5[2] -= d2[2] * d8[2];
-		t5[3] -= d2[3] * d8[3];
-#else
-		t3[0] = n2[0] * t1[0];
-		t3[1] = n2[1] * t1[1];
-		t3[2] = n2[2] * t1[2];
-		t3[3] = n2[3] * t1[3];
-
-		t4[0] = n0[0] * t2[0];
-		t4[1] = n0[1] * t2[1];
-		t4[2] = n0[2] * t2[2];
-		t4[3] = n0[3] * t2[3];
-
-		t5[0] = n1[0] * t0[0];
-		t5[1] = n1[1] * t0[1];
-		t5[2] = n1[2] * t0[2];
-		t5[3] = n1[3] * t0[3];
-
-		t3[0] -= n1[0] * t2[0];
-		t3[1] -= n1[1] * t2[1];
-		t3[2] -= n1[2] * t2[2];
-		t3[3] -= n1[3] * t2[3];
-
-		t4[0] -= n2[0] * t0[0];
-		t4[1] -= n2[1] * t0[1];
-		t4[2] -= n2[2] * t0[2];
-		t4[3] -= n2[3] * t0[3];
-
-		t5[0] -= n0[0] * t1[0];
-		t5[1] -= n0[1] * t1[1];
-		t5[2] -= n0[2] * t1[2];
-		t5[3] -= n0[3] * t1[3];
-#endif
-		t3[0] *= s1[0];
-		t3[1] *= s1[1];
-		t3[2] *= s1[2];
-		t3[3] *= s1[3];
-
-		t4[0] *= s1[0];
-		t4[1] *= s1[1];
-		t4[2] *= s1[2];
-		t4[3] *= s1[3];
-
-		t5[0] *= s1[0];
-		t5[1] *= s1[1];
-		t5[2] *= s1[2];
-		t5[3] *= s1[3];
-
-#endif
-
 		for ( j = 0; j < 4; j++ ) {
 			idDrawVert *a;
 
@@ -14952,8 +13353,6 @@ void VPCALL idSIMD_SSE::DeriveUnsmoothedTangents( idDrawVert *verts, const domin
 		d7 = c->xyz[2] - a->xyz[2];
 		d8 = c->st[0] - a->st[0];
 		d9 = c->st[1] - a->st[1];
-
-#if 1
 
 		__asm {
 
@@ -15054,28 +13453,6 @@ void VPCALL idSIMD_SSE::DeriveUnsmoothedTangents( idDrawVert *verts, const domin
 			mulss		xmm4, xmm7
 			movss		t5, xmm4
 		}
-
-#else
-
-		n0 = s2 * ( d6 * d2 - d7 * d1 );
-		n1 = s2 * ( d7 * d0 - d5 * d2 );
-		n2 = s2 * ( d5 * d1 - d6 * d0 );
-
-		t0 = s0 * ( d0 * d9 - d4 * d5 );
-		t1 = s0 * ( d1 * d9 - d4 * d6 );
-		t2 = s0 * ( d2 * d9 - d4 * d7 );
-
-#ifndef DERIVE_UNSMOOTHED_BITANGENT
-		t3 = s1 * ( d3 * d5 - d0 * d8 );
-		t4 = s1 * ( d3 * d6 - d1 * d8 );
-		t5 = s1 * ( d3 * d7 - d2 * d8 );
-#else
-		t3 = s1 * ( n2 * t1 - n1 * t2 );
-		t4 = s1 * ( n0 * t2 - n2 * t0 );
-		t5 = s1 * ( n1 * t0 - n0 * t1 );
-#endif
-
-#endif
 
 		a->normal[0] = n0;
 		a->normal[1] = n1;
@@ -15565,80 +13942,6 @@ void VPCALL idSIMD_SSE::CreateTextureSpaceLightVectors( idVec3 *lightVectors, co
 		used[indexes[i]] = true;
 	}
 
-#if 0
-
-	__asm {
-
-		mov			eax, numVerts
-
-		mov			esi, used
-		add			esi, eax
-
-		mov			edi, verts
-		sub			edi, DRAWVERT_SIZE
-
-		neg			eax
-		dec			eax
-
-		mov			ecx, lightOrigin
-		movss		xmm7, [ecx+0]
-		movhps		xmm7, [ecx+4]
-
-		mov			ecx, lightVectors
-		sub			ecx, 3*4
-
-	loopVert:
-		inc			eax
-		jge			done
-
-		add			edi, DRAWVERT_SIZE
-		add			ecx, 3*4
-
-		cmp			byte ptr [esi+eax], 0
-		je			loopVert
-
-		movaps		xmm0, xmm7
-		movss		xmm1, [edi+DRAWVERT_XYZ_OFFSET+0]
-		movhps		xmm1, [edi+DRAWVERT_XYZ_OFFSET+4]
-		subps		xmm0, xmm1
-
-		// 0,  X,  1,  2
-		// 3,  X,  4,  5
-		// 6,  X,  7,  8
-
-		movss		xmm2, [edi+DRAWVERT_TANGENT0_OFFSET+0]
-		movhps		xmm2, [edi+DRAWVERT_TANGENT0_OFFSET+4]
-		mulps		xmm2, xmm0
-
-		movss		xmm3, [edi+DRAWVERT_TANGENT1_OFFSET+0]
-		movhps		xmm3, [edi+DRAWVERT_TANGENT1_OFFSET+4]
-		mulps		xmm3, xmm0
-
-		movaps		xmm5, xmm2								// xmm5 = 0,  X,  1,  2
-		unpcklps	xmm5, xmm3								// xmm5 = 0,  3,  X,  X
-		unpckhps	xmm2, xmm3								// xmm2 = 1,  4,  2,  5
-
-		movss		xmm4, [edi+DRAWVERT_NORMAL_OFFSET+0]
-		movhps		xmm4, [edi+DRAWVERT_NORMAL_OFFSET+4]
-		mulps		xmm4, xmm0
-
-		movlhps		xmm5, xmm4								// xmm5 = 0,  3,  6,  X
-		movhlps		xmm4, xmm2								// xmm4 = 2,  5,  7,  8
-		shufps		xmm2, xmm4, R_SHUFFLEPS( 0, 1, 3, 2 )	// xmm2 = 2,  5,  8,  7
-
-		addps		xmm5, xmm4
-		addps		xmm5, xmm2
-		movlps		[ecx+0], xmm5
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 2, 3, 0, 1 )
-		movss		[ecx+8], xmm5
-
-		jmp			loopVert
-
-	done:
-	}
-
-#elif 1
-
 	for ( int i = 0; i < numVerts; i++ ) {
 		if ( !used[i] ) {
 			continue;
@@ -15656,321 +13959,6 @@ void VPCALL idSIMD_SSE::CreateTextureSpaceLightVectors( idVec3 *lightVectors, co
 		lightVectors[i][2] = lightDir[0] * v->normal[0] + lightDir[1] * v->normal[1] + lightDir[2] * v->normal[2];
 	}
 
-#elif 1
-
-	ALIGN16( int usedVertNums[4] );
-	ALIGN16( float lightDir0[4] );
-	ALIGN16( float lightDir1[4] );
-	ALIGN16( float lightDir2[4] );
-	ALIGN16( float normal0[4] );
-	ALIGN16( float normal1[4] );
-	ALIGN16( float normal2[4] );
-	ALIGN16( float tangent0[4] );
-	ALIGN16( float tangent1[4] );
-	ALIGN16( float tangent2[4] );
-	ALIGN16( float tangent3[4] );
-	ALIGN16( float tangent4[4] );
-	ALIGN16( float tangent5[4] );
-	idVec3 localLightOrigin = lightOrigin;
-
-	__asm {
-
-		xor			ecx, ecx
-		mov			eax, numVerts
-
-		mov			esi, used
-		add			esi, eax
-
-		mov			edi, verts
-		sub			edi, DRAWVERT_SIZE
-
-		neg			eax
-		dec			eax
-
-	loopVert4:
-		inc			eax
-		jge			done4
-
-		add			edi, DRAWVERT_SIZE
-
-		cmp			byte ptr [esi+eax], 0
-		je			loopVert4
-
-		mov			usedVertNums[ecx*4], eax
-
-		inc			ecx
-		cmp			ecx, 4
-
-		movss		xmm0, localLightOrigin[0]
-		movss		xmm1, localLightOrigin[4]
-		movss		xmm2, localLightOrigin[8]
-
-		subss		xmm0, [edi+DRAWVERT_XYZ_OFFSET+0]
-		subss		xmm1, [edi+DRAWVERT_XYZ_OFFSET+4]
-		subss		xmm2, [edi+DRAWVERT_XYZ_OFFSET+8]
-
-		movss		lightDir0[ecx*4-4], xmm0
-		movss		lightDir1[ecx*4-4], xmm1
-		movss		lightDir2[ecx*4-4], xmm2
-
-		movss		xmm3, [edi+DRAWVERT_NORMAL_OFFSET+0]
-		movss		xmm4, [edi+DRAWVERT_NORMAL_OFFSET+4]
-		movss		xmm5, [edi+DRAWVERT_NORMAL_OFFSET+8]
-
-		movss		normal0[ecx*4-4], xmm3
-		movss		normal1[ecx*4-4], xmm4
-		movss		normal2[ecx*4-4], xmm5
-
-		movss		xmm0, [edi+DRAWVERT_TANGENT0_OFFSET+0]
-		movss		xmm1, [edi+DRAWVERT_TANGENT0_OFFSET+4]
-		movss		xmm2, [edi+DRAWVERT_TANGENT0_OFFSET+8]
-
-		movss		tangent0[ecx*4-4], xmm0
-		movss		tangent1[ecx*4-4], xmm1
-		movss		tangent2[ecx*4-4], xmm2
-
-		movss		xmm3, [edi+DRAWVERT_TANGENT1_OFFSET+0]
-		movss		xmm4, [edi+DRAWVERT_TANGENT1_OFFSET+4]
-		movss		xmm5, [edi+DRAWVERT_TANGENT1_OFFSET+8]
-
-		movss		tangent3[ecx*4-4], xmm3
-		movss		tangent4[ecx*4-4], xmm4
-		movss		tangent5[ecx*4-4], xmm5
-
-		jl			loopVert4
-
-		movaps		xmm0, lightDir0
-		movaps		xmm1, lightDir1
-		movaps		xmm2, lightDir2
-
-		movaps		xmm3, tangent0
-		mulps		xmm3, xmm0
-		movaps		xmm4, tangent1
-		mulps		xmm4, xmm1
-		movaps		xmm5, tangent2
-		mulps		xmm5, xmm2
-
-		addps		xmm3, xmm4
-		addps		xmm5, xmm3
-
-		movaps		xmm3, tangent3
-		mulps		xmm3, xmm0
-		movaps		xmm4, tangent4
-		mulps		xmm4, xmm1
-		movaps		xmm6, tangent5
-		mulps		xmm6, xmm2
-
-		addps		xmm3, xmm4
-		addps		xmm6, xmm3
-
-		mulps		xmm0, normal0
-		mulps		xmm1, normal1
-		mulps		xmm2, normal2
-
-		addps		xmm0, xmm1
-		addps		xmm0, xmm2
-
-		mov			ecx, numVerts
-		imul		ecx, 12
-		mov			edx, usedVertNums[0]
-		add			ecx, lightVectors
-		imul		edx, 12
-
-		movss		[ecx+edx+0], xmm5
-		movss		[ecx+edx+4], xmm6
-		movss		[ecx+edx+8], xmm0
-
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 1, 2, 3, 0 )
-		mov			edx, usedVertNums[4]
-		shufps		xmm6, xmm6, R_SHUFFLEPS( 1, 2, 3, 0 )
-		imul		edx, 12
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 1, 2, 3, 0 )
-
-		movss		[ecx+edx+0], xmm5
-		movss		[ecx+edx+4], xmm6
-		movss		[ecx+edx+8], xmm0
-
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 1, 2, 3, 0 )
-		mov			edx, usedVertNums[8]
-		shufps		xmm6, xmm6, R_SHUFFLEPS( 1, 2, 3, 0 )
-		imul		edx, 12
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 1, 2, 3, 0 )
-
-		movss		[ecx+edx+0], xmm5
-		movss		[ecx+edx+4], xmm6
-		movss		[ecx+edx+8], xmm0
-
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 1, 2, 3, 0 )
-		mov			edx, usedVertNums[12]
-		shufps		xmm6, xmm6, R_SHUFFLEPS( 1, 2, 3, 0 )
-		imul		edx, 12
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 1, 2, 3, 0 )
-
-		movss		[ecx+edx+0], xmm5
-		movss		[ecx+edx+4], xmm6
-		movss		[ecx+edx+8], xmm0
-
-		xor			ecx, ecx
-		jmp			loopVert4
-
-	done4:
-		test		ecx, ecx
-		jz			done
-		xor			eax, eax
-		mov			edi, numVerts
-		imul		edi, 12
-		add			edi, lightVectors
-
-	loopVert1:
-		movss		xmm0, lightDir0[eax*4]
-		movss		xmm1, lightDir1[eax*4]
-		movss		xmm2, lightDir2[eax*4]
-
-		mov			edx, usedVertNums[eax*4]
-		imul		edx, 12
-
-		movss		xmm3, tangent0[eax*4]
-		mulss		xmm3, xmm0
-		movss		xmm4, tangent1[eax*4]
-		mulss		xmm4, xmm1
-		movss		xmm5, tangent2[eax*4]
-		mulss		xmm5, xmm2
-
-		addss		xmm3, xmm4
-		addss		xmm5, xmm3
-		movss		[edi+edx+0], xmm5
-
-		movss		xmm3, tangent3[eax*4]
-		mulss		xmm3, xmm0
-		movss		xmm4, tangent4[eax*4]
-		mulss		xmm4, xmm1
-		movss		xmm6, tangent5[eax*4]
-		mulss		xmm6, xmm2
-
-		addss		xmm3, xmm4
-		addss		xmm6, xmm3
-		movss		[edi+edx+4], xmm6
-
-		mulss		xmm0, normal0[eax*4]
-		mulss		xmm1, normal1[eax*4]
-		mulss		xmm2, normal2[eax*4]
-
-		addss		xmm0, xmm1
-		addss		xmm0, xmm2
-		movss		[edi+edx+8], xmm0
-
-		inc			eax
-		dec			ecx
-		jg			loopVert1
-
-	done:
-	}
-
-#else
-
-	ALIGN16( float lightVectors0[4] );
-	ALIGN16( float lightVectors1[4] );
-	ALIGN16( float lightVectors2[4] );
-	int numUsedVerts = 0;
-
-	for ( int i = 0; i < numVerts; i++ ) {
-		if ( !used[i] ) {
-			continue;
-		}
-
-		const idDrawVert *v = &verts[i];
-
-		lightDir0[numUsedVerts] = lightOrigin[0] - v->xyz[0];
-		lightDir1[numUsedVerts] = lightOrigin[1] - v->xyz[1];
-		lightDir2[numUsedVerts] = lightOrigin[2] - v->xyz[2];
-
-		normal0[numUsedVerts] = v->normal[0];
-		normal1[numUsedVerts] = v->normal[1];
-		normal2[numUsedVerts] = v->normal[2];
-
-		tangent0[numUsedVerts] = v->tangents[0][0];
-		tangent1[numUsedVerts] = v->tangents[0][1];
-		tangent2[numUsedVerts] = v->tangents[0][2];
-
-		tangent3[numUsedVerts] = v->tangents[1][0];
-		tangent4[numUsedVerts] = v->tangents[1][1];
-		tangent5[numUsedVerts] = v->tangents[1][2];
-
-		usedVertNums[numUsedVerts++] = i;
-		if ( numUsedVerts < 4 ) {
-			continue;
-		}
-
-		lightVectors0[0] = lightDir0[0] * tangent0[0];
-		lightVectors0[1] = lightDir0[1] * tangent0[1];
-		lightVectors0[2] = lightDir0[2] * tangent0[2];
-		lightVectors0[3] = lightDir0[3] * tangent0[3];
-
-		lightVectors0[0] += lightDir1[0] * tangent1[0];
-		lightVectors0[1] += lightDir1[1] * tangent1[1];
-		lightVectors0[2] += lightDir1[2] * tangent1[2];
-		lightVectors0[3] += lightDir1[3] * tangent1[3];
-
-		lightVectors0[0] += lightDir2[0] * tangent2[0];
-		lightVectors0[1] += lightDir2[1] * tangent2[1];
-		lightVectors0[2] += lightDir2[2] * tangent2[2];
-		lightVectors0[3] += lightDir2[3] * tangent2[3];
-
-		lightVectors1[0] = lightDir0[0] * tangent3[0];
-		lightVectors1[1] = lightDir0[1] * tangent3[1];
-		lightVectors1[2] = lightDir0[2] * tangent3[2];
-		lightVectors1[3] = lightDir0[3] * tangent3[3];
-
-		lightVectors1[0] += lightDir1[0] * tangent4[0];
-		lightVectors1[1] += lightDir1[1] * tangent4[1];
-		lightVectors1[2] += lightDir1[2] * tangent4[2];
-		lightVectors1[3] += lightDir1[3] * tangent4[3];
-
-		lightVectors1[0] += lightDir2[0] * tangent5[0];
-		lightVectors1[1] += lightDir2[1] * tangent5[1];
-		lightVectors1[2] += lightDir2[2] * tangent5[2];
-		lightVectors1[3] += lightDir2[3] * tangent5[3];
-
-		lightVectors2[0] = lightDir0[0] * normal0[0];
-		lightVectors2[1] = lightDir0[1] * normal0[1];
-		lightVectors2[2] = lightDir0[2] * normal0[2];
-		lightVectors2[3] = lightDir0[3] * normal0[3];
-
-		lightVectors2[0] += lightDir1[0] * normal1[0];
-		lightVectors2[1] += lightDir1[1] * normal1[1];
-		lightVectors2[2] += lightDir1[2] * normal1[2];
-		lightVectors2[3] += lightDir1[3] * normal1[3];
-
-		lightVectors2[0] += lightDir2[0] * normal2[0];
-		lightVectors2[1] += lightDir2[1] * normal2[1];
-		lightVectors2[2] += lightDir2[2] * normal2[2];
-		lightVectors2[3] += lightDir2[3] * normal2[3];
-
-
-		for ( int j = 0; j < 4; j++ ) {
-			int n = usedVertNums[j];
-
-			lightVectors[n][0] = lightVectors0[j];
-			lightVectors[n][1] = lightVectors1[j];
-			lightVectors[n][2] = lightVectors2[j];
-		}
-
-		numUsedVerts = 0;
-	}
-
-	for ( int i = 0; i < numUsedVerts; i++ ) {
-
-		lightVectors0[i] = lightDir0[i] * tangent0[i] + lightDir1[i] * tangent1[i] + lightDir2[i] * tangent2[i];
-		lightVectors1[i] = lightDir0[i] * tangent3[i] + lightDir1[i] * tangent4[i] + lightDir2[i] * tangent5[i];
-		lightVectors2[i] = lightDir0[i] * normal0[i] + lightDir1[i] * normal1[i] + lightDir2[i] * normal2[i];
-
-		int n = usedVertNums[i];
-		lightVectors[n][0] = lightVectors0[i];
-		lightVectors[n][1] = lightVectors1[i];
-		lightVectors[n][2] = lightVectors2[i];
-	}
-
-#endif
 }
 
 /*
@@ -15992,142 +13980,6 @@ void VPCALL idSIMD_SSE::CreateSpecularTextureCoords( idVec4 *texCoords, const id
 	for ( int i = numIndexes - 1; i >= 0; i-- ) {
 		used[indexes[i]] = true;
 	}
-
-#if 0
-
-	__asm {
-
-		mov			eax, numVerts
-
-		mov			esi, used
-		add			esi, eax
-
-		mov			edi, verts
-		sub			edi, DRAWVERT_SIZE
-
-		neg			eax
-		dec			eax
-
-		mov			ecx, viewOrigin
-		movss		xmm6, [ecx+0]
-		movhps		xmm6, [ecx+4]
-
-		mov			ecx, lightOrigin
-		movss		xmm7, [ecx+0]
-		movhps		xmm7, [ecx+4]
-
-		mov			ecx, texCoords
-		sub			ecx, 4*4
-
-	loopVert:
-		inc			eax
-		jge			done
-
-		add			edi, DRAWVERT_SIZE
-		add			ecx, 4*4
-
-		cmp			byte ptr [esi+eax], 0
-		je			loopVert
-
-		movaps		xmm0, xmm7
-		movaps		xmm1, xmm6
-		movss		xmm2, [edi+DRAWVERT_XYZ_OFFSET+0]
-		movhps		xmm2, [edi+DRAWVERT_XYZ_OFFSET+4]
-		subps		xmm0, xmm2
-		subps		xmm1, xmm2
-
-		movaps		xmm3, xmm0
-		movaps		xmm4, xmm1
-		mulps		xmm3, xmm3
-		mulps		xmm4, xmm4
-
-		// 0,  X,  1,  2
-		// 3,  X,  4,  5
-
-		movaps		xmm5, xmm3								// xmm5 = 0,  X,  1,  2
-		unpcklps	xmm5, xmm4								// xmm5 = 0,  3,  X,  X
-		unpckhps	xmm3, xmm4								// xmm3 = 1,  4,  2,  5
-		movhlps		xmm4, xmm3								// xmm4 = 2,  5,  4,  5
-
-		addps		xmm5, xmm3
-		addps		xmm5, xmm4
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 0, 1, 0, 1 )
-		rsqrtps		xmm5, xmm5
-
-		movaps		xmm4, xmm5
-		shufps		xmm4, xmm4, R_SHUFFLEPS( 0, 0, 0, 0 )
-		shufps		xmm5, xmm5, R_SHUFFLEPS( 1, 1, 1, 1 )
-
-		mulps		xmm0, xmm4
-		mulps		xmm1, xmm5
-		addps		xmm0, xmm1
-
-		movss		xmm2, [edi+DRAWVERT_TANGENT0_OFFSET+0]
-		movhps		xmm2, [edi+DRAWVERT_TANGENT0_OFFSET+4]
-		mulps		xmm2, xmm0
-
-		movss		xmm3, [edi+DRAWVERT_TANGENT1_OFFSET+0]
-		movhps		xmm3, [edi+DRAWVERT_TANGENT1_OFFSET+4]
-		mulps		xmm3, xmm0
-
-		movss		xmm4, [edi+DRAWVERT_NORMAL_OFFSET+0]
-		movhps		xmm4, [edi+DRAWVERT_NORMAL_OFFSET+4]
-		mulps		xmm4, xmm0
-
-		movaps		xmm5, xmm2								// xmm5 = 0,  X,  1,  2
-		unpcklps	xmm5, xmm3								// xmm5 = 0,  3,  X,  X
-		unpckhps	xmm2, xmm3								// xmm2 = 1,  4,  2,  5
-
-		movlhps		xmm5, xmm4								// xmm5 = 0,  3,  6,  X
-		movhlps		xmm4, xmm2								// xmm4 = 2,  5,  7,  8
-		shufps		xmm2, xmm4, R_SHUFFLEPS( 0, 1, 3, 2 )	// xmm2 = 2,  5,  8,  7
-
-		movaps		xmm3, SIMD_SP_one
-
-		addps		xmm5, xmm4
-		addps		xmm5, xmm2
-		movaps		[ecx+0], xmm5
-		movss		[ecx+12], xmm3
-
-		jmp			loopVert
-
-	done:
-	}
-
-#elif 0
-
-	for ( int i = 0; i < numVerts; i++ ) {
-		if ( !used[i] ) {
-			continue;
-		}
-
-		const idDrawVert *v = &verts[i];
-
-		idVec3 lightDir = lightOrigin - v->xyz;
-		idVec3 viewDir = viewOrigin - v->xyz;
-
-		float ilength;
-
-		ilength = idMath::RSqrt( lightDir[0] * lightDir[0] + lightDir[1] * lightDir[1] + lightDir[2] * lightDir[2] );
-		lightDir[0] *= ilength;
-		lightDir[1] *= ilength;
-		lightDir[2] *= ilength;
-
-		ilength = idMath::RSqrt( viewDir[0] * viewDir[0] + viewDir[1] * viewDir[1] + viewDir[2] * viewDir[2] );
-		viewDir[0] *= ilength;
-		viewDir[1] *= ilength;
-		viewDir[2] *= ilength;
-
-		lightDir += viewDir;
-
-		texCoords[i][0] = lightDir[0] * v->tangents[0][0] + lightDir[1] * v->tangents[0][1] + lightDir[2] * v->tangents[0][2];
-		texCoords[i][1] = lightDir[0] * v->tangents[1][0] + lightDir[1] * v->tangents[1][1] + lightDir[2] * v->tangents[1][2];
-		texCoords[i][2] = lightDir[0] * v->normal[0] + lightDir[1] * v->normal[1] + lightDir[2] * v->normal[2];
-		texCoords[i][3] = 1.0f;
-	}
-
-
-#elif 1
 
 	ALIGN16( int usedVertNums[4] );
 	ALIGN16( float lightDir0[4] );
@@ -16421,240 +14273,6 @@ void VPCALL idSIMD_SSE::CreateSpecularTextureCoords( idVec4 *texCoords, const id
 	done:
 	}
 
-#else
-
-	ALIGN16( int usedVertNums[4] );
-	ALIGN16( float lightDir0[4] );
-	ALIGN16( float lightDir1[4] );
-	ALIGN16( float lightDir2[4] );
-	ALIGN16( float viewDir0[4] );
-	ALIGN16( float viewDir1[4] );
-	ALIGN16( float viewDir2[4] );
-	ALIGN16( float normal0[4] );
-	ALIGN16( float normal1[4] );
-	ALIGN16( float normal2[4] );
-	ALIGN16( float tangent0[4] );
-	ALIGN16( float tangent1[4] );
-	ALIGN16( float tangent2[4] );
-	ALIGN16( float tangent3[4] );
-	ALIGN16( float tangent4[4] );
-	ALIGN16( float tangent5[4] );
-	ALIGN16( float texCoords0[4] );
-	ALIGN16( float texCoords1[4] );
-	ALIGN16( float texCoords2[4] );
-	idVec3 localLightOrigin = lightOrigin;
-	idVec3 localViewOrigin = viewOrigin;
-	int numUsedVerts = 0;
-
-	for ( int i = 0; i < numVerts; i++ ) {
-		if ( !used[i] ) {
-			continue;
-		}
-
-		const idDrawVert *v = &verts[i];
-
-		lightDir0[numUsedVerts] = localLightOrigin[0] - v->xyz[0];
-		lightDir1[numUsedVerts] = localLightOrigin[1] - v->xyz[1];
-		lightDir2[numUsedVerts] = localLightOrigin[2] - v->xyz[2];
-
-		viewDir0[numUsedVerts] = localViewOrigin[0] - v->xyz[0];
-		viewDir1[numUsedVerts] = localViewOrigin[1] - v->xyz[1];
-		viewDir2[numUsedVerts] = localViewOrigin[2] - v->xyz[2];
-
-		normal0[numUsedVerts] = v->normal[0];
-		normal1[numUsedVerts] = v->normal[1];
-		normal2[numUsedVerts] = v->normal[2];
-
-		tangent0[numUsedVerts] = v->tangents[0][0];
-		tangent1[numUsedVerts] = v->tangents[0][1];
-		tangent2[numUsedVerts] = v->tangents[0][2];
-
-		tangent3[numUsedVerts] = v->tangents[1][0];
-		tangent4[numUsedVerts] = v->tangents[1][1];
-		tangent5[numUsedVerts] = v->tangents[1][2];
-
-		usedVertNums[numUsedVerts++] = i;
-		if ( numUsedVerts < 4 ) {
-			continue;
-		}
-
-		ALIGN16( float temp[4] );
-
-		temp[0] = lightDir0[0] * lightDir0[0];
-		temp[1] = lightDir0[1] * lightDir0[1];
-		temp[2] = lightDir0[2] * lightDir0[2];
-		temp[3] = lightDir0[3] * lightDir0[3];
-
-		temp[0] += lightDir1[0] * lightDir1[0];
-		temp[1] += lightDir1[1] * lightDir1[1];
-		temp[2] += lightDir1[2] * lightDir1[2];
-		temp[3] += lightDir1[3] * lightDir1[3];
-
-		temp[0] += lightDir2[0] * lightDir2[0];
-		temp[1] += lightDir2[1] * lightDir2[1];
-		temp[2] += lightDir2[2] * lightDir2[2];
-		temp[3] += lightDir2[3] * lightDir2[3];
-
-		temp[0] = idMath::RSqrt( temp[0] );
-		temp[1] = idMath::RSqrt( temp[1] );
-		temp[2] = idMath::RSqrt( temp[2] );
-		temp[3] = idMath::RSqrt( temp[3] );
-
-		lightDir0[0] *= temp[0];
-		lightDir0[1] *= temp[1];
-		lightDir0[2] *= temp[2];
-		lightDir0[3] *= temp[3];
-
-		lightDir1[0] *= temp[0];
-		lightDir1[1] *= temp[1];
-		lightDir1[2] *= temp[2];
-		lightDir1[3] *= temp[3];
-
-		lightDir2[0] *= temp[0];
-		lightDir2[1] *= temp[1];
-		lightDir2[2] *= temp[2];
-		lightDir2[3] *= temp[3];
-
-		temp[0] = viewDir0[0] * viewDir0[0];
-		temp[1] = viewDir0[1] * viewDir0[1];
-		temp[2] = viewDir0[2] * viewDir0[2];
-		temp[3] = viewDir0[3] * viewDir0[3];
-
-		temp[0] += viewDir1[0] * viewDir1[0];
-		temp[1] += viewDir1[1] * viewDir1[1];
-		temp[2] += viewDir1[2] * viewDir1[2];
-		temp[3] += viewDir1[3] * viewDir1[3];
-
-		temp[0] += viewDir2[0] * viewDir2[0];
-		temp[1] += viewDir2[1] * viewDir2[1];
-		temp[2] += viewDir2[2] * viewDir2[2];
-		temp[3] += viewDir2[3] * viewDir2[3];
-
-		temp[0] = idMath::RSqrt( temp[0] );
-		temp[1] = idMath::RSqrt( temp[1] );
-		temp[2] = idMath::RSqrt( temp[2] );
-		temp[3] = idMath::RSqrt( temp[3] );
-
-		viewDir0[0] *= temp[0];
-		viewDir0[1] *= temp[1];
-		viewDir0[2] *= temp[2];
-		viewDir0[3] *= temp[3];
-
-		viewDir1[0] *= temp[0];
-		viewDir1[1] *= temp[1];
-		viewDir1[2] *= temp[2];
-		viewDir1[3] *= temp[3];
-
-		viewDir2[0] *= temp[0];
-		viewDir2[1] *= temp[1];
-		viewDir2[2] *= temp[2];
-		viewDir2[3] *= temp[3];
-
-		lightDir0[0] += viewDir0[0];
-		lightDir0[1] += viewDir0[1];
-		lightDir0[2] += viewDir0[2];
-		lightDir0[3] += viewDir0[3];
-
-		lightDir1[0] += viewDir1[0];
-		lightDir1[1] += viewDir1[1];
-		lightDir1[2] += viewDir1[2];
-		lightDir1[3] += viewDir1[3];
-
-		lightDir2[0] += viewDir2[0];
-		lightDir2[1] += viewDir2[1];
-		lightDir2[2] += viewDir2[2];
-		lightDir2[3] += viewDir2[3];
-
-		texCoords0[0] = lightDir0[0] * tangent0[0];
-		texCoords0[1] = lightDir0[1] * tangent0[1];
-		texCoords0[2] = lightDir0[2] * tangent0[2];
-		texCoords0[3] = lightDir0[3] * tangent0[3];
-
-		texCoords0[0] += lightDir1[0] * tangent1[0];
-		texCoords0[1] += lightDir1[1] * tangent1[1];
-		texCoords0[2] += lightDir1[2] * tangent1[2];
-		texCoords0[3] += lightDir1[3] * tangent1[3];
-
-		texCoords0[0] += lightDir2[0] * tangent2[0];
-		texCoords0[1] += lightDir2[1] * tangent2[1];
-		texCoords0[2] += lightDir2[2] * tangent2[2];
-		texCoords0[3] += lightDir2[3] * tangent2[3];
-
-		texCoords1[0] = lightDir0[0] * tangent3[0];
-		texCoords1[1] = lightDir0[1] * tangent3[1];
-		texCoords1[2] = lightDir0[2] * tangent3[2];
-		texCoords1[3] = lightDir0[3] * tangent3[3];
-
-		texCoords1[0] += lightDir1[0] * tangent4[0];
-		texCoords1[1] += lightDir1[1] * tangent4[1];
-		texCoords1[2] += lightDir1[2] * tangent4[2];
-		texCoords1[3] += lightDir1[3] * tangent4[3];
-
-		texCoords1[0] += lightDir2[0] * tangent5[0];
-		texCoords1[1] += lightDir2[1] * tangent5[1];
-		texCoords1[2] += lightDir2[2] * tangent5[2];
-		texCoords1[3] += lightDir2[3] * tangent5[3];
-
-		texCoords2[0] = lightDir0[0] * normal0[0];
-		texCoords2[1] = lightDir0[1] * normal0[1];
-		texCoords2[2] = lightDir0[2] * normal0[2];
-		texCoords2[3] = lightDir0[3] * normal0[3];
-
-		texCoords2[0] += lightDir1[0] * normal1[0];
-		texCoords2[1] += lightDir1[1] * normal1[1];
-		texCoords2[2] += lightDir1[2] * normal1[2];
-		texCoords2[3] += lightDir1[3] * normal1[3];
-
-		texCoords2[0] += lightDir2[0] * normal2[0];
-		texCoords2[1] += lightDir2[1] * normal2[1];
-		texCoords2[2] += lightDir2[2] * normal2[2];
-		texCoords2[3] += lightDir2[3] * normal2[3];
-
-		for ( int j = 0; j < 4; j++ ) {
-			int n = usedVertNums[j];
-
-			texCoords[n][0] = texCoords0[j];
-			texCoords[n][1] = texCoords1[j];
-			texCoords[n][2] = texCoords2[j];
-			texCoords[n][3] = 1.0f;
-		}
-
-		numUsedVerts = 0;
-	}
-
-	for ( int i = 0; i < numUsedVerts; i++ ) {
-		float temp;
-
-		temp = lightDir0[i] * lightDir0[i] + lightDir1[i] * lightDir1[i] + lightDir2[i] * lightDir2[i];
-		temp = idMath::RSqrt( temp );
-
-		lightDir0[i] *= temp;
-		lightDir1[i] *= temp;
-		lightDir2[i] *= temp;
-
-		temp = viewDir0[i] * viewDir0[i] + viewDir1[i] * viewDir1[i] + viewDir2[i] * viewDir2[i];
-		temp = idMath::RSqrt( temp );
-
-		viewDir0[i] *= temp;
-		viewDir1[i] *= temp;
-		viewDir2[i] *= temp;
-
-		lightDir0[i] += viewDir0[i];
-		lightDir1[i] += viewDir1[i];
-		lightDir2[i] += viewDir2[i];
-
-		texCoords0[i] = lightDir0[i] * tangent0[i] + lightDir1[i] * tangent1[i] + lightDir2[i] * tangent2[i];
-		texCoords1[i] = lightDir0[i] * tangent3[i] + lightDir1[i] * tangent4[i] + lightDir2[i] * tangent5[i];
-		texCoords2[i] = lightDir0[i] * normal0[i] + lightDir1[i] * normal1[i] + lightDir2[i] * normal2[i];
-
-		int n = usedVertNums[i];
-		texCoords[n][0] = texCoords0;
-		texCoords[n][1] = texCoords1;
-		texCoords[n][2] = texCoords2;
-		texCoords[n][3] = 1.0f;
-	}
-
-#endif
 }
 
 /*
@@ -16663,7 +14281,6 @@ idSIMD_SSE::CreateShadowCache
 ============
 */
 int VPCALL idSIMD_SSE::CreateShadowCache( idVec4 *vertexCache, int *vertRemap, const idVec3 &lightOrigin, const idDrawVert *verts, const int numVerts ) {
-#if 1
 	int outVerts;
 
 	__asm {
@@ -16793,32 +14410,6 @@ int VPCALL idSIMD_SSE::CreateShadowCache( idVec4 *vertexCache, int *vertRemap, c
 	}
 	return outVerts;
 
-#else
-
-	int outVerts = 0;
-	for ( int i = 0; i < numVerts; i++ ) {
-		if ( vertRemap[i] ) {
-			continue;
-		}
-		const float *v = verts[i].xyz.ToFloatPtr();
-		vertexCache[outVerts+0][0] = v[0];
-		vertexCache[outVerts+0][1] = v[1];
-		vertexCache[outVerts+0][2] = v[2];
-		vertexCache[outVerts+0][3] = 1.0f;
-
-		// R_SetupProjection() builds the projection matrix with a slight crunch
-		// for depth, which keeps this w=0 division from rasterizing right at the
-		// wrap around point and causing depth fighting with the rear caps
-		vertexCache[outVerts+1][0] = v[0] - lightOrigin[0];
-		vertexCache[outVerts+1][1] = v[1] - lightOrigin[1];
-		vertexCache[outVerts+1][2] = v[2] - lightOrigin[2];
-		vertexCache[outVerts+1][3] = 0.0f;
-		vertRemap[i] = outVerts;
-		outVerts += 2;
-	}
-	return outVerts;
-
-#endif
 }
 
 /*
@@ -16827,7 +14418,6 @@ idSIMD_SSE::CreateVertexProgramShadowCache
 ============
 */
 int VPCALL idSIMD_SSE::CreateVertexProgramShadowCache( idVec4 *vertexCache, const idDrawVert *verts, const int numVerts ) {
-#if 1
 
 	__asm {
 		movaps		xmm4, SIMD_SP_lastOne
@@ -16903,23 +14493,6 @@ int VPCALL idSIMD_SSE::CreateVertexProgramShadowCache( idVec4 *vertexCache, cons
 	}
 	return numVerts * 2;
 
-#else
-
-	for ( int i = 0; i < numVerts; i++ ) {
-		const float *v = verts[i].xyz.ToFloatPtr();
-		vertexCache[i*2+0][0] = v[0];
-		vertexCache[i*2+0][1] = v[1];
-		vertexCache[i*2+0][2] = v[2];
-		vertexCache[i*2+0][3] = 1.0f;
-
-		vertexCache[i*2+1][0] = v[0];
-		vertexCache[i*2+1][1] = v[1];
-		vertexCache[i*2+1][2] = v[2];
-		vertexCache[i*2+1][3] = 0.0f;
-	}
-	return numVerts * 2;
-
-#endif
 }
 
 /*
@@ -17175,318 +14748,6 @@ void idSIMD_SSE::UpSamplePCMTo44kHz( float *dest, const short *src, const int nu
 
 // DG: at least in the 22KHz Stereo OGG case with numSamples % 4 != 0 this is broken (writes 4 floats too much which can destroy the stack, see #303),
 //     so let's just not use it anymore its MSVC+32bit only anyway and I doubt it gets noticable speedups, so I don't feel like trying to understand and fix it..
-#if 0
-/*
-============
-SSE_UpSample11kHzMonoOGGTo44kHz
-============
-*/
-static void SSE_UpSample11kHzMonoOGGTo44kHz( float *dest, const float *src, const int numSamples ) {
-	float constant = 32768.0f;
-	__asm {
-		mov			esi, src
-		mov			edi, dest
-		movss		xmm7, constant
-		shufps		xmm7, xmm7, R_SHUFFLEPS( 0, 0, 0, 0 )
-
-		mov			eax, numSamples
-		and			eax, ~1
-		jz			done2
-		shl			eax, 2
-		add			esi, eax
-		neg			eax
-
-		align		16
-	loop2:
-		add			edi, 2*16
-
-		movss		xmm0, [esi+eax+0]
-		mulss		xmm0, xmm7
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 0, 0, 0, 0 )
-		movlps		[edi-32], xmm0
-		movlps		[edi-24], xmm0
-
-		movss		xmm1, [esi+eax+4]
-		mulss		xmm1, xmm7
-		shufps		xmm1, xmm1, R_SHUFFLEPS( 0, 0, 0, 0 )
-		movlps		[edi-16], xmm1
-		movlps		[edi- 8], xmm1
-
-		add			eax, 2*4
-		jl			loop2
-
-	done2:
-		mov			eax, numSamples
-		and			eax, 1
-		jz			done
-
-		movss		xmm0, [esi]
-		mulss		xmm0, xmm7
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 0, 0, 0, 0 )
-		movlps		[edi+0], xmm0
-		movlps		[edi+8], xmm0
-
-	done:
-	}
-}
-
-/*
-============
-SSE_UpSample11kHzStereoOGGTo44kHz
-============
-*/
-static void SSE_UpSample11kHzStereoOGGTo44kHz( float *dest, const float * const *src, const int numSamples ) {
-	float constant = 32768.0f;
-	__asm {
-		mov			esi, src
-		mov			ecx, [esi+0]
-		mov			edx, [esi+4]
-		mov			edi, dest
-		movss		xmm7, constant
-		shufps		xmm7, xmm7, R_SHUFFLEPS( 0, 0, 0, 0 )
-
-		mov			eax, numSamples
-		and			eax, ~1
-		jz			done2
-		shl			eax, 1
-		add			ecx, eax
-		add			edx, eax
-		neg			eax
-
-		align		16
-	loop2:
-		add			edi, 4*16
-
-		movlps		xmm0, [ecx+eax]
-		movlps		xmm1, [edx+eax]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi-8*8], xmm0
-		movlps		[edi-7*8], xmm0
-		movlps		[edi-6*8], xmm0
-		movlps		[edi-5*8], xmm0
-		movhps		[edi-4*8], xmm0
-		movhps		[edi-3*8], xmm0
-		movhps		[edi-2*8], xmm0
-		movhps		[edi-1*8], xmm0
-
-		add			eax, 2*4
-		jl			loop2
-
-	done2:
-		mov			eax, numSamples
-		and			eax, 1
-		jz			done
-
-		movss		xmm0, [ecx]
-		movss		xmm1, [edx]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi+0*8], xmm0
-		movlps		[edi+1*8], xmm0
-		movlps		[edi+2*8], xmm0
-		movlps		[edi+3*8], xmm0
-
-	done:
-	}
-}
-
-/*
-============
-SSE_UpSample22kHzMonoOGGTo44kHz
-============
-*/
-static void SSE_UpSample22kHzMonoOGGTo44kHz( float *dest, const float *src, const int numSamples ) {
-	float constant = 32768.0f;
-	__asm {
-		mov			esi, src
-		mov			edi, dest
-		movss		xmm7, constant
-		shufps		xmm7, xmm7, R_SHUFFLEPS( 0, 0, 0, 0 )
-
-		mov			eax, numSamples
-		and			eax, ~1
-		jz			done2
-		shl			eax, 2
-		add			esi, eax
-		neg			eax
-
-		align		16
-	loop2:
-		add			edi, 2*8
-
-		movss		xmm0, [esi+eax+0]
-		movss		xmm1, [esi+eax+4]
-		shufps		xmm0, xmm1, R_SHUFFLEPS( 0, 0, 0, 0 )
-		mulps		xmm0, xmm7
-		movlps		[edi-16], xmm0
-		movhps		[edi- 8], xmm0
-
-		add			eax, 2*4
-		jl			loop2
-
-	done2:
-		mov			eax, numSamples
-		and			eax, 1
-		jz			done
-
-		movss		xmm0, [esi]
-		mulss		xmm0, xmm7
-		shufps		xmm0, xmm0, R_SHUFFLEPS( 0, 0, 0, 0 )
-		movlps		[edi+0], xmm0
-
-	done:
-	}
-}
-
-/*
-============
-SSE_UpSample22kHzStereoOGGTo44kHz
-============
-*/
-static void SSE_UpSample22kHzStereoOGGTo44kHz( float *dest, const float * const *src, const int numSamples ) {
-	float constant = 32768.0f;
-	__asm {
-		mov			esi, src
-		mov			ecx, [esi+0]
-		mov			edx, [esi+4]
-		mov			edi, dest
-		movss		xmm7, constant
-		shufps		xmm7, xmm7, R_SHUFFLEPS( 0, 0, 0, 0 )
-
-		mov			eax, numSamples
-		and			eax, ~1
-		jz			done2
-		shl			eax, 1
-		add			ecx, eax
-		add			edx, eax
-		neg			eax
-
-		align		16
-	loop2:
-		add			edi, 2*16
-
-		movlps		xmm0, [ecx+eax]
-		movlps		xmm1, [edx+eax]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi-4*8], xmm0
-		movlps		[edi-3*8], xmm0
-		movhps		[edi-2*8], xmm0
-		movhps		[edi-1*8], xmm0
-
-		add			eax, 2*4
-		jl			loop2
-
-	done2:
-		mov			eax, numSamples
-		and			eax, 1
-		jz			done
-
-		movss		xmm0, [ecx]
-		movss		xmm1, [edx]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi+0*8], xmm0
-		movlps		[edi+1*8], xmm0
-
-	done:
-	}
-}
-
-/*
-============
-SSE_UpSample44kHzMonoOGGTo44kHz
-============
-*/
-static void SSE_UpSample44kHzMonoOGGTo44kHz( float *dest, const float *src, const int numSamples ) {
-	float constant = 32768.0f;
-	KFLOAT_CA( mul, dest, src, constant, numSamples )
-}
-
-/*
-============
-SSE_UpSample44kHzStereoOGGTo44kHz
-============
-*/
-static void SSE_UpSample44kHzStereoOGGTo44kHz( float *dest, const float * const *src, const int numSamples ) {
-	float constant = 32768.0f;
-	__asm {
-		mov			esi, src
-		mov			ecx, [esi+0]
-		mov			edx, [esi+4]
-		mov			edi, dest
-		movss		xmm7, constant
-		shufps		xmm7, xmm7, R_SHUFFLEPS( 0, 0, 0, 0 )
-
-		mov			eax, numSamples
-		and			eax, ~1
-		jz			done2
-		shl			eax, 1
-		add			ecx, eax
-		add			edx, eax
-		neg			eax
-
-		align		16
-	loop2:
-		add			edi, 16
-
-		movlps		xmm0, [ecx+eax]
-		movlps		xmm1, [edx+eax]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi-2*8], xmm0
-		movhps		[edi-1*8], xmm0
-
-		add			eax, 2*4
-		jl			loop2
-
-	done2:
-		mov			eax, numSamples
-		and			eax, 1
-		jz			done
-
-		movss		xmm0, [ecx]
-		movss		xmm1, [edx]
-		unpcklps	xmm0, xmm1
-		mulps		xmm0, xmm7
-		movlps		[edi+0*8], xmm0
-
-	done:
-	}
-}
-
-/*
-============
-idSIMD_SSE::UpSampleOGGTo44kHz
-
-  Duplicate samples for 44kHz output.
-============
-*/
-void idSIMD_SSE::UpSampleOGGTo44kHz( float *dest, const float * const *ogg, const int numSamples, const int kHz, const int numChannels ) {
-	if ( kHz == 11025 ) {
-		if ( numChannels == 1 ) {
-			SSE_UpSample11kHzMonoOGGTo44kHz( dest, ogg[0], numSamples );
-		} else {
-			SSE_UpSample11kHzStereoOGGTo44kHz( dest, ogg, numSamples );
-		}
-	} else if ( kHz == 22050 ) {
-		if ( numChannels == 1 ) {
-			SSE_UpSample22kHzMonoOGGTo44kHz( dest, ogg[0], numSamples );
-		} else {
-			SSE_UpSample22kHzStereoOGGTo44kHz( dest, ogg, numSamples );
-		}
-	} else if ( kHz == 44100 ) {
-		if ( numChannels == 1 ) {
-			SSE_UpSample44kHzMonoOGGTo44kHz( dest, ogg[0], numSamples );
-		} else {
-			SSE_UpSample44kHzStereoOGGTo44kHz( dest, ogg, numSamples );
-		}
-	} else {
-		assert( 0 );
-	}
-}
-#endif
 
 /*
 ============
@@ -17494,7 +14755,6 @@ idSIMD_SSE::MixSoundTwoSpeakerMono
 ============
 */
 void VPCALL idSIMD_SSE::MixSoundTwoSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float lastV[2], const float currentV[2] ) {
-#if 1
 
 	ALIGN16( float incs[2] );
 
@@ -17556,39 +14816,6 @@ void VPCALL idSIMD_SSE::MixSoundTwoSpeakerMono( float *mixBuffer, const float *s
 		jl			loop16
 	}
 
-#else
-
-	int i;
-	float incL;
-	float incR;
-	float sL0, sL1;
-	float sR0, sR1;
-
-	assert( numSamples == MIXBUFFER_SAMPLES );
-
-	incL = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
-	incR = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
-
-	sL0 = lastV[0];
-	sR0 = lastV[1];
-	sL1 = lastV[0] + incL;
-	sR1 = lastV[1] + incR;
-
-	incL *= 2;
-	incR *= 2;
-
-	for( i = 0; i < MIXBUFFER_SAMPLES; i += 2 ) {
-		mixBuffer[i*2+0] += samples[i+0] * sL0;
-		mixBuffer[i*2+1] += samples[i+0] * sR0;
-		mixBuffer[i*2+2] += samples[i+1] * sL1;
-		mixBuffer[i*2+3] += samples[i+1] * sR1;
-		sL0 += incL;
-		sR0 += incR;
-		sL1 += incL;
-		sR1 += incR;
-	}
-
-#endif
 }
 
 /*
@@ -17597,7 +14824,6 @@ idSIMD_SSE::MixSoundTwoSpeakerStereo
 ============
 */
 void VPCALL idSIMD_SSE::MixSoundTwoSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float lastV[2], const float currentV[2] ) {
-#if 1
 
 	ALIGN16( float incs[2] );
 
@@ -17655,39 +14881,6 @@ void VPCALL idSIMD_SSE::MixSoundTwoSpeakerStereo( float *mixBuffer, const float 
 		jl			loop16
 	}
 
-#else
-
-	int i;
-	float incL;
-	float incR;
-	float sL0, sL1;
-	float sR0, sR1;
-
-	assert( numSamples == MIXBUFFER_SAMPLES );
-
-	incL = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
-	incR = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
-
-	sL0 = lastV[0];
-	sR0 = lastV[1];
-	sL1 = lastV[0] + incL;
-	sR1 = lastV[1] + incR;
-
-	incL *= 2;
-	incR *= 2;
-
-	for( i = 0; i < MIXBUFFER_SAMPLES; i += 2 ) {
-		mixBuffer[i*2+0] += samples[i*2+0] * sL0;
-		mixBuffer[i*2+1] += samples[i*2+1] * sR0;
-		mixBuffer[i*2+2] += samples[i*2+2] * sL1;
-		mixBuffer[i*2+3] += samples[i*2+3] * sR1;
-		sL0 += incL;
-		sR0 += incR;
-		sL1 += incL;
-		sR1 += incR;
-	}
-
-#endif
 }
 
 /*
@@ -17696,7 +14889,6 @@ idSIMD_SSE::MixSoundSixSpeakerMono
 ============
 */
 void VPCALL idSIMD_SSE::MixSoundSixSpeakerMono( float *mixBuffer, const float *samples, const int numSamples, const float lastV[6], const float currentV[6] ) {
-#if 1
 
 	ALIGN16( float incs[6] );
 
@@ -17789,75 +14981,6 @@ void VPCALL idSIMD_SSE::MixSoundSixSpeakerMono( float *mixBuffer, const float *s
 		jl			loop24
 	}
 
-#else
-
-	int i;
-	float sL0, sL1, sL2, sL3, sL4, sL5, sL6, sL7, sL8, sL9, sL10, sL11;
-	float incL0, incL1, incL2, incL3, incL4, incL5;
-
-	assert( numSamples == MIXBUFFER_SAMPLES );
-
-	incL0 = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
-	incL1 = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
-	incL2 = ( currentV[2] - lastV[2] ) / MIXBUFFER_SAMPLES;
-	incL3 = ( currentV[3] - lastV[3] ) / MIXBUFFER_SAMPLES;
-	incL4 = ( currentV[4] - lastV[4] ) / MIXBUFFER_SAMPLES;
-	incL5 = ( currentV[5] - lastV[5] ) / MIXBUFFER_SAMPLES;
-
-	sL0  = lastV[0];
-	sL1  = lastV[1];
-	sL2  = lastV[2];
-	sL3  = lastV[3];
-	sL4  = lastV[4];
-	sL5  = lastV[5];
-
-	sL6  = lastV[0] + incL0;
-	sL7  = lastV[1] + incL1;
-	sL8  = lastV[2] + incL2;
-	sL9  = lastV[3] + incL3;
-	sL10 = lastV[4] + incL4;
-	sL11 = lastV[5] + incL5;
-
-	incL0 *= 2;
-	incL1 *= 2;
-	incL2 *= 2;
-	incL3 *= 2;
-	incL4 *= 2;
-	incL5 *= 2;
-
-	for( i = 0; i <= MIXBUFFER_SAMPLES - 2; i += 2 ) {
-		mixBuffer[i*6+ 0] += samples[i+0] * sL0;
-		mixBuffer[i*6+ 1] += samples[i+0] * sL1;
-		mixBuffer[i*6+ 2] += samples[i+0] * sL2;
-		mixBuffer[i*6+ 3] += samples[i+0] * sL3;
-
-		mixBuffer[i*6+ 4] += samples[i+0] * sL4;
-		mixBuffer[i*6+ 5] += samples[i+0] * sL5;
-		mixBuffer[i*6+ 6] += samples[i+1] * sL6;
-		mixBuffer[i*6+ 7] += samples[i+1] * sL7;
-
-		mixBuffer[i*6+ 8] += samples[i+1] * sL8;
-		mixBuffer[i*6+ 9] += samples[i+1] * sL9;
-		mixBuffer[i*6+10] += samples[i+1] * sL10;
-		mixBuffer[i*6+11] += samples[i+1] * sL11;
-
-		sL0  += incL0;
-		sL1  += incL1;
-		sL2  += incL2;
-		sL3  += incL3;
-
-		sL4  += incL4;
-		sL5  += incL5;
-		sL6  += incL0;
-		sL7  += incL1;
-
-		sL8  += incL2;
-		sL9  += incL3;
-		sL10 += incL4;
-		sL11 += incL5;
-	}
-
-#endif
 }
 
 /*
@@ -17866,7 +14989,6 @@ idSIMD_SSE::MixSoundSixSpeakerStereo
 ============
 */
 void VPCALL idSIMD_SSE::MixSoundSixSpeakerStereo( float *mixBuffer, const float *samples, const int numSamples, const float lastV[6], const float currentV[6] ) {
-#if 1
 
 	ALIGN16( float incs[6] );
 
@@ -17942,77 +15064,6 @@ void VPCALL idSIMD_SSE::MixSoundSixSpeakerStereo( float *mixBuffer, const float 
 		emms
 	}
 
-#else
-
-	int i;
-	float sL0, sL1, sL2, sL3, sL4, sL5, sL6, sL7, sL8, sL9, sL10, sL11;
-	float incL0, incL1, incL2, incL3, incL4, incL5;
-
-	assert( numSamples == MIXBUFFER_SAMPLES );
-	assert( SPEAKER_RIGHT == 1 );
-	assert( SPEAKER_BACKRIGHT == 5 );
-
-	incL0 = ( currentV[0] - lastV[0] ) / MIXBUFFER_SAMPLES;
-	incL1 = ( currentV[1] - lastV[1] ) / MIXBUFFER_SAMPLES;
-	incL2 = ( currentV[2] - lastV[2] ) / MIXBUFFER_SAMPLES;
-	incL3 = ( currentV[3] - lastV[3] ) / MIXBUFFER_SAMPLES;
-	incL4 = ( currentV[4] - lastV[4] ) / MIXBUFFER_SAMPLES;
-	incL5 = ( currentV[5] - lastV[5] ) / MIXBUFFER_SAMPLES;
-
-	sL0  = lastV[0];
-	sL1  = lastV[1];
-	sL2  = lastV[2];
-	sL3  = lastV[3];
-	sL4  = lastV[4];
-	sL5  = lastV[5];
-
-	sL6  = lastV[0] + incL0;
-	sL7  = lastV[1] + incL1;
-	sL8  = lastV[2] + incL2;
-	sL9  = lastV[3] + incL3;
-	sL10 = lastV[4] + incL4;
-	sL11 = lastV[5] + incL5;
-
-	incL0 *= 2;
-	incL1 *= 2;
-	incL2 *= 2;
-	incL3 *= 2;
-	incL4 *= 2;
-	incL5 *= 2;
-
-	for( i = 0; i <= MIXBUFFER_SAMPLES - 2; i += 2 ) {
-		mixBuffer[i*6+ 0] += samples[i*2+0+0] * sL0;
-		mixBuffer[i*6+ 1] += samples[i*2+0+1] * sL1;
-		mixBuffer[i*6+ 2] += samples[i*2+0+0] * sL2;
-		mixBuffer[i*6+ 3] += samples[i*2+0+0] * sL3;
-
-		mixBuffer[i*6+ 4] += samples[i*2+0+0] * sL4;
-		mixBuffer[i*6+ 5] += samples[i*2+0+1] * sL5;
-		mixBuffer[i*6+ 6] += samples[i*2+2+0] * sL6;
-		mixBuffer[i*6+ 7] += samples[i*2+2+1] * sL7;
-
-		mixBuffer[i*6+ 8] += samples[i*2+2+0] * sL8;
-		mixBuffer[i*6+ 9] += samples[i*2+2+0] * sL9;
-		mixBuffer[i*6+10] += samples[i*2+2+0] * sL10;
-		mixBuffer[i*6+11] += samples[i*2+2+1] * sL11;
-
-		sL0  += incL0;
-		sL1  += incL1;
-		sL2  += incL2;
-		sL3  += incL3;
-
-		sL4  += incL4;
-		sL5  += incL5;
-		sL6  += incL0;
-		sL7  += incL1;
-
-		sL8  += incL2;
-		sL9  += incL3;
-		sL10 += incL4;
-		sL11 += incL5;
-	}
-
-#endif
 }
 
 /*
@@ -18021,7 +15072,6 @@ idSIMD_SSE::MixedSoundToSamples
 ============
 */
 void VPCALL idSIMD_SSE::MixedSoundToSamples( short *samples, const float *mixBuffer, const int numSamples ) {
-#if 1
 
 	assert( ( numSamples % MIXBUFFER_SAMPLES ) == 0 );
 
@@ -18079,19 +15129,6 @@ void VPCALL idSIMD_SSE::MixedSoundToSamples( short *samples, const float *mixBuf
 		emms
 	}
 
-#else
-
-	for ( int i = 0; i < numSamples; i++ ) {
-		if ( mixBuffer[i] <= -32768.0f ) {
-			samples[i] = -32768;
-		} else if ( mixBuffer[i] >= 32767.0f ) {
-			samples[i] = 32767;
-		} else {
-			samples[i] = (short) mixBuffer[i];
-		}
-	}
-
-#endif
 }
 
 #endif /* _MSC_VER */

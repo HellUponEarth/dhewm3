@@ -868,7 +868,6 @@ static void FindInterAreaPortals_r( node_t *node ) {
 		}
 
 		side = FindSideForPortal( p );
-//		w = p->winding;
 		if ( !side ) {
 			common->Warning( "FindSideForPortal failed at %s", p->winding->GetCenter().ToString() );
 			continue;

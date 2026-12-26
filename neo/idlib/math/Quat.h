@@ -168,10 +168,6 @@ ID_INLINE idQuat idQuat::operator*( const idQuat &a ) const {
 }
 
 ID_INLINE idVec3 idQuat::operator*( const idVec3 &a ) const {
-#if 0
-	// it's faster to do the conversion to a 3x3 matrix and multiply the vector by this 3x3 matrix
-	return ( ToMat3() * a );
-#else
 	// result = this->Inverse() * idQuat( a.x, a.y, a.z, 0.0f ) * (*this)
 	float xxzz = x*x - z*z;
 	float wwyy = w*w - y*y;
@@ -188,7 +184,6 @@ ID_INLINE idVec3 idQuat::operator*( const idVec3 &a ) const {
 		(xy2 - zw2)*a.x			+ (y*y+w*w-x*x-z*z)*a.y	+ (yz2 + xw2)*a.z,
 		(xz2 + yw2)*a.x			+ (yz2 - xw2)*a.y		+ (wwyy - xxzz)*a.z
 	);
-#endif
 }
 
 ID_INLINE idQuat idQuat::operator*( float a ) const {

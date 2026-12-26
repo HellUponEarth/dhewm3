@@ -1011,13 +1011,6 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 				for ( x = 0; x < xsize; x++ ) {
 					graph[(127-y)*256 + offset + x ] = color;
 				}
-#if 0
-				if ( y == 80 ) {
-					color = 0xff00ffff;
-				} else if ( y == 112 ) {
-					color = 0xff0000ff;
-				}
-#endif
 				if ( y > meter ) {
 					break;
 				}

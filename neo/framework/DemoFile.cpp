@@ -264,7 +264,6 @@ void idDemoFile::WriteHashString( const char *str ) {
 
 	// add it to our table and the demo table
 	idStr	*copy = new idStr( str );
-//common->Printf( "hash:%i = %s\n", demoStrings.Num(), str );
 	demoStrings.Append( copy );
 	int cmd = -1;
 	WriteInt( cmd );

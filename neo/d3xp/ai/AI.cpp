@@ -757,9 +757,6 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	}
 
 	harvestEnt.Restore(savefile);
-	//if(harvestEnt.GetEntity()) {
-	//	harvestEnt.GetEntity()->SetParent(this);
-	//}
 
 #endif
 
@@ -2874,17 +2871,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			// Blocked by wall
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_WALL;
 		}
-#if 0
-	} else if ( path.startPosObstacle ) {
-		// check if we're past where the our origin was pushed out of the obstacle
-		dir = goalPos - origin;
-		dir.Normalize();
-		dist = ( path.seekPos - origin ) * dir;
-		if ( dist < 1.0f ) {
-			AI_OBSTACLE_IN_PATH = true;
-			obstacle = path.startPosObstacle;
-		}
-#endif
 	} else if ( path.seekPosObstacle ) {
 		// if the AI is very close to the path.seekPos already and path.seekPosObstacle != NULL
 		// then we want to push the path.seekPosObstacle entity out of the way
@@ -2913,7 +2899,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_OBJECT;
 		}
 		newPos = obstacle->GetPhysics()->GetOrigin();
-		//newPos = path.seekPos;
 		move.obstacle = obstacle;
 	} else {
 		newPos = path.seekPos;
@@ -5159,7 +5144,6 @@ idEntity* idAI::StartEmitter( const char* name, const char* joint, const char* p
 	gameLocal.SpawnEntityDef(args, &ent, false);
 
 	ent->GetPhysics()->SetOrigin(offset);
-	//ent->GetPhysics()->SetAxis(axis);
 
 	// align z-axis of model with the direction
 	/*idVec3		tmp;
@@ -5310,12 +5294,6 @@ bool idAI::UpdateAnimationControllers( void ) {
 	newLookAng.yaw = idMath::AngleNormalize180( dir.ToYaw() - orientationJointYaw );
 	newLookAng.roll = 0.0f;
 	newLookAng.pitch = 0.0f;
-
-#if 0
-	gameRenderWorld->DebugLine( colorRed, orientationJointPos, focusPos, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorYellow, orientationJointPos, orientationJointPos + orientationJointAxis[ 0 ] * 32.0f, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorGreen, orientationJointPos, orientationJointPos + newLookAng.ToForward() * 48.0f, gameLocal.msec );
-#endif
 
 	// determine pitch from joint position
 	dir = focusPos - eyepos;

@@ -97,7 +97,6 @@ void idBindWindow::PostParse() {
 	idWindow::PostParse();
 	bindName.SetGuiInfo( gui->GetStateDict(), bindName );
 	bindName.Update();
-	//bindName = state.GetString("bind");
 	flags |= (WIN_HOLDCAPTURE | WIN_CANFOCUS);
 }
 

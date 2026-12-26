@@ -68,7 +68,6 @@ void idUserInterfaceManagerLocal::Shutdown() {
 void idUserInterfaceManagerLocal::Touch( const char *name ) {
 	idUserInterface *gui = Alloc();
 	gui->InitFromFile( name );
-//	delete gui;
 }
 
 void idUserInterfaceManagerLocal::WritePrecacheCommands( idFile *f ) {
@@ -104,7 +103,6 @@ void idUserInterfaceManagerLocal::EndLevelLoad() {
 	int c = guis.Num();
 	for ( int i = 0; i < c; i++ ) {
 		if ( guis[i]->GetRefs() == 0 ) {
-			//common->Printf( "purging %s.\n", guis[i]->GetSourceFile() );
 
 			// use this to make sure no materials still reference this gui
 			bool remove = true;

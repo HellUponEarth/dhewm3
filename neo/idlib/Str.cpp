@@ -38,9 +38,6 @@ If you have questions concerning this license or the applicable additional terms
 //     and the async thread! For some reason this seems to cause lots of problems on
 //     newer Linux distros if dhewm3 is built with GCC9 or newer (see #391).
 //     No idea why it apparently didn't cause that (noticeable) issues before..
-#if 0 // !defined( ID_REDIRECT_NEWDELETE ) && !defined( MACOS_X )
-	#define USE_STRING_DATA_ALLOCATOR
-#endif
 
 #ifdef USE_STRING_DATA_ALLOCATOR
 static idDynamicBlockAlloc<char, 1<<18, 128>	stringDataAllocator;
@@ -91,7 +88,6 @@ void idStr::ReAllocate( int amount, bool keepold ) {
 	int		newsize;
 	int		mod;
 
-	//assert( data );
 	assert( amount > 0 );
 
 	mod = amount % STR_ALLOC_GRAN;
@@ -1281,11 +1277,6 @@ idStr::IcmpPath
 int idStr::IcmpPath( const char *s1, const char *s2 ) {
 	int c1, c2, d;
 
-#if 0
-//#if !defined( _WIN32 )
-	idLib::common->Printf( "WARNING: IcmpPath used on a case-sensitive filesystem?\n" );
-#endif
-
 	do {
 		c1 = *s1++;
 		c2 = *s2++;
@@ -1349,11 +1340,6 @@ idStr::IcmpnPath
 */
 int idStr::IcmpnPath( const char *s1, const char *s2, int n ) {
 	int c1, c2, d;
-
-#if 0
-//#if !defined( _WIN32 )
-	idLib::common->Printf( "WARNING: IcmpPath used on a case-sensitive filesystem?\n" );
-#endif
 
 	assert( n >= 0 );
 
@@ -1915,13 +1901,10 @@ char * D3_UTF8toISO8859_1( const char *utf8str, char *isobuf, int isobufLen, cha
 			// so just validate and skip the input bytes
 			if (*str == 0xe0 && (str[1] < 0xa0 || str[1] > 0xbf)) return NULL;
 			if (*str == 0xed && str[1] > 0x9f) return NULL; // str[1] < 0x80 is checked below
-			//c = (*str++ & 0x0f) << 12;
 			++str;
 			if ((*str & 0xc0) != 0x80) return NULL;
-			//c += (*str++ & 0x3f) << 6;
 			++str;
 			if ((*str & 0xc0) != 0x80) return NULL;
-			//buffer[i++] = c + (*str++ & 0x3f);
 			++str;
 			if ( invalidChar != 0 )
 				buffer[i++] = invalidChar;

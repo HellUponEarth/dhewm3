@@ -577,8 +577,6 @@ private:
 	void				StartSuperBlaster();
 	void				StopSuperBlaster();
 
-	//void				FreeSoundEmitter( bool immediate );
-
 
 
 

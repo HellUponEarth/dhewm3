@@ -32,10 +32,6 @@ If you have questions concerning this license or the applicable additional terms
 
 
 // #ifdef WIN32 // DG: this caused trouble, especially with SDL2
-#if 0
-#include <windows.h>
-#include <GL/gl.h>
-#endif
 
 #include "tools/compilers/dmap/dmap.h"
 
@@ -250,7 +246,6 @@ static	void DrawAllEdges( void ) {
 	qglEnd();
 	qglFlush();
 
-//	GLimp_SwapBuffers();
 }
 
 /*
@@ -305,7 +300,6 @@ static	void DrawEdges( optIsland_t *island ) {
 	qglEnd();
 	qglFlush();
 
-//	GLimp_SwapBuffers();
 }
 
 //=================================================================
@@ -840,7 +834,6 @@ Returns false if it is either front or back facing
 =================
 */
 static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, const optVertex_t *v3 ) {
-#if 1
 	idVec3	d1, d2, normal;
 
 	d1 = v2->pv - v1->pv;
@@ -850,9 +843,6 @@ static bool IsTriangleDegenerate( const optVertex_t *v1, const optVertex_t *v2, 
 		return true;
 	}
 	return false;
-#else
-	return (bool)!IsTriangleValid( v1, v2, v3 );
-#endif
 }
 
 
@@ -958,8 +948,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 		return;
 	}
 
-//DrawEdges( island );
-
 		// identify the third edge
 	if ( dmapGlobals.drawflag ) {
 		qglColor3f(1,1,0);
@@ -1061,27 +1049,6 @@ static void CreateOptTri( optVertex_t *first, optEdge_t *e1, optEdge_t *e2, optI
 }
 
 // debugging tool
-#if 0
-static void ReportNearbyVertexes( const optVertex_t *v, const optIsland_t *island ) {
-	const optVertex_t	*ov;
-	float		d;
-	idVec3		vec;
-
-	common->Printf( "verts near 0x%p (%f, %f)\n", v,  v->pv[0], v->pv[1] );
-	for ( ov = island->verts ; ov ; ov = ov->islandLink ) {
-		if ( ov == v ) {
-			continue;
-		}
-
-		vec = ov->pv - v->pv;
-
-		d = vec.Length();
-		if ( d < 1 ) {
-			common->Printf( "0x%p = (%f, %f)\n", ov, ov->pv[0], ov->pv[1] );
-		}
-	}
-}
-#endif
 
 /*
 ====================
@@ -1114,23 +1081,6 @@ static void BuildOptTriangles( optIsland_t *island ) {
 			continue;
 		}
 
-#if 0
-if ( dmapGlobals.drawflag && ov == (optVertex_t *)0x1845a60 ) {
-for ( e1 = ov->edges ; e1 ; e1 = e1Next ) {
-	qglBegin( GL_LINES );
-	qglColor3f( 0,1,0 );
-	qglVertex3fv( e1->v1->pv.ToFloatPtr() );
-	qglVertex3fv( e1->v2->pv.ToFloatPtr() );
-	qglEnd();
-	qglFlush();
-	if ( e1->v1 == ov ) {
-		e1Next = e1->v1link;
-	} else if ( e1->v2 == ov ) {
-		e1Next = e1->v2link;
-	}
-}
-}
-#endif
 		for ( e1 = ov->edges ; e1 ; e1 = e1Next ) {
 			if ( e1->v1 == ov ) {
 				second = e1->v2;
@@ -1554,15 +1504,6 @@ void SplitOriginalEdgesAtCrossings( optimizeGroup_t *opt ) {
 
 				continue;
 			}
-#if 0
-if ( newVert && newVert != v1 && newVert != v2 && newVert != v3 && newVert != v4 ) {
-common->Printf( "lines %i (%i to %i) and %i (%i to %i) cross at new point %i\n", i, v1 - optVerts, v2 - optVerts,
-		   j, v3 - optVerts, v4 - optVerts, newVert - optVerts );
-} else if ( newVert ) {
-common->Printf( "lines %i (%i to %i) and %i (%i to %i) intersect at old point %i\n", i, v1 - optVerts, v2 - optVerts,
-		  j, v3 - optVerts, v4 - optVerts, newVert - optVerts );
-}
-#endif
 			if ( newVert != v1 && newVert != v2 ) {
 				cross = (edgeCrossing_t *)Mem_ClearedAlloc( sizeof( *cross ) );
 				cross->ov = newVert;
@@ -1620,7 +1561,6 @@ common->Printf( "lines %i (%i to %i) and %i (%i to %i) intersect at old point %i
 					}
 				}
 				if ( l == numCross ) {
-//common->Printf( "line %i fragment from point %i to %i\n", i, sorted[j] - optVerts, sorted[k] - optVerts );
 					AddEdgeIfNotAlready( sorted[j], sorted[k] );
 				}
 			}
@@ -1750,48 +1690,6 @@ static void OptimizeIsland( optIsland_t *island ) {
 }
 
 /*
-================
-AddVertexToIsland_r
-================
-*/
-#if 0
-static void AddVertexToIsland_r( optVertex_t *vert, optIsland_t *island ) {
-	optEdge_t	*e;
-
-	// we can't just check islandLink, because the
-	// last vert will have a NULL
-	if ( vert->addedToIsland ) {
-		return;
-	}
-	vert->addedToIsland = true;
-	vert->islandLink = island->verts;
-	island->verts = vert;
-
-	for ( e = vert->edges ; e ; ) {
-		if ( !e->addedToIsland ) {
-			e->addedToIsland = true;
-
-			e->islandLink = island->edges;
-			island->edges = e;
-		}
-
-		if ( e->v1 == vert ) {
-			AddVertexToIsland_r( e->v2, island );
-			e = e->v1link;
-			continue;
-		}
-		if ( e->v2 == vert ) {
-			AddVertexToIsland_r( e->v1, island );
-			e = e->v2link;
-			continue;
-		}
-		common->Error( "AddVertexToIsland_r: mislinked vert" );
-	}
-
-}
-#endif
-
-/*
 ====================
 SeparateIslands
 
@@ -1805,30 +1703,6 @@ doing this, because PointInSourceTris() can give a bad answer if
 the source list has triangles not used in the optimization
 ====================
 */
-#if 0
-static void SeparateIslands( optimizeGroup_t *opt ) {
-	int		i;
-	optIsland_t	island;
-	int		numIslands;
-
-	DrawAllEdges();
-
-	numIslands = 0;
-	for ( i = 0 ; i < numOptVerts ; i++ ) {
-		if ( optVerts[i].addedToIsland ) {
-			continue;
-		}
-		numIslands++;
-		memset( &island, 0, sizeof( island ) );
-		island.group = opt;
-		AddVertexToIsland_r( &optVerts[i], &island );
-		OptimizeIsland( &island );
-	}
-	if ( dmapGlobals.verbose ) {
-		common->Printf( "%6i islands\n", numIslands );
-	}
-}
-#endif
 
 static void DontSeparateIslands( optimizeGroup_t *opt ) {
 	int		i;
@@ -1856,40 +1730,6 @@ static void DontSeparateIslands( optimizeGroup_t *opt ) {
 
 /*
 ====================
-PointInSourceTris
-
-This is a sloppy bounding box check
-====================
-*/
-#if 0
-static bool PointInSourceTris( float x, float y, float z, optimizeGroup_t *opt ) {
-	mapTri_t	*tri;
-	idBounds	b;
-	idVec3		p;
-
-	if ( !opt->material->IsDrawn() ) {
-		return false;
-	}
-
-	p[0] = x;
-	p[1] = y;
-	p[2] = z;
-	for ( tri = opt->triList ; tri ; tri = tri->next ) {
-		b.Clear();
-		b.AddPoint( tri->v[0].xyz );
-		b.AddPoint( tri->v[1].xyz );
-		b.AddPoint( tri->v[2].xyz );
-
-		if ( b.ContainsPoint( p ) ) {
-			return true;
-		}
-	}
-	return false;
-}
-#endif
-
-/*
-====================
 OptimizeOptList
 ====================
 */
@@ -1910,13 +1750,7 @@ static	void OptimizeOptList( optimizeGroup_t *opt ) {
 	AddOriginalEdges( opt );
 	SplitOriginalEdgesAtCrossings( opt );
 
-#if 0
-	// seperate any discontinuous areas for individual optimization
-	// to reduce the scope of the problem
-	SeparateIslands( opt );
-#else
 	DontSeparateIslands( opt );
-#endif
 
 	// now free the hash verts
 	FreeTJunctionHash();

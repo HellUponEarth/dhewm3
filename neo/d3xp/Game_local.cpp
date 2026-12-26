@@ -1229,11 +1229,6 @@ void idGameLocal::MapRestart( ) {
 #ifdef CTF
 	if ( isMultiplayer ) {
 		gameLocal.mpGame.ReloadScoreboard();
-		//		gameLocal.mpGame.Reset();	// force reconstruct the GUIs when reloading maps, different gametypes have different GUIs
-		//		gameLocal.mpGame.UpdateMainGui();
-		//		gameLocal.mpGame.StartMenu();
-		//		gameLocal.mpGame.DisableMenu();
-		//		gameLocal.mpGame.Precache();
 	}
 #endif
 }
@@ -2676,7 +2671,6 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 					c++;
 				}
 			}
-			//assert( numEntitiesToDeactivate == c );
 			numEntitiesToDeactivate = 0;
 		}
 
@@ -4790,7 +4784,6 @@ idEntity *idGameLocal::SelectInitialSpawnPoint( idPlayer *player ) {
 			// choose a random one in the top half
 			which = random.RandomInt( teamSpawnSpots[ team ].Num() / 2 );
 			spot = teamSpawnSpots[ team ][ which ];
-//			assert( teamSpawnSpots[ team ][ which ].dist != 0 );
 
 			return spot.ent;
 		}

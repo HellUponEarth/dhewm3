@@ -28,13 +28,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "sys/sys_sdl.h"
 
-#if 0 // TODO: was there a reason not to include full SDL.h?
-  #include <SDL_version.h>
-  #include <SDL_mutex.h>
-  #include <SDL_thread.h>
-  #include <SDL_timer.h>
-#endif
-
 #include "sys/platform.h"
 #include "framework/Common.h"
 

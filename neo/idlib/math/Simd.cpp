@@ -3950,7 +3950,6 @@ void TestNegate( void ) {
 
 	for ( i = 0; i < COUNT; i++ ) {
 		fsrc0[i] = fsrc1[i] = fsrc2[i] = srnd.CRandomFloat() * 10.0f;
-		//fsrc1[i] = srnd.CRandomFloat() * 10.0f;
 	}
 
 	idLib::common->Printf("====================================\n" );

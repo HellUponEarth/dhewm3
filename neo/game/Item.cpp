@@ -732,8 +732,6 @@ void idObjective::Event_Trigger( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
 
-		//Pickup( player );
-
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
 			if ( player && player->hud ) {
 				idStr shotName = gameLocal.GetMapName();

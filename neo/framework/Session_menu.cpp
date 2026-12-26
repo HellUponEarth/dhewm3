@@ -1102,11 +1102,9 @@ void idSessionLocal::HandleChatMenuCommands( const char *menuCommand ) {
 		const char *cmd = args.Argv( i++ );
 
 		if ( idStr::Icmp( cmd, "chatactive" ) == 0 ) {
-			//chat.chatMode = CHAT_GLOBAL;
 			continue;
 		}
 		if ( idStr::Icmp( cmd, "chatabort" ) == 0 ) {
-			//chat.chatMode = CHAT_NONE;
 			continue;
 		}
 		if ( idStr::Icmp( cmd, "netready" ) == 0 ) {

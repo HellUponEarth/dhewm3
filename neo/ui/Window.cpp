@@ -581,7 +581,6 @@ idWindow *idWindow::SetCapture(idWindow *w) {
 	for (int i = 0; i < c; i++) {
 		if ( children[i]->flags & WIN_CAPTURE ) {
 			last = children[i];
-			//last->flags &= ~WIN_CAPTURE;
 			last->LoseCapture();
 			break;
 		}
@@ -622,7 +621,6 @@ idWindow::RunTimeEvents
 bool idWindow::RunTimeEvents(int time) {
 
 	if ( time - lastTimeRun < USERCMD_MSEC ) {
-		//common->Printf("Skipping gui time events at %i\n", time);
 		return false;
 	}
 
@@ -801,9 +799,6 @@ const char *idWindow::HandleEvent(const sysEvent_t *event, bool *updateVisuals) 
 							}
 						}
 						if (child->Contains(child->clientRect, gui->CursorX(), gui->CursorY())) {
-							//if ((gui_edit.GetBool() && (child->flags & WIN_SELECTED)) || (!gui_edit.GetBool() && (child->flags & WIN_MOVABLE))) {
-							//	SetCapture(child);
-							//}
 							SetFocus(child);
 							const char *childRet = child->HandleEvent(event, updateVisuals);
 							if (childRet && *childRet) {
@@ -1031,9 +1026,6 @@ void idWindow::DebugDraw(int time, float x, float y) {
 			strcat(buff, out);
 
 
-			//idRectangle tempRect = textRect;
-			//tempRect.x += offsetX;
-			//drawRect.y += offsetY;
 			dc->DrawText(buff, textScale, textAlign, foreColor, textRect, true);
 		}
 		dc->EnableClipping(true);
@@ -1305,7 +1297,6 @@ void idWindow::Redraw(float x, float y) {
 	//if (flags & WIN_DESKTOP) {
 		// see if this window forces a new aspect ratio
 		dc->SetSize(forceAspectWidth, forceAspectHeight);
-	//}
 	*/
 	if (parent && parent->cstAnchor != idDeviceContext::CST_ANCHOR_NONE) {
 		cstAnchor = parent->cstAnchor;
@@ -1420,9 +1411,7 @@ idWindow::SetDC
 */
 void idWindow::SetDC(idDeviceContext *d) {
 	dc = d;
-	//if (flags & WIN_DESKTOP) {
 		dc->SetSize(forceAspectWidth, forceAspectHeight);
-	//}
 
 	//#modified-fva; BEGIN
 	if (parent && parent->cstAnchor != idDeviceContext::CST_ANCHOR_NONE) {
@@ -3144,7 +3133,6 @@ intptr_t idWindow::ParseTerm( idParser *src,	idWinVar *var, intptr_t component )
 	}
 	if (var) {
 		a = (intptr_t)var;
-		//assert(dynamic_cast<idWinVec4*>(var));
 		var->Init(token, this);
 		b = component;
 		if (dynamic_cast<idWinVec4*>(var)) {

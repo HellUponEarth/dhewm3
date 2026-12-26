@@ -941,8 +941,6 @@ bool idInventory::Give( idPlayer *owner, const idDict &spawnArgs, const char *st
 		owner->GivePowerUp( ENVIROTIME, SEC2MS( atof( value ) ) );
 	} else if ( !idStr::Icmp( statname, "berserk" ) ) {
 		owner->GivePowerUp( BERSERK, SEC2MS( atof( value ) ) );
-	//} else if ( !idStr::Icmp( statname, "haste" ) ) {
-	//	owner->GivePowerUp( HASTE, SEC2MS( atof( value ) ) );
 #else
 	} else if ( !idStr::Icmp( statname, "berserk" ) ) {
 		GivePowerUp( owner, BERSERK, SEC2MS( atof( value ) ) );
@@ -1755,7 +1753,6 @@ void idPlayer::Init( void ) {
 		hud->HandleNamedEvent( "aim_clear" );
 	}
 
-	//isChatting = false;
 	cvarSystem->SetCVarBool("ui_chat", false);
 }
 
@@ -1904,10 +1901,7 @@ void idPlayer::Spawn( void ) {
 #ifdef _D3XP
 		//We can spawn with a full bloodstone, so make sure the hud knows
 		if ( weapon_bloodstone > 0 && ( inventory.weapons & ( 1 << weapon_bloodstone ) ) ) {
-			//int max_blood = inventory.MaxAmmoForAmmoClass( this, "ammo_bloodstone" );
-			//if ( inventory.ammo[ idWeapon::GetAmmoNumForName( "ammo_bloodstone" ) ] >= max_blood ) {
 				hud->HandleNamedEvent( "bloodstoneReady" );
-			//}
 		}
 #endif
 		hud->HandleNamedEvent( "itemPickup" );
@@ -2927,8 +2921,6 @@ void idPlayer::UpdateSkinSetup( bool restart ) {
 #ifdef _D3XP
 	else if ( PowerUpActive( INVULNERABILITY ) ) {
 		powerUpSkin = declManager->FindSkin( baseSkinName + "_invuln" );
-	//} else if ( PowerUpActive( HASTE ) ) {
-	//	powerUpSkin = declManager->FindSkin( baseSkinName + "_haste" );
 	}
 #endif
 }
@@ -3582,9 +3574,6 @@ bool idPlayer::Give( const char *statname, const char *value ) {
 	} else {
 		bool ret = inventory.Give( this, spawnArgs, statname, value, &idealWeapon, true );
 		if(!idStr::Icmp( statname, "ammo_bloodstone" ) ) {
-			//int i = inventory.AmmoIndexForAmmoClass( statname );
-			//int max = inventory.MaxAmmoForAmmoClass( this, statname );
-			//if(hud && inventory.ammo[ i ] >= max) {
 			if(hud) {
 
 				//Force an update of the bloodstone ammount
@@ -4336,7 +4325,6 @@ void idPlayer::GivePDA( const char *pdaName, idDict *item )
 				TogglePDA();
 			}
 			objectiveSystem->HandleNamedEvent( "showPDATip" );
-			//ShowTip( spawnArgs.GetString( "text_infoTitle" ), spawnArgs.GetString( "text_firstPDA" ), true );
 		}
 
 		if ( inventory.pdas.Num() > 1 && pda->GetNumVideos() > 0 && hud ) {
@@ -8825,10 +8813,6 @@ void idPlayer::CalculateFirstPersonView( void ) {
 	} else {
 		// offset for local bobbing and kicks
 		GetViewPos( firstPersonViewOrigin, firstPersonViewAxis );
-#if 0
-		// shakefrom sound stuff only happens in first person
-		firstPersonViewAxis = firstPersonViewAxis * playerView.ShakeAxis();
-#endif
 	}
 }
 

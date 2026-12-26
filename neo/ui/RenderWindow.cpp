@@ -146,7 +146,6 @@ void idRenderWindow::Draw(int time, float x_, float y_) {
 
 	memset( &refdef, 0, sizeof( refdef ) );
 	refdef.vieworg = viewOffset.ToVec3();;
-	//refdef.vieworg.Set(-128, 0, 0);
 
 	refdef.viewaxis.Identity();
 	refdef.shaderParms[0] = 1;

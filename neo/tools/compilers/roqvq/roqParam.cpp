@@ -90,14 +90,12 @@ void roqParam::InitFromFile( const char *fileName )
 			src->ReadToken( &token );
 			addPath = true;
 			currentPath = token;
-//			common->Printf("  + input directory is %s\n", currentPath );
 			readarg++;
 			continue;
 		}
 // input dir
 		if (token.Icmp( "scale_down") == 0) {
 			scaleDown = true;
-//			common->Printf("  + scaling down input\n" );
 			readarg++;
 			continue;
 		}
@@ -117,7 +115,6 @@ void roqParam::InitFromFile( const char *fileName )
 // input dir
 		if (token.Icmp( "no_alpha") == 0) {
 			noAlphaAtAll = true;
-//			common->Printf("  + scaling down input\n" );
 			readarg++;
 			continue;
 		}
@@ -129,7 +126,6 @@ void roqParam::InitFromFile( const char *fileName )
 // video in
 		if (token.Icmp( "video_in") == 0) {
 			encodeVideo = true;
-//			common->Printf("  + Using the video port as input\n");
 			continue;
 		}
 //timecode range
@@ -137,7 +133,6 @@ void roqParam::InitFromFile( const char *fileName )
 			useTimecodeForRange = true;
 			firstframesize = 12*1024;
 			normalframesize = 4500;
-//			common->Printf("  + Using timecode as range\n");
 			continue;
 		}
 // soundfile for making a .RnR
@@ -145,7 +140,6 @@ void roqParam::InitFromFile( const char *fileName )
 			src->ReadToken( &token );
 			soundfile = token;
 			hasSound = true;
-//			common->Printf("  + Using timecode as range\n");
 			continue;
 		}
 // soundfile for making a .RnR
@@ -157,7 +151,6 @@ void roqParam::InitFromFile( const char *fileName )
 		if (token.Icmp( "filename") == 0) {
 			src->ReadToken( &token );
 			outputFilename = token;
-//			common->Printf("  + output file is %s\n", outputFilename );
 			readarg++;
 			continue;
 		}
@@ -165,7 +158,6 @@ void roqParam::InitFromFile( const char *fileName )
 		if (token.Icmp( "start_palette") == 0) {
 			src->ReadToken( &token );
 			sprintf(startPal, "/LocalLibrary/vdxPalettes/%s", token.c_str());
-//			common->Error("  + starting palette is %s\n", startPal );
 			startPalette = true;
 			readarg++;
 			continue;
@@ -174,7 +166,6 @@ void roqParam::InitFromFile( const char *fileName )
 		if (token.Icmp( "end_palette") == 0) {
 			src->ReadToken( &token );
 			sprintf(endPal, "/LocalLibrary/vdxPalettes/%s", token.c_str());
-//			common->Printf("  + ending palette is %s\n", endPal );
 			endPalette = true;
 			readarg++;
 			continue;
@@ -183,14 +174,12 @@ void roqParam::InitFromFile( const char *fileName )
 		if (token.Icmp( "fixed_palette") == 0) {
 			src->ReadToken( &token );
 			sprintf(startPal, "/LocalLibrary/vdxPalettes/%s", token.c_str());
-//			common->Printf("  + fixed palette is %s\n", startPal );
 			fixedPalette = true;
 			readarg++;
 			continue;
 		}
 // these are screen shots
 		if (token.Icmp( "screenshot") == 0) {
-//			common->Printf("  + shooting screen shots\n" );
 			screenShots = true;
 			readarg++;
 			continue;
@@ -201,15 +190,11 @@ void roqParam::InitFromFile( const char *fileName )
 			keyG = src->ParseInt();
 			keyB = src->ParseInt();
 			keyColor = true;
-//			common->Printf("  + key color is %03d %03d %03d\n", keyR, keyG, keyB );
 			readarg++;
 			continue;
 		}
 // only want deltas
 		if (token.Icmp( "just_delta") == 0) {
-//			common->Printf("  + outputting deltas in the night\n" );
-//			justDelta = true;
-//			justDeltaFlag = true;
 			readarg++;
 			continue;
 		}
@@ -290,7 +275,6 @@ void roqParam::InitFromFile( const char *fileName )
 					}
 
 					if ( arg1[0] != '[' ) {
-//						common->Printf("  + reading %s\n", file[field] );
 						range[field] = 0;
 						numfiles[field] = 1;
 						realnum++;
@@ -301,11 +285,9 @@ void roqParam::InitFromFile( const char *fileName )
 							range[field] = 1;
 							if (useTimecodeForRange)  {
 								realnum += parseTimecodeRange( arg1, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
-//								common->Printf("  + reading %s from %d to %d\n", file[field], startnum[field], endnum[field]);
 							}
 							else {
 								realnum += parseRange( arg1, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
-//								common->Printf("  + reading %s from %d to %d\n", file[field], startnum[field], endnum[field]);
 							}
 						}
 						else if (( arg1[0] != '[' ) && ( arg2[0] == '[') && ( arg3[0] =='[')) {  //a double ranger...
@@ -314,9 +296,7 @@ void roqParam::InitFromFile( const char *fileName )
 							file2[field] = arg1;
 							range[field] = 2;
 							files1 = parseRange(arg2, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
-//							common->Printf("  + reading %s from %d to %d\n", file[field], startnum[field], endnum[field]);
 							files2 = parseRange(arg3, field, skipnum2, startnum2, endnum2, numfiles, padding2, numpadding2);
-//							common->Printf("  + reading %s from %d to %d\n", file2[field], startnum2[field], endnum2[field]);
 							if (files1 != files2) {
 								common->Error( "You had %d files for %s and %d for %s!", files1, arg1.c_str(), files2, arg2.c_str() );
 							}

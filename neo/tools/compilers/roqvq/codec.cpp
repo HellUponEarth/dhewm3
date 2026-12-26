@@ -241,7 +241,6 @@ void codec::Segment( int *alist, float *flist, int numElements, float rmse)
 			}
 			fcr = (fcr/4)+128.5f; if (fcr<0) fcr = 0; if (fcr>255) fcr = 255;
 			fcb = (fcb/4)+128.5f; if (fcb<0) fcb = 0; if (fcb>255) fcr = 255;
-			//common->Printf(" fcr == %f, fcb == %f\n", fcr, fcb );
 			lineout[index++] = (byte)fcr;
 			lineout[index++] = (byte)fcb;
 		}
@@ -315,7 +314,6 @@ void codec::Segment( int *alist, float *flist, int numElements, float rmse)
 	}
 
 	theRoQ->WriteCodeBook(lineout);
-	//PrepareCodeBook();
 
 	Mem_Free(lineout);
 }
@@ -508,7 +506,6 @@ bool diff;
 					common->Printf("pat1:   %0d\n", pquad[i].patten[2]);
 					common->Printf("pat2:   %0d\n", pquad[i].patten[3]);
 					common->Printf("pat3:   %0d\n", pquad[i].patten[4]);
-					//exit(1);
 					*/
 				}
 				break;
@@ -520,7 +517,6 @@ bool diff;
 					dx = pquad[i].xat - ((pquad[i].domain >> 8  ) - 128)*2;
 					dy = pquad[i].yat - ((pquad[i].domain & 0xff) - 128)*2;
 				}
-//				if (pquad[i].yat == 0) common->Printf("dx = %d, dy = %d, xat = %d\n", dx, dy, pquad[i].xat);
 
 				ind = (dy*pWide+dx)*4;
 				for( dy=0; dy<size; dy++ ) {
@@ -538,7 +534,6 @@ bool diff;
 				}
 				ind += (pWide - size)*4;
 				}
-//				if (diff == false && whichFrame) common->Printf("drawImage: FCC just changed the same thing\n");
 				break;
 			case	MOT:
 				break;
@@ -683,7 +678,6 @@ void codec::VqData4( byte *cel, quadcel *pquad )
 byte	tempImage[64];
 int		i, best, bpp;
 
-//	if (theRoQ->makingVideo] && previousImage[0]) return self;
 	if (dimension4 == 64) bpp = 4; else bpp = 3;
 	for(i=0;i<16;i++) {
 		tempImage[i*bpp+0] = cel[i*4+0];
@@ -820,8 +814,6 @@ void codec::FvqData( byte *bitmap, int size, int realx, int realy,  quadcel *pqu
 	depthx = depthy = 1;
 	searchY = 8;	//16;
 	searchX = 8;	//32;
-	//if (xLen == (yLen*4)) depthx = 2;
-	//if (theRoQ->Scaleable()) depthx = depthy = 2;
 
 	if (clamp) { searchX = searchY = 8; }
 	searchX = searchX*depthx;
@@ -843,9 +835,6 @@ void codec::FvqData( byte *bitmap, int size, int realx, int realy,  quadcel *pqu
 		mblur0 = 0;
 		bitma2 = bitmap;
 		scale1 = previousImage[((whichFrame+1)&1)]->bitmapData() + temp1*bpp;
-//		mblur0 = 0;
-//		bitma2 = luty;
-//		scale1 = luti + temp1;
 		for( y=0; y<size; y++) {
 			for( x=0; x<size; x++) {
 				mblur0 += RGBADIST( bitma2, scale1);
@@ -1234,7 +1223,6 @@ byte *idataA, *idataB;
 						common->Printf("motsnr: %0f\n", qStatus[i].snr[FCC]);
 						common->Printf("sldsnr: %0f\n", qStatus[i].snr[SLD]);
 						common->Printf("rmse:   %0f\n", qStatus[i].rsnr);
-						//common->Error("need to go away now\n");
 			}
 			*/
 		}
@@ -1259,17 +1247,12 @@ byte *idataA, *idataB;
 	ong = 0; detail = false;
 
 	while ( GetCurrentQuadOutputSize(qStatus) < fsize && ong < onf && flist[ong] > 0 && qStatus[ilist[ong]].mark == false) {
-//		badsnr = [self getCurrentRMSE: qStatus];
 		osize = AddQuad( qStatus, ilist[ong++] );
-//		if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//		    break;
-//		}
 	}
 
 	if ( GetCurrentQuadOutputSize( qStatus ) < fsize) {
 		ong = 0;
 		while ( GetCurrentQuadOutputSize(qStatus) < fsize && ong < onf) {
-//			badsnr = [self getCurrentRMSE: qStatus];
 			i = ilist[ong++];
 			if (qStatus[i].mark) {
 				detail = false;
@@ -1287,22 +1270,12 @@ byte *idataA, *idataB;
 				}
 				theRoQ->MarkQuadx( qStatus[i].xat, qStatus[i].yat, qStatus[i].size, qStatus[i].rsnr, qStatus[i].status );
 			}
-//			if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//			    break;
-//			}
 		}
 		ong = 0;
 		while ( GetCurrentQuadOutputSize( qStatus ) < fsize && ong < onf && flist[ong] > 0) {
-//			badsnr = [self getCurrentRMSE: qStatus];
 			i = ilist[ong++];
-//			if (qStatus[i].rsnr <= MIN_SNR) {
-//			    break;
-//			}
 			detail = true;
 			osize = AddQuad( qStatus, i  );
-//			if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//			    break;
-//			}
 		}
 	}
 
@@ -1544,21 +1517,11 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 						dist = 0.0;
 						jbase = j*dimension;
 						for( x=0; x<dimension; x+=3 ) {
-#if 0
-							r0 = (float)vectors[ibase+x];
-							r1 = (float)vectors[jbase+x];
-							g0 = (float)vectors[ibase+x+1];
-							g1 = (float)vectors[jbase+x+1];
-							b0 = (float)vectors[ibase+x+2];
-							b1 = (float)vectors[jbase+x+2];
-							dist += idMath::Sqrt16( (r0-r1)*(r0-r1) + (g0-g1)*(g0-g1) + (b0-b1)*(b0-b1) );
-#else
 							// JDC: optimization
 							int	dr = vectors[ibase+x] - vectors[jbase+x];
 							int	dg = vectors[ibase+x+1] - vectors[jbase+x+1];
 							int	db = vectors[ibase+x+2] - vectors[jbase+x+2];
 							dist += idMath::Sqrt16( dr * dr + dg * dg + db * db );
-#endif
 						}
 						simport = import[i] * import[j];
 						dist *= simport;
@@ -1630,15 +1593,6 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 						simport = import[i] * import[j];
 						float	scaledBestDist = bestDist / simport;
 						for( x=0; x<dimension; x+=3 ) {
-#if 0
-							r0 = (float)vectors[ibase+x];
-							r1 = (float)vectors[jbase+x];
-							g0 = (float)vectors[ibase+x+1];
-							g1 = (float)vectors[jbase+x+1];
-							b0 = (float)vectors[ibase+x+2];
-							b1 = (float)vectors[jbase+x+2];
-							dist += idMath::Sqrt16( (r0-r1)*(r0-r1) + (g0-g1)*(g0-g1) + (b0-b1)*(b0-b1) );
-#else
 							// JDC: optimization
 							int	dr = vectors[ibase+x] - vectors[jbase+x];
 							int	dg = vectors[ibase+x+1] - vectors[jbase+x+1];
@@ -1647,7 +1601,6 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 							if ( dist > scaledBestDist ) {
 								break;
 							}
-#endif
 						}
 						dist *= simport;
 						if ( dist < bestDist ) {

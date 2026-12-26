@@ -786,9 +786,6 @@ void Sys_Init( void ) {
 #ifdef DEBUG
 	cmdSystem->AddCommand( "createResourceIDs", CreateResourceIDs_f, CMD_FL_TOOL, "assigns resource IDs in _resouce.h files" );
 #endif
-#if 0
-	cmdSystem->AddCommand( "setAsyncSound", Sys_SetAsyncSound_f, CMD_FL_SYSTEM, "set the async sound option" );
-#endif
 	{
 		idStr savepath;
 		Sys_GetPath( PATH_SAVE, savepath );
@@ -1258,15 +1255,6 @@ static void redirect_output(void)
 	}
 
 	FILE *newfp;
-
-#if 0 /* DG: don't do this anymore. */
-	DWORD pathlen;
-	pathlen = GetModuleFileName(NULL, path, SDL_arraysize(path));
-	while ( pathlen > 0 && path[pathlen] != '\\' ) {
-		--pathlen;
-	}
-	path[pathlen] = '\0';
-#endif
 
 	SDL_strlcpy( stdoutPath, path, SDL_arraysize(stdoutPath) );
 	SDL_strlcat( stdoutPath, DIR_SEPERATOR STDOUT_FILE, SDL_arraysize(stdoutPath) );

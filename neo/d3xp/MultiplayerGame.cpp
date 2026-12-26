@@ -685,7 +685,6 @@ void idMultiplayerGame::UpdateCTFScoreboard( idUserInterface *scoreBoard, idPlay
 
 				/* Team score and score, blanked */
 				scoreBoard->SetStateString( va( "player%i_%s_tscore", ilines[ player->team ], curTeam ), "" );
-				//scoreBoard->SetStateString( va( "player%i_%s_score",  ilines[ player->team ], curTeam ), "" );
 			}
 
 			/* Wins */
@@ -2417,20 +2416,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 	viewPlayer->playerView.RenderPlayerView( player->hud );
 
 	if ( currentMenu ) {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( !bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 1, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = true;
-		}
-#endif
 		if ( player->wantSpectate ) {
 			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04249" ) );
 		} else {
@@ -2444,20 +2429,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			msgmodeGui->Redraw( gameLocal.time );
 		}
 	} else {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 0, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = false;
-		}
-#endif
 		if ( player->spectating ) {
 			idStr spectatetext[ 2 ];
 			int ispecline = 0;
@@ -2954,7 +2925,6 @@ void idMultiplayerGame::PrintMessageEvent( int to, msg_evt_t evt, int parm1, int
 				AddChatLine( common->GetLanguageDict()->GetString( "#str_11123" ), gameLocal.userInfo[ client2 ].GetString( "ui_name" ) );	// enemy	// Code Modification - Network Hardening: range checked client index
 			}
 
-//			AddChatLine( common->GetLanguageDict()->GetString( "#str_11106" ), parm1 ? common->GetLanguageDict()->GetString( "#str_11110" ) : common->GetLanguageDict()->GetString( "#str_11111" ) );
 			break;
 
 		case MSG_SCOREUPDATE:
@@ -4315,10 +4285,8 @@ idMultiplayerGame::GetFlagStatus
 ================
 */
 flagStatus_t idMultiplayerGame::GetFlagStatus( int team ) {
-	//assert( IsGametypeFlagBased() );
 
 	idItemTeam *teamFlag = GetTeamFlag( team );
-	//assert( teamFlag != NULL );
 
 	if ( teamFlag != NULL ) {
 		if ( teamFlag->carried == false && teamFlag->dropped == false )
@@ -4331,7 +4299,6 @@ flagStatus_t idMultiplayerGame::GetFlagStatus( int team ) {
 			return FLAGSTATUS_STRAY;
 	}
 
-	//assert( !"Invalid flag state." );
 	return FLAGSTATUS_NONE;
 }
 
@@ -4361,7 +4328,6 @@ idMultiplayerGame::SetBestGametype
 */
 void idMultiplayerGame::SetBestGametype( const char * map ) {
 	const char *gametype = gameLocal.serverInfo.GetString( "si_gameType" );
-	//	const char *map	= gameLocal.serverInfo.GetString( "si_map" );
 	int num = declManager->GetNumDecls( DECL_MAPDEF );
 	int i, j;
 

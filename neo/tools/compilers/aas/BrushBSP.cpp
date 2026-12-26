@@ -1190,13 +1190,11 @@ void idBrushBSP::SplitNodePortals( idBrushBSPNode *node ) {
 		if ( frontWinding && frontWinding->IsTiny() ) {
 			delete frontWinding;
 			frontWinding = NULL;
-			//tinyportals++;
 		}
 
 		if ( backWinding && backWinding->IsTiny() ) {
 			delete backWinding;
 			backWinding = NULL;
-			//tinyportals++;
 		}
 
 		if ( !frontWinding && !backWinding ) {
@@ -1260,7 +1258,6 @@ void idBrushBSP::MakeTreePortals_r( idBrushBSPNode *node ) {
 	bounds = node->GetPortalBounds();
 
 	if ( bounds[0][0] >= bounds[1][0] ) {
-		//common->Warning( "node without volume" );
 	}
 
 	for ( i = 0; i < 3; i++ ) {
@@ -1599,8 +1596,6 @@ bool idBrushBSP::RemoveOutside( const idMapFile *mapFile, int contents, const id
 	common->Printf( "%6d solid leaf nodes\n", solidLeafNodes );
 	common->Printf( "%6d outside leaf nodes\n", outsideLeafNodes );
 	common->Printf( "%6d inside leaf nodes\n", insideLeafNodes );
-
-	//PruneTree( contents );
 
 	return true;
 }

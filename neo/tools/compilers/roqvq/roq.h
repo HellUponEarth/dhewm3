@@ -69,7 +69,6 @@ public:
 						roq();
 						~roq();
 
-	//void				WriteLossless( void );
 	void				LoadAndDisplayImage( const char *filename );
 	void				CloseRoQFile( bool which );
 	void				InitRoQFile( const char *roqFilename );
@@ -101,17 +100,6 @@ private:
 	int					SizeFile( idFile *ftosize );
 	void				CloseRoQFile( void );
 	void				WriteCodeBookToStream( byte *codebook, int csize, word cflags );
-
-#if 0
-	static	void		JPEGInitDestination( j_compress_ptr cinfo );
-	static	boolean		JPEGEmptyOutputBuffer( j_compress_ptr cinfo );
-	static	void		JPEGTermDestination( j_compress_ptr cinfo );
-
-	void				JPEGStartCompress( j_compress_ptr cinfo, bool write_all_tables );
-	JDIMENSION			JPEGWriteScanlines( j_compress_ptr cinfo, JSAMPARRAY scanlines, JDIMENSION num_lines );
-	void				JPEGDest( j_compress_ptr cinfo, byte* outfile, int size );
-	void				JPEGSave( char * filename, int quality, int image_width, int image_height, unsigned char *image_buffer );
-#endif
 
 	codec *				encoder;
 	roqParam *			paramFile;

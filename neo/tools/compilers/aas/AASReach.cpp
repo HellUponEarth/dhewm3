@@ -414,7 +414,6 @@ bool idAASReach::Reachability_Step_Barrier_WaterJump_WalkOffLedge( int area1num,
 					// edges if they overlap in the direction orthogonal to
 					// the gravity direction
 					orthogonal = file->settings.invGravityDir.Cross( normal );
-					//invGravityDot = file->settings.invGravityDir * file->settings.invGravityDir;
 					orthogonalDot = orthogonal * orthogonal;
 					// projection into the step plane
 					// NOTE: since gravity is vertical this is just the z coordinate
@@ -785,10 +784,6 @@ void idAASReach::Reachability_WalkOffLedge( int areaNum ) {
 			edgeNum = file->edgeIndex[face->firstEdge + j];
 			edge = &file->edges[abs(edgeNum)];
 
-			//if ( !(edge->flags & EDGE_LEDGE) ) {
-			//	continue;
-			//}
-
 			side = edgeNum < 0;
 
 			v1 = file->vertices[edge->vertexNum[side]];
@@ -919,8 +914,6 @@ bool idAASReach::Build( const idMapFile *mapFile, idAASFileLocal *file ) {
 				continue;
 			}
 		}
-
-		//Reachability_WalkOffLedge( i );
 
 		percent = 100 * i / file->areas.Num();
 		if ( percent > lastPercent ) {

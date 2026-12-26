@@ -203,12 +203,10 @@ ID_INLINE idWinding &idWinding::operator=( const idWinding &winding ) {
 }
 
 ID_INLINE const idVec5 &idWinding::operator[]( const int index ) const {
-	//assert( index >= 0 && index < numPoints );
 	return p[ index ];
 }
 
 ID_INLINE idVec5 &idWinding::operator[]( const int index ) {
-	//assert( index >= 0 && index < numPoints );
 	return p[ index ];
 }
 

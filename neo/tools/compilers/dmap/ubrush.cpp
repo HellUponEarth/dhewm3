@@ -698,7 +698,6 @@ void SplitBrush (uBrush_t *brush, int planenum, uBrush_t **front, uBrush_t **bac
 		{
 			FreeBrush (b[i]);
 			b[i] = NULL;
-//			common->Printf ("tiny volume after clip\n");
 		}
 	}
 }

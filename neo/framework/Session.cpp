@@ -562,7 +562,6 @@ void idSessionLocal::ShowLoadingGui() {
 	console->Close();
 
 	// introduced in D3XP code. don't think it actually fixes anything, but doesn't hurt either
-#if 1
 	// Try and prevent the while loop from being skipped over (long hitch on the main thread?)
 	int stop = Sys_Milliseconds() + 1000;
 	int force = 10;
@@ -571,14 +570,6 @@ void idSessionLocal::ShowLoadingGui() {
 		session->Frame();
 		session->UpdateScreen( false );
 	}
-#else
-	int stop = com_ticNumber + 1000.0f / USERCMD_MSEC * 1.0f;
-	while ( com_ticNumber < stop ) {
-		com_frameTime = com_ticNumber * USERCMD_MSEC;
-		session->Frame();
-		session->UpdateScreen( false );
-	}
-#endif
 }
 
 
@@ -1407,7 +1398,6 @@ void idSessionLocal::StartPlayingCmdDemo(const char *demoName) {
 	}
 
 	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
-	//cmdDemoFile->Read(&loadGameTime, sizeof(loadGameTime));
 
 	LoadCmdDemoFromFile(cmdDemoFile);
 
@@ -1922,19 +1912,12 @@ void idSessionLocal::TakeNotes( const char *p, bool extended ) {
 	if ( extended ) {
 		guiTakeNotes = uiManager->FindGui( "guis/takeNotes2.gui", true, false, true );
 
-#if 0
-		const char *people[] = {
-			"Nobody", "Adam", "Brandon", "David", "PHook", "Jay", "Jake",
-				"PatJ", "Brett", "Ted", "Darin", "Brian", "Sean"
-		};
-#else
 		const char *people[] = {
 			"Tim", "Kenneth", "Robert",
 			"Matt", "Mal", "Jerry", "Steve", "Pat",
 			"Xian", "Ed", "Fred", "James", "Eric", "Andy", "Seneca", "Patrick", "Kevin",
 			"MrElusive", "Jim", "Brian", "John", "Adrian", "Nobody"
 		};
-#endif
 		const int numPeople = sizeof( people ) / sizeof( people[0] );
 
 		idListGUI * guiList_people = uiManager->AllocListGUI();
@@ -2745,7 +2728,6 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 
 	if ( insideUpdateScreen ) {
 		return;
-//		common->FatalError( "idSessionLocal::UpdateScreen: recursively called" );
 	}
 
 	insideUpdateScreen = true;
@@ -2825,16 +2807,6 @@ void idSessionLocal::Frame() {
 	if ( com_editorActive && ( com_editors & ( EDITOR_RADIANT | EDITOR_GUI ) ) ) {
 		return;
 	}
-
-#if 0 // handled via Sys_GenerateEvents() -> handleMouseGrab()
-	// if the console is down, we don't need to hold
-	// the mouse cursor
-	if ( console->Active() || com_editorActive ) {
-		Sys_GrabMouseCursor( false );
-	} else {
-		Sys_GrabMouseCursor( true );
-	}
-#endif
 
 	// save the screenshot and audio from the last draw if needed
 	if ( aviCaptureMode ) {
@@ -3587,7 +3559,6 @@ idSessionLocal::CDKeysAuthReply
 ===============
 */
 void idSessionLocal::CDKeysAuthReply( bool valid, const char *auth_msg ) {
-	//assert( authEmitTimeout > 0 );
 	if ( authWaitBox ) {
 		// close the wait box
 		StopBox();

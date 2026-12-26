@@ -1345,7 +1345,6 @@ idMover::Event_SetAccelSound
 ================
 */
 void idMover::Event_SetAccelSound( const char *sound ) {
-//	refSound.SetSound( "accel", sound );
 }
 
 /*
@@ -1354,7 +1353,6 @@ idMover::Event_SetDecelSound
 ================
 */
 void idMover::Event_SetDecelSound( const char *sound ) {
-//	refSound.SetSound( "decel", sound );
 }
 
 /*
@@ -1363,7 +1361,6 @@ idMover::Event_SetMoveSound
 ================
 */
 void idMover::Event_SetMoveSound( const char *sound ) {
-//	refSound.SetSound( "move", sound );
 }
 
 /*

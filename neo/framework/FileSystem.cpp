@@ -1885,7 +1885,6 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 		j = (i+MAX_CACHED_DIRS) % MAX_CACHED_DIRS;
 		if ( dir_cache[j].Matches( directory, extension ) ) {
 			if ( fs_debug.GetInteger() ) {
-				//common->Printf( "idFileSystemLocal::ListOSFiles: cache hit: %s\n", directory );
 			}
 			list = dir_cache[j];
 			return list.Num();
@@ -1894,7 +1893,6 @@ int	idFileSystemLocal::ListOSFiles( const char *directory, const char *extension
 	}
 
 	if ( fs_debug.GetInteger() ) {
-		//common->Printf( "idFileSystemLocal::ListOSFiles: cache miss: %s\n", directory );
 	}
 
 	ret = Sys_ListFiles( directory, extension, list );
@@ -3866,21 +3864,6 @@ bool idFileSystemLocal::HasD3XP( void ) {
 		return true;
 	}
 
-#if 0
-	// check for a d3xp directory with a pk4 file
-	// copied over from ListMods - only looks in basepath
-	ListOSFiles( fs_basepath.GetString(), "/", dirs );
-	for ( i = 0; i < dirs.Num(); i++ ) {
-		if ( dirs[i].Icmp( "d3xp" ) == 0 ) {
-			gamepath = BuildOSPath( fs_basepath.GetString(), dirs[ i ], "" );
-			ListOSFiles( gamepath, ".pk4", pk4s );
-			if ( pk4s.Num() ) {
-				d3xp = 1;
-				return true;
-			}
-		}
-	}
-#else
 	// check for d3xp's d3xp/pak000.pk4 in any search path
 	// checking wether the pak is loaded by checksum wouldn't be enough:
 	// we may have a different fs_game right now but still need to reply that it's installed
@@ -3898,7 +3881,6 @@ bool idFileSystemLocal::HasD3XP( void ) {
 			return true;
 		}
 	}
-#endif
 
 	// if we didn't find a pk4 file then the user might have unpacked so look for default.cfg file
 	// that's the old way mostly used during developement. don't think it hurts to leave it there
