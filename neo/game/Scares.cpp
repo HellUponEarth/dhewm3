@@ -35,6 +35,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Game_local.h"
 #include "Horror.h"
+#include "DeathThroes.h"
 
 // See Scares.h for how a scare fits into the director, and the list at the end of the file for all of them.
 // Cost: nothing between scares except a look at the dead bodies twice a second. A figure costs one more monster while it
@@ -342,15 +343,15 @@ void idFigure::RunFrame( void ) {
 	renderLight_t light;
 	memset( &light, 0, sizeof( light ) );
 	light.axis = mat3_identity;
-	light.origin = ai->GetPhysics()->GetOrigin() + idAngles( 0.0f, ai->current_yaw + 35.0f, 0.0f ).ToForward() * 55.0f + idVec3( 0.0f, 0.0f, 88.0f );
+	light.origin = ai->GetPhysics()->GetOrigin() + idAngles( 0.0f, ai->current_yaw + 35.0f, 0.0f ).ToForward() * 48.0f + idVec3( 0.0f, 0.0f, 72.0f );
 	light.pointLight = true;
-	light.lightRadius.Set( 110.0f, 110.0f, 110.0f );
+	light.lightRadius.Set( 84.0f, 84.0f, 84.0f );		// not as far as the walls
 	light.noShadows = true;
 	light.allowLightInViewID = shown ? ONLY_IN_MIRRORS : NOWHERE;
 	light.shader = declManager->FindMaterial( "lights/defaultpointlight" );
-	light.shaderParms[ SHADERPARM_RED ] = 0.42f;
-	light.shaderParms[ SHADERPARM_GREEN ] = 0.5f;
-	light.shaderParms[ SHADERPARM_BLUE ] = 0.55f;
+	light.shaderParms[ SHADERPARM_RED ] = 1.9f;
+	light.shaderParms[ SHADERPARM_GREEN ] = 2.2f;
+	light.shaderParms[ SHADERPARM_BLUE ] = 2.3f;
 	light.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
 	light.shaderParms[ SHADERPARM_TIMESCALE ] = 1.0f;
 	if ( lightHandle == -1 ) {
@@ -615,7 +616,7 @@ bool idScareBody::Start( idPlayer *player ) {
 		if ( !body || known[i].looks < BODY_LOOKS || gameLocal.time - known[i].lastSeen < BODY_UNSEEN_MSEC ) {
 			continue;
 		}
-		if ( body->health > 0 || body->IsHidden() || !body->IsActiveAF() || !body->GetAFPhysics()->IsAtRest() || gameLocal.InPlayerPVS( body ) ) {
+		if ( body->health > 0 || deathThroes.IsMoving( body ) || body->IsHidden() || !body->IsActiveAF() || !body->GetAFPhysics()->IsAtRest() || gameLocal.InPlayerPVS( body ) ) {
 			continue;
 		}
 		if ( body->targets.Num() || body->GetBindMaster() || !idStr::Icmpn( body->spawnArgs.GetString( "classname" ), "monster_boss", 12 )
@@ -1115,7 +1116,7 @@ bool idScareMirror::Start( idPlayer *player ) {
 	const idVec3 right = forward.Cross( idVec3( 0.0f, 0.0f, 1.0f ) );
 	const float first = gameLocal.random.RandomFloat() < 0.5f ? -1.0f : 1.0f;
 	for ( int i = 0; i < 4; i++ ) {
-		idVec3 spot = origin - forward * ( i < 2 ? 78.0f : 58.0f ) + right * ( ( i & 1 ? -first : first ) * 40.0f );
+		idVec3 spot = origin - forward * ( i < 2 ? 52.0f : 72.0f ) + right * ( ( i & 1 ? -first : first ) * 36.0f );
 		if ( !idFigure::Room( spot, player ) ) {
 			continue;
 		}
@@ -1662,6 +1663,37 @@ bool idScareSilence::Run( idPlayer *player ) {
 /*
 ===============================================================================
 
+	The dead body that jerks up at the player with a scream
+
+	DeathThroes.cpp moves it and has the setting: g_corpseScare, about every how many
+	minutes. Here is only the moment.
+
+===============================================================================
+*/
+
+class idScareCorpse : public idScare {
+public:
+							idScareCorpse( void ) { end = 0; }
+
+	virtual const char *	Name( void ) const { return "corpse"; }
+	virtual float			Weight( void ) const { return deathThroes.LurchHours() > 0.0f ? 1.0f : 0.0f; }
+	// it takes a while until a body lies in the right place. The player has set the time, g_scares doesn't change it
+	virtual float			Rest( void ) const { return deathThroes.LurchHours() * 60.0f * 0.85f * idMath::ClampFloat( 0.25f, 4.0f, cvarSystem->GetCVarFloat( "g_scares" ) ); }
+	virtual bool			First( void ) const { return true; }
+	virtual bool			Start( idPlayer *player ) {
+		end = gameLocal.time + 4000;
+		return deathThroes.Lurch( player );
+	}
+	virtual bool			Run( idPlayer *player ) { return gameLocal.time < end; }
+	virtual void			Stop( void ) {}
+
+private:
+	int						end;
+};
+
+/*
+===============================================================================
+
 	All scares. The order is the one of the numbers in g_scareClock: add new ones
 	at the end, and count them in NUM_SCARES (Scares.h).
 
@@ -1673,11 +1705,13 @@ static idScareSteps			scareSteps;
 static idScareMirror		scareMirror;
 static idScareFlashlight	scareFlashlight;
 static idScareSilence		scareSilence;
+static idScareCorpse		scareCorpse;
 
 idScare * const scares[ NUM_SCARES ] = {
 	&scareBody,
 	&scareSteps,
 	&scareMirror,
 	&scareFlashlight,
-	&scareSilence
+	&scareSilence,
+	&scareCorpse
 };

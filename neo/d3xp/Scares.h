@@ -49,6 +49,8 @@ public:
 	// minutes of play before it may come again
 	virtual float			Rest( void ) const = 0;
 
+	// needs something that is there only now and then, so it goes first whenever its moment comes
+	virtual bool			First( void ) const { return false; }
 	virtual void			LevelStart( void ) {}		// load sounds here
 	virtual void			Watch( idPlayer *player ) {}	// twice a second during quiet and loud moments alike
 	// asked twice a second while the director wants this one; false = it can't happen here
@@ -67,7 +69,7 @@ public:
 	virtual void			Choose( const char *how ) {}
 };
 
-const int					NUM_SCARES = 5;
+const int					NUM_SCARES = 6;
 extern idScare * const		scares[NUM_SCARES];
 
 /*

@@ -1938,7 +1938,8 @@ void idWeapon::UpdateFlashLights( void ) {
 		return;
 	}
 	renderLight_t view = muzzleFlash, world = worldMuzzleFlash;
-	for ( int i = SHADERPARM_RED; i <= SHADERPARM_BLUE; i++ ) {
+	// the beam of the flashlight follows the fourth value, others the colour
+	for ( int i = SHADERPARM_RED; i <= SHADERPARM_ALPHA; i++ ) {
 		view.shaderParms[i] *= lightFailure;
 		world.shaderParms[i] *= lightFailure;
 	}

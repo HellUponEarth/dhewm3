@@ -118,7 +118,9 @@ private:
 	void					WriteClock( void );
 	void					UpdateTension( idPlayer *player );
 	bool					IsQuiet( idPlayer *player ) const;
+	float					Readiness( int scare ) const;
 	int						PickScare( void ) const;
+	void					Started( int scare );
 	void					Plan( bool missed );
 	void					Direct( idPlayer *player );
 };

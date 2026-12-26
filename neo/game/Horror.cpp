@@ -32,6 +32,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Game_local.h"
 #include "Horror.h"
+#include "DeathThroes.h"
 
 // See Horror.h for the description.
 // Cost: one walk over the active entities every 0.1 s, one over all entities when a lamp is picked and one twice a
@@ -507,6 +508,24 @@ bool idHorrorDirector::IsQuiet( idPlayer *player ) const {
 
 /*
 ================
+idHorrorDirector::Readiness
+
+0 = not yet or switched off
+================
+*/
+float idHorrorDirector::Readiness( int scare ) const {
+	const float rest = scares[ scare ]->Rest() / Max( g_scares.GetFloat(), 0.25f );
+	// the first time comes earlier, but the rare ones aren't for the first minutes of a game
+	const bool never = last[ scare ] <= 0.0f;
+	const float since = never ? now : now - last[ scare ];
+	if ( since < rest * ( never ? 0.4f : 1.0f ) ) {
+		return 0.0f;
+	}
+	return scares[ scare ]->Weight() * idMath::ClampFloat( 1.0f, 4.0f, never ? 2.0f : since / Max( rest, 1.0f ) );
+}
+
+/*
+================
 idHorrorDirector::PickScare
 
 The longer ago the likelier, never one that has been a short while ago.
@@ -515,11 +534,7 @@ The longer ago the likelier, never one that has been a short while ago.
 int idHorrorDirector::PickScare( void ) const {
 	float chance[ NUM_SCARES ], sum = 0.0f;
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
-		const float rest = scares[i]->Rest() / Max( g_scares.GetFloat(), 0.25f );
-		const float since = now - last[i];
-		// one that has never been counts as long ago
-		const float ready = last[i] <= 0.0f ? 2.0f : since < rest ? 0.0f : Min( since / rest, 4.0f );
-		chance[i] = i == wanted ? 0.0f : ready * scares[i]->Weight();
+		chance[i] = i == wanted || scares[i]->First() ? 0.0f : Readiness( i );
 		sum += chance[i];
 	}
 	float pick = gameLocal.random.RandomFloat() * sum;
@@ -553,6 +568,8 @@ idHorrorDirector::Direct
 ================
 */
 void idHorrorDirector::Direct( idPlayer *player ) {
+	// without the director a body jerks up when its own clock says so
+	deathThroes.SetDirected( allowed && g_scares.GetFloat() > 0.0f );
 	if ( !allowed || ( g_scares.GetFloat() <= 0.0f && test < 0 && running < 0 ) ) {
 		return;
 	}
@@ -592,6 +609,12 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 		if ( now < due || !IsQuiet( player ) ) {
 			return;
 		}
+		for ( int i = 0; i < NUM_SCARES; i++ ) {
+			if ( scares[i]->First() && Readiness( i ) > 0.0f && scares[i]->Start( player ) ) {
+				Started( i );
+				return;
+			}
+		}
 		if ( wanted < 0 || now > giveUp ) {
 			const int pick = PickScare();
 			if ( pick < 0 && wanted < 0 ) {
@@ -606,15 +629,24 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 		next = wanted;
 	}
 	if ( scares[ next ]->Start( player ) ) {
-		if ( g_showScares.GetBool() || test >= 0 ) {
-			gameLocal.Printf( "scare: %s\n", scares[ next ]->Name() );
-		}
-		running = next;
-		last[ next ] = now;
-		wanted = test = -1;
-		// at once: a savegame loaded in the middle of it must not bring it again
-		Plan( false );
+		Started( next );
 	}
+}
+
+/*
+================
+idHorrorDirector::Started
+================
+*/
+void idHorrorDirector::Started( int scare ) {
+	if ( g_showScares.GetBool() || test >= 0 ) {
+		gameLocal.Printf( "scare: %s\n", scares[ scare ]->Name() );
+	}
+	running = scare;
+	last[ scare ] = now;
+	wanted = test = -1;
+	// at once: a savegame loaded in the middle of it must not bring it again
+	Plan( false );
 }
 
 /*
