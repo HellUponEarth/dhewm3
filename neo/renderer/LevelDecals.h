@@ -1,0 +1,80 @@
+/*
+===========================================================================
+
+Doom 3 GPL Source Code
+
+This file is part of the Doom 3 GPL Source Code ("Doom 3 Source Code").
+
+Doom 3 Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+===========================================================================
+*/
+
+#ifndef __LEVELDECALS_H__
+#define __LEVELDECALS_H__
+
+/*
+===============================================================================
+
+	Level decals: the grime, edge wear and signs that the mapper put on the
+	walls.
+
+	They never move, so all that a pixel has to know is which one lies on it:
+	one byte (Vulkan/vk_level_decals.cpp). A number stands for a piece, a flat
+	run of triangles with one way of laying its texture out, whose texture
+	coordinates are therefore two dot products with the position. The pieces
+	are found once, when the level is loaded.
+
+	A byte has room for one decal per pixel. Where decals lie on top of each
+	other only the lowest can have a number, and the others are drawn as
+	meshes over it. So are curved ones.
+
+===============================================================================
+*/
+
+typedef struct {
+	int			firstIndex;
+	int			numIndexes;
+	bool		numbered;		// can have a number; false = always a mesh
+	idBounds	bounds;
+	float		s[4], t[4];		// dot( row, vec4( position, 1 ) ), world space
+	float		plane[4];		// the normal points out of the wall
+} levelDecalPiece_t;
+
+class idLevelDecals {
+public:
+	void						Clear( void );
+	// models: one for each area
+	void						Build( const idList<const idRenderModel *> &models );
+	// the pieces of a surface in the order of its indexes, NULL = none of the level's
+	const levelDecalPiece_t *	Find( const srfTriangles_t *tri, int &numPieces ) const;
+	void						PrintStats( void ) const;
+
+private:
+	typedef struct {
+		const srfTriangles_t *	tri;
+		int						numIndexes;
+		int						firstPiece;
+		int						numPieces;
+	} surface_t;
+
+	void						AddSurface( const srfTriangles_t *tri );
+	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
+
+	idList<surface_t>			surfaces;
+	idHashIndex					hash;
+	idList<levelDecalPiece_t>	pieces;
+};
+
+#endif /* !__LEVELDECALS_H__ */

@@ -1685,6 +1685,7 @@ static void VK_Cleanup( void ) {
 	// End of Code Modification - Vulkan Renderer Stage 5
 	// Code Modification - Vulkan Renderer Stage 4: the material passes use the visibility buffer's targets.
 	VK_Decals_Shutdown();
+	VK_LevelDecals_Shutdown();
 	VK_Material_Shutdown();
 	// End of Code Modification - Vulkan Renderer Stage 4
 	// Code Modification - Vulkan Renderer Stage 3: the visibility buffer uses the scene's buffers.
@@ -1819,6 +1820,7 @@ bool VK_Init( void *sdlWindow ) {
 	// End of Code Modification - Texture Streaming
 	VK_Material_Init();
 	VK_Decals_Init();
+	VK_LevelDecals_Init();
 	// End of Code Modification - Vulkan Renderer Stage 4
 	// Code Modification - Vulkan Renderer Stage 5: acceleration structures, light tiles, SSDO, lighting.
 	VK_RT_Init();

@@ -767,5 +767,6 @@ void idDecalVolumes::PrintStats( void ) const {
 void R_DecalVolumesInfo_f( const idCmdArgs &args ) {
 	if ( tr.primaryWorld ) {
 		static_cast<idRenderWorldLocal *>( tr.primaryWorld )->decalVolumes.PrintStats();
+		static_cast<idRenderWorldLocal *>( tr.primaryWorld )->levelDecals.PrintStats();
 	}
 }

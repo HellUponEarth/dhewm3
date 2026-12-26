@@ -47,8 +47,8 @@ idCVar r_decalVolumesAngleFade( "r_decalVolumesAngleFade", "0.25", CVAR_RENDERER
 	"r_decalVolumes: decals fade out on surfaces that turn away from them by more than this cosine, so they don't smear across corners. 0 = only not on back sides", 0.0f, 1.0f );
 idCVar r_decalVolumesRays( "r_decalVolumesRays", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"r_decalVolumes: decals are in reflections and tint the bounce light" );
-idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_BOOL,
-	"r_decalVolumes: color the view by the decals per block, blue = few, red = at the limit" );
+idCVar r_vkShowDecalBlocks( "r_vkShowDecalBlocks", "0", CVAR_RENDERER | CVAR_INTEGER,
+	"r_decalVolumes: 1 = color the view by the decals per block, blue = few, red = at the limit, 2 = the level's own decals by their numbers (r_decalLevelIds)", 0, 2 );
 
 extern idCVar r_vkDecalJoinDeepen, r_vkLiquidMinLight, r_vkLiquidBody;
 
@@ -494,13 +494,13 @@ static void VK_DecalApplyPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->setComputeState( state );
 	// the layout is the material passes', and all of its block has to be set
 	std::vector<uint32_t> block( VK_Material_PushBytes() / sizeof( uint32_t ), 0 );
-	block[0] = r_vkShowDecalBlocks.GetBool() ? 1 : 0;
+	block[0] = r_vkShowDecalBlocks.GetInteger() == 1 ? 1 : 0;
 	cmd->setPushConstants( block.data(), block.size() * sizeof( uint32_t ) );
 	cmd->dispatch( ( vkdv.renderWidth + 7 ) / 8, ( vkdv.renderHeight + 7 ) / 8 );
 }
 
 // clip x, y and w back to the world, DecalPosition()
-static void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
+void VK_DecalUnproject( const float m[16], float rows[3][4] ) {
 	const idMat3 a( m[0], m[4], m[8], m[1], m[5], m[9], m[3], m[7], m[11] );	// rows x, y, w
 	const idMat3 inverse = a.Inverse();
 	const float offsets[3] = { m[12], m[13], m[15] };

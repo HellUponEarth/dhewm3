@@ -71,6 +71,14 @@ DecalLayer MakeDecalLayer( DecalTexels d, uint join ) {
 	return layer;
 }
 
+// Reoriented Normal Mapping: turns the small slopes of the decal so that they stand on the slopes of the surface below,
+// instead of replacing them (Barre-Brisebois and Hill, "Blending in Detail"). Both in tangent space.
+vec3 ReorientNormal( vec3 below, vec3 detail ) {
+	vec3 t = below + vec3( 0.0, 0.0, 1.0 );
+	vec3 u = detail * vec3( -1.0, -1.0, 1.0 );
+	return t.z > 1e-3 ? normalize( t * dot( t, u ) / t.z - u ) : detail;
+}
+
 // Blood Body: the red of the liquid itself, relative to its brightness. The 3D blood gets the
 // same one in VK_BuildSurface, keep them equal.
 const vec3 BODY_COLOR = vec3( 1.0, 0.03, 0.04 );

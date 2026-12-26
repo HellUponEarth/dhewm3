@@ -716,17 +716,34 @@ nvrhi::IBuffer *		VK_Scene_StaticIndexes( void );
 nvrhi::IBuffer *		VK_Scene_DynamicVertices( void );
 nvrhi::IBuffer *		VK_Scene_DynamicIndexes( void );
 // Code Modification - Vulkan Renderer Stage 4: material inputs (one vkGpuSurface_t per instance) and
+// the push constants of decal.glsl
+typedef struct {
+	uint32_t	instance;
+	float		depthAlpha;
+	float		depthBeta;
+	float		depthTolerance;
+	float		depthScale;
+	uint32_t	join;		// decal_id.frag: the decal's number
+	float		pad[2];
+} vkDecalParms_t;
+typedef struct {
+	uint32_t	instance;
+	uint32_t	firstIndex;	// within the geometry
+	uint32_t	numIndexes;
+} vkDecalDraw_t;
 // the lit decal instances, in draw order
 nvrhi::IBuffer *		VK_Scene_Surfaces( void );
 // the surface of a decal volume. filter: its only stage is an unlit one that multiplies; true = by one minus the texture
 bool					VK_Scene_DecalSurface( const idMaterial *material, const float *registers, bool filter, vkGpuSurface_t &out );
 const std::vector<uint32_t> &	VK_Scene_DecalInstances( void );
+const std::vector<const srfTriangles_t *> &	VK_Scene_DecalMeshes( void );	// of the same
 // Code Modification - Joined Decals: this many at the end of the list are wet decals that merge (R_DecalJoins)
 int								VK_Scene_NumJoinedDecals( void );
 int								VK_Scene_NumTransmittingDecals( void );	// Code Modification - Decal Transmittance: the last ones of those
 // End of Code Modification - Joined Decals
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
+const std::vector<vkGpuSurface_t> &		VK_Scene_SurfaceTable( void );		// one for each of these instances
 bool					VK_Scene_HasScreens( void );	// Code Modification - Glowing Screens
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );	// Code Modification - Quake 4 Vulkan
 // End of Code Modification - Vulkan Renderer Stage 4
@@ -836,6 +853,12 @@ void					VK_Decals_BeginView( const viewDef_t *view );
 uint32_t				VK_Decals_RestVertex( const srfTriangles_t *tri );
 void					VK_Decals_AddPasses( const viewDef_t *view );
 uint64_t				VK_Decals_RayAddress( void );
+void					VK_DecalUnproject( const float viewProj[16], float rows[3][4] );	// DecalPosition() in decals_common.glsl
+
+// The level's own decals by number (vk_level_decals.cpp)
+void					VK_LevelDecals_Init( void );
+void					VK_LevelDecals_Shutdown( void );
+void					VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked );
 // End of Code Modification - Vulkan Renderer Stage 5
 
 enum {

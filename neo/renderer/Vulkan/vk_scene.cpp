@@ -261,7 +261,8 @@ static struct {
 	std::vector<const viewEntity_t *>	instanceSpaces;	// Code Modification - Vulkan Renderer Stage 5: per instance
 	std::vector<uint32_t>			decals;			// Code Modification - Vulkan Renderer Stage 4: decal instances
 	// Code Modification - Decal Order
-	std::vector<std::pair<uint64_t, uint32_t>>	decalOrder;	// sort key, instance
+	std::vector<std::pair<uint64_t, std::pair<uint32_t, const srfTriangles_t *>>>	decalOrder;	// sort key, instance, its mesh
+	std::vector<const srfTriangles_t *>	decalMeshes;	// of decals
 	int								numJoinedDecals;
 	int								numTransmittingDecals;	// Code Modification - Decal Transmittance
 	// End of Code Modification - Decal Order
@@ -543,6 +544,7 @@ void VK_Scene_Shutdown( void ) {
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
+	vks.decalMeshes.clear();
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
@@ -2472,6 +2474,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	vks.instanceSpaces.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.surfaces.clear();	// Code Modification - Vulkan Renderer Stage 4
 	vks.decals.clear();		// Code Modification - Vulkan Renderer Stage 4
+	vks.decalMeshes.clear();
 	vks.geometries.clear();
 	vks.geometrySlots.clear();	// Code Modification - Vulkan Renderer Stage 5
 	vks.freshAnimated.clear();	// Code Modification - Animated Geometry
@@ -2626,7 +2629,7 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 				| ( (uint64_t)( ( surf->dsFlags & DSF_PROJECTED_DECAL ) ? 1 : 0 ) << 61 )
 			// End of Code Modification - Decal Transmittance
 				| ( (uint64_t)( inst.material & 0xffffffu ) << 32 ) | (uint64_t)inst.entity;
-			vks.decalOrder.push_back( std::make_pair( key, (uint32_t)vks.instances.size() ) );
+			vks.decalOrder.push_back( std::make_pair( key, std::make_pair( (uint32_t)vks.instances.size(), (const srfTriangles_t *)surf->geo ) ) );
 			// End of Code Modification - Decal Order
 		} else {
 			inst.flags |= VK_INSTANCE_VISBUFFER;
@@ -2663,7 +2666,8 @@ int VK_Scene_BuildView( const viewDef_t *view ) {
 	// wet decals, which merge; each by material and entity.
 	std::sort( vks.decalOrder.begin(), vks.decalOrder.end() );
 	for ( size_t i = 0; i < vks.decalOrder.size(); i++ ) {
-		vks.decals.push_back( vks.decalOrder[i].second );
+		vks.decals.push_back( vks.decalOrder[i].second.first );
+		vks.decalMeshes.push_back( vks.decalOrder[i].second.second );
 	}
 	// End of Code Modification - Decal Order
 
@@ -2888,6 +2892,14 @@ nvrhi::IBuffer *VK_Scene_Surfaces( void ) {
 
 const std::vector<uint32_t> &VK_Scene_DecalInstances( void ) {
 	return vks.decals;
+}
+
+const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void ) {
+	return vks.decalMeshes;
+}
+
+const std::vector<vkGpuSurface_t> &VK_Scene_SurfaceTable( void ) {
+	return vks.surfaces;
 }
 
 // Code Modification - Joined Decals

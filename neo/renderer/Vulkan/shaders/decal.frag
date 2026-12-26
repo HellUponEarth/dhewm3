@@ -7,8 +7,7 @@
 #include "decal.glsl"
 #include "decal_blend.glsl"
 
-layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;	// Code Modification - Decals On Characters
-layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
+#include "decal_surface.glsl"
 
 layout( location = 0 ) in vec2 inST;
 layout( location = 1 ) in vec4 inColor;
@@ -22,48 +21,15 @@ layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
 layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness and metalness * coverage, 0, coverage
 
-// view distance (clip w) of a depth buffer value
-float DepthToW( float depth ) {
-	float d = depth - parms.depthAlpha;
-	return abs( d ) > 1e-9 ? parms.depthBeta / d : 1e9;
-}
-
 vec4 SampleStage( uint code, const vec4 rows[2], vec2 st ) {
 	vec2 uv = TransformST( rows, st );
 	return SampleTexture( code, uv, dFdx( uv ), dFdy( uv ) );
 }
 
 void main() {
-	// coplanar test against the surface the decal was put on
-	float wStored = DepthToW( texelFetch( sceneDepth, ivec2( gl_FragCoord.xy ), 0 ).r );
-	float wDecal = DepthToW( gl_FragCoord.z );
-	// Code Modification - Decal Distance: the gap is measured along the surface normal, not along the view
-	// depth (was abs( wDecal - wStored ) > tolerance). A surface whose visible depth lies a little behind its
-	// triangles (SilPOM hits, displacement) seen at a grazing angle, like a floor a few metres ahead, has a view
-	// depth gap that grows with the distance although it is the same small gap along the normal, so blood
-	// decals vanished a short way from the camera (user, 2026-12-21). The cosine is kept above 0.05 so a
-	// surface seen exactly edge on doesn't accept any gap.
-	vec3 toFrag = inWorld - view.viewOrigin.xyz;
-	float fragDist = max( length( toFrag ), 1e-3 );
-	float cosNormal = max( abs( dot( toFrag / fragDist, SafeNormalize( inNormal ) ) ), 0.05 );
-	float rayGap = abs( wDecal - wStored ) * fragDist / max( wDecal, 1e-3 );
-	if ( rayGap * cosNormal > parms.depthTolerance + wStored * parms.depthScale ) {
+	if ( !DecalOnSurface( gl_FragCoord, inWorld, inNormal ) ) {
 		discard;
 	}
-	// End of Code Modification - Decal Distance
-
-	// Code Modification - Decals On Characters: the depth test alone also accepts a character that passes within the
-	// tolerance of a decal (it grows with displaced walls), and painted it. Animated meshes only take decals of
-	// their own entity, which are the blood overlays projected onto them.
-	uint id = texelFetch( visibilityIds, ivec2( gl_FragCoord.xy ), 0 ).r;
-	if ( id != VIS_EMPTY ) {
-		Instance receiver = instances[clusters[id >> VIS_TRI_BITS].instance];
-		if ( ( receiver.flags & INSTANCE_ANIMATED ) != 0u && receiver.entity != instances[parms.instance].entity ) {
-			discard;
-		}
-	}
-	// End of Code Modification - Decals On Characters
-
 	Surface surf = surfaces[parms.instance];
 	vec4 vertexScale = vec4( 1.0 );
 	if ( ( surf.flags & SURFACE_VERTEX_COLOR ) != 0u ) {

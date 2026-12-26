@@ -34,6 +34,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/WallPanels.h"	// Code Modification - Wall Panels
 #include "renderer/tr_local.h"
 #include "renderer/DecalVolumes.h"
+#include "renderer/LevelDecals.h"
 
 class idRenderLightLocal;
 
@@ -297,6 +298,7 @@ public:
 	int						lastDecalId;
 
 	idDecalVolumes			decalVolumes;	// Code Modification - Decal Volumes
+	idLevelDecals			levelDecals;	// Code Modification - Decal Volumes
 	int						NoteJoinedDecal( const idFixedWinding &winding, const idVec3 &projectionOrigin, const idMaterial *material, int startTime, int &replacedId );
 	// End of Code Modification - Joined Decals
 
