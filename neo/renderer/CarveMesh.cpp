@@ -28,8 +28,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 	Cuts holes into a skinned mesh, see CarveMesh.h for how it can work without a loss.
 
 	A hole:						idCarveModel::Hole. SplitTri cuts triangles at its edge, Loops finds the rim, CapHole fills it
-	A body cut in two:			Split, CutAtJoint
-	A long cut:					Slash
+	A body cut in two:			Split. Where: FindCut at a hole, CutAtLine along a blade
+	A limb that bursts:			FitBurst finds the place, Hole and Split do the rest
+	A long cut:					PlanSlash, Slash
 	A piece that hangs loose:	Chunk
 	Its look:					Soften, AddStrands
 

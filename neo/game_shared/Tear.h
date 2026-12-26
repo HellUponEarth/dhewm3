@@ -36,14 +36,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // leaves a hole with flesh inside. When the area goes on taking damage it bursts: the whole thickness of the arm, leg,
 // neck or body is blown out there as soft chunks, bone and all. Nothing ever comes off at a joint, and there is no
 // clean cut. The articulated figure is parted at the gap, and what is left on the far side becomes an idCarvedPiece, a
-// ragdoll that can be shot to pieces the same way; a strong hit goes on into it, so that it doesn't land whole either. That goes for the living as well; without a head, a
-// leg or half of the body they die. A single hit much stronger than the flesh, like a close shotgun blast, goes right
+// ragdoll that can be shot to pieces the same way; a strong hit goes on into it, so that it doesn't land whole either.
+// That goes for the living as well; without a head, a leg or half of the body they die. A single hit much stronger than the flesh, like a close shotgun blast, goes right
 // through the body and out of its back. Explosions shred the dead and whoever they kill, away from their center.
 // 3D blood ( BloodFluid.h ) comes out of all of it.
 //
 // How much an area can stand is a share of the monster's full health ( g_tearDamage ), so nothing is set up for
-// single monsters. The older spheres and boxes for each weapon, the wound pictures around them, scripted
-// dismemberment and stump meshes are gone: all they did follows from the damage now.
+// single monsters.
 //
 // The engine ( renderer/ModelCarve.h ) does the mesh work on a thread of its own; the flesh comes off a frame or two
 // after the hit. What a body lost is kept in its spawnArgs ( carve_* ), which savegames store already.

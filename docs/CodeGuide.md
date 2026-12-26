@@ -73,9 +73,11 @@ for people who want the original game.
 
 | What | Where |
 | --- | --- |
-| How much blood, where it lands | `game_shared/Gore.cpp` |
+| How much blood, where it lands, which monster bleeds red, green or not at all | `game_shared/Gore.cpp` |
 | Liquid blood | `game_shared/BloodFluid.cpp`, simulated by `framework/fluid/FluidSim.cpp` or on the card by `renderer/Vulkan/vk_fluid.cpp` |
-| Holes and cuts in bodies | `game_shared/Tear.cpp`, `game_shared/Slash.cpp`; the mesh: `renderer/CarveMesh.cpp` |
+| Holes in bodies, limbs that burst | `game_shared/Tear.cpp`; the pieces that fly off: `game_shared/Flesh.cpp` |
+| Cuts of the chainsaw | `game_shared/Slash.cpp` |
+| The mesh of a torn body | `renderer/CarveMesh.cpp`, on a thread of `renderer/ModelCarve.cpp` |
 | Bleeding to death | `game_shared/Bleeding.cpp` |
 | Guts | `game_shared/Guts.cpp` |
 
@@ -91,11 +93,14 @@ for people who want the original game.
 | Lights and shadows | `renderer/Vulkan/vk_lighting.cpp`, `renderer/Vulkan/shaders/lighting.comp` |
 | Ray tracing | `renderer/Vulkan/vk_raytrace.cpp`; path tracer: `renderer/Vulkan/vk_pathtracer.cpp` |
 | Bounce light, reflections | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/vk_reflections.cpp` |
+| How dark the game is | the five values named at `r_vkExposure` in `renderer/Vulkan/vk_post.cpp` |
 | Bloom, exposure, blur, film look | `renderer/Vulkan/vk_post.cpp` |
+| Fog | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/shaders/fog_inject.comp` |
+| Videos on screens and in cutscenes | `renderer/Cinematic.cpp` (the game's RoQ files), `renderer/CinematicHD.cpp` (remastered ones, [HDVideos.md](HDVideos.md)) |
 | Upscaling | `renderer/Vulkan/vk_fsr.cpp` |
 | Smoke, fire, particles | `renderer/Vulkan/vk_gas.cpp`, `renderer/Vulkan/vk_particles.cpp` |
 | Blood stains and bullet holes | `renderer/DecalVolumes.cpp` makes them, `renderer/Vulkan/vk_decals.cpp` draws them. How blood looks on a surface: `renderer/Vulkan/shaders/decal_blend.glsl` |
-| Grime and signs of the level | `renderer/LevelDecals.cpp`, `renderer/Vulkan/vk_level_decals.cpp` |
+| Grime, blood and signs of the level | `renderer/LevelDecals.cpp` (`R_DecalAdds` in `renderer/RenderCommon.cpp` decides which ones only add light), `renderer/Vulkan/vk_level_decals.cpp` |
 | Stains cut from triangles (on glass, and everywhere with `r_decalVolumes 0`) | `renderer/ModelDecal.cpp`, `renderer/Vulkan/shaders/decal.frag` |
 
 After changing a shader run `renderer/Vulkan/shaders/compile_shaders.py`. It writes `vk_shaders.cpp`; never

@@ -77,9 +77,9 @@ idCVar r_vkMotionBlurMax( "r_vkMotionBlurMax", "32", CVAR_RENDERER | CVAR_FLOAT 
 	"longest motion blur streak in output pixels", 1.0f, 128.0f );
 idCVar r_vkMotionBlurSamples( "r_vkMotionBlurSamples", "12", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"motion blur samples per pixel", 4, 32 );
-// r_vkExposure 1 -> 0.8 and r_vkContrast 1 -> 1.35. With the thin fog and the faint bounce light
-// this is the look the levels are meant to have: black where no lamp shines, so that the flashlight is needed. Both are left
-// out in pictures without a level (menus, vkpp.level), and VK_Post_Init moves older configs over.
+// The dark look: black where no lamp shines, so that the flashlight is needed. It is made of five values, r_vkExposure,
+// r_vkContrast, r_vkFogDensity, r_vkLampOverlap and r_vkGIIntensity. Exposure and contrast are left out in pictures without
+// a level (menus, vkpp.level). To change a default, add a version to VK_Post_Init, which moves older configs over.
 idCVar r_vkExposure( "r_vkExposure", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping): lower = darker" );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );

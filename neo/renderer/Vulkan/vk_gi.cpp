@@ -62,9 +62,8 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkGI( "r_vkGI", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"ray traced global illumination (irradiance volumes, radiance cache, final gather); 0 = direct light only" );
-// Doom 3's levels were lit for direct light only; a full bounce
-// fills the dark corners the art relies on, so the default keeps the bounce faint
-// 0.4 -> 0.1, see the defaults in vk_post.cpp
+// Doom 3's levels were lit for direct light only; a full bounce fills the dark corners the art relies on, so the default
+// keeps the bounce faint. See r_vkExposure in vk_post.cpp for the other values of the dark look
 idCVar r_vkGIIntensity( "r_vkGIIntensity", "0.1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"scale of the indirect diffuse light (1 = physically full bounce, brighter than Doom 3 was lit for)" );
 idCVar r_vkGIAsync( "r_vkGIAsync", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -149,7 +148,7 @@ idCVar r_vkVolumetricFog( "r_vkVolumetricFog", "1", CVAR_RENDERER | CVAR_BOOL | 
 // switch, because an existing Quake 4 config already has r_vkVolumetricFog 1 archived.
 static idCVar r_vkQuake4Fog( "r_vkQuake4Fog", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"allow r_vkVolumetricFog in Quake 4 too" );
-// 0.0002 -> 0.00002. Every lamp lights the air, which laid a grey veil over all that should be black
+// Every lamp lights the air, so thick fog lays a grey veil over all that should be black
 idCVar r_vkFogDensity( "r_vkFogDensity", "0.00002", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "fog extinction per world unit (0.0002 = thick, greys out the dark)" );
 idCVar r_vkFogAnisotropy( "r_vkFogAnisotropy", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Henyey-Greenstein g of the fog (0 even, towards 1 bright towards the lights)", -0.9f, 0.9f );
@@ -350,8 +349,8 @@ static struct {
 	nvrhi::ITexture *				litImage;
 	std::unordered_map<uint32_t, vkGITrackedLight_t> trackedLights;
 
-	// [27], was [24]. The volumetric gas added an entry to the key without making room for
-	// it here, so it never compared equal and all binding sets were made again for every view.
+	// one entry for each of the key VK_GI builds: with less room it never compares equal, and all binding sets are
+	// made again for every view
 	const void *					setKey[27];
 	const void *					otherSetKey[27];
 	bool							swapPending;		// the last main view's results become the history
@@ -1115,7 +1114,7 @@ static void VK_GI_TrackLights( const vkGIInputs_t &in, vkGIConstants_t &c ) {
 
 // binding sets made for other resources are dropped
 static void VK_GI_CheckSetKey( void ) {
-	const void *key[sizeof( vkgi.setKey ) / sizeof( vkgi.setKey[0] )] = {	// was [25]
+	const void *key[sizeof( vkgi.setKey ) / sizeof( vkgi.setKey[0] )] = {
 		vkgi.lightingConstants, vkgi.lights, vkgi.lightBounds.Get(), vkgi.grid.Get(), vkgi.probeIrradiance.Get(),
 		vkgi.cacheKeys.Get(), vkgi.gatherA[0].Get(), vkgi.irradiance[0].Get(), vkgi.fogVolume.Get(), VK_VisBuffer_HZB(),
 		VK_Material_ViewDepth(), VK_VisBuffer_IDs(), VK_Material_GBuffer( VK_GBUFFER_NORMAL ),
