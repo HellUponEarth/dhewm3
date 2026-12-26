@@ -152,6 +152,10 @@ idDeathThroes::throes_t &idDeathThroes::Start( idAI *body, kind_t kind, int msec
 	t.base = body->GetPhysics()->GetOrigin();
 	t.way.Zero();
 	t.reach = 0.0f;
+	for ( int i = 0; i < MAX_JERKS; i++ ) {
+		t.jerks[i].num = -1;
+		t.jerks[i].endTime = 0;
+	}
 	return t;
 }
 
@@ -186,20 +190,43 @@ void idDeathThroes::Killed( idAI *body, int location ) {
 
 /*
 ================
-idDeathThroes::Spin
+idDeathThroes::Jerk
 
-Turns one body of the ragdoll around a random axis, against the rest of it.
+A muscle pulls this body of the ragdoll up and to a side for a moment. One push would not do: the joints and the floor
+swallow it within the frame.
 ================
 */
-void idDeathThroes::Spin( idAI *body, int num, float speed ) {
+void idDeathThroes::Jerk( throes_t &t, idAI *body, int num, float speed ) {
 	if ( num < 0 ) {
 		return;
 	}
+	idVec3 way( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), 0.8f + 0.8f * gameLocal.random.RandomFloat() );
+	way.Normalize();
+	jerk_t *jerk = &t.jerks[0];
+	for ( int i = 1; i < MAX_JERKS && jerk->num != num; i++ ) {
+		if ( t.jerks[i].num == num || t.jerks[i].endTime < jerk->endTime ) {
+			jerk = &t.jerks[i];
+		}
+	}
+	jerk->num = num;
+	jerk->endTime = gameLocal.time + 50 + gameLocal.random.RandomInt( 50 );
+	jerk->velocity = way * speed;
+}
+
+/*
+================
+idDeathThroes::Pull
+
+Every frame, for the jerks that still go on.
+================
+*/
+void idDeathThroes::Pull( throes_t &t, idAI *body ) {
 	idPhysics_AF *physics = body->GetAFPhysics();
-	idVec3 axis( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() );
-	axis.Normalize();
-	idAFBody *part = physics->GetBody( num );
-	part->SetAngularVelocity( part->GetAngularVelocity() + axis * speed );
+	for ( int i = 0; i < MAX_JERKS; i++ ) {
+		if ( gameLocal.time < t.jerks[i].endTime && t.jerks[i].num < physics->GetNumBodies() ) {
+			physics->GetBody( t.jerks[i].num )->SetLinearVelocity( t.jerks[i].velocity );
+		}
+	}
 }
 
 /*
@@ -227,14 +254,15 @@ bool idDeathThroes::Dying( throes_t &t, idAI *body, idPlayer *player ) {
 		// longer pauses the closer it gets
 		t.nextTwitch = gameLocal.time + 90 + gameLocal.random.RandomInt( 300 + (int)( 900.0f * ( 1.0f - left ) ) );
 		const int side = gameLocal.random.RandomInt( SIDES );
-		const float speed = 5.0f + 7.0f * left;
+		const float speed = 60.0f + 80.0f * left;
 		switch ( gameLocal.random.RandomInt( 6 ) ) {
-			case 0:		Spin( body, limbs.foot[side], speed ); break;
-			case 1:		Spin( body, limbs.head, speed * 0.5f ); break;
-			case 2:		Spin( body, limbs.upperArm[side], speed * 0.5f ); break;
-			default:	Spin( body, limbs.hand[side], speed * 1.4f ); break;
+			case 0:		Jerk( t, body, limbs.foot[side], speed ); break;
+			case 1:		Jerk( t, body, limbs.head, speed * 0.6f ); break;
+			case 2:		Jerk( t, body, limbs.upperArm[side], speed * 0.6f ); break;
+			default:	Jerk( t, body, limbs.hand[side], speed ); break;
 		}
 	}
+	Pull( t, body );
 	// the last breaths
 	idAFBody *chest = physics->GetBody( limbs.chest );
 	const float breath = idMath::Sin( MS2SEC( age ) * 7.0f );
@@ -256,10 +284,15 @@ bool idDeathThroes::Dying( throes_t &t, idAI *body, idPlayer *player ) {
 	}
 	// the arm only gets as long as it is: the joints hold the hand back
 	const float grip = Min( left * 1.6f, 1.0f );
-	idVec3 pull = ( shoulder + way * 26.0f - hand->GetWorldOrigin() ) * 7.0f;
-	pull.Truncate( 90.0f );
+	idVec3 pull = ( shoulder + way * 22.0f - hand->GetWorldOrigin() ) * 9.0f;
+	pull.Truncate( 160.0f );
 	pull.z += 6.0f * idMath::Sin( MS2SEC( gameLocal.time ) * 43.0f );		// trembling
-	hand->SetLinearVelocity( hand->GetLinearVelocity() + ( pull - hand->GetLinearVelocity() ) * ( 0.5f * grip ) );
+	hand->SetLinearVelocity( hand->GetLinearVelocity() + ( pull - hand->GetLinearVelocity() ) * grip );
+	// the arm reaches, the body stays where it fell
+	for ( int i = 0; i < 2; i++ ) {
+		idAFBody *torso = physics->GetBody( i ? limbs.hips : limbs.chest );
+		torso->SetLinearVelocity( idVec3( 0.0f, 0.0f, torso->GetLinearVelocity().z ) );
+	}
 	return true;
 }
 
@@ -272,18 +305,22 @@ One spasm. The muscles of the ragdoll pull it back to the way it lay.
 */
 void idDeathThroes::Twitch( throes_t &t, idAI *body ) {
 	limbs_t limbs;
-	if ( gameLocal.time < t.nextTwitch || !FindLimbs( body, limbs ) ) {
+	if ( !FindLimbs( body, limbs ) ) {
 		return;
 	}
-	t.nextTwitch = gameLocal.time + 90 + gameLocal.random.RandomInt( 80 );
-	for ( int i = 0; i < SIDES; i++ ) {
-		Spin( body, limbs.hand[i], 14.0f );
-		Spin( body, limbs.upperArm[i], 7.0f );
-		Spin( body, limbs.foot[i], 9.0f );
+	body->GetAFPhysics()->Activate();
+	Pull( t, body );
+	if ( gameLocal.time < t.nextTwitch ) {
+		return;
 	}
-	Spin( body, limbs.head, 6.0f );
-	idAFBody *chest = body->GetAFPhysics()->GetBody( limbs.chest );
-	chest->SetLinearVelocity( chest->GetLinearVelocity() + idVec3( 0.0f, 0.0f, 55.0f ) );
+	t.nextTwitch = gameLocal.time + 130 + gameLocal.random.RandomInt( 90 );
+	for ( int i = 0; i < SIDES; i++ ) {
+		Jerk( t, body, limbs.hand[i], 130.0f );
+		Jerk( t, body, limbs.upperArm[i], 70.0f );
+		Jerk( t, body, limbs.foot[i], 90.0f );
+	}
+	Jerk( t, body, limbs.head, 60.0f );
+	Jerk( t, body, limbs.chest, 80.0f );
 }
 
 /*

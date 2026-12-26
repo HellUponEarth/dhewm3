@@ -71,6 +71,13 @@ private:
 		int				hips, chest, head;
 		int				upperArm[SIDES], hand[SIDES], foot[SIDES];
 	};
+	// a body of the ragdoll that is pulled at this speed until endTime
+	struct jerk_t {
+		int				num;
+		int				endTime;
+		idVec3			velocity;
+	};
+	enum { MAX_JERKS = 8 };
 	struct throes_t {
 		idEntityPtr<idAI>	body;
 		kind_t			kind;
@@ -81,6 +88,7 @@ private:
 		idVec3			base;			// hips when it began
 		idVec3			way;			// level, towards the player
 		float			reach;			// how far it may come
+		jerk_t			jerks[MAX_JERKS];
 	};
 
 	idList<throes_t>	throes;
@@ -92,7 +100,8 @@ private:
 	bool				Resting( idAI *body ) const;
 	bool				Seen( idPlayer *player, idAI *body, float minDot ) const;
 	throes_t &			Start( idAI *body, kind_t kind, int msec );
-	void				Spin( idAI *body, int num, float speed );
+	void				Jerk( throes_t &t, idAI *body, int num, float speed );
+	void				Pull( throes_t &t, idAI *body );
 	void				Look( idPlayer *player );
 	bool				Dying( throes_t &t, idAI *body, idPlayer *player );
 	void				Twitch( throes_t &t, idAI *body );
