@@ -12,6 +12,7 @@ All paths are inside `neo/`.
 | `framework/` | Everything that is not drawing, sound or gameplay: startup, the main loop, files, console, cvars, commands, decls, savegames, jobs |
 | `game/` | Doom 3's gameplay, built as its own library (`base`) |
 | `d3xp/` | The same for Resurrection of Evil. Most files are twins of `game/`: **a change in one belongs in the other** |
+| `game_shared/` | Our additions that are the same for both games (gore, cloth, Jolt, monsters thinking in turns). There is one copy, and each game compiles it against its own headers |
 | `renderer/` | The front end: what is visible, materials, models, images |
 | `renderer/Vulkan/` | The back end: everything that talks to the graphics card. The shaders are in `shaders/` |
 | `sound/` | Sound shaders, mixing, streaming, echo |
@@ -53,7 +54,7 @@ weapon does is text you can edit without building anything.
 | Player: walking, damage, inventory, PDA | `game/Player.cpp`; how the body moves: `game/physics/Physics_Player.cpp` |
 | Weapons | `game/Weapon.cpp`; what flies out of them: `game/Projectile.cpp` |
 | Monsters | `game/ai/AI.cpp`; finding a way: `game/ai/AI_pathing.cpp`; what scripts can call: `game/ai/AI_events.cpp` |
-| How often monsters think | `game/ecs/AISystems.cpp` |
+| How often monsters think | `game_shared/ecs/AISystems.cpp` |
 | Damage by body part, pain, ragdolls | `game/Actor.cpp`, `game/AFEntity.cpp` |
 | Doors, lifts, trains | `game/Mover.cpp` |
 | Pickups | `game/Item.cpp` |
@@ -72,11 +73,11 @@ for people who want the original game.
 
 | What | Where |
 | --- | --- |
-| How much blood, where it lands | `game/Gore.cpp` |
-| Liquid blood | `game/BloodFluid.cpp`, simulated by `framework/fluid/FluidSim.cpp` or on the card by `renderer/Vulkan/vk_fluid.cpp` |
-| Holes and cuts in bodies | `game/Tear.cpp`, `game/Slash.cpp`; the mesh: `renderer/CarveMesh.cpp` |
-| Bleeding to death | `game/Bleeding.cpp` |
-| Guts | `game/Guts.cpp` |
+| How much blood, where it lands | `game_shared/Gore.cpp` |
+| Liquid blood | `game_shared/BloodFluid.cpp`, simulated by `framework/fluid/FluidSim.cpp` or on the card by `renderer/Vulkan/vk_fluid.cpp` |
+| Holes and cuts in bodies | `game_shared/Tear.cpp`, `game_shared/Slash.cpp`; the mesh: `renderer/CarveMesh.cpp` |
+| Bleeding to death | `game_shared/Bleeding.cpp` |
+| Guts | `game_shared/Guts.cpp` |
 
 ### Graphics
 
@@ -86,6 +87,7 @@ for people who want the original game.
 | Loading and compressing textures | `renderer/Image_load.cpp`, `renderer/Image_files.cpp` |
 | What gets drawn at all | `renderer/tr_main.cpp`, `renderer/tr_light.cpp`, `renderer/RenderWorld_portals.cpp` |
 | Order of the passes | `renderer/Vulkan/vk_backend.cpp` |
+| A new pass: buffers, images, bindings, loading a shader | the helpers in `renderer/Vulkan/vk_common.cpp`; a short pass to copy: `renderer/Vulkan/vk_sss.cpp` |
 | Lights and shadows | `renderer/Vulkan/vk_lighting.cpp`, `renderer/Vulkan/shaders/lighting.comp` |
 | Ray tracing | `renderer/Vulkan/vk_raytrace.cpp`; path tracer: `renderer/Vulkan/vk_pathtracer.cpp` |
 | Bounce light, reflections | `renderer/Vulkan/vk_gi.cpp`, `renderer/Vulkan/vk_reflections.cpp` |

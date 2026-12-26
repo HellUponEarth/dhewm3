@@ -36,7 +36,7 @@ Wounds, stumps, spilled guts, severed limbs and gibbed bodies pour real fluid: p
 run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
 it touches, it leaves the blood decals above, which stay after the fluid has dried. Wounds follow their
 bone, pour, and spray in pulses until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
-`neo/framework/FluidService.*` its threads and render models, `neo/game/BloodFluid.*` the wounds. It needs
+`neo/framework/FluidService.*` its threads and render models, `neo/game_shared/BloodFluid.*` the wounds. It needs
 the material `d3remaster/gore/fluid` of the current gore pack; with an older pack it stays off and says so in
 the console.
 
@@ -121,7 +121,7 @@ The monster gets its own copy of the model, so the hole is the same in the image
 tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a
 frame or two after the hit. A monster that isn't torn costs nothing extra to draw; a torn one no longer shares its
 model with others and has a few thousand more triangles. Savegames store the list of tears, not meshes, and cut them
-again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Tear.*` (damage,
+again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game_shared/Tear.*` (damage,
 limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `Flesh.*` (the soft pieces).
 
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
@@ -162,7 +162,7 @@ change or the map loads.
 | `g_bleedTime` | 14 | 14 | seconds a wound bleeds, fast at first, like the 3D blood that pours out of it |
 | `g_bleedLimb` | 0.6 | 0.6 | blood lost with a limb, as a share of the enemy's full health |
 
-## Exploration (`neo/game/RemasterExplore.cpp`)
+## Exploration (`neo/game_shared/RemasterExplore.cpp`)
 
 Searching the levels pays off, and skipping the lockers, cabinets and PDAs leaves the player short,
 without any level edit (level design stays with the mapper). Single player only; every default is
