@@ -397,6 +397,7 @@ mapTri_t *CullTrisInOpaqueLeafs( mapTri_t *triList, tree_t *tree );
 void	ClipSidesByTree( uEntity_t *e );
 void	SplitTrisToSurfaces( mapTri_t *triList, tree_t *tree );
 void	PutPrimitivesInAreas( uEntity_t *e );
+idMat3 EntityAxis( const idDict &epairs );
 void	Prelight( uEntity_t *e );
 
 //=============================================================================

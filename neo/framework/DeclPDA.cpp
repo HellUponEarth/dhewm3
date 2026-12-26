@@ -82,16 +82,7 @@ bool idDeclPDA::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			pdaName = token;
@@ -374,16 +365,7 @@ bool idDeclEmail::Parse( const char *_text, const int textLength ) {
 
 	text = "";
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "subject") ) {
 			src.ReadToken( &token );
 			subject = token;
@@ -499,16 +481,7 @@ bool idDeclVideo::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			videoName = token;
@@ -613,16 +586,7 @@ bool idDeclAudio::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			audioName = token;

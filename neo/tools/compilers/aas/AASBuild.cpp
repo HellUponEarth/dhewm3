@@ -381,6 +381,29 @@ idBrushList idAASBuild::AddBrushesForMapBrush( const idMapBrush *mapBrush, const
 
 /*
 ============
+AddPatchBrush
+
+One flat piece of a patch. Returns 0 if it is degenerate, else 1.
+============
+*/
+static int AddPatchBrush( idBrushList &brushList, const idFixedWinding &w, const idPlane &plane, int contents,
+							const idVec3 &origin, const idMat3 &axis, int entityNum, int primitiveNum ) {
+	idBrush *brush = new idBrush();
+	brush->SetContents( contents );
+	if ( !brush->FromWinding( w, plane ) ) {
+		delete brush;
+		return 0;
+	}
+	brush->SetEntityNum( entityNum );
+	brush->SetPrimitiveNum( primitiveNum );
+	brush->SetFlag( BFL_PATCH );
+	brush->Transform( origin, axis );
+	brushList.AddToTail( brush );
+	return 1;
+}
+
+/*
+============
 idAASBuild::AddBrushesForPatch
 ============
 */
@@ -391,7 +414,6 @@ idBrushList idAASBuild::AddBrushesForMapPatch( const idMapPatch *mapPatch, const
 	idFixedWinding w;
 	idPlane plane;
 	idVec3 d1, d2;
-	idBrush *brush;
 	idSurface_Patch mesh;
 	const idMaterial *mat;
 
@@ -435,19 +457,7 @@ idBrushList idAASBuild::AddBrushesForMapPatch( const idMapPatch *mapPatch, const
 					w += mesh[v3].xyz;
 					w += mesh[v4].xyz;
 
-					brush = new idBrush();
-					brush->SetContents( contents );
-					if ( brush->FromWinding( w, plane ) ) {
-						brush->SetEntityNum( entityNum );
-						brush->SetPrimitiveNum( primitiveNum );
-						brush->SetFlag( BFL_PATCH );
-						brush->Transform( origin, axis );
-						brushList.AddToTail( brush );
-						validBrushes++;
-					}
-					else {
-						delete brush;
-					}
+					validBrushes += AddPatchBrush( brushList, w, plane, contents, origin, axis, entityNum, primitiveNum );
 					continue;
 				}
 				else {
@@ -457,19 +467,7 @@ idBrushList idAASBuild::AddBrushesForMapPatch( const idMapPatch *mapPatch, const
 					w += mesh[v2].xyz;
 					w += mesh[v3].xyz;
 
-					brush = new idBrush();
-					brush->SetContents( contents );
-					if ( brush->FromWinding( w, plane ) ) {
-						brush->SetEntityNum( entityNum );
-						brush->SetPrimitiveNum( primitiveNum );
-						brush->SetFlag( BFL_PATCH );
-						brush->Transform( origin, axis );
-						brushList.AddToTail( brush );
-						validBrushes++;
-					}
-					else {
-						delete brush;
-					}
+					validBrushes += AddPatchBrush( brushList, w, plane, contents, origin, axis, entityNum, primitiveNum );
 				}
 			}
 			// create the other triangle
@@ -484,19 +482,7 @@ idBrushList idAASBuild::AddBrushesForMapPatch( const idMapPatch *mapPatch, const
 				w += mesh[v3].xyz;
 				w += mesh[v4].xyz;
 
-				brush = new idBrush();
-				brush->SetContents( contents );
-				if ( brush->FromWinding( w, plane ) ) {
-					brush->SetEntityNum( entityNum );
-					brush->SetPrimitiveNum( primitiveNum );
-					brush->SetFlag( BFL_PATCH );
-					brush->Transform( origin, axis );
-					brushList.AddToTail( brush );
-					validBrushes++;
-				}
-				else {
-					delete brush;
-				}
+				validBrushes += AddPatchBrush( brushList, w, plane, contents, origin, axis, entityNum, primitiveNum );
 			}
 		}
 	}

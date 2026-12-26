@@ -971,6 +971,24 @@ float idSoundSystemLocal::dB2Scale( const float val ) const {
 
 /*
 ===================
+DrawMeter
+
+Fills rows of one speaker's bar in the 256x128 picture, counted from the bottom.
+===================
+*/
+static void DrawMeter( dword *graph, int speaker, int numSpeakers, int firstRow, int numRows, dword color ) {
+	const int width = ( numSpeakers == 6 ) ? 20 : 63;
+	const int left = speaker * ( ( numSpeakers == 6 ) ? 40 : 128 );
+
+	for ( int y = firstRow; y < 128 && y < firstRow + numRows; y++ ) {
+		for ( int x = 0; x < width; x++ ) {
+			graph[ ( 127 - y ) * 256 + left + x ] = color;
+		}
+	}
+}
+
+/*
+===================
 idSoundSystemLocal::ImageForTime
 ===================
 */
@@ -1008,25 +1026,7 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 			if ( meter > 128 ) {
 				meter = 128;
 			}
-			int offset;
-			int xsize;
-			if ( numSpeakers == 6 ) {
-				offset = j * 40;
-				xsize = 20;
-			} else {
-				offset = j * 128;
-				xsize = 63;
-			}
-			int x,y;
-			dword color = 0xff00ff00;
-			for ( y = 0; y < 128; y++ ) {
-				for ( x = 0; x < xsize; x++ ) {
-					graph[(127-y)*256 + offset + x ] = color;
-				}
-				if ( y > meter ) {
-					break;
-				}
-			}
+			DrawMeter( graph, j, numSpeakers, 0, meter + 2, 0xff00ff00 );
 
 			if ( meter > meterTops[j] ) {
 				meterTops[j] = meter;
@@ -1042,16 +1042,6 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 		for( j = 0; j < numSpeakers; j++ ) {
 			int meter = meterTops[j];
 
-			int offset;
-			int xsize;
-			if ( numSpeakers == 6 ) {
-				offset = j*40;
-				xsize = 20;
-			} else {
-				offset = j*128;
-				xsize = 63;
-			}
-			int x,y;
 			dword color;
 			if ( meter <= 80 ) {
 				color = 0xff007f00;
@@ -1060,11 +1050,7 @@ cinData_t idSoundSystemLocal::ImageForTime( const int milliseconds, const bool w
 			} else {
 				color = 0xff00007f;
 			}
-			for ( y = meter; y < 128 && y < meter + 4; y++ ) {
-				for ( x = 0; x < xsize; x++ ) {
-					graph[(127-y)*256 + offset + x ] = color;
-				}
-			}
+			DrawMeter( graph, j, numSpeakers, meter, 4, color );
 		}
 	} else {
 		dword colors[] = { 0xff007f00, 0xff007f7f, 0xff00007f, 0xff00ff00, 0xff00ffff, 0xff0000ff };

@@ -272,15 +272,7 @@ bool idAASSettings::FromParser( idLexer &src ) {
 	}
 
 	// parse the file
-	while ( 1 ) {
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( token == "bboxes" ) {
 			if ( !ParseBBoxes( src ) ) { return false; }
 		}

@@ -431,6 +431,8 @@ private:
 
 	idList<pack_t *>		serverPaks;
 	bool					loadedFileFromDir;		// set to true once a file was loaded from a directory - can't switch to pure anymore
+	idStr					BuildWritePath( const char *relativePath, const char *basePath );
+
 	idList<int>				restartChecksums;		// used during a restart to set things in right order
 	idList<int>				addonChecksums;			// list of checksums that should go to the search list directly ( for restarts )
 
@@ -2298,6 +2300,26 @@ void idFileSystemLocal::FollowAddonDependencies( pack_t *pak ) {
 
 /*
 ================
+PrintPurePaks
+
+What a restart for a pure server has found so far and what it still looks for.
+================
+*/
+static void PrintPurePaks( const idList<pack_t *> &found, const idList<int> &left ) {
+	idStr checks;
+	for ( int i = 0; i < found.Num(); i++ ) {
+		checks += va( "%p ", found[ i ] );
+	}
+	common->Printf( "%d pure paks - %s \n", found.Num(), checks.c_str() );
+	checks.Clear();
+	for ( int i = 0; i < left.Num(); i++ ) {
+		checks += va( "%x ", left[ i ] );
+	}
+	common->Printf( "%d paks left - %s\n", left.Num(), checks.c_str() );
+}
+
+/*
+================
 idFileSystemLocal::Startup
 ================
 */
@@ -2417,17 +2439,7 @@ void idFileSystemLocal::Startup( void ) {
 						// last of the list can't be swapped back
 						if ( fs_debug.GetBool() ) {
 							common->Printf( "found pure checksum %x at index %d, but the end of search path is reached\n", ( *search )->pack->checksum, i );
-							idStr checks;
-							checks.Clear();
-							for ( i = 0; i < serverPaks.Num(); i++ ) {
-								checks += va( "%p ", serverPaks[ i ] );
-							}
-							common->Printf( "%d pure paks - %s \n", serverPaks.Num(), checks.c_str() );
-							checks.Clear();
-							for ( i = 0; i < restartChecksums.Num(); i++ ) {
-								checks += va( "%x ", restartChecksums[ i ] );
-							}
-							common->Printf( "%d paks left - %s\n", restartChecksums.Num(), checks.c_str() );
+							PrintPurePaks( serverPaks, restartChecksums );
 						}
 						common->FatalError( "Failed to restart with pure mode restrictions for server connect" );
 					}
@@ -2449,17 +2461,7 @@ void idFileSystemLocal::Startup( void ) {
 		// the list must be empty
 		if ( restartChecksums.Num() ) {
 			if ( fs_debug.GetBool() ) {
-				idStr checks;
-				checks.Clear();
-				for ( i = 0; i < serverPaks.Num(); i++ ) {
-					checks += va( "%p ", serverPaks[ i ] );
-				}
-				common->Printf( "%d pure paks - %s \n", serverPaks.Num(), checks.c_str() );
-				checks.Clear();
-				for ( i = 0; i < restartChecksums.Num(); i++ ) {
-					checks += va( "%x ", restartChecksums[ i ] );
-				}
-				common->Printf( "%d paks left - %s\n", restartChecksums.Num(), checks.c_str() );
+				PrintPurePaks( serverPaks, restartChecksums );
 			}
 			common->FatalError( "Failed to restart with pure mode restrictions for server connect" );
 		}
@@ -3299,24 +3301,28 @@ idFile *idFileSystemLocal::OpenFileRead( const char *relativePath, bool allowCop
 
 /*
 ===========
-idFileSystemLocal::OpenFileWrite
+idFileSystemLocal::BuildWritePath
+
+In the folder that the cvar basePath names, or fs_savepath if it names none.
 ===========
 */
-idFile *idFileSystemLocal::OpenFileWrite( const char *relativePath, const char *basePath ) {
-	const char *path;
-	idStr OSpath;
-	idFile_Permanent *f;
-
+idStr idFileSystemLocal::BuildWritePath( const char *relativePath, const char *basePath ) {
 	if ( !searchPaths ) {
 		common->FatalError( "Filesystem call made without initialization\n" );
 	}
 
-	path = cvarSystem->GetCVarString( basePath );
-	if ( !path[0] ) {
-		path = fs_savepath.GetString();
-	}
+	const char *path = cvarSystem->GetCVarString( basePath );
+	return BuildOSPath( path[0] ? path : fs_savepath.GetString(), gameFolder, relativePath );
+}
 
-	OSpath = BuildOSPath( path, gameFolder, relativePath );
+/*
+===========
+idFileSystemLocal::OpenFileWrite
+===========
+*/
+idFile *idFileSystemLocal::OpenFileWrite( const char *relativePath, const char *basePath ) {
+	idFile_Permanent *f;
+	idStr OSpath = BuildWritePath( relativePath, basePath );
 
 	if ( fs_debug.GetInteger() ) {
 		common->Printf( "idFileSystem::OpenFileWrite: %s\n", OSpath.c_str() );
@@ -3417,20 +3423,8 @@ idFileSystemLocal::OpenFileAppend
 ===========
 */
 idFile *idFileSystemLocal::OpenFileAppend( const char *relativePath, bool sync, const char *basePath ) {
-	const char *path;
-	idStr OSpath;
 	idFile_Permanent *f;
-
-	if ( !searchPaths ) {
-		common->FatalError( "Filesystem call made without initialization\n" );
-	}
-
-	path = cvarSystem->GetCVarString( basePath );
-	if ( !path[0] ) {
-		path = fs_savepath.GetString();
-	}
-
-	OSpath = BuildOSPath( path, gameFolder, relativePath );
+	idStr OSpath = BuildWritePath( relativePath, basePath );
 	CreateOSPath( OSpath );
 
 	if ( fs_debug.GetInteger() ) {

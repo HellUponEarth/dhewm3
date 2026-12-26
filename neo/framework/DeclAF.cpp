@@ -979,33 +979,84 @@ bool idDeclAF::ParseBody( idLexer &src ) {
 
 /*
 ================
-idDeclAF::ParseFixed
+idDeclAF::BeginConstraint
+
+Adds a constraint of the given type and reads its name and opening brace. NULL if they are missing.
 ================
 */
-bool idDeclAF::ParseFixed( idLexer &src ) {
+idDeclAF_Constraint *idDeclAF::BeginConstraint( idLexer &src, declAFConstraintType_t type ) {
 	idToken token;
 	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
 
 	constraint->SetDefault( this );
 	constraints.Alloc() = constraint;
 
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) || !src.ExpectTokenString( "{" ) ) {
+		return NULL;
+	}
+
+	constraint->type = type;
+	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
+	constraint->name = token;
+	return constraint;
+}
+
+/*
+================
+ParseConstraintBody
+
+The two bodies that every kind of constraint has. Returns false if token is something else.
+================
+*/
+static bool ParseConstraintBody( idLexer &src, idToken &token, idDeclAF_Constraint *constraint ) {
+	idStr *body;
+
+	if ( !token.Icmp( "body1" ) ) {
+		body = &constraint->body1;
+	} else if ( !token.Icmp( "body2" ) ) {
+		body = &constraint->body2;
+	} else {
+		return false;
+	}
+	src.ExpectTokenType( TT_STRING, 0, &token );
+	*body = token;
+	return true;
+}
+
+/*
+================
+ParseLimitAngles
+================
+*/
+static bool ParseLimitAngles( idLexer &src, idDeclAF_Constraint *constraint ) {
+	for ( int i = 0; i < 3; i++ ) {
+		if ( i > 0 && !src.ExpectTokenString( "," ) ) {
+			return false;
+		}
+		constraint->limitAngles[i] = src.ParseFloat();
+	}
+	return true;
+}
+
+/*
+================
+idDeclAF::ParseFixed
+================
+*/
+bool idDeclAF::ParseFixed( idLexer &src ) {
+	idToken token;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_FIXED );
+
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_FIXED;
-	constraint->name = token;
-
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( token == "}" ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( token == "}" ) {
 			break;
 		} else {
 			src.Error( "unknown token %s in ball and socket joint", token.c_str() );
@@ -1023,32 +1074,22 @@ idDeclAF::ParseBallAndSocketJoint
 */
 bool idDeclAF::ParseBallAndSocketJoint( idLexer &src ) {
 	idToken token;
-	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_BALLANDSOCKETJOINT );
 
-	constraint->SetDefault( this );
-	constraints.Alloc() = constraint;
-
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_BALLANDSOCKETJOINT;
-	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
-	constraint->name = token;
 	constraint->friction = 0.5f;
 	constraint->anchor.ToVec3().Zero();
 	constraint->shaft[0].ToVec3().Zero();
 
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( !token.Icmp( "anchor" ) ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( !token.Icmp( "anchor" ) ) {
 			if ( !constraint->anchor.Parse( src ) ) {
 				return false;
 			}
@@ -1068,15 +1109,9 @@ bool idDeclAF::ParseBallAndSocketJoint( idLexer &src ) {
 				!src.ExpectTokenString( "," ) ) {
 					return false;
 			}
-			constraint->limitAngles[0] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
+			if ( !ParseLimitAngles( src, constraint ) ) {
 				return false;
 			}
-			constraint->limitAngles[1] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
-				return false;
-			}
-			constraint->limitAngles[2] = src.ParseFloat();
 			if ( !src.ExpectTokenString( "," ) ||
 				!constraint->shaft[0].Parse( src ) ) {
 				return false;
@@ -1102,19 +1137,12 @@ idDeclAF::ParseUniversalJoint
 */
 bool idDeclAF::ParseUniversalJoint( idLexer &src ) {
 	idToken token;
-	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_UNIVERSALJOINT );
 
-	constraint->SetDefault( this );
-	constraints.Alloc() = constraint;
-
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_UNIVERSALJOINT;
-	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
-	constraint->name = token;
 	constraint->friction = 0.5f;
 	constraint->anchor.ToVec3().Zero();
 	constraint->shaft[0].ToVec3().Zero();
@@ -1122,13 +1150,10 @@ bool idDeclAF::ParseUniversalJoint( idLexer &src ) {
 
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( !token.Icmp( "anchor" ) ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( !token.Icmp( "anchor" ) ) {
 			if ( !constraint->anchor.Parse( src ) ) {
 				return false;
 			}
@@ -1150,15 +1175,9 @@ bool idDeclAF::ParseUniversalJoint( idLexer &src ) {
 				!src.ExpectTokenString( "," ) ) {
 					return false;
 			}
-			constraint->limitAngles[0] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
+			if ( !ParseLimitAngles( src, constraint ) ) {
 				return false;
 			}
-			constraint->limitAngles[1] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
-				return false;
-			}
-			constraint->limitAngles[2] = src.ParseFloat();
 			constraint->limit = idDeclAF_Constraint::LIMIT_PYRAMID;
 		} else if ( !token.Icmp( "friction" ) ) {
 			constraint->friction = src.ParseFloat();
@@ -1180,32 +1199,22 @@ idDeclAF::ParseHinge
 */
 bool idDeclAF::ParseHinge( idLexer &src ) {
 	idToken token;
-	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_HINGE );
 
-	constraint->SetDefault( this );
-	constraints.Alloc() = constraint;
-
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_HINGE;
-	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
-	constraint->name = token;
 	constraint->friction = 0.5f;
 	constraint->anchor.ToVec3().Zero();
 	constraint->axis.ToVec3().Zero();
 
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( !token.Icmp( "anchor" ) ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( !token.Icmp( "anchor" ) ) {
 			if ( !constraint->anchor.Parse( src ) ) {
 				return false;
 			}
@@ -1214,15 +1223,9 @@ bool idDeclAF::ParseHinge( idLexer &src ) {
 				return false;
 			}
 		} else if ( !token.Icmp( "limit" ) ) {
-			constraint->limitAngles[0] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
+			if ( !ParseLimitAngles( src, constraint ) ) {
 				return false;
 			}
-			constraint->limitAngles[1] = src.ParseFloat();
-			if ( !src.ExpectTokenString( "," ) ) {
-				return false;
-			}
-			constraint->limitAngles[2] = src.ParseFloat();
 			constraint->limit = idDeclAF_Constraint::LIMIT_CONE;
 		} else if ( !token.Icmp( "friction" ) ) {
 			constraint->friction = src.ParseFloat();
@@ -1244,30 +1247,20 @@ idDeclAF::ParseSlider
 */
 bool idDeclAF::ParseSlider( idLexer &src ) {
 	idToken token;
-	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_SLIDER );
 
-	constraint->SetDefault( this );
-	constraints.Alloc() = constraint;
-
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_SLIDER;
-	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
-	constraint->name = token;
 	constraint->friction = 0.5f;
 
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( !token.Icmp( "axis" ) ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( !token.Icmp( "axis" ) ) {
 			if ( !constraint->axis.Parse( src ) ) {
 				return false;
 			}
@@ -1291,30 +1284,20 @@ idDeclAF::ParseSpring
 */
 bool idDeclAF::ParseSpring( idLexer &src ) {
 	idToken token;
-	idDeclAF_Constraint *constraint = new idDeclAF_Constraint;
+	idDeclAF_Constraint *constraint = BeginConstraint( src, DECLAF_CONSTRAINT_SPRING );
 
-	constraint->SetDefault( this );
-	constraints.Alloc() = constraint;
-
-	if ( !src.ExpectTokenType( TT_STRING, 0, &token ) ||
-			!src.ExpectTokenString( "{" ) ) {
+	if ( !constraint ) {
 		return false;
 	}
 
-	constraint->type = DECLAF_CONSTRAINT_SPRING;
-	constraint->limit = idDeclAF_Constraint::LIMIT_NONE;
-	constraint->name = token;
 	constraint->friction = 0.5f;
 
 	while( src.ReadToken( &token ) ) {
 
-		if ( !token.Icmp( "body1" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body1 = token;
-		} else if ( !token.Icmp( "body2" ) ) {
-			src.ExpectTokenType( TT_STRING, 0, &token );
-			constraint->body2 = token;
-		} else if ( !token.Icmp( "anchor1" ) ) {
+		if ( ParseConstraintBody( src, token, constraint ) ) {
+			continue;
+		}
+		if ( !token.Icmp( "anchor1" ) ) {
 			if ( !constraint->anchor.Parse( src ) ) {
 				return false;
 			}

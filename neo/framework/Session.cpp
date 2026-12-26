@@ -125,27 +125,16 @@ void Session_RescanSI_f( const idCmdArgs &args ) {
 #ifndef	ID_DEDICATED
 /*
 ==================
-Session_Map_f
+LoadMap
 
-Restart the server on a different map
+Starts a new game on the map. If it is in an addon pak the engine reloads first and then runs the command again.
 ==================
 */
-static void Session_Map_f( const idCmdArgs &args ) {
-	idStr		map, string;
+static void LoadMap( const char *command, idStr map, bool developer ) {
+	idStr string;
 	findFile_t	ff;
 	idCmdArgs	rl_args;
 
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		// DG: if the map command is called without any arguments, print the current map
-		// TODO: could check whether we're currently in a game, otherwise the last loaded
-		//       map is printed.. but OTOH, who cares
-		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
-		if ( curmap[0] != '\0' ) {
-			common->Printf( "Current Map: %s\n", curmap );
-		}
-		return;
-	}
 	map.StripFileExtension();
 
 	// make sure the level exists before trying to change, so that
@@ -159,7 +148,7 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		return;
 	case FIND_ADDON:
 		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "map" );
+		rl_args.AppendArg( command );
 		rl_args.AppendArg( map );
 		cmdSystem->SetupReloadEngine( rl_args );
 		return;
@@ -167,8 +156,31 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		break;
 	}
 
-	cvarSystem->SetCVarBool( "developer", false );
+	cvarSystem->SetCVarBool( "developer", developer );
 	sessLocal.StartNewGame( map, true );
+}
+
+/*
+==================
+Session_Map_f
+
+Restart the server on a different map
+==================
+*/
+static void Session_Map_f( const idCmdArgs &args ) {
+	const char *map = args.Argv(1);
+
+	if ( !map[0] ) {
+		// DG: if the map command is called without any arguments, print the current map
+		// TODO: could check whether we're currently in a game, otherwise the last loaded
+		//       map is printed.. but OTOH, who cares
+		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
+		if ( curmap[0] != '\0' ) {
+			common->Printf( "Current Map: %s\n", curmap );
+		}
+		return;
+	}
+	LoadMap( "map", map, false );
 }
 
 /*
@@ -179,37 +191,9 @@ Restart the server on a different map in developer mode
 ==================
 */
 static void Session_DevMap_f( const idCmdArgs &args ) {
-	idStr map, string;
-	findFile_t	ff;
-	idCmdArgs	rl_args;
-
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		return;
+	if ( args.Argv(1)[0] ) {
+		LoadMap( "devmap", args.Argv(1), true );
 	}
-	map.StripFileExtension();
-
-	// make sure the level exists before trying to change, so that
-	// a typo at the server console won't end the game
-	// handle addon packs through reloadEngine
-	sprintf( string, "maps/%s.map", map.c_str() );
-	ff = fileSystem->FindFile( string, true );
-	switch ( ff ) {
-	case FIND_NO:
-		common->Printf( "Can't find map %s\n", string.c_str() );
-		return;
-	case FIND_ADDON:
-		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "devmap" );
-		rl_args.AppendArg( map );
-		cmdSystem->SetupReloadEngine( rl_args );
-		return;
-	default:
-		break;
-	}
-
-	cvarSystem->SetCVarBool( "developer", true );
-	sessLocal.StartNewGame( map, true );
 }
 
 /*
@@ -2268,32 +2252,55 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 #endif
 }
 
+/*
+================
+QuickSaveName
+
+The first one is just called "QuickSave" without a number, the others "QuickSave2", "QuickSave3" etc.
+================
+*/
+static idStr QuickSaveName( int index ) {
+	idStr name = common->GetLanguageDict()->GetString( "#str_07178" );
+	if ( index > 1 ) {
+		name += index;
+	}
+	return name;
+}
+
+/*
+================
+OpenQuickSave
+
+NULL if there is none with that number yet.
+================
+*/
+static idFile *OpenQuickSave( int index ) {
+	idStr path = QuickSaveName( 1 );
+	sessLocal.ScrubSaveGameFileName( path );
+	path = "savegames/" + path;
+	if ( index > 1 ) {
+		path += index;
+	}
+	path.SetFileExtension( ".save" );
+
+	const char *game = cvarSystem->GetCVarString( "fs_game" );
+	return fileSystem->OpenFileRead( path, true, game[0] ? game : NULL );
+}
+
+/*
+================
+idSessionLocal::QuickSave
+
+Takes a free number, or the oldest one if all com_numQuicksaves are used.
+================
+*/
 bool idSessionLocal::QuickSave()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T oldestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f == NULL ) {
 			// this savegame doesn't exist yet => we can use this index for the name
 			indexToUse = i;
@@ -2310,10 +2317,7 @@ bool idSessionLocal::QuickSave()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
+	const idStr saveName = QuickSaveName( indexToUse );
 	if ( SaveGame( saveName ) ) {
 		common->Printf( "%s\n", saveName.c_str() );
 		return true;
@@ -2321,33 +2325,19 @@ bool idSessionLocal::QuickSave()
 	return false;
 }
 
+/*
+================
+idSessionLocal::QuickLoad
+================
+*/
 bool idSessionLocal::QuickLoad()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	// find the newest QuickSave (or QuickSave2, QuickSave3, ...)
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T newestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f != NULL ) {
 			ID_TIME_T ts = f->Timestamp();
 			assert( ts != 0 );
@@ -2359,11 +2349,7 @@ bool idSessionLocal::QuickLoad()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
-	return sessLocal.LoadGame( saveName );
+	return sessLocal.LoadGame( QuickSaveName( indexToUse ) );
 }
 
 /*

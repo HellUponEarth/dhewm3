@@ -35,6 +35,26 @@ If you have questions concerning this license or the applicable additional terms
 #define	 TEXTURE_VECTOR_EQUAL_EPSILON	0.001
 
 /*
+=================
+EntityAxis
+
+The rotation of an inlined model, in either full form, or single angle form.
+=================
+*/
+idMat3 EntityAxis( const idDict &epairs ) {
+	idMat3 axis;
+	if ( !epairs.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
+		const float angle = epairs.GetFloat( "angle" );
+		if ( angle != 0.0f ) {
+			axis = idAngles( 0.0f, angle, 0.0f ).ToMat3();
+		} else {
+			axis.Identity();
+		}
+	}
+	return axis;
+}
+
+/*
 ===============
 AddTriListToArea
 
@@ -628,16 +648,7 @@ void PutPrimitivesInAreas( uEntity_t *e ) {
 
 			common->Printf( "inlining %s.\n", entity->mapEntity->epairs.GetString( "name" ) );
 
-			idMat3	axis;
-			// get the rotation matrix in either full form, or single angle form
-			if ( !entity->mapEntity->epairs.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
-				float angle = entity->mapEntity->epairs.GetFloat( "angle" );
-				if ( angle != 0.0f ) {
-					axis = idAngles( 0.0f, angle, 0.0f ).ToMat3();
-				} else {
-					axis.Identity();
-				}
-			}
+			idMat3	axis = EntityAxis( entity->mapEntity->epairs );
 
 			idVec3	origin = entity->mapEntity->epairs.GetVector( "origin" );
 

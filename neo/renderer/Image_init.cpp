@@ -1460,6 +1460,26 @@ idImage *idImageManager::ImageFromFunction( const char *_name, void (*generatorF
 }
 
 /*
+==============
+CleanImageName
+
+The name that images are listed under. Returns false if it stands for the default image.
+==============
+*/
+static bool CleanImageName( const char *_name, idStr &name ) {
+	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
+		declManager->MediaPrint( "DEFAULTED\n" );
+		return false;
+	}
+
+	// strip any .tga file extensions from anywhere in the _name, including image program parameters
+	name = _name;
+	name.Replace( ".tga", "" );
+	name.BackSlashesToSlashes();
+	return true;
+}
+
+/*
 ===============
 ImageFromFile
 
@@ -1477,15 +1497,9 @@ idImage	*idImageManager::ImageFromFile( const char *_name, textureFilter_t filte
 	R_RenderThread_Sync();
 	// End of Code Modification - Render Thread
 
-	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
-		declManager->MediaPrint( "DEFAULTED\n" );
+	if ( !CleanImageName( _name, name ) ) {
 		return globalImages->defaultImage;
 	}
-
-	// strip any .tga file extensions from anywhere in the _name, including image program parameters
-	name = _name;
-	name.Replace( ".tga", "" );
-	name.BackSlashesToSlashes();
 
 	//
 	// see if the image is already loaded, unless we
@@ -1626,15 +1640,9 @@ idImage *idImageManager::GetImage( const char *_name ) const {
 	idImage	*image;
 	int hash;
 
-	if ( !_name || !_name[0] || idStr::Icmp( _name, "default" ) == 0 || idStr::Icmp( _name, "_default" ) == 0 ) {
-		declManager->MediaPrint( "DEFAULTED\n" );
+	if ( !CleanImageName( _name, name ) ) {
 		return globalImages->defaultImage;
 	}
-
-	// strip any .tga file extensions from anywhere in the _name, including image program parameters
-	name = _name;
-	name.Replace( ".tga", "" );
-	name.BackSlashesToSlashes();
 
 	//
 	// look in loaded images
