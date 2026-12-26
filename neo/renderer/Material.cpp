@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Parses materials. The result is a list of stages and a list of expression registers that are evaluated each frame.
+
+	New keyword for the whole material:	ParseMaterial
+	New keyword for a stage:			ParseStage
+	Values that change over time:		ParseExpression, EvaluateRegisters
+	What bumpmap, diffusemap... mean:	SortInteractionStages
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Interpolate.h"
 #include "renderer/Cinematic.h"

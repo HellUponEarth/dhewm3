@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	From picture data to a texture on the graphics card: size limits, mip levels, compression, and the image cache that
+	saves doing it again.
+
+	Quality and size:		SelectInternalFormat, GetDownsize
+	Loading one:			ActuallyLoadImage
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/MD4.h"
 #include "renderer/tr_local.h"

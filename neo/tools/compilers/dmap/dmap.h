@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Data and functions shared by the steps of dmap. Every step is one .cpp file.
+
+===============================================================================
+*/
+
 #include "idlib/containers/PlaneSet.h"
 #include "idlib/MapFile.h"
 #include "cm/CollisionModel.h"

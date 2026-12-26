@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	The data of a collision model: vertices, edges, polygons and brushes, sorted into a tree of axis aligned nodes.
+	cm_traceWork_t carries everything one trace needs, so that traces share nothing.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Names and version numbers of this engine: window title, config file names, save and demo versions.
+	Raise SAVEGAME_VERSION when what a Save() function writes changes.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Definitions for information that is related to a licensee's game name and location.
 
 ===============================================================================

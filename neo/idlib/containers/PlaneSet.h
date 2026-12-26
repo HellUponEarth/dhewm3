@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	List of planes in which each plane and its opposite are neighbours.
+
+===============================================================================
+*/
+
 #ifndef __PLANESET_H__
 #define __PLANESET_H__
 

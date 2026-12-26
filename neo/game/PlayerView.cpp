@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What lies over the player's view: damage blobs, double vision, tunnel vision, berserk, view kick, fades.
+
+	New screen effect:		idPlayerView::SingleView, or RenderPlayerView if it needs the whole picture
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderWorld.h"
 

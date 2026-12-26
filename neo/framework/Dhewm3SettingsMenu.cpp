@@ -1,3 +1,14 @@
+/*
+===============================================================================
+
+	The settings menu on F10, drawn with Dear ImGui.
+
+	New option on a page:	a CVarOption in that page's table: controlOptions, videoOptionsImmediately, gameOptions
+	New page:				a Draw...Menu function and its tab in Com_DrawDhewm3SettingsMenu
+
+===============================================================================
+*/
+
 #ifndef IMGUI_DISABLE
 
 #include <algorithm> // std::sort - TODO: replace with something custom..

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Writes the .proc file: areas, portals, BSP tree and shadow volumes. The reader is renderer/RenderWorld_load.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idMath: fast versions of square root, sine and the like. The number at the end of a name is the bits that are right.
+
+===============================================================================
+*/
+
 #ifndef __MATH_MATH_H__
 #define __MATH_MATH_H__
 

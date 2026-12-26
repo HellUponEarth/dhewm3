@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The server browser: asks LAN and internet servers for their info, measures the ping, filters and sorts the list.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	All emitters of one world and the listener. The game has one, the menu another.
+
+	How loud, from where:	ResolveOrigin (through portals), FindAmplitude, AddChannelContribution
+	What the player hears:	MixLoop. Listener: PlaceListener
+	Ray traced sound:		snd_raytrace.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/Session.h"

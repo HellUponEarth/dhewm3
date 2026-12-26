@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idEntityFx plays an fx declaration (framework/DeclFX.cpp): runs its actions at their times and cleans up after them.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 

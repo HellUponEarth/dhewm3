@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What every other module may ask of the main program: messages, errors, time and optional engine functions for the
+	game library (GetAdditionalFunction). The game sees this file, so adding a virtual function breaks old mods.
+
+===============================================================================
+*/
+
 #ifndef __COMMON_H__
 #define __COMMON_H__
 

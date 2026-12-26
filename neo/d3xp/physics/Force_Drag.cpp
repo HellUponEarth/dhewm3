@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Pulls a body to a point, as if held by an elastic string. Used to drag things with the mouse.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/UsercmdGen.h"
 

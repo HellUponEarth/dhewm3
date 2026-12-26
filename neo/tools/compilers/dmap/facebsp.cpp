@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Builds the BSP tree of a model from the visible sides of its brushes.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"

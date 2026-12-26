@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	renderDef: a 3D model or animation inside a GUI, with its own small render world.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/Game.h"

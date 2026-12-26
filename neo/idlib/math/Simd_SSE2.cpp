@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The vector functions for SSE2.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/math/Simd_SSE2.h"

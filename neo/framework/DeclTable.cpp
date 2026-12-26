@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	table blocks, the lookup tables of the material expressions. TableLookup handles the snap and clamp keywords.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 

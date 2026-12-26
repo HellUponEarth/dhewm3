@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Which areas can see which (potentially visible set), worked out from the portals when a map loads. The game uses it to
+	skip thinking and network messages of what nobody can see. The renderer has its own (RenderWorld_portals.cpp).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Timer.h"
 

@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Plays videos on a material (videomap): RoQ files with its own decoder, and the audio spectrum window (soundmap).
+
+	A frame for a time:		idCinematicLocal::ImageForTime. Decoding: RoQInterrupt, blitVQQuad32fs
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "framework/FileSystem.h"

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Translated text: "#str_01234" and what it means in the chosen language. The files are strings/<language>.lang.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lexer.h"
 #include "framework/FileSystem.h"

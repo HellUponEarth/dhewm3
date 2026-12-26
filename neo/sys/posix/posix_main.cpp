@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What Linux, BSD and macOS have in common: files, time, shared libraries, the terminal console and crash output.
+
+===============================================================================
+*/
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <errno.h>

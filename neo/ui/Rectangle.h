@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	idRectangle and idRegion, in the GUI's 640x480 units.
+
+===============================================================================
+*/
+
 #ifndef IDRECTANGLE_H_
 #define IDRECTANGLE_H_
 

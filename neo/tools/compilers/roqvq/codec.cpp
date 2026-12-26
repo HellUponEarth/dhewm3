@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The RoQ encoder: each block of a picture is one of a few hundred learnt patterns, or moved from the last picture.
+
+	One picture:			SparseEncode, EncodeNothing. Finding the patterns: VQ, VqData4
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/Session.h"

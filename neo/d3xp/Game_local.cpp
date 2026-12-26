@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal, the game as the engine sees it: starting and ending a map, spawning entities, one tic, and the lists of
+	all entities.
+
+	One tic:				idGameLocal::RunFrame
+	Map start:				InitFromNewMap, MapPopulate, SpawnMapEntities. Savegame: InitFromSaveGame, SaveGame
+	Spawning from code:		SpawnEntityDef, SpawnEntityType
+	Explosions:				RadiusDamage, RadiusPush
+	New manager of ours:	clear it in MapShutdown and MapClear, run it in RunFrame, save it in SaveGame
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "idlib/Timer.h"

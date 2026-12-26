@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What the posix code offers to the platform's own main.cpp.
+
+===============================================================================
+*/
+
 #ifndef __SYS_POSIX__
 #define __SYS_POSIX__
 

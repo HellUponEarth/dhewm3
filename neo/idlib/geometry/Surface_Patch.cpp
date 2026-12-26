@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Curved surfaces of the maps, divided into triangles until they are smooth enough.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/geometry/Surface_Patch.h"

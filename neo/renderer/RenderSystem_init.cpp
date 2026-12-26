@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Startup of the renderer, its cvars and its console commands.
+
+	New renderer cvar:		here if several files read it, with an extern in tr_local.h; else in the file that uses it
+	Commands:				R_InitCommands. Video modes: r_vidModes
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Licensee.h"

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Console commands, and the text buffer they wait in. Everything typed, bound to a key, in a .cfg or on the command
+	line comes through ExecuteTokenizedString.
+
+	New command:			cmdSystem->AddCommand in your system's Init()
+	Commands of the game:	idGameLocal::InitConsoleCommands in game/gamesys/SysCmds.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/StrList.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports

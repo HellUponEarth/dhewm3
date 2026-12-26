@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Exports Maya files to md5 with the MayaImport DLL (Windows only, needs Maya).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "MayaImport/maya_main.h"

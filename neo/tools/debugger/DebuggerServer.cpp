@@ -28,7 +28,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
 
+	The game's side of the script debugger: stops scripts at breakpoints and answers questions. CheckBreakpoints is called for
+	each statement by the game's interpreter while a debugger is connected.
+
+===============================================================================
+*/
 
 #include "DebuggerServer.h"
 #include "debugger_common.h"

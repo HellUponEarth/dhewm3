@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cuts areas at ledges, so that a monster knows where it can fall.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/aas/AASBuild_local.h"

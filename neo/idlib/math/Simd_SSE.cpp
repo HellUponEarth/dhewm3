@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The vector functions for SSE: first those for every compiler, then the ones in 32 bit assembly.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/DrawVert.h"
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Pitch, yaw and roll in degrees, and their way to matrices, quaternions and directions.
+
+===============================================================================
+*/
+
 #include <float.h>
 
 #include "sys/platform.h"

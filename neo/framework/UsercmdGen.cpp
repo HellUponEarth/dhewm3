@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Turns keys, mouse and gamepad into one usercmd_t per game tic. That small struct is all the player code gets to see.
+
+	New game action:		userCmdStrings, then the usercmdButton_t or impulse it sets, then idPlayer::PerformImpulse
+	Mouse feel:				MouseMove. Gamepad feel: JoystickMove
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Vector.h"
 #include "idlib/Lib.h"

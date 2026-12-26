@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The server's side of a network game: challenges, logins, one snapshot per client, reliable messages, pure server
+	checks and rcon.
+
+	New connection:			ProcessChallengeMessage, ProcessConnectMessage
+	What clients get:		SendSnapshotToClient asks the game with ServerWriteSnapshot
+	Everything from the network is hostile until checked: ReadBits returns -1 at the end of a message.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Session_local.h"

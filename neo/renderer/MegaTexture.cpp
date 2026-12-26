@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	id's first MegaTexture: one huge texture stored in tiles, of which rings around the viewer are kept loaded.
+	The newer way is VirtualTexture.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"

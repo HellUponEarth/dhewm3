@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads and writes .aas files. Raise AAS_FILEVERSION when the format changes, every map must then be compiled again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/DeclEntityDef.h"

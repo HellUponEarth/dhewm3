@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAASLocal and its routing cache.
+
+===============================================================================
+*/
+
 #ifndef __AAS_LOCAL_H__
 #define __AAS_LOCAL_H__
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Brushes while they are cut up by the tree.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"

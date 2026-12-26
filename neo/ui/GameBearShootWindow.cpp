@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The "Bear Shoot" arcade game on the machines in Doom 3's map.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session_local.h"
 #include "sound/sound.h"

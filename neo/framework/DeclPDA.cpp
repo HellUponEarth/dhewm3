@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The PDA content: idDeclPDA is a person's PDA, which lists idDeclEmail, idDeclAudio and idDeclVideo entries.
+	Which of them the player owns is in game/Player.cpp (GivePDA).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/StrList.h"
 #include "framework/Common.h"

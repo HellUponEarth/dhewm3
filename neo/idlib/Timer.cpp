@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Measures time for profiling.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lib.h"
 #include "framework/Common.h"

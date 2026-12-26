@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The icon over a player's head in multiplayer (lagging, chatting).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 

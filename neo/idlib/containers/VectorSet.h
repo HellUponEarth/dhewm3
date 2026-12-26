@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A list of vectors that finds an equal one, within an epsilon, instead of adding it again.
+
+===============================================================================
+*/
+
 #ifndef __VECTORSET_H__
 #define __VECTORSET_H__
 

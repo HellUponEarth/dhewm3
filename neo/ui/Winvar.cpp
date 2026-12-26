@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Window variables: values that a script, a register or the GUI's state can change.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "ui/Window.h"
 #include "ui/UserInterfaceLocal.h"

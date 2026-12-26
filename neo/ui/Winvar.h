@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A type for each kind of window variable. "gui::name" ties one to the GUI's state dictionary.
+
+===============================================================================
+*/
+
 #ifndef __WINVAR_H__
 #define __WINVAR_H__
 

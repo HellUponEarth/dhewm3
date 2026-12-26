@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Entry points of the editors id built into the engine. The editors are gone, edit_stub.cpp answers for them.
+
+===============================================================================
+*/
+
 #ifndef __EDIT_PUBLIC_H__
 #define __EDIT_PUBLIC_H__
 

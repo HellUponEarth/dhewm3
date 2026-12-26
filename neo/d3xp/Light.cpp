@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idLight: a light in the map, with levels, fades, breaking lamps and the model that goes with it.
+
+	Spawn args to a light:	idGameEdit::ParseSpawnArgsToRenderLight
+	On, off, broken:		SetLightLevel, BecomeBroken
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 

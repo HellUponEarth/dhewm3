@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Collects the 2D drawing of a frame (menu, HUD, console) in one vertex list and makes draw surfaces of it, either full
+	screen or on a surface in the world (EmitToCurrentView).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DemoFile.h"
 #include "renderer/tr_local.h"

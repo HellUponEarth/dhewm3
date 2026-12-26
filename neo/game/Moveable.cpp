@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loose objects with rigid body physics: idMoveable, idBarrel, idExplodingBarrel.
+
+	How it reacts:			Collide. Weight and bounce: "density", "friction" and "bouncyness" keys in its def
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 

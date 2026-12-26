@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads the parameter file of a video: which pictures, how fast, what quality.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/roqvq/roqParam.h"

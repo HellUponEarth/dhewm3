@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI: a monster's senses, movement and attacks. What it decides is in its script (script/ai_monster_*.script), what
+	the script can ask and do is in AI_events.cpp.
+
+	Every tic:				idAI::Think
+	Walking:				AnimMove, SlideMove, FlyMove, MoveToEnemy. Turning: Turn
+	Finding the way:		PathToGoal, and FindPathAroundObstacles in AI_pathing.cpp
+	Attacks:				LaunchProjectile, AttackMelee, DirectDamage. Hurt and killed: Pain, Killed
+	New monster:			mostly def and script. A class only if idAI can't do it, see AI_Vagary.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 #include "framework/DeclEntityDef.h"

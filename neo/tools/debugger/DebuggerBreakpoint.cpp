@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	A place in a script where the game should stop.
+
+===============================================================================
+*/
+
 #include "debugger_common.h"
 
 #include "DebuggerBreakpoint.h"

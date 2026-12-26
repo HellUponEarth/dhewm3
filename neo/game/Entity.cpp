@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idEntity: everything that can be in a map. Spawn args, the model it shows, sounds, binding to another entity, damage,
+	script object, and the signals and events a script can use on any entity.
+
+	New entity class:		derive from this, CLASS_DECLARATION with its events, Spawn, Save, Restore, and an entityDef
+							whose "spawnclass" names it
+	Every tic:				idEntity::Think. It is only called while BecomeActive( TH_THINK ) holds
+	Show it:				UpdateVisuals, Present. Binding: Bind, BindToJoint
+	New event for scripts:	an idEventDef here and the same name in script/doom_events.script
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/LangDict.h"

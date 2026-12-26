@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	runAAS: makes the .aas files the monsters find their way with (game/ai/AAS.cpp).
+
+	The steps in order:		idAASBuild::Build
+	Size of a monster:		aas entityDefs in the def files, read by idAASSettings::FromDict
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/Game.h"

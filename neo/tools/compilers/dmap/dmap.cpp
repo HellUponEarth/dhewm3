@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	dmap: compiles a .map to the .proc the renderer draws and the .cm the collision uses.
+
+	The steps in order:		ProcessModel, ProcessModels. Options: ParseOptions
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "tools/compilers/dmap/dmap.h"
 

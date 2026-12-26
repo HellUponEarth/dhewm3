@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWinding, a convex polygon that is cut by planes. idFixedWinding does it without the heap.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Pluecker.h"
 #include "framework/Common.h"

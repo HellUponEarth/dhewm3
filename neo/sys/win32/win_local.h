@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	State and functions shared by the Windows files.
+
+===============================================================================
+*/
+
 #ifndef __WIN_LOCAL_H__
 #define __WIN_LOCAL_H__
 

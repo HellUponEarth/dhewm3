@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A small bar graph on screen for numbers that change every frame.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Player.h"
 #include "Game_local.h"

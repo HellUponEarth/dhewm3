@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Finds how to get from an area to its neighbours: walking, a step, a barrier jump, a ledge to walk off, swimming, flying.
+	New way to move: a Reachability_ function here, a TFL_ flag, and what the monster does with it in game/ai/AI.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/aas/AASReach.h"

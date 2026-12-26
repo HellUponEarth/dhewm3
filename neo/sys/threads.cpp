@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Threads and critical sections over SDL. For work that should spread over the cores use framework/JobSystem.h.
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"

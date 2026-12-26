@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Compiles the script language to statements (statement_t) for the interpreter, in one pass.
+
+	New operator:			idCompiler::opcodes and its OP_ value, then the case in idInterpreter::Execute
+	New statement:			ParseStatement. Expressions: GetExpression, GetTerm
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Timer.h"
 #include "framework/FileSystem.h"

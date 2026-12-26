@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idImageManager: finds or loads an image by name, makes the built-in ones (_white, _flat, _currentRender...) and holds
+	the image_ cvars.
+
+	New built-in image:		an R_...Image function and an ImageFromFunction line in idImageManager::Init
+	Level load:				BeginLevelLoad, EndLevelLoad
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Session.h"

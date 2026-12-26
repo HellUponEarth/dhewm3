@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Plays animations on a model and blends them into one pose.
+
+	New frame command:		frameCommandType_t in Anim.h, then idAnim::AddFrameCommand and CallFrameCommands
+	The pose of a frame:	idAnimator::CreateFrame. One joint moved by code: SetJointPos, SetJointAxis
+	Playing:				PlayAnim, CycleAnim
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/BinSearch.h"
 #include "idlib/geometry/JointTransform.h"

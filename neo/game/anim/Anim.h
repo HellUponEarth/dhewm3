@@ -25,6 +25,16 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The animation system: idMD5Anim (file) - idAnim (what a model def makes of it, with frame commands) - idAnimBlend (one
+	playing) - idAnimator (all that play on one entity).
+
+===============================================================================
+*/
+
 #ifndef __ANIM_H__
 #define __ANIM_H__
 

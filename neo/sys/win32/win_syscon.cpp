@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The separate console window, seen at startup, on fatal errors and by the dedicated server.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "framework/Common.h"

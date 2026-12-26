@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal and the globals of the game library: gameLocal, animationLib, and the engine interfaces the game was given.
+
+===============================================================================
+*/
+
 #ifndef __GAME_LOCAL_H__
 #define	__GAME_LOCAL_H__
 

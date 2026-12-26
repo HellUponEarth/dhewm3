@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Hands the system's events (keys, mouse, console text) to the session in the order they came, and can write them to a
+	journal and play them back (com_journal), which repeats a bug exactly.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/KeyInput.h"

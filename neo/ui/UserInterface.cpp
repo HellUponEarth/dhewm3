@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A loaded .gui file and the manager that keeps them. This is what the engine and the game call.
+
+	Events in:				idUserInterfaceLocal::HandleEvent
+	Values in:				SetStateString and the like set the gui:: variables
+	Drawing:				Redraw. Commands back to the game: Activate and the result of HandleEvent
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/CrashReport.h"	// Code Modification - Crash Reports
 #include "framework/FileSystem.h"

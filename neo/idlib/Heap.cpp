@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Doom 3's own allocator behind Mem_Alloc: small, medium and large blocks. Newer code with a clear lifetime should use
+	framework/MemorySystem.h.
+
+	Who uses the memory:	build with ID_DEBUG_MEMORY, then the memoryDump command
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 

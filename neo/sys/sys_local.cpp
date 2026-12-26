@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idSysLocal, the system functions as an object the game library can call.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/KeyInput.h"
 

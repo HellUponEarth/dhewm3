@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Lines in Pluecker coordinates. The sign of one product tells on which side two lines pass, which is what the collision
+	code needs for edges.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Plane.h"
 #include "idlib/Str.h"

@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The drop down console: input line, scroll back, notify lines and the FPS and memory overlays.
+
+	What is drawn on top of the game:	idConsoleLocal::Draw, SCR_DrawFPS, SCR_DrawMemoryUsage
+	Keys inside the console:			idConsoleLocal::KeyDownEvent
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Vector.h"
 #include "framework/async/AsyncNetwork.h"

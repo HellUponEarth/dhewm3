@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPlayer and idInventory: the marine.
+
+	Every tic:				idPlayer::Think
+	Movement:				physics/Physics_Player.cpp, speeds: AdjustSpeed and the pm_ cvars
+	Damage and armor:		CalcDamagePoints, Damage. Dying: Killed
+	Weapons:				SelectWeapon, UpdateWeapon, Weapon.cpp
+	Key presses:			PerformImpulse (one press), usercmd.buttons (held)
+	View:					CalculateViewWeaponPos, CalculateFirstPersonView, GetViewPos
+	HUD:					UpdateHudStats, UpdateHudWeapon, DrawHUD. PDA: UpdatePDAInfo, GivePDA
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"

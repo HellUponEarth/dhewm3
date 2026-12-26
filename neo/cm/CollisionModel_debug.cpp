@@ -29,6 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Draws collision models (g_showCollisionModels in the game) and compares traces for speed and errors.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

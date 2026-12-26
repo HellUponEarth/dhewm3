@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Windows: files, paths, clipboard, DLLs, the precise clock and the entry point.
+
+	Where games and saves are found:	Sys_GetPath
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/CmdArgs.h"
 #include "framework/async/AsyncNetwork.h"

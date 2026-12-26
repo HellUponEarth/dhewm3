@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Short range paths inside the areas: WalkPathToGoal and FlyPathToGoal find the furthest point that can be reached in a
+	straight line, SortWallEdges prepares the walls for steering (AI_pathing.cpp).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 

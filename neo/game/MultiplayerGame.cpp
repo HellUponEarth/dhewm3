@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Rules of the multiplayer modes: game states from warm up to review, scores, teams, votes, chat and the scoreboard.
+
+	Game state:				idMultiplayerGame::Run, NewState. A kill: PlayerDeath
+	New rule:				its si_ cvar in gamesys/SysCvar.cpp, then the limit checks in Run
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/BitMsg.h"
 #include "idlib/Str.h"

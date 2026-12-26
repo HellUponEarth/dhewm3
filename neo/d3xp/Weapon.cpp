@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWeapon: the view weapon and its model in the world. When it fires and reloads is up to its script in the pk4
+	(script/weapon_*.script), this is what the script can use.
+
+	Bullets and shells:		Event_LaunchProjectiles, Event_EjectBrass. Fists and chainsaw: Event_Melee
+	Ammo:					AmmoAvailable, UseAmmo. Drawing: PresentWeapon
+	Lights and flashes:		MuzzleFlashLight, UpdateFlashPosition
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"

@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWindow, the windowDef and base of every other window: parsing, scripts, events and drawing.
+
+	New window type:		derive from idWindow, then a line in the table of AllocWindow
+	New window variable:	GetWinVarByName and RegisterVars
+	Events (onTime...):		ScriptNames, RunScript
+	Expressions:			ParseExpression, EvaluateRegisters
+	Drawing:				Redraw, DrawBackground
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/HashTable.h"
 #include "framework/UsercmdGen.h"

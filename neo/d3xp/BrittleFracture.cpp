@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Glass that breaks: a flat brush cut into shards that hang on each other and fall when hit.
+
+	Hit:					idBrittleFracture::ProjectDecal, Shatter, DropShard
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "renderer/ModelManager.h"

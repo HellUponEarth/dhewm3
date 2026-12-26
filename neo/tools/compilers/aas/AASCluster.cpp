@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Groups areas into clusters between doors and other narrow places, which keeps the routing caches small.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "tools/compilers/aas/AASFile_local.h"
 

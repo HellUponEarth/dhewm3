@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	.prt files: a particle system is a list of idParticleStage, each with its own shape, speed, colour and material.
+
+	Where a particle is at a time:	ParticleOrigin, ParticleVerts
+	New stage key:					ParseParticleStage, WriteStage
+	Who draws them:					renderer/Model_prt.cpp for models, game/SmokeParticles.cpp for smoke
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/DrawVert.h"
 #include "framework/File.h"

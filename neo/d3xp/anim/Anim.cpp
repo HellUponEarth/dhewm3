@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idMD5Anim: one .md5anim file, the pose of a skeleton over time. idAnimManager keeps each file once.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/math/Quat.h"

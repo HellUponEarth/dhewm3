@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	View frustum: culling, and the bounds of one volume projected into another (shadows).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
 

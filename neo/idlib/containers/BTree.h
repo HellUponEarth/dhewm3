@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Balanced tree, sorted by a key. The heap finds free blocks of a size with it.
+
+===============================================================================
+*/
+
 #ifndef __BTREE_H__
 #define __BTREE_H__
 

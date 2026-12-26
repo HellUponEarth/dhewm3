@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Convex brushes: splitting, chopping overlaps, merging, and growing them by the size of a monster.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/MapFile.h"
 #include "framework/Common.h"

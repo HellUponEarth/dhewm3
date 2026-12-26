@@ -25,4 +25,13 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The build number. Savegames and network games carry it, see SAVEGAME_VERSION in Licensee.h before you raise it.
+
+===============================================================================
+*/
+
 const int BUILD_NUMBER = 1305;

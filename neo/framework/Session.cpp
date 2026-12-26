@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The session ties the game, the menu, the two worlds (render and sound) and demos together, and decides what is on
+	screen.
+
+	Loading a level:		idSessionLocal::ExecuteMapChange
+	Savegames:				SaveGame, LoadGame
+	One game tic:			RunGameTic
+	What gets drawn:		idSessionLocal::Draw
+	Menu commands:			Session_menu.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"

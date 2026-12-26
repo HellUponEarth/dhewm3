@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	SDL events in, engine events (sysEvent_t) out: keyboard, mouse, gamepad and window.
+
+	New key or button:		the tables that map SDL keys to K_ values, and keyNum_t in framework/KeyInput.h
+	Mouse grab:				handleMouseGrab. One event: Sys_GetEvent
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"

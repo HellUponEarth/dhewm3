@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Picks the fastest idSIMDProcessor for this machine. testSIMD compares every function with the generic one.
+
+	New function:			add it to Simd.h, write it in Simd_Generic.cpp, then a faster one where it pays
+
+===============================================================================
+*/
+
 #if MACOS_X
 #include <stdlib.h>
 #include <unistd.h>			// this is for sleep()

@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Matrices from 2x2 to 6x6, and idMatX of any size with its decompositions (LU, LDLT, QR, SVD, eigenvalues).
+
+	idMat3 holds rows: mat[0] is the forward axis, and vector * matrix turns local into world.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
 #include "idlib/math/Math.h"

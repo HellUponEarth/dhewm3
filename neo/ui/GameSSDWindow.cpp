@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The "Super Space Defender" arcade game: SSDEntity and its children are the asteroids, astronauts and shots.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session_local.h"
 #include "sound/sound.h"

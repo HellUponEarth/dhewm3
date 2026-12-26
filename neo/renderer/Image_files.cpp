@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads picture files from the pk4s: TGA, JPG, BMP, PCX, and the six sides of a cube map. New format: a Load function and
+	a case in R_LoadImage.
+
+===============================================================================
+*/
+
 // DG: replace libjpeg with stb_image.h because it causes fewer headaches
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR

@@ -1,3 +1,11 @@
+/*
+===============================================================================
+
+	Runs Dear ImGui inside the engine: start and shutdown, frames, input and which windows are open.
+	New window: add it to the D3ImGuiWindow enum and open it with D3::ImGuiHooks::OpenWindow.
+
+===============================================================================
+*/
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 

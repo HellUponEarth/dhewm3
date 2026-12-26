@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Starts the client or server and holds what both share: the net_ cvars, user command packing and the checks of what
+	comes in from outside (SanitizeCommandArg, IsSafeDownloadPath). Use those for any new network code.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Console.h"

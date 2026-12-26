@@ -1,3 +1,11 @@
+/*
+===============================================================================
+
+	MD4 checksum, for pure servers and file checks. Not safe against forgery.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/hashing/MD4.h"

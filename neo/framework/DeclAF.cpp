@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Articulated figures (ragdolls) as written in .af files: bodies, constraints and their limits. This only reads and
+	writes the text. The simulation is game/physics/Physics_AF.cpp, the link to a model is game/AF.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/geometry/TraceModel.h"

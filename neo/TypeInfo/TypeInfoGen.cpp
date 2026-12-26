@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads the game's source and writes down every class, member and enum. gamesys/TypeInfo.cpp uses the result.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "TypeInfo/TypeInfoGen.h"

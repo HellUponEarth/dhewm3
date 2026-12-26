@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Last in, first out, with the link inside the elements.
+
+===============================================================================
+*/
+
 #ifndef __STACK_H__
 #define __STACK_H__
 

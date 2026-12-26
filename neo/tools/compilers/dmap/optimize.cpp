@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Makes as few triangles as possible out of flat surfaces: all edges between the vertices of a plane are sorted by length,
+	the shortest that cross no other are kept. OptimizeGroupList is the entry.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 //#pragma optimize( "", off )

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The commands that the main menu's .gui files send to the engine.
+
+	New menu command:		add the word to HandleMainMenuCommands and send it from the .gui with: set "cmd" "word"
+	What the menu shows:	SetMainMenuGuiVars
+	In game menu:			HandleInGameCommands. Message boxes: MessageBox
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"

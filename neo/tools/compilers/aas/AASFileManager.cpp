@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loads .aas files for the game.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "tools/compilers/aas/AASFileManager.h"
 

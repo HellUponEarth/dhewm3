@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The client's side of a network game: finding and joining a server, the clock, sending user commands and reading
+	snapshots.
+
+	Life of a connection:	ConnectToServer, SetupConnection, ProcessUnreliableServerMessage, RunFrame
+	Everything from the network is hostile until checked: ReadBits returns -1 at the end of a message.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"

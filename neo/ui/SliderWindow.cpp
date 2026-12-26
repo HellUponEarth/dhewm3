@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	sliderDef: a value set by dragging, and the scroll bars of lists and text fields.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/KeyInput.h"
 #include "ui/DeviceContext.h"

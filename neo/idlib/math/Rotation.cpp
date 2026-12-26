@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A rotation around an axis through any point, in degrees.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Angles.h"
 #include "idlib/math/Quat.h"

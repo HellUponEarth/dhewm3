@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Turns Ogg Vorbis and ADPCM samples into 16 bit PCM. The Ogg part is stb_vorbis. New format: another case here and in
+	idSoundSample::Load.
+
+===============================================================================
+*/
+
 #if D3_IS_BIG_ENDIAN
   #define STB_VORBIS_BIG_ENDIAN
 #endif

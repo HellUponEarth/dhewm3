@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	target_ entities do one thing when triggered: end the level, set a light, give an item, fade, change a gui...
+	New one: derive from idTarget and do the work in Event_Activate.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "renderer/ModelManager.h"

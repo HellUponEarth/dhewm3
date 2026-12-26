@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idTraceModel: the simple convex shapes that collision detection can move (box, cylinder, cone, bone, polygon...), with
+	their mass and inertia. New shape: a Setup function, a TRM_ type and a case in idClipModel.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 

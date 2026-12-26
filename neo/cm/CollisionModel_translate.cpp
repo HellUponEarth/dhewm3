@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Traces a trace model along a straight line: vertices against polygons, edges against edges (Pluecker coordinates),
+	polygons against vertices. idCollisionModelManagerLocal::Translation is the entry.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

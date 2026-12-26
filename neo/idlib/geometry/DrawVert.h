@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The vertex of all models: position, texture coordinate, normal, two tangents, colour. The shaders and the vertex layout of
+	the renderer know its size and order.
+
+===============================================================================
+*/
+
 #ifndef __DRAWVERT_H__
 #define __DRAWVERT_H__
 

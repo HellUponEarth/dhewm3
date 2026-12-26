@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Compile time switches for the whole engine. Prefer a cvar for anything a player may want to change;
+	this file is for code that must not be in the executable at all.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Preprocessor settings for compiling different versions.
 
 ===============================================================================

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A script thread, and the functions of "sys." that belong to no entity.
+
+	New sys function:		an idEventDef at the top, an EVENT line, the Event_ function, and its name in
+							script/doom_events.script
+	Waiting:				WaitMS, WaitFrame, Event_WaitFor
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "game/gamesys/SysCvar.h"

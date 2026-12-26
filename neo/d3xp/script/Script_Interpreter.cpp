@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Runs compiled statements for one thread: its own stack, calls, and events on entities. A thread that never waits is
+	stopped after a number of statements.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Compiler.h"

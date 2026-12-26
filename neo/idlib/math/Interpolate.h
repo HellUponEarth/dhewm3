@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A value that goes from one to another in a time, with or without easing in and out.
+
+===============================================================================
+*/
+
 #ifndef __MATH_INTERPOLATE_H__
 #define __MATH_INTERPOLATE_H__
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI, its move commands and states, and idCombatNode.
+
+===============================================================================
+*/
+
 #ifndef __AI_H__
 #define __AI_H__
 

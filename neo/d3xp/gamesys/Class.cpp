@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClass, the base of all game objects, gives C++ what the maps and scripts need: types by name, and events that can be
+	called by name or posted for later.
+
+	Events:					PostEventMS (later), ProcessEvent (now), CancelEvents
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"

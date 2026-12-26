@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Area awareness system, the monsters' map: the .aas file cuts the space a monster of one size can stand in into areas
+	and lists how to get from one to the next. This is the class the game uses, tools/compilers/aas makes the files.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Common.h"
 #include "tools/compilers/aas/AASFileManager.h"

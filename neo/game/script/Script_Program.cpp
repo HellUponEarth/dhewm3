@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Everything that was compiled: types, variables, functions, statements. idProgram::Startup compiles script/doom_main.script,
+	which includes all the others.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/MD4.h"
 #include "framework/FileSystem.h"

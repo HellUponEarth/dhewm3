@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The compressors behind idCompressor: run length, Huffman, arithmetic, LZSS and LZW, all working on bit streams.
+	Network messages and demos use them. New one: derive from idCompressor_BitStream and add an Alloc function.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "framework/Compressor.h"

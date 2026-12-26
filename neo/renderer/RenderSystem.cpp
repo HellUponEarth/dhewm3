@@ -25,6 +25,18 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The front door of the renderer: a frame between BeginFrame and EndFrame, 2D drawing, and the command list that is
+	handed to the back end.
+
+	Follow a frame:			EndFrame -> R_IssueRenderCommands -> RB_VK_ExecuteBackEndCommands (Vulkan/vk_backend.cpp)
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/List.h"
 #include "framework/EventLoop.h"

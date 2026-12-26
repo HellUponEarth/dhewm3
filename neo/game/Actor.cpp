@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idActor: what the player and the monsters share. Animation states run by script, head and body, health, damage by body
+	part, eyes, attachments and turning into a ragdoll.
+
+	Taking damage:			idActor::Damage, SetupDamageGroups, GetDamageForLocation
+	Dying:					Killed in the child class, StartRagdoll, Gib
+	Animation states:		idAnimState, SetAnimState, UpdateAnimState. The states are script functions
+	Functions for scripts:	the AI_ events at the top
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"

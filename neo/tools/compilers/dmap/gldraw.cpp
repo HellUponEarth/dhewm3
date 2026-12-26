@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Stubs. dmap once could draw what it was doing in a window.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "tools/compilers/dmap/dmap.h"
 

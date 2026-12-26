@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Vectors of 2 to 6 floats, idVecX of any length, and polar coordinates (idPolar3).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Angles.h"
 #include "idlib/math/Matrix.h"

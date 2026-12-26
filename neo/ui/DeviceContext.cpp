@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Draws for the GUIs: text, rectangles, borders, materials and the cursor, all in 640x480 units.
+
+	Widescreen and scaling:	SetMenuScaleFix, AdjustCoords
+	Clipping:				ClippedCoords. Fonts: SetupFonts, SetFontByScale
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/DrawVert.h"
 

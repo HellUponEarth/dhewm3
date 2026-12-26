@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idSoundSystemLocal owns the OpenAL device, the sources and the sample cache.
+
+	Startup and device:		Init, InitHW
+	Once per frame:			AsyncUpdate...
+	New sound cvar:			the s_ list at the top
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "sound/snd_local.h"

@@ -29,6 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	What a point or a trace model is inside of (solid, water, trigger...).
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Trace model vs. polygonal model collision detection.
 
 ===============================================================================

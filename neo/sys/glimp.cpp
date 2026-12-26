@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Creates the window with SDL and hands it to the Vulkan renderer. The names are still those of the OpenGL days.
+
+	Window, fullscreen, display:	GLimp_Init, GLimp_SetScreenParms
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)

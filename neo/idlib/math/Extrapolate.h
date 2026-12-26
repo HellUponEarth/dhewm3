@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A value that goes on from a start with a speed, with or without speeding up. Movers send this over the network.
+
+===============================================================================
+*/
+
 #ifndef __MATH_EXTRAPOLATE_H__
 #define __MATH_EXTRAPOLATE_H__
 

@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Startup, shutdown and the main loop. idCommonLocal::Init brings up every system in order, idCommonLocal::Frame runs
+	once per displayed frame, idCommonLocal::Async runs the 60 Hz clock.
+
+	Follow a frame:			idCommonLocal::Frame -> idSessionLocal::Frame -> idGameLocal::RunFrame -> UpdateScreen
+	New engine system:		add it to InitGame, in the place its dependencies allow, and to ShutdownGame
+	Messages and errors:	VPrintf, Error (drops to the menu), FatalError (quits)
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)

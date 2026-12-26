@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idParser: a lexer with a C like preprocessor (#include, #define, #if). Used for scripts, GUIs and .def files.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lib.h"
 #include "framework/Common.h"

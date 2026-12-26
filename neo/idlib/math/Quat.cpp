@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Quaternions, and idCQuat without the w to save space.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Angles.h"
 #include "idlib/math/Matrix.h"

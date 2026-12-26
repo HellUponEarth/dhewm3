@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A sound emitter is a place in the world that plays sounds on several channels.
+
+	Starting a sound:		idSoundEmitterLocal::StartSound
+	Fades:					idSoundFade. Slow motion sound: idSlowChannel
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/RenderWorld.h"

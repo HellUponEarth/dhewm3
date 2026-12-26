@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The text of a script and which of its lines hold code.
+
+===============================================================================
+*/
+
 #include "debugger_common.h"
 
 #include "DebuggerScript.h"

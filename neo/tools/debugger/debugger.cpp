@@ -26,7 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
 
+	Starts and stops the script debugger's server. The debugger itself was a Windows program inside the engine that is gone.
+	The one of another dhewm3 can still connect (com_enableDebuggerServer).
+
+===============================================================================
+*/
 
 #include "DebuggerServer.h"
 #include "debugger_common.h"
