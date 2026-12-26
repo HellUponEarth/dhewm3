@@ -478,6 +478,12 @@ static void VK_DecalSortPass( nvrhi::ICommandList *cmd, void * ) {
 		rays.indexes = vkdv.world.indexes->getGpuVirtualAddress();
 		rays.restVertices = vkdv.restBuffer->getGpuVirtualAddress();
 		cmd->writeBuffer( vkdv.rayBuffer, &rays, sizeof( rays ) );
+		// NVRHI can't see what is read through an address, so it has to be told that the writing ends here
+		nvrhi::IBuffer *read[6] = { vkdv.rayBuffer, vkdv.volumeBuffer, vkdv.materialBuffer, vkdv.restBuffer, vkdv.world.blocks, vkdv.world.indexes };
+		for ( int i = 0; i < 6; i++ ) {
+			cmd->setBufferState( read[i], nvrhi::ResourceStates::ShaderResource );
+		}
+		cmd->commitBarriers();
 	}
 }
 
