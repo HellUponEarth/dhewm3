@@ -743,7 +743,6 @@ int								VK_Scene_NumTransmittingDecals( void );	// Code Modification - Decal 
 // End of Code Modification - Joined Decals
 const std::vector<vkGpuGeometry_t> &	VK_Scene_GeometryTable( void );
 const std::vector<vkGpuInstance_t> &	VK_Scene_InstanceTable( void );
-const std::vector<vkGpuSurface_t> &		VK_Scene_SurfaceTable( void );		// one for each of these instances
 bool					VK_Scene_HasScreens( void );	// Code Modification - Glowing Screens
 const viewEntity_t *	VK_Scene_InstanceSpace( int instance );	// Code Modification - Quake 4 Vulkan
 // End of Code Modification - Vulkan Renderer Stage 4

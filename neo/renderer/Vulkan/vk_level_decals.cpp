@@ -23,15 +23,16 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 // The level's own decals by number (renderer/LevelDecals.h): grime, edge wear, signs.
 //
-//  1. decal_id.frag		each piece in view writes its number into a texture of one byte per pixel
+//  1. decal_id.frag		each piece in view writes its number into one of the four bytes that each pixel has
 //  2. decals_level.comp	each pixel with a number looks up the piece in a table, samples its textures and changes the G-buffer
 //
 // Drawn as a mesh (decal.frag) a decal blends four targets of 28 bytes per pixel together, which then all have to go into the
-// G-buffer. Here it is one byte, and the textures are read once per pixel. What can't have a number is left to the meshes,
-// which are drawn over it. Memory: 2 MB at 1080p.
+// G-buffer. Here it is one byte, and textures are read only for what is seen. What can't have a number is left to the meshes,
+// which are drawn over it. Memory: 8 MB at 1080p.
 
 #include <nvrhi/nvrhi.h>
 #include <nvrhi/utils.h>
+#include <algorithm>
 #include <vector>
 
 #include "sys/platform.h"
@@ -41,7 +42,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/Vulkan/vk_local.h"
 
 idCVar r_decalLevelIds( "r_decalLevelIds", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
-	"r_decalVolumes: the level's own decals are drawn through a buffer of one byte per pixel, 0 = as meshes that are blended together" );
+	"r_decalVolumes: the level's own decals are drawn through one byte per pixel and layer, 0 = as meshes that are blended together" );
 extern idCVar r_vkShowDecalBlocks;
 
 const int MAX_NUMBERS			= 254;		// of a byte: 0 is no decal, 255 stays free
@@ -63,7 +64,7 @@ typedef struct {
 	bool							initialized;
 	nvrhi::BindingLayoutHandle		layout;
 	nvrhi::ShaderHandle				vs, ps;
-	nvrhi::GraphicsPipelineHandle	idPipeline;
+	nvrhi::GraphicsPipelineHandle	idPipelines[LEVEL_DECAL_LAYERS];	// each writes one of the bytes
 	nvrhi::ComputePipelineHandle	applyPipeline;
 	nvrhi::TextureHandle			ids;
 	nvrhi::FramebufferHandle		framebuffer;
@@ -73,6 +74,7 @@ typedef struct {
 	// the view
 	vkLevelDecalTable_t				table;
 	std::vector<vkDecalDraw_t>		draws;		// the number of each is its place + 1
+	std::vector<int>				layers;		// of the draws
 	vkDecalParms_t					parms;
 	int								renderWidth, renderHeight;
 } vkLevelDecals_t;
@@ -131,7 +133,7 @@ static bool VK_LevelDecalTargets( void ) {
 	nvrhi::TextureDesc desc;
 	desc.width = vkr.width;
 	desc.height = vkr.height;
-	desc.format = nvrhi::Format::R8_UINT;
+	desc.format = nvrhi::Format::RGBA8_UINT;
 	desc.isRenderTarget = true;
 	desc.debugName = "decal numbers";
 	desc.initialState = nvrhi::ResourceStates::ShaderResource;
@@ -142,40 +144,52 @@ static bool VK_LevelDecalTargets( void ) {
 		return false;
 	}
 	vkld.framebuffer = vkr.device->createFramebuffer( nvrhi::FramebufferDesc().addColorAttachment( vkld.ids ) );
-	if ( !vkld.idPipeline ) {
+	for ( int i = 0; i < LEVEL_DECAL_LAYERS && !vkld.idPipelines[i]; i++ ) {
 		nvrhi::GraphicsPipelineDesc pd;
 		pd.VS = vkld.vs;
 		pd.PS = vkld.ps;
 		pd.primType = nvrhi::PrimitiveType::TriangleList;
 		pd.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 		pd.renderState.rasterState.setCullNone();
+		pd.renderState.blendState.targets[0].setColorWriteMask( (nvrhi::ColorMask)( 1 << i ) );
 		pd.bindingLayouts = { VK_Material_Layout(), VK_BindlessLayout() };
-		vkld.idPipeline = vkr.device->createGraphicsPipeline( pd, vkld.framebuffer->getFramebufferInfo() );
+		vkld.idPipelines[i] = vkr.device->createGraphicsPipeline( pd, vkld.framebuffer->getFramebufferInfo() );
+		if ( !vkld.idPipelines[i] ) {
+			return false;
+		}
 	}
 	nvrhi::BindingSetDesc set;
 	set.addItem( nvrhi::BindingSetItem::Texture_SRV( LEVEL_BUFFERS, vkld.ids ) );
 	set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( LEVEL_BUFFERS + 1, vkld.tableBuffer ) );
 	vkld.set = vkr.device->createBindingSet( set, vkld.layout );
-	return vkld.idPipeline && vkld.set;
+	return vkld.set != nullptr;
 }
 
 static void VK_LevelDecalPass( nvrhi::ICommandList *cmd, void * ) {
 	cmd->writeBuffer( vkld.tableBuffer, &vkld.table, offsetof( vkLevelDecalTable_t, decals ) + ( 1 + vkld.draws.size() ) * sizeof( vkLevelDecal_t ) );
 	cmd->clearTextureUInt( vkld.ids, nvrhi::AllSubresources, 0 );
 	nvrhi::GraphicsState state;
-	state.pipeline = vkld.idPipeline;
 	state.framebuffer = vkld.framebuffer;
 	state.viewport.addViewportAndScissorRect( nvrhi::Viewport( (float)vkld.renderWidth, (float)vkld.renderHeight ) );
 	state.bindings = { VK_Material_Set(), VK_BindlessTable() };
-	cmd->setGraphicsState( state );
 	// the layout is the material passes', and all of its block has to be set
 	std::vector<byte> block( VK_Material_PushBytes(), 0 );
-	for ( size_t i = 0; i < vkld.draws.size(); i++ ) {
-		vkld.parms.instance = vkld.draws[i].instance;
-		vkld.parms.join = (uint32_t)i + 1;
-		memcpy( block.data(), &vkld.parms, sizeof( vkld.parms ) );
-		cmd->setPushConstants( block.data(), block.size() );
-		cmd->draw( nvrhi::DrawArguments().setStartVertexLocation( vkld.draws[i].firstIndex ).setVertexCount( vkld.draws[i].numIndexes ) );
+	for ( int layer = 0; layer < LEVEL_DECAL_LAYERS; layer++ ) {
+		if ( std::find( vkld.layers.begin(), vkld.layers.end(), layer ) == vkld.layers.end() ) {
+			continue;
+		}
+		state.pipeline = vkld.idPipelines[layer];
+		cmd->setGraphicsState( state );
+		for ( size_t i = 0; i < vkld.draws.size(); i++ ) {
+			if ( vkld.layers[i] != layer ) {
+				continue;
+			}
+			vkld.parms.instance = vkld.draws[i].instance;
+			vkld.parms.join = (uint32_t)i + 1;
+			memcpy( block.data(), &vkld.parms, sizeof( vkld.parms ) );
+			cmd->setPushConstants( block.data(), block.size() );
+			cmd->draw( nvrhi::DrawArguments().setStartVertexLocation( vkld.draws[i].firstIndex ).setVertexCount( vkld.draws[i].numIndexes ) );
+		}
 	}
 
 	nvrhi::ComputeState cs;
@@ -218,6 +232,7 @@ out of view.
 */
 void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms, std::vector<vkDecalDraw_t> &draws, size_t numStacked ) {
 	vkld.draws.clear();
+	vkld.layers.clear();
 	if ( !vkld.initialized || numStacked == 0 || !r_decalLevelIds.GetBool() || !idDecalVolumes::Enabled() || !view->renderWorld ) {
 		return;
 	}
@@ -237,18 +252,18 @@ void VK_LevelDecals_AddPass( const viewDef_t *view, const vkDecalParms_t &parms,
 			rest.push_back( draw );
 			continue;
 		}
-		const bool colored = ( VK_Scene_SurfaceTable()[draw.instance].flags & ( VK_SURFACE_VERTEX_COLOR | VK_SURFACE_INVERSE_VERTEX_COLOR ) ) != 0;
 		for ( int p = 0; p < numPieces; p++ ) {
 			const levelDecalPiece_t &piece = pieces[p];
 			if ( !VK_LevelDecalVisible( view, piece.bounds ) ) {
 				continue;
 			}
-			if ( !piece.numbered || colored || vkld.draws.size() >= (size_t)MAX_NUMBERS ) {
+			if ( piece.layer < 0 || vkld.draws.size() >= (size_t)MAX_NUMBERS ) {
 				VK_AddDecalRun( rest, draw.instance, piece.firstIndex, piece.numIndexes );
 				continue;
 			}
 			const vkDecalDraw_t numbered = { draw.instance, (uint32_t)piece.firstIndex, (uint32_t)piece.numIndexes };
 			vkld.draws.push_back( numbered );
+			vkld.layers.push_back( piece.layer );
 			vkLevelDecal_t &d = vkld.table.decals[vkld.draws.size()];
 			memcpy( d.s, piece.s, sizeof( d.s ) );
 			memcpy( d.t, piece.t, sizeof( d.t ) );

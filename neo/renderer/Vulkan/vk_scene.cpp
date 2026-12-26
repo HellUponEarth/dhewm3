@@ -2228,7 +2228,7 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		if ( out.roughness < 0.0f ) {
 			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
 		}
-		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of gbuffer_update.comp
+		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
 		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
@@ -2898,9 +2898,6 @@ const std::vector<const srfTriangles_t *> &VK_Scene_DecalMeshes( void ) {
 	return vks.decalMeshes;
 }
 
-const std::vector<vkGpuSurface_t> &VK_Scene_SurfaceTable( void ) {
-	return vks.surfaces;
-}
 
 // Code Modification - Joined Decals
 int VK_Scene_NumJoinedDecals( void ) {

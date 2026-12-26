@@ -36,17 +36,19 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 	coordinates are therefore two dot products with the position. The pieces
 	are found once, when the level is loaded.
 
-	A byte has room for one decal per pixel. Where decals lie on top of each
-	other only the lowest can have a number, and the others are drawn as
-	meshes over it. So are curved ones.
+	Where decals lie on top of each other each has a byte of its own, up to
+	four deep. The ones above that are drawn as meshes, and so are curved ones
+	and whatever covers them.
 
 ===============================================================================
 */
 
+const int LEVEL_DECAL_LAYERS = 4;	// bytes of a pixel, decals_level.comp
+
 typedef struct {
 	int			firstIndex;
 	int			numIndexes;
-	bool		numbered;		// can have a number; false = always a mesh
+	int			layer;			// which byte its number goes into, -1 = always a mesh
 	idBounds	bounds;
 	float		s[4], t[4];		// dot( row, vec4( position, 1 ) ), world space
 	float		plane[4];		// the normal points out of the wall
@@ -69,7 +71,7 @@ private:
 		int						numPieces;
 	} surface_t;
 
-	void						AddSurface( const srfTriangles_t *tri );
+	void						AddSurface( const srfTriangles_t *tri, bool numbers );
 	static int					Key( const srfTriangles_t *tri ) { return (int)( (size_t)tri >> 5 ); }
 
 	idList<surface_t>			surfaces;

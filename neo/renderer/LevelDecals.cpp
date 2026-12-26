@@ -76,7 +76,7 @@ static bool R_FitsPiece( const levelDecalPiece_t &piece, const idDrawVert &v ) {
 		&& v.normal.x * piece.plane[0] + v.normal.y * piece.plane[1] + v.normal.z * piece.plane[2] > FLAT_NORMAL;
 }
 
-void idLevelDecals::AddSurface( const srfTriangles_t *tri ) {
+void idLevelDecals::AddSurface( const srfTriangles_t *tri, bool numbers ) {
 	surface_t surface;
 	surface.tri = tri;
 	surface.numIndexes = tri->numIndexes;
@@ -89,9 +89,10 @@ void idLevelDecals::AddSurface( const srfTriangles_t *tri ) {
 		levelDecalPiece_t *last = pieces.Num() > surface.firstPiece ? &pieces[pieces.Num() - 1] : NULL;
 		levelDecalPiece_t piece;
 		memset( (void *)&piece, 0, sizeof( piece ) );
-		piece.numbered = R_DecalLayout( *v[0], *v[1], *v[2], piece ) && R_FitsPiece( piece, *v[0] ) && R_FitsPiece( piece, *v[1] ) && R_FitsPiece( piece, *v[2] );
-		const bool fits = last && ( piece.numbered ? last->numbered && R_FitsPiece( *last, *v[0] ) && R_FitsPiece( *last, *v[1] ) && R_FitsPiece( *last, *v[2] )
-			: !last->numbered );
+		const bool flat = numbers && R_DecalLayout( *v[0], *v[1], *v[2], piece ) && R_FitsPiece( piece, *v[0] ) && R_FitsPiece( piece, *v[1] ) && R_FitsPiece( piece, *v[2] );
+		piece.layer = flat ? 0 : -1;
+		const bool fits = last && last->layer == piece.layer
+			&& ( !flat || ( R_FitsPiece( *last, *v[0] ) && R_FitsPiece( *last, *v[1] ) && R_FitsPiece( *last, *v[2] ) ) );
 		if ( !fits ) {
 			piece.firstIndex = i;
 			piece.bounds.Clear();
@@ -118,6 +119,16 @@ static bool R_PiecesOverlap( const idBounds &a, const idBounds &b ) {
 	return true;
 }
 
+// the table that the numbers point into has no colors of vertexes
+static bool R_UsesVertexColors( const idMaterial *material ) {
+	for ( int i = 0; i < material->GetNumStages(); i++ ) {
+		if ( material->GetStage( i )->vertexColor != SVC_IGNORE ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void idLevelDecals::Build( const idList<const idRenderModel *> &models ) {
 	Clear();
 	for ( int m = 0; m < models.Num(); m++ ) {
@@ -137,12 +148,19 @@ void idLevelDecals::Build( const idList<const idRenderModel *> &models ) {
 		}
 		const int first = pieces.Num();
 		for ( int i = 0; i < decals.Num(); i++ ) {
-			AddSurface( decals[i]->geometry );
+			AddSurface( decals[i]->geometry, !R_UsesVertexColors( decals[i]->shader ) );
 		}
-		// a decal on top of another one has to be drawn after it, as a mesh
+		// a decal on top of another one goes into the next byte. All numbers come before the meshes, so it has to be a mesh
+		// too when that one is.
 		for ( int i = first; i < pieces.Num(); i++ ) {
-			for ( int k = first; k < i && pieces[i].numbered; k++ ) {
-				pieces[i].numbered = !R_PiecesOverlap( pieces[i].bounds, pieces[k].bounds );
+			int &layer = pieces[i].layer;
+			for ( int k = first; k < i && layer >= 0; k++ ) {
+				if ( pieces[k].layer >= 0 && pieces[k].layer < layer ) {
+					continue;
+				}
+				if ( R_PiecesOverlap( pieces[i].bounds, pieces[k].bounds ) ) {
+					layer = pieces[k].layer >= 0 && pieces[k].layer + 1 < LEVEL_DECAL_LAYERS ? pieces[k].layer + 1 : -1;
+				}
 			}
 		}
 	}
@@ -162,7 +180,7 @@ const levelDecalPiece_t *idLevelDecals::Find( const srfTriangles_t *tri, int &nu
 void idLevelDecals::PrintStats( void ) const {
 	int numbered = 0;
 	for ( int i = 0; i < pieces.Num(); i++ ) {
-		numbered += pieces[i].numbered;
+		numbered += pieces[i].layer >= 0;
 	}
 	common->Printf( "level decals: %d surfaces, %d pieces, %d can be drawn by number\n", surfaces.Num(), pieces.Num(), numbered );
 }
