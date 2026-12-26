@@ -829,7 +829,11 @@ static vkTextureRef_t VK_StageTexture( const textureStage_t *texture, const floa
 			// in R_RenderThread_Prepass() (the decoder and the file system have no lock)
 			cinData_t cin = R_RenderThread_Pipelined() ? texture->cinematic->LatestImage( cinTime ) : texture->cinematic->ImageForTime( cinTime );
 			// End of Code Modification - Cinematic Threading
-			if ( cin.image ) {
+			// remastered videos keep a texture of their own
+			idImage *own = cin.image ? texture->cinematic->LatestTexture() : NULL;
+			if ( own ) {
+				image = own;
+			} else if ( cin.image ) {
 				globalImages->cinematicImage->UploadScratch( cin.image, cin.imageWidth, cin.imageHeight );
 				image = globalImages->cinematicImage;
 			} else {
