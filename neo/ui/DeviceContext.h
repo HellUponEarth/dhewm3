@@ -183,6 +183,8 @@ public:
 	static idVec4 colorNone;
 
 private:
+	bool				RotateVerts( idDrawVert verts[4] ) const;
+	void				AdjustVerts( idDrawVert verts[4] ) const;
 	int					DrawText(float x, float y, float scale, idVec4 color, const char *text, float adjust, int limit, int style, int cursor = -1);
 	void				PaintChar(float x,float y,float width,float height,float scale,float	s,float	t,float	s2,float t2,const idMaterial *hShader);
 	void				SetFontByScale( float scale );

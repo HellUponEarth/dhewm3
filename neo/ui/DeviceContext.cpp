@@ -382,338 +382,154 @@ void idDeviceContext::AdjustCoords(float *x, float *y, float *w, float *h) {
 	}
 }
 
-// fva/DG: added adjustCoords argument for CstDoom3 anchored GUIs and our old
-//         scale-menus-to-4:3-fix, it basically replaces calling AdjustCoords(&x, &y, &w, &h)
-//         before calling this
-void idDeviceContext::DrawStretchPic(float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *shader, bool adjustCoords) {
+/*
+================
+idDeviceContext::RotateVerts
+
+Turns the picture with the "rotate" and "shear" of its window. Returns false if there is nothing to turn.
+================
+*/
+bool idDeviceContext::RotateVerts( idDrawVert verts[4] ) const {
+	if ( mat.IsIdentity() ) {
+		return false;
+	}
+	for ( int i = 0; i < 4; i++ ) {
+		verts[i].xyz -= origin;
+		verts[i].xyz *= mat;
+		verts[i].xyz += origin;
+	}
+	return true;
+}
+
+/*
+================
+idDeviceContext::AdjustVerts
+
+AdjustCoords for the corners of a picture. It has to come after all turning, or a stretched GUI skews its pictures.
+================
+*/
+void idDeviceContext::AdjustVerts( idDrawVert verts[4] ) const {
+	for ( int i = 0; i < 4; i++ ) {
+		// the cst_ offsets are 0 if cstAdjustCoords is false
+		float x = verts[i].xyz[0] * xScale + cst_xOffset;
+		float y = verts[i].xyz[1] * yScale + cst_yOffset;
+		verts[i].xyz[0] = x * fixScaleForMenu.x + fixOffsetForMenu.x;
+		verts[i].xyz[1] = y * fixScaleForMenu.y + fixOffsetForMenu.y;
+	}
+}
+
+/*
+================
+idDeviceContext::DrawStretchPic
+================
+*/
+void idDeviceContext::DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *shader, bool adjustCoords ) {
 	idDrawVert verts[4];
 	glIndex_t indexes[6];
-	indexes[0] = 3;
-	indexes[1] = 0;
-	indexes[2] = 2;
-	indexes[3] = 2;
-	indexes[4] = 0;
-	indexes[5] = 1;
-	verts[0].xyz[0] = x;
-	verts[0].xyz[1] = y;
-	verts[0].xyz[2] = 0;
-	verts[0].st[0] = s1;
-	verts[0].st[1] = t1;
-	verts[0].normal[0] = 0;
-	verts[0].normal[1] = 0;
-	verts[0].normal[2] = 1;
-	verts[0].tangents[0][0] = 1;
-	verts[0].tangents[0][1] = 0;
-	verts[0].tangents[0][2] = 0;
-	verts[0].tangents[1][0] = 0;
-	verts[0].tangents[1][1] = 1;
-	verts[0].tangents[1][2] = 0;
-	verts[1].xyz[0] = x + w;
-	verts[1].xyz[1] = y;
-	verts[1].xyz[2] = 0;
-	verts[1].st[0] = s2;
-	verts[1].st[1] = t1;
-	verts[1].normal[0] = 0;
-	verts[1].normal[1] = 0;
-	verts[1].normal[2] = 1;
-	verts[1].tangents[0][0] = 1;
-	verts[1].tangents[0][1] = 0;
-	verts[1].tangents[0][2] = 0;
-	verts[1].tangents[1][0] = 0;
-	verts[1].tangents[1][1] = 1;
-	verts[1].tangents[1][2] = 0;
-	verts[2].xyz[0] = x + w;
-	verts[2].xyz[1] = y + h;
-	verts[2].xyz[2] = 0;
-	verts[2].st[0] = s2;
-	verts[2].st[1] = t2;
-	verts[2].normal[0] = 0;
-	verts[2].normal[1] = 0;
-	verts[2].normal[2] = 1;
-	verts[2].tangents[0][0] = 1;
-	verts[2].tangents[0][1] = 0;
-	verts[2].tangents[0][2] = 0;
-	verts[2].tangents[1][0] = 0;
-	verts[2].tangents[1][1] = 1;
-	verts[2].tangents[1][2] = 0;
-	verts[3].xyz[0] = x;
-	verts[3].xyz[1] = y + h;
-	verts[3].xyz[2] = 0;
-	verts[3].st[0] = s1;
-	verts[3].st[1] = t2;
-	verts[3].normal[0] = 0;
-	verts[3].normal[1] = 0;
-	verts[3].normal[2] = 1;
-	verts[3].tangents[0][0] = 1;
-	verts[3].tangents[0][1] = 0;
-	verts[3].tangents[0][2] = 0;
-	verts[3].tangents[1][0] = 0;
-	verts[3].tangents[1][1] = 1;
-	verts[3].tangents[1][2] = 0;
 
-	bool ident = !mat.IsIdentity();
-	if ( ident ) {
-		verts[0].xyz -= origin;
-		verts[0].xyz *= mat;
-		verts[0].xyz += origin;
-		verts[1].xyz -= origin;
-		verts[1].xyz *= mat;
-		verts[1].xyz += origin;
-		verts[2].xyz -= origin;
-		verts[2].xyz *= mat;
-		verts[2].xyz += origin;
-		verts[3].xyz -= origin;
-		verts[3].xyz *= mat;
-		verts[3].xyz += origin;
+	R_QuadFor2D( verts, indexes, x, y, w, h, s1, t1, s2, t2 );
+	const bool rotated = RotateVerts( verts );
+	if ( adjustCoords ) {
+		AdjustVerts( verts );
 	}
-
-	//#modified-fva; BEGIN
-	if (adjustCoords) {
-		for( int i=0; i<4; ++i) {
-			// Note: if cstAdjustCoords == false; cst_*Offset is 0, so that doesn't require special handling
-			float x = verts[i].xyz[0] * xScale + cst_xOffset;
-			float y = verts[i].xyz[1] * yScale + cst_yOffset;
-			verts[i].xyz[0] = x * fixScaleForMenu.x + fixOffsetForMenu.x;
-			verts[i].xyz[1] = y * fixScaleForMenu.y + fixOffsetForMenu.y;
-		}
-	}
-	//#modified-fva; END
-
-	renderSystem->DrawStretchPic( &verts[0], &indexes[0], 4, 6, shader, ident );
-
+	renderSystem->DrawStretchPic( verts, indexes, 4, 6, shader, rotated );
 }
 
+/*
+================
+idDeviceContext::DrawStretchPicRotated
 
-void idDeviceContext::DrawMaterial(float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley) {
-
-	renderSystem->SetColor(color);
-
-	float	s0, s1, t0, t1;
-//
-//  handle negative scales as well
-	if ( scalex < 0 )
-	{
-		w *= -1;
-		scalex *= -1;
-	}
-	if ( scaley < 0 )
-	{
-		h *= -1;
-		scaley *= -1;
-	}
-//
-	if( w < 0 ) {	// flip about vertical
-		w  = -w;
-		s0 = 1 * scalex;
-		s1 = 0;
-	}
-	else {
-		s0 = 0;
-		s1 = 1 * scalex;
-	}
-
-	if( h < 0 ) {	// flip about horizontal
-		h  = -h;
-		t0 = 1 * scaley;
-		t1 = 0;
-	}
-	else {
-		t0 = 0;
-		t1 = 1 * scaley;
-	}
-
-	if ( ClippedCoords( &x, &y, &w, &h, &s0, &t0, &s1, &t1 ) ) {
-		return;
-	}
-
-	//#modified-fva; BEGIN
-	/*
-	AdjustCoords(&x, &y, &w, &h);
-
-	DrawStretchPic( x, y, w, h, s0, t0, s1, t1, mat);
-	*/
-	DrawStretchPic(x, y, w, h, s0, t0, s1, t1, mat, true);
-	//#modified-fva; END
-}
-
-void idDeviceContext::DrawMaterialRotated(float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley, float angle) {
-
-	renderSystem->SetColor(color);
-
-	float	s0, s1, t0, t1;
-	//
-	//  handle negative scales as well
-	if ( scalex < 0 )
-	{
-		w *= -1;
-		scalex *= -1;
-	}
-	if ( scaley < 0 )
-	{
-		h *= -1;
-		scaley *= -1;
-	}
-	//
-	if( w < 0 ) {	// flip about vertical
-		w  = -w;
-		s0 = 1 * scalex;
-		s1 = 0;
-	}
-	else {
-		s0 = 0;
-		s1 = 1 * scalex;
-	}
-
-	if( h < 0 ) {	// flip about horizontal
-		h  = -h;
-		t0 = 1 * scaley;
-		t1 = 0;
-	}
-	else {
-		t0 = 0;
-		t1 = 1 * scaley;
-	}
-
-	if ( angle == 0.0f && ClippedCoords( &x, &y, &w, &h, &s0, &t0, &s1, &t1 ) ) {
-		return;
-	}
-
-	//#modified-fva; BEGIN
-	/*
-	AdjustCoords(&x, &y, &w, &h);
-
-	DrawStretchPicRotated( x, y, w, h, s0, t0, s1, t1, mat, angle);
-	*/
-	DrawStretchPicRotated(x, y, w, h, s0, t0, s1, t1, mat, angle, true);
-	//#modified-fva; END
-}
-
-// fva/DG: added adjustCoords argument for CstDoom3 anchored GUIs and our old
-//         scale-menus-to-4:3-fix, it basically replaces calling AdjustCoords(&x, &y, &w, &h)
-//         before calling this
-void idDeviceContext::DrawStretchPicRotated(float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *shader, float angle, bool adjustCoords) {
-
+Also turns the picture around its own center.
+================
+*/
+void idDeviceContext::DrawStretchPicRotated( float x, float y, float w, float h, float s1, float t1, float s2, float t2, const idMaterial *shader, float angle, bool adjustCoords ) {
 	idDrawVert verts[4];
 	glIndex_t indexes[6];
-	indexes[0] = 3;
-	indexes[1] = 0;
-	indexes[2] = 2;
-	indexes[3] = 2;
-	indexes[4] = 0;
-	indexes[5] = 1;
-	verts[0].xyz[0] = x;
-	verts[0].xyz[1] = y;
-	verts[0].xyz[2] = 0;
-	verts[0].st[0] = s1;
-	verts[0].st[1] = t1;
-	verts[0].normal[0] = 0;
-	verts[0].normal[1] = 0;
-	verts[0].normal[2] = 1;
-	verts[0].tangents[0][0] = 1;
-	verts[0].tangents[0][1] = 0;
-	verts[0].tangents[0][2] = 0;
-	verts[0].tangents[1][0] = 0;
-	verts[0].tangents[1][1] = 1;
-	verts[0].tangents[1][2] = 0;
-	verts[1].xyz[0] = x + w;
-	verts[1].xyz[1] = y;
-	verts[1].xyz[2] = 0;
-	verts[1].st[0] = s2;
-	verts[1].st[1] = t1;
-	verts[1].normal[0] = 0;
-	verts[1].normal[1] = 0;
-	verts[1].normal[2] = 1;
-	verts[1].tangents[0][0] = 1;
-	verts[1].tangents[0][1] = 0;
-	verts[1].tangents[0][2] = 0;
-	verts[1].tangents[1][0] = 0;
-	verts[1].tangents[1][1] = 1;
-	verts[1].tangents[1][2] = 0;
-	verts[2].xyz[0] = x + w;
-	verts[2].xyz[1] = y + h;
-	verts[2].xyz[2] = 0;
-	verts[2].st[0] = s2;
-	verts[2].st[1] = t2;
-	verts[2].normal[0] = 0;
-	verts[2].normal[1] = 0;
-	verts[2].normal[2] = 1;
-	verts[2].tangents[0][0] = 1;
-	verts[2].tangents[0][1] = 0;
-	verts[2].tangents[0][2] = 0;
-	verts[2].tangents[1][0] = 0;
-	verts[2].tangents[1][1] = 1;
-	verts[2].tangents[1][2] = 0;
-	verts[3].xyz[0] = x;
-	verts[3].xyz[1] = y + h;
-	verts[3].xyz[2] = 0;
-	verts[3].st[0] = s1;
-	verts[3].st[1] = t2;
-	verts[3].normal[0] = 0;
-	verts[3].normal[1] = 0;
-	verts[3].normal[2] = 1;
-	verts[3].tangents[0][0] = 1;
-	verts[3].tangents[0][1] = 0;
-	verts[3].tangents[0][2] = 0;
-	verts[3].tangents[1][0] = 0;
-	verts[3].tangents[1][1] = 1;
-	verts[3].tangents[1][2] = 0;
 
-	bool ident = !mat.IsIdentity();
-	if ( ident ) {
-		verts[0].xyz -= origin;
-		verts[0].xyz *= mat;
-		verts[0].xyz += origin;
-		verts[1].xyz -= origin;
-		verts[1].xyz *= mat;
-		verts[1].xyz += origin;
-		verts[2].xyz -= origin;
-		verts[2].xyz *= mat;
-		verts[2].xyz += origin;
-		verts[3].xyz -= origin;
-		verts[3].xyz *= mat;
-		verts[3].xyz += origin;
-	}
+	R_QuadFor2D( verts, indexes, x, y, w, h, s1, t1, s2, t2 );
+	RotateVerts( verts );
 
-	//Generate a translation so we can translate to the center of the image rotate and draw
-	idVec3 origTrans;
-	origTrans.x = x+(w/2);
-	origTrans.y = y+(h/2);
-	origTrans.z = 0;
-
-
-	//Rotate the verts about the z axis before drawing them
+	const idVec3 center( x + ( w / 2 ), y + ( h / 2 ), 0.0f );
+	const float sinAng = idMath::Sin( angle );
+	const float cosAng = idMath::Cos( angle );
 	idMat4 rotz;
 	rotz.Identity();
-	float sinAng = idMath::Sin(angle);
-	float cosAng = idMath::Cos(angle);
 	rotz[0][0] = cosAng;
 	rotz[0][1] = sinAng;
 	rotz[1][0] = -sinAng;
 	rotz[1][1] = cosAng;
-	for(int i = 0; i < 4; i++) {
-		//Translate to origin
-		verts[i].xyz -= origTrans;
-
-		//Rotate
+	for ( int i = 0; i < 4; i++ ) {
+		verts[i].xyz -= center;
 		verts[i].xyz = rotz * verts[i].xyz;
-
-		//Translate back
-		verts[i].xyz += origTrans;
+		verts[i].xyz += center;
 	}
 
-	//#modified-fva; BEGIN
-	if (adjustCoords) {
-		for( int i=0; i<4; ++i) {
-			// Note: if cstAdjustCoords == false; cst_*Offset is 0, so that doesn't require special handling
-			float x = verts[i].xyz[0] * xScale + cst_xOffset;
-			float y = verts[i].xyz[1] * yScale + cst_yOffset;
-			verts[i].xyz[0] = x * fixScaleForMenu.x + fixOffsetForMenu.x;
-			verts[i].xyz[1] = y * fixScaleForMenu.y + fixOffsetForMenu.y;
-		}
+	if ( adjustCoords ) {
+		AdjustVerts( verts );
 	}
-	//#modified-fva; END
+	renderSystem->DrawStretchPic( verts, indexes, 4, 6, shader, angle != 0.0f );
+}
 
-	renderSystem->DrawStretchPic( &verts[0], &indexes[0], 4, 6, shader, (angle == 0.0) ? false : true );
+/*
+================
+PicTexCoords
+
+A negative size or scale flips the picture. The size comes back positive.
+================
+*/
+static void PicTexCoords( float &w, float &h, float scalex, float scaley, float &s0, float &t0, float &s1, float &t1 ) {
+	if ( scalex < 0 ) {
+		w *= -1;
+		scalex *= -1;
+	}
+	if ( scaley < 0 ) {
+		h *= -1;
+		scaley *= -1;
+	}
+
+	s0 = t0 = 0.0f;
+	s1 = scalex;
+	t1 = scaley;
+	if ( w < 0 ) {	// flip about vertical
+		w = -w;
+		idSwap( s0, s1 );
+	}
+	if ( h < 0 ) {	// flip about horizontal
+		h = -h;
+		idSwap( t0, t1 );
+	}
+}
+
+/*
+================
+idDeviceContext::DrawMaterial
+================
+*/
+void idDeviceContext::DrawMaterial( float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley ) {
+	float	s0, s1, t0, t1;
+
+	renderSystem->SetColor( color );
+	PicTexCoords( w, h, scalex, scaley, s0, t0, s1, t1 );
+	if ( !ClippedCoords( &x, &y, &w, &h, &s0, &t0, &s1, &t1 ) ) {
+		DrawStretchPic( x, y, w, h, s0, t0, s1, t1, mat, true );
+	}
+}
+
+/*
+================
+idDeviceContext::DrawMaterialRotated
+
+Clips only if the angle is 0.
+================
+*/
+void idDeviceContext::DrawMaterialRotated( float x, float y, float w, float h, const idMaterial *mat, const idVec4 &color, float scalex, float scaley, float angle ) {
+	float	s0, s1, t0, t1;
+
+	renderSystem->SetColor( color );
+	PicTexCoords( w, h, scalex, scaley, s0, t0, s1, t1 );
+	if ( angle != 0.0f || !ClippedCoords( &x, &y, &w, &h, &s0, &t0, &s1, &t1 ) ) {
+		DrawStretchPicRotated( x, y, w, h, s0, t0, s1, t1, mat, angle, true );
+	}
 }
 
 void idDeviceContext::DrawFilledRect( float x, float y, float w, float h, const idVec4 &color) {
@@ -728,13 +544,7 @@ void idDeviceContext::DrawFilledRect( float x, float y, float w, float h, const 
 		return;
 	}
 
-	//#modified-fva; BEGIN
-	/*
-	AdjustCoords(&x, &y, &w, &h);
-	DrawStretchPic( x, y, w, h, 0, 0, 0, 0, whiteImage);
-	*/
 	DrawStretchPic(x, y, w, h, 0, 0, 0, 0, whiteImage, true);
-	//#modified-fva; END
 }
 
 
@@ -750,19 +560,10 @@ void idDeviceContext::DrawRect( float x, float y, float w, float h, float size, 
 		return;
 	}
 
-	//#modified-fva; BEGIN
-	/*
-	AdjustCoords(&x, &y, &w, &h);
-	DrawStretchPic( x, y, size, h, 0, 0, 0, 0, whiteImage );
-	DrawStretchPic( x + w - size, y, size, h, 0, 0, 0, 0, whiteImage );
-	DrawStretchPic( x, y, w, size, 0, 0, 0, 0, whiteImage );
-	DrawStretchPic( x, y + h - size, w, size, 0, 0, 0, 0, whiteImage );
-	*/
 	DrawStretchPic(x, y + size, size, h - 2.0f * size, 0, 0, 0, 0, whiteImage, true);
 	DrawStretchPic(x + w - size, y + size, size, h - 2.0f * size, 0, 0, 0, 0, whiteImage, true);
 	DrawStretchPic(x, y, w, size, 0, 0, 0, 0, whiteImage, true);
 	DrawStretchPic(x, y + h - size, w, size, 0, 0, 0, 0, whiteImage, true);
-	//#modified-fva; END
 }
 
 void idDeviceContext::DrawMaterialRect( float x, float y, float w, float h, float size, const idMaterial *mat, const idVec4 &color) {
@@ -837,13 +638,7 @@ void idDeviceContext::PaintChar(float x,float y,float width,float height,float s
 		return;
 	}
 
-	//#modified-fva; BEGIN
-	/*
-	AdjustCoords(&x, &y, &w, &h);
-	DrawStretchPic(x, y, w, h, s, t, s2, t2, hShader);
-	*/
 	DrawStretchPic(x, y, w, h, s, t, s2, t2, hShader, true);
-	//#modified-fva; END
 }
 
 

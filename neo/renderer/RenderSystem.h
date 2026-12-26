@@ -295,4 +295,7 @@ void R_LightProjectionMatrix( const idVec3 &origin, const idPlane &rearPlane, id
 // used by the view shot taker
 void R_ScreenshotFilename( int &lastNumber, const char *base, idStr &fileName );
 
+// the corners of a flat picture for idRenderSystem::DrawStretchPic
+void R_QuadFor2D( idDrawVert verts[4], glIndex_t indexes[6], float x, float y, float w, float h, float s1, float t1, float s2, float t2 );
+
 #endif /* !__RENDERER_H__ */

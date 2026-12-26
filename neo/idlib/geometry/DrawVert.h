@@ -60,6 +60,9 @@ public:
 
 	void			Clear( void );
 
+					// a vertex of a flat picture in a GUI, facing the viewer; leaves the color alone
+	void			Set2D( float x, float y, float s, float t );
+
 	void			Lerp( const idDrawVert &a, const idDrawVert &b, const float f );
 	void			LerpAll( const idDrawVert &a, const idDrawVert &b, const float f );
 
@@ -85,6 +88,14 @@ ID_INLINE void idDrawVert::Clear( void ) {
 	tangents[0].Zero();
 	tangents[1].Zero();
 	color[0] = color[1] = color[2] = color[3] = 0;
+}
+
+ID_INLINE void idDrawVert::Set2D( float x, float y, float s, float t ) {
+	xyz.Set( x, y, 0.0f );
+	st.Set( s, t );
+	normal.Set( 0.0f, 0.0f, 1.0f );
+	tangents[0].Set( 1.0f, 0.0f, 0.0f );
+	tangents[1].Set( 0.0f, 1.0f, 0.0f );
 }
 
 ID_INLINE void idDrawVert::Lerp( const idDrawVert &a, const idDrawVert &b, const float f ) {
