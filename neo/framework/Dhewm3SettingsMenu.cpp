@@ -2515,6 +2515,10 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
 	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_slowDeath", "Enemies That Die Slowly (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_slowDeathTime", "Seconds a Slow Death Takes", OT_FLOAT, 1.0f, 30.0f ),
+	CVarOption( "g_corpseTwitch", "Dead Bodies That Twitch as You Pass (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_corpseScare", "Dead Body Jerks Up at You, Every ... Minutes (0 = never)", OT_FLOAT, 0.0f, 180.0f ),
 	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),

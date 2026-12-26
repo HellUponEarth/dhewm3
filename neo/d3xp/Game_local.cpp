@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "RemasterHud.h"	// Code Modification - Remaster HUD
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 #include "Tear.h"	// Code Modification - Flesh Tearing
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "Guts.h"	// Code Modification - Guts
 #include "Gore.h"	// Code Modification - Gore
 #include "Bleeding.h"	// Code Modification - Bleed Damage
@@ -1689,6 +1690,7 @@ void idGameLocal::MapClear( bool clearClients ) {
 	goreManager.Clear();
 	bleeding.Clear();	// Code Modification - Bleed Damage
 	tearManager.Clear();	// Code Modification - Flesh Tearing
+	deathThroes.Clear();	// Code Modification - Slow Deaths
 	idRemasterHud::Clear();	// Code Modification - Remaster HUD: the map and subtitles of the old level
 	// End of Code Modification - Gore
 
@@ -2691,6 +2693,7 @@ gameReturn_t idGameLocal::RunFrame(const usercmd_t* clientCmds) {
 		tearManager.Think();	// Code Modification - Flesh Tearing: before the blood of its wounds
 		goreManager.Think();
 		bleeding.Think();	// Code Modification - Bleed Damage
+		deathThroes.Think();	// Code Modification - Slow Deaths
 		// End of Code Modification - Gore
 
 #ifdef _D3XP

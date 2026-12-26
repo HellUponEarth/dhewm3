@@ -36,8 +36,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 class idRenderModel;
 class idMaterial;
 
-const int MAX_CARVE_JOINTS = 256;
-
 typedef struct carveOp_s {
 	bool					split;			// false = remove hole, true = keep one side of cut
 	bool					slash;			// Code Modification - Deep Cuts: the hole is a slit with flaps; without a hole when extents.x is 0
@@ -60,8 +58,9 @@ typedef struct carveOp_s {
 // The steps of a job, each of them optional:
 //   1. finds the cut: where a limb bursts, or where the hole of ops[0] goes through a bone ( findCut )
 //   2. makes one new model for each of the ops. Both start from the same model; two are the halves of a split
-//   3. boxJoints: bounds of the skin of each new model that follows these joints, in the space of boxJoint
+//   3. boxOf: bounds of the skin of each new model that follows the joints of a box, in the space of its boxJoint
 const int MAX_CARVE_OPENINGS = 16;
+const int MAX_CARVE_BOXES = 12;
 
 typedef struct carveJob_s {
 	const idMaterial *		flesh;			// what the inside looks like
@@ -72,9 +71,9 @@ typedef struct carveJob_s {
 	byte					canCut[MAX_CARVE_JOINTS];	// false for children whose bone never separates
 	int						numOps;			// 0 to 2
 	carveOp_t				ops[2];
-	bool					boxes;
-	byte					boxJoints[MAX_CARVE_JOINTS];
-	int						boxJoint;
+	int						numBoxes;
+	byte					boxOf[MAX_CARVE_JOINTS];	// number of the box + 1, 0 = none
+	int						boxJoint[MAX_CARVE_BOXES];
 	// Code Modification - Flesh Tearing: tears this out instead of ops[0], together with the piece that comes off.
 	// It is made to fit the body first; without enough flesh there, ops[0] is cut as if tear was false.
 	bool					tear;
@@ -89,8 +88,8 @@ typedef struct carveHalf_s {
 	idRenderModel *			model;			// NULL = nothing changed or nothing is left; belongs to the caller
 	int						numOpenings;
 	carveOpening_t			openings[MAX_CARVE_OPENINGS];
-	int						boxVerts;
-	idBounds				box;
+	int						boxVerts[MAX_CARVE_BOXES];
+	idBounds				box[MAX_CARVE_BOXES];
 } carveHalf_t;
 
 typedef struct carveResult_s {

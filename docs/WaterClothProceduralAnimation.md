@@ -83,6 +83,24 @@ wound to attack and goes back afterwards; a hand that carries a gun never lets g
 animations and savegames are the original ones, and a loaded monster finds out from its missing parts that it has to
 crawl. How long a crawler lives is up to `g_bleedTime`.
 
+A body cut in two lives on only in the half with the head, and only if that has a whole arm; `idTearManager::Split` asks
+`SurvivesCut()`. If both legs went, its guts hang out and drag behind it.
+
+### Slow deaths (`neo/game/DeathThroes.h`)
+
+| cvar | default | |
+|---|---|---|
+| `g_slowDeath` | `0.5` | how many enemies take a few seconds to die on the floor: hands twitch, some reach for the player; `0` = none |
+| `g_slowDeathTime` | `7` | about how many seconds that takes |
+| `g_corpseTwitch` | `0.05` | how many bodies have one spasm as the player walks past, once per body; `0` = none |
+| `g_corpseScare` | `60` | about every how many minutes of play a dead body jerks up at the player with a scream; `0` = never |
+
+All of it pulls bodies of the ragdoll for a few frames, so it needs no animations. A single push does nothing you can see:
+joints and floor swallow it. The scare does no damage, waits for a calm moment, and needs a whole body at rest, in view,
+75 to 135 units away on the same floor. Its clock is a cvar, not part of the savegame, so loading doesn't bring it back.
+Other code can choose the moment: `deathThroes.SetDirected( true )`, then `Lurch( player )` or `ScareNow( body )`.
+Test with `corpseTest die|twitch|scare`; a fresh body needs several seconds until it is at rest.
+
 A def opts out with `"wound_react" "0"` or `"crawl" "0"`, and changes its ragdoll with `ragdoll_tension` and
 `ragdoll_tensionTime` (seconds). Monsters on more than two legs and the final bosses don't react.
 

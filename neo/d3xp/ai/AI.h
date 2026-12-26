@@ -292,6 +292,7 @@ public:
 
 	idWoundReact &			WoundReact( void ) { return woundReact; }	// Code Modification - Wound Reactions
 	friend class			idWoundReact;
+	friend class			idDeathThroes;	// Code Modification - Slow Deaths
 
 							// Finds a path around dynamic obstacles.
 	static bool				FindPathAroundObstacles( const idPhysics *physics, const idAAS *aas, const idEntity *ignore, const idVec3 &startPos, const idVec3 &seekPos, obstaclePath_t &path, bool *failed = NULL );
