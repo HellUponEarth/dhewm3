@@ -892,6 +892,15 @@ public:
 	void					SetForcePushable( const bool enable ) { forcePushable = enable; }
 							// update the clip model positions
 	void					UpdateClipModels( void );
+	// Code Modification - Ragdoll Tension
+							// The muscles hold the pose the figure has now and let go over the given seconds; strength 1 =
+							// a body that sinks down, 0 = limp at once. From then on the joints also stop softly before their
+							// limits. Not saved: a loaded body is limp.
+	void					Tense( float seconds, float strength );
+	bool					HasSoftLimits( void ) const { return softLimits; }
+							// turns two bodies against each other, without turning the figure as a whole
+	static void				AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin );
+	// End of Code Modification - Ragdoll Tension
 
 public:	// common physics interface
 	void					SetClipModel( idClipModel *model, float density, int id = 0, bool freeOld = true );
@@ -1019,6 +1028,20 @@ private:
 
 	idAFBody *				masterBody;						// master body
 	idLCP *					lcp;							// linear complementarity problem solver
+
+	// Code Modification - Ragdoll Tension
+	typedef struct {
+		const idAFConstraint *	joint;						// only compared: torn bodies delete joints
+		const idAFBody *		body1;
+		idMat3					pose;						// of body1 seen from body2
+	} muscle_t;
+	idList<muscle_t>		muscles;
+	float					muscleStrength;
+	float					muscleTime;						// seconds of its own time, so slow motion is slow here, too
+	float					muscleDuration;
+	bool					softLimits;
+	void					ApplyMuscles( float timeStep );
+	// End of Code Modification - Ragdoll Tension
 
 private:
 	void					BuildTrees( void );

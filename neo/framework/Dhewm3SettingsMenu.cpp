@@ -2494,6 +2494,13 @@ static CVarOption gameOptions[] = {
 	// End of Code Modification - Weapon Wounds
 	// End of Code Modification - Flesh Tearing
 	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
+	// Code Modification - Gore Sounds
+	CVarOption( "g_goreSounds", "Gore Sounds (tearing, breaking bones, dripping blood, dying breaths)", OT_BOOL ),
+	CVarOption( "g_goreSoundVolume", "Gore Sound Volume (decibels, 0 = normal)", OT_FLOAT, -30.0f, 12.0f ),
+	CVarOption( "g_gurgleChance", "How Many Dying Monsters Gurgle (0 = none, 1 = all)", OT_FLOAT, 0.0f, 1.0f ),
+	// End of Code Modification - Gore Sounds
+	CVarOption( "g_organs", "Organs Slip Out of Torn Bodies", OT_BOOL ),	// Code Modification - Organs
+	CVarOption( "g_organsMax", "Most Organs Lying Around", OT_INT, 0, 200 ),	// Code Modification - Organs
 	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds
 	CVarOption( "g_keepCorpses", "Corpses Stay (monsters never burn away or vanish)", OT_BOOL ),	// Code Modification - Keep Corpses
 	CVarOption( "g_oneHeadshotKill", "One Headshot Kills Human Enemies (zombies, Z-Sec)", OT_BOOL ),	// Code Modification - Headshot Kills
@@ -2501,6 +2508,19 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bleedDamage", "Bleeding (blood lost after a hit, share of its damage, 0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_bleedTime", "Bleeding Time (seconds)", OT_FLOAT, 2.0f, 60.0f ),
 	// End of Code Modification - Bleed Damage
+	// Code Modification - Wound Reactions
+	CVarOption( "g_woundReact", "Monsters Hold Their Wounds and Limp", OT_BOOL ),
+	CVarOption( "g_crawl", "Monsters Crawl On Without Legs (off = losing a leg kills)", OT_BOOL ),
+	CVarOption( "g_crawlHalf", "Monsters Cut in Two That Crawl On (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_crawlSpeed", "Crawling Speed", OT_FLOAT, 5.0f, 200.0f ),
+	CVarOption( "g_procAnimStagger", "Hits Push Monsters Off Balance (0 = off)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_strideWarp", "Steps Match the Speed (no sliding feet)", OT_BOOL ),
+	CVarOption( "g_ragdollTension", "Muscle Tension of the Dying (0 = limp at once)", OT_FLOAT, 0.0f, 3.0f ),
+	CVarOption( "g_slowDeath", "Enemies That Die Slowly (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_slowDeathTime", "Seconds a Slow Death Takes", OT_FLOAT, 1.0f, 30.0f ),
+	CVarOption( "g_corpseTwitch", "Dead Bodies That Twitch as You Pass (share, 0 = none)", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_corpseScare", "Dead Body Jerks Up at You, Every ... Minutes (0 = never)", OT_FLOAT, 0.0f, 180.0f ),
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Limb Damage
 	CVarOption( "g_doubleVision", "Show Double Vision when Taking Damage", OT_BOOL ),
 	CVarOption( "g_hitEffect", "Mess Up Player Camera when Taking Damage", OT_BOOL ),

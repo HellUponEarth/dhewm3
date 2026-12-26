@@ -34,6 +34,8 @@ static idCVar g_livingMonsters( "g_livingMonsters", "1", CVAR_GAME | CVAR_ARCHIV
 	"procedural animation layer for monsters (hit flinch, breathing, leaning into turns); 0 = original animations only" );
 static idCVar g_procAnimFlinch( "g_procAnimFlinch", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"scale of the procedural hit flinch (0 = off)", 0.0f, 4.0f );
+static idCVar g_procAnimStagger( "g_procAnimStagger", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"how far a hit pushes a monster off balance, with its feet staying put (0 = off)", 0.0f, 3.0f );
 static idCVar g_procAnimBreath( "g_procAnimBreath", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"scale of the procedural breathing sway (0 = off)", 0.0f, 4.0f );
 static idCVar g_procAnimLean( "g_procAnimLean", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -45,6 +47,12 @@ static const float PROC_FLINCH_DAMPING		= 9.0f;
 static const float PROC_FLINCH_PER_DAMAGE	= 12.0f;	// degrees per second of kick per point of damage
 static const float PROC_FLINCH_MAX_KICK		= 400.0f;
 static const float PROC_FLINCH_MAX_ANGLE	= 20.0f;
+// how far the body is pushed over its feet: 3 units for a pistol, 8 for a shotgun
+static const float PROC_STAGGER_PER_DAMAGE	= 2.5f;		// units per second
+static const float PROC_STAGGER_MAX_PUSH	= 130.0f;
+static const float PROC_STAGGER_STIFFNESS	= 60.0f;
+static const float PROC_STAGGER_DAMPING		= 9.0f;
+static const float PROC_STAGGER_MAX			= 8.0f;
 static const float PROC_BREATH_ANGLE		= 1.2f;		// degrees
 static const float PROC_LEAN_FACTOR			= 0.0004f;	// degrees of roll per (degrees per second * units per second)
 static const float PROC_LEAN_MAX_ANGLE		= 8.0f;
@@ -59,6 +67,11 @@ idProceduralAnim::idProceduralAnim( void ) {
 	headJoint = INVALID_JOINT;
 	flinch.Zero();
 	flinchVel.Zero();
+	posture.Zero();
+	shift.Zero();
+	shiftVel.Zero();
+	twist = 0.0f;
+	twistVel = 0.0f;
 	breathPhase = 0.0f;
 	breathRate = idMath::TWO_PI / 3.5f;
 	lean = 0.0f;
@@ -125,7 +138,7 @@ bool idProceduralAnim::IsActive( void ) const {
 idProceduralAnim::OnPain
 ================
 */
-void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis ) {
+void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis, float side ) {
 	if ( !IsActive() || damage <= 0 ) {
 		return;
 	}
@@ -140,6 +153,11 @@ void idProceduralAnim::OnPain( const idVec3 &dir, int damage, const idMat3 &mode
 	// a positive pitch tilts the upper body towards +x (forward), a positive roll tilts it towards -y (right)
 	flinchVel.x += localDir.x * kick;
 	flinchVel.y -= localDir.y * kick;
+
+	const float push = Min( damage * PROC_STAGGER_PER_DAMAGE, PROC_STAGGER_MAX_PUSH ) * g_procAnimStagger.GetFloat();
+	shiftVel += localDir * push;
+	// a hit on the left shoulder from the front turns the body to the left
+	twistVel += idMath::ClampFloat( -1.0f, 1.0f, side * 0.12f ) * -localDir.x * kick * Min( g_procAnimStagger.GetFloat(), 1.0f );
 }
 
 /*
@@ -149,6 +167,7 @@ idProceduralAnim::Update
 */
 void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 	if ( !IsActive() ) {
+		shift.Zero();
 		hasLastYaw = false;
 		return;
 	}
@@ -163,6 +182,12 @@ void idProceduralAnim::Update( int msec, float yaw, float speed ) {
 	flinch += flinchVel * dt;
 	flinch.x = idMath::ClampFloat( -PROC_FLINCH_MAX_ANGLE, PROC_FLINCH_MAX_ANGLE, flinch.x );
 	flinch.y = idMath::ClampFloat( -PROC_FLINCH_MAX_ANGLE, PROC_FLINCH_MAX_ANGLE, flinch.y );
+
+	shiftVel -= ( shift * PROC_STAGGER_STIFFNESS + shiftVel * PROC_STAGGER_DAMPING ) * dt;
+	shift += shiftVel * dt;
+	shift.Truncate( PROC_STAGGER_MAX );
+	twistVel -= ( twist * PROC_FLINCH_STIFFNESS + twistVel * PROC_FLINCH_DAMPING ) * dt;
+	twist = idMath::ClampFloat( -PROC_FLINCH_MAX_ANGLE, PROC_FLINCH_MAX_ANGLE, twist + twistVel * dt );
 
 	breathPhase += breathRate * dt;
 	if ( breathPhase > idMath::TWO_PI ) {
@@ -187,7 +212,7 @@ idProceduralAnim::JointAngles
 */
 idAngles idProceduralAnim::JointAngles( float flinchFrac, float breathFrac, float leanFrac ) const {
 	float breath = idMath::Sin( breathPhase ) * PROC_BREATH_ANGLE * g_procAnimBreath.GetFloat();
-	return idAngles( flinch.x * flinchFrac + breath * breathFrac, 0.0f, flinch.y * flinchFrac + lean * leanFrac * g_procAnimLean.GetFloat() );
+	return idAngles( flinch.x * flinchFrac + breath * breathFrac, twist * flinchFrac, flinch.y * flinchFrac + lean * leanFrac * g_procAnimLean.GetFloat() );
 }
 
 /*
@@ -200,7 +225,7 @@ bool idProceduralAnim::GetJointRotation( jointHandle_t joint, idMat3 &mat ) cons
 		return false;
 	}
 	if ( joint == spineJoint ) {
-		mat = JointAngles( 0.6f, 1.0f, 1.0f ).ToMat3();
+		mat = ( JointAngles( 0.6f, 1.0f, 1.0f ) + posture ).ToMat3();
 		return true;
 	}
 	if ( joint == headJoint ) {

@@ -33,6 +33,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "Tear.h"
 #include "Guts.h"
+#include "GoreSounds.h"
 
 // Code Modification - Guts: rope physics for the intestines, see Guts.h
 
@@ -202,8 +203,15 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		idVec3 wound = origin + out * 7.0f;
 		// Only this body is asked: a trace through the world also tests every torn piece lying around, up to 8 ms.
 		modelTrace_t skin;
-		if ( actor->GetModelDefHandle() >= 0 && gameRenderWorld->ModelTrace( skin, actor->GetModelDefHandle(), origin + out * 48.0f, origin, 0.0f ) ) {
-			wound = skin.point - out * 1.5f;
+		idVec3 from = origin + out * 48.0f;
+		// An arm can hang in front of the belly. Guts that hang from its skin would float once the arm moves away.
+		for ( int layer = 0; layer < 4 && actor->GetModelDefHandle() >= 0 && gameRenderWorld->ModelTrace( skin, actor->GetModelDefHandle(), from, origin, 0.0f ); layer++ ) {
+			const idStr group = actor->GetDamageGroup( idTearManager::BaseJoint( actor, (jointHandle_t)skin.jointNumber ) );
+			if ( group.Find( "arm", false ) < 0 && group.Find( "hand", false ) < 0 ) {
+				wound = skin.point - out * 1.5f;
+				break;
+			}
+			from = skin.point - out * 0.5f;
 		}
 		idGutStrand *gut = Throw( defName, actor, joint, wound, out * 65.0f - gameLocal.GetGravity() * 0.026f, i == 1 );
 		if ( !gut ) {
@@ -234,6 +242,10 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		oldest->PostEventMS( &EV_Remove, 0 );
 	}
 	goreManager.GutSpill( actor, joint, origin, dir );
+	goreSounds.Play( GORE_GUTS, origin );
+	if ( actor->IsType( idAI::Type ) ) {
+		static_cast<idAI *>( actor )->WoundReact().GutsOut( joint );
+	}
 }
 
 /*

@@ -107,6 +107,8 @@ private:
 	int						state;
 	int						startTime;		// of the state
 	int						stillFrames;
+	int						splats;			// how often it was heard landing, and when it may be again; not saved
+	int						nextSplat;
 	idEntityPtr<idEntity>	body;
 	jointHandle_t			joint;			// out of the body, in the space of this joint
 	idVec3					localOut;

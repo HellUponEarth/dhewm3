@@ -1688,6 +1688,11 @@ void idActor::UnlinkCombat( void ) {
 	}
 }
 
+// Code Modification - Ragdoll Tension
+static idCVar g_ragdollTension( "g_ragdollTension", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"muscles of the dying hold on for a moment, and limbs stop softly at their limits; 0 = original, limp at once", 0.0f, 3.0f );
+// End of Code Modification - Ragdoll Tension
+
 /*
 ================
 idActor::StartRagdoll
@@ -1713,6 +1718,10 @@ bool idActor::StartRagdoll( void ) {
 
 	// start using the AF
 	af.StartFromCurrentPose( spawnArgs.GetInt( "velocityTime", "0" ) );
+
+	// Code Modification - Ragdoll Tension: the dead sink down instead of dropping like a puppet
+	af.GetPhysics()->Tense( spawnArgs.GetFloat( "ragdoll_tensionTime", "1.1" ), g_ragdollTension.GetFloat() * spawnArgs.GetFloat( "ragdoll_tension", "1" ) );
+	// End of Code Modification - Ragdoll Tension
 
 	slomoStart = MS2SEC( gameLocal.time ) + spawnArgs.GetFloat( "ragdoll_slomoStart", "-1.6" );
 	slomoEnd = MS2SEC( gameLocal.time ) + spawnArgs.GetFloat( "ragdoll_slomoEnd", "0.8" );

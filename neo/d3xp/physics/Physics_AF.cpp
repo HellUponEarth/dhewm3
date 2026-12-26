@@ -3419,6 +3419,33 @@ idAFConstraint_ConeLimit::ApplyFriction
 void idAFConstraint_ConeLimit::ApplyFriction( float invTimeStep ) {
 }
 
+// Code Modification - Ragdoll Tension
+/*
+================
+SoftenLimit
+
+A limb used to swing freely until it hit its limit like a wall. In the last third of the way tendons and skin brake it.
+axis and limitAxis are apart by the angle whose cosine is a. Only ever takes speed away, so bodies come to rest as before.
+================
+*/
+static void SoftenLimit( const idPhysics_AF *physics, idAFBody *body1, idAFBody *body2, const idVec3 &axis, const idVec3 &limitAxis, float a, float cosLimit, float invTimeStep ) {
+	const float start = 0.5f * ( 1.0f + cosLimit );		// about 70% of the angle
+	if ( !physics->HasSoftLimits() || !body2 || a >= start ) {
+		return;
+	}
+	idVec3 inward = axis.Cross( limitAxis );
+	if ( inward.Normalize() < 1e-3f ) {
+		return;
+	}
+	const float speed = ( body1->GetAngularVelocity() - body2->GetAngularVelocity() ) * inward;
+	if ( speed >= 0.0f ) {
+		return;				// on its way back
+	}
+	const float depth = Min( ( start - a ) / Max( start - cosLimit, 1e-3f ), 1.0f );
+	idPhysics_AF::AddRelativeSpin( body1, body2, inward * ( -speed * ( 1.0f - idMath::Exp( -25.0f * depth / invTimeStep ) ) ) );
+}
+// End of Code Modification - Ragdoll Tension
+
 /*
 ================
 idAFConstraint_ConeLimit::Add
@@ -3452,6 +3479,8 @@ bool idAFConstraint_ConeLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 	body1ax = body1Axis * body1->GetWorldAxis();
 
 	a = ax * body1ax;
+
+	SoftenLimit( physics, body1, body2, body1ax, ax, a, cosAngle, invTimeStep );	// Code Modification - Ragdoll Tension
 
 	// if the body1 axis is inside the cone
 	if ( a > cosAngle ) {
@@ -3716,6 +3745,12 @@ bool idAFConstraint_PyramidLimit::Add( idPhysics_AF *phys, float invTimeStep ) {
 		ax[i].Normalize();
 		a[i] = worldBase[2] * ax[i];
 	}
+
+	// Code Modification - Ragdoll Tension
+	for ( i = 0; i < 2; i++ ) {
+		SoftenLimit( physics, body1, body2, ax[i], worldBase[2], a[i], cosAngle[i], invTimeStep );
+	}
+	// End of Code Modification - Ragdoll Tension
 
 	// if the body1 axis is inside the pyramid
 	if ( a[0] > cosAngle[0] && a[1] > cosAngle[1] ) {
@@ -4859,6 +4894,85 @@ void idAFTree::DebugDraw( const idVec4 &color ) const {
 //  idPhysics_AF                                         MrE
 //                                                        E
 //===============================================================
+
+// Code Modification - Ragdoll Tension
+/*
+================
+idPhysics_AF::AddRelativeSpin
+================
+*/
+void idPhysics_AF::AddRelativeSpin( idAFBody *body1, idAFBody *body2, const idVec3 &spin ) {
+	// the lighter one turns more, which keeps the angular momentum of both together
+	const idMat3 inv1 = body1->GetInverseWorldInertia(), inv2 = body2->GetInverseWorldInertia();
+	const float ease1 = inv1[0][0] + inv1[1][1] + inv1[2][2], ease2 = inv2[0][0] + inv2[1][1] + inv2[2][2];
+	if ( ease1 + ease2 <= 0.0f ) {
+		return;
+	}
+	const float share = ease1 / ( ease1 + ease2 );
+	body1->SetAngularVelocity( body1->GetAngularVelocity() + spin * share );
+	body2->SetAngularVelocity( body2->GetAngularVelocity() - spin * ( 1.0f - share ) );
+}
+
+/*
+================
+idPhysics_AF::Tense
+================
+*/
+void idPhysics_AF::Tense( float seconds, float strength ) {
+	muscles.Clear();
+	softLimits = strength > 0.0f;
+	if ( strength <= 0.0f || seconds <= 0.0f ) {
+		return;
+	}
+	muscleStrength = strength;
+	muscleDuration = seconds;
+	muscleTime = 0.0f;
+	for ( int i = 0; i < constraints.Num(); i++ ) {
+		const idAFConstraint *c = constraints[i];
+		if ( c->body1 && c->body2 && ( c->type == CONSTRAINT_BALLANDSOCKETJOINT || c->type == CONSTRAINT_UNIVERSALJOINT || c->type == CONSTRAINT_HINGE ) ) {
+			muscle_t &m = muscles.Alloc();
+			m.joint = c;
+			m.body1 = c->body1;
+			m.pose = c->body1->GetWorldAxis() * c->body2->GetWorldAxis().Transpose();
+		}
+	}
+}
+
+/*
+================
+idPhysics_AF::ApplyMuscles
+
+Turns the bodies back towards the pose they were in, less and less. The solver then keeps the joints together.
+================
+*/
+void idPhysics_AF::ApplyMuscles( float timeStep ) {
+	if ( !muscles.Num() ) {
+		return;
+	}
+	muscleTime += timeStep;
+	if ( muscleTime >= muscleDuration ) {
+		muscles.Clear();
+		return;
+	}
+	const float left = 1.0f - muscleTime / muscleDuration;
+	const float strength = muscleStrength * left * left;
+	const float grip = 1.0f - idMath::Exp( -20.0f * strength * timeStep );
+	for ( int i = 0; i < muscles.Num(); i++ ) {
+		const muscle_t &m = muscles[i];
+		const int num = constraints.FindIndex( const_cast<idAFConstraint *>( m.joint ) );
+		if ( num < 0 || constraints[num]->body1 != m.body1 || !constraints[num]->body2 ) {
+			muscles.RemoveIndex( i-- );		// torn off
+			continue;
+		}
+		idAFBody *body1 = constraints[num]->body1, *body2 = constraints[num]->body2;
+		// the turn that is missing, as an axis times twice the sine of the angle
+		const idMat3 miss = body1->GetWorldAxis().Transpose() * ( m.pose * body2->GetWorldAxis() );
+		const idVec3 way( miss[1][2] - miss[2][1], miss[2][0] - miss[0][2], miss[0][1] - miss[1][0] );
+		const idVec3 spin = way * ( 5.0f * strength ) - ( body1->GetAngularVelocity() - body2->GetAngularVelocity() );
+		AddRelativeSpin( body1, body2, spin * grip );
+	}
+}
+// End of Code Modification - Ragdoll Tension
 
 /*
 ================
@@ -6280,6 +6394,8 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	timer_collision.Stop();
 #endif
 
+	ApplyMuscles( timeStep );	// Code Modification - Ragdoll Tension
+
 	// evaluate constraint equations
 	EvaluateConstraints( timeStep );
 
@@ -6650,6 +6766,13 @@ idPhysics_AF::idPhysics_AF( void ) {
 	noImpact = false;
 	worldConstraintsLocked = false;
 	forcePushable = false;
+
+	// Code Modification - Ragdoll Tension
+	muscleStrength = 0.0f;
+	muscleTime = 0.0f;
+	muscleDuration = 0.0f;
+	softLimits = false;
+	// End of Code Modification - Ragdoll Tension
 
 #ifdef AF_TIMINGS
 	lastTimerReset = 0;

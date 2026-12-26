@@ -63,8 +63,14 @@ public:
 	// g_livingMonsters is on and at least one joint was found
 	bool					IsActive( void ) const;
 
-	// kicks the flinch spring; dir is the world space direction of the damage
-	void					OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis );
+	// kicks the springs; dir is the world space direction of the damage, side how far left of the middle it hit
+	void					OnPain( const idVec3 &dir, int damage, const idMat3 &modelAxis, float side = 0.0f );
+
+	// the hit pushes the body away while the feet stay ( idIK_Walk::SetBodyShift ); model space
+	const idVec3 &			GetShift( void ) const { return shift; }
+
+	// how the chest is held for now, on top of the rest ( idWoundReact )
+	void					SetPosture( const idAngles &angles ) { posture = angles; }
 
 	// advances the springs, call once per frame
 	void					Update( int msec, float yaw, float speed );
@@ -84,6 +90,11 @@ private:
 
 	idVec2					flinch;				// pitch, roll in degrees
 	idVec2					flinchVel;			// degrees per second
+	idAngles				posture;
+	idVec3					shift;				// units
+	idVec3					shiftVel;
+	float					twist;				// yaw in degrees
+	float					twistVel;
 	float					breathPhase;		// radians
 	float					breathRate;			// radians per second
 	float					lean;				// roll in degrees

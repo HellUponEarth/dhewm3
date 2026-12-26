@@ -38,6 +38,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Guts.h"
 #include "Flesh.h"
 #include "Tear.h"
+#include "GoreSounds.h"
 
 // Code Modification - Deep Cuts: the chainsaw cuts a body open along the way it is moved, and the halves bend apart, sag
 // and hang by their flesh until it gives way. It is a part of idTearManager.
@@ -463,6 +464,10 @@ bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle
 	if ( !ent->IsType( idActor::Type ) || ent->health <= 0 || Zone( ent, joint ) == ZONE_ARM ) {
 		return true;
 	}
+	// on the ground without a leg it can still crawl
+	if ( ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesLoss( BaseJoint( ent, joint ) ) ) {
+		return true;
+	}
 	idActor *actor = static_cast<idActor *>( ent );
 	const idRenderModel *model = ent->GetRenderEntity()->hModel;
 	idEntity *attacker = Body( ent ).attacker.GetEntity();
@@ -818,6 +823,11 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 	AddOp( ent->spawnArgs, task.op );
 	SetModel( ent, half.model );
 	Bleed( ent, half.openings, half.numOpenings );
+	idVec3 origin;
+	idMat3 axis;
+	if ( JointFrame( ent, task.hit.joint, origin, axis ) ) {
+		goreSounds.Play( GORE_CUT, origin );
+	}
 	int ordinal;
 	bool head, mouse;
 	{

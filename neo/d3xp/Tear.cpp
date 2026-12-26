@@ -42,9 +42,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Player.h"
 #include "ai/AI.h"
 #include "Guts.h"
+#include "Organs.h"
 #include "Flesh.h"
 #include "Tear.h"
 #include "Watchers.h"
+#include "GoreSounds.h"
 
 // Code Modification - Flesh Tearing: see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
 // is to tune.
@@ -509,6 +511,7 @@ void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const id
 	idDict none;
 	goreManager.GibBurst( ent, blast, damageDef ? *damageDef : none );
 	kind = KindOf( damageDef ? *damageDef : none, WOUND_EXPLOSION );
+	goreSounds.Play( GORE_BURST, ent->GetPhysics()->GetAbsBounds().GetCenter() );
 	if ( CanTear( ent ) ) {
 		Shred( ent, ent->GetPhysics()->GetAbsBounds().GetCenter() - blast * 40.0f, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f );
 	}
@@ -537,6 +540,45 @@ void idTearManager::Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVe
 	if ( ent->IsType( idAI::Type ) && idGutStrand::IsBelly( static_cast<idActor *>( ent ), joint ) ) {
 		idGutStrand::Spill( static_cast<idActor *>( ent ), joint, dir );
 	}
+}
+
+// Which organs are behind the skin there. A piece of a body has no damage zones any more, so it goes by its joints.
+int idTearManager::OrganPlace( idAnimatedEntity *ent, jointHandle_t joint ) {
+	joint = BaseJoint( ent, joint );
+	const char *name = joint >= 0 ? ent->GetAnimator()->GetJointName( joint ) : "";
+	// a spider's legs have no zone of their own
+	static const char *limbs[] = { "arm", "leg", "hand", "foot", "claw", "finger", "wing", "tail", "elbow", "knee", "wrist", "ankle" };
+	for ( int i = 0; i < (int)( sizeof( limbs ) / sizeof( limbs[0] ) ); i++ ) {
+		if ( idStr::FindText( name, limbs[i], false ) >= 0 ) {
+			return idOrgan::NOWHERE;
+		}
+	}
+	// the damage zone of a whole trite is called "head"
+	if ( idGoreManager::BloodOf( ent ) == BLOOD_GREEN ) {
+		return idStr::FindText( name, "body", false ) >= 0 ? idOrgan::BELLY : idOrgan::CHEST;
+	}
+	if ( ent->IsType( idActor::Type ) || ent->IsType( idAFAttachment::Type ) ) {
+		const int zone = Zone( ent, joint );
+		if ( zone == ZONE_BODY ) {
+			return idGutStrand::IsBelly( static_cast<idActor *>( ent ), joint ) ? idOrgan::BELLY : idOrgan::CHEST;
+		}
+		return zone == ZONE_HEAD ? idOrgan::HEAD : idOrgan::NOWHERE;
+	}
+	if ( idStr::FindText( name, "head", false ) >= 0 ) {
+		return idOrgan::HEAD;
+	}
+	static const char *chest[] = { "chest", "spine", "torso", "ribs", "rib_", "body" };
+	for ( int i = 0; i < (int)( sizeof( chest ) / sizeof( chest[0] ) ); i++ ) {
+		if ( idStr::FindText( name, chest[i], false ) >= 0 ) {
+			return idOrgan::CHEST;
+		}
+	}
+	return idOrgan::NOWHERE;
+}
+
+// what lies behind the flesh that is gone now
+void idTearManager::Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius ) {
+	idOrgan::TornOpen( ent, BaseJoint( ent, joint ), (idOrgan::place_t)OrganPlace( ent, joint ), point, dir, radius );
 }
 
 bool idTearManager::JointFrame( idAnimatedEntity *ent, int joint, idVec3 &origin, idMat3 &axis ) {
@@ -577,10 +619,20 @@ bool idTearManager::TraceHit( idAnimatedEntity *ent, const idVec3 &start, const 
 idTearManager::Test
 ================
 */
-void idTearManager::Test( idEntity *target, float amount ) {
+void idTearManager::Test( idEntity *target, float amount, const char *jointName ) {
 	kind = amount == -1.0f ? WOUND_SHOTGUN : testKind;
 	idVec3 start, end;
-	if ( target ) {
+	idAnimatedEntity *body = target && target->IsType( idAnimatedEntity::Type ) ? static_cast<idAnimatedEntity *>( target ) : NULL;
+	const jointHandle_t joint = body ? body->GetAnimator()->GetJointHandle( jointName ) : INVALID_JOINT;
+	idVec3 far;
+	idMat3 axis;
+	if ( joint != INVALID_JOINT && body->GetJointWorldTransform( joint, gameLocal.time, end, axis ) &&
+		body->GetJointWorldTransform( body->GetAnimator()->GetFirstChild( joint ), gameLocal.time, far, axis ) ) {
+		// the middle of that bone, from the front
+		end = ( end + far ) * 0.5f;
+		start = end + target->GetRenderEntity()->axis[0] * 64.0f;
+		end += end - start;
+	} else if ( target ) {
 		// from a random side at a random height
 		const idBounds &bounds = target->GetPhysics()->GetAbsBounds();
 		const float angle = gameLocal.random.RandomFloat() * idMath::TWO_PI;
@@ -603,6 +655,15 @@ void idTearManager::Test( idEntity *target, float amount ) {
 		return;
 	}
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	const idDict *bullet = amount >= 5.0f ? gameLocal.FindEntityDefDict( "damage_bullet_machinegun", false ) : NULL;
+	if ( bullet ) {
+		// a real hit with that much damage: what the monster does about it
+		idVec3 dir = end - start;
+		dir.Normalize();
+		ent->Damage( gameLocal.GetLocalPlayer(), gameLocal.GetLocalPlayer(), dir, "damage_bullet_machinegun", amount / Max( bullet->GetFloat( "damage", "1" ), 1.0f ), hit.joint );
+		ent->AddLocalDamageEffect( hit.joint, hit.localOrigin, -hit.localDir, hit.localDir, gameLocal.FindEntityDef( "damage_bullet_machinegun" ), declManager->FindMaterial( "_default" ) );
+		return;
+	}
 	// Code Modification - Deep Cuts
 	if ( amount == -2.0f ) {
 		Saw( ent, hit, gameLocal.GetLocalPlayer()->firstPersonViewAxis[0], 20.0f, false, NULL );
@@ -902,6 +963,11 @@ void idTearManager::FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveRe
 		}
 		SetModel( ent, hole.model );
 		Bleed( ent, hole.openings, hole.numOpenings, FlowOf( task.op.hole.look ) );
+		idVec3 origin;
+		idMat3 axis;
+		if ( task.off && JointFrame( ent, task.hit.joint, origin, axis ) ) {
+			Organs( ent, task.hit.joint, origin + task.hit.localOrigin * axis, task.dir, task.radius );
+		}
 		if ( result.tore && piece ) {
 			idTornFlesh *torn = idTornFlesh::Create( ent, piece, result.soft, result.tearHole, ops, task.hit.joint, task.dir, task.off, task.force, task.hit.limb != INVALID_JOINT, task.hit.kind );
 			piece = NULL;
@@ -997,6 +1063,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	}
 	if ( ripped ) {
 		Guts( ent, hit.joint, worldDir );
+		Organs( ent, hit.joint, point, worldDir, radius );
 	}
 
 	// the bone. A separate head comes off the neck of its body.
@@ -1472,7 +1539,26 @@ void idTearManager::LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir
 	if ( ent->IsType( idActor::Type ) ) {
 		bleeding.LimbLost( static_cast<idActor *>( ent ) );
 	}
+	idVec3 origin;
+	idMat3 axis;
+	if ( JointFrame( ent, child, origin, axis ) ) {
+		goreSounds.Play( GORE_BONE, origin );
+	}
 	KillBy( ent, dir, (jointHandle_t)child );
+	PartLost( ent, (jointHandle_t)child, dir );
+}
+
+/*
+================
+idTearManager::PartLost
+
+A living monster reacts to it, see WoundReact.h.
+================
+*/
+void idTearManager::PartLost( idAFEntity_Base *ent, jointHandle_t joint, const idVec3 &dir ) {
+	if ( ent->IsType( idAI::Type ) && ent->health > 0 ) {
+		static_cast<idAI *>( ent )->WoundReact().PartLost( BaseJoint( ent, joint ), dir );
+	}
 }
 
 // "|a|b|" lists of body names; names can contain spaces
@@ -1790,8 +1876,10 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 		carver->Free( farModel );
 		return NULL;
 	}
+	// The half with the head may crawl on, see idWoundReact
+	const bool crawlsOn = plan.vital >= 0 && ent->health > 0 && ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesCut( plan.farJoint );
 	// nobody lives without a head, a leg or half of the body
-	if ( plan.vital >= 0 && !KillBy( ent, dir, (jointHandle_t)plan.vital ) ) {	// Code Modification - Deep Cuts: a function of its own
+	if ( plan.vital >= 0 && !crawlsOn && !KillBy( ent, dir, (jointHandle_t)plan.vital ) ) {	// Code Modification - Deep Cuts: a function of its own
 		carver->Free( nearModel );
 		carver->Free( farModel );
 		return NULL;
@@ -1884,7 +1972,11 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	piece->spawnAxis = re->axis;
 
 	// a body that is torn in half empties itself
-	if ( ent->IsType( idActor::Type ) && ( cut.numLine ? plan.torso : idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) ) {
+	const jointHandle_t belly = crawlsOn ? static_cast<idAI *>( ent )->WoundReact().Belly( plan.farJoint ) : INVALID_JOINT;
+	if ( belly != INVALID_JOINT ) {
+		// the half that crawls on drags them behind it, also when the cut went through below the belly
+		idGutStrand::Spill( static_cast<idActor *>( ent ), belly, dir );
+	} else if ( ent->IsType( idActor::Type ) && ( cut.numLine ? plan.torso : idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) ) {
 		idGutStrand::Spill( static_cast<idActor *>( ent ), (jointHandle_t)cut.joint, dir );
 	}
 
@@ -1975,6 +2067,14 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	piece->LinkCombat();
 	piece->BecomeActive( TH_THINK );
 
+	// what is left inside stays in one of them, and both ends of a torso that is torn in two are open
+	const int place = OrganPlace( ent, (jointHandle_t)cut.child );
+	idOrgan::Divide( ent, piece, (idOrgan::place_t)place );
+	if ( place == idOrgan::CHEST || place == idOrgan::BELLY ) {
+		Organs( ent, (jointHandle_t)cut.joint, cutOrigin, -cutDir, 8.0f );
+		Organs( piece, (jointHandle_t)cut.child, cutOrigin, cutDir, 12.0f );
+	}
+
 	// weapons, heads and whatever else hangs on the part that came off goes with it
 	idEntity *next;
 	for ( idEntity *bound = ent->GetNextTeamEntity(); bound != NULL; bound = next ) {
@@ -1983,11 +2083,13 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 			continue;
 		}
 		jointHandle_t joint = bound->GetBindJoint();
+		bool neckCut = false;		// a cut elsewhere leaves the neck whole
 		if ( bound->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( bound )->attachJoint != INVALID_JOINT ) {
 			// A head is bound to the shoulders and copies how the neck bends. It belongs to whoever has the neck.
 			const jointHandle_t neck = static_cast<idAFAttachment *>( bound )->attachJoint;
 			if ( farJoint[neck] != farJoint[joint] ) {
 				joint = neck;
+				neckCut = true;
 			}
 			if ( !farJoint[neck] && joint == neck && joint != bound->GetBindJoint() ) {
 				bound->Unbind();
@@ -2012,7 +2114,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 			if ( head->combatModel ) {
 				head->combatModel->SetOwner( piece );
 			}
-			if ( joint == head->attachJoint ) {
+			if ( neckCut ) {
 				TrimNeck( head );
 			}
 		}
@@ -2067,10 +2169,17 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	bloodFluid.AddWound( wound );
 	bloodFluid.Burst( ent, cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
 	goreManager.AddTrail( piece, 8.0f );
+	goreSounds.Play( GORE_BONE, cutOrigin );
+	goreSounds.Play( GORE_TEAR, cutOrigin );
+	if ( crawlsOn ) {
+		static_cast<idAI *>( ent )->WoundReact().StartCrawl( false );
+	} else {
+		PartLost( ent, (jointHandle_t)cut.child, dir );
+	}
 	ent->UpdateVisuals();
 	if ( g_tearDebug.GetBool() ) {
-		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),
-			cut.numLine ? va( "a line of %d", cut.numLine ) : ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies() );
+		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d%s\n", ent->name.c_str(),
+			cut.numLine ? va( "a line of %d", cut.numLine ) : ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies(), crawlsOn ? "; crawls on" : "" );
 	}
 	return piece;
 }

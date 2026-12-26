@@ -87,7 +87,7 @@ public:
 	bool				IsCutOff( idAnimatedEntity *ent, jointHandle_t joint ) const;
 
 	// tearTest: damage where the player looks, or anywhere on target. amount 1 = tears flesh off, 2 = breaks the bone, -1 = shotgun blast
-	void				Test( idEntity *target, float amount );
+	void				Test( idEntity *target, float amount, const char *jointName = "" );
 
 	// a savegame was loaded ( idAnimatedEntity::Restore )
 	void				Restore( idAnimatedEntity *ent );
@@ -319,6 +319,8 @@ private:
 	void				Add( idAnimatedEntity *ent, const tearHit_t &hit );
 	void				Process( const tearHit_t &hit );
 	void				Guts( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &dir );
+	static int			OrganPlace( idAnimatedEntity *ent, jointHandle_t joint );	// idOrgan::place_t
+	void				Organs( idAnimatedEntity *ent, jointHandle_t joint, const idVec3 &point, const idVec3 &dir, float radius );
 
 	int					FindTask( const idEntity *ent ) const;
 	void				CancelTasks( const idEntity *ent );
@@ -375,6 +377,7 @@ private:
 	void				ProcessThrough( const tearHit_t &hit );
 	void				ProcessBurst( const tearHit_t &hit );
 	void				LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir );
+	void				PartLost( idAFEntity_Base *ent, jointHandle_t joint, const idVec3 &dir );
 	static bool			PlanSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	static bool			PlanLineSplit( idAFEntity_Base *ent, const carveCut_t &cut, splitPlan_t &plan );
 	bool				StartSplit( idAFEntity_Base *ent, tearTask_t &task, const carveCut_t &cut );

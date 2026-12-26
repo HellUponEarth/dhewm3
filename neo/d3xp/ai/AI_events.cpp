@@ -1392,7 +1392,7 @@ void idAI::Event_GetJumpVelocity( const idVec3 &pos, float speed, float max_heig
 	bool result;
 	idEntity *enemyEnt = enemy.GetEntity();
 
-	if ( !enemyEnt ) {
+	if ( !enemyEnt || woundReact.IsCrawling() ) {	// Code Modification - Wound Reactions: no leaps without legs
 		idThread::ReturnVector( vec3_zero );
 		return;
 	}
@@ -1666,6 +1666,13 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 		return;
 	}
 
+	// Code Modification - Wound Reactions: no fireballs from a hand that is gone
+	if ( woundReact.CantThrow( animator.GetAnim( anim ) ) ) {
+		idThread::ReturnInt( false );
+		return;
+	}
+	// End of Code Modification - Wound Reactions
+
 	// just do a ray test if close enough
 	if ( enemyEnt->GetPhysics()->GetAbsBounds().IntersectsBounds( physicsObj.GetAbsBounds().Expand( 16.0f ) ) ) {
 		Event_CanHitEnemy();
@@ -1912,6 +1919,13 @@ void idAI::Event_TestAnimMove( const char *animname ) {
 		idThread::ReturnInt( false );
 		return;
 	}
+
+	// Code Modification - Wound Reactions: the scripts ask this before they dodge
+	if ( woundReact.IsCrawling() ) {
+		idThread::ReturnInt( false );
+		return;
+	}
+	// End of Code Modification - Wound Reactions
 
 	moveVec = animator.TotalMovementDelta( anim ) * idAngles( 0.0f, ideal_yaw, 0.0f ).ToMat3() * physicsObj.GetGravityAxis();
 	idAI::PredictPath( this, aas, physicsObj.GetOrigin(), moveVec, 1000, 1000, ( move.moveType == MOVETYPE_FLY ) ? SE_BLOCKED : ( SE_ENTER_OBSTACLE | SE_BLOCKED | SE_ENTER_LEDGE_AREA ), path );
