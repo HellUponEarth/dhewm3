@@ -26,6 +26,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #define __GAME_BLOODFLUID_H__
 
 #include "framework/FluidService.h"
+#include "Gore.h"
 
 // Code Modification - Blood Fluid: 3D blood that pours out of wounds.
 //
@@ -40,6 +41,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Purely visual, like the rest of the gore: own random numbers, not saved, cleared on map change. It needs
 // g_gore > 0 and g_bloodFluid 1; otherwise every call returns at once.
+//
+// Green blood is a second fluid of its own, so the two colors never mix. bloodFluid is the one to call: it hands on what
+// belongs to the other one by the entity that bleeds, and drops the blood of those that have none ( idGoreManager::BloodOf ).
 class idEntity;
 
 typedef struct bloodWound_s {
@@ -54,7 +58,7 @@ typedef struct bloodWound_s {
 
 class idBloodFluid {
 public:
-						idBloodFluid( void );
+						idBloodFluid( bloodKind_t kind );
 
 	// map start / shutdown and savegame load: drops everything
 	void				Clear( void );
@@ -63,8 +67,8 @@ public:
 
 	// a wound starts bleeding. Wounds closer than one radius on the same joint are merged into one.
 	void				AddWound( const bloodWound_t &wound );
-	// blood thrown out at once; spread 0 = a jet along dir, 1 = a half sphere; amount on the scale of flow
-	void				Burst( const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount );
+	// blood thrown out of ent at once; spread 0 = a jet along dir, 1 = a half sphere; amount on the scale of flow
+	void				Burst( const idEntity *ent, const idVec3 &origin, const idVec3 &dir, float spread, float speed, float amount );
 	// a body was split: wounds of from on these joints go on bleeding on to, which has the same skeleton
 	void				MoveWounds( idEntity *from, idEntity *to, const idList<jointHandle_t> &joints );
 	void				RemoveWounds( idEntity *ent, jointHandle_t joint );
@@ -126,6 +130,8 @@ private:
 		int				mesh;
 	} fluidMesh_t;
 
+	const bloodKind_t	kind;
+	bool				levelChecked;	// for something that bleeds this color
 	idFluidService *	service;
 	bool				serviceChecked;
 	bool				running;		// the level is loaded into the service
@@ -150,6 +156,8 @@ private:
 	idList<fluidCollider_t> colliders;
 
 	bool				Start( void );
+	int					MaxDrops( void ) const;
+	idBloodFluid *		FluidOf( const idEntity *ent );
 	bool				WoundTransform( idEntity *ent, jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const;
 	void				AddEmit( const idVec3 &origin, const idVec3 &dir, const idVec3 &velocity, float radius, float spread, float speed, int count );
 	void				ThinkWounds( float dt );

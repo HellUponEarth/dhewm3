@@ -49,6 +49,7 @@ idCVar g_guts( "g_guts", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 extern idCVar		g_keepCorpses;
 
 static const char *	GUTS_DEF = "d3remaster_gibs_intestines";	// comes with the gore pack; a monster's "def_guts" wins
+static const char *	GUTS_GREEN_SKIN = "d3remaster/gore/green_guts";
 static const char *	GUTS_KEY = "remaster_guts";	// how often the guts of this monster came out
 static const int	MAX_GUT_SPILLS = 3;			// per monster
 static const int	GUT_STRANDS = 3;			// that pour out at a time
@@ -169,7 +170,7 @@ loop with both ends in the wound, the third goes where the shot left the body.
 */
 void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir ) {
 	const int spills = actor->spawnArgs.GetInt( GUTS_KEY );
-	if ( !g_guts.GetBool() || gameLocal.isMultiplayer || spills >= MAX_GUT_SPILLS || !actor->spawnArgs.GetBool( "bleed" ) ||
+	if ( !g_guts.GetBool() || gameLocal.isMultiplayer || spills >= MAX_GUT_SPILLS || idGoreManager::BloodOf( actor ) == BLOOD_NONE || !actor->spawnArgs.GetBool( "bleed" ) ||
 		!actor->spawnArgs.GetBool( "dismember", "1" ) ) {
 		return;
 	}
@@ -262,6 +263,11 @@ idGutStrand *idGutStrand::Throw( const char *defName, idEntity *body, jointHandl
 	idDict args;
 	args.Set( "model", def->GetString( "model" ) );
 	args.Set( "skin", def->GetString( "skin" ) );
+	const bloodKind_t kind = idGoreManager::BloodOf( body );
+	if ( kind == BLOOD_GREEN && !args.GetString( "skin" )[0] && declManager->FindType( DECL_SKIN, GUTS_GREEN_SKIN, false ) ) {
+		args.Set( "skin", GUTS_GREEN_SKIN );
+	}
+	idGoreManager::SetBlood( args, kind );
 	args.SetBool( "carve", false );			// holes in guts are not worth the time they take
 	args.SetVector( "origin", wound );
 	idEntity *ent = gameLocal.SpawnEntityType( idGutStrand::Type, &args );

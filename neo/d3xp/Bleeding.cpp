@@ -25,6 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "gamesys/SysCvar.h"
 
 #include "Game_local.h"
+#include "Gore.h"
 #include "Actor.h"
 #include "Player.h"
 #include "ai/AI.h"
@@ -62,7 +63,7 @@ idBleeding::CanBleed
 */
 bool idBleeding::CanBleed( idActor *actor ) {
 	if ( g_bleedDamage.GetFloat() <= 0.0f || gameLocal.isMultiplayer || !actor || actor->health <= 0 || actor->finalBoss ||
-		!actor->IsType( idAI::Type ) || !actor->spawnArgs.GetBool( "bleed" ) || !actor->spawnArgs.GetBool( "bleed_damage", "1" ) ) {
+		!actor->IsType( idAI::Type ) || !actor->spawnArgs.GetBool( "bleed" ) || !actor->spawnArgs.GetBool( "bleed_damage", "1" ) || idGoreManager::BloodOf( actor ) == BLOOD_NONE ) {
 		return false;
 	}
 	const idPlayer *player = gameLocal.GetLocalPlayer();

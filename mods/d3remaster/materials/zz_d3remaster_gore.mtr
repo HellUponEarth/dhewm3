@@ -511,3 +511,310 @@ d3remaster/gore/fluid
 	}
 }
 // End of Code Modification - Blood Fluid
+
+// Code Modification - Blood Kinds: the green blood of spiders (g_bloodKinds, idGoreManager::BloodOf). The same stains and the
+// same liquid as the red blood, only that the light left by it is green; the renderer sees that and gives it a green body.
+d3remaster/gore/green/splat_floor1
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor1_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor1_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor1_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_floor2
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor2_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor2_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor2_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_floor3
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor3_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor3_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor3_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_floor4
+{
+	qer_editorimage textures/d3remaster/gore/wet_floor4_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_floor4_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_floor4_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_drop1
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop1_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop1_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop1_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_drop2
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop2_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop2_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop2_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_drop3
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop3_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop3_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop3_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/splat_drop4
+{
+	qer_editorimage textures/d3remaster/gore/wet_drop4_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_drop4_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_drop4_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/ceiling
+{
+	qer_editorimage textures/d3remaster/gore/wet_ceiling_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_ceiling_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_ceiling_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/wallrun
+{
+	qer_editorimage textures/d3remaster/gore/wet_wallrun_d.tga
+	nonsolid
+	noimpact
+	DECAL_MACRO
+	noShadows
+	decalInfo 600 10 ( 1 1 1 1 ) ( 0 0 0 0 )
+	pbrParms 0.08 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	decalThickness 2.0						// diffusemap rgb 1 = 2 mm of blood; its alpha is the coverage
+	{
+		blend diffusemap
+		map textures/d3remaster/gore/wet_wallrun_d.tga clamp
+		vertexColor
+	}
+	{
+		blend bumpmap
+		map textures/d3remaster/gore/wet_wallrun_n.tga clamp
+	}
+	{
+		blend specularmap
+		map textures/d3remaster/gore/wet_s.tga
+	}
+}
+d3remaster/gore/green/fluid
+{
+	nonsolid
+	noimpact
+	noShadows
+	pbrParms 0.05 0
+	decalTransmittance 0.005 0.644 0.003 1.0
+	{
+		blend diffusemap
+		map _white
+		red 0.012
+		green 0.06
+		blue 0.003
+	}
+	{
+		blend specularmap
+		map _white
+		red 0.022
+		green 0.022
+		blue 0.022
+	}
+}
+d3remaster/gore/green/carve_flesh
+{
+	qer_editorimage textures/d3remaster/gore/wet_d.jpg
+	flesh
+	twoSided
+	pbrParms 0.25 0
+	{
+		blend diffusemap
+		map makeIntensity( textures/d3remaster/gore/wet_d.jpg )
+		red 0.3
+		green 0.55
+		blue 0.1
+	}
+	bumpmap textures/d3remaster/gore/wet_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+d3remaster/gore/green/intestines
+{
+	qer_editorimage textures/d3remaster/gore/wet_d.jpg
+	flesh
+	pbrParms 0.25 0
+	{
+		blend diffusemap
+		map makeIntensity( textures/d3remaster/gore/wet_d.jpg )
+		red 0.5
+		green 0.7
+		blue 0.25
+	}
+	bumpmap textures/d3remaster/gore/wet_local.jpg
+	specularmap textures/d3remaster/gore/wet_s.tga
+}
+// End of Code Modification - Blood Kinds
