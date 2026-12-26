@@ -76,12 +76,12 @@ ROE_CAMERAS = {
     "d3ctf1": (851.2, 770.3, 156.6, -30.05, -142.67, 89.3),
     "d3ctf2": (-230.4, -868.3, 97.2, -15.6, 52.46, 90.2),
     "d3ctf3": (1399.3, 686.2, 69.5, -5.52, -49.78, 89.7),
-    "d3ctf4": (3074.6, -2649.3, 828.6, 13.05, -89.84, 90),
+    "d3ctf4": (3069.4, -3942.7, 828.6, 13.05, 90.16, 90),
     "d3xpdm1": (2907.5, -4369.2, -379.6, -0.57, -110.78, 90),
     "d3xpdm2": (-1101.3, -219.1, 216.5, 18.31, 47.38, 90),
     "d3xpdm3": (-58.5, -482.7, 65.9, -6.45, -129.6, 88.8),
     "d3xpdm4": (3500, -300, 60, -10, 160, 97.6),
-    "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6, "trigger bj_del3_sl2", "script sys.setShaderParm( 0, 1 )"),
+    "deltax": (3661.6, 2291.3, -765.3, 13.43, 117.87, 93.6, "trigger bj_del3_sl2", 'script "sys.setShaderParm( 0, 1 ); $light_5507.setColor( 2, 0.12, 0.06 ); $light_2735.setColor( 2, 0.12, 0.06 ); $bj_del3_emit1.show(); $del3_skel3.show()"'),
     "erebus2": (-5393.1, 451.1, -265, 22.36, -145.37, 93.5),
     "erebus3": (-2536, 1888, 1052, 15.8, -35.8, 85.2),
     "erebus4": (-124.4, 765.5, 11.9, 13.23, -136.88, 90.1),
@@ -152,10 +152,11 @@ def level_config(level, camera, after, settle, exposure):
     # noclip, or the marine is pushed out of walls and falls; monsters are removed without leaving a corpse
     lines += ["god", "notarget", "noclip", "killMonsters", place, "wait 60"]
     lines += list(camera[6:])
-    lines += [place, "wait %d" % settle]
+    # some spots lie in a trigger that moves the player elsewhere after a while, so go back there again and again
+    lines += [place, "wait %d" % (settle // 10)] * 10
     for step, value in enumerate(EXPOSURES):
         if value:
-            lines += ["r_vkExposure %g" % value, "wait %d" % max(5, settle // 10)]
+            lines += [place, "r_vkExposure %g" % value, "wait %d" % max(5, settle // 10)]
         for i in range(SERIES):
             lines += ["screenshot d3r_loading/%s_%d%d.png" % (level, step, i), "wait %d" % max(1, settle // 10)]
     lines.append(after)
