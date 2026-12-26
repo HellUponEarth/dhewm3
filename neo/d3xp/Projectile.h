@@ -244,6 +244,8 @@ private:
 	idList<beamTarget_t>	beamTargets;
 	renderEntity_t			secondModel;
 	qhandle_t				secondModelDefHandle;
+
+	bool					InitSecondModel( void );
 	int						nextDamageTime;
 	idStr					damageFreq;
 

@@ -180,6 +180,7 @@ public:
 
 	// for use with fragment programs, doesn't change any enable2D/3D/cube states
 	void		BindFragment();
+	bool		PrepareToBind( void (idImage::*bind)() );
 
 	// deletes the texture object, but leaves the structure so it can be reloaded
 	void		PurgeImage();

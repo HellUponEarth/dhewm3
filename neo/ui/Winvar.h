@@ -95,6 +95,24 @@ public:
 	}
 
 protected:
+	// a string in a saved game: its length, then its characters
+	static void WriteString( idFile *savefile, const idStr &string ) {
+		int len = string.Length();
+		savefile->Write( &len, sizeof( len ) );
+		if ( len > 0 ) {
+			savefile->Write( string.c_str(), len );
+		}
+	}
+	static int ReadString( idFile *savefile, idStr &string ) {
+		int len;
+		savefile->Read( &len, sizeof( len ) );
+		if ( len > 0 ) {
+			string.Fill( ' ', len );
+			savefile->Read( &string[0], len );
+		}
+		return len;
+	}
+
 	idDict *guiDict;
 	char *name;
 	bool eval;
@@ -235,22 +253,11 @@ public:
 	// SaveGames
 	virtual void WriteToSaveGame( idFile *savefile ) {
 		savefile->Write( &eval, sizeof( eval ) );
-
-		int len = data.Length();
-		savefile->Write( &len, sizeof( len ) );
-		if ( len > 0 ) {
-			savefile->Write( data.c_str(), len );
-		}
+		WriteString( savefile, data );
 	}
 	virtual void ReadFromSaveGame( idFile *savefile ) {
 		savefile->Read( &eval, sizeof( eval ) );
-
-		int len;
-		savefile->Read( &len, sizeof( len ) );
-		if ( len > 0 ) {
-			data.Fill( ' ', len );
-			savefile->Read( &data[0], len );
-		}
+		ReadString( savefile, data );
 	}
 
 	// return wether string is emtpy
@@ -740,26 +747,14 @@ public:
 		if (guiDict) {
 			guiDict->Set(GetName(), data);
 		}
-		if (mat) {
-			if ( data == "" ) {
-				(*mat) = NULL;
-			} else {
-				(*mat) = declManager->FindMaterial(data);
-			}
-		}
+		UpdateMaterial();
 		return data;
 	}
 	idWinBackground &operator=( const idWinBackground &other ) {
 		idWinVar::operator=(other);
 		data = other.data;
 		mat = other.mat;
-		if (mat) {
-			if ( data == "" ) {
-				(*mat) = NULL;
-			} else {
-				(*mat) = declManager->FindMaterial(data);
-			}
-		}
+		UpdateMaterial();
 		return *this;
 	}
 	operator const char *() const {
@@ -783,26 +778,14 @@ public:
 		if (guiDict) {
 			guiDict->Set(GetName(), data);
 		}
-		if (mat) {
-			if ( data == "" ) {
-				(*mat) = NULL;
-			} else {
-				(*mat) = declManager->FindMaterial(data);
-			}
-		}
+		UpdateMaterial();
 	}
 
 	virtual void Update() {
 		const char *s = GetName();
 		if ( guiDict && s[0] != '\0' ) {
 			data = guiDict->GetString( s );
-			if (mat) {
-				if ( data == "" ) {
-					(*mat) = NULL;
-				} else {
-					(*mat) = declManager->FindMaterial(data);
-				}
-			}
+			UpdateMaterial();
 		}
 	}
 
@@ -817,32 +800,25 @@ public:
 
 	virtual void WriteToSaveGame( idFile *savefile ) {
 		savefile->Write( &eval, sizeof( eval ) );
-
-		int len = data.Length();
-		savefile->Write( &len, sizeof( len ) );
-		if ( len > 0 ) {
-			savefile->Write( data.c_str(), len );
-		}
+		WriteString( savefile, data );
 	}
 	virtual void ReadFromSaveGame( idFile *savefile ) {
 		savefile->Read( &eval, sizeof( eval ) );
-
-		int len;
-		savefile->Read( &len, sizeof( len ) );
-		if ( len > 0 ) {
-			data.Fill( ' ', len );
-			savefile->Read( &data[0], len );
-		}
+		int len = ReadString( savefile, data );
+		// an empty name leaves data as it was, so don't go by data here
 		if ( mat ) {
-			if ( len > 0 ) {
-				(*mat) = declManager->FindMaterial( data );
-			} else {
-				(*mat) = NULL;
-			}
+			*mat = len > 0 ? declManager->FindMaterial( data ) : NULL;
 		}
 	}
 
 protected:
+	// the window keeps the material that belongs to the name in data
+	void UpdateMaterial() {
+		if ( mat ) {
+			*mat = data.Length() ? declManager->FindMaterial( data ) : NULL;
+		}
+	}
+
 	idStr data;
 	const idMaterial **mat;
 };

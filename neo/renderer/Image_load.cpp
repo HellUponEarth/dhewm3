@@ -2265,12 +2265,13 @@ void idImage::PurgeImage() {
 
 /*
 ==============
-Bind
+idImage::PrepareToBind
 
-Automatically enables 2D mapping, cube mapping, or 3D texturing if needed
+What Bind and BindFragment share: keeps the image cache in order and loads the image if it is missing.
+Returns false if another image was bound in its place, with the bind function that was passed.
 ==============
 */
-void idImage::Bind() {
+bool idImage::PrepareToBind( void (idImage::*bind)() ) {
 	// if this is an image that we are caching, move it to the front of the LRU chain
 	if ( partialImage ) {
 		if ( cacheUsageNext ) {
@@ -2294,28 +2295,41 @@ void idImage::Bind() {
 		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
 			R_RenderThread_QueueImageLoad( this );
 			if ( partialImage ) {
-				partialImage->Bind();
+				( partialImage->*bind )();
 			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
-				globalImages->whiteImage->Bind();
+				( globalImages->whiteImage->*bind )();
 			}
-			return;
+			return false;
 		}
 		// End of Code Modification - Render Thread
 		if ( partialImage ) {
 			// if we have a partial image, go ahead and use that
-			this->partialImage->Bind();
+			( partialImage->*bind )();
 
 			// start a background load of the full thing if it isn't already in the queue
 			if ( !backgroundLoadInProgress ) {
 				StartBackgroundImageLoad();
 			}
-			return;
+			return false;
 		}
 
 		// load the image on demand here, which isn't our normal game operating mode
 		ActuallyLoadImage( true, true );	// check for precompressed, load is from back end
 	}
+	return true;
+}
 
+/*
+==============
+Bind
+
+Automatically enables 2D mapping, cube mapping, or 3D texturing if needed
+==============
+*/
+void idImage::Bind() {
+	if ( !PrepareToBind( &idImage::Bind ) ) {
+		return;
+	}
 
 	// bump our statistic counters
 	frameUsed = backEnd.frameCount;
@@ -2376,51 +2390,9 @@ do any enable / disable changes
 ==============
 */
 void idImage::BindFragment() {
-	// if this is an image that we are caching, move it to the front of the LRU chain
-	if ( partialImage ) {
-		if ( cacheUsageNext ) {
-			// unlink from old position
-			cacheUsageNext->cacheUsagePrev = cacheUsagePrev;
-			cacheUsagePrev->cacheUsageNext = cacheUsageNext;
-		}
-		// link in at the head of the list
-		cacheUsageNext = globalImages->cacheLRU.cacheUsageNext;
-		cacheUsagePrev = &globalImages->cacheLRU;
-
-		cacheUsageNext->cacheUsagePrev = this;
-		cacheUsagePrev->cacheUsageNext = this;
+	if ( !PrepareToBind( &idImage::BindFragment ) ) {
+		return;
 	}
-
-	// load the image if necessary (FIXME: not SMP safe!)
-	if ( texnum == TEXTURE_NOT_LOADED ) {
-		// Code Modification - Render Thread: off the main thread the back end never reads image files (the file
-		// system has no lock and the game may be loading too). The main thread loads the image at its next sync;
-		// this frame draws with white, which is also what the Vulkan back end uses for any texture it doesn't have.
-		if ( R_RenderThread_MustDeferLoads() && !generatorFunction ) {
-			R_RenderThread_QueueImageLoad( this );
-			if ( partialImage ) {
-				partialImage->BindFragment();
-			} else if ( globalImages->whiteImage && globalImages->whiteImage != this ) {
-				globalImages->whiteImage->BindFragment();
-			}
-			return;
-		}
-		// End of Code Modification - Render Thread
-		if ( partialImage ) {
-			// if we have a partial image, go ahead and use that
-			this->partialImage->BindFragment();
-
-			// start a background load of the full thing if it isn't already in the queue
-			if ( !backgroundLoadInProgress ) {
-				StartBackgroundImageLoad();
-			}
-			return;
-		}
-
-		// load the image on demand here, which isn't our normal game operating mode
-		ActuallyLoadImage( true, true );	// check for precompressed, load is from back end
-	}
-
 
 	// bump our statistic counters
 	frameUsed = backEnd.frameCount;

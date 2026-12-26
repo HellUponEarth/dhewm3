@@ -360,6 +360,36 @@ static void MatchAndAppendToken( idLexer &src, const char *match ) {
 	idStr::Append( parseBuffer, MAX_IMAGE_NAME, match );
 }
 
+static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *height,
+								  ID_TIME_T *timestamps, textureDepth_t *depth );
+
+/*
+===================
+ParseTwoImages
+
+"( image, image" of add and addnormals. The caller reads the closing bracket.
+===================
+*/
+static bool ParseTwoImages( idLexer &src, byte **pic, int *width, int *height, byte **pic2, int *width2, int *height2,
+							ID_TIME_T *timestamps, textureDepth_t *depth ) {
+	MatchAndAppendToken( src, "(" );
+
+	if ( !R_ParseImageProgram_r( src, pic, width, height, timestamps, depth ) ) {
+		return false;
+	}
+
+	MatchAndAppendToken( src, "," );
+
+	if ( !R_ParseImageProgram_r( src, pic ? pic2 : NULL, width2, height2, timestamps, depth ) ) {
+		if ( pic ) {
+			R_StaticFree( *pic );
+			*pic = NULL;
+		}
+		return false;
+	}
+	return true;
+}
+
 /*
 ===================
 R_ParseImageProgram_r
@@ -426,19 +456,7 @@ static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *he
 		byte	*pic2 = NULL;
 		int		width2, height2;
 
-		MatchAndAppendToken( src, "(" );
-
-		if ( !R_ParseImageProgram_r( src, pic, width, height, timestamps, depth ) ) {
-			return false;
-		}
-
-		MatchAndAppendToken( src, "," );
-
-		if ( !R_ParseImageProgram_r( src, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth ) ) {
-			if ( pic ) {
-				R_StaticFree( *pic );
-				*pic = NULL;
-			}
+		if ( !ParseTwoImages( src, pic, width, height, &pic2, &width2, &height2, timestamps, depth ) ) {
 			return false;
 		}
 
@@ -477,19 +495,7 @@ static bool R_ParseImageProgram_r( idLexer &src, byte **pic, int *width, int *he
 		byte	*pic2 = NULL;
 		int		width2, height2;
 
-		MatchAndAppendToken( src, "(" );
-
-		if ( !R_ParseImageProgram_r( src, pic, width, height, timestamps, depth ) ) {
-			return false;
-		}
-
-		MatchAndAppendToken( src, "," );
-
-		if ( !R_ParseImageProgram_r( src, pic ? &pic2 : NULL, &width2, &height2, timestamps, depth ) ) {
-			if ( pic ) {
-				R_StaticFree( *pic );
-				*pic = NULL;
-			}
+		if ( !ParseTwoImages( src, pic, width, height, &pic2, &width2, &height2, timestamps, depth ) ) {
 			return false;
 		}
 

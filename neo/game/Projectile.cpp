@@ -1714,24 +1714,37 @@ idBFGProjectile::~idBFGProjectile() {
 
 /*
 ================
+idBFGProjectile::InitSecondModel
+
+The glow around the ball. Returns false if the entity has none.
+================
+*/
+bool idBFGProjectile::InitSecondModel( void ) {
+	memset( &secondModel, 0, sizeof( secondModel ) );
+	secondModelDefHandle = -1;
+	const char *model = spawnArgs.GetString( "model_two" );
+	if ( !*model ) {
+		return false;
+	}
+	secondModel.hModel = renderModelManager->FindModel( model );
+	secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
+	secondModel.shaderParms[ SHADERPARM_RED ] =
+	secondModel.shaderParms[ SHADERPARM_GREEN ] =
+	secondModel.shaderParms[ SHADERPARM_BLUE ] =
+	secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+	secondModel.noSelfShadow = true;
+	secondModel.noShadow = true;
+	return true;
+}
+
+/*
+================
 idBFGProjectile::Spawn
 ================
 */
 void idBFGProjectile::Spawn( void ) {
 	beamTargets.Clear();
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
-	}
+	InitSecondModel();
 	nextDamageTime = 0;
 	damageFreq = NULL;
 }
@@ -1900,18 +1913,7 @@ void idBFGProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVe
 	float beamWidth = spawnArgs.GetFloat( "beam_WidthFly" );
 	const char *skin = spawnArgs.GetString( "skin_beam" );
 
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
+	if ( InitSecondModel() ) {
 		secondModel.origin = GetPhysics()->GetOrigin();
 		secondModel.axis = GetPhysics()->GetAxis();
 		secondModelDefHandle = gameRenderWorld->AddEntityDef( &secondModel );

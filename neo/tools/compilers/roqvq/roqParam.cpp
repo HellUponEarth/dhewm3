@@ -42,8 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 // read a parameter file in (true I bloddy well had to do this again) (and yet again to c++)
 //
 
-int parseRange(const char *rangeStr,int field, int skipnum[], int startnum[], int endnum[],int numfiles[],bool padding[],int numpadding[] );
-int parseTimecodeRange(const char *rangeStr,int field, int skipnum[], int startnum[], int endnum[],int numfiles[],bool padding[],int numpadding[] );
+static int ParseRange( const char *rangeStr, bool timecode, int field, int skipnum[], int startnum[], int endnum[], int numfiles[], bool padding[], int numpadding[] );
 
 void roqParam::InitFromFile( const char *fileName )
 {
@@ -292,10 +291,10 @@ void roqParam::InitFromFile( const char *fileName )
 						{
 							range[field] = 1;
 							if (useTimecodeForRange)  {
-								realnum += parseTimecodeRange( arg1, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
+								realnum += ParseRange( arg1, true, field, skipnum, startnum, endnum, numfiles, padding, numpadding );
 							}
 							else {
-								realnum += parseRange( arg1, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
+								realnum += ParseRange( arg1, false, field, skipnum, startnum, endnum, numfiles, padding, numpadding );
 							}
 						}
 						else if (( arg1[0] != '[' ) && ( arg2[0] == '[') && ( arg3[0] =='[')) {  //a double ranger...
@@ -303,8 +302,8 @@ void roqParam::InitFromFile( const char *fileName )
 
 							file2[field] = arg1;
 							range[field] = 2;
-							files1 = parseRange(arg2, field, skipnum, startnum, endnum, numfiles, padding, numpadding);
-							files2 = parseRange(arg3, field, skipnum2, startnum2, endnum2, numfiles, padding2, numpadding2);
+							files1 = ParseRange( arg2, false, field, skipnum, startnum, endnum, numfiles, padding, numpadding );
+							files2 = ParseRange( arg3, false, field, skipnum2, startnum2, endnum2, numfiles, padding2, numpadding2 );
 							if (files1 != files2) {
 								common->Error( "You had %d files for %s and %d for %s!", files1, arg1.c_str(), files2, arg2.c_str() );
 							}
@@ -526,97 +525,68 @@ int roqParam::JpegQuality( void ) {
 	return	jpegDefault;
 }
 
-int parseRange(const char *rangeStr,int field, int skipnum[], int startnum[], int endnum[],int numfiles[],bool padding[],int numpadding[] ) {
-	char start[64], end[64], skip[64];
-	char *stptr, *enptr, *skptr;
-	int i,realnum;
+/*
+================
+ReadNumber
 
-	i = 1;
-	realnum = 0;
-	stptr = start;
-	enptr = end;
-	skptr = skip;
+Copies the digits at text to number and returns the first character after them. One is always taken.
+================
+*/
+static const char *ReadNumber( const char *text, char *number ) {
 	do {
-		*stptr++ = rangeStr[i++];
-	} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-	*stptr = '\0';
-	if ( rangeStr[i++] != '-' ) {
-		common->Error("Error: invalid range on middle \n");
-	}
-	do {
-		*enptr++ = rangeStr[i++];
-	} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-	*enptr = '\0';
-	if ( rangeStr[i] != ']' ) {
-		if ( rangeStr[i++] != '+' ) {
-			common->Error("Error: invalid range on close\n");
-		}
-		do {
-			*skptr++ = rangeStr[i++];
-		} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-		*skptr = '\0';
-		skipnum[field] = atoi( skip );
-	} else {
-		skipnum[field] = 1;
-	}
-	startnum[field] = atoi( start );
-	endnum[field] = atoi( end );
-	numfiles[field] = (abs( startnum[field] - endnum[field] ) / skipnum[field]) + 1;
-	realnum += numfiles[field];
-	if ( start[0] == '0' && start[1] != '\0' ) {
-		padding[field] = true;
-		numpadding[field] = strlen( start );
-	} else {
-		padding[field] = false;
-	}
-	return realnum;
+		*number++ = *text++;
+	} while ( *text >= '0' && *text <= '9' );
+	*number = '\0';
+	return text;
 }
 
-int parseTimecodeRange(const char *rangeStr,int field, int skipnum[], int startnum[], int endnum[],int numfiles[],bool padding[],int numpadding[] )
-{
-	char start[64], end[64], skip[64];
-	char *stptr, *enptr, *skptr;
-	int i,realnum,hrs,mins,secs,frs;
+/*
+================
+FrameNumber
 
-	i = 1;//skip the '['
-	realnum = 0;
-	stptr = start;
-	enptr = end;
-	skptr = skip;
-	do {
-		*stptr++ = rangeStr[i++];
-	} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-	*stptr = '\0';
-	if ( rangeStr[i++] != '-' ) {
+A plain number, or hours, minutes, seconds and frames in two digits each at 30 frames a second.
+================
+*/
+static int FrameNumber( const char *number, bool timecode ) {
+	int hrs, mins, secs, frs;
+
+	if ( !timecode ) {
+		return atoi( number );
+	}
+	sscanf( number, "%2d%2d%2d%2d", &hrs, &mins, &secs, &frs );
+	return hrs*30*60*60 + mins*60*30 + secs*30 + frs;
+}
+
+/*
+================
+ParseRange
+
+[start-end] or [start-end+skip]. Returns the number of files.
+================
+*/
+static int ParseRange( const char *rangeStr, bool timecode, int field, int skipnum[], int startnum[], int endnum[], int numfiles[], bool padding[], int numpadding[] ) {
+	char start[64], end[64], skip[64];
+
+	rangeStr = ReadNumber( rangeStr + 1, start );
+	if ( *rangeStr++ != '-' ) {
 		common->Error("Error: invalid range on middle \n");
 	}
-	do {
-		*enptr++ = rangeStr[i++];
-	} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-	*enptr = '\0';
-	if ( rangeStr[i] != ']' ) {
-		if ( rangeStr[i++] != '+' ) {
+	rangeStr = ReadNumber( rangeStr, end );
+	skipnum[field] = 1;
+	if ( *rangeStr != ']' ) {
+		if ( *rangeStr++ != '+' ) {
 			common->Error("Error: invalid range on close\n");
 		}
-		do {
-			*skptr++ = rangeStr[i++];
-		} while ( rangeStr[i] >= '0' && rangeStr[i] <= '9' );
-		*skptr = '\0';
+		ReadNumber( rangeStr, skip );
 		skipnum[field] = atoi( skip );
-	} else {
-		skipnum[field] = 1;
 	}
-	sscanf(start,"%2d%2d%2d%2d",&hrs,&mins,&secs,&frs);
-	startnum[field] = hrs*30*60*60 + mins *60*30 + secs*30 +frs;
-	sscanf(end,"%2d%2d%2d%2d",&hrs,&mins,&secs,&frs);
-	endnum[field] = hrs*30*60*60 + mins *60*30 + secs*30 +frs;
-	numfiles[field] = (abs( startnum[field] - endnum[field] ) / skipnum[field]) + 1;
-	realnum += numfiles[field];
-	if ( start[0] == '0' && start[1] != '\0' ) {
-		padding[field] = true;
+	startnum[field] = FrameNumber( start, timecode );
+	endnum[field] = FrameNumber( end, timecode );
+	numfiles[field] = abs( startnum[field] - endnum[field] ) / skipnum[field] + 1;
+	padding[field] = ( start[0] == '0' && start[1] != '\0' );
+	if ( padding[field] ) {
 		numpadding[field] = strlen( start );
-	} else {
-		padding[field] = false;
 	}
-	return realnum;
+	return numfiles[field];
 }
+

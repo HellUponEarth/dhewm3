@@ -144,27 +144,7 @@ void idWindow::CommonInit() {
 	timeLine = -1;
 	xOffset = yOffset = 0.0;
 	cursor = 0;
-	forceAspectWidth = 640;
-	forceAspectHeight = 480;
-	matScalex = 1;
-	matScaley = 1;
-	borderSize = 0;
-	noTime = false;
-	visible = true;
-	textAlign = 0;
-	textAlignx = 0;
-	textAligny = 0;
-	noEvents = false;
-	rotate = 0;
-	shear.Zero();
-	textScale = 0.35f;
-	backColor.Zero();
-	foreColor = idVec4(1, 1, 1, 1);
-	hoverColor = idVec4(1, 1, 1, 1);
-	matColor = idVec4(1, 1, 1, 1);
-	borderColor.Zero();
-	background = NULL;
-	backGroundName = "";
+	SetDefaultLook();
 	focusedChild = NULL;
 	captureChild = NULL;
 	overChild = NULL;
@@ -4241,13 +4221,12 @@ void idWindow::ClientToScreen ( idRectangle* r ) {
 
 /*
 ================
-idWindow::SetDefaults
+idWindow::SetDefaultLook
 
-Set the window do a default window with no text, no background and
-default colors, etc..
+No background, default colors and text size, not turned or scaled.
 ================
 */
-void idWindow::SetDefaults ( void ) {
+void idWindow::SetDefaultLook( void ) {
 	forceAspectWidth = 640.0f;
 	forceAspectHeight = 480.0f;
 	matScalex = 1;
@@ -4267,10 +4246,20 @@ void idWindow::SetDefaults ( void ) {
 	hoverColor = idVec4(1, 1, 1, 1);
 	matColor = idVec4(1, 1, 1, 1);
 	borderColor.Zero();
-	text = "";
-
 	background = NULL;
 	backGroundName = "";
+}
+
+/*
+================
+idWindow::SetDefaults
+
+A default window with no text, no background and default colors.
+================
+*/
+void idWindow::SetDefaults( void ) {
+	SetDefaultLook();
+	text = "";
 }
 
 /*
