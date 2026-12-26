@@ -318,6 +318,7 @@ public:
 #endif
 
 protected:
+	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;

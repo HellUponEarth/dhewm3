@@ -1104,6 +1104,7 @@ set(src_game
 	game/WoundReact.cpp	# Code Modification - Wound Reactions
 	game/DeathThroes.cpp	# Code Modification - Slow Deaths
 	game/Horror.cpp
+	game/Scares.cpp
 	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
 	game/ecs/Ecs.cpp
 	game/Gore.cpp	# Code Modification - Gore
@@ -1200,6 +1201,7 @@ set(src_d3xp
 	d3xp/WoundReact.cpp	# Code Modification - Wound Reactions
 	d3xp/DeathThroes.cpp	# Code Modification - Slow Deaths
 	d3xp/Horror.cpp
+	d3xp/Scares.cpp
 	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
 	d3xp/ecs/Ecs.cpp
 	d3xp/Gore.cpp	# Code Modification - Gore

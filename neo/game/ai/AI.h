@@ -298,6 +298,7 @@ public:
 	static bool				PredictTrajectory( const idVec3 &firePos, const idVec3 &target, float projectileSpeed, const idVec3 &projGravity, const idClipModel *clip, int clipmask, float max_height, const idEntity *ignore, const idEntity *targetEntity, int drawtime, idVec3 &aimDir );
 
 protected:
+	friend class			idFigure;			// Code Modification - Horror Director: turns it where it has to stand
 	// navigation
 	idAAS *					aas;
 	int						travelFlags;

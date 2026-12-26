@@ -196,6 +196,12 @@ public:
 
 	// for save games.  Index will always be > 0
 	virtual	int				Index( void ) const = 0;
+
+	// Code Modification - Horror Director: turns down everything this emitter plays on a channel (SCHANNEL_ANY: on all),
+	// also what starts later, and keeps its other channels as they are. Overrides idSoundWorld::Hush. Voices are left
+	// alone. to is in dB, over in seconds; asking again for the same is free. Not saved.
+	virtual void			Hush( const s_channelType channel, float to, float over ) = 0;
+	// End of Code Modification - Horror Director
 };
 
 /*
@@ -270,6 +276,12 @@ public:
 	virtual void			SetSlowmo( bool active ) = 0;
 	virtual void			SetSlowmoSpeed( float speed ) = 0;
 	virtual void			SetEnviroSuit( bool active ) = 0;
+
+	// Code Modification - Horror Director: the same for every emitter that has no setting of its own
+	virtual void			Hush( float to, float over ) = 0;
+	// every emitter follows the world again
+	virtual void			EndHush( float over ) = 0;
+	// End of Code Modification - Horror Director
 };
 
 

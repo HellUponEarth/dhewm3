@@ -115,6 +115,7 @@ void idSoundWorldLocal::Init( idRenderWorld *renderWorld ) {
 	for ( int i = 0 ; i < SOUND_MAX_CLASSES ; i++ ) {
 		soundClassFade[i].Clear();
 	}
+	hush.Clear();	// Code Modification - Horror Director
 
 	// fill in the 0 index spot
 	idSoundEmitterLocal	*placeHolder = new idSoundEmitterLocal;
@@ -236,6 +237,7 @@ void idSoundWorldLocal::ClearAllSoundEmitters() {
 		sound->Clear();
 	}
 	localSound = NULL;
+	hush.Clear();	// Code Modification - Horror Director
 
 	Sys_LeaveCriticalSection();
 }
@@ -1829,6 +1831,7 @@ void idSoundWorldLocal::AddChannelContribution( idSoundEmitterLocal *sound, idSo
 
 	fadeDb = soundClassFade[parms->soundClass].FadeDbAt44kHz( current44kHz );
 	volume *= soundSystemLocal.dB2Scale( fadeDb );
+	volume *= soundSystemLocal.dB2Scale( HushDb( sound, chan, current44kHz ) );	// Code Modification - Horror Director
 
 
 	//

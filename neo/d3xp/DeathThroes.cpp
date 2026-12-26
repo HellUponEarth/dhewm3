@@ -458,7 +458,7 @@ void idDeathThroes::Look( idPlayer *player ) {
 	const float minutes = g_corpseScare.GetFloat();
 	// from 0.7 of the time on it can happen, and becomes ever more likely
 	const float due = minutes > 0.0f ? ( g_corpseScarePlayed.GetInteger() / ( minutes * 60.0f ) - 0.7f ) / 0.6f : -1.0f;
-	bool scare = due > 0.0f && gameLocal.random.RandomFloat() < due * 0.25f && gameLocal.time - player->lastDmgTime > SCARE_CALM;
+	bool scare = !directed && due > 0.0f && gameLocal.random.RandomFloat() < due * 0.25f && gameLocal.time - player->lastDmgTime > SCARE_CALM;
 	if ( !scare && g_corpseTwitch.GetFloat() <= 0.0f ) {
 		return;
 	}
@@ -529,14 +529,14 @@ void idDeathThroes::Think( void ) {
 			Scare( t, body );
 		}
 	}
-	if ( directed || player->health <= 0 || gameLocal.inCinematic || player->objectiveSystemOpen ) {
+	if ( player->health <= 0 || gameLocal.inCinematic || player->objectiveSystemOpen ) {
 		return;
 	}
 	// The cvar goes to the config file each time it changes, so only once a minute.
 	playedMsec += gameLocal.msec;
 	if ( playedMsec >= 60000 ) {
 		playedMsec -= 60000;
-		if ( g_corpseScare.GetFloat() > 0.0f ) {
+		if ( g_corpseScare.GetFloat() > 0.0f && !directed ) {
 			g_corpseScarePlayed.SetInteger( g_corpseScarePlayed.GetInteger() + 60 );
 		}
 	}

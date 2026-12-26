@@ -723,7 +723,8 @@ void idRenderWorldLocal::AddAreaEntityRefs( int areaNum, const portalStack_t *ps
 				continue;
 			}
 			if ( entity->parms.allowSurfaceInViewID
-					&& entity->parms.allowSurfaceInViewID != tr.viewDef->renderView.viewID ) {
+					&& entity->parms.allowSurfaceInViewID != tr.viewDef->renderView.viewID
+					&& !( entity->parms.allowSurfaceInViewID == ONLY_IN_MIRRORS && tr.viewDef->isMirror ) ) {	// Code Modification - Horror Director
 				continue;
 			}
 		}

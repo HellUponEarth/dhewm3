@@ -35,6 +35,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "WorldSpawn.h"
 
 #include "Actor.h"
+#include "Horror.h"	// Code Modification - Horror Director
 #include "Player.h"
 #include "ai/AI.h"
 #include "Tear.h"	// Code Modification - Flesh Tearing
@@ -2565,6 +2566,11 @@ void idActor::PlayFootStepSound( void ) {
 	}
 	if ( *sound != '\0' ) {
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_BODY, 0, false, NULL );
+		// Code Modification - Horror Director: somebody may be walking behind the player
+		if ( this == gameLocal.GetLocalPlayer() ) {
+			horrorDirector.PlayerStepped( gameLocal.GetLocalPlayer(), declManager->FindSound( sound ) );
+		}
+		// End of Code Modification - Horror Director
 	}
 }
 

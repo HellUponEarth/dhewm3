@@ -91,6 +91,11 @@ const int MAX_RENDERENTITY_GUI		= 3;
 typedef bool(*deferredEntityCallback_t)( renderEntity_s *, const renderView_s * );
 
 
+// Code Modification - Horror Director: for allowSurfaceInViewID and allowLightInViewID. No view shows the entity or
+// light directly, only mirrors and reflective glass do: somebody in the reflection who isn't in the room.
+const int ONLY_IN_MIRRORS = -1;
+// End of Code Modification - Horror Director
+
 typedef struct renderEntity_s {
 	idRenderModel *			hModel;				// this can only be null if callback is set
 
@@ -124,7 +129,7 @@ typedef struct renderEntity_s {
 
 	// if non-zero, the surface and shadow (if it casts one)
 	// will only show up in the specific view, ie: player weapons
-	int						allowSurfaceInViewID;
+	int						allowSurfaceInViewID;		// or ONLY_IN_MIRRORS
 
 	// positioning
 	// axis rotation vectors must be unit length for many
@@ -190,7 +195,7 @@ typedef struct renderLight_s {
 
 	// if non-zero, the light will only show up in the specific view
 	// which can allow player gun gui lights and such to not effect everyone
-	int						allowLightInViewID;
+	int						allowLightInViewID;			// or ONLY_IN_MIRRORS
 
 	// I am sticking the four bools together so there are no unused gaps in
 	// the padded structure, which could confuse the memcmp that checks for redundant
