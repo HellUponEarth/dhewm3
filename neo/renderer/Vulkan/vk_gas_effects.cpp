@@ -794,9 +794,9 @@ static void Gas_UpdateGust( const gasCandidate_t &c, float dt ) {
 		}
 		const float x = ( at.x - b.center[0] ) / b.extents[0], y = ( at.y - b.center[1] ) / b.extents[1];
 		const float z = Max( 0.0f, idMath::Fabs( at.z + half - b.center[2] ) - half ) / b.extents[2];
-		const float near = idMath::ClampFloat( 0.0f, 1.0f, ( 3.5f - idMath::Sqrt( x * x + y * y + z * z ) ) / 2.0f );
-		if ( near * speed > gust.LengthFast() ) {
-			gust += ( velocity * near - gust ) * ( 1.0f - idMath::Exp( -dt * 14.0f ) );
+		const float closeness = idMath::ClampFloat( 0.0f, 1.0f, ( 3.5f - idMath::Sqrt( x * x + y * y + z * z ) ) / 2.0f );
+		if ( closeness * speed > gust.LengthFast() ) {
+			gust += ( velocity * closeness - gust ) * ( 1.0f - idMath::Exp( -dt * 14.0f ) );
 		}
 	}
 }
