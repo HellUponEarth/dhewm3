@@ -47,8 +47,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // way through the body. See carveSlash_t for how a slit opens. Here each flap is a hinge with one angle, a spring for the
 // flesh that still holds it, and gravity: a few multiplications per frame, and nothing once it is at rest.
 //
-// A bone that is cut across takes the arm, the leg or the upper body down with its flap; when little flesh is left there it
-// comes off the way every other limb does ( idTearManager::Split ).
+// When the blade comes out on the far side, or is through a bone, all the slits become one cut and the body falls apart along
+// it, wherever that is ( idCarveModel::CutAtLine, idTearManager::PlanLineSplit ). The skeleton has no say in that: each half
+// is a body of its own afterwards, with the joints and the bits of joints that are on its side.
 extern idCVar		g_tearDamage;
 extern idCVar		g_tearBone;
 extern idCVar		g_tearSize;
@@ -175,7 +176,7 @@ void idTearManager::SaveFlaps( idAnimatedEntity *ent ) {
 	const tearBody_t *body = FindBody( ent );
 	idStr text;
 	for ( int i = 0; body && i < body->flaps.Num(); i++ ) {
-		text += va( "%.3f ", body->flaps[i].locked ? -1.0f : body->flaps[i].angle );
+		text += va( "%.3f ", body->flaps[i].locked || body->flaps[i].closing ? -1.0f : body->flaps[i].angle );
 	}
 	ent->spawnArgs.Set( "carve_flaps", text );
 }
@@ -283,6 +284,13 @@ void idTearManager::MoveFlaps( void ) {
 				const float angle = ownerBody && flap.link < ownerBody->flaps.Num() ? ownerBody->flaps[flap.link].angle : 0.0f;
 				moved |= angle != flap.angle;
 				flap.angle = angle;
+				continue;
+			}
+			if ( flap.closing && !flap.locked ) {
+				flap.angle *= 0.88f;
+				flap.locked = flap.angle < 0.01f;
+				flap.angle = flap.locked ? 0.0f : flap.angle;
+				moved = true;
 				continue;
 			}
 			idVec3 origin;
@@ -409,6 +417,34 @@ void idTearManager::SplitFlaps( idAFEntity_Base *ent, idAFEntity_Base *piece, co
 }
 
 /*
+================
+idTearManager::CloseFlaps
+
+The body came apart along the cut that ended with this slit. The halves hang on nothing any more, so they straighten up.
+================
+*/
+void idTearManager::CloseFlaps( idAnimatedEntity *ent, const idDict &args, int slit ) {
+	tearBody_t *body = slit >= 0 ? FindBody( ent ) : NULL;
+	if ( !body ) {
+		return;
+	}
+	idList<carveOp_t> ops;
+	ReadOps( args, ops );
+	idList<int> prev;
+	for ( int i = 0; i < ops.Num(); i++ ) {
+		if ( !ops[i].split && ops[i].slash ) {
+			prev.Append( ops[i].flaps.prev );
+		}
+	}
+	for ( int s = slit; s >= 0 && s < prev.Num(); s = prev[s] < s ? prev[s] : -1 ) {
+		for ( int f = s * 2; f < s * 2 + 2 && f < body->flaps.Num(); f++ ) {
+			body->flaps[f].closing = true;
+		}
+	}
+	SaveFlaps( ent );
+}
+
+/*
 ===============================================================================
 
 	The blade
@@ -437,6 +473,25 @@ bool idTearManager::KillBy( idAFEntity_Base *ent, const idVec3 &dir, jointHandle
 	actor->health = 0;
 	actor->Killed( attacker, attacker, damage, dir, BaseJoint( ent, joint ) );
 	return !ent->IsHidden() && ent->GetRenderEntity()->hModel == model;
+}
+
+// the same for a head model of its own, and wherever the blade ended up: an arm in the way saves nobody
+void idTearManager::KillOpened( idAnimatedEntity *ent, const idVec3 &dir, jointHandle_t joint ) {
+	idEntity *owner = ent;
+	if ( ent->IsType( idAFAttachment::Type ) ) {
+		owner = static_cast<idAFAttachment *>( ent )->GetBody();
+		joint = static_cast<idAFAttachment *>( ent )->attachJoint;
+	}
+	if ( !owner || !owner->IsType( idAFEntity_Base::Type ) ) {
+		return;
+	}
+	idAFEntity_Base *body = static_cast<idAFEntity_Base *>( owner );
+	const int *parents = body->animator.ModelDef()->JointParents();
+	joint = BaseJoint( body, joint );
+	while ( Zone( body, joint ) == ZONE_ARM && parents[joint] >= 0 ) {
+		joint = (jointHandle_t)parents[joint];
+	}
+	KillBy( body, dir, joint );
 }
 
 /*
@@ -535,6 +590,80 @@ bool idTearManager::Saw( idAnimatedEntity *ent, const tearHit_t &hit, const idVe
 
 /*
 ================
+idTearManager::Limbs
+
+Where arms, legs and the neck begin.
+================
+*/
+int idTearManager::Limbs( idAnimatedEntity *ent, int *limb, int *mode, int &head ) {
+	const int numJoints = Min( ent->animator.NumJoints(), MAX_CARVE_JOINTS );
+	const int *parents = ent->animator.ModelDef()->JointParents();
+	int num = 0;
+	head = -1;
+	for ( int j = 1; j < numJoints && num < MAX_SLASH_LIMBS && ent->IsType( idActor::Type ); j++ ) {
+		const int z = Zone( ent, (jointHandle_t)j );
+		if ( z == ZONE_BODY || parents[j] < 0 || Zone( ent, (jointHandle_t)parents[j] ) == z ) {
+			continue;
+		}
+		// the hips of some monsters count as legs, and everything hangs on them
+		bool torso = false;
+		byte below[MAX_CARVE_JOINTS];
+		for ( int k = 0; k < numJoints; k++ ) {
+			below[k] = k == j || ( parents[k] >= 0 && below[ parents[k] ] );
+			torso |= below[k] && Zone( ent, (jointHandle_t)k ) == ZONE_BODY;
+		}
+		if ( !torso ) {
+			head = z == ZONE_HEAD && head < 0 ? num : head;
+			limb[num] = j;
+			mode[num++] = z == ZONE_LEGS ? SLASH_LIMB_FIXED : SLASH_LIMB_RIGID;
+		}
+	}
+	if ( ent->IsType( idActor::Type ) || !ent->IsType( idAFEntity_Base::Type ) || !static_cast<idAFEntity_Base *>( ent )->af.IsLoaded() ) {
+		return num;
+	}
+	// A part of a body has no zones. There, every row of ragdoll bodies that doesn't branch is a limb.
+	const idAF &af = static_cast<idAFEntity_Base *>( ent )->af;
+	if ( af.jointBody.Num() < numJoints ) {
+		return 0;
+	}
+	int start[64], parent[64], children[64];
+	const int numBodies = Min( af.physicsObj.GetNumBodies(), 64 );
+	for ( int b = 0; b < numBodies; b++ ) {
+		start[b] = -1;
+		parent[b] = children[b] = 0;
+	}
+	for ( int m = 0; m < af.jointMods.Num(); m++ ) {
+		const int b = af.jointMods[m].bodyId;
+		if ( b <= 0 || b >= numBodies ) {
+			continue;
+		}
+		int p = start[b] = af.jointMods[m].jointHandle;
+		while ( p >= 0 && ( af.jointBody[p] < 0 || af.jointBody[p] == b ) ) {
+			p = parents[p];
+		}
+		parent[b] = p >= 0 ? Min( af.jointBody[p], numBodies - 1 ) : 0;
+		children[ parent[b] ]++;
+	}
+	for ( int b = 1; b < numBodies && num < MAX_SLASH_LIMBS; b++ ) {
+		bool row = start[b] >= 0 && children[b] < 2;
+		for ( int c = 1; c < numBodies && row; c++ ) {
+			int p = c;
+			for ( int i = 0; i < numBodies && p > 0 && p != b; i++ ) {
+				p = parent[p];
+			}
+			row = p != b || children[c] < 2;
+		}
+		const int p = parent[b];
+		if ( row && ( p == 0 || children[p] > 1 ) ) {
+			limb[num] = start[b];
+			mode[num++] = SLASH_LIMB_RIGID;
+		}
+	}
+	return num;
+}
+
+/*
+================
 idTearManager::StartSlash
 ================
 */
@@ -564,17 +693,20 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	in.length = SLIT_LENGTH;
 	in.maxEntry = 15.0f;
 	in.prev = -1;
+	in.headLimb = -1;
 	in.point = blade.contact;
 	if ( blade.started ) {
 		idVec3 way = blade.contact - blade.last.tip;
 		way -= blade.through * ( way * blade.through );
 		const float dist = way.Normalize();
-		const bool ahead = dist > 4.0f && way * blade.dir > 0.1f;
+		// a swing that is over goes all the way to where it ended
+		const float enough = blade.mouse && gameLocal.time - blade.time > 50 ? 1.0f : 4.0f;
+		const bool ahead = dist > enough && way * blade.dir > 0.1f;
 		if ( ahead ) {
 			// it turns, but not on the spot
 			in.dir = blade.dir * 0.6f + way;
 			in.dir.Normalize();
-			in.length = idMath::ClampFloat( 4.0f, SLIT_MAX, dist );
+			in.length = idMath::ClampFloat( enough, SLIT_MAX, dist );
 			blade.steps = 0;
 		} else if ( blade.mouse || ++blade.steps > 6 ) {
 			blade.steps = Min( blade.steps, 7 );
@@ -598,30 +730,42 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 		}
 		in.open = blade.open;
 	}
-	if ( g_tearBone.GetFloat() > 0.0f && MayCut( ent, job.canCut ) && vital && !blade.mouse && blade.spent < FullHealth( ent ) * 0.6f ) {
-		memset( job.canCut, 0, sizeof( job.canCut ) );		// a leg or the spine is not cut in one go
+	in.canSever = g_tearBone.GetFloat() > 0.0f && MaySplit( ent );
+	if ( in.canSever ) {
+		MayCut( ent, job.canCut );
+		in.hold = vital && !blade.mouse && blade.spent < FullHealth( ent ) * 0.6f;
+		if ( in.hold ) {
+			memset( job.canCut, 0, sizeof( job.canCut ) );		// a leg or the spine is not cut in one go
+		}
+		const idAF &af = static_cast<idAFEntity_Base *>( ent )->af;
+		for ( int j = 0; j < ent->animator.NumJoints(); j++ ) {
+			in.body[j] = (byte)idMath::ClampInt( 0, 63, af.jointBody[j] );
+		}
+		// the way it came
+		idList<carveOp_t> ops;
+		ReadOps( ent->spawnArgs, ops );
+		idList<int> slits;
+		for ( int i = 0; i < ops.Num(); i++ ) {
+			if ( !ops[i].split && ops[i].slash ) {
+				slits.Append( i );
+			}
+		}
+		idList<idVec3> way;
+		for ( int s = in.prev; s >= 0 && s < slits.Num() && way.Num() < MAX_CUT_LINE - 2; ) {
+			const carveOp_t &op = ops[ slits[s] ];
+			way.Append( op.flaps.tip );
+			if ( op.flaps.prev < 0 || op.flaps.prev >= s ) {
+				way.Append( op.hole.center * 2.0f - op.flaps.tip );
+				break;
+			}
+			s = op.flaps.prev;
+		}
+		for ( int i = way.Num() - 1; i >= 0; i-- ) {
+			in.line[in.numLine++] = way[i];
+		}
 	}
 
-	// where arms, legs and the neck begin
-	const int numJoints = Min( ent->animator.NumJoints(), MAX_CARVE_JOINTS );
-	const int *parents = ent->animator.ModelDef()->JointParents();
-	for ( int j = 1; j < numJoints && in.numLimbs < MAX_SLASH_LIMBS && ent->IsType( idActor::Type ); j++ ) {
-		const int z = Zone( ent, (jointHandle_t)j );
-		if ( z == ZONE_BODY || parents[j] < 0 || Zone( ent, (jointHandle_t)parents[j] ) == z ) {
-			continue;
-		}
-		// the hips of some monsters count as legs, and everything hangs on them
-		bool torso = false;
-		byte below[MAX_CARVE_JOINTS];
-		for ( int k = 0; k < numJoints; k++ ) {
-			below[k] = k == j || ( parents[k] >= 0 && below[ parents[k] ] );
-			torso |= below[k] && Zone( ent, (jointHandle_t)k ) == ZONE_BODY;
-		}
-		if ( !torso ) {
-			in.limb[in.numLimbs] = j;
-			in.limbMode[in.numLimbs++] = z == ZONE_LEGS ? SLASH_LIMB_FIXED : SLASH_LIMB_RIGID;
-		}
-	}
+	in.numLimbs = Limbs( ent, in.limb, in.limbMode, in.headLimb );
 	tearTask_t task;
 	memset( &task.op, 0, sizeof( task.op ) );
 	task.step = STEP_SLASH;
@@ -696,22 +840,29 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 	if ( cut.opens && cut.coverage > 0.35f ) {
 		Guts( ent, joint, task.dir );
 	}
-	// who has the head or the chest in two halves is dead
-	idAnimatedEntity *owner = ent;
-	if ( ent->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( ent )->GetBody() && static_cast<idAFAttachment *>( ent )->GetBody()->IsType( idAFEntity_Base::Type ) ) {
-		owner = static_cast<idAnimatedEntity *>( static_cast<idAFAttachment *>( ent )->GetBody() );
-	}
-	// In the test mode it stays on its feet until something comes off, that is what one wants to see there.
-	const bool deadly = ( cut.opens && cut.coverage >= ( mouse ? 0.85f : DEADLY ) ) || result.flaps.child > 0;
-	if ( deadly && IsLiving( ent ) && owner->IsType( idAFEntity_Base::Type ) ) {
-		const jointHandle_t where = owner != ent ? static_cast<idAFAttachment *>( ent )->attachJoint : result.flaps.child > 0 ? (jointHandle_t)result.flaps.child : joint;
-		if ( !KillBy( static_cast<idAFEntity_Base *>( owner ), task.dir, where ) ) {
+	if ( result.haveCut ) {
+		// It takes another job to part it, which kills whoever loses more than an arm.
+		Body( ent ).blade.active = false;
+		task.slit = ordinal;
+		if ( StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut ) ) {
 			return;
 		}
 	}
-	if ( result.haveCut && ent->IsType( idAFEntity_Base::Type ) && !ent->IsHidden() ) {
-		Body( ent ).blade.active = false;
-		StartSplit( static_cast<idAFEntity_Base *>( ent ), task, result.cut );
+	// Who has the head or the chest in two halves is dead. In the test mode that waits until the cut is finished ( ThinkBlades ),
+	// so that the body holds still for it.
+	bool vital = cut.torso || ent->IsType( idAFAttachment::Type );
+	for ( int i = 0; i < result.flaps.numLimbs; i++ ) {
+		vital |= result.flaps.limbMode[i] == SLASH_LIMB_OWN && Zone( ent, (jointHandle_t)result.flaps.limb[i] ) != ZONE_ARM;
+	}
+	vital &= ( cut.opens && cut.coverage >= DEADLY ) || result.flaps.child > 0;
+	if ( vital && IsLiving( ent ) ) {
+		tearBody_t &body = Body( ent );
+		body.opened = true;
+		body.openDir = task.dir;
+		body.openJoint = result.flaps.child > 0 ? (jointHandle_t)result.flaps.child : joint;
+		if ( !mouse ) {
+			body.blade.active = false;
+		}
 	}
 }
 
@@ -823,6 +974,11 @@ void idTearManager::ThinkBlades( void ) {
 		}
 	}
 	MoveFlaps();
+	for ( int i = 0; i < bodies.Num() && tasks.Num() < MAX_CUT_TASKS; i++ ) {
+		if ( bodies[i].path.Num() && bodies[i].ent.GetEntity() ) {
+			FollowPath( static_cast<idAnimatedEntity *>( bodies[i].ent.GetEntity() ) );
+		}
+	}
 	// a job that is done at once ( g_tearThread 0 ) can add bodies to the list
 	idAnimatedEntity *cut[16];
 	int num = 0;
@@ -836,6 +992,17 @@ void idTearManager::ThinkBlades( void ) {
 			continue;
 		}
 		cut[num++] = static_cast<idAnimatedEntity *>( ent );
+	}
+	for ( int i = 0; i < bodies.Num(); i++ ) {
+		idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( bodies[i].ent.GetEntity() );
+		if ( !bodies[i].opened || bodies[i].blade.active || bodies[i].path.Num() || !ent || FindTask( ent ) >= 0 ) {
+			continue;
+		}
+		bodies[i].opened = false;
+		if ( IsLiving( ent ) ) {
+			KillOpened( ent, bodies[i].openDir, bodies[i].openJoint );
+			break;				// the list can be another one now
+		}
 	}
 	for ( int i = 0; i < num && tasks.Num() < MAX_CUT_TASKS; i++ ) {
 		if ( !StartSlash( cut[i] ) ) {
@@ -899,7 +1066,7 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 			TraceHit( static_cast<idAnimatedEntity *>( target ), eye, eye + dir * 1024.0f, hit ) ) {
 			mouseEnt = target;
 			mouseDist = tr.fraction * 1024.0f;
-			Saw( static_cast<idAnimatedEntity *>( target ), hit, dir, 1.0f, true, way.LengthSqr() > 1e-8f ? &way : NULL );
+			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, way.LengthSqr() > 1e-8f ? &way : NULL );
 			continue;
 		}
 		// out of the body: the last bit of skin has to be cut as well
@@ -907,11 +1074,70 @@ void idTearManager::MouseStep( const idVec3 &eye, const idMat3 &view, bool cuts,
 		const tearBody_t *body = target ? FindBody( target ) : NULL;
 		idVec3 origin;
 		idMat3 axis;
-		if ( body && body->blade.active && JointFrame( static_cast<idAnimatedEntity *>( target ), body->blade.joint, origin, axis ) ) {
+		if ( body && ( body->blade.active || body->path.Num() ) && JointFrame( static_cast<idAnimatedEntity *>( target ), body->blade.joint, origin, axis ) ) {
 			hit.Init( target, body->blade.joint );
 			hit.localOrigin = ( eye + dir * mouseDist - origin ) * axis.Transpose();
 			hit.localDir = dir * axis.Transpose();
-			Saw( static_cast<idAnimatedEntity *>( target ), hit, dir, 1.0f, true, NULL );
+			MouseSaw( static_cast<idAnimatedEntity *>( target ), hit, dir, NULL );
+		}
+	}
+}
+
+/*
+================
+idTearManager::MouseSaw
+
+A fast swing is over before its first slit is cut. All of it counts: it can go through one leg and on into the other.
+================
+*/
+void idTearManager::MouseSaw( idAnimatedEntity *ent, const tearHit_t &hit, const idVec3 &through, const idVec3 *way ) {
+	tearBody_t *body = FindBody( ent );
+	if ( !body || ( FindTask( ent ) < 0 && body->path.Num() == 0 ) ) {
+		Saw( ent, hit, through, 1.0f, true, way );
+		return;
+	}
+	if ( body->path.Num() >= 64 ) {
+		return;
+	}
+	bladeStep_t step;
+	step.hit = hit;
+	step.through = through;
+	step.way = way ? *way : vec3_origin;
+	step.moved = way != NULL;
+	step.outside = way == NULL;
+	body->path.Append( step );
+}
+
+void idTearManager::FollowPath( idAnimatedEntity *ent ) {
+	for ( ;; ) {
+		tearBody_t *body = FindBody( ent );
+		if ( !body || body->path.Num() == 0 || FindTask( ent ) >= 0 ) {
+			return;
+		}
+		int num = 1;
+		if ( body->blade.active && body->blade.started ) {
+			// as far as one slit reaches
+			for ( ; num < body->path.Num(); num++ ) {
+				idVec3 bindOrigin;
+				idMat3 bindAxis;
+				Carver()->BindPose( ent->GetRenderEntity()->hModel, body->path[num].hit.joint, bindOrigin, bindAxis );
+				if ( ( bindOrigin + body->path[num].hit.localOrigin * bindAxis - body->blade.last.tip ).LengthSqr() > Square( SLIT_MAX + 1.0f ) ) {
+					break;
+				}
+			}
+		}
+		const bladeStep_t step = body->path[num - 1];
+		for ( int i = 0; i < num; i++ ) {
+			body->path.RemoveIndex( 0 );
+		}
+		if ( step.outside && !body->blade.active ) {
+			continue;
+		}
+		if ( Saw( ent, step.hit, step.through, 1.0f, true, step.moved ? &step.way : NULL ) && !StartSlash( ent ) ) {
+			body = FindBody( ent );
+			if ( body ) {
+				body->blade.active = false;
+			}
 		}
 	}
 }
