@@ -88,6 +88,30 @@ void idGoreManager::Clear( void ) {
 	bloodTracks.Clear();
 }
 
+/*
+================
+idGoreManager::Precache
+
+The first stain of each kind loaded its pictures in the middle of the fight, and the game waits for the render thread
+before it touches an image. A list of its own, because the names are put together where the blood lands.
+================
+*/
+void idGoreManager::Precache( void ) const {
+	if ( !Enabled() || gameLocal.isMultiplayer ) {
+		return;
+	}
+	const bloodKind_t kinds[] = { BLOOD_RED, BLOOD_GREEN };
+	for ( int k = 0; k < 2; k++ ) {
+		for ( int i = 1; i <= 4; i++ ) {
+			GoreDecalMaterial( va( "splat_floor%d", i ), kinds[k] );
+			GoreDecalMaterial( va( "splat_drop%d", i ), kinds[k] );
+		}
+		GoreDecalMaterial( "ceiling", kinds[k] );
+		GoreDecalMaterial( "wallrun", kinds[k] );
+		bloodTracks.Precache( kinds[k] );
+	}
+}
+
 float idGoreManager::Amount( void ) const {
 	return (float)( 1 << ( idMath::ClampInt( 1, 5, g_gore.GetInteger() ) - 1 ) );
 }

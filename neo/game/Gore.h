@@ -52,6 +52,9 @@ public:
 	// drops all running effects (map start / shutdown, savegame load)
 	void				Clear( void );
 
+	// while a level loads: every picture a fight leaves behind
+	void				Precache( void ) const;
+
 	// once per game frame
 	void				Think( void );
 

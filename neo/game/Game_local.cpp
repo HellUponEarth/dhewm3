@@ -1007,6 +1007,7 @@ void idGameLocal::LoadMap( const char *mapName, int randseed ) {
 
 	// cache miscellanious media references
 	FindEntityDef( "preCacheExtras", false );
+	goreManager.Precache();		// Code Modification - Gore
 	idGutStrand::Precache();	// Code Modification - Guts
 	idOrgan::Precache();		// Code Modification - Organs
 	idTearManager::Precache();		// Code Modification - Flesh Tearing

@@ -96,6 +96,20 @@ bool idBloodTracks::Enabled( void ) {
 	return available;
 }
 
+void idBloodTracks::Precache( bloodKind_t kind ) const {
+	if ( g_bloodTracks.GetInteger() <= 0 ) {
+		return;
+	}
+	static const struct { const char *name; int count; } pictures[] = {
+		{ "boot%d", 4 }, { "claw%d", 4 }, { "gun%d", 4 }, { "smear%d", 3 }, { "smear_thin%d", 2 }
+	};
+	for ( const auto &picture : pictures ) {
+		for ( int i = 1; i <= picture.count; i++ ) {
+			Material( va( picture.name, i ), kind );
+		}
+	}
+}
+
 const idMaterial *idBloodTracks::Material( const char *name, bloodKind_t kind ) const {
 	return declManager->FindMaterial( va( "d3remaster/gore/%stracks/%s", kind == BLOOD_GREEN ? "green/" : "", name ), false );
 }

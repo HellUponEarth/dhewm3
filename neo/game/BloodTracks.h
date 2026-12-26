@@ -51,6 +51,8 @@ public:
 						idBloodTracks( void );
 
 	void				Clear( void );
+	// while a level loads ( idGoreManager::Precache )
+	void				Precache( bloodKind_t kind ) const;
 	// once per game frame, after everything has moved ( idGoreManager::Think )
 	void				Think( void );
 
