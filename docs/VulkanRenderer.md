@@ -304,7 +304,8 @@ fallback for GPUs without mesh shaders isn't planned, since mesh shaders are par
     towards a limit (`r_vkDecalJoinDeepen`). Its roughness stays the material's.
   * Lit `translucent` decals without `pbrParms`, `meshDecal` or `decalTransmittance` (id's wall letters, logos, frost) add
     their colors to the surface's instead of covering it, as Doom 3 adds their light. Their textures have a black background
-    and no alpha (`R_DecalAdds`).
+    and no alpha (`R_DecalAdds`). With `r_vkLinearLight` they add amounts of light like the lamps do, otherwise a letter as
+    bright as its wall would glow.
   * Decals with `pbrParms` replace the metalness of the surface too, so blood on metal doesn't shine like
     coloured chrome.
   * `decalTransmittance <r> <g> <b> <depthMM>` and `decalThickness <maxMM>` (default 1) make a lit decal a clear
