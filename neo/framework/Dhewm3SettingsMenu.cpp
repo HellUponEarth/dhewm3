@@ -1781,6 +1781,18 @@ static CVarOption videoOptionsImmediately[] = {
 	CVarOption( "r_vkLevelTint", "Colour Mood per Level (0 = off)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "r_vkFearEffects", "Fear Effects When Hurt or Cornered (0 = off)", OT_FLOAT, 0.0f, 1.0f ),
 	CVarOption( "g_lampFailures", "Failing Lamps (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	// Code Modification - Horror Director
+	CVarOption( "g_scares", "Scares in Quiet Moments (0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_scareBody", "Scare: the Body That Moved", OT_BOOL ),
+	CVarOption( "g_scareSteps", "Scare: Footsteps Behind You", OT_BOOL ),
+	CVarOption( "g_stepsVoice", "Footsteps: Chance of a Voice", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsEnemy", "Footsteps: Chance of an Enemy", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_stepsFace", "Footsteps: Chance of a Monster in Your Face", OT_FLOAT, 0.0f, 1.0f ),
+	CVarOption( "g_scareMirror", "Scare: the Wrong Reflection", OT_BOOL ),
+	CVarOption( "g_scareFlashlight", "Scare: Flashlight Trouble", OT_BOOL ),
+	CVarOption( "g_scareSilence", "Scare: Sound Dies Until You Kill the One You Hear", OT_BOOL ),
+	CVarOption( "g_silenceMinutes", "Silence: Ends by Itself After (minutes)", OT_FLOAT, 1.0f, 15.0f ),
+	// End of Code Modification - Horror Director
 	CVarOption( "g_flashlightLag", "Flashlight Lag (0 = fixed to the view)", OT_FLOAT, 0.0f, 3.0f ),
 	CVarOption( "g_livingMonsters", "Monsters Breathe, Lean and Flinch", OT_BOOL ),
 	CVarOption( "g_ownShadow", "Own Shadow", OT_BOOL ),

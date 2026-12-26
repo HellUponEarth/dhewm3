@@ -84,6 +84,7 @@ static const originalValue_t originalValues[] = {
 	{ "g_hitmarker", "0" },
 	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
+	{ "g_scares", "0" },	// Code Modification - Horror Director
 	{ "g_livingMonsters", "0" },
 	{ "g_woundReact", "0" },	// Code Modification - Wound Reactions
 	{ "g_strideWarp", "0" },

@@ -28,12 +28,14 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "ai/AI.h"
 #include "Player.h"
 #include "Light.h"
+#include "WorldSpawn.h"
 
 #include "Game_local.h"
 #include "Horror.h"
 
-// Code Modification - Horror Director: Whole file is new. See Horror.h for the description.
-// Cost: one walk over the active entities every 0.1 s, one over all entities when a lamp is picked.
+// See Horror.h for the description.
+// Cost: one walk over the active entities every 0.1 s, one over all entities when a lamp is picked and one twice a
+// second for the scares.
 
 static idCVar g_lampFailures( "g_lampFailures", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"lamps buzz and die for a few seconds near unseen monsters and when it has been quiet for too long: "
@@ -41,6 +43,12 @@ static idCVar g_lampFailures( "g_lampFailures", "1", CVAR_GAME | CVAR_ARCHIVE | 
 static idCVar g_fear( "g_fear", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"tells the renderer how hurt and threatened the player is (r_vkFearEffects sets the strength)" );
 static idCVar g_inCutscene( "g_inCutscene", "0", CVAR_GAME | CVAR_BOOL, "internal: a cutscene is playing (r_vkCinematicDOF)" );
+
+static idCVar g_scares( "g_scares", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"scares in quiet moments (g_scare*): 0 = never, 1 = about every ten minutes, 2 = twice as often", 0.0f, 4.0f );
+static idCVar g_scareClock( "g_scareClock", "", CVAR_GAME | CVAR_ARCHIVE,
+	"internal: minutes played, when the next scare is due, when each one was last" );
+static idCVar g_showScares( "g_showScares", "0", CVAR_GAME | CVAR_BOOL, "prints what the horror director plans and does" );
 
 idHorrorDirector horrorDirector;
 
@@ -50,6 +58,12 @@ static const float	HORROR_LAMP_NEAR		= 90.0f;	// a lamp right over the player le
 static const float	HORROR_LAMP_FAR			= 720.0f;
 static const float	HORROR_LAMP_OTHER		= 640.0f;	// another lamp must be this close, or the first one only flickers
 static const float	HORROR_THREAT_DIST		= 260.0f;
+static const float	HORROR_FIGHT_DIST		= 1500.0f;	// an attacker further away hasn't begun the fight yet, or has lost the player
+
+static const int	SCARE_CHECK_MSEC		= 500;
+static const int	SCARE_LEVEL_MSEC		= 90000;	// the start of a level belongs to the level
+static const float	SCARE_CALM				= 0.15f;	// tension: half a minute after a fight
+static const float	SCARE_PATIENCE			= 2.5f;		// minutes that a scare may wait for its moment
 
 /*
 ================
@@ -63,6 +77,16 @@ idHorrorDirector::idHorrorDirector( void ) {
 	sentFear = -1.0f;
 	sentCutscene = false;
 	testLamp = false;
+	begun = allowed = fighting = false;
+	company = 0;
+	tension = 0.0f;
+	levelStart = nextScareCheck = 0;
+	running = wanted = test = -1;
+	giveUp = due = written = 0.0f;
+	now = 0.0;
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		last[i] = 0.0f;
+	}
 	for ( int i = 0; i < MAX_LAMPS; i++ ) {
 		lamps[i].start = lamps[i].dieTime = lamps[i].wakeTime = lamps[i].end = lamps[i].nextChange = 0;
 		lamps[i].level = 1.0f;
@@ -75,6 +99,12 @@ idHorrorDirector::Clear
 ================
 */
 void idHorrorDirector::Clear( void ) {
+	if ( begun ) {
+		WriteClock();
+		if ( running >= 0 ) {
+			scares[ running ]->Stop();
+		}
+	}
 	*this = idHorrorDirector();
 	// a level starts calm; the first minute belongs to the level itself
 	nextFailure = gameLocal.time + 40000;
@@ -265,8 +295,12 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	if ( gameLocal.isMultiplayer || !player ) {
 		return;
 	}
+	if ( !begun ) {
+		Begin( player );
+	}
 	UpdateLamps();
 	UpdateFear( player );
+	Direct( player );
 	if ( testLamp ) {
 		testLamp = false;
 		common->Printf( StartFailure( player ) ? "a lamp is failing\n" : "no lamp here may fail\n" );
@@ -280,17 +314,27 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	const idVec3 eye = player->GetEyePosition();
 	float unseen = HORROR_AMBUSH_DIST;
 	threat = 0.0f;
+	fighting = false;
+	company = 0;
 	for ( idEntity *ent = gameLocal.activeEntities.Next(); ent != NULL; ent = ent->activeNode.Next() ) {
 		if ( !ent->IsType( idAI::Type ) || ent->health <= 0 || ent->IsHidden() ) {
 			continue;
 		}
 		const idAI *ai = static_cast<const idAI *>( ent );
-		if ( ai->team == player->team ) {
+		if ( idFigure::IsFigure( ai ) ) {
 			continue;
 		}
 		const float dist = ( ai->GetPhysics()->GetOrigin() - eye ).Length();
+		if ( ai->team == player->team ) {
+			company |= dist < 1000.0f ? NOT_ALONE : 0;
+			continue;
+		}
+		if ( !idStr::Icmpn( ai->spawnArgs.GetString( "classname" ), "monster_boss", 12 ) ) {
+			company |= BOSS;
+		}
 		if ( ai->GetEnemy() == player ) {
 			lastDanger = gameLocal.time;
+			fighting |= dist < HORROR_FIGHT_DIST;
 			threat = Max( threat, idMath::ClampFloat( 0.0f, 1.0f, 1.25f * ( 1.0f - dist / HORROR_THREAT_DIST ) ) );
 		} else {
 			unseen = Min( unseen, dist );
@@ -298,10 +342,14 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	}
 	if ( player->health < lastHealth ) {
 		lastDanger = gameLocal.time;
+		fighting = true;
 	}
 	lastHealth = player->health;
 
 	const float often = g_lampFailures.GetFloat();
+	if ( running >= 0 ) {
+		return;		// one thing at a time
+	}
 	if ( often <= 0.0f || gameLocal.inCinematic || player->health <= 0 || gameLocal.time < nextFailure ) {
 		return;
 	}
@@ -319,4 +367,299 @@ void idHorrorDirector::RunFrame( idPlayer *player ) {
 	}
 }
 
-// End of Code Modification - Horror Director
+/*
+===============================================================================
+
+	Scares
+
+===============================================================================
+*/
+
+/*
+================
+idHorrorDirector::LightAt
+================
+*/
+float idHorrorDirector::LightAt( const idVec3 &point ) {
+	float sum = 0.0f;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL; ent = ent->spawnNode.Next() ) {
+		if ( !ent->IsType( idLight::Type ) ) {
+			continue;
+		}
+		const float light = static_cast<const idLight *>( ent )->BrightnessAt( point );
+		if ( light > 0.01f ) {
+			trace_t tr;
+			gameLocal.clip.TracePoint( tr, point, ent->GetPhysics()->GetOrigin(), CONTENTS_OPAQUE, ent );
+			// lamps often sit inside their own housing
+			if ( tr.fraction == 1.0f || ( tr.endpos - ent->GetPhysics()->GetOrigin() ).LengthSqr() < Square( 32.0f ) ) {
+				sum += light;
+			}
+		}
+	}
+	return sum;
+}
+
+/*
+================
+idHorrorDirector::Begin
+
+The first frame of a level, new or loaded. Still behind the loading screen.
+================
+*/
+void idHorrorDirector::Begin( idPlayer *player ) {
+	begun = true;
+	levelStart = gameLocal.time;
+	ReadClock();
+	idFigure::LevelStart( player );
+	// no monsters, no fear: the peaceful start of Mars City. A map can say no with "noscares" "1" in its worldspawn.
+	allowed = !gameLocal.world || !gameLocal.world->spawnArgs.GetBool( "noscares" );
+	bool monsters = false;
+	for ( idEntity *ent = gameLocal.spawnedEntities.Next(); ent != NULL && !monsters; ent = ent->spawnNode.Next() ) {
+		monsters = ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->team != 0;
+	}
+	allowed &= monsters;
+	if ( allowed && g_scares.GetFloat() > 0.0f ) {
+		for ( int i = 0; i < NUM_SCARES; i++ ) {
+			scares[i]->LevelStart();
+			if ( running < 0 && scares[i]->Weight() > 0.0f && scares[i]->Resume( player ) ) {
+				running = i;
+			}
+		}
+	}
+}
+
+/*
+================
+idHorrorDirector::ReadClock
+================
+*/
+void idHorrorDirector::ReadClock( void ) {
+	idLexer src( g_scareClock.GetString(), idStr::Length( g_scareClock.GetString() ), "g_scareClock", LEXFL_NOERRORS | LEXFL_NOWARNINGS );
+	idToken token;
+	float values[ 2 + NUM_SCARES ];
+	int num = 0;
+	while ( num < 2 + NUM_SCARES && src.ReadToken( &token ) ) {
+		values[ num++ ] = token.type == TT_NUMBER ? token.GetFloatValue() : 0.0f;
+	}
+	for ( int i = num; i < 2 + NUM_SCARES; i++ ) {
+		values[i] = 0.0f;	// a new scare, or a new player
+	}
+	now = written = values[0];
+	due = values[1];
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		last[i] = Min( values[ 2 + i ], values[0] );
+	}
+	if ( num < 2 || due > now + 60.0f ) {
+		due = now + 6.0f + 5.0f * gameLocal.random.RandomFloat();
+	}
+}
+
+/*
+================
+idHorrorDirector::WriteClock
+
+The engine saves its settings each time one of them changes, so not often.
+================
+*/
+void idHorrorDirector::WriteClock( void ) {
+	idStr text = va( "%.2f %.2f", now, due );
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		text += va( " %.2f", last[i] );
+	}
+	g_scareClock.SetString( text );
+	written = now;
+}
+
+/*
+================
+idHorrorDirector::UpdateTension
+================
+*/
+void idHorrorDirector::UpdateTension( idPlayer *player ) {
+	const float dt = MS2SEC( gameLocal.msec );
+	if ( fighting ) {
+		// a long fight needs a longer rest
+		tension = Min( Max( tension, 0.5f ) + 0.05f * dt, 2.0f );
+	} else {
+		tension *= idMath::Exp( -dt / 15.0f );
+	}
+	if ( player->AI_ATTACK_HELD ) {
+		tension = Max( tension, 0.4f );		// swings and shots at nothing count as nerves
+	}
+}
+
+/*
+================
+idHorrorDirector::IsQuiet
+================
+*/
+bool idHorrorDirector::IsQuiet( idPlayer *player ) const {
+	if ( fighting || tension > SCARE_CALM || company || gameLocal.time - levelStart < SCARE_LEVEL_MSEC ) {
+		return false;
+	}
+	for ( int i = 0; i < MAX_LAMPS; i++ ) {
+		if ( lamps[i].end ) {
+			return false;
+		}
+	}
+	return player->IsUndisturbed() && player->GetPhysics()->HasGroundContacts();
+}
+
+/*
+================
+idHorrorDirector::PickScare
+
+The longer ago the likelier, never one that has been a short while ago.
+================
+*/
+int idHorrorDirector::PickScare( void ) const {
+	float chance[ NUM_SCARES ], sum = 0.0f;
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		const float rest = scares[i]->Rest() / Max( g_scares.GetFloat(), 0.25f );
+		const float since = now - last[i];
+		// one that has never been counts as long ago
+		const float ready = last[i] <= 0.0f ? 2.0f : since < rest ? 0.0f : Min( since / rest, 4.0f );
+		chance[i] = i == wanted ? 0.0f : ready * scares[i]->Weight();
+		sum += chance[i];
+	}
+	float pick = gameLocal.random.RandomFloat() * sum;
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		if ( chance[i] > 0.0f && ( pick -= chance[i] ) <= 0.0f ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/*
+================
+idHorrorDirector::Plan
+
+When the next one is due. Now and then nothing happens for a very long time.
+================
+*/
+void idHorrorDirector::Plan( bool missed ) {
+	float gap = missed ? 2.0f : 5.0f + 9.0f * gameLocal.random.RandomFloat();
+	if ( !missed && gameLocal.random.RandomFloat() < 0.25f ) {
+		gap *= 2.0f;
+	}
+	due = now + gap / Max( g_scares.GetFloat(), 0.25f );
+	WriteClock();
+}
+
+/*
+================
+idHorrorDirector::Direct
+================
+*/
+void idHorrorDirector::Direct( idPlayer *player ) {
+	if ( !allowed || ( g_scares.GetFloat() <= 0.0f && test < 0 && running < 0 ) ) {
+		return;
+	}
+	now += MS2SEC( gameLocal.msec ) / 60.0;
+	UpdateTension( player );
+
+	if ( running >= 0 ) {
+		idScare *scare = scares[ running ];
+		if ( player->health <= 0 || gameLocal.inCinematic || ( fighting && scare->EndsInFight() ) ) {
+			scare->Stop();
+		} else if ( scare->Run( player ) ) {
+			return;
+		}
+		if ( g_showScares.GetBool() ) {
+			gameLocal.Printf( "scare: %s is over%s\n", scare->Name(), scare->Missed() ? ", not seen" : "" );
+		}
+		running = -1;
+		Plan( scare->Missed() );
+		return;
+	}
+
+	if ( gameLocal.time < nextScareCheck ) {
+		return;
+	}
+	nextScareCheck = gameLocal.time + SCARE_CHECK_MSEC;
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		if ( scares[i]->Weight() > 0.0f || test == i ) {
+			scares[i]->Watch( player );
+		}
+	}
+	if ( now - written > 5.0f ) {
+		WriteClock();
+	}
+
+	int next = test;
+	if ( test < 0 ) {
+		if ( now < due || !IsQuiet( player ) ) {
+			return;
+		}
+		if ( wanted < 0 || now > giveUp ) {
+			const int pick = PickScare();
+			if ( pick < 0 && wanted < 0 ) {
+				return;
+			}
+			wanted = pick >= 0 ? pick : wanted;
+			giveUp = now + SCARE_PATIENCE;
+			if ( g_showScares.GetBool() ) {
+				gameLocal.Printf( "scare: waiting for a moment for %s\n", scares[ wanted ]->Name() );
+			}
+		}
+		next = wanted;
+	}
+	if ( scares[ next ]->Start( player ) ) {
+		if ( g_showScares.GetBool() || test >= 0 ) {
+			gameLocal.Printf( "scare: %s\n", scares[ next ]->Name() );
+		}
+		running = next;
+		last[ next ] = now;
+		wanted = test = -1;
+		// at once: a savegame loaded in the middle of it must not bring it again
+		Plan( false );
+	}
+}
+
+/*
+================
+idHorrorDirector::PlayerStepped
+================
+*/
+void idHorrorDirector::PlayerStepped( idPlayer *player, const idSoundShader *sound ) {
+	if ( running >= 0 ) {
+		scares[ running ]->PlayerStepped( player, sound );
+	}
+}
+
+/*
+================
+idHorrorDirector::TestScare
+================
+*/
+void idHorrorDirector::TestScare( const char *name, const char *how ) {
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		if ( !idStr::Icmp( name, scares[i]->Name() ) ) {
+			if ( running >= 0 ) {
+				scares[ running ]->Stop();
+				running = -1;
+			}
+			scares[i]->LevelStart();
+			scares[i]->Choose( how );
+			allowed = true;
+			test = i;
+			return;
+		}
+	}
+	PrintState();
+}
+
+/*
+================
+idHorrorDirector::PrintState
+================
+*/
+void idHorrorDirector::PrintState( void ) const {
+	gameLocal.Printf( "%.1f minutes played, next scare due in %.1f, tension %.2f%s%s\n", now, Max( 0.0, due - now ), tension,
+		allowed ? "" : ", none on this level", running >= 0 ? va( ", running: %s", scares[ running ]->Name() ) : "" );
+	for ( int i = 0; i < NUM_SCARES; i++ ) {
+		gameLocal.Printf( "  %-10s %s\n", scares[i]->Name(), scares[i]->Weight() <= 0.0f ? "off" :
+			last[i] <= 0.0f ? "never yet" : va( "%.1f minutes ago", now - last[i] ) );
+	}
+}

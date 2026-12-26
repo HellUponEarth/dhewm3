@@ -25,8 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __GAME_HORROR_H__
 #define __GAME_HORROR_H__
 
-// Code Modification - Horror Director: Whole file is new.
-
 /*
 ===============================================================================
 
@@ -40,12 +38,20 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 	  around, never one that a script or trigger controls
 	- r_vkFear follows how badly the player is hurt and how close the nearest
 	  attacker is; the renderer drains the colours and closes the edges with it
+	- scares (Scares.h), minutes apart. tension follows the fights; only when it
+	  has gone for a while may a scare start. The director picks one that the
+	  player hasn't had for long, waits a few minutes for a place where it works,
+	  and picks another if there is none
 
 	Single player only. Nothing is saved: the lamps burn normally after loading,
-	so savegames keep their format.
+	so savegames keep their format. When the scares were is kept in a cvar
+	(g_scareClock), counted in minutes of play, so that loading a savegame can't
+	bring back one that has been.
 
 ===============================================================================
 */
+
+#include "Scares.h"
 
 class idLight;
 
@@ -56,9 +62,15 @@ public:
 	void					Clear( void );				// new map, loaded game
 	void					RunFrame( idPlayer *player );
 	void					TestLamp( void ) { testLamp = true; }	// "testLampFailure": with the next frame
+	void					TestScare( const char *name, const char *how );	// "scare": as soon as it can happen here
+	void					PrintState( void ) const;
+
+	void					PlayerStepped( idPlayer *player, const idSoundShader *sound );
+	// the light of the lamps that reaches a point, about 0..1 per lamp; without the player's flashlight
+	static float			LightAt( const idVec3 &point );
 
 private:
-	enum					{ MAX_LAMPS = 2, MAX_BEATS = 24 };
+	enum					{ MAX_LAMPS = 2 };
 	struct failingLamp_t {
 		idEntityPtr<idLight>	light;
 		int						start, dieTime, wakeTime, end;	// buzz | dark | stutter | over
@@ -80,10 +92,37 @@ private:
 	bool					StartFailure( idPlayer *player );
 	bool					IsDeadEnd( idPlayer *player ) const;
 	void					UpdateFear( idPlayer *player );
+
+	// scares
+	enum					{ NOT_ALONE = 1, BOSS = 2 };
+	bool					begun;						// the first frame of the level is over
+	bool					allowed;					// on this level
+	int						company;					// NOT_ALONE, BOSS
+	bool					fighting;					// an attacker is near
+	float					tension;					// 0..2, rises in a fight, falls afterwards
+	int						levelStart;
+	int						nextScareCheck;
+	int						running;					// index into scares, -1 = none
+	int						wanted;						// the one that waits for its moment, -1 = none
+	float					giveUp;						// minute in which another one is tried
+	int						test;						// index, -1 = none
+
+	// g_scareClock, minutes of play
+	double					now;
+	float					due;
+	float					last[ NUM_SCARES ];
+	float					written;
+
+	void					Begin( idPlayer *player );
+	void					ReadClock( void );
+	void					WriteClock( void );
+	void					UpdateTension( idPlayer *player );
+	bool					IsQuiet( idPlayer *player ) const;
+	int						PickScare( void ) const;
+	void					Plan( bool missed );
+	void					Direct( idPlayer *player );
 };
 
 extern idHorrorDirector		horrorDirector;
-
-// End of Code Modification - Horror Director
 
 #endif /* !__GAME_HORROR_H__ */

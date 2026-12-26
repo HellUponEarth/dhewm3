@@ -304,7 +304,7 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	}
 	// things that only the player's eyes see (the view weapon's flash) have no mirror image; things that are
 	// hidden from them because the eyes are inside (body, head, the weapon in the hands) do have one
-	if ( parms.allowSurfaceInViewID ) {
+	if ( parms.allowSurfaceInViewID && parms.allowSurfaceInViewID != ONLY_IN_MIRRORS ) {
 		return;
 	}
 	// Code Modification - Lumen GI: animating a monster behind the camera for the light it reflects isn't worth its CPU
@@ -405,7 +405,8 @@ static void R_AddReflectionLight( idRenderLightLocal *light ) {
 		if ( light->parms.suppressLightInViewID && light->parms.suppressLightInViewID == tr.viewDef->renderView.viewID ) {
 			return;
 		}
-		if ( light->parms.allowLightInViewID && light->parms.allowLightInViewID != tr.viewDef->renderView.viewID ) {
+		if ( light->parms.allowLightInViewID && light->parms.allowLightInViewID != tr.viewDef->renderView.viewID
+			&& light->parms.allowLightInViewID != ONLY_IN_MIRRORS ) {
 			return;
 		}
 	}
