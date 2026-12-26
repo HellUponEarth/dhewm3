@@ -41,14 +41,15 @@ SHAPES = (0.25, 0.5, 1.0, 2.0, 4.0)     # width : height, relative to the origin
 PIXELS = 1024 * 1024        # of a splat; wide and narrow shapes get the same number in other proportions
 
 # name: how it is made, options
-#   splat   drops and pools, drawn again in every shape. tile = the picture repeats from left to right
+#   splat   drops and pools, drawn again in every shape. tile = the picture repeats from left to right,
+#           wall = blood sprayed on the foot of a wall
 #   marks   prints, smears and writing: the original's outline, sharpened. size = width in pixels
 #   stream  blood that runs down a wall for ever
 DECALS = {"textures/decals/splat%d" % i: ("splat", {}) for i in range(1, 17)}
 DECALS.update({
-    "textures/decals/splat17": ("splat", {"tile": True}),
-    "textures/decals/splat18": ("splat", {"tile": True}),
-    "textures/decals/splat19": ("splat", {"tile": True}),
+    "textures/decals/splat17": ("splat", {"tile": True, "wall": True}),
+    "textures/decals/splat18": ("splat", {"tile": True, "wall": True}),
+    "textures/decals/splat19": ("splat", {"tile": True, "wall": True}),
     "textures/decals/smear01": ("marks", {"size": 1024, "shapes": True, "thick": 0.55}),
     "textures/decals/handprint01": ("marks", {"size": 512, "thick": 0.45}),
     "textures/decals/handprint02": ("marks", {"size": 512, "thick": 0.45}),
@@ -192,6 +193,19 @@ def round_drop(radius, length, angle, rng):
     wobble = 1 + 0.05 * np.sin(2 * a + rng.uniform(0, 6)) + 0.04 * np.sin(3 * a + rng.uniform(0, 6))
     d = np.hypot(u, v / width) / wobble
     return np.clip(0.5 + (radius - d) * 0.25, 0, 1)
+
+
+def spray(cover):
+    """Without the haze between the drops. The original gets darker from the top to the bottom as a whole, taken as
+    blood that is one flat sheet, which hides the writing that delta4 and delta5 have on the same walls."""
+    h, w = cover.shape
+    detail = cover - ndi.gaussian_filter(cover, (12, 20), mode=("nearest", "wrap"))
+    # the sheet at the foot of the wall ends in tongues of all heights
+    rng = np.random.default_rng(17)
+    tongues = sum(ndi.gaussian_filter1d(rng.standard_normal(w), c, mode="wrap") * np.sqrt(c) * a for c, a in ((14, 0.13), (5, 0.10), (2, 0.05)))
+    down = np.linspace(0, 1, h)[:, None] + tongues[None, :]
+    sheet = 0.5 * smooth(down, 0.62, 1.0) - 0.16 * (1 - smooth(down, 0.0, 0.6))
+    return np.clip(0.36 + detail * 1.3 + sheet, 0, 1)
 
 
 def splat(cover, shape, tile, rng):
@@ -420,8 +434,12 @@ def make(job):
     tile = options.get("tile", False)
     bump, stage = "", ""
     if kind == "splat":
-        field, body, unit = splat(cover, shape, tile, rng)
+        field, body, unit = splat(spray(cover) if options.get("wall") else cover, shape, tile, rng)
         thickness, alpha, n, rough, ao = surface(field, unit, rng, tile, body)
+        if options.get("wall"):     # goes on under the floor, a rim there would show as a gap
+            foot = len(alpha) // 40
+            for a in (thickness, alpha, n, rough, ao):
+                a[-foot:] = a[-foot - 1]
     elif kind == "marks":
         field, body, unit = marks(cover, options["size"], shape, rng, options.get("edge", 0.4))
         thickness, alpha, n, rough, ao = surface(field, unit, rng, False, body, options["thick"] * 1.3, film=0.2)
