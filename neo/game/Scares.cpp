@@ -35,6 +35,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Game_local.h"
 #include "Horror.h"
+#include "BloodTracks.h"
 #include "DeathThroes.h"
 
 // See Scares.h for how a scare fits into the director, and the list at the end of the file for all of them.
@@ -455,11 +456,12 @@ private:
 	void					Forget( void );
 	bool					FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, bool &vent ) const;
 	static bool				IsVent( const idMaterial *material );
-	static void				Smear( const idVec3 &start, const idVec3 &goal );
+	static void				Smear( const idAI *body, const idVec3 &start, const idVec3 &goal );
 };
 
 static const int	BODY_LOOKS			= 3;		// half seconds
 static const int	BODY_UNSEEN_MSEC	= 10000;
+static const int	SMEAR_PART			= 100;		// none of the parts of a body that drag by themselves
 static const float	BODY_STEP			= 24.0f;
 
 /*
@@ -582,26 +584,14 @@ bool idScareBody::FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, 
 ================
 idScareBody::Smear
 
-Blood on the floor, long and narrow pieces that overlap.
+The whole way at once: nobody is there to see it.
 ================
 */
-void idScareBody::Smear( const idVec3 &start, const idVec3 &goal ) {
-	const idMaterial *material = declManager->FindMaterial( "textures/decals/dsplat2" );
-	idVec3 dir = goal - start;
-	const float length = dir.Normalize();
-	const idVec3 side = Flat( dir ).Cross( idVec3( 0.0f, 0.0f, 1.0f ) );
-	const idVec3 up( 0.0f, 0.0f, 1.0f );
-	for ( float at = 0.0f; at < length; at += 20.0f ) {
-		const idVec3 center = start + dir * at + side * ( gameLocal.random.CRandomFloat() * 3.0f ) + up * 8.0f;
-		const idVec3 along = dir * ( 26.0f + 8.0f * gameLocal.random.RandomFloat() );
-		const idVec3 across = side * ( 10.0f + 4.0f * gameLocal.random.RandomFloat() );
-		idFixedWinding winding;
-		winding.Clear();
-		winding += idVec5( center + along + across, idVec2( 1.0f, 1.0f ) );
-		winding += idVec5( center - along + across, idVec2( 0.0f, 1.0f ) );
-		winding += idVec5( center - along - across, idVec2( 0.0f, 0.0f ) );
-		winding += idVec5( center + along - across, idVec2( 1.0f, 0.0f ) );
-		gameRenderWorld->ProjectDecalOntoWorld( winding, center - up * 16.0f, true, 8.0f, material, gameLocal.time );
+void idScareBody::Smear( const idAI *body, const idVec3 &start, const idVec3 &goal ) {
+	const idVec3 way = goal - start;
+	const int steps = Max( 1, (int)( way.Length() / 12.0f ) );
+	for ( int i = 0; i <= steps; i++ ) {
+		bloodTracks.Drag( body, SMEAR_PART, start + way * ( (float)i / steps ), 22.0f, true );
 	}
 }
 
@@ -634,7 +624,7 @@ bool idScareBody::Start( idPlayer *player ) {
 			continue;
 		}
 		from = floor.endpos;
-		Smear( from, to );
+		Smear( body, from, to );
 		if ( vent ) {
 			static_cast<idEntity *>( body )->Hide();
 			body->PostEventMS( &EV_Remove, 0 );

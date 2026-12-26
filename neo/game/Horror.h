@@ -103,6 +103,7 @@ private:
 	int						levelStart;
 	int						nextScareCheck;
 	int						running;					// index into scares, -1 = none
+	bool					switchedOn;					// it was when the running one began ( the test command starts any )
 	int						wanted;						// the one that waits for its moment, -1 = none
 	float					giveUp;						// minute in which another one is tried
 	int						test;						// index, -1 = none
@@ -121,6 +122,7 @@ private:
 	float					Readiness( int scare ) const;
 	int						PickScare( void ) const;
 	void					Started( int scare );
+	static bool				IsOn( int scare );
 	void					Plan( bool missed );
 	void					Direct( idPlayer *player );
 };

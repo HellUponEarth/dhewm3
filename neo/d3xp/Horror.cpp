@@ -83,6 +83,7 @@ idHorrorDirector::idHorrorDirector( void ) {
 	tension = 0.0f;
 	levelStart = nextScareCheck = 0;
 	running = wanted = test = -1;
+	switchedOn = false;
 	giveUp = due = written = 0.0f;
 	now = 0.0;
 	for ( int i = 0; i < NUM_SCARES; i++ ) {
@@ -424,6 +425,7 @@ void idHorrorDirector::Begin( idPlayer *player ) {
 			scares[i]->LevelStart();
 			if ( running < 0 && scares[i]->Weight() > 0.0f && scares[i]->Resume( player ) ) {
 				running = i;
+				switchedOn = true;
 			}
 		}
 	}
@@ -578,7 +580,8 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 
 	if ( running >= 0 ) {
 		idScare *scare = scares[ running ];
-		if ( player->health <= 0 || gameLocal.inCinematic || ( fighting && scare->EndsInFight() ) ) {
+		if ( player->health <= 0 || gameLocal.inCinematic || ( fighting && scare->EndsInFight() )
+			|| ( switchedOn && !IsOn( running ) ) ) {
 			scare->Stop();
 		} else if ( scare->Run( player ) ) {
 			return;
@@ -635,6 +638,15 @@ void idHorrorDirector::Direct( idPlayer *player ) {
 
 /*
 ================
+idHorrorDirector::IsOn
+================
+*/
+bool idHorrorDirector::IsOn( int scare ) {
+	return g_scares.GetFloat() > 0.0f && scares[ scare ]->Weight() > 0.0f;
+}
+
+/*
+================
 idHorrorDirector::Started
 ================
 */
@@ -643,6 +655,7 @@ void idHorrorDirector::Started( int scare ) {
 		gameLocal.Printf( "scare: %s\n", scares[ scare ]->Name() );
 	}
 	running = scare;
+	switchedOn = IsOn( scare );
 	last[ scare ] = now;
 	wanted = test = -1;
 	// at once: a savegame loaded in the middle of it must not bring it again
@@ -672,7 +685,6 @@ void idHorrorDirector::TestScare( const char *name, const char *how ) {
 				scares[ running ]->Stop();
 				running = -1;
 			}
-			scares[i]->LevelStart();
 			scares[i]->Choose( how );
 			allowed = true;
 			test = i;
