@@ -858,7 +858,7 @@ Cmd_TearTest_f
 
 tearTest [<amount> [<entity> [<joint>]]]: hurts the flesh where the player looks, or at a random spot of the entity, without
 taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick
-of the chainsaw (see g_tearDebug).
+of the chainsaw (see g_tearDebug), 5 and more = a bullet with that much damage.
 ==================
 */
 static void Cmd_TearTest_f( const idCmdArgs &args ) {

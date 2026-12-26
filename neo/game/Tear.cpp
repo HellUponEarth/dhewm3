@@ -589,6 +589,15 @@ void idTearManager::Test( idEntity *target, float amount, const char *jointName 
 		return;
 	}
 	idAnimatedEntity *ent = static_cast<idAnimatedEntity *>( target );
+	const idDict *bullet = amount >= 5.0f ? gameLocal.FindEntityDefDict( "damage_bullet_machinegun", false ) : NULL;
+	if ( bullet ) {
+		// a real hit with that much damage: what the monster does about it
+		idVec3 dir = end - start;
+		dir.Normalize();
+		ent->Damage( gameLocal.GetLocalPlayer(), gameLocal.GetLocalPlayer(), dir, "damage_bullet_machinegun", amount / Max( bullet->GetFloat( "damage", "1" ), 1.0f ), hit.joint );
+		ent->AddLocalDamageEffect( hit.joint, hit.localOrigin, -hit.localDir, hit.localDir, gameLocal.FindEntityDef( "damage_bullet_machinegun" ), declManager->FindMaterial( "_default" ) );
+		return;
+	}
 	// Code Modification - Deep Cuts
 	if ( amount == -2.0f ) {
 		Saw( ent, hit, gameLocal.GetLocalPlayer()->firstPersonViewAxis[0], 20.0f, false, NULL );

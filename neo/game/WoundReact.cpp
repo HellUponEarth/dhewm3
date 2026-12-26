@@ -696,10 +696,10 @@ void idWoundReact::PoseHands( float dt ) {
 		Joint( h.joint, spot, axis );
 		spot += h.localOrigin * axis;
 		Joint( arms[i].upper, shoulder, axis );
-		// the joint is the wrist: the palm is on the wound when the wrist is short of it
+		// the joint is the wrist: the palm is on the wound when the wrist stops short of it
 		idVec3 way = spot - shoulder;
 		way.Normalize();
-		spot += idVec3( 2.0f, 0.0f, 0.0f ) - way * 2.5f;
+		spot += idVec3( 2.0f, 0.0f, 0.0f ) - way * 5.0f;
 		spot.z += 0.3f * idMath::Sin( gameLocal.time * 0.031f + i );		// shaking
 		h.target = h.weight < 0.05f ? spot : Mix( h.target, spot, Min( dt * 15.0f, 1.0f ) );
 		targets[i] = h.target;
