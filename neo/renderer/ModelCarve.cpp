@@ -48,6 +48,7 @@ public:
 	virtual idRenderModel *	Carve( const idRenderModel *model, const carveOp_t *ops, int numOps, const idMaterial *flesh );
 	virtual void			Free( idRenderModel *model );
 	virtual void			BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis );
+	virtual void			SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints );
 	virtual int				Start( const idRenderModel *model, const carveJob_t &job, bool threaded );
 	virtual bool			Finish( int job, const idRenderModel *model, carveResult_t &result );
 	virtual void			Cancel( int job );
@@ -158,8 +159,8 @@ void idModelCarverLocal::BindJoints( const idRenderModelMD5 &model, idList<idJoi
 	joints.SetNum( model.joints.Num() );
 	for ( int i = 0; i < model.joints.Num(); i++ ) {
 		// LoadModel made the default pose relative to the parent
-		idMat3 axis = model.defaultPose[i].q.ToMat3();
-		idVec3 origin = model.defaultPose[i].t;
+		idMat3 axis = model.RestPose( i ).q.ToMat3();
+		idVec3 origin = model.RestPose( i ).t;
 		if ( model.joints[i].parent ) {
 			const idJointMat &parent = joints[ model.joints[i].parent - model.joints.Ptr() ];
 			origin = parent.ToVec3() + origin * parent.ToMat3();
@@ -391,6 +392,7 @@ idRenderModel *idModelCarverLocal::Assemble( const idRenderModelMD5 &source, bui
 		}
 	} else {
 		result->defaultPose = source.defaultPose;
+		result->restPose = source.restPose;
 		// Code Modification - Deep Cuts: the pose is relative to the parent, which is the joint they are a copy of
 		result->defaultPose.SetNum( numJoints );
 		for ( int i = carve.NumBase(); i < numJoints; i++ ) {
@@ -841,6 +843,61 @@ int idModelCarverLocal::SkinCenter( const idRenderModel *model, int joint, idVec
 	}
 	center *= 1.0f / Max( num, 1 );
 	return num;
+}
+
+/*
+====================
+idModelCarverLocal::SetRestPose
+
+The model keeps the first pose it takes: savegames have the holes in it.
+====================
+*/
+void idModelCarverLocal::SetRestPose( const idRenderModel *model, const idJointQuat *pose, int numJoints ) {
+	idRenderModelMD5 *md5 = const_cast<idRenderModelMD5 *>( MD5( model ) );
+	if ( !md5 || md5->restPose.Num() || numJoints != md5->joints.Num() ) {
+		return;
+	}
+	idList<byte> skinned;
+	skinned.SetNum( numJoints );
+	memset( skinned.Ptr(), 0, numJoints );
+	for ( int m = 0; m < md5->meshes.Num(); m++ ) {
+		const idMD5Mesh &mesh = md5->meshes[m];
+		for ( int w = 0; w < mesh.numWeights; w++ ) {
+			if ( mesh.scaledWeights[w].w > 0.3f ) {
+				skinned[ mesh.weightIndex[w * 2] / (int)sizeof( idJointMat ) ] = 1;
+			}
+		}
+	}
+	idList<idJointMat> stored, offered;
+	BindJoints( *md5, stored );
+	md5->restPose.SetGranularity( 1 );
+	md5->restPose.SetNum( numJoints );
+	for ( int i = 0; i < numJoints; i++ ) {
+		md5->restPose[i] = pose[i];
+	}
+	BindJoints( *md5, offered );
+	// folded up = three parts of the body in one spot that are a hand's width away from each other in the other pose
+	for ( int i = 0; i < numJoints; i++ ) {
+		int others[2];
+		int num = 0;
+		for ( int j = 0; j < numJoints && skinned[i]; j++ ) {
+			if ( !skinned[j] || ( stored[i].ToVec3() - stored[j].ToVec3() ).LengthSqr() > Square( 0.1f ) ) {
+				continue;
+			}
+			bool apart = ( offered[i].ToVec3() - offered[j].ToVec3() ).LengthSqr() > Square( 4.0f );
+			for ( int k = 0; k < num; k++ ) {
+				apart &= ( offered[ others[k] ].ToVec3() - offered[j].ToVec3() ).LengthSqr() > Square( 4.0f );
+			}
+			if ( apart ) {
+				others[num++] = j;
+			}
+			if ( num == 2 ) {
+				common->DPrintf( "'%s' is stored folded up, holes are cut in its ragdoll pose\n", md5->Name() );
+				return;
+			}
+		}
+	}
+	md5->restPose.Clear();
 }
 
 void idModelCarverLocal::BindPose( const idRenderModel *model, int joint, idVec3 &origin, idMat3 &axis ) {
