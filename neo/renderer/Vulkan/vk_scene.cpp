@@ -2228,8 +2228,8 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 	// Code Modification - Wet Surfaces: the decals, and opaque materials with the keyword (the 3D blood)
 	if ( material->HasDecalTransmittance() ) {
 		out.flags |= VK_SURFACE_WET;
-		if ( out.roughness < 0.0f ) {
-			out.roughness = 0.05f;	// without pbrParms: a fresh liquid
+		if ( out.roughness < 0.0f && ( !R_DecalTransmits( material ) || !material->HasPBR() || material->GetPBRImage() == globalImages->whiteImage ) ) {
+			out.roughness = 0.05f;	// without pbrParms or an ORM map: a fresh liquid
 		}
 		// Code Modification - Blood Body: the 3D blood is always deep: BODY_COLOR * BODY_DEEP of decal_blend.glsl
 		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
@@ -2242,8 +2242,9 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		// End of Code Modification - Blood Body
 		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {
 			out.specularTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
+			// a material without a specular picture can ask for more, like the blood pools of the levels
 			for ( int i = 0; i < 3; i++ ) {
-				out.specularColor[i] = r_vkLiquidGloss.GetFloat();
+				out.specularColor[i] = Max( specular == globalImages->whiteImage ? out.specularColor[i] : 0.0f, r_vkLiquidGloss.GetFloat() );
 			}
 			out.specularColor[3] = 1.0f;
 		}
