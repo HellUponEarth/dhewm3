@@ -30,6 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Player.h"
 #include "ai/AI.h"
 #include "Tear.h"
+#include "GoreSounds.h"
 #include "DeathThroes.h"
 
 static idCVar g_slowDeath( "g_slowDeath", "0.5", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
@@ -560,16 +561,20 @@ idDeathThroes::Gasp
 ================
 */
 void idDeathThroes::Gasp( idAI *body ) {
+	goreSounds.Gasp( body );
 }
 
 /*
 ================
 idDeathThroes::Scream
 
-What it shouts when it sees the player, until there is a scream of its own.
+Without the gore sound pack it shouts what it shouts when it sees the player.
 ================
 */
 void idDeathThroes::Scream( idAI *body ) {
+	if ( goreSounds.Scream( body ) ) {
+		return;
+	}
 	const char *sound = body->spawnArgs.RandomPrefix( "snd_sight", gameLocal.random );
 	if ( sound[0] ) {
 		body->StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_VOICE, 0, false, NULL );

@@ -44,6 +44,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Guts.h"
 #include "Flesh.h"
 #include "Tear.h"
+#include "GoreSounds.h"
 
 // Code Modification - Flesh Tearing: see Tear.h. These few, and the two of the soft bodies in Flesh.cpp, are all there
 // is to tune.
@@ -496,6 +497,7 @@ void idTearManager::TearApart( idAFEntity_Base *ent, const idVec3 &dir, const id
 	}
 	idDict none;
 	goreManager.GibBurst( ent, blast, damageDef ? *damageDef : none );
+	goreSounds.Play( GORE_BURST, ent->GetPhysics()->GetAbsBounds().GetCenter() );
 	if ( CanTear( ent ) ) {
 		Shred( ent, ent->GetPhysics()->GetAbsBounds().GetCenter() - blast * 40.0f, damageDef ? damageDef->GetFloat( "damage", "100" ) : 100.0f );
 	}
@@ -1466,6 +1468,11 @@ void idTearManager::LimbGone( idAFEntity_Base *ent, int child, const idVec3 &dir
 	if ( ent->IsType( idActor::Type ) ) {
 		bleeding.LimbLost( static_cast<idActor *>( ent ) );
 	}
+	idVec3 origin;
+	idMat3 axis;
+	if ( JointFrame( ent, child, origin, axis ) ) {
+		goreSounds.Play( GORE_BONE, origin );
+	}
 	KillBy( ent, dir, (jointHandle_t)child );
 	PartLost( ent, (jointHandle_t)child, dir );
 }
@@ -2057,6 +2064,8 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	bloodFluid.AddWound( wound );
 	bloodFluid.Burst( ent, cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
 	goreManager.AddTrail( piece, 8.0f );
+	goreSounds.Play( GORE_BONE, cutOrigin );
+	goreSounds.Play( GORE_TEAR, cutOrigin );
 	PartLost( ent, (jointHandle_t)cut.child, dir );
 	ent->UpdateVisuals();
 	if ( g_tearDebug.GetBool() ) {

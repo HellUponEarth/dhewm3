@@ -33,6 +33,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Gore.h"
 #include "Tear.h"
 #include "Guts.h"
+#include "GoreSounds.h"
 
 // Code Modification - Guts: rope physics for the intestines, see Guts.h
 
@@ -234,6 +235,7 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		oldest->PostEventMS( &EV_Remove, 0 );
 	}
 	goreManager.GutSpill( actor, joint, origin, dir );
+	goreSounds.Play( GORE_GUTS, origin );
 	if ( actor->IsType( idAI::Type ) ) {
 		static_cast<idAI *>( actor )->WoundReact().GutsOut( joint );
 	}

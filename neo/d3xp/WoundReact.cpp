@@ -30,6 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "ai/AI.h"
 #include "Tear.h"
 #include "WoundReact.h"
+#include "GoreSounds.h"
 
 static idCVar g_woundReact( "g_woundReact", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
 	"monsters hold their wounds, limp, and crawl without legs; 0 = original animations only, and losing a leg kills" );
@@ -544,7 +545,11 @@ void idWoundReact::Move( idVec3 &delta ) {
 			cycles = Max( cycles, dt * 0.9f );		// the arm has to get to the front without the body moving
 		}
 	}
+	const int pull = idMath::Ftoi( phase * 2.0f );
 	phase = Frac( phase + cycles );
+	if ( idMath::Ftoi( phase * 2.0f ) != pull && fall >= 1.0f ) {
+		goreSounds.Play( GORE_DRAG, owner->physicsObj.GetOrigin() );		// a hand has taken hold and pulls
+	}
 }
 
 /*

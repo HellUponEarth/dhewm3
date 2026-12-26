@@ -229,6 +229,7 @@ public:
 	virtual void			Present( void );
 	virtual	void			Damage( idEntity *inflictor, idEntity *attacker, const idVec3 &dir, const char *damageDefName, const float damageScale, const int location );
 	virtual void			SpawnGibs( const idVec3 &dir, const char *damageDefName );
+	bool					IsGibbed( void ) const { return gibbed; }	// Code Modification - Gore Sounds
 
 protected:
 	idRenderModel *			skeletonModel;

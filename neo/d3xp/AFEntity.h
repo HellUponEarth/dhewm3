@@ -237,6 +237,7 @@ public:
 #ifdef _D3XP
 	bool					IsGibbed() { return gibbed; };
 #endif
+	bool					IsGibbed( void ) const { return gibbed; }	// Code Modification - Gore Sounds
 
 protected:
 	idRenderModel *			skeletonModel;

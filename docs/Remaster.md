@@ -204,6 +204,25 @@ an `env_storagecabinet`, and items at gun racks, peg mounts and wall cabinet or 
 mapper can set `"d3r_stash" "1"` or `"0"` on an item to decide it. Weapons, keys and PDAs are never
 scaled. The console prints how many stash and path items a level has.
 
+## Gore sounds (`neo/game/GoreSounds.cpp`)
+
+Flesh that tears, bones that break, guts that slip out, pieces that land, blood that drips (it sounds different on
+metal), a crawling body that drags itself along, and monsters that gurgle after their death cry until they are gone.
+Losing the head ends it. Things with green or no blood don't gurgle; a def can name its own sound with `snd_gurgle`, or
+`""` for none.
+
+| cvar | default | meaning |
+|---|---|---|
+| `g_goreSounds` | 1 | 0 = only the original sounds |
+| `g_goreSoundVolume` | 0 | louder or quieter, in decibels |
+| `g_gurgleChance` | 0.6 | how many of the monsters that die with their head on gurgle; two at the same time at most |
+| `g_goreSoundsDebug` | 0 | prints every sound, its place and length |
+
+They need two packs, which `tools/d3r/goresounds.py` builds: `zz_d3r_gurgle.pk4` (gurgles and drops) and
+`zz_d3r_gore_sounds.pk4` (everything else, from a bought sample pack whose terms don't allow passing the samples on,
+so it is not for upload). Its `horror_voice_*` and `horror_drag`, and `horror_light_dies` in the other one, are for
+the horror director. Each works without the other; what is missing stays silent or keeps the original sound.
+
 ## Guts and burn-away (`g_burnAllEnemies`)
 
 ### Guts (`g_guts`, default 1)

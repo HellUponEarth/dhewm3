@@ -36,6 +36,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "ai/AI.h"
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
+#include "GoreSounds.h"	// Code Modification - Gore Sounds
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
 	"MOVE_NONE",
@@ -3653,10 +3654,14 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	Unbind();
 
+	// Code Modification - Gore Sounds: the dying breaths begin when the death cry ends
+	int deathSound = 0;
 	if ( StartRagdoll() ) {
-		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, &deathSound );
 		deathThroes.Killed( this, location );	// Code Modification - Slow Deaths
 	}
+	goreSounds.Dying( this, deathSound );
+	// End of Code Modification - Gore Sounds
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {
 		// lost soul is only case that does not use a ragdoll and has a model_death so get the death sound in here
