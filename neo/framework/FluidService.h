@@ -25,10 +25,10 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __FLUIDSERVICE_H__
 #define __FLUIDSERVICE_H__
 
-// Code Modification - Blood Fluid: an engine side particle fluid whose surface is drawn as real 3D geometry.
+// an engine side particle fluid whose surface is drawn as real 3D geometry.
 // Game DLLs get it through
 //     common->GetAdditionalFunction( idCommon::FT_FluidService, (idCommon::FunctionPointer *)&getService, NULL )
-// and fill it from their gore code (neo/game/BloodFluid.cpp).
+// and fill it from their gore code (neo/game_shared/BloodFluid.cpp).
 //
 // Why it is a service of the engine: the fluid is simulated and meshed on threads of its own, which a game DLL
 // can't start safely (idlib's allocator is single threaded there), and its meshes are render models. The
@@ -135,6 +135,5 @@ idFluidService *			Fluid_GetService( void );
 // card's fluid is one global simulation. Few monsters need it.
 idFluidService *			Fluid_GetSecondService( void );
 void						Fluid_ShutdownService( void );
-// End of Code Modification - Blood Fluid
 
 #endif /* !__FLUIDSERVICE_H__ */

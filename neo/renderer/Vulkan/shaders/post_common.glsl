@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 9: what the resolve and post-processing passes share: their
+// what the resolve and post-processing passes share: their
 // constants and color helpers. The 3D view was drawn at render resolution into the bottom left corner of its
 // area of the window framebuffer (sceneRect), with a sub pixel jitter; the passes write the view's full
 // area (outRect) at output resolution.
@@ -17,7 +17,6 @@ struct PostConstants {
 	vec4	lens;			// x: chromatic aberration, y: vignette, z: saturation, w: contrast
 	vec4	film;			// x: grain, y: sharpening, z: frame number, w: tone map (0 clamp, 1 ACES)
 	vec4	sizes;			// xy: history / output texture size, zw: render (window framebuffer) size
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA (vk_post.cpp)
 	vec4	dof;			// x: on, y: manual focus distance (0 = auto), z: in focus range, w: strength
 	vec4	dof2;			// x: largest blur radius (output pixels), y: highlight boost, z: highlight threshold, w: focus adaptation this frame
 	vec4	shafts;			// x: intensity, y: sources, z: threshold, w: decay
@@ -25,9 +24,8 @@ struct PostConstants {
 	vec4	shaftSource[4];	// xy: uv (top down), z: reach (uv), w: fade
 	vec4	shaftColor[4];	// rgb: tint (brightest channel 1)
 	vec4	edgeAA;			// x: on, y: contrast threshold, z: smallest contrast, w: sub pixel blend
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
-	vec4	mood;			// Code Modification - Mood: rgb: tint of the shadows, w: 1 = tint or fear on
-	vec4	fear;			// Code Modification - Mood: x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
+	vec4	mood;			// rgb: tint of the shadows, w: 1 = tint or fear on
+	vec4	fear;			// x: 0..1 fear, y: heart beat 0..1, z: time (s), w: unused
 };
 
 layout( set = 0, binding = 256, std140 ) uniform PostBlock { PostConstants pc; };
@@ -49,4 +47,3 @@ float PostNoise( vec2 pixel, float frame ) {
 	pixel += mod( frame, 64.0 ) * 5.588238;
 	return fract( 52.9829189 * fract( dot( pixel, vec2( 0.06711056, 0.00583715 ) ) ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

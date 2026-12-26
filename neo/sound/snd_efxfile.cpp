@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads efxs/<map>.efx: one OpenAL EFX reverb per portal area or location. This is how EAX effects reach OpenAL.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 

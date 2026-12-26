@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - GPU Ray Queries /////////////////////////////////////////////////////////////////
 //
 // Rays against the GPU's ray tracing world for gameplay and engine code (r_vkRayQueries): impact
 // materials (which sound or decal to spawn), line of sight, placement and tool picking. Callers queue a
@@ -89,10 +88,9 @@ typedef struct {
 typedef struct {
 	gpuRayResult_t	result;
 	uint64_t		serial;		// frame it was answered in
-	// Code Modification - Render Thread: answers are collected by the back end, which may run on the render
+	// answers are collected by the back end, which may run on the render
 	// thread while the game parses decls; the material is looked up by the caller of VK_RayQuery_Result()
 	int				materialIndex;	// -1 none
-	// End of Code Modification - Render Thread
 } vkRayAnswer_t;
 
 typedef struct {
@@ -105,10 +103,10 @@ typedef struct {
 	bool					submitted;	// the event query is set
 	std::vector<vkQueuedRay_t>	rays;
 	nvrhi::BindingSetHandle	set;
-	const void *			setKey[8];
+	nvrhi::BindingSetDesc	setDesc;		// what the set was made from
 } vkRaySlot_t;
 
-static struct vkRayQueryState_t {	// Code Modification - Static Struct Names: a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
+static struct vkRayQueryState_t {	// a named type (was anonymous): MSVC gave this and vk_relief.cpp's anonymous vkrq one shared constructor, which never built the answers map (crash in VK_RayQueries_Poll)
 	bool							initialized;
 	nvrhi::ShaderHandle				shader;
 	nvrhi::BindingLayoutHandle		layout;
@@ -142,40 +140,25 @@ void VK_RayQueries_Init( void ) {
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "ray_query.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader ray_query.comp is missing" );
+	vkrq.shader = VK_LoadShader( "ray_query.comp" );
+	if ( !vkrq.shader ) {
 		return;
 	}
-	vkrq.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkrq.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkrq.shader ).addBindingLayout( vkrq.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkrq.pipeline = vkrq.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkrq.pipeline = VK_CreateComputePipeline( vkrq.shader, vkrq.layout, true );
 	if ( !vkrq.pipeline ) {
 		common->Warning( "Vulkan: the ray query pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = 16;
-	cb.isConstantBuffer = true;
-	cb.debugName = "ray query constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkrq.constants = vkr.device->createBuffer( cb );
+	vkrq.constants = VK_CreateConstants( "ray query constants", 16 );
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkrq.slots[i].query = vkr.device->createEventQuery();
 	}
@@ -253,10 +236,9 @@ int VK_RayQuery_Result( int ticket, gpuRayResult_t *result ) {
 	if ( it != vkrq.answers.end() ) {
 		if ( result ) {
 			*result = it->second.result;
-			// Code Modification - Render Thread: the material on the caller's (game) thread, see vkRayAnswer_t
+			// the material on the caller's (game) thread, see vkRayAnswer_t
 			const int m = it->second.materialIndex;
 			result->material = m >= 0 && m < declManager->GetNumDecls( DECL_MATERIAL ) ? declManager->MaterialByIndex( m, false ) : NULL;
-			// End of Code Modification - Render Thread
 		}
 		return it->second.result.status;
 	}
@@ -287,7 +269,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.inFlight.erase( ray.ticket );
 		vkRayAnswer_t answer;
 		memset( &answer, 0, sizeof( answer ) );
-		answer.materialIndex = -1;	// Code Modification - Render Thread
+		answer.materialIndex = -1;
 		gpuRayResult_t &r = answer.result;
 		r.status = GPURAY_MISS;
 		r.fraction = 1.0f;
@@ -301,10 +283,9 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 				r.normal[k] = g.normal[k];
 			}
 			r.frontFace = g.normal[3] > 0.5f;
-			// Code Modification - Render Thread: resolved in VK_RayQuery_Result(), see vkRayAnswer_t
+			// resolved in VK_RayQuery_Result(), see vkRayAnswer_t
 			r.material = NULL;
 			answer.materialIndex = g.ids[1] < 0x7fffffffu ? (int)g.ids[1] : -1;
-			// End of Code Modification - Render Thread
 			r.entity = g.ids[2] > 0 ? (int)g.ids[2] - 1 : -1;
 		} else {
 			for ( int k = 0; k < 3; k++ ) {
@@ -315,12 +296,11 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 		vkrq.answers[ray.ticket] = answer;
 		if ( vkrq.testTickets.Remove( ray.ticket ) ) {
 			if ( r.status == GPURAY_HIT ) {
-				// Code Modification - Render Thread: the material's decl index, its name would need the decl manager
+				// the material's decl index, its name would need the decl manager
 				// on the render thread
 				common->Printf( "testGpuRay %d: hit at ( %.1f %.1f %.1f ), fraction %.4f, normal ( %.2f %.2f %.2f )%s, material #%d, entity %d\n",
 					ray.ticket, r.point[0], r.point[1], r.point[2], r.fraction, r.normal[0], r.normal[1], r.normal[2],
 					r.frontFace ? "" : " (back face)", answer.materialIndex, r.entity );
-				// End of Code Modification - Render Thread
 			} else {
 				common->Printf( "testGpuRay %d: no hit\n", ray.ticket );
 			}
@@ -337,7 +317,7 @@ static void VK_RayQueries_Collect( vkRaySlot_t &s ) {
 static void VK_RayQueries_Poll( void ) {
 	for ( int i = 0; i < VK_RAY_SLOTS; i++ ) {
 		vkRaySlot_t &s = vkrq.slots[i];
-		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// Code Modification - Crash Reports: the wait for the frame reports a lost device
+		if ( s.busy && s.submitted && VK_PollEventQuery( s.query, NULL ) ) {	// the wait for the frame reports a lost device
 			VK_RayQueries_Collect( s );
 		}
 	}
@@ -375,22 +355,6 @@ static void VK_RayQueries_Pass( nvrhi::ICommandList *cmd, void *data ) {
 	cmd->copyBuffer( s.readback, 0, s.results, 0, s.rays.size() * sizeof( vkRayResult_t ) );
 }
 
-static nvrhi::BufferHandle VK_RayQueries_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool uav, bool readback ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = readback ? 0 : stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = uav;
-	if ( readback ) {
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-	} else {
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	}
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 void VK_RayQueries_AddPasses( int tlasPass ) {
 	if ( !vkrq.initialized || vkrq.passSerial == vkr.frameSerial ) {
 		return;		// once per frame, in the first view with a TLAS
@@ -421,36 +385,22 @@ void VK_RayQueries_AddPasses( int tlasPass ) {
 		while ( capacity < count ) {
 			capacity *= 2;
 		}
-		s.requests = VK_RayQueries_Buffer( "ray query requests", (uint64_t)capacity * sizeof( vkRayRequest_t ), sizeof( vkRayRequest_t ), false, false );
-		s.results = VK_RayQueries_Buffer( "ray query results", (uint64_t)capacity * sizeof( vkRayResult_t ), sizeof( vkRayResult_t ), true, false );
-		s.readback = VK_RayQueries_Buffer( "ray query readback", (uint64_t)capacity * sizeof( vkRayResult_t ), 0, false, true );
+		s.requests = VK_CreateBuffer( "ray query requests", (uint64_t)capacity * sizeof( vkRayRequest_t ), sizeof( vkRayRequest_t ), false );
+		s.results = VK_CreateBuffer( "ray query results", (uint64_t)capacity * sizeof( vkRayResult_t ), sizeof( vkRayResult_t ), true );
+		s.readback = VK_CreateReadback( "ray query readback", (uint64_t)capacity * sizeof( vkRayResult_t ) );
 		s.capacity = ( s.requests && s.results && s.readback ) ? capacity : 0;
 		s.set = nullptr;
 		if ( !s.capacity ) {
 			return;
 		}
 	}
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), s.requests.Get() };
-	if ( !s.set || memcmp( key, s.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc d;
-		nvrhi::IBuffer *scene[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrq.constants ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, s.requests ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, s.results ) );
-		s.set = vkr.device->createBindingSet( d, vkrq.layout );
-		memcpy( s.setKey, key, sizeof( key ) );
-	}
-	if ( !s.set ) {
+	nvrhi::BindingSetDesc d;
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkrq.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, s.requests ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, s.results ) );
+	if ( !VK_KeepSet( s.set, s.setDesc, d, vkrq.layout ) ) {
 		return;
 	}
 	s.rays.assign( vkrq.queued.begin(), vkrq.queued.begin() + count );
@@ -496,4 +446,3 @@ static void VK_RayQueries_Test_f( const idCmdArgs &args ) {
 	vkrq.testTickets.Append( ticket );
 	common->Printf( "testGpuRay %d queued from ( %.1f %.1f %.1f )\n", ticket, view.vieworg.x, view.vieworg.y, view.vieworg.z );
 }
-// End of Code Modification - GPU Ray Queries //////////////////////////////////////////////////////////

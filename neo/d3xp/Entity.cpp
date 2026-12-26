@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idEntity: everything that can be in a map. Spawn args, the model it shows, sounds, binding to another entity, damage,
+	script object, and the signals and events a script can use on any entity.
+
+	New entity class:		derive from this, CLASS_DECLARATION with its events, Spawn, Save, Restore, and an entityDef
+							whose "spawnclass" names it
+	Every tic:				idEntity::Think. It is only called while BecomeActive( TH_THINK ) holds
+	Show it:				UpdateVisuals, Present. Binding: Bind, BindToJoint
+	New event for scripts:	an idEventDef here and the same name in script/doom_events.script
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/LangDict.h"
@@ -558,15 +573,6 @@ void idEntity::Spawn( void ) {
 	if ( networkSync ) {
 		fl.networkSync = ( atoi( networkSync->GetValue() ) != 0 );
 	}
-
-#if 0
-	if ( !gameLocal.isClient ) {
-		// common->DPrintf( "NET: DBG %s - %s is synced: %s\n", spawnArgs.GetString( "classname", "" ), GetType()->classname, fl.networkSync ? "true" : "false" );
-		if ( spawnArgs.GetString( "classname", "" )[ 0 ] == '\0' && !fl.networkSync ) {
-			common->DPrintf( "NET: WRN %s entity, no classname, and no networkSync?\n", GetType()->classname );
-		}
-	}
-#endif
 
 	// every object will have a unique name
 	temp = spawnArgs.GetString( "name", va( "%s_%s_%d", GetClassname(), spawnArgs.GetString( "classname" ), entityNumber ) );
@@ -3321,24 +3327,6 @@ void idEntity::SetSignal( signalNum_t signalnum, idThread *thread, const functio
 
 /*
 ================
-idEntity::ClearSignal
-================
-*/
-void idEntity::ClearSignal( idThread *thread, signalNum_t signalnum ) {
-	assert( thread );
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	signals->signal[ signalnum ].Clear();
-}
-
-/*
-================
 idEntity::ClearSignalThread
 ================
 */
@@ -3404,23 +3392,6 @@ void idEntity::Signal( signalNum_t signalnum ) {
 			thread->Execute();
 		}
 	}
-}
-
-/*
-================
-idEntity::SignalEvent
-================
-*/
-void idEntity::SignalEvent( idThread *thread, signalNum_t signalnum ) {
-	if ( ( signalnum < 0 ) || ( signalnum >= NUM_SIGNALS ) ) {
-		gameLocal.Error( "Signal out of range" );
-	}
-
-	if ( !signals ) {
-		return;
-	}
-
-	Signal( signalnum );
 }
 
 /***********************************************************************
@@ -4927,6 +4898,25 @@ void idEntity::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 /*
 ================
+idEntity::WriteEvent
+
+Server and client events look the same on the wire. idGameLocal reads them.
+================
+*/
+void idEntity::WriteEvent( idBitMsg &outMsg, int eventId, const idBitMsg *msg ) const {
+	outMsg.BeginWriting();
+	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
+	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
+	outMsg.WriteByte( eventId );
+	outMsg.WriteInt( gameLocal.time );
+	outMsg.WriteBits( msg ? msg->GetSize() : 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
+	if ( msg ) {
+		outMsg.WriteData( msg->GetData(), msg->GetSize() );
+	}
+}
+
+/*
+================
 idEntity::ServerSendEvent
 
    Saved events are also sent to any client that connects late so all clients
@@ -4947,17 +4937,7 @@ void idEntity::ServerSendEvent( int eventId, const idBitMsg *msg, bool saveEvent
 	}
 
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
-	outMsg.BeginWriting();
-	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
-	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
-	outMsg.WriteByte( eventId );
-	outMsg.WriteInt( gameLocal.time );
-	if ( msg ) {
-		outMsg.WriteBits( msg->GetSize(), idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-		outMsg.WriteData( msg->GetData(), msg->GetSize() );
-	} else {
-		outMsg.WriteBits( 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-	}
+	WriteEvent( outMsg, eventId, msg );
 
 	if ( excludeClient != -1 ) {
 		networkSystem->ServerSendReliableMessageExcluding( excludeClient, outMsg );
@@ -4989,17 +4969,7 @@ void idEntity::ClientSendEvent( int eventId, const idBitMsg *msg ) const {
 	}
 
 	outMsg.Init( msgBuf, sizeof( msgBuf ) );
-	outMsg.BeginWriting();
-	outMsg.WriteByte( GAME_RELIABLE_MESSAGE_EVENT );
-	outMsg.WriteBits( gameLocal.GetSpawnId( this ), 32 );
-	outMsg.WriteByte( eventId );
-	outMsg.WriteInt( gameLocal.time );
-	if ( msg ) {
-		outMsg.WriteBits( msg->GetSize(), idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-		outMsg.WriteData( msg->GetData(), msg->GetSize() );
-	} else {
-		outMsg.WriteBits( 0, idMath::BitsForInteger( MAX_EVENT_PARAM_SIZE ) );
-	}
+	WriteEvent( outMsg, eventId, msg );
 
 	networkSystem->ClientSendReliableMessage( outMsg );
 }

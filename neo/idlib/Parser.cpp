@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idParser: a lexer with a C like preprocessor (#include, #define, #if). Used for scripts, GUIs and .def files.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Lib.h"
 #include "framework/Common.h"
@@ -429,11 +437,6 @@ int idParser::ReadSourceToken( idToken *token ) {
 		// if there's a token to read from the script
 		if ( idParser::scriptstack->ReadToken( token ) ) {
 			token->linesCrossed += changedScript;
-
-			// set the marker based on the start of the token read in
-			if ( !marker_p ) {
-				marker_p = token->whiteSpaceEnd_p;
-			}
 			return true;
 		}
 		// if at the end of the script
@@ -1442,7 +1445,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					error = 1;
 					break;
 				}
-				//v = (value_t *) GetClearedMemory(sizeof(value_t));
 				AllocValue(v);
 				if (FindHashedDefine(idParser::definehash, t->c_str())) {
 					v->intvalue = 1;
@@ -1478,7 +1480,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					error = 1;
 					break;
 				}
-				//v = (value_t *) GetClearedMemory(sizeof(value_t));
 				AllocValue(v);
 				if (negativevalue) {
 					v->intvalue = - t->GetIntValue();
@@ -1595,7 +1596,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 					}
 				}
 				if (!error && !negativevalue) {
-					//o = (operator_t *) GetClearedMemory(sizeof(operator_t));
 					AllocOperator(o);
 					o->op = t->subtype;
 					o->priority = PC_OperatorPriority(t->subtype);
@@ -1777,7 +1777,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 			else firstvalue = v->next;
 			if (v->next) v->next->prev = v->prev;
 			else lastvalue = v->prev;
-			//FreeMemory(v);
 			FreeValue(v);
 		}
 		//remove the operator
@@ -1785,7 +1784,6 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 		else firstoperator = o->next;
 		if (o->next) o->next->prev = o->prev;
 		else lastoperator = o->prev;
-		//FreeMemory(o);
 		FreeOperator(o);
 	}
 	if (firstvalue) {
@@ -1794,12 +1792,10 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 	}
 	for (o = firstoperator; o; o = lastoperator) {
 		lastoperator = o->next;
-		//FreeMemory(o);
 		FreeOperator(o);
 	}
 	for (v = firstvalue; v; v = lastvalue) {
 		lastvalue = v->next;
-		//FreeMemory(v);
 		FreeValue(v);
 	}
 	if (!error) {
@@ -1817,193 +1813,113 @@ int idParser::EvaluateTokens( idToken *tokens, int *intvalue, double *floatvalue
 /*
 ================
 idParser::Evaluate
+
+The value of the expression after #if and #elif, up to the end of the line
 ================
 */
 int idParser::Evaluate( int *intvalue, double *floatvalue, int integer ) {
-	idToken token, *firsttoken, *lasttoken;
-	idToken *t, *nexttoken;
-	define_t *define;
-	int defined = false;
+	idToken token;
 
-	if (intvalue) {
+	if ( intvalue ) {
 		*intvalue = 0;
 	}
-	if (floatvalue) {
+	if ( floatvalue ) {
 		*floatvalue = 0;
 	}
-	//
-	if ( !idParser::ReadLine( &token ) ) {
-		idParser::Error( "no value after #if/#elif" );
+	if ( !ReadLine( &token ) ) {
+		Error( "no value after #if/#elif" );
 		return false;
 	}
-	firsttoken = NULL;
-	lasttoken = NULL;
-	do {
-		//if the token is a name
-		if (token.type == TT_NAME) {
-			if (defined) {
-				defined = false;
-				t = new idToken(token);
-				t->next = NULL;
-				if (lasttoken) lasttoken->next = t;
-				else firsttoken = t;
-				lasttoken = t;
-			}
-			else if ( token == "defined" ) {
-				defined = true;
-				t = new idToken(token);
-				t->next = NULL;
-				if (lasttoken) lasttoken->next = t;
-				else firsttoken = t;
-				lasttoken = t;
-			}
-			else {
-				//then it must be a define
-				define = FindHashedDefine(idParser::definehash, token.c_str());
-				if (!define) {
-					idParser::Error( "can't Evaluate '%s', not defined", token.c_str() );
-					return false;
-				}
-				if ( !idParser::ExpandDefineIntoSource( &token, define ) ) {
-					return false;
-				}
-			}
-		}
-		//if the token is a number or a punctuation
-		else if (token.type == TT_NUMBER || token.type == TT_PUNCTUATION) {
-			t = new idToken(token);
-			t->next = NULL;
-			if (lasttoken) lasttoken->next = t;
-			else firsttoken = t;
-			lasttoken = t;
-		}
-		else {
-			idParser::Error( "can't Evaluate '%s'", token.c_str() );
-			return false;
-		}
-	} while(idParser::ReadLine( &token ));
-	//
-	if ( !idParser::EvaluateTokens( firsttoken, intvalue, floatvalue, integer ) ) {
-		return false;
-	}
-	//
-#ifdef DEBUG_EVAL
-	Log_Write("eval:");
-#endif //DEBUG_EVAL
-	for (t = firsttoken; t; t = nexttoken) {
-#ifdef DEBUG_EVAL
-		Log_Write(" %s", t->c_str());
-#endif //DEBUG_EVAL
-		nexttoken = t->next;
-		delete t;
-	} //end for
-#ifdef DEBUG_EVAL
-	if (integer) Log_Write("eval result: %d", *intvalue);
-	else Log_Write("eval result: %f", *floatvalue);
-#endif //DEBUG_EVAL
-	//
-	return true;
+	return EvaluateExpression( token, false, intvalue, floatvalue, integer );
 }
 
 /*
 ================
 idParser::DollarEvaluate
+
+The value of the expression after $evalint and $evalfloat, up to the closing parenthesis
 ================
 */
-int idParser::DollarEvaluate( int *intvalue, double *floatvalue, int integer) {
-	int indent, defined = false;
-	idToken token, *firsttoken, *lasttoken;
-	idToken *t, *nexttoken;
-	define_t *define;
+int idParser::DollarEvaluate( int *intvalue, double *floatvalue, int integer ) {
+	idToken token;
 
-	if (intvalue) {
+	if ( intvalue ) {
 		*intvalue = 0;
 	}
-	if (floatvalue) {
+	if ( floatvalue ) {
 		*floatvalue = 0;
 	}
-	//
-	if ( !idParser::ReadSourceToken( &token ) ) {
-		idParser::Error( "no leading ( after $evalint/$evalfloat" );
+	if ( !ReadSourceToken( &token ) ) {
+		Error( "no leading ( after $evalint/$evalfloat" );
 		return false;
 	}
-	if ( !idParser::ReadSourceToken( &token ) ) {
-		idParser::Error( "nothing to Evaluate" );
+	if ( !ReadSourceToken( &token ) ) {
+		Error( "nothing to Evaluate" );
 		return false;
 	}
-	indent = 1;
-	firsttoken = NULL;
-	lasttoken = NULL;
+	return EvaluateExpression( token, true, intvalue, floatvalue, integer );
+}
+
+/*
+================
+idParser::EvaluateExpression
+
+Collects the tokens of an expression, starting with token, and expands the defines in it.
+================
+*/
+int idParser::EvaluateExpression( idToken &token, bool dollar, int *intvalue, double *floatvalue, int integer ) {
+	idToken *	first = NULL;
+	idToken **	last = &first;
+	int			indent = 1;
+	bool		defined = false;	// the name after "defined" is not expanded
+	int			ok = true;
+
 	do {
-		//if the token is a name
-		if (token.type == TT_NAME) {
-			if (defined) {
-				defined = false;
-				t = new idToken(token);
-				t->next = NULL;
-				if (lasttoken) lasttoken->next = t;
-				else firsttoken = t;
-				lasttoken = t;
-			}
-			else if ( token == "defined" ) {
-				defined = true;
-				t = new idToken(token);
-				t->next = NULL;
-				if (lasttoken) lasttoken->next = t;
-				else firsttoken = t;
-				lasttoken = t;
-			}
-			else {
-				//then it must be a define
-				define = FindHashedDefine(idParser::definehash, token.c_str());
-				if (!define) {
-					idParser::Warning( "can't Evaluate '%s', not defined", token.c_str() );
-					return false;
+		if ( token.type == TT_NAME && !defined && token != "defined" ) {
+			define_t *define = FindHashedDefine( definehash, token.c_str() );
+			if ( !define ) {
+				if ( dollar ) {
+					Warning( "can't Evaluate '%s', not defined", token.c_str() );
+				} else {
+					Error( "can't Evaluate '%s', not defined", token.c_str() );
 				}
-				if ( !idParser::ExpandDefineIntoSource( &token, define ) ) {
-					return false;
-				}
-			}
-		}
-		//if the token is a number or a punctuation
-		else if (token.type == TT_NUMBER || token.type == TT_PUNCTUATION) {
-			if ( token[0] == '(' ) indent++;
-			else if ( token[0] == ')' ) indent--;
-			if (indent <= 0) {
+				ok = false;
 				break;
 			}
-			t = new idToken(token);
-			t->next = NULL;
-			if (lasttoken) lasttoken->next = t;
-			else firsttoken = t;
-			lasttoken = t;
+			if ( !ExpandDefineIntoSource( &token, define ) ) {
+				ok = false;
+				break;
+			}
+			continue;
 		}
-		else {
-			idParser::Error( "can't Evaluate '%s'", token.c_str() );
-			return false;
+
+		if ( token.type == TT_NAME ) {
+			defined = !defined;
+		} else if ( token.type != TT_NUMBER && token.type != TT_PUNCTUATION ) {
+			Error( "can't Evaluate '%s'", token.c_str() );
+			ok = false;
+			break;
+		} else if ( dollar ) {
+			if ( token[0] == '(' ) {
+				indent++;
+			} else if ( token[0] == ')' && --indent <= 0 ) {
+				break;
+			}
 		}
-	} while(idParser::ReadSourceToken( &token ));
-	//
-	if (!idParser::EvaluateTokens( firsttoken, intvalue, floatvalue, integer)) {
-		return false;
+
+		*last = new idToken( token );
+		(*last)->next = NULL;
+		last = &(*last)->next;
+	} while( dollar ? ReadSourceToken( &token ) : ReadLine( &token ) );
+
+	ok = ok && EvaluateTokens( first, intvalue, floatvalue, integer );
+
+	while( first ) {
+		idToken *next = first->next;
+		delete first;
+		first = next;
 	}
-	//
-#ifdef DEBUG_EVAL
-	Log_Write("$eval:");
-#endif //DEBUG_EVAL
-	for (t = firsttoken; t; t = nexttoken) {
-#ifdef DEBUG_EVAL
-		Log_Write(" %s", t->c_str());
-#endif //DEBUG_EVAL
-		nexttoken = t->next;
-		delete t;
-	} //end for
-#ifdef DEBUG_EVAL
-	if (integer) Log_Write("$eval result: %d", *intvalue);
-	else Log_Write("$eval result: %f", *floatvalue);
-#endif //DEBUG_EVAL
-	//
-	return true;
+	return ok;
 }
 
 /*
@@ -2941,55 +2857,6 @@ int idParser::GetLastWhiteSpace( idStr &whiteSpace ) const {
 
 /*
 ================
-idParser::SetMarker
-================
-*/
-void idParser::SetMarker( void ) {
-	marker_p = NULL;
-}
-
-/*
-================
-idParser::GetStringFromMarker
-
-  FIXME: this is very bad code, the script isn't even garrenteed to still be around
-================
-*/
-void idParser::GetStringFromMarker( idStr& out, bool clean ) {
-	char*	p;
-	char	save;
-
-	if ( marker_p == NULL ) {
-		marker_p = scriptstack->buffer;
-	}
-
-	if ( tokens ) {
-		p = (char*)tokens->whiteSpaceStart_p;
-	} else {
-		p = (char*)scriptstack->script_p;
-	}
-
-	// Set the end character to NULL to give us a complete string
-	save = *p;
-	*p = 0;
-
-	// If cleaning then reparse
-	if ( clean ) {
-		idParser temp( marker_p, strlen( marker_p ), "temp", flags );
-		idToken token;
-		while ( temp.ReadToken ( &token ) ) {
-			out += token;
-		}
-	} else {
-		out = marker_p;
-	}
-
-	// restore the character we set to NULL
-	*p = save;
-}
-
-/*
-================
 idParser::SetIncludePath
 ================
 */
@@ -3211,7 +3078,6 @@ idParser::idParser() {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 }
 
 /*
@@ -3229,7 +3095,6 @@ idParser::idParser( int flags ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 }
 
 /*
@@ -3247,7 +3112,6 @@ idParser::idParser( const char *filename, int flags, bool OSPath ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 	LoadFile( filename, OSPath );
 }
 
@@ -3266,7 +3130,6 @@ idParser::idParser( const char *ptr, int length, const char *name, int flags ) {
 	this->definehash = NULL;
 	this->defines = NULL;
 	this->tokens = NULL;
-	this->marker_p = NULL;
 	LoadMemory( ptr, length, name );
 }
 

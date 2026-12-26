@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: the pyramid the screen traces walk through: the nearest surface of 2x2, 4x4, 8x8 and 16x16
+// the pyramid the screen traces walk through: the nearest surface of 2x2, 4x4, 8x8 and 16x16
 // pixels as 1 / view distance, which is linear on screen (0 = nothing there). The culling pass has a pyramid of
 // the farthest depth; a ray needs the nearest one to know that a block is empty.
 #extension GL_GOOGLE_include_directive : require
@@ -46,4 +46,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - Lumen GI

@@ -26,25 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Writes the .proc file: areas, portals, BSP tree and shadow volumes. The reader is renderer/RenderWorld_load.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"
 
 //=================================================================================
 
-
-#if 0
-
-should we try and snap values very close to 0.5, 0.25, 0.125, etc?
-
-  do we write out normals, or just a "smooth shade" flag?
-resolved: normals.  otherwise adjacent facet shaded surfaces get their
-		  vertexes merged, and they would have to be split apart before drawing
-
-  do we save out "wings" for shadow silhouette info?
-
-
-#endif
 
 static	idFile	*procFile;
 
@@ -245,9 +240,7 @@ static void CleanupUTriangles( srfTriangles_t *tri ) {
 
 	R_RangeCheckIndexes( tri );
 	R_CreateSilIndexes( tri );
-//	R_RemoveDuplicatedTriangles( tri );	// this may remove valid overlapped transparent triangles
 	R_RemoveDegenerateTriangles( tri );
-//	R_RemoveUnusedVerts( tri );
 
 	R_FreeStaticTriSurfSilIndexes( tri );
 }
@@ -386,9 +379,7 @@ static void WriteOutputSurfaces( int entityNum, int areaNum ) {
 	uArea_t		*area;
 	optimizeGroup_t	*group, *groupStep;
 	int			i; // , j;
-//	int			col;
 	srfTriangles_t	*uTri;
-//	mapTri_t	*tri;
 typedef struct interactionTris_s {
 	struct interactionTris_s	*next;
 	mapTri_t	*triList;

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loads a level's .proc file: InitFromMap calls a Parse function for each block. tools/compilers/dmap/output.cpp writes it.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
@@ -316,7 +324,6 @@ idRenderModel *idRenderWorldLocal::ParseShadowModel( idLexer *src ) {
 	src->ExpectTokenString( "}" );
 
 	// we do NOT do a model->FinishSurfaceces, because we don't need sil edges, planes, tangents, etc.
-//	model->FinishSurfaces();
 
 	return model;
 }

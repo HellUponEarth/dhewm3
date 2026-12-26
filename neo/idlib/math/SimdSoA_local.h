@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. Declarations shared by the SimdSoA*.cpp files only.
+// Declarations shared by the SimdSoA*.cpp files only.
 
 #ifndef __MATH_SIMDSOA_LOCAL_H__
 #define __MATH_SIMDSOA_LOCAL_H__
@@ -45,6 +45,5 @@ bool	SoA_HaveAVX2Kernels( void );
 SOA_DECLARE_LEVEL( SSE41 )
 SOA_DECLARE_LEVEL( AVX2 )
 
-// End of Code Modification - SIMD SoA Math
 
 #endif /* !__MATH_SIMDSOA_LOCAL_H__ */

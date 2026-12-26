@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Lists of triangles: allocating, copying, plane and area.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"
@@ -158,90 +166,6 @@ float MapTriArea( const mapTri_t *tri ) {
 }
 
 /*
-===============
-RemoveBadTris
-
-Return a new list with any zero or negative area triangles removed
-===============
-*/
-mapTri_t	*RemoveBadTris( const mapTri_t *list ) {
-	mapTri_t	*newList;
-	mapTri_t	*copy;
-	const mapTri_t	*tri;
-
-	newList = NULL;
-
-	for ( tri = list ; tri ; tri = tri->next ) {
-		if ( MapTriArea( tri ) > 0 ) {
-			copy = CopyMapTri( tri );
-			copy->next = newList;
-			newList = copy;
-		}
-	}
-
-	return newList;
-}
-
-/*
-================
-BoundTriList
-================
-*/
-void BoundTriList( const mapTri_t *list, idBounds &b ) {
-	b.Clear();
-	for ( ; list ; list = list->next ) {
-		b.AddPoint( list->v[0].xyz );
-		b.AddPoint( list->v[1].xyz );
-		b.AddPoint( list->v[2].xyz );
-	}
-}
-
-/*
-================
-DrawTri
-================
-*/
-void DrawTri( const mapTri_t *tri ) {
-	idWinding w;
-
-	w.SetNumPoints( 3 );
-	VectorCopy( tri->v[0].xyz, w[0] );
-	VectorCopy( tri->v[1].xyz, w[1] );
-	VectorCopy( tri->v[2].xyz, w[2] );
-	DrawWinding( &w );
-}
-
-
-/*
-================
-FlipTriList
-
-Swaps the vertex order
-================
-*/
-void	FlipTriList( mapTri_t *tris ) {
-	mapTri_t	*tri;
-
-	for ( tri = tris ; tri ; tri = tri->next ) {
-		idDrawVert	v;
-		const struct hashVert_s *hv;
-		struct optVertex_s	*ov;
-
-		v = tri->v[0];
-		tri->v[0] = tri->v[2];
-		tri->v[2] = v;
-
-		hv = tri->hashVert[0];
-		tri->hashVert[0] = tri->hashVert[2];
-		tri->hashVert[2] = hv;
-
-		ov = tri->optVert[0];
-		tri->optVert[0] = tri->optVert[2];
-		tri->optVert[2] = ov;
-	}
-}
-
-/*
 ================
 WindingForTri
 ================
@@ -346,35 +270,6 @@ mapTri_t *WindingToTriList( const idWinding *w, const mapTri_t *originalTri ) {
 	return triList;
 }
 
-
-/*
-==================
-ClipTriList
-==================
-*/
-void	ClipTriList( const mapTri_t *list, const idPlane &plane, float epsilon,
-						mapTri_t **front, mapTri_t **back ) {
-	const mapTri_t *tri;
-	mapTri_t		*newList;
-	idWinding		*w, *frontW, *backW;
-
-	*front = NULL;
-	*back = NULL;
-
-	for ( tri = list ; tri ; tri = tri->next ) {
-		w = WindingForTri( tri );
-		w->Split( plane, epsilon, &frontW, &backW );
-
-		newList = WindingToTriList( frontW, tri );
-		*front = MergeTriLists( *front, newList );
-
-		newList = WindingToTriList( backW, tri );
-		*back = MergeTriLists( *back, newList );
-
-		delete w;
-	}
-
-}
 
 /*
 ==================

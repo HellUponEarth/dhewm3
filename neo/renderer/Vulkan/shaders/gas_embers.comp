@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas: embers that rise from fires. Born by the CPU inside a flame, then carried by the gas
+// embers that rise from fires. Born by the CPU inside a flame, then carried by the gas
 // itself, so they swirl with the fire and go round what the smoke goes round.
 #define GAS_SIM
 #include "gas_common.glsl"
@@ -62,4 +62,3 @@ void main() {
 	WriteCapsule( i * 4u, e.place.xyz, e.place.xyz - e.velocity.xyz * pc.parms.z, width, pc.camera.xyz, pc.right.xyz, pc.up.xyz,
 		vec4( color * min( pc.parms.y / width, 1.0 ), 1.0 ) );
 }
-// End of Code Modification - Volumetric Gas

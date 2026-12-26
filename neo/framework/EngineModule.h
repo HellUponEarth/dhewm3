@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Engine Modules: Whole file is new.
 #ifndef __ENGINEMODULE_H__
 #define __ENGINEMODULE_H__
 
@@ -88,4 +87,3 @@ void	EngineModules_EndLevelLoad( void );
 void	EngineModules_List( void );	// prints the compiled-in modules at startup
 
 #endif /* !__ENGINEMODULE_H__ */
-// End of Code Modification - Engine Modules

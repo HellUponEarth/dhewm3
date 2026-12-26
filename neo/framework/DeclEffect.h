@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: clean-room declaration of the .fx effect format used by
+// clean-room declaration of the .fx effect format used by
 // Quake 4 (effects/*.fx, decl keyword "effect"). It was written from the effect files themselves
 // and the observed behaviour in game, not from any Raven or reverse engineered source, so the
 // engine stays shareable under the GPL. The runtime that plays these decls is renderer/EffectSystem.cpp.
@@ -225,4 +225,3 @@ void DeclEffect_Register( idDeclManager *declManager );
 
 #endif /* !__DECLEFFECT_H__ */
 
-// End of Code Modification - Quake 4 Effects

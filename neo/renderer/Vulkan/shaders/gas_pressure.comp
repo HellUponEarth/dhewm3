@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas, step 3: the pressure that keeps the gas from piling up; it is what bends smoke round a
+// the pressure that keeps the gas from piling up; it is what bends smoke round a
 // pillar. Each group solves its block in shared memory with four red-black sweeps against the neighbors' last
 // values; a few dispatches let the blocks agree. It starts from the last step's pressure.
 #define GAS_SIM
@@ -59,4 +59,3 @@ void main() {
 	}
 	imageStore( pressure, brick + local, vec4( solid ? 0.0 : P[me] ) );
 }
-// End of Code Modification - Volumetric Gas

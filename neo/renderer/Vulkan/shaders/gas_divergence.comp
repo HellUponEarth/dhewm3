@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas, step 2: how much more gas leaves each cell than enters it. Explosions add
+// how much more gas leaves each cell than enters it. Explosions add
 // expansion here, which the pressure turns into a blast that spreads along floors and round corners.
 #define GAS_SIM
 #include "gas_common.glsl"
@@ -40,4 +40,3 @@ void main() {
 	}
 	imageStore( divergence, brick + local, vec4( d ) );
 }
-// End of Code Modification - Volumetric Gas

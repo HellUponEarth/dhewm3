@@ -1,4 +1,4 @@
-// Code Modification - Lumen GI: one ray of the bounce light: through the depth buffer as far as that knows the way, then through
+// one ray of the bounce light: through the depth buffer as far as that knows the way, then through
 // the ray tracing world, its light from the radiance cache. Shared by the screen probes (sp_trace.glsl) and the fast
 // gather (gi_fast.comp). Needs viewDepth, ids, gNormal, gEmissive, gAlbedo, pyramid, gParams, RAY_WORLD, RAY_MISS and
 // sp_common.glsl first.
@@ -106,18 +106,16 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 		start = max( t * 0.98 - 1.0, 0.0 );
 		return false;
 	}
-	// Code Modification - Glowing Screens
 	if ( ScreenGlowsAt( origin, dir, t ) ) {
 		start = max( t - 3.0, 0.0 );
 		return false;
 	}
-	// End of Code Modification - Glowing Screens
 	vec3 p = ReconstructPosition( PixelToNdc( px ), texelFetch( viewDepth, px, 0 ).r );
 	vec3 n = DecodeNormal( texelFetch( gNormal, px, 0 ).rg );
 	vec3 albedo = vec3( 0.0 ), emissive = vec3( 0.0 );
-	uint index = CacheFindReady( p, n );	// Code Modification - Late Textures
+	uint index = CacheFindReady( p, n );
 	if ( index == ~0u ) {
-		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );	// Code Modification - Linear Light
+		albedo = ToLinear( texelFetch( gAlbedo, px, 0 ).rgb );
 		vec2 params = texelFetch( gParams, px, 0 ).rg;
 		if ( uint( params.g * 255.0 + 0.5 ) == SHADING_PBR ) {
 			albedo *= 1.0 - params.r;
@@ -133,7 +131,7 @@ bool ScreenRay( vec3 origin, vec3 dir, out vec4 result, out float change, out fl
 vec4 WorldRay( vec3 origin, vec3 dir, float start, out uint kind, out float change ) {
 	change = 0.0;
 	SceneHit hit;
-	SceneHitSource source;	// Code Modification - Late Textures
+	SceneHitSource source;
 	float reach = gc.spParams2.w;
 	if ( TraceSceneSurface( origin + dir * start, dir, max( reach - start, 1.0 ), hit, source ) ) {
 		kind = RAY_WORLD;
@@ -151,4 +149,3 @@ vec4 WorldRay( vec3 origin, vec3 dir, float start, out uint kind, out float chan
 	}
 	return vec4( rest, reach );
 }
-// End of Code Modification - Lumen GI

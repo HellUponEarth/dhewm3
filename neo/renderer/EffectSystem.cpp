@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: clean-room runtime for idDeclEffect (see DeclEffect.h).
+// clean-room runtime for idDeclEffect (see DeclEffect.h).
 //
 // Design:
 // - Every playing effect is an instance with one render entity whose model is a DM_CONTINUOUS
@@ -1783,4 +1783,3 @@ void FX_Shutdown( void ) {
 	effectSystem = NULL;
 }
 
-// End of Code Modification - Quake 4 Effects

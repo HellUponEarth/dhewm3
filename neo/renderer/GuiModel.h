@@ -65,6 +65,7 @@ public:
 	//---------------------------
 private:
 	void	AdvanceSurf();
+	void	AppendToSurf( const idDrawVert *newVerts, const glIndex_t *newIndexes, int vertCount, int indexCount );
 	// Code Modification - GUI Frame Memory: per surface size limits, see GuiModel.cpp.
 	static const int GUI_MAX_SURFACE_VERTS;
 	static const int GUI_MAX_SURFACE_INDEXES;

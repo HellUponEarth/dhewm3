@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Rules of the multiplayer modes: game states from warm up to review, scores, teams, votes, chat and the scoreboard.
+
+	Game state:				idMultiplayerGame::Run, NewState. A kill: PlayerDeath
+	New rule:				its si_ cvar in gamesys/SysCvar.cpp, then the limit checks in Run
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/BitMsg.h"
 #include "idlib/Str.h"
@@ -953,29 +964,6 @@ void idMultiplayerGame::PlayerStats( int clientNum, char *data, const int len ) 
 
 /*
 ================
-idMultiplayerGame::PlayerVote
-================
-*/
-void idMultiplayerGame::PlayerVote( int clientNum, playerVote_t vote ) {
-	playerState[ clientNum ].vote = vote;
-}
-
-/*
-================
-idMultiplayerGame::DumpTourneyLine
-================
-*/
-void idMultiplayerGame::DumpTourneyLine( void ) {
-	int i;
-	for ( i = 0; i < gameLocal.numClients; i++ ) {
-		if ( gameLocal.entities[ i ] && gameLocal.entities[ i ]->IsType( idPlayer::Type ) ) {
-			common->Printf( "client %d: rank %d\n", i, static_cast< idPlayer * >( gameLocal.entities[ i ] )->tourneyRank );
-		}
-	}
-}
-
-/*
-================
 idMultiplayerGame::NewState
 ================
 */
@@ -1857,20 +1845,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 	viewPlayer->playerView.RenderPlayerView( player->hud );
 
 	if ( currentMenu ) {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( !bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 1, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = true;
-		}
-#endif
 		if ( player->wantSpectate ) {
 			mainGui->SetStateString( "spectext", common->GetLanguageDict()->GetString( "#str_04249" ) );
 		} else {
@@ -1884,20 +1858,6 @@ bool idMultiplayerGame::Draw( int clientNum ) {
 			msgmodeGui->Redraw( gameLocal.time );
 		}
 	} else {
-#if 0
-		// uncomment this if you want to track when players are in a menu
-		if ( bCurrentMenuMsg ) {
-			idBitMsg	outMsg;
-			byte		msgBuf[ 128 ];
-
-			outMsg.Init( msgBuf, sizeof( msgBuf ) );
-			outMsg.WriteByte( GAME_RELIABLE_MESSAGE_MENU );
-			outMsg.WriteBits( 0, 1 );
-			networkSystem->ClientSendReliableMessage( outMsg );
-
-			bCurrentMenuMsg = false;
-		}
-#endif
 		if ( player->spectating ) {
 			idStr spectatetext[ 2 ];
 			int ispecline = 0;
@@ -2526,22 +2486,6 @@ void idMultiplayerGame::MessageMode( const idCmdArgs &args ) {
 	// let the session know that we want our ingame main menu opened
 	gameLocal.sessionCommand = "game_startmenu";
 }
-
-/*
-================
-idMultiplayerGame::Vote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::Vote_f( const idCmdArgs &args ) { }
-
-/*
-================
-idMultiplayerGame::CallVote_f
-FIXME: voting from console
-================
-*/
-void idMultiplayerGame::CallVote_f( const idCmdArgs &args ) { }
 
 /*
 ================

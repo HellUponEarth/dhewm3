@@ -49,17 +49,9 @@ If you have questions concerning this license or the applicable additional terms
 
 // using shorts for triangle indexes can save a significant amount of traffic, but
 // to support the large models that renderBump loads, they need to be 32 bits
-#if 1
 
 #define GL_INDEX_TYPE		GL_UNSIGNED_INT
 typedef int glIndex_t;
-
-#else
-
-#define GL_INDEX_TYPE		GL_UNSIGNED_SHORT
-typedef short glIndex_t;
-
-#endif
 
 
 typedef struct {
@@ -73,11 +65,6 @@ typedef struct dominantTri_s {
 	glIndex_t					v2, v3;
 	float						normalizationScale[3];
 } dominantTri_t;
-
-typedef struct lightingCache_s {
-	idVec3						localLightVector;		// this is the statically computed vector to the light
-														// in texture space for cards without vertex programs
-} lightingCache_t;
 
 typedef struct shadowCache_s {
 	idVec4						xyz;					// we use homogenous coordinate tricks
@@ -125,21 +112,16 @@ typedef struct srfTriangles_s {
 	int							shadowCapPlaneBits;		// bits 0-5 are set when that plane of the interacting light has triangles
 														// projected on it, which means that if the view is on the outside of that
 														// plane, we need to draw the rear caps of the shadow volume
-														// turboShadows will have SHADOW_CAP_INFINITE
 
-	shadowCache_t *				shadowVertexes;			// these will be copied to shadowCache when it is going to be drawn.
-														// these are NULL when vertex programs are available
+	shadowCache_t *				shadowVertexes;			// the shadow volumes dmap makes
 
 	struct srfTriangles_s *		ambientSurface;			// for light interactions, point back at the original surface that generated
 														// the interaction, which we will get the ambientCache from
 
 	struct srfTriangles_s *		nextDeferredFree;		// chain of tris to free next frame
 
-	// data in vertex object space, not directly readable by the CPU
-	struct vertCache_s *		indexCache;				// int
+	// data in the vertex cache (VertexCache.h)
 	struct vertCache_s *		ambientCache;			// idDrawVert
-	struct vertCache_s *		lightingCache;			// lightingCache_t
-	struct vertCache_s *		shadowCache;			// shadowCache_t
 
 	// Code Modification - Texture Relief: brush or patch geometry of a map (.proc), gets real depth from its texture.
 	// Last member: the game DLLs know this struct.

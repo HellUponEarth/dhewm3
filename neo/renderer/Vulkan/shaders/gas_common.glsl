@@ -1,4 +1,4 @@
-// Code Modification - Volumetric Gas: what the passes of the live gas simulation share (vk_gas.cpp).
+// what the passes of the live gas simulation share (vk_gas.cpp).
 //
 // Smoke, steam, dust and fire live in one sparse grid: blocks of 8x8x8 cells that only exist where there is gas.
 // Two levels use the same pool: level 0 with coarse cells for smoke, level 1 with cells half as big for fire
@@ -147,4 +147,3 @@ uint GasBitsAt( int level, ivec3 cell ) {
 
 const ivec3 GAS_AXIS[3] = ivec3[3]( ivec3( 1, 0, 0 ), ivec3( 0, 1, 0 ), ivec3( 0, 0, 1 ) );
 #endif
-// End of Code Modification - Volumetric Gas

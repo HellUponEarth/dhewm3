@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idStr. Short strings stay inside the object, longer ones go to the heap. va() formats into a buffer that is used again
+	after a few calls, so don't keep its result.
+
+===============================================================================
+*/
+
 #ifndef __STR_H__
 #define __STR_H__
 

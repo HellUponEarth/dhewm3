@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A sound emitter is a place in the world that plays sounds on several channels.
+
+	Starting a sound:		idSoundEmitterLocal::StartSound
+	Fades:					idSoundFade. Slow motion sound: idSlowChannel
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/RenderWorld.h"
@@ -110,41 +121,6 @@ int	Factorial( int val ) {
 		fact *= val;
 	}
 	return fact;
-}
-
-void GeneratePermutedList( int *list, int listLength, int permute ) {
-	for ( int i = 0 ; i < listLength ; i++ ) {
-		list[i] = i;
-	}
-
-	// we can't calculate > 12 factorial, so we can't easily build a permuted list
-	if ( listLength > 12 ) {
-		return;
-	}
-
-	// calculate listLength factorial
-	int		maxPermute = Factorial( listLength );
-
-	// recursively permute
-	PermuteList_r( list, listLength, permute, maxPermute );
-}
-
-void TestPermutations( void ) {
-	int	list[SOUND_MAX_LIST_WAVS];
-
-	for ( int len = 1 ; len < 5 ; len++ ) {
-		common->Printf( "list length: %i\n", len );
-
-		int	max = Factorial( len );
-		for ( int j = 0 ; j < max * 2 ; j++ ) {
-			GeneratePermutedList( list, len, j );
-			common->Printf( "%4i : ", j );
-			for ( int k = 0 ; k < len ; k++ ) {
-				common->Printf( "%i", list[k] );
-			}
-			common->Printf( "\n" );
-		}
-	}
 }
 
 //=====================================================================================
@@ -269,8 +245,6 @@ samples and leadins
 void idSoundChannel::GatherChannelSamples( int sampleOffset44k, int sampleCount44k, float *dest ) const {
 	float	*dest_p = dest;
 	int		len;
-
-//Sys_DebugPrintf( "msec:%i sample:%i : %i : %i\n", Sys_Milliseconds(), soundSystemLocal.GetCurrent44kHzTime(), sampleOffset44k, sampleCount44k );	//!@#
 
 	// negative offset times will just zero fill
 	if ( sampleOffset44k < 0 ) {
@@ -1204,21 +1178,6 @@ idSlowChannel::AttachSoundChannel
 */
 void idSlowChannel::AttachSoundChannel( const idSoundChannel *chan ) {
 	this->chan = chan;
-}
-
-/*
-===================
-idSlowChannel::GetSlowmoSpeed
-===================
-*/
-float idSlowChannel::GetSlowmoSpeed() {
-	idSoundWorldLocal *sw = static_cast<idSoundWorldLocal*>( soundSystemLocal.GetPlayingSoundWorld() );
-
-	if ( sw ) {
-		return sw->slowmoSpeed;
-	} else {
-		return 0;
-	}
 }
 
 /*

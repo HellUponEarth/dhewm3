@@ -26,6 +26,25 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What the files of the renderer share. The game sees only RenderSystem.h, RenderWorld.h and Model.h.
+
+	A frame:	idRenderWorldLocal::RenderScene > R_RenderView (tr_main.cpp) > R_SetViewMatrix, FindViewLightsAndEntities,
+				R_AddLightSurfaces, R_AddModelSurfaces, R_SortDrawSurfs, R_GenerateSubViews > R_AddDrawViewCmd
+				The commands collect until EndFrame, then the back end (Vulkan/vk_backend.cpp) draws them.
+
+	drawSurf_t				one surface to draw: triangles, material, place
+	viewDef_t				one view, with its lights and drawSurfs. Lives for one frame (R_FrameAlloc)
+	idRenderEntityLocal		what the renderer keeps about an entity between frames; idRenderLightLocal about a light
+	idRenderSystemLocal tr	everything global of the front end
+	backEndState_t backEnd	everything global of the back end
+	r_ cvars				declared here, defined in RenderSystem_init.cpp
+
+===============================================================================
+*/
+
 #ifndef __TR_LOCAL_H__
 #define __TR_LOCAL_H__
 
@@ -40,11 +59,6 @@ class idScreenRect; // yay for include recursion
 #include "renderer/RenderWorld.h"
 
 class idRenderWorldLocal;
-
-// everything that is needed by the backend needs
-// to be double buffered to allow it to run in
-// parallel on a dual cpu machine
-const int SMP_FRAMES = 1;
 
 const int FALLOFF_TEXTURE_SIZE =	64;
 
@@ -67,7 +81,6 @@ public:
 	void		Expand();								// expand by one pixel each way to fix roundoffs
 	void		Intersect( const idScreenRect &rect );
 	void		Union( const idScreenRect &rect );
-	bool		Equals( const idScreenRect &rect ) const;
 	bool		IsEmpty() const;
 };
 
@@ -108,8 +121,7 @@ SURFACES
 // unique srfTriangles_t
 
 // drawSurf_t are always allocated and freed every frame, they are never cached
-static const int	DSF_VIEW_INSIDE_SHADOW	= 1;
-static const int	DSF_Q4_OVERLAY			= 2;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
+static const int	DSF_Q4_OVERLAY			= 1;	// Code Modification - Quake 4 Vulkan: renderEntity_t::q4.overlayShader's copy of a surface
 static const int	DSF_SOFT_PARTICLE		= 2; // #3878 - soft particles
 // Code Modification - Lumen GI: viewDef_t::reflectionSurfs only: who asked for the surface (GlassReflections.cpp)
 static const int	DSF_FOR_GLASS			= 8;
@@ -126,7 +138,7 @@ typedef struct drawSurf_s {
 	const float				*shaderRegisters;	// evaluated and adjusted for referenceShaders
 	const struct drawSurf_s	*nextOnLight;	// viewLight chains
 	idScreenRect			scissorRect;	// for scissor clipping, local inside renderView viewport
-	int						dsFlags;			// DSF_VIEW_INSIDE_SHADOW, etc
+	int						dsFlags;			// DSF_SOFT_PARTICLE, etc
 	struct vertCache_s		*dynamicTexCoords;	// float * in vertex cache memory
 	// specular directions for non vertex program cards, skybox texcoords, etc
 	float					particle_radius;	// The radius of individual quads for soft particles #3878
@@ -391,9 +403,7 @@ typedef struct viewLight_s {
 	const float	*			shaderRegisters;			// shader registers used by backend
 	idImage *				falloffImage;				// falloff image used by backend
 
-	const struct drawSurf_s	*globalShadows;				// shadow everything
 	const struct drawSurf_s	*localInteractions;			// don't get local shadows
-	const struct drawSurf_s	*localShadows;				// don't shadow local Surfaces
 	const struct drawSurf_s	*globalInteractions;		// get shadows from everything
 	const struct drawSurf_s	*translucentInteractions;	// get shadows from everything
 
@@ -406,11 +416,6 @@ typedef struct viewLight_s {
 	// Code Modification - Glass Reflections: viewDef_t::reflectionLights only, their caster lists stay empty
 	bool					castsNoShadows;
 	// End of Code Modification - Glass Reflections
-
-	// Code Modification - Clustered Forward: set by the back end when the opaque interactions of this
-	// light were already drawn by the clustered pass (tr_clustered.cpp), so the per light loop skips them.
-	bool					clusteredForward;
-	// End of Code Modification - Clustered Forward
 
 	// Code Modification - Render Thread: render snapshot of lightDef->parms, see viewEntity_t
 	bool					noSpecular;
@@ -540,13 +545,6 @@ typedef struct viewDef_s {
 	// crossing a closed door.  This is used to avoid drawing interactions
 	// when the light is behind a closed door.
 
-	// Code Modification - Dynamic Resolution: true when the front end shrank the viewport of this
-	// fullscreen main view (r_dynamicResolution). The view is drawn into the lower left corner of the
-	// post-processing target and RB_PostProcess_EndView() scales it back up to the window size.
-	// Subviews copy the parent viewDef, so only !isSubview views act on it.
-	bool				dynamicResolution;
-	// End of Code Modification - Dynamic Resolution
-
 	// Code Modification - Glass Reflections: reflective glass is on screen; the surfaces and lights around it that the
 	// view itself doesn't need, but its mirror image does (GlassReflections.cpp). Used by the glass rays only.
 	bool				glassReflections;
@@ -570,8 +568,8 @@ typedef struct {
 	idImage *			diffuseImage;
 	idImage *			specularImage;
 
-	idVec4				diffuseColor;	// may have a light color baked into it, will be < tr.backEndRendererMaxLight
-	idVec4				specularColor;	// may have a light color baked into it, will be < tr.backEndRendererMaxLight
+	idVec4				diffuseColor;	// may have a light color baked into it
+	idVec4				specularColor;	// may have a light color baked into it
 	stageVertexColor_t	vertexColor;	// applies to both diffuse and specular
 
 	int					ambientLight;	// use tr.ambientNormalMap instead of normalization cube map
@@ -625,7 +623,6 @@ typedef struct {
 	renderCommand_t		commandId, *next;
 	int		x, y, imageWidth, imageHeight;
 	idImage	*image;
-	int		cubeFace;					// when copying to a cubeMap
 } copyRenderCommand_t;
 
 
@@ -648,9 +645,8 @@ typedef struct frameMemoryBlock_s {
 } frameMemoryBlock_t;
 
 // all of the information needed by the back end must be
-// contained in a frameData_t.  This entire structure is
-// duplicated so the front and back end can run in parallel
-// on an SMP machine (OBSOLETE: this capability has been removed)
+// contained in a frameData_t. The back end can run on its own thread
+// (RenderThread.cpp) while the game already prepares the next frame.
 typedef struct {
 	// one or more blocks of memory for all frame
 	// temporary allocations
@@ -722,7 +718,6 @@ typedef struct {
 	int		current2DMap;
 	int		current3DMap;
 	int		currentCubeMap;
-	int		texEnv;
 	textureType_t	textureType;
 } tmu_t;
 
@@ -730,34 +725,13 @@ const int MAX_MULTITEXTURE_UNITS =	8;
 typedef struct {
 	tmu_t		tmu[MAX_MULTITEXTURE_UNITS];
 	int			currenttmu;
-
-	int			faceCulling;
-	int			glStateBits;
-	bool		forceGlState;		// the next GL_State will ignore glStateBits and set everything
 } glstate_t;
 
 
 typedef struct {
-	int		c_surfaces;
-	int		c_shaders;
-	int		c_vertexes;
-	int		c_indexes;		// one set per pass
-	int		c_totalIndexes;	// counting all passes
-
 	int		c_drawElements;
 	int		c_drawIndexes;
 	int		c_drawVertexes;
-	int		c_drawRefIndexes;
-	int		c_drawRefVertexes;
-
-	int		c_shadowElements;
-	int		c_shadowIndexes;
-	int		c_shadowVertexes;
-
-	int		c_vboIndexes;
-	float	c_overDraw;
-
-	float	maxLightValue;	// for light scale
 	int		msec;			// total msec for backend run
 } backEndCounters_t;
 
@@ -768,38 +742,17 @@ typedef struct {
 	const viewDef_t	*	viewDef;
 	backEndCounters_t	pc;
 
-	const viewEntity_t *currentSpace;		// for detecting when a matrix must change
-	idScreenRect		currentScissor;
-	// for scissor clipping, local inside renderView viewport
-
-	viewLight_t *		vLight;
-	int					depthFunc;			// GLS_DEPTHFUNC_EQUAL, or GLS_DEPTHFUNC_LESS for translucent
 	float				lightTextureMatrix[16];	// only if lightStage->texture.hasMatrix
-	float				lightColor[4];		// evaluation of current light's color stage
-
-	float				lightScale;			// Every light color calaculation will be multiplied by this,
-											// which will guarantee that the result is < tr.backEndRendererMaxLight
-											// A card with high dynamic range will have this set to 1.0
-	float				overBright;			// The amount that all light interactions must be multiplied by
-											// with post processing to get the desired total light level.
-											// A high dynamic range card will have this set to 1.0.
 
 	bool				currentRenderCopied;	// true if any material has already referenced _currentRender
 
-	// our OpenGL state deltas
+	// what is bound to the texture units of the GL emulation (Vulkan/vk_glemu.cpp)
 	glstate_t			glState;
-
-	int					c_copyFrameBuffer;
 } backEndState_t;
 
 
 const int MAX_GUI_SURFACES	= 1024;		// default size of the drawSurfs list for guis, will
 										// be automatically expanded as needed
-
-typedef enum {
-	BE_ARB2,
-	BE_BAD
-} backEndName_t;
 
 typedef struct {
 	int		x, y, width, height;	// these are in physical, OpenGL Y-at-bottom pixels
@@ -839,6 +792,8 @@ public:
 	virtual void			GetGLSettings( int& width, int& height );
 	virtual void			PrintMemInfo( MemInfo_t *mi );
 
+	void					DrawConsoleChar( int x, int y, int width, int height, int ch, const idMaterial *material );
+	void					DrawConsoleString( int x, int y, int width, int height, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material );
 	virtual void			DrawSmallChar( int x, int y, int ch, const idMaterial *material );
 	virtual void			DrawSmallStringExt( int x, int y, const char *string, const idVec4 &setColor, bool forceColor, const idMaterial *material );
 	virtual void			DrawBigChar( int x, int y, int ch, const idMaterial *material );
@@ -860,12 +815,10 @@ public:
 							~idRenderSystemLocal( void );
 
 	void					Clear( void );
-	void					SetBackEndRenderer();			// sets tr.backEndRenderer based on cvars
 	void					RenderViewToViewport( const renderView_t *renderView, idScreenRect *viewport );
 
 public:
 	// renderer globals
-	bool					registered;		// cleared at shutdown, set at InitOpenGL
 
 	bool					takingScreenshot;
 
@@ -881,9 +834,6 @@ public:
 	int						tiledViewport[2];
 
 	// determines which back end to use, and if vertex programs are in use
-	backEndName_t			backEndRenderer;
-	bool					backEndRendererHasVertexPrograms;
-	float					backEndRendererMaxLight;	// 1.0 for standard, unlimited for floats
 														// determines how much overbrighting needs
 														// to be done post-process
 
@@ -901,21 +851,17 @@ public:
 	const idMaterial *		defaultMaterial;
 	idImage *				testImage;
 	idCinematic *			testVideo;
-	float					testVideoStartTime;
 
-	idImage *				ambientCubeImage;	// hack for testing dependent ambient lighting
 
 	viewDef_t *				viewDef;
 
 	performanceCounters_t	pc;					// performance counters
 
 	drawSurfsCommand_t		lockSurfacesCmd;	// use this when r_lockSurfaces = 1
-	//renderView_t			lockSurfacesRenderView;
 	viewDef_t				lockSurfacesViewDef; // of locked position/view
 	viewDef_t				lockSurfacesRealViewDef; // of actual player position
 
 	viewEntity_t			identitySpace;		// can use if we don't know viewDef->worldSpace is valid
-	int						stencilIncr, stencilDecr;	// GL_INCR / INCR_WRAP_EXT, GL_DECR / GL_DECR_EXT
 
 	renderCrop_t			renderCrops[MAX_RENDER_CROPS];
 	int						currentRenderCrop;
@@ -950,12 +896,10 @@ extern idCVar r_fullscreenDesktop;		// 0: 'real' fullscreen mode 1: keep resolut
 extern idCVar r_multiSamples;			// number of antialiasing samples
 extern idCVar r_windowResizable;		// DG: allow resizing and maximizing the window
 
-extern idCVar r_ignore;					// used for random debugging without defining new vars
-extern idCVar r_ignore2;				// used for random debugging without defining new vars
 extern idCVar r_znear;					// near Z clip plane
 
-extern idCVar r_finish;					// force a call to glFinish() every frame
 extern idCVar r_frontBuffer;			// draw to front buffer for debugging
+extern idCVar r_ignoreGLErrors;			// ignore GL errors
 extern idCVar r_swapInterval;			// changes the GL swap interval
 extern idCVar r_offsetFactor;			// polygon offset parameter
 extern idCVar r_offsetUnits;			// polygon offset parameter
@@ -970,7 +914,6 @@ extern idCVar r_gamma;					// changes gamma tables
 extern idCVar r_brightness;				// changes gamma tables
 extern idCVar r_gammaInShader;			// set gamma+brightness in shader instead of modifying system gamma tables
 
-extern idCVar r_renderer;				// arb2, etc
 
 extern idCVar r_checkBounds;			// compare all surface bounds with precalculated ones
 
@@ -989,23 +932,11 @@ extern idCVar r_useEntityScissors;		// 1 = use custom scissor rectangle for each
 extern idCVar r_useInteractionCulling;	// 1 = cull interactions
 extern idCVar r_useInteractionScissors;	// 1 = use a custom scissor rectangle for each interaction
 extern idCVar r_useFrustumFarDistance;	// if != 0 force the view frustum far distance to this distance
-extern idCVar r_useShadowCulling;		// try to cull shadows from partially visible lights
 extern idCVar r_usePreciseTriangleInteractions;	// 1 = do winding clipping to determine if each ambiguous tri should be lit
-extern idCVar r_useTurboShadow;			// 1 = use the infinite projection with W technique for dynamic shadows
-extern idCVar r_useExternalShadows;		// 1 = skip drawing caps when outside the light volume
-extern idCVar r_useOptimizedShadows;	// 1 = use the dmap generated static shadow volumes
-extern idCVar r_useShadowVertexProgram;	// 1 = do the shadow projection in the vertex program on capable cards
-extern idCVar r_useShadowProjectedCull;	// 1 = discard triangles outside light volume before shadowing
 extern idCVar r_useDeferredTangents;	// 1 = don't always calc tangents after deform
 extern idCVar r_useCachedDynamicModels;	// 1 = cache snapshots of dynamic models
-extern idCVar r_useTwoSidedStencil;		// 1 = do stencil shadows in one pass with different ops on each side
-extern idCVar r_useInfiniteFarZ;		// 1 = use the no-far-clip-plane trick
 extern idCVar r_useScissor;				// 1 = scissor clip as portals and lights are processed
 extern idCVar r_usePortals;				// 1 = use portals to perform area culling, otherwise draw everything
-extern idCVar r_useStateCaching;		// avoid redundant state changes in GL_*() calls
-extern idCVar r_useCombinerDisplayLists;// if 1, put all nvidia register combiner programming in display lists
-extern idCVar r_useVertexBuffers;		// if 0, don't use ARB_vertex_buffer_object for vertexes
-extern idCVar r_useIndexBuffers;		// if 0, don't use ARB_vertex_buffer_object for indexes
 extern idCVar r_useEntityCallbacks;		// if 0, issue the callback immediately at update time, rather than defering
 extern idCVar r_lightAllBackFaces;		// light all the back faces, even when they would be shadowed
 extern idCVar r_useDepthBoundsTest;     // use depth bounds test to reduce shadow fill
@@ -1031,45 +962,20 @@ extern idCVar r_skipParticles;			// 1 = don't render any particles
 extern idCVar r_skipUpdates;			// 1 = don't accept any entity or light updates, making everything static
 extern idCVar r_skipDeforms;			// leave all deform materials in their original state
 extern idCVar r_skipDynamicTextures;	// don't dynamically create textures
-extern idCVar r_skipLightScale;			// don't do any post-interaction light scaling, makes things dim on low-dynamic range cards
 extern idCVar r_skipBump;				// uses a flat surface instead of the bump map
 extern idCVar r_skipSpecular;			// use black for specular
 extern idCVar r_skipDiffuse;			// use black for diffuse
 extern idCVar r_skipOverlays;			// skip overlay surfaces
 extern idCVar r_skipROQ;
 
-extern idCVar r_ignoreGLErrors;
 
 extern idCVar r_forceLoadImages;		// draw all images to screen after registration
-extern idCVar r_demonstrateBug;			// used during development to show IHV's their problems
 extern idCVar r_screenFraction;			// for testing fill rate, the resolution of the entire screen can be changed
 
-extern idCVar r_showUnsmoothedTangents;	// highlight geometry rendered with unsmoothed tangents
-extern idCVar r_showSilhouette;			// highlight edges that are casting shadow planes
-extern idCVar r_showVertexColor;		// draws all triangles with the solid vertex color
 extern idCVar r_showUpdates;			// report entity and light updates and ref counts
 extern idCVar r_showDemo;				// report reads and writes to the demo file
 extern idCVar r_showDynamic;			// report stats on dynamic surface generation
-extern idCVar r_showLightScale;			// report the scale factor applied to drawing for overbrights
-extern idCVar r_showIntensity;			// draw the screen colors based on intensity, red = 0, green = 128, blue = 255
 extern idCVar r_showDefs;				// report the number of modeDefs and lightDefs in view
-extern idCVar r_showTrace;				// show the intersection of an eye trace with the world
-extern idCVar r_showSmp;				// show which end (front or back) is blocking
-extern idCVar r_showDepth;				// display the contents of the depth buffer and the depth range
-extern idCVar r_showImages;				// draw all images to screen instead of rendering
-extern idCVar r_showTris;				// enables wireframe rendering of the world
-extern idCVar r_showSurfaceInfo;		// show surface material name under crosshair
-extern idCVar r_showNormals;			// draws wireframe normals
-extern idCVar r_showEdges;				// draw the sil edges
-extern idCVar r_showViewEntitys;		// displays the bounding boxes of all view models and optionally the index
-extern idCVar r_showTexturePolarity;	// shade triangles by texture area polarity
-extern idCVar r_showTangentSpace;		// shade triangles by tangent space
-extern idCVar r_showDominantTri;		// draw lines from vertexes to center of dominant triangles
-extern idCVar r_showTextureVectors;		// draw each triangles texture (tangent) vectors
-extern idCVar r_showLights;				// 1 = print light info, 2 = also draw volumes
-extern idCVar r_showLightCount;			// colors surfaces based on light count
-extern idCVar r_showShadows;			// visualize the stencil shadow volumes
-extern idCVar r_showShadowCount;		// colors screen based on shadow volume depth complexity
 extern idCVar r_showLightScissors;		// show light scissor rectangles
 extern idCVar r_showEntityScissors;		// show entity scissor rectangles
 extern idCVar r_showInteractionFrustums;// show a frustum for each interaction
@@ -1079,41 +985,28 @@ extern idCVar r_showCull;				// report sphere and box culling stats
 extern idCVar r_showInteractions;		// report interaction generation activity
 extern idCVar r_showSurfaces;			// report surface/light/shadow counts
 extern idCVar r_showPrimitives;			// report vertex/index/draw counts
-extern idCVar r_showPortals;			// draw portal outlines in color based on passed / not passed
 extern idCVar r_showAlloc;				// report alloc/free counts
 extern idCVar r_showSkel;				// draw the skeleton when model animates
 extern idCVar r_showOverDraw;			// show overdraw
 extern idCVar r_jointNameScale;			// size of joint names when r_showskel is set to 1
 extern idCVar r_jointNameOffset;		// offset of joint names when r_showskel is set to 1
 
-extern idCVar r_testGamma;				// draw a grid pattern to test gamma levels
-extern idCVar r_testStepGamma;			// draw a grid pattern to test gamma levels
-extern idCVar r_testGammaBias;			// draw a grid pattern to test gamma levels
 
-extern idCVar r_testARBProgram;			// experiment with vertex/fragment programs
 
 extern idCVar r_singleLight;			// suppress all but one light
 extern idCVar r_singleEntity;			// suppress all but one entity
 extern idCVar r_singleArea;				// only draw the portal area the view is actually in
 extern idCVar r_singleSurface;			// suppress all but one surface on each entity
-extern idCVar r_shadowPolygonOffset;	// bias value added to depth test for stencil shadow drawing
-extern idCVar r_shadowPolygonFactor;	// scale value for stencil shadow drawing
 
 extern idCVar r_jitter;					// randomly subpixel jitter the projection matrix
 extern idCVar r_lightSourceRadius;		// for soft-shadow sampling
 extern idCVar r_lockSurfaces;
-extern idCVar r_orderIndexes;			// perform index reorganization to optimize vertex use
 
-extern idCVar r_debugLineDepthTest;		// perform depth test on debug lines
-extern idCVar r_debugLineWidth;			// width of debug lines
 extern idCVar r_debugArrowStep;			// step size of arrow cone line rotation in degrees
-extern idCVar r_debugPolygonFilled;
 
 extern idCVar r_materialOverride;		// override all materials
 
-extern idCVar r_debugRenderToTexture;
 
-extern idCVar r_glDebugContext; // DG: use debug context to call logging callbacks on GL errors
 extern idCVar r_enableDepthCapture; // DG: disable capturing depth buffer, used for soft particles
 extern idCVar r_useSoftParticles;
 
@@ -1171,15 +1064,12 @@ const int GLS_ATEST_BITS						= 0x70000000;
 
 const int GLS_DEFAULT							= GLS_DEPTHFUNC_ALWAYS;
 
-void R_Init( void );
 void R_InitOpenGL( void );
 
-void R_DoneFreeType( void );
 
 void R_SetColorMappings( void );
 
 void R_ScreenShot_f( const idCmdArgs &args );
-void R_StencilShot( void );
 
 
 
@@ -1276,7 +1166,6 @@ void R_AxisToModelMatrix( const idMat3 &axis, const idVec3 &origin, float modelM
 void R_GlobalPointToLocal( const float modelMatrix[16], const idVec3 &in, idVec3 &out );
 void R_GlobalVectorToLocal( const float modelMatrix[16], const idVec3 &in, idVec3 &out );
 void R_GlobalPlaneToLocal( const float modelMatrix[16], const idPlane &in, idPlane &out );
-void R_PointTimesMatrix( const float modelMatrix[16], const idVec4 &in, idVec4 &out );
 void R_LocalPointToGlobal( const float modelMatrix[16], const idVec3 &in, idVec3 &out );
 void R_LocalVectorToGlobal( const float modelMatrix[16], const idVec3 &in, idVec3 &out );
 void R_LocalPlaneToGlobal( const float modelMatrix[16], const idPlane &in, idPlane &out );
@@ -1288,7 +1177,6 @@ void R_TransformModelToClip( const idVec3 &src, const float *modelMatrix, const 
 
 void R_TransformClipToDevice( const idPlane &clip, const viewDef_t *view, idVec3 &normalized );
 
-void R_TransposeGLMatrix( const float in[16], float out[16] );
 
 void R_SetViewMatrix( viewDef_t *viewDef );
 
@@ -1327,12 +1215,9 @@ void R_AddDrawSurf( const srfTriangles_t *tri, const viewEntity_t *space, const 
 					const idMaterial *shader, const idScreenRect &scissor, const float soft_particle_radius = -1.0f ); // soft particles in #3878
 
 void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const viewEntity_t *space,
-				   const idRenderLightLocal *light, const idMaterial *shader, const idScreenRect &scissor, bool viewInsideShadow );
+				   const idMaterial *shader, const idScreenRect &scissor );
 
 bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting );
-bool R_CreateLightingCache( const idRenderEntityLocal *ent, const idRenderLightLocal *light, srfTriangles_t *tri );
-void R_CreatePrivateShadowCache( srfTriangles_t *tri );
-void R_CreateVertexProgramShadowCache( srfTriangles_t *tri );
 
 /*
 ============================================================
@@ -1355,7 +1240,7 @@ void R_AddModelSurfaces( void );
 // light and r_vkProjectileLightShadows is on (tr_light.cpp)
 bool R_LightCastsShadows( const idRenderLightLocal *light );
 // End of Code Modification - Projectile Light Shadows
-void R_RemoveUnecessaryViewLights( void );
+void R_ShrinkViewLightScissors( void );
 
 void R_FreeDerivedData( void );
 void R_ReCreateWorldReferences( void );
@@ -1369,7 +1254,6 @@ void R_CheckForEntityDefsUsingModel( idRenderModel *model );
 
 void R_ClearEntityDefDynamicModel( idRenderEntityLocal *def );
 void R_FreeEntityDefDerivedData( idRenderEntityLocal *def, bool keepDecals, bool keepCachedDynamicModel );
-void R_FreeEntityDefCachedDynamicModel( idRenderEntityLocal *def );
 void R_FreeEntityDefDecals( idRenderEntityLocal *def );
 void R_FreeEntityDefOverlay( idRenderEntityLocal *def );
 void R_FreeEntityDefFadedDecals( idRenderEntityLocal *def, int time );
@@ -1418,7 +1302,7 @@ DRAW_*
 */
 
 
-// Code Modification - Vulkan Renderer Stage 12: what is left of the declarations of the deleted GL
+// Code Modification - Vulkan Renderer: what is left of the declarations of the deleted GL
 // modules (shadow maps, clustered forward, mesh decals, PBR, ray tracing, GPU skinning / culling /
 // deforms / shadow volumes, bindless, draw merging, GPU particles) is what the front end and the
 // Vulkan renderer still use; the helpers live in RenderCommon.cpp now.
@@ -1440,13 +1324,12 @@ bool	R_DecalTransmits( const idMaterial *material );	// Code Modification - Deca
 
 // pbrMap / pbrParms material data (Material.cpp)
 extern idCVar r_pbr;
-extern idCVar r_pbrMaxRoughness;
 
 // name patterns of automatically detected skin materials (Material.cpp)
 extern idCVar r_sssAutoMaterials;
 
 int		R_WindingFromTriangles( const srfTriangles_t *tri, glIndex_t indexes[16] );	// tr_deform.cpp
-// End of Code Modification - Vulkan Renderer Stage 12
+// End of Code Modification - Vulkan Renderer
 
 // Code Modification - Blend Layers (tr_blendlayers.cpp)
 void	R_BlendLayers_InitGL( void );
@@ -1590,7 +1473,6 @@ TR_STENCILSHADOWS
 void R_MakeShadowFrustums( idRenderLightLocal *def );
 
 typedef enum {
-	SG_DYNAMIC,		// use infinite projections
 	SG_STATIC,		// clip to bounds
 	SG_OFFLINE		// perform very time consuming optimizations
 } shadowGen_t;
@@ -1598,27 +1480,6 @@ typedef enum {
 srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 									 const srfTriangles_t *tri, const idRenderLightLocal *light,
 									 shadowGen_t optimize, srfCullInfo_t &cullInfo );
-
-/*
-============================================================
-
-TR_TURBOSHADOW
-
-Fast, non-clipped overshoot shadow volumes
-
-"facing" should have one more element than tri->numIndexes / 3, which should be set to 1
-calling this function may modify "facing" based on culling
-
-============================================================
-*/
-
-srfTriangles_t *R_CreateVertexProgramTurboShadowVolume( const idRenderEntityLocal *ent,
-									 const srfTriangles_t *tri, const idRenderLightLocal *light,
-									 srfCullInfo_t &cullInfo );
-
-srfTriangles_t *R_CreateTurboShadowVolume( const idRenderEntityLocal *ent,
-									 const srfTriangles_t *tri, const idRenderLightLocal *light,
-									 srfCullInfo_t &cullInfo );
 
 /*
 ============================================================
@@ -1686,13 +1547,11 @@ void				R_FreeDeferredTriSurfs( frameData_t *frame );
 int					R_TriSurfMemory( const srfTriangles_t *tri );
 
 void				R_BoundTriSurf( srfTriangles_t *tri );
-void				R_RemoveDuplicatedTriangles( srfTriangles_t *tri );
 void				R_CreateSilIndexes( srfTriangles_t *tri );
 void				R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges );
 void				R_RemoveDegenerateTriangles( srfTriangles_t *tri );
 void				R_RemoveUnusedVerts( srfTriangles_t *tri );
 void				R_RangeCheckIndexes( const srfTriangles_t *tri );
-void				R_CreateVertexNormals( srfTriangles_t *tri );	// also called by dmap
 void				R_DeriveFacePlanes( srfTriangles_t *tri );		// also called by renderbump
 void				R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifySilEdges, bool useUnsmoothedTangents );
 void				R_ReverseTriangles( srfTriangles_t *tri );
@@ -1743,6 +1602,8 @@ typedef struct deformInfo_s {
 
 
 deformInfo_t *		R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numIndexes, const int *indexes, bool useUnsmoothedTangents );
+void				R_ReferenceDeformInfo( srfTriangles_t *tri, const deformInfo_t *deformInfo );
+void				R_ReplicateMirroredVerts( srfTriangles_t *tri );
 void				R_FreeDeformInfo( deformInfo_t *deformInfo );
 int					R_DeformInfoMemoryUsed( deformInfo_t *deformInfo );
 
@@ -1771,7 +1632,6 @@ int R_CountFrameData( void );
 void R_ToggleSmpFrame( void );
 void *R_FrameAlloc( int bytes );
 void *R_ClearedFrameAlloc( int bytes );
-void R_FrameFree( void *data );
 
 void *R_StaticAlloc( int bytes );		// just malloc with error checking
 void *R_ClearedStaticAlloc( int bytes );	// with memset
@@ -1868,7 +1728,6 @@ TR_ORDERINDEXES
 =============================================================
 */
 
-void R_OrderIndexes( int numIndexes, glIndex_t *indexes );
 
 /*
 =============================================================

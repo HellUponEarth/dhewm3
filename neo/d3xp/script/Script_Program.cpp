@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Everything that was compiled: types, variables, functions, statements. idProgram::Startup compiles script/doom_main.script,
+	which includes all the others.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/MD4.h"
 #include "framework/FileSystem.h"
@@ -1863,27 +1872,6 @@ bool idProgram::CompileText( const char *source, const char *text, bool console 
 	}
 
 	return true;
-}
-
-/*
-================
-idProgram::CompileFunction
-================
-*/
-const function_t *idProgram::CompileFunction( const char *functionName, const char *text ) {
-	bool result;
-
-	result = CompileText( functionName, text, false );
-
-	if ( g_disasm.GetBool() ) {
-		Disassemble();
-	}
-
-	if ( !result ) {
-		gameLocal.Error( "Compile failed." );
-	}
-
-	return FindFunction( functionName );
 }
 
 /*

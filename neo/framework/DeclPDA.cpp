@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The PDA content: idDeclPDA is a person's PDA, which lists idDeclEmail, idDeclAudio and idDeclVideo entries.
+	Which of them the player owns is in game/Player.cpp (GivePDA).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/StrList.h"
 #include "framework/Common.h"
@@ -73,16 +82,7 @@ bool idDeclPDA::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			pdaName = token;
@@ -365,16 +365,7 @@ bool idDeclEmail::Parse( const char *_text, const int textLength ) {
 
 	text = "";
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "subject") ) {
 			src.ReadToken( &token );
 			subject = token;
@@ -490,16 +481,7 @@ bool idDeclVideo::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			videoName = token;
@@ -604,16 +586,7 @@ bool idDeclAudio::Parse( const char *text, const int textLength ) {
 	src.SkipUntilString( "{" );
 
 	// scan through, identifying each individual parameter
-	while( 1 ) {
-
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( !token.Icmp( "name") ) {
 			src.ReadToken( &token );
 			audioName = token;

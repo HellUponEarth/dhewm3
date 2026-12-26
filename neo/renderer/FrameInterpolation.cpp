@@ -1,4 +1,4 @@
-// Code Modification - Uncapped Frame Rate: Whole file is new, see FrameInterpolation.h.
+// see FrameInterpolation.h.
 //
 // How it works: the first time a tic changes an entity or light, its transform before the change is kept. While
 // a scene is drawn, the moved definitions hold a transform between the two (R_Interp_ApplyWorld), and right after
@@ -358,4 +358,3 @@ const renderEntity_t *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_t &c
 	copy.joints = joints;
 	return &copy;
 }
-// End of Code Modification - Uncapped Frame Rate

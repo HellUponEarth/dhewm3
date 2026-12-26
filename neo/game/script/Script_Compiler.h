@@ -233,8 +233,6 @@ private:
 	void			ExpectToken( const char *string );
 	bool			CheckToken( const char *string );
 	void			ParseName( idStr &name );
-	void			SkipOutOfFunction( void );
-	void			SkipToSemicolon( void );
 	idTypeDef		*CheckType( void );
 	idTypeDef		*ParseType( void );
 	idVarDef		*FindImmediate( const idTypeDef *type, const eval_t *eval, const char *string ) const;

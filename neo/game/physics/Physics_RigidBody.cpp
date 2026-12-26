@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_RigidBody: one solid object that falls, bounces, slides and comes to rest.
+
+	A frame:				Evaluate: Integrate, then CheckForCollisions, CollisionImpulse, ContactFriction
+	Coming to rest:			TestIfAtRest
+	With g_physicsJolt 1:	Jolt Physics moves it instead, see JoltWorld.h and JoltEnsureBody
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -918,10 +930,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	timer_total.Start();
 #endif
 
-	// move the rigid body velocity into the frame of a pusher
-//	current.i.linearMomentum -= current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum -= current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
-
 	clipModel->Unlink();
 
 	next = current;
@@ -991,9 +999,6 @@ bool idPhysics_RigidBody::Evaluate( int timeStepMSec, int endTimeMSec ) {
 		}
 	}
 
-	// move the rigid body velocity back into the world frame
-//	current.i.linearMomentum += current.pushVelocity.SubVec3( 0 ) * mass;
-//	current.i.angularMomentum += current.pushVelocity.SubVec3( 1 ) * inertiaTensor;
 	current.pushVelocity.Zero();
 
 	current.lastTimeStep = timeStep;

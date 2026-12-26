@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Console commands of the game: give, god, noclip, spawn, killMonsters, testLight... Add yours in InitConsoleCommands.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"

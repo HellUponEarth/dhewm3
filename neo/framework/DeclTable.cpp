@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	table blocks, the lookup tables of the material expressions. TableLookup handles the snap and clamp keywords.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Math.h"
 
@@ -123,15 +131,7 @@ bool idDeclTable::Parse( const char *text, const int textLength ) {
 	clamp = false;
 	values.Clear();
 
-	while ( 1 ) {
-		if ( !src.ReadToken( &token ) ) {
-			break;
-		}
-
-		if ( token == "}" ) {
-			break;
-		}
-
+	while ( src.ReadToken( &token ) && token != "}" ) {
 		if ( token.Icmp( "snap" ) == 0 ) {
 			snap = true;
 		} else if ( token.Icmp( "clamp" ) == 0 ) {

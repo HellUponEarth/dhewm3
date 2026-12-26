@@ -732,7 +732,6 @@ void idProjectile::Fizzle( void ) {
 	// fizzle FX
 	const char *psystem = spawnArgs.GetString( "smoke_fuse" );
 	if ( psystem && *psystem ) {
-//FIXME:SMOKE		gameLocal.particles->SpawnParticles( GetPhysics()->GetOrigin(), vec3_origin, psystem );
 	}
 
 	// we need to work out how long the effects last and then remove them at that time
@@ -1715,24 +1714,37 @@ idBFGProjectile::~idBFGProjectile() {
 
 /*
 ================
+idBFGProjectile::InitSecondModel
+
+The glow around the ball. Returns false if the entity has none.
+================
+*/
+bool idBFGProjectile::InitSecondModel( void ) {
+	memset( &secondModel, 0, sizeof( secondModel ) );
+	secondModelDefHandle = -1;
+	const char *model = spawnArgs.GetString( "model_two" );
+	if ( !*model ) {
+		return false;
+	}
+	secondModel.hModel = renderModelManager->FindModel( model );
+	secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
+	secondModel.shaderParms[ SHADERPARM_RED ] =
+	secondModel.shaderParms[ SHADERPARM_GREEN ] =
+	secondModel.shaderParms[ SHADERPARM_BLUE ] =
+	secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
+	secondModel.noSelfShadow = true;
+	secondModel.noShadow = true;
+	return true;
+}
+
+/*
+================
 idBFGProjectile::Spawn
 ================
 */
 void idBFGProjectile::Spawn( void ) {
 	beamTargets.Clear();
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
-	}
+	InitSecondModel();
 	nextDamageTime = 0;
 	damageFreq = NULL;
 }
@@ -1901,25 +1913,13 @@ void idBFGProjectile::Launch( const idVec3 &start, const idVec3 &dir, const idVe
 	float beamWidth = spawnArgs.GetFloat( "beam_WidthFly" );
 	const char *skin = spawnArgs.GetString( "skin_beam" );
 
-	memset( &secondModel, 0, sizeof( secondModel ) );
-	secondModelDefHandle = -1;
-	const char *temp = spawnArgs.GetString( "model_two" );
-	if ( temp && *temp ) {
-		secondModel.hModel = renderModelManager->FindModel( temp );
-		secondModel.bounds = secondModel.hModel->Bounds( &secondModel );
-		secondModel.shaderParms[ SHADERPARM_RED ] =
-		secondModel.shaderParms[ SHADERPARM_GREEN ] =
-		secondModel.shaderParms[ SHADERPARM_BLUE ] =
-		secondModel.shaderParms[ SHADERPARM_ALPHA ] = 1.0f;
-		secondModel.noSelfShadow = true;
-		secondModel.noShadow = true;
+	if ( InitSecondModel() ) {
 		secondModel.origin = GetPhysics()->GetOrigin();
 		secondModel.axis = GetPhysics()->GetAxis();
 		secondModelDefHandle = gameRenderWorld->AddEntityDef( &secondModel );
 	}
 
 	idVec3 delta( 15.0f, 15.0f, 15.0f );
-	//physicsObj.SetAngularExtrapolation( extrapolation_t(EXTRAPOLATION_LINEAR|EXTRAPOLATION_NOSTOP), gameLocal.time, 0, physicsObj.GetAxis().ToAngles(), delta, ang_zero );
 
 	// get all entities touching the bounds
 	numListedEntities = gameLocal.clip.EntitiesTouchingBounds( bounds, CONTENTS_BODY, entityList, MAX_GENTITIES );

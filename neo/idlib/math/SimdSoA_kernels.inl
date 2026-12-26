@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. The kernels of idSIMDSoA written once against a tiny
+// The kernels of idSIMDSoA written once against a tiny
 // vector API (SOA_* macros). SimdSoA.cpp includes it for the scalar level, SimdSoA_SSE41.cpp and
 // SimdSoA_AVX2.cpp for the vector levels, each compiled with the instruction set it needs.
 // Required before including: SOA_LINKAGE (static or nothing), SOA_W (items per vector), SOA_FN( name ) (function name suffix), soaF (float
@@ -136,4 +136,3 @@ SOA_LINKAGE void SOA_FN( Lerp )( const float *a, const float *b, float t, float 
 	}
 }
 
-// End of Code Modification - SIMD SoA Math

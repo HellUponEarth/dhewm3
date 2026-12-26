@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Every vector function in plain C++. This is the reference the others must match.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/DrawVert.h"
 #include "idlib/geometry/JointTransform.h"
@@ -325,7 +333,6 @@ idSIMD_Generic::Dot
 ============
 */
 void VPCALL idSIMD_Generic::Dot( float &dot, const float *src1, const float *src2, const int count ) {
-#if 1
 
 	switch( count ) {
 		case 0: {
@@ -381,14 +388,6 @@ void VPCALL idSIMD_Generic::Dot( float &dot, const float *src1, const float *src
 		}
 	}
 
-#else
-
-	dot = 0.0f;
-	for ( i = 0; i < count; i++ ) {
-		dot += src1[i] * src2[i];
-	}
-
-#endif
 }
 
 /*
@@ -1735,7 +1734,6 @@ idSIMD_Generic::MatX_LowerTriangularSolve
 ============
 */
 void VPCALL idSIMD_Generic::MatX_LowerTriangularSolve( const idMatX &L, float *x, const float *b, const int n, int skip ) {
-#if 1
 
 	int nc;
 	const float *lptr;
@@ -1840,22 +1838,6 @@ void VPCALL idSIMD_Generic::MatX_LowerTriangularSolve( const idMatX &L, float *x
 		lptr += nc;
 	}
 
-#else
-
-	int i, j;
-	const float *lptr;
-	double sum;
-
-	for ( i = skip; i < n; i++ ) {
-		sum = b[i];
-		lptr = L[i];
-		for ( j = 0; j < i; j++ ) {
-			sum -= lptr[j] * x[j];
-		}
-		x[i] = sum;
-	}
-
-#endif
 }
 
 /*
@@ -1868,7 +1850,6 @@ idSIMD_Generic::MatX_LowerTriangularSolveTranspose
 ============
 */
 void VPCALL idSIMD_Generic::MatX_LowerTriangularSolveTranspose( const idMatX &L, float *x, const float *b, const int n ) {
-#if 1
 
 	int nc;
 	const float *lptr;
@@ -1985,23 +1966,6 @@ void VPCALL idSIMD_Generic::MatX_LowerTriangularSolveTranspose( const idMatX &L,
 		x[i] = s0;
 	}
 
-#else
-
-	int i, j, nc;
-	const float *ptr;
-	double sum;
-
-	nc = L.GetNumColumns();
-	for ( i = n - 1; i >= 0; i-- ) {
-		sum = b[i];
-		ptr = L[0] + i;
-		for ( j = i + 1; j < n; j++ ) {
-			sum -= ptr[j*nc] * x[j];
-		}
-		x[i] = sum;
-	}
-
-#endif
 }
 
 /*
@@ -2013,7 +1977,6 @@ idSIMD_Generic::MatX_LDLTFactor
 ============
 */
 bool VPCALL idSIMD_Generic::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const int n ) {
-#if 1
 
 	int i, j, k, nc;
 	float *v, *diag, *mptr;
@@ -2194,52 +2157,6 @@ bool VPCALL idSIMD_Generic::MatX_LDLTFactor( idMatX &mat, idVecX &invDiag, const
 
 	return true;
 
-#else
-
-	int i, j, k, nc;
-	float *v, *ptr, *diagPtr;
-	double d, sum;
-
-	v = (float *) _alloca16( n * sizeof( float ) );
-	nc = mat.GetNumColumns();
-
-	for ( i = 0; i < n; i++ ) {
-
-		ptr = mat[i];
-		diagPtr = mat[0];
-		sum = ptr[i];
-		for ( j = 0; j < i; j++ ) {
-			d = ptr[j];
-			v[j] = diagPtr[0] * d;
-			sum -= v[j] * d;
-			diagPtr += nc + 1;
-		}
-
-		if ( sum == 0.0f ) {
-			return false;
-		}
-
-		diagPtr[0] = sum;
-		invDiag[i] = d = 1.0f / sum;
-
-		if ( i + 1 >= n ) {
-			continue;
-		}
-
-		ptr = mat[i+1];
-		for ( j = i + 1; j < n; j++ ) {
-			sum = ptr[i];
-			for ( k = 0; k < i; k++ ) {
-				sum -= ptr[k] * v[k];
-			}
-			ptr[i] = sum * d;
-			ptr += nc;
-		}
-	}
-
-	return true;
-
-#endif
 }
 
 /*

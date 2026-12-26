@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: a triangle covering the viewport (present and copies).
+// a triangle covering the viewport (present and copies).
 layout( location = 0 ) out vec2 outUV;
 
 void main() {
@@ -7,4 +7,3 @@ void main() {
 	outUV = uv;
 	gl_Position = vec4( uv * 2.0 - 1.0, 0.0, 1.0 );
 }
-// End of Code Modification - Vulkan Renderer

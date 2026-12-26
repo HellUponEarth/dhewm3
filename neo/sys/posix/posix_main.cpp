@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What Linux, BSD and macOS have in common: files, time, shared libraries, the terminal console and crash output.
+
+===============================================================================
+*/
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -123,15 +131,6 @@ void Posix_Exit(int ret) {
 		exit( set_exit );
 	}
 	exit( ret );
-}
-
-/*
-================
-Posix_SetExit
-================
-*/
-void Posix_SetExit(int ret) {
-	set_exit = 0;
 }
 
 /*
@@ -244,22 +243,6 @@ int Sys_ListFiles( const char *directory, const char *extension, idStrList &list
 	}
 
 	return list.Num();
-}
-
-/*
-================
-Posix_Cwd
-================
-*/
-const char *Posix_Cwd( void ) {
-	static char cwd[MAX_OSPATH];
-
-	if (getcwd( cwd, sizeof( cwd ) - 1 ))
-		cwd[MAX_OSPATH-1] = 0;
-	else
-		cwd[0] = 0;
-
-	return cwd;
 }
 
 /*
@@ -671,7 +654,6 @@ static int bt_pcinfo_callback( void *data, uintptr_t pc, const char *filename, i
 
 static void bt_error_dummy( void *data, const char *msg, int errnum )
 {
-	//CrashPrintf("ERROR-DUMMY: %d - %s\n", errnum, msg);
 }
 
 static int bt_simple_callback(void *data, uintptr_t pc)
@@ -928,12 +910,6 @@ void Posix_InitConsoleInput( void ) {
 				Sys_Printf( "terminal support may not work correctly. Use +set in_tty 0 to disable it\n" );
 			}
 		}
-#if 0
-		// make the output non blocking
-		if ( fcntl( STDOUT_FILENO, F_SETFL, fcntl( STDOUT_FILENO, F_GETFL, 0 ) | O_NONBLOCK ) == -1 ) {
-			Sys_Printf( "fcntl STDOUT non blocking failed: %s\n", strerror( errno ) );
-		}
-#endif
 		tty_enabled = true;
 		// check the terminal type for the supported ones
 		char *term = getenv( "TERM" );
@@ -998,7 +974,6 @@ void tty_Hide() {
 
 // show the current line
 void tty_Show() {
-	//	int i;
 	if ( !tty_enabled ) {
 		return;
 	}

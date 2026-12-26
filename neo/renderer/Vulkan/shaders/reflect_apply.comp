@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: adds the resolved reflections to the lit image at full
+// adds the resolved reflections to the lit image at full
 // resolution. The trace resolution result is upsampled with joint bilateral weights (normal, view depth,
 // roughness of the 2x2 nearest trace pixels) and weighted by the split sum environment BRDF of the pixel's
 // specular color (Doom 3 materials) or F0 (PBR), its roughness and N.V. The occlusion map and SSDO's
@@ -45,12 +45,11 @@ void main() {
 	if ( max( f0.r, max( f0.g, f0.b ) ) < 0.02 ) {
 		return;
 	}
-	// Code Modification - Linear Light: the 0.04 of plain dielectrics is a share of light already; the maps are display values
+	// the 0.04 of plain dielectrics is a share of light already; the maps are display values
 	bool linear = ( lc.options.x & LIGHTING_LINEAR ) != 0u && model != SHADING_WET;
 	if ( linear ) {
 		f0 = model == SHADING_PBR ? mix( vec3( 0.04 ), ToLinear( albedoOcc.rgb ), params.r ) : ToLinear( specRough.rgb );
 	}
-	// End of Code Modification - Linear Light
 	float w = texelFetch( viewDepth, pixel, 0 ).r;
 	vec3 p = ReconstructPosition( PixelToNdc( pixel ), w );
 	vec3 n = DecodeNormal( texelFetch( gNormal, pixel, 0 ).rg );
@@ -91,7 +90,7 @@ void main() {
 	}
 	vec3 weight = EnvironmentBRDF( f0, roughness, clamp( dot( n, v ), 0.0, 1.0 ) ) * rc.traceParams2.w;
 	vec4 lit = imageLoad( litImage, pixel );
-	// Code Modification - Linear Light: the blood's look was tuned in display values, so its reflection is added in them
+	// the blood's look was tuned in display values, so its reflection is added in them
 	if ( model == SHADING_WET ) {
 		lit.rgb = ToLinear( ToDisplay( lit.rgb ) + ToDisplay( reflected ) * weight * occlusion );
 	} else {
@@ -102,6 +101,4 @@ void main() {
 		lit.rgb += reflected * weight * ToLinear( occlusion );
 	}
 	imageStore( litImage, pixel, lit );
-	// End of Code Modification - Linear Light
 }
-// End of Code Modification - Vulkan Renderer Stage 8

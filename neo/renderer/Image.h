@@ -180,6 +180,7 @@ public:
 
 	// for use with fragment programs, doesn't change any enable2D/3D/cube states
 	void		BindFragment();
+	bool		PrepareToBind( void (idImage::*bind)() );
 
 	// deletes the texture object, but leaves the structure so it can be reloaded
 	void		PurgeImage();
@@ -191,16 +192,12 @@ public:
 	void		GenerateImage( const byte *pic, int width, int height,
 					   textureFilter_t filter, bool allowDownSize,
 					   textureRepeat_t repeat, textureDepth_t depth );
-	void		Generate3DImage( const byte *pic, int width, int height, int depth,
-						textureFilter_t filter, bool allowDownSize,
-						textureRepeat_t repeat, textureDepth_t minDepth );
 	void		GenerateCubeImage( const byte *pic[6], int size,
 						textureFilter_t filter, bool allowDownSize,
 						textureDepth_t depth );
 
 	void		CopyFramebuffer( int x, int y, int width, int height, bool useOversizedBuffer );
 
-	void		CopyDepthbuffer( int x, int y, int width, int height, bool useOversizedBuffer );
 
 
 	void		UploadScratch( const byte *pic, int width, int height );
@@ -393,9 +390,6 @@ public:
 	// reloads all apropriate images after a vid_restart
 	void				ReloadAllImages();
 
-	// disable the active texture unit
-	void				BindNull();
-
 	// Mark all file based images as currently unused,
 	// but don't free anything.  Calls to ImageFromFile() will
 	// either mark the image as used, or create a new image without
@@ -543,7 +537,6 @@ byte *R_Dropsample( const byte *in, int inwidth, int inheight,
 							int outwidth, int outheight );
 byte *R_ResampleTexture( const byte *in, int inwidth, int inheight,
 							int& outwidth, int& outheight );
-byte *R_MipMapWithAlphaSpecularity( const byte *in, int width, int height );
 byte *R_MipMap( const byte *in, int width, int height, bool preserveBorder );
 byte *R_MipMap3D( const byte *in, int width, int height, int depth, bool preserveBorder );
 

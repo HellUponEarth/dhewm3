@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The line font (Hershey Simplex) that DrawText in tr_rendertools.cpp uses for debug text in the world.
+
+===============================================================================
+*/
+
 const int NUM_SIMPLEX_CHARS = 95;
 const static int simplex[NUM_SIMPLEX_CHARS][112] = {
    {  0,16, /* Ascii 32 */

@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 9 ////////////////////////////////////////////////////////
 //
 // Resolve and post-processing of the Vulkan renderer (r_vkPost).
 //
@@ -49,21 +48,20 @@ If you have questions concerning this license or the applicable additional terms
 // GUI drawn after the view (HUD, menus) is at full output resolution over the result. HDR10 output, FSR and
 // color grading LUT files are later work.
 //
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: three more effects, each with its own cvar,
+// three more effects, each with its own cvar,
 // and none of their passes is recorded while it is off:
 //   depth of field  after motion blur: auto focus (crosshair), half resolution circle of confusion and
 //                   bokeh gather, full resolution composite (r_vkDOF, off by default)
 //   god rays        before the tone map: the glow mask (emissive G-buffer, the void) blurred toward the
 //                   brightest lights on screen, added before the exposure (r_vkGodRays)
 //   edge AA         after the tone map: luma edge search and blend, before the final pass (r_vkEdgeAA)
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 #include <nvrhi/nvrhi.h>
 
 #include "sys/platform.h"
-#include "framework/GameProfile.h"	// Code Modification - Mood
+#include "framework/GameProfile.h"
 #include "renderer/tr_local.h"
-#include "renderer/RenderWorld_local.h"	// Code Modification - Mood: mapName
+#include "renderer/RenderWorld_local.h"	// mapName
 
 #include "renderer/Vulkan/vk_local.h"
 
@@ -79,22 +77,21 @@ idCVar r_vkMotionBlurMax( "r_vkMotionBlurMax", "32", CVAR_RENDERER | CVAR_FLOAT 
 	"longest motion blur streak in output pixels", 1.0f, 128.0f );
 idCVar r_vkMotionBlurSamples( "r_vkMotionBlurSamples", "12", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"motion blur samples per pixel", 4, 32 );
-// Code Modification - Dark Look: r_vkExposure 1 -> 0.8 and r_vkContrast 1 -> 1.35. With the thin fog and the faint bounce light
-// this is the look the levels are meant to have: black where no lamp shines, so that the flashlight is needed. Both are left
-// out in pictures without a level (menus, vkpp.level), and VK_Post_Init moves older configs over.
+// The dark look: black where no lamp shines, so that the flashlight is needed. It is made of five values, r_vkExposure,
+// r_vkContrast, r_vkFogDensity, r_vkLampOverlap and r_vkGIIntensity. Exposure and contrast are left out in pictures without
+// a level (menus, vkpp.level). To change a default, add a version to VK_Post_Init, which moves older configs over.
 idCVar r_vkExposure( "r_vkExposure", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "manual exposure (scale before tone mapping): lower = darker" );
 idCVar r_vkAutoExposure( "r_vkAutoExposure", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE, "eye adaptation to the scene's average luminance" );
 idCVar r_vkExposureKey( "r_vkExposureKey", "0.25", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "average luminance auto exposure aims for" );
 idCVar r_vkExposureMin( "r_vkExposureMin", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "smallest auto exposure" );
-// Code Modification - Vulkan Renderer Doom Look: eye adaptation may darken bright scenes but never brightens
+// eye adaptation may darken bright scenes but never brightens
 // a dark room above how the level was lit (4 turned Doom 3's dark corridors into grey ones)
 idCVar r_vkExposureMax( "r_vkExposureMax", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "largest auto exposure (above 1 brightens dark scenes)" );
-// End of Code Modification - Vulkan Renderer Doom Look
 idCVar r_vkExposureSpeed( "r_vkExposureSpeed", "1.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "auto exposure adaptation speed (per second)" );
 idCVar r_vkBloom( "r_vkBloom", "0.15", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "bloom intensity (0 = off)", 0.0f, 4.0f );
 idCVar r_vkBloomThreshold( "r_vkBloomThreshold", "0.8", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "brightness where bloom starts" );
 idCVar r_vkBloomKnee( "r_vkBloomKnee", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "softness of the bloom threshold" );
-// Code Modification - Vulkan Renderer Doom Look: the scene is in Doom 3's gamma space, where the ACES fit lifts
+// the scene is in Doom 3's gamma space, where the ACES fit lifts
 // the mid tones by about half (0.18 becomes 0.28) and washes out the dark. Mode 2 keeps every value below the
 // knee as the old renderer showed it and only rolls the overbright highlights off; it is the default.
 idCVar r_vkToneMap( "r_vkToneMap", "2", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
@@ -104,7 +101,7 @@ idCVar r_vkToneMapKnee( "r_vkToneMapKnee", "0.8", CVAR_RENDERER | CVAR_FLOAT | C
 	"r_vkToneMap 2: brightness where the highlight roll off starts", 0.5f, 1.0f );
 // Configs archive every cvar, so a changed default would never reach an existing config: this version moves
 // the look cvars of older configs to the new defaults once.
-// Code Modification - Mood: a few instructions in the tone map pass
+// a few instructions in the tone map pass
 idCVar r_vkLevelTint( "r_vkLevelTint", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"colour of the shadows by level (cold in Delta Labs, sickly in the recycling plant, red in hell): 0 = off", 0.0f, 3.0f );
 idCVar r_vkFearEffects( "r_vkFearEffects", "0.6", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -113,15 +110,13 @@ idCVar r_vkFearEffects( "r_vkFearEffects", "0.6", CVAR_RENDERER | CVAR_FLOAT | C
 idCVar r_vkFear( "r_vkFear", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_NOCHEAT, "internal: how afraid the player is right now", 0.0f, 1.0f );
 idCVar r_vkCinematicDOF( "r_vkCinematicDOF", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"depth of field in cutscenes only (about 0.4 ms there, nothing during play); r_vkDOF turns it on everywhere" );
-// End of Code Modification - Mood
 static idCVar r_vkLookVersion( "r_vkLookVersion", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE | CVAR_NOCHEAT,
 	"internal: version of the default look settings this config was moved to" );
 extern idCVar r_vkGIIntensity;
-extern idCVar r_sss;	// Code Modification - Mood
-extern idCVar r_vkFogDensity, r_vkLampOverlap;	// Code Modification - Dark Look
+extern idCVar r_sss;
+extern idCVar r_vkFogDensity, r_vkLampOverlap;
 extern idCVar r_vkShadowSoftness;
-extern idCVar r_vkDynResMin;	// Code Modification - Vulkan Renderer Dynamic Resolution Fix
-// End of Code Modification - Vulkan Renderer Doom Look
+extern idCVar r_vkDynResMin;
 idCVar r_vkChromaticAberration( "r_vkChromaticAberration", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "chromatic aberration strength", 0.0f, 4.0f );
 idCVar r_vkVignette( "r_vkVignette", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "vignette strength", 0.0f, 2.0f );
 idCVar r_vkSaturation( "r_vkSaturation", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "color saturation after tone mapping", 0.0f, 2.0f );
@@ -129,7 +124,6 @@ idCVar r_vkContrast( "r_vkContrast", "1.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_A
 idCVar r_vkFilmGrain( "r_vkFilmGrain", "0", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "film grain strength", 0.0f, 1.0f );
 idCVar r_vkSharpen( "r_vkSharpen", "0.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "contrast adaptive sharpening (0 = off)", 0.0f, 1.0f );
 
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 // Depth of field: about 0.4 ms at 1080p with the default 16 pixel blur (half resolution, ~40 samples per
 // pixel at the largest blur; the cost grows with the square of r_vkDOFMaxBlur).
 idCVar r_vkDOF( "r_vkDOF", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -170,7 +164,6 @@ idCVar r_vkEdgeAAMinContrast( "r_vkEdgeAAMinContrast", "0.04", CVAR_RENDERER | C
 	"edge AA: smallest contrast that counts as an edge (keeps dark noise out)", 0.0f, 0.2f );
 idCVar r_vkEdgeAASubpixel( "r_vkEdgeAASubpixel", "0.75", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"edge AA: softening of single pixel details (0 = edges only)", 0.0f, 1.0f );
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 extern idCVar r_vkShowVisBuffer;
 extern idCVar r_vkShowGBuffer;
@@ -191,7 +184,6 @@ typedef struct {
 	float		lens[4];
 	float		film[4];
 	float		sizes[4];
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	float		dof[4];				// on, manual focus distance, in focus range, strength
 	float		dof2[4];			// largest blur (output pixels), highlight boost, highlight threshold, focus adaptation
 	float		shafts[4];			// intensity, sources, threshold, decay
@@ -199,12 +191,11 @@ typedef struct {
 	float		shaftSource[4][4];	// uv, reach, fade
 	float		shaftColor[4][4];	// tint
 	float		edgeAA[4];			// on, threshold, smallest contrast, sub pixel
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
-	float		mood[4];			// Code Modification - Mood: tint, on
-	float		fear[4];			// Code Modification - Mood: fear, heart beat, time
+	float		mood[4];			// tint, on
+	float		fear[4];			// fear, heart beat, time
 } vkPostConstants_t;
 
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: push constants of the half resolution passes
+// push constants of the half resolution passes
 typedef struct {
 	int32_t		halfSize[2];		// used area
 	float		halfScale[2];		// half uv to texture uv
@@ -212,7 +203,6 @@ typedef struct {
 	float		pad[2];
 } vkHalfParms_t;
 static const int VK_POST_MAX_SHAFT_SOURCES = 4;
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 // push constants of the bloom passes (post_bloom_down / up)
 typedef struct {
@@ -230,7 +220,6 @@ enum {
 	PP_BLOOM_DOWN,		// one set per level
 	PP_BLOOM_UP,		// one set per level
 	PP_TONEMAP,
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	PP_DOF_FOCUS,
 	PP_DOF_COC,
 	PP_DOF_BLUR,
@@ -238,7 +227,6 @@ enum {
 	PP_SHAFT_MASK,
 	PP_SHAFTS,
 	PP_EDGE_AA,
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	PP_COUNT
 };
 
@@ -269,28 +257,25 @@ static struct {
 	// output resolution targets (window size)
 	nvrhi::TextureHandle			history[2], blurred, toned, bloomDown, bloomUp;
 	int								targetWidth, targetHeight;
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: made the first time each effect runs
+	// made the first time each effect runs
 	// (output size: 8 bytes per pixel each, so about 16 MB at 1080p for depth of field, 4 MB for god rays,
 	// 16 MB for edge AA)
 	nvrhi::TextureHandle			dofHalf, dofBlur, dofOut, shaftMask, shafts, edgeOut;
 	nvrhi::BufferHandle				focus;
 	bool							clearFocus;
 	bool							useDof, useShafts, useEdgeAA;
-	// Code Modification - Mood
 	bool							cinematicDof;
 	float							mood[4], fear[4];
-	// End of Code Modification - Mood
-	bool							level;			// Code Modification - Dark Look: the view shows a level, not a menu's model
+	bool							level;			// the view shows a level, not a menu's model
 	int								numShaftSources;
 	float							shaftSource[VK_POST_MAX_SHAFT_SOURCES][4];
 	float							shaftColor[VK_POST_MAX_SHAFT_SOURCES][4];
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	// this view
 	bool							active;
 	int								sceneRect[4];		// top down
 	int								outRect[4];			// top down
-	uint64_t						tonedSerial;		// Code Modification - HDR Output: the frame that toned belongs to
+	uint64_t						tonedSerial;		// the frame that toned belongs to
 	int								tonedRect[4];
 	float							jitter[2];			// render uv, top down
 	int								current;			// history[current] is written this frame
@@ -326,7 +311,7 @@ static void VK_Post_Common( nvrhi::BindingSetDesc &d, int pushBytes ) {
 	}
 }
 
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: the input of the depth of field: motion blur's
+// the input of the depth of field: motion blur's
 // output, or the TAA output
 static nvrhi::ITexture *VK_Post_PreDofImage( void ) {
 	return vkpp.useBlur ? vkpp.blurred.Get() : vkpp.history[vkpp.current].Get();
@@ -343,7 +328,6 @@ static void VK_Post_SceneItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, VK_VisBuffer_Clusters() ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 4, VK_Scene_Instances() ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 	VK_Post_Common( d, vkpp.passes[pass].pushBytes );
@@ -385,13 +369,11 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, VK_Post_Image() ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, level ? vkpp.bloomUp : vkpp.bloomDown, nvrhi::Format::UNKNOWN, VK_Post_Mip( 0 ) ) );
 			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 2, vkpp.exposure ) );
-			// Code Modification - Vulkan Renderer DOF God Rays Edge AA: the god rays (the TAA history stands in
+			// the god rays (the TAA history stands in
 			// before they are first made: the pass doesn't read it while r_vkGodRays is off)
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 3, vkpp.shafts ? vkpp.shafts.Get() : vkpp.history[0].Get() ) );
-			// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.toned ) );
 			break;
-		// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 		case PP_DOF_FOCUS:
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, VK_Material_ViewDepth() ) );
 			VK_Post_SceneItems( d );
@@ -428,43 +410,14 @@ static void VK_Post_Fill( int pass, int level, nvrhi::BindingSetDesc &d ) {
 			d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.toned ) );
 			d.addItem( nvrhi::BindingSetItem::Texture_UAV( 0, vkpp.edgeOut ) );
 			break;
-		// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	}
-}
-
-// the binding layout from a set description: only the slots and types matter (as in vk_reflections.cpp)
-static nvrhi::BindingLayoutDesc VK_Post_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		nvrhi::BindingLayoutItem li = {};
-		li.slot = item.slot;
-		li.type = item.type;
-		li.size = 1;
-		desc.addItem( li );
-	}
-	return desc;
 }
 
 static nvrhi::IBindingSet *VK_Post_Set( int pass, int level ) {
 	vkPostPass_t &p = vkpp.passes[pass];
 	nvrhi::BindingSetDesc desc;
 	VK_Post_Fill( pass, level, desc );
-	for ( const nvrhi::BindingSetItem &item : desc.bindings ) {
-		if ( item.type != nvrhi::ResourceType::PushConstants && !item.resourceHandle ) {
-			return NULL;
-		}
-	}
-	if ( !p.sets[level] || p.setDescs[level] != desc ) {
-		p.sets[level] = vkr.device->createBindingSet( desc, p.layout );
-		p.setDescs[level] = desc;
-	}
-	return p.sets[level];
+	return VK_KeepSet( p.sets[level], p.setDescs[level], desc, p.layout );
 }
 
 static void VK_Post_ForgetSets( void ) {
@@ -486,29 +439,20 @@ static void VK_Post_ForgetSets( void ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_Post_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
 static void VK_Post_SetupPass( int index, const char *shader, int pushBytes ) {
 	vkPostPass_t &pass = vkpp.passes[index];
 	pass.shader = shader;
 	pass.pushBytes = pushBytes;
-	nvrhi::ShaderHandle cs = VK_Post_Shader( shader, nvrhi::ShaderType::Compute );
+	nvrhi::ShaderHandle cs = VK_LoadShader( shader );
 	// the layout comes from a description of the set (resources may not exist yet: only slots and types count)
 	nvrhi::BindingSetDesc probe;
 	VK_Post_Fill( index, 1, probe );
-	pass.layout = vkr.device->createBindingLayout( VK_Post_LayoutFromSet( probe, nvrhi::ShaderType::Compute ) );
-	pass.pipeline = cs ? vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( cs ).addBindingLayout( pass.layout ) ) : nullptr;
+	pass.layout = VK_LayoutFromSet( probe );
+	pass.pipeline = VK_CreateComputePipeline( cs, pass.layout );
 }
 
 void VK_Post_Init( void ) {
-	// Code Modification - Vulkan Renderer Doom Look: one time move of older configs to the darker defaults
+	// one time move of older configs to the darker defaults
 	if ( r_vkLookVersion.GetInteger() < 1 ) {
 		r_vkToneMap.SetInteger( 2 );
 		r_vkGIIntensity.SetFloat( 0.4f );
@@ -517,7 +461,7 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 1 );
 		common->Printf( "Vulkan: look settings moved to the Doom 3 defaults (r_vkToneMap 2, r_vkGIIntensity 0.4, r_vkShadowSoftness 4, r_vkExposureMax 1)\n" );
 	}
-	// Code Modification - Vulkan Renderer Dynamic Resolution Fix: version 2 raises the smallest dynamic
+	// version 2 raises the smallest dynamic
 	// resolution scale to 0.75 (half resolution read as a depth of field blur)
 	if ( r_vkLookVersion.GetInteger() < 2 ) {
 		if ( r_vkDynResMin.GetFloat() < 0.75f ) {
@@ -525,9 +469,7 @@ void VK_Post_Init( void ) {
 		}
 		r_vkLookVersion.SetInteger( 2 );
 	}
-	// End of Code Modification - Vulkan Renderer Dynamic Resolution Fix
-	// End of Code Modification - Vulkan Renderer Doom Look
-	// Code Modification - Mood: version 3 turns on what was built but off: skin that lets light through, eye adaptation
+	// version 3 turns on what was built but off: skin that lets light through, eye adaptation
 	// (darkens only, and by 15% at most, or bright rooms lose the look id gave them) and a little grain
 	if ( r_vkLookVersion.GetInteger() < 3 ) {
 		r_vkAutoExposure.SetBool( true );
@@ -540,8 +482,7 @@ void VK_Post_Init( void ) {
 		r_vkLookVersion.SetInteger( 3 );
 		common->Printf( "Vulkan: look settings version 3 (r_sss 1, r_vkAutoExposure 1, r_vkFilmGrain 0.15)\n" );
 	}
-	// End of Code Modification - Mood
-	// Code Modification - Dark Look: version 4. Other games keep the picture they had, their levels were lit for it
+	// version 4. Other games keep the picture they had, their levels were lit for it
 	if ( r_vkLookVersion.GetInteger() < 4 ) {
 		const bool dark = Com_IsDoom3Profile();
 		r_vkExposure.SetFloat( dark ? 0.8f : 1.0f );
@@ -553,7 +494,6 @@ void VK_Post_Init( void ) {
 		common->Printf( "Vulkan: look settings version 4 (r_vkExposure %g, r_vkContrast %g, r_vkFogDensity %g, r_vkLampOverlap %g, r_vkGIIntensity %g)\n",
 			r_vkExposure.GetFloat(), r_vkContrast.GetFloat(), r_vkFogDensity.GetFloat(), r_vkLampOverlap.GetFloat(), r_vkGIIntensity.GetFloat() );
 	}
-	// End of Code Modification - Dark Look
 	memset( vkpp.sceneRect, 0, sizeof( vkpp.sceneRect ) );
 	vkpp.initialized = false;
 	vkpp.active = false;
@@ -578,8 +518,7 @@ void VK_Post_Init( void ) {
 	VK_Post_SetupPass( PP_EXPOSURE, "post_exposure.comp", 0 );
 	VK_Post_SetupPass( PP_BLOOM_DOWN, "post_bloom_down.comp", sizeof( vkBloomParms_t ) );
 	VK_Post_SetupPass( PP_BLOOM_UP, "post_bloom_up.comp", sizeof( vkBloomParms_t ) );
-	VK_Post_SetupPass( PP_TONEMAP, "post_tonemap.comp", 32 );	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: + god ray scale
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
+	VK_Post_SetupPass( PP_TONEMAP, "post_tonemap.comp", 32 );	// + god ray scale
 	vkpp.focus = vkr.device->createBuffer( nvrhi::BufferDesc().setByteSize( 16 ).setStructStride( 16 ).setCanHaveUAVs( true )
 		.setDebugName( "dof focus" ).setInitialState( nvrhi::ResourceStates::ShaderResource ).setKeepInitialState( true ) );
 	vkpp.clearFocus = true;
@@ -592,7 +531,6 @@ void VK_Post_Init( void ) {
 	VK_Post_SetupPass( PP_SHAFT_MASK, "post_shafts_mask.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_SHAFTS, "post_shafts.comp", sizeof( vkHalfParms_t ) );
 	VK_Post_SetupPass( PP_EDGE_AA, "post_edgeaa.comp", 0 );
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	for ( int p = 0; p < PP_COUNT; p++ ) {
 		if ( !vkpp.passes[p].pipeline ) {
 			common->Warning( "Vulkan: post pipeline %s failed, post-processing is off", vkpp.passes[p].shader );
@@ -600,12 +538,12 @@ void VK_Post_Init( void ) {
 		}
 	}
 
-	vkpp.finalVS = VK_Post_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	vkpp.finalPS = VK_Post_Shader( "post_final.frag", nvrhi::ShaderType::Pixel );
+	vkpp.finalVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkpp.finalPS = VK_LoadShader( "post_final.frag", nvrhi::ShaderType::Pixel );
 	nvrhi::BindingSetDesc probe;
 	probe.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
 	probe.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, NULL ) );
-	vkpp.finalLayout = vkr.device->createBindingLayout( VK_Post_LayoutFromSet( probe, nvrhi::ShaderType::Pixel ) );
+	vkpp.finalLayout = VK_LayoutFromSet( probe, nvrhi::ShaderType::Pixel );
 	if ( !vkpp.finalVS || !vkpp.finalPS || !vkpp.finalLayout ) {
 		common->Warning( "Vulkan: post_final.frag failed, post-processing is off" );
 		return;
@@ -627,10 +565,8 @@ void VK_Post_Shutdown( void ) {
 	vkpp.finalVS = vkpp.finalPS = nullptr;
 	vkpp.constants = vkpp.exposure = nullptr;
 	vkpp.history[0] = vkpp.history[1] = vkpp.blurred = vkpp.toned = vkpp.bloomDown = vkpp.bloomUp = nullptr;
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
 	vkpp.focus = nullptr;
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	vkpp.targetWidth = vkpp.targetHeight = 0;
 	vkpp.haveHistory = false;
 }
@@ -643,51 +579,37 @@ void VK_Post_Shutdown( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle VK_Post_Texture( const char *name, int width, int height, int mips ) {
-	nvrhi::TextureDesc desc;
-	desc.width = Max( width, 1 );
-	desc.height = Max( height, 1 );
-	desc.mipLevels = mips;
-	desc.format = nvrhi::Format::RGBA16_FLOAT;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
 static void VK_Post_EnsureTargets( void ) {
 	if ( vkpp.history[0] && vkpp.targetWidth == vkr.width && vkpp.targetHeight == vkr.height ) {
 		return;
 	}
-	vkpp.history[0] = VK_Post_Texture( "post history 0", vkr.width, vkr.height, 1 );
-	vkpp.history[1] = VK_Post_Texture( "post history 1", vkr.width, vkr.height, 1 );
-	vkpp.blurred = VK_Post_Texture( "motion blur", vkr.width, vkr.height, 1 );
-	vkpp.toned = VK_Post_Texture( "tone mapped", vkr.width, vkr.height, 1 );
-	vkpp.bloomDown = VK_Post_Texture( "bloom down", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, VK_POST_BLOOM_MIPS );
-	vkpp.bloomUp = VK_Post_Texture( "bloom up", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, VK_POST_BLOOM_MIPS );
+	vkpp.history[0] = VK_CreateImage( "post history 0", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.history[1] = VK_CreateImage( "post history 1", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.blurred = VK_CreateImage( "motion blur", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.toned = VK_CreateImage( "tone mapped", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
+	vkpp.bloomDown = VK_CreateImage( "bloom down", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA16_FLOAT, VK_POST_BLOOM_MIPS );
+	vkpp.bloomUp = VK_CreateImage( "bloom up", ( vkr.width + 1 ) / 2, ( vkr.height + 1 ) / 2, nvrhi::Format::RGBA16_FLOAT, VK_POST_BLOOM_MIPS );
 	vkpp.targetWidth = vkr.width;
 	vkpp.targetHeight = vkr.height;
 	vkpp.haveHistory = false;
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: the optional targets follow the window size
+	// the optional targets follow the window size
 	vkpp.dofHalf = vkpp.dofBlur = vkpp.dofOut = vkpp.shaftMask = vkpp.shafts = vkpp.edgeOut = nullptr;
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 }
 
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: made when an effect is first turned on
+// made when an effect is first turned on
 static void VK_Post_EnsureEffectTargets( bool dof, bool shafts, bool edgeAA ) {
 	int halfW = ( vkr.width + 1 ) / 2, halfH = ( vkr.height + 1 ) / 2;
 	if ( dof && !vkpp.dofOut ) {
-		vkpp.dofHalf = VK_Post_Texture( "dof half", halfW, halfH, 1 );
-		vkpp.dofBlur = VK_Post_Texture( "dof bokeh", halfW, halfH, 1 );
-		vkpp.dofOut = VK_Post_Texture( "dof", vkr.width, vkr.height, 1 );
+		vkpp.dofHalf = VK_CreateImage( "dof half", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.dofBlur = VK_CreateImage( "dof bokeh", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.dofOut = VK_CreateImage( "dof", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	}
 	if ( shafts && !vkpp.shafts ) {
-		vkpp.shaftMask = VK_Post_Texture( "god ray mask", halfW, halfH, 1 );
-		vkpp.shafts = VK_Post_Texture( "god rays", halfW, halfH, 1 );
+		vkpp.shaftMask = VK_CreateImage( "god ray mask", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
+		vkpp.shafts = VK_CreateImage( "god rays", halfW, halfH, nvrhi::Format::RGBA16_FLOAT );
 	}
 	if ( edgeAA && !vkpp.edgeOut ) {
-		vkpp.edgeOut = VK_Post_Texture( "edge aa", vkr.width, vkr.height, 1 );
+		vkpp.edgeOut = VK_CreateImage( "edge aa", vkr.width, vkr.height, nvrhi::Format::RGBA16_FLOAT );
 	}
 }
 
@@ -785,7 +707,6 @@ static void VK_Post_FindShaftSources( const viewDef_t *view ) {
 		vkpp.numShaftSources = Min( vkpp.numShaftSources + 1, maxSources );
 	}
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 // size of a bloom mip level's texture, and the part of it this view uses
 static void VK_Post_BloomLevel( int level, int *texW, int *texH, int *usedW, int *usedH ) {
@@ -817,7 +738,6 @@ bool VK_Post_Active( void ) {
 	return vkpp.active;
 }
 
-// Code Modification - HDR Output
 nvrhi::ITexture *VK_Post_TonedView( int rect[4] ) {
 	if ( vkpp.tonedSerial != vkr.frameSerial || r_vkToneMap.GetInteger() != 2 ) {
 		return NULL;	// other tone curves can't be undone
@@ -825,13 +745,12 @@ nvrhi::ITexture *VK_Post_TonedView( int rect[4] ) {
 	memcpy( rect, vkpp.tonedRect, sizeof( vkpp.tonedRect ) );
 	return vkpp.toned;
 }
-// End of Code Modification - HDR Output
 
 void VK_Post_SceneRect( int rect[4] ) {
 	memcpy( rect, vkpp.sceneRect, sizeof( vkpp.sceneRect ) );
 }
 
-// Code Modification - Mood: brightness neutral: it moves the hue of the shadows, not how dark they are
+// brightness neutral: it moves the hue of the shadows, not how dark they are
 static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 	static const struct levelTint_t { const char *part; float r, g, b; } tints[] = {
 		{ "hell", 1.16f, 0.95f, 0.88f },	// also hell1 and hellhole
@@ -861,7 +780,6 @@ static void VK_Post_LevelTint( const idStr &map, float tint[3] ) {
 		}
 	}
 }
-// End of Code Modification - Mood
 
 bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	vkpp.active = false;
@@ -901,7 +819,7 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	// the jitter: Halton (2, 3) over 8 frames per render pixel, scaled up when the render resolution is low
 	// so every output pixel keeps getting samples
 	float jx = 0.0f, jy = 0.0f;
-	const bool fsr = VK_Fsr_BeginView( renderW, renderH, viewW );	// Code Modification - FSR Upscaling: it needs the jitter too
+	const bool fsr = VK_Fsr_BeginView( renderW, renderH, viewW );	// it needs the jitter too
 	if ( r_vkTAA.GetBool() || fsr ) {
 		float ratio = (float)viewW / renderW;
 		int phases = idMath::ClampInt( 8, 32, (int)( 8.0f * ratio * ratio + 0.5f ) );
@@ -923,23 +841,20 @@ bool VK_Post_BeginView( const viewDef_t *view, bool historyView ) {
 	proj[8] -= 2.0f * vkpp.jitter[0];
 	proj[9] += 2.0f * vkpp.jitter[1];
 
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	VK_Post_FindShaftSources( view );
-	// Code Modification - Mood: cameras of cutscenes have the view id 0, players theirs. The render thread reads the copies.
+	// cameras of cutscenes have the view id 0, players theirs. The render thread reads the copies.
 	// While nothing is tinted and nobody is afraid the shader skips all of it.
 	vkpp.cinematicDof = !r_vkDOF.GetBool() && r_vkCinematicDOF.GetBool() && view->renderView.viewID == 0 && Com_IsDoom3Profile()
 		&& cvarSystem->GetCVarBool( "g_inCutscene" );
 	VK_Post_LevelTint( view->renderWorld->mapName, vkpp.mood );
-	vkpp.level = !view->renderWorld->mapName.IsEmpty();	// Code Modification - Dark Look
+	vkpp.level = !view->renderWorld->mapName.IsEmpty();
 	vkpp.fear[0] = idMath::ClampFloat( 0.0f, 1.0f, r_vkFear.GetFloat() ) * r_vkFearEffects.GetFloat();
 	vkpp.fear[2] = view->renderView.time * 0.001f;
 	// two beats close together, then a pause; faster the worse it is
 	const float beat = fmodf( vkpp.fear[2] * ( 1.0f + 0.7f * vkpp.fear[0] ), 1.0f );
 	vkpp.fear[1] = Max( expf( -Square( ( beat - 0.15f ) / 0.07f ) ), 0.7f * expf( -Square( ( beat - 0.4f ) / 0.08f ) ) );
 	vkpp.mood[3] = r_vkLevelTint.GetFloat() > 0.0f || vkpp.fear[0] > 0.0f ? 1.0f : 0.0f;
-	// End of Code Modification - Mood
 	VK_Post_EnsureEffectTargets( r_vkDOF.GetBool() || vkpp.cinematicDof, r_vkGodRays.GetFloat() > 0.0f, r_vkEdgeAA.GetBool() );
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	vkpp.active = true;
 	return true;
@@ -975,10 +890,8 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	}
 
 	int outW = vkpp.outRect[2], outH = vkpp.outRect[3];
-	// Code Modification - HDR Output
 	vkpp.tonedSerial = vkr.frameSerial;
 	memcpy( vkpp.tonedRect, vkpp.outRect, sizeof( vkpp.tonedRect ) );
-	// End of Code Modification - HDR Output
 	// bloom levels while the smallest stays at least 2 pixels
 	int bloomLevels = 0;
 	if ( r_vkBloom.GetFloat() > 0.0f ) {
@@ -1009,7 +922,7 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.motionBlur[1] = r_vkMotionBlurMax.GetFloat();
 	c.motionBlur[2] = (float)r_vkMotionBlurSamples.GetInteger();
 	c.motionBlur[3] = lit && r_vkMotionBlur.GetFloat() > 0.0f ? 1.0f : 0.0f;
-	c.exposure[0] = vkpp.level ? r_vkExposure.GetFloat() : 1.0f;	// Code Modification - Dark Look
+	c.exposure[0] = vkpp.level ? r_vkExposure.GetFloat() : 1.0f;
 	c.exposure[1] = r_vkAutoExposure.GetBool() ? 1.0f : 0.0f;
 	c.exposure[2] = r_vkExposureKey.GetFloat();
 	c.exposure[3] = 1.0f - expf( -frameTime * r_vkExposureSpeed.GetFloat() );
@@ -1024,18 +937,17 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.lens[0] = r_vkChromaticAberration.GetFloat();
 	c.lens[1] = r_vkVignette.GetFloat();
 	c.lens[2] = r_vkSaturation.GetFloat();
-	c.lens[3] = vkpp.level ? r_vkContrast.GetFloat() : 1.0f;	// Code Modification - Dark Look
+	c.lens[3] = vkpp.level ? r_vkContrast.GetFloat() : 1.0f;
 	c.film[0] = r_vkFilmGrain.GetFloat();
 	c.film[1] = r_vkSharpen.GetFloat();
 	c.film[2] = (float)( vkr.frameSerial & 1023 );
 	c.film[3] = (float)r_vkToneMap.GetInteger();
-	c.exposure2[3] = r_vkToneMapKnee.GetFloat();	// Code Modification - Vulkan Renderer Doom Look
+	c.exposure2[3] = r_vkToneMapKnee.GetFloat();
 	c.sizes[0] = (float)vkpp.targetWidth;
 	c.sizes[1] = (float)vkpp.targetHeight;
 	c.sizes[2] = (float)vkr.width;
 	c.sizes[3] = (float)vkr.height;
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA
-	memcpy( c.mood, vkpp.mood, sizeof( c.mood ) );	// Code Modification - Mood
+	memcpy( c.mood, vkpp.mood, sizeof( c.mood ) );
 	memcpy( c.fear, vkpp.fear, sizeof( c.fear ) );
 	vkpp.useDof = lit && ( r_vkDOF.GetBool() || vkpp.cinematicDof ) && r_vkDOFStrength.GetFloat() > 0.0f;
 	vkpp.useShafts = lit && r_vkGodRays.GetFloat() > 0.0f && vkpp.numShaftSources > 0;
@@ -1068,21 +980,19 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	c.edgeAA[1] = r_vkEdgeAAThreshold.GetFloat();
 	c.edgeAA[2] = r_vkEdgeAAMinContrast.GetFloat();
 	c.edgeAA[3] = r_vkEdgeAASubpixel.GetFloat();
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	cmd->writeBuffer( vkpp.constants, &c, sizeof( c ) );
 
 	// temporal upscale, motion blur, exposure
 	vkpp.useBlur = c.motionBlur[3] > 0.0f;
 	vkpp.bloomLevels = bloomLevels;
-	// Code Modification - FSR Upscaling: writes the same texture as our own upscaler
+	// writes the same texture as our own upscaler
 	if ( !VK_Fsr_Upscale( cmd, view, vkpp.history[vkpp.current], outW, outH, vkpp.jitter, vkpp.prevJitter, frameTime, c.taa[1] <= 0.0f ) ) {
 		VK_Post_Dispatch( cmd, PP_TAA, 0, outW, outH, 8 );
 	}
-	// End of Code Modification - FSR Upscaling
 	if ( vkpp.useBlur ) {
 		VK_Post_Dispatch( cmd, PP_MOTION_BLUR, 0, outW, outH, 8 );
 	}
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: depth of field on the scene linear image,
+	// depth of field on the scene linear image,
 	// before the exposure and bloom (so bokeh discs bloom like the highlights they are)
 	vkHalfParms_t hp = VK_Post_HalfParms();
 	if ( vkpp.useDof ) {
@@ -1091,7 +1001,6 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 		VK_Post_Dispatch( cmd, PP_DOF_BLUR, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
 		VK_Post_Dispatch( cmd, PP_DOF_COMPOSITE, 0, outW, outH, 8, &hp, sizeof( hp ) );
 	}
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	VK_Post_Dispatch( cmd, PP_EXPOSURE, 0, 1, 1, 1 );
 
 	// bloom: down to the smallest level, then up again
@@ -1134,30 +1043,27 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 		VK_Post_Dispatch( cmd, PP_BLOOM_UP, level, usedW, usedH, 8, &bp, sizeof( bp ) );
 	}
 
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: god rays, added by the tone map
+	// god rays, added by the tone map
 	if ( vkpp.useShafts ) {
 		VK_Post_Dispatch( cmd, PP_SHAFT_MASK, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
 		VK_Post_Dispatch( cmd, PP_SHAFTS, 0, hp.halfSize[0], hp.halfSize[1], 8, &hp, sizeof( hp ) );
 	}
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	// tone map
 	{
 		int texW, texH, usedW, usedH;
 		VK_Post_BloomLevel( 0, &texW, &texH, &usedW, &usedH );
-		// Code Modification - Vulkan Renderer DOF God Rays Edge AA: + the god ray texture's scale
+		// + the god ray texture's scale
 		float tp[8] = { (float)usedW / texW, (float)usedH / texH, 1.0f / texW, 1.0f / texH,
 			hp.halfScale[0], hp.halfScale[1], hp.halfTexel[0], hp.halfTexel[1] };
-		// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 		// variant 1 reads the up chain, 0 the first downsample (a one level chain, or no bloom)
 		VK_Post_Dispatch( cmd, PP_TONEMAP, bloomLevels > 1 ? 1 : 0, outW, outH, 8, tp, sizeof( tp ) );
 	}
 
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: edge anti-aliasing of the tone mapped image
+	// edge anti-aliasing of the tone mapped image
 	if ( vkpp.useEdgeAA ) {
 		VK_Post_Dispatch( cmd, PP_EDGE_AA, 0, outW, outH, 8 );
 	}
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 
 	// final: sharpen, grain, dither into the view's area of the window framebuffer
 	if ( !vkpp.finalPipeline || vkpp.finalPipelineFor != vkr.backFramebuffer.Get() ) {
@@ -1176,9 +1082,8 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	}
 	nvrhi::BindingSetDesc fdesc;
 	fdesc.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkpp.constants ) );
-	// Code Modification - Vulkan Renderer DOF God Rays Edge AA: the edge AA output when it ran
+	// the edge AA output when it ran
 	fdesc.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkpp.useEdgeAA && vkpp.edgeOut ? vkpp.edgeOut : vkpp.toned ) );
-	// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA
 	if ( !vkpp.finalSet || vkpp.finalSetDesc != fdesc ) {
 		vkpp.finalSet = vkr.device->createBindingSet( fdesc, vkpp.finalLayout );
 		vkpp.finalSetDesc = fdesc;
@@ -1201,4 +1106,3 @@ void VK_Post_Resolve( nvrhi::ICommandList *cmd, const viewDef_t *view, bool lit 
 	vkpp.prevJitter[1] = vkpp.jitter[1];
 }
 
-// End of Code Modification - Vulkan Renderer Stage 9 /////////////////////////////////////////////////

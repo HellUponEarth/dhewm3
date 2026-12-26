@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Depth Reuse: the visibility buffer's depth into the view's depth buffer, so that walls, props and
+// the visibility buffer's depth into the view's depth buffer, so that walls, props and
 // monsters aren't rasterized a second time for the passes that follow (smoke, glass, decals, particles).
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -47,4 +47,3 @@ void main() {
 	}
 	gl_FragDepth = d;
 }
-// End of Code Modification - Depth Reuse

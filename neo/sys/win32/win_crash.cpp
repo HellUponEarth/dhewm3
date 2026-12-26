@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. Catches crashes and writes the reports, see
+// Catches crashes and writes the reports, see
 // sys/crash_public.h for the design.
 //
 // First half: runs in the game, starts the watcher and turns every way to crash into a request to it.
@@ -2003,4 +2003,3 @@ bool Sys_CrashWatcherMain( void ) {
 	return true;
 }
 
-// End of Code Modification - Crash Reports

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idEventDef names an event and its arguments, idEvent is one waiting in the queue. idEvent::ServiceEvents runs those
+	whose time has come, once per tic.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "script/Script_Program.h"
 #include "Entity.h"
@@ -170,15 +179,6 @@ idEventDef::NumEventCommands
 */
 int	idEventDef::NumEventCommands( void ) {
 	return numEventDefs;
-}
-
-/*
-================
-idEventDef::GetEventCommand
-================
-*/
-const idEventDef *idEventDef::GetEventCommand( int eventnum ) {
-	return eventDefList[ eventnum ];
 }
 
 /*

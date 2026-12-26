@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: instance and cluster culling of the two phase occlusion culling.
+// instance and cluster culling of the two phase occlusion culling.
 // One workgroup per instance; its threads walk the instance's clusters.
 //  phase 0: instances visible last frame -> their frustum / cone visible clusters (no occlusion test)
 //  phase 1: every instance against the HZB of the phase 0 depth; the result is its visibility for the
@@ -13,7 +13,7 @@ layout( local_size_x = 64 ) in;
 
 layout( std430, set = 0, binding = 3 ) readonly buffer PrevVisible { uint prevVisible[]; };
 layout( set = 0, binding = 4 ) uniform texture2D hzb;
-layout( std430, set = 0, binding = 5 ) readonly buffer Posed { PosedBounds posedBounds[]; };	// Code Modification - Posed Clusters
+layout( std430, set = 0, binding = 5 ) readonly buffer Posed { PosedBounds posedBounds[]; };
 
 layout( std430, set = 0, binding = 384 ) buffer Clusters { Cluster clusters[]; };
 layout( std430, set = 0, binding = 385 ) buffer Counters { uint counters[]; };
@@ -27,14 +27,13 @@ layout( push_constant ) uniform CullParms {
 
 shared bool sharedDraw;
 
-// Code Modification - Cluster LOD: true while a version of a piece is off by no more than the allowed pixels. The error
+// true while a version of a piece is off by no more than the allowed pixels. The error
 // is seen from the nearest point of the sphere, and the sphere and error of a coarser version always contain those of the finer
 // ones, so every cluster of a piece comes to the same answer and exactly one version is drawn, without cracks.
 bool FineEnough( vec4 sphere, float error, const vec4 rows[3], float scale ) {
 	float dist = distance( TransformPoint( rows, sphere.xyz ), view.viewOrigin.xyz ) - sphere.w * scale;
 	return error * scale * view.lodParms.x <= max( dist, 1.0 );
 }
-// End of Code Modification - Cluster LOD
 
 void Append( uint instanceIndex, uint cluster, bool alpha ) {
 	uint list = alpha ? 1u : 0u;
@@ -50,15 +49,14 @@ void main() {
 		return;
 	}
 	Instance inst = instances[instanceIndex];
-	// Code Modification - Vulkan Renderer Stage 4: decal instances are drawn by the decal pass
+	// decal instances are drawn by the decal pass
 	if ( ( inst.flags & INSTANCE_VISBUFFER ) == 0u ) {
-		// Code Modification - Vulkan Renderer Stage 6: views without history leave the visibility alone
+		// views without history leave the visibility alone
 		if ( gl_LocalInvocationIndex == 0u && ( view.counts.w & VIS_FLAG_NO_HISTORY ) == 0u ) {
 			nextVisible[inst.persistentId] = 0u;
 		}
 		return;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 4
 	Geometry geo = geometries[inst.geometry];
 	bool alpha = ( inst.flags & INSTANCE_PERFORATED ) != 0u;
 	bool always = ( inst.flags & ( INSTANCE_WEAPON | INSTANCE_MODEL_HACK ) ) != 0u;
@@ -88,16 +86,14 @@ void main() {
 	bool linear = ( geo.flags & GEOMETRY_LINEAR ) != 0u;
 	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
 	float scale = InstanceScale( inst.model );
-	// Code Modification - Cluster LOD: the full mesh comes first in the list
+	// the full mesh comes first in the list
 	bool clusterLod = ( geo.flags & GEOMETRY_CLUSTER_LOD ) != 0u;
 	uint numClusters = clusterLod && always ? geo.numFullMeshlets : geo.numMeshlets;
 	for ( uint c = gl_LocalInvocationIndex; c < numClusters; c += 64u ) {
-	// End of Code Modification - Cluster LOD
 		if ( linear || always ) {
 			Append( instanceIndex, c, alpha );	// no per cluster bounds (or depth hacked): draw it
 			continue;
 		}
-		// Code Modification - Posed Clusters
 		if ( ( geo.flags & GEOMETRY_POSED_CLUSTERS ) != 0u ) {
 			PosedBounds b = posedBounds[geo.firstBounds + c];
 			vec3 at = TransformPoint( inst.model, b.sphere.xyz );
@@ -119,14 +115,12 @@ void main() {
 			Append( instanceIndex, c, alpha );
 			continue;
 		}
-		// End of Code Modification - Posed Clusters
 		Meshlet m = meshlets[geo.firstMeshlet + c];
-		// Code Modification - Cluster LOD: draw the coarsest version that is still fine enough
+		// draw the coarsest version that is still fine enough
 		if ( clusterLod && ( ( m.lodError >= 0.0 && !FineEnough( m.lodSphere, m.lodError, inst.model, scale ) ) ||
 				FineEnough( m.parentSphere, m.parentError, inst.model, scale ) ) ) {
 			continue;
 		}
-		// End of Code Modification - Cluster LOD
 		vec3 center = TransformPoint( inst.model, m.sphere.xyz );
 		float radius = m.sphere.w * scale;
 		if ( !BoxInFrustum( center, vec3( radius ) ) ) {
@@ -149,4 +143,3 @@ void main() {
 		Append( instanceIndex, c, alpha );
 	}
 }
-// End of Code Modification - Vulkan Renderer

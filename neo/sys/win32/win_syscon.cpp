@@ -26,12 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The separate console window, seen at startup, on fatal errors and by the dedicated server.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "framework/Common.h"
 #include "framework/KeyInput.h"
 #include "framework/EditField.h"
-#include "sys/win32/rc/AFEditor_resource.h"
 #include "sys/win32/rc/doom_resource.h"
 
 #include "sys/win32/win_local.h"
@@ -268,7 +275,6 @@ LONG WINAPI InputLineWndProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
 			s_wcd.consoleField.AutoComplete();
 
 			SetWindowText( s_wcd.hwndInputLine, s_wcd.consoleField.GetBuffer() );
-			//s_wcd.consoleField.SetWidthInChars( strlen( s_wcd.consoleField.GetBuffer() ) );
 			SendMessage( s_wcd.hwndInputLine, EM_SETSEL, s_wcd.consoleField.GetCursor(), s_wcd.consoleField.GetCursor() );
 
 			return 0;
@@ -328,8 +334,6 @@ void Sys_CreateConsole( void ) {
 
 	s_wcd.windowWidth = rect.right - rect.left + 1;
 	s_wcd.windowHeight = rect.bottom - rect.top + 1;
-
-	//s_wcd.hbmLogo = LoadBitmap( win32.hInstance, MAKEINTRESOURCE( IDB_BITMAP_LOGO) );
 
 	s_wcd.hWnd = CreateWindowEx( 0,
 							   DEDCLASS,

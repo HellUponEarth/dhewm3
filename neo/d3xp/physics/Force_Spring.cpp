@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A spring with damping between two bodies.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "physics/Physics.h"
 #include "gamesys/SaveGame.h"

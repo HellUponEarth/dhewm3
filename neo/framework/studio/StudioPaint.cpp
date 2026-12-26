@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Studio Editor (whole file)
 // Studio stage 4: the paint volume of blend materials (Doom Eternal style layered materials).
 // Brush faces have four corners and keep no vertex colors through dmap, so the weights are painted
 // into world space cells instead (see renderer/BlendLayers.h and tr_blendlayers.cpp). Nothing here
@@ -280,4 +279,3 @@ void studioPaint::ClearUndo( void ) {
 	undo.Clear();
 	redo.Clear();
 }
-// End of Code Modification - Studio Editor

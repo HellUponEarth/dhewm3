@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: turns the cluster counters into the mesh shader dispatches of one
+// turns the cluster counters into the mesh shader dispatches of one
 // phase. The workgroup count is split over x and y because x is only guaranteed up to 65535.
 // args: [phase * 2 + list] = ( x, y, 1 ); after phase 0 the totals are kept as the phase 0 counts.
 #extension GL_GOOGLE_include_directive : require
@@ -31,4 +31,3 @@ void main() {
 		args[slot + 2u] = 1u;
 	}
 }
-// End of Code Modification - Vulkan Renderer

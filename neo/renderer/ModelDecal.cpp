@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelDecal: bullet holes, scorch marks and blood on walls and other things that don't move. A decal is a copy of
+	the triangles under it, clipped to the picture. Monsters get idRenderModelOverlay instead.
+
+	Making one:				CreateProjectionInfo, then CreateDecal goes through the model's triangles
+	Look and fading:		decalInfo in the material; UpdateFade, RemoveFadedDecals
+	Drawing:				AddDecalDrawSurfs. With r_keepDecals 1 decals that don't change stay in the vertex cache
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/VertexCache.h"
 #include "renderer/tr_local.h"

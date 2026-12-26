@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Effects: public interface of the clean-room effect runtime. It is our
+// public interface of the clean-room effect runtime. It is our
 // own interface, not Raven's: a game DLL reaches it through the engine extension registry
 // (Com_GetEngineExtension( FX_SYSTEM_EXTENSION, FX_SYSTEM_VERSION )), and a ported game adapts its
 // own effect calls to it. The runtime only exists under the Quake 4 game profile.
@@ -101,4 +101,3 @@ void						FX_Shutdown( void );
 
 #endif /* !__EFFECTSYSTEM_H__ */
 
-// End of Code Modification - Quake 4 Effects

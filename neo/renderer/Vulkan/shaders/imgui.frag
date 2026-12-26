@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: Dear ImGui (textures come from the bindless table).
+// Dear ImGui (textures come from the bindless table).
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_GOOGLE_include_directive : require
 #include "hdr_common.glsl"
@@ -19,10 +19,8 @@ layout( location = 0 ) out vec4 outColor;
 
 void main() {
 	outColor = inColor * texture( sampler2D( textures2D[pc.texInfo.x], samplers[pc.texInfo.y] ), inUV );
-	// Code Modification - HDR Output: menus are drawn onto the monitor's image, z = output mode, w = paper white in nits
+	// menus are drawn onto the monitor's image, z = output mode, w = paper white in nits
 	if ( pc.texInfo.z > 0 ) {
 		outColor.rgb = HdrEncode( pow( outColor.rgb, vec3( 2.2 ) ) * float( pc.texInfo.w ), float( pc.texInfo.z ) );
 	}
-	// End of Code Modification - HDR Output
 }
-// End of Code Modification - Vulkan Renderer

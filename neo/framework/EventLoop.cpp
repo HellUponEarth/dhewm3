@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Hands the system's events (keys, mouse, console text) to the session in the order they came, and can write them to a
+	journal and play them back (com_journal), which repeats a bug exactly.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/KeyInput.h"
@@ -98,37 +107,6 @@ sysEvent_t	idEventLoop::GetRealEvent( void ) {
 	}
 
 	return ev;
-}
-
-/*
-=================
-idEventLoop::PushEvent
-=================
-*/
-void idEventLoop::PushEvent( sysEvent_t *event ) {
-	sysEvent_t		*ev;
-	static			bool printedWarning;
-
-	ev = &com_pushedEvents[ com_pushedEventsHead & (MAX_PUSHED_EVENTS-1) ];
-
-	if ( com_pushedEventsHead - com_pushedEventsTail >= MAX_PUSHED_EVENTS ) {
-
-		// don't print the warning constantly, or it can give time for more...
-		if ( !printedWarning ) {
-			printedWarning = true;
-			common->Printf( "WARNING: Com_PushEvent overflow\n" );
-		}
-
-		if ( ev->evPtr ) {
-			Mem_Free( ev->evPtr );
-		}
-		com_pushedEventsTail++;
-	} else {
-		printedWarning = false;
-	}
-
-	*ev = *event;
-	com_pushedEventsHead++;
 }
 
 /*
@@ -250,22 +228,7 @@ Can be used for profiling, but will be journaled accurately
 ================
 */
 int idEventLoop::Milliseconds( void ) {
-#if 1	// FIXME!
 	return Sys_Milliseconds() - initialTimeOffset;
-#else
-	sysEvent_t	ev;
-
-	// get events and push them until we get a null event with the current time
-	do {
-
-		ev = Com_GetRealEvent();
-		if ( ev.evType != SE_NONE ) {
-			Com_PushEvent( &ev );
-		}
-	} while ( ev.evType != SE_NONE );
-
-	return ev.evTime;
-#endif
 }
 
 /*

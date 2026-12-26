@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 7: rays into the scene for GI (probe rays, the per pixel final
+// rays into the scene for GI (probe rays, the per pixel final
 // gather): the closest hit (alpha tested casters run their alpha test), the hit surface's position,
 // normal, albedo and emissive from the scene buffers and its surface record, and the world radiance
 // cache's find / insert / request. Needs gi_common.glsl and rt_shadow.glsl first.
@@ -13,23 +13,22 @@ layout( std430, set = 0, binding = 388 ) buffer CacheCounter { uint cacheCounter
 const uint RT_MASK_GI			= 3u;		// shadow casters outside the view and the view's surfaces
 const float GI_ALBEDO_LOD		= 4.0;		// texture level for hit albedo: close to the average, cheap
 
-// Code Modification - Lumen GI: set by a shader before TraceScene for sharper hits (reflections): the ray's width per unit of
+// set by a shader before TraceScene for sharper hits (reflections): the ray's width per unit of
 // length picks the texture level then, instead of the averaging GI_ALBEDO_LOD. And casters outside the view.
 float giRayCone					= -1.0;
 uint giMoreMask					= 0u;
-// End of Code Modification - Lumen GI
 
 struct SceneHit {
 	vec3	position;
 	vec3	normal;		// geometric, facing the ray
-	vec3	albedo;		// Code Modification - Linear Light: linear, as the emissive
+	vec3	albedo;		// linear, as the emissive
 	vec3	emissive;
 	float	t;
-	float	mirror;		// Code Modification - Glowing Screens: a screen lights the room more than its reflection shows
+	float	mirror;		// a screen lights the room more than its reflection shows
 	bool	backFace;	// the ray hit a one sided surface from behind
 };
 
-// Code Modification - Late Textures: what SceneHitTextures() needs of a hit to look up its color afterwards
+// what SceneHitTextures() needs of a hit to look up its color afterwards
 struct SceneHitSource {
 	uvec3	vertices;
 	vec2	bary;
@@ -37,7 +36,6 @@ struct SceneHitSource {
 	float	area;			// twice the triangle's
 	bool	dynamicPool;
 };
-// End of Code Modification - Late Textures
 
 vec4 SampleLod( uint code, vec2 uv, float lod ) {
 	uint slot = code & 0xffffffu;
@@ -60,11 +58,11 @@ vec2 SceneVertexST( bool dynamicPool, uint v ) {
 	return dynamicPool ? vec2( dynamicVertices[f], dynamicVertices[f + 1u] ) : vec2( staticVertices[f], staticVertices[f + 1u] );
 }
 
-// Code Modification - Late Textures: TraceScene in two halves. This one finds the place and the normal of the hit, all that the
+// TraceScene in two halves. This one finds the place and the normal of the hit, all that the
 // radiance cache needs to find its light; SceneHitTextures() adds albedo and emissive.
 bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out SceneHitSource source ) {
 	rayQueryEXT q;
-	// Code Modification - Lumen GI: the mask is a constant (RT_MASK_GI with r_vkGIMode 0)
+	// the mask is a constant (RT_MASK_GI with r_vkGIMode 0)
 	rayQueryInitializeEXT( q, tlas, RT_CLOSEST_HIT_FLAGS, gc.cacheParams3.z | giMoreMask, origin, 0.0, dir, tMax );
 	while ( rayQueryProceedEXT( q ) ) {
 		if ( rayQueryGetIntersectionTypeEXT( q, false ) == gl_RayQueryCandidateIntersectionTriangleEXT && CandidateBlocks( q ) ) {
@@ -83,9 +81,8 @@ bool TraceSceneSurface( vec3 origin, vec3 dir, float tMax, out SceneHit hit, out
 	hit.emissive = vec3( 0.0 );
 	hit.position = origin + dir * hit.t;
 
-	// Code Modification - Vulkan Renderer Validation Fix: read the instance in place. A local copy of the buffer's struct keeps its
+	// read the instance in place. A local copy of the buffer's struct keeps its
 	// explicit layout decorations, which current spirv-val rejects for Function variables.
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	Geometry geo = geometries[instances[instanceIndex].geometry];
 	bool dynamicPool = ( geo.flags & GEOMETRY_DYNAMIC ) != 0u;
 	uint first = geo.firstIndex + prim * 3u;
@@ -121,18 +118,16 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	vec2 bary = source.bary;
 	float len = source.area;
 	bool dynamicPool = source.dynamicPool;
-// End of Code Modification - Late Textures
 	vec3 w = vec3( 1.0 - bary.x - bary.y, bary.x, bary.y );
 	vec2 st = SceneVertexST( dynamicPool, vi.x ) * w.x + SceneVertexST( dynamicPool, vi.y ) * w.y + SceneVertexST( dynamicPool, vi.z ) * w.z;
 	Surface s = surfaces[instanceIndex];
 	if ( ( s.flags == 0u && s.diffuseTexture == 0u ) || ( ( s.flags & SURFACE_RT_ONLY ) != 0u
-		&& ( gc.cacheParams3.y & GIF_WORLD ) == 0u ) ) {	// Code Modification - Glass Reflections: + the flag; Lumen GI: + GIF_WORLD
+		&& ( gc.cacheParams3.y & GIF_WORLD ) == 0u ) ) {	// + the flag; Lumen GI: + GIF_WORLD
 		// ray tracing only casters carry no surface record: a neutral grey
-		hit.albedo = ToLinear( vec3( 0.5 ) );	// Code Modification - Linear Light
+		hit.albedo = ToLinear( vec3( 0.5 ) );
 		hit.emissive = vec3( 0.0 );
 		return;
 	}
-	// Code Modification - Lumen GI
 	float lod = GI_ALBEDO_LOD;
 	if ( giRayCone >= 0.0 && s.diffuseTexture != 0u ) {
 		vec2 a = SceneVertexST( dynamicPool, vi.x ), b = SceneVertexST( dynamicPool, vi.y ), c = SceneVertexST( dynamicPool, vi.z );
@@ -142,18 +137,17 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 		lod = 0.5 * log2( max( texels, 1e-6 ) / max( len, 1e-6 ) ) + log2( max( width, 1e-3 ) );
 		lod = clamp( lod, 0.0, 12.0 );
 	}
-	// End of Code Modification - Lumen GI
-	hit.mirror = ( s.flags & SURFACE_SCREEN ) != 0u ? s.emissiveColor.a : 1.0;	// Code Modification - Glowing Screens
+	hit.mirror = ( s.flags & SURFACE_SCREEN ) != 0u ? s.emissiveColor.a : 1.0;
 	hit.albedo = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_LIT ) != 0u ) {
-		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );	// Code Modification - Linear Light
+		hit.albedo = ToLinear( SampleLod( s.diffuseTexture, TransformSTRows( s.diffuseMatrix, st ), lod ).rgb * s.diffuseColor.rgb );
 		if ( ( s.flags & SURFACE_PBR ) != 0u && s.metalness > 0.0 ) {
 			hit.albedo *= 1.0 - s.metalness;	// metals reflect, they don't scatter diffusely
 		}
 	}
 	hit.emissive = vec3( 0.0 );
 	if ( ( s.flags & SURFACE_EMISSIVE ) != 0u ) {
-		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );	// Code Modification - Linear Light
+		hit.emissive = ToLinear( SampleLod( s.emissiveTexture, TransformSTRows( s.emissiveMatrix, st ), lod ).rgb * s.emissiveColor.rgb );
 	}
 	if ( ( gc.decals.x | gc.decals.y ) != 0u ) {
 		DecalsAtHit( instanceIndex, vi, SceneVertexPosition( dynamicPool, vi.x ), SceneVertexPosition( dynamicPool, vi.y ),
@@ -161,7 +155,6 @@ void SceneHitTextures( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	}
 }
 
-// Code Modification - Late Textures
 bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	SceneHitSource source;
 	if ( !TraceSceneSurface( origin, dir, tMax, hit, source ) ) {
@@ -170,9 +163,8 @@ bool TraceScene( vec3 origin, vec3 dir, float tMax, out SceneHit hit ) {
 	SceneHitTextures( source, dir, hit );
 	return true;
 }
-// End of Code Modification - Late Textures
 
-// Code Modification - Glowing Screens: is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
+// is there a monitor's picture where a screen space ray ended? The G-buffer and the lit
 // image hold the dark glass under it, the picture is drawn at the end of the frame: such a ray has to go on in the world.
 // Costs one ray of a few units per screen space hit, only while there are monitors around.
 bool ScreenGlowsAt( vec3 origin, vec3 dir, float t ) {
@@ -186,9 +178,8 @@ bool ScreenGlowsAt( vec3 origin, vec3 dir, float t ) {
 	return rayQueryGetIntersectionTypeEXT( q, true ) != gl_RayQueryCommittedIntersectionNoneEXT
 		&& ( surfaces[rayQueryGetIntersectionInstanceCustomIndexEXT( q, true )].flags & SURFACE_SCREEN ) != 0u;
 }
-// End of Code Modification - Glowing Screens
 
-// Code Modification - Linear Light: stored in display values: 8 bits of a linear color would lose the dark ones
+// stored in display values: 8 bits of a linear color would lose the dark ones
 uint PackAlbedo( vec3 c ) {
 	return packUnorm4x8( vec4( clamp( ToDisplay( c ), 0.0, 1.0 ), 1.0 ) );
 }
@@ -196,12 +187,11 @@ uint PackAlbedo( vec3 c ) {
 vec3 UnpackAlbedo( uint c ) {
 	return ToLinear( unpackUnorm4x8( c ).rgb );
 }
-// End of Code Modification - Linear Light
 
 // the cache entry of a surface sample: found, inserted (the bucket's free or least recently used slot), or
 // ~0u when the bucket changed under us. The entry is marked used this frame and put on the shading list
 // when it has no radiance yet or its radiance is older than cacheParams.w frames.
-// Code Modification - Glass Reflections: the search by key, shared with the entries of the glass rays
+// the search by key, shared with the entries of the glass rays
 uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, vec3 albedo, vec3 emissive, uint mirrored ) {
 	uint frame = gc.cacheParams.z;
 	uint index = ~0u;
@@ -255,11 +245,11 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 		cacheEntries[index].radiance = vec4( 0.0 );
 		cacheEntries[index].lastShaded = GI_NEVER;
 		cacheEntries[index].requested = 0u;
-		cacheEntries[index].mirrored = mirrored;	// Code Modification - Glass Reflections
+		cacheEntries[index].mirrored = mirrored;
 	}
 	cacheEntries[index].lastUsed = frame;
 	uint shaded = inserted ? GI_NEVER : cacheEntries[index].lastShaded;
-	// Code Modification - Lumen GI: next to a changing light every other frame instead of every cacheParams.w
+	// next to a changing light every other frame instead of every cacheParams.w
 	uint reshade = gc.cacheParams.w;
 	bool refresh = ( gc.cacheParams3.y & GIF_REFRESH ) != 0u;
 	if ( refresh && shaded != GI_NEVER && frame - shaded >= 2u && frame - shaded < reshade && NearChangedLight( p ) ) {
@@ -276,7 +266,6 @@ uint CacheFindOrInsertKey( uint key, uint bucket, float size, vec3 p, vec3 n, ve
 				cacheEntries[index].emissiveRG = packHalf2x16( newEmissive.rg );
 				cacheEntries[index].emissiveB = packHalf2x16( vec2( newEmissive.b, 0.0 ) );
 			}
-	// End of Code Modification - Lumen GI
 			uint at = atomicAdd( cacheCounter[0], 1u );
 			if ( at < gc.cacheParams.y ) {
 				cacheRequests[at] = index;
@@ -292,9 +281,8 @@ uint CacheFindOrInsert( vec3 p, vec3 n, vec3 albedo, vec3 emissive ) {
 	CacheCell( p, n, key, bucket, size );
 	return CacheFindOrInsertKey( key, bucket, size, p, n, albedo, emissive, 0u );
 }
-// End of Code Modification - Glass Reflections
 
-// Code Modification - Late Textures: the entry of a surface sample if it has light that isn't due for a refresh, ~0u otherwise.
+// the entry of a surface sample if it has light that isn't due for a refresh, ~0u otherwise.
 // CacheFindOrInsert() would return the same one and not look at the colors it was given, so with r_vkGILateTextures
 // nobody has to fetch them. In a due cell the first ray of the frame brings them, the others find it requested.
 uint CacheFindReady( vec3 p, vec3 n ) {
@@ -335,7 +323,6 @@ uint CacheForHit( SceneHitSource source, vec3 dir, inout SceneHit hit ) {
 	}
 	return index;
 }
-// End of Code Modification - Late Textures
 
 // radiance leaving a hit towards the ray: the cache's when it has been shaded, else its emissive only
 vec3 CacheRadiance( uint index, out bool shaded ) {
@@ -343,7 +330,7 @@ vec3 CacheRadiance( uint index, out bool shaded ) {
 	return shaded ? cacheEntries[index].radiance.rgb : vec3( 0.0 );
 }
 
-// Code Modification - Lumen GI: an entry near p that has light, or index when there is none: a random step of up to half a
+// an entry near p that has light, or index when there is none: a random step of up to half a
 // cell blends the cells into each other over the frames instead of showing them as squares
 uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random ) {
 	if ( index == ~0u ) {
@@ -362,7 +349,7 @@ uint CacheNeighbor( uint index, vec3 p, vec3 n, vec2 random ) {
 	return index;
 }
 
-// Code Modification - Lumen GI: the same light on the texture as it is at the hit: an entry holds one color for its whole
+// the same light on the texture as it is at the hit: an entry holds one color for its whole
 // cell, which is what bounce light needs, but in a mirror the pattern of the wall was missing
 vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded ) {
 	vec3 radiance = CacheRadiance( index, shaded );
@@ -374,7 +361,6 @@ vec3 CacheRadianceSharp( uint index, SceneHit hit, out bool shaded ) {
 	}
 	return radiance;
 }
-// End of Code Modification - Lumen GI
 
 // cosine weighted direction around n from two uniform numbers
 vec3 CosineDirection( vec3 n, vec2 u ) {
@@ -384,4 +370,3 @@ vec3 CosineDirection( vec3 n, vec2 u ) {
 	vec3 b = cross( n, t );
 	return normalize( t * ( r * cos( phi ) ) + b * ( r * sin( phi ) ) + n * sqrt( max( 1.0 - u.x, 0.0 ) ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

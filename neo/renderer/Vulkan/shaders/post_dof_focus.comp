@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: auto focus of the depth of field. One group
+// auto focus of the depth of field. One group
 // samples an 8x8 grid in the middle 6% of the view (what the crosshair is on), skips the view weapon and the
 // void, and averages the samples' 1 / distance (a lens focuses in diopters, so a far wall behind a close
 // edge doesn't pull the focus to the middle). The focus then moves there over time like an eye.
@@ -42,4 +42,3 @@ void main() {
 		focusState = vec4( prev > 0.0 ? prev + ( target - prev ) * pc.dof2.w : target, target, 0.0, 0.0 );
 	}
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

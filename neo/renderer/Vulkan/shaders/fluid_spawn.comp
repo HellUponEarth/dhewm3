@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: fresh drops, thrown by the processor (Sim::Spawn), go behind the others
+// fresh drops, thrown by the processor (Sim::Spawn), go behind the others
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
@@ -11,4 +11,3 @@ void main() {
 		drops[at] = newDrops[i];
 	}
 }
-// End of Code Modification - GPU Blood Fluid

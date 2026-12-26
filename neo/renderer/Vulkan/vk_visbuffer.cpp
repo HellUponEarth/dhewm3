@@ -22,14 +22,13 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 // Visibility buffer: two phase GPU-driven occlusion culling and the mesh shader raster. See
 // "Visibility buffer" in vk_local.h for the pass order.
 //
-// Why a visibility buffer: the old renderer shades every surface once per light (and the clustered
-// forward path once per pixel per surface drawn). Here geometry is rasterized once into depth and a
-// 32 bit ID; materials and lighting later run once per pixel in compute, so their cost no longer grows
-// with overdraw or triangle count.
+// Why a visibility buffer: drawing every surface with every light costs more with each surface that
+// covers another, and with each triangle. Here geometry is rasterized once into depth and a
+// 32 bit ID; materials and lighting later run once per pixel in compute, so their cost only depends
+// on the resolution.
 //
 // Why two phases: the occlusion test needs a depth buffer of this frame. What was visible last frame is
 // almost always still visible, so it is drawn first without testing; its depth (as an HZB) then culls
@@ -47,10 +46,8 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Cheaper Camera Views
 idCVar r_vkSubviewScissor( "r_vkSubviewScissor", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"Vulkan renderer: draw and light only the part of a mirror's view that the mirror shows" );
-// End of Code Modification - Cheaper Camera Views
 idCVar r_vkMaxClusters( "r_vkMaxClusters", "1048576", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"Vulkan renderer: clusters the visibility buffer can draw per frame and list (opaque, alpha tested); "
 	"more are dropped", 65536, 16777215 );
@@ -79,13 +76,11 @@ typedef struct {
 	uint32_t	pad[3];
 } vkVisDebugParms_t;
 
-// Code Modification - Depth Reuse
 typedef struct {
 	int32_t		viewport[4];
 	int32_t		renderSize[2];
 	int32_t		pad[2];
 } vkVisDepthParms_t;
-// End of Code Modification - Depth Reuse
 
 static struct {
 	bool							initialized;
@@ -99,13 +94,11 @@ static struct {
 	nvrhi::MeshletPipelineHandle	meshPipeline, alphaPipeline;
 	nvrhi::GraphicsPipelineHandle	debugPipeline;
 	nvrhi::IFramebuffer *			debugPipelineFor;
-	// Code Modification - Depth Reuse
 	nvrhi::ShaderHandle				depthPS;
 	nvrhi::BindingLayoutHandle		depthLayout;
 	nvrhi::BindingSetHandle			depthSet;
 	nvrhi::GraphicsPipelineHandle	depthPipeline;
 	nvrhi::IFramebuffer *			depthPipelineFor;
-	// End of Code Modification - Depth Reuse
 
 	// resources
 	nvrhi::BufferHandle				viewConstants;
@@ -141,7 +134,7 @@ static struct {
 	bool							havePrevViewProj;
 	int								renderWidth, renderHeight;
 	int								hzbWidth, hzbHeight, hzbLevels;
-	nvrhi::Rect						scissor;			// Code Modification - Cheaper Camera Views: the part of the render size that is drawn
+	nvrhi::Rect						scissor;			// the part of the render size that is drawn
 	int								viewportRect[4];	// of the last view, top down in the window framebuffer
 	bool							haveView;
 } vkv;
@@ -154,55 +147,27 @@ static struct {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_LoadShader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
-}
-
-static nvrhi::BindingLayoutDesc VK_LayoutDesc( nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	return desc;
-}
-
-static nvrhi::BufferHandle VK_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride, bool uav, nvrhi::ResourceStates state ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = uav;
-	desc.canHaveRawViews = true;
-	desc.initialState = state;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 void VK_VisBuffer_Init( void ) {
 	memset( vkv.setKey, 0, sizeof( vkv.setKey ) );
-	vkv.cullCS = VK_LoadShader( "cluster_cull.comp", nvrhi::ShaderType::Compute );
-	vkv.argsCS = VK_LoadShader( "vis_args.comp", nvrhi::ShaderType::Compute );
-	vkv.hzbCS = VK_LoadShader( "hzb_build.comp", nvrhi::ShaderType::Compute );
+	vkv.cullCS = VK_LoadShader( "cluster_cull.comp" );
+	vkv.argsCS = VK_LoadShader( "vis_args.comp" );
+	vkv.hzbCS = VK_LoadShader( "hzb_build.comp" );
 	vkv.meshMS = VK_LoadShader( "visbuffer.mesh", nvrhi::ShaderType::Mesh );
 	vkv.meshPS = VK_LoadShader( "visbuffer.frag", nvrhi::ShaderType::Pixel );
 	vkv.alphaMS = VK_LoadShader( "visbuffer_alpha.mesh", nvrhi::ShaderType::Mesh );
 	vkv.alphaPS = VK_LoadShader( "visbuffer_alpha.frag", nvrhi::ShaderType::Pixel );
 	vkv.debugVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkv.debugPS = VK_LoadShader( "visdebug.frag", nvrhi::ShaderType::Pixel );
-	vkv.depthPS = VK_LoadShader( "depth_from_visbuffer.frag", nvrhi::ShaderType::Pixel );	// Code Modification - Depth Reuse
+	vkv.depthPS = VK_LoadShader( "depth_from_visbuffer.frag", nvrhi::ShaderType::Pixel );
 
 	// culling: view, scene tables, last frame visibility, HZB; cluster lists, counters, next visibility
-	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc cull = VK_LayoutDesc();
 	cull.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 1 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 2 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 3 ) );
-	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 5 ) );	// Code Modification - Posed Clusters
+	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 5 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 4 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	cull.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
@@ -210,7 +175,7 @@ void VK_VisBuffer_Init( void ) {
 	cull.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.cullLayout = vkr.device->createBindingLayout( cull );
 
-	nvrhi::BindingLayoutDesc args = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc args = VK_LayoutDesc();
 	args.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	args.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 1 ) );
@@ -227,7 +192,7 @@ void VK_VisBuffer_Init( void ) {
 	mesh.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshLayout = vkr.device->createBindingLayout( mesh );
 
-	nvrhi::BindingLayoutDesc hzb = VK_LayoutDesc( nvrhi::ShaderType::Compute );
+	nvrhi::BindingLayoutDesc hzb = VK_LayoutDesc();
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 0 ) );
 	hzb.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	hzb.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkHzbParms_t ) ) );
@@ -240,7 +205,6 @@ void VK_VisBuffer_Init( void ) {
 	debug.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugLayout = vkr.device->createBindingLayout( debug );
 
-	// Code Modification - Depth Reuse
 	nvrhi::BindingLayoutDesc depthCopy = VK_LayoutDesc( nvrhi::ShaderType::All );
 	depthCopy.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	depthCopy.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 9 ) );
@@ -248,47 +212,16 @@ void VK_VisBuffer_Init( void ) {
 	depthCopy.addItem( nvrhi::BindingLayoutItem::Texture_SRV( 12 ) );
 	depthCopy.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDepthParms_t ) ) );
 	vkv.depthLayout = vkr.device->createBindingLayout( depthCopy );
-	// End of Code Modification - Depth Reuse
 
-	if ( vkv.cullCS ) {
-		vkv.cullPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.cullCS ).addBindingLayout( vkv.cullLayout ) );
-	}
-	if ( vkv.argsCS ) {
-		vkv.argsPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.argsCS ).addBindingLayout( vkv.argsLayout ) );
-	}
-	if ( vkv.hzbCS ) {
-		vkv.hzbPipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vkv.hzbCS ).addBindingLayout( vkv.hzbLayout ) );
-	}
+	vkv.cullPipeline = VK_CreateComputePipeline( vkv.cullCS, vkv.cullLayout );
+	vkv.argsPipeline = VK_CreateComputePipeline( vkv.argsCS, vkv.argsLayout );
+	vkv.hzbPipeline = VK_CreateComputePipeline( vkv.hzbCS, vkv.hzbLayout );
 
-	{
-		nvrhi::BufferDesc desc;
-		desc.byteSize = sizeof( vkViewConstants_t );
-		desc.isConstantBuffer = true;
-		desc.debugName = "vis view constants";
-		desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-		desc.keepInitialState = true;
-		vkv.viewConstants = vkr.device->createBuffer( desc );
-	}
-	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true, nvrhi::ResourceStates::ShaderResource );
-	{
-		nvrhi::BufferDesc desc;
-		desc.byteSize = 4 * 3 * sizeof( uint32_t );
-		desc.structStride = sizeof( uint32_t );
-		desc.canHaveUAVs = true;
-		desc.isDrawIndirectArgs = true;
-		desc.debugName = "vis mesh dispatch args";
-		desc.initialState = nvrhi::ResourceStates::IndirectArgument;
-		desc.keepInitialState = true;
-		vkv.args = vkr.device->createBuffer( desc );
-	}
+	vkv.viewConstants = VK_CreateConstants( "vis view constants", sizeof( vkViewConstants_t ) );
+	vkv.counters = VK_CreateBuffer( "vis counters", VK_NUM_COUNTERS * sizeof( uint32_t ), sizeof( uint32_t ), true );
+	vkv.args = VK_CreateIndirectArgs( "vis mesh dispatch args", 4 * 3 * sizeof( uint32_t ), nvrhi::ResourceStates::IndirectArgument );
 	for ( int i = 0; i < VK_MAX_FRAMES; i++ ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = VK_NUM_COUNTERS * sizeof( uint32_t );
-		desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-		desc.debugName = "vis counters readback";
-		desc.initialState = nvrhi::ResourceStates::CopyDest;
-		desc.keepInitialState = true;
-		vkv.readback[i] = vkr.device->createBuffer( desc );
+		vkv.readback[i] = VK_CreateReadback( "vis counters readback", VK_NUM_COUNTERS * sizeof( uint32_t ) );
 		vkv.readbackPending[i] = false;
 	}
 	vkv.clusterCapacity = 0;
@@ -298,7 +231,7 @@ void VK_VisBuffer_Init( void ) {
 	vkv.havePrevViewProj = false;
 	vkv.haveView = false;
 	vkv.debugPipelineFor = NULL;
-	vkv.depthPipelineFor = NULL;	// Code Modification - Depth Reuse
+	vkv.depthPipelineFor = NULL;
 	vkv.initialized = vkv.cullPipeline && vkv.argsPipeline && vkv.hzbPipeline && vkv.meshMS && vkv.meshPS && vkv.alphaMS && vkv.alphaPS;
 	if ( !vkv.initialized ) {
 		common->Warning( "Vulkan: the visibility buffer pipelines couldn't be created" );
@@ -314,12 +247,10 @@ void VK_VisBuffer_Shutdown( void ) {
 	}
 	vkv.meshPipeline = vkv.alphaPipeline = nullptr;
 	vkv.debugPipeline = nullptr;
-	// Code Modification - Depth Reuse
 	vkv.depthPS = nullptr;
 	vkv.depthLayout = nullptr;
 	vkv.depthSet = nullptr;
 	vkv.depthPipeline = nullptr;
-	// End of Code Modification - Depth Reuse
 	vkv.cullPipeline = vkv.argsPipeline = vkv.hzbPipeline = nullptr;
 	vkv.cullLayout = vkv.argsLayout = vkv.meshLayout = vkv.hzbLayout = vkv.debugLayout = nullptr;
 	vkv.cullCS = vkv.argsCS = vkv.hzbCS = vkv.meshMS = vkv.meshPS = vkv.alphaMS = vkv.alphaPS = vkv.debugVS = vkv.debugPS = nullptr;
@@ -419,13 +350,13 @@ static void VK_EnsureBuffers( void ) {
 	uint32_t capacity = (uint32_t)r_vkMaxClusters.GetInteger();
 	if ( !vkv.clusters || vkv.clusterCapacity != capacity ) {
 		vkv.clusterCapacity = capacity;
-		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * 2 * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true, nvrhi::ResourceStates::ShaderResource );
+		vkv.clusters = VK_CreateBuffer( "vis clusters", (uint64_t)capacity * 2 * sizeof( vkGpuCluster_t ), sizeof( vkGpuCluster_t ), true );
 	}
 	uint32_t ids = (uint32_t)Max( 1024, VK_Scene_PersistentIdCapacity() );
 	if ( !vkv.visible[0] || ids > vkv.visibleCapacity ) {
 		vkv.visibleCapacity = ids + ids / 2;
 		for ( int i = 0; i < 2; i++ ) {
-			vkv.visible[i] = VK_CreateBuffer( "vis instance visibility", (uint64_t)vkv.visibleCapacity * sizeof( uint32_t ), sizeof( uint32_t ), true, nvrhi::ResourceStates::ShaderResource );
+			vkv.visible[i] = VK_CreateBuffer( "vis instance visibility", (uint64_t)vkv.visibleCapacity * sizeof( uint32_t ), sizeof( uint32_t ), true );
 		}
 		vkv.clearVisible = true;	// new buffers: nothing was visible
 	}
@@ -437,7 +368,7 @@ static void VK_EnsureSets( void ) {
 		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_Meshlets(), VK_Scene_MeshletVertices(), VK_Scene_MeshletTriangles(),
 		VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(),
 		vkv.clusters.Get(), vkv.visible[0].Get(), vkv.visible[1].Get(), vkv.ids.Get(), vkv.hzb.Get(), vkv.counters.Get(),
-		VK_PoseClusters_Bounds() };	// Code Modification - Posed Clusters
+		VK_PoseClusters_Bounds() };
 	if ( !memcmp( key, vkv.setKey, sizeof( key ) ) && vkv.meshSet ) {
 		return;
 	}
@@ -450,7 +381,7 @@ static void VK_EnsureSets( void ) {
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, VK_Scene_Geometries() ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 2, VK_Scene_Meshlets() ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, vkv.visible[prev] ) );
-		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 5, VK_PoseClusters_Bounds() ) );	// Code Modification - Posed Clusters
+		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 5, VK_PoseClusters_Bounds() ) );
 		cull.addItem( nvrhi::BindingSetItem::Texture_SRV( 4, vkv.hzb, nvrhi::Format::UNKNOWN, nvrhi::AllSubresources ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vkv.clusters ) );
 		cull.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 1, vkv.counters ) );
@@ -475,9 +406,7 @@ static void VK_EnsureSets( void ) {
 	for ( int i = 0; i <= 10; i++ ) {
 		mesh.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, meshBuffers[i] ) );
 	}
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		mesh.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( mesh );
 	mesh.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkPhaseParms_t ) ) );
 	vkv.meshSet = vkr.device->createBindingSet( mesh, vkv.meshLayout );
 
@@ -488,7 +417,6 @@ static void VK_EnsureSets( void ) {
 	debug.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDebugParms_t ) ) );
 	vkv.debugSet = vkr.device->createBindingSet( debug, vkv.debugLayout );
 
-	// Code Modification - Depth Reuse
 	nvrhi::BindingSetDesc depthCopy;
 	depthCopy.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, VK_Scene_Instances() ) );
 	depthCopy.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 9, vkv.clusters ) );
@@ -496,7 +424,6 @@ static void VK_EnsureSets( void ) {
 	depthCopy.addItem( nvrhi::BindingSetItem::Texture_SRV( 12, vkv.depth ) );
 	depthCopy.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkVisDepthParms_t ) ) );
 	vkv.depthSet = vkr.device->createBindingSet( depthCopy, vkv.depthLayout );
-	// End of Code Modification - Depth Reuse
 }
 
 // the HZB pass of a mip: mip 0 reads the depth buffer, every other mip the one above it
@@ -564,10 +491,9 @@ static void VK_RasterPhase( nvrhi::ICommandList *cmd, uint32_t phase ) {
 		nvrhi::MeshletState state;
 		state.pipeline = list == 0 ? vkv.meshPipeline : vkv.alphaPipeline;
 		state.framebuffer = vkv.framebuffer;
-		// Code Modification - Cheaper Camera Views: + scissor
+		// + scissor
 		state.viewport.addViewport( nvrhi::Viewport( (float)vkv.renderWidth, (float)vkv.renderHeight ) );
 		state.viewport.addScissorRect( vkv.scissor );
-		// End of Code Modification - Cheaper Camera Views
 		state.bindings = { vkv.meshSet, VK_BindlessTable() };
 		state.indirectParams = vkv.args;
 		cmd->setMeshletState( state );
@@ -631,7 +557,7 @@ static void VK_ReadStats( void ) {
 	if ( c ) {
 		vkSceneStats_t &stats = VK_Scene_MutableStats();
 		stats.visibleInstances = (int)c[4];
-		VK_Graph_AddSceneStats( (int)( c[0] + c[1] ), (int)c[4] );	// Code Modification - Benchmark
+		VK_Graph_AddSceneStats( (int)( c[0] + c[1] ), (int)c[4] );
 		if ( c[0] > vkv.clusterCapacity || c[1] > vkv.clusterCapacity ) {
 			common->DWarning( "Vulkan: %u / %u clusters requested, r_vkMaxClusters is %u", c[0], c[1], vkv.clusterCapacity );
 		}
@@ -652,14 +578,13 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	if ( !vkv.initialized || scenePass < 0 || VK_Scene_NumInstances() <= 0 ) {
 		return;
 	}
-	// Code Modification - Vulkan Renderer Stage 6: views other than the history view (subviews, GUI 3D views)
+	// views other than the history view (subviews, GUI 3D views)
 	// have no last frame of their own: they draw everything in the frustum in phase 0 (no HZB, no phase 1)
 	// and leave the visibility, the previous view projection and the statistics to the history view
 	const bool historyView = VK_Backend_IsHistoryView();
 	if ( historyView ) {
 		VK_ReadStats();
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	VK_EnsureTargets();
 	VK_EnsureBuffers();
 	if ( !vkv.initialized ) {
@@ -679,7 +604,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkv.viewportRect[2] = rect.maxX - rect.minX;
 	vkv.viewportRect[3] = rect.maxY - rect.minY;
 
-	// Code Modification - Cheaper Camera Views: a mirror's view has the size of the whole screen, but only the mirror's part of
+	// a mirror's view has the size of the whole screen, but only the mirror's part of
 	// it is seen. Pixels without a surface are skipped by the passes after this one.
 	vkv.scissor = nvrhi::Rect( vkv.renderWidth, vkv.renderHeight );
 	if ( r_vkSubviewScissor.GetBool() && view->isSubview && vp.x1 == 0 && vp.y1 == 0 && !view->scissor.IsEmpty() ) {
@@ -690,7 +615,6 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 		vkv.scissor.minY = Max( 0, idMath::FtoiFast( ( viewH - 1 - view->scissor.y2 ) * scaleY ) - margin );
 		vkv.scissor.maxY = Min( vkv.renderHeight, idMath::FtoiFast( ( viewH - view->scissor.y1 ) * scaleY ) + margin );
 	}
-	// End of Code Modification - Cheaper Camera Views
 
 	vkv.hzbWidth = Max( 1, ( vkv.renderWidth + 1 ) / 2 );
 	vkv.hzbHeight = Max( 1, ( vkv.renderHeight + 1 ) / 2 );
@@ -702,7 +626,7 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	vkViewConstants_t &c = vkv.constants;
 	memset( &c, 0, sizeof( c ) );
 	VK_ViewProjection( view, c.viewProj );
-	// Code Modification - Vulkan Renderer Stage 6: only the history view moves the previous projection on
+	// only the history view moves the previous projection on
 	if ( historyView ) {
 		memcpy( c.prevViewProj, vkv.havePrevViewProj ? vkv.prevViewProj : c.viewProj, sizeof( c.prevViewProj ) );
 		memcpy( vkv.prevViewProj, c.viewProj, sizeof( vkv.prevViewProj ) );
@@ -710,7 +634,6 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	} else {
 		memcpy( c.prevViewProj, c.viewProj, sizeof( c.prevViewProj ) );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	c.viewOrigin[0] = view->renderView.vieworg[0];
 	c.viewOrigin[1] = view->renderView.vieworg[1];
 	c.viewOrigin[2] = view->renderView.vieworg[2];
@@ -727,14 +650,14 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	c.hzbSize[0] = (float)vkv.hzbWidth;
 	c.hzbSize[1] = (float)vkv.hzbHeight;
 	c.hzbSize[2] = (float)vkv.hzbLevels;
-	c.hzbSize[3] = VK_WeaponFovScale( view );	// Code Modification - Weapon FOV
+	c.hzbSize[3] = VK_WeaponFovScale( view );
 	c.counts[0] = (uint32_t)VK_Scene_NumInstances();
 	c.counts[1] = vkv.clusterCapacity;
 	c.counts[2] = (uint32_t)vkr.frameSerial;
 	// without occlusion culling every instance counts as visible last frame: phase 0 draws all of them
 	// and phase 1 adds nothing
 	c.counts[3] = r_vkOcclusionCulling.GetBool() ? 0u : VIS_FLAG_NO_OCCLUSION;
-	// Code Modification - Vulkan Renderer Stage 6: subview flags and the mirror clip plane (world space,
+	// subview flags and the mirror clip plane (world space,
 	// the positive side is visible, as R_GlobalPlaneToLocal() uses it for the stage shaders)
 	if ( !historyView ) {
 		c.counts[3] |= VIS_FLAG_NO_OCCLUSION | VIS_FLAG_NO_HISTORY;
@@ -750,9 +673,8 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 		c.clipPlane[0] = c.clipPlane[1] = c.clipPlane[2] = 0.0f;
 		c.clipPlane[3] = 1.0f;
 	}
-	c.lodParms[0] = VK_ClusterLod_ViewScale( view, vkv.renderWidth );	// Code Modification - Cluster LOD
+	c.lodParms[0] = VK_ClusterLod_ViewScale( view, vkv.renderWidth );
 	c.lodParms[1] = c.lodParms[2] = c.lodParms[3] = 0.0f;
-	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// the passes are recorded later (VK_Graph_Execute), so they get their own copy of the frame state
 	vkv.recordClearVisible = vkv.clearVisible;
@@ -764,11 +686,10 @@ void VK_VisBuffer_AddPasses( const viewDef_t *view, int scenePass ) {
 	VK_Graph_AddPass( "visibility buffer phase 0", VKQ_GRAPHICS, VK_RasterPhase0Pass, NULL );
 	(void)setup;
 	vkv.haveView = true;
-	// Code Modification - Vulkan Renderer Stage 6: phase 1 and the history for the history view only
+	// phase 1 and the history for the history view only
 	if ( !historyView ) {
 		return;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	VK_Graph_AddPass( "HZB", VKQ_GRAPHICS, VK_HzbPass, NULL );
 	VK_Graph_AddPass( "cull phase 1", VKQ_GRAPHICS, VK_CullPhase1Pass, NULL );
 	VK_Graph_AddPass( "visibility buffer phase 1", VKQ_GRAPHICS, VK_RasterPhase1Pass, NULL );
@@ -820,7 +741,6 @@ void VK_VisBuffer_DrawDebug( nvrhi::ICommandList *cmd ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 }
 
-// Code Modification - Depth Reuse /////////////////////////////////////////////////////////////////////
 bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
 	if ( !vkv.haveView || !vkv.depthSet || !vkv.debugVS || !vkv.depthPS || !vkr.backFramebuffer ) {
 		return false;
@@ -862,7 +782,6 @@ bool VK_VisBuffer_DepthToView( nvrhi::ICommandList *cmd ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 	return true;
 }
-// End of Code Modification - Depth Reuse //////////////////////////////////////////////////////////////
 
 nvrhi::ITexture *VK_VisBuffer_IDs( void ) {
 	return vkv.ids;
@@ -886,7 +805,7 @@ nvrhi::IBuffer *VK_VisBuffer_Clusters( void ) {
 	return vkv.clusters;
 }
 
-// Code Modification - Vulkan Renderer Stage 4: what the material passes need of this frame's view
+// what the material passes need of this frame's view
 bool VK_VisBuffer_HasView( void ) {
 	return vkv.haveView;
 }
@@ -901,10 +820,8 @@ void VK_VisBuffer_ViewportRect( int rect[4] ) {
 		rect[i] = vkv.viewportRect[i];
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 4
 
 nvrhi::IBuffer *VK_VisBuffer_ViewConstants( void ) {
 	return vkv.viewConstants;
 }
 
-// End of Code Modification - Vulkan Renderer /////////////////////////////////////////////////////////

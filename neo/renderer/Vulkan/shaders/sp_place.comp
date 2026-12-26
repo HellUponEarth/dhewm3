@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: one probe per screen tile, at a pixel that changes from frame to frame so that over a few
+// one probe per screen tile, at a pixel that changes from frame to frame so that over a few
 // frames the whole tile gets sampled.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -30,4 +30,3 @@ void main() {
 	probes[SP_Index( tile )] = ScreenProbe( p, valid ? w : 0.0, packSnorm2x16( OctEncode( n ) ), uint( px.x ) | uint( px.y ) << 16u, 0.0, 0u );
 	tiles[SP_Index( tile )] = uvec4( SP_NONE );
 }
-// End of Code Modification - Lumen GI

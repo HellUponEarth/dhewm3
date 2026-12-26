@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer: the visibility buffer mesh shader. One workgroup draws one
+// the visibility buffer mesh shader. One workgroup draws one
 // cluster: a meshoptimizer meshlet (<= 64 vertexes, <= 124 triangles) or a linear run of 64 triangles.
 // Triangles that face away, are outside the view or cover no pixel center are culled here, so the
 // rasterizer only sees what can be visible. Included by visbuffer.mesh and visbuffer_alpha.mesh
@@ -11,12 +11,11 @@
 layout( local_size_x = 64 ) in;
 layout( triangles, max_vertices = 192, max_primitives = 124 ) out;
 
-// Code Modification - Vulkan Renderer Stage 6: one clip distance for the mirror plane of subviews
+// one clip distance for the mirror plane of subviews
 out gl_MeshPerVertexEXT {
 	vec4	gl_Position;
 	float	gl_ClipDistance[1];
 } gl_MeshVerticesEXT[];
-// End of Code Modification - Vulkan Renderer Stage 6
 
 layout( std430, set = 0, binding = 3 ) readonly buffer MeshletVertices { uint meshletVertices[]; };
 layout( std430, set = 0, binding = 4 ) readonly buffer MeshletTriangles { uint meshletTriangles[]; };
@@ -32,7 +31,7 @@ layout( push_constant ) uniform DrawParms {
 	uint	list;			// 0 opaque, 1 alpha tested
 } parms;
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 layout( location = 0 ) perprimitiveEXT flat out uint outId[];
 #ifdef ALPHA_TESTED
@@ -84,39 +83,35 @@ void main() {
 		uint local = linear ? GeometryIndex( dynamicPool, geo.firstIndex + firstTri * 3u + v ) : meshletVertices[m.vertexOffset + v];
 		uint base = ( geo.firstVertex + local ) * SCENE_VERTEX_WORDS;
 		vec3 p = vec3( VertexFloat( dynamicPool, base ), VertexFloat( dynamicPool, base + 1u ), VertexFloat( dynamicPool, base + 2u ) );
-		// Code Modification - Vulkan Renderer Stage 6: world position kept for the mirror clip plane
+		// world position kept for the mirror clip plane
 		vec3 world = TransformPoint( inst.model, p );
 		vec4 clip = view.viewProj * vec4( world, 1.0 );
 		gl_MeshVerticesEXT[v].gl_ClipDistance[0] = dot( vec4( world, 1.0 ), view.clipPlane );
-		// End of Code Modification - Vulkan Renderer Stage 6
 		if ( weapon ) {
 			clip.z *= 0.5;		// the weapon depth hack: depth range [0, 0.5], always in front of the world
-			clip.xy *= view.hzbSize.w;	// Code Modification - Weapon FOV: the weapon's own field of view
+			clip.xy *= view.hzbSize.w;	// the weapon's own field of view
 		}
-		// Code Modification - Vulkan Renderer Polygon Offset Fix: the old renderer's r_offsetUnits -600 on a 24 bit depth buffer,
+		// the old renderer's r_offsetUnits -600 on a 24 bit depth buffer,
 		// as a constant depth bias (0..1 depth, so it scales with w in clip space)
 		if ( ( inst.flags & INSTANCE_POLYGON_OFFSET ) != 0u ) {
 			clip.z -= 600.0 / 16777216.0 * clip.w;
 		}
-		// End of Code Modification - Vulkan Renderer Polygon Offset Fix
 		gl_MeshVerticesEXT[v].gl_Position = clip;
 		clipPositions[v] = clip;
 #ifdef ALPHA_TESTED
-		// Code Modification - Alpha Textures: through the stage's texture matrix, like the material pass samples the diffuse
+		// through the stage's texture matrix, like the material pass samples the diffuse
 		// map. Without it a "scale 2, 2" fence was cut out with holes that didn't line up with its wires.
 		outTexCoord[v] = TransformAlphaST( inst.alphaMatrix, vec2( VertexFloat( dynamicPool, base + 3u ), VertexFloat( dynamicPool, base + 4u ) ) );
-		// End of Code Modification - Alpha Textures
 #endif
 	}
 	barrier();
 
 	bool twoSided = ( inst.flags & INSTANCE_TWO_SIDED ) != 0u;
 	bool backSided = ( inst.flags & INSTANCE_BACK_SIDED ) != 0u;
-	// Code Modification - Vulkan Renderer Stage 6: a mirrored view sees the back of the front faces on screen
+	// a mirrored view sees the back of the front faces on screen
 	if ( ( view.counts.w & VIS_FLAG_MIRROR ) != 0u ) {
 		backSided = !backSided;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	for ( uint t = gl_LocalInvocationIndex; t < numTris; t += 64u ) {
 		uvec3 tri;
 		if ( linear ) {
@@ -151,13 +146,12 @@ void main() {
 			if ( any( equal( round( lo ), round( hi ) ) ) ) {
 				cull = true;
 			}
-		// Code Modification - Depth Reuse: the back of a wall that reaches behind the camera was drawn. The sign of the
+		// the back of a wall that reaches behind the camera was drawn. The sign of the
 		// determinant is that of the area above and needs no division by w.
 		} else if ( !cull && !twoSided ) {
 			float side = dot( cross( c0.xyw, c1.xyw ), c2.xyw );
 			cull = backSided ? ( side < 0.0 ) : ( side > 0.0 );
 		}
-		// End of Code Modification - Depth Reuse
 		// written as constants in a branch: Mesa's llvmpipe (LLVM 20) fails to compile the direct
 		// assignment of the computed bool ("Cannot emit physreg copy instruction"); same result elsewhere
 		if ( cull ) {
@@ -167,4 +161,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer

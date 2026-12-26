@@ -26,17 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	id's first MegaTexture: one huge texture stored in tiles, of which rings around the viewer are kept loaded.
+	The newer way is VirtualTexture.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/tr_local.h"
 
 #include "renderer/MegaTexture.h"
 
-idCVar idMegaTexture::r_megaTextureLevel( "r_megaTextureLevel", "0", CVAR_RENDERER | CVAR_INTEGER, "draw only a specific level" );
-idCVar idMegaTexture::r_showMegaTexture( "r_showMegaTexture", "0", CVAR_RENDERER | CVAR_BOOL, "display all the level images" );
-idCVar idMegaTexture::r_showMegaTextureLabels( "r_showMegaTextureLabels", "0", CVAR_RENDERER | CVAR_BOOL, "draw colored blocks in each tile" );
-idCVar idMegaTexture::r_skipMegaTexture( "r_skipMegaTexture", "0", CVAR_RENDERER | CVAR_INTEGER, "only use the lowest level image" );
-idCVar idMegaTexture::r_terrainScale( "r_terrainScale", "3", CVAR_RENDERER | CVAR_INTEGER, "vertically scale USGS data" );
 
 /*
 
@@ -154,234 +158,6 @@ bool idMegaTexture::InitFromMegaFile( const char *fileBase ) {
 	currentViewOrigin[2] = -99999999.0f;
 
 	return true;
-}
-
-/*
-====================
-SetMappingForSurface
-
-analyzes xyz and st to create a mapping
-This is not very robust, but works for rectangular grids
-====================
-*/
-void	idMegaTexture::SetMappingForSurface( const srfTriangles_t *tri ) {
-	if ( tri == currentTriMapping ) {
-		return;
-	}
-	currentTriMapping = tri;
-
-	if ( !tri->verts ) {
-		return;
-	}
-
-	idDrawVert	origin, axis[2];
-
-	origin.st[0] = 1.0;
-	origin.st[1] = 1.0;
-
-	axis[0].st[0] = 0;
-	axis[0].st[1] = 1;
-
-	axis[1].st[0] = 1;
-	axis[1].st[1] = 0;
-
-	for ( int i = 0 ; i < tri->numVerts ; i++ ) {
-		idDrawVert	*v = &tri->verts[i];
-
-		if ( v->st[0] <= origin.st[0] && v->st[1] <= origin.st[1] ) {
-			origin = *v;
-		}
-		if ( v->st[0] >= axis[0].st[0] && v->st[1] <= axis[0].st[1] ) {
-			axis[0] = *v;
-		}
-		if ( v->st[0] <= axis[1].st[0] && v->st[1] >= axis[1].st[1] ) {
-			axis[1] = *v;
-		}
-	}
-
-	for ( int i = 0 ; i < 2 ; i++ ) {
-		idVec3	dir = axis[i].xyz - origin.xyz;
-		float	texLen = axis[i].st[i] - origin.st[i];
-		float	spaceLen = (axis[i].xyz - origin.xyz).Length();
-
-		float scale = texLen / (spaceLen*spaceLen);
-		dir *= scale;
-
-		float	c = origin.xyz * dir - origin.st[i];
-
-		localViewToTextureCenter[i][0] = dir[0];
-		localViewToTextureCenter[i][1] = dir[1];
-		localViewToTextureCenter[i][2] = dir[2];
-		localViewToTextureCenter[i][3] = -c;
-	}
-}
-
-/*
-====================
-SetViewOrigin
-====================
-*/
-void idMegaTexture::SetViewOrigin( const idVec3 viewOrigin ) {
-	if ( r_showMegaTextureLabels.IsModified() ) {
-		r_showMegaTextureLabels.ClearModified();
-		currentViewOrigin[0] = viewOrigin[0] + 0.1;	// force a change
-		for ( int i = 0 ; i < numLevels ; i++ ) {
-			levels[i].Invalidate();
-		}
-	}
-
-	if ( viewOrigin == currentViewOrigin ) {
-		return;
-	}
-	if ( r_skipMegaTexture.GetBool() ) {
-		return;
-	}
-
-	currentViewOrigin = viewOrigin;
-
-	float	texCenter[2];
-
-	// convert the viewOrigin to a texture center, which will
-	// be a different conversion for each megaTexture
-	for ( int i = 0 ; i < 2 ; i++ ) {
-		texCenter[i] =
-			viewOrigin[0] * localViewToTextureCenter[i][0] +
-			viewOrigin[1] * localViewToTextureCenter[i][1] +
-			viewOrigin[2] * localViewToTextureCenter[i][2] +
-			localViewToTextureCenter[i][3];
-	}
-
-	for ( int i = 0 ; i < numLevels ; i++ ) {
-		levels[i].UpdateForCenter( texCenter );
-	}
-}
-
-
-/*
-====================
-UpdateTile
-
-A local tile will only be mapped to globalTile[ localTile + X * TILE_PER_LEVEL ] for some x
-====================
-*/
-void idTextureLevel::UpdateTile( int localX, int localY, int globalX, int globalY ) {
-	idTextureTile	*tile = &tileMap[localX][localY];
-
-	if ( tile->x == globalX && tile->y == globalY ) {
-		return;
-	}
-	if ( (globalX & (TILE_PER_LEVEL-1)) != localX || (globalY & (TILE_PER_LEVEL-1)) != localY ) {
-		common->Error( "idTextureLevel::UpdateTile: bad coordinate mod" );
-	}
-
-	tile->x = globalX;
-	tile->y = globalY;
-
-	byte	data[ TILE_SIZE * TILE_SIZE * 4 ];
-
-	if ( globalX >= tilesWide || globalX < 0 || globalY >= tilesHigh || globalY < 0 ) {
-		// off the map
-		memset( data, 0, sizeof( data ) );
-	} else {
-		// extract the data from the full image (FIXME: background load from disk)
-		int		tileNum = tileOffset + tile->y * tilesWide + tile->x;
-
-		int		tileSize = TILE_SIZE * TILE_SIZE * 4;
-
-		mega->fileHandle->Seek( tileNum * tileSize, FS_SEEK_SET );
-		memset( data, 128, sizeof( data ) );
-		mega->fileHandle->Read( data, tileSize );
-	}
-
-	if ( idMegaTexture::r_showMegaTextureLabels.GetBool() ) {
-		// put a color marker in it
-		// localX and localY are < TILE_PER_LEVEL => that fits perfectly into a byte.
-		byte	color[4] = { (byte)(255 * localX / TILE_PER_LEVEL), (byte)(255 * localY / TILE_PER_LEVEL), 0, 0 };
-		for ( int x = 0 ; x < 8 ; x++ ) {
-			for ( int y = 0 ; y < 8 ; y++ ) {
-				*(int *)&data[ ( ( y + TILE_SIZE/2 - 4 ) * TILE_SIZE + x + TILE_SIZE/2 - 4 ) * 4 ] = *(int *)color;
-			}
-		}
-	}
-
-	// upload all the mip-map levels
-	int	level = 0;
-	int size = TILE_SIZE;
-	while ( 1 ) {
-		qglTexSubImage2D( GL_TEXTURE_2D, level, localX * size, localY * size, size, size, GL_RGBA, GL_UNSIGNED_BYTE, data );
-		size >>= 1;
-		level++;
-
-		if ( size == 0 ) {
-			break;
-		}
-
-		// mip-map in place
-		for ( int y = 0 ; y < size ; y++ ) {
-			byte	*in, *in2, *out;
-			in = data + y * size * 16;
-			in2 = in + size * 8;
-			out = data + y * size * 4;
-			for ( int x = 0 ; x < size ; x++ ) {
-				out[x*4+0] = ( in[x*8+0] + in[x*8+4+0] + in2[x*8+0] + in2[x*8+4+0] ) >> 2;
-				out[x*4+1] = ( in[x*8+1] + in[x*8+4+1] + in2[x*8+1] + in2[x*8+4+1] ) >> 2;
-				out[x*4+2] = ( in[x*8+2] + in[x*8+4+2] + in2[x*8+2] + in2[x*8+4+2] ) >> 2;
-				out[x*4+3] = ( in[x*8+3] + in[x*8+4+3] + in2[x*8+3] + in2[x*8+4+3] ) >> 2;
-			}
-		}
-	}
-}
-
-/*
-====================
-UpdateForCenter
-
-Center is in the 0.0 to 1.0 range
-====================
-*/
-void idTextureLevel::UpdateForCenter( float center[2] ) {
-	int		globalTileCorner[2];
-	int		localTileOffset[2];
-
-	if ( tilesWide <= TILE_PER_LEVEL && tilesHigh <= TILE_PER_LEVEL ) {
-		globalTileCorner[0] = 0;
-		globalTileCorner[1] = 0;
-		localTileOffset[0] = 0;
-		localTileOffset[1] = 0;
-		// orient the mask so that it doesn't mask anything at all
-		parms[0] = 0.25;
-		parms[1] = 0.25;
-		parms[3] = 0.25;
-	} else {
-		for ( int i = 0 ; i < 2 ; i++ ) {
-			float	global[2];
-
-			// this value will be outside the 0.0 to 1.0 range unless
-			// we are in the corner of the megaTexture
-			global[i] = ( center[i] * parms[3] - 0.5 ) * TILE_PER_LEVEL;
-
-			globalTileCorner[i] = (int)( global[i] + 0.5 );
-
-			localTileOffset[i] = globalTileCorner[i] & (TILE_PER_LEVEL-1);
-
-			// scaling for the mask texture to only allow the proper window
-			// of tiles to show through
-			parms[i] = -globalTileCorner[i] / (float)TILE_PER_LEVEL;
-		}
-	}
-
-	image->Bind();
-
-	for ( int x = 0 ; x < TILE_PER_LEVEL ; x++ ) {
-		for ( int y = 0 ; y < TILE_PER_LEVEL ; y++ ) {
-			int		globalTile[2];
-
-			globalTile[0] = globalTileCorner[0] + ( ( x - localTileOffset[0] ) & (TILE_PER_LEVEL-1) );
-			globalTile[1] = globalTileCorner[1] + ( ( y - localTileOffset[1] ) & (TILE_PER_LEVEL-1) );
-
-			UpdateTile( x, y, globalTile[0], globalTile[1] );
-		}
-	}
 }
 
 /*
@@ -578,6 +354,32 @@ void	idMegaTexture::GenerateMegaPreview( const char *fileName ) {
 
 
 /*
+=============
+ReadTGAPixel
+
+One 8 (gray), 24 or 32 bit pixel, stored as BGRA in the file, as RGBA
+=============
+*/
+static void ReadTGAPixel( const char *name, idFile *file, int pixelSize, byte rgba[4] ) {
+	rgba[2] = ReadByte( file );
+	switch ( pixelSize ) {
+		case 8:
+			rgba[0] = rgba[1] = rgba[2];
+			rgba[3] = 255;
+			break;
+		case 24:
+		case 32:
+			rgba[1] = ReadByte( file );
+			rgba[0] = ReadByte( file );
+			rgba[3] = ( pixelSize == 32 ) ? ReadByte( file ) : 255;
+			break;
+		default:
+			common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, pixelSize );
+			break;
+	}
+}
+
+/*
 ====================
 MakeMegaTexture_f
 
@@ -682,135 +484,41 @@ void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args ) {
 		common->Printf( "%i blockRowsRemaining\n", blockRowsRemaining );
 		session->UpdateScreen();
 
-		if ( targa_header.image_type == 2 || targa_header.image_type == 3 )	{
+		if ( targa_header.image_type == 2 || targa_header.image_type == 3 ) {
 			// Uncompressed RGB or gray scale image
-			for( row = 0 ; row < TILE_SIZE ; row++ ) {
+			for( row = 0; row < TILE_SIZE; row++ ) {
 				pixbuf = targa_rgba + row*columns*4;
-				for( column = 0; column < columns; column++) {
-					unsigned char red,green,blue,alphabyte;
-					switch( targa_header.pixel_size ) {
-					case 8:
-						blue = ReadByte( file );
-						green = blue;
-						red = blue;
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = 255;
-						break;
-
-					case 24:
-						blue = ReadByte( file );
-						green = ReadByte( file );
-						red = ReadByte( file );
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = 255;
-						break;
-					case 32:
-						blue = ReadByte( file );
-						green = ReadByte( file );
-						red = ReadByte( file );
-						alphabyte = ReadByte( file );
-						*pixbuf++ = red;
-						*pixbuf++ = green;
-						*pixbuf++ = blue;
-						*pixbuf++ = alphabyte;
-						break;
-					default:
-						common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-						break;
-					}
+				for( column = 0; column < columns; column++, pixbuf += 4 ) {
+					ReadTGAPixel( name, file, targa_header.pixel_size, pixbuf );
 				}
 			}
-		} else if ( targa_header.image_type == 10 ) {   // Runlength encoded RGB images
-			unsigned char red,green,blue,alphabyte,packetHeader,packetSize,j;
-
-			red = 0;
-			green = 0;
-			blue = 0;
-			alphabyte = 0xff;
-
-			for( row = 0 ; row < TILE_SIZE ; row++ ) {
+		} else if ( targa_header.image_type == 10 ) {
+			// Runlength encoded RGB images
+			for( row = 0; row < TILE_SIZE; row++ ) {
 				pixbuf = targa_rgba + row*columns*4;
 				for( column = 0; column < columns; ) {
-					packetHeader= ReadByte( file );
-					packetSize = 1 + (packetHeader & 0x7f);
-					if ( packetHeader & 0x80 ) {        // run-length packet
-						switch( targa_header.pixel_size ) {
-							case 24:
-									blue = ReadByte( file );
-									green = ReadByte( file );
-									red = ReadByte( file );
-									alphabyte = 255;
-									break;
-							case 32:
-									blue = ReadByte( file );
-									green = ReadByte( file );
-									red = ReadByte( file );
-									alphabyte = ReadByte( file );
-									break;
-							default:
-								common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-								break;
-						}
+					const byte packetHeader = ReadByte( file );
+					const int packetSize = 1 + ( packetHeader & 0x7f );
+					const bool run = ( packetHeader & 0x80 ) != 0;	// one pixel for the whole packet
+					byte rgba[4];
 
-						for( j = 0; j < packetSize; j++ ) {
-							*pixbuf++=red;
-							*pixbuf++=green;
-							*pixbuf++=blue;
-							*pixbuf++=alphabyte;
-							column++;
-							if ( column == columns ) { // run spans across rows
-								common->Error( "TGA had RLE across columns, probably breaks block" );
-								column = 0;
-								if ( row > 0) {
-									row--;
-								}
-								else {
-									goto breakOut;
-								}
-								pixbuf = targa_rgba + row*columns*4;
-							}
+					for( int j = 0; j < packetSize; j++ ) {
+						if ( !run || j == 0 ) {
+							ReadTGAPixel( name, file, targa_header.pixel_size, rgba );
 						}
-					} else {                            // non run-length packet
-						for( j = 0; j < packetSize; j++ ) {
-							switch( targa_header.pixel_size ) {
-								case 24:
-										blue = ReadByte( file );
-										green = ReadByte( file );
-										red = ReadByte( file );
-										*pixbuf++ = red;
-										*pixbuf++ = green;
-										*pixbuf++ = blue;
-										*pixbuf++ = 255;
-										break;
-								case 32:
-										blue = ReadByte( file );
-										green = ReadByte( file );
-										red = ReadByte( file );
-										alphabyte = ReadByte( file );
-										*pixbuf++ = red;
-										*pixbuf++ = green;
-										*pixbuf++ = blue;
-										*pixbuf++ = alphabyte;
-										break;
-								default:
-									common->Error( "LoadTGA( %s ): illegal pixel_size '%d'\n", name, targa_header.pixel_size );
-									break;
+						memcpy( pixbuf, rgba, 4 );
+						pixbuf += 4;
+						column++;
+						if ( column == columns ) {	// packet spans across rows
+							if ( run ) {
+								common->Error( "TGA had RLE across columns, probably breaks block" );
 							}
-							column++;
-							if ( column == columns ) { // pixel packet run spans across rows
-								column = 0;
-								if ( row > 0 ) {
-									row--;
-								}
-								else {
-									goto breakOut;
-								}
-								pixbuf = targa_rgba + row*columns*4;
+							column = 0;
+							if ( row == 0 ) {
+								goto breakOut;
 							}
+							row--;
+							pixbuf = targa_rgba + row*columns*4;
 						}
 					}
 				}
@@ -836,9 +544,4 @@ void idMegaTexture::MakeMegaTexture_f( const idCmdArgs &args ) {
 	delete file;
 
 	GenerateMegaPreview( outName.c_str() );
-#if 0
-	if ( (targa_header.attributes & (1<<5)) ) {			// image flp bit
-		R_VerticalFlip( *pic, *width, *height );
-	}
-#endif
 }

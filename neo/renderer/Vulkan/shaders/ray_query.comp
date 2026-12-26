@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - GPU Ray Queries: gameplay and engine ray queries against this frame's ray tracing
+// gameplay and engine ray queries against this frame's ray tracing
 // world, batched into one dispatch (one invocation per ray) and read back on the CPU a frame later (see
 // vk_rayqueries.cpp). For each ray: the closest hit (alpha tested surfaces run their alpha test), its
 // position, the geometric normal facing the ray, whether that is the surface's front, and the scene
@@ -84,4 +84,3 @@ void main() {
 	}
 	results[index] = res;
 }
-// End of Code Modification - GPU Ray Queries

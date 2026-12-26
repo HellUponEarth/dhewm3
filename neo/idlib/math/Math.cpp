@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Tables and constants of idMath.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/math/Math.h"

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Collects the 2D drawing of a frame (menu, HUD, console) in one vertex list and makes draw surfaces of it, either full
+	screen or on a surface in the world (EmitToCurrentView).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/DemoFile.h"
 #include "renderer/tr_local.h"
@@ -436,6 +445,28 @@ void idGuiModel::SetColor( float r, float g, float b, float a ) {
 
 /*
 =============
+AppendToSurf
+=============
+*/
+void idGuiModel::AppendToSurf( const idDrawVert *newVerts, const glIndex_t *newIndexes, int vertCount, int indexCount ) {
+	const int numVerts = verts.Num();
+	const int numIndexes = indexes.Num();
+
+	verts.AssureSize( numVerts + vertCount );
+	indexes.AssureSize( numIndexes + indexCount );
+
+	surf->numVerts += vertCount;
+	surf->numIndexes += indexCount;
+
+	for ( int i = 0; i < indexCount; i++ ) {
+		indexes[numIndexes + i] = numVerts + newIndexes[i] - surf->firstVert;
+	}
+
+	memcpy( &verts[numVerts], newVerts, vertCount * sizeof( verts[0] ) );
+}
+
+/*
+=============
 DrawStretchPic
 =============
 */
@@ -504,14 +535,8 @@ void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dind
 			for ( j = 0 ; j < w.GetNumPoints() ; j++ ) {
 				idDrawVert *dv = &verts[numVerts+j];
 
-				dv->xyz.x = w[j].x;
-				dv->xyz.y = w[j].y;
+				dv->Set2D( w[j].x, w[j].y, w[j].s, w[j].t );
 				dv->xyz.z = w[j].z;
-				dv->st.x = w[j].s;
-				dv->st.y = w[j].t;
-				dv->normal.Set(0, 0, 1);
-				dv->tangents[0].Set(1, 0, 0);
-				dv->tangents[1].Set(0, 1, 0);
 			}
 			surf->numVerts += w.GetNumPoints();
 
@@ -524,22 +549,27 @@ void idGuiModel::DrawStretchPic( const idDrawVert *dverts, const glIndex_t *dind
 		}
 
 	} else {
-
-		int numVerts = verts.Num();
-		int numIndexes = indexes.Num();
-
-		verts.AssureSize( numVerts + vertCount );
-		indexes.AssureSize( numIndexes + indexCount );
-
-		surf->numVerts += vertCount;
-		surf->numIndexes += indexCount;
-
-		for ( int i = 0; i < indexCount; i++ ) {
-			indexes[numIndexes + i] = numVerts + dindexes[i] - surf->firstVert;
-		}
-
-		memcpy( &verts[numVerts], dverts, vertCount * sizeof( verts[0] ) );
+		AppendToSurf( dverts, dindexes, vertCount, indexCount );
 	}
+}
+
+/*
+=============
+R_QuadFor2D
+=============
+*/
+void R_QuadFor2D( idDrawVert verts[4], glIndex_t indexes[6], float x, float y, float w, float h, float s1, float t1, float s2, float t2 ) {
+	verts[0].Set2D( x, y, s1, t1 );
+	verts[1].Set2D( x + w, y, s2, t1 );
+	verts[2].Set2D( x + w, y + h, s2, t2 );
+	verts[3].Set2D( x, y + h, s1, t2 );
+
+	indexes[0] = 3;
+	indexes[1] = 0;
+	indexes[2] = 2;
+	indexes[3] = 2;
+	indexes[4] = 0;
+	indexes[5] = 1;
 }
 
 /*
@@ -585,69 +615,7 @@ void idGuiModel::DrawStretchPic( float x, float y, float w, float h, float s1, f
 		return;		// completely clipped away
 	}
 
-	indexes[0] = 3;
-	indexes[1] = 0;
-	indexes[2] = 2;
-	indexes[3] = 2;
-	indexes[4] = 0;
-	indexes[5] = 1;
-	verts[0].xyz[0] = x;
-	verts[0].xyz[1] = y;
-	verts[0].xyz[2] = 0;
-	verts[0].st[0] = s1;
-	verts[0].st[1] = t1;
-	verts[0].normal[0] = 0;
-	verts[0].normal[1] = 0;
-	verts[0].normal[2] = 1;
-	verts[0].tangents[0][0] = 1;
-	verts[0].tangents[0][1] = 0;
-	verts[0].tangents[0][2] = 0;
-	verts[0].tangents[1][0] = 0;
-	verts[0].tangents[1][1] = 1;
-	verts[0].tangents[1][2] = 0;
-	verts[1].xyz[0] = x + w;
-	verts[1].xyz[1] = y;
-	verts[1].xyz[2] = 0;
-	verts[1].st[0] = s2;
-	verts[1].st[1] = t1;
-	verts[1].normal[0] = 0;
-	verts[1].normal[1] = 0;
-	verts[1].normal[2] = 1;
-	verts[1].tangents[0][0] = 1;
-	verts[1].tangents[0][1] = 0;
-	verts[1].tangents[0][2] = 0;
-	verts[1].tangents[1][0] = 0;
-	verts[1].tangents[1][1] = 1;
-	verts[1].tangents[1][2] = 0;
-	verts[2].xyz[0] = x + w;
-	verts[2].xyz[1] = y + h;
-	verts[2].xyz[2] = 0;
-	verts[2].st[0] = s2;
-	verts[2].st[1] = t2;
-	verts[2].normal[0] = 0;
-	verts[2].normal[1] = 0;
-	verts[2].normal[2] = 1;
-	verts[2].tangents[0][0] = 1;
-	verts[2].tangents[0][1] = 0;
-	verts[2].tangents[0][2] = 0;
-	verts[2].tangents[1][0] = 0;
-	verts[2].tangents[1][1] = 1;
-	verts[2].tangents[1][2] = 0;
-	verts[3].xyz[0] = x;
-	verts[3].xyz[1] = y + h;
-	verts[3].xyz[2] = 0;
-	verts[3].st[0] = s1;
-	verts[3].st[1] = t2;
-	verts[3].normal[0] = 0;
-	verts[3].normal[1] = 0;
-	verts[3].normal[2] = 1;
-	verts[3].tangents[0][0] = 1;
-	verts[3].tangents[0][1] = 0;
-	verts[3].tangents[0][2] = 0;
-	verts[3].tangents[1][0] = 0;
-	verts[3].tangents[1][1] = 1;
-	verts[3].tangents[1][2] = 0;
-
+	R_QuadFor2D( verts, indexes, x, y, w, h, s1, t1, s2, t2 );
 	DrawStretchPic( &verts[0], &indexes[0], 4, 6, hShader, false, 0.0f, 0.0f, 640.0f, 480.0f );
 }
 
@@ -660,9 +628,9 @@ x/y/w/h are in the 0,0 to 640,480 range
 */
 void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idVec2 t2, idVec2 t3, const idMaterial *material ) {
 	idDrawVert tempVerts[3];
-	glIndex_t tempIndexes[3];
-	int vertCount = 3;
-	int indexCount = 3;
+	const glIndex_t tempIndexes[3] = { 1, 0, 2 };
+	const int vertCount = 3;
+	const int indexCount = 3;
 
 	if ( !glConfig.isInitialized ) {
 		return;
@@ -671,51 +639,9 @@ void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idV
 		return;
 	}
 
-	tempIndexes[0] = 1;
-	tempIndexes[1] = 0;
-	tempIndexes[2] = 2;
-	tempVerts[0].xyz[0] = p1.x;
-	tempVerts[0].xyz[1] = p1.y;
-	tempVerts[0].xyz[2] = 0;
-	tempVerts[0].st[0] = t1.x;
-	tempVerts[0].st[1] = t1.y;
-	tempVerts[0].normal[0] = 0;
-	tempVerts[0].normal[1] = 0;
-	tempVerts[0].normal[2] = 1;
-	tempVerts[0].tangents[0][0] = 1;
-	tempVerts[0].tangents[0][1] = 0;
-	tempVerts[0].tangents[0][2] = 0;
-	tempVerts[0].tangents[1][0] = 0;
-	tempVerts[0].tangents[1][1] = 1;
-	tempVerts[0].tangents[1][2] = 0;
-	tempVerts[1].xyz[0] = p2.x;
-	tempVerts[1].xyz[1] = p2.y;
-	tempVerts[1].xyz[2] = 0;
-	tempVerts[1].st[0] = t2.x;
-	tempVerts[1].st[1] = t2.y;
-	tempVerts[1].normal[0] = 0;
-	tempVerts[1].normal[1] = 0;
-	tempVerts[1].normal[2] = 1;
-	tempVerts[1].tangents[0][0] = 1;
-	tempVerts[1].tangents[0][1] = 0;
-	tempVerts[1].tangents[0][2] = 0;
-	tempVerts[1].tangents[1][0] = 0;
-	tempVerts[1].tangents[1][1] = 1;
-	tempVerts[1].tangents[1][2] = 0;
-	tempVerts[2].xyz[0] = p3.x;
-	tempVerts[2].xyz[1] = p3.y;
-	tempVerts[2].xyz[2] = 0;
-	tempVerts[2].st[0] = t3.x;
-	tempVerts[2].st[1] = t3.y;
-	tempVerts[2].normal[0] = 0;
-	tempVerts[2].normal[1] = 0;
-	tempVerts[2].normal[2] = 1;
-	tempVerts[2].tangents[0][0] = 1;
-	tempVerts[2].tangents[0][1] = 0;
-	tempVerts[2].tangents[0][2] = 0;
-	tempVerts[2].tangents[1][0] = 0;
-	tempVerts[2].tangents[1][1] = 1;
-	tempVerts[2].tangents[1][2] = 0;
+	tempVerts[0].Set2D( p1.x, p1.y, t1.x, t1.y );
+	tempVerts[1].Set2D( p2.x, p2.y, t2.x, t2.y );
+	tempVerts[2].Set2D( p3.x, p3.y, t3.x, t3.y );
 
 	// break the current surface if we are changing to a new material
 	if ( material != surf->material ) {
@@ -726,19 +652,5 @@ void idGuiModel::DrawStretchTri( idVec2 p1, idVec2 p2, idVec2 p3, idVec2 t1, idV
 		surf->material = material;
 	}
 
-
-	int numVerts = verts.Num();
-	int numIndexes = indexes.Num();
-
-	verts.AssureSize( numVerts + vertCount );
-	indexes.AssureSize( numIndexes + indexCount );
-
-	surf->numVerts += vertCount;
-	surf->numIndexes += indexCount;
-
-	for ( int i = 0; i < indexCount; i++ ) {
-		indexes[numIndexes + i] = numVerts + tempIndexes[i] - surf->firstVert;
-	}
-
-	memcpy( &verts[numVerts], tempVerts, vertCount * sizeof( verts[0] ) );
+	AppendToSurf( tempVerts, tempIndexes, vertCount, indexCount );
 }

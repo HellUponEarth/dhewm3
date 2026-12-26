@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - Volumetric Gas, step 1: the gas moves with its own velocity (semi-Lagrangian), takes in this
+// the gas moves with its own velocity (semi-Lagrangian), takes in this
 // step's puffs, and gets its forces: hot gas rises, light gas lifts, a swirl breaks up smooth plumes, bodies push it.
 #define GAS_SIM
 #include "gas_common.glsl"
@@ -229,4 +229,3 @@ void main() {
 	imageStore( densityOut, texel, m.density );
 	imageStore( mediumOut, texel, vec4( m.medium, 0.0, 0.0 ) );
 }
-// End of Code Modification - Volumetric Gas

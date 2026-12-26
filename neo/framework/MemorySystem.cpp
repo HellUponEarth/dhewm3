@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Memory System: Whole file is new. Implementation of framework/MemorySystem.h; see that
+// Implementation of framework/MemorySystem.h; see that
 // header for what each part is for and which functions are thread safe.
 
 #include "sys/sys_sdl.h"
@@ -573,4 +573,3 @@ void Mem_ShutdownSystem( void ) {
 	memSystemInitialized = false;
 }
 
-// End of Code Modification - Memory System

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Things that move on their own: idMover (by script), idElevator, idDoor, idPlat, idRotater, idBobber, idPendulum...
+	idMover_Binary is the base of everything with two positions.
+
+===============================================================================
+*/
+
 #ifndef __GAME_MOVER_H__
 #define __GAME_MOVER_H__
 
@@ -123,7 +132,6 @@ protected:
 
 	void					MoveToPos( const idVec3 &pos);
 	void					UpdateMoveSound( moveStage_t stage );
-	void					UpdateRotationSound( moveStage_t stage );
 	void					SetGuiStates( const char *state );
 	void					FindGuiTargets( void );
 	void					SetGuiState( const char *key, const char *val ) const;

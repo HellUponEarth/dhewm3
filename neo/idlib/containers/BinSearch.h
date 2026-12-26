@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Searches in sorted arrays: last smaller, last smaller or equal, first greater...
+
+===============================================================================
+*/
+
 #ifndef __BINSEARCH_H__
 #define __BINSEARCH_H__
 

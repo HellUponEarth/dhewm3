@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The session ties the game, the menu, the two worlds (render and sound) and demos together, and decides what is on
+	screen.
+
+	Loading a level:		idSessionLocal::ExecuteMapChange
+	Savegames:				SaveGame, LoadGame
+	One game tic:			RunGameTic
+	What gets drawn:		idSessionLocal::Draw
+	Menu commands:			Session_menu.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/hashing/CRC32.h"
 #include "idlib/LangDict.h"
@@ -84,17 +99,6 @@ const int PREVIEW_Y = 31;
 const int PREVIEW_WIDTH = 398;
 const int PREVIEW_HEIGHT = 298;
 
-void RandomizeStack( void ) {
-	// attempt to force uninitialized stack memory bugs
-	int		bytes = 4000000;
-	byte	*buf = (byte *)_alloca( bytes );
-
-	int	fill = rand()&255;
-	for ( int i = 0 ; i < bytes ; i++ ) {
-		buf[i] = fill;
-	}
-}
-
 /*
 =================
 Session_RescanSI_f
@@ -110,27 +114,16 @@ void Session_RescanSI_f( const idCmdArgs &args ) {
 #ifndef	ID_DEDICATED
 /*
 ==================
-Session_Map_f
+LoadMap
 
-Restart the server on a different map
+Starts a new game on the map. If it is in an addon pak the engine reloads first and then runs the command again.
 ==================
 */
-static void Session_Map_f( const idCmdArgs &args ) {
-	idStr		map, string;
+static void LoadMap( const char *command, idStr map, bool developer ) {
+	idStr string;
 	findFile_t	ff;
 	idCmdArgs	rl_args;
 
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		// DG: if the map command is called without any arguments, print the current map
-		// TODO: could check whether we're currently in a game, otherwise the last loaded
-		//       map is printed.. but OTOH, who cares
-		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
-		if ( curmap[0] != '\0' ) {
-			common->Printf( "Current Map: %s\n", curmap );
-		}
-		return;
-	}
 	map.StripFileExtension();
 
 	// make sure the level exists before trying to change, so that
@@ -144,7 +137,7 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		return;
 	case FIND_ADDON:
 		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "map" );
+		rl_args.AppendArg( command );
 		rl_args.AppendArg( map );
 		cmdSystem->SetupReloadEngine( rl_args );
 		return;
@@ -152,8 +145,31 @@ static void Session_Map_f( const idCmdArgs &args ) {
 		break;
 	}
 
-	cvarSystem->SetCVarBool( "developer", false );
+	cvarSystem->SetCVarBool( "developer", developer );
 	sessLocal.StartNewGame( map, true );
+}
+
+/*
+==================
+Session_Map_f
+
+Restart the server on a different map
+==================
+*/
+static void Session_Map_f( const idCmdArgs &args ) {
+	const char *map = args.Argv(1);
+
+	if ( !map[0] ) {
+		// DG: if the map command is called without any arguments, print the current map
+		// TODO: could check whether we're currently in a game, otherwise the last loaded
+		//       map is printed.. but OTOH, who cares
+		const char* curmap = sessLocal.mapSpawnData.serverInfo.GetString( "si_map" );
+		if ( curmap[0] != '\0' ) {
+			common->Printf( "Current Map: %s\n", curmap );
+		}
+		return;
+	}
+	LoadMap( "map", map, false );
 }
 
 /*
@@ -164,37 +180,9 @@ Restart the server on a different map in developer mode
 ==================
 */
 static void Session_DevMap_f( const idCmdArgs &args ) {
-	idStr map, string;
-	findFile_t	ff;
-	idCmdArgs	rl_args;
-
-	map = args.Argv(1);
-	if ( !map.Length() ) {
-		return;
+	if ( args.Argv(1)[0] ) {
+		LoadMap( "devmap", args.Argv(1), true );
 	}
-	map.StripFileExtension();
-
-	// make sure the level exists before trying to change, so that
-	// a typo at the server console won't end the game
-	// handle addon packs through reloadEngine
-	sprintf( string, "maps/%s.map", map.c_str() );
-	ff = fileSystem->FindFile( string, true );
-	switch ( ff ) {
-	case FIND_NO:
-		common->Printf( "Can't find map %s\n", string.c_str() );
-		return;
-	case FIND_ADDON:
-		common->Printf( "map %s is in an addon pak - reloading\n", string.c_str() );
-		rl_args.AppendArg( "devmap" );
-		rl_args.AppendArg( map );
-		cmdSystem->SetupReloadEngine( rl_args );
-		return;
-	default:
-		break;
-	}
-
-	cvarSystem->SetCVarBool( "developer", true );
-	sessLocal.StartNewGame( map, true );
 }
 
 /*
@@ -562,7 +550,6 @@ void idSessionLocal::ShowLoadingGui() {
 	console->Close();
 
 	// introduced in D3XP code. don't think it actually fixes anything, but doesn't hurt either
-#if 1
 	// Try and prevent the while loop from being skipped over (long hitch on the main thread?)
 	int stop = Sys_Milliseconds() + 1000;
 	int force = 10;
@@ -571,14 +558,6 @@ void idSessionLocal::ShowLoadingGui() {
 		session->Frame();
 		session->UpdateScreen( false );
 	}
-#else
-	int stop = com_ticNumber + 1000.0f / USERCMD_MSEC * 1.0f;
-	while ( com_ticNumber < stop ) {
-		com_frameTime = com_ticNumber * USERCMD_MSEC;
-		session->Frame();
-		session->UpdateScreen( false );
-	}
-#endif
 }
 
 
@@ -1381,14 +1360,6 @@ void idSessionLocal::WriteCmdDemo( const char *demoName, bool save ) {
 
 /*
 ===============
-idSessionLocal::FinishCmdLoad
-===============
-*/
-void idSessionLocal::FinishCmdLoad() {
-}
-
-/*
-===============
 idSessionLocal::StartPlayingCmdDemo
 ===============
 */
@@ -1407,7 +1378,6 @@ void idSessionLocal::StartPlayingCmdDemo(const char *demoName) {
 	}
 
 	guiLoading = uiManager->FindGui( "guis/map/loading.gui", true, false, true );
-	//cmdDemoFile->Read(&loadGameTime, sizeof(loadGameTime));
 
 	LoadCmdDemoFromFile(cmdDemoFile);
 
@@ -1922,19 +1892,12 @@ void idSessionLocal::TakeNotes( const char *p, bool extended ) {
 	if ( extended ) {
 		guiTakeNotes = uiManager->FindGui( "guis/takeNotes2.gui", true, false, true );
 
-#if 0
-		const char *people[] = {
-			"Nobody", "Adam", "Brandon", "David", "PHook", "Jay", "Jake",
-				"PatJ", "Brett", "Ted", "Darin", "Brian", "Sean"
-		};
-#else
 		const char *people[] = {
 			"Tim", "Kenneth", "Robert",
 			"Matt", "Mal", "Jerry", "Steve", "Pat",
 			"Xian", "Ed", "Fred", "James", "Eric", "Andy", "Seneca", "Patrick", "Kevin",
 			"MrElusive", "Jim", "Brian", "John", "Adrian", "Nobody"
 		};
-#endif
 		const int numPeople = sizeof( people ) / sizeof( people[0] );
 
 		idListGUI * guiList_people = uiManager->AllocListGUI();
@@ -2270,32 +2233,55 @@ bool idSessionLocal::LoadGame( const char *saveName ) {
 #endif
 }
 
+/*
+================
+QuickSaveName
+
+The first one is just called "QuickSave" without a number, the others "QuickSave2", "QuickSave3" etc.
+================
+*/
+static idStr QuickSaveName( int index ) {
+	idStr name = common->GetLanguageDict()->GetString( "#str_07178" );
+	if ( index > 1 ) {
+		name += index;
+	}
+	return name;
+}
+
+/*
+================
+OpenQuickSave
+
+NULL if there is none with that number yet.
+================
+*/
+static idFile *OpenQuickSave( int index ) {
+	idStr path = QuickSaveName( 1 );
+	sessLocal.ScrubSaveGameFileName( path );
+	path = "savegames/" + path;
+	if ( index > 1 ) {
+		path += index;
+	}
+	path.SetFileExtension( ".save" );
+
+	const char *game = cvarSystem->GetCVarString( "fs_game" );
+	return fileSystem->OpenFileRead( path, true, game[0] ? game : NULL );
+}
+
+/*
+================
+idSessionLocal::QuickSave
+
+Takes a free number, or the oldest one if all com_numQuicksaves are used.
+================
+*/
 bool idSessionLocal::QuickSave()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T oldestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f == NULL ) {
 			// this savegame doesn't exist yet => we can use this index for the name
 			indexToUse = i;
@@ -2312,10 +2298,7 @@ bool idSessionLocal::QuickSave()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
+	const idStr saveName = QuickSaveName( indexToUse );
 	if ( SaveGame( saveName ) ) {
 		common->Printf( "%s\n", saveName.c_str() );
 		return true;
@@ -2323,33 +2306,19 @@ bool idSessionLocal::QuickSave()
 	return false;
 }
 
+/*
+================
+idSessionLocal::QuickLoad
+================
+*/
 bool idSessionLocal::QuickLoad()
 {
-	idStr saveName = common->GetLanguageDict()->GetString( "#str_07178" );
-
-	idStr saveFilePathBase = saveName;
-	ScrubSaveGameFileName( saveFilePathBase );
-	saveFilePathBase = "savegames/" + saveFilePathBase;
-
-	const char* game = cvarSystem->GetCVarString( "fs_game" );
-	if ( game != NULL && game[0] == '\0' ) {
-		game = NULL;
-	}
-
 	// find the newest QuickSave (or QuickSave2, QuickSave3, ...)
 	const int maxNum = com_numQuicksaves.GetInteger();
 	int indexToUse = 1;
 	ID_TIME_T newestTime = 0;
 	for( int i = 1; i <= maxNum; ++i ) {
-		idStr saveFilePath = saveFilePathBase;
-		if ( i > 1 ) {
-			// the first one is just called "QuickSave" without a number, like before.
-			// the others are called "QuickSave2" "QuickSave3" etc
-			saveFilePath += i;
-		}
-		saveFilePath.SetFileExtension( ".save" );
-
-		idFile *f = fileSystem->OpenFileRead( saveFilePath, true, game );
+		idFile *f = OpenQuickSave( i );
 		if ( f != NULL ) {
 			ID_TIME_T ts = f->Timestamp();
 			assert( ts != 0 );
@@ -2361,11 +2330,7 @@ bool idSessionLocal::QuickLoad()
 		}
 	}
 
-	if ( indexToUse > 1 ) {
-		saveName += indexToUse;
-	}
-
-	return sessLocal.LoadGame( saveName );
+	return sessLocal.LoadGame( QuickSaveName( indexToUse ) );
 }
 
 /*
@@ -2745,7 +2710,6 @@ void idSessionLocal::UpdateScreen( bool outOfSequence ) {
 
 	if ( insideUpdateScreen ) {
 		return;
-//		common->FatalError( "idSessionLocal::UpdateScreen: recursively called" );
 	}
 
 	insideUpdateScreen = true;
@@ -2825,16 +2789,6 @@ void idSessionLocal::Frame() {
 	if ( com_editorActive && ( com_editors & ( EDITOR_RADIANT | EDITOR_GUI ) ) ) {
 		return;
 	}
-
-#if 0 // handled via Sys_GenerateEvents() -> handleMouseGrab()
-	// if the console is down, we don't need to hold
-	// the mouse cursor
-	if ( console->Active() || com_editorActive ) {
-		Sys_GrabMouseCursor( false );
-	} else {
-		Sys_GrabMouseCursor( true );
-	}
-#endif
 
 	// save the screenshot and audio from the last draw if needed
 	if ( aviCaptureMode ) {
@@ -3594,7 +3548,6 @@ idSessionLocal::CDKeysAuthReply
 ===============
 */
 void idSessionLocal::CDKeysAuthReply( bool valid, const char *auth_msg ) {
-	//assert( authEmitTimeout > 0 );
 	if ( authWaitBox ) {
 		// close the wait box
 		StopBox();

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelOverlay: blood and wounds on animated models. An overlay only stores which vertexes of the model it covers and
+	their texture coordinates, so it moves with the skin.
+
+	Making one:				CreateOverlay
+	Drawing:				AddOverlaySurfacesToModel, each time the model is posed
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 #include "renderer/Model_local.h"

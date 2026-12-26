@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelLiquid: a water surface as a grid of heights, with waves that spread and die out.
+
+	The .liquid file:		InitFromFile
+	Original waves:			Update, WaterDrop
+	r_liquidSim 1:			UpdateShallowWater; things in the water push it, see ReadDisturbers and ApplyDisturbers
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
 
@@ -58,15 +70,15 @@ Uses the same red/alpha layout as the engine's normal maps (see R_FlatNormalImag
 ====================
 */
 static void R_LiquidHeightFieldImage( idImage *image ) {
-	byte	data[2][2][4];
+	byte	data[2 * 2][4];
 	int		red = ( globalImages->image_useNormalCompression.GetInteger() == 1 ) ? 0 : 3;
 	int		alpha = ( red == 0 ) ? 3 : 0;
 
 	for ( int i = 0; i < 4; i++ ) {
-		data[0][i][red] = 128;
-		data[0][i][1] = 128;
-		data[0][i][2] = 255;
-		data[0][i][alpha] = ( red == 0 ) ? 255 : 128;	// rest height when the free channel holds the height
+		data[i][red] = 128;
+		data[i][1] = 128;
+		data[i][2] = 255;
+		data[i][alpha] = ( red == 0 ) ? 255 : 128;	// rest height when the free channel holds the height
 	}
 	image->GenerateImage( (byte *)data, 2, 2, TF_LINEAR, false, TR_REPEAT, TD_HIGH_QUALITY );
 }
@@ -111,51 +123,25 @@ idRenderModelLiquid::idRenderModelLiquid() {
 /*
 ====================
 idRenderModelLiquid::GenerateSurface
+
+Makes the mesh from the heights of the last two steps of either solver.
+A flat mesh is for the shallow water solver, which can put the heights into an image instead.
 ====================
 */
-modelSurface_t idRenderModelLiquid::GenerateSurface( float lerp ) {
-	srfTriangles_t	*tri;
-	int				i, base;
-	idDrawVert		*vert;
+modelSurface_t idRenderModelLiquid::GenerateSurface( const float *current, const float *previous, float lerp, bool flat ) {
+	const float		inv_lerp = 1.0f - lerp;
+	idDrawVert		*vert = verts.Ptr();
 	modelSurface_t	surf;
-	float			inv_lerp;
 
-	inv_lerp = 1.0f - lerp;
-	vert = verts.Ptr();
-	for( i = 0; i < verts.Num(); i++, vert++ ) {
-		vert->xyz.z = page1[ i ] * lerp + page2[ i ] * inv_lerp;
+	for( int i = 0; i < verts.Num(); i++, vert++ ) {
+		vert->xyz.z = flat ? 0.0f : current[ i ] * lerp + previous[ i ] * inv_lerp;
 	}
 
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
-	tri = R_AllocStaticTriSurf();
-
-	// note that some of the data is references, and should not be freed
-	tri->deformedSurface = true;
-
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-
-	tri->numVerts = deformInfo->numOutputVerts;
+	srfTriangles_t *tri = R_AllocStaticTriSurf();
+	R_ReferenceDeformInfo( tri, deformInfo );
 	R_AllocStaticTriSurfVerts( tri, tri->numVerts );
 	SIMDProcessor->Memcpy( tri->verts, verts.Ptr(), deformInfo->numSourceVerts * sizeof(tri->verts[0]) );
-
-	// replicate the mirror seam vertexes
-	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
-	for ( i = 0 ; i < deformInfo->numMirroredVerts ; i++ ) {
-		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-
+	R_ReplicateMirroredVerts( tri );
 	R_BoundTriSurf( tri );
 
 	// If a surface is going to be have a lighting interaction generated, it will also have to call
@@ -216,53 +202,6 @@ void idRenderModelLiquid::WaterDrop( int x, int y, float *page ) {
 			if ( square < radsquare ) {
 				dist = idMath::Sqrt( (float)square * invlength );
 				page[verts_x*(cy+y) + cx+x] += idMath::Cos16( dist * idMath::PI * 0.5f ) * drop_height;
-			}
-		}
-	}
-}
-
-/*
-====================
-idRenderModelLiquid::IntersectBounds
-====================
-*/
-void idRenderModelLiquid::IntersectBounds( const idBounds &bounds, float displacement ) {
-	int		cx, cy;
-	int		left,top,right,bottom;
-	//float	up;
-	float	down;
-	float	*pos;
-
-	left	= ( int )( bounds[ 0 ].x / scale_x );
-	right	= ( int )( bounds[ 1 ].x / scale_x );
-	top		= ( int )( bounds[ 0 ].y / scale_y );
-	bottom	= ( int )( bounds[ 1 ].y / scale_y );
-	down	= bounds[ 0 ].z;
-	//up		= bounds[ 1 ].z;
-
-	if ( ( right < 1 ) || ( left >= verts_x ) || ( bottom < 1 ) || ( top >= verts_x ) ) {
-		return;
-	}
-
-	// Perform edge clipping...
-	if ( left < 1 ) {
-		left = 1;
-	}
-	if ( right >= verts_x ) {
-		right = verts_x - 1;
-	}
-	if ( top < 1 ) {
-		top = 1;
-	}
-	if ( bottom >= verts_y ) {
-		bottom = verts_y - 1;
-	}
-
-	for ( cy = top; cy < bottom; cy++ ) {
-		for ( cx = left; cx < right; cx++ ) {
-			pos = &page1[ verts_x * cy + cx ];
-			if ( *pos > down ) {//&& ( *pos < up ) ) {
-				*pos = down;
 			}
 		}
 	}
@@ -622,7 +561,7 @@ idRenderModel *idRenderModelLiquid::InstantiateDynamicModel( const struct render
 		}
 
 		lerp = ( float )( t - time ) / ( float )update_tics;
-		modelSurface_t swSurf = GenerateSurfaceFromHeights( swHeight.Ptr(), swPrevHeight.Ptr(), lerp, swFlatMesh );
+		modelSurface_t swSurf = GenerateSurface( swHeight.Ptr(), swPrevHeight.Ptr(), lerp, swFlatMesh );
 
 		staticModel = new idRenderModelStatic;
 		staticModel->AddSurface( swSurf );
@@ -652,7 +591,7 @@ idRenderModel *idRenderModelLiquid::InstantiateDynamicModel( const struct render
 
 	// create the surface
 	lerp = ( float )( t - time ) / ( float )update_tics;
-	modelSurface_t surf = GenerateSurface( lerp );
+	modelSurface_t surf = GenerateSurface( page1, page2, lerp, false );
 
 	staticModel = new idRenderModelStatic;
 	staticModel->AddSurface( surf );
@@ -980,74 +919,5 @@ void idRenderModelLiquid::UpdateHeightFieldImage( void ) {
 	}
 
 	heightImageDirty = false;
-}
-
-/*
-====================
-idRenderModelLiquid::GenerateSurfaceFromHeights
-
-Same as GenerateSurface(), but takes the heights of the shallow water solver.
-With a flat mesh the heights only go into the height field image.
-====================
-*/
-modelSurface_t idRenderModelLiquid::GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat ) {
-	srfTriangles_t	*tri;
-	int				i, base;
-	idDrawVert		*vert;
-	modelSurface_t	surf;
-	float			inv_lerp;
-
-	inv_lerp = 1.0f - lerp;
-	vert = verts.Ptr();
-	if ( flat ) {
-		for ( i = 0; i < verts.Num(); i++, vert++ ) {
-			vert->xyz.z = 0.0f;
-		}
-	} else {
-		for ( i = 0; i < verts.Num(); i++, vert++ ) {
-			vert->xyz.z = current[ i ] * lerp + previous[ i ] * inv_lerp;
-		}
-	}
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
-	tri = R_AllocStaticTriSurf();
-
-	// note that some of the data is references, and should not be freed
-	tri->deformedSurface = true;
-
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-
-	tri->numVerts = deformInfo->numOutputVerts;
-	R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-	SIMDProcessor->Memcpy( tri->verts, verts.Ptr(), deformInfo->numSourceVerts * sizeof(tri->verts[0]) );
-
-	// replicate the mirror seam vertexes
-	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
-	for ( i = 0 ; i < deformInfo->numMirroredVerts ; i++ ) {
-		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-
-	R_BoundTriSurf( tri );
-
-	if ( !r_useDeferredTangents.GetBool() ) {
-		R_DeriveTangents( tri );
-	}
-
-	surf.geometry	= tri;
-	surf.shader		= shader;
-
-	return surf;
 }
 // End of Code Modification - Shallow Water Simulation

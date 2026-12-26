@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI, its move commands and states, and idCombatNode.
+
+===============================================================================
+*/
+
 #ifndef __AI_H__
 #define __AI_H__
 
@@ -482,7 +490,6 @@ protected:
 	void					PlayChatter( void );
 	virtual void			Hide( void );
 	virtual void			Show( void );
-	idVec3					FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const;
 	void					CalculateAttackOffsets( void );
 	void					PlayCinematic( void );
 
@@ -500,6 +507,7 @@ protected:
 	void					FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const idVec3 &goalPos, idVec3 &newPos );
 	// End of Code Modification - Entity Component System
 	void					DeadMove( void );
+	void					FinishGroundMove( const idVec3 &oldorigin );
 	void					AnimMove( void );
 	void					SlideMove( void );
 	void					AdjustFlyingAngles( void );
@@ -529,6 +537,7 @@ protected:
 
 	// movement control
 	void					StopMove( moveStatus_t status );
+	bool					NoWayToGoal( void );
 	bool					FaceEnemy( void );
 	bool					FaceEntity( idEntity *ent );
 	bool					DirectMoveToPosition( const idVec3 &pos );
@@ -567,6 +576,7 @@ protected:
 	idProjectile			*CreateProjectile( const idVec3 &pos, const idVec3 &dir );
 	void					RemoveProjectile( void );
 	idProjectile			*LaunchProjectile( const char *jointname, idEntity *target, bool clampToAttackCone );
+	idVec3					ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const;
 	virtual void			DamageFeedback( idEntity *victim, idEntity *inflictor, int &damage );
 	void					DirectDamage( const char *meleeDefName, idEntity *ent );
 	bool					TestMelee( void ) const;

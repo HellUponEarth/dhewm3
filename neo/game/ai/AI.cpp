@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idAI: a monster's senses, movement and attacks. What it decides is in its script (script/ai_monster_*.script), what
+	the script can ask and do is in AI_events.cpp.
+
+	Every tic:				idAI::Think
+	Walking:				AnimMove, SlideMove, FlyMove, MoveToEnemy. Turning: Turn
+	Finding the way:		PathToGoal, and FindPathAroundObstacles in AI_pathing.cpp
+	Attacks:				LaunchProjectile, AttackMelee, DirectDamage. Hurt and killed: Pain, Killed
+	New monster:			mostly def and script. A class only if idAI can't do it, see AI_Vagary.cpp
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 
@@ -1633,6 +1648,19 @@ void idAI::StopMove( moveStatus_t status ) {
 
 /*
 =====================
+idAI::NoWayToGoal
+
+Gives up a move that can't be made. Always returns false, for the functions that start one.
+=====================
+*/
+bool idAI::NoWayToGoal( void ) {
+	StopMove( MOVE_STATUS_DEST_UNREACHABLE );
+	AI_DEST_UNREACHABLE = true;
+	return false;
+}
+
+/*
+=====================
 idAI::FaceEnemy
 
 Continually face the enemy's last known position.  MoveDone is always true in this case.
@@ -1761,9 +1789,7 @@ bool idAI::MoveToEnemy( void ) {
 
 	if ( ReachedPos( lastVisibleReachableEnemyPos, MOVE_TO_ENEMY ) ) {
 		if ( !ReachedPos( lastVisibleEnemyPos, MOVE_TO_ENEMY ) || !AI_ENEMY_VISIBLE ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 		StopMove( MOVE_STATUS_DONE );
 		return true;
@@ -1794,9 +1820,7 @@ bool idAI::MoveToEnemy( void ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1864,9 +1888,7 @@ bool idAI::MoveToEntity( idEntity *ent ) {
 		}
 
 		if ( !NewWanderDir( pos ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
@@ -1900,9 +1922,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -1919,9 +1939,7 @@ bool idAI::MoveOutOfRange( idEntity *ent, float range ) {
 
 	idAASFindAreaOutOfRange findGoal( pos, range );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( goal.origin, move.moveCommand ) ) {
@@ -1957,9 +1975,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 	idVec3			pos;
 
 	if ( !aas || !ent ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -1976,9 +1992,7 @@ bool idAI::MoveToAttackPosition( idEntity *ent, int attack_anim ) {
 
 	idAASFindAttackPosition findGoal( this, physicsObj.GetGravityAxis(), ent, pos, missileLaunchOffset[ attack_anim ] );
 	if ( !aas->FindNearestGoal( goal, areaNum, org, pos, travelFlags, &obstacle, 1, findGoal ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= goal.origin;
@@ -2019,16 +2033,12 @@ bool idAI::MoveToPosition( const idVec3 &pos ) {
 
 		areaNum	= PointReachableAreaNum( physicsObj.GetOrigin() );
 		if ( !PathToGoal( path, areaNum, physicsObj.GetOrigin(), move.toAreaNum, org ) ) {
-			StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-			AI_DEST_UNREACHABLE = true;
-			return false;
+			return NoWayToGoal();
 		}
 	}
 
 	if ( !move.toAreaNum && !NewWanderDir( org ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveDest		= org;
@@ -2056,9 +2066,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 	idBounds		bounds;
 
 	if ( !aas || !entity ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	const idVec3 &org = physicsObj.GetOrigin();
@@ -2069,9 +2077,7 @@ bool idAI::MoveToCover( idEntity *entity, const idVec3 &hideFromPos ) {
 
 	idAASFindCover findCover( hideFromPos );
 	if ( !aas->FindNearestGoal( hideGoal, areaNum, org, hideFromPos, travelFlags, &obstacle, 1, findCover ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	if ( ReachedPos( hideGoal.origin, move.moveCommand ) ) {
@@ -2132,9 +2138,7 @@ bool idAI::WanderAround( void ) {
 
 	move.moveDest = physicsObj.GetOrigin() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 256.0f;
 	if ( !NewWanderDir( move.moveDest ) ) {
-		StopMove( MOVE_STATUS_DEST_UNREACHABLE );
-		AI_DEST_UNREACHABLE = true;
-		return false;
+		return NoWayToGoal();
 	}
 
 	move.moveCommand	= MOVE_WANDER;
@@ -2789,17 +2793,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			// Blocked by wall
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_WALL;
 		}
-#if 0
-	} else if ( path.startPosObstacle ) {
-		// check if we're past where the our origin was pushed out of the obstacle
-		dir = goalPos - origin;
-		dir.Normalize();
-		dist = ( path.seekPos - origin ) * dir;
-		if ( dist < 1.0f ) {
-			AI_OBSTACLE_IN_PATH = true;
-			obstacle = path.startPosObstacle;
-		}
-#endif
 	} else if ( path.seekPosObstacle ) {
 		// if the AI is very close to the path.seekPos already and path.seekPosObstacle != NULL
 		// then we want to push the path.seekPosObstacle entity out of the way
@@ -2828,7 +2821,6 @@ void idAI::FollowObstaclePath( const obstaclePath_t &path, bool foundPath, const
 			move.moveStatus = MOVE_STATUS_BLOCKED_BY_OBJECT;
 		}
 		newPos = obstacle->GetPhysics()->GetOrigin();
-		//newPos = path.seekPos;
 		move.obstacle = obstacle;
 	} else {
 		newPos = path.seekPos;
@@ -2884,6 +2876,44 @@ void idAI::DeadMove( void ) {
 	RunPhysics();
 
 	AI_ONGROUND = physicsObj.OnGround();
+}
+
+/*
+=====================
+idAI::FinishGroundMove
+
+What walking and sliding do once the physics have run: hit or kick what is in the way, touch triggers.
+=====================
+*/
+void idAI::FinishGroundMove( const idVec3 &oldorigin ) {
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
+	}
+
+	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
+		DirectDamage( attack, enemy.GetEntity() );
+	} else {
+		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
+		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
+			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
+		}
+	}
+
+	BlockedFailSafe();
+
+	AI_ONGROUND = physicsObj.OnGround();
+
+	idVec3 org = physicsObj.GetOrigin();
+	if ( oldorigin != org ) {
+		TouchTriggers();
+	}
+
+	if ( ai_debugMove.GetBool() ) {
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
+		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
+		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
+		DrawRoute();
+	}
 }
 
 /*
@@ -2955,34 +2985,7 @@ void idAI::AnimMove( void ) {
 
 	RunPhysics();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
-	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	FinishGroundMove( oldorigin );
 }
 
 /*
@@ -3081,34 +3084,7 @@ void idAI::SlideMove( void ) {
 	}
 	Turn();
 
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
-	}
-
-	if ( !af_push_moveables && attack.Length() && TestMelee() ) {
-		DirectDamage( attack, enemy.GetEntity() );
-	} else {
-		idEntity *blockEnt = physicsObj.GetSlideMoveEntity();
-		if ( blockEnt && blockEnt->IsType( idMoveable::Type ) && blockEnt->GetPhysics()->IsPushable() ) {
-			KickObstacles( viewAxis[ 0 ], kickForce, blockEnt );
-		}
-	}
-
-	BlockedFailSafe();
-
-	AI_ONGROUND = physicsObj.OnGround();
-
-	idVec3 org = physicsObj.GetOrigin();
-	if ( oldorigin != org ) {
-		TouchTriggers();
-	}
-
-	if ( ai_debugMove.GetBool() ) {
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), org, gameLocal.msec );
-		gameRenderWorld->DebugBounds( colorMagenta, physicsObj.GetBounds(), move.moveDest, gameLocal.msec );
-		gameRenderWorld->DebugLine( colorYellow, org + EyeOffset(), org + EyeOffset() + viewAxis[ 0 ] * physicsObj.GetGravityAxis() * 16.0f, gameLocal.msec, true );
-		DrawRoute();
-	}
+	FinishGroundMove( oldorigin );
 }
 
 /*
@@ -4123,55 +4099,6 @@ void idAI::SetEnemy( idActor *newEnemy ) {
 }
 
 /*
-============
-idAI::FirstVisiblePointOnPath
-============
-*/
-idVec3 idAI::FirstVisiblePointOnPath( const idVec3 origin, const idVec3 &target, int travelFlags ) const {
-	int i, areaNum, targetAreaNum, curAreaNum, travelTime;
-	idVec3 curOrigin;
-	idReachability *reach;
-
-	if ( !aas ) {
-		return origin;
-	}
-
-	areaNum = PointReachableAreaNum( origin );
-	targetAreaNum = PointReachableAreaNum( target );
-
-	if ( !areaNum || !targetAreaNum ) {
-		return origin;
-	}
-
-	if ( ( areaNum == targetAreaNum ) || PointVisible( origin ) ) {
-		return origin;
-	}
-
-	curAreaNum = areaNum;
-	curOrigin = origin;
-
-	for( i = 0; i < 10; i++ ) {
-
-		if ( !aas->RouteToGoalArea( curAreaNum, curOrigin, targetAreaNum, travelFlags, travelTime, &reach ) ) {
-			break;
-		}
-
-		if ( !reach ) {
-			return target;
-		}
-
-		curAreaNum = reach->toAreaNum;
-		curOrigin = reach->end;
-
-		if ( PointVisible( curOrigin ) ) {
-			return curOrigin;
-		}
-	}
-
-	return origin;
-}
-
-/*
 ===================
 idAI::CalculateAttackOffsets
 
@@ -4342,6 +4269,27 @@ void idAI::RemoveProjectile( void ) {
 
 /*
 =====================
+idAI::ProjectileStart
+
+A place inside the monster's bounds. A projectile is first moved from here to the muzzle, so that a gun that sticks
+through a wall doesn't shoot through it.
+=====================
+*/
+idVec3 idAI::ProjectileStart( const idVec3 &muzzle, const idBounds &projBounds ) const {
+	const idBounds &	ownerBounds = physicsObj.GetAbsBounds();
+	const idVec3		ownerSize = ownerBounds[1] - ownerBounds[0];
+	const idVec3		projSize = projBounds[1] - projBounds[0];
+	float				distance;
+
+	if ( ownerSize[0] > projSize[0] && ownerSize[1] > projSize[1] && ownerSize[2] > projSize[2] &&
+		( ownerBounds - projBounds ).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
+		return muzzle + distance * viewAxis[ 0 ];
+	}
+	return ownerBounds.GetCenter();
+}
+
+/*
+=====================
 idAI::LaunchProjectile
 =====================
 */
@@ -4351,7 +4299,6 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	idVec3				start;
 	trace_t				tr;
 	idBounds			projBounds;
-	float				distance;
 	const idClipModel	*projClip;
 	float				attack_accuracy;
 	float				attack_cone;
@@ -4398,23 +4345,10 @@ idProjectile *idAI::LaunchProjectile( const char *jointname, idEntity *target, b
 	axis[0] = -tmp;
 
 	// make sure the projectile starts inside the monster bounding box
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
 	projClip = lastProjectile->GetPhysics()->GetClipModel();
 	projBounds = projClip->GetBounds().Rotate( axis );
 
-	// check if the owner bounds is bigger than the projectile bounds
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( muzzle, viewAxis[ 0 ], distance ) ) {
-			start = muzzle + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( muzzle, projBounds );
 
 	gameLocal.clip.Translation( tr, start, muzzle, projClip, axis, MASK_SHOT_RENDERMODEL, this );
 	muzzle = tr.endpos;
@@ -5059,12 +4993,6 @@ bool idAI::UpdateAnimationControllers( void ) {
 	newLookAng.yaw = idMath::AngleNormalize180( dir.ToYaw() - orientationJointYaw );
 	newLookAng.roll = 0.0f;
 	newLookAng.pitch = 0.0f;
-
-#if 0
-	gameRenderWorld->DebugLine( colorRed, orientationJointPos, focusPos, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorYellow, orientationJointPos, orientationJointPos + orientationJointAxis[ 0 ] * 32.0f, gameLocal.msec );
-	gameRenderWorld->DebugLine( colorGreen, orientationJointPos, orientationJointPos + newLookAng.ToForward() * 48.0f, gameLocal.msec );
-#endif
 
 	// determine pitch from joint position
 	dir = focusPos - eyepos;

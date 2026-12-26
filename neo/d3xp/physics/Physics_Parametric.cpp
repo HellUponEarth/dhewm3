@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Parametric: movement as a function of time: doors, lifts, trains. Nothing stops it by force; it pushes what is
+	in the way (idPush), or is blocked.
+
+	Ways to move:			SetLinearExtrapolation, SetLinearInterpolation, SetSpline and the angular ones
+	A frame:				Evaluate
+	Blocked:				GetBlockingInfo, GetBlockingEntity
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Entity.h"
 
@@ -377,18 +390,6 @@ void idPhysics_Parametric::SetLinearInterpolation( int time, int accelTime, int 
 	current.time = gameLocal.time;
 	current.linearInterpolation.Init( time, accelTime, decelTime, duration, startPos, endPos );
 	current.localOrigin = startPos;
-	Activate();
-}
-
-/*
-================
-idPhysics_Parametric::SetAngularInterpolation
-================
-*/
-void idPhysics_Parametric::SetAngularInterpolation( int time, int accelTime, int decelTime, int duration, const idAngles &startAng, const idAngles &endAng ) {
-	current.time = gameLocal.time;
-	current.angularInterpolation.Init( time, accelTime, decelTime, duration, startAng, endAng );
-	current.localAngles = startAng;
 	Activate();
 }
 

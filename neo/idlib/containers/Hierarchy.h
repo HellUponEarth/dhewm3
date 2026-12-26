@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Parent, sibling and child pointers for objects that form a tree.
+
+===============================================================================
+*/
+
 #ifndef __HIERARCHY_H__
 #define __HIERARCHY_H__
 

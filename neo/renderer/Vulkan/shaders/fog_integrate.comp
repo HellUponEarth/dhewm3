@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: volumetric fog, step 2: front to back integration along each
+// volumetric fog, step 2: front to back integration along each
 // froxel column. Every slice stores the light scattered towards the eye between the eye and its far side
 // (rgb) and the transmittance to there (a), using the energy conserving integral of a constant slice
 // (Hillaire 2015): S * ( 1 - exp( -e * d ) ) / e.
@@ -39,4 +39,3 @@ void main() {
 		imageStore( integrated, ivec3( xy, z ), vec4( scattered, transmittance ) );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 7

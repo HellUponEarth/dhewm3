@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Everything the engine asks of the operating system. The code is in sys/win32, sys/posix, sys/linux and, where SDL
+	does it for all of them, in sys itself. A new function here needs a version for each platform.
+
+===============================================================================
+*/
+
 #ifndef __SYS_PUBLIC__
 #define __SYS_PUBLIC__
 
@@ -392,10 +401,6 @@ typedef struct {
 
 void				Sys_CreateThread( xthread_t function, void *parms, xthreadInfo &info, const char *name );
 void				Sys_DestroyThread( xthreadInfo& info ); // sets threadHandle back to 0
-
-// find the name of the calling thread
-// if index != NULL, set the index in threads array (use -1 for "main" thread)
-const char *		Sys_GetThreadName( int *index = 0 );
 
 extern void Sys_InitThreads();
 extern void Sys_ShutdownThreads();

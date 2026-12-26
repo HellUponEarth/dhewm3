@@ -29,6 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Compile time switches for the whole engine. Prefer a cvar for anything a player may want to change;
+	this file is for code that must not be in the executable at all.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Preprocessor settings for compiling different versions.
 
 ===============================================================================
@@ -69,11 +78,6 @@ If you have questions concerning this license or the applicable additional terms
 // for win32 this is defined in preprocessor settings so that MFC can be
 // compiled out.
 //#define ID_DEDICATED
-
-// don't define ID_ALLOW_TOOLS when we don't want tool code in the executable. - DG: defined in cmake now
-#if 0 // defined( _WIN32 ) && defined(_MFC_VER) && !defined( ID_DEDICATED )
-	#define	ID_ALLOW_TOOLS
-#endif
 
 #define ID_ENFORCE_KEY 0
 

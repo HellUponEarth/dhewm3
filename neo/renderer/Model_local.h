@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The model classes. Each one makes the triangles for a frame in InstantiateDynamicModel, unless it is static.
+
+	idRenderModelStatic		Model.cpp			walls, props (.lwo .ase .ma), and the base of the others
+	idRenderModelMD5			Model_md5.cpp		monsters, players, weapons (.md5mesh)
+	idRenderModelMD3			Model_md3.cpp		animated vertexes (.md3), used by a few props
+	idRenderModelLiquid		Model_liquid.cpp	water surfaces (.liquid)
+	idRenderModelPrt			Model_prt.cpp		particle systems (.prt)
+	idRenderModelBeam			Model_beam.cpp		lightning and laser beams
+	idRenderModelSprite		Model_sprite.cpp	a picture that faces the viewer
+
+===============================================================================
+*/
+
 #ifndef __MODEL_LOCAL_H__
 #define __MODEL_LOCAL_H__
 
@@ -105,6 +121,9 @@ public:
 	bool						ConvertLWOToModelSurfaces( const struct st_lwObject *lwo );
 	bool						ConvertMAToModelSurfaces (const struct maModel_s *ma );
 
+	int							FindOrAddSurface( const idMaterial *shader );
+	void						MergeTriSurf( int surfaceNum, srfTriangles_t *tri );
+
 	struct aseModel_s *			ConvertLWOToASE( const struct st_lwObject *obj, const char *fileName );
 
 	bool						DeleteSurfaceWithId( int id );
@@ -117,7 +136,6 @@ public:
 	int							overlaysAdded;
 
 protected:
-	int							lastModifiedFrame;
 	int							lastArchivedFrame;
 
 	idStr						name;
@@ -153,7 +171,6 @@ public:
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
@@ -177,10 +194,9 @@ private:
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 
-	// Code Modification - Job System: UpdateSurface() split in a serial part that does every allocation and
-	// counter update, and a pure compute part that may run on a job thread. UpdateSurface() itself is kept
-	// unchanged as the original single-threaded path.
-	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
+	// Code Modification - Job System: posing is split in a serial part that does every allocation and counter
+	// update, and a pure compute part that may run on a job thread
+	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
@@ -294,16 +310,14 @@ public:
 	virtual idBounds			Bounds( const struct renderEntity_s *ent ) const;
 
 	virtual void				Reset();
-	void						IntersectBounds( const idBounds &bounds, float displacement );
 
 private:
-	modelSurface_t				GenerateSurface( float lerp );
+	modelSurface_t				GenerateSurface( const float *current, const float *previous, float lerp, bool flat );
 	void						WaterDrop( int x, int y, float *page );
 	void						Update( void );
 
 	// Code Modification - Shallow Water Simulation: Height field solver that runs when r_liquidSim is 1.
 	// The original id solver above stays untouched and is still used when r_liquidSim is 0.
-	modelSurface_t				GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat );
 	void						InitShallowWater( void );
 	void						UpdateShallowWater( void );
 	void						ReadDisturbers( const struct renderEntity_s *ent );
@@ -432,7 +446,6 @@ struct Trail_t {
 class idRenderModelTrail : public idRenderModelStatic {
 	idList<Trail_t>				trails;
 	int							numActive;
-	idBounds					trailBounds;
 
 public:
 								idRenderModelTrail();

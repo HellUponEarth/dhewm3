@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cuts text into tokens. The flags (LEXFL_) choose what counts as one. idParser adds #include and #define.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Heap.h"
 #include "framework/Common.h"

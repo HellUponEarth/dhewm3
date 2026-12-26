@@ -25,7 +25,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __FLUIDSIM_H__
 #define __FLUIDSIM_H__
 
-// Code Modification - Blood Fluid: the particle fluid behind the blood that pours out of wounds.
+// the particle fluid behind the blood that pours out of wounds.
 //
 // Why it is plain C++ without idlib: it runs entirely on its own threads, and idlib's heap, strings and lists
 // are not thread safe. It also lets the simulation be tested on its own, without the game or a map.
@@ -96,7 +96,7 @@ public:
 	std::vector<Tri> tris;
 	Vec3	mins, maxs;
 private:
-	friend class Sim;		// Code Modification - GPU Blood Fluid: GpuFlatten
+	friend class Sim;		// GpuFlatten
 	struct Cell { uint64_t key; int first, count; };
 	std::vector<Cell> table;		// open addressing, count 0 = free
 	std::vector<int> refs;
@@ -138,7 +138,7 @@ struct Stats {
 };
 
 class Pool;
-struct GpuPacket;	// Code Modification - GPU Blood Fluid: FluidGpu.h
+struct GpuPacket;	// FluidGpu.h
 struct GpuResult;
 struct GpuMesh;
 
@@ -157,14 +157,13 @@ public:
 							const Vec3 &viewOrigin, std::vector<Stain> &stains, std::vector<Mesh> &meshes );
 	const Stats &	GetStats() const { return stats; }
 
-	// Code Modification - GPU Blood Fluid: what the processor still does when the graphics card has the drops
+	// what the processor still does when the graphics card has the drops
 	bool			GpuTick( float seconds );		// true = this step dries blood
 	// meshes: first cell and cells - 1 for each collider with a mesh
 	void			GpuPacketBegin( GpuPacket &out, float seconds, const std::vector<Emit> &emits, const std::vector<Collider> &colliders,
 							const std::vector<uint32_t> &colliderMeshes, int present, const GpuResult &last );
 	void			GpuResultEnd( const GpuResult &result, std::vector<Stain> &stains );
 	static void		GpuFlatten( const TriMesh &mesh, GpuMesh &out );
-	// End of Code Modification - GPU Blood Fluid
 
 	// for tests
 	int				NumParticles() const { return (int)parts.size(); }
@@ -222,7 +221,7 @@ private:
 	float			incomingRate;	// new particles per step, smoothed
 	float			freshVerts;		// new vertices per step, smoothed
 	float			cellSizeUsed;
-	int				elsewhere;		// Code Modification - GPU Blood Fluid: drops that count but are on the graphics card
+	int				elsewhere;		// drops that count but are on the graphics card
 	std::vector<uint64_t> gone;		// cells where blood dried up in the last step
 	std::vector<std::pair<float, int> > oldest;
 	uint32_t		rng;
@@ -266,6 +265,5 @@ private:
 };
 
 }
-// End of Code Modification - Blood Fluid
 
 #endif /* !__FLUIDSIM_H__ */

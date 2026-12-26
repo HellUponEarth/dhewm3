@@ -26,6 +26,22 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_AF: articulated figures, bodies held together by constraints: ragdolls, vehicles, chains, swinging lamps.
+
+	A frame:				idPhysics_AF::Evaluate: contacts and constraints are set up, PrimaryForces and
+							AuxiliaryForces solve them, Evolve moves the bodies
+	Constraints:			the classes made from idAFConstraint fill in their equations in Evaluate. New kind: also a value in
+							constraintType_t, and a case in idAF::LoadConstraint and DeclAF.cpp
+	Solving them:			joints that form no loop belong to an idAFTree and are solved exactly
+	Coming to rest:			TestIfAtRest
+	Which body is where:	the .af files, framework/DeclAF.cpp, and game/AF.cpp which loads them
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Quat.h"
 #include "idlib/Timer.h"
@@ -67,7 +83,6 @@ static int lastTimerReset = 0;
 static int numArticulatedFigures = 0;
 static idTimer timer_total, timer_pc, timer_ac, timer_collision, timer_lcp;
 #endif
-
 
 
 //===============================================================
@@ -160,6 +175,29 @@ idAFConstraint::Evaluate
 */
 void idAFConstraint::Evaluate( float invTimeStep ) {
 	assert( 0 );
+}
+
+/*
+================
+idAFConstraint::ApplyImpulseFriction
+
+  slows down the turning of the bodies against each other directly, instead of with a friction constraint
+================
+*/
+void idAFConstraint::ApplyImpulseFriction( float friction ) {
+	idVec3 angular = body1->GetAngularVelocity();
+	float invMass = body1->GetInverseMass();
+	if ( body2 ) {
+		angular -= body2->GetAngularVelocity();
+		invMass += body2->GetInverseMass();
+	}
+
+	angular *= friction / invMass;
+
+	body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
+	if ( body2 ) {
+		body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
+	}
 }
 
 /*
@@ -668,30 +706,14 @@ idAFConstraint_BallAndSocketJoint::ApplyFriction
 ================
 */
 void idAFConstraint_BallAndSocketJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1202,30 +1224,14 @@ idAFConstraint_UniversalJoint::ApplyFriction
 ================
 */
 void idAFConstraint_UniversalJoint::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -1845,30 +1851,14 @@ idAFConstraint_Hinge::ApplyFriction
 ================
 */
 void idAFConstraint_Hinge::ApplyFriction( float invTimeStep ) {
-	idVec3 angular;
-	float invMass, currentFriction;
-
-	currentFriction = GetFriction();
+	const float currentFriction = GetFriction();
 
 	if ( currentFriction <= 0.0f ) {
 		return;
 	}
 
 	if ( af_useImpulseFriction.GetBool() || af_useJointImpulseFriction.GetBool() ) {
-
-		angular = body1->GetAngularVelocity();
-		invMass = body1->GetInverseMass();
-		if ( body2 ) {
-			angular -= body2->GetAngularVelocity();
-			invMass += body2->GetInverseMass();
-		}
-
-		angular *= currentFriction / invMass;
-
-		body1->SetAngularVelocity( body1->GetAngularVelocity() - angular * body1->GetInverseMass() );
-		if ( body2 ) {
-			body2->SetAngularVelocity( body2->GetAngularVelocity() + angular * body2->GetInverseMass() );
-		}
+		ApplyImpulseFriction( currentFriction );
 	}
 	else {
 		if ( !fc ) {
@@ -4470,7 +4460,6 @@ void idAFBody::Restore( idRestoreGame *saveFile ) {
 }
 
 
-
 //===============================================================
 //                                                        M
 //  idAFTree                                             MrE
@@ -5276,38 +5265,6 @@ idPhysics_AF::VerifyContactConstraints
 ================
 */
 void idPhysics_AF::VerifyContactConstraints( void ) {
-#if 0
-	int i;
-	float impulseNumerator, impulseDenominator;
-	idVec3 r, velocity, normalVelocity, normal, impulse;
-	idAFBody *body;
-
-	for ( i = 0; i < contactConstraints.Num(); i++ ) {
-		body = contactConstraints[i]->body1;
-		const contactInfo_t &contact = contactConstraints[i]->GetContact();
-
-		r = contact.point - body->GetCenterOfMass();
-
-		// calculate velocity at contact point
-		velocity = body->GetLinearVelocity() + body->GetAngularVelocity().Cross( r );
-
-		// velocity along normal vector
-		normalVelocity = ( velocity * contact.normal ) * contact.normal;
-
-		// if moving towards the surface at the contact point
-		if ( normalVelocity * contact.normal < 0.0f ) {
-			// calculate impulse
-			normal = -normalVelocity;
-			impulseNumerator = normal.Normalize();
-			impulseDenominator = body->GetInverseMass() + ( ( body->GetInverseWorldInertia() * r.Cross( normal ) ).Cross( r ) * normal );
-			impulse = (impulseNumerator / impulseDenominator) * normal * 1.0001f;
-
-			// apply impulse
-			body->SetLinearVelocity( body->GetLinearVelocity() + impulse );
-			body->SetAngularVelocity( body->GetAngularVelocity() + r.Cross( impulse ) );
-		}
-	}
-#else
 	int i;
 	idAFBody *body;
 	idVec3 normal;
@@ -5327,7 +5284,6 @@ void idPhysics_AF::VerifyContactConstraints( void ) {
 			body->next->spatialVelocity.SubVec3(0) -= 1.0001f * (normal * body->next->spatialVelocity.SubVec3(0)) * normal;
 		}
 	}
-#endif
 }
 
 /*
@@ -5647,7 +5603,6 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 		numContacts = gameLocal.clip.Contacts( contactInfo, 10, body->current->worldOrigin, dir.SubVec6(0), 2.0f, //CONTACT_EPSILON,
 						body->clipModel, body->current->worldAxis, body->clipMask, passEntity );
 
-#if 1
 		// merge nearby contacts between the same bodies
 		// and assure there are at most three planar contacts between any pair of bodies
 		for ( j = 0; j < numContacts; j++ ) {
@@ -5673,15 +5628,6 @@ bool idPhysics_AF::EvaluateContacts( void ) {
 				contactBodies.Append( i );
 			}
 		}
-
-#else
-
-		for ( j = 0; j < numContacts; j++ ) {
-			contacts.Append( contactInfo[j] );
-			contactBodies.Append( i );
-		}
-#endif
-
 	}
 
 	AddContactEntitiesForContacts();
@@ -5712,32 +5658,6 @@ void idPhysics_AF::SetupContactConstraints( void ) {
 			contactConstraints[i]->Setup( bodies[contactBodies[i]], NULL, contacts[i] );
 		}
 	}
-}
-
-/*
-================
-idPhysics_AF::ApplyContactForces
-================
-*/
-void idPhysics_AF::ApplyContactForces( void ) {
-#if 0
-	int i;
-	idEntity *ent;
-	idVec3 force;
-
-	for ( i = 0; i < contactConstraints.Num(); i++ ) {
-		if ( contactConstraints[i]->body2 != NULL ) {
-			continue;
-		}
-		const contactInfo_t &contact = contactConstraints[i]->GetContact();
-		ent = gameLocal.entities[contact.entityNum];
-		if ( !ent ) {
-			continue;
-		}
-		force.Zero();
-		ent->AddForce( self, contact.id, contact.point, force );
-	}
-#endif
 }
 
 /*
@@ -6326,9 +6246,6 @@ bool idPhysics_AF::Evaluate( int timeStepMSec, int endTimeMSec ) {
 	// clear external forces on all bodies
 	ClearExternalForce();
 
-	// apply contact force to other entities
-	ApplyContactForces();
-
 	// remove all frame constraints
 	RemoveFrameConstraints();
 
@@ -6433,27 +6350,6 @@ int idPhysics_AF::GetTime( void ) const {
 
 /*
 ================
-DrawTraceModelSilhouette
-================
-*/
-void DrawTraceModelSilhouette( const idVec3 &projectionOrigin, const idClipModel *clipModel ) {
-	int i, numSilEdges;
-	int silEdges[MAX_TRACEMODEL_EDGES];
-	idVec3 v1, v2;
-	const idTraceModel *trm = clipModel->GetTraceModel();
-	const idVec3 &origin = clipModel->GetOrigin();
-	const idMat3 &axis = clipModel->GetAxis();
-
-	numSilEdges = trm->GetProjectionSilhouetteEdges( ( projectionOrigin - origin ) * axis.Transpose(), silEdges );
-	for ( i = 0; i < numSilEdges; i++ ) {
-		v1 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITSET( silEdges[i] ) ] ];
-		v2 = trm->verts[ trm->edges[ abs(silEdges[i]) ].v[ INTSIGNBITNOTSET( silEdges[i] ) ] ];
-		gameRenderWorld->DebugArrow( colorRed, origin + v1 * axis, origin + v2 * axis, 1 );
-	}
-}
-
-/*
-================
 idPhysics_AF::DebugDraw
 ================
 */
@@ -6510,7 +6406,6 @@ void idPhysics_AF::DebugDraw( void ) {
 			}
 			collisionModelManager->DrawModel( body->clipModel->Handle(), body->clipModel->GetOrigin(),
 										body->clipModel->GetAxis(), vec3_origin, 0.0f );
-			//DrawTraceModelSilhouette( gameLocal.GetLocalPlayer()->GetEyePosition(), body->clipModel );
 		}
 	}
 
@@ -7934,10 +7829,6 @@ const float	AF_VELOCITY_MAX				= 16000;
 const int	AF_VELOCITY_TOTAL_BITS		= 16;
 const int	AF_VELOCITY_EXPONENT_BITS	= idMath::BitsForInteger( idMath::BitsForFloat( AF_VELOCITY_MAX ) ) + 1;
 const int	AF_VELOCITY_MANTISSA_BITS	= AF_VELOCITY_TOTAL_BITS - 1 - AF_VELOCITY_EXPONENT_BITS;
-//const float	AF_FORCE_MAX				= 1e20f;
-//const int	AF_FORCE_TOTAL_BITS			= 16;
-//const int	AF_FORCE_EXPONENT_BITS		= idMath::BitsForInteger( idMath::BitsForFloat( AF_FORCE_MAX ) ) + 1;
-//const int	AF_FORCE_MANTISSA_BITS		= AF_FORCE_TOTAL_BITS - 1 - AF_FORCE_EXPONENT_BITS;
 
 /*
 ================

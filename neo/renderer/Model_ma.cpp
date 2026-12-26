@@ -223,6 +223,22 @@ bool MA_ParseVertex(idParser& parser, maAttribHeader_t* header) {
 	return true;
 }
 
+//Skips the optional: -type "float3"
+static void MA_SkipFloat3Type(idParser& parser) {
+	idToken token, tk2;
+
+	parser.ReadToken(&token);
+	if(!token.Icmp("-")) {
+		parser.ReadToken(&tk2);
+		if(!tk2.Icmp("type")) {
+			parser.SkipUntilString("float3");
+			return;
+		}
+		parser.UnreadToken(&tk2);
+	}
+	parser.UnreadToken(&token);
+}
+
 bool MA_ParseVertexTransforms(idParser& parser, maAttribHeader_t* header) {
 
 	maMesh_t* pMesh = &maGlobal.currentObject->mesh;
@@ -246,19 +262,7 @@ bool MA_ParseVertexTransforms(idParser& parser, maAttribHeader_t* header) {
 		return true;
 	}
 
-	parser.ReadToken(&token);
-	if(!token.Icmp("-")) {
-		idToken tk2;
-		parser.ReadToken(&tk2);
-		if(!tk2.Icmp("type")) {
-			parser.SkipUntilString("float3");
-		} else {
-			parser.UnreadToken(&tk2);
-			parser.UnreadToken(&token);
-		}
-	} else {
-		parser.UnreadToken(&token);
-	}
+	MA_SkipFloat3Type(parser);
 
 	//Read each vert
 	for(int i = minIndex; i <= maxIndex; i++) {
@@ -322,19 +326,7 @@ bool MA_ParseNormal(idParser& parser, maAttribHeader_t* header) {
 	}
 
 
-	parser.ReadToken(&token);
-	if(!token.Icmp("-")) {
-		idToken tk2;
-		parser.ReadToken(&tk2);
-		if(!tk2.Icmp("type")) {
-			parser.SkipUntilString("float3");
-		} else {
-			parser.UnreadToken(&tk2);
-			parser.UnreadToken(&token);
-		}
-	} else {
-		parser.UnreadToken(&token);
-	}
+	MA_SkipFloat3Type(parser);
 
 
 	//Read each vert
@@ -867,7 +859,6 @@ bool MA_ParseConnectAttr(idParser& parser) {
 		//Is this an attribute for one of our meshes
 		for(int i = 0; i < maGlobal.model->objects.Num(); i++) {
 			if(!strcmp(maGlobal.model->objects[i]->name, srcName)) {
-				//maGlobal.model->objects[i]->materialRef = MA_AddMaterial(destName);
 				strcpy(maGlobal.model->objects[i]->materialName, destName);
 				break;
 			}

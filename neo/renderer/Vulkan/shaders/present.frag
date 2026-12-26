@@ -1,6 +1,6 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
-// Code Modification - Vulkan Renderer: the window framebuffer to the swapchain image, with r_brightness
+// the window framebuffer to the swapchain image, with r_brightness
 // and r_gamma applied like the old renderer's r_gammaInShader 1 does.
 layout( set = 0, binding = 0 ) uniform texture2D source;
 
@@ -21,4 +21,3 @@ void main() {
 	vec3 rgb = clamp( c.rgb * pc.gamma.xyz, 0.0, 1.0 );
 	outColor = vec4( pow( rgb, vec3( pc.gamma.w ) ), 1.0 );
 }
-// End of Code Modification - Vulkan Renderer

@@ -1,4 +1,4 @@
-// Code Modification - Lumen GI: what the screen probe passes share (r_vkGIMode 1, the final gather in the style of
+// what the screen probe passes share (r_vkGIMode 1, the final gather in the style of
 // Unreal Engine's Lumen; written from its published description, no code of it).
 //
 // A probe sits on a surface on screen: one per tile of spGrid.z x spGrid.z pixels, and up to 4 more in tiles whose
@@ -86,4 +86,3 @@ float SP_Weight( vec3 probePos, vec3 probeNormal, vec3 p, vec3 n, float footprin
 float SP_Luminance( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
-// End of Code Modification - Lumen GI

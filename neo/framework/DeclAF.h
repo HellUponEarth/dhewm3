@@ -160,12 +160,8 @@ public:
 
 	bool					Save( void );
 
-	void					NewBody( const char *name );
-	void					RenameBody( const char *oldName, const char *newName );
 	void					DeleteBody( const char *name );
 
-	void					NewConstraint( const char *name );
-	void					RenameConstraint( const char *oldName, const char *newName );
 	void					DeleteConstraint( const char *name );
 
 	static int				ContentsFromString( const char *str );
@@ -199,6 +195,7 @@ public:
 private:
 	bool					ParseContents( idLexer &src, int &c ) const;
 	bool					ParseBody( idLexer &src );
+	idDeclAF_Constraint *	BeginConstraint( idLexer &src, declAFConstraintType_t type );
 	bool					ParseFixed( idLexer &src );
 	bool					ParseBallAndSocketJoint( idLexer &src );
 	bool					ParseUniversalJoint( idLexer &src );

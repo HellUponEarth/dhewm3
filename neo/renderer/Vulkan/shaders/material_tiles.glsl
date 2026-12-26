@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 4: screen tiles of the material passes. Every 8x8 pixel tile
+// screen tiles of the material passes. Every 8x8 pixel tile
 // of the visibility buffer is put into the list of each material type it contains, with its variable
 // rate (VRCS) shading rate; one indirect dispatch per type then shades only its own tiles.
 const uint TILE_SIZE				= 8u;
@@ -19,4 +19,3 @@ void UnpackTile( uint entry, out uvec2 tile, out uvec2 rate ) {
 uint MaterialType( Surface s ) {
 	return ( s.flags & SURFACE_LIT ) != 0u ? MATERIAL_TYPE_LIT : MATERIAL_TYPE_UNLIT;
 }
-// End of Code Modification - Vulkan Renderer Stage 4

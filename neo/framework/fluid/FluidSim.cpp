@@ -22,9 +22,21 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Blood Fluid: see FluidSim.h
+/*
+===============================================================================
+
+	The blood simulation, see FluidSim.h: particles that keep their distance, held at walls and bodies, and a mesh around them.
+
+	A step:					Sim::SubStep: BuildGrid, BuildNeighbours, then Collide
+	On the graphics card:	the Gpu functions pack the same step for Vulkan/vk_fluid.cpp
+	The mesh:				BuildSurfaces, MeshBrick
+	Stains:					MakeStains
+
+===============================================================================
+*/
+
 #include "FluidSim.h"
-#include "FluidGpu.h"	// Code Modification - GPU Blood Fluid
+#include "FluidGpu.h"
 
 #include <math.h>
 #include <string.h>
@@ -1240,7 +1252,6 @@ void Sim::AdjustLimit( int particles ) {
 	}
 }
 
-// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////////
 // Step() in two halves around the graphics card, which does what lies between them. The random numbers, limits and stains are
 // made by the code above, so both ways bleed the same.
 
@@ -1391,7 +1402,6 @@ void Sim::GpuFlatten( const TriMesh &mesh, GpuMesh &out ) {
 		out.cells[h * 4 + 3] = (uint32_t)c.count;
 	}
 }
-// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////////
 
 // ---- surface ----
 // how far a particle's ball is squeezed or stretched, and along what
@@ -2001,4 +2011,3 @@ void Sim::MeshBrick( int bx, int by, int bz, const int *list, int numList, Mesh 
 }
 
 }
-// End of Code Modification - Blood Fluid

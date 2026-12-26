@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idWindow, the windowDef and base of every other window: parsing, scripts, events and drawing.
+
+	New window type:		derive from idWindow, then a line in the table of AllocWindow
+	New window variable:	GetWinVarByName and RegisterVars
+	Events (onTime...):		ScriptNames, RunScript
+	Expressions:			ParseExpression, EvaluateRegisters
+	Drawing:				Redraw, DrawBackground
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/HashTable.h"
 #include "framework/UsercmdGen.h"
@@ -44,7 +58,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "ui/GameBearShootWindow.h"
 #include "ui/GameBustOutWindow.h"
 //  gui editor is more integrated into the window now
-#include "tools/guied/GEWindowWrapper.h"
 
 #include "ui/Window.h"
 #include "framework/GameProfile.h" // Code Modification - Quake 4 Support
@@ -131,27 +144,7 @@ void idWindow::CommonInit() {
 	timeLine = -1;
 	xOffset = yOffset = 0.0;
 	cursor = 0;
-	forceAspectWidth = 640;
-	forceAspectHeight = 480;
-	matScalex = 1;
-	matScaley = 1;
-	borderSize = 0;
-	noTime = false;
-	visible = true;
-	textAlign = 0;
-	textAlignx = 0;
-	textAligny = 0;
-	noEvents = false;
-	rotate = 0;
-	shear.Zero();
-	textScale = 0.35f;
-	backColor.Zero();
-	foreColor = idVec4(1, 1, 1, 1);
-	hoverColor = idVec4(1, 1, 1, 1);
-	matColor = idVec4(1, 1, 1, 1);
-	borderColor.Zero();
-	background = NULL;
-	backGroundName = "";
+	SetDefaultLook();
 	focusedChild = NULL;
 	captureChild = NULL;
 	overChild = NULL;
@@ -581,7 +574,6 @@ idWindow *idWindow::SetCapture(idWindow *w) {
 	for (int i = 0; i < c; i++) {
 		if ( children[i]->flags & WIN_CAPTURE ) {
 			last = children[i];
-			//last->flags &= ~WIN_CAPTURE;
 			last->LoseCapture();
 			break;
 		}
@@ -622,7 +614,6 @@ idWindow::RunTimeEvents
 bool idWindow::RunTimeEvents(int time) {
 
 	if ( time - lastTimeRun < USERCMD_MSEC ) {
-		//common->Printf("Skipping gui time events at %i\n", time);
 		return false;
 	}
 
@@ -801,9 +792,6 @@ const char *idWindow::HandleEvent(const sysEvent_t *event, bool *updateVisuals) 
 							}
 						}
 						if (child->Contains(child->clientRect, gui->CursorX(), gui->CursorY())) {
-							//if ((gui_edit.GetBool() && (child->flags & WIN_SELECTED)) || (!gui_edit.GetBool() && (child->flags & WIN_MOVABLE))) {
-							//	SetCapture(child);
-							//}
 							SetFocus(child);
 							const char *childRet = child->HandleEvent(event, updateVisuals);
 							if (childRet && *childRet) {
@@ -1031,9 +1019,6 @@ void idWindow::DebugDraw(int time, float x, float y) {
 			strcat(buff, out);
 
 
-			//idRectangle tempRect = textRect;
-			//tempRect.x += offsetX;
-			//drawRect.y += offsetY;
 			dc->DrawText(buff, textScale, textAlign, foreColor, textRect, true);
 		}
 		dc->EnableClipping(true);
@@ -1305,7 +1290,6 @@ void idWindow::Redraw(float x, float y) {
 	//if (flags & WIN_DESKTOP) {
 		// see if this window forces a new aspect ratio
 		dc->SetSize(forceAspectWidth, forceAspectHeight);
-	//}
 	*/
 	if (parent && parent->cstAnchor != idDeviceContext::CST_ANCHOR_NONE) {
 		cstAnchor = parent->cstAnchor;
@@ -1420,9 +1404,7 @@ idWindow::SetDC
 */
 void idWindow::SetDC(idDeviceContext *d) {
 	dc = d;
-	//if (flags & WIN_DESKTOP) {
 		dc->SetSize(forceAspectWidth, forceAspectHeight);
-	//}
 
 	//#modified-fva; BEGIN
 	if (parent && parent->cstAnchor != idDeviceContext::CST_ANCHOR_NONE) {
@@ -2349,6 +2331,44 @@ void idWindow::SetInitialState(const char *_name) {
 
 /*
 ================
+AllocWindow
+
+The windows that are a class of their own. A new one only needs a line in the table.
+================
+*/
+template< class type >
+static idWindow *idWindowAllocator( idDeviceContext *dc, idUserInterfaceLocal *gui ) {
+	return new type( dc, gui );
+}
+
+static idWindow *AllocWindow( const char *def, idDeviceContext *dc, idUserInterfaceLocal *gui ) {
+	static const struct {
+		const char *	def;
+		idWindow *		(*allocator)( idDeviceContext *dc, idUserInterfaceLocal *gui );
+	} windowTypes[] = {
+		{ "editDef",		idWindowAllocator<idEditWindow> },
+		{ "choiceDef",		idWindowAllocator<idChoiceWindow> },
+		{ "sliderDef",		idWindowAllocator<idSliderWindow> },
+		{ "markerDef",		idWindowAllocator<idMarkerWindow> },
+		{ "bindDef",		idWindowAllocator<idBindWindow> },
+		{ "listDef",		idWindowAllocator<idListWindow> },
+		{ "fieldDef",		idWindowAllocator<idFieldWindow> },
+		{ "renderDef",		idWindowAllocator<idRenderWindow> },
+		{ "gameSSDDef",		idWindowAllocator<idGameSSDWindow> },
+		{ "gameBearShootDef",idWindowAllocator<idGameBearShootWindow> },
+		{ "gameBustOutDef",	idWindowAllocator<idGameBustOutWindow> },
+	};
+
+	for ( int i = 0; i < (int)( sizeof( windowTypes ) / sizeof( windowTypes[0] ) ); i++ ) {
+		if ( !idStr::Cmp( windowTypes[i].def, def ) ) {
+			return windowTypes[i].allocator( dc, gui );
+		}
+	}
+	return NULL;
+}
+
+/*
+================
 idWindow::Parse
 ================
 */
@@ -2376,17 +2396,7 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 
 	bool ret = true;
 
-	// attach a window wrapper to the window if the gui editor is running
-#ifdef ID_ALLOW_TOOLS
-	if ( com_editors & EDITOR_GUI ) {
-		new rvGEWindowWrapper ( this, rvGEWindowWrapper::WT_NORMAL );
-	}
-#endif
-
 	while( token != "}" ) {
-		// track what was parsed so we can maintain it for the guieditor
-		src->SetMarker ( );
-
 		if ( token == "windowDef" || token == "animationDef" ) {
 			if (token == "animationDef") {
 				visible = false;
@@ -2421,126 +2431,15 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 				}
 			}
 		}
-		else if ( token == "editDef" ) {
-			idEditWindow *win = new idEditWindow(dc, gui);
+		else if ( idWindow *win = AllocWindow( token, dc, gui ) ) {
 			SaveExpressionParseState();
-			win->Parse(src, rebuild);
+			win->Parse( src, rebuild );
 			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
+			AddChild( win );
+			win->SetParent( this );
 			dwt.simp = NULL;
 			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "choiceDef" ) {
-			idChoiceWindow *win = new idChoiceWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "sliderDef" ) {
-			idSliderWindow *win = new idSliderWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "markerDef" ) {
-			idMarkerWindow *win = new idMarkerWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "bindDef" ) {
-			idBindWindow *win = new idBindWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "listDef" ) {
-			idListWindow *win = new idListWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "fieldDef" ) {
-			idFieldWindow *win = new idFieldWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "renderDef" ) {
-			idRenderWindow *win = new idRenderWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "gameSSDDef" ) {
-			idGameSSDWindow *win = new idGameSSDWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "gameBearShootDef" ) {
-			idGameBearShootWindow *win = new idGameBearShootWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
-		}
-		else if ( token == "gameBustOutDef" ) {
-			idGameBustOutWindow *win = new idGameBustOutWindow(dc, gui);
-			SaveExpressionParseState();
-			win->Parse(src, rebuild);
-			RestoreExpressionParseState();
-			AddChild(win);
-			win->SetParent(this);
-			dwt.simp = NULL;
-			dwt.win = win;
-			drawWindows.Append(dwt);
+			drawWindows.Append( dwt );
 		}
 		// Code Modification - Quake 4 Support: defineicon "name" "material" declares a list icon for the
 		// whole gui; kept on the desktop as a string var that idListWindow looks up by the icon name
@@ -2587,31 +2486,11 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 
 			rvNamedEvent* ev = new rvNamedEvent ( token );
 
-			src->SetMarker ( );
-
 			if ( !ParseScript ( src, *ev->mEvent ) ) {
 				ret = false;
 				break;
 			}
 
-			// If we are in the gui editor then add the internal var to the
-			// the wrapper
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-				idStr out;
-
-				// Grab the string from the last marker
-				src->GetStringFromMarker ( str, false );
-
-				// Parse it one more time to knock unwanted tabs out
-				idLexer src2( str, str.Length(), "", src->GetFlags() );
-				src2.ParseBracedSectionExact ( out, 1);
-
-				// Save the script
-				rvGEWindowWrapper::GetWrapper ( this )->GetScriptDict().Set ( va("onEvent %s", token.c_str()), out );
-			}
-#endif
 			namedEvents.Append(ev);
 		}
 		else if ( token == "onTime" ) {
@@ -2635,38 +2514,16 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 			// End of Code Modification - Quake 4 Support
 			ev->time = atoi(token.c_str());
 
-			// reset the mark since we dont want it to include the time
-			src->SetMarker ( );
-
 			if (!ParseScript(src, *ev->event, &ev->time)) {
 				ret = false;
 				break;
 			}
 
-			// add the script to the wrappers script list
-			// If we are in the gui editor then add the internal var to the
-			// the wrapper
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-				idStr out;
-
-				// Grab the string from the last marker
-				src->GetStringFromMarker ( str, false );
-
-				// Parse it one more time to knock unwanted tabs out
-				idLexer src2( str, str.Length(), "", src->GetFlags() );
-				src2.ParseBracedSectionExact ( out, 1);
-
-				// Save the script
-				rvGEWindowWrapper::GetWrapper ( this )->GetScriptDict().Set ( va("onTime %d", ev->time), out );
-			}
-#endif
 			// this is a timeline event
 			ev->pending = true;
 			timeLineEvents.Append(ev);
 		}
-		else if ( token == "definefloat" ) {
+		else if ( token == "definefloat" || token == "float" ) {
 			src->ReadToken(&token);
 			work = token;
 			work.ToLower();
@@ -2674,23 +2531,7 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 			varf->SetName(work);
 			definedVars.Append(varf);
 
-			// add the float to the editors wrapper dict
-			// Set the marker after the float name
-			src->SetMarker ( );
-
-			// Read in the float
 			regList.AddReg(work, idRegister::FLOAT, src, this, varf);
-
-			// If we are in the gui editor then add the float to the defines
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-
-				// Grab the string from the last marker and save it in the wrapper
-				src->GetStringFromMarker ( str, true );
-				rvGEWindowWrapper::GetWrapper ( this )->GetVariableDict().Set ( va("definefloat\t\"%s\"",token.c_str()), str );
-			}
-#endif
 		}
 		else if ( token == "definevec4" ) {
 			src->ReadToken(&token);
@@ -2699,98 +2540,14 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 			idWinVec4 *var = new idWinVec4();
 			var->SetName(work);
 
-			// set the marker so we can determine what was parsed
-			// set the marker after the vec4 name
-			src->SetMarker ( );
-
 			// FIXME: how about we add the var to the desktop instead of this window so it won't get deleted
 			//        when this window is destoyed which even happens during parsing with simple windows ?
 			//definedVars.Append(var);
 			gui->GetDesktop()->definedVars.Append( var );
 			gui->GetDesktop()->regList.AddReg( work, idRegister::VEC4, src, gui->GetDesktop(), var );
-
-			// store the original vec4 for the editor
-			// If we are in the gui editor then add the float to the defines
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-
-				// Grab the string from the last marker and save it in the wrapper
-				src->GetStringFromMarker ( str, true );
-				rvGEWindowWrapper::GetWrapper ( this )->GetVariableDict().Set ( va("definevec4\t\"%s\"",token.c_str()), str );
-			}
-#endif
 		}
-		else if ( token == "float" ) {
-			src->ReadToken(&token);
-			work = token;
-			work.ToLower();
-			idWinFloat *varf = new idWinFloat();
-			varf->SetName(work);
-			definedVars.Append(varf);
-
-			// add the float to the editors wrapper dict
-			// set the marker to after the float name
-			src->SetMarker ( );
-
-			// Parse the float
-			regList.AddReg(work, idRegister::FLOAT, src, this, varf);
-
-			// If we are in the gui editor then add the float to the defines
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-
-				// Grab the string from the last marker and save it in the wrapper
-				src->GetStringFromMarker ( str, true );
-				rvGEWindowWrapper::GetWrapper ( this )->GetVariableDict().Set ( va("float\t\"%s\"",token.c_str()), str );
-			}
-#endif
-		}
-		else if (ParseScriptEntry(token, src)) {
-			// add the script to the wrappers script list
-			// If we are in the gui editor then add the internal var to the
-			// the wrapper
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-				idStr out;
-
-				// Grab the string from the last marker
-				src->GetStringFromMarker ( str, false );
-
-				// Parse it one more time to knock unwanted tabs out
-				idLexer src2( str, str.Length(), "", src->GetFlags() );
-				src2.ParseBracedSectionExact ( out, 1);
-
-				// Save the script
-				rvGEWindowWrapper::GetWrapper ( this )->GetScriptDict().Set ( token, out );
-			}
-#endif
-		} else if (ParseInternalVar(token, src)) {
-			// gui editor support
-			// If we are in the gui editor then add the internal var to the
-			// the wrapper
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-				src->GetStringFromMarker ( str );
-				rvGEWindowWrapper::GetWrapper ( this )->SetStateKey ( token, str, false );
-			}
-#endif
-		}
-		else {
-			ParseRegEntry(token, src);
-			// hook into the main window parsing for the gui editor
-			// If we are in the gui editor then add the internal var to the
-			// the wrapper
-#ifdef ID_ALLOW_TOOLS
-			if ( com_editors & EDITOR_GUI ) {
-				idStr str;
-				src->GetStringFromMarker ( str );
-				rvGEWindowWrapper::GetWrapper ( this )->SetStateKey ( token, str, false );
-			}
-#endif
+		else if ( !ParseScriptEntry( token, src ) && !ParseInternalVar( token, src ) ) {
+			ParseRegEntry( token, src );
 		}
 		if ( !src->ReadToken( &token ) ) {
 			src->Error( "Unexpected end of file" );
@@ -2806,34 +2563,7 @@ bool idWindow::Parse( idParser *src, bool rebuild) {
 	SetupFromState();
 	PostParse();
 
-	// hook into the main window parsing for the gui editor
-	// If we are in the gui editor then add the internal var to the
-	// the wrapper
-#ifdef ID_ALLOW_TOOLS
-	if ( com_editors & EDITOR_GUI ) {
-		rvGEWindowWrapper::GetWrapper ( this )->Finish ( );
-	}
-#endif
-
 	return ret;
-}
-
-/*
-================
-idWindow::FindSimpleWinByName
-================
-*/
-idSimpleWindow *idWindow::FindSimpleWinByName(const char *_name) {
-	int c = drawWindows.Num();
-	for (int i = 0; i < c; i++) {
-		if (drawWindows[i].simp == NULL) {
-			continue;
-		}
-		if ( idStr::Icmp(drawWindows[i].simp->name, _name) == 0 ) {
-			return drawWindows[i].simp;
-		}
-	}
-	return NULL;
 }
 
 /*
@@ -2864,15 +2594,6 @@ drawWin_t *idWindow::FindChildByName(const char *_name) {
 			}
 		}
 	}
-	return NULL;
-}
-
-/*
-================
-idWindow::GetStrPtrByName
-================
-*/
-idStr* idWindow::GetStrPtrByName(const char *_name) {
 	return NULL;
 }
 
@@ -3144,7 +2865,6 @@ intptr_t idWindow::ParseTerm( idParser *src,	idWinVar *var, intptr_t component )
 	}
 	if (var) {
 		a = (intptr_t)var;
-		//assert(dynamic_cast<idWinVec4*>(var));
 		var->Init(token, this);
 		b = component;
 		if (dynamic_cast<idWinVec4*>(var)) {
@@ -3273,17 +2993,6 @@ Returns a register index
 */
 intptr_t idWindow::ParseExpression(idParser *src, idWinVar *var, intptr_t component) {
 	return ParseExpressionPriority( src, TOP_PRIORITY, var );
-}
-
-/*
-================
-idWindow::ParseBracedExpression
-================
-*/
-void idWindow::ParseBracedExpression(idParser *src) {
-	src->ExpectTokenString("{");
-	ParseExpression(src);
-	src->ExpectTokenString("}");
 }
 
 /*
@@ -4355,26 +4064,28 @@ int idWindow::GetChildIndex ( idWindow* window ) {
 
 /*
 ================
-idWindow::RemoveChild
+idWindow::InitScroller
 
-Removes the child from the list of children.   Note that the child window being
-removed must still be deallocated by the caller
+The scroll bar of a list or a text field. Returns how much of the window it takes up.
 ================
 */
-void idWindow::RemoveChild ( idWindow *win ) {
-	int find;
+float idWindow::InitScroller( idSliderWindow *scroller, bool horizontal ) {
+	const idMaterial *bar = declManager->FindMaterial( GUI_AssetName( horizontal ? "guis/assets/scrollbarh.tga" : "guis/assets/scrollbarv.tga" ) );
+	bar->SetSort( SS_GUI );
+	const float size = horizontal ? bar->GetImageHeight() : bar->GetImageWidth();
 
-	// Remove the child window
-	children.Remove ( win );
-
-	for ( find = 0; find < drawWindows.Num(); find ++ )
-	{
-		if ( drawWindows[find].win == win )
-		{
-			drawWindows.RemoveIndex ( find );
-			break;
-		}
+	idRectangle rect;
+	if ( horizontal ) {
+		rect = idRectangle( 0, clientRect.h - size, clientRect.w, size );
+	} else {
+		rect = idRectangle( clientRect.w - size, 0, size, clientRect.h );
 	}
+
+	scroller->InitWithDefaults( horizontal ? "_scrollerWinH" : "_scrollerWinV", rect, foreColor, matColor, bar->GetName(),
+		GUI_AssetName( "guis/assets/scrollbar_thumb.tga" ), !horizontal, true );
+	InsertChild( scroller, NULL );
+	scroller->SetBuddy( this );
+	return size;
 }
 
 /*
@@ -4448,13 +4159,12 @@ void idWindow::ClientToScreen ( idRectangle* r ) {
 
 /*
 ================
-idWindow::SetDefaults
+idWindow::SetDefaultLook
 
-Set the window do a default window with no text, no background and
-default colors, etc..
+No background, default colors and text size, not turned or scaled.
 ================
 */
-void idWindow::SetDefaults ( void ) {
+void idWindow::SetDefaultLook( void ) {
 	forceAspectWidth = 640.0f;
 	forceAspectHeight = 480.0f;
 	matScalex = 1;
@@ -4474,55 +4184,19 @@ void idWindow::SetDefaults ( void ) {
 	hoverColor = idVec4(1, 1, 1, 1);
 	matColor = idVec4(1, 1, 1, 1);
 	borderColor.Zero();
-	text = "";
-
 	background = NULL;
 	backGroundName = "";
 }
 
 /*
 ================
-idWindow::UpdateFromDictionary
+idWindow::SetDefaults
 
-The editor only has a dictionary to work with so the easiest way to push the
-values of the dictionary onto the window is for the window to interpret the
-dictionary as if were a file being parsed.
+A default window with no text, no background and default colors.
 ================
 */
-bool idWindow::UpdateFromDictionary ( idDict& dict ) {
-	const idKeyValue*	kv;
-	int					i;
-
-	SetDefaults ( );
-
-	// Clear all registers since they will get recreated
-	regList.Reset ( );
-	expressionRegisters.Clear ( );
-	ops.Clear ( );
-
-	for ( i = 0; i < dict.GetNumKeyVals(); i ++ ) {
-		kv = dict.GetKeyVal ( i );
-
-		// Special case name
-		if ( !kv->GetKey().Icmp ( "name" ) ) {
-			name = kv->GetValue();
-			continue;
-		}
-
-		idParser src( kv->GetValue().c_str(), kv->GetValue().Length(), "",
-					  LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
-		if ( !ParseInternalVar ( kv->GetKey(), &src ) ) {
-			// Kill the old register since the parse reg entry will add a new one
-			if ( !ParseRegEntry ( kv->GetKey(), &src ) ) {
-				continue;
-			}
-		}
-	}
-
-	EvalRegs(-1, true);
-
-	SetupFromState();
-	PostParse();
-
-	return true;
+void idWindow::SetDefaults( void ) {
+	SetDefaultLook();
+	text = "";
 }
+

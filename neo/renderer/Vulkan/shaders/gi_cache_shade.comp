@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: shades the world radiance cache entries on this frame's request
+// shades the world radiance cache entries on this frame's request
 // list (new entries and ones whose radiance is cacheParams.w frames old): the direct light of the Doom 3
 // lights of the entry's light grid cell with ray traced shadows, its emissive, and its albedo times last
 // frame's irradiance volumes for the further bounces. Old radiance blends in so moving soft shadows don't
@@ -37,27 +37,24 @@ void main() {
 	CacheEntry e = cacheEntries[index];
 	vec3 p = e.positionSize.xyz;
 	vec3 n = OctDecode( unpackSnorm2x16( e.normal ) );
-	vec3 albedo = ToLinear( unpackUnorm4x8( e.albedo ).rgb );	// Code Modification - Linear Light
+	vec3 albedo = ToLinear( unpackUnorm4x8( e.albedo ).rgb );
 	vec3 emissive = vec3( unpackHalf2x16( e.emissiveRG ), unpackHalf2x16( e.emissiveB ).x );
 
 	// off the surface: half a cell (at least a unit), so the shadow rays don't start inside it
 	vec3 origin = p + n * max( 0.5 * e.positionSize.w, 1.0 );
-	// Code Modification - Glass Reflections: + the entries of glass rays
+	// + the entries of glass rays
 	vec3 direct;
-	// Code Modification - Lumen GI
 	if ( e.mirrored == 0u && ( gc.cacheParams3.y & GIF_BEST_LIGHTS ) != 0u ) {
 		direct = BestLightingAt( origin, n, gc.cacheParams3.x, float( PcgHash( index ^ PcgHash( gc.cacheParams.z ) ) >> 8u ) / 16777216.0 );
 	} else {
 		direct = e.mirrored != 0u ? MirroredLightingAt( origin, n, gc.cacheParams3.x ) : DiffuseLightingAt( origin, n, gc.cacheParams3.x );
 	}
-	// End of Code Modification - Glass Reflections
-	// End of Code Modification - Lumen GI
 	vec3 bounce = vec3( 0.0 );
 	if ( ( gc.gatherParams.w & GI_GATHER_VOLUMES ) != 0u ) {
 		bounce = SampleIrradianceVolumes( p, n, n ) * gc.cacheParams2.w;
 	}
 	vec3 radiance = albedo * ( direct + bounce ) + emissive;
-	// Code Modification - Lumen GI: next to a changing light the new value counts at once, and the entry says how much it
+	// next to a changing light the new value counts at once, and the entry says how much it
 	// changed: the passes that average over time drop their history by as much
 	float change = 0.0;
 	if ( e.lastShaded != GI_NEVER ) {
@@ -70,9 +67,7 @@ void main() {
 		}
 		radiance = mix( radiance, e.radiance.rgb, keep );
 	}
-	// Code Modification - Broken Values: black for once, and the next shading starts afresh
+	// black for once, and the next shading starts afresh
 	cacheEntries[index].radiance = Broken( vec4( radiance, change ) ) ? vec4( 0.0 ) : vec4( radiance, change );
-	// End of Code Modification - Lumen GI
 	cacheEntries[index].lastShaded = gc.cacheParams.z;
 }
-// End of Code Modification - Vulkan Renderer Stage 7

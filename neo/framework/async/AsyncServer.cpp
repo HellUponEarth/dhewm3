@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The server's side of a network game: challenges, logins, one snapshot per client, reliable messages, pure server
+	checks and rcon.
+
+	New connection:			ProcessChallengeMessage, ProcessConnectMessage
+	What clients get:		SendSnapshotToClient asks the game with ServerWriteSnapshot
+	Everything from the network is hostile until checked: ReadBits returns -1 at the end of a message.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/Session_local.h"
@@ -370,15 +383,6 @@ idAsyncServer::GetPort
 */
 int idAsyncServer::GetPort( void ) const {
 	return serverPort.GetPort();
-}
-
-/*
-===============
-idAsyncServer::GetBoundAdr
-===============
-*/
-netadr_t idAsyncServer::GetBoundAdr( void ) const {
-	return serverPort.GetAdr();
 }
 
 /*
@@ -830,49 +834,6 @@ void idAsyncServer::CheckClientTimeouts( void ) {
 			continue;
 		}
 	}
-}
-
-/*
-==================
-idAsyncServer::SendPrintBroadcast
-==================
-*/
-void idAsyncServer::SendPrintBroadcast( const char *string ) {
-	int			i;
-	idBitMsg	msg;
-	byte		msgBuf[MAX_MESSAGE_SIZE];
-
-	msg.Init( msgBuf, sizeof( msgBuf ) );
-	msg.WriteByte( SERVER_RELIABLE_MESSAGE_PRINT );
-	msg.WriteString( string );
-
-	for ( i = 0; i < MAX_ASYNC_CLIENTS; i++ ) {
-		if ( clients[i].clientState >= SCS_CONNECTED ) {
-			SendReliableMessage( i, msg );
-		}
-	}
-}
-
-/*
-==================
-idAsyncServer::SendPrintToClient
-==================
-*/
-void idAsyncServer::SendPrintToClient( int clientNum, const char *string ) {
-	idBitMsg	msg;
-	byte		msgBuf[MAX_MESSAGE_SIZE];
-
-	serverClient_t &client = clients[clientNum];
-
-	if ( client.clientState < SCS_CONNECTED ) {
-		return;
-	}
-
-	msg.Init( msgBuf, sizeof( msgBuf ) );
-	msg.WriteByte( SERVER_RELIABLE_MESSAGE_PRINT );
-	msg.WriteString( string );
-
-	SendReliableMessage( clientNum, msg );
 }
 
 /*

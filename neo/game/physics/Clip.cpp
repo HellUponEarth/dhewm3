@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idClip: collision between things in the level, see Clip.h. The level itself is entity 0; the collision detection between
+	two shapes is the engine's (cm/CollisionModel.h).
+
+	Things near a box:		ClipModelsTouchingBounds. The level is divided into sectors, idClipModel::Link puts a model in them
+	A trace:				Translation, Rotation, Motion: first the level, then each thing GetTraceClipModels found
+	Exact hits:				TraceRenderModel, bullets against the triangles that are drawn
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "gamesys/SaveGame.h"
 #include "Entity.h"
@@ -86,15 +99,6 @@ idClipModel::ClearTraceModelCache
 void idClipModel::ClearTraceModelCache( void ) {
 	traceModelCache.DeleteContents( true );
 	traceModelHash.Free();
-}
-
-/*
-===============
-idClipModel::TraceModelCacheSize
-===============
-*/
-int idClipModel::TraceModelCacheSize( void ) {
-	return traceModelCache.Num() * sizeof( idTraceModel );
 }
 
 /*
@@ -1082,99 +1086,18 @@ ID_INLINE bool TestHugeTranslation( trace_t &results, const idClipModel *mdl, co
 
 /*
 ============
-idClip::TranslationEntities
+idClip::TranslateThroughClipModels
+
+results holds what blocked the way so far
 ============
 */
-void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
-						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+void idClip::TranslateThroughClipModels( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idTraceModel *trm, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
 	int i, num;
 	idClipModel *touch, *clipModelList[MAX_GENTITIES];
 	idBounds traceBounds;
 	float radius;
 	trace_t trace;
-	const idTraceModel *trm;
-
-	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
-		return;
-	}
-
-	trm = TraceModelForClipModel( mdl );
-
-	results.fraction = 1.0f;
-	results.endpos = end;
-	results.endAxis = trmAxis;
-
-	if ( !trm ) {
-		traceBounds.FromPointTranslation( start, end - start );
-		radius = 0.0f;
-	} else {
-		traceBounds.FromBoundsTranslation( trm->bounds, start, trmAxis, end - start );
-		radius = trm->bounds.GetRadius();
-	}
-
-	num = GetTraceClipModels( traceBounds, contentMask, passEntity, clipModelList );
-
-	for ( i = 0; i < num; i++ ) {
-		touch = clipModelList[i];
-
-		if ( !touch ) {
-			continue;
-		}
-
-		if ( touch->renderModelHandle != -1 ) {
-			idClip::numRenderModelTraces++;
-			TraceRenderModel( trace, start, end, radius, trmAxis, touch, results.fraction );	// Code Modification - Fast Model Traces
-		} else {
-			idClip::numTranslations++;
-			collisionModelManager->Translation( &trace, start, end, trm, trmAxis, contentMask,
-									touch->Handle(), touch->origin, touch->axis );
-		}
-
-		if ( trace.fraction < results.fraction ) {
-			results = trace;
-			results.c.entityNum = touch->entity->entityNumber;
-			results.c.id = touch->id;
-			if ( results.fraction == 0.0f ) {
-				break;
-			}
-		}
-	}
-}
-
-/*
-============
-idClip::Translation
-============
-*/
-bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
-						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
-	int i, num;
-	idClipModel *touch, *clipModelList[MAX_GENTITIES];
-	idBounds traceBounds;
-	float radius;
-	trace_t trace;
-	const idTraceModel *trm;
-
-	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
-		return true;
-	}
-
-	trm = TraceModelForClipModel( mdl );
-
-	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
-		// test world
-		idClip::numTranslations++;
-		collisionModelManager->Translation( &results, start, end, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
-		results.c.entityNum = results.fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
-		if ( results.fraction == 0.0f ) {
-			return true;		// blocked immediately by the world
-		}
-	} else {
-		memset( &results, 0, sizeof( results ) );
-		results.fraction = 1.0f;
-		results.endpos = end;
-		results.endAxis = trmAxis;
-	}
 
 	if ( !trm ) {
 		traceBounds.FromPointTranslation( start, results.endpos - start );
@@ -1211,6 +1134,61 @@ bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &e
 			}
 		}
 	}
+}
+
+/*
+============
+idClip::TranslationEntities
+============
+*/
+void idClip::TranslationEntities( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	const idTraceModel *trm;
+
+	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
+		return;
+	}
+
+	trm = TraceModelForClipModel( mdl );
+
+	results.fraction = 1.0f;
+	results.endpos = end;
+	results.endAxis = trmAxis;
+
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
+}
+
+/*
+============
+idClip::Translation
+============
+*/
+bool idClip::Translation( trace_t &results, const idVec3 &start, const idVec3 &end,
+						const idClipModel *mdl, const idMat3 &trmAxis, int contentMask, const idEntity *passEntity ) {
+	const idTraceModel *trm;
+
+	if ( TestHugeTranslation( results, mdl, start, end, trmAxis ) ) {
+		return true;
+	}
+
+	trm = TraceModelForClipModel( mdl );
+
+	if ( !passEntity || passEntity->entityNumber != ENTITYNUM_WORLD ) {
+		// test world
+		idClip::numTranslations++;
+		collisionModelManager->Translation( &results, start, end, trm, trmAxis, contentMask, 0, vec3_origin, mat3_default );
+		results.c.entityNum = results.fraction != 1.0f ? ENTITYNUM_WORLD : ENTITYNUM_NONE;
+		if ( results.fraction == 0.0f ) {
+			return true;		// blocked immediately by the world
+		}
+	} else {
+		memset( &results, 0, sizeof( results ) );
+		results.fraction = 1.0f;
+		results.endpos = end;
+		results.endAxis = trmAxis;
+	}
+
+	TranslateThroughClipModels( results, start, end, trm, trmAxis, contentMask, passEntity );
 
 	return ( results.fraction < 1.0f );
 }
@@ -1606,19 +1584,6 @@ void idClip::RotationModel( trace_t &results, const idVec3 &start, const idRotat
 
 /*
 ============
-idClip::ContactsModel
-============
-*/
-int idClip::ContactsModel( contactInfo_t *contacts, const int maxContacts, const idVec3 &start, const idVec6 &dir, const float depth,
-					const idClipModel *mdl, const idMat3 &trmAxis, int contentMask,
-					cmHandle_t model, const idVec3 &modelOrigin, const idMat3 &modelAxis ) {
-	const idTraceModel *trm = TraceModelForClipModel( mdl );
-	idClip::numContacts++;
-	return collisionModelManager->Contacts( contacts, maxContacts, start, dir, depth, trm, trmAxis, contentMask, model, modelOrigin, modelAxis );
-}
-
-/*
-============
 idClip::ContentsModel
 ============
 */
@@ -1730,35 +1695,3 @@ void idClip::DrawClipModels( const idVec3 &eye, const float radius, const idEnti
 	}
 }
 
-/*
-============
-idClip::DrawModelContactFeature
-============
-*/
-bool idClip::DrawModelContactFeature( const contactInfo_t &contact, const idClipModel *clipModel, int lifetime ) const {
-	int i;
-	idMat3 axis;
-	idFixedWinding winding;
-
-	if ( !GetModelContactFeature( contact, clipModel, winding ) ) {
-		return false;
-	}
-
-	axis = contact.normal.ToMat3();
-
-	if ( winding.GetNumPoints() == 1 ) {
-		gameRenderWorld->DebugLine( colorCyan, winding[0].ToVec3(), winding[0].ToVec3() + 2.0f * axis[0], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[1], winding[0].ToVec3() + 1.0f * axis[1], lifetime );
-		gameRenderWorld->DebugLine( colorWhite, winding[0].ToVec3() - 1.0f * axis[2], winding[0].ToVec3() + 1.0f * axis[2], lifetime );
-	} else {
-		for ( i = 0; i < winding.GetNumPoints(); i++ ) {
-			gameRenderWorld->DebugLine( colorCyan, winding[i].ToVec3(), winding[(i+1)%winding.GetNumPoints()].ToVec3(), lifetime );
-		}
-	}
-
-	axis[0] = -axis[0];
-	axis[2] = -axis[2];
-	gameRenderWorld->DrawText( contact.material->GetName(), winding.GetCenter() - 4.0f * axis[2], 0.1f, colorWhite, axis, 1, 5000 );
-
-	return true;
-}

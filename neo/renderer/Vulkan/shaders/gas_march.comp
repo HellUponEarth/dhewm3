@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Volumetric Gas: the picture of the gas: a ray per pixel through the blocks, up to the surface behind
+// the picture of the gas: a ray per pixel through the blocks, up to the surface behind
 // them. Empty space is skipped a block at a time, and the CPU gives each 16x16 tile the range where blocks are.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -132,4 +132,3 @@ void main() {
 	imageStore( gasImage, pixel, result );
 	imageStore( gasExtra, pixel, extra );
 }
-// End of Code Modification - Volumetric Gas

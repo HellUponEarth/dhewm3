@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Picks the fastest idSIMDProcessor for this machine. testSIMD compares every function with the generic one.
+
+	New function:			add it to Simd.h, write it in Simd_Generic.cpp, then a faster one where it pays
+
+===============================================================================
+*/
+
 #if MACOS_X
 #include <stdlib.h>
 #include <unistd.h>			// this is for sleep()
@@ -3950,7 +3960,6 @@ void TestNegate( void ) {
 
 	for ( i = 0; i < COUNT; i++ ) {
 		fsrc0[i] = fsrc1[i] = fsrc2[i] = srnd.CRandomFloat() * 10.0f;
-		//fsrc1[i] = srnd.CRandomFloat() * 10.0f;
 	}
 
 	idLib::common->Printf("====================================\n" );

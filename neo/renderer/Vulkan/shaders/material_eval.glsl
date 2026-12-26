@@ -1,13 +1,12 @@
-// Code Modification - Vulkan Renderer Stage 4: compute material evaluation (deferred texturing). Each
+// compute material evaluation (deferred texturing). Each
 // workgroup shades one 8x8 tile from its material type's list. A pixel's triangle comes from the
 // visibility buffer; position, texture coordinates, tangent frame and vertex color are interpolated with
 // perspective correct barycentrics, whose screen space derivatives give the texture gradients (compute
 // has no hardware derivatives). The material is evaluated once per pixel, or once per VRCS group, and
 // written to the G-buffer, with the motion vector of every pixel. Included by material_lit.comp and
 // material_unlit.comp with MATERIAL_TYPE set.
-// Code Modification - Texture Streaming: these passes write the MIP feedback (material_common.glsl)
+// these passes write the MIP feedback (material_common.glsl)
 #define STREAM_FEEDBACK
-// End of Code Modification - Texture Streaming
 #include "material_common.glsl"
 #include "material_tiles.glsl"
 
@@ -23,15 +22,14 @@ layout( set = 0, binding = 386, rgba8 ) uniform writeonly image2D gSpecular;		//
 layout( set = 0, binding = 387, rgba8 ) uniform writeonly image2D gParams;			// r metalness, g shading model
 layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform writeonly image2D gEmissive;
 layout( set = 0, binding = 389, rg16f ) uniform writeonly image2D gMotion;			// uv this frame - uv last frame
-// Code Modification - Vulkan Renderer Stage 5: view distance (clip w) for the lighting passes. Not the
+// view distance (clip w) for the lighting passes. Not the
 // depth buffer, which the weapon depth hack compresses.
 layout( set = 0, binding = 390, r32f ) uniform writeonly image2D gViewDepth;
-// End of Code Modification - Vulkan Renderer Stage 5
 
 layout( push_constant ) uniform MaterialParms {
 	uint	tileCapacity;
 	uint	vrcs;				// 0: shade every pixel
-	// Code Modification - Vulkan Renderer Stage 12: blend layers
+	// blend layers
 	uint	blendVolume;		// 1: the paint volume is bound
 	uint	blendDebug;			// 1: tint the painted weights (r_showBlendLayers 2)
 	vec4	volumeScale;		// world -> paint volume texture coordinates
@@ -43,20 +41,17 @@ layout( push_constant ) uniform MaterialParms {
 	uint	vtFeedbackScale;
 	float	vtLodBias;
 	uint	vtFlags;			// 1 = write the page requests, 2 = tint by level (vt_showLevels)
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Texture Streaming: 1 = write the MIP feedback; bits 8-10 / 11-13: the pixel x / y
+	// 1 = write the MIP feedback; bits 8-10 / 11-13: the pixel x / y
 	// (mod 8) that samples this frame
 	uint	streamFlags;
-	// End of Code Modification - Texture Streaming
-	// Code Modification - Material Shine: streamFlags bit 1: r_vkMaterialShine
-	// Code Modification - FSR Upscaling: size of an output pixel in render pixels (1 with our own upscaler). The upscaler can
+	// streamFlags bit 1: r_vkMaterialShine
+	// size of an output pixel in render pixels (1 with our own upscaler). The upscaler can
 	// only bring back the detail of the full resolution when the textures are read as sharp as they would be there.
 	float	textureDetail;
-	// End of Code Modification - FSR Upscaling
 } parms;
 const uint MATERIAL_SHINE = 2u;
 
-// Code Modification - Vulkan Renderer Stage 12: blend layers, the math of the OpenGL blend layer program
+// blend layers, the math of the OpenGL blend layer program
 // (tr_blendlayers.cpp). RGBA8 weights of layer 1-3 and wetness, sampled with linear filtering.
 layout( set = 0, binding = 15 ) uniform texture3D paintVolume;
 const uint SAMPLER_LINEAR_CLAMP = 13u;	// VKR_FILTER_LINEAR * 9 + VKR_WRAP_CLAMP * 3 + VKR_WRAP_CLAMP
@@ -111,9 +106,8 @@ vec4 ApplyBlendLayers( Surface surf, vec3 world, vec2 st, vec2 stdx, vec2 stdy,
 	}
 	return paint;
 }
-// End of Code Modification - Vulkan Renderer Stage 12
 
-// Code Modification - Wet Rooms: standing water and drips. World space, so they run across the tiles of a floor and stay
+// standing water and drips. World space, so they run across the tiles of a floor and stay
 // where they are. The material decides how much (VK_MaterialLook, or its "wetness" keyword)
 float WetHash( vec2 p ) {
 	p = fract( p * vec2( 0.1031, 0.1030 ) );
@@ -146,30 +140,28 @@ vec2 WetMask( vec3 world, vec3 face, float floorAmount, float wallAmount, float 
 	}
 	return vec2( 0.0 );
 }
-// End of Code Modification - Wet Rooms
 
 shared uint sharedIds[64];
 shared vec4 sharedAlbedo[64];
 shared vec4 sharedSpecular[64];
 shared vec4 sharedNormalParams[64];	// xy octahedral normal, z metalness, w shading model
 shared vec3 sharedEmissive[64];
-shared vec2 sharedSss[64];	// Code Modification - Vulkan Renderer Stage 12
+shared vec2 sharedSss[64];
 
 struct GBufferTexel {
 	vec4	albedo;
 	vec2	normal;
 	vec4	specular;
-	vec4	params;		// Code Modification - Vulkan Renderer Stage 12: ba = subsurface scattering strength, width / 4
+	vec4	params;		// ba = subsurface scattering strength, width / 4
 	vec3	emissive;
 };
 
-// Code Modification - Vulkan Renderer Stage 12: subsurface scattering mask (the OpenGL skin mask pass).
+// subsurface scattering mask (the OpenGL skin mask pass).
 // Skin tone test for automatically detected materials: the chroma of the diffuse texel in YCbCr (the
 // classic skin color detector range Cb 77..127, Cr 133..173 of 255) with soft edges, so clothes, hair and
 // armor that share the texture with the face don't scatter.
-// Code Modification - Vulkan Renderer Stage 12: virtual texturing (reads parms.vt*)
+// virtual texturing (reads parms.vt*)
 #include "vt_sample.glsl"
-// End of Code Modification - Vulkan Renderer Stage 12
 
 float SkinTone( vec3 c ) {
 	float y = dot( c, vec3( 0.299, 0.587, 0.114 ) );
@@ -179,7 +171,6 @@ float SkinTone( vec3 c ) {
 		* smoothstep( 0.50, 0.53, cr ) * ( 1.0 - smoothstep( 0.67, 0.71, cr ) )
 		* smoothstep( 0.03, 0.08, y );
 }
-// End of Code Modification - Vulkan Renderer Stage 12
 
 // pixel center in NDC (clip y up, rows go down)
 vec2 PixelToNdc( ivec2 pixel ) {
@@ -200,7 +191,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	vec4 c1 = view.viewProj * vec4( TransformPoint( inst.model, v1.position ), 1.0 );
 	vec4 c2 = view.viewProj * vec4( TransformPoint( inst.model, v2.position ), 1.0 );
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, PixelToNdc( pixel ),
-		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );	// Code Modification - FSR Upscaling
+		vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) * parms.textureDetail );
 	// a coarse VRCS group shades for all its pixels: a footprint as large as the group
 	b.ddx *= rate.x;
 	b.ddy *= rate.y;
@@ -214,7 +205,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	GBufferTexel g;
 	g.albedo = vec4( 0.0, 0.0, 0.0, 1.0 );
 	g.specular = vec4( 0.0 );
-	g.params = vec4( 0.0, float( SHADING_UNLIT ) / 255.0, 0.0, 0.0 );	// Code Modification - Vulkan Renderer Stage 12: vec4
+	g.params = vec4( 0.0, float( SHADING_UNLIT ) / 255.0, 0.0, 0.0 );	// vec4
 	g.emissive = vec3( 0.0 );
 
 #if MATERIAL_TYPE == 0
@@ -224,7 +215,7 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	} else if ( ( surf.flags & SURFACE_INVERSE_VERTEX_COLOR ) != 0u ) {
 		vertexScale = 1.0 - color;
 	}
-	// Code Modification - Vulkan Renderer Stage 12: the vertex color is applied after the blend layers, as
+	// the vertex color is applied after the blend layers, as
 	// the OpenGL blend layer program applies it to the whole result
 	vec4 diffuse = SampleTexture( surf.diffuseTexture, TransformST( surf.diffuseMatrix, st ),
 		TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) ) * surf.diffuseColor;
@@ -232,15 +223,14 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		TransformGradient( surf.specularMatrix, stdx ), TransformGradient( surf.specularMatrix, stdy ) ) * surf.specularColor;
 	vec3 local = DecodeNormalMap( SampleTexture( surf.bumpTexture, TransformST( surf.bumpMatrix, st ),
 		TransformGradient( surf.bumpMatrix, stdx ), TransformGradient( surf.bumpMatrix, stdy ) ) );
-	// Code Modification - Vulkan Renderer Stage 12: virtual texture layers replace the stage images
+	// virtual texture layers replace the stage images
 	vec4 vtOrm = vec4( 1.0 );
 	bool haveVtOrm = false;
 	if ( ( surf.flags & SURFACE_VT ) != 0u ) {
 		ApplyVirtualTexture( surf.vtBase, surf.vtInfo, surf.diffuseColor, surf.specularColor, pixel, TransformST( surf.diffuseMatrix, st ), TransformGradient( surf.diffuseMatrix, stdx ),
 			TransformGradient( surf.diffuseMatrix, stdy ), diffuse, specular, local, vtOrm, haveVtOrm );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Vulkan Renderer Stage 12: the scattering mask from the base diffuse texel
+	// the scattering mask from the base diffuse texel
 	vec2 sss = vec2( 0.0 );
 	if ( ( surf.flags & SURFACE_SSS ) != 0u ) {
 		vec2 parms = unpackUnorm2x16( surf.sssParms );
@@ -251,7 +241,6 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		}
 		sss = vec2( s, parms.y );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
 	vec4 paint = vec4( 0.0 );
 	if ( ( surf.flags & SURFACE_BLEND ) != 0u ) {
 		vec3 object = v0.position * b.lambda.x + v1.position * b.lambda.y + v2.position * b.lambda.z;
@@ -259,8 +248,6 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 	}
 	diffuse *= vertexScale;
 	specular *= vertexScale;
-	// End of Code Modification - Vulkan Renderer Stage 12
-	// Code Modification - Wet Rooms
 	vec2 wet = vec2( 0.0 );
 	if ( surf.wetness != 0u ) {
 		vec2 amount = unpackUnorm2x16( surf.wetness );
@@ -271,11 +258,9 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		specular.rgb = max( specular.rgb, vec3( 0.1 * wet.y + 0.1 * wet.x ) );	// water reflects 2 % (0.14 on screen) head on
 		local = normalize( mix( local, vec3( 0.0, 0.0, 1.0 ), 0.25 * wet.y + 0.72 * wet.x ) );
 	}
-	// End of Code Modification - Wet Rooms
-	// Code Modification - Living Flesh: a thin wet film: skin and gums glisten where a lamp hits them
+	// a thin wet film: skin and gums glisten where a lamp hits them
 	float sheen = unpackUnorm2x16( surf.sheen ).x;
 	specular.rgb += sheen * ( 0.25 + 0.75 * dot( diffuse.rgb, vec3( 0.333 ) ) ) * 0.35;
-	// End of Code Modification - Living Flesh
 	// unit tangents: a scaled model matrix must not tilt the normal map
 	vec3 t = SafeNormalize( TransformVector( inst.model, v0.tangent0 * b.lambda.x + v1.tangent0 * b.lambda.y + v2.tangent0 * b.lambda.z ) );
 	vec3 bt = SafeNormalize( TransformVector( inst.model, v0.tangent1 * b.lambda.x + v1.tangent1 * b.lambda.y + v2.tangent1 * b.lambda.z ) );
@@ -288,35 +273,32 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		// the ORM map shares the diffuse map's texture space (see Material.h)
 		vec4 orm = SampleTexture( surf.pbrTexture, TransformST( surf.diffuseMatrix, st ),
 			TransformGradient( surf.diffuseMatrix, stdx ), TransformGradient( surf.diffuseMatrix, stdy ) );
-		orm = haveVtOrm ? vtOrm : orm;	// Code Modification - Vulkan Renderer Stage 12: the virtual texture's ORM layer
+		orm = haveVtOrm ? vtOrm : orm;	// the virtual texture's ORM layer
 		occlusion = orm.r;
 		roughness = surf.roughness >= 0.0 ? surf.roughness : orm.g;
 		metalness = surf.metalness >= 0.0 ? surf.metalness : orm.b;
 		model = SHADING_PBR;
 	}
-	// Code Modification - Material Shine: the only thing the original materials say about their shine is how bright the
+	// the only thing the original materials say about their shine is how bright the
 	// specular map is: bright metal and plastic is smooth, black concrete is not. 0 made all of them mirrors.
 	if ( model == SHADING_DOOM && ( parms.streamFlags & MATERIAL_SHINE ) != 0u ) {
 		float shine = max( specular.r, max( specular.g, specular.b ) );
 		roughness = mix( 0.72, 0.18, sqrt( clamp( shine, 0.0, 1.0 ) ) );
-		roughness = mix( roughness, 0.3, sheen );	// Code Modification - Living Flesh
+		roughness = mix( roughness, 0.3, sheen );
 	}
-	// End of Code Modification - Material Shine
-	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );	// Code Modification - Wet Rooms
-	// Code Modification - Wet Surfaces: the 3D blood; its reflectance is in the specular color
+	roughness = mix( mix( roughness, min( roughness, 0.3 ), wet.y ), 0.04, wet.x );
+	// the 3D blood; its reflectance is in the specular color
 	if ( ( surf.flags & SURFACE_WET ) != 0u ) {
 		model = SHADING_WET;
 		metalness = 0.0;
 	}
-	// End of Code Modification - Wet Surfaces
 	g.albedo = vec4( clamp( diffuse.rgb, 0.0, 1.0 ), occlusion );
 	g.specular = vec4( clamp( specular.rgb, 0.0, 1.0 ), roughness );
-	g.params = vec4( metalness, float( model ) / 255.0, sss );	// Code Modification - Vulkan Renderer Stage 12: + scattering mask
-	// Code Modification - Vulkan Renderer Stage 12: r_showBlendLayers 2 tints the painted weights
+	g.params = vec4( metalness, float( model ) / 255.0, sss );	// + scattering mask
+	// r_showBlendLayers 2 tints the painted weights
 	if ( parms.blendDebug != 0u ) {
 		g.emissive += 0.3 * vec3( paint.r, paint.g + 0.5 * paint.a, paint.b + paint.a );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 12
 #endif
 
 	if ( ( surf.flags & SURFACE_EMISSIVE ) != 0u ) {
@@ -325,16 +307,15 @@ GBufferTexel EvaluateMaterial( uint id, ivec2 pixel, vec2 rate ) {
 		if ( ( surf.flags & SURFACE_EMISSIVE_VERTEX_COLOR ) != 0u ) {
 			e *= color;
 		}
-		g.emissive += max( e.rgb, vec3( 0.0 ) );	// Code Modification - Vulkan Renderer Stage 12: keeps the blend debug tint
+		g.emissive += max( e.rgb, vec3( 0.0 ) );	// keeps the blend debug tint
 	}
 	g.normal = EncodeNormal( n );
 	return g;
 }
 
 // motion of a pixel's surface point: where it was on screen last frame (object and camera motion)
-// Code Modification - Vulkan Renderer Stage 5: also returns the point's clip w (view distance)
+// also returns the point's clip w (view distance)
 vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
-// End of Code Modification - Vulkan Renderer Stage 5
 	Cluster cluster = clusters[id >> VIS_TRI_BITS];
 	Instance inst = instances[cluster.instance];
 	Geometry geo = geometries[inst.geometry];
@@ -349,7 +330,7 @@ vec2 MotionVector( uint id, ivec2 pixel, out float viewDepth ) {
 	vec2 ndc = PixelToNdc( pixel );
 	Barycentrics b = ComputeBarycentrics( c0, c1, c2, ndc, vec2( 2.0 * view.renderSize.z, -2.0 * view.renderSize.w ) );
 	vec3 object = p0 * b.lambda.x + p1 * b.lambda.y + p2 * b.lambda.z;
-	viewDepth = dot( b.lambda, vec3( c0.w, c1.w, c2.w ) );	// Code Modification - Vulkan Renderer Stage 5: w is affine
+	viewDepth = dot( b.lambda, vec3( c0.w, c1.w, c2.w ) );	// w is affine
 	vec4 prev = view.prevViewProj * vec4( TransformPoint( inst.prevModel, object ), 1.0 );
 	if ( prev.w <= 1e-4 ) {
 		return vec2( 0.0 );
@@ -399,18 +380,17 @@ void main() {
 
 	GBufferTexel g;
 	if ( shade ) {
-		// Code Modification - Texture Streaming: one pixel of each 8x8 block reports its texture sizes
+		// one pixel of each 8x8 block reports its texture sizes
 		streamSample = ( parms.streamFlags & 1u ) != 0u && ( uint( pixel.x ) & 7u ) == ( ( parms.streamFlags >> 8u ) & 7u )
 			&& ( uint( pixel.y ) & 7u ) == ( ( parms.streamFlags >> 11u ) & 7u );
-		// End of Code Modification - Texture Streaming
 		g = EvaluateMaterial( id, pixel, leader == i ? vec2( rate ) : vec2( 1.0 ) );
 		sharedAlbedo[i] = g.albedo;
 		sharedSpecular[i] = g.specular;
 		sharedNormalParams[i] = vec4( g.normal, g.params.xy );
-		sharedSss[i] = g.params.zw;	// Code Modification - Vulkan Renderer Stage 12
+		sharedSss[i] = g.params.zw;
 		sharedEmissive[i] = g.emissive;
 	}
-	// Code Modification - Material Shine: no normal here (coarse shading), see below
+	// no normal here (coarse shading), see below
 	else {
 		sharedNormalParams[i] = vec4( 9.0 );
 	}
@@ -418,7 +398,7 @@ void main() {
 	if ( id == VIS_EMPTY ) {
 		return;
 	}
-	// Code Modification - Material Shine: bumps smaller than a pixel turn the shine of a distant or slanted surface into
+	// bumps smaller than a pixel turn the shine of a distant or slanted surface into
 	// glitter. What the normals of the 2x2 quad differ by is roughness the pixel can't show otherwise (Kaplanyan 2016).
 	if ( shade && ( parms.streamFlags & MATERIAL_SHINE ) != 0u ) {
 		uint shading = uint( g.params.y * 255.0 + 0.5 );
@@ -436,23 +416,20 @@ void main() {
 			g.specular.a = sqrt( sqrt( min( alpha * alpha + min( spread * 0.25, 0.18 ), 1.0 ) ) );
 		}
 	}
-	// End of Code Modification - Material Shine
 	if ( !shade ) {
 		g.albedo = sharedAlbedo[leader];
 		g.specular = sharedSpecular[leader];
 		g.normal = sharedNormalParams[leader].xy;
-		g.params = vec4( sharedNormalParams[leader].zw, sharedSss[leader] );	// Code Modification - Vulkan Renderer Stage 12
+		g.params = vec4( sharedNormalParams[leader].zw, sharedSss[leader] );
 		g.emissive = sharedEmissive[leader];
 	}
 	imageStore( gAlbedo, pixel, g.albedo );
 	imageStore( gNormal, pixel, vec4( g.normal, 0.0, 0.0 ) );
 	imageStore( gSpecular, pixel, g.specular );
-	imageStore( gParams, pixel, g.params );	// Code Modification - Vulkan Renderer Stage 12: ba = scattering mask
+	imageStore( gParams, pixel, g.params );	// ba = scattering mask
 	imageStore( gEmissive, pixel, vec4( g.emissive, 0.0 ) );
-	// Code Modification - Vulkan Renderer Stage 5: per pixel view distance next to the motion vector
+	// per pixel view distance next to the motion vector
 	float viewDepth;
 	imageStore( gMotion, pixel, vec4( MotionVector( id, pixel, viewDepth ), 0.0, 0.0 ) );
 	imageStore( gViewDepth, pixel, vec4( viewDepth, 0.0, 0.0, 0.0 ) );
-	// End of Code Modification - Vulkan Renderer Stage 5
 }
-// End of Code Modification - Vulkan Renderer Stage 4

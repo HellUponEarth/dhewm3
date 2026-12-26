@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A force that always pushes the same way (func_forceField uses Force_Field.cpp instead).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "physics/Physics.h"
 #include "gamesys/SaveGame.h"

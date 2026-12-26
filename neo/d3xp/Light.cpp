@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idLight: a light in the map, with levels, fades, breaking lamps and the model that goes with it.
+
+	Spawn args to a light:	idGameEdit::ParseSpawnArgsToRenderLight
+	On, off, broken:		SetLightLevel, BecomeBroken
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 
@@ -1206,7 +1217,6 @@ void idLight::WriteToSnapshot( idBitMsgDelta &msg ) const {
 
 	msg.WriteFloat( renderLight.shaderParms[SHADERPARM_TIMESCALE], 5, 10 );
 	msg.WriteInt( renderLight.shaderParms[SHADERPARM_TIMEOFFSET] );
-	//msg.WriteByte( renderLight.shaderParms[SHADERPARM_DIVERSITY] );
 	msg.WriteShort( renderLight.shaderParms[SHADERPARM_MODE] );
 
 	WriteColorToSnapshot( msg );
@@ -1259,7 +1269,6 @@ void idLight::ReadFromSnapshot( const idBitMsgDelta &msg ) {
 
 	renderLight.shaderParms[SHADERPARM_TIMESCALE] = msg.ReadFloat( 5, 10 );
 	renderLight.shaderParms[SHADERPARM_TIMEOFFSET] = msg.ReadInt();
-	//renderLight.shaderParms[SHADERPARM_DIVERSITY] = msg.ReadFloat();
 	renderLight.shaderParms[SHADERPARM_MODE] = msg.ReadShort();
 
 	ReadColorFromSnapshot( msg );

@@ -1,6 +1,6 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 5: depth aware 5x5 blur of the half resolution SSDO, which
-// takes out most of the noise of its few rotated samples (the temporal filter comes with stage 9).
+// depth aware 5x5 blur of the half resolution SSDO, which
+// takes out most of the noise of its few rotated samples.
 #extension GL_GOOGLE_include_directive : require
 #include "lighting_common.glsl"
 
@@ -34,4 +34,3 @@ void main() {
 	bent = dot( bent, bent ) > 1e-6 ? normalize( bent ) : vec3( 0.0, 0.0, 1.0 );
 	imageStore( ssdoOut, half_, vec4( bent * 0.5 + 0.5, r.w ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 5

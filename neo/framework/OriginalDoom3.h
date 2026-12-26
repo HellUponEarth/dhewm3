@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Original Doom 3: Whole file is new.
 #ifndef __ORIGINALDOOM3_H__
 #define __ORIGINALDOOM3_H__
 

@@ -48,8 +48,6 @@ public:
 	~codec();
 
 	void	SparseEncode( void );
-	void	EncodeNothing( void );
-	void	IRGBtab(void);
 	void	InitImages(void);
 	void	QuadX( int startX, int startY, int quadSize);
 	void	InitQStatus();
@@ -62,7 +60,6 @@ public:
 	void	VqData2( byte *cel, quadcel *pquad);
 	int		MotMeanY(void);
 	int		MotMeanX(void);
-	void	SetPreviousImage( const char*filename, NSBitmapImageRep *timage );
 	int		BestCodeword( unsigned char *tempvector, int dimension, VQDATA **codebook );
 private:
 

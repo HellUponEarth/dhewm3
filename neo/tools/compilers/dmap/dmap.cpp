@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	dmap: compiles a .map to the .proc the renderer draws and the .cm the collision uses.
+
+	The steps in order:		ProcessModel, ProcessModels. Options: ParseOptions
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "tools/compilers/dmap/dmap.h"
 
@@ -171,7 +181,6 @@ void ResetDmapGlobals( void ) {
 	dmapGlobals.entityNum = 0;
 	dmapGlobals.mapLights.Clear();
 	dmapGlobals.verbose = false;
-	dmapGlobals.glview = false;
 	dmapGlobals.noOptimize = false;
 	dmapGlobals.verboseentities = false;
 	dmapGlobals.noCurves = false;
@@ -185,7 +194,6 @@ void ResetDmapGlobals( void ) {
 	dmapGlobals.noShadow = false;
 	dmapGlobals.shadowOptLevel = SO_NONE;
 	dmapGlobals.drawBounds.Clear();
-	dmapGlobals.drawflag = false;
 	dmapGlobals.totalShadowTriangles = 0;
 	dmapGlobals.totalShadowVerts = 0;
 }
@@ -215,9 +223,6 @@ void Dmap( const idCmdArgs &args ) {
 
 	dmapGlobals.fullCarve = true;
 	dmapGlobals.shadowOptLevel = SO_MERGE_SURFACES;		// create shadows by merging all surfaces, but no super optimization
-//	dmapGlobals.shadowOptLevel = SO_CLIP_OCCLUDERS;		// remove occluders that are completely covered
-//	dmapGlobals.shadowOptLevel = SO_SIL_OPTIMIZE;
-//	dmapGlobals.shadowOptLevel = SO_CULL_OCCLUDED;
 
 	dmapGlobals.noLightCarve = true;
 
@@ -232,14 +237,9 @@ void Dmap( const idCmdArgs &args ) {
 			}
 		}
 
-		if ( !idStr::Icmp( s,"glview" ) ) {
-			dmapGlobals.glview = true;
-		} else if ( !idStr::Icmp( s, "v" ) ) {
+		if ( !idStr::Icmp( s, "v" ) ) {
 			common->Printf( "verbose = true\n" );
 			dmapGlobals.verbose = true;
-		} else if ( !idStr::Icmp( s, "draw" ) ) {
-			common->Printf( "drawflag = true\n" );
-			dmapGlobals.drawflag = true;
 		} else if ( !idStr::Icmp( s, "noFlood" ) ) {
 			common->Printf( "noFlood = true\n" );
 			dmapGlobals.noFlood = true;

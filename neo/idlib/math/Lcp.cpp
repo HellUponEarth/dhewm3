@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Solves the linear complementarity problem behind ragdoll contacts and joint limits. The square version is used for small
+	systems, the symmetric one for the rest.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/math/Lcp.h"

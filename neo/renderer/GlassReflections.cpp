@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Glass Reflections //////////////////////////////////////////////////////////////
 //
 // The front end's part of r_vkGlassReflections (the back end's part is Vulkan/vk_glass.cpp).
 //
@@ -45,7 +44,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/Game.h"
 #include "renderer/RenderWorld_local.h"
 #include "renderer/VertexCache.h"
-#include "renderer/GuiModel.h"	// Code Modification - Glowing Screens
+#include "renderer/GuiModel.h"
 #include "renderer/tr_local.h"
 
 idCVar r_vkGlassReflections( "r_vkGlassReflections", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
@@ -63,7 +62,7 @@ idCVar r_vkGlassDirtTexture( "r_vkGlassDirtTexture", "textures/glass/window_dirt
 
 extern idCVar r_vkRayTracing;
 
-// Code Modification - Lumen GI: the bounce light needs the same collection. The ray tracing world held only what the view
+// the bounce light needs the same collection. The ray tracing world held only what the view
 // draws and what shadows into it, so a wall that left the screen turned into a grey caster or a hole, its lamps went
 // out, and the indirect light of the room changed with the direction the player looked in.
 // Cost: CPU time per collected surface and light, and their share of the TLAS. Static models only.
@@ -73,7 +72,6 @@ idCVar r_vkGIWorldDistance( "r_vkGIWorldDistance", "1024", CVAR_RENDERER | CVAR_
 	"how far from the view things outside the screen are still collected for the bounce light (world units)", 0.0f, 16384.0f );
 extern idCVar r_vkGI;
 extern idCVar r_vkGIMode;
-// End of Code Modification - Lumen GI
 
 /*
 ================================================================================================
@@ -224,7 +222,6 @@ idImage *R_GlassDirtImage( void ) {
 ================================================================================================
 */
 
-// Code Modification - Glowing Screens
 /*
 ==================
 R_NoteScreenGlow
@@ -279,7 +276,6 @@ static bool R_ScreenGlow( const renderEntity_t &parms, const idMaterial *shader,
 	color = glow.color;
 	return true;
 }
-// End of Code Modification - Glowing Screens
 
 static bool R_ViewHasGlass( const viewDef_t *view ) {
 	for ( int i = 0; i < view->numDrawSurfs; i++ ) {
@@ -291,9 +287,8 @@ static bool R_ViewHasGlass( const viewDef_t *view ) {
 }
 
 // off screen, or on screen with some of its surfaces culled
-// Code Modification - Lumen GI: + for whom the entity is collected
+// + for whom the entity is collected
 static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool forGI ) {
-// End of Code Modification - Lumen GI
 	const renderEntity_t &parms = def->parms;
 	if ( !parms.hModel || parms.weaponDepthHack || parms.modelDepthHack != 0.0f || parms.xrayIndex == 2 ) {
 		return;
@@ -307,7 +302,7 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	if ( parms.allowSurfaceInViewID ) {
 		return;
 	}
-	// Code Modification - Lumen GI: animating a monster behind the camera for the light it reflects isn't worth its CPU
+	// animating a monster behind the camera for the light it reflects isn't worth its CPU
 	// time, and the player's own body around the camera would darken every probe on the floor below
 	if ( parms.hModel->IsDynamicModel() != DM_STATIC || parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID ) {
 		forGI = false;
@@ -315,7 +310,6 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 	if ( !forGlass && !forGI ) {
 		return;
 	}
-	// End of Code Modification - Lumen GI
 	if ( parms.suppressSurfaceInViewID && parms.suppressSurfaceInViewID == tr.viewDef->renderView.viewID && !r_vkGlassReflectPlayer.GetBool() ) {
 		return;
 	}
@@ -341,19 +335,13 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 		if ( !tri || !tri->numIndexes || !modelSurf->shader ) {
 			continue;
 		}
-		// Code Modification - Glowing Screens: also the ones on screen, the rays don't find what the view draws of them
+		// also the ones on screen, the rays don't find what the view draws of them
 		idVec3 glow;
 		const idMaterial *screen = modelSurf->shader->HasGui() || parms.customSkin ? R_RemapShaderBySkin( modelSurf->shader, parms.customSkin, parms.customShader ) : NULL;
 		if ( screen && screen->HasGui() ) {
 			if ( forGI && R_ScreenGlow( parms, screen, glow ) && ( tri->ambientCache || R_CreateAmbientCache( tri, false ) ) ) {
 				vertexCache.Touch( tri->ambientCache );
-				if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-					vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-				}
-				if ( tri->indexCache ) {
-					vertexCache.Touch( tri->indexCache );
-				}
-				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, screen, space->scissorRect, false );
+				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, screen, space->scissorRect );
 				drawSurf_t *surf = const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs );
 				float *color = (float *)R_FrameAlloc( 4 * sizeof( float ) );
 				color[0] = glow[0];
@@ -365,7 +353,6 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 			}
 			continue;
 		}
-		// End of Code Modification - Glowing Screens
 		if ( tri->ambientViewCount == tr.viewCount ) {
 			continue;	// ambientViewCount: the view draws it, the rays find it anyway
 		}
@@ -378,16 +365,8 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 			continue;
 		}
 		vertexCache.Touch( tri->ambientCache );
-		if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-			vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-		}
-		if ( tri->indexCache ) {
-			vertexCache.Touch( tri->indexCache );
-		}
-		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, shader, space->scissorRect, false );
-		// Code Modification - Lumen GI
+		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, shader, space->scissorRect );
 		const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs )->dsFlags |= ( forGlass ? DSF_FOR_GLASS : 0 ) | ( forGI ? DSF_FOR_GI : 0 );
-		// End of Code Modification - Lumen GI
 	}
 
 	if ( parms.timeGroup ) {
@@ -437,7 +416,7 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 	view->glassReflections = false;
 	view->reflectionSurfs = NULL;
 	view->reflectionLights = NULL;
-	// Code Modification - Lumen GI: glass on screen or bounce light (was: glass only)
+	// glass on screen or bounce light (was: glass only)
 	view->giSurroundings = false;
 	if ( !r_vkRayTracing.GetBool() || view->isSubview || !view->viewEntitys || view->areaNum < 0 ) {
 		return;
@@ -456,7 +435,6 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 			vLight->lightDef->reflectionViewCount = tr.viewCount;
 		}
 	}
-	// End of Code Modification - Lumen GI
 
 	// the areas in view and the ones behind their open portals
 	bool *areas = (bool *)_alloca( numPortalAreas * sizeof( bool ) );
@@ -474,10 +452,9 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 		}
 	}
 
-	// Code Modification - Lumen GI: a distance for each user (was: the glass distance)
+	// a distance for each user (was: the glass distance)
 	const idBounds nearGlass = idBounds( view->renderView.vieworg ).Expand( glass ? r_vkGlassReflectDistance.GetFloat() : 0.0f );
 	const idBounds nearGI = idBounds( view->renderView.vieworg ).Expand( gi ? r_vkGIWorldDistance.GetFloat() : 0.0f );
-	// End of Code Modification - Lumen GI
 	for ( int i = 0; i < numPortalAreas; i++ ) {
 		if ( !areas[i] ) {
 			continue;
@@ -485,15 +462,14 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 		const portalArea_t &area = portalAreas[i];
 		for ( const areaReference_t *ref = area.lightRefs.areaNext; ref != &area.lightRefs; ref = ref->areaNext ) {
 			idRenderLightLocal *light = ref->light;
-			// Code Modification - Lumen GI: with gi the loop above marked the view's lights. The ones that the front end took
+			// with gi the loop above marked the view's lights. The ones that the front end took
 			// off its list again (nothing of them on screen) still light what is behind the camera.
 			if ( light->reflectionViewCount == tr.viewCount || ( !gi && light->viewCount == tr.viewCount ) ) {
-			// End of Code Modification - Lumen GI
 				continue;	// collected through another area, or one of the view's own lights
 			}
 			light->reflectionViewCount = tr.viewCount;
 			if ( light->frustumTris && ( ( glass && nearGlass.IntersectsBounds( light->frustumTris->bounds ) )
-				|| ( gi && nearGI.IntersectsBounds( light->frustumTris->bounds ) ) ) ) {	// Code Modification - Lumen GI
+				|| ( gi && nearGI.IntersectsBounds( light->frustumTris->bounds ) ) ) ) {
 				R_AddReflectionLight( light );
 			}
 		}
@@ -505,14 +481,11 @@ void idRenderWorldLocal::AddGlassReflections( void ) {
 			def->reflectionViewCount = tr.viewCount;
 			idBounds bounds;
 			bounds.FromTransformedBounds( def->referenceBounds, def->parms.origin, def->parms.axis );
-			// Code Modification - Lumen GI
 			const bool forGlass = glass && nearGlass.IntersectsBounds( bounds );
 			const bool forGI = gi && nearGI.IntersectsBounds( bounds );
 			if ( forGlass || forGI ) {
 				R_AddReflectionEntity( def, forGlass, forGI );
 			}
-			// End of Code Modification - Lumen GI
 		}
 	}
 }
-// End of Code Modification - Glass Reflections ///////////////////////////////////////////////////////

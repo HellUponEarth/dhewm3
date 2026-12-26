@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: r_vkShowGI, drawn over the lit image:
+// r_vkShowGI, drawn over the lit image:
 // 1 indirect light alone  2 where the screen probes sit (green, extra ones red)  3 what each probe sees
 // 4 cells of the world radiance cache  5 average ray length  6 how rays ended: red on screen, green in the
 // ray tracing world, blue nowhere  7 frames averaged (black: just started over)
@@ -77,4 +77,3 @@ void main() {
 	}
 	imageStore( litImage, px, vec4( color, 1.0 ) );
 }
-// End of Code Modification - Lumen GI

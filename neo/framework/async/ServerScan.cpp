@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The server browser: asks LAN and internet servers for their info, measures the ping, filters and sorts the list.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"
@@ -350,26 +358,6 @@ void idServerScan::RunFrame( ) {
 		common->Printf( "Scanned %d servers.\n", cur_info );
 		scan_state = IDLE;
 	}
-}
-
-/*
-===============
-idServerScan::GetBestPing
-===============
-*/
-bool idServerScan::GetBestPing( networkServer_t &serv ) {
-	int i, ic;
-	ic = Num();
-	if ( !ic ) {
-		return false;
-	}
-	serv = (*this)[ 0 ];
-	for ( i = 0 ; i < ic ; i++ ) {
-		if ( (*this)[ i ].ping < serv.ping ) {
-			serv = (*this)[ i ];
-		}
-	}
-	return true;
 }
 
 /*

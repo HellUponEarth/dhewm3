@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Plane as a, b, c, d: a point is in front when Distance is positive.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/Str.h"
 

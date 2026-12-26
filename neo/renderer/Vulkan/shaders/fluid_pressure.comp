@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: how far the neighbours push a drop in this sub step, from Sim::SubStep
+// how far the neighbours push a drop in this sub step, from Sim::SubStep
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
@@ -61,4 +61,3 @@ void main() {
 	}
 	shifts[i].xyz = push;
 }
-// End of Code Modification - GPU Blood Fluid

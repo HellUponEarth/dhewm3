@@ -1,9 +1,9 @@
 #version 460
-// Code Modification - Vulkan Renderer: see stage.vert.
+// see stage.vert.
 #extension GL_GOOGLE_include_directive : require
-#extension GL_EXT_samplerless_texture_functions : require	// Code Modification - Vulkan Renderer Particles
+#extension GL_EXT_samplerless_texture_functions : require
 #include "common.glsl"
-#include "alpha_test.glsl"	// Code Modification - Alpha Textures
+#include "alpha_test.glsl"
 
 layout( location = 0 ) in vec4 inTexCoord;
 layout( location = 1 ) in vec4 inColor;
@@ -43,7 +43,7 @@ void main() {
 	}
 
 	int func = int( parms.alphaTest.x );
-	// Code Modification - Alpha Textures: the depth fill (alphaTest.w 1) covers the same pixels as the visibility buffer
+	// the depth fill (alphaTest.w 1) covers the same pixels as the visibility buffer
 	if ( func == ATEST_GREATER && parms.alphaTest.w != 0.0 && type != TT_CUBE && type != TT_3D ) {
 		vec2 uv = inTexCoord.xy / inTexCoord.w;
 		float lod = textureQueryLod( sampler2D( textures2D[slot], samplers[samp] ), uv ).y;
@@ -53,7 +53,6 @@ void main() {
 			discard;
 		}
 	} else if ( func == ATEST_GREATER && !( color.a > parms.alphaTest.y ) ) {
-	// End of Code Modification - Alpha Textures
 		discard;
 	} else if ( func == ATEST_EQ_255 && color.a < 1.0 ) {
 		discard;
@@ -62,7 +61,7 @@ void main() {
 	} else if ( func == ATEST_GE_128 && !( color.a >= 0.5 ) ) {
 		discard;
 	}
-	// Code Modification - Vulkan Renderer Particles: see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
+	// see VK_SetSoftParticle / VK_SetParticleLight in vk_backend.cpp.
 	// The plain stage program leaves extra[] at 0 for everything else.
 	if ( parms.extra[3].x != 0.0 ) {
 		vec3 light = texelFetch( textures2D[int( parms.extra[3].y )], ivec2( int( parms.extra[3].z ), 0 ), 0 ).rgb;
@@ -79,8 +78,7 @@ void main() {
 			* clamp( ( fragW - parms.extra[2].z ) * parms.extra[0].w, 0.0, 1.0 );
 		color *= clamp( vec4( fade ) + parms.extra[1], 0.0, 1.0 );
 	}
-	// End of Code Modification - Vulkan Renderer Particles
-	// Code Modification - Volumetric Gas: see VK_SetBehindGas in vk_backend.cpp
+	// see VK_SetBehindGas in vk_backend.cpp
 	if ( parms.prog[0].x != 0.0 ) {
 		ivec2 at = ivec2( max( gl_FragCoord.xy * parms.prog[0].w - parms.prog[0].yz, vec2( 0.0 ) ) );
 		vec4 gas = texelFetch( textures2D[int( parms.prog[0].x ) - 1], at, 0 );	// z: mean distance, w: transmittance
@@ -92,7 +90,5 @@ void main() {
 			color *= clamp( vec4( pow( max( gas.w, 1e-4 ), before ) ) + parms.prog[1], 0.0, 1.0 );
 		}
 	}
-	// End of Code Modification - Volumetric Gas
 	outColor = color;
 }
-// End of Code Modification - Vulkan Renderer

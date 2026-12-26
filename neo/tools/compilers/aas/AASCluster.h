@@ -43,7 +43,6 @@ class idAASCluster {
 
 public:
 	bool					Build( idAASFileLocal *file );
-	bool					BuildSingleCluster( idAASFileLocal *file );
 
 private:
 	idAASFileLocal *		file;

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Bounding sphere.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "idlib/bv/Sphere.h"

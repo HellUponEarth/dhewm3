@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Portals between the leafs of the tree, finding leaks, and splitting the map into areas at the area portal brushes.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"
@@ -156,16 +164,6 @@ void RemovePortalFromNode (uPortal_t  *portal, node_t *l)
 }
 
 //============================================================================
-
-void PrintPortal (uPortal_t *p)
-{
-	int			i;
-	idWinding	*w;
-
-	w = p->winding;
-	for ( i = 0; i < w->GetNumPoints(); i++ )
-		common->Printf("(%5.0f,%5.0f,%5.0f)\n",(*w)[i][0], (*w)[i][1], (*w)[i][2]);
-}
 
 /*
 ================
@@ -868,7 +866,6 @@ static void FindInterAreaPortals_r( node_t *node ) {
 		}
 
 		side = FindSideForPortal( p );
-//		w = p->winding;
 		if ( !side ) {
 			common->Warning( "FindSideForPortal failed at %s", p->winding->GetCenter().ToString() );
 			continue;

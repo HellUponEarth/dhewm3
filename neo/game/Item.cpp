@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Things to pick up, objectives and items that can be thrown.
+
+	What picking up does:	idItem::Pickup, GiveToPlayer. The amounts are "inv_" keys in the item's def
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderSystem.h"
 
@@ -731,8 +741,6 @@ idObjective::Event_Trigger
 void idObjective::Event_Trigger( idEntity *activator ) {
 	idPlayer *player = gameLocal.GetLocalPlayer();
 	if ( player ) {
-
-		//Pickup( player );
 
 		if ( spawnArgs.GetString( "inv_objective", NULL ) ) {
 			if ( player && player->hud ) {

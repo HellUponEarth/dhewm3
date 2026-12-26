@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: Sim::BuildNeighbours
+// Sim::BuildNeighbours
 #include "fluid_common.glsl"
 layout( local_size_x = 64 ) in;
 
@@ -47,4 +47,3 @@ void main() {
 	drops[i].old.w = density;
 	drops[i].bits.y = ( flags & ~DROP_LONE ) | DROP_ACTIVE | ( num == 0u ? DROP_LONE : 0u );
 }
-// End of Code Modification - GPU Blood Fluid

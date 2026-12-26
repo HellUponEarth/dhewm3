@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: ReSTIR direct lighting, candidates and temporal reuse. Each
+// ReSTIR direct lighting, candidates and temporal reuse. Each
 // pixel draws pt.params.w lights from the world light grid cell of its surface (uniformly, source pdf 1 /
 // lights in the cell) and keeps one by weighted reservoir sampling with the unshadowed contribution's
 // luminance as target. Then the reservoir of the same surface last frame (motion vector, normal and depth
@@ -11,7 +11,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
-#include "wet_surface.glsl"	// Code Modification - Wet Surfaces
+#include "wet_surface.glsl"
 
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
@@ -103,4 +103,3 @@ void main() {
 	r.key = r.light != PT_NO_LIGHT ? LightKey( lights[r.light] ) : 0u;
 	outReservoirs[index] = r;
 }
-// End of Code Modification - Vulkan Renderer Stage 10

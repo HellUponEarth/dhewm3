@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Half Resolution Particles ///////////////////////////////////////////////////////
 // Smoke, steam and fire up close cover the screen many times over, and every layer is blended at full resolution although
 // the pictures on the particles are soft and magnified. Surfaces that qualify (VK_HalfResSurface in vk_backend.cpp) are
 // drawn into a layer of a quarter of the pixels instead, which goes over the picture when something else has to be drawn on
@@ -73,16 +72,6 @@ void VK_HalfRes_Shutdown( void ) {
 	vkhr.failed = false;
 }
 
-static nvrhi::ShaderHandle VK_HalfRes_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		return nullptr;
-	}
-	nvrhi::ShaderDesc desc;
-	desc.setShaderType( type ).setDebugName( name ).setEntryName( "main" );
-	return vkr.device->createShader( desc, bin->code, bin->size );
-}
-
 static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char *name, const nvrhi::Color &clear ) {
 	nvrhi::TextureDesc desc;
 	desc.width = ( vkr.width + 1 ) / 2;
@@ -98,8 +87,8 @@ static nvrhi::TextureHandle VK_HalfRes_Texture( nvrhi::Format format, const char
 
 static nvrhi::GraphicsPipelineHandle VK_HalfRes_Pipeline( const char *fragment, bool blend, const nvrhi::FramebufferInfo &info ) {
 	nvrhi::GraphicsPipelineDesc desc;
-	desc.VS = VK_HalfRes_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	desc.PS = VK_HalfRes_Shader( fragment, nvrhi::ShaderType::Pixel );
+	desc.VS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	desc.PS = VK_LoadShader( fragment, nvrhi::ShaderType::Pixel );
 	desc.primType = nvrhi::PrimitiveType::TriangleList;
 	desc.renderState.depthStencilState.setDepthTestEnable( false ).setDepthWriteEnable( false ).setStencilEnable( false );
 	desc.renderState.rasterState.setCullNone().setScissorEnable( true );
@@ -221,4 +210,3 @@ void VK_HalfRes_Composite( nvrhi::ICommandList *cmd, const nvrhi::Rect &rect, co
 	parms.projection[2] = parms.projection[3] = 0.0f;
 	VK_HalfRes_Fullscreen( cmd, vkhr.compositePipeline, vkr.backFramebuffer, vkhr.compositeSet, rect, parms );
 }
-// End of Code Modification - Half Resolution Particles ////////////////////////////////////////////////

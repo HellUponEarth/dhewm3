@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer SSAO: depth aware 5x5 blur of the half resolution ambient occlusion
+// depth aware 5x5 blur of the half resolution ambient occlusion
 // (as ssdo_blur.comp does for SSDO). The temporal upscaler averages what noise is left over the frames.
 #extension GL_GOOGLE_include_directive : require
 #include "lighting_common.glsl"
@@ -31,4 +31,3 @@ void main() {
 	}
 	imageStore( aoOut, half_, vec4( sum / max( weights, 1e-5 ) ) );
 }
-// End of Code Modification - Vulkan Renderer SSAO

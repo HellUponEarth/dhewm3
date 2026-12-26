@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Game Profiles: Whole file is new. See framework/GameProfile.h.
+// See framework/GameProfile.h.
 
 #include "sys/platform.h"
 #include "idlib/Str.h"
@@ -227,4 +227,3 @@ void *Com_GetEngineExtension( const char *name, int version ) {
 	return NULL;
 }
 
-// End of Code Modification - Game Profiles

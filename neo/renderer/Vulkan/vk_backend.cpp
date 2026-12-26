@@ -22,25 +22,26 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
-// Back end of the new renderer, stage 1 (foundation).
+// The back end: takes the frame's command list from the front end (RB_VK_ExecuteBackEndCommands) and draws
+// every view in it (VK_DrawView).
 //
-// It executes the same render command list as the old back end (RB_ExecuteBackEndCommands), so the
-// front end, the GUIs, the console, cinematics and the in-world screens work unchanged:
-//  - 2D views (menus, HUD, console, GUI surfaces) are drawn exactly like the old renderer's shader
-//    passes: every material stage with its blend, alpha test, texgen and texture matrix.
-//  - 3D views get a preview until the lighting stages of the new pipeline replace this file's
-//    view drawing: a depth pass, the diffuse map of lit materials with a headlight term, then the
-//    ambient stages (lights, glows, skies, decals, translucent and _currentRender stages) as before.
-//    Interaction lighting, stencil shadows, fog lights and ARB program stages are not drawn yet.
+// A 3D view runs in this order; each line is a file of its own:
+//   vk_scene.cpp		VK_Scene_BuildView		what is in the view, as buffers for the graphics card
+//   vk_visbuffer.cpp	VK_VisBuffer_AddPasses	which triangle is in which pixel
+//   vk_material.cpp	VK_Material_AddPasses	colour, normal and roughness of each pixel, decals
+//   vk_raytrace.cpp	VK_RT_AddPasses			the world the shadow and reflection rays go through
+//   vk_lighting.cpp	VK_Lighting_AddPasses	lights, shadows, bounce light, reflections
+//   vk_particles.cpp, vk_gas.cpp, vk_fluid.cpp	smoke, fire and blood that are simulated
+//   vk_graph.cpp		VK_Graph_Execute		records all of it, on several threads
+//   here:				glass, particles, screens and fog on top, one surface after the other
+//   vk_post.cpp		VK_Post_Resolve			upscaling, bloom, tone mapping
 //
-// Geometry still comes from the CPU vertex cache: each frame the vertexes and indexes of the drawn
-// surfaces are copied into the frame's stream buffer (once per surface and frame). The GPU scene of
-// stage 2 replaces this.
+// Menus, the HUD, the console and everything translucent go through VK_RenderShaderPasses: every stage of a
+// material with its blend, alpha test, texgen and texture matrix. New stage keyword: there, and in Material.cpp.
+// Their vertexes come from the vertex cache and are copied into the frame's stream buffer once per frame.
 //
 // The window framebuffer (vkr.backColor / backDepth) is drawn into at the old renderer's resolution
 // and blitted into the swapchain image with r_brightness / r_gamma applied (VK_Backend_Present).
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////
 
 // NVRHI pulls in C++ standard headers, which must come before idlib's string macros (strcmp etc.) or MSVC fails.
 #include <nvrhi/nvrhi.h>
@@ -48,19 +49,18 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "sys/platform.h"
 #include "sys/sys_imgui.h"
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "renderer/VertexCache.h"
 #include "renderer/Cinematic.h"
 #include "renderer/tr_local.h"
-#include "renderer/RenderStats.h"	// Code Modification - Benchmark
-#include "renderer/Model_local.h"	// Code Modification - Vulkan Renderer Spark Glow: idRenderModelPrt
+#include "renderer/RenderStats.h"
+#include "renderer/Model_local.h"	// idRenderModelPrt
 
 #include <unordered_map>
 
-#include "framework/FrameTimes.h"	// Code Modification - Slow Frame Log
+#include "framework/FrameTimes.h"
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - Vulkan Renderer ///////////////////////////////////////////////////////////////
 
 // must match StageParms in shaders/common.glsl (std140, every member 16 byte aligned)
 typedef struct {
@@ -81,18 +81,16 @@ typedef struct {
 	int		texInfo[4];
 	int		bumpInfo[4];
 	float	alphaTest[4];
-	// Code Modification - Vulkan Renderer Stage 6: the second and third texture and four program
+	// the second and third texture and four program
 	// specific vectors of the light volume (fog / blend light) and heat haze programs
 	int		tex1Info[4];
 	int		tex2Info[4];
 	float	extra[4][4];
-	// End of Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Remaster Glass (Vulkan): the fourth and fifth texture and the stage's vertexParms
+	// the fourth and fifth texture and the stage's vertexParms
 	// of the remaster glass and liquid programs
 	int		tex3Info[4];
 	int		tex4Info[4];
 	float	prog[4][4];
-	// End of Code Modification - Remaster Glass (Vulkan)
 } vkStageUniforms_t;
 
 // texgen and texture type values of common.glsl
@@ -116,18 +114,15 @@ enum {
 	VK_ATEST_GE_128
 };
 
-// Code Modification - Vulkan Renderer Stage 6: the fragment programs of the stage pipelines
+// the fragment programs of the stage pipelines
 enum {
 	VK_PROGRAM_STAGE,			// stage.frag: one material stage
 	VK_PROGRAM_LIGHT_VOLUME,	// lightvolume.frag: fog and blend lights
 	VK_PROGRAM_HEAT_HAZE,		// heathaze.frag: the stock heatHaze ARB programs
-	// Code Modification - Remaster Glass (Vulkan)
 	VK_PROGRAM_REMASTER_GLASS,	// remaster_glass.frag: mods/d3remaster/glprogs/d3remaster_glass.vfp
 	VK_PROGRAM_REMASTER_LIQUID,	// remaster_liquid.frag: mods/d3remaster/glprogs/d3remaster_liquid.vfp
-	// End of Code Modification - Remaster Glass (Vulkan)
 	VK_NUM_PROGRAMS
 };
-// End of Code Modification - Vulkan Renderer Stage 6
 
 // stage draws per frame; every draw writes a new version of the volatile constant buffer, and NVRHI
 // keeps the versions of all frames in flight in one ring
@@ -141,11 +136,11 @@ typedef struct {
 	uint64_t			indexOffset;
 	nvrhi::IBuffer *	texCoordBuffer;		// skybox texgen coordinates, NULL when not needed
 	uint64_t			texCoordOffset;
-	uint32_t			numIndexes;			// Code Modification - Texture Relief: the relief mesh has its own
-	bool				packed;				// Code Modification - Packed Vertexes: from the scene pools
+	uint32_t			numIndexes;			// the relief mesh has its own
+	bool				packed;				// from the scene pools
 } vkGeometry_t;
 
-// Code Modification - Vulkan Renderer Stage 6: geometry is keyed by its vertexes and its indexes, because
+// geometry is keyed by its vertexes and its indexes, because
 // the light interaction surfaces (fog, blend lights, translucent interactions) share the vertexes of
 // their surface but have their own index lists
 typedef struct {
@@ -164,7 +159,6 @@ struct vkGeometryKeyEqual {
 		return a.vertexes == b.vertexes && a.indexes == b.indexes;
 	}
 };
-// End of Code Modification - Vulkan Renderer Stage 6
 
 // a framebuffer for drawing into one mip level / cube face of a texture (copies)
 typedef struct {
@@ -178,29 +172,25 @@ static struct {
 	// shaders
 	nvrhi::ShaderHandle				stageVS;
 	nvrhi::ShaderHandle				stageFS;
-	nvrhi::ShaderHandle				programFS[VK_NUM_PROGRAMS];	// Code Modification - Vulkan Renderer Stage 6
+	nvrhi::ShaderHandle				programFS[VK_NUM_PROGRAMS];
 	nvrhi::ShaderHandle				fullscreenVS;
 	nvrhi::ShaderHandle				presentFS;
-	// Code Modification - HDR Output
 	nvrhi::ShaderHandle				hdrFS;
 	nvrhi::BindingLayoutHandle		hdrLayout;
 	nvrhi::GraphicsPipelineHandle	hdrPipeline;
 	nvrhi::Format					hdrFormat;
 	nvrhi::BindingSetHandle			hdrSet;
 	nvrhi::ITexture *				hdrSetFor[2];
-	// End of Code Modification - HDR Output
 	nvrhi::ShaderHandle				copyFS;
 
 	// material stages
 	nvrhi::InputLayoutHandle		stageInput;
-	// Code Modification - Packed Vertexes
 	nvrhi::InputLayoutHandle		packedInput;
 	nvrhi::ShaderHandle				packedVS;
 	const drawSurf_t *				foundSurf;		// VK_Backend_PackedSurface() found its geometry for the draw that follows
 	bool							foundSky;
 	uint64_t						foundSerial;
 	vkGeometry_t					foundGeometry;
-	// End of Code Modification - Packed Vertexes
 	nvrhi::BindingLayoutHandle		stageLayout;
 	nvrhi::BufferHandle				stageCB;
 	nvrhi::BindingSetHandle			stageSet;
@@ -217,40 +207,34 @@ static struct {
 	std::unordered_map<uint64_t, vkTargetFramebuffer_t> copyTargets;
 
 	// per frame geometry of the surfaces, keyed by the vertex cache blocks of vertexes and indexes
-	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash, vkGeometryKeyEqual> geometry;	// Code Modification - Vulkan Renderer Stage 6
+	std::unordered_map<vkGeometryKey_t, vkGeometry_t, vkGeometryKeyHash, vkGeometryKeyEqual> geometry;
 	uint64_t						geometrySerial;
 
 	// current view
 	const viewDef_t *				view;
 	bool							is3D;
-	bool							lit;		// Code Modification - Vulkan Renderer Stage 5: the lit image was composited
-	// Code Modification - Vulkan Renderer Stage 6: the view whose results the next frame reuses (the first
+	bool							lit;		// the lit image was composited
+	// the view whose results the next frame reuses (the first
 	// main view of a frame; subviews and GUI 3D views come before or after it)
 	bool							historyView;
 	uint64_t						historyViewSerial;	// frame that has its history view
-	// End of Code Modification - Vulkan Renderer Stage 6
 	nvrhi::Viewport					viewport;			// top-down window framebuffer pixels
 	int								draws;				// stage draws this frame
-	// Code Modification - Vulkan Renderer Surface Dump: why the last stage draw did (or didn't) draw
+	// why the last stage draw did (or didn't) draw
 	int								lastDrawResult;
-	// End of Code Modification - Vulkan Renderer Surface Dump
-	// Code Modification - Vulkan Renderer Particles: soft particles read a copy of the view's opaque depth,
+	// soft particles read a copy of the view's opaque depth,
 	// made once per view at its first soft particle surface (backDepth itself is the bound attachment)
 	nvrhi::TextureHandle			sceneDepthCopy;
 	int								sceneDepthSlot;		// bindless slot of the copy, -1 none this view
 	bool							sceneDepthCopied;	// tried this view
-	// Code Modification - Half Resolution Particles
 	int								halfState;			// this view: 0 = not tried yet, 1 = ready, -1 = full resolution only
 	int								halfDepthSlot;		// bindless slot of the layer's depth
 	bool							halfDrawing;		// stage draws go into the layer
 	bool							halfUsed;			// the layer holds something that isn't in the picture yet
 	nvrhi::Rect						halfRect;			// where, in window pixels
 	int								halfComposites;		// of this view
-	// End of Code Modification - Half Resolution Particles
-	// End of Code Modification - Vulkan Renderer Particles
 } vkb;
 
-// Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////////////
 // vkDumpSurfaces: prints every surface of the next main view with the result of its depth fill draw, so a
 // surface that the visibility buffer shows but the stage passes miss can be found in a log.
 enum {
@@ -267,7 +251,6 @@ static void VK_DumpSurfaces_f( const idCmdArgs &args ) {
 	vkDumpSurfacesNextView = true;
 	common->Printf( "the next main view's surfaces will be printed\n" );
 }
-// End of Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////
 
 /*
 ================================================================================================
@@ -277,7 +260,7 @@ static void VK_DumpSurfaces_f( const idCmdArgs &args ) {
 ================================================================================================
 */
 
-static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// Code Modification - Packed Vertexes: + packedInput
+static nvrhi::ShaderHandle VK_CreateShader( const char *name, nvrhi::ShaderType type, bool packedInput = false ) {	// + packedInput
 	const vkShaderBinary_t *bin = VK_FindShaderBinary( name, packedInput );
 	if ( !bin ) {
 		common->FatalError( "Vulkan: shader %s is missing", name );
@@ -296,30 +279,23 @@ void VK_Backend_Init( void ) {
 
 	vkb.stageVS = VK_CreateShader( "stage.vert", nvrhi::ShaderType::Vertex );
 	vkb.stageFS = VK_CreateShader( "stage.frag", nvrhi::ShaderType::Pixel );
-	// Code Modification - Vulkan Renderer Stage 6
 	vkb.programFS[VK_PROGRAM_STAGE] = vkb.stageFS;
 	vkb.programFS[VK_PROGRAM_LIGHT_VOLUME] = VK_CreateShader( "lightvolume.frag", nvrhi::ShaderType::Pixel );
 	vkb.programFS[VK_PROGRAM_HEAT_HAZE] = VK_CreateShader( "heathaze.frag", nvrhi::ShaderType::Pixel );
-	// Code Modification - Remaster Glass (Vulkan)
 	vkb.programFS[VK_PROGRAM_REMASTER_GLASS] = VK_CreateShader( "remaster_glass.frag", nvrhi::ShaderType::Pixel );
 	vkb.programFS[VK_PROGRAM_REMASTER_LIQUID] = VK_CreateShader( "remaster_liquid.frag", nvrhi::ShaderType::Pixel );
-	// End of Code Modification - Remaster Glass (Vulkan)
 	vkb.historyViewSerial = 0;
 	vkb.historyView = false;
-	// End of Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Vulkan Renderer Surface Dump
 	cmdSystem->RemoveCommand( "vkDumpSurfaces" );
 	cmdSystem->AddCommand( "vkDumpSurfaces", VK_DumpSurfaces_f, CMD_FL_RENDERER, "prints the next main view's surfaces and their depth fill results" );
-	// End of Code Modification - Vulkan Renderer Surface Dump
 	vkb.fullscreenVS = VK_CreateShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
 	vkb.presentFS = VK_CreateShader( "present.frag", nvrhi::ShaderType::Pixel );
 	vkb.copyFS = VK_CreateShader( "copy.frag", nvrhi::ShaderType::Pixel );
 
 	// idDrawVert in buffer 0 (locations follow the attribute order), skybox coordinates in buffer 1
-	// Code Modification - Vulkan Renderer Stage 6: the tangents (locations 5, 6) for the forward interaction
+	// the tangents (locations 5, 6) for the forward interaction
 	// pass; the stage shaders don't read them
 	nvrhi::VertexAttributeDesc attribs[7];
-	// End of Code Modification - Vulkan Renderer Stage 6
 	attribs[0].setName( "POSITION" ).setFormat( nvrhi::Format::RGB32_FLOAT ).setBufferIndex( 0 )
 		.setOffset( offsetof( idDrawVert, xyz ) ).setElementStride( sizeof( idDrawVert ) );
 	attribs[1].setName( "TEXCOORD" ).setFormat( nvrhi::Format::RG32_FLOAT ).setBufferIndex( 0 )
@@ -330,13 +306,11 @@ void VK_Backend_Init( void ) {
 		.setOffset( offsetof( idDrawVert, color ) ).setElementStride( sizeof( idDrawVert ) );
 	attribs[4].setName( "TEXCOORD3" ).setFormat( nvrhi::Format::RGB32_FLOAT ).setBufferIndex( 1 )
 		.setOffset( 0 ).setElementStride( sizeof( idVec3 ) );
-	// Code Modification - Vulkan Renderer Stage 6
 	attribs[5].setName( "TANGENT" ).setFormat( nvrhi::Format::RGB32_FLOAT ).setBufferIndex( 0 )
 		.setOffset( offsetof( idDrawVert, tangents ) ).setElementStride( sizeof( idDrawVert ) );
 	attribs[6].setName( "BINORMAL" ).setFormat( nvrhi::Format::RGB32_FLOAT ).setBufferIndex( 0 )
 		.setOffset( offsetof( idDrawVert, tangents ) + sizeof( idVec3 ) ).setElementStride( sizeof( idDrawVert ) );
 	vkb.stageInput = device->createInputLayout( attribs, 7 );
-	// Code Modification - Packed Vertexes
 	if ( VK_SceneVertexBytes() != sizeof( idDrawVert ) ) {
 		const uint32_t stride = VK_SceneVertexBytes();
 		attribs[0].setElementStride( stride );
@@ -349,8 +323,6 @@ void VK_Backend_Init( void ) {
 		vkb.packedVS = VK_CreateShader( "stage.vert", nvrhi::ShaderType::Vertex, true );
 	}
 	vkb.foundSurf = NULL;
-	// End of Code Modification - Packed Vertexes
-	// End of Code Modification - Vulkan Renderer Stage 6
 
 	nvrhi::BindingLayoutDesc stageLayout;
 	stageLayout.setVisibility( nvrhi::ShaderType::All );
@@ -365,9 +337,7 @@ void VK_Backend_Init( void ) {
 
 	nvrhi::BindingSetDesc stageSet;
 	stageSet.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkb.stageCB ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		stageSet.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSamplers( stageSet );
 	vkb.stageSet = device->createBindingSet( stageSet, vkb.stageLayout );
 
 	nvrhi::BindingLayoutDesc blitLayout;
@@ -387,7 +357,7 @@ void VK_Backend_Shutdown( void ) {
 		return;
 	}
 	vkb.geometry.clear();
-	vkb.sceneDepthCopy = nullptr;	// Code Modification - Vulkan Renderer Particles
+	vkb.sceneDepthCopy = nullptr;
 	vkb.copyTargets.clear();
 	vkb.copyPipelines.clear();
 	vkb.presentPipeline = nullptr;
@@ -395,30 +365,26 @@ void VK_Backend_Shutdown( void ) {
 	vkb.blitSetsFor = NULL;
 	vkb.blitLayout = nullptr;
 	vkb.stagePipelines.clear();
-	VK_HalfRes_Shutdown();	// Code Modification - Half Resolution Particles
+	VK_HalfRes_Shutdown();
 	vkb.stageSet = nullptr;
 	vkb.stageCB = nullptr;
 	vkb.stageLayout = nullptr;
 	vkb.stageInput = nullptr;
 	vkb.copyFS = nullptr;
 	vkb.presentFS = nullptr;
-	// Code Modification - HDR Output
 	vkb.hdrFS = nullptr;
 	vkb.hdrLayout = nullptr;
 	vkb.hdrPipeline = nullptr;
 	vkb.hdrSet = nullptr;
 	vkb.hdrSetFor[0] = vkb.hdrSetFor[1] = NULL;
-	// End of Code Modification - HDR Output
 	vkb.fullscreenVS = nullptr;
 	vkb.stageFS = nullptr;
 	vkb.stageVS = nullptr;
-	vkb.packedVS = nullptr;		// Code Modification - Packed Vertexes
+	vkb.packedVS = nullptr;
 	vkb.packedInput = nullptr;
-	// Code Modification - Vulkan Renderer Stage 6
 	for ( int i = 0; i < VK_NUM_PROGRAMS; i++ ) {
 		vkb.programFS[i] = nullptr;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	vkb.initialized = false;
 }
 
@@ -489,16 +455,15 @@ static nvrhi::RasterCullMode VK_CullMode( int cullType, bool mirror ) {
 	return cullFront ? nvrhi::RasterCullMode::Front : nvrhi::RasterCullMode::Back;
 }
 
-// Code Modification - Vulkan Renderer Stage 6: program selects the fragment shader (VK_PROGRAM_*)
-static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE, bool packed = false ) {	// Code Modification - Packed Vertexes: + packed
+// program selects the fragment shader (VK_PROGRAM_*)
+static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterCullMode cull, bool depthTest, int biasIndex, int program = VK_PROGRAM_STAGE, bool packed = false ) {	// + packed
 	stateBits &= VK_PIPELINE_STATE_BITS;
-	const bool halfRes = vkb.halfDrawing;	// Code Modification - Half Resolution Particles
+	const bool halfRes = vkb.halfDrawing;
 	uint64_t key = (uint64_t)(uint32_t)stateBits | ( (uint64_t)cull << 32 ) | ( (uint64_t)depthTest << 34 ) | ( (uint64_t)biasIndex << 35 )
-		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 ) | ( (uint64_t)packed << 61 );	// Code Modification - Half Resolution Particles
+		| ( (uint64_t)program << 43 ) | ( (uint64_t)halfRes << 60 ) | ( (uint64_t)packed << 61 );
 	if ( program < 0 || program >= VK_NUM_PROGRAMS || !vkb.programFS[program] ) {
 		return NULL;
 	}
-// End of Code Modification - Vulkan Renderer Stage 6
 	auto it = vkb.stagePipelines.find( key );
 	if ( it != vkb.stagePipelines.end() ) {
 		return it->second;
@@ -506,11 +471,9 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 
 	nvrhi::GraphicsPipelineDesc desc;
 	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
-	// Code Modification - Packed Vertexes
 	desc.setInputLayout( packed ? vkb.packedInput : vkb.stageInput );
 	desc.setVertexShader( packed ? vkb.packedVS : vkb.stageVS );
-	// End of Code Modification - Packed Vertexes
-	desc.setPixelShader( vkb.programFS[program] );	// Code Modification - Vulkan Renderer Stage 6
+	desc.setPixelShader( vkb.programFS[program] );
 	desc.addBindingLayout( vkb.stageLayout );
 	desc.addBindingLayout( VK_BindlessLayout() );
 
@@ -523,13 +486,12 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 	if ( src != nvrhi::BlendFactor::One || dst != nvrhi::BlendFactor::Zero ) {
 		rt.enableBlend().setSrcBlend( src ).setDestBlend( dst ).setSrcBlendAlpha( src ).setDestBlendAlpha( dst );
 	}
-	// Code Modification - Half Resolution Particles: the layer's alpha is the share of the picture that shows through,
+	// the layer's alpha is the share of the picture that shows through,
 	// so covering stages (1 - source alpha) scale it and adding stages leave it alone
 	if ( halfRes ) {
 		rt.enableBlend().setSrcBlend( src ).setDestBlend( dst ).setSrcBlendAlpha( nvrhi::BlendFactor::Zero )
 			.setDestBlendAlpha( dst == nvrhi::BlendFactor::One ? nvrhi::BlendFactor::One : nvrhi::BlendFactor::InvSrcAlpha );
 	}
-	// End of Code Modification - Half Resolution Particles
 	int mask = 0;
 	if ( !( stateBits & GLS_REDMASK ) ) {
 		mask |= (int)nvrhi::ColorMask::Red;
@@ -570,13 +532,12 @@ static nvrhi::IGraphicsPipeline *VK_StagePipeline( int stateBits, nvrhi::RasterC
 		raster.setDepthBias( (int)vkb.depthBiases[biasIndex].y );
 	}
 
-	// Code Modification - Half Resolution Particles: the layer has no depth buffer
+	// the layer has no depth buffer
 	if ( halfRes ) {
 		ds.setDepthTestEnable( false ).setDepthWriteEnable( false );
 	}
 	nvrhi::GraphicsPipelineHandle pipeline = vkr.device->createGraphicsPipeline( desc,
 		( halfRes ? VK_HalfRes_Framebuffer() : vkr.backFramebuffer.Get() )->getFramebufferInfo() );
-	// End of Code Modification - Half Resolution Particles
 	if ( !pipeline ) {
 		common->Warning( "Vulkan: creating a stage pipeline failed (state 0x%x)", stateBits );
 	}
@@ -608,7 +569,7 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		vkb.geometrySerial = vkr.frameSerial;
 	}
 
-	// Code Modification - Texture Relief: passes that draw over the visibility buffer's depth (glow stages, fog, blend
+	// passes that draw over the visibility buffer's depth (glow stages, fog, blend
 	// lights: GLS_DEPTHFUNC_EQUAL) must rasterize the mesh that it drew, or nothing passes the depth test. A light's
 	// index list is a part of the original triangles; the whole relief mesh covers it, and what lies outside
 	// the light gets nothing from its textures.
@@ -622,12 +583,11 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		out.texCoordBuffer = out.vertexBuffer;
 		out.texCoordOffset = out.vertexOffset;
 		out.numIndexes = reliefIndexes.count;
-		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
+		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );
 		return true;
 	}
-	// End of Code Modification - Texture Relief
 
-	// Code Modification - GPU Skinning: the vertexes and indexes the visibility buffer drew, for the same depths
+	// the vertexes and indexes the visibility buffer drew, for the same depths
 	uint32_t posedVertex, posedIndex, posedCount;
 	if ( !needSkyCoords && VK_Scene_PosedMesh( surf, posedVertex, posedIndex, posedCount ) ) {
 		out.vertexBuffer = VK_Scene_DynamicVertices();
@@ -637,16 +597,13 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 		out.texCoordBuffer = out.vertexBuffer;
 		out.texCoordOffset = out.vertexOffset;
 		out.numIndexes = posedCount;
-		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
+		out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );
 		return true;
 	}
-	// End of Code Modification - GPU Skinning
 
-	// Code Modification - Static Surface Reuse
 	if ( !needSkyCoords && r_vkReuseStatic.GetBool() ) {
-		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
 		vkRange_t vertexRange, indexRange;
-		if ( VK_Scene_StaticSurface( surf, indexes, vertexRange, indexRange ) ) {
+		if ( VK_Scene_StaticSurface( surf, tri->indexes, vertexRange, indexRange ) ) {
 			out.vertexBuffer = VK_Scene_StaticVertices();
 			out.vertexOffset = (uint64_t)vertexRange.first * VK_SceneVertexBytes();
 			out.indexBuffer = VK_Scene_StaticIndexes();
@@ -654,40 +611,36 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 			out.texCoordBuffer = out.vertexBuffer;
 			out.texCoordOffset = out.vertexOffset;
 			out.numIndexes = (uint32_t)tri->numIndexes;
-			out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );	// Code Modification - Packed Vertexes
+			out.packed = VK_SceneVertexBytes() != sizeof( idDrawVert );
 		return true;
 		}
 	}
-	// End of Code Modification - Static Surface Reuse
 
 	vkStreamBuffer &stream = VK_CurrentFrame().stream;
-	// Code Modification - Vulkan Renderer Stage 6: vertexes and indexes together (interaction surfaces)
+	// vertexes and indexes together (interaction surfaces)
 	vkGeometryKey_t key;
 	key.vertexes = tri->ambientCache;
-	key.indexes = tri->indexCache ? (const void *)tri->indexCache : (const void *)tri->indexes;
-	// End of Code Modification - Vulkan Renderer Stage 6
+	key.indexes = tri->indexes;
 	auto it = vkb.geometry.find( key );
 	if ( it == vkb.geometry.end() ) {
 		vkGeometry_t geo = {};
-		const void *verts = VK_SurfaceVertexes( tri );	// Code Modification - GPU Skinning
-		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
-		if ( !verts || !indexes ) {
+		const void *verts = VK_SurfaceVertexes( tri );
+		if ( !verts || !tri->indexes ) {
 			return false;
 		}
-		// Code Modification - Vulkan Renderer Stage 7b: colliding particles draw the collision pass's vertexes
+		// colliding particles draw the collision pass's vertexes
 		if ( !VK_Particles_Geometry( tri, &geo.vertexBuffer, &geo.vertexOffset ) ) {
 			geo.vertexBuffer = stream.Alloc( verts, (uint64_t)tri->numVerts * sizeof( idDrawVert ), 16, &geo.vertexOffset );
 		}
-		// End of Code Modification - Vulkan Renderer Stage 7b
-		geo.indexBuffer = stream.Alloc( indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
+		geo.indexBuffer = stream.Alloc( tri->indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
 		if ( !geo.vertexBuffer || !geo.indexBuffer ) {
 			return false;
 		}
 		it = vkb.geometry.insert( std::make_pair( key, geo ) ).first;
 	}
 	out = it->second;
-	out.packed = false;	// Code Modification - Packed Vertexes
-	out.numIndexes = (uint32_t)tri->numIndexes;	// Code Modification - Texture Relief
+	out.packed = false;
+	out.numIndexes = (uint32_t)tri->numIndexes;
 	out.texCoordBuffer = NULL;
 	out.texCoordOffset = 0;
 
@@ -724,7 +677,7 @@ static void VK_SetVec4( float *dst, float x, float y, float z, float w ) {
 	dst[3] = w;
 }
 
-// Code Modification - Weapon FOV: the view weapon is drawn with its own field of view, so a wide world
+// the view weapon is drawn with its own field of view, so a wide world
 // FOV doesn't push the gun into the corner of the screen. Narrowing or widening the projection is a
 // scale of clip space x and y around the view centre by tan(world fov / 2) / tan(weapon fov / 2).
 // r_weaponFov uses g_fov's convention (horizontal degrees of a 4:3 screen); 0 keeps the world FOV.
@@ -741,9 +694,8 @@ float VK_WeaponFovScale( const viewDef_t *view ) {
 	const float worldTan = idMath::Tan( DEG2RAD( view->renderView.fov_y ) * 0.5f );
 	return worldTan / weaponTan;
 }
-// End of Code Modification - Weapon FOV
 
-// Code Modification - Vulkan Renderer Stage 6: the OpenGL clip space transform of a surface with the depth
+// the OpenGL clip space transform of a surface with the depth
 // hacks applied, shared with the forward interaction pass so both rasterize the same depths
 void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] ) {
 	const viewEntity_t *space = surf->space;
@@ -756,24 +708,22 @@ void VK_Backend_SurfaceMVP( const drawSurf_t *surf, float mvp[16] ) {
 	// RB_EnterWeaponDepthHack(): the depth range is set in the viewport, the projection is changed here
 	if ( space->weaponDepthHack ) {
 		projection[14] *= 0.25f;
-		// Code Modification - Weapon FOV: rows of clip x and y (column major)
+		// rows of clip x and y (column major)
 		const float k = VK_WeaponFovScale( vkb.view );
 		for ( int c = 0; c < 4; c++ ) {
 			projection[c * 4 + 0] *= k;
 			projection[c * 4 + 1] *= k;
 		}
-		// End of Code Modification - Weapon FOV
 	}
 	myGlMultMatrix( space->modelViewMatrix, projection, mvp );
 }
-// End of Code Modification - Vulkan Renderer Stage 6
 
 // the uniforms every draw of a surface shares (matrices, clip plane, view origin)
 static void VK_SetupSurfaceUniforms( const drawSurf_t *surf, vkStageUniforms_t &u ) {
 	memset( &u, 0, sizeof( u ) );
 
 	const viewEntity_t *space = surf->space;
-	VK_Backend_SurfaceMVP( surf, u.mvp );	// Code Modification - Vulkan Renderer Stage 6
+	VK_Backend_SurfaceMVP( surf, u.mvp );
 
 	VK_SetVec4( u.texMatrixS, 1, 0, 0, 0 );
 	VK_SetVec4( u.texMatrixT, 0, 1, 0, 0 );
@@ -807,14 +757,12 @@ static void VK_SetupSurfaceUniforms( const drawSurf_t *surf, vkStageUniforms_t &
 	VK_SetVec4( u.vertexColorScale, 0, 0, 0, 0 );
 	VK_SetVec4( u.vertexColorAdd, 1, 1, 1, 1 );
 	u.bumpInfo[0] = -1;
-	// Code Modification - Vulkan Renderer Stage 6: no second / third texture
+	// no second / third texture
 	u.tex1Info[0] = -1;
 	u.tex2Info[0] = -1;
-	// End of Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Remaster Glass (Vulkan): no fourth / fifth texture
+	// no fourth / fifth texture
 	u.tex3Info[0] = -1;
 	u.tex4Info[0] = -1;
-	// End of Code Modification - Remaster Glass (Vulkan)
 }
 
 // RB_BindVariableStageImage() for the new renderer: the texture of a stage, cinematics are uploaded first
@@ -825,10 +773,9 @@ static vkTextureRef_t VK_StageTexture( const textureStage_t *texture, const floa
 			image = globalImages->defaultImage;
 		} else {
 			const int cinTime = (int)( 1000 * ( vkb.view->floatTime + vkb.view->renderView.shaderParms[11] ) );
-			// Code Modification - Cinematic Threading: a pipelined back end never decodes, the main thread did it
+			// a pipelined back end never decodes, the main thread did it
 			// in R_RenderThread_Prepass() (the decoder and the file system have no lock)
 			cinData_t cin = R_RenderThread_Pipelined() ? texture->cinematic->LatestImage( cinTime ) : texture->cinematic->ImageForTime( cinTime );
-			// End of Code Modification - Cinematic Threading
 			// remastered videos keep a texture of their own
 			idImage *own = cin.image ? texture->cinematic->LatestTexture() : NULL;
 			if ( own ) {
@@ -916,10 +863,10 @@ static void VK_SetAlphaTest( int stateBits, vkStageUniforms_t &u ) {
 	}
 }
 
-// Code Modification - Vulkan Renderer Stage 6: the draw of a surface with any pipeline whose set 0 has one
+// the draw of a surface with any pipeline whose set 0 has one
 // volatile constant buffer (the stage programs and the forward interaction pass): geometry, viewport with
 // the weapon depth range, the surface's scissor, uniforms and the indexed draw. False when nothing drew.
-// Code Modification - Vulkan Renderer Particles: the scissor of VK_Backend_DrawSurfaceWith, shared with the
+// the scissor of VK_Backend_DrawSurfaceWith, shared with the
 // ember draw; false when it is empty
 static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor ) {
 	// scissor: the surface's scissor rectangle is local inside the view's viewport
@@ -929,7 +876,7 @@ static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor ) {
 	} else {
 		scissor = VK_GLRectToTopDown( vp.x1, vp.y1, vp.x2 + 1 - vp.x1, vp.y2 + 1 - vp.y1, vkr.height );
 	}
-	// Code Modification - Vulkan Renderer Stage 9: with the post chain the view is drawn at render resolution
+	// with the post chain the view is drawn at render resolution
 	// into the bottom left corner of its area: the scissor shrinks with it (rounded outwards)
 	if ( VK_Post_Active() ) {
 		int scene[4];
@@ -946,7 +893,6 @@ static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor ) {
 		scissor.minY = sceneBottom - (int)ceilf( y1 );
 		scissor.maxY = sceneBottom - (int)floorf( y0 );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 9
 	scissor.minX = Max( scissor.minX, 0 );
 	scissor.minY = Max( scissor.minY, 0 );
 	scissor.maxX = Min( scissor.maxX, vkr.width );
@@ -956,24 +902,21 @@ static bool VK_ScissorRect( const idScreenRect &sc, nvrhi::Rect &scissor ) {
 	}
 	return true;
 }
-// End of Code Modification - Vulkan Renderer Particles
 
 bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipeline *pipeline, nvrhi::IBindingSet *set0,
 								 nvrhi::IBuffer *volatileCB, const void *uniforms, size_t uniformBytes, bool needSkyCoords ) {
 	if ( !pipeline || !set0 ) {
-		vkb.lastDrawResult = VK_DRAW_NO_PIPELINE;	// Code Modification - Vulkan Renderer Surface Dump
+		vkb.lastDrawResult = VK_DRAW_NO_PIPELINE;
 		return false;
 	}
 	vkGeometry_t geo;
-	// Code Modification - Packed Vertexes
 	const bool found = vkb.foundSurf == surf && vkb.foundSky == needSkyCoords && vkb.foundSerial == vkr.frameSerial;
 	vkb.foundSurf = NULL;
 	if ( found ) {
 		geo = vkb.foundGeometry;
 	} else
-	// End of Code Modification - Packed Vertexes
 	if ( !VK_GetGeometry( surf, needSkyCoords, geo ) ) {
-		vkb.lastDrawResult = VK_DRAW_NO_GEOMETRY;	// Code Modification - Vulkan Renderer Surface Dump
+		vkb.lastDrawResult = VK_DRAW_NO_GEOMETRY;
 		return false;
 	}
 
@@ -985,19 +928,17 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 		viewport.minZ = 0.0f;
 		viewport.maxZ = 0.5f;
 	}
-	// Code Modification - Vulkan Renderer Particles: the scissor is worked out by VK_ScissorRect
+	// the scissor is worked out by VK_ScissorRect
 	nvrhi::Rect scissor;
 	if ( !VK_ScissorRect( surf->scissorRect, scissor ) ) {
-		vkb.lastDrawResult = VK_DRAW_EMPTY_SCISSOR;	// Code Modification - Vulkan Renderer Surface Dump
+		vkb.lastDrawResult = VK_DRAW_EMPTY_SCISSOR;
 		return false;
 	}
-	// End of Code Modification - Vulkan Renderer Particles
-	vkb.lastDrawResult = VK_DRAW_OK;	// Code Modification - Vulkan Renderer Surface Dump
+	vkb.lastDrawResult = VK_DRAW_OK;
 
 	nvrhi::GraphicsState state;
 	state.setPipeline( pipeline );
 	state.setFramebuffer( vkr.backFramebuffer );
-	// Code Modification - Half Resolution Particles
 	if ( vkb.halfDrawing ) {
 		state.setFramebuffer( VK_HalfRes_Framebuffer() );
 		viewport.minX *= 0.5f;
@@ -1006,7 +947,6 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 		viewport.maxY *= 0.5f;
 		scissor = nvrhi::Rect( scissor.minX / 2, ( scissor.maxX + 1 ) / 2, scissor.minY / 2, ( scissor.maxY + 1 ) / 2 );
 	}
-	// End of Code Modification - Half Resolution Particles
 	state.viewport.addViewport( viewport );
 	state.viewport.addScissorRect( scissor );
 	state.bindings.push_back( set0 );
@@ -1033,7 +973,7 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	cmd->setGraphicsState( state );
 
 	nvrhi::DrawArguments args;
-	args.setVertexCount( geo.numIndexes );	// Code Modification - Texture Relief
+	args.setVertexCount( geo.numIndexes );
 	cmd->drawIndexed( args );
 
 	backEnd.pc.c_drawElements++;
@@ -1042,7 +982,6 @@ bool VK_Backend_DrawSurfaceWith( const drawSurf_t *surf, nvrhi::IGraphicsPipelin
 	return true;
 }
 
-// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
 // the GPU embers and sparks (vk_embers.cpp, vk_sparks.cpp): world space quads that their compute passes wrote,
 // drawn additively with depth test and no depth write, through the plain stage program
 void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes, uint32_t numIndexes, idImage *image, float brightness ) {
@@ -1111,7 +1050,6 @@ void VK_Backend_DrawGlowQuads( nvrhi::IBuffer *vertexes, nvrhi::IBuffer *indexes
 	backEnd.pc.c_drawElements++;
 	backEnd.pc.c_drawIndexes += numIndexes;
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
 int VK_Backend_DepthBiasIndex( float polygonOffset ) {
 	if ( polygonOffset == 0.0f ) {
@@ -1120,18 +1058,36 @@ int VK_Backend_DepthBiasIndex( float polygonOffset ) {
 	return VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset );
 }
 
-void VK_Backend_GetDepthBias( int index, float *factor, float *units ) {
-	*factor = vkb.depthBiases[index].x;
-	*units = vkb.depthBiases[index].y;
-}
-
 nvrhi::RasterCullMode VK_Backend_CullMode( int cullType ) {
 	return VK_CullMode( cullType, vkb.view && vkb.view->isMirror );
 }
 
-// Code Modification - Packed Vertexes
 nvrhi::IInputLayout *VK_Backend_StageInput( bool packed ) {
 	return packed ? vkb.packedInput : vkb.stageInput;
+}
+
+// For surfaces that are added to the picture: tested against the depth buffer but not written to it, the alpha stays
+nvrhi::GraphicsPipelineHandle VK_Backend_CreateSurfacePipeline( nvrhi::IShader *vs, nvrhi::IShader *ps, nvrhi::IBindingLayout *layout, bool packed,
+		nvrhi::RasterCullMode cull, int biasIndex, nvrhi::ComparisonFunc depthFunc, nvrhi::BlendFactor src, nvrhi::BlendFactor dst ) {
+	nvrhi::GraphicsPipelineDesc desc;
+	desc.setPrimType( nvrhi::PrimitiveType::TriangleList );
+	desc.setInputLayout( VK_Backend_StageInput( packed ) );
+	desc.setVertexShader( vs );
+	desc.setPixelShader( ps );
+	desc.addBindingLayout( layout );
+	desc.addBindingLayout( VK_BindlessLayout() );
+
+	nvrhi::RenderState &rs = desc.renderState;
+	rs.blendState.targets[0].enableBlend().setSrcBlend( src ).setDestBlend( dst )
+		.setSrcBlendAlpha( nvrhi::BlendFactor::Zero ).setDestBlendAlpha( nvrhi::BlendFactor::One );
+	rs.depthStencilState.setDepthTestEnable( true ).setDepthWriteEnable( false ).setDepthFunc( depthFunc )
+		.setStencilEnable( false );
+	rs.rasterState.setCullMode( cull ).setFrontCounterClockwise( true ).setDepthClipEnable( true ).setScissorEnable( true );
+	if ( biasIndex > 0 ) {
+		rs.rasterState.setSlopeScaleDepthBias( vkb.depthBiases[biasIndex].x );
+		rs.rasterState.setDepthBias( (int)vkb.depthBiases[biasIndex].y );
+	}
+	return vkr.device->createGraphicsPipeline( desc, vkr.backFramebuffer->getFramebufferInfo() );
 }
 
 bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords ) {
@@ -1144,9 +1100,7 @@ bool VK_Backend_PackedSurface( const drawSurf_t *surf, bool needSkyCoords ) {
 	vkb.foundSurf = surf;	// VK_Backend_DrawSurfaceWith() need not look again
 	return vkb.foundGeometry.packed;
 }
-// End of Code Modification - Packed Vertexes
 
-// Code Modification - Glass Reflections
 void VK_Backend_SceneViewport( float *minX, float *minY ) {
 	*minX = vkb.viewport.minX;
 	*minY = vkb.viewport.minY;
@@ -1155,7 +1109,6 @@ void VK_Backend_SceneViewport( float *minX, float *minY ) {
 bool VK_Backend_SurfaceRect( const drawSurf_t *surf, nvrhi::Rect &rect ) {
 	return VK_ScissorRect( surf->scissorRect, rect );
 }
-// End of Code Modification - Glass Reflections
 
 const viewDef_t *VK_Backend_View( void ) {
 	return vkb.view;
@@ -1170,15 +1123,14 @@ bool VK_Backend_IsHistoryView( void ) {
 static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, int stateBits, float polygonOffset, bool needSkyCoords,
 							int program = VK_PROGRAM_STAGE, int cullType = -1 ) {
 	if ( vkb.draws >= (int)VK_MAX_STAGE_DRAWS ) {
-		vkb.lastDrawResult = VK_DRAW_RING_FULL;	// Code Modification - Vulkan Renderer Surface Dump
+		vkb.lastDrawResult = VK_DRAW_RING_FULL;
 		return;		// the constant buffer ring is exhausted, drop the rest of the frame
 	}
 	int biasIndex = VK_Backend_DepthBiasIndex( polygonOffset );
 	const idMaterial *material = surf->material;
-	// Code Modification - Crash Reports: the back faces that close a fog volume (VK_FogLight) have no material,
+	// the back faces that close a fog volume (VK_FogLight) have no material,
 	// reading its name crashed as soon as a fog light was in view
 	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material ? material->GetName() : "_fogVolume" );
-	// End of Code Modification - Crash Reports
 	if ( cullType < 0 ) {
 		cullType = material ? material->GetCullType() : CT_FRONT_SIDED;
 	}
@@ -1186,12 +1138,11 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 	if ( !vkb.is3D ) {
 		stateBits |= GLS_DEPTHMASK;
 	}
-	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program, VK_Backend_PackedSurface( surf, needSkyCoords ) );	// Code Modification - Packed Vertexes
+	nvrhi::IGraphicsPipeline *pipeline = VK_StagePipeline( stateBits, cull, vkb.is3D, biasIndex, program, VK_Backend_PackedSurface( surf, needSkyCoords ) );
 	if ( VK_Backend_DrawSurfaceWith( surf, pipeline, vkb.stageSet, vkb.stageCB, &u, sizeof( u ), needSkyCoords ) ) {
 		vkb.draws++;
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 6
 
 /*
 ================================================================================================
@@ -1201,7 +1152,6 @@ static void VK_DrawSurface( const drawSurf_t *surf, const vkStageUniforms_t &u, 
 ================================================================================================
 */
 
-// Code Modification - Vulkan Renderer Mirror Fix ///////////////////////////////////////////////////////////////
 // Mirrors and other framebuffer subviews: the old renderer drew the subview into the framebuffer first and
 // the main view kept those pixels (its depth fill multiplies the subview surface by 1). The new pipeline
 // composites the lit image over the whole view afterwards, which erased the picture. So the subview's
@@ -1302,9 +1252,8 @@ static void VK_DrawSubviewCopies( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		VK_DrawSurface( surf, u, GLS_DEPTHMASK, polygonOffset, false );
 	}
 }
-// End of Code Modification - Vulkan Renderer Mirror Fix ////////////////////////////////////////////////////////////////
 
-// Code Modification - Quake 4 Vulkan: portal skies. Quake 4 renders the portal sky camera as a view of its
+// portal skies. Quake 4 renders the portal sky camera as a view of its
 // own (Q4VIEW_PORTAL_SKY) before the primary view; the surfaces with a portalSky material (SS_PORTAL_SKY)
 // show that picture. The sky view's finished image is copied like a mirror's, and the primary view draws it
 // into those surfaces in screen space after the composite, instead of their own stages.
@@ -1369,12 +1318,11 @@ static void VK_DrawPortalSky( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		VK_DrawSurface( surf, u, 0, 0.0f, false );
 	}
 }
-// End of Code Modification - Quake 4 Vulkan
 
 // RB_T_FillDepthBuffer(): opaque surfaces black, perforated ones through their alpha tested stages
 static void VK_FillDepth( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );
 	if ( !shader->IsDrawn() || shader->Coverage() == MC_TRANSLUCENT ) {
 		return;
 	}
@@ -1396,7 +1344,7 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	int stateBits = GLS_DEPTHFUNC_LESS;
 	if ( shader->GetSort() == SS_SUBVIEW ) {
 		// keep the subview's picture that was drawn into the framebuffer before
-		const float keep[4] = { 1.0f / backEnd.overBright, 1.0f / backEnd.overBright, 1.0f / backEnd.overBright, 1 };
+		const float keep[4] = { 1, 1, 1, 1 };
 		VK_SetVertexColor( SVC_IGNORE, keep, u );
 		stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
 	} else {
@@ -1412,18 +1360,17 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	}
 
 	// perforated: every enabled stage with an alpha test
-	// Code Modification - Vulkan Renderer Character Depth Fix: like RB_T_FillDepthBuffer(), a perforated
+	// like RB_T_FillDepthBuffer(), a perforated
 	// surface whose alpha tested stages are all switched off by their condition is filled solid. Without
 	// this the male NPC jumpsuit (perforated, alpha test only in a conditional stage) never reached the
 	// depth buffer, so GUIs, glass and decals drew over the characters, and r_vkLighting 0 lost them.
 	bool didDraw = false;
-	// End of Code Modification - Vulkan Renderer Character Depth Fix
 	for ( stage = 0; stage < shader->GetNumStages(); stage++ ) {
 		const shaderStage_t *pStage = shader->GetStage( stage );
 		if ( !pStage->hasAlphaTest || regs[ pStage->conditionRegister ] <= 0 ) {
 			continue;
 		}
-		didDraw = true;		// Code Modification - Vulkan Renderer Character Depth Fix
+		didDraw = true;
 		float color[4];
 		color[0] = black[0];
 		color[1] = black[1];
@@ -1438,23 +1385,19 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 		VK_SetVertexColor( SVC_IGNORE, color, su );
 		su.alphaTest[0] = VK_ATEST_GREATER;
 		su.alphaTest[1] = regs[ pStage->alphaTestRegister ];
-		// Code Modification - Alpha Textures: cover the same pixels as the visibility buffer, which keeps the average
+		// cover the same pixels as the visibility buffer, which keeps the average
 		// coverage of minified textures (stage.frag, alpha_test.glsl)
 		su.alphaTest[3] = 1.0f;
-		// End of Code Modification - Alpha Textures
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, su, stateBits, offset, needSkyCoords );
 	}
-	// Code Modification - Vulkan Renderer Character Depth Fix
 	if ( !didDraw ) {
 		u.texInfo[0] = white.slot;
 		u.texInfo[1] = white.sampler;
 		VK_DrawSurface( surf, u, stateBits, polygonOffset, false );
 	}
-	// End of Code Modification - Vulkan Renderer Character Depth Fix
 }
 
-// Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////////////
 static const char *VK_DrawResultName( int result ) {
 	switch ( result ) {
 		case VK_DRAW_SKIPPED:		return "skipped";
@@ -1471,13 +1414,12 @@ static const char *VK_DrawResultName( int result ) {
 // centre land in clip space with the matrix the stage passes use (depth in Vulkan's 0..1)
 static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) {
 	const idMaterial *material = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material ? material->GetName() : NULL );	// Code Modification - Crash Reports
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, material ? material->GetName() : NULL );
 	const srfTriangles_t *tri = surf->geo;
 	const viewEntity_t *space = surf->space;
-	// Code Modification - Render Thread: the render snapshot, the entityDef may be gone (r_renderThread)
+	// the render snapshot, the entityDef may be gone (r_renderThread)
 	const int entityIndex = ( space && space->entityDef ) ? space->entityIndex : -1;
 	const char *model = ( space && space->entityDef && space->hModel ) ? space->hModel->Name() : "-";
-	// End of Code Modification - Render Thread
 	static const char *coverages[] = { "bad", "opaque", "perforated", "translucent" };
 	int coverage = material ? (int)material->Coverage() : 0;
 
@@ -1488,7 +1430,7 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 	const char *tag = "-";
 	if ( tri && tri->ambientCache ) {
 		tag = tri->ambientCache->tag == TAG_TEMP ? "temp" : "static";
-		const idDrawVert *v = (const idDrawVert *)VK_SurfaceVertexes( tri );	// Code Modification - GPU Skinning
+		const idDrawVert *v = (const idDrawVert *)VK_SurfaceVertexes( tri );
 		if ( v && tri->numVerts > 0 ) {
 			vert = v[0].xyz;
 		}
@@ -1510,7 +1452,6 @@ static void VK_DumpSurface( int index, const drawSurf_t *surf, int fillResult ) 
 		clipVert.w, zv, clipCenter.w, zc, space && space->weaponDepthHack ? " weaponhack" : "",
 		space && space->modelDepthHack != 0.0f ? " modelhack" : "" );
 }
-// End of Code Modification - Vulkan Renderer Surface Dump ////////////////////////////////////////////////
 
 // Creates the pipelines VK_FillDepth, VK_DrawDiffusePreview and VK_DrawShaderPasses ask for when they draw
 // the material in a 3D view (normal and mirrored) or in 2D, so a level never compiles one mid game.
@@ -1522,10 +1463,9 @@ void VK_Backend_PrecompileMaterial( const idMaterial *material ) {
 	float polygonOffset = material->TestMaterialFlag( MF_POLYGONOFFSET ) ? material->GetPolygonOffset() : 0.0f;
 	int materialBias = polygonOffset != 0.0f ? VK_DepthBiasIndex( r_offsetFactor.GetFloat(), r_offsetUnits.GetFloat() * polygonOffset ) : 0;
 
-	// Code Modification - Packed Vertexes: once for vertexes of the frame, once for those of the scene pools
+	// once for vertexes of the frame, once for those of the scene pools
 	const int numFormats = vkb.packedInput ? 2 : 1;
 	for ( int packed = 0; packed < numFormats; packed++ )
-	// End of Code Modification - Packed Vertexes
 	for ( int mirror = 0; mirror < 2; mirror++ ) {
 		nvrhi::RasterCullMode cull = VK_CullMode( material->GetCullType(), mirror != 0 );
 		// depth fill and preview lighting
@@ -1565,10 +1505,9 @@ void VK_EndLevelLoad( void ) {
 		}
 	}
 	VK_SavePipelineCache();
-	VK_Relief_EndLevelLoad();	// Code Modification - Texture Relief
-	// Code Modification - Vulkan Renderer Validation Fix: print what the pipeline creation reported
+	VK_Relief_EndLevelLoad();
+	// print what the pipeline creation reported
 	VK_FlushMessages();
-	// End of Code Modification - Vulkan Renderer Validation Fix
 	common->Printf( "Vulkan: %d pipelines created for the level in %d ms\n", (int)( vkb.stagePipelines.size() - before ),
 		Sys_Milliseconds() - start );
 }
@@ -1576,7 +1515,7 @@ void VK_EndLevelLoad( void ) {
 // preview lighting: the diffuse stage of a lit material with a headlight term, added on the black depth pass
 static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );
 	if ( !shader->ReceivesLighting() || shader->Coverage() == MC_TRANSLUCENT ) {
 		return;
 	}
@@ -1602,11 +1541,10 @@ static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 	}
 }
 
-// Code Modification - Vulkan Renderer Stage 6 ////////////////////////////////////////////////////////
 /*
 ================================================================================================
 
-	Fog lights, blend lights and heat haze (stage 6)
+	Fog lights, blend lights and heat haze
 
 	Ports of the old back end's RB_FogPass, RB_BlendLight and the heat haze distortion: the same
 	texgen planes, images and blend states, drawn with the stage vertex shader so their depths equal the
@@ -1616,7 +1554,7 @@ static void VK_DrawDiffusePreview( const drawSurf_t *surf ) {
 ================================================================================================
 */
 
-// draw_arb2.cpp: the file name of a program the material parser registered (also without OpenGL)
+// the file name of a program the material parser registered
 const char *R_ARBProgramName( unsigned int target, int ident );
 
 static void VK_SetPlane( float dst[4], const idPlane &p ) {
@@ -1638,7 +1576,7 @@ static vkTextureRef_t VK_ImageRef( idImage *image ) {
 	return VK_GetTexture( image->texnum );
 }
 
-// Code Modification - Texture Relief: see lightvolume.frag
+// see lightvolume.frag
 static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *vLight, vkStageUniforms_t &u ) {
 	if ( VK_Relief_DrawnSlot( surf ) < 0 ) {
 		return;
@@ -1650,7 +1588,6 @@ static void VK_SetReliefLightVolume( const drawSurf_t *surf, const viewLight_t *
 	}
 	u.tex2Info[1] = 1;
 }
-// End of Code Modification - Texture Relief
 
 // RB_T_BasicFog: the fog image along the view direction, faded by the fog enter image at the light's top plane
 static void VK_FogSurface( const viewLight_t *vLight, const drawSurf_t *surf, const idPlane fogPlanes[4], const float color[4], const vkTextureRef_t &fog,
@@ -1674,7 +1611,7 @@ static void VK_FogSurface( const viewLight_t *vLight, const drawSurf_t *surf, co
 	VK_SetTextureInfo( u.tex1Info, fogEnter );
 	// glColor3fv: the alpha comes from the fog images only
 	VK_SetVec4( u.color, color[0], color[1], color[2], 1.0f );
-	VK_SetReliefLightVolume( surf, vLight, u );	// Code Modification - Texture Relief
+	VK_SetReliefLightVolume( surf, vLight, u );
 	VK_DrawSurface( surf, u, stateBits, 0.0f, false, VK_PROGRAM_LIGHT_VOLUME, cullType );
 }
 
@@ -1765,7 +1702,7 @@ static void VK_BlendLight( const viewLight_t *vLight ) {
 				VK_SetPlane( u.texGenT, lightProject[1] );
 				VK_SetPlane( u.texGenQ, lightProject[2] );
 				VK_SetPlane( u.extra[0], lightProject[3] );
-				VK_SetReliefLightVolume( surf, vLight, u );	// Code Modification - Texture Relief
+				VK_SetReliefLightVolume( surf, vLight, u );
 				VK_SetVec4( u.extra[1], 0, 0, 0, 0.5f );
 				if ( stage->texture.hasMatrix ) {
 					VK_SetVec4( u.texMatrixS, matrix[0], matrix[4], matrix[8], matrix[12] );
@@ -1802,18 +1739,36 @@ static void VK_FogAllLights( void ) {
 // the _currentRender lookup, scaled down with distance. Same math as the old renderer's distortion map
 // port (RB_PostProcess_DrawDistortion), drawn directly with the stage's own blend state like the stock
 // programs. Other ARB program stages stay undrawn.
-static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name );	// Code Modification - Remaster Glass (Vulkan)
+static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t *pStage, const char *name );
+// For shaders that read what is behind the surface: extra[2] = viewport origin and reciprocal size,
+// extra[3] = the part of _currentRender that holds the view
+static void VK_ScreenMapping( vkStageUniforms_t &u, const idImage *current ) {
+	const idScreenRect &vp = vkb.view->viewport;
+	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
+	// the scene's size when it is drawn at render resolution
+	if ( VK_Post_Active() ) {
+		int scene[4];
+		VK_Post_SceneRect( scene );
+		w = scene[2];
+		h = scene[3];
+	}
+	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
+	// _currentRender holds the view in its lower left corner, inside a power of two texture
+	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
+	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
+	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+}
+
 static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage ) {
 	const newShaderStage_t *newStage = pStage->newStage;
 	if ( !vkb.is3D || !newStage || newStage->numFragmentProgramImages < 2 || !newStage->fragmentProgramImages[1] ) {
 		return;
 	}
 	const char *name = R_ARBProgramName( GL_FRAGMENT_PROGRAM_ARB, newStage->fragmentProgram );
-	// Code Modification - Remaster Glass (Vulkan): the d3remaster glass and liquid programs
+	// the d3remaster glass and liquid programs
 	if ( name && VK_DrawRemasterProgram( surf, pStage, name ) ) {
 		return;
 	}
-	// End of Code Modification - Remaster Glass (Vulkan)
 	if ( !name || idStr::FindText( name, "heathaze", false ) < 0 ) {
 		return;
 	}
@@ -1851,30 +1806,14 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 	VK_SetVec4( u.vertexColorScale, 1, 1, 1, 1 );
 	VK_SetVec4( u.vertexColorAdd, 0, 0, 0, 0 );
 
-	const idScreenRect &vp = vkb.view->viewport;
-	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
-	// Code Modification - Vulkan Renderer Stage 9: the scene's size when it is drawn at render resolution
-	if ( VK_Post_Active() ) {
-		int scene[4];
-		VK_Post_SceneRect( scene );
-		w = scene[2];
-		h = scene[3];
-	}
-	// End of Code Modification - Vulkan Renderer Stage 9
 	VK_SetVec4( u.extra[0], scroll[0], scroll[1], magnitude[0], magnitude[1] );
 	VK_SetVec4( u.extra[1], vkb.view->projectionMatrix[0], useMask ? 1.0f : 0.0f, useVertexColor ? 1.0f : 0.0f, (float)vkr.height );
-	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
-	// _currentRender holds the view in its lower left corner, inside a power of two texture
-	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
-	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
-	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+	VK_ScreenMapping( u, current );
 
 	float polygonOffset = surf->material->TestMaterialFlag( MF_POLYGONOFFSET ) ? surf->material->GetPolygonOffset() : 0.0f;
 	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, VK_PROGRAM_HEAT_HAZE );
 }
-// End of Code Modification - Vulkan Renderer Stage 6 /////////////////////////////////////////////////
 
-// Code Modification - Remaster Glass (Vulkan) ///////////////////////////////////////////////////////
 // The d3remaster mod's glass and liquid ARB programs as GLSL shaders (remaster_glass.frag,
 // remaster_liquid.frag). The mod's materials name the .vfp files; only the stage's images and vertexParms
 // are taken from them. Nothing in the base game uses these programs.
@@ -1882,19 +1821,8 @@ static void VK_DrawHeatHaze( const drawSurf_t *surf, const shaderStage_t *pStage
 // the screen mapping both shaders share with heathaze.frag: extra[0] = projection[0][0], window height,
 // time; extra[2] = viewport origin and reciprocal size; extra[3] = _currentRender's used area
 static void VK_RemasterScreenUniforms( vkStageUniforms_t &u, idImage *current ) {
-	const idScreenRect &vp = vkb.view->viewport;
-	int w = vp.x2 + 1 - vp.x1, h = vp.y2 + 1 - vp.y1;
-	if ( VK_Post_Active() ) {
-		int scene[4];
-		VK_Post_SceneRect( scene );
-		w = scene[2];
-		h = scene[3];
-	}
 	VK_SetVec4( u.extra[0], vkb.view->projectionMatrix[0], (float)vkr.height, vkb.view->floatTime, 0 );
-	VK_SetVec4( u.extra[2], (float)vp.x1, (float)vp.y1, 1.0f / Max( w, 1 ), 1.0f / Max( h, 1 ) );
-	float npotS = current->uploadWidth > 0 ? (float)w / current->uploadWidth : 1.0f;
-	float npotT = current->uploadHeight > 0 ? (float)h / current->uploadHeight : 1.0f;
-	VK_SetVec4( u.extra[3], Min( npotS, 1.0f ), Min( npotT, 1.0f ), 0, 0 );
+	VK_ScreenMapping( u, current );
 }
 
 static void VK_RemasterImage( int info[4], const newShaderStage_t *newStage, int unit ) {
@@ -1980,9 +1908,7 @@ static bool VK_DrawRemasterProgram( const drawSurf_t *surf, const shaderStage_t 
 	VK_DrawSurface( surf, u, pStage->drawStateBits, polygonOffset, false, program );
 	return true;
 }
-// End of Code Modification - Remaster Glass (Vulkan) ////////////////////////////////////////////////
 
-// Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////////////
 // Soft particles (#3878 in the old renderer): particle quads fade where they get close to the opaque scene
 // behind them and to the near plane, instead of cutting hard lines into walls and floors. The fade needs the
 // view's depth while backDepth is the bound attachment, so the first soft surface of a view copies it.
@@ -2045,7 +1971,7 @@ static void VK_SetSoftParticle( const drawSurf_t *surf, const shaderStage_t *pSt
 	} else {
 		return;		// modulating and other blends have no neutral value to fade to
 	}
-	int slot = vkb.halfDrawing ? vkb.halfDepthSlot : VK_SceneDepthSlot();	// Code Modification - Half Resolution Particles
+	int slot = vkb.halfDrawing ? vkb.halfDepthSlot : VK_SceneDepthSlot();
 	if ( slot < 0 ) {
 		return;
 	}
@@ -2064,9 +1990,8 @@ static void VK_SetParticleLight( const drawSurf_t *surf, const shaderStage_t *pS
 	}
 	VK_SetVec4( u.extra[3], 1.0f, (float)slot, (float)index, VK_GI_ParticleLightMin() );
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////
 
-// Code Modification - Volumetric Gas: prog[0] = ( slot + 1 of the smoke's transmittance, corner of the scene in rays, rays
+// prog[0] = ( slot + 1 of the smoke's transmittance, corner of the scene in rays, rays
 // per pixel ), prog[1] = channels kept (1) or dimmed (0). The smoke is drawn before the translucent surfaces, so those
 // behind it have to be dimmed by it here. Cost: a texel fetch per translucent pixel, only while smoke is in view.
 static void VK_SetBehindGas( int blendBits, vkStageUniforms_t &u ) {
@@ -2085,9 +2010,8 @@ static void VK_SetBehindGas( int blendBits, vkStageUniforms_t &u ) {
 	const float perPixel = ( vkb.halfDrawing ? 2.0f : 1.0f ) / parms[3];	// the half resolution particle layer
 	VK_SetVec4( u.prog[0], parms[0], parms[1] / parms[3], parms[2] / parms[3], perPixel );
 }
-// End of Code Modification - Volumetric Gas
 
-// Code Modification - Vulkan Renderer Spark Glow: the game's own spark particles (bullet impacts, the sparks of
+// the game's own spark particles (bullet impacts, the sparks of
 // effects that the GPU sparks don't replace) are drawn as plain additive stages at brightness 1 or less, so they
 // never reach the bloom. The user wants them as bright as the embers (2026-12-21) with their shape unchanged:
 // additive particle stages whose material is a spark get their colour scaled into HDR. Only the stage colour
@@ -2105,9 +2029,7 @@ static bool VK_IsSparkParticleStage( const drawSurf_t *surf, const shaderStage_t
 	}
 	return idStr::FindText( surf->material->GetName(), "spark", false ) >= 0;
 }
-// End of Code Modification - Vulkan Renderer Spark Glow
 
-// Code Modification - Half Resolution Particles ///////////////////////////////////////////////////////
 // see vk_halfres.cpp
 idCVar r_vkHalfResParticles( "r_vkHalfResParticles", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL,
 	"draw large smoke, steam and fire particles with a quarter of the pixels, 0 = all particles at full resolution" );
@@ -2208,19 +2130,17 @@ static void VK_HalfResChoose( const drawSurf_t *surf ) {
 		VK_HalfResFlush();
 	}
 }
-// End of Code Modification - Half Resolution Particles ////////////////////////////////////////////////
 
 // RB_STD_T_RenderShaderPasses(): the ambient stages of a surface
 static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	const idMaterial *shader = surf->material;
-	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );	// Code Modification - Crash Reports
-	// Code Modification - Glass Reflections: before the test for ambient stages, which most framed pictures don't have
+	idCrashNote crashNote( CRASH_NOTE_MATERIAL, shader->GetName() );
+	// before the test for ambient stages, which most framed pictures don't have
 	const int glassStage = vkb.is3D && vkb.lit && r_vkGlassReflections.GetBool() && R_IsReflectiveGlass( surf ) ? R_GlassReflectStage( shader ) : GLASS_NONE;
 	if ( glassStage == GLASS_ADD_STAGE && !shader->HasAmbient() && !shader->IsPortalSky() ) {
 		VK_Glass_Draw( surf, NULL, shader->TestMaterialFlag( MF_POLYGONOFFSET ) ? shader->GetPolygonOffset() : 0.0f, false );
 		return;
 	}
-	// End of Code Modification - Glass Reflections
 	if ( !shader->HasAmbient() || shader->IsPortalSky() ) {
 		return;
 	}
@@ -2230,10 +2150,9 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 	vkStageUniforms_t base;
 	VK_SetupSurfaceUniforms( surf, base );
 
-	// Code Modification - Glass Reflections: a window is drawn whole, with what is behind it, in place of its reflection
+	// a window is drawn whole, with what is behind it, in place of its reflection
 	const bool window = glassStage != GLASS_NONE && R_IsWindowGlass( surf ) && VK_Glass_WindowReady( surf );
 	bool windowDrawn = false;
-	// End of Code Modification - Glass Reflections
 
 	for ( int stage = 0; stage < shader->GetNumStages(); stage++ ) {
 		const shaderStage_t *pStage = shader->GetStage( stage );
@@ -2248,9 +2167,9 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 		if ( blendBits == ( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE ) ) {
 			continue;
 		}
-		// ARB program stages: the stock heat haze programs have a replacement (Stage 6), the others are
+		// ARB program stages: the stock heat haze programs have a replacement, the others are
 		// left out (the material evaluation of the new pipeline draws the lit surfaces)
-		// Code Modification - Glass Reflections: the window's own refraction takes the place of the heat haze
+		// the window's own refraction takes the place of the heat haze
 		if ( window && pStage->newStage ) {
 			continue;
 		}
@@ -2260,17 +2179,15 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 				continue;
 			}
 		}
-		// End of Code Modification - Glass Reflections
 		if ( pStage->newStage ) {
-			VK_DrawHeatHaze( surf, pStage );	// Code Modification - Vulkan Renderer Stage 6
+			VK_DrawHeatHaze( surf, pStage );
 			continue;
 		}
-		// Code Modification - Vulkan Renderer Stage 5: the material pass took this stage as the surface's
+		// the material pass took this stage as the surface's
 		// emissive, which the lit image already holds
 		if ( vkb.lit && stage == VK_Scene_EmissiveStage( surf ) ) {
 			continue;
 		}
-		// End of Code Modification - Vulkan Renderer Stage 5
 
 		float color[4];
 		for ( int i = 0; i < 4; i++ ) {
@@ -2284,40 +2201,35 @@ static void VK_RenderShaderPasses( const drawSurf_t *surf ) {
 			continue;
 		}
 
-		// Code Modification - Vulkan Renderer Spark Glow
 		if ( vkb.is3D && VK_IsSparkParticleStage( surf, pStage, blendBits ) ) {
 			const float intensity = Max( 0.0f, r_vkSparkParticleIntensity.GetFloat() );
 			color[0] *= intensity;
 			color[1] *= intensity;
 			color[2] *= intensity;
 		}
-		// End of Code Modification - Vulkan Renderer Spark Glow
 
-		// Code Modification - Glass Reflections: the traced reflection replaces the static cube map
+		// the traced reflection replaces the static cube map
 		if ( stage == glassStage && VK_Glass_Draw( surf, pStage, polygonOffset, false ) ) {
 			continue;
 		}
-		// End of Code Modification - Glass Reflections
 
 		vkStageUniforms_t u = base;
 		bool needSkyCoords;
 		VK_SetStageTexture( pStage, surf, u, &needSkyCoords );
 		VK_SetVertexColor( pStage->vertexColor, color, u );
 		VK_SetAlphaTest( pStage->drawStateBits, u );
-		// Code Modification - Vulkan Renderer Particles: soft edges and the light of the particle's place
+		// soft edges and the light of the particle's place
 		VK_SetSoftParticle( surf, pStage, u );
 		VK_SetParticleLight( surf, pStage, u );
-		VK_SetBehindGas( blendBits, u );	// Code Modification - Volumetric Gas
-		// End of Code Modification - Vulkan Renderer Particles
+		VK_SetBehindGas( blendBits, u );
 
 		float offset = pStage->privatePolygonOffset != 0.0f ? pStage->privatePolygonOffset : polygonOffset;
 		VK_DrawSurface( surf, u, pStage->drawStateBits, offset, needSkyCoords );
 	}
-	// Code Modification - Glass Reflections: glass that has no reflection stage of its own
+	// glass that has no reflection stage of its own
 	if ( glassStage == GLASS_ADD_STAGE || ( window && !windowDrawn ) ) {
 		VK_Glass_Draw( surf, NULL, polygonOffset, window );
 	}
-	// End of Code Modification - Glass Reflections
 }
 
 // RB_STD_DrawShaderPasses()
@@ -2335,7 +2247,7 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		}
 		if ( vkb.is3D ) {
 			const idScreenRect &vp = vkb.view->viewport;
-			// Code Modification - Vulkan Renderer Stage 9: with the post chain only the render resolution
+			// with the post chain only the render resolution
 			// corner of the view's area holds the scene (heat haze maps its pixels with the same size)
 			int w = vp.x2 - vp.x1 + 1, h = vp.y2 - vp.y1 + 1;
 			if ( VK_Post_Active() ) {
@@ -2345,7 +2257,6 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 				h = scene[3];
 			}
 			globalImages->currentRenderImage->CopyFramebuffer( vp.x1, vp.y1, w, h, true );
-			// End of Code Modification - Vulkan Renderer Stage 9
 		}
 		backEnd.currentRenderCopied = true;
 		copied = true;
@@ -2358,7 +2269,7 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 			continue;
 		}
 		if ( vkb.view->isXraySubview && surf->space->entityDef ) {
-			// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+			// render snapshot, the entityDef may be gone (r_renderThread)
 			if ( surf->space->xrayIndex != 2 ) {
 				continue;
 			}
@@ -2366,12 +2277,10 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 		if ( !copied && surf->material->GetSort() >= SS_POST_PROCESS && !backEnd.currentRenderCopied ) {
 			break;
 		}
-		// Code Modification - Quake 4 Vulkan: VK_DrawPortalSky drew the sky picture there
+		// VK_DrawPortalSky drew the sky picture there
 		if ( vkb.is3D && VK_PortalSkyReplaces( surf ) ) {
 			continue;
 		}
-		// End of Code Modification - Quake 4 Vulkan
-		// Code Modification - Half Resolution Particles
 		if ( vkb.is3D ) {
 			VK_HalfResChoose( surf );
 		}
@@ -2381,33 +2290,28 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 	if ( vkb.is3D ) {
 		VK_HalfResFlush();
 	}
-	// End of Code Modification - Half Resolution Particles
 	return i;
 }
 
 static void VK_DrawView( const viewDef_t *view ) {
 	backEnd.viewDef = view;
-	backEnd.currentSpace = NULL;
 	backEnd.currentRenderCopied = false;
 	vkb.view = view;
 	vkb.is3D = ( view->viewEntitys != NULL );
-	vkb.lit = false;	// Code Modification - Vulkan Renderer Stage 5
-	vkb.sceneDepthCopied = false;	// Code Modification - Vulkan Renderer Particles
-	// Code Modification - Half Resolution Particles
+	vkb.lit = false;
+	vkb.sceneDepthCopied = false;
 	vkb.halfState = 0;
 	vkb.halfDrawing = false;
 	vkb.halfUsed = false;
 	vkb.halfComposites = 0;
-	// End of Code Modification - Half Resolution Particles
-	// Code Modification - Vulkan Renderer Stage 6: the first main 3D view of the frame keeps the history the
+	// the first main 3D view of the frame keeps the history the
 	// next frame reads (last frame's visibility, transforms, VRCS image); subviews (mirrors, cameras, drawn
 	// before it) and GUI 3D views (drawn after it) render through the same passes without touching it
 	vkb.historyView = vkb.is3D && !view->isSubview && vkb.historyViewSerial != vkr.frameSerial
-		&& !( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY );	// Code Modification - Quake 4 Vulkan: the sky camera comes first
+		&& !( view->renderView.q4.viewFlags & Q4VIEW_PORTAL_SKY );	// the sky camera comes first
 	if ( vkb.historyView ) {
 		vkb.historyViewSerial = vkr.frameSerial;
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 
 	// skip render bypasses everything that has models, assuming them to be 3D views
 	if ( r_skipRender.GetBool() && vkb.is3D ) {
@@ -2429,7 +2333,7 @@ static void VK_DrawView( const viewDef_t *view ) {
 		return;
 	}
 
-	// Code Modification - Vulkan Renderer Stage 9: the main view goes through the temporal upscaler and the
+	// the main view goes through the temporal upscaler and the
 	// post chain: it is drawn at render resolution into the bottom left corner of its area, with the jitter
 	// in its projection (set here, before any pass reads the matrix)
 	if ( vkb.is3D && VK_Post_BeginView( view, vkb.historyView ) ) {
@@ -2437,72 +2341,63 @@ static void VK_DrawView( const viewDef_t *view ) {
 		VK_Post_SceneRect( scene );
 		vkb.viewport = nvrhi::Viewport( (float)scene[0], (float)( scene[0] + scene[2] ), (float)scene[1], (float)( scene[1] + scene[3] ), 0.0f, 1.0f );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 9
 
 	if ( vkb.is3D ) {
-		// the GPU-driven passes: scene upload (stage 2), the visibility buffer (stage 3), materials (stage 4)
-		// and lighting (stage 5); the lit image is composited from the frame list below.
+		// everything up to VK_Graph_Execute runs on the graphics card without a draw call per surface;
+		// the lit image is composited from the frame list below
 		idStepWatch steps;
 		const double relief = RenderStep_Ms( RENDERSTEP_RELIEF );
 		VK_Graph_Begin();
 		int scenePass = VK_Scene_BuildView( view );
 		steps.Step( RENDERSTEP_SCENE );
 		RenderStep_Add( RENDERSTEP_SCENE, relief - RenderStep_Ms( RENDERSTEP_RELIEF ) );	// timed in there
-		// Code Modification - Vulkan Renderer Stage 3: two phase culling and the visibility buffer raster.
+		// two phase culling and the visibility buffer raster.
 		VK_VisBuffer_AddPasses( view, scenePass );
-		// End of Code Modification - Vulkan Renderer Stage 3
-		// Code Modification - Vulkan Renderer Stage 4: compute materials, decals, G-buffer update.
+		// compute materials, decals, G-buffer update.
 		VK_Material_AddPasses( view );
-		// End of Code Modification - Vulkan Renderer Stage 4
-		// Code Modification - Vulkan Renderer Stage 5: the ray tracing world (BLAS builds, TLAS on async
+		// the ray tracing world (BLAS builds, TLAS on async
 		// compute), then light tiles, SSDO and deferred lighting with ray traced shadows.
 		steps.Step( RENDERSTEP_LIGHTING );
 		int tlasPass = VK_RT_AddPasses( scenePass );
 		steps.Step( RENDERSTEP_RAYTRACING );
 		VK_Lighting_AddPasses( view, tlasPass );
-		// End of Code Modification - Vulkan Renderer Stage 5
-		// Code Modification - Vulkan Renderer Stage 7b: particles bounce off the ray tracing world (once per
+		// particles bounce off the ray tracing world (once per
 		// frame, before any view draws them)
 		steps.Step( RENDERSTEP_LIGHTING );
 		VK_Particles_AddPasses( tlasPass );
-		// End of Code Modification - Vulkan Renderer Stage 7b
-		VK_RayQueries_AddPasses( tlasPass );	// Code Modification - GPU Ray Queries: the frame's batch
-		VK_Embers_AddPasses( view );	// Code Modification - Vulkan Renderer Particles: embers of burning bodies
-		VK_Sparks_AddPasses( view, tlasPass );	// Code Modification - Vulkan Renderer Particles: GPU sparks
-		VK_Gas_AddPasses( view );	// Code Modification - Volumetric Gas
-		// Code Modification - GPU Blood Fluid: for the next frames, this one's scene was built already
+		VK_RayQueries_AddPasses( tlasPass );	// the frame's batch
+		VK_Embers_AddPasses( view );	// embers of burning bodies
+		VK_Sparks_AddPasses( view, tlasPass );	// GPU sparks
+		VK_Gas_AddPasses( view );
+		// for the next frames, this one's scene was built already
 		if ( vkb.historyView ) {
 			VK_Fluid_AddPasses();
 		}
-		// End of Code Modification - GPU Blood Fluid
 		steps.Step( RENDERSTEP_EFFECTS );
 		VK_Graph_Execute();		// has steps of its own
-		VK_RayQueries_AfterExecute();	// Code Modification - GPU Ray Queries
+		VK_RayQueries_AfterExecute();
 
 		{
 		idStepWatch composeSteps;
-		vkDetailTimer composeTimer( "depth copy and lit image into the view" );	// Code Modification - Benchmark
-		// Code Modification - Vulkan Renderer Surface Dump: vkDumpSurfaces prints the main view's surfaces
+		vkDetailTimer composeTimer( "depth copy and lit image into the view" );
+		// vkDumpSurfaces prints the main view's surfaces
 		const bool dumpSurfaces = vkDumpSurfacesNextView && vkb.historyView;
 		if ( dumpSurfaces ) {
 			vkDumpSurfacesNextView = false;
 			common->Printf( "---- vkDumpSurfaces: %d surfaces, view origin (%.1f %.1f %.1f) ----\n", numDrawSurfs,
 				view->renderView.vieworg.x, view->renderView.vieworg.y, view->renderView.vieworg.z );
 		}
-		// Code Modification - Depth Reuse: the visibility buffer already found the depth of the solid surfaces. Rasterizing
+		// the visibility buffer already found the depth of the solid surfaces. Rasterizing
 		// all of them again at full detail took a fifth of the frame in a machine room of Alpha Labs 1 (software driver).
 		// The black it also painted only shows without the lit image.
 		const bool depthCopied = !dumpSurfaces && r_vkDepthReuse.GetBool() && VK_Lighting_CanComposite() && VK_VisBuffer_DepthToView( VK_FrameList() );
-		// End of Code Modification - Depth Reuse
 		for ( int i = 0; i < numDrawSurfs; i++ ) {
 			if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 				break;
 			}
-			// Code Modification - Depth Reuse
 			if ( depthCopied && VK_Scene_DepthInVisBuffer( i ) ) {
 				continue;
 			}
-			// End of Code Modification - Depth Reuse
 			vkb.lastDrawResult = VK_DRAW_SKIPPED;
 			VK_FillDepth( drawSurfs[i] );
 			if ( dumpSurfaces ) {
@@ -2512,12 +2407,10 @@ static void VK_DrawView( const viewDef_t *view ) {
 		if ( dumpSurfaces ) {
 			common->Printf( "---- end of vkDumpSurfaces ----\n" );
 		}
-		// End of Code Modification - Vulkan Renderer Surface Dump
-		// Code Modification - Vulkan Renderer Stage 5: the lit image replaces the unlit preview, which stays
+		// the lit image replaces the unlit preview, which stays
 		// for r_vkLighting 0 (or when the lighting pipelines are missing)
 		vkb.lit = VK_Lighting_Composite( VK_FrameList() );
 		if ( !vkb.lit && !r_skipInteractions.GetBool() ) {
-		// End of Code Modification - Vulkan Renderer Stage 5
 			for ( int i = 0; i < numDrawSurfs; i++ ) {
 				if ( drawSurfs[i]->material->GetSort() >= SS_POST_PROCESS ) {
 					break;
@@ -2525,74 +2418,66 @@ static void VK_DrawView( const viewDef_t *view ) {
 				VK_DrawDiffusePreview( drawSurfs[i] );
 			}
 		}
-		// Code Modification - Vulkan Renderer Mirror Fix: mirror pictures back over the composite
+		// mirror pictures back over the composite
 		VK_DrawSubviewCopies( drawSurfs, numDrawSurfs );
-		// End of Code Modification - Vulkan Renderer Mirror Fix
-		VK_DrawPortalSky( drawSurfs, numDrawSurfs );	// Code Modification - Quake 4 Vulkan
+		VK_DrawPortalSky( drawSurfs, numDrawSurfs );
 		if ( vkb.lit ) {
-			VK_Gas_Composite( VK_FrameList() );	// Code Modification - Volumetric Gas
+			VK_Gas_Composite( VK_FrameList() );
 		}
-		// Code Modification - Vulkan Renderer Stage 3: r_vkShowVisBuffer draws the IDs over the preview.
+		// r_vkShowVisBuffer draws the IDs over the preview.
 		VK_VisBuffer_DrawDebug( VK_FrameList() );
-		// End of Code Modification - Vulkan Renderer Stage 3
-		// Code Modification - Vulkan Renderer Stage 4: r_vkShowGBuffer draws the G-buffer over it.
+		// r_vkShowGBuffer draws the G-buffer over it.
 		VK_Material_DrawDebug( VK_FrameList() );
-		// End of Code Modification - Vulkan Renderer Stage 4
 		composeSteps.Step( RENDERSTEP_SURFACES );
-		}	// Code Modification - Benchmark: composeTimer
-		VK_Fsr_KeepSolidScene( VK_FrameList() );	// Code Modification - FSR Upscaling
-		// Code Modification - Vulkan Renderer Stage 6: lit translucent surfaces get their light interactions
+		}	// composeTimer
+		VK_Fsr_KeepSolidScene( VK_FrameList() );
+		// lit translucent surfaces get their light interactions
 		// before their ambient stages, as in the old renderer (forward, additive, ray traced shadows)
 		if ( vkb.lit ) {
-			vkDetailTimer timer( "lights on translucent surfaces" );	// Code Modification - Benchmark
+			vkDetailTimer timer( "lights on translucent surfaces" );
 			VK_Forward_DrawTranslucentInteractions( view );
 		}
-		// End of Code Modification - Vulkan Renderer Stage 6
 	}
 
 	idStepWatch surfaceSteps;
-	VK_Glass_BeginView( view, vkb.lit );	// Code Modification - Glass Reflections
+	VK_Glass_BeginView( view, vkb.lit );
 	int processed;
 	{
-		vkDetailTimer timer( vkb.is3D ? "translucent surfaces: smoke, particles, glass" : "2D: HUD, menus" );	// Code Modification - Benchmark
+		vkDetailTimer timer( vkb.is3D ? "translucent surfaces: smoke, particles, glass" : "2D: HUD, menus" );
 		processed = VK_DrawShaderPasses( drawSurfs, numDrawSurfs );
 	}
-	// Code Modification - Vulkan Renderer Particles: the embers glow over the translucent surfaces
+	// the embers glow over the translucent surfaces
 	if ( vkb.is3D ) {
-		vkDetailTimer timer( "embers and sparks" );	// Code Modification - Benchmark
+		vkDetailTimer timer( "embers and sparks" );
 		VK_Embers_Draw();
 		VK_Sparks_Draw();
-		VK_Gas_DrawEmbers();	// Code Modification - Volumetric Gas
+		VK_Gas_DrawEmbers();
 	}
-	// End of Code Modification - Vulkan Renderer Particles
-	// Code Modification - Vulkan Renderer Stage 6: fog and blend lights over everything but the post
+	// fog and blend lights over everything but the post
 	// processing surfaces (RB_STD_DrawView order)
 	if ( vkb.is3D ) {
-		VK_Fsr_MaskTranslucent( VK_FrameList() );	// Code Modification - FSR Upscaling
-		vkDetailTimer timer( "fog and blend lights" );	// Code Modification - Benchmark
+		VK_Fsr_MaskTranslucent( VK_FrameList() );
+		vkDetailTimer timer( "fog and blend lights" );
 		VK_FogAllLights();
 	}
-	// End of Code Modification - Vulkan Renderer Stage 6
 	// the post processing stages read _currentRender
 	if ( processed < numDrawSurfs ) {
-		vkDetailTimer timer( "heat haze and other screen effects" );	// Code Modification - Benchmark
+		vkDetailTimer timer( "heat haze and other screen effects" );
 		VK_DrawShaderPasses( drawSurfs + processed, numDrawSurfs - processed );
 	}
 	surfaceSteps.Step( RENDERSTEP_SURFACES );
-	// Code Modification - Vulkan Renderer Stage 9: temporal upscale, motion blur, exposure, bloom, tone map,
+	// temporal upscale, motion blur, exposure, bloom, tone map,
 	// sharpening into the view's area (nothing when the view is not in the post chain)
 	if ( vkb.is3D ) {
-		vkDetailTimer timer( "upscale and post effects" );	// Code Modification - Benchmark
+		vkDetailTimer timer( "upscale and post effects" );
 		VK_Post_Resolve( VK_FrameList(), view, vkb.lit );
 	}
-	// End of Code Modification - Vulkan Renderer Stage 9
-	// Code Modification - Vulkan Renderer Mirror Fix: keep a mirror's picture for its parent view
+	// keep a mirror's picture for its parent view
 	if ( vkb.is3D ) {
 		VK_SaveSubview( view );
-		VK_SavePortalSky( view );	// Code Modification - Quake 4 Vulkan
+		VK_SavePortalSky( view );
 	}
 	surfaceSteps.Step( RENDERSTEP_POST );
-	// End of Code Modification - Vulkan Renderer Mirror Fix
 }
 
 /*
@@ -2627,20 +2512,17 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 		return;
 	}
 	int startTime = Sys_Milliseconds();
-	// Code Modification - Benchmark
 	const double preciseStart = Sys_MillisecondsPrecise();
 	VK_TakeGpuWaitMs();
-	const double displayWait = FrameTimes_Ms( FRAMETIME_DISPLAY );	// Code Modification - Slow Frame Log
+	const double displayWait = FrameTimes_Ms( FRAMETIME_DISPLAY );
 	bool wholeFrame = false;
-	// End of Code Modification - Benchmark
 
 	VK_EnsureBackBuffer();
-	// Code Modification - Render Thread: on the render thread the main thread did this before handing the
+	// on the render thread the main thread did this before handing the
 	// commands over (R_RenderThread_Prepass), the file system has no lock
 	if ( !R_RenderThread_IsCurrent() ) {
 		globalImages->CompleteBackgroundImageLoads();
 	}
-	// End of Code Modification - Render Thread
 
 	for ( ; cmds; cmds = (const emptyCommand_t *)cmds->next ) {
 		switch ( cmds->commandId ) {
@@ -2662,7 +2544,7 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 					finish.Step( RENDERSTEP_FINISH );
 					RenderStep_Add( RENDERSTEP_FINISH, waited - VK_GpuWaitMs() - FrameTimes_Ms( FRAMETIME_DISPLAY ) );
 				}
-				wholeFrame = true;	// Code Modification - Benchmark
+				wholeFrame = true;
 				vkb.draws = 0;
 				break;
 			case RC_COPY_RENDER: {
@@ -2679,20 +2561,16 @@ void RB_VK_ExecuteBackEndCommands( const emptyCommand_t *cmds ) {
 	}
 	backEnd.viewDef = NULL;
 	backEnd.pc.msec = Sys_Milliseconds() - startTime;
-	// Code Modification - Benchmark
 	if ( wholeFrame ) {
-		// Code Modification - Slow Frame Log: vsync counted as recording before
+		// vsync counted as recording before
 		const double gpuWait = VK_TakeGpuWaitMs();
 		const double recording = Sys_MillisecondsPrecise() - preciseStart - gpuWait - ( FrameTimes_Ms( FRAMETIME_DISPLAY ) - displayWait );
 		FrameTimes_Add( FRAMETIME_GPUWAIT, gpuWait );
 		FrameTimes_Add( FRAMETIME_BACKEND, recording );
 		R_Stats_AddBackEnd( recording );
-		// End of Code Modification - Slow Frame Log
 	}
-	// End of Code Modification - Benchmark
-	// Code Modification - Vulkan Renderer Validation Fix: print what the validation layer / NVRHI reported during the frame
+	// print what the validation layer / NVRHI reported during the frame
 	VK_FlushMessages();
-	// End of Code Modification - Vulkan Renderer Validation Fix
 }
 
 /*
@@ -2782,10 +2660,8 @@ void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, 
 	cmd->setPushConstants( pc, sizeof( pc ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 
-	backEnd.c_copyFrameBuffer++;
 }
 
-// Code Modification - HDR Output
 // Everything is made when it is first needed: a normal monitor doesn't pay for it.
 static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb ) {
 	int view[4] = { 0, 0, 0, 0 };
@@ -2847,7 +2723,6 @@ static bool VK_PresentHDR( nvrhi::ICommandList *cmd, nvrhi::IFramebuffer *fb ) {
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 	return true;
 }
-// End of Code Modification - HDR Output
 
 void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 	if ( swapIndex < 0 || swapIndex >= vkr.numSwapImages || !vkr.backColor ) {
@@ -2855,7 +2730,7 @@ void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 	}
 	nvrhi::IFramebuffer *fb = vkr.swapFramebuffers[swapIndex];
 
-	if ( !vkr.hdrOutput || !VK_PresentHDR( cmd, fb ) ) {	// Code Modification - HDR Output
+	if ( !vkr.hdrOutput || !VK_PresentHDR( cmd, fb ) ) {
 	if ( !vkb.presentPipeline || vkb.presentFormat != vkr.swapFormat ) {
 		vkb.presentPipeline = vkr.device->createGraphicsPipeline( VK_BlitPipelineDesc( vkb.presentFS ), fb->getFramebufferInfo() );
 		vkb.presentFormat = vkr.swapFormat;
@@ -2886,7 +2761,7 @@ void VK_Backend_Present( nvrhi::ICommandList *cmd, int swapIndex ) {
 	pc.gamma[3] = 1.0f / gamma;
 	cmd->setPushConstants( &pc, sizeof( pc ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
-	}	// End of Code Modification - HDR Output
+	}
 
 	VK_ImGui_Draw( cmd, fb, vkr.swapWidth, vkr.swapHeight );
 
@@ -2917,45 +2792,20 @@ void VK_SetupGLConfig( void ) {
 	glConfig.renderer_string = (const char *)qglGetString( GL_RENDERER );
 	glConfig.version_string = (const char *)qglGetString( GL_VERSION );
 	glConfig.extensions_string = (const char *)qglGetString( GL_EXTENSIONS );
-	glConfig.glVersion = 2.1f;		// what the old code paths that test the version should assume
 
 	glConfig.maxTextureSize = 16384;
 	glConfig.maxTextureUnits = 8;
-	glConfig.maxTextureCoords = 8;
-	glConfig.maxTextureImageUnits = 16;
 	glConfig.maxTextureAnisotropy = vkr.maxAnisotropy;
-	glConfig.colorBits = 24;
-	glConfig.alphabits = 8;
-	glConfig.depthBits = 24;
-	glConfig.stencilBits = 8;
 
 	// what the GL texture emulation (vk_glemu.cpp) handles
-	glConfig.multitextureAvailable = true;
 	glConfig.textureCompressionAvailable = true;
 	glConfig.bptcTextureCompressionAvailable = true;
 	glConfig.anisotropicAvailable = vkr.maxAnisotropy > 1.0f;
 	glConfig.textureLODBiasAvailable = true;
-	glConfig.textureEnvAddAvailable = true;
-	glConfig.textureEnvCombineAvailable = true;
-	glConfig.registerCombinersAvailable = false;
 	glConfig.cubeMapAvailable = true;
-	glConfig.envDot3Available = true;
-	glConfig.texture3DAvailable = true;
 	glConfig.sharedTexturePaletteAvailable = false;
-	glConfig.textureNonPowerOfTwoAvailable = true;
 
-	// the vertex cache keeps its data in system memory: the back end copies what it draws into the
-	// frame's stream buffer, there are no GL buffer objects
-	glConfig.ARBVertexBufferObjectAvailable = false;
-
-	// the old ARB2 back end never runs, but the material parser and the front end check these
-	glConfig.ARBVertexProgramAvailable = true;
+	// the material parser asks for it ("fragmentPrograms")
 	glConfig.ARBFragmentProgramAvailable = true;
-	glConfig.allowARB2Path = true;
-	glConfig.twoSidedStencilAvailable = false;
-	glConfig.depthBoundsTestAvailable = false;
-	glConfig.glDebugOutputAvailable = false;
-	glConfig.haveDebugContext = false;
 }
 
-// End of Code Modification - Vulkan Renderer ////////////////////////////////////////////////////////

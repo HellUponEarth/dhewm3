@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: material classification and VRCS rates. One workgroup per
+// material classification and VRCS rates. One workgroup per
 // 8x8 tile: finds the material types of its pixels and picks the tile's shading rate, then appends the
 // tile to the list of every type it contains.
 //
@@ -100,4 +100,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 4

@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idRenderModelStatic: a model that doesn't move, made of surfaces (srfTriangles_t). It is also the base of every other
+	model format.
+
+	Reading a file:			InitFromFile; LoadASE, LoadLWO, LoadMA; each file then goes through its Convert function
+	New file format:		an extension in InitFromFile here or in idRenderModelManagerLocal::GetModel
+	After loading:			FinishSurfaces merges surfaces with the same material and derives tangents, planes and edges
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/containers/VectorSet.h"
 #include "framework/DemoFile.h"
@@ -51,7 +64,6 @@ idRenderModelStatic::idRenderModelStatic
 idRenderModelStatic::idRenderModelStatic() {
 	name = "<undefined>";
 	bounds.Clear();
-	lastModifiedFrame = 0;
 	lastArchivedFrame = 0;
 	overlaysAdded = 0;
 	shadowHull = NULL;
@@ -732,10 +744,20 @@ void idRenderModelStatic::FinishSurfaces() {
 }
 
 /*
-=================
-idRenderModelStatic::ConvertASEToModelSurfaces
-=================
+============================================================================================
+
+	ASE, LWO and MA files keep positions, texture coordinates, normals and colors in lists of
+	their own. The three Convert functions below turn them into one vertex list per surface
+	with the same steps:
+
+	1. FindOrAddSurface		one surface per material
+	2. R_RemapVertexes, R_RemapTexCoords	merge what is almost at the same place
+	3. R_AddMatchVert		one vertex for each combination that is really used
+	4. MergeTriSurf			put the triangles into the surface
+
+============================================================================================
 */
+
 typedef struct matchVert_s {
 	struct matchVert_s	*next;
 	int		v, tv;
@@ -743,11 +765,167 @@ typedef struct matchVert_s {
 	idVec3	normal;
 } matchVert_t;
 
+/*
+=================
+idRenderModelStatic::FindOrAddSurface
+
+The modeling programs can save out multiple surfaces with a common
+material, but we would like to merge them together where possible.
+Flares, autosprites, etc always get a surface of their own.
+=================
+*/
+int idRenderModelStatic::FindOrAddSurface( const idMaterial *shader ) {
+	if ( r_mergeModelSurfaces.GetBool() && !shader->IsDiscrete() ) {
+		for ( int i = 0; i < surfaces.Num(); i++ ) {
+			if ( surfaces[i].shader == shader ) {
+				return i;
+			}
+		}
+	}
+	modelSurface_t surf;
+	surf.id = surfaces.Num();
+	surf.shader = shader;
+	surf.geometry = NULL;
+	AddSurface( surf );
+	return surf.id;
+}
+
+/*
+=================
+idRenderModelStatic::MergeTriSurf
+
+Gives the triangles to a surface, which may already have some from another object of the file.
+=================
+*/
+void idRenderModelStatic::MergeTriSurf( int surfaceNum, srfTriangles_t *tri ) {
+	modelSurface_t &surf = surfaces[surfaceNum];
+	if ( !surf.geometry ) {
+		surf.geometry = tri;
+		return;
+	}
+	srfTriangles_t *old = surf.geometry;
+	surf.geometry = R_MergeTriangles( old, tri );
+	R_FreeStaticTriSurf( tri );
+	R_FreeStaticTriSurf( old );
+}
+
+/*
+=================
+R_RemapVertexes
+
+It seems like the tools our artists are using often generate
+verts and texcoords slightly separated that should be merged
+note that we really should combine the surfaces with common materials
+before doing this operation, because we can miss a slop combination
+if they are in different surfaces
+
+Returns for each vertex the first one at the same place, free it with R_StaticFree.
+=================
+*/
+static int *R_RemapVertexes( const idVec3 *verts, int numVerts, float epsilon, bool fastLoad ) {
+	int *remap = (int *)R_StaticAlloc( numVerts * sizeof( remap[0] ) );
+
+	if ( fastLoad ) {
+		// renderbump doesn't care about vertex count
+		for ( int i = 0; i < numVerts; i++ ) {
+			remap[i] = i;
+		}
+		return remap;
+	}
+
+	const float expand = 2 * 32 * epsilon;
+	idVec3 mins, maxs;
+	idVectorSubset<idVec3, 3> subset;
+
+	SIMDProcessor->MinMax( mins, maxs, verts, numVerts );
+	mins -= idVec3( expand, expand, expand );
+	maxs += idVec3( expand, expand, expand );
+	subset.Init( mins, maxs, 32, 1024 );
+	for ( int i = 0; i < numVerts; i++ ) {
+		remap[i] = subset.FindVector( verts, i, epsilon );
+	}
+	return remap;
+}
+
+/*
+=================
+R_RemapTexCoords
+
+The same for texture coordinates.
+=================
+*/
+static int *R_RemapTexCoords( const idVec2 *texCoords, int numTexCoords, float epsilon, bool fastLoad ) {
+	int *remap = (int *)R_StaticAlloc( numTexCoords * sizeof( remap[0] ) );
+
+	if ( fastLoad ) {
+		for ( int i = 0; i < numTexCoords; i++ ) {
+			remap[i] = i;
+		}
+		return remap;
+	}
+
+	const float expand = 2 * 32 * epsilon;
+	idVec2 mins, maxs;
+	idVectorSubset<idVec2, 2> subset;
+
+	SIMDProcessor->MinMax( mins, maxs, texCoords, numTexCoords );
+	mins -= idVec2( expand, expand );
+	maxs += idVec2( expand, expand );
+	subset.Init( mins, maxs, 32, 1024 );
+	for ( int i = 0; i < numTexCoords; i++ ) {
+		remap[i] = subset.FindVector( texCoords, i, epsilon );
+	}
+	return remap;
+}
+
+/*
+=================
+R_AddMatchVert
+
+Adds one corner of a triangle: finds the vertex with this position, texcoord, color and normal,
+or makes a new one. mvTable has room for every corner, mvHash is a chain for each position.
+=================
+*/
+static void R_AddMatchVert( srfTriangles_t *tri, matchVert_t *mvTable, matchVert_t **mvHash,
+							int v, int tv, const idVec3 &normal, const byte *color, float normalEpsilon ) {
+	matchVert_t *mv, *lastmv;
+
+	for ( lastmv = NULL, mv = mvHash[v]; mv != NULL; lastmv = mv, mv = mv->next ) {
+		if ( mv->tv != tv || *(unsigned *)mv->color != *(unsigned *)color ) {
+			continue;
+		}
+		// if we are going to create the normals, just matching texcoords is enough
+		if ( tri->generateNormals || mv->normal * normal > normalEpsilon ) {
+			break;		// we already have this one
+		}
+	}
+	if ( !mv ) {
+		// allocate a new match vert and link to hash chain
+		mv = &mvTable[ tri->numVerts++ ];
+		mv->v = v;
+		mv->tv = tv;
+		mv->normal = normal;
+		*(unsigned *)mv->color = *(unsigned *)color;
+		mv->next = NULL;
+		if ( lastmv ) {
+			lastmv->next = mv;
+		} else {
+			mvHash[v] = mv;
+		}
+	}
+	tri->indexes[ tri->numIndexes++ ] = mv - mvTable;
+}
+
+/*
+=================
+idRenderModelStatic::ConvertASEToModelSurfaces
+=================
+*/
 bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *ase ) {
 	aseObject_t *	object;
 	aseMesh_t *		mesh;
 	aseMaterial_t *	material;
-	const idMaterial *im1, *im2;
+	const idMaterial *im1;
 	srfTriangles_t *tri;
 	int				objectNum;
 	int				i, j, k;
@@ -756,7 +934,6 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 	int *			tvRemap;
 	matchVert_t *	mvTable;	// all of the match verts
 	matchVert_t **	mvHash;		// points inside mvTable for each xyz index
-	matchVert_t *	lastmv;
 	matchVert_t *	mv;
 	idVec3			normal;
 	float			uOffset, vOffset, textureSin, textureCos;
@@ -764,7 +941,6 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 	int *			mergeTo;
 	byte *			color;
 	static byte	identityColor[4] = { 255, 255, 255, 255 };
-	modelSurface_t	surf, *modelSurf;
 
 	if ( !ase ) {
 		return false;
@@ -775,61 +951,11 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 
 	timeStamp = ase->timeStamp;
 
-	// the modeling programs can save out multiple surfaces with a common
-	// material, but we would like to mege them together where possible
-	// meaning that this->NumSurfaces() <= ase->objects.currentElements
+	// one surface per material; if we don't have any materials, everything goes into a single one
 	mergeTo = (int *)_alloca( ase->objects.Num() * sizeof( *mergeTo ) );
-	surf.geometry = NULL;
-	if ( ase->materials.Num() == 0 ) {
-		// if we don't have any materials, dump everything into a single surface
-		surf.shader = tr.defaultMaterial;
-		surf.id = 0;
-		this->AddSurface( surf );
-		for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
-			mergeTo[i] = 0;
-		}
-	} else if ( !r_mergeModelSurfaces.GetBool() ) {
-		// don't merge any
-		for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
-			mergeTo[i] = i;
-			object = ase->objects[i];
-			material = ase->materials[object->materialRef];
-			surf.shader = declManager->FindMaterial( material->name );
-			surf.id = this->NumSurfaces();
-			this->AddSurface( surf );
-		}
-	} else {
-		// search for material matches
-		for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
-			object = ase->objects[i];
-			material = ase->materials[object->materialRef];
-			im1 = declManager->FindMaterial( material->name );
-			if ( im1->IsDiscrete() ) {
-				// flares, autosprites, etc
-				j = this->NumSurfaces();
-			} else {
-				for ( j = 0 ; j < this->NumSurfaces() ; j++ ) {
-					modelSurf = &this->surfaces[j];
-					im2 = modelSurf->shader;
-					if ( im1 == im2 ) {
-						// merge this
-						mergeTo[i] = j;
-						break;
-					}
-				}
-			}
-			if ( j == this->NumSurfaces() ) {
-				// didn't merge
-				mergeTo[i] = j;
-				surf.shader = im1;
-				surf.id = this->NumSurfaces();
-				this->AddSurface( surf );
-			}
-		}
+	for ( i = 0 ; i < ase->objects.Num() ; i++ ) {
+		mergeTo[i] = FindOrAddSurface( ase->materials.Num() ? declManager->FindMaterial( ase->materials[ase->objects[i]->materialRef]->name ) : tr.defaultMaterial );
 	}
-
-	idVectorSubset<idVec3, 3> vertexSubset;
-	idVectorSubset<idVec2, 2> texCoordSubset;
 
 	// build the surfaces
 	for ( objectNum = 0 ; objectNum < ase->objects.Num() ; objectNum++ ) {
@@ -847,53 +973,8 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 			normalsParsed = false;
 		}
 
-		// It seems like the tools our artists are using often generate
-		// verts and texcoords slightly separated that should be merged
-		// note that we really should combine the surfaces with common materials
-		// before doing this operation, because we can miss a slop combination
-		// if they are in different surfaces
-
-		vRemap = (int *)R_StaticAlloc( mesh->numVertexes * sizeof( vRemap[0] ) );
-
-		if ( fastLoad ) {
-			// renderbump doesn't care about vertex count
-			for ( j = 0; j < mesh->numVertexes; j++ ) {
-				vRemap[j] = j;
-			}
-		} else {
-			float vertexEpsilon = r_slopVertex.GetFloat();
-			float expand = 2 * 32 * vertexEpsilon;
-			idVec3 mins, maxs;
-
-			SIMDProcessor->MinMax( mins, maxs, mesh->vertexes, mesh->numVertexes );
-			mins -= idVec3( expand, expand, expand );
-			maxs += idVec3( expand, expand, expand );
-			vertexSubset.Init( mins, maxs, 32, 1024 );
-			for ( j = 0; j < mesh->numVertexes; j++ ) {
-				vRemap[j] = vertexSubset.FindVector( mesh->vertexes, j, vertexEpsilon );
-			}
-		}
-
-		tvRemap = (int *)R_StaticAlloc( mesh->numTVertexes * sizeof( tvRemap[0] ) );
-
-		if ( fastLoad ) {
-			// renderbump doesn't care about vertex count
-			for ( j = 0; j < mesh->numTVertexes; j++ ) {
-				tvRemap[j] = j;
-			}
-		} else {
-			float texCoordEpsilon = r_slopTexCoord.GetFloat();
-			float expand = 2 * 32 * texCoordEpsilon;
-			idVec2 mins, maxs;
-
-			SIMDProcessor->MinMax( mins, maxs, mesh->tvertexes, mesh->numTVertexes );
-			mins -= idVec2( expand, expand );
-			maxs += idVec2( expand, expand );
-			texCoordSubset.Init( mins, maxs, 32, 1024 );
-			for ( j = 0; j < mesh->numTVertexes; j++ ) {
-				tvRemap[j] = texCoordSubset.FindVector( mesh->tvertexes, j, texCoordEpsilon );
-			}
-		}
+		vRemap = R_RemapVertexes( mesh->vertexes, mesh->numVertexes, r_slopVertex.GetFloat(), fastLoad );
+		tvRemap = R_RemapTexCoords( mesh->tvertexes, mesh->numTVertexes, r_slopTexCoord.GetFloat(), fastLoad );
 
 		// we need to find out how many unique vertex / texcoord combinations
 		// there are, because ASE tracks them separately but we need them unified
@@ -949,45 +1030,11 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 					color = mesh->faces[j].vertexColors[k];
 				}
 
-				// find a matching vert
-				for ( lastmv = NULL, mv = mvHash[v]; mv != NULL; lastmv = mv, mv = mv->next ) {
-					if ( mv->tv != tv ) {
-						continue;
-					}
-					if ( *(unsigned *)mv->color != *(unsigned *)color ) {
-						continue;
-					}
-					if ( !normalsParsed ) {
-						// if we are going to create the normals, just
-						// matching texcoords is enough
-						break;
-					}
-					if ( mv->normal * normal > normalEpsilon ) {
-						break;		// we already have this one
-					}
-				}
-				if ( !mv ) {
-					// allocate a new match vert and link to hash chain
-					mv = &mvTable[ tri->numVerts ];
-					mv->v = v;
-					mv->tv = tv;
-					mv->normal = normal;
-					*(unsigned *)mv->color = *(unsigned *)color;
-					mv->next = NULL;
-					if ( lastmv ) {
-						lastmv->next = mv;
-					} else {
-						mvHash[v] = mv;
-					}
-					tri->numVerts++;
-				}
-
-				tri->indexes[tri->numIndexes] = mv - mvTable;
-				tri->numIndexes++;
+				R_AddMatchVert( tri, mvTable, mvHash, v, tv, normal, color, normalEpsilon );
 			}
 		}
 
-		// allocate space for the indexes and copy them
+		// there was only room for one vertex per index
 		if ( tri->numIndexes > mesh->numFaces * 3 ) {
 			common->FatalError( "ConvertASEToModelSurfaces: index miscount in ASE file %s", name.c_str() );
 		}
@@ -1033,19 +1080,38 @@ bool idRenderModelStatic::ConvertASEToModelSurfaces( const struct aseModel_s *as
 		R_StaticFree( tvRemap );
 		R_StaticFree( vRemap );
 
-		// see if we need to merge with a previous surface of the same material
-		modelSurf = &this->surfaces[mergeTo[ objectNum ]];
-		srfTriangles_t	*mergeTri = modelSurf->geometry;
-		if ( !mergeTri ) {
-			modelSurf->geometry = tri;
-		} else {
-			modelSurf->geometry = R_MergeTriangles( mergeTri, tri );
-			R_FreeStaticTriSurf( tri );
-			R_FreeStaticTriSurf( mergeTri );
-		}
+		MergeTriSurf( mergeTo[objectNum], tri );
 	}
 
 	return true;
+}
+
+/*
+=================
+R_GetLWOVertexMaps
+
+LightWave hangs everything but the position on a vertex as "vertex maps". What isn't there is left as it is.
+=================
+*/
+static void R_GetLWOVertexMaps( const lwVMapPt *vm, int numMaps, const int *tvRemap, int &tv, byte color[4], idVec3 &normal ) {
+	for ( int i = 0; i < numMaps; i++, vm++ ) {
+		if ( vm->vmap->type == LWID_('T','X','U','V') ) {
+			tv = tvRemap[vm->index + vm->vmap->offset];
+		}
+		if ( vm->vmap->type == LWID_('R','G','B','A') ) {
+			for ( int chan = 0; chan < 4; chan++ ) {
+				color[chan] = 255 * vm->vmap->val[vm->index][chan];
+			}
+		}
+		// Code Modification - Detailed Models: a model may bring its own normals (LightWave's NORM vertex map).
+		// Averaged polygon normals bend the shading of big flat faces next to small bevels.
+		if ( vm->vmap->type == LWID_('N','O','R','M') && vm->vmap->dim == 3 ) {
+			const float *n = vm->vmap->val[vm->index];
+			normal.Set( n[0], n[2], n[1] );
+			normal.FixDegenerateNormal();
+		}
+		// End of Code Modification - Detailed Models
+	}
 }
 
 /*
@@ -1054,7 +1120,7 @@ idRenderModelStatic::ConvertLWOToModelSurfaces
 =================
 */
 bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *lwo ) {
-	const idMaterial *im1, *im2;
+	const idMaterial *im1;
 	srfTriangles_t	*tri;
 	lwSurface *		lwoSurf;
 	int				numTVertexes;
@@ -1066,12 +1132,10 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 	int *			tvRemap;
 	matchVert_t *	mvTable;	// all of the match verts
 	matchVert_t **	mvHash;		// points inside mvTable for each xyz index
-	matchVert_t *	lastmv;
 	matchVert_t *	mv;
 	idVec3			normal;
 	int *			mergeTo;
 	byte			color[4];
-	modelSurface_t	surf, *modelSurf;
 
 	if ( !lwo ) {
 		return false;
@@ -1088,49 +1152,10 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		i++;
 	}
 
-	// the modeling programs can save out multiple surfaces with a common
-	// material, but we would like to merge them together where possible
 	mergeTo = (int *)_alloca( i * sizeof( mergeTo[0] ) );
-	memset( &surf, 0, sizeof( surf ) );
-
-	if ( !r_mergeModelSurfaces.GetBool() ) {
-		// don't merge any
-		for ( lwoSurf = lwo->surf, i = 0; lwoSurf; lwoSurf = lwoSurf->next, i++ ) {
-			mergeTo[i] = i;
-			surf.shader = declManager->FindMaterial( lwoSurf->name );
-			surf.id = this->NumSurfaces();
-			this->AddSurface( surf );
-		}
-	} else {
-		// search for material matches
-		for ( lwoSurf = lwo->surf, i = 0; lwoSurf; lwoSurf = lwoSurf->next, i++ ) {
-			im1 = declManager->FindMaterial( lwoSurf->name );
-			if ( im1->IsDiscrete() ) {
-				// flares, autosprites, etc
-				j = this->NumSurfaces();
-			} else {
-				for ( j = 0 ; j < this->NumSurfaces() ; j++ ) {
-					modelSurf = &this->surfaces[j];
-					im2 = modelSurf->shader;
-					if ( im1 == im2 ) {
-						// merge this
-						mergeTo[i] = j;
-						break;
-					}
-				}
-			}
-			if ( j == this->NumSurfaces() ) {
-				// didn't merge
-				mergeTo[i] = j;
-				surf.shader = im1;
-				surf.id = this->NumSurfaces();
-				this->AddSurface( surf );
-			}
-		}
+	for ( lwoSurf = lwo->surf, i = 0; lwoSurf; lwoSurf = lwoSurf->next, i++ ) {
+		mergeTo[i] = FindOrAddSurface( declManager->FindMaterial( lwoSurf->name ) );
 	}
-
-	idVectorSubset<idVec3, 3> vertexSubset;
-	idVectorSubset<idVec2, 2> texCoordSubset;
 
 	// we only ever use the first layer
 	lwLayer *layer = lwo->layer;
@@ -1178,53 +1203,8 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		tvList = (idVec2 *)Mem_ClearedAlloc( numTVertexes * sizeof( tvList[0] ) );
 	}
 
-	// It seems like the tools our artists are using often generate
-	// verts and texcoords slightly separated that should be merged
-	// note that we really should combine the surfaces with common materials
-	// before doing this operation, because we can miss a slop combination
-	// if they are in different surfaces
-
-	vRemap = (int *)R_StaticAlloc( layer->point.count * sizeof( vRemap[0] ) );
-
-	if ( fastLoad ) {
-		// renderbump doesn't care about vertex count
-		for ( j = 0; j < layer->point.count; j++ ) {
-			vRemap[j] = j;
-		}
-	} else {
-		float vertexEpsilon = r_slopVertex.GetFloat();
-		float expand = 2 * 32 * vertexEpsilon;
-		idVec3 mins, maxs;
-
-		SIMDProcessor->MinMax( mins, maxs, vList, layer->point.count );
-		mins -= idVec3( expand, expand, expand );
-		maxs += idVec3( expand, expand, expand );
-		vertexSubset.Init( mins, maxs, 32, 1024 );
-		for ( j = 0; j < layer->point.count; j++ ) {
-			vRemap[j] = vertexSubset.FindVector( vList, j, vertexEpsilon );
-		}
-	}
-
-	tvRemap = (int *)R_StaticAlloc( numTVertexes * sizeof( tvRemap[0] ) );
-
-	if ( fastLoad ) {
-		// renderbump doesn't care about vertex count
-		for ( j = 0; j < numTVertexes; j++ ) {
-			tvRemap[j] = j;
-		}
-	} else {
-		float texCoordEpsilon = r_slopTexCoord.GetFloat();
-		float expand = 2 * 32 * texCoordEpsilon;
-		idVec2 mins, maxs;
-
-		SIMDProcessor->MinMax( mins, maxs, tvList, numTVertexes );
-		mins -= idVec2( expand, expand );
-		maxs += idVec2( expand, expand );
-		texCoordSubset.Init( mins, maxs, 32, 1024 );
-		for ( j = 0; j < numTVertexes; j++ ) {
-			tvRemap[j] = texCoordSubset.FindVector( tvList, j, texCoordEpsilon );
-		}
-	}
+	vRemap = R_RemapVertexes( vList, layer->point.count, r_slopVertex.GetFloat(), fastLoad );
+	tvRemap = R_RemapTexCoords( tvList, numTVertexes, r_slopTexCoord.GetFloat(), fastLoad );
 
 	// build the surfaces
 	for ( lwoSurf = lwo->surf, i = 0; lwoSurf; lwoSurf = lwoSurf->next, i++ ) {
@@ -1293,89 +1273,16 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 
 				// first set attributes from the vertex
 				lwPoint	*pt = &layer->point.pt[poly->v[k].index];
-				int nvm;
-				for ( nvm = 0; nvm < pt->nvmaps; nvm++ ) {
-					lwVMapPt *vm = &pt->vm[nvm];
-
-					if ( vm->vmap->type == LWID_('T','X','U','V') ) {
-						tv = tvRemap[vm->index + vm->vmap->offset];
-					}
-					if ( vm->vmap->type == LWID_('R','G','B','A') ) {
-						for ( int chan = 0; chan < 4; chan++ ) {
-							color[chan] = 255 * vm->vmap->val[vm->index][chan];
-						}
-					}
-					// Code Modification - Detailed Models: a model may bring its own normals (LightWave's NORM vertex map).
-					// Averaged polygon normals bend the shading of big flat faces next to small bevels.
-					if ( vm->vmap->type == LWID_('N','O','R','M') && vm->vmap->dim == 3 ) {
-						const float *n = vm->vmap->val[vm->index];
-						normal.Set( n[0], n[2], n[1] );
-						normal.FixDegenerateNormal();
-					}
-					// End of Code Modification - Detailed Models
-				}
+				R_GetLWOVertexMaps( pt->vm, pt->nvmaps, tvRemap, tv, color, normal );
 
 				// then override with polygon attributes
-				for ( nvm = 0; nvm < poly->v[k].nvmaps; nvm++ ) {
-					lwVMapPt *vm = &poly->v[k].vm[nvm];
+				R_GetLWOVertexMaps( poly->v[k].vm, poly->v[k].nvmaps, tvRemap, tv, color, normal );
 
-					if ( vm->vmap->type == LWID_('T','X','U','V') ) {
-						tv = tvRemap[vm->index + vm->vmap->offset];
-					}
-					if ( vm->vmap->type == LWID_('R','G','B','A') ) {
-						for ( int chan = 0; chan < 4; chan++ ) {
-							color[chan] = 255 * vm->vmap->val[vm->index][chan];
-						}
-					}
-					// Code Modification - Detailed Models: a model may bring its own normals (LightWave's NORM vertex map).
-					// Averaged polygon normals bend the shading of big flat faces next to small bevels.
-					if ( vm->vmap->type == LWID_('N','O','R','M') && vm->vmap->dim == 3 ) {
-						const float *n = vm->vmap->val[vm->index];
-						normal.Set( n[0], n[2], n[1] );
-						normal.FixDegenerateNormal();
-					}
-					// End of Code Modification - Detailed Models
-				}
-
-				// find a matching vert
-				for ( lastmv = NULL, mv = mvHash[v]; mv != NULL; lastmv = mv, mv = mv->next ) {
-					if ( mv->tv != tv ) {
-						continue;
-					}
-					if ( *(unsigned *)mv->color != *(unsigned *)color ) {
-						continue;
-					}
-					if ( !normalsParsed ) {
-						// if we are going to create the normals, just
-						// matching texcoords is enough
-						break;
-					}
-					if ( mv->normal * normal > normalEpsilon ) {
-						break;		// we already have this one
-					}
-				}
-				if ( !mv ) {
-					// allocate a new match vert and link to hash chain
-					mv = &mvTable[ tri->numVerts ];
-					mv->v = v;
-					mv->tv = tv;
-					mv->normal = normal;
-					*(unsigned *)mv->color = *(unsigned *)color;
-					mv->next = NULL;
-					if ( lastmv ) {
-						lastmv->next = mv;
-					} else {
-						mvHash[v] = mv;
-					}
-					tri->numVerts++;
-				}
-
-				tri->indexes[tri->numIndexes] = mv - mvTable;
-				tri->numIndexes++;
+				R_AddMatchVert( tri, mvTable, mvHash, v, tv, normal, color, normalEpsilon );
 			}
 		}
 
-		// allocate space for the indexes and copy them
+		// there was only room for one vertex per index
 		if ( tri->numIndexes > layer->polygon.count * 3 ) {
 			common->FatalError( "ConvertLWOToModelSurfaces: index miscount in LWO file %s", name.c_str() );
 		}
@@ -1397,16 +1304,7 @@ bool idRenderModelStatic::ConvertLWOToModelSurfaces( const struct st_lwObject *l
 		R_StaticFree( mvTable );
 		R_StaticFree( mvHash );
 
-		// see if we need to merge with a previous surface of the same material
-		modelSurf = &this->surfaces[mergeTo[ i ]];
-		srfTriangles_t	*mergeTri = modelSurf->geometry;
-		if ( !mergeTri ) {
-			modelSurf->geometry = tri;
-		} else {
-			modelSurf->geometry = R_MergeTriangles( mergeTri, tri );
-			R_FreeStaticTriSurf( tri );
-			R_FreeStaticTriSurf( mergeTri );
-		}
+		MergeTriSurf( mergeTo[i], tri );
 	}
 
 	R_StaticFree( tvRemap );
@@ -1595,7 +1493,7 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 	maMesh_t *		mesh;
 	maMaterial_t *	material;
 
-	const idMaterial *im1, *im2;
+	const idMaterial *im1;
 	srfTriangles_t *tri;
 	int				objectNum;
 	int				i, j, k;
@@ -1604,15 +1502,11 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 	int *			tvRemap;
 	matchVert_t *	mvTable;	// all of the match verts
 	matchVert_t **	mvHash;		// points inside mvTable for each xyz index
-	matchVert_t *	lastmv;
 	matchVert_t *	mv;
 	idVec3			normal;
-	float			uOffset, vOffset, textureSin, textureCos;
-	float			uTiling, vTiling;
 	int *			mergeTo;
 	byte *			color;
 	static byte	identityColor[4] = { 255, 255, 255, 255 };
-	modelSurface_t	surf, *modelSurf;
 
 	if ( !ma ) {
 		return false;
@@ -1623,70 +1517,12 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 
 	timeStamp = ma->timeStamp;
 
-	// the modeling programs can save out multiple surfaces with a common
-	// material, but we would like to mege them together where possible
-	// meaning that this->NumSurfaces() <= ma->objects.currentElements
+	// one surface per material; an object may have none
 	mergeTo = (int *)_alloca( ma->objects.Num() * sizeof( *mergeTo ) );
-
-	surf.geometry = NULL;
-	if ( ma->materials.Num() == 0 ) {
-		// if we don't have any materials, dump everything into a single surface
-		surf.shader = tr.defaultMaterial;
-		surf.id = 0;
-		this->AddSurface( surf );
-		for ( i = 0 ; i < ma->objects.Num() ; i++ ) {
-			mergeTo[i] = 0;
-		}
-	} else if ( !r_mergeModelSurfaces.GetBool() ) {
-		// don't merge any
-		for ( i = 0 ; i < ma->objects.Num() ; i++ ) {
-			mergeTo[i] = i;
-			object = ma->objects[i];
-			if(object->materialRef >= 0) {
-				material = ma->materials[object->materialRef];
-				surf.shader = declManager->FindMaterial( material->name );
-			} else {
-				surf.shader = tr.defaultMaterial;
-			}
-			surf.id = this->NumSurfaces();
-			this->AddSurface( surf );
-		}
-	} else {
-		// search for material matches
-		for ( i = 0 ; i < ma->objects.Num() ; i++ ) {
-			object = ma->objects[i];
-			if(object->materialRef >= 0) {
-				material = ma->materials[object->materialRef];
-				im1 = declManager->FindMaterial( material->name );
-			} else {
-				im1 = tr.defaultMaterial;
-			}
-			if ( im1->IsDiscrete() ) {
-				// flares, autosprites, etc
-				j = this->NumSurfaces();
-			} else {
-				for ( j = 0 ; j < this->NumSurfaces() ; j++ ) {
-					modelSurf = &this->surfaces[j];
-					im2 = modelSurf->shader;
-					if ( im1 == im2 ) {
-						// merge this
-						mergeTo[i] = j;
-						break;
-					}
-				}
-			}
-			if ( j == this->NumSurfaces() ) {
-				// didn't merge
-				mergeTo[i] = j;
-				surf.shader = im1;
-				surf.id = this->NumSurfaces();
-				this->AddSurface( surf );
-			}
-		}
+	for ( i = 0 ; i < ma->objects.Num() ; i++ ) {
+		const int ref = ma->materials.Num() ? ma->objects[i]->materialRef : -1;
+		mergeTo[i] = FindOrAddSurface( ref >= 0 ? declManager->FindMaterial( ma->materials[ref]->name ) : tr.defaultMaterial );
 	}
-
-	idVectorSubset<idVec3, 3> vertexSubset;
-	idVectorSubset<idVec2, 2> texCoordSubset;
 
 	// build the surfaces
 	for ( objectNum = 0 ; objectNum < ma->objects.Num() ; objectNum++ ) {
@@ -1708,53 +1544,8 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 			normalsParsed = false;
 		}
 
-		// It seems like the tools our artists are using often generate
-		// verts and texcoords slightly separated that should be merged
-		// note that we really should combine the surfaces with common materials
-		// before doing this operation, because we can miss a slop combination
-		// if they are in different surfaces
-
-		vRemap = (int *)R_StaticAlloc( mesh->numVertexes * sizeof( vRemap[0] ) );
-
-		if ( fastLoad ) {
-			// renderbump doesn't care about vertex count
-			for ( j = 0; j < mesh->numVertexes; j++ ) {
-				vRemap[j] = j;
-			}
-		} else {
-			float vertexEpsilon = r_slopVertex.GetFloat();
-			float expand = 2 * 32 * vertexEpsilon;
-			idVec3 mins, maxs;
-
-			SIMDProcessor->MinMax( mins, maxs, mesh->vertexes, mesh->numVertexes );
-			mins -= idVec3( expand, expand, expand );
-			maxs += idVec3( expand, expand, expand );
-			vertexSubset.Init( mins, maxs, 32, 1024 );
-			for ( j = 0; j < mesh->numVertexes; j++ ) {
-				vRemap[j] = vertexSubset.FindVector( mesh->vertexes, j, vertexEpsilon );
-			}
-		}
-
-		tvRemap = (int *)R_StaticAlloc( mesh->numTVertexes * sizeof( tvRemap[0] ) );
-
-		if ( fastLoad ) {
-			// renderbump doesn't care about vertex count
-			for ( j = 0; j < mesh->numTVertexes; j++ ) {
-				tvRemap[j] = j;
-			}
-		} else {
-			float texCoordEpsilon = r_slopTexCoord.GetFloat();
-			float expand = 2 * 32 * texCoordEpsilon;
-			idVec2 mins, maxs;
-
-			SIMDProcessor->MinMax( mins, maxs, mesh->tvertexes, mesh->numTVertexes );
-			mins -= idVec2( expand, expand );
-			maxs += idVec2( expand, expand );
-			texCoordSubset.Init( mins, maxs, 32, 1024 );
-			for ( j = 0; j < mesh->numTVertexes; j++ ) {
-				tvRemap[j] = texCoordSubset.FindVector( mesh->tvertexes, j, texCoordEpsilon );
-			}
-		}
+		vRemap = R_RemapVertexes( mesh->vertexes, mesh->numVertexes, r_slopVertex.GetFloat(), fastLoad );
+		tvRemap = R_RemapTexCoords( mesh->tvertexes, mesh->numTVertexes, r_slopTexCoord.GetFloat(), fastLoad );
 
 		// we need to find out how many unique vertex / texcoord / color combinations
 		// there are, because MA tracks them separately but we need them unified
@@ -1812,68 +1603,17 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 					color = &mesh->colors[mesh->faces[j].vertexColors[k]*4];
 				}
 
-				// find a matching vert
-				for ( lastmv = NULL, mv = mvHash[v]; mv != NULL; lastmv = mv, mv = mv->next ) {
-					if ( mv->tv != tv ) {
-						continue;
-					}
-					if ( *(unsigned *)mv->color != *(unsigned *)color ) {
-						continue;
-					}
-					if ( !normalsParsed ) {
-						// if we are going to create the normals, just
-						// matching texcoords is enough
-						break;
-					}
-					if ( mv->normal * normal > normalEpsilon ) {
-						break;		// we already have this one
-					}
-				}
-				if ( !mv ) {
-					// allocate a new match vert and link to hash chain
-					mv = &mvTable[ tri->numVerts ];
-					mv->v = v;
-					mv->tv = tv;
-					mv->normal = normal;
-					*(unsigned *)mv->color = *(unsigned *)color;
-					mv->next = NULL;
-					if ( lastmv ) {
-						lastmv->next = mv;
-					} else {
-						mvHash[v] = mv;
-					}
-					tri->numVerts++;
-				}
-
-				tri->indexes[tri->numIndexes] = mv - mvTable;
-				tri->numIndexes++;
+				R_AddMatchVert( tri, mvTable, mvHash, v, tv, normal, color, normalEpsilon );
 			}
 		}
 
-		// allocate space for the indexes and copy them
+		// there was only room for one vertex per index
 		if ( tri->numIndexes > mesh->numFaces * 3 ) {
 			common->FatalError( "ConvertMAToModelSurfaces: index miscount in MA file %s", name.c_str() );
 		}
 		if ( tri->numVerts > mesh->numFaces * 3 ) {
 			common->FatalError( "ConvertMAToModelSurfaces: vertex miscount in MA file %s", name.c_str() );
 		}
-
-		// an MA allows the texture coordinates to be scaled, translated, and rotated
-		//BSM: Todo: Does Maya support this and if so how
-		//if ( ase->materials.Num() == 0 ) {
-			uOffset = vOffset = 0.0f;
-			uTiling = vTiling = 1.0f;
-			textureSin = 0.0f;
-			textureCos = 1.0f;
-		//} else {
-		//	material = ase->materials[object->materialRef];
-		//	uOffset = -material->uOffset;
-		//	vOffset = material->vOffset;
-		//	uTiling = material->uTiling;
-		//	vTiling = material->vTiling;
-		//	textureSin = idMath::Sin( material->angle );
-		//	textureCos = idMath::Cos( material->angle );
-		//}
 
 		// now allocate and generate the combined vertexes
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
@@ -1884,11 +1624,7 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 			tri->verts[ j ].normal = mv->normal;
 			*(unsigned *)tri->verts[j].color = *(unsigned *)mv->color;
 			if ( mesh->numTVertexes != 0 ) {
-				const idVec2 &tv = mesh->tvertexes[ mv->tv ];
-				float u = tv.x * uTiling + uOffset;
-				float v = tv.y * vTiling + vOffset;
-				tri->verts[ j ].st[0] = u * textureCos + v * textureSin;
-				tri->verts[ j ].st[1] = u * -textureSin + v * textureCos;
+				tri->verts[ j ].st = mesh->tvertexes[ mv->tv ];
 			}
 		}
 
@@ -1897,16 +1633,7 @@ bool idRenderModelStatic::ConvertMAToModelSurfaces (const struct maModel_s *ma )
 		R_StaticFree( tvRemap );
 		R_StaticFree( vRemap );
 
-		// see if we need to merge with a previous surface of the same material
-		modelSurf = &this->surfaces[mergeTo[ objectNum ]];
-		srfTriangles_t	*mergeTri = modelSurf->geometry;
-		if ( !mergeTri ) {
-			modelSurf->geometry = tri;
-		} else {
-			modelSurf->geometry = R_MergeTriangles( mergeTri, tri );
-			R_FreeStaticTriSurf( tri );
-			R_FreeStaticTriSurf( mergeTri );
-		}
+		MergeTriSurf( mergeTo[objectNum], tri );
 	}
 
 	return true;
@@ -2007,7 +1734,6 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 			max = data[i];
 		}
 	}
-#if 1
 	// write out a gray scale height map
 	byte	*image = (byte *)R_StaticAlloc( len );
 	byte	*image_p = image;
@@ -2024,8 +1750,6 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 	tgaName += ".tga";
 	R_WriteTGA( tgaName.c_str(), image, size, size, false );
 	R_StaticFree( image );
-//return false;
-#endif
 
 	// find the island above sea level
 	int	minX, maxX, minY, maxY;
@@ -2079,7 +1803,6 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 	int	width = maxX - minX + 1;
 	int height = maxY - minY + 1;
 
-//width /= 2;
 	// allocate triangle surface
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
 	tri->numVerts = width * height;
@@ -2105,21 +1828,12 @@ bool idRenderModelStatic::LoadFLT( const char *fileName ) {
 	for ( int i = 0 ; i < height-1 ; i++ ) {
 		for ( int j = 0; j < width-1 ; j++ ) {
 			int	v = ( i * (width-1) + j ) * 6;
-#if 0
-			tri->indexes[ v + 0 ] = i * width + j;
-			tri->indexes[ v + 1 ] = (i+1) * width + j;
-			tri->indexes[ v + 2 ] = (i+1) * width + j + 1;
-			tri->indexes[ v + 3 ] = i * width + j;
-			tri->indexes[ v + 4 ] = (i+1) * width + j + 1;
-			tri->indexes[ v + 5 ] = i * width + j + 1;
-#else
 			tri->indexes[ v + 0 ] = i * width + j;
 			tri->indexes[ v + 1 ] = i * width + j + 1;
 			tri->indexes[ v + 2 ] = (i+1) * width + j + 1;
 			tri->indexes[ v + 3 ] = i * width + j;
 			tri->indexes[ v + 4 ] = (i+1) * width + j + 1;
 			tri->indexes[ v + 5 ] = (i+1) * width + j;
-#endif
 		}
 	}
 
@@ -2176,11 +1890,6 @@ void idRenderModelStatic::FreeVertexCache( void ) {
 		if ( tri->ambientCache ) {
 			vertexCache.Free( tri->ambientCache );
 			tri->ambientCache = NULL;
-		}
-		// static shadows may be present
-		if ( tri->shadowCache ) {
-			vertexCache.Free( tri->shadowCache );
-			tri->shadowCache = NULL;
 		}
 	}
 }

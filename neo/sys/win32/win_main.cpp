@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Windows: files, paths, clipboard, DLLs, the precise clock and the entry point.
+
+	Where games and saves are found:	Sys_GetPath
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/CmdArgs.h"
 #include "framework/async/AsyncNetwork.h"
@@ -33,7 +43,6 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/GameProfile.h" // Code Modification - Game Profiles
 #include "framework/UsercmdGen.h"
 #include "renderer/tr_local.h"
-#include "sys/win32/rc/CreateResourceIDs.h"
 #include "sys/sys_local.h"
 
 #include "sys/win32/win_local.h"
@@ -75,58 +84,6 @@ idCVar Win32Vars_t::win_outputEditString( "win_outputEditString", "1", CVAR_SYST
 idCVar Win32Vars_t::win_viewlog( "win_viewlog", "0", CVAR_SYSTEM | CVAR_INTEGER, "" );
 
 Win32Vars_t	win32;
-
-#ifdef ID_ALLOW_TOOLS
-/* These are required for tools (DG: taken from SteelStorm2) */
-
-static HMODULE hOpenGL_DLL;
-
-typedef BOOL(WINAPI * PWGLSWAPBUFFERS)(HDC);
-
-PWGLSWAPBUFFERS			qwglSwapBuffers;
-
-typedef BOOL(WINAPI * PWGLCOPYCONTEXT)(HGLRC, HGLRC, UINT);
-typedef HGLRC(WINAPI * PWGLCREATECONTEXT)(HDC);
-typedef HGLRC(WINAPI * PWGLCREATELAYERCONTEXT)(HDC, int);
-typedef BOOL(WINAPI * PWGLDELETECONTEXT)(HGLRC);
-typedef HGLRC(WINAPI * PWGLGETCURRENTCONTEXT)(VOID);
-typedef HDC(WINAPI * PWGLGETCURRENTDC)(VOID);
-typedef PROC(WINAPI * PWGLGETPROCADDRESS)(LPCSTR);
-typedef BOOL(WINAPI * PWGLMAKECURRENT)(HDC, HGLRC);
-typedef BOOL(WINAPI * PWGLSHARELISTS)(HGLRC, HGLRC);
-typedef BOOL(WINAPI * PWGLUSEFONTBITMAPS)(HDC, DWORD, DWORD, DWORD);
-
-
-PWGLCOPYCONTEXT			qwglCopyContext;
-PWGLCREATECONTEXT		qwglCreateContext;
-PWGLCREATELAYERCONTEXT	qwglCreateLayerContext;
-PWGLDELETECONTEXT		qwglDeleteContext;
-PWGLGETCURRENTCONTEXT	qwglGetCurrentContext;
-PWGLGETCURRENTDC		qwglGetCurrentDC;
-PWGLGETPROCADDRESS		qwglGetProcAddress;
-PWGLMAKECURRENT			qwglMakeCurrent;
-PWGLSHARELISTS			qwglShareLists;
-PWGLUSEFONTBITMAPS		qwglUseFontBitmaps;
-
-typedef BOOL(WINAPI * PWGLUSEFONTOUTLINES)(HDC, DWORD, DWORD, DWORD, FLOAT,
-	FLOAT, int, LPGLYPHMETRICSFLOAT);
-typedef BOOL(WINAPI * PWGLDESCRIBELAYERPLANE)(HDC, int, int, UINT,
-	LPLAYERPLANEDESCRIPTOR);
-typedef int  (WINAPI * PWGLSETLAYERPALETTEENTRIES)(HDC, int, int, int,
-	CONST COLORREF *);
-typedef int  (WINAPI * PWGLGETLAYERPALETTEENTRIES)(HDC, int, int, int,
-	COLORREF *);
-typedef BOOL(WINAPI * PWGLREALIZELAYERPALETTE)(HDC, int, BOOL);
-typedef BOOL(WINAPI * PWGLSWAPLAYERBUFFERS)(HDC, UINT);
-
-PWGLUSEFONTOUTLINES			qwglUseFontOutlines;
-PWGLDESCRIBELAYERPLANE		qwglDescribeLayerPlane;
-PWGLSETLAYERPALETTEENTRIES	qwglSetLayerPaletteEntries;
-PWGLGETLAYERPALETTEENTRIES	qwglGetLayerPaletteEntries;
-PWGLREALIZELAYERPALETTE		qwglRealizeLayerPalette;
-PWGLSWAPLAYERBUFFERS		qwglSwapLayerBuffers;
-
-#endif /* End stuff required for tools */
 
 static bool hadError = false;
 static char errorText[4096];
@@ -214,13 +171,6 @@ Sys_Quit
 ==============
 */
 void Sys_Quit( void ) {
-#ifdef ID_ALLOW_TOOLS
-	// Free OpenGL DLL.
-	if (hOpenGL_DLL)
-	{
-		FreeLibrary(hOpenGL_DLL);
-	}
-#endif
 
 	timeEndPeriod( 1 );
 	Sys_ShutdownInput();
@@ -783,12 +733,6 @@ void Sys_Init( void ) {
 	// get WM_TIMER messages pumped every millisecond
 //	SetTimer( NULL, 0, 100, NULL );
 
-#ifdef DEBUG
-	cmdSystem->AddCommand( "createResourceIDs", CreateResourceIDs_f, CMD_FL_TOOL, "assigns resource IDs in _resouce.h files" );
-#endif
-#if 0
-	cmdSystem->AddCommand( "setAsyncSound", Sys_SetAsyncSound_f, CMD_FL_SYSTEM, "set the async sound option" );
-#endif
 	{
 		idStr savepath;
 		Sys_GetPath( PATH_SAVE, savepath );
@@ -819,25 +763,6 @@ Sys_Shutdown
 ================
 */
 void Sys_Shutdown( void ) {
-#ifdef ID_ALLOW_TOOLS
-	qwglCopyContext = NULL;
-	qwglCreateContext = NULL;
-	qwglCreateLayerContext = NULL;
-	qwglDeleteContext = NULL;
-	qwglDescribeLayerPlane = NULL;
-	qwglGetCurrentContext = NULL;
-	qwglGetCurrentDC = NULL;
-	qwglGetLayerPaletteEntries = NULL;
-	qwglGetProcAddress = NULL;
-	qwglMakeCurrent = NULL;
-	qwglRealizeLayerPalette = NULL;
-	qwglSetLayerPaletteEntries = NULL;
-	qwglShareLists = NULL;
-	qwglSwapLayerBuffers = NULL;
-	qwglUseFontBitmaps = NULL;
-	qwglUseFontOutlines = NULL;
-	qwglSwapBuffers = NULL;
-#endif // ID_ALLOW_TOOLS
 
 	CoUninitialize();
 }
@@ -879,55 +804,6 @@ void Win_Frame( void ) {
 }
 
 // the MFC tools use Win_GetWindowScalingFactor() for High-DPI support
-#ifdef ID_ALLOW_TOOLS
-
-typedef enum D3_MONITOR_DPI_TYPE {
-	D3_MDT_EFFECTIVE_DPI = 0,
-	D3_MDT_ANGULAR_DPI = 1,
-	D3_MDT_RAW_DPI = 2,
-	D3_MDT_DEFAULT = D3_MDT_EFFECTIVE_DPI
-} D3_MONITOR_DPI_TYPE;
-
-// https://docs.microsoft.com/en-us/windows/win32/api/shellscalingapi/nf-shellscalingapi-getdpiformonitor
-// GetDpiForMonitor() - Win8.1+, shellscalingapi.h, Shcore.dll
-static HRESULT (STDAPICALLTYPE *D3_GetDpiForMonitor)(HMONITOR hmonitor, D3_MONITOR_DPI_TYPE dpiType, UINT *dpiX, UINT *dpiY) = NULL;
-
-// https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow
-// GetDpiForWindow() - Win10 1607+, winuser.h/Windows.h, User32.dll
-static UINT(WINAPI *D3_GetDpiForWindow)(HWND hwnd) = NULL;
-
-float Win_GetWindowScalingFactor(HWND window)
-{
-	// the best way - supported by Win10 1607 and newer
-	if ( D3_GetDpiForWindow != NULL ) {
-		UINT dpi = D3_GetDpiForWindow(window);
-		return static_cast<float>(dpi) / 96.0f;
-	}
-
-	// probably second best, supported by Win8.1 and newer
-	if ( D3_GetDpiForMonitor != NULL ) {
-		HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY);
-		UINT dpiX = 96, dpiY;
-		D3_GetDpiForMonitor(monitor, D3_MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-		return static_cast<float>(dpiX) / 96.0f;
-	}
-
-	// on older versions of windows, DPI was system-wide (not per monitor)
-	// and changing DPI required logging out and in again (AFAIK), so we only need to get it once
-	static float scaling_factor = -1.0f;
-	if ( scaling_factor == -1.0f ) {
-		HDC hdc = GetDC(window);
-		if (hdc == NULL) {
-			return 1.0f;
-		}
-		// "Number of pixels per logical inch along the screen width. In a system with multiple display monitors, this value is the same for all monitors."
-		int ppi = GetDeviceCaps(hdc, LOGPIXELSX);
-		scaling_factor = static_cast<float>(ppi) / 96.0f;
-	}
-	return scaling_factor;
-}
-
-#endif // ID_ALLOW_TOOLS
 
 // code that tells windows we're High DPI aware so it doesn't scale our windows
 // taken from Yamagi Quake II
@@ -968,79 +844,7 @@ static void setHighDPIMode(void)
 		SetProcessDPIAware();
 	}
 
-#ifdef ID_ALLOW_TOOLS // also init function pointers for Win_GetWindowScalingFactor() here
-	if (userDLL) {
-		D3_GetDpiForWindow = (UINT(WINAPI *)(HWND))GetProcAddress(userDLL, "GetDpiForWindow");
-	}
-	if (shcoreDLL) {
-		D3_GetDpiForMonitor = (HRESULT (STDAPICALLTYPE *)(HMONITOR, D3_MONITOR_DPI_TYPE, UINT *, UINT *))
-		                          GetProcAddress(shcoreDLL, "GetDpiForMonitor");
-	}
-#endif // ID_ALLOW_TOOLS
 }
-
-#ifdef ID_ALLOW_TOOLS
-static void loadWGLpointers() {
-	if (hOpenGL_DLL == NULL)
-	{
-		// Load OpenGL DLL.
-		hOpenGL_DLL = LoadLibrary("opengl32.dll");
-		if (hOpenGL_DLL == NULL) {
-			Sys_Error(GAME_NAME " Cannot Load opengl32.dll - Disabling TOOLS");
-			return;
-		}
-	}
-	// opengl32.dll found... grab the addresses.
-
-	qwglGetProcAddress = (PWGLGETPROCADDRESS)GetProcAddress(hOpenGL_DLL, "wglGetProcAddress");
-
-	// Context controls
-	qwglCopyContext = (PWGLCOPYCONTEXT)GetProcAddress(hOpenGL_DLL, "wglCopyContext");
-	qwglCreateContext = (PWGLCREATECONTEXT)GetProcAddress(hOpenGL_DLL, "wglCreateContext");
-	qwglCreateLayerContext = (PWGLCREATELAYERCONTEXT)GetProcAddress(hOpenGL_DLL, "wglCreateLayerContext");
-	qwglDeleteContext = (PWGLDELETECONTEXT)GetProcAddress(hOpenGL_DLL, "wglDeleteContext");
-	qwglGetCurrentContext = (PWGLGETCURRENTCONTEXT)GetProcAddress(hOpenGL_DLL, "wglGetCurrentContext");
-	qwglGetCurrentDC = (PWGLGETCURRENTDC)GetProcAddress(hOpenGL_DLL, "wglGetCurrentDC");
-	qwglMakeCurrent = (PWGLMAKECURRENT)GetProcAddress(hOpenGL_DLL, "wglMakeCurrent");
-	qwglShareLists = (PWGLSHARELISTS)GetProcAddress(hOpenGL_DLL, "wglShareLists");
-
-	// Fonts
-	qwglUseFontBitmaps = (PWGLUSEFONTBITMAPS)GetProcAddress(hOpenGL_DLL, "wglUseFontBitmapsA");
-	qwglUseFontOutlines = (PWGLUSEFONTOUTLINES)GetProcAddress(hOpenGL_DLL, "wglUseFontOutlinesA");
-
-	// Layers.
-	qwglDescribeLayerPlane = (PWGLDESCRIBELAYERPLANE)GetProcAddress(hOpenGL_DLL, "wglDescribeLayerPlane");
-	qwglSwapLayerBuffers = (PWGLSWAPLAYERBUFFERS)GetProcAddress(hOpenGL_DLL, "wglSwapLayerBuffers");
-
-	// Palette controls
-	qwglGetLayerPaletteEntries = (PWGLGETLAYERPALETTEENTRIES)GetProcAddress(hOpenGL_DLL, "wglGetLayerPaletteEntries");
-	qwglRealizeLayerPalette = (PWGLREALIZELAYERPALETTE)GetProcAddress(hOpenGL_DLL, "wglRealizeLayerPalette");
-	qwglSetLayerPaletteEntries = (PWGLSETLAYERPALETTEENTRIES)GetProcAddress(hOpenGL_DLL, "wglSetLayerPaletteEntries");
-
-
-	// These by default exist in windows
-	qwglSwapBuffers = SwapBuffers;
-}
-
-// calls wglChoosePixelFormatARB() or ChoosePixelFormat() matching the main window from SDL
-int Win_ChoosePixelFormat(HDC hdc)
-{
-	if (win32.wglChoosePixelFormatARB != NULL && win32.piAttribIList != NULL) {
-		int formats[4];
-		UINT numFormats = 0;
-		if (win32.wglChoosePixelFormatARB(hdc, win32.piAttribIList, NULL, 4, formats, &numFormats) && numFormats > 0) {
-			return formats[0];
-		}
-		static bool haveWarned = false;
-		if(!haveWarned) {
-			common->Warning("wglChoosePixelFormatARB() failed, falling back to ChoosePixelFormat()!\n");
-			haveWarned = true;
-		}
-	}
-	// fallback to normal ChoosePixelFormats() - doesn't support MSAA!
-	return ChoosePixelFormat(hdc, &win32.pfd);
-}
-#endif
 
 
 // ---------- Time Stuff -------------
@@ -1259,15 +1063,6 @@ static void redirect_output(void)
 
 	FILE *newfp;
 
-#if 0 /* DG: don't do this anymore. */
-	DWORD pathlen;
-	pathlen = GetModuleFileName(NULL, path, SDL_arraysize(path));
-	while ( pathlen > 0 && path[pathlen] != '\\' ) {
-		--pathlen;
-	}
-	path[pathlen] = '\0';
-#endif
-
 	SDL_strlcpy( stdoutPath, path, SDL_arraysize(stdoutPath) );
 	SDL_strlcat( stdoutPath, DIR_SEPERATOR STDOUT_FILE, SDL_arraysize(stdoutPath) );
 
@@ -1378,10 +1173,6 @@ int SDL_main(int argc, char *argv[]) {
 	_CrtSetDbgFlag( 0 );
 #endif
 
-#ifdef ID_ALLOW_TOOLS
-	loadWGLpointers();
-#endif
-
 	if ( argc > 1 ) {
 		common->Init( argc-1, &argv[1] );
 	} else {
@@ -1403,9 +1194,6 @@ int SDL_main(int argc, char *argv[]) {
 	// Launch the script debugger
 	if ( strstr( GetCommandLine(), "+debugger" ) ) {
 
-#ifdef ID_ALLOW_TOOLS
-		DebuggerClientInit(GetCommandLine());
-#endif
 		return 0;
 	}
 
@@ -1427,51 +1215,6 @@ int SDL_main(int argc, char *argv[]) {
 
 		Win_Frame();
 
-#ifdef ID_ALLOW_TOOLS
-		if ( com_editors ) {
-			if ( com_editors & EDITOR_GUI ) {
-				// GUI editor
-				GUIEditorRun();
-			} else if ( com_editors & EDITOR_RADIANT ) {
-				// Level Editor
-				RadiantRun();
-			}
-			else if (com_editors & EDITOR_MATERIAL ) {
-				//BSM Nerve: Add support for the material editor
-				MaterialEditorRun();
-			}
-			else {
-				if ( com_editors & EDITOR_LIGHT ) {
-					// in-game Light Editor
-					LightEditorRun();
-				}
-				if ( com_editors & EDITOR_SOUND ) {
-					// in-game Sound Editor
-					SoundEditorRun();
-				}
-				if ( com_editors & EDITOR_DECL ) {
-					// in-game Declaration Browser
-					DeclBrowserRun();
-				}
-				if ( com_editors & EDITOR_AF ) {
-					// in-game Articulated Figure Editor
-					AFEditorRun();
-				}
-				if ( com_editors & EDITOR_PARTICLE ) {
-					// in-game Particle Editor
-					ParticleEditorRun();
-				}
-				if ( com_editors & EDITOR_SCRIPT ) {
-					// in-game Script Editor
-					ScriptEditorRun();
-				}
-				if ( com_editors & EDITOR_PDA ) {
-					// in-game PDA Editor
-					PDAEditorRun();
-				}
-			}
-		}
-#endif
 		// run the game
 		common->Frame();
 	}

@@ -67,7 +67,6 @@ private:
 
 	void				CommonInit();
 	void				EnsureCursorVisible();
-	void				InitScroller( bool horizontal );
 
 	int					maxChars;
 	int					paintOffset;

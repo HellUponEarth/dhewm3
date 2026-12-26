@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
+// the yardstick (r_vkGIReference 1): the indirect light of every gather pixel by brute force. Random
 // paths with the same ray tracing world, materials and lights as the real time passes, but no cache, no
 // probes and no filter, averaged for as long as the camera stands still. Too slow to play with.
 #extension GL_GOOGLE_include_directive : require
@@ -100,4 +100,3 @@ void main() {
 	imageStore( shB, g, b * scale );
 	imageStore( guide, g, where );
 }
-// End of Code Modification - Lumen GI

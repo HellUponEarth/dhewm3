@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 4: what the compute material passes share: the scene's
+// what the compute material passes share: the scene's
 // vertex data, the material inputs, bindless texture sampling with explicit gradients, and the
 // reconstruction of a visibility buffer pixel (triangle, perspective correct barycentrics and their
 // screen space derivatives). Compute shaders have no hardware derivatives, so the texture gradients come
@@ -22,7 +22,7 @@ layout( std430, set = 0, binding = 10 ) readonly buffer Surfaces { Surface surfa
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 
 struct Vertex {
 	vec3	position;	// object space
@@ -46,7 +46,6 @@ Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
 	Vertex v;
 	v.position = vec3( VertexFloat( dynamicPool, b ), VertexFloat( dynamicPool, b + 1u ), VertexFloat( dynamicPool, b + 2u ) );
 	v.st = vec2( VertexFloat( dynamicPool, b + 3u ), VertexFloat( dynamicPool, b + 4u ) );
-	// Code Modification - Packed Vertexes
 	if ( PACKED_SCENE ) {
 		v.normal = UnpackDirection( VertexFloat( dynamicPool, b + 5u ) );
 		v.tangent0 = UnpackDirection( VertexFloat( dynamicPool, b + 6u ) );
@@ -56,7 +55,6 @@ Vertex LoadVertex( bool dynamicPool, uint vertexIndex ) {
 		v.tangent0 = vec3( VertexFloat( dynamicPool, b + 8u ), VertexFloat( dynamicPool, b + 9u ), VertexFloat( dynamicPool, b + 10u ) );
 		v.tangent1 = vec3( VertexFloat( dynamicPool, b + 11u ), VertexFloat( dynamicPool, b + 12u ), VertexFloat( dynamicPool, b + 13u ) );
 	}
-	// End of Code Modification - Packed Vertexes
 	v.color = unpackUnorm4x8( floatBitsToUint( VertexFloat( dynamicPool, b + SCENE_COLOR_WORD ) ) );
 	return v;
 }
@@ -112,7 +110,7 @@ Barycentrics ComputeBarycentrics( vec4 clip0, vec4 clip1, vec4 clip2, vec2 ndc, 
 	return b;
 }
 
-// Code Modification - Texture Streaming: MIP feedback for the texture streaming (ImageStreaming.cpp, vk_stream.cpp).
+// MIP feedback for the texture streaming (ImageStreaming.cpp, vk_stream.cpp).
 // The material passes define STREAM_FEEDBACK and set streamSample for one pixel in 64 (rotating each frame).
 // Per bindless slot the buffer keeps the largest texture size a sample wanted: the size at which one texel
 // covers one pixel along the gradient's minor axis (what anisotropic filtering reads, at most 16:1), stored
@@ -134,18 +132,15 @@ void StreamFeedbackWrite( uint slot, vec2 dx, vec2 dy ) {
 	atomicMax( streamFeedback[slot], v );
 }
 #endif
-// End of Code Modification - Texture Streaming
 
 vec4 SampleTexture( uint code, vec2 uv, vec2 dx, vec2 dy ) {
 	uint slot = code & 0xffffffu;
 	uint samplerIndex = min( code >> 24u, uint( NUM_SAMPLERS - 1 ) );
-	// Code Modification - Texture Streaming
 #ifdef STREAM_FEEDBACK
 	if ( streamSample ) {
 		StreamFeedbackWrite( slot, dx, dy );
 	}
 #endif
-	// End of Code Modification - Texture Streaming
 	return textureGrad( sampler2D( textures2D[nonuniformEXT( slot )], samplers[nonuniformEXT( samplerIndex )] ), uv, dx, dy );
 }
 
@@ -195,4 +190,3 @@ vec3 DecodeNormalMap( vec4 texel ) {
 float Luminance( vec3 c ) {
 	return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 4

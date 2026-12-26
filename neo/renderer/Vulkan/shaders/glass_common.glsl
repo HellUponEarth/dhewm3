@@ -1,4 +1,4 @@
-// Code Modification - Glass Reflections: per draw constants of the glass pass (std140). Mirrors vkGlassUniforms_t in
+// per draw constants of the glass pass (std140). Mirrors vkGlassUniforms_t in
 // vk_glass.cpp. Binding 259: 256-258 are the lighting, GI and reflection constants of the view.
 
 layout( set = 0, binding = 259, std140 ) uniform GlassBlock {
@@ -24,5 +24,4 @@ const uint GLASS_SCREEN		= 8u;	// take what is on screen from the lit image
 const uint GLASS_WINDOW		= 16u;	// draw what is behind the pane too: refraction, dirt, frosted edges
 const uint GLASS_MASKED		= 32u;	// the picture's alpha scales the reflection
 const uint GLASS_DIRTMAP	= 64u;	// dirt from a texture instead of computed dirt
-const uint GLASS_SHARED		= 128u;	// Code Modification - Shared Glass Rays: 2x2 pixels split the rays
-// End of Code Modification - Glass Reflections
+const uint GLASS_SHARED		= 128u;	// 2x2 pixels split the rays

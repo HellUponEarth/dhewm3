@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor (whole file)
 // Live previews of the material and FX editors: one model and one light in a private render world,
 // rendered into a corner of the frame and captured into an image that the ImGui panel shows. It uses
 // the engine's own renderer, so a preview looks exactly like the material or particle does in game.

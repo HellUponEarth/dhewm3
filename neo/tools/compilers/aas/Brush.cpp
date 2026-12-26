@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Convex brushes: splitting, chopping overlaps, merging, and growing them by the size of a monster.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/MapFile.h"
 #include "framework/Common.h"
@@ -188,27 +196,6 @@ idBrush::~idBrush( void ) {
 	for ( int i = 0; i < sides.Num(); i++ ) {
 		delete sides[i];
 	}
-}
-
-/*
-============
-idBrush::RemoveSidesWithoutWinding
-============
-*/
-bool idBrush::RemoveSidesWithoutWinding( void ) {
-	int i;
-
-	for ( i = 0; i < sides.Num(); i++ ) {
-
-		if ( sides[i]->winding ) {
-			continue;
-		}
-
-		sides.RemoveIndex( i );
-		i--;
-	}
-
-	return ( sides.Num() >= 4 );
 }
 
 /*

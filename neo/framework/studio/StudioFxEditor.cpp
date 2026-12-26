@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor (whole file)
 // Studio's FX editor: create particle effects and change existing ones. It edits the particle
 // decl's stages in memory, the way id's particle editor did, so the live preview and every emitter
 // in the map show each change at once; Save writes the decl into its .prt file (new effects go to
@@ -965,7 +964,7 @@ void StudioFxEditor_Draw( void ) {
 		}
 	}
 
-	// Code Modification - Studio GPU Effects: the Vulkan renderer's embers and sparks get their own page
+	// the Vulkan renderer's embers and sparks get their own page
 	bool gpuPage = false;
 	if ( ImGui::BeginTabBar( "##fxpages" ) ) {
 		if ( ImGui::BeginTabItem( "Particles" ) ) {
@@ -983,7 +982,6 @@ void StudioFxEditor_Draw( void ) {
 		ImGui::End();
 		return;
 	}
-	// End of Code Modification - Studio GPU Effects
 
 	DrawToolbarRow( decl );
 	ImGui::Separator();

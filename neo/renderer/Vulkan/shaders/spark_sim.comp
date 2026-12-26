@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Particles: the GPU sparks (vk_sparks.cpp). One invocation per live
+// the GPU sparks (vk_sparks.cpp). One invocation per live
 // spark of a burst. The spark leaves its emitter within a narrow cone around the emitter's direction at about
 // the stage's speed, then flies under gravity with ray queries against the solid world (particle_trace.glsl):
 // it bounces off what it hits and comes to rest when it is too slow. Its head is where it is now, its tail
@@ -95,4 +95,3 @@ void main() {
 
 	WriteCapsule( index * 4u, head, tail, sc.up.w, sc.camera.xyz, sc.right.xyz, sc.up.xyz, color );
 }
-// End of Code Modification - Vulkan Renderer Particles

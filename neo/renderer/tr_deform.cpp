@@ -678,7 +678,6 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 
 		float ang = dir * plane.Normal();
 
-//		ac[i].xyz -= dir * spread * 2;
 		float newLen = -( distFromPlane / ang );
 
 		if ( newLen > 0 && newLen < len ) {
@@ -689,18 +688,11 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 		ac[i].st[1] = 0.5;
 	}
 
-#if 1
 	static glIndex_t	triIndexes[18*3] = {
 		0,4,5,  0,5,6, 0,6,7, 0,7,1, 1,7,8, 1,8,9,
 		15,4,0, 15,0,3, 3,0,1, 3,1,2, 2,1,9, 2,9,10,
 		14,15,3, 14,3,13, 13,3,2, 13,2,12, 12,2,11, 11,2,10
 	};
-#else
-	newTri->numIndexes = 12;
-	static glIndex_t triIndexes[4*3] = {
-		0,1,2, 0,2,3, 0,4,5,0,5,6
-	};
-#endif
 
 	memcpy( newTri->indexes, triIndexes, sizeof( triIndexes ) );
 
@@ -708,6 +700,21 @@ static void R_FlareDeform( drawSurf_t *surf ) {
 }
 
 
+/*
+=====================
+R_SameIndexesTri
+
+For the deforms that only move the vertexes. This srfTriangles_t and all its indexes
+and caches are in frame memory, and will be automatically disposed of
+=====================
+*/
+static srfTriangles_t *R_SameIndexesTri( const srfTriangles_t *tri ) {
+	srfTriangles_t *newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
+	newTri->numVerts = tri->numVerts;
+	newTri->numIndexes = tri->numIndexes;
+	newTri->indexes = tri->indexes;
+	return newTri;
+}
 
 /*
 =====================
@@ -717,18 +724,9 @@ Expands the surface along it's normals by a shader amount
 =====================
 */
 static void R_ExpandDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -749,18 +747,9 @@ Moves the surface along the X axis, mostly just for demoing the deforms
 =====================
 */
 static void  R_MoveDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -783,18 +772,9 @@ Turbulently deforms the XYZ, S, and T values
 =====================
 */
 static void  R_TurbulentDeform( drawSurf_t *surf ) {
+	const srfTriangles_t	*tri = surf->geo;
+	srfTriangles_t	*newTri = R_SameIndexesTri( tri );
 	int		i;
-	const srfTriangles_t	*tri;
-	srfTriangles_t	*newTri;
-
-	tri = surf->geo;
-
-	// this srfTriangles_t and all its indexes and caches are in frame
-	// memory, and will be automatically disposed of
-	newTri = (srfTriangles_t *)R_ClearedFrameAlloc( sizeof( *newTri ) );
-	newTri->numVerts = tri->numVerts;
-	newTri->numIndexes = tri->numIndexes;
-	newTri->indexes = tri->indexes;
 
 	idDrawVert *ac = (idDrawVert *)_alloca16( newTri->numVerts * sizeof( idDrawVert ) );
 
@@ -1050,13 +1030,6 @@ static void R_ParticleDeform( drawSurf_t *surf, bool useArea ) {
 		return;
 	}
 
-#if 0
-	if ( renderEntity->shaderParms[SHADERPARM_PARTICLE_STOPTIME] &&
-		viewDef->renderView.time*0.001 >= renderEntity->shaderParms[SHADERPARM_PARTICLE_STOPTIME] ) {
-		// the entire system has faded out
-		return NULL;
-	}
-#endif
 
 	//
 	// calculate the area of all the triangles

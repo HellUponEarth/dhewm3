@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Monster: moves a monster by what its animation asks for (SetDelta), along walls and up steps.
+
+	A frame:				Evaluate
+	Walls and steps:		SlideMove, StepMove
+	What stopped it:		GetMoveResult
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "Entity.h"
 #include "Actor.h"

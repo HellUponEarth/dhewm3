@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: what the depth of field and god ray passes read
+// what the depth of field and god ray passes read
 // of the view's visibility buffer: its cluster list and instances, to tell the first person weapon apart
 // (it has its own depth range and field of view, so its view distance says nothing about the lens focus).
 #include "scene.glsl"
@@ -18,4 +18,3 @@ bool IsWeaponPixel( uint id ) {
 ivec2 SceneRenderPixel( vec2 u ) {
 	return clamp( ivec2( u * vec2( pc.sceneRect.zw ) ), ivec2( 0 ), pc.sceneRect.zw - 1 );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

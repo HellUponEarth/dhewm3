@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////
 //
 // The blood of framework/fluid/FluidSim.cpp on the graphics card (r_vkBloodFluid 1): moving the drops, their pressure on
 // each other, collisions with the level, doors and bodies, and the surface mesh. framework/fluid/FluidGpu.h explains how
@@ -204,20 +203,11 @@ static uint64_t Fluid_FrameSet( void ) {
 // ---- resources ----
 
 static nvrhi::BufferHandle Fluid_Buffer( const char *name, uint64_t bytes, uint32_t stride, bool writable ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.debugName = name;
-	desc.canHaveUAVs = writable;
-	desc.initialState = writable ? nvrhi::ResourceStates::UnorderedAccess : nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
+	return VK_CreateBuffer( name, bytes, stride, writable, writable ? nvrhi::ResourceStates::UnorderedAccess : nvrhi::ResourceStates::ShaderResource );
 }
 
 static nvrhi::BindingLayoutHandle Fluid_CreateLayout( void ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc desc = VK_LayoutDesc();
 	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( fluidPush_t ) ) );
 	desc.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	for ( int i = 0; i < 5; i++ ) {
@@ -241,14 +231,7 @@ void VK_Fluid_Init( void ) {
 	vkfl.maxVerts = FLUID_FIRST_VERTS;
 	vkfl.layout = Fluid_CreateLayout();
 	for ( int p = 0; p < FP_NUM; p++ ) {
-		const vkShaderBinary_t *bin = VK_FindShaderBinary( shaders[p] );
-		nvrhi::ShaderHandle cs;
-		if ( bin ) {
-			cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-		}
-		if ( cs && vkfl.layout ) {
-			vkfl.pipelines[p] = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( cs ).addBindingLayout( vkfl.layout ) );
-		}
+		vkfl.pipelines[p] = VK_CreateComputePipeline( VK_LoadShader( shaders[p] ), vkfl.layout );
 		if ( !vkfl.pipelines[p] ) {
 			common->Warning( "Vulkan: the pipeline of %s failed, 3D blood stays on the processor", shaders[p] );
 			return;
@@ -290,13 +273,7 @@ static void Fluid_DropBindings( void ) {
 
 static bool Fluid_EnsureBuffers( uint32_t maxDrops ) {
 	if ( !vkfl.params ) {
-		nvrhi::BufferDesc desc;
-		desc.byteSize = sizeof( fluidParams_t );
-		desc.debugName = "blood constants";
-		desc.isConstantBuffer = true;
-		desc.initialState = nvrhi::ResourceStates::ConstantBuffer;
-		desc.keepInitialState = true;
-		vkfl.params = vkr.device->createBuffer( desc );
+		vkfl.params = VK_CreateConstants( "blood constants", sizeof( fluidParams_t ) );
 		vkfl.colliders = Fluid_Buffer( "blood colliders", 64 * 4 * sizeof( fluid::GpuCollider ), sizeof( fluid::GpuCollider ), false );
 		vkfl.buffers[FU_GRID] = Fluid_Buffer( "blood grid", FLUID_GRID * 4 * 4, 4, true );
 		vkfl.buffers[FU_GRID_SUMS] = Fluid_Buffer( "blood grid sums", 256 * 4, 4, true );
@@ -308,23 +285,9 @@ static bool Fluid_EnsureBuffers( uint32_t maxDrops ) {
 		vkfl.buffers[FU_MESH_COUNTS] = Fluid_Buffer( "blood mesh sizes", FLUID_MESH_PLACES * 8, 8, true );
 		vkfl.buffers[FU_MESH_SUMS] = Fluid_Buffer( "blood mesh sums", FLUID_MESH_PLACES / 256 * 8, 8, true );
 		vkfl.buffers[FU_REGIONS] = Fluid_Buffer( "blood regions", fluid::GPU_MAX_REGIONS * sizeof( fluid::GpuRegion ), sizeof( fluid::GpuRegion ), true );
-		nvrhi::BufferDesc args;
-		args.byteSize = 16;
-		args.structStride = 4;
-		args.debugName = "blood bricks to mesh";
-		args.canHaveUAVs = true;
-		args.isDrawIndirectArgs = true;
-		args.initialState = nvrhi::ResourceStates::UnorderedAccess;
-		args.keepInitialState = true;
-		vkfl.buffers[FU_ARGS] = vkr.device->createBuffer( args );
+		vkfl.buffers[FU_ARGS] = VK_CreateIndirectArgs( "blood bricks to mesh", 16, nvrhi::ResourceStates::UnorderedAccess );
 		for ( int i = 0; i < FLUID_READBACKS; i++ ) {
-			nvrhi::BufferDesc read;
-			read.byteSize = FLUID_COUNTERS * 4 + fluid::GPU_MAX_REGIONS * sizeof( fluid::GpuRegion ) + fluid::GPU_MAX_TOUCHES * sizeof( fluid::GpuTouch );
-			read.debugName = "blood readback";
-			read.cpuAccess = nvrhi::CpuAccessMode::Read;
-			read.initialState = nvrhi::ResourceStates::CopyDest;
-			read.keepInitialState = true;
-			vkfl.readbacks[i].buffer = vkr.device->createBuffer( read );
+			vkfl.readbacks[i].buffer = VK_CreateReadback( "blood readback", FLUID_COUNTERS * 4 + fluid::GPU_MAX_REGIONS * sizeof( fluid::GpuRegion ) + fluid::GPU_MAX_TOUCHES * sizeof( fluid::GpuTouch ) );
 			if ( !vkfl.readbacks[i].buffer ) {
 				return false;
 			}
@@ -821,4 +784,3 @@ void VK_Fluid_CopySet( nvrhi::ICommandList *cmd, nvrhi::IBuffer *verts, uint32_t
 	cmd->copyBuffer( verts, firstVert * bytes, set.verts, 0, set.numVerts * bytes );
 	cmd->copyBuffer( indexes, (uint64_t)firstIndex * 4, set.indexes, 0, (uint64_t)set.numIndexes * 4 );
 }
-// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////

@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: builds one HZB mip: every texel is the farthest depth of the
+// builds one HZB mip: every texel is the farthest depth of the
 // texels below it. Mip 0 reads the depth buffer and rounds its size up (2x2 pixels per texel, odd edges
 // clamp). Higher mips round down like the texture's own mip sizes, so they always fit; when the source
 // is odd, the last texel of a row / column also takes the source's last texel, which keeps the pyramid
@@ -39,4 +39,3 @@ void main() {
 	}
 	imageStore( destination, d, vec4( z ) );
 }
-// End of Code Modification - Vulkan Renderer

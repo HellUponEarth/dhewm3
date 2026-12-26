@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	UDP and TCP sockets for Linux, BSD and macOS. win32/win_net.cpp is the same for Windows, change both.
+
+===============================================================================
+*/
+
 #include <signal.h>
 #include <unistd.h>
 #include <fcntl.h>

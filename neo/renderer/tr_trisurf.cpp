@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	srfTriangles_t: memory for triangles, and what is derived from them.
+
+	Memory:					R_AllocStaticTriSurf and the R_AllocStaticTriSurf... functions, R_FreeStaticTriSurf
+	A new model:			R_CleanupTriangles does all steps in the right order
+	Normals and tangents:	R_DeriveTangents
+	Edges for shadows:		R_IdentifySilEdges
+	A model that is posed:	R_BuildDeformInfo, what stays the same for every pose
+
+===============================================================================
+*/
+
 // Code Modification - Carving Thread: before idlib's headers, which redefine names the standard library uses
 #include <mutex>
 
@@ -382,26 +396,10 @@ R_FreeStaticTriSurfVertexCaches
 ==============
 */
 void R_FreeStaticTriSurfVertexCaches( srfTriangles_t *tri ) {
+	// a light interaction surface only references the vertexes of its ambient surface
 	if ( tri->ambientSurface == NULL ) {
-		// this is a real model surface
 		vertexCache.Free( tri->ambientCache );
 		tri->ambientCache = NULL;
-	} else {
-		// this is a light interaction surface that references
-		// a different ambient model surface
-		vertexCache.Free( tri->lightingCache );
-		tri->lightingCache = NULL;
-	}
-	if ( tri->indexCache ) {
-		vertexCache.Free( tri->indexCache );
-		tri->indexCache = NULL;
-	}
-	if ( tri->shadowCache && ( tri->shadowVertexes != NULL || tri->verts != NULL ) ) {
-		// if we don't have tri->shadowVertexes, these are a reference to a
-		// shadowCache on the original surface, which a vertex program
-		// will take care of making unique for each light
-		vertexCache.Free( tri->shadowCache );
-		tri->shadowCache = NULL;
 	}
 }
 
@@ -486,40 +484,6 @@ void R_ReallyFreeStaticTriSurf( srfTriangles_t *tri ) {
 #endif
 
 	srfTrianglesAllocator.Free( tri );
-}
-
-/*
-==============
-R_CheckStaticTriSurfMemory
-==============
-*/
-void R_CheckStaticTriSurfMemory( const srfTriangles_t *tri ) {
-	if ( !tri ) {
-		return;
-	}
-
-	if ( tri->verts != NULL ) {
-		// R_CreateLightTris points tri->verts at the verts of the ambient surface
-		if ( !tri->borrowedVerts ) {
-			const char *error id_attribute((unused)) = triVertexAllocator.CheckMemory( tri->verts );
-			assert( error == NULL );
-		}
-	}
-
-	if ( !tri->deformedSurface ) {
-		if ( tri->indexes != NULL ) {
-			// if a surface is completely inside a light volume R_CreateLightTris points tri->indexes at the indexes of the ambient surface
-			if ( !tri->borrowedIndexes ) {
-				const char *error id_attribute((unused)) = triIndexAllocator.CheckMemory( tri->indexes );
-				assert( error == NULL );
-			}
-		}
-	}
-
-	if ( tri->shadowVertexes != NULL ) {
-		const char *error id_attribute((unused)) = triShadowVertexAllocator.CheckMemory( tri->shadowVertexes );
-		assert( error == NULL );
-	}
 }
 
 /*
@@ -780,12 +744,6 @@ void R_RangeCheckIndexes( const srfTriangles_t *tri ) {
 			common->Error( "R_RangeCheckIndexes: index out of range" );
 		}
 	}
-
-	// this should not be possible unless there are unused verts
-	if ( tri->numVerts > tri->numIndexes ) {
-		// FIXME: find the causes of these
-		// common->Printf( "R_RangeCheckIndexes: tri->numVerts > tri->numIndexes\n" );
-	}
 }
 
 /*
@@ -936,89 +894,11 @@ void R_DeriveFacePlanes( srfTriangles_t *tri ) {
 	}
 	planes = tri->facePlanes;
 
-#if 1
 
 	SIMDProcessor->DeriveTriPlanes( planes, tri->verts, tri->numVerts, tri->indexes, tri->numIndexes );
 
-#else
-
-	for ( int i = 0; i < tri->numIndexes; i+= 3, planes++ ) {
-		int		i1, i2, i3;
-		idVec3	d1, d2, normal;
-		idVec3	*v1, *v2, *v3;
-
-		i1 = tri->indexes[i + 0];
-		i2 = tri->indexes[i + 1];
-		i3 = tri->indexes[i + 2];
-
-		v1 = &tri->verts[i1].xyz;
-		v2 = &tri->verts[i2].xyz;
-		v3 = &tri->verts[i3].xyz;
-
-		d1[0] = v2->x - v1->x;
-		d1[1] = v2->y - v1->y;
-		d1[2] = v2->z - v1->z;
-
-		d2[0] = v3->x - v1->x;
-		d2[1] = v3->y - v1->y;
-		d2[2] = v3->z - v1->z;
-
-		normal[0] = d2.y * d1.z - d2.z * d1.y;
-		normal[1] = d2.z * d1.x - d2.x * d1.z;
-		normal[2] = d2.x * d1.y - d2.y * d1.x;
-
-		float sqrLength, invLength;
-
-		sqrLength = normal.x * normal.x + normal.y * normal.y + normal.z * normal.z;
-		invLength = idMath::RSqrt( sqrLength );
-
-		(*planes)[0] = normal[0] * invLength;
-		(*planes)[1] = normal[1] * invLength;
-		(*planes)[2] = normal[2] * invLength;
-
-		planes->FitThroughPoint( *v1 );
-	}
-
-#endif
 
 	tri->facePlanesCalculated = true;
-}
-
-/*
-=====================
-R_CreateVertexNormals
-
-Averages together the contributions of all faces that are
-used by a vertex, creating drawVert->normal
-=====================
-*/
-void R_CreateVertexNormals( srfTriangles_t *tri ) {
-	int		i, j;
-	const idPlane *planes;
-
-	for ( i = 0 ; i < tri->numVerts ; i++ ) {
-		tri->verts[i].normal.Zero();
-	}
-
-	if ( !tri->facePlanes || !tri->facePlanesCalculated ) {
-		R_DeriveFacePlanes( tri );
-	}
-	if ( !tri->silIndexes ) {
-		R_CreateSilIndexes( tri );
-	}
-	planes = tri->facePlanes;
-	for ( i = 0 ; i < tri->numIndexes ; i += 3, planes++ ) {
-		for ( j = 0 ; j < 3 ; j++ ) {
-			int index = tri->silIndexes[i+j];
-			tri->verts[index].normal += planes->Normal();
-		}
-	}
-
-	// normalize and replicate from silIndexes to all indexes
-	for ( i = 0 ; i < tri->numIndexes ; i++ ) {
-		tri->verts[tri->indexes[i]].normal = tri->verts[tri->silIndexes[i]].normal;
-		tri->verts[tri->indexes[i]].normal.Normalize();
-	}
 }
 
 /*
@@ -1104,9 +984,6 @@ If the surface will not deform, coplanar edges (polygon interiors)
 can never create silhouette plains, and can be omited
 =================
 */
-int	c_coplanarSilEdges;
-int	c_totalSilEdges;
-
 void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	int		i;
 	int		numTris;
@@ -1160,9 +1037,6 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 	// edges, because they are never silhouettes in the conventional sense,
 	// but they are still needed to balance out all the true sil edges
 	// for the shadow algorithm to function
-	int		c_coplanarCulled;
-
-	c_coplanarCulled = 0;
 	if ( omitCoplanarEdges ) {
 		for ( i = 0 ; i < numSilEdges ; i++ ) {
 			int			i1, i2, i3;
@@ -1195,18 +1069,11 @@ void R_IdentifySilEdges( srfTriangles_t *tri, bool omitCoplanarEdges ) {
 			if ( j == 3 ) {
 				// we can cull this sil edge
 				memmove( &silEdges[i], &silEdges[i+1], (numSilEdges-i-1) * sizeof( silEdges[i] ) );
-				c_coplanarCulled++;
 				numSilEdges--;
 				i--;
 			}
 		}
-		if ( c_coplanarCulled ) {
-			c_coplanarSilEdges += c_coplanarCulled;
-//			common->Printf( "%i of %i sil edges coplanar culled\n", c_coplanarCulled,
-//				c_coplanarCulled + numSilEdges );
-		}
 	}
-	c_totalSilEdges += numSilEdges;
 
 	// sort the sil edges based on plane number
 	qsort( silEdges, numSilEdges, sizeof( silEdges[0] ), SilEdgeSort );
@@ -1363,7 +1230,6 @@ static void	R_DeriveFaceTangents( const srfTriangles_t *tri, faceTangents_t *fac
 #endif
 	}
 }
-
 
 
 /*
@@ -1535,23 +1401,6 @@ void R_DeriveTangentsWithoutNormals( srfTriangles_t *tri ) {
 		}
 	}
 
-#if 0
-	// sum up both sides of the mirrored verts
-	// so the S vectors exactly mirror, and the T vectors are equal
-	for ( i = 0 ; i < tri->numMirroredVerts ; i++ ) {
-		idDrawVert	*v1, *v2;
-
-		v1 = &tri->verts[ tri->numVerts - tri->numMirroredVerts + i ];
-		v2 = &tri->verts[ tri->mirroredVerts[i] ];
-
-		v1->tangents[0] -= v2->tangents[0];
-		v1->tangents[1] += v2->tangents[1];
-
-		v2->tangents[0] = vec3_origin - v1->tangents[0];
-		v2->tangents[1] = v1->tangents[1];
-	}
-#endif
-
 
 	// project the summed vectors onto the normal plane
 	// and normalize.  The tangent vectors will not necessarily
@@ -1717,57 +1566,9 @@ void R_DeriveUnsmoothedTangents( srfTriangles_t *tri ) {
 		return;
 	}
 
-#if 1
 
 	SIMDProcessor->DeriveUnsmoothedTangents( tri->verts, tri->dominantTris, tri->numVerts );
 
-#else
-
-	for ( int i = 0 ; i < tri->numVerts ; i++ ) {
-		idVec3		temp;
-		float		d0[5], d1[5];
-		idDrawVert	*a, *b, *c;
-		dominantTri_t	*dt = &tri->dominantTris[i];
-
-		a = tri->verts + i;
-		b = tri->verts + dt->v2;
-		c = tri->verts + dt->v3;
-
-		d0[0] = b->xyz[0] - a->xyz[0];
-		d0[1] = b->xyz[1] - a->xyz[1];
-		d0[2] = b->xyz[2] - a->xyz[2];
-		d0[3] = b->st[0] - a->st[0];
-		d0[4] = b->st[1] - a->st[1];
-
-		d1[0] = c->xyz[0] - a->xyz[0];
-		d1[1] = c->xyz[1] - a->xyz[1];
-		d1[2] = c->xyz[2] - a->xyz[2];
-		d1[3] = c->st[0] - a->st[0];
-		d1[4] = c->st[1] - a->st[1];
-
-		a->normal[0] = dt->normalizationScale[2] * ( d1[1] * d0[2] - d1[2] * d0[1] );
-		a->normal[1] = dt->normalizationScale[2] * ( d1[2] * d0[0] - d1[0] * d0[2] );
-		a->normal[2] = dt->normalizationScale[2] * ( d1[0] * d0[1] - d1[1] * d0[0] );
-
-		a->tangents[0][0] = dt->normalizationScale[0] * ( d0[0] * d1[4] - d0[4] * d1[0] );
-		a->tangents[0][1] = dt->normalizationScale[0] * ( d0[1] * d1[4] - d0[4] * d1[1] );
-		a->tangents[0][2] = dt->normalizationScale[0] * ( d0[2] * d1[4] - d0[4] * d1[2] );
-
-#ifdef DERIVE_UNSMOOTHED_BITANGENT
-		// derive the bitangent for a completely orthogonal axis,
-		// instead of using the texture T vector
-		a->tangents[1][0] = dt->normalizationScale[1] * ( a->normal[2] * a->tangents[0][1] - a->normal[1] * a->tangents[0][2] );
-		a->tangents[1][1] = dt->normalizationScale[1] * ( a->normal[0] * a->tangents[0][2] - a->normal[2] * a->tangents[0][0] );
-		a->tangents[1][2] = dt->normalizationScale[1] * ( a->normal[1] * a->tangents[0][0] - a->normal[0] * a->tangents[0][1] );
-#else
-		// calculate the bitangent from the texture T vector
-		a->tangents[1][0] = dt->normalizationScale[1] * ( d0[3] * d1[0] - d0[0] * d1[3] );
-		a->tangents[1][1] = dt->normalizationScale[1] * ( d0[3] * d1[1] - d0[1] * d1[3] );
-		a->tangents[1][2] = dt->normalizationScale[1] * ( d0[3] * d1[2] - d0[2] * d1[3] );
-#endif
-	}
-
-#endif
 
 	tri->tangentsCalculated = true;
 }
@@ -1805,7 +1606,6 @@ void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStat
 	}
 	planes = tri->facePlanes;
 
-#if 1
 
 	// ok, this is also true if they're not on the stack but from tri->facePlanes
 	// (either way, Mem_FreeA() mustn't free() them)
@@ -1817,99 +1617,6 @@ void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStat
 
 	SIMDProcessor->DeriveTangents( planes, tri->verts, tri->numVerts, tri->indexes, tri->numIndexes );
 
-#else
-
-	for ( i = 0; i < tri->numVerts; i++ ) {
-		tri->verts[i].normal.Zero();
-		tri->verts[i].tangents[0].Zero();
-		tri->verts[i].tangents[1].Zero();
-	}
-
-	for ( i = 0; i < tri->numIndexes; i += 3 ) {
-		// make face tangents
-		float		d0[5], d1[5];
-		idDrawVert	*a, *b, *c;
-		idVec3		temp, normal, tangents[2];
-
-		a = tri->verts + tri->indexes[i + 0];
-		b = tri->verts + tri->indexes[i + 1];
-		c = tri->verts + tri->indexes[i + 2];
-
-		d0[0] = b->xyz[0] - a->xyz[0];
-		d0[1] = b->xyz[1] - a->xyz[1];
-		d0[2] = b->xyz[2] - a->xyz[2];
-		d0[3] = b->st[0] - a->st[0];
-		d0[4] = b->st[1] - a->st[1];
-
-		d1[0] = c->xyz[0] - a->xyz[0];
-		d1[1] = c->xyz[1] - a->xyz[1];
-		d1[2] = c->xyz[2] - a->xyz[2];
-		d1[3] = c->st[0] - a->st[0];
-		d1[4] = c->st[1] - a->st[1];
-
-		// normal
-		temp[0] = d1[1] * d0[2] - d1[2] * d0[1];
-		temp[1] = d1[2] * d0[0] - d1[0] * d0[2];
-		temp[2] = d1[0] * d0[1] - d1[1] * d0[0];
-		VectorNormalizeFast2( temp, normal );
-
-#ifdef USE_INVA
-		float area = d0[3] * d1[4] - d0[4] * d1[3];
-		float inva = area < 0.0f ? -1 : 1;		// was = 1.0f / area;
-
-		temp[0] = (d0[0] * d1[4] - d0[4] * d1[0]) * inva;
-		temp[1] = (d0[1] * d1[4] - d0[4] * d1[1]) * inva;
-		temp[2] = (d0[2] * d1[4] - d0[4] * d1[2]) * inva;
-		VectorNormalizeFast2( temp, tangents[0] );
-
-		temp[0] = (d0[3] * d1[0] - d0[0] * d1[3]) * inva;
-		temp[1] = (d0[3] * d1[1] - d0[1] * d1[3]) * inva;
-		temp[2] = (d0[3] * d1[2] - d0[2] * d1[3]) * inva;
-		VectorNormalizeFast2( temp, tangents[1] );
-#else
-		temp[0] = (d0[0] * d1[4] - d0[4] * d1[0]);
-		temp[1] = (d0[1] * d1[4] - d0[4] * d1[1]);
-		temp[2] = (d0[2] * d1[4] - d0[4] * d1[2]);
-		VectorNormalizeFast2( temp, tangents[0] );
-
-		temp[0] = (d0[3] * d1[0] - d0[0] * d1[3]);
-		temp[1] = (d0[3] * d1[1] - d0[1] * d1[3]);
-		temp[2] = (d0[3] * d1[2] - d0[2] * d1[3]);
-		VectorNormalizeFast2( temp, tangents[1] );
-#endif
-
-		// sum up the tangents and normals for each vertex on this face
-		for ( int j = 0 ; j < 3 ; j++ ) {
-			vert = &tri->verts[tri->indexes[i+j]];
-			vert->normal += normal;
-			vert->tangents[0] += tangents[0];
-			vert->tangents[1] += tangents[1];
-		}
-
-		if ( planes ) {
-			planes->Normal() = normal;
-			planes->FitThroughPoint( a->xyz );
-			planes++;
-		}
-	}
-
-#endif
-
-#if 0
-
-	if ( tri->silIndexes != NULL ) {
-		for ( i = 0; i < tri->numVerts; i++ ) {
-			tri->verts[i].normal.Zero();
-		}
-		for ( i = 0; i < tri->numIndexes; i++ ) {
-			tri->verts[tri->silIndexes[i]].normal += planes[i/3].Normal();
-		}
-		for ( i = 0 ; i < tri->numIndexes ; i++ ) {
-			tri->verts[tri->indexes[i]].normal = tri->verts[tri->silIndexes[i]].normal;
-		}
-	}
-
-#else
 
 	int *dupVerts = tri->dupVerts;
 	idDrawVert *verts = tri->verts;
@@ -1924,99 +1631,19 @@ void R_DeriveTangents( srfTriangles_t *tri, bool allocFacePlanes, bool countStat
 		verts[dupVerts[i*2+1]].normal = verts[dupVerts[i*2+0]].normal;
 	}
 
-#endif
-
-#if 0
-	// sum up both sides of the mirrored verts
-	// so the S vectors exactly mirror, and the T vectors are equal
-	for ( i = 0 ; i < tri->numMirroredVerts ; i++ ) {
-		idDrawVert	*v1, *v2;
-
-		v1 = &tri->verts[ tri->numVerts - tri->numMirroredVerts + i ];
-		v2 = &tri->verts[ tri->mirroredVerts[i] ];
-
-		v1->tangents[0] -= v2->tangents[0];
-		v1->tangents[1] += v2->tangents[1];
-
-		v2->tangents[0] = vec3_origin - v1->tangents[0];
-		v2->tangents[1] = v1->tangents[1];
-	}
-#endif
 
 	// project the summed vectors onto the normal plane
 	// and normalize.  The tangent vectors will not necessarily
 	// be orthogonal to each other, but they will be orthogonal
 	// to the surface normal.
-#if 1
 
 	SIMDProcessor->NormalizeTangents( tri->verts, tri->numVerts );
 
-#else
-
-	for ( i = 0 ; i < tri->numVerts ; i++ ) {
-		idDrawVert *vert = &tri->verts[i];
-
-		VectorNormalizeFast2( vert->normal, vert->normal );
-
-		// project the tangent vectors
-		for ( int j = 0 ; j < 2 ; j++ ) {
-			float d;
-
-			d = vert->tangents[j] * vert->normal;
-			vert->tangents[j] = vert->tangents[j] - d * vert->normal;
-			VectorNormalizeFast2( vert->tangents[j], vert->tangents[j] );
-		}
-	}
-
-#endif
 
 	tri->tangentsCalculated = true;
 	tri->facePlanesCalculated = true;
 
 	Mem_FreeA( planes, planesOnStack );
-}
-
-/*
-=================
-R_RemoveDuplicatedTriangles
-
-silIndexes must have already been calculated
-
-silIndexes are used instead of indexes, because duplicated
-triangles could have different texture coordinates.
-=================
-*/
-void R_RemoveDuplicatedTriangles( srfTriangles_t *tri ) {
-	int		c_removed;
-	int		i, j, r;
-	int		a, b, c;
-
-	c_removed = 0;
-
-	// check for completely duplicated triangles
-	// any rotation of the triangle is still the same, but a mirroring
-	// is considered different
-	for ( i = 0 ; i < tri->numIndexes ; i+=3 ) {
-		for ( r = 0 ; r < 3 ; r++ ) {
-			a = tri->silIndexes[i+r];
-			b = tri->silIndexes[i+(r+1)%3];
-			c = tri->silIndexes[i+(r+2)%3];
-			for ( j = i + 3 ; j < tri->numIndexes ; j+=3 ) {
-				if ( tri->silIndexes[j] == a && tri->silIndexes[j+1] == b && tri->silIndexes[j+2] == c ) {
-					c_removed++;
-					memmove( tri->indexes + j, tri->indexes + j + 3, ( tri->numIndexes - j - 3 ) * sizeof( tri->indexes[0] ) );
-					memmove( tri->silIndexes + j, tri->silIndexes + j + 3, ( tri->numIndexes - j - 3 ) * sizeof( tri->silIndexes[0] ) );
-					tri->numIndexes -= 3;
-					j -= 3;
-				}
-			}
-		}
-	}
-
-	if ( c_removed ) {
-		common->Printf( "removed %i duplicated triangles\n", c_removed );
-	}
-
 }
 
 /*
@@ -2052,32 +1679,6 @@ void R_RemoveDegenerateTriangles( srfTriangles_t *tri ) {
 
 	if ( c_removed ) {
 		common->Printf( "removed %i degenerate triangles\n", c_removed );
-	}
-}
-
-/*
-=================
-R_TestDegenerateTextureSpace
-=================
-*/
-void R_TestDegenerateTextureSpace( srfTriangles_t *tri ) {
-	int		c_degenerate;
-	int		i;
-
-	// check for triangles with a degenerate texture space
-	c_degenerate = 0;
-	for ( i = 0; i < tri->numIndexes; i += 3 ) {
-		const idDrawVert &a = tri->verts[tri->indexes[i+0]];
-		const idDrawVert &b = tri->verts[tri->indexes[i+1]];
-		const idDrawVert &c = tri->verts[tri->indexes[i+2]];
-
-		if ( a.st == b.st || b.st == c.st || c.st == a.st ) {
-			c_degenerate++;
-		}
-	}
-
-	if ( c_degenerate ) {
-//		common->Printf( "%d triangles with a degenerate texture space\n", c_degenerate );
 	}
 }
 
@@ -2245,13 +1846,7 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 
 	R_CreateSilIndexes( tri );
 
-//	R_RemoveDuplicatedTriangles( tri );	// this may remove valid overlapped transparent triangles
-
 	R_RemoveDegenerateTriangles( tri );
-
-	R_TestDegenerateTextureSpace( tri );
-
-//	R_RemoveUnusedVerts( tri );
 
 	if ( identifySilEdges ) {
 		R_IdentifySilEdges( tri, true );	// assume it is non-deformable, and omit coplanar edges
@@ -2259,9 +1854,6 @@ void R_CleanupTriangles( srfTriangles_t *tri, bool createNormals, bool identifyS
 
 	// bust vertexes that share a mirrored edge into separate vertexes
 	R_DuplicateMirroredVertexes( tri );
-
-	// optimize the index order (not working?)
-//	R_OrderIndexes( tri->numIndexes, tri->indexes );
 
 	R_CreateDupVerts( tri );
 
@@ -2313,11 +1905,6 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 	R_RangeCheckIndexes( &tri );
 	R_CreateSilIndexes( &tri );
 
-// should we order the indexes here?
-
-//	R_RemoveDuplicatedTriangles( &tri );
-//	R_RemoveDegenerateTriangles( &tri );
-//	R_RemoveUnusedVerts( &tri );
 	R_IdentifySilEdges( &tri, false );			// we cannot remove coplanar edges, because
 												// they can deform to silhouettes
 
@@ -2359,6 +1946,49 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 	}
 
 	return deform;
+}
+
+/*
+===================
+R_ReferenceDeformInfo
+
+Everything of a posed surface that is the same in every pose. The data is only
+referenced, tri->deformedSurface keeps it from being freed with the surface.
+===================
+*/
+void R_ReferenceDeformInfo( srfTriangles_t *tri, const deformInfo_t *deformInfo ) {
+	tr.pc.c_deformedSurfaces++;
+	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
+	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
+
+	tri->deformedSurface = true;
+
+	tri->numIndexes = deformInfo->numIndexes;
+	tri->indexes = deformInfo->indexes;
+	tri->silIndexes = deformInfo->silIndexes;
+	tri->numMirroredVerts = deformInfo->numMirroredVerts;
+	tri->mirroredVerts = deformInfo->mirroredVerts;
+	tri->numDupVerts = deformInfo->numDupVerts;
+	tri->dupVerts = deformInfo->dupVerts;
+	tri->numSilEdges = deformInfo->numSilEdges;
+	tri->silEdges = deformInfo->silEdges;
+	tri->dominantTris = deformInfo->dominantTris;
+	tri->numVerts = deformInfo->numOutputVerts;
+}
+
+/*
+===================
+R_ReplicateMirroredVerts
+
+The last vertexes are copies of those on a mirror seam. Call it after posing the others.
+===================
+*/
+void R_ReplicateMirroredVerts( srfTriangles_t *tri ) {
+	const int base = tri->numVerts - tri->numMirroredVerts;
+
+	for ( int i = 0; i < tri->numMirroredVerts; i++ ) {
+		tri->verts[base + i] = tri->verts[tri->mirroredVerts[i]];
+	}
 }
 
 /*

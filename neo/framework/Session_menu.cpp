@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The commands that the main menu's .gui files send to the engine.
+
+	New menu command:		add the word to HandleMainMenuCommands and send it from the .gui with: set "cmd" "word"
+	What the menu shows:	SetMainMenuGuiVars
+	In game menu:			HandleInGameCommands. Message boxes: MessageBox
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/AsyncNetwork.h"
@@ -1079,43 +1091,6 @@ void idSessionLocal::HandleMainMenuCommands( const char *menuCommand ) {
 			// filtering PB based on enabled/disabled
 			idAsyncNetwork::client.serverList.ApplyFilter( );
 			SetPbMenuGuiVars();
-			continue;
-		}
-	}
-}
-
-/*
-==============
-idSessionLocal::HandleChatMenuCommands
-
-Executes any commands returned by the gui
-==============
-*/
-void idSessionLocal::HandleChatMenuCommands( const char *menuCommand ) {
-	// execute the command from the menu
-	int i;
-	idCmdArgs args;
-
-	args.TokenizeString( menuCommand, false );
-
-	for ( i = 0; i < args.Argc(); ) {
-		const char *cmd = args.Argv( i++ );
-
-		if ( idStr::Icmp( cmd, "chatactive" ) == 0 ) {
-			//chat.chatMode = CHAT_GLOBAL;
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "chatabort" ) == 0 ) {
-			//chat.chatMode = CHAT_NONE;
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "netready" ) == 0 ) {
-			bool b = cvarSystem->GetCVarBool( "ui_ready" );
-			cvarSystem->SetCVarBool( "ui_ready", !b );
-			continue;
-		}
-		if ( idStr::Icmp( cmd, "netstart" ) == 0 ) {
-			cmdSystem->BufferCommandText( CMD_EXEC_NOW, "netcommand start\n" );
 			continue;
 		}
 	}

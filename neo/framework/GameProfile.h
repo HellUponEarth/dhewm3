@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Game Profiles: Whole file is new.
 #ifndef __GAMEPROFILE_H__
 #define __GAMEPROFILE_H__
 
@@ -119,4 +118,3 @@ void						Com_RegisterEngineExtension( const char *name, int version, void *serv
 void *						Com_GetEngineExtension( const char *name, int version );
 
 #endif /* !__GAMEPROFILE_H__ */
-// End of Code Modification - Game Profiles

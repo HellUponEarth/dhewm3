@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Streaming I/O: Whole file is new. See framework/StreamingIO.cpp.
+// See framework/StreamingIO.cpp.
 
 #ifndef __FRAMEWORK_STREAMINGIO_H__
 #define __FRAMEWORK_STREAMINGIO_H__
@@ -69,11 +69,9 @@ void				StreamIO_Shutdown( void );		// waits for the read in progress, closes al
 int					StreamIO_Read( idFile *file, int offset, int length, void *dest, int priority );
 streamIOStatus_t	StreamIO_Status( int handle );
 void				StreamIO_Release( int handle );	// cancels a queued read, waits for one in progress
-int					StreamIO_Pending( void );		// queued and reading requests
 
 // statistics since StreamIO_Init(): finished reads, their megabytes and the I/O thread's time reading
 void				StreamIO_GetStats( int &reads, double &megabytes, double &readMsec );
 
 #endif /* !__FRAMEWORK_STREAMINGIO_H__ */
 
-// End of Code Modification - Streaming I/O

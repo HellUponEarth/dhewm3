@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Half Resolution Particles: one depth per 2x2 pixels for the half resolution layer. The nearest and
+// one depth per 2x2 pixels for the half resolution layer. The nearest and
 // the farthest of the four take turns in a checkerboard, so thin things in front of smoke and the gaps between them both
 // keep a sample that the composite can pick.
 #extension GL_EXT_samplerless_texture_functions : require
@@ -20,4 +20,3 @@ void main() {
 	bool farthest = ( ( p.x + p.y ) & 1 ) != 0;
 	outDepth = farthest ? max( max( d.x, d.y ), max( d.z, d.w ) ) : min( min( d.x, d.y ), min( d.z, d.w ) );
 }
-// End of Code Modification - Half Resolution Particles

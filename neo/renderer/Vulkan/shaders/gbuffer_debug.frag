@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: r_vkShowGBuffer, the G-buffer drawn over the view:
+// r_vkShowGBuffer, the G-buffer drawn over the view:
 // 1 albedo, 2 normal, 3 specular color, 4 roughness / metalness / occlusion, 5 emissive, 6 motion,
 // 7 VRCS rates (red: half rate in x, green: half rate in y, yellow: 2x2).
 #extension GL_EXT_samplerless_texture_functions : require
@@ -51,4 +51,3 @@ void main() {
 	}
 	outColor = vec4( c, 1.0 );
 }
-// End of Code Modification - Vulkan Renderer Stage 4

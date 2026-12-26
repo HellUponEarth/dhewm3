@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A triangle mesh with its edges, which can be cut by a plane and tested by a ray.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/math/Pluecker.h"
 

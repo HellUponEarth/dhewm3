@@ -120,6 +120,7 @@ public:
 	// End of Code Modification - Carving
 
 protected:
+	void					MatchPose( idEntity *ent, int time, bool setVelocity );
 	idStr					name;				// name of the loaded .af file
 	idPhysics_AF			physicsObj;			// articulated figure physics
 	idEntity *				self;				// entity using the animated model

@@ -47,6 +47,11 @@ altering the original gameplay.
 **Report bugs here:** https://github.com/dhewm/dhewm3/issues
 
 
+# CHANGING THE CODE
+
+[docs/CodeGuide.md](docs/CodeGuide.md) says which file to open for which kind of change.
+
+
 # CHANGES
 
 Compared to the original _DOOM 3_, the changes of _dhewm 3_ worth mentioning are:

@@ -639,7 +639,6 @@ void idAI::Event_LaunchMissile( const idVec3 &org, const idAngles &ang ) {
 	idBounds	projBounds;
 	const idClipModel *projClip;
 	idMat3		axis;
-	float		distance;
 
 	if ( !projectileDef ) {
 		gameLocal.Warning( "%s (%s) doesn't have a projectile specified", name.c_str(), GetEntityDefName() );
@@ -653,23 +652,10 @@ void idAI::Event_LaunchMissile( const idVec3 &org, const idAngles &ang ) {
 	}
 
 	// make sure the projectile starts inside the monster bounding box
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
 	projClip = projectile.GetEntity()->GetPhysics()->GetClipModel();
 	projBounds = projClip->GetBounds().Rotate( projClip->GetAxis() );
 
-	// check if the owner bounds is bigger than the projectile bounds
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projBounds );
 
 	gameLocal.clip.Translation( tr, start, org, projClip, projClip->GetAxis(), MASK_SHOT_RENDERMODEL, this );
 
@@ -1503,7 +1489,6 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 	idMat3	axis;
 	idVec3	start;
 	trace_t	tr;
-	float	distance;
 
 	idActor *enemyEnt = enemy.GetEntity();
 	if ( !AI_ENEMY_VISIBLE || !enemyEnt ) {
@@ -1536,21 +1521,7 @@ void idAI::Event_CanHitEnemyFromAnim( const char *animname ) {
 		CreateProjectileClipModel();
 	}
 
-	// check if the owner bounds is bigger than the projectile bounds
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
-	const idBounds &projBounds = projectileClipModel->GetBounds();
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projectileClipModel->GetBounds() );
 
 	gameLocal.clip.Translation( tr, start, fromPos, projectileClipModel, mat3_identity, MASK_SHOT_RENDERMODEL, this );
 	fromPos = tr.endpos;
@@ -1572,7 +1543,6 @@ void idAI::Event_CanHitEnemyFromJoint( const char *jointname ) {
 	idVec3	muzzle;
 	idMat3	axis;
 	idVec3	start;
-	float	distance;
 
 	idActor *enemyEnt = enemy.GetEntity();
 	if ( !AI_ENEMY_VISIBLE || !enemyEnt ) {
@@ -1601,21 +1571,7 @@ void idAI::Event_CanHitEnemyFromJoint( const char *jointname ) {
 		CreateProjectileClipModel();
 	}
 
-	// check if the owner bounds is bigger than the projectile bounds
-	const idBounds &ownerBounds = physicsObj.GetAbsBounds();
-	const idBounds &projBounds = projectileClipModel->GetBounds();
-	if ( ( ( ownerBounds[1][0] - ownerBounds[0][0] ) > ( projBounds[1][0] - projBounds[0][0] ) ) &&
-		( ( ownerBounds[1][1] - ownerBounds[0][1] ) > ( projBounds[1][1] - projBounds[0][1] ) ) &&
-		( ( ownerBounds[1][2] - ownerBounds[0][2] ) > ( projBounds[1][2] - projBounds[0][2] ) ) ) {
-		if ( (ownerBounds - projBounds).RayIntersection( org, viewAxis[ 0 ], distance ) ) {
-			start = org + distance * viewAxis[ 0 ];
-		} else {
-			start = ownerBounds.GetCenter();
-		}
-	} else {
-		// projectile bounds bigger than the owner bounds, so just start it from the center
-		start = ownerBounds.GetCenter();
-	}
+	start = ProjectileStart( org, projectileClipModel->GetBounds() );
 
 	gameLocal.clip.Translation( tr, start, muzzle, projectileClipModel, mat3_identity, MASK_SHOT_BOUNDINGBOX, this );
 	muzzle = tr.endpos;

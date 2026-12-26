@@ -22,12 +22,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 // See snd_raytrace.h.
 
 #include "sys/platform.h"
 
-#include "sys/sys_sdl.h"
+#include "sys/sdl_threads.h"
 #include "sys/sys_public.h"
 #include "framework/CVarSystem.h"
 #include "framework/DeclManager.h"
@@ -64,30 +63,15 @@ static const int	RT_MAX_CHANGES		= 16;		// a model that changes more often (fall
 static const int	RT_KEEP_UPDATES		= 1200;		// copies nobody needed for a minute are freed
 static const float	RT_MIN_SIZE			= 24.0f;	// Doom units; smaller things don't block sound
 
-#if !defined( ID_DEDICATED ) && ( SDL_VERSION_ATLEAST( 3, 0, 0 ) || SDL_VERSION_ATLEAST( 2, 0, 9 ) )
+#if !defined( ID_DEDICATED ) && ID_SDL_THREADS
 	#define RT_HAVE_THREADS 1
 #else
 	#define RT_HAVE_THREADS 0
 #endif
 
 #if RT_HAVE_THREADS
-#if SDL_VERSION_ATLEAST( 3, 0, 0 )
-typedef SDL_Mutex		rtMutex_t;
-typedef SDL_Condition	rtCond_t;
-#define RtCondCreate	SDL_CreateCondition
-#define RtCondDestroy	SDL_DestroyCondition
-#define RtCondWait		SDL_WaitCondition
-#define RtCondBroadcast	SDL_BroadcastCondition
-#else
-typedef SDL_mutex		rtMutex_t;
-typedef SDL_cond		rtCond_t;
-#define RtCondCreate	SDL_CreateCond
-#define RtCondDestroy	SDL_DestroyCond
-#define RtCondWait		SDL_CondWait
-#define RtCondBroadcast	SDL_CondBroadcast
-#endif
-#define RT_LOCK()		SDL_LockMutex( (rtMutex_t *)lock )
-#define RT_UNLOCK()		SDL_UnlockMutex( (rtMutex_t *)lock )
+#define RT_LOCK()		SDL_LockMutex( (sdlMutex_t *)lock )
+#define RT_UNLOCK()		SDL_UnlockMutex( (sdlMutex_t *)lock )
 #endif
 
 /*
@@ -132,8 +116,8 @@ void idSoundTracer::StartThread( void ) {
 	quit = busy = false;
 #if RT_HAVE_THREADS
 	lock = SDL_CreateMutex();
-	wake = RtCondCreate();
-	done = RtCondCreate();
+	wake = SdlCondCreate();
+	done = SdlCondCreate();
 	if ( lock && wake && done ) {
 		thread = SDL_CreateThread( ThreadMain, "soundTracer", this );
 	}
@@ -152,19 +136,19 @@ void idSoundTracer::StopThread( void ) {
 	if ( thread ) {
 		RT_LOCK();
 		quit = true;
-		RtCondBroadcast( (rtCond_t *)wake );
+		SdlCondBroadcast( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		SDL_WaitThread( (SDL_Thread *)thread, NULL );
 		thread = NULL;
 	}
 	if ( wake ) {
-		RtCondDestroy( (rtCond_t *)wake );
+		SdlCondDestroy( (sdlCond_t *)wake );
 	}
 	if ( done ) {
-		RtCondDestroy( (rtCond_t *)done );
+		SdlCondDestroy( (sdlCond_t *)done );
 	}
 	if ( lock ) {
-		SDL_DestroyMutex( (rtMutex_t *)lock );
+		SDL_DestroyMutex( (sdlMutex_t *)lock );
 	}
 	lock = wake = done = NULL;
 	busy = false;
@@ -174,21 +158,21 @@ void idSoundTracer::StopThread( void ) {
 int idSoundTracer::ThreadMain( void *data ) {
 #if RT_HAVE_THREADS
 	idSoundTracer *self = (idSoundTracer *)data;
-	SDL_LockMutex( (rtMutex_t *)self->lock );
+	SDL_LockMutex( (sdlMutex_t *)self->lock );
 	while ( 1 ) {
 		while ( !self->busy && !self->quit ) {
-			RtCondWait( (rtCond_t *)self->wake, (rtMutex_t *)self->lock );
+			SdlCondWait( (sdlCond_t *)self->wake, (sdlMutex_t *)self->lock );
 		}
 		if ( self->quit ) {
 			break;
 		}
-		SDL_UnlockMutex( (rtMutex_t *)self->lock );
+		SDL_UnlockMutex( (sdlMutex_t *)self->lock );
 		self->RunUpdate();
-		SDL_LockMutex( (rtMutex_t *)self->lock );
+		SDL_LockMutex( (sdlMutex_t *)self->lock );
 		self->busy = false;
-		RtCondBroadcast( (rtCond_t *)self->done );
+		SdlCondBroadcast( (sdlCond_t *)self->done );
 	}
-	SDL_UnlockMutex( (rtMutex_t *)self->lock );
+	SDL_UnlockMutex( (sdlMutex_t *)self->lock );
 #endif
 	return 0;
 }
@@ -210,7 +194,7 @@ void idSoundTracer::WaitUntilIdle( void ) {
 	if ( thread ) {
 		RT_LOCK();
 		while ( busy ) {
-			RtCondWait( (rtCond_t *)done, (rtMutex_t *)lock );
+			SdlCondWait( (sdlCond_t *)done, (sdlMutex_t *)lock );
 		}
 		RT_UNLOCK();
 	}
@@ -669,7 +653,7 @@ void idSoundTracer::StartUpdate( idSoundWorldLocal *world ) {
 	if ( thread ) {
 		RT_LOCK();
 		busy = true;
-		RtCondBroadcast( (rtCond_t *)wake );
+		SdlCondBroadcast( (sdlCond_t *)wake );
 		RT_UNLOCK();
 		return;
 	}
@@ -930,4 +914,3 @@ void idSoundTracer::FreeAL( void ) {
 	effectSet = false;
 }
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////

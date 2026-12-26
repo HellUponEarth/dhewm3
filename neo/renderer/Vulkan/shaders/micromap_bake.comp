@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Opacity Micromaps: for every small part of a grate's or fence's triangles, whether the picture is
+// for every small part of a grate's or fence's triangles, whether the picture is
 // solid there, a hole, or has an edge running through it (vk_micromap.cpp). The answer must never be wrong for the
 // first two, because rays don't look at the picture again: a part only counts as solid or as a hole when the filtered
 // picture is on the same side of the alpha test everywhere in it.
@@ -28,7 +28,7 @@ layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
 layout( std430, set = 0, binding = 384 ) writeonly buffer States { uint states[]; };
 layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 
-#include "vertex_format.glsl"	// Code Modification - Packed Vertexes
+#include "vertex_format.glsl"
 const uint STATE_HOLE = 0u, STATE_SOLID = 1u, STATE_UNKNOWN = 3u;	// VkOpacityMicromapSpecialIndexEXT's order
 const int MAX_SAMPLES = 24;		// a larger part has an edge in it anyway
 const float MARGIN = 1.0 / 64.0;	// the hardware's filter weights have few bits
@@ -96,4 +96,3 @@ void main() {
 	}
 	states[word] = result;
 }
-// End of Code Modification - Opacity Micromaps

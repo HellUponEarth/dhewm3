@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The console commands of the map compilers: dmap, runAAS, renderbump, roq.
+
+===============================================================================
+*/
+
 #ifndef __COMPILER_PUBLIC_H__
 #define __COMPILER_PUBLIC_H__
 

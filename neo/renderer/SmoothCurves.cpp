@@ -30,7 +30,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "renderer/Model.h"
 #include "renderer/tr_local.h"
 
-// Code Modification - Smooth Curves: see SmoothCurves.h
+// see SmoothCurves.h
 
 idCVar r_smoothCurves( "r_smoothCurves", "3", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "how often the facets of curved level surfaces such as pipes are halved, 0 = original facets, used when a level loads", 0, 4 );
 
@@ -420,4 +420,3 @@ void R_SmoothCurves( idRenderModel *model ) {
 		memcpy( tri->indexes, surf.indexes.data(), tri->numIndexes * sizeof( tri->indexes[0] ) );
 	}
 }
-// End of Code Modification - Smooth Curves

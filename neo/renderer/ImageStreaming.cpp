@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Texture Streaming: Whole file is new.
 //
 // Texture streaming for images loaded from the image cache (imagecache/*.dds, Image_load.cpp). The
 // remaster mod's upscaled textures need about 12 GB of video memory when every level is resident; most of

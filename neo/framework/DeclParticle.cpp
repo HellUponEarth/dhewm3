@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	.prt files: a particle system is a list of idParticleStage, each with its own shape, speed, colour and material.
+
+	Where a particle is at a time:	ParticleOrigin, ParticleVerts
+	New stage key:					ParseParticleStage, WriteStage
+	Who draws them:					renderer/Model_prt.cpp for models, game/SmokeParticles.cpp for smoke
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/DrawVert.h"
 #include "framework/File.h"
@@ -1359,51 +1371,6 @@ int idParticleStage::CreateParticle( particleGen_t *g, idDrawVert *verts ) const
 	}
 
 	return numVerts * 2;
-}
-
-/*
-==================
-idParticleStage::GetCustomPathName
-==================
-*/
-const char* idParticleStage::GetCustomPathName() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].name;
-}
-
-/*
-==================
-idParticleStage::GetCustomPathDesc
-==================
-*/
-const char* idParticleStage::GetCustomPathDesc() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].desc;
-}
-
-/*
-==================
-idParticleStage::NumCustomPathParms
-==================
-*/
-int idParticleStage::NumCustomPathParms() {
-	int index = ( customPathType < CustomParticleCount ) ? customPathType : 0;
-	return ParticleCustomDesc[index].count;
-}
-
-/*
-==================
-idParticleStage::SetCustomPathType
-==================
-*/
-void idParticleStage::SetCustomPathType( const char *p ) {
-	customPathType = PPATH_STANDARD;
-	for ( int i = 0; i < CustomParticleCount; i ++ ) {
-		if ( idStr::Icmp( p, ParticleCustomDesc[i].name ) == 0 ) {
-			customPathType = static_cast<prtCustomPth_t>( i );
-			break;
-		}
-	}
 }
 
 /*

@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Shadow volumes. The game draws ray traced shadows; the volumes are still made by dmap, which writes them for the lights
+	of a level (tools/compilers/dmap/shadowopt3.cpp).
+
+	One volume:				R_CreateShadowVolume, for each side of the light R_CreateShadowVolumeInFrustum
+	Used by every light:	R_MakeShadowFrustums, the sides of the light
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "renderer/tr_local.h"
@@ -73,7 +85,6 @@ If you have questions concerning this license or the applicable additional terms
   need to be clipped.
 
 
-
   USING THE STENCIL BUFFER FOR SHADOWING
 
   basic triangle property
@@ -110,7 +121,6 @@ If a high order bit is clear, the point is outside the plane (definately negativ
 
 #define TRIANGLE_CULLED(p1,p2,p3) ( pointCull[p1] & pointCull[p2] & pointCull[p3] & 0x3f )
 
-//#define TRIANGLE_CLIPPED(p1,p2,p3) ( ( pointCull[p1] | pointCull[p2] | pointCull[p3] ) & 0xfc0 )
 #define TRIANGLE_CLIPPED(p1,p2,p3) ( ( ( pointCull[p1] & pointCull[p2] & pointCull[p3] ) & 0xfc0 ) != 0xfc0 )
 
 // an edge that is on the plane is NOT culled
@@ -119,10 +129,8 @@ If a high order bit is clear, the point is outside the plane (definately negativ
 #define EDGE_CLIPPED(p1,p2) ( ( pointCull[p1] & pointCull[p2] & 0xfc0 ) != 0xfc0 )
 
 // a point that is on the plane is NOT culled
-//#define	POINT_CULLED(p1) ( ( pointCull[p1] ^ 0xfc0 ) & 0xfc0 )
 #define	POINT_CULLED(p1) ( ( pointCull[p1] & 0xfc0 ) != 0xfc0 )
 
-//#define	LIGHT_CLIP_EPSILON	0.001f
 #define	LIGHT_CLIP_EPSILON		0.1f
 
 #define	MAX_CLIP_SIL_EDGES		2048
@@ -306,7 +314,6 @@ static void R_ProjectPointsToFarPlane( const idRenderEntityLocal *ent, const idR
 	R_GlobalPointToLocal( ent->modelMatrix, light->globalLightOrigin, lv );
 	R_LightProjectionMatrix( lv, lightPlaneLocal, mat );
 
-#if 1
 	// make a projected copy of the even verts into the odd spots
 	in = &shadowVerts[firstShadowVert];
 	for ( i = firstShadowVert ; i < numShadowVerts ; i+= 2, in += 2 ) {
@@ -326,22 +333,7 @@ static void R_ProjectPointsToFarPlane( const idRenderEntityLocal *ent, const idR
 		in[1].z = ( in->ToVec3() * mat[2].ToVec3() + mat[2][3] ) * oow;
 		in[1].w = 1;
 	}
-
-#else
-	// messing with W seems to cause some depth precision problems
-
-	// make a projected copy of the even verts into the odd spots
-	in = &shadowVerts[firstShadowVert];
-	for ( i = firstShadowVert ; i < numShadowVerts ; i+= 2, in += 2 ) {
-		in[0].w = 1;
-		in[1].x = *in * mat[0].ToVec3() + mat[0][3];
-		in[1].y = *in * mat[1].ToVec3() + mat[1][3];
-		in[1].z = *in * mat[2].ToVec3() + mat[2][3];
-		in[1].w = *in * mat[3].ToVec3() + mat[3][3];
-	}
-#endif
 }
-
 
 
 #define	MAX_CLIPPED_POINTS	20
@@ -570,11 +562,6 @@ static bool R_ClipLineToLight(	const idVec3 &a, const idVec3 &b, const idPlane f
 			clip = p2.ToFloatPtr();
 		}
 
-#if 0
-		if ( idMath::Fabs(d1 - d2) < 0.001 ) {
-			d2 = d1 - 0.1;
-		}
-#endif
 
 		f = d1 / ( d1 - d2 );
 		clip[0] = p1[0] + f * ( p2[0] - p1[0] );
@@ -924,10 +911,6 @@ static void R_CreateShadowVolumeInFrustum( const idRenderEntityLocal *ent,
 	if ( callOptimizer ) {
 		optimizedShadow_t opt;
 
-		// project all of the vertexes to the shadow plane, generating
-		// an equal number of back vertexes
-//		R_ProjectPointsToFarPlane( ent, light, farPlane, firstShadowVert, numShadowVerts );
-
 		opt = SuperOptimizeOccluders( shadowVerts, shadowIndexes + firstShadowIndex, numCapIndexes, farPlane, lightOrigin );
 
 		// pull off the non-optimized data
@@ -1032,38 +1015,6 @@ void R_MakeShadowFrustums( idRenderLightLocal *light ) {
 	int		i, j;
 
 	if ( light->parms.pointLight ) {
-#if 0
-		idVec3	adjustedRadius;
-
-		// increase the light radius to cover any origin offsets.
-		// this will cause some shadows to extend out of the exact light
-		// volume, but is simpler than adjusting all the frustums
-		adjustedRadius[0] = light->parms.lightRadius[0] + idMath::Fabs( light->parms.lightCenter[0] );
-		adjustedRadius[1] = light->parms.lightRadius[1] + idMath::Fabs( light->parms.lightCenter[1] );
-		adjustedRadius[2] = light->parms.lightRadius[2] + idMath::Fabs( light->parms.lightCenter[2] );
-
-		light->numShadowFrustums = 0;
-		// a point light has to project against six planes
-		for ( i = 0 ; i < 6 ; i++ ) {
-			shadowFrustum_t	*frust = &light->shadowFrustums[ light->numShadowFrustums ];
-
-			frust->numPlanes = 6;
-			frust->makeClippedPlanes = false;
-			for ( j = 0 ; j < 6 ; j++ ) {
-				idPlane &plane = frust->planes[j];
-				plane[0] = pointLightFrustums[i][j][0] / adjustedRadius[0];
-				plane[1] = pointLightFrustums[i][j][1] / adjustedRadius[1];
-				plane[2] = pointLightFrustums[i][j][2] / adjustedRadius[2];
-				plane.Normalize();
-				plane[3] = -( plane.Normal() * light->globalLightOrigin );
-				if ( j == 5 ) {
-					plane[3] += adjustedRadius[i>>1];
-				}
-			}
-
-			light->numShadowFrustums++;
-		}
-#else
 		// exact projection,taking into account asymetric frustums when
 		// globalLightOrigin isn't centered
 
@@ -1158,7 +1109,6 @@ void R_MakeShadowFrustums( idRenderLightLocal *light ) {
 			light->numShadowFrustums++;
 		}
 
-#endif
 		return;
 	}
 
@@ -1238,18 +1188,6 @@ srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 	}
 
 	tr.pc.c_createShadowVolumes++;
-
-
-	// use the fast infinite projection in dynamic situations, which
-	// trades somewhat more overdraw and no cap optimizations for
-	// a very simple generation process
-	if ( optimize == SG_DYNAMIC && r_useTurboShadow.GetBool() ) {
-		if ( tr.backEndRendererHasVertexPrograms && r_useShadowVertexProgram.GetBool() ) {
-			return R_CreateVertexProgramTurboShadowVolume( ent, tri, light, cullInfo );
-		} else {
-			return R_CreateTurboShadowVolume( ent, tri, light, cullInfo );
-		}
-	}
 
 	R_CalcInteractionFacing( ent, tri, light, cullInfo );
 

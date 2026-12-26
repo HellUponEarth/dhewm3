@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: the circle of confusion of the depth of field
+// the circle of confusion of the depth of field
 // passes (post_dof_*.comp). Signed, in output pixels: negative in front of the focus, positive behind it.
 // A thin lens's blur grows with |d - F| / d, the share of the way between the focus and the surface: twice
 // the focus distance (or half of it) gives the largest blur at strength 1. Inside the in focus range around
@@ -30,4 +30,3 @@ float CircleOfConfusion( ivec2 r ) {
 	float coc = clamp( 2.0 * pc.dof.w * delta / w, 0.0, 1.0 ) * pc.dof2.x;
 	return w < f ? -coc : coc;
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

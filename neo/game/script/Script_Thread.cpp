@@ -26,6 +26,18 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	A script thread, and the functions of "sys." that belong to no entity.
+
+	New sys function:		an idEventDef at the top, an EVENT line, the Event_ function, and its name in
+							script/doom_events.script
+	Waiting:				WaitMS, WaitFrame, Event_WaitFor
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "game/gamesys/SysCvar.h"
@@ -503,7 +515,6 @@ void idThread::ListThreads_f( const idCmdArgs &args ) {
 
 	n = threadList.Num();
 	for( i = 0; i < n; i++ ) {
-		//threadList[ i ]->DisplayInfo();
 		gameLocal.Printf( "%3i: %-20s : %s(%d)\n", threadList[ i ]->threadNum, threadList[ i ]->threadName.c_str(), threadList[ i ]->interpreter.CurrentFile(), threadList[ i ]->interpreter.CurrentLine() );
 	}
 	gameLocal.Printf( "%d active threads\n\n", n );

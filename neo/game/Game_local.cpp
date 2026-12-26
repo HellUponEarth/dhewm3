@@ -26,6 +26,21 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idGameLocal, the game as the engine sees it: starting and ending a map, spawning entities, one tic, and the lists of
+	all entities.
+
+	One tic:				idGameLocal::RunFrame
+	Map start:				InitFromNewMap, MapPopulate, SpawnMapEntities. Savegame: InitFromSaveGame, SaveGame
+	Spawning from code:		SpawnEntityDef, SpawnEntityType
+	Explosions:				RadiusDamage, RadiusPush
+	New manager of ours:	clear it in MapShutdown and MapClear, run it in RunFrame, save it in SaveGame
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "idlib/Timer.h"
@@ -2422,7 +2437,6 @@ gameReturn_t idGameLocal::RunFrame( const usercmd_t *clientCmds ) {
 					c++;
 				}
 			}
-			//assert( numEntitiesToDeactivate == c );
 			numEntitiesToDeactivate = 0;
 		}
 
@@ -2981,55 +2995,6 @@ void idGameLocal::SetAASAreaState( const idBounds &bounds, const int areaContent
 
 	for( i = 0; i < aasList.Num(); i++ ) {
 		aasList[ i ]->SetAreaState( bounds, areaContents, closed );
-	}
-}
-
-/*
-==================
-idGameLocal::AddAASObstacle
-==================
-*/
-aasHandle_t idGameLocal::AddAASObstacle( const idBounds &bounds ) {
-	int i;
-	aasHandle_t obstacle;
-	aasHandle_t check id_attribute((unused));
-
-	if ( !aasList.Num() ) {
-		return -1;
-	}
-
-	obstacle = aasList[ 0 ]->AddObstacle( bounds );
-	for( i = 1; i < aasList.Num(); i++ ) {
-		check = aasList[ i ]->AddObstacle( bounds );
-		assert( check == obstacle );
-	}
-
-	return obstacle;
-}
-
-/*
-==================
-idGameLocal::RemoveAASObstacle
-==================
-*/
-void idGameLocal::RemoveAASObstacle( const aasHandle_t handle ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveObstacle( handle );
-	}
-}
-
-/*
-==================
-idGameLocal::RemoveAllAASObstacles
-==================
-*/
-void idGameLocal::RemoveAllAASObstacles( void ) {
-	int i;
-
-	for( i = 0; i < aasList.Num(); i++ ) {
-		aasList[ i ]->RemoveAllObstacles();
 	}
 }
 

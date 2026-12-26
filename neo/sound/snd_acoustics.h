@@ -31,7 +31,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "idlib/math/Matrix.h"
 #include "idlib/bv/Bounds.h"
 
-// Code Modification - Ray Traced Sound ////////////////////////////////////////////////////////////////
 /*
 ===============================================================================
 
@@ -214,6 +213,5 @@ public:
 	idAcousticArray<acousticBounce_t>	bounces;
 };
 
-// End of Code Modification - Ray Traced Sound /////////////////////////////////////////////////////////
 
 #endif /* !__SND_ACOUSTICS_H__ */

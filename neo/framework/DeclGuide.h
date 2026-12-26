@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: Whole file is new.
 #ifndef __DECLGUIDE_H__
 #define __DECLGUIDE_H__
 
@@ -71,4 +70,3 @@ bool	DeclGuide_ExpandCall( idLexer &src, idStr &body );
 bool	DeclGuide_ExpandInline( idStr &text, const char *sourceName );
 
 #endif /* !__DECLGUIDE_H__ */
-// End of Code Modification - Quake 4 Support

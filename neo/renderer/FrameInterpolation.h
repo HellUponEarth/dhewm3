@@ -1,4 +1,3 @@
-// Code Modification - Uncapped Frame Rate: Whole file is new.
 //
 // Frames between the game's tics (com_uncapFPS). The game logic keeps running at 60 tics a second, which every
 // script, animation and physics constant of the game is built on. With com_uncapFPS the session draws as many
@@ -34,4 +33,3 @@ const renderEntity_s *R_Interp_Pose( idRenderEntityLocal *def, renderEntity_s &c
 void	R_Interp_FreePose( idRenderEntityLocal *def );
 
 #endif /* !__FRAMEINTERPOLATION_H__ */
-// End of Code Modification - Uncapped Frame Rate

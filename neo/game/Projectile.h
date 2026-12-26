@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idProjectile flies, idGuidedProjectile follows, idBFGProjectile is the BFG's ball, idDebris is what falls off.
+	Speed, damage, fuse and effects all come from the def, look there before the code.
+
+===============================================================================
+*/
+
 #ifndef __GAME_PROJECTILE_H__
 #define __GAME_PROJECTILE_H__
 
@@ -220,6 +229,8 @@ private:
 	idList<beamTarget_t>	beamTargets;
 	renderEntity_t			secondModel;
 	qhandle_t				secondModelDefHandle;
+
+	bool					InitSecondModel( void );
 	int						nextDamageTime;
 	idStr					damageFreq;
 

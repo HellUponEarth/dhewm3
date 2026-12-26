@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: Sim::MeshBrick, one work group per brick of 8 x 8 x 8 cells. Surface nets: one
+// Sim::MeshBrick, one work group per brick of 8 x 8 x 8 cells. Surface nets: one
 // vertex per cell the surface passes through, one quad per crossed edge.
 #include "fluid_common.glsl"
 #include "vertex_format.glsl"
@@ -321,4 +321,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - GPU Blood Fluid

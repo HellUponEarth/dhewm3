@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: denoiser, temporal accumulation. The diffuse illumination
+// denoiser, temporal accumulation. The diffuse illumination
 // and the specular radiance of the path tracer are blended with last frame's filtered result reprojected
 // by the motion vectors (bilinear, each tap checked for the same surface), with a per pixel history
 // length: 1 / length of the new frame up to pt.denoise2.x frames, never less than pt.denoise.x (diffuse)
@@ -72,7 +72,7 @@ void main() {
 			hl += texelFetch( histLength, q, 0 ).r * w;
 			weightSum += w;
 		}
-		// Code Modification - Alpha Textures: the camera's sub pixel jitter moves the edges of fences and grates by a pixel
+		// the camera's sub pixel jitter moves the edges of fences and grates by a pixel
 		// every frame, so their last result is often one pixel further out. Only pixels that found
 		// nothing pay for the search.
 		if ( weightSum <= 0.01 ) {
@@ -96,7 +96,6 @@ void main() {
 				weightSum += 1.0;
 			}
 		}
-		// End of Code Modification - Alpha Textures
 	}
 	bool valid = weightSum > 0.01;
 	float len = 1.0;
@@ -141,4 +140,3 @@ void main() {
 	imageStore( outMoments, pixel, moments );
 	imageStore( outLength, pixel, vec4( len ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 10

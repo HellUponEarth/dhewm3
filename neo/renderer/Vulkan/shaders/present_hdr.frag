@@ -1,7 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
-// Code Modification - HDR Output: the window framebuffer to an HDR monitor (r_vkHDROutput). Everything up to paper white
+// the window framebuffer to an HDR monitor (r_vkHDROutput). Everything up to paper white
 // looks as on a normal monitor, so the darkness stays. Only what the tone curve had to squeeze under white gets its
 // brightness back: lamps, sparks, fire, highlights. The window framebuffer has 8 bits and carries the HUD, which must
 // not blaze, so the squeezed part comes from the tone mapped 3D view and only where nothing was drawn over it.
@@ -54,4 +54,3 @@ void main() {
 	}
 	outColor = vec4( HdrEncode( nits, pc.gamma.w ), 1.0 );
 }
-// End of Code Modification - HDR Output

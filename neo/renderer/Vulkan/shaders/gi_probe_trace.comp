@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: the probe rays of the irradiance volume cascade updated this
+// the probe rays of the irradiance volume cascade updated this
 // frame. One workgroup per probe, one invocation per ray (spherical Fibonacci directions with a random
 // rotation per frame). A front facing hit registers its surface in the world radiance cache (shaded by the
 // next pass); the ray record keeps the cache entry and the hit distance (negative: a back face, which
@@ -20,7 +20,7 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 #include "rt_shadow.glsl"
 #include "gi_trace.glsl"
 
-layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };	// Code Modification - Lumen GI
+layout( std430, set = 0, binding = 22 ) readonly buffer ProbeStates { ivec4 probeStates[]; };
 layout( std430, set = 0, binding = 389 ) writeonly buffer ProbeRays { uvec4 probeRays[]; };
 
 vec3 SphericalFibonacci( uint i, uint n ) {
@@ -44,7 +44,6 @@ void main() {
 	}
 	ivec3 coord = gc.probeOrigin[cascade].xyz + ivec3( local % GI_PROBES, ( local / GI_PROBES ) % GI_PROBES, local / ( GI_PROBES * GI_PROBES ) );
 	vec3 origin = ProbePosition( cascade, coord );
-	// Code Modification - Lumen GI
 	ivec4 state = probeStates[ProbeSlot( cascade, coord )];
 	if ( VolumeProbeRests( cascade, coord, state ) ) {
 		return;
@@ -52,13 +51,12 @@ void main() {
 	if ( state.xyz == coord ) {
 		origin += ProbeOffset( cascade, state.w );
 	}
-	// End of Code Modification - Lumen GI
 	vec3 dir = ProbeRayDirection( ray );
 	float maxDist = gc.probeParams2.y;
 
 	uint record = ProbeSlot( cascade, coord ) * 64u + ray;
 	SceneHit hit;
-	SceneHitSource source;	// Code Modification - Late Textures
+	SceneHitSource source;
 	if ( !TraceSceneSurface( origin, dir, maxDist, hit, source ) ) {
 		probeRays[record] = uvec4( ~0u, floatBitsToUint( maxDist ), 0u, 0u );
 		return;
@@ -70,4 +68,3 @@ void main() {
 	uint index = CacheForHit( source, dir, hit );
 	probeRays[record] = uvec4( index, floatBitsToUint( hit.t ), packHalf2x16( hit.emissive.rg ), packHalf2x16( vec2( hit.emissive.b, 0.0 ) ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 7

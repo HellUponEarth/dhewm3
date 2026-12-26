@@ -22,7 +22,16 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Slow Frame Log: see FrameTimes.h
+/*
+===============================================================================
+
+	Where the time of a frame goes, see FrameTimes.h. When the game gets slower than com_slowLogFps, SlowLog_Frame writes a
+	block that starts with "slow:" to the log.
+
+	New step to measure:	a value in renderStep_t, its name in RenderStep_Name, and idStepWatch::Step where it ends
+
+===============================================================================
+*/
 
 #include <atomic>
 
@@ -234,4 +243,3 @@ void SlowLog_Frame( void ) {
 		measuring = true;
 	}
 }
-// End of Code Modification - Slow Frame Log

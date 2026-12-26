@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 9: bloom, dual Kawase downsample (Bjorge, SIGGRAPH 2015).
+// bloom, dual Kawase downsample (Bjorge, SIGGRAPH 2015).
 // Level 0 reads the image at output resolution, applies the exposure and the soft threshold, and writes
 // half resolution; every further level halves again. Five taps: the center and four diagonal ones a
 // source texel away.
@@ -48,4 +48,3 @@ void main() {
 	}
 	imageStore( dest, p, vec4( max( c, vec3( 0.0 ) ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 9

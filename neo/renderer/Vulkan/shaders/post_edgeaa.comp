@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: post-process edge anti-aliasing on the tone
+// post-process edge anti-aliasing on the tone
 // mapped image (r_vkEdgeAA), for when the temporal AA is off or leaves stair steps (sub pixel motion,
 // GUI surfaces in the world). Luma edges are found in the 3x3 neighborhood; the edge's orientation picks
 // the side to blend with; a search along the edge in both directions finds where it ends, and the pixel's
@@ -124,4 +124,3 @@ void main() {
 	vec2 samplePos = center + ( horizontal ? vec2( 0.0, offset * stepLength ) : vec2( offset * stepLength, 0.0 ) );
 	imageStore( aaOut, p, vec4( SampleColor( samplePos ), 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

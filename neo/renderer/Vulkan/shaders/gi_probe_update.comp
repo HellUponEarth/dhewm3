@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7: blends this frame's probe rays into the irradiance volume
+// blends this frame's probe rays into the irradiance volume
 // cascade updated this frame. One workgroup per probe, one invocation per texel of its 10x10 tiles (the
 // border texels compute the interior texel they mirror, so bilinear sampling never leaves the tile).
 // Irradiance: cosine weighted average of the rays' radiance (from the radiance cache); visibility: mean
@@ -25,10 +25,9 @@ shared vec3 rayDir[64];
 shared vec3 rayRadiance[64];
 shared float rayDistance[64];
 shared uint backFaces;
-// Code Modification - Lumen GI: the finished interior texels, for the border to copy
+// the finished interior texels, for the border to copy
 shared vec3 texelIrradiance[64];
 shared vec2 texelMoments[64];
-// End of Code Modification - Lumen GI
 
 vec3 SphericalFibonacci( uint i, uint n ) {
 	float phi = 6.28318531 * fract( float( i ) * 0.61803398875 );
@@ -57,12 +56,10 @@ void main() {
 	uint local = gl_WorkGroupID.x;
 	ivec3 coord = gc.probeOrigin[cascade].xyz + ivec3( local % GI_PROBES, ( local / GI_PROBES ) % GI_PROBES, local / ( GI_PROBES * GI_PROBES ) );
 	uint slot = ProbeSlot( cascade, coord );
-	// Code Modification - Lumen GI
 	ivec4 state = probeStates[slot];
 	if ( VolumeProbeRests( cascade, coord, state ) ) {
 		return;
 	}
-	// End of Code Modification - Lumen GI
 	uint numRays = gc.probeParams.y;
 	uint t = gl_LocalInvocationIndex;
 	if ( t == 0u ) {
@@ -89,7 +86,7 @@ void main() {
 
 	ivec2 texel = ivec2( gl_LocalInvocationID.xy );
 	ivec2 interior = InteriorTexel( texel );
-	// Code Modification - Lumen GI: a third of the texels are border and came to the same sums as the interior ones they
+	// a third of the texels are border and came to the same sums as the interior ones they
 	// repeat: they copy them now
 	bool border = any( notEqual( texel, interior ) );
 	uint shareAt = uint( interior.x - 1 + ( interior.y - 1 ) * int( GI_PROBE_TEXELS ) );
@@ -97,7 +94,6 @@ void main() {
 	ivec2 at = ProbeTileOrigin( slot ) + texel;
 	keep = keep && ( uint( state.w ) & GI_PROBE_MOVED ) == 0u;	// data of another place
 	if ( !border ) {
-	// End of Code Modification - Lumen GI
 	vec2 e = ( vec2( interior - 1 ) + 0.5 ) / float( GI_PROBE_TEXELS ) * 2.0 - 1.0;
 	vec3 dir = OctDecode( e );
 	float maxVisible = gc.probeSpacing[cascade].x * 1.5;
@@ -113,10 +109,9 @@ void main() {
 		irradiance += rayRadiance[i] * c;
 		irradianceWeight += c;
 		float d = min( abs( rayDistance[i] ), maxVisible );
-		// Code Modification - Lumen GI: c to the 50th by squaring, a pow() per ray and texel was half of this pass
+		// c to the 50th by squaring, a pow() per ray and texel was half of this pass
 		float c2 = c * c, c4 = c2 * c2, c8 = c4 * c4, c16 = c8 * c8;
 		float w = c16 * c16 * c16 * c2;
-		// End of Code Modification - Lumen GI
 		moments += vec2( d, d * d ) * w;
 		momentWeight += w;
 	}
@@ -125,7 +120,7 @@ void main() {
 
 	if ( keep ) {
 		float h = gc.probeParams2.x;
-		// Code Modification - Lumen GI: a new probe averages its first updates evenly, instead of growing from its first
+		// a new probe averages its first updates evenly, instead of growing from its first
 		// value for hundreds of frames, and one next to a changing light forgets faster
 		if ( ( gc.cacheParams3.y & GIF_BEST_LIGHTS ) != 0u ) {
 			float n = float( ( uint( state.w ) >> GI_PROBE_COUNT_SHIFT ) & GI_PROBE_COUNT_MAX );
@@ -135,17 +130,13 @@ void main() {
 				h = min( h, 0.7 );
 			}
 		}
-		// End of Code Modification - Lumen GI
 		irradiance = mix( irradiance, imageLoad( probeIrradiance, at ).rgb, h );
 		moments = mix( moments, imageLoad( probeVisibility, at ).rg, h );
 	}
-	// Code Modification - Lumen GI
-	// Code Modification - Broken Values
 	if ( Broken( irradiance ) || Broken( vec3( moments, 0.0 ) ) ) {
 		irradiance = vec3( 0.0 );
 		moments = vec2( maxVisible, maxVisible * maxVisible );
 	}
-	// End of Code Modification - Broken Values
 	texelIrradiance[shareAt] = irradiance;
 	texelMoments[shareAt] = moments;
 	imageStore( probeIrradiance, at, vec4( irradiance, 1.0 ) );
@@ -156,16 +147,14 @@ void main() {
 		imageStore( probeIrradiance, at, vec4( texelIrradiance[shareAt], 1.0 ) );
 		imageStore( probeVisibility, at, vec4( texelMoments[shareAt], 0.0, 0.0 ) );
 	}
-	// End of Code Modification - Lumen GI
 	if ( t == 0u ) {
 		uint flags = GI_PROBE_VALID;
 		if ( float( backFaces ) > gc.probeParams2.w * float( numRays ) ) {
 			flags |= GI_PROBE_INACTIVE;
 		}
-		// Code Modification - Lumen GI: the updates in the average
+		// the updates in the average
 		flags |= ( keep ? min( ( ( uint( state.w ) >> GI_PROBE_COUNT_SHIFT ) & GI_PROBE_COUNT_MAX ) + 1u, GI_PROBE_COUNT_MAX ) : 1u ) << GI_PROBE_COUNT_SHIFT;
-		// End of Code Modification - Lumen GI
-		// Code Modification - Lumen GI: out through the nearest wall when inside one, away from a wall that is closer than a
+		// out through the nearest wall when inside one, away from a wall that is closer than a
 		// fifth of the spacing. It stays within its half of the way to the next probe, or doesn't move.
 		if ( ( gc.cacheParams3.y & GIF_RELOCATE ) != 0u ) {
 			float spacing = gc.probeSpacing[cascade].x;
@@ -204,8 +193,6 @@ void main() {
 			}
 			flags |= packSnorm4x8( vec4( 0.0, packable ) );
 		}
-		// End of Code Modification - Lumen GI
 		probeStates[slot] = ivec4( coord, int( flags ) );
 	}
 }
-// End of Code Modification - Vulkan Renderer Stage 7

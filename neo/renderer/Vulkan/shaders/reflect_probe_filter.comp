@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 8: GGX prefiltering of the captured probe, one mip per
+// GGX prefiltering of the captured probe, one mip per
 // dispatch: mip m (roughness m / ( mips - 1 )) from mip m - 1 with importance sampled GGX lobes around the
 // texel direction (N = V = R, Karis' split sum assumption), weighted by N.L. Reading the previous mip
 // instead of mip 0 keeps 32 samples per texel free of aliasing.
@@ -59,4 +59,3 @@ void main() {
 	vec3 result = weight > 0.0 ? sum / weight : textureLod( samplerCubeArray( sourceMip, samplers[LINEAR_CLAMP] ), vec4( n, layer ), 0.0 ).rgb;
 	imageStore( destMip, ivec3( texel, int( uint( rc.captureCell.w ) * 6u + face ) ), vec4( result, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 8

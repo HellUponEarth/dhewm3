@@ -150,6 +150,7 @@ protected:
 protected:
 	virtual void			Evaluate( float invTimeStep );
 	virtual void			ApplyFriction( float invTimeStep );
+	void					ApplyImpulseFriction( float friction );
 	void					InitSize( int size );
 };
 
@@ -1034,7 +1035,6 @@ private:
 	void					AuxiliaryForces( float timeStep );
 	void					VerifyContactConstraints( void );
 	void					SetupContactConstraints( void );
-	void					ApplyContactForces( void );
 	void					Evolve( float timeStep );
 	idEntity *				SetupCollisionForBody( idAFBody *body ) const;
 	bool					CollisionImpulse( float timeStep, idAFBody *body, trace_t &collision );

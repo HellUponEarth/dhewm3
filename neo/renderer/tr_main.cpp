@@ -26,6 +26,20 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	R_RenderView: the steps that turn a view into a list of drawing commands. Also frame memory, the matrixes, culling
+	against the view, and sorting.
+
+	New step in a view:			R_RenderView
+	Memory for one frame:		R_FrameAlloc, it is all freed at once by R_ToggleSmpFrame
+	Is a box in view:			R_CullLocalBox
+	Drawing order:				R_QsortSurfaces, by the material's sort value
+
+===============================================================================
+*/
+
 #if defined(__ppc__) && defined(__APPLE__)
 #include <vecLib/vecLib.h>
 #endif
@@ -126,15 +140,6 @@ void idScreenRect::Union( const idScreenRect &rect ) {
 	if ( rect.y2 > y2 ) {
 		y2 = rect.y2;
 	}
-}
-
-/*
-======================
-idScreenRect::Equals
-======================
-*/
-bool idScreenRect::Equals( const idScreenRect &rect ) const {
-	return ( x1 == rect.x1 && x2 == rect.x2 && y1 == rect.y1 && y2 == rect.y2 );
 }
 
 /*
@@ -484,23 +489,6 @@ void *R_ClearedFrameAlloc( int bytes ) {
 }
 
 
-/*
-==================
-R_FrameFree
-
-This does nothing at all, as the frame data is reused every frame
-and can only be stack allocated.
-
-The only reason for it's existance is so functions that can
-use either static or frame memory can set function pointers
-to both alloc and free.
-==================
-*/
-void R_FrameFree( void *data ) {
-}
-
-
-
 //==========================================================================
 
 void R_AxisToModelMatrix( const idMat3 &axis, const idVec3 &origin, float modelMatrix[16] ) {
@@ -567,17 +555,6 @@ void R_LocalPointToGlobal( const float modelMatrix[16], const idVec3 &in, idVec3
 	out[2] = in[0] * modelMatrix[2] + in[1] * modelMatrix[6]
 		+ in[2] * modelMatrix[10] + modelMatrix[14];
 #endif
-}
-
-void R_PointTimesMatrix( const float modelMatrix[16], const idVec4 &in, idVec4 &out ) {
-	out[0] = in[0] * modelMatrix[0] + in[1] * modelMatrix[4]
-		+ in[2] * modelMatrix[8] + modelMatrix[12];
-	out[1] = in[0] * modelMatrix[1] + in[1] * modelMatrix[5]
-		+ in[2] * modelMatrix[9] + modelMatrix[13];
-	out[2] = in[0] * modelMatrix[2] + in[1] * modelMatrix[6]
-		+ in[2] * modelMatrix[10] + modelMatrix[14];
-	out[3] = in[0] * modelMatrix[3] + in[1] * modelMatrix[7]
-		+ in[2] * modelMatrix[11] + modelMatrix[15];
 }
 
 void R_GlobalPointToLocal( const float modelMatrix[16], const idVec3 &in, idVec3 &out ) {
@@ -842,19 +819,6 @@ myGlMultMatrix
 ==========================
 */
 void myGlMultMatrix( const float a[16], const float b[16], float out[16] ) {
-#if 0
-	int		i, j;
-
-	for ( i = 0 ; i < 4 ; i++ ) {
-		for ( j = 0 ; j < 4 ; j++ ) {
-			out[ i * 4 + j ] =
-				a [ i * 4 + 0 ] * b [ 0 * 4 + j ]
-				+ a [ i * 4 + 1 ] * b [ 1 * 4 + j ]
-				+ a [ i * 4 + 2 ] * b [ 2 * 4 + j ]
-				+ a [ i * 4 + 3 ] * b [ 3 * 4 + j ];
-		}
-	}
-#else
 	out[0*4+0] = a[0*4+0]*b[0*4+0] + a[0*4+1]*b[1*4+0] + a[0*4+2]*b[2*4+0] + a[0*4+3]*b[3*4+0];
 	out[0*4+1] = a[0*4+0]*b[0*4+1] + a[0*4+1]*b[1*4+1] + a[0*4+2]*b[2*4+1] + a[0*4+3]*b[3*4+1];
 	out[0*4+2] = a[0*4+0]*b[0*4+2] + a[0*4+1]*b[1*4+2] + a[0*4+2]*b[2*4+2] + a[0*4+3]*b[3*4+2];
@@ -871,22 +835,6 @@ void myGlMultMatrix( const float a[16], const float b[16], float out[16] ) {
 	out[3*4+1] = a[3*4+0]*b[0*4+1] + a[3*4+1]*b[1*4+1] + a[3*4+2]*b[2*4+1] + a[3*4+3]*b[3*4+1];
 	out[3*4+2] = a[3*4+0]*b[0*4+2] + a[3*4+1]*b[1*4+2] + a[3*4+2]*b[2*4+2] + a[3*4+3]*b[3*4+2];
 	out[3*4+3] = a[3*4+0]*b[0*4+3] + a[3*4+1]*b[1*4+3] + a[3*4+2]*b[2*4+3] + a[3*4+3]*b[3*4+3];
-#endif
-}
-
-/*
-================
-R_TransposeGLMatrix
-================
-*/
-void R_TransposeGLMatrix( const float in[16], float out[16] ) {
-	int		i, j;
-
-	for ( i = 0 ; i < 4 ; i++ ) {
-		for ( j = 0 ; j < 4 ; j++ ) {
-			out[i*4+j] = in[j*4+i];
-		}
-	}
 }
 
 /*
@@ -1136,12 +1084,10 @@ static void R_SortDrawSurfs( void ) {
 }
 
 
-
 //========================================================================
 
 
 //==============================================================================
-
 
 
 /*
@@ -1209,7 +1155,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// End of Code Modification - Liquid Ripples
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
-	R_RemoveUnecessaryViewLights();
+	R_ShrinkViewLightScissors();
 
 	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
 	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();

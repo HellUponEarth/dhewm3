@@ -202,6 +202,7 @@ protected:
 	idMat3					spawnAxis;		// rotation axis used when spawned
 	int						nextSoundTime;	// next time this can make a sound
 
+	void					ActivateWithVelocity( void );
 	void					Event_SetConstraintPosition( const char *name, const idVec3 &pos );
 };
 
@@ -356,6 +357,8 @@ protected:
 	const idDeclParticle *	dustSmoke;
 
 	float					GetSteerAngle( void );
+	void					GetInput( float &velocity, float &force, float &steerAngle );
+	void					RunWheels( idAFBody * const wheels[], const jointHandle_t wheelJoints[], float wheelAngles[], int numWheels, float velocity, float force, float steerAngle );
 };
 
 

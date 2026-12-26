@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	First in, first out, with the link inside the elements.
+
+===============================================================================
+*/
+
 #ifndef __QUEUE_H__
 #define __QUEUE_H__
 

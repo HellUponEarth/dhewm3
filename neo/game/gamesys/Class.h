@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	CLASS_PROTOTYPE goes in the class, CLASS_DECLARATION with its EVENT lines in the .cpp file. Every idClass needs both.
+
+===============================================================================
+*/
+
 #ifndef __SYS_CLASS_H__
 #define __SYS_CLASS_H__
 
@@ -197,7 +205,6 @@ public:
 	void						CallSpawn( void );
 	bool						IsType( const idTypeInfo &c ) const;
 	const char *				GetClassname( void ) const;
-	const char *				GetSuperclass( void ) const;
 	void						FindUninitializedMemory( void );
 
 	void						Save( idSaveGame *savefile ) const {};

@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Texture Relief ////////////////////////////////////////////////////////////////
 //
 // Real 3D geometry from textures, for the brushes and patches of a map.
 //
@@ -370,7 +369,7 @@ typedef struct {
 	idVec3			camera;
 	float			reuseRadius;
 	float			errorPerUnit;
-	float			modelMatrix[16];	// Code Modification - Relief Contact Fix: where the surface is in the world
+	float			modelMatrix[16];	// where the surface is in the world
 } reliefRequest_t;
 
 typedef std::unordered_map<reliefKey_t, reliefEntry_t, reliefKeyHash_t>	reliefEntries_t;
@@ -797,7 +796,7 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 			const modelSurface_t *surf = models[i]->Surface( j );
 			if ( surf->geometry && surf->geometry->mapGeometry ) {
 				VK_Relief_AddMaterial( vkrl.materials, surf->shader, false );
-				// Code Modification - Relief Contact Fix: only the areas, brush entities have no place in the world yet
+				// only the areas, brush entities have no place in the world yet
 				const srfTriangles_t *tri = surf->geometry;
 				if ( !idStr::Icmpn( models[i]->Name(), "_area", 5 ) && tri->verts && tri->indexes && surf->shader->IsDrawn()
 					&& surf->shader->Coverage() != MC_TRANSLUCENT && !R_MeshDecals_IsDecalMaterial( surf->shader ) ) {
@@ -805,7 +804,6 @@ void VK_Relief_LoadWorld( const idList<idRenderModel *> &models ) {
 						vkrl.worldTris->push_back( tri->verts[tri->indexes[k]].xyz );
 					}
 				}
-				// End of Code Modification - Relief Contact Fix
 			}
 		}
 	}
@@ -1152,7 +1150,7 @@ int VK_Relief_Slot( const drawSurf_t *surf, const idBounds &localBounds, const v
 			r.camera = eye;
 			r.reuseRadius = Max( 64.0f, distance * 0.35f );
 			r.errorPerUnit = wanted * e.boost;
-			memcpy( r.modelMatrix, surf->space->modelMatrix, sizeof( r.modelMatrix ) );	// Code Modification - Relief Contact Fix
+			memcpy( r.modelMatrix, surf->space->modelMatrix, sizeof( r.modelMatrix ) );
 			vkrl.requests.push_back( r );
 		}
 	}
@@ -1228,7 +1226,6 @@ static void VK_Relief_CollectOthers( reliefJob_t &job ) {
 	job.parms.others = job.others.data();
 	job.parms.numOthers = (int)( job.others.size() / 9 );
 }
-// End of Code Modification - Relief Contact Fix
 
 void VK_Relief_EndView( void ) {
 	if ( vkrl.requests.empty() ) {
@@ -1282,12 +1279,10 @@ void VK_Relief_EndView( void ) {
 				p.numSolidTris = (int)( job->solid->size() / 9 );
 			}
 		}
-		// Code Modification - Relief Contact Fix
 		if ( !prop ) {
 			job->worldTris = vkrl.worldTris;
 			memcpy( job->modelMatrix, r.modelMatrix, sizeof( job->modelMatrix ) );
 		}
-		// End of Code Modification - Relief Contact Fix
 		e.pending = true;
 		e.askedCamera = r.camera;
 		e.askedReuse = r.reuseRadius;
@@ -1302,4 +1297,3 @@ void VK_Relief_EndView( void ) {
 		vkrq.wake.notify_all();
 	}
 }
-// End of Code Modification - Texture Relief /////////////////////////////////////////////////////////

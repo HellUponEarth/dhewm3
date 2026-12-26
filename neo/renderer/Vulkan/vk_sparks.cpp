@@ -27,7 +27,6 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 
-// Code Modification - Vulkan Renderer Particles //////////////////////////////////////////////////////
 //
 // GPU sparks (r_vkSparks). The level's continuous spark emitters (particle stages whose material is a spark
 // and that cycle forever, mostly func_emitter sparks on broken panels and pipes) are taken off the CPU
@@ -70,18 +69,16 @@ idCVar r_vkSparkLife( "r_vkSparkLife", "1.2", CVAR_RENDERER | CVAR_FLOAT | CVAR_
 idCVar r_vkSparkSize( "r_vkSparkSize", "0.22", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "half width of a spark (units)" );
 idCVar r_vkSparkStreak( "r_vkSparkStreak", "0.025", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"length of a spark's streak, in seconds of its flight" );
-// Code Modification - Vulkan Renderer Spark Glow: as bright as the embers so they bloom the same way (user,
+// as bright as the embers so they bloom the same way (user,
 // 2026-12-21). New name so an archived 6 doesn't keep the old brightness.
 idCVar r_vkSparkBrightness( "r_vkSparkIntensity", "9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"spark brightness (above 1 they reach the bloom)" );
-// End of Code Modification - Vulkan Renderer Spark Glow
 idCVar r_vkSparkSteps( "r_vkSparkSteps", "8", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE, "ray segments of a spark's flight", 2, 32 );
-// Code Modification - Vulkan Renderer Sparks Tuning: the first flash (r_vkSparkLight 2.5, 200 units) lit a
+// the first flash (r_vkSparkLight 2.5, 200 units) lit a
 // dark room five times brighter. New names so the archived old values don't keep the old strength.
 idCVar r_vkSparkLight( "r_vkSparkFlash", "0.9", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"brightness of the flash a burst lights its surroundings with (0 = none)" );
 idCVar r_vkSparkLightRadius( "r_vkSparkFlashRadius", "140", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE, "radius of that flash (units)" );
-// End of Code Modification - Vulkan Renderer Sparks Tuning
 idCVar r_vkSparkLightTime( "r_vkSparkLightTime", "0.18", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"seconds the flash takes to fade to a third" );
 
@@ -136,7 +133,7 @@ static struct {
 	nvrhi::BufferHandle				records, vertexes, indexes;
 	uint32_t						capacity;
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 
 	// front end
 	std::mutex						lock;
@@ -251,13 +248,12 @@ bool VK_Sparks_ReplaceStage( const idParticleStage *stage, int stageNum, const r
 */
 
 // an emitter's bursts: every interval seconds (its own, 0.85 to 1.15 times the average) from its own phase
-// Code Modification - Vulkan Renderer Sparks Tuning: up to 30% let an emitter wait almost 4 s between bursts,
+// up to 30% let an emitter wait almost 4 s between bursts,
 // which read as "only one burst"; 15% keeps neighbouring emitters out of step without long gaps.
 static float VK_Sparks_Interval( const vkSparkEmitter_t &e ) {
 	uint32_t state = e.seed;
 	return Max( 0.25f, r_vkSparkInterval.GetFloat() ) * ( 0.85f + 0.3f * VK_Sparks_Random( state ) );
 }
-// End of Code Modification - Vulkan Renderer Sparks Tuning
 
 static float VK_Sparks_Phase( const vkSparkEmitter_t &e, float interval ) {
 	uint32_t state = VK_Sparks_Hash( e.seed ^ 0x51ed27u );
@@ -295,52 +291,35 @@ void VK_Sparks_Init( void ) {
 	vksp.initialized = false;
 	vksp.capacity = 0;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.drawSerial = 0;
 	vksp.drawCount = 0;
 	vksp.frontFrame = -1;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "spark_sim.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader spark_sim.comp is missing" );
+	nvrhi::ShaderHandle cs = VK_LoadShader( "spark_sim.comp" );
+	if ( !cs ) {
 		return;
 	}
-	nvrhi::ShaderHandle cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vksp.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( cs ).addBindingLayout( vksp.layout ).addBindingLayout( VK_BindlessLayout() );
-	vksp.pipeline = cs ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vksp.pipeline = VK_CreateComputePipeline( cs, vksp.layout, true );
 	if ( !vksp.pipeline ) {
 		common->Warning( "Vulkan: the spark pipeline failed" );
 		return;
 	}
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkSparkConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "spark constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vksp.constants = vkr.device->createBuffer( cb );
+	vksp.constants = VK_CreateConstants( "spark constants", sizeof( vkSparkConstants_t ) );
 	vksp.initialized = vksp.constants != nullptr;
 }
 
 void VK_Sparks_Shutdown( void ) {
 	vksp.initialized = false;
 	vksp.set = nullptr;
-	memset( vksp.setKey, 0, sizeof( vksp.setKey ) );
 	vksp.pipeline = nullptr;
 	vksp.layout = nullptr;
 	vksp.constants = vksp.records = vksp.vertexes = vksp.indexes = nullptr;
@@ -376,27 +355,13 @@ static bool VK_Sparks_Ensure( uint32_t count, nvrhi::rt::IAccelStruct *tlas ) {
 		vksp.capacity = capacity;
 		vksp.set = nullptr;
 	}
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), vksp.records.Get() };
-	if ( !vksp.set || memcmp( key, vksp.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc d;
-		nvrhi::IBuffer *scene[6] = {
-			VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-			VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-		for ( int i = 0; i < 6; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-		for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-			d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-		}
-		d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
-		vksp.set = vkr.device->createBindingSet( d, vksp.layout );
-		memcpy( vksp.setKey, key, sizeof( key ) );
-	}
-	return vksp.set != nullptr;
+	nvrhi::BindingSetDesc d;
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
+	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vksp.constants ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksp.records ) );
+	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, vksp.vertexes ) );
+	return VK_KeepSet( vksp.set, vksp.setDesc, d, vksp.layout ) != NULL;
 }
 
 static void VK_Sparks_Pass( nvrhi::ICommandList *cmd, void * ) {
@@ -528,4 +493,3 @@ void VK_Sparks_Lights( const viewDef_t *view, std::vector<vkParticleLight_t> &ou
 		} );
 	}
 }
-// End of Code Modification - Vulkan Renderer Particles ///////////////////////////////////////////////

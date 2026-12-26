@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Builds a BSP tree with portals out of brushes, floods it from the entities and throws away the outside.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 
@@ -279,44 +287,6 @@ idBounds idBrushBSPNode::GetPortalBounds( void ) {
 		}
 	}
 	return bounds;
-}
-
-/*
-============
-idBrushBSPNode::TestLeafNode
-============
-*/
-bool idBrushBSPNode::TestLeafNode( void ) {
-	int s, n;
-	float d;
-	idBrushBSPPortal *p;
-	idVec3 center;
-	idPlane plane;
-
-	n = 0;
-	center = vec3_origin;
-	for ( p = portals; p; p = p->next[s] ) {
-		s = (p->nodes[1] == this);
-		center += p->winding->GetCenter();
-		n++;
-	}
-
-	center /= n;
-
-	for ( p = portals; p; p = p->next[s] ) {
-		s = (p->nodes[1] == this);
-		if ( s ) {
-			plane = -p->GetPlane();
-		}
-		else {
-			plane = p->GetPlane();
-		}
-		d = plane.Distance( center );
-		if ( d < 0.0f ) {
-			return false;
-		}
-	}
-	return true;
 }
 
 /*
@@ -1062,18 +1032,6 @@ void idBrushBSP::PruneTree_r( idBrushBSPNode *node, int contents ) {
 
 /*
 ============
-idBrushBSP::PruneTree
-============
-*/
-void idBrushBSP::PruneTree( int contents ) {
-	numPrunedSplits = 0;
-	common->Printf( "[Prune BSP]\n" );
-	PruneTree_r( root, contents );
-	common->Printf( "%6d splits pruned\n", numPrunedSplits );
-}
-
-/*
-============
 idBrushBSP::BaseWindingForNode
 ============
 */
@@ -1190,13 +1148,11 @@ void idBrushBSP::SplitNodePortals( idBrushBSPNode *node ) {
 		if ( frontWinding && frontWinding->IsTiny() ) {
 			delete frontWinding;
 			frontWinding = NULL;
-			//tinyportals++;
 		}
 
 		if ( backWinding && backWinding->IsTiny() ) {
 			delete backWinding;
 			backWinding = NULL;
-			//tinyportals++;
 		}
 
 		if ( !frontWinding && !backWinding ) {
@@ -1260,7 +1216,6 @@ void idBrushBSP::MakeTreePortals_r( idBrushBSPNode *node ) {
 	bounds = node->GetPortalBounds();
 
 	if ( bounds[0][0] >= bounds[1][0] ) {
-		//common->Warning( "node without volume" );
 	}
 
 	for ( i = 0; i < 3; i++ ) {
@@ -1599,8 +1554,6 @@ bool idBrushBSP::RemoveOutside( const idMapFile *mapFile, int contents, const id
 	common->Printf( "%6d solid leaf nodes\n", solidLeafNodes );
 	common->Printf( "%6d outside leaf nodes\n", outsideLeafNodes );
 	common->Printf( "%6d inside leaf nodes\n", insideLeafNodes );
-
-	//PruneTree( contents );
 
 	return true;
 }

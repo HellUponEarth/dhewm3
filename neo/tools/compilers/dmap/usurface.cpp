@@ -35,6 +35,26 @@ If you have questions concerning this license or the applicable additional terms
 #define	 TEXTURE_VECTOR_EQUAL_EPSILON	0.001
 
 /*
+=================
+EntityAxis
+
+The rotation of an inlined model, in either full form, or single angle form.
+=================
+*/
+idMat3 EntityAxis( const idDict &epairs ) {
+	idMat3 axis;
+	if ( !epairs.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
+		const float angle = epairs.GetFloat( "angle" );
+		if ( angle != 0.0f ) {
+			axis = idAngles( 0.0f, angle, 0.0f ).ToMat3();
+		} else {
+			axis.Identity();
+		}
+	}
+	return axis;
+}
+
+/*
 ===============
 AddTriListToArea
 
@@ -189,14 +209,7 @@ mapTri_t *TriListForSide( const side_t *s, const idWinding *w ) {
 				}
 
 				dv = tri->v + j;
-#if 0
-				// round the xyz to a given precision
-				for ( k = 0 ; k < 3 ; k++ ) {
-					dv->xyz[k] = SNAP_INT_TO_FLOAT * floor( vec[k] * SNAP_FLOAT_TO_INT + 0.5 );
-				}
-#else
 				VectorCopy( *vec, dv->xyz );
-#endif
 
 				// calculate texture s/t from brush primitive texture matrix
 				dv->st[0] = DotProduct( dv->xyz, s->texVec.v[0] ) + s->texVec.v[0][3];
@@ -425,14 +438,6 @@ static int CheckWindingInAreas_r( const idWinding *w, node_t *node ) {
 
 	if ( node->planenum != PLANENUM_LEAF ) {
 		int		a1, a2;
-#if 0
-		if ( side->planenum == node->planenum ) {
-			return CheckWindingInAreas_r( w, node->children[0] );
-		}
-		if ( side->planenum == ( node->planenum ^ 1) ) {
-			return CheckWindingInAreas_r( w, node->children[1] );
-		}
-#endif
 		w->Split( dmapGlobals.mapPlanes[ node->planenum ], ON_EPSILON, &front, &back );
 
 		a1 = CheckWindingInAreas_r( front, node->children[0] );
@@ -643,16 +648,7 @@ void PutPrimitivesInAreas( uEntity_t *e ) {
 
 			common->Printf( "inlining %s.\n", entity->mapEntity->epairs.GetString( "name" ) );
 
-			idMat3	axis;
-			// get the rotation matrix in either full form, or single angle form
-			if ( !entity->mapEntity->epairs.GetMatrix( "rotation", "1 0 0 0 1 0 0 0 1", axis ) ) {
-				float angle = entity->mapEntity->epairs.GetFloat( "angle" );
-				if ( angle != 0.0f ) {
-					axis = idAngles( 0.0f, angle, 0.0f ).ToMat3();
-				} else {
-					axis.Identity();
-				}
-			}
+			idMat3	axis = EntityAxis( entity->mapEntity->epairs );
 
 			idVec3	origin = entity->mapEntity->epairs.GetVector( "origin" );
 

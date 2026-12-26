@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - FSR Upscaling: the "luma instability" pass of AMD FSR 3.1.4's upscaler (MIT, neo/libs/fsr3upscaler),
+// the "luma instability" pass of AMD FSR 3.1.4's upscaler (MIT, neo/libs/fsr3upscaler),
 // with the binding numbers of our layouts. The order of the passes and their resources are in vk_fsr.cpp.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -26,4 +26,3 @@ layout( local_size_x = 8, local_size_y = 8 ) in;
 void main() {
 	LumaInstability(FfxInt32x2(gl_GlobalInvocationID.xy));
 }
-// End of Code Modification - FSR Upscaling

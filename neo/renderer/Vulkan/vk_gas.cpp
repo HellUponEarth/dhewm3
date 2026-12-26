@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Volumetric Gas /////////////////////////////////////////////////////////////////
 //
 // Smoke, steam, dust and fire as live gas (r_vkVolumetricParticles). vk_gas_effects.cpp turns the game's particle
 // effects into puffs; this file simulates them in a sparse grid and draws the result.
@@ -260,32 +259,6 @@ int VK_Gas_MaxBlocks( void ) {
 ================================================================================================
 */
 
-static nvrhi::TextureHandle Gas_Texture( const char *name, int width, int height, int depth, nvrhi::Format format ) {
-	nvrhi::TextureDesc desc;
-	desc.width = width;
-	desc.height = height;
-	desc.depth = depth;
-	desc.dimension = depth > 0 ? nvrhi::TextureDimension::Texture3D : nvrhi::TextureDimension::Texture2D;
-	desc.depth = Max( depth, 1 );
-	desc.format = format;
-	desc.isUAV = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createTexture( desc );
-}
-
-static nvrhi::BufferHandle Gas_Buffer( const char *name, uint64_t bytes, uint32_t stride ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.canHaveUAVs = true;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 // what every pass binds of the grid
 static void Gas_GridItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 40, vkgas.params ) );
@@ -303,15 +276,8 @@ static void Gas_SimItems( nvrhi::BindingSetDesc &d ) {
 
 // the scene and its lights for ray traced lighting (set 1: the bindless table)
 static void Gas_LightItems( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
-	nvrhi::IBuffer *scene[6] = { VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, VK_Lighting_Constants() ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, VK_Lighting_Lights() ) );
 	VK_GI_WorldItems( d );
@@ -415,34 +381,6 @@ static void Gas_Fill( int pass, nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruc
 	}
 }
 
-static nvrhi::BindingLayoutDesc Gas_LayoutFromSet( const nvrhi::BindingSetDesc &set, nvrhi::ShaderType visibility ) {
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = visibility;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( const nvrhi::BindingSetItem &item : set.bindings ) {
-		if ( item.type == nvrhi::ResourceType::PushConstants ) {
-			desc.addItem( nvrhi::BindingLayoutItem::PushConstants( item.slot, item.range.byteSize ) );
-			continue;
-		}
-		bool found = false;
-		for ( nvrhi::BindingLayoutItem &existing : desc.bindings ) {
-			if ( existing.slot == item.slot && existing.type == item.type ) {
-				existing.setSize( Max( (uint32_t)existing.size, item.arrayElement + 1 ) );
-				found = true;
-				break;
-			}
-		}
-		if ( !found ) {
-			nvrhi::BindingLayoutItem li = {};
-			li.slot = item.slot;
-			li.type = item.type;
-			li.size = (uint16_t)( item.arrayElement + 1 );
-			desc.addItem( li );
-		}
-	}
-	return desc;
-}
-
 static void Gas_CompositeItems( nvrhi::BindingSetDesc &d ) {
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 0, vkgas.image ) );
 	d.addItem( nvrhi::BindingSetItem::Texture_SRV( 1, vkgas.extra ) );
@@ -455,15 +393,6 @@ static void Gas_CompositeItems( nvrhi::BindingSetDesc &d ) {
 
 static bool Gas_IsBindless( int pass ) {
 	return pass == GASP_LIGHT || pass == GASP_SHADOW;
-}
-
-static nvrhi::ShaderHandle Gas_Shader( const char *name, nvrhi::ShaderType type ) {
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( name );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader %s is missing", name );
-		return nullptr;
-	}
-	return vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( type ), bin->code, bin->size );
 }
 
 void VK_Gas_Init( void ) {
@@ -482,10 +411,10 @@ void VK_Gas_Init( void ) {
 		VK_Gas_InitCommands();
 	}
 	// the fog pass always binds something
-	vkgas.noParams = Gas_Buffer( "no gas", sizeof( gasParams_t ), sizeof( gasParams_t ) );
-	vkgas.noPages = Gas_Buffer( "no gas pages", 16, 4 );
-	vkgas.noShaded = Gas_Texture( "no gas light", 1, 1, 1, nvrhi::Format::RGBA16_FLOAT );
-	vkgas.noHeat = Gas_Texture( "no gas heat", 1, 1, 1, nvrhi::Format::R16_FLOAT );
+	vkgas.noParams = VK_CreateBuffer( "no gas", sizeof( gasParams_t ), sizeof( gasParams_t ), true );
+	vkgas.noPages = VK_CreateBuffer( "no gas pages", 16, 4, true );
+	vkgas.noShaded = VK_CreateImage( "no gas light", 1, 1, nvrhi::Format::RGBA16_FLOAT, 1, 1 );
+	vkgas.noHeat = VK_CreateImage( "no gas heat", 1, 1, nvrhi::Format::R16_FLOAT, 1, 1 );
 	if ( vkgas.noParams ) {
 		const gasParams_t zero = {};
 		VK_UploadList()->writeBuffer( vkgas.noParams, &zero, sizeof( zero ) );
@@ -494,29 +423,24 @@ void VK_Gas_Init( void ) {
 		return;
 	}
 	for ( int p = 0; p < GASP_COUNT; p++ ) {
-		nvrhi::ShaderHandle cs = Gas_Shader( shaders[p], nvrhi::ShaderType::Compute );
+		nvrhi::ShaderHandle cs = VK_LoadShader( shaders[p] );
 		if ( !cs ) {
 			return;
 		}
 		nvrhi::BindingSetDesc probe;
 		Gas_Fill( p, probe, NULL );
-		vkgas.passes[p].layout = vkr.device->createBindingLayout( Gas_LayoutFromSet( probe, nvrhi::ShaderType::Compute ) );
-		nvrhi::ComputePipelineDesc desc;
-		desc.setComputeShader( cs ).addBindingLayout( vkgas.passes[p].layout );
-		if ( Gas_IsBindless( p ) ) {
-			desc.addBindingLayout( VK_BindlessLayout() );
-		}
-		vkgas.passes[p].pipeline = vkr.device->createComputePipeline( desc );
+		vkgas.passes[p].layout = VK_LayoutFromSet( probe );
+		vkgas.passes[p].pipeline = VK_CreateComputePipeline( cs, vkgas.passes[p].layout, Gas_IsBindless( p ) );
 		if ( !vkgas.passes[p].pipeline ) {
 			common->Warning( "Vulkan: the pipeline of %s failed, smoke and fire stay sprites", shaders[p] );
 			return;
 		}
 	}
-	vkgas.compositeVS = Gas_Shader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
-	vkgas.compositePS = Gas_Shader( "gas_composite.frag", nvrhi::ShaderType::Pixel );
+	vkgas.compositeVS = VK_LoadShader( "fullscreen.vert", nvrhi::ShaderType::Vertex );
+	vkgas.compositePS = VK_LoadShader( "gas_composite.frag", nvrhi::ShaderType::Pixel );
 	nvrhi::BindingSetDesc probe;
 	Gas_CompositeItems( probe );
-	vkgas.compositeLayout = vkr.device->createBindingLayout( Gas_LayoutFromSet( probe, nvrhi::ShaderType::Pixel ) );
+	vkgas.compositeLayout = VK_LayoutFromSet( probe, nvrhi::ShaderType::Pixel );
 	vkgas.initialized = vkgas.compositeVS && vkgas.compositePS && vkgas.compositeLayout;
 	vkGasReady.store( vkgas.initialized );
 }
@@ -600,43 +524,35 @@ static bool Gas_EnsureResources( void ) {
 		const int layers = want / row2;
 		const int s = GAS_ROW * 8, sz = layers * 8;
 		for ( int i = 0; i < 2; i++ ) {
-			vkgas.velocity[i] = Gas_Texture( "gas velocity", s, s, sz, nvrhi::Format::RGBA16_FLOAT );
-			vkgas.density[i] = Gas_Texture( "gas density", s, s, sz, nvrhi::Format::RGBA16_FLOAT );
-			vkgas.medium[i] = Gas_Texture( "gas medium", s, s, sz, nvrhi::Format::RG16_FLOAT );
+			vkgas.velocity[i] = VK_CreateImage( "gas velocity", s, s, nvrhi::Format::RGBA16_FLOAT, 1, sz );
+			vkgas.density[i] = VK_CreateImage( "gas density", s, s, nvrhi::Format::RGBA16_FLOAT, 1, sz );
+			vkgas.medium[i] = VK_CreateImage( "gas medium", s, s, nvrhi::Format::RG16_FLOAT, 1, sz );
 		}
-		vkgas.pressure = Gas_Texture( "gas pressure", s, s, sz, nvrhi::Format::R32_FLOAT );
-		vkgas.divergence = Gas_Texture( "gas divergence", s, s, sz, nvrhi::Format::R32_FLOAT );
-		vkgas.light = Gas_Texture( "gas light", GAS_ROW * 4, GAS_ROW * 4, layers * 4, nvrhi::Format::RGBA16_FLOAT );
-		vkgas.shaded = Gas_Texture( "gas shaded", GAS_ROW * 10, GAS_ROW * 10, layers * 10, nvrhi::Format::RGBA16_FLOAT );
-		vkgas.heat = Gas_Texture( "gas heat", GAS_ROW * 10, GAS_ROW * 10, layers * 10, nvrhi::Format::R16_FLOAT );
-		vkgas.params = Gas_Buffer( "gas constants", sizeof( gasParams_t ), sizeof( gasParams_t ) );
-		vkgas.blockBuffer = Gas_Buffer( "gas blocks", (uint64_t)want * sizeof( gasGpuBlock_t ), sizeof( gasGpuBlock_t ) );
-		vkgas.pages = Gas_Buffer( "gas page table", (uint64_t)GAS_PAGES * 2 * 4, 4 );
-		vkgas.pageChanges = Gas_Buffer( "gas page changes", (uint64_t)want * 4 * 8, 8 );
-		vkgas.faces = Gas_Buffer( "gas walls", (uint64_t)want * 512, 4 );
-		vkgas.puffs = Gas_Buffer( "gas puffs", VK_GAS_MAX_PUFFS * sizeof( vkGasPuff_t ), sizeof( vkGasPuff_t ) );
-		vkgas.puffIndexes = Gas_Buffer( "gas puff lists", GAS_MAX_INDEXES * 4, 4 );
-		vkgas.bodies = Gas_Buffer( "gas bodies", VK_GAS_MAX_BODIES * sizeof( vkGasBody_t ), sizeof( vkGasBody_t ) );
-		vkgas.stats = Gas_Buffer( "gas reports", (uint64_t)want * 4, 4 );
+		vkgas.pressure = VK_CreateImage( "gas pressure", s, s, nvrhi::Format::R32_FLOAT, 1, sz );
+		vkgas.divergence = VK_CreateImage( "gas divergence", s, s, nvrhi::Format::R32_FLOAT, 1, sz );
+		vkgas.light = VK_CreateImage( "gas light", GAS_ROW * 4, GAS_ROW * 4, nvrhi::Format::RGBA16_FLOAT, 1, layers * 4 );
+		vkgas.shaded = VK_CreateImage( "gas shaded", GAS_ROW * 10, GAS_ROW * 10, nvrhi::Format::RGBA16_FLOAT, 1, layers * 10 );
+		vkgas.heat = VK_CreateImage( "gas heat", GAS_ROW * 10, GAS_ROW * 10, nvrhi::Format::R16_FLOAT, 1, layers * 10 );
+		vkgas.params = VK_CreateBuffer( "gas constants", sizeof( gasParams_t ), sizeof( gasParams_t ), true );
+		vkgas.blockBuffer = VK_CreateBuffer( "gas blocks", (uint64_t)want * sizeof( gasGpuBlock_t ), sizeof( gasGpuBlock_t ), true );
+		vkgas.pages = VK_CreateBuffer( "gas page table", (uint64_t)GAS_PAGES * 2 * 4, 4, true );
+		vkgas.pageChanges = VK_CreateBuffer( "gas page changes", (uint64_t)want * 4 * 8, 8, true );
+		vkgas.faces = VK_CreateBuffer( "gas walls", (uint64_t)want * 512, 4, true );
+		vkgas.puffs = VK_CreateBuffer( "gas puffs", VK_GAS_MAX_PUFFS * sizeof( vkGasPuff_t ), sizeof( vkGasPuff_t ), true );
+		vkgas.puffIndexes = VK_CreateBuffer( "gas puff lists", GAS_MAX_INDEXES * 4, 4, true );
+		vkgas.bodies = VK_CreateBuffer( "gas bodies", VK_GAS_MAX_BODIES * sizeof( vkGasBody_t ), sizeof( vkGasBody_t ), true );
+		vkgas.stats = VK_CreateBuffer( "gas reports", (uint64_t)want * 4, 4, true );
 		bool ok = vkgas.velocity[1] && vkgas.density[1] && vkgas.medium[1] && vkgas.pressure && vkgas.divergence && vkgas.light && vkgas.shaded
 			&& vkgas.heat && vkgas.blockBuffer && vkgas.pages && vkgas.faces && vkgas.puffs && vkgas.stats && vkgas.bodies;
 		for ( int i = 0; i < GAS_READBACKS; i++ ) {
-			nvrhi::BufferDesc desc;
-			desc.byteSize = (uint64_t)want * 4;
-			desc.debugName = "gas report readback";
-			desc.cpuAccess = nvrhi::CpuAccessMode::Read;
-			desc.initialState = nvrhi::ResourceStates::CopyDest;
-			desc.keepInitialState = true;
-			vkgas.readbacks[i].buffer = vkr.device->createBuffer( desc );
-			desc.byteSize = VK_GAS_MAX_SPRITES * 16;
-			desc.debugName = "gas drift readback";
-			vkgas.readbacks[i].sprites = vkr.device->createBuffer( desc );
+			vkgas.readbacks[i].buffer = VK_CreateReadback( "gas report readback", (uint64_t)want * 4 );
+			vkgas.readbacks[i].sprites = VK_CreateReadback( "gas drift readback", VK_GAS_MAX_SPRITES * 16 );
 			ok = ok && vkgas.readbacks[i].buffer && vkgas.readbacks[i].sprites;
 		}
 		ok = ok && VK_GlowQuadBuffers( GAS_EMBERS, sizeof( vkGasEmber_t ), "fire ember", vkgas.embers, vkgas.emberVertexes, vkgas.emberIndexes );
-		vkgas.embers = Gas_Buffer( "fire embers", GAS_EMBERS * sizeof( vkGasEmber_t ), sizeof( vkGasEmber_t ) );	// the shader writes these
-		vkgas.sprites = Gas_Buffer( "gas particles", VK_GAS_MAX_SPRITES * sizeof( vkGasSprite_t ), sizeof( vkGasSprite_t ) );
-		vkgas.spriteOffsets = Gas_Buffer( "gas drift", VK_GAS_MAX_SPRITES * 16, 16 );
+		vkgas.embers = VK_CreateBuffer( "fire embers", GAS_EMBERS * sizeof( vkGasEmber_t ), sizeof( vkGasEmber_t ), true );	// the shader writes these
+		vkgas.sprites = VK_CreateBuffer( "gas particles", VK_GAS_MAX_SPRITES * sizeof( vkGasSprite_t ), sizeof( vkGasSprite_t ), true );
+		vkgas.spriteOffsets = VK_CreateBuffer( "gas drift", VK_GAS_MAX_SPRITES * 16, 16, true );
 		if ( !ok || !vkgas.embers || !vkgas.sprites || !vkgas.spriteOffsets ) {
 			common->Warning( "Vulkan: no memory for the volumetric gas, smoke and fire stay sprites" );
 			Gas_FreeResources();
@@ -656,10 +572,10 @@ static bool Gas_EnsureResources( void ) {
 	if ( !vkgas.image || vkgas.imageWidth != w || vkgas.imageHeight != h ) {
 		vkgas.imageWidth = w;
 		vkgas.imageHeight = h;
-		vkgas.image = Gas_Texture( "gas picture", w, h, 0, nvrhi::Format::RGBA16_FLOAT );
-		vkgas.extra = Gas_Texture( "gas haze", w, h, 0, nvrhi::Format::RGBA16_FLOAT );
-		vkgas.shadow = Gas_Texture( "gas shadow", ( w + 1 ) / 2, ( h + 1 ) / 2, 0, nvrhi::Format::R8_UNORM );
-		vkgas.tiles = Gas_Buffer( "gas tiles", (uint64_t)( ( w + 15 ) / 16 ) * ( ( h + 15 ) / 16 ) * 8, 8 );
+		vkgas.image = VK_CreateImage( "gas picture", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkgas.extra = VK_CreateImage( "gas haze", w, h, nvrhi::Format::RGBA16_FLOAT );
+		vkgas.shadow = VK_CreateImage( "gas shadow", ( w + 1 ) / 2, ( h + 1 ) / 2, nvrhi::Format::R8_UNORM );
+		vkgas.tiles = VK_CreateBuffer( "gas tiles", (uint64_t)( ( w + 15 ) / 16 ) * ( ( h + 15 ) / 16 ) * 8, 8, true );
 		vkgas.sceneCopy = nullptr;
 	}
 	return vkgas.image && vkgas.extra && vkgas.shadow && vkgas.tiles;
@@ -1762,4 +1678,3 @@ void VK_Gas_FogItems( nvrhi::BindingSetDesc &d ) {
 const void *VK_Gas_FogKey( void ) {
 	return vkgas.maxBlocks > 0 ? vkgas.shaded.Get() : vkgas.noShaded.Get();
 }
-// End of Code Modification - Volumetric Gas //////////////////////////////////////////////////////////

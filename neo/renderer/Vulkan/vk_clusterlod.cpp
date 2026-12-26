@@ -27,7 +27,6 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 
-// Code Modification - Cluster LOD ////////////////////////////////////////////////////////////////////
 //
 // Level of detail in small pieces, the idea behind Nanite. A mesh is cut into clusters of up to 124 triangles; groups of
 // neighbouring clusters are simplified together to half their triangles with the group's outline kept, cut into
@@ -333,4 +332,3 @@ float VK_ClusterLod_ViewScale( const viewDef_t *view, int renderWidth ) {
 	// projectionMatrix[0] is cot( fov_x / 2 )
 	return fabsf( view->projectionMatrix[0] ) * renderWidth * 0.5f / Max( r_vkClusterLodPixels.GetFloat(), 0.1f );
 }
-// End of Code Modification - Cluster LOD /////////////////////////////////////////////////////////////

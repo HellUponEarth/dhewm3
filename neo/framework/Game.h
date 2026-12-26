@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The border between the engine and the game library. idGame is what the engine calls, idGameEdit what the editors
+	call, gameImport_t is what the game gets from the engine.
+
+	Changing anything here means a new GAME_API_VERSION, and every game library has to be built again.
+
+===============================================================================
+*/
+
 #ifndef __GAME_H__
 #define __GAME_H__
 

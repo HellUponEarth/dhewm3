@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Loose objects with rigid body physics: idMoveable, idBarrel, idExplodingBarrel.
+
+	How it reacts:			Collide. Weight and bounce: "density", "friction" and "bouncyness" keys in its def
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/ModelManager.h"
 
@@ -328,15 +338,6 @@ void idMoveable::Killed( idEntity *inflictor, idEntity *attacker, int damage, co
 	ActivateTargets( this );
 
 	fl.takedamage = false;
-}
-
-/*
-================
-idMoveable::AllowStep
-================
-*/
-bool idMoveable::AllowStep( void ) const {
-	return allowStep;
 }
 
 /*
@@ -1027,14 +1028,9 @@ void idExplodingBarrel::Killed( idEntity *inflictor, idEntity *attacker, int dam
 			idEntity *ent;
 			idVec3 dir;
 			idDebris *debris;
-			//if ( first ) {
 				dir = physicsObj.GetAxis()[1];
-			//	first = false;
-			//} else {
 				dir.x += gameLocal.random.CRandomFloat() * 4.0f;
 				dir.y += gameLocal.random.CRandomFloat() * 4.0f;
-				//dir.z = gameLocal.random.RandomFloat() * 8.0f;
-			//}
 			dir.Normalize();
 
 			gameLocal.SpawnEntityDef( *debris_args, &ent, false );

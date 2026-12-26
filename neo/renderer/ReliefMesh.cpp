@@ -23,7 +23,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
-// Code Modification - Texture Relief /////////////////////////////////////////////////////////////////
 // See ReliefMesh.h. Everything here is a pure function of its arguments and safe on any thread.
 
 #include <math.h>
@@ -148,7 +147,7 @@ bool Relief_FieldFromHeights( const uint8_t *rgba, int width, int height, int si
 	return true;
 }
 
-// Code Modification - Texture Relief: Transform whole rows at a time, the robust solver needs dozens of transforms.
+// Transform whole rows at a time, the robust solver needs dozens of transforms.
 // In place radix 2 FFT of n groups of "count" complex values, where neighbours of a group are transformed side by side.
 static void Relief_FFTGroups( float *data, int n, int count, bool inverse ) {
 	const size_t stride = (size_t)count * 2;
@@ -197,9 +196,8 @@ static void Relief_FFT2D( std::vector<reliefComplex_t> &data, int n, bool invers
 	}
 	Relief_FFTGroups( reinterpret_cast<float *>( data.data() ), n, n, inverse );
 }
-// End of Code Modification - Texture Relief
 
-// Code Modification - Texture Relief: Keep flat areas flat and outlines smooth.
+// Keep flat areas flat and outlines smooth.
 static double Relief_Wave( int i, int n ) {
 	return i == n / 2 ? 0.0 : ( i > n / 2 ? i - n : i );
 }
@@ -380,7 +378,6 @@ bool Relief_FieldFromNormals( const uint8_t *rgba, int width, int height, int si
 	Relief_BuildErrors( field );
 	return true;
 }
-// End of Code Modification - Texture Relief
 
 /*
 =====================
@@ -618,10 +615,8 @@ private:
 	void				Measure();
 	void				HeightRange( const reliefComponent_t &c, int &lowest, int &highest ) const;
 	double				Thickness( const reliefComponent_t &c ) const;
-	// Code Modification - Relief Contact Fix
 	double				GapBehind( const reliefComponent_t &c ) const;
 	void				AddContacts( reliefComponent_t &c ) const;
-	// End of Code Modification - Relief Contact Fix
 	void				EmitFlat( const reliefComponent_t &c );
 	void				MeshChart( const std::vector<int> &chart );
 	void				Recurse( const reliefPoint_t &a, const reliefPoint_t &b, const reliefPoint_t &c, int level,
@@ -952,7 +947,6 @@ double idReliefMesher::Thickness( const reliefComponent_t &c ) const {
 	return thinnest;
 }
 
-// Code Modification - Relief Contact Fix ////////////////////////////////////////////////////////////////
 // do two triangles cover a common area when seen along the first one's normal? Shared edges don't count.
 static bool TrianglesOverlap( const rvec_t a[3], const rvec_t &normal, const rvec_t b[3] ) {
 	for ( int pass = 0; pass < 2; pass++ ) {
@@ -1067,7 +1061,6 @@ void idReliefMesher::AddContacts( reliefComponent_t &c ) const {
 		}
 	}
 }
-// End of Code Modification - Relief Contact Fix ////////////////////////////////////////////////////////
 
 void idReliefMesher::Measure() {
 	weldNormal.assign( numSrc, rvec_t() );
@@ -1146,10 +1139,9 @@ void idReliefMesher::Measure() {
 		double depth = perHeight * perStep * ( highest - lowest );
 		// narrow trims and thin pipes keep their shape: area / border is about half the width of a strip
 		double limit = parms.maxDepth;
-		// Code Modification - Texture Relief: A prop's normal map is mostly the difference between a detailed model and
+		// A prop's normal map is mostly the difference between a detailed model and
 		// this mesh. Its wide shapes are the roundness that the mesh has already: at full depth they dent a barrel.
 		const bool baked = parms.prop && field.inTexels;
-		// End of Code Modification - Texture Relief
 		if ( c.borderLength > 0.0 ) {
 			limit = std::min( limit, ( baked ? 0.12 : 0.25 ) * c.area / c.borderLength );
 		}
@@ -1158,7 +1150,7 @@ void idReliefMesher::Measure() {
 			// both sides of a plate go in: they must not meet
 			limit = std::min( limit, 0.3 * Thickness( c ) );
 		}
-		// Code Modification - Relief Contact Fix: half of the gap stays free. What is left of a paper on a notice board isn't worth a mesh.
+		// half of the gap stays free. What is left of a paper on a notice board isn't worth a mesh.
 		if ( parms.numOthers && depth > AllowedError( 0.0 ) ) {
 			const double free = 0.5 * GapBehind( c );
 			if ( free < 0.1 ) {
@@ -1170,7 +1162,6 @@ void idReliefMesher::Measure() {
 				AddContacts( c );
 			}
 		}
-		// End of Code Modification - Relief Contact Fix
 		if ( depth > limit ) {
 			perHeight *= limit / depth;
 			depth = limit;
@@ -1819,4 +1810,3 @@ reliefResult_t Relief_BuildMesh( const reliefField_t &field, const reliefVert_t 
 	idReliefMesher mesher( field, verts, numVerts, indexes, numIndexes, parms, out );
 	return mesher.Build();
 }
-// End of Code Modification - Texture Relief //////////////////////////////////////////////////////////

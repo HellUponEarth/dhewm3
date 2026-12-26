@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 7b: particle collisions with the ray tracing world. One
+// particle collisions with the ray tracing world. One
 // invocation per particle. Doom 3 particles are analytic (idParticleStage::ParticleOrigin): the CPU
 // samples each particle's path at evenly spaced ages from 0 to its current age, in model space, and
 // writes its quad at the end of the path. This pass walks the sampled path with ray queries against the
@@ -26,7 +26,7 @@ layout( set = 1, binding = 0 ) uniform texture2D textures2D[];
 struct ParticleRecord {
 	uvec4	info;		// first vertex (in the vertex buffer), vertex count, first sample, surface
 	vec4	params;		// age (seconds), lift off a hit surface (world units), sample segments (negative: the
-						// particle vanishes at its first hit, Code Modification - Particle Stop At Hit),
+						// particle vanishes at its first hit),
 						// trail points of an aimed particle (0: a single quad)
 };
 
@@ -46,15 +46,14 @@ layout( std430, set = 0, binding = 1 ) readonly buffer Samples { vec4 samples[];
 layout( std430, set = 0, binding = 2 ) readonly buffer Surfaces { ParticleSurface particleSurfaces[]; };
 layout( std430, set = 0, binding = 384 ) buffer Vertexes { float vertexes[]; };
 
-// Code Modification - Vulkan Renderer Particles: TraceSolid and the flight are shared with the GPU sparks
+// TraceSolid and the flight are shared with the GPU sparks
 #include "particle_trace.glsl"
-// End of Code Modification - Vulkan Renderer Particles
 
 vec3 Bounce( vec3 velocity, vec3 normal ) {
-	return BounceWith( velocity, normal, pc.params.x, pc.params.y );	// Code Modification - Vulkan Renderer Particles
+	return BounceWith( velocity, normal, pc.params.x, pc.params.y );
 }
 
-// Code Modification - Vulkan Renderer Particles: flies a bounced particle on for the given time (see
+// flies a bounced particle on for the given time (see
 // FlyWith in particle_trace.glsl, shared with the GPU sparks)
 vec3 Fly( vec3 position, vec3 velocity, vec3 normal, float remaining, vec3 accel, float lift ) {
 	return FlyWith( position, velocity, normal, remaining, accel, lift, pc.counts.z, pc.counts.y, pc.params.x, pc.params.y, pc.params.z );
@@ -71,7 +70,6 @@ void MoveVertex( uint vertex, vec3 offset ) {
 	vertexes[f + 1u] += offset.y;
 	vertexes[f + 2u] += offset.z;
 }
-// End of Code Modification - Vulkan Renderer Particles
 
 void main() {
 	uint index = gl_GlobalInvocationID.x;
@@ -82,7 +80,7 @@ void main() {
 	ParticleSurface s = particleSurfaces[r.info.w];
 	float age = r.params.x;
 	float lift = r.params.y;
-	uint segments = uint( abs( r.params.z ) );	// Code Modification - Particle Stop At Hit: sign = stop at hit
+	uint segments = uint( abs( r.params.z ) );	// sign = stop at hit
 	if ( age <= 0.0 || segments == 0u ) {
 		return;
 	}
@@ -114,7 +112,7 @@ void main() {
 		return;
 	}
 
-	// Code Modification - Particle Stop At Hit: every vertex of the particle (its whole trail) collapses to the
+	// every vertex of the particle (its whole trail) collapses to the
 	// hit point, so nothing is drawn after the hit
 	if ( r.params.z < 0.0 ) {
 		vec3 hit = ModelOffset( s, position - vec3( s.model[0].w, s.model[1].w, s.model[2].w ) );
@@ -126,9 +124,8 @@ void main() {
 		}
 		return;
 	}
-	// End of Code Modification - Particle Stop At Hit
 
-	// Code Modification - Vulkan Renderer Particles: the flight after the first hit is in Fly(), so the trail
+	// the flight after the first hit is in Fly(), so the trail
 	// points of aimed particles (sparks) can each fly to their own, earlier age
 	vec3 accel = s.accel.xyz;
 	vec3 bounced = Bounce( velocity, normal );
@@ -161,6 +158,4 @@ void main() {
 			MoveVertex( r.info.x + ( j - 1u ) * 4u + 3u, offset );
 		}
 	}
-	// End of Code Modification - Vulkan Renderer Particles
 }
-// End of Code Modification - Vulkan Renderer Stage 7b

@@ -29,6 +29,14 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
+	Checksums of the retail demo's pk4 files, compared by the file system to tell the demo from the full game.
+
+===============================================================================
+*/
+
+/*
+===============================================================================
+
 	Pak file checksum for demo build.
 
 ===============================================================================

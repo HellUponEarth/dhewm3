@@ -131,6 +131,7 @@ private:
 	void				DestroyPassages( void ) const;
 	int					AreaPVSFromPortalPVS( void ) const;
 	void				GetConnectedAreas( int srcArea, bool *connectedAreas ) const;
+	void				DrawAreas( const pvsHandle_t handle, const int *sourceAreas, int numSourceAreas ) const;
 	pvsHandle_t			AllocCurrentPVS( unsigned int h ) const;
 };
 

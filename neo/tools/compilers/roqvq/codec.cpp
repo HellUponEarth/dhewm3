@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The RoQ encoder: each block of a picture is one of a few hundred learnt patterns, or moved from the last picture.
+
+	One picture:			SparseEncode, EncodeNothing. Finding the patterns: VQ, VqData4
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/FileSystem.h"
 #include "framework/Session.h"
@@ -241,7 +251,6 @@ void codec::Segment( int *alist, float *flist, int numElements, float rmse)
 			}
 			fcr = (fcr/4)+128.5f; if (fcr<0) fcr = 0; if (fcr>255) fcr = 255;
 			fcb = (fcb/4)+128.5f; if (fcb<0) fcb = 0; if (fcb>255) fcr = 255;
-			//common->Printf(" fcr == %f, fcb == %f\n", fcr, fcb );
 			lineout[index++] = (byte)fcr;
 			lineout[index++] = (byte)fcb;
 		}
@@ -315,7 +324,6 @@ void codec::Segment( int *alist, float *flist, int numElements, float rmse)
 	}
 
 	theRoQ->WriteCodeBook(lineout);
-	//PrepareCodeBook();
 
 	Mem_Free(lineout);
 }
@@ -359,29 +367,6 @@ int	codec::BestCodeword( unsigned char *tempvector, int dimension, VQDATA **code
 		}
 	}
 	return bestIndex;
-}
-
-void codec::SetPreviousImage( const char*filename, NSBitmapImageRep *timage )
-{
-	if (previousImage[0]) {
-		delete previousImage[0];
-	}
-	if (previousImage[1]) {
-		delete previousImage[1];
-	}
-	common->Printf("setPreviousImage:%s\n", filename);
-
-	previousImage[0] = new NSBitmapImageRep( );
-	previousImage[1] = new NSBitmapImageRep( );
-	whichFrame=1;
-
-	*previousImage[0] = *timage;
-	*previousImage[1] = *timage;
-
-	pixelsHigh = previousImage[0]->pixelsHigh();
-	pixelsWide = previousImage[0]->pixelsWide();
-
-	common->Printf("setPreviousImage: %dx%d\n", pixelsWide, pixelsHigh );
 }
 
 void codec::MakePreviousImage( quadcel *pquad )
@@ -508,7 +493,6 @@ bool diff;
 					common->Printf("pat1:   %0d\n", pquad[i].patten[2]);
 					common->Printf("pat2:   %0d\n", pquad[i].patten[3]);
 					common->Printf("pat3:   %0d\n", pquad[i].patten[4]);
-					//exit(1);
 					*/
 				}
 				break;
@@ -520,7 +504,6 @@ bool diff;
 					dx = pquad[i].xat - ((pquad[i].domain >> 8  ) - 128)*2;
 					dy = pquad[i].yat - ((pquad[i].domain & 0xff) - 128)*2;
 				}
-//				if (pquad[i].yat == 0) common->Printf("dx = %d, dy = %d, xat = %d\n", dx, dy, pquad[i].xat);
 
 				ind = (dy*pWide+dx)*4;
 				for( dy=0; dy<size; dy++ ) {
@@ -538,7 +521,6 @@ bool diff;
 				}
 				ind += (pWide - size)*4;
 				}
-//				if (diff == false && whichFrame) common->Printf("drawImage: FCC just changed the same thing\n");
 				break;
 			case	MOT:
 				break;
@@ -683,7 +665,6 @@ void codec::VqData4( byte *cel, quadcel *pquad )
 byte	tempImage[64];
 int		i, best, bpp;
 
-//	if (theRoQ->makingVideo] && previousImage[0]) return self;
 	if (dimension4 == 64) bpp = 4; else bpp = 3;
 	for(i=0;i<16;i++) {
 		tempImage[i*bpp+0] = cel[i*4+0];
@@ -741,11 +722,6 @@ int		i, j, best,x,y,xx,yy;
 	}
 
 	pquad->snr[CCC] = Snr( cel, tempOut, 4 );
-}
-
-void codec::IRGBtab(void)
-{
-	initRGBtab++;
 }
 
 float codec::Snr( byte *old, byte *bnew, int size ) {
@@ -820,8 +796,6 @@ void codec::FvqData( byte *bitmap, int size, int realx, int realy,  quadcel *pqu
 	depthx = depthy = 1;
 	searchY = 8;	//16;
 	searchX = 8;	//32;
-	//if (xLen == (yLen*4)) depthx = 2;
-	//if (theRoQ->Scaleable()) depthx = depthy = 2;
 
 	if (clamp) { searchX = searchY = 8; }
 	searchX = searchX*depthx;
@@ -843,9 +817,6 @@ void codec::FvqData( byte *bitmap, int size, int realx, int realy,  quadcel *pqu
 		mblur0 = 0;
 		bitma2 = bitmap;
 		scale1 = previousImage[((whichFrame+1)&1)]->bitmapData() + temp1*bpp;
-//		mblur0 = 0;
-//		bitma2 = luty;
-//		scale1 = luti + temp1;
 		for( y=0; y<size; y++) {
 			for( x=0; x<size; x++) {
 				mblur0 += RGBADIST( bitma2, scale1);
@@ -1234,7 +1205,6 @@ byte *idataA, *idataB;
 						common->Printf("motsnr: %0f\n", qStatus[i].snr[FCC]);
 						common->Printf("sldsnr: %0f\n", qStatus[i].snr[SLD]);
 						common->Printf("rmse:   %0f\n", qStatus[i].rsnr);
-						//common->Error("need to go away now\n");
 			}
 			*/
 		}
@@ -1259,17 +1229,12 @@ byte *idataA, *idataB;
 	ong = 0; detail = false;
 
 	while ( GetCurrentQuadOutputSize(qStatus) < fsize && ong < onf && flist[ong] > 0 && qStatus[ilist[ong]].mark == false) {
-//		badsnr = [self getCurrentRMSE: qStatus];
 		osize = AddQuad( qStatus, ilist[ong++] );
-//		if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//		    break;
-//		}
 	}
 
 	if ( GetCurrentQuadOutputSize( qStatus ) < fsize) {
 		ong = 0;
 		while ( GetCurrentQuadOutputSize(qStatus) < fsize && ong < onf) {
-//			badsnr = [self getCurrentRMSE: qStatus];
 			i = ilist[ong++];
 			if (qStatus[i].mark) {
 				detail = false;
@@ -1287,22 +1252,12 @@ byte *idataA, *idataB;
 				}
 				theRoQ->MarkQuadx( qStatus[i].xat, qStatus[i].yat, qStatus[i].size, qStatus[i].rsnr, qStatus[i].status );
 			}
-//			if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//			    break;
-//			}
 		}
 		ong = 0;
 		while ( GetCurrentQuadOutputSize( qStatus ) < fsize && ong < onf && flist[ong] > 0) {
-//			badsnr = [self getCurrentRMSE: qStatus];
 			i = ilist[ong++];
-//			if (qStatus[i].rsnr <= MIN_SNR) {
-//			    break;
-//			}
 			detail = true;
 			osize = AddQuad( qStatus, i  );
-//			if ([self getCurrentRMSE: qStatus] >= badsnr) {
-//			    break;
-//			}
 		}
 	}
 
@@ -1338,111 +1293,6 @@ byte *idataA, *idataB;
 		common->Printf("sparseEncode: for 04x04 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
 
 		common->Printf("sparseEncode: average RMSE = %f, numActiveQuadCels = %d, estSize = %d, slop = %d \n", GetCurrentRMSE(qStatus), j, GetCurrentQuadOutputSize(qStatus), slop);
-	}
-
-	theRoQ->WriteFrame( qStatus );
-	MakePreviousImage( qStatus );
-
-	Mem_Free(idataA);
-	Mem_Free(idataB);
-	Mem_Free(flist);
-	Mem_Free(ilist);
-	if (newImage) delete newImage;
-
-	whichFrame++;
-}
-
-void codec::EncodeNothing( void )
-{
-int i, j, osize, fsize, num[DEAD+1], *ilist, wtype;
-float *flist, sRMSE;
-byte *idataA, *idataB;
-
-	osize = 8;
-
-	image = theRoQ->CurrentImage();
-	newImage = 0;
-
-	pixelsHigh = image->pixelsHigh();
-	pixelsWide = image->pixelsWide();
-
-	dimension2 = 12; dimension4 = 48;
-	if (image->hasAlpha()&&(theRoQ->ParamNoAlpha() == false)) { dimension2 = 16; dimension4 = 64; }
-
-	idataA = (byte *)Mem_Alloc( 16*16*4 );
-	idataB = (byte *)Mem_Alloc( 16*16*4 );
-
-	if (!previousImage[0]) common->Printf("sparseEncode: sparsely encoding a %d,%d image\n", pixelsWide, pixelsHigh);
-	InitImages();
-
-	flist = (float *)Mem_ClearedAlloc( (numQuadCels+1) * sizeof(float) );
-	ilist = (int *)Mem_ClearedAlloc( (numQuadCels+1) * sizeof(int  ) );
-
-
-	fsize = 56*1024;
-	if (theRoQ->NumberOfFrames()>2) {
-		if (previousImage[0]) fsize = theRoQ->NormalFrameSize(); else fsize = theRoQ->FirstFrameSize();
-		if (theRoQ->HasSound() && fsize > 6000 && previousImage[0]) fsize = 6000;
-	}
-
-	dxMean = dyMean = 0;
-	if (previousImage[0]) wtype = 1; else wtype = 0;
-
-	for( i=0; i<numQuadCels; i++ ) {
-		for(j=0;j<DEAD;j++) qStatus[i].snr[j] = 9999;
-		qStatus[i].mark = false;
-		if ( qStatus[i].size == osize ) {
-			if (previousImage[0]) {
-				GetData( idataA, qStatus[i].size, qStatus[i].xat, qStatus[i].yat, image );
-				GetData( idataB, qStatus[i].size, qStatus[i].xat, qStatus[i].yat, previousImage[whichFrame&1] );
-				qStatus[i].snr[MOT] = Snr( idataA, idataB, qStatus[i].size );
-			}
-			LowestQuad( &qStatus[i], &qStatus[i].status, &qStatus[i].rsnr, wtype );
-			if (qStatus[i].rsnr < 9999)
-				theRoQ->MarkQuadx( qStatus[i].xat, qStatus[i].yat, qStatus[i].size, qStatus[i].rsnr, qStatus[i].status );
-		} else {
-			if ( qStatus[i].size < osize ) {
-				qStatus[i].status = 0;
-				qStatus[i].size   = 0;
-			} else {
-				qStatus[i].status = DEP;
-				qStatus[i].rsnr   = 0;
-			}
-		}
-	}
-//
-// the quad is complete, so status can now be used for quad decomposition
-// the first thing to do is to set it up for all the 4x4 cels to get output
-// and then recurse from there to see what's what
-//
-	sRMSE = GetCurrentRMSE( qStatus );
-
-	common->Printf("sparseEncode: rmse of frame %d is %f, size is %d\n", whichFrame, sRMSE, GetCurrentQuadOutputSize( qStatus ) );
-
-
-	if (theRoQ->IsQuiet() == false) {
-		for(i=0;i<DEAD;i++) num[i] = 0;
-		j = 0;
-		for( i=0; i<numQuadCels; i++ ) {
-			if (qStatus[i].size == 8 && qStatus[i].status) {
-				if (qStatus[i].status < DEAD)
-					num[qStatus[i].status]++;
-				j++;
-			}
-		}
-		common->Printf("sparseEncode: for 08x08 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
-
-		for(i=0;i<DEAD;i++) num[i] = 0;
-		for( i=0; i<numQuadCels; i++ ) {
-			if (qStatus[i].size == 4 && qStatus[i].status) {
-				if (qStatus[i].status < DEAD)
-					num[qStatus[i].status]++;
-				j++;
-			}
-		}
-		common->Printf("sparseEncode: for 04x04 CCC = %d, FCC = %d, MOT = %d, SLD = %d, PAT = %d\n", num[CCC], num[FCC], num[MOT], num[SLD], num[PAT]);
-
-		common->Printf("sparseEncode: average RMSE = %f, numActiveQuadCels = %d, estSize = %d \n", GetCurrentRMSE(qStatus), j, GetCurrentQuadOutputSize(qStatus));
 	}
 
 	theRoQ->WriteFrame( qStatus );
@@ -1544,21 +1394,11 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 						dist = 0.0;
 						jbase = j*dimension;
 						for( x=0; x<dimension; x+=3 ) {
-#if 0
-							r0 = (float)vectors[ibase+x];
-							r1 = (float)vectors[jbase+x];
-							g0 = (float)vectors[ibase+x+1];
-							g1 = (float)vectors[jbase+x+1];
-							b0 = (float)vectors[ibase+x+2];
-							b1 = (float)vectors[jbase+x+2];
-							dist += idMath::Sqrt16( (r0-r1)*(r0-r1) + (g0-g1)*(g0-g1) + (b0-b1)*(b0-b1) );
-#else
 							// JDC: optimization
 							int	dr = vectors[ibase+x] - vectors[jbase+x];
 							int	dg = vectors[ibase+x+1] - vectors[jbase+x+1];
 							int	db = vectors[ibase+x+2] - vectors[jbase+x+2];
 							dist += idMath::Sqrt16( dr * dr + dg * dg + db * db );
-#endif
 						}
 						simport = import[i] * import[j];
 						dist *= simport;
@@ -1630,15 +1470,6 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 						simport = import[i] * import[j];
 						float	scaledBestDist = bestDist / simport;
 						for( x=0; x<dimension; x+=3 ) {
-#if 0
-							r0 = (float)vectors[ibase+x];
-							r1 = (float)vectors[jbase+x];
-							g0 = (float)vectors[ibase+x+1];
-							g1 = (float)vectors[jbase+x+1];
-							b0 = (float)vectors[ibase+x+2];
-							b1 = (float)vectors[jbase+x+2];
-							dist += idMath::Sqrt16( (r0-r1)*(r0-r1) + (g0-g1)*(g0-g1) + (b0-b1)*(b0-b1) );
-#else
 							// JDC: optimization
 							int	dr = vectors[ibase+x] - vectors[jbase+x];
 							int	dg = vectors[ibase+x+1] - vectors[jbase+x+1];
@@ -1647,7 +1478,6 @@ void codec::VQ( const int numEntries, const int dimension, const unsigned char *
 							if ( dist > scaledBestDist ) {
 								break;
 							}
-#endif
 						}
 						dist *= simport;
 						if ( dist < bestDist ) {

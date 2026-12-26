@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. AVX2 + FMA level of idSIMDSoA: 8 items per instruction.
+// AVX2 + FMA level of idSIMDSoA: 8 items per instruction.
 // CMake compiles this file with -mavx2 -mfma on GCC / Clang and /arch:AVX2 on MSVC. Nothing here runs unless
 // idSIMDSoA detected AVX2, FMA and OS support for the YMM registers, so the rest of the engine still runs on
 // CPUs without AVX2.
@@ -82,4 +82,3 @@ void Lerp_AVX2( const float *, const float *, float, float *, int, int ) {}
 
 #endif
 
-// End of Code Modification - SIMD SoA Math

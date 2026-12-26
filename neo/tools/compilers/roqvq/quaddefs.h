@@ -25,6 +25,15 @@ If you have questions concerning this license or the applicable additional terms
 
 ===========================================================================
 */
+
+/*
+===============================================================================
+
+	The quad tree cell of the video encoder.
+
+===============================================================================
+*/
+
 #ifndef __quaddefs_h__
 #define __quaddefs_h__
 

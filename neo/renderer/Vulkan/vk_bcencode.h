@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Vulkan Texture Compression ///////////////////////////////////////////////////////
 //
 // The CPU version of bc_compress.comp's block encoder, the same algorithm. vk_glemu.cpp uses it for the
 // texture levels whose size isn't a multiple of the 4x4 block (the 2x2 and 1x1 mipmaps, odd sized images):
@@ -169,7 +168,7 @@ inline void EncodeLevel( const uint8_t *rgba, int w, int h, bool bc3, uint8_t *b
 	}
 }
 
-// Code Modification - Image Cache: a slower, better encoder for the image cache (Image_load.cpp), which encodes
+// a slower, better encoder for the image cache (Image_load.cpp), which encodes
 // each image once and keeps the result on disk. It starts from EncodeColor's endpoints, then refines them twice
 // by least squares over the chosen palette indices and keeps whichever endpoints give the smaller error.
 // Endpoints of a block are fitted in the 0..1 range of each channel.
@@ -298,9 +297,7 @@ inline void EncodeRowsRefined( const uint8_t *rgba, int w, int h, bool bc3, uint
 		}
 	}
 }
-// End of Code Modification - Image Cache
 
 } // namespace vkbc
 
 #endif // !__VK_BCENCODE_H__
-// End of Code Modification - Vulkan Texture Compression /////////////////////////////////////////////////

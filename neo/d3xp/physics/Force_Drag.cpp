@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Pulls a body to a point, as if held by an elastic string. Used to drag things with the mouse.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/UsercmdGen.h"
 
@@ -87,24 +95,6 @@ idForce_Drag::SetDragPosition
 */
 void idForce_Drag::SetDragPosition( const idVec3 &pos ) {
 	this->dragPosition = pos;
-}
-
-/*
-================
-idForce_Drag::GetDragPosition
-================
-*/
-const idVec3 &idForce_Drag::GetDragPosition( void ) const {
-	return this->dragPosition;
-}
-
-/*
-================
-idForce_Drag::GetDraggedPosition
-================
-*/
-const idVec3 idForce_Drag::GetDraggedPosition( void ) const {
-	return ( physics->GetOrigin( id ) + p * physics->GetAxis( id ) );
 }
 
 /*

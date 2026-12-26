@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Exports Maya files to md5 with the MayaImport DLL (Windows only, needs Maya).
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Licensee.h"
 #include "MayaImport/maya_main.h"
@@ -89,24 +97,6 @@ Determines if Maya is installed on the user's machine
 bool idModelExport::CheckMayaInstall( void ) {
 #ifndef _WIN32
 	return false;
-#elif 0
-	HKEY	hKey;
-	long	lres, lType;
-
-	lres = RegOpenKey( HKEY_LOCAL_MACHINE, "SOFTWARE\\Alias|Wavefront\\Maya\\4.5\\Setup\\InstallPath", &hKey );
-
-	if ( lres != ERROR_SUCCESS ) {
-		return false;
-	}
-
-	lres = RegQueryValueEx( hKey, "MAYA_INSTALL_LOCATION", NULL, (unsigned long*)&lType, (unsigned char*)NULL, (unsigned long*)NULL );
-
-	RegCloseKey( hKey );
-
-	if ( lres != ERROR_SUCCESS ) {
-		return false;
-	}
-	return true;
 #else
 	HKEY	hKey;
 	long	lres;

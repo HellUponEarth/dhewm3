@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Blood Fluid: the engine side of idFluidService (framework/FluidService.h): the thread that
+// the engine side of idFluidService (framework/FluidService.h): the thread that
 // runs the simulation (framework/fluid/FluidSim.h) and the render models that show its surface.
 
 // before idlib's headers, which redefine names the standard library uses
@@ -33,9 +33,9 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include <condition_variable>
 #include <unordered_map>
 #include <algorithm>
-#include <map>	// Code Modification - GPU Blood Fluid
+#include <map>
 #include "framework/fluid/FluidSim.h"
-#include "framework/fluid/FluidGpu.h"	// Code Modification - GPU Blood Fluid
+#include "framework/fluid/FluidGpu.h"
 
 #include "sys/platform.h"
 #include "renderer/tr_local.h"
@@ -66,7 +66,7 @@ public:
 	std::vector<int>			indexes;
 	idBounds					meshBounds;
 	const idMaterial *			material;
-	unsigned int				gpuMesh;	// Code Modification - GPU Blood Fluid: not 0 = the mesh is on the graphics card
+	unsigned int				gpuMesh;	// not 0 = the mesh is on the graphics card
 };
 
 idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderEntity_s *ent, const struct viewDef_s *view, idRenderModel *cachedModel ) {
@@ -76,7 +76,6 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 		return NULL;
 	}
 	srfTriangles_t *tri = R_AllocStaticTriSurf();
-	// Code Modification - GPU Blood Fluid
 	if ( gpuMesh ) {
 		// one triangle without area in the middle: decals, traces and caches that read this surface find nothing to hit
 		R_AllocStaticTriSurfVerts( tri, 3 );
@@ -94,7 +93,6 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 		tri->numVerts = tri->numIndexes = 3;
 		tri->gpuMesh = gpuMesh;
 	} else {
-	// End of Code Modification - GPU Blood Fluid
 	R_AllocStaticTriSurfVerts( tri, (int)verts.size() );
 	R_AllocStaticTriSurfIndexes( tri, (int)indexes.size() );
 	memcpy( (void *)tri->verts, &verts[0], verts.size() * sizeof( tri->verts[0] ) );
@@ -102,7 +100,7 @@ idRenderModel *idRenderModelFluid::InstantiateDynamicModel( const struct renderE
 	memcpy( tri->indexes, &indexes[0], indexes.size() * sizeof( tri->indexes[0] ) );
 	tri->numVerts = (int)verts.size();
 	tri->numIndexes = (int)indexes.size();
-	}	// Code Modification - GPU Blood Fluid
+	}
 	tri->bounds = meshBounds;
 	tri->tangentsCalculated = true;
 
@@ -145,12 +143,12 @@ private:
 	} triangleInput_t;
 
 	void					Run( void );
-	std::unique_lock<std::mutex> Wait( void );		// Code Modification - GPU Blood Fluid: the thread stays idle while the caller has the lock
+	std::unique_lock<std::mutex> Wait( void );		// the thread stays idle while the caller has the lock
 	void					BuildWorld( void );
 	idRenderModelFluid *	SlotModel( int slot );
 	void					MakeDrawVerts( void );
 
-	// Code Modification - GPU Blood Fluid: the same steps with the drops on the graphics card. The thread only prepares the
+	// the same steps with the drops on the graphics card. The thread only prepares the
 	// input and sorts out the results, which come a few frames later (framework/fluid/FluidGpu.h).
 	typedef struct gpuRegion_s {
 		int					slot;
@@ -191,22 +189,21 @@ private:
 	fluid::Stats			gpuStats;
 	uint64_t				gpuSet;
 	int						gpuPending;			// packets without a result
-	// End of Code Modification - GPU Blood Fluid
 
 	fluid::Sim				sim;
 	std::thread				thread;
 	std::mutex				lock;
 	std::condition_variable	wake, idle;
 	bool					busy;			// a step belongs to the thread; everything below it is off limits
-	bool					working;		// Code Modification - GPU Blood Fluid: the thread is not waiting; it also is when results of the graphics card arrive
+	bool					working;		// the thread is not waiting; it also is when results of the graphics card arrive
 	bool					quit;
 
 	// input and output of a step, owned by the thread while busy
 	std::unique_ptr<triangleInput_t> newWorld;
-	std::shared_ptr<const fluid::TriMesh> world;	// Code Modification - GPU Blood Fluid
+	std::shared_ptr<const fluid::TriMesh> world;
 	float					seconds;
 	fluid::Vec3				viewOrigin;
-	// Code Modification - GPU Blood Fluid: the thread reads the settings for results too, so it takes new ones over itself
+	// the thread reads the settings for results too, so it takes new ones over itself
 	fluid::Vec3				nextView;
 	fluid::Settings			nextSettings;
 	std::vector<fluid::Emit> emits;
@@ -257,7 +254,6 @@ static void FromFluid( const fluid::Vec3 &v, float *out ) {
 
 idFluidServiceLocal::idFluidServiceLocal( bool _second ) : second( _second ), sim( _second ? Min( Fluid_NumThreads(), 2 ) : Fluid_NumThreads() ), busy( false ), working( false ), quit( false ), seconds( 0.0f ), collected( false ), material( NULL ), generation( 0 ) {
 	memset( &lastStats, 0, sizeof( lastStats ) );
-	// Code Modification - GPU Blood Fluid
 	useGpu = gpuResultWaiting = false;
 	gpuEpoch = gpuNumber = 0;
 	gpuNumSlots = 0;
@@ -265,16 +261,13 @@ idFluidServiceLocal::idFluidServiceLocal( bool _second ) : second( _second ), si
 	if ( !second ) {
 		VK_Fluid_SetListener( GpuListener );
 	}
-	// End of Code Modification - GPU Blood Fluid
 	thread = std::thread( &idFluidServiceLocal::Run, this );
 }
 
 idFluidServiceLocal::~idFluidServiceLocal( void ) {
-	// Code Modification - GPU Blood Fluid
 	if ( !second ) {
 		VK_Fluid_SetListener( NULL );
 	}
-	// End of Code Modification - GPU Blood Fluid
 	{
 		std::lock_guard<std::mutex> l( lock );
 		quit = true;
@@ -287,7 +280,7 @@ void idFluidServiceLocal::Run( void ) {
 	for ( ;; ) {
 		{
 			std::unique_lock<std::mutex> l( lock );
-			while ( !busy && !quit && !gpuResultWaiting ) {	// Code Modification - GPU Blood Fluid: + gpuResultWaiting
+			while ( !busy && !quit && !gpuResultWaiting ) {	// + gpuResultWaiting
 				wake.wait( l );
 			}
 			if ( quit ) {
@@ -295,7 +288,6 @@ void idFluidServiceLocal::Run( void ) {
 			}
 			working = true;
 		}
-		// Code Modification - GPU Blood Fluid
 		if ( useGpu || !busy ) {
 			RunGpu();
 			{
@@ -305,7 +297,6 @@ void idFluidServiceLocal::Run( void ) {
 			idle.notify_all();
 			continue;
 		}
-		// End of Code Modification - GPU Blood Fluid
 		BuildWorld();
 		viewOrigin = nextView;
 		sim.settings = nextSettings;
@@ -325,13 +316,12 @@ void idFluidServiceLocal::BuildWorld( void ) {
 		std::shared_ptr<fluid::TriMesh> mesh( new fluid::TriMesh );
 		mesh->Build( newWorld->points, newWorld->indexes, newWorld->flags, 16.0f );
 		sim.SetWorld( mesh );
-		gpuPlaces.erase( world.get() );	// Code Modification - GPU Blood Fluid: a later mesh may get its address
+		gpuPlaces.erase( world.get() );	// a later mesh may get its address
 		world = mesh;
 		newWorld.reset();
 	}
 }
 
-// Code Modification - GPU Blood Fluid ////////////////////////////////////////////////////////////////////
 
 // from the renderer's back end
 void idFluidServiceLocal::GpuListener( void ) {
@@ -574,7 +564,6 @@ void idFluidServiceLocal::SwitchTo( bool gpu ) {
 	drawVerts.resize( meshes.size() );
 	collected = false;
 }
-// End of Code Modification - GPU Blood Fluid /////////////////////////////////////////////////////////////
 
 // Tangents and the rest of the renderer's vertex are made here, so the main thread only copies them.
 void idFluidServiceLocal::MakeDrawVerts( void ) {
@@ -608,10 +597,8 @@ std::unique_lock<std::mutex> idFluidServiceLocal::Wait( void ) {
 
 void idFluidServiceLocal::Reset( void ) {
 	const std::unique_lock<std::mutex> threadIsIdle = Wait();
-	// Code Modification - GPU Blood Fluid
 	world.reset();
 	GpuForget();
-	// End of Code Modification - GPU Blood Fluid
 	sim.Reset();
 	sim.SetWorld( std::shared_ptr<const fluid::TriMesh>() );
 	newWorld.reset();
@@ -629,7 +616,7 @@ void idFluidServiceLocal::Reset( void ) {
 		std::vector<idDrawVert>().swap( models[i]->verts );
 		std::vector<int>().swap( models[i]->indexes );
 		models[i]->meshBounds.Clear();
-		models[i]->gpuMesh = 0;	// Code Modification - GPU Blood Fluid
+		models[i]->gpuMesh = 0;
 	}
 	memset( &lastStats, 0, sizeof( lastStats ) );
 }
@@ -686,7 +673,6 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 			return false;
 		}
 	}
-	// Code Modification - GPU Blood Fluid
 	if ( useGpu && VK_Fluid_Wanted() && VK_Fluid_Backlog() >= 3 ) {
 		return false;		// the picture is behind (or there is none, in a menu): the blood waits for it
 	}
@@ -699,14 +685,13 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 		gpuStains.clear();
 		gpuShown = gpuSet;
 	}
-	// End of Code Modification - GPU Blood Fluid
 	collected = true;
 	outSurfaces.clear();
 	outStains.clear();
 	for ( size_t i = 0; i < meshes.size(); i++ ) {
 		fluid::Mesh &m = meshes[i];
 		idRenderModelFluid *model = SlotModel( m.slot );
-		model->gpuMesh = 0;	// Code Modification - GPU Blood Fluid
+		model->gpuMesh = 0;
 		model->verts.swap( drawVerts[i] );
 		model->indexes.swap( m.indexes );
 		model->material = material;
@@ -729,7 +714,7 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 		// the game handles them in order.
 		outSurfaces.push_back( s );
 	}
-	// Code Modification - GPU Blood Fluid: the mesh stays where it is, the model only gets its name
+	// the mesh stays where it is, the model only gets its name
 	for ( std::map<int, gpuChange_t>::const_iterator it = changes.begin(); it != changes.end(); ++it ) {
 		idRenderModelFluid *model = SlotModel( it->first );
 		const gpuChange_t &c = it->second;
@@ -757,7 +742,6 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	if ( gpuShown ) {
 		VK_Fluid_Collected( gpuShown );
 	}
-	// End of Code Modification - GPU Blood Fluid
 	for ( size_t i = 0; i < stains.size(); i++ ) {
 		fluidStain_t s;
 		FromFluid( stains[i].pos * FLUID_SCALE, s.pos );
@@ -769,7 +753,6 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	}
 	meshes.clear();
 	stains.clear();
-	// Code Modification - GPU Blood Fluid
 	fluid::Stats st;
 	if ( useGpu ) {
 		std::lock_guard<std::mutex> l( lock );
@@ -777,7 +760,6 @@ bool idFluidServiceLocal::Collect( const fluidSurface_t **surfaces, int *numSurf
 	} else {
 		st = sim.GetStats();
 	}
-	// End of Code Modification - GPU Blood Fluid
 	lastStats.particles = st.particles;
 	lastStats.awake = st.awake;
 	lastStats.limit = st.limit;
@@ -796,7 +778,6 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 	if ( !collected || sec <= 0.0f ) {
 		return false;
 	}
-	// Code Modification - GPU Blood Fluid
 	if ( useGpu != ( !second && VK_Fluid_Wanted() ) ) {
 		SwitchTo( !useGpu );
 		if ( !models.empty() ) {
@@ -808,7 +789,6 @@ bool idFluidServiceLocal::Step( float sec, const fluidSettings_t &s, const float
 		std::lock_guard<std::mutex> l( lock );
 		pending = gpuPending;
 	}
-	// End of Code Modification - GPU Blood Fluid
 	if ( numEmits == 0 && lastStats.particles == 0 && lastStats.surfaces == 0 && pending == 0 ) {
 		lastColliders.clear();
 		return false;
@@ -927,4 +907,3 @@ void Fluid_ShutdownService( void ) {
 	delete secondFluidService;
 	secondFluidService = NULL;
 }
-// End of Code Modification - Blood Fluid

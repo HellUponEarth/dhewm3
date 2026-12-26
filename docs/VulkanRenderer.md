@@ -1095,8 +1095,9 @@ Then the OpenGL renderer was removed:
 * Configuration.md and the feature documents were updated; the documents of features that only existed
   in the OpenGL renderer (bindless and draw merging, GPU culling, GPU compute passes) were removed.
 
-Not drawn yet: the debug overlays of the old back end (`r_showTris`, `r_showLights`, `r_showTrace`,
-debug lines, text and polygons from the game). The game still records them; drawing them is a follow-up.
+Not drawn yet: debug lines, text and polygons from the game. The game still records them
+(tr_rendertools.cpp); drawing them is a follow-up. The debug overlays of the old back end (`r_showTris`,
+`r_showLights`, `r_showTrace`, ...) are gone, and so are their cvars.
 Liquid ripples were fed to the ARB programs of custom materials; the Vulkan material pass doesn't read
 them yet.
 
@@ -1143,6 +1144,7 @@ The remaster installer builds the cache offline, without launching the game. The
 
 * `neo/renderer/Vulkan/vk_public.h`: everything the rest of the engine calls.
 * `vk_device.cpp`: instance, device, swapchain, frames, stream buffers.
+* `vk_common.cpp`: the calls every pass starts with: load a shader, describe a layout, make a buffer or image, keep binding sets.
 * `vk_glemu.cpp`: GL texture emulation and the bindless texture table.
 * `vk_backend.cpp`: executes the render command list (views, copies, present), level pipelines.
 * `vk_graph.cpp`: frame graph, parallel recording, async compute submission, dynamic resolution.
@@ -1168,7 +1170,7 @@ The remaster installer builds the cache offline, without launching the game. The
 * `vk_relief.cpp`, `neo/renderer/ReliefMesh.cpp`: real 3D meshes from height and normal maps for map surfaces and static models; `vk_meshlod.cpp`: simplified mesh levels.
 * `vk_sss.cpp`: skin subsurface scattering; `vk_vt.cpp`: virtual texture page tables (stage 12).
 * `neo/renderer/RenderCommon.cpp`: back end globals and helpers shared by the front end and the Vulkan renderer (stage 12).
-* `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game/physics/JoltWorld.cpp` (and d3xp): its game side (stage 11b).
+* `neo/framework/PhysicsService.h`, `neo/framework/JoltPhysics.cpp`: the Jolt Physics service; `neo/game_shared/physics/JoltWorld.cpp`: its game side (stage 11b).
 * `neo/libs/meshoptimizer`: meshlet building (MIT, `README.dhewm3.txt` lists the version).
 * `vk_imgui.cpp`: Dear ImGui drawing.
 * `shaders/*.vert|frag|comp`: GLSL sources (`scene.glsl` mirrors the GPU scene structures; `pbr_brdf.glsl` is generated from `renderer/PBRShading.h`). `shaders/compile_shaders.py` regenerates `vk_shaders.cpp` with

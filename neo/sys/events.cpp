@@ -26,6 +26,17 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	SDL events in, engine events (sysEvent_t) out: keyboard, mouse, gamepad and window.
+
+	New key or button:		the tables that map SDL keys to K_ values, and keyNum_t in framework/KeyInput.h
+	Mouse grab:				handleMouseGrab. One event: Sys_GetEvent
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #include "sys/platform.h"
@@ -366,31 +377,6 @@ const char* Sys_GetLocalizedJoyKeyName( int key ) {
 	if (key >= K_FIRST_JOY && key <= K_LAST_JOY) {
 
 		if (key <= K_JOY_BTN_BACK) {
-#if 0 //SDL_VERSION_ATLEAST(3, 0, 0)
-			// TODO: or use the SDL2 code and just set joy_gamepadLayout automatically based on SDL_GetGamepadType() ?
-			SDL_GamepadButton gpbtn = (SDL_GamepadButton)(SDL_GAMEPAD_BUTTON_SOUTH + (key - K_JOY_BTN_SOUTH));
-			SDL_GamepadType sdlGamepadType = TODO;
-			SDL_GamepadButtonLabel label = SDL_GetGamepadButtonLabelForType(sdlGamepadType, gpbtn);
-			switch(label) {
-				case SDL_GAMEPAD_BUTTON_LABEL_A:
-					return "Pad A";
-				case SDL_GAMEPAD_BUTTON_LABEL_B:
-					return "Pad B";
-				case SDL_GAMEPAD_BUTTON_LABEL_X:
-					return "Pad X";
-				case SDL_GAMEPAD_BUTTON_LABEL_Y:
-					return "Pad Y";
-				case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
-					return "Pad Cross";
-				case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
-					return "Pad Circle";
-				case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
-					return "Pad Square";
-				case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
-					return "Pad Triangle";
-			}
-
-#else // SDL2
 			//                                          South,   East,       West,         North        Back
 			static const char* xboxBtnNames[5]     = { "Pad A", "Pad B",    "Pad X",      "Pad Y",   "Pad Back" };
 			static const char* nintendoBtnNames[5] = { "Pad B", "Pad A",    "Pad Y",      "Pad X",   "Pad -" };
@@ -420,7 +406,6 @@ const char* Sys_GetLocalizedJoyKeyName( int key ) {
 				case D3_GAMEPAD_PLAYSTATION:
 					return psBtnNames[btnIdx];
 			}
-#endif // face button names for SDL2
 		}
 
 		// the labels for the remaining keys are the same for SDL2 and SDL3 (and all controllers)
@@ -1971,4 +1956,3 @@ int	Sys_ReturnJoystickInputEvent( const int n, int &action, int &value ) {
 void Sys_EndJoystickInputEvents() {
 	joystick_polls.SetNum(0, false);
 }
-

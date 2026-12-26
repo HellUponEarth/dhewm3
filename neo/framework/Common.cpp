@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Startup, shutdown and the main loop. idCommonLocal::Init brings up every system in order, idCommonLocal::Frame runs
+	once per displayed frame, idCommonLocal::Async runs the 60 Hz clock.
+
+	Follow a frame:			idCommonLocal::Frame -> idSessionLocal::Frame -> idGameLocal::RunFrame -> UpdateScreen
+	New engine system:		add it to InitGame, in the place its dependencies allow, and to ShutdownGame
+	Messages and errors:	VPrintf, Error (drops to the menu), FatalError (quits)
+
+===============================================================================
+*/
+
 #include "sys/sys_sdl.h"
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
@@ -107,8 +120,6 @@ idCVar com_version( "si_version", version.string, CVAR_SYSTEM|CVAR_ROM|CVAR_SERV
 idCVar com_skipRenderer( "com_skipRenderer", "0", CVAR_BOOL|CVAR_SYSTEM, "skip the renderer completely" );
 idCVar com_machineSpec( "com_machineSpec", "-1", CVAR_INTEGER | CVAR_ARCHIVE | CVAR_SYSTEM, "hardware classification, -1 = not detected, 0 = low quality, 1 = medium quality, 2 = high quality, 3 = ultra quality" );
 idCVar com_purgeAll( "com_purgeAll", "0", CVAR_BOOL | CVAR_ARCHIVE | CVAR_SYSTEM, "purge everything between level loads" );
-idCVar com_memoryMarker( "com_memoryMarker", "-1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_INIT, "used as a marker for memory stats" );
-idCVar com_preciseTic( "com_preciseTic", "1", CVAR_BOOL|CVAR_SYSTEM, "run one game tick every async thread update" );
 #define ASYNCSOUND_INFO "0: mix sound inline, 1 or 3: async update every 16ms 2: async update about every 100ms (original behavior)"
 idCVar com_asyncSound( "com_asyncSound", "1", CVAR_INTEGER|CVAR_SYSTEM, ASYNCSOUND_INFO, 0, 3 );
 idCVar com_forceGenericSIMD( "com_forceGenericSIMD", "0", CVAR_BOOL | CVAR_SYSTEM | CVAR_NOCHEAT, "force generic platform independent SIMD" );
@@ -130,7 +141,6 @@ idCVar com_updateLoadSize( "com_updateLoadSize", "0", CVAR_BOOL | CVAR_SYSTEM | 
 
 idCVar com_enableDebuggerServer( "com_enableDebuggerServer", "0", CVAR_BOOL | CVAR_SYSTEM, "toggle debugger server and try to connect to com_dbgClientAdr" );
 idCVar com_dbgClientAdr( "com_dbgClientAdr", "localhost", CVAR_SYSTEM | CVAR_ARCHIVE, "debuggerApp client address" );
-idCVar com_dbgServerAdr( "com_dbgServerAdr", "localhost", CVAR_SYSTEM | CVAR_ARCHIVE, "debugger server address" );
 
 idCVar com_product_lang_ext( "com_product_lang_ext", "1", CVAR_INTEGER | CVAR_SYSTEM | CVAR_ARCHIVE, "Extension to use when creating language files." );
 
@@ -229,8 +239,6 @@ public:
 	// localization
 	void						InitLanguageDict( void );
 	void						LocalizeGui( const char *fileName, idLangDict &langDict );
-	void						LocalizeMapData( const char *fileName, idLangDict &langDict );
-	void						LocalizeSpecificMapData( const char *fileName, idLangDict &langDict, const idLangDict &replaceArgs );
 
 	void						SetMachineSpec( void );
 
@@ -547,13 +555,6 @@ void idCommonLocal::VPrintf( const char *fmt, va_list args ) {
 	} else {
 		Sys_Printf( "%s", msg );
 	}
-#if 0	// !@#
-#if defined(_DEBUG) && defined(WIN32)
-	if ( strlen( msg ) < 512 ) {
-		TRACE( msg );
-	}
-#endif
-#endif
 
 	// don't trigger any updates if we are in the process of doing a fatal error
 	if ( com_errorEntered != ERP_FATAL ) {
@@ -947,13 +948,6 @@ idCommonLocal::Quit
 */
 void idCommonLocal::Quit( void ) {
 
-#ifdef ID_ALLOW_TOOLS
-	if ( com_editors & EDITOR_RADIANT ) {
-		RadiantInit();
-		return;
-	}
-#endif
-
 	// don't try to shutdown if we are in a recursive error
 	if ( !com_errorEntered ) {
 		Shutdown();
@@ -1191,17 +1185,6 @@ idCommonLocal::InitTool
 =================
 */
 void idCommonLocal::InitTool( const toolFlag_t tool, const idDict *dict ) {
-#ifdef ID_ALLOW_TOOLS
-	if ( tool & EDITOR_SOUND ) {
-		SoundEditorInit( dict );
-	} else if ( tool & EDITOR_LIGHT ) {
-		LightEditorInit( dict );
-	} else if ( tool & EDITOR_PARTICLE ) {
-		ParticleEditorInit( dict );
-	} else if ( tool & EDITOR_AF ) {
-		AFEditorInit( dict );
-	}
-#endif
 }
 
 /*
@@ -1343,58 +1326,6 @@ int	idCommonLocal::KeyState( int key ) {
 
 //============================================================================
 
-#ifdef ID_ALLOW_TOOLS
-/*
-==================
-Com_Editor_f
-
-  we can start the editor dynamically, but we won't ever get back
-==================
-*/
-static void Com_Editor_f( const idCmdArgs &args ) {
-	RadiantInit();
-}
-
-/*
-=============
-Com_ScriptDebugger_f
-=============
-*/
-static void Com_ScriptDebugger_f( const idCmdArgs &args ) {
-	// Make sure it wasnt on the command line
-	if ( !( com_editors & EDITOR_DEBUGGER ) ) {
-		
-		//start debugger server if needed
-		if ( !com_enableDebuggerServer.GetBool() )
-			com_enableDebuggerServer.SetBool( true );
-
-		//start debugger client.
-		DebuggerClientLaunch();
-
-	}
-}
-
-/*
-=============
-Com_EditGUIs_f
-=============
-*/
-static void Com_EditGUIs_f( const idCmdArgs &args ) {
-	GUIEditorInit();
-}
-
-/*
-=============
-Com_MaterialEditor_f
-=============
-*/
-static void Com_MaterialEditor_f( const idCmdArgs &args ) {
-	// Turn off sounds
-	soundSystem->SetMute( true );
-	MaterialEditorInit();
-}
-#endif // ID_ALLOW_TOOLS
-
 /*
 ============
 idCmdSystemLocal::PrintMemInfo_f
@@ -1435,73 +1366,6 @@ static void PrintMemInfo_f( const idCmdArgs &args ) {
 
 	fileSystem->CloseFile( f );
 }
-
-#ifdef ID_ALLOW_TOOLS
-/*
-==================
-Com_EditLights_f
-==================
-*/
-static void Com_EditLights_f( const idCmdArgs &args ) {
-	LightEditorInit( NULL );
-	cvarSystem->SetCVarInteger( "g_editEntityMode", 1 );
-}
-
-/*
-==================
-Com_EditSounds_f
-==================
-*/
-static void Com_EditSounds_f( const idCmdArgs &args ) {
-	SoundEditorInit( NULL );
-	cvarSystem->SetCVarInteger( "g_editEntityMode", 2 );
-}
-
-/*
-==================
-Com_EditDecls_f
-==================
-*/
-static void Com_EditDecls_f( const idCmdArgs &args ) {
-	DeclBrowserInit( NULL );
-}
-
-/*
-==================
-Com_EditAFs_f
-==================
-*/
-static void Com_EditAFs_f( const idCmdArgs &args ) {
-	AFEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditParticles_f
-==================
-*/
-static void Com_EditParticles_f( const idCmdArgs &args ) {
-	ParticleEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditScripts_f
-==================
-*/
-static void Com_EditScripts_f( const idCmdArgs &args ) {
-	ScriptEditorInit( NULL );
-}
-
-/*
-==================
-Com_EditPDAs_f
-==================
-*/
-static void Com_EditPDAs_f( const idCmdArgs &args ) {
-	PDAEditorInit( NULL );
-}
-#endif // ID_ALLOW_TOOLS
 
 /*
 ==================
@@ -1834,7 +1698,6 @@ void idCommonLocal::InitLanguageDict( void ) {
 	}
 
 	for( int i = 0; i < currentLangList.Num(); i++ ) {
-		//common->Printf("%s\n", currentLangList[i].c_str());
 		languageDict.Load( currentLangList[i], false );
 	}
 
@@ -1844,76 +1707,24 @@ void idCommonLocal::InitLanguageDict( void ) {
 }
 
 /*
-===============
-idCommonLocal::LocalizeSpecificMapData
-===============
+================
+AppendQuoted
+
+Tabs and line ends are written as \t and \n again.
+================
 */
-void idCommonLocal::LocalizeSpecificMapData( const char *fileName, idLangDict &langDict, const idLangDict &replaceArgs ) {
-	idStr out, ws, work;
-
-	idMapFile map;
-	if ( map.Parse( fileName, false, false ) ) {
-		int count = map.GetNumEntities();
-		for ( int i = 0; i < count; i++ ) {
-			idMapEntity *ent = map.GetEntity( i );
-			if ( ent ) {
-				for ( int j = 0; j < replaceArgs.GetNumKeyVals(); j++ ) {
-					const idLangKeyValue *kv = replaceArgs.GetKeyVal( j );
-					const char *temp = ent->epairs.GetString( kv->key );
-					if ( temp && *temp ) {
-						idStr val = kv->value;
-						if ( val == temp ) {
-							ent->epairs.Set( kv->key, langDict.AddString( temp ) );
-						}
-					}
-				}
-			}
+static void AppendQuoted( idStr &out, const idStr &text ) {
+	out += "\"";
+	for ( int i = 0; i < text.Length(); i++ ) {
+		if ( text[i] == '\t' ) {
+			out += "\\t";
+		} else if ( text[i] == '\n' || text[i] == '\r' ) {
+			out += "\\n";
+		} else {
+			out += text[i];
 		}
-	map.Write( fileName, ".map" );
 	}
-}
-
-/*
-===============
-idCommonLocal::LocalizeMapData
-===============
-*/
-void idCommonLocal::LocalizeMapData( const char *fileName, idLangDict &langDict ) {
-	const char *buffer = NULL;
-	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
-
-	common->SetRefreshOnPrint( true );
-
-	if ( fileSystem->ReadFile( fileName, (void**)&buffer ) > 0 ) {
-		src.LoadMemory( buffer, strlen(buffer), fileName );
-		if ( src.IsLoaded() ) {
-			common->Printf( "Processing %s\n", fileName );
-			idStr mapFileName;
-			idToken token, token2;
-			idLangDict replaceArgs;
-			while ( src.ReadToken( &token ) ) {
-				mapFileName = token;
-				replaceArgs.Clear();
-				src.ExpectTokenString( "{" );
-				while ( src.ReadToken( &token) ) {
-					if ( token == "}" ) {
-						break;
-					}
-					if ( src.ReadToken( &token2 ) ) {
-						if ( token2 == "}" ) {
-							break;
-						}
-						replaceArgs.AddKeyVal( token, token2 );
-					}
-				}
-				common->Printf( "  localizing map %s...\n", mapFileName.c_str() );
-				LocalizeSpecificMapData( mapFileName, langDict, replaceArgs );
-			}
-		}
-		fileSystem->FreeFile( (void*)buffer );
-	}
-
-	common->SetRefreshOnPrint( false );
+	out += "\"";
 }
 
 /*
@@ -1924,12 +1735,6 @@ idCommonLocal::LocalizeGui
 void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 	idStr out, ws, work;
 	const char *buffer = NULL;
-	out.Empty();
-	int k;
-	char ch;
-	char slash = '\\';
-	char tab = 't';
-	char nl = 'n';
 	idLexer src( LEXFL_NOFATALERRORS | LEXFL_NOSTRINGCONCAT | LEXFL_ALLOWMULTICHARLITERALS | LEXFL_ALLOWBACKSLASHSTRINGCONCAT );
 	if ( fileSystem->ReadFile( fileName, (void**)&buffer ) > 0 ) {
 		src.LoadMemory( buffer, strlen(buffer), fileName );
@@ -1958,20 +1763,7 @@ void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 						src.GetLastWhiteSpace( ws );
 						out += ws;
 						token = langDict.AddString( token );
-						out += "\"";
-						for ( k = 0; k < token.Length(); k++ ) {
-							ch = token[k];
-							if ( ch == '\t' ) {
-								out += slash;
-								out += tab;
-							} else if ( ch == '\n' || ch == '\r' ) {
-								out += slash;
-								out += nl;
-							} else {
-								out += ch;
-							}
-						}
-						out += "\"";
+						AppendQuoted( out, token );
 					}
 				} else if ( token.Icmp( "comment" ) == 0 ) {
 					if ( src.ReadToken( &token ) ) {
@@ -1980,20 +1772,7 @@ void idCommonLocal::LocalizeGui( const char *fileName, idLangDict &langDict ) {
 						// otherwise add this to the list and save the id to this position in this file
 						src.GetLastWhiteSpace( ws );
 						out += ws;
-						out += "\"";
-						for ( k = 0; k < token.Length(); k++ ) {
-							ch = token[k];
-							if ( ch == '\t' ) {
-								out += slash;
-								out += tab;
-							} else if ( ch == '\n' || ch == '\r' ) {
-								out += slash;
-								out += nl;
-							} else {
-								out += ch;
-							}
-						}
-						out += "\"";
+						AppendQuoted( out, token );
 					}
 				}
 			}
@@ -2332,136 +2111,6 @@ void Com_LocalizeGuis_f( const idCmdArgs &args ) {
 	strTable.Save( filename );
 }
 
-void Com_LocalizeGuiParmsTest_f( const idCmdArgs &args ) {
-
-	common->SetRefreshOnPrint( true );
-
-	idFile *localizeFile = fileSystem->OpenFileWrite( "gui_parm_localize.csv" );
-	idFile *noLocalizeFile = fileSystem->OpenFileWrite( "gui_parm_nolocalize.csv" );
-
-	idStrList excludeList;
-	LoadGuiParmExcludeList(excludeList);
-
-	idStrList files;
-	GetFileList("z:/d3xp/d3xp/maps/game", "*.map", files);
-
-	for ( int i = 0; i < files.Num(); i++ ) {
-
-		common->Printf("Testing Map '%s'\n", files[i].c_str());
-		idMapFile map;
-
-		idStr file =  fileSystem->OSPathToRelativePath(files[i]);
-		if ( map.Parse(file, false, false ) ) {
-			int count = map.GetNumEntities();
-			for ( int j = 0; j < count; j++ ) {
-				idMapEntity *ent = map.GetEntity( j );
-				if ( ent ) {
-					const idKeyValue* kv = ent->epairs.MatchPrefix("gui_parm");
-					while( kv ) {
-						if(TestGuiParm(kv->GetKey(), kv->GetValue(), excludeList)) {
-							idStr out = va("%s,%s,%s\r\n", kv->GetValue().c_str(), kv->GetKey().c_str(), file.c_str());
-							localizeFile->Write( out.c_str(), out.Length() );
-						} else {
-							idStr out = va("%s,%s,%s\r\n", kv->GetValue().c_str(), kv->GetKey().c_str(), file.c_str());
-							noLocalizeFile->Write( out.c_str(), out.Length() );
-						}
-						kv = ent->epairs.MatchPrefix( "gui_parm", kv );
-					}
-				}
-			}
-		}
-	}
-
-	fileSystem->CloseFile( localizeFile );
-	fileSystem->CloseFile( noLocalizeFile );
-
-	common->SetRefreshOnPrint( false );
-}
-
-
-void Com_LocalizeMapsTest_f( const idCmdArgs &args ) {
-
-	ListHash listHash;
-	LoadMapLocalizeData(listHash);
-
-
-	common->SetRefreshOnPrint( true );
-
-	idFile *localizeFile = fileSystem->OpenFileWrite( "map_localize.csv" );
-
-	idStrList files;
-	GetFileList("z:/d3xp/d3xp/maps/game", "*.map", files);
-
-	for ( int i = 0; i < files.Num(); i++ ) {
-
-		common->Printf("Testing Map '%s'\n", files[i].c_str());
-		idMapFile map;
-
-		idStr file =  fileSystem->OSPathToRelativePath(files[i]);
-		if ( map.Parse(file, false, false ) ) {
-			int count = map.GetNumEntities();
-			for ( int j = 0; j < count; j++ ) {
-				idMapEntity *ent = map.GetEntity( j );
-				if ( ent ) {
-
-					//Temp code to get a list of all entity key value pairs
-					/*idStr classname = ent->epairs.GetString("classname");
-					if(classname == "worldspawn" || classname == "func_static" || classname == "light" || classname == "speaker" || classname.Left(8) == "trigger_") {
-						continue;
-					}
-					for( int i = 0; i < ent->epairs.GetNumKeyVals(); i++) {
-						const idKeyValue* kv = ent->epairs.GetKeyVal(i);
-						idStr out = va("%s,%s,%s,%s\r\n", classname.c_str(), kv->GetKey().c_str(), kv->GetValue().c_str(), file.c_str());
-						localizeFile->Write( out.c_str(), out.Length() );
-					}*/
-
-					idStr classname = ent->epairs.GetString("classname");
-
-					//Hack: for info_location
-					bool hasLocation = false;
-
-					idStrList* list;
-					listHash.Get(classname, &list);
-					if(list) {
-
-						for(int k = 0; k < list->Num(); k++) {
-
-							idStr val = ent->epairs.GetString((*list)[k], "");
-
-							if(classname == "info_location" && (*list)[k] == "location") {
-								hasLocation = true;
-							}
-
-							if(val.Length() && TestMapVal(val)) {
-
-								if(!hasLocation || (*list)[k] == "location") {
-									idStr out = va("%s,%s,%s\r\n", val.c_str(), (*list)[k].c_str(), file.c_str());
-									localizeFile->Write( out.c_str(), out.Length() );
-								}
-							}
-						}
-					}
-
-					listHash.Get("all", &list);
-					if(list) {
-						for(int k = 0; k < list->Num(); k++) {
-							idStr val = ent->epairs.GetString((*list)[k], "");
-							if(val.Length() && TestMapVal(val)) {
-								idStr out = va("%s,%s,%s\r\n", val.c_str(), (*list)[k].c_str(), file.c_str());
-								localizeFile->Write( out.c_str(), out.Length() );
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	fileSystem->CloseFile( localizeFile );
-
-	common->SetRefreshOnPrint( false );
-}
-
 /*
 =================
 Com_StartBuild_f
@@ -2541,23 +2190,6 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "roq", RoQFileEncode_f, CMD_FL_TOOL, "encodes a roq file" );
 #endif
 
-#ifdef ID_ALLOW_TOOLS
-	// editors
-	cmdSystem->AddCommand( "editor", Com_Editor_f, CMD_FL_TOOL, "launches the level editor Radiant" );
-	cmdSystem->AddCommand( "editLights", Com_EditLights_f, CMD_FL_TOOL, "launches the in-game Light Editor" );
-	cmdSystem->AddCommand( "editSounds", Com_EditSounds_f, CMD_FL_TOOL, "launches the in-game Sound Editor" );
-	cmdSystem->AddCommand( "editDecls", Com_EditDecls_f, CMD_FL_TOOL, "launches the in-game Declaration Editor" );
-	cmdSystem->AddCommand( "editAFs", Com_EditAFs_f, CMD_FL_TOOL, "launches the in-game Articulated Figure Editor" );
-	cmdSystem->AddCommand( "editParticles", Com_EditParticles_f, CMD_FL_TOOL, "launches the in-game Particle Editor" );
-	cmdSystem->AddCommand( "editScripts", Com_EditScripts_f, CMD_FL_TOOL, "launches the in-game Script Editor" );
-	cmdSystem->AddCommand( "editGUIs", Com_EditGUIs_f, CMD_FL_TOOL, "launches the GUI Editor" );
-	cmdSystem->AddCommand( "editPDAs", Com_EditPDAs_f, CMD_FL_TOOL, "launches the in-game PDA Editor" );
-	cmdSystem->AddCommand( "debugger", Com_ScriptDebugger_f, CMD_FL_TOOL, "launches the Script Debugger" );
-
-	//BSM Nerve: Add support for the material editor
-	cmdSystem->AddCommand( "materialEditor", Com_MaterialEditor_f, CMD_FL_TOOL, "launches the Material Editor" );
-#endif
-
 	cmdSystem->AddCommand( "printMemInfo", PrintMemInfo_f, CMD_FL_SYSTEM, "prints memory debugging data" );
 
 	// idLib commands
@@ -2575,8 +2207,6 @@ void idCommonLocal::InitCommands( void ) {
 	cmdSystem->AddCommand( "reloadLanguage", Com_ReloadLanguage_f, CMD_FL_SYSTEM, "reload language dict" );
 
 	//D3XP Localization
-	cmdSystem->AddCommand( "localizeGuiParmsTest", Com_LocalizeGuiParmsTest_f, CMD_FL_SYSTEM, "Create test files that show gui parms localized and ignored." );
-	cmdSystem->AddCommand( "localizeMapsTest", Com_LocalizeMapsTest_f, CMD_FL_SYSTEM, "Create test files that shows which strings will be localized." );
 
 	// build helpers
 	Benchmark_Init();	// Code Modification - Benchmark
@@ -2744,13 +2374,6 @@ void idCommonLocal::Frame( void ) {
 		// set idLib frame number for frame based memory dumps
 		idLib::frameNumber = com_frameNumber;
 
-#if defined(_WIN32) && defined(ID_ALLOW_TOOLS)
-		// DG: when Radiant is open (unsure about other editors), sleeping here until
-		//   the next frame start somehow makes camera updates (in 2D and 3D windows) crawl?!
-		//   Doesn't *really* make sense (the editor updates run before common->Frame()),
-		//   but what can you do.. maybe MFC just doesn't like sleeping, maybe too many events pile up?
-		if ( com_editors == 0 )
-#endif
 		{
 			CrashReport_Phase( "waiting for the next frame" );	// Code Modification - Crash Reports
 			const double limitStart = Sys_MillisecondsPrecise();	// Code Modification - Slow Frame Log
@@ -3394,17 +3017,6 @@ void idCommonLocal::Init( int argc, char **argv ) {
 		}
 		// End of Code Modification - Game Launcher
 
-#ifdef ID_ALLOW_TOOLS
-		// Code Modification - Launcher Editor: same tool mode setup as "+editor" in CheckToolMode()
-		// Code Modification - Studio Editor: only for Radiant; Studio runs in the normal game window
-		if ( Com_LauncherStartsEditor() && !Com_LauncherStartsStudio() ) {
-		// End of Code Modification - Studio Editor
-			com_editors |= EDITOR_RADIANT;
-			cvarSystem->SetCVarBool( "r_fullscreen", false );
-		}
-		// End of Code Modification - Launcher Editor
-#endif
-
 		// game specific initialization
 		InitGame();
 
@@ -3421,13 +3033,6 @@ void idCommonLocal::Init( int argc, char **argv ) {
 				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "studio\n" );
 			} else
 			// End of Code Modification - Studio Editor
-#ifdef ID_ALLOW_TOOLS
-			// Code Modification - Launcher Editor: open Radiant instead of the main menu, as "+editor" would
-			if ( Com_LauncherStartsEditor() ) {
-				cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "editor\n" );
-			} else
-			// End of Code Modification - Launcher Editor
-#endif
 			// if the user didn't give any commands, run default action
 			session->StartMenu( true );
 		}

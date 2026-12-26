@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer: shared declarations of the stage 1 shaders.
+// shared declarations of the shaders.
 // Binding numbers follow NVRHI's Vulkan binding offsets: textures (SRV) 0+, samplers 128+,
 // constant buffers 256+. Set 0 is the per draw layout, set 1 the bindless texture table.
 
@@ -32,16 +32,14 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 	ivec4	texInfo;			// x = table slot, y = sampler, z = texture type, w = texgen
 	ivec4	bumpInfo;			// x = bump map slot (-1 none), y = sampler
 	vec4	alphaTest;			// x = function, y = reference
-	// Code Modification - Vulkan Renderer Stage 6: lightvolume.frag and heathaze.frag
+	// lightvolume.frag and heathaze.frag
 	ivec4	tex1Info;			// second texture: slot (-1 none), sampler, type
 	ivec4	tex2Info;			// third texture
 	vec4	extra[4];			// program specific
-	// End of Code Modification - Vulkan Renderer Stage 6
-	// Code Modification - Remaster Glass (Vulkan): remaster_glass.frag / remaster_liquid.frag
+	// remaster_glass.frag / remaster_liquid.frag
 	ivec4	tex3Info;			// fourth texture
 	ivec4	tex4Info;			// fifth texture
 	vec4	prog[4];			// the material stage's vertexParms
-	// End of Code Modification - Remaster Glass (Vulkan)
 } parms;
 
 // texgen modes (texInfo.w)
@@ -62,4 +60,3 @@ layout( set = 0, binding = 256, std140 ) uniform StageParms {
 #define ATEST_EQ_255		2
 #define ATEST_LT_128		3
 #define ATEST_GE_128		4
-// End of Code Modification - Vulkan Renderer

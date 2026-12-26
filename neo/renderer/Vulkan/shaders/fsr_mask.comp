@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - FSR Upscaling: where smoke, particles and glass were drawn over the solid scene. They have no motion
+// where smoke, particles and glass were drawn over the solid scene. They have no motion
 // vectors of their own, so the upscaler has to trust its history less there or they leave trails. The mask is how much the
 // picture changed since the copy of it that was taken before they were drawn, on tone mapped colors.
 #extension GL_EXT_samplerless_texture_functions : require
@@ -28,4 +28,3 @@ void main() {
 	// AMD advises against 1.0: some history is needed or the area flickers with the jitter
 	imageStore( outMask, p, vec4( min( max( d.r, max( d.g, d.b ) ), 0.9 ) ) );
 }
-// End of Code Modification - FSR Upscaling

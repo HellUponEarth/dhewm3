@@ -22,7 +22,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Jolt Physics: the engine side of idPhysicsService (framework/PhysicsService.h) on top
+// the engine side of idPhysicsService (framework/PhysicsService.h) on top
 // of Jolt Physics 5.7 (MIT, libs/JoltPhysics). One Jolt PhysicsSystem per engine; the game resets it on map
 // load and steps it once per game frame. Units: the interface is in game units (inches), Jolt works in
 // meters, so every position, length and velocity is scaled by UNITS_TO_METERS on the way in and back.
@@ -938,4 +938,3 @@ void Physics_ShutdownService( void ) {
 	s_service = nullptr;
 }
 
-// End of Code Modification - Jolt Physics

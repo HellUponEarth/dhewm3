@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Engine Core: Whole file is new. Startup, per-frame and shutdown hooks of the engine core
+// Startup, per-frame and shutdown hooks of the engine core
 // services that have no other home (memory system, SIMD SoA kernels), so framework/Common.cpp only needs one
 // call in each place. See docs/EngineCore.md.
 
@@ -39,9 +39,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "framework/CmdSystem.h"
 #include "framework/Common.h"
 #include "framework/MemorySystem.h"
-#include "framework/StreamingIO.h"	// Code Modification - Streaming I/O
+#include "framework/StreamingIO.h"
 
-#include "framework/CrashReport.h"	// Code Modification - Crash Reports
+#include "framework/CrashReport.h"
 #include "framework/EngineCore.h"
 #include "idlib/containers/StrList.h"
 
@@ -49,7 +49,7 @@ idCVar com_simdSoA( "com_simdSoA", "-1", CVAR_SYSTEM | CVAR_ARCHIVE | CVAR_INTEG
 	"highest instruction set of the SoA math kernels (culling, binning, transforms): -1 = best the CPU supports, "
 	"0 = scalar, 1 = SSE4.1, 2 = AVX2 + FMA", -1, 2 );
 
-// Code Modification - Render Thread: the print queue, see EngineCore_QueuePrint()
+// the print queue, see EngineCore_QueuePrint()
 // prints of other threads, kept until the main thread prints them; the console, the log file and the
 // warning list are main thread only
 #if defined( _MSC_VER )
@@ -66,7 +66,6 @@ static SDL_mutex *		printQueueLock = NULL;
 #endif
 static idStrList		printQueue;
 static const int		MAX_QUEUED_PRINTS = 1024;	// a runaway print loop must not eat the memory
-// End of Code Modification - Render Thread
 
 static void SoA_PrintLine( const char *line ) {
 	common->Printf( "%s\n", line );
@@ -86,13 +85,11 @@ static void EngineCore_ApplySoALevel( void ) {
 }
 
 void EngineCore_Init( void ) {
-	// Code Modification - Render Thread: EngineCore_Init() runs on the main thread, it prints directly
+	// EngineCore_Init() runs on the main thread, it prints directly
 	printMainThread = true;
-	// End of Code Modification - Render Thread
 	Mem_InitSystem();
-	// Code Modification - Streaming I/O: the I/O thread of the streaming systems
+	// the I/O thread of the streaming systems
 	StreamIO_Init();
-	// End of Code Modification - Streaming I/O
 	EngineCore_ApplySoALevel();
 	cmdSystem->AddCommand( "soaTest", SoA_Test_f, CMD_FL_SYSTEM, "checks the SSE4.1 / AVX2 SoA math kernels against the scalar reference and times them" );
 }
@@ -106,15 +103,12 @@ void EngineCore_BeginFrame( void ) {
 
 void EngineCore_Shutdown( void ) {
 	cmdSystem->RemoveCommand( "soaTest" );
-	// Code Modification - Streaming I/O
 	StreamIO_Shutdown();
-	// End of Code Modification - Streaming I/O
 	Mem_ShutdownSystem();
 }
 
-// End of Code Modification - Engine Core
 
-// Code Modification - Render Thread: see EngineCore.h. The renderer's render thread (renderer/RenderThread.cpp)
+// see EngineCore.h. The renderer's render thread (renderer/RenderThread.cpp)
 // installs the hooks; the framework calls them without knowing whether a render thread exists.
 static engineRenderThreadHooks_t	renderThreadHooks;
 static bool							haveRenderThreadHooks = false;
@@ -172,7 +166,7 @@ void EngineCore_QueuePrint( const char *msg ) {
 		return;
 	}
 	SDL_LockMutex( printQueueLock );
-	CrashReport_Log( msg );	// Code Modification - Crash Reports: a crash would lose the queue
+	CrashReport_Log( msg );	// a crash would lose the queue
 	if ( printQueue.Num() < MAX_QUEUED_PRINTS ) {
 		printQueue.Append( msg );
 	}
@@ -225,10 +219,9 @@ void EngineCore_FlushPrints( void ) {
 	prints = printQueue;
 	printQueue.Clear();
 	SDL_UnlockMutex( printQueueLock );
-	CrashReport_SkipLog( true );	// Code Modification - Crash Reports: they are in its log since they were queued
+	CrashReport_SkipLog( true );	// they are in its log since they were queued
 	for ( int i = 0; i < prints.Num(); i++ ) {
 		common->Printf( "%s", prints[i].c_str() );
 	}
-	CrashReport_SkipLog( false );	// Code Modification - Crash Reports
+	CrashReport_SkipLog( false );
 }
-// End of Code Modification - Render Thread

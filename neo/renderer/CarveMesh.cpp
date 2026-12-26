@@ -22,6 +22,21 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Cuts holes into a skinned mesh, see CarveMesh.h for how it can work without a loss.
+
+	A hole:						idCarveModel::Hole. SplitTri cuts triangles at its edge, Loops finds the rim, CapHole fills it
+	A body cut in two:			Split. Where: FindCut at a hole, CutAtLine along a blade
+	A limb that bursts:			FitBurst finds the place, Hole and Split do the rest
+	A long cut:					PlanSlash, Slash
+	A piece that hangs loose:	Chunk
+	Its look:					Soften, AddStrands
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include <algorithm>
 #include <vector>
@@ -34,13 +49,11 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "renderer/CarveMesh.h"
 
-// Code Modification - Carving: see CarveMesh.h
-
 static const int	MAX_CAP_JOINTS		= 8;		// joints a cap vertex follows at most
 static const int	MAX_SUBDIVISIONS	= 6;
 static const float	WELD_DIST			= 0.02f;	// rim points of neighbouring meshes closer than this are one
 static const float	FLESH_TILE			= 14.0f;	// units one repeat of the flesh texture covers
-static const int	MAX_SKELETON		= 768;		// Code Modification - Deep Cuts: with the extra joints
+static const int	MAX_SKELETON		= 768;		// with the extra joints
 static const int	MAX_VERT_WEIGHTS	= 6;		// after a cut
 static const float	JOINT_FIELD			= 8.0f;		// turns a joint weight into a distance, see idField::Eval
 
@@ -93,11 +106,11 @@ public:
 	const carveHole_t *		hole;
 	const carveCut_t *		cut;
 	bool					keepFar;
-	bool					invert;			// Code Modification - Flesh Tearing: everything outside of the shape goes
+	bool					invert;			// everything outside of the shape goes
 	idMat3					invAxis;
 	idVec3					invExtents;
 	float					maxEdge;		// edges near the cut are split until they are shorter
-	float					longEdge;		// Code Modification - Deep Cuts: the same for edges along a slit
+	float					longEdge;		// the same for edges along a slit
 	float					nearDist;		// unit space distance that counts as near
 
 	idField( const carveHole_t &h ) {
@@ -114,7 +127,7 @@ public:
 			maxEdge = Min( maxEdge, 1.6f );		// or the shreds of its edge are lost
 			nearDist = 1.5f;
 		}
-		// Code Modification - Deep Cuts: a slit is thin, so only the edges that go across it have to be this short. All of
+		// a slit is thin, so only the edges that go across it have to be this short. All of
 		// them would be ten thousand triangles per slit.
 		longEdge = maxEdge;
 		if ( h.extents.z == smallest && h.extents.z * 6.0f < Min( h.extents.x, h.extents.y ) ) {
@@ -169,7 +182,7 @@ public:
 			return false;
 		}
 		if ( longEdge > maxEdge && idMath::Fabs( d * hole->axis[2] ) < maxEdge && d.LengthSqr() < longEdge * longEdge ) {
-			return false;		// Code Modification - Deep Cuts
+			return false;
 		}
 		if ( hole ) {
 			const idVec3 qa = ToUnit( a );
@@ -362,7 +375,7 @@ void idCarveModel::CutMask( const carveCut_t &cut, idList<byte> &mask ) const {
 		const int base = Base( j );
 		if ( cut.numLine > 0 ) {
 			mask[j] = cut.side[base] > 0 ? 1 : cut.side[base] < 0 ? 2 : 0;
-		} else if ( !mask[j] && base != cut.joint ) {	// Code Modification - Deep Cuts: Base
+		} else if ( !mask[j] && base != cut.joint ) {	// Base
 			mask[j] = 2;
 		}
 	}
@@ -581,12 +594,10 @@ bool idCarveModel::Cut( const idField &field, idList<capPoint_t> &points, idList
 		if ( field.hole ) {
 			const float reach = field.hole->extents.Length() * 1.3f;
 			if ( !bounds.IntersectsBounds( idBounds( field.hole->center ).Expand( reach ) ) ) {
-				// Code Modification - Flesh Tearing
 				if ( field.invert ) {
 					mesh.tris.SetNum( 0, false );
 					mesh.touched = true;
 				}
-				// End of Code Modification - Flesh Tearing
 				continue;
 			}
 		} else {
@@ -1371,7 +1382,6 @@ void idCarveModel::CapPlane( const carveCut_t &cut, bool keepFar, const idList<c
 	BuildCap( *FleshMesh( CARVE_FLESH ), points, rim, pos, st, patch.tris );
 }
 
-// Code Modification - Deep Cuts
 /*
 =====================
 idCarveModel::LimitWeights
@@ -1407,7 +1417,6 @@ void idCarveModel::LimitWeights( idList<carveWeight_t> &list, int first ) const 
 	most.sw.w += left;
 	list.SetNum( first + MAX_VERT_WEIGHTS, false );
 }
-// End of Code Modification - Deep Cuts
 
 /*
 =====================
@@ -1491,7 +1500,7 @@ bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJ
 	}
 	CapPlane( cut, keepFar, points, segments, openings );
 
-	// Code Modification - Deep Cuts: skin that hangs on a flap stays on it
+	// skin that hangs on a flap stays on it
 	const int numBase = NumBase();
 	idList<int> newJoint;
 	newJoint.SetNum( jointParent.Num() );
@@ -1509,7 +1518,6 @@ bool idCarveModel::Split( const carveCut_t &cut, bool keepFar, const byte *keepJ
 			newJoint[j] = FindExtra( to, extra.flap, extra.num );
 		}
 	}
-	// End of Code Modification - Deep Cuts
 	for ( int m = 0; m < meshes.Num(); m++ ) {
 		idCarveMesh &mesh = *meshes[m];
 		if ( mesh.touched ) {
@@ -1852,7 +1860,7 @@ int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds )
 		for ( int v = 0; v < mesh.NumVerts(); v++ ) {
 			float w = 0.0f;
 			for ( int i = mesh.firstWeight[v]; i < mesh.firstWeight[v + 1]; i++ ) {
-				if ( joints[ Base( mesh.weights[i].joint ) ] ) {	// Code Modification - Deep Cuts: Base
+				if ( joints[ Base( mesh.weights[i].joint ) ] ) {	// Base
 					w += mesh.weights[i].sw.w;
 				}
 			}
@@ -1865,7 +1873,7 @@ int idCarveModel::JointBounds( const byte *joints, int joint, idBounds &bounds )
 	return num;
 }
 
-// Code Modification - Flesh Tearing: see softBody_t
+// see softBody_t
 // How far it is from a point inside the body to where the ray leaves it, corners has the triangles; hits nearer than
 // skip don't count.
 static float ExitDistance( const idList<idVec3> &corners, const idVec3 &start, const idVec3 &dir, float skip ) {
@@ -2125,7 +2133,7 @@ bool idCarveModel::Soften( const carveHole_t &hole, softBody_t &soft ) {
 			mesh.firstWeight[v + 1] = v + 1;
 		}
 	}
-	extras.Clear();			// Code Modification - Deep Cuts: the corners know them already
+	extras.Clear();			// the corners know them already
 	flaps.Clear();
 	jointAxis.SetNum( 2 );
 	jointOrigin.SetNum( 2 );
@@ -2313,12 +2321,12 @@ void idCarveModel::AddStrands( const softBody_t &soft ) {
 		}
 	}
 }
-// End of Code Modification - Flesh Tearing
 
 /*
 ===============================================================================
 
-	Code Modification - Deep Cuts: see carveSlash_t
+	Cuts: a blade opens the mesh along its path, and what hangs on by its flesh gets joints of its own.
+	The shape of a cut is carveSlash_t in CarveMesh.h.
 
 ===============================================================================
 */
@@ -2990,5 +2998,3 @@ void idCarveModel::Slash( const carveSlash_t &slash ) {
 		}
 	}
 }
-// End of Code Modification - Deep Cuts
-// End of Code Modification - Carving

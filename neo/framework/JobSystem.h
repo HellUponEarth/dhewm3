@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Job System: Whole file is new. It declares the public, engine-wide
+// It declares the public, engine-wide
 // job system interface that the engine and the game DLL use to spread work over worker threads.
 
 #ifndef __JOBSYSTEM_H__
@@ -79,11 +79,10 @@ typedef void ( *jobFunc_t )( void *data, int begin, int end );
 
 const int MAX_JOB_THREADS = 32;
 
-// Code Modification - Job Graph: every thread that runs jobs or uses per-thread memory (frame allocators,
+// every thread that runs jobs or uses per-thread memory (frame allocators,
 // small object pools) gets a small index. 0 is the main thread, workers are 1..MAX_JOB_THREADS, and a few
 // slots are left for long lived engine threads (render thread, streaming thread) that call RegisterThread().
 const int MAX_JOB_THREAD_SLOTS = MAX_JOB_THREADS + 4;
-// End of Code Modification - Job Graph
 
 class idJobList {
 public:
@@ -110,7 +109,7 @@ public:
 	virtual int				NumJobs( void ) const = 0;
 	virtual const char *	GetName( void ) const = 0;
 
-	// Code Modification - Job Graph: appended so older game DLLs that only use the slots above keep working.
+	// appended so older game DLLs that only use the slots above keep working.
 	// Do not start this list before 'other' has finished. Call before Submit(), on either list order: if
 	// 'other' is submitted later, this list simply waits until it finished. This turns job lists into a
 	// graph (for example animation -> skinning -> culling) that the workers drain without the submitting
@@ -120,7 +119,6 @@ public:
 	// Dependencies are kept until Clear(). Free (or Clear()) a list before the lists it depends on.
 	// A list without jobs is a valid join node: it finishes as soon as its dependencies did.
 	virtual void			DependsOn( idJobList *other ) = 0;
-	// End of Code Modification - Job Graph
 };
 
 class idJobSystem {
@@ -148,7 +146,7 @@ public:
 	// suggested number of batches for a ParallelFor so every worker and the caller get work
 	virtual int				GetNumParallelSlots( void ) const = 0;
 
-	// Code Modification - Job Graph: appended, see MAX_JOB_THREAD_SLOTS.
+	// appended, see MAX_JOB_THREAD_SLOTS.
 	// index of the calling thread in [0, MAX_JOB_THREAD_SLOTS): 0 = main thread, 1..MAX_JOB_THREADS = job
 	// workers, above = threads that called RegisterThread(). -1 for any other thread (for example the async
 	// sound / network thread): such threads must not assume a slot of their own.
@@ -157,11 +155,9 @@ public:
 	// engine only: gives a long lived engine thread its own slot for per-thread memory; call on that thread.
 	// Returns the index, or -1 when every slot is taken (the thread then counts as unregistered).
 	virtual int				RegisterThread( const char *name ) = 0;
-	// End of Code Modification - Job Graph
 };
 
 extern idJobSystem *		jobSystem;
 
-// End of Code Modification - Job System
 
 #endif /* !__JOBSYSTEM_H__ */

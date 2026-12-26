@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Curves through or near points over time: Bezier, B-spline, Catmull-Rom, NURBS... Used by cameras and movers.
+
+===============================================================================
+*/
+
 #ifndef __MATH_CURVE_H__
 #define __MATH_CURVE_H__
 

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Brushes while they are cut up by the tree.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "tools/compilers/dmap/dmap.h"
@@ -40,22 +48,6 @@ int		c_nodes;
 //0.1
 
 
-
-
-/*
-================
-CountBrushList
-================
-*/
-int	CountBrushList (uBrush_t *brushes)
-{
-	int	c;
-
-	c = 0;
-	for ( ; brushes ; brushes = brushes->next)
-		c++;
-	return c;
-}
 
 
 int BrushSizeForSides( int numsides ) {
@@ -154,47 +146,6 @@ uBrush_t *CopyBrush (uBrush_t *brush)
 
 
 /*
-================
-DrawBrushList
-================
-*/
-void DrawBrushList (uBrush_t *brush)
-{
-	int		i;
-	side_t	*s;
-
-	GLS_BeginScene ();
-	for ( ; brush ; brush=brush->next)
-	{
-		for (i=0 ; i<brush->numsides ; i++)
-		{
-			s = &brush->sides[i];
-			if (!s->winding)
-				continue;
-			GLS_Winding (s->winding, 0);
-		}
-	}
-	GLS_EndScene ();
-}
-
-
-/*
-=============
-PrintBrush
-=============
-*/
-void PrintBrush (uBrush_t *brush)
-{
-	int		i;
-
-	common->Printf( "brush: %p\n", brush );
-	for ( i=0;i<brush->numsides ; i++ ) {
-		brush->sides[i].winding->Print();
-		common->Printf ("\n");
-	}
-}
-
-/*
 ==================
 BoundBrush
 
@@ -264,36 +215,6 @@ bool CreateBrushWindings (uBrush_t *brush) {
 
 /*
 ==================
-BrushFromBounds
-
-Creates a new axial brush
-==================
-*/
-uBrush_t	*BrushFromBounds( const idBounds &bounds ) {
-	uBrush_t	*b;
-	int			i;
-	idPlane		plane;
-
-	b = AllocBrush (6);
-	b->numsides = 6;
-	for (i=0 ; i<3 ; i++) {
-		plane[0] = plane[1] = plane[2] = 0;
-		plane[i] = 1;
-		plane[3] = -bounds[1][i];
-		b->sides[i].planenum = FindFloatPlane( plane );
-
-		plane[i] = -1;
-		plane[3] = bounds[0][i];
-		b->sides[3+i].planenum = FindFloatPlane( plane );
-	}
-
-	CreateBrushWindings (b);
-
-	return b;
-}
-
-/*
-==================
 BrushVolume
 
 ==================
@@ -337,51 +258,6 @@ float BrushVolume (uBrush_t *brush) {
 
 	volume /= 3;
 	return volume;
-}
-
-
-/*
-==================
-WriteBspBrushMap
-
-FIXME: use new brush format
-==================
-*/
-void WriteBspBrushMap( const char *name, uBrush_t *list ) {
-	idFile *	f;
-	side_t *	s;
-	int			i;
-	idWinding *	w;
-
-	common->Printf ("writing %s\n", name);
-	f = fileSystem->OpenFileWrite( name );
-
-	if ( !f ) {
-		common->Error( "Can't write %s\b", name);
-	}
-
-	f->Printf( "{\n\"classname\" \"worldspawn\"\n" );
-
-	for ( ; list ; list=list->next )
-	{
-		f->Printf( "{\n" );
-		for (i=0,s=list->sides ; i<list->numsides ; i++,s++)
-		{
-			w = new idWinding( dmapGlobals.mapPlanes[s->planenum] );
-
-			f->Printf ("( %i %i %i ) ", (int)(*w)[0][0], (int)(*w)[0][1], (int)(*w)[0][2]);
-			f->Printf ("( %i %i %i ) ", (int)(*w)[1][0], (int)(*w)[1][1], (int)(*w)[1][2]);
-			f->Printf ("( %i %i %i ) ", (int)(*w)[2][0], (int)(*w)[2][1], (int)(*w)[2][2]);
-
-			f->Printf ("notexture 0 0 0 1 1\n" );
-			delete w;
-		}
-		f->Printf ("}\n");
-	}
-	f->Printf ("}\n");
-
-	fileSystem->CloseFile(f);
-
 }
 
 
@@ -698,7 +574,6 @@ void SplitBrush (uBrush_t *brush, int planenum, uBrush_t **front, uBrush_t **bac
 		{
 			FreeBrush (b[i]);
 			b[i] = NULL;
-//			common->Printf ("tiny volume after clip\n");
 		}
 	}
 }

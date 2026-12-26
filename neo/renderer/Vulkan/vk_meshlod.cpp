@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Mesh LOD ///////////////////////////////////////////////////////////////////////
 //
 // Far away meshes draw a simplified index list (meshoptimizer, borders locked) whose geometric error stays under
 // r_vkLodPixels pixels. This was part of the compute tessellation, which was removed (2026-12-23): real depth now
@@ -55,7 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkMeshLod( "r_vkMeshLod", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"far away meshes draw simplified versions (fewer triangles than the original) whose error stays under r_vkLodPixels" );
-// Code Modification - Cheaper Monsters: moving monsters are streamed (r_vkStreamAnimated), and that path had lost the
+// moving monsters are streamed (r_vkStreamAnimated), and that path had lost the
 // simplified levels: every zombie of a crowd was drawn, traced and refit with its full mesh at any distance
 idCVar r_vkMeshLodAnimated( "r_vkMeshLodAnimated", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"far away moving monsters and characters use simplified meshes too (needs r_vkMeshLod)" );
@@ -63,23 +62,19 @@ idCVar r_vkMeshLodAnimated( "r_vkMeshLodAnimated", "1", CVAR_RENDERER | CVAR_BOO
 // loses visible shading (its normals are interpolated over larger triangles)
 idCVar r_vkLodPixelsAnimated( "r_vkLodPixelsAnimated", "0.5", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"like r_vkLodPixels, for monsters and characters", 0.05f, 64.0f );
-// End of Code Modification - Cheaper Monsters
 idCVar r_vkLodPixels( "r_vkLodPixels", "1", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"most geometric error in pixels of a simplified mesh level (r_vkMeshLod)", 0.1f, 64.0f );
 idCVar r_vkLodMinTriangles( "r_vkLodMinTriangles", "128", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"meshes with fewer triangles are never simplified (r_vkMeshLod)", 16, 1000000 );
 idCVar r_vkLodBuildsPerFrame( "r_vkLodBuildsPerFrame", "4", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"most meshes handed to the simplifier thread per frame (spreads the copying when many meshes first go far)", 1, 1000 );
-// Code Modification - Changing Meshes: a wound that tears open, a severed limb and the surface of the blood fluid are
+// a wound that tears open, a severed limb and the surface of the blood fluid are
 // dynamic models whose triangles change, up to every frame. Each change looked like a new mesh worth simplifying:
 // with one torn monster of 86,000 triangles this cost up to 88 ms inside a frame, for levels used only once.
 idCVar r_vkLodStableFrames( "r_vkLodStableFrames", "30", CVAR_RENDERER | CVAR_INTEGER,
 	"frames a dynamic model must keep the same triangles before it gets simplified levels", 0, 1000 );
-// End of Code Modification - Changing Meshes
-// Code Modification - Monster Crowds
 idCVar r_vkLodRays( "r_vkLodRays", "4", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"Vulkan renderer: monsters off screen, seen only as shadows and in reflections, may be this many times coarser; 1 = as on screen", 1.0f, 16.0f );
-// End of Code Modification - Monster Crowds
 
 // what is learned about a mesh once, shared by every slot, entity and frame that draws the same index list over the
 // same vertex layout
@@ -91,17 +86,15 @@ typedef struct {
 	uint32_t				numTris;
 	uint64_t				lastUsed;		// frame serial
 	bool					lodsTried;
-	// Code Modification - Changing Meshes
 	bool					lodsPending;	// at the simplifier thread
 	int						framesSeen;
-	// End of Code Modification - Changing Meshes
 	int						numLods;
 	vkRange_t				lodRanges[VK_MAX_LODS];	// static index pool
 	float					lodError[VK_MAX_LODS];	// object space units
-	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];	// Code Modification - Cheaper Monsters: animated meshes only, for the streamed copies
+	std::vector<uint32_t>	lodIndexes[VK_MAX_LODS];	// animated meshes only, for the streamed copies
 } vkShape_t;
 
-// Code Modification - Changing Meshes: the simplifier runs on its own thread, because one large mesh takes longer than
+// the simplifier runs on its own thread, because one large mesh takes longer than
 // a whole frame may. A job owns copies of all it reads, so the mesh may go away meanwhile.
 struct vkLodJob_t {
 	uint64_t				key;
@@ -123,7 +116,6 @@ struct vkLodThread_s {
 	bool						quit;
 };
 static vkLodThread_s vklThread;
-// End of Code Modification - Changing Meshes
 
 // named: MSVC names an anonymous struct after its variable, and the linker then merges the constructors of two
 // files that use the same variable name
@@ -144,7 +136,6 @@ static struct meshLodState_s {
 
 static void VK_Shape_FreeAll( void );
 
-// Code Modification - Changing Meshes
 static void VK_Lod_Thread( void );
 
 static void VK_Lod_StopThread( void ) {
@@ -166,10 +157,9 @@ static void VK_Lod_StopThread( void ) {
 	vklThread.done.clear();
 	vklThread.quit = false;
 }
-// End of Code Modification - Changing Meshes
 
 void VK_Lod_Init( void ) {
-	VK_Lod_StopThread();	// Code Modification - Changing Meshes
+	VK_Lod_StopThread();
 	VK_Shape_FreeAll();
 	vkl.lastSweep = 0;
 	vkl.lastFrame = 0;
@@ -178,7 +168,7 @@ void VK_Lod_Init( void ) {
 }
 
 void VK_Lod_Shutdown( void ) {
-	VK_Lod_StopThread();	// Code Modification - Changing Meshes
+	VK_Lod_StopThread();
 	// the scene's static index pool goes away after this (vk_device.cpp): the simplified levels with it
 	VK_Shape_FreeAll();
 	vkl.view = NULL;
@@ -209,7 +199,7 @@ static void VK_Shape_Sweep( void ) {
 	bool removed = false;
 	for ( std::unordered_map<uint64_t, vkShape_t *>::iterator it = vkl.shapes.begin(); it != vkl.shapes.end(); ) {
 		vkShape_t *shape = it->second;
-		// Code Modification - Changing Meshes: one without levels is only a counter, and blood makes dozens per frame
+		// one without levels is only a counter, and blood makes dozens per frame
 		const uint64_t keep = shape->lodsTried || shape->lodsPending ? 600 : 60;
 		if ( shape->lastUsed + keep < vkr.frameSerial && shape->lastUsed <= vkr.completedSerial ) {
 			VK_Shape_Free( shape );
@@ -241,15 +231,14 @@ static inline uint64_t VK_Fnv( uint64_t h, const void *data, size_t bytes ) {
 // animated models (MD5) move their vertexes every frame; their shape is learned from one frame's pose
 static bool VK_Lod_IsAnimated( const drawSurf_t *surf ) {
 	const viewEntity_t *space = surf->space;
-	// Code Modification - Render Thread: render snapshot, the entityDef may be gone (r_renderThread)
+	// render snapshot, the entityDef may be gone (r_renderThread)
 	if ( !space || !space->entityDef || !space->hModel ) {
 		return false;
 	}
 	return space->hModel->IsDynamicModel() != DM_STATIC;
-	// End of Code Modification - Render Thread
 }
 
-// Code Modification - Cheaper Monsters: the identity of an animated mesh. Every instance of an MD5 model points at the
+// the identity of an animated mesh. Every instance of an MD5 model points at the
 // index list its mesh owns, so the address and a few samples (a reloaded model may get the same address) tell
 // meshes apart without hashing the whole list for every monster and frame. Streamed and static copies of a mesh get
 // the same key, so a monster that stops moving keeps its level.
@@ -265,14 +254,13 @@ static uint64_t VK_Shape_AnimatedKey( const drawSurf_t *surf, int numVerts, cons
 	key = VK_Fnv( key, counts, sizeof( counts ) );
 	return VK_Fnv( key, samples, sizeof( samples ) );
 }
-// End of Code Modification - Cheaper Monsters
 
 // the shape of a slot's mesh, made when first needed. Static meshes are told apart by their indexes and positions;
 // animated ones by their indexes and their model (their positions change every frame).
 static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *verts, int numVerts, const void *indexes, int numIndexes ) {
 	uint64_t key;
 	std::unordered_map<int, uint64_t>::iterator sit = vkl.slotShapes.find( slot );
-	// Code Modification - Cheaper Monsters: slot -1 = streamed, only for animated meshes
+	// slot -1 = streamed, only for animated meshes
 	if ( slot < 0 ) {
 		key = VK_Shape_AnimatedKey( surf, numVerts, indexes, numIndexes );
 	} else if ( sit != vkl.slotShapes.end() ) {
@@ -280,7 +268,6 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 	} else if ( VK_Lod_IsAnimated( surf ) ) {
 		key = VK_Shape_AnimatedKey( surf, numVerts, indexes, numIndexes );
 		vkl.slotShapes[slot] = key;
-	// End of Code Modification - Cheaper Monsters
 	} else {
 		key = VK_Fnv( 14695981039346656037ull, indexes, (size_t)numIndexes * sizeof( glIndex_t ) );
 		uint32_t counts[2] = { (uint32_t)numVerts, (uint32_t)numIndexes };
@@ -301,23 +288,22 @@ static vkShape_t *VK_Shape_Get( const drawSurf_t *surf, int slot, const void *ve
 		shape->numVerts = (uint32_t)numVerts;
 		shape->numTris = (uint32_t)( numIndexes / 3 );
 		shape->lodsTried = false;
-		shape->lodsPending = false;	// Code Modification - Changing Meshes
+		shape->lodsPending = false;
 		shape->framesSeen = 0;
 		shape->numLods = 0;
 		vkl.shapes[key] = shape;
 	}
-	// Code Modification - Changing Meshes: frames in a row (with a small gap for a missed one)
+	// frames in a row (with a small gap for a missed one)
 	if ( shape->lastUsed != vkr.frameSerial ) {
 		shape->framesSeen = shape->lastUsed + 4 >= vkr.frameSerial ? shape->framesSeen + 1 : 1;
 	}
-	// End of Code Modification - Changing Meshes
 	shape->lastUsed = vkr.frameSerial;
 	return shape;
 }
 
 // simplified levels: each about half the triangles of the one before, borders locked (another surface or material
 // continues there), position error plus a little texture coordinate and normal error
-// Code Modification - Changing Meshes: moved off the render thread. It must not use common, idStr or the frame memory.
+// moved off the render thread. It must not use common, idStr or the frame memory.
 static void VK_Lod_Simplify( vkLodJob_t &job ) {
 	const size_t stride = 8 * sizeof( float );
 	const float *positions = job.vertexes.data();
@@ -435,7 +421,6 @@ static void VK_Lod_Collect( void ) {
 		delete job;
 	}
 }
-// End of Code Modification - Changing Meshes
 
 // the vertex cache freed a static slot and no frame reads it any more
 void VK_Lod_FreeSlot( int slot ) {
@@ -455,7 +440,7 @@ void VK_Lod_BeginView( const viewDef_t *view ) {
 	if ( vkl.lastFrame != vkr.frameSerial ) {
 		vkl.lastFrame = vkr.frameSerial;
 		vkl.lodBuildsThisFrame = 0;
-		VK_Lod_Collect();	// Code Modification - Changing Meshes
+		VK_Lod_Collect();
 		VK_Shape_Sweep();
 	}
 }
@@ -476,7 +461,7 @@ The coarsest simplified level whose error, seen from the eye at the nearest poin
 under r_vkLodPixels. Levels are made the first time a mesh is far enough to want one.
 =====================
 */
-// Code Modification - Cheaper Monsters: split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
+// split out of VK_Lod_Select, shared with VK_Lod_SelectStreamed (slot -1)
 static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idBounds &localBounds, const void *verts, int numVerts,
 		const void *indexes, int numIndexes, int &best ) {
 	if ( !vkl.initialized || !vkl.view || !r_vkMeshLod.GetBool() || !surf->space || !surf->material ) {
@@ -489,32 +474,28 @@ static const vkShape_t *VK_Lod_Pick( const drawSurf_t *surf, int slot, const idB
 	R_GlobalPointToLocal( surf->space->modelMatrix, vkl.viewOrigin, localEye );
 	float dist = VK_BoundsDistance( localBounds, localEye );
 	// world units one pixel covers there, times the allowed pixels
-	const float pixels = VK_Lod_IsAnimated( surf ) ? r_vkLodPixelsAnimated.GetFloat() : r_vkLodPixels.GetFloat();	// Code Modification - Cheaper Monsters
+	const float pixels = VK_Lod_IsAnimated( surf ) ? r_vkLodPixelsAnimated.GetFloat() : r_vkLodPixels.GetFloat();
 	float allowed = pixels * Max( dist, 1.0f ) / Max( vkl.pixelsPerUnit, 1e-3f );
-	// Code Modification - Monster Crowds: off screen it is only seen as a shadow or in a reflection. On screen the rays
+	// off screen it is only seen as a shadow or in a reflection. On screen the rays
 	// need the mesh that is drawn, another one would throw shadows on its own skin.
 	if ( surf->space->scissorRect.IsEmpty() && VK_Lod_IsAnimated( surf ) ) {
 		allowed *= r_vkLodRays.GetFloat();
 	}
-	// End of Code Modification - Monster Crowds
 	vkShape_t *shape = VK_Shape_Get( surf, slot, verts, numVerts, indexes, numIndexes );
 	if ( !shape->lodsTried ) {
 		// not worth the work while even a lossless level would barely change anything on screen
 		if ( allowed < localBounds.GetRadius() * 0.002f ) {
 			return NULL;
 		}
-		// Code Modification - Changing Meshes
 		const bool animated = VK_Lod_IsAnimated( surf );
 		if ( animated && shape->framesSeen < r_vkLodStableFrames.GetInteger() ) {
 			return NULL;
 		}
-		// Code Modification - GPU Skinning: once per mesh, the simplifier wants the vertexes
+		// once per mesh, the simplifier wants the vertexes
 		if ( surf->geo->pose ) {
 			verts = VK_SurfaceVertexes( surf->geo );
 		}
-		// End of Code Modification - GPU Skinning
 		VK_Shape_RequestLods( shape, (const idDrawVert *)verts, (const glIndex_t *)indexes, animated );
-		// End of Code Modification - Changing Meshes
 	}
 	best = -1;
 	for ( int i = 0; i < shape->numLods; i++ ) {
@@ -557,9 +538,7 @@ bool VK_Lod_SelectStreamed( const drawSurf_t *surf, const idBounds &localBounds,
 	count = (uint32_t)shape->lodIndexes[best].size();
 	return true;
 }
-// End of Code Modification - Cheaper Monsters
 
 int VK_Lod_Surfaces( void ) {
 	return vkl.lodSurfaces;
 }
-// End of Code Modification - Mesh LOD ////////////////////////////////////////////////////////////////

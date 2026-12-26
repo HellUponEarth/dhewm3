@@ -41,7 +41,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "renderer/VertexCache.h"
 #include "renderer/Vulkan/vk_local.h"
 
-// Code Modification - GPU Skinning: the back end's half, see renderer/GpuSkinning.h
+// the back end's half, see renderer/GpuSkinning.h
 //
 // Cost: GPU two short dispatches in the scene upload pass; video memory about 3 MB for a mesh of 50,000 triangles,
 // in a pool that starts at 4 MB and doubles. CPU a copy of the joints per surface, instead of transforming every
@@ -80,7 +80,7 @@ struct vkSkin_t {
 	uint32_t						poolWords;
 	vkRangeAllocator				alloc;
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[5];
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 
 	std::vector<vkSkinJob_t>		viewJobs;
 	std::vector<vkSkinChunk_t>		viewChunks;
@@ -117,24 +117,18 @@ void VK_Skin_FreeMesh( md5GpuMesh_t *mesh ) {
 void VK_Skin_Init( void ) {
 	vksk.initialized = false;
 	vksk.ready = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "skin.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader skin.comp is missing" );
+	vksk.shader = VK_LoadShader( "skin.comp" );
+	if ( !vksk.shader ) {
 		return;
 	}
-	vksk.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
 	for ( int i = 0; i < 4; i++ ) {
 		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
 	}
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSkinPush_t ) ) );
 	vksk.layout = vkr.device->createBindingLayout( layout );
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vksk.shader ).addBindingLayout( vksk.layout );
-	vksk.pipeline = vksk.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vksk.pipeline = VK_CreateComputePipeline( vksk.shader, vksk.layout );
 	if ( !vksk.pipeline ) {
 		common->Warning( "Vulkan: the GPU skinning pipeline failed" );
 		return;
@@ -166,19 +160,9 @@ void VK_Skin_Shutdown( void ) {
 	vkSkinFreed.clear();
 }
 
-static nvrhi::BufferHandle VK_Skin_CreateBuffer( const char *name, uint64_t bytes, uint32_t stride ) {
-	nvrhi::BufferDesc desc;
-	desc.byteSize = bytes;
-	desc.structStride = stride;
-	desc.debugName = name;
-	desc.initialState = nvrhi::ResourceStates::ShaderResource;
-	desc.keepInitialState = true;
-	return vkr.device->createBuffer( desc );
-}
-
 static void VK_Skin_EnsureBuffer( nvrhi::BufferHandle &buffer, const char *name, uint64_t bytes, uint32_t stride ) {
 	if ( !buffer || buffer->getDesc().byteSize < bytes ) {
-		buffer = VK_Skin_CreateBuffer( name, Max( bytes + bytes / 2, (uint64_t)65536 ) / stride * stride, stride );
+		buffer = VK_CreateBuffer( name, Max( bytes + bytes / 2, (uint64_t)65536 ) / stride * stride, stride, false );
 	}
 }
 
@@ -211,7 +195,7 @@ static bool VK_Skin_GrowPool( uint32_t count ) {
 	if ( words > VK_SKIN_POOL_MAX_WORDS || words - vksk.poolWords < count ) {
 		return false;
 	}
-	nvrhi::BufferHandle pool = VK_Skin_CreateBuffer( "skinned meshes", (uint64_t)words * sizeof( uint32_t ), sizeof( uint32_t ) );
+	nvrhi::BufferHandle pool = VK_CreateBuffer( "skinned meshes", (uint64_t)words * sizeof( uint32_t ), sizeof( uint32_t ), false );
 	if ( !pool ) {
 		return false;
 	}
@@ -299,20 +283,15 @@ void VK_Skin_PrepareView( nvrhi::IBuffer *dynamicVertices ) {
 	if ( !vksk.jobs || !vksk.chunks || !vksk.joints ) {
 		return;
 	}
-	const void *key[5] = { vksk.jobs.Get(), vksk.chunks.Get(), vksk.joints.Get(), vksk.pool.Get(), dynamicVertices };
-	if ( !vksk.set || memcmp( key, vksk.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksk.jobs ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vksk.chunks ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 2, vksk.joints ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, vksk.pool ) );
-		desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
-		desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSkinPush_t ) ) );
-		vksk.set = vkr.device->createBindingSet( desc, vksk.layout );
-		memcpy( vksk.setKey, key, sizeof( key ) );
-	}
+	nvrhi::BindingSetDesc desc;
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vksk.jobs ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vksk.chunks ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 2, vksk.joints ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 3, vksk.pool ) );
+	desc.addItem( nvrhi::BindingSetItem::StructuredBuffer_UAV( 0, dynamicVertices ) );
+	desc.addItem( nvrhi::BindingSetItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSkinPush_t ) ) );
 	vksk.viewVertices = dynamicVertices;
-	vksk.ready = vksk.set != nullptr;
+	vksk.ready = VK_KeepSet( vksk.set, vksk.setDesc, desc, vksk.layout ) != NULL;
 }
 
 // in the scene upload pass, after the dynamic pool's upload
@@ -356,4 +335,3 @@ int VK_Skin_ViewSurfaces( void ) {
 uint64_t VK_Skin_PoolBytes( void ) {
 	return (uint64_t)vksk.poolWords * sizeof( uint32_t );
 }
-// End of Code Modification - GPU Skinning

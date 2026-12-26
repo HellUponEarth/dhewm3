@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 6: forward interaction of a translucent surface with one light
+// forward interaction of a translucent surface with one light
 // stage, added to the framebuffer. The math of the stock interaction program and of the deferred
 // lighting pass (lighting.comp): light image * falloff * N.L * ( diffuse + specular map * 2 * specular
 // table( N.H ) ), times the vertex color; ambient lights skip the normal and the specular. A ray traced
@@ -86,7 +86,7 @@ void main() {
 			specular = Sample( fw.textures1.x, TransformST( fw.specularMatrix, inTexCoord ) ).rgb * fw.specularColor.rgb
 				* ( 2.0 * SpecularTable( dot( bumped, h ) ) );
 		}
-		// Code Modification - Linear Light: this pass adds to the finished picture, in display values. The falloff around a
+		// this pass adds to the finished picture, in display values. The falloff around a
 		// shape is the one its neighbors have, or a decal would stand out from its wall at shallow light.
 		color = ( diffuse + specular ) * ( ( flags & FORWARD_LINEAR ) != 0u ? sqrt( nl ) : nl ) * light;
 	}
@@ -106,14 +106,12 @@ void main() {
 			vec3 tt = normalize( abs( ld.z ) < 0.9 ? cross( ld, vec3( 0.0, 0.0, 1.0 ) ) : cross( ld, vec3( 1.0, 0.0, 0.0 ) ) );
 			vec3 bb = cross( ld, tt );
 			float a = noise * 6.28318531;
-			float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * min( fw.shadow.z, 0.25 * length( fw.globalLightOrigin.xyz - world ) );	// Code Modification - Lamp Sizes
+			float r = sqrt( fract( noise * 7.0 + 0.5 ) ) * min( fw.shadow.z, 0.25 * length( fw.globalLightOrigin.xyz - world ) );
 			target += ( tt * cos( a ) + bb * sin( a ) ) * r;
 		}
-		// Code Modification - Quake 4 Vulkan: lights with renderLight_t::q4.noDynamicShadows
+		// lights with renderLight_t::q4.noDynamicShadows
 		color *= TraceShadowMask( origin, target, ( flags & FORWARD_WORLD_SHADOWS ) != 0u ? RT_MASK_WORLD_SHADOW : RT_MASK_SHADOW );
-		// End of Code Modification - Quake 4 Vulkan
 	}
 	// additive: the alpha of the framebuffer stays
 	outColor = vec4( max( color, vec3( 0.0 ) ), 0.0 );
 }
-// End of Code Modification - Vulkan Renderer Stage 6

@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	bindDef: shows the key bound to a command and takes a new one, for the controls menu.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/KeyInput.h"
@@ -97,7 +105,6 @@ void idBindWindow::PostParse() {
 	idWindow::PostParse();
 	bindName.SetGuiInfo( gui->GetStateDict(), bindName );
 	bindName.Update();
-	//bindName = state.GetString("bind");
 	flags |= (WIN_HOLDCAPTURE | WIN_CANFOCUS);
 }
 

@@ -384,7 +384,6 @@ public:
 	virtual void		OnHit(int key);
 	virtual void		OnStrikePlayer();
 
-	void	OnOpenPowerup();
 	void	OnActivatePowerup();
 
 
@@ -576,8 +575,6 @@ private:
 
 	void				StartSuperBlaster();
 	void				StopSuperBlaster();
-
-	//void				FreeSoundEmitter( bool immediate );
 
 
 

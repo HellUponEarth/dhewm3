@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What has to be worked out when a light or entity is added or moved: which areas it touches, the light's projection and
+	frustum. The opposite functions, R_FreeLightDefDerivedData and R_FreeEntityDefDerivedData, throw it away again.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/Session.h"
 #include "renderer/ModelManager.h"
@@ -247,7 +256,6 @@ void R_SetLightProject( idPlane lightProject[4], const idVec3 origin, const idVe
 	up = upVector;
 	uLen = up.Normalize();
 	normal = up.Cross( right );
-//normal = right.Cross( up );
 	normal.Normalize();
 
 	dist = target * normal; //  - ( origin * normal );
@@ -495,28 +503,6 @@ void R_CreateLightRefs( idRenderLightLocal *light ) {
 		light->world->PushVolumeIntoTree( NULL, light, tri->numVerts, points );
 	}
 }
-
-/*
-===============
-R_RenderLightFrustum
-
-Called by the editor and dmap to operate on light volumes
-===============
-*/
-void R_RenderLightFrustum( const renderLight_t &renderLight, idPlane lightFrustum[6] ) {
-	idRenderLightLocal	fakeLight;
-
-	fakeLight.parms = renderLight;
-
-	R_DeriveLightData( &fakeLight );
-
-	R_FreeStaticTriSurf( fakeLight.frustumTris );
-
-	for ( int i = 0 ; i < 6 ; i++ ) {
-		lightFrustum[i] = fakeLight.frustum[i];
-	}
-}
-
 
 //=================================================================================
 
@@ -802,7 +788,6 @@ void R_CheckForEntityDefsUsingModel( idRenderModel *model ) {
 				continue;
 			}
 			if ( def->parms.hModel == model ) {
-				//assert( 0 );
 				// this should never happen but Radiant messes it up all the time so just free the derived data
 				R_FreeEntityDefDerivedData( def, false, false );
 			}

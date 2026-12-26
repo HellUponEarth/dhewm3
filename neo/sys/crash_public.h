@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Crash Reports: Whole file is new. The memory the game shares with its crash watcher.
+// The memory the game shares with its crash watcher.
 //
 // A crash report can't be written by the process that crashed: its heap, its stack or the GPU driver may be
 // what broke, and some ends (stack corruption, heap corruption, a kill from outside) never run any code of the
@@ -165,6 +165,5 @@ crashThread_t *		Sys_CrashInitThread( const char *name );
 // has the watcher write a report of the running game and waits for it; only the first fatal one counts
 void				Sys_CrashReport( crashKind_t kind, const char *message );
 
-// End of Code Modification - Crash Reports
 
 #endif /* !__CRASH_PUBLIC_H__ */

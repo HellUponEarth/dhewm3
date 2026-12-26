@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer: r_vkShowVisBuffer: visibility buffer IDs as colors. 1 colors
+// r_vkShowVisBuffer: visibility buffer IDs as colors. 1 colors
 // clusters, 2 triangles, 3 instances; empty pixels stay as they were.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -40,4 +40,3 @@ void main() {
 	}
 	outColor = vec4( HashColor( key + 1u ), 1.0 );
 }
-// End of Code Modification - Vulkan Renderer

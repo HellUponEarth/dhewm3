@@ -26,7 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - SIMD SoA Math: Whole file is new. Scalar reference kernels, CPU detection, dispatch and
+// Scalar reference kernels, CPU detection, dispatch and
 // the self test of idSIMDSoA (see SimdSoA.h).
 
 #include "sys/platform.h"
@@ -377,4 +377,3 @@ bool idSIMDSoA::Test( void ( *print )( const char *line ) ) {
 	return ok;
 }
 
-// End of Code Modification - SIMD SoA Math

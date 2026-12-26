@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Studio Editor
 // Studio's render world: turns the document's entities, brushes, patches and lights into
 // render entities and lights of a private idRenderWorld, so the editor shows the map with
 // the engine's full renderer (every new renderer feature included) without running the game.
@@ -150,18 +149,17 @@ struct studioMatSurf_t {
 idRenderModel *studioScene::BuildBrushModel( studioEntity *ent ) {
 	typedef studioMatSurf_t matSurf_t;
 	idList<matSurf_t> surfs;
-	surfs.SetGranularity( 256 );	// Code Modification - Studio Map Loading: growing copies every surface's lists
+	surfs.SetGranularity( 256 );	// growing copies every surface's lists
 
 	const idVec3 origin = ent->IsWorld() ? vec3_origin : ent->Origin();
 
 	// find or add the surface for a material
-	// Code Modification - Studio Map Loading: a level's world surfaces reach many thousands of vertexes, and
+	// a level's world surfaces reach many thousands of vertexes, and
 	// idList's default growth of 16 copied them over and over while they were filled
 	#define STUDIO_SURF_FOR( mat, out ) { out = NULL; \
 		for ( int s_ = 0; s_ < surfs.Num(); s_++ ) { if ( surfs[s_].material == mat ) { out = &surfs[s_]; break; } } \
 		if ( !out ) { out = &surfs.Alloc(); out->material = mat; \
 			out->verts.SetGranularity( 1024 ); out->indexes.SetGranularity( 1536 ); } }
-	// End of Code Modification - Studio Map Loading
 
 	for ( int b = 0; b < ent->data.brushes.Num(); b++ ) {
 		studioBrush &brush = ent->data.brushes[b];
@@ -288,12 +286,11 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 
 	UpdateEntityDisplay( ent );
 	ent->hasModel = false;
-	// Code Modification - Studio Light Budget: a rebuilt light starts in the render world; the budget
+	// a rebuilt light starts in the render world; the budget
 	// takes it out again if it isn't among the nearest
 	ent->lightWanted = false;
 	ent->lightCulled = false;
 	ent->lightShadowsCut = false;
-	// End of Code Modification - Studio Light Budget
 	ent->shown = visible;
 	ent->renderDirty = false;
 
@@ -317,10 +314,8 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 		memset( &ent->rlight, 0, sizeof( ent->rlight ) );
 		gameEdit->ParseSpawnArgsToRenderLight( &args, &ent->rlight );
 		ent->lightDef = world->AddLightDef( &ent->rlight );
-		// Code Modification - Studio Light Budget
 		ent->lightWanted = true;
 		ent->lightSpawnNoShadows = ent->rlight.noShadows;
-		// End of Code Modification - Studio Light Budget
 	}
 
 	memset( &ent->rent, 0, sizeof( ent->rent ) );
@@ -355,7 +350,7 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 	ent->geometryDirty = false;
 
 	// point entities with a model (including md5 characters, shown posed in their idle anim)
-	if ( modelName[0] && gameEdit && allowModel ) {	// Code Modification - Studio Error Recovery: allowModel
+	if ( modelName[0] && gameEdit && allowModel ) {	// allowModel
 		gameEdit->ParseSpawnArgsToRenderEntity( &args, &ent->rent );
 		if ( !ent->rent.hModel || ent->rent.hModel->IsDefaultModel() ) {
 			return;
@@ -403,15 +398,14 @@ void studioScene::BuildEntity( studioEntity *ent, bool visible, bool allowModel 
 studioScene::Sync
 ================
 */
-// Code Modification - Studio Map Loading: returns the dirty entities left once deadlineMs has passed
+// returns the dirty entities left once deadlineMs has passed
 int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadlineMs ) {
 	if ( !world ) {
 		return 0;
 	}
 	int left = 0;
 	int built = 0;
-	// End of Code Modification - Studio Map Loading
-	// Code Modification - Studio Error Recovery: loading an entity's model runs game and decl code that
+	// loading an entity's model runs game and decl code that
 	// can raise an error (common->Error), for example a model def whose anims don't fit its mesh. With
 	// EDITOR_GUI set, as id's GUI editor does, that error only throws an idException: it doesn't stop
 	// the session or turn a quick series of errors into a fatal one. The entity is then shown as its
@@ -422,7 +416,7 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 		studioEntity *ent = doc.entities[i];
 		const bool visible = hiddenLayers.FindIndex( ent->Layer() ) < 0;
 		if ( ent->renderDirty || ent->geometryDirty || visible != ent->shown ) {
-			// Code Modification - Studio Map Loading: once the frame's time is used up, the rest waits for the
+			// once the frame's time is used up, the rest waits for the
 			// next frame; at least one entity is built per frame, so a slow one can't stall the load
 			if ( deadlineMs && left == 0 && built > 0 && Sys_Milliseconds() >= deadlineMs ) {
 				left = 1;
@@ -432,14 +426,12 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 				continue;
 			}
 			built++;
-			// End of Code Modification - Studio Map Loading
 			const char *modelName = ent->data.args.GetString( "model" );
 			const bool modelFailed = modelName[0] && failedModels.FindIndex( modelName ) >= 0;
-			// Code Modification - Studio Map Loading: with developer 1 the log names each entity before it is
+			// with developer 1 the log names each entity before it is
 			// built, and any entity that takes long is named always, so a stall in one can be found
 			common->DPrintf( "Studio: building %s (%s, model \"%s\")\n", ent->Name(), ent->ClassName(), modelName );
 			const int buildStart = Sys_Milliseconds();
-			// End of Code Modification - Studio Map Loading
 			try {
 				BuildEntity( ent, visible, !modelFailed );
 			} catch ( idException &ex ) {
@@ -456,20 +448,16 @@ int studioScene::Sync( studioDoc &doc, const idStrList &hiddenLayers, int deadli
 					ent->shown = visible;
 				}
 			}
-			// Code Modification - Studio Map Loading
 			const int buildTime = Sys_Milliseconds() - buildStart;
 			if ( buildTime >= 500 ) {
 				common->Printf( "Studio: building %s (%s) took %d ms\n", ent->Name(), ent->ClassName(), buildTime );
 			}
-			// End of Code Modification - Studio Map Loading
 		}
 	}
 	com_editors = savedEditors;
-	// End of Code Modification - Studio Error Recovery
-	return left > 0 ? left - 1 : 0;	// Code Modification - Studio Map Loading
+	return left > 0 ? left - 1 : 0;
 }
 
-// Code Modification - Studio Light Budget //////////////////////////////////////////////////////////////////
 // The editor's render world has no areas or portals, so unlike a level in game, where portals limit a frame
 // to the few lights the player can see, every light of the map was drawn every frame, each with its shadow
 // maps: several hundred in a level like delta1, enough to keep the GPU busy for seconds per frame. Only the
@@ -562,7 +550,6 @@ void studioScene::ApplyLightBudget( studioDoc &doc, const idVec3 &viewOrg, const
 		ent->lightCulled = false;
 	}
 }
-// End of Code Modification - Studio Light Budget //////////////////////////////////////////////////////////////
 
 /*
 ================
@@ -592,4 +579,3 @@ studioEntity *studioScene::TraceModels( studioDoc &doc, const idVec3 &start, con
 	return best;
 }
 
-// End of Code Modification - Studio Editor

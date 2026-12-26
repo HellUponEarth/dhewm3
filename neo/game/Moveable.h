@@ -64,7 +64,6 @@ public:
 	virtual void			Hide( void );
 	virtual void			Show( void );
 
-	bool					AllowStep( void ) const;
 	void					EnableDamage( bool enable, float duration );
 	virtual bool			Collide( const trace_t &collision, const idVec3 &velocity );
 	virtual void			Killed( idEntity *inflictor, idEntity *attacker, int damage, const idVec3 &dir, int location );

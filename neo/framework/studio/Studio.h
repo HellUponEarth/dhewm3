@@ -25,7 +25,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef __STUDIO_H__
 #define __STUDIO_H__
 
-// Code Modification - Studio Editor
 /*
 ===============================================================================
 
@@ -68,6 +67,5 @@ void	Studio_DrawScene( void );
 // returns true if the key was used (F8 = back to the editor)
 bool	Studio_PlaytestKey( bool isF8 );
 
-// End of Code Modification - Studio Editor
 
 #endif /* !__STUDIO_H__ */

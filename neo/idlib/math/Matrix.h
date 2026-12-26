@@ -139,12 +139,10 @@ ID_INLINE idMat2::idMat2( const float src[ 2 ][ 2 ] ) {
 }
 
 ID_INLINE const idVec2 &idMat2::operator[]( int index ) const {
-	//assert( ( index >= 0 ) && ( index < 2 ) );
 	return mat[ index ];
 }
 
 ID_INLINE idVec2 &idMat2::operator[]( int index ) {
-	//assert( ( index >= 0 ) && ( index < 2 ) );
 	return mat[ index ];
 }
 
@@ -445,12 +443,10 @@ ID_INLINE idMat3::idMat3( const float src[ 3 ][ 3 ] ) {
 }
 
 ID_INLINE const idVec3 &idMat3::operator[]( int index ) const {
-	//assert( ( index >= 0 ) && ( index < 3 ) );
 	return mat[ index ];
 }
 
 ID_INLINE idVec3 &idMat3::operator[]( int index ) {
-	//assert( ( index >= 0 ) && ( index < 3 ) );
 	return mat[ index ];
 }
 
@@ -893,12 +889,10 @@ ID_INLINE idMat4::idMat4( const float src[ 4 ][ 4 ] ) {
 }
 
 ID_INLINE const idVec4 &idMat4::operator[]( int index ) const {
-	//assert( ( index >= 0 ) && ( index < 4 ) );
 	return mat[ index ];
 }
 
 ID_INLINE idVec4 &idMat4::operator[]( int index ) {
-	//assert( ( index >= 0 ) && ( index < 4 ) );
 	return mat[ index ];
 }
 
@@ -1246,12 +1240,10 @@ ID_INLINE idMat5::idMat5( const idVec5 &v0, const idVec5 &v1, const idVec5 &v2, 
 }
 
 ID_INLINE const idVec5 &idMat5::operator[]( int index ) const {
-	//assert( ( index >= 0 ) && ( index < 5 ) );
 	return mat[ index ];
 }
 
 ID_INLINE idVec5 &idMat5::operator[]( int index ) {
-	//assert( ( index >= 0 ) && ( index < 5 ) );
 	return mat[ index ];
 }
 
@@ -1564,12 +1556,10 @@ ID_INLINE idMat6::idMat6( const float src[ 6 ][ 6 ] ) {
 }
 
 ID_INLINE const idVec6 &idMat6::operator[]( int index ) const {
-	//assert( ( index >= 0 ) && ( index < 6 ) );
 	return mat[ index ];
 }
 
 ID_INLINE idVec6 &idMat6::operator[]( int index ) {
-	//assert( ( index >= 0 ) && ( index < 6 ) );
 	return mat[ index ];
 }
 

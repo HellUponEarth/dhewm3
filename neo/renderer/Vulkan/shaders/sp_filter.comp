@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Lumen GI: blurs the probes' maps between neighbors, direction by direction. Two passes of a cross reach
+// blurs the probes' maps between neighbors, direction by direction. Two passes of a cross reach
 // two tiles, about 32 pixels, which per-pixel blurring couldn't afford. A neighbor's ray only counts when
 // what it hit lies in nearly the same direction from here: that keeps contact shadows and near objects sharp.
 // The second pass also turns each map into spherical harmonics.
@@ -87,4 +87,3 @@ void main() {
 		probeSH[index] = ScreenProbeSH( sh.r * scale, sh.g * scale, sh.b * scale );
 	}
 }
-// End of Code Modification - Lumen GI

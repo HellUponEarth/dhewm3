@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer DOF God Rays Edge AA: crepuscular rays, step 1: what shines. At half
+// crepuscular rays, step 1: what shines. At half
 // resolution, the bright part of what glows by itself: the emissive G-buffer (lamp fixtures, screens, the
 // sky, fire) and whatever is behind the drawn world. Lit surfaces are left out: they are the occluders the
 // rays pass between. The view weapon is left out too (a muzzle flash would throw rays at every lamp).
@@ -41,4 +41,3 @@ void main() {
 	float k = clamp( ( l - thr ) / max( thr, 1e-3 ), 0.0, 1.0 );
 	imageStore( maskOut, h, vec4( c * k, 1.0 ) );
 }
-// End of Code Modification - Vulkan Renderer DOF God Rays Edge AA

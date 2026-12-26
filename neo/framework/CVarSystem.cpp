@@ -26,6 +26,19 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Console variables. A cvar is a static idCVar in the file that uses it; idCVarSystemLocal links it to the one
+	idInternalCVar that holds the value.
+
+	New cvar:				a static idCVar next to the code that reads it, nothing else
+	What the flags do:		cvarFlags_t in CVarSystem.h
+	Why a value is refused:	idInternalCVar::Set
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "framework/async/AsyncNetwork.h"
 #include "framework/Common.h"

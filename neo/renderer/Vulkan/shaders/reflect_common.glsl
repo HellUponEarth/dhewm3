@@ -1,4 +1,4 @@
-// Code Modification - Vulkan Renderer Stage 8: what the reflection passes share: their constants, the
+// what the reflection passes share: their constants, the
 // reflection probe grid and the cube map face directions. Needs lighting_common.glsl first.
 //
 // Reflection probes: a camera centered grid of 4 x 4 x 2 cells (r_vkReflProbeSpacing apart), one probe at
@@ -23,11 +23,10 @@ const uint REFL_SSR			= 2u;	// screen space reflections first
 const uint REFL_PROBES		= 4u;	// reflection probes for what the rays don't cover
 const uint REFL_HISTORY		= 8u;	// temporal accumulation (the history view with valid history)
 const uint REFL_VOLUMES		= 16u;	// the irradiance volumes have data
-// Code Modification - Lumen GI: r_vkGIMode 1: rays sampled by what the eye sees of the surface (VNDF), textured hits, rough surfaces
+// r_vkGIMode 1: rays sampled by what the eye sees of the surface (VNDF), textured hits, rough surfaces
 // read the screen probes' light, history follows the mirrored image and is kept within this frame's colors
 const uint REFL_LUMEN		= 32u;
 const uint REFL_FAST		= 64u;	// no rays for surfaces that hardly reflect
-// End of Code Modification - Lumen GI
 
 const uint PROBE_STATE_VALID	= 1u;
 const float PROBE_BACKFACE_LIMIT = 0.25;	// share of a capture's rays hitting back faces: inside geometry
@@ -74,4 +73,3 @@ vec3 EnvironmentBRDF( vec3 f0, float roughness, float nv ) {
 	vec2 ab = vec2( -1.04, 1.04 ) * a004 + r.zw;
 	return f0 * ab.x + ab.y;
 }
-// End of Code Modification - Vulkan Renderer Stage 8

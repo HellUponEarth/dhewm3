@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 12: separable screen space subsurface scattering for skin
+// separable screen space subsurface scattering for skin
 // (r_sss), the OpenGL post-process pass on the Vulkan lit image. After Jimenez et al., "Separable
 // Subsurface Scattering" (2015): one horizontal and one vertical pass of a 1D kernel built from the sum of
 // gaussians skin diffusion profile (d'Eon and Luebke, GPU Gems 3 chapter 14) in vk_sss.cpp. The kernel is
@@ -82,4 +82,3 @@ void main() {
 	// strength > 1 overshoots the blur slightly: clamp so it can't go negative
 	imageStore( dstImage, p, vec4( max( mix( c.rgb, sum, s ), vec3( 0.0 ) ), c.a ) );
 }
-// End of Code Modification - Vulkan Renderer Stage 12

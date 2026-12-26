@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Savegames. idSaveGame writes all objects, idRestoreGame creates them again and then fills them in.
+
+	Save and Restore of a class must handle the same members in the same order. Nothing checks that for you.
+
+===============================================================================
+*/
+
 #ifndef __SAVEGAME_H__
 #define __SAVEGAME_H__
 

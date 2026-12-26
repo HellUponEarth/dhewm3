@@ -26,6 +26,16 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	What lies over the player's view: damage blobs, double vision, tunnel vision, berserk, view kick, fades.
+
+	New screen effect:		idPlayerView::SingleView, or RenderPlayerView if it needs the whole picture
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderWorld.h"
 
@@ -333,53 +343,6 @@ void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef )
 		//
 		lastDamageTime = MS2SEC( gameLocal.slow.time );
 	}
-}
-
-/*
-==================
-idPlayerView::AddBloodSpray
-
-If we need a more generic way to add blobs then we can do that
-but having it localized here lets the material be pre-looked up etc.
-==================
-*/
-void idPlayerView::AddBloodSpray( float duration ) {
-/*
-	if ( duration <= 0 || bloodSprayMaterial == NULL || g_skipViewEffects.GetBool() ) {
-		return;
-	}
-	// visit this for chainsaw
-	screenBlob_t *blob = GetScreenBlob();
-	blob->startFadeTime = gameLocal.slow.time;
-	blob->finishTime = gameLocal.slow.time + ( duration * 1000 );
-	blob->material = bloodSprayMaterial;
-	blob->x = ( gameLocal.random.RandomInt() & 63 ) - 32;
-	blob->y = ( gameLocal.random.RandomInt() & 63 ) - 32;
-	blob->driftAmount = 0.5f + gameLocal.random.CRandomFloat() * 0.5;
-	float scale = ( 256 + ( ( gameLocal.random.RandomInt()&63 ) - 32 ) ) / 256.0f;
-	blob->w = 600 * g_blobSize.GetFloat() * scale;
-	blob->h = 480 * g_blobSize.GetFloat() * scale;
-	float s1 = 0.0f;
-	float t1 = 0.0f;
-	float s2 = 1.0f;
-	float t2 = 1.0f;
-	if ( blob->driftAmount < 0.6 ) {
-		s1 = 1.0f;
-		s2 = 0.0f;
-	} else if ( blob->driftAmount < 0.75 ) {
-		t1 = 1.0f;
-		t2 = 0.0f;
-	} else if ( blob->driftAmount < 0.85 ) {
-		s1 = 1.0f;
-		s2 = 0.0f;
-		t1 = 1.0f;
-		t2 = 0.0f;
-	}
-	blob->s1 = s1;
-	blob->t1 = t1;
-	blob->s2 = s2;
-	blob->t2 = t2;
-*/
 }
 
 /*
@@ -1060,9 +1023,6 @@ int FullscreenFX_Multiplayer::DetermineLevel() {
 	if ( player->PowerUpActive( INVULNERABILITY ) ) {
 		return 2;
 	}
-	//else if ( player->PowerUpActive( HASTE ) ) {
-	//	return 1;
-	//}
 	else if ( player->PowerUpActive( BERSERK ) ) {
 		return 0;
 	}
@@ -1495,8 +1455,6 @@ void FullscreenFX_InfluenceVision::HighQuality() {
 	} else if ( player->GetInfluenceEntity() == NULL ) {
 		return;
 	} else {
-//		int offset =  25 + sinf( gameLocal.slow.time );
-//		DoubleVision( hud, view, pct * offset );
 	}
 }
 

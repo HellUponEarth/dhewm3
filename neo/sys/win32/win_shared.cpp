@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Memory and disk size on Windows.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 
 #include "sys/win32/win_local.h"

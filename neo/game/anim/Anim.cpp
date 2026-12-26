@@ -26,6 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idMD5Anim: one .md5anim file, the pose of a skeleton over time. idAnimManager keeps each file once.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "idlib/math/Quat.h"
@@ -355,28 +363,6 @@ idMD5Anim::NumRefs
 */
 int idMD5Anim::NumRefs( void ) const {
 	return ref_count;
-}
-
-/*
-====================
-idMD5Anim::GetFrameBlend
-====================
-*/
-void idMD5Anim::GetFrameBlend( int framenum, frameBlend_t &frame ) const {
-	frame.cycleCount	= 0;
-	frame.backlerp		= 0.0f;
-	frame.frontlerp		= 1.0f;
-
-	// frame 1 is first frame
-	framenum--;
-	if ( framenum < 0 ) {
-		framenum = 0;
-	} else if ( framenum >= numFrames ) {
-		framenum = numFrames - 1;
-	}
-
-	frame.frame1 = framenum;
-	frame.frame2 = framenum;
 }
 
 /*

@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	R_CalcIntersectionScissor: the part of the screen that a light on an entity, or the shadow it throws, can touch.
+	Drawing nothing outside of it saves time.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "renderer/RenderWorld_local.h"
 
@@ -51,8 +60,6 @@ struct MyArray
 	void push_back(const T & i) {
 		v[s] = i;
 		s++;
-		//if(s > max_size)
-		//	max_size = int(s);
 	}
 
 	T & operator[](int i) {
@@ -77,9 +84,7 @@ struct MyArray
 };
 
 typedef MyArray<int, 4> MyArrayInt;
-//int MyArrayInt::max_size = 0;
 typedef MyArray<idVec4, 16> MyArrayVec4;
-//int MyArrayVec4::max_size = 0;
 
 struct poly
 {
@@ -89,7 +94,6 @@ struct poly
 };
 
 typedef MyArray<poly, 9> MyArrayPoly;
-//int MyArrayPoly::max_size = 0;
 
 struct edge
 {
@@ -98,7 +102,6 @@ struct edge
 };
 
 typedef MyArray<edge, 15> MyArrayEdge;
-//int MyArrayEdge::max_size = 0;
 
 MyArrayInt four_ints(int a, int b, int c, int d)
 {
@@ -396,7 +399,6 @@ polyhedron make_sv(const polyhedron & oc, idVec4 light)
 }
 
 typedef MyArray<idVec4, 36> MySegments;
-//int MySegments::max_size = 0;
 
 void polyhedron_edges(polyhedron & a, MySegments & e)
 {
@@ -531,12 +533,9 @@ idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal * lightDef,
 										const viewDef_t * viewDef ) {
 
 	idMat4 omodel = make_idMat4( entityDef->modelMatrix );
-	//idMat4 lmodel = make_idMat4( lightDef->modelMatrix );
 
-	// compute light polyhedron
+	// compute light polyhedron, which is in world space already
 	polyhedron lvol = PolyhedronFromBounds( lightDef->frustumTris->bounds );
-	// transform it into world space
-	//lvol.transform( lmodel );
 
 	// debug //
 	if ( r_useInteractionScissors.GetInteger() == -2 ) {
@@ -545,9 +544,6 @@ idScreenRect R_CalcIntersectionScissor( const idRenderLightLocal * lightDef,
 
 	// compute object polyhedron
 	polyhedron vol = PolyhedronFromBounds( entityDef->referenceBounds );
-
-	//viewDef->renderWorld->DebugBounds( colorRed, lightDef->frustumTris->bounds );
-	//viewDef->renderWorld->DebugBox( colorBlue, idBox( model->Bounds(), entityDef->parms.origin, entityDef->parms.axis ) );
 
 	// transform it into world space
 	vol.transform( omodel );

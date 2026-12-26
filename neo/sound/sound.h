@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	The sound system as the game and the engine see it: idSoundEmitter to play from, idSoundWorld to place it in,
+	soundShaderParms_t to change how it sounds.
+
+===============================================================================
+*/
+
 #ifndef __SOUND__
 #define __SOUND__
 

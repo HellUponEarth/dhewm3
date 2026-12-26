@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	Reads and writes the .demo files that hold what was sent to the renderer and the sound system, packed with an
+	idCompressor. The commands in them are written by RenderWorld_demo.cpp and snd_world.cpp.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "idlib/geometry/JointTransform.h"
 #include "framework/Licensee.h"
@@ -264,7 +273,6 @@ void idDemoFile::WriteHashString( const char *str ) {
 
 	// add it to our table and the demo table
 	idStr	*copy = new idStr( str );
-//common->Printf( "hash:%i = %s\n", demoStrings.Num(), str );
 	demoStrings.Append( copy );
 	int cmd = -1;
 	WriteInt( cmd );

@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 7b ///////////////////////////////////////////////////////
 //
 // Particle collisions with the ray tracing world (r_vkParticleCollisions).
 //
@@ -46,12 +45,11 @@ If you have questions concerning this license or the applicable additional terms
 //
 // Colliding stages: translucent materials (opaque particles go through the visibility buffer), no speed
 // table (ParticleOrigin can't integrate it) and some motion (speed, gravity or a custom path).
-// Code Modification - Vulkan Renderer Particles: aimed stages (sparks, tracer streaks) collide too. Their
+// aimed stages (sparks, tracer streaks) collide too. Their
 // quads are a trail of points at earlier ages (ParticleVerts: point j at age - j * trailTime / (trails + 1)),
 // so the CPU also samples those points and the GPU moves each pair of trail vertexes by the difference
 // between its point on the bounced path and on the original one. Strip animated aimed stages (two cross
 // faded copies of the trail) are left out.
-// End of Code Modification - Vulkan Renderer Particles Up to r_vkParticleMax particles per frame collide, the
 // surfaces after that draw their CPU quads unchanged.
 //
 // Cost: CPU r_vkParticleSteps + 1 extra ParticleOrigin() calls per colliding particle; GPU one thread per
@@ -72,13 +70,12 @@ If you have questions concerning this license or the applicable additional terms
 
 idCVar r_vkParticleCollisions( "r_vkParticleCollisions", "1", CVAR_RENDERER | CVAR_BOOL | CVAR_ARCHIVE,
 	"particles bounce off the ray tracing world (Vulkan, needs r_vkRayTracing)" );
-// Code Modification - Particle Stop At Hit: blood drops bounced back up off the floor and flew on head first
+// blood drops bounced back up off the floor and flew on head first
 // (upside down) for the rest of their life, and the game already puts a splat where they land (2026-12-23).
 // A stage whose material has the particleStopAtHit keyword now vanishes at its first hit instead of bouncing
 // (not noImpact: 193 falling stock stages use noImpact materials, sparks and blood sprays among them).
 idCVar r_vkParticleStopAtHit( "r_vkParticleStopAtHit", "1", CVAR_RENDERER | CVAR_BOOL,
 	"particles of a stage whose material has the particleStopAtHit keyword vanish at their first hit instead of bouncing" );
-// End of Code Modification - Particle Stop At Hit
 idCVar r_vkParticleBounce( "r_vkParticleBounce", "0.35", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
 	"share of a colliding particle's speed into the surface that it keeps, reversed" );
 idCVar r_vkParticleFriction( "r_vkParticleFriction", "0.3", CVAR_RENDERER | CVAR_FLOAT | CVAR_ARCHIVE,
@@ -135,7 +132,7 @@ static struct {
 	nvrhi::BufferHandle				vertexes, records, samples, surfaces;
 	uint64_t						vertexCapacity, recordCapacity, sampleCapacity, surfaceCapacity;	// elements
 	nvrhi::BindingSetHandle			set;
-	const void *					setKey[8];		// TLAS and scene buffers the set was made with
+	nvrhi::BindingSetDesc			setDesc;		// what the set was made from
 	uint64_t						passSerial;		// frame that decided about collisions
 	bool							active;			// this frame's collision pass is recorded
 	std::unordered_map<const void *, uint32_t>	vertexBase;	// tri -> first vertex in vertexes
@@ -161,11 +158,10 @@ static bool VK_Particles_StageCollides( const idParticleStage *stage ) {
 	if ( stage->speed.table ) {
 		return false;
 	}
-	// Code Modification - Vulkan Renderer Particles: aimed trails collide, unless strip animation doubles them
+	// aimed trails collide, unless strip animation doubles them
 	if ( stage->orientation == POR_AIMED && stage->animationFrames > 1 ) {
 		return false;
 	}
-	// End of Code Modification - Vulkan Renderer Particles
 	bool moves = stage->gravity != 0.0f || stage->speed.from != 0.0f || stage->speed.to != 0.0f
 		|| stage->customPathType != PPATH_STANDARD;
 	return moves;
@@ -260,11 +256,10 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 	float size = stage->size.Eval( g->frac, random );
 	r.params[1] = Max( 0.5f, r_vkParticleLift.GetFloat() * size );
 	r.params[2] = (float)segments;
-	// Code Modification - Particle Stop At Hit: a negative segment count tells the shader
+	// a negative segment count tells the shader
 	if ( r_vkParticleStopAtHit.GetBool() && stage->material && stage->material->ParticleStopsAtHit() ) {
 		r.params[2] = -r.params[2];
 	}
-	// End of Code Modification - Particle Stop At Hit
 	r.params[3] = 0.0f;
 	surf->particles.push_back( r );
 
@@ -285,7 +280,7 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 		surf->samples.push_back( idVec4( origin.x, origin.y, origin.z, sample.age ) );
 	}
 
-	// Code Modification - Vulkan Renderer Particles: the trail points of an aimed particle, as ParticleVerts()
+	// the trail points of an aimed particle, as ParticleVerts()
 	// places them (point 0 is the quad's head at the particle's age, point j + 1 the tail of quad j)
 	if ( stage->orientation == POR_AIMED ) {
 		const int trails = Max( 0, idMath::Ftoi( stage->orientationParms[0] ) );
@@ -307,7 +302,6 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 		}
 		surf->particles.back().params[3] = (float)( trails + 2 );
 	}
-	// End of Code Modification - Vulkan Renderer Particles
 }
 
 /*
@@ -319,16 +313,8 @@ void VK_Particles_AddParticle( int surface, const idParticleStage *stage, const 
 */
 
 static void VK_Particles_FillSet( nvrhi::BindingSetDesc &d, nvrhi::rt::IAccelStruct *tlas ) {
-	nvrhi::IBuffer *scene[6] = {
-		VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(), VK_Scene_DynamicVertices(),
-		VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes() };
-	for ( int i = 0; i < 6; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 11 + i, scene[i] ) );
-	}
-	d.addItem( nvrhi::BindingSetItem::RayTracingAccelStruct( 17, tlas ) );
-	for ( int i = 0; i < VK_NUM_SAMPLERS; i++ ) {
-		d.addItem( nvrhi::BindingSetItem::Sampler( 0, VK_Sampler( i ) ).setArrayElement( i ) );
-	}
+	VK_AddSceneItems( d, tlas );
+	VK_AddSamplers( d );
 	d.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkp.constants ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 0, vkp.records ) );
 	d.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( 1, vkp.samples ) );
@@ -342,25 +328,17 @@ void VK_Particles_Init( void ) {
 	vkp.passSerial = 0;
 	vkp.active = false;
 	vkp.set = nullptr;
-	memset( vkp.setKey, 0, sizeof( vkp.setKey ) );
 	vkp.vertexCapacity = vkp.recordCapacity = vkp.sampleCapacity = vkp.surfaceCapacity = 0;
 	if ( !vkr.rayQuery ) {
 		return;
 	}
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "particle_collide.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader particle_collide.comp is missing" );
+	vkp.shader = VK_LoadShader( "particle_collide.comp" );
+	if ( !vkp.shader ) {
 		return;
 	}
-	vkp.shader = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc layout;
-	layout.visibility = nvrhi::ShaderType::Compute;
-	layout.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
-	for ( int i = 0; i < 6; i++ ) {
-		layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 11 + i ) );
-	}
-	layout.addItem( nvrhi::BindingLayoutItem::RayTracingAccelStruct( 17 ) );
+	nvrhi::BindingLayoutDesc layout = VK_LayoutDesc();
+	VK_AddSceneItems( layout );
 	layout.addItem( nvrhi::BindingLayoutItem::Sampler( 0 ).setSize( VK_NUM_SAMPLERS ) );
 	layout.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( 0 ) );
@@ -369,21 +347,13 @@ void VK_Particles_Init( void ) {
 	layout.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_UAV( 0 ) );
 	vkp.layout = vkr.device->createBindingLayout( layout );
 
-	nvrhi::ComputePipelineDesc desc;
-	desc.setComputeShader( vkp.shader ).addBindingLayout( vkp.layout ).addBindingLayout( VK_BindlessLayout() );
-	vkp.pipeline = vkp.shader ? vkr.device->createComputePipeline( desc ) : nullptr;
+	vkp.pipeline = VK_CreateComputePipeline( vkp.shader, vkp.layout, true );
 	if ( !vkp.pipeline ) {
 		common->Warning( "Vulkan: the particle collision pipeline failed" );
 		return;
 	}
 
-	nvrhi::BufferDesc cb;
-	cb.byteSize = sizeof( vkParticleConstants_t );
-	cb.isConstantBuffer = true;
-	cb.debugName = "particle constants";
-	cb.initialState = nvrhi::ResourceStates::ConstantBuffer;
-	cb.keepInitialState = true;
-	vkp.constants = vkr.device->createBuffer( cb );
+	vkp.constants = VK_CreateConstants( "particle constants", sizeof( vkParticleConstants_t ) );
 	vkp.initialized = true;
 }
 
@@ -391,7 +361,6 @@ void VK_Particles_Shutdown( void ) {
 	vkp.initialized = false;
 	vkp.active = false;
 	vkp.set = nullptr;
-	memset( vkp.setKey, 0, sizeof( vkp.setKey ) );
 	vkp.pipeline = nullptr;
 	vkp.layout = nullptr;
 	vkp.shader = nullptr;
@@ -518,15 +487,9 @@ void VK_Particles_AddPasses( int tlasPass ) {
 		return;
 	}
 	// the TLAS alternates between frame slots and the scene buffers are replaced when they grow
-	const void *key[8] = { tlas, VK_Scene_Instances(), VK_Scene_Geometries(), VK_Scene_StaticVertices(),
-		VK_Scene_DynamicVertices(), VK_Scene_StaticIndexes(), VK_Scene_DynamicIndexes(), NULL };
-	if ( !vkp.set || memcmp( key, vkp.setKey, sizeof( key ) ) ) {
-		nvrhi::BindingSetDesc desc;
-		VK_Particles_FillSet( desc, tlas );
-		vkp.set = vkr.device->createBindingSet( desc, vkp.layout );
-		memcpy( vkp.setKey, key, sizeof( key ) );
-	}
-	if ( !vkp.set ) {
+	nvrhi::BindingSetDesc desc;
+	VK_Particles_FillSet( desc, tlas );
+	if ( !VK_KeepSet( vkp.set, vkp.setDesc, desc, vkp.layout ) ) {
 		vkp.vertexBase.clear();
 		return;
 	}
@@ -558,4 +521,3 @@ bool VK_Particles_Geometry( const srfTriangles_t *tri, nvrhi::IBuffer **buffer, 
 	*offset = (uint64_t)it->second * sizeof( idDrawVert );
 	return true;
 }
-// End of Code Modification - Vulkan Renderer Stage 7b ////////////////////////////////////////////////

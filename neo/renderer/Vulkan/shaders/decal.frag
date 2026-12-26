@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: a decal's albedo, normal and specular, premultiplied by its
+// a decal's albedo, normal and specular, premultiplied by its
 // coverage (diffuse alpha times color and vertex alpha, which is how Doom 3 fades decals), where it lies
 // on the surface in the visibility buffer.
 #extension GL_GOOGLE_include_directive : require
@@ -14,12 +14,12 @@ layout( location = 1 ) in vec4 inColor;
 layout( location = 2 ) in vec3 inNormal;
 layout( location = 3 ) in vec3 inTangent0;
 layout( location = 4 ) in vec3 inTangent1;
-layout( location = 5 ) in vec3 inWorld;	// Code Modification - Decal Distance
+layout( location = 5 ) in vec3 inWorld;
 
 layout( location = 0 ) out vec4 outAlbedo;		// premultiplied rgb, coverage
 layout( location = 1 ) out vec4 outNormal;		// world normal * coverage, coverage
 layout( location = 2 ) out vec4 outSpecular;	// premultiplied rgb, coverage
-layout( location = 3 ) out vec4 outRoughness;	// Code Modification - Wet Decals: roughness and metalness * coverage, 0, coverage
+layout( location = 3 ) out vec4 outRoughness;	// roughness and metalness * coverage, 0, coverage
 
 vec4 SampleStage( uint code, const vec4 rows[2], vec2 st ) {
 	vec2 uv = TransformST( rows, st );
@@ -44,12 +44,11 @@ void main() {
 	}
 	vec3 specular = ( SampleStage( surf.specularTexture, surf.specularMatrix, inST ) * surf.specularColor * vertexScale ).rgb;
 	vec3 local = DecodeNormalMap( SampleStage( surf.bumpTexture, surf.bumpMatrix, inST ) );
-	// Code Modification - Wet Surfaces: a liquid levels itself; at full strength the slopes at a pool's rim tear the
+	// a liquid levels itself; at full strength the slopes at a pool's rim tear the
 	// mirrored room apart
 	if ( parms.join == 2u ) {
 		local.xy *= 0.5;
 	}
-	// End of Code Modification - Wet Surfaces
 	vec3 n = normalize( inNormal );
 	vec3 bumped = SafeNormalize( inTangent0 ) * local.x + SafeNormalize( inTangent1 ) * local.y + n * local.z;
 	n = dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : n;
@@ -78,4 +77,3 @@ void main() {
 	outSpecular = layer.specular;
 	outRoughness = layer.rough;
 }
-// End of Code Modification - Vulkan Renderer Stage 4

@@ -1,6 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-// Code Modification - GPU Blood Fluid: running sums, in two passes. After them the number before entry i is
+// running sums, in two passes. After them the number before entry i is
 // sums[i / 256] + list[i]. op 0 and 1: the grid, 2 and 3: the mesh sizes; the odd ones add up the sums of the groups.
 #include "fluid_common.glsl"
 layout( local_size_x = 256 ) in;
@@ -80,4 +80,3 @@ void main() {
 		}
 	}
 }
-// End of Code Modification - GPU Blood Fluid

@@ -22,7 +22,6 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Ray Tracing Memory //////////////////////////////////////////////////////////////
 // Compaction of the static BLASes. The driver has to size a BLAS for the worst case before it is built;
 // what it needs is known afterwards. Remade levels hold millions of triangles, so on a card with 6 GB the
 // difference decides if the textures still fit.
@@ -236,11 +235,10 @@ void VK_BlasCompact_Free( int key ) {
 	}
 }
 
-// Code Modification - Opacity Micromaps: a structure that is replaced while frames in flight still use it
+// a structure that is replaced while frames in flight still use it
 void VK_BlasCompact_Keep( nvrhi::rt::IAccelStruct *as ) {
 	Retire( as, NULL );
 }
-// End of Code Modification - Opacity Micromaps
 
 void VK_BlasCompact_Add( int key, nvrhi::rt::IAccelStruct *as ) {
 	compactItem_t item;
@@ -421,4 +419,3 @@ void VK_BlasCompact_Print( void ) {
 		vkCompact.numCompacted, vkCompact.bytesBefore / 1048576.0, vkCompact.bytesAfter / 1048576.0,
 		(int)( vkCompact.waiting.size() + vkCompact.sized.size() ), (int)vkCompact.chunks.size(), (int)( held >> 20 ) );
 }
-// End of Code Modification - Ray Tracing Memory

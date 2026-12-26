@@ -26,6 +26,15 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+/*
+===============================================================================
+
+	idPhysics_Base: answers every call of idPhysics with "nothing", so a kind of movement only writes what it needs. Also
+	gravity, contents to stop at, and the list of contacts.
+
+===============================================================================
+*/
+
 #include "sys/platform.h"
 #include "physics/Force.h"
 #include "Entity.h"

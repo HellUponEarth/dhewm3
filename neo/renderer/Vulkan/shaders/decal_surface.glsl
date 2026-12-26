@@ -1,6 +1,6 @@
 // Whether a decal's mesh lies on the surface that is visible at the pixel. Shared by decal.frag and decal_id.frag, which have to
 // agree: include material_common.glsl and decal.glsl first.
-layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;	// Code Modification - Decals On Characters
+layout( set = 0, binding = 13 ) uniform utexture2D visibilityIds;
 layout( set = 0, binding = 14 ) uniform texture2D sceneDepth;
 
 // view distance (clip w) of a depth buffer value
@@ -13,7 +13,7 @@ bool DecalOnSurface( vec4 fragCoord, vec3 world, vec3 normal ) {
 	// coplanar test against the surface the decal was put on
 	float wStored = DepthToW( texelFetch( sceneDepth, ivec2( fragCoord.xy ), 0 ).r );
 	float wDecal = DepthToW( fragCoord.z );
-	// Code Modification - Decal Distance: the gap is measured along the surface normal, not along the view
+	// the gap is measured along the surface normal, not along the view
 	// depth (was abs( wDecal - wStored ) > tolerance). A surface whose visible depth lies a little behind its
 	// triangles (SilPOM hits, displacement) seen at a grazing angle, like a floor a few metres ahead, has a view
 	// depth gap that grows with the distance although it is the same small gap along the normal, so blood
@@ -26,9 +26,8 @@ bool DecalOnSurface( vec4 fragCoord, vec3 world, vec3 normal ) {
 	if ( rayGap * cosNormal > parms.depthTolerance + wStored * parms.depthScale ) {
 		return false;
 	}
-	// End of Code Modification - Decal Distance
 
-	// Code Modification - Decals On Characters: the depth test alone also accepts a character that passes within the
+	// the depth test alone also accepts a character that passes within the
 	// tolerance of a decal (it grows with displaced walls), and painted it. Animated meshes only take decals of
 	// their own entity, which are the blood overlays projected onto them.
 	uint id = texelFetch( visibilityIds, ivec2( fragCoord.xy ), 0 ).r;
@@ -38,6 +37,5 @@ bool DecalOnSurface( vec4 fragCoord, vec3 world, vec3 normal ) {
 			return false;
 		}
 	}
-	// End of Code Modification - Decals On Characters
 	return true;
 }

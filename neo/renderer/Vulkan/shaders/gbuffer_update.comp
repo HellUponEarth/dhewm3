@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 4: the deferred G-buffer update: blends the accumulated
+// the deferred G-buffer update: blends the accumulated
 // decals (decal.frag) into the material pass's G-buffer, before lighting reads it.
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_samplerless_texture_functions : require
@@ -9,18 +9,18 @@ layout( local_size_x = 8, local_size_y = 8 ) in;
 layout( set = 0, binding = 0 ) uniform texture2D decalAlbedo;
 layout( set = 0, binding = 1 ) uniform texture2D decalNormal;
 layout( set = 0, binding = 2 ) uniform texture2D decalSpecular;
-layout( set = 0, binding = 3 ) uniform texture2D decalRoughness;	// Code Modification - Wet Decals
+layout( set = 0, binding = 3 ) uniform texture2D decalRoughness;
 
 layout( set = 0, binding = 384, rgba8 ) uniform image2D gAlbedo;
 layout( set = 0, binding = 385, rg16 ) uniform image2D gNormal;
 layout( set = 0, binding = 386, rgba8 ) uniform image2D gSpecular;
-layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// Code Modification - Decal Metalness: r = metalness
+layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;	// r = metalness
 
 layout( push_constant ) uniform UpdateParms {
 	ivec2	size;		// rendered area
-	int		join;		// Code Modification - Joined Decals: the targets hold weighted sums; 2 = optical depths in decalAlbedo
-	float	deepen;		// Code Modification - Deep Blood: most that piled-up decals darken, 0 = off; join 2: largest optical depth
-	float	body;		// Code Modification - Blood Body: brightness of thin blood's own red, 0 = clear liquid
+	int		join;		// the targets hold weighted sums; 2 = optical depths in decalAlbedo
+	float	deepen;		// most that piled-up decals darken, 0 = off; join 2: largest optical depth
+	float	body;		// brightness of thin blood's own red, 0 = clear liquid
 } parms;
 
 #include "decal_blend.glsl"
@@ -68,4 +68,3 @@ void main() {
 	imageStore( gSpecular, p, surface.specular );
 	imageStore( gParams, p, surface.params );
 }
-// End of Code Modification - Vulkan Renderer Stage 4

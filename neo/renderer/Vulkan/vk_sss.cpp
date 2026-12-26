@@ -26,7 +26,6 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
-// Code Modification - Vulkan Renderer Stage 12 ///////////////////////////////////////////////////////
 //
 // Skin subsurface scattering on the Vulkan renderer (r_sss and the other r_sss* cvars of the OpenGL
 // version, same meaning). The material pass writes the scattering mask of skin surfaces (subsurface
@@ -179,16 +178,12 @@ void VK_SSS_Init( void ) {
 	memset( vksss.setKey, 0, sizeof( vksss.setKey ) );
 	vksss.kernelSamples = 0;
 	vksss.initialized = false;
-	const vkShaderBinary_t *bin = VK_FindShaderBinary( "sss.comp" );
-	if ( !bin ) {
-		common->Warning( "Vulkan: shader sss.comp is missing, subsurface scattering is off" );
+	vksss.cs = VK_LoadShader( "sss.comp" );
+	if ( !vksss.cs ) {
 		return;
 	}
-	vksss.cs = vkr.device->createShader( nvrhi::ShaderDesc().setShaderType( nvrhi::ShaderType::Compute ), bin->code, bin->size );
 
-	nvrhi::BindingLayoutDesc desc;
-	desc.visibility = nvrhi::ShaderType::Compute;
-	desc.bindingOffsets.setShaderResourceOffset( 0 ).setSamplerOffset( 128 ).setConstantBufferOffset( 256 ).setUnorderedAccessViewOffset( 384 );
+	nvrhi::BindingLayoutDesc desc = VK_LayoutDesc();
 	desc.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
 	for ( int i = 0; i < 4; i++ ) {
 		desc.addItem( nvrhi::BindingLayoutItem::Texture_SRV( i ) );
@@ -196,11 +191,8 @@ void VK_SSS_Init( void ) {
 	desc.addItem( nvrhi::BindingLayoutItem::Texture_UAV( 0 ) );
 	desc.addItem( nvrhi::BindingLayoutItem::PushConstants( VK_PUSH_CONSTANT_SLOT, sizeof( vkSSSPush_t ) ) );
 	vksss.layout = vkr.device->createBindingLayout( desc );
-	if ( vksss.cs && vksss.layout ) {
-		vksss.pipeline = vkr.device->createComputePipeline( nvrhi::ComputePipelineDesc().setComputeShader( vksss.cs ).addBindingLayout( vksss.layout ) );
-	}
-	vksss.constants = vkr.device->createBuffer( nvrhi::BufferDesc().setByteSize( sizeof( vkSSSConstants_t ) ).setIsConstantBuffer( true )
-		.setDebugName( "subsurface constants" ).setInitialState( nvrhi::ResourceStates::ConstantBuffer ).setKeepInitialState( true ) );
+	vksss.pipeline = VK_CreateComputePipeline( vksss.cs, vksss.layout );
+	vksss.constants = VK_CreateConstants( "subsurface constants", sizeof( vkSSSConstants_t ) );
 	vksss.initialized = vksss.pipeline && vksss.constants;
 	if ( !vksss.initialized ) {
 		common->Warning( "Vulkan: the subsurface scattering pipeline couldn't be created" );
@@ -260,15 +252,7 @@ int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int rend
 
 	const nvrhi::TextureDesc &litDesc = litImage->getDesc();
 	if ( !vksss.temp || vksss.temp->getDesc().width != litDesc.width || vksss.temp->getDesc().height != litDesc.height ) {
-		nvrhi::TextureDesc desc;
-		desc.width = litDesc.width;
-		desc.height = litDesc.height;
-		desc.format = nvrhi::Format::RGBA16_FLOAT;
-		desc.isUAV = true;
-		desc.debugName = "subsurface scattering";
-		desc.initialState = nvrhi::ResourceStates::ShaderResource;
-		desc.keepInitialState = true;
-		vksss.temp = vkr.device->createTexture( desc );
+		vksss.temp = VK_CreateImage( "subsurface scattering", litDesc.width, litDesc.height, nvrhi::Format::RGBA16_FLOAT );
 		if ( !vksss.temp ) {
 			return -1;
 		}
@@ -311,4 +295,3 @@ int VK_SSS_AddPasses( const viewDef_t *view, nvrhi::ITexture *litImage, int rend
 	VK_Graph_AddPass( "subsurface x", VKQ_GRAPHICS, VK_SSSPass, NULL );
 	return VK_Graph_AddPass( "subsurface y", VKQ_GRAPHICS, VK_SSSPass, (void *)&vksss );
 }
-// End of Code Modification - Vulkan Renderer Stage 12 /////////////////////////////////////////////////

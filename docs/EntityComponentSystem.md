@@ -6,7 +6,7 @@ scripts, maps and savegames stay as they are.
 
 - **Entity**: still its number in `gameLocal.entities`.
 - **Component**: a small plain struct. All components of a kind are packed in one array, `idEcsPool<type>`
-  (`neo/game/ecs/Ecs.h`). They are working data and never saved: `idAI::AddComponents` adds them when a monster spawns or
+  (`neo/game_shared/ecs/Ecs.h`). They are working data and never saved: `idAI::AddComponents` adds them when a monster spawns or
   is restored, `UnregisterEntity` removes them.
 - **System**: a function that goes over the components once per game tick, before the entities think
   (`idEcs::RunFrame`). `idEcs::ForEach` splits it over the processor cores. The rules of `framework/JobSystem.h` apply: a
@@ -14,7 +14,7 @@ scripts, maps and savegames stay as they are.
 
 `ecs_info` prints the components, what each system costs per tick, and why monsters got their turn.
 
-`neo/d3xp/ecs` is a copy of `neo/game/ecs`. Keep both the same.
+The files are in `neo/game_shared`, so both games compile the same ones.
 
 ## What runs on it
 

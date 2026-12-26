@@ -82,7 +82,6 @@ public:
 	int							GetArgOffset( int arg ) const;
 
 	static int					NumEventCommands( void );
-	static const idEventDef		*GetEventCommand( int eventnum );
 	static const idEventDef		*FindEvent( const char *name );
 };
 

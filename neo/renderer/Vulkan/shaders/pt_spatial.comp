@@ -1,5 +1,5 @@
 #version 460
-// Code Modification - Vulkan Renderer Stage 10: ReSTIR spatial reuse. A pixel merges the reservoirs of
+// ReSTIR spatial reuse. A pixel merges the reservoirs of
 // pt.params2.w random neighbors within pt.params2.z pixels that show a similar surface (view distance,
 // normal), each neighbor's light re-weighted by its target at this pixel. The result is the reservoir the
 // shading pass uses and next frame's temporal input.
@@ -9,7 +9,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "lighting_common.glsl"
 #include "pbr_brdf.glsl"
-#include "wet_surface.glsl"	// Code Modification - Wet Surfaces
+#include "wet_surface.glsl"
 
 #define NUM_SAMPLERS 36
 layout( set = 0, binding = 128 ) uniform sampler samplers[NUM_SAMPLERS];
@@ -90,4 +90,3 @@ void main() {
 	r.key = r.light != PT_NO_LIGHT ? LightKey( lights[r.light] ) : 0u;
 	outReservoirs[index] = r;
 }
-// End of Code Modification - Vulkan Renderer Stage 10

@@ -1707,7 +1707,6 @@ void idCollisionModelManagerLocal::FindInternalEdgesOnPolygon( cm_model_t *model
 		dir1 = (*v2) - (*v1);
 		dir2 = p1->plane.Normal().Cross( dir1 );
 		if ( p2->plane.Normal() * dir2 < 0 ) {
-			//continue;
 			break;
 		}
 		// if the edge was not shared
@@ -1774,31 +1773,6 @@ void idCollisionModelManagerLocal::FindInternalPolygonEdges( cm_model_t *model, 
 
 /*
 =============
-idCollisionModelManagerLocal::FindContainedEdges
-=============
-*/
-void idCollisionModelManagerLocal::FindContainedEdges( cm_model_t *model, cm_polygon_t *p ) {
-	int i, edgeNum;
-	cm_edge_t *edge;
-	idFixedWinding w;
-
-	for ( i = 0; i < p->numEdges; i++ ) {
-		edgeNum = p->edges[i];
-		edge = model->edges + abs(edgeNum);
-		if ( edge->internal ) {
-			continue;
-		}
-		w.Clear();
-		w += model->vertices[edge->vertexNum[INTSIGNBITSET(edgeNum)]].p;
-		w += model->vertices[edge->vertexNum[INTSIGNBITNOTSET(edgeNum)]].p;
-		if ( ChoppedAwayByProcBSP( w, p->plane, p->contents ) ) {
-			edge->internal = true;
-		}
-	}
-}
-
-/*
-=============
 idCollisionModelManagerLocal::FindInternalEdges
 =============
 */
@@ -1817,7 +1791,6 @@ void idCollisionModelManagerLocal::FindInternalEdges( cm_model_t *model, cm_node
 
 			FindInternalPolygonEdges( model, model->node, p );
 
-			//FindContainedEdges( model, p );
 		}
 		// if leaf node
 		if ( node->planeType == -1 ) {
@@ -2286,13 +2259,6 @@ ID_INLINE int idCollisionModelManagerLocal::HashVec(const idVec3 &vec, int& hash
 	return y * VERTEX_HASH_BOXSIZE + x;
 	*/
 
-#if 0 // original code
-	int x, y, z;
-	x = (((int) (vec[0] - cm_modelBounds[0].x + 0.5)) + 2) >> 2;
-	y = (((int) (vec[1] - cm_modelBounds[0].y + 0.5)) + 2) >> 2;
-	z = (((int) (vec[2] - cm_modelBounds[0].z + 0.5)) + 2) >> 2;
-	return (x + y * VERTEX_HASH_BOXSIZE + z) & (VERTEX_HASH_SIZE-1);
-#else // DG: adjusted code for potentially multiple hashes
 	idVec3 offs(vec.x - cm_modelBounds[0].x, vec.y - cm_modelBounds[0].y, vec.z - cm_modelBounds[0].z);
 	// in the original calculation for the "real" hash, 0.38 is added before casting to int etc
 	// do two checks here: 0.38 +/- 0.1 (VERTEX_EPSILON)
@@ -2354,7 +2320,6 @@ ID_INLINE int idCollisionModelManagerLocal::HashVec(const idVec3 &vec, int& hash
 		return 3;
 	}
 
-#endif
 }
 
 
@@ -3056,9 +3021,6 @@ void idCollisionModelManagerLocal::FinishModel( cm_model_t *model ) {
 	checkCount++;
 	CalculateEdgeNormals( model, model->node );
 
-	//common->Printf( "%s vertex hash spread is %d\n", model->name.c_str(), cm_vertexHash->GetSpread() );
-	//common->Printf( "%s edge hash spread is %d\n", model->name.c_str(), cm_edgeHash->GetSpread() );
-
 	// remove all unused vertices and edges
 	OptimizeArrays( model );
 	// get model bounds from brush and polygon bounds
@@ -3597,27 +3559,6 @@ bool idCollisionModelManagerLocal::GetModelPolygon( cmHandle_t model, int polygo
 	assert(0 && "if this is ever called, it must be fixed first!"); // DG: see below
 	return false;
 
-#if 0
-	int i, edgeNum;
-	cm_polygon_t *poly;
-
-	if ( model < 0 || model > MAX_SUBMODELS || model >= numModels || !models[model] ) {
-		common->Printf( "idCollisionModelManagerLocal::GetModelPolygon: invalid model handle\n" );
-		return false;
-	}
-
-	// FIXME: DG: WTF is this, casting an int to a pointer?! we're lucky this is unused..
-	//   (it's called by idClip::GetModelContactFeature() which is called by
-	//    idClip()::DrawModelContactFeatuer(), but that is never called)
-	poly = *reinterpret_cast<cm_polygon_t **>(&polygonNum);
-	winding.Clear();
-	for ( i = 0; i < poly->numEdges; i++ ) {
-		edgeNum = poly->edges[i];
-		winding += models[model]->vertices[ models[model]->edges[abs(edgeNum)].vertexNum[INTSIGNBITSET(edgeNum)] ].p;
-	}
-
-	return true;
-#endif // 0
 }
 
 // Code Modification - Jolt Physics: polygons are shared between the nodes of the model's spatial tree,

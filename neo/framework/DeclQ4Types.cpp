@@ -21,7 +21,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
-// Code Modification - Quake 4 Support: parsers for the Quake 4 material type and lip sync decls
+// parsers for the Quake 4 material type and lip sync decls
 // (see DeclQ4Types.h). Written from the retail data files only.
 
 #include "sys/platform.h"
@@ -389,4 +389,3 @@ void DeclQ4Types_Register( idDeclManager *manager ) {
 	}
 }
 
-// End of Code Modification - Quake 4 Support
