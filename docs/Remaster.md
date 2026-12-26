@@ -61,6 +61,14 @@ threads of its own. The game never waits for it: when it can't keep up, the bloo
 Code that opens a wound calls `bloodFluid.AddWound` / `Burst`. Living monsters don't stop the fluid (their clip
 model is one box around the whole body), and the fluid casts no shadow.
 
+### Blood of other monsters (`g_bloodKinds`, default 1)
+
+Spiders (trites, ticks and the Vagary) bleed green: 3D blood, stains, torn flesh and guts. It is a second fluid of its own
+(at most 2048 drops, always on the processor, only started in levels with spiders), so it never mixes with red blood. Lost
+Souls, and the Forgotten Ones of Resurrection of Evil, have no blood, wounds or pieces: they only explode. A monster's def
+can say it with `"blood_kind" "red"`, `"green"` or `"none"`. Green needs the gore pack with `d3remaster/gore/green/`; with an
+older one spiders bleed red. Code that lets something come out of a body asks `idGoreManager::BloodOf()`.
+
 ### Flesh tearing (`g_tear`, default 1)
 
 Damage is added up for each area of a body. When an area has taken a good half of what it can take

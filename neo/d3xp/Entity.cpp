@@ -5443,6 +5443,12 @@ void idAnimatedEntity::AddLocalDamageEffect( jointHandle_t jointNum, const idVec
 		StartSoundShader( declManager->FindSound( sound ), SND_CHANNEL_BODY, 0, false, NULL );
 	}
 
+	// Code Modification - Blood Kinds: a flying head only explodes when it dies, hits leave neither blood nor a wound
+	if ( idGoreManager::BloodOf( this ) == BLOOD_NONE ) {
+		return;
+	}
+	// End of Code Modification - Blood Kinds
+
 	// blood splats are thrown onto nearby surfaces
 	key = va( "mtr_splat_%s", materialType );
 	splat = spawnArgs.RandomPrefix( key, gameLocal.random );

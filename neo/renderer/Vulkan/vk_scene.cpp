@@ -2235,9 +2235,11 @@ static void VK_WorkOutSurface( const drawSurf_t *surf, vkGpuSurface_t &out ) {
 		if ( r_vkLiquidBody.GetFloat() > 0.0f && !R_DecalTransmits( material ) ) {
 			const float deep = r_vkLiquidBody.GetFloat() * 0.65f;
 			out.diffuseTexture = VK_TextureCode( globalImages->whiteImage, globalImages->whiteImage );
-			out.diffuseColor[0] = deep;
-			out.diffuseColor[1] = deep * 0.03f;
-			out.diffuseColor[2] = deep * 0.04f;
+			const idVec3 depth = material->GetDecalOpticalDepth();
+			const bool green = depth[1] < depth[0];		// it lets green through: BODY_GREEN
+			out.diffuseColor[0] = deep * ( green ? 0.12f : 1.0f );
+			out.diffuseColor[1] = deep * ( green ? 0.6f : 0.03f );
+			out.diffuseColor[2] = deep * ( green ? 0.03f : 0.04f );
 		}
 		// End of Code Modification - Blood Body
 		if ( r_vkLiquidGloss.GetFloat() > 0.0f ) {

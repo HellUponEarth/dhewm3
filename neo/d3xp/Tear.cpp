@@ -148,6 +148,9 @@ bool idTearManager::CanTear( idAnimatedEntity *ent ) {
 		return false;
 	}
 	const renderEntity_t *re = ent->GetRenderEntity();
+	if ( idGoreManager::BloodOf( ent ) == BLOOD_NONE ) {
+		return false;		// it explodes
+	}
 	// "carve" "0" in a def: this one stays whole
 	return ent->animator.ModelHandle() && re->hModel && re->joints && Carver()->CanCarve( re->hModel ) && ent->spawnArgs.GetBool( "carve", "1" );
 }
@@ -244,6 +247,12 @@ What the inside of this body looks like. It comes with the gore pack (mods/d3rem
 */
 const idMaterial *idTearManager::FleshMaterial( const idDict &args ) {
 	const char *name = args.GetString( "mtr_carve_flesh", "d3remaster/gore/carve_flesh" );
+	if ( idGoreManager::BloodOf( args ) == BLOOD_GREEN && !args.FindKey( "mtr_carve_flesh" ) ) {
+		const idDecl *green = declManager->FindType( DECL_MATERIAL, "d3remaster/gore/green/carve_flesh", false );
+		if ( green ) {
+			return static_cast<const idMaterial *>( green );
+		}
+	}
 	const idMaterial *material = static_cast<const idMaterial *>( declManager->FindType( DECL_MATERIAL, name, false ) );
 	if ( !material && !warned ) {
 		warned = true;
@@ -262,6 +271,7 @@ While a level loads. The first hit loaded the textures before, which stopped the
 void idTearManager::Precache( void ) {
 	if ( g_tear.GetBool() && !gameLocal.isMultiplayer && Carver() ) {
 		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/carve_flesh", false );
+		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/green/carve_flesh", false );
 	}
 }
 
@@ -1151,7 +1161,7 @@ bool idTearManager::GoThrough( idAnimatedEntity *ent, const tearHit_t &hit, floa
 	tunnel.exitJoint = exit.joint;
 	tunnel.exitOrigin = exit.localOrigin;
 	hits.Append( tunnel );
-	bloodFluid.Burst( end, dir, 0.5f, 260.0f, 8.0f );
+	bloodFluid.Burst( ent, end, dir, 0.5f, 260.0f, 8.0f );
 	return true;
 }
 
@@ -1640,6 +1650,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 			args.Set( kv->GetKey(), kv->GetValue() );
 		}
 	}
+	idGoreManager::SetBlood( args, idGoreManager::BloodOf( ent ) );
 	args.Set( "articulatedFigure", ent->GetAFName() );
 	args.Set( "model", modelDef->GetName() );
 	args.SetBool( "noclipmodel", true );
@@ -1807,7 +1818,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	wound.joint = (jointHandle_t)plan.farOp.fallback;
 	wound.dir = -cutDir;
 	bloodFluid.AddWound( wound );
-	bloodFluid.Burst( cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
+	bloodFluid.Burst( ent, cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
 	goreManager.AddTrail( piece, 8.0f );
 	ent->UpdateVisuals();
 	if ( g_tearDebug.GetBool() ) {
