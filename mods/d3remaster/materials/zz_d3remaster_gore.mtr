@@ -471,28 +471,6 @@ d3remaster/gore/carve_flesh
 	bumpmap textures/d3remaster/gore/wet_local.jpg
 	specularmap textures/d3remaster/gore/wet_s.tga
 }
-
-d3remaster/gore/carve_stump_human
-{
-	qer_editorimage textures/d3remaster/gore/stump_human_d.jpg
-	flesh
-	twoSided
-	pbrParms 0.25 0
-	diffusemap textures/d3remaster/gore/stump_human_d.jpg
-	bumpmap textures/d3remaster/gore/stump_human_local.jpg
-	specularmap textures/d3remaster/gore/wet_s.tga
-}
-
-d3remaster/gore/carve_stump_demon
-{
-	qer_editorimage textures/d3remaster/gore/stump_demon_d.jpg
-	flesh
-	twoSided
-	pbrParms 0.25 0
-	diffusemap textures/d3remaster/gore/stump_demon_d.jpg
-	bumpmap textures/d3remaster/gore/stump_demon_local.jpg
-	specularmap textures/d3remaster/gore/wet_s.tga
-}
 // End of Code Modification - Flesh Tearing
 
 d3remaster/gore/wet {

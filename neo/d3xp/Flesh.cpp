@@ -171,7 +171,7 @@ idTornFlesh::Create
 =====================
 */
 idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
-		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force ) {
+		const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst ) {
 	const renderEntity_t *re = body->GetRenderEntity();
 	idDict args;
 	for ( const idKeyValue *kv = body->spawnArgs.MatchPrefix( "mtr_carve" ); kv; kv = body->spawnArgs.MatchPrefix( "mtr_carve", kv ) ) {
@@ -236,7 +236,7 @@ idTornFlesh *idTornFlesh::Create( idAnimatedEntity *body, idRenderModel *model, 
 	flesh->BecomeActive( TH_THINK );
 	tearManager.AddFlesh( flesh );
 	if ( off ) {
-		flesh->Rip( dir, force );
+		flesh->Rip( dir, force, burst );
 	}
 	return flesh;
 }
@@ -404,7 +404,7 @@ void idTornFlesh::Shake( const idVec3 &dir ) {
 idTornFlesh::Rip
 =====================
 */
-void idTornFlesh::Rip( const idVec3 &dir, float force ) {
+void idTornFlesh::Rip( const idVec3 &dir, float force, bool burst ) {
 	idVec3 out;
 	if ( state != FLESH_LOOSE || !Homes( out ) ) {
 		return;			// Think lets it go
@@ -414,19 +414,27 @@ void idTornFlesh::Rip( const idVec3 &dir, float force ) {
 	stillFrames = 0;
 	// out of the wound, to the side it was hit from: along with the shot would be into the body
 	const idVec3 side = out.Cross( idVec3( 0.0f, 0.0f, 1.0f ) ) * gameLocal.random.CRandomFloat();
-	const idVec3 push = ( out + side * 0.6f + idVec3( 0.0f, 0.0f, 0.45f ) ) * ( 150.0f * idMath::ClampFloat( 0.8f, 1.8f, force ) );
+	idVec3 push = ( out + side * 0.6f + idVec3( 0.0f, 0.0f, 0.45f ) ) * ( 150.0f * idMath::ClampFloat( 0.8f, 1.8f, force ) );
+	if ( burst ) {
+		// Nothing is behind it any more: it goes with the shot, and most of it is in pieces already.
+		push = ( dir + side * 0.4f + idVec3( 0.0f, 0.0f, 0.5f ) ) * ( 110.0f * force );
+		for ( int f = 0; f < numFaces; f++ ) {
+			faces[f].holds &= gameLocal.random.RandomFloat() < 0.3f;
+		}
+		Clusters();
+	}
 	const idVec3 center = Center();
 	// one side comes off first, and every cell is thrown a bit differently: that is what splits them
 	const idVec3 lead = out.Cross( idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) );
 	for ( int c = 0; c < soft.NumCells(); c++ ) {
-		const idVec3 stray = idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * ( 70.0f * force );
+		const idVec3 stray = idVec3( gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat(), gameLocal.random.CRandomFloat() ) * ( ( burst ? 130.0f : 70.0f ) * force );
 		for ( int i = 0; i < SOFT_CELL_JOINTS; i++ ) {
 			const int p = c * SOFT_CELL_JOINTS + i;
 			velocities[p] += push * ( 1.0f + 0.7f * idMath::ClampFloat( -1.0f, 1.0f, ( points[p] - center ) * lead / Max( soft.size, 1.0f ) ) ) + stray;
 		}
 		strands[c].reach = soft.size * ( 0.8f + 2.2f * gameLocal.random.RandomFloat() ) * g_tearStretch.GetFloat();
 		if ( strands[c].holds ) {
-			strands[c].snapTime = gameLocal.time + 120 + gameLocal.random.RandomInt( 700 );
+			strands[c].snapTime = gameLocal.time + ( burst ? gameLocal.random.RandomInt( 150 ) : 120 + gameLocal.random.RandomInt( 700 ) );
 		}
 	}
 

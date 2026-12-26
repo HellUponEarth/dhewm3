@@ -32,7 +32,7 @@ older gore pack without the fluid's material brings back the original blood effe
 
 ### 3D blood (`g_bloodFluid`, default 1)
 
-Wounds, stumps, spilled guts, severed limbs and gibbed bodies pour real fluid: particles that fly, pool,
+Wounds, spilled guts, torn off parts and gibbed bodies pour real fluid: particles that fly, pool,
 run down walls and stairs, hang from ceilings until they drip, and flow over doors, lifts and corpses. Wherever
 it touches, it leaves the blood decals above, which stay after the fluid has dried. Wounds follow their
 bone, pour, and spray in pulses until the body has run dry, dead or alive. `neo/framework/fluid/FluidSim.*` is the simulation and the surface mesh,
@@ -67,18 +67,20 @@ Damage is added up for each area of a body. When an area has taken a good half o
 (`g_tearDamage`), its skin and flesh come loose: that piece becomes a soft body that hangs on strands of flesh,
 stretches with the shot and wobbles while the monster moves. At the full amount it rips off, splits into lumps or
 strips on the way, falls and stays lying there. More damage on the same spot tears deeper. Once the area took
-`g_tearBone` times as much, its bone breaks and the limb, the head or half of the body comes off as a ragdoll of
-its own. That goes for the living too; nobody survives losing the head, a leg or half the body. Final bosses keep
-their limbs, players never tear (single player only).
+`g_tearBone` times as much it bursts: the arm, leg, neck or torso is blown out there in its whole thickness, bone and
+all, as soft chunks. Nothing comes off at a joint and there are no clean cuts. What is left beyond the gap falls down as
+a ragdoll of its own, and a hit twice as strong as the flesh goes on and bursts that part as well. That goes for the
+living too; nobody survives losing the head, a leg or half the body. Final bosses keep their limbs, players never tear
+(single player only).
 
 The pellets of one shotgun blast count together, and `g_tearShotgun` times as much when at least five of them land in
 one place, so close blasts tear far more than distant ones. The health they take off is the same as ever. A hit
 that is at least twice as strong as the flesh goes right through the chest or belly along the line of the shot, and the
-flesh bursts out of a bigger wound in the back. More hits like that on the same torso tear the body in half. Limbs fly
+flesh bursts out of a bigger wound in the back. More hits like that on the same torso burst it. Loose parts fly
 in the direction of the shot, the stronger the hit the faster (`g_tearThrow`).
 
-Explosions tear every area that faces them. What they kill, and any body lying close enough, is shredded into limbs and
-flesh thrown away from the blast. The cutting is spread over several frames, and what is left stays
+Explosions tear every area that faces them. What they kill, and any body lying close enough, bursts in many
+places and is thrown away from the blast. The cutting is spread over several frames, and what is left stays
 (`g_keepCorpses`). Each tear and cut pours 3D blood, and a torn belly spills the guts.
 
 The chainsaw cuts instead of tearing (`g_tearCut`). The cut follows the way the blade is moved, or goes on down by itself
@@ -99,7 +101,7 @@ a crowd costs nothing extra.
 |---|---|---|
 | `g_tear` | 1 | tearing on; 0 = the original bodies |
 | `g_tearDamage` | 0.25 | damage an area takes before its flesh tears off, as a share of the monster's full health; lower = more gore |
-| `g_tearBone` | 2 | how many times more than the flesh the bone takes; 0 = limbs stay on |
+| `g_tearBone` | 2 | how many times more than the flesh it takes until that part of the body bursts; 0 = never |
 | `g_tearShotgun` | 3 | how much more a close shotgun blast tears than the same damage from other weapons; 1 = the same |
 | `g_tearThrow` | 1 | how fast torn off limbs fly; 0 = they just drop |
 | `g_tearSize` | 1 | size of the pieces |
@@ -108,13 +110,13 @@ a crowd costs nothing extra.
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |
 | `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
 | `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
-| `g_tearMax` | 64 | torn pieces of flesh that can lie around; the oldest goes first. Bodies and limbs always stay |
+| `g_tearPieces` | 128 | torn pieces of flesh that can lie around; the oldest goes first. Bodies and what came off them always stay |
 | `g_tearThread` | 1 | mesh work on a thread of its own; 0 = in the frame of the hit, for debugging (not saved) |
 | `g_tearDebug` | 0 | prints every tear and cut and the time they take (not saved) |
 
-Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all), `mtr_carve_flesh` and
-`mtr_carve_stump`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
-off, 2 = the bone breaks, -1 = a close shotgun blast, -2 = one tick of the chainsaw. `tearCut` and `tearPull <x1> <y1>
+Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all) and
+`mtr_carve_flesh`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
+off, 2 = it bursts, -1 = a close shotgun blast, -2 = one tick of the chainsaw. `tearCut` and `tearPull <x1> <y1>
 <x2> <y2> [frames]` do what the mouse does in the test mode, in degrees from the middle of the view. `goreGibTest <entity>` sets off an explosion next to it.
 
 The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
@@ -127,6 +129,8 @@ limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `F
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
 limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and
 drips (`g_goreOldBlood`, `g_goreSpray*`, ...). Those cvars are gone; values left in a saved config do nothing.
+Limbs that came off whole at a joint, their bone ends and stump pictures are gone as well. Doom 3's own gibs and the
+skeleton inside them only show in multiplayer, for players and with `g_keepCorpses 0` ("Original Doom 3").
 
 The blood pictures the fluid leaves behind are our own (CC BY-NC-SA 4.0), in
 `mods/d3remaster/textures/d3remaster/gore`, made by `tools/remaster/make_gore_textures.py`, with materials in

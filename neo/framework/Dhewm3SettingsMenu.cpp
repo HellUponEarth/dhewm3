@@ -2471,11 +2471,11 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_bloodFluidStayTime", "3D Blood Drying Time (seconds)", OT_FLOAT, 1.0f, 120.0f ),
 	// End of Code Modification - Blood Fluid
 	// Code Modification - Flesh Tearing
-	CVarOption( "g_tear", "Tear Flesh And Limbs Off Monsters", OT_BOOL ),
+	CVarOption( "g_tear", "Soft Body Tearing (monsters are blown to pieces)", OT_BOOL ),
 	CVarOption( "g_tearDamage", "Flesh Toughness (share of the enemy's health, lower = more gore)", OT_FLOAT, 0.05f, 1.0f ),
-	CVarOption( "g_tearBone", "Bone Toughness (times the flesh, 0 = limbs stay on)", OT_FLOAT, 0.0f, 6.0f ),
+	CVarOption( "g_tearBone", "Body Part Toughness (times the flesh, 0 = never bursts)", OT_FLOAT, 0.0f, 6.0f ),
 	CVarOption( "g_tearShotgun", "Shotgun Tearing Strength (close blasts)", OT_FLOAT, 1.0f, 10.0f ),
-	CVarOption( "g_tearThrow", "How Far Torn Off Limbs Fly", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearThrow", "How Far Torn Off Parts Fly", OT_FLOAT, 0.0f, 4.0f ),
 	CVarOption( "g_tearCut", "Chainsaw Cuts Bodies Open", OT_BOOL ),	// Code Modification - Deep Cuts
 	CVarOption( "g_tearSag", "How Far Cut Halves Hang Open", OT_FLOAT, 0.2f, 3.0f ),
 	CVarOption( "g_tearMouse", "Test Mode: Left Mouse Button Cuts, Right One Pulls", OT_BOOL ),

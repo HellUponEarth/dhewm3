@@ -199,9 +199,10 @@ void idGutStrand::Spill( idActor *actor, jointHandle_t joint, const idVec3 &dir 
 		}
 		// out of the skin, not out of the bone
 		idVec3 wound = origin + out * 7.0f;
-		gameLocal.clip.TracePoint( trace, origin + out * 48.0f, origin, MASK_SHOT_RENDERMODEL, NULL );
-		if ( trace.fraction < 1.0f && trace.c.entityNum == actor->entityNumber ) {
-			wound = trace.endpos - out * 1.5f;
+		// Only this body is asked: a trace through the world also tests every torn piece lying around, up to 8 ms.
+		modelTrace_t skin;
+		if ( actor->GetModelDefHandle() >= 0 && gameRenderWorld->ModelTrace( skin, actor->GetModelDefHandle(), origin + out * 48.0f, origin, 0.0f ) ) {
+			wound = skin.point - out * 1.5f;
 		}
 		idGutStrand *gut = Throw( defName, actor, joint, wound, out * 65.0f - gameLocal.GetGravity() * 0.026f, i == 1 );
 		if ( !gut ) {

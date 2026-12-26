@@ -45,8 +45,7 @@ typedef struct carveWeight_s {
 
 enum {
 	CARVE_SKIN = 0,				// original surface of the model
-	CARVE_FLESH,				// inside of a hole
-	CARVE_STUMP					// cross section where a body was cut in two
+	CARVE_FLESH					// inside of a hole, and where a body came apart
 };
 
 // Some materials rebuild their surface every frame and need it whole: glow sprites and tubes are quads of four
@@ -79,12 +78,14 @@ public:
 	int						AddVert( const idVec2 &uv, const carveWeight_t *w, int numWeights );
 };
 
+const float BURST_NOISE = 0.4f;
+
 // a chunk to remove, in bind pose model space: a ball stretched by the extents, with a torn surface
 typedef struct carveHole_s {
 	idVec3					center;
 	idMat3					axis;			// [0] = the direction of the shot, into the body
 	idVec3					extents;		// half size along each axis
-	float					noise;			// 0 = smooth, 0.15 = torn
+	float					noise;			// 0 = smooth, 0.15 = torn, BURST_NOISE = ragged
 	int						seed;
 } carveHole_t;
 
@@ -94,11 +95,6 @@ typedef struct carveCut_s {
 	int						child;			// everything from here down comes off
 	idVec3					point;			// on the bone, bind pose
 	idVec3					normal;			// along the bone, towards the child
-	idVec3					gapStart;		// the bone is missing between these two points
-	idVec3					gapEnd;
-	bool					boneAtStart;	// the broken ends are still there
-	bool					boneAtEnd;
-	float					boneRadius;		// 0 = no broken bone in the wound
 	int						seed;
 	int						farOwnVerts;	// vertexes of joint itself that go with the part that comes off
 	int						farVerts;
@@ -236,7 +232,6 @@ public:
 	idList<int>				jointParent;	// -1 for the root
 	idList<idCarveMesh *>	meshes;
 	const idMaterial *		fleshShader;
-	const idMaterial *		stumpShader;
 	// Code Modification - Deep Cuts: the extra joints are the last ones in the lists above
 	idList<carveExtra_t>	extras;
 	idList<carveFlap_t>		flaps;			// two for every slit
@@ -260,8 +255,9 @@ public:
 	// the bone the chunk goes through, if any. boneScale: how far past the bone the chunk has to reach, as a
 	// share of the limb's thickness there. false = no bone was cut.
 	bool					FindCut( const carveHole_t &hole, float boneScale, const idList<int> &skipChildren, carveCut_t &cut ) const;
-	// a cut right at the start of the limb below child, for limbs that come off without a hole
-	bool					CutAtJoint( int child, int seed, carveCut_t &cut ) const;
+	// Makes the shape take a whole piece out of the limb that starts at this joint, near the center it has, or anywhere
+	// along the bone, and finds the cut that parts what is on both sides of it.
+	bool					FitBurst( int limb, bool anywhere, carveHole_t &hole, carveCut_t &cut ) const;
 	// fills in the vertex counts of a cut; false when one of the sides would be next to nothing
 	bool					CheckCut( carveCut_t &cut ) const;
 	// keeps one side of the cut. Weights on joints that are not in keepJoint (numJoints bytes) move to the
@@ -299,7 +295,6 @@ private:
 	void					CapHole( const carveHole_t &hole, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
 	void					BuildCap( idCarveMesh &flesh, const idList<capPoint_t> &points, const idList<int> &rimPoints, const idList<idVec3> &pos, const idList<idVec2> &st, const idList<int> &tris );
 	void					CapPlane( const carveCut_t &cut, bool keepFar, const idList<capPoint_t> &points, const idList<int> &segments, idList<carveOpening_t> *openings );
-	void					AddBone( const carveCut_t &cut, bool keepFar );
 	// Code Modification - Flesh Tearing
 	bool					Soften( const carveHole_t &hole, softBody_t &soft );
 	void					Slice( const idVec3 &point, const idVec3 &normal, bool keepFar, int seed );
@@ -308,7 +303,7 @@ private:
 	int						FindExtra( int base, const int *chain, int num );	// Code Modification - Deep Cuts
 	int						NearestJoint( const idVec3 &p ) const;
 	void					LimitWeights( idList<carveWeight_t> &list, int first ) const;
-	float					LimbRadius( const carveCut_t &cut ) const;
+	float					LimbRadius( const carveCut_t &cut, float reach, float *widest ) const;
 	int						DominantJoint( const capPoint_t &point ) const;
 };
 // End of Code Modification - Carving

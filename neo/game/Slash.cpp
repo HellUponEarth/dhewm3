@@ -51,6 +51,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 // comes off the way every other limb does ( idTearManager::Split ).
 extern idCVar		g_tearDamage;
 extern idCVar		g_tearBone;
+extern idCVar		g_tearSize;
 extern idCVar		g_tearSag;
 extern idCVar		g_tearCut;
 extern idCVar		g_tearDebug;
@@ -554,7 +555,7 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	}
 	carveJob_t job;
 	memset( &job, 0, sizeof( job ) );
-	if ( !Materials( ent->GetRenderEntity()->hModel->Name(), ent->spawnArgs, job.materials ) ) {
+	if ( ( job.flesh = FleshMaterial( ent->spawnArgs ) ) == NULL ) {
 		return false;
 	}
 	carveSlice_t &in = job.blade;
@@ -628,7 +629,6 @@ bool idTearManager::StartSlash( idAnimatedEntity *ent ) {
 	task.radius = 0.0f;
 	task.off = true;
 	task.force = 1.0f;
-	task.limb = INVALID_JOINT;
 	task.dir = blade.worldDir;
 	task.push = 90.0f;
 	job.slice = true;
@@ -786,14 +786,13 @@ void idTearManager::StartLinks( void ) {
 		task.radius = 0.0f;
 		task.off = false;
 		task.force = 0.0f;
-		task.limb = INVALID_JOINT;
 		task.dir.Zero();
 		task.push = 0.0f;
 		links.RemoveIndex( i );
 		linkOps.RemoveIndex( i );
 		carveJob_t job;
 		memset( &job, 0, sizeof( job ) );
-		if ( !head || !CanTear( head ) || !Materials( head->GetRenderEntity()->hModel->Name(), head->spawnArgs, job.materials ) ) {
+		if ( !head || !CanTear( head ) || ( job.flesh = FleshMaterial( head->spawnArgs ) ) == NULL ) {
 			continue;
 		}
 		if ( task.op.flaps.prev >= 0 ) {
@@ -1046,14 +1045,17 @@ void idTearManager::Pull( const idVec3 &eye, const idMat3 &view, bool pulls ) {
 	jointHandle_t limb = child > 0 ? (jointHandle_t)child : INVALID_JOINT;
 	if ( limb == INVALID_JOINT && zone != ZONE_BODY && figure && g_tearBone.GetFloat() > 0.0f ) {
 		limb = LimbAbove( figure, joint );
-		if ( limb != INVALID_JOINT ) {
-			limb = WholeLimb( figure, limb );
-		}
 	}
 	idVec3 dir = way;
 	dir.Normalize();
 	if ( limb != INVALID_JOINT ) {
-		CutLimb( figure ? static_cast<idAnimatedEntity *>( figure ) : ent, limb, dir, 10.0f );
+		// where it is held, or at the cut it hangs on
+		tearHit_t at;
+		at.Init( ent, child > 0 || figure != ent ? limb : pullJoint );
+		if ( at.joint == pullJoint ) {
+			at.localOrigin = pullLocal;
+		}
+		Burst( figure ? static_cast<idAnimatedEntity *>( figure ) : ent, limb, dir, 10.0f, 4.0f * g_tearSize.GetFloat(), &at, 0 );
 	} else {
 		hit.Init( ent, pullJoint );
 		JointFrame( ent, pullJoint, origin, axis );

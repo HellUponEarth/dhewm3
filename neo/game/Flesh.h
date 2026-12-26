@@ -58,13 +58,13 @@ public:
 	// Owns the model. ops are the holes the body had before this one.
 	// dir = the shot, in the world; off = torn off at once instead of hanging loose
 	static idTornFlesh *	Create( idAnimatedEntity *body, idRenderModel *model, const softBody_t &soft, const carveHole_t &hole,
-								const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force );
+								const idList<carveOp_t> &ops, jointHandle_t joint, const idVec3 &dir, bool off, float force, bool burst );
 
 	// true while it still hangs in the wound of ent
 	bool					HangsOn( const idEntity *ent ) const { return state == FLESH_LOOSE && body.GetEntity() == ent; }
 	bool					IsNear( const idVec3 &point ) const;
 	void					Shake( const idVec3 &dir );
-	void					Rip( const idVec3 &dir, float force );
+	void					Rip( const idVec3 &dir, float force, bool burst = false );
 
 private:
 	enum {

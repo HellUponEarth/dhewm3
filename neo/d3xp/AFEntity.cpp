@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Gore.h"	// Code Modification - Gore
 #include "BloodFluid.h"	// Code Modification - Liquid Blood Only
 
+#include "ai/AI.h"
 #include "AFEntity.h"
 #include "Tear.h"	// Code Modification - Flesh Tearing
 
@@ -1090,7 +1091,11 @@ void idAFEntity_Gibbable::Present( void ) {
 	}
 
 	// update skeleton model
-	if ( gibbed && !IsHidden() && skeletonModel != NULL ) {
+	// Code Modification - Flesh Tearing: only for a body that burst into id's gibs. One that is torn apart is still
+	// there, and the skeleton stood out of its holes and stayed whole while the flesh around it went to pieces.
+	const bool torn = g_keepCorpses.GetBool() && !gameLocal.isMultiplayer && ( IsType( idAI::Type ) || !IsType( idActor::Type ) );
+	if ( gibbed && !torn && !IsHidden() && skeletonModel != NULL ) {
+	// End of Code Modification - Flesh Tearing
 		skeleton = renderEntity;
 		skeleton.hModel = skeletonModel;
 		// add to refresh list

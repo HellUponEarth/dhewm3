@@ -4,8 +4,7 @@
 #
 #   1. d3hipoly.py   higher polygon meshes from the normal maps
 #   2. d3eyes.py     glowing eyes (from the eyes.json table)
-#   3. d3stumps.py   limb stump caps and the <mesh>.stumps tables the game reads
-#   4. a pk4 with all of it (models/md5/...), plus our own mod content these need (stump, eye and
+#   3. a pk4 with all of it (models/md5/...), plus our own mod content these need (eye and
 #      intestine materials, the glow texture, the intestines model, ragdoll and def)
 #
 # Doom 3's meshes go into <game>/d3remaster/zzz_d3remaster_meshes.pk4; <game>/d3remaster_roe gets its
@@ -31,7 +30,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_SRC = os.path.join(HERE, "..", "..", "mods", "d3remaster")
 # our own content the meshes need, as paths inside the mod
 OWN_FILES = [
-    "materials/zz_d3remaster_stumps.mtr",
     "materials/zz_d3remaster_eyes.mtr",
     "materials/zz_d3remaster_intestines.mtr",
     "textures/d3remaster/eyes/glow.tga",
@@ -83,7 +81,6 @@ def build(a, part):
         steps.append(("1_hipoly", "d3hipoly.py", ["--game", a.game, "--levels", a.levels, "--only", "md5/monsters"]))
     if a.eyes and os.path.exists(a.eyes):
         steps.append(("2_eyes", "d3eyes.py", ["--table", a.eyes]))
-    steps.append(("3_stumps", "d3stumps.py", ["--game", a.game]))
     os.makedirs(final)
     for name, script, args in steps:
         out = os.path.join(work, name)
@@ -107,7 +104,7 @@ def pack(trees, pk4, own):
         for tree in trees:  # a later tree wins
             for root, _, names in os.walk(tree):
                 for f in names:
-                    if f.lower().endswith((".md5mesh", ".stumps")):
+                    if f.lower().endswith(".md5mesh"):
                         src = os.path.join(root, f)
                         files[os.path.relpath(src, tree).replace("\\", "/")] = src
         for rel in sorted(files):
