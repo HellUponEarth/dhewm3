@@ -219,4 +219,6 @@ private:
 // that is never drawn loses nothing.
 void					R_DecalVolumes_SetSent( uint32_t store, uint32_t serial );
 
+void					R_DecalVolumesInfo_f( const idCmdArgs &args );
+
 #endif /* !__DECALVOLUMES_H__ */

@@ -61,6 +61,8 @@ const float WORLD_CUBE				= 64.0f;		// units
 const uint32_t WORLD_LIMIT			= 16;
 const uint32_t MAX_REST_VERTS		= 6 * 1024 * 1024;	// 72 MB, dozens of kinds of remade monsters
 const uint32_t DECALS_HZB			= 1;
+const uint32_t APPLY_CONSTANTS		= 8;			// bindings of decals_apply.comp's own set
+const uint32_t APPLY_BUFFERS		= 32;
 
 // mirrors of the structures in shaders/decals_common.glsl
 typedef struct {
@@ -193,9 +195,9 @@ void VK_Decals_Init( void ) {
 	vkdv.binLayout = vkr.device->createBindingLayout( bin );
 
 	nvrhi::BindingLayoutDesc apply = VK_DecalLayoutDesc();
-	apply.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( 0 ) );
+	apply.addItem( nvrhi::BindingLayoutItem::ConstantBuffer( APPLY_CONSTANTS ) );
 	for ( int i = 0; i < 5; i++ ) {
-		apply.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( i ) );
+		apply.addItem( nvrhi::BindingLayoutItem::StructuredBuffer_SRV( APPLY_BUFFERS + i ) );
 	}
 	vkdv.applyLayout = vkr.device->createBindingLayout( apply );
 
@@ -585,10 +587,10 @@ void VK_Decals_AddPasses( const viewDef_t *view ) {
 	if ( !vkdv.applySet || memcmp( key, vkdv.applyKey, sizeof( key ) ) ) {
 		memcpy( vkdv.applyKey, key, sizeof( key ) );
 		nvrhi::BindingSetDesc set;
-		set.addItem( nvrhi::BindingSetItem::ConstantBuffer( 0, vkdv.view.constants ) );
+		set.addItem( nvrhi::BindingSetItem::ConstantBuffer( APPLY_CONSTANTS, vkdv.view.constants ) );
 		nvrhi::IBuffer *buffers[5] = { vkdv.volumeBuffer, vkdv.materialBuffer, vkdv.view.blocks, vkdv.view.indexes, vkdv.restBuffer };
 		for ( int i = 0; i < 5; i++ ) {
-			set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( i, buffers[i] ) );
+			set.addItem( nvrhi::BindingSetItem::StructuredBuffer_SRV( APPLY_BUFFERS + i, buffers[i] ) );
 		}
 		vkdv.applySet = vkr.device->createBindingSet( set, vkdv.applyLayout );
 	}

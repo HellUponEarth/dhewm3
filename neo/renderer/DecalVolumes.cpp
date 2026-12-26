@@ -763,3 +763,9 @@ void idDecalVolumes::PrintStats( void ) const {
 	common->Printf( "decal volumes: %d (%d on bodies, %d on doors and props), %d slots of %d, %d materials, %d spaces\n",
 		numUsed, bodies, entities, slots.Num(), r_decalVolumesMax.GetInteger(), materials.Num(), spaces.Num() );
 }
+
+void R_DecalVolumesInfo_f( const idCmdArgs &args ) {
+	if ( tr.primaryWorld ) {
+		static_cast<idRenderWorldLocal *>( tr.primaryWorld )->decalVolumes.PrintStats();
+	}
+}

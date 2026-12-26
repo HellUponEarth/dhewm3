@@ -20,12 +20,13 @@ layout( set = 0, binding = 387, rgba8 ) uniform image2D gParams;
 layout( set = 0, binding = 388, r11f_g11f_b10f ) uniform image2D gEmissive;
 layout( set = 0, binding = 390, r32f ) readonly uniform image2D gViewDepth;
 
-layout( set = 2, binding = 256, std140 ) uniform DecalBlock { DecalConstants dc; };
-layout( std430, set = 2, binding = 0 ) readonly buffer Volumes { DecalVolume volumes[]; };
-layout( std430, set = 2, binding = 1 ) readonly buffer Materials { DecalMaterial decalMaterials[]; };
-layout( std430, set = 2, binding = 2 ) readonly buffer Blocks { uvec2 blocks[]; };
-layout( std430, set = 2, binding = 3 ) readonly buffer Indexes { uint indexes[]; };
-layout( std430, set = 2, binding = 4 ) readonly buffer RestVertices { float restVertices[]; };
+// numbers of their own: NVRHI wants no number twice, whatever the set
+layout( set = 2, binding = 264, std140 ) uniform DecalBlock { DecalConstants dc; };
+layout( std430, set = 2, binding = 32 ) readonly buffer Volumes { DecalVolume volumes[]; };
+layout( std430, set = 2, binding = 33 ) readonly buffer Materials { DecalMaterial decalMaterials[]; };
+layout( std430, set = 2, binding = 34 ) readonly buffer Blocks { uvec2 blocks[]; };
+layout( std430, set = 2, binding = 35 ) readonly buffer Indexes { uint indexes[]; };
+layout( std430, set = 2, binding = 36 ) readonly buffer RestVertices { float restVertices[]; };
 
 layout( push_constant ) uniform Parms {
 	uint	show;		// r_vkShowDecalBlocks
