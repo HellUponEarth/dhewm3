@@ -78,20 +78,27 @@ static bool IsPistolDef( const idDeclEntityDef *def ) {
 // End of Code Modification - Pistol Buff
 
 // Code Modification - Survival Tuning: smaller magazines and a narrower flashlight beam for a
-// survival horror balance. 1 = original; the d3remaster mod sets its own values in remaster.cfg.
-static idCVar g_clipSizeScale( "g_clipSizeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
-	"multiplier for weapon clip sizes (1 = original, 0.667 = 1.5 times smaller); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
+// survival horror balance. 1 = original.
+// g_magazineScale was g_clipSizeScale: configs saved the old default of 1, which would hide the new one.
+static idCVar g_magazineScale( "g_magazineScale", "0.6667", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
+	"single player magazine size (1 = original, 0.6667 = shotgun 5 instead of 8); takes effect when a weapon is (re)selected", 0.1f, 4.0f );
 static idCVar g_flashlightLag( "g_flashlightLag", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how far the flashlight's beam lags behind the view (0 = glued to it, as in the original)", 0.0f, 3.0f );	// Code Modification - Flashlight Beam
 static idCVar g_flashlightConeScale( "g_flashlightConeScale", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"width of the flashlight beam (1 = original, smaller = narrower); takes effect when the flashlight is (re)selected", 0.2f, 2.0f );
 
-// clip sizes stay at least 1 so a weapon with a clip never becomes clipless
+// at least 1, so a weapon with a clip never becomes clipless. Multiplayer keeps the original sizes:
+// the clip count is sent in a few bits, and server and clients have to agree on it.
 static int ScaledClipValue( int value ) {
-	if ( value <= 0 || g_clipSizeScale.GetFloat() == 1.0f ) {
+	if ( value <= 0 || gameLocal.isMultiplayer || g_magazineScale.GetFloat() == 1.0f ) {
 		return value;
 	}
-	return Max( 1, idMath::FtoiFast( value * g_clipSizeScale.GetFloat() + 0.5f ) );
+	return Max( 1, idMath::FtoiFast( value * g_magazineScale.GetFloat() + 0.5f ) );
+}
+
+// two shells or fewer are barrels, not a magazine: one shell less would leave the double barrel half loaded
+static int ScaledClipSize( int value ) {
+	return value <= 2 ? value : ScaledClipValue( value );
 }
 // End of Code Modification - Survival Tuning
 
@@ -847,8 +854,8 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
-	// Code Modification - Survival Tuning: g_clipSizeScale
-	clipSize			= ScaledClipValue( weaponDef->dict.GetInt( "clipSize" ) );
+	// Code Modification - Survival Tuning: g_magazineScale
+	clipSize			= ScaledClipSize( weaponDef->dict.GetInt( "clipSize" ) );
 	lowAmmo				= ScaledClipValue( weaponDef->dict.GetInt( "lowAmmo" ) );
 	// End of Code Modification - Survival Tuning
 

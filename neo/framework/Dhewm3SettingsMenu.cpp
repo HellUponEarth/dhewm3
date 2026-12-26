@@ -2523,6 +2523,7 @@ static CVarOption gameOptions[] = {
 	// levels pay off; every value 1 (or 0 for the bonuses) is the original game
 	CVarOption( "Survival and Exploration" ),
 	CVarOption( "g_defaultResources", "Default Resources (original Doom 3 ammo, health and armour)", OT_BOOL ),	// Code Modification - Default Resources
+	CVarOption( "g_magazineScale", "Magazine Size (1 = original, from the next weapon switch)", OT_FLOAT, 0.25f, 2.0f ),
 	CVarOption( "g_ammoPickupScale", "Ammo from Pickups (all items)", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_pathSupplyScale", "Supplies on the Main Path", OT_FLOAT, 0.0f, 2.0f ),
 	CVarOption( "g_stashSupplyScale", "Supplies in Lockers, Cabinets and Gun Racks", OT_FLOAT, 0.0f, 4.0f ),
