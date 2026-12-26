@@ -104,84 +104,6 @@ bool R_CreateAmbientCache( srfTriangles_t *tri, bool needsLighting ) {
 
 /*
 ==================
-R_CreateLightingCache
-
-Returns false if the cache couldn't be allocated, in which case the surface should be skipped.
-==================
-*/
-bool R_CreateLightingCache( const idRenderEntityLocal *ent, const idRenderLightLocal *light, srfTriangles_t *tri ) {
-	idVec3		localLightOrigin;
-
-	// fogs and blends don't need light vectors
-	if ( light->lightShader->IsFogLight() || light->lightShader->IsBlendLight() ) {
-		return true;
-	}
-
-	// not needed if we have vertex programs
-	if ( tr.backEndRendererHasVertexPrograms ) {
-		return true;
-	}
-
-	R_GlobalPointToLocal( ent->modelMatrix, light->globalLightOrigin, localLightOrigin );
-
-	int	size = tri->ambientSurface->numVerts * sizeof( lightingCache_t );
-	lightingCache_t *cache = (lightingCache_t *)_alloca16( size );
-
-
-	SIMDProcessor->CreateTextureSpaceLightVectors( &cache[0].localLightVector, localLightOrigin,
-												tri->ambientSurface->verts, tri->ambientSurface->numVerts, tri->indexes, tri->numIndexes );
-
-
-	vertexCache.Alloc( cache, size, &tri->lightingCache );
-	if ( !tri->lightingCache ) {
-		return false;
-	}
-	return true;
-}
-
-/*
-==================
-R_CreatePrivateShadowCache
-
-This is used only for a specific light
-==================
-*/
-void R_CreatePrivateShadowCache( srfTriangles_t *tri ) {
-	if ( !tri->shadowVertexes ) {
-		return;
-	}
-
-	vertexCache.Alloc( tri->shadowVertexes, tri->numVerts * sizeof( *tri->shadowVertexes ), &tri->shadowCache );
-}
-
-/*
-==================
-R_CreateVertexProgramShadowCache
-
-This is constant for any number of lights, the vertex program
-takes care of projecting the verts to infinity.
-==================
-*/
-void R_CreateVertexProgramShadowCache( srfTriangles_t *tri ) {
-	if ( tri->verts == NULL ) {
-		return;
-	}
-
-
-	// DG: use Mem_MallocA() instead of _alloca16() to avoid stack overflows with big models
-	bool tempOnStack;
-	shadowCache_t *temp = (shadowCache_t *)Mem_MallocA( tri->numVerts * 2 * sizeof( shadowCache_t ), tempOnStack );
-
-
-	SIMDProcessor->CreateVertexProgramShadowCache( &temp->xyz, tri->verts, tri->numVerts );
-
-
-	vertexCache.Alloc( temp, tri->numVerts * 2 * sizeof( shadowCache_t ), &tri->shadowCache );
-	Mem_FreeA( temp, tempOnStack );
-}
-
-/*
-==================
 R_SkyboxTexGen
 ==================
 */
@@ -286,36 +208,6 @@ void R_WobbleskyTexGen( drawSurf_t *surf, const idVec3 &viewOrg ) {
 
 	surf->dynamicTexCoords = vertexCache.AllocFrameTemp( texCoords, size );
 }
-
-/*
-=================
-R_SpecularTexGen
-
-Calculates the specular coordinates for cards without vertex programs.
-=================
-*/
-static void R_SpecularTexGen( drawSurf_t *surf, const idVec3 &globalLightOrigin, const idVec3 &viewOrg ) {
-	const srfTriangles_t *tri;
-	idVec3	localLightOrigin;
-	idVec3	localViewOrigin;
-
-	R_GlobalPointToLocal( surf->space->modelMatrix, globalLightOrigin, localLightOrigin );
-	R_GlobalPointToLocal( surf->space->modelMatrix, viewOrg, localViewOrigin );
-
-	tri = surf->geo;
-
-	// FIXME: change to 3 component?
-	int	size = tri->numVerts * sizeof( idVec4 );
-	idVec4 *texCoords = (idVec4 *) _alloca16( size );
-
-
-	SIMDProcessor->CreateSpecularTextureCoords( texCoords, localLightOrigin, localViewOrigin,
-											tri->verts, tri->numVerts, tri->indexes, tri->numIndexes );
-
-
-	surf->dynamicTexCoords = vertexCache.AllocFrameTemp( texCoords, size );
-}
-
 
 //=======================================================================================================
 
@@ -724,7 +616,7 @@ R_LinkLightSurf
 =================
 */
 void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const viewEntity_t *space,
-				   const idRenderLightLocal *light, const idMaterial *shader, const idScreenRect &scissor, bool viewInsideShadow ) {
+				   const idMaterial *shader, const idScreenRect &scissor ) {
 	drawSurf_t		*drawSurf;
 
 	if ( !space ) {
@@ -740,10 +632,6 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 	drawSurf->dsFlags = 0;
 	drawSurf->particle_radius = 0.0f; // #3878
 
-	if ( viewInsideShadow ) {
-		drawSurf->dsFlags |= DSF_VIEW_INSIDE_SHADOW;
-	}
-
 	if ( !shader ) {
 		// shadows won't have a shader
 		drawSurf->shaderRegisters = NULL;
@@ -758,15 +646,6 @@ void R_LinkLightSurf( const drawSurf_t **link, const srfTriangles_t *tri, const 
 			float *regs = (float *)R_FrameAlloc( shader->GetNumRegisters() * sizeof( float ) );
 			drawSurf->shaderRegisters = regs;
 			shader->EvaluateRegisters( regs, space->entityDef->parms.shaderParms, tr.viewDef, space->entityDef->parms.referenceSound );
-		}
-
-		// calculate the specular coordinates if we aren't using vertex programs
-		if ( !tr.backEndRendererHasVertexPrograms && !r_skipSpecular.GetBool() ) {
-			R_SpecularTexGen( drawSurf, light->globalLightOrigin, tr.viewDef->renderView.vieworg );
-			// if we failed to allocate space for the specular calculations, drop the surface
-			if ( !drawSurf->dynamicTexCoords ) {
-				return;
-			}
 		}
 	}
 
@@ -1651,13 +1530,6 @@ static void R_AddAmbientDrawsurfs( viewEntity_t *vEntity ) {
 			// touch it so it won't get purged
 			vertexCache.Touch( tri->ambientCache );
 
-			if ( r_useIndexBuffers.GetBool() && !tri->indexCache ) {
-				vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-			}
-			if ( tri->indexCache ) {
-				vertexCache.Touch( tri->indexCache );
-			}
-
 			// Soft Particles -- SteveL #3878
 			float particle_radius = -1.0f;		// Default = disallow softening, but allow modelDepthHack if specified in the decl.
 			if ( r_useSoftParticles.GetBool() && r_enableDepthCapture.GetInteger() != 0
@@ -1858,56 +1730,30 @@ void R_AddModelSurfaces( void ) {
 
 /*
 =====================
-R_RemoveUnecessaryViewLights
+R_ShrinkViewLightScissors
+
+Shrink the light scissor rect to only intersect the surfaces that will actually be drawn.
+This doesn't seem to actually help, perhaps because the surface scissor
+rects aren't actually the surface, but only the portal clippings.
 =====================
 */
-void R_RemoveUnecessaryViewLights( void ) {
-	viewLight_t		*vLight;
-
-	// go through each visible light
-	for ( vLight = tr.viewDef->viewLights ; vLight ; vLight = vLight->next ) {
-		// if the light didn't have any lit surfaces visible, there is no need to
-		// draw any of the shadows.  We still keep the vLight for debugging
-		// draws
-		if ( !vLight->localInteractions && !vLight->globalInteractions && !vLight->translucentInteractions ) {
-			vLight->localShadows = NULL;
-			vLight->globalShadows = NULL;
-		}
+void R_ShrinkViewLightScissors( void ) {
+	if ( !r_useShadowSurfaceScissor.GetBool() ) {
+		return;
 	}
-
-	if ( r_useShadowSurfaceScissor.GetBool() ) {
-		// shrink the light scissor rect to only intersect the surfaces that will actually be drawn.
-		// This doesn't seem to actually help, perhaps because the surface scissor
-		// rects aren't actually the surface, but only the portal clippings.
-		for ( vLight = tr.viewDef->viewLights ; vLight ; vLight = vLight->next ) {
-			const drawSurf_t	*surf;
-			idScreenRect	surfRect;
-
-			if ( !vLight->lightShader->LightCastsShadows() ) {
-				continue;
-			}
-
-			surfRect.Clear();
-
-			for ( surf = vLight->globalInteractions ; surf ; surf = surf->nextOnLight ) {
-				surfRect.Union( surf->scissorRect );
-			}
-			for ( surf = vLight->localShadows ; surf ; surf = surf->nextOnLight ) {
-				const_cast<drawSurf_t *>(surf)->scissorRect.Intersect( surfRect );
-			}
-
-			for ( surf = vLight->localInteractions ; surf ; surf = surf->nextOnLight ) {
-				surfRect.Union( surf->scissorRect );
-			}
-			for ( surf = vLight->globalShadows ; surf ; surf = surf->nextOnLight ) {
-				const_cast<drawSurf_t *>(surf)->scissorRect.Intersect( surfRect );
-			}
-
-			for ( surf = vLight->translucentInteractions ; surf ; surf = surf->nextOnLight ) {
-				surfRect.Union( surf->scissorRect );
-			}
-
-			vLight->scissorRect.Intersect( surfRect );
+	for ( viewLight_t *vLight = tr.viewDef->viewLights ; vLight ; vLight = vLight->next ) {
+		if ( !vLight->lightShader->LightCastsShadows() ) {
+			continue;
 		}
+
+		idScreenRect	surfRect;
+		surfRect.Clear();
+		const drawSurf_t *lists[3] = { vLight->globalInteractions, vLight->localInteractions, vLight->translucentInteractions };
+		for ( int i = 0 ; i < 3 ; i++ ) {
+			for ( const drawSurf_t *surf = lists[i] ; surf ; surf = surf->nextOnLight ) {
+				surfRect.Union( surf->scissorRect );
+			}
+		}
+		vLight->scissorRect.Intersect( surfRect );
 	}
 }

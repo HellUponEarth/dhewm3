@@ -344,19 +344,12 @@ void R_ShadowMap_AddCaster( viewLight_t *vLight, viewEntity_t *vEntity, const id
 	}
 	vertexCache.Touch( tri->ambientCache );
 
-	if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-		vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-	}
-	if ( tri->indexCache ) {
-		vertexCache.Touch( tri->indexCache );
-	}
-
 	const idMaterial *linkShader = shader;
 	R_GlobalShaderOverride( &linkShader );
 
 	// NOSELFSHADOW surfaces cast shadows on other surfaces only, like the stencil path's localShadows
 	R_LinkLightSurf( noSelfShadow ? &vLight->shadowMapLocalCasters : &vLight->shadowMapCasters,
-		tri, vEntity, lightDef, linkShader, scissor, false );
+		tri, vEntity, linkShader, scissor );
 }
 
 /*

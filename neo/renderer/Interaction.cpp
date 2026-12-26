@@ -549,14 +549,6 @@ void idInteraction::FreeSurfaces( void ) {
 				}
 				sint->lightTris = NULL;
 			}
-			if ( sint->shadowTris ) {
-				// if it doesn't have an entityDef, it is part of a prelight
-				// model, not a generated interaction
-				if ( this->entityDef ) {
-					R_FreeStaticTriSurf( sint->shadowTris );
-					sint->shadowTris = NULL;
-				}
-			}
 			R_FreeInteractionCullInfo( sint->cullInfo );
 		}
 
@@ -694,7 +686,6 @@ int idInteraction::MemoryUsed( void ) {
 		surfaceInteraction_t *inter = &surfaces[i];
 
 		total += R_TriSurfMemory( inter->lightTris );
-		total += R_TriSurfMemory( inter->shadowTris );
 	}
 
 	return total;
@@ -1060,7 +1051,7 @@ void idInteraction::AddActiveInteraction( void ) {
 				R_GlobalShaderOverride( &shader );
 				const bool local = !lightDef->parms.noShadows && sint->shader->TestMaterialFlag( MF_NOSELFSHADOW );
 				R_LinkLightSurf( local ? &vLight->localInteractions : &vLight->globalInteractions, sint->ambientTris,
-					vEntity, lightDef, shader, lightScissor, false );
+					vEntity, shader, lightScissor );
 			} else {
 			// End of Code Modification - Parallel Monsters
 
@@ -1095,26 +1086,6 @@ void idInteraction::AddActiveInteraction( void ) {
 					// touch the ambient surface so it won't get purged
 					vertexCache.Touch( lightTris->ambientCache );
 
-					// regenerate the lighting cache (for non-vertex program cards) if it has been purged
-					if ( !lightTris->lightingCache ) {
-						if ( !R_CreateLightingCache( entityDef, lightDef, lightTris ) ) {
-							// skip if we are out of vertex memory
-							continue;
-						}
-					}
-					// touch the light surface so it won't get purged
-					// (vertex program cards won't have a light cache at all)
-					if ( lightTris->lightingCache ) {
-						vertexCache.Touch( lightTris->lightingCache );
-					}
-
-					if ( !lightTris->indexCache && r_useIndexBuffers.GetBool() ) {
-						vertexCache.Alloc( lightTris->indexes, lightTris->numIndexes * sizeof( lightTris->indexes[0] ), &lightTris->indexCache, true );
-					}
-					if ( lightTris->indexCache ) {
-						vertexCache.Touch( lightTris->indexCache );
-					}
-
 					// add the surface to the light list
 
 					const idMaterial *shader = sint->shader;
@@ -1124,13 +1095,13 @@ void idInteraction::AddActiveInteraction( void ) {
 					// there are surfaces with NOSELFSHADOW
 					if ( sint->shader->Coverage() == MC_TRANSLUCENT ) {
 						R_LinkLightSurf( &vLight->translucentInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					} else if ( !lightDef->parms.noShadows && sint->shader->TestMaterialFlag(MF_NOSELFSHADOW) ) {
 						R_LinkLightSurf( &vLight->localInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					} else {
 						R_LinkLightSurf( &vLight->globalInteractions, lightTris,
-							vEntity, lightDef, shader, lightScissor, false );
+							vEntity, shader, lightScissor );
 					}
 				}
 			}
@@ -1163,9 +1134,6 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 	int lightTris = 0;
 	int lightTriVerts = 0;
 	int lightTriIndexes = 0;
-	int shadowTris = 0;
-	int shadowTriVerts = 0;
-	int shadowTriIndexes = 0;
 
 	for ( int i = 0; i < tr.primaryWorld->entityDefs.Num(); i++ ) {
 		idRenderEntityLocal	*def = tr.primaryWorld->entityDefs[i];
@@ -1198,11 +1166,6 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 					lightTriVerts += srf->lightTris->numVerts;
 					lightTriIndexes += srf->lightTris->numIndexes;
 				}
-				if ( srf->shadowTris ) {
-					shadowTris++;
-					shadowTriVerts += srf->shadowTris->numVerts;
-					shadowTriIndexes += srf->shadowTris->numIndexes;
-				}
 			}
 		}
 	}
@@ -1210,5 +1173,4 @@ void R_ShowInteractionMemory_f( const idCmdArgs &args ) {
 	common->Printf( "%i entities with %i total interactions totalling %ik\n", entities, interactions, total / 1024 );
 	common->Printf( "%i deferred interactions, %i empty interactions\n", deferredInteractions, emptyInteractions );
 	common->Printf( "%5i indexes %5i verts in %5i light tris\n", lightTriIndexes, lightTriVerts, lightTris );
-	common->Printf( "%5i indexes %5i verts in %5i shadow tris\n", shadowTriIndexes, shadowTriVerts, shadowTris );
 }

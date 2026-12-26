@@ -270,7 +270,6 @@ The ORM map uses the texture coordinates of the material's diffuse stage.
 | cvar | default | meaning |
 |---|---|---|
 | `r_pbr` | 0 | 0 = reflectivity from specular maps (original), 1 = use pbrMap / pbrParms |
-| `r_pbrMaxRoughness` | 0.7 | rougher surfaces don't reflect (saves rays) |
 
 With `r_pbr 0` no ORM image is loaded. Turning it on in game loads the maps on first use.
 

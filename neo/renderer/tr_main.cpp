@@ -1188,7 +1188,7 @@ void R_RenderView( viewDef_t *parms ) {
 	// End of Code Modification - Liquid Ripples
 
 	// any viewLight that didn't have visible surfaces can have it's shadows removed
-	R_RemoveUnecessaryViewLights();
+	R_ShrinkViewLightScissors();
 
 	// Code Modification - Glass Reflections: what windows in this view mirror from outside of it
 	static_cast<idRenderWorldLocal *>( parms->renderWorld )->AddGlassReflections();

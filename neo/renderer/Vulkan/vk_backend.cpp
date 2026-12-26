@@ -601,9 +601,8 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	}
 
 	if ( !needSkyCoords && r_vkReuseStatic.GetBool() ) {
-		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
 		vkRange_t vertexRange, indexRange;
-		if ( VK_Scene_StaticSurface( surf, indexes, vertexRange, indexRange ) ) {
+		if ( VK_Scene_StaticSurface( surf, tri->indexes, vertexRange, indexRange ) ) {
 			out.vertexBuffer = VK_Scene_StaticVertices();
 			out.vertexOffset = (uint64_t)vertexRange.first * VK_SceneVertexBytes();
 			out.indexBuffer = VK_Scene_StaticIndexes();
@@ -620,20 +619,19 @@ static bool VK_GetGeometry( const drawSurf_t *surf, bool needSkyCoords, vkGeomet
 	// vertexes and indexes together (interaction surfaces)
 	vkGeometryKey_t key;
 	key.vertexes = tri->ambientCache;
-	key.indexes = tri->indexCache ? (const void *)tri->indexCache : (const void *)tri->indexes;
+	key.indexes = tri->indexes;
 	auto it = vkb.geometry.find( key );
 	if ( it == vkb.geometry.end() ) {
 		vkGeometry_t geo = {};
 		const void *verts = VK_SurfaceVertexes( tri );
-		const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
-		if ( !verts || !indexes ) {
+		if ( !verts || !tri->indexes ) {
 			return false;
 		}
 		// colliding particles draw the collision pass's vertexes
 		if ( !VK_Particles_Geometry( tri, &geo.vertexBuffer, &geo.vertexOffset ) ) {
 			geo.vertexBuffer = stream.Alloc( verts, (uint64_t)tri->numVerts * sizeof( idDrawVert ), 16, &geo.vertexOffset );
 		}
-		geo.indexBuffer = stream.Alloc( indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
+		geo.indexBuffer = stream.Alloc( tri->indexes, (uint64_t)tri->numIndexes * sizeof( glIndex_t ), 16, &geo.indexOffset );
 		if ( !geo.vertexBuffer || !geo.indexBuffer ) {
 			return false;
 		}
@@ -1322,7 +1320,7 @@ static void VK_FillDepth( const drawSurf_t *surf ) {
 	int stateBits = GLS_DEPTHFUNC_LESS;
 	if ( shader->GetSort() == SS_SUBVIEW ) {
 		// keep the subview's picture that was drawn into the framebuffer before
-		const float keep[4] = { 1.0f / backEnd.overBright, 1.0f / backEnd.overBright, 1.0f / backEnd.overBright, 1 };
+		const float keep[4] = { 1, 1, 1, 1 };
 		VK_SetVertexColor( SVC_IGNORE, keep, u );
 		stateBits = GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_LESS;
 	} else {
@@ -2278,7 +2276,6 @@ static int VK_DrawShaderPasses( drawSurf_t **drawSurfs, int numDrawSurfs ) {
 
 static void VK_DrawView( const viewDef_t *view ) {
 	backEnd.viewDef = view;
-	backEnd.currentSpace = NULL;
 	backEnd.currentRenderCopied = false;
 	vkb.view = view;
 	vkb.is3D = ( view->viewEntitys != NULL );
@@ -2644,7 +2641,6 @@ void VK_Backend_CopyToTexture( nvrhi::ITexture *dst, int dstLevel, int dstFace, 
 	cmd->setPushConstants( pc, sizeof( pc ) );
 	cmd->draw( nvrhi::DrawArguments().setVertexCount( 3 ) );
 
-	backEnd.c_copyFrameBuffer++;
 }
 
 // Everything is made when it is first needed: a normal monitor doesn't pay for it.
@@ -2777,44 +2773,20 @@ void VK_SetupGLConfig( void ) {
 	glConfig.renderer_string = (const char *)qglGetString( GL_RENDERER );
 	glConfig.version_string = (const char *)qglGetString( GL_VERSION );
 	glConfig.extensions_string = (const char *)qglGetString( GL_EXTENSIONS );
-	glConfig.glVersion = 2.1f;		// what the old code paths that test the version should assume
 
 	glConfig.maxTextureSize = 16384;
 	glConfig.maxTextureUnits = 8;
-	glConfig.maxTextureCoords = 8;
-	glConfig.maxTextureImageUnits = 16;
 	glConfig.maxTextureAnisotropy = vkr.maxAnisotropy;
-	glConfig.colorBits = 24;
-	glConfig.alphabits = 8;
-	glConfig.depthBits = 24;
-	glConfig.stencilBits = 8;
 
 	// what the GL texture emulation (vk_glemu.cpp) handles
-	glConfig.multitextureAvailable = true;
 	glConfig.textureCompressionAvailable = true;
 	glConfig.bptcTextureCompressionAvailable = true;
 	glConfig.anisotropicAvailable = vkr.maxAnisotropy > 1.0f;
 	glConfig.textureLODBiasAvailable = true;
-	glConfig.textureEnvAddAvailable = true;
-	glConfig.textureEnvCombineAvailable = true;
-	glConfig.registerCombinersAvailable = false;
 	glConfig.cubeMapAvailable = true;
-	glConfig.envDot3Available = true;
-	glConfig.texture3DAvailable = true;
 	glConfig.sharedTexturePaletteAvailable = false;
-	glConfig.textureNonPowerOfTwoAvailable = true;
 
-	// the vertex cache keeps its data in system memory: the back end copies what it draws into the
-	// frame's stream buffer, there are no GL buffer objects
-	glConfig.ARBVertexBufferObjectAvailable = false;
-
-	// the old ARB2 back end never runs, but the material parser and the front end check these
-	glConfig.ARBVertexProgramAvailable = true;
+	// the material parser asks for it ("fragmentPrograms")
 	glConfig.ARBFragmentProgramAvailable = true;
-	glConfig.allowARB2Path = true;
-	glConfig.twoSidedStencilAvailable = false;
-	glConfig.depthBoundsTestAvailable = false;
-	glConfig.glDebugOutputAvailable = false;
-	glConfig.haveDebugContext = false;
 }
 

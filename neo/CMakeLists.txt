@@ -699,7 +699,6 @@ set(src_renderer
 	renderer/tr_trace.cpp
 	renderer/tr_trisurf.cpp
 	renderer/SmoothCurves.cpp # Code Modification - Smooth Curves
-	renderer/tr_turboshadow.cpp
 
 	renderer/stblib_impls.c
 )

@@ -445,6 +445,3 @@ localTrace_t R_LocalTrace( const idVec3 &start, const idVec3 &end, const float r
 	return hit;
 }
 // End of Code Modification - Fast Model Traces
-
-// Code Modification - Vulkan Renderer Stage 12: RB_DrawExpandedTriangles / RB_ShowTrace drew the
-// r_showTrace overlay with immediate mode GL; they went with the GL renderer

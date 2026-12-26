@@ -51,7 +51,6 @@ idRenderModelStatic::idRenderModelStatic
 idRenderModelStatic::idRenderModelStatic() {
 	name = "<undefined>";
 	bounds.Clear();
-	lastModifiedFrame = 0;
 	lastArchivedFrame = 0;
 	overlaysAdded = 0;
 	shadowHull = NULL;
@@ -2153,11 +2152,6 @@ void idRenderModelStatic::FreeVertexCache( void ) {
 		if ( tri->ambientCache ) {
 			vertexCache.Free( tri->ambientCache );
 			tri->ambientCache = NULL;
-		}
-		// static shadows may be present
-		if ( tri->shadowCache ) {
-			vertexCache.Free( tri->shadowCache );
-			tri->shadowCache = NULL;
 		}
 	}
 }

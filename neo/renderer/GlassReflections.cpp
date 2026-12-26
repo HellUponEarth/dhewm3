@@ -341,13 +341,7 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 		if ( screen && screen->HasGui() ) {
 			if ( forGI && R_ScreenGlow( parms, screen, glow ) && ( tri->ambientCache || R_CreateAmbientCache( tri, false ) ) ) {
 				vertexCache.Touch( tri->ambientCache );
-				if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-					vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-				}
-				if ( tri->indexCache ) {
-					vertexCache.Touch( tri->indexCache );
-				}
-				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, screen, space->scissorRect, false );
+				R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, screen, space->scissorRect );
 				drawSurf_t *surf = const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs );
 				float *color = (float *)R_FrameAlloc( 4 * sizeof( float ) );
 				color[0] = glow[0];
@@ -371,13 +365,7 @@ static void R_AddReflectionEntity( idRenderEntityLocal *def, bool forGlass, bool
 			continue;
 		}
 		vertexCache.Touch( tri->ambientCache );
-		if ( !tri->indexCache && r_useIndexBuffers.GetBool() ) {
-			vertexCache.Alloc( tri->indexes, tri->numIndexes * sizeof( tri->indexes[0] ), &tri->indexCache, true );
-		}
-		if ( tri->indexCache ) {
-			vertexCache.Touch( tri->indexCache );
-		}
-		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, NULL, shader, space->scissorRect, false );
+		R_LinkLightSurf( &tr.viewDef->reflectionSurfs, tri, space, shader, space->scissorRect );
 		const_cast<drawSurf_t *>( tr.viewDef->reflectionSurfs )->dsFlags |= ( forGlass ? DSF_FOR_GLASS : 0 ) | ( forGI ? DSF_FOR_GI : 0 );
 	}
 

@@ -1177,18 +1177,6 @@ srfTriangles_t *R_CreateShadowVolume( const idRenderEntityLocal *ent,
 
 	tr.pc.c_createShadowVolumes++;
 
-
-	// use the fast infinite projection in dynamic situations, which
-	// trades somewhat more overdraw and no cap optimizations for
-	// a very simple generation process
-	if ( optimize == SG_DYNAMIC && r_useTurboShadow.GetBool() ) {
-		if ( tr.backEndRendererHasVertexPrograms && r_useShadowVertexProgram.GetBool() ) {
-			return R_CreateVertexProgramTurboShadowVolume( ent, tri, light, cullInfo );
-		} else {
-			return R_CreateTurboShadowVolume( ent, tri, light, cullInfo );
-		}
-	}
-
 	R_CalcInteractionFacing( ent, tri, light, cullInfo );
 
 	int numFaces = tri->numIndexes / 3;

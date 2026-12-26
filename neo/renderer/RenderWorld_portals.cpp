@@ -893,8 +893,6 @@ if more than one portal sees into the area
 ===================
 */
 void idRenderWorldLocal::AddAreaRefs( int areaNum, const portalStack_t *ps ) {
-	// mark the viewCount, so r_showPortals can display the
-	// considered portals
 	portalAreas[ areaNum ].viewCount = tr.viewCount;
 
 	// add the models and lights, using more precise culling to the planes

@@ -2169,10 +2169,6 @@ static void DrawVideoOptionsMenu()
 		ImGui::Text( "OpenGL renderer: %s", glConfig.renderer_string );
 		ImGui::Text( "OpenGL version: %s", glConfig.version_string );
 
-		if ( glConfig.glDebugOutputAvailable && glConfig.haveDebugContext ) {
-			ImGui::Text( "    using an OpenGL debug context to show warnings from the OpenGL driver" );
-		}
-
 		ImGui::EndDisabled();
 		ImGui::TreePop();
 	} else {

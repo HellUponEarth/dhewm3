@@ -242,7 +242,6 @@ extern idCVar	g_testHelltimeFX;
 extern idCVar	g_testMultiplayerFX;
 extern idCVar	g_lowresFullscreenFX;
 extern idCVar	g_moveableDamageScale;
-extern idCVar	g_testBloomSpeed;
 extern idCVar	g_testBloomIntensity;
 extern idCVar	g_testBloomNumPasses;
 #endif

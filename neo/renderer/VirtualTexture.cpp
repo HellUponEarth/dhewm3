@@ -118,7 +118,6 @@ idCVar vt_feedbackScale( "vt_feedbackScale", "8", CVAR_RENDERER | CVAR_ARCHIVE |
 idCVar vt_lodBias( "vt_lodBias", "0", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_FLOAT, "Mip level bias of virtual texture sampling and page requests (negative = sharper, needs more pages)" );
 idCVar vt_trilinear( "vt_trilinear", "1", CVAR_RENDERER | CVAR_ARCHIVE | CVAR_BOOL, "Blend between two virtual texture mip levels (two page table lookups per sample)" );
 idCVar vt_freeze( "vt_freeze", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Stop processing the feedback (pages neither load nor get evicted)" );
-idCVar vt_showCache( "vt_showCache", "0", CVAR_RENDERER | CVAR_INTEGER | CVAR_CHEAT, "Draw a physical cache layer on screen: 1 = diffuse, 2 = normal, 3 = specular, 4 = ORM (occlusion / roughness / metalness)", 0, 4 );
 idCVar vt_showLevels( "vt_showLevels", "0", CVAR_RENDERER | CVAR_BOOL | CVAR_CHEAT, "Tint virtual textured surfaces by the mip level of the page they sample" );
 
 /*

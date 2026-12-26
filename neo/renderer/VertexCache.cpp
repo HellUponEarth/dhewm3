@@ -85,11 +85,8 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 		staticAllocTotal -= block->size;
 		staticCountTotal--;
 
-		if ( block->vbo ) {
-		} else if ( block->virtMem ) {
-			Mem_Free( block->virtMem );
-			block->virtMem = NULL;
-		}
+		Mem_Free( block->virtMem );
+		block->virtMem = NULL;
 	}
 	block->tag = TAG_FREE;		// mark as free
 
@@ -108,44 +105,14 @@ void idVertexCache::ActuallyFree( vertCache_t *block ) {
 /*
 ==============
 idVertexCache::Position
-
-this will be a real pointer with virtual memory,
-but it will be an int offset cast to a pointer with
-ARB_vertex_buffer_object
-
-The ARB_vertex_buffer_object will be bound
 ==============
 */
 void *idVertexCache::Position( vertCache_t *buffer ) {
 	if ( !buffer || buffer->tag == TAG_FREE ) {
 		common->FatalError( "idVertexCache::Position: bad vertCache_t" );
 	}
-
-	// the ARB vertex object just uses an offset
-	if ( buffer->vbo ) {
-		if ( r_showVertexCache.GetInteger() == 2 ) {
-			if ( buffer->tag == TAG_TEMP ) {
-				common->Printf( "GL_ARRAY_BUFFER_ARB = %i + %zd (%i bytes)\n", buffer->vbo, buffer->offset, buffer->size );
-			} else {
-				common->Printf( "GL_ARRAY_BUFFER_ARB = %i (%i bytes)\n", buffer->vbo, buffer->size );
-			}
-		}
-		if ( buffer->indexBuffer ) {
-			qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, buffer->vbo );
-		} else {
-			qglBindBufferARB( GL_ARRAY_BUFFER_ARB, buffer->vbo );
-		}
-		return (void *)buffer->offset;
-	}
-
-	// virtual memory is a real pointer
-	return (void *)((byte *)buffer->virtMem + buffer->offset);
+	return (byte *)buffer->virtMem + buffer->offset;
 }
-
-void idVertexCache::UnbindIndex() {
-	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, 0 );
-}
-
 
 //================================================================================
 
@@ -161,17 +128,6 @@ void idVertexCache::Init() {
 		r_vertexBufferMegs.SetInteger( 8 );
 	}
 
-	virtualMemory = false;
-
-	// use ARB_vertex_buffer_object unless explicitly disabled
-	if( r_useVertexBuffers.GetInteger() && glConfig.ARBVertexBufferObjectAvailable ) {
-		common->Printf( "using ARB_vertex_buffer_object memory\n" );
-	} else {
-		virtualMemory = true;
-		r_useIndexBuffers.SetBool( false );
-		common->Printf( "WARNING: vertex array range in virtual memory (SLOW)\n" );
-	}
-
 	// initialize the cache memory blocks
 	freeStaticHeaders.next = freeStaticHeaders.prev = &freeStaticHeaders;
 	staticHeaders.next = staticHeaders.prev = &staticHeaders;
@@ -185,9 +141,7 @@ void idVertexCache::Init() {
 
 	byte	*junk = (byte *)Mem_Alloc( frameBytes );
 	for ( int i = 0 ; i < NUM_VERTEX_FRAMES ; i++ ) {
-		allocatingTempBuffer = true;	// force the alloc to use GL_STREAM_DRAW_ARB
 		Alloc( junk, frameBytes, &tempBuffers[i] );
-		allocatingTempBuffer = false;
 		tempBuffers[i]->tag = TAG_FIXED;
 		// unlink these from the static list, so they won't ever get purged
 		tempBuffers[i]->next->prev = tempBuffers[i]->prev;
@@ -202,8 +156,7 @@ void idVertexCache::Init() {
 ===========
 idVertexCache::PurgeAll
 
-Used when toggling vertex programs on or off, because
-the cached data isn't valid
+Used when all models are reloaded
 ===========
 */
 void idVertexCache::PurgeAll() {
@@ -228,7 +181,7 @@ void idVertexCache::Shutdown() {
 idVertexCache::Alloc
 ===========
 */
-void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool indexBuffer ) {
+void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer ) {
 	vertCache_t	*block;
 
 	if ( size <= 0 ) {
@@ -248,15 +201,9 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 			block->next->prev = block;
 			block->prev->next = block;
 
-			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers. In
-			// virtual memory mode (always under Vulkan) no buffer object is generated, so a garbage vbo made
-			// Alloc() skip the system memory copy and Position() return a bare offset (crash in the back end).
-			block->vbo = 0;
+			// Code Modification - Vulkan Renderer: idBlockAlloc doesn't clear new headers
 			block->virtMem = NULL;
-			// End of Code Modification - Vulkan Renderer Stage 12 Fix
-			if( !virtualMemory ) {
-				qglGenBuffersARB( 1, & block->vbo );
-			}
+			// End of Code Modification - Vulkan Renderer
 		}
 	}
 
@@ -293,25 +240,9 @@ void idVertexCache::Alloc( void *data, int size, vertCache_t **buffer, bool inde
 	// referenced by the GPU yet, and can be purged if needed.
 	block->frameUsed = currentFrame - NUM_VERTEX_FRAMES;
 
-	block->indexBuffer = indexBuffer;
-
 	// copy the data
-	if ( block->vbo ) {
-		if ( indexBuffer ) {
-			qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, block->vbo );
-			qglBufferDataARB( GL_ELEMENT_ARRAY_BUFFER_ARB, (GLsizeiptrARB)size, data, GL_STATIC_DRAW_ARB );
-		} else {
-			qglBindBufferARB( GL_ARRAY_BUFFER_ARB, block->vbo );
-			if ( allocatingTempBuffer ) {
-				qglBufferDataARB( GL_ARRAY_BUFFER_ARB, (GLsizeiptrARB)size, data, GL_STREAM_DRAW_ARB );
-			} else {
-				qglBufferDataARB( GL_ARRAY_BUFFER_ARB, (GLsizeiptrARB)size, data, GL_STATIC_DRAW_ARB );
-			}
-		}
-	} else {
-		block->virtMem = Mem_Alloc( size );
-		SIMDProcessor->Memcpy( block->virtMem, data, size );
-	}
+	block->virtMem = Mem_Alloc( size );
+	SIMDProcessor->Memcpy( block->virtMem, data, size );
 }
 
 /*
@@ -409,10 +340,6 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 			block->prev = &freeDynamicHeaders;
 			block->next->prev = block;
 			block->prev->next = block;
-			// Code Modification - Vulkan Renderer Stage 12 Fix: idBlockAlloc doesn't clear new headers.
-			block->vbo = 0;
-			block->virtMem = NULL;
-			// End of Code Modification - Vulkan Renderer Stage 12 Fix
 		}
 	}
 
@@ -427,7 +354,6 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 
 	block->size = size;
 	block->tag = TAG_TEMP;
-	block->indexBuffer = false;
 	block->offset = dynamicAllocThisFrame;
 	dynamicAllocThisFrame += block->size;
 	dynamicCountThisFrame++;
@@ -439,21 +365,7 @@ vertCache_t	*idVertexCache::AllocFrameTemp( void *data, int size ) {
 
 	// copy the data
 	block->virtMem = tempBuffers[listNum]->virtMem;
-	block->vbo = tempBuffers[listNum]->vbo;
-
-	// Code Modification - GPU Deforms: NULL data only reserves the space, a compute pass of the back end
-	// fills it (tr_gpudeform.cpp). Only used with VBOs (vertexCache.IsFast()).
-	if ( data == NULL ) {
-		return block;
-	}
-	// End of Code Modification - GPU Deforms
-
-	if ( block->vbo ) {
-		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, block->vbo );
-		qglBufferSubDataARB( GL_ARRAY_BUFFER_ARB, block->offset, (GLsizeiptrARB)size, data );
-	} else {
-		SIMDProcessor->Memcpy( (byte *)block->virtMem + block->offset, data, size );
-	}
+	SIMDProcessor->Memcpy( (byte *)block->virtMem + block->offset, data, size );
 
 	return block;
 }
@@ -484,15 +396,6 @@ void idVertexCache::EndFrame() {
 			staticUseCount, staticUseSize/1024,
 			staticCountTotal, staticAllocTotal/1024 );
 	}
-
-
-	if( !virtualMemory ) {
-		// unbind vertex buffers so normal virtual memory will be used in case
-		// r_useVertexBuffers / r_useIndexBuffers
-		qglBindBufferARB( GL_ARRAY_BUFFER_ARB, 0 );
-		qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, 0 );
-	}
-
 
 	currentFrame = tr.frameCount;
 	listNum = currentFrame % NUM_VERTEX_FRAMES;
@@ -554,30 +457,5 @@ void idVertexCache::List( void ) {
 	common->Printf( "%5i active static headers\n", numActive );
 	common->Printf( "%5i free static headers\n", numFreeStaticHeaders );
 	common->Printf( "%5i free dynamic headers\n", numFreeDynamicHeaders );
-
-	if ( !virtualMemory  ) {
-		common->Printf( "Vertex cache is in ARB_vertex_buffer_object memory (FAST).\n");
-	} else {
-		common->Printf( "Vertex cache is in virtual memory (SLOW)\n" );
-	}
-
-	if ( r_useIndexBuffers.GetBool() ) {
-		common->Printf( "Index buffers are accelerated.\n" );
-	} else {
-		common->Printf( "Index buffers are not used.\n" );
-	}
 }
 
-/*
-=============
-idVertexCache::IsFast
-
-just for gfxinfo printing
-=============
-*/
-bool idVertexCache::IsFast() {
-	if ( virtualMemory ) {
-		return false;
-	}
-	return true;
-}

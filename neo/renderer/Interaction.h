@@ -38,7 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 
 	Interaction between entityDef surfaces and a lightDef.
 
-	Interactions with no lightTris and no shadowTris are still
+	Interactions with no lightTris are still
 	valid, because they show that a given entityDef / lightDef
 	do not interact, even though they share one or more areas.
 
@@ -70,16 +70,11 @@ typedef struct {
 	// lightTris has been deferred, and must be done if ambientTris is visible
 	srfTriangles_t *		lightTris;
 
-	// shadow volume triangle surface
-	srfTriangles_t *		shadowTris;
-
 	// so we can check ambientViewCount before adding lightTris, and get
-	// at the shared vertex and possibly shadowVertex caches
+	// at the shared vertex cache
 	srfTriangles_t *		ambientTris;
 
 	const idMaterial *		shader;
-
-	int						expCulled;			// only for the experimental shadow buffer renderer
 
 	srfCullInfo_t			cullInfo;
 } surfaceInteraction_t;

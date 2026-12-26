@@ -401,15 +401,8 @@ bool GLimp_Init(glimpParms_t parms) {
 			common->Printf( "Got a %swindow with resolution %g x %g\n", fsStr, glConfig.winWidth, glConfig.winHeight );
 		}
 
-		// the swapchain images have no alpha, depth or stencil; the renderer keeps its own targets
-		glConfig.colorBits = 24;
-		glConfig.alphabits = 8;
-		glConfig.depthBits = 24;
-		glConfig.stencilBits = 8;
 		glConfig.displayFrequency = 0;
-		glConfig.shouldFillWindowAlpha = false;
 		glConfig.isWayland = idStr::Icmp( SDL_GetCurrentVideoDriver(), "wayland" ) == 0;
-		glConfig.haveDebugContext = false;
 	}
 
 	D3::ImGuiHooks::Init(window, NULL);

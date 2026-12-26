@@ -1352,7 +1352,7 @@ static int VK_SceneGeometry( const drawSurf_t *surf ) {
 	// such a surface has no vertexes here. The ways below that need them ask for them.
 	const bool posed = tri->pose != NULL;
 	const void *verts = posed ? (const void *)tri->verts : vertexCache.Position( block );
-	const void *indexes = tri->indexCache ? vertexCache.Position( tri->indexCache ) : tri->indexes;
+	const void *indexes = tri->indexes;
 	if ( !verts || !indexes ) {
 		return -1;
 	}

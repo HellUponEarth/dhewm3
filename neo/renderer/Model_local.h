@@ -117,7 +117,6 @@ public:
 	int							overlaysAdded;
 
 protected:
-	int							lastModifiedFrame;
 	int							lastArchivedFrame;
 
 	idStr						name;
@@ -427,7 +426,6 @@ struct Trail_t {
 class idRenderModelTrail : public idRenderModelStatic {
 	idList<Trail_t>				trails;
 	int							numActive;
-	idBounds					trailBounds;
 
 public:
 								idRenderModelTrail();

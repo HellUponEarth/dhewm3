@@ -1272,7 +1272,7 @@ static void APIENTRY vkGL_GetFloatv( GLenum pname, GLfloat *params ) {
 }
 
 static void APIENTRY vkGL_Finish( void ) {
-	// glFinish is only used for timing (r_finish), waiting here would only slow things down
+	// glFinish is only used for timing, waiting here would only slow things down
 }
 
 void VK_GLEmu_InstallProcs( void ) {

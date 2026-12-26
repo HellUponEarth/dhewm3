@@ -1048,8 +1048,9 @@ Then the OpenGL renderer was removed:
 * Configuration.md and the feature documents were updated; the documents of features that only existed
   in the OpenGL renderer (bindless and draw merging, GPU culling, GPU compute passes) were removed.
 
-Not drawn yet: the debug overlays of the old back end (`r_showTris`, `r_showLights`, `r_showTrace`,
-debug lines, text and polygons from the game). The game still records them; drawing them is a follow-up.
+Not drawn yet: debug lines, text and polygons from the game. The game still records them
+(tr_rendertools.cpp); drawing them is a follow-up. The debug overlays of the old back end (`r_showTris`,
+`r_showLights`, `r_showTrace`, ...) are gone, and so are their cvars.
 Liquid ripples were fed to the ARB programs of custom materials; the Vulkan material pass doesn't read
 them yet.
 
