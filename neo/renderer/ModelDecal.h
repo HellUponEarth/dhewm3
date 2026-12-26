@@ -98,12 +98,8 @@ public:
 								// Remove decals that are completely faded away.
 	static idRenderModelDecal *	RemoveFadedDecals( idRenderModelDecal *decals, int time );
 
-								// Updates the vertex colors, removing any faded indexes,
-								// then copy the verts to temporary vertex cache and adds a drawSurf.
-	void						AddDecalDrawSurf( struct viewEntity_s *space );
-
-	// Code Modification - Decal Batching: one drawSurf per material for a whole chain instead of one per
-	// chain link, so thousands of decals on an entity (or a world area) cost a few draws, not thousands.
+	// Code Modification - Decal Batching: one drawSurf for up to 32 chain links of a material instead of one per
+	// link, so thousands of decals on an entity (or a world area) cost a few draws, not thousands.
 	static void					AddDecalDrawSurfs( idRenderModelDecal *decals, struct viewEntity_s *space );
 	// End of Code Modification - Decal Batching
 
@@ -139,13 +135,11 @@ private:
 	// End of Code Modification - Dense Mesh Decals
 
 	// Code Modification - Kept Decals: see AddDecalDrawSurfs()
-	struct keptDecals_s *		kept;			// only the head of a chain has them
-	int							revision;		// of everything that is drawn: never used twice, so a new link can't pass for a freed one
+	struct decalChain_s *		chain;			// only the head of a chain has it
+	struct decalChunk_s *		chunk;			// the one this link belongs to, NULL without a material
 
-	void						Changed( void );
-	bool						IsFading( int time ) const;
-	static bool					AddKeptDrawSurfs( idRenderModelDecal *decals, struct viewEntity_s *space );
-	static void					KeepBatch( idRenderModelDecal *decals, const idMaterial *material, const srfTriangles_t *batch );
+	static srfTriangles_t *		DrawLinks( const struct decalChunk_s &chunk, int first, int end, bool keep, struct viewEntity_s *space );
+	static void					AddDrawSurf( srfTriangles_t *tri, bool keep, const idMaterial *material, struct viewEntity_s *space );
 	// End of Code Modification - Kept Decals
 
 								// Fades the vertex colors of the triangles past their stay time.
