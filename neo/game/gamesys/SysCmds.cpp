@@ -45,6 +45,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Tear.h"	// Code Modification - Flesh Tearing
 #include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
+#include "BloodTracks.h"	// Code Modification - Blood Tracks
 
 #include "SysCmds.h"
 #include "Horror.h"	// Code Modification - Horror Director
@@ -942,6 +943,24 @@ static void Cmd_BloodFluidTest_f( const idCmdArgs &args ) {
 	bloodFluid.Test( eye + forward * ( 32.0f * tr.fraction * 0.8f ), forward, flow, seconds );
 }
 // End of Code Modification - Blood Fluid
+
+// Code Modification - Blood Tracks: nothing crawls or stands next to a close kill on demand, a look at the pictures needs it
+static void Cmd_BloodTracksTest_f( const idCmdArgs &args ) {
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( !player || !gameLocal.CheatsOk() ) {
+		return;
+	}
+	const bloodKind_t kind = args.Argc() > 1 && !idStr::Icmp( args.Argv( 1 ), "green" ) ? BLOOD_GREEN : BLOOD_RED;
+	const idVec3 forward = player->viewAxis[0];
+	bloodTracks.Splash( player->firstPersonViewOrigin + forward * 20.0f, 4.0f, kind );
+	const idVec3 start = player->GetPhysics()->GetOrigin() + forward * 40.0f;
+	bloodTracks.AddBlood( start, 16.0f, 1.0f, kind );
+	for ( int i = 0; i < 24; i++ ) {
+		const float side = 14.0f * idMath::Sin( i * 0.35f );
+		bloodTracks.Drag( player, -1, start + forward * ( i * 11.0f ) + player->viewAxis[1] * side, 18.0f, false );
+	}
+}
+// End of Code Modification - Blood Tracks
 
 /*
 ==================
@@ -2532,6 +2551,7 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "spawn",					Cmd_Spawn_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"spawns a game entity", idCmdSystem::ArgCompletion_Decl<DECL_ENTITYDEF> );
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
+	cmdSystem->AddCommand( "bloodTracksTest",		Cmd_BloodTracksTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"a smear ahead of the player and blood on the gun: bloodTracksTest [green]" );	// Code Modification - Blood Tracks
 	cmdSystem->AddCommand( "corpseTest",			Cmd_CorpseTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the closest dead body moves: corpseTest die|twitch|scare" );	// Code Modification - Slow Deaths
 	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity] [joint]" );	// Code Modification - Flesh Tearing
 	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts

@@ -34,6 +34,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "Game_local.h"
 #include "Gore.h"
 #include "BloodFluid.h"
+#include "BloodTracks.h"
 
 
 // Code Modification - Blood Fluid: See BloodFluid.h for the description.
@@ -422,6 +423,7 @@ void idBloodFluid::Burst( const idEntity *ent, const idVec3 &origin, const idVec
 	if ( !Enabled() || amount <= 0.0f || !Start() ) {
 		return;
 	}
+	bloodTracks.Splash( origin, amount, kind );
 	if ( bursts.Num() >= MAX_BURSTS ) {
 		return;
 	}
