@@ -33,7 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 	joints of the frame and the vertexes follow from them.
 
 	Reading a file:			LoadModel, idMD5Mesh::ParseMesh
-	Posing a model:			InstantiateDynamicModel, idMD5Mesh::UpdateSurface. Usually only the pose is noted here and the
+	Posing a model:			InstantiateDynamicModel, idMD5Mesh::PrepareSkinJob. Usually only the pose is noted here and the
 							graphics card does the work, see GpuSkinning.h
 	On the processor:		SkinSurfacesJob, for all monsters of a view at once
 	Hits on a posed model:	ModelTrace
@@ -307,89 +307,6 @@ void idMD5Mesh::TransformScaledVerts( idDrawVert *verts, const idJointMat *entJo
 	SIMDProcessor->TransformVerts( verts, texCoords.Num(), entJoints, tmpScaledWeights, weightIndex, numWeights );
 }
 
-/*
-====================
-idMD5Mesh::UpdateSurface
-====================
-*/
-void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMat *entJoints, modelSurface_t *surf ) {
-	int i, base;
-	srfTriangles_t *tri;
-
-	if ( surf->geometry ) {
-		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
-	}
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
-	surf->shader = shader;
-
-	if ( surf->geometry ) {
-		// if the number of verts and indexes are the same we can re-use the triangle surface
-		// the number of indexes must be the same to assure the correct amount of memory is allocated for the facePlanes
-		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
-			R_FreeStaticTriSurfVertexCaches( surf->geometry );
-		} else {
-			R_FreeStaticTriSurf( surf->geometry );
-			surf->geometry = R_AllocStaticTriSurf();
-		}
-	} else {
-		surf->geometry = R_AllocStaticTriSurf();
-	}
-
-	tri = surf->geometry;
-
-	// note that some of the data is references, and should not be freed
-	tri->deformedSurface = true;
-	tri->tangentsCalculated = false;
-	tri->facePlanesCalculated = false;
-
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
-	if ( tri->verts == NULL ) {
-		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
-			tri->verts[i].Clear();
-			tri->verts[i].st = texCoords[i];
-		}
-	}
-
-	if ( ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] != 0.0f ) {
-		TransformScaledVerts( tri->verts, entJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ] );
-	} else {
-		TransformVerts( tri->verts, entJoints );
-	}
-
-	// replicate the mirror seam vertexes
-	base = deformInfo->numOutputVerts - deformInfo->numMirroredVerts;
-	for ( i = 0; i < deformInfo->numMirroredVerts; i++ ) {
-		tri->verts[base + i] = tri->verts[deformInfo->mirroredVerts[i]];
-	}
-
-	R_BoundTriSurf( tri );
-
-	// If a surface is going to be have a lighting interaction generated, it will also have to call
-	// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
-	// needs shadows generated, it will only have to generate face planes.  If it only
-	// has ambient drawing, or is culled, no additional work will be necessary
-	if ( !r_useDeferredTangents.GetBool() ) {
-		// set face planes, vertex normals, tangents
-		R_DeriveTangents( tri );
-	}
-}
-
 // Code Modification - Job System: Multithreaded MD5 mesh skinning
 
 // Only used when com_jobs is 1. Waking worker threads costs a few microseconds, so tiny models are
@@ -397,7 +314,7 @@ void idMD5Mesh::UpdateSurface( const struct renderEntity_s *ent, const idJointMa
 idCVar r_jobsSkinningMinVerts( "r_jobsSkinningMinVerts", "1500", CVAR_RENDERER | CVAR_INTEGER | CVAR_ARCHIVE,
 	"with com_jobs 1: minimum number of deformed vertexes of an MD5 model with several meshes before its meshes are skinned in parallel on job threads. 0 = never use jobs for skinning" );
 
-typedef struct {
+typedef struct md5SkinJob_s {
 	idMD5Mesh *				mesh;
 	srfTriangles_t *		tri;
 	const idJointMat *		joints;
@@ -430,26 +347,20 @@ void R_MD5_QueueSkinning( bool queue ) {
 
 /*
 ====================
-idMD5Mesh::PrepareSurfaceForJob
+idMD5Mesh::PrepareSkinJob
 
-The serial half of UpdateSurface(): everything that allocates memory or updates
-shared counters. It mirrors the original code line by line so both paths build
-the same srfTriangles_t; the face planes R_DeriveTangents() would otherwise
-allocate on the job thread are allocated here instead.
+The serial half of posing a mesh: everything that allocates memory or updates shared counters.
+That includes the face planes R_DeriveTangents() would otherwise allocate on the job thread.
 ====================
 */
-srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents ) {
-	int i;
-	srfTriangles_t *tri;
-
-	tr.pc.c_deformedSurfaces++;
-	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
-	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
-
+void idMD5Mesh::PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, md5SkinJob_t &job ) {
 	surf->shader = shader;
 
 	if ( surf->geometry ) {
 		R_MD5_FreePose( surf->geometry );	// Code Modification - GPU Skinning
+
+		// if the number of verts and indexes are the same we can re-use the triangle surface
+		// the number of indexes must be the same to assure the correct amount of memory is allocated for the facePlanes
 		if ( surf->geometry->numVerts == deformInfo->numOutputVerts && surf->geometry->numIndexes == deformInfo->numIndexes ) {
 			R_FreeStaticTriSurfVertexCaches( surf->geometry );
 		} else {
@@ -460,27 +371,14 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		surf->geometry = R_AllocStaticTriSurf();
 	}
 
-	tri = surf->geometry;
-
-	tri->deformedSurface = true;
+	srfTriangles_t *tri = surf->geometry;
+	R_ReferenceDeformInfo( tri, deformInfo );
 	tri->tangentsCalculated = false;
 	tri->facePlanesCalculated = false;
 
-	tri->numIndexes = deformInfo->numIndexes;
-	tri->indexes = deformInfo->indexes;
-	tri->silIndexes = deformInfo->silIndexes;
-	tri->numMirroredVerts = deformInfo->numMirroredVerts;
-	tri->mirroredVerts = deformInfo->mirroredVerts;
-	tri->numDupVerts = deformInfo->numDupVerts;
-	tri->dupVerts = deformInfo->dupVerts;
-	tri->numSilEdges = deformInfo->numSilEdges;
-	tri->silEdges = deformInfo->silEdges;
-	tri->dominantTris = deformInfo->dominantTris;
-	tri->numVerts = deformInfo->numOutputVerts;
-
 	if ( tri->verts == NULL ) {
 		R_AllocStaticTriSurfVerts( tri, tri->numVerts );
-		for ( i = 0; i < deformInfo->numSourceVerts; i++ ) {
+		for ( int i = 0; i < deformInfo->numSourceVerts; i++ ) {
 			tri->verts[i].Clear();
 			tri->verts[i].st = texCoords[i];
 		}
@@ -494,14 +392,18 @@ srfTriangles_t *idMD5Mesh::PrepareSurfaceForJob( const struct renderEntity_s *en
 		}
 	}
 
-	return tri;
+	job.mesh = this;
+	job.tri = tri;
+	job.joints = ent->joints;
+	job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+	job.deriveTangents = deriveTangents;
 }
 
 /*
 ====================
 idMD5Mesh::SkinSurfacesJob
 
-The compute half of UpdateSurface(). Every job owns its srfTriangles_t; the mesh,
+The compute half. Every job owns its srfTriangles_t; the mesh,
 deformInfo and joints are only read, so jobs never write shared memory.
 ====================
 */
@@ -519,16 +421,15 @@ void idMD5Mesh::SkinSurfacesJob( void *data, int begin, int end ) {
 			mesh->TransformVerts( tri->verts, job.joints );
 		}
 
-		// replicate the mirror seam vertexes
-		const int base = mesh->deformInfo->numOutputVerts - mesh->deformInfo->numMirroredVerts;
-		for ( int i = 0; i < mesh->deformInfo->numMirroredVerts; i++ ) {
-			tri->verts[base + i] = tri->verts[mesh->deformInfo->mirroredVerts[i]];
-		}
-
+		R_ReplicateMirroredVerts( tri );
 		R_BoundTriSurf( tri );
 
 		if ( job.deriveTangents ) {
-			// face planes were allocated by PrepareSurfaceForJob(), stats counted there too
+			// If a surface is going to be have a lighting interaction generated, it will also have to call
+			// R_DeriveTangents() to get normals, tangents, and face planes.  If it only
+			// needs shadows generated, it will only have to generate face planes.  If it only
+			// has ambient drawing, or is culled, no additional work will be necessary
+			// The face planes were allocated by PrepareSkinJob(), the stats counted there too
 			R_DeriveTangents( tri, false, false );
 		}
 	}
@@ -1053,11 +954,12 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		std::shared_ptr<md5GpuMesh_t> gpuMesh = R_MD5_GpuMesh( mesh->deformInfo, shader, mesh->scaledWeights, mesh->weightIndex,
 			mesh->numWeights, mesh->texCoords.Ptr() );
 		if ( gpuMesh ) {
-			srfTriangles_t *tri = mesh->PrepareSurfaceForJob( ent, surf, false );
-			R_MD5_PoseOnGpu( tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
+			md5SkinJob_t job;
+			mesh->PrepareSkinJob( ent, surf, false, job );
+			R_MD5_PoseOnGpu( job.tri, gpuMesh, mesh->deformInfo, ent->joints, ent->numJoints, ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ],
 				mesh->scaledWeights, mesh->weightIndex, mesh->numWeights );
-			staticModel->bounds.AddPoint( tri->bounds[0] );
-			staticModel->bounds.AddPoint( tri->bounds[1] );
+			staticModel->bounds.AddPoint( job.tri->bounds[0] );
+			staticModel->bounds.AddPoint( job.tri->bounds[1] );
 			continue;
 		}
 		// End of Code Modification - GPU Skinning
@@ -1067,11 +969,7 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 		// largest part of its work with a crowd on screen. A surface drawn lit needs them anyway.
 		if ( md5Batch.open ) {
 			md5SkinJob_t job;
-			job.mesh = mesh;
-			job.deriveTangents = deriveTangents || shader->ReceivesLighting();
-			job.tri = mesh->PrepareSurfaceForJob( ent, surf, job.deriveTangents );
-			job.joints = ent->joints;
-			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
+			mesh->PrepareSkinJob( ent, surf, deriveTangents || shader->ReceivesLighting(), job );
 			md5Batch.jobs.Append( job );
 			md5Batch.models.Append( staticModel );
 			continue;
@@ -1080,17 +978,14 @@ idRenderModel *idRenderModelMD5::InstantiateDynamicModel( const struct renderEnt
 
 		// Code Modification - Job System: Allocate now, skin later on the job threads.
 		if ( skinJobs != NULL ) {
-			md5SkinJob_t &job = skinJobs[numSkinJobs++];
-			job.mesh = mesh;
-			job.tri = mesh->PrepareSurfaceForJob( ent, surf, deriveTangents );
-			job.joints = ent->joints;
-			job.skinScale = ent->shaderParms[ SHADERPARM_MD5_SKINSCALE ];
-			job.deriveTangents = deriveTangents;
+			mesh->PrepareSkinJob( ent, surf, deriveTangents, skinJobs[numSkinJobs++] );
 			continue;
 		}
 		// End of Code Modification - Job System
 
-		mesh->UpdateSurface( ent, ent->joints, surf );
+		md5SkinJob_t job;
+		mesh->PrepareSkinJob( ent, surf, deriveTangents, job );
+		idMD5Mesh::SkinSurfacesJob( &job, 0, 1 );
 
 		staticModel->bounds.AddPoint( surf->geometry->bounds[0] );
 		staticModel->bounds.AddPoint( surf->geometry->bounds[1] );

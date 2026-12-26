@@ -639,7 +639,7 @@ void R_MD5_FreePose( srfTriangles_t *tri ) {
 ====================
 R_MD5_PoseOnCpu
 
-Brings tri->verts up to date, as idMD5Mesh::UpdateSurface() did. Nothing to do for any other surface.
+Brings tri->verts up to date, as idMD5Mesh::SkinSurfacesJob() does. Nothing to do for any other surface.
 ====================
 */
 void R_MD5_PoseOnCpu( const srfTriangles_t *constTri ) {

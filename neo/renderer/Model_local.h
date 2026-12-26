@@ -121,6 +121,9 @@ public:
 	bool						ConvertLWOToModelSurfaces( const struct st_lwObject *lwo );
 	bool						ConvertMAToModelSurfaces (const struct maModel_s *ma );
 
+	int							FindOrAddSurface( const idMaterial *shader );
+	void						MergeTriSurf( int surfaceNum, srfTriangles_t *tri );
+
 	struct aseModel_s *			ConvertLWOToASE( const struct st_lwObject *obj, const char *fileName );
 
 	bool						DeleteSurfaceWithId( int id );
@@ -168,7 +171,6 @@ public:
 								~idMD5Mesh();
 
 	void						ParseMesh( idLexer &parser, int numJoints, const idJointMat *joints );
-	void						UpdateSurface( const struct renderEntity_s *ent, const idJointMat *joints, modelSurface_t *surf );
 	idBounds					CalcBounds( const idJointMat *joints );
 	int							NearestJoint( int a, int b, int c ) const;
 	int							NumVerts( void ) const;
@@ -192,10 +194,9 @@ private:
 	void						TransformVerts( idDrawVert *verts, const idJointMat *joints );
 	void						TransformScaledVerts( idDrawVert *verts, const idJointMat *joints, float scale );
 
-	// Code Modification - Job System: UpdateSurface() split in a serial part that does every allocation and
-	// counter update, and a pure compute part that may run on a job thread. UpdateSurface() itself is kept
-	// unchanged as the original single-threaded path.
-	srfTriangles_t *			PrepareSurfaceForJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents );
+	// Code Modification - Job System: posing is split in a serial part that does every allocation and counter
+	// update, and a pure compute part that may run on a job thread
+	void						PrepareSkinJob( const struct renderEntity_s *ent, modelSurface_t *surf, bool deriveTangents, struct md5SkinJob_s &job );
 	static void					SkinSurfacesJob( void *data, int begin, int end );
 	friend void					R_MD5_EndSkinBatch( void );	// Code Modification - Parallel Monsters
 	// End of Code Modification - Job System
@@ -306,13 +307,12 @@ public:
 	virtual void				Reset();
 
 private:
-	modelSurface_t				GenerateSurface( float lerp );
+	modelSurface_t				GenerateSurface( const float *current, const float *previous, float lerp, bool flat );
 	void						WaterDrop( int x, int y, float *page );
 	void						Update( void );
 
 	// Code Modification - Shallow Water Simulation: Height field solver that runs when r_liquidSim is 1.
 	// The original id solver above stays untouched and is still used when r_liquidSim is 0.
-	modelSurface_t				GenerateSurfaceFromHeights( const float *current, const float *previous, float lerp, bool flat );
 	void						InitShallowWater( void );
 	void						UpdateShallowWater( void );
 	void						ReadDisturbers( const struct renderEntity_s *ent );

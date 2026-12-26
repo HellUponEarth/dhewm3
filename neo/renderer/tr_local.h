@@ -1593,6 +1593,8 @@ typedef struct deformInfo_s {
 
 
 deformInfo_t *		R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numIndexes, const int *indexes, bool useUnsmoothedTangents );
+void				R_ReferenceDeformInfo( srfTriangles_t *tri, const deformInfo_t *deformInfo );
+void				R_ReplicateMirroredVerts( srfTriangles_t *tri );
 void				R_FreeDeformInfo( deformInfo_t *deformInfo );
 int					R_DeformInfoMemoryUsed( deformInfo_t *deformInfo );
 

@@ -1943,6 +1943,49 @@ deformInfo_t *R_BuildDeformInfo( int numVerts, const idDrawVert *verts, int numI
 
 /*
 ===================
+R_ReferenceDeformInfo
+
+Everything of a posed surface that is the same in every pose. The data is only
+referenced, tri->deformedSurface keeps it from being freed with the surface.
+===================
+*/
+void R_ReferenceDeformInfo( srfTriangles_t *tri, const deformInfo_t *deformInfo ) {
+	tr.pc.c_deformedSurfaces++;
+	tr.pc.c_deformedVerts += deformInfo->numOutputVerts;
+	tr.pc.c_deformedIndexes += deformInfo->numIndexes;
+
+	tri->deformedSurface = true;
+
+	tri->numIndexes = deformInfo->numIndexes;
+	tri->indexes = deformInfo->indexes;
+	tri->silIndexes = deformInfo->silIndexes;
+	tri->numMirroredVerts = deformInfo->numMirroredVerts;
+	tri->mirroredVerts = deformInfo->mirroredVerts;
+	tri->numDupVerts = deformInfo->numDupVerts;
+	tri->dupVerts = deformInfo->dupVerts;
+	tri->numSilEdges = deformInfo->numSilEdges;
+	tri->silEdges = deformInfo->silEdges;
+	tri->dominantTris = deformInfo->dominantTris;
+	tri->numVerts = deformInfo->numOutputVerts;
+}
+
+/*
+===================
+R_ReplicateMirroredVerts
+
+The last vertexes are copies of those on a mirror seam. Call it after posing the others.
+===================
+*/
+void R_ReplicateMirroredVerts( srfTriangles_t *tri ) {
+	const int base = tri->numVerts - tri->numMirroredVerts;
+
+	for ( int i = 0; i < tri->numMirroredVerts; i++ ) {
+		tri->verts[base + i] = tri->verts[tri->mirroredVerts[i]];
+	}
+}
+
+/*
+===================
 R_FreeDeformInfo
 ===================
 */
