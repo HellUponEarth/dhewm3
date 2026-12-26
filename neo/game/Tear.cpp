@@ -1799,11 +1799,7 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 		return NULL;
 	}
 	// The half with the head may crawl on, see idWoundReact
-	byte lost[MAX_CARVE_JOINTS];
-	for ( int j = Min( ent->animator.ModelDef()->NumJoints(), (int)MAX_CARVE_JOINTS ) - 1; j >= 0; j-- ) {
-		lost[j] = !plan.nearOp.KeepsJoint( j );
-	}
-	const bool crawlsOn = plan.vital >= 0 && ent->health > 0 && ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesCut( lost );
+	const bool crawlsOn = plan.vital >= 0 && ent->health > 0 && ent->IsType( idAI::Type ) && static_cast<idAI *>( ent )->WoundReact().SurvivesCut( plan.farJoint );
 	// nobody lives without a head, a leg or half of the body
 	if ( plan.vital >= 0 && !crawlsOn && !KillBy( ent, dir, (jointHandle_t)plan.vital ) ) {	// Code Modification - Deep Cuts: a function of its own
 		carver->Free( nearModel );
@@ -1897,7 +1893,11 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	piece->spawnAxis = re->axis;
 
 	// a body that is torn in half empties itself
-	if ( ent->IsType( idActor::Type ) && ( cut.numLine ? plan.torso : idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) ) {
+	const jointHandle_t belly = crawlsOn ? static_cast<idAI *>( ent )->WoundReact().Belly( plan.farJoint ) : INVALID_JOINT;
+	if ( belly != INVALID_JOINT ) {
+		// the half that crawls on drags them behind it, also when the cut went through below the belly
+		idGutStrand::Spill( static_cast<idActor *>( ent ), belly, dir );
+	} else if ( ent->IsType( idActor::Type ) && ( cut.numLine ? plan.torso : idStr::Icmp( static_cast<idActor *>( ent )->GetDamageGroup( cut.child ), "chest" ) == 0 ) ) {
 		idGutStrand::Spill( static_cast<idActor *>( ent ), (jointHandle_t)cut.joint, dir );
 	}
 
@@ -2057,11 +2057,15 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	bloodFluid.AddWound( wound );
 	bloodFluid.Burst( ent, cutOrigin, pushDir, 0.8f, 180.0f, 8.0f );
 	goreManager.AddTrail( piece, 8.0f );
-	PartLost( ent, (jointHandle_t)cut.child, dir );
+	if ( crawlsOn ) {
+		static_cast<idAI *>( ent )->WoundReact().StartCrawl( false );
+	} else {
+		PartLost( ent, (jointHandle_t)cut.child, dir );
+	}
 	ent->UpdateVisuals();
 	if ( g_tearDebug.GetBool() ) {
-		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d\n", ent->name.c_str(),
-			cut.numLine ? va( "a line of %d", cut.numLine ) : ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies() );
+		gameLocal.Printf( "tear: '%s' cut at %s, %d ragdoll bodies left; '%s' came off with %d%s\n", ent->name.c_str(),
+			cut.numLine ? va( "a line of %d", cut.numLine ) : ent->animator.GetJointName( (jointHandle_t)cut.child ), ent->GetAFPhysics()->GetNumBodies(), piece->name.c_str(), physics->GetNumBodies(), crawlsOn ? "; crawls on" : "" );
 	}
 	return piece;
 }

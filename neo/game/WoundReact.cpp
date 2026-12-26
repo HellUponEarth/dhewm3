@@ -42,6 +42,7 @@ static idCVar g_crawlSpeed( "g_crawlSpeed", "45", CVAR_GAME | CVAR_ARCHIVE | CVA
 static idCVar g_woundLimp( "g_woundLimp", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_FLOAT,
 	"how much monsters limp on a hurt leg (0 = off)", 0.0f, 2.0f );
 
+static const char *	CRAWL_KEY		= "wound_crawls";
 static const float	HOLD_DAMAGE		= 0.15f;	// share of the full health a wound needs before it is held
 static const int	HOLD_TIME		= 2600;
 static const int	HOLD_AGAIN_TIME	= 4500;		// or every shot of a machine gun would do it
@@ -162,7 +163,7 @@ void idWoundReact::Init( idAI *ai ) {
 	}
 	if ( owner->health > 0 && legs[LEFT].Found() && legs[RIGHT].Found() ) {
 		for ( int i = 0; i < SIDES; i++ ) {
-			if ( tearManager.IsCutOff( owner, legs[i].upper ) || tearManager.IsCutOff( owner, legs[i].lower ) || tearManager.IsCutOff( owner, legs[i].end ) ) {
+			if ( owner->spawnArgs.GetBool( CRAWL_KEY ) || tearManager.IsCutOff( owner, legs[i].upper ) || tearManager.IsCutOff( owner, legs[i].lower ) || tearManager.IsCutOff( owner, legs[i].end ) ) {
 				StartCrawl( true );
 				break;
 			}
@@ -452,6 +453,15 @@ bool idWoundReact::CantThrow( const idAnim *anim ) const {
 
 /*
 ================
+idWoundReact::Belly
+================
+*/
+jointHandle_t idWoundReact::Belly( const byte *lost ) const {
+	return lost[legs[LEFT].lower] && lost[legs[RIGHT].lower] ? root : INVALID_JOINT;
+}
+
+/*
+================
 idWoundReact::StartCrawl
 ================
 */
@@ -460,6 +470,7 @@ void idWoundReact::StartCrawl( bool atOnce ) {
 		return;
 	}
 	crawling = true;
+	owner->spawnArgs.SetBool( CRAWL_KEY, true );
 	fall = atOnce ? 1.0f : 0.0f;
 	phase = 0.0f;
 	floorFront = floorBack = -owner->modelOffset.z;

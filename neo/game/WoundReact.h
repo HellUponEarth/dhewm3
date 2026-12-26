@@ -34,7 +34,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 //   hands stay where they were planted while the body moves past them.
 //
 // The scripts, animations and savegames of the game are untouched. What a savegame needs is there already: the parts
-// that came off are in the monster's spawnArgs ( idTearManager::IsCutOff ), so Init() finds out by itself that a
+// that came off are in the monster's spawnArgs ( idTearManager::IsCutOff, CRAWL_KEY ), so Init() finds out that a
 // loaded monster has to crawl. A monster nobody hurt only costs one test per tic.
 //
 // A def opts out with "wound_react" "0" or "crawl" "0". The file is the same in game and d3xp.
@@ -54,12 +54,16 @@ public:
 	// joint and everything beyond it came off
 	void				PartLost( jointHandle_t joint, const idVec3 &dir );
 	void				GutsOut( jointHandle_t joint );
+	// the cut or the lost leg it survived; atOnce = it lies on the ground already
+	void				StartCrawl( bool atOnce );
 
 	// true if losing this joint and what is beyond it leaves the monster crawling instead of killing it
 	bool				SurvivesLoss( jointHandle_t joint );
 	// the same for any cut: lost[joint] is set for every joint of the skeleton that would go. The half with the head
 	// and an arm can live on, for as long as its blood lasts. Asked again it says the same.
 	bool				SurvivesCut( const byte *lost );
+	// where the guts hang out of the half that lives on, INVALID_JOINT if it keeps a leg
+	jointHandle_t		Belly( const byte *lost ) const;
 	bool				IsCrawling( void ) const { return crawling; }
 	// names: "uparm shoulder", the first one the skeleton has; side "L", "R" or ""
 	static jointHandle_t	FindJoint( const idAnimator &animator, const char *side, const char *names );
@@ -124,7 +128,6 @@ private:
 	float				FullHealth( void ) const;
 	void				Joint( jointHandle_t joint, idVec3 &origin, idMat3 &axis ) const;
 	void				Hold( jointHandle_t joint, const idVec3 &localOrigin, int what, int msec, int notSide = SIDES );
-	void				StartCrawl( bool atOnce );
 	void				PoseHands( float dt );
 	void				PoseCrawl( float dt );
 	void				PoseLeg( int side, float weight );
