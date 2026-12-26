@@ -117,6 +117,7 @@ void DecalsAtHit( uint instanceIndex, uvec3 vi, vec3 p0, vec3 p1, vec3 p2, vec3 
 		texels.metalness = 0.0;
 		texels.thickness = diffuseMap.rgb;
 		texels.opticalDepth = rd.materials.materials[m].surface.layerScale.rgb;
+		texels.adds = ( flags & SURFACE_ADDS ) != 0u;
 		DecalLayer layer = MakeDecalLayer( texels, mode );
 		if ( mode == DECALMODE_STACKED ) {
 			layers[0].albedo = layers[0].albedo * ( 1.0 - layer.albedo.a ) + layer.albedo;

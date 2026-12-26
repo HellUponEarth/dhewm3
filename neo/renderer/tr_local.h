@@ -1434,6 +1434,7 @@ bool	R_MeshDecals_IsDecalMaterial( const idMaterial *material );
 void	R_ListLoadedModels( idList<idRenderModel *> &list );	// Code Modification - Texture Relief (ModelManager.cpp)
 // Code Modification - Joined Decals: wet decals (blood) that merge into one layer where they overlap
 bool	R_DecalJoins( const idMaterial *material );
+bool	R_DecalAdds( const idMaterial *material );	// Code Modification - Additive Decals: lightens the surface below
 bool	R_DecalTransmits( const idMaterial *material );	// Code Modification - Decal Transmittance: tints the surface below
 // End of Code Modification - Joined Decals
 
