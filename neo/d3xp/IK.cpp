@@ -279,6 +279,16 @@ idIK_Walk::idIK_Walk() {
 	oldHeightsValid = false;
 	oldWaistHeight = 0.0f;
 	waistOffset.Zero();
+
+	// Code Modification - Wound Reactions
+	for ( i = 0; i < MAX_LEGS; i++ ) {
+		limp[i] = 0.0f;
+	}
+	limpDip = 0.0f;
+	bodyShift.Zero();
+	strideDir.Zero();
+	strideScale = 1.0f;
+	// End of Code Modification - Wound Reactions
 }
 
 /*
@@ -604,6 +614,27 @@ void idIK_Walk::Evaluate( void ) {
 		}
 	}
 
+	// Code Modification - Wound Reactions
+	idVec3 strideShift[MAX_LEGS];
+	float dip = 0.0f;
+	for ( i = 0; i < numLegs; i++ ) {
+		// a foot in front of the body comes back towards it by the part of the step that wasn't made
+		strideShift[i] = strideDir * ( ( ( jointOrigins[i] - modelOrigin ) * strideDir ) * ( strideScale - 1.0f ) );
+		if ( limp[i] > 0.0f ) {
+			// the weight is on the foot that is lower than the others
+			float other = idMath::INFINITY;
+			for ( int j = 0; j < numLegs; j++ ) {
+				if ( j != i ) {
+					other = Min( other, jointOrigins[j] * normal );
+				}
+			}
+			dip = Max( dip, limp[i] * idMath::ClampFloat( 0.0f, 1.0f, 0.4f + ( other - jointOrigins[i] * normal ) / 6.0f ) );
+		}
+		jointOrigins[i] += strideShift[i];
+	}
+	limpDip += ( dip - limpDip ) * 0.3f;
+	// End of Code Modification - Wound Reactions
+
 	if ( usePivot ) {
 
 		newPivotYaw = modelAxis[0].ToYaw();
@@ -672,7 +703,7 @@ void idIK_Walk::Evaluate( void ) {
 		}
 
 		animator->GetJointTransform( ankleJoints[i], gameLocal.time, ankleOrigin, ankleAxis[i] );
-		jointOrigins[i] = modelOrigin + ankleOrigin * modelAxis;
+		jointOrigins[i] = modelOrigin + ankleOrigin * modelAxis + strideShift[i];	// Code Modification - Wound Reactions: strideShift
 
 		height = jointOrigins[i] * normal;
 
@@ -730,6 +761,10 @@ void idIK_Walk::Evaluate( void ) {
 		oldHeightsValid = true;
 		return;
 	}
+
+	// Code Modification - Wound Reactions: after the smoothing above, which would eat them up
+	waistOffset += bodyShift - normal * ( 5.0f * limpDip );
+	// End of Code Modification - Wound Reactions
 
 	// solve IK
 	for ( i = 0; i < numLegs; i++ ) {
@@ -834,6 +869,61 @@ idIK_Walk::DisableLeg
 void idIK_Walk::DisableLeg( int num ) {
 	enabledLegs &= ~( 1 << num );
 }
+
+// Code Modification - Wound Reactions
+/*
+================
+idIK_Walk::SetLimp
+================
+*/
+void idIK_Walk::SetLimp( jointHandle_t hipJoint, float amount ) {
+	for ( int i = 0; i < numLegs; i++ ) {
+		if ( hipJoints[i] == hipJoint ) {
+			limp[i] = amount;
+		}
+	}
+}
+
+/*
+================
+idIK_Walk::GetLimp
+================
+*/
+float idIK_Walk::GetLimp( void ) const {
+	float worst = 0.0f;
+	for ( int i = 0; i < numLegs; i++ ) {
+		worst = Max( worst, limp[i] );
+	}
+	return worst;
+}
+
+/*
+================
+idIK_Walk::WarpStride
+
+Something slows monsters down that their animation doesn't know of: a wall, another monster, a hurt leg. Their feet
+used to slide over the floor then.
+================
+*/
+void idIK_Walk::WarpStride( const idVec3 &animated, const idVec3 &moved ) {
+	idVec3 dir = animated;
+	dir.z = 0.0f;
+	const float wanted = dir.Normalize();
+	float scale = 1.0f;
+	// below 20 units per second it stands or shuffles
+	if ( wanted > 20.0f * MS2SEC( gameLocal.msec ) ) {
+		strideDir = dir;
+		scale = idMath::ClampFloat( 0.2f, 1.25f, ( moved * dir ) / wanted );
+		if ( idMath::Fabs( scale - 1.0f ) < 0.08f ) {
+			scale = 1.0f;
+		}
+	}
+	strideScale += ( scale - strideScale ) * 0.15f;
+	if ( idMath::Fabs( strideScale - 1.0f ) < 0.005f ) {
+		strideScale = 1.0f;
+	}
+}
+// End of Code Modification - Wound Reactions
 
 
 /*

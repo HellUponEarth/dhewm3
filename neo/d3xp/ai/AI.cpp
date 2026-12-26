@@ -37,6 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Misc.h"
 
 #include "ai/AI.h"
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "RemasterExplore.h"	// Code Modification - Remaster Exploration
 
 static const char *moveCommandString[ NUM_MOVE_COMMANDS ] = {
@@ -766,6 +767,7 @@ void idAI::Restore( idRestoreGame *savefile ) {
 	// Code Modification - Procedural Animation: The layer's state isn't saved, so savegames keep their format.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
 	AddComponents();	// Code Modification - Entity Component System
 }
@@ -1011,6 +1013,7 @@ void idAI::Spawn( void ) {
 	// Code Modification - Procedural Animation: Find the spine / head joints of the procedural layer.
 	procAnim.Init( &animator, spawnArgs );
 	// End of Code Modification - Procedural Animation
+	woundReact.Init( this );	// Code Modification - Wound Reactions
 
 	idRemasterExplore::ScaleBossHealth( this );	// Code Modification - Remaster Exploration
 
@@ -2971,6 +2974,11 @@ void idAI::DeadMove( void ) {
 	AI_ONGROUND = physicsObj.OnGround();
 }
 
+// Code Modification - Wound Reactions
+static idCVar g_strideWarp( "g_strideWarp", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_BOOL,
+	"monsters that are slowed down or blocked take shorter steps instead of sliding their feet; 0 = original" );
+// End of Code Modification - Wound Reactions
+
 /*
 =====================
 idAI::AnimMove
@@ -2982,6 +2990,7 @@ void idAI::AnimMove( void ) {
 	idVec3				goalDelta;
 	float				goalDist;
 	idVec3				newDest;
+	idVec3				strideDelta( vec3_zero );	// Code Modification - Wound Reactions: how far the animation goes
 
 	idVec3 oldorigin = physicsObj.GetOrigin();
 	idMat3 oldaxis = viewAxis;
@@ -3023,6 +3032,10 @@ void idAI::AnimMove( void ) {
 		}
 	} else if ( allowMove ) {
 		GetMoveDelta( oldaxis, viewAxis, delta );
+		// Code Modification - Wound Reactions
+		strideDelta = delta;
+		woundReact.Move( delta );
+		// End of Code Modification - Wound Reactions
 	} else {
 		delta.Zero();
 	}
@@ -3042,6 +3055,12 @@ void idAI::AnimMove( void ) {
 	physicsObj.ForceDeltaMove( disableGravity );
 
 	RunPhysics();
+
+	// Code Modification - Wound Reactions: feet that keep up with the body
+	if ( g_strideWarp.GetBool() ) {
+		walkIK.WarpStride( strideDelta, physicsObj.GetOrigin() - oldorigin );
+	}
+	// End of Code Modification - Wound Reactions
 
 	if ( ai_debugMove.GetBool() ) {
 		gameRenderWorld->DebugLine( colorCyan, oldorigin, physicsObj.GetOrigin(), 5000 );
@@ -3546,7 +3565,15 @@ bool idAI::Pain( idEntity *inflictor, idEntity *attacker, int damage, const idVe
 	AI_DAMAGE = true;
 
 	// Code Modification - Procedural Animation: Rock the upper body along the direction of the hit.
-	procAnim.OnPain( dir, damage, viewAxis );
+	// Code Modification - Wound Reactions: a hit on a shoulder also turns it away
+	idVec3 hitPoint( vec3_origin );
+	idMat3 hitAxis;
+	if ( location > 0 && location < animator.NumJoints() ) {
+		animator.GetJointTransform( (jointHandle_t)location, gameLocal.time, hitPoint, hitAxis );
+	}
+	procAnim.OnPain( dir, damage, viewAxis, hitPoint.y );
+	woundReact.Hit( dir, damage, location );
+	// End of Code Modification - Wound Reactions
 	// End of Code Modification - Procedural Animation
 
 	// force a blink
@@ -3716,6 +3743,7 @@ void idAI::Killed( idEntity *inflictor, idEntity *attacker, int damage, const id
 
 	if ( StartRagdoll() ) {
 		StartSound( "snd_death", SND_CHANNEL_VOICE, 0, false, NULL );
+		deathThroes.Killed( this, location );	// Code Modification - Slow Deaths
 	}
 
 	if ( spawnArgs.GetString( "model_death", "", &modelDeath ) ) {
@@ -5249,6 +5277,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 		// Code Modification - Procedural Animation: Dead monsters are animated or ragdolled, not swayed.
 		procAnim.Clear( &animator, lookJoints );
 		// End of Code Modification - Procedural Animation
+		woundReact.Clear();	// Code Modification - Wound Reactions
 		return idActor::UpdateAnimationControllers();
 	}
 
@@ -5287,6 +5316,13 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// or if we have a seperate head, we end up transforming the joints twice per frame.  Characters with no
 	// head entity and no ik will only transform their joints once.  Set g_debuganim to the current entity number
 	// in order to see how many times an entity transforms the joints per frame.
+	// Code Modification - Wound Reactions
+	if ( woundReact.IsCrawling() ) {
+		walkIK.DisableAll();		// each time: animations turn it on again
+	} else {
+		walkIK.SetBodyShift( procAnim.GetShift() * viewAxis );
+	}
+	// End of Code Modification - Wound Reactions
 	idActor::UpdateAnimationControllers();
 
 	idEntity *focusEnt = focusEntity.GetEntity();
@@ -5388,6 +5424,7 @@ bool idAI::UpdateAnimationControllers( void ) {
 	// Code Modification - Procedural Animation: Drive the joints that aren't look joints (or clear them once off).
 	procAnim.ApplyToJoints( &animator, lookJoints );
 	// End of Code Modification - Procedural Animation
+	woundReact.Update();	// Code Modification - Wound Reactions
 
 	if ( move.moveType == MOVETYPE_FLY ) {
 		// lean into turns

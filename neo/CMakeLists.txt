@@ -1100,6 +1100,8 @@ set(src_game
 	game/PlayerView.cpp
 	game/Projectile.cpp
 	game/ProcAnim.cpp
+	game/WoundReact.cpp	# Code Modification - Wound Reactions
+	game/DeathThroes.cpp	# Code Modification - Slow Deaths
 	game/Horror.cpp
 	game/ecs/AISystems.cpp	# Code Modification - Entity Component System
 	game/ecs/Ecs.cpp
@@ -1190,6 +1192,8 @@ set(src_d3xp
 	d3xp/PlayerView.cpp
 	d3xp/Projectile.cpp
 	d3xp/ProcAnim.cpp
+	d3xp/WoundReact.cpp	# Code Modification - Wound Reactions
+	d3xp/DeathThroes.cpp	# Code Modification - Slow Deaths
 	d3xp/Horror.cpp
 	d3xp/ecs/AISystems.cpp	# Code Modification - Entity Component System
 	d3xp/ecs/Ecs.cpp

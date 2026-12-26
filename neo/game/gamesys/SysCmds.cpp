@@ -43,6 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Fx.h"
 #include "Misc.h"
 #include "Tear.h"	// Code Modification - Flesh Tearing
+#include "DeathThroes.h"	// Code Modification - Slow Deaths
 #include "BloodFluid.h"	// Code Modification - Blood Fluid
 #include "BloodTracks.h"	// Code Modification - Blood Tracks
 
@@ -857,9 +858,9 @@ void Cmd_Spawn_f( const idCmdArgs &args ) {
 ==================
 Cmd_TearTest_f
 
-tearTest [<amount> [<entity>]]: hurts the flesh where the player looks, or at a random spot of the entity, without
+tearTest [<amount> [<entity> [<joint>]]]: hurts the flesh where the player looks, or at a random spot of the entity, without
 taking health. 0.6 = it comes loose, 1 = it tears off, 2 = the bone breaks, -1 = a shotgun blast, -2 = one tick
-of the chainsaw (see g_tearDebug).
+of the chainsaw (see g_tearDebug), 5 and more = a bullet with that much damage.
 ==================
 */
 static void Cmd_TearTest_f( const idCmdArgs &args ) {
@@ -874,8 +875,23 @@ static void Cmd_TearTest_f( const idCmdArgs &args ) {
 			return;
 		}
 	}
-	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f );
+	tearManager.Test( target, args.Argc() > 1 ? atof( args.Argv( 1 ) ) : 1.0f, args.Argv( 3 ) );
 }
+
+// Code Modification - Slow Deaths
+/*
+==================
+Cmd_CorpseTest_f
+
+corpseTest die|twitch|scare: on the closest dead body. "scare" needs it 75 to 135 units away on the same floor.
+==================
+*/
+static void Cmd_CorpseTest_f( const idCmdArgs &args ) {
+	if ( gameLocal.GetLocalPlayer() && gameLocal.CheatsOk() && !deathThroes.Test( args.Argv( 1 ) ) ) {
+		gameLocal.Printf( "corpseTest: no body here that can do it\n" );
+	}
+}
+// End of Code Modification - Slow Deaths
 
 // Code Modification - Deep Cuts
 /*
@@ -2530,7 +2546,8 @@ void idGameLocal::InitConsoleCommands( void ) {
 	cmdSystem->AddCommand( "goreGibTest",			Cmd_GoreGibTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"an explosion next to an entity, the way barrels and rockets do it", idGameLocal::ArgCompletion_EntityName );	// Code Modification - Gore Debug
 	cmdSystem->AddCommand( "bloodFluidTest",		Cmd_BloodFluidTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"pours 3D blood in front of the player: bloodFluidTest [flow] [seconds]" );	// Code Modification - Blood Fluid
 	cmdSystem->AddCommand( "bloodTracksTest",		Cmd_BloodTracksTest_f,		CMD_FL_GAME|CMD_FL_CHEAT,	"a smear ahead of the player and blood on the gun: bloodTracksTest [green]" );	// Code Modification - Blood Tracks
-	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity]" );	// Code Modification - Flesh Tearing
+	cmdSystem->AddCommand( "corpseTest",			Cmd_CorpseTest_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"the closest dead body moves: corpseTest die|twitch|scare" );	// Code Modification - Slow Deaths
+	cmdSystem->AddCommand( "tearTest",				Cmd_TearTest_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"tears flesh or a limb off the monster the player looks at: tearTest [amount] [entity] [joint]" );	// Code Modification - Flesh Tearing
 	cmdSystem->AddCommand( "tearCut",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"cuts along a line, in degrees from the middle of the view: tearCut <x1> <y1> <x2> <y2> [frames]" );	// Code Modification - Deep Cuts
 	cmdSystem->AddCommand( "tearPull",				Cmd_TearStroke_f,			CMD_FL_GAME|CMD_FL_CHEAT,	"grabs a body and pulls along a line: tearPull <x1> <y1> <x2> <y2> [frames]" );
 	cmdSystem->AddCommand( "damage",				Cmd_Damage_f,				CMD_FL_GAME|CMD_FL_CHEAT,	"apply damage to an entity", idGameLocal::ArgCompletion_EntityName );

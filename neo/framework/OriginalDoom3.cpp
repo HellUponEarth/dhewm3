@@ -87,6 +87,12 @@ static const originalValue_t originalValues[] = {
 	// Code Modification - Scarier Visuals: failing lamps change what the player can see, flinching monsters where they get hit
 	{ "g_lampFailures", "0" },
 	{ "g_livingMonsters", "0" },
+	{ "g_woundReact", "0" },	// Code Modification - Wound Reactions
+	{ "g_slowDeath", "0" },	// Code Modification - Slow Deaths
+	{ "g_corpseTwitch", "0" },
+	{ "g_corpseScare", "0" },
+	{ "g_strideWarp", "0" },
+	{ "g_ragdollTension", "0" },	// Code Modification - Ragdoll Tension
 	{ "g_aiThinkRate", "0" },	// Code Modification - Entity Component System: monsters decide in every tic. g_aiBatchSteering only spreads work over the cores
 	{ "g_flashlightLag", "0" },
 	// End of Code Modification - Scarier Visuals
