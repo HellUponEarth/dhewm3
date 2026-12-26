@@ -1495,24 +1495,33 @@ bool idRenderWorldLocal::ModelTrace( modelTrace_t &trace, qhandle_t entityHandle
 	return ( trace.fraction < 1.0f );
 }
 
-/*
-===================
-idRenderWorldLocal::Trace
-===================
-*/
 // FIXME: _D3XP added those.
-const char* playerModelExcludeList[] = {
+static const char* playerModelExcludeList[] = {
 	"models/md5/characters/player/d3xp_spplayer.md5mesh",
 	"models/md5/characters/player/head/d3xp_head.md5mesh",
 	"models/md5/weapons/pistol_world/worldpistol.md5mesh",
 	NULL
 };
 
-const char* playerMaterialExcludeList[] = {
+static const char* playerMaterialExcludeList[] = {
 	"muzzlesmokepuff",
 	NULL
 };
 
+static bool R_NameInList( const char *name, const char * const *list ) {
+	for ( ; *list; list++ ) {
+		if ( !idStr::Cmp( name, *list ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+===================
+idRenderWorldLocal::Trace
+===================
+*/
 bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const idVec3 &end, const float radius, bool skipDynamic, bool skipPlayer /*_D3XP*/ ) const {
 	areaReference_t * ref;
 	idRenderEntityLocal *def;
@@ -1558,21 +1567,8 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-				if ( skipPlayer ) {
-					idStr name = model->Name();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerModelExcludeList[k]; k++ ) {
-						exclude = playerModelExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerModelExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( model->Name(), playerModelExcludeList ) ) {
+					continue;
 				}
 
 				model = R_EntityDefDynamicModel( def );
@@ -1599,21 +1595,8 @@ bool idRenderWorldLocal::Trace( modelTrace_t &trace, const idVec3 &start, const 
 					continue;
 				}
 
-				if ( skipPlayer ) {
-					idStr name = shader->GetName();
-					const char *exclude;
-					int k;
-
-					for ( k = 0; playerMaterialExcludeList[k]; k++ ) {
-						exclude = playerMaterialExcludeList[k];
-						if ( name == exclude ) {
-							break;
-						}
-					}
-
-					if ( playerMaterialExcludeList[k] ) {
-						continue;
-					}
+				if ( skipPlayer && R_NameInList( shader->GetName(), playerMaterialExcludeList ) ) {
+					continue;
 				}
 
 				tri = surf->geometry;
