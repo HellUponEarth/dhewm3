@@ -2486,6 +2486,12 @@ static CVarOption gameOptions[] = {
 	CVarOption( "g_tearSize", "Size Of Torn Pieces", OT_FLOAT, 0.5f, 2.0f ),
 	CVarOption( "g_tearStretch", "Flesh Stretch (low = lumps, high = strips)", OT_FLOAT, 0.2f, 4.0f ),
 	CVarOption( "g_tearWobble", "Flesh Wobble (low = rubber, high = jelly)", OT_FLOAT, 0.2f, 4.0f ),
+	// Code Modification - Weapon Wounds
+	CVarOption( "g_tearWounds", "Wounds Match The Weapon", OT_BOOL ),
+	CVarOption( "g_tearJaw", "Loose Jaws (how often, 0 = never)", OT_FLOAT, 0.0f, 4.0f ),
+	CVarOption( "g_tearDangle", "Dangling Flesh (how much, 0 = none)", OT_FLOAT, 0.0f, 2.0f ),
+	CVarOption( "g_severedEyes", "Eyes Of Severed Heads Follow You", OT_BOOL ),
+	// End of Code Modification - Weapon Wounds
 	// End of Code Modification - Flesh Tearing
 	CVarOption( "g_guts", "Guts Pour Out of Bellies", OT_BOOL ),	// Code Modification - Guts
 	CVarOption( "g_bloodKinds", "Green Spider Blood, Lost Souls Only Explode", OT_BOOL ),	// Code Modification - Blood Kinds

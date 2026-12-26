@@ -100,6 +100,24 @@ stays the monster itself. Losing the head, a leg or half of the body kills, and 
 way. Any damage def
 with `tear_cut 1` cuts the same way.
 
+Wounds match the weapon (`g_tearWounds`). Plasma, the BFG and fire leave a shallow, charred crater with blisters around
+it that hardly bleeds. The shotgun shreds: the hole is ragged, pellet holes surround it, and what comes off falls apart
+in strips. Explosions leave soot and cuts of splinters, fists and the flashlight bruise, and the chainsaw sprays blood
+along its blade. The kind comes from the name of the damage def; the key `wound` ( `bullet`, `shotgun`, `plasma`,
+`explosion`, `blade`, `blunt` ) says it outright. Charred flesh stays where it is, nothing burns away. The marks are a
+decal on a copy of the skin around the hole, so they move, split and load with the body. They need the materials
+`d3remaster/gore/wound_char` and `rim_*` of the gore pack, painted by `tools/gore/make_wounds.py`; without them
+only the shape of the holes differs.
+
+A hit in the face can leave the jaw hanging loose and crooked (`g_tearJaw`): it swings like a pendulum, also on the
+living. Some of the torn flesh stays dangling from the edge of its wound by a strand (`g_tearDangle`), at most five
+pieces per body. When they hang still they cost nothing but their triangles.
+
+A blade that goes through the neck takes the head off. The eyes of a severed head follow the player (`g_severedEyes`) as
+far as they turn, while they can see each other. That works for heads with eyes of their own: all the scientists,
+workers, marines and most zombies. The imp, the hell knight, the maintenance zombie and a few others have eyes that are
+only painted on.
+
 `g_tearMouse 1` is a test mode: the left mouse button cuts along the crosshair, the right one grabs a body and pulls it
 apart. Monsters stay on their feet there until something comes off or a deep cut kills them. `notarget` keeps them from attacking meanwhile.
 
@@ -121,6 +139,10 @@ a crowd costs nothing extra.
 | `g_tearCut` | 1 | the chainsaw cuts bodies open; 0 = it tears flesh off like other weapons |
 | `g_tearSag` | 1 | how far cut halves hang open: 0.3 = stiff, 2 = limp |
 | `g_tearMouse` | 0 | test mode: left mouse button cuts, right one pulls (not saved) |
+| `g_tearWounds` | 1 | wounds match the weapon; 0 = all the same |
+| `g_tearJaw` | 1 | how often a hit in the face leaves the jaw loose; 0 = never |
+| `g_tearDangle` | 1 | how much torn flesh stays dangling; 0 = all of it falls off |
+| `g_severedEyes` | 1 | the eyes of severed heads follow the player |
 | `g_tearPieces` | 128 | torn pieces of flesh that can lie around; the oldest goes first. Bodies and what came off them always stay |
 | `g_tearThread` | 1 | mesh work on a thread of its own; 0 = in the frame of the hit, for debugging (not saved) |
 | `g_tearDebug` | 0 | prints every tear and cut and the time they take (not saved) |
@@ -128,14 +150,16 @@ a crowd costs nothing extra.
 Defs: a monster can set `dismember 0` (nothing comes off), `carve 0` (no tearing at all) and
 `mtr_carve_flesh`. `tearTest [amount] [entity]` hurts the flesh where the player looks: 0.6 = loose, 1 = torn
 off, 2 = it bursts, -1 = a close shotgun blast, -2 = one tick of the chainsaw. `tearCut` and `tearPull <x1> <y1>
-<x2> <y2> [frames]` do what the mouse does in the test mode, in degrees from the middle of the view. `goreGibTest <entity>` sets off an explosion next to it.
+<x2> <y2> [frames]` do what the mouse does in the test mode, in degrees from the middle of the view. `tearWeapon <kind>` says which
+weapon `tearTest` stands for, `jawTest <entity>` loosens a jaw. `goreGibTest <entity>` sets off an explosion next to it.
 
 The monster gets its own copy of the model, so the hole is the same in the image, the shadows, the ray and path
 tracer and for the next shot, which can pass through it. The mesh work runs on its own thread, so flesh comes loose a
 frame or two after the hit. A monster that isn't torn costs nothing extra to draw; a torn one no longer shares its
 model with others and has a few thousand more triangles. Savegames store the list of tears, not meshes, and cut them
 again on load. Code: `neo/renderer/CarveMesh.*` (geometry), `ModelCarve.*` (engine side), `neo/game/Tear.*` (damage,
-limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `Flesh.*` (the soft pieces).
+limbs, split bodies), `Slash.*` (long cuts, hanging halves, mouse test mode), `Flesh.*` (the soft pieces),
+`Wounds.cpp` (looks of the weapons, jaws, dangling), `Watchers.*` (eyes of severed heads).
 
 This replaces the older gore: sphere and box holes with ribs and blood splatter (`g_carve*`), dismemberment and
 limb damage with stump caps (`g_dismember*`, `g_limb*`), red mist (`g_goreExplode*`) and the flat sprays, streaks and

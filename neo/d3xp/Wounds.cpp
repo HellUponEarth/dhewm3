@@ -33,6 +33,7 @@ along with Doom 3 Source Code.  If not, see <http://www.gnu.org/licenses/>.
 #include "ai/AI.h"
 #include "BloodFluid.h"
 #include "Flesh.h"
+#include "Gore.h"
 #include "Tear.h"
 
 // Wounds that match the weapon, jaws out of their joint and flesh that dangles. All of it belongs to idTearManager
@@ -73,6 +74,15 @@ static const char *	JAW_KEY			= "jaw_loose";	// how crooked it hangs, in radians
 static const float	JAW_MIN			= 0.2f;			// radians
 static const float	JAW_MAX			= 1.0f;
 static const int	JAW_STILL		= 30;			// frames
+
+static jointHandle_t JawJoint( idAnimatedEntity *ent ) {
+	static const char *names[] = { "Jaw", "Lojaw", "HEAD_Jaw" };
+	jointHandle_t jaw = INVALID_JOINT;
+	for ( int i = 0; i < 3 && jaw == INVALID_JOINT; i++ ) {
+		jaw = ent->GetAnimator()->GetJointHandle( names[i] );
+	}
+	return jaw;
+}
 
 /*
 ===============================================================================
@@ -116,12 +126,12 @@ bool idTearManager::TestKind( const char *name ) {
 	return true;
 }
 
-int idTearManager::LookOf( int kind ) {
+int idTearManager::LookOf( const idEntity *ent, int kind ) {
 	if ( !g_tearWounds.GetBool() ) {
 		return LOOK_FLESH;
 	}
 	switch ( kind ) {
-		case WOUND_PLASMA:		return LOOK_CHARRED;
+		case WOUND_PLASMA:		return idGoreManager::BloodOf( ent ) == BLOOD_RED ? LOOK_CHARRED : LOOK_SCORCHED;	// raw flesh is red
 		case WOUND_SHOTGUN:		return LOOK_PEPPERED;
 		case WOUND_EXPLOSION:	return LOOK_SCORCHED;
 		case WOUND_BLUNT:		return LOOK_BRUISED;
@@ -146,8 +156,8 @@ void idTearManager::SetLooks( idModelCarver *carver ) {
 }
 
 // hole is as deep, wide and torn as that of any weapon before
-void idTearManager::ShapeWound( carveHole_t &hole, int kind ) {
-	hole.look = LookOf( kind );
+void idTearManager::ShapeWound( const idEntity *ent, carveHole_t &hole, int kind ) {
+	hole.look = LookOf( ent, kind );
 	if ( !g_tearWounds.GetBool() ) {
 		return;
 	}
@@ -291,6 +301,97 @@ void idTearManager::Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tea
 }
 
 /*
+================
+idTearManager::Behead
+
+Most zombies wear their head as a model of its own, and that includes the neck. A blade that goes right through it below
+the mouth would only leave a slit there, because it is the body that comes apart: at the bone the head hangs on.
+================
+*/
+void idTearManager::Behead( idAnimatedEntity *head, const tearTask_t &from, int slit ) {
+	const idAFAttachment *attached = static_cast<const idAFAttachment *>( head );
+	const idRenderModel *model = head->animator.ModelHandle();
+	const jointHandle_t jaw = JawJoint( head );
+	idVec3 mouth;
+	if ( !attached->GetBody() || !attached->GetBody()->IsType( idAFEntity_Base::Type ) || !model ||
+		( jaw != INVALID_JOINT && Carver()->SkinCenter( model, jaw, mouth ) > 0 && from.op.hole.center.z > mouth.z + 1.0f ) ) {
+		return;
+	}
+	idAFEntity_Base *body = static_cast<idAFEntity_Base *>( attached->GetBody() );
+	const jointHandle_t neck = LimbAbove( body, attached->attachJoint );
+	if ( neck == INVALID_JOINT || Zone( body, neck ) != ZONE_HEAD || FindTask( body ) >= 0 ) {
+		return;
+	}
+	carveCut_t cut;
+	memset( &cut, 0, sizeof( cut ) );
+	cut.child = neck;
+	cut.joint = body->animator.ModelDef()->JointParents()[neck];
+	idVec3 top;
+	idMat3 unused;
+	const idRenderModel *bodyModel = body->GetRenderEntity()->hModel;
+	Carver()->BindPose( bodyModel, neck, top, unused );
+	Carver()->BindPose( bodyModel, (jointHandle_t)cut.joint, cut.point, unused );
+	cut.normal = top - cut.point;
+	if ( cut.normal.Normalize() < 0.5f ) {
+		return;
+	}
+	cut.point = top - cut.normal * 0.5f;		// through what the shoulders have of a neck
+	cut.seed = from.op.hole.seed;
+	tearTask_t task = from;
+	task.hit.Init( body, (jointHandle_t)cut.joint );
+	task.hit.kind = from.hit.kind;
+	task.slit = -1;
+	if ( StartSplit( body, task, cut ) ) {
+		CloseFlaps( head, head->spawnArgs, slit );
+	}
+}
+
+/*
+================
+idTearManager::TrimNeck
+
+The model of a head ends in points that are meant to be inside the collar, and it is hollow. Once it is off, it is cut
+straight there, which also closes it with flesh.
+================
+*/
+void idTearManager::TrimNeck( idAnimatedEntity *head ) {
+	const idRenderModel *model = head->animator.ModelHandle();
+	const jointHandle_t neck = head->animator.GetJointHandle( "neckcontrol" );
+	const jointHandle_t jaw = JawJoint( head );
+	const int numJoints = head->animator.NumJoints();
+	if ( neck == INVALID_JOINT || !model || !CanTear( head ) || numJoints > MAX_CARVE_JOINTS ) {
+		return;
+	}
+	idVec3 origin;
+	idMat3 unused;
+	Carver()->BindPose( model, neck, origin, unused );
+	carveOp_t op;
+	memset( &op, 0, sizeof( op ) );
+	op.hole.axis.Identity();
+	op.split = true;
+	op.keepFar = true;
+	op.fallback = neck;
+	op.flaps.prev = -1;
+	op.cut.joint = op.cut.child = neck;
+	op.cut.seed = head->entityNumber;
+	op.cut.point = origin + idVec3( 0.0f, 0.0f, 0.9f );
+	op.cut.normal.Set( 0.0f, 0.0f, 1.0f );
+	op.cut.through.Set( 1.0f, 0.0f, 0.0f );
+	op.cut.numLine = 2;
+	op.cut.line[0] = op.cut.point - idVec3( 0.0f, 20.0f, 0.0f );
+	op.cut.line[1] = op.cut.point + idVec3( 0.0f, 20.0f, 0.0f );
+	const int *parents = head->animator.ModelDef()->JointParents();
+	for ( int j = 0; j < numJoints; j++ ) {
+		op.SetKeepJoint( j );
+		op.cut.side[j] = jaw != INVALID_JOINT && ( j == jaw || ( parents[j] >= 0 && op.cut.side[ parents[j] ] ) );		// the chin stays whole
+	}
+	tearHit_t hit;
+	hit.Init( head, neck );
+	links.Append( hit );
+	linkOps.Append( op );
+}
+
+/*
 ===============================================================================
 
 	Loose jaws
@@ -340,7 +441,6 @@ tilt 0 = only when it was loose before: after a savegame, or on a part of a body
 ================
 */
 bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {
-	static const char *names[] = { "Jaw", "Lojaw", "HEAD_Jaw" };
 	if ( tilt == 0.0f ) {
 		tilt = ent->spawnArgs.GetFloat( JAW_KEY );
 	}
@@ -348,10 +448,7 @@ bool idTearManager::LooseJaw( idAnimatedEntity *ent, float tilt ) {
 		return false;
 	}
 	looseJaw_t jaw;
-	jaw.joint = INVALID_JOINT;
-	for ( int i = 0; i < 3 && jaw.joint == INVALID_JOINT; i++ ) {
-		jaw.joint = ent->animator.GetJointHandle( names[i] );
-	}
+	jaw.joint = JawJoint( ent );
 	idVec3 center, origin, above;
 	idMat3 axis, aboveAxis;
 	const idRenderModel *model = ent->animator.ModelHandle();

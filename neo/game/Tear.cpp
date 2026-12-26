@@ -281,7 +281,7 @@ void idTearManager::Precache( void ) {
 	if ( g_tear.GetBool() && !gameLocal.isMultiplayer && Carver() ) {
 		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/carve_flesh", false );
 		declManager->FindType( DECL_MATERIAL, "d3remaster/gore/green/carve_flesh", false );
-		// these belong to the looks of the carver, which stay with the engine
+		SetLooks( Carver() );		// loads their textures for this level
 	}
 }
 
@@ -1116,7 +1116,7 @@ void idTearManager::Process( const tearHit_t &newHit ) {
 	const float roll = gameLocal.random.RandomFloat() * idMath::TWO_PI;
 	op.hole.axis[1] = left * idMath::Cos( roll ) + down * idMath::Sin( roll );
 	op.hole.axis[2] = op.hole.axis[1].Cross( dir );
-	ShapeWound( op.hole, hit.kind );
+	ShapeWound( ent, op.hole, hit.kind );
 
 	carveJob_t job;
 	memset( &job, 0, sizeof( job ) );
@@ -1225,7 +1225,7 @@ void idTearManager::ProcessThrough( const tearHit_t &hit ) {
 	op.cut = carveCut_t();
 	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = 0.15f;
-	op.hole.look = LookOf( hit.kind );
+	op.hole.look = LookOf( ent, hit.kind );
 	// Its widest place is behind the middle, and both ends are well outside: about half as wide at the way in.
 	op.hole.extents.Set( thick * 0.85f, hit.spread, hit.spread );
 	op.hole.center = start + dir * ( thick * 0.7f );
@@ -1437,7 +1437,7 @@ void idTearManager::ProcessBurst( const tearHit_t &hit ) {
 	op.cut = carveCut_t();
 	op.hole.seed = gameLocal.random.RandomInt( 30000 );
 	op.hole.noise = BURST_NOISE;
-	op.hole.look = LookOf( hit.kind );
+	op.hole.look = LookOf( ent, hit.kind );
 	op.hole.extents.Set( hit.spread, hit.spread, hit.spread );		// fitted to the limb by the job
 	op.hole.center = bindOrigin + hit.localOrigin * bindAxis;
 	op.hole.axis = mat3_identity;
@@ -1979,10 +1979,30 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 	idEntity *next;
 	for ( idEntity *bound = ent->GetNextTeamEntity(); bound != NULL; bound = next ) {
 		next = bound->GetNextTeamEntity();
-		if ( bound->GetBindMaster() != ent || bound->GetBindJoint() == INVALID_JOINT || bound->GetBindJoint() >= numJoints || !farJoint[ bound->GetBindJoint() ] ) {
+		if ( bound->GetBindMaster() != ent || bound->GetBindJoint() == INVALID_JOINT || bound->GetBindJoint() >= numJoints ) {
 			continue;
 		}
-		const jointHandle_t joint = bound->GetBindJoint();
+		jointHandle_t joint = bound->GetBindJoint();
+		if ( bound->IsType( idAFAttachment::Type ) && static_cast<idAFAttachment *>( bound )->attachJoint != INVALID_JOINT ) {
+			// A head is bound to the shoulders and copies how the neck bends. It belongs to whoever has the neck.
+			const jointHandle_t neck = static_cast<idAFAttachment *>( bound )->attachJoint;
+			if ( farJoint[neck] != farJoint[joint] ) {
+				joint = neck;
+			}
+			if ( !farJoint[neck] && joint == neck && joint != bound->GetBindJoint() ) {
+				bound->Unbind();
+				bound->BindToJoint( ent, neck, true );
+				if ( ent->IsType( idActor::Type ) ) {
+					static_cast<idActor *>( ent )->copyJoints.Clear();
+				}
+				TrimNeck( static_cast<idAnimatedEntity *>( bound ) );
+				next = ent->GetNextTeamEntity();
+				continue;
+			}
+		}
+		if ( !farJoint[joint] ) {
+			continue;
+		}
 		bound->Unbind();
 		bound->BindToJoint( piece, joint, true );
 		if ( bound->IsType( idAFAttachment::Type ) ) {
@@ -1991,6 +2011,9 @@ idCarvedPiece *idTearManager::Split( idAFEntity_Base *ent, const carveCut_t &cut
 			head->attachJoint = joint;
 			if ( head->combatModel ) {
 				head->combatModel->SetOwner( piece );
+			}
+			if ( joint == head->attachJoint ) {
+				TrimNeck( head );
 			}
 		}
 		if ( ent->IsType( idActor::Type ) ) {

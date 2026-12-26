@@ -849,6 +849,9 @@ void idTearManager::FinishSlash( idAnimatedEntity *ent, tearTask_t &task, carveR
 			return;
 		}
 	}
+	if ( ent->IsType( idAFAttachment::Type ) && cut.opens && ( cut.through || result.flaps.child > 0 ) ) {
+		Behead( ent, task, ordinal );
+	}
 	// Who has the head or the chest in two halves is dead. In the test mode that waits until the cut is finished ( ThinkBlades ),
 	// so that the body holds still for it.
 	bool vital = cut.torso || ent->IsType( idAFAttachment::Type );

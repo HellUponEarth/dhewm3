@@ -344,14 +344,16 @@ private:
 	void				Pull( const idVec3 &eye, const idMat3 &view, bool pulls );
 	// End of Code Modification - Deep Cuts
 	static void			SetLooks( idModelCarver *carver );
-	static int			LookOf( int kind );
+	static int			LookOf( const idEntity *ent, int kind );
 	static float		FlowOf( int look );
-	static void			ShapeWound( carveHole_t &hole, int kind );
+	static void			ShapeWound( const idEntity *ent, carveHole_t &hole, int kind );
 	void				SprayBlade( idAnimatedEntity *ent, const idVec3 &origin, const idVec3 &through, const idVec3 &way );
 	void				Dangle( idAnimatedEntity *ent, idTornFlesh *piece, const tearTask_t &task, const carveResult_t &result );
 	void				HurtJaw( idAnimatedEntity *ent, const tearHit_t &hit, float level );
 	bool				LooseJaw( idAnimatedEntity *ent, float tilt );
 	void				MoveJaws( void );
+	void				Behead( idAnimatedEntity *head, const tearTask_t &from, int slit );
+	void				TrimNeck( idAnimatedEntity *head );
 	bool				StartTask( idAnimatedEntity *ent, tearTask_t &task, const carveJob_t &job );
 	bool				FinishTask( int index );
 	void				FinishTear( idAnimatedEntity *ent, tearTask_t &task, carveResult_t &result );

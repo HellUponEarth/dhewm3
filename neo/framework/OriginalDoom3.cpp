@@ -53,6 +53,12 @@ static const originalValue_t originalValues[] = {
 	{ "g_gore", "0" },
 	{ "g_bloodFluid", "0" },	// Code Modification - Blood Fluid
 	{ "g_tear", "0" },	// Code Modification - Flesh Tearing
+	// Code Modification - Weapon Wounds
+	{ "g_tearWounds", "0" },
+	{ "g_tearJaw", "0" },
+	{ "g_tearDangle", "0" },
+	{ "g_severedEyes", "0" },
+	// End of Code Modification - Weapon Wounds
 	{ "g_guts", "0" },
 	{ "g_bloodKinds", "0" },	// spiders with green blood, lost souls without
 	{ "g_keepCorpses", "0" },
