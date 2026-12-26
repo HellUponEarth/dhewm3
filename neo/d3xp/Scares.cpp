@@ -455,6 +455,8 @@ private:
 
 	void					Forget( void );
 	bool					FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, bool &vent ) const;
+	static bool				Fits( idAI *body, const idVec3 &move );
+	static bool				MakeRoom( idAI *body, const idVec3 &start, idVec3 &goal );
 	static bool				IsVent( const idMaterial *material );
 	static void				Smear( const idAI *body, const idVec3 &start, const idVec3 &goal );
 };
@@ -463,6 +465,7 @@ static const int	BODY_LOOKS			= 3;		// half seconds
 static const int	BODY_UNSEEN_MSEC	= 10000;
 static const int	SMEAR_PART			= 100;		// none of the parts of a body that drag by themselves
 static const float	BODY_STEP			= 24.0f;
+static const idVec3	BODY_LIFT( 0.0f, 0.0f, 4.0f );	// a body that is moved falls the last bit, so it settles on the floor
 
 /*
 ================
@@ -582,6 +585,50 @@ bool idScareBody::FindWay( const idAI *body, const idVec3 &start, idVec3 &goal, 
 
 /*
 ================
+idScareBody::Fits
+
+True if no part of the body would be in a wall, or behind one, after the move.
+================
+*/
+bool idScareBody::Fits( idAI *body, const idVec3 &move ) {
+	const idPhysics_AF *af = body->GetAFPhysics();
+	const idVec3 middle = body->GetPhysics()->GetAbsBounds().GetCenter() + move;
+	for ( int i = 0; i < af->GetNumBodies(); i++ ) {
+		const idClipModel *part = af->GetBody( i )->GetClipModel();
+		if ( gameLocal.clip.Contents( part->GetOrigin() + move, part, part->GetAxis(), MASK_SOLID, body ) & MASK_SOLID ) {
+			return false;
+		}
+		trace_t wall;
+		gameLocal.clip.TracePoint( wall, middle, part->GetAbsBounds().GetCenter() + move, MASK_SOLID, body );
+		if ( wall.fraction < 1.0f ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+================
+idScareBody::MakeRoom
+
+The way is measured from the middle of the body, so the arms and legs may need it to stop earlier.
+================
+*/
+bool idScareBody::MakeRoom( idAI *body, const idVec3 &start, idVec3 &goal ) {
+	const idVec3 way = goal - start;
+	const float length = way.LengthFast();
+	for ( float back = 0.0f; length - back > 60.0f; back += 8.0f ) {
+		const idVec3 at = start + way * ( ( length - back ) / length );
+		if ( Fits( body, at - start + BODY_LIFT ) ) {
+			goal = at;
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+================
 idScareBody::Smear
 
 The whole way at once: nobody is there to see it.
@@ -623,13 +670,16 @@ bool idScareBody::Start( idPlayer *player ) {
 		if ( !FindWay( body, floor.endpos, to, vent ) ) {
 			continue;
 		}
+		if ( !vent && !MakeRoom( body, floor.endpos, to ) ) {
+			continue;
+		}
 		from = floor.endpos;
 		Smear( body, from, to );
 		if ( vent ) {
 			static_cast<idEntity *>( body )->Hide();
 			body->PostEventMS( &EV_Remove, 0 );
 		} else {
-			body->GetAFPhysics()->Translate( to - from + idVec3( 0.0f, 0.0f, 4.0f ) );
+			body->GetAFPhysics()->Translate( to - from + BODY_LIFT );
 			body->GetAFPhysics()->Activate();
 			body->UpdateVisuals();
 		}
